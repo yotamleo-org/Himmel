@@ -160,7 +160,7 @@
       "id": "p.write",
       "source": {
         "file": "marketplace/plugins/himmel-ops/scripts/ticket-standard-check.sh",
-        "line": 82,
+        "line": 62,
         "text": "echo \"REFUSED $type draft: missing or empty: $missing\""
       },
       "lane": "console",
@@ -2775,7 +2775,7 @@
       "id": "m.p.write.park",
       "source": {
         "file": "marketplace/plugins/himmel-ops/scripts/ticket-standard-check.sh",
-        "line": 99,
+        "line": 79,
         "text": "echo \"parked in intake queue: $dest\""
       },
       "from": "p.write",
@@ -3553,7 +3553,8 @@
         "21": "e.verify.fail",
         "22": "e.verify.fail",
         "23": "e.verify.fail",
-        "24": "e.verify.fail"
+        "24": "e.verify.fail",
+        "25": "e.verify.fail"
       },
       "unmapped": {
         "14": "warn only: a Bug-ticket PR with no bug-origin line, never a FAIL, so no workflow decision",

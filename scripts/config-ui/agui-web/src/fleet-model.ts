@@ -9,7 +9,7 @@ export type Row = {
     resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
   } | null;
   cloud: { url: string | null; phase: "working" | "done" | "blocked" | "merged" | "closed" | "unknown" } | null;
-  runtime?: { startedAt: number; endedAt: number | null; elapsedMs: number } | null;
+  runtime?: { startedAt: number; endedAt: number | null } | null;
   console?: string | null; live?: boolean; lock?: "held" | "released" | "unknown"; lane?: string;
   marker?: string | null; lastSeenAt?: number | null; prUrl?: string | null;
   cadence?: string | null;
@@ -81,16 +81,16 @@ const ATTENTION_REASONS = {
 } as const;
 const reason = (kind: keyof typeof ATTENTION_REASONS, text: string): [number, string, AttentionOwner] =>
   [ATTENTION_REASONS[kind].severity, text, ATTENTION_REASONS[kind].owner];
-export type ProcessOrphan = { pid: number; owner: string; ageMin: number; kind?: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
+export type ProcessOrphan = { pid: number; owner: string; startedAt: number; kind?: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
-  provider: string | null; model: string | null; ageMin: number; idleMin: number; pullRequests: number; backgroundTasks: number; pids: number[];
+  provider: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; pullRequests: number; backgroundTasks: number; pids: number[];
 };
 export type T3Counts = { total: number; byProvider: Record<string, number>; byRole: Record<string, number>; byProviderRole: Record<string, Record<string, number>> };
 export type T3Role = "chief" | "sub-chief" | "builder" | "judge" | "maintainer";
 export type T3Node = {
   threadId: string; parent: string | null; title: string; role: T3Role; state: "running" | "waiting" | "blocked";
-  instance: string | null; model: string | null; ageMin: number; idleMin: number; ticket: string | null;
+  instance: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; ticket: string | null;
   prs: { number: number; url: string | null; open: boolean }[];
 };
 export type T3Tree = { chief: { id: string; threadId: string | null; doc?: string | null } | null; nodes: T3Node[] };

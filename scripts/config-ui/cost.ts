@@ -11,6 +11,7 @@ import { StringDecoder } from "node:string_decoder";
 import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
+import { readPhaseCostTelemetry, uiReadsTelemetry } from "../telemetry/read.mjs";
 
 type Env = Record<string, string | undefined>;
 export type PhaseCostRow = {
@@ -23,8 +24,9 @@ export type CostPart = { id: string; name: string; note: string; usd: number | n
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; telemetry?: CostTelemetry;
 };
+export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
 
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
@@ -158,7 +160,7 @@ export type T3Turn = { day: string; thread: string; title: string; session: stri
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
-  providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
+  providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string; reason?: string;
 };
 const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
@@ -281,7 +283,7 @@ export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
 export type RouteSection = {
   state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; callDrift: number; pinDrift: number; unknown: number; unranked: number;
-  lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; t3Opus: T3OpusLine[]; t3NoRoute: number; notRecorded: string[]; basis: string;
+  lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; t3Opus: T3OpusLine[]; t3NoRoute: number; notRecorded: string[]; basis: string; reason?: string;
 };
 const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, callDrift: 0, pinDrift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null }, buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
 
@@ -561,7 +563,30 @@ export async function readT3TurnsAsync(env: Env): Promise<T3Turn[] | null> {
   return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)).catch(() => null) : null;
 }
 
-export async function readCostAsync(env: Env, day?: string): Promise<CostModel> {
+const NOT_IN_STORE = "not in the telemetry store yet, so this section is not shown";
+const telemetryNote = (t: CostTelemetry): string => {
+  const at = t.coverage["usage-records"]?.at;
+  if (t.state === "ok") return `Read from the telemetry store, last ingested ${at}`;
+  if (t.state === "stale") return `Telemetry store is stale: last ingested ${at}`;
+  if (t.state === "incomplete") return "Telemetry store ingest is incomplete, so no rows are shown";
+  if (t.state === "missing") return "Telemetry store is missing, so nothing is shown and no source ledger is read";
+  return `Telemetry store is unavailable (${t.reason})`;
+};
+
+function costFromTelemetry(env: Env, day: string | undefined, now: number | undefined): CostModel {
+  const out = readPhaseCostTelemetry(env, Database, { now });
+  const telemetry: CostTelemetry = { mode: "telemetry", state: out.state, ...(out.reason ? { reason: out.reason } : {}), coverage: out.coverage };
+  const rows = (out.rows as PhaseCostRow[]).filter((r) => DAY_RE.test(r.day) && typeof r.phase === "string" && Number.isFinite(r.calls) && r.calls > 0);
+  const base: CostModel = out.state === "ok" || out.state === "stale" ? buildCostModel(rows, day) : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
+  return {
+    ...base, coverageNote: telemetryNote(telemetry), telemetry,
+    t3: { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` },
+    route: { state: "nostore", day: base.day, ...ROUTE_EMPTY, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
+  };
+}
+
+export async function readCostAsync(env: Env, day?: string, { now }: { now?: number } = {}): Promise<CostModel> {
+  if (uiReadsTelemetry(env)) return costFromTelemetry(env, day, now);
   const stored = (await stampKey(storeFile(env))) !== null;
   const [rows, ledger, turns] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env)]);
   return costFrom(env, day, rows, stored, ledger, turns);

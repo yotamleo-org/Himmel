@@ -135,6 +135,10 @@ fold_to() {
     FOLDED="$1"
     [ "$DARWIN" = 1 ] || return 0
     local pair u l
+    for pair in $'\xc3\x9f=ss' $'\xe1\xba\x9e=ss' $'\xc5\xbf=s' $'\xe2\x84\xaa=k' $'\xef\xac\x80=ff' $'\xef\xac\x81=fi' $'\xef\xac\x82=fl' $'\xef\xac\x83=ffi' $'\xef\xac\x84=ffl' $'\xef\xac\x85=st' $'\xef\xac\x86=st'; do
+        u="${pair%=*}"; l="${pair#*=}"
+        case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
+    done
     for pair in Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz; do
         u="${pair%?}"; l="${pair#?}"
         case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac

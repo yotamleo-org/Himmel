@@ -502,7 +502,7 @@ raw = open(sys.argv[1], encoding="utf-8").read()
 rows = [json.loads(ln) for ln in raw.splitlines() if ln.strip()]
 assert len(rows) == 4, len(rows)
 want = {"v", "ts", "host", "source", "kind", "pr", "head", "finding_id", "model_sha256",
-        "threshold", "raw_score", "predicted_action", "severity", "calibration_status"}
+        "threshold", "raw_score", "predicted_action", "severity", "calibration_status", "mode"}
 for r in rows:
     assert set(r) == want, set(r) ^ want
     assert r["source"] == "prefilter-rerank" and r["kind"] == "prefilter-shadow" and r["v"] == 1
@@ -642,6 +642,56 @@ then
     ok "escape protection reads tags and labels; calibration status needs a valid threshold and no override"
 else
     fail "escape protection reads tags and labels; calibration status needs a valid threshold and no override"
+fi
+
+mkdir -p "$WORK/active-model" "$WORK/active-uncal"
+printf '{"threshold": 0.99}\n' > "$WORK/active-model/stub_weights.json"
+printf '{}\n' > "$WORK/active-uncal/stub_weights.json"
+cat > "$WORK/active-in.md" <<'EOF'
+## Critical Issues (1 found)
+- [codex-1]: a critical one [f.sh:1]
+
+## Important Issues (1 found)
+- [codex-2]: an important one [f.sh:2]
+
+## Suggestions (1 found)
+- [codex-3]: a nit [f.sh:3]
+EOF
+sed 's/a nit \[f.sh:3\]/a nit [prefilter-demoted] [f.sh:3]/' "$WORK/active-in.md" > "$WORK/active-want.md"
+active_run() {
+    am_dir="$1" am_mode="$2"; shift 2
+    cp "$WORK/active-in.md" "$WORK/active.md"; rm -f "$WORK/active-shadow.jsonl"
+    am_env=(env "HIMMEL_CR_PREFILTER_MODE=$am_mode")
+    [ "$am_mode" != unset ] || am_env=(env -u HIMMEL_CR_PREFILTER_MODE)
+    "${am_env[@]}" python3 "$SCORER" --backend stub --model-dir "$am_dir" \
+        --panel-markdown "$WORK/active.md" --output-jsonl "$WORK/active-out.jsonl" \
+        --shadow-log "$WORK/active-shadow.jsonl" --head abc123 "$@" >/dev/null 2>&1
+}
+for am_m in active unset; do
+    if active_run "$WORK/active-model" "$am_m" --tag-in-place && cmp -s "$WORK/active.md" "$WORK/active-want.md" \
+        && [ "$(grep -c '"mode": "active"' "$WORK/active-shadow.jsonl")" = 3 ]; then
+        ok "$am_m mode tags the demoted sug only (never crit or imp) and records mode=active"
+    else
+        fail "$am_m mode tags the demoted sug only (never crit or imp) and records mode=active"
+    fi
+done
+for am_case in "shadow:active-model:shadow" "junk:active-model:shadow" "active :active-model:shadow" ":active-model:shadow" "active:active-uncal:active"; do
+    IFS=: read -r am_m am_d am_want <<<"$am_case"
+    am_label="'$am_m' mode with $am_d"
+    if active_run "$WORK/$am_d" "$am_m" --tag-in-place && cmp -s "$WORK/active.md" "$WORK/active-in.md" \
+        && [ "$(grep -c "\"mode\": \"$am_want\"" "$WORK/active-shadow.jsonl")" = 3 ]; then
+        ok "no tag for $am_label"
+    else
+        fail "no tag for $am_label"
+    fi
+done
+am_rc=0
+am_warn="$(HIMMEL_CR_PREFILTER_MODE=junk python3 "$SCORER" --backend stub --model-dir "$WORK/active-model" \
+    --panel-markdown "$WORK/active-in.md" --output-jsonl /dev/null 2>&1 >/dev/null)" || am_rc=$?
+if [ "$am_rc" -eq 0 ] && [ "$(printf '%s\n' "$am_warn" | grep -c 'unknown HIMMEL_CR_PREFILTER_MODE')" = 1 ]; then
+    ok "unknown mode warns once on stderr"
+else
+    fail "unknown mode warns once on stderr (rc=$am_rc): $am_warn"
 fi
 
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then

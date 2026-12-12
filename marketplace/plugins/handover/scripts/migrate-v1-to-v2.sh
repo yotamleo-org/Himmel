@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# Migrate handovers/<user>/ from v1 (#N-slug/) to v2 (<JIRA-KEY>-slug/).
-#
-# Idempotent — re-runs are safe; already-migrated items are skipped.
-#
-# Usage:
-#   migrate-v1-to-v2.sh [--root <path>] [--user <name>] [--no-jira-create] [--dry-run] [--quiet]
-#
-# Flags:
-#   --root <path>       repo root (default: git rev-parse --show-toplevel)
-#   --user <name>       user slug (default: derive from handovers/ subdir)
-#   --no-jira-create    do NOT call jira create for unkeyed items; mark pending_jira_link: true
-#   --dry-run           print what would change; do not modify filesystem
-#   --quiet             suppress progress output
-#
-# Exit codes:
-#   0 — success (or dry-run with no errors)
-#   1 — fatal error (e.g. root not a git repo, no handovers/ dir)
-#   2 — partial success (some items renamed, some failed; see stderr)
+# Migrate handovers/<user>/ from v1 (#N-slug/) to v2 (<JIRA-KEY>-slug/). Idempotent.
+# Usage: migrate-v1-to-v2.sh [--root <path>] [--user <name>] [--no-jira-create] [--dry-run] [--quiet]
 set -uo pipefail
 
 ROOT=""

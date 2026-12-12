@@ -547,8 +547,12 @@ v = vault_of(inbox=[(f"c{i}.md", triaged_clip(f"https://example.com/docs/c{i}"))
 code, out = run_main(v, "--fetch-budget", "2")
 check("the fetch budget is one unit per clip, however many rungs of the chain it tries: two clips, four rung calls",
       [n for n, _ in log] == ["local-headless", "jina", "local-headless", "jina"] and len({u for _, u in log}) == 2)
+cmd_body = (Path(__file__).resolve().parent.parent / "commands" / "harvest-clips.md").read_text(encoding="utf-8")
+cmd_refs = sorted((Path(__file__).resolve().parent.parent / "references" / "harvest-clips").glob("*.md"))
+check("every references/harvest-clips file is linked from commands/harvest-clips.md",
+      bool(cmd_refs) and all(f"references/harvest-clips/{r.name}" in cmd_body for r in cmd_refs))
 doc_budget = [(Path(__file__).resolve().parent.parent / "tools" / "README.md").read_text(encoding="utf-8"),
-              (Path(__file__).resolve().parent.parent / "commands" / "harvest-clips.md").read_text(encoding="utf-8"),
+              "\n".join([cmd_body] + [r.read_text(encoding="utf-8") for r in cmd_refs]),
               TOOL.read_text(encoding="utf-8")]
 check("the docs and the usage text say the budget is one unit per clip", all("one unit per clip" in t for t in doc_budget))
 check("no doc calls the fetch budget a cap on attempts", not any("fetch attempts" in t or "attempts per run" in t for t in doc_budget))

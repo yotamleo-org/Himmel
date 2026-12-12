@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# Integration test for fxtwitter-enrich body-fill (Task 3) +
-# bounded re-triage reset on backfill (Task 4).
-#
-# Drives the full processClip write path against a fixture-backed fetch
-# (FXT_FIXTURE shim — no network) over a temp vault:
-#   - a thin telegram X stub clip (no processed:, placeholder title) →
-#     body-fill: ## The Idea + tweet text, author list, repaired title,
-#     enriched_at marker. (control: NO reset artifacts.)
-#   - a media-only thin clip (empty text + media) → partial enrichment:
-#     enrichment_status: partial + last_error: media_only, NO ## The Idea.
-#   - a thin telegram X stub that is ALSO processed: true (backfill case) →
-#     body-fill + re-triage reset: ## The Idea added, AND processed:/
-#     triaged_at: cleared, AND the ## Promotion candidate section stripped.
-#     Frontmatter must still parse as YAML.
-#
-# Asserts the author frontmatter parses (via js-yaml) to a real LIST.
+# Integration test for fxtwitter-enrich body-fill and the bounded re-triage reset
+# on backfill (fixture-backed fetch, no network).
 
 set -euo pipefail
 

@@ -1,55 +1,9 @@
 # shellcheck shell=bash
 # scripts/lib/graphify-bin.sh
 #
-# Resolver for the graphify CLI. graphify is a knowledge-graph tool distributed
-# via PyPI as `graphifyy` (binary name `graphify`, upstream Graphify-Labs/graphify,
-# Apache-2.0 as of v0.9.25 -- MIT through v0.9.24; upstream keeps the historical MIT
-# text in LICENSE-MIT for pre-relicense contributions and references it from NOTICE).
-# himmel neither vendors nor redistributes graphify -- `uv tool install` fetches it
-# from PyPI onto the operator's own machine -- so the relicense carries no bundled-
-# notice obligation here; it is a pin-review fact, not a compliance gate.
-# This resolver installs it from the himmel fork (yotamleo-org/graphify) via
+# Resolver for the graphify CLI; installs the pinned himmel fork with:
 # `uv tool install --with 'mcp>=1.30.0,<3' 'graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>'`.
-# uv tool installs are already
-# self-isolating (their own venv + a shim in uv's tool bin dir), so — unlike
-# scripts/lib/qmd-bin.sh's bun-global junction — there is no separate PATH-provider
-# step here: the shim lands in uv's tool bin dir, which setup.sh/adopt.sh already
-# put on PATH for uv/pre-commit/jira.
-#
-# Fork: the fork carries one delta over upstream, `graphify query|explain
-# --rationale` (upstream PR #4576), which worker-graph.sh passes. Each fork build stamps its
-# version `<upstream base>+himmel.N` in pyproject.toml, a PEP 440 local version that sorts
-# above the same base, so the installed-vs-pinned compares below see a fork build as newer
-# than the upstream release it is cut from. A pin bump is a change to _graphify_fork_ref()
-# and _graphify_version() here + the `fork` block in scripts/upstreams.json. Once upstream
-# ships --rationale, drop the fork and return to a PyPI `==` pin (the GRAPHIFY_VERSION path).
-#
-# Foreign-install safety (operator requirement, 2026-07-11): before installing,
-# detect whether graphify is ALREADY present — either as a `uv tool list` entry for
-# graphifyy, or as any `graphify` resolved on PATH by another means (pip, pipx,
-# homebrew, manual build, ...). An existing install is ADOPTED as-is and never
-# reinstalled, shadowed, or duplicated. graphify_source() reports which case applies
-# (see below) so callers can log provenance. Install-if-missing only.
-#
-# graphify_install() is idempotent: it re-checks graphify_source() first and skips
-# cleanly whenever ANY install is already present (himmel-pin or foreign) — it only
-# ever installs into a genuinely empty slot. Adopted installs must also RESOLVE
-# (CR-r2): uv metadata with no working binary (stale receipt, missing shim, uv tool
-# bin dir off PATH) WARNs with the remediation and returns nonzero — never a silent
-# success, and never an auto-reinstall over existing uv metadata (that could clobber
-# a foreign install's state).
-#
-# The pin is overridable for testing / a private index (mirrors the QMD_* overrides):
-# GRAPHIFY_FORK_REF swaps the fork commit; GRAPHIFY_VERSION installs that PyPI
-# version instead (`graphifyy[ollama]==<version>`, no git source).
 
-# Version config -- overridable per call (env var set before sourcing/calling).
-#
-# PIN: the install ref is a fork COMMIT SHA, which is immutable, so a new machine
-# gets reproducible content. _graphify_version is the version string that build
-# reports (`uv tool list`, importlib.metadata); installed-vs-pinned compares use it.
-# A pin bump is a reviewed change to the two lines below, paired with the `fork`
-# block in scripts/upstreams.json so the nightly fork-drift guard stays truthful.
 _graphify_version() { printf '%s\n' "${GRAPHIFY_VERSION:-0.9.127+himmel.1}"; }
 _graphify_fork_ref() { printf '%s\n' "${GRAPHIFY_FORK_REF:-cc8c2b66926757fc25997b9a78dcd3cbd9809533}"; }
 _graphify_pypi_name() { printf '%s\n' "graphifyy"; }
@@ -433,7 +387,7 @@ EOF
     pp="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
     if [ -n "$pp" ]; then
       comm="$(ps -o comm= -p "$pp" 2>/dev/null)"
-      cwd="$(readlink "/proc/$pp/cwd" 2>/dev/null)"
+      cwd="$(readlink "/proc/$pp/cwd" 2>/dev/null || lsof -a -d cwd -p "$pp" -Fn 2>/dev/null | sed -n 's/^n//p')"
       line="$line (session: ppid $pp${comm:+ $comm}${cwd:+, cwd $cwd})"
     fi
     printf '%s\n' "$line"

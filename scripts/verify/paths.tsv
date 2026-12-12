@@ -1,0 +1,13 @@
+ui	^scripts/config-ui/
+ui	^site/src/
+ui	(^|/)(public|static|pages|components|ui)/
+ui	\.(tsx|jsx|vue|svelte|css|scss|html)$
+t2	^scripts/(setup|uninstall|himmel-doctor|himmel-update)\.sh$
+t2	^scripts/machine-setup/
+t3	^scripts/vm/
+t3	^scripts/machine-setup/
+vm-only	^scripts/vm/
+ui-deps	scripts/config-ui/tests/e2e
+ui-deps	scripts/config-ui/agui-web
+darwin	(^|/)launchd/
+darwin	\.plist$

@@ -515,8 +515,8 @@ export function compactLedger(options) {
   return locked(path, row.id, () => publish(path, recover(path), options.keep, options.onPhase ?? (() => {})));
 }
 
-function result(manifest, item, record, archived) {
-  return { record, occurrenceId: `${manifest.ledger_uuid}:${item.generationId}:${item.offset}`,
+function result(manifest, item, record, archived, raw) {
+  return { record, raw, occurrenceId: `${manifest.ledger_uuid}:${item.generationId}:${item.offset}`,
     generationId: item.generationId, lineNo: item.lineNo, archived };
 }
 
@@ -541,14 +541,14 @@ export function* readLogicalLedger(options) {
         let i = 0;
         for (const line of lines(raw)) {
           const item = archive.mapping[i];
-          if (i >= prior.length) yield result(manifest, item, line.record, !hotOrdinals.has(item.ordinal));
+          if (i >= prior.length) yield result(manifest, item, line.record, !hotOrdinals.has(item.ordinal), line.raw);
           i++;
         }
       } finally { rmSync(dir, { recursive: true, force: true }); }
       prior = archive.kept_ordinals;
     }
     for (const line of scanHot(path, manifest, state)) {
-      if (!line.inherited) yield result(manifest, line.item, line.record, false);
+      if (!line.inherited) yield result(manifest, line.item, line.record, false, line.raw);
     }
   } finally { lock.release(); }
 }

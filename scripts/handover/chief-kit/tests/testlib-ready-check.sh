@@ -3,6 +3,7 @@
 # shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154
 
 KP=HIMMEL
+unset HIMMEL_JIRA_MIRROR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/ready-check.sh"
 
@@ -445,7 +446,15 @@ seed_deferral() {
 
 RUN_FLAGS="--observe"
 run() {
-    local cache="${RUN_CACHE:-}"
+    local cache="${RUN_CACHE:-}" mirror="${RUN_JIRA_MIRROR-${HIMMEL_JIRA_MIRROR:-$tmp/mirror}}" mt="${STUB_PR_TITLE:-feat(x): [$KP-100] thing}" mk
+    if [ "$mirror" = "$tmp/mirror" ]; then
+        mkdir -p "$mirror"
+        while [[ "$mt" =~ \[([A-Za-z][A-Za-z0-9]*-[0-9]+)\] ]]; do
+            mk=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+            [ -f "$mirror/$mk.md" ] || printf '## Proof\n\nEvidence: none — ready-check fixture: no recordable path\n' > "$mirror/$mk.md"
+            mt=${mt#*"${BASH_REMATCH[0]}"}
+        done
+    fi
     [ -n "$cache" ] || cache=$(mktemp -d "$tmp/cache.XXXXXX") || return 1  # prim-ok: the suite scratch dir, removed by its EXIT trap
     # shellcheck disable=SC2086  # RUN_FLAGS is a fixed word list the suite sets
     case "${RUN_MODE:-}" in
@@ -458,7 +467,7 @@ run() {
     esac
     (cd "${RUN_CWD:-$REPO}" && env -u TICKET_ID_PATTERN \
         JIRA_PROJECT_KEY=HIMMEL HOME="${RUN_HOME:-$HOME}" HIMMELCTL_CACHE_DIR="${RUN_LAUNCH_CACHE:-$tmp/launch-cache}" \
-        HIMMEL_REPO="${RUN_HIMMEL_REPO-$REPO}" STUB_NWO_BY_CWD="${STUB_NWO_BY_CWD:-}" \
+        HIMMEL_REPO="${RUN_HIMMEL_REPO-$REPO}" STUB_NWO_BY_CWD="${STUB_NWO_BY_CWD:-}" HIMMEL_JIRA_MIRROR="$mirror" \
         STUB_NWO="$NWO" \
         STUB_HEAD="${STUB_HEAD:-$SHA}" STUB_MSS="${STUB_MSS:-CLEAN}" \
         STUB_ROLLUP="${STUB_ROLLUP:-$GREEN_ROLLUP}" \

@@ -4,6 +4,27 @@
   "min_envelope": ["v", "ts", "host", "source", "kind"],
   "ledgers": [
     {
+      "id": "t3-queue",
+      "default_path": "~/.himmel/verify/t3-queue.jsonl",
+      "override_env": "HIMMEL_VERIFY_HOME",
+      "writer": "scripts/verify/t3-batch.sh",
+      "readers": [
+        "scripts/verify/t3-batch.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "a row is removed once its head is flushed",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
       "id": "flow-runs",
       "default_path": "~/.himmel/flow-runs.jsonl",
       "override_env": "HIMMEL_FLOW_RUNS_LEDGER",
@@ -522,6 +543,20 @@
       "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the status subcommand reads its last line. It is the cron redirect target, not an append stream."
     },
     {
+      "id": "state-ledger",
+      "default_path": "~/.himmel/state/state-ledger.log",
+      "override_env": "LEDGER_STATE_DIR",
+      "writer": "scripts/state/state-ledger.sh",
+      "readers": ["scripts/state/state-ledger.sh", "scripts/himmel-doctor.sh"],
+      "format": "text",
+      "rotation": "moved to .prev once it reaches 1000000 bytes",
+      "retention": "the current file and one previous",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "One block per step of the hourly state-ledger run: a header line carrying the v1 envelope (kind is backup or export) and the exit code, then the last 20 lines of that step's output. The doctor treats the file's presence as the cadence being armed. LEDGER_STATE_DIR moves the folder."
+    },
+    {
       "id": "cr-prefilter-shadow",
       "default_path": "~/.himmel/state/cr-prefilter-shadow.jsonl",
       "override_env": "HIMMEL_CR_PREFILTER_SHADOW_LOG",
@@ -746,6 +781,19 @@
       ],
       "grandfathered": false,
       "authoritative": true
+    },
+    {
+      "id": "openrouter-daily-spend",
+      "default_path": "~/.himmel/verify/openrouter-daily-spend.jsonl",
+      "override_env": "HIMMEL_VERIFY_DIR",
+      "writer": "scripts/verify/openrouter-host-proxy.mjs",
+      "readers": ["scripts/verify/openrouter-host-proxy.mjs"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
     }
   ]
 }

@@ -1,43 +1,13 @@
 #!/usr/bin/env bash
 # usage-monitor.sh — wake-up-budgeted bank burn projection.
-#
-# One fresh cache observation records one sample. The persisted ring retains the
-# latest 30 minutes, then computes percentage-point/hour rates and projections
-# to 100% for both Claude subscription windows. The claudex row from
-# scripts/lanes/usage-status.ts contributes the codex-bank ceiling state.
-# Output occurs only when the state changes or the earliest projection crosses
-# from >=24h/unknown to <24h; repeated below-threshold observations are silent.
-# This script is one-shot: collect enough points with a 300-second Bash poll,
-# distinct from the chief tick's 180-second sample cadence (chief-wait.sh;
-# it wakes the chief only on a change, not on every sample):
-#   while :; do bash scripts/lib/usage-monitor.sh; sleep 300; done
-#
-# Test seams:
-#   USAGE_MONITOR_CACHE_FILE  usage JSON (default /tmp/claude/statusline-usage-cache.json)
-#   BANK_NOW_EPOCH   epoch seconds (default date +%s)
-#   BANK_NOW_HM      display clock (default date +%H:%M)
-#   USAGE_MONITOR_STATE_FILE  emission state; its .samples sibling is the sample ring
-#   USAGE_MONITOR_SAMPLES_FILE  the sample ring itself
-#   REPO             checkout containing scripts/lanes/usage-status.ts
-#
-# the BANK line also carries seven_day_reset_in=<h>h and
-# unspent_at_reset=<pct> = max(0, 100 - (seven_day + seven_day_rate x reset_in)),
-# the weekly quota the current burn leaves unspent at the reset (advisory only;
-# it gates nothing). Either reads ? when the rate or resets_at is unknown or the
-# reset is already past. `--spare` is READ-ONLY: it derives the rate from the
-# existing sample ring plus this observation in memory, writes neither the ring
-# nor the emission state, never calls usage-status.ts, and prints only those two
-# fields. The chief tick can read them without a later normal run seeing a
-# repeated cache stamp (state=stale) and swallowing a state-change line.
-#
-# PLATFORM GUARD: this is Bash 3.2-compatible and is
-# consumed by the Linux chief kit; its codex-bank reader is the Bun CLI.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${REPO:-$(cd "$HERE/../.." && pwd)}"
 # shellcheck source=scripts/lib/prim.sh
 . "$HERE/prim.sh" || { echo "usage-monitor.sh: cannot load scripts/lib/prim.sh" >&2; exit 1; }
+# shellcheck source=scripts/lib/usage-left.sh
+. "$HERE/usage-left.sh" || { echo "usage-monitor.sh: cannot load scripts/lib/usage-left.sh" >&2; exit 1; }
 USAGE_MONITOR_CACHE_FILE="${USAGE_MONITOR_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 USAGE_MONITOR_STATE_FILE="${USAGE_MONITOR_STATE_FILE:-}"
 spare_only=0
@@ -192,9 +162,12 @@ fi
 
 reset_in='?'
 unspent='?'
-if [ -n "$seven_reset_epoch" ] && [ -n "$seven_rate_raw" ] && [ "$seven_reset_epoch" -gt "$real_now" ]; then
-    reset_in="$(awk -v reset="$seven_reset_epoch" -v now="$real_now" 'BEGIN { printf "%.1fh", (reset - now) / 3600 }')"
-    unspent="$(awk -v seven="$seven" -v rate="$seven_rate_raw" -v reset="$seven_reset_epoch" -v now="$real_now" 'BEGIN { value = 100 - (seven + rate * (reset - now) / 3600); if (value < 0) value = 0; printf "%.1f", value }')"
+if [ -n "$seven_reset_epoch" ] && [ -n "$seven_rate_raw" ]; then
+    seven_hours="$(reset_hours "$seven_reset_epoch" "$real_now")"
+    if [ "$seven_hours" != '?' ]; then
+        reset_in="$(awk -v hours="$seven_hours" 'BEGIN { printf "%.1fh", hours }')"
+        unspent="$(left_at_reset "$seven" "$seven_rate_raw" "$seven_hours")"
+    fi
 fi
 five_reset_in='?'
 if [ -n "$five_reset_epoch" ] && [ "$five_reset_epoch" -gt "$real_now" ]; then

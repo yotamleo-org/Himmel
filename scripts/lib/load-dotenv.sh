@@ -178,7 +178,8 @@ EOF
     case "${BASH_SOURCE[0]}" in */*) _ld_resolver=${BASH_SOURCE[0]%/*} ;; esac
     _ld_resolver="$_ld_resolver/himmel-secrets"
     if declare -F _himmel_key_class >/dev/null 2>&1 && [ -x "$_ld_resolver" ] \
-        && { [ -n "${CREDENTIALS_DIRECTORY:-}" ] || command -v secret-tool >/dev/null 2>&1; }; then
+        && { [ -n "${CREDENTIALS_DIRECTORY:-}" ] || command -v secret-tool >/dev/null 2>&1 \
+            || { [ "$(uname -s)" = Darwin ] && command -v security >/dev/null 2>&1; }; }; then
         for _ld_key in "${_ld_pending[@]}"; do
             [ "$(_himmel_key_class "$_ld_key")" = secret ] && _ld_secret[${#_ld_secret[@]}]="$_ld_key"
         done

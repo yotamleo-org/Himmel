@@ -2,73 +2,6 @@
 # librarian.sh — keep the handover bucket's top level short. Dry run by default,
 # --apply to move. Moves only (git mv for a tracked file, a plain rename for an
 # untracked or ignored one), never deletes, never overwrites.
-#
-# A GROUP of top-level files moves into <bucket>/archive/YYYY-MM/ (month of its
-# newest member) when no member is PINNED. Groups, built once per pass from a
-# snapshot of the top level and of every top-level *.fleet.json:
-#   chief group  a HIMMEL-nextleg-* doc plus every file starting with its stem + . or -
-#   doc group    a worker doc plus <stem>-RESUME*, -HANDOFF*, -judge-*, <stem>.* and,
-#                when a fleet row names the doc with a label, that label's launcher
-#                and <label>-PR-BODY.md / -PR-TITLE.txt (only when every doc sharing
-#                the label moves too and the launcher itself is unpinned)
-#   single file  any other regular file at the top level, in launch/ or in cloud-briefs/
-# A pass handles chief groups, then doc groups, then single files. A pinned member
-# keeps its whole group. Only regular files directly in those three folders are
-# read or moved (K7): no symlink, no other folder, no worktree.
-#
-# Pins (a dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file):
-#   K1  a queue lock is held on the doc (queue-lock.sh status --sweep, in any state)
-#   K2  a pending arm row (fire-at later than one day ago) names the doc
-#   K3  a live process names the file (argv equal to the path, `load <path>` inside an
-#       argument, or -n / --name <doc stem>)
-#   K4  a live chief's group, its fleet-row docs, their launchers and its sidecar paths;
-#       a launcher whose label a pinned doc carries. A chief is live when its doc holds
-#       a queue lock or is named by a process, or has no -HANDOFF.md and changed within
-#       1 day, or changed within 6 hours. A chief whose move was skipped or put back
-#       counts as live for the rest of the pass
-#   K5  a fleet row carries a t3_thread: its doc and its chief group
-#   K6  the file changed within 30 minutes (the chief doc within 6 hours: its group)
-#   K8  a non-session file whose basename a tracked file of the himmel checkout names
-#   K9  a .jsonl, .tsv or .state ledger changed within 7 days
-#   K10 a *.lock file another process holds flock on (the librarian holds it for the move)
-#   K11 a non-session file whose basename a doc pinned by K1 to K5 names
-#   K12 a cloud brief a cloud-route.jsonl row of the last 7 days names
-# A check that cannot be read keeps what it could pin and prints `SKIP unreadable K<n>`;
-# an unreadable K1, K2 or K3 stops the bucket pass. The bucket pass needs Linux (/proc)
-# and util-linux flock, else it prints `SKIP platform` and moves nothing there.
-# A group moves whole or is put back; a present .git/index.lock makes it `SKIP busy` (a
-# member git mv refused on the lock is retried every second for LIBRARIAN_BUSY_WAIT
-# seconds, 60 by default). A destination that exists gets <name>.dup-<n>. Each group's
-# _index.md rows (reason wrapped, halted, ticket-done, unfinished, chief, file, duplicate)
-# are written right after its move. A pass holds flock on <archive>/.librarian.lock; a
-# second pass prints `SKIP running`.
-#
-# Also moved: <sessions-dir>/*.md older than --sessions-days (30) to
-# sessions/_archive/YYYY-MM/ and <root>/auto-arm-status-*.md older than --auto-arm-days
-# (7) to <root>/archive/auto-arm-status/YYYY-MM/; an untracked file or an existing
-# destination there is skipped with a SKIP line, a held queue lock too.
-# With --require-cited DIR (off by default) a worker doc also needs its ticket key cited
-# in a compounded note: some *.md under DIR must hold the key as a whole token, else the
-# doc stays with a `SKIP uncited` line.
-#
-# Output: one line per file, `top-level: now=<n> projected=<m>` (the bucket's direct
-# entries now, and after the planned moves plus the archive, launch and cloud-briefs
-# folders still missing), with --apply `top-level: after=<n>` from a fresh count, and a
-# summary line `librarian: <mode> moved|would-move=<n> kept=<n> ...`.
-#
-# Usage: librarian.sh [--dry-run|--apply] [--root DIR] [--bucket DIR]
-#          [--sessions-dir DIR] [--mirror DIR] [--days N] [--sessions-days N]
-#          [--auto-arm-days N] [--require-cited DIR]
-# Defaults: root = handover_root; bucket = <root>/<user_slug>/himmel; sessions-dir
-# = <root>/../sessions; mirror = $HIMMEL_JIRA_MIRROR, else
-# ~/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}. --days is accepted and
-# ignored by the bucket pass.
-# Test seams, each honoured only when LIBRARIAN_TEST_MODE=1: LIBRARIAN_PROC_DIR (/proc),
-# LIBRARIAN_HIMMEL_DIR (the primary checkout), LIBRARIAN_PRE_MOVE_HOOK (run as
-# `<hook> <group> <point>`: point 0 just before the group's recheck, n just before its
-# n-th member move, post after its last move and before its index rows), LIBRARIAN_GIT
-# (git), LIBRARIAN_BUSY_WAIT (60 seconds) and LIBRARIAN_NOW (the clock, epoch seconds).
-# Exit: 0 ok, 1 a move failed, 2 usage.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -142,7 +75,7 @@ else
 fi
 export LB_BUCKET_PASS LB_ARCHIVE LB_LAUNCH LB_BRIEF LB_HIMMEL LB_QUEUE_LOCK="$HERE/queue-lock.sh"
 
-TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1
+if [ -n "${TMPDIR:-}" ]; then TAILS="$(mktemp "${TMPDIR%/}/librarian-tails.XXXXXX")" || exit 1; else TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1; fi
 trap 'rm -f "$TAILS"' EXIT
 for f in "$BUCKET"/*.md; do
   [ -f "$f" ] && [ ! -L "$f" ] || continue

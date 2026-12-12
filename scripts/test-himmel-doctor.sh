@@ -778,6 +778,29 @@ if grepq "$out" 'WARN C9-scheduler'; then pass "C9 macos warn"; else fail "C9 ma
 if grepq "$out" 'apt install'; then fail "C9 macos wrongly suggests apt"; else pass "C9 macos no apt advice"; fi
 rm -rf "$t"
 
+echo "== C9: install profile chose no always-on and no armed jobs -> INFO, never WARN (even with no backend) =="
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c9.XXXXXX")" || exit 1; b="$t/bin"; mkdir -p "$b" "$t/cache"
+printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"off"},"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'INFO C9-scheduler' && ! grepq "$out" 'WARN C9-scheduler'; then pass "C9 unchosen -> INFO"; else fail "C9 unchosen: $(printf '%s' "$out" | grep C9)"; fi
+echo "== C9: install profile chose always-on -> a missing backend still WARNs =="
+printf '{"schemaVersion":2,"alwaysOn":true}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'WARN C9-scheduler'; then pass "C9 chosen -> WARN"; else fail "C9 chosen: $(printf '%s' "$out" | grep C9)"; fi
+echo "== C9: a profile with no alwaysOn answer recorded still WARNs =="
+printf '{"schemaVersion":2}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'WARN C9-scheduler'; then pass "C9 unrecorded -> WARN"; else fail "C9 unrecorded: $(printf '%s' "$out" | grep C9)"; fi
+echo "== C9: an armed job in the profile still WARNs =="
+printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"armed"}}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'WARN C9-scheduler'; then pass "C9 armed -> WARN"; else fail "C9 armed: $(printf '%s' "$out" | grep C9)"; fi
+rm -rf "$t"
+
 echo "== C10: private→public propagation check is gone =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
@@ -2864,13 +2887,15 @@ if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'fresh last_rc=12
 printf '{"id":"fresh","last_rc":0,"last_ts":1,"last_ok_ts":1,"consecutive_skips":3,"note":""}\n' > "$t/health/fresh.json"
 out="$(c129_run "$t/fresh.tsv")"
 if grepq "$out" -F 'WARN C129-state-health' && grepq "$out" -F 'fresh skipped_x3'; then pass "C129 three skips in a row -> WARN"; else fail "C129 skips -> $(printf '%s' "$out" | head -4)"; fi
-mkdir -p "$t/healroot/scripts"; rm -f "$t/health/fresh.json"
+c129_setup_fail() { echo "FAIL: C129 fixture setup failed at line $1"; exit 1; }
+mkdir -p "$t/healroot/scripts" || c129_setup_fail "$LINENO"
+rm -f "$t/health/fresh.json"
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nn=$(date +%%s)\nprintf '"'"'{"id":"old","last_rc":0,"last_ts":%%s,"last_ok_ts":%%s,"consecutive_skips":0,"note":""}\\n'"'"' "$n" "$n" > "%s/health/old.json"\n' "$t" > "$t/healroot/scripts/heal-old.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/heal-nothing.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-old.sh\to\n' > "$t/heal.tsv"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-nothing.sh\to\n' > "$t/noheal.tsv"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\trm -f scripts/heal-old.sh\to\n' > "$t/badheal.tsv"
+printf '#!/usr/bin/env bash\nn=$(date +%%s)\nprintf '"'"'{"id":"old","last_rc":0,"last_ts":%%s,"last_ok_ts":%%s,"consecutive_skips":0,"note":""}\\n'"'"' "$n" "$n" > "%s/health/old.json"\n' "$t" > "$t/healroot/scripts/heal-old.sh" || c129_setup_fail "$LINENO"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/heal-nothing.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-old.sh\to\n' > "$t/heal.tsv" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-nothing.sh\to\n' > "$t/noheal.tsv" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\trm -f scripts/heal-old.sh\to\n' > "$t/badheal.tsv" || c129_setup_fail "$LINENO"
 c129_fix() { HIMMEL_STATE_HEALTH_HEAL_ROOT="$t/healroot" HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --fix --no-color 2>&1; }
 out="$(c129_run "$t/heal.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health' && [ ! -e "$t/health/old.json" ]; then pass "C129 without --fix no heal runs"; else fail "C129 no-fix -> $(printf '%s' "$out" | head -4)"; fi
@@ -2881,10 +2906,29 @@ out="$(c129_fix "$t/noheal.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health'; then pass "C129 --fix whose heal changes nothing -> still FAIL"; else fail "C129 --fix no effect -> $(printf '%s' "$out" | head -5)"; fi
 out="$(c129_fix "$t/badheal.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && grepq "$out" -F 'FAIL C129-state-health' && [ -e "$t/healroot/scripts/heal-old.sh" ]; then pass "C129 --fix refuses a heal that is not a 'bash scripts/' command"; else fail "C129 --fix bad heal -> $(printf '%s' "$out" | head -5)"; fi
-printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv"
+printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv" || c129_setup_fail "$LINENO"
 out="$(c129_fix "$t/dotdot.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped" ]; then pass "C129 --fix refuses a heal script path that climbs out of scripts/"; else fail "C129 --fix dotdot heal -> $(printf '%s' "$out" | head -5)"; fi
+printf '#!/usr/bin/env bash\n: > "%s/escaped-link"\n' "$t" > "$t/outside.sh" || c129_setup_fail "$LINENO"
+ln -s "$t/outside.sh" "$t/healroot/scripts/link-out.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$t/linkout.tsv" || c129_setup_fail "$LINENO"
+out="$(c129_fix "$t/linkout.tsv")"
+if [ -L "$t/healroot/scripts/link-out.sh" ] && [ -s "$t/healroot/scripts/link-out.sh" ] && grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-link" ]; then pass "C129 --fix refuses a heal script that is a symlink out of scripts/"; else fail "C129 --fix symlink heal -> $(printf '%s' "$out" | head -5)"; fi
+mkdir -p "$t/away/sub" || c129_setup_fail "$LINENO"
+printf '#!/usr/bin/env bash\n: > "%s/escaped-dotdot"\n' "$t" > "$t/away/evil.sh" || c129_setup_fail "$LINENO"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/evil.sh" || c129_setup_fail "$LINENO"
+ln -s "$t/away/sub" "$t/healroot/scripts/dirlink" || c129_setup_fail "$LINENO"
+ln -s dirlink/../evil.sh "$t/healroot/scripts/link-dd.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-dd.sh\to\n' > "$t/linkdd.tsv" || c129_setup_fail "$LINENO"
+out="$(c129_fix "$t/linkdd.tsv")"
+if [ -L "$t/healroot/scripts/link-dd.sh" ] && [ -s "$t/healroot/scripts/link-dd.sh" ] && grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-dotdot" ]; then pass "C129 --fix resolves '..' after a symlinked dir the way the kernel does"; else fail "C129 --fix dotdot-through-symlink heal -> $(printf '%s' "$out" | head -5)"; fi
+ln -s heal-old.sh "$t/healroot/scripts/link-in.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-in.sh\to\n' > "$t/linkin.tsv" || c129_setup_fail "$LINENO"
+rm -f "$t/health/old.json"
+out="$(c129_fix "$t/linkin.tsv")"
+if grepq "$out" -F 'healing old with: bash scripts/link-in.sh' && [ -e "$t/health/old.json" ]; then pass "C129 --fix still runs a heal that is a symlink inside scripts/"; else fail "C129 --fix inner symlink heal -> $(printf '%s' "$out" | head -5)"; fi
+rm -f "$t/health/old.json"
 if [ "$(id -u)" -ne 0 ]; then
     printf '#!/usr/bin/env bash\nchmod 000 "%s/lockme.tsv"\n' "$t" > "$t/healroot/scripts/heal-lock.sh"
     printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-lock.sh\to\n' > "$t/lockme.tsv"
@@ -3019,6 +3063,70 @@ if grepq "$out" 'WARN C130-station-sync: station-sync.state'; then pass "C130 a 
 touch "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
+rm -rf "$t"
+
+echo "== C131: the state database ledger, on fixtures built by the real himmel-state =="
+c131_js="$REPO_ROOT/scripts/state/himmel-state.mjs"
+mkdir -p "$HOME/himmel_tmp"
+t="$(mktemp -d "$HOME/himmel_tmp/himmel-doctor-c131.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+chmod 700 "$t"
+c131_ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ; }
+c131_cli() { HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" node "$c131_js" "$@" >/dev/null 2>&1; }
+c131_run() { HIMMEL_DOCTOR_SYSTEMCTL=false HIMMEL_STATE_LEDGER_DIR="" HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" HIMMEL_BUCKET_DIR="$t/bucket" bash "$DOC" --root "$REPO_ROOT" --no-color --only C131 2>&1; }
+c131_reset() { rm -rf "${t:?}/db" "${t:?}/home" "${t:?}/bucket"; mkdir -p "$t/home" "$t/bucket"; }
+c131_reset
+out="$(c131_run)"
+if grepq "$out" 'INFO C131-state-db: no state database and no export' && ! grepq "$out" 'FAIL C131'; then pass "C131 no database and no export -> INFO, never a FAIL"; else fail "C131 unset -> $(printf '%s' "$out" | grep C131)"; fi
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+out="$(c131_run)"
+if grepq "$out" 'OK   C131-state-chain' && grepq "$out" 'OK   C131-state-export' && grepq "$out" 'OK   C131-state-backup' && ! grepq "$out" 'FAIL C131'; then pass "C131 a fresh export and backup on a verified chain -> all OK"; else fail "C131 healthy -> $(printf '%s' "$out" | grep C131)"; fi
+c131_arm() { mkdir -p "$t/home/.himmel/state"; : > "$t/home/.himmel/state/state-ledger.log"; }
+c131_reset
+HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli migrate; HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli enable
+out="$(c131_run)"
+if grepq "$out" 'WARN C131-state-export: the hourly state-ledger cadence is not armed: the export lags' && grepq "$out" 'WARN C131-state-backup: the hourly state-ledger cadence is not armed: no state database backup' && grepq "$out" 'arm the cadence' && ! grepq "$out" 'FAIL C131'; then pass "C131 no run log and no timer, nothing exported or backed up -> WARN naming the arm step, never a FAIL"; else fail "C131 unarmed -> $(printf '%s' "$out" | grep C131)"; fi
+c131_arm
+out="$(c131_run)"
+if grepq "$out" -E 'FAIL C131-state-export: the export lags the database by 1[0-9][0-9] minutes' && grepq "$out" 'FAIL C131-state-backup: no state database backup exists' && grepq "$out" 'OK   C131-state-chain'; then pass "C131 the same state once the cadence has run -> FAIL on the export and the backup"; else fail "C131 armed stale -> $(printf '%s' "$out" | grep C131)"; fi
+c131_cli backup
+out="$(c131_run)"
+if grepq "$out" -E 'FAIL C131-state-export: the export lags the database by 1[0-9][0-9] minutes' && grepq "$out" 'OK   C131-state-backup'; then pass "C131 events three hours old and never exported -> FAIL on the export alone"; else fail "C131 stale export -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable
+rm -f "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"; printf 'not a database' > "$t/db/himmel-state.db"
+out="$(c131_run)"
+if grepq "$out" 'WARN C131-state-ledger: the hourly state-ledger cadence is not armed: the state database or its export cannot be read' && ! grepq "$out" 'FAIL C131'; then pass "C131 a corrupt database, unarmed -> WARN"; else fail "C131 corrupt unarmed -> $(printf '%s' "$out" | grep C131)"; fi
+c131_arm
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-ledger: the state database or its export cannot be read'; then pass "C131 a corrupt database, armed -> FAIL, never an unchecked INFO"; else fail "C131 corrupt armed -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_arm
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli backup
+out="$(c131_run)"
+if grepq "$out" -E 'FAIL C131-state-backup: the newest state database backup is 1[0-9][0-9] minutes old' && grepq "$out" 'OK   C131-state-export'; then pass "C131 a three-hour-old backup -> FAIL on the backup alone"; else fail "C131 old backup -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+node "${c131_js%/*}/tests/break-chain.mjs" "$t/db/himmel-state.db"
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-chain: the event chain is broken at event 2'; then pass "C131 an edited event row -> FAIL naming the first broken event"; else fail "C131 broken chain -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+rm -f "$t/db/himmel-state.db" "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-db: the state database is missing' && grepq "$out" 'a lost database, never a rollback'; then pass "C131 the database file removed, last exported event not a disable -> FAIL"; else fail "C131 lost database -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli disable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+rm -f "$t/db/himmel-state.db" "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"
+out="$(c131_run)"
+if grepq "$out" 'OK   C131-state-db: the state database is absent and its last exported event is state.disable' && ! grepq "$out" 'FAIL C131'; then pass "C131 the database file removed, last exported event is a disable -> OK"; else fail "C131 rollback -> $(printf '%s' "$out" | grep C131)"; fi
+for f in "$t/bucket/state-ledger"/events-*.jsonl; do printf 'not json\n' >> "$f"; done
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-db: the state database is missing and its export cannot be read'; then pass "C131 no database and an unreadable export -> FAIL"; else fail "C131 lost, bad export -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+rm -rf "$t/db"; c131_cli migrate; c131_cli enable
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

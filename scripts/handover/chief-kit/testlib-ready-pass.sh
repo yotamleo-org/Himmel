@@ -17,6 +17,9 @@ ready_pass_bin() {
     mkdir -p "$1" "$1/envroot" "$1/quota" || return 1
     READY_PASS_DIR="$1"
     export GH_READ_ENV_ROOT="$1/envroot" HIMMEL_QUOTA_DIR="$1/quota" READY_STUB_GATE_FILE="$1/owner-gate.mjs"
+    mkdir -p "$1/mirror" || return 1
+    export HIMMEL_JIRA_MIRROR="$1/mirror"
+    printf '## Proof\n\nEvidence: none — ready-pass fixture: no recordable path\n' > "$1/mirror/$KP-1.md"
     printf "console.log('codeowner-review-gate: PASS — yotamleo has admin permission — not an outside PR');\n" > "$1/owner-gate.mjs"
     [ -z "${JIRA_CMD:-}" ] || [ "$JIRA_CMD" = "$1/jira" ] || export READY_PASS_JIRA_NEXT="$JIRA_CMD"
     cat > "$1/jira" <<'STUB'
@@ -40,8 +43,16 @@ DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row fai
 [ -z "${READY_STUB_DEFAULT_BODY:-}" ] || DEFAULT_BODY="$READY_STUB_DEFAULT_BODY"
 k=@@KP@@
 DEFAULT_TITLE="fix(x): [$k-1] t (#1)"
+t="${READY_STUB_TITLE-$DEFAULT_TITLE}"
+while [ -n "${HIMMEL_JIRA_MIRROR:-}" ] && [[ "$t" =~ \[([A-Za-z][A-Za-z0-9]*-[0-9]+)\] ]]; do
+    kk=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+    [ -f "$HIMMEL_JIRA_MIRROR/$kk.md" ] || printf '## Proof\n\nEvidence: none — ready-pass fixture: no recordable path\n' > "$HIMMEL_JIRA_MIRROR/$kk.md"
+    t=${t#*"${BASH_REMATCH[0]}"}
+done
 case "$*" in
     "repo view --json owner,name"*) printf '%s main\n' "${READY_STUB_NWO:-o/r}"; exit 0 ;;
+    "pr view "*"--json headRefOid,state,title"*)
+        [ "${READY_STUB_PRED_KEYLESS:-}" != 1 ] || { printf '{"headRefOid":"%s","state":"OPEN","title":"chore: keyless"}\n' "${READY_STUB_HEAD:-}"; exit 0; } ;;
     # cr-disposition.sh check (go.sh): the PR's head branch.
     "pr view "*"--json headRefName"*) printf '%s\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
     # trust_path_check (ready-check check 12): the default branch's list, then the

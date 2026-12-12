@@ -2,50 +2,6 @@
 # resume-slot.sh — pick the BEST relaunch slot from current usage.
 #
 # arm-resume.sh's `--time auto` always returned the next cap RESET, so it
-# parked the next session hours away even when the bank was wide open. That
-# wastes available quota. This script makes the choice usage-AWARE:
-#
-#   * If every rate-limit window has headroom (utilization < --threshold),
-#     relaunch ASAP — now + --buffer-min minutes (just enough for the current
-#     session to /exit). Maximize throughput; don't space sessions out.
-#   * If a window is at/over the threshold (effectively exhausted), wait until
-#     that window resets. When several are exhausted, wait for the LATEST reset
-#     (the binding constraint). A new session before then would just stall.
-#
-# Source: yotamleo/claude-statusline usage cache (same as cap-reset-time.sh):
-#   /tmp/claude/statusline-usage-cache.json — rewritten every ~60s while a
-#   claude session is live. Schema:
-#     { "five_hour": { "utilization": <float %>, "resets_at": "<ISO8601 UTC>" },
-#       "seven_day": { "utilization": <float %>, "resets_at": "<ISO8601 UTC>" } }
-#   Schema drift: newer statusline builds write resets_at as
-#   a RAW EPOCH STRING like "1783760400" — both forms are accepted.
-#
-# Usage:
-#   bash scripts/handover/resume-slot.sh                 # prints HH:MM 24h local
-#   bash scripts/handover/resume-slot.sh --emit epoch    # seconds-since-epoch
-#   bash scripts/handover/resume-slot.sh --emit iso      # ISO 8601 local
-#   bash scripts/handover/resume-slot.sh --emit reason   # human one-liner (why)
-#   bash scripts/handover/resume-slot.sh --emit all      # epoch<TAB>hhmm<TAB>reason
-#
-# Optional:
-#   --threshold <pct>   Utilization at/above which a window counts as
-#                       exhausted. Must be 0-100. Default 90. Env override:
-#                       RESUME_SLOT_THRESHOLD — an explicit
-#                       flag still wins; a non-numeric OR out-of-range env
-#                       value falls back to the default instead of erroring
-#                       (an out-of-range FLAG errors). This is the
-#                       SECOND, independent bank wall: the auto-arm watchdog
-#                       has its own AUTO_ARM_THRESHOLD (scripts/hooks/
-#                       auto-arm-on-cap.sh) and raising one does NOT raise
-#                       the other.
-#   --buffer-min <min>  Minutes from now for the ASAP slot. Default 4.
-#   --cache <path>      Override cache path.
-#   --max-age <s>       Refuse if cache older than <s>s. Default 300. 0 skips.
-#
-# Exit codes:
-#   0  printed the chosen slot
-#   1  usage / input error
-#   2  cache not found OR stale (>--max-age) OR unparseable
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -87,7 +87,7 @@ echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0
 OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
-EXPECTED="$(printf '%s\n' scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+EXPECTED="$(printf '%s\n' scripts/evidence/drivers/himmel/8524.sh scripts/himmel-doctor.sh scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
 if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
 
 echo "== LG6: scope =="
@@ -174,6 +174,42 @@ mkroot
 put scripts/telemetry/w.mjs 'const db = new DatabaseSync("himmel-state.db");'
 lint
 want "telemetry does not exempt state DB opens" 1
+
+echo "== LG8: bun:sqlite writers the line check misses =="
+BUN_IMPORT="import { Database } from 'bun:sqlite';"
+mkroot
+put scripts/other/bound.ts "$BUN_IMPORT
+const path = join(process.env.HIMMEL_STATE_DB_DIR!, 'himmel-state.db');
+const db = new Database(path);"
+put scripts/other/open.ts "const db = Database.open(join(dir, 'himmel-state.db'));"
+put scripts/other/alias.ts "import { Database as Bun } from 'bun:sqlite';
+const db = new Bun(join(dir, 'himmel-state.db'));
+const open = Bun.open(join(dir, 'himmel-state.db'));"
+put scripts/other/multi.ts "const db = new Database(
+  join(dir, 'himmel-state.db'),
+  { create: true }
+);"
+lint
+want "LG8 writers exit 1" 1
+named "LG8 path bound on another line" "scripts/other/bound.ts:3 Database"
+named "LG8 Database.open" "scripts/other/open.ts:1 Database"
+named "LG8 alias and alias.open" "scripts/other/alias.ts:2 Database"
+named "LG8 alias.open" "scripts/other/alias.ts:3 Database"
+named "LG8 multi-line call" "scripts/other/multi.ts:1 Database"
+mkroot
+put scripts/other/r.ts "$BUN_IMPORT
+const path = join(process.env.HIMMEL_STATE_DB_DIR!, 'himmel-state.db');
+const db = new Database(path, { readonly: true });
+const db2 = Database.open(path, { readonly: true });
+const mem = new Database(':memory:');"
+lint
+want "LG8 read-only readers and an unrelated in-memory DB exit 0" 0
+mkroot
+put scripts/state/w.ts "const db = Database.open(join(dir, 'himmel-state.db'));"
+put scripts/other/test-w.ts "const path = join(dir, 'himmel-state.db');
+const db = new Database(path);"
+lint
+want "LG8 scripts/state/ and a test-* file are not scanned by the binding pass" 0
 
 echo "== LG7: impacted selection =="
 cd "$REPO" || exit 1

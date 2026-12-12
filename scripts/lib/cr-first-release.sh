@@ -1,63 +1,7 @@
 #!/usr/bin/env bash
 # cr-first-release.sh — release `ci:go` once the reviewers have passed.
 #
-# ci.yml starts every job of a PR at once and does not read CI_GO_GATE or the `ci:go`
-# label, so nothing waits for this release: keep CI_GO_GATE off or unset. With it on this
-# stays harmless, because a pull_request run has a heavy job at the head moments after
-# the push, which is the quiet "head already released" path below.
-#
-# It releases a heavy CI that waits for the `ci:go` label at the moment the
-# reviewer gate passes at the PR head, from the events that change the answer (a verdict
-# written, a thread resolved, a CodeRabbit read, a cheap run going red or
-# settling, the chief tick) — no timer, no background process.
-#
-#   cr_first_release <pr> <head> [<owner/name>]
-#     Quiet (no output, rc 0): switch off or unset, fork PR, PR closed or head
-#       moved, head already released (a `ci:go` labeled event at or after the
-#       head commit, or a heavy job of a pull_request run that actually ran at the head).
-#     CR-FIRST HOLD <reason> <age>        rc 1  (one line per reason)
-#     CR-FIRST HOLD degraded (<why>)      rc 3  (a read failed; never releases)
-#     CR-FIRST RELEASE <reason>           rc 0  (label removed then added; the remove
-#                                                only leaves an `unlabeled` event when ci:go
-#                                                was on the PR, so a first release at a head
-#                                                shows `labeled` alone and a re-release over
-#                                                a stale label shows `unlabeled` then `labeled`)
-#     CR-FIRST ERROR <what>               rc 2  (config error, label missing,
-#                                                label write failed)
-#     CR-FIRST ALERT <text>               once per (hard reviewer, reason)
-#     CR-FIRST MANUAL-RELEASE <pr> <head> once per head: a `ci:go` event with
-#                                         no line in the release ledger
-#   Callers invoke it best-effort (`|| true`): it never fails a caller.
-#   cr_first_switch_on <owner/name>   rc 0 only when CI_GO_GATE reads `on`; the
-#     check-ci / ready-check / tick callers read it before anything else.
-#
-# The release is `scripts/lib/review-merge-gate.sh` cr_reviewer_gate with
-# --release: no cheap job may be red (the latest check-run of each cheap name
-# decides), then every hard reviewer must pass at the head; a CodeRabbit
-# review still in progress relaxes with a NOTE (decision 1066: CodeRabbit is
-# best effort), while a posted CodeRabbit finding or an open thread holds. A
-# cheap run still in flight does not hold:
-# the heavy run re-runs every cheap job at the head, so the reviewers are the
-# only wait and the two runs overlap. The per-head ledger it writes is
-# scripts/cr/cr-trigger-ledger.sh — NOT the CodeRabbit trigger ledger in
-# scripts/lib/coderabbit-trigger-ledger.sh. Its cheap_settled_at is the last
-# cheap completion when the cheap run had settled at release, null when not.
-#
-# A `ci:go` while the cheap run is still going cancels that run (OQ3); the go
-# run's same-named check-runs then supersede the cancelled ones.
-#
-# Env: CR_FIRST_HEAVY_RE / CR_FIRST_CHEAP_RE (check-run name regexes),
-# CR_FIRST_NOW (epoch seam for tests),
-# CR_FIRST_LEDGER / CR_FIRST_ALERTS (see cr-trigger-ledger.sh),
-# CR_FIRST_READONLY=1 (a passing gate prints `CR-FIRST PENDING-RELEASE ...` and
-# writes no label, no ledger line and no alert: ready-check.sh is a read-only script),
-# HIMMEL_CONSOLE_DOC (extra alert sink: a chief doc named *-chief.md).
-#
-# Sourceable (cr_first_release) and executable:
-#   bash scripts/lib/cr-first-release.sh [--pr N] [--head SHA] [--repo OWNER/NAME]
-#   With no --pr, the PR is the one for the branch checked out in the caller's
-#   directory (the cwd a hand-off to the anchor's copy preserves).
-# bash 3.2-safe; does not toggle set -e.
+# Output lines include CR-FIRST RELEASE <reason>, or CR-FIRST HOLD <reason> <age>.
 
 _CRF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=flock.sh

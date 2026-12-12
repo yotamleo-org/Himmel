@@ -83,7 +83,7 @@ pass as a clean base run.
 Full usage line from the script:
 
 ```
-usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|push FILE [DEST]|trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
+usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|push FILE [DEST]|trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
 ```
 
 | Verb | What it does |
@@ -91,7 +91,7 @@ usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore NAME|audi
 | `up` | Power on the VM and wait for SSH |
 | `down` | Graceful power-off (pass `graceful=False` in code for hard power-off) |
 | `snapshot NAME [--no-secret-scan]` | Take a named VirtualBox snapshot. REFUSES if the guest holds a `.env` / `.env.*` (fail-closed: a powered-off or unscannable guest is refused too); `--no-secret-scan` is the explicit, loud override |
-| `restore NAME` | Restore to a named snapshot (powers off + restores) |
+| `restore NAME` (alias `revert`) | Restore to a named snapshot (powers off + restores) |
 | `audit-base NAME` | Restore snapshot `NAME`, run the snapshot secret scan on it, power off. Exits 1 (REFUSING) if the image holds a `.env`; use it before trusting or sharing an old base. Overwrites the VM's current state. If a matrix base is wanted later, rebuild it by staging the RC with `vm_stage_tree` (excludes the secret set) and snapshotting; `snapshot` runs the same scan. |
 | `baseline NAME` | Restore `NAME` if it exists, else provision from scratch and snapshot it — idempotent clean-state shortcut |
 | `clone [REF]` | Shallow-clone the private himmel repo onto the guest (`REF` defaults to `main`). A git checkout already at `~/himmel` (the one baked into `suite-ready-v4`) is fetched and detached at `REF` (a branch, tag or SHA) instead; a non-git or locally modified `~/himmel` is refused |
@@ -122,6 +122,22 @@ refuses; inspect it by hand.
 
 **All invocations must be from the primary checkout** (not a worktree) — the
 SDK resolves `.env` via `git rev-parse --git-common-dir`; worktrees lack `.env`.
+
+## Mac station — the tart backend
+
+On a Mac, `vmsdk.py mac_tahoe <verb>` drives a [tart](https://tart.run) VM instead of VirtualBox
+(`mac_tahoe` is a clone of the local golden `tahoe-dev-base-v2`; a Linux guest is added in
+`~/.himmel/vm/tart.json`, see [docs/setup/vms.md](../../../../../docs/setup/vms.md#mac-vms-tart)).
+Same verbs: `up`, `down`, `snapshot NAME`, `restore NAME` / `revert NAME`, `exec`, `trigger`
+(arm). Differences to know before you run it:
+
+- **Snapshot is a clone.** tart has no snapshots: `snapshot` scans, stops the guest, clones it
+  to `<vm>--snap-NAME` and starts it again; `revert` deletes the working VM, clones the snapshot
+  back and leaves it stopped (`up` to boot it). Guest state, not host state, is what returns.
+- **Capped at 4 vCPU / 8 GB**, set when the working VM is first cloned from the golden.
+- **At most 2 macOS VMs run at once** (Apple licence); `up` refuses a third.
+- `provision` and `e2e` are VirtualBox-only (exit 4); no vm-lease for tart VMs.
+- Never run, change or delete a golden; only `up` clones it.
 
 ## After-report runner — `scripts/vm/after-report.sh`
 

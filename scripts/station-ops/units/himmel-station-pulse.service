@@ -8,4 +8,4 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LC_ALL=C
 UnsetEnvironment=BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
 ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/observability/station-state-pulse.sh run
-TimeoutStartSec=2100
+TimeoutStartSec=3000

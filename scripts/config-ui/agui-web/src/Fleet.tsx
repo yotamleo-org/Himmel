@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 // @ts-expect-error: plain ES module shared with the chief (no types).
 import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
+import { startPoll } from "./poll";
 import { FleetFilterBar } from "./FleetMenu";
 import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
@@ -45,25 +46,21 @@ const ago = (ms: number) => {
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ago`;
 };
 const mins = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
+const since = (at: number | null, now: number) => (at === null ? "?" : mins(Math.max(0, Math.floor((now - at) / 60000))));
 
-export type FleetState = { fleet: Fleet | null; error: string | null };
+export type FleetState = { fleet: Fleet | null; error: string | null; checkedAt?: number };
 
 export function useFleet(token: string | null): FleetState {
   const [st, setSt] = useState<FleetState>({ fleet: null, error: null });
   useEffect(() => {
     if (!token) return;
-    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const r = await fetch(FLEET_URL, { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-        if (!r.ok) throw new Error(r.status === 401 ? "the token was refused" : `the server answered ${r.status}`);
-        const f = (await r.json()) as Fleet;
-        if (live) setSt({ fleet: f, error: null });
-      } catch (e) { if (live) setSt((s) => ({ ...s, error: String((e as Error).message ?? e) })); }
-      if (live) timer = setTimeout(poll, POLL_MS);
-    };
-    poll();
-    return () => { live = false; clearTimeout(timer); };
+    return startPoll<Fleet>({
+      url: FLEET_URL, token,
+      onData: (f) => setSt({ fleet: f, error: null, checkedAt: Date.now() }),
+      onFresh: () => setSt((v) => ({ ...v, error: null, checkedAt: Date.now() })),
+      onError: (error) => setSt((v) => ({ ...v, error })),
+      describe: (status) => status === 401 ? "the token was refused" : `the server answered ${status}`,
+    });
   }, [token]);
   return st;
 }
@@ -103,7 +100,8 @@ function Section({ id, title, count, initial, force = false, className, children
 }
 
 export function FleetPage({ token, state, console: selected = null }: { token: string; state: FleetState; console?: string | null }) {
-  const { fleet, error } = state;
+  const { fleet, error, checkedAt } = state;
+  const readAt = checkedAt ?? fleet?.generatedAt ?? 0;
   const [now, setNow] = useState(Date.now());
   const [filters] = useFilters();
 
@@ -156,12 +154,12 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {counts.orphaned > 0 ? <Jump to="orphans" className="fleet-orphan-count">{`${counts.orphaned} orphaned`}</Jump> : "0 orphaned"}
           {" · "}<Jump to="finished">{`${counts.finished} finished`}</Jump>
           {filtering(filters) && ` · showing ${counts.shown} of ${counts.total} (filters on)`}
-          {` · updated ${ago(now - fleet.generatedAt)}`}
+          {` · updated ${ago(now - readAt)}`}
         </span>}
       </header>
       <main className="fleet" aria-label="Chief board">
         {error && (fleet
-          ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - fleet.generatedAt)}.</p>
+          ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - readAt)}.</p>
           : <p className="run-error" role="alert">The fleet view stopped: {error}.</p>)}
         {unavailable && <p className="run-error" role="alert">The process census failed: this list is not the fleet.</p>}
         {fleet?.census === "degraded" && <p className="quiet">Some sessions could not be read; the list may be incomplete.</p>}
@@ -194,7 +192,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
             <Orphans sessions={s.orphans} procs={s.processOrphans} unread={fleet.processOrphans === null} token={token} now={now} />
           </Section>}
         {fleet && s.waits.length > 0 && <Section id="waits" title="Long-lived waits" count={s.waits.length} initial={false} className="fleet-waits">
-          <Waits waits={s.waits} />
+          <Waits waits={s.waits} now={now} />
         </Section>}
         {fleet && t3Visible(filters) && <Section id="t3-threads" title="T3 threads" count={fleet.t3Counts?.total ?? tree?.nodes.length ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
           <T3LiveCounts counts={fleet.t3Counts ?? null} />
@@ -321,7 +319,7 @@ function Orphans({ sessions, procs, unread, token, now }: { sessions: ReturnType
       <tbody>{procs.map((p) => <tr key={p.pid}>
         <td>{p.pid}</td>
         <td className={p.owner === "orphan" || p.kind === "stuck" ? "fleet-why fail" : ""}>{p.kind === "stuck" && <b>STUCK </b>}{p.owner === "orphan" ? "no live session above it" : shortName(p.owner)}</td>
-        <td>{mins(p.ageMin)}</td>
+        <td>{since(p.startedAt, now)}</td>
         <td className="fleet-action">{p.kind === "stuck" ? "its pgrep -f pattern matches this wrapper, so the wait never ends; " : ""}{p.owner === "orphan" ? `close: kill ${p.pid}` : "ask the owning session to TaskStop"}</td>
       </tr>)}</tbody>
     </table>}
@@ -330,10 +328,10 @@ function Orphans({ sessions, procs, unread, token, now }: { sessions: ReturnType
   </>;
 }
 
-function Waits({ waits }: { waits: ProcessOrphan[] }) {
+function Waits({ waits, now }: { waits: ProcessOrphan[]; now: number }) {
   return <table className="fleet-procs" aria-label="Long-lived waits">
     <thead><tr><th>pid</th><th>owner</th><th>age</th></tr></thead>
-    <tbody>{waits.map((p) => <tr key={p.pid}><td>{p.pid}</td><td>{shortName(p.owner)}</td><td>{mins(p.ageMin)}</td></tr>)}</tbody>
+    <tbody>{waits.map((p) => <tr key={p.pid}><td>{p.pid}</td><td>{shortName(p.owner)}</td><td>{since(p.startedAt, now)}</td></tr>)}</tbody>
   </table>;
 }
 
@@ -352,13 +350,13 @@ function T3LiveCounts({ counts }: { counts: T3Counts | null }) {
 }
 function T3Threads({ threads }: { threads: T3Thread[] | null }) {
   if (threads === null) return <p className="quiet" role="status">The T3 thread list could not be read.</p>;
-  const rows = [...threads].sort((a, b) => T3_ORDER[a.state] - T3_ORDER[b.state] || a.idleMin - b.idleMin);
+  const rows = [...threads].sort((a, b) => T3_ORDER[a.state] - T3_ORDER[b.state] || (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return <table className="fleet-procs" aria-label="T3 threads">
     <thead><tr><th>thread</th><th>state</th><th>provider</th><th>age</th><th>pids</th></tr></thead>
     <tbody>{rows.map((t) => <tr key={t.threadId}>
       <td title={t.threadId}>{t.title || t.threadId}</td>
       <td><span className={`state ${t.state === "running" ? "running" : t.state === "settled" ? "idle" : "waiting"}`}>{t.state}</span>{t.waitingOn && ` on a ${t.waitingOn}`}</td>
-      <td>{t.provider ?? ""}</td><td>{mins(t.ageMin)}</td><td>{t.pids.join(", ")}</td>
+      <td>{t.provider ?? ""}</td><td>{since(t.createdAt, Date.now())}</td><td>{t.pids.join(", ")}</td>
     </tr>)}</tbody>
   </table>;
 }
@@ -385,7 +383,7 @@ function T3Leaf({ n, rows, token }: { n: T3Node; rows: Row[]; token: string }) {
             <span className="fleet-name" title={t3Tip(n)}>{n.title || n.ticket || "thread"}</span>
             <span className="fleet-chip">{n.role}</span>
           </span>
-          <span className="fleet-act">{`idle ${mins(n.idleMin)} · age ${mins(n.ageMin)}`}</span>
+          <span className="fleet-act">{`idle ${since(n.updatedAt, Date.now())} · age ${since(n.createdAt, Date.now())}`}</span>
           <span className="fleet-actions">
             {local && <a className="fleet-link" href={rowHref(token, local) ?? undefined}>open</a>}
             {pr && (pr.url ? <a className="fleet-link" href={pr.url} target="_blank" rel="noreferrer">{`PR ${pr.number}`}</a> : <span className="fleet-age">{`PR ${pr.number}`}</span>)}

@@ -137,5 +137,5 @@ test("requests that arrive while a fleet read is running share it: one census ru
   expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
   expect(t.runs()).toBe(1);
   expect((await get()).status).toBe(200);
-  expect(t.runs()).toBe(2);
+  expect(t.runs()).toBe(1);
 });

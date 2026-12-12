@@ -18,6 +18,7 @@ seeded scripts/eval/lane-quality/run.sh
 seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/impacted-suites.sh
+no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
@@ -25,11 +26,11 @@ no-session scripts/eval/sandbox-poc/probe.sh
 no-session scripts/eval/worktree-latency-curve.sh
 no-session scripts/hermes/parity-measure.py
 no-session scripts/eval/review-panel/run.sh
+no-session scripts/verify/t1.sh
 remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh
 text-only scripts/hooks/check-worktree-isolation.sh
-text-only scripts/lib/shared-branch-lock.sh
 fixture scripts/telegram/fixture-repo.ts
 '
 

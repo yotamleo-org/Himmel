@@ -569,7 +569,7 @@ implementing inline instead of dispatching a worker.
 - **Subagent discriminator (settled, do not retry).** The documented signal is the
   `agent_id` payload field, present only when the hook fires inside a subagent call. A
   first attempt keyed the exemption on `CLAUDE_CODE_CHILD_SESSION=1` and was falsified:
-  the genuine top-level orchestrator session launched through the armed or scheduled
+  the genuine top-level orchestrator session launched through the scheduled-launch
   path carries it too, because an Agent-tool dispatch runs as a nested sub-invocation
   of the same top-level session (same session id, same transcript file), so the
   variable means this CLI process was itself launched as a child of something and
@@ -2588,7 +2588,7 @@ start-up. Its path comes from `os.userInfo().homedir`, with no env input:
   the user manager.
 - Lane workers started from the dispatch route, and the chief's discipline over
   relayed text.
-- The session armed through `arm-resume.sh` runs as plain `claude`, with no
+- The session launched through `arm-resume.sh` runs as plain `claude`, with no
   sandbox, outside the bridge envelope. It can write the poller's log
   (operator: "Keep /arm as is"). It carries no bridge marker until the bridge
   sandbox makes `arm-resume.sh` write one, and that marker fences only its
@@ -3085,7 +3085,7 @@ canonical fence is always available and is the remedy. Spec:
 ### `block-rogue-claude-schedule.sh` — raw scheduler-arm guard
 
 Fires on Bash/PowerShell. Refuses a tool call that registers an OS scheduler
-job which launches claude **without** routing through the sanctioned arming
+job which launches claude **without** routing through the sanctioned scheduled-launch
 tools (`arm-resume.sh`, `pipeline-cadence.sh`, `schedule-resume.sh`). Blocks
 when the command BOTH (a) registers a job — `schtasks /create`,
 `Register-ScheduledTask`/`Register-ScheduledJob`, a `crontab` write, or
@@ -3104,7 +3104,7 @@ autonomous run is wasted. `arm-resume.sh` already emits the
 dedups and self-cleans; this guard forces scheduled claude relaunches back
 through it.
 
-**Known limitation (accepted):** only catches a rogue arm that writes the
+**Known limitation (accepted):** only catches a rogue scheduled launch that writes the
 launcher AND registers it in ONE tool call (the System32-cwd incident shape). A
 split across two calls — write the `.bat` in call 1, `schtasks /create
 /tr that.bat` in call 2 — carries no `claude` token on the register call and
@@ -4551,7 +4551,7 @@ A bare `kill <konsole pid>` ended 20 workers at once: the window was the
 parent of every later worker tab. This guard fires on `Bash`, only when
 `HIMMEL_CONSOLE_DOC` is set and the session's own `-n` name ends in `-chief` or
 `-console`; a name it cannot resolve is held to the chief rule (a fence fails closed), which
-never refuses a kill of a pid with no live claude in it. A worker session and an unset
+never refuses a kill of a pid with no live claude in it. A worker and an unset
 `HIMMEL_CONSOLE_DOC` change nothing.
 
 The text decides only whether a command is understood; the deny about a pid rests on
@@ -5248,12 +5248,12 @@ utilization crosses `AUTO_ARM_THRESHOLD` (default 90%):
 
 1. writes a mechanical status snapshot into the handover root
    (`scripts/lib/handover-path.sh` resolution; falls back to the state
-   dir when the root is unresolvable OR unwritable — the arm matters
+   dir when the root is unresolvable OR unwritable — the scheduled launch matters
    more than the snapshot's address). The snapshot name is stable per
    cap-window+session, so retries overwrite in place (no file spam),
-2. arms a resume via `arm-resume.sh --time smart --handover <snapshot>`
+2. schedules a resume via `arm-resume.sh --time smart --handover <snapshot>`
    (rc=3 "already armed" counts as success — dedup with any
-   operator-armed or chief-armed job),
+   operator-scheduled or chief-scheduled job),
 3. blocks the in-flight tool call ONCE (exit 2) so the model is told to
    write a full handover and wind down. The fired marker is keyed per
    cap window AND per session (from the PreToolUse `session_id`), so
@@ -5276,11 +5276,11 @@ fail-closed convention, with a two-grade failure policy:
   observed across `AUTO_ARM_STALE_MIN_CHECKS` (default 3) consecutive
   real checks of a live session, escalates — a one-shot exit-2 block
   keyed per wedge-mtime AND per session (each concurrent/subsequent
-  session gets its own wind-down notice) plus a safety arm at the stale
-  cache's `five_hour` `resets_at` when 2min–24h out, else now+5h. The
-  arm uses an explicit HH:MM, never `--time smart` (smart re-reads the
+  session gets its own wind-down notice) plus a safety scheduled launch at the stale
+  cache's `five_hour` `resets_at` when 2min–24h out, else now+5h. That
+  launch uses an explicit HH:MM, never `--time smart` (smart re-reads the
   same wedged cache and fail-closes — detect and recover would die
-  together). The arm stays globally deduped via arm-resume rc=3; if
+  together). That launch stays globally deduped via arm-resume rc=3; if
   the one-shot marker itself cannot be persisted, the block downgrades
   to a repeating visible exit-1 warn rather than block-looping.
 - **Watchdog malfunction** (python3 missing/crashed/hung, unwritable
@@ -5296,15 +5296,15 @@ fail-closed convention, with a two-grade failure policy:
   even after the kill), and a bounded `read -t 5` for the stdin
   payload.
 
-Arm failures leave no fired marker (next interval retries) and after
+Failures to schedule leave no fired marker (next interval retries) and after
 `AUTO_ARM_MAX_ARM_FAILURES` (default 3) consecutive failures the hook
 escalates to the one-shot exit-2 block anyway — "the safety net is
 TORN, arm manually" — because a watchdog that sees the cliff must bark
 even when its own parts are broken.
 
-This is the *detect* half of auto-resume on a usage cap (the arm half is
+This is the *detect* half of auto-resume on a usage cap (the scheduling half is
 `arm-resume.sh`). Boundary vs the Telegram bridge supervisor: the supervisor
-parks the OWNER relaunch; this hook arms a WORK-session resume — both
+parks the OWNER relaunch; this hook schedules a WORK-session resume — both
 funnel through the `HIMMEL-Resume-*` scheduler dedup.
 Kill switch: `AUTO_ARM_DISABLE=1` in the launching shell.
 Operational dependency: the usage cache is only fresh while the
@@ -6046,7 +6046,7 @@ only the tick's `denials=` field.
   what a running waiter saw rise. The `denial-page` kind routes silent.
 - **Unavailable denials.** `tick.sh` drops every "Classifier unavailable" row (the
   classifier failing under load, not a refusal) before it classes, in the window
-  and in the total. `denial-unavail=<leg>[,<leg>]@<epoch>` names each leg whose
+  and in the total. `denial-unavail=<worker>[,<worker>]@<epoch>` names each worker whose
   every row in the read tail is one, with the ts of the first row the tail read.
   The field carries labels only.
 - **Stuck page, chief first.** A page that is still un-acked 30 min on, with no doc
@@ -6128,9 +6128,9 @@ PreToolUse hook never fires) while subagents return
 `"You have hit your session limit"` as their tool RESULT text. The usage
 cache (frozen at session start on this setup) also reads low, so both
 existing detection paths miss the cap entirely — the session wakes up with
-no armed resume and no handover.
+no scheduled resume and no handover.
 
-**On detection:** same arm + one-shot-block contract as `auto-arm-on-cap.sh`:
+**On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
 per session — the model is told: resume armed, write a handover now). The
@@ -6532,7 +6532,7 @@ A sanctioned surface for the operator to trigger a bounded privileged action fro
 Telegram. Auth model **B2**: the **trusted bridge** (`scripts/telegram/`) parses a
 structured command and invokes the action DIRECTLY — the spawned `claude` agent is
 **never in the trust path**. So a conversational "resume HIMMEL-x" to the agent does
-NOT arm anything; only the bridge-parsed `/arm` does. Auth = **operator-identity**: the
+NOT schedule anything; only the bridge-parsed `/arm` does. Auth = **operator-identity**: the
 allowlisted operator (sender ∈ global `allowFrom`) sent a non-forwarded, typed `/arm`
 in a DM **or an allowlisted group** — never body content an attacker could inject.
 
@@ -6573,7 +6573,7 @@ enables nothing:
   not eligible; only a genuinely typed `m.text` command is.
 - **Forward-refuse** — a forwarded `/arm` (any Telegram forward marker) is refused
   and audited (`refused-forwarded`); this kills the prompt-injection vector.
-- The arm runs fire-and-forget off the ingest loop (a slow `--time smart` arm can't
+- The scheduled launch runs fire-and-forget off the ingest loop (a slow `--time smart` call can't
   stall polling); the operator reply goes via the chat outbox + flush.
 
 **Audit:** one append-only, sanitized line per attempt (executed OR refused) to

@@ -11,6 +11,7 @@
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
+export HIMMEL_FAST_LOCAL_CLOSURE=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -518,6 +519,7 @@ rm -f "$GT"/scripts/observability/*.test.*
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -ne 0 ]; then pass "node guard fails when no observability .test.mjs exists"; else fail "node guard passed with no observability .test.mjs"; fi
 : > "$GT/scripts/observability/new-thing.test.mjs"
+mkdir -p "$GT/scripts/observability/tests"; : > "$GT/scripts/observability/tests/nested.test.mjs"
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "node guard passes with a new observability .test.mjs"; else fail "node guard failed with a new .test.mjs: rc=$rc"; fi
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
@@ -2227,12 +2229,53 @@ out=$(cd "$FLX" && bash "$IS" --check "$fl_untrusted..HEAD" --from-file "$FLV" 2
 fl_expect 'FL1i3 check untrusted base' 'FAST-LOCAL UNAVAILABLE \(untrusted-base-ref'
 if [ ! -e "$FLX/sentinel" ] && ! grepq "$out" 'LOCAL-FAST'; then pass 'FL1i3 no untrusted classifier executes'; else fail 'FL1i3 untrusted classifier executed'; fi
 
+echo "== fast-local narrowing =="
+FLN="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN"' EXIT
+(
+    fixture_enter_git_init_dir "$FLN" || exit 1
+    git init -q
+    git config user.email fixture@example.test
+    git config user.name Fixture
+)
+mkdir -p "$FLN/scripts/ci" "$FLN/scripts/cr" "$FLN/scripts/handover" "$FLN/scripts/lib"
+cp "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$FLN/scripts/ci/"
+cp "$REPO_ROOT/scripts/lib/timeout-bin.sh" "$FLN/scripts/lib/"
+cp "$IS" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLN/scripts/cr/"
+cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FLN/scripts/handover/"
+awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-fn-vm.sh"}' "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$FLN/scripts/ci/run-shell-tests.sh"
+printf '^fixture-trust/' > "$FLN/scripts/ci/ci-trust-paths.txt"
+: > "$FLN/scripts/ci/tree-invariant-suites.txt"
+printf 'before\n' > "$FLN/scripts/lib/fn-lib.sh"
+for s in lib other changed vm; do printf 'bash scripts/lib/fn-lib.sh\n' > "$FLN/scripts/test-fn-$s.sh"; done
+for s in lib other changed vm; do printf 'scripts/test-fn-%s.sh\t3\n' "$s"; done > "$FLN/scripts/ci/suite-durations.tsv"
+: > "$FLN/scripts/ci/suite-tiers.tsv"
+git -C "$FLN" add -A
+git -C "$FLN" commit -qm 'chore: fixture base'
+fn_base=$(git -C "$FLN" rev-parse HEAD)
+git -C "$FLN" update-ref refs/remotes/origin/main "$fn_base"
+printf 'after\n' >> "$FLN/scripts/lib/fn-lib.sh"
+printf 'exit 0\n' >> "$FLN/scripts/test-fn-changed.sh"
+git -C "$FLN" commit -qam 'fix: change fixture'
+fn_plan() { (cd "$FLN" && env -u HIMMEL_FAST_LOCAL_CLOSURE "$@" bash "$IS" --plan "$fn_base..HEAD" 2>&1); }
+out=$(fn_plan)
+fl_expect 'FN1 untouched CI-eligible suite stays CI' '^CI scripts/test-fn-other\.sh$'
+fl_expect 'FN2 sibling suite of an edited file stays LOCAL-FAST' '^LOCAL-FAST scripts/test-fn-lib\.sh '
+fl_expect 'FN3 PR-changed suite stays LOCAL' '^LOCAL scripts/test-fn-changed\.sh \(changed:'
+fl_expect 'FN4 CI-ineligible suite stays LOCAL' '^LOCAL scripts/test-fn-vm\.sh \(not run in CI'
+fl_expect 'FN5 summary counts one fast-local suite' '1 fast-local$'
+if grepq "$out" '^LOCAL-FAST scripts/test-fn-other\.sh'; then fail 'FN1b untouched suite leaked into LOCAL-FAST'; else pass 'FN1b no untouched LOCAL-FAST row'; fi
+out=$(fn_plan HIMMEL_FAST_LOCAL_CLOSURE=1)
+fl_expect 'FN6 HIMMEL_FAST_LOCAL_CLOSURE=1 restores the closure class' '^LOCAL-FAST scripts/test-fn-other\.sh '
+out=$(fn_plan HIMMEL_SUITES_LOCAL=1)
+fl_expect 'FN7 HIMMEL_SUITES_LOCAL=1 plans the untouched suite LOCAL' '^LOCAL scripts/test-fn-other\.sh \(HIMMEL_SUITES_LOCAL=1'
+
 echo "== fast-local runner and record =="
 FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
-trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA"' EXIT
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
     git init -q
@@ -2332,6 +2375,7 @@ for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_CHA
 done
 [ "${SUITE_LOCK_DIR:-}" = "$phase_dir/scan-root.lock" ] || exit 2
 printf '%s\t%s\n' "$phase" "$SUITE_LOCK_DIR" >> "$FL_FIXTURE_RUNS.lockdirs"
+printf '%s\n' "${SUITE_LOCK_WAIT:-}" >> "$FL_FIXTURE_RUNS.innerwait"
 if [ -n "${FL_FIXTURE_PAR_DIR:-}" ] && [ "$phase" = P1 ]; then
     : > "$FL_FIXTURE_PAR_DIR/in.$$"
     for (( i=0; i<50; i++ )); do
@@ -2615,6 +2659,11 @@ flr_header status complete 'FL3q first run complete'
 before=$(flr_count_runs) || exit 1
 flr_run
 if [ "$rc" -eq 0 ] && [ "$(flr_count_runs)" = "$before" ] && [ "$before" -gt 0 ]; then pass 'FL3q cached final rows'; else fail "FL3q cache rc=$rc out=$out"; fi
+awk -F '\t' -v OFS='\t' '$1=="scripts/test-fl-a.sh" {$2="fail";$3="isolation-skipped:budget-exhausted"} {print}' "$flr_rec" > "$FLH/iso-skipped" && cp "$FLH/iso-skipped" "$flr_rec"
+: > "$flr_runs.suites"
+flr_run
+if [ "$rc" -eq 0 ] && grep -Fxq 'P1 scripts/test-fl-a.sh' "$flr_runs.suites" && ! grep -Fxq 'P1 scripts/test-fl-b.sh' "$flr_runs.suites"; then pass 'FL3u isolation-skipped:budget-exhausted row retries on rerun'; else fail "FL3u isolation-skipped retry rc=$rc suites=$(tr '\n' ' ' < "$flr_runs.suites")"; fi
+flr_row a 'pass' 'FL3u retried row is green'
 if [ -f "$flr_rec" ]; then
     for key in mb suites_blob; do
         sed "s/^${key}[[:space:]].*/$key	0000000000000000000000000000000000000000/" "$flr_rec" > "$FLH/stale"
@@ -2894,6 +2943,31 @@ for phase in shadow enforce; do
     flr_gate anchor
     flr_gate_expect "$phase" invalid "FL6b-e $phase busy runner record refuses the push"
     fl_expect "FL6b-e $phase busy message" 'suite slots busy, retry'
+    flr_case "gate-$phase-norun"
+    flr_ready="$FLH/norun-ready-$phase" flr_release="$FLH/norun-release-$phase"
+    (flr_hold_mutex "$flr_ready" 0 "$flr_release") &
+    flr_holder=$!
+    for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+        if [ -e "$flr_ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
+        sleep .1
+    done
+    flr_run
+    : > "$flr_release"
+    wait "$flr_holder"
+    flr_row a 'unrun[[:space:]]+lock-wait-expired' "FL6b-m $phase record ran no suite"
+    flr_gate anchor
+    flr_gate_expect "$phase" 'invalid no-suite-ran' "FL6b-m $phase a record that ran no suite is refused"
+    fl_expect "FL6b-m $phase names cause and rerun" '^no suite ran: suite slots were busy; rerun when slots free$'
+    fl_expect "FL6b-m $phase exact command" '^command bash .*--fast-local'
+    awk -F '\t' -v OFS='\t' '$2=="unrun" {$3="budget-exhausted"} {print}' "$flr_rec" > "$FLH/norun-budget" && cp "$FLH/norun-budget" "$flr_rec"
+    flr_gate anchor
+    flr_gate_expect "$phase" 'invalid no-suite-ran' "FL6b-o $phase a budget-only record that ran no suite is refused"
+    fl_expect "FL6b-o $phase names the budget cause" '^no suite ran: the run budget or deadline expired first; rerun$'
+    flr_case "gate-$phase-budget"; flr_scenario=budget; flr_run
+    flr_row a pass "FL6b-n $phase control has a real pass"
+    flr_row b 'unrun[[:space:]]+budget-exhausted' "FL6b-n $phase control has a deferral"
+    flr_gate anchor
+    flr_gate_expect "$phase" ok "FL6b-n $phase passes plus budget-exhausted rows are accepted"
 done
 flr_phase enforce
 flr_case gate-stale; flr_run
@@ -3111,19 +3185,30 @@ flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
 flr_header deadline 4080 'FL-LW1 record deadline default 4080'
+flr_inner() {
+    if [ "$rc" -eq 0 ] && [ "$(sort -u "$flr_runs.innerwait")" = "$1" ]; then pass "$2"; else fail "$2: rc=$rc inner waits=$(cat "$flr_runs.innerwait")"; fi
+}
+flr_inner 120 'FL-IW1 unset SUITE_LOCK_WAIT passes the 120s inner wait to the phase runner'
 
 flr_case lock-wait-override
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=1800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW2 record lock_wait 1800'
-flr_header deadline 4080 'FL-LW2 record deadline extends to 4080 for 1800s lock wait'
+flr_header deadline 5520 'FL-LW2 record deadline covers the 1800s lock wait and three 600s inner waits'
+flr_inner 600 'FL-IW2 SUITE_LOCK_WAIT=1800 caps the inner wait at 600'
+flr_header P1_cap 1380 'FL-IW2 P1 cap includes the 600s inner wait'
+
+flr_case lock-wait-inner-600
+flr_run SUITE_LOCK_WAIT=600
+flr_inner 600 'FL-IW3 SUITE_LOCK_WAIT=600 scales the inner wait to 600'
+flr_header deadline 4320 'FL-IW3 record deadline adds three scaled inner waits'
 
 flr_case lock-wait-leading-zero
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=01800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
-flr_header deadline 4080 'FL-LW3 record deadline extends to 4080 for leading-zero 01800'
+flr_header deadline 5520 'FL-LW3 record deadline extends to 5520 for leading-zero 01800'
 
 flr_case lock-wait-smaller
 : > "$flr_lw_log"
@@ -3131,6 +3216,7 @@ flr_run SUITE_LOCK_WAIT=30 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 30 ]; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 30 'FL-LW4 record lock_wait 30'
 flr_header deadline 2880 'FL-LW4 smaller SUITE_LOCK_WAIT does not shrink deadline below 2880'
+flr_inner 30 'FL-IW4 SUITE_LOCK_WAIT=30 passes an inner wait of 30'
 
 for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:1800s' 'overcap:31536001' 'overflow:99999999999999999999'; do
     fl_lw_tag="${fl_lw_spec%%:*}"
@@ -3392,14 +3478,14 @@ mkdir -p "$FLH/nproc-bin"
 for fls_cpus in 1 8 15 16 32 64; do
     printf '#!/usr/bin/env bash\necho %s\n' "$fls_cpus" > "$FLH/nproc-bin/nproc"
     chmod +x "$FLH/nproc-bin/nproc"
-    case "$fls_cpus" in 1|8|15) fls_want=1 ;; 16) fls_want=2 ;; *) fls_want=4 ;; esac
+    case "$fls_cpus" in 1|8|15) fls_want=1 ;; *) fls_want=2 ;; esac
     fls_got=$(FLS_FIX=0 FLS_ENV='' fls_slots)
     if [ "$fls_got" = "$fls_want" ]; then pass "FLS3 $fls_cpus cpus -> $fls_want slots"; else fail "FLS3 $fls_cpus cpus: got '$fls_got' want $fls_want"; fi
 done
 fls_got=$(FLS_FIX=0 FLS_ENV=3 fls_slots)
 if [ "$fls_got" = 3 ]; then pass 'FLS4 HIMMEL_FAST_LOCAL_SLOTS overrides cpu scaling'; else fail "FLS4 got '$fls_got'"; fi
 fls_got=$(FLS_FIX=0 FLS_ENV=0 fls_slots)
-if [ "$fls_got" = 4 ]; then pass 'FLS4 invalid HIMMEL_FAST_LOCAL_SLOTS=0 falls back to cpu scaling'; else fail "FLS4 zero got '$fls_got'"; fi
+if [ "$fls_got" = 2 ]; then pass 'FLS4 invalid HIMMEL_FAST_LOCAL_SLOTS=0 falls back to cpu scaling'; else fail "FLS4 zero got '$fls_got'"; fi
 fls_got=$(FLS_FIX=1 FLS_ENV='' fls_slots)
 if [ "$fls_got" = 1 ]; then pass 'FLS5 fixture mode defaults to one slot'; else fail "FLS5 got '$fls_got'"; fi
 fls_got=$(FLS_FIX=1 FLS_ENV=2 fls_slots)

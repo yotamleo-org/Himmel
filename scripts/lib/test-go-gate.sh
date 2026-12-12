@@ -131,6 +131,7 @@ export STUB_NWO="o/r"
 # shellcheck source=../handover/chief-kit/testlib-ready-pass.sh
 . "$HERE/../handover/chief-kit/testlib-ready-pass.sh"
 ready_pass_bin "$ROOT/ready-bin"
+export READY_STUB_PRED_KEYLESS=1
 git init -q "$ROOT/ready-repo"
 SHA=$(ready_pass_repo "$ROOT/ready-repo") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export PATH="$ROOT/ready-bin:$PATH" READY_STUB_HEAD="$SHA"

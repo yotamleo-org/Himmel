@@ -480,6 +480,7 @@ protected_path() {
     ".himmel" ".himmel/state/config-audit/backups"
     ".claude/pipeline-cadence" ".claude/qmd-cadence" ".claude/graphmap-cadence"
     ".claude/graph-choices-cadence" ".local/share/himmel/graphify/choices"
+    ".himmel/qmd-fork"
   )
   if [ -n "$_t_lexical" ]; then
     for _suffix in "${_allowed_suffixes[@]}"; do
@@ -1463,6 +1464,19 @@ ledger_job_markers() {
     | grep -E '^HIMMEL-[A-Za-z0-9._-]+$' || true
 }
 
+ledger_job_kept_markers() {
+  [ "$LEDGER_OK" -eq 1 ] || return 0
+  local _uj _verdict
+  while IFS= read -r _uj; do
+    [ -z "$_uj" ] && continue
+    _verdict=$(prov_read_verdict "$_uj") || continue
+    [ "${_verdict%% *}" = "remove" ] && continue
+    printf '%s' "$_uj" | jq -r '.unit // empty'
+  done <<EOF2
+$(prov_read_units --kind job | jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)')
+EOF2
+}
+
 ledger_job_report_kept() {
   local _units _unit_json _marker _scheduler _noun _verdict _action _reason
   _units=$(prov_read_units --kind job)
@@ -1500,6 +1514,7 @@ cron_strip_recorded() {
   local _line
   while IFS= read -r _line || [ -n "$_line" ]; do
     case "$_line" in *HIMMEL-Resume-*) continue ;; esac
+    [ "$2" -eq 1 ] && job_line_marker "$_line" HIMMEL-TmpReap >/dev/null && continue
     job_line_marker "$_line" "$1" >/dev/null && continue
     printf '%s\n' "$_line"
   done
@@ -1724,6 +1739,9 @@ else
   _query_failed=0
   _rec_cron=$(ledger_job_markers cron)
   _rec_at=$(ledger_job_markers at)
+  _kept_cron=$(ledger_job_kept_markers cron)
+  _strip_tmpreap=1
+  case $'\n'"$_kept_cron"$'\n' in *$'\n'HIMMEL-TmpReap$'\n'*) _strip_tmpreap=0 ;; esac
   [ "$LEDGER_OK" -eq 1 ] && ledger_job_report_kept
   if command -v atq >/dev/null 2>&1; then
     _atq_out=$(atq 2>&1)
@@ -1787,12 +1805,21 @@ EOF
 $_rec_cron
 EOF
       _cron_do=0
+      _cron_tmpreap=0
+      while IFS= read -r _l; do
+        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; break; fi
+      done <<EOF
+$_cron_out
+EOF
+      [ "$_strip_tmpreap" -eq 1 ] || _cron_tmpreap=0
+      [ "$_cron_tmpreap" -eq 1 ] && _cron_do=1
       case "$_cron_out" in *HIMMEL-Resume-*) _cron_do=1 ;; esac
       [ -n "$_cron_hit" ] && _cron_do=1
       if [ "$_cron_do" -eq 1 ]; then
         _found=1
         if [ "$DRY_RUN" -eq 1 ]; then
           echo "DRY: crontab — strip lines containing HIMMEL-Resume- and the recorded jobs below"
+          [ "$_cron_tmpreap" -eq 1 ] && echo "DRY: crontab — remove the HIMMEL-TmpReap row"
           while IFS= read -r _m; do
             [ -n "$_m" ] || continue
             echo "DRY: crontab — remove recorded cron job: $_m"
@@ -1800,8 +1827,9 @@ EOF
           done <<EOF
 $_cron_hit
 EOF
-        elif printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" | crontab -; then
+        elif printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
           case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+          [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
           while IFS= read -r _m; do
             [ -n "$_m" ] || continue
             echo "  removed cron job: $_m"

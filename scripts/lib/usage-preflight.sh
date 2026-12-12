@@ -79,6 +79,118 @@ LANE="${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}"
 is_num() { case "$1" in ''|*[!0-9.]*) return 1 ;; *.*.*) return 1 ;; *[0-9]*) return 0 ;; *) return 1 ;; esac; }
 is_int() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
+_spare_unknown() {
+  echo "bank-preflight: fable_spare=unknown left=? reset_in=?h window=? account=? window_binding=? reason=$1"
+}
+
+_spare_refresh() {
+  local now="$1" stamp=""
+  [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ] || return 0
+  stamp=$(jq -r '.primaries_refreshed_at | if type == "number" then floor else empty end' "$CACHE" 2>/dev/null)
+  if is_int "$stamp" && [ $((now - stamp)) -le "$MAX_AGE" ]; then return 0; fi
+  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=300 USAGE_PRODUCER_CALLER="bank-preflight/fable-spare" \
+    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+}
+
+_spare_window() {
+  awk -v used="$1" -v hours="$2" -v now="$3" -v col="$4" '
+    BEGIN { start = now + hours * 3600 - 604800 }
+    $col != "-" && $1 >= start && $1 <= now && (!n || $1 < first) { first = $1; from = $col; n = 1 }
+    END {
+      elapsed = 168 - hours; if (elapsed < 1) elapsed = 1
+      rate = used / elapsed
+      span = n ? (now - first) / 3600 : 0
+      if (n) { trail = (used - from) / (span < 1 ? 1 : span); if (trail > rate) rate = trail }
+      printf "%.8f %.4f\n", rate, span
+    }'
+}
+
+_spare_in_use() {
+  local now="$1" account cached stamp fh sd sd_at fu fu_at sd_h fu_h samples rate span fu_rate left fu_left binding=weekly reset verdict=no
+  [ -f "$CACHE" ] || { _spare_unknown missing; return; }
+  jq -e 'type == "object"' "$CACHE" >/dev/null 2>&1 || { _spare_unknown malformed; return; }
+  usage_cache_account_mismatch "$CACHE" && { _spare_unknown account; return; }
+  {
+    IFS= read -r stamp; IFS= read -r fh; IFS= read -r sd; IFS= read -r sd_at; IFS= read -r fu; IFS= read -r fu_at; IFS= read -r cached
+  } < <(jq -r '
+    def one: if . == null then "" elif type == "number" then tostring
+             elif type == "string" and test("\\A[0-9.]+\\z") then . else "!" end;
+    def at: . // "" | tostring | gsub("[^0-9TZ:+.-]"; "");
+    ([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
+    (.primaries_refreshed_at | one), (.five_hour.utilization? | one),
+    (.seven_day.utilization? | one), (.seven_day.resets_at? | at),
+    ($f.utilization | one), ($f.resets_at | at), (.account | strings)' "$CACHE" 2>/dev/null)
+  account=$(current_account_hash)
+  [ "$cached" = "$account" ] || { _spare_unknown account; return; }
+  is_int "$stamp" && [ "${#stamp}" -le 15 ] || { _spare_unknown stale; return; }
+  if [ $((now - 10#$stamp)) -lt 0 ] || [ $((now - 10#$stamp)) -gt "$MAX_AGE" ]; then _spare_unknown stale; return; fi
+  is_num "$sd" || { _spare_unknown malformed; return; }
+  [ -z "$fh" ] || is_num "$fh" || { _spare_unknown malformed; return; }
+  [ -n "$fu" ] || { _spare_unknown no-fable-window; return; }
+  is_num "$fu" || { _spare_unknown malformed; return; }
+  sd_h=$(reset_hours "$sd_at" "$now"); fu_h=$(reset_hours "$fu_at" "$now")
+  [ "$sd_h" != '?' ] && [ "$fu_h" != '?' ] || { _spare_unknown reset; return; }
+
+  samples=$(login_samples "$LEDGER" "$account" $((now - 86400)) fable_used)
+  read -r rate span < <(printf '%s\n' "$samples" | _spare_window "$sd" "$sd_h" "$now" 2)
+  read -r fu_rate _ < <(printf '%s\n' "$samples" | _spare_window "$fu" "$fu_h" "$now" 3)
+  left=$(left_at_reset "$sd" "$rate" "$sd_h")
+  fu_left=$(left_at_reset "$fu" "$fu_rate" "$fu_h")
+  reset="$sd_h"
+  if awk -v a="$fu_left" -v b="$left" 'BEGIN { exit !(a < b) }'; then left="$fu_left"; reset="$fu_h"; binding=fable; fi
+  if awk -v left="$left" -v fh="${fh:-0}" -v span="$span" 'BEGIN { exit !(left >= 20 && fh < 80 && span >= 6) }'; then
+    verdict=yes
+  fi
+  printf 'bank-preflight: fable_spare=%s left=%s reset_in=%.0fh window=fable account=%s window_binding=%s\n' \
+    "$verdict" "$left" "$reset" "$account" "$binding"
+}
+
+_spare_idle() {
+  [ -r "$LEDGER" ] || return 0
+  _usage_left_reverse "$LEDGER" 2>/dev/null | jq -Rrn --argjson now "$1" --argjson max "$MAX_AGE" \
+    --arg cur "$(current_account_hash)" '
+    def num: if type == "string" and test("\\A[0-9]+([.][0-9]+)?\\z") then tonumber else null end;
+    def epoch: try fromdateiso8601 catch null;
+    def tenth: if . < 0 then 0 else . end | . * 10 | round / 10 | tostring | if test("[.]") then . else . + ".0" end;
+    ($now - 604800) as $since
+    | reduce (label $out | inputs | fromjson? | objects
+        | (.ts | epoch) as $t | select($t != null)
+        | if $t < $since then break $out else . end
+        | (.age | num) as $age
+        | select($age != null and $age <= $max and (.seven_day | num) != null
+            and ((.account // "") | test("\\A[0-9a-f]{16}\\z")) and .account != $cur)
+        | . + {seen: ($t - $age)} | select(.seen >= $since and .seen <= $now)) as $r
+      ({}; if has($r.account) then . else .[$r.account] = $r end)
+    | .[]
+    | {used: (.seven_day | num), at: (.seven_day_reset | epoch)} as $week
+    | {used: (.fable_used | num), at: (.fable_reset | epoch)} as $fable
+    | select($week.at != null and $week.at > $now)
+    | (if $fable.used != null and $fable.at != null and $fable.at > $now and $fable.used > $week.used
+       then $fable else $week end) as $b
+    | "bank-preflight: fable_spare=idle left<=\(100 - $b.used | tenth) reset_in=\(($b.at - $now) / 3600 | round)h account=\(.account) seen=\(($now - .seen) / 3600 | floor)h"' 2>/dev/null
+}
+
+if [ "${1:-}" = "--fable-spare" ]; then
+  export LC_ALL=C
+  # shellcheck source=scripts/lib/usage-left.sh
+  # shellcheck disable=SC1091
+  if ! { . "$PREFLIGHT_LIB/usage-left.sh" && . "$PREFLIGHT_LIB/usage-cache-identity.sh"; } 2>/dev/null; then
+    _spare_unknown lib; exit 0
+  fi
+  command -v jq >/dev/null 2>&1 || { _spare_unknown no-jq; exit 0; }
+  is_int "$MAX_AGE" || { _spare_unknown max-age; exit 0; }
+  if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
+    CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
+  fi
+  _spare_now="${CADENCE_USAGE_NOW:-$(date +%s)}"
+  is_int "$_spare_now" || { _spare_unknown clock; exit 0; }
+  _spare_refresh "$_spare_now"
+  [ -n "${CADENCE_USAGE_NOW:-}" ] || _spare_now=$(date +%s)
+  _spare_in_use "$_spare_now"
+  _spare_idle "$_spare_now"
+  exit 0
+fi
+
 lift=false
 lift_followed=false
 emit() {
@@ -93,15 +205,18 @@ emit() {
   if [[ ${2:-} =~ ^0*((0|[123456789][0123456789]*)([.][0123456789]+)?)$ ]]; then
     printf -v burst_json ',"burst_base":%s' "${BASH_REMATCH[1]}"
   fi
-  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s}\n' \
+  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s,"account":"%s","seven_day_reset":"%s","fable_used":"%s","fable_reset":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_worker_json" "$1" "$_fh_json" "$_sd_json" "$_age_json" "$degraded" "${lift:-false}" "${lift_followed:-false}" "$burst_json" \
+    "${_row_account:-?}" "${_row_sd_reset:-}" "${_row_fable_used:-}" "${_row_fable_reset:-}" \
     >> "$LEDGER" 2>/dev/null
   printf '%s\n' "$1"
   exit 0
 }
 fh=""; sd=""; age=""; usable=0
+_row_account="?"; _row_sd_reset=""; _row_fable_used=""; _row_fable_reset=""
 
 _managed_scope=''
+_fleet_plain=''
 if [ "$LAUNCH_INTENT" = 1 ]; then
   if ! _managed_scope=$(python3 -I "$PREFLIGHT_LIB/fleet_runtime.py" check \
       --doc "${FLEET_LAUNCH_DOC:-${WORKER_SESSION_DOC:-}}" --manifest "${FLEET_LAUNCH_MANIFEST:-}"); then
@@ -135,6 +250,21 @@ elif [ -n "${FLEET_LAUNCH_DOC:-}" ]; then
     esac
   fi
   [ -z "$_fleet_read_why" ] || echo "bank-preflight: family target not read ($_fleet_read_why) — counted as an unmanaged read" >&2
+  _fleet_plain=1
+  _fleet_t3_line=''
+  [ -z "${_TIMEOUT_BIN:-}" ] || _fleet_t3_line=$("$_TIMEOUT_BIN" 6 bash "$PREFLIGHT_LIB/../t3/thread-slots.sh" --bucket "$(dirname "$FLEET_LAUNCH_DOC")" 2>/dev/null </dev/null | tail -n 1)
+  case "$_fleet_t3_line" in
+    'none '*) _fleet_t3_line='slots t3=0 pending=0 ciwait=0 held=0 idle=0' ;;
+  esac
+  _fleet_t3_n=''; _fleet_t3_p=0; _fleet_t3_c=0; _fleet_t3_h=0
+  case "$_fleet_t3_line" in
+    'slots t3='*)
+      _fleet_t3_n=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* t3=\([0-9]*\) .*/\1/p')
+      _fleet_t3_p=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* pending=\([0-9]*\) .*/\1/p')
+      _fleet_t3_c=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* ciwait=\([0-9]*\) .*/\1/p')
+      _fleet_t3_h=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* held=\([0-9]*\) .*/\1/p')
+      is_int "$_fleet_t3_n" && is_int "$_fleet_t3_p" && is_int "$_fleet_t3_c" && is_int "$_fleet_t3_h" || _fleet_t3_n='' ;;
+  esac
 fi
 
 # shellcheck source=scripts/lib/load-dotenv.sh
@@ -632,7 +762,33 @@ if [ "$_fleet_admitted" -eq 1 ] && [ "$(cat "$SLOTS/.admit/pid" 2>/dev/null)" !=
   _fleet_lock_lost=1
 fi
 
-echo "bank-preflight: FLEET native=$fleet_native claudex=$fleet_claudex openrouter=$fleet_openrouter reserved=$fleet_reserved total=$fleet_n/$FLEET_CAP" >&2
+_fleet_words=''; _fleet_total=$fleet_n
+if [ "${_fleet_plain:-}" = 1 ]; then
+  _fleet_mode='?'; _fleet_occ=''
+  if [ -n "${_managed_target:-}" ]; then
+    _fleet_mode=$(printf '%s\n' "$_managed_scope" | jq -r .mode)
+    _fleet_occ=$(printf '%s\n' "$_managed_scope" | jq -r .occupied)
+  elif [ -z "$_fleet_read_why" ]; then
+    _fleet_mode=unmanaged
+  fi
+  if [ -z "$_fleet_t3_n" ]; then
+    _fleet_words="t3=? mode=$_fleet_mode "
+  else
+    _fleet_total=$((fleet_n + _fleet_t3_n + _fleet_t3_p))
+    _fleet_words="t3=$_fleet_t3_n pending=$_fleet_t3_p ciwait=$_fleet_t3_c held=$_fleet_t3_h mode=$_fleet_mode "
+    if [ -n "${_managed_target:-}" ]; then
+      if is_int "$_fleet_occ"; then
+        _fleet_occ=$((_fleet_occ + _fleet_t3_n + _fleet_t3_p))
+        _fleet_slack_a=$((10#$FLEET_CAP - _fleet_total));_fleet_slack_b=$((_managed_target - _fleet_occ))
+        [ "$_fleet_slack_a" -le "$_fleet_slack_b" ] || _fleet_slack_a=$_fleet_slack_b
+        _fleet_words="${_fleet_words}occupied=$_fleet_occ/$_managed_target slack=$_fleet_slack_a "
+      fi
+    elif [ "$_fleet_mode" = unmanaged ]; then
+      _fleet_words="${_fleet_words}slack=$((10#$FLEET_CAP - _fleet_total)) "
+    fi
+  fi
+fi
+echo "bank-preflight: FLEET native=$fleet_native claudex=$fleet_claudex openrouter=$fleet_openrouter reserved=$fleet_reserved ${_fleet_words}total=$_fleet_total/$FLEET_CAP" >&2
 [ -z "${_fleet_cap_source:-}" ] || echo "$_fleet_cap_source" >&2
 _fleet_own_recheck=false
 if [ -n "${CADENCE_USAGE_RECHECK_ATTEMPT:-}" ]; then
@@ -867,14 +1023,26 @@ command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit B
   IFS= read -r sd
   IFS= read -r xu
   IFS= read -r stamp
+  IFS= read -r _read_account
+  IFS= read -r _read_sd_reset
+  IFS= read -r _read_fable_used
+  IFS= read -r _read_fable_reset
 } < <(jq -r '
+  def iso: if type == "number" then floor | todateiso8601
+    elif type == "string" and test("\\A[0-9]+\\z") then tonumber | todateiso8601
+    elif type == "string" then sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try (fromdateiso8601 | todateiso8601) catch ""
+    else "" end;
   def one: if type == "number" then tostring
            elif type == "string" and test("\\A[0-9.]+\\z") then .
            else "!" end;
   (.five_hour.utilization | if . == null then "" else one end),
   (.seven_day.utilization | if . == null then "" else one end),
   (.extra_usage.utilization | if . == null then "" else one end),
-  (.primaries_refreshed_at | if . == null then "" else one end)
+  (.primaries_refreshed_at | if . == null then "" else one end),
+  (.account | if type == "string" and test("\\A[0-9a-f]{16}\\z") then . else "?" end),
+  (.seven_day.resets_at? | iso),
+  (([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
+    ($f.utilization | if type == "number" then tostring else "" end), ($f.resets_at | iso))
   ' "$CACHE" 2>/dev/null)
 fh=${fh%$'\r'}; sd=${sd%$'\r'}; xu=${xu%$'\r'}; stamp=${stamp%$'\r'}
 
@@ -893,7 +1061,11 @@ _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
   CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
 fi
-usage_cache_account_mismatch "$CACHE" && { echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN; }
+if usage_cache_account_mismatch "$CACHE" || [ "$_read_account" != "$(current_account_hash)" ]; then
+  echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN
+fi
+_row_account="${_read_account:-?}"; _row_sd_reset="${_read_sd_reset:-}"
+_row_fable_used="${_read_fable_used:-}"; _row_fable_reset="${_read_fable_reset:-}"
 
 is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit BANK-STALE; }
 [ "${#stamp}" -le 15 ] || { echo "bank-preflight: oversized primaries_refreshed_at" >&2; emit BANK-STALE; }
