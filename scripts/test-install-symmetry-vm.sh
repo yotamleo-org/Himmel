@@ -50,7 +50,8 @@ fi
 STAGE_PATHS=(scripts
   docs/setup/settings-template.json
   docs/setup/user-scope-claude-md-template.md
-  marketplace/plugins/claude-hud/config/himmel-config.json)
+  marketplace/plugins/claude-hud/config/himmel-config.json
+  .gitignore)
 
 # shellcheck source=vm/lib/vm-clone.sh
 . "$REPO/scripts/vm/lib/vm-clone.sh" \
