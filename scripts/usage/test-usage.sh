@@ -1180,6 +1180,8 @@ PH
 { arow $CNO 2026-11-04T10:00:00.000Z n1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CNO.jsonl"
 m1touch "$CL/projects"
 tree_fp() { python3 -I -c 'import os, stat, sys
+r = os.lstat(sys.argv[1])
+print(sys.argv[1], stat.S_IFMT(r.st_mode), r.st_size, r.st_mtime_ns)
 for d, ds, fs in os.walk(sys.argv[1]):
     for n in ds + fs:
         p = os.path.join(d, n)
