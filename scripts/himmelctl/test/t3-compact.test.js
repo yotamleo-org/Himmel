@@ -306,6 +306,12 @@ test('a unit that cannot be stopped fails the run', async (t) => {
   assert.equal(f.calls().some((c) => c.startsWith('t3 ')), false);
 });
 
+test('the VM harness selftest parses its guest scripts without a VM', () => {
+  const r = spawnSync('bash', [path.join(__dirname, '..', '..', 'verify', 't3code-on-vm.sh'), '--selftest'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /selftest ok/);
+});
+
 test('macOS refuses', async (t) => {
   const f = fixture(t);
   f.deps.platform = 'darwin';

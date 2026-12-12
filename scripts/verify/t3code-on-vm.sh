@@ -133,12 +133,12 @@ phase_doctor() {
     local job=$! pid="" locked="" rc=0
     for _ in $(seq 1 6000); do
         pid="$(pgrep -u "$(id -u)" -f "doctor --base-dir .* --fix" | head -n 1 || true)"
-        if [ -n "$pid" ] && ls -l "/proc/$pid/fd" 2>/dev/null | grep -q "server-owner.sqlite"; then locked=1; break; fi
+        if [ -n "$pid" ] && grep -q "server-owner.sqlite" <<<"$(ls -l "/proc/$pid/fd" 2>/dev/null || true)"; then locked=1; break; fi
         kill -0 "$job" 2>/dev/null || break
         sleep 0.05
     done
     if [ -n "$locked" ]; then
-        timeout 60 "$T" serve --base-dir "$B" --port 3774 --no-browser >"$HOME/serve-locked.log" 2>&1 </dev/null || rc=$?
+        timeout 60 "$T" serve --base-dir "$B" --port 3774 --no-browser >"$HOME/serve-locked.log" 2>&1 </dev/null || rc=$? # gnu-ok: runs only inside the Linux guest
         kill -0 "$pid" 2>/dev/null && say "doctor was still running when serve returned" || say "doctor had finished when serve returned"
         say "t3 serve during doctor exited $rc:"
         grep -v -i token "$HOME/serve-locked.log" | grep -i -E "error|already|in use|lock" | head -n 3 | cut -c1-200
@@ -173,7 +173,9 @@ phase_restore() {
     [ "$out" = ok ] || fail "quick_check after restore did not print ok"
     ln -sfn "$REAL" "$T"
     start_server
-    "$T" thread list --base-dir "$B" --project "$HOME/seed-project" --json | jq -r '.[].threadId' | grep -qxF "$(cat "$HOME/thread-id")" || fail "the seeded thread is gone after restore"
+    local ids
+    ids="$("$T" thread list --base-dir "$B" --project "$HOME/seed-project" --json | jq -r '.[].threadId')"
+    grep -qxF "$(cat "$HOME/thread-id")" <<<"$ids" || fail "the seeded thread is gone after restore"
     say "T3 starts on the restored database and lists the seeded thread"
 }
 
