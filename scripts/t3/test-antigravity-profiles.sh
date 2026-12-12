@@ -1106,5 +1106,68 @@ roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R9 apply refuses 
 expect_ok "R9 nothing was created through the symlinked plugin-roots" test -z "$(ls -A "$T/elsewhere-$N")"
 write_installed
 
+write_installed
+fresh
+out="$(bash "$GEN" --resolve --profile design 2>"$T/rs.err")"; rc=$?
+expect_eq "RS1 resolve exits 0" "$rc" 0
+expect_ok "RS1 every stdout line is dir TAB name" test -z "$(printf '%s\n' "$out" | awk -F'\t' 'NF != 2')"
+expect_ok "RS1 a default skills dir pair" grep -qxF "$(printf '%s\t%s' "$T/plug/a/skills" a1)" <<<"$out"
+expect_ok "RS1 a marketplace root-level pair" grep -qxF "$(printf '%s\t%s' "$T/plug/d" higgsfield-generate)" <<<"$out"
+expect_ok "RS1 an unfetched pin is named on stderr" grep -q "would fetch" "$T/rs.err"
+expect_ok "RS1 resolve writes nothing under T3 home" test ! -e "$T3CODE_HOME"
+expect_ok "RS1 resolve fetched no pin" test ! -e "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+out="$(bash "$GEN" --resolve --profile design 2>"$T/rs.err")"; rc=$?
+expect_eq "RS2 resolve after apply exits 0" "$rc" 0
+expect_ok "RS2 the pinned skill is listed" grep -qxF "$(printf '%s\t%s' "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN/skills" gemini-frontend-design)" <<<"$out"
+expect_ok "RS2 stderr is empty once the pin is fetched" test ! -s "$T/rs.err"
+miss=0
+while read -r d n; do [ -f "$d/$n/SKILL.md" ] || miss=$((miss+1)); done <<<"$out"
+expect_eq "RS2 every printed dir/name has a SKILL.md" "$miss" 0
+bash "$GEN" --resolve >/dev/null 2>&1; expect_eq "RS3 resolve without --profile exits 2" "$?" 2
+bash "$GEN" --resolve --profile design --profile design >/dev/null 2>&1; expect_eq "RS3 resolve with two profiles exits 2" "$?" 2
+bash "$GEN" --resolve --apply --profile design >/dev/null 2>&1; expect_eq "RS3 resolve with --apply exits 2" "$?" 2
+bash "$GEN" --resolve --profile nope >/dev/null 2>&1; expect_eq "RS3 resolve of an unknown profile exits 2" "$?" 2
+write_installed_roots
+fresh
+out="$(roots_gen --resolve --profile design 2>/dev/null)"; rc=$?
+expect_eq "RS4 resolve of root skills exits 0" "$rc" 0
+expect_ok "RS4 a root skill is listed by its SKILL.md name under the staging dir" grep -qxF "$(printf '%s\t%s' "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp" root-skill-name)" <<<"$out"
+expect_ok "RS4 the staging link exists so the pair resolves" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name/SKILL.md"
+write_installed
+
+git init -q "$T/rootsrc.git" || exit 1
+printf -- '---\nname: rootsk\ndescription: a root skill\n---\n# root\n' > "$T/rootsrc.git/SKILL.md"
+mkdir -p "$T/rootsrc.git/scripts"; printf 'x\n' > "$T/rootsrc.git/scripts/run.sh"
+git -C "$T/rootsrc.git" add -A
+git -C "$T/rootsrc.git" -c user.name=t -c user.email=t@example.invalid commit -q -m root || exit 1
+RPIN="$(git -C "$T/rootsrc.git" rev-parse HEAD)"
+jq -n --arg repo "file://$T/rootsrc.git" --arg c "$RPIN" \
+  '{profiles:{design:{fromProfiles:["design"],skillAllow:["a1","rootsk"],rootPinnedSkills:[{repo:$repo,commit:$c,name:"rootsk",license:"MIT"}]}}}' > "$T/reg-rootpin.json"
+rp() { env T3_AP_REGISTRY="$T/reg-rootpin.json" bash "$GEN" "$@"; }
+fresh
+out="$(rp --resolve --profile design 2>"$T/rp.err")"; rc=$?
+expect_eq "RP1 resolve before the fetch exits 0" "$rc" 0
+expect_ok "RP1 the root pin is named as a fetch to come" grep -q "would fetch" "$T/rp.err"
+expect_ok "RP1 the root skill is listed under its staging dir" grep -qxF "$(printf '%s\t%s' "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/rootsrc@$RPIN" rootsk)" <<<"$out"
+rp --apply --profile design >/dev/null 2>&1; expect_eq "RP2 apply fetches the root pin: rc 0" "$?" 0
+out="$(rp --resolve --profile design 2>"$T/rp.err")"; rc=$?
+expect_eq "RP2 resolve after the fetch exits 0" "$rc" 0
+expect_ok "RP2 stderr is empty" test ! -s "$T/rp.err"
+expect_ok "RP2 the staged skill reaches the pinned SKILL.md" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/rootsrc@$RPIN/rootsk/SKILL.md"
+expect_ok "RP2 and the pinned checkout's other files" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/rootsrc@$RPIN/rootsk/scripts/run.sh"
+rp --check --profile design >/dev/null 2>&1; expect_eq "RP2 check is OK after apply" "$?" 0
+jq '.profiles.design.rootPinnedSkills[0].name = "othername" | .profiles.design.skillAllow = ["a1","othername"]' "$T/reg-rootpin.json" > "$T/reg-rootpin-bad.json"
+env T3_AP_REGISTRY="$T/reg-rootpin-bad.json" bash "$GEN" --resolve --profile design >/dev/null 2>"$T/rp.err"; expect_eq "RP3 a root pin whose SKILL.md names another skill: rc 2" "$?" 2
+expect_ok "RP3 and says so" grep -q "is not 'othername'" "$T/rp.err"
+jq '.profiles.design.rootPinnedSkills[0].commit = "abc"' "$T/reg-rootpin.json" > "$T/reg-rootpin-bad2.json"
+env T3_AP_REGISTRY="$T/reg-rootpin-bad2.json" bash "$GEN" --resolve --profile design >/dev/null 2>&1; expect_eq "RP3 a root pin without a full sha: rc 2" "$?" 2
+jq '.profiles.design.skillAllow = ["a1","nowhere-skill"] | del(.profiles.design.rootPinnedSkills)' "$T/reg-rootpin.json" > "$T/reg-missing.json"
+out="$(env T3_AP_REGISTRY="$T/reg-missing.json" bash "$GEN" --resolve --profile design 2>"$T/rp.err")"; rc=$?
+expect_eq "RP4 resolve of an allowed skill that is on no disk: rc 2" "$rc" 2
+expect_ok "RP4 and names it" grep -q "nowhere-skill" "$T/rp.err"
+expect_eq "RP4 and prints no partial list" "$out" ""
+env T3_AP_REGISTRY="$T/reg-missing.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; expect_eq "RP4 dry-run keeps warning only: rc 0" "$?" 0
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

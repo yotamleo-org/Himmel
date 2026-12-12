@@ -3,7 +3,7 @@
 # profile (antigravity_<name>), with a private agy home that already has the himmel hooks and a
 # skills.json pointing at the profile's plugin skills.
 #
-# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list] [--profile <name>]...
+# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --resolve] [--profile <name>]...
 #   --list     print the registry's profile names, one per line, and nothing else. rc 2 on a malformed
 #              registry or a profile named relay or ending _relay (a relay copy id would collide).
 #   --dry-run  (default) print, per profile, the instance id, home, whether the himmel backstop
@@ -68,14 +68,15 @@ MODE=""
 SELECTED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--list|--flag-on|--smoke)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --flag-on"
+        --dry-run|--apply|--check|--list|--flag-on|--smoke|--resolve)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --resolve, --flag-on"
             MODE="${1#--}"; shift ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --flag-on] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
+[ "$MODE" != resolve ] || [ "$(printf '%s' "$SELECTED" | wc -w | tr -d ' ')" -eq 1 ] || die 2 "--resolve needs exactly one --profile <name>"
 
 if [ "$MODE" = flag-on ]; then
     [ -z "$SELECTED" ] || die 2 "--flag-on takes no --profile"
@@ -323,7 +324,7 @@ name_list() {
 }
 
 warn_unmatched() {
-    awk -F'\t' -v p="$1" -v k="$2" 'FILENAME == ARGV[1] { want[++c] = $0; next } { have[$2] = 1 } END { for (i = 1; i <= c; i++) if (!(want[i] in have)) printf "antigravity-profiles: profile %c%s%c: %s name %c%s%c matched no skill\n", 39, p, 39, k, 39, want[i], 39 > "/dev/stderr" }' "$WORK/skill-names" "$3"
+    awk -F'\t' -v p="$1" -v k="$2" 'FILENAME == ARGV[1] { want[++c] = $0; next } { have[$2] = 1 } END { for (i = 1; i <= c; i++) if (!(want[i] in have)) printf "antigravity-profiles: profile %c%s%c: %s name %c%s%c matched no skill\n", 39, p, 39, k, 39, want[i], 39 > "/dev/stderr" }' "${4:-$WORK/skill-names}" "$3"
 }
 
 filter_skills() {
@@ -331,7 +332,9 @@ filter_skills() {
     : > "$WORK/skill-names"
     if jq -e --arg p "$p" '.profiles[$p] | has("skillAllow")' "$REGISTRY" >/dev/null 2>&1; then
         name_list "$p" skillAllow > "$WORK/skill-names"
-        warn_unmatched "$p" skillAllow "$out"
+        jq -r --arg p "$p" '[(.profiles[$p].rootPinnedSkills // [])[].name, ((.profiles[$p].pinnedSkills // [])[] | (.include // [])[])] | .[]' "$REGISTRY" > "$WORK/pin-names" || die 2 "profile '$p': malformed pinned skills"
+        grep -vxFf "$WORK/pin-names" "$WORK/skill-names" > "$WORK/skill-names.warn" || true
+        warn_unmatched "$p" skillAllow "$out" "$WORK/skill-names.warn"
         awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
         cat "$WORK/skill-filtered" > "$out"
     fi
@@ -464,6 +467,47 @@ EOF
             printf '%s\t%s\n' "$(cd -P "$dir/$rpath" && pwd -P)" "$name" >> "$out"
         done
     done
+}
+
+resolve_root_pins() {
+    local p="$1" out="$2" notes="$3" US row repo commit name dir n pin_state i=0
+    US="$(printf '\037')"
+    jq -e --arg p "$p" '.profiles[$p] | if has("rootPinnedSkills") then (.rootPinnedSkills | type == "array" and all(.[]; type == "object" and (.repo | type == "string" and length > 0) and (.commit | type == "string") and (.name | type == "string" and test("^[A-Za-z0-9._-]+$")))) else true end' "$REGISTRY" >/dev/null 2>&1 \
+        || die 2 "profile '$p': rootPinnedSkills must be a list of {repo, commit, name}"
+    n="$(jq -r --arg p "$p" '(.profiles[$p].rootPinnedSkills // []) | length' "$REGISTRY")" || die 2 "malformed rootPinnedSkills for '$p'"
+    while [ "$i" -lt "$n" ]; do
+        row="$(jq -r --arg p "$p" --argjson i "$i" '.profiles[$p].rootPinnedSkills[$i] | [.repo, .commit, .name] | join("\u001f")' "$REGISTRY")" || die 2 "malformed rootPinnedSkills[$i] for '$p'"
+        i=$((i+1))
+        IFS="$US" read -r repo commit name <<EOF
+$row
+EOF
+        printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$' || die 2 "profile '$p': pin commit must be a full 40-hex sha: $commit"
+        dir="$CACHE_ROOT/$(basename "$repo" .git)@$commit"
+        fence_check "$dir"
+        if [ ! -d "$dir" ]; then
+            if [ "$MODE" = apply ]; then
+                fetch_pin "$repo" "$commit" "$dir"
+            else
+                printf 'would fetch %s@%s -> %s\n' "$repo" "$commit" "$dir" >> "$notes"
+                pin_root_pair "$out" "$dir" "$name"
+                continue
+            fi
+        fi
+        pin_config_check "$dir"
+        [ "$(pin_git "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
+        pin_state="$(pin_git "$dir" --no-optional-locks status --ignore-submodules=all --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
+        [ -z "$pin_state" ] || die 2 "pinned checkout $dir has local changes"
+        [ -f "$dir/SKILL.md" ] && [ ! -L "$dir/SKILL.md" ] || die 2 "root-skill pin '$name' has no SKILL.md at the top of $dir"
+        [ "$(skill_md_name "$dir/SKILL.md")" = "$name" ] || die 2 "root-skill pin '$name': the name in $dir/SKILL.md is not '$name'"
+        pin_root_pair "$out" "$dir" "$name"
+    done
+}
+
+pin_root_pair() {
+    local out="$1" dir="$2" name="$3" id
+    id="$(basename "$dir")"
+    printf '%s\t%s\n' "$CACHE_ROOT/plugin-roots/$id" "$name" >> "$out"
+    printf '%s\t%s\n' "$dir" "$CACHE_ROOT/plugin-roots/$id/$name" >> "$out.links"
 }
 
 build_mcp_json() {
@@ -716,10 +760,19 @@ for p in $SELECTED; do
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
     keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
-    [ "$MODE" != apply ] || link_root_skills "$WORK/$p.pairs.links"
+    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+    resolve_root_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
+    if [ "$MODE" = resolve ]; then
+        missing="$(jq -r --arg p "$p" '(.profiles[$p].skillAllow // [])[]' "$REGISTRY" | awk -F'\t' 'FILENAME == ARGV[1] { have[$2] = 1; next } !($0 in have)' "$WORK/$p.pairs" - | tr '\n' ' ')"
+        [ -z "$missing" ] || die 2 "profile '$p': skillAllow names with no skill on disk: $missing(install the plugin that carries each, or pin it in pinnedSkills or rootPinnedSkills)"
+        cat "$WORK/$p.notes" >&2
+        cat "$WORK/$p.pairs"
+        exit 0
+    fi
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
     if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" '

@@ -1,0 +1,44 @@
+{
+  "profiles": {
+    "design": {
+      "fromAgy": "design",
+      "dropSkills": ["gemini-prompting"],
+      "requireSkills": ["gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video"],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": ["gpt-prompting"]
+        }
+      ],
+      "mcpServers": {
+        "context7": {
+          "url": "https://mcp.context7.com/mcp"
+        },
+        "shadcn": {
+          "command": "npx",
+          "args": ["-y", "shadcn@4.21.0", "mcp"]
+        }
+      }
+    },
+    "creative": {
+      "fromAgy": "creative",
+      "dropSkills": ["gemini-prompting"],
+      "requireSkills": ["cook", "gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video"],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": ["gpt-prompting"]
+        }
+      ],
+      "mcpServers": {
+        "context7": {
+          "url": "https://mcp.context7.com/mcp"
+        },
+        "shadcn": {
+          "command": "npx",
+          "args": ["-y", "shadcn@4.21.0", "mcp"]
+        }
+      }
+    }
+  }
+}

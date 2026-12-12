@@ -83,6 +83,14 @@
           "include": ["remotion-create", "remotion-render"],
           "license": "none declared; Remotion itself is under the Remotion License"
         }
+      ],
+      "rootPinnedSkills": [
+        {
+          "repo": "https://github.com/Leonxlnx/cook.git",
+          "commit": "b23cac6fd9439dfddcab61b14808e7bf72549b46",
+          "name": "cook",
+          "license": "MIT"
+        }
       ]
     },
     "worker": {
