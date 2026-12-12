@@ -3875,7 +3875,7 @@ check_c44_skill_index() {
             qmd_wanted="$(printf '%s' "$sj" | jq -er '.items | arrays | [.[] | select(.id == "qmd-index")] | if length == 0 then empty elif any(.[]; .desired == true) then "1" elif all(.[]; .desired == false) then "0" else empty end' 2>/dev/null)" || qmd_wanted=""
         fi
         if [ "$qmd_wanted" = 0 ]; then
-            emit INFO C44-skill-index "qmd items not wanted on this install (himmelctl status) -- /skill-find index not checked"
+            emit INFO C44-skill-index "qmd-index not wanted on this install (himmelctl status) -- /skill-find index not checked"
             return
         fi
         emit FAIL C44-skill-index \

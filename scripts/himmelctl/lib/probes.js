@@ -963,8 +963,7 @@ function probeQmdDaemon(item, ctx) {
     '-H', 'Content-Type: application/json', '-H', 'Accept: application/json, text/event-stream', '-d', payload, url],
   { env, encoding: 'utf8', timeout: (budget + 5) * 1000, ...(token ? { input: `header = "Authorization: Bearer ${token}"\n` } : {}) });
   const elapsed = (Date.now() - started) / 1000;
-  const hasQmd = () => probeCmdHasQmd({ probe: { resolver: 'scripts/lib/qmd-bin.sh' } }, ctx).actual === 'present';
-  if (r.error && r.error.code === 'ENOENT') return { actual: 'degraded', noQmd: !hasQmd(), detail: `curl not found (${curl}) — qmd daemon health could not be checked` };
+  if (r.error && r.error.code === 'ENOENT') return { actual: 'degraded', detail: `curl not found (${curl}) — qmd daemon health could not be checked` };
   if (r.timedOut || r.status === 28) return { actual: 'degraded', detail: `a process on ${url} accepted the connection but did not answer initialize within ${budget}s — the qmd daemon is wedged, vec search is not being served` };
   let body = r.stdout || '';
   let code = '';
@@ -972,10 +971,10 @@ function probeQmdDaemon(item, ctx) {
   if (!body && r.status === 7) {
     const starting = qmdStartingFor(env);
     if (starting !== null) return { actual: 'starting', detail: `the qmd daemon is starting on ${url} (start marker ${starting}s old, grace ${QMD_START_GRACE_SECS}s) — connection refused until it finishes loading; not a fault yet` }; // t13b-ok: probe detail text only, starts nothing
-    const setUp = hasQmd();
+    const setUp = probeCmdHasQmd({ probe: { resolver: 'scripts/lib/qmd-bin.sh' } }, ctx).actual === 'present';
     return setUp
       ? { actual: 'degraded', detail: `the qmd daemon is not answering on ${url} (connection refused) although qmd is set up on this station — every qmd content search fails until it is back; check the log ~/.cache/qmd/mcp.log, then start it: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh` } // t13b-ok: probe detail text naming the existing start script, starts nothing
-      : { actual: 'absent', noQmd: true, detail: `no qmd daemon answering on ${url} (qmd is optional)` }; // t13b-ok: probe detail text, starts nothing
+      : { actual: 'absent', detail: `no qmd daemon answering on ${url} (qmd is optional)` }; // t13b-ok: probe detail text, starts nothing
   }
   if (code === '401' || code === '403') {
     return { actual: 'degraded', detail: token

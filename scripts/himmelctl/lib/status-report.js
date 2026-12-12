@@ -8,6 +8,7 @@ const stateLib = require('./state.js');
 const probesLib = require('./probes.js');
 const lunaConfig = require('./luna-config.js');
 const adopterProfileLib = require('./adopter-profile.js');
+const { which } = require('./helpers.js');
 
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
@@ -239,8 +240,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
         detail = `${probe.detail} — opt-in (codex lane not selected; re-run himmelctl install --with-codex)`;
       }
     }
-    if (target.profile === 'core'
-        && ((item.id === 'qmd-binary' && probe.actual === 'absent') || (item.id === 'qmd-daemon' && probe.noQmd))) {
+    if (target.profile === 'core' && (item.id === 'qmd-binary' || item.id === 'qmd-daemon')
+        && severity !== 'green' && !which('bun', ctx.env)
+        && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
     }

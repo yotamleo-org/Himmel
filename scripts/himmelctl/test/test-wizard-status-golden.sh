@@ -94,6 +94,9 @@ exit 0
 STUB
 chmod +x "$qmdFullStub/qmd"
 
+bunStub="$work/bun-stub"; mkdir -p "$bunStub"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$bunStub/bun"
+chmod +x "$bunStub/bun"
 handoverTarget="$work/handover-target"; mkdir -p "$handoverTarget"
 
 run_status() {
@@ -109,7 +112,7 @@ run_status() {
 }
 
 run_status_full() {
-  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="$basePath" \
+  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="${1:+$1:}$basePath" \
       "$node_bin" "$wizard" status --json )
 }
 
@@ -177,6 +180,8 @@ cp "$cacheDir/state.json" "$work/state-luna.json"
 jq --arg key "$targetKey" '.targets[$key].profile = "core"' "$work/state-luna.json" > "$cacheDir/state.json"
 outCore=$(HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" run_status_full)
 assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a"
+outCoreBun=$(run_status_full "$bunStub")
+assert_items_severity "$outCoreBun" "starter install with bun and a failed qmd setup" "qmd-binary:red" "qmd-daemon:degraded"
 cp "$work/state-luna.json" "$cacheDir/state.json"
 rm -f "$work/state-luna.json"
 echo "ok: case a (core) — a starter install without qmd reads qmd-binary and qmd-daemon n/a, not red or degraded" # t13b-ok: prints manifest row ids, starts nothing
