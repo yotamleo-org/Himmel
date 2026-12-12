@@ -72,7 +72,11 @@ tick() {
         bash -c 'PMR_ARMED_PID=$$; export PMR_ARMED_PID; bash "$@"; rc=$?; exit "$rc"' runner "$1" --halves both > "$C/last.out" 2>&1
 }
 nruns() { grep -c . "$C/$1.runs"; }
-short() { head -n 1 "$1" 2>/dev/null | cut -c1-12; }
+short() {
+    case "$1" in
+        "$WORK"/*) head -n 1 "$1" 2>/dev/null | cut -c1-12 ;;
+    esac
+}
 
 echo "== five merges, 10 s apart, one tick a minute"
 new_case burst
