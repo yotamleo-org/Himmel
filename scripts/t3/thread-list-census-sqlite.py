@@ -4,9 +4,8 @@ Read-only stand-in for `t3 thread list --unsettled --include-subagents [--also]`
 T3 CLI without those flags. Prints a JSON array with the fields
 thread-list.sh --census reads: the project's unsettled threads, subagents included,
 plus the --also threads even when settled. Deleted and archived threads are left out.
-Status follows T3's OrchestratorMcpService/ProjectionStore rules, minus idle-compaction
-and usage-limit run presentation; both differences count a thread as more occupied or
-waiting, never as free. Any failure exits 1 with a reason on stderr. Stdlib only.
+Status follows T3's OrchestratorMcpService/ProjectionStore rules.
+Any failure exits 1 with a reason on stderr. Stdlib only.
 """
 import json
 import os
