@@ -325,6 +325,8 @@ for planted in \
   "Tested on a clean VM." \
   "Checked on a clean VM twice." \
   "The build was verified on a clean VM." \
+  "We tested on a clean VM." \
+  "Last week we have verified on a clean VM." \
   "### Doctor check C65"; do
   setup_repo || exit 1
   printf '%s\n' "$planted" > "$R/page.md"
