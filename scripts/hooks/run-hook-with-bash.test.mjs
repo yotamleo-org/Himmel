@@ -5768,6 +5768,41 @@ for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['th
   });
 }
 
+test('S36: an adopted repo runs its optional guard from the root and a subdirectory alike; out and unknown run it from neither', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'block-unresolved-cr-merge.sh';
+    const adopted = gateAdopted(fx);
+    for (const [label, dir, himmelRepo, expected] of [
+      ['adopted', adopted, fx.primary, true],
+      ['out', fx.foreign, fx.primary, false],
+      ['unknown', fx.foreign, null, false],
+    ]) {
+      const script = join(dir, 'scripts', 'hooks', name);
+      mkdirSync(join(dir, 'sub'), { recursive: true });
+      for (const [place, cwd] of [['root', dir], ['subdirectory', join(dir, 'sub')]]) {
+        const marker = gateMarker(fx, `s36-${label}-${place}`);
+        gatePlant(script, marker);
+        const run = spawnSync(process.execPath, [LAUNCHER, '--himmel-scope', '--optional', script], {
+          cwd,
+          env: { PATH: process.env.PATH, HOME: fx.home, CLAUDE_PROJECT_DIR: dir, ...(himmelRepo ? { HIMMEL_REPO: himmelRepo } : {}) },
+          input: gatePayload('PreToolUse', cwd),
+          encoding: 'utf8',
+        });
+        assert.equal(run.status, 0, `${label} ${place}: ${run.stderr}`);
+        assert.equal(existsSync(marker), expected, `${label} ${place}: the planted guard ran`);
+      }
+    }
+    const wiredMarker = gateMarker(fx, 's36-wired');
+    gatePlant(join(adopted, 'scripts', 'hooks', name), wiredMarker);
+    const wired = gateEntryRun(fx, name, { cwd: join(adopted, 'sub'), project: adopted });
+    assert.equal(wired.status, 0, wired.stderr);
+    assert.equal(existsSync(wiredMarker), true, 'the wired entry runs the guard from the subdirectory');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
 test('S14: the runner finds the scope lib at scripts/lib (repo layout) and at hooks/lib (plugin layout), and runs the script when it finds none', () => {
   const fx = gateFixture();
   try {

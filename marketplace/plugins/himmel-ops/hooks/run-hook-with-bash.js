@@ -1461,12 +1461,16 @@ function sameDir(left, right) {
   }
 }
 
+function untrustedProject(dir, failClosedActive) {
+  const scope = himmelScopeOf(dir);
+  return failClosedActive ? scope !== 'himmel' : scope === 'out' || scope === 'unknown';
+}
+
 function himmelScopeGate(optional, failClosedActive) {
   const projectEnv = process.env.CLAUDE_PROJECT_DIR || '';
   const mixedPair = Boolean(projectEnv) && optional && !sameDir(projectEnv, process.cwd());
   if (!failClosedActive && projectEnv && !mixedPair) {
-    const scope = optional ? himmelScopeOf(projectEnv) : null;
-    return { untrusted: scope === 'out' || scope === 'unknown', input: null };
+    return { untrusted: optional && untrustedProject(projectEnv, failClosedActive), input: null };
   }
   const input = readAllStdin();
   const hookInput = parseJsonObject(input);
@@ -1474,7 +1478,7 @@ function himmelScopeGate(optional, failClosedActive) {
   const payloadCwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
   let untrusted = false;
   if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') process.exit(0);
-  if (optional && (failClosedActive || mixedPair)) untrusted = himmelScopeOf(projectDir) !== 'himmel';
+  if (optional && (failClosedActive || mixedPair)) untrusted = untrustedProject(projectDir, failClosedActive);
   return { untrusted, input };
 }
 
