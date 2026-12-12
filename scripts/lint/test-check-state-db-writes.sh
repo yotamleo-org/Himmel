@@ -233,6 +233,41 @@ printf 'scripts/lint/flag-%s\n' 'parity.sh' > "$T/p2"
 OUT="$(bash "$SEL" --paths-file "$T/p2" HEAD..HEAD --shell 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && ! has "test-check-state-db-writes.sh"; then pass "LG7 an unrelated existing path does not select it (CONTROL: the ceiling)"; else fail "LG7 unrelated path -> rc=$RC: $OUT"; fi
 
+echo "== LG9: a changed reference selects it through the content rules =="
+SUITE_PATH="scripts/lint/$(basename "$0")"
+FX="$T/fx"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
+mkdir -p "$FX/scripts/lint" "$FX/scripts/other"
+TICK_PATH=scripts/handover/chief-kit/test-tick-state-db.sh
+mkdir -p "$FX/scripts/handover/chief-kit"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/$SUITE_PATH"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/$TICK_PATH"
+printf 'echo plain\n' > "$FX/scripts/lint/plain-lint.sh"
+printf 'sqlite3 -readonly "$HIMMEL_STATE_DB_DIR/x" "SELECT 1"\n' > "$FX/scripts/other/dir-reader.sh"
+printf 'sqlite3 -readonly himmel-state.db "SELECT 1"\n' > "$FX/scripts/other/file-reader.sh"
+git init -q -b main "$FX" || { echo "cannot make the LG9 fixture" >&2; exit 1; }
+git -C "$FX" add -A || { echo "cannot stage the LG9 fixture" >&2; exit 1; }
+git -C "$FX" commit -q -m base || { echo "cannot commit the LG9 fixture" >&2; exit 1; }
+FX_BASE="$(git -C "$FX" rev-parse HEAD)"
+fx_select() {
+    git -C "$FX" checkout -q -B "$1" "$FX_BASE" || return 1
+    "$2" || return 1
+    git -C "$FX" add -A && git -C "$FX" commit -q -m "$1" || return 1
+    OUT="$(cd "$FX" && bash "$SEL" "$FX_BASE..HEAD" --shell 2>&1)"; RC=$?
+}
+fx_listed() { grep -qxF -- "$1" <<<"$OUT"; }
+fx_add_dir() { printf 'x="$HIMMEL_STATE_DB_DIR"\n' > "$FX/scripts/other/new-dir.sh"; }
+fx_add_file() { printf 'x=himmel-state.db\n' > "$FX/scripts/other/new-file.sh"; }
+fx_rm_dir() { printf 'echo gone\n' > "$FX/scripts/other/dir-reader.sh"; }
+fx_rm_file() { printf 'echo gone\n' > "$FX/scripts/other/file-reader.sh"; }
+fx_other() { printf 'echo plain2\n' >> "$FX/scripts/lint/plain-lint.sh"; }
+for c in "add_dir:a new HIMMEL_STATE_DB_DIR reference" "add_file:a new himmel-state.db reference" "rm_dir:a removed HIMMEL_STATE_DB_DIR reference" "rm_file:a removed himmel-state.db reference"; do
+    if fx_select "lg9-${c%%:*}" "fx_${c%%:*}" && [ "$RC" -eq 0 ] && fx_listed "$SUITE_PATH"; then pass "LG9 ${c#*:} selects this suite"; else fail "LG9 ${c#*:} -> rc=$RC: $OUT"; fi
+done
+fx_tick() { printf 'unit=himmel-state-ledger\n' > "$FX/scripts/other/unit.sh"; }
+if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && fx_listed "$TICK_PATH" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
+if fx_select lg9-other fx_other && [ "$RC" -eq 0 ] && ! has "$SUITE_PATH" && ! has "$TICK_PATH"; then pass "LG9 an unrelated change does not select it in the fixture"; else fail "LG9 unrelated fixture change -> rc=$RC: $OUT"; fi
+
 echo
 echo "state-db-writes suite: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
