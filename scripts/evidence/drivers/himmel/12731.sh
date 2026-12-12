@@ -12,6 +12,8 @@ command -v git >/dev/null 2>&1 || { echo "setup: git is absent"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12731.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+mkdir "$w/tmp" || { echo "setup: no disk scratch root"; exit 2; }
+export HIMMEL_TMP_ROOT="$w/tmp"
 
 nm="himmel"
 nm="$nm-state"
