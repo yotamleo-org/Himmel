@@ -17,7 +17,7 @@ done
 w="$(mktemp -d "${TMPDIR:?}/ev-12696.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 clips="$w/vault/Clippings"
-mkdir -p "$clips" "$w/state"
+mkdir -p "$w/vault/.obsidian" "$clips" "$w/state"
 export LUNA_STATE_DIR="$w/state" OBSIDIAN_VAULT_PATH="$w/vault"
 printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$w/calls" > "$w/qmd"
 chmod +x "$w/qmd"
