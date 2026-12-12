@@ -336,7 +336,7 @@ def render(report):
           f"- After: {s['after']['sampler']} sampler gave **{s['after']['frames']}** frames, {s['after']['images_sent']} images sent; "
           f"`{s['after']['provider']}:{s['after']['model']}` took **{s['after']['seconds']} s**, "
           f"peak VRAM {s['vram_peak_mib']} MiB (base {s['vram_base_mib']}).",
-          f"- Note state: {s['state']}", "", "```", excerpt(s["digest"] or "MISSING", 900), "```", ""]
+          f"- Note state: {s['state']}", "", "```text", excerpt(s["digest"] or "MISSING", 900), "```", ""]
     c = report["carousel"]
     L += ["## 2. IG carousel (4 slides + 1 reel with speech), through ig-media-fetch.py enrich_batch", ""]
     for k in ("before", "after"):
@@ -344,9 +344,9 @@ def render(report):
         L.append(f"- {k}: {v['seconds']} s; Visual Digest={v['has_visual_digest']}, Transcript={v['has_transcript']}, "
                  f"slides-pending-digest marker={v['pending_marker']}, transcript artifact={v['artifact']}, "
                  f"peak VRAM {v['vram_peak_mib']} MiB; state {v['state']}")
-    L += ["", "Transcript artifact stamps:", "", "```", c["after"]["artifact_stamps"] or "MISSING", "```", "",
-          "Transcript excerpt:", "", "```", excerpt(c["after"]["transcript"] or "MISSING", 300), "```", "",
-          "Digest:", "", "```", excerpt(c["after"]["digest"] or "MISSING", 900), "```", ""]
+    L += ["", "Transcript artifact stamps:", "", "```text", c["after"]["artifact_stamps"] or "MISSING", "```", "",
+          "Transcript excerpt:", "", "```text", excerpt(c["after"]["transcript"] or "MISSING", 300), "```", "",
+          "Digest:", "", "```text", excerpt(c["after"]["digest"] or "MISSING", 900), "```", ""]
     if "youtube" in report:
         y = report["youtube"]
         L += ["## 3. YouTube talk (telegram-3728, Hebrew, 33 min), through yt-watch.py", "",
@@ -356,9 +356,9 @@ def render(report):
               f"{y['seconds']} s total incl. 720p download, peak VRAM {y['vram_peak_mib']} MiB.",
               f"- Vision call: `{(y['visual_digest'] or {}).get('provider')}:{(y['visual_digest'] or {}).get('model')}` "
               f"{(y['visual_digest'] or {}).get('seconds')} s; error={y['visual_digest_error']}", "",
-              "Artifact stamps:", "", "```", y["artifact_stamps"] or "MISSING", "```", "",
-              "Transcript excerpt:", "", "```", excerpt(y["transcript"], 300), "```", "",
-              "Digest:", "", "```", excerpt(y["digest"] or "MISSING", 900), "```", ""]
+              "Artifact stamps:", "", "```text", y["artifact_stamps"] or "MISSING", "```", "",
+              "Transcript excerpt:", "", "```text", excerpt(y["transcript"], 300), "```", "",
+              "Digest:", "", "```text", excerpt(y["digest"] or "MISSING", 900), "```", ""]
     r = report["red"]
     d, b = r["denied"], r["batch_defer"]
     L += ["## RED controls", "",

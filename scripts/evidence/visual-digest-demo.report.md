@@ -6,7 +6,7 @@
 - After: uniform sampler gave **4** frames, 4 images sent; `local-ollama:gemma4:26b` took **13.1 s**, peak VRAM 23578 MiB (base 4079).
 - Note state: ['enrichment_state: enriched', 'pending_stages: []']
 
-```
+```text
 ### Visual Digest <!-- visual-digest 2026-12-12 via local-ollama:gemma4:26b --> **Visual Thesis:** The clip presents a continuous digital zoom into the complex boundary of a Mandelbrot set fractal. It demonstrates the self-similar, infinite complexity of the mathematical structure through increasingly deep levels of magnification. **UI/CV Mechanism & Motion:** The sequence functions as a mathematical zoom animation. Starting from a wide view of the main cardioid and primary bulb (Frame 1), the camera moves deeper into the "seahorse valley" or similar filamentary regions. The motion is a non-linear progression where each subsequent frame (2, 3, and 4) represents a higher magnification level, transitioning from large-scale geometric shapes to intricate, repeating micro-structures that mimic the original form. **Verbatim Code/Diagram Text:** none
 ```
 
@@ -17,7 +17,7 @@
 
 Transcript artifact stamps:
 
-```
+```text
 type: transcript
 processed: true
 slug: demo-ig-carousel
@@ -29,13 +29,13 @@ created: 2026-12-12T00:47:09Z
 
 Transcript excerpt:
 
-```
+```text
 ### Transcript **Slide 5 (video):** מי מזהה את הסרט, מי מכיר את הסרט חמישים דייטים ראשונים, אוקיי? סרט דבילי לחלוטין מלפני נראה לי איזה עשרים וחמש שנה, משהו כזה. למי ש... לשלושה צעירים שלא מכירים את חמישים דייטים ראשונים, הסרט מדבר על בחורה בשם לוסי שנפגעת בתאונת דרכים ויש לה פגיעה מוחית שפוגעת לה ב ...
 ```
 
 Digest:
 
-```
+```text
 ### Visual Digest <!-- visual-digest 2026-12-12 via local-ollama:gemma4:26b --> **Visual Thesis:** The clip presents a collection of four distinct technical snippets—Python code, a Docker command, a system architecture diagram, and a SQL query—arranged as a contact sheet of common software engineering tasks. **UI/CV Mechanism & Motion:** The video functions as a static montage of four numbered tiles (1 through 4) that are subsequently expanded into full-size detail frames. There is no motion within the frames; the transition is a simple jump-cut from the grid layout to individual close-ups of each code block. **Verbatim Code/Diagram Text:** ```python def fetch(url, retries=3): for n in range(retries): r = http.get(url) if r.ok: return r.json() raise Timeout(url) ``` ```sql SELECT user_id, COUNT(*) FROM events WHERE ts > now() - '7 days' GROUP BY 1; ``` ```bash $ docker run --gpus all \ - ...
 ```
 
@@ -47,7 +47,7 @@ Digest:
 
 Artifact stamps:
 
-```
+```text
 type: transcript
 processed: true
 slug: telegram-3728-youtube-from-youtube-com-watch
@@ -59,13 +59,13 @@ created: 2026-12-12T00:47:38Z
 
 Transcript excerpt:
 
-```
+```text
 ### Transcript היי, מה נשמע? כיף להיות פה, פעם ראשונה שאני חושבת שאני באמת בקהילה שלכם. [מחיאות כפיים] ההרצאה הזאת נקראת 50 דייטים ראשונים עם קלוד. אנחנו הולכים לצلول מאוד מאוד עמוק היום, אז שיהיה לנו בהצלחה. קודם כל בהרמת יד, מי מזהה את הסרט, מי מכיר את הסרט 50 דייטים ראשונים? אוקיי. סרט דבילי לחלו ...
 ```
 
 Digest:
 
-```
+```text
 ### Visual Digest <!-- visual-digest 2026-12-12 via local-ollama:gemma4:26b --> **Visual Thesis:** The clip shows a presentation by Ariel Shulman from NVIDIA titled "The Agentic Shift," which explores the fundamental mechanics of Large Language Models, including tokenization, decoding processes, and the relationship between context length and communication quality. **UI/CV Mechanism & Motion:** The video transitions through three distinct presentation slides. The first slide defines "Tokens" as chunks of text with associated numerical embeddings. The second slide illustrates the "Decode" process, specifically "System 1" decoding, where a Transformer model selects from a closed set of options (tape, note, message, photo) to complete a sentence. The third slide displays a graph showing the relationship between "quality of communication" and "context length," depicting a curve that rises an ...
 ```
 
