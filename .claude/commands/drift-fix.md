@@ -183,8 +183,8 @@ bash scripts/upstreams/apply-drift-bump.sh <name> <target-version> --published <
 ```
 
 An entry with `companion_pins` (claude-code: `CLAUDE_LINUX_X64_SHA256=` beside its
-`CLAUDE_VERSION=` pin) also needs `--sha256 <64-hex>`, the new release asset's
-checksum from that release's own `checksums.txt`; without it the bump exits 2.
+`CLAUDE_VERSION=` pin) also needs `--sha256 <64-hex>`, the new release's
+`platforms["linux-x64"].checksum` from its `manifest.json`; without it the bump exits 2.
 The registry, the version pin and every companion move together or not at all.
 
 Handle the exit code — do not paper over any of them:

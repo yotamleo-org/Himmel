@@ -128,6 +128,7 @@ run_driver() {
 run_driver 0 'RESULT: 0 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver passes when the guest stage passes" 0 "$DRV_RC"
 expect_has "driver hands the targets to the guest" "UPGRADE_GRAPHIFY_VERSION='0.9.85'" "$(cat "$WORK/net.log")"
+expect_has "driver hands the ast-grep target to the guest" "UPGRADE_AST_GREP_VERSION='0.50.0'" "$(cat "$WORK/net.log")"
 
 run_driver 1 'RESULT: 1 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver fails when the guest stage fails" 1 "$DRV_RC"
