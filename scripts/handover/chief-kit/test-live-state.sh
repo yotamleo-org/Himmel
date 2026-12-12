@@ -306,7 +306,7 @@ check '25. the render succeeds' 0 "$rc"
 check '25. the workers: line is the entries and the wrapped prose only' 'workers: `N61:nonce-61:tok-one:111` note a wrapped prose b' "$(grep '^workers:' "$hy")"
 check '25. the pool-disposition line is still its own line, unchanged' "$seed25" "$(grep '^pool-disposition:' "$hy")"
 check '25. the tracker-plan line is still its own line, unchanged' 'tracker-plan: some/dir' "$(grep '^tracker-plan:' "$hy")"
-check '25. the lines keep their order' 'workers|pool-disposition|tracker-plan|queue' "$(sed -n '/^## Live state/,/^## Results/p' "$hy" | grep -oE '^(workers|pool-disposition|tracker-plan|queue)' | paste -sd'|')"
+check '25. the lines keep their order' 'workers|pool-disposition|tracker-plan|queue' "$(sed -n '/^## Live state/,/^## Results/p' "$hy" | grep -oE '^(workers|pool-disposition|tracker-plan|queue)' | paste -sd'|' -)"
 out25="$(bash "$SCRIPT" "$hy" --print 2>/dev/null)"
 check '25. --print prints the workers: line without the next labelled line' 'workers: `N61:nonce-61:tok-one:111` note a wrapped prose b' "$out25"
 check '25. --digest ends the workers line at the pool-disposition line' 'workers: `N61:nonce-61:tok-one:111` note a wrapped prose b' "$(bash "$SCRIPT" "$hy" --digest 2>/dev/null | grep '^workers:')"
@@ -404,7 +404,7 @@ check '26. a close disposition makes no call at all' 0 "$(wc -l < "$jdb/calls" |
 echo 'To Do' > "$jdb/status-ACME-3"
 af_doc 'pool-disposition: ACME-2 question after ACME-1' 'pool-disposition: ACME-3 slice after ACME-1'
 bash "$SCRIPT" "$af" >/dev/null 2>&1
-check '26. two after lines write a link each' 'link ACME-1 --blocks ACME-2|link ACME-1 --blocks ACME-3' "$(grep '^link ' "$jdb/calls" | paste -sd'|')"
+check '26. two after lines write a link each' 'link ACME-1 --blocks ACME-2|link ACME-1 --blocks ACME-3' "$(grep '^link ' "$jdb/calls" | paste -sd'|' -)"
 : > "$jdb/calls"; : > "$jdb/links"; rm -rf "$TMPDIR"/himmel-chain-links-*
 af_doc 'pool-disposition: ACME-2 question after ACME-1'
 JIRA_STUB_SLEEP=1 bash "$SCRIPT" "$af" >/dev/null 2>&1 &
