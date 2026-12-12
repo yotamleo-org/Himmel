@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: on a guard-change head with pair_scope set, the reviewer gate holds and the marker clear refuses with one reviewer family, and both pass with two non-author families.
-# not-shown: the critic panel that writes the ledger rows (the rows here are written by the driver), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites
+# not-shown: the critic panel that writes the ledger rows (the driver records the rows through ledger-append.sh), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites
 set -u
 
 root="$PWD"
@@ -50,27 +50,8 @@ printf 'guard_two() { return 1; }\n' >> scripts/hooks/guard.sh
 { git commit -q -a -m guard && git push -q origin feat/x; } || { echo "setup: no guard commit"; exit 2; }
 head="$(git rev-parse HEAD)"
 ledger="$r/.git/cr-critic-scores.jsonl"
-
-cat > "$w/rows.js" <<'EOF'
-const fs = require("fs");
-const [ctxFile, ledger, variant, head, base] = process.argv.slice(2);
-const ctx = JSON.parse(fs.readFileSync(ctxFile, "utf8"));
-const MODEL = { codex: ["gpt-6.2-sol", "openai"], "gemini-api": ["gemini-4-neon", "google"] };
-const rows = [];
-const row = (o) => rows.push(Object.assign({ branch: "feat/x", head, run: "r1" }, o));
-const ok = (s) => {
-    const dispatch = ctx.base_rows.find((x) => x.slug === s).dispatch.sha256;
-    row({ kind: "attempt", model: s, attempt: 1, dispatch, responding_model: MODEL[s][0], status: "ok" });
-    row({ kind: "avail", model: s, status: "ok", responding_model: MODEL[s][0] });
-};
-const member = (s) => ({ slug: s, responding_model: MODEL[s][0], family: MODEL[s][1] });
-ok("codex");
-if (variant === "pair") {
-    ok("gemini-api");
-    row({ kind: "pair", base, authors: ctx.authors, slot_sha256: ctx.slot_sha256, candidates: [], result: "met", first: member("codex"), second: member("gemini-api") });
-}
-fs.appendFileSync(ledger, rows.map((o) => JSON.stringify(o)).join("\n") + "\n");
-EOF
+run="$(printf '%032d' 1)"
+zero="$(printf '%064d' 0)"
 
 append() {
     bash "$r/scripts/cr/ledger-append.sh" "$@" --branch feat/x >"$w/append.out" 2>&1 || {
@@ -78,6 +59,13 @@ append() {
         echo "setup: ledger append failed"
         exit 2
     }
+}
+dispatch_of() {
+    jq -r --arg s "$1" '.base_rows[] | select(.slug == $s) | .dispatch.sha256' "$w/ctx.json"
+}
+accepted() {
+    append attempt --head "$head" --model "$1" --status ok --attempt 1 --run "$run" --dispatch "$(dispatch_of "$1")" --responding-model "$2"
+    append avail --head "$head" --model "$1" --status ok --responding-model "$2"
 }
 reviews() {
     : > "$ledger"
@@ -88,7 +76,14 @@ reviews() {
     (. scripts/lib/critics-config.sh && critics_config_resolve scripts/cr) > "$w/slot.json" 2>/dev/null || { echo "setup: no critic slot"; exit 2; }
     node scripts/cr/critic-pair.cjs context --root "$r" --branch feat/x --head "$head" --slot-json "$w/slot.json" \
         --families anthropic --origin https://github.com/o/r.git --anchor "$r" > "$w/ctx.json" || { echo "setup: no pair context"; exit 2; }
-    node "$w/rows.js" "$w/ctx.json" "$ledger" "$1" "$head" "$base" || { echo "setup: no ledger rows"; exit 2; }
+    accepted codex gpt-6.2-sol
+    [ "$1" = pair ] || return 0
+    accepted gemini-api gemini-4-neon
+    append pair --head "$head" --run "$run" --scope blast --result met --base "$base" --hit scripts/hooks/guard.sh \
+        --diff-sha256 "$zero" --context-sha256 "$zero" --slot-sha256 "$(jq -r .slot_sha256 "$w/ctx.json")" \
+        --authors anthropic --candidates '[]' --verify '{}' --paid-calls '{}' \
+        --first '{"slug":"codex","responding_model":"gpt-6.2-sol","family":"openai"}' \
+        --second '{"slug":"gemini-api","responding_model":"gemini-4-neon","family":"google"}'
 }
 gate() {
     # shellcheck source=/dev/null
