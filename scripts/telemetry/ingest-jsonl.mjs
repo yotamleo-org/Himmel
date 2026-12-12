@@ -50,7 +50,7 @@ export function normalize(ledgerId, record) {
   if (ledgerId === 'usage-records') {
     if (record.kind === 'phase-cost') {
       return { day: day(record.day), kind: 'phase-cost', data: pick(record, { session: key, parent: key, lane: str, class: str, model: str,
-        phase: key, phase_rule: str, calls: num, in: num, out: num, cache_read: num, cc_5m: num, cc_1h: num, usd: num, mark: str }) };
+        phase: key, account: str, phase_rule: str, calls: num, in: num, out: num, cache_read: num, cc_5m: num, cc_1h: num, usd: num, mark: str }) };
     }
     if (typeof record.ticket === 'string') {
       return { day: day(record.day) ?? day(record.ts), kind: 'ticket', data: { ticket: key(record.ticket), kind: str(record.kind),
@@ -79,14 +79,26 @@ function rebuild(db, ledgerId) {
   if (ledgerId === 'usage-records') {
     const phases = new Map(), tickets = new Map();
     for (const f of facts) {
-      if (f.kind === 'phase-cost' && f.data.session !== null && f.data.phase !== null && f.day) phases.set(JSON.stringify([f.day, f.data.session, f.data.phase]), f);
+      if (f.kind === 'phase-cost' && f.data.session !== null && f.data.phase !== null && f.day) phases.set(JSON.stringify([f.day, f.data.session, f.data.phase, f.data.account ?? 'unknown']), f);
       else if (f.kind === 'ticket') tickets.set(f.data.ticket, f);
     }
     for (const t of ['usage_phase_rollups', 'usage_daily_rollups', 'usage_ticket_rollups']) db.exec(`DELETE FROM ${t}`);
     const phase = db.prepare('INSERT INTO usage_phase_rollups VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     const daily = new Map();
-    for (const key of [...phases.keys()].sort()) {
-      const { data: d, day: dd, ordinal } = phases.get(key);
+    const logins = new Map();
+    for (const f of phases.values()) bump(logins, JSON.stringify([f.day, f.data.session, f.data.phase]), () => [], g => g.push(f));
+    const MARKS = ['counted', 'derived', 'unpriced'];
+    const rolled = new Map([...logins].map(([k, g]) => {
+      if (g.length === 1) return [k, g[0]];
+      const last = g.reduce((a, f) => (f.ordinal > a.ordinal ? f : a));
+      const total = field => g.reduce((a, f) => a + (f.data[field] ?? 0), 0);
+      const usd = g.every(f => f.data.usd === null) ? null : total('usd');
+      const mark = g.map(f => f.data.mark).reduce((a, m) => (MARKS.indexOf(m) > MARKS.indexOf(a) ? m : a), 'counted');
+      const model = [...new Set(g.flatMap(f => (f.data.model ?? '').split(',').filter(Boolean)))].sort().join(',');
+      return [k, { ...last, data: { ...last.data, model, calls: total('calls'), in: total('in'), out: total('out'), cache_read: total('cache_read'), cc_5m: total('cc_5m'), cc_1h: total('cc_1h'), usd, mark } }];
+    }));
+    for (const key of [...rolled.keys()].sort()) {
+      const { data: d, day: dd, ordinal } = rolled.get(key);
       phase.run(dd, d.session, d.phase, d.parent, d.lane, d.class, d.model, d.phase_rule, d.calls, d.in, d.out, d.cache_read, d.cc_5m, d.cc_1h, d.usd, d.mark, ordinal);
       bump(daily, JSON.stringify([dd, d.model ?? '', d.lane ?? '']), () => ({ phases: 0, unpriced: 0, calls: 0, tin: 0, tout: 0, cache: 0, usd: 0 }), r => {
         r.phases++; r.unpriced += d.usd === null || d.mark === 'unpriced' ? 1 : 0; r.calls += d.calls ?? 0; r.tin += d.in ?? 0; r.tout += d.out ?? 0; r.cache += d.cache_read ?? 0; r.usd += d.usd ?? 0;
