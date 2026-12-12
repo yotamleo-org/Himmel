@@ -332,6 +332,7 @@ check "a failed final restore still releases the lease" events_are "acquire,rest
 FAKE_SETPROP_FAIL=user-1000.slice run_harness --stage 1a
 check "a forward chain that fails half way exits 1" test "$RC" -eq 1
 check "a half-applied step is still rolled back" test ! -e "$FAKE/etc/systemd/system.control/user.slice.d/50-MemoryLow.conf"
+check "a half-applied step's rollback runs to the end, so systemd is reloaded" test "$(grep -c 'rollback commands failed' <<<"$OUT")" -eq 0
 check "a half-applied step gives no record" no_record 1a
 
 FAKE_OS_ID=ubuntu run_harness --stage 2

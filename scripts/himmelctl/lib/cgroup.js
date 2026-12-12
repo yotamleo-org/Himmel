@@ -109,7 +109,7 @@ function planStep(step, profile, uid) {
     guard = files.map((f) => `test ! -e ${f}`).join(' && ');
     forward.push(`${guard} && ${sets.join(' && ')}`);
     for (const u of units) changes[u] = Object.keys(props[u]);
-    rollback.push(`${sudo}rm ${files.join(' ')}`, sc('daemon-reload'));
+    rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload'));
   } else if (step.kind === 'dropin') {
     const d = step.dropin;
     if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
