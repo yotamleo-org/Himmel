@@ -106,6 +106,14 @@ class SamplerTest(unittest.TestCase):
         with mock.patch.object(FS, "_run", slow):
             info = FS.sample_video(clip, self.tmp / "out")
         self.assertEqual((info["method"], len(info["frames"])), ("uniform", 4))
+        self.assertEqual(max(p.name for p in info["frames"]), "uniform_90.jpg")
+
+    def test_a_scene_pull_writes_a_bounded_number_of_frames(self):
+        clip = self.tmp / "reel.mp4"
+        make_fast_cuts(clip)
+        FS.scene_frames(clip, self.tmp / "out", limit=1, duration=7.7)
+        written = list((self.tmp / "out").glob("scene_*.jpg"))
+        self.assertTrue(0 < len(written) <= 5, len(written))
 
     def test_dedup_drops_identical_frames(self):
         clip = self.tmp / "smooth.mp4"

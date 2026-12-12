@@ -84,13 +84,15 @@ def spread(items, cap):
     return [items[round(i * (len(items) - 1) / (cap - 1))] for i in range(cap)]
 
 
-def scene_frames(video, out_dir, threshold=SCENE_THRESHOLD, limit=SCENE_PULL_LIMIT):
+def scene_frames(video, out_dir, threshold=SCENE_THRESHOLD, limit=SCENE_PULL_LIMIT, duration=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     for stale in out_dir.glob("scene_*.jpg"):
         stale.unlink()
+    gap = (duration or 0) / (limit * 4)
+    pick = f"select='gt(scene,{threshold})*(isnan(prev_selected_t)+gte(t-prev_selected_t,{gap:.3f}))'"
     try:
         p = _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                  "-i", str(video), "-vf", f"select='gt(scene,{threshold})'",
+                  "-i", str(video), "-vf", pick,
                   "-fps_mode", "vfr", "-q:v", "3", str(out_dir / "scene_%06d.jpg")])
     except subprocess.TimeoutExpired:
         return []
@@ -113,7 +115,7 @@ def uniform_frames(video, duration, out_dir):
 def sample_video(video, out_dir, cap=CAP_VIDEO, duration=None):
     out_dir = Path(out_dir)
     duration = duration if duration is not None else probe_duration(video)
-    survivors = dedup(scene_frames(video, out_dir))
+    survivors = dedup(scene_frames(video, out_dir, duration=duration))
     n = len(survivors)
     if n < MIN_SCENE_FRAMES and duration and duration > SHORT_VIDEO_S:
         frames = uniform_frames(video, duration, out_dir)
