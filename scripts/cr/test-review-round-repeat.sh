@@ -396,6 +396,77 @@ flag3
 start "$h4"
 assert_eq "$rc" 10 "RS13 a repeated NO-GO class with a key exits 10"
 
+t3id='thread:delegated-task:command%3Amcp%3Aab12'
+t3record() {
+    local ev="$jev/$1.md"
+    printf 'ruling %s\n%s\n' "$1" "$4" > "$ev"
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
+        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" --thread-id "$t3id" \
+        >/dev/null 2>"$tmp/wv.err" || fail "judge writes $1 $2 ($(cat "$tmp/wv.err"))"
+}
+resession() {
+    local f qid name mac scope
+    f="$(find "$tmp/hroot" -path "*/verdicts/$1/*.md" | head -n 1)"
+    qid="$1"; name="${f##*/}"; name="${name%.md}"
+    scope="${f#"$tmp/hroot"/}"; scope="${scope%/verdicts/*}"
+    sed "s|^writer-session: .*|writer-session: $2|" "$f" | sed '$d' > "$tmp/resigned"
+    # shellcheck disable=SC1091
+    mac="$(. "$fx/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$qid" "$name" < "$tmp/resigned")" || { fail "$1: re-sign"; return 1; }
+    { cat "$tmp/resigned"; printf 'mac: %s\n' "$mac"; } > "$f"
+}
+
+mkbranch t3go
+flag3
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 10 "T1 the branch is repeat-stopped"
+t3record t3goa GO "$h4" "repeat-ruling: defer the rest is follow-up work"
+assert_has "$(cat "$tmp"/hroot/*/*/verdicts/t3goa/*.md)" "writer-session: t3:$t3id" "T1 the writer stamps the T3 session"
+jgo "$h4"
+assert_eq "$rc" 0 "T1 a signed T3 GO with a repeat-ruling is taken (err: $err)"
+assert_has "$out" "t3goa/" "T1 names the T3 record"
+
+i=0
+for bad in 't3:../bad' 't3:a%2fb' 't3:forged session!' 't3:' 'forged session!'; do
+    i=$((i + 1))
+    mkbranch "t3bad$i"
+    flag3
+    state 2 "$h3"
+    t3record "t3bad$i" GO "$h4" "repeat-ruling: defer later"
+    resession "t3bad$i" "$bad"
+    jgo "$h4"
+    assert_eq "$(judge_rows)" 0 "T2 a signed GO with writer-session '$bad' is not taken (rc $rc)"
+done
+resession t3bad5 "t3:$t3id"
+jgo "$h4"
+assert_eq "$rc" 0 "T2 control: the re-signed record with a good session is taken (err: $err)"
+
+mkbranch t3veto
+state 3 "$h3"
+t3record t3old NO-GO "$h1" "class: option-parsing"
+t3record t3new NO-GO "$h3" "class: option-parsing"
+printf '%s %s t3old/judge\n' "$h1" "$h2" > "$rdir/$gb.verdicts"
+start "$h4"
+assert_eq "$rc" 8 "T3 a T3 NO-GO is read by the round gate"
+assert_has "$err" "repeated NO-GO class option-parsing" "T3 the T3 NO-GOs raise the repeated-class veto (err: $err)"
+
+awk '/^writer_session_line_ok\(\)/,/^}/' "$RR" > "$tmp/ok.sh"
+awk '/^const writerOk = /,/^};/' "$RR" > "$tmp/ok.js"
+# shellcheck source=../lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/t3-thread-id.sh"
+# shellcheck disable=SC1091
+. "$tmp/ok.sh"
+long="a$(printf '%0255d' 0)"
+for row in "0|abc-123" "1|" "1|a b" "1|a:b" "0|t3:$t3id" "0|t3:$long" "1|t3:${long}0" "1|t3:" "1|t3:-a" "1|t3:a..b" \
+        "1|t3:a%2eb" "1|t3:a%2Fb" "1|t3:a%5Cb" "1|t3:a%00b" "1|t3:a%zz" "1|t3:a%" "1|t3:a/b" "1|t3:a b"; do
+    want="${row%%|*}" line="writer-session: ${row#*|}"
+    writer_session_line_ok "$line"; sh_rc=$?
+    node -e "$(cat "$tmp/ok.js")"'
+process.exit(writerOk(process.argv[1]) ? 0 : 1);' "$line"; js_rc=$?
+    assert_eq "$sh_rc$js_rc" "$want$want" "T4 bash and node agree on '${line:0:60}'"
+done
+
 if [ "$fails" -eq 0 ]; then
     printf 'all passed\n'
     exit 0

@@ -135,6 +135,14 @@ unset GIT_CONFIG
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 if [ -f "$HIMMEL_ROOT/scripts/lib/gh-read.sh" ]; then _RR_GH=(bash "$HIMMEL_ROOT/scripts/lib/gh-read.sh"); else _RR_GH=(gh); fi
+# shellcheck source=scripts/lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$HIMMEL_ROOT/scripts/lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
+writer_session_line_ok() {
+    local LC_ALL=C v
+    case "$1" in "writer-session: "*) v="${1#writer-session: }" ;; *) return 1 ;; esac
+    case "$v" in t3:*) t3_thread_id_ok "${v#t3:}" ;; *) [[ $v =~ ^[A-Za-z0-9-]+$ ]] ;; esac
+}
 
 usage() {
     echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads)" >&2
@@ -1274,7 +1282,13 @@ const fs = require("fs"), path = require("path"), cp = require("child_process"),
 const signed = new Set((e.SIGNED || "").split(" ").filter(Boolean));
 const allowed = new Set(["option-parsing", "cwd-indirection", "shell-parsing", "tool-defaults", "reader-allowlist", "other"]);
 const seg = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const candidates = e.CANDIDATE.split(" ").map(r => r.split("/")[0]);
+const writerOk = (line) => {
+  const m = /^writer-session: (t3:)?([^]*)$/.exec(line || "");
+  if (!m) return false;
+  if (!m[1]) return /^[A-Za-z0-9-]+$/.test(m[2]);
+  return m[2].length <= 256 && !/\.\.|%2[ef]|%5c|%00/i.test(m[2]) && /^[A-Za-z0-9](?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})*$/.test(m[2]);
+};
+const candidates =e.CANDIDATE.split(" ").map(r => r.split("/")[0]);
 const records = (qid) => {
   const dir = path.join(e.VERDICT_DIR, qid);
   if (!seg.test(qid) || !fs.lstatSync(dir).isDirectory() || fs.lstatSync(dir).isSymbolicLink()) throw Error("invalid history qid " + qid);
@@ -1286,7 +1300,7 @@ const records = (qid) => {
     const lines = bytes.toString("utf8").split("\n");
     const isSigned = signed.has(`${qid}/${name}:${crypto.createHash("sha256").update(bytes).digest("hex")}`);
     if (!seg.test(name) || lines[0] !== `# VERDICT ${qid} - ${name}` || lines[1] || lines[4] || lines[6]
-        || !/^writer-session: [A-Za-z0-9-]+$/.test(lines[2])
+        || !writerOk(lines[2])
         || !/^written-at: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(lines[3]) || lines[5] !== "## Verdict") throw Error("invalid history record " + file);
     const verdict = /^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/.exec(lines[7]);
     if (!verdict) throw Error("invalid history verdict " + file);
@@ -1526,7 +1540,6 @@ judge_nogo_record() (
         exit 8
     fi
     pr_want=""
-    re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     hits="" check_hits="" signed="" alt="" go_signed="" go_pend=""
     go_tab="$(printf '\t')"
@@ -1578,7 +1591,7 @@ judge_nogo_record() (
 $snap
 EOF_SNAP
             if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-                || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+                || ! writer_session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
                 bad=1; break
             fi
             word="$(printf '%s\n' "$l8" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\1 \2/p')"
@@ -1674,7 +1687,6 @@ round_grant_record() (
     g_scope="$(go_verdict_scope "$HIMMEL_ROOT" "$(pr_repo_nwo)")" && [ -n "$g_scope" ] || exit 1
     g_dir="$g_root/${g_scope%%/*}/${g_scope#*/}/round-grants"
     [ -d "$g_dir" ] && [ ! -L "$g_dir" ] || exit 1
-    g_re_session='^writer-session: [A-Za-z0-9-]+$'
     g_re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     g_re_pr='^pr: [1-9][0-9]*$'
     g_re_reason='^reason: [^[:space:]]'
@@ -1691,7 +1703,7 @@ round_grant_record() (
           IFS= read -r g9; } <<EOF_GRANT 2>/dev/null
 $g_snap
 EOF_GRANT
-        [ "$g1" = "# ROUND-GRANT $g_name" ] && [[ $g2 =~ $g_re_session ]] && [[ $g3 =~ $g_re_written ]] \
+        [ "$g1" = "# ROUND-GRANT $g_name" ] && writer_session_line_ok "$g2" && [[ $g3 =~ $g_re_written ]] \
             && [[ $g4 =~ $g_re_pr ]] && [ "$g5" = "branch: $branch" ] \
             && [ "$g6" = "from: $g_from" ] && [ "$g7" = "to: $g_to" ] \
             && [[ $g8 =~ $g_re_reason ]] && [[ $g9 =~ $g_re_mac ]] || continue
@@ -1783,7 +1795,6 @@ judge_scope_record() (
         dir="$dir/$seg"
         [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
     done
-    re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     pr_want=""
     vs_out="$(verdict_select "$dir" "$want" scope)"; vs_rc=$?
@@ -1850,7 +1861,7 @@ judge_scope_record() (
 $snap
 EOF_SNAP
             if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-                || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+                || ! writer_session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
                 bad=1; break
             fi
             word="$(printf '%s\n' "$l8" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\1 \2/p')"
@@ -1913,7 +1924,6 @@ judge_go_record() (
         dir="$dir/$seg"
         [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
     done
-    re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     pr_want="" pr_none=""
     hit="" gos="" sup_hit="" sup_set=""
@@ -1944,7 +1954,7 @@ EOF_SNAP
         esac
         if [ -L "$dir/$qid" ]; then continue; fi
         if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-            || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+            || ! writer_session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
             continue
         fi
         [ "$l8" = "**GO** for head \`$want\`." ] || [ "$l8" = "**GO** for head \`$want\`" ] || continue
