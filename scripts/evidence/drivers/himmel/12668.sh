@@ -31,8 +31,16 @@ printf '#!/bin/sh\nexit 0\n' >"$fh/stubbash"
 chmod +x "$fh/stubbash"
 out6="$(HOME="$fh" HIMMELCTL_BASH="$fh/stubbash" HIMMELCTL_CACHE_DIR="$fh/cache" HIMMEL_LUNA_CONFIG_PATH="$fh/cache/luna.json" \
     HIMMELCTL_BIN_DIR="$fh/.local/bin" node "$bin" uninstall --yes </dev/null 2>&1)"
+rc6=$?
+echo "rc=$rc6"
 echo "$out6" | grep 'still present after uninstall' | scrub
-if echo "$out6" | grep -q 'still present after uninstall'; then check bad "uninstall reports leftover wiring"; else check ok "uninstall reports no leftover wiring"; fi
+if [ "$rc6" -ne 0 ] || ! echo "$out6" | grep -q 'Proceed\|derived:'; then
+    check bad "uninstall ran to its end (rc=$rc6)"
+elif echo "$out6" | grep -q 'still present after uninstall'; then
+    check bad "uninstall reports leftover wiring"
+else
+    check ok "uninstall reports no leftover wiring"
+fi
 
 echo "item 7: install --scope user --with-codex, no terminal"
 fix="$fh/fix"
@@ -91,11 +99,11 @@ for leg in linux darwin; do
     if [ "$leg" = linux ]; then artefact="$fh/units"; else artefact="$fh/agents"; fi
     rm -f "$fh/bridge.json" "$fh/loaded" "$fh/stub.log"
     bridge "$leg" enable >/dev/null
-    if [ -n "$(ls -A "$artefact")" ] && [ "$(flag)" = true ]; then check ok "$leg: enable installed it and set the flag"; else check bad "$leg: enable installed it and set the flag"; fi
+    if [ -n "$(ls -A "$artefact")" ] && [ -e "$fh/loaded" ] && [ "$(flag)" = true ]; then check ok "$leg: enable installed it and set the flag"; else check bad "$leg: enable installed it and set the flag"; fi
     d1="$(bridge "$leg" disable)"
     rc1=$?
     echo "$d1" | tail -1 | scrub
-    if [ -z "$(ls -A "$artefact")" ] && [ "$(flag)" = false ]; then check ok "$leg: disable removed it and cleared the flag"; else check bad "$leg: disable removed it and cleared the flag"; fi
+    if [ -z "$(ls -A "$artefact")" ] && [ ! -e "$fh/loaded" ] && [ "$(flag)" = false ]; then check ok "$leg: disable removed it, stopped the service and cleared the flag"; else check bad "$leg: disable removed it, stopped the service and cleared the flag"; fi
     before="$(sum)"
     bridge "$leg" disable >/dev/null
     rc2=$?

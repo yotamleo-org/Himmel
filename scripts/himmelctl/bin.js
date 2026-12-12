@@ -2722,12 +2722,6 @@ function removeBridgePersistence({ dryRun }) {
 }
 
 function bridgeDisable({ dryRun }) {
-  let cfg;
-  try {
-    cfg = lunaConfigLib.inspect();
-  } catch (e) {
-    return { ok: false, actions: [], detail: `cannot read ~/.himmel/config.json: ${e && e.message ? e.message : e}` };
-  }
   let persistence;
   try {
     persistence = removeBridgePersistence({ dryRun: dryRun });
@@ -2735,6 +2729,12 @@ function bridgeDisable({ dryRun }) {
     persistence = { ok: false, actions: [], detail: `bridge persistence removal threw: ${e && e.message ? e.message : e}` };
   }
   if (!persistence.ok) return persistence;
+  let cfg;
+  try {
+    cfg = lunaConfigLib.inspect();
+  } catch (e) {
+    return { ok: false, actions: persistence.actions || [], detail: `${persistence.detail}; cannot read ~/.himmel/config.json (${e && e.message ? e.message : e}) — bridge.enabled was not cleared` };
+  }
   const actions = (persistence.actions || []).slice();
   if (cfg.doc.bridge.enabled) {
     actions.push('write bridge.enabled=false to ~/.himmel/config.json');
