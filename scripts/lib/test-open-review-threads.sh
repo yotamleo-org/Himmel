@@ -87,6 +87,7 @@ cat > "$tmp/gh-silent" <<'STUB'
 #!/usr/bin/env bash
 q=""; prev=""
 for a in "$@"; do [ "$prev" = --jq ] && q=$a; prev=$a; done
+case "$*" in *"author{__typename login}"*) ;; *) exit 1 ;; esac
 jq -r "$q" "$STUB_DIR/silent.json"
 STUB
 chmod +x "$tmp/gh-silent"

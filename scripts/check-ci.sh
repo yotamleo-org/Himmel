@@ -1316,7 +1316,7 @@ review_state_gate() {
 }
 
 silent_resolved_gate() {
-    [ "$CR_ARMED" -eq 1 ] || return 0
+    [ "$CR_ARMED" -eq 1 ] && [ "$CODERABBIT_ADVISORY" != 1 ] || return 0
     local silent n
     if ! silent=$(silent_resolved_threads "$owner" "$repo" "$num" gh_read); then
         echo "check-ci: ${ctx}the resolved-thread reply query failed — re-run, or check threads manually on PR #$num" >&2

@@ -135,7 +135,8 @@ S_GHOST="$(thread S6 true  2026-10-20T09:30:00Z 22222222222222222222222222222222
 S_APP="$(thread S7 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 70 coderabbitai 'App replier' '' appbot)"
 S_REFOLLOW="$(thread S8 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 80 coderabbitai 'Corrected follow-up' '' refollow)"
 mkpr 90 feat/x90 MERGED 4000 "$FAR" "$S_NONE" "$S_BOT" "$S_FOLLOW" "$S_REJECT" "$S_LATE" "$S_GHOST" "$S_APP" "$S_REFOLLOW"
-bash "$SUT" 90 >/dev/null 2>&1
+rc90=0; bash "$SUT" 90 >/dev/null 2>&1 || rc90=$?
+check "90: the recorder exits 0" "$rc90" 0
 check "90: a silent resolve with no later commit is unaddressed, never disproved" "$(verdict_of 90 S1)" "unaddressed"
 check "90: the silent row says it was a silent resolve" "$(grep '"thread_id":"90:S1"' "$LEDGER" | jq -r '.reason')" "thread resolved by dev with no reply and no later commit (silent resolve)"
 check "90: the silent row carries no dismissed-unverified reason code" "$(grep '"thread_id":"90:S1"' "$LEDGER" | jq -r '.reason_code // "none"')" "none"

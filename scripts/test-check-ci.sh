@@ -1332,6 +1332,9 @@ SILENT_OVERRIDE=fail
 run register-then-green
 assert_rc 2 "SR5 an unreadable silent-thread query is rc 2, never a pass"
 assert_err_has "resolved-thread reply query failed" "SR5 query-failure message"
+silent_threads "PRRT_silent|src/a.sh|10|coderabbitai"
+run register-then-green --coderabbit-advisory
+assert_rc 0 "SR7 --coderabbit-advisory leaves a silent CodeRabbit thread non-blocking"
 THREADS_OVERRIDE=2
 silent_threads "PRRT_silent|src/a.sh|10|coderabbitai"
 run register-then-green
@@ -3361,5 +3364,5 @@ assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then 
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 341 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 341"; exit 1; fi
+if [ "$COUNT" -ne 342 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 342"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
