@@ -4,6 +4,7 @@
 # only: no real transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
+unset CADENCE_USAGE_LEDGER
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
@@ -476,7 +477,7 @@ check "phase-cost: one row per (day, session, phase), 4 for the worker" "4" \
   "$(printf '%s\n' "$PC1" | jq -rs --arg s "$PCW" '[.[] | select(.session==$s)] | length')"
 check "phase-cost: the rows exist for the worker, codex, mystery and judge sessions (7)" "7" "$(printf '%s\n' "$PC1" | jq -s 'length')"
 check "phase-cost: the review row, every field" \
-  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
+  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","account":"unknown","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
   "$(printf '%s\n' "$PC1" | jq -c --arg s "$PCW" 'select(.session==$s and .phase=="review")')"
 check "phase-cost: the day changes the row (ship on 11-05)" "2026-11-05" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCW" 'select(.session==$s and .phase=="ship") | .day')"
@@ -513,6 +514,28 @@ check "phase-cost: the unchanged rows were not re-counted (review still 1 call)"
   "$(pcphase | jq -sr --arg s "$PCW" '[.[] | select(.session==$s and .phase=="review")] | last | .calls')"
 PCPRINT="$(HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PCP" --ledger "$LEDGER" --print | jq -c 'select(.kind=="phase-cost")' | wc -l | tr -d ' ')"
 check "phase-cost: --print shows the rows and writes no store" "7/no" "$PCPRINT/$([ -e "$PCH/.himmel" ] && echo yes || echo no)"
+
+PC4P="$ROOT/pc4/projects"; PC4S="$PC4P/slug"; mkdir -p "$PC4S"
+PC4STORE="$ROOT/pc4-store"; PC4V="$ROOT/pc4-verdict.jsonl"
+LGA=aaaaaaaaaaaaaaaa; LGB=bbbbbbbbbbbbbbbb
+PCX=44444444-4444-4444-8444-444444444444; PCE=55555555-5555-4555-8555-555555555555
+{ echo '{"type":"custom-title","customTitle":"ACME-9990-N1-switch","sessionId":"'$PCX'"}'
+  arow $PCX 2026-11-04T10:00:00.000Z x1 $OP 10 1 100 0 0; arow $PCX 2026-11-04T10:00:02.000Z x2 $OP 10 1 100 0 0
+  arow $PCX 2026-11-04T10:00:06.000Z x3 $OP 10 1 100 0 0; } > "$PC4S/$PCX.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9991-N2-early","sessionId":"'$PCE'"}'
+  arow $PCE 2026-11-04T08:00:00.000Z e1 $OP 10 1 100 0 0; } > "$PC4S/$PCE.jsonl"
+printf '%s\n' '{"ts":"2026-11-04T09:00:00.250Z","account":"'$LGA'","seven_day":"20"}' '{"ts":"2026-11-04T09:30:00Z","account":7}' '{"ts":"2026-11-04T09:31:00Z","account":"'$LGA'"}' '{"ts":"2026-11-04T10:00:04Z","account":"'$LGB'","seven_day":"1"}' > "$PC4V"
+pc4run() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC4P" --ledger "$LEDGER" --store "$PC4STORE" --verdict-ledger "$PC4V" >/dev/null; }
+pc4() { jq -sr --arg s "$1" '[.[] | select(.kind=="phase-cost" and .session==$s)] | group_by(.account) | map(last) | map("\(.account)/\(.calls)") | join(",")' "$PC4STORE/records.jsonl"; }
+pc4run
+check "phase-cost: a session whose calls span a switch splits into two rows, one per login" "$LGA/2,$LGB/1" "$(pc4 $PCX)"
+check "phase-cost: a call before any ledger interval is account unknown" "unknown/1" "$(pc4 $PCE)"
+check "phase-cost: usage-read keeps one row per login for the split session" "2" \
+  "$(bash "$READ" --store "$PC4STORE" --phase-cost | jq -sr --arg s "$PCX" '[.[] | select(.session==$s)] | length')"
+pc4_h="$(cksum < "$PC4STORE/records.jsonl")"; pc4run
+check "phase-cost: a second run with the logins stamped adds nothing" "$pc4_h" "$(cksum < "$PC4STORE/records.jsonl")"
+PC4X="$(HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC4P" --ledger "$LEDGER" --verdict-ledger "$ROOT/no-such-verdict.jsonl" --print | jq -sr --arg s "$PCX" '[.[] | select(.kind=="phase-cost" and .session==$s)] | map("\(.account)/\(.calls)") | join(",")')"
+check "phase-cost: with no verdict ledger every call is account unknown and the session stays one row" "unknown/3" "$PC4X"
 
 PC2P="$ROOT/pc2/projects"; PC2S="$PC2P/slug"; mkdir -p "$PC2S"
 PC2STORE="$ROOT/pc2-store"

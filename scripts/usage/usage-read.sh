@@ -92,7 +92,7 @@ jq -c --arg t "$TICKET" --arg d "$DAY" --argjson all "$ALL" --argjson pc "$PC" -
   if $pc == 1 then
     [inputs | select(.kind == "phase-cost") | select($d == "" or .day == $d)] as $rows
     | if $all == 1 then $rows[]
-      else ($rows | reduce .[] as $r ({}; .["\($r.day)|\($r.session)|\($r.phase)"] = $r) | to_entries | sort_by(.key)[] | .value) end
+      else ($rows | reduce .[] as $r ({}; .["\($r.day)|\($r.session)|\($r.phase)|\($r.account // "unknown")"] = $r) | to_entries | sort_by(.key)[] | .value) end
   else
     [inputs | select(.ticket != null) | select($t == "" or .ticket == $t)] as $rows
     | if $all == 1 then $rows[]
