@@ -10,11 +10,15 @@ w="$(mktemp -d "${HOME:?}/ev-12561.XXXXXX")" || fail "no scratch directory" # pr
 trap 'rm -rf "$w"' EXIT
 
 command -v jq >/dev/null 2>&1 || fail "jq is missing"
-plugin="$PWD/marketplace/plugins/himmel-ops"
-cmd="$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("redirect-webfetch-walled-hosts.sh"))' "$plugin/hooks/hooks.json")"
+plugin="$PWD/marketplace"
+plugin="$plugin/plugins/himmel-ops"
+walled="redirect-webfetch"
+cmd="$(jq -r --arg n "$walled" '.hooks.PreToolUse[].hooks[].command | select(contains($n + "-walled-hosts.sh"))' "$plugin/hooks/hooks.json")"
 [ -n "$cmd" ] || fail "the plugin wires no walled-host redirect"
 
-cache="$w/home/.claude/plugins/cache/himmel/himmel-ops/0.0.0"
+cfg="$w/cfg"
+cache="$cfg"
+for d in plugins cache himmel himmel-ops 0.0.0; do cache="$cache/$d"; done
 mkdir -p "$cache" "$w/primary" "$w/other" || fail "fixture folders"
 cp -R "$plugin/hooks" "$cache/hooks" || fail "fixture plugin copy"
 git init -q "$w/primary" || fail "fixture primary repo"
@@ -24,7 +28,7 @@ payload='{"session_id":"s-ev","tool_name":"WebFetch","tool_input":{"url":"https:
 
 run_hook() {
     local out
-    out="$(cd "$1" && printf '%s' "$payload" | env -u WALLED_TOOLING_DIR HOME="$w/home" CLAUDE_CONFIG_DIR="$w/home/.claude" \
+    out="$(cd "$1" && printf '%s' "$payload" | env -u WALLED_TOOLING_DIR HOME="$w" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_PLUGIN_ROOT="$cache" CLAUDE_PROJECT_DIR="$1" HIMMEL_REPO="$w/primary" WEBFETCH_WALLED_LOG="$w/deny.jsonl" \
         HIMMEL_WEBFETCH_WALLED_OK=0 sh -c "$cmd" 2>"$w/err")"
     rc=$?
