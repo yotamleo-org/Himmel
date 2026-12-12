@@ -322,6 +322,9 @@ for planted in \
   "This was run on a clean VM." \
   "The Windows path is not tried here." \
   "Not tried here." \
+  "Tested on a clean VM." \
+  "Checked on a clean VM twice." \
+  "The build was verified on a clean VM." \
   "### Doctor check C65"; do
   setup_repo || exit 1
   printf '%s\n' "$planted" > "$R/page.md"
@@ -365,6 +368,14 @@ Start with a clean VM.
 DOC
 run_check --plain page.md
 expect 0 "plain: an instruction to use a clean VM is not history"
+
+setup_repo || exit 1
+write_doc page.md <<'DOC'
+The rollback must be tested on a clean VM before rollout.
+Run the update on a clean VM first.
+DOC
+run_check --plain page.md
+expect 0 "plain: an instruction to test on a clean VM is not history"
 
 run_check --plain nope.md
 expect 1 "plain: a missing plain-language page is an error"

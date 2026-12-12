@@ -133,7 +133,7 @@ for doc in $DOCS; do
   set +f
 done
 
-PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here'
+PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here|(Checked|Tested|Verified|Tried|Ran|Installed) on a clean VM|(was|were) (checked|tested|verified|tried|installed) on a clean VM'
 for doc in $PLAIN_DOCS; do
   path="$ROOT/$doc"
   [ -f "$path" ] || { report "no such plain-language page: $doc"; continue; }
