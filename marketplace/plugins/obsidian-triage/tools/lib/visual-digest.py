@@ -53,11 +53,7 @@ def _load(name):
 
 
 def gpu_lock_path():
-    base = os.environ.get("XDG_RUNTIME_DIR")
-    if not base:
-        run_dir = Path(f"/run/user/{os.getuid()}")
-        base = str(run_dir) if run_dir.is_dir() else str(Path.home() / ".cache")
-    return Path(base) / "luna" / "gpu.lock"
+    return Path.home() / ".cache" / "luna" / "gpu.lock"
 
 
 @contextlib.contextmanager
@@ -197,15 +193,7 @@ def call_claude(images, prompt):
 
 
 def call_codex(images, prompt):
-    _require_billed()
-    cmd = ["codex", "exec", "--skip-git-repo-check", "-s", "read-only"]
-    for i in images:
-        cmd += ["-i", str(i)]
-    cmd += ["--", prompt]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=CLI_TIMEOUT)
-    if p.returncode != 0 or not p.stdout.strip():
-        raise RuntimeError(f"codex_rc{p.returncode}")
-    return p.stdout.strip(), "codex"
+    raise RuntimeError("codex_refused: cannot confine reads to the frame directory")
 
 
 CALLERS = {"local-ollama": call_ollama, "anthropic": call_claude, "openai-codex": call_codex}
@@ -499,7 +487,7 @@ def main(argv=None):
     ap.add_argument("--carousel", action="store_true")
     ap.add_argument("--providers", help="comma list; default local-ollama only")
     ap.add_argument("--allow-fallback", action="store_true",
-                    help="interactive only: also try Claude (preflighted) and Codex when local fails; needs HIMMEL_BILLED_OK=1")
+                    help="interactive only: also try Claude (preflighted) when local fails; needs HIMMEL_BILLED_OK=1")
     ap.add_argument("--work-dir", type=Path)
     a = ap.parse_args(argv)
     try:

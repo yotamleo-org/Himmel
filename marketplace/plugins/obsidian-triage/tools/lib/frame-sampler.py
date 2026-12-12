@@ -88,11 +88,13 @@ def scene_frames(video, out_dir, threshold=SCENE_THRESHOLD, limit=SCENE_PULL_LIM
     out_dir.mkdir(parents=True, exist_ok=True)
     for stale in out_dir.glob("scene_*.jpg"):
         stale.unlink()
-    p = _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-              "-i", str(video), "-vf", f"select='gt(scene,{threshold})'",
-              "-fps_mode", "vfr", "-frames:v", str(limit), "-q:v", "3",
-              str(out_dir / "scene_%04d.jpg")])
-    return sorted(out_dir.glob("scene_*.jpg")) if p.returncode == 0 else []
+    try:
+        p = _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                  "-i", str(video), "-vf", f"select='gt(scene,{threshold})'",
+                  "-fps_mode", "vfr", "-q:v", "3", str(out_dir / "scene_%06d.jpg")])
+    except subprocess.TimeoutExpired:
+        return []
+    return spread(sorted(out_dir.glob("scene_*.jpg")), limit) if p.returncode == 0 else []
 
 
 def uniform_frames(video, duration, out_dir):
