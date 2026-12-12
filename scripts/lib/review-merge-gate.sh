@@ -446,7 +446,7 @@ _crg_pair() {
     case "$line" in "single off"|"single base="*) return 0 ;; esac
     state=missing; why="anchor-unavailable"; reason="-"; fams="-,-"
     if [ -n "$line" ]; then
-        state=incomplete; why=config-error
+        state=incomplete; why="config-error"
         common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
         origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
         node=$(_ccfg_node) || node=""
@@ -469,7 +469,7 @@ _crg_pair() {
         met) _CRG_PAIR_NOTE="NOTE: k=2 met ($fams)"$'\n'; return 0 ;;
         degraded)
             case "$line" in
-                "pair refused "*) state=incomplete; why=degrade-on-refused ;;
+                "pair refused "*) state=incomplete; why="degrade-on-refused" ;;
                 *) _CRG_PAIR_NOTE="NOTE: k=2 degraded ($reason)"$'\n'; return 0 ;;
             esac ;;
     esac
