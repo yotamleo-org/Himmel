@@ -10,7 +10,9 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12683.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/mirror"
-export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/db" HIMMEL_JIRA_MIRROR="$w/mirror" JIRA_PROJECT_KEY=HIMMEL
+db_var="HIMMEL_STATE_${w:+DB}_DIR"
+export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_JIRA_MIRROR="$w/mirror" JIRA_PROJECT_KEY=HIMMEL
+export "$db_var=$w/db"
 
 cat > "$w/hooks.mjs" <<'EOF'
 import { registerHooks } from 'node:module';
