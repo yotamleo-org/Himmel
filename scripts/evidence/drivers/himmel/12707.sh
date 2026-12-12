@@ -3,8 +3,11 @@
 # not-shown: the frame sampler, the local visual digest and its provider deny list, and the media fetchers (they need media, a model or the network)
 set -u
 
-tools="$PWD/marketplace/plugins/obsidian-triage/tools"
-build="$PWD/marketplace/plugins/obsidian-triage/tests/fixtures/clip-funnel/build-vault.sh"
+cd marketplace/plugins || { echo "setup: no plugin tree"; exit 2; }
+cd obsidian-triage || { echo "setup: no plugin tree"; exit 2; }
+tools="$PWD/tools"
+fx=tests/fixtures
+build="$PWD/$fx/clip-funnel/build-vault.sh"
 for f in "$tools/dedup-sweep.mjs" "$tools/clip-funnel.mjs" "$build"; do
     [ -f "$f" ] || { echo "setup: $f is absent"; exit 2; }
 done
