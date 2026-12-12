@@ -2899,6 +2899,53 @@ EOF
   fi
 }
 
+qmd_fork_server_pids() {
+  local js="$1" pid args rest ps_out
+  ps_out="$(ps axwwo pid=,args= 2>/dev/null)" || return 0
+  while read -r pid args; do
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    [ "$pid" -ne "$$" ] && [ "$pid" -ne "$PPID" ] || continue
+    case " $args " in *" $js "*) ;; *) continue ;; esac
+    rest="${args#*"$js"} "
+    case "$rest" in *" mcp --http "*) echo "$pid" ;; esac
+  done <<EOF
+$ps_out
+EOF
+}
+
+qmd_stop_server() {
+  local fork js pids pid waited
+  fork="$(_qmd_canonical_dir "$(_qmd_fork_dir)" 2>/dev/null)" || fork="$(_qmd_fork_dir)"
+  js="$fork/dist/cli/qmd.js"
+  pids="$(qmd_fork_server_pids "$js")"
+  if [ -z "$pids" ]; then
+    echo "  qmd server: none running from $fork"
+    return 0
+  fi
+  for pid in $pids; do
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY: stop qmd server pid $pid ($js mcp --http)"
+      continue
+    fi
+    kill -TERM "$pid" 2>/dev/null || true
+    waited=0
+    while [ "$waited" -lt 10 ] && kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null && grep -qx "$pid" <<<"$(qmd_fork_server_pids "$js")"; then
+      kill -KILL "$pid" 2>/dev/null || true
+      sleep 1
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "  WARN: qmd server pid $pid is still running" >&2
+      fail_step "qmd server stop: pid $pid"
+    else
+      echo "  stopped: qmd server pid $pid ($js mcp --http)"
+    fi
+  done
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -2986,6 +3033,7 @@ EOF
     case "$_qkind" in
       file)
         if printf '%s' "$_u" | jq -e '(.ops // []) | index("create")' >/dev/null 2>&1; then
+          [ "$HALTED" -eq 0 ] && qmd_stop_server
           [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_fork_checkout "$_u"
         else
           _qmd_stub_unit="$_u"
