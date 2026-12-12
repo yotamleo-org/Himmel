@@ -82,6 +82,9 @@ mk_thread() {
 mk_route() {
     node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$1" --no-lanes --record | jq -er .route_id
 }
+launch() {
+    bash "$LAUNCH_RECORD" "$@" > /dev/null && [ -s "$HIMMELCTL_CACHE_DIR/launch-logs/$1.log" ] || { echo "FATAL: launch-record $1"; exit 1; }
+}
 
 git -C "$FX" checkout -q feat/codex-work
 bash "$SET_FAMILY" --model gpt-6.2-sol --source "t3:author-codex-1" --actor launcher --worktree "$FX" >/dev/null || { echo "FATAL: set-impl-family"; exit 1; }
@@ -128,7 +131,7 @@ none_written() { [ -z "$(written "$1")" ] && echo none || echo written; }
 
 R1="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-gem-1" antigravity gemini-4-carbon
-bash "$LAUNCH_RECORD" w1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+launch w1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w1 GO "$SHA_CODEX" judge-gem-1 antigravity gemini-4-carbon "$R1" --verify-route)"; rc=$?
 check "1. a verified T3 Antigravity GO is written (rc 0)" "$rc" 0 "$out"
 v1="$(written w1)"
@@ -146,7 +149,7 @@ check "2. ...and nothing is written" "$(none_written w2)" none
 
 R3="$(mk_route "$SHA_OTHER")"
 mk_thread "judge-gem-3" antigravity gemini-4-carbon
-bash "$LAUNCH_RECORD" w3 bare antigravity-t3 judge "t3:judge-gem-3" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+launch w3 bare antigravity-t3 judge "t3:judge-gem-3" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w3 GO "$SHA_OTHER" judge-gem-3 antigravity gemini-4-carbon "$R3" --verify-route)"; rc=$?
 check "3. a recorded route id that is not the launch's is refused (rc 2)" "$rc" 2 "$out"
 has "3. ...naming the missing launch binding" "$out" "no authoritative T3 launch binding"
@@ -158,7 +161,7 @@ check "3b. ...and nothing is written" "$(none_written w3b)" none
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w3.log"
 
 mk_thread "judge-gem-4" antigravity gemini-4-carbon
-bash "$LAUNCH_RECORD" w4 bare antigravity-t3 judge "t3:judge-gem-4" gemini-4-carbon "$R3" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+launch w4 bare antigravity-t3 judge "t3:judge-gem-4" gemini-4-carbon "$R3" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w4 GO "$SHA_OTHER" judge-gem-4 antigravity gemini-4-carbon "$R3" --verify-route)"; rc=$?
 check "4. a GO for a head the launch is not bound to is refused (rc 2)" "$rc" 2 "$out"
 has "4. ...with the verifier's refusal" "$out" "does not match verdict head"
@@ -167,7 +170,7 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w4.log"
 
 R6="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-gem-6" antigravity gemini-4-neon
-bash "$LAUNCH_RECORD" w6 bare antigravity-t3 judge "t3:judge-gem-6" gemini-4-neon "$R6" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+launch w6 bare antigravity-t3 judge "t3:judge-gem-6" gemini-4-neon "$R6" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w6 GO "$SHA_CODEX" judge-gem-6 antigravity gemini-4-carbon "$R6" --verify-route)"; rc=$?
 check "6. a verdict model that is not the thread's is refused (rc 2)" "$rc" 2 "$out"
 has "6. ...with the verifier's refusal" "$out" "does not match T3 thread model"
@@ -176,7 +179,7 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w6.log"
 
 R5="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-codex-5" codex gpt-6.2-sol
-bash "$LAUNCH_RECORD" w5 bare codex-t3 judge "t3:judge-codex-5" gpt-6.2-sol "$R5" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+launch w5 bare codex-t3 judge "t3:judge-codex-5" gpt-6.2-sol "$R5" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w5 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5" --verify-route)"; rc=$?
 check "5. a same-family judge GO is refused (rc 2)" "$rc" 2 "$out"
 has "5. ...naming the family" "$out" "matches author family"
@@ -186,6 +189,7 @@ out="$(wv w7 NO-GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5" --verify-r
 check "7. a same-family NO-GO is still written (rc 0)" "$rc" 0 "$out"
 v7="$(written w7)"
 check "7. ...and the veto file exists" "$([ -f "$v7" ] && echo "${v7##*/}" || echo "$v7")" judge.md
+has "7. ...and it records NO-GO" "$(cat "$v7" 2>&1)" "**NO-GO** for head"
 
 jd="$(jdir judge-gem-1)" || exit 1
 printf 'checked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8.md"
@@ -199,6 +203,7 @@ out="$(cd "$FX" && CLAUDE_CODE_SESSION_ID=01234567-0123-0123-0123-0123456789ab b
 check "8b. a NO-GO with --verify-route and no T3 thread is still written (rc 0)" "$rc" 0 "$out"
 v8b="$(written w8b)"
 check "8b. ...and the veto file exists" "$([ -f "$v8b" ] && echo "${v8b##*/}" || echo "$v8b")" judge.md
+has "8b. ...and it records NO-GO" "$(cat "$v8b" 2>&1)" "**NO-GO** for head"
 
 out="$(wv w9 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5")"; rc=$?
 check "9. without --verify-route a same-family GO is still written (go.sh stays the authority)" "$rc" 0 "$out"
