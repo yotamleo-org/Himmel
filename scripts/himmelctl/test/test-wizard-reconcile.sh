@@ -45,9 +45,9 @@ const answers = {
 let s = state.load();
 const target = state.ensureTarget(s, manifest, answers);
 
-// sanity: under profile 'core', qmd-binary/qmd-index (profiles:['luna','all'])
+// sanity: under profile 'core', qmd-index (profiles:['luna','all'])
 // should be disabled before reconcile, fixture-drift guard.
-if (target.items['qmd-binary'].enabled !== false) throw new Error('fixture drift: qmd-binary should start disabled under profile core');
+if (target.items['qmd-index'].enabled !== false) throw new Error('fixture drift: qmd-index should start disabled under profile core');
 if (target.items['handover-wiring'].enabled !== true) throw new Error('fixture drift: handover-wiring should start enabled (handover.mode=external)');
 
 // case b setup: pre-set an override on one item BEFORE reconcile.
@@ -65,10 +65,8 @@ state.save(s);
 console.log(JSON.stringify({ before, after: s, reconciled }));
 ")
 
-echo "$out" | jq -e '.before.targets | to_entries[0].value.items["qmd-binary"].enabled == false' >/dev/null \
-  || fail "case a: fixture-drift — qmd-binary should start disabled under profile core (got: $out)"
-echo "$out" | jq -e '.reconciled.items["qmd-binary"].enabled == true' >/dev/null \
-  || fail "case a: qmd-binary should flip to enabled:true after reconcile to profile luna (got: $out)"
+echo "$out" | jq -e '.before.targets | to_entries[0].value.items["qmd-index"].enabled == false' >/dev/null \
+  || fail "case a: fixture-drift — qmd-index should start disabled under profile core (got: $out)"
 echo "$out" | jq -e '.reconciled.items["qmd-index"].enabled == true' >/dev/null \
   || fail "case a: qmd-index should flip to enabled:true after reconcile to profile luna (got: $out)"
 echo "$out" | jq -e '.reconciled.profile == "luna" and .reconciled.scope == "project"' >/dev/null \

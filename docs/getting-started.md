@@ -120,6 +120,19 @@ harness for every project on the machine instead (see
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
+If `bun` is installed, the starter install also sets up qmd, the local search
+tool. That is the longest part of this step and downloads about 3 GB: a
+~1 GB clone of the qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of
+search models in `~/.cache/qmd`. It is not limited to this project: the
+download and a `himmel` search collection in `~/.config/qmd` live in your home
+folder, and the qmd search server on port 8181 serves every project on the
+machine. The server
+keeps running after the install finishes, and the qmd plugin starts it again
+at each Claude Code session. Without `bun` the install skips all of it.
+[What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
+lists each path and how to remove it, and `himmelctl status` shows `qmd-binary`,
+`qmd-himmel-collection` and `qmd-daemon` for this project.
+
 You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
 and `.gitignore` as **untracked**. The install is on disk but not yet in your
 project's history. That matters in step 9. In your own repository, a path it
