@@ -5,6 +5,7 @@ export const CURSOR_FILE = '.cursor.json';
 
 export interface Cursor {
   lastSync: string;
+  querySince?: string;
   total: number;
   project?: string;
   complete?: boolean;
@@ -24,7 +25,9 @@ export function readCursor(root: string | null): Cursor | null {
   if (!root) return null;
   try {
     const c = JSON.parse(readFileSync(join(root, CURSOR_FILE), 'utf8')) as Cursor;
-    return c && typeof c.lastSync === 'string' && !Number.isNaN(Date.parse(c.lastSync)) ? c : null;
+    if (!c || typeof c.lastSync !== 'string' || Number.isNaN(Date.parse(c.lastSync))) return null;
+    if (c.querySince !== undefined && (typeof c.querySince !== 'string' || Number.isNaN(Date.parse(c.querySince)))) delete c.querySince;
+    return c;
   } catch {
     return null;
   }
