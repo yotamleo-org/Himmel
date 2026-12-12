@@ -6,6 +6,9 @@ set -u
 CODEX_PROXY_BASE_URL="${CODEX_PROXY_BASE_URL:-http://127.0.0.1:8317}"
 # Model names are whatever the local CLIProxyAPI /v1/models exposes for the
 # authenticated Codex subscription. All overridable per task.
+if [ -z "${CODEX_MODEL:-}" ]; then
+  CODEX_MODEL="$(node -e 'try{const v=JSON.parse(require("fs").readFileSync((process.env.HIMMEL_CONFIG_DIR||process.env.HOME+"/.himmel")+"/config.json","utf8")).models.gpt;if(/^[A-Za-z0-9._-]+$/.test(v))process.stdout.write(v)}catch{}' 2>/dev/null)"
+fi
 CODEX_MODEL="${CODEX_MODEL:-gpt-6.3-astra}"
 CODEX_HAIKU="${CODEX_HAIKU:-$CODEX_MODEL}"
 CODEX_SUBAGENT_MODEL="${CODEX_SUBAGENT_MODEL:-$CODEX_MODEL}"

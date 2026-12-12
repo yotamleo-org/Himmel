@@ -85,6 +85,8 @@ run "codex routed: a build thread on gpt-6.2-sol at high passes" 0 - "$(launch '
 run "codex routed: caller metadata supplies the implicit provider for a valid build" 0 - \
     '{"model":"gpt-6.2-sol","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}}'
 run "codex over-tiered: a build thread on gpt-6.2-astra is refused" 2 "gpt-6.3-astra" "$(launch 'ROUTE: build' gpt-6.2-astra high codex reasoningEffort)"
+run "codex persistent: a spec thread on gpt-6.3-astra at persistent passes" 0 - "$(launch 'ROUTE: spec' gpt-6.3-astra persistent codex reasoningEffort)"
+run "codex persistent: a spec thread on gpt-6.2-sol at persistent is refused" 2 "persistent" "$(launch 'ROUTE: spec' gpt-6.2-sol persistent codex reasoningEffort)"
 run "codex kind-bounded: gpt-6.1-terra on build is refused" 2 "ui-implement, browser-check" "$(launch 'ROUTE: build' gpt-6.1-terra high codex reasoningEffort)"
 run "codex kind-bounded: gpt-6.1-terra on ui-implement passes" 0 - "$(launch 'ROUTE: ui-implement' gpt-6.1-terra medium codex reasoningEffort)"
 run "Codex requires its own option even if another knob names high" 2 "reasoningEffort" "$(launch 'ROUTE: build' gpt-6.2-sol high codex thought_level)"
@@ -195,6 +197,8 @@ run "CR6: Claude assistant model claude-haiku-5-5 in transcript_path is refused 
     '{"transcript_path":"'"$CL_TP_HAIKU"'","tool_name":"Agent","tool_input":{"prompt":"ROUTE: research\nx","model":"sonnet"}}'
 run "a chief-shaped kind the table does not have is refused, not exempted" 2 "unknown-kind" "$(launch 'ROUTE: chief-anything' claude-fable-5-2 high)"
 run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
+run "a native chief thread on Fable at max is refused" 2 "effort max" "$(launch 'ROUTE: chief' claude-fable-5-2 max)"
+run "a native chief thread on Opus at persistent is refused" 2 "effort persistent" "$(launch 'ROUTE: chief' claude-opus-5-5 persistent)"
 run "1802: a chief thread on codex gpt-6.2-sol at high passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex reasoningEffort)"
 run "1802: a chief thread on codex gpt-6.2-sol at medium is refused" 2 "effort medium" "$(launch 'ROUTE: chief' gpt-6.2-sol medium codex reasoningEffort)"
 run "1802: a chief thread on antigravity_chief gemini-4-carbon at medium passes" 0 - "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity_chief thought_level)"
