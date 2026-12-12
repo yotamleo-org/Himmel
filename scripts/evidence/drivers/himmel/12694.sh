@@ -46,3 +46,4 @@ job pipeline-harvest "$(ago 1)" "$(ago 40)" 0 skipped bank-at-threshold
 job pipeline-synthesize "$(ago 1)" "$(ago 1)" 0 ok ""
 doctor C132
 grep -q "FAIL C132-luna-job-heartbeats: pipeline-harvest" "$w/out" || fail "doctor did not FAIL a harvest last successful 40h ago"
+echo "EVIDENCE-CLAIM holds"
