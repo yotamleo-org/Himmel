@@ -832,7 +832,13 @@ i9_out="$(cd "$rl1_repo" && env RECOVERY_JIRA_LOG="$rl1_log" JIRA_PROJECT_KEY=HI
 assert_eq "$i9_rc" 0 "9511 I3 an agreed polish Suggestion's defer exits as at base ($i9_out)"
 assert_eq "$(i9_amends "$(cat "$rl1_git/cr-critic-scores.jsonl")")" 1 "9511 I3 an agreed polish Suggestion stays unamended by defer"
 assert_eq "$(wc -c < "$rl1_log" | tr -d ' ')" 0 "9511 I3 an agreed polish Suggestion posts no note"
-i9_promote="$(cd "$rl1_repo" && bash "$fx/scripts/cr/review-round.sh" promote --check --branch feat/rl1 --head "$i9_tip" 2>&1 </dev/null)" || true
+mkdir -p "$tmp/i9home/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$tmp/i9home/.config/himmel/go-hmac.key"
+i9_f critic-9 imp '"model":"stub"' | sed "s#@HEAD@#$i9_base#g; s#@BR@#feat/rl1#g" >> "$rl1_git/cr-critic-scores.jsonl"
+(cd "$rl1_repo" \
+    && CR_LEDGER="$rl1_git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" avail --branch feat/rl1 --head "$i9_base" --model stub --status ok \
+    && HOME="$tmp/i9home" CR_LEDGER="$rl1_git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend --branch feat/rl1 --head "$i9_base" --id critic-9 --set verdict=agreed --reason "qualifying Important") || fail "9511 I3 qualifying Important fixture failed"
+i9_promote="$(cd "$rl1_repo" && HOME="$tmp/i9home" bash "$fx/scripts/cr/review-round.sh" promote --check --branch feat/rl1 --head "$i9_tip" 2>&1 </dev/null)" || true
 assert_has "$i9_promote" "would-promote critic-1@" "9511 I3 an agreed polish Suggestion stays as at base for promote"
 
 i9_run feat/rl1 2 "$(i9_f critic-8 imp)"$'\n'"$(i9_a critic-8 '"pre_existing":true')"$'\n'"$(i9_a critic-8 '"fu_class":"polish"')"$'\n'"$(i9_a critic-8 '"severity":"sug"')"$'\n' JIRA_PROJECT_KEY=HIMMEL "$i9_pr"
@@ -2208,7 +2214,7 @@ promote_head_b="$(git -C "$repo" rev-parse promote)"
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-a \
-    --severity sug --file promote.txt --line 1 --verdict "" \
+    --severity imp --file promote.txt --line 1 --verdict "" \
     --text "tidy up the promote fixture alpha"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-a \
@@ -2281,14 +2287,14 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-g \
-    --severity sug --file promote.txt --line 6 --verdict "" \
+    --severity imp --file promote.txt --line 6 --verdict "" \
     --text "tidy up the promote fixture eta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-g \
     --set verdict=agreed --reason "worker agrees with eta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_b" --model stub --id find-g2 \
-    --severity sug --file promote.txt --line 6 --verdict "" \
+    --severity imp --file promote.txt --line 6 --verdict "" \
     --text "tidy up the promote fixture eta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_b" --id find-g2 \
@@ -2331,7 +2337,7 @@ assert_eq "$find_m_amends" "0" "an unadjudicated (empty-verdict) row is never wr
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-j \
-    --severity sug --file promote.txt --line 8 --verdict "" \
+    --severity imp --file promote.txt --line 8 --verdict "" \
     --text "tidy up the promote fixture kappa"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-j \
@@ -2352,7 +2358,7 @@ printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","branch":"promote","target_h
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch branchkey-b --head "$promote_head_a" --model stub --id find-o \
-    --severity sug --file promote.txt --line 11 --verdict "" \
+    --severity imp --file promote.txt --line 11 --verdict "" \
     --text "tidy up the promote fixture xi"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch branchkey-b --head "$promote_head_a" --id find-o \
@@ -2360,7 +2366,7 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch branchkey-b --head "$promote_head_a" --model stub --id find-p \
-    --severity sug --file promote.txt --line 12 --verdict "" \
+    --severity imp --file promote.txt --line 12 --verdict "" \
     --text "tidy up the promote fixture pi"
 printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","target_head":"%s","finding_id":"find-p","artifact":"diff","perspective":"off","set":{"verdict":"agreed"},"reason":"legacy branchless amend"}\n' "$promote_head_a" >> "$promote_ledger"
 

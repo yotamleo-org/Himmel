@@ -133,9 +133,9 @@ assert_eq "$(sread "$gb" size0)" "100 $g_h1" "G1 round 1 writes .size0 = <S0> <h
 
 gbranch g2
 gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
-gadd lib/a.sh 150 b
+gadd lib/a.sh 90 b
 gstart "$gb" "$g_h"
-assert_eq "$gs_rc" 0 "G2 round 2 at 2.5x and +150 exits 0 (err: $gs_err)"
+assert_eq "$gs_rc" 0 "G2 round 2 at 1.9x and +90 exits 0 (err: $gs_err)"
 assert_eq "${gs_out%% *}" 2 "G2 it is round 2"
 assert_eq "$(sread "$gb" size0)" "100 $g_h1" "G2 .size0 keeps the round-1 baseline"
 
@@ -264,6 +264,55 @@ gadd lib/a.sh 1 c
 gstart "$gb" "$g_h"
 assert_eq "$gs_rc" 8 "G13 a start at another head than the granted one exits 8"
 assert_has "$gs_err" "granted for" "G13 stderr says the re-baseline was granted for another head"
+
+sbranch() {
+    gb="feat/$1"
+    git -C "$repo" checkout -q -b "$gb" "$base" || { fail "$1: fixture branch"; return 1; }
+    mkdir -p "$repo/lib"
+    nlines "$2" a > "$repo/lib/a.sh"
+    git -C "$repo" add lib
+    git -C "$repo" commit -q -m "$1 round 1"
+    g_h1="$(git -C "$repo" rev-parse HEAD)"
+}
+gtrip() {
+    sbranch "$1" "$2" || return 1
+    gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
+    gadd lib/a.sh "$(($3 - $2))" b
+    gstart "$gb" "$g_h"
+}
+rows_for() { grep -c "\"kind\":\"loop-stop\".*\"branch\":\"$1\"" "$ledger"; }
+
+gtrip g6782 18 208
+assert_eq "$gs_rc" 8 "G6782 18 then 208 lines exits 8 (err: $gs_err)"
+assert_has "$gs_err" "SCOPE-GROWTH BREAKER" "G6782 stderr names the breaker"
+assert_eq "$(rows_for "$gb")" 1 "GLOG one loop-stop row"
+assert_eq "$(jq -r --arg b "$gb" 'select(.kind=="loop-stop" and .branch==$b) | "\(.stop) \(.size0) \(.size)"' "$ledger")" "growth 18 208" "GLOG the row carries stop, size0 and size"
+
+gtrip gnorm 682 763
+assert_eq "$gs_rc" 0 "GNORM 682 then 763 lines exits 0 (err: $gs_err)"
+assert_eq "$(rows_for "$gb")" 0 "GNORM writes no loop-stop row"
+
+gtrip gedge 200 300
+assert_eq "$gs_rc" 8 "GEDGE 200 then 300 lines trips (err: $gs_err)"
+gtrip gunder 200 299
+assert_eq "$gs_rc" 0 "GEDGE 200 then 299 lines does not trip (err: $gs_err)"
+
+sbranch glogfail 18
+gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
+gadd lib/a.sh 190 b
+chmod 400 "$ledger"
+gstart "$gb" "$g_h"
+chmod 600 "$ledger"
+assert_eq "$gs_rc" 8 "GLOGFAIL a read-only ledger still exits 8 (err: $gs_err)"
+assert_has "$gs_err" "NOTE: loop-stop row not recorded" "GLOGFAIL prints the NOTE"
+assert_eq "$(rows_for "$gb")" 0 "GLOGFAIL the row is absent"
+
+gtrip grebase 18 208
+assert_eq "$gs_rc" 8 "GREBASE the breaker trips first"
+printf 'rebase %s q/r\n' "$g_h" > "$(sfile "$gb" size0)"
+gstart "$gb" "$g_h"
+assert_eq "$gs_rc" 0 "GREBASE the --rebaseline row re-arms (err: $gs_err)"
+assert_eq "$(sread "$gb" size0)" "208 $g_h" "GREBASE .size0 is the new size"
 
 zeros=0000000000000000000000000000000000000000
 r6_record() {
