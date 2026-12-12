@@ -1,61 +1,90 @@
 #!/usr/bin/env bash
-# evidence: the CR ledger writer refuses a disproved verdict that carries no reason code (exit 2, nothing written) and accepts the same amend once it carries reason_code=wrong.
-# not-shown: the other reason-code paths (deferred rows, out-of-vocabulary codes) and the suggestion-alone refusal in clear-review-marker.sh, which the unit suites cover
-# not-shown: the live /pr-check panel and review-round.sh callers that write these rows
+# evidence: a branch whose one file drew an Important finding at three reviewed heads gets exit 10 REPEAT-STOP from the next round start, and a diff that grew from 18 to 208 lines trips the growth breaker, while 682 to 763 lines does not.
+# not-shown: the judge-go lift with a signed repeat-ruling line, and the promote and defer Suggestion rules, which the unit suites cover
+# not-shown: the live /pr-check panel that writes these rows
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-12427.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-12427-s3.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/fh"
+mkdir -p "$w/fh" "$w/bin"
 export HOME="$w/fh" GIT_CONFIG_GLOBAL="$w/fh/.gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset DBUS_SESSION_BUS_ADDRESS CR_LEDGER
 git config --global user.name t
 git config --global user.email t
 git config --global init.defaultBranch main
 
+cat > "$w/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "${2:-}" in
+    'repos/{owner}/{repo}') echo main ;;
+    'repos/{owner}/{repo}/compare/'*) echo ahead ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$w/bin/gh"
+export PATH="$w/bin:$PATH"
+
+rr="$src/scripts/cr/review-round.sh"
+la="$src/scripts/cr/ledger-append.sh"
+[ -f "$rr" ] && [ -f "$la" ] || fail "setup: no review-round.sh or ledger-append.sh"
+
 repo="$w/repo"
 git init -q "$repo" || fail "setup: repo"
-GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -C "$repo" commit -q --allow-empty -m seed || fail "setup: commit"
-head="$(git -C "$repo" rev-parse HEAD)" || fail "setup: head"
-ledger="$repo/.git/cr-critic-scores.jsonl"
-la="$src/scripts/cr/ledger-append.sh"
-[ -f "$la" ] || fail "setup: no scripts/cr/ledger-append.sh"
+cd "$repo" || fail "setup: cd"
+git commit -q --allow-empty -m seed || fail "setup: seed"
+base="$(git rev-parse HEAD)"
+grow() {
+    awk -v n="$1" 'BEGIN { for (i = 1; i <= n; i++) print "line " i }' >> a.sh
+    { git add a.sh && git commit -q -m "grow $1"; } || fail "setup: commit"
+    h="$(git rev-parse HEAD)"
+}
+branch() { b="feat/$1"; git checkout -q -b "$b" "$base" || fail "setup: branch"; }
+start() {
+    bash "$rr" start --branch "$b" --head "$1" --base-sha "$base" >"$w/out" 2>&1
+    rc=$?
+    echo "   exit $rc"
+    sed -n 's/\(REPEAT-STOP\|SCOPE-GROWTH BREAKER\)/\1/p' "$w/out" | sed 's#(.*)##' | cut -c1-160 | sed 's#^#   #'
+}
+reviewed() { bash "$la" avail --branch "$b" --head "$1" --model codex --status ok >/dev/null 2>&1 || fail "setup: avail"; }
 
-la_run() { (cd "$repo" && bash "$la" "$@") 2>&1; }
-rows() { if [ -f "$ledger" ]; then wc -l < "$ledger" | tr -d ' '; else echo 0; fi; }
+echo "== 1. one file flagged Important at three reviewed heads, then the next round start"
+branch repeat
+for i in 1 2 3; do
+    grow 2
+    reviewed "$h"
+    bash "$la" finding --branch "$b" --head "$h" --model codex --id "codex-$i" --severity imp --file a.sh --line 1 >/dev/null 2>&1 || fail "setup: finding"
+    third="$h"
+done
+grow 2
+mkdir -p .git/cr-review-rounds/feat
+echo 2 > .git/cr-review-rounds/feat/repeat.round
+echo "$third" > .git/cr-review-rounds/feat/repeat.head
+start "$h"
+repeat_rc=$rc
 
-echo "== 1. a finding is recorded as agreed on a scratch repo"
-out="$(la_run finding --branch feat/x --head "$head" --model codex --id codex-1 --severity imp --file a.sh --line 3 --verdict agreed)"
-find_rc=$?
-echo "   finding exit $find_rc, ledger rows $(rows)"
-[ "$find_rc" -eq 0 ] || { printf '%s\n' "$out" | sed "s#$w#<w>#g" | head -3; fail "setup: finding exited $find_rc"; }
-before="$(rows)"
-
-echo
-echo "== 2. amend it to disproved with NO reason_code"
-out="$(la_run amend --branch feat/x --head "$head" --id codex-1 --set verdict=disproved --reason 'the code path cannot run')"
-bare_rc=$?
-echo "   amend exit $bare_rc, rows added $(( $(rows) - before ))"
-printf '%s\n' "$out" | sed -e "s#$w#<w>#g" -e "s#${head:0:8}#<head>#g" | cut -c1-200 | head -2 | sed 's#^#   #'
-bare_added=$(( $(rows) - before ))
-
-echo
-echo "== 3. the same amend with reason_code=wrong"
-before3="$(rows)"
-out="$(la_run amend --branch feat/x --head "$head" --id codex-1 --set verdict=disproved --set reason_code=wrong --reason 'the code path cannot run')"
-code_rc=$?
-echo "   amend exit $code_rc, rows added $(( $(rows) - before3 ))"
-printf '%s\n' "$out" | sed -e "s#$w#<w>#g" -e "s#${head:0:8}#<head>#g" | cut -c1-200 | head -2 | sed 's#^#   #'
-code_added=$(( $(rows) - before3 ))
+size_case() {
+    echo
+    echo "== $1: round 1 at $2 lines, round 2 at $3 lines"
+    branch "$4"
+    grow "$2"
+    start "$h"
+    [ "$rc" -eq 0 ] || fail "setup: round 1 exited $rc"
+    reviewed "$h"
+    grow "$(($3 - $2))"
+    start "$h"
+}
+size_case 2 18 208 small
+small_rc=$rc
+size_case 3 682 763 large
+large_rc=$rc
 
 bad=""
-[ "$bare_rc" -eq 2 ] || bad="$bad bare-amend-exit-$bare_rc-not-2"
-[ "$bare_added" -eq 0 ] || bad="$bad bare-amend-wrote-$bare_added-rows"
-[ "$code_rc" -eq 0 ] || bad="$bad coded-amend-exit-$code_rc"
-[ "$code_added" -eq 1 ] || bad="$bad coded-amend-wrote-$code_added-rows"
+[ "$repeat_rc" -eq 10 ] || bad="$bad repeat-start-exit-$repeat_rc-not-10"
+[ "$small_rc" -eq 8 ] || bad="$bad 18-to-208-exit-$small_rc-not-8"
+[ "$large_rc" -eq 0 ] || bad="$bad 682-to-763-exit-$large_rc-not-0"
 
 echo
 if [ -z "$bad" ]; then
