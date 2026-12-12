@@ -101,7 +101,7 @@ _luna_pending_scan() {
 _luna_pct95() { sort -n | awk '{ a[NR] = $1 } END { if (NR) { i = int(NR * 0.95 + 0.999999); if (i > NR) i = NR; print a[i] } else print 0 }'; }
 
 luna_check_enrichment_sla() {
-    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f stamp ts age oldest=0 p95 snap prev_paths cur_paths prev_drain drain_ts
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f stamp ts age oldest=0 p95 snap prev_paths cur_paths prev_drain drain_ts snap_new
     [ -d "$vault/Clippings" ] || { emit OK C134-luna-enrichment-sla "no vault Clippings directory at $vault — nothing to scan"; return; }
     now=$(_luna_now)
     rows=$(_luna_pending_scan "$vault")
@@ -129,7 +129,8 @@ EOF_ROWS
         # shellcheck source=prim.sh
         # shellcheck disable=SC1091
         . "$REPO_ROOT/scripts/lib/prim.sh" 2>/dev/null
-        printf '%s\n' "$cur_paths" | jq -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null | atomic_write "$snap" 2>/dev/null || true
+        snap_new=$(printf '%s\n' "$cur_paths" | jq -c -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null)
+        [ -z "$snap_new" ] || printf '%s\n' "$snap_new" | atomic_write "$snap" 2>/dev/null || true
     fi
     if [ "$count" -gt 0 ] && [ "$oldest" -gt $((24 * 3600)) ]; then
         emit FAIL C134-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h)" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh"
