@@ -298,6 +298,25 @@ DEDUP_MIN_CONTENT_BYTES=200 node "$SCRIPT" --vault "$vault3" --phase content --d
 if grep -q "content phase: 0 clusters" "$tmpdir/min-out.log"; then r=yes; else r=no; fi
 assert "6b: min-content guard blocks tiny-body clusters" "yes" "$r"
 
+echo "Test 6c: a .transcript.md artifact is not a clip (it shares its clip's source URL)"
+vault4="$tmpdir/vault4"
+mkdir -p "$vault4/Clippings/_evidence"
+cat >"$vault4/Clippings/_evidence/plain.md" <<'EOF'
+---
+source: "https://example.com/a"
+processed: true
+---
+## Body
+
+some content here long enough
+EOF
+cp "$vault4/Clippings/_evidence/plain.md" "$vault4/Clippings/_evidence/plain.transcript.md"
+node "$SCRIPT" --vault "$vault4" --dry-run >"$tmpdir/transcript-out.log" 2>&1
+if grep -q "indexed 1 clips with frontmatter" "$tmpdir/transcript-out.log"; then r=yes; else r=no; fi
+assert "6c: the artifact is not indexed" "yes" "$r"
+if grep -q "url phase: 0 clusters, 0 dupes" "$tmpdir/transcript-out.log"; then r=yes; else r=no; fi
+assert "6c: it does not form a duplicate cluster with its own clip" "yes" "$r"
+
 echo "Test 7: G-3 invariant in script"
 if grep -q 'G-3' "$SCRIPT" && grep -q 'reverted' "$SCRIPT"; then has_g3=yes; else has_g3=no; fi
 assert "G-3 + revert paths in script" "yes" "$has_g3"

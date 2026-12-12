@@ -175,7 +175,7 @@ def attach_transcript(out, video_id, slug, evidence_dir, whisper=True):
         out["transcript_artifact"] = str(art)
 
 
-def update_note(out, note, slug, out_dir):
+def update_note(out, note, slug, out_dir, allow_fallback=False):
     """--note: inject ### Transcript, then one ### Visual Digest from the sampled frames."""
     digest = lib_module("visual-digest")
     if out.get("transcript_artifact"):
@@ -183,7 +183,8 @@ def update_note(out, note, slug, out_dir):
     if out.get("frames"):
         try:
             work = (out_dir or Path(out["frames"][0]).parent.parent) / "digest"
-            out["visual_digest"] = digest.run(note, slug, out["frames"], carousel=True, work_dir=work)
+            out["visual_digest"] = digest.run(note, slug, out["frames"], carousel=True, work_dir=work,
+                                             allow_fallback=allow_fallback)
         except Exception as e:
             out["visual_digest_error"] = f"{type(e).__name__}: {e}"
 
@@ -230,6 +231,8 @@ def main(argv=None):
     ap.add_argument("--evidence-dir", type=Path)
     ap.add_argument("--no-whisper", action="store_true")
     ap.add_argument("--note", type=Path, help="clip note: gets ### Transcript and ### Visual Digest")
+    ap.add_argument("--allow-fallback", action="store_true",
+                    help="with --note, interactive only: Claude/Codex when local vision fails")
     args = ap.parse_args(argv)
     vid = args.video_id if args.video_id else video_id_of(args.url)
     if not vid or not VIDEO_ID_RE.match(vid):
@@ -249,7 +252,7 @@ def main(argv=None):
             except OSError as e:
                 out["frames"], out["frames_error"] = [], f"frames_io_error: {e.strerror or type(e).__name__}"
         if args.note:
-            update_note(out, args.note, args.slug or args.note.stem, args.out_dir)
+            update_note(out, args.note, args.slug or args.note.stem, args.out_dir, args.allow_fallback)
     print(json.dumps(out, ensure_ascii=False))
     return rc
 

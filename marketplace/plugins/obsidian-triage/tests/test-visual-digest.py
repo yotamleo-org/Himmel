@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 LIB = Path(__file__).resolve().parent.parent / "tools" / "lib"
 
@@ -186,17 +187,64 @@ class EgressTest(unittest.TestCase):
         img = Path(tempfile.mkdtemp(prefix="vd-img-")) / "a.jpg"
         self.addCleanup(shutil.rmtree, img.parent, True)
         img.write_bytes(b"x")
-        saved = (VD.urllib.request.urlopen, VD.ollama_model, VD.OLLAMA_RETRY_WAIT_S, os.environ.get("XDG_RUNTIME_DIR"))
-        VD.urllib.request.urlopen, VD.ollama_model, VD.OLLAMA_RETRY_WAIT_S = fake_urlopen, (lambda: "m"), 0
-        os.environ["XDG_RUNTIME_DIR"] = str(img.parent)
-        try:
+        with mock.patch.object(VD.urllib.request, "urlopen", fake_urlopen), \
+                mock.patch.object(VD, "ollama_models", lambda: ["m"]), \
+                mock.patch.object(VD, "OLLAMA_RETRY_WAIT_S", 0), \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(img.parent)}):
             self.assertEqual(VD.call_ollama([str(img)], "p"), ("described", "m"))
-        finally:
-            VD.urllib.request.urlopen, VD.ollama_model, VD.OLLAMA_RETRY_WAIT_S = saved[:3]
-            if saved[3] is None:
-                del os.environ["XDG_RUNTIME_DIR"]
-            else:
-                os.environ["XDG_RUNTIME_DIR"] = saved[3]
+
+    def test_ollama_tries_the_second_model_when_the_first_stays_empty(self):
+        import io
+        import json as _json
+        asked = []
+
+        def fake_urlopen(req, timeout=0):
+            model = _json.loads(req.data)["model"]
+            asked.append(model)
+            return io.BytesIO(_json.dumps({"message": {"content": "" if model == "big" else "from-small"}}).encode())
+
+        img = Path(tempfile.mkdtemp(prefix="vd-img-")) / "a.jpg"
+        self.addCleanup(shutil.rmtree, img.parent, True)
+        img.write_bytes(b"x")
+        with mock.patch.object(VD.urllib.request, "urlopen", fake_urlopen), \
+                mock.patch.object(VD, "ollama_models", lambda: ["big", "small"]), \
+                mock.patch.object(VD, "OLLAMA_RETRY_WAIT_S", 0), \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(img.parent)}):
+            self.assertEqual(VD.call_ollama([str(img)], "p"), ("from-small", "small"))
+        self.assertEqual(asked, ["big"] * VD.OLLAMA_EMPTY_RETRIES + ["small"])
+
+    def test_claude_fallback_runs_the_usage_preflight_first(self):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            out = "SKIPPED-BANK\n" if cmd[0] == "bash" else '{"result": "digest", "is_error": false}'
+            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+        with mock.patch.object(VD, "_repo_script", lambda rel: Path("/x/usage-preflight.sh")), \
+                mock.patch.object(VD.subprocess, "run", fake_run):
+            with self.assertRaises(RuntimeError) as ctx:
+                VD.call_claude(["a.jpg"], "p")
+        self.assertIn("SKIPPED-BANK", str(ctx.exception))
+        self.assertEqual([c[0] for c in calls], ["bash"])
+
+    def test_claude_fallback_after_proceed_is_json_with_an_explicit_permission_mode(self):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            out = "PROCEED\n" if cmd[0] == "bash" else '{"result": "digest", "is_error": false}'
+            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+        with mock.patch.object(VD, "_repo_script", lambda rel: Path("/x/usage-preflight.sh")), \
+                mock.patch.object(VD.subprocess, "run", fake_run):
+            text, model = VD.call_claude(["a.jpg"], "p")
+        self.assertEqual(text, "digest")
+        self.assertEqual([c[0] for c in calls], ["bash", "claude"])
+        cmd = calls[1]
+        self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
+        self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
+        self.assertNotIn("bypassPermissions", cmd)
 
     def test_missing_matrix_allows_only_local(self):
         old = os.environ.get("HIMMEL_EGRESS_MATRIX")
@@ -264,6 +312,75 @@ class NoteTest(unittest.TestCase):
         for needle in ('source: "https://y/watch?v=1"', 'coverage: "full"', 'method: "faster-whisper:large-v3-turbo"',
                        "language: he", "type: transcript", "hello"):
             self.assertIn(needle, text)
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")
+class BatchDeferralTest(unittest.TestCase):
+    NOTE = "---\ntitle: t\npending_stages: [visual_digest]\nenrichment_state: text_ready\n---\n\n# t\n\n## Source\nx\n"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="vd-defer-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.clip = self.tmp / "smooth.mp4"
+        make_smooth(self.clip, 12)
+        self.note = self.tmp / "n.md"
+        self.note.write_text(self.NOTE)
+        self.calls = []
+
+        def empty_local(images, prompt):
+            self.calls.append("local")
+            raise RuntimeError("empty_response")
+
+        def fallback(name):
+            def fn(images, prompt):
+                self.calls.append(name)
+                return "**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none", name
+            return fn
+
+        self.callers = {"local-ollama": empty_local, "anthropic": fallback("claude"), "openai-codex": fallback("codex")}
+
+    def test_batch_run_with_empty_local_model_defers_and_never_calls_claude_or_codex(self):
+        rep = VD.run(self.note, "smooth", [self.clip], work_dir=self.tmp / "w", callers=self.callers)
+        self.assertTrue(rep["deferred"])
+        self.assertEqual(self.calls, ["local"])
+        text = self.note.read_text()
+        self.assertNotIn("### Visual Digest", text)
+        self.assertIn("pending_stages: [visual_digest]", text)
+        self.assertIn("attempt_count: 1", text)
+        self.assertIn("next_retry_at: ", text)
+        self.assertIn("enrichment_state: text_ready", text)
+        self.assertEqual(text.split("\n---\n", 1)[1], self.NOTE.split("\n---\n", 1)[1])
+
+    def test_a_deferred_clip_is_skipped_until_its_retry_time_and_backs_off(self):
+        VD.run(self.note, "smooth", [self.clip], work_dir=self.tmp / "w", callers=self.callers)
+        again = VD.run(self.note, "smooth", [self.clip], work_dir=self.tmp / "w", callers=self.callers)
+        self.assertEqual(again, {"slug": "smooth", "skipped": "retry_not_due"})
+        self.assertEqual(self.calls, ["local"])
+        first = VD.defer_stage(self.NOTE, "visual_digest", "e", now=VD.datetime.datetime(2026, 1, 1, tzinfo=VD.datetime.timezone.utc))
+        second = VD.defer_stage(first, "visual_digest", "e", now=VD.datetime.datetime(2026, 1, 1, tzinfo=VD.datetime.timezone.utc))
+        self.assertIn("next_retry_at: 2026-01-01T00:15:00Z", first)
+        self.assertIn("next_retry_at: 2026-01-01T00:30:00Z", second)
+        self.assertIn("attempt_count: 2", second)
+
+    def test_success_after_a_deferral_resets_the_retry_fields(self):
+        deferred = VD.defer_stage(self.NOTE, "visual_digest", "e")
+        done = VD.mark_stage_done(deferred, "visual_digest")
+        self.assertIn("attempt_count: 0", done)
+        self.assertNotIn("next_retry_at", done)
+
+    def test_interactive_flag_allows_the_fallback_and_the_digest_is_written(self):
+        rep = VD.run(self.note, "smooth", [self.clip], work_dir=self.tmp / "w", callers=self.callers,
+                     allow_fallback=True)
+        self.assertEqual(self.calls, ["local", "claude"])
+        self.assertEqual(rep["provider"], "anthropic")
+        self.assertIn("### Visual Digest", self.note.read_text())
+
+    def test_interactive_failure_raises_instead_of_deferring(self):
+        self.callers["anthropic"] = self.callers["openai-codex"] = self.callers["local-ollama"]
+        with self.assertRaises(RuntimeError):
+            VD.run(self.note, "smooth", [self.clip], work_dir=self.tmp / "w", callers=self.callers,
+                   allow_fallback=True)
+        self.assertEqual(self.note.read_text(), self.NOTE)
 
 
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")

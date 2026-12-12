@@ -33,7 +33,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CORPUS = "luna-clippings"
 PURPOSE = "vision"
-DEFAULT_PROVIDERS = ("local-ollama", "anthropic", "openai-codex")
+LOCAL_PROVIDERS = ("local-ollama",)
+FALLBACK_PROVIDERS = ("anthropic", "openai-codex")
+DEFAULT_PROVIDERS = LOCAL_PROVIDERS
+RETRY_BASE_S = 900
+RETRY_MAX_S = 21600
 HARD_DENY = frozenset({"google-gemini", "gemini", "google-gemini-api", "openrouter"})
 OLLAMA_URL = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")
 OLLAMA_MODELS = ("gemma4:26b", "qwen3.6:27b")
@@ -111,37 +115,51 @@ def _b64(p):
     return base64.b64encode(Path(p).read_bytes()).decode()
 
 
-def ollama_model():
+def ollama_models():
+    """Vision-capable local models, preferred first."""
     forced = os.environ.get("VISUAL_DIGEST_OLLAMA_MODEL")
     if forced:
-        return forced
+        return [forced]
+    found = []
     for name in OLLAMA_MODELS:
         req = urllib.request.Request(f"{OLLAMA_URL}/api/show", json.dumps({"model": name}).encode(),
                                      {"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
                 if "vision" in (json.load(r).get("capabilities") or []):
-                    return name
+                    found.append(name)
         except (OSError, ValueError):
             continue
-    raise RuntimeError("no_ollama_vision_model")
+    if not found:
+        raise RuntimeError("no_ollama_vision_model")
+    return found
 
 
-def call_ollama(images, prompt):
-    model = ollama_model()
+def _ollama_chat(model, images, prompt):
     body = {"model": model, "stream": False, "think": False, "keep_alive": 0,
             "options": {"temperature": 0.2, "num_ctx": 8192},
             "messages": [{"role": "user", "content": prompt, "images": [_b64(i) for i in images[:OLLAMA_MAX_IMAGES]]}]}
     req = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
-    with gpu_lock():
-        for attempt in range(OLLAMA_EMPTY_RETRIES):
-            with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT) as r:
-                content = json.load(r)["message"]["content"]
-            if content.strip():
-                return content, model
-            time.sleep(OLLAMA_RETRY_WAIT_S)
+    for _ in range(OLLAMA_EMPTY_RETRIES):
+        with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT) as r:
+            content = json.load(r)["message"]["content"]
+        if content.strip():
+            return content
+        time.sleep(OLLAMA_RETRY_WAIT_S)
     raise RuntimeError("empty_response")
+
+
+def call_ollama(images, prompt):
+    """Each vision-capable local model in turn; the next one only after the first fails or stays empty."""
+    errors = []
+    with gpu_lock():
+        for model in ollama_models():
+            try:
+                return _ollama_chat(model, images, prompt), model
+            except (OSError, ValueError, RuntimeError) as e:
+                errors.append(f"{model}:{e}")
+    raise RuntimeError("; ".join(errors))
 
 
 def _repo_script(rel):
@@ -294,7 +312,66 @@ def mark_stage_done(text, stage, now=None):
         put("last_error", '""')
     elif (get("enrichment_state") or "stub") == "stub":
         put("enrichment_state", "text_ready")
+    if get("attempt_count") is not None:
+        put("attempt_count", "0")
+    lines = [ln for ln in lines if not ln.startswith("next_retry_at:")]
     return "---\n" + "\n".join(lines) + "\n---\n" + text[m.end():]
+
+
+def _utc(ts=None):
+    return (ts or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def defer_stage(text, stage, error, now=None):
+    """Leave `stage` pending after a failed attempt: frontmatter only (attempt_count,
+    next_retry_at with doubling backoff, last_error, state_updated_at); the body is untouched."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    m = re.match(r"(?s)\A---\n(.*?)\n---\n", text)
+    if not m:
+        return text
+    lines = m.group(1).split("\n")
+
+    def get(k):
+        for ln in lines:
+            if ln.startswith(k + ":"):
+                return ln.split(":", 1)[1].strip()
+        return None
+
+    def put(k, v):
+        for i, ln in enumerate(lines):
+            if ln.startswith(k + ":"):
+                lines[i] = f"{k}: {v}"
+                return
+        lines.append(f"{k}: {v}")
+
+    try:
+        attempts = int(get("attempt_count") or 0) + 1
+    except ValueError:
+        attempts = 1
+    raw = (get("pending_stages") or "").strip("[] ")
+    stages = [s.strip().strip("\"'") for s in raw.split(",") if s.strip()]
+    if stage not in stages:
+        stages.append(stage)
+    wait = min(RETRY_MAX_S, RETRY_BASE_S * 2 ** (attempts - 1))
+    put("pending_stages", "[" + ", ".join(stages) + "]")
+    put("attempt_count", str(attempts))
+    put("next_retry_at", _utc(now + datetime.timedelta(seconds=wait)))
+    put("last_error", json.dumps(" ".join(str(error).split())[:200]))
+    put("state_updated_at", _utc(now))
+    return "---\n" + "\n".join(lines) + "\n---\n" + text[m.end():]
+
+
+def retry_due(text, now=None):
+    """False while the note's next_retry_at is still in the future."""
+    m = re.search(r"(?m)^next_retry_at:\s*(\S+)\s*$", text.split("\n---\n", 1)[0])
+    if not m:
+        return True
+    try:
+        due = datetime.datetime.strptime(m.group(1).strip("\"'"), "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return True
+    return due <= (now or datetime.datetime.now(datetime.timezone.utc))
 
 
 def write_transcript_artifact(evidence_dir, slug, text, source, method, coverage="full", language=None):
@@ -314,9 +391,19 @@ def write_transcript_artifact(evidence_dir, slug, text, source, method, coverage
     return dst
 
 
-def run(note, slug, media, carousel=False, providers=DEFAULT_PROVIDERS, work_dir=None, callers=None):
+def run(note, slug, media, carousel=False, providers=None, work_dir=None, callers=None, allow_fallback=False):
     """Sample frames, one vision call, write the digest into `note`, mark the stage done.
-    -> report dict (frames, provider, model, seconds)."""
+    -> report dict (frames, provider, model, seconds).
+
+    Batch default (allow_fallback False): local models only. When they fail or stay empty the
+    clip is deferred (stage stays pending, attempt_count and next_retry_at move, body untouched)
+    and the report carries "deferred": True; a note whose next_retry_at is still ahead is
+    skipped. allow_fallback True adds the Claude and Codex providers and raises on failure."""
+    providers = tuple(providers) if providers else (LOCAL_PROVIDERS + FALLBACK_PROVIDERS if allow_fallback
+                                                    else LOCAL_PROVIDERS)
+    note = Path(note)
+    if not allow_fallback and not retry_due(note.read_text(encoding="utf-8")):
+        return {"slug": slug, "skipped": "retry_not_due"}
     fs = _load("frame-sampler")
     work = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix=f"vdigest-{slug}-"))
     media = [Path(m) for m in media]
@@ -331,8 +418,13 @@ def run(note, slug, media, carousel=False, providers=DEFAULT_PROVIDERS, work_dir
     sheets = fs.contact_sheets(frames, work)
     details = fs.detail_frames(frames, DETAIL_MAX, carousel=carousel)
     images = [str(p) for p in sheets[:1] + details + sheets[1:]]
-    raw, prov, model, secs = vision_call(images, providers, callers=callers)
-    note = Path(note)
+    try:
+        raw, prov, model, secs = vision_call(images, providers, callers=callers)
+    except RuntimeError as e:
+        if allow_fallback:
+            raise
+        note.write_text(defer_stage(note.read_text(encoding="utf-8"), "visual_digest", str(e)), encoding="utf-8")
+        return {"slug": slug, "deferred": True, "error": str(e)}
     text = note.read_text(encoding="utf-8")
     fm = re.match(r"(?s)\A(---\n.*?\n---\n)(.*)\Z", text)
     head, body = (fm.group(1), fm.group(2)) if fm else ("", text)
@@ -359,7 +451,7 @@ def emit_transcripts(vault, stem, transcripts, source, method):
                                      "\n\n".join(parts), source, method)
 
 
-def finish_clip(note, slug, vault, videos, has_transcript):
+def finish_clip(note, slug, vault, videos, has_transcript, allow_fallback=False):
     """After a fetcher has written a clip: mark the transcript stage done, then digest its
     slides (or first video). -> run() report, or None when there is nothing to digest."""
     note = Path(note)
@@ -367,9 +459,9 @@ def finish_clip(note, slug, vault, videos, has_transcript):
         note.write_text(mark_stage_done(note.read_text(encoding="utf-8"), "transcript"), encoding="utf-8")
     slides = sorted((Path(vault) / "Clippings" / "_media" / slug).glob("slide-*.jpg"))
     if slides:
-        return run(note, slug, slides, carousel=True)
+        return run(note, slug, slides, carousel=True, allow_fallback=allow_fallback)
     if videos:
-        return run(note, slug, [videos[0]])
+        return run(note, slug, [videos[0]], allow_fallback=allow_fallback)
     return None
 
 
@@ -379,16 +471,19 @@ def main(argv=None):
     ap.add_argument("--note", required=True, type=Path)
     ap.add_argument("--slug", required=True)
     ap.add_argument("--carousel", action="store_true")
-    ap.add_argument("--providers", default=",".join(DEFAULT_PROVIDERS))
+    ap.add_argument("--providers", help="comma list; default local-ollama only")
+    ap.add_argument("--allow-fallback", action="store_true",
+                    help="interactive only: also try Claude (preflighted) and Codex when local fails")
     ap.add_argument("--work-dir", type=Path)
     a = ap.parse_args(argv)
     try:
-        rep = run(a.note, a.slug, a.media, a.carousel, tuple(a.providers.split(",")), a.work_dir)
+        rep = run(a.note, a.slug, a.media, a.carousel, a.providers.split(",") if a.providers else None,
+                  a.work_dir, allow_fallback=a.allow_fallback)
     except Exception as e:
         print(json.dumps({"slug": a.slug, "error": f"{type(e).__name__}: {e}"}))
         return 1
     print(json.dumps(rep))
-    return 0
+    return 3 if rep.get("deferred") else 0
 
 
 if __name__ == "__main__":

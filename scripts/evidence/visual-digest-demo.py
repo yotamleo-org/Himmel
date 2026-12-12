@@ -160,7 +160,8 @@ def run_carousel(vd, demo, files, report):
         shutil.rmtree(vault, ignore_errors=True)
         note = new_note(vault, "demo-ig-carousel", "https://www.instagram.com/p/DEMOcarousel1/",
                         ["transcript", "visual_digest"])
-        args = SimpleNamespace(vault=vault, budget=0, whisper_model=ig.DEFAULT_WHISPER_MODEL, visual_digest=flag)
+        args = SimpleNamespace(vault=vault, budget=0, whisper_model=ig.DEFAULT_WHISPER_MODEL, visual_digest=flag,
+                         digest_allow_fallback=False)
         t0 = time.monotonic()
         with Vram() as vram:
             ig.enrich_batch(args, [(note, {"kind": "carousel", "shortcode": "DEMOcarousel1"})], 1, 0)
@@ -224,15 +225,106 @@ def overlap_probe(vd, demo, locked):
     return kinds != ["in", "out", "in", "out"]
 
 
+def shim_dir(demo):
+    """claude and codex stand-ins that record being run; PATH-first so any call is caught."""
+    d = demo / "shims"
+    d.mkdir(exist_ok=True)
+    marker = demo / "fallback-called.txt"
+    marker.unlink(missing_ok=True)
+    for name in ("claude", "codex"):
+        p = d / name
+        p.write_text(f"#!/bin/sh\necho {name} >> {marker}\nexit 1\n")
+        p.chmod(0o755)
+    return d, marker
+
+
 def red_controls(vd, demo, smooth, report):
     note = new_note(demo / "vault", "demo-red", "https://example.invalid/red", ["visual_digest"])
-    before = note.read_text()
     r = sh(sys.executable, "-I", TOOLS / "lib" / "visual-digest.py", "--note", note, "--slug", "demo-red",
            "--providers", "google-gemini,openrouter,google-gemini-api", smooth)
-    report["red"] = {"denied_providers_exit": r.returncode, "denied_providers_output": excerpt(r.stdout, 300),
-                     "note_unchanged": note.read_text() == before,
+    denied = {"exit": r.returncode, "output": excerpt(r.stdout, 300),
+              "digest_written": "### Visual Digest" in note.read_text()}
+    shims, marker = shim_dir(demo)
+    batch_note = new_note(demo / "vault", "demo-batch-defer", "https://example.invalid/batch", ["visual_digest"])
+    body_before = batch_note.read_text().split("\n---\n", 1)[1]
+    r2 = sh(sys.executable, "-I", TOOLS / "lib" / "visual-digest.py", "--note", batch_note, "--slug", "demo-batch-defer",
+            smooth, env={**os.environ, "OLLAMA_HOST_URL": "http://127.0.0.1:9", "PATH": f"{shims}:{os.environ['PATH']}"})
+    text = batch_note.read_text()
+    batch = {"exit": r2.returncode, "output": excerpt(r2.stdout, 300), "fallback_calls": marker.read_text().split()
+             if marker.exists() else [], "digest_written": "### Visual Digest" in text,
+             "body_unchanged": text.split("\n---\n", 1)[1] == body_before,
+             "state": [ln for ln in text.splitlines() if ln.startswith(("pending_stages", "attempt_count", "next_retry_at",
+                                                                         "enrichment_state"))]}
+    report["red"] = {"denied": denied, "batch_defer": batch,
                      "overlap_without_lock": overlap_probe(vd, demo, locked=False),
                      "overlap_with_lock": overlap_probe(vd, demo, locked=True)}
+
+
+def tree_hash(root, skip=()):
+    import hashlib
+    h = hashlib.sha256()
+    for p in sorted(Path(root).rglob("*")):
+        if p.is_file() and p.name not in skip:
+            h.update(str(p.relative_to(root)).encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def scanner_check(demo, source_artifact, report):
+    """Every _evidence/ scanner against a vault that holds a .transcript.md artifact and the same
+    vault without it: the output must match and the artifact must not change."""
+    base = demo / "vault-scan"
+    shutil.rmtree(base, ignore_errors=True)
+    notes = {"plain.md": "---\ntitle: plain\nsource: https://example.com/a\ntype: article\nprocessed: true\n"
+                         "triaged_at: 2026-12-11\nevidence_kind:\n  - concepts\n---\n\n# plain\n\nA body with enough words "
+                         "to count as real content for the thin-body check, written plainly.\n",
+             "partial.md": "---\ntitle: partial\nsource: https://example.com/thin\ntype: article\nprocessed: true\n"
+                           "triaged_at: 2026-12-11\nharvest_status: partial\nharvest_flag: thin-body\n---\n\n# partial\n"}
+    vaults = {}
+    for label in ("with", "without"):
+        ev = base / label / "Clippings" / "_evidence"
+        ev.mkdir(parents=True)
+        for name, body in notes.items():
+            (ev / name).write_text(body)
+        if label == "with":
+            (ev / "plain.transcript.md").write_text(source_artifact)
+        vaults[label] = base / label
+    py, node = sys.executable, shutil.which("node")
+    artifact = vaults["with"] / "Clippings" / "_evidence" / "plain.transcript.md"
+
+    def cmds(v):
+        return [
+            ("harvest-clip-body-batch --dry-run", [py, TOOLS / "harvest-clip-body-batch.py", v, "--dry-run"]),
+            ("harvest-clip-body-batch --reflag-silent-partials --dry-run",
+             [py, TOOLS / "harvest-clip-body-batch.py", v, "--reflag-silent-partials", "--dry-run"]),
+            ("harvest-clip-body-batch --rescan-flags --no-second-opinion",
+             [py, TOOLS / "harvest-clip-body-batch.py", v, "--rescan-flags", "--no-second-opinion"]),
+            ("clip-funnel", [node, TOOLS / "clip-funnel.mjs", "--vault", v, "--as-of", "2026-12-12"]),
+            ("synthesize-stubs (dry-run)", [node, TOOLS / "synthesize-stubs.mjs", v]),
+            ("daily-timeline", [node, TOOLS / "daily-timeline.mjs", "--vault", v, "--date", "2026-12-11"]),
+            ("apply-clip-actions (dry-run)", [node, TOOLS / "apply-clip-actions.mjs", "--vault", v]),
+            ("dedup-sweep --report-only", [node, TOOLS / "dedup-sweep.mjs", "--vault", v, "--report-only"]),
+            ("ig-media-fetch --dry-run --include-evidence",
+             [py, TOOLS / "ig-media-fetch.py", v, "--dry-run", "--include-evidence"]),
+            ("x-media-fetch --dry-run --include-evidence",
+             [py, TOOLS / "x-media-fetch.py", v, "--dry-run", "--include-evidence"]),
+        ]
+
+    rows = []
+    for (name, cmd_with), (_, cmd_without) in zip(cmds(vaults["with"]), cmds(vaults["without"])):
+        a = sh(*cmd_with, env={**os.environ, "HOME": str(demo / "home")})
+        b = sh(*cmd_without, env={**os.environ, "HOME": str(demo / "home")})
+        norm = lambda r, v: (r.stdout + r.stderr).replace(str(v), "<vault>")
+        rows.append({"tool": name, "rc_with": a.returncode, "rc_without": b.returncode,
+                     "same_output": norm(a, vaults["with"]) == norm(b, vaults["without"]),
+                     "mentions_artifact": "transcript" in norm(a, vaults["with"]).lower(),
+                     "artifact_untouched": artifact.read_text() == source_artifact,
+                     "vault_changed": tree_hash(vaults["with"], skip=(artifact.name,)) != tree_hash(vaults["without"])})
+    thin = sh(node, TOOLS / "is-thin-cli.mjs", artifact)
+    rows.append({"tool": "is-thin-cli on the artifact", "rc_with": thin.returncode, "rc_without": None,
+                 "same_output": None, "mentions_artifact": None, "artifact_untouched": True,
+                 "vault_changed": False, "output": excerpt(thin.stdout + thin.stderr, 120)})
+    report["scanners"] = rows
 
 
 def render(report):
@@ -267,17 +359,37 @@ def render(report):
               "Transcript excerpt:", "", "```", excerpt(y["transcript"], 300), "```", "",
               "Digest:", "", "```", excerpt(y["digest"] or "MISSING", 900), "```", ""]
     r = report["red"]
+    d, b = r["denied"], r["batch_defer"]
     L += ["## RED controls", "",
-          f"- Denied providers (google-gemini, openrouter, google-gemini-api): exit {r['denied_providers_exit']} "
-          f"(must be non-zero), note unchanged={r['note_unchanged']}; output `{r['denied_providers_output']}`",
+          f"- Denied providers (google-gemini, openrouter, google-gemini-api): exit {d['exit']} "
+          f"(must be non-zero), digest written={d['digest_written']} (must be False); output `{d['output']}`",
+          f"- Batch run, local Ollama unreachable, `claude` and `codex` shims on PATH: exit {b['exit']} "
+          f"(3 = deferred), fallback calls={b['fallback_calls']} (must be empty), digest written={b['digest_written']} "
+          f"(must be False), body unchanged={b['body_unchanged']}; state {b['state']}",
           f"- Two GPU jobs without the lock overlap: **{r['overlap_without_lock']}** (must be True)",
           f"- Two GPU jobs with the lock overlap: **{r['overlap_with_lock']}** (must be False)", ""]
+    if "scanners" in report:
+        L += ["## `_evidence/` scanners vs a `.transcript.md` artifact", "",
+              "Each tool runs on a scratch vault with the artifact and on the same vault without it. "
+              "`same output` must be True; `state differs` compares what the tool wrote with the artifact left out, and must be False.", "",
+              "| tool | rc with / without | same output | state differs |", "| --- | --- | --- | --- |"]
+        for s in report["scanners"]:
+            L.append(f"| {s['tool']} | {s['rc_with']} / {s['rc_without']} | {s['same_output']} | {s['vault_changed']} |")
+        thin = report["scanners"][-1]
+        L += ["", f"is-thin-cli output on the artifact: `{thin.get('output', '')}`", ""]
     return "\n".join(L)
+
+
+def scanners_ok(report):
+    rows = report["scanners"][:-1]
+    return all(s["same_output"] and s["rc_with"] == s["rc_without"] and s["artifact_untouched"]
+               and not s["vault_changed"] for s in rows)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-youtube", action="store_true")
+    ap.add_argument("--only-scanners", action="store_true", help="run just the scanner check")
     ap.add_argument("--demo-dir", type=Path, default=Path.home() / "himmel_tmp" / "visual-digest-demo")
     a = ap.parse_args()
     demo = a.demo_dir.resolve()
@@ -287,19 +399,30 @@ def main():
     vd = load(TOOLS / "lib" / "visual-digest.py", "visual_digest")
     fs = load(TOOLS / "lib" / "frame-sampler.py", "frame_sampler")
     smooth, carousel_files = make_assets(demo / "clips")
+    (demo / "home").mkdir(exist_ok=True)
     report = {}
-    run_smooth(vd, fs, demo, smooth, report)
-    run_carousel(vd, demo, carousel_files, report)
-    if not a.skip_youtube:
-        run_youtube(vd, demo, report, Path.home() / ".himmel" / "scrapling-venv" / "bin" / "python")
-    red_controls(vd, demo, smooth, report)
+    if a.only_scanners:
+        report = json.loads((demo / "report.json").read_text()) if (demo / "report.json").is_file() else {}
+    else:
+        run_smooth(vd, fs, demo, smooth, report)
+        run_carousel(vd, demo, carousel_files, report)
+        if not a.skip_youtube:
+            run_youtube(vd, demo, report, Path.home() / ".himmel" / "scrapling-venv" / "bin" / "python")
+        red_controls(vd, demo, smooth, report)
+    art = vd.write_transcript_artifact(demo / "artifact", "plain", "hello from a transcript",
+                                       "https://example.com/a", "faster-whisper:large-v3-turbo")
+    scanner_check(demo, art.read_text(), report)
     (demo / "report.json").write_text(json.dumps(report, indent=1, default=str))
-    md = render(report)
+    md = render(report) if "smooth" in report else json.dumps(report["scanners"], indent=1)
     (demo / "report.md").write_text(md)
     print(md)
+    if "red" not in report:
+        return 0 if scanners_ok(report) else 1
     red = report["red"]
-    ok = (red["denied_providers_exit"] != 0 and red["note_unchanged"] and red["overlap_without_lock"]
-          and not red["overlap_with_lock"] and report["smooth"]["before_frames"] < 3)
+    ok = (red["denied"]["exit"] != 0 and not red["denied"]["digest_written"] and red["batch_defer"]["exit"] == 3
+          and not red["batch_defer"]["fallback_calls"] and not red["batch_defer"]["digest_written"]
+          and red["batch_defer"]["body_unchanged"] and red["overlap_without_lock"]
+          and not red["overlap_with_lock"] and report["smooth"]["before_frames"] < 3 and scanners_ok(report))
     return 0 if ok else 1
 
 
