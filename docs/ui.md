@@ -79,8 +79,8 @@ the install's prerequisites, hook and consent wiring, configuration files, track
 one row per setup warning or failure, its remedy, and an Open in Health link to that check's row. The findings outside
 the list are counted on the strip too ("Not setup, so only on the Health page: 1 fail, 2 warn"), so a clean setup never
 sits beside a failure you cannot see. The Health page lists every check, so a worktree or search-index warning shows
-there and not in the rows here. The Git host check (C4) and the registry check (C5) only ever report information, which
-the strip does not show, so they are not on the list. It takes a minute or two and stops at 200 seconds. The run publishes nothing
+there and not in the rows here. The Git host check and the registry check only ever report information. The strip does not show
+information rows, so they are not on the list. It takes a minute or two and stops at 200 seconds. The run publishes nothing
 (no statusline counts), and any secret value in a row is redacted before the page sees it. The result lives in the
 page only, so press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
 

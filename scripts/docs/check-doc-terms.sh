@@ -12,10 +12,39 @@ repo_root() {
 }
 
 ROOT=$(repo_root)
-if [ "$#" -gt 0 ]; then
-  DOCS="$*"
-else
+DOCS=""
+PLAIN_DOCS=""
+plain_given=0
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--plain" ]; then
+    plain_given=1
+    shift
+    PLAIN_DOCS="$*"
+    break
+  fi
+  DOCS="${DOCS:+$DOCS }$1"
+  shift
+done
+if [ "$plain_given" -eq 1 ] && [ -z "$PLAIN_DOCS" ]; then
+  echo "check-doc-terms: --plain needs at least one page" >&2
+  exit 2
+fi
+if [ -z "$DOCS" ] && [ "$plain_given" -eq 0 ]; then
   DOCS="llms.txt docs/setup/install.md docs/setup/migrating.md"
+fi
+PLAIN_LIST="$ROOT/scripts/docs/plain-language-pages.txt"
+if [ "$plain_given" -eq 0 ] && { [ -e "$PLAIN_LIST" ] || [ -L "$PLAIN_LIST" ]; }; then
+  if [ ! -f "$PLAIN_LIST" ] || [ ! -r "$PLAIN_LIST" ]; then
+    echo "check-doc-terms: cannot read plain-language page list: scripts/docs/plain-language-pages.txt" >&2
+    exit 1
+  fi
+  list_rc=0
+  list_raw=$(grep -v '^[[:space:]]*$' "$PLAIN_LIST") || list_rc=$?
+  if [ "$list_rc" -gt 1 ]; then
+    echo "check-doc-terms: cannot read plain-language page list: scripts/docs/plain-language-pages.txt" >&2
+    exit 1
+  fi
+  PLAIN_DOCS=${list_raw//$'\n'/ }
 fi
 
 GENERIC_ENV="PATH HOME USER SHELL TMPDIR PWD LANG"
@@ -104,7 +133,24 @@ for doc in $DOCS; do
   set +f
 done
 
+PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here'
+for doc in $PLAIN_DOCS; do
+  path="$ROOT/$doc"
+  [ -f "$path" ] || { report "no such plain-language page: $doc"; continue; }
+  grc=0
+  hits=$(grep -n -E -- "(^|[^A-Za-z0-9])($PLAIN_RULES)" "$path") || grc=$?
+  if [ "$grc" -gt 1 ]; then
+    report "cannot read plain-language page: $doc"
+    continue
+  fi
+  hits=$(printf '%s\n' "$hits" | cut -c1-120)
+  if [ -n "$hits" ]; then
+    report "$doc: internal wording on a user-facing page (ticket key, check code or verification history):"
+    printf '%s\n' "$hits" | sed 's/^/  line /' >&2
+  fi
+done
+
 if [ "$fail" -eq 0 ]; then
-  echo "check-doc-terms: OK — qualified \"profile\" + live references in: $DOCS"
+  echo "check-doc-terms: OK — qualified \"profile\" + live references in: $DOCS${PLAIN_DOCS:+; plain language in: $PLAIN_DOCS}"
 fi
 exit "$fail"
