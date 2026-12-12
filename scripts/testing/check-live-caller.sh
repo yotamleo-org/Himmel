@@ -163,8 +163,19 @@ lc_root_surface() {
   esac
 }
 
+lc_registered() {
+  local LC_ALL=C p="$1" re runner line
+  case "$p" in
+    scripts/proof/checks/*) re='^scripts/proof/checks/[a-z][a-z0-9]*/[0-9]+[.]sh$'; runner=scripts/proof/run.sh; line=CHECKS=scripts/proof/checks ;;
+    scripts/evidence/drivers/*) re='^scripts/evidence/drivers/[a-z][a-z0-9]*/[0-9]+[.]sh$'; runner=scripts/evidence/record.sh; line=DRIVERS=scripts/evidence/drivers ;;
+    *) return 1 ;;
+  esac
+  [[ $p =~ $re ]] && lc_show "$runner" | grep -Fx "$line" >/dev/null
+}
+
 lc_live() {
   local t="$1" b="${1##*/}" pat generic_pat="" imp r re ok=1
+  lc_registered "$t" && return 0
   pat="$(lc_bn_re "$b")"
   case "$b" in
     *.ts|*.tsx|*.js|*.mjs)

@@ -235,16 +235,7 @@ judge() {
         esac
       fi ;;
     script)
-      local LC_ALL=C proof_path='^scripts/proof/checks/[a-z][a-z0-9]*/[0-9]+[.]sh$'
-      if [[ $p =~ $proof_path ]] &&
-         show scripts/proof/run.sh | grep -Fx 'CHECKS=scripts/proof/checks' >/dev/null; then
-        return 0
-      fi
-      local driver_path='^scripts/evidence/drivers/[a-z][a-z0-9]*/[0-9]+[.]sh$'
-      if [[ $p =~ $driver_path ]] &&
-         show scripts/evidence/record.sh | grep -Fx 'DRIVERS=scripts/evidence/drivers' >/dev/null; then
-        return 0
-      fi
+      lc_registered "$p" && return 0
       sa=$(standalone_verdict "$p")
       case "$sa" in ok) return 0 ;; refused:*) echo "${sa#refused:}"; return 0 ;; esac
       lc_live "$p" && return 0

@@ -137,6 +137,36 @@ printf 'scripts/tools/islandA.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/islandB.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "U13b the dead island A -> B: B's only caller is A, still pending" || no "U13b (rc=$rc): $out"
 
+echo "== R registered proof checks and evidence drivers =="
+R2="$T/reg"
+mkdir -p "$R2/scripts/testing" "$R2/scripts/lint" "$R2/scripts/proof/checks/ab" "$R2/scripts/proof/checks/X" "$R2/scripts/evidence/drivers/himmel" "$R2/scripts/evidence/drivers/ab"
+cp "$HERE/check-live-caller.sh" "$R2/scripts/testing/"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R2/scripts/lint/"
+printf 'CHECKS=scripts/proof/checks\n' > "$R2/scripts/proof/run.sh"
+printf 'DRIVERS=scripts/evidence/drivers\n' > "$R2/scripts/evidence/record.sh"
+for f in scripts/proof/checks/ab/1.sh scripts/proof/checks/X/1.sh scripts/evidence/drivers/himmel/12.sh scripts/evidence/drivers/himmel/foo.sh scripts/evidence/drivers/ab/7.sh; do
+  printf '#!/usr/bin/env bash\n:\n' > "$R2/$f"
+done
+git init -q -b main "$R2" && git -C "$R2" config user.email t@t && git -C "$R2" config user.name t && git -C "$R2" add -A && git -C "$R2" commit -q -m "chore: base" || exit 1
+live2() {
+  local want="$1" label="$2" rc=0 out
+  shift 2
+  out=$(cd "$R2" && bash scripts/testing/check-live-caller.sh HEAD "$@" 2>&1) || rc=$?
+  [ "$rc" -eq "$want" ] && ok "$label" || no "$label (rc=$rc want $want): $out"
+}
+live2 0 "R1 a registered evidence driver is wired" scripts/evidence/drivers/himmel/12.sh
+live2 0 "R2 a registered proof check is wired" scripts/proof/checks/ab/1.sh
+live2 0 "R3 a second registered driver project is wired" scripts/evidence/drivers/ab/7.sh
+live2 1 "R4 a driver whose name is not a number is unwired" scripts/evidence/drivers/himmel/foo.sh
+live2 1 "R5 a proof check under an upper-case folder is unwired" scripts/proof/checks/X/1.sh
+printf 'x\n' > "$R2/scripts/evidence/record.sh"
+git -C "$R2" add -A && git -C "$R2" commit -q -m "chore: drop drivers line" || exit 1
+live2 1 "R6 a driver is unwired once record.sh loses its DRIVERS line" scripts/evidence/drivers/himmel/12.sh
+live2 0 "R7 a proof check stays wired while only the DRIVERS line is gone" scripts/proof/checks/ab/1.sh
+printf 'x\n' > "$R2/scripts/proof/run.sh"
+git -C "$R2" add -A && git -C "$R2" commit -q -m "chore: drop checks line" || exit 1
+live2 1 "R8 a proof check is unwired once run.sh loses its CHECKS line" scripts/proof/checks/ab/1.sh
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
