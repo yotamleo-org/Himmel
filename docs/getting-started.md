@@ -11,8 +11,8 @@ The ten steps below are the same sequence as the
 sequence is the canonical one. On 2026-10-23 it was run end to end on a clean
 Linux virtual machine with a sandboxed home folder: install, commit, worktree
 and undo. The editor refusal in step 7 was checked by calling the edit hook
-directly, not in a live Claude Code session, and macOS was not part of that
-run. Each step says which folder to run it from and what you should see, and
+directly, not in a live Claude Code session. The steps work on a Mac with Apple Silicon too;
+Intel Macs are not supported. Each step says which folder to run it from and what you should see, and
 step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
 [daily-loop walkthrough](daily-loop.md), which narrates every hook, is
@@ -50,9 +50,13 @@ curl -fsSL https://claude.ai/install.sh | bash
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
+# claude and pre-commit land in ~/.local/bin. Put that folder on your PATH.
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
-You should see: `claude` is found in a new terminal.
+You should see: `claude` is found in a new terminal. On a Mac, open a new terminal after the
+last line. Before it, the terminal says `claude: command not found`. Why `~/.zprofile`:
+[Put `~/.local/bin` on your `PATH`](setup/new-machine.md#put-localbin-on-your-path-macos).
 
 ### 2. Sign in to Claude Code
 
@@ -65,7 +69,40 @@ claude --version
 
 You should see: a version number followed by `(Claude Code)`.
 
+**No browser? Use an API key.** On a machine with no browser, such as one you reach over SSH,
+you can run `claude` against OpenRouter with an OpenRouter key. Keep the key in a file that only
+you can read. That also keeps it out of your shell history. Create the file, then open it in an
+editor and paste the key on one line:
+
+```bash
+(umask 077; touch ~/.openrouter-key) && chmod 600 ~/.openrouter-key
+```
+
+Then set these variables in the shell that runs `claude`:
+
+```bash
+export ANTHROPIC_BASE_URL=https://openrouter.ai/api
+export ANTHROPIC_AUTH_TOKEN="$(cat ~/.openrouter-key)"
+export ANTHROPIC_API_KEY=
+export ANTHROPIC_MODEL=anthropic/claude-haiku-5.5
+```
+
+`ANTHROPIC_API_KEY` stays empty on purpose. You should see `claude` start and answer without
+opening a browser. For himmel's own OpenRouter launcher, see
+[launchers](launchers.md#claude-openrouter).
+
 ### 3. Make a spare project and name the folder you are in
+
+On a Mac that has never run git, set your name and email first. You do this once per user account.
+Without them, the commit below stops with `Author identity unknown` or uses a made-up
+`user@host.local` address.
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+Then the project:
 
 ```bash
 mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
@@ -102,7 +139,9 @@ You should see: both change nothing. The first prints a summary of what the
 install would run, its list headed
 `would install (--dry-run — NOTHING below was executed):`; the second prints
 one `DRY:` line for each file and setting it would write. `git status` is
-still clean. Node-less machine? Run
+still clean. Without `bun` installed, the second also prints
+`WARN: 'bun' not found — qmd search will be skipped`. That is fine for this trial. No Node on the
+machine? Run
 `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first.
 
 ### 6. Install
@@ -120,8 +159,8 @@ harness for every project on the machine instead (see
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
-You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
-and `.gitignore` as **untracked**. The install is on disk but not yet in your
+You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
+`.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
 project's history. That matters in step 9. In your own repository, a path it
 already tracks shows as modified instead, or not at all.
 
@@ -207,7 +246,13 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --yes       # --yes is required
 You should see: it removes the files the install recorded (git shows them
 as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
-bridge state stay unless you add `--purge-state`.
+bridge state stay unless you add `--purge-state`. The worktree from step 9 keeps its
+own copy of the install. To remove it, run `git worktree remove --force
+.claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
+
+On a Mac, the undo also prints `himmelctl: WARN: 1 himmel-owned item(s) still present after
+uninstall: wiring-pretooluse (present, user)`. If your `~/.claude/settings.json` holds no himmel
+hook, ignore it. The project files are removed all the same.
 
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each scope and
