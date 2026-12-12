@@ -975,7 +975,7 @@ HIMMEL_UNINSTALL_[^A-Za-z]{0,3}REAL_HOME|scripts/test-uninstall-real-home-caller
 \.himmel/([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.jsonl|scripts/observability/test-ledgers-registry.sh
 \.himmel/([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.log|scripts/observability/test-ledgers-registry.sh
 himmel[-]state\.db|scripts/lint/test-check-state-db-writes.sh
-HIMMEL_STATE_DB_DIR|scripts/lint/test-check-state-db-writes.sh
+HIMMEL[_]STATE_DB_DIR|scripts/lint/test-check-state-db-writes.sh
 himmel[-]state|scripts/handover/chief-kit/test-tick-state-db.sh
 EOF
 }

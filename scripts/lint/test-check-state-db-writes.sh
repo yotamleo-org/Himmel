@@ -87,8 +87,8 @@ echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0
 OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
-EXPECTED="$(printf '%s\n' scripts/cr/impacted-suites.sh scripts/himmel-doctor.sh scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
-if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only the selector rules and telemetry overlap checks"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
+EXPECTED="$(printf '%s\n' scripts/himmel-doctor.sh scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
 
 echo "== LG6: scope =="
 W="sqlite3 $DB \"INSERT INTO events VALUES (1);\""
