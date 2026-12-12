@@ -1,13 +1,13 @@
 # Claudex coordination
 
-Appended by `headed-arm-worker.sh --lane claudex`.
+Appended by `headed-arm-worker.sh --lane deepseek`
 
 Use the brief's outcome and completion checks to drive the work. State any
 reasonable, reversible assumptions. Continue independent work when a step is
 blocked, subject to the stop conditions below. In Results, record the outcome,
 the checks you ran, and any unresolved blockers.
 
-You run under `CLAUDE_CONFIG_DIR=~/.claude-codex`, a separate session
+You run under `CLAUDE_CONFIG_DIR=~/.claude-deepseek`, a separate session
 namespace. **`ListAgents` will NOT show the chief; that is by design, not
 an outage, and it is NOT a reason to stop.** Do NOT call `SendMessage` or
 `ListAgents` at all.

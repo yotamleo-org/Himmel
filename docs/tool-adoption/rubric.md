@@ -5,8 +5,8 @@
 > Part of the tool-adoption framework: this rubric decides; the tool-adoption
 > registry, kept in the handover state repo at
 > `specs/archive/himmel-docs/docs/tool-adoption/registry.md`, records the decision so it
-> isn't re-litigated. Onboarding a model **lane** instead of a tool (claudex,
-> a future frontier model)? See the sibling
+> isn't re-litigated. Onboarding a model **lane** instead of a tool
+> (a future frontier model)? See the sibling
 > [`lane-adoption-playbook.md`](lane-adoption-playbook.md).
 
 ## Why

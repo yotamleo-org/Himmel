@@ -32,9 +32,9 @@ GitHub, so every resolve is auditable. It codifies chief AS's 10-15 ruling
 to worker N2224 (resolveReviewThread allowed, one literal call per thread, stop
 on denial) and adds the chief step that ruling lacked.
 
-**Claudex PRs: the chief merges.** A claudex worker's brief ends its Ship step
-at `READY <pr> <head> GREEN` and never runs `merge-on-green.sh` (its auto-mode
-classifier refuses merge-path actions). On that READY run, from
+**Non-native-lane PRs: the chief merges.** A non-native-lane worker's brief
+(openrouter, deepseek) ends its Ship step at `READY <pr> <head> GREEN` and never
+runs `merge-on-green.sh`. On that READY run, from
 the primary checkout and in this order: `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>`, the
 judge or trust review the PR needs, then
 `bash scripts/handover/chief-kit/go.sh --contract yes|no [--trust-reviewed <qid>] <pr> <head>`, then
@@ -66,7 +66,7 @@ named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one
 - `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
   row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
   re-run `go.sh`, or send the GO by hand.
-- `lane-<lane>`: a claudex or unknown-lane worker; you merge for it (above).
+- `lane-<lane>`: a non-native or unknown-lane worker; you merge for it (above).
 - `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
 - `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
   `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
@@ -83,7 +83,7 @@ Merge Without Review, intermittently). A `--go` merge that resolves no open PR
 merged nothing and exits 27, never a silent 0. If the classifier still denies a
 reviewed merge, the worker sends `BLOCKED`; do not run the denied merge for it
 (that launders the denial) and do not loosen any rule. The fallback is the
-claudex path above, tracked as a follow-up.
+non-native path above, tracked as a follow-up.
 
 **Many green PRs at once: `go-batch.sh`.** For every open PR whose native worker's
 newest bullet is `READY <pr> <head> GREEN`, run from the primary checkout by
@@ -195,7 +195,7 @@ trust-reviewed GO.
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
 the trust or docs judge on that head then, in parallel with CI, rather than at
 `READY`; `READY <pr> <head> GREEN` follows CI green. For a Codex-lane worker
-(`--lane claudex`, or a `codex/*` branch) also dispatch the lane judge: a Claude
+(a `codex/*` branch) also dispatch the lane judge: a Claude
 validating session that reviews the head with the lane rubric R1-R4
 (`docs/internals/validation-gates.md` §2) and records it with
 `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> …`, apart from the
