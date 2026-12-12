@@ -87,7 +87,7 @@ echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0
 OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
-EXPECTED="$(printf '%s\n' scripts/evidence/drivers/himmel/8524.sh scripts/himmel-doctor.sh scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+EXPECTED="$(printf '%s\n' scripts/himmel-doctor.sh scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
 if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
 
 echo "== LG6: scope =="
@@ -132,6 +132,18 @@ if has "scripts/other/n.sh"; then pass "LG6 --names lists the outside reader"; e
 if has "scripts/state/n.sh"; then fail "LG6 --names skips scripts/state/: $OUT"; else pass "LG6 --names skips scripts/state/"; fi
 lint --bogus
 want "LG6 unknown flag exits 2" 2
+mkroot
+put scripts/evidence/drivers/himmel/1.sh 'HIMMEL_STATE_DB_DIR="$w/db"'
+put scripts/other/n.sh "sqlite3 -readonly $DB 'select 1'"
+lint --names
+want "LG6 --names with an evidence driver exits 0" 0
+if has "scripts/other/n.sh"; then pass "LG6 --names still lists the outside reader beside a driver"; else fail "LG6 --names lists the outside reader beside a driver: $OUT"; fi
+if has "scripts/evidence/drivers/"; then fail "LG6 --names skips evidence drivers: $OUT"; else pass "LG6 --names skips evidence drivers"; fi
+mkroot
+put scripts/evidence/drivers/himmel/2.sh "$W"
+lint
+want "LG6 a state DB write in an evidence driver still fails normal lint" 1
+named "LG6 evidence driver write is named" "scripts/evidence/drivers/himmel/2.sh:1 sqlite3"
 
 echo "== telemetry isolation =="
 mkroot
