@@ -333,7 +333,7 @@ check "a failed final restore exits 4" test "$RC" -eq 4
 check "a failed final restore leaves no record" no_record 1a
 check "a failed final restore still releases the lease" events_are "acquire,restore suite-ready-v4,restore suite-ready-v4,restore suite-ready-v4,release,"
 
-FAKE_SETPROP_FAIL=user-1000.slice run_harness --stage 1a
+FAKE_SETPROP_FAIL="user-$(id -u).slice" run_harness --stage 1a
 check "a forward chain that fails half way exits 1" test "$RC" -eq 1
 check "a half-applied step is still rolled back" test ! -e "$FAKE/etc/systemd/system.control/user.slice.d/50-MemoryLow.conf"
 check "a half-applied step's rollback runs to the end, so systemd is reloaded" test "$(grep -c 'rollback commands failed' <<<"$OUT")" -eq 0
