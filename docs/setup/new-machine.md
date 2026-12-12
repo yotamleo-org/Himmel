@@ -1025,9 +1025,11 @@ command).
 ### 4d. Optional — PHI vault marker
 
 Drop a `.salus` marker file at the root of every PHI-bearing vault (e.g.
-`~/Documents/salus`). The lane launchers **refuse to start (exit 3,
+`~/Documents/salus`). The `claude-deepseek` launcher **refuses to start (exit 3,
 no override)** when the directory you launch from, or any directory above it,
-carries the marker. For a hand-rolled PHI vault the marker is
+carries the marker; `claude-openrouter` refuses only when the launch directory
+itself carries it. Native Codex and T3 Code launches do not check the marker.
+For a hand-rolled PHI vault the marker is
 **not placed by any himmel script**; create it by hand (a vault scaffolded
 via `setup.sh --medical` gets it automatically):
 

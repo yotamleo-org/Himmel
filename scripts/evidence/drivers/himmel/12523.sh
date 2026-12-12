@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the claudex lane is gone: scripts/claude-codex is absent and a claudex lane request is refused, while the native lane still resolves
 # not-shown: the headed worker launcher, the T3 route guard and the docs sweep
+# billed-exempt: sources claude-lane.sh only to resolve a lane name; it never runs claude
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
