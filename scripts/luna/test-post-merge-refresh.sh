@@ -523,6 +523,11 @@ row_no_merge_path_caller() {
     local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/12695\.sh|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/ledgers\.json|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
+    local doctor='scripts/lib/doctor-luna-checks.sh' rest
+    rest=$(sed -E 's#state/post-merge-refresh([}"]|$)#\1#g' "$REPO_ROOT/$doctor" | grep -e 'post-merge-refresh' -e 'PostMergeRefresh' || true)
+    hits=$(printf '%s\n' "$hits" | grep -Fvx "$doctor" || true)
+    [ -z "$rest" ] || hits="${hits:+$hits
+}$doctor: $rest"
     assert_eq "no_merge_path_caller: only the tick, its verb, its tests, its docs, the duration ledger, its dated fixtures, the mined eval task text and the prose-ablation mark tables name it" "" "$hits"
 }
 
