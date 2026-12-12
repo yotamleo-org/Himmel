@@ -46,8 +46,14 @@ watermark_field() {
     jq -r --arg k "$1" '.[$k] // empty' "$WATERMARK" 2>/dev/null || true
 }
 
+lock_watermark() {
+    exec 7>"$STATE_DIR/qmd-luna-watermark.lock" || return 1
+    flock -w 10 7 || return 1 # prim-ok: a bounded wait for the other tier's short write
+}
+
 write_watermark() {
-    local wm_ts="$1" status="$2" rc="$3" queued="$4" newer="$5" tmp
+    local wm_ts="$1" status="$2" rc="$3" queued="$4" newer="$5" tmp wrc=0
+    lock_watermark || return 1
     tmp="$WATERMARK.tmp.$$"
     jq -n --arg wm "$wm_ts" --arg run "$(iso "$(date +%s)")" --arg st "$status" \
         --argjson rc "$rc" --argjson q "$queued" --argjson n "$newer" \
@@ -57,26 +63,45 @@ write_watermark() {
           queued_paths:$q, newer_paths:$n,
           tier2_backlog:(if $t2b=="" then null else ($t2b|tonumber) end),
           tier2_last_run_ts:(if $t2ts=="" then null else $t2ts end),
-          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end)}' >"$tmp" && mv "$tmp" "$WATERMARK" # prim-ok: same-directory rename of a checked jq output
+          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end)}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1 # prim-ok: same-directory rename of a checked jq output
+    exec 7>&-
+    return "$wrc"
+}
+
+take_lock() {
+    local fd="$1" name="$2"
+    command -v flock >/dev/null 2>&1 || { echo "ERR qmd-luna-tier1: flock is not installed" >&2; return 2; }
+    if [ "$fd" = 8 ]; then
+        exec 8>"$STATE_DIR/$name.lock" || { echo "ERR qmd-luna-tier1: cannot open $STATE_DIR/$name.lock" >&2; return 2; }
+    else
+        exec 9>"$STATE_DIR/$name.lock" || { echo "ERR qmd-luna-tier1: cannot open $STATE_DIR/$name.lock" >&2; return 2; }
+    fi
+    flock -n "$fd" || return 1 # prim-ok: a non-blocking skip, with_lock would wait for the holder
 }
 
 tier1() {
-    exec 9>"$STATE_DIR/qmd-luna-tier1.lock"
-    flock -n 9 || { echo "qmd-luna-tier1: another run holds the lock"; return 0; } # prim-ok: a non-blocking skip, with_lock would wait for the holder
+    local lrc=0
+    take_lock 9 qmd-luna-tier1 || lrc=$?
+    [ "$lrc" -ne 2 ] || return 2
+    [ "$lrc" -eq 0 ] || { echo "qmd-luna-tier1: another run holds the lock"; return 0; }
 
-    local t_start taken queued newer prev_wm prev_epoch rc
+    local t_start taken queued newer prev_wm prev_epoch rc stranded
     t_start=$(date +%s.%N)
     taken="$QUEUE.taking.$$"
     queued=0
+    for stranded in "$QUEUE".taking.*; do
+        [ -f "$stranded" ] || continue
+        [ "$stranded" = "$taken" ] || { cat "$stranded" >>"$QUEUE" && rm -f "$stranded"; }
+    done
     if [ -s "$QUEUE" ]; then
-        mv "$QUEUE" "$taken"
+        mv "$QUEUE" "$taken" # prim-ok: claims the queue file by rename
         queued=$(sort -u "$taken" | wc -l)
     fi
 
     newer=0
     prev_wm=$(watermark_field watermark_ts)
-    if [ -n "$prev_wm" ] && [ -d "$VAULT/Clippings" ]; then
-        prev_epoch=$(date -u -d "$prev_wm" +%s)
+    if [ -d "$VAULT/Clippings" ]; then
+        if [ -n "$prev_wm" ]; then prev_epoch=$(date -u -d "$prev_wm" +%s); else prev_epoch=$(( $(date +%s) - 86400 )); fi
         newer=$(find "$VAULT/Clippings" -type f -name '*.md' -newermt "@$prev_epoch" 2>/dev/null | wc -l)
     fi
 
@@ -88,40 +113,48 @@ tier1() {
     rc=0
     qmd_run update -c "$COLLECTION" >/dev/null 2>&1 || rc=$?
     if [ "$rc" -eq 0 ]; then
-        write_watermark "$(iso "$t_start")" ok 0 "$queued" "$newer"
-        [ ! -f "$taken" ] || rm -f "$taken"
-        echo "qmd-luna-tier1: ok queued=$queued newer=$newer"
-        return 0
+        if write_watermark "$(iso "$t_start")" ok 0 "$queued" "$newer"; then
+            [ ! -f "$taken" ] || rm -f "$taken"
+            echo "qmd-luna-tier1: ok queued=$queued newer=$newer"
+            return 0
+        fi
+        [ ! -f "$taken" ] || { cat "$taken" >>"$QUEUE" && rm -f "$taken"; }
+        echo "ERR qmd-luna-tier1: qmd update ok but the watermark could not be written" >&2
+        return 3
     fi
-    [ ! -f "$taken" ] || { cat "$taken" >>"$QUEUE"; rm -f "$taken"; }
+    [ ! -f "$taken" ] || { cat "$taken" >>"$QUEUE" && rm -f "$taken"; }
     write_watermark "${prev_wm:-$(iso 0)}" failed "$rc" "$queued" "$newer"
     echo "qmd-luna-tier1: update failed rc=$rc" >&2
     return "$rc"
 }
 
 tier2() {
-    exec 8>"$STATE_DIR/qmd-luna-tier2.lock"
-    flock -n 8 || { echo "qmd-luna-tier2: another run holds the lock"; return 0; } # prim-ok: a non-blocking skip, with_lock would wait for the holder
+    local lrc=0
+    take_lock 8 qmd-luna-tier2 || lrc=$?
+    [ "$lrc" -ne 2 ] || return 2
+    [ "$lrc" -eq 0 ] || { echo "qmd-luna-tier2: another run holds the lock"; return 0; }
     local rc=0 tmp
     local cmd=("$QMD_BIN")
     [ -z "$QMD_JS" ] || cmd+=("$QMD_JS")
     nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" >/dev/null 2>&1 || rc=$?
-    if [ -f "$WATERMARK" ]; then
+    if lock_watermark && [ -f "$WATERMARK" ]; then
         tmp="$WATERMARK.tmp.$$"
         jq --arg ts "$(iso "$(date +%s)")" --argjson d "$TIER2_MAX_DOCS" \
             '.tier2_last_run_ts=$ts | .tier2_max_docs=$d' "$WATERMARK" >"$tmp" && mv "$tmp" "$WATERMARK" # prim-ok: same-directory rename of a checked jq output
+        exec 7>&-
     fi
     echo "qmd-luna-tier2: rc=$rc max_docs=$TIER2_MAX_DOCS"
     return "$rc"
 }
 
 print_cron() {
-    local self qmd_line
+    local self qmd_bin qmd_line
     self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qmd-luna-tier1.sh"
-    qmd_line="--vault $VAULT --state-dir $STATE_DIR --collection $COLLECTION --qmd-bin $(command -v "$QMD_BIN" || echo "$QMD_BIN")"
-    [ -z "$QMD_JS" ] || qmd_line="$qmd_line --qmd-js $QMD_JS"
-    printf '*/2 * * * * bash %s tier1 %s\n' "$self" "$qmd_line"
-    printf '*/10 * * * * bash %s tier2 %s\n' "$self" "$qmd_line"
+    qmd_bin="$(command -v "$QMD_BIN" || echo "$QMD_BIN")"
+    printf -v qmd_line -- '--vault %q --state-dir %q --collection %q --qmd-bin %q' "$VAULT" "$STATE_DIR" "$COLLECTION" "$qmd_bin"
+    [ -z "$QMD_JS" ] || qmd_line="$qmd_line --qmd-js $(printf '%q' "$QMD_JS")"
+    printf '*/2 * * * * bash %q tier1 %s\n' "$self" "$qmd_line"
+    printf '*/10 * * * * bash %q tier2 %s\n' "$self" "$qmd_line"
 }
 
 case "$MODE" in
@@ -131,5 +164,5 @@ case "$MODE" in
     enqueue)
         case "$NOTE_PATH" in ''|*$'\n'*) echo "ERR qmd-luna-tier1: enqueue needs one path" >&2; exit 1 ;; esac
         printf '%s\n' "$NOTE_PATH" >>"$QUEUE" ;;
-    *) echo "Usage: qmd-luna-tier1.sh tier1|tier2|enqueue <path> [flags]" >&2; exit 1 ;;
+    *) echo "Usage: qmd-luna-tier1.sh tier1|tier2|print-cron|enqueue <path> [flags]" >&2; exit 1 ;;
 esac

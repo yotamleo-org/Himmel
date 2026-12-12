@@ -62,9 +62,20 @@ function frontmatter(text) {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   const fm = {};
   if (!m) return { fm, body: text };
+  let listKey = null;
   for (const line of m[1].split(/\r?\n/)) {
+    const item = line.match(/^\s+-\s+(.*)$/);
+    if (item && listKey) {
+      const prev = fm[listKey] || "[]";
+      fm[listKey] = `${prev.slice(0, -1)}${prev === "[]" ? "" : ","}${item[1].replace(/^["']|["']$/g, "").trim()}]`;
+      continue;
+    }
     const km = line.match(/^([A-Za-z0-9_]+):\s*(.*)$/);
-    if (km) fm[km[1]] = km[2].replace(/^["']|["']$/g, "").trim();
+    listKey = null;
+    if (km) {
+      fm[km[1]] = km[2].replace(/^["']|["']$/g, "").trim();
+      if (fm[km[1]] === "") listKey = km[1];
+    }
   }
   return { fm, body: text.slice(m[0].length) };
 }

@@ -264,7 +264,7 @@ export async function overlayDocs(
   scope: PolicyScope,
   sinceMs: number,
   terms: readonly string[],
-  opts: { limit: number; maxVisited: number; dir: string },
+  opts: { limit: number; maxVisited: number; dir: string; skip?: ReadonlySet<string> },
   hooks?: VerifyHooks,
 ): Promise<{ docs: OverlayDoc[]; truncated: boolean }> {
   const stack: string[][] = [[opts.dir]];
@@ -296,7 +296,13 @@ export async function overlayDocs(
       }
       if (d.isDirectory()) stack.push(child);
       else if (d.isFile() && isMarkdown(d.name)) {
-        const mtimeMs = (await stat(join(rootReal, ...child))).mtimeMs;
+        if (opts.skip?.has(child.join("/"))) continue;
+        let mtimeMs: number;
+        try {
+          mtimeMs = (await stat(join(rootReal, ...child))).mtimeMs;
+        } catch {
+          continue;
+        }
         if (mtimeMs > sinceMs) found.push({ segments: child, mtimeMs });
       }
     }

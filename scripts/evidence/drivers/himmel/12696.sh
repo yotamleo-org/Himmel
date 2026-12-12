@@ -61,7 +61,7 @@ echo "4. RED control: with the watermark newer than the notes, the overlay retur
 future="$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)"
 mkdir -p "$w/state-red"
 printf '{"schema":1,"watermark_ts":"%s"}\n' "$future" > "$w/state-red/qmd-luna-watermark.json"
-red="$(LUNA_STATE_DIR="$w/state-red" node "$CLI" --vault "$w/vault" --newer | jq '.hits | length')"
+red="$(LUNA_STATE_DIR="$w/state-red" node "$CLI" --vault "$w/vault" --newer | jq 'if .hits then (.hits | length) else "error" end')"
 echo "   hits: $red"
 [ "$red" = "0" ] || bad="$bad red-control"
 
@@ -76,7 +76,7 @@ fi
 awk -v e="$(secs "$t0" "$t1")" 'BEGIN { exit !(e < 120) }' || bad="$bad qmd-over-120s"
 
 echo "6. the watermark moved past the clips, so the overlay is empty again"
-after="$(node "$CLI" --vault "$w/vault" --newer | jq '.hits | length')"
+after="$(node "$CLI" --vault "$w/vault" --newer | jq 'if .hits then (.hits | length) else "error" end')"
 echo "   overlay hits: $after, watermark $(jq -r .watermark_ts "$w/state/qmd-luna-watermark.json")"
 [ "$after" = "0" ] || bad="$bad watermark-moved"
 

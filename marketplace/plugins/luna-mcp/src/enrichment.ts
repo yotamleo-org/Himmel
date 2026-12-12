@@ -20,11 +20,23 @@ function splitNote(text: string): { fm: Map<string, string>; body: string } {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
   const fm = new Map<string, string>();
   if (lines[0]?.trimEnd() !== "---") return { fm, body: lines.join("\n") };
+  let listKey: string | null = null;
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i] ?? "";
     if (line.trimEnd() === "---") return { fm, body: lines.slice(i + 1).join("\n") };
+    const item = /^\s+-\s+(.*)$/.exec(line);
+    if (item && listKey !== null) {
+      const prev = fm.get(listKey) || "[]";
+      fm.set(listKey, `${prev.slice(0, -1)}${prev === "[]" ? "" : ","}${unquote(item[1] as string)}]`);
+      continue;
+    }
     const m = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
-    if (m) fm.set(m[1] as string, unquote(m[2] as string));
+    listKey = null;
+    if (m) {
+      const value = unquote(m[2] as string);
+      fm.set(m[1] as string, value);
+      if (value === "") listKey = m[1] as string;
+    }
   }
   return { fm, body: "" };
 }

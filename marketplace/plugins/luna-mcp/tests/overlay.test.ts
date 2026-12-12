@@ -29,6 +29,11 @@ describe("clipStateOf", () => {
     assert.equal(clipStateOf(clip("needs_thread: true\nattempt_count: 5\n", RICH)).enrichment_state, "degraded_terminal");
     assert.equal(clipStateOf(clip("enrichment_state: enriched\nneeds_thread: true\n", RICH)).enrichment_state, "text_ready");
   });
+
+  it("reads a block-style pending_stages list", () => {
+    const state = clipStateOf(clip("pending_stages:\n  - media\n  - thread\ntitle2: x\n", RICH));
+    assert.deepEqual(state, { enrichment_state: "text_ready", pending_stages: ["media", "thread"] });
+  });
 });
 
 describe("qmd_search watermark overlay", () => {
@@ -60,6 +65,20 @@ describe("qmd_search watermark overlay", () => {
     assert.equal(hits.length, 1);
     assert.equal(hits[0].source, undefined);
     assert.equal(hits[0].enrichment_state, "enriched");
+  });
+
+  it("keeps the merged list within the requested limit, overlay first", async (t) => {
+    const world = await makeWorld(t);
+    const { token } = await world.mint();
+    await withState(t, new Date(Date.now() - 3_600_000).toISOString());
+    const luna = world.fx.roots.get("luna") as string;
+    await put(luna, "Clippings/o1.md", clip("", RICH));
+    await put(luna, "Clippings/o2.md", clip("", RICH));
+    world.qmd.reply([qmdHit("luna", "docs/guide.md"), qmdHit("luna", "docs/deep/nested.md")]);
+    const res = await world.ops("qmd_search", { searches: [{ type: "lex", query: "overlaywidgets" }], collections: ["luna"], limit: 2 }, token);
+    const hits = res.body.result.hits;
+    assert.equal(hits.length, 2);
+    assert.deepEqual(hits.map((h: { source?: string }) => h.source), ["overlay", "overlay"]);
   });
 
   it("falls back to the last 24 hours when no watermark file exists", async (t) => {

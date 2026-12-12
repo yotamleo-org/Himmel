@@ -84,9 +84,35 @@ bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"
 run tier1 >/dev/null
 check "tier2_max_docs survives" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
+echo "- a queue claimed by a killed run is picked up again"
+rm -f "$CALLS"
+printf '%s\n' "$VAULT/Clippings/stranded.md" > "$STATE/qmd-dirty-paths.queue.taking.99999"
+run tier1 >/dev/null
+check "stranded claim triggers an update" "$(wc -l < "$CALLS")" 1
+check "stranded claim removed" "$(find "$STATE" -name 'qmd-dirty-paths.queue.taking.*' | wc -l)" 0
+
+echo "- a first run with no watermark sweeps recent notes"
+STATE2="$TMP/state2"
+rm -f "$CALLS"
+echo hi > "$VAULT/Clippings/direct-save.md"
+bash "$SCRIPT" tier1 --vault "$VAULT" --state-dir "$STATE2" --qmd-bin "$TMP/qmd" >/dev/null
+check "recent note triggers the first update" "$(wc -l < "$CALLS")" 1
+check "first watermark written" "$([ -f "$STATE2/qmd-luna-watermark.json" ] && echo yes || echo no)" yes
+
+echo "- a watermark that cannot be written keeps the queue"
+rm -f "$CALLS"
+STATE3="$TMP/state3"
+mkdir -p "$STATE3/qmd-luna-watermark.lock"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/keep.md" --state-dir "$STATE3"
+rc=0; bash "$SCRIPT" tier1 --vault "$VAULT" --state-dir "$STATE3" --qmd-bin "$TMP/qmd" >/dev/null 2>&1 || rc=$?
+check "rc 3 when the watermark write fails" "$rc" 3
+check "queue kept" "$(cat "$STATE3/qmd-dirty-paths.queue")" "$VAULT/Clippings/keep.md"
+
 echo "- print-cron prints the two schedules and arms nothing"
 cron=$(run print-cron)
 check "tier-1 every 2 minutes" "$(printf '%s\n' "$cron" | grep -c '^\*/2 \* \* \* \* bash .*qmd-luna-tier1.sh tier1 ')" 1
+spaced=$(bash "$SCRIPT" print-cron --vault "$TMP/my vault" --state-dir "$STATE" --qmd-bin "$TMP/qmd")
+case "$spaced" in *'my\ vault'*) ok "paths with spaces are shell-quoted" ;; *) bad "paths with spaces are shell-quoted" "$spaced" ;; esac
 check "tier-2 line present" "$(printf '%s\n' "$cron" | grep -c 'qmd-luna-tier1.sh tier2 ')" 1
 
 echo "$PASS passed, $FAIL failed"
