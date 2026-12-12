@@ -290,7 +290,8 @@ check "an unknown fault is a usage error" test "$RC" -eq 2
 
 new_case
 check "the pressure guard refuses when the guest marker is absent" bash -c '! HIMMEL_REHEARSE_MARKER="$1/none" bash "$2" --pressure-guard' _ "$TMP" "$HARNESS"
-check "the refusal says it will not allocate" bash -c 'HIMMEL_REHEARSE_MARKER="$1/none" bash "$2" --pressure-guard 2>&1 | grep -q "REFUSED: no guest marker"' _ "$TMP" "$HARNESS"
+GUARD_OUT="$(HIMMEL_REHEARSE_MARKER="$TMP/none" bash "$HARNESS" --pressure-guard 2>&1)"
+check "the refusal says it will not allocate" grep -q "REFUSED: no guest marker" <<<"$GUARD_OUT"
 mkdir -p "$TMP/marker" && echo "himmel-rehearsal guest" >"$TMP/marker/guest"
 check "the pressure guard passes with the marker" env HIMMEL_REHEARSE_MARKER="$TMP/marker/guest" bash "$HARNESS" --pressure-guard
 

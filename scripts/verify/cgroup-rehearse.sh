@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # standalone-cli: operator — rehearse a cgroup stage and its rollback on a leased pool clone before any station step
 # cgroup-rehearse.sh - leases a pool clone through t3-lifecycle-vm.sh (never picks a VM itself), runs one stage template forward, back, forward, back with the vm profile, compares every step with himmelctl cgroup check, and writes ~/.himmel/state/cgroup-rehearsal/stage-<n>.json only when every check held and no file was left behind.
-# Usage: cgroup-rehearse.sh --stage <1a|1b|2|3|1a-suite> | --selftest [--vm NAME] [--fault leftover|value|template] | --pressure-guard | Exit: 0 record written (with --fault: the fault was caught and no record written); 1 a check failed, no record; 2 usage; 3 no pool member or a target that is not a leased pool member; 4 setup failed. Sudo runs only inside the clone, through vexec.
+# Usage: cgroup-rehearse.sh --stage <1a|1b|2|3|1a-suite> | --selftest [--vm NAME] [--fault leftover|value|template] | --pressure-guard | Exit: 0 record written (with --fault: the fault was caught and no record written); 1 a check failed or a refusal (a stage with no steps, stage 2 on a non-Arch member or a cronie.service that differs from the station's), no record; 2 usage or an unknown stage; 3 no pool member or a target that is not a leased pool member; 4 setup failed. Sudo runs only inside the clone, through vexec.
 set -uo pipefail
 
 rh_marker() { printf '%s' "${HIMMEL_REHEARSE_MARKER:-/var/lib/himmel-rehearsal/guest}"; }
