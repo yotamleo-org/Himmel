@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
 # marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh — smoke
 # tests for tools/ensure-deps.sh.
-#
-# The bug this preflight fixes: tools/.gitignore ignores node_modules/, so
-# any git-derived copy of tools/ (most critically the Claude plugin cache
-# copy, populated straight from git) can never carry deps. Runbooks that
-# shelled out to js-yaml-importing tools from the cache path threw
-# `Cannot find package 'js-yaml'`, reverted the write, and (separately,
-# not this ticket) still exited 0 — a whole day of enrichment
-# silently doing nothing.
-#
-# Coverage (all hermetic — a fake `npm` on PATH stands in for the real
-# installer so these tests never touch the network):
-#   1. deps already present -> fast no-op success, npm never invoked.
-#   2. deps missing, npm absent from PATH -> loud non-zero + remediation.
-#   3. deps missing, npm install fails -> loud non-zero + remediation.
-#   4. deps missing, npm install "succeeds" but leaves js-yaml absent
-#      (the silent-success trap this ticket exists to kill) -> still
-#      loud non-zero, never a false-positive 0.
-#   5. deps missing, npm install genuinely succeeds -> installs + exits 0,
-#      and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 was set for the install.
-#   6. (best-effort, real npm/network) sanity check against the REAL
-#      tools/ dir — skipped if npm/network is unavailable.
 
 set -u -o pipefail
 

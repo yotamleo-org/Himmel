@@ -339,6 +339,11 @@ docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reac
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6-sol | ticket 4940 |
+docs/internals/api-lane.md	[OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
+docs/launchers.md	`CODEX_MODEL=gpt-6.2-astra bash scripts/claude-codex`. Set `CODEX_MODEL`
+docs/internals/lane-calibration.md	| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` and `gpt-6.3-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
+docs/internals/lane-calibration.md	[GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
+docs/internals/lane-calibration.md	| top | openai-codex | codex-t3 | gpt-6.2-astra | impl, think, chief, helper | medium, high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
 EOF
 ALLOW="${ALLOW%$'\n'}"
 
