@@ -47,6 +47,7 @@ jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(
         and (.value | type == "object")
         and (.value.fromAgy | type == "string" and test("^[A-Za-z0-9._-]+$"))
         and ((.value.dropSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
+        and ((.value.requireSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
         and ((.value.localSkills // []) | type == "array" and all(.[]; type == "object" and (.path | type == "string")
             and (.include | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))))
         and ((.value.mcpServers // {}) | type == "object" and all(to_entries[];
@@ -90,9 +91,11 @@ launch_args() {
         | flatten | map(if . == "-c" then . else $q + . + $q end) | join(" ")' "$REGISTRY"
 }
 
+shadow_home() { printf '%s/userdata/providers/codex/codex_%s/shadow' "$T3_HOME" "$1"; }
+
 if [ "$MODE" = instance ]; then
     p="${SELECTED# }"
-    jq -nc --arg h "$PROFILE_ROOT/$p" --arg a "$(launch_args "$p")" '{homePath: $h, launchArgs: $a}'
+    jq -nc --arg h "$PROFILE_ROOT/$p" --arg s "$(shadow_home "$p")" --arg a "$(launch_args "$p")" '{homePath: $h, shadowHomePath: $s, launchArgs: $a}'
     exit 0
 fi
 
@@ -165,6 +168,11 @@ prepare() {
         printf '%s\t%s\n' "$dir" "$name" >> "$out/pairs"
     done < "$out/locals"  # read-sink-ok: scratch file built from the operator-owned registry
     awk -F'\t' '!seen[$2]++' "$out/pairs" > "$out/pairs.u" && mv "$out/pairs.u" "$out/pairs"
+    jq -r --arg p "$p" '(.profiles[$p].requireSkills // [])[]' "$REGISTRY" > "$out/require"
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        awk -F'\t' -v n="$n" '$2 == n { f = 1 } END { exit !f }' "$out/pairs" || die 2 "profile '$p': required skill '$n' is not among the skills the Antigravity profile resolves"
+    done < "$out/require"  # read-sink-ok: scratch file built from the operator-owned registry
     while IFS="$(printf '\t')" read -r d n; do
         [ -n "$d" ] || continue
         fence_check "$d"
@@ -178,6 +186,7 @@ prepare() {
         fence_check "$d/$n"
         mkdir -p "$out/skills/$n" || die 2 "cannot stage $out/skills/$n"
         cp -RP "$d/$n/." "$out/skills/$n/" || die 2 "cannot copy $d/$n"
+        rm -rf "${out:?}/skills/$n/.git" || die 2 "cannot drop the git metadata of the staged skill $n"
         find "$out/skills/$n/" -type l > "$out/links" 2>"$out/links.err" || die 2 "cannot scan the staged skill $n for symlinks: $(head -n 1 "$out/links.err")"
         if [ -s "$out/links" ]; then
             echo "codex-profiles: REFUSED - the skill $d/$n holds a symlink; a copy would follow it out of the skill" >&2
@@ -394,7 +403,7 @@ run_smoke() {
         if [ -n "$hook_extra" ]; then smoke_line FAIL hooks "the profile home carries a hooks file or directory of its own: $hook_extra"
         else smoke_line PASS hooks "no hooks of its own; hooks.json and config.toml are the base home's links"; fi
         adapter="$REPO_ROOT/.codex/codex-hook-adapter.sh"
-        t="$T3_HOME/userdata/providers/codex/$id/shadow/auth.json"
+        t="$(shadow_home "$p")/auth.json"
         if [ ! -f "$adapter" ]; then smoke_line FAIL auth "the Codex hook adapter $adapter is missing"
         else
             payload="$(jq -cn --arg p "$t" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
@@ -402,11 +411,13 @@ run_smoke() {
             if [ "$dec" = deny ]; then smoke_line PASS auth "a control read of the shadow auth.json was denied through the Codex adapter"
             else smoke_line FAIL auth "a control read of the shadow auth.json was not denied (decision: ${dec:-none})"; fi
         fi
+        if [ -e "$(shadow_home "$p")/auth.json" ]; then echo "NOTE login: $id has a sign-in in its shadow home"
+        else echo "NOTE login: $id is not signed in; sign in once from T3 (Settings, Providers, Codex ($p)) or run: CODEX_HOME=$(shadow_home "$p") codex login"; fi
         settings="$T3_HOME/userdata/settings.json"
-        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" --arg a "$(launch_args "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h) and ((.config | if has("launchArgs") then .launchArgs else "" end) == $a)' "$settings" >/dev/null 2>&1; then
-            smoke_line PASS instance "$id is an enabled T3 instance with homePath $home and the profile's launchArgs"
+        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" --arg s "$(shadow_home "$p")" --arg a "$(launch_args "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h) and (.config.shadowHomePath == $s) and ((.config | if has("launchArgs") then .launchArgs else "" end) == $a)' "$settings" >/dev/null 2>&1; then
+            smoke_line PASS instance "$id is an enabled T3 instance with homePath $home, shadowHomePath $(shadow_home "$p") and the profile's launchArgs"
         else
-            smoke_line FAIL instance "T3's settings has no enabled $id with homePath $home and the profile's launchArgs (run: bash scripts/t3/provider-instances.sh --apply --settings-file <settings.json>; an existing entry is never edited, so remove a stale one first)"
+            smoke_line FAIL instance "T3's settings has no enabled $id with homePath $home, shadowHomePath $(shadow_home "$p") and the profile's launchArgs (run: bash scripts/t3/provider-instances.sh --apply --settings-file <settings.json>; an existing entry is never edited, so remove a stale one first)"
         fi
         nsrv=0; nbin=0; miss=""
         for k in $(jq -r --arg p "$p" '(.profiles[$p].mcpServers // {}) | keys[]' "$REGISTRY"); do
@@ -435,6 +446,7 @@ for p in $SELECTED; do
             printf 'skills (copied, paths rewritten):\n'
             sed 's/^/  /' "$WORK/$p/names"
             printf 'linked from %s: skills the base home has, and %s\n' "$BASE_HOME" "$BASE_LINKS"
+            printf 'shadowHomePath: %s\n' "$(shadow_home "$p")"
             printf 'launchArgs: %s\n' "$(launch_args "$p")"
             ;;
         check)

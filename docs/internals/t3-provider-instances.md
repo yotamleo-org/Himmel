@@ -111,7 +111,7 @@ the Claude entries go ahead.
 
 One `providerInstances.codex_<profile>` entry per profile that `scripts/codex/codex-profiles.sh --list`
 names, only when `--check --profile <p>` prints exactly `OK codex_<p>` with rc 0. The entry is
-`{"driver":"codex","displayName":"Codex (<p>)","enabled":true,"config":{"homePath":...,"launchArgs":...}}`,
+`{"driver":"codex","displayName":"Codex (<p>)","enabled":true,"config":{"homePath":...,"shadowHomePath":...,"launchArgs":...}}`,
 the two fields taken from `codex-profiles.sh --instance <p>` (the profile home, the profile's MCP
 servers). The outcome table is the Antigravity one: `NOT OK` adds nothing and says to run
 `bash scripts/codex/codex-profiles.sh --apply --profile <p>`; any other outcome, or a failed `--list` or

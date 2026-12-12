@@ -67,8 +67,8 @@ render the page, say so instead of claiming it looks right.
 
 - A thread lists the skills its profile carries and the ones in the base Codex home; do not
   rely on one that is not listed.
-- The Higgsfield app tools are the route for free image and video generation from Codex.
-  The paid `higgsfield generate` command line is not part of these profiles.
+- The profile carries `higgsfield-generate` and `higgsfield-faceless-video`; the Higgsfield
+  command line and the Higgsfield app tools both work from Codex. Use the skill that fits the brief.
 - Linux Chromium cannot decode HEVC. For a clip a web page plays straight from its URL,
   generate H.264, or transcode first:
   `ffmpeg -i raw.mp4 -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart out.mp4`.

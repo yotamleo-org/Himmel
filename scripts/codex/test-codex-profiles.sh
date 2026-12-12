@@ -154,7 +154,8 @@ expect_eq "5 instance exits 0" "$rc" 0
 expect_eq "5 instance homePath" "$(printf '%s' "$out" | jq -r .homePath)" "$H"
 want="-c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"' -c 'mcp_servers.shadcn.command=\"npx\"' -c 'mcp_servers.shadcn.args=[\"-y\",\"shadcn@4.21.0\",\"mcp\"]'"
 expect_eq "5 instance launchArgs line is exact" "$(printf '%s' "$out" | jq -r .launchArgs)" "$want"
-expect_eq "5 instance carries only homePath and launchArgs" "$(printf '%s' "$out" | jq -c 'keys')" '["homePath","launchArgs"]'
+expect_eq "5 instance carries homePath, shadowHomePath and launchArgs" "$(printf '%s' "$out" | jq -c 'keys')" '["homePath","launchArgs","shadowHomePath"]'
+expect_eq "5 the shadow home is the T3 provider state of this instance" "$(printf '%s' "$out" | jq -r .shadowHomePath)" "$T3CODE_HOME/userdata/providers/codex/codex_design/shadow"
 expect_ok "5 instance writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
 expect_eq "5 a profile with no MCP servers has empty launchArgs" "$(bash "$CP" --instance creative | jq -r .launchArgs)" ""
 bash "$CP" --instance nope >/dev/null 2>&1; expect_eq "5 instance of an unknown profile exits 2" "$?" 2
@@ -264,6 +265,15 @@ jq -n --arg h "$H" '{providerInstances:{codex_design:{driver:"codex",enabled:tru
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke with a stale launchArgs exits 1" "$rc" 1
 expect_ok "9 smoke FAILs the instance on stale launchArgs" grep -q "^FAIL instance" <<<"$out"
+jq -n --arg h "$H" --arg a "$(bash "$CP" --instance design | jq -r .launchArgs)" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:$h,launchArgs:$a}}}}' > "$T3CODE_HOME/userdata/settings.json"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
+expect_eq "9 smoke with an instance that has no shadowHomePath exits 1" "$rc" 1
+expect_ok "9 smoke FAILs the instance without a shadow home" grep -q "^FAIL instance" <<<"$out"
+expect_ok "9 smoke says how to sign in" grep -q "^NOTE login: codex_design is not signed in.*codex login" <<<"$out"
+mkdir -p "$T3CODE_HOME/userdata/providers/codex/codex_design/shadow"; : > "$T3CODE_HOME/userdata/providers/codex/codex_design/shadow/auth.json"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"
+expect_ok "9 smoke notes a sign-in once the shadow has an auth.json" grep -q "^NOTE login: codex_design has a sign-in" <<<"$out"
+rm -rf "$T3CODE_HOME/userdata/providers"
 rm "$T3CODE_HOME/userdata/settings.json"
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke without the T3 instance exits 1" "$rc" 1
@@ -323,6 +333,34 @@ expect_ok "10 check names the file" grep -q "hooks.json is in the profile home b
 bash "$CP" --apply --profile design >/dev/null 2>&1
 bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 apply removes the link and check is OK again" "$?" 0
 mv "$T/hooks.away" "$CODEX_HOME/hooks.json"
+
+fresh
+jq '.profiles.design.requireSkills = ["nope-skill"]' "$T/codex-reg.json" > "$T/reg-req1.json"
+T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --check --profile design >/dev/null 2>"$T/rq.err"; expect_eq "12 a required skill the profile does not resolve: check rc 2" "$?" 2
+expect_ok "12 and names it" grep -q "required skill 'nope-skill'" "$T/rq.err"
+T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "12 apply refuses too: rc 2" "$?" 2
+expect_ok "12 and writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
+jq '.profiles.design.requireSkills = ["a1", "gpt-prompting"] | .profiles.design.requireSkills += ["bad name"]' "$T/codex-reg.json" > "$T/reg-req2.json"
+T3_CP_REGISTRY="$T/reg-req2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "12 a requireSkills entry that is not a skill name: rc 2" "$?" 2
+jq '.profiles.design.requireSkills = ["a1", "gpt-prompting"]' "$T/codex-reg.json" > "$T/reg-req3.json"
+T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "12 apply with every required skill resolved: rc 0" "$?" 0
+T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "12 check is OK" "$?" 0
+rm -rf "$H/skills/a1"
+out="$(T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "12 a required skill missing from the home: check rc 1" "$rc" 1
+expect_ok "12 and names it" grep -q "skill a1 missing" <<<"$out"
+jq -e '.profiles.creative.requireSkills == ["cook","gpt-prompting","higgsfield-generate","higgsfield-faceless-video"] and (.profiles.design.requireSkills | index("higgsfield-generate") != null and index("higgsfield-faceless-video") != null and index("gpt-prompting") != null)' "$HERE/codex-profiles.json" >/dev/null 2>&1
+expect_eq "12 the shipped registry requires cook, the two Higgsfield skills and gpt-prompting" "$?" 0
+jq -e '[.profiles[].dropSkills[]] | all(.[]; startswith("higgsfield") | not)' "$HERE/codex-profiles.json" >/dev/null 2>&1
+expect_eq "12 the shipped registry drops no Higgsfield skill" "$?" 0
+
+fresh
+mkdir -p "$T/plug/c/skills/taste-skill/.git"; printf 'ref: x\n' > "$T/plug/c/skills/taste-skill/.git/HEAD"
+bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "13 apply of a skill that carries git metadata: rc 0" "$?" 0
+expect_ok "13 the copy drops the .git directory" test ! -e "$H/skills/taste-skill/.git"
+expect_ok "13 and keeps the skill" test -f "$H/skills/taste-skill/SKILL.md"
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "13 check is OK" "$?" 0
+rm -rf "$T/plug/c/skills/taste-skill/.git"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

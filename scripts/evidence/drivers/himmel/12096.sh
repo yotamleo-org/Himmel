@@ -78,6 +78,9 @@ home_ok=no
 echo "   codex_design entry: $(jq -r '.providerInstances | has("codex_design")' "$SET")"
 echo "   driver: $(jq -r '.providerInstances.codex_design.driver' "$SET")"
 echo "   homePath is the profile home: $home_ok"
+shadow_ok=no
+[ "$(jq -r '.providerInstances.codex_design.config.shadowHomePath' "$SET")" = "$T/t3/userdata/providers/codex/codex_design/shadow" ] && shadow_ok=yes
+echo "   shadowHomePath is this instance's T3 provider shadow: $shadow_ok"
 echo "   launchArgs: $(jq -r '.providerInstances.codex_design.config.launchArgs' "$SET")"
 echo "   built-in codex entry: $(jq -r '.providerInstances | has("codex")' "$SET")"
 
@@ -94,6 +97,7 @@ bad=""
 [ "$auth" = no ] || bad="$bad auth-json"
 [ "$perm" = owner-only ] || bad="$bad mode"
 [ "$home_ok" = yes ] || bad="$bad homePath"
+[ "$shadow_ok" = yes ] || bad="$bad shadowHomePath"
 [ "$(jq -r '.providerInstances.codex_design.driver' "$SET")" = codex ] || bad="$bad driver"
 [ "$(jq -r '.providerInstances.codex_design.config.launchArgs' "$SET")" = "-c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"'" ] || bad="$bad launchArgs"
 

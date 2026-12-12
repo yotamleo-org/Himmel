@@ -11,10 +11,12 @@ Codex enables a plugin only from `config.toml`. On codex-cli 0.177.1 a launch ar
 `codex app-server` (probed 2026-12-11). T3 shares `config.toml` between every Codex
 instance, so a profile plugin would show its skills in the default `codex` thread too.
 
-T3 gives every instance other than the built-in `codex` a shadow home. The shadow symlinks each entry of
-the instance's `homePath` (except `auth.json`, `auth.lock`, `models_cache*.json`, `log`, `memories`,
-`tmp`) and keeps its own login. A profile therefore gets its own `homePath`, with its own `skills/`
-directory. The default `codex` instance has no `homePath` and never sees it.
+An instance with a `homePath` and no `shadowHomePath` runs Codex with `CODEX_HOME` set to that path and
+looks for the login in it (T3 then reports "Codex CLI is not signed in"). An instance with a
+`shadowHomePath` runs Codex in the shadow: the shadow symlinks each entry of the `homePath` (except
+`auth.json`, `auth.lock`, `models_cache*.json`, `log`, `memories`, `tmp`) and keeps its own login.
+A profile therefore gets its own `homePath`, with its own `skills/` directory, and a `shadowHomePath` for
+its login. The default `codex` instance has neither and never sees the profile.
 
 ## The profile home
 
@@ -26,8 +28,12 @@ directory. The default `codex` instance has no `homePath` and never sees it.
 | `skills/<entry>` | a link to each entry of `~/.codex/skills` (not the dot entries such as `.system`; Codex regenerates its own) |
 | `config.toml`, `hooks.json`, `plugins`, `rules`, `AGENTS.md` | links to the same entries of `~/.codex`, for the ones that exist |
 
-There is no `auth.json` in the home (the shadow keeps the login; the Codex hook adapter denies a read of
-it), no hooks of its own, and no copy of `config.toml`, so hook trust, the himmel-ops plugin and the
+There is no `auth.json` in the home. The instance also carries a `shadowHomePath`
+(`~/.t3/userdata/providers/codex/codex_<profile>/shadow`): T3 runs Codex there, keeps `auth.json`
+private to it and links every other entry of the profile home into it. The Codex hook adapter denies a
+read of that `auth.json`. Each profile signs in once, from T3's provider settings for that instance
+or with `codex login` and `CODEX_HOME` set to the shadow path; `--smoke` prints a `NOTE login` line
+for it (it checks only that the file exists, never what is in it). There are no hooks of its own, and no copy of `config.toml`, so hook trust, the himmel-ops plugin and the
 Higgsfield app stay the base home's. Sessions and other state T3 or Codex creates sit in the profile home.
 
 ## The skills
@@ -39,9 +45,17 @@ minus `dropSkills`, plus `localSkills`. `scripts/codex/codex-profiles.json` hold
 | key | meaning |
 |---|---|
 | `fromAgy` | the Antigravity profile whose skills to carry |
-| `dropSkills` | names to leave out: `gemini-prompting`, and the two skills that call the paid `higgsfield generate` command line. Free MAGI-2, Genjutsu and Genjutsu Lite generations go through the Higgsfield app tools of a ChatGPT-signed-in Codex |
+| `dropSkills` | names to leave out: `gemini-prompting`. The Higgsfield skills (`higgsfield-generate`, `higgsfield-faceless-video`) are kept: the Higgsfield command line account and model listing work from Codex |
+| `requireSkills` | names every profile must carry: `gpt-prompting`, the two Higgsfield skills, and `cook` on `creative`. A name the Antigravity profile does not resolve stops `--apply`, `--check` and `--smoke` with rc 2; a name missing from the home makes `--check` print `NOT OK`; a name `codex debug prompt-input` does not list fails `--smoke` |
 | `localSkills` | `{path, include}` skills from this repo; `scripts/codex/profile-skills/skills/gpt-prompting` |
 | `mcpServers` | servers passed in `launchArgs`: `{url}` or `{command, args}`; names are bare TOML keys, values carry no `'`, newline or backslash |
+
+`--resolve` fails closed: a name in the Antigravity profile's `skillAllow` that no installed plugin, `pinnedSkills`
+entry or `rootPinnedSkills` entry supplies exits 2 and names it, with nothing printed. `rootPinnedSkills`
+(`{repo, commit, name, license}` in `scripts/t3/antigravity-profiles.json`) is a skill whose `SKILL.md` sits at the top of
+a pinned repository, as `cook` does (`Leonxlnx/cook` at the reviewed sha in `marketplace/.claude-plugin/marketplace.json`).
+`--apply` of the Antigravity profile fetches that sha like any pin; the `SKILL.md` name must equal `name`. The Codex copy
+leaves out the checkout's `.git`.
 
 `gpt-prompting` covers developer-versus-user instructions, plan before edit, short structured output
 and a seven-point UI check (layout, hierarchy, spacing, contrast, responsive states, motion, fidelity)
@@ -103,8 +117,11 @@ bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/set
 bash scripts/codex/codex-profiles.sh --smoke
 ```
 
-Sign each new instance in to ChatGPT once in T3 (it has its own `auth.json`; copying one could log
-the other out). Add the printed `codex_design` and `codex_creative` to `.t3.instance_narrow` in
+Sign each new instance in to ChatGPT once, either in T3 (Settings, Providers, the instance) or with
+`CODEX_HOME=~/.t3/userdata/providers/codex/codex_<profile>/shadow codex login`. The login lands in the
+instance's shadow home as its own `auth.json`; copying one could log the other out, and nothing links the
+default Codex login in. An instance entry written before it carried a `shadowHomePath` is never edited:
+remove it from T3's settings and run `provider-instances.sh --apply` again. Add the printed `codex_design` and `codex_creative` to `.t3.instance_narrow` in
 `~/.himmel/config.json`.
 
 ## Doctor
