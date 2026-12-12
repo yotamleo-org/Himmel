@@ -50,9 +50,8 @@
 #      A stand-in that was not taken is audited JUDGE-GO-NOT-TAKEN with the
 #      verb's refusal line; the clear never passes --open-threads-ok.
 #   4b. The ledger records NO finding at that SHA with an EMPTY/missing verdict
-#      — including `sug`, which gate 4 never blocks on. `amend`
-#      records are applied first, same as gate 4. A cleared head must carry a
-#      decision for every finding, not just crit|imp.
+#      — `sug` too, unless code-located with no fixed or agreed crit|imp beside
+#      it. `amend` records are applied first, same as gate 4.
 #   4e. A lane=full marker needs, on a branch with `score` rows, a
 #      `preflight` row (/pr-check step 2.8) stamped before the first `score`
 #      row at a commit this branch added. The docs-audit lane and a branch whose
@@ -582,7 +581,7 @@ if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$br
     fi
 fi
 # shellcheck disable=SC2016  # $-refs below are JS inside a single-quoted node script, not shell
-verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
+verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
     FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" node -e '
   const fs = require("fs"), e = process.env;
   const lines = fs.existsSync(e.LEDGER)
@@ -934,6 +933,12 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   }
   for (const v of unadjByKey.values()) {
       if (v.verdict === undefined || v.verdict === null || v.verdict === "") {
+          if (String(v.severity).toLowerCase() === "sug") {
+              const sc = cp.spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check", "--branch", e.BRANCH,
+                  "--head", e.FULL_SHA, "--id", v.id, "--artifact", v.artifact, "--perspective", v.perspective],
+                  { env: Object.assign({}, e, { CR_LEDGER: e.LEDGER }), encoding: "utf8" });
+              if (sc.status === 3) continue;
+          }
           unadjudicated.push({ id: v.id, severity: v.severity, file: v.file, artifact: v.artifact, perspective: v.perspective });
       }
   }
@@ -1284,7 +1289,7 @@ gate_4c_promote() {
         fi
         if [ "$_needs_decision" -eq 1 ]; then
             echo "  For each row without a defer command, resolve the finding and record its actual verdict at its own head:" >&2
-            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> --reason "<evidence>"\n' "$branch" >&2
+            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> [--set reason_code=<code> when the verdict is disproved or deferred] --reason "<evidence>"\n' "$branch" >&2
         fi
         rm -f "$_promote_out"
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
@@ -1463,7 +1468,7 @@ if [ -n "$blocking" ]; then
     fi
     rm -f "$_difffile" "$_bffile"
     echo "  If a finding is genuinely out-of-diff / pre-existing / out-of-scope, DEFER it to a ticket instead of downgrading or disproving it:" >&2
-    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
+    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
     audit "REFUSED reason=blocking-findings branch=$branch sha=$tip findings=$blocking"
     exit 15
 fi
@@ -1493,8 +1498,9 @@ if [ "${unadjudicated_count:-0}" -gt 0 ]; then
     echo "  not the diff/off default shown there — omitting a non-default value targets" >&2
     echo "  the WRONG ledger key and leaves the marker wedged:" >&2
     echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=<agreed-or-disproved> --reason \"<one line>\"" >&2
+    echo "  A disproved verdict also needs --set reason_code=<scope-creep|by-design|pre-existing|wrong|duplicate>; the amend is refused without it." >&2
     echo "  For a suggestion that is real but out of scope here, defer it instead:" >&2
-    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --reason \"<why>\"" >&2
+    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --reason \"<why>\"" >&2
     audit "REFUSED reason=unadjudicated-findings branch=$branch sha=$tip count=$unadjudicated_count"
     exit 14
 fi

@@ -171,7 +171,7 @@ assert_eq "$(ledger_value reraised "$head_r4" round)" "4" "r4 finding persists i
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch reraised --head "$head_r4" \
-        --id "$id_r4" --set verdict=disproved --reason 'N117 premise disproved'
+        --id "$id_r4" --set verdict=disproved --set reason_code=wrong --reason 'N117 premise disproved'
 ) >/dev/null 2>"$tmp/r4-amend.err"
 assert_eq "$?" "0" "initial finding accepts a durable disproved disposition"
 
@@ -222,7 +222,7 @@ id_order3="$(finding_id_at disposition-order "$head_order3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch disposition-order --head "$head_order3" \
-        --id "$id_order3" --set verdict=disproved --reason 'initial ordering claim disproved'
+        --id "$id_order3" --set verdict=disproved --set reason_code=wrong --reason 'initial ordering claim disproved'
 ) >/dev/null 2>"$tmp/order3-amend.err"
 assert_eq "$?" "0" "ordering fixture accepts initial disproof"
 head_order4="$(advance_head order-r4)"
@@ -253,7 +253,7 @@ id_anchor3="$(finding_id_at amended-anchor "$head_anchor3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch amended-anchor --head "$head_anchor3" \
-        --id "$id_anchor3" --set verdict=disproved --reason 'old anchor disposition'
+        --id "$id_anchor3" --set verdict=disproved --set reason_code=wrong --reason 'old anchor disposition'
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch amended-anchor --head "$head_anchor3" \
         --id "$id_anchor3" --set file=scripts/cr/new-anchor.sh --reason 'correct the finding anchor'
 ) >/dev/null 2>"$tmp/anchor-amend.err"
@@ -275,7 +275,7 @@ assert_eq "$id_d7" "critic-a-1" "r7 deferred fixture produces the expected findi
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch deferred --head "$head_d7" \
-        --id "$id_d7" --set verdict=deferred --set deferred_to=ACME-9007 --set fu_class=hardening --set fu_why=no-check \
+        --id "$id_d7" --set verdict=deferred --set reason_code=polish --set deferred_to=ACME-9007 --set fu_class=hardening --set fu_why=no-check \
         --set class=new:reraise-fixture --set 'reason=Tracked outside this branch.' --reason 'defer the accepted follow-up'
 ) >/dev/null 2>"$tmp/d7-amend.err"
 assert_eq "$?" "0" "r7 finding accepts a tracked deferred disposition"
@@ -327,7 +327,7 @@ id_sc3="$(finding_id_at severity-ceiling "$head_sc3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch severity-ceiling --head "$head_sc3" \
-        --id "$id_sc3" --set verdict=disproved --reason 'Important claim disproved'
+        --id "$id_sc3" --set verdict=disproved --set reason_code=wrong --reason 'Important claim disproved'
 ) >/dev/null 2>"$tmp/sc3-amend.err"
 assert_eq "$?" "0" "severity ceiling fixture accepts Important disproof"
 head_sc4="$(advance_head severity-ceiling-r4)"
@@ -352,7 +352,7 @@ unknown_claim='Unknown severity claim [scripts/cr/severity.sh:70]'
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch severity-unknown --head "$head_su3" \
         --model critic-a --id severity-unknown-1 --severity mystery --file scripts/cr/severity.sh --line 70 \
-        --verdict disproved --round 3 --text "- [severity-unknown-1]: $unknown_claim"
+        --verdict disproved --reason-code wrong --round 3 --text "- [severity-unknown-1]: $unknown_claim"
 ) >/dev/null 2>"$tmp/severity-unknown-seed.err"
 assert_eq "$?" "0" "unknown severity fixture writes"
 advance_head severity-unknown-current >/dev/null
@@ -410,7 +410,7 @@ assert_eq "$id_oc_seed" "critic-a-1" "other-critic seed produces the expected id
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch other-critic --head "$head_oc_seed" \
-        --id "$id_oc_seed" --set verdict=disproved --reason 'critic-a claim disproved'
+        --id "$id_oc_seed" --set verdict=disproved --set reason_code=wrong --reason 'critic-a claim disproved'
 ) >/dev/null 2>&1
 advance_head oc-current >/dev/null
 set_registry critic-b
@@ -425,7 +425,7 @@ set_registry critic-a
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch controls --head "$head_control_seed" \
         --model critic-a --id control-1 --severity sug --file scripts/cr/cache.sh --line 70 \
-        --verdict disproved --artifact spec --perspective on --round 3 \
+        --verdict disproved --reason-code wrong --artifact spec --perspective on --round 3 \
         --text "- [control-1]: $deferred_claim"
 ) >/dev/null 2>"$tmp/control-seed.err"
 assert_eq "$?" "0" "control fixture writes a fingerprinted spec/perspective row"
@@ -441,7 +441,7 @@ set_registry critic-a
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch path-case --head "$head_case_seed" \
         --model critic-a --id case-1 --severity imp --file scripts/cr/Foo.js --line 10 \
-        --verdict disproved --round 3 --text '- [case-1]: Case-sensitive anchor claim [scripts/cr/Foo.js:10]'
+        --verdict disproved --reason-code wrong --round 3 --text '- [case-1]: Case-sensitive anchor claim [scripts/cr/Foo.js:10]'
 ) >/dev/null 2>"$tmp/path-case-seed.err"
 assert_eq "$?" "0" "path-case fixture writes the uppercase anchor"
 advance_head path-case-current >/dev/null
@@ -456,7 +456,7 @@ head_case_parity="$(advance_head path-case-parity-seed)"
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch path-case-parity --head "$head_case_parity" \
         --model critic-a --id case-parity-1 --severity imp --file ./scripts/cr/Foo.js --line 10 \
-        --verdict disproved --round 3 --text '- [case-parity-1]: Case-sensitive anchor claim [./scripts/cr/Foo.js:10]'
+        --verdict disproved --reason-code wrong --round 3 --text '- [case-parity-1]: Case-sensitive anchor claim [./scripts/cr/Foo.js:10]'
 ) >/dev/null 2>"$tmp/path-case-parity-seed.err"
 assert_eq "$?" "0" "same-case parity fixture writes through the standalone writer"
 advance_head path-case-parity-current >/dev/null
@@ -472,7 +472,7 @@ rekey_claim='Re-keyed finding remains fixed [scripts/cr/rekey.sh:10]'
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch rekey-map --head "$rekey_old" \
         --model critic-a --id rekey-1 --severity imp --file scripts/cr/rekey.sh --line 10 \
-        --verdict disproved --round 3 --text "- [rekey-1]: $rekey_claim"
+        --verdict disproved --reason-code wrong --round 3 --text "- [rekey-1]: $rekey_claim"
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch rekey-map --head "$rekey_old" \
         --id rekey-1 --set head="$rekey_new" --reason 'correct effective head'
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch rekey-map --head "$rekey_new" \
@@ -518,7 +518,7 @@ assert_eq "$(wc -l < "$compat" | tr -d ' ')" "1" "additive fields leave the find
     cd "$repo" || exit 1
     CR_LEDGER="$compat" bash "$LEDGER_APPEND" finding --branch ledger-compat --head "$head_lc" \
         --model critic-a --id critic-a-1 --severity imp --file scripts/cr/example.sh --line 117 \
-        --verdict disproved
+        --verdict disproved --reason-code wrong
 ) >/dev/null 2>"$tmp/compat-verdict.err"
 assert_eq "$?" "0" "textless verdict-only reappend remains compatible"
 compat_shape="$(LEDGER="$compat" node -e '
@@ -543,7 +543,7 @@ id_ar4="$(finding_id_at adjudication-round "$head_ar4")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch adjudication-round --head "$head_ar4" \
-        --id "$id_ar4" --set verdict=disproved --disposition-round 5 \
+        --id "$id_ar4" --set verdict=disproved --set reason_code=wrong --disposition-round 5 \
         --reason 'disproved in the r5 pass'
 ) >/dev/null 2>"$tmp/ar-amend.err"
 assert_eq "$?" "0" "amend accepts an explicit adjudication round"
@@ -575,7 +575,7 @@ id_ae3="$(finding_id_at adjudication-env "$head_ae3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" CR_REVIEW_ROUND=5 bash "$LEDGER_APPEND" amend --branch adjudication-env \
-        --head "$head_ae3" --id "$id_ae3" --set verdict=disproved --reason 'disproved during the r5 pass'
+        --head "$head_ae3" --id "$id_ae3" --set verdict=disproved --set reason_code=wrong --reason 'disproved during the r5 pass'
 ) >/dev/null 2>"$tmp/ae-amend.err"
 assert_eq "$?" "0" "amend accepts an ambient adjudication round"
 head_ae6="$(advance_head adjudication-env-r6)"
@@ -596,7 +596,7 @@ id_is3="$(finding_id_at inherited-severity "$head_is3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch inherited-severity --head "$head_is3" \
-        --id "$id_is3" --set verdict=disproved --reason 'Important claim disproved'
+        --id "$id_is3" --set verdict=disproved --set reason_code=wrong --reason 'Important claim disproved'
 ) >/dev/null 2>"$tmp/is3-amend.err"
 assert_eq "$?" "0" "inherited-severity fixture accepts the Important disproof"
 head_is4="$(advance_head inherited-severity-r4)"
@@ -630,7 +630,7 @@ us_head_other="3333333333333333333333333333333333333333"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch unrelated-severity --head "$head_us3" \
-        --id "$id_us3" --set verdict=disproved --reason 'Important claim disproved'
+        --id "$id_us3" --set verdict=disproved --set reason_code=wrong --reason 'Important claim disproved'
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch unrelated-severity --head "$us_head_other" \
         --model critic-a --id unrelated-1 --severity imp --file scripts/cr/inherit.sh --line 60 \
         --verdict '' --round 3 --text "- [unrelated-1]: $us_claim"
@@ -665,7 +665,7 @@ assert_fingerprint "$fp_cc3" "code-case seed persists a versioned fingerprint"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch code-case --head "$head_cc3" \
-        --id "$id_cc3" --set verdict=disproved --reason 'the Foo handler claim is disproved'
+        --id "$id_cc3" --set verdict=disproved --set reason_code=wrong --reason 'the Foo handler claim is disproved'
 ) >/dev/null 2>"$tmp/cc3-amend.err"
 assert_eq "$?" "0" "code-case fixture accepts the disproof"
 
@@ -701,7 +701,7 @@ id_bi3="$(finding_id_at bare-identifier-case "$head_bi3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch bare-identifier-case --head "$head_bi3" \
-        --id "$id_bi3" --set verdict=disproved --reason 'the identifier claim is disproved'
+        --id "$id_bi3" --set verdict=disproved --set reason_code=wrong --reason 'the identifier claim is disproved'
 ) >/dev/null 2>"$tmp/bi3-amend.err"
 assert_eq "$?" "0" "bare-identifier fixture accepts the disproof"
 advance_head bare-identifier-r4 >/dev/null
@@ -728,7 +728,7 @@ id_ds3="$(finding_id_at dotted-sentence-end "$head_ds3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch dotted-sentence-end --head "$head_ds3" \
-        --id "$id_ds3" --set verdict=disproved --reason 'the LOGLEVEL claim is disproved'
+        --id "$id_ds3" --set verdict=disproved --set reason_code=wrong --reason 'the LOGLEVEL claim is disproved'
 ) >/dev/null 2>"$tmp/ds3-amend.err"
 assert_eq "$?" "0" "dotted-sentence fixture accepts the disproof"
 advance_head dotted-sentence-r4 >/dev/null
@@ -754,7 +754,7 @@ id_ei3="$(finding_id_at expression-identifier-case "$head_ei3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch expression-identifier-case --head "$head_ei3" \
-        --id "$id_ei3" --set verdict=disproved --reason 'the LOGLEVEL(value) claim is disproved'
+        --id "$id_ei3" --set verdict=disproved --set reason_code=wrong --reason 'the LOGLEVEL(value) claim is disproved'
 ) >/dev/null 2>"$tmp/ei3-amend.err"
 assert_eq "$?" "0" "expression-identifier fixture accepts the disproof"
 advance_head expression-identifier-r4 >/dev/null
@@ -780,7 +780,7 @@ id_bc3="$(finding_id_at bracket-comma-identifier-case "$head_bc3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch bracket-comma-identifier-case --head "$head_bc3" \
-        --id "$id_bc3" --set verdict=disproved --reason 'the fooBar/other_Thing claim is disproved'
+        --id "$id_bc3" --set verdict=disproved --set reason_code=wrong --reason 'the fooBar/other_Thing claim is disproved'
 ) >/dev/null 2>"$tmp/bc3-amend.err"
 assert_eq "$?" "0" "bracket-comma fixture accepts the disproof"
 advance_head bracket-comma-r4 >/dev/null
@@ -805,7 +805,7 @@ id_pc3="$(finding_id_at prose-caps-still-fold "$head_pc3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch prose-caps-still-fold --head "$head_pc3" \
-        --id "$id_pc3" --set verdict=disproved --reason 'the CACHE claim is disproved'
+        --id "$id_pc3" --set verdict=disproved --set reason_code=wrong --reason 'the CACHE claim is disproved'
 ) >/dev/null 2>"$tmp/pc3-amend.err"
 assert_eq "$?" "0" "prose-caps fixture accepts the disproof"
 advance_head prose-caps-r4 >/dev/null
@@ -823,7 +823,7 @@ id_up3="$(finding_id_at unicode-prose-still-folds "$head_up3")"
 (
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --branch unicode-prose-still-folds --head "$head_up3" \
-        --id "$id_up3" --set verdict=disproved --reason 'the Echec claim is disproved'
+        --id "$id_up3" --set verdict=disproved --set reason_code=wrong --reason 'the Echec claim is disproved'
 ) >/dev/null 2>"$tmp/up3-amend.err"
 assert_eq "$?" "0" "unicode-prose fixture accepts the disproof"
 advance_head unicode-prose-r4 >/dev/null
@@ -838,7 +838,7 @@ head_ccp="$(advance_head code-case-parity-seed)"
     cd "$repo" || exit 1
     CR_LEDGER="$ledger" bash "$LEDGER_APPEND" finding --branch code-case-parity --head "$head_ccp" \
         --model critic-a --id code-case-parity-1 --severity imp --file scripts/cr/case.sh --line 10 \
-        --verdict disproved --round 3 \
+        --verdict disproved --reason-code wrong --round 3 \
         --text '- [code-case-parity-1]: Check the `Foo` handler in fooBar [scripts/cr/case.sh:10]'
 ) >/dev/null 2>"$tmp/code-case-parity-seed.err"
 assert_eq "$?" "0" "code-case parity fixture writes through the standalone writer"

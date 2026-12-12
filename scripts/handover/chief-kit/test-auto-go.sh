@@ -471,7 +471,7 @@ reset
 LA="$HERE/../../cr/ledger-append.sh"
 FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
 dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch b --head "$FHEAD" --model gpt-6.1-sol --id census-reset-1 \
-    --severity imp --file scripts/x.sh --line 23 --verdict deferred \
+    --severity imp --file scripts/x.sh --line 23 --verdict deferred --reason-code pre-existing \
     --reason "Pre-existing defect outside the approved scope; a follow-up is linked but not dispositioned" \
     --deferred-to "$KP"-6352 --fu-class hardening --fu-why no-check --text "an Important finding the worker deferred itself" 2>&1) \
     || { echo "FAIL: fixture finding was not written: $dout" >&2; exit 1; }
