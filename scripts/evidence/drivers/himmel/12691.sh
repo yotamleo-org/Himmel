@@ -42,7 +42,8 @@ for entry in judge launcher; do
     rm -f "$w/claude-calls"
     out="$($entry "$retired")"
     rc=$?
-    printf '%s\n' "${out//"$w"/<scratch>}" | head -n 3 | cut -c1-240
+    refusal="$(printf '%s\n' "$out" | grep -m1 'refusing --model' | cut -c1-240)"
+    echo "   refusal line: ${refusal:-none}"
     echo "   exit code: $rc"
     if [ -e "$w/claude-calls" ]; then calls=yes; else calls=no; fi
     echo "   the Anthropic client was called: $calls"
