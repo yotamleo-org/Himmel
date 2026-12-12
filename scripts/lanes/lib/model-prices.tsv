@@ -39,6 +39,9 @@
 #   caching has no write charge, so both write columns hold the input rate. Gemini 3.1 Pro is tiered: the first row
 #   (7th column 200000) prices a prompt of 200K tokens or fewer, the second a larger one. The flash-lite row precedes
 #   gemini-3.5-flash so the longer prefix wins.
+# gpt-6.3-astra: the operator request of 2026-12-11 that added the model. Input 8, cached input 0.40 and output 40 come from that
+#   request; the cache write columns 10/20 are carried from gpt-6.2-astra and are unconfirmed for 6.3. The long-context rates
+#   above 272K stay out of the table for the reason given for gpt-6.1-sol.
 # The Antigravity gemini-pro-orchestrator* ids are planner and executor pairs with no published per-token price, so
 #   they have no row and stay UNPRICED.
 # grok-4.7, grok-4.6, grok-4.5: vendor price, the xAI pricing page https://docs.x.ai/docs/models. Long context starts
@@ -70,6 +73,7 @@ claude-haiku-5-5	0.50	2.50	0.05	0.625	1
 claude-haiku-4-5	1	5	0.10	1.25	2
 gpt-6.1-sol	2	10	0.10	2.50	5
 gpt-6.2-sol	2	10	0.10	2.50	5
+gpt-6.3-astra	8	40	0.40	10	20
 gpt-6.2-astra	8	40	0.40	10	20
 gpt-6.1-terra	1	5	0.05	1.25	2.50
 gpt-6-sol	2	10	0.20	2.50	5
