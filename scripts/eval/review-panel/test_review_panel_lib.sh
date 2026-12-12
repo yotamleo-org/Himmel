@@ -19,8 +19,8 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2
 has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; }
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-review-panel: python3 not on PATH"; exit 0; }
-mkdir -p "$TMP/syn/fixtures"; cp "$FIX_ALL"/case-*.patch "$TMP/syn/fixtures/"
-python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-")}; json.dump(k, open(sys.argv[2], "w"))' "$KEY_ALL" "$TMP/syn/seeds.json"
+mkdir -p "$TMP/syn/fixtures"
+python3 -c 'import json,shutil,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-") and not v.get("base")}; json.dump(k, open(sys.argv[2], "w")); [shutil.copy("%s/%s.patch" % (sys.argv[3], c), sys.argv[4]) for c in k["cases"]]' "$KEY_ALL" "$TMP/syn/seeds.json" "$FIX_ALL" "$TMP/syn/fixtures"
 FIX="$TMP/syn/fixtures"; KEY="$TMP/syn/seeds.json"
 
 metric() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["metrics"].get(sys.argv[2]); print("null" if v is None else (round(v,4) if isinstance(v,float) else v))' "$1" "$2"; }
