@@ -8,11 +8,12 @@ An openrouter or deepseek worker (`headed-arm-worker.sh --lane`) runs under
 `~/.claude-openrouter` or `~/.claude-deepseek`, which keeps it out of the session registry `ListAgents`
 reads on both ends, so `SendMessage` reaches it in neither direction, even
 though its socket is alive. The file inbox (`inbox-send.sh`) replaces it either
-way, and a worker with `HIMMEL_BUS_NAME` set also sends `JUDGE-REQUEST` over
-himmel-bus ([`judge-request.md`](../worker-sections/judge-request.md)): chief → worker is `inbox-send.sh <worker-session>
+way: chief → worker is `inbox-send.sh <worker-session>
 --file <path>`, delivered as `PostToolUse`/`SessionStart` additionalContext on
 the worker's next tool call; worker → chief is the same script addressed to the
-chief's own session name. `AskUserQuestion` reaches nobody on a file-inbox worker
+chief's own session name. A worker with `HIMMEL_BUS_NAME` set also sends
+`JUDGE-REQUEST` over himmel-bus
+([`judge-request.md`](../worker-sections/judge-request.md)). `AskUserQuestion` reaches nobody on a file-inbox worker
 while the operator is away; every such brief must say so and give the worker
 the chief's exact session name.
 
