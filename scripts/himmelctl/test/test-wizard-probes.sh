@@ -1461,6 +1461,7 @@ echo "$outDepA" | jq -e '.actual == "absent"' >/dev/null || fail "dep single-cmd
 echo "ok: dep single-cmd (rtk) present/absent"
 
 sched_name="at"
+[ "$(uname -s)" = "Darwin" ] && sched_name="crontab"
 
 dep_sched_present="$work/dep-sched-present-bin"; mkdir -p "$dep_sched_present"
 pathSchedPresent=$(build_path "$dep_sched_present" bash git jq -- "$sched_name")
@@ -1491,6 +1492,33 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 echo "$outSchedA" | jq -e '.actual == "absent"' >/dev/null \
   || fail "dep platform-branch (scheduler-backend, $sched_name) absent: (got: $outSchedA)"
 echo "ok: dep platform-branch (scheduler-backend) picks '$sched_name' on this platform, present/absent"
+
+dep_mac_cron="$work/dep-mac-cron-bin"; mkdir -p "$dep_mac_cron"
+pathMacCron=$(build_path "$dep_mac_cron" bash git jq -- at crontab)
+printf '#!/usr/bin/env bash\nexit 0\n' > "$dep_mac_cron/crontab"; chmod +x "$dep_mac_cron/crontab"
+outMacCron=$(PATH="$pathMacCron" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'scheduler-backend');
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env, platform: 'darwin' };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+echo "$outMacCron" | jq -e '.actual == "present"' >/dev/null \
+  || fail "scheduler-backend on darwin with crontab only: want present (got: $outMacCron)"
+
+dep_mac_at="$work/dep-mac-at-bin"; mkdir -p "$dep_mac_at"
+pathMacAt=$(build_path "$dep_mac_at" bash git jq -- at crontab)
+printf '#!/usr/bin/env bash\nexit 0\n' > "$dep_mac_at/at"; chmod +x "$dep_mac_at/at"
+outMacAt=$(PATH="$pathMacAt" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'scheduler-backend');
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env, platform: 'darwin' };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+echo "$outMacAt" | jq -e '.actual == "absent"' >/dev/null \
+  || fail "scheduler-backend on darwin with at but no crontab: want absent (got: $outMacAt)"
+echo "ok: scheduler-backend on darwin probes crontab, not at"
 
 gp_present_stub="$work/gp-present-bin"; mkdir -p "$gp_present_stub"
 pathGPpresent=$(build_path "$gp_present_stub" bash git jq -- graphify)

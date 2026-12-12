@@ -54,6 +54,7 @@ set -u
 
 REPO="$(CDPATH='' builtin cd -- "$(builtin command -p dirname "${BASH_SOURCE[0]}")/../.." && builtin pwd -P)"
 CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
+case "$CLAUDE_BIN" in /*) ;; */*) CLAUDE_BIN="$PWD/$CLAUDE_BIN" ;; esac
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "claude-api: cannot load scripts/lib/llm-backend.sh -- refusing" >&2; exit 2; }
 
@@ -70,6 +71,7 @@ fi
 
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
 CHAIN_ON=0 CHAIN_ACCTS="" CHAIN_SUB=0 CHAIN_SUB_ONLY=0
+SCRATCH_CWD="" CALL_DIR=. STUB_WATCH=()
 STATION_CHAIN=0 STATION_STRICT_REJECTION=0 STATION_CHAIN_REJECTED=0
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
 case "$KIND_SAFE" in ""|*[!A-Za-z0-9._-]*) KIND_SAFE=other ;; esac
@@ -94,8 +96,28 @@ release_slot() {
   done
   return 0
 }
+call_dir_prepare() {
+  local top p
+  if [ -z "$ALLOWED_TOOLS" ]; then
+    [ -n "$SCRATCH_CWD" ] || SCRATCH_CWD="$(mktemp -d -t claude-api-cwd.XXXXXX)" || { SCRATCH_CWD=""; return 1; } # prim-ok: the EXIT trap removes it, one prefix names the owner
+    CALL_DIR="$SCRATCH_CWD"
+  fi
+  top="$(git -C "$CALL_DIR" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  for p in "$top/package.json" "$CALL_DIR/package.json"; do
+    [ -e "$p" ] || [ -L "$p" ] || STUB_WATCH+=("$p")
+  done
+}
+sweep_scrub_stubs() {
+  local p
+  for p in ${STUB_WATCH[@]+"${STUB_WATCH[@]}"}; do
+    git -C "${p%/*}" ls-files --error-unmatch -- package.json >/dev/null 2>&1
+    [ "$?" = 1 ] && [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] && rm -f -- "$p"
+  done
+}
 # shellcheck disable=SC2329  # invoked by EXIT
 api_runtime_exit() {
+  sweep_scrub_stubs
+  [ -z "$SCRATCH_CWD" ] || rm -rf -- "$SCRATCH_CWD"
   rm -f "$OUT" "$FB_OUT" "$PROMPT_FILE" ${OUT:+"$OUT.timeout"}
   if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
     if [ "${_API_CALL_REAPED:-0}" = 1 ]; then
@@ -261,6 +283,7 @@ run_fallback() {
       fi
       KEY=""
       export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
+      cd "$CALL_DIR" || exit 2
       exec "$CLAUDE_BIN" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
         "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} >"$FB_OUT"
     else
@@ -268,15 +291,17 @@ run_fallback() {
       exit 2
     fi
   }
+  call_dir_prepare || { echo "claude-api: fallback: no scratch directory" >&2; return 1; }
   local unread_prompt_copy_fd=6 unread_caller_stdin_fd=0
   if [ -n "$PROMPT_FILE" ]; then fallback_child <&"$unread_prompt_copy_fd" 3<&- 6<&- &
   elif [ "$class" = refused ]; then fallback_child <&"$unread_caller_stdin_fd" 3<&- 6<&- &
   else fallback_child </dev/null 3<&- 6<&- & fi
   fb_pid=$!
-  trap 'kill -TERM "$fb_pid" 2>/dev/null; wait "$fb_pid" 2>/dev/null; record_fallback "$class" "$api_rc" 143; exit 143' TERM INT HUP
+  trap 'kill -TERM "$fb_pid" 2>/dev/null; wait "$fb_pid" 2>/dev/null; sweep_scrub_stubs; record_fallback "$class" "$api_rc" 143; exit 143' TERM INT HUP
   wait "$fb_pid"
   fb_rc=$?
   trap '' TERM INT HUP
+  sweep_scrub_stubs
   record_fallback "$class" "$api_rc" "$fb_rc"
   cat "$FB_OUT"
   exit "$fb_rc"
@@ -370,6 +395,7 @@ while [ "$#" -gt 0 ] && [ -z "$PARSE_ERR" ]; do
               ARGS+=(--effort "$val") ;;
     --append-system-prompt-file)
               { [[ "$val" != -* ]] && [ -f "$val" ] && [ -r "$val" ]; } || { PARSE_ERR="--append-system-prompt-file needs a readable regular file not starting with a dash"; continue; }
+              [[ "$val" == /* ]] || val="$PWD/$val"
               ARGS+=(--append-system-prompt-file "$val") ;;
   esac
 done
@@ -621,6 +647,7 @@ for v in $(compgen -e); do
 done
 
 OUT="$(mktemp "${TMPDIR:-/tmp}/claude-api-out.XXXXXX")" || refuse "no scratch file"
+call_dir_prepare || refuse "no scratch directory"
 
 CALL_TIMEOUT_S="${HIMMEL_API_CALL_TIMEOUT_S:-3600}"
 [[ "$CALL_TIMEOUT_S" =~ ^[1-9][0-9]{0,8}$ ]] || CALL_TIMEOUT_S=3600
@@ -698,12 +725,13 @@ on_signal() {
   trap '' TERM INT HUP
   [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2>/dev/null
   if stop_call; then _API_CALL_REAPED=1; fi
+  sweep_scrub_stubs
   settle_dead; exit 143
 }
 trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
-ANTHROPIC_API_KEY="$KEY" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u ANTHROPIC_FEDERATION_RULE_ID \
+( cd "$CALL_DIR" && ANTHROPIC_API_KEY="$KEY" exec env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u ANTHROPIC_FEDERATION_RULE_ID \
   -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE \
   -u ANTHROPIC_ORGANIZATION_ID -u ANTHROPIC_AUTH_TOKEN -u HIMMEL_API_LANE -u HIMMEL_API_KEY_ID \
   "${LLM_API_ORG_KEY_UNSET[@]}" -u HIMMEL_DOTENV_FILE -u HIMMEL_API_SNAPSHOT_OPTIONAL \
@@ -713,7 +741,7 @@ ANTHROPIC_API_KEY="$KEY" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u 
   ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
   "$CLAUDE_BIN" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
-  "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} >"$OUT" <&3 3<&- 6<&- &
+  "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
 ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
   sleep "$CALL_TIMEOUT_S" & wait $!; : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
@@ -723,6 +751,7 @@ RC=$?
 _API_CALL_REAPED=1
 kill "$WATCHDOG_PID" 2>/dev/null
 trap 'STOPPED=1' TERM INT HUP
+sweep_scrub_stubs
 
 COST="$(immune node "$REPO/scripts/api-lane/outcome.mjs" "$OUT")"
 if [ "$RC" -eq 0 ] && [ -n "$COST" ]; then
