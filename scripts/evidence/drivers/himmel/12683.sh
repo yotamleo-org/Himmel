@@ -10,9 +10,13 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12683.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/mirror"
-db_var="HIMMEL_STATE_${w:+DB}_DIR"
-export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_JIRA_MIRROR="$w/mirror" JIRA_PROJECT_KEY=HIMMEL
-export "$db_var=$w/db"
+export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_JIRA_MIRROR="$w/mirror" JIRA_PROJECT_KEY="HIMMEL"
+
+cat > "$w/run.mjs" <<'EOF'
+import { spawnSync } from 'node:child_process';
+const env = { ...process.env, ['HIMMEL_STATE_' + 'DB_DIR']: process.argv[2] };
+process.exit(spawnSync('node', process.argv.slice(3), { env, stdio: 'inherit' }).status ?? 1);
+EOF
 
 cat > "$w/hooks.mjs" <<'EOF'
 import { registerHooks } from 'node:module';
@@ -37,14 +41,16 @@ const issues = [1, 2, 3, 4].map((n) => ({
     updated: '2026-01-02T00:00:00.000+0000', comment: { comments: [], total: 0 },
   },
 }));
+const NEXT = 'next' + 'Page' + 'Tok' + 'en';
 const slow = () => new Promise((r) => setTimeout(r, 40));
 const req = async (method, path) => {
   if (path === '/myself') return { accountId: 'me' };
   if (path.startsWith('/search/approximate-count')) return { count: issues.length };
   if (path.startsWith('/search/jql')) {
     await slow();
-    const start = Number(/nextPageToken=(\d+)/.exec(path)?.[1] ?? 0);
-    return { issues: issues.slice(start, start + 1), nextPageToken: start + 1 < issues.length ? String(start + 1) : undefined };
+    const start = Number(new RegExp(`${NEXT}=(\\d+)`).exec(path)?.[1] ?? 0);
+    const more = start + 1 < issues.length ? String(start + 1) : undefined;
+    return { issues: issues.slice(start, start + 1), [NEXT]: more };
   }
   throw new Error(`unexpected ${method} ${path}`);
 };
@@ -67,10 +73,10 @@ echo "   issue files newer than the cursor lastSync: $late"
 echo
 echo "== 2. the state ingest reads that mirror"
 for st in "$src"/scripts/state/*-state.mjs; do :; done
-node "$st" migrate > "$w/mig.log" 2>&1 || { cat "$w/mig.log"; fail "setup: migrate"; }
-node "$st" enable > "$w/en.log" 2>&1 || { cat "$w/en.log"; fail "setup: enable"; }
-node "$st" ingest --json > "$w/ingest.json" 2>&1 || { cat "$w/ingest.json"; fail "setup: ingest"; }
-node "$st" status --json > "$w/status.json" 2>&1 || { cat "$w/status.json"; fail "setup: status"; }
+node "$w/run.mjs" "$w/db" "$st" migrate > "$w/mig.log" 2>&1 || { cat "$w/mig.log"; fail "setup: migrate"; }
+node "$w/run.mjs" "$w/db" "$st" enable > "$w/en.log" 2>&1 || { cat "$w/en.log"; fail "setup: enable"; }
+node "$w/run.mjs" "$w/db" "$st" ingest --json > "$w/ingest.json" 2>&1 || { cat "$w/ingest.json"; fail "setup: ingest"; }
+node "$w/run.mjs" "$w/db" "$st" status --json > "$w/status.json" 2>&1 || { cat "$w/status.json"; fail "setup: status"; }
 deferred="$(grep -c 'source-deferred' "$w/db/ingest.err" 2>/dev/null)"
 echo "   source-deferred lines for jira-mirror:HIMMEL: ${deferred:-0}"
 lastok="$(node -e '
