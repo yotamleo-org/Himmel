@@ -125,8 +125,9 @@ phase_lowspace() {
 
 phase_doctor() {
     say "test setup on this clone: live filler, freed pages, and no automatic shrinking so T3 recommends compaction"
-    sqlite3 "$D" "CREATE TABLE himmel_filler(b); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<700) INSERT INTO himmel_filler SELECT randomblob(1048576) FROM c; DELETE FROM himmel_filler WHERE rowid <= 100;"
+    sqlite3 "$D" "CREATE TABLE himmel_filler(b); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<700) INSERT INTO himmel_filler SELECT randomblob(1048576) FROM c;"
     fragment
+    sqlite3 "$D" "DELETE FROM himmel_filler WHERE rowid <= 100;"
     say "doctor --dry-run then --fix, and T3 started while doctor holds the lock"
     printf 'y\n' | vacuum >"$HOME/vacuum.log" 2>&1 &
     local job=$! pid="" locked="" rc=0
