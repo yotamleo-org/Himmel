@@ -143,7 +143,11 @@ g_item4() {
         [ "$protected" -lt 0 ] || break
         note "item4 attempt $try: the protected chief was gone before it was read"
     done
-    g_chief 0
+    for try in 1 2 3; do
+        g_chief 0
+        [ "$CHIEF_SWAP" -lt 0 ] || break
+        note "item4 attempt $try: the unprotected chief was gone before it was read"
+    done
     note "item4 chief swap: protected=$protected unprotected=$CHIEF_SWAP (bytes)"
     if [ "$protected" -ge 0 ] && [ "$protected" -lt 20971520 ]; then ok "item4 the protected chief keeps its pages"; else bad "item4 protected chief swapped $protected"; fi
     if [ "$CHIEF_SWAP" -gt "$protected" ] && [ "$CHIEF_SWAP" -gt 52428800 ]; then ok "item4 control: the unprotected chief swaps"; else bad "item4 control did not swap ($CHIEF_SWAP), the pressure is vacuous"; fi
@@ -156,7 +160,7 @@ g_chief() {
     systemd-run --user --quiet --scope --slice=himmel-vmtest.slice --unit=himmel-vmtest-chief -p "MemoryLow=$low" -- python3 -c "$hold" 400 40 &
     local a=$!
     sleep 8
-    systemd-run --user --quiet --scope --slice=himmel-vmtest.slice --unit=himmel-vmtest-hog -- python3 -c "$hold" 450 15 &
+    systemd-run --user --quiet --scope --slice=himmel-vmtest.slice --unit=himmel-vmtest-hog -- python3 -c "$hold" 330 15 &
     local b=$!
     sleep 10
     cg="$(g_prop himmel-vmtest-chief.scope ControlGroup)"
