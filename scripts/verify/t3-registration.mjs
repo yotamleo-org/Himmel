@@ -146,7 +146,7 @@ function stageRepo(args, scratch) {
 
 function repoJson(repo, file) {
   const full = path.join(repo, file);
-  if (fs.realpathSync(full) !== path.join(fs.realpathSync(repo), file)) fail('BAD_HEAD', `${file} is a link`);
+  if (!fs.existsSync(full) || fs.realpathSync(full) !== path.join(fs.realpathSync(repo), file)) fail('BAD_HEAD', `${file} is a link or missing`);
   return readJson(full);
 }
 
@@ -560,7 +560,8 @@ async function session(ctx, { first, want }) {
     }
     if (!first) {
       await sleep(SETTLE_MS);
-      data = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
+      const settled = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
+      if (!data.providers.some((p) => p.providerInstanceId.startsWith('codex_creative'))) data = settled;
     }
     mark('capabilities_ms');
     const { token } = auth;

@@ -80,18 +80,26 @@ if (args.includes('--help')) {
     constraints: ['stub'], canRunChildTask: false, models: [],
   }));
   let revoked = false;
+  let replies = 0;
   const server = http.createServer((req, res) => {
     const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       if (req.url === '/mcp') {
+        if (req.method === 'POST' && !(req.headers.accept || '').includes('text/event-stream')) return send(406, {});
         const auth = req.headers.authorization;
         if (!(auth === 'Bearer mcp' && (!revoked || mode === 'norevoke')) && !(mode === 'ownerok' && auth === 'Bearer owner')) return send(401, {});
         if (mode === 'malformed') return send(200, 'not json');
         if (mode === 'toolerror') return send(200, { isError: true, content: [] });
         if (late && Date.now() - bornAt > 1000 && !providers.some((p) => p.providerInstanceId === 'codex_creative')) {
           providers.push({ providerInstanceId: 'codex_creative', driverKind: 'codex', constraints: [], canRunChildTask: false, models: [] });
+        }
+        replies += 1;
+        if (mode === 'early' && !ids.includes('codex_creative')) {
+          const at = providers.findIndex((p) => p.providerInstanceId === 'codex_creative');
+          if (at >= 0) providers.splice(at, 1);
+          if (replies === 1) providers.push({ providerInstanceId: 'codex_creative', driverKind: 'codex', constraints: [], canRunChildTask: false, models: [] });
         }
         const data = { providers, inheritedProviderInstanceId: mode === 'inherited' ? 'codex_design' : null };
         return send(200, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
@@ -158,6 +166,7 @@ assert_clean positive
 probe missing;     check "missing instance" 1 "FAIL MISSING_INSTANCE"
 probe sticky;      check "instance surviving removal on restart" 1 "FAIL CONTROL_PASSED"
 probe late;        check "late registration after removal" 1 "FAIL CONTROL_PASSED"
+probe early;       check "removed instance gone after the settle" 1 "FAIL CONTROL_PASSED"
 probe fallback;    check "fallback after removal" 1 "FAIL SUBSTITUTION"
 probe duplicate;   check "duplicate instance" 1 "FAIL DUPLICATE_INSTANCE"
 probe relay;       check "relay substitution" 1 "FAIL SUBSTITUTION"
@@ -224,7 +233,7 @@ rm "$ROOT/repo/scripts/t3/antigravity-profiles.json"
 ln -s "$ROOT/nowhere" "$ROOT/repo/scripts/t3/antigravity-profiles.json"
 git -C "$ROOT/repo" add -A
 git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qm dangling --no-verify
-probe ok; check "dangling registry link" 1 "t3-registration: FAIL"
+probe ok; check "dangling registry link" 1 "FAIL BAD_HEAD"
 git -C "$ROOT/repo" reset -q --hard HEAD~4
 assert_clean refusals
 
