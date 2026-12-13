@@ -25,6 +25,9 @@ WORKER-FAILURES ROW (v 1) -- closed-list categories, plus on a denied row one re
               or null when none was recorded; older rows lack the key
   meta        optional, refreshed rows only: {digest_id, refreshed_at} -- the generation that wrote the row and when
               the refresh ran; ts stays the original record time
+  cause       optional, "cgroup-oom": the cgroup-events ledger ($HIMMEL_CGROUP_EVENTS_LEDGER, else
+              ~/.himmel/cgroup-events.jsonl) holds a cgroup-oom row of the same ticket within a minute of the
+              failure's first_ts..last_ts
 Unknown keys are refused, but refusal_line is free text: it is redacted for secrets only and can still echo
 command or path text. It stays on this host (the ledger, the marker and the leg-digest state file are never sent);
 the egress guard is the failure router's named-field pick and its check_body alphabet check, which never take it.
@@ -66,7 +69,7 @@ session's digest had read; the marker keeps it as covered_ts). Only an ok run mo
 roots writes nothing, the status file included.
 
 PAIRED SNAPSHOT. Every eval-runs row carries meta.digest_id (a hash of the measurement: the digest's counts,
-classes, meaning versions and stamped attribution; never a write time or the recorder's checkout) and
+classes, meaning versions, stamped attribution and derived causes; never a write time or the recorder's checkout) and
 meta.tool_failures (the session's failure rows without refusal text). Tool health reads that pair, so the
 failures it shows always belong to the eval row it counts; a row without the field falls back to the ledger.
 
@@ -140,6 +143,8 @@ DIGEST_ERRORS = ("timeout", "crash", "no-journal", "bad-json", "too-big")
 UTC_TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 DIGEST_ID = re.compile(r"^[0-9a-f]{32}$")
 REFRESH_STOP_ENV = "HIMMEL_LEDGER_REFRESH_STOP_AFTER"
+CGROUP_EVENTS_ENV = "HIMMEL_CGROUP_EVENTS_LEDGER"
+CGROUP_SLACK_MS = 60000
 
 
 
@@ -164,7 +169,7 @@ def validate(row):
     """List of problems; empty = a valid v1 worker-failures row."""
     if not isinstance(row, dict):
         return ["row is not an object"]
-    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta"})
+    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause"})
     p = ["unknown key %s" % k for k in extra] + ["missing %s" % k for k in KEYS if k not in row]
     if p:
         return p
@@ -216,6 +221,8 @@ def validate(row):
         p.append("tool_call_ids must be at most five ids")
     if "final_red" in row and (row["failure"] != "suite" or not isinstance(row["final_red"], bool)):
         p.append("final_red is a boolean on suite rows only")
+    if "cause" in row and row["cause"] != "cgroup-oom":
+        p.append("cause is cgroup-oom when present")
     if "refusal_line" in row:
         line = row["refusal_line"]
         if row["failure"] != "denied" or not (line is None or _line_ok(line)):
@@ -499,6 +506,29 @@ def record_lane(who):
     return next(iter(seen)) if len(seen) == 1 else None
 
 
+def cgroup_oom_ms(ticket):
+    if not ticket:
+        return []
+    path = os.environ.get(CGROUP_EVENTS_ENV) or os.path.expanduser("~/.himmel/cgroup-events.jsonl")
+    times = []
+    try:
+        fh = open(path, encoding="utf-8", errors="replace")
+    except OSError as err:
+        if not isinstance(err, FileNotFoundError):
+            print("worker-ledger: cgroup-events unreadable, no cause recorded: %s" % err.strerror, file=sys.stderr)
+        return times
+    with fh:
+        for line in fh:
+            try:
+                r = json.loads(line)
+                if r["cause"] == "cgroup-oom" and r["ticket"] == ticket:
+                    ts = datetime.strptime(r["ts"], "%Y-%m-%dT%H:%M:%SZ")
+                    times.append(int(ts.replace(tzinfo=timezone.utc).timestamp() * 1000))
+            except (ValueError, TypeError, KeyError):
+                continue
+    return times
+
+
 def build_rows(digest, who):
     """(worker-failures rows, eval-runs row) for one digest; raises ValueError."""
     session = digest.get("session")
@@ -510,6 +540,7 @@ def build_rows(digest, who):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     host = socket.gethostname()
     frows = []
+    ooms = cgroup_oom_ms(who["ticket"])
     for f in digest.get("failures") or []:
         r = {"v": 1, "ts": now, "host": host, "source": SOURCE, "kind": "leg-failure", "session": session,
              "leg": who["leg"], "console": who["console"], "ticket": who["ticket"], "pr": who["pr"],
@@ -521,6 +552,9 @@ def build_rows(digest, who):
             r["final_red"] = f["final_red"]
         if "refusal_line" in f:
             r["refusal_line"] = f["refusal_line"]
+        first, last = r["first_ts"], r["last_ts"]
+        if _int(first, 0) and _int(last, 0) and any(first - CGROUP_SLACK_MS <= t <= last + CGROUP_SLACK_MS for t in ooms):
+            r["cause"] = "cgroup-oom"
         problems = validate(r)
         if problems:
             raise ValueError("worker-failures row %s: %s" % (f.get("class"), "; ".join(problems)))
@@ -549,7 +583,7 @@ def build_rows(digest, who):
         stamp = {"lane": lane, **({"profile": profile} if profile else {}), **({"launch_gap": gap} if gap else {})}
         meta["tool_health"] = [dict(r, **stamp) for r in health if isinstance(r, dict)]
         meta["started_ts"] = digest.get("started_ts")
-    meta["digest_id"] = digest_id(digest, lane, meta)
+    meta["digest_id"] = digest_id(digest, lane, meta, [[r["agent"]["id"], r["class"], r["cause"]] for r in frows if "cause" in r])
     meta["tool_failures"] = [{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
                                                 "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r} for r in frows]
     m = _metrics(digest)
@@ -563,13 +597,15 @@ def build_rows(digest, who):
     return frows, erow
 
 
-def digest_id(digest, lane, meta):
-    """The measurement's identity: counts, classes, meaning versions and stamped attribution. No write or
-    refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
+def digest_id(digest, lane, meta, causes):
+    """The measurement's identity: counts, classes, meaning versions, stamped attribution and derived failure
+    causes. No write or refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
     keep = ("digest_v", "mapper_v", "trajectory_v", "session", "status", "model", "metrics", "failures", "by_design")
     content = {k: digest.get(k) for k in keep}
     content["tool_health"] = meta.get("tool_health")
     content["attribution"] = {"lane": lane, "profile": meta.get("profile"), "launch_gap": meta.get("launch_gap")}
+    if causes:
+        content["causes"] = causes
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 

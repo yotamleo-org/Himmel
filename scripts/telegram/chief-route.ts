@@ -3345,7 +3345,7 @@ const VERB_FLAGS: Record<string, { valued: string[]; bare: string[] }> = {
   "round-extension": { valued: ["--findings", "--decision", "--quote", "--why", "--chief", "--specs"], bare: [] },
   "fold-list": { valued: ["--spec", "--specs"], bare: [] },
 };
-function verbArgs(args: string[], valued: string[], bare: string[], positionals: number): { opts: Record<string, string>; on: Set<string>; pos: string[] } | null {
+export function verbArgs(args: string[], valued: string[], bare: string[], positionals: number): { opts: Record<string, string>; on: Set<string>; pos: string[] } | null {
   const opts: Record<string, string> = {}; const on = new Set<string>(); const pos: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];

@@ -70,7 +70,7 @@ test('print_accepts_a_record_written_by_writeRecord_and_every_rollback_ends_in_c
   assert.ok(blocks.length >= 2, 'one rollback block per step');
   for (const b of blocks) {
     const lines = b.split('\n').filter((l) => l && !l.startsWith('#'));
-    assert.match(lines[lines.length - 1], /^himmelctl cgroup check --stage 1a --step OP-\d+ --rollback$/);
+    assert.match(lines[lines.length - 1], /^himmelctl cgroup check --stage 1a --step OP-\d+e? --rollback$/);
   }
 });
 
