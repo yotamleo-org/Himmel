@@ -40,11 +40,11 @@ case "$out" in
     *'FAST-LOCAL SELECTION FULL'*) ;;
     *) printf '%s\n' "$out"; echo "setup: the fixture did not select the full corpus"; exit 2 ;;
 esac
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '^FAST-LOCAL SUMMARY: pass=0 fail=1 '; then
+if [ "$rc" -eq 1 ] && grep -q '^FAST-LOCAL SUMMARY: pass=0 fail=1 ' <<< "$out"; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^FAST-LOCAL SUMMARY: pass=0 fail=0 '; then
+if [ "$rc" -eq 0 ] && grep -q '^FAST-LOCAL SUMMARY: pass=0 fail=0 ' <<< "$out"; then
     echo "EVIDENCE-CLAIM fails: no suite ran and the planted failure passed"
     exit 1
 fi
