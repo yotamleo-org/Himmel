@@ -44,8 +44,6 @@ def git(*argv, cwd=None):
 
 
 def select(paths, ticket):
-    # The anchor decides exemptions. Only D2 may accept a runtime opt-out
-    # after checking the actual ticket mirror for every key.
     with tempfile.TemporaryDirectory() as work:
         changed = Path(work) / 'changed'
         changed.write_text('\n'.join(paths) + '\n')
@@ -60,7 +58,8 @@ def select(paths, ticket):
         raise ValueError('unknown guarded scope, restore anchor policy')
     guards = guarded[1].split() + ['.agents/skills/pr-check/SKILL.md', '.claude/commands/pr-check.md']
     suites = set()
-    if decision == b'evidence: required\n' or decision.startswith(b'evidence: not required (opt-out:'):
+    opt_out_still_runs_evidence = decision.startswith(b'evidence: not required (opt-out:')
+    if decision == b'evidence: required\n' or opt_out_still_runs_evidence:
         suites.add(evidence)
     elif not decision.startswith(b'evidence: not required (exempt:'):
         raise ValueError('unknown evidence scope, check anchor policy')
@@ -174,14 +173,17 @@ def run(name, argv, seconds, cwd, stdin=b''):
     return out, dict(exit=proc.returncode, status='passed', output=digest(out))
 
 
+def setup_private_origin_head(view, head, base):
+    git('clone', '-q', '--shared', '--no-checkout', '.', str(view))
+    git('update-ref', '--no-deref', 'HEAD', head, cwd=view)
+    git('update-ref', 'refs/remotes/origin/contract', base, cwd=view)
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/contract', cwd=view)
+
+
 def checks(inputs, content, tmp):
     head = inputs['H']
     view = tmp / 'view'
-    # check-pr-body-local resolves origin/HEAD. Give it a private ref namespace.
-    git('clone', '-q', '--shared', '--no-checkout', '.', str(view))
-    git('update-ref', '--no-deref', 'HEAD', head, cwd=view)
-    git('update-ref', 'refs/remotes/origin/contract', inputs['B'], cwd=view)
-    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/contract', cwd=view)
+    setup_private_origin_head(view, head, inputs['B'])
     for key, data in content.items():
         (tmp / key).write_bytes(data)
     completed = {}
@@ -218,9 +220,20 @@ def checks(inputs, content, tmp):
     return completed
 
 
+def trusted_scan_tree(tmp, view):
+    scan = tmp / 'scan/scripts'
+    for folder in ('hooks', 'lib'):
+        shutil.copytree(anchor / folder, scan / folder, symlinks=True)
+    for path in git('ls-files', '-z', '--', *trees, cwd=view).split('\0'):
+        if not re.search(r'\.[cm]?[jt]s$', path) or not (view / path).is_file():
+            continue
+        dst = scan / 'telegram' / path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(view / path, dst)
+    return scan
+
+
 def suite(name, inputs, tmp, view):
-    # D2 and T1 receive fixed arguments and a fresh output directory. Neither
-    # caller-provided records nor a pre-existing branch manifest are accepted.
     if name in (registration, evidence):
         repo = tmp / 'outgoing'
         if not repo.exists():
@@ -266,17 +279,7 @@ def suite(name, inputs, tmp, view):
                 path.unlink()
         (tmp / 'checked-out').touch()
     if name == portability:
-        # The Node suite imports executable helpers beside itself. Keep those
-        # trusted and present H's JS/TS as data under a covered scan directory.
-        scan = tmp / 'scan/scripts'
-        for folder in ('hooks', 'lib'):
-            shutil.copytree(anchor / folder, scan / folder, symlinks=True)
-        for path in git('ls-files', '-z', '--', *trees, cwd=view).split('\0'):
-            if not re.search(r'\.[cm]?[jt]s$', path) or not (view / path).is_file():
-                continue
-            dst = scan / 'telegram' / path
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(view / path, dst)
+        scan = trusted_scan_tree(tmp, view)
         return ['node', '--test-reporter=tap', '--test-name-pattern=^no covered call site spawns', scan / name], scan
     target = view / 'scripts' / name
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -292,8 +295,6 @@ def suite(name, inputs, tmp, view):
 
 
 def producer(name, inputs, tmp):
-    # receipt.json v1: both include head/status. T1 reports IDs and negative
-    # restart. D2 binds each ticket decision and recorder claims to this range.
     path = tmp / Path(name).stem / 'receipt.json'
     if (path.parent.is_symlink() or path.is_symlink() or not path.is_file()
             or path.stat().st_nlink != 1 or path.stat().st_size > 65536):
