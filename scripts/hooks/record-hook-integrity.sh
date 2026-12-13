@@ -165,10 +165,14 @@ fi
 
 lock_held=0
 tmp=""
+pf_file=""
+pa_file=""
 
 # shellcheck disable=SC2317,SC2329
 cleanup() {
     [ -n "$tmp" ] && rm -f "$tmp"
+    [ -n "$pf_file" ] && rm -f "$pf_file"
+    [ -n "$pa_file" ] && rm -f "$pa_file"
     [ "$lock_held" -eq 1 ] && hil_lock_release "$dest"
     mark_done
 }
@@ -199,6 +203,9 @@ recorded_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 if [ "$lock_verified" -eq 1 ]; then lock_unverified_json=false; else lock_unverified_json=true; fi
 
+pf_file="$(mktemp "$out_dir/.pins.XXXXXX")" || exit 0
+printf '%s\n' "$pins_fresh" > "$pf_file" 2>/dev/null || exit 0
+
 if [ "$existing_shape" = "v2" ]; then
     existing_anchor_ref="$(printf '%s' "$existing_json" | jq -r '.anchor_ref')"
     existing_anchor="$(printf '%s' "$existing_json" | jq -r '.anchor // empty')"
@@ -217,18 +224,21 @@ if [ "$existing_shape" = "v2" ]; then
     pins_anchor="$(pins_at "$chosen_anchor")"
     jq -e . >/dev/null 2>&1 <<<"$pins_anchor" || pins_anchor='{}'
 
+    pa_file="$(mktemp "$out_dir/.pins.XXXXXX")" || exit 0
+    printf '%s\n' "$pins_anchor" > "$pa_file" 2>/dev/null || exit 0
+
     record="$(printf '%s' "$existing_json" | jq -c \
         --arg sid "$session_id" \
         --arg ts "$recorded_at" \
         --arg anchor "$chosen_anchor" \
-        --argjson pf "$pins_fresh" \
-        --argjson pa "$pins_anchor" \
+        --slurpfile pf "$pf_file" \
+        --slurpfile pa "$pa_file" \
         --argjson lu "$lock_unverified_json" \
         '.session_id = $sid
          | .recorded_at = $ts
          | .anchor = $anchor
          | .pins = ((.pins // {}) as $old
-                    | ($pf | with_entries(select(.key as $k | ($old | has($k)) or $pa[$k] == .value))) * $old)
+                    | ($pf[0] | with_entries(select(.key as $k | ($old | has($k)) or $pa[0][$k] == .value))) * $old)
          | (if ($lu or (.lock_unverified == true))
             then .lock_unverified = true else . end)')"
 else
@@ -239,17 +249,17 @@ else
             --arg anchor_ref "$anchor_ref" \
             --arg anchor "$anchor" \
             --arg git_dir "$git_dir" \
-            --argjson pins "$pins_fresh" \
+            --slurpfile pins "$pf_file" \
             --argjson lu "$lock_unverified_json" \
-            '{session_id: $sid, recorded_at: $ts, anchor_ref: $anchor_ref, anchor: $anchor, git_dir: $git_dir, pins: $pins}
+            '{session_id: $sid, recorded_at: $ts, anchor_ref: $anchor_ref, anchor: $anchor, git_dir: $git_dir, pins: $pins[0]}
              + (if $lu then {lock_unverified: true} else {} end)')"
     else
         record="$(jq -nc \
             --arg sid "$session_id" \
             --arg ts "$recorded_at" \
-            --argjson pins "$pins_fresh" \
+            --slurpfile pins "$pf_file" \
             --argjson lu "$lock_unverified_json" \
-            '{session_id: $sid, recorded_at: $ts, pins: $pins}
+            '{session_id: $sid, recorded_at: $ts, pins: $pins[0]}
              + (if $lu then {lock_unverified: true} else {} end)')"
     fi
 fi

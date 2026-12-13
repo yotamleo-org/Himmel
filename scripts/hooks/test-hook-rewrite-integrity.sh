@@ -599,9 +599,10 @@ write_record() {
   mkdir -p "$dir"
   local out="$dir/$sid.json"
   chmod 600 "$out" 2>/dev/null || true
-  jq -n --arg sid "$sid" --argjson pins "$pins" \
+  printf '%s\n' "$pins" > "$T/write-record.pins"
+  jq -n --arg sid "$sid" --slurpfile pins "$T/write-record.pins" \
         --arg anchor "$anchor" --arg ref "$ref" --arg gd "$gd" \
-    '{session_id:$sid, recorded_at:"2026-09-05T00:00:00Z", pins:$pins}
+    '{session_id:$sid, recorded_at:"2026-09-05T00:00:00Z", pins:$pins[0]}
      + (if $ref    == "-" then {} else {anchor_ref:$ref} end)
      + (if $anchor == "-" then {} else {anchor:$anchor}  end)
      + (if $gd     == "-" then {} else {git_dir:$gd}     end)' > "$out"
@@ -2368,6 +2369,93 @@ expect_unloaded_deny "P9: a throwing integrity check refuses the call" 'the inte
 
 run_lib "$P1P" "$P1P" "$P1P.out" "$P1P/scripts/hooks/run-hook-with-bash.js" "$(lib_payload lib-unrecorded run_terminal_command)" --optional "$P1P/scripts/hooks/probe-a.sh"
 expect_saw "P10: with no record the edited table is not checked (the Q3 ceiling)" run_terminal_command
+
+BIGMAP_N=3000
+bigmap_name() { printf 'scripts/hooks/bigmap-fixture-hook-script-number-%04d.sh' "$1"; }
+bigmap_expected() {
+  git -C "$FX_PROJ" ls-tree -r "$1" -- scripts/hooks \
+    | jq -Rn '[inputs | split("\t") | {key: .[1], value: (.[0] | split(" ")[2])}] | from_entries'
+}
+bigmap_record() {
+  printf '{"session_id":"%s"}' "$1" \
+    | CLAUDE_PROJECT_DIR="$FX_PROJ" HIMMEL_HOOK_INTEGRITY_DIR="$FX_OUT" bash "$RECORDER" >/dev/null 2>&1
+}
+expect_pins() {
+  local rec="$1" want="$2" label="$3" bytes
+  jq -S . "$want" > "$T/bigmap.want" 2>/dev/null
+  if jq -S '.pins' "$rec" > "$T/bigmap.got" 2>/dev/null && cmp -s "$T/bigmap.want" "$T/bigmap.got"; then
+    ok "$label: pins match git exactly"
+  else
+    bad "$label: pins differ or record missing (marker=$(cat "${rec%.json}.recorder" 2>/dev/null))"
+  fi
+  bytes="$(wc -c < "$T/bigmap.want" | tr -d ' ')"
+  if [ "$bytes" -gt 266240 ]; then ok "$label: fixture pin map is over 260 KB"; else bad "$label: fixture only $bytes bytes"; fi
+}
+bigmap_fixture() {
+  local i=1
+  fixture "$1"
+  while [ "$i" -le "$BIGMAP_N" ]; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$FX_PROJ/$(bigmap_name "$i")"
+    i=$((i + 1))
+  done
+  fx_commit A c1 >/dev/null
+}
+bigmap_tamper() {
+  printf 'echo tampered\n' >> "$FX_PROJ/$REL"
+  launch "$FX_PROJ" "$FX_OUT" "$1" "$LAUNCHER" --optional "$FX_PROJ/$REL"
+  expect_deny "$2: a tampered hook is still rejected"
+  git -C "$FX_PROJ" checkout -q -- "$REL"
+}
+
+bigmap_fixture bigmap-legacy
+bigmap_record sl
+bigmap_expected HEAD > "$T/bigmap.head"
+expect_pins "$FX_OUT/sl.json" "$T/bigmap.head" "bigmap legacy fallback"
+if jq -e 'has("anchor_ref") | not' "$FX_OUT/sl.json" >/dev/null 2>&1; then
+  ok "bigmap legacy fallback: the record has the v1 shape"
+else
+  bad "bigmap legacy fallback: expected no anchor_ref"
+fi
+bigmap_tamper sl "bigmap legacy fallback"
+
+bigmap_fixture bigmap-v2
+fx_publish HEAD
+bigmap_record sv
+bigmap_expected HEAD > "$T/bigmap.first"
+expect_pins "$FX_OUT/sv.json" "$T/bigmap.first" "bigmap fresh v2"
+bigmap_tamper sv "bigmap fresh v2"
+
+guard_write "$FX_PROJ/scripts/hooks/newly-eligible.sh" new
+guard_write "$FX_PROJ/$(bigmap_name 1)" changed
+git -C "$FX_PROJ" add -A
+git -C "$FX_PROJ" commit -q -m c2
+fx_publish HEAD
+BIGMAP_TIP="$(git -C "$FX_PROJ" rev-parse HEAD)"
+guard_write "$FX_PROJ/scripts/hooks/local-only.sh" local
+git -C "$FX_PROJ" add -A
+git -C "$FX_PROJ" commit -q -m c3
+bigmap_record sv
+NEW_BLOB="$(fx_blob scripts/hooks/newly-eligible.sh)"
+jq --arg v "$NEW_BLOB" '. + {"scripts/hooks/newly-eligible.sh": $v}' "$T/bigmap.first" > "$T/bigmap.merged"
+expect_pins "$FX_OUT/sv.json" "$T/bigmap.merged" "bigmap resumed v2"
+expect_anchor "$FX_OUT/sv.json" "$BIGMAP_TIP" "bigmap resumed v2: the anchor advanced"
+
+cp "$FX_OUT/sv.json" "$T/bigmap.before-failure"
+mkdir -p "$T/bigmap.bin"
+cp "$STUBS/mktemp.fail" "$T/bigmap.bin/mktemp"
+printf '{"session_id":"sv"}' | PATH="$T/bigmap.bin:$PATH" CLAUDE_PROJECT_DIR="$FX_PROJ" \
+  HIMMEL_HOOK_INTEGRITY_DIR="$FX_OUT" bash "$RECORDER" >/dev/null 2>&1
+if cmp -s "$T/bigmap.before-failure" "$FX_OUT/sv.json"; then
+  ok "bigmap forced refresh failure: the old record is kept byte for byte"
+else
+  bad "bigmap forced refresh failure: the old record changed"
+fi
+bigmap_tamper sv "bigmap forced refresh failure"
+if [ -z "$(find "$T"/bigmap-*/out -name '.pins.*' -o -name '.hook-integrity.*')" ]; then
+  ok "bigmap: no temp files are left in the pin directory"
+else
+  bad "bigmap: temp files left behind"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
