@@ -360,7 +360,8 @@ async function noteScopeAsk(root: string, chat: number, name: string, text: stri
 
 async function pendingScopeAsk(root: string, chat: number, name?: string): Promise<string | undefined> {
   if (name) return scopeAskPath(root, chat, name);
-  const all = (await readdir(scopeAskDir(root)).catch(() => [])).filter(f => f.startsWith(`${chat}_`) && f.endsWith(".txt"));
+  const all = (await readdir(scopeAskDir(root)).catch(e => { if (e.code === "ENOENT") return []; throw e; })).filter(f => f.startsWith(`${chat}_`) && f.endsWith(".txt"));
+  if (all.length > 1) console.error("[chief-route] scope pushback not checked: more than one chief has a pending ask in this chat; reply with --chief <name>");
   return all.length === 1 ? join(scopeAskDir(root), all[0]) : undefined;
 }
 

@@ -261,12 +261,14 @@ test("a chief reply to a scope change with no Cost: and Split: lines is flagged 
   expect(await flagged("How is it going?", "Two of three merged.")).toEqual([]);
 });
 
-test("one chief's reply does not consume another chief's pending scope ask in the same chat", async () => {
+test("pushback check: one chief's reply leaves another chief's pending ask, and an unnamed reply says it cannot pick", async () => {
   const other = "ACME-nextleg-2026-09-22V-chief";
   const r = root(); heartbeat(r); heartbeat(r, other);
   for (const name of [NAME, other]) await routeToConsole(r, say("Also add the retry flag."), { kind: "console", name, text: "Also add the retry flag." }, gate([]).reply);
   const errs = spyOn(console, "error").mockImplementation(() => {});
   try {
+    await routeReply(r, 1, "Doing it now.", { kind: "chief-reply", dest: "chat:1" });
+    expect(errs.mock.calls.filter(c => String(c[0]).includes("reply with --chief")).length).toBe(1);
     for (const consoleName of [NAME, other]) await routeReply(r, 1, "Doing it now.", { kind: "chief-reply", consoleName, dest: "chat:1" });
     expect(errs.mock.calls.filter(c => String(c[0]).includes("scope pushback:")).length).toBe(2);
   } finally { errs.mockRestore(); }
