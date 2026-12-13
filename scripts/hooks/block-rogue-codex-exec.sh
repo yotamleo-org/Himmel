@@ -154,10 +154,9 @@ _has_unsafe_codex_flags() {
     return 1
 }
 _judge() {
-    local filter="${BASH_SOURCE[0]%/*}/../codex/codex-arg-filter.sh"
-    # shellcheck source=../codex/codex-arg-filter.sh
-    if ! { [ -r "$filter" ] && . "$filter" && command -v codex_unsafe_bypass_flag >/dev/null; }; then
-        echo "block-rogue-codex-exec: cannot load codex-arg-filter.sh - refusing raw 'codex exec' (fail closed)" >&2
+    # shellcheck source=../lib/codex-unsafe-flags.sh
+    if ! { [ -r "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" && command -v codex_unsafe_bypass_flag >/dev/null; }; then
+        echo "block-rogue-codex-exec: cannot load lib/codex-unsafe-flags.sh - refusing raw 'codex exec' (fail closed)" >&2
         exit 2
     fi
     if _has_unsafe_codex_flags "$1"; then
