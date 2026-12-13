@@ -14,7 +14,7 @@ printf '{"enabledPlugins":{"keep@demo":true,"extra@demo":false}}\n' > "$w/templa
 run() {
     local items="$1"
     printf '{"enabledPlugins":{"keep@demo":true,"extra@demo":true}}\n' > "$w/u/.claude/settings.json"
-    printf '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":%s}}}\n' "$items" > "$w/u/.claude/himmel/state.json"
+    node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({schemaVersion:1,harness:"claude",targets:{user:{items:JSON.parse(process.argv[2])}}}) + "\n")' "$w/u/.claude/himmel/state.json" "$items"
     env -u CLAUDE_CONFIG_DIR HOME="$w/u" bash "$RC" --template "$w/template.json" 2>&1 | sed "s|$w|<scratch>|g"
     after="$(jq -c .enabledPlugins "$w/u/.claude/settings.json")"
     echo "   settings after: $after"
