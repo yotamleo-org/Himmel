@@ -7,11 +7,13 @@ umask 077
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 # shellcheck source=scripts/lib/dev-receipt.sh
 . "$here/../lib/dev-receipt.sh" || exit 2
-{
-dev_receipt_library
 if [ -f "$here/verify-pr-evidence.sh" ]; then
     # shellcheck source=scripts/ci/verify-pr-evidence.sh
     . "$here/verify-pr-evidence.sh" || exit 2
+fi
+{
+dev_receipt_library
+if declare -F evidence_policy_library >/dev/null; then
     evidence_policy_library
 fi
 cat <<'PY'
