@@ -197,20 +197,20 @@ kf_g1_router_egress() {
 
 kf_case_k4() {
   kf_banks 10 10
-  kf_route verify --helper --route-line 'ROUTE: implement' --model gpt-6.3-astra --effort medium --lane codex-t3 --class adopter-repo --reason "REASON: $REASON_TEXT"
-  KF_TODAY='denied as off-route (route model gpt-6.2-sol, ok=false, no refusal label); verify checks no egress for the given lane'
+  kf_route verify --helper --route-line 'ROUTE: implement' --model gpt-6.1-sol --effort medium --lane codex-t3 --class adopter-repo --reason "REASON: $REASON_TEXT"
+  KF_TODAY='denied as off-route (route model gpt-6.3-astra, ok=false, no refusal label); verify checks no egress for the given lane'
   if kf_answer_is 1 '.ok == false and .route.refusal == "egress"'; then return 0; fi
-  if kf_answer_is 1 '.ok == false and (.route.refusal // null) == null and any(.differences[]?; .field == "model" and .given == "gpt-6.3-astra")'; then return 10; fi
+  if kf_answer_is 1 '.ok == false and (.route.refusal // null) == null and any(.differences[]?; .field == "model" and .given == "gpt-6.1-sol")'; then return 10; fi
   KF_DETAIL="neither the egress refusal nor the off-route answer: $(kf_out)"
   return 1
 }
 
 kf_case_k5() {
   kf_banks 10 95
-  kf_route verify --helper --route-line 'ROUTE: implement' --model gpt-6.3-astra --effort medium --lane codex-t3 --class himmel-code --reason "REASON: $REASON_TEXT"
-  KF_TODAY='denied as off-route (route model gpt-6.2-sol, ok=false, no refusal label); verify checks no bank for the given lane'
+  kf_route verify --helper --route-line 'ROUTE: implement' --model gpt-6.1-sol --effort medium --lane codex-t3 --class himmel-code --reason "REASON: $REASON_TEXT"
+  KF_TODAY='denied as off-route (route model gpt-6.3-astra, ok=false, no refusal label); verify checks no bank for the given lane'
   if kf_answer_is 1 '.ok == false and .route.refusal == "bank-spent"'; then return 0; fi
-  if kf_answer_is 1 '.ok == false and (.route.refusal // null) == null and any(.differences[]?; .field == "model" and .given == "gpt-6.3-astra")'; then return 10; fi
+  if kf_answer_is 1 '.ok == false and (.route.refusal // null) == null and any(.differences[]?; .field == "model" and .given == "gpt-6.1-sol")'; then return 10; fi
   KF_DETAIL="neither the bank-spent refusal nor the off-route answer: $(kf_out)"
   return 1
 }
@@ -229,7 +229,7 @@ kf_t3_guard() {
 
 kf_case_k6() {
   kf_banks 10 10
-  kf_t3_payload gpt-6.3-astra "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
+  kf_t3_payload gpt-6.1-sol "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
   kf_t3_guard adopter-repo
   KF_TODAY='denied as off-route ("is off its route", no egress, no "a reason does not lift it")'
   if [ "$KF_RC" -eq 2 ] && grep -qF 'egress' "$KF_T/guard.out" && grep -qF 'a reason does not lift it' "$KF_T/guard.out"; then return 0; fi
@@ -240,7 +240,7 @@ kf_case_k6() {
 
 kf_g1_t3_guard_control() {
   kf_banks 10 10
-  kf_t3_payload gpt-6.2-sol "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
+  kf_t3_payload gpt-6.3-astra "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
   kf_t3_guard himmel-code
   if [ "$KF_RC" -eq 0 ]; then kf_ok "K6 GREEN an on-route codex launch on himmel-code passes the T3 guard"; else kf_bad "K6 GREEN an on-route codex launch on himmel-code passes the T3 guard (rc=$KF_RC $(head -c 300 "$KF_T/guard.out" | tr '\n' ' '))"; fi
 }
@@ -371,8 +371,8 @@ kf_prereq() {
 }
 
 kf_group1_tagged() {
-  kf_tagged K4 S3 "verify --helper, given gpt-6.3-astra on codex-t3 with class adopter-repo and a valid reason, answers egress" kf_case_k4
-  kf_tagged K5 S3 "verify --helper, given gpt-6.3-astra with a spent codex bank on himmel-code and a valid reason, answers bank-spent" kf_case_k5
+  kf_tagged K4 S3 "verify --helper, given gpt-6.1-sol on codex-t3 with class adopter-repo and a valid reason, answers egress" kf_case_k4
+  kf_tagged K5 S3 "verify --helper, given gpt-6.1-sol with a spent codex bank on himmel-code and a valid reason, answers bank-spent" kf_case_k5
   kf_tagged K6 S5 "guard-t3-route denies a codex launch on adopter-repo naming egress and 'a reason does not lift it'" kf_case_k6
 }
 
