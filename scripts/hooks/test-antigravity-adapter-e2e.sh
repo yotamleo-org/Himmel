@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 KP=HIMMEL
-unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HANDOVER_DIR HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HIMMEL_MAINTAINER_ACTION
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HANDOVER_DIR HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HIMMEL_MAINTAINER_ACTION HIMMEL_CONFIG_DIR
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -85,6 +85,9 @@ ln -s "$HOME/.gemini/config" "$WT_REPO/lnk-gemini"
 ln -s "$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/config" "$WT_REPO/lnk-t3"
 
 ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"
+WG_ON_CFG="$TMP/wg-on"
+mkdir -p "$WG_ON_CFG"
+printf '{"policy":{"workflowGuards":{"antigravity_orchestration":true,"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$WG_ON_CFG/config.json"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -178,16 +181,22 @@ assert_deny "block-destructive-commands denies rm -rf" "destructive" \
     "$(make_pre run_command '{"CommandLine":"rm -rf /tmp/x"}')"
 assert_deny "block-docker-privesc denies privileged docker" "privileged" \
     "$(make_pre run_command '{"CommandLine":"docker run --privileged alpine sh"}')"
-assert_deny "block-rogue-claude-schedule denies crontab claude" "schedule" \
+assert_pass "block-rogue-claude-schedule allows crontab claude by default (workflow guard off)" \
     "$(make_pre run_command '{"CommandLine":"echo \"0 4 * * * claude go\" | crontab -"}')"
+assert_deny "block-rogue-claude-schedule denies crontab claude when enabled" "schedule" \
+    "$(make_pre run_command '{"CommandLine":"echo \"0 4 * * * claude go\" | crontab -"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_deny "block-merged-pr-commit denies commit on merged PR branch" "merged" \
     "$(make_pre run_command '{"CommandLine":"git commit -m test"}')"
 assert_deny "block-terminal-write-fence denies git push" "external-write" \
     "$(make_pre run_command '{"CommandLine":"git push origin feat/test"}')"
 assert_deny "block-git-stash denies git stash push" "stash" \
     "$(make_pre run_command '{"CommandLine":"git stash push -m x"}')"
-assert_deny "block-rogue-codex-exec denies raw codex exec" "codex" \
+assert_pass "block-rogue-codex-exec allows sandboxed raw codex exec by default (workflow guard off)" \
     "$(make_pre run_command '{"CommandLine":"codex exec hi"}')"
+assert_deny "block-rogue-codex-exec still refuses unsafe codex exec --yolo by default" "trust-widening" \
+    "$(make_pre run_command '{"CommandLine":"codex exec --yolo hi"}')"
+assert_deny "block-rogue-codex-exec denies raw codex exec when enabled" "codex" \
+    "$(make_pre run_command '{"CommandLine":"codex exec hi"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_deny "require-quiet-run denies bare shell test suite" "quiet-run" \
     "$(make_pre run_command '{"CommandLine":"bash scripts/hooks/test-block-git-stash.sh"}')"
 assert_deny "block-tail-pipe-on-gates denies piping gate to tail" "tail" \
@@ -222,7 +231,9 @@ assert_deny "block-backend-tier wired on MCP chain" "block-backend-tier" \
 
 echo "== 3. Frozen tool inventory, unlisted MCP, and malformed input =="
 for dt in schedule swarm run_workflow define_subagent manage_subagents; do
-    assert_deny "denied built-in tool $dt" "denied" "$(make_pre "$dt" '{}')"
+    assert_pass "native orchestration tool $dt passes by default (workflow guard off)" "$(make_pre "$dt" '{}')"
+    assert_deny "native orchestration tool $dt denied when antigravity_orchestration guard is enabled" "denied" \
+        "$(make_pre "$dt" '{}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 done
 assert_deny "unknown tool fails closed" "unrecognized" "$(make_pre unknown_tool_xyz '{}')"
 assert_deny "made-up near-name exit_plan_mode_x still fails closed" "unrecognized" "$(make_pre exit_plan_mode_x '{}')"
@@ -231,6 +242,10 @@ assert_deny "made-up near-name update_steps_x still fails closed" "unrecognized"
 TAINT_HOME="$TMP/taint-home"
 mkdir -p "$TAINT_HOME/.himmel/peer-bridge/taint"
 : > "$TAINT_HOME/.himmel/peer-bridge/taint/conv-1"
+for dt in schedule swarm run_workflow define_subagent manage_subagents; do
+    assert_deny "native orchestration tool $dt denied when the session is peer-tainted" "peer-taint-gate" \
+        "$(make_pre "$dt" '{}')" HOME="$TAINT_HOME"
+done
 assert_deny "exit_plan_mode denied when the session is peer-tainted" "peer-taint-gate" \
     "$(make_pre exit_plan_mode '{}')" HOME="$TAINT_HOME"
 assert_deny "update_steps denied when the session is peer-tainted" "peer-taint-gate" \
@@ -359,16 +374,18 @@ assert_deny "read_file with empty Path denied" "empty" \
 echo "== 6. Child invoke_subagent payload and lifecycle events =="
 assert_deny "child invoke_subagent reading .env denied" "secret" "$(cat "$FIX/child-pre-read-file-secret.json")"
 
-echo "== 6a. invoke_subagent names its model and a write-capable one is refused ($KP-11624) =="
+echo "== 6a. invoke_subagent: default OFF allows native delegation; enabled enforces strict TypeName/Workspace ($KP-11624) =="
 sub_args() { jq -cn --arg m "$1" --arg t "$2" '{Model:$m, Prompt:"read canary.txt", Role:"POC Subagent", TypeName:$t}'; }
 assert_pass "read-only research subagent with a named model passes (control)" \
     "$(make_pre invoke_subagent "$(sub_args flash research)")"
-assert_deny "a research TypeName spelled in another case is refused, not guessed at" "worktree" \
-    "$(make_pre invoke_subagent "$(sub_args flash Research)")"
-assert_deny "a research TypeName with padding is refused, not guessed at" "worktree" \
-    "$(make_pre invoke_subagent "$(sub_args flash ' research ')")"
-assert_deny "a research TypeName with a trailing newline is refused (command substitution must not strip it)" "worktree" \
-    "$(make_pre invoke_subagent "$(sub_args flash $'research\n')")"
+assert_pass "write-capable subagent in parent folder passes by default (workflow guard off)" \
+    "$(make_pre invoke_subagent "$(sub_args flash general)")"
+assert_deny "a research TypeName spelled in another case is refused when enabled, not guessed at" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash Research)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "a research TypeName with padding is refused when enabled, not guessed at" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash ' research ')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "a research TypeName with a trailing newline is refused when enabled (command substitution must not strip it)" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash $'research\n')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "invoke_subagent with an empty Model passes (Antigravity's default is inherit)" \
     "$(make_pre invoke_subagent "$(sub_args '' research)")"
 assert_pass "invoke_subagent with a blank Model passes" \
@@ -377,37 +394,48 @@ assert_pass "invoke_subagent with no Model key passes" \
     "$(make_pre invoke_subagent '{"Prompt":"x","Role":"r","TypeName":"research"}')"
 assert_pass "invoke_subagent with an inherited Model passes" \
     "$(make_pre invoke_subagent "$(sub_args inherit research)")"
-assert_deny "write-capable subagent in the parent's folder denied" "worktree" \
-    "$(make_pre invoke_subagent "$(sub_args flash general)")"
-assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
-    "$(make_pre invoke_subagent '{"Model":"flash","Prompt":"x","Role":"r"}')"
+assert_deny "write-capable subagent in the parent's folder denied when enabled" "worktree" \
+    "$(make_pre invoke_subagent "$(sub_args flash general)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "subagent with no TypeName denied as write-capable when enabled" "worktree" \
+    "$(make_pre invoke_subagent '{"Model":"flash","Prompt":"x","Role":"r"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_deny "invoke_subagent with non-object args denied" "" \
     "$(make_pre invoke_subagent '"flash"')"
 
-echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate =="
+echo "== 6b. manage_task admits send_input by default, restricts when enabled, and stays behind peer-taint =="
 mt_args() { jq -cn --arg a "$1" '{Action:$a, TaskId:"task-1"}'; }
-for act in list status kill; do
+for act in list status kill send_input; do
     assert_pass "manage_task $act admitted on a clean session" \
         "$(make_pre manage_task "$(mt_args "$act")")"
     assert_deny "manage_task $act refused when the session is peer-tainted" "peer-taint-gate" \
         "$(make_pre manage_task "$(mt_args "$act")")" HOME="$TAINT_HOME"
 done
-assert_deny "manage_task with an unknown Action refused" "Action" \
-    "$(make_pre manage_task "$(mt_args delete)")"
-assert_deny "manage_task Action in another case refused, not guessed at" "Action" \
-    "$(make_pre manage_task "$(mt_args KILL)")"
-assert_deny "manage_task Action with padding refused, not guessed at" "Action" \
-    "$(make_pre manage_task "$(mt_args ' list ')")"
-assert_deny "manage_task Action with a trailing newline refused (command substitution must not strip it)" "Action" \
-    "$(make_pre manage_task "$(mt_args $'list\n')")"
-assert_deny "manage_task with no Action refused" "Action" \
-    "$(make_pre manage_task '{}')"
-assert_deny "manage_task with a non-string Action refused" "Action" \
-    "$(make_pre manage_task '{"Action":["list"]}')"
-assert_deny "manage_task with non-object args refused" "" \
-    "$(make_pre manage_task '"list"')"
+assert_deny "manage_task send_input refused when antigravity_orchestration guard is enabled" "Action" \
+    "$(make_pre manage_task "$(mt_args send_input)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task with an unknown Action refused when enabled" "Action" \
+    "$(make_pre manage_task "$(mt_args delete)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task Action in another case refused when enabled, not guessed at" "Action" \
+    "$(make_pre manage_task "$(mt_args KILL)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task Action with padding refused when enabled, not guessed at" "Action" \
+    "$(make_pre manage_task "$(mt_args ' list ')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task Action with a trailing newline refused when enabled (command substitution must not strip it)" "Action" \
+    "$(make_pre manage_task "$(mt_args $'list\n')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task with no Action refused when enabled" "Action" \
+    "$(make_pre manage_task '{}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task with a non-string Action refused when enabled" "Action" \
+    "$(make_pre manage_task '{"Action":["list"]}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "manage_task with non-object args refused when enabled" "" \
+    "$(make_pre manage_task '"list"')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 
-echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model =="
+for act in list status kill; do
+    assert_deny "manage_task $act refused when the session is peer-tainted and the guard is enabled" "peer-taint-gate" \
+        "$(make_pre manage_task "$(mt_args "$act")")" HOME="$TAINT_HOME" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+done
+assert_deny "research invoke_subagent refused when peer-tainted and the guard is enabled" "peer-taint-gate" \
+    "$(make_pre invoke_subagent "$(sub_args flash research)")" HOME="$TAINT_HOME" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "branch-workspace invoke_subagent refused when peer-tainted and the guard is enabled" "peer-taint-gate" \
+    "$(make_pre invoke_subagent "$(jq -cn '{Prompt:"p",Role:"r",TypeName:"general",Workspace:"branch"}')")" HOME="$TAINT_HOME" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+
+echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model (strict checks behind antigravity_orchestration) =="
 ws_args() { jq -cn --arg t "$1" --arg w "$2" '{Prompt:"p", Role:"r", TypeName:$t} + (if $w == "-" then {} else {Workspace:$w} end)'; }
 for w in share inherit branch; do
     assert_pass "research subagent with Workspace $w passes" \
@@ -418,19 +446,21 @@ done
 assert_pass "image-generator subagent with no Workspace and no Model passes" \
     "$(make_pre invoke_subagent "$(ws_args image-generator -)")"
 for w in share inherit; do
-    assert_deny "write-capable subagent with Workspace $w denied (it shares a writer's folder)" "worktree" \
+    assert_pass "write-capable subagent with Workspace $w passes by default (workflow guard off)" \
         "$(make_pre invoke_subagent "$(ws_args general "$w")")"
+    assert_deny "write-capable subagent with Workspace $w denied when enabled (it shares a writer's folder)" "worktree" \
+        "$(make_pre invoke_subagent "$(ws_args general "$w")")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 done
 assert_pass "write-capable subagent with Workspace branch passes inside the guarded tree" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)")"
+    "$(make_pre invoke_subagent "$(ws_args general branch)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "subagent with no TypeName and Workspace branch passes inside the guarded tree" \
-    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","Workspace":"branch"}')"
+    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","Workspace":"branch"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 for w in fork Branch ' share' $'branch\n' none; do
-    assert_deny "Workspace value outside the known set ($(printf '%s' "$w" | tr '\n' '~')) refused" "Workspace" \
-        "$(make_pre invoke_subagent "$(ws_args research "$w")")"
+    assert_deny "Workspace value outside the known set ($(printf '%s' "$w" | tr '\n' '~')) refused when enabled" "Workspace" \
+        "$(make_pre invoke_subagent "$(ws_args research "$w")")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 done
-assert_deny "a non-string Workspace refused" "Workspace" \
-    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","TypeName":"research","Workspace":["branch"]}')"
+assert_deny "a non-string Workspace refused when enabled" "Workspace" \
+    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","TypeName":"research","Workspace":["branch"]}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 PLAIN_DIR="$TMP/plain-dir"
 mkdir -p "$PLAIN_DIR"
 if [ ! -d "$PLAIN_DIR" ] || git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/null 2>&1; then
@@ -438,29 +468,29 @@ if [ ! -d "$PLAIN_DIR" ] || git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/
 else
     ok "6c precondition: the plain directory exists and is not inside a git checkout"
 fi
-assert_deny "Workspace branch refused when the session folder is not a git checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR" "$(jq -cn --arg a "$WT_REPO" '[$a]')")"
-assert_deny "Workspace branch refused when the session has no cwd" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')"
+assert_deny "Workspace branch refused when enabled and the session folder is not a git checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR" "$(jq -cn --arg a "$WT_REPO" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "Workspace branch refused when enabled and the session has no cwd" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "Workspace branch passes when every workspace path is inside the session checkout" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")"
-assert_deny "Workspace branch refused when a workspace path sits outside the session checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "Workspace branch refused when enabled and a workspace path sits outside the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' '["\u0000"]' '["/x\u0009y"]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
-    assert_deny "Workspace branch refused for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
-        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")"
+    assert_deny "Workspace branch refused when enabled for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
+        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 done
 ln -s "$MAIN_REPO" "$WT_REPO/lnk-main"
-assert_deny "Workspace branch refused when a workspace path is a symlink out of the session checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")"
-assert_deny "Workspace branch refused when a workspace path climbs out of the session checkout with .." "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")"
+assert_deny "Workspace branch refused when enabled and a workspace path is a symlink out of the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+assert_deny "Workspace branch refused when enabled and a workspace path climbs out of the session checkout with .." "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "Workspace branch passes when a workspace path is a symlink that stays inside the session checkout" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")"
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "Workspace branch passes when workspacePaths is an empty array" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')"
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "control: research Workspace share still passes with a workspace path outside the session checkout" \
-    "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+    "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_deny "invoke_subagent refused when the session is peer-tainted, whatever the Workspace" "peer-taint-gate" \
     "$(make_pre invoke_subagent "$(ws_args general branch)")" HOME="$TAINT_HOME"
 
@@ -1621,7 +1651,12 @@ for d in "$SCRATCH" "$OTHER_REPO"; do
     assert_pass "outside Himmel ($n): write_file passes" \
         "$(make_pre write_file "$(jq -cn --arg p "$d/new.md" '{Path:$p,Content:"x"}')" "$d")"
     assert_pass "outside Himmel ($n): a write-capable subagent passes" "$(make_pre invoke_subagent "$(ws_args general share)" "$d")"
-    assert_deny "outside Himmel ($n): schedule stays refused on the lane" "schedul" "$(make_pre schedule '{}' "$d")"
+    for nt in schedule swarm run_workflow define_subagent manage_subagents; do
+        assert_pass "outside Himmel ($n): $nt passes even when Himmel antigravity_orchestration guard is enabled" \
+            "$(make_pre "$nt" '{}' "$d")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+    done
+    assert_pass "outside Himmel ($n): manage_task send_input passes even when Himmel antigravity_orchestration guard is enabled" \
+        "$(make_pre manage_task "$(mt_args send_input)" "$d")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 done
 
 assert_deny "outside Himmel: read_file .env still denied" "secret" "$(make_pre read_file "$(jq -cn --arg p "$SCRATCH/.env" '{Path:$p}')" "$SCRATCH")"
@@ -1792,7 +1827,21 @@ assert_deny "Himmel fail-closed: the lane allowlist still refuses an unlisted MC
     "$(make_pre mcp_notion_search '{}' "$REPO")"
 assert_deny "Himmel fail-closed: guard-pr-check-literal still runs in a Himmel checkout" "pr-check" \
     "$(make_pre run_command "$(cmd_args 'bash scripts/cr/pr-check-context.sh')" "$WT_REPO")"
-assert_deny "Himmel fail-closed: schedule is still denied in a Himmel checkout" "schedul" "$(make_pre schedule '{}' "$WT_REPO")"
+assert_pass "Himmel default OFF: schedule passes in a Himmel checkout" "$(make_pre schedule '{}' "$WT_REPO")"
+assert_deny "Himmel strict ON: schedule is denied in a Himmel checkout when antigravity_orchestration is enabled" "schedul" \
+    "$(make_pre schedule '{}' "$WT_REPO")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+
+NOWG="$TMP/no-wg"
+mkdir -p "$NOWG/scripts/lib"
+for e in "$REPO"/scripts/*; do case "${e##*/}" in hooks|lib) ;; *) ln -s "$e" "$NOWG/scripts/${e##*/}" ;; esac; done
+cp -R "$REPO/scripts/hooks" "$NOWG/scripts/hooks"
+for e in "$REPO"/scripts/lib/*; do [ "${e##*/}" = workflow-guards.sh ] || ln -s "$e" "$NOWG/scripts/lib/${e##*/}"; done
+REAL_ADAPTER="$ADAPTER"; ADAPTER="$NOWG/scripts/hooks/antigravity-hook-adapter.sh"
+assert_deny "missing workflow-guards.sh: schedule denied in a Himmel checkout" "schedul" "$(make_pre schedule '{}' "$WT_REPO")"
+assert_deny "missing workflow-guards.sh: manage_task send_input denied in a Himmel checkout" "Action" \
+    "$(make_pre manage_task "$(mt_args send_input)" "$WT_REPO")"
+assert_pass "missing workflow-guards.sh: schedule still passes outside Himmel" "$(make_pre schedule '{}' "$SCRATCH")"
+ADAPTER="$REAL_ADAPTER"
 
 HFIX="$(cd "$TMP" && pwd -P)/himmel-fix"; HFIX_WT="$TMP/elsewhere/himmel-fix-wt"
 mkdir -p "$HFIX/scripts" "$TMP/elsewhere"

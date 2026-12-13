@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Promise: a missing or malformed config never enables a workflow guard or disables an unlisted one.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB="$HERE/workflow-guards.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/workflow-guards.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+PASS=0
+FAIL=0
+ok()  { PASS=$((PASS + 1)); printf 'PASS: %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf 'FAIL: %s\n' "$1" >&2; }
+
+check_rc() {
+    local label="$1" want="$2"
+    shift 2
+    local rc=0
+    "$@" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq "$want" ]; then ok "$label"; else bad "$label (got rc=$rc, want $want)"; fi
+}
+
+mkcfg() { mkdir -p "$TMP/$1"; printf '%s\n' "$2" > "$TMP/$1/config.json"; printf '%s' "$TMP/$1"; }
+EMPTY_CFG="$(mkcfg empty '{}')"
+
+echo "=== 1. Default-OFF native orchestration & worktree-ceiling keys ==="
+for k in antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling; do
+    check_rc "default OFF for $k (missing config)" 1 env HIMMEL_CONFIG_DIR="$TMP/nonexistent" bash "$LIB" enabled "$k"
+    check_rc "default OFF for $k (empty config)" 1 env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" enabled "$k"
+done
+check_rc "unknown guard defaults ON" 0 env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" enabled some_future_guard
+
+echo "=== 2. Config file (.policy.workflowGuards) uses strict named JSON booleans ==="
+CFG_ONE="$(mkcfg one '{"policy":{"workflowGuards":{"chief_dispatch":true,"subagent_park":"true","rogue_codex_exec":false,"all":true}}}')"
+check_rc "config boolean true enables chief_dispatch" 0 env HIMMEL_CONFIG_DIR="$CFG_ONE" bash "$LIB" enabled chief_dispatch
+check_rc "non-boolean string ignored (stays default OFF)" 1 env HIMMEL_CONFIG_DIR="$CFG_ONE" bash "$LIB" enabled subagent_park
+check_rc "config boolean false keeps rogue_codex_exec off" 1 env HIMMEL_CONFIG_DIR="$CFG_ONE" bash "$LIB" enabled rogue_codex_exec
+check_rc "wildcard 'all' ignored (unlisted key stays default OFF)" 1 env HIMMEL_CONFIG_DIR="$CFG_ONE" bash "$LIB" enabled worktree_ceiling
+
+echo "=== 3. config path, malformed config fallback, no env-file override ==="
+CFG_WT="$(mkcfg wt '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}')"
+check_rc "HIMMEL_CONFIG_DIR/config.json enables worktree_ceiling" 0 env HIMMEL_CONFIG_DIR="$CFG_WT" bash "$LIB" enabled worktree_ceiling
+check_rc "HIMMEL_WORKFLOW_GUARDS_FILE is not honored" 1 env HIMMEL_CONFIG_DIR="$EMPTY_CFG" HIMMEL_WORKFLOW_GUARDS_FILE="$CFG_WT/config.json" bash "$LIB" enabled worktree_ceiling
+mkdir -p "$TMP/home/.himmel"; cp "$CFG_WT/config.json" "$TMP/home/.himmel/config.json"
+check_rc "unset HIMMEL_CONFIG_DIR reads HOME/.himmel" 0 env -u HIMMEL_CONFIG_DIR HOME="$TMP/home" bash "$LIB" enabled worktree_ceiling
+BAD_CFG="$(mkcfg bad '{"policy":{"workflowGuards": {broken')"
+check_rc "malformed JSON falls back to default OFF" 1 env HIMMEL_CONFIG_DIR="$BAD_CFG" bash "$LIB" enabled chief_dispatch
+check_rc "malformed JSON keeps an unlisted key ON" 0 env HIMMEL_CONFIG_DIR="$BAD_CFG" bash "$LIB" enabled some_future_guard
+
+echo "=== 4. status output lists all 8 keys ==="
+status_out="$(env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" status)"
+if [ "$(printf '%s\n' "$status_out" | wc -l | tr -d ' ')" = "8" ] && grep -q '^antigravity_orchestration	off$' <<<"$status_out"; then
+    ok "status prints all 8 default-off keys"
+else
+    bad "unexpected status output: $status_out"
+fi
+
+echo "=== Summary: $PASS passed, $FAIL failed ==="
+[ "$FAIL" -eq 0 ]

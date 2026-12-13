@@ -1886,7 +1886,9 @@ check_c126_worktree_ceiling() {
     case "$ceiling" in ''|*[!0-9]*) ceiling="" ;; esac
     case "$alarm" in ''|*[!0-9]*) alarm="" ;; esac
     case "$live" in ''|*[!0-9]*) live="" ;; esac
-    if [ -z "$ceiling" ] || [ -z "$live" ]; then
+    if [ "$(bash "$lib" enabled 2>/dev/null)" = disabled ]; then
+        emit OK C126-worktree-ceiling "ceiling enforcement is off (.policy.workflowGuards.worktree_ceiling in ~/.himmel/config.json); ${live:-an unread number of} live worktrees"
+    elif [ -z "$ceiling" ] || [ -z "$live" ]; then
         emit INFO C126-worktree-ceiling "the live worktree count or the ceiling could not be read" "bash scripts/lib/worktree-ceiling.sh count --primary $REPO_ROOT"
     elif [ "$live" -ge "$ceiling" ]; then
         emit WARN C126-worktree-ceiling "$live live worktrees, ceiling $ceiling (alarm ${alarm:-unreadable}): every worktree launch (Claude, T3, lane) is refused" "/clean, or raise .policy.HIMMEL_WORKTREE_CEILING in ~/.himmel/config.json (takes effect on the next launch)"

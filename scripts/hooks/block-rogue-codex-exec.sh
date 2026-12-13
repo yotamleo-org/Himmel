@@ -18,12 +18,19 @@
 #      NOT block.
 #   3. Tokens present + jq missing/parse failure -> fail CLOSED (exit 2).
 #
-# Bypass: CODEX_EXEC_RAW_OK=1 (set in the LAUNCHING shell).
 set -uo pipefail
 
 INPUT="$(cat 2>/dev/null || true)"
 
-[ "${CODEX_EXEC_RAW_OK:-0}" = "1" ] && exit 0
+_WG_RAW_CHOKEPOINT=1
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec; then
+        _WG_RAW_CHOKEPOINT=0
+    fi
+fi
+[ "${CODEX_EXEC_RAW_OK:-0}" = "1" ] && _WG_RAW_CHOKEPOINT=0
 INPUT_LC="$(printf '%s' "$INPUT" | tr '[:upper:]' '[:lower:]')"
 HAVE_TOKENS=1
 case "$INPUT_LC" in
@@ -43,7 +50,7 @@ _block() {
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-rogue-codex-exec.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     [ "$HAVE_TOKENS" = "1" ] || exit 0
-    echo "block-rogue-codex-exec: jq missing while the command carries codex+exec tokens - failing closed (install jq, or CODEX_EXEC_RAW_OK=1 for a deliberate raw run)" >&2
+    echo "block-rogue-codex-exec: jq missing while the command carries codex+exec tokens - failing closed (install jq)" >&2
     exit 2
 fi
 
@@ -75,8 +82,85 @@ _raw_in_text() {
         || grep -Eiq "${_SEP}${_ENVPFX}\"${_CODEX_BASE}\"${_VERB}" <<<"$text"
 }
 
+_simple_commands() {
+    printf '%s\n' "$1" | awk -v sq="'" '
+        function endword() { if (has[d]) { gsub(/[\n\036]/, " ", w[d]); cmd[d] = cmd[d] w[d] "\n" } w[d] = ""; has[d] = 0 }
+        function endcmd() { endword(); if (cmd[d] != "") printf "%s\036\n", cmd[d]; cmd[d] = "" }
+        function push(c) { has[d] = 1; d++; w[d] = ""; has[d] = 0; q[d] = ""; cmd[d] = ""; closer[d] = c }
+        function pop() { endcmd(); d-- }
+        function add(c) { w[d] = w[d] c; has[d] = 1 }
+        { text = text $0 "\n" }
+        END {
+            n = length(text); d = 0
+            for (i = 1; i <= n; i++) {
+                c = substr(text, i, 1); nx = substr(text, i + 1, 1)
+                if (q[d] == sq) { if (c == sq) q[d] = ""; else add(c) }
+                else if (c == "\\") { if (nx != "\n") add(nx); i++ }
+                else if (c == "$" && nx == "(") { push(")"); i++ }
+                else if (c == "`") { if (d > 0 && closer[d] == "`") pop(); else push("`") }
+                else if (q[d] == "\"") { if (c == "\"") q[d] = ""; else add(c) }
+                else if (c == sq || c == "\"") { q[d] = c; has[d] = 1 }
+                else if (c == "#" && !has[d]) { while (i < n && substr(text, i + 1, 1) != "\n") i++ }
+                else if (c == " " || c == "\t") endword()
+                else if (c == "(") push(")")
+                else if (c == ")") { if (d > 0 && closer[d] == ")") pop(); else endcmd() }
+                else if (c == "&" && (nx == ">" || substr(text, i - 1, 1) == ">" || substr(text, i - 1, 1) == "<")) add(c)
+                else if (c == "|" && substr(text, i - 1, 1) == ">") add(c)
+                else if (c == ";" || c == "|" || c == "&" || c == "\n") endcmd()
+                else add(c)
+            }
+            while (d > 0) pop()
+            endcmd()
+        }'
+}
+_unsafe_in_commands() {
+    local word base seen=0 verb=0 i=0
+    local args
+    args=()
+    while IFS= read -r word; do
+        if [ "$word" = $'\036' ]; then
+            if [ "$verb" = 1 ] && codex_unsafe_bypass_flag "${args[@]}"; then return 0; fi
+            seen=0; verb=0; i=0; args=()
+            continue
+        fi
+        if [ "$seen" = 1 ]; then
+            args[i]="$word"; i=$((i + 1))
+            case "$word" in exec|e) verb=1 ;; esac
+            continue
+        fi
+        base="${word##*[/\\]}"
+        case "$base" in
+            [Cc][Oo][Dd][Ee][Xx]|[Cc][Oo][Dd][Ee][Xx].[Ee][Xx][Ee]) seen=1 ;;
+        esac
+    done <<<"$(_simple_commands "$1")"
+    return 1
+}
+_has_unsafe_codex_flags() {
+    local line joined
+    _unsafe_in_commands "$1" && return 0
+    joined="${1//\\$'\n'/ }"
+    while IFS= read -r line; do
+        case "$line" in *[Cc][Oo][Dd][Ee][Xx]*) : ;; *) continue ;; esac
+        _unsafe_in_commands "$line" && return 0
+    done <<<"$joined"
+    return 1
+}
+_judge() {
+    local filter="${BASH_SOURCE[0]%/*}/../codex/codex-arg-filter.sh"
+    # shellcheck source=../codex/codex-arg-filter.sh
+    if ! { [ -r "$filter" ] && . "$filter" && command -v codex_unsafe_bypass_flag >/dev/null; }; then
+        echo "block-rogue-codex-exec: cannot load codex-arg-filter.sh - refusing raw 'codex exec' (fail closed)" >&2
+        exit 2
+    fi
+    if _has_unsafe_codex_flags "$1"; then
+        echo "block-rogue-codex-exec: raw 'codex exec' with sandbox/trust-widening flag '$CAF_UNSAFE_FLAG' refused${2:+ (found in script $2)} - run codex exec sandboxed without it (CODEX_EXEC_RAW_OK=1 does not waive this)." >&2
+        exit 2
+    fi
+    [ "$_WG_RAW_CHOKEPOINT" != "1" ] || _block ${2:+"$2"}
+}
+
 if [ "$HAVE_TOKENS" = "1" ] && _raw_in_text "$CMD"; then
-    _block
+    _judge "$CMD"
 fi
 
 # shellcheck disable=SC2016
@@ -104,7 +188,7 @@ _scan_script() {
     body="$(sed -e '/^[[:space:]]*#/d' "$f")" || return 1
     case "$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]')" in *codex*exec*) : ;; *) return 0 ;; esac
     if _raw_in_text "$body"; then
-        _block "$f"
+        _judge "$body" "$f"
     fi
     return 0
 }

@@ -514,6 +514,24 @@ ff_plan
 has "P-worktree-unread: a failing worktree command stops" "$FF_OUT" "STOP worktree-unread"
 check "P-worktree-unread: exit 3" "3" "$FF_RC"
 
+FF_WTC="$HERE/../../lib/worktree-ceiling.sh"
+mkdir -p "$WORK/wt-off" "$WORK/wt-on" "$WORK/wt-git"
+printf '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}\n' > "$WORK/wt-on/config.json"
+ff_reset_state; ff_fleet 10
+ff_env "FLEET_FILL_WORKTREE_CMD=bash $FF_WTC" "HIMMEL_CONFIG_DIR=$WORK/wt-off" "HIMMEL_WORKTREE_CEILING=0"
+ff_plan
+check "P-worktree-real: guard off ignores a zero ceiling" "10" "$(ff_picks)"
+ff_env "HIMMEL_CONFIG_DIR=$WORK/wt-on"
+ff_plan
+has "P-worktree-real: guard on throttles to the ceiling" "$FF_OUT" "supply-short picks=0 slack=10 worktree-ceiling"
+printf '#!/bin/sh\ncase " $* " in *" worktree list "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/wt-git/git"
+chmod +x "$WORK/wt-git/git"
+ff_reset_state; ff_env "FLEET_FILL_WORKTREE_CMD=bash $FF_WTC" "HIMMEL_CONFIG_DIR=$WORK/wt-on"
+FF_PATH="$WORK/wt-git:$PATH" ff_plan
+FF_PATH=""
+has "P-worktree-real: an unreadable worktree list stops" "$FF_OUT" "STOP worktree-unread"
+check "P-worktree-real: exit 3" "3" "$FF_RC"
+
 ff_reset_state; ff_fleet 10; ff_slots 5 4
 ff_run --doc "$FF_SCDOC" --workers-from "$FF_SCMAN" --parent "$FF_DOC" --plan-only
 check "P-subchief: a sub-chief with k=6 and 4 occupied has slack 2" "2" "$(ff_picks)"

@@ -2,6 +2,10 @@
 WTC_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/load-dotenv.sh
 . "$WTC_HERE/load-dotenv.sh"
+if [ -r "$WTC_HERE/workflow-guards.sh" ]; then
+    # shellcheck source=scripts/lib/workflow-guards.sh
+    . "$WTC_HERE/workflow-guards.sh"
+fi
 
 WTC_DEFAULT_CEILING=100
 WTC_DEFAULT_ALARM=70
@@ -53,6 +57,9 @@ wtc_live_count() {
 
 wtc_check() {
     local primary="${1:-}" label="${2:-worktree}" live ceiling
+    if command -v workflow_guard_enabled >/dev/null 2>&1; then
+        workflow_guard_enabled worktree_ceiling || return 0
+    fi
     ceiling=$(wtc_ceiling)
     if ! live=$(wtc_live_count "$primary"); then
         echo "ERR $label: cannot read worktree list — refusing to create (cannot verify the ceiling)" >&2
@@ -79,7 +86,14 @@ _wtc_main() {
         alarm) wtc_alarm; echo ;;
         count) wtc_live_count "$primary" ;;
         check) wtc_check "$primary" "$label" ;;
-        *) echo "usage: worktree-ceiling.sh ceiling|alarm|count|check [--primary DIR] [--label NAME]" >&2; return 2 ;;
+        enabled)
+            if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled worktree_ceiling; then
+                echo disabled
+            else
+                echo enabled
+            fi
+            ;;
+        *) echo "usage: worktree-ceiling.sh ceiling|alarm|count|check|enabled [--primary DIR] [--label NAME]" >&2; return 2 ;;
     esac
 }
 

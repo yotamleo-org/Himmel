@@ -430,7 +430,13 @@ fi
 
 lane=""
 reg_claudex=0
-if [ "$lane_exempt" != "1" ]; then
+_wg_lane_steering=1
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled implementor_lane_steering; then _wg_lane_steering=0; fi
+fi
+if [ "$lane_exempt" != "1" ] && [ "$_wg_lane_steering" = "1" ]; then
     resolver="$repo_root/scripts/lanes/resolve.mjs"
     if ! command -v node >/dev/null 2>&1; then
         warn "node not on PATH — cannot resolve implementation lanes; continuing to bank guard"

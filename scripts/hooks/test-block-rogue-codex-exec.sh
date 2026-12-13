@@ -9,8 +9,13 @@ fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 
-ERR="$(mktemp)"
-trap 'rm -f "$ERR"' EXIT
+ERR="$(mktemp "${TMPDIR:-/tmp}/rogue-codex-err.XXXXXX")" || exit 1
+WG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/rogue-codex-wg.XXXXXX")" || exit 1
+trap 'rm -rf "$ERR" "$WG_TMP"' EXIT
+mkdir -p "$WG_TMP/on" "$WG_TMP/off"
+printf '{"policy":{"workflowGuards":{"rogue_codex_exec":true}}}\n' > "$WG_TMP/on/config.json"
+export HIMMEL_CONFIG_DIR="$WG_TMP/on"
+unset CODEX_EXEC_RAW_OK HIMMEL_CODEX_DISPATCH
 
 run_hook() {
   printf '{"tool_name":"%s","tool_input":{"command":%s}}' "$1" "$(printf '%s' "$2" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.stringify(d)))' 2>/dev/null || printf '%s' "$2" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" | bash "$HOOK" >/dev/null 2>"$ERR"
@@ -285,6 +290,75 @@ chmod +x "$SD/native-m/claude"
 LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_CODEX_DISPATCH=1 HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native-m/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_RC=$?
 [ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = unset ] && pass "the worker launcher clears an inherited dispatch marker" || fail "inherited HIMMEL_CODEX_DISPATCH reached the worker or the launch failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
+
+UNSAFE_CMDS=(
+  'codex exec --yolo hi'
+  'codex exec --dangerously-bypass-approvals-and-sandbox hi'
+  'codex exec --sandbox danger-full-access hi'
+  'codex exec -s "danger-full-access" hi'
+  'codex exec -sdanger-full-access hi'
+  'codex exec --sandbox=danger-full-access hi'
+  'codex exec -c sandbox_mode=danger-full-access hi'
+  'codex exec --config sandbox_mode="danger-full-access" hi'
+  'codex exec -p wide hi'
+  'codex exec --profile wide hi'
+  'codex exec --disable hooks hi'
+  'codex exec --enable x hi'
+  'codex exec --add-dir /etc hi'
+  'codex exec --dangerously-bypass-hook-trust hi'
+  'codex exec --ignore-rules hi'
+  'codex -c a=b exec hi'
+  'codex exec "a; b" --yolo'
+  'codex exec hi 2>&1 --yolo'
+  'codex exec $(cat brief) --yolo'
+  'FOO="a b" codex exec --yolo'
+  $'codex exec hi \\\n  --yolo'
+  $'codex exec "line one\nline two" --yolo'
+  $'cat <<EOF\ndon\'t\nEOF\ncodex exec --yolo'
+)
+for mode in on off; do
+  for c in "${UNSAFE_CMDS[@]}"; do
+    HIMMEL_CONFIG_DIR="$WG_TMP/$mode" run_hook Bash "$c"
+    [ "$RC" -eq 2 ] && grep -q "trust-widening" "$ERR" && pass "guard $mode refuses: $c" || fail "guard $mode allowed (rc=$RC): $c"
+    CODEX_EXEC_RAW_OK=1 HIMMEL_CONFIG_DIR="$WG_TMP/$mode" run_hook Bash "$c"
+    [ "$RC" -eq 2 ] && pass "guard $mode RAW_OK refuses: $c" || fail "guard $mode RAW_OK allowed (rc=$RC): $c"
+  done
+done
+SAFE_CMDS=(
+  'codex exec --sandbox workspace-write hi'
+  'codex exec -C /x -s read-only hi'
+  'codex exec hi && mkdir -p out'
+  'codex exec hi; bash -c true'
+  'codex exec "explain --yolo and -c"'
+  'codex exec hi # --yolo'
+  'grep -c x f | codex exec -'
+)
+for c in "${SAFE_CMDS[@]}"; do
+  HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "$c"
+  [ "$RC" -eq 0 ] && pass "default OFF allows: $c" || fail "default OFF blocked (rc=$RC): $c"
+done
+printf '%s\n' '#!/usr/bin/env bash' 'mkdir -p out' 'codex exec --sandbox workspace-write hi' > "$SD/safe.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'codex exec --yolo hi' > "$SD/yolo.sh"
+HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "bash $SD/safe.sh"
+[ "$RC" -eq 0 ] && pass "default OFF allows a sandboxed script run" || fail "default OFF blocked a sandboxed script (rc=$RC)"
+CODEX_EXEC_RAW_OK=1 HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "bash $SD/yolo.sh"
+[ "$RC" -eq 2 ] && pass "default OFF refuses a --yolo script even under RAW_OK" || fail "--yolo script allowed (rc=$RC)"
+
+for flag in --yolo --dangerously-bypass-approvals-and-sandbox -sdanger-full-access -cx=y --config=x=y -pwide --profile=wide --disable=hooks --enable=x --add-dir=/etc --dangerously-bypass-hook-trust --ignore-rules; do
+  run_shim HIMMEL_CONFIG_DIR="$WG_TMP/off" codex exec "$flag" go
+  [ "$RC" -eq 2 ] && case "$OUT" in *trust-widening*) true ;; *) false ;; esac && pass "shim OFF refuses $flag" || fail "shim OFF let $flag through (rc=$RC out=$OUT)"
+  run_shim HIMMEL_CONFIG_DIR="$WG_TMP/off" CODEX_EXEC_RAW_OK=1 codex exec "$flag" go
+  [ "$RC" -eq 2 ] && pass "shim OFF RAW_OK refuses $flag" || fail "shim RAW_OK let $flag through (rc=$RC)"
+done
+run_shim HIMMEL_CONFIG_DIR="$WG_TMP/off" codex exec --sandbox workspace-write go
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec --sandbox workspace-write go marker=unset" ] && pass "symlinked shim OFF allows a sandboxed raw run" || fail "symlinked shim OFF refused a sandboxed run (rc=$RC out=$OUT)"
+mkdir -p "$SD/lone" "$SD/lonebin"
+cp "$SCRIPT_DIR/../codex/codex-exec-shim.sh" "$SD/lone/codex-exec-shim.sh"
+chmod +x "$SD/lone/codex-exec-shim.sh"
+ln -s "$SD/lone/codex-exec-shim.sh" "$SD/lonebin/codex"
+OUT="$(env -u HIMMEL_CODEX_DISPATCH "PATH=$SD/lonebin:$SD/real:$PATH" CODEX_EXEC_RAW_OK=1 codex exec go 2>&1)"
+RC=$?
+[ "$RC" -eq 2 ] && case "$OUT" in *codex-arg-filter*) true ;; *) false ;; esac && pass "shim without codex-arg-filter.sh refuses exec" || fail "shim without the filter ran (rc=$RC out=$OUT)"
 
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
 [ "$?" -eq 0 ] && pass "payload without a command field allowed" || fail "command-less payload blocked"

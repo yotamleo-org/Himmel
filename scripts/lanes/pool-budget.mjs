@@ -175,7 +175,7 @@ export function plan(state, caps) {
   if (!isObj(caps)) fail('caps must be an object');
   const buildWip = checkCap(caps.build_wip, 'build_wip');
   const parkedPr = checkCap(caps.parked_pr, 'parked_pr');
-  if (caps.worktree_ceiling !== undefined) checkCap(caps.worktree_ceiling, 'worktree_ceiling');
+  if (caps.worktree_ceiling !== undefined && caps.worktree_ceiling !== null) checkCap(caps.worktree_ceiling, 'worktree_ceiling');
   const { tracks, focus, fairness, build, parked, waiting } = validateState(state);
   const embargo = focus !== null && focus.embargo;
 
@@ -324,10 +324,14 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
   const buildWip = cap('HIMMEL_BUILD_WIP_CAP', 'build_wip', DEFAULT_BUILD_WIP);
   const parkedPr = cap('HIMMEL_PARKED_PR_CAP', 'parked_pr', DEFAULT_PARKED_PR);
 
-  let ceilingN;
+  const wg = isObj(policy.workflowGuards) ? policy.workflowGuards : null;
+  const ceilingEnabled = wg !== null && wg.worktree_ceiling === true;
+  let ceilingN = null;
   if (ceiling !== undefined) {
     ceilingN = checkCap(ceiling, 'ceiling');
     sources.worktree_ceiling = 'flag';
+  } else if (!ceilingEnabled && ceilingCmd === undefined) {
+    sources.worktree_ceiling = 'disabled';
   } else {
     const [cmd, ...args] = ceilingCmd ?? ['bash', READER, 'ceiling'];
     const r = spawnSync(cmd, args, { env, encoding: 'utf8', shell: false, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -338,7 +342,7 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
     ceilingN = checkCap(Number(out), 'ceiling');
     sources.worktree_ceiling = 'command';
   }
-  if (buildWip + parkedPr > ceilingN) {
+  if (ceilingN !== null && buildWip + parkedPr > ceilingN) {
     fail(`build_wip ${buildWip} + parked_pr ${parkedPr} exceeds worktree_ceiling ${ceilingN}`);
   }
   return { build_wip: buildWip, parked_pr: parkedPr, worktree_ceiling: ceilingN, sources };

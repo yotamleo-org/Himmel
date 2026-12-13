@@ -25,7 +25,7 @@ fail=0
 
 REG_CLAUDEX="$TMP/claudex.json"
 REG_GLM="$TMP/glm.json"
-REG_NONE="$TMP/none.json"
+REG_NONE="$TMP/none"
 REG_BOTH="$TMP/both.json"
 printf '%s\n' '{"lanes":[{"id":"claudex","class":"impl","probe":{"kind":"always"}}]}' > "$REG_CLAUDEX"
 printf '%s\n' '{"lanes":[{"id":"glm","class":"impl","probe":{"kind":"always"}}]}' > "$REG_GLM"
@@ -194,9 +194,13 @@ mkcache_both() {
         "$2" "$(( $(date +%s) + 3600 ))" "$3" "$(( $(date +%s) + 3600 ))" > "$1"
 }
 
+WG_ON_CFG="$TMP/wg-on"
+mkdir -p "$WG_ON_CFG"
+printf '{"policy":{"workflowGuards":{"implementor_lane_steering":true}}}\n' > "$WG_ON_CFG/config.json"
+
 run_hook() {
     local name="$1" registry="$2" json="$3"; shift 3
-    printf '%s' "$json" | env -u IMPL_GUARD_OK -u IMPL_GUARD_DISABLE -u IMPL_GUARD_HARD -u IMPL_GUARD_WARN -u IMPL_GUARD_WEEKLY_HARD -u IMPL_GUARD_WEEKLY_WARN -u CADENCE_USAGE_MAX_PCT -u IMPL_GUARD_USAGE_STATUS_CMD -u IMPL_GUARD_USAGE_BUDGET_SECS HOME="$TMP/home" CLAUDE_ACCOUNT_CONFIG="$TMP/home/.claude.json" USAGE_LIFT_FILE="$TMP/no-lift.json" CLAUDE_PROJECT_DIR="$FAKE_REPO_FULL" LANES_REGISTRY="$registry" PATH="$STUB_BUN_DIR:$PATH" IMPL_GUARD_USAGE_STATUS_CMD="$BANK_FUNDED_CMD" IMPL_GUARD_READINESS_CMD="$READY_ALL_CMD" "$@" "$BASH_ABS" "$HOOK" \
+    printf '%s' "$json" | HIMMEL_CONFIG_DIR="$WG_ON_CFG" env -u IMPL_GUARD_OK -u IMPL_GUARD_DISABLE -u IMPL_GUARD_HARD -u IMPL_GUARD_WARN -u IMPL_GUARD_WEEKLY_HARD -u IMPL_GUARD_WEEKLY_WARN -u CADENCE_USAGE_MAX_PCT -u IMPL_GUARD_USAGE_STATUS_CMD -u IMPL_GUARD_USAGE_BUDGET_SECS HOME="$TMP/home" CLAUDE_ACCOUNT_CONFIG="$TMP/home/.claude.json" USAGE_LIFT_FILE="$TMP/no-lift.json" CLAUDE_PROJECT_DIR="$FAKE_REPO_FULL" LANES_REGISTRY="$registry" PATH="$STUB_BUN_DIR:$PATH" IMPL_GUARD_USAGE_STATUS_CMD="$BANK_FUNDED_CMD" IMPL_GUARD_READINESS_CMD="$READY_ALL_CMD" "$@" "$BASH_ABS" "$HOOK" \
         >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }
@@ -204,6 +208,16 @@ run_hook() {
 combined_output() {
     cat "$TMP/out-$1" "$TMP/err-$1" 2>/dev/null
 }
+
+echo "=== default OFF lane steering keeps 80%/85% quota hard-cap ==="
+CACHE_DEF_LOW="$TMP/cache-def-low.json"
+CACHE_DEF_HOT="$TMP/cache-def-hot.json"
+mkcache "$CACHE_DEF_LOW" 20
+mkcache "$CACHE_DEF_HOT" 85
+RC_DEF_ALLOW=$(run_hook def-lane-off "$REG_CLAUDEX" "$(payload general-purpose sonnet "Implement ${KEY_PFX}-1513" 'Write the guard and commit the changes.')" HIMMEL_CONFIG_DIR="$TMP/none" IMPL_GUARD_CACHE_PATH="$CACHE_DEF_LOW")
+assert_rc "default OFF allows Agent implementation even when claudex is available" 0 "$RC_DEF_ALLOW"
+RC_DEF_QUOTA=$(run_hook def-quota-still-on "$REG_CLAUDEX" "$(payload general-purpose sonnet "Implement ${KEY_PFX}-1513" 'Write the guard and commit the changes.')" HIMMEL_CONFIG_DIR="$TMP/none" IMPL_GUARD_CACHE_PATH="$CACHE_DEF_HOT")
+assert_rc "default OFF lane steering STILL enforces 80% 5h quota hard-cap" 2 "$RC_DEF_QUOTA"
 
 echo "=== lane-routing policy ==="
 
@@ -576,7 +590,7 @@ assert_rc "malformed input allows" 0 "$RC14"
 MISSING_ROOT="$TMP/no-repo"
 mkdir -p "$MISSING_ROOT"
 printf '%s' "$(payload general-purpose sonnet "Implement ${KEY_PFX}-1513" 'Write the code.')" \
-    | env -u IMPL_GUARD_OK -u IMPL_GUARD_DISABLE -u IMPL_GUARD_HARD -u IMPL_GUARD_WARN -u IMPL_GUARD_WEEKLY_HARD -u IMPL_GUARD_WEEKLY_WARN -u CADENCE_USAGE_MAX_PCT -u IMPL_GUARD_USAGE_STATUS_CMD -u IMPL_GUARD_USAGE_BUDGET_SECS HOME="$TMP/home" CLAUDE_ACCOUNT_CONFIG="$TMP/home/.claude.json" USAGE_LIFT_FILE="$TMP/no-lift.json" CLAUDE_PROJECT_DIR="$MISSING_ROOT" LANES_REGISTRY="$REG_CLAUDEX" IMPL_GUARD_CACHE_PATH="$CACHE_LOW" bash "$HOOK" \
+    | env -u IMPL_GUARD_OK -u IMPL_GUARD_DISABLE -u IMPL_GUARD_HARD -u IMPL_GUARD_WARN -u IMPL_GUARD_WEEKLY_HARD -u IMPL_GUARD_WEEKLY_WARN -u CADENCE_USAGE_MAX_PCT -u IMPL_GUARD_USAGE_STATUS_CMD -u IMPL_GUARD_USAGE_BUDGET_SECS HOME="$TMP/home" CLAUDE_ACCOUNT_CONFIG="$TMP/home/.claude.json" USAGE_LIFT_FILE="$TMP/no-lift.json" CLAUDE_PROJECT_DIR="$MISSING_ROOT" HIMMEL_CONFIG_DIR="$WG_ON_CFG" LANES_REGISTRY="$REG_CLAUDEX" IMPL_GUARD_CACHE_PATH="$CACHE_LOW" bash "$HOOK" \
         >"$TMP/out-missing" 2>"$TMP/err-missing"
 RC15=$?
 assert_rc "missing resolver allows when bank cannot be checked" 0 "$RC15"
@@ -1215,6 +1229,17 @@ chmod +x "$BUN_THROW_DIR/bun"
 RC_RG_H=$(run_hook round-runtime-failure "$REG_NONE" "$(payload_cwd general-purpose sonnet "Implement ${KEY_PFX}-9001" 'Write the code and commit it.' "$RG_REPO_AD")" IMPL_GUARD_CACHE_PATH="$TMP/does-not-exist.json" PATH="$BUN_THROW_DIR:$PATH")
 assert_rc "(h) round-guard probe crashing (rc=1) fails CLOSED on an implementor dispatch" 2 "$RC_RG_H"
 assert_contains "(h) refusal says it is failing CLOSED" "failing CLOSED" "$(combined_output round-runtime-failure)"
+
+echo "=== a missing workflow-guards.sh keeps lane steering on ==="
+NOLIB="$TMP/nolib/scripts/hooks"
+mkdir -p "$NOLIB"
+cp "$HOOK" "$NOLIB/"
+cp -R "$(dirname "$HOOK")/lib" "$NOLIB/"
+NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
+REAL_HOOK="$HOOK"; HOOK="$NOLIB_HOOK"
+RC_NOLIB=$(run_hook nolib-lane "$REG_CLAUDEX" "$(payload general-purpose sonnet "Implement ${KEY_PFX}-1513" 'Write the guard and commit the changes.')" HIMMEL_CONFIG_DIR="$TMP/none" IMPL_GUARD_CACHE_PATH="$CACHE_DEF_LOW")
+assert_rc "missing workflow-guards.sh still steers to the lane" 2 "$RC_NOLIB"
+HOOK="$REAL_HOOK"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

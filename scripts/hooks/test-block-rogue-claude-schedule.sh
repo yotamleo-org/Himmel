@@ -12,14 +12,19 @@ HOOK="$(cd "$(dirname "$0")" && pwd)/block-rogue-claude-schedule.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK"
 
 FAILED=0
+WG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/rogue-sched.XXXXXX")" || exit 1
+trap 'rm -rf "$WG_TMP"' EXIT
+WG_ON_CFG="$WG_TMP/wg-on"
+mkdir -p "$WG_ON_CFG"
+printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true}}}\n' > "$WG_ON_CFG/config.json"
 
 run_case() {
     local input="$1"
     local env_assign="${2:-}"
     if [ -n "$env_assign" ]; then
-        printf '%s' "$input" | env "$env_assign" bash "$HOOK" >/dev/null 2>&1
+        printf '%s' "$input" | HIMMEL_CONFIG_DIR="$WG_ON_CFG" env "$env_assign" bash "$HOOK" >/dev/null 2>&1
     else
-        printf '%s' "$input" | bash "$HOOK" >/dev/null 2>&1
+        printf '%s' "$input" | HIMMEL_CONFIG_DIR="$WG_ON_CFG" bash "$HOOK" >/dev/null 2>&1
     fi
     echo "$?"
 }
@@ -77,6 +82,19 @@ assert_rc "/claude at end anchor"                 2 "$(run_case "$(j_bash 'schta
 assert_rc "schtasks /create claudette (near-miss)" 0 "$(run_case "$(j_bash 'schtasks /create /tn X /tr "claudette run" /sc ONCE /st 04:30 /f')")"
 
 assert_rc "incident + ROGUE_SCHEDULE_OK=1"        0 "$(run_case "$(j_pwsh "$INCIDENT")" "ROGUE_SCHEDULE_OK=1")"
+
+WG_EMPTY_CFG="$WG_TMP/wg-empty"
+mkdir -p "$WG_EMPTY_CFG"
+printf '{}\n' > "$WG_EMPTY_CFG/config.json"
+assert_rc "default OFF allows incident (PowerShell)" 0 "$(printf '%s' "$(j_pwsh "$INCIDENT")" | HIMMEL_CONFIG_DIR="$WG_EMPTY_CFG" bash "$HOOK" >/dev/null 2>&1; echo "$?")"
+assert_rc "default OFF allows crontab install claude" 0 "$(printf '%s' "$(j_bash 'echo "30 4 * * * /home/u/.local/bin/claude \"load h\"" | crontab -')" | HIMMEL_CONFIG_DIR="$WG_EMPTY_CFG" bash "$HOOK" >/dev/null 2>&1; echo "$?")"
+
+NOLIB="$WG_TMP/nolib/scripts/hooks"
+mkdir -p "$NOLIB"
+cp "$HOOK" "$NOLIB/"
+cp -R "$(dirname "$HOOK")/lib" "$NOLIB/"
+NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
+assert_rc "missing workflow-guards.sh still denies" 2 "$(printf '%s' "$(j_pwsh "$INCIDENT")" | HIMMEL_CONFIG_DIR="$WG_EMPTY_CFG.d" bash "$NOLIB_HOOK" >/dev/null 2>&1; echo "$?")"
 
 if [ "$FAILED" -ne 0 ]; then
     echo "FAILED: $FAILED case(s)"
