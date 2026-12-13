@@ -264,31 +264,25 @@ grepq "$conflict_out" -iE 'ENOENT|no such file|not valid JSON|invalid profile' \
   && fail "caseD: the profile must not even be OPENED when the flags conflict: $conflict_out"
 echo "ok: caseD bad/opt-in/empty --lanes and --from-profile conflicts all exit 2 with the conflict message"
 
-expect_rc2 scope-conflict --scope project --with-codex
-expect_rc2 scope-conflict-lanes --scope project --lanes none
+sDscopeC="$work/d-scope-codex"; mkdir -p "$sDscopeC"; hDscopeC="$work/d-scope-codex-home"; mkdir -p "$hDscopeC"
+fDscopeC="$work/d-scope-codex-fix"; make_fixture "$fDscopeC"
+capture "$sDscopeC" "$hDscopeC" "$fDscopeC" --scope project --with-codex
+[ "$rc" -eq 0 ] || fail "caseD: --scope project --with-codex with no terminal should install, not be refused (got rc=$rc): $out"
+grepq "$out" 'cannot be combined' && fail "caseD: --scope + --with-codex must not report a flag conflict: $out"
+grepq "$out" -F '"codex"' || fail "caseD: --scope project --with-codex should select the codex lane in the derived answers: $out"
+grepq "$out" 'lane codex' || fail "caseD: --scope project --with-codex should carry the codex lane into the summary: $out"
 
-set +e
-scope_conflict_out=$(cd "$fD_rc2" && HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/caseD-scope-conflict.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseD-scope-conflict.himmelctl-cache/luna-config.json")" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fD_rc2")" \
-  "$node_bin" "$wizard" install --dry-run --scope project --with-codex </dev/null 2>&1)
-scope_conflict_rc=$?
-set -e
-[ "$scope_conflict_rc" -eq 2 ] \
-  || fail "caseD: --scope + --with-codex should exit 2 (got $scope_conflict_rc): $scope_conflict_out"
-grepq "$scope_conflict_out" 'cannot be combined with --scope' \
-  || fail "caseD: --scope + --with-codex should report the flag CONFLICT naming --scope: $scope_conflict_out"
-grepq "$scope_conflict_out" 'drop --scope' \
-  || fail "caseD: --scope conflict recovery hint should say 'drop --scope', not --from-profile: $scope_conflict_out"
-grepq "$scope_conflict_out" 'drop --from-profile' \
-  && fail "caseD: --scope conflict recovery hint must not mention --from-profile, which was absent from this invocation: $scope_conflict_out"
+sDscopeN="$work/d-scope-none"; mkdir -p "$sDscopeN"; hDscopeN="$work/d-scope-none-home"; mkdir -p "$hDscopeN"
+fDscopeN="$work/d-scope-none-fix"; make_fixture "$fDscopeN"
+capture "$sDscopeN" "$hDscopeN" "$fDscopeN" --scope project --lanes none
+[ "$rc" -eq 0 ] || fail "caseD: --scope project --lanes none should install (got rc=$rc): $out"
 
 sDscope="$work/d-scope"; mkdir -p "$sDscope"; hDscope="$work/d-scope-home"; mkdir -p "$hDscope"
 fDscope="$work/d-scope-fix"; make_fixture "$fDscope"
 capture "$sDscope" "$hDscope" "$fDscope" --scope project
 [ "$rc" -eq 0 ] || fail "caseD: --scope project alone (no lane flags) should still install (got rc=$rc): $out"
-echo "ok: caseD --scope + lane-flag conflict is refused the same way --from-profile is; bare --scope still installs"
+grepq "$out" -F '"codex"' && fail "caseD: bare --scope project must not select codex: $out"
+echo "ok: caseD --scope accepts --with-codex/--lanes none (lane added to the shipped profile, no flag conflict); --from-profile still refuses them; bare --scope selects no lane"
 
 sD2="$work/d2"; mkdir -p "$sD2"; hD2="$work/d2-home"; mkdir -p "$hD2"
 fD2="$work/d2-fix"; make_fixture "$fD2"

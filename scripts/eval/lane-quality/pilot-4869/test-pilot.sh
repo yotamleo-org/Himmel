@@ -309,27 +309,19 @@ chmod +x "$SB5183/claude" "$SB5183/curl"
 lane_home() { rm -rf "$TMP/lh-$1"; mkdir -p "$TMP/lh-$1/.claude"; echo '{"model":"x","env":{"ANTHROPIC_AUTH_TOKEN":"t","K":"v"}}' >"$TMP/lh-$1/.claude/settings.json"; }
 lane_run() {
   local l="$1"; shift
-  if [ "$l" = deepseek ]; then
-    (cd "$REALR" && env -i PATH="$SB5183:$NB5183:/usr/bin:/bin" HOME="$TMP/lh-$l" DEEPSEEK_API_KEY=k HIMMEL_DEEPSEEK_INFERENCE_OK=1 CLAUDE_DEEPSEEK_DOTENV_ROOT="$SB5183" CLAUDE_DEEPSEEK_CWD="$REALR" bash "$REALS/claude-deepseek" "$@" 2>&1)
-  else
-    (cd "$REALR" && env -i PATH="$SB5183:$NB5183:/usr/bin:/bin" HOME="$TMP/lh-$l" CLIPROXY_API_KEY=k CODEX_MODEL=gpt-5.6-sol CLAUDEX_CLASSIFIER_MODEL=gateway CLAUDE_CODEX_DOTENV_ROOT="$SB5183" bash "$REALS/claude-codex" "$@" 2>&1)
-  fi
+  (cd "$REALR" && env -i PATH="$SB5183:$NB5183:/usr/bin:/bin" HOME="$TMP/lh-$l" DEEPSEEK_API_KEY=k HIMMEL_DEEPSEEK_INFERENCE_OK=1 CLAUDE_DEEPSEEK_DOTENV_ROOT="$SB5183" CLAUDE_DEEPSEEK_CWD="$REALR" bash "$REALS/claude-deepseek" "$@" 2>&1)
 }
-for l in deepseek codex; do
-  lane_home "$l"
-  out="$(lane_run "$l" --seed-only)"; rc=$?
-  cd5183="$TMP/lh-$l/.claude-$l"
-  check "the $l launcher's --seed-only seeds the config dir and launches nothing" '[ "$rc" = 0 ] && [ -f "$cd5183/.seeded" ] && ! printf "%s\n" "$out" | grep -q "^argv=" && jq -e ".env.K == \"v\" and (has(\"model\") | not) and (.env | has(\"ANTHROPIC_AUTH_TOKEN\") | not)" "$cd5183/settings.json" >/dev/null'
-  if [ "$(id -u)" != 0 ]; then
-    chmod -R a-w "$cd5183"
-    out="$(lane_run "$l" --model sonnet hello)"; rc=$?
-    chmod -R u+w "$cd5183"
-    check "the $l launcher accepts a current, read-only seed without rewriting it" '[ "$rc" = 0 ] && printf "%s\n" "$out" | grep -qx "argv=hello" && ! printf "%s\n" "$out" | grep -qi "seed failed\|FAILED to"'
-  fi
-done
-lane_home codex
-out="$(lane_run codex --seed-only --preflight-only)"; rc=$?
-check "the codex launcher refuses --seed-only with --preflight-only and seeds nothing" '[ "$rc" = 2 ] && [ ! -e "$TMP/lh-codex/.claude-codex/.seeded" ]'
+l=deepseek
+lane_home "$l"
+out="$(lane_run "$l" --seed-only)"; rc=$?
+cd5183="$TMP/lh-$l/.claude-$l"
+check "the $l launcher's --seed-only seeds the config dir and launches nothing" '[ "$rc" = 0 ] && [ -f "$cd5183/.seeded" ] && ! printf "%s\n" "$out" | grep -q "^argv=" && jq -e ".env.K == \"v\" and (has(\"model\") | not) and (.env | has(\"ANTHROPIC_AUTH_TOKEN\") | not)" "$cd5183/settings.json" >/dev/null'
+if [ "$(id -u)" != 0 ]; then
+  chmod -R a-w "$cd5183"
+  out="$(lane_run "$l" --model sonnet hello)"; rc=$?
+  chmod -R u+w "$cd5183"
+  check "the $l launcher accepts a current, read-only seed without rewriting it" '[ "$rc" = 0 ] && printf "%s\n" "$out" | grep -qx "argv=hello" && ! printf "%s\n" "$out" | grep -qi "seed failed\|FAILED to"'
+fi
 lane_home deepseek
 lane_run deepseek --seed-only >/dev/null
 cs5183="$TMP/lh-deepseek/.claude-deepseek/settings.json"
@@ -362,32 +354,6 @@ argv=hello
 EOF
 )"
 check 'the deepseek launcher normal path (argv, env, banner) is unchanged by --seed-only' '[ "$got" = "$want" ]'
-lane_home codex
-got="$(lane_run codex --model sonnet hello | grep -vE '^(CLAUDE_CONFIG_DIR|CLAUDE_CODEX_|CLAUDEX_CLASSIFIER_MODEL)')"
-want="$(cat <<'EOF'
-ANTHROPIC_AUTH_TOKEN=k
-ANTHROPIC_BASE_URL=http://127.0.0.1:8317
-ANTHROPIC_DEFAULT_HAIKU_MODEL=gpt-5.6-sol
-ANTHROPIC_DEFAULT_OPUS_MODEL=gpt-5.6-sol
-ANTHROPIC_DEFAULT_SONNET_MODEL=gpt-5.6-sol
-ANTHROPIC_MODEL=gpt-5.6-sol
-CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1
-CLAUDE_CODE_AUTO_COMPACT_WINDOW=272000
-CLAUDE_CODE_AUTO_MODE_SERVER=0
-CLAUDE_CODE_EFFORT_LEVEL=xhigh
-CLAUDE_CODE_MAX_CONTEXT_TOKENS=272000
-CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY=3
-CLAUDE_CODE_SUBAGENT_MODEL=gpt-5.6-sol
-CLAUDE_CODE_USE_BEDROCK=
-CLAUDE_CODE_USE_VERTEX=
-CLIPROXY_API_KEY=k
-CODEX_MODEL=gpt-5.6-sol
-argv=--model
-argv=sonnet
-argv=hello
-EOF
-)"
-check 'the codex launcher normal path (argv, env) is unchanged by --seed-only' '[ "$got" = "$want" ]'
 echo secret >"$TMP/secret"
 live=0
 if bwrap --ro-bind / / true 2>/dev/null; then

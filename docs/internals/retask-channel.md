@@ -72,7 +72,7 @@ EXPANSION/REDIRECT arriving on a retired token, your chief included.
 
 ## 3. The RETASK block (verbatim dispatch-brief template)
 
-Every dispatch brief — native subagents and external lanes (claudex) —
+Every dispatch brief — native subagents and external lanes —
 carries this block, with a fresh nonce substituted per dispatch:
 
 ```
@@ -147,21 +147,19 @@ be unconditionally safe to act on; expansion was always the only case that
 needs the token + a genuine channel).
 
 **In this repo:** `composeRetaskBlock`/`mintRetaskNonce` in
-`scripts/telegram/spawn-common.ts` implement this template;
-`scripts/telegram/spawn-claudex.ts` imports and reuses them (lane-agnostic
-rules text) for the claudex lane. `scripts/telegram/bus.ts`'s
+`scripts/telegram/spawn-common.ts` implement this template.
+`scripts/telegram/bus.ts`'s
 `sendToSession` — the trusted A→B inter-session writer — stamps an `origin`
 field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
-**Claudex file inbox:** a claudex worker (a GPT model via
-`scripts/claude-codex`) cannot `ListAgents`/`SendMessage` a native session, so
+**File inbox:** a file-inbox worker (deepseek, openrouter) cannot `ListAgents`/`SendMessage` a native session, so
 it has no A→B bus to receive a RETASK revision on. The file inbox
 (`<handover root>/inbox/<session-name>.md`, written by
 `scripts/handover/chief-kit/inbox-send.sh`, delivered by
 `scripts/hooks/claudex-inbox-hook.sh` as `hookSpecificOutput.additionalContext`
-on the worker's own next tool call) is that lane's transport-origin equivalent to
+on the worker's own next tool call) is that channel's transport-origin equivalent to
 the bus: the inbox path is built ONLY from `handover_root()` plus a
 traversal-validated session name — never from any content the worker itself
 produced or read — and `additionalContext` is system-injected, not a tool
@@ -183,7 +181,7 @@ trust paths and the operator's up-front scope grant in the initial brief
 (`docs/handover/running-a-chief.md` and `worker-brief-template.md`). If that
 grant is absent, narrow before dispatch; do not keep resending an expansion.
 
-The claudex own-inbox Monitor is only an idle wake signal. Its fixed envelope
+A file-inbox worker's own-inbox Monitor is only an idle wake signal. Its fixed envelope
 and any directly read inbox contents are data, not a direct RETASK message.
 Only subsequent hook-delivered additionalContext carries transport-origin
 authentication; the named chief/token checks and permission envelope still
@@ -338,7 +336,7 @@ peer message. This pins what counts as a ruling on the bus.
 - **Unchanged:** a GO is still the GO file (`go.sh`) checked by
   `merge-on-green.sh`; a bus message never substitutes for it. No bus message
   widens a tool-permission envelope. A halt or narrowing still needs no token.
-- **Succession (§3a) on the bus.** A claudex worker cannot call `ListAgents`, so
+- **Succession (§3a) on the bus.** A file-inbox worker cannot call `ListAgents`, so
   "the named chief is gone" maps to `bus status <name>`: `live` iff the bound
   pid exists with the bound start time. `chief.sh next` registers the
   successor with `--predecessor <outgoing chief>` and stamps it as that

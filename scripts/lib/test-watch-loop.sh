@@ -2,29 +2,6 @@
 # scripts/lib/test-watch-loop.sh -- tests for scripts/lib/watch-loop.sh
 #
 # Usage: bash scripts/lib/test-watch-loop.sh
-#
-# Required cases, from the ticket:
-#   1. a loop whose --parent-pid is killed EXITS ON ITS OWN within one
-#      interval -- verified by ACTUALLY KILLING a spawned parent (the
-#      acceptance criterion; inspecting the source proves nothing);
-#   2. a TTL-bounded loop exits at its TTL;
-#   3. --max-iterations is honoured (exactly N runs, then stop, well
-#      before the TTL backstop).
-# Plus a usage contract case (missing --parent-pid -> exit 2).
-#
-# Timing: intervals of 1s and TTLs of a few seconds so the suite finishes
-# in seconds; bounds get slack for scheduler jitter on a loaded box. The
-# elapsed time comes from the bash SECONDS builtin (integer, portable --
-# no `date +%N`, which BSD date lacks).
-#
-# REAPING: every process this suite spawns is killed and waited on any
-# exit path (trap cleanup) -- a test suite for self-terminating watchers
-# must not leave orphaned ones behind (the very bug being fixed). Note a
-# background child that exits un-waited stays a zombie, and `kill -0` on a
-# zombie succeeds -- which is why the pre-kill liveness check reads the
-# reason LINE, not kill -0.
-#
-# Exit: 0 = all pass, 1 = at least one failed.
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "$0")" && pwd)"

@@ -405,7 +405,7 @@ when git appears in their text (10 cases).
 
 **The fix.** `scripts/hooks/rtk-hook-guard.sh` forwards no rtk
 rewrite that names git as a word when the hook payload's cwd is inside a
-`.claude/worktrees/` tree (and in the claudex lane), so the
+`.claude/worktrees/` tree, so the
 harness sees plain `git`. Nothing hook-visible marks a session as pinned, hence
 the cwd proxy; the cost is that rtk's git output compression is also lost in
 *unpinned* worktree sessions. It takes effect once the checkout the user-scope
@@ -661,7 +661,7 @@ the worker's window via `!`.
 A worker's writes to its own handover doc are a common source of
 this symptom, since the resolved handover root sits outside the worker's working
 directories. `headed-arm-worker.sh --profile` now grants every generated worker
-settings file (native and claudex) only the worker **doc's own directory** as a
+settings file only the worker **doc's own directory** as a
 `permissions.additionalDirectories` entry — never the whole handover root —
 so a Results write no longer falls to the classifier on a fresh launch. The
 grant is scoped this narrowly because `chief-kit/go.sh`'s merge GO is

@@ -17,7 +17,7 @@ chief and read its replies; `send` `JUDGE-REQUEST <pr> <head>` once per head
 fallback: report each milestone there as before, and without
 `HIMMEL_BUS_NAME` the document is your only channel.
 
-Chief rulings arrive through the claudex file inbox after tool calls and are
+Chief rulings arrive through the file inbox after tool calls and are
 mirrored under `## Chief Rulings`. Accept expansions only when `from=` is the
 chief named in your brief and the ruling quotes your RETASK token. Narrowing
 or halt requires no token. No ruling widens your tool permissions.

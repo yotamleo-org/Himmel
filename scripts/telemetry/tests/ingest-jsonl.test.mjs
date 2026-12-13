@@ -110,6 +110,19 @@ test('long session keys stay distinct, nested ticket totals survive, mixed-price
   assert.throws(() => w.ingest({ ledgers: ['flow-runs'] }), /unsupported telemetry ledger: flow-runs/);
 });
 
+test('a session split across two logins keeps its exact totals in one phase rollup, and a newer row of one login replaces only that login', t => {
+  const w = world(t);
+  const phase = (account, calls, usd, mark = 'derived') => ({ kind: 'phase-cost', day: '2026-12-01', session: 's', parent: null, lane: 'claude', class: 'worker', model: 'm', phase: 'p',
+    account, phase_rule: 'v1', calls, in: calls, out: 1, cache_read: 10, cc_5m: 0, cc_1h: 0, usd, mark });
+  w.append('usage-records', [phase('a'.repeat(16), 2, 1.5), phase('b'.repeat(16), 3, 2.5, 'unpriced'), phase('a'.repeat(16), 4, 3)]);
+  w.ingest({ ledgers: ['usage-records'] });
+  const db = new DatabaseSync(w.db, { readOnly: true });
+  try {
+    assert.deepEqual(db.prepare('SELECT calls, tokens_in, cache_read, usd, mark FROM usage_phase_rollups').all().map(r => ({ ...r })), [{ calls: 7, tokens_in: 7, cache_read: 20, usd: 5.5, mark: 'unpriced' }]);
+    assert.deepEqual({ ...db.prepare('SELECT phases, calls, usd FROM usage_daily_rollups').get() }, { phases: 1, calls: 7, usd: 5.5 });
+  } finally { db.close(); }
+});
+
 test('metric limits and pipe characters in grouping fields keep rollups distinct', t => {
   const metrics = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`m${String(i).padStart(2, '0')}`, i]));
   metrics['x'.repeat(101)] = 1;
