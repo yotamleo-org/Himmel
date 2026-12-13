@@ -23,7 +23,6 @@ git config user.name test
 export JIRA_PROJECT_KEY=HIMMEL
 key=$JIRA_PROJECT_KEY-42
 git init -q -b main "$a"
-echo "$PWD/.git/objects" >"$a/.git/objects/info/alternates"
 printf '## Proof\nCheck the feature\n' >"$d/$key.md"
 echo 'exit 1' >"$a/scripts/evidence/record.sh"
 git config user.email test@example.org
@@ -50,6 +49,10 @@ echo topic >>README.md
 commit
 run
 run --verify
+printf 'feat: [%s] [%s-43] check both\n' "$key" "$JIRA_PROJECT_KEY" >"$title"
+run
+printf 'feat: [%s] check details\n' "$key" >"$title"
+run
 echo '# policy' >>"$a/scripts/lint/no-tmp-literal-allow.tsv"
 red stale --verify
 run
@@ -98,6 +101,12 @@ printf '# evidence: feature\n# not-shown: production\n# mutate: feature.sh:1\nex
 echo 'echo new' >feature.sh
 echo 'exit 99' >scripts/ci/verify-pr-evidence.sh
 commit
+printf '## DoD\n- lint\n## Proof\nEvidence: before-after\n' >"$d/ticket"
+cp "$d/$key.md" "$d/saved"
+printf '## Proof\nEvidence: none (class: host-tool; paths: scripts/, feature.sh) — requires a host service\n' >"$d/$key.md"
+run
+red 'policy.*ticket' --ticket-file "$d/ticket"
+mv "$d/saved" "$d/$key.md"
 touch .git/dev-contract/sentinel
 export DEV_CONTRACT_PRIVATE_SENTINEL=private
 cat >"$a/scripts/evidence/record.sh" <<'STUB'
@@ -127,7 +136,7 @@ STUB
 run
 run --verify
 cp "$a/scripts/ci/verify-pr-evidence.sh" "$d/original"
-sed "s/report\['status'\] = 'passed'/tickets[key]['decision'] = 'not-required'; &/" "$d/original" >"$a/scripts/ci/verify-pr-evidence.sh"
+sed "s/report\['tickets'\] = tickets/&; tickets[keys[0]]['reason'] = 'wrong'/" "$d/original" >"$a/scripts/ci/verify-pr-evidence.sh"
 red 'invalid.*verify-pr-evidence'
 mv "$d/original" "$a/scripts/ci/verify-pr-evidence.sh"
 run
@@ -149,7 +158,7 @@ commit
 cp "$a/scripts/evidence/record.sh" "$d/record"
 echo 'echo EVIDENCE-REFUSED no-sandbox-available >&2; exit 2' >"$a/scripts/evidence/record.sh"
 red 'tool.*no-sandbox'
-grep -q '"category":"tool"' .git/dev-contract/verify-pr-evidence/receipt.json
+grep -q '"category":"tool"' .git/dev-contract/failed-rehearsal.json
 mv "$d/record" "$a/scripts/evidence/record.sh"
 echo 'spawn("bash")' >scripts/himmelctl/sample.js
 commit

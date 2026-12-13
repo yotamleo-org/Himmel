@@ -10,8 +10,16 @@ def mirror_dir(anchor):
                                  anchor / 'lib/jira-project.sh'], cwd=anchor.parent, text=True).strip()).absolute()
 
 
-def evidence_decisions(anchor, keys, paths, mirror):
+def proof_section(anchor, draft):
     cli = anchor.parent / 'marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs'
+    section = json.loads(sp.check_output(['node', cli, '--draft', draft.absolute(), '--sections', 'Proof'],
+                                         cwd=anchor.parent, stderr=sp.DEVNULL))['Proof']
+    if not isinstance(section, str):
+        raise ValueError('policy: unreadable Proof section')
+    return section.rstrip('\n') + '\n'
+
+
+def evidence_decisions(anchor, keys, paths, mirror):
     if not paths or any(not p.strip() or re.search(r'[\x00-\x1f]', p) for p in paths):
         raise ValueError('unknown changed paths')
     decisions = {}
@@ -22,11 +30,7 @@ def evidence_decisions(anchor, keys, paths, mirror):
             draft = mirror / (key + '.md')
             if not draft.is_file():
                 raise ValueError(f'policy: restore the ticket mirror for {key}')
-            section = json.loads(sp.check_output(['node', cli, '--draft', draft, '--sections', 'Proof'],
-                                                 cwd=anchor.parent, stderr=sp.DEVNULL))['Proof']
-            if not isinstance(section, str):
-                raise ValueError('policy: unreadable Proof section')
-            proof.write_text(section.rstrip('\n') + '\n')
+            proof.write_text(proof_section(anchor, draft))
             result = sp.run(['bash', anchor / 'evidence/required.sh', 'decide', '--proof', proof,
                              '--changed', changed], cwd=anchor.parent, capture_output=True, check=True)
             answer = result.stdout.decode().rstrip('\n')
@@ -135,6 +139,7 @@ def record(key, ticket, work, side, mutation=None):
         ticket[side] = dict(refusal=code, recorder_exit=result.returncode)
         if side == 'after' and code == 'claim-mismatch' and args.diagnose:
             report.update(category='claim', first_failure_ms=elapsed())
+            print('claim after claim-mismatch: running diagnostic', file=sys.stderr)
             record(key, ticket, work, 'diag')
         if code == 'secret-in-raw-output':
             fail('secret-output', side)
@@ -223,7 +228,6 @@ def rehearse(scratch):
     if any(t.get('control') == 'absent' for t in tickets.values()):
         report['status'] = 'pending'
         fail('control', 'absent')
-    report['status'] = 'passed'
 
 
 try:
@@ -231,11 +235,14 @@ try:
     output = args.out or Path(tempfile.mkdtemp(dir=disk, prefix='rehearsal-'))
     output.mkdir(mode=0o700, exist_ok=True)
     private(output, True)
+    lock = os.open(output, os.O_DIRECTORY | os.O_NOFOLLOW)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     path = output / 'receipt.json'
     path.unlink(missing_ok=True)
     try:
         with tempfile.TemporaryDirectory(dir=disk, prefix='sides-') as scratch:
             rehearse(Path(scratch))
+        report['status'] = 'passed'
     except (OSError, ValueError, TypeError, KeyError, sp.SubprocessError):
         fail('tool')
     finally:

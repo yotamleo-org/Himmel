@@ -51,7 +51,9 @@ def refuse(reason):
 if case == 'sandbox': refuse('no-sandbox-available')
 if case == 'raw': refuse('secret-in-raw-output')
 if side == 'after' and case == 'no-claim': refuse('no-claim')
-if side == 'after' and case == 'mismatch' and opts['--expect'] == 'holds': refuse('claim-mismatch')
+if side == 'after' and case in ('mismatch','retry-error'):
+    if opts['--expect'] == 'holds': refuse('claim-mismatch')
+    if case == 'retry-error': refuse('no-sandbox-available')
 if side == 'mutant' and case == 'held': refuse('claim-mismatch')
 (out / 'frames').mkdir(parents=True)
 for path in ('transcript.txt','final.txt','frames/00001.txt'):
@@ -107,7 +109,11 @@ def run(category=None, case='', extra=()):
     assert p.returncode == (0 if not category else 1), (category, case, p)
     data = json.loads(receipt.read_bytes())
     assert data.get('category') == category and data['elapsed_ms'] >= 0, (case, data)
-    assert all(len(value) == 40 for value in data.get('tools', {}).values())
+    if not category:
+        assert set(data['tools']) == {'secret-scan.mjs', 'record.sh', 'required.sh'}
+        assert all(len(value) == 40 for value in data['tools'].values())
+    if case == 'retry-error':
+        assert 'claim after claim-mismatch' in p.stderr and 'diagnostic' in p.stderr
     if category: assert 0 <= data['first_failure_ms'] <= data['elapsed_ms']
     assert data['rehearsal'] and (data['base'], data['merge_base'], data['head']) == (base, merge, head)
     assert data['status'] == ('pending' if case == 'absent' else 'failed' if category else 'passed')
@@ -185,6 +191,7 @@ for case, failure in [('claim','claim'), ('exit','claim'), ('no-claim','claim'),
     run(failure, case)
     if case == 'sandbox': assert len(calls()) == 1
     if case == 'mismatch': assert len(calls()) == 2
+run('claim', 'retry-error', ['--diagnose'])
 run('claim', 'mismatch', ['--diagnose'])
 assert len(calls()) == 3 and calls()[-1][5] == 'after' and calls()[-1][11] == 'fails'
 proof.write_text('## Proof\nDifferent check\n')

@@ -54,6 +54,8 @@ def select(paths, ticket):
         changed.write_text('\n'.join(paths) + '\n')
         proof = Path(work) / 'proof'
         proof.write_bytes(ticket)
+        if ticket and (anchor / evidence).is_file():
+            proof.write_text(proof_section(anchor, proof))
         decision = sp.check_output(['bash', anchor / 'evidence/required.sh', 'decide',
                                     '--proof', proof, '--changed', changed], timeout=30)
 
@@ -84,7 +86,7 @@ def select(paths, ticket):
         if path.startswith(('scripts/t3/provider-instances', 'scripts/codex/codex-profiles',
                             'scripts/verify/t3-registration', 'scripts/lanes/lanes.json')):
             suites.add(registration)
-    return sorted(suites)
+    return sorted(suites), bool(ticket) and decision == b'evidence: required\n'
 
 
 def validate_checkout():
@@ -116,14 +118,19 @@ def snapshot():
     keys = sorted(set(re.findall(r'\b[A-Z][A-Z0-9]+-[1-9][0-9]*\b', content['title'].decode())))
     if not keys:
         raise ValueError('include a ticket key in the PR title')
-    slow = select(paths, content.get('ticket', b''))
+    slow, explicit_requirement = select(paths, content.get('ticket', b''))
     decisions = {}
     if (anchor / evidence).is_file():
         mirror = mirror_dir(anchor)
-        if evidence in slow or any((mirror / (k + '.md')).is_file() for k in keys):
-            decisions = evidence_decisions(anchor, keys, paths, mirror)
-            if evidence not in slow and any(t['decision'] == 'required' for t in decisions.values()):
+        if evidence not in slow:
+            available = [k for k in keys if (mirror / (k + '.md')).is_file()]
+            optional = evidence_decisions(anchor, available, paths, mirror)
+            if any(t['decision'] == 'required' for t in optional.values()):
                 slow = sorted([*slow, evidence])
+        if evidence in slow:
+            decisions = evidence_decisions(anchor, keys, paths, mirror)
+            if explicit_requirement and any(t['decision'] != 'required' for t in decisions.values()):
+                raise ValueError('policy: explicit ticket requires evidence, refresh the mirror')
     required = [metadata, remainder, *ranges, *slow]
     tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py',
                         'lib/check-pr-title.sh', 'lib/ticket-id-internal.sh', 'hooks/check-commit-msg.sh',
@@ -162,6 +169,8 @@ def run(name, argv, seconds, cwd, stdin=b''):
         # Only the trusted recorder needs the user scope. Its guest starts with --clearenv.
         allowed = ('HOME', 'PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HIMMEL_TMP_ROOT')
         env = {k: os.environ[k] for k in allowed if k in os.environ}
+        objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects')
+        env['GIT_ALTERNATE_OBJECT_DIRECTORIES'] = json.dumps(objects, ensure_ascii=False)
     proc = sp.Popen(argv, cwd=cwd, env=env, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT,
                     start_new_session=True)
     try:
@@ -212,7 +221,6 @@ def checks(inputs, content, tmp, storage):
     for name in inputs['required']:
         cmd = ['bash', anchor / name]
         cwd, stdin = view, b''
-        output = storage if name == evidence else tmp
         slow = name in inputs['triggers']
         if name == metadata:
             cmd += [tmp / 'title', tmp / 'body']
@@ -229,21 +237,22 @@ def checks(inputs, content, tmp, storage):
                 raise ValueError('pending mandatory checks: ' + ', '.join(missing) + ' — install in trusted anchor')
             print('slow mandatory:', name, flush=True)
             cmd, cwd = suite(name, inputs, tmp, view)
-            if name == evidence:
-                # Keep the latest attempt, including pending and failed results, separate from the seal.
-                folder = storage / Path(name).stem
-                folder.mkdir(mode=0o700, exist_ok=True)
-                private(folder, True)
-                (folder / 'receipt.json').unlink(missing_ok=True)
-                cmd += ['--out', folder]
         seconds = {registration: 120, evidence: 1200 * len(inputs['keys'])}.get(name, 300) if slow else 30
-        out, row = run(name, cmd, seconds, cwd, stdin)
+        try:
+            out, row = run(name, cmd, seconds, cwd, stdin)
+        except ValueError:
+            attempt = tmp / Path(name).stem / 'receipt.json'
+            if name == evidence and attempt.is_file():
+                with tempfile.NamedTemporaryFile(dir=storage, delete=False) as f:
+                    f.write(attempt.read_bytes())
+                os.replace(f.name, storage / 'failed-rehearsal.json')
+            raise
         if name == remainder:
             answer = json.loads(out)['answer']
             if answer['kind'] not in ('none', 'handed-off', 'owed') or answer['chief_invalid']:
                 raise ValueError('unresolved remainder, complete it or defer to a different ticket')
         if name in (registration, evidence):
-            row['producer'] = producer(name, inputs, output)
+            row['producer'] = producer(name, inputs, tmp)
         completed[name] = dict(row, head=head)
         print('completed', name, head, flush=True)
     return completed
@@ -268,7 +277,8 @@ def suite(name, inputs, tmp, view):
         if validate_checkout() != inputs['H']:
             raise ValueError('head changed before rehearsal')
         return ['bash', anchor / name, '--base', inputs['B'], '--head', inputs['H'],
-                '--title-file', tmp / 'title', '--proof-dir', mirror_dir(anchor)], anchor.parent
+                '--title-file', tmp / 'title', '--proof-dir', mirror_dir(anchor),
+                '--out', tmp / Path(name).stem], anchor.parent
     if name == registration:
         repo = tmp / 'outgoing'
         if not repo.exists():
