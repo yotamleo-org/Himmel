@@ -202,6 +202,9 @@ chokepoint_seam_guard scripts/ci/run-shell-tests.sh || exit 96
 
 unset CDPATH
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+if [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
+  exec bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --kind suite -- bash "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$@"
+fi
 # shellcheck source=../lib/portable-timeout.sh
 . "$REPO_ROOT/scripts/lib/portable-timeout.sh"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
@@ -313,6 +316,8 @@ _suite_timeout_for() {
       printf '1500' ;;
     scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker.sh)
       printf '1750' ;;
+    scripts/lanes/test-keep-floor.sh|*/scripts/lanes/test-keep-floor.sh)
+      printf '1800' ;;
     scripts/guardrails/test-graphify-fence.sh|*/scripts/guardrails/test-graphify-fence.sh)
       printf '600' ;;
     scripts/guardrails/test-lesson-write-fence.sh|*/scripts/guardrails/test-lesson-write-fence.sh)

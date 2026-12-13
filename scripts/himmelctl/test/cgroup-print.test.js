@@ -153,8 +153,8 @@ test('a_stage_with_no_steps_can_have_no_record_so_print_refuses_it', () => {
   assert.equal(ctl(h, ['print', '--stage', '1b']).code, 1);
 });
 
-test('values_file_holds_only_profiles_templates_and_shape_sha_keys', () => {
-  assert.deepEqual(Object.keys(cgroup.loadValues()).sort(), ['profiles', 'shape_sha', 'templates']);
+test('values_file_holds_only_class_values_profiles_templates_and_shape_sha_keys', () => {
+  assert.deepEqual(Object.keys(cgroup.loadValues()).sort(), ['class_values', 'profiles', 'shape_sha', 'templates']);
   assert.deepEqual(Object.keys(cgroup.loadValues().profiles).sort(), ['station', 'vm']);
 });
 
