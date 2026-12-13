@@ -202,6 +202,9 @@ chokepoint_seam_guard scripts/ci/run-shell-tests.sh || exit 96
 
 unset CDPATH
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+if [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
+  exec bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --kind suite -- bash "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$@"
+fi
 # shellcheck source=../lib/portable-timeout.sh
 . "$REPO_ROOT/scripts/lib/portable-timeout.sh"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \

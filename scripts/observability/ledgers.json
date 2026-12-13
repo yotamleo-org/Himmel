@@ -794,6 +794,20 @@
       "schema_version": 1,
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false
+    },
+    {
+      "id": "cgroup-events",
+      "default_path": "~/.himmel/cgroup-events.jsonl",
+      "override_env": "HIMMEL_CGROUP_EVENTS_LEDGER",
+      "writer": "scripts/lib/cgroup-run.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "keep 90 days (no pruner yet; the sampler slice adds it)",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "One row per suite run or cgroup event: cause scoped, unscoped, batch-uncapped, cgroup-oom, late-classified, oom-evidence-unavailable or abort. cgroup-run.sh writes scoped, unscoped, batch-uncapped, cgroup-oom and oom-evidence-unavailable; the warden and the sampler add the rest in later slices."
     }
   ]
 }
