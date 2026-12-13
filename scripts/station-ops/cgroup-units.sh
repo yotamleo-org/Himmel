@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # standalone-cli: operator — install or remove the Himmel cgroup slice and service units in the user manager
 # Usage: cgroup-units.sh arm [--enforce] | disarm | Exit: 0 done; 1 refused or a step failed; 2 usage. arm writes the observe form (--enforce adds the batch slice memory lines); nothing is enabled or started.
+# disarm removes only the files arm rendered. First stop and disable a sampler or warden you started. Limits applied with set-property (OP-2e by hand) stay, under ~/.config/systemd/user.control/.
 set -uo pipefail
 
 CU_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -40,6 +41,7 @@ cu_reload() { systemctl --user daemon-reload || cu_die "systemctl --user daemon-
 cu_arm() {
   local enforce="$1" u f line out batch_w himmel_w high="" max="" swap="" i=0
   local -a rendered=()
+  command -v jq >/dev/null 2>&1 || cu_die "jq is required"
   case "$CU_ROOT" in *[!A-Za-z0-9/._-]*) cu_die "the checkout path '$CU_ROOT' cannot go into a unit file" ;; esac
   batch_w="$(cu_value batch_slice.CPUWeight)" || exit 1
   himmel_w="$(cu_value himmel_slice.CPUWeight)" || exit 1
@@ -48,7 +50,6 @@ cu_arm() {
     max="$(cu_value batch_slice.MemoryMax)" || exit 1
     swap="$(cu_value batch_slice.MemorySwapMax 0)" || exit 1
   fi
-  command -v jq >/dev/null 2>&1 || cu_die "jq is required"
   mkdir -p "$CU_DIR" || cu_die "cannot create $CU_DIR"
   cu_lock
   for u in $CU_UNITS; do
@@ -82,7 +83,8 @@ cu_arm() {
     i=$((i + 1))
   done
   cu_reload
-  [ "$(systemctl --user show -p FragmentPath --value himmel-batch.slice 2>/dev/null)" -ef "$CU_DIR/himmel-batch.slice" ] \
+  out="$(systemctl --user show -p FragmentPath --value himmel-batch.slice)" || cu_die "systemctl --user show himmel-batch.slice failed: run disarm"
+  [ "$out" -ef "$CU_DIR/himmel-batch.slice" ] \
     || cu_die "the user manager does not load himmel-batch.slice from $CU_DIR (XDG_CONFIG_HOME differs from the manager's?): run disarm"
   if [ "$enforce" = 1 ]; then
     rm -f "$CU_OBSERVE" || cu_die "cannot remove $CU_OBSERVE"
@@ -94,6 +96,7 @@ cu_arm() {
 
 cu_disarm() {
   local u f rc=0
+  [ -d "$CU_DIR" ] || [ -e "$CU_OBSERVE" ] || { echo "cgroup-units: disarmed"; return 0; }
   mkdir -p "$CU_DIR" || cu_die "cannot create $CU_DIR"
   cu_lock
   for u in $CU_UNITS; do

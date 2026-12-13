@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
+# standalone-cli: operator — prove the cgroup suite units and their rollback on a leased pool clone
 # Promise: on a leased clone an armed suite runs in a capped, caller-bound unit, and disarm and the rollback leave nothing behind.
-# Usage: test-cgroup-run-vm.sh [--vm NAME] | --guest <2|3|4|6|8|rollback> | Exit: 0 all passed; 1 a check failed; 2 usage; 3 no pool member; 4 setup failed. Needs a commit: the clone gets HEAD. --guest runs inside the leased clone and refuses without its marker.
+# Usage: cgroup-run-vm.sh[--vm NAME] | --guest <2|3|4|6|8|rollback> | Exit: 0 all passed; 1 a check failed; 2 usage; 3 no pool member; 4 setup failed. Needs a commit: the clone gets HEAD. --guest runs inside the leased clone and refuses without its marker.
 set -uo pipefail
 
 VT_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -346,16 +347,19 @@ host_main() {
     vexec '. /etc/os-release; printf "%s, %s, " "$ID" "$(systemctl --version | head -n 1)"; uname -r; nproc; free -m | sed -n 2p'
     for item in 2 3 4 8 6 rollback; do
         printf '== item %s\n' "$item"
-        vexec "cd $GUEST_TREE && bash scripts/verify/test-cgroup-run-vm.sh --guest $item" || bad "item $item"
+        vexec "cd $GUEST_TREE && bash scripts/verify/cgroup-run-vm.sh --guest $item" || bad "item $item"
     done
     printf '== arm proof against OP-2e\n'
     host_arm_proof
     if [ "$fails" -eq 0 ]; then echo PASS; else echo "FAILED: $fails"; return 1; fi
 }
 
+vt_usage() { echo "usage: cgroup-run-vm.sh [--vm NAME] | --guest <2|3|4|6|8|rollback>" >&2; exit 2; }
+
 case "${1:-}" in
     --guest) guest_main "${2:-}" ;;
-    --vm) host_main "${2:?--vm needs a name}" ;;
+    --vm) [ -n "${2:-}" ] || vt_usage
+        host_main "$2" ;;
     '') host_main ;;
-    *) echo "usage: test-cgroup-run-vm.sh [--vm NAME] | --guest <2|3|4|6|8|rollback>" >&2; exit 2 ;;
+    *) vt_usage ;;
 esac

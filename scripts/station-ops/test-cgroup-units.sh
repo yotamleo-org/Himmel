@@ -22,7 +22,7 @@ row_ok()   { echo "ok - $1"; }
 row_fail() { echo "FAIL - $1: $2"; fails=$((fails + 1)); }
 chk() { if [ "$3" = "$4" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: expected [$3] got [$4]"; fi; }
 has() { if grep -qxF -- "$4" "$3" 2>/dev/null; then row_ok "$1 $2"; else row_fail "$1" "$2: line [$4] not in $3"; fi; }
-hasnt() { if [ -f "$3" ] && ! grep -q -- "$4" "$3"; then row_ok "$1 $2"; else row_fail "$1" "$2: [$4] is in $3 (or $3 is absent)"; fi; }
+hasnt() { local g; grep -q -- "$4" "$3" 2>/dev/null; g=$?; if [ "$g" -eq 1 ]; then row_ok "$1 $2"; else row_fail "$1" "$2: [$4] is in $3, or grep could not check it (status $g)"; fi; }
 absent() { if [ ! -e "$3" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: $3 exists"; fi; }
 present() { if [ -f "$3" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: $3 is absent"; fi; }
 tree() { (cd "$D" && find home cfg -type f -exec cksum {} + 2>/dev/null | sort -k3); }
@@ -39,6 +39,7 @@ mk_box() {
   { printf '#!%s\n' "$BASH_ABS"; printf 'D=%q\n' "$D"
     printf '%s\n' 'printf "%s\n" "$*" >> "$D/systemctl.calls"' \
       'case "$*" in *FragmentPath*) if [ -e "$D/fragment" ]; then cat "$D/fragment"; else printf "%s\n" "$D/cfg/systemd/user/himmel-batch.slice"; fi ;; esac' \
+      'case "$*" in *FragmentPath*) [ ! -e "$D/show_rc" ] || exit "$(cat "$D/show_rc")" ;; esac' \
       'exit "$(cat "$D/sc_rc" 2>/dev/null || echo 0)"'
   } > "$D/bin/systemctl"
   chmod 755 "$D/bin/systemctl"
@@ -98,7 +99,9 @@ echo keep > "$UD/himmel-batch.slice.d/10-operator.conf"
 echo keep > "$D/home/.himmel/state/cgroup-run.off"
 before="$(tree)"
 units arm
+chk disarm "arm exit" 0 "$RC"
 units arm --enforce
+chk disarm "arm --enforce exit" 0 "$RC"
 units disarm
 chk disarm "exit" 0 "$RC"
 chk disarm "tree equals the before-state" "$before" "$(tree)"
@@ -106,6 +109,7 @@ units disarm
 chk disarm "second disarm exit" 0 "$RC"
 chk disarm "second disarm changes nothing" "$before" "$(tree)"
 units arm
+chk disarm "round-trip arm exit" 0 "$RC"
 units disarm
 chk disarm "observe-form round trip" "$before" "$(tree)"
 
@@ -123,18 +127,32 @@ mkdir -p "$D/home/.himmel/state"
 units disarm
 present foreign "a refusing disarm keeps the observe file" "$OBS"
 
+mk_box nevered
+rmdir "$UD"
+units disarm
+chk nevered "disarm on a never-armed home exits 0" 0 "$RC"
+absent nevered "and creates no unit dir" "$UD"
+
 mk_box nojq
 units arm
+chk nojq "arm exit" 0 "$RC"
+present nojq "a unit is installed" "$UD/himmel-batch.slice"
 rm "$D/bin/jq"
+chk nojq "the jq shim is removed" 0 "$?"
 units disarm
 chk nojq "disarm needs no jq" 0 "$RC"
 absent nojq "units removed" "$UD/himmel-batch.slice"
+units arm
+chk nojq "arm without jq exits 1" 1 "$RC"
+has nojq "and names the dependency" "$D/out" "cgroup-units: jq is required"
 
 mk_box locked
 exec 8< "$UD"
 flock -n 8
+chk locked "the fixture holds the lock" 0 "$?"
 units arm
 chk locked "arm refuses while another run holds the lock" 1 "$RC"
+has locked "the refusal names the lock" "$D/out" "cgroup-units: another cgroup-units run holds $UD: nothing changed"
 chk locked "nothing written" "" "$(tree)"
 exec 8<&-
 
@@ -148,6 +166,12 @@ units arm
 units arm --enforce
 chk unseen "enforce fails too" 1 "$RC"
 present unseen "observe file stays" "$OBS"
+
+mk_box showfail
+echo 1 > "$D/show_rc"
+units arm
+chk showfail "arm exits 1" 1 "$RC"
+has showfail "a failed query is not reported as a path mismatch" "$D/out" "cgroup-units: systemctl --user show himmel-batch.slice failed: run disarm"
 
 mk_box symlink
 echo "[Slice]" > "$D/target"
@@ -174,9 +198,11 @@ chk badvalues "nothing written" "" "$(tree)"
 
 mk_box negative
 jq '.class_values.batch_slice.MemorySwapMax = -1' "$VALUES" > "$D/values.json"
+chk negative "the fixture is generated" 0 "$?"
 EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
 units arm --enforce
-chk negative "a non-positive limit is refused" 1 "$RC"
+chk negative "a negative limit is refused" 1 "$RC"
+has negative "the diagnostic names MemorySwapMax" "$D/out" "cgroup-units: no number of at least 0 at class_values.batch_slice.MemorySwapMax in $D/values.json: nothing written"
 absent negative "nothing written" "$UD/himmel-batch.slice"
 
 mk_box slash
@@ -189,6 +215,7 @@ mk_box noswap
 jq '.class_values.batch_slice.MemorySwapMax = 0' "$VALUES" > "$D/values.json"
 EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
 units arm --enforce
+chk noswap "arm --enforce exit" 0 "$RC"
 has noswap "a zero swap limit is rendered" "$UD/himmel-batch.slice" "MemorySwapMax=0"
 EXTRA=()
 
@@ -196,6 +223,7 @@ mk_box scaled
 jq '.class_values.batch_slice |= (.MemoryHigh = 1468006400 | .MemoryMax = 1677721600 | .MemorySwapMax = 419430400)' "$VALUES" > "$D/values.json"
 EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
 units arm --enforce
+chk scaled "arm --enforce exit" 0 "$RC"
 has scaled "profile override is rendered" "$UD/himmel-batch.slice" "MemoryMax=1677721600"
 EXTRA=()
 
