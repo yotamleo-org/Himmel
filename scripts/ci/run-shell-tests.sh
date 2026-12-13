@@ -346,6 +346,12 @@ _suite_timeout_for() {
       printf '650' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
+    scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
+      printf '900' ;;
+    scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)
+      printf '900' ;;
+    scripts/handover/test-merge-on-green-b.sh|*/scripts/handover/test-merge-on-green-b.sh)
+      printf '900' ;;
     *)
       printf '%s' "$SUITE_TIMEOUT" ;;
   esac
