@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: cgroup-run.sh is inert on an unarmed host (no systemd call, no row); on an armed host it scopes a suite in himmel-batch.slice.
-# PATH holds only stubs, so no case can reach a real busctl, systemd-run or systemctl, create a scope or set a limit on the host.
 # shellcheck disable=SC2016  # the stub bodies are written verbatim with single quotes
 set -uo pipefail
 
