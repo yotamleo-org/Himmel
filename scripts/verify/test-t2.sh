@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-t2.sh - T0 checks for the T2 multiplexer: diff-only staging lists, shared warm-VM join and release, dirty restore, guest user naming, the sandbox command line and t2.json. Touches no real VM.
-# Usage: bash scripts/verify/test-t2.sh
-# Exit: 0 all passed; 1 a check failed.
 # shellcheck disable=SC2016
 set -uo pipefail
 
@@ -131,6 +128,26 @@ check "an interrupted --system job still restores the snapshot" logged "restore 
 world
 inlib 't2_exec() { printf "%s" "$1" >"$W/cmd"; }; t2_main --ticket TEST-1 --repo "$1" -- ls "a b"' "$REPO" >/dev/null 2>&1
 check "a multi-word argument reaches the guest as one" grep -q 'a.*\\.*\\.*b' "$W/cmd"
+
+world
+inlib 't2_stage_job() { mkdir "$T2_STATE/$VM.dirty"; }; t2_main --ticket TEST-1 --system --repo "$1" -- true' "$REPO" >/dev/null 2>&1
+check "--system does not run when the dirty flag cannot be written" test "$(count exec)" -eq 0
+
+world
+inlib 't2_poweroff() { return 1; }; t2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1
+check "a refused power-off keeps the record that T2 booted the VM" test -e "$W/verify/t2/himmel-ar-1.booted"
+
+world
+inlib 'lease() { [ "$1" != drop ]; }; t2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1
+check "a failed lease drop keeps the join record" test -e "$W/verify/t2/himmel-ar-1.joined"
+
+world
+git init -q "$W/r"
+echo s >"$W/r/.env"
+git -C "$W/r" add -f .env
+git -C "$W/r" -c user.email=t@t -c user.name=t commit -qm s
+inlib '! t2_base_clean "$W/r" HEAD' 2>/dev/null
+check "a base that tracks a secret file is never sent" test $? -eq 0
 
 world
 : >"$W/stuck"

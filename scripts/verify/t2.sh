@@ -156,13 +156,15 @@ t2_release() {
     [ -n "$GFD" ] || guard_take "$VM" || say "releasing $VM without its guard lock"
     # prim-ok: last-job-out test on the held slot fd; with_lock cannot convert a held lock
     if flock -n -x "$SLOT_FD"; then
-        lease drop "$VM" >/dev/null 2>&1
+        local dropped=1 off=1
+        lease drop "$VM" >/dev/null 2>&1 || { dropped=0; say "could not drop the lease on $VM"; }
         if [ -e "$T2_STATE/$VM.dirty" ]; then
             if t2_restore; then rm -f "$T2_STATE/$VM.dirty"; else say "restore of $VM failed: left flagged dirty"; fi
         elif [ -e "$T2_STATE/$VM.booted" ]; then
-            t2_poweroff
+            t2_poweroff || { off=0; say "could not power off $VM: it is still running"; }
         fi
-        rm -f "$T2_STATE/$VM.booted" "$T2_STATE/$VM.joined"
+        [ "$off" -eq 0 ] || rm -f "$T2_STATE/$VM.booted"
+        [ "$off$dropped" != 11 ] || rm -f "$T2_STATE/$VM.joined"
     fi
     t2_unjoin
 }
@@ -206,8 +208,16 @@ t2_diff_lists() {
     rm -f "$3.all"
 }
 
+t2_base_clean() {
+    local p
+    while IFS= read -r -d '' p; do
+        ! secret_path "$p" || { say "refusing to send $2: it tracks $p"; return 1; }
+    done < <(git -C "$1" ls-tree -r -z --name-only "$2")
+}
+
 t2_stage_base() {
     local repo="$1" mb="$2" dir="$T2_GUEST_BASE/$2" rc=0 bfd
+    t2_base_clean "$repo" "$mb" || return 1
     exec {bfd}>>"$T2_STATE/$VM.base.lock" || return 1
     # prim-ok: bounded wait while a sibling job uploads the same base
     flock -w "$T2_BOOT_WAIT" "$bfd" || return 1
@@ -297,7 +307,7 @@ t2_main() {
     [ "$OS_ID" = arch ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
     t2_useradd "$ticket" || return 4
     t2_stage_job "$repo" "$mb" "$work" || { say "staging on $VM failed"; return 4; }
-    [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty"
+    [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty" || { say "cannot flag $VM dirty: not running a --system job"; return 4; }
     t2_exec "$(t2_guest_cmd "$cmd")"
     rc=$?
     t2_artifact "$head" "$mb" "$rc" "$dirty" "$ticket" "$started" $(($(date +%s%3N) - t0)) || return 4  # gnu-ok: Linux-only
