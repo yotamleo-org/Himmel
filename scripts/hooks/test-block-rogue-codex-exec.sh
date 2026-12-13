@@ -323,6 +323,8 @@ UNSAFE_CMDS=(
   'codex exec --sandbox 2>&1 danger-full-access hi'
   'codex exec -s &>out.log danger-full-access hi'
   'codex exec >$(date).log --yolo'
+  'codex exec --sandbox {fd}>out.log danger-full-access hi'
+  'codex exec -s {_log2}<in danger-full-access hi'
 )
 for mode in on off; do
   for c in "${UNSAFE_CMDS[@]}"; do

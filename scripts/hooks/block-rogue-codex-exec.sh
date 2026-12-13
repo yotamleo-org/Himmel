@@ -106,7 +106,7 @@ _simple_commands() {
                 else if (c == ")") { if (d > 0 && closer[d] == ")") pop(); else endcmd() }
                 else if (c == "&" && nx == ">") endword()
                 else if (c == "<" || c == ">") {
-                    if (w[d] ~ /^[0-9]+$/) { w[d] = ""; has[d] = 0 } else endword()
+                    if (w[d] ~ /^([0-9]+|[{][A-Za-z_][A-Za-z0-9_]*[}])$/) { w[d] = ""; has[d] = 0 } else endword()
                     while (substr(text, i + 1, 1) != "" && index("<>&|", substr(text, i + 1, 1))) i++
                     if (substr(text, i + 1, 1) != "(") skip[d] = 1
                 }
