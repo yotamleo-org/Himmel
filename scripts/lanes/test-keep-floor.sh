@@ -20,16 +20,24 @@ kf_ok() { KF_PASSED=$((KF_PASSED + 1)); printf 'ok   %s\n' "$1"; }
 kf_bad() { KF_FAILED=$((KF_FAILED + 1)); printf 'FAIL %s\n' "$1"; }
 
 kf_load_slices() {
-  local file="$1" line n=0 bad=0 real tmp_root
+  local file="$1" line n=0 bad=0 dir base real tmp_root
   KF_SLICES=" "
   KF_SLICES_VALID=0
   if [ ! -r "$file" ]; then
     printf 'keep-floor-slice: cannot read %s\n' "$file"
     return 1
   fi
-  real="$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")"
+  dir="$(cd -- "$(dirname -- "$file")" 2> /dev/null && pwd -P)" || return 1
+  base="$(basename -- "$file")"
+  if [ "$base" = . ] || [ "$base" = .. ] || [ -L "$dir/$base" ] || [ ! -f "$dir/$base" ]; then
+    printf 'keep-floor-slice: %s is not a plain file\n' "$file"
+    return 1
+  fi
+  real="$dir/$base"
   tmp_root="$(himmel_tmp_root 2> /dev/null)" || tmp_root=""
-  tmp_root="$(cd "$tmp_root" 2> /dev/null && pwd -P)" || tmp_root=""
+  if [ -n "$tmp_root" ]; then
+    tmp_root="$(cd -- "$tmp_root" 2> /dev/null && pwd -P)" || tmp_root=""
+  fi
   case "$real" in
     "$KF_HERE"/keep-floor-slice) ;;
     "${tmp_root:-/nonexistent}"/*) ;;

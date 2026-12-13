@@ -50,6 +50,11 @@ if grep -q 'line 2 is not S<digits>' "$T/load.out"; then t_ok "a malformed line 
 kf_load_slices "$(slice_file dup2 'S0\nS0\n')" > "$T/load.out"
 if grep -q 'line 2 duplicates S0' "$T/load.out"; then t_ok "a duplicate line is named with its number"; else t_bad "a duplicate line is named with its number: $(cat "$T/load.out")"; fi
 
+t_eq "a path outside the allowed roots fails" 1 "$(load_rc /etc/hosts)"
+if grep -q 'outside the allowed roots' "$T/load.out"; then t_ok "the refusal names the allowed roots"; else t_bad "the refusal names the allowed roots: $(cat "$T/load.out")"; fi
+ln -s "$KF_HERE/keep-floor-slice" "$T/link-to-a-valid-slice-file"
+t_eq "a leaf symlink pointing outside the tmp root fails" 1 "$(load_rc "$T/link-to-a-valid-slice-file")"
+
 kf_load_slices "$(slice_file set1 'S0\nS3\n')" > /dev/null
 t_eq "XFAIL: the case shows today's outcome and its slice is not landed" XFAIL "$(kf_judge S5 10)"
 t_eq "OVERDUE: the case shows today's outcome and its slice has landed" OVERDUE "$(kf_judge S3 10)"
