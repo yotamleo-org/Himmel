@@ -40,11 +40,26 @@
     "desktop": {
       "chrome_MemoryLow": 4294967296,
       "kwin_MemoryLow": 1073741824
+    },
+    "gate": {
+      "window_s": 172800,
+      "max_gap_s": 900,
+      "min_scoped": 100,
+      "min_scoped_ratio": 0.95,
+      "batch_max_bytes": 12884901888,
+      "cap_headroom_bytes": 3221225472,
+      "slots": 6,
+      "psi_full_avg10": 10,
+      "psi_samples": 3
     }
   },
   "profiles": {
     "vm": {
       "uid": "auto",
+      "precheck": {
+        "MemoryHigh": 104857600,
+        "MemorySwapMax": 52428800
+      },
       "values": {
         "OP-1": {
           "user.slice": {
@@ -69,6 +84,13 @@
           },
           "app-t3code-agents.slice": {
             "MemoryLow": "600M"
+          }
+        },
+        "OP-2e": {
+          "himmel-batch.slice": {
+            "MemoryHigh": "1400M",
+            "MemoryMax": "1600M",
+            "MemorySwapMax": "400M"
           }
         },
         "OP-5": {
@@ -120,6 +142,10 @@
     },
     "station": {
       "uid": 1000,
+      "precheck": {
+        "MemoryHigh": 1073741824,
+        "MemorySwapMax": 536870912
+      },
       "values": {
         "OP-1": {
           "user.slice": {
@@ -144,6 +170,13 @@
           },
           "app-t3code-agents.slice": {
             "MemoryLow": "9G"
+          }
+        },
+        "OP-2e": {
+          "himmel-batch.slice": {
+            "MemoryHigh": "14G",
+            "MemoryMax": "16G",
+            "MemorySwapMax": "4G"
           }
         },
         "OP-5": {
@@ -235,6 +268,14 @@
             "app-t3code.slice",
             "app-t3code-agents.slice"
           ]
+        },
+        {
+          "op": "OP-2e",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "himmel-batch.slice"
+          ]
         }
       ]
     },
@@ -259,6 +300,19 @@
             "session.slice",
             "app-t3code.slice",
             "app-t3code-agents.slice"
+          ],
+          "service": "himmel-cgroup-sampler.service"
+        },
+        {
+          "op": "OP-2e",
+          "kind": "arm-enforce",
+          "scope": "user",
+          "units": [
+            "himmel-batch.slice"
+          ],
+          "gate": "1a",
+          "precheck": [
+            "himmel-batch.slice"
           ]
         }
       ]

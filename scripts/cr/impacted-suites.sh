@@ -118,7 +118,7 @@
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
 #       LOCAL. LOCAL-FAST is a hermetic CI-selected shell suite of 15s or less
-#       named test-<edited stem>.sh; the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       named test-<edited stem>.sh (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
 #   impacted-suites.sh --fast-local <base>..<head>
 #       Run the fast-local class at the clean named head, record the runner's
@@ -180,6 +180,17 @@ set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
+FAST_LOCAL_FLOOR="
+scripts/ci/test-check-claude-md-budget.sh
+scripts/ci/test-ci-pr-fail-fast.sh
+scripts/codex/test-codex-hook-parity.sh
+scripts/cr/test-cr-guarded-closure.sh
+scripts/hooks/test-plugin-hook-bash-wiring.sh
+scripts/hooks/test-wired-hooks-integrity-resolution.sh
+scripts/lint/test-check-mcp-sdk-v1.sh
+scripts/parity/test-guard-conformance.sh
+scripts/parity/test-ws5-invariants.sh
+"
 FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=1800
 FL_SUITE_CAP=60
@@ -1876,6 +1887,11 @@ fast_local_class() {
         if [ "${HIMMEL_FAST_LOCAL_CLOSURE:-0}" = 1 ]; then cp "$dir/candidates.all" "$dir/candidates" || exit 2; else
         awk 'FILENAME==ARGV[1] {n=split($0,p,"/"); b=p[n]; sub(/\.[^.]*$/,"",b); sub(/^test-/,"",b); sub(/\.test$/,"",b); stem[b]; next}
             {n=split($0,p,"/"); b=p[n]; sub(/\.sh$/,"",b); sub(/^test-/,"",b); if (b in stem) print}' "$dir/changed" "$dir/candidates.all" > "$dir/candidates" || exit 2
+            if [ "$(cat "$work/fl.mode")" = full ]; then
+                printf '%s\n' "$FAST_LOCAL_FLOOR" | LC_ALL=C sort -u > "$dir/floor" || exit 2
+                LC_ALL=C comm -12 "$dir/floor" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.floor" || exit 2
+                mv "$dir/candidates.floor" "$dir/candidates" || exit 2
+            fi
         fi
         args=()
         while IFS= read -r s; do

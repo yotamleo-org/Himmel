@@ -282,5 +282,39 @@ out="$(SUPPORTED_MODEL_OK=1 bash "$tmp/caller.sh" "$tmp/deleted-reader.sh" "clau
 expect_rc "R6 missing reader with SUPPORTED_MODEL_OK=1 exits 0" 0
 expect_contains "R6 missing reader prints Case D stderr notice" "supported-models: off (SUPPORTED_MODEL_OK=1): claude-opus-5-5 bypassed"
 
+echo "== ladder keys =="
+want_ids="$(jq -r '.models[] | select(.status == "current") | .id' "$LIST")"
+run_cjs list --current
+expect_rc "list --current on the extended file exits 0" 0
+expect_eq "list --current on the extended file answers every current id" "$want_ids"
+if jq -e 'has("bands") and has("lines") and has("family_patterns")' "$LIST" >/dev/null; then ok "shipped list carries bands, lines and family_patterns"; else bad "shipped list lacks a ladder key"; fi
+
+variant() {
+  jq "$2" "$LIST" > "$tmp/$1.json" || bad "variant $1: jq failed"
+  out="$(SUPPORTED_MODELS_FILE="$tmp/$1.json" bash "$SH_READER" list --current 2>&1)"; rc=$?
+}
+variant v2 '.version = 2'
+expect_rc "version 2 stays refused" 2
+expect_contains "version 2 answers malformed" "is malformed"
+variant model-rank '(.models[] | select(.id == "gpt-6.1-sol") | .rank) = 58'
+expect_rc "a model rank override of 58 is accepted" 0
+for bad_shape in \
+  'band-from=.bands[3].from = 140' \
+  'band-order=.bands[2].from = 25' \
+  'band-dup=.bands[1].name = "leaf"' \
+  'band-effort=.bands[0].efforts = ["huge"]' \
+  'band-empty-efforts=.bands[0].efforts = []' \
+  'band-key=.bands[0].x = 1' \
+  'line-rank-string=.lines["claude:opus"].rank = "high"' \
+  'line-rank-range=.lines["claude:opus"].rank = 101' \
+  'line-key=.lines["opus"] = {rank: 1}' \
+  'line-extra=.lines["claude:opus"].x = 1' \
+  're-bad=.family_patterns[0].re = "("' \
+  'model-rank-string=.models[0].rank = "high"'; do
+  variant "${bad_shape%%=*}" "${bad_shape#*=}"
+  expect_rc "shape violation ${bad_shape%%=*} exits 2" 2
+  expect_contains "shape violation ${bad_shape%%=*} is malformed" "is malformed"
+done
+
 echo "== summary: $passes passed, $fails failed =="
 [ "$fails" -eq 0 ]

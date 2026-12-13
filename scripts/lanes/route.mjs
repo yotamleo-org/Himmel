@@ -17,13 +17,18 @@ import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
+const modelData = await import('../models/model-data.mjs').catch((e) => {
+  if (e.code === 'ERR_MODULE_NOT_FOUND') return null;
+  throw e;
+});
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..', '..');
 export const TABLE_PATH = join(HERE, 'routing-table.json');
 
 export function loadTable(path = TABLE_PATH) {
-  return JSON.parse(readFileSync(path, 'utf8'));
+  const table = JSON.parse(readFileSync(path, 'utf8'));
+  return { ...table, ...modelData?.derivedRungs() };
 }
 
 const present = (v) => v !== undefined && v !== null && v !== '';
@@ -1692,8 +1697,19 @@ export function main(argv) {
         if (!flags.lint) { fail('table needs --lint or --check-resilience'); return 2; }
         const gaps = lintTable(table, lintInputs());
         for (const g of gaps) fail(g);
+        for (const note of modelData?.ladderNotes(loadRegistry()) ?? []) process.stdout.write(`table lint: note: ${note}\n`);
         if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);
         return gaps.length === 0 ? 0 : 1;
+      }
+      case 'ladder': {
+        const [, verb, subject] = pos;
+        if (!modelData) { fail('ladder needs scripts/models/model-data.mjs'); return 2; }
+        if (!['show', 'same', 'resolve'].includes(verb) || (verb !== 'show' && !subject)) { fail('usage: route.mjs ladder show | same <model-or-line> [--family F] | resolve <model>'); return 2; }
+        const { data } = modelData.loadModelData();
+        if (verb === 'show') print(modelData.showLadder(data));
+        else if (verb === 'same') print(modelData.sameTier(data, subject, flags.family));
+        else print(modelData.resolveModelId(data, subject));
+        return 0;
       }
       case 'routes': {
         process.stdout.write(`Routes (scripts/lanes/route.mjs, table ${table.version}; a pending field returns today's value):\n${routeLines(table).join('\n')}\n`);
@@ -1720,7 +1736,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|facts|record|explain> [flags]');
+        fail('usage: route.mjs <ask|verify|facts|record|explain|ladder> [flags]');
         return 2;
     }
   } catch (e) {
