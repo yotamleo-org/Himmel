@@ -373,6 +373,59 @@ for n in 1 2 3 4; do
     has driver-header --driver "$F/h$n.sh" && pass "(p) header fixture $n gives driver-header" || bad "(p) header fixture $n"
 done
 
+REPO='lib="$PWD/marketplace/plugins/obsidian-triage/tools/lib"'
+SUB='path = str(p).replace(str(w), "<scratch>")'
+SCR='if path != "<scratch>/home/.cache/luna/gpu.lock":'
+HDR='# evidence: the claim
+# not-shown: a path'
+printf '%s\n%s\n%s\n%s\n' "$HDR" "$REPO" "$SUB" "$SCR" > "$F/benign.sh"
+printf '%s\n%s\n%s\n%s\n' "$HDR" "${REPO/\$PWD/\$\{PWD\}}" "$SUB" "$SCR" > "$F/benign-brace.sh"
+for f in benign benign-brace; do
+    for v in 1 2 3 4a 4b; do
+        if [ "$v" = 3 ]; then ex="--cols 160"; else ex=""; fi
+        out="$(node "$SCAN" --driver --only-view "$v" $ex "$F/$f.sh" 2>&1)" && pass "(12749) $f is clean in view $v" || bad "(12749) $f view $v: $out"
+    done
+    out="$(node "$SCAN" --driver --cols 160 "$F/$f.sh" 2>&1)" && pass "(12749) $f is clean integrated" || bad "(12749) $f integrated: $out"
+done
+neg() {
+    local out rc
+    { cat "$F/benign.sh"; printf '%s\n' "$3"; } > "$F/neg-$1.sh"
+    out="$(node "$SCAN" --driver "$F/neg-$1.sh" 2>&1)"; rc=$?
+    if [ "$rc" -eq 1 ] && grep -qxF "$2 $F/neg-$1.sh:6" <<< "$out"; then pass "(12749) $1 still gives $2"; else bad "(12749) $1: rc=$rc $out"; fi
+}
+RH='/home'
+neg real-home driver-secret-path "cd $RH/alice/x"
+neg scratch-and-real-home driver-secret-path "cp \"<scratch>/home/a/b\" $RH/alice/x"
+neg unquoted-placeholder driver-secret-path 'ls <scratch>/home/a/b'
+neg scratch-traversal driver-secret-path 'x = "<scratch>/home/../../etc/x"'
+neg scratch-himmel driver-secret-path 'x = "<scratch>/home/.himmel/state"'
+neg scratch-env driver-secret-path 'x = "<scratch>/home/a/.env"'
+neg keyring driver-secret-path 'keyring get x'
+neg secret-tool driver-secret-path 'secret-tool lookup x'
+neg proc-environ driver-secret-path 'cat /proc/1/environ'
+neg allow-marker allow-marker '# gitleaks:allow' # gitleaks:allow
+neg pwd-traversal high-entropy 'x="$PWD/../marketplace/plugins/obsidian-triage/tools/lib"'
+neg pwd-mixed-case high-entropy "x=\"\$PWD/a/$T32\""
+neg pwd-one-segment high-entropy 'x="$PWD/abcdefghijklmnopqrstuvwxyz0123456789"'
+neg pwd-unquoted high-entropy 'x=$PWD/marketplace/plugins/obsidian-triage/tools/lib'
+neg other-var high-entropy 'x="$HOME/marketplace/plugins/obsidian-triage/tools/lib"'
+neg bare-mixed-token high-entropy 'x="PWD/marketplace/plugins/obsidian-triage/tools/lib"'
+neg slash-base64 high-entropy 'x="Zk9QmX3v/Tq7LpR2s+Wb8NcY5d/Hf1GjA4e=="'
+neg jwt jwt "t=eyJ$(rep a 10).$(rep a 10).$(rep a 10)" # gitleaks:allow
+neg token-prefix provider-key "x=\"\$PWD/a/ghp_$(rep c 36)\"" # gitleaks:allow
+printf '%s\n%s\n' "$HDR" "$SCR" > "$F/nosub.sh"
+printf '%s\n%s\n%s\n' "$HDR" "# $SUB" "$SCR" > "$F/commentsub.sh"
+printf '# not-shown: a\n%s\n%s\n' "$SUB" "$SCR" > "$F/nohdr.sh"
+for f in nosub:3 commentsub:4 nohdr:3; do
+    out="$(node "$SCAN" --driver "$F/${f%:*}.sh" 2>&1)"
+    grep -qxF "driver-secret-path $F/${f%:*}.sh:${f#*:}" <<< "$out" && pass "(12749) ${f%:*} keeps the /home/ hit" || bad "(12749) ${f%:*} placeholder: $out"
+done
+printf '%s\n%s\nsk-an\n  t-%s\n' "$REPO" 'echo ok' "$A20" > "$F/split4a.txt" # gitleaks:allow
+out="$(node "$SCAN" --only-view 4a "$F/split4a.txt" 2>&1)"
+[ "$out" = "provider-key $F/split4a.txt:3" ] && pass "(12749) 4a attributes a split key to its first line only" || bad "(12749) 4a attribution: $out"
+printf '%s\nx sk- ant-%s\n' "$REPO" "$A20" > "$F/split4b.txt" # gitleaks:allow
+has provider-key --only-view 4b "$F/split4b.txt" && pass "(12749) 4b still catches a split key" || bad "(12749) 4b split"
+
 sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
 [ "$(stat -c %Y "$HOME/himmel_tmp/evidence/.sentinel")" = "$sentinel_want" ] && [ "$(stat -c %Y "$HOME/himmel_tmp/evidence")" = "$sentinel_want" ] && pass "fixture sentinel mtime is intact" || bad "fixture sentinel mtime changed"
 [ ! -e "$HOME/.himmel/state/evidence" ] && pass "no state dir was created" || bad "state dir created"

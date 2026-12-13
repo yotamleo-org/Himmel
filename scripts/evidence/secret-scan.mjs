@@ -105,6 +105,9 @@ if (opt.identity !== null) {
     identFixed = [...new Set(t.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => l.length >= 3))];
 }
 
+const PWD_PATH = /"\$(?:PWD|\{PWD\})\/((?:[a-z0-9._-]+\/)+[a-z0-9._-]+)"/g;
+const noTraversal = (p) => !p.split('/').some((x) => x === '.' || x === '..');
+
 function highEntropy(line) {
     let hit = false;
     const rest = line.replace(URL_RE, (m) => {
@@ -113,7 +116,7 @@ function highEntropy(line) {
         return ' ';
     });
     if (hit) return true;
-    for (const raw of rest.split(/\s+/)) {
+    for (const raw of rest.replace(PWD_PATH, (m, p) => (noTraversal(p) ? `"${p}"` : m)).split(/\s+/)) {
         const w = raw.replace(/^[()[\]<>"'`,;.]+|[()[\]<>"'`,;.]+$/g, '');
         if (w.length < 24 || NONURL_EXEMPT.some((r) => r.test(w))) continue;
         if (runsHit(w)) return true;
@@ -158,10 +161,13 @@ function scanText(text, add) {
     const lines = text.split('\n').map((l) => l.replace(/\r$/, ''));
     const want = (v) => opt.only === null ? (v !== '2' && (v !== '3' || cols !== null)) : opt.only === v;
     const content = opt.identity === null;
-    const test = (s, line) => {
-        if (content) { const o = new Set(); scanLine(s, o); for (const c of o) add(c, line); }
-        else if (identHit(s, identFixed)) add('identity', line);
+    const classes = (s) => {
+        const o = new Set();
+        if (content) scanLine(s, o);
+        else if (identHit(s, identFixed)) o.add('identity');
+        return o;
     };
+    const test = (s, line) => { for (const c of classes(s)) add(c, line); };
     if (want('1') || want('2')) lines.forEach((l, i) => test(l, i + 1));
     if (want('3')) for (let i = 1; i + 1 < lines.length; i++) if ([...lines[i]].length === cols) test(lines[i] + lines[i + 1], i + 1);
     if (want('4a')) {
@@ -213,17 +219,24 @@ function scanText(text, add) {
 }
 
 const DRV = [/\.himmel/i, /\/\.env/i, /(^|[^A-Za-z0-9_])\.env([^A-Za-z0-9_]|$)/i, /secret-tool/i, /keyring/i, /credentials/i, /\/home\//i, /\/run\/user/i, /\/proc\/[^ ]*environ/i, /gitleaks:allow/i, /leak-allow:/i, /secret-scan:ignore/i, /pragma: allowlist secret/i];
+const SCRATCH_SUB = /^[^#]*\.replace\(str\([a-z_]+\), "<scratch>"\)/;
+const SCRATCH_HOME = /"<scratch>\/home\/((?:[a-z0-9._-]+\/)*[a-z0-9._-]+)"/g;
 function scanDriver(lines, add) {
-    lines.forEach((l, i) => { if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1); });
     const ev = lines.filter((l) => /^# evidence:/.test(l)).length;
     const ns = lines.filter((l) => /^# not-shown:/.test(l)).length;
     let bad = ev !== 1 || ns < 1;
+    let valid = !bad;
     lines.forEach((l, i) => {
         if (!/^# size:/.test(l)) return;
         const m = /^# size: ([0-9]+)x([0-9]+)\s*$/.exec(l);
-        if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; }
+        if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; valid = false; }
     });
     if (bad) add('driver-header', 1);
+    const proven = valid && lines.some((l) => SCRATCH_SUB.test(l));
+    lines.forEach((l, i) => {
+        const s = proven ? l.replace(SCRATCH_HOME, (m, p) => (noTraversal(p) ? `"<scratch>/${p}"` : m)) : l;
+        if (DRV.some((r) => r.test(s))) add('driver-secret-path', i + 1);
+    });
 }
 
 const strict = new TextDecoder('utf-8', { fatal: true });
