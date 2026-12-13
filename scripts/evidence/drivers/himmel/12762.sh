@@ -5,8 +5,9 @@ set -u
 
 repo="${EVIDENCE_REPO:-$PWD}"
 [ -f "$repo/scripts/cr/impacted-suites.sh" ] || { echo "setup: no impacted-suites.sh under the repo"; exit 2; }
-. "$repo/scripts/lib/prim.sh" || { echo "setup: no scripts/lib/prim.sh"; exit 2; }
-work="$(tmpdir)" || { echo "setup: tmpdir failed"; exit 2; }
+export HIMMEL_TMP_ROOT="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}"
+. "$repo/scripts/lib/himmel-tmp.sh" || { echo "setup: no scripts/lib/himmel-tmp.sh"; exit 2; }
+work="$(himmel_tmp_mkdir run)" || { echo "setup: no disk temp root"; exit 2; }
 trap 'rm -rf "$work"' EXIT
 fx="$work/repo"
 mkdir -p "$fx/scripts/handover" "$fx/scripts/parity" "$fx/fixture-trust" "$work/home" "$work/state" || exit 2
