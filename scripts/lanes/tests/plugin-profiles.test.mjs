@@ -121,7 +121,7 @@ for (const name of ['operator', 'user', 'bare']) {
       'graphify@himmel',
     ];
     const expected = name === 'operator' ? null : {
-      enabledPlugins: Object.fromEntries(REG.catalog.map((id) => [id, on.includes(id) || (name === 'user' && (id === 'pstack@himmel' || id === 'himmel-guard@himmel'))])),
+      enabledPlugins: Object.fromEntries(REG.catalog.map((id) => [id, on.includes(id) || (name === 'user' && id === 'pstack@himmel')])),
       ...(name === 'bare' ? { permissions: { deny: ['Artifact'] } } : {}),
     };
     const settings = resolveProfile(REG, name);
@@ -1919,12 +1919,12 @@ test('the claudex and openrouter lane prefaces let a registered worker use the b
   }
 });
 
-test('himmel-guard is on by default in the starter install and the user profile', () => {
+test('himmel-guard is opt-in: off in the starter install and the user profile', () => {
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const tmpl = JSON.parse(readFileSync(join(REPO_ROOT, 'docs', 'setup', 'settings-template.json'), 'utf8'));
-  assert.equal(tmpl.enabledPlugins['himmel-guard@himmel'], true, 'the starter install template must enable himmel-guard');
-  assert.ok(!Object.hasOwn(tmpl.onDemandPlugins, 'himmel-guard@himmel'), 'himmel-guard is the always tier, not on-demand');
-  assert.equal(resolveProfile(REG, 'user').enabledPlugins['himmel-guard@himmel'], true, 'the user profile must enable himmel-guard');
+  assert.equal(tmpl.enabledPlugins['himmel-guard@himmel'], false, 'the starter install template ships himmel-guard disabled');
+  assert.ok(Object.hasOwn(tmpl.onDemandPlugins, 'himmel-guard@himmel'), 'himmel-guard is turned on per session, not always');
+  assert.equal(resolveProfile(REG, 'user').enabledPlugins['himmel-guard@himmel'], false, 'the user profile leaves himmel-guard off');
 });
 
 const TRIM_DENY = ['NotebookEdit', 'DesignSync', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'RemoteTrigger', 'Artifact', 'AskUserQuestion', 'SendFeedback'];
