@@ -7,13 +7,13 @@ wired_by_project() {
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
     jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
-        | .hooks[]?.command | strings | select(contains($n))] != []' \
+        | .hooks[]? | select(has("if") | not) | .command | strings | select(contains($n))] != []' \
         "$CLAUDE_PROJECT_DIR/.claude/settings.json" >/dev/null 2>&1
 }
 
 himmel_ops_active() {
     local f files=() config="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
-    jq -e '.plugins | has("himmel-ops@himmel")' "$config/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
+    jq -e --arg p "$CLAUDE_PROJECT_DIR" '[.plugins["himmel-ops@himmel"][]? | select(.scope == "user" or .scope == "managed" or .projectPath == $p)] != []' "$config/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
     for f in "$config/settings.json" \
         "$CLAUDE_PROJECT_DIR/.claude/settings.json" "$CLAUDE_PROJECT_DIR/.claude/settings.local.json"; do
         [ ! -f "$f" ] || files+=("$f")

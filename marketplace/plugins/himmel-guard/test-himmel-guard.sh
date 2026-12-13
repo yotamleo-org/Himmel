@@ -45,7 +45,7 @@ jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{PreToolUse:[{matcher:"B
 { git init -q "$like" && git init -q "$foreign"; } || bad "fixture git init"
 
 registry="$tmp/profile-home/.claude/plugins/installed_plugins.json"
-mkdir -p "${registry%/*}" && jq -n '{plugins:{"himmel-ops@himmel":[{}]}}' > "$registry"
+mkdir -p "${registry%/*}" && jq -n '{plugins:{"himmel-ops@himmel":[{scope:"user"}]}}' > "$registry"
 
 runs() {
     local project=$1 tool=$2 payload=$3 fence=$4 n=0 spec file root cmd rc
@@ -110,6 +110,12 @@ done
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 ps=$(payload_for block-docker-privesc | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" block-docker-privesc "$guard_spec")" "project hook for Bash only: guard still runs on PowerShell"
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *)",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
+cp "$registry" "$registry.user"
+jq -n --arg p "$foreign" '{plugins:{"himmel-ops@himmel":[{scope:"project",projectPath:$p}]}}' > "$registry"
+want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
+cp "$registry.user" "$registry"
 mv "$registry" "$registry.off"
 want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops enabled but not installed: guard does not stand down"
 mv "$registry.off" "$registry"

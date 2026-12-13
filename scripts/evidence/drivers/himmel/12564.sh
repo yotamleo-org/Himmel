@@ -27,7 +27,7 @@ jq -n --arg c "$wired" '{enabledPlugins: {"himmel-ops@himmel": true}, hooks: {Pr
 { git init -q "$like" && git init -q "$foreign"; } || fail "fixture repos"
 
 mkdir -p "$w/home/.claude/plugins" || fail "fixture registry"
-jq -n '{plugins: {"himmel-ops@himmel": [{}]}}' > "$w/home/.claude/plugins/installed_plugins.json" || fail "fixture registry"
+jq -n '{plugins: {"himmel-ops@himmel": [{scope: "user"}]}}' > "$w/home/.claude/plugins/installed_plugins.json" || fail "fixture registry"
 
 runs() {
     local project=$1 tool=$2 payload=$3 fence=$4 n=0 spec file root cmd rc
