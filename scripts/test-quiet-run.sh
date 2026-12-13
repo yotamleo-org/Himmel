@@ -683,7 +683,7 @@ ln -s "$SCRATCH/dash-out" "$UQ/-"
 dash_refused() {
     assert_rc "$1: exit 2" 2 "$RC"
     assert_contains "$1: refused before running" "ERR quiet-run-usage: label 'suite' requires a tracked" "$OUT"
-    assert_eq "$1: the outside suite never ran" "" "$(find "$SCRATCH" -maxdepth 1 -name dash-ran)"
+    assert_eq "$1: the outside suite never ran" "" "$([ -e "$SCRATCH/dash-ran" ] && echo ran)"
 }
 OUT=$(uq env HOME="$UQ/home" bash quiet-run.sh suite -- bash -P/test-x.sh); RC=$?
 dash_refused "symlink '-P' out of the worktree, HOME inside it"
