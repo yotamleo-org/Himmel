@@ -119,7 +119,7 @@ function planStep(step, profile, uid, ctx) {
     guard = files.map((f) => `test ! -e ${f}`).join(' && ');
     const before = [];
     if (step.service) {
-      before.push(`rm -f ${OFF_FILE}`, `${unitsSh} arm`, `systemctl --user enable --now ${step.service}`, `systemctl --user is-active ${step.service}`); // t13b-ok: prints the operator's own command; nothing is started here
+      before.push(`rm -f ${OFF_FILE}`, `test -r ${ctx.root}/scripts/station-ops/cgroup-sampler.ts`, `${unitsSh} arm`, `systemctl --user enable --now ${step.service}`, `systemctl --user is-active ${step.service}`); // t13b-ok: prints the operator's own command; nothing is started here
       rollback.push(`touch ${OFF_FILE}`);
       abandon.push(`systemctl --user disable --now ${step.service}`, `${unitsSh} disarm`, `rm -f ${OFF_FILE}`, 'test -s "$HOME/.himmel/cgroup-samples.jsonl"');
     }
