@@ -19,7 +19,7 @@ REPO="$(cd "$MARKET/.." && pwd)"
 GUARD="$HERE"
 OPS="$MARKET/plugins/himmel-ops"
 
-code_of() { grep -vE '^[[:space:]]*(#|$)' "$1"; }
+code_of() { grep -vE '^[[:space:]]*(#|$)' "$1" | sed 's/ # swallow-ok:.*$//'; }
 for pair in \
     scripts/hooks/block-docker-privesc.sh:fences/hooks/block-docker-privesc.sh \
     scripts/hooks/block-infra-destroy.sh:fences/hooks/block-infra-destroy.sh \

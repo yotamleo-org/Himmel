@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 
-IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true
 
 def _known: ["File","CallExpr","IfClause","WhileClause","ForClause","CaseClause",
   "Block","Subshell","BinaryCmd","FuncDecl","ArithmCmd","TestClause","DeclClause",
@@ -254,7 +254,7 @@ def calls:
   | map({argv: (.cmd | if .k? == "call" then .argv else [] end), redirs});
 BASH_AST_JQ_EOF
 
-IFS= read -r -d '' _BASH_AST_POS_JQ <<'BASH_AST_POS_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _BASH_AST_POS_JQ <<'BASH_AST_POS_EOF' || true
 def _names: "\\b(GLOBIGNORE|CDPATH|HOME|PWD|OLDPWD|BASHOPTS|SHELLOPTS)\\b";
 def _shells: ["bash","sh","zsh","dash","ksh","rbash","mksh","ash"];
 def _runners: ["sudo","doas","su","runuser","pkexec","script","xargs","parallel","watch",
@@ -493,7 +493,6 @@ bash_ast_positions() {
         local _ba_tmo="" _ba_deadline
         local -a _ba_flags=()
         tb=${BASH_SOURCE[0]%/*}/timeout-bin.sh
-        # swallow-ok: a copy without the resolver falls back to the first timeout on PATH, never to no bound
         # shellcheck source=timeout-bin.sh
         if [ -r "$tb" ]; then _ba_tmo=$(. "$tb" 2>/dev/null && printf '%s' "$_TIMEOUT_BIN")
         else _ba_tmo=$(command -v timeout || command -v gtimeout) || _ba_tmo=""; fi
