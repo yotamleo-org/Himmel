@@ -21,8 +21,6 @@ g_init() {
     mkdir -p "$W" "$HOME/.himmel/state"
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     LEDGER="$HOME/.himmel/cgroup-events.jsonl"
-    # shellcheck disable=SC2034
-    UD="$HOME/.config/systemd/user"
     V_REAL="$R/scripts/station-ops/cgroup/values.json"
     V_VM="$W/values-vm.json"
     jq '.class_values.suite |= (.MemoryHigh = 629145600 | .MemoryMax = 838860800 | .MemorySwapMax = 104857600)
@@ -177,7 +175,7 @@ g_item8() {
     g_units "$V_VM" arm || { bad "arm"; return; }
     adj="$(cat /proc/self/oom_score_adj)"
     # shellcheck disable=SC2016
-    out="$(CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-caller8 --bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
+    out="$(CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-caller8 -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
         bash -c 'u=$(sed "s#.*/##" /proc/self/cgroup); systemctl --user show "$u" -p BindsTo -p TimeoutStopUSec -p MemoryMax; echo "adj=$(cat /proc/self/oom_score_adj)"; python3 -c "import os,time; a=[os.urandom(1<<20) for _ in range(1024)]; time.sleep(2)"' 2>&1)"
     rc=$?
     printf '%s\n' "$out"
