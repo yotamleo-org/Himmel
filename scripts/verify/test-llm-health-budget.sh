@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: a live provider probe cannot spend past five cents a run, forward an unbounded request or refund an unknown charge.
-# Offline only: dummy keys, loopback stubs, private scratch. No provider is contacted.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 [ "$(uname -s)" = Linux ] || { echo "SKIP - the probe needs Linux network namespaces"; exit 0; }
