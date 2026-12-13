@@ -94,7 +94,7 @@ const same = (a: any, b: any) => JSON.stringify(counts(a)) === JSON.stringify(co
 
 async function timed<T>(work: () => Promise<T>): Promise<{ value: T; ms: number; stall: number }> {
   let last = performance.now(), stall = 0;
-  const beat = setInterval(() => { const t = performance.now(); stall = Math.max(stall, t - last); last = t; }, 1);
+  const beat = setInterval(() => { const t = performance.now(); stall = Math.max(stall, t - last); last = t; }, 1); // t13b-ok: bounded verifier event-loop stall probe cleared in finally
   await new Promise((r) => setTimeout(r, 5));
   const at = performance.now();
   try {
