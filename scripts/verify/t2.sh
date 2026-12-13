@@ -254,7 +254,7 @@ t2_guest_cmd() {
     fi
 }
 
-t2_exec() { bash "${HIMMEL_T2_GUEST_EXEC:-$VM_DIR/guest-exec.sh}" "$VM" --timeout $((T2_TIMEOUT + 30)) -- "$1"; }
+t2_exec() { bash "${HIMMEL_T2_GUEST_EXEC:-$VM_DIR/guest-exec.sh}" "$VM" --timeout $((10#$T2_TIMEOUT + 30)) -- "$1"; }
 
 t2_artifact() {
     local head="$1" mb="$2" rc="$3" dirty="$4" ticket="$5" started="$6" wall="$7" dir="$VERIFY_HOME/$1"
