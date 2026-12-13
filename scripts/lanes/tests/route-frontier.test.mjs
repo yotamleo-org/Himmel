@@ -122,6 +122,12 @@ test('a point scoped to kinds scores only asks of those kinds', () => {
   assert.equal(pick(H12, snapshot('himmel-code'), { frontier, kind: 'ui-implement' }).model, 'gpt-6.3-astra');
 });
 
+test('an independent point scoped to other kinds does not hide the vendor point', () => {
+  const benchmarks = ['terminal-bench-4.1', 'frontiercode-aa-2.0'];
+  const frontier = doc(benchmarks.flatMap((benchmark) => [point({ benchmark }), point({ benchmark, vendor_sourced: false, kinds: ['ui-implement'] })]));
+  assert.equal(pick(H12, snapshot('himmel-code'), { frontier }).model, 'gpt-6.3-astra');
+});
+
 test('an ask naming the native lane gets no pick from another lane', () => {
   const got = pick(H12, snapshot('himmel-code'), { ask: { named_lane: 'native' } });
   assert.equal(got.lane, 'opus');

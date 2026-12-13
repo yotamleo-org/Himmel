@@ -568,8 +568,9 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
   const bandAt = (name) => (models.bands ?? []).findIndex((b) => b.name === name);
   const floor = bandAt(row.frontier.band_floor);
   if (floor < 0 || !chain) return [];
-  const shadowed = new Set(modelData.shadowedPoints(frontier.points));
-  const usable = frontier.points.filter((p) => !shadowed.has(p) && Object.hasOwn(row.frontier.benchmarks, p.benchmark) && (p.kinds === undefined || p.kinds.includes(kind)));
+  const inScope = frontier.points.filter((p) => Object.hasOwn(row.frontier.benchmarks, p.benchmark) && (p.kinds === undefined || p.kinds.includes(kind)));
+  const shadowed = new Set(modelData.shadowedPoints(inScope));
+  const usable = inScope.filter((p) => !shadowed.has(p));
   const pairs = new Map();
   for (const entry of chain.lanes) {
     if (chain.fallback?.[entry] === 'explicit-only') continue;
