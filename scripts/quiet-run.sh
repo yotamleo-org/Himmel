@@ -95,7 +95,7 @@ shift
 for arg in "$@"; do
     case "$arg" in
         ..|../*|*/..|*/../*)
-            echo "ERR quiet-run: refusing '..' path component in argv: $arg" >&2
+            echo "ERR quiet-run: refusing '..' path component in argv: $(printf '%q' "$arg")" >&2
             exit 2
             ;;
     esac
@@ -179,7 +179,7 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --
         qr_prev="$arg"
         [ -n "$qr_path" ] || continue
         case "$qr_path/" in "$QR_TOP"/*|"$QR_REAL_TOP"/*) continue ;; esac
-        echo "ERR quiet-run: label 'suite' runs this worktree's test suites only and '$arg' is outside it (redirect to a scratch file if the output is noisy); run it directly: $*" >&2
+        echo "ERR quiet-run: label 'suite' runs this worktree's test suites only and $(printf '%q' "$arg") is outside it (redirect to a scratch file if the output is noisy); run it directly:$(printf ' %q' "$@")" >&2
         exit 2
     done
 fi

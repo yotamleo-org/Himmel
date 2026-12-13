@@ -107,6 +107,13 @@ RC=$?
 assert_rc "non-suite label with '..' component" 2 "$RC"
 assert_contains "non-suite '..' refusal message" "refusing '..' path component" "$OUT"
 
+# shellcheck disable=SC2016
+TRAV='../foo$(id).test.ts'
+OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- true "$TRAV" 2>&1)
+RC=$?
+assert_rc "'..' argv with metacharacters is refused" 2 "$RC"
+assert_eq "the '..' refusal prints the argument shell-quoted" "ERR quiet-run: refusing '..' path component in argv: $(printf '%q' "$TRAV")" "$OUT"
+
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- printf 'a..b' 2>&1)
 RC=$?
 assert_rc "'a..b' filename-shaped element accepted" 0 "$RC"
@@ -527,6 +534,13 @@ assert_contains "the --opt=../ refusal names the direct form" "run it directly: 
 OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- git -C /tmp/acme-8282-graphify-4576-wt status 2>&1)
 RC=$?
 assert_rc "suite refuses -C /outside" 2 "$RC"
+# shellcheck disable=SC2016
+OUTSIDE_ARG='--directory=/outside/foo$(id)'
+OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- true "$OUTSIDE_ARG" 'a;b c' 2>&1)
+RC=$?
+assert_rc "suite refuses an outside path holding metacharacters" 2 "$RC"
+Q_OUTSIDE=$(printf '%q' "$OUTSIDE_ARG")
+assert_eq "the outside-directory refusal prints every argument shell-quoted" "ERR quiet-run: label 'suite' runs this worktree's test suites only and $Q_OUTSIDE is outside it (redirect to a scratch file if the output is noisy); run it directly: true $Q_OUTSIDE $(printf '%q' 'a;b c')" "$OUT"
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- sh -c 'exit 0' "$SCRATCH/positional" 2>&1)
 RC=$?
 assert_rc "suite still runs a command given a positional outside path" 0 "$RC"
