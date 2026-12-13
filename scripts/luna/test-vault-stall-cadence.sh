@@ -359,7 +359,7 @@ for d in $PATH; do
     [ -d "$d" ] || continue
     for x in "$d"/*; do
         b="${x##*/}"
-        [ "$b" = flock ] && continue
+        case "$b" in flock|perl) continue ;; esac
         [ -x "$x" ] && [ ! -e "$TMP/noflock/$b" ] && ln -s "$x" "$TMP/noflock/$b"
     done
 done
@@ -368,7 +368,7 @@ mkvault
 printf '#!/usr/bin/env bash\nfor f in $(cat list); do echo $f; done\n' >"$V/handovers/x.sh"
 git -C "$V" add handovers/x.sh
 out="$(PATH="$TMP/noflock" run_sut)"; rc=$?
-assert_eq "T14 missing flock exits 2" "2" "$rc"
+assert_eq "T14 no flock and no perl exits 2" "2" "$rc"
 assert_has "T14 names flock" "flock" "$out"
 assert_not_has "T14 never reports busy" "busy" "$out"
 
@@ -380,7 +380,7 @@ cadence disarm >/dev/null
 
 rm -f "$TMP/cron.tab"; rm -rf "$TMP/runner"
 out="$(PATH="$TMP/noflock" cadence arm --vault "$TMP/v1")"; rc=$?
-assert_eq "T16 arm without flock exits 2" "2" "$rc"
+assert_eq "T16 arm with no flock and no perl exits 2" "2" "$rc"
 assert_has "T16 arm names flock" "flock" "$out"
 assert_eq "T16 no crontab row written" "" "$(cat "$TMP/cron.tab" 2>/dev/null)"
 
