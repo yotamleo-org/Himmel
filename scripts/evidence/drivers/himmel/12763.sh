@@ -34,10 +34,10 @@ case "$out" in
 esac
 
 echo "== one private slot held, then SUITE_LOCK_WAIT=5"
-bash quiet-run.sh suite -- bash test-hold.sh >/dev/null 2>&1 &
+bash quiet-run.sh suite -- bash test-hold.sh >"$w/holder.out" 2>&1 &
 holder=$!
 for _ in $(seq 1 100); do [ -f "$w/sem/slot-1/owner" ] && break; sleep 0.1; done
-[ -f "$w/sem/slot-1/owner" ] || fail "the holder never took the slot"
+[ -f "$w/sem/slot-1/owner" ] || fail "the holder never took the slot: $(cat "$w/holder.out")"
 bash quiet-run.sh suite -- bash test-quick.sh >/dev/null 2>&1; rc=$?
 echo "   no wait: exit $rc, ledger rows $(rows)"
 [ "$rc" -eq 75 ] && [ "$(rows)" = 0 ] || bad="$bad busy-exit-or-ledger"
