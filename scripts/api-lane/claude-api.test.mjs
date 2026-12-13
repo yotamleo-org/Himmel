@@ -3171,16 +3171,17 @@ test('probe mode refuses a run with no reservation, and reads options rather tha
     child.on('close', (status) => done({ status, stderr }));
   });
   const prompted = probeAsk('haiku', '0.02').map((a) => (a === 'hi' ? 'what does --effort high do' : a));
-  for (const [args, why] of [
-    [probeAsk('haiku', '0.02'), /run run-1 has no reservation/],
-    [prompted, /run run-1 has no reservation/],
-    [[...probeAsk('haiku', '0.02'), '--effort', 'high'], /a probe takes no --effort/],
-  ]) {
-    const r = await ask(args);
-    assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stderr, why);
-  }
-  server.close();
+  try {
+    for (const [args, why] of [
+      [probeAsk('haiku', '0.02'), /run run-1 has no reservation/],
+      [prompted, /run run-1 has no reservation/],
+      [[...probeAsk('haiku', '0.02'), '--effort', 'high'], /a probe takes no --effort/],
+    ]) {
+      const r = await ask(args);
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, why);
+    }
+  } finally { server.close(); }
   assert.equal(sends, 0);
   assert.equal(f.called(), false);
   assert.equal(existsSync(f.paths.state), false);
