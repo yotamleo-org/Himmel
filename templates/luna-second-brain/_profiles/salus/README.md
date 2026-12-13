@@ -23,8 +23,8 @@ skill runbook, the egress-floor hook, and templates.
   vault is on the medical profile and may carry medic-asset updates.
 - `.salus` — the PHI guard marker, dropped alongside
   `.salus-profile` (never overwritten if already present). This is the marker
-  the `claude-glm`/`claude-codex` launchers and the hermes
-  parity guard test for before refusing a cloud/codex launch from this vault.
+  the lane launcher guard (`claude-lane.sh`) and the hermes
+  parity guard test for before refusing a cloud launch from this vault.
 
 ## How to create a Salus vault
 Copy the base `luna-second-brain` template, then:

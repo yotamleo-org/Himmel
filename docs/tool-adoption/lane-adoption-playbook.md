@@ -4,7 +4,7 @@
 > decides whether to adopt a **community TOOL** (a skill, hook, MCP server).
 > This playbook is for a different object: a **model LANE** — an entry in
 > `scripts/lanes/lanes.json` an operator or the dispatch guard can route
-> implementation work to (claudex, a future frontier model). A lane is
+> implementation work to (a future frontier model). A lane is
 > not evaluated once and filed away like a tool ADR; it is **profiled and
 > tailored per axis**, then measured into readiness. Reference the rubric for
 > the general trust-posture/measurement vocabulary (§2, §4) — it isn't
@@ -77,23 +77,18 @@ observation, not as something you can `grep` and confirm today.
 operating window — these are not the same number. `scripts/lanes/lanes.json`'s
 `$context-note` states the distinction explicitly: `context.windowTokens` is "the
 lane's cost-optimal default operating window... don't route work that won't
-fit" — the four codex-family lanes declare 900000 by operator ruling, while the
-claudex launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (the 2x-pricing
-cliff), below the ~372k backend window measured on that path.
+fit" — the codex-family lanes declare 900000 by operator ruling.
 
 **Tailor:** two separate config points, not one — there's no automatic
 projection from one to the other:
-- `lanes.json`'s per-lane `context.windowTokens` field (`claudex`:
-  900000 — operator ruling, 2026-08-17, launcher default
-  unchanged — see the registry, `haiku`: 1000000) feeds the lane **resolver**
+- `lanes.json`'s per-lane `context.windowTokens` field (`codex-exec`:
+  900000 — operator ruling, 2026-08-17 — see the registry, `haiku`: 1000000) feeds the lane **resolver**
   (`scripts/lanes/resolve.mjs`), which uses it for the `/lanes` `[ctx: N]`
   **display annotation only** — no dispatch guard reads it; the dispatch-side
-  window preflight is configured separately (`spawn-claudex.ts` hardcodes its
-  own 272000 constant) — and it does not set any env var itself.
+  window preflight is configured separately — and it does not set any env var itself.
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (the Claude Code env var that actually
   controls when the harness starts compacting) is set by the **launcher**
-  from its own env knob: the codex lane's `CODEX_CONTEXT_WINDOW`
-  (`docs/tooling-catalog.md` `claude-codex` section). The removed GLM lane
+  from its own env knob. The removed GLM lane
   did the same with `GLM_CONTEXT_WINDOW` and a `--context big|small` preset
   (`glm-5.2[1m]` + 1000000, or `glm-5.2` + 200000).
 
@@ -109,7 +104,7 @@ documented "prompt too long" deaths. Setting
 **Action:** never let a new lane's model slug silently fall through to Claude
 Code's built-in default window. Look up (or benchmark) the backend's real
 ceiling, decide the cost-optimal operating point, and set the
-auto-compact-window knob explicitly — same pattern as `claudex` above.
+auto-compact-window knob explicitly — the same two-point pattern as above.
 
 ---
 
@@ -178,7 +173,7 @@ per-dispatch model control — don't default to whichever is easiest to wire.
   `-z`
   auto-approval with a `todo`-only default toolset. Cheapest to dispatch,
   weakest isolation.
-- **Full-session `cc-<lane>`** (`scripts/claude-codex`)
+- **Full-session `cc-<lane>`** (e.g. `scripts/claude-openrouter`)
   — runs the complete Claude Code harness (skills, hooks, guardrails,
   worktrees) over the lane's backend. Dedicated worktree + branch, durable
   session artifacts, native Claude Code hook coverage.
@@ -269,8 +264,7 @@ default routing — readiness is measured, never asserted.
 
 **GLM evidence:** `lanes.json`'s `$readiness-note` records the live operator
 ruling (2026-08-07): **glm gated at 10 consecutive passes** (the lane has since been removed; down since the
-startup-hang class was found), **claudex on probation at 5**
-consecutive passes to graduate. A lane can be fully *funded* (quota
+startup-hang class was found). A lane can be fully *funded* (quota
 available) while still *not ready* (an operator ruling holds it down) —
 funding and readiness are deliberately different questions
 (`lane-readiness.mjs` header comment).

@@ -536,6 +536,8 @@ A bash-only expansion anywhere in the chain aborts silently at exit 0 under dash
 `sh` with no PATH dies rc=127 before any guardrail runs; that is why hooks are wired
 `command -p sh`. The reasoning is in [enforcement.md](../internals/enforcement.md).
 
+**Retired CLI proxy.** A machine that once ran the old Codex proxy (`cli-proxy-api`) should stop and disable it once with `systemctl --user disable --now cli-proxy-api.service`. If nothing else uses it, also remove `~/.config/claude-codex/`.
+
 ### Scripts requiring bash 4+
 
 One: `packaging/aur/test-pkgbuild.sh` (the AUR package test) uses `mapfile`
@@ -632,7 +634,7 @@ code change.
 - `HANDOVER_DIR` is bridged from `.env` (run `/handover-setup`; unset means inline `<repo>/handovers/`).
 - `LUNA_VAULT_PATH` is **not** bridged: export it. Unset means `~/Documents/luna`.
 - `HIMMEL_INITIATIVE` (drive-to-ship auto-ship steps, opt-in, default off) is read from `.env` by the SessionStart hook; its step grammar is documented inline in `.env.example`.
-- `CLAUDE_LANE_AUTO_RESEED=0` is an opt-out for the lane launchers' config auto-refresh. By default `claude-codex` re-seeds its isolated config dir when your `~/.claude` settings or plugin registry changed; `0` restores the once-only seed (first launch + explicit `--reseed`). Set it in the launching shell; it matters only if you use the offload lanes.
+- `CLAUDE_LANE_AUTO_RESEED=0` is an opt-out for the lane launchers' config auto-refresh. By default the openrouter and deepseek launchers re-seed their isolated config dirs when your `~/.claude` settings or plugin registry changed; `0` restores the once-only seed (first launch + explicit `--reseed`). Set it in the launching shell; it matters only if you use the offload lanes.
 - `PERPLEXITY_API_KEY` (`/research`, `/research-deep`) and `XAI_API_KEY` (`/x-read`, `/x-pulse`, `/youtube`) are optional and provisional: those commands work only with a paid key, and blank means the feature is off. The capture pipeline handles X and YouTube links without the xAI key.
 
 ### OLLAMA_NO_CLOUD (optional — ollama zero-egress defense-in-depth pin)

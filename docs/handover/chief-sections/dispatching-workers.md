@@ -599,7 +599,7 @@ never update the manifest. An update failure returns nonzero and reports that
 the launch/close already happened; it does not undo it. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
-A worker's `WRAPPED` (or your own claudex `MERGED`) line is one call, not a turn sequence:
+A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
 `chief-kit/worker-event.sh --doc <chief doc> --fleet <manifest> <message-file>`
 routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
 <reason>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
