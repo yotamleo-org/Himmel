@@ -20,6 +20,7 @@ printf 'while [ ! -e %q ]; do sleep 0.1; done\n' "$w/release" >"$r/test-hold.sh"
 
 unset HIMMEL_SUITE_SLOT_HELD SUITE_LOCK_WAIT
 export HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" HIMMEL_SUITE_LEDGER="$w/ledger"
+export HIMMEL_TMP_ROOT="${HOME:?}/himmel_tmp"
 cd "$r" || fail "fixture directory"
 rows() { if [ -f "$w/ledger" ]; then grep -c '"kind":"suite-run"' "$w/ledger"; else echo 0; fi; }
 bad=""
