@@ -372,10 +372,13 @@ kf_g1_worktree_ceiling() {
   git_clean -C "$repo" -c commit.gpgsign=false commit -q --allow-empty -m init
   git_clean -C "$repo" worktree add -q "$repo/.claude/worktrees/a" -b keep-floor-a
   git_clean -C "$repo" worktree add -q "$repo/.claude/worktrees/b" -b keep-floor-b
-  kf_run HIMMEL_WORKTREE_CEILING=2 bash "$KF_REPO/scripts/lib/worktree-ceiling.sh" check --primary "$repo" > /dev/null 2> "$KF_T/wtc.err"
+  local wg="$KF_T/wg-ceil"
+  mkdir -p "$wg"
+  printf '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}\n' > "$wg/config.json"
+  kf_run HIMMEL_CONFIG_DIR="$wg" HIMMEL_WORKTREE_CEILING=2 bash "$KF_REPO/scripts/lib/worktree-ceiling.sh" check --primary "$repo" > /dev/null 2> "$KF_T/wtc.err"
   rc=$?
   if [ "$rc" -eq 1 ] && grep -q 'worktree ceiling reached (2 live >= 2)' "$KF_T/wtc.err"; then kf_ok "K11 worktree-ceiling at the ceiling refuses"; else kf_bad "K11 worktree-ceiling at the ceiling refuses (rc=$rc $(head -c 200 "$KF_T/wtc.err"))"; fi
-  kf_run HIMMEL_WORKTREE_CEILING=3 bash "$KF_REPO/scripts/lib/worktree-ceiling.sh" check --primary "$repo" > /dev/null 2> "$KF_T/wtc.err"
+  kf_run HIMMEL_CONFIG_DIR="$wg" HIMMEL_WORKTREE_CEILING=3 bash "$KF_REPO/scripts/lib/worktree-ceiling.sh" check --primary "$repo" > /dev/null 2> "$KF_T/wtc.err"
   rc=$?
   if [ "$rc" -eq 0 ]; then kf_ok "K11 GREEN worktree-ceiling under the ceiling passes"; else kf_bad "K11 GREEN worktree-ceiling under the ceiling passes (rc=$rc $(head -c 200 "$KF_T/wtc.err"))"; fi
 }
