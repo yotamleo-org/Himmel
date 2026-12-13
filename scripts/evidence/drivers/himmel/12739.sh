@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# billed-exempt: hermetic Check 25 hook-probe driver; feeds literal codex exec text to block-rogue-codex-exec.sh stdin and never invokes codex
 # evidence: Optional workflow guards are off by default and re-enableable from config: native orchestration tools and plain codex exec are allowed, while patient-data egress and codex bypass flags stay refused.
 # not-shown: A live Antigravity or Codex session, the Claude Code schedule and subagent hooks, and the worktree ceiling consumers.
 set -uo pipefail
