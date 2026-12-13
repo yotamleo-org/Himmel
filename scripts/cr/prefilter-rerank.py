@@ -380,6 +380,14 @@ def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend
 SHADOW_LEDGER_ENV = "HIMMEL_CR_PREFILTER_SHADOW_LOG"
 REAL_VERDICTS = frozenset(("agreed", "fixed", "deferred"))
 FP_VERDICTS = frozenset(("disproved",))
+TABLE_OUTCOMES = ("agreed", "fixed", "disproved", "deferred")
+TABLE_GROUPS = ("keep", "demote", "unscored", "uncalibrated", "ambiguous")
+TABLE_COLUMNS = TABLE_OUTCOMES + ("unresolved", "missing", "ambiguous")
+PROXY_DEFINITION = (
+    "precision, recall, fp_cut_pct and critical_defect_recall treat agreed, fixed and deferred as a proxy "
+    "for real; an agreed, fixed or deferred finding is not a verified defect. The suggestions table keeps "
+    "them apart: resolved = agreed + fixed + disproved."
+)
 
 
 def file_sha256(path):
@@ -406,7 +414,7 @@ def predicted_action(score, threshold):
     return "keep" if score >= threshold else "demote"
 
 
-def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts, mode):
+def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts, mode, action, reason, demoted):
     threshold = backend.threshold if backend is not None else None
     return {
         "v": 1,
@@ -424,6 +432,9 @@ def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration,
         "predicted_action": predicted_action(score, threshold),
         "severity": sev,
         "calibration_status": calibration if backend is not None else "uncalibrated",
+        "action": action,
+        "protected_reason": reason,
+        "annotation": "not_written" if demoted else "none",
     }
 
 
@@ -440,7 +451,7 @@ def append_shadow_rows_or_warn(path, rows):
 
 
 def _head_key(head):
-    return str(head or "").strip().lower()[:12]
+    return str(head or "").strip().lower()
 
 
 def _read_jsonl(path):
@@ -458,21 +469,48 @@ def _read_jsonl(path):
     return out
 
 
+def _severity(value):
+    return SEVERITY_MAP.get(str(value or "").strip().lower())
+
+
+def _amend_key(branch, head, r):
+    return (
+        branch or "",
+        _head_key(head),
+        r.get("finding_id"),
+        r.get("artifact") or "diff",
+        r.get("perspective") or "off",
+    )
+
+
 def load_ledger_verdicts(ledger_path):
     rows = _read_jsonl(ledger_path)
-    found = {}
+    amends = collections.defaultdict(dict)
+    for r in sorted(rows, key=lambda r: str(r.get("ts") or "")):
+        if r.get("kind") == "amend" and isinstance(r.get("set"), dict):
+            amends[_amend_key(r.get("branch"), r.get("target_head") or r.get("head"), r)].update(r["set"])
+    instances = collections.defaultdict(dict)
     for r in rows:
-        if r.get("kind") == "finding":
-            found[(_head_key(r.get("head")), r.get("finding_id"))] = {
-                "verdict": r.get("verdict") or "",
-                "severity": SEVERITY_MAP.get(str(r.get("severity") or "").strip().lower()),
-            }
-    amends = [r for r in rows if r.get("kind") == "amend" and isinstance(r.get("set"), dict)]
-    amends.sort(key=lambda r: str(r.get("ts") or ""))
-    for r in amends:
-        cur = found.get((_head_key(r.get("target_head") or r.get("head")), r.get("finding_id")))
-        if cur is not None and "verdict" in r["set"]:
-            cur["verdict"] = r["set"]["verdict"] or ""
+        if r.get("kind") != "finding":
+            continue
+        branch = r.get("branch") or ""
+        cur = dict(r)
+        cur.update(amends.get(_amend_key("", r.get("head"), r), {}))
+        if branch:
+            cur.update(amends.get(_amend_key(branch, r.get("head"), r), {}))
+        identity = _amend_key(branch, r.get("head"), r) + (r.get("file"), r.get("fingerprint"), r.get("model"))
+        instances[(_head_key(r.get("head")), r.get("finding_id"))][identity] = (
+            cur.get("verdict") or "",
+            _severity(cur.get("severity")),
+        )
+    found = {}
+    for key, by_identity in instances.items():
+        verdicts = {v for v, _ in by_identity.values()}
+        found[key] = {
+            "verdict": next(iter(verdicts)) if len(verdicts) == 1 else None,
+            "ambiguous": len(verdicts) > 1,
+            "severities": {sev for _, sev in by_identity.values() if sev},
+        }
     return found
 
 
@@ -480,46 +518,103 @@ def _ratio(num, den, scale=1.0, digits=4):
     return round(scale * num / den, digits) if den else None
 
 
+def _usable(r):
+    return r.get("calibration_status") == "calibrated" and r.get("predicted_action") in ("keep", "demote")
+
+
+def _agreed_value(rows, field):
+    values = {r.get(field) or "unknown" for r in rows}
+    return values.pop() if len(values) == 1 else "ambiguous"
+
+
+def _suggestion_report(table, not_suggestion, severity_unknown):
+    by_prediction = {}
+    for group in TABLE_GROUPS:
+        cells = {name: table[group][name] for name in TABLE_COLUMNS}
+        cells["total"] = sum(cells.values())
+        cells["resolved"] = cells["agreed"] + cells["fixed"] + cells["disproved"]
+        cells["disproved_rate"] = _ratio(cells["disproved"], cells["resolved"])
+        by_prediction[group] = cells
+    disproved = sum(by_prediction[g]["disproved"] for g in ("keep", "demote"))
+    resolved = sum(by_prediction[g]["resolved"] for g in ("keep", "demote"))
+    return {
+        "total": sum(cells["total"] for cells in by_prediction.values()),
+        "not_suggestion": not_suggestion,
+        "severity_unknown": severity_unknown,
+        "by_prediction": by_prediction,
+        "severity_only_baseline": {
+            "disproved": disproved,
+            "resolved": resolved,
+            "disproved_rate": _ratio(disproved, resolved),
+        },
+    }
+
+
 def eval_shadow(shadow_path, ledger_path):
     verdicts = load_ledger_verdicts(ledger_path)
-    latest = {}
-    c = collections.Counter()
-
-    def _usable(r):
-        return r.get("calibration_status") == "calibrated" and r.get("predicted_action") in ("keep", "demote")
-
+    groups = collections.defaultdict(list)
+    c = collections.Counter(input_rows=0, excluded_unkeyed=0, superseded_rows=0, ambiguous=0)
     for r in sorted(_read_jsonl(shadow_path), key=lambda r: (_usable(r), str(r.get("ts") or ""))):
+        c["input_rows"] += 1
         if not _head_key(r.get("head")) or r.get("finding_id") is None:
             c["excluded_unkeyed"] += 1
             continue
-        latest[(_head_key(r.get("head")), r.get("finding_id"))] = r
-    crit_real = crit_kept = 0
-    for key, r in latest.items():
+        groups[(_head_key(r.get("head")), r.get("finding_id"))].append(r)
+    table = collections.defaultdict(collections.Counter)
+    actions = collections.defaultdict(lambda: {"action": collections.Counter(), "annotation": collections.Counter()})
+    not_suggestion = severity_unknown = crit_real = crit_kept = 0
+    for key, rows in groups.items():
+        r = rows[-1]
         c["shadow_rows"] += 1
+        c["superseded_rows"] += len(rows) - 1
+        peers = [x for x in rows if _usable(x) == _usable(r)]
+        collided = _usable(r) and len({x["predicted_action"] for x in peers}) > 1
+        led = verdicts.get(key)
+        severities = (led and led["severities"]) or {_severity(x.get("severity")) for x in rows} - {None}
+        severity = next(iter(severities)) if len(severities) == 1 else None
+
+        if collided:
+            group = "ambiguous"
+        elif r.get("calibration_status") != "calibrated":
+            group = "uncalibrated"
+        else:
+            group = r["predicted_action"] if _usable(r) else "unscored"
+        for field in ("action", "annotation"):
+            actions[group][field][_agreed_value(peers, field)] += 1
+
+        if led is None:
+            outcome = "missing"
+        elif led["ambiguous"]:
+            outcome = "ambiguous"
+        else:
+            outcome = led["verdict"] if led["verdict"] in TABLE_OUTCOMES else "unresolved"
+        if severity == "sug":
+            table[group][outcome] += 1
+        elif severity is None:
+            severity_unknown += 1
+        else:
+            not_suggestion += 1
+
         if r.get("calibration_status") != "calibrated":
             c["excluded_uncalibrated"] += 1
-            continue
-        if r.get("predicted_action") not in ("keep", "demote"):
+        elif collided:
+            c["ambiguous"] += 1
+        elif not _usable(r):
             c["excluded_unscored"] += 1
-            continue
-        led = verdicts.get(key)
-        if led is None:
+        elif led is None:
             c["unmatched_in_ledger"] += 1
-            continue
-        verdict = led["verdict"]
-        if verdict in REAL_VERDICTS:
-            real = True
-        elif verdict in FP_VERDICTS:
-            real = False
-        else:
+        elif led["ambiguous"]:
+            c["ambiguous"] += 1
+        elif led["verdict"] not in REAL_VERDICTS | FP_VERDICTS:
             c["unresolved_verdict"] += 1
-            continue
-        kept = r["predicted_action"] == "keep"
-        c["joined"] += 1
-        c[("tp" if real else "fp") if kept else ("fn" if real else "tn")] += 1
-        if real and (led["severity"] or r.get("severity")) == "crit":
-            crit_real += 1
-            crit_kept += kept
+        else:
+            real = led["verdict"] in REAL_VERDICTS
+            kept = r["predicted_action"] == "keep"
+            c["joined"] += 1
+            c[("tp" if real else "fp") if kept else ("fn" if real else "tn")] += 1
+            if real and severity == "crit":
+                crit_real += 1
+                crit_kept += kept
     return {
         "counts": dict(c),
         "precision": _ratio(c["tp"], c["tp"] + c["fp"]),
@@ -528,6 +623,9 @@ def eval_shadow(shadow_path, ledger_path):
         "critical_defect_recall": _ratio(crit_kept, crit_real),
         "critical_defects_joined": crit_real,
         "note": "real = agreed|fixed|deferred, false positive = disproved; calibrated rows only",
+        "proxy_definition": PROXY_DEFINITION,
+        "suggestions": _suggestion_report(table, not_suggestion, severity_unknown),
+        "actions_by_prediction": {group: {k: dict(v) for k, v in fields.items()} for group, fields in actions.items()},
     }
 
 
@@ -669,6 +767,7 @@ def main(argv=None):
     annotated = []
     shadow_rows = []
     demoted_lines = []
+    tag_pending = []
     shadow_head = args.head
     if args.shadow_log and args.repo and args.head and exp_mod is not None:
         shadow_head = exp_mod.batch_resolve_commits(args.repo, [args.head]).get(args.head) or args.head
@@ -724,14 +823,20 @@ def main(argv=None):
             shadow_rows.append(
                 build_shadow_row(
                     row, args.pr, shadow_head, model_sha, backend, score, sev,
-                    backend_calibration, shadow_ts, mode,
+                    backend_calibration, shadow_ts, mode, action, prot_reason, demoted,
                 )
             )
+            if demoted and md_line is not None:
+                tag_pending.append(shadow_rows[-1])
 
-    if args.shadow_log:
-        append_shadow_rows_or_warn(args.shadow_log, shadow_rows)
-    if args.tag_in_place and demoted_lines:
-        tag_markdown_lines(args.panel_markdown, demoted_lines)
+    try:
+        if args.tag_in_place and demoted_lines:
+            tag_markdown_lines(args.panel_markdown, demoted_lines)
+            for shadow_row in tag_pending:
+                shadow_row["annotation"] = "written"
+    finally:
+        if args.shadow_log:
+            append_shadow_rows_or_warn(args.shadow_log, shadow_rows)
 
     if args.output_jsonl == "-":
         for r in annotated:

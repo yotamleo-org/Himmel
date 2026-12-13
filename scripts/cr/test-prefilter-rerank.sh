@@ -502,7 +502,8 @@ raw = open(sys.argv[1], encoding="utf-8").read()
 rows = [json.loads(ln) for ln in raw.splitlines() if ln.strip()]
 assert len(rows) == 4, len(rows)
 want = {"v", "ts", "host", "source", "kind", "pr", "head", "finding_id", "model_sha256",
-        "threshold", "raw_score", "predicted_action", "severity", "calibration_status", "mode"}
+        "threshold", "raw_score", "predicted_action", "severity", "calibration_status", "mode",
+        "action", "protected_reason", "annotation"}
 for r in rows:
     assert set(r) == want, set(r) ^ want
     assert r["source"] == "prefilter-rerank" and r["kind"] == "prefilter-shadow" and r["v"] == 1
@@ -692,6 +693,125 @@ if [ "$am_rc" -eq 0 ] && [ "$(printf '%s\n' "$am_warn" | grep -c 'unknown HIMMEL
     ok "unknown mode warns once on stderr"
 else
     fail "unknown mode warns once on stderr (rc=$am_rc): $am_warn"
+fi
+
+P_DIR="$WORK/protect"
+mkdir -p "$P_DIR/model"
+printf '{"threshold": 0.99}\n' > "$P_DIR/model/stub_weights.json"
+cat > "$P_DIR/in.jsonl" <<'EOF'
+{"finding_id":"p-1","severity":"imp","claim_text":"blocking with a low score","file_path":"f.sh"}
+{"finding_id":"p-2","severity":"sug","escape_class":"class-x","claim_text":"protected suggestion","file_path":"f.sh"}
+{"finding_id":"p-3","severity":"sug","claim_text":"plain nit","file_path":"f.sh"}
+EOF
+printf '## Important Issues (1 found)\n- [p-1]: blocking with a low score [f.sh:1]\n\n## Suggestions (1 found)\n- [p-3]: plain nit [f.sh:2]\n' > "$P_DIR/panel.md"
+p_run() {
+    python3 "$SCORER" --backend stub --model-dir "$P_DIR/model" --head "$HEAD_A" --output-jsonl "$P_DIR/out.jsonl" "$@" >/dev/null 2>&1
+}
+if p_run --input-jsonl "$P_DIR/in.jsonl" --shadow-log "$P_DIR/json.jsonl" \
+    && cp "$P_DIR/out.jsonl" "$P_DIR/json_out.jsonl" \
+    && p_run --panel-markdown "$P_DIR/panel.md" --shadow-log "$P_DIR/md.jsonl" --tag-in-place \
+    && python3 - "$P_DIR" <<'PY'
+import json, sys
+d = sys.argv[1]
+def load(n):
+    return {r["finding_id"]: r for r in map(json.loads, open(d + "/" + n, encoding="utf-8"))}
+j, out, md = load("json.jsonl"), load("json_out.jsonl"), load("md.jsonl")
+assert sorted(out) == ["p-1", "p-2", "p-3"], "a finding was dropped"
+assert all(j[k]["predicted_action"] == "demote" for k in j), j
+assert (j["p-1"]["action"], j["p-1"]["protected_reason"]) == ("keep_blocking", "blocking_severity")
+assert (j["p-2"]["action"], j["p-2"]["protected_reason"]) == ("keep_protected", "escape_class")
+assert (j["p-3"]["action"], j["p-3"]["protected_reason"]) == ("shadow_demote_sug", None)
+assert j["p-1"]["annotation"] == "none" and j["p-2"]["annotation"] == "none"
+assert j["p-3"]["annotation"] == "not_written", "no markdown file was written, so no tag"
+assert md["p-3"]["annotation"] == "written" and md["p-1"]["annotation"] == "none"
+panel = open(d + "/panel.md", encoding="utf-8").read()
+assert "[p-1]: blocking with a low score [f.sh:1]" in panel, panel
+assert "plain nit [prefilter-demoted]" in panel, panel
+PY
+then
+    ok "a protected low score stays visible; prediction, action and annotation are recorded apart"
+else
+    fail "a protected low score stays visible; prediction, action and annotation are recorded apart"
+fi
+
+python3 - "$P_DIR" <<'PY'
+import json, sys
+d = sys.argv[1]
+A, B = "a" * 40, "a" * 12 + "b" * 28
+shadow, ledger = [], []
+def s(fid, pred, sev="sug", head=A, **extra):
+    row = {"ts": "2026-12-09T00:00:01Z", "head": head, "finding_id": fid, "predicted_action": pred,
+           "severity": sev, "calibration_status": "calibrated"}
+    row.update(extra)
+    shadow.append(row)
+def f(fid, verdict, sev="sug", head=A, **extra):
+    row = {"kind": "finding", "head": head, "finding_id": fid, "severity": sev, "verdict": verdict,
+           "file": "x.sh", "branch": "feat/x"}
+    row.update(extra)
+    ledger.append(row)
+def amend(fid, ts, **extra):
+    row = {"kind": "amend", "ts": ts, "target_head": A, "finding_id": fid, "branch": "feat/x"}
+    row.update(extra)
+    ledger.append(row)
+demoted = {"action": "shadow_demote_sug", "annotation": "written"}
+s("acc", "keep"); f("acc", "agreed")
+s("fix", "demote", **demoted); f("fix", "fixed")
+s("dis", "demote"); f("dis", "disproved")
+s("def", "demote"); f("def", "deferred")
+s("blank", "keep"); f("blank", "")
+s("unad", "keep"); f("unad", "unaddressed")
+s("conf", "keep"); f("conf", "conflict")
+s("gone", "keep")
+s("esc", "demote", action="keep_protected", annotation="none"); f("esc", "disproved")
+s("imp", "demote", "imp", action="keep_blocking", annotation="none"); f("imp", "fixed", "imp")
+s("coll", "keep"); f("coll", "agreed"); f("coll", "disproved", file="y.sh")
+s("scoll", "keep"); s("scoll", "demote", ts="2026-12-09T00:00:02Z"); f("scoll", "agreed")
+s("corr", "keep"); f("corr", "agreed")
+amend("corr", "2026-12-09T03:00:00Z", set={"verdict": "disproved"})
+amend("corr", "2026-12-09T04:00:00Z", set={"verdict": "agreed"}, branch="feat/other")
+s("pfx", "keep"); f("pfx", "disproved", head=B)
+s("uncal", "keep", calibration_status="uncalibrated"); f("uncal", "agreed")
+s("nohead", "keep", head="")
+for name, rows in (("eval_shadow.jsonl", shadow), ("ledger.jsonl", ledger)):
+    with open(d + "/" + name, "w", encoding="utf-8") as fh:
+        fh.writelines(json.dumps(r) + "\n" for r in rows)
+open(d + "/empty.jsonl", "w").close()
+PY
+if python3 "$SCORER" --eval-shadow "$P_DIR/eval_shadow.jsonl" --ledger "$P_DIR/ledger.jsonl" > "$P_DIR/report.json" \
+    && python3 "$SCORER" --eval-shadow "$P_DIR/empty.jsonl" --ledger "$P_DIR/empty.jsonl" > "$P_DIR/empty.json" \
+    && python3 - "$P_DIR/report.json" "$P_DIR/empty.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+c = r["counts"]
+assert c["input_rows"] == 17 and c["excluded_unkeyed"] == 1 and c["superseded_rows"] == 1, c
+assert c["input_rows"] == c["excluded_unkeyed"] + c["superseded_rows"] + c["shadow_rows"], c
+parts = ("excluded_uncalibrated", "excluded_unscored", "unmatched_in_ledger", "unresolved_verdict", "ambiguous", "joined")
+assert c["shadow_rows"] == sum(c.get(k, 0) for k in parts), c
+assert c["ambiguous"] == 2 and c["unmatched_in_ledger"] == 2, c
+assert "not a verified defect" in r["proxy_definition"]
+t = r["suggestions"]["by_prediction"]
+k, d = t["keep"], t["demote"]
+assert (k["total"], k["agreed"], k["fixed"], k["disproved"], k["resolved"]) == (8, 1, 0, 1, 2), k
+assert (k["unresolved"], k["missing"], k["ambiguous"]) == (3, 2, 1) and k["disproved_rate"] == 0.5, k
+assert (d["total"], d["fixed"], d["disproved"], d["deferred"], d["resolved"]) == (4, 1, 2, 1, 3), d
+assert d["disproved_rate"] == 0.6667, d
+assert t["ambiguous"]["total"] == 1 and t["uncalibrated"]["total"] == 1, t
+assert k["total"] + d["total"] + 2 == r["suggestions"]["total"] == sum(v["total"] for v in t.values()), r["suggestions"]
+assert r["suggestions"]["not_suggestion"] == 1 and r["suggestions"]["severity_unknown"] == 0
+base = r["suggestions"]["severity_only_baseline"]
+assert (base["disproved"], base["resolved"], base["disproved_rate"]) == (3, 5, 0.6), base
+a = r["actions_by_prediction"]["demote"]
+assert a["action"] == {"keep_blocking": 1, "keep_protected": 1, "shadow_demote_sug": 1, "unknown": 2}, a
+assert a["annotation"] == {"none": 2, "unknown": 2, "written": 1}, a
+e = json.load(open(sys.argv[2]))
+assert e["precision"] is None and e["suggestions"]["total"] == 0
+assert all(v["disproved_rate"] is None for v in e["suggestions"]["by_prediction"].values())
+assert e["suggestions"]["severity_only_baseline"]["disproved_rate"] is None
+PY
+then
+    ok "eval reconciles exclusions, isolates suggestions and never guesses on collisions"
+else
+    fail "eval reconciles exclusions, isolates suggestions and never guesses on collisions"
 fi
 
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then

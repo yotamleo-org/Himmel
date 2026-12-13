@@ -111,7 +111,15 @@ python3 scripts/cr/prefilter-rerank.py \
 
 #### Shadow log and live verdict eval (Phase 3)
 
-Add `--shadow-log <path>` (or set `HIMMEL_CR_PREFILTER_SHADOW_LOG`; conventional path `~/.himmel/state/cr-prefilter-shadow.jsonl`) and `--pr <n>` to append one content-free row per finding: `ts`, `pr`, `head`, `finding_id`, `model_sha256`, `threshold`, `raw_score`, `predicted_action` (`keep` at or above the threshold, `demote` below it, `unscored` when there is no backend score or the severity is unknown), `severity`, `calibration_status` and `mode` (`shadow` or `active`). No claim text, path or code is written. `predicted_action` is the model's own call: it ignores the crit/imp/escape protection, so critical-defect recall is measurable. A missing `calibration.json` marks the rows `uncalibrated`, and the eval ignores them.
+Add `--shadow-log <path>` (or set `HIMMEL_CR_PREFILTER_SHADOW_LOG`; conventional path `~/.himmel/state/cr-prefilter-shadow.jsonl`) and `--pr <n>` to append one content-free row per finding: `ts`, `pr`, `head`, `finding_id`, `model_sha256`, `threshold`, `raw_score`, `predicted_action` (`keep` at or above the threshold, `demote` below it, `unscored` when there is no backend score or the severity is unknown), `severity`, `calibration_status`, `mode` (`shadow` or `active`), `action`, `protected_reason` and `annotation`. No claim text, path or code is written. A missing `calibration.json` marks the rows `uncalibrated`, and the eval leaves them out of its rates.
+
+Three of these fields answer different questions:
+
+- `predicted_action` is the model's own call. It ignores the crit/imp/escape protection, so critical-defect recall is measurable.
+- `action` is what the protection rules allowed (`keep_blocking`, `keep_protected`, `shadow_demote_sug`, ...), with `protected_reason`.
+- `annotation` is what the scorer did with the tag: `written` (into the `--panel-markdown` file), `not_written` (eligible, but no file was tagged) or `none`. `written` does not prove anyone read it: the caller can still discard the file.
+
+Rows written before these fields existed stay readable and report `unknown`.
 
 ```bash
 python3 scripts/cr/prefilter-rerank.py \
@@ -119,7 +127,15 @@ python3 scripts/cr/prefilter-rerank.py \
   --ledger "$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl"
 ```
 
-The report joins on `(head, finding_id)` and applies ledger `amend` rows in time order. `agreed`, `fixed` and `deferred` count as real, `disproved` as a false positive; other verdicts are unresolved. It prints `precision`, `recall`, `fp_cut_pct` (disproved findings the model would have demoted) and `critical_defect_recall`, plus the counts behind them.
+The report joins on the full head and `finding_id`. A ledger `amend` applies in time order, and only to the finding with the same head, id, branch, artifact and perspective (an amend with no branch applies to every branch). It reads the one ledger file you pass, not the compacted archives.
+
+The top-level `precision`, `recall`, `fp_cut_pct` (disproved findings the model would have demoted) and `critical_defect_recall` cover all severities, treat `agreed`, `fixed` and `deferred` as real and `disproved` as a false positive. That is a proxy, stated in `proxy_definition`: an accepted or deferred finding is not a verified defect.
+
+- `suggestions.by_prediction` isolates suggestions per group (`keep`, `demote`, `unscored`, `uncalibrated`, `ambiguous`), counting `agreed`, `fixed`, `disproved`, `deferred`, `unresolved`, `missing` and `ambiguous`. `resolved` is `agreed + fixed + disproved`; `disproved_rate` is `disproved / resolved`, or `null` when nothing is resolved.
+- `suggestions.severity_only_baseline` pools `keep` and `demote`: the disproved rate you get with no model. Compare each group against it.
+- `actions_by_prediction` sets each prediction group, all severities, against the recorded `action` and `annotation`.
+- `counts.input_rows` equals `excluded_unkeyed + superseded_rows + shadow_rows`, and `shadow_rows` equals `joined` plus the excluded, unmatched, unresolved and `ambiguous` counts.
+- Collisions are not guessed. Ledger rows for one head and id that are distinct findings with different verdicts, and scored runs that predict differently for one head and id, count as `ambiguous`.
 
 #### Active mode
 
