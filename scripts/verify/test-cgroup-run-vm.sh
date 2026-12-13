@@ -54,7 +54,7 @@ g_item2() {
     local u caller=himmel-vm-caller2 cg pid adjs="" rc before peak
     g_units "$V_REAL" arm --enforce || { bad "arm --enforce"; return; }
     before="$(g_rows scoped)"
-    systemd-run --user --quiet --scope --unit="$caller" -- bash "$R/scripts/ci/run-shell-tests.sh" scripts/lib >"$W/suites.log" 2>&1 &
+    systemd-run --user --quiet --scope --unit="$caller" -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- bash -c 'for _ in 1 2 3; do bash scripts/lib/test-cgroup-run.sh || exit 1; done' >"$W/suites.log" 2>&1 &
     local run=$!
     u="$(g_wait_unit "$run")" || { bad "no suite unit appeared"; wait "$run"; tail -n 20 "$W/suites.log"; return; }
     cg="$(g_prop "$u" ControlGroup)"
@@ -68,7 +68,7 @@ g_item2() {
     chk "item2 MemoryMax" 8589934592 "$(g_prop "$u" MemoryMax)"
     wait "$run"
     rc=$?
-    note "item2 run-shell-tests.sh scripts/lib rc=$rc"
+    note "item2 three runs of test-cgroup-run.sh rc=$rc"
     tail -n 25 "$W/suites.log"
     peak="$(jq -s '[.[] | select(.cause == "scoped") | .peak_bytes // 0] | max' "$LEDGER" 2>/dev/null)"
     if [ "$(g_rows scoped)" -gt "$before" ] && [ "${peak:-0}" -gt 0 ]; then ok "item2 scoped row with peak_bytes"; else bad "item2 no scoped row with a peak"; fi
