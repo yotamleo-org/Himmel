@@ -24,27 +24,14 @@ fi
 chokepoint_seam_guard scripts/quiet-run.sh || exit 96
 
 usage() {
-    echo "Usage: $0 <label> -- <command...>" >&2
+    if [ -n "${2:-}" ]; then
+        echo "ERR quiet-run-usage: $1; run: $2" >&2
+    else
+        echo "ERR quiet-run-usage: $1" >&2
+        echo "Usage: $0 <label> -- <command...>" >&2
+    fi
     exit 2
 }
-
-[ $# -lt 3 ] && usage
-
-LABEL="$1"; shift
-if [ "$1" != "--" ]; then
-    echo "ERR quiet-run: expected '--' between label and command, got: $1" >&2
-    usage
-fi
-shift
-
-for arg in "$@"; do
-    case "$arg" in
-        ..|../*|*/..|*/../*)
-            echo "ERR quiet-run: refusing '..' path component in argv: $arg" >&2
-            exit 2
-            ;;
-    esac
-done
 
 untracked_suite_in_worktree() {
     local path="$1" top="$2" dir real_top real_dir
@@ -56,15 +43,86 @@ untracked_suite_in_worktree() {
     return 1
 }
 
+suite_run_hint() {
+    local path="$1" top dir rel
+    case "$path" in ..|../*|*/..|*/../*) return 1 ;; esac
+    case "${path##*/}" in test-*.sh) : ;; *) return 1 ;; esac
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+    untracked_suite_in_worktree "$path" "$top" || return 1
+    case "$path" in */*) dir="${path%/*}" ;; *) dir=. ;; esac
+    dir=$(cd "$dir" && pwd -P) || return 1
+    top=$(cd "$top" && pwd -P) || return 1
+    rel="${dir#"$top"}/${path##*/}"
+    rel="${rel#/}"
+    case "${rel%/*}" in
+        scripts|scripts/handover|scripts/handover/chief-kit|scripts/cr|scripts/git|scripts/hooks|scripts/guardrails|scripts/lib|scripts/luna|scripts/ci|templates/luna-second-brain/scripts)
+            printf 'bash scripts/quiet-run.sh suite -- bash %q' "$rel" ;;
+        *)
+            printf 'bash scripts/cr/impacted-suites.sh --run %q' "$rel" ;;
+    esac
+}
+
+run_one_hint() {
+    local path="${1#./}" top
+    if top=$(git rev-parse --show-toplevel 2>/dev/null); then
+        case "$path" in
+            "$top"/*) path="${path#"$top"/}" ;;
+            /*) : ;;
+            *) if [ -f "$path" ]; then path="$(git rev-parse --show-prefix)$path"; fi ;;
+        esac
+    fi
+    printf 'bash scripts/cr/impacted-suites.sh --run %q' "$path"
+}
+
+[ $# -ge 1 ] || usage "missing <label> -- <command...>"
+
+LABEL="$1"; shift
+if [ "${1:-}" != "--" ]; then
+    if [ "$LABEL" = "suite" ]; then
+        for arg in "$@"; do
+            if QR_HINT=$(suite_run_hint "$arg"); then
+                usage "missing or misplaced '--' after the label" "$QR_HINT"
+            fi
+        done
+    fi
+    usage "expected '--' between the label and the command"
+fi
+shift
+[ $# -ge 1 ] || usage "no command after '--'"
+
+for arg in "$@"; do
+    case "$arg" in
+        ..|../*|*/..|*/../*)
+            echo "ERR quiet-run: refusing '..' path component in argv: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
 if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
     SUITE_PATH="${2:-}"
     EXEC_PATH="$SUITE_PATH"
     BASENAME="${SUITE_PATH##*/}"
     case "$BASENAME" in
         test-*.sh) : ;;
+        *.test.ts|*.test.tsx|*.test.mts|*.test.js|*.test.mjs|*.test.cjs)
+            usage "label 'suite' runs shell suites, not a JS/TS test file" "$(run_one_hint "$SUITE_PATH")"
+            ;;
+        impacted-suites.sh)
+            if [ "${3:-}" = "--run" ] && [ -n "${4:-}" ]; then
+                usage "impacted-suites.sh is not a suite" "$(run_one_hint "$4")"
+            fi
+            usage "suite discovery is not a suite" "bash scripts/cr/impacted-suites.sh"
+            ;;
         *)
-            echo "ERR quiet-run: label 'suite' requires a tracked test-*.sh, got: $SUITE_PATH" >&2
-            exit 2
+            if [ "$BASENAME" = "run-shell-tests.sh" ]; then
+                for arg in "$@"; do
+                    if [ "$arg" = "--impacted" ]; then
+                        usage "suite discovery is not a suite" "bash scripts/cr/impacted-suites.sh"
+                    fi
+                done
+            fi
+            usage "label 'suite' requires a tracked test-*.sh"
             ;;
     esac
     if TOPLEVEL_ERR=$(LC_ALL=C git rev-parse --show-toplevel 2>&1 1>/dev/null); then
@@ -91,8 +149,7 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
         esac
         if [ "$TRACKED_MATCH" != "$SUITE_PATH" ] \
             && ! untracked_suite_in_worktree "$EXEC_PATH" "$REPO_TOPLEVEL_POSIX"; then
-            echo "ERR quiet-run: label 'suite' requires a tracked test-*.sh (or an untracked regular one inside the worktree), got: $SUITE_PATH" >&2
-            exit 2
+            usage "label 'suite' requires a tracked test-*.sh (or an untracked regular one inside the worktree)"
         fi
     else
         case "$TOPLEVEL_ERR" in
@@ -148,7 +205,16 @@ if [ "$LABEL" = "suite" ]; then
         exit 2
     fi
     SEM_RC=0
-    suite_sem_acquire suite "bash scripts/quiet-run.sh suite -- $*" || SEM_RC=$?
+    SEM_HINT="bash scripts/quiet-run.sh suite --$(printf ' %q' "$@")"
+    case "${SUITE_LOCK_WAIT:-}" in
+        ''|*[!0-9]*) SEM_WAIT=0 ;;
+        *) SEM_WAIT=$((10#$SUITE_LOCK_WAIT)) ;;
+    esac
+    if [ "$SEM_WAIT" -gt 0 ]; then
+        suite_sem_acquire_ranked suite "$SEM_HINT" 5 || SEM_RC=$?
+    else
+        suite_sem_acquire suite "$SEM_HINT" || SEM_RC=$?
+    fi
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
     trap 'suite_sem_release; rm -rf "$QR_RUN_TMP"' EXIT
     export HIMMEL_SECRETS_KEYRING=off

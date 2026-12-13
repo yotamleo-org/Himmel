@@ -537,6 +537,109 @@ OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" PATH="$UVSTUB:$PATH" bash "$QUIET_RUN
 RC=$?
 assert_rc "a non-suite label still runs an outside-worktree command" 0 "$RC"
 
+assert_usage() {
+    local label="$1" hint="$2"
+    assert_rc "$label: exit 2" 2 "$RC"
+    assert_contains "$label: usage prefix" "ERR quiet-run-usage:" "$OUT"
+    assert_contains "$label: names the command" "; run: $hint" "$OUT"
+}
+UQ="$SCRATCH/usage"
+mkdir -p "$UQ/lib" "$UQ/ci" "$UQ/scripts"
+git -C "$UQ" init -q
+cp "$QUIET_RUN" "$UQ/quiet-run.sh"
+cp "$REPO_ROOT"/scripts/lib/{suite-semaphore.sh,proc-tree.sh,chokepoint-seam-guard.sh,himmel-tmp.sh} "$UQ/lib/"
+cp "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$UQ/ci/"
+SEM="$SCRATCH/sem"
+LEDGER="$SCRATCH/ledger.jsonl"
+uq() { (cd "$UQ" && env -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_LEDGER="$LEDGER" "$@" 2>&1); }
+rows() { if [ -f "$LEDGER" ]; then grep -c '"kind":"suite-run"' "$LEDGER"; else echo 0; fi; }
+printf '#!/usr/bin/env bash\necho hi\n' >"$UQ/test-root.sh"
+printf '#!/usr/bin/env bash\necho hi\n' >"$UQ/scripts/test-granted.sh"
+printf '#!/usr/bin/env bash\nexit 2\n' >"$UQ/test-red2.sh"
+
+OUT=$(uq bash quiet-run.sh suite -- bash foo.test.ts); RC=$?
+assert_usage "JS/TS test file" "bash scripts/cr/impacted-suites.sh --run foo.test.ts"
+for ext in mjs js; do
+    OUT=$(uq bash quiet-run.sh suite -- bash "d/a.test.$ext"); RC=$?
+    assert_usage ".test.$ext file" "bash scripts/cr/impacted-suites.sh --run d/a.test.$ext"
+done
+OUT=$(uq bash quiet-run.sh suite bash scripts/test-granted.sh); RC=$?
+assert_usage "missing '--'" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite - bash scripts/test-granted.sh); RC=$?
+assert_usage "bad separator" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite scripts/test-granted.sh); RC=$?
+assert_usage "two arguments, no '--'" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite test-root.sh); RC=$?
+assert_usage "a suite outside the granted directories" "bash scripts/cr/impacted-suites.sh --run test-root.sh"
+OUT=$(uq bash quiet-run.sh suite test-absent.sh); RC=$?
+assert_rc "no '--' and no runnable target: exit 2" 2 "$RC"
+assert_contains "no '--' and no runnable target: usage prefix" "ERR quiet-run-usage: expected '--'" "$OUT"
+case "$OUT" in
+    *"; run:"*|*test-absent*) echo "FAIL an unvalidated argument must not be echoed: $OUT"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS an unvalidated argument is not echoed" ;;
+esac
+OUT=$(uq bash quiet-run.sh suite -- bash scripts/cr/impacted-suites.sh); RC=$?
+assert_usage "discovery through the wrapper" "bash scripts/cr/impacted-suites.sh"
+OUT=$(uq bash quiet-run.sh suite -- bash scripts/ci/run-shell-tests.sh --impacted a..b); RC=$?
+assert_usage "run-shell-tests --impacted" "bash scripts/cr/impacted-suites.sh"
+OUT=$(uq bash quiet-run.sh suite -- bash scripts/cr/impacted-suites.sh --run x.test.ts); RC=$?
+assert_usage "impacted-suites --run through the wrapper" "bash scripts/cr/impacted-suites.sh --run x.test.ts"
+# shellcheck disable=SC2016  # literal metacharacters are the point
+OUT=$(uq bash quiet-run.sh suite -- bash 'evil;$(touch pwned)'); RC=$?
+assert_rc "non-test argument: exit 2" 2 "$RC"
+case "$OUT" in
+    *evil*) echo "FAIL a refused argument must not be echoed: $OUT"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS a refused argument is not echoed" ;;
+esac
+# shellcheck disable=SC2016  # literal metacharacters are the point
+META='a; touch pwned $(touch pwned2).test.ts'
+OUT=$(uq bash quiet-run.sh suite -- bash "$META"); RC=$?
+assert_rc "shell metacharacters: exit 2" 2 "$RC"
+(cd "$UQ" && eval "set -- ${OUT#*; run: }" && printf '%s' "${4:-}" >"$SCRATCH/roundtrip")
+assert_eq "the emitted command carries the path as one quoted word" "$META" "$(cat "$SCRATCH/roundtrip" 2>/dev/null)"
+assert_eq "evaluating the emitted words runs nothing" "" "$(find "$UQ" -name 'pwned*')"
+assert_eq "no usage refusal wrote a ledger row" 0 "$(rows)"
+
+mkdir -p "$SCRATCH/nolib"
+cp "$QUIET_RUN" "$SCRATCH/nolib/quiet-run.sh"
+OUT=$(bash "$SCRATCH/nolib/quiet-run.sh" suite -- bash test-x.sh 2>&1); RC=$?
+assert_rc "no seam guard: rc 96" 96 "$RC"
+
+OUT=$(uq bash quiet-run.sh suite -- bash test-red2.sh); RC=$?
+assert_rc "a real suite exiting 2 keeps rc 2" 2 "$RC"
+assert_contains "it is reported as the suite's own failure" "ERR quiet-run suite exit=2" "$OUT"
+case "$OUT" in
+    *quiet-run-usage*) echo "FAIL a suite's own exit 2 was marked as usage"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS a suite's own exit 2 carries no usage marker" ;;
+esac
+assert_eq "a suite that ran writes its ledger row" 1 "$(rows)"
+
+printf '#!/usr/bin/env bash\nwhile [ ! -e "%s" ]; do sleep 0.1; done\n' "$SCRATCH/release" >"$UQ/test-hold.sh"
+rm -f "$LEDGER"
+uq bash quiet-run.sh suite -- bash test-hold.sh >/dev/null &
+HOLD_PID=$!
+for _ in $(seq 1 100); do [ -f "$SEM/slot-1/owner" ] && break; sleep 0.1; done
+OUT=$(uq bash quiet-run.sh suite -- bash test-root.sh); RC=$?
+assert_rc "slot busy, no wait: rc 75" 75 "$RC"
+OUT=$(uq env SUITE_LOCK_WAIT=1 bash quiet-run.sh suite -- bash test-root.sh); RC=$?
+assert_rc "slot busy past the wait: rc 75" 75 "$RC"
+assert_contains "an expired wait reports the ranked queue" "suite-semaphore: queue:" "$OUT"
+assert_eq "rc 75 wrote no ledger row" 0 "$(rows)"
+uq env SUITE_LOCK_WAIT=5 bash quiet-run.sh suite -- bash test-root.sh >"$SCRATCH/waiter.out" &
+WAIT_PID=$!
+TICKET=""
+for _ in $(seq 1 100); do
+    TICKET=$(find "$SEM/queue" -maxdepth 1 -name 't.5.*' 2>/dev/null)
+    [ -n "$TICKET" ] && break
+    sleep 0.05
+done
+: >"$SCRATCH/release"
+wait "$WAIT_PID"; RC=$?
+wait "$HOLD_PID"
+assert_contains "the waiter queued with a rank 5 ticket" "/queue/t.5." "$TICKET"
+assert_rc "the freed slot goes to the ranked waiter" 0 "$RC"
+assert_eq "holder and waiter each wrote one ledger row" 2 "$(rows)"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All quiet-run.sh guard cases passed."

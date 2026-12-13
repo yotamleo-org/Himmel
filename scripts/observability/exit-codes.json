@@ -1,10 +1,13 @@
 {
   "version": 1,
-  "_doc": "script -> rc -> {class, meaning}. class: result (a state answer, not a failure), retry (try again later), refusal (a gate said no: counted as an error), error. The worker digest (scripts/eval/worker-digest) counts result/retry rcs apart from failures; an rc a script does not list here stays error. 'table': true = the script documents its rcs as '#   <n> - <meaning>' header rows and test-exit-codes.sh fails when a row is missing here; absent = documented in prose, seeded by hand. Basenames must be unique.",
+  "_doc": "script -> rc -> {class, meaning}. class: result (a state answer, not a failure), retry (try again later), refusal (a gate said no: counted as an error), error. The worker digest (scripts/eval/worker-digest) counts result/retry rcs apart from failures; an rc a script does not list here stays error. 'table': true = the script documents its rcs as '#   <n> - <meaning>' header rows and test-exit-codes.sh fails when a row is missing here; absent = documented in prose, seeded by hand. Basenames must be unique. 'markers' (optional): a stderr line prefix that names a class where the rc alone cannot (a wrapper's own refusal vs the wrapped command's same rc); such an rc stays out of 'codes'.",
   "scripts": {
     "scripts/quiet-run.sh": {
       "codes": {
         "75": { "class": "retry", "meaning": "suite budget busy: every slot is taken (SUITE_LOCK_WAIT=<n> waits instead); retry later" }
+      },
+      "markers": {
+        "ERR quiet-run-usage:": { "rc": 2, "class": "refusal", "meaning": "invocation mistake, nothing ran; the line names the command to run when one can be built. An exit 2 without this line is the wrapped command's own" }
       }
     },
     "scripts/check-ci.sh": {
