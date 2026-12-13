@@ -403,6 +403,7 @@ SKIP_LIST="
 scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
+scripts/verify/test-cgroup-run-vm.sh
 packaging/aur/test-pkgbuild.sh
 scripts/test-himmel-update-hermes.sh
 scripts/hermes/test-invoke.sh

@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Promise: cgroup-units.sh arm writes the observe form, --enforce adds the memory lines, disarm removes exactly what arm wrote.
+# Usage: bash scripts/station-ops/test-cgroup-units.sh
+# Exit: 0 all passed; 1 a check failed. HOME and XDG_CONFIG_HOME are temp dirs and systemctl is a stub: no host unit is touched.
+# shellcheck disable=SC2016  # the stub body is written verbatim with single quotes
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd -P)"
+UNITS="$HERE/cgroup-units.sh"
+VALUES="$HERE/cgroup/values.json"
+RUNNER="$ROOT/scripts/lib/cgroup-run.sh"
+if [ "$(uname -s)" != Linux ]; then echo "SKIP - cgroup-units.sh runs on Linux only"; exit 0; fi
+command -v jq >/dev/null 2>&1 || { echo "SKIP - no jq"; exit 0; }
+BASH_ABS="$(command -v bash)"
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+T="$(himmel_tmp_mkdir cgroup-units-test)" || { echo "FAIL: himmel_tmp_mkdir failed" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+
+fails=0
+row_ok()   { echo "ok - $1"; }
+row_fail() { echo "FAIL - $1: $2"; fails=$((fails + 1)); }
+chk() { if [ "$3" = "$4" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: expected [$3] got [$4]"; fi; }
+has() { if grep -qxF -- "$4" "$3" 2>/dev/null; then row_ok "$1 $2"; else row_fail "$1" "$2: line [$4] not in $3"; fi; }
+hasnt() { if [ -f "$3" ] && ! grep -q -- "$4" "$3"; then row_ok "$1 $2"; else row_fail "$1" "$2: [$4] is in $3 (or $3 is absent)"; fi; }
+absent() { if [ ! -e "$3" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: $3 exists"; fi; }
+present() { if [ -f "$3" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: $3 is absent"; fi; }
+tree() { (cd "$D" && find home cfg -type f -exec cksum {} + 2>/dev/null | sort -k3); }
+
+UNIT_NAMES="himmel.slice himmel-batch.slice himmel-cgroup-sampler.service himmel-cgroup-warden.service"
+
+mk_box() {
+  D="$T/$1"
+  mkdir -p "$D/bin" "$D/home" "$D/cfg/systemd/user"
+  local t p
+  for t in bash jq cat mkdir mktemp mv rm sed grep uname dirname basename head touch chmod; do
+    p="$(command -v "$t" 2>/dev/null)" && [ -n "$p" ] && ln -s "$p" "$D/bin/$t"
+  done
+  { printf '#!%s\n' "$BASH_ABS"; printf 'D=%q\n' "$D"
+    printf '%s\n' 'printf "%s\n" "$*" >> "$D/systemctl.calls"' 'exit "$(cat "$D/sc_rc" 2>/dev/null || echo 0)"'
+  } > "$D/bin/systemctl"
+  chmod 755 "$D/bin/systemctl"
+  UD="$D/cfg/systemd/user"
+  OBS="$D/home/.himmel/state/cgroup-run.observe"
+}
+
+units() {
+  env -i HOME="$D/home" XDG_CONFIG_HOME="$D/cfg" PATH="$D/bin" ${EXTRA[@]+"${EXTRA[@]}"} "$BASH_ABS" "$UNITS" "$@" > "$D/out" 2>&1
+  RC=$?
+}
+EXTRA=()
+
+mem() { jq -r ".class_values.batch_slice.$1" "$VALUES"; }
+
+mk_box observe
+units arm
+chk arm "exit" 0 "$RC"
+for u in $UNIT_NAMES; do
+  present arm "$u is written" "$UD/$u"
+  hasnt arm "$u has no unrendered placeholder" "$UD/$u" '@[A-Za-z_]*@'
+done
+has arm "batch weight" "$UD/himmel-batch.slice" "CPUWeight=10"
+hasnt arm "batch observe form has no memory line" "$UD/himmel-batch.slice" '^Memory'
+has arm "himmel.slice weight" "$UD/himmel.slice" "CPUWeight=30"
+hasnt arm "himmel.slice has no memory line" "$UD/himmel.slice" '^Memory'
+present arm "observe file" "$OBS"
+has arm "daemon-reload" "$D/systemctl.calls" "--user daemon-reload"
+hasnt arm "enables and starts nothing" "$D/systemctl.calls" 'enable\|start'
+has arm "sampler memory cap" "$UD/himmel-cgroup-sampler.service" "MemoryMax=64M"
+has arm "warden memory cap" "$UD/himmel-cgroup-warden.service" "MemoryMax=128M"
+has arm "warden weight" "$UD/himmel-cgroup-warden.service" "CPUWeight=100"
+has arm "sampler runs this checkout" "$UD/himmel-cgroup-sampler.service" "ExecStart=/usr/bin/env bun $ROOT/scripts/station-ops/cgroup-sampler.ts"
+XDG_CONFIG_HOME="$D/cfg" HOME="$D/home" HIMMEL_BATCH_SCOPE='' bash "$RUNNER" --armed
+chk arm "cgroup-run.sh reports armed" 0 "$?"
+first="$(tree)"
+units arm
+chk arm "second arm exit" 0 "$RC"
+chk arm "second arm changes nothing" "$first" "$(tree)"
+
+units arm --enforce
+chk enforce "exit" 0 "$RC"
+has enforce "MemoryHigh" "$UD/himmel-batch.slice" "MemoryHigh=$(mem MemoryHigh)"
+has enforce "MemoryMax" "$UD/himmel-batch.slice" "MemoryMax=$(mem MemoryMax)"
+has enforce "MemorySwapMax" "$UD/himmel-batch.slice" "MemorySwapMax=$(mem MemorySwapMax)"
+has enforce "weight kept" "$UD/himmel-batch.slice" "CPUWeight=10"
+absent enforce "observe file removed" "$OBS"
+units arm
+chk observe-again "exit" 0 "$RC"
+hasnt observe-again "memory lines gone" "$UD/himmel-batch.slice" '^Memory'
+present observe-again "observe file back" "$OBS"
+
+mk_box disarm
+mkdir -p "$UD/himmel-batch.slice.d" "$D/cfg/systemd/user.control" "$D/home/.himmel/state"
+echo keep > "$UD/other.service"
+echo keep > "$UD/himmel-batch.slice.d/10-operator.conf"
+echo keep > "$D/home/.himmel/state/cgroup-run.off"
+before="$(tree)"
+units arm
+units arm --enforce
+units disarm
+chk disarm "exit" 0 "$RC"
+chk disarm "tree equals the before-state" "$before" "$(tree)"
+units disarm
+chk disarm "second disarm exit" 0 "$RC"
+chk disarm "second disarm changes nothing" "$before" "$(tree)"
+units arm
+units disarm
+chk disarm "observe-form round trip" "$before" "$(tree)"
+
+mk_box foreign
+echo "[Slice]" > "$UD/himmel-batch.slice"
+before="$(tree)"
+units arm
+chk foreign "arm refuses a file it did not write" 1 "$RC"
+chk foreign "arm wrote nothing" "$before" "$(tree)"
+units disarm
+chk foreign "disarm reports the kept file" 1 "$RC"
+chk foreign "disarm keeps it" "$before" "$(tree)"
+
+mk_box symlink
+echo "[Slice]" > "$D/target"
+ln -s "$D/target" "$UD/himmel.slice"
+units arm
+chk symlink "arm refuses a symlinked unit" 1 "$RC"
+chk symlink "target untouched" "[Slice]" "$(cat "$D/target")"
+absent symlink "nothing else written" "$UD/himmel-batch.slice"
+
+mk_box usage
+for args in "" "bogus" "arm --bogus" "disarm --enforce" "arm --enforce extra"; do
+  # shellcheck disable=SC2086
+  units $args
+  chk usage "[$args] exits 2" 2 "$RC"
+done
+chk usage "nothing written" "" "$(tree)"
+
+mk_box badvalues
+echo '{}' > "$D/values.json"
+EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
+units arm
+chk badvalues "arm exits 1" 1 "$RC"
+chk badvalues "nothing written" "" "$(tree)"
+
+mk_box scaled
+jq '.class_values.batch_slice |= (.MemoryHigh = 1468006400 | .MemoryMax = 1677721600 | .MemorySwapMax = 419430400)' "$VALUES" > "$D/values.json"
+EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
+units arm --enforce
+has scaled "profile override is rendered" "$UD/himmel-batch.slice" "MemoryMax=1677721600"
+EXTRA=()
+
+mk_box reloadfail
+units arm
+echo 1 > "$D/sc_rc"
+units arm --enforce
+chk reloadfail "exit" 1 "$RC"
+present reloadfail "observe file stays" "$OBS"
+
+if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAILED: $fails"; exit 1; fi
