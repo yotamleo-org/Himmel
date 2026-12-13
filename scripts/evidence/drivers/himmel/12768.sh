@@ -35,9 +35,10 @@ check() {
             grep -q 'Argument list too long' "$work/rec.log" && echo "$label: jq: Argument list too long (exit 126)"
             fail "$label $pass record: recorder marker is '$state'"
         fi
-        jq -e '.recorded_at != "stale"' "$work/out/$sid.json" >/dev/null || fail "$label $pass record was not republished"
+        jq -e '.recorded_at | type == "string" and . != "" and . != "stale"' "$work/out/$sid.json" >/dev/null || fail "$label $pass record was not republished"
         pins=$(jq '.pins | length' "$work/out/$sid.json") || fail "$label: unreadable record"
         echo "$label $pass record: marker done, $pins hooks pinned"
+        [ "$pass" = fresh ] || continue
         jq '.recorded_at = "stale"' "$work/out/$sid.json" >"$work/stale.json" &&
             mv -f "$work/stale.json" "$work/out/$sid.json" || exit 2
     done

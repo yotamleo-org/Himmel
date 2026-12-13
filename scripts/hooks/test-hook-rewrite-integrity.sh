@@ -2440,9 +2440,10 @@ jq --arg v "$NEW_BLOB" '. + {"scripts/hooks/newly-eligible.sh": $v}' "$T/bigmap.
 expect_pins "$FX_OUT/sv.json" "$T/bigmap.merged" "bigmap resumed v2"
 expect_anchor "$FX_OUT/sv.json" "$BIGMAP_TIP" "bigmap resumed v2: the anchor advanced"
 
-jq '.recorded_at = "2000-01-01T00:00:00Z"' "$FX_OUT/sv.json" > "$T/bigmap.before-failure"
-cp -f "$T/bigmap.before-failure" "$T/bigmap.old"
-mv -f "$T/bigmap.old" "$FX_OUT/sv.json"
+if ! { jq '.recorded_at = "2000-01-01T00:00:00Z"' "$FX_OUT/sv.json" > "$T/bigmap.before-failure" \
+  && cp -f "$T/bigmap.before-failure" "$T/bigmap.old" && mv -f "$T/bigmap.old" "$FX_OUT/sv.json"; }; then
+  bad "bigmap forced refresh failure: setup failed"
+fi
 mkdir -p "$T/bigmap.bin"
 cp "$STUBS/mktemp.fail" "$T/bigmap.bin/mktemp"
 printf '{"session_id":"sv"}' | PATH="$T/bigmap.bin:$PATH" CLAUDE_PROJECT_DIR="$FX_PROJ" \
