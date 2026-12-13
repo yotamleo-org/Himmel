@@ -44,13 +44,13 @@ test('the implement pick on the seed is Astra at medium with the codex lane open
 test('Neon stays on the frontier beside Astra and wins only under a lower q_floor', () => {
   const lowered = { ...H12, frontier: { ...H12.frontier, q_floor: 0.85 } };
   const got = pick(lowered, snapshot('himmel-code'));
-  assert.deepEqual([got.model, got.q, got.c, got.effort_basis], ['gemini-4-neon', 0.897, 1.174, 'table']);
+  assert.deepEqual([got.model, got.q, got.c, got.effort_basis], ['gemini-4-neon', 0.897, 1.215, 'table']);
 });
 
 test('a class the matrix denies to openai-codex removes Astra, and salus keeps it', () => {
   const adopter = pick(H12, snapshot('adopter-repo'));
-  assert.equal(adopter.lane, 'opus');
-  assert.equal(adopter.model, 'claude-opus-5-5');
+  assert.equal(adopter.lane, 'fable');
+  assert.equal(adopter.model, 'claude-fable-5-2');
   assert.equal(decide(TABLE, snapshot('adopter-repo'), { kind: 'implement' }, REGISTRY).alias, 'sonnet');
   assert.equal(pick(H12, snapshot('salus')).model, 'gpt-6.3-astra');
 });
@@ -84,9 +84,10 @@ test('a point with effort null or top scores at the model lane default, not the 
 test('the seed carries the independent Vals Code Migration points, and they score', () => {
   const got = SEED.points.filter((p) => p.benchmark === 'vals-code-migration-1.1' && !p.vendor_sourced).map((p) => [p.model, p.score, p.effort]);
   assert.deepEqual(got, [['gemini-4-argon', 70.8, 'top'], ['claude-sonnet-5-5', 86.9, 'top'], ['claude-opus-5-5', 81.0, 'top']]);
-  const opus = pick(H12, snapshot('adopter-repo'));
-  assert.deepEqual([opus.model, opus.q], ['claude-opus-5-5', 0.97]);
-  const spent = STATUS.replace('opus funded', 'opus spent').replace('fable funded', 'fable spent');
+  const noFable = STATUS.replace('fable funded', 'fable spent');
+  const opus = pick(H12, snapshot('adopter-repo', noFable));
+  assert.deepEqual([opus.model, opus.q], ['claude-opus-5-5', 0.986]);
+  const spent = noFable.replace('opus funded', 'opus spent');
   assert.equal(pick(H12, snapshot('adopter-repo', spent))?.model, 'claude-sonnet-5-5');
 });
 
@@ -105,6 +106,18 @@ test('an independent point replaces the vendor point on the same model, effort a
   const lint = lintFrontier(frontier, { table: TABLE, data: MODELS });
   assert.deepEqual(lint.gaps, []);
   assert.deepEqual(lint.shadowed, ['gpt-6.3-astra medium on terminal-bench-4.1']);
+});
+
+test('an independent top-effort point beats the vendor no-effort point on the same candidate', () => {
+  const benchmark = 'vals-code-migration-1.1';
+  const row = { ...H12, frontier: { ...H12.frontier, q_floor: 0, benchmarks: { [benchmark]: 1 } } };
+  const vendor = point({ model: 'claude-opus-5-5', effort: null, benchmark, score: 80.5 });
+  const independent = point({ model: 'claude-opus-5-5', effort: 'top', benchmark, score: 81, vendor_sourced: false });
+  const rival = point({ model: 'claude-sonnet-5-5', effort: null, benchmark, score: 100, cost_per_task_usd: 100 });
+  for (const points of [[vendor, independent, rival], [independent, vendor, rival]]) {
+    const got = pick(row, snapshot('adopter-repo'), { frontier: doc(points) });
+    assert.deepEqual([got.model, got.effort, got.q], ['claude-opus-5-5', 'medium', 0.81]);
+  }
 });
 
 test('a candidate with under half the benchmark weight is not scored, and a costless one ranks after priced ones', () => {
@@ -147,7 +160,7 @@ test('an independent point scoped to other kinds does not hide the vendor point'
 
 test('an ask naming the native lane gets no pick from another lane', () => {
   const got = pick(H12, snapshot('himmel-code'), { ask: { named_lane: 'native' } });
-  assert.equal(got.lane, 'opus');
+  assert.equal(got.lane, 'fable');
 });
 
 const dir = makeTmpDir('route-frontier-');

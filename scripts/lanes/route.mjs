@@ -594,7 +594,8 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
           const key = `${m.id}@${at}`;
           const pair = pairs.get(key) ?? { model: m.id, effort: at, lane: lane.id, points: new Map() };
           const held = pair.points.get(p.benchmark);
-          if (!held || pointFit(p) > pointFit(held)) pair.points.set(p.benchmark, p);
+          const better = held && (p.vendor_sourced === held.vendor_sourced ? pointFit(p) > pointFit(held) : !p.vendor_sourced);
+          if (!held || better) pair.points.set(p.benchmark, p);
           pairs.set(key, pair);
         }
       }
