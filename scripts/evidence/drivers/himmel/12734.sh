@@ -14,6 +14,7 @@ rc=$?
 summary="$(printf '%s\n' "$out" | grep '^keep-floor:')"
 echo "tagged group: $summary"
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | tail -n 5; fail "the tagged group exited $rc"; }
+case "$summary" in *"(landed slices: S0 )") ;; *) fail "the checked-in slice file does not land exactly S0" ;; esac
 [ "$(printf '%s\n' "$out" | grep -c '^XFAIL ')" -eq 3 ] || fail "the checked-in slice file did not give exactly three XFAIL cases"
 echo "checked-in slice file: exactly three XFAIL cases"
 
