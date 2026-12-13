@@ -87,7 +87,7 @@ ladder resolve gemini-9-krypton
 is "an unregistered version of an overlay line takes its rank" '.rank == 90 and .registered == false'
 
 OVERLAY="$tmp/frontier.json"
-classes="$(HIMMEL_MODELS_OVERLAY="$OVERLAY" LADDER_ROUTE="$ROUTE" "$NODE_BIN" --input-type=module -e 'const r = await import(process.env.LADDER_ROUTE); console.log(r.loadTable().classes.join(","))' 2>&1)"
+classes="$(HIMMEL_MODELS_OVERLAY="$OVERLAY" LADDER_ROUTE="$ROUTE" "$NODE_BIN" --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const r = await import(pathToFileURL(process.env.LADDER_ROUTE).href); console.log(r.loadTable().classes.join(","))' 2>&1)"
 if [ "$classes" = "leaf,standard,deep,top,frontier" ]; then ok "the router table takes the overlay band"; else bad "router table classes: [$classes]"; fi
 
 echo "== a bad overlay is ignored =="
@@ -103,10 +103,13 @@ OVERLAY="$tmp/unknown.json"
 ladder show
 is "an unknown overlay key is ignored" '.classes == ["leaf","standard","deep","top"]'
 case "$err" in *"overlay ignored"*) ok "an unknown overlay key warns" ;; *) bad "no warning for an unknown key: [$err]" ;; esac
-printf '%s\n' '{"version":1,"models":[{"id":"gemini-9-typo","family":"gemini","line":"gemini:carbn","version":"9","status":"selectable"}]}' > "$tmp/typo.json"
+printf '%s\n' '{"version":1,"models":[{"id":"gemini-9-typo","family":"gemini","line":"gemini:carbn","version":"9","status":"selectable"}],"lines":{"gemini:krypton":{"rank":90}}}' > "$tmp/typo.json"
 OVERLAY="$tmp/typo.json"
 ladder resolve gemini-9-typo
 is "a model naming an undeclared line rejects the overlay" '.registered == false'
+case "$err" in *"overlay ignored"*) ok "the undeclared line warns" ;; *) bad "no warning for an undeclared line: [$err]" ;; esac
+ladder resolve gemini-9-krypton
+is "the whole overlay is rolled back with it" '.rank == null'
 ladder same constructor --family gemini
 is "an inherited property is not a line" '.model == null'
 OVERLAY=""
