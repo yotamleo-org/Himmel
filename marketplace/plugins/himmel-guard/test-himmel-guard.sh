@@ -41,7 +41,7 @@ like="$tmp/himmel-like"
 foreign="$tmp/foreign"
 mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"
 cp -R "$REPO/scripts/hooks" "$REPO/scripts/lib" "$REPO/scripts/guardrails" "$like/scripts/"
-jq -n '{hooks:{PreToolUse:[{matcher:"Bash|PowerShell",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}' > "$like/.claude/settings.json"
+jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{PreToolUse:[{matcher:"Bash|PowerShell",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}' > "$like/.claude/settings.json"
 { git init -q "$like" && git init -q "$foreign"; } || bad "fixture git init"
 
 runs() {
@@ -94,9 +94,14 @@ done
 
 adopted="$tmp/adopted"
 mkdir -p "$adopted/.claude" && git init -q "$adopted"
-jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]}}' > "$adopted/.claude/settings.json"
+jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]}}' > "$adopted/.claude/settings.json"
 for f in block-docker-privesc block-infra-destroy; do
     want 1 "$(runs "$adopted" Bash "$(payload_for "$f")" "$f" "$guard_spec" "$ops_spec")" "adopted repo without a project copy: $f still runs once"
+done
+
+jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-busy-loop.sh)"]}}' > "$adopted/.claude/settings.json"
+for f in block-busy-loop block-token-shaped-web-query; do
+    want 1 "$(runs "$adopted" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$guard_spec")" "adopted repo without himmel-ops enabled, hook name only in permissions: guard still runs $f"
 done
 
 cp -R "$GUARD" "$tmp/mutant"

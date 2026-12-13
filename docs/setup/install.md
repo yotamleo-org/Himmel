@@ -384,7 +384,9 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   carries five safety guards for projects outside himmel. To turn it on run
   `/profile enable himmel-guard@himmel`; the
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
-  lists the guards and how to keep it on across a reconcile.
+  lists the guards and how to keep it on across a reconcile. If you relied on
+  `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
+  `himmel-guard` to keep it.
 
 **6. Optional subsystems: skip these on a first install.** None of them is part of
 the portable core, and skipping them changes nothing about the hooks or the
@@ -405,7 +407,7 @@ A guard hook wired from two settings layers (user settings, project settings, an
 
 | Where the session runs | Owner | How the other layer stays quiet |
 |---|---|---|
-| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when himmel already runs the same guard there. |
+| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
 | An adopted repo with no project entry | The user layer | The install wires the hooks there, and they run in every repo. |
 
 A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.

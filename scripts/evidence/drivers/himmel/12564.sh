@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: guard alone denies five cases outside himmel; guard plus himmel-ops runs each once inside; template leaves it off
 # not-shown: a live Claude Code session, a marketplace install, and reconcile of an existing station
-# mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh:15
+# mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh:33
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -23,7 +23,7 @@ name=block-destructive
 name="$name-commands.sh"
 hooks_rel=scripts; hooks_rel="$hooks_rel/hooks"
 wired="bash \"\$CLAUDE_PROJECT_DIR/$hooks_rel/$name\""
-jq -n --arg c "$wired" '{hooks: {PreToolUse: [ {matcher: "Bash", hooks: [ {type: "command", command: $c} ]} ]}}' > "$like/.claude/settings.json" || fail "fixture settings"
+jq -n --arg c "$wired" '{enabledPlugins: {"himmel-ops@himmel": true}, hooks: {PreToolUse: [ {matcher: "Bash", hooks: [ {type: "command", command: $c} ]} ]}}' > "$like/.claude/settings.json" || fail "fixture settings"
 { git init -q "$like" && git init -q "$foreign"; } || fail "fixture repos"
 
 runs() {

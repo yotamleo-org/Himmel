@@ -2,12 +2,30 @@
 # translate-tool-call.sh <guard.sh>: runs <guard.sh> on the hook payload in Claude's shape.
 set -u
 
+wired_by_project() {
+    jq -e --arg n "$1" '[.hooks // {} | .[]? | .[]? | .hooks[]?.command | strings | select(contains($n))] != []' \
+        "$CLAUDE_PROJECT_DIR/.claude/settings.json" >/dev/null 2>&1
+}
+
+himmel_ops_enabled() {
+    local f files=()
+    for f in "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" \
+        "$CLAUDE_PROJECT_DIR/.claude/settings.json" "$CLAUDE_PROJECT_DIR/.claude/settings.local.json"; do
+        [ ! -f "$f" ] || files+=("$f")
+    done
+    [ "${#files[@]}" -gt 0 ] || return 1
+    jq -es '[.[] | .enabledPlugins // {} | select(has("himmel-ops@himmel")) | .["himmel-ops@himmel"]] | last == true' \
+        "${files[@]}" >/dev/null 2>&1
+}
+
 if [ "${1:-}" = --himmel-skip ]; then
     shift
     name=${1##*/}
     if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-        if grep -qs -- "$name" "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi
-        case "$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR")" in
+        if wired_by_project "$name"; then exit 0; fi
+        scope=out
+        if himmel_ops_enabled; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
+        case "$scope" in
             himmel | adopted)
                 case "$name" in
                     block-docker-privesc.sh | block-infra-destroy.sh)
