@@ -2266,7 +2266,11 @@ trigger_station_post_merge() {
     slog="${MOG_STATION_LOG:-$HOME/.himmel/state/station-sync.out}"
     mkdir -p "$(dirname "$slog")" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
     if command -v setsid >/dev/null 2>&1; then
-        setsid "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
+        local scope=()
+        if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
+            scope=(systemd-run --user --scope --quiet --collect --slice=app.slice --)
+        fi
+        setsid ${scope[@]+"${scope[@]}"} "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
     else
         "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
     fi

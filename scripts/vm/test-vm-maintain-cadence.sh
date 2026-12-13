@@ -25,7 +25,7 @@ rc=0
 if [ "$mode" = run ]; then
     if [ "${FAIL_RUN_VM:-}" = "$vm" ]; then echo "vm-maintain: FAILED apt-upgrade ($vm) - guest command rc=100: E: boom"; rc=1
     elif [ "${BUSY_VM:-}" = "$vm" ]; then echo "vm-maintain: FAILED lock ($vm) - the vm-lock was refused, see the line above"; rc=2
-    else echo "vm-maintain: OK $vm updated (claude 1, cli-proxy 2) and snapshotted as maint-20261107-1432; newest good recorded"; fi
+    else echo "vm-maintain: OK $vm updated (claude 1) and snapshotted as maint-20261107-1432; newest good recorded"; fi
 else
     if [ "${CRASH_PROBE_VM:-}" = "$vm" ]; then echo "bash: line 1: $0: No such file or directory"; echo "vmm end $*" >> "$LOG"; exit 127; fi
     if [ "${EXPIRED_VM:-}" = "$vm" ]; then

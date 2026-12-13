@@ -199,7 +199,7 @@ agent_session() {
   case "${ANTHROPIC_BASE_URL:-}" in
     https://api.z.ai|https://api.z.ai/*) return 0 ;;
   esac
-  [ "${ANTHROPIC_BASE_URL:-}" = "${CODEX_PROXY_BASE_URL:-http://127.0.0.1:8317}" ]
+  return 1
 }
 
 if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then

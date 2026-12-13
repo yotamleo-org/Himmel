@@ -8,7 +8,7 @@
 import { expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, appendFileSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, appendFileSync, writeFileSync, existsSync } from "node:fs";
 import {
   HUGE_DIFF_SHARE,
   HUGE_DIFF_MIN_BYTES,
@@ -813,14 +813,4 @@ test("checkHugeDiff: silent happy paths — a found hazard and a clean no-diff b
   const clean = captureStderr(() => checkHugeDiff("spawn-glm", { cwd: "/n", branch: "b", base: "main" }, stubProbe()));
   expect(clean.out).toEqual({});
   expect(clean.lines).toEqual([]);
-});
-
-test("the predicate lives ONCE, in the shared module — both spawners import it, neither re-defines it (copy-paste drift: PR #1680, #1691)", () => {
-  for (const f of ["scripts/telegram/spawn-claudex.ts"]) {
-    const src = readFileSync(f, "utf8");
-    expect(src).toContain('checkHugeDiff("spawn-');
-    expect(src).toContain('from "./huge-diff-guard"');
-    expect(src).not.toContain("function findDominatingPath");
-    expect(src).not.toContain("function changedPathBytes");
-  }
 });

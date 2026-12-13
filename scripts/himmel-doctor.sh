@@ -44,6 +44,14 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 # shellcheck source=lib/observability-registry.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/observability-registry.sh"
+# shellcheck source=lib/doctor-luna-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-luna-checks.sh"
+check_c134_luna_heartbeats() { luna_check_heartbeats; }
+check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
+check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
+check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
+check_c138_himmel_index_freshness() { luna_check_index_freshness; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -3872,10 +3880,10 @@ check_c44_skill_index() {
             sj="$("$node_bin" "$REPO_ROOT/scripts/himmelctl/bin.js" status --json 2>/dev/null)"
         fi
         if [ -n "$sj" ] && command -v jq >/dev/null 2>&1; then
-            qmd_wanted="$(printf '%s' "$sj" | jq -er '.items | arrays | [.[] | select(.id == "qmd-index" or .id == "qmd-binary")] | if length == 0 then empty elif any(.[]; .desired == true) then "1" elif all(.[]; .desired == false) then "0" else empty end' 2>/dev/null)" || qmd_wanted=""
+            qmd_wanted="$(printf '%s' "$sj" | jq -er '.items | arrays | [.[] | select(.id == "qmd-index")] | if length == 0 then empty elif any(.[]; .desired == true) then "1" elif all(.[]; .desired == false) then "0" else empty end' 2>/dev/null)" || qmd_wanted=""
         fi
         if [ "$qmd_wanted" = 0 ]; then
-            emit INFO C44-skill-index "qmd items not wanted on this install (himmelctl status) -- /skill-find index not checked"
+            emit INFO C44-skill-index "qmd-index not wanted on this install (himmelctl status) -- /skill-find index not checked"
             return
         fi
         emit FAIL C44-skill-index \
@@ -6041,6 +6049,11 @@ run_check C130 check_c130_component_freshness
 run_check C131 check_c131_state_ledger
 run_heavy C132 check_c132_given_scopes C132-given-scopes
 run_check C133 check_c133_user_residue
+run_check C134 check_c134_luna_heartbeats
+run_check C135 check_c135_luna_clip_relevance
+run_check C136 check_c136_luna_enrichment_sla
+run_check C137 check_c137_luna_qmd_freshness
+run_check C138 check_c138_himmel_index_freshness
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

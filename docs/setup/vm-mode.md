@@ -17,21 +17,26 @@ setting, read by `scripts/lib/vm-mode.sh` from `~/.himmel/config.json`:
 | `remote` | the VM named by `vm.remote.ssh` (`port` defaults to 22, `identity` to `~/.ssh/id_ed25519`) | `remote-vm <host>:<port>` |
 | `none` | no VM proof is possible | operator ack plus a rollback point — never auto-released |
 
+**On a Mac, `local` does not find a Tart VM.** The default `local` route still reads
+`local-vm localhost:2222`, the VirtualBox port forward, and `vm-mode.sh` knows nothing of
+[Tart](vms.md#mac-vms-tart). On a Mac with no VirtualBox guest, nothing answers on that port.
+Driving a Tart guest through `vmsdk.py` does not change `vm.mode`. Set the proof route yourself:
+`remote` with `vm.remote.ssh` naming a VM you can reach, or `none`.
+
 Under `none` a VM-proof hold stays HELD until you ack it, after taking a
 rollback point (a filesystem snapshot, or a backup of the paths the step
 touches, with the restore command written down). The VM e2e suites
 (`scripts/test-*-vm.sh`, `scripts/test-luna-upgrade-skill-vm.py`) SKIP with a
 `vm.mode=none` reason and exit 3.
 
-`himmel-update` holds the cli-proxy-api host roll (`sync_cli_proxy`), the codex
-and claude CLI upgrades and the node/npm/bun toolchain behind this gate. The
-cli-proxy roll is the one with a documented ack. Under `local` or `remote` it
-prints the route and rolls. Under `none` it is HELD and never auto-rolls, in the
-full update or under `--only`. To roll it, take the rollback point, then run
-that one step with the ack:
+`himmel-update` holds the codex and claude CLI upgrades and the node/npm/bun
+toolchain behind this gate. Under `local` or `remote` it prints the route and
+rolls. Under `none` it is HELD and never auto-rolls, in the full update or under
+`--only`. To roll one, take the rollback point, then run that one step with the
+ack:
 
 ```bash
-HIMMEL_UPDATE_VM_ACK=<rollback point path> bash scripts/himmel-update.sh --only cli_proxy
+HIMMEL_UPDATE_VM_ACK=<rollback point path> bash scripts/himmel-update.sh --only toolchain
 ```
 
 The path must exist. The full update ignores the ack: it is an operator action,
@@ -58,7 +63,7 @@ operator-ack route: its only route is "fix the config".
 | | configured `none` | config error |
 |---|---|---|
 | a `vm-proof` pin hold | HELD, operator ack + rollback point | HELD, fix the config |
-| `himmel-update` cli-proxy roll | HELD (exit 0); rolls only with `--only` + the ack | HELD, exit 1; the ack is ignored |
+| `himmel-update` CLI and toolchain roll | HELD (exit 0); rolls only with `--only` + the ack | HELD, exit 1; the ack is ignored |
 | VM e2e suites | SKIP, exit 3 | CONFIG ERROR, exit 2 (never a SKIP) |
 
 Nothing ever releases a hold on a guess.

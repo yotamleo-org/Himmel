@@ -336,9 +336,8 @@ once and retries, so no Fleet poll is needed first, also after a server restart.
 The census reads each session's launch environment from `/proc/<pid>/environ`, so
 where `/proc` has none (macOS) a custom-root run can still be `404`.
 A journal root is a Claude config directory
-whose `projects/` holds session journals. `resolveJournal` searches two
-built-in roots, `~/.claude` (native) and `~/.claude-codex` (claudex, the lane
-that runs Claude Code on Codex models), then every custom root registered so
+whose `projects/` holds session journals. `resolveJournal` searches one
+built-in root, `~/.claude` (native), then every custom root registered so
 far.
 
 - **Where custom roots come from.** Only the live census: `readFleet`
@@ -366,7 +365,7 @@ far.
 For example, a worker launched with `CLAUDE_CONFIG_DIR=/srv/claude-b` and a
 `/srv/claude-b/sessions/<pid>.json` naming session `<id>`: the fleet poll
 registers `/srv/claude-b` and reads that file for `<id>`, then
-`resolveJournal` searches `~/.claude/projects`, `~/.claude-codex/projects` and
+`resolveJournal` searches `~/.claude/projects` and
 `/srv/claude-b/projects` and serves `/srv/claude-b/projects/<slug>/<id>.jsonl`.
 Had `/srv/claude-b/projects` been a symlink to `/data/projects`,
 `registerConfigRoot` would have refused the root and its journal would not be
@@ -447,7 +446,7 @@ that poll and never holds up the page longer.
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 
-Cloud is a lane like native and claudex. A cloud session is never an orphan for
+Cloud is a lane like native. A cloud session is never an orphan for
 want of a shepherd.
 
 Each card is one line: its name links to the run page (a cloud session's to its

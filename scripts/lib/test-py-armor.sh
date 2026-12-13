@@ -3,21 +3,6 @@
 # (single quotes are intentional throughout: $-expressions must expand in
 # the spawned `bash -c` subshell, not at definition time.)
 #
-# scripts/lib/test-py-armor.sh — smoke test for the python3 hang armor
-# (scripts/lib/py-armor.sh).
-#
-# Validates:
-#   1. py_armor dispatches to python3 with args + exit code intact.
-#   2. PY_ARMOR_BIN reroutes to an alternate interpreter.
-#   3. py_armor_capture fills PY_ARMOR_OUT (incl. multi-line) + relays rc;
-#      empty output yields rc=0 + PY_ARMOR_OUT="" (stale value reset).
-#   4. Hang armor half 1: a TERM-ignoring interpreter is SIGKILLed within
-#      the (-k) bound instead of wedging forever.
-#   5. Hang armor half 2: an orphan child holding stdout does NOT stall
-#      py_armor_capture (file redirect, not a $() pipe).
-#   6. py_armor_mtime: numeric epoch for a real file, "" for a missing one.
-#   7. Consumer integration: the five adopters source the lib, call the
-#      armor, and carry no raw `python3 -` invocations.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

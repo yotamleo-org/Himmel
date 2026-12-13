@@ -397,6 +397,12 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --effort banana --dry-
 rc=$?
 assert_rc "h4: an unknown effort is refused" 2 "$rc"
 assert_contains "h4: the refusal names --effort and the known levels" "--effort must be one of: low medium high xhigh" "$out"
+for _h6_e in max persistent; do
+    out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --effort "$_h6_e" --dry-run 2>&1)
+    rc=$?
+    assert_rc "h6: the Codex-only effort $_h6_e is refused for a native Claude resume" 2 "$rc"
+    assert_contains "h6: its refusal lists the native levels only" "--effort must be one of: low medium high xhigh" "$out"
+done
 out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --dry-run --effort 2>&1)
 rc=$?
 assert_rc "h5: --effort with no value is refused" 2 "$rc"

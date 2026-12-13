@@ -373,7 +373,7 @@ if [ "$ROLE" = "chief" ]; then
     LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")
     if [ "$HEADLESS" != "1" ] && [ "$RECORDER" != "1" ]; then
         case "${LAUNCHER##*/}" in
-            claude-codex|claude-openrouter|claude-deepseek) ;;
+            claude-openrouter|claude-deepseek) ;;
             *) LAUNCH_ARGV=("$LAUNCHER" --remote-control "$NAME" "${LAUNCH_ARGV[@]:1}") ;;
         esac
     fi
@@ -1077,7 +1077,7 @@ if [ "$HEADLESS" = "1" ]; then
     headless_launch
 fi
 if [ "$RECORDER" = "1" ] && [ "$KONSOLE_IS_RESOLVED_SHIM" = "1" ]; then
-    echo "headed-arm: HEADED_ARM_RECORDER=1 is not supported on macOS - the recorder uses util-linux 'script -f/-c' syntax that BSD script rejects, so the --lane claudex tty recorder cannot run here" >&2
+    echo "headed-arm: HEADED_ARM_RECORDER=1 is not supported on macOS - the recorder uses util-linux 'script -f/-c' syntax that BSD script rejects, so the lane tty recorder cannot run here" >&2
     rm -rf "$LOCK" 2>/dev/null
     exit 2
 fi
