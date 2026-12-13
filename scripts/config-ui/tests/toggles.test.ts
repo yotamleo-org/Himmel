@@ -84,7 +84,7 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     exe(doctor, "#!/bin/sh\nexit 0\n");
     const cron = join(bin, "crontab");
     env = {
-      PATH: `${bin}:${process.env.PATH}`, HOME: home, CONFIG_UI_IDLE_MS: "600000",
+      PATH: `${bin}:${process.env.PATH}`, HOME: home, TMPDIR: tmpdir(), CONFIG_UI_IDLE_MS: "600000",
       HIMMELCTL_REPO_ROOT: repo, HIMMEL_REPORT_DOCTOR: doctor, HIMMEL_RUNTIME_PREFLIGHT: "0",
       DOCTORCAD_CRONTAB: cron, QMD_CADENCE_CRONTAB: cron, GRAPHMAP_CRONTAB: cron, PIPELINE_CRONTAB: cron,
     };
