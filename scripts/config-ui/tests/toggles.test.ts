@@ -49,6 +49,9 @@ describe.skipIf(process.platform === "win32")("chief toggles, end to end", () =>
     for (const e of readdirSync(join(CHECKOUT, "scripts"))) if (e !== "lanes") symlinkSync(join(CHECKOUT, "scripts", e), join(repo, "scripts", e));
     for (const e of readdirSync(join(CHECKOUT, "scripts/lanes"))) if (e !== "lanes.local.json") symlinkSync(join(CHECKOUT, "scripts/lanes", e), join(repo, "scripts/lanes", e));
     symlinkSync(join(CHECKOUT, "docs"), join(repo, "docs"));
+    mkdirSync(join(home, ".claude/himmel"), { recursive: true });
+    writeFileSync(join(home, ".claude/himmel/state.json"), JSON.stringify({ schemaVersion: 1, harness: "claude",
+      targets: { user: { items: { "claude-plugins-pluginSet": { enabled: true, overrides: {} } } } } }));
     exe(join(bin, "crontab"), `#!/bin/sh
 f="$HOME/.fake-crontab"
 case "$1" in
