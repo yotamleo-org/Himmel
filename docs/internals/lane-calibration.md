@@ -492,7 +492,7 @@ rows below use.
 | `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-4-hydrogen` (`leaf` low/medium, scoped `standard` medium/high/xhigh); tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; Claude models unranked on this lane; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
 | `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
 | `antigravity-t3-creative` — Antigravity T3 creative thread (T3 instance `antigravity_creative`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
-| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` and `gpt-6.3-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
+| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.3-astra` (scoped `standard` medium/high, `deep` high/xhigh/max, `top` medium/high/xhigh/max), `gpt-6.2-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
 | `ollama-local` — ollama (local models) | bulk | slow, small tasks | unverified/varies | none (dashboard-omitted); free, local wall-clock | calibrated — zero-egress guarantee is structural; the only salus-eligible backend |
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
 | `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-usage chores on non-vault corpora |
@@ -786,10 +786,24 @@ short-context rate only. No Sol has shipped with 6.3: `gpt-6.2-sol`
 stays the Sol pin. The brief structure of the 6.2 section above still applies.
 [OpenAI GPT-6.3 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)
 
-- Effort follows the route; `max` is open on the deep and top classes;
-  Persistent mode suits a long autonomous run with a written stop condition.
-  `openai-api.mjs` accepts `max` and refuses
-  `none` and `minimal` on this model.
+- Effort follows the route and depends on the class: the scoped `standard` row
+  runs `medium`/`high`, `deep` runs `high`/`xhigh`/`max`, and `top` runs
+  `medium`/`high`/`xhigh`/`max`. The model's fixed efforts are `low`, `medium`,
+  `high`, `xhigh` and `max`, with no `none` or `minimal`; `openai-api.mjs`
+  accepts `max` and refuses the other two on this model. The `judge` kind stays
+  excluded until ticket 12640 qualifies it.
+- Context is 1,050,000 tokens total, 922,000 maximum input and 128,000 maximum
+  output ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
+  The 272K figure above is the long-context pricing threshold, not a limit, and
+  the model limits do not lift local role ceilings or budget caps.
+- When the brief authorizes implementation and the plan is clear, proceed
+  through the agreed checks. State reversible assumptions, continue independent
+  work if blocked, and pause only at a required authorization (including a
+  fresh GO), a material ambiguity or the stated stop. A planning-only request
+  ends at the plan.
+- Follow the requested format. Otherwise report the result, proof with file or
+  run references, and any unverified requirement or blocker. Skip the recap,
+  generic praise and speculative follow-ups. Preserve required protocol lines.
 - For a long autonomous run, write the stop condition into the brief
   (`Done when: ...`) and name the checkpoints that need authorization.
   Without them the worker keeps going past the task.
@@ -798,13 +812,26 @@ stays the Sol pin. The brief structure of the 6.2 section above still applies.
   versions.
 - Do not add "be concise" on top of the outcome-first brief; it is redundant
   and trims the evidence the final report needs.
+- Audio is a native input. Video goes through the video-understanding tool, not
+  native input ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
 
-Persistent mode. In Codex it is the effort `persistent`: pick it with `/model`
-or `/persistent`, or set `model_reasoning_effort = "persistent"` (the last one
-is untested). On the Responses API it is `reasoning.experimental.persistent.deadline`
-plus the hosted `clock` tool; `openai-api.mjs` does not wire it in.
-- Audio and video go in natively and are tokenized by the model; pass the
-  file rather than a transcript or frame dump.
+Migrating an API call
+([migration section](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)):
+
+- Drop the legacy `reasoning.mode=pro`.
+- `ultrafast` is unsupported. On the Responses API use `fast` or omit the tier.
+  Never select a paid tier automatically.
+- Omit `temperature`, `top_p` and `top_logprobs` when reasoning effort is not
+  `none`, per the
+  [deployment checklist](https://developers.openai.com/api/docs/guides/deployment-checklist).
+
+Persistent reasoning is a beta mode, separate from fixed effort. Codex lists it
+as the `persistent` choice (`/model` or `/persistent`). On the Responses API it
+is `reasoning.experimental.persistent.deadline="24h"` plus the hosted `clock`
+tool, and it cannot be combined with a fixed effort
+([beta guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)).
+`openai-api.mjs` exposes fixed efforts only. It suits a long autonomous run with
+a written stop condition.
 
 <a id="bank-scarcity-routing-rule"></a>
 
