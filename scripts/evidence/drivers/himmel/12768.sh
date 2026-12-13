@@ -48,7 +48,7 @@ check() {
 }
 
 commit_tree "$tree" || exit 2
-guard="$tree/scripts/hooks/block-busy-loop.sh"
+guard="$tree/scripts/hooks/require-quiet-run.sh"
 cp "$guard" "$work/guard.orig" || exit 2
 check "$tree" repo 'this repository' "$guard"
 cp "$work/guard.orig" "$guard" || exit 2
