@@ -10,11 +10,103 @@ ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 want() { if [ "$2" = "$1" ]; then ok "$3"; else bad "$3 (rc $2)"; fi; }
 
-command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed"; exit 0; }
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
 
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+
+REPO="$(cd "$MARKET/.." && pwd)"
+GUARD="$HERE"
+OPS="$MARKET/plugins/himmel-ops"
+
+code_of() { grep -vE '^[[:space:]]*(#|$)' "$1"; }
+for pair in \
+    scripts/hooks/block-docker-privesc.sh:fences/hooks/block-docker-privesc.sh \
+    scripts/hooks/block-infra-destroy.sh:fences/hooks/block-infra-destroy.sh \
+    scripts/hooks/infra-destroy-verbs.json:fences/hooks/infra-destroy-verbs.json \
+    marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh:fences/hooks/block-busy-loop.sh \
+    marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh:fences/hooks/block-token-shaped-web-query.sh \
+    scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
+    scripts/hooks/lib/guard-unwrap.sh:fences/hooks/lib/guard-unwrap.sh \
+    scripts/hooks/lib/shell-tokenize.sh:fences/hooks/lib/shell-tokenize.sh \
+    scripts/lib/bash-ast.sh:fences/lib/bash-ast.sh \
+    scripts/lib/timeout-bin.sh:fences/lib/timeout-bin.sh \
+    scripts/lib/himmel-scope.sh:lib/himmel-scope.sh; do
+    edit=
+    [ "${pair%%:*}" != scripts/hooks/block-docker-privesc.sh ] || edit='s/^set -euo pipefail$/set -uo pipefail/'
+    if [ -s "$GUARD/hooks/${pair#*:}" ] && cmp -s <(code_of "$REPO/${pair%%:*}" | sed "$edit") <(code_of "$GUARD/hooks/${pair#*:}"); then ok "same code: ${pair#*:}"; else bad "copy drifted from ${pair%%:*}"; fi
+done
+
+like="$tmp/himmel-like"
+foreign="$tmp/foreign"
+mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"
+cp -R "$REPO/scripts/hooks" "$REPO/scripts/lib" "$REPO/scripts/guardrails" "$like/scripts/"
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash|PowerShell",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}' > "$like/.claude/settings.json"
+{ git init -q "$like" && git init -q "$foreign"; } || bad "fixture git init"
+
+runs() {
+    local project=$1 tool=$2 payload=$3 fence=$4 n=0 spec file root cmd rc
+    shift 4
+    for spec in "$@"; do
+        file=${spec%%:*} root=${spec#*:}
+        while IFS= read -r cmd; do
+            [ -n "$cmd" ] || continue
+            rc=0
+            printf '%s' "$payload" | (cd "$project" && env -u HANDOVER_DIR -u HIMMEL_WORKER \
+                HOME="$tmp/profile-home" HIMMEL_REPO="$like" CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$root" \
+                sh -c "$cmd") >/dev/null 2>&1 || rc=$?
+            [ "$rc" = 2 ] && n=$((n + 1))
+        done < <(jq -r --arg t "$tool" --arg f "$fence.sh" \
+            '.hooks.PreToolUse[]? | select(.matcher as $m | $m == "*" or ($t | test("^(" + $m + ")$"))) | .hooks[].command | select(contains($f))' "$file")
+    done
+    echo "$n"
+}
+
+bash_payload() { jq -nc --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}'; }
+spin="while :; do"
+spin="$spin :; done"
+token="ghp_$(printf 'a1%.0s' {1..18})"
+FENCES="block-destructive-commands block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query"
+payload_for() {
+    case "$1" in
+        block-destructive-commands) bash_payload "rm -rf /tmp/himmel-guard-fixture" ;;
+        block-docker-privesc) bash_payload "docker run --privileged alpine true" ;;
+        block-infra-destroy) bash_payload "terraform destroy" ;;
+        block-busy-loop) bash_payload "$spin" ;;
+        block-token-shaped-web-query) jq -nc --arg q "$token" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' ;;
+    esac
+}
+tool_for() { case "$1" in block-token-shaped-web-query) echo WebSearch ;; *) echo Bash ;; esac; }
+
+guard_spec="$GUARD/hooks/hooks.json:$GUARD"
+ops_spec="$OPS/hooks/hooks.json:$OPS"
+like_spec="$like/.claude/settings.json:$like"
+for f in $FENCES; do
+    p=$(payload_for "$f") t=$(tool_for "$f")
+    want 1 "$(runs "$foreign" "$t" "$p" "$f" "$guard_spec")" "G1 guard only, foreign repo: $f denies"
+    want 1 "$(runs "$like" "$t" "$p" "$f" "$like_spec" "$guard_spec" "$ops_spec")" "G2 guard + ops, himmel repo: $f runs exactly once"
+    want 1 "$(runs "$like" "$t" "$p" "$f" "$like_spec" "$ops_spec")" "G3 ops only, himmel repo: $f runs"
+    want 0 "$(runs "$foreign" "$t" "$p" "$f" "$ops_spec")" "G3 ops only, foreign repo: $f does not run"
+    benign=$(bash_payload "docker ps; terraform plan; ls")
+    [ "$t" = Bash ] || benign='{"hook_event_name":"PreToolUse","tool_name":"WebSearch","tool_input":{"query":"himmel"}}'
+    want 0 "$(runs "$foreign" "$t" "$benign" "$f" "$guard_spec")" "G1 guard only, foreign repo: $f lets a benign call through"
+done
+
+adopted="$tmp/adopted"
+mkdir -p "$adopted/.claude" && git init -q "$adopted"
+jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]}}' > "$adopted/.claude/settings.json"
+for f in block-docker-privesc block-infra-destroy; do
+    want 1 "$(runs "$adopted" Bash "$(payload_for "$f")" "$f" "$guard_spec" "$ops_spec")" "adopted repo without a project copy: $f still runs once"
+done
+
+cp -R "$GUARD" "$tmp/mutant"
+sed 's/himmel | adopted)/no-such-scope)/' "$GUARD/hooks/translate-tool-call.sh" > "$tmp/mutant/hooks/translate-tool-call.sh"
+if cmp -s "$GUARD/hooks/translate-tool-call.sh" "$tmp/mutant/hooks/translate-tool-call.sh"; then bad "mutant: nothing was mutated"; fi
+for f in block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query; do
+    want 2 "$(runs "$like" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$tmp/mutant/hooks/hooks.json:$tmp/mutant" "$ops_spec")" "mutant: without the skip $f runs twice"
+done
+
+command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
 mkdir -p "$HOME"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
@@ -30,7 +122,7 @@ root=$(cd "$(dirname "$hook")/.." && pwd)
 export CLAUDE_PLUGIN_ROOT="$root"
 
 cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$root/hooks/hooks.json")
-case "$cmd" in *CLAUDE_PROJECT_DIR*) bad "hooks.json reaches into CLAUDE_PROJECT_DIR";; *) ok "no CLAUDE_PROJECT_DIR reach";; esac
+case "$cmd" in *CLAUDE_PROJECT_DIR/scripts*) bad "hooks.json reaches into project scripts";; *) ok "no project script reach";; esac
 ver=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json")
 if [ -n "$ver" ]; then ok "own version $ver"; else bad "no own version"; fi
 
@@ -73,5 +165,9 @@ rc=$(run '{"tool_name":"Bash","tool_input":{"command":"ls /tmp"}}')
 want 0 "$rc" "benign command allowed"
 rc=$(run '{"tool_name":"Bash"')
 want 2 "$rc" "malformed input fails closed"
+
+for f in $FENCES; do
+    want 1 "$(runs "$foreign" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$root/hooks/hooks.json:$root")" "installed copy: $f denies"
+done
 
 exit $fail

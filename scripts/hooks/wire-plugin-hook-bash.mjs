@@ -4,7 +4,7 @@
 // CLAUDE_PLUGIN_ROOT plus optional project-local targets, a different grammar.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -35,11 +35,11 @@ export const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' , himmelScope: false },
   { event: 'PreToolUse', script: 'guard-judge-writes.sh', source: 'plugin' , himmelScope: false },
   { event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin' , himmelScope: false },
-  { event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'redirect-webfetch-walled-hosts.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'steer-t3-tool-calls.sh', source: 'plugin' , himmelScope: true },
-  { event: 'PreToolUse', script: 'block-token-shaped-web-query.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PreToolUse', script: 'block-token-shaped-web-query.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'guard-readiness-tools.sh', failClosedWhen: 'HIMMEL_READINESS=1' , himmelScope: true },
   { event: 'PreToolUse', script: 'peer-taint-gate.sh', source: 'plugin' , himmelScope: false },
   { event: 'SessionStart', script: 'inject-where-are-we.sh' , himmelScope: true },
@@ -61,6 +61,35 @@ export const EXPECTED_HOOKS = Object.freeze([
   { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
   { event: 'PostToolUseFailure', script: 'suggest-missing-path.sh', source: 'plugin' , himmelScope: true },
 ]);
+const GUARD_DIR = '${CLAUDE_PLUGIN_ROOT}/hooks';
+const guardFence = (matcher, script) => ({
+  matcher,
+  command: `bash "${GUARD_DIR}/translate-tool-call.sh" --himmel-skip "${GUARD_DIR}/fences/hooks/${script}"`,
+});
+export const GUARD_HOOKS = Object.freeze([
+  {
+    matcher: 'Bash|PowerShell',
+    command: `if grep -qs 'block-destructive-commands.sh' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; bash "${GUARD_DIR}/translate-tool-call.sh" "${GUARD_DIR}/block-destructive-commands.sh"`,
+  },
+  guardFence('Bash|PowerShell', 'block-docker-privesc.sh'),
+  guardFence('Bash|PowerShell', 'block-infra-destroy.sh'),
+  guardFence('Bash', 'block-busy-loop.sh'),
+  guardFence('WebSearch|WebFetch', 'block-token-shaped-web-query.sh'),
+]);
+
+export function assertGuardHooks(text) {
+  const actual = parseJson(text, 'himmel-guard hooks').hooks;
+  const expected = {
+    PreToolUse: GUARD_HOOKS.map(({ matcher, command }) => ({
+      matcher,
+      hooks: [{ type: 'command', command, timeout: 15 }],
+    })),
+  };
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    fail('himmel-guard hook inventory mismatch: hooks.json differs from GUARD_HOOKS');
+  }
+}
+
 const COMMAND_FIELD = /("command")(\s*:\s*)("(?:\\.|[^"\\])*")/g;
 const COMMAND_SENTINEL = '__WIRE_PLUGIN_HOOK_BASH_COMMAND__';
 
@@ -262,16 +291,24 @@ function parseArgs(argv) {
   return { check, hooksPath: paths[0] };
 }
 
-function defaultHooksPath() {
+function defaultHooksPath(plugin) {
   const projectDir = process.env.CLAUDE_PROJECT_DIR || resolve(HERE, '..', '..');
-  return join(projectDir, 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
+  return join(projectDir, 'marketplace', 'plugins', plugin, 'hooks', 'hooks.json');
 }
 
 function main() {
   try {
     assertInventoryStructure(EXPECTED_HOOKS);
     const args = parseArgs(process.argv.slice(2));
-    const hooksPath = resolve(args.hooksPath || defaultHooksPath());
+    const hooksPath = resolve(args.hooksPath || defaultHooksPath('himmel-ops'));
+    const guardNamed = basename(dirname(dirname(hooksPath))) === 'himmel-guard';
+    if (guardNamed || !args.hooksPath) {
+      assertGuardHooks(readFileSync(guardNamed ? hooksPath : defaultHooksPath('himmel-guard'), 'utf8'));
+    }
+    if (guardNamed) {
+      process.stdout.write(`wire-plugin-hook-bash: check passed for ${hooksPath} — himmel-guard inventory matches; wrote nothing\n`);
+      return;
+    }
     const input = readFileSync(hooksPath, 'utf8');
     const { output, changed } = rewritePluginHooksText(input);
 

@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+set -uo pipefail
+set -f
+
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-docker-privesc.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+if ! command -v jq >/dev/null 2>&1; then
+    echo "block-docker-privesc: jq not on PATH — refusing to evaluate; install jq or disable the hook" >&2
+    exit 2
+fi
+
+input=$(cat)
+tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
+case "$tool" in
+    Bash|PowerShell) ;;
+    *) exit 0 ;;
+esac
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+[ -z "$cmd" ] && exit 0
+
+HOME_RESOLVED="${HOME:-}"
+HOME_RESOLVED="${HOME_RESOLVED//\\//}"
+HOME_RESOLVED="${HOME_RESOLVED%/}"
+
+strip_quotes() {
+    local p="${1#\"}"; p="${p#\'}"; p="${p%\"}"; p="${p%\'}"
+    printf '%s' "$p"
+}
+
+collapse_path() {
+    local p="$1" prefix="" comp stack=""
+    case "$p" in
+        [A-Za-z]:/*) prefix="${p%%:*}:"; p="${p#*:}" ;;
+    esac
+    local oldIFS="$IFS"; IFS='/'
+    for comp in $p; do
+        case "$comp" in
+            ''|.) ;;
+            ..) stack="${stack%/*}" ;;
+            *) stack="$stack/$comp" ;;
+        esac
+    done
+    IFS="$oldIFS"
+    [ -z "$stack" ] && stack="/"
+    printf '%s%s' "$prefix" "$stack"
+}
+
+normalise_path() {
+    local p
+    p=$(strip_quotes "$1")
+    p="${p//\\//}"
+    # shellcheck disable=SC2088,SC2016
+    case "$p" in
+        '~')          p="$HOME_RESOLVED" ;;
+        '~/'*)        p="$HOME_RESOLVED/${p#\~/}" ;;
+        '$HOME')      p="$HOME_RESOLVED" ;;
+        '$HOME/'*)    p="$HOME_RESOLVED/${p#\$HOME/}" ;;
+        '${HOME}')    p="$HOME_RESOLVED" ;;
+        '${HOME}/'*)  p="$HOME_RESOLVED/${p#\$\{HOME\}/}" ;;
+        '$PWD'|'$PWD/'*|'${PWD}'|'${PWD}/'*) printf '%s' "__PROJECTLOCAL__"; return ;;
+    esac
+    case "$p" in
+        /*) ;;
+        [A-Za-z]:/*) ;;
+        *) printf '%s' "__PROJECTLOCAL__"; return ;;
+    esac
+    collapse_path "$p"
+}
+
+classify_path() {
+    local p="$1" mode="$2"
+    case "$p" in *'*'*|*'?'*|*'['*) return 0 ;; esac
+    case "$p" in */docker.sock) return 0 ;; esac
+    if [ "$mode" = "ro" ]; then
+        case "$p" in
+            /etc/localtime|/etc/timezone|/etc/resolv.conf|/etc/hosts|/etc/ssl/certs|/etc/ssl/certs/*|/etc/ca-certificates|/etc/ca-certificates/*) return 1 ;;
+        esac
+    fi
+    case "$p" in
+        /) return 0 ;;
+        /etc|/etc/*) return 0 ;;
+        /root|/root/*) return 0 ;;
+    esac
+    if [ -n "$HOME_RESOLVED" ]; then
+        [ "$p" = "$HOME_RESOLVED" ] && return 0
+        case "$p" in
+            "$HOME_RESOLVED"/.ssh|"$HOME_RESOLVED"/.ssh/*|\
+            "$HOME_RESOLVED"/.aws|"$HOME_RESOLVED"/.aws/*|\
+            "$HOME_RESOLVED"/.gnupg|"$HOME_RESOLVED"/.gnupg/*|\
+            "$HOME_RESOLVED"/.kube|"$HOME_RESOLVED"/.kube/*|\
+            "$HOME_RESOLVED"/.docker|"$HOME_RESOLVED"/.docker/*|\
+            "$HOME_RESOLVED"/.config|"$HOME_RESOLVED"/.config/*) return 0 ;;
+        esac
+    fi
+    case "$p" in
+        [A-Za-z]:/[Uu]sers/*)
+            local rest="${p#*:/[Uu]sers/}"
+            case "$rest" in
+                */*) ;;
+                *) return 0 ;;
+            esac
+            case "$rest" in
+                */.ssh|*/.ssh/*|*/.aws|*/.aws/*|*/.gnupg|*/.gnupg/*|*/.kube|*/.kube/*|*/.docker|*/.docker/*|*/.config|*/.config/*) return 0 ;;
+            esac
+            ;;
+    esac
+    case "$p" in
+        /usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/var|/var/*|/sys|/sys/*|/proc|/proc/*|/dev|/dev/*)
+            [ "$mode" = "rw" ] && return 0
+            return 1 ;;
+    esac
+    return 1
+}
+
+host_is_path() {
+    case "$1" in
+        /*|'~'*|'$'*|[A-Za-z]:[\\/]*) return 0 ;;
+        './'*|'../'*|.) return 0 ;;
+    esac
+    return 1
+}
+
+HOST=""; MODE="rw"
+parse_v_spec() {
+    local spec; spec=$(strip_quotes "$1")
+    HOST=""; MODE="rw"
+    local tail="" f2rest="" opts=""
+    case "$spec" in
+        [A-Za-z]:[\\/]*)
+            local drive="${spec%%:*}"; tail="${spec#*:}"
+            HOST="${drive}:${tail%%:*}"
+            case "$tail" in *:*) f2rest="${tail#*:}" ;; esac
+            ;;
+        *)
+            HOST="${spec%%:*}"
+            case "$spec" in *:*) f2rest="${spec#*:}" ;; esac
+            ;;
+    esac
+    case "$f2rest" in *:*) opts="${f2rest#*:}" ;; esac
+    case ",$opts," in *,ro,*|*,readonly,*) MODE="ro" ;; esac
+}
+
+check_v() {
+    parse_v_spec "$1"
+    [ -z "$HOST" ] && return 1
+    host_is_path "$HOST" || return 1
+    local norm; norm=$(normalise_path "$HOST")
+    [ "$norm" = "__PROJECTLOCAL__" ] && return 1
+    classify_path "$norm" "$MODE"
+}
+
+check_mount() {
+    local ms; ms=$(strip_quotes "$1")
+    local src="" mode="rw" kv
+    local oldIFS="$IFS"; IFS=','
+    for kv in $ms; do
+        case "$kv" in
+            source=*) src="${kv#source=}" ;;
+            src=*)    src="${kv#src=}" ;;
+            readonly|readonly=true|ro) mode="ro" ;;
+        esac
+    done
+    IFS="$oldIFS"
+    [ -z "$src" ] && return 1
+    host_is_path "$src" || return 1
+    local norm; norm=$(normalise_path "$src")
+    [ "$norm" = "__PROJECTLOCAL__" ] && return 1
+    classify_path "$norm" "$mode"
+}
+
+is_root_user() {
+    case "$1" in
+        0|root|0:*|root:*) return 0 ;;
+    esac
+    return 1
+}
+
+is_dangerous_cap() {
+    local c; c=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
+    c="${c#CAP_}"
+    case "$c" in
+        SYS_ADMIN|SYS_PTRACE|DAC_OVERRIDE|DAC_READ_SEARCH|ALL) return 0 ;;
+    esac
+    return 1
+}
+
+is_block_device() {
+    local p; p=$(strip_quotes "$1")
+    p="${p//\\//}"
+    case "$p" in
+        /dev/sd*|/dev/nvme*|/dev/vd*|/dev/xvd*|/dev/hd*|/dev/loop*|/dev/dm-*|/dev/mapper/*|/dev/disk/*|/dev/md*) return 0 ;;
+    esac
+    return 1
+}
+
+scan_cp() {
+    local tok seensub=0
+    for tok in "$@"; do
+        tok=$(strip_quotes "$tok")
+        if [ "$seensub" = "0" ]; then
+            [ "$tok" = "cp" ] && seensub=1
+            continue
+        fi
+        case "$tok" in -*) continue ;; esac
+        if host_is_path "$tok"; then
+            local norm; norm=$(normalise_path "$tok")
+            [ "$norm" = "__PROJECTLOCAL__" ] && continue
+            classify_path "$norm" "ro" && return 0
+        fi
+    done
+    return 1
+}
+
+scan_docker_words() {
+    local tok cmdtok="" sub="" expectsub=0 skipval=0
+    for tok in "$@"; do
+        tok=$(strip_quotes "$tok")
+        if [ "$expectsub" = "0" ]; then
+            case "${tok##*/}" in
+                docker|podman) cmdtok="$tok"; expectsub=1 ;;
+            esac
+            continue
+        fi
+        if [ "$skipval" = "1" ]; then skipval=0; continue; fi
+        case "$tok" in
+            -H|--host|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey)
+                skipval=1 ;;
+            -*) ;;
+            *) sub="$tok"; break ;;
+        esac
+    done
+    [ -z "$cmdtok" ] && return 1
+    case "$sub" in
+        cp) scan_cp "$@"; return $? ;;
+        run|exec|create) ;;
+        *) return 1 ;;
+    esac
+
+    local pending="" seensub=0
+    for tok in "$@"; do
+        tok=$(strip_quotes "$tok")
+        if [ "$seensub" = "0" ]; then
+            [ "$tok" = "$sub" ] && seensub=1
+            continue
+        fi
+        if [ -n "$pending" ]; then
+            case "$pending" in
+                v)      check_v "$tok" && return 0 ;;
+                mount)  check_mount "$tok" && return 0 ;;
+                user)   is_root_user "$tok" && return 0 ;;
+                cap)    is_dangerous_cap "$tok" && return 0 ;;
+                device) is_block_device "$tok" && return 0 ;;
+                pid)    [ "$tok" = "host" ] && return 0 ;;
+            esac
+            pending=""
+            continue
+        fi
+        case "$tok" in
+            -v|--volume)        pending=v ;;
+            -v*)                check_v "${tok#-v}" && return 0 ;;
+            --volume=*)         check_v "${tok#--volume=}" && return 0 ;;
+            --mount)            pending=mount ;;
+            --mount=*)          check_mount "${tok#--mount=}" && return 0 ;;
+            --privileged)       return 0 ;;
+            --pid=host)         return 0 ;;
+            --pid)              pending=pid ;;
+            --user)             pending=user ;;
+            --user=*)           is_root_user "${tok#--user=}" && return 0 ;;
+            -u)                 pending=user ;;
+            -u*)                is_root_user "${tok#-u}" && return 0 ;;
+            --cap-add)          pending=cap ;;
+            --cap-add=*)        is_dangerous_cap "${tok#--cap-add=}" && return 0 ;;
+            --device)           pending=device ;;
+            --device=*)         is_block_device "${tok#--device=}" && return 0 ;;
+            --volumes-from|--volumes-from=*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+scan_docker_clause() {
+    local -a w=()
+    read -ra w <<<"$1"
+    scan_docker_words ${w[@]+"${w[@]}"}
+}
+
+legacy_blocked() {
+    local normalized clause hit=1
+    normalized=$(printf '%s' "$1" | sed -e 's/[;|&()`]/\
+/g')
+    while IFS= read -r clause; do
+        [ -z "$clause" ] && continue
+        if scan_docker_clause "$clause"; then hit=0; fi
+    done <<EOF
+$normalized
+EOF
+    return "$hit"
+}
+
+deny_priv() {
+    [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+    echo "⛔ block-docker-privesc: refusing $tool command — root-equivalent container access" >&2
+    echo "    $cmd" >&2
+    echo "" >&2
+    echo "A docker/podman bind-mount of a sensitive host path or a privilege flag was" >&2
+    echo "detected (docker-group access is root-equivalent). To bypass intentionally," >&2
+    echo "set DOCKER_PRIVESC_OK=1 in the shell that launched Claude Code:" >&2
+    echo "    DOCKER_PRIVESC_OK=1 claude" >&2
+    echo "Session-sticky. Restart Claude without it to re-enable the guard." >&2
+    exit 2
+}
+
+# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
+IFS= read -r -d '' DP_JQ <<'DP_JQ_EOF' || true
+def b: (. // "") | sub("^.*[/\\\\]"; "");
+def w: if .t == "lit" then .v else (.raw // "") end;
+def isd: .t == "lit" and (.v | b | IN("docker", "podman"));
+def words: map(w) | if any(test("[\u001f\n]")) then empty else join("\u001f") end;
+.[]
+| if (.prog | b | IN("docker", "podman")) then (.argv | words)
+  elif .opaque != null then
+    .argv as $a
+    | ([range(0; $a | length) | select($a[.] | isd)] | .[]) as $g
+    | $a[$g:] | words
+  else empty end
+DP_JQ_EOF
+
+cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr -d "'\"\\\\")
+case "$cmd_nq" in
+    *docker* | *podman*) ;;
+    *) exit 0 ;;
+esac
+
+if [ "$tool" != PowerShell ]; then
+    lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
+    # shellcheck source=../lib/bash-ast.sh
+    if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+        echo "block-docker-privesc: cannot load $lib - refusing to evaluate" >&2
+        exit 2
+    fi
+    ast_rc=0
+    pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+    case "$ast_rc" in
+        0)
+            # swallow-ok: a jq failure falls through to the regex verdict, never weaker
+            if verdict=$(printf '%s' "$pos" | jq -r "$DP_JQ" 2>/dev/null); then
+                blocked=0
+                while IFS= read -r line; do
+                    [ -n "$line" ] || continue
+                    toks=()
+                    IFS=$'\037' read -r -a toks <<<"$line"
+                    if scan_docker_words "${toks[@]}"; then blocked=1; fi
+                done <<<"$verdict"
+                [ "$blocked" = 1 ] && deny_priv
+            fi
+            ;;
+        2)
+            [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+            echo "block-docker-privesc: shfmt not on PATH, so this command that names docker or podman cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with DOCKER_PRIVESC_OK=1." >&2
+            exit 2
+            ;;
+        5)
+            [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+            echo "block-docker-privesc: the command model timed out, so this command that names docker or podman cannot be read; refusing. Split the command, or bypass with DOCKER_PRIVESC_OK=1." >&2
+            exit 2
+            ;;
+    esac
+fi
+
+legacy_blocked "$cmd" && deny_priv
+legacy_blocked "$cmd_nq" && deny_priv
+exit 0

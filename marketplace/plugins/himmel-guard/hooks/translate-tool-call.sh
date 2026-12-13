@@ -2,6 +2,22 @@
 # translate-tool-call.sh <guard.sh>: runs <guard.sh> on the hook payload in Claude's shape.
 set -u
 
+if [ "${1:-}" = --himmel-skip ]; then
+    shift
+    name=${1##*/}
+    if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+        if grep -qs -- "$name" "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi
+        case "$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR")" in
+            himmel | adopted)
+                case "$name" in
+                    block-docker-privesc.sh | block-infra-destroy.sh)
+                        if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/$name" ]; then exit 0; fi ;;
+                    *) exit 0 ;;
+                esac ;;
+        esac
+    fi
+fi
+
 guard=${1:-}
 if [ -z "$guard" ]; then
     echo "translate-tool-call: missing guard path" >&2
