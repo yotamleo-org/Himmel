@@ -2251,6 +2251,21 @@ else
   echo "[test-graphify-bin] SKIP: Finding 3 mode-preservation test is POSIX-only (uname reports neither Linux nor Darwin) -- moot on Windows, which has no POSIX permission bits here."
 fi
 
+unreg="$tmpdir/unreg"; mkdir -p "$unreg"
+cat > "$unreg/claude" <<'STUB'
+#!/usr/bin/env bash
+echo "$STUB_OUT"
+exit "$STUB_RC"
+STUB
+chmod +x "$unreg/claude"
+unregister() {
+  STUB_RC="$1" STUB_OUT="$2" PATH="$unreg:$PATH" bash "$SCRIPT_DIR/graphify-bin.sh" graphify_unregister_mcp user >/dev/null 2>&1
+}
+assert "unregister: a removal succeeds" unregister 0 removed
+assert "unregister: an absent server succeeds" unregister 1 "No user-scoped MCP server found with name: graphify"
+unregister_fails() { ! unregister 1 "permission denied"; }
+assert "unregister: another failure is reported" unregister_fails
+
 echo
 echo "[test-graphify-bin] pass=$pass fail=$fail"
 test "$fail" -eq 0
