@@ -24,6 +24,7 @@ export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/no-chain-skips.jsonl" RUN_HOOK_CHAIN_RUN_LO
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval.jsonl"
 unset HIMMEL_WORKER_SESSION_FAILURES_LEDGER
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-fail.jsonl"
+export HIMMEL_CGROUP_EVENTS_LEDGER="$TMP/never-cgroup.jsonl"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
@@ -762,6 +763,24 @@ if ! command -v flock >/dev/null 2>&1; then echo "  skip the status lock: no flo
   flock -u 8; exec 8>&-
   wait "$bfpid" || bad "the blocked run finishes once the lock is free: $(head -c 300 "$d/out")"
 fi
+
+echo "15. a failure whose window holds a cgroup-oom row of its ticket gets cause cgroup-oom"
+CO=4670c1a5-0000-4000-8000-0000000000c9
+jq -c --arg s "$CO" '.session = $s' "$TMP/digest.json" >"$TMP/co.json"
+corow() { printf '{"v":1,"ts":"%s","unit":"himmel-batch-suite-1-1.scope","class":"suite","cause":"%s","ticket":"%s"}\n' "$1" "$2" "$3"; }
+crec() { rm -rf "$TMP/co-state" "$TMP/co-f.jsonl" "$TMP/co-e.jsonl"; HIMMEL_CGROUP_EVENTS_LEDGER="$TMP/co-events.jsonl" python3 "$LL" record --failures-ledger "$TMP/co-f.jsonl" --eval-ledger "$TMP/co-e.jsonl" --state-dir "$TMP/co-state" --digest "$TMP/co.json" "$@" >"$TMP/co.out" 2>&1; }
+timed='[.[] | select(.first_ts != null)]'
+corow 2026-10-06T12:00:30Z cgroup-oom ACME-4670 >"$TMP/co-events.jsonl"
+crec --ticket ACME-4670 || bad "the cgroup-oom record exits 0: $(head -c 300 "$TMP/co.out")"
+check "every timed failure in the window gets cause cgroup-oom" 'jq -es "$timed | length > 0 and all(.[]; .cause == \"cgroup-oom\")" "$TMP/co-f.jsonl" >/dev/null'
+check "a row with the cause still validates" 'python3 "$LL" validate "$TMP/co-f.jsonl" >/dev/null'
+{ corow 2026-10-07T12:00:30Z cgroup-oom ACME-4670; corow 2026-10-06T12:00:30Z cgroup-oom ACME-9; corow 2026-10-06T12:00:30Z scoped ACME-4670; echo torn; } >"$TMP/co-events.jsonl"
+crec --ticket ACME-4670 || bad "the control record exits 0: $(head -c 300 "$TMP/co.out")"
+check "control: another day, another ticket or another cause gives no cause" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
+printf '{"ts":"2026-10-06T12:00:30Z","cause":"cgroup-oom","unit":"x.scope"}\n' >"$TMP/co-events.jsonl"
+crec || bad "the ticketless record exits 0: $(head -c 300 "$TMP/co.out")"
+check "control: a session and a row with no ticket never join" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
+check "validate refuses any other cause" '! vrow "$(jq -c ".cause = \"flaky\"" <<<"$row1")"'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

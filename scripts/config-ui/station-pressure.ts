@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync, statSync, statfsSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, statfsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -13,7 +13,7 @@ export type Probes = {
   readText: (path: string) => string | null;
   listDir: (path: string) => string[] | null;
   realPath: (path: string) => string | null;
-  statFile: (path: string) => { size: number; mtimeMs: number } | null;
+  statFile: (path: string) => { size: number; mtimeMs: number; ino?: number } | null;
   statFs: (path: string) => { totalBytes: number; freeBytes: number } | null;
   run: (cmd: string, args: string[]) => string | null;
   cacheKey: string;
@@ -25,9 +25,9 @@ const CGROUP_ROOT = "/sys/fs/cgroup";
 const MAC_TTL_MS = 10_000;
 const TMP_REAP_MAX_BYTES = 64 * 1024;
 const TMP_REAP_MAX_FIELDS = 20;
-const CHROME_UNIT = /^app-(com\.google\.Chrome|google(\\x2d|-)chrome|org\.chromium\.Chromium|chromium)/i;
+export const CHROME_UNIT = /^app-(com\.google\.Chrome|google(\\x2d|-)chrome|org\.chromium\.Chromium|chromium)/i;
 
-const defaults = (): Probes => ({
+export const defaultProbes = (): Probes => ({
   platform: process.platform,
   uid: typeof process.getuid === "function" ? process.getuid() : 0,
   home: homedir(),
@@ -35,7 +35,7 @@ const defaults = (): Probes => ({
   readText: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
   listDir: (p) => { try { return readdirSync(p); } catch { return null; } },
   realPath: (p) => { try { return realpathSync.native(p); } catch { return null; } },
-  statFile: (p) => { try { const s = statSync(p); return { size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; } },
+  statFile: (p) => { try { const s = statSync(p); return { size: s.size, mtimeMs: s.mtimeMs, ino: s.ino }; } catch { return null; } },
   statFs: (p) => { try { const s = statfsSync(p); return { totalBytes: s.blocks * s.bsize, freeBytes: s.bavail * s.bsize }; } catch { return null; } },
   run: (cmd, args) => { try { return execFileSync(cmd, args, { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } },
   cacheKey: "default",
@@ -105,6 +105,52 @@ function readGroup(p: Probes, dir: string): Omit<Group, "members"> | null {
   };
 }
 
+export type GroupDetail = { cgroup_id: number | null; current: number; swap: number | null; peak: number | null; low: number | null; capped: boolean; high: number; max: number; oom: number; oom_kill: number; oom_group_kill: number };
+
+export function readGroupDetail(p: Probes, dir: string): GroupDetail | null {
+  const g = readGroup(p, dir);
+  if (!g) return null;
+  const events = kv(p.readText(`${dir}/memory.events`));
+  const limit = p.readText(`${dir}/memory.max`)?.trim();
+  return {
+    cgroup_id: p.statFile(dir)?.ino ?? null,
+    current: g.currentBytes,
+    swap: g.swapBytes,
+    peak: g.peakBytes,
+    low: num(p.readText(`${dir}/memory.low`)?.trim()),
+    capped: limit !== undefined && limit !== "max",
+    high: events.high ?? 0,
+    max: events.max ?? 0,
+    oom: events.oom ?? 0,
+    oom_kill: events.oom_kill ?? 0,
+    oom_group_kill: events.oom_group_kill ?? 0,
+  };
+}
+
+const HISTORY_TAIL_BYTES = 1024 * 1024;
+
+export function readSampleHistory<T = Record<string, unknown>>(path: string, rows: number): T[] {
+  let text: string;
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      const buf = Buffer.alloc(Math.min(size, HISTORY_TAIL_BYTES));
+      readSync(fd, buf, 0, buf.length, size - buf.length);
+      text = buf.toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+  const out: T[] = [];
+  for (const line of text.split("\n")) {
+    try { out.push(JSON.parse(line) as T); } catch { }
+  }
+  return out.slice(-rows);
+}
+
 function sumGroups(p: Probes, dirs: string[]): Group | null {
   const parts = dirs.map((d) => readGroup(p, d)).filter((g): g is Omit<Group, "members"> => g !== null);
   if (!parts.length) return null;
@@ -113,7 +159,7 @@ function sumGroups(p: Probes, dirs: string[]): Group | null {
     { members: 0, currentBytes: 0, peakBytes: 0, swapBytes: 0, oomKill: 0, oomGroupKill: 0 });
 }
 
-function userServiceRoot(p: Probes): string {
+export function userServiceRoot(p: Probes): string {
   const own = p.readText("/proc/self/cgroup");
   const m = own ? /(\/user\.slice\/[^\n]*?\/user@\d+\.service)(\/|\n|$)/.exec(own) : null;
   const rel = m && !m[1].includes("..") ? m[1] : `/user.slice/user-${p.uid}.slice/user@${p.uid}.service`;
@@ -194,7 +240,7 @@ function darwinMemory(p: Probes) {
 }
 
 export function readStationPressure(_env: Env = process.env, override: Partial<Probes> = {}): Section {
-  const p: Probes = { ...defaults(), ...override };
+  const p: Probes = { ...defaultProbes(), ...override };
   const ts = p.now();
   if (p.platform === "linux") {
     const psi = { cpu: parsePsi(p.readText("/proc/pressure/cpu")), memory: parsePsi(p.readText("/proc/pressure/memory")), io: parsePsi(p.readText("/proc/pressure/io")) };

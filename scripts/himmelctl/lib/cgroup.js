@@ -9,7 +9,12 @@ const { spawnSync } = require('child_process');
 const STATION_STAGES = ['1a', '1b', '2', '3'];
 const DEFAULT_VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json');
 const SERVICE_PROPS = ['MainPID', 'NRestarts'];
-const VERBS = ['print', 'capture', 'check', 'plan', 'record'];
+const VERBS = ['print', 'capture', 'check', 'gate', 'precheck', 'plan', 'record'];
+const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
+const GATES = { '1a': '1a', '1a-enforce': '1a' };
+const BATCH_PREFIX = 'himmel-batch';
+const OBSERVE_GUARD = 'test -e "$HOME/.himmel/state/cgroup-run.observe"';
+const OFF_FILE = '"$HOME/.himmel/state/cgroup-run.off"';
 
 const USAGE = `usage: himmelctl cgroup <print|capture|check> --stage <1a|1b|2|3> [--step <OP>] [--rollback]
   print    --stage <n> [--step <OP>]   print the station commands of a stage; refused
@@ -18,6 +23,9 @@ const USAGE = `usage: himmelctl cgroup <print|capture|check> --stage <1a|1b|2|3>
   check    --stage <n> --step <OP> [--rollback]
                                        PASS (exit 0) or FAIL <unit> <property> <want> <got> (exit 1);
                                        --rollback compares with the capture taken before the step
+  gate     --stage <1a|1a-enforce>     PASS (exit 0), FAIL <reason> (1) or ABORT <reason> (3) over the sampler history;
+                                       1a-enforce counts a cgroup-oom row as reviewed when it holds "reviewed":"runaway"
+  precheck --stage <n> <unit>          refuse (exit 1) when live usage is too close to the limit the stage would set
   harness-only verbs: plan --stage <n> --profile <vm|station> [--uid <n>]; record --stage <n> ...
   --class <name> is accepted and reserved; --show-from <file> reads systemctl show text from a file`;
 
@@ -86,7 +94,7 @@ function expandUid(s, uid) {
   return s.split('{uid}').join(String(uid));
 }
 
-function planStep(step, profile, uid) {
+function planStep(step, profile, uid, ctx) {
   const user = step.scope === 'user';
   const sudo = step.scope === 'system' ? 'sudo ' : '';
   const sc = (rest) => `${sudo}systemctl ${user ? '--user ' : ''}${rest}`;
@@ -94,8 +102,10 @@ function planStep(step, profile, uid) {
   const units = step.units.map((u) => expandUid(u, uid));
   const props = {};
   for (const [u, p] of Object.entries((profile.values && profile.values[step.op]) || {})) props[expandUid(u, uid)] = p;
+  const unitsSh = `${ctx.unitsEnv}bash ${ctx.root}/scripts/station-ops/cgroup-units.sh`;
   const forward = [];
   const rollback = [];
+  const abandon = [];
   const changes = {};
   let files = [];
   let guard = '';
@@ -107,9 +117,21 @@ function planStep(step, profile, uid) {
       for (const k of Object.keys(props[u])) files.push(`${ctlDir}/${u}.d/50-${k}.conf`);
     }
     guard = files.map((f) => `test ! -e ${f}`).join(' && ');
-    forward.push(`${guard} && ${sets.join(' && ')}`);
+    const before = [];
+    if (step.service) {
+      before.push(`rm -f ${OFF_FILE}`, `${unitsSh} arm`, `systemctl --user enable --now ${step.service}`, `systemctl --user is-active ${step.service}`); // t13b-ok: prints the operator's own command; nothing is started here
+      rollback.push(`touch ${OFF_FILE}`);
+      abandon.push(`systemctl --user disable --now ${step.service}`, `${unitsSh} disarm`, `rm -f ${OFF_FILE}`, 'test -s "$HOME/.himmel/cgroup-samples.jsonl"');
+    }
+    forward.push([guard, ...before, ...sets].join(' && '));
     for (const u of units) changes[u] = Object.keys(props[u]);
     rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+  } else if (step.kind === 'arm-enforce') {
+    guard = OBSERVE_GUARD;
+    const pre = (step.precheck || []).map((u) => `${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
+    forward.push([guard, ...pre, `${unitsSh} arm --enforce`].join(' && '));
+    rollback.push(`${unitsSh} arm`);
+    for (const u of units) changes[u] = Object.keys(props[u] || {});
   } else if (step.kind === 'dropin') {
     const d = step.dropin;
     if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
@@ -126,7 +148,7 @@ function planStep(step, profile, uid) {
   for (const u of units) for (const k of Object.keys(props[u] || {})) if (!names.includes(k)) names.push(k);
   const hasService = units.some((u) => u.endsWith('.service'));
   const show = `systemctl ${user ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(hasService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
-  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', units, props, changes, guard, forward, rollback, files, show };
+  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', gate: step.gate || null, units, props, changes, guard, forward, rollback, abandon, files, show };
 }
 
 function plan(stage, opts) {
@@ -138,15 +160,34 @@ function plan(stage, opts) {
   if (!profile) throw new Error(`unknown profile ${name}`);
   const uid = o.uid !== undefined && o.uid !== null ? o.uid : profile.uid;
   if (!/^\d+$/.test(String(uid))) throw new Error(`profile ${name} needs --uid`);
-  return {
+  const root = o.root || REPO_ROOT;
+  if (/[^A-Za-z0-9/._-]/.test(root)) throw new Error(`the checkout path '${root}' cannot go into a command`);
+  const station = name === 'station';
+  const ctx = {
+    stage,
+    root,
+    himmelctl: station ? 'himmelctl' : `node ${root}/scripts/himmelctl/bin.js`,
+    profileFlag: station ? '' : ` --profile ${name}`,
+    unitsEnv: station ? '' : `CGROUP_UNITS_VALUES="$HOME/himmel_tmp/units-${name}.json" `,
+  };
+  const steps = template.steps.map((s) => planStep(s, profile, uid, ctx));
+  const out = {
     stage,
     profile: name,
     uid: Number(uid),
     shape_sha: shapeSha(stage, values),
     standins: template.standins || [],
     requires: template.requires || null,
-    steps: template.steps.map((s) => planStep(s, profile, uid)),
+    needs_tree: template.steps.some((s) => Boolean(s.service) || s.kind === 'arm-enforce'),
+    steps,
   };
+  const enforce = steps.find((s) => s.kind === 'arm-enforce');
+  if (!station && enforce) {
+    const scaled = JSON.parse(JSON.stringify(values));
+    for (const [k, v] of Object.entries(enforce.props['himmel-batch.slice'])) scaled.class_values.batch_slice[k] = Number(normalize(k, v));
+    out.units_values = scaled;
+  }
+  return out;
 }
 
 function parseShow(text) {
@@ -271,15 +312,20 @@ function validRecord(stage, values, env) {
     && Array.isArray(rec.leftover_files) && rec.leftover_files.length === 0;
 }
 
-function renderBlocks(stage, p, only) {
+function renderBlocks(stage, p, only, refused) {
   const steps = p.steps.filter((s) => !only || s.op === only);
   const lines = [`# stage ${stage}, shape ${p.shape_sha}`];
   const ctl = (verb, s, extra) => `himmelctl cgroup ${verb} --stage ${stage} --step ${s.op}${extra || ''}`;
-  for (const s of steps) {
+  for (const s of refused === 'rollback' ? [] : steps) {
+    if (refused && refused[s.op]) {
+      lines.push('', `# ${s.op} REFUSED: ${refused[s.op]}`);
+      continue;
+    }
     lines.push('', `# ${s.op} (${s.sudo ? 'sudo' : 'no sudo'})`, ctl('capture', s), ...s.forward, s.show, ctl('check', s));
   }
   for (const s of steps.slice().reverse()) {
-    lines.push('', `# rollback ${s.op}`, ...s.rollback, s.show, ctl('check', s, ' --rollback'));
+    const abandon = s.abandon.length ? ['# only when Layer A is abandoned, not paused, also run:'].concat(s.abandon.map((c) => `#   ${c}`)) : [];
+    lines.push('', `# rollback ${s.op}`, ...s.rollback, ...abandon, s.show, ctl('check', s, ' --rollback'));
   }
   return `${lines.join('\n')}\n`;
 }
@@ -292,7 +338,136 @@ function print(stage, o) {
   if (!validRecord(stage, values, env)) return { code: 1, stdout: '', stderr: `REFUSED: no VM rehearsal for stage ${stage} shape ${sha}\n` };
   const p = plan(stage, { profile: 'station', values });
   if (o.step && !p.steps.some((s) => s.op === o.step)) return { code: 1, stdout: '', stderr: `REFUSED: stage ${stage} has no step ${o.step}\n` };
-  return { code: 0, stdout: renderBlocks(stage, p, o.step), stderr: '' };
+  const refused = {};
+  for (const s of p.steps) {
+    if (!s.gate || (o.step && s.op !== o.step)) continue;
+    const g = gate(s.gate, { env });
+    if (g.code === 0) continue;
+    const why = `gate --stage ${s.gate}: ${g.stdout.split('\n')[0]}`;
+    if (o.step) return { code: 1, stdout: '', stderr: `REFUSED: ${why}\n` };
+    refused[s.op] = why;
+  }
+  return { code: 0, stdout: renderBlocks(stage, p, o.step, refused), stderr: '' };
+}
+
+function samplesFile(env) {
+  return env.HIMMEL_CGROUP_SAMPLES || path.join(env.HOME || os.homedir(), '.himmel', 'cgroup-samples.jsonl');
+}
+
+function eventsFile(env) {
+  return env.HIMMEL_CGROUP_EVENTS_LEDGER || path.join(env.HOME || os.homedir(), '.himmel', 'cgroup-events.jsonl');
+}
+
+function parseRow(line) {
+  try {
+    const r = JSON.parse(line);
+    return r && !Number.isNaN(Date.parse(r.ts)) ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+function readJsonl(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+  return text.split('\n').map(parseRow).filter(Boolean);
+}
+
+function groupDelta(prev, cur, unit, counter) {
+  const a = prev && prev.groups && prev.groups[unit];
+  const b = cur && cur.groups && cur.groups[unit];
+  if (!a || !b || prev.boot_id !== cur.boot_id || a.cgroup_id !== b.cgroup_id) return null;
+  if (typeof a[counter] !== 'number' || typeof b[counter] !== 'number') return null;
+  return b[counter] - a[counter];
+}
+
+function clearedAt(stage, values, env) {
+  if (!validRecord(stage, values, env)) return 0;
+  return Date.parse(JSON.parse(fs.readFileSync(recordFile(stage, env), 'utf8')).rehearsed_at) || 0;
+}
+
+function gate(name, o) {
+  const env = (o && o.env) || process.env;
+  const now = o && o.now !== undefined ? o.now : Date.now();
+  if (!Object.prototype.hasOwnProperty.call(GATES, name)) return { code: 2, stdout: '', stderr: `himmelctl cgroup gate: no gate ${name} (have ${Object.keys(GATES).join(', ')})\n` };
+  const values = loadValues(undefined, env);
+  const cfg = values.class_values.gate;
+  const stage = GATES[name];
+  const events = readJsonl(eventsFile(env));
+  const since = clearedAt(stage, values, env);
+  const abort = events.filter((e) => e.cause === 'abort' && Date.parse(e.ts) > since).pop();
+  if (abort) {
+    const p = plan(stage, { profile: 'station', values });
+    return { code: 3, stdout: `ABORT ${abort.reason || abort.unit} at ${abort.ts}\n${renderBlocks(stage, p, undefined, 'rollback')}`, stderr: '' };
+  }
+  const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
+  const start = now - cfg.window_s * 1000;
+  const within = (r) => Date.parse(r.ts) >= start && Date.parse(r.ts) <= now;
+  const rows = readJsonl(samplesFile(env)).filter(within);
+  if (!rows.length) return fail('no sample rows');
+  const times = [start, ...rows.map((r) => Date.parse(r.ts)), now];
+  for (let i = 1; i < times.length; i++) {
+    if (times[i] - times[i - 1] > cfg.max_gap_s * 1000) return fail(`gap of ${Math.round((times[i] - times[i - 1]) / 60000)} min after ${new Date(times[i - 1]).toISOString()}`);
+  }
+  const inWindow = events.filter(within);
+  const ooms = inWindow.filter((e) => e.cause === 'cgroup-oom');
+  const batchOom = (e) => String(e.unit).startsWith(BATCH_PREFIX);
+  let kills = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const at = (c) => groupDelta(rows[i - 1], rows[i], 'himmel-batch.slice', c) || 0;
+    kills += at('oom_group_kill') || at('oom_kill');
+  }
+  const missing = Math.max(0, kills - ooms.filter(batchOom).length);
+
+  if (name === '1a-enforce') {
+    const open = rows.filter((r) => r.batch_capped !== true).length;
+    if (open) return fail(`himmel-batch.slice had no cap in ${open} of ${rows.length} samples`);
+    const bad = ooms.find((e) => !batchOom(e) || e.reviewed !== 'runaway');
+    if (bad) return fail(`unreviewed cgroup-oom for ${bad.unit} at ${bad.ts}`);
+    if (missing) return fail(`unrecorded=${missing} batch kills`);
+    return { code: 0, stdout: `PASS rows=${rows.length} oom_kills=${ooms.length}\n`, stderr: '' };
+  }
+
+  const runs = inWindow.filter((e) => e.cause === 'scoped' || e.cause === 'unscoped');
+  const peaks = runs.filter((e) => e.cause === 'scoped' && typeof e.peak_bytes === 'number').map((e) => e.peak_bytes).sort((a, b) => a - b);
+  if (peaks.length < cfg.min_scoped) return fail(`${peaks.length} scoped runs with a peak, need ${cfg.min_scoped}`);
+  const share = peaks.length / runs.length;
+  if (share < cfg.min_scoped_ratio) return fail(`scoped share ${share.toFixed(2)} of ${runs.length} runs, need ${cfg.min_scoped_ratio}`);
+  const batchMax = rows.reduce((m, r) => Math.max(m, (r.groups && r.groups['himmel-batch.slice'] && r.groups['himmel-batch.slice'].current) || 0), 0);
+  if (batchMax > cfg.batch_max_bytes) return fail(`himmel-batch.slice at ${batchMax} bytes, above ${cfg.batch_max_bytes}`);
+  const cap = Math.max(values.class_values.suite.MemoryMax, peaks[peaks.length - 1] + cfg.cap_headroom_bytes);
+  const typical = peaks[Math.floor(peaks.length / 2)];
+  const slots = cfg.slots * typical < cfg.batch_max_bytes ? cfg.slots : Math.max(2, Math.floor(cfg.batch_max_bytes / typical));
+  const unrecorded = missing ? ` unrecorded=${missing}` : '';
+  return { code: 0, stdout: `PASS rows=${rows.length} scoped=${peaks.length} share=${share.toFixed(2)} batch_max=${batchMax} suite_cap=${cap} slots=${slots}${unrecorded}\n`, stderr: '' };
+}
+
+function precheck(stage, unit, o) {
+  const values = loadValues(undefined, o.env);
+  const name = o.profile || 'station';
+  const p = plan(stage, { profile: name, uid: o.uid === undefined ? process.getuid() : o.uid, values });
+  const step = p.steps.find((s) => s.props[unit] && (s.props[unit].MemoryHigh || s.props[unit].MemorySwapMax));
+  if (!step) return { code: 1, stdout: '', stderr: `REFUSED: stage ${stage} sets no memory limit on ${unit}\n` };
+  const live = readUnits({ scope: step.scope, units: [unit], props: ['MemoryCurrent', 'MemorySwapCurrent'], showFrom: o.showFrom })[unit] || {};
+  const margins = values.profiles[name].precheck;
+  const fails = [];
+  for (const [limit, usage] of [['MemoryHigh', 'MemoryCurrent'], ['MemorySwapMax', 'MemorySwapCurrent']]) {
+    if (!step.props[unit][limit]) continue;
+    const raw = live[usage] === '[not set]' ? '0' : live[usage];
+    if (!/^\d+$/.test(String(raw))) {
+      fails.push(`REFUSED: ${unit} ${usage} is unreadable (${raw === undefined ? 'absent' : raw})`);
+      continue;
+    }
+    const want = Number(normalize(limit, step.props[unit][limit]));
+    if (Number(raw) + margins[limit] > want) fails.push(`REFUSED: ${unit} ${usage} ${raw} is within ${margins[limit]} of the new ${limit} ${want}`);
+  }
+  if (fails.length) return { code: 1, stdout: '', stderr: `${fails.join('\n')}\n` };
+  return { code: 0, stdout: 'PASS\n', stderr: '' };
 }
 
 function writeRecord(r, o) {
@@ -340,10 +515,10 @@ function parseKeyValues(file) {
 }
 
 const VALUE_FLAGS = ['--stage', '--step', '--class', '--show-from', '--profile', '--uid', '--vm', '--shape-sha', '--systemd-version',
-  '--forward-ok', '--rollback-ok', '--leftover-file', '--probe-file'];
+  '--forward-ok', '--rollback-ok', '--leftover-file', '--probe-file', '--root'];
 const BOOL_FLAGS = ['--rollback', '--clear', '--help', '-h'];
 
-function parseFlags(argv) {
+function parseFlags(argv, takesUnit) {
   const f = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -352,6 +527,8 @@ function parseFlags(argv) {
     } else if (VALUE_FLAGS.includes(a)) {
       if (argv[i + 1] === undefined) throw new Error(`${a} needs a value`);
       f[a] = argv[++i];
+    } else if (takesUnit && f.unit === undefined && !a.startsWith('-')) {
+      f.unit = a;
     } else {
       throw new Error(`unknown argument: ${a}`);
     }
@@ -402,7 +579,7 @@ function run(argv, env) {
   }
   let f;
   try {
-    f = parseFlags(argv.slice(1));
+    f = parseFlags(argv.slice(1), verb === 'precheck');
   } catch (err) {
     process.stderr.write(`himmelctl cgroup: ${err.message}\n${USAGE}\n`);
     return 2;
@@ -425,6 +602,14 @@ function run(argv, env) {
   const o = { env: e, showFrom: f['--show-from'], profile: f['--profile'], uid: f['--uid'], rollback: Boolean(f['--rollback']) };
   try {
     if (verb === 'print') return emit(print(stage, { env: e, step: f['--step'] }));
+    if (verb === 'gate') return emit(gate(stage, { env: e }));
+    if (verb === 'precheck') {
+      if (!f.unit) {
+        process.stderr.write(`himmelctl cgroup precheck: a unit is required\n${USAGE}\n`);
+        return 2;
+      }
+      return emit(precheck(stage, f.unit, o));
+    }
     if (verb === 'capture') {
       capture(stage, f['--step'], o);
       process.stdout.write(`captured stage ${stage} step ${f['--step']}\n`);
@@ -432,7 +617,7 @@ function run(argv, env) {
     }
     if (verb === 'check') return emit(check(stage, f['--step'], o));
     if (verb === 'plan') {
-      process.stdout.write(`${JSON.stringify(plan(stage, { profile: o.profile, uid: o.uid, values: loadValues(undefined, e) }), null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify(plan(stage, { profile: o.profile, uid: o.uid, root: f['--root'], values: loadValues(undefined, e) }), null, 2)}\n`);
       return 0;
     }
     if (f['--clear']) {
@@ -448,5 +633,6 @@ function run(argv, env) {
 }
 
 module.exports = {
-  STATION_STAGES, USAGE, loadValues, shapeSha, normalize, plan, parseShow, readUnits, capture, check, print, writeRecord, clearRecord, run,
+  STATION_STAGES, USAGE, loadValues, shapeSha, normalize, plan, parseShow, readUnits, capture, check, print, gate, precheck, groupDelta, readJsonl,
+  writeRecord, clearRecord, run,
 };
