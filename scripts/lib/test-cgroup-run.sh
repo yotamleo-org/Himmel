@@ -454,4 +454,12 @@ if command -v flock >/dev/null 2>&1; then
   chk 9b "the replaced file got nothing" 0 "$(lines "$D/events.jsonl.gone")"
 fi
 
+mk_box 9c; arm; observe
+rm -f "$D/bin/flock"
+ln -s "$(command -v sh)" "$D/bin/sh"
+: > "$D/events.jsonl.lock"
+run_in timeout 5 -- --kind suite -- "$D/cmd"
+chk 9c "no flock, leftover empty lock: the runner does not hang" 0 "$RC"
+chk 9c "the row is written" 1 "$(rowcount "$D/events.jsonl" scoped)"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILED"; exit 1; fi

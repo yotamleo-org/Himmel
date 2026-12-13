@@ -84,7 +84,6 @@ cr_row() {
   cr_append_event "$row" 2>/dev/null || cr_warn "cgroup-events row not written ($cause)"
 }
 
-# shellcheck disable=SC2329  # run by with_lock in cr_append_event
 cr_append_line() {
   if [ -s "$CR_EVENTS" ] && [ "$(tail -c 1 "$CR_EVENTS" | wc -l)" -eq 0 ]; then
     printf '\n' >> "$CR_EVENTS" || return 1
@@ -96,9 +95,12 @@ cr_append_event() (
   umask 077
   dir="$(dirname "$CR_EVENTS")"
   [ -d "$dir" ] || { mkdir -p "$dir" && chmod 700 "$dir"; } || exit 1
-  # shellcheck source=prim.sh
-  . "$CR_HERE/prim.sh" || exit 1
-  with_lock "$CR_EVENTS.lock" cr_append_line "$1"
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>> "$CR_EVENTS.lock" || exit 1
+    chmod 600 "$CR_EVENTS.lock" 2>/dev/null || :
+    flock -x -w 30 9 || exit 1 # prim-ok: with_lock's noclobber fallback spins on the empty lock file flock leaves
+  fi
+  cr_append_line "$1" 9>&-
 )
 
 cr_child() {

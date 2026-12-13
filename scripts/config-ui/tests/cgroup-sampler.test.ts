@@ -216,6 +216,16 @@ linux("prune keeps the other lines byte for byte and ends a torn tail", () => {
   expect(readFileSync(h.events, "utf8")).toBe(`${spaced}\n${long}\n{"ts":"2026-12-12T0\n`);
 });
 
+test("append without flock on PATH throws and leaves no lock file", () => {
+  const h = home();
+  const sampler = join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts");
+  const script = `import { append } from ${JSON.stringify(sampler)}; append(${JSON.stringify(h.events)}, { ts: ${JSON.stringify(T0)} });`;
+  const r = Bun.spawnSync([process.execPath, "-e", script], { env: { HOME: h.dir, PATH: join(h.dir, "no-bin") }, stderr: "pipe" });
+  expect(r.success).toBe(false);
+  expect(r.stderr.toString()).toContain("flock not found");
+  expect(existsSync(`${h.events}.lock`)).toBe(false);
+});
+
 linux("append and prune wait for another process that holds the ledger lock", async () => {
   const h = home();
   mkdirSync(join(h.dir, ".himmel"), { recursive: true });

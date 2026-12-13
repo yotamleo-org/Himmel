@@ -153,10 +153,12 @@ function sendTelegram(argv: string[]) {
 
 function withLock(path: string, fn: () => void) {
   if (mkdirSync(dirname(path), { recursive: true, mode: 0o700 })) chmodSync(dirname(path), 0o700);
+  const flock = Bun.which("flock");
+  if (!flock) throw new Error(`cannot lock ${path}.lock: flock not found on PATH`);
   const lockFd = openSync(`${path}.lock`, "a", 0o600);
   try {
     fchmodSync(lockFd, 0o600);
-    const r = Bun.spawnSync(["flock", "-x", "-w", String(LOCK_WAIT_S), "3"], { stdio: ["ignore", "ignore", "inherit", lockFd] });
+    const r = Bun.spawnSync([flock,"-x", "-w", String(LOCK_WAIT_S), "3"], { stdio: ["ignore", "ignore", "inherit", lockFd] });
     if (!r.success) throw new Error(`cannot lock ${path}.lock: flock exit ${r.exitCode}`);
     fn();
   } finally {
