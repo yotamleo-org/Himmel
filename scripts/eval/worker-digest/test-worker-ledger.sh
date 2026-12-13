@@ -498,6 +498,8 @@ check "the replay repairs the marker with no duplicate row anywhere" '[ "$(jq -s
 
 D="$TMP/rf4"; setup_refresh "$D"; : >"$D/e.jsonl"; cp "$D/f.jsonl" "$D/f.before"
 rf "$D" >"$D/out" 2>&1
+rcr=0; rf "$D" >/dev/null 2>&1 || rcr=$?
+check "a refused refresh is a failed session, exit 1" '[ "$rcr" = 1 ] && grep -q "failed=1" "$D/out" && jq -e ".attempt.state == \"failed\"" "$D/s/backfill.status" >/dev/null'
 check "no original ok eval row: refused, never stamped with the refresh time" 'grep -q "refused=1" "$D/out" && grep -q "no original ok eval row" "$D/out" && [ ! -s "$D/e.jsonl" ] && cmp -s "$D/f.jsonl" "$D/f.before"'
 D="$TMP/rf5"; setup_refresh "$D"; printf '{not json\n' >>"$D/p/-home-x-himmel/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"; cp "$D/e.jsonl" "$D/e.before"
 rf "$D" >"$D/out" 2>&1
@@ -684,7 +686,7 @@ ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest
 check "300 sessions are all recorded and the eval ledger is never rescanned per session" 'grep -q "^rc=0 scans=[01] marks=300 " "$D/out" && [ "$(lines "$D/e.jsonl")" = 300 ]'
 check "the run finishes inside a one-minute budget" 'awk -F"seconds=" "/seconds=/{exit !(\$2 < 60)}" "$D/out"'
 D="$TMP/vol2"; mkdir -p "$D"
-${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 1 0.3 >"$D/out1" 2>&1 || bad "a budgeted backfill exits 0: $(head -c 300 "$D/out1")"
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 1 0.3 >"$D/out1" 2>&1 || bad "the budgeted backfill fixture runs: $(head -c 300 "$D/out1")"
 check "a spent budget defers the rest and exits 3, never a complete success" 'grep -q "^rc=3 " "$D/out1" && grep -q "deferred=[1-9]" "$D/out1" && ! grep -q "marks=20 " "$D/out1" && jq -e ".attempt.state == \"partial\" and .attempt.deferred > 0 and .last_success_ts == null and .latest_event_ts == null" "$D/s/backfill.status" >/dev/null'
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 >"$D/out2" 2>&1 || bad "the resumed backfill exits 0: $(head -c 300 "$D/out2")"
 check "the next run resumes from the markers and finishes the rest without a duplicate row" 'grep -q "^rc=0 .*marks=20 " "$D/out2" && [ "$(lines "$D/e.jsonl")" = 20 ]'
@@ -742,10 +744,24 @@ check "a failed run keeps both earlier watermarks and reports settled and failed
 mkdir -p "$d/stub"; rm -f "$d/stub/bun"; ln -s "$FD/bin/hang" "$d/stub/bun"
 fargs "$d"
 . "$HERE/../../lib/timeout-bin.sh"
-env PATH="$d/stub:$PATH" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
-check "a killed run stays running and keeps the watermarks" '[ "$rc" = 124 ] && jq -e ".attempt.state == \"running\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+if [ -z "${_TIMEOUT_BIN:-}" ]; then echo "  skip a killed run: no timeout binary on this host"; else
+  env PATH="$d/stub:$PATH" "$_TIMEOUT_BIN" 3 "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
+  check "a killed run stays running and keeps the watermarks" '[ "$rc" = 124 ] && jq -e ".attempt.state == \"running\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+fi
 fbf "$d" real >"$d/out" 2>&1 || bad "the retry exits 0: $(head -c 300 "$d/out")"
 check "the retry settles both and moves the watermarks forward" 'jq -e ".attempt.state == \"ok\" and .attempt.settled == 2 and .last_success_ts > \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
+
+jline 2026-10-09T12:00:00.000Z "$TMP/w" "$F1" >>"$d/p/proj/$F1.jsonl"
+fbf "$d" real >"$d/out" 2>&1 || bad "the run over a resumed session exits 0: $(head -c 300 "$d/out")"
+check "entries added after a session was digested never move the event watermark" 'jq -e ".attempt.state == \"ok\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
+if ! command -v flock >/dev/null 2>&1; then echo "  skip the status lock: no flock command on this host"; else
+  exec 8>"$st.lock"; flock -x 8
+  fargs "$d"; "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1 8>&- & bfpid=$!
+  sleep 2
+  check "a status publication waits for the writer that holds the lock" 'kill -0 "$bfpid" 2>/dev/null'
+  flock -u 8; exec 8>&-
+  wait "$bfpid" || bad "the blocked run finishes once the lock is free: $(head -c 300 "$d/out")"
+fi
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

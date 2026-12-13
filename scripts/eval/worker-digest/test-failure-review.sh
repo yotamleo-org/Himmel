@@ -364,12 +364,15 @@ FAILURE_REVIEW_BACKFILL="$STUB/backfill-order" FAILURE_REVIEW_PREFLIGHT="$STUB/p
   HIMMEL_FAILURE_ROUTES_STATE="$C8o/state.json" timeout "$BOUND" bash "$CAD" run >"$C8o/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (order)"
 check "the digest runs before the review: a row the backfill writes is in that run's review" '[ "$rc" = 0 ] && grep -q "error/OrderProbe" "$C8o/out"/failure-review-*.md'
+. "$HERE/../../lib/timeout-bin.sh"
+if [ -z "${_TIMEOUT_BIN:-}" ]; then echo "  skip the -k 10 bound: no timeout binary on this host"; else
 printf '#!/usr/bin/env bash\ntrap "" TERM\nfor i in $(seq 1 25); do sleep 1; done\n' >"$STUB/backfill-deaf"; chmod +x "$STUB/backfill-deaf"
 C8k="$TMP/c8k"; mkdir -p "$C8k"
 FAILURE_REVIEW_DIGEST_BOUND=1 FAILURE_REVIEW_BACKFILL="$STUB/backfill-deaf" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8k/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
   HIMMEL_FAILURE_ROUTES_STATE="$C8k/state.json" timeout "$BOUND" bash "$CAD" run >"$C8k/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (digest ignores TERM)"
 check "a digest that ignores TERM is killed by the -k 10 bound (rc 137), and the review still runs" '[ "$rc" = 0 ] && grep -q "session digest failed (exit 137)" "$C8k/run.out" && ls "$C8k/out"/failure-review-*.md >/dev/null 2>&1'
+fi
 mkdir -p "$STUB/nodate"; REALDATE="$(command -v date)"
 printf '#!/usr/bin/env bash\ncase "$*" in *"7 days ago"*|*-v-7d*) exit 1;; esac\nexec %q "$@"\n' "$REALDATE" >"$STUB/nodate/date"; chmod +x "$STUB/nodate/date"
 : >"$BFLOG"; C8x="$TMP/c8x"; mkdir -p "$C8x"

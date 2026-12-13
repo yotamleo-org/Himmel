@@ -49,5 +49,7 @@ echo "digest alert: $alert"
 [ "$rc" -eq 1 ] || fail "the backfill exit code was $rc, not 1"
 grep -q 'failed=1' "$w/backfill.out" || fail "the backfill did not count the failed digest"
 [ "$alert" = open ] || fail "the cadence opened no digest alert"
+grep -q 'session digest failed (exit 1)' "$w/cadence.out" || fail "the cadence did not see the backfill exit 1"
+grep -q 'failed=1' "$w/cadence.out" || fail "the cadence backfill did not count the failed digest"
 echo "EVIDENCE-CLAIM holds"
 exit 0

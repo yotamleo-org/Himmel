@@ -61,8 +61,8 @@ digest that came back inconclusive: no bun, crash, timeout, bad JSON) and live=/
 is above zero, else 3 when the budget deferred any session, else 0. A failed digest never writes an ok marker, so
 the next run digests that session again. A partial digest is neither settled nor failed.
 <state-dir>/backfill.status (JSON, replaced atomically) holds attempt {ts, state running|ok|partial|failed,
-settled, live, deferred, failed} plus last_success_ts and latest_event_ts (newest journal entry of a settled
-session). Only an ok run moves those two; a run that dies leaves state "running". A run that cannot prove the PHI
+settled, live, deferred, failed} plus last_success_ts and latest_event_ts (newest journal entry a settled
+session's digest had read; the marker keeps it as covered_ts). Only an ok run moves those two; a run that dies leaves state "running". A run that cannot prove the PHI
 roots writes nothing, the status file included. The status file has no .json suffix because every *.json in
 the state dir is a session marker.
 
@@ -909,25 +909,27 @@ def backfill(a):
 def publish_status(state_dir, state, counts, covered=None):
     """Replace the backfill status file; the two watermarks move only when state is ok."""
     path = os.path.join(state_dir, STATUS_FILE)
-    try:
-        with open(path, encoding="utf-8") as fh:
-            prior = json.load(fh)
-    except (OSError, ValueError):
-        prior = None
-    prior = prior if isinstance(prior, dict) else {}
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    out = {"v": 1, "attempt": dict(counts, ts=now, state=state),
-           "last_success_ts": prior.get("last_success_ts"), "latest_event_ts": prior.get("latest_event_ts")}
-    if state == "ok":
-        out["last_success_ts"] = now
-        if covered is not None:
-            newest = datetime.fromtimestamp(covered, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            out["latest_event_ts"] = max(newest, str(out["latest_event_ts"] or ""))
     os.makedirs(state_dir, exist_ok=True)
-    tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, separators=(",", ":"))
-    os.replace(tmp, path)
+    with open(path + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                prior = json.load(fh)
+        except (OSError, ValueError):
+            prior = None
+        prior = prior if isinstance(prior, dict) else {}
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        out = {"v": 1, "attempt": dict(counts, ts=now, state=state),
+               "last_success_ts": prior.get("last_success_ts"), "latest_event_ts": prior.get("latest_event_ts")}
+        if state == "ok":
+            out["last_success_ts"] = now
+            if covered is not None:
+                newest = datetime.fromtimestamp(covered, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                out["latest_event_ts"] = max(newest, str(out["latest_event_ts"] or ""))
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, separators=(",", ":"))
+        os.replace(tmp, path)
 
 
 def _backfill(a):
@@ -942,11 +944,16 @@ def _backfill(a):
     deferred = failed = settled = 0
     covered = None
 
-    def settle(path):
+    def settle(digest):
         nonlocal settled, covered
         settled += 1
-        ts = journal_last_ts(path)
-        covered = ts if covered is None else max(covered, ts)
+        ts = digest.get("covered_ts")
+        if isinstance(ts, (int, float)):
+            covered = ts if covered is None else max(covered, ts)
+
+    def fresh_digest(path, sid):
+        upto = journal_last_ts(path)
+        return dict(run_digest(path, sid, a.denials_ledger), covered_ts=upto)
 
     publish_status(a.state_dir, "running", {"settled": 0, "live": 0, "deferred": 0, "failed": 0})
     for j in sorted(glob.glob(os.path.join(a.projects, "*", "*.jsonl"))):
@@ -997,27 +1004,27 @@ def _backfill(a):
                    "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                    "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
             try:
-                digest = run_digest(j, session, a.denials_ledger)
+                digest = fresh_digest(j, session)
                 word = refresh(digest, who, a.failures_ledger, a.eval_ledger, index)
             except ValueError as err:
                 failed += 1
                 print("refresh: %s skipped: %s" % (session, err), file=sys.stderr)
                 continue
             words[word] += 1
-            if digest.get("status") == "inconclusive":
+            if digest.get("status") == "inconclusive" or word == "refused":
                 failed += 1
-            elif word in ("refreshed", "unchanged"):
-                settle(j)
+            elif word != "inconclusive":
+                settle(digest if word == "refreshed" else saved)
             continue
         if done_ok and saved.get("lane") != "unknown" and not no_profile:
             done += 1
-            settle(j)
+            settle(saved)
             continue
         who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
         try:
-            digest = saved if done_ok else run_digest(j, session, a.denials_ledger)
+            digest = saved if done_ok else fresh_digest(j, session)
             f, e = record(digest, who, a.failures_ledger, a.eval_ledger)
         except ValueError as err:
             failed += 1
@@ -1026,12 +1033,12 @@ def _backfill(a):
         if done_ok:
             done += 1
             restamped += e
-            settle(j)
+            settle(saved)
             continue
         fa += f
         ea += e
         if digest["status"] == "ok":
-            settle(j)
+            settle(digest)
         elif digest["status"] == "inconclusive":
             failed += 1
             print("backfill: %s inconclusive" % session, file=sys.stderr)
