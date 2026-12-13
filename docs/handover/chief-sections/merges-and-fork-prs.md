@@ -6,7 +6,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 `READY <pr> <head> GREEN` → the chief verifies independently (all check-runs
 green at that exact head, zero unresolved review threads, attestation trailers
-in a non-merge commit) → `GO` → the worker merges and writes `WRAPPED`; the relay wraps it (claudex: the chief merges and sends the worker `MERGED #<n> → <sha>`) and the next wake shows `merged=<n> (#<pr>)`.
+in a non-merge commit) → `GO` → the worker merges and writes `WRAPPED`; the relay wraps it (non-native lane: the chief merges and sends the worker `MERGED #<n> → <sha>`) and the next wake shows `merged=<n> (#<pr>)`.
 
 <!-- mem:d21a0c8458ad -->
 A worker's `READY`, or a predecessor's note that a PR is clean, is not
