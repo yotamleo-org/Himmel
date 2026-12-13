@@ -241,5 +241,30 @@ SUITE_TIMEOUTS="2" verdict nameless-per-suite-cap 1 'bad SUITE_TIMEOUTS'
 rc=0
 bash "$GATE" > "$T/usage" 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then ok 'usage: exit 2'; else bad "usage: expected 2, got $rc"; fi
+CI="$ROOT/scripts/ci/knockout-ci.sh"
+ci_verdict() {
+    local name="$1" want="$2" reason="$3" rc=0; shift 3
+    TMPDIR="$R/tmp" bash "$CI" "$@" "$BASE..HEAD" > "$R/output" 2>&1 || rc=$?
+    if [ "$rc" -eq "$want" ] && grep -Fq -- "$reason" "$R/output"; then
+        ok "$name: exit $want ($reason)"
+    else
+        bad "$name: expected exit $want ($reason), got $rc: $(< "$R/output")"
+    fi
+}
+new_repo
+w value.txt fixed
+w test-value.sh 'exit 0 # value.txt is deliberately not tested'
+commit ci-vacuous
+ci_verdict ci-vacuous 1 all-green
+ci_verdict ci-vacuous-report 0 '::warning title=knockout gate::' --warn
+new_repo
+w test-only.sh 'exit 0'
+commit ci-test-only
+ci_verdict ci-test-only 0 not-applicable
+if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"' "$ROOT/.github/workflows/knockout-gate.yml"; then
+    ok 'ci-workflow: the pull_request job runs knockout-ci.sh'
+else
+    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh'
+fi
 printf '%s cases; %s failed\n' "$rows" "$fails"
 [ "$fails" -eq 0 ]

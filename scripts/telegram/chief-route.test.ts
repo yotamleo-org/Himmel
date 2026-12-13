@@ -246,6 +246,21 @@ function heartbeat(r: string, name = NAME, state = "waiting", age = 0) {
   return f;
 }
 
+test("a chief reply to a scope change with no Cost: and Split: lines is flagged by the pushback check", async () => {
+  const flagged = async (ask: string, answer: string) => {
+    const r = root(); heartbeat(r);
+    await routeToConsole(r, say(ask), { kind: "console", name: "", text: ask }, gate([]).reply);
+    const errs = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await routeReply(r, 1, answer, { kind: "chief-reply", dest: "chat:1" });
+      return errs.mock.calls.map(c => String(c[0])).filter(l => l.includes("scope pushback"));
+    } finally { errs.mockRestore(); }
+  };
+  expect(await flagged("Also add the retry flag.", "Doing it now.")).toEqual(["[chief-route] scope pushback: reply to a scope change lacks Cost: Split: line (Cost: what stops, slips, grows; Split: ship what is done, file the rest)"]);
+  expect(await flagged("Also add the retry flag.", "Cost: the sync job waits.\nSplit: file the flag.")).toEqual([]);
+  expect(await flagged("How is it going?", "Two of three merged.")).toEqual([]);
+});
+
 test("bare /chief routes the whole text to the sole fresh waiting or sampling console", async () => {
   for (const state of ["waiting", "sampling"]) {
     const r = root(); const f = heartbeat(r, NAME, state); const ran: string[] = [];

@@ -11,8 +11,9 @@ It exits 0 only when at least one suite then fails; baseline-red, all-green
 or zero selected suites exits 1, and usage errors exit 2. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
 overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
-or interrupt. Suite runtimes must be installed. CI wiring and PR check posting
-are not included yet.
+or interrupt. Suite runtimes must be installed. CI runs it on every PR through
+`knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
+a failed gate is a warning annotation, not a red check.
 
 ---
 

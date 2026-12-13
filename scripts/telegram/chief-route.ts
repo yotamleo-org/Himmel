@@ -347,6 +347,32 @@ export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SE
   } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
 };
 
+const SCOPE_LINT = join(import.meta.dir, "../lint/check-chief-scope-pushback.sh");
+const scopeAskPath = (root: string, chat: number) => join(root, "consoles", "scope-asks", `${chat}.txt`);
+
+async function noteScopeAsk(root: string, chat: number, text: string): Promise<void> {
+  try {
+    await mkdir(dirname(scopeAskPath(root, chat)), { recursive: true });
+    await appendFile(scopeAskPath(root, chat), `${text}\n`, { mode: 0o600 });
+  } catch (e) { console.error(`[chief-route] scope ask not recorded: ${e instanceof Error ? e.message : e}`); }
+}
+
+async function checkScopePushback(root: string, chat: number, reply: string, kind?: string, receiptOnly?: boolean): Promise<void> {
+  if (kind !== "chief-reply" || receiptOnly) return;
+  const ask = scopeAskPath(root, chat);
+  const answer = `${ask}.reply-${randomUUID()}`;
+  try {
+    if (!await stat(ask).then(s => s.isFile(), () => false)) return;
+    await atomicWrite(answer, reply);
+    const p = Bun.spawn([BASH_BIN, SCOPE_LINT, ask, answer], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, rc] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    if (rc === 1) console.error(`[chief-route] scope pushback: ${out.trim().replace(`${answer}: `, "")}`);
+    else if (rc !== 0) console.error(`[chief-route] scope pushback not checked (rc=${rc}): ${err.trim()}`);
+    await rm(ask, { force: true });
+  } catch (e) { console.error(`[chief-route] scope pushback not checked: ${e instanceof Error ? e.message : e}`); }
+  finally { await rm(answer, { force: true }).catch(() => {}); }
+}
+
 async function bridgeQuote(root: string, msg: { chat_id: number; reply_to_message_id?: number; reply_to_text?: string }): Promise<string | undefined> {
   if (!msg.reply_to_text || msg.reply_to_message_id == null) return undefined;
   return await sentRecord(root, msg.chat_id, msg.reply_to_message_id) ? msg.reply_to_text : undefined;
@@ -380,6 +406,7 @@ export async function routeToConsole(
     const sent = await t3Send(t3Thread, `[telegram from=${msg.from} chat=${msg.chat_id}${t3Tag}${bound.tag}] ${foldLine(text)}`);
     if (!sent.ok) { await say(`⚠️ T3 chief "${name}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`); return; }
     try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
+    await noteScopeAsk(root, msg.chat_id, text);
     await say(`→ T3 chief ${name}`, name);
     return;
   }
@@ -436,6 +463,7 @@ export async function routeToConsole(
   const delivered = await appendIfExists(file, `- ${hhmm()} [telegram from=${msg.from} chat=${msg.chat_id}${replyTag}${bound.tag}] ${foldLine(text)}`);
   if (!delivered) { await say(`⚠️ no chief "${name}" is listening (it has not armed its inbox) — nothing was sent.`); return; }
   try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
+  await noteScopeAsk(root, msg.chat_id, text);
   const busy = (await armedConsoles(root)).some(c => c.name === name && c.busy);
   await say(`→ chief ${name}${name !== addressed ? ` (${addressed} handed over)` : ""}${busy ? ` — queued, ${BUSY_NOTE}` : ""}`, name);
 }
@@ -3060,6 +3088,7 @@ async function readOwedPin(root: string, identity: string): Promise<number | nul
 
 export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
   const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
+  await checkScopePushback(root, chatId, text, kind, o.receiptOnly);
   const owed = Boolean(o.owedIdentity && o.consoleName);
   const queuedAt = (chat: number) => Promise.all([`${chat}\0${o.owedIdentity}`, ...(o.legacyIdentity !== undefined ? [`${chat}\0${o.consoleName}\0${o.legacyIdentity}`] : [])]
     .map((id) => stat(join(root, "consoles", "owed-requests", sha256(Buffer.from(id)) + ".json")).then(() => true, () => false))).then((found) => found.some(Boolean));
