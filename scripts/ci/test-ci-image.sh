@@ -181,7 +181,7 @@ for v in SHFMT UV JQ; do
     ok "Dockerfile checks ${v}_SHA256 with sha256sum -c"
   else bad "Dockerfile does not check ${v}_SHA256 with sha256sum -c"; fi
 done
-if grep -Eq 'tar -x[a-z]*f /tmp/uv\.tgz.*--no-same-owner|--no-same-owner.*tar -x[a-z]*f /tmp/uv\.tgz' <<< "$df_text"; then
+if grep -Eq 'tar -x[a-z]*f [^ ]*/uv\.tgz.*--no-same-owner|--no-same-owner.*tar -x[a-z]*f [^ ]*/uv\.tgz' <<< "$df_text"; then
   ok "Dockerfile untars uv with --no-same-owner"
 else bad "Dockerfile untars uv keeping the archive owner (no --no-same-owner)"; fi
 smoke="$(grep -oE 'for t in [^;]+' "$WORKFLOW" 2>/dev/null)"
