@@ -71,6 +71,8 @@ if (args.includes('--help')) {
   if (mode === 'missing') ids = ids.filter((i) => i !== 'codex_creative');
   if (mode === 'sticky') ids = ['codex_design', 'codex_creative'];
   if (mode === 'fallback' && !ids.includes('codex_creative')) ids.push('codex_creative_relay');
+  const late = mode === 'late' && !ids.includes('codex_creative');
+  const bornAt = Date.now();
   if (mode === 'duplicate') ids = [...ids, 'codex_design'];
   if (mode === 'relay') ids = [...ids, 'codex_design_relay'];
   const providers = ['codex', ...ids].map((id) => ({
@@ -88,6 +90,9 @@ if (args.includes('--help')) {
         if (!(auth === 'Bearer mcp' && (!revoked || mode === 'norevoke')) && !(mode === 'ownerok' && auth === 'Bearer owner')) return send(401, {});
         if (mode === 'malformed') return send(200, 'not json');
         if (mode === 'toolerror') return send(200, { isError: true, content: [] });
+        if (late && Date.now() - bornAt > 1000 && !providers.some((p) => p.providerInstanceId === 'codex_creative')) {
+          providers.push({ providerInstanceId: 'codex_creative', driverKind: 'codex', constraints: [], canRunChildTask: false, models: [] });
+        }
         const data = { providers, inheritedProviderInstanceId: mode === 'inherited' ? 'codex_design' : null };
         return send(200, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
       }
@@ -152,6 +157,7 @@ assert_clean positive
 
 probe missing;     check "missing instance" 1 "FAIL MISSING_INSTANCE"
 probe sticky;      check "instance surviving removal on restart" 1 "FAIL CONTROL_PASSED"
+probe late;        check "late registration after removal" 1 "FAIL CONTROL_PASSED"
 probe fallback;    check "fallback after removal" 1 "FAIL SUBSTITUTION"
 probe duplicate;   check "duplicate instance" 1 "FAIL DUPLICATE_INSTANCE"
 probe relay;       check "relay substitution" 1 "FAIL SUBSTITUTION"
@@ -176,6 +182,8 @@ probe ok --head 0000000000;             check "unknown head" 1 "FAIL BAD_HEAD"
 probe ok --dist-sha256 "";              check "empty build digest" 2 "needs a value"
 OUT="$(node "$PROBE" --required --head abcdef0 --inner x 2>&1)"; RC=$?
 check "--inner takes no other flag" 2 "takes no other flag"
+OUT="$(node "$PROBE" --receipt --required 2>&1)"; RC=$?
+check "a flag is never a value" 2 "needs a value"
 probe ok --required --head abcdef0;     check "--required refuses fixture flags" 2 "refused with --required"
 
 OUT="$(node "$PROBE" --required 2>&1)"; RC=$?
@@ -212,7 +220,12 @@ ln -s "$ROOT/receipt.json" "$ROOT/repo/scripts/t3/antigravity-profiles.json"
 git -C "$ROOT/repo" add -A
 git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qm link --no-verify
 probe ok; check "linked registry" 1 "FAIL BAD_HEAD"
-git -C "$ROOT/repo" reset -q --hard HEAD~3
+rm "$ROOT/repo/scripts/t3/antigravity-profiles.json"
+ln -s "$ROOT/nowhere" "$ROOT/repo/scripts/t3/antigravity-profiles.json"
+git -C "$ROOT/repo" add -A
+git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qm dangling --no-verify
+probe ok; check "dangling registry link" 1 "t3-registration: FAIL"
+git -C "$ROOT/repo" reset -q --hard HEAD~4
 assert_clean refusals
 
 interrupt() {

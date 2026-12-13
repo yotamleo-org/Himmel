@@ -22,6 +22,7 @@ const IDS = PROFILES.map((p) => `codex_${p}`);
 const MARK = 'T3REG ';
 const MCP_MS = 5000;
 const CLI_MS = 20000;
+const SETTLE_MS = 1500;
 
 class Stop extends Error {
   constructor(verdict, category, detail = '') {
@@ -73,7 +74,7 @@ function parseArgs(argv) {
     const name = argv[i].replace(/^--/, '');
     if (!argv[i].startsWith('--') || !flags.includes(name)) usage(`unknown argument ${argv[i]}`);
     if (name === 'required' || name === 'help') out[name] = true;
-    else if (!argv[i + 1]) usage(`${argv[i]} needs a value`);
+    else if (!argv[i + 1] || argv[i + 1].startsWith('--')) usage(`${argv[i]} needs a value`);
     else out[name] = argv[++i];
   }
   if (out.inner && Object.keys(out).length !== 1) usage('--inner takes no other flag');
@@ -126,7 +127,7 @@ function stageDist(args, found, scratch) {
 
 function git(repo, argv, options = {}) {
   const env = { ...process.env };
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key];
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']) delete env[key];
   return spawnSync('git', ['-C', repo, ...argv], { env, maxBuffer: 1 << 29, timeout: CLI_MS, ...options });
 }
 
@@ -152,7 +153,7 @@ function repoJson(repo, file) {
 function stageAssets(repo, assetsHome, scratch) {
   const home = mkdir(path.join(scratch, 'home'));
   const registryFile = path.join(repo, 'scripts/t3/antigravity-profiles.json');
-  if (!fs.existsSync(registryFile)) return { sha256: sha256(''), pins: 0, plugins: 0 };
+  if (!fs.lstatSync(registryFile, { throwIfNoEntry: false })) return { sha256: sha256(''), pins: 0, plugins: 0 };
   const registry = repoJson(repo, 'scripts/t3/antigravity-profiles.json');
   const catalog = repoJson(repo, 'scripts/lanes/plugin-profiles.json');
   const digest = createHash('sha256');
@@ -431,8 +432,8 @@ async function stopServer(server) {
   if (await portOpen(server.port)) fail('CLEANUP', `port ${server.port} is still open after the server was killed`);
 }
 
-async function http(url, { json, form, bearer } = {}) {
-  const headers = {};
+async function http(url, { json, form, bearer, accept } = {}) {
+  const headers = accept ? { accept } : {};
   let body;
   if (json) { headers['content-type'] = 'application/json'; body = JSON.stringify(json); }
   if (form) { headers['content-type'] = 'application/x-www-form-urlencoded'; body = new URLSearchParams(form).toString(); }
@@ -516,6 +517,7 @@ function decodeCapabilities(result) {
 async function requireDenied(server, token, category, detail) {
   const reply = await http(`${server.origin}/mcp`, {
     bearer: token,
+    accept: 'application/json, text/event-stream',
     json: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't3-registration', version: '1' } } },
   });
   if (reply.status >= 200 && reply.status < 300) fail(category, detail);
@@ -554,6 +556,10 @@ async function session(ctx, { first, want }) {
     let data = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
     while (!want.every((id) => data.providers.some((p) => p.providerInstanceId === id)) && Date.now() < until && !aborted) {
       await sleep(250);
+      data = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
+    }
+    if (!first) {
+      await sleep(SETTLE_MS);
       data = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
     }
     mark('capabilities_ms');
