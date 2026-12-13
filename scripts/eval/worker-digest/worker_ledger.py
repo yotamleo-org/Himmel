@@ -507,7 +507,6 @@ def record_lane(who):
 
 
 def cgroup_oom_ms(ticket):
-    """Epoch milliseconds of the ticket's cgroup-oom events in the cgroup-events ledger."""
     if not ticket:
         return []
     path = os.environ.get(CGROUP_EVENTS_ENV) or os.path.expanduser("~/.himmel/cgroup-events.jsonl")
