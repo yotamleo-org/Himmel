@@ -142,24 +142,27 @@ function save(dir, l, now) {
   writeDurable(join(dir, 'initialized'), `${l.seq}\n`);
 }
 
-function locked(dir, now, fn) {
+function exclusive(dir, fn) {
   checkPrivate(dir, true);
   const lock = join(dir, 'lock');
   try { acquireDirLock(lock, { waitMs: 5000, crashAfterS: 60 }); } catch { refuse('accounting is locked'); }
-  try {
-    const l = load(dir, now);
-    const result = fn(l);
-    save(dir, l, now);
-    return result;
-  } finally { releaseDirLock(lock); }
+  try { return fn(); } finally { releaseDirLock(lock); }
 }
+
+const locked = (dir, now, fn) => exclusive(dir, () => {
+  const l = load(dir, now);
+  const result = fn(l);
+  save(dir, l, now);
+  return result;
+});
 
 export function init(dir, now = Date.now()) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  checkPrivate(dir, true);
-  if (existsSync(join(dir, 'ledger.json')) || existsSync(join(dir, 'initialized'))) refuse('accounting already exists');
-  writeDurable(join(dir, 'ledger.json'), `${JSON.stringify({ version: 1, seq: 0, updated_at: now, discrepancy: false, runs: {} })}\n`);
-  writeDurable(join(dir, 'initialized'), '0\n');
+  exclusive(dir, () => {
+    if (existsSync(join(dir, 'ledger.json')) || existsSync(join(dir, 'initialized'))) refuse('accounting already exists');
+    writeDurable(join(dir, 'ledger.json'), `${JSON.stringify({ version: 1, seq: 0, updated_at: now, discrepancy: false, runs: {} })}\n`);
+    writeDurable(join(dir, 'initialized'), '0\n');
+  });
 }
 
 const unsettled = (line) => Object.values(line.claims).some((c) => c.status !== 'settled');
@@ -306,7 +309,7 @@ export function openProbe(env, { provider, model, upstream, key }) {
 function checkRequest(body, { provider, model }) {
   if (!isObject(body)) refuse('request is not a JSON object');
   const extra = Object.keys(body).find((k) => !BODY_KEYS.has(k));
-  if (extra) refuse(`unsupported request field ${extra.slice(0, 40)}`);
+  if (extra !== undefined) refuse(`unsupported request field ${extra.slice(0, 40)}`);
   if (body.model !== model) refuse('request model is not the pinned model');
   const cap = LINES[provider].maxOutput;
   if (!Number.isInteger(body.max_tokens) || body.max_tokens < 1 || body.max_tokens > cap) refuse(`max_tokens must be 1..${cap}`);

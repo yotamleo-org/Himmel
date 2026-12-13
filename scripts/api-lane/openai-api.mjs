@@ -251,7 +251,7 @@ async function main() {
     }
     if (probe) unknown(status < 400 ? 'redirect' : 'http', status);
     else warnSettle(creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
-    if (status === 401 || status === 403 && probe || code === 'invalid_api_key') {
+    if (status === 401 || code === 'invalid_api_key') {
       creditState('key-rejected', {}, ledgerEnv);
       process.stderr.write(`openai-api: account ${letter} rejected the key\n`);
       return 6;

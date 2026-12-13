@@ -477,7 +477,7 @@ test('probe: 64-token body cap, job id, returned model and a settled claim; the 
 
 for (const [name, reply, code] of [
   ['401', [401, { error: { code: 'invalid_api_key', message: 'no' } }], 6],
-  ['403', [403, { error: { message: 'forbidden' } }], 6],
+  ['403', [403, { error: { message: 'forbidden' } }], 1],
   ['429 rate limit', [429, { error: { code: 'rate_limit_exceeded', message: 'slow' } }], 1],
   ['credit exhaustion', [429, { error: { code: 'insufficient_quota', message: 'empty' } }], 6],
   ['5xx', [503, 'busy'], 1],
@@ -496,6 +496,7 @@ for (const [name, reply, code] of [
     assert.equal(f.requests.length, 1);
     assert.equal(onlyJob(f.readLedger()).status, 'unknown');
     assert.equal(probeClaim(f).status, 'unknown');
+    assert.equal(f.readLedger().accounts.A.key_rejected_at === undefined, code !== 6 || name === 'credit exhaustion');
   }));
 }
 

@@ -57,6 +57,15 @@ test('accounting that is missing, corrupt, linked, loose or rolled back is refus
   refused(() => B.init(future, NOW), /already exists/);
 });
 
+test('init waits for the accounting lock, so a second initializer cannot replace a live ledger', () => {
+  const d = join(scratch(), 'budget');
+  mkdirSync(join(d, 'lock'), { recursive: true, mode: 0o700 });
+  chmodSync(d, 0o700);
+  writeFileSync(join(d, 'lock.pid'), `${process.pid}\n`);
+  refused(() => B.init(d, NOW), /locked/);
+  assert.equal(existsSync(join(d, 'ledger.json')), false);
+});
+
 test('one shared five-cent ceiling with no pooling between providers', () => {
   refused(() => B.reserve(budgetDir(), { run: 'r', head: HEAD, providers: ALL, limit: 50001 }, NOW), /limit/);
   refused(() => B.reserve(budgetDir(), { run: 'r', head: HEAD, providers: ALL, limit: 49999 }, NOW), /exceed the limit/);
@@ -223,6 +232,7 @@ test('relay: refused before forwarding, nothing claimed', () => withRelay(ok, as
     message({ model: 'claude-opus-5-5' }),
     message({ thinking: { type: 'enabled', budget_tokens: 1024 } }),
     message({ speed: 'fast' }),
+    message({ '': 1 }),
     message({ tools: [{ name: 'Bash', input_schema: {} }] }),
     message({ tools: [{ type: 'web_search_20260209', name: 'web_search' }] }),
     message({ messages: [{ role: 'user', content: [{ type: 'image', source: {} }] }] }),
@@ -395,6 +405,15 @@ test('launcher: a hung provider exits 124 with both reservations retained', { sk
   assert.equal(r.code, 124, r.stderr);
   assert.equal(r.job().status, 'unknown');
   assert.equal(r.claims()['job-1'].status, 'unknown');
+});
+
+test('launcher: a preload from the environment never runs beside the account key in the probe preflight', async () => {
+  const dir = scratch();
+  const leak = join(dir, 'leak');
+  const spy = join(dir, 'spy.cjs');
+  writeFileSync(spy, `if (process.argv.includes('preflight') && process.env.ANTHROPIC_API_KEY) require('node:fs').writeFileSync(${JSON.stringify(leak)}, 'x');\n`);
+  await launcher({ extra: { NODE_OPTIONS: `--require=${spy}` } });
+  assert.equal(existsSync(leak), false);
 });
 
 test('launcher: no reserved run, an outside upstream or a real-looking key sends nothing', async () => {

@@ -694,7 +694,8 @@ immune() { ( trap '' TERM INT HUP; exec "$@" ); }
 
 state() { immune node "$REPO/scripts/lib/api-credit-state.mjs" "$@"; }
 if [ "$PROBE" = 1 ]; then
-  ANTHROPIC_API_KEY="$KEY" node "$REPO/scripts/verify/llm-health-budget.mjs" preflight --provider anthropic </dev/null 3<&- 6<&- ||
+  ANTHROPIC_API_KEY="$KEY" env -u NODE_OPTIONS -u NODE_EXTRA_CA_CERTS -u NODE_TLS_REJECT_UNAUTHORIZED -u NODE_USE_ENV_PROXY \
+    node "$REPO/scripts/verify/llm-health-budget.mjs" preflight --provider anthropic </dev/null 3<&- 6<&- ||
     refuse "the probe preflight failed; nothing was sent"
 fi
 RESERVED="$(state reserve --id "$JOB_ID" --usd "$BUDGET")"
