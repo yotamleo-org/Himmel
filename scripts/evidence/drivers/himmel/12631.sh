@@ -59,7 +59,7 @@ bash "$batch" flush 2>&1; rc=$?
 echo "5. holder killed, t3-batch.sh flush -> exit $rc"
 [ "$rc" -eq 0 ] || fail 'the killed holder kept the lock'
 
-bash -c '. "$1" || exit 99; queue_locked || exit 97; : > "$2"; sleep 2; : > "$3"; queue_unlock' _ "$batch" "$w/qheld" "$w/releasing" &
+BATCH="$batch" QHELD="$w/qheld" RELEASING="$w/releasing" bash -c '. "$BATCH" || exit 99; queue_locked || exit 97; : > "$QHELD"; sleep 2; : > "$RELEASING"; queue_unlock' _ &
 holder=$!
 wait_for "$w/qheld" || fail 'the queue lock was never taken'
 bash "$batch" enqueue --repo "$w/repo" --pr 2 --head "$head" --force 2>&1; rc=$?
