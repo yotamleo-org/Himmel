@@ -71,6 +71,7 @@ test('a rejected settlement writes no receipt, and a failed receipt never relabe
   chmodSync(shared.d, 0o755);
   assert.equal(shared.probe.settle('job-1', 1), false);
   assert.equal(existsSync(join(shared.d, 'receipts.jsonl')), false);
+  assert.equal(shared.claimStatus(), 'sent');
   assert.match(printed, /"status":"unknown"/);
   printed = '';
   const blocked = sent();
