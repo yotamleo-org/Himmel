@@ -54,9 +54,9 @@ g_item2() {
     local u caller=himmel-vm-caller2 cg pid adjs="" rc before peak
     g_units "$V_REAL" arm --enforce || { bad "arm --enforce"; return; }
     before="$(g_rows scoped)"
-    systemd-run --user --quiet --scope --unit="$caller" -- bash "$R/scripts/cr/impacted-suites.sh" --fast-local "$(git rev-parse origin/main)..$(git rev-parse HEAD)" >"$W/fast-local.log" 2>&1 &
+    systemd-run --user --quiet --scope --unit="$caller" -- bash "$R/scripts/ci/run-shell-tests.sh" scripts/lib >"$W/suites.log" 2>&1 &
     local run=$!
-    u="$(g_wait_unit "$run")" || { bad "no suite unit appeared"; wait "$run"; tail -n 20 "$W/fast-local.log"; return; }
+    u="$(g_wait_unit "$run")" || { bad "no suite unit appeared"; wait "$run"; tail -n 20 "$W/suites.log"; return; }
     cg="$(g_prop "$u" ControlGroup)"
     match "item2 cgroup names a suite scope" '*/himmel-batch-suite-*.scope' "$cg"
     sleep 2
@@ -68,8 +68,8 @@ g_item2() {
     chk "item2 MemoryMax" 8589934592 "$(g_prop "$u" MemoryMax)"
     wait "$run"
     rc=$?
-    note "item2 fast-local rc=$rc"
-    tail -n 15 "$W/fast-local.log"
+    note "item2 run-shell-tests.sh scripts/lib rc=$rc"
+    tail -n 25 "$W/suites.log"
     peak="$(jq -s '[.[] | select(.cause == "scoped") | .peak_bytes // 0] | max' "$LEDGER" 2>/dev/null)"
     if [ "$(g_rows scoped)" -gt "$before" ] && [ "${peak:-0}" -gt 0 ]; then ok "item2 scoped row with peak_bytes"; else bad "item2 no scoped row with a peak"; fi
     note "item2 P=$peak bytes; slot rule 6*P=$((${peak:-0} * 6)) against 12884901888"
@@ -129,7 +129,8 @@ g_item4() {
     if [ "$rc" -ne 0 ]; then ok "item4 the run past the cap fails (rc=$rc)"; else bad "item4 the run past the cap passed"; fi
     chk "item4 one cgroup-oom row" "$((before + 1))" "$(g_rows cgroup-oom)"
     pid="$(cat "$W/sleeper" 2>/dev/null)"
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then ok "item4 the whole group died"; else bad "item4 sibling $pid survived"; fi
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then ok "item4 the whole group died"; else bad "item4 sibling $pid survived: $(cat "/proc/$pid/status" "/proc/$pid/cgroup" 2>/dev/null | grep -E '^(Name|State|0::)' | tr '\n' ' ')"; fi
     tail -n 2 "$LEDGER"
     g_units "$V_VM" disarm || bad "disarm"
     if [ -z "$(swapon --noheadings)" ]; then
