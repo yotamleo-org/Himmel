@@ -136,6 +136,7 @@ check "--system does not run when the dirty flag cannot be written" test "$(coun
 world
 inlib 't2_poweroff() { return 1; }; t2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1
 check "a refused power-off keeps the record that T2 booted the VM" test -e "$W/verify/t2/himmel-ar-1.booted"
+check "a refused power-off still forgets the join, so a later lease is honoured" test ! -e "$W/verify/t2/himmel-ar-1.joined"
 
 world
 inlib 'lease() { [ "$1" != drop ]; }; t2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1
@@ -148,6 +149,8 @@ git -C "$W/r" add -f .env
 git -C "$W/r" -c user.email=t@t -c user.name=t commit -qm s
 inlib '! t2_base_clean "$W/r" HEAD' 2>/dev/null
 check "a base that tracks a secret file is never sent" test $? -eq 0
+inlib '! t2_base_clean "$W/r" no-such-ref' >/dev/null 2>&1
+check "an unreadable base is never sent" test $? -eq 0
 
 world
 : >"$W/stuck"

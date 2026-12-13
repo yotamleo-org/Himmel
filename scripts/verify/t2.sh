@@ -164,7 +164,7 @@ t2_release() {
             t2_poweroff || { off=0; say "could not power off $VM: it is still running"; }
         fi
         [ "$off" -eq 0 ] || rm -f "$T2_STATE/$VM.booted"
-        [ "$off$dropped" != 11 ] || rm -f "$T2_STATE/$VM.joined"
+        [ "$dropped" -eq 0 ] || rm -f "$T2_STATE/$VM.joined"
     fi
     t2_unjoin
 }
@@ -209,10 +209,13 @@ t2_diff_lists() {
 }
 
 t2_base_clean() {
-    local p
-    while IFS= read -r -d '' p; do
-        ! secret_path "$p" || { say "refusing to send $2: it tracks $p"; return 1; }
-    done < <(git -C "$1" ls-tree -r -z --name-only "$2")
+    git -C "$1" ls-tree -r -z --name-only "$2" | {
+        local p bad=0
+        while IFS= read -r -d '' p; do
+            ! secret_path "$p" || { say "refusing to send a base that tracks $p"; bad=1; }
+        done
+        [ "$bad" -eq 0 ]
+    }
 }
 
 t2_stage_base() {
