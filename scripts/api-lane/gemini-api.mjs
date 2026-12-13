@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
 import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
+import { BudgetRefusal, LINES, openProbe } from '../verify/llm-health-budget.mjs';
 
 const require = createRequire(import.meta.url);
 const { phiListPaths } = require('../guardrails/phi-list-paths.cjs');
@@ -692,6 +693,10 @@ async function main() {
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
+  const probing = env.HIMMEL_API_KIND === 'probe';
+  if (probing && (o.effort || o.sysFile || o.format !== 'json')) refuse('a probe takes --output-format json and no --effort or --append-system-prompt-file');
+  if (probing && o.budgetMicro > BigInt(LINES.gemini.alloc)) refuse(`a probe budget is at most ${microText(BigInt(LINES.gemini.alloc))}`);
+  const probe = probing ? openProbe(env, { provider: 'gemini', model: o.model, upstream: env.HIMMEL_GEMINI_BASE_URL, key }) : null;
   const inputUpper = BigInt(bytes + 256);
   const budgetNano = o.budgetMicro * 1000n;
   const outputFor = (inputTokens) => {
@@ -703,7 +708,8 @@ async function main() {
     const resumable = outputFor(2n * inputUpper + REQUEST_OUT_CAP);
     maxOut = resumable > REQUEST_OUT_CAP ? resumable : REQUEST_OUT_CAP;
   }
-  if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
+  const outCap = BigInt(probe ? LINES.gemini.maxOutput : MAX_OUT_CAP);
+  if (maxOut > outCap) maxOut = outCap;
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
   reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
@@ -711,6 +717,19 @@ async function main() {
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Number(maxOut) } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (o.effort) body.generationConfig.thinkingConfig = { thinkingLevel: o.effort };
+
+  if (probe) {
+    try { probe.claim(jobId, Buffer.byteLength(JSON.stringify(body)), body.generationConfig.maxOutputTokens); } catch (e) {
+      warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
+      throw e;
+    }
+  }
+  const unknown = (error, status = null) => {
+    const note = unknownNote('gemini-api', jobId, ledgerEnv);
+    probe?.settle(jobId, null, { error, http_status: status });
+    return note;
+  };
+  const callS = probe ? Math.min(timeoutS, 30) : timeoutS;
 
   const total = { prompt: 0, cached: 0, answer: 0, thinking: 0 };
   let nanoCost = 0n;
@@ -722,7 +741,7 @@ async function main() {
 
   const ctl = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutS * 1000);
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, callS * 1000);
   try {
     for (let request = 1; ; request++) {
       let status, text;
@@ -730,9 +749,9 @@ async function main() {
         ({ status, text } = await post(`${apiBase}/models/${o.model}:generateContent`,
           { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, JSON.stringify(body), ctl.signal));
       } catch (e) {
-        const note = unknownNote('gemini-api', jobId, ledgerEnv);
+        const note = unknown(timedOut ? 'timeout' : e?.code === 'REDIRECT' ? 'redirect' : 'connection');
         if (timedOut) {
-          process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; ${note}\n`);
+          process.stderr.write(`gemini-api: call timed out after ${callS}s; ${note}\n`);
           return 124;
         }
         process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.code || e?.name || 'network error', key)}); ${note}\n`);
@@ -744,11 +763,11 @@ async function main() {
 
       if (status < 200 || status >= 300) {
         if (status >= 500) {
-          const note = unknownNote('gemini-api', jobId, ledgerEnv);
+          const note = unknown('http', status);
           process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
           return 1;
         }
-        const settled = settleSpent();
+        const settled = probe ? (unknown('http', status), true) : settleSpent();
         if (keyRejected(status, data)) {
           const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
           process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
@@ -760,7 +779,7 @@ async function main() {
 
       const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
       if (!t) {
-        const note = unknownNote('gemini-api', jobId, ledgerEnv);
+        const note = unknown('missing usage', status);
         process.stderr.write(`gemini-api: the response carried no usable usage; ${note}\n`);
         return 1;
       }
@@ -768,6 +787,16 @@ async function main() {
       nanoCost += BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
       result += textOf(data);
       reason = data.candidates?.[0]?.finishReason;
+      if (probe) {
+        const fault = reason !== 'STOP' ? `finish reason ${oneLine(reason ?? 'unknown', key)}`
+          : data.modelVersion !== o.model ? 'wrong model' : typeof data.responseId !== 'string' || !data.responseId ? 'no response id'
+            : t.prompt < 1 || t.answer < 1 ? 'missing usage' : t.answer + t.thinking > LINES.gemini.maxOutput ? 'output over the cap' : '';
+        if (fault) {
+          const note = unknown(fault, status);
+          process.stderr.write(`gemini-api: probe refused the response (${fault}); ${note}\n`);
+          return 1;
+        }
+      }
       if (reason !== 'CONTINUATION') break;
 
       const token = data.candidates[0].continuationToken;
@@ -784,6 +813,14 @@ async function main() {
 
   const settled = settleSpent();
   creditState('key-ok', {}, ledgerEnv);
+  if (probe) {
+    const recorded = probe.settle(jobId, settled ? Number(costMicro()) : null, { http_status: 200, response_id: data.responseId,
+      request_id: data.responseId, returned_model: data.modelVersion, input_tokens: total.prompt, output_tokens: total.answer + total.thinking });
+    if (!recorded || !settled) {
+      process.stderr.write('gemini-api: probe settlement failed; the result is refused\n');
+      return 1;
+    }
+  }
 
   const ok = reason === 'STOP';
   if (o.format === 'json') {
@@ -791,7 +828,7 @@ async function main() {
       type: 'result', subtype: ok ? 'success' : 'error_incomplete', is_error: !ok, result, model: data.modelVersion ?? o.model,
       total_cost_usd: Number(microText(costMicro())),
       usage: { input_tokens: total.prompt, cached_input_tokens: total.cached, output_tokens: total.answer, reasoning_tokens: total.thinking },
-      response_id: data.responseId ?? null, account: letter,
+      response_id: data.responseId ?? null, account: letter, ...(probe ? { job_id: jobId } : {}),
     })}\n`);
   } else if (result) await out(process.stdout, result.endsWith('\n') ? result : `${result}\n`);
   if (!settled) {
@@ -809,7 +846,7 @@ async function main() {
 const isEntry = () => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { return false; } };
 if (process.argv[1] && isEntry()) {
   main().then(finish, async (e) => {
-    if (e instanceof Refusal) {
+    if (e instanceof Refusal || e instanceof BudgetRefusal) {
       process.stderr.write(`gemini-api: refused: ${e.message}\n`);
       return finish(2);
     }
