@@ -20,17 +20,28 @@ kf_ok() { KF_PASSED=$((KF_PASSED + 1)); printf 'ok   %s\n' "$1"; }
 kf_bad() { KF_FAILED=$((KF_FAILED + 1)); printf 'FAIL %s\n' "$1"; }
 
 kf_load_slices() {
-  local file="$1" line n=0 bad=0
+  local file="$1" line n=0 bad=0 real tmp_root
   KF_SLICES=" "
   KF_SLICES_VALID=0
   if [ ! -r "$file" ]; then
     printf 'keep-floor-slice: cannot read %s\n' "$file"
     return 1
   fi
+  real="$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")"
+  tmp_root="$(himmel_tmp_root 2> /dev/null)" || tmp_root=""
+  tmp_root="$(cd "$tmp_root" 2> /dev/null && pwd -P)" || tmp_root=""
+  case "$real" in
+    "$KF_HERE"/keep-floor-slice) ;;
+    "${tmp_root:-/nonexistent}"/*) ;;
+    *)
+      printf 'keep-floor-slice: %s is outside the allowed roots\n' "$file"
+      return 1
+      ;;
+  esac
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     if ! [[ $line =~ ^S[0-9]+$ ]]; then
-      printf 'keep-floor-slice: line %d is not S<digits>: %s\n' "$n" "$line"
+      printf 'keep-floor-slice: line %d is not S<digits>\n' "$n"
       bad=1
       continue
     fi
@@ -42,7 +53,7 @@ kf_load_slices() {
         ;;
     esac
     KF_SLICES="$KF_SLICES$line "
-  done < "$file"
+  done < "$real" # read-sink-ok: $real passed the allowed-roots case above (the suite's own slice file or the himmel tmp root)
   if [ "$n" -eq 0 ]; then
     printf 'keep-floor-slice: %s holds no slice line\n' "$file"
     bad=1
