@@ -176,6 +176,7 @@ check "VirtualBox and lease commands never inherit the lock fds" test "$(tr '\n'
 
 CMD="$(inlib 'JOB_USER=v-test-1; t2_guest_cmd "echo hi"')"
 check "the private /tmp is writable by the job user" grep -q -- "--perms 1777 --tmpfs $(printf '/%s' tmp) " <<<"$CMD"
+check "a job gets a private var scratch and never sees another job's base tree" grep -q -- "--perms 1777 --tmpfs $(printf '/var/%s' tmp) --tmpfs /srv " <<<"$CMD"
 check "a job runs in bwrap with private net and homes" grep -q 'bwrap .*--unshare-net .*--tmpfs /home --bind [^ ]*v-test-1 ' <<<"$CMD"
 check "a job runs as its own user" grep -q 'setpriv --reuid=v-test-1' <<<"$CMD"
 SYS="$(inlib 'JOB_USER=v-test-1; SYSTEM=1; t2_guest_cmd "echo hi"')"

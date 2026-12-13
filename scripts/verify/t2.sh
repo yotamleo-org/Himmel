@@ -262,8 +262,8 @@ t2_guest_cmd() {
     if [ "$SYSTEM" -eq 1 ]; then
         printf 'sudo -n timeout -k 10 %s %s' "$T2_TIMEOUT" "$inner"
     else
-        printf 'sudo -n timeout -k 10 %s bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --ro-bind / / --dev /dev --proc /proc --perms 1777 --tmpfs %s --tmpfs /run --tmpfs /home --bind %s %s -- setpriv --reuid=%s --regid=%s --init-groups %s' \
-            "$T2_TIMEOUT" "$(printf '/%s' tmp)" "$home" "$home" "$JOB_USER" "$JOB_USER" "$inner"
+        printf 'sudo -n timeout -k 10 %s bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --ro-bind / / --dev /dev --proc /proc --perms 1777 --tmpfs %s --perms 1777 --tmpfs %s --tmpfs /srv --tmpfs /run --tmpfs /home --bind %s %s -- setpriv --reuid=%s --regid=%s --init-groups %s' \
+            "$T2_TIMEOUT" "$(printf '/%s' tmp)" "$(printf '/var/%s' tmp)" "$home" "$home" "$JOB_USER" "$JOB_USER" "$inner"
     fi
 }
 
