@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Usage: knockout-ci.sh [--warn] <base>..<head>
-# CI entry for knockout-gate.sh. A test-only diff passes. With --warn a failed
-# or over-budget gate prints a ::warning:: annotation and exits 0 (report mode).
 set -uo pipefail
 warn=0
 if [ "${1:-}" = --warn ]; then warn=1; shift; fi

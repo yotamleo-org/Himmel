@@ -1,7 +1,5 @@
 name: Knockout gate
 
-# Report mode: a change no impacted suite notices shows as a warning annotation.
-# Drop --warn to make it fail the PR.
 on:
   pull_request:
 
