@@ -263,9 +263,9 @@ lacks "a plain worker's brief carries no Maintainer line" "$b1" "**Maintainer:**
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["hook"]=True; l[0]["profile"]="worker-docs"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/hp.json"
 rm -rf "$WORK/hp-out"; rc=0; python3 "$SUT" "$WORK/hp.json" --base 4ccb59d --chief BZ --bucket "$WORK/hp-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/hp.err" || rc=$?
 { [ "$rc" = 1 ] && grep -q "maintainer-hooks" "$WORK/hp.err"; } && pass "a hook worker with another explicit profile is refused, naming maintainer-hooks" || fail "hook worker + worker-docs rc=$rc: $(cat "$WORK/hp.err")"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["hook"]=True; l[0]["lane"]="claudex"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/hl.json"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["hook"]=True; l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/hl.json"
 rm -rf "$WORK/hl-out"; rc=0; python3 "$SUT" "$WORK/hl.json" --base 4ccb59d --chief BZ --bucket "$WORK/hl-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/hl.err" || rc=$?
-{ [ "$rc" = 1 ] && grep -q "native" "$WORK/hl.err"; } && pass "a hook worker on a non-native lane is refused, naming the native lane" || fail "hook worker + claudex rc=$rc: $(cat "$WORK/hl.err")"
+{ [ "$rc" = 1 ] && grep -q "native" "$WORK/hl.err"; } && pass "a hook worker on a non-native lane is refused, naming the native lane" || fail "hook worker + openrouter rc=$rc: $(cat "$WORK/hl.err")"
 has "the launcher passes the real manifest to headed-arm-worker.sh" "$l1" "$REPO/scripts/handover/chief-kit/headed-arm-worker.sh --fleet $BUCKET/fleet.json --profile worker-impl --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief"
 has "the launcher passes the deadline and model" "$l1" "1791475000"
 has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch-N901.sh" 2>&1 && echo ok)" "ok"
@@ -417,10 +417,10 @@ python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["label"]="N
 python3 "$SUT" "$WORK/lbl6.json" --base 4ccb59d --chief BZ --bucket "$WORK/bt-lbl" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/lbl6.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'label' "$WORK/lbl6.err" && pass "a 6-digit worker label is refused" || fail "6-digit label rc=$rc"
 
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-ok.json"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-ok.json"
 lout="$(python3 "$SUT" "$WORK/lane-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b5/f5.json")" 2>&1)"
-has "a worker's lane key is printed as --lane" "$lout" "--lane claudex"
-has "a claudex worker's launcher passes --lane claudex" "$(cat "$WORK/b5/launch-N901.sh")" "--lane claudex "
+has "a worker's lane key is printed as --lane" "$lout" "--lane openrouter"
+has "an openrouter worker's launcher passes --lane openrouter" "$(cat "$WORK/b5/launch-N901.sh")" "--lane openrouter "
 has "and its sidecar sha matches the launcher bytes" "$(cat "$WORK/b5/f5.launchers.sha256" 2>/dev/null)" "$(sha_of "$WORK/b5/launch-N901.sh")  $WORK/b5/launch-N901.sh"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5n" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b5n/f5n.json")" >/dev/null 2>&1; rc5n=$?
 [ "$rc5n" -eq 0 ] && pass "a native worker's generation succeeds" || fail "native worker generation exited $rc5n"
@@ -502,38 +502,21 @@ python3 "$SUT" "$WORK/lane-tier.json" --base 4ccb59d --chief BZ --bucket "$WORK/
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["why"]="Read this first - it is the spec: "+sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/native-spec.json" "$SPEC"
 python3 "$SUT" "$WORK/native-spec.json" --base 4ccb59d --chief BZ --bucket "$WORK/b16" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/native-spec.err"; rc=$?
 [ "$rc" = 0 ] && pass "a native worker may point at a handover-root path (rc 0)" || fail "native spec path rc=$rc: $(cat "$WORK/native-spec.err")"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; l[0]["why"]="Read this first - it is the spec: "+sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/claudex-spec.json" "$SPEC"
-python3 "$SUT" "$WORK/claudex-spec.json" --base 4ccb59d --chief BZ --bucket "$WORK/b19" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/claudex-spec.err"; rc=$?
-[ "$rc" = 0 ] && grep -q -- "$SPEC" "$WORK/b19"/*.md 2>/dev/null && pass "a claudex worker may point at a handover-root path (rc 0, path kept in the brief)" || fail "claudex spec path rc=$rc: $(cat "$WORK/claudex-spec.err")"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-ok.json"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-ok.json"
 python3 "$SUT" "$WORK/lane-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b17" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-ok.err"; rc=$?
 [ "$rc" = 0 ] && pass "a lane worker with no handover-root path generates (rc 0)" || fail "lane worker clean rc=$rc: $(cat "$WORK/lane-ok.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["writes"]=sys.argv[3]; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-writes.json" "$SPEC"
 python3 "$SUT" "$WORK/lane-writes.json" --base 4ccb59d --chief BZ --bucket "$WORK/lane-writes" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-writes.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'handover root' "$WORK/lane-writes.err" && [ ! -e "$WORK/lane-writes/launch-N901.sh" ] && pass "the new writes field preserves the lane handover-root restriction" || fail "lane writes restriction rc=$rc"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-nomodel.json"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-nomodel.json"
 python3 "$SUT" "$WORK/lane-nomodel.json" --base 4ccb59d --chief BZ --bucket "$WORK/b20" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-nomodel.err"; rc=$?
-[ "$rc" = 0 ] && [ -s "$WORK/b20/launch-N901.sh" ] && [ -n "$(find "$WORK/b20" -name "$KP-9001-N901-*.md")" ] && pass "a claudex worker with no model key generates its brief and launcher (rc 0)" || fail "claudex no-model rc=$rc: $(cat "$WORK/lane-nomodel.err")"
-lacks "a claudex worker's brief carries no dormant text" "$(tr '[:upper:]' '[:lower:]' < "$(find "$WORK/b20" -name "$KP-9001-N901-*.md" | head -n 1)")" "dormant"
-lacks "a claudex worker's launcher carries no dormant text" "$(tr '[:upper:]' '[:lower:]' < "$WORK/b20/launch-N901.sh")" "dormant"
-lacks "a claudex worker's generation prints no dormant text" "$(tr '[:upper:]' '[:lower:]' < "$WORK/lane-nomodel.err")" "dormant"
-lacks "a claudex worker with no model key passes no native model argument" "$(cat "$WORK/b20/launch-N901.sh")" "claude-sonnet-5-5"
-lacks "a claudex worker with no model key leaves the lane default to headed-arm-worker" "$(cat "$WORK/b20/launch-N901.sh")" "gpt-6.1-sol"
-has "its brief header names the lane model and the lane" "$(cat "$WORK/b20"/$KP-9001-N901-*.md)" "gpt-6.1-sol, claudex"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; l[0]["model"]="gpt-6-astra"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-astra.json"
-python3 "$SUT" "$WORK/lane-astra.json" --base 4ccb59d --chief BZ --bucket "$WORK/b20a" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
-has "a claudex worker with a model key passes it as the launcher's model argument" "$(grep -F headed-arm-worker.sh "$WORK/b20a/launch-N901.sh")" '.log" gpt-6-astra >'
-mkdir -p "$WORK/astra-arm"; sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$(find "$WORK/b20a" -name "$KP-9001-N901-*.md" | head -n 1)" > "$WORK/astra-arm/$KP-9001-N901-copy.md"
-rc=0; astra_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" bash "$HERE/headed-arm-worker.sh" --dry-run --fleet "$(arm_manifest "$WORK/astra-arm" "$WORK/astra-arm/$KP-9001-N901-copy.md")" --lane claudex --profile worker-impl $KP-9001-N901 "$WORK/astra-arm/$KP-9001-N901-copy.md" "$WORK/astra-arm/signal" 9999999999 "$WORK/astra-arm/log" gpt-6-astra 2>&1)" || rc=$?
-[ "$rc" = 0 ] && pass "the generated claudex brief arms with the named model" || fail "claudex brief refused by headed-arm-worker.sh rc=$rc: $astra_out"
-has "and the named model reaches the worker as CODEX_MODEL" "$astra_out" "CODEX_MODEL=gpt-6-astra"
-lacks "and the claudex launch prints no dormant warning" "$(printf '%s' "$astra_out" | tr '[:upper:]' '[:lower:]')" "dormant"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; l[0]["effort"]="high"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-effort.json"
+[ "$rc" = 1 ] && grep -q "has no default model" "$WORK/lane-nomodel.err" && [ ! -e "$WORK/b20/launch-N901.sh" ] && pass "a non-native worker with no model key is refused (no lane default model remains)" || fail "non-native no-model rc=$rc: $(cat "$WORK/lane-nomodel.err")"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["effort"]="high"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-effort.json"
 python3 "$SUT" "$WORK/lane-effort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b21" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
 has "an effort key exports WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b21/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; l[0]["model"]="claude-opus-5-5"; l[0]["tier"]={"category":"design","reason":"multi-step design"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-opus.json"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["model"]="claude-opus-5-5"; l[0]["tier"]={"category":"design","reason":"multi-step design"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-opus.json"
 python3 "$SUT" "$WORK/lane-opus.json" --base 4ccb59d --chief BZ --bucket "$WORK/b22" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-opus.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && [ ! -e "$WORK/b22/launch-N901.sh" ] && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on claudex rc=$rc"
+[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && [ ! -e "$WORK/b22/launch-N901.sh" ] && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on a non-native lane rc=$rc"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("effort", None); json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-noeffort.json"
 python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
@@ -712,32 +695,12 @@ lacks "the brief template does not say the merge runs from the worktree root" "$
 # shellcheck disable=SC2016 # literal backticks in the expected template text
 has "the brief template says one bare command from any directory" "$(tr -d '\n>' < "$tpl_file" | tr -s ' ')" 'one bare command from the directory the worker is in, never after `cd` or joined with `&&`'
 has "the brief template says the completes-ticket answer is required" "$(tr -d '\n>' < "$tpl_file" | tr -s ' ')" 'The answer is required: gen-briefs.py refuses a worker entry that states none'
-cx_brief() {
-    python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; l[0].pop("completes", None); l[0]["scope"]="one PR. completes-ticket: "+sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/cx.json" "$1" || { fail "claudex ship fixture setup failed"; return 1; }
-    python3 "$SUT" "$WORK/cx.json" --base 4ccb59d --chief BZ --bucket "$2" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/cx.err" || fail "claudex ship generation rc=$?: $(cat "$WORK/cx.err")"
-    cat "$2"/$KP-9001-N901-plain-fix-*.md 2>/dev/null
-}
-cx_no="$(cx_brief no "$WORK/cx1")"
-ship_cx="$(printf '%s\n' "$cx_no" | grep '^> 4\. Ship:')"
-lacks "a claudex Ship step has no merge-on-green.sh" "$ship_cx" "merge-on-green.sh"
-lacks "a claudex Ship step has no merge-on-GO clause" "$ship_cx" "Merge only on GO"
-has "a claudex Ship step names the chief as the merger" "$ship_cx" "the chief merges"
-has "a claudex Ship step waits for MERGED" "$ship_cx" "MERGED #<pr>"
-has "a claudex Ship step still ends at READY" "$ship_cx" 'READY <pr> <full-40-hex-head> GREEN'
-has "a claudex completes-ticket: no Ship step keeps the clause" "$ship_cx" "completes-ticket: no"
-lacks "the claudex brief carries no merge-on-green.sh anywhere" "$cx_no" "merge-on-green.sh"
-cx_yes="$(cx_brief yes "$WORK/cx2")"
-ship_cxy="$(printf '%s\n' "$cx_yes" | grep '^> 4\. Ship:')"
-lacks "a claudex completes-ticket: yes Ship step has no merge-on-green.sh" "$ship_cxy" "merge-on-green.sh"
-has "a claudex completes-ticket: yes Ship step keeps the clause" "$ship_cxy" "completes-ticket: yes"
-bash "$HERE/brief-lint.sh" "$WORK"/cx1/$KP-9001-N901-plain-fix-*.md 2>"$WORK/lint-cx.err"; rc=$?
-[ "$rc" = 0 ] && pass "a claudex brief with the chief-merges Ship step passes brief-lint.sh" || fail "claudex brief-lint rc=$rc: $(cat "$WORK/lint-cx.err")"
 bash "$HERE/brief-lint.sh" "$WORK"/ct1/$KP-9001-N901-plain-fix-*.md 2>"$WORK/lint-ct.err"; rc=$?
 [ "$rc" = 0 ] && pass "a brief with the Completes ticket line passes brief-lint.sh" || fail "Completes ticket brief-lint rc=$rc: $(cat "$WORK/lint-ct.err")"
 
 lane_brief() {
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]=sys.argv[3]; l[0].pop("completes", None); l[0]["scope"]="one PR. completes-ticket: "+sys.argv[4]
-if sys.argv[3] not in ("native","claudex"): l[0]["model"]="claude-sonnet-5-5"
+if sys.argv[3] != "native": l[0]["model"]="claude-sonnet-5-5"
 json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ln.json" "$1" "$2" || { fail "lane brief fixture setup failed"; return 1; }
     python3 "$SUT" "$WORK/ln.json" --base 4ccb59d --chief BZ --bucket "$3" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ln.err" || fail "lane brief generation rc=$?: $(cat "$WORK/ln.err")"
     cat "$3"/$KP-9001-N901-plain-fix-*.md 2>/dev/null
@@ -755,10 +718,6 @@ ship_ln_n="$(lane_brief native yes "$WORK/ln1" | grep '^> 4\. Ship:')"
 bullet_rows "native yes" "$ship_ln_n" 1 1
 ship_ln_nn="$(lane_brief native no "$WORK/ln2" | grep '^> 4\. Ship:')"
 bullet_rows "native no" "$ship_ln_nn" 1 0
-ship_ln_c="$(lane_brief claudex yes "$WORK/ln3" | grep '^> 4\. Ship:')"
-bullet_rows "claudex yes" "$ship_ln_c" 0 1
-# shellcheck disable=SC2016 # literal text in the expected brief
-has "claudex: chief's MERGED message kept" "$ship_ln_c" 'MERGED #<pr> → <sha>'
 ship_ln_o="$(lane_brief openrouter yes "$WORK/ln4" | grep '^> 4\. Ship:')"
 bullet_rows "openrouter yes" "$ship_ln_o" 1 1
 pre=$(grep -n 'READY <pr> <full head> GREEN' "$HERE/../../../docs/handover/worker-preface.md")
@@ -1089,7 +1048,7 @@ rmbad "an rm worker with a non-integer epoch is refused" 'd["epoch"]="three"' "e
 rmbad "an rm worker with a negative epoch is refused" 'd["epoch"]=-1' "epoch"
 rmbad "an rm worker with a mode other than observe or live is refused" 'd["mode"]="dry"' "mode"
 rmbad "an rm worker missing its state_dir is refused" 'del d["state_dir"]' "state_dir"
-rmbad "an rm worker on a non-native lane is refused" 'd["lane"]="claudex"' "lane"
+rmbad "an rm worker on a non-native lane is refused" 'd["lane"]="openrouter"' "lane"
 rmbad "an rm worker whose state_dir names another release is refused" 'd["state_dir"]="/h/tester/himmel/release/R2"' "must end in release/R1"
 rmbad "an rm worker whose state_dir is not under a release directory is refused" 'd["state_dir"]="/h/tester/himmel/R1"' "must end in release/R1"
 rmbad "an rm worker on a non-opus model is refused" 'd["model"]="claude-sonnet-5-5"' "opus"
@@ -2120,7 +2079,7 @@ d98bad() {
     rm -rf "$WORK/bd98b"
 }
 d98bad "$OPUS98; w[\"context_1m\"]=\"decision 844: 1M\"; w[\"ab_arm\"]=\"200k\"; w[\"profile\"]=\"worker-docs\"" "cannot both be set"
-d98bad 'w["keys"]=["'"$KP"'-9801"]; w["context_1m"]="decision 844: 1M"; w["lane"]="claudex"' "context_1m is native-lane only"
+d98bad 'w["keys"]=["'"$KP"'-9801"]; w["context_1m"]="decision 844: 1M"; w["lane"]="openrouter"; w["model"]="claude-sonnet-5-5"' "context_1m is native-lane only"
 d98bad "$OPUS98; w[\"context_1m\"]=\"  \"" "context_1m must be a non-blank"
 
 mk98 'w.pop("prior"); w["keys"]=["'"$KP"'-9801"]; w["inherited"]={"pr":4242,"authors":["someone"],"mode":"resume"}' "$WORK/e98.json"

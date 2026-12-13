@@ -65,7 +65,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
 | `sudo` | The toolchain steps that use `apt-get` need root. `himmelctl deps ensure` does **not** elevate — run the apt lines yourself (see the clean-install walkthrough below). |
 | `snyk` CLI (optional) | Install from the [Snyk CLI docs](https://docs.snyk.io/developer-tools/snyk-cli/install-or-update-the-snyk-cli), then `snyk auth` once by hand; the token stays in snyk's own config and himmel never reads it. `bash scripts/security/snyk-scan.sh --check` prints `OK` or a `WARN` and always exits 0. Used by the weekly `scripts/security/snyk-scan-cadence.sh` (see [cadences](../cadences.md)); without it the scan reports `WARN snyk` and the rest of himmel is unaffected. Snyk Code additionally needs enabling in the Snyk org settings. |
-| claudex lane (optional) | `bash scripts/setup/cli-proxy-lane.sh` (`--install` → `--login` → `--register`) brings up the codex-proxied `cc-codex` lane on this host — needs `systemctl --user` + `ss` (iproute2), both stock on Ubuntu/Debian/Arch/Fedora. See [cli-proxy-lane.md](cli-proxy-lane.md#where-it-runs-read-this-first). |
+
 
 **macOS:**
 
@@ -536,6 +536,8 @@ A bash-only expansion anywhere in the chain aborts silently at exit 0 under dash
 `sh` with no PATH dies rc=127 before any guardrail runs; that is why hooks are wired
 `command -p sh`. The reasoning is in [enforcement.md](../internals/enforcement.md).
 
+**Retired CLI proxy.** A machine that once ran the old Codex proxy (`cli-proxy-api`) should stop and disable it once with `systemctl --user disable --now cli-proxy-api.service`. If nothing else uses it, also remove `~/.config/claude-codex/`.
+
 ### Scripts requiring bash 4+
 
 One: `packaging/aur/test-pkgbuild.sh` (the AUR package test) uses `mapfile`
@@ -632,7 +634,7 @@ code change.
 - `HANDOVER_DIR` is bridged from `.env` (run `/handover-setup`; unset means inline `<repo>/handovers/`).
 - `LUNA_VAULT_PATH` is **not** bridged: export it. Unset means `~/Documents/luna`.
 - `HIMMEL_INITIATIVE` (drive-to-ship auto-ship steps, opt-in, default off) is read from `.env` by the SessionStart hook; its step grammar is documented inline in `.env.example`.
-- `CLAUDE_LANE_AUTO_RESEED=0` is an opt-out for the lane launchers' config auto-refresh. By default `claude-codex` re-seeds its isolated config dir when your `~/.claude` settings or plugin registry changed; `0` restores the once-only seed (first launch + explicit `--reseed`). Set it in the launching shell; it matters only if you use the offload lanes.
+- `CLAUDE_LANE_AUTO_RESEED=0` is an opt-out for the lane launchers' config auto-refresh. By default the openrouter and deepseek launchers re-seed their isolated config dirs when your `~/.claude` settings or plugin registry changed; `0` restores the once-only seed (first launch + explicit `--reseed`). Set it in the launching shell; it matters only if you use the offload lanes.
 - `PERPLEXITY_API_KEY` (`/research`, `/research-deep`) and `XAI_API_KEY` (`/x-read`, `/x-pulse`, `/youtube`) are optional and provisional: those commands work only with a paid key, and blank means the feature is off. The capture pipeline handles X and YouTube links without the xAI key.
 
 ### OLLAMA_NO_CLOUD (optional — ollama zero-egress defense-in-depth pin)
@@ -1224,9 +1226,11 @@ command).
 ### 4d. Optional — PHI vault marker
 
 Drop a `.salus` marker file at the root of every PHI-bearing vault (e.g.
-`~/Documents/salus`). The `claude-codex` launcher **refuses to start (exit 3,
+`~/Documents/salus`). The `claude-deepseek` launcher **refuses to start (exit 3,
 no override)** when the directory you launch from, or any directory above it,
-carries the marker. For a hand-rolled PHI vault the marker is
+carries the marker; `claude-openrouter` refuses only when the launch directory
+itself carries it. Native Codex and T3 Code launches do not check the marker.
+For a hand-rolled PHI vault the marker is
 **not placed by any himmel script**; create it by hand (a vault scaffolded
 via `setup.sh --medical` gets it automatically):
 
@@ -1236,8 +1240,7 @@ touch ~/Documents/salus/.salus
 
 A PHI root without a marker can instead be listed, one absolute path per line,
 in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the
-name outlived the GLM lane) or `~/.config/claude-codex/phi-roots`;
-the launcher reads both.
+name outlived the GLM lane).
 
 ### 4e. qmd search bootstrap (optional)
 
@@ -1299,19 +1302,6 @@ Notes:
   adopt) rewrites it to locate the bun-global install so plain `qmd` works everywhere.
 - Stop the shared daemon: `qmd mcp stop`. The index is sqlite+WAL read per query, so
   docs added by `qmd update` are live immediately; no daemon restart needed.
-
-### 4f. cc-codex offload shim
-
-`scripts/shell/himmel-offload-shims.sh` provides the `cc-codex` Bash
-function. `bash scripts/setup.sh` installs the
-guarded source line in `~/.bashrc` best-effort; install it directly with:
-
-```bash
-bash scripts/shell/himmel-offload-shims.sh install
-```
-
-The resulting `~/.bashrc` line sources the checkout's absolute
-`scripts/shell/himmel-offload-shims.sh` path only when that file exists.
 
 ---
 

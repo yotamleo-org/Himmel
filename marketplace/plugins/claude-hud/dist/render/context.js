@@ -1,7 +1,6 @@
 import { coloredBar, getContextColor, label, RESET } from './colors.js';
 import { t } from '../i18n/index.js';
 import { formatContextValue, formatTokens } from '../utils/format.js';
-import { isClaudexLane } from '../stdin.js';
 import { contextUsage } from './derive.js';
 import { barLabel } from './labels.js';
 function thresholds(f) {
@@ -19,9 +18,7 @@ export function contextBarAndValue(f) {
     const bar = display?.showContextBar !== false
         ? coloredBar(context.percent, f.barWidth, colors, thresholds(f))
         : null;
-    // himmel delta: the lane's denominator is a configured value, not a measured window.
-    const configured = isClaudexLane() ? label(` (${t('format.configured')})`, colors) : '';
-    return { bar, value: `${value}${configured}` };
+    return { bar, value };
 }
 /** ` (in: 12k, cache: 180k)` once context reaches the critical threshold. */
 export function tokenBreakdown(f) {

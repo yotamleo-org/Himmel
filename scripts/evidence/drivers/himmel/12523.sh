@@ -1,38 +1,43 @@
 #!/usr/bin/env bash
-# evidence: the fail-open lint scans a tree without scripts/claude-codex clean, and still flags a fail-open shape in it while the file exists
-# not-shown: the full repository scan, the pre-commit hook wiring and the CI lint job
+# evidence: the claudex lane is gone: scripts/claude-codex is absent, a claudex lane request is refused while the native lane still resolves, and the main docs carry the proxy teardown note and no longer name the launcher
+# not-shown: the headed worker launcher, the T3 route guard and the runbook pages
+# billed-exempt: sources claude-lane.sh only to resolve a lane name; it never runs claude
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-w="$(mktemp -d "${HOME:?}/ev-12523.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
-trap 'rm -rf "$w"' EXIT
+lib="scripts/lib/claude-lane.sh"
+[ -f "$lib" ] || fail "claude-lane.sh missing from the checkout"
+# shellcheck source=/dev/null
+. "$lib" || fail "claude-lane.sh does not load"
 
-lint="scripts/guardrails/lint-fail-open.sh"
-shape="scripts/guardrails/fixtures/fail-open/instance2-provider-fallback.sh.fxt"
-graph="scripts/graphify/refresh-graph-map.sh"
-[ -f "$lint" ] || fail "lint missing from the checkout"
-[ -f "$shape" ] || fail "fixture missing from the checkout"
-for d in guardrails hooks lanes graphify; do
-    mkdir -p "$w/scripts/$d" || fail "fixture folders"
+echo "control: the native lane"
+HIMMEL_CLAUDE_LANE=native claude_lane_resolve "$PWD"
+rc=$?
+echo "native exit code: $rc, command: ${CLAUDE_LANE_CMD[*]:-}"
+[ "$rc" -eq 0 ] || fail "the native lane did not resolve (exit $rc)"
+[ "${CLAUDE_LANE_CMD[0]:-}" = claude ] || fail "the native lane does not resolve to claude"
+
+echo "the claudex launcher file"
+if [ -e scripts/claude-codex ]; then fail "scripts/claude-codex is still present"; fi
+echo "scripts/claude-codex: absent"
+
+echo "a claudex lane request"
+HIMMEL_CLAUDE_LANE=claudex claude_lane_resolve "$PWD" 2>&1
+rc=$?
+echo "claudex exit code: $rc"
+[ "$rc" -eq 2 ] || fail "a claudex lane request was not refused (exit $rc)"
+
+echo "the docs sweep"
+grep -Fq 'disable --now cli-proxy-api.service' docs/setup/new-machine.md || fail "new-machine.md has no cli-proxy-api teardown note"
+echo "setup page: the proxy teardown note is present"
+for page in docs/internals/lane-calibration.md docs/configuration.md docs/architecture.md; do
+    grep -Fq 'scripts/claude-codex' "$page"
+    rc=$?
+    [ "$rc" -ne 2 ] || fail "$page could not be read"
+    [ "$rc" -ne 0 ] || fail "$page still names scripts/claude-codex"
+    echo "page ${page##*/} names no launcher path"
 done
-cp "$graph" "$w/scripts/graphify/" || fail "fixture copy"
-cp "$lint" "$w/scripts/guardrails/" || fail "fixture copy"
-
-echo "control: a tree whose scripts/claude-codex holds a fail-open shape"
-cp "$shape" "$w/scripts/claude-codex" || fail "control copy"
-bash "$lint" --root "$w" > "$w/out" 2>&1
-rc=$?
-echo "lint exit code: $rc"
-[ "$rc" -eq 1 ] || fail "the control was not flagged (exit $rc)"
-grep -q 'fail-open(sentinel-not-denied)' "$w/out" || fail "the control did not name the sentinel shape"
-
-echo "the same tree after scripts/claude-codex is removed"
-rm -f "$w/scripts/claude-codex"
-bash "$lint" --root "$w" > "$w/out" 2>&1
-rc=$?
-echo "lint exit code: $rc"
-[ "$rc" -eq 0 ] || fail "the lint refused a tree without scripts/claude-codex (exit $rc)"
 echo "EVIDENCE-CLAIM holds"
 exit 0

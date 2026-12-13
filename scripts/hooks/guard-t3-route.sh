@@ -288,7 +288,7 @@ inherited_raw="$caller_hint"
 if [ -z "$inherited_raw" ] && [ -n "${WORKER_SESSION_LANE:-}" ]; then
     case "$WORKER_SESSION_LANE" in
         antigravity-t3*) inherited_raw="antigravity" ;;
-        codex-t3 | claudex) inherited_raw="$WORKER_SESSION_LANE" ;;
+        codex-t3) inherited_raw="$WORKER_SESSION_LANE" ;;
     esac
 fi
 if [ -z "$inherited_raw" ]; then
@@ -310,7 +310,7 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
         ($x | ascii_downcase) as $v
         | if $v == "" then ""
           elif ($v == "agy" or ($v | startswith("agy_")) or ($v | startswith("agy-")) or $v == "antigravity" or ($v | startswith("antigravity_")) or ($v | startswith("antigravity-")) or $v == "google-antigravity" or $v == "google_antigravity") then "antigravity"
-          elif ($v == "codex" or ($v | startswith("codex_")) or ($v | startswith("codex-")) or $v == "claudex" or ($v | startswith("claudex_")) or ($v | startswith("claudex-")) or $v == "openai-codex" or $v == "openai_codex" or $v == "openai") then "codex"
+          elif ($v == "codex" or ($v | startswith("codex_")) or ($v | startswith("codex-")) or $v == "openai-codex" or $v == "openai_codex" or $v == "openai") then "codex"
           elif ($v == "claude" or $v == "claudeagent" or ($v | startswith("claude_")) or ($v | startswith("claude-")) or ($v | startswith("claudeagent_")) or ($v | startswith("claudeagent-")) or $v == "anthropic" or $v == "native") then "claude"
           elif ($v == "grok" or ($v | startswith("grok_")) or ($v | startswith("grok-")) or $v == "xai" or $v == "x-ai" or ($v | startswith("xai_")) or ($v | startswith("xai-"))) then "grok"
           elif ($v == "cursor" or ($v | startswith("cursor_")) or ($v | startswith("cursor-"))) then "cursor"
@@ -332,7 +332,7 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
           (if $key != "" then .[$key] else (.effort // .reasoningEffort // .reasoning_effort // .thought_level) end) // ""
         else "" end;
     def builtin_inst:
-        ascii_downcase | test("^((codex|claudex|antigravity|agy|claude|claudeagent)([_-].+)?)$");
+        ascii_downcase | test("^((codex|antigravity|agy|claude|claudeagent)([_-].+)?)$");
     def one($s_raw; $inst_key; $prov_key; $msg; $role_raw):
         (($s_raw // {}) | if type == "object" then . else {} end) as $s
         | ($s.model | clean) as $model

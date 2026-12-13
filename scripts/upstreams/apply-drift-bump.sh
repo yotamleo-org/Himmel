@@ -42,7 +42,7 @@
 #
 # Split pins: an entry may add `companion_pins`, a list of
 # {file, template} rows for literals that live elsewhere than `version_pin`
-# (cli-proxy-api: ASSET_SHA256= beside the VERSION= pin). Each template
+# (claude-code: CLAUDE_LINUX_X64_SHA256= beside the CLAUDE_VERSION= pin). Each template
 # holds ONE placeholder, {version} or {sha256}; a {sha256} row needs --sha256
 # <64-hex> (this script is offline and cannot derive a checksum). Every pin
 # moves or none does; a companion not sitting at the old version aborts rc=4.

@@ -1083,8 +1083,7 @@ prose. "The content isn't lacked, just rough around the edges."
 
 Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
 positive cheap-lane provenance markers; the other is the launch line
-`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane claudex` (or
-`codex`), which names the worker's `branch=` and `repo=`. `lane_classify_record` in
+`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
 `scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
 [`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with
@@ -1167,7 +1166,7 @@ gate fails closed with a message naming the remedy (re-run the installer);
 
 ## Prompt anatomy — why rules must be *adapted*, not copied
 
-For current Codex and claudex briefs, see
+For current Codex briefs, see
 [Prompting GPT-6.2 Sol and Astra](lane-calibration.md#prompting-gpt-62-sol-and-astra).
 The recommendations below cover the earlier GPT-5 harness migration.
 

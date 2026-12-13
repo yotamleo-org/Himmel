@@ -81,7 +81,7 @@ usage: stop-worker.sh [--list] [--dry-run] <session-id|branch>
   --dry-run   resolve + checkpoint, report what WOULD be signalled, signal nothing
 
 Resolves <session-id|branch> through the lane session registry under the
-canonical and legacy claudex session roots (lanes/claudex-session-root.mjs).
+canonical and legacy claudex session roots (historical: no lane writes them any more).
 A raw pid is NOT accepted -- that is the point. Unlike the other BRIDGE_ROOT
 readers in this repo, a plain BRIDGE_ROOT env is IGNORED here:
 this is the sanctioned kill chokepoint, so its registry root must not be
@@ -122,13 +122,10 @@ else
     BRIDGE_ROOT_DIR="$HOME/.claude/handover/bridge"
 fi
 if [ -n "${STOP_WORKER_BRIDGE_ROOT_OVERRIDE:-}" ]; then
-    resolver_args=(--bridge-root "$BRIDGE_ROOT_DIR")
+    CLAUDEX_ROOTS=("$BRIDGE_ROOT_DIR/claudex-sessions")
 else
-    resolver_args=(--no-env)
+    CLAUDEX_ROOTS=("$HOME/.himmel/bridge/claudex-sessions" "$HOME/.claude/handover/bridge/claudex-sessions")
 fi
-CLAUDEX_ROOTS=()
-while read -r d; do [ -n "$d" ] && CLAUDEX_ROOTS+=("$d"); done < <(node "$SCRIPT_DIR/claudex-session-root.mjs" all "${resolver_args[@]}")
-[ "${#CLAUDEX_ROOTS[@]}" -gt 0 ] || CLAUDEX_ROOTS=("$BRIDGE_ROOT_DIR/claudex-sessions")
 
 meta_field() {
     node -e '
