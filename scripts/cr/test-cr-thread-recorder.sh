@@ -145,7 +145,7 @@ check "90: a silent resolve with no later commit is unaddressed, never disproved
 check "90: the silent row says it was a silent resolve" "$(grep '"thread_id":"90:S1"' "$LEDGER" | jq -r '.reason')" "thread resolved by dev with no reply and no later commit (silent resolve)"
 check "90: the silent row carries no dismissed-unverified reason code" "$(grep '"thread_id":"90:S1"' "$LEDGER" | jq -r '.reason_code // "none"')" "none"
 check "90: bot-only chatter is not a reply" "$(verdict_of 90 S2)" "unaddressed"
-check "90: a follow-up reply is deferred to its ticket" "$(grep '"thread_id":"90:S3"' "$LEDGER" | jq -r '[.verdict,.deferred_to]|join(" ")')" "deferred ACME-9"
+check "90: a follow-up reply is deferred to its ticket" "$(grep '"thread_id":"90:S3"' "$LEDGER" | jq -r '[.verdict,.deferred_to,.reason_code]|join(" ")')" "deferred ACME-9 scope-creep"
 check "90: a reply from a deleted account is not a reply" "$(verdict_of 90 S6)" "unaddressed"
 check "90: a typed-Bot reply is not a reply" "$(verdict_of 90 S7)" "unaddressed"
 check "90: a later rejection overrides an earlier follow-up" "$(grep '"thread_id":"90:S9"' "$LEDGER" | jq -r '[.verdict,(.deferred_to // "none")]|join(" ")')" "disproved none"

@@ -268,7 +268,7 @@ for (const t of pr.threads) {
     }
     if (!humanReplies.length && (replies === null || t.replyTotal == null || t.replyTotal > replies.length)) { verdict = ""; reason = "thread resolved with no later commit; the reply read was incomplete, so silence is not proven"; }
     else if (!humanReplies.length) { verdict = "unaddressed"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no reply and no later commit (silent resolve)"; }
-    else if (followup) { verdict = "deferred"; deferredTo = followup[1]; reason = "thread resolved with a follow-up reply naming " + deferredTo; }
+    else if (followup) { verdict = "deferred"; deferredTo = followup[1]; reason = "thread resolved with a follow-up reply naming " + deferredTo; reasonCode = "scope-creep"; }
     else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; reasonCode = "dismissed-unverified"; }
   }
   const row = { kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
