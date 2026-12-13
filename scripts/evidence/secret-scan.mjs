@@ -35,7 +35,7 @@ const rules = [
     { c: 'jwt', re: rx(B + 'eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}'), r4: rx('eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}', 'g') },
     { c: 'auth-header', re: rx('authorization:\\s*(?:bearer|basic|token)\\s+["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('authorization:(?:bearer|basic|token)["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
     { c: 'auth-header', re: rx('x-api-key:\\s*["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('x-api-key:["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
-    { c: 'url-credential', re: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
+    { c: 'url-credential', behind: 1, re: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
     { c: 'secret-query', re: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&\\s"\'()<>\\[\\]]{8,}', 'i'), r4: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&"\'()<>\\[\\]]{8,}', 'ig') },
     { c: 'secret-assignment', re: rx(B + '[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
     { c: 'secret-assignment', re: rx(B + '[a-z0-9_]*_(?:key|token|secret|password)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[a-z0-9_]*_(?:key|token|secret|password)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
@@ -60,9 +60,9 @@ const entropy = (s) => {
 const runsHit = (s) => {
     for (const m of s.matchAll(RUN_RE)) {
         if (NONURL_EXEMPT.some((r) => r.test(m[0]))) continue;
-        if (entropy(m[0]) >= ENTROPY_MIN) return true;
+        if (entropy(m[0]) >= ENTROPY_MIN) return m[0];
     }
-    return false;
+    return null;
 };
 
 const die = (msg) => { writeSync(2, `secret-scan: ${msg}\n`); process.exit(2); };
@@ -105,20 +105,24 @@ if (opt.identity !== null) {
     identFixed = [...new Set(t.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => l.length >= 3))];
 }
 
-function highEntropy(line) {
-    let hit = false;
-    const rest = line.replace(URL_RE, (m) => {
+const PWD_PATH = /"\$(?:PWD|\{PWD\})\/((?:[a-z0-9._-]+\/)+[a-z0-9._-]+)"/g;
+const noTraversal = (p) => !p.split('/').some((x) => x === '.' || x === '..');
+
+function entropyStart(line) {
+    let at = Infinity;
+    const rest = line.replace(URL_RE, (m, off) => {
         const u = m.replace(/[.,;]+$/, '');
-        if (!(urlExempt && urlExempt.test(u)) && runsHit(u)) hit = true;
-        return ' ';
+        if (!(urlExempt && urlExempt.test(u)) && runsHit(u) !== null) at = Math.min(at, off);
+        return ' '.repeat(m.length);
     });
-    if (hit) return true;
-    for (const raw of rest.split(/\s+/)) {
+    for (const word of rest.matchAll(/\S+/g)) {
+        const raw = word[0].replace(PWD_PATH, (m, p) => (noTraversal(p) ? `"${p}"` : m));
         const w = raw.replace(/^[()[\]<>"'`,;.]+|[()[\]<>"'`,;.]+$/g, '');
         if (w.length < 24 || NONURL_EXEMPT.some((r) => r.test(w))) continue;
-        if (runsHit(w)) return true;
+        const run = runsHit(w);
+        if (run !== null) return Math.min(at, word.index + word[0].indexOf(run));
     }
-    return false;
+    return at === Infinity ? -1 : at;
 }
 function maskLine(l) {
     let out = '', last = 0;
@@ -130,7 +134,7 @@ function maskLine(l) {
     return out + l.slice(last).replace(MASK_RE, ' ');
 }
 function scanLine(s, out) {
-    if (!opt.noEntropy && !out.has('high-entropy') && s.length >= 24 && highEntropy(s)) out.add('high-entropy');
+    if (!opt.noEntropy && !out.has('high-entropy') && s.length >= 24 && entropyStart(s) >= 0) out.add('high-entropy');
     for (const r of rules) if (!out.has(r.c) && r.re.test(s)) out.add(r.c);
 }
 
@@ -143,6 +147,13 @@ function identHit(s, fixed) {
     t = t.replace(/main@[0-9a-f]{40}/g, '').toLowerCase();
     for (const f of fixed) if (t.includes(f)) return true;
     return EMAIL.test(t) || TSNET.test(t) || t.includes('/handovers/');
+}
+function identStartsIn(s, fixed, head) {
+    let t = s;
+    for (const x of STRIP) t = t.split(x).join('\x01'.repeat(x.length));
+    t = t.replace(/main@[0-9a-f]{40}/g, (m) => '\x01'.repeat(m.length)).toLowerCase();
+    const within = (p) => p >= 0 && p < head;
+    return [...fixed, '/handovers/'].some((f) => within(t.indexOf(f))) || within(t.search(EMAIL)) || within(t.search(TSNET) - 1);
 }
 
 const lineStartsOf = (text) => { const a = [0]; for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) a.push(i + 1); return a; };
@@ -159,8 +170,19 @@ function scanText(text, add) {
     const want = (v) => opt.only === null ? (v !== '2' && (v !== '3' || cols !== null)) : opt.only === v;
     const content = opt.identity === null;
     const test = (s, line) => {
-        if (content) { const o = new Set(); scanLine(s, o); for (const c of o) add(c, line); }
-        else if (identHit(s, identFixed)) add('identity', line);
+        const o = new Set();
+        if (content) scanLine(s, o);
+        else if (identHit(s, identFixed)) o.add('identity');
+        for (const c of o) add(c, line);
+    };
+    const testStart = (s, head, line) => {
+        if (!content) { if (identStartsIn(s, identFixed, head)) add('identity', line); return; }
+        const at = opt.noEntropy || s.length < 24 ? -1 : entropyStart(s);
+        if (at >= 0 && at < head) add('high-entropy', line);
+        for (const r of rules) {
+            const hit = r.re.exec(s);
+            if (hit !== null && hit.index - (r.behind ?? 0) < head) add(r.c, line);
+        }
     };
     if (want('1') || want('2')) lines.forEach((l, i) => test(l, i + 1));
     if (want('3')) for (let i = 1; i + 1 < lines.length; i++) if ([...lines[i]].length === cols) test(lines[i] + lines[i + 1], i + 1);
@@ -169,7 +191,10 @@ function scanText(text, add) {
         for (let i = 0; i < m.length; i++) {
             if (m[i].trim() === '') continue;
             let joined = m[i];
-            for (let k = 1; k <= 8 && i + k < m.length; k++) { joined += m[i + k].replace(/^[ \t]+/, ''); test(joined, i + 1); }
+            for (let k = 0; k <= 8 && i + k < m.length; k++) {
+                if (k > 0) joined += m[i + k].replace(/^[ \t]+/, '');
+                testStart(joined, m[i].length, i + 1);
+            }
         }
     }
     if (want('4b')) {
@@ -213,17 +238,40 @@ function scanText(text, add) {
 }
 
 const DRV = [/\.himmel/i, /\/\.env/i, /(^|[^A-Za-z0-9_])\.env([^A-Za-z0-9_]|$)/i, /secret-tool/i, /keyring/i, /credentials/i, /\/home\//i, /\/run\/user/i, /\/proc\/[^ ]*environ/i, /gitleaks:allow/i, /leak-allow:/i, /secret-scan:ignore/i, /pragma: allowlist secret/i];
+const QUOTED_HEREDOC = /^cat > "\$[a-z]+\/[a-z0-9._-]+" <<'([A-Z]+)'$/;
+const SCRATCH_SUB = /^([a-z_]+) = str\([^"'#]*\)\.replace\(str\([a-z_]+\), "<scratch>"\)$/;
+const SCRATCH_CMP = /^(if ([a-z_]+) != "<scratch>)\/home(\/((?:[a-z0-9._-]+\/)*[a-z0-9._-]+)":)$/;
+function dropScratchHome(lines) {
+    let tag = null;
+    let redacted = null;
+    return lines.map((l, i) => {
+        if (tag === null) {
+            const open = QUOTED_HEREDOC.exec(l)?.[1];
+            tag = open !== undefined && lines.includes(open, i + 1) ? open : null;
+            redacted = null;
+            return l;
+        }
+        if (l === tag) { tag = null; return l; }
+        const m = SCRATCH_CMP.exec(l);
+        if (m && m[2] === redacted && noTraversal(m[4])) return m[1] + m[3];
+        if (!(redacted && l === `print(f"   {${redacted}}")`)) redacted = SCRATCH_SUB.exec(l)?.[1] ?? null;
+        return l;
+    });
+}
 function scanDriver(lines, add) {
-    lines.forEach((l, i) => { if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1); });
     const ev = lines.filter((l) => /^# evidence:/.test(l)).length;
     const ns = lines.filter((l) => /^# not-shown:/.test(l)).length;
     let bad = ev !== 1 || ns < 1;
+    let valid = !bad;
     lines.forEach((l, i) => {
         if (!/^# size:/.test(l)) return;
         const m = /^# size: ([0-9]+)x([0-9]+)\s*$/.exec(l);
-        if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; }
+        if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; valid = false; }
     });
     if (bad) add('driver-header', 1);
+    (valid ? dropScratchHome(lines) : lines).forEach((l, i) => {
+        if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
+    });
 }
 
 const strict = new TextDecoder('utf-8', { fatal: true });

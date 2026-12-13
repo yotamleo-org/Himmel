@@ -104,16 +104,38 @@ The host is the public repository `yotamleo-org/himmel-evidence`, one prerelease
 `required.sh decide` reads the ticket's Proof section and the changed paths and applies these rules in order:
 
 1. An `Evidence: before-after` line together with an `Evidence: none` line is an error.
-2. `Evidence: none - <reason>` with a reason of 10 or more characters opts out. The chief judges the reason at GO.
+2. An `Evidence: none` line needs a reason of 10 or more characters, or it is an error.
 3. `Evidence: before-after` requires evidence.
-4. Otherwise a PR changing only docs, tests or chore files is exempt, and any other PR requires evidence.
+4. A PR changing only docs, tests or chore files is exempt.
+5. Otherwise the PR is exempt only when opt-out lines cover every other changed path (both names of a rename). Any path left over requires evidence.
+
+An opt-out covers paths only when it declares a class and a scope:
+
+```text
+Evidence: none (class: macos; paths: scripts/x/keychain.sh, scripts/x/mac/) — macOS-only keychain path
+```
+
+A path is one exact file, or a directory ending in `/`. Globs are not supported. A ticket may carry several lines, and their scopes add up. A later slice that touches a path outside them needs its own line or a recording.
+
+| Class | Use when |
+|---|---|
+| `docs-only` | Only Markdown changes. Covers only `.md` files. |
+| `test-only` | Only test code changes. Covers only files whose name starts with `test`. |
+| `comment-only` | No behaviour changes. |
+| `vm`, `macos` | The proof needs a VM or macOS. |
+| `nested-bwrap` | The proof needs namespaces or privileges the sandbox lacks. |
+| `live-api` | The proof needs a live or paid API, credentials or the network. |
+| `browser-tui` | The behaviour is a browser page or a full-screen TUI. |
+| `host-tool` | The proof needs a tool or model under the operator's home. |
+
+Unit tests or a test suite passing is not a class, so a line that offers only that exempts no behaviour path. The chief judges the class and reason at GO.
 
 `required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash. Evidence is required by default.
 
 ## Not supported
 
 - Browser pages and full-screen TUIs.
-- Drivers that need credentials, a network, a VM or tools under the operator's home. These use the `Evidence: none` opt-out.
+- Drivers that need credentials, a network, a VM or tools under the operator's home. These use a scoped `Evidence: none` opt-out.
 - macOS. Recording is Linux only.
 - Screen-grabbing a live desktop.
 

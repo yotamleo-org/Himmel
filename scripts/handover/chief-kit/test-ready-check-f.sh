@@ -1427,8 +1427,8 @@ EV25_COMMENTS="$tmp/ev25-comments.json"
 EV25_NEXT="$tmp/bin/gh"
 mkdir -p "$EV25_MIR" "$tmp/ev25bin"
 printf '## Proof\n\nRun the suite and read the output.\n' > "$EV25_MIR/$KP-100.md"
-printf '## Proof\n\nEvidence: none — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
-printf '## Proof\n\nEvidence: none — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
+printf '## Proof\n\nEvidence: none (class: macos; paths: scripts/) — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
+printf '## Proof\n\nEvidence: none (class: macos; paths: scripts/) — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
 cat > "$tmp/ev25bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
