@@ -45,8 +45,12 @@ echo "== friction classifies the missing-suite usage refusal"
 line="$(bash quiet-run.sh suite -- bash test-absent.sh 2>&1)"
 printf '%s\n' "$line"
 cls="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import friction; r = friction.classify(sys.argv[2]); print(r[1] if r else None)' "$src/scripts/eval/friction" "$line" 2>/dev/null)"
-echo "   class: $cls"
-[ "$cls" = suite-label-untracked-path ] || bad="$bad unclassified"
+if [ "$cls" = suite-label-untracked-path ]; then
+    echo "   counted as a suite-label refusal: yes"
+else
+    echo "   counted as a suite-label refusal: no"
+    bad="$bad unclassified"
+fi
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
