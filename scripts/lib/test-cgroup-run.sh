@@ -60,12 +60,18 @@ while [ $# -gt 0 ]; do
 done
 printf "0::/user.slice/user-'"$UID_N"'.slice/user@'"$UID_N"'.service/himmel.slice/%s/%s\n" "$slice" "$unit" > "$D/cg"
 mkdir -p "$D/fs/'"$SCOPE_DIR"'/$unit"
-cat "$D/peak" 2>/dev/null > "$D/fs/'"$SCOPE_DIR"'/$unit/memory.peak" || :
+[ ! -r "$D/peak" ] || cat "$D/peak" > "$D/fs/'"$SCOPE_DIR"'/$unit/memory.peak"
 exit 0'
   mk_stub systemd-run '
 printf "%s\n" "$*" >> "$D/systemd-run.calls"
 printf "env DBUS=%s XDG=%s FOO=%s\n" "${DBUS_SESSION_BUS_ADDRESS-unset}" "${XDG_RUNTIME_DIR-unset}" "${FOO-unset}" >> "$D/systemd-run.calls"
-[ ! -e "$D/hang" ] || exec sleep 30
+if [ -e "$D/hang" ]; then
+  sleep 30 & s=$!
+  trap '\''kill "$s"; sleep 0.5; echo client-gone >> "$D/order"; exit 143'\'' TERM
+  : > "$D/hang.ready"
+  wait "$s"
+  exit 0
+fi
 unit=""
 for a in "$@"; do
   case "$a" in --unit=*) unit="${a#--unit=}" ;; esac
@@ -74,7 +80,7 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
 shift
 printf "0::/user.slice/user-'"$UID_N"'.slice/user@'"$UID_N"'.service/himmel.slice/himmel-batch.slice/%s\n" "$unit" > "$D/cg"
 mkdir -p "$D/fs/'"$SCOPE_DIR"'/$unit"
-cat "$D/peak" 2>/dev/null > "$D/fs/'"$SCOPE_DIR"'/$unit/memory.peak" || :
+[ ! -r "$D/peak" ] || cat "$D/peak" > "$D/fs/'"$SCOPE_DIR"'/$unit/memory.peak"
 "$@"
 exit $?'
   mk_stub systemctl '
@@ -82,6 +88,7 @@ printf "%s\n" "$*" >> "$D/systemctl.calls"
 case "$*" in
   *is-system-running*) [ "$(cat "$D/sysrun_rc" 2>/dev/null || echo 0)" = 0 ] && { echo running; exit 0; }; exit 1 ;;
   *reset-failed*) exit 0 ;;
+  "--user stop "*) echo stop >> "$D/order"; exit 0 ;;
   *himmel-batch.slice*) printf "MemoryMax=%s\n" "$(cat "$D/slice_memmax" 2>/dev/null || echo 17179869184)"; exit 0 ;;
   *show*) [ ! -e "$D/unit.fail" ] || exit 1
           printf "LoadState=%s\nResult=%s\n" "$(cat "$D/unit.LoadState" 2>/dev/null || echo not-found)" "$(cat "$D/unit.Result" 2>/dev/null || echo success)"; exit 0 ;;
@@ -220,6 +227,22 @@ chk 4d "no jq: the command still runs" 1 "$(lines "$D/cmd.log")"
 chk 4d "no jq: no scope call" 0 "$(lines "$D/busctl.calls")"
 has 4d "no jq: a WARN" "$D/err" 'WARN'
 
+mk_box 4e; arm
+jq 'del(.class_values.suite.OOMPolicy)' "$VALUES" > "$D/values.json"
+run_in CGROUP_RUN_VALUES="$D/values.json" -- --kind suite -- "$D/cmd"
+chk 4e "no OOMPolicy: the command runs once" 1 "$(lines "$D/cmd.log")"
+chk 4e "no OOMPolicy: no scope call" 0 "$(lines "$D/busctl.calls")"
+chk 4e "no OOMPolicy: one unscoped row" 1 "$(rowcount "$(LEDGER)" unscoped)"
+mk_box 4f; arm
+jq '.class_values.suite.OOMPolicy = "bogus"' "$VALUES" > "$D/values.json"
+run_in CGROUP_RUN_VALUES="$D/values.json" -- --kind suite -- "$D/cmd"
+chk 4f "invalid OOMPolicy: no scope call" 0 "$(lines "$D/busctl.calls")"
+chk 4f "invalid OOMPolicy: one unscoped row" 1 "$(rowcount "$(LEDGER)" unscoped)"
+mk_box 4g; arm
+run_in -- --kind suite -- "$D/cmd"
+chk 4g "no memory.peak: still one scoped row" 1 "$(rowcount "$(LEDGER)" scoped)"
+chk 4g "no memory.peak: stderr is clean" "" "$(cat "$D/err")"
+
 echo "== 5. OOM rows: only a Result of oom-kill is an OOM =="
 mk_box 5a; arm; echo 137 > "$D/cmd_rc"; echo loaded > "$D/unit.LoadState"; echo oom-kill > "$D/unit.Result"
 run_in -- --kind suite -- "$D/cmd"
@@ -315,13 +338,14 @@ env -i HOME="$D/home" PATH="$D/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIM
   CGROUP_RUN_PROC_CGROUP="$D/cg" CGROUP_RUN_VALUES="$VALUES" HIMMEL_CGROUP_EVENTS_LEDGER="$D/events.jsonl" \
   "$BASH_ABS" "$RUNNER" --kind suite -- "$D/cmd" > "$D/out" 2> "$D/err" < /dev/null &
 WP=$!
-for _i in $(seq 1 100); do [ -s "$D/systemd-run.calls" ] && break; sleep 0.1; done
-[ -s "$D/systemd-run.calls" ] || row_fail 7e "systemd-run was never reached, so the launch trap was not exercised"
+for _i in $(seq 1 100); do [ -e "$D/hang.ready" ] && break; sleep 0.1; done
+[ -e "$D/hang.ready" ] || row_fail 7e "systemd-run was never reached, so the launch trap was not exercised"
 kill -TERM "$WP"
 wait "$WP"
 RC=$?
 has 7e "TERM while the service is launching: the unit is stopped in the user manager" "$D/systemctl.calls" '--user stop himmel-batch-suite-'
 chk 7e "TERM while the service is launching: exit 143" 143 "$RC"
+chk 7e "the unit is stopped once, after the client has exited" "client-gone stop " "$(tr '\n' ' ' < "$D/order")"
 chk 7e "TERM while the service is launching: the suite is not started unscoped" 0 "$(lines "$D/cmd.log")"
 chk 7e "TERM while the service is launching: no unscoped row" 0 "$(rowcount "$(LEDGER)" unscoped)"
 mk_box 7c; arm

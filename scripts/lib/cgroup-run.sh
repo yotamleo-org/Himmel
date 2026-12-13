@@ -38,9 +38,6 @@ CR_TMO=""
 # shellcheck disable=SC2329  # run through the trap in cr_fg
 cr_on_term() {
   CR_TERM=1
-  if [ -n "$CR_STOP_UNIT" ]; then
-    "$CR_TMO" -k 1 3 "$CR_SC" --user stop "$CR_STOP_UNIT" >/dev/null 2>&1 || :
-  fi
   kill -TERM "$1" 2>/dev/null || :
 }
 
@@ -54,6 +51,9 @@ cr_fg() {
     wait "$p"
     r=$?
   done
+  if [ "$CR_TERM" = 1 ] && [ -n "$CR_STOP_UNIT" ]; then
+    "$CR_TMO" -k 1 3 "$CR_SC" --user stop "$CR_STOP_UNIT" >/dev/null 2>&1 || :
+  fi
   trap - TERM INT HUP
   return "$r"
 }
@@ -83,8 +83,8 @@ cr_child() {
   export HIMMEL_BATCH_SCOPE=1
   cr_fg "$@"
   rc=$?
-  if [ "$scoped" = yes ]; then
-    read -r peak < "$CR_FS$cpath/memory.peak" 2>/dev/null || peak=""
+  if [ "$scoped" = yes ] && [ -r "$CR_FS$cpath/memory.peak" ]; then
+    read -r peak < "$CR_FS$cpath/memory.peak" || peak=""
   fi
   printf 'started=1\nscoped=%s\npeak=%s\n' "$scoped" "$peak" > "$res"
   return "$rc"
@@ -129,7 +129,7 @@ cr_run() {
     vals="$(jq -r '.class_values.suite | [.MemoryHigh, .MemoryMax, .MemorySwapMax, .OOMPolicy, .TimeoutStopSec_us, .oom_score_adj] | map(tostring) | join(" ")' "$CR_VALUES" 2>/dev/null)" || vals=""
     read -r mh mx ms oom tso adj <<< "$vals"
     case "$mh$mx$ms$tso$adj" in ''|*[!0-9]*) reason="no readable suite values" ;; esac
-    [ -n "$oom" ] || reason="no readable suite values"
+    case "$oom" in continue|stop|kill) ;; *) reason="no readable suite values" ;; esac
   fi
 
   cpath="$(cr_cgroup_path)" || cpath=""
