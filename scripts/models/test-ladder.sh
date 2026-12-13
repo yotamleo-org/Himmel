@@ -51,6 +51,13 @@ is "a line key is accepted" '.model == "gpt-6.1-terra"'
 ladder same claude-opus-5-5
 is "with no --family every prefix answers" '.families.gemini.model == "gemini-4-carbon" and .families.gpt.model == "gpt-6.2-sol"'
 
+ladder same gemini-3.8-flash --family gpt
+is "an unranked model has no same tier" '.model == null and .warnings == ["unranked"]'
+for args in "bogus" "same" "resolve"; do
+  ladder "$args"
+  if [ "$rc" -eq 2 ]; then ok "ladder $args is a usage error"; else bad "ladder $args: rc=$rc"; fi
+done
+
 echo "== resolving ids =="
 ladder resolve gpt-6.4-astra-mini
 is "a variant does not inherit its parent's rank" '.rank == null and .registered == false and .warnings == ["unregistered-model"]'

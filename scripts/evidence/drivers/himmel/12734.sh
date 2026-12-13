@@ -19,7 +19,7 @@ rc=$?
 echo "   exit $rc"
 printf '%s\n' "$answer" | head -n 12
 
-if [ "$rc" -eq 0 ] && printf '%s' "$answer" | grep -q '"model": *"gemini-4-carbon"'; then
+if [ "$rc" -eq 0 ] && grep -q '"model": *"gemini-4-carbon"' <<< "$answer"; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
