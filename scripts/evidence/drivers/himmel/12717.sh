@@ -80,9 +80,9 @@ if not tail:
 
 print("3. GPU lock path with XDG_RUNTIME_DIR set")
 os.environ["XDG_RUNTIME_DIR"] = str(w / "run")
-path = str(vd.gpu_lock_path()).replace(str(w), "<scratch>")
-print(f"   {path}")
-if path != str(Path("<scratch>", "home", ".cache", "luna", "gpu.lock")):
+path = os.path.relpath(vd.gpu_lock_path(), w)
+print(f"   under the scratch dir: {path} (relative)")
+if path != str(Path("home", ".cache", "luna", "gpu.lock")):
     bad.append("lock-path")
 
 if bad:
