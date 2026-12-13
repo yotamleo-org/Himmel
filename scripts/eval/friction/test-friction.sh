@@ -143,5 +143,11 @@ friction.default_docs()' "$HERE" 2>"$TMP/imp.err" )
 eq "import: friction.py written under a PATH without bash writes nothing to stderr" "$(sed -n '/^--$/q;p' "$TMP/imp.err")" ""
 eq "import: only the default_docs() call writes the station_conf line" "$(sed -n '/^--$/,$p' "$TMP/imp.err" | grep -c '^station_conf: could not read')" "2"
 
+cls() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import friction; r = friction.classify(sys.argv[2]); print(r[1] if r else None)' "$HERE" "$1" 2>/dev/null; }
+for prefix in quiet-run-usage quiet-run; do
+  eq "missing-suite refusal under 'ERR $prefix:' is classified" \
+    "$(cls "ERR $prefix: label 'suite' requires a tracked test-*.sh (or an untracked regular one inside the worktree)")" "suite-label-untracked-path"
+done
+
 echo "friction: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -243,7 +243,7 @@ TEXT_RULES = [
      'command fell through to a permission prompt'),
     (r'ERR suite-semaphore: all \d+ suite slot', 'lane-rule', 'suite-slot-busy', 'true-positive',
      'fleet suite semaphore is a deliberate cap; cost is the wait'),
-    (r"ERR quiet-run: label 'suite' requires a tracked", 'gate:quiet-run', 'suite-label-untracked-path',
+    (r"ERR quiet-run(?:-usage)?: label 'suite' requires a tracked", 'gate:quiet-run', 'suite-label-untracked-path',
      'true-positive', 'label contract; wrong invocation by the worker'),
     (r'check-ci: watch cap reached', 'ci-wait', 'check-ci-watch-cap', 'unclear',
      'CI still pending at the watch cap; cost is a re-poll turn'),

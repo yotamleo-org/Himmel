@@ -675,6 +675,33 @@ assert_contains "the waiter queued with a rank 5 ticket" "/queue/t.5." "$TICKET"
 assert_rc "the freed slot goes to the ranked waiter" 0 "$RC"
 assert_eq "holder and waiter each wrote one ledger row" 2 "$(rows)"
 
+mkdir -p "$SCRATCH/dash-out" "$UQ/home" "$UQ/-sub"
+printf '#!/usr/bin/env bash\ntouch "%s"\n' "$SCRATCH/dash-ran" >"$SCRATCH/dash-out/test-x.sh"
+printf '#!/usr/bin/env bash\necho hi\n' >"$UQ/-sub/test-x.sh"
+ln -s "$SCRATCH/dash-out" "$UQ/-P"
+ln -s "$SCRATCH/dash-out" "$UQ/-"
+dash_refused() {
+    assert_rc "$1: exit 2" 2 "$RC"
+    assert_contains "$1: refused before running" "ERR quiet-run-usage: label 'suite' requires a tracked" "$OUT"
+    assert_eq "$1: the outside suite never ran" "" "$(find "$SCRATCH" -maxdepth 1 -name dash-ran)"
+}
+OUT=$(uq env HOME="$UQ/home" bash quiet-run.sh suite -- bash -P/test-x.sh); RC=$?
+dash_refused "symlink '-P' out of the worktree, HOME inside it"
+OUT=$(uq env OLDPWD="$UQ/home" bash quiet-run.sh suite -- bash -/test-x.sh); RC=$?
+dash_refused "symlink '-' out of the worktree, OLDPWD inside it"
+OUT=$(uq env HOME="$UQ/home" bash quiet-run.sh suite -P/test-x.sh); RC=$?
+assert_rc "no '--', symlink '-P': exit 2" 2 "$RC"
+case "$OUT" in
+    *"; run:"*) echo "FAIL a suite outside the worktree must not be suggested: $OUT"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS no command is suggested for a suite outside the worktree" ;;
+esac
+OUT=$(uq bash quiet-run.sh suite -- bash ./-sub/test-x.sh); RC=$?
+assert_rc "untracked suite in a '-sub' directory runs" 0 "$RC"
+OUT=$(uq bash quiet-run.sh suite -sub/test-x.sh); RC=$?
+assert_usage "no '--', suite in a '-sub' directory" "bash scripts/cr/impacted-suites.sh --run ./-sub/test-x.sh"
+OUT=$(uq bash quiet-run.sh suite -- bash ./-foo.test.ts); RC=$?
+assert_usage "JS/TS test file starting with '-'" "bash scripts/cr/impacted-suites.sh --run ./-foo.test.ts"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All quiet-run.sh guard cases passed."
