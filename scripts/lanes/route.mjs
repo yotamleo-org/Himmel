@@ -586,7 +586,8 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
         if (!rankedClass(m) || !onChain(m, chainName) || !kindAllowedForModel(m, kind)) continue;
         if ((state.models?.[m.id]?.bank ?? state.bank) === 'spent') continue;
         if (bandAt(modelData.resolveModelId(models, m.id).band) < floor) continue;
-        const fallback = effortOnModel(m, effort ?? 'medium');
+        const laneDefault = [m.effort, lane.effort].find((e) => EFFORT_ORDER.includes(e));
+        const fallback = effortOnModel(m, laneDefault ?? effort ?? 'medium');
         for (const p of usable.filter((x) => x.model === m.id)) {
           const at = pointFit(p) === 2 ? p.effort : fallback;
           if (!at || !(m.efforts ?? []).includes(at)) continue;

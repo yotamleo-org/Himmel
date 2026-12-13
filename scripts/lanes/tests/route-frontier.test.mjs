@@ -73,6 +73,23 @@ test('a point with no effort scores only at an effort the model lane accepts, ma
   assert.deepEqual([got.effort, got.effort_basis], ['low', 'table']);
 });
 
+test('a point with effort null or top scores at the model lane default, not the row effort', () => {
+  for (const effort of [null, 'top']) {
+    const frontier = doc(['terminal-bench-4.1', 'frontiercode-aa-2.0'].map((benchmark) => point({ model: 'claude-opus-5-5', effort, benchmark })));
+    const got = pick(H12, snapshot('adopter-repo'), { frontier, effort: 'high' });
+    assert.deepEqual([got.effort, got.effort_basis], ['medium', 'table'], String(effort));
+  }
+});
+
+test('the seed carries the independent Vals Code Migration points, and they score', () => {
+  const got = SEED.points.filter((p) => p.benchmark === 'vals-code-migration-1.1' && !p.vendor_sourced).map((p) => [p.model, p.score, p.effort]);
+  assert.deepEqual(got, [['gemini-4-argon', 70.8, 'top'], ['claude-sonnet-5-5', 86.9, 'top'], ['claude-opus-5-5', 81.0, 'top']]);
+  const opus = pick(H12, snapshot('adopter-repo'));
+  assert.deepEqual([opus.model, opus.q], ['claude-opus-5-5', 0.97]);
+  const spent = STATUS.replace('opus funded', 'opus spent').replace('fable funded', 'fable spent');
+  assert.equal(pick(H12, snapshot('adopter-repo', spent))?.model, 'claude-sonnet-5-5');
+});
+
 test('a point naming an effort the lane lacks yields no candidate', () => {
   const frontier = doc([point({ effort: 'top', benchmark: 'terminal-bench-4.1' }), point({ effort: 'max', model: 'claude-opus-5-5' }), point({ effort: 'max', model: 'claude-opus-5-5', benchmark: 'frontiercode-aa-2.0' })]);
   assert.equal(pick(H12, snapshot('adopter-repo'), { frontier }), null);

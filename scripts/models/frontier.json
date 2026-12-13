@@ -87,6 +87,10 @@
     { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "vals-index", "score": 70.1, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
     { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "vals-index", "score": 70.9, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
 
+    { "model": "gemini-4-argon", "effort": "top", "effort_source": "top", "benchmark": "vals-code-migration-1.1", "score": 70.8, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "vals-code-migration-1.1", "score": 86.9, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "vals-code-migration-1.1", "score": 81.0, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
+
     { "model": "gemini-4-carbon", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1769, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
     { "model": "gemini-4-neon", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1765, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
     { "model": "gemini-4-hydrogen", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1701, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
