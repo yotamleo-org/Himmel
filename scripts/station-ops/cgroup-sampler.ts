@@ -154,6 +154,14 @@ function append(path: string, row: unknown) {
 
 const rowsOf = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean);
 const joined = (rows: string[]) => rows.map((l) => `${l}\n`).join("");
+const identity = (line: string) => {
+  try {
+    const { reviewed, ...row } = JSON.parse(line);
+    return JSON.stringify(row);
+  } catch {
+    return line;
+  }
+};
 
 export function prune(env: Env, now: number, settle: () => void = () => Bun.sleepSync(1000)) {
   for (const [path, days] of [[samplesFile(env), KEEP_DAYS.samples], [eventsFile(env), KEEP_DAYS.events]] as const) {
@@ -163,18 +171,18 @@ export function prune(env: Env, now: number, settle: () => void = () => Bun.slee
       try { return Date.parse(JSON.parse(l).ts) < now - days * 86_400_000; } catch { return false; }
     };
     const carry = () => {
-      const have = new Set(rowsOf(path));
-      appendFileSync(path, joined(rowsOf(old).filter((l) => !have.has(l) && !expired(l))));
+      const have = new Set(rowsOf(path).map(identity));
+      const lost = rowsOf(old).filter((l) => !have.has(identity(l)) && !expired(l));
+      if (!lost.length) return;
+      appendFileSync(path, (readFileSync(path, "utf8").endsWith("\n") ? "" : "\n") + joined(lost));
     };
-    if (existsSync(old)) {
-      carry();
-      unlinkSync(old);
-    }
+    if (existsSync(old)) carry();
     const all = rowsOf(path);
     const kept = all.filter((l) => !expired(l));
     if (kept.length === all.length) continue;
     const tmp = `${path}.${process.pid}.tmp`;
     writeFileSync(tmp, joined(kept));
+    if (existsSync(old)) unlinkSync(old);
     linkSync(path, old);
     renameSync(tmp, path);
     settle();

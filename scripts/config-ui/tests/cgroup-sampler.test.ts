@@ -190,11 +190,24 @@ test("a writer that held the old file loses no row, even a round late, and a cra
   expect(stamps()).toEqual(["01", "02"]);
   appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:03Z"));
   prune(h.env, now, () => {});
-  expect(stamps()).toEqual(["01", "02", "03"]);
-  expect(existsSync(`${h.events}.old`)).toBe(false);
+  appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:04Z"));
+  prune(h.env, now, () => {});
+  expect(stamps()).toEqual(["01", "02", "03", "04"]);
   writeFileSync(`${h.events}.old`, readFileSync(h.events));
   prune(h.env, now, () => {});
-  expect(stamps()).toEqual(["01", "02", "03"]);
+  expect(stamps()).toEqual(["01", "02", "03", "04"]);
+});
+
+test("a reviewed mark is not undone and a half-written row does not swallow a carried one", () => {
+  const h = home();
+  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
+  const ts = "2026-12-12T00:00:01Z";
+  const now = Date.parse("2026-12-13T00:00:00Z");
+  writeFileSync(`${h.events}.old`, `${JSON.stringify({ ts, unit: "a" })}\n${JSON.stringify({ ts, unit: "b" })}\n`);
+  writeFileSync(h.events, `${JSON.stringify({ ts, unit: "a", reviewed: "runaway" })}\n{"ts":"${ts}","un`);
+  prune(h.env, now, () => {});
+  const rows = readFileSync(h.events, "utf8").split("\n").filter((l) => l.endsWith("}")).map((l) => JSON.parse(l));
+  expect(rows.map((r) => [r.unit, r.reviewed])).toEqual([["a", "runaway"], ["b", undefined]]);
 });
 
 test("a vanished watched unit whose journal cannot be read still aborts", () => {
