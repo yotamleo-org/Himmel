@@ -1,3 +1,4 @@
+// Promise: the shadow frontier pick never changes a route or a verify answer, never names a provider the egress matrix denies, and a bad frontier file or overlay never passes the lint.
 import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
