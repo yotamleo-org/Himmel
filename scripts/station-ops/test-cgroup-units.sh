@@ -133,6 +133,16 @@ units disarm
 chk nevered "disarm on a never-armed home exits 0" 0 "$RC"
 absent nevered "and creates no unit dir" "$UD"
 
+mk_box gone
+units arm --enforce
+chk gone "arm --enforce exit" 0 "$RC"
+rm -rf "$UD"
+: > "$D/systemctl.calls"
+units disarm
+chk gone "disarm after the unit dir was removed exits 0" 0 "$RC"
+has gone "and still reloads the manager" "$D/systemctl.calls" "--user daemon-reload"
+absent gone "and creates no unit dir" "$UD"
+
 mk_box nojq
 units arm
 chk nojq "arm exit" 0 "$RC"

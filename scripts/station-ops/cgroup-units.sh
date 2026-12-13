@@ -95,7 +95,7 @@ cu_arm() {
 
 cu_disarm() {
   local u f rc=0
-  [ -d "$CU_DIR" ] || [ -e "$CU_OBSERVE" ] || { echo "cgroup-units: disarmed"; return 0; }
+  [ -d "$CU_DIR" ] || [ -e "$CU_OBSERVE" ] || { cu_reload; echo "cgroup-units: disarmed"; return 0; }
   mkdir -p "$CU_DIR" || cu_die "cannot create $CU_DIR"
   cu_lock
   for u in $CU_UNITS; do
