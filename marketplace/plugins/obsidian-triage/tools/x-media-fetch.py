@@ -78,6 +78,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import clip_queue  # noqa: E402
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -1515,7 +1518,7 @@ def reprobe_no_video(args) -> int:
                   f"remain (capped by --limit; pass --limit 0 for all)")
         return 0
     restamped = kept = 0
-    for p, x in capped:
+    for p, x in clip_queue.tracking(capped, lambda c: c[0]):
         relpath = p.relative_to(args.vault).as_posix()
         if RATE_LIMIT_S > 0:
             time.sleep(RATE_LIMIT_S)
@@ -1599,7 +1602,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
     n_selected = 0
     py = scrapling_python()
     scrapling = py if py and scrapling_permitted(args.vault, "https://x.com/") else None
-    for p, x in selected:
+    for p, x in clip_queue.tracking(selected, lambda c: c[0]):
         n_selected += 1
         relpath = p.relative_to(args.vault).as_posix()
         try:
@@ -2007,7 +2010,9 @@ def main():
     if args.apply_digest is not None:
         sys.exit(run_apply_digest(args.apply_digest, args.digest_file))
     if args.repair_provenance is not None:
-        sys.exit(run_repair_provenance(args.repair_provenance))
+        with clip_queue.tracked(args.repair_provenance):
+            rc = run_repair_provenance(args.repair_provenance)
+        sys.exit(rc)
     if args.flag_screen is not None:
         sys.exit(run_flag_screen(args.flag_screen, args.detail))
     if args.clean_vtt is not None:
@@ -2081,7 +2086,9 @@ def main():
                         run["unstarted"] = len(cands) - i
                         return
                 run["probed"] += 1
-                if probe_clip(p, x, p.relative_to(args.vault).as_posix()) not in PROBE_MEDIA:
+                with clip_queue.tracked(p):
+                    probed = probe_clip(p, x, p.relative_to(args.vault).as_posix())
+                if probed not in PROBE_MEDIA:
                     continue
                 if _budget_spent():
                     run["unstarted"] = len(cands) - i

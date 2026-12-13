@@ -11,6 +11,7 @@ pass=0; fail=0
 ck() { if eval "$2"; then echo "  PASS  $1"; pass=$((pass+1)); else echo "  FAIL  $1"; fail=$((fail+1)); fi; }
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$tmp/Clippings"
 
 cat > "$tmp/Clippings/@PawelHuryn – 2026-06-12T014700+0200.md" <<'EOF'

@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 LIB = Path(__file__).resolve().parent.parent / "tools" / "lib"
+os.environ["LUNA_STATE_DIR"] = tempfile.mkdtemp(prefix="vd-state-")
 
 
 def load(name):
@@ -306,6 +307,17 @@ class NoteTest(unittest.TestCase):
     def test_legacy_pending_flag_blocks_enriched(self):
         note = "---\nneeds_thread: true\npending_stages: [visual_digest]\n---\nb\n"
         self.assertNotIn("enrichment_state: enriched", VD.mark_stage_done(note, "visual_digest"))
+
+    def test_artifact_and_injected_note_are_queued(self):
+        tmp = Path(tempfile.mkdtemp(prefix="vd-queue-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        note = tmp / "n.md"
+        note.write_text("---\npending_stages: [transcript]\n---\nb\n")
+        art = VD.write_transcript_artifact(tmp / "_evidence", "s", "hello", "u", "m")
+        VD.inject_transcript(note, "hello")
+        queued = (Path(os.environ["LUNA_STATE_DIR"]) / "qmd-dirty-paths.queue").read_text().splitlines()
+        self.assertIn(str(art.resolve()), queued)
+        self.assertIn(str(note.resolve()), queued)
 
     def test_transcript_artifact_carries_stamps(self):
         tmp = Path(tempfile.mkdtemp(prefix="vd-art-"))

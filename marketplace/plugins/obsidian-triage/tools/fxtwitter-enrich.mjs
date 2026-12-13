@@ -46,6 +46,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { trackClipWrite } from "./lib/clip-queue.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
@@ -1010,7 +1011,11 @@ async function dryRunYamlCheck(rel, fmRaw, markers) {
   return null;
 }
 
-export async function processClip(clipPath, vault, dryRun, opts = {}) {
+export function processClip(clipPath, vault, dryRun, opts = {}) {
+  return trackClipWrite(clipPath, () => enrichClip(clipPath, vault, dryRun, opts), { dryRun });
+}
+
+async function enrichClip(clipPath, vault, dryRun, opts) {
   const rel = relative(vault, clipPath).split(sep).join("/");
   let text;
   try {
@@ -1292,7 +1297,11 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
  * Idempotent: a second apply finds the identical section and reports
  * no-new-text without writing.
  */
-export async function rethreadClip(clipPath, vault, apply, opts = {}) {
+export function rethreadClip(clipPath, vault, apply, opts = {}) {
+  return trackClipWrite(clipPath, () => rethreadOne(clipPath, vault, apply, opts), { dryRun: !apply });
+}
+
+async function rethreadOne(clipPath, vault, apply, opts) {
   const rel = relative(vault, clipPath).split(sep).join("/");
   let text;
   try { text = readFileSync(clipPath, "utf-8"); }

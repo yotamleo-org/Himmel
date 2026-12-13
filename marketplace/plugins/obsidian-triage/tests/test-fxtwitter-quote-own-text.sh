@@ -10,6 +10,7 @@ SCRIPT="$TOOLS_DIR/fxtwitter-enrich.mjs"
 
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/cr-quote-own-text.XXXXXX")"
 trap 'rm -rf "$tmpdir"' EXIT
+export LUNA_STATE_DIR="$tmpdir/luna-state"
 
 fail=0
 check() {
