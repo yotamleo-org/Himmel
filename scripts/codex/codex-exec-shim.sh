@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
+# billed-exempt: PATH shim that filters codex flags and forwards to the real codex binary; callers carry the opt-in
 set -u
 set -f
 
