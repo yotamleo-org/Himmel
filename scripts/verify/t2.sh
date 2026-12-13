@@ -275,7 +275,7 @@ t2_main() {
             --repo) repo="${2:-}"; shift ;;
             --base) base="${2:-}"; shift ;;
             --system) SYSTEM=1 ;;
-            --) shift; cmd="$*"; break ;;
+            --) shift; if [ $# -le 1 ]; then cmd="${1:-}"; else cmd="$(printf '%q ' "$@")"; fi; break ;;
             *) say "unknown argument: $1"; return 2 ;;
         esac
         shift
@@ -297,9 +297,9 @@ t2_main() {
     [ "$OS_ID" = arch ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
     t2_useradd "$ticket" || return 4
     t2_stage_job "$repo" "$mb" "$work" || { say "staging on $VM failed"; return 4; }
+    [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty"
     t2_exec "$(t2_guest_cmd "$cmd")"
     rc=$?
-    [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty"
     t2_artifact "$head" "$mb" "$rc" "$dirty" "$ticket" "$started" $(($(date +%s%3N) - t0)) || return 4  # gnu-ok: Linux-only
     say "wrote $VERIFY_HOME/$head/t2.json (rc_head=$rc, $VM user $JOB_USER)"
     [ "$rc" -eq 0 ] || return 1

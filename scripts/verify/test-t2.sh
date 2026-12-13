@@ -110,7 +110,9 @@ check "four jobs share one boot and one power off" test "$(count 'boot ') $(coun
 
 world
 inlib '
-    SYSTEM=0; t2_join himmel-ar-1 && ! bash -c '\''. "$1"; . "$2"; SYSTEM=1; t2_join himmel-ar-1'\'' _ "$1" "$2"' "$T2" "$FAKE" >/dev/null 2>&1
+    SYSTEM=0; t2_join himmel-ar-1 || exit 1
+    bash -c '\''. "$1"; . "$2"; SYSTEM=1; t2_join himmel-ar-1'\'' _ "$1" "$2"
+    [ $? -eq 3 ]' "$T2" "$FAKE" >/dev/null 2>&1
 check "--system is refused while the VM is shared" test $? -eq 0
 world
 inlib '
@@ -121,6 +123,14 @@ world
 inlib 't2_main --ticket TEST-1 --system --repo "$1" -- true' "$REPO" >/dev/null 2>&1
 check "a --system job restores the snapshot afterwards" logged "restore himmel-ar-1"
 check "a restored VM is not left flagged dirty" test ! -e "$W/verify/t2/himmel-ar-1.dirty"
+
+world
+inlib 't2_exec() { kill -TERM $$; }; t2_main --ticket TEST-1 --system --repo "$1" -- true' "$REPO" >/dev/null 2>&1
+check "an interrupted --system job still restores the snapshot" logged "restore himmel-ar-1"
+
+world
+inlib 't2_exec() { printf "%s" "$1" >"$W/cmd"; }; t2_main --ticket TEST-1 --repo "$1" -- ls "a b"' "$REPO" >/dev/null 2>&1
+check "a multi-word argument reaches the guest as one" grep -q 'a.*\\.*\\.*b' "$W/cmd"
 
 world
 : >"$W/stuck"
