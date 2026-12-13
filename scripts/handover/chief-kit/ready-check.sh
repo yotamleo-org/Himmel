@@ -1717,7 +1717,7 @@ ev_decide() {
     fi
     case "$last" in
         "evidence: required")
-            last=$(printf '%s\n' "$out" | sed -n 's/^required\.sh: opt-out refused: //p' | head -n 1)
+            last=$(printf '%s\n' "$out" | sed -n 's/^required\.sh: opt-out refused: //p' | awk '{ printf "%s%s", s, $0; s = "; " }')
             echo "REQ${last:+ $key: $last}" ;;
         "evidence: not required ("*")") last="${last#evidence: not required (}"; echo "OK ${last%)}" ;;
         *) echo "FAIL unreadable input ($key: required.sh answered: ${last:-no output})" ;;
@@ -1785,7 +1785,7 @@ if [ "$ONLY7" -eq 0 ]; then
                     FAIL*) ev_out="$ev_out
 $ev_res" ;;
                     REQ) ev_req_any=1 ;;
-                    "REQ "*) ev_req_any=1; ev_refused="${ev_res#REQ }" ;;
+                    "REQ "*) ev_req_any=1; ev_refused="${ev_refused:+$ev_refused; }${ev_res#REQ }" ;;
                     "OK "*) [ -n "$ev_why" ] || ev_why="${ev_res#OK }" ;;
                 esac
             done

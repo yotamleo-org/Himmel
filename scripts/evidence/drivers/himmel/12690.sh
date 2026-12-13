@@ -20,8 +20,9 @@ check() {
     echo "   proof:   $2"
     echo "   changed: $3"
     out="$(bash "$RS" decide --proof "$w/proof" --changed "$w/changed" 2>/dev/null)"
-    echo "   -> $out"
-    case "$out" in "$4"*) ;; *) bad="$bad $1" ;; esac
+    rc=$?
+    echo "   -> $out (exit $rc)"
+    case "$rc:$out" in "0:$4"*) ;; *) bad="$bad $1" ;; esac
 }
 
 echo "1. unit tests offered as the whole proof for a behaviour script"

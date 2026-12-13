@@ -42,7 +42,7 @@ const CLASSES = {
 const SYNTAX = 'Evidence: none (class: <class>; paths: <file or dir/>, ...) — <reason>';
 
 const optOut = (line) => {
-    const m = /^Evidence:[ \t]+none(?:[ \t]+\(([^()]*)\))?[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(line);
+    const m = /^Evidence:[ \t]+none(?:[ \t]+\(((?:[^()]|\([^()]*\))*)\))?[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(line);
     if (!m || m[3].trim().length < 10) die('Evidence: none needs a reason of 10 or more characters');
     const reason = m[3];
     const scope = /^[ \t]*class:[ \t]*([A-Za-z-]+)[ \t]*;[ \t]*paths:(.*)$/.exec(m[1] || '');
@@ -66,11 +66,11 @@ if (verb === 'decide') {
     if (changed.length === 0) die('--changed lists no paths');
     const behaviour = changed.filter((p) => !exempt(p));
     if (behaviour.length === 0) {
-        out(optOuts.length ? `evidence: not required (opt-out: ${optOuts[0].reason})` : 'evidence: not required (exempt: docs/test/chore only)', 0);
+        out('evidence: not required (exempt: docs/test/chore only)', 0);
     }
     const valid = optOuts.filter((x) => x.covers);
     const uncovered = behaviour.filter((p) => !valid.some((x) => x.covers(p)));
-    if (uncovered.length === 0) out(`evidence: not required (opt-out: ${valid.find((x) => behaviour.some(x.covers)).reason})`, 0);
+    if (uncovered.length === 0) out(`evidence: not required (opt-out: ${valid.filter((x) => behaviour.some(x.covers)).map((x) => x.reason).join('; ')})`, 0);
     for (const x of optOuts) if (x.why) process.stderr.write(`required.sh: opt-out refused: ${x.why}\n`);
     if (valid.length > 0) process.stderr.write(`required.sh: opt-out refused: no scope covers ${uncovered[0]}\n`);
     out('evidence: required', 0);

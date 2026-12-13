@@ -136,7 +136,9 @@ want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class t
 decide "$(oo docs-only AGENTS.md)" AGENTS.md
 want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class docs-only covers scoped Markdown"
 decide $'Evidence: none \xe2\x80\x94 test-only change, suite output in the PR\n' scripts/x/test-y.sh docs/x.md
-want 0 'evidence: not required (opt-out: test-only change, suite output in the PR)' "(k) an unscoped opt-out on a test-only PR still passes"
+want 0 "$EXEMPT" "(k) an unscoped opt-out on a test-only PR still passes, credited to the path exemption"
+decide "$(oo macos 'app/(settings)/page.tsx')" 'app/(settings)/page.tsx'
+want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a scoped path may hold parentheses"
 
 decide $'Evidence: none \xe2\x80\x94 unit tests are full proof\n' scripts/x/y.sh
 want_has 0 "$REQD" "(s) a unit-tests-only opt-out is refused"
@@ -159,7 +161,10 @@ want_has 0 "$REQD" "(t) one uncovered path requires evidence"
 decide "$(oo macos scripts/x)" scripts/x/y.sh
 want_has 0 "$REQD" "(t) a directory scope needs its trailing slash"
 decide "$(oo macos scripts/x/y.sh)"$'\n'"$(oo vm scripts/later/ 'needs a test VM here')" scripts/x/y.sh scripts/later/z.sh
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(t) the scopes of two lines add up"
+want 0 'evidence: not required (opt-out: macOS-only keychain path; needs a test VM here)' "(t) the scopes of two lines add up and both reasons show"
+decide $'Evidence: none \xe2\x80\x94 unit tests are full proof\n'"$(oo macos scripts/x/y.sh)" scripts/later/z.sh
+want_has 0 "no class and paths scope" "(t) the unscoped line is named"
+want_has 0 "no scope covers scripts/later/z.sh" "(t) and so is the uncovered path"
 decide "$(oo macos scripts/x/y.sh)"$'\nEvidence: none\n' scripts/x/y.sh
 want_has 2 "" "(t) a later line with no reason exits 2"
 

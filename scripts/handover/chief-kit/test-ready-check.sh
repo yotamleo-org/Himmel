@@ -1802,6 +1802,9 @@ oo_out="$(oo_row 'Evidence: none (class: macos; paths: scripts/earlier/) - macOS
 contains "25 opt-out: a slice scoped elsewhere does not exempt this PR" "$oo_out" "$oo_fail"
 contains "25 opt-out: and the row names the uncovered path" \
     "$oo_out" "(opt-out refused, $KP-100: no scope covers scripts/x/run.sh)"
+oo_two="$(oo_row "Evidence: none - unit tests are full proof"$'\n'"Evidence: none (class: macos; paths: scripts/earlier/) - macOS-only keychain path")"
+contains "25 opt-out: the row keeps the first refusal note" "$oo_two" "no class and paths scope"
+contains "25 opt-out: and the second one" "$oo_two" "; no scope covers scripts/x/run.sh)"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
