@@ -47,13 +47,13 @@ else
 fi
 count="${out%%$'\n'*}"
 echo "   read rc=$rc, threads with no reply: $count"
-case "$out" in *$'\n'*) printf '%s' "${out#*$'\n'}" | sed '/^$/d' ;; esac
+case "$out" in *$'\n'*) printf '%s' "${out#*$'\n'}" | sed '/^$/d; s/$/ |/' ;; esac
 
 echo
 echo "== 3. ready-check judges the same threads from its PR snapshot"
 snap="$(jq -c '.data.repository.pullRequest' "$w/reply.json")"
 if [ -n "${RT_SILENT_JQ:-}" ]; then
-    rows="$(printf '%s' "$snap" | jq -r ".reviewThreads.nodes[] | select($RT_SILENT_JQ) | \"   \(.path):\(.line) thread \(.id)\"")"
+    rows="$(printf '%s' "$snap" | jq -r ".reviewThreads.nodes[] | select($RT_SILENT_JQ) | \"   \(.path):\(.line) thread \(.id) |\"")"
 else
     rows=""
     echo "   no silent-resolve predicate exists here"
