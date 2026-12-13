@@ -64,7 +64,7 @@ out="$(cd "$r" && HIMMEL_REPO="$r" PATH="$r/bin:$PATH" bash "$r/scripts/cr/clear
 rc=$?
 reasons="$(printf '%s\n' "$out" | grep -o 'REFUSED reason=[a-z-]*')"
 echo "exit: $rc"
-echo "$reasons"
+printf '%s\n' "$reasons" | sed 's/$/;/'
 after="$(git hash-object --no-filters "$ledger")" || fail "ledger hash after the run"
 
 [ -f "$r/.git/cr-pending/feat/x" ] || fail "the marker was cleared"
