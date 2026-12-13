@@ -534,6 +534,17 @@ test('the live himmel-guard hooks.json matches GUARD_HOOKS: the five universal f
   assert.equal(wirer.GUARD_HOOKS.length, 5);
 });
 
+test('himmel-guard matchers come from himmel-ops and an unreadable lookup fails closed', () => {
+  const guard = readFileSync(GUARD_HOOKS_PATH, 'utf8');
+  const ops = JSON.parse(readFileSync(join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json'), 'utf8'));
+  const privesc = ops.hooks.PreToolUse.find((group) => group.hooks[0].command.includes('/block-docker-privesc.sh"'));
+  privesc.matcher = '';
+  assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /no single matcher/);
+  privesc.matcher = 'Bash';
+  assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /inventory mismatch/);
+  assert.throws(() => wirer.assertGuardHooks(guard, '{"hooks":{}}'), /no single matcher/);
+});
+
 test('a drifted himmel-guard hooks.json fails --check without writing', () => {
   const root = makeTmpDir('wire-guard-');
   const dir = join(root, 'himmel-guard', 'hooks');

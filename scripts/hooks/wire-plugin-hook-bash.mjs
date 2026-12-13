@@ -62,26 +62,38 @@ export const EXPECTED_HOOKS = Object.freeze([
   { event: 'PostToolUseFailure', script: 'suggest-missing-path.sh', source: 'plugin' , himmelScope: true },
 ]);
 const GUARD_DIR = '${CLAUDE_PLUGIN_ROOT}/hooks';
-const guardFence = (matcher, script) => ({
-  matcher,
+const guardFence = (script) => ({
+  matcherFrom: script,
   command: `bash "${GUARD_DIR}/translate-tool-call.sh" --himmel-skip "${GUARD_DIR}/fences/hooks/${script}"`,
 });
 export const GUARD_HOOKS = Object.freeze([
   {
-    matcher: 'Bash|PowerShell',
+    matcherFrom: 'block-docker-privesc.sh',
     command: `if grep -qs 'block-destructive-commands.sh' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; bash "${GUARD_DIR}/translate-tool-call.sh" "${GUARD_DIR}/block-destructive-commands.sh"`,
   },
-  guardFence('Bash|PowerShell', 'block-docker-privesc.sh'),
-  guardFence('Bash|PowerShell', 'block-infra-destroy.sh'),
-  guardFence('Bash', 'block-busy-loop.sh'),
-  guardFence('WebSearch|WebFetch', 'block-token-shaped-web-query.sh'),
+  guardFence('block-docker-privesc.sh'),
+  guardFence('block-infra-destroy.sh'),
+  guardFence('block-busy-loop.sh'),
+  guardFence('block-token-shaped-web-query.sh'),
 ]);
+const OPS_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
 
-export function assertGuardHooks(text) {
+function opsMatcher(ops, script) {
+  const found = (ops.hooks?.PreToolUse ?? []).filter((group) =>
+    group.hooks?.some((hook) => String(hook.command).includes(`/${script}"`)));
+  const matcher = found.length === 1 ? found[0].matcher : undefined;
+  if (typeof matcher !== 'string' || matcher === '') {
+    fail(`himmel-ops hooks.json gives no single matcher for ${script}`);
+  }
+  return matcher;
+}
+
+export function assertGuardHooks(text, opsText = readFileSync(OPS_HOOKS_PATH, 'utf8')) {
   const actual = parseJson(text, 'himmel-guard hooks').hooks;
+  const ops = parseJson(opsText, 'himmel-ops hooks');
   const expected = {
-    PreToolUse: GUARD_HOOKS.map(({ matcher, command }) => ({
-      matcher,
+    PreToolUse: GUARD_HOOKS.map(({ matcherFrom, command }) => ({
+      matcher: opsMatcher(ops, matcherFrom),
       hooks: [{ type: 'command', command, timeout: 15 }],
     })),
   };
