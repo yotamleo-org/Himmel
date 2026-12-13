@@ -72,6 +72,7 @@ mv "$tmp" "$settings"
 SH
 cat > "$repo/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 set -euo pipefail
 settings="$1"
 [ -f "$settings" ] || exit 0

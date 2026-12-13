@@ -73,6 +73,7 @@ exit 0
 SH
 cat > "$fixtureRepo/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 rm -f stale.marker
 exit 0
 SH
@@ -318,11 +319,13 @@ exit 0
 SH
 cat > "$fixtureRepo2b/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 rm -f wedge-a.marker wedge-c.marker
 exit 0
 SH
 cat > "$fixtureRepo2b/scripts/lib/unwire-pretooluse-hooks.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--sessionend" ] && exit 0
 rm -f wedge-b.marker
 exit 0
 SH
@@ -520,6 +523,7 @@ exit 0
 SH
 cat > "$fixtureRepoJ/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 rm -f wedge-item.marker
 exit 0
 SH

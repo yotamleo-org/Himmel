@@ -549,6 +549,7 @@ cat > "$repoM/scripts/install/manifest.json" <<'JSON'
 JSON
 cat > "$repoM/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${SCOPE_LOG:-}" ] && echo "unwire-invoked" >> "$SCOPE_LOG"
 rm -f user-only.marker
 exit 0

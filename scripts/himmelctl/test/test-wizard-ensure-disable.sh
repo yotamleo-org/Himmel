@@ -78,6 +78,7 @@ exit 0
 SH
 cat > "$fixtureRepo/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${DISABLE_LOG:-}" ] && echo "unwire-statusline" >> "$DISABLE_LOG"
 rm -f wiring.marker
 exit 0
@@ -179,6 +180,7 @@ cat > "$repoDeg/scripts/install/manifest.json" <<'JSON'
 JSON
 cat > "$repoDeg/scripts/lib/unwire-pretooluse-hooks.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--sessionend" ] && exit 0
 [ -n "${DISABLE_LOG:-}" ] && echo "unwire-pretooluse-hooks" >> "$DISABLE_LOG"
 exit 0
 SH
@@ -269,12 +271,14 @@ exit 0
 SH
 cat > "$repoE/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${ORDER_LOG:-}" ] && echo "unwire-item-a" >> "$ORDER_LOG"
 rm -f item-a.marker
 exit 0
 SH
 cat > "$repoE/scripts/lib/unwire-pretooluse-hooks.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--sessionend" ] && exit 0
 [ -n "${ORDER_LOG:-}" ] && echo "unwire-item-b" >> "$ORDER_LOG"
 rm -f item-b.marker
 exit 0
@@ -379,6 +383,7 @@ exit 0
 SH
 cat > "$repoG/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${DISABLE_LOG_G:-}" ] && echo "unwire-item-x" >> "$DISABLE_LOG_G"
 rm -f x.marker
 exit 0
@@ -447,6 +452,7 @@ exit 0
 SH
 cat > "$repoH/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 # a full
 # `env` dump here would print the OPERATOR'S REAL, ambient secrets (whatever
 # happens to be in the shell that launched scripts/test-adopt.sh) straight
@@ -519,6 +525,7 @@ exit 0
 SH
 cat > "$repoI/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 sleep 30 &
 echo $! > "$GRANDCHILD_PID_FILE_I"
 wait
@@ -593,6 +600,7 @@ exit 0
 SH
 cat > "$repoJ/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 rm -f x.marker
 exit 0
 SH
@@ -689,12 +697,14 @@ exit 0
 SH
 cat > "$repoL/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${ORDER_LOG_L:-}" ] && echo "unwire-item-x" >> "$ORDER_LOG_L"
 rm -f x.marker
 exit 0
 SH
 cat > "$repoL/scripts/lib/unwire-pretooluse-hooks.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--sessionend" ] && exit 0
 [ -n "${ORDER_LOG_L:-}" ] && echo "unwire-item-y" >> "$ORDER_LOG_L"
 exit 1
 SH
@@ -817,6 +827,7 @@ exit 0
 SH
 cat > "$repoN/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${DISABLE_LOG_N:-}" ] && echo "unwire-item-a" >> "$DISABLE_LOG_N"
 rm -f n-a.marker
 exit 0
@@ -898,6 +909,7 @@ exit 0
 SH
 cat > "$repoO/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${DISABLE_LOG_O:-}" ] && echo "unwire-item-a" >> "$DISABLE_LOG_O"
 rm -f o-a.marker
 exit 0
@@ -1015,6 +1027,7 @@ exit 0
 SH
 cat > "$repoQ/scripts/lib/unwire-pretooluse-hooks.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--sessionend" ] && exit 0
 [ -n "${UNWIRE_LOG:-}" ] && echo "unwire-prune-item" >> "$UNWIRE_LOG"
 rm -f prune.marker
 exit 0
@@ -1126,6 +1139,7 @@ exit 0
 SH
 cat > "$repoS/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${DISABLE_LOG_S:-}" ] && echo "unwire-item-s-a" >> "$DISABLE_LOG_S"
 rm -f s-a.marker
 exit 0
@@ -1272,12 +1286,14 @@ exit 0
 SH
   cat > "$dir/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 [ -n "${DISABLE_LOG_T:-}" ] && echo "unwire-statusline" >> "$DISABLE_LOG_T"
 rm -f override-a.marker override-c.marker
 exit 0
 SH
   cat > "$dir/scripts/lib/unwire-pretooluse-hooks.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--sessionend" ] && exit 0
 [ -n "${DISABLE_LOG_T:-}" ] && echo "unwire-pretooluse-hooks" >> "$DISABLE_LOG_T"
 rm -f override-b.marker
 exit 0
@@ -1387,6 +1403,7 @@ exit 0
 SH
 cat > "$repoU/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 printf '{}\n' > "$1"
 exit 0
 SH

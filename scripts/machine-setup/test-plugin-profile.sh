@@ -159,9 +159,11 @@ CALL_LOG="$TMP/calls.log"
 : > "$CALL_LOG"
 
 LIST_LOG="$TMP/lists.log"
+mkdir -p "$TMP/state"
+echo '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$TMP/state/state.json"
 run() {
   rm -f "$TMP/overlay"
-  PATH="$STUB_DIR:$PATH" CALL_LOG="$CALL_LOG" STUB_LIVE="${STUB_LIVE:-}" STUB_LIST_FAIL="${STUB_LIST_FAIL:-}" STUB_CRLF="${STUB_CRLF:-0}" STUB_LIST_MODE="${STUB_LIST_MODE:-normal}" STUB_LIST_JSON="${STUB_LIST_JSON:-}" STUB_JSON_LIVE="${STUB_JSON_LIVE:-}" \
+  HIMMELCTL_CACHE_DIR="$TMP/state" PATH="$STUB_DIR:$PATH" CALL_LOG="$CALL_LOG" STUB_LIVE="${STUB_LIVE:-}" STUB_LIST_FAIL="${STUB_LIST_FAIL:-}" STUB_CRLF="${STUB_CRLF:-0}" STUB_LIST_MODE="${STUB_LIST_MODE:-normal}" STUB_LIST_JSON="${STUB_LIST_JSON:-}" STUB_JSON_LIVE="${STUB_JSON_LIVE:-}" \
     STUB_OVERLAY="$TMP/overlay" STUB_APPLY_MODE="${STUB_APPLY_MODE:-mutate}" STUB_LIST_FAIL_AFTER_WRITE="${STUB_LIST_FAIL_AFTER_WRITE:-}" STUB_PROJECT_LIVE="${STUB_PROJECT_LIVE:-}" LIST_LOG="$LIST_LOG" \
     bash "$script" "$@" 2>&1
 }
