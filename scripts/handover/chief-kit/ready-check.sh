@@ -50,7 +50,7 @@
 #      (read-only: no label written); variable off or unset: nothing is added.
 #   3. GraphQL unresolved review threads == 0. The snapshot follows every
 #      page with cursor/hasNextPage guards and the same 50-page ceiling as
-#      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS.
+#      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS. 3b: a resolved CodeRabbit thread with no non-bot reply in its last five comments FAILs (path:line, thread id).
 #   4. CR ledger: <git-common-dir>/cr-critic-scores.jsonl has >=1 row for
 #      <head-sha> with status "ok": a critic avail row (not claude,
 #      claude-floor or codex-adv), or an evidence/judge-go/dependabot-go row for
@@ -1018,6 +1018,21 @@ if [ "$threads_ok" -eq 1 ]; then
     fi
 else
     mark_fail
+fi
+
+. "$SELF_DIR/../../lib/open-review-threads.sh" || { echo "ready-check: cannot load open-review-threads.sh" >&2; exit 2; }
+if [ "$threads_ok" -eq 1 ]; then
+    if ! silent_rows=$(printf '%s' "$snapshot" | jq -r ".[0].reviewThreads.nodes[] | select($RT_SILENT_JQ) | \"       \(.path // \"?\"):\(.line // .originalLine // \"?\") thread \(.id)\(${RT_WINDOW_NOTE_JQ})\""); then
+        silent_rows=""
+        echo "[FAIL] 3b. cannot read the resolved CodeRabbit threads"
+        mark_fail
+    elif [ -z "$silent_rows" ]; then
+        echo "[PASS] 3b. every resolved CodeRabbit thread carries a reply"
+    else
+        echo "[FAIL] 3b. $(printf '%s\n' "$silent_rows" | wc -l | tr -d ' ') resolved CodeRabbit thread(s) with no reply (answer each with thread-resolve-action-cli.mjs --reason fixed|followup|rejected):"
+        printf '%s\n' "$silent_rows"
+        mark_fail
+    fi
 fi
 
 common_dir=$(git rev-parse --git-common-dir 2>/dev/null)
