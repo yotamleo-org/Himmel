@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# billed-exempt: checks _suite_timeout_for entry for offline test-claude-api.sh, makes no billed call
 # evidence: the suite runner gives four slow suites a per-attempt Linux cap of at least 900 seconds.
 # not-shown: the Darwin doubling of each cap, and how long the four suites take on a hosted runner
 set -u
