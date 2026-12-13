@@ -26,6 +26,7 @@ function mergeOverlay(data, overlay) {
     models: mergeBy('id', data.models, models),
   };
   for (const [name, line] of Object.entries(lines)) merged.lines[name] = { ...merged.lines[name], ...line };
+  if (models.some((m) => m.line !== undefined && !Object.hasOwn(merged.lines, m.line))) return null;
   return validateSchema(merged) === null ? merged : null;
 }
 
@@ -115,7 +116,7 @@ function pickInFamily(data, asked, family) {
 }
 
 export function sameTier(data, subject, family) {
-  const asLine = data.lines?.[subject];
+  const asLine = data.lines && Object.hasOwn(data.lines, subject) ? data.lines[subject] : null;
   const asked = asLine
     ? { id: subject, rank: asLine.rank, warnings: [] }
     : resolveModelId(data, subject);
