@@ -76,9 +76,9 @@ for f in block-destructive-commands block-docker-privesc block-infra-destroy blo
 done
 
 template="$tree/docs/setup/settings-template.json"
-tier="$(jq -r '"enabled=\(.enabledPlugins["himmel-guard@himmel"]) on-demand=\(.onDemandPlugins | has("himmel-guard@himmel"))"' "$template")"
+tier="$(jq -r '"on \(.enabledPlugins["himmel-guard@himmel"]), optional \(.onDemandPlugins | has("himmel-guard@himmel"))"' "$template")"
 echo "template: $tier"
-[ "$tier" = "enabled=false on-demand=true" ] || bad="$bad template"
+[ "$tier" = "on false, optional true" ] || bad="$bad template"
 
 [ -z "$bad" ] || fail "wrong counts or tier for:$bad"
 echo "EVIDENCE-CLAIM holds"
