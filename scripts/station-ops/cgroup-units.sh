@@ -26,7 +26,7 @@ cu_ours() {
 
 cu_value() {
   local v
-  v="$(jq -er ".class_values.$1 | numbers | floor | select(. > 0)" "$CU_VALUES" 2>/dev/null)" || cu_die "no positive number at class_values.$1 in $CU_VALUES: nothing written"
+  v="$(jq -er ".class_values.$1 | numbers | floor | select(. >= ${2:-1})" "$CU_VALUES" 2>/dev/null)" || cu_die "no number of at least ${2:-1} at class_values.$1 in $CU_VALUES: nothing written"
   printf '%s' "$v"
 }
 
@@ -47,7 +47,7 @@ cu_arm() {
   if [ "$enforce" = 1 ]; then
     high="$(cu_value batch_slice.MemoryHigh)" || exit 1
     max="$(cu_value batch_slice.MemoryMax)" || exit 1
-    swap="$(cu_value batch_slice.MemorySwapMax)" || exit 1
+    swap="$(cu_value batch_slice.MemorySwapMax 0)" || exit 1
   fi
   command -v jq >/dev/null 2>&1 || cu_die "jq is required"
   mkdir -p "$CU_DIR" || cu_die "cannot create $CU_DIR"
@@ -83,7 +83,7 @@ cu_arm() {
     i=$((i + 1))
   done
   cu_reload
-  [ "$(systemctl --user show -p FragmentPath --value himmel-batch.slice 2>/dev/null)" = "$CU_DIR/himmel-batch.slice" ] \
+  [ "$(systemctl --user show -p FragmentPath --value himmel-batch.slice 2>/dev/null)" -ef "$CU_DIR/himmel-batch.slice" ] \
     || cu_die "the user manager does not load himmel-batch.slice from $CU_DIR (XDG_CONFIG_HOME differs from the manager's?): run disarm"
   if [ "$enforce" = 1 ]; then
     rm -f "$CU_OBSERVE" || cu_die "cannot remove $CU_OBSERVE"
@@ -95,7 +95,8 @@ cu_arm() {
 
 cu_disarm() {
   local u f rc=0
-  [ ! -d "$CU_DIR" ] || cu_lock
+  mkdir -p "$CU_DIR" || cu_die "cannot create $CU_DIR"
+  cu_lock
   for u in $CU_UNITS; do
     f="$CU_DIR/$u"
     [ -e "$f" ] || [ -L "$f" ] || continue

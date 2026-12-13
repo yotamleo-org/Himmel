@@ -179,6 +179,19 @@ units arm --enforce
 chk negative "a non-positive limit is refused" 1 "$RC"
 absent negative "nothing written" "$UD/himmel-batch.slice"
 
+mk_box slash
+EXTRA=(XDG_CONFIG_HOME="$D/cfg/")
+units arm
+chk slash "a trailing slash in XDG_CONFIG_HOME arms" 0 "$RC"
+EXTRA=()
+
+mk_box noswap
+jq '.class_values.batch_slice.MemorySwapMax = 0' "$VALUES" > "$D/values.json"
+EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
+units arm --enforce
+has noswap "a zero swap limit is rendered" "$UD/himmel-batch.slice" "MemorySwapMax=0"
+EXTRA=()
+
 mk_box scaled
 jq '.class_values.batch_slice |= (.MemoryHigh = 1468006400 | .MemoryMax = 1677721600 | .MemorySwapMax = 419430400)' "$VALUES" > "$D/values.json"
 EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
