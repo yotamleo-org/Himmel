@@ -49,7 +49,7 @@ spin="$spin :; done"
 token="ghp_$(printf 'a1%.0s' {1..18})"
 payload_for() {
     case "$1" in
-        block-destructive-commands) bash_payload "rm -rf /tmp/himmel-guard-fixture" ;;
+        block-destructive-commands) bash_payload "rm -rf ./himmel-guard-fixture" ;;
         block-docker-privesc) bash_payload "docker run --privileged alpine true" ;;
         block-infra-destroy) bash_payload "terraform destroy" ;;
         block-busy-loop) bash_payload "$spin" ;;
