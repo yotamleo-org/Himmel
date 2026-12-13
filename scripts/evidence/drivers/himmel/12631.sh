@@ -22,8 +22,8 @@ export HIMMEL_VERIFY_HOME="$w/verify" HIMMEL_VM_AR_LOCK_DIR="$w"
 [ -z "$(type -P flock)" ] || fail 'flock is still on PATH' # prim-ok: asserts the lock tool is hidden, takes no lock
 echo "1. PATH holds no flock program (stock macOS)"
 
-g() { git -C "$w/repo" -c user.email=t@t -c user.name=t "$@"; }
-{ g init -q && g commit -q --allow-empty -m base && g update-ref refs/remotes/origin/main HEAD; } || fail 'fixture repository'
+g() { git -C "$w/repo" "$@"; }
+{ g init -q && g config user.name example && g config user.email example@local && g commit -q --allow-empty -m base && g update-ref refs/remotes/origin/main HEAD; } || fail 'fixture repository'
 head="$(g rev-parse HEAD)"
 
 out="$(bash "$batch" enqueue --repo "$w/repo" --pr 1 --head "$head" --force 2>&1)"; rc=$?
