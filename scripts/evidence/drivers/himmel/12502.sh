@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the chief's Telegram reply path runs the scope-pushback check, and the CI entry runs the knockout gate, which catches a change no suite notices
 # not-shown: a live chief reply over Telegram, a live pull_request run of the Knockout gate workflow, and the four scripts left for the next slice
+# tools: bun
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
