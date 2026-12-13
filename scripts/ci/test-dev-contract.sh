@@ -93,9 +93,13 @@ mkdir -p scripts/evidence/drivers/himmel
 echo driver >scripts/evidence/drivers/himmel/42.sh
 commit
 red 'invalid.*verify-pr-evidence'
+touch .git/dev-contract/sentinel
+export DEV_CONTRACT_PRIVATE_SENTINEL=private
 cat >"$a/scripts/ci/verify-pr-evidence.sh" <<'STUB'
 set -eu
-test ! -e "$(git rev-parse --absolute-git-dir)/dev-contract/key"
+test ! -e "$(git rev-parse --absolute-git-dir)/dev-contract/sentinel"
+test -z "${DEV_CONTRACT_PRIVATE_SENTINEL:-}"
+test ! -e "$HOME/.gitconfig"
 python3 -I - "$2" "$4" "$6" <<'PYTHON'
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -117,6 +121,8 @@ echo 'console.log("DEFERRED")' >"$node_suite"
 red deferred
 echo 'console.log("SKIP")' >"$node_suite"
 red skip
+printf '%s\n' 'console.log("    ok 1 - nested # SKIP disabled\nok 1 - no covered call site spawns\n# skipped 1")' >"$node_suite"
+red 'skipped Bash'
 echo 'process.exit(124)' >"$node_suite"
 red 'timeout|124'
 cp "$root/scripts/hooks/run-hook-with-bash.test.mjs" "$node_suite"

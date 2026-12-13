@@ -41,6 +41,8 @@ red branch-json
 test ! -e .git/dev-contract
 run
 run --verify
+if run --head invalid; then exit 1; fi
+run --verify
 dir=.git/dev-contract
 file=$dir/receipt.json
 python3 -I - "$dir" "$file" <<'PY'

@@ -83,15 +83,20 @@ def select(paths, ticket):
     return sorted(suites), decision == b'evidence: required\n'
 
 
-def snapshot():
+def validate_checkout():
     if Path(git('rev-parse', '--show-toplevel')) != Path.cwd() or anchor.is_relative_to(Path.cwd()):
         raise ValueError('run at outgoing repo root using an external trusted anchor')
-    if git('status', '--porcelain', '--untracked-files=all'):
-        raise ValueError('commit or remove local changes for a clean outgoing head')
-    branch = git('symbolic-ref', 'HEAD')
     head = git('rev-parse', 'HEAD')
     if args.head != head:
         raise ValueError('supply the full checked-out HEAD')
+    return head
+
+
+def snapshot():
+    head = validate_checkout()
+    if git('status', '--porcelain', '--untracked-files=all'):
+        raise ValueError('commit or remove local changes for a clean outgoing head')
+    branch = git('symbolic-ref', 'HEAD')
     ref = git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', args.base)
     if not ref.startswith(('refs/remotes/', 'refs/heads/')):
         raise ValueError('unknown target, fetch and supply a branch ref')
@@ -146,8 +151,14 @@ def run(name, argv, seconds, cwd, stdin=b''):
         proc.wait()
         raise ValueError(f'{name} timeout, rerun the mandatory check')
     if name == portability:
+        filtered = sum(b'# SKIP test name does not match' in line for line in out.splitlines())
+        summary = re.search(rb'^# skipped (\d+)$', out, re.M)
+        if summary and int(summary[1]) > filtered:
+            raise ValueError('skipped Bash portability case, rerun the mandatory test')
         out = b'\n'.join(line for line in out.splitlines()
                          if not line.startswith(b'# skipped ') and b'# SKIP test name does not match' not in line)
+        if re.search(rb'(?im)^\s*(?:not )?ok .*#\s*(?:skip|todo)\b', out):
+            raise ValueError('skipped Bash portability case, rerun the mandatory test')
     if proc.returncode or re.search(rb'(?im)^\s*(?:\[?(?:skip(?:ped)?|deferred|pending|timeout|timed out)\b|# (?:skipped|todo) [1-9])', out):
         print(out.decode(errors='replace')[-3000:], file=sys.stderr)
         raise ValueError(f'{name} failed (exit {proc.returncode}), fix and rerun')
@@ -212,18 +223,29 @@ def suite(name, inputs, tmp, view):
     if name in (registration, evidence):
         output = tmp / Path(name).stem
         output.mkdir()
+        (output / 'home').mkdir()
+        if not shutil.which('bwrap'):
+            raise ValueError('pending rehearsal, install bubblewrap and enable Linux namespaces')
+        sandbox = ['bwrap', '--die-with-parent', '--unshare-all', '--new-session', '--clearenv',
+                   '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/out/home',
+                   '--setenv', 'TMPDIR', '/out',
+                   '--proc', '/proc', '--dev', '/dev']
+        for system in ('/usr', '/bin', '/lib', '/lib64', '/etc/ld.so.cache'):
+            if Path(system).exists():
+                sandbox += ['--ro-bind', system, system]
+        objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects')
+        sandbox += ['--ro-bind', anchor, '/anchor/scripts', '--ro-bind', view, '/repo',
+                    '--ro-bind', objects, '/repo/.git/objects', '--chdir', '/repo',
+                    '--bind', output, '/out']
+        tool = '/anchor/scripts/' + name
         if name == registration:
-            cmd = ['node', anchor / name, '--required']
+            cmd = ['node', tool, '--required']
         else:
-            # D2 reads exact proposed metadata from these private snapshots.
-            os.environ['DEV_CONTRACT_TITLE_FILE'] = str(tmp / 'title')
-            os.environ['DEV_CONTRACT_BODY_FILE'] = str(tmp / 'body')
-            cmd = ['bash', anchor / name, '--base', inputs['B']]
-        storage = Path(git('rev-parse', '--absolute-git-dir')) / 'dev-contract'
-        sandbox = ['bwrap', '--die-with-parent', '--unshare-pid', '--ro-bind', '/', '/',
-                   '--proc', '/proc', '--dev', '/dev', '--tmpfs', storage,
-                   '--bind', output, output, '--setenv', 'TMPDIR', output, '--']
-        return [*sandbox, *cmd, '--head', inputs['H'], '--out', output], Path.cwd()
+            for field in ('title', 'body'):
+                sandbox += ['--ro-bind', tmp / field, '/' + field,
+                            '--setenv', 'DEV_CONTRACT_' + field.upper() + '_FILE', '/' + field]
+            cmd = ['bash', tool, '--base', inputs['B']]
+        return [*sandbox, '--', *cmd, '--head', inputs['H'], '--out', '/out'], tmp
     if not (tmp / 'checked-out').exists():
         git('reset', '--hard', inputs['H'], cwd=view)
         for path in view.rglob('*'):
@@ -295,6 +317,7 @@ def main():
 
     signal.signal(signal.SIGALRM, timeout)
     signal.alarm(30)
+    validate_checkout()
     receipt = Receipt(Path(git('rev-parse', '--absolute-git-dir')), not args.verify)
     inputs, content = snapshot()
     print('required:', *inputs['required'], flush=True)
