@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # standalone-cli: operator — install or remove the Himmel cgroup slice and service units in the user manager
-# Usage: cgroup-units.sh arm [--enforce] | disarm | Exit: 0 done; 1 refused or a step failed; 2 usage. arm writes the observe form (--enforce adds the batch slice memory lines); nothing is enabled or started.
-# disarm removes only the files arm rendered. First stop and disable a sampler or warden you started. Limits applied with set-property (OP-2e by hand) stay, under ~/.config/systemd/user.control/.
-set -uo pipefail
+# Usage: cgroup-units.sh arm [--enforce] | disarm | Exit: 0 done; 1 refused or a step failed; 2 usage. arm writes the observe form (--enforce adds the batch slice memory lines); nothing is enabled or started.set -uo pipefail
 
 CU_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CU_ROOT="$(cd "$CU_HERE/../.." && pwd -P)"
