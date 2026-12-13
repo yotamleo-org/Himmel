@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-a29-pre-m2.sh: the user-scope writers keep writing while their item is recorded, and stop once it is marked off (spec A29).
+# Promise: an update leg never writes a marked-off item or loses a user's settings file.
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel) || exit 1
@@ -12,7 +13,7 @@ command -v node >/dev/null 2>&1 || fail "node required"
 command -v jq >/dev/null 2>&1 || fail "jq required"
 
 work_raw=$(mktemp -d -t a29.XXXXXX) || fail "mktemp failed"
-trap 'rm -rf "$work_raw"' EXIT
+trap 'chmod -R u+rwx "$work_raw" 2>/dev/null; rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 export HOME="$work/home"
 unset CLAUDE_CONFIG_DIR CLAUDE_USER_SETTINGS HIMMELCTL_CACHE_DIR HIMMEL_RECONCILE_PLUGINS
@@ -151,6 +152,29 @@ for on in true false; do
   rm -f "$user"
 done
 ok "d: a user opt-out and a symlinked settings file survive the plugin leg"
+
+ro="$work/ro"
+mkdir -p "$ro" || fail "e: cannot create $ro"
+for branch in restore rewrite; do
+  write_user
+  pre="$user.before.e"
+  cp "$user" "$pre"
+  filter='.enabledPlugins["qmd@himmel"] = true'
+  [ "$branch" = rewrite ] && filter="$filter | .other = 1"
+  jq "$filter" "$pre" > "$ro/target.json" || fail "e: cannot write the link target"
+  ln -sfn "$ro/target.json" "$user" || fail "e: cannot link the user file"
+  chmod 555 "$ro"
+  if [ -w "$ro" ]; then echo "skip: e: a chmod 555 directory is still writable here"; chmod 755 "$ro"; rm -f "$user" "$pre"; break; fi
+  out=$(update_leg _strip_install_enables "$user" "$pre" '["qmd@himmel"]' 2>&1); rc=$?
+  chmod 755 "$ro"
+  [ "$rc" -eq 0 ] || fail "e: $branch: a read-only link target aborted the strip (rc=$rc): $out"
+  grep -q "link target's directory is not writable" <<< "$out" || fail "e: $branch: no warning: $out"
+  left=$(find "$HOME/.claude" "$ro" -name '*.before.*' -o -name '*.strip.*' -o -name '*.new.*')
+  [ -z "$left" ] || fail "e: $branch: temp files left behind: $left"
+  [ -L "$user" ] || fail "e: $branch: the settings symlink was replaced"
+  rm -f "$user"
+done
+ok "e: a link target in a read-only directory warns, exits 0 and leaves no temp file"
 
 grep -q 'wire_user_claude_md' "$repo_root/scripts/himmel-update.sh" && fail "c: the update writes a user rule file again"
 ok "c: the update never writes a user rule file (A19)"

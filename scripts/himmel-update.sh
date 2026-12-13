@@ -2840,9 +2840,9 @@ _strip_install_enables() {
                 rm -f "$settings" "$tmp"
             elif [ -n "$before" ] && [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$before")" ]; then
                 rm -f "$tmp"
-                _replace_keeping_link "$before" "$settings"
+                _replace_keeping_link "$before" "$settings" || true
             else
-                _replace_keeping_link "$tmp" "$settings"
+                _replace_keeping_link "$tmp" "$settings" || rm -f "$tmp"
             fi
         else
             rm -f "$tmp"

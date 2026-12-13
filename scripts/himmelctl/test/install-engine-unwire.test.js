@@ -1,3 +1,4 @@
+// Promise: unwire removes each user-scope item it claims and keeps the user's own settings.
 'use strict';
 
 const test = require('node:test');
