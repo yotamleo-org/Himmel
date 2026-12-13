@@ -112,10 +112,10 @@ install_status_funnel() {
     local tmp="$1" f
     for f in ticket-status.sh status-marker.sh required-checks.sh prim.sh git-clean.sh timeout-bin.sh merge-rows-effective.py \
         flock.sh gh-read.sh gh-quota.sh gh-graphql-budget.sh load-dotenv.sh fleet_runtime.py; do
-        cp "$REPLAY_TREE/scripts/lib/$f" "$tmp/scripts/lib/$f"
+        cp "$REPLAY_TREE/scripts/lib/$f" "$tmp/scripts/lib/$f" || return 1
     done
-    cp -r "$REPLAY_TREE/scripts/lib/flock-fallback" "$tmp/scripts/lib/"
-    cp "$REPLAY_TREE/scripts/handover/chief-kit/worker-jira-status.sh" "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
+    cp -r "$REPLAY_TREE/scripts/lib/flock-fallback" "$tmp/scripts/lib/" || return 1
+    cp "$REPLAY_TREE/scripts/handover/chief-kit/worker-jira-status.sh" "$tmp/scripts/handover/chief-kit/worker-jira-status.sh" || return 1
     mkdir -p "$tmp/derive" "$tmp/dbin" "$tmp/ts"
     printf '[]\n' > "$tmp/derive/prs.json"
     echo 0 > "$tmp/derive/lock.rc"
@@ -146,10 +146,10 @@ STUBGH
 new_case() {
     TMP=$(mktemp -d "$SUITE_TMP/case.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
     export STUB_JIRA_BUILD=1
-    mog_build_fixture "$TMP"
+    mog_build_fixture "$TMP" || { echo "FAIL: mog_build_fixture" >&2; exit 1; }
     write_jira_stub "$TMP" "$1" "$2"
     install_stateful_node "$TMP"
-    install_status_funnel "$TMP"
+    install_status_funnel "$TMP" || { echo "FAIL: install_status_funnel" >&2; exit 1; }
     : > "$TMP/gh.log"; : > "$TMP/jira.log"; : > "$TMP/clear.log"
 }
 

@@ -4,8 +4,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/himmel-tmp.sh" || exit 2
-tmp_root="$(himmel_tmp_root)" || exit 2
-T="$(mktemp -d "$tmp_root/test-flock.XXXXXX")" || exit 2
+T="$(himmel_tmp_mkdir test-flock)" || exit 2
 HOLDER=""
 trap '[ -z "$HOLDER" ] || kill "$HOLDER" 2>/dev/null; rm -rf "$T"' EXIT
 fails=0
@@ -60,6 +59,7 @@ HOLDER=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$T/held" ] && break; sleep 0.1; done
 PATH="$T/bin" bash "$ROOT/scripts/handover/chief-kit/fleet-manifest.sh" watch "$m" add 5 --repo acme/demo >"$T/out" 2>&1
 check 'fleet-manifest.sh writes its row with no flock on PATH' 0 "$?"
+check 'the manifest holds exactly the requested PR 5 row' '[{"pr":5,"repo":"acme/demo"}]' "$(jq -c '[.watch[]? | {pr,repo}]' "$m")"
 [ -e "$T/releasing" ]; check 'fleet-manifest.sh waited for the lock holder' 0 "$?"
 drop
 

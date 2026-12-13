@@ -462,7 +462,7 @@ copy_portable() {
   for f in "${PORTABLE_FILES[@]}"; do
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
-      *.sh) copy_recorded "$f" exec ;;
+      *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
     echo "  $f"

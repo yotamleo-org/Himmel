@@ -40,6 +40,8 @@
 ^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|test-run-guard)$
 ^scripts/lib/(afk-sudo|fixtures|shims)/
 ^scripts/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|cjs|py|json|tsv|txt)$
+# The perl flock fallback flock.sh runs in place of util-linux flock (extensionless, so no rule above covers it).
+^scripts/lib/flock-fallback/flock$
 ^scripts/hooks/lib/
 ^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
 

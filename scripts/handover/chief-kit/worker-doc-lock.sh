@@ -24,14 +24,15 @@
 
 # doc_lock <doc> <caller-name>: open fd 9 on <doc>'s lock file and take an
 # exclusive flock, waiting for any other writer. rc 0 locked (release with
-# doc_unlock before exec'ing or running anything long); rc 3 flock is not
-# installed, nothing locked; rc 1 the lock could not be taken (reason on
+# doc_unlock before exec'ing or running anything long); rc 3 flock, realpath or
+# sha256sum is not installed, nothing locked; rc 1 the lock could not be taken (reason on
 # stderr, prefixed with <caller-name>), nothing locked.
 # shellcheck source=../../lib/flock.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/flock.sh" || return 1
 doc_lock() {
     local _dl_doc _dl_dir _dl_key
     command -v himmel_flock >/dev/null 2>&1 || return 3
+    command -v realpath >/dev/null 2>&1 && command -v sha256sum >/dev/null 2>&1 || return 3
     [ -e "$1" ] || { printf '%s: cannot lock %s: no such file\n' "$2" "$1" >&2; return 1; }
     # prim-ok: canon_path resolves directories only; the lock key must follow the doc file's own symlink so every writer shares one lock
     _dl_doc="$(realpath -- "$1")" || return 1

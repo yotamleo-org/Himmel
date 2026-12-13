@@ -37,7 +37,7 @@ export STUB_RUN_LIST_JSON_DEFAULT="$MOG_RUN_GREEN"
 
 new_case() {
     TMP=$(mktemp -d "$SUITE_TMP/case.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
-    mog_build_fixture "$TMP"
+    mog_build_fixture "$TMP" || { echo "FAIL: mog_build_fixture" >&2; exit 1; }
     cat > "$TMP/station-stub" <<'STUBSTATION'
 #!/usr/bin/env bash
 printf 'start %s\n' "$*" >> "$MOG_STATION_LOG"
