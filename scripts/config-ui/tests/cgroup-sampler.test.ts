@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -156,6 +156,29 @@ linux("tick appends a row, one abort row and one Telegram line whose argv parses
   expect(telegramArgv("x")).toEqual(["reply", "operator", "x"]);
   expect(readSampleHistory(h.samples, 2).length).toBe(2);
   expect(gate("1a", { env: h.env, now: t }).code).toBe(3);
+});
+
+linux("a failed abort write leaves the baseline, so the next tick raises the abort", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  mkdirSync(join(h.dir, ".himmel", "state", "cgroup-warden"), { recursive: true });
+  writeFileSync(join(h.dir, ".himmel", "state", "cgroup-warden", "classes.json"), JSON.stringify({ [C]: "chief" }));
+  let t = Date.parse(T0);
+  const sent: string[][] = [];
+  const o = { env: h.env, probes: probes(f, () => t), notify: (argv: string[]) => { sent.push(argv); }, journal: () => "" };
+  tick(o);
+  group(f, `${HOME_SLICE}/${C}`, 6, {}, 1);
+  t += 60_000;
+  mkdirSync(`${h.events}.lock`);
+  expect(() => tick(o)).toThrow();
+  expect(lines(h.samples).length).toBe(1);
+  rmdirSync(`${h.events}.lock`);
+  t += 60_000;
+  tick(o);
+  expect(lines(h.events).filter((r) => r.cause === "abort").map((r) => r.unit)).toEqual([C]);
+  expect(lines(h.samples).length).toBe(2);
+  expect(sent.length).toBe(1);
 });
 
 linux("the sampler keeps writing with no warden classes file", () => {

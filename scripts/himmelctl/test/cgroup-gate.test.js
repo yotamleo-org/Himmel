@@ -146,6 +146,21 @@ test('gate_1a_enforce_passes_on_a_reviewed_kill_and_fails_on_an_unreviewed_one',
   assert.equal(chief.code, 1);
 });
 
+test('gate_1a_enforce_a_reviewed_kill_before_the_first_sample_hides_no_later_kill', () => {
+  const h = home();
+  const rows = samples(NOW, { capped: true, hours: 47.9 });
+  for (const r of rows.slice(-3)) r.groups['himmel-batch.slice'].oom_kill = 1;
+  write(h.samples, rows);
+  const early = { ts: iso(Date.parse(rows[0].ts) - 60000), unit: 'himmel-batch-suite-1-1.scope', class: 'suite', cause: 'cgroup-oom', reviewed: 'runaway' };
+  write(h.events, [early]);
+  const r = cgroup.gate('1a-enforce', { env: h.env, now: NOW });
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stdout, /^FAIL unrecorded=1\b/);
+  write(h.events, [early, Object.assign({}, early, { ts: rows[rows.length - 3].ts })]);
+  const ok = cgroup.gate('1a-enforce', { env: h.env, now: NOW });
+  assert.equal(ok.code, 0, ok.stdout);
+});
+
 test('gate_1a_enforce_needs_enforce_rows', () => {
   const { h } = setup();
   const r = ctl(h, ['gate', '--stage', '1a-enforce']);

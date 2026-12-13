@@ -421,11 +421,14 @@ function gate(name, o) {
   const ooms = inWindow.filter((e) => e.cause === 'cgroup-oom');
   const batchOom = (e) => String(e.unit).startsWith(BATCH_PREFIX);
   let kills = 0;
+  const measured = [];
   for (let i = 1; i < rows.length; i++) {
-    const at = (c) => groupDelta(rows[i - 1], rows[i], 'himmel-batch.slice', c) || 0;
-    kills += at('oom_group_kill') || at('oom_kill');
+    const delta = (c) => groupDelta(rows[i - 1], rows[i], 'himmel-batch.slice', c);
+    if (delta('oom_kill') !== null) measured.push([Date.parse(rows[i - 1].ts), Date.parse(rows[i].ts)]);
+    kills += delta('oom_group_kill') || delta('oom_kill') || 0;
   }
-  const missing = Math.max(0, kills - ooms.filter(batchOom).length);
+  const inMeasured = (e) => measured.some(([from, to]) => Date.parse(e.ts) > from && Date.parse(e.ts) <= to);
+  const missing = Math.max(0, kills - ooms.filter((e) => batchOom(e) && inMeasured(e)).length);
 
   if (name === '1a-enforce') {
     const open = rows.filter((r) => r.batch_capped !== true).length;

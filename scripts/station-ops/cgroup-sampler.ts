@@ -287,12 +287,12 @@ export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
   const history = readSampleHistory<Row>(samplesFile(o.env), cgroup.loadValues().class_values.gate.psi_samples);
   const row = collectSample(p, readClasses(o.env), o.stopped ?? []);
-  append(samplesFile(o.env), row);
   const events = signalEvents(eventsFile(o.env));
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
     (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup gate --stage 1a and the rollback block it prints.`));
   }
+  append(samplesFile(o.env), row);
   return row;
 }
 

@@ -508,6 +508,15 @@ check "a partial re-digest leaves the previous measurement untouched" 'grep -q "
 D="$TMP/rf6"; setup_refresh "$D"; printf '{"type":"system","subtype":"x","timestamp":"%s","sessionId":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$R1" >>"$D/p/-home-x-himmel/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"
 rf "$D" >"$D/out" 2>&1
 check "a live session is not refreshed" 'grep -q "live=1" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before"'
+D="$TMP/rf7"; setup_refresh "$D"
+crf() { HIMMEL_CGROUP_EVENTS_LEDGER="$D/cg.jsonl" rf "$D" >"$D/out" 2>&1; }
+crf || bad "the refresh before the cgroup-oom row exits 0: $(head -c 300 "$D/out")"
+check "control: no cgroup-oom row, no cause" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$D/f.jsonl" >/dev/null'
+printf '{"ts":"2026-10-06T12:00:30Z","cause":"cgroup-oom","ticket":"ACME-4670","unit":"x.scope"}\n' >"$D/cg.jsonl"
+crf || bad "the refresh after the cgroup-oom row exits 0: $(head -c 300 "$D/out")"
+check "a cgroup-oom row that arrives later is a refresh, and the stored rows gain the cause" 'grep -q "refreshed=1 unchanged=0" "$D/out" && jq -es "any(.[]; .cause == \"cgroup-oom\")" "$D/f.jsonl" >/dev/null'
+crf
+check "the same attribution is unchanged" 'grep -q "refreshed=0 unchanged=1" "$D/out"'
 row1="$(head -n 1 "$TMP/rf1/f.jsonl")"
 printf '%s\n' "$(printf '%s' "$row1" | jq -c '.meta.extra = 1')" >"$TMP/rf-bad1.jsonl"
 printf '%s\n' "$(printf '%s' "$row1" | jq -c '.meta.refreshed_at = "yesterday"')" >"$TMP/rf-bad2.jsonl"

@@ -69,7 +69,7 @@ session's digest had read; the marker keeps it as covered_ts). Only an ok run mo
 roots writes nothing, the status file included.
 
 PAIRED SNAPSHOT. Every eval-runs row carries meta.digest_id (a hash of the measurement: the digest's counts,
-classes, meaning versions and stamped attribution; never a write time or the recorder's checkout) and
+classes, meaning versions, stamped attribution and derived causes; never a write time or the recorder's checkout) and
 meta.tool_failures (the session's failure rows without refusal text). Tool health reads that pair, so the
 failures it shows always belong to the eval row it counts; a row without the field falls back to the ledger.
 
@@ -583,7 +583,7 @@ def build_rows(digest, who):
         stamp = {"lane": lane, **({"profile": profile} if profile else {}), **({"launch_gap": gap} if gap else {})}
         meta["tool_health"] = [dict(r, **stamp) for r in health if isinstance(r, dict)]
         meta["started_ts"] = digest.get("started_ts")
-    meta["digest_id"] = digest_id(digest, lane, meta)
+    meta["digest_id"] = digest_id(digest, lane, meta, [[r["agent"]["id"], r["class"], r["cause"]] for r in frows if "cause" in r])
     meta["tool_failures"] = [{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
                                                 "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r} for r in frows]
     m = _metrics(digest)
@@ -597,13 +597,15 @@ def build_rows(digest, who):
     return frows, erow
 
 
-def digest_id(digest, lane, meta):
-    """The measurement's identity: counts, classes, meaning versions and stamped attribution. No write or
-    refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
+def digest_id(digest, lane, meta, causes):
+    """The measurement's identity: counts, classes, meaning versions, stamped attribution and derived failure
+    causes. No write or refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
     keep = ("digest_v", "mapper_v", "trajectory_v", "session", "status", "model", "metrics", "failures", "by_design")
     content = {k: digest.get(k) for k in keep}
     content["tool_health"] = meta.get("tool_health")
     content["attribution"] = {"lane": lane, "profile": meta.get("profile"), "launch_gap": meta.get("launch_gap")}
+    if causes:
+        content["causes"] = causes
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
