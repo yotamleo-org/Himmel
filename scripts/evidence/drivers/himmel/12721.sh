@@ -28,6 +28,15 @@ want() {
     [ "$got" = "$code" ] || bad="$bad $label"
 }
 
+if [ ! -f "$sampler" ]; then
+    echo "== gate --stage 1a"
+    HOME="$w" node "$cli" cgroup gate --stage 1a >"$w/out" 2>&1
+    echo "   exit $?"
+    echo "   the sampler is absent"
+    echo "EVIDENCE-CLAIM fails: no-sampler"
+    exit 1
+fi
+
 cat >"$w/history.js" <<'JS'
 const fs = require('fs');
 const [shape, sampleFile, eventFile] = process.argv.slice(2);
@@ -85,12 +94,7 @@ let t = Date.now() - 120_000;
 const probes = { ...real, now: () => t, readText: (p: string) => (p === "/proc/pressure/memory" ? "full avg10=50.00 avg60=0 avg300=0 total=0\n" : real.readText(p)) };
 for (let i = 0; i < 3; i++, t += 60_000) sampler.tick({ env: process.env, probes, notify: () => {}, journal: () => "" });
 TS
-if [ -f "$sampler" ]; then
-    bun "$w/tick.ts" "$sampler" >"$w/tick.log" 2>&1 || { sed -n 1,5p "$w/tick.log"; bad="$bad sampler-failed"; }
-else
-    echo "   the sampler is absent"
-    bad="$bad no-sampler"
-fi
+bun "$w/tick.ts" "$sampler" >"$w/tick.log" 2>&1 || { sed -n 1,5p "$w/tick.log"; bad="$bad sampler-failed"; }
 want gate-torn 3 gate --stage 1a
 head -n 1 "$w/out" | cut -c1-20
 if [ -n "$(find "$HIMMEL_CGROUP_EVENTS_LEDGER" -perm 600)" ]; then
