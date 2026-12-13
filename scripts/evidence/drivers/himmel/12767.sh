@@ -35,8 +35,9 @@ hint=""
 for who in plain ranked; do
     echo "== one private slot held: $who acquire"
     out="$(bash "$w/$who.sh" 2>&1)"; rc=$?
-    shown="${out//$w/<scratch>}"
-    printf '%s\n   exit %s\n' "${shown//$(printf '%q' "$w")/<scratch>}" "$rc"
+    shown="${out//"$w"/<scratch>}"
+    esc="$(printf '%q' "$w")"
+    printf '%s\n   exit %s\n' "${shown//"$esc"/<scratch>}" "$rc"
     [ "$rc" -eq 75 ] || bad="$bad $who-busy-exit"
     [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$out")" = 1 ] || bad="$bad $who-not-one-hint"
     grep -q 'e\.g\. 1800' <<<"$out" && bad="$bad $who-1800"
