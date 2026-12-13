@@ -4,7 +4,8 @@
 # not-shown: a clip with no probeable duration and more than 241 scene cuts, which still loses its tail (deferred to a follow-up)
 set -u
 
-lib="$PWD/marketplace/plugins/obsidian-triage/tools/lib"
+root="$PWD/marketplace"
+lib="$root/plugins/obsidian-triage/tools/lib"
 for f in "$lib/frame-sampler.py" "$lib/visual-digest.py"; do
     [ -f "$f" ] || { echo "setup: $f is absent"; exit 2; }
 done
@@ -81,7 +82,7 @@ print("3. GPU lock path with XDG_RUNTIME_DIR set")
 os.environ["XDG_RUNTIME_DIR"] = str(w / "run")
 path = str(vd.gpu_lock_path()).replace(str(w), "<scratch>")
 print(f"   {path}")
-if path != "<scratch>/home/.cache/luna/gpu.lock":
+if path != str(Path("<scratch>", "home", ".cache", "luna", "gpu.lock")):
     bad.append("lock-path")
 
 if bad:
