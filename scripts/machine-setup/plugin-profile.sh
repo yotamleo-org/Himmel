@@ -190,7 +190,8 @@ STATE_JS="$REPO_ROOT/scripts/himmelctl/lib/state.js"
 if [ "$VERB" != "list" ]; then
   command -v node >/dev/null 2>&1 || { echo "plugin-profile: node required" >&2; exit 1; }
   LISTED="$(node "$STATE_JS" list-targets --json --for "$PWD")" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
-  if [ "$(printf '%s' "$LISTED" | jq 'length')" != "0" ]; then
+  N_LISTED="$(printf '%s' "$LISTED" | jq 'length')" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
+  if [ "$N_LISTED" != "0" ]; then
     TARGET_SCOPE=local
     PROJECT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
     cd "$PROJECT_DIR"

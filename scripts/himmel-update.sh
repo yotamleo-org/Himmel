@@ -2806,6 +2806,14 @@ sync_marketplaces() {
     return 0
 }
 
+_replace_keeping_link() {
+    if [ -L "$2" ]; then
+        cat "$1" > "$2" && rm -f "$1"
+    else
+        mv "$1" "$2" # prim-ok: cp -p sibling of the target, so the rename is atomic and keeps its mode
+    fi
+}
+
 _strip_install_enables() {
     local settings="$1" before="$2" keys="$3" tmp pre='{}'
     if [ -f "$settings" ] && [ "$keys" != "[]" ]; then
@@ -2813,16 +2821,16 @@ _strip_install_enables() {
         tmp=$(mktemp "$settings.strip.XXXXXX") || return 0
         cp -p "$settings" "$tmp"
         if jq --argjson keys "$keys" --argjson b "$pre" '
-                reduce $keys[] as $k (.; if ($b.enabledPlugins // {} | has($k)) then . else del(.enabledPlugins[$k]) end)
+                reduce $keys[] as $k (.; if ($b.enabledPlugins // {} | has($k)) then .enabledPlugins[$k] = $b.enabledPlugins[$k] else del(.enabledPlugins[$k]) end)
                 | if .enabledPlugins == {} and ($b | has("enabledPlugins") | not) then del(.enabledPlugins) else . end' \
                 "$settings" > "$tmp"; then
             if [ -z "$before" ] && jq -e '. == {}' "$tmp" >/dev/null; then
                 rm -f "$settings" "$tmp"
             elif [ -n "$before" ] && [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$before")" ]; then
                 rm -f "$tmp"
-                mv "$before" "$settings" # prim-ok: cp -p sibling of the target, so the rename is atomic and keeps its mode
+                _replace_keeping_link "$before" "$settings"
             else
-                mv "$tmp" "$settings" # prim-ok: mktemp sibling cp -p copy of the target, so the rename is atomic and keeps its mode
+                _replace_keeping_link "$tmp" "$settings"
             fi
         else
             rm -f "$tmp"
@@ -2891,7 +2899,7 @@ EOF
     fi
     local failed="" before="" strip
     strip=$(printf '%s\n' "$specs" | jq -Rn --argjson u "$user_on" --argjson pj "$project_on" --argjson r "$recorded" \
-        '[inputs | select(length > 0) | . as $k | select($r == 0 or (($pj | has($k)) and ($u | has($k) | not)))]')
+        '[inputs | select(length > 0) | . as $k | select($r == 0 or (($pj | has($k)) and $u[$k] != true))]')
     if [ -f "$settings" ]; then
         before=$(mktemp "$settings.before.XXXXXX") && cp -p "$settings" "$before" || return 0
     fi

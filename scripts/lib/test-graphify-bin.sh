@@ -2265,6 +2265,8 @@ assert "unregister: a removal succeeds" unregister 0 removed
 assert "unregister: an absent server succeeds" unregister 1 "No user-scoped MCP server found with name: graphify"
 unregister_fails() { ! unregister 1 "permission denied"; }
 assert "unregister: another failure is reported" unregister_fails
+unregister_config_fails() { ! unregister 1 "config file not found"; }
+assert "unregister: an unrelated not-found is a failure" unregister_config_fails
 
 echo
 echo "[test-graphify-bin] pass=$pass fail=$fail"

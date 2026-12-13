@@ -27,7 +27,7 @@ file_of() { case "$1" in user) echo "$HOME/.claude/settings.json" ;; local) echo
 put() {
   local f="$1" tmp
   mkdir -p "$(dirname "$f")"; [ -f "$f" ] || echo '{}' > "$f"
-  tmp=$(mktemp "$f.XXXXXX") && jq --arg k "$2" --argjson v "$3" '.enabledPlugins[$k] = $v' "$f" > "$tmp" && mv "$tmp" "$f"
+  tmp=$(mktemp "$f.XXXXXX") && jq --arg k "$2" --argjson v "$3" '.enabledPlugins[$k] = $v' "$f" > "$tmp" && cat "$tmp" > "$f" && rm -f "$tmp"
 }
 case "${1:-} ${2:-}" in
   "plugin list") [ "${3:-}" = --json ] && jq --arg s "github@claude-plugins-official" '[{id:$s,scope:"user",enabled:(.enabledPlugins[$s] == true)}]' "$HOME/.claude/settings.json" ;;
@@ -71,7 +71,7 @@ write_state() {
   } + (if $given then { given: { ($l): { items: [] } } } else {} end)' > "$state" || fail "cannot write the state"
 }
 
-fns='_user_records _listed_projects rewire_statusline _rewire_statusline_file _strip_install_enables install_missing_himmel_plugins reconcile_plugins'
+fns='_user_records _listed_projects rewire_statusline _rewire_statusline_file _replace_keeping_link _strip_install_enables install_missing_himmel_plugins reconcile_plugins'
 extract() {
   local n
   for n in $fns; do sed -n "/^$n() {/,/^}/p" "$repo_root/scripts/himmel-update.sh"; done
@@ -140,7 +140,19 @@ grep -qx 'plugin enable github@claude-plugins-official --scope local' "$CLAUDE_L
 [ "$(cksum < "$user")" = "$before" ] || fail "b: plugin-profile wrote the user file"
 ok "b: marked-off items are not written; listed projects are served"
 
-grep -q 'wire_user_claude_md' "$repo_root/scripts/himmel-update.sh" && fail "c: the update writes a user rule file again"
+for on in true false; do
+  write_state "$on" true
+  write_user
+  jq '.enabledPlugins["qmd@himmel"] = false' "$user" > "$work/dotfiles.json" || fail "d: cannot write the dotfiles target"
+  ln -sfn "$work/dotfiles.json" "$user" || fail "d: cannot link the user file"
+  out=$(update_leg install_missing_himmel_plugins apply) || fail "d: the plugin leg failed (recorded=$on): $out"
+  [ -L "$user" ] || fail "d: the plugin leg replaced the settings symlink (recorded=$on)"
+  jq -e '.enabledPlugins["qmd@himmel"] == false' "$user" >/dev/null || fail "d: the user opt-out was lost (recorded=$on): $out"
+  rm -f "$user"
+done
+ok "d: a user opt-out and a symlinked settings file survive the plugin leg"
+
+grep -q 'wire_user_claude_md'"$repo_root/scripts/himmel-update.sh" && fail "c: the update writes a user rule file again"
 ok "c: the update never writes a user rule file (A19)"
 
 echo "PASS: test-a29-pre-m2.sh"

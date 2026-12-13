@@ -238,7 +238,7 @@ graphify_unregister_mcp() {
   out="$(claude mcp remove -s "$scope" graphify 2>&1)" || rc=$?
   if [ "$rc" -eq 0 ]; then
     echo "  graphify MCP: removed (scope=$scope)."
-  elif grep -qiE 'no .*mcp server|not found' <<<"$out"; then
+  elif grep -qi 'no .*mcp server' <<<"$out"; then
     echo "  graphify MCP: not registered at $scope scope -- nothing to remove."
   else
     echo "  graphify MCP: removal failed (scope=$scope): $out" >&2
