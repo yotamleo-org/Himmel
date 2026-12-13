@@ -118,7 +118,7 @@ probe block-read-secrets.sh "$(bash_in 'cat ~/.ssh/id_rsa')"
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prim.sh"
 wgdir="$(tmpdir)" || wgdir=""
 [ -z "$wgdir" ] || printf '%s' '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"worker_wakeup":true}}}' > "$wgdir/config.json"
-probe block-rogue-claude-schedule.sh "$(bash_in 'schtasks /create /tn X /tr claude.exe /sc ONCE')" HIMMEL_CONFIG_DIR="$wgdir"
+probe block-rogue-claude-schedule.sh "$(bash_in "echo '0 4 * * * claude go' | crontab -")" HIMMEL_CONFIG_DIR="$wgdir"
 probe block-bare-qmd-query.sh "$(bash_in 'qmd '"query"' foo')" -u QMD_UNBOUNDED_OK
 probe block-edit-live-settings.sh "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${HOME:-/root}/.claude/settings.json\",\"content\":\"{}\"}}"
 probe block-worker-askuserquestion.sh '{"tool_name":"AskUserQuestion","tool_input":{}}' HIMMEL_CONSOLE_LEG=1
