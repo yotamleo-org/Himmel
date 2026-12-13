@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+# standalone-cli: chief — run one worktree's check on the shared warm T2 VM
+# t2.sh (bash 4+) - T2: many worktrees share one booted VM; each job gets its own guest user v-<ticket> and bwrap, and only the diff against the merge base crosses, plus a generated CANARY .env.
+# Usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... (--system: root, no sandbox, alone on the VM, snapshot restored after) | Exit: 0 CMD passed; 1 CMD failed; 2 usage; 3 no free VM; 4 setup failed (no artifact).
+set -uo pipefail
+
+# shellcheck source=t3-lifecycle-vm.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/t3-lifecycle-vm.sh"
+
+T2_STATE="$VERIFY_HOME/t2"
+T2_TIMEOUT="${HIMMEL_T2_TIMEOUT:-600}"
+T2_BOOT_WAIT="${HIMMEL_T2_BOOT_WAIT:-600}"
+T2_POOL="himmel-ar-1 himmel-ar-3"
+T2_GUEST_BASE=/var/tmp/himmel-t2
+export HIMMEL_VM_AR_MAX="${HIMMEL_VM_AR_MAX:-3}"
+
+GFD="" JOB_USER="" SYSTEM=0 HELD=0
+
+say() { printf 't2: %s\n' "$*" >&2; }
+
+vm_running() {
+    local info
+    info="$(vbox showvminfo "$1" --machinereadable 2>/dev/null)" || return 2
+    grep -q '^VMState="running"' <<<"$info"
+}
+
+vm_leased() {
+    local status
+    status="$(lease status 2>/dev/null)" || return 0
+    grep -q "^$1 " <<<"$status"
+}
+
+guard_take() {
+    mkdir -p "$T2_STATE" || return 1
+    exec {GFD}>>"$T2_STATE/$1.guard" || return 1
+    # prim-ok: a bounded wait on an fd held across a VM boot; with_lock has no deadline
+    flock -w "$T2_BOOT_WAIT" "$GFD"
+}
+
+guard_drop() { [ -z "$GFD" ] || exec {GFD}>&-; GFD=""; }
+
+detached() ( [ -z "$GFD" ] || exec {GFD}>&-; [ -z "$SLOT_FD" ] || exec {SLOT_FD}>&-; "$@" )
+
+vbox() { detached "${HIMMEL_VERIFY_VBOX:-VBoxManage}" "$@"; }
+
+lease() { detached bash "${HIMMEL_VERIFY_LEASE:-$VM_DIR/vm-lease.sh}" "$@"; }
+
+t2_boot() { load_vm_clone && CLONE_NAME="$VM" && export CLONE_NAME && detached lx_up "$BASE_SNAPSHOT"; }
+
+t2_poweroff() { detached vbox controlvm "$VM" poweroff >/dev/null 2>&1; }
+
+t2_restore() {
+    t2_poweroff
+    detached vbox snapshot "$VM" restore "$BASE_SNAPSHOT" >/dev/null
+}
+
+t2_connect() {
+    vm_conn
+    MUXO="-i ${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519} -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4"
+}
+
+t2_prepare_guest() {
+    vmux 'command -v bwrap >/dev/null || { if command -v pacman >/dev/null; then sudo -n pacman -Sy --noconfirm bubblewrap; else sudo -n apt-get update -qq && sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -qq bubblewrap; fi >/dev/null 2>&1; }; command -v bwrap >/dev/null && command -v setpriv >/dev/null && command -v rsync >/dev/null'
+}
+
+lx_slot_lock_shared() {
+    local lockfile dir
+    dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
+    case "$1" in
+        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
+        *) lockfile="$dir/himmel-vm-$1.lock" ;;
+    esac
+    exec {SLOT_FD}>>"$lockfile" || return 1
+    # prim-ok: non-blocking shared or exclusive slot hold kept for the whole job; with_lock only blocks inside a subshell
+    flock -n "$2" "$SLOT_FD" || { say "$1: the clone slot is held"; exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }
+}
+
+t2_unjoin() {
+    [ -z "$SLOT_FD" ] || exec {SLOT_FD}>&-
+    SLOT_FD=""
+    guard_drop
+}
+
+t2_join() {
+    local mode=-s running booted=0
+    VM="$1"
+    [ "$VM" != ubuntu_new ] || { say "refusing ubuntu_new: the golden image is never a verify target"; return 3; }
+    [ "$SYSTEM" -eq 0 ] || mode=-x
+    guard_take "$VM" || { say "timed out waiting for $VM"; return 3; }
+    lx_slot_lock_shared "$VM" "$mode" || { guard_drop; return 3; }
+    if [ -e "$T2_STATE/$VM.dirty" ]; then
+        # prim-ok: upgrades the slot fd this job already holds; with_lock cannot convert a held lock
+        flock -n -x "$SLOT_FD" || { say "$VM is dirty and still in use"; t2_unjoin; return 3; }
+        t2_restore || { t2_unjoin; return 4; }
+        rm -f "$T2_STATE/$VM.dirty" "$T2_STATE/$VM.booted" "$T2_STATE/$VM.joined"
+        # prim-ok: returns the held slot fd to its job mode; with_lock cannot convert a held lock
+        flock "$mode" "$SLOT_FD"
+    fi
+    vm_running "$VM"
+    running=$?
+    [ "$running" -ne 2 ] || { t2_unjoin; return 3; }
+    if [ "$running" -eq 0 ]; then
+        if [ ! -e "$T2_STATE/$VM.joined" ] && vm_leased "$VM"; then
+            say "$VM is leased by another session"
+            t2_unjoin
+            return 3
+        fi
+    else
+        booted=1
+    fi
+    HELD=1
+    t2_connect
+    if [ "$booted" -eq 1 ]; then
+        : >"$T2_STATE/$VM.booted"
+        t2_boot || { say "boot of $VM failed"; guard_drop; return 4; }
+    fi
+    : >"$T2_STATE/$VM.joined"
+    lease take "$VM" || { guard_drop; return 4; }
+    if [ "$booted" -eq 1 ]; then
+        vmux "sudo -n date -u -s @$(date +%s) >/dev/null" || say "guest clock resync failed on $VM"
+    fi
+    t2_prepare_guest || { say "$VM lacks bwrap, setpriv or rsync and cannot install them: refusing to run unisolated"; guard_drop; return 4; }
+    guard_drop
+}
+
+t2_candidates() {
+    local n
+    for n in $(pool_names); do ! vm_declared_arch "$n" || echo "$n"; done
+    for n in $T2_POOL; do [ ! -e "$T2_STATE/$n.joined" ] || echo "$n"; done
+    for n in $T2_POOL; do [ -e "$T2_STATE/$n.joined" ] || echo "$n"; done
+}
+
+t2_acquire() {
+    local n r list="${1:-}"
+    [ -n "$list" ] || list="$(t2_candidates)"
+    for n in $list; do
+        t2_join "$n"
+        r=$?
+        [ "$r" -ne 0 ] || return 0
+        [ "$r" -eq 3 ] || return "$r"
+    done
+    say "no free T2 VM"
+    return 3
+}
+
+t2_release() {
+    [ "$HELD" -eq 1 ] || { t2_unjoin; return 0; }
+    HELD=0
+    if [ -n "$JOB_USER" ]; then
+        if ! t2_userdel "$JOB_USER"; then
+            say "could not remove $JOB_USER: flagging $VM dirty"
+            : >"$T2_STATE/$VM.dirty"
+        fi
+        JOB_USER=""
+    fi
+    [ -n "$GFD" ] || guard_take "$VM" || say "releasing $VM without its guard lock"
+    # prim-ok: last-job-out test on the held slot fd; with_lock cannot convert a held lock
+    if flock -n -x "$SLOT_FD"; then
+        lease drop "$VM" >/dev/null 2>&1
+        if [ -e "$T2_STATE/$VM.dirty" ]; then
+            if t2_restore; then rm -f "$T2_STATE/$VM.dirty"; else say "restore of $VM failed: left flagged dirty"; fi
+        elif [ -e "$T2_STATE/$VM.booted" ]; then
+            t2_poweroff
+        fi
+        rm -f "$T2_STATE/$VM.booted" "$T2_STATE/$VM.joined"
+    fi
+    t2_unjoin
+}
+
+t2_useradd() {
+    local base i u
+    base="v-$(lower "$1")"
+    for i in "" -2 -3 -4 -5 -6 -7 -8 -9; do
+        u="$base$i"
+        # prim-ok: guest-side lock inside an ssh command, where prim.sh is not available
+        if vmux "sudo -n flock /run/t2-user.lock sh -c '! id $u >/dev/null 2>&1 && useradd -m -s /bin/bash $u'" >/dev/null 2>&1; then
+            JOB_USER="$u"
+            return 0
+        fi
+    done
+    say "cannot create a guest user for $1"
+    return 1
+}
+
+t2_userdel() {
+    # prim-ok: guest-side lock inside an ssh command, where prim.sh is not available
+    vmux "sudo -n pkill -KILL -u $1; sudo -n flock /run/t2-user.lock userdel -r $1 >/dev/null 2>&1; ! id $1 >/dev/null 2>&1 && ! sudo -n test -e /home/$1"
+}
+
+secret_path() {
+    case "${1##*/}" in
+        .env.example) return 1 ;;
+        .env | .env.* | *.local.json) return 0 ;;
+    esac
+    return 1
+}
+
+t2_diff_lists() {
+    local p
+    : >"$3" && : >"$4" || return 1
+    { git -C "$1" diff -z --name-only --no-renames "$2" && git -C "$1" ls-files -z --others --exclude-standard; } >"$3.all" || return 1
+    while IFS= read -r -d '' p; do
+        ! secret_path "$p" || continue
+        if [ -L "$1/$p" ] || [ -f "$1/$p" ]; then printf '%s\0' "$p" >>"$3"; elif [ ! -e "$1/$p" ]; then printf '%s\0' "$p" >>"$4"; fi
+    done <"$3.all"
+    rm -f "$3.all"
+}
+
+t2_stage_base() {
+    local repo="$1" mb="$2" dir="$T2_GUEST_BASE/$2" rc=0 bfd
+    exec {bfd}>>"$T2_STATE/$VM.base.lock" || return 1
+    # prim-ok: bounded wait while a sibling job uploads the same base
+    flock -w "$T2_BOOT_WAIT" "$bfd" || return 1
+    if ! vmux "test -e $dir.ok"; then
+        vmux "sudo -n install -d -m 755 -o $GUEST_USER $T2_GUEST_BASE && rm -rf $dir && mkdir -p $dir" \
+            && git -C "$repo" archive --format=tar "$mb" | vmux "tar -x -C $dir" \
+            && vm_guest_assert_clean vmux "$dir" full && vmux "chmod -R a+rX $dir && touch $dir.ok" || rc=1
+    fi
+    exec {bfd}>&-
+    return "$rc"
+}
+
+t2_root_run() { vmux "sudo -n sh -c $(printf '%q' "$1")"; }
+
+t2_stage_job() {
+    local repo="$1" mb="$2" work="$3" tree="/home/$JOB_USER/himmel" f p
+    local -a gone=()
+    # shellcheck source=../lib/vm-guest-excludes.sh
+    . "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh" || return 1
+    t2_stage_base "$repo" "$mb" || return 1
+    t2_diff_lists "$repo" "$mb" "$work/changed" "$work/gone" || return 1
+    vmux "sudo -n cp -a $T2_GUEST_BASE/$mb $tree" || return 1
+    while IFS= read -r -d '' p; do gone+=("$(printf '%q' "$tree/$p")"); done <"$work/gone"
+    [ "${#gone[@]}" -eq 0 ] || t2_root_run "rm -f -- ${gone[*]}" || return 1
+    if [ -s "$work/changed" ]; then
+        rsync -a --from0 --files-from="$work/changed" --rsync-path="sudo -n rsync" -e "ssh $MUXO" "$repo/" "$GUEST_USER@127.0.0.1:$tree/" || return 1
+    fi
+    vm_guest_assert_clean t2_root_run "$tree" full || return 1
+    f="$work/canary"
+    canary_env_gen "$f" && canary_env_check "$f" || return 1
+    vmux "sudo -n tee $tree/.env >/dev/null" <"$f" || return 1
+    t2_root_run "chmod 600 $tree/.env && chown -R $JOB_USER: $tree" || return 1
+    vmux "sudo -n -u $JOB_USER -H sh -c 'cd $tree && git init -q && git add -A && git -c user.email=t2@himmel.invalid -c user.name=t2 -c core.hooksPath=/dev/null commit -qm staged'"
+}
+
+t2_guest_cmd() {
+    local home="/home/$JOB_USER" inner
+    inner="env -i HOME=$home USER=$JOB_USER PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LANG=C.UTF-8 HIMMEL_VERIFY_T2=1 HIMMEL_SECRETS_KEYRING=off bash -c $(printf '%q' "cd $home/himmel && $1")"
+    if [ "$SYSTEM" -eq 1 ]; then
+        printf 'sudo -n timeout -k 10 %s %s' "$T2_TIMEOUT" "$inner"
+    else
+        printf 'sudo -n timeout -k 10 %s bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --ro-bind / / --dev /dev --proc /proc --perms 1777 --tmpfs /tmp --perms 1777 --tmpfs /var/tmp --tmpfs /run --tmpfs /home --bind %s %s -- setpriv --reuid=%s --regid=%s --init-groups %s' \
+            "$T2_TIMEOUT" "$home" "$home" "$JOB_USER" "$JOB_USER" "$inner"
+    fi
+}
+
+t2_exec() { bash "${HIMMEL_T2_GUEST_EXEC:-$VM_DIR/guest-exec.sh}" "$VM" --timeout $((T2_TIMEOUT + 30)) -- "$1"; }
+
+t2_artifact() {
+    local head="$1" mb="$2" rc="$3" dirty="$4" ticket="$5" started="$6" wall="$7" dir="$VERIFY_HOME/$1"
+    mkdir -p "$dir" || return 1
+    jq -n --arg distro "$OS_ID" --arg img "$VM@$BASE_SNAPSHOT ($OS_ID $OS_VER)" --arg head "$head" --arg base "$mb" --argjson rc "$rc" --argjson wall "$wall" \
+        --argjson dirty "$dirty" --arg ticket "$ticket" --arg started "$started" --arg ended "$(now_iso)" --arg net "$([ "$SYSTEM" -eq 1 ] && echo nat || echo none)" \
+        '{schema:1,tier:"T2",distro:$distro,image_digest:$img,head:$head,base:$base,rc_head:$rc,wall_ms:$wall,doctor_fail_count:null,uninstall_rc:null,net:$net,creds:["canary"],started:$started,ended:$ended,cost_usd:0,ticket:$ticket}
+         + (if $dirty == 1 then {dirty:true} else {} end)' >"$dir/t2.json.$$" && mv "$dir/t2.json.$$" "$dir/t2.json"
+}
+
+t2_main() {
+    local ticket="" want="" repo="$REPO_ROOT" base=origin/main cmd="" head mb work rc dirty=0 started t0
+    SYSTEM=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --ticket) ticket="${2:-}"; shift ;;
+            --vm) want="${2:-}"; shift ;;
+            --repo) repo="${2:-}"; shift ;;
+            --base) base="${2:-}"; shift ;;
+            --system) SYSTEM=1 ;;
+            --) shift; cmd="$*"; break ;;
+            *) say "unknown argument: $1"; return 2 ;;
+        esac
+        shift
+    done
+    [[ "$ticket" =~ ^[A-Z][A-Z0-9]{0,15}-[0-9]+$ ]] || { say "--ticket must look like KEY-<n>"; return 2; }
+    [ -n "$cmd" ] || { say "usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD..."; return 2; }
+    repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || { say "--repo is not a git work tree"; return 2; }
+    head="$(git -C "$repo" rev-parse HEAD)" || return 2
+    mb="$(git -C "$repo" merge-base "$head" "$base" 2>/dev/null)" || { say "no merge base of HEAD with $base"; return 2; }
+    [ -z "$(git -C "$repo" status --porcelain)" ] || dirty=1
+    mkdir -p "$HOME/himmel_tmp" && work="$(TMPDIR="$HOME/himmel_tmp" tmpdir)" || return 4
+    TMP_DIRS+=("$work")
+    trap 't2_release; be_release' EXIT
+    trap 'exit 143' HUP INT TERM
+    started="$(now_iso)"
+    t0="$(date +%s%3N)"  # gnu-ok: T2 runs on a Linux VirtualBox host only
+    t2_acquire "$want" || return $?
+    os_release
+    [ "$OS_ID" = arch ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
+    t2_useradd "$ticket" || return 4
+    t2_stage_job "$repo" "$mb" "$work" || { say "staging on $VM failed"; return 4; }
+    t2_exec "$(t2_guest_cmd "$cmd")"
+    rc=$?
+    [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty"
+    t2_artifact "$head" "$mb" "$rc" "$dirty" "$ticket" "$started" $(($(date +%s%3N) - t0)) || return 4  # gnu-ok: Linux-only
+    say "wrote $VERIFY_HOME/$head/t2.json (rc_head=$rc, $VM user $JOB_USER)"
+    [ "$rc" -eq 0 ] || return 1
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then t2_main "$@"; fi

@@ -63,3 +63,17 @@ A check that needs a third-party service should replay a captured real response,
 ## Tests
 
 `bash scripts/quiet-run.sh suite -- bash scripts/verify/test-t1.sh` runs real `bwrap`, `git` and scripts, with no stubs.
+
+## T2: many worktrees on one warm VM
+
+```bash
+bash scripts/verify/t2.sh --ticket HIMMEL-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- <cmd>
+```
+
+- Jobs share one booted `himmel-ar-1`/`himmel-ar-3`. Each gets its own guest user `v-<ticket>` and a `bwrap`
+  sandbox with a private network, `/tmp` and `/home`. Only the diff against the merge base is copied per job,
+  plus a generated canary `.env`. The user is removed afterwards.
+- The first job boots a powered-off VM from its warm snapshot and the last one out powers it off. A VM that was
+  already running and unleased is left running; one leased by another session is refused.
+- `--system` runs the command as root without the sandbox, alone on the VM, and restores the snapshot after.
+- Writes `~/.himmel/verify/<head>/t2.json`. Exit: 0 passed, 1 failed, 2 usage, 3 no free VM, 4 setup failed.
