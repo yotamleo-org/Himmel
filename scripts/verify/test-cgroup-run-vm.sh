@@ -68,9 +68,10 @@ g_item2() {
     chk "item2 MemoryMax" 8589934592 "$(g_prop "$u" MemoryMax)"
     wait "$run"
     rc=$?
-    note "item2 three runs of test-cgroup-run.sh rc=$rc"
+    chk "item2 three runs of test-cgroup-run.sh pass" 0 "$rc"
     tail -n 25 "$W/suites.log"
-    peak="$(jq -s '[.[] | select(.cause == "scoped") | .peak_bytes // 0] | max' "$LEDGER" 2>/dev/null)"
+    peak="$(g_last scoped peak_bytes)"
+    case "$peak" in '' | *[!0-9]*) peak=0 ;; esac
     if [ "$(g_rows scoped)" -gt "$before" ] && [ "${peak:-0}" -gt 0 ]; then ok "item2 scoped row with peak_bytes"; else bad "item2 no scoped row with a peak"; fi
     note "item2 P=$peak bytes; slot rule 6*P=$((${peak:-0} * 6)) against 12884901888"
     g_units "$V_REAL" disarm || bad "disarm"

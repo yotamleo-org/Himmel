@@ -33,11 +33,13 @@ mk_box() {
   D="$T/$1"
   mkdir -p "$D/bin" "$D/home" "$D/cfg/systemd/user"
   local t p
-  for t in bash jq cat mkdir mktemp mv rm sed grep uname dirname basename head touch chmod; do
+  for t in bash jq cat mkdir mktemp mv rm sed grep uname dirname basename head touch chmod flock; do
     p="$(command -v "$t" 2>/dev/null)" && [ -n "$p" ] && ln -s "$p" "$D/bin/$t"
   done
   { printf '#!%s\n' "$BASH_ABS"; printf 'D=%q\n' "$D"
-    printf '%s\n' 'printf "%s\n" "$*" >> "$D/systemctl.calls"' 'exit "$(cat "$D/sc_rc" 2>/dev/null || echo 0)"'
+    printf '%s\n' 'printf "%s\n" "$*" >> "$D/systemctl.calls"' \
+      'case "$*" in *FragmentPath*) if [ -e "$D/fragment" ]; then cat "$D/fragment"; else printf "%s\n" "$D/cfg/systemd/user/himmel-batch.slice"; fi ;; esac' \
+      'exit "$(cat "$D/sc_rc" 2>/dev/null || echo 0)"'
   } > "$D/bin/systemctl"
   chmod 755 "$D/bin/systemctl"
   UD="$D/cfg/systemd/user"
@@ -116,6 +118,36 @@ chk foreign "arm wrote nothing" "$before" "$(tree)"
 units disarm
 chk foreign "disarm reports the kept file" 1 "$RC"
 chk foreign "disarm keeps it" "$before" "$(tree)"
+mkdir -p "$D/home/.himmel/state"
+: > "$OBS"
+units disarm
+present foreign "a refusing disarm keeps the observe file" "$OBS"
+
+mk_box nojq
+units arm
+rm "$D/bin/jq"
+units disarm
+chk nojq "disarm needs no jq" 0 "$RC"
+absent nojq "units removed" "$UD/himmel-batch.slice"
+
+mk_box locked
+exec 8< "$UD"
+flock -n 8
+units arm
+chk locked "arm refuses while another run holds the lock" 1 "$RC"
+chk locked "nothing written" "" "$(tree)"
+exec 8<&-
+
+mk_box unseen
+: > "$D/fragment"
+units arm
+chk unseen "arm fails when the user manager does not load the unit dir" 1 "$RC"
+printf '%s\n' "$D/cfg/systemd/user/himmel-batch.slice" > "$D/fragment"
+units arm
+: > "$D/fragment"
+units arm --enforce
+chk unseen "enforce fails too" 1 "$RC"
+present unseen "observe file stays" "$OBS"
 
 mk_box symlink
 echo "[Slice]" > "$D/target"
@@ -139,6 +171,13 @@ EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
 units arm
 chk badvalues "arm exits 1" 1 "$RC"
 chk badvalues "nothing written" "" "$(tree)"
+
+mk_box negative
+jq '.class_values.batch_slice.MemorySwapMax = -1' "$VALUES" > "$D/values.json"
+EXTRA=(CGROUP_UNITS_VALUES="$D/values.json")
+units arm --enforce
+chk negative "a non-positive limit is refused" 1 "$RC"
+absent negative "nothing written" "$UD/himmel-batch.slice"
 
 mk_box scaled
 jq '.class_values.batch_slice |= (.MemoryHigh = 1468006400 | .MemoryMax = 1677721600 | .MemorySwapMax = 419430400)' "$VALUES" > "$D/values.json"
