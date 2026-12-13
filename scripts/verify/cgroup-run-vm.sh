@@ -196,7 +196,7 @@ g_item8() {
 g_hog() {
     local unit="$1" slice="$2" weight="$3"
     shift 3
-    systemd-run --user --quiet --scope --slice="$slice" --unit="$unit" -p "CPUWeight=$weight" -- taskset -c 0 timeout 30 python3 -c 'while True: pass' >/dev/null 2>&1 &
+    systemd-run --user --quiet --scope --slice="$slice" --unit="$unit" -p "CPUWeight=$weight" -- taskset -c 0 timeout 30 python3 -c $'import time\nend = time.monotonic() + 30\nwhile time.monotonic() < end: pass' >/dev/null 2>&1 &
 }
 
 g_usage() {
