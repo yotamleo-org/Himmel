@@ -2329,10 +2329,14 @@ if grepq "$out" '^LOCAL-FAST scripts/test-ff-plain\.sh'; then fail "FF2b non-flo
 ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
 if [ "$rc" -eq 1 ]; then pass 'FF3 planted invariant failure -> --fast-local rc 1'; else fail "FF3 planted failure rc=$rc out=$out"; fi
 fl_expect 'FF3b the floor suite ran and is red' 'FAST-LOCAL SUMMARY: pass=0 fail=1 '
+ff_is --fast-local-gate "$ff_base..HEAD" --gate-source anchor
+if [ "$rc" -eq 1 ] && grepq "$out" '^verdict fail'; then pass 'FF3c red floor record -> --fast-local-gate rc 1'; else fail "FF3c gate on red record rc=$rc out=$out"; fi
 ff_change fixture-trust/rule.txt fine
 ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
 if [ "$rc" -eq 0 ]; then pass 'FF4 clean trust-path diff -> rc 0'; else fail "FF4 clean diff rc=$rc out=$out"; fi
 fl_expect 'FF4b the floor suite ran and passed' 'FAST-LOCAL SUMMARY: pass=1 fail=0 '
+ff_is --fast-local-gate "$ff_base..HEAD" --gate-source anchor
+if [ "$rc" -eq 0 ] && grepq "$out" '^verdict ok'; then pass 'FF4c green floor record -> --fast-local-gate rc 0'; else fail "FF4c gate on green record rc=$rc out=$out"; fi
 ff_change plain/data.txt more
 ff_is --plan "$ff_base..HEAD"
 if [ "$rc" -eq 0 ] && ! grepq "$out" 'test-ws5-invariants'; then pass 'FF5 impacted selection does not run the floor'; else fail "FF5 floor leaked into an impacted selection: rc=$rc out=$out"; fi

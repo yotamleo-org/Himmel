@@ -23,7 +23,7 @@ printf 'scripts/parity/test-ws5-invariants.sh\t1\n' > "$fx/scripts/ci/suite-dura
 printf 'ok\n' > "$fx/fixture-trust/rule.txt"
 for d in templates marketplace packaging; do mkdir "$fx/$d" && : > "$fx/$d/.gitkeep" || exit 2; done
 
-g() { git -C "$fx" -c user.email=ev -c user.name=Fixture "$@"; }
+g() { git -C "$fx" -c user.email=ev -c user.name=Fixture -c commit.gpgsign=false "$@"; }
 git init -q "$fx" && g add -A && g commit -qm 'chore: fixture base' || exit 2
 base="$(git -C "$fx" rev-parse HEAD)" || exit 2
 git -C "$fx" update-ref refs/remotes/origin/main "$base" || exit 2
