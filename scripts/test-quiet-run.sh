@@ -107,6 +107,14 @@ RC=$?
 assert_rc "non-suite label with '..' component" 2 "$RC"
 assert_contains "non-suite '..' refusal message" "refusing '..' path component" "$OUT"
 
+OUT=$(cd "$REPO_ROOT" && env BASHOPTS=xpg_echo bash "$QUIET_RUN" mylabel -- true '../a\b' 2>&1)
+assert_eq "xpg_echo leaves the '..' refusal quoting intact" "ERR quiet-run: refusing '..' path component in argv: $(printf '%q' '../a\b')" "$OUT"
+OUT=$(cd "$REPO_ROOT" && env BASHOPTS=xpg_echo bash "$QUIET_RUN" suite -- true '--directory=/outside/a\b' 2>&1)
+Q_BACKSLASH=$(printf '%q' '--directory=/outside/a\b')
+assert_eq "xpg_echo leaves the outside-directory refusal quoting intact" "ERR quiet-run: label 'suite' runs this worktree's test suites only and $Q_BACKSLASH is outside it (redirect to a scratch file if the output is noisy); run it directly: true $Q_BACKSLASH" "$OUT"
+OUT=$(cd "$REPO_ROOT" && env BASHOPTS=xpg_echo bash "$QUIET_RUN" suite -- bash 'no-such\b.test.ts' 2>&1)
+assert_contains "xpg_echo leaves the usage hint quoting intact" "run: bash scripts/cr/impacted-suites.sh --run $(printf '%q' 'no-such\b.test.ts')" "$OUT"
+
 # shellcheck disable=SC2016
 TRAV='../foo$(id).test.ts'
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- true "$TRAV" 2>&1)
