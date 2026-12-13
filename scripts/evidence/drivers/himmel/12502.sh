@@ -12,6 +12,6 @@ bun test scripts/telegram/chief-route.test.ts -t 'pushback check' || fail "the r
 
 echo "knockout gate through its CI entry: vacuous change, report mode, workflow call"
 out="$(bash scripts/ci/test-knockout-gate.sh)" || fail "the knockout suite is red"
-printf '%s\n' "$out" | grep -E '^ok - ci-|cases;' || fail "no CI entry rows ran"
+printf '%s\n' "$out" | grep -E '^ok - ci-' || fail "no CI entry rows ran"
 echo "EVIDENCE-CLAIM holds"
 exit 0
