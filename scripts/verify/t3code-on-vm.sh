@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # standalone-cli: operator — install a pinned T3 Code build on a leased pool clone and run the t3-compact vacuum drill there
-# t3code-on-vm.sh - leases a clone through t3-lifecycle-vm.sh, installs the pinned build, seeds a home with t3 thread start/send, drills himmelctl t3-compact vacuum (holders, low space, doctor under its lock, restore) as a guest user started without PAM, then restores the clone.
 # Usage: t3code-on-vm.sh [--vm NAME] [--head SHA] | --selftest | Exit: 0 drill passed; 1 a drill check failed; 2 usage; 3 no free clone; 4 setup failed.
 set -uo pipefail
 
@@ -254,7 +253,6 @@ tc_run() {
 # shellcheck disable=SC2034
 tc_main() {
     local head=""
-    # shellcheck disable=SC2034
     WANT_VM=""
     while [ $# -gt 0 ]; do
         case "$1" in
