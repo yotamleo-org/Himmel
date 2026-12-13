@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd -P)"
 RUNNER="$HERE/cgroup-run.sh"
-VALUES="$ROOT/scripts/station-ops/cgroup-values.json"
+VALUES="$ROOT/scripts/station-ops/cgroup/values.json"
 RST="$ROOT/scripts/ci/run-shell-tests.sh"
 if [ "$(uname -s)" != Linux ]; then echo "SKIP - cgroup-run.sh runs on Linux only"; exit 0; fi
 BASH_ABS="$(command -v bash)"
@@ -189,7 +189,7 @@ run_in -- --kind suite -- "$D/cmd"
 chk 3b "observe never reads the batch slice: no systemctl call" 0 "$(lines "$D/systemctl.calls")"
 chk 3b "observe: no batch-uncapped row" 0 "$(rowcount "$(LEDGER)" batch-uncapped)"
 
-echo "== 4. enforce: limits from cgroup-values.json, oom_score_adj 700 =="
+echo "== 4. enforce: limits from cgroup/values.json, oom_score_adj 700 =="
 mk_box 4a; arm; echo 987 > "$D/peak"; echo 300 > "$D/oom_adj"
 run_in -- --kind suite -- "$D/cmd"
 chk 4a "exit 0" 0 "$RC"
