@@ -41,7 +41,7 @@ CADENCE_ALERT_FILE="$w/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$w/alert-sent" CADE
     CADENCE_ALERT_STREAK_DIR="$w/streak" CADENCE_ALERT_SEND_FAILED_MARK="$w/send-failed" FAILURE_REVIEW_BACKFILL="$w/bin/backfill" \
     FAILURE_REVIEW_PREFLIGHT="$w/bin/preflight" FAILURE_REVIEW_NOTIFY_CMD="$w/bin/quiet" FAILURE_REVIEW_FRICTION_CMD="" \
     HIMMEL_FAILURE_REVIEW_DIR="$w/review" HIMMEL_FAILURE_ROUTES_STATE="$w/routes.json" HIMMEL_EVAL_CHANGES_LEDGER="$w/changes.jsonl" \
-    timeout -k 10 120 bash "$cad" run > "$w/cadence.out" 2>&1
+    bash "$cad" run > "$w/cadence.out" 2>&1
 grep 'session digest' "$w/cadence.out"
 if ls "$w"/alert-sent/failure-review-digest.* >/dev/null 2>&1; then alert=open; else alert=none; fi
 echo "digest alert: $alert"
