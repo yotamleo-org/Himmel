@@ -116,7 +116,7 @@ kf_setup() {
   . "$KF_REPO/scripts/lib/override-env.sh" || return 1
   scrub_override_env
   KF_T="$(himmel_tmp_mkdir keep-floor)" || { echo "keep-floor: cannot make a scratch dir under the himmel tmp root" >&2; return 1; }
-  KF_T="$(cd "$KF_T" && pwd -P)"
+  KF_T="$(cd "$KF_T" && pwd -P)" && [ -n "$KF_T" ] || { echo "keep-floor: cannot resolve the scratch dir" >&2; return 1; }
   trap 'kf_cleanup' EXIT
   mkdir -p "$KF_T/home/.himmel" "$KF_T/bin" "$KF_T/t3home" "$KF_T/cache"
   printf '#!/bin/sh\nexit 0\n' > "$KF_T/bin/codex"
@@ -345,12 +345,14 @@ kf_g1_usage_preflight() {
 
 kf_g1_worktree_ceiling() {
   local repo="$KF_T/wt-repo" rc
-  git init -q -b main "$repo"
-  git -C "$repo" config user.email t@example.invalid
-  git -C "$repo" config user.name t
-  git -C "$repo" commit -q --allow-empty -m init
-  git -C "$repo" worktree add -q "$repo/.claude/worktrees/a" -b keep-floor-a
-  git -C "$repo" worktree add -q "$repo/.claude/worktrees/b" -b keep-floor-b
+  # shellcheck source=scripts/lib/git-clean.sh
+  . "$KF_REPO/scripts/lib/git-clean.sh" || return 1
+  git_clean init -q -b main "$repo"
+  git_clean -C "$repo" config user.email t@example.invalid
+  git_clean -C "$repo" config user.name t
+  git_clean -C "$repo" -c commit.gpgsign=false commit -q --allow-empty -m init
+  git_clean -C "$repo" worktree add -q "$repo/.claude/worktrees/a" -b keep-floor-a
+  git_clean -C "$repo" worktree add -q "$repo/.claude/worktrees/b" -b keep-floor-b
   kf_run HIMMEL_WORKTREE_CEILING=2 bash "$KF_REPO/scripts/lib/worktree-ceiling.sh" check --primary "$repo" > /dev/null 2> "$KF_T/wtc.err"
   rc=$?
   if [ "$rc" -eq 1 ] && grep -q 'worktree ceiling reached (2 live >= 2)' "$KF_T/wtc.err"; then kf_ok "K11 worktree-ceiling at the ceiling refuses"; else kf_bad "K11 worktree-ceiling at the ceiling refuses (rc=$rc $(head -c 200 "$KF_T/wtc.err"))"; fi
