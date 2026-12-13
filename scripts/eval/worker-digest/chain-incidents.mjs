@@ -413,10 +413,6 @@ function unpackRow({ name, names }, a) {
     members: members.map(([id, occurrence, outcome, reason, ms, budget, denyLine]) => ({ member: names[id], occurrence, outcome, reason, elapsed: ms, budget, denyLine })) };
 }
 
-/**
- * A full-history reader that yields between chunks. `read` answers like readChainLogs.
- * Per-file summaries are bounded by entries and bytes, and concurrent demands for one scan share it.
- */
 export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CACHE_BYTE_CAP } = {}) {
   const cache = new Map(), flights = new Map(), merged = new Map(), mergedFlights = new Map(), seenPaths = new Map();
   let bytes = 0, scans = 0;

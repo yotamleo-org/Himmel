@@ -1,6 +1,3 @@
-// verify-chain-window.ts — checks that GET /api/tool-health counts the same hook-chain rows as a plain full-file read.
-// Run by hand: `bun scripts/config-ui/verify-chain-window.ts --since D --through T --read-only [--repo DIR] [--home DIR]`.
-// The live logs are only read. Every comparison and control runs on a private copy, cut at --through.
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
