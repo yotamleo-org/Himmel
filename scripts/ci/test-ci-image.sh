@@ -54,7 +54,8 @@ for p in $gcp_pkgs; do
   else bad "Dockerfile lacks gcp-runner apt package $p"; fi
 done
 
-ff_pin="$(grep -oE "ffmpeg=[^' ]+" "$CI_YML" | head -n 1)"
+ff_pin="$(grep -oE "ffmpeg=[^' ]+" "$CI_YML")"
+ff_pin="${ff_pin%%$'\n'*}"
 if [ -n "$ff_pin" ] && has "$ff_pin" "$apt_text"; then ok "Dockerfile carries ci.yml's ffmpeg pin $ff_pin"
 else bad "Dockerfile lacks ci.yml's ffmpeg pin (${ff_pin:-none found})"; fi
 
@@ -62,18 +63,22 @@ bun_ver="$(tr -d '[:space:]' < "$ROOT/.bun-version")"
 if has "BUN_VERSION=${bun_ver}"; then ok "Dockerfile pins bun $bun_ver (.bun-version)"
 else bad "Dockerfile does not pin BUN_VERSION=$bun_ver"; fi
 
-pc_pin="$(grep -oE '^pre-commit==[0-9.]+' "$ROOT/.github/ci-image/requirements-ci.txt" | head -n 1)"
+pc_pin="$(grep -oE '^pre-commit==[0-9.]+' "$ROOT/.github/ci-image/requirements-ci.txt")"
+pc_pin="${pc_pin%%$'\n'*}"
 if [ -n "$pc_pin" ] && grep -qF -- '--require-hashes' <<< "$df_text" && grep -qF -- '-r /tmp/requirements-ci.txt' <<< "$df_text" \
   && grep -qF -- '--require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt' "$CI_YML"; then
   ok "Dockerfile and ci.yml install $pc_pin from the hashed requirements-ci.txt"
 else bad "Dockerfile and ci.yml do not both install the hashed requirements-ci.txt (${pc_pin:-no pre-commit pin in it})"; fi
-node_major="$(grep -oE "node-version: '[0-9]+" "$CI_YML" | head -n 1 | grep -oE '[0-9]+')"
+node_major="$(grep -oE "node-version: '[0-9]+" "$CI_YML")"
+node_major="${node_major%%$'\n'*}"
+node_major="${node_major##*\'}"
 node_ver="$(sed -n 's/^ARG NODE_VERSION=//p' <<< "$df_text")"
 if [ -n "$node_major" ] && [ "${node_ver%%.*}" = "$node_major" ] && grep -Eq '^ARG NODE_SHA256=[0-9a-f]{64}$' <<< "$df_text"; then
   ok "Dockerfile pins node $node_ver (major $node_major) with a sha256"
 else bad "Dockerfile does not pin a node ${node_major:-?}.x NODE_VERSION with NODE_SHA256 (found ${node_ver:-none})"; fi
 
-if [ "$(printf '%s\n' 22.23.4 "$node_ver" | sort -V | head -n 1)" = "22.23.4" ]; then ok "Dockerfile node $node_ver is at or above the patched 22.23.4"
+node_min="$(printf '%s\n' 22.23.4 "$node_ver" | sort -V)"
+if [ "${node_min%%$'\n'*}" = "22.23.4" ]; then ok "Dockerfile node $node_ver is at or above the patched 22.23.4"
 else bad "Dockerfile node ${node_ver:-none} is below the patched 22.23.4"; fi
 
 wf_dir="$(dirname "$WORKFLOW")"
@@ -84,14 +89,19 @@ else bad "$loose setup-node node-version value(s) pin only a major"; fi
 if grep -Eq '^FROM [^[:space:]@]+@sha256:[0-9a-f]{64}$' <<< "$df_text"; then ok "Dockerfile FROM is pinned by @sha256: digest"
 else bad "Dockerfile FROM is not pinned by @sha256: digest"; fi
 
-gl_ver="$(grep -oE '^ +ver=[0-9.]+' "$CI_YML" | head -n 1 | sed 's/.*=//')"
-gl_sha="$(grep -oE '^ +sha=[0-9a-f]{64}' "$CI_YML" | head -n 1 | sed 's/.*=//')"
+gl_ver="$(grep -oE '^ +ver=[0-9.]+' "$CI_YML")"
+gl_ver="${gl_ver%%$'\n'*}"
+gl_ver="${gl_ver##*=}"
+gl_sha="$(grep -oE '^ +sha=[0-9a-f]{64}' "$CI_YML")"
+gl_sha="${gl_sha%%$'\n'*}"
+gl_sha="${gl_sha##*=}"
 if [ -n "$gl_ver" ] && [ -n "$gl_sha" ] && has "GITLEAKS_VERSION=${gl_ver}" && has "GITLEAKS_SHA256=${gl_sha}"; then
   ok "Dockerfile pins gitleaks $gl_ver with ci.yml's sha256"
 else bad "Dockerfile does not pin gitleaks ${gl_ver:-?} / ${gl_sha:-?}"; fi
 
 sc_rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' "$ROOT/.pre-commit-config.yaml")"
-sc_req="$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$ROOT/.github/ci-image/requirements-shellcheck.txt" | head -n 1)"
+sc_req="$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$ROOT/.github/ci-image/requirements-shellcheck.txt")"
+sc_req="${sc_req%%$'\n'*}"
 if [ -n "$sc_rev" ] && [ "$sc_req" = "$sc_rev" ] && grep -qF -- '-r /tmp/requirements-shellcheck.txt' <<< "$df_text"; then
   ok "Dockerfile installs shellcheck-py $sc_rev from the hashed requirements-shellcheck.txt"
 else bad "Dockerfile does not install shellcheck-py==${sc_rev:-?} from requirements-shellcheck.txt (file pins ${sc_req:-none})"; fi
@@ -113,13 +123,14 @@ if [ -n "$sc_req" ] && [ "$sc_req" = "$sc_rev" ] \
   ok "host shell-unit shards install the image shellcheck-py $sc_req on PATH before suites"
 else bad "host shell-unit shards do not install the image shellcheck-py ${sc_req:-none} on PATH before suites"; fi
 
-if apt_install_pkgs <<< "        run: bash .github/scripts/apt-install.sh fixture-pkg socat" | grep -qx fixture-pkg; then
+fx_pkgs="$(apt_install_pkgs <<< "        run: bash .github/scripts/apt-install.sh fixture-pkg socat")"
+if grep -qx fixture-pkg <<< "$fx_pkgs"; then
   ok "parser reads a single-line run: apt-install.sh call"
 else bad "parser misses a single-line run: apt-install.sh call"; fi
 fx_df="$(printf '%s\n' 'FROM scratch' '# ARG BUN_VERSION=9.9.9' "RUN apt-get install -y \\" '      git # fixture-pkg')"
 if has "BUN_VERSION=9.9.9" "$(dockerfile_text <<< "$fx_df")"; then bad "a pin written only in a Dockerfile comment satisfies has()"
 else ok "a pin written only in a Dockerfile comment does not count"; fi
-if has fixture-pkg "$(dockerfile_text <<< "$fx_df" | apt_stanza)"; then bad "a package named only in an apt-install comment satisfies has()"
+if has fixture-pkg "$(apt_stanza <<< "$(dockerfile_text <<< "$fx_df")")"; then bad "a package named only in an apt-install comment satisfies has()"
 else ok "a package named only in an apt-install comment does not count"; fi
 
 if [ ! -f "$WORKFLOW" ]; then
@@ -170,15 +181,16 @@ for v in SHFMT UV JQ; do
     ok "Dockerfile checks ${v}_SHA256 with sha256sum -c"
   else bad "Dockerfile does not check ${v}_SHA256 with sha256sum -c"; fi
 done
-if grep -E 'tar -x[a-z]*f /tmp/uv\.tgz' <<< "$df_text" | grep -q -- '--no-same-owner'; then
+if grep -Eq 'tar -x[a-z]*f /tmp/uv\.tgz.*--no-same-owner|--no-same-owner.*tar -x[a-z]*f /tmp/uv\.tgz' <<< "$df_text"; then
   ok "Dockerfile untars uv with --no-same-owner"
 else bad "Dockerfile untars uv keeping the archive owner (no --no-same-owner)"; fi
-smoke="$(grep -oE 'for t in [^;]+' "$WORKFLOW" 2>/dev/null | head -n 1)"
+smoke="$(grep -oE 'for t in [^;]+' "$WORKFLOW" 2>/dev/null)"
+smoke="${smoke%%$'\n'*}"
 for t in bison gcc crontab shfmt uv zsh python; do
   if has "$t" "$smoke"; then ok "workflow smoke-checks $t"
   else bad "workflow smoke list lacks $t"; fi
 done
-if grep -v '^ *#' "$WORKFLOW" 2>/dev/null | grep -Fq 'python -c "import yaml"'; then ok "workflow smoke-checks the PyYAML import"
+if awk '!/^ *#/ && index($0, "python -c \"import yaml\"") {found=1} END {exit !found}' "$WORKFLOW" 2>/dev/null; then ok "workflow smoke-checks the PyYAML import"
 else bad "workflow does not smoke-check import yaml"; fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
