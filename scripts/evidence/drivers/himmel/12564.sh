@@ -26,8 +26,8 @@ wired="bash \"\$CLAUDE_PROJECT_DIR/$hooks_rel/$name\""
 jq -n --arg c "$wired" '{enabledPlugins: {"himmel-ops@himmel": true}, hooks: {PreToolUse: [ {matcher: "Bash", hooks: [ {type: "command", command: $c} ]} ]}}' > "$like/.claude/settings.json" || fail "fixture settings"
 { git init -q "$like" && git init -q "$foreign"; } || fail "fixture repos"
 
-mkdir -p "$w/home/.claude/plugins" || fail "fixture registry"
-jq -n '{plugins: {"himmel-ops@himmel": [{scope: "user"}]}}' > "$w/home/.claude/plugins/installed_plugins.json" || fail "fixture registry"
+mkdir -p "$w/cfg/plugins" || fail "fixture registry"
+jq -n '{plugins: {"himmel-ops@himmel": [{scope: "user"}]}}' > "$w/cfg/plugins/installed_plugins.json" || fail "fixture registry"
 
 runs() {
     local project=$1 tool=$2 payload=$3 fence=$4 n=0 spec file root cmd rc
@@ -37,7 +37,7 @@ runs() {
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
             rc=0
-            printf '%s' "$payload" | (cd "$project" && env -u CLAUDE_CONFIG_DIR HOME="$w/home" HIMMEL_REPO="$like" \
+            printf '%s' "$payload" | (cd "$project" && env CLAUDE_CONFIG_DIR="$w/cfg" HOME="$w/home" HIMMEL_REPO="$like" \
                 CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$root" sh -c "$cmd") >/dev/null 2>&1 || rc=$?
             [ "$rc" = 2 ] && n=$((n + 1))
         done < <(jq -r --arg t "$tool" --arg f "$fence.sh" \
