@@ -18,7 +18,7 @@ export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 MERGE_BLOCK_ALERT_CMD=true
 git init -q -b main "$r" || fail "git init"
 g() { git -C "$r" "$@"; }
 g config user.name t || fail "git identity"
-g config user.email t@t.t || fail "git identity"
+g config user.email t@fixture || fail "git identity"
 echo hi > "$r/f.txt"
 g add f.txt || fail "base commit"
 g commit -qm base || fail "base commit"
