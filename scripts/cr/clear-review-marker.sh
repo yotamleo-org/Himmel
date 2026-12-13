@@ -5,7 +5,7 @@
 # Only a confirmed unpublished branch can lose its unbound marker before push.
 #
 # Gates (ALL must hold). Gates 4 to 4g report every gap in one run (15 if a
-# finding blocks, else 14), writing nothing; the floors refuse at once.
+# finding blocks, else 14), writing no ledger row; the floors refuse at once.
 #   1. A marker exists, or --pre-push requests certification of the local tip without one.
 #   2. The marker binds a pushed remote, destination ref, push ENDPOINT URL and
 #      diff-base SHA; the endpoint ref's ACTUAL head (resolved via the endpoint,

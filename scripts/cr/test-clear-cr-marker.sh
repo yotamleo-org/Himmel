@@ -4597,14 +4597,14 @@ done
 
 CM_ANCHOR_SELF=1
 ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl"; }
-same_ledger() { if [ "$(ledger_hash)" = "$_h" ]; then pass; else fail "$1: the ledger changed"; fi; }
+same_ledger() { local now; if now=$(ledger_hash) && [ -n "$_h" ] && [ "$now" = "$_h" ]; then pass; else fail "$1: the ledger changed or could not be hashed"; fi; }
 out_has() { if grepq "$LAST_CLEAR_OUT" -F -- "$2"; then pass; else fail "$1: missing [$2]: $LAST_CLEAR_OUT"; fi; }
 out_count() { if [ "$(grep -cF -- "$2" <<< "$LAST_CLEAR_OUT")" -eq "$3" ]; then pass; else fail "$1: [$2] must appear $3 time(s): $LAST_CLEAR_OUT"; fi; }
 gap_fixture() {
     make_repo || exit 1
     _r1="${sha:0:8}"
     cm_commit "$tmp" src/a.sh "$_CM_CODE" || fail "gap_fixture: cm_commit"
-    (cd "$tmp" && site_files && git commit -qm "sites" -- a.sh b.sh c.sh && git push -q origin feat/x) >/dev/null 2>&1
+    (cd "$tmp" && site_files && git commit -qm "sites" -- a.sh b.sh c.sh && git push -q origin feat/x) >/dev/null 2>&1 || fail "gap_fixture: sites"
     sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
     write_marker "$tmp" "$sha" full "" "" "$_cm_ts"
     _f_old=$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-agreed","severity":"imp","file":"a.sh","line":1,"verdict":"agreed","fingerprint":"fp-r1"}' "$_r1")
@@ -4643,6 +4643,11 @@ same_ledger "ro-dry"
 git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "ro-pre: push main"
 run_clear "$tmp" 0 "ro-pre pre-push with a promotable row -> exit 0" --pre-push
 same_ledger "ro-pre"
+write_ledger "$tmp" "${_f_old/:\"agreed\"/:\"\"}" "$_f_tip" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+_h=$(ledger_hash)
+run_clear "$tmp" 14 "ro-open dry-run with an unadjudicated earlier-round row -> exit 14" --dry-run
+out_has "ro-open" "REFUSED reason=unadjudicated-earlier-round"
+same_ledger "ro-open"
 rm -rf "$tmp"
 
 mf_case
