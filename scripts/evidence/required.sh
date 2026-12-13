@@ -33,21 +33,46 @@ const exempt = (p) => {
     return [...TESTS, ...CHORE].some((r) => r.test(p));
 };
 
+const ANY = () => true;
+const CLASSES = {
+    'docs-only': (p) => /\.md$/.test(p),
+    'test-only': (p) => /(^|\/)test[^/]*$/.test(p),
+    'comment-only': ANY, vm: ANY, macos: ANY, 'nested-bwrap': ANY, 'live-api': ANY, 'browser-tui': ANY, 'host-tool': ANY,
+};
+const SYNTAX = 'Evidence: none (class: <class>; paths: <file or dir/>, ...) — <reason>';
+
+const optOut = (line) => {
+    const m = /^Evidence:[ \t]+none(?:[ \t]+\(((?:[^()]|\([^()]*\))*)\))?[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(line);
+    if (!m || m[3].trim().length < 10) die('Evidence: none needs a reason of 10 or more characters');
+    const reason = m[3];
+    const scope = /^[ \t]*class:[ \t]*([A-Za-z-]+)[ \t]*;[ \t]*paths:(.*)$/.exec(m[1] || '');
+    if (!scope) return { reason, why: `no class and paths scope; write ${SYNTAX}` };
+    const name = scope[1].toLowerCase();
+    if (!Object.hasOwn(CLASSES, name)) return { reason, why: `unknown class ${name}; use one of ${Object.keys(CLASSES).join(', ')}` };
+    const paths = scope[2].split(',').map((p) => p.trim().replace(/^`|`$/g, '')).filter((p) => p !== '');
+    if (paths.length === 0) return { reason, why: 'the paths list is empty' };
+    return { reason, covers: (p) => CLASSES[name](p) && paths.some((s) => (s.endsWith('/') ? p.startsWith(s) : p === s)) };
+};
+
 if (verb === 'decide') {
     const o = flags(['--proof', '--changed']);
     const proof = lines(read(o['--proof']));
     const none = proof.filter((l) => /^Evidence:[ \t]+none([ \t]|$)/.test(l));
     const beforeAfter = proof.some((l) => /^Evidence:[ \t]+before-after([ \t]|$)/.test(l));
     if (beforeAfter && none.length > 0) die('conflicting Evidence lines');
-    if (none.length > 0) {
-        const m = /^Evidence:[ \t]+none[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(none[0]);
-        if (!m || m[2].trim().length < 10) die('Evidence: none needs a reason of 10 or more characters');
-        out(`evidence: not required (opt-out: ${m[2]})`, 0);
-    }
+    const optOuts = none.map(optOut);
     if (beforeAfter) out('evidence: required', 0);
     const changed = lines(read(o['--changed'])).filter((l) => l.trim() !== '');
     if (changed.length === 0) die('--changed lists no paths');
-    if (changed.every(exempt)) out('evidence: not required (exempt: docs/test/chore only)', 0);
+    const behaviour = changed.filter((p) => !exempt(p));
+    if (behaviour.length === 0) {
+        out('evidence: not required (exempt: docs/test/chore only)', 0);
+    }
+    const valid = optOuts.filter((x) => x.covers);
+    const uncovered = behaviour.filter((p) => !valid.some((x) => x.covers(p)));
+    if (uncovered.length === 0) out(`evidence: not required (opt-out: ${valid.filter((x) => behaviour.some(x.covers)).map((x) => x.reason).join('; ')})`, 0);
+    for (const x of optOuts) if (x.why) process.stderr.write(`required.sh: opt-out refused: ${x.why}\n`);
+    if (valid.length > 0) process.stderr.write(`required.sh: opt-out refused: no scope covers ${uncovered[0]}\n`);
     out('evidence: required', 0);
 } else if (verb === 'match') {
     const o = flags(['--comments', '--head']);

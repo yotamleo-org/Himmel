@@ -121,10 +121,52 @@ cj MEMBER "Evidence\\n$MAN\\n$MARK\\ntrailing text"
 match
 want 1 "$FAILM" "(j) text after the marker fails"
 
-decide $'Evidence: none \xe2\x80\x94 macOS-only keychain path\n' scripts/x/y.sh
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a valid opt-out is not required"
-decide $'## Proof\nEvidence: none - a browser-only change here\n' scripts/x/y.sh
-want 0 'evidence: not required (opt-out: a browser-only change here)' "(k) an ASCII hyphen separator is accepted"
+D=$'\xe2\x80\x94'
+oo() { printf 'Evidence: none (class: %s; paths: %s) %s %s\n' "$1" "$2" "$D" "${3:-macOS-only keychain path}"; }
+decide "$(oo macos scripts/x/y.sh)" scripts/x/y.sh
+want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a scoped opt-out is not required"
+decide $'## Proof\nEvidence: none (class: browser-tui; paths: scripts/x/) - a browser-only change here\n' scripts/x/y.sh
+want 0 'evidence: not required (opt-out: a browser-only change here)' "(k) an ASCII hyphen separator and a directory scope are accepted"
+for c in comment-only vm macos nested-bwrap live-api browser-tui host-tool; do
+    decide "$(oo "$c" scripts/x/y.sh)" scripts/x/y.sh
+    want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class $c covers its scoped path"
+done
+decide "$(oo test-only scripts/x/testlib-y.sh)" scripts/x/testlib-y.sh
+want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class test-only covers a test helper"
+decide "$(oo docs-only AGENTS.md)" AGENTS.md
+want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class docs-only covers scoped Markdown"
+decide $'Evidence: none \xe2\x80\x94 test-only change, suite output in the PR\n' scripts/x/test-y.sh docs/x.md
+want 0 "$EXEMPT" "(k) an unscoped opt-out on a test-only PR still passes, credited to the path exemption"
+decide "$(oo macos 'app/(settings)/page.tsx')" 'app/(settings)/page.tsx'
+want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a scoped path may hold parentheses"
+
+decide $'Evidence: none \xe2\x80\x94 unit tests are full proof\n' scripts/x/y.sh
+want_has 0 "$REQD" "(s) a unit-tests-only opt-out is refused"
+want_has 0 "opt-out refused: no class and paths scope" "(s) and the refusal says why"
+decide "$(oo unit-tests scripts/x/y.sh 'unit tests are full proof')" scripts/x/y.sh
+want_has 0 "opt-out refused: unknown class unit-tests" "(s) unit-tests is not a class"
+for c in docs-only test-only; do
+    decide "$(oo "$c" scripts/x/y.sh)" scripts/x/y.sh
+    want_has 0 "$REQD" "(s) class $c cannot cover a behaviour script"
+done
+decide "$(oo macos ' ')" scripts/x/y.sh
+want_has 0 "opt-out refused: the paths list is empty" "(s) an empty scope is refused"
+
+decide $'Evidence: none \xe2\x80\x94 slice 1 is a macOS keychain path\n' scripts/later/z.sh
+want_has 0 "$REQD" "(t) a stale unscoped slice-1 opt-out does not exempt a later slice"
+decide "$(oo macos scripts/x/y.sh)" scripts/later/z.sh
+want_has 0 "opt-out refused: no scope covers scripts/later/z.sh" "(t) a scoped slice-1 opt-out does not exempt other paths"
+decide "$(oo macos scripts/x/y.sh)" scripts/x/y.sh scripts/later/z.sh
+want_has 0 "$REQD" "(t) one uncovered path requires evidence"
+decide "$(oo macos scripts/x)" scripts/x/y.sh
+want_has 0 "$REQD" "(t) a directory scope needs its trailing slash"
+decide "$(oo macos scripts/x/y.sh)"$'\n'"$(oo vm scripts/later/ 'needs a test VM here')" scripts/x/y.sh scripts/later/z.sh
+want 0 'evidence: not required (opt-out: macOS-only keychain path; needs a test VM here)' "(t) the scopes of two lines add up and both reasons show"
+decide $'Evidence: none \xe2\x80\x94 unit tests are full proof\n'"$(oo macos scripts/x/y.sh)" scripts/later/z.sh
+want_has 0 "no class and paths scope" "(t) the unscoped line is named"
+want_has 0 "no scope covers scripts/later/z.sh" "(t) and so is the uncovered path"
+decide "$(oo macos scripts/x/y.sh)"$'\nEvidence: none\n' scripts/x/y.sh
+want_has 2 "" "(t) a later line with no reason exits 2"
 
 decide $'Evidence: none\n' scripts/x/y.sh
 want_has 2 "" "(l) Evidence: none with no reason exits 2"

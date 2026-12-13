@@ -1778,6 +1778,34 @@ contains "RC.N6 names the NO-GO" "$rn_out" "NO-GO"
 ) || fails=$((fails + 1))
 
 
+reset_stubs
+oo_mir="$tmp/optout-mirror"
+mkdir -p "$oo_mir" "$tmp/optout-bin"
+cat > "$tmp/optout-bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in "api repos/"*"/issues/"*"/comments"*) echo '[]'; exit 0 ;; esac
+exec "$OO_NEXT" "$@"
+STUB
+chmod +x "$tmp/optout-bin/gh"
+oo_next="$(command -v gh)"
+oo_row() {
+    printf '## Proof\n\n%s\n' "$1" > "$oo_mir/$KP-100.md"
+    PATH="$tmp/optout-bin:$PATH" OO_NEXT="$oo_next" RUN_JIRA_MIRROR="$oo_mir" run 2>&1 | grep -F ' 25. ' || true
+}
+oo_fail="[FAIL] 25. evidence: FAIL no trusted before/after evidence for head "
+contains "25 opt-out: a unit-tests-only line is refused and named" \
+    "$(oo_row 'Evidence: none - unit tests are full proof')" "(opt-out refused, $KP-100: no class and paths scope"
+check "25 opt-out: a scope covering the PR passes" \
+    "$(oo_row 'Evidence: none (class: macos; paths: scripts/x/run.sh) - macOS-only keychain path')" \
+    "[PASS] 25. evidence: not required (opt-out: macOS-only keychain path)"
+oo_out="$(oo_row 'Evidence: none (class: macos; paths: scripts/earlier/) - macOS-only keychain path')"
+contains "25 opt-out: a slice scoped elsewhere does not exempt this PR" "$oo_out" "$oo_fail"
+contains "25 opt-out: and the row names the uncovered path" \
+    "$oo_out" "(opt-out refused, $KP-100: no scope covers scripts/x/run.sh)"
+oo_two="$(oo_row "Evidence: none - unit tests are full proof"$'\n'"Evidence: none (class: macos; paths: scripts/earlier/) - macOS-only keychain path")"
+contains "25 opt-out: the row keeps the first refusal note" "$oo_two" "no class and paths scope"
+contains "25 opt-out: and the second one" "$oo_two" "; no scope covers scripts/x/run.sh)"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
