@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const MODULE = path.join(__dirname, '..', 'lib', 't3-compact.js');
 const BIN = path.join(__dirname, '..', 'bin.js');
 const lib = require(MODULE);
+const { resolveBash } = require('../../hooks/run-hook-with-bash.js');
 
 const sh = (file, body) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -307,7 +308,7 @@ test('a unit that cannot be stopped fails the run', async (t) => {
 });
 
 test('the VM harness selftest parses its guest scripts without a VM', () => {
-  const r = spawnSync('bash', [path.join(__dirname, '..', '..', 'verify', 't3code-on-vm.sh'), '--selftest'], { encoding: 'utf8' });
+  const r = spawnSync(resolveBash(), [path.join(__dirname, '..', '..', 'verify', 't3code-on-vm.sh'), '--selftest'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /selftest ok/);
 });
