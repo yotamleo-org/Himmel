@@ -16,8 +16,8 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q -b main "$d/repo"
 cd "$d/repo" || exit 1
 git config user.name test
-project=HIMMEL
-key=$project-42
+export JIRA_PROJECT_KEY=HIMMEL
+key=$JIRA_PROJECT_KEY-42
 git config user.email test@example.org
 commit() { git add .; git commit -qm change; }
 echo base > README.md
