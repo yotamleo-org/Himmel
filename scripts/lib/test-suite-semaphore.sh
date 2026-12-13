@@ -76,7 +76,7 @@ if [ "$RC" = "75" ] \
    && grep -q "pid ${QR_PID:-none}" <<<"$ERR" \
    && grep -q "label suite" <<<"$ERR" \
    && grep -qF "SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- true" <<<"$ERR" \
-   && grep -qF "SUITE_LOCK_WAIT=<secs>" <<<"$ERR"; then
+   && grep -qF "do not loop on rc 75" <<<"$ERR"; then
     pass "second concurrent suite -> rc 75 naming holder pid, label and retry shape"
 else
     fail "second concurrent suite -- expected rc 75 + holder pid ${QR_PID:-none} + retry line, got rc=$RC err: $ERR"
@@ -1768,6 +1768,76 @@ rq_pass_row "SQ12b a delayed claimant across a prune never reuses a number" sq12
 rq_pass_row "SQ13a a recreated queue falls back" sq13a
 rq_pass_row "SQ13b a recreated queue never touches another attempt's ticket" sq13b
 rq_pass_row "SQ13c a replaced queue while holding degrades and leaves the other ticket" sq13c
+
+HR="$SCRATCH/hint-replay"
+mkdir -p "$HR"
+printf '. %q\nsuite_sem_acquire suite %q || exit $?\nsuite_sem_release\n' "$SQ_LIB" "bash $HR/retry.sh" >"$HR/retry.sh"
+new_sem
+sleep 120 &
+HR_OWNER=$!
+BG_PIDS="$BG_PIDS $HR_OWNER"
+mkdir -p "$SEM/slot-1"
+printf 'pid=%s\nidentity=%s\nlabel=suite\nstarted=%s\n' \
+    "$HR_OWNER" "$(rq_ident "$HR_OWNER")" "$(date +%s)" >"$SEM/slot-1/owner"
+hr_env() {
+    env -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT \
+        HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 "$@"
+}
+ERR=$(hr_env bash "$HR/retry.sh" 2>&1); RC=$?
+HINT_LINE=$(sed -n 's/^  \(SUITE_LOCK_WAIT=60 .*\)$/\1/p' <<<"$ERR")
+if [ "$RC" = 75 ] && [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$ERR")" = 1 ] \
+    && [ "$HINT_LINE" = "SUITE_LOCK_WAIT=60 bash $HR/retry.sh" ] \
+    && ! grep -q '1800' <<<"$ERR" \
+    && grep -qF 'do not loop on rc 75' <<<"$ERR" \
+    && grep -qF 'HIMMEL_SUITE_SLOTS (default 6)' <<<"$ERR"; then
+    pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command and no 1800"
+else
+    fail "busy hint: busy report -- expected rc 75 and one 60s command, got rc=$RC err: $ERR"
+fi
+
+START=$(date +%s)
+ERR=$(hr_env SUITE_LOCK_WAIT=2 bash "$HR/retry.sh" 2>&1); RC=$?
+ELAPSED=$(($(date +%s) - START))
+if [ "$RC" = 75 ] && [ "$ELAPSED" -ge 1 ]; then
+    pass "busy hint: a slot that stays busy past the deadline returns 75 (${ELAPSED}s)"
+else
+    fail "busy hint: deadline -- expected rc 75 after waiting, got rc=$RC in ${ELAPSED}s: $ERR"
+fi
+
+( sleep 2; rm -rf "$SEM/slot-1" ) &
+BG_PIDS="$BG_PIDS $!"
+if [ -n "$HINT_LINE" ]; then
+    ERR=$(hr_env bash -c "$HINT_LINE" 2>&1); RC=$?
+else
+    RC=no-hint
+fi
+if [ "$RC" = 0 ] && [ ! -e "$SEM/slot-1" ]; then
+    pass "busy hint: replaying the emitted command once acquires when the slot frees"
+else
+    fail "busy hint: replay -- expected rc 0 and a released slot, got rc=$RC: $ERR"
+fi
+kill "$HR_OWNER" 2>/dev/null || true
+
+sq_hint() {
+    rq_new SQ-HINT; rq_mut ''
+    rq_hold
+    rq_start E 0 SUITE_LOCK_WAIT=2
+    rq_until rq_returned E
+    rq_eq 'E rc' "$(rq_field E rc)" 75
+    rq_check 'E left no ticket' rq_no_tickets
+    rq_eq 'E hint lines' "$(rq_errcount E 'SUITE_LOCK_WAIT=60 hint E')" 1
+    rq_eq 'E 1800 lines' "$(rq_errcount E 1800)" 0
+    rq_enq L 9 ''
+    rq_enq A 0 ''
+    rq_release H
+    rq_until rq_acquired A
+    rq_release A
+    rq_until rq_acquired L
+    rq_eq 'order' "$(rq_order)" 'H A L'
+    rq_check 'no ticket left' rq_no_tickets
+    rq_end
+}
+rq_pass_row "busy hint: ranked wait: deadline 75, one hint, rank order, tickets cleaned" sq_hint
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
