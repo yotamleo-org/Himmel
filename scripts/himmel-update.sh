@@ -2816,9 +2816,12 @@ _replace_keeping_link() {
         esac
     done
     if [ "$dest" != "$2" ]; then
-        cp -p "$src" "$dest.new.$$" || return 1
+        if ! { next=$(mktemp "$dest.new.XXXXXX") && cp -p "$src" "$next"; }; then
+            echo "    warn: could not strip the install's enabledPlugins keys from $2 (its link target's directory is not writable)." >&2
+            return 1
+        fi
         rm -f "$src"
-        src="$dest.new.$$"
+        src="$next"
     fi
     mv "$src" "$dest" # prim-ok: cp -p sibling of the target, so the rename is atomic and keeps its mode
 }
