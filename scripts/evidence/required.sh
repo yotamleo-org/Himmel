@@ -33,7 +33,6 @@ const exempt = (p) => {
     return [...TESTS, ...CHORE].some((r) => r.test(p));
 };
 
-// An opt-out names why the sandbox cannot record (class) and which paths that covers.
 const ANY = () => true;
 const CLASSES = {
     'docs-only': (p) => /\.md$/.test(p),
@@ -42,7 +41,6 @@ const CLASSES = {
 };
 const SYNTAX = 'Evidence: none (class: <class>; paths: <file or dir/>, ...) — <reason>';
 
-// A well-formed line gives { reason, covers }, or { reason, why } when it can exempt no behaviour path.
 const optOut = (line) => {
     const m = /^Evidence:[ \t]+none(?:[ \t]+\(([^()]*)\))?[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(line);
     if (!m || m[3].trim().length < 10) die('Evidence: none needs a reason of 10 or more characters');
