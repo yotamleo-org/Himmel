@@ -8,9 +8,13 @@ d=$(mktemp -d "$TMPDIR/contract.XXXXXXXX") || exit 1
 trap 'rm -rf "$d"' EXIT
 a=$d/anchor
 mkdir -p "$a/scripts"/{ci,lib,lint,cr,hooks,verify,evidence}
-for f in evidence/required.sh ci/{dev-contract,check-pr-body-local,check-host-file-read-sinks,check-test-ratchet}.sh lib/{dev-receipt,project-mode,load-dotenv,attest-trailers,check-pr-title,ticket-id-internal,review-default-base}.sh lib/pr_{remainder,user_summary}.py hooks/check-commit-msg.sh lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} cr/pr-check-context.sh; do
+for f in evidence/{required.sh,secret-scan.mjs} ci/{dev-contract,verify-pr-evidence,check-pr-body-local,check-host-file-read-sinks,check-test-ratchet}.sh lib/{dev-receipt,jira-project,himmel-tmp,project-mode,load-dotenv,attest-trailers,check-pr-title,ticket-id-internal,review-default-base}.sh lib/pr_{remainder,user_summary}.py hooks/check-commit-msg.sh lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} cr/pr-check-context.sh; do
     cp "$root/scripts/$f" "$a/scripts/$f"
 done
+policy=marketplace/plugins/himmel-ops/scripts
+mkdir -p "$a/$policy"
+cp "$root/$policy"/ticket-policy{,-cli}.mjs "$a/$policy/"
+export HIMMEL_JIRA_MIRROR=$d
 echo "echo test-billed-optin: all passed" >"$a/scripts/ci/test-billed-optin.sh"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q -b main "$d/repo"
@@ -18,6 +22,10 @@ cd "$d/repo" || exit 1
 git config user.name test
 export JIRA_PROJECT_KEY=HIMMEL
 key=$JIRA_PROJECT_KEY-42
+git init -q -b main "$a"
+echo "$PWD/.git/objects" >"$a/.git/objects/info/alternates"
+printf '## Proof\nCheck the feature\n' >"$d/$key.md"
+echo 'exit 1' >"$a/scripts/evidence/record.sh"
 git config user.email test@example.org
 commit() { git add .; git commit -qm change; }
 echo base > README.md
@@ -84,39 +92,65 @@ commit
 base=origin/stack
 run
 run --verify
-cat >"$a/scripts/ci/verify-pr-evidence.sh" <<'STUB'
-set -eu
-key=$(sed -n 's/.*\[\(.*\)\].*/\1/p' "$DEV_CONTRACT_TITLE_FILE")
-printf '{"head":"%s","base":"%s","merge_base":"%s","status":"passed","rehearsal":true,"tickets":{"%s":{"decision":"not-required","input_hash":"%064d"}}}\n' "$4" "$2" "$(git merge-base "$2" "$4")" "$key" 1 >"$6/receipt.json"
-STUB
 mkdir -p scripts/evidence/drivers/himmel
-echo driver >scripts/evidence/drivers/himmel/42.sh
+driver=scripts/evidence/drivers/himmel/42.sh
+printf '# evidence: feature\n# not-shown: production\n# mutate: feature.sh:1\nexit 99\n' >"$driver"
+echo 'echo new' >feature.sh
+echo 'exit 99' >scripts/ci/verify-pr-evidence.sh
 commit
-red 'invalid.*verify-pr-evidence'
 touch .git/dev-contract/sentinel
 export DEV_CONTRACT_PRIVATE_SENTINEL=private
-cat >"$a/scripts/ci/verify-pr-evidence.sh" <<'STUB'
+cat >"$a/scripts/evidence/record.sh" <<'STUB'
 set -eu
+test "$PWD" = "$(git rev-parse --show-toplevel)"
 test ! -e "$(git rev-parse --absolute-git-dir)/dev-contract/sentinel"
 test -z "${DEV_CONTRACT_PRIVATE_SENTINEL:-}"
-test ! -e "$HOME/.gitconfig"
-test -f scripts/evidence/drivers/himmel/42.sh
-git diff --exit-code "$4" -- scripts
-git cat-file -e "$2^{commit}"
-python3 -I - "$2" "$4" "$6" <<'PYTHON'
-import json, os, re, subprocess, sys
+test ! -e scripts/evidence/drivers/himmel/42.sh
+git cat-file -e "$8^{commit}"
+test "$1" = --mode && test "$2" = verify || exit 4
+python3 -I - "$@" <<'PYTHON'
+import hashlib, json, subprocess, sys
 from pathlib import Path
-base, head, out = sys.argv[1:]
-key = re.search(r'\[(.*?)\]', Path(os.environ['DEV_CONTRACT_TITLE_FILE']).read_text())[1]
-driver = subprocess.check_output(['git', 'rev-parse', head + ':scripts/evidence/drivers/himmel/42.sh'], text=True).strip()
-fails = dict(exit=1, claim='fails')
-ticket = dict(decision='required', input_hash='a'*64, driver=driver, opened_hash='b'*64,
-              before=fails, after=dict(exit=0, claim='holds'), mutant=fails)
-data = dict(base=base, head=head, merge_base=base, status='passed', rehearsal=True, tickets={key:ticket})
-Path(out, 'receipt.json').write_text(json.dumps(data))
+opts = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+out = Path(opts['--out'])
+(out / 'frames').mkdir()
+for name in ('transcript.txt','final.txt','frames/00001.txt','opened.txt'):
+    (out / name).write_text('feature.sh')
+path = 'scripts/evidence/drivers/himmel/42.sh'
+blob = subprocess.check_output(['git', 'rev-parse', opts['--driver-ref'] + ':' + path], text=True).strip()
+data = dict(mode='verify', sandbox='bwrap', test=False, side=opts['--side'], ref=opts['--ref'],
+            driver_blob=blob, opened_sha256=hashlib.sha256(b'feature.sh').hexdigest(),
+            exit=int(opts['--expect'] == 'fails'), claim=opts['--expect'])
+(out / 'side.json').write_text(json.dumps(data))
 PYTHON
 STUB
-printf 'test ! -e %q/.git/dev-contract/sentinel\n' "$PWD" >>"$a/scripts/ci/verify-pr-evidence.sh"
+run
+run --verify
+cp "$a/scripts/ci/verify-pr-evidence.sh" "$d/original"
+sed "s/report\['status'\] = 'passed'/tickets[key]['decision'] = 'not-required'; &/" "$d/original" >"$a/scripts/ci/verify-pr-evidence.sh"
+red 'invalid.*verify-pr-evidence'
+mv "$d/original" "$a/scripts/ci/verify-pr-evidence.sh"
+run
+echo '# revision' >>"$driver"
+commit
+red 'incomplete receipt|stale' --verify
+run
+echo 'New Proof' >>"$d/$key.md"
+red stale --verify
+mv "$d/$key.md" "$d/mirror"
+red policy
+mv "$d/mirror" "$d/$key.md"
+cp "$driver" "$d/with-control"
+sed '/^# mutate:/d' "$d/with-control" >"$driver"
+commit
+red 'control absent'
+mv "$d/with-control" "$driver"
+commit
+cp "$a/scripts/evidence/record.sh" "$d/record"
+echo 'echo EVIDENCE-REFUSED no-sandbox-available >&2; exit 2' >"$a/scripts/evidence/record.sh"
+red 'tool.*no-sandbox'
+grep -q '"category":"tool"' .git/dev-contract/verify-pr-evidence/receipt.json
+mv "$d/record" "$a/scripts/evidence/record.sh"
 echo 'spawn("bash")' >scripts/himmelctl/sample.js
 commit
 red 'pending.*run-hook-with-bash'
@@ -144,10 +178,10 @@ red 'cr_guarded|closure.*failed'
 echo 'echo test-cr-guarded-closure: 1 passed, fail=0' >"$a/scripts/cr/test-cr-guarded-closure.sh"
 run
 run --verify
-echo 'exit 9' >>"$a/scripts/ci/verify-pr-evidence.sh"
+cp "$a/scripts/ci/verify-pr-evidence.sh" "$d/producer"
+sed 's/^set -uo pipefail$/exit 9/' "$d/producer" >"$a/scripts/ci/verify-pr-evidence.sh"
 red 'exit 9'
 red 'No such file.*dev-contract/key' --verify
-sed '$d' "$a/scripts/ci/verify-pr-evidence.sh" >"$d/producer"
 rm "$a/scripts/ci/verify-pr-evidence.sh"
 red 'pending.*verify-pr-evidence'
 mkdir -p scripts/lanes
