@@ -12,6 +12,7 @@ for f in evidence/required.sh ci/{dev-contract,check-pr-body-local,check-host-fi
     cp "$root/scripts/$f" "$a/scripts/$f"
 done
 echo "echo test-billed-optin: all passed" >"$a/scripts/ci/test-billed-optin.sh"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q -b main "$d/repo"
 cd "$d/repo" || exit 1
 git config user.name test
@@ -88,6 +89,26 @@ set -eu
 key=$(sed -n 's/.*\[\(.*\)\].*/\1/p' "$DEV_CONTRACT_TITLE_FILE")
 printf '{"head":"%s","base":"%s","merge_base":"%s","status":"passed","rehearsal":true,"tickets":{"%s":{"decision":"not-required","input_hash":"%064d"}}}\n' "$4" "$2" "$(git merge-base "$2" "$4")" "$key" 1 >"$6/receipt.json"
 STUB
+mkdir -p scripts/evidence/drivers/himmel
+echo driver >scripts/evidence/drivers/himmel/42.sh
+commit
+red 'invalid.*verify-pr-evidence'
+cat >"$a/scripts/ci/verify-pr-evidence.sh" <<'STUB'
+set -eu
+test ! -e "$(git rev-parse --absolute-git-dir)/dev-contract/key"
+python3 -I - "$2" "$4" "$6" <<'PYTHON'
+import json, os, re, subprocess, sys
+from pathlib import Path
+base, head, out = sys.argv[1:]
+key = re.search(r'\[(.*?)\]', Path(os.environ['DEV_CONTRACT_TITLE_FILE']).read_text())[1]
+driver = subprocess.check_output(['git', 'rev-parse', head + ':scripts/evidence/drivers/himmel/42.sh'], text=True).strip()
+fails = dict(exit=1, claim='fails')
+ticket = dict(decision='required', input_hash='a'*64, driver=driver, opened_hash='b'*64,
+              before=fails, after=dict(exit=0, claim='holds'), mutant=fails)
+data = dict(base=base, head=head, merge_base=base, status='passed', rehearsal=True, tickets={key:ticket})
+Path(out, 'receipt.json').write_text(json.dumps(data))
+PYTHON
+STUB
 echo 'spawn("bash")' >scripts/himmelctl/sample.js
 commit
 red 'pending.*run-hook-with-bash'
@@ -101,8 +122,10 @@ red 'timeout|124'
 cp "$root/scripts/hooks/run-hook-with-bash.test.mjs" "$node_suite"
 cp -R "$root/scripts/hooks/." "$a/scripts/hooks/"
 cp -R "$root/scripts/lib/." "$a/scripts/lib/"
-red 'RESOLVED bash'
+git update-index --assume-unchanged scripts/himmelctl/sample.js
 echo 'const ok = true' >scripts/himmelctl/sample.js
+red 'RESOLVED bash'
+git update-index --no-assume-unchanged scripts/himmelctl/sample.js
 echo '# changed' >scripts/cr/pr-check-context.sh
 commit
 red 'pending.*test-cr-guarded-closure'
@@ -113,12 +136,9 @@ run
 run --verify
 echo 'exit 9' >>"$a/scripts/ci/verify-pr-evidence.sh"
 red 'exit 9'
-red 'receipt|dev-contract' --verify
+red 'No such file.*dev-contract/key' --verify
 sed '$d' "$a/scripts/ci/verify-pr-evidence.sh" >"$d/producer"
 rm "$a/scripts/ci/verify-pr-evidence.sh"
-mkdir -p scripts/evidence/drivers/himmel
-echo driver >scripts/evidence/drivers/himmel/42.sh
-commit
 red 'pending.*verify-pr-evidence'
 mkdir -p scripts/lanes
 echo '{}' >scripts/lanes/lanes.json

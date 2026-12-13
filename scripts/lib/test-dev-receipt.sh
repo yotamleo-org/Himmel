@@ -7,6 +7,7 @@ export TMPDIR=${TMPDIR:-$(python3 -I -c 'import tempfile; print(tempfile.gettemp
 d=$(mktemp -d "$TMPDIR/receipt.XXXXXXXX") || exit 1
 trap 'rm -rf "$d"' EXIT
 cd "$d" || exit 1
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q -b main
 git config user.name test
 project=HIMMEL
@@ -24,7 +25,12 @@ git commit -qm spoof
 echo "feat: [$key] test proof" >.git/title
 printf '## User summary\nPeople can check their work before review.\n## Ticket coverage\n- check: done\n## RED -> GREEN\nProof failed before the fix.\n' >.git/body
 run() {
-    bash "$root/scripts/ci/dev-contract.sh" --base "${base:-origin/main}" --head "$(git rev-parse HEAD)" --title-file .git/title --body-file .git/body "$@"
+    local tool=ci/dev-contract.sh
+    if [ "${1:-}" = --verify ]; then
+        tool=lib/dev-receipt.sh
+        shift
+    fi
+    bash "$root/scripts/$tool" --base "${base:-origin/main}" --head "$(git rev-parse HEAD)" --title-file .git/title --body-file .git/body "$@"
 }
 red() {
     if run --verify >.git/log 2>&1; then echo "unexpected pass: $1"; exit 1; fi
@@ -32,6 +38,7 @@ red() {
     echo "RED $1"
 }
 red branch-json
+test ! -e .git/dev-contract
 run
 run --verify
 dir=.git/dev-contract

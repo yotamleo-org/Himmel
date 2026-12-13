@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Source from the trusted anchor. Keep issuance and execution in one isolated
-# Python process. There is deliberately no "sign this JSON" command.
+# standalone-cli: operator — verify saved proof against the proposed PR before pushing
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+    exec bash "$here/../ci/dev-contract.sh" --verify "$@"
+fi
+
 dev_receipt_library() {
 cat <<'PY'
+import fcntl
 import hashlib
 import hmac
 import json
@@ -41,17 +46,18 @@ class Receipt:
             directory.mkdir(mode=0o700, exist_ok=True)
         private(directory, True)
         self.path = directory / 'receipt.json'
-        key = directory / 'key'
-        if issue and not os.path.lexists(key):
-            with key.open('xb') as f:
-                f.write(os.urandom(32))
-        self.key = read_private(key)
-        if len(self.key) != 32:
-            raise ValueError('invalid receipt key')
-        if os.path.lexists(self.path):
-            private(self.path)
-            if issue:
-                self.path.unlink()  # a failed repeat cannot leave a green result
+        self.key_path = directory / 'key'
+        self.lock = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+        fcntl.flock(self.lock, (fcntl.LOCK_EX if issue else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        for path in (self.path, self.key_path):
+            if os.path.lexists(path):
+                private(path)
+                if issue:
+                    path.unlink()
+        if not issue:
+            self.key = read_private(self.key_path)
+            if len(self.key) != 32:
+                raise ValueError('invalid receipt key')
 
     def seal(self, inputs, completed):
         if sorted(completed) != sorted(inputs['required']):
@@ -64,6 +70,9 @@ class Receipt:
         return encode(dict(payload, mac=mac)) + b'\n'
 
     def issue(self, inputs, completed):
+        self.key = os.urandom(32)
+        with self.key_path.open('xb') as f:
+            f.write(self.key)
         data = self.seal(inputs, completed)
         with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as f:
             f.write(data)

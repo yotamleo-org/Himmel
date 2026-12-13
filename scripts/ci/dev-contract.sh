@@ -80,7 +80,7 @@ def select(paths, ticket):
         if path.startswith(('scripts/t3/provider-instances', 'scripts/codex/codex-profiles',
                             'scripts/verify/t3-registration', 'scripts/lanes/lanes.json')):
             suites.add(registration)
-    return sorted(suites)
+    return sorted(suites), decision == b'evidence: required\n'
 
 
 def snapshot():
@@ -104,7 +104,7 @@ def snapshot():
     if args.ticket_file:
         files['ticket'] = args.ticket_file
     content = {k: p.read_bytes() for k, p in files.items()}
-    slow = select(paths, content.get('ticket', b''))
+    slow, needs_proof = select(paths, content.get('ticket', b''))
     required = [metadata, remainder, *ranges, *slow]
     tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py',
                         'lib/check-pr-title.sh', 'lib/ticket-id-internal.sh', 'hooks/check-commit-msg.sh',
@@ -132,7 +132,7 @@ def snapshot():
                   proof=digest(content.get('ticket', b'') + b'\0' + content['body']),
                   tools={s: digest((anchor / s).read_bytes()) if (anchor / s).is_file() else None for s in tools},
                   policy={s: digest((anchor / s).read_bytes()) for s in policy},
-                  triggers=slow, required=required)
+                  triggers=slow, required=required, needs_proof=needs_proof)
     return inputs, content
 
 
@@ -145,10 +145,13 @@ def run(name, argv, seconds, cwd, stdin=b''):
         os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
         raise ValueError(f'{name} timeout, rerun the mandatory check')
+    if name == portability:
+        out = b'\n'.join(line for line in out.splitlines()
+                         if not line.startswith(b'# skipped ') and b'# SKIP test name does not match' not in line)
     if proc.returncode or re.search(rb'(?im)^\s*(?:\[?(?:skip(?:ped)?|deferred|pending|timeout|timed out)\b|# (?:skipped|todo) [1-9])', out):
         print(out.decode(errors='replace')[-3000:], file=sys.stderr)
         raise ValueError(f'{name} failed (exit {proc.returncode}), fix and rerun')
-    if name == portability and not re.search(rb'^ok [0-9]+ - no covered call site spawns', out, re.M):
+    if name == portability and not re.search(rb'^ok [0-9]+ - no covered call site spawns[^#\n]*$', out, re.M):
         raise ValueError('missing Bash portability result, check the anchor test name')
     if name == closure and not re.search(rb'test-cr-guarded-closure: [1-9]\d* passed, fail=0', out):
         raise ValueError('missing closure result, rerun the guarded closure test')
@@ -216,26 +219,30 @@ def suite(name, inputs, tmp, view):
             os.environ['DEV_CONTRACT_TITLE_FILE'] = str(tmp / 'title')
             os.environ['DEV_CONTRACT_BODY_FILE'] = str(tmp / 'body')
             cmd = ['bash', anchor / name, '--base', inputs['B']]
-        return [*cmd, '--head', inputs['H'], '--out', output], Path.cwd()
-    if name == portability:
-        # The Node suite imports executable helpers beside itself. Keep those
-        # trusted and present H's JS/TS as data under a covered scan directory.
-        scan = tmp / 'scan/scripts'
-        for folder in ('hooks', 'lib'):
-            shutil.copytree(anchor / folder, scan / folder, symlinks=True)
-        for path in git('ls-files', '-z', '--', *trees).split('\0'):
-            if not re.search(r'\.[cm]?[jt]s$', path) or Path(path).is_symlink():
-                continue
-            dst = scan / 'telegram' / path
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dst)
-        return ['node', '--test-reporter=tap', '--test-name-pattern=^no covered call site spawns', scan / name], scan
+        storage = Path(git('rev-parse', '--absolute-git-dir')) / 'dev-contract'
+        sandbox = ['bwrap', '--die-with-parent', '--unshare-pid', '--ro-bind', '/', '/',
+                   '--proc', '/proc', '--dev', '/dev', '--tmpfs', storage,
+                   '--bind', output, output, '--setenv', 'TMPDIR', output, '--']
+        return [*sandbox, *cmd, '--head', inputs['H'], '--out', output], Path.cwd()
     if not (tmp / 'checked-out').exists():
         git('reset', '--hard', inputs['H'], cwd=view)
         for path in view.rglob('*'):
             if path.is_symlink():
                 path.unlink()
         (tmp / 'checked-out').touch()
+    if name == portability:
+        # The Node suite imports executable helpers beside itself. Keep those
+        # trusted and present H's JS/TS as data under a covered scan directory.
+        scan = tmp / 'scan/scripts'
+        for folder in ('hooks', 'lib'):
+            shutil.copytree(anchor / folder, scan / folder, symlinks=True)
+        for path in git('ls-files', '-z', '--', *trees, cwd=view).split('\0'):
+            if not re.search(r'\.[cm]?[jt]s$', path) or not (view / path).is_file():
+                continue
+            dst = scan / 'telegram' / path
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(view / path, dst)
+        return ['node', '--test-reporter=tap', '--test-name-pattern=^no covered call site spawns', scan / name], scan
     target = view / 'scripts' / name
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(anchor / name, target)
@@ -266,9 +273,13 @@ def producer(name, inputs, tmp):
                   data['merge_base'] == inputs['M'] and sorted(data['tickets']) == inputs['keys'])
         for key, ticket in data['tickets'].items():
             valid &= bool(re.fullmatch('[a-f0-9]{64}', ticket['input_hash']))
-            if ticket['decision'] != 'not-required':
-                valid &= (ticket['decision'] == 'required' and ticket['driver'] in
-                          [oid for path, oid in inputs['drivers'].items() if Path(path).stem == key.split('-')[1]]
+            if ticket['decision'] == 'not-required':
+                valid &= not inputs['needs_proof'] and len(inputs['keys']) == 1
+            else:
+                project, number = key.lower().split('-')
+                driver = f'scripts/evidence/drivers/{project}/{number}.sh'
+                valid &= (ticket['decision'] == 'required' and driver in inputs['drivers']
+                          and ticket['driver'] == inputs['drivers'][driver]
                           and ticket['before'] == {'exit': 1, 'claim': 'fails'}
                           and ticket['after'] == {'exit': 0, 'claim': 'holds'}
                           and ticket['mutant'] == {'exit': 1, 'claim': 'fails'}
@@ -284,13 +295,13 @@ def main():
 
     signal.signal(signal.SIGALRM, timeout)
     signal.alarm(30)
+    receipt = Receipt(Path(git('rev-parse', '--absolute-git-dir')), not args.verify)
     inputs, content = snapshot()
     print('required:', *inputs['required'], flush=True)
     if any(value is None for name, value in inputs['tools'].items() if name not in inputs['triggers']):
         raise ValueError('pending mandatory checks: ' + ', '.join(s for s, value in inputs['tools'].items() if value is None))
     if args.verify and any(v is None for v in inputs['tools'].values()):
         raise ValueError('pending mandatory tools, restore trusted anchor')
-    receipt = Receipt(Path(git('rev-parse', '--absolute-git-dir')), not args.verify)
     if not args.verify:
         with tempfile.TemporaryDirectory() as work:
             completed = checks(inputs, content, Path(work))
