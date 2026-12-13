@@ -222,8 +222,8 @@ else
     scanned_count=$((scanned_count + 1))
     if [ "$f" = scripts/cr/pr-check-context.sh ]; then
       if body="$(sed -E \
-        -e "/^(scripts\/[^ ]+ )*scripts\/models\/supported-models\.json( scripts\/[^ ]+)*$/s#scripts/models/supported-models\.json##" \
-        -e "/^ *(':\(top\)scripts\/[^' ]+' )*':\(top\)scripts\/models\/supported-models\.json'( ':\(top\)scripts\/[^' ]+')*( \\\\)?$/s#':\(top\)scripts/models/supported-models\.json'##" \
+        -e "/^cr_guarded=\"scripts\/cr /,/\"\$/{/^(scripts\/[^ ]+ )*scripts\/models\/supported-models\.json( scripts\/[^ ]+)*\$/s#scripts/models/supported-models\.json##;}" \
+        -e "/^cr_pathspecs=\(':\(top\)scripts\/cr\/' /,/\)\$/{/^ *(':\(top\)scripts\/[^' ]+' )*':\(top\)scripts\/models\/supported-models\.json'( ':\(top\)scripts\/[^' ]+')*( \\\\)?\$/s#':\(top\)scripts/models/supported-models\.json'##;}" \
         "$TREE/$f" 2>/dev/null)"; then
         grep -q -F 'supported-models.json' <<< "$body"
         g_rc=$?
@@ -324,8 +324,12 @@ rejects "R4b second .sh reader fails one-reader grep" "one-reader: scripts/lib/s
 
 guard_list() {
   mkdir -p "$tmp/root/scripts/cr" || bad "fixture mkdir failed"
-  printf '%s\n' 'scripts/lanes/route.mjs scripts/models/supported-models.json' \
+  printf '%s\n' 'cr_guarded="scripts/cr scripts/lib' \
+    'scripts/lanes/route.mjs scripts/models/supported-models.json' \
+    'scripts/qmd/vocab-expand.py"' \
+    "cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/'" \
     "    ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/supported-models.json'" \
+    "    ':(top,exclude,glob)scripts/**/__pycache__/**')" \
     > "$tmp/root/scripts/cr/pr-check-context.sh"
 }
 
@@ -337,6 +341,16 @@ fresh
 guard_list
 printf 'cat scripts/models/supported-models.json\n' >> "$tmp/root/scripts/cr/pr-check-context.sh"
 rejects "R4b3 a reader in pr-check-context.sh still fails" "one-reader: scripts/cr/pr-check-context.sh"
+
+fresh
+guard_list
+printf 'scripts/x.sh scripts/models/supported-models.json\n' >> "$tmp/root/scripts/cr/pr-check-context.sh"
+rejects "R4b4 a path-only line outside the declarations fails" "one-reader: scripts/cr/pr-check-context.sh"
+
+fresh
+guard_list
+printf "    ':(top)scripts/models/supported-models.json'\n" >> "$tmp/root/scripts/cr/pr-check-context.sh"
+rejects "R4b5 a pathspec-only line outside the declarations fails" "one-reader: scripts/cr/pr-check-context.sh"
 
 fresh
 edit "$SM" '(.models[] | select(.id == "gpt-6.1-sol") | .status) = "current"'
