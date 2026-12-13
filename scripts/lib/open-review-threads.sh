@@ -13,6 +13,11 @@
 #   fills from the current directory's repo.
 RT_SILENT_JQ='(.isResolved and ((.comments.nodes[0].author.login // "") | startswith("coderabbitai")) and (((.lastComments.nodes // []) | map(select((.author.__typename // "") != "Bot" and ((.author.login // "") | length > 0 and ((startswith("coderabbitai") or endswith("[bot]")) | not)))) | length) == 0))'
 
+RT_FOLLOWUP_JQ='(def rabbit: . == "coderabbitai" or . == "coderabbitai[bot]";
+    .isResolved and (.comments.nodes[0].author.login | rabbit)
+    and .lastComments.totalCount > 1 and (.lastComments.nodes[-1].author.login | rabbit))'
+RT_LOCATION_JQ='("\((.path // "?") | gsub("[[:cntrl:]]"; "?")):\(.line // .originalLine // "?") thread \(.id)")'
+
 open_review_threads() {
     _rt_scan '(.isResolved | not)' '"  \(.path // "?"):\(.line // .originalLine // "?") by \(.comments.nodes[0].author.login // "?") at \(.comments.nodes[0].createdAt // "?")"' "" "$@"
 }
@@ -20,7 +25,8 @@ open_review_threads() {
 RT_WINDOW_NOTE_JQ='(if (.lastComments.totalCount // 0) > ((.lastComments.nodes // []) | length) then " (the last \((.lastComments.nodes // []) | length) of \(.lastComments.totalCount) comments show no reply)" else "" end)'
 
 silent_resolved_threads() {
-    _rt_scan "$RT_SILENT_JQ" '"  \(.path // "?"):\(.line // .originalLine // "?") thread \(.id)\('"$RT_WINDOW_NOTE_JQ"')"' ' id lastComments:comments(last:5){totalCount nodes{author{__typename login}}}' "$@"
+    local reason="(if $RT_FOLLOWUP_JQ then \" (unanswered follow-up)\" else $RT_WINDOW_NOTE_JQ end)"
+    _rt_scan "($RT_SILENT_JQ or $RT_FOLLOWUP_JQ)" '"  \('"$RT_LOCATION_JQ"')\('"$reason"')"' ' id lastComments:comments(last:5){totalCount nodes{author{__typename login}}}' "$@"
 }
 
 _rt_scan() {

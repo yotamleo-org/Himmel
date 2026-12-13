@@ -1302,7 +1302,7 @@ silent_threads() {
         IFS='|' read -r id path line logins <<<"$spec"
         nodes=$(jq -c --arg id "$id" --arg path "$path" --argjson line "$line" --arg logins "$logins" \
             '($logins | split(",") | map(if . == "-" then {author:null} elif endswith(":Bot") then {author:{__typename:"Bot",login:.[:-4]}} else {author:{login:.}} end)) as $c
-             | . + [{id:$id,isResolved:true,path:$path,line:$line,originalLine:$line,comments:{nodes:[$c[0]]},lastComments:{nodes:$c}}]' <<<"$nodes")
+             | . + [{id:$id,isResolved:true,path:$path,line:$line,originalLine:$line,comments:{nodes:[$c[0]]},lastComments:{totalCount:($c|length),nodes:$c}}]' <<<"$nodes")
     done
     jq -n --argjson n "$nodes" '{data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false,endCursor:null},nodes:$n}}}}}' > "$f"
     SILENT_OVERRIDE="$f"
@@ -1328,6 +1328,14 @@ assert_rc 9 "SR3c a typed-Bot reply whose login has no [bot] suffix is not a rep
 silent_threads "PRRT_replied|src/c.sh|30|coderabbitai,dev" "PRRT_human|src/d.sh|40|dev"
 run register-then-green
 assert_rc 0 "SR4 control: a replied CodeRabbit thread and a human thread pass"
+silent_threads "PRRT_late|src/f.sh|40|coderabbitai[bot],dev,coderabbitai"
+run register-then-green
+assert_rc 9 "SR4b a correction after a human reply blocks even when resolved"
+assert_err_has "src/f.sh:40 thread PRRT_late" "SR4b names the corrected thread"
+assert_err_has "PRRT_late (unanswered follow-up)" "SR4b distinguishes a correction from no reply"
+silent_threads "PRRT_done|src/f.sh|40|coderabbitai,dev,coderabbitai[bot],dev"
+run register-then-green
+assert_rc 0 "SR4c answering the correction clears the hold"
 SILENT_OVERRIDE=fail
 run register-then-green
 assert_rc 2 "SR5 an unreadable silent-thread query is rc 2, never a pass"
@@ -3364,5 +3372,5 @@ assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then 
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 342 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 342"; exit 1; fi
+if [ "$COUNT" -ne 344 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 344"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
