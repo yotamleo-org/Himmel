@@ -1,0 +1,197 @@
+import './lib/hermetic-config.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { collect, decide, lintFrontier, loadTable, paretoFront, recommend, scorePairs } from '../route.mjs';
+import { loadFrontier } from '../../models/model-data.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, '..', '..', '..');
+const ROUTE = join(HERE, '..', 'route.mjs');
+const REGISTRY = JSON.parse(readFileSync(join(HERE, '..', 'lanes.json'), 'utf8'));
+const TABLE = loadTable();
+const { frontier: SEED, data: MODELS } = loadFrontier({ overlayPath: '' });
+const rowOf = (id) => TABLE.rows.find((r) => r.id === id);
+const H12 = rowOf('H12');
+
+const STATUS = ['haiku', 'sonnet', 'opus', 'fable', 'codex-t3', 'antigravity-t3']
+  .map((id) => `${id} funded measured weekly used=1% free=99%`).join('\n') + '\n';
+const CTX = { env: {}, pathHas: (c) => c === 'codex' || c === 'agy', installed: {} };
+const snapshot = (cls, status = STATUS) => collect({ kind: 'implement', class: cls }, {
+  deps: { registry: REGISTRY, ctx: CTX, bankExec: () => status, providerHealth: {} },
+});
+
+const pick = (row, snap, over = {}) => recommend(row, snap, {
+  registry: REGISTRY, models: MODELS, frontier: SEED, chain: TABLE.chains.helper, chainName: 'helper', kind: 'implement', effort: 'medium', ...over,
+});
+
+const point = (o) => ({
+  model: 'gpt-6.3-astra', effort: 'medium', effort_source: 'stated', benchmark: 'terminal-bench-4.1', score: 50,
+  cost_per_task_usd: 1, source: 'https://example.invalid/run', retrieved: '2026-12-12', vendor_sourced: true, ...o,
+});
+const doc = (points) => ({ ...SEED, points });
+
+test('the implement pick on the seed is Astra at medium with the codex lane open', () => {
+  const got = pick(H12, snapshot('himmel-code'));
+  assert.deepEqual(got, { model: 'gpt-6.3-astra', effort: 'medium', lane: 'codex-t3', q: 0.997, c: 1.317, effort_basis: 'stated' });
+});
+
+test('Neon stays on the frontier beside Astra and wins only under a lower q_floor', () => {
+  const lowered = { ...H12, frontier: { ...H12.frontier, q_floor: 0.85 } };
+  const got = pick(lowered, snapshot('himmel-code'));
+  assert.deepEqual([got.model, got.q, got.c, got.effort_basis], ['gemini-4-neon', 0.897, 1.174, 'table']);
+});
+
+test('a class the matrix denies to openai-codex removes Astra, and salus keeps it', () => {
+  const adopter = pick(H12, snapshot('adopter-repo'));
+  assert.equal(adopter.lane, 'opus');
+  assert.equal(adopter.model, 'claude-opus-5-5');
+  assert.equal(decide(TABLE, snapshot('adopter-repo'), { kind: 'implement' }, REGISTRY).alias, 'sonnet');
+  assert.equal(pick(H12, snapshot('salus')).model, 'gpt-6.3-astra');
+});
+
+test('a spent codex bank removes Astra', () => {
+  const got = pick(H12, snapshot('himmel-code', STATUS.replace('codex-t3 funded', 'codex-t3 spent')));
+  assert.notEqual(got.model, 'gpt-6.3-astra');
+});
+
+test('a row with no frontier block, or no scored candidate, has no pick', () => {
+  assert.equal(pick(rowOf('H1'), snapshot('himmel-code')), null);
+  const referenceOnly = { ...H12, frontier: { ...H12.frontier, benchmarks: { 'terminal-bench-science-0.1': 1 } } };
+  assert.equal(pick(referenceOnly, snapshot('himmel-code')), null);
+  assert.equal(pick(H12, { ...snapshot('himmel-code'), lanes: null }), null);
+});
+
+test('a point with no effort scores only at an effort the model lane accepts, marked table', () => {
+  const registry = { lanes: REGISTRY.lanes.map((l) => (l.id === 'opus' ? { ...l, models: l.models.map((m) => ({ ...m, efforts: ['low'] })) } : l)) };
+  const got = pick(H12, snapshot('adopter-repo'), { registry, effort: 'high', frontier: doc([point({ model: 'claude-opus-5-5', effort: null }), point({ model: 'claude-opus-5-5', effort: null, benchmark: 'frontiercode-aa-2.0' })]) });
+  assert.deepEqual([got.effort, got.effort_basis], ['low', 'table']);
+});
+
+test('a point naming an effort the lane lacks yields no candidate', () => {
+  const frontier = doc([point({ effort: 'top', benchmark: 'terminal-bench-4.1' }), point({ effort: 'max', model: 'claude-opus-5-5' }), point({ effort: 'max', model: 'claude-opus-5-5', benchmark: 'frontiercode-aa-2.0' })]);
+  assert.equal(pick(H12, snapshot('adopter-repo'), { frontier }), null);
+});
+
+test('an independent point replaces the vendor point on the same model, effort and benchmark', () => {
+  const vendor = point({ score: 99 });
+  const independent = point({ score: 10, vendor_sourced: false, cost_per_task_usd: null });
+  const frontier = doc([vendor, independent, point({ benchmark: 'frontiercode-aa-2.0', score: 50 })]);
+  const got = pick(H12, snapshot('himmel-code'), { frontier });
+  assert.equal(got.q, 1);
+  assert.equal(got.c, 1);
+  const lint = lintFrontier(frontier, { table: TABLE, data: MODELS });
+  assert.deepEqual(lint.gaps, []);
+  assert.deepEqual(lint.shadowed, ['gpt-6.3-astra medium on terminal-bench-4.1']);
+});
+
+test('a candidate with under half the benchmark weight is not scored, and a costless one ranks after priced ones', () => {
+  const pairs = [
+    { model: 'a', points: new Map([['x', point({ score: 90, cost_per_task_usd: null })], ['y', point({ score: 90, cost_per_task_usd: null })]]) },
+    { model: 'b', points: new Map([['x', point({ score: 90 })], ['y', point({ score: 90 })]]) },
+    { model: 'c', points: new Map([['y', point({ score: 90 })]]) },
+  ];
+  const scored = scorePairs(pairs, { x: 2, y: 1 });
+  assert.deepEqual(scored.map((p) => [p.model, p.c]), [['a', Infinity], ['b', 1]]);
+  assert.equal(paretoFront(scored).length, 2);
+});
+
+test('lint fails a bad point', () => {
+  for (const bad of [{ vendor_sourced: undefined }, { vendor_sourced: 'yes' }, { cost_per_task_usd: -1 }, { effort_source: 'guess' }, { benchmark: 'nope' }, { score: '50' }, { extra: 1 }]) {
+    const p = point(bad);
+    for (const [k, v] of Object.entries(p)) if (v === undefined) delete p[k];
+    assert.equal(lintFrontier(doc([p]), { table: TABLE, data: MODELS }).gaps.length, 1, JSON.stringify(bad));
+  }
+});
+
+const dir = makeTmpDir('route-frontier-');
+const bin = join(dir, 'bin');
+mkdirSync(bin);
+writeFileSync(join(dir, 'status.txt'), STATUS);
+for (const [name, body] of [['bun', `cat '${join(dir, 'status.txt')}'`], ['codex', 'exit 0']]) {
+  writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+  chmodSync(join(bin, name), 0o755);
+}
+let counter = 0;
+function cli(args, env = {}) {
+  const ledger = join(dir, `ledger-${counter += 1}.jsonl`);
+  const r = spawnSync(process.execPath, [ROUTE, ...args], {
+    encoding: 'utf8', cwd: REPO, timeout: 60000,
+    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, HIMMEL_ROUTE_LEDGER: ledger, HIMMEL_PROVIDER_HEALTH: join(dir, 'no-health.json'), HIMMEL_MODELS_OVERLAY: '', ...env },
+  });
+  const rows = existsSync(ledger) ? readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  return { ...r, rows };
+}
+const overlay = (name, points) => {
+  const path = join(dir, name);
+  writeFileSync(path, JSON.stringify({ version: 1, frontier: { points } }));
+  return { HIMMEL_MODELS_OVERLAY: path };
+};
+const ASK = ['ask', '--kind', 'implement', '--class', 'himmel-code', '--record'];
+
+test('ask keeps the table route and records the shadow pick on the answer and the row', () => {
+  const r = cli(ASK);
+  assert.equal(r.status, 0, r.stderr);
+  const answer = JSON.parse(r.stdout);
+  assert.equal(answer.alias, 'sonnet');
+  assert.equal(answer.frontier_pick.model, 'gpt-6.3-astra');
+  assert.equal(answer.frontier_version, SEED.updated);
+  assert.deepEqual([r.rows[0].event, r.rows[0].model, r.rows[0].frontier_pick, r.rows[0].frontier_version], ['ask', 'claude-sonnet-5-5', answer.frontier_pick, SEED.updated]);
+});
+
+test('ask with no lane read carries no frontier field, and a lane read with no candidate carries a null pick', () => {
+  const unread = cli([...ASK, '--no-lanes']);
+  assert.ok(!unread.stdout.includes('frontier_'));
+  assert.ok(!JSON.stringify(unread.rows).includes('frontier_'));
+  const unscored = JSON.parse(cli(['ask', '--kind', 'extract', '--class', 'himmel-code']).stdout);
+  assert.equal(unscored.frontier_pick, null);
+  assert.equal(unscored.frontier_version, SEED.updated);
+});
+
+test('verify answers and rows carry no frontier field', () => {
+  const r = cli(['verify', '--helper', '--route-line', 'ROUTE: implement', '--model', 'sonnet', '--effort', 'medium']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!r.stdout.includes('frontier_'));
+  assert.equal(r.rows.length, 1);
+  assert.ok(!JSON.stringify(r.rows).includes('frontier_'));
+});
+
+test('frontier --lint passes the seed and flags an orphan id without failing', () => {
+  const clean = cli(['frontier', '--lint']);
+  assert.equal(clean.status, 0, clean.stderr);
+  const r = cli(['frontier', '--lint'], overlay('orphan.json', [point({ model: 'gpt-9-nobody' })]));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /orphan model id gpt-9-nobody/);
+});
+
+test('frontier --lint lists a shadowed vendor point', () => {
+  const r = cli(['frontier', '--lint'], overlay('shadow.json', [point(), point({ vendor_sourced: false })]));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /shadowed: gpt-6\.3-astra medium on terminal-bench-4\.1/);
+});
+
+test('an overlay point replaces the shipped one on the same key and changes the pick', () => {
+  const low = ['terminal-bench-4.1', 'frontiercode-aa-2.0', 'vals-code-migration-1.1'].map((benchmark) => point({ benchmark, score: 1 }));
+  const env = overlay('override.json', low);
+  const merged = loadFrontier({ overlayPath: env.HIMMEL_MODELS_OVERLAY }).frontier.points;
+  assert.equal(merged.length, SEED.points.length);
+  assert.notEqual(JSON.parse(cli(ASK, env).stdout).frontier_pick.model, 'gpt-6.3-astra');
+});
+
+test('an overlay with a negative cost or no vendor_sourced is ignored with a warning and fails lint', () => {
+  const unlabelled = point();
+  delete unlabelled.vendor_sourced;
+  for (const [name, bad] of [['negative.json', point({ cost_per_task_usd: -1 })], ['unlabelled.json', unlabelled]]) {
+    const env = overlay(name, [bad]);
+    const asked = cli(ASK, env);
+    assert.match(asked.stderr, /overlay ignored/);
+    assert.equal(JSON.parse(asked.stdout).frontier_pick.model, 'gpt-6.3-astra');
+    const linted = cli(['frontier', '--lint'], env);
+    assert.equal(linted.status, 1, linted.stdout);
+    assert.match(linted.stderr, /overlay ignored/);
+  }
+});

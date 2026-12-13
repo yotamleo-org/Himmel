@@ -547,6 +547,157 @@ function checkResolvedLane(ask, lane, resolved, baseId, refuse) {
   return err ? refuse('no-lane', err, baseId) : null;
 }
 
+const chainNameFor = (row, ask) => {
+  if (ask.api) return 'api';
+  return ask.role === 't3' && row.thread_chain ? row.thread_chain : row.chain;
+};
+
+function effortOnModel(model, effort) {
+  const accepted = model.efforts ?? [];
+  if (accepted.includes(effort)) return effort;
+  const at = EFFORT_ORDER.indexOf(effort);
+  return EFFORT_ORDER.slice(0, at).findLast((e) => accepted.includes(e)) ?? EFFORT_ORDER.slice(at + 1).find((e) => accepted.includes(e));
+}
+
+const pointFit = (p) => {
+  if (p.effort === 'top') return 0;
+  return p.effort === null ? 1 : 2;
+};
+
+function frontierCandidates(row, snapshot, { registry, models, frontier, chain, chainName, kind, effort, ask = {} }) {
+  const bandAt = (name) => (models.bands ?? []).findIndex((b) => b.name === name);
+  const floor = bandAt(row.frontier.band_floor);
+  if (floor < 0 || !chain) return [];
+  const shadowed = new Set(modelData.shadowedPoints(frontier.points));
+  const usable = frontier.points.filter((p) => !shadowed.has(p) && Object.hasOwn(row.frontier.benchmarks, p.benchmark) && p.kinds?.length !== 0);
+  const pairs = new Map();
+  for (const entry of chain.lanes) {
+    if (chain.fallback?.[entry] === 'explicit-only') continue;
+    const lanes = NATIVE_ENTRIES.includes(entry) ? claudeLanes(registry) : (registry.lanes ?? []).filter((l) => l.id === entry);
+    for (const lane of lanes) {
+      const state = snapshot.lanes[entry === 'api' ? entry : lane.id];
+      const native = lane.class === 'claude-tier';
+      const provider = lane.provider ?? (native ? 'anthropic' : null);
+      if (!state?.up || (!native && state.egress !== 'allow')) continue;
+      if ((ask.provider && ask.provider !== provider) || (ask.exclude_family && ask.exclude_family === provider)) continue;
+      if (ask.named_lane && ask.named_lane !== 'native' && ask.named_lane !== lane.id) continue;
+      for (const m of lane.models ?? []) {
+        if (!rankedClass(m) || !onChain(m, chainName) || !kindAllowedForModel(m, kind)) continue;
+        if ((state.models?.[m.id]?.bank ?? state.bank) === 'spent') continue;
+        if (bandAt(modelData.resolveModelId(models, m.id).band) < floor) continue;
+        const fallback = effortOnModel(m, effort ?? 'medium');
+        for (const p of usable.filter((x) => x.model === m.id)) {
+          const at = pointFit(p) === 2 ? p.effort : fallback;
+          if (!at || !(m.efforts ?? []).includes(at)) continue;
+          const key = `${m.id}@${at}`;
+          const pair = pairs.get(key) ?? { model: m.id, effort: at, lane: lane.id, points: new Map() };
+          const held = pair.points.get(p.benchmark);
+          if (!held || pointFit(p) > pointFit(held)) pair.points.set(p.benchmark, p);
+          pairs.set(key, pair);
+        }
+      }
+    }
+  }
+  return [...pairs.values()];
+}
+
+export function scorePairs(pairs, weights) {
+  const total = Object.values(weights).reduce((sum, w) => sum + w, 0);
+  const best = {};
+  const cheapest = {};
+  for (const pair of pairs) {
+    for (const [b, p] of pair.points) {
+      best[b] = Math.max(best[b] ?? 0, p.score);
+      if (p.cost_per_task_usd !== null) cheapest[b] = Math.min(cheapest[b] ?? Infinity, p.cost_per_task_usd);
+    }
+  }
+  return pairs.flatMap((pair) => {
+    let held = 0;
+    let priced = 0;
+    let q = 0;
+    let c = 0;
+    for (const [b, p] of pair.points) {
+      held += weights[b];
+      q += weights[b] * (p.score / best[b]);
+      if (p.cost_per_task_usd === null) continue;
+      priced += weights[b];
+      c += weights[b] * (p.cost_per_task_usd / cheapest[b]);
+    }
+    if (held < total / 2) return [];
+    return [{ ...pair, q: q / held, c: priced ? c / priced : Infinity }];
+  });
+}
+
+export const paretoFront = (scored) => scored.filter((a) => !scored.some((b) => b.q > a.q && b.c < a.c));
+
+const round3 = (v) => Math.round(v * 1000) / 1000;
+const pairName = (p) => `${p.model}@${p.effort}`;
+
+export function recommend(row, snapshot, context) {
+  if (!row?.frontier || !snapshot?.lanes) return null;
+  const front = paretoFront(scorePairs(frontierCandidates(row, snapshot, context), row.frontier.benchmarks));
+  const floor = row.frontier.q_floor * Math.max(...front.map((p) => p.q));
+  const [pick] = front.filter((p) => p.q >= floor).sort((a, b) => (a.c - b.c) || (b.q - a.q) || pairName(a).localeCompare(pairName(b)));
+  if (!pick) return null;
+  const basis = [...pick.points.values()].some((p) => pointFit(p) < 2) ? 'table' : 'stated';
+  return { model: pick.model, effort: pick.effort, lane: pick.lane, q: round3(pick.q), c: Number.isFinite(pick.c) ? round3(pick.c) : null, effort_basis: basis };
+}
+
+function withShadowPick(table, snapshot, ask, answer, registry = loadRegistry()) {
+  if (answer.refusal || !modelData || !snapshot?.lanes) return answer;
+  try {
+    const { frontier, data } = modelData.loadFrontier();
+    const row = table.rows.find((r) => r.id === answer.rule);
+    const chainName = chainNameFor(row, ask);
+    const effort = answer.step?.to.split(':')[1] ?? fieldOf(row, 'effort') ?? answer.effort;
+    const context = { registry, models: data, frontier, chain: table.chains[chainName], chainName, kind: ask.kind, effort, ask };
+    return { ...answer, frontier_pick: recommend(row, snapshot, context), frontier_version: frontier.updated };
+  } catch (e) {
+    fail(`frontier not read, so no frontier_pick: ${e.message}`);
+    return answer;
+  }
+}
+
+export function lintFrontier(doc, { table, data }) {
+  const gaps = [];
+  if (doc?.version !== 1) gaps.push('version must be 1');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(doc?.updated)) gaps.push('updated must be a YYYY-MM-DD date');
+  const extra = Object.keys(doc ?? {}).filter((k) => !['version', 'updated', 'notes', 'benchmarks', 'points'].includes(k));
+  if (extra.length) gaps.push(`unknown keys: ${extra.join(', ')}`);
+  const benchmarks = doc?.benchmarks ?? {};
+  for (const [id, b] of Object.entries(benchmarks)) if (!b?.label || b.higher_is_better !== true) gaps.push(`benchmark ${id} needs a label and higher_is_better: true`);
+  const points = Array.isArray(doc?.points) ? doc.points : [];
+  if (!points.length) gaps.push('points must be a non-empty list');
+  points.forEach((p, i) => {
+    const problem = modelData.pointProblem(p, benchmarks);
+    if (problem) gaps.push(`point ${i} (${p?.model} on ${p?.benchmark}) ${problem}`);
+  });
+  const bands = new Set((data.bands ?? []).map((b) => b.name));
+  for (const row of table.rows.filter((r) => r.frontier)) {
+    const { benchmarks: weights = {}, band_floor: floor, q_floor: qFloor } = row.frontier;
+    const known = Object.keys(weights).length && Object.entries(weights).every(([b, w]) => Object.hasOwn(benchmarks, b) && w > 0);
+    if (!known || !bands.has(floor) || !(qFloor > 0 && qFloor <= 1)) gaps.push(`row ${row.id} has a frontier block with a bad benchmarks, band_floor or q_floor`);
+  }
+  const registered = new Set(data.models.map((m) => m.id));
+  return {
+    gaps,
+    shadowed: modelData.shadowedPoints(points.filter(Boolean)).map((p) => `${p.model} ${p.effort ?? 'unstated effort'} on ${p.benchmark}`),
+    orphans: [...new Set(points.map((p) => p?.model).filter((id) => id && !registered.has(id)))],
+  };
+}
+
+function frontierLint(table) {
+  if (!modelData) { fail('frontier needs scripts/models/model-data.mjs'); return 2; }
+  const { frontier, data, warnings } = modelData.loadFrontier();
+  const { gaps, shadowed, orphans } = lintFrontier(frontier, { table, data });
+  for (const g of [...warnings, ...gaps]) fail(g);
+  for (const s of shadowed) process.stdout.write(`frontier lint: shadowed: ${s} (an independent point scores instead)\n`);
+  for (const id of orphans) process.stdout.write(`frontier lint: warning: orphan model id ${id} is not in the model registry or the overlay\n`);
+  if (warnings.length || gaps.length) return 1;
+  process.stdout.write(`frontier lint: ok (${frontier.updated})\n`);
+  return 0;
+}
+
 export function decide(table, snapshot, ask, registry = loadRegistry()) {
   if (snapshot?.spare?.value !== 'yes') return decideOne(table, snapshot, ask, registry);
   const spared = decideOne(table, snapshot, ask, registry);
@@ -576,9 +727,7 @@ function startClass(table, snapshot, registry, base, ask, step, refuse) {
 }
 
 function spareFor(snapshot, ask, row, facts) {
-  let chainName = row.chain;
-  if (ask.api) chainName = 'api';
-  else if (ask.role === 't3' && row.thread_chain) chainName = row.thread_chain;
+  const chainName = chainNameFor(row, ask);
   const value = spareValue(snapshot, ask, row, facts, chainName);
   const step = ask.step ?? null;
   const opening = step?.authority ? snapshot?.openings?.[`${step.authority}:${step.pointer}`] : null;
@@ -1231,7 +1380,8 @@ function ledgerRows(table, ask, route, differences, who, record) {
   const rows = [];
   const spare = route.spare ? { spare: route.spare } : {};
   const stepped = Boolean(ask.step?.authority);
-  if (record || (route.spare && !stepped)) rows.push({ event: 'ask', ...id, ...chosen, ...(stepped ? {} : spare), ...head });
+  const shadow = route.frontier_version === undefined ? {} : { frontier_pick: route.frontier_pick, frontier_version: route.frontier_version };
+  if (record || (route.spare && !stepped)) rows.push({ event: 'ask', ...id, ...chosen, ...shadow, ...(stepped ? {} : spare), ...head });
   if (stepped) rows.push({ event: 'step', ...id, ...chosen, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...(ask.step.authority === 'tier-line' ? {} : { pointer_digest: digest(ask.step.pointer) }), ...(who.verify ? { verify: true } : {}), ...spare, ...head });
   return rows;
 }
@@ -1670,7 +1820,7 @@ export function main(argv) {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }
         const ask = askFromFlags(flags);
         const snapshot = collect(ask, { lanes: !flags['no-lanes'], table, deps });
-        const answer = settle(path, snapshot, ask, who, (snap) => decide(table, snap, ask),
+        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(table, snap, ask, decide(table, snap, ask)),
           (a) => ledgerRows(table, ask, a, [], who, Boolean(flags.record)));
         print(answer);
         return answer.refusal ? 3 : 0;
@@ -1700,6 +1850,10 @@ export function main(argv) {
         for (const note of modelData?.ladderNotes(loadRegistry()) ?? []) process.stdout.write(`table lint: note: ${note}\n`);
         if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);
         return gaps.length === 0 ? 0 : 1;
+      }
+      case 'frontier': {
+        if (!flags.lint) { fail('frontier needs --lint'); return 2; }
+        return frontierLint(table);
       }
       case 'ladder': {
         const [, verb, subject] = pos;
@@ -1736,7 +1890,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|facts|record|explain|ladder> [flags]');
+        fail('usage: route.mjs <ask|verify|facts|record|explain|ladder|frontier> [flags]');
         return 2;
     }
   } catch (e) {

@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "updated": "2026-12-12",
+  "notes": ["FrontierCode 2.0: Fable 5.2 at high scored 45.3% against Opus 5.5 at max at 45.5%, at about half the cost (docs/internals/lane-calibration.md); relative, so not a point"],
+  "benchmarks": {
+    "terminal-bench-4.1": { "label": "Terminal-Bench 4.1", "higher_is_better": true },
+    "frontiercode-aa-2.0": { "label": "FrontierCode-AA 2.0", "higher_is_better": true },
+    "aa-index-5.0.2": { "label": "AA Intelligence Index v5.0.2", "higher_is_better": true },
+    "vals-index-2.3": { "label": "Vals Index v2.3", "higher_is_better": true },
+    "vals-code-migration-1.1": { "label": "Vals Code Migration v1.1", "higher_is_better": true },
+    "terminal-bench-science-0.1": { "label": "Terminal-Bench-Science 0.1", "higher_is_better": true },
+    "harvey-legal-agent-aa-1.1": { "label": "Harvey Legal Agent-AA v1.1", "higher_is_better": true },
+    "julius-deepfinance": { "label": "Julius DeepFinance", "higher_is_better": true },
+    "openai-data-science": { "label": "Data Science (OpenAI internal)", "higher_is_better": true },
+    "terminal-bench-4.0": { "label": "Terminal-Bench 4.0 (AA)", "higher_is_better": true },
+    "aa-index-5.0.1": { "label": "AA Intelligence Index v5.0.1", "higher_is_better": true },
+    "vals-index": { "label": "Vals Index (version not stated)", "higher_is_better": true },
+    "arena-webdev": { "label": "Arena WebDev", "higher_is_better": true },
+    "arena-text": { "label": "Arena Text", "higher_is_better": true }
+  },
+  "points": [
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "terminal-bench-4.1", "score": 67.3, "cost_per_task_usd": 4.40, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "terminal-bench-4.1", "score": 65.8, "cost_per_task_usd": 14.30, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "terminal-bench-4.1", "score": 65.8, "cost_per_task_usd": 49.98, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "terminal-bench-4.1", "score": 61.2, "cost_per_task_usd": 5.82, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "frontiercode-aa-2.0", "score": 48.4, "cost_per_task_usd": 7.78, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "frontiercode-aa-2.0", "score": 46.9, "cost_per_task_usd": 13.46, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "frontiercode-aa-2.0", "score": 48.8, "cost_per_task_usd": 43.37, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "frontiercode-aa-2.0", "score": 44.4, "cost_per_task_usd": 8.65, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "aa-index-5.0.2", "score": 64.0, "cost_per_task_usd": 6.13, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "aa-index-5.0.2", "score": 59.1, "cost_per_task_usd": 10.04, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "aa-index-5.0.2", "score": 64.8, "cost_per_task_usd": 26.54, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "aa-index-5.0.2", "score": 61.5, "cost_per_task_usd": 6.44, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "vals-index-2.3", "score": 71.7, "cost_per_task_usd": 15.94, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "vals-index-2.3", "score": 68.6, "cost_per_task_usd": 24.93, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "vals-index-2.3", "score": 70.4, "cost_per_task_usd": 17.93, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "vals-index-2.3", "score": 69.8, "cost_per_task_usd": 7.36, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "vals-code-migration-1.1", "score": 89.6, "cost_per_task_usd": 46.77, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "vals-code-migration-1.1", "score": 80.5, "cost_per_task_usd": 72.30, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "vals-code-migration-1.1", "score": 85.8, "cost_per_task_usd": 68.68, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "vals-code-migration-1.1", "score": 75.8, "cost_per_task_usd": 18.09, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "terminal-bench-science-0.1", "score": 78.9, "cost_per_task_usd": 10.28, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "terminal-bench-science-0.1", "score": 63.3, "cost_per_task_usd": 23.21, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "terminal-bench-science-0.1", "score": 74.6, "cost_per_task_usd": null, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "terminal-bench-science-0.1", "score": 70.5, "cost_per_task_usd": null, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "harvey-legal-agent-aa-1.1", "score": 17.5, "cost_per_task_usd": 13.22, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "harvey-legal-agent-aa-1.1", "score": 4.2, "cost_per_task_usd": 17.93, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "harvey-legal-agent-aa-1.1", "score": 7.2, "cost_per_task_usd": 39.84, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "harvey-legal-agent-aa-1.1", "score": 5.8, "cost_per_task_usd": 7.57, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "julius-deepfinance", "score": 64.7, "cost_per_task_usd": 5.99, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "julius-deepfinance", "score": 54.8, "cost_per_task_usd": 8.63, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "julius-deepfinance", "score": 62.0, "cost_per_task_usd": 37.77, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+
+    { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "openai-data-science", "score": 51.0, "cost_per_task_usd": 13.83, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-opus-5-5", "effort": null, "effort_source": "unstated", "benchmark": "openai-data-science", "score": 38.9, "cost_per_task_usd": 15.74, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-fable-5-2", "effort": null, "effort_source": "unstated", "benchmark": "openai-data-science", "score": 43.5, "cost_per_task_usd": 42.31, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+    { "model": "gemini-4-neon", "effort": null, "effort_source": "unstated", "benchmark": "openai-data-science", "score": 45.7, "cost_per_task_usd": 5.24, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true, "kinds": [] },
+
+    { "model": "gemini-4-carbon", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.0.1", "score": 60, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-neon", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.0.1", "score": 61, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-hydrogen", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.0.1", "score": 54, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-argon", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.0.1", "score": 50, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.0.1", "score": 59, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.0.1", "score": 55, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+
+    { "model": "gemini-4-carbon", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.0", "score": 65.2, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-neon", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.0", "score": 63.6, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-hydrogen", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.0", "score": 53.5, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-argon", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.0", "score": 57.1, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.0", "score": 59.6, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.0", "score": 63.6, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+
+    { "model": "gemini-4-carbon", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-aa-2.0", "score": 40.6, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-neon", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-aa-2.0", "score": 44.4, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-hydrogen", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-aa-2.0", "score": 39.0, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-aa-2.0", "score": 46.4, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-aa-2.0", "score": 41.7, "cost_per_task_usd": null, "source": "https://artificialanalysis.ai/models", "retrieved": "2026-11-23", "vendor_sourced": false },
+
+    { "model": "gemini-4-argon", "effort": "top", "effort_source": "top", "benchmark": "vals-index", "score": 69.4, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "vals-index", "score": 70.1, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "vals-index", "score": 70.9, "cost_per_task_usd": null, "source": "https://www.vals.ai/", "retrieved": "2026-11-23", "vendor_sourced": false },
+
+    { "model": "gemini-4-carbon", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1769, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-neon", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1765, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "gemini-4-hydrogen", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1701, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1820, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "arena-webdev", "score": 1715, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-23", "vendor_sourced": false },
+
+    { "model": "gemini-4-carbon", "effort": "top", "effort_source": "top", "benchmark": "arena-text", "score": 1527, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-22", "vendor_sourced": false },
+    { "model": "gemini-4-neon", "effort": "top", "effort_source": "top", "benchmark": "arena-text", "score": 1512, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-22", "vendor_sourced": false },
+    { "model": "gemini-4-argon", "effort": "top", "effort_source": "top", "benchmark": "arena-text", "score": 1520, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-22", "vendor_sourced": false },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "arena-text", "score": 1507, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-22", "vendor_sourced": false }
+  ]
+}
