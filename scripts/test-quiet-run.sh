@@ -569,6 +569,8 @@ OUT=$(uq bash quiet-run.sh suite - bash scripts/test-granted.sh); RC=$?
 assert_usage "bad separator" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
 OUT=$(uq bash quiet-run.sh suite scripts/test-granted.sh); RC=$?
 assert_usage "two arguments, no '--'" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite bash -- scripts/test-granted.sh); RC=$?
+assert_usage "'--' after the runner" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
 OUT=$(uq env CDPATH=. bash quiet-run.sh suite bash scripts/test-granted.sh); RC=$?
 assert_usage "with CDPATH exported" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
 for dropped in "bash -n scripts/test-granted.sh" "bash scripts/test-granted.sh --only-one"; do

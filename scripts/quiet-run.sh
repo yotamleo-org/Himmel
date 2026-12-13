@@ -81,7 +81,7 @@ if [ "${1:-}" != "--" ]; then
     if [ "$LABEL" = "suite" ] && [ $# -gt 0 ]; then
         QR_DROPPABLE=1
         for arg in "${@:1:$#-1}"; do
-            case "$arg" in bash|-|---) ;; *) QR_DROPPABLE=0 ;; esac
+            case "$arg" in bash|-|--|---) ;; *) QR_DROPPABLE=0 ;; esac
         done
         if [ "$QR_DROPPABLE" -eq 1 ] && QR_HINT=$(suite_run_hint "${!#}"); then
             usage "missing or misplaced '--' after the label" "$QR_HINT"
