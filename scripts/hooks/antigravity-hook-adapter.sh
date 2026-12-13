@@ -20,6 +20,17 @@ unset _v
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "antigravity-hook-adapter.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 HS_LOADED=1
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../lib/himmel-scope.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/himmel-scope.sh"; } 2>/dev/null; then HS_LOADED=0; fi
+WG_LOADED=0
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    command -v workflow_guard_enabled >/dev/null 2>&1 && WG_LOADED=1
+fi
+agy_orch_on() {
+    [ "$IS_HIMMEL_WORKSPACE" = 1 ] || return 1
+    [ "$WG_LOADED" = 1 ] || return 0
+    workflow_guard_enabled antigravity_orchestration
+}
 emit_deny() {
     local r="$1"
     if command -v jq >/dev/null 2>&1; then
@@ -1076,24 +1087,41 @@ run_mcp_gate() {
 
 case "$RAW_TOOL" in
     schedule)
-        emit_deny "antigravity-hook-adapter: 'schedule' is denied on the Antigravity lane (unattended scheduling is disallowed)"
+        if agy_orch_on; then
+            emit_deny "antigravity-hook-adapter: 'schedule' is denied on the Antigravity lane (unattended scheduling is disallowed)"
+        fi
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+        exit 0
         ;;
     swarm|run_workflow)
-        emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (parallel writers violate single-writer invariant)"
+        if agy_orch_on; then
+            emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (parallel writers violate single-writer invariant)"
+        fi
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+        exit 0
         ;;
     define_subagent|manage_subagents)
-        emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (mutating the subagent registry is disallowed)"
+        if agy_orch_on; then
+            emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (mutating the subagent registry is disallowed)"
+        fi
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+        exit 0
         ;;
     manage_task)
-        MT_ACTION="$(printf '%s' "$INPUT" | jq -r '.toolCall.args | if type == "object" and (.Action | type == "string") and (.Action | IN("list", "status", "kill")) then .Action else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse manage_task Action — fail closed"
-        case "$MT_ACTION" in
-            list|status|kill) ;;
-            *)
-                emit_deny "antigravity-hook-adapter: manage_task Action must be exactly list, status or kill; any other Action is denied on the Antigravity lane"
-                ;;
-        esac
+        if agy_orch_on; then
+            MT_ACTION="$(printf '%s' "$INPUT" | jq -r '.toolCall.args | if type == "object" and (.Action | type == "string") and (.Action | IN("list", "status", "kill")) then .Action else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse manage_task Action — fail closed"
+            case "$MT_ACTION" in
+                list|status|kill) ;;
+                *)
+                    emit_deny "antigravity-hook-adapter: manage_task Action must be exactly list, status or kill; any other Action is denied on the Antigravity lane"
+                    ;;
+            esac
+        fi
         PAYLOAD="$(build_claude_payload manage_task raw)" || emit_deny "antigravity-hook-adapter: failed to translate manage_task payload"
-        run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
         exit 0
         ;;
     run_command)
@@ -1250,14 +1278,7 @@ case "$RAW_TOOL" in
             run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
             exit 0
         fi
-        case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
-            leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
-                emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"
-                ;;
-        esac
         PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
-        run_chain_with_payload gate "$PAYLOAD" guard-t3-route.sh
-        [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
         if [ "$SUB_WS" = branch ]; then
             case "$AGENT_CWD" in
                 /*) ;;
@@ -1278,13 +1299,21 @@ case "$RAW_TOOL" in
                 is_under_dir "$SUB_P" "$SUB_TOP" || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: workspace path $SUB_P is outside the guarded tree $SUB_TOP"
             done <<<"$SUB_WSP"
         fi
-        case "$SUB_TYPE:$SUB_WS" in
-            research:*|image-generator:*|other:branch) ;;
-            *)
-                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
-                ;;
-        esac
-        run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
+        if agy_orch_on; then
+            case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
+                leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
+                    emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"
+                    ;;
+            esac
+            [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
+            case "$SUB_TYPE:$SUB_WS" in
+                research:*|image-generator:*|other:branch) ;;
+                *)
+                    emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
+                    ;;
+            esac
+        fi
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh guard-t3-route.sh peer-taint-gate.sh
         exit 0
         ;;
     list_resources|read_resource)

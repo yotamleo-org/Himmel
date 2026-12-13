@@ -45,6 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import ig_throttle  # noqa: E402
+import clip_queue  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
@@ -388,6 +389,7 @@ def run_repair_summaries(args) -> int:
         if not args.apply:
             print(f"PLAN {rel} -- would rewrite the url-only summary from the {kind} [dry-run]")
         elif refresh_url_only_summary(p):
+            clip_queue.queue_note(p)
             print(f"FIX {rel} -- url-only summary rewritten from the {kind}")
             done += 1
         else:
@@ -1012,7 +1014,7 @@ def enrich_batch(args, selected, matched_total, remaining):
     partial = 0
     failed = 0
     unstarted = 0
-    for n, (p, ig) in enumerate(selected):
+    for n, (p, ig) in enumerate(clip_queue.tracking(selected, lambda c: c[0])):
         relpath = p.relative_to(args.vault).as_posix()
         if DEADLINE is not None and time.monotonic() >= DEADLINE:
             unstarted = len(selected) - n

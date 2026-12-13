@@ -106,6 +106,17 @@ rh_assert_pool_member() {
     return 3
 }
 
+rh_stage_tree() {
+    local tree rc=0
+    tree="$(extract_tree "$REPO_ROOT" HEAD)" || return 1
+    { guest_tree_set && stage_tree_run "$tree"; } || rc=1
+    rm -rf "$tree"
+    [ "$rc" -eq 0 ] || return 1
+    HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl plan --stage "$STAGE" --profile vm --uid "$GUEST_UID" --root "$GUEST_TREE" >"$RH_WORK/plan.json" || return 1
+    # shellcheck disable=SC2016
+    vexec "$(printf 'mkdir -p "$HOME/himmel_tmp" && cat >"$HOME/himmel_tmp/units-vm.json" <<%s\n%s\nRH_UNITS\n' "'RH_UNITS'" "$(jq -c .units_values "$RH_WORK/plan.json")")"
+}
+
 rh_show_to() {
     local out="$1" i="$2"
     vexec "$(jq -r ".steps[$i].show" "$RH_WORK/plan.json")" >"$out" 2>/dev/null
@@ -189,7 +200,7 @@ rh_pass() {
     for ((i = nsteps - 1; i >= 0; i--)); do
         op="$(rh_plan_field ".steps[$i].op")"
         [ "${applied[$i]:-0}" = 1 ] || { rh_say "pass $pass $op: forward did not run, so its rollback is skipped"; continue; }
-        vexec "$(rh_plan_field ".steps[$i].rollback | join(\" && \")")" || { rh_say "FAIL pass $pass $op: rollback commands failed"; ROLLBACK_OK=false; rc=1; }
+        vexec "$(rh_plan_field "(.steps[$i].rollback + (.steps[$i].abandon // [])) | join(\" && \")")" || { rh_say "FAIL pass $pass $op: rollback commands failed"; ROLLBACK_OK=false; rc=1; }
         if [ "$pass" = 1 ] && [ "$i" -eq 0 ] && [ "$faulted" = 0 ] && { [ "$FAULT" = value ]; }; then rh_fault value; faulted=1; fi
         rh_show_to "$RH_WORK/show.txt" "$i" || return 4
         if ! HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl check --stage "$STAGE" --step "$op" --rollback --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt"; then
@@ -265,6 +276,9 @@ rehearse_run() {
     case "$GUEST_UID" in '' | *[!0-9]*) rh_say "cannot read the guest uid"; return 4 ;; esac
     HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl plan --stage "$STAGE" --profile vm --uid "$GUEST_UID" >"$RH_WORK/plan.json" || return 4
     start_sha="$(rh_plan_field .shape_sha)"
+    if [ "$(rh_plan_field .needs_tree)" = true ]; then
+        rh_stage_tree || { rh_say "cannot stage the checkout on $VM"; return 4; }
+    fi
     vexec "$(rh_probe_script)" >"$RH_WORK/probe.txt" 2>/dev/null || { rh_say "the probe failed on $VM"; return 4; }
     printf '== probe (%s) ==\n' "$VM"
     cat "$RH_WORK/probe.txt"

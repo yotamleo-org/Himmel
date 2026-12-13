@@ -118,7 +118,7 @@ sn start --ledger "$L1" --doc "$A" K1
 check "1: a started item cannot start again" "$rc" 2
 
 mkdir -p "$HOME/.himmel"; export HIMMEL_CONFIG_DIR="$HOME/.himmel"
-printf '{"policy":{"HIMMEL_WORKTREE_CEILING":1}}\n' > "$HOME/.himmel/config.json"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":1,"workflowGuards":{"worktree_ceiling":true}}}\n' > "$HOME/.himmel/config.json"
 L9="$tmp/ledgers/ceil.json"; A9="$tmp/handovers/doc-Aceil.md"
 mk "$L9" "$A9" Z1 || { echo "FAIL: fixture ledger s9"; exit 1; }
 sn start --ledger "$L9" --doc "$A9" Z1

@@ -14,6 +14,7 @@ assert() {
 }
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$tmp/bin"
 
 cat > "$tmp/bin/uv" <<'STUB'
@@ -344,6 +345,10 @@ grep -qF '<!-- slides-pending-digest -->' "$VI/Clippings/clip.md" && a=ok || a=n
 assert "slides-pending-digest marker present" ok "$a"
 grep -q '^media_enriched_at:' "$VI/Clippings/clip.md" && a=ok || a=no
 assert "media_enriched_at stamped on success" ok "$a"
+grep -qxF "$VI/Clippings/clip.md" "$LUNA_STATE_DIR/qmd-dirty-paths.queue" && a=ok || a=no
+assert "enriched clip is queued for the fast index" ok "$a"
+grep -q '^enrichment_state: ' "$VI/Clippings/clip.md" && a=ok || a=no
+assert "enriched clip carries enrichment_state" ok "$a"
 
 echo "Test 5: video transcript path (audio present)"
 emit_gallery_dl video.mp4

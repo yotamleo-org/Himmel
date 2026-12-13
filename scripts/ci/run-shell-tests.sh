@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# billed-exempt: timeout-table entry names offline hermetic test-claude-api.sh, makes no billed call
 # scripts/ci/run-shell-tests.sh — discover + run himmel's hermetic shell suites.
 #
 # Runs every `<scan-root>/**/test-*.sh` EXCEPT the suites listed in SKIP_LIST,
@@ -202,6 +203,9 @@ chokepoint_seam_guard scripts/ci/run-shell-tests.sh || exit 96
 
 unset CDPATH
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+if [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
+  exec bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --kind suite -- bash "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$@"
+fi
 # shellcheck source=../lib/portable-timeout.sh
 . "$REPO_ROOT/scripts/lib/portable-timeout.sh"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
@@ -313,6 +317,8 @@ _suite_timeout_for() {
       printf '1500' ;;
     scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker.sh)
       printf '1750' ;;
+    scripts/lanes/test-keep-floor.sh|*/scripts/lanes/test-keep-floor.sh)
+      printf '1800' ;;
     scripts/guardrails/test-graphify-fence.sh|*/scripts/guardrails/test-graphify-fence.sh)
       printf '600' ;;
     scripts/guardrails/test-lesson-write-fence.sh|*/scripts/guardrails/test-lesson-write-fence.sh)
@@ -341,6 +347,14 @@ _suite_timeout_for() {
       printf '650' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
+    scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
+      printf '900' ;;
+    scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)
+      printf '900' ;;
+    scripts/handover/test-merge-on-green-b.sh|*/scripts/handover/test-merge-on-green-b.sh)
+      printf '900' ;;
+    scripts/api-lane/test-claude-api.sh|*/scripts/api-lane/test-claude-api.sh)
+      printf '900' ;;
     *)
       printf '%s' "$SUITE_TIMEOUT" ;;
   esac

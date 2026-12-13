@@ -527,13 +527,13 @@ fi
 
 gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }
 cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
-scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh
+scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh scripts/handover/fleet-slice-exec.sh scripts/verify/llm-health-budget.mjs
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
 scripts/handover/resolve-active-item-report.sh
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
-scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs
+scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs scripts/models/model-data.mjs scripts/models/supported-models.json
 scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktree.sh scripts/unlanded-work.sh scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
 scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh
@@ -567,13 +567,13 @@ scripts/luna/cadence-alert.sh scripts/luna/vault-stall-alert.sh scripts/luna/qmd
 scripts/qmd/qmd-jina-gate.mjs scripts/qmd/vocab-expand.py"
 cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/peer-bridge/untaint.sh' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/check-ci.sh'
     ':(top)scripts/ci/check-pr-body-local.sh'
-    ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh'
+    ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh' ':(top)scripts/handover/fleet-slice-exec.sh' ':(top)scripts/verify/llm-health-budget.mjs'
     ':(top)scripts/handover/resolve-active-item.sh'
     ':(top)scripts/handover/resolve-active-item-report.sh'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
     ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/queue-lock.sh'
     ':(top)scripts/lanes/lib/claude-sessions.sh' ':(top)scripts/telegram/chief-census.sh'
-    ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lanes/cloud-route.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs'
+    ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lanes/cloud-route.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/model-data.mjs' ':(top)scripts/models/supported-models.json'
     ':(top)scripts/clean-garden.sh' ':(top)scripts/worktree.sh' ':(top)scripts/clean.sh' ':(top)scripts/_new-worktree.sh' ':(top)scripts/unlanded-work.sh' ':(top)scripts/setup/dedupe-plugin-installs.sh'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
     ':(top)scripts/hermes/invoke.sh' ':(top)scripts/hermes/egress-gate.sh'

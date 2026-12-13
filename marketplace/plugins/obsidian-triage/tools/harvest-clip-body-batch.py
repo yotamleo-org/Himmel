@@ -67,6 +67,9 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, quote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import clip_queue  # noqa: E402
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -2115,7 +2118,7 @@ def run_rescan_flags(clips: list, vault: Path, dry_run: bool) -> int:
     left untouched (operator may have cleared/kept it deliberately —
     re-adding would fight the review loop)."""
     scanned = flagged = failed = 0
-    for clip in clips:
+    for clip in clip_queue.tracking(clips, enabled=not dry_run):
         relpath = clip.relative_to(vault).as_posix()
         try:
             text = clip.read_text(encoding="utf-8")
@@ -2212,7 +2215,7 @@ def run_reflag_silent_partials(vault: Path, dry_run: bool, limit: int = 0) -> in
     )
     counts: dict = {}
     notes = failed = skipped = 0
-    for clip in clips:
+    for clip in clip_queue.tracking(clips, enabled=not dry_run):
         relpath = clip.relative_to(vault).as_posix()
         try:
             raw = clip.read_bytes()
@@ -2441,7 +2444,7 @@ def main():
     processed_count = 0
     flagged = []
     advisory = []
-    for clip in clips:
+    for clip in clip_queue.tracking(clips, enabled=not args.dry_run):
         if args.limit > 0 and processed_count >= args.limit:
             break
         relpath = clip.relative_to(args.vault).as_posix()

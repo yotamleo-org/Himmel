@@ -44,6 +44,12 @@ caf_set_context_tier() {
     CAF_CONTEXT_WINDOW="$w"
 }
 
+# shellcheck source=../lib/codex-unsafe-flags.sh
+if ! { [ -r "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh"; }; then
+    echo "codex-arg-filter.sh: cannot load lib/codex-unsafe-flags.sh" >&2
+    return 1
+fi
+
 codex_filter_passthrough_args() {
     local self="${CAF_SELF_NAME:-dispatch-codex-exec.sh}"
     local noun="${CAF_SCOPE_NOUN:-worktree}"

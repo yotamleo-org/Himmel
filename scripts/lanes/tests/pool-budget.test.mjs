@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readli
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BASH_BIN } from './lib/resolve-bash.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MODULE = join(here, '..', 'pool-budget.mjs');
@@ -130,8 +131,34 @@ test('PB2 caps', () => {
     env: { PATH: process.env.PATH, HOME: dir, HIMMEL_CONFIG_DIR: writeCfg('{nope') }, encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).worktree_ceiling, 100);
+  assert.equal(JSON.parse(r.stdout).worktree_ceiling, null);
+  assert.equal(JSON.parse(r.stdout).sources.worktree_ceiling, 'disabled');
   assert.match(r.stderr, /cannot be read/);
+  const rOn = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: { PATH: process.env.PATH, HOME: dir, HIMMEL_CONFIG_DIR: writeCfg({ policy: { workflowGuards: { worktree_ceiling: true } } }) }, encoding: 'utf8',
+  });
+  assert.equal(rOn.status, 0, rOn.stderr);
+  assert.equal(JSON.parse(rOn.stdout).worktree_ceiling, 100);
+  const rZero = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: { PATH: process.env.PATH, HOME: dir, HIMMEL_CONFIG_DIR: writeCfg({ policy: { HIMMEL_WORKTREE_CEILING: 0, workflowGuards: { worktree_ceiling: true } } }) }, encoding: 'utf8',
+  });
+  assert.notEqual(rZero.status, 0, 'a zero ceiling stays refused while the guard is on');
+  const reader = join(dirname(MODULE), '..', 'lib', 'worktree-ceiling.sh');
+  for (const [cfg, word] of [
+    [{}, 'disabled'],
+    ['{nope', 'disabled'],
+    [{ policy: { workflowGuards: { worktree_ceiling: 'true' } } }, 'disabled'],
+    [{ policy: { workflowGuards: { worktree_ceiling: false } } }, 'disabled'],
+    [{ policy: { workflowGuards: { worktree_ceiling: true } } }, 'enabled'],
+  ]) {
+    const env = { PATH: process.env.PATH, HOME: dir, HIMMEL_CONFIG_DIR: writeCfg(cfg) };
+    const bash = spawnSync(BASH_BIN, [reader, 'enabled'], { env, encoding: 'utf8' });
+    assert.equal(bash.status, 0, bash.stderr);
+    assert.equal(bash.stdout.trim(), word, JSON.stringify(cfg));
+    const node = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8' });
+    assert.equal(node.status, 0, node.stderr);
+    assert.equal(JSON.parse(node.stdout).sources.worktree_ceiling === 'disabled', word === 'disabled', JSON.stringify(cfg));
+  }
 });
 
 test('PB3 floor first', () => {
@@ -691,7 +718,7 @@ test('PB11 IO and process boundary', () => {
   const stateFile = join(base, 'state.json');
   writeFileSync(stateFile, JSON.stringify(EXAMPLE_STATE));
   const cfg = fresh('cfg');
-  writeFileSync(join(cfg, 'config.json'), JSON.stringify({ policy: { HIMMEL_BUILD_WIP_CAP: 4, HIMMEL_PARKED_PR_CAP: 3 } }));
+  writeFileSync(join(cfg, 'config.json'), JSON.stringify({ policy: { HIMMEL_BUILD_WIP_CAP: 4, HIMMEL_PARKED_PR_CAP: 3, workflowGuards: { worktree_ceiling: true } } }));
   const home = fresh('home');
   const perm = spawnSync(process.execPath, ['--permission', '--allow-fs-read=*', MODULE, 'plan', '--state', stateFile, '--ceiling', '1000'], {
     env: { PATH: process.env.PATH, HOME: home, HIMMEL_CONFIG_DIR: cfg }, cwd: base, encoding: 'utf8',

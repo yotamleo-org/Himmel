@@ -70,7 +70,7 @@ test('print_accepts_a_record_written_by_writeRecord_and_every_rollback_ends_in_c
   assert.ok(blocks.length >= 2, 'one rollback block per step');
   for (const b of blocks) {
     const lines = b.split('\n').filter((l) => l && !l.startsWith('#'));
-    assert.match(lines[lines.length - 1], /^himmelctl cgroup check --stage 1a --step OP-\d+ --rollback$/);
+    assert.match(lines[lines.length - 1], /^himmelctl cgroup check --stage 1a --step OP-\d+e? --rollback$/);
   }
 });
 
@@ -153,8 +153,8 @@ test('a_stage_with_no_steps_can_have_no_record_so_print_refuses_it', () => {
   assert.equal(ctl(h, ['print', '--stage', '1b']).code, 1);
 });
 
-test('values_file_holds_only_profiles_templates_and_shape_sha_keys', () => {
-  assert.deepEqual(Object.keys(cgroup.loadValues()).sort(), ['profiles', 'shape_sha', 'templates']);
+test('values_file_holds_only_class_values_profiles_templates_and_shape_sha_keys', () => {
+  assert.deepEqual(Object.keys(cgroup.loadValues()).sort(), ['class_values', 'profiles', 'shape_sha', 'templates']);
   assert.deepEqual(Object.keys(cgroup.loadValues().profiles).sort(), ['station', 'vm']);
 });
 

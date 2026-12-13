@@ -7,11 +7,16 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs"
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
-import { readChainLogs } from "../eval/worker-digest/chain-incidents.mjs";
+import { chainWindow, readChainLogs, readChainLogsAsync } from "../eval/worker-digest/chain-incidents.mjs";
 import { rtkHistory } from "./rtk-history";
 import { readStationPressure } from "./station-pressure";
-export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now?: number, { rtk, eligible, repoRoot, t3 }: { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null; t3?: unknown[] | null } = {}) =>
-  readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain: readChainLogs(env, repoRoot ?? null), t3 });
+type ToolHealthOpts = { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null; t3?: unknown[] | null };
+const rollToolHealth = (env: Env, query: URLSearchParams | undefined, now: number | undefined, { rtk, eligible, t3 }: ToolHealthOpts, chain: unknown) =>
+  readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain, t3 });
+export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now = Date.now(), opts: ToolHealthOpts = {}) =>
+  rollToolHealth(env, query, now, opts, readChainLogs(env, opts.repoRoot ?? null, chainWindow(query, now)));
+export const readToolHealthAsync = async (env: Env, query: URLSearchParams, now: number, opts: ToolHealthOpts = {}) =>
+  rollToolHealth(env, query, now, opts, await readChainLogsAsync(env, opts.repoRoot ?? null, chainWindow(query, now)));
 // @ts-ignore plain ES module, no types
 import { projectModeTracker, projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 

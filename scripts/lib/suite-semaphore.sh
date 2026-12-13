@@ -185,7 +185,7 @@ _suite_sem_busy_report() {
         done
         printf 'Retry, waiting up to 60s for a slot:\n'
         printf '  SUITE_LOCK_WAIT=60 %s\n' "$hint"
-        printf 'To queue instead of retrying, run once with SUITE_LOCK_WAIT=<secs> (e.g. 1800); do not loop on rc 75.\n'
+        printf 'Run it once; do not loop on rc 75.\n'
         printf 'The budget is HIMMEL_SUITE_SLOTS (default 6), set in the LAUNCHING shell.\n'
     } >&2
 }

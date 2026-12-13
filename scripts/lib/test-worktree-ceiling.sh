@@ -88,7 +88,7 @@ mkdir -p "$REPO/sub/dir"
 check "a subdirectory of the primary counts the same" 3 "$(cli count --primary "$REPO/sub/dir")"
 check "the claude worktrees folder counts the same" 3 "$(cli count --primary "$REPO/.claude")"
 check "a linked worktree path counts the same" 3 "$(cli count --primary "$REPO/.claude/worktrees/a")"
-cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":3}}'
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":3,"workflowGuards":{"worktree_ceiling":true}}}'
 check "check refuses from a subdirectory at the same count" 1 "$(cli check --primary "$REPO/sub/dir" >/dev/null 2>&1; echo $?)"
 nocfg
 check "a path outside any repository has no count" 1 "$(cli count --primary "$TMP/elsewhere" >/dev/null 2>&1; echo $?)"
@@ -118,9 +118,11 @@ git -C "$REAL" worktree add -q -b ra "$REAL/.claude/worktrees/ra" || { echo "set
 check "a separate git dir named .git has its checkout counted" 1 "$(cli count --primary "$REAL")"
 check "a linked worktree of a separate git dir named .git is counted, not the metadata folder" 1 "$(cli count --primary "$REAL/.claude/worktrees/ra")"
 check "the metadata folder of a separate git dir named .git counts the same" 1 "$(cli count --primary "$META")"
-cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":1}}'
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":1,"workflowGuards":{"worktree_ceiling":true}}}'
 check "check refuses at the ceiling from such a linked worktree" 1 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
-cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":2}}'
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":1}}'
+check "check allows at ceiling when worktree_ceiling guard is default OFF" 0 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":2,"workflowGuards":{"worktree_ceiling":true}}}'
 check "check passes under the ceiling from such a linked worktree" 0 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
 nocfg
 
@@ -152,17 +154,20 @@ check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REP
 
 check "check passes under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
 
-cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":3}}'
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":3,"workflowGuards":{"worktree_ceiling":true}}}'
 out=$(cli check --primary "$REPO" --label unit 2>&1); rc=$?
 check "check refuses once live reaches the config ceiling, t3 included" 1 "$rc"
 case "$out" in *"ERR unit: worktree ceiling reached (3 live >= 3)"*) pass "refusal names label, live and ceiling" ;; *) fail "refusal text: $out" ;; esac
 case "$out" in *"HIMMEL_WORKTREE_CEILING"*) pass "refusal names the key to raise" ;; *) fail "refusal does not name the key: $out" ;; esac
 
-cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":4}}'
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":0,"workflowGuards":{"worktree_ceiling":true}}}'
+check "a zero ceiling refuses every worktree while the guard is on" 1 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":4,"workflowGuards":{"worktree_ceiling":true}}}'
 check "check passes one under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
 
-nocfg
-check "env ceiling refuses when no config" 1 "$(HIMMEL_WORKTREE_CEILING=3 cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
+cfg '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}'
+check "env ceiling refuses when no config ceiling" 1 "$(HIMMEL_WORKTREE_CEILING=3 cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
 
 SHIM="$TMP/shim"
 mkdir -p "$SHIM"
@@ -176,8 +181,14 @@ exec "$REAL_GIT" "\$@"
 EOF
 chmod +x "$SHIM/git"
 out=$(PATH="$SHIM:$PATH" cli check --primary "$REPO" --label unit 2>&1); rc=$?
-check "an unreadable worktree list refuses" 1 "$rc"
+check "an unreadable worktree list refuses when enabled" 1 "$rc"
 case "$out" in *"cannot read worktree list"*) pass "unreadable list says so" ;; *) fail "unreadable list text: $out" ;; esac
+nocfg
+check "default OFF allows even when worktree count reaches env ceiling" 0 "$(HIMMEL_WORKTREE_CEILING=3 cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
+check "enabled prints disabled by default" "disabled 0" "$(out=$(cli enabled); echo "$out $?")"
+cfg '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}'
+check "enabled prints enabled when switched on" "enabled 0" "$(out=$(cli enabled); echo "$out $?")"
+nocfg
 check "an unreadable worktree list has no count" 1 "$(PATH="$SHIM:$PATH" cli count --primary "$REPO" >/dev/null 2>&1; echo $?)"
 
 # shellcheck source=scripts/lib/worktree-ceiling.sh

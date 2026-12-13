@@ -50,7 +50,7 @@ block-git-stash.sh|||deny|||-|||-|||git stash
 block-himmel-config-writes.sh|||deny|||-|||-|||cp /tmp/f ~/.himmel/config.json
 block-jira-compound-write.sh|||deny|||-|||-|||node /x/scripts/jira/dist/index.js create --type Task --title a --desc "$(cat /tmp/a.md)"
 block-read-secrets.sh|||deny|||-|||-|||cat .env
-block-rogue-claude-schedule.sh|||deny|||-|||-|||schtasks /create /tn X /tr claude.exe /sc ONCE
+block-rogue-claude-schedule.sh|||deny|||HIMMEL_CONFIG_DIR=@@T@@/wgcfg|||-|||schtasks /create /tn X /tr claude.exe /sc ONCE
 block-station-load-test.sh|||deny|||HIMMEL_WORKER=1|||-|||seq 32 | xargs -P 32 -I{} bash x.sh
 block-subagent-release-operator.sh|||deny-subagent|||-|||-|||node /x/scripts/jira/dist/index.js release operator spec-review R1 --keys K-2
 block-tail-pipe-on-gates.sh|||deny|||-|||-|||bash scripts/ci/run-shell-tests.sh | tail -5
@@ -240,6 +240,7 @@ else
 fi
 [ -z "$ASSIGN_SKIP" ] || echo "NOTE rows not applied to a leading VAR=value payload (bash runs it as a command name):$ASSIGN_SKIP"
 
+mkdir -p "$T/wgcfg" && printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$T/wgcfg/config.json"
 nshapes=0
 while IFS= read -r g; do
   [ -n "$g" ] || continue

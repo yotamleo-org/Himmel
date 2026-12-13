@@ -109,7 +109,7 @@ has "(e) names ci-pending" "ci-pending" "$out"
 has "(e) ci line says PENDING" "ci: PENDING" "$out"
 
 setup yes ok 0
-printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0}}\n' > "$WORK/himmelcfg/config.json"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0,"workflowGuards":{"worktree_ceiling":true}}}\n' > "$WORK/himmelcfg/config.json"
 out=$(run); rc=$?
 rm -f "$WORK/himmelcfg/config.json"
 check "(ceil) a config ceiling already reached exits 2" 2 "$rc"

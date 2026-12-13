@@ -25,6 +25,9 @@ WORKER-FAILURES ROW (v 1) -- closed-list categories, plus on a denied row one re
               or null when none was recorded; older rows lack the key
   meta        optional, refreshed rows only: {digest_id, refreshed_at} -- the generation that wrote the row and when
               the refresh ran; ts stays the original record time
+  cause       optional, "cgroup-oom": the cgroup-events ledger ($HIMMEL_CGROUP_EVENTS_LEDGER, else
+              ~/.himmel/cgroup-events.jsonl) holds a cgroup-oom row of the same ticket within a minute of the
+              failure's first_ts..last_ts
 Unknown keys are refused, but refusal_line is free text: it is redacted for secrets only and can still echo
 command or path text. It stays on this host (the ledger, the marker and the leg-digest state file are never sent);
 the egress guard is the failure router's named-field pick and its check_body alphabet check, which never take it.
@@ -56,8 +59,17 @@ It skips a journal whose last timestamp is under --live-minutes (default 30) old
 an ok digest of a still-live session would write the final marker and freeze the
 worker before its remaining failures land.
 
+OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal, refused row, or a
+digest that came back inconclusive: no bun, crash, timeout, bad JSON) and live=/deferred=. It exits 1 when failed
+is above zero, else 3 when the budget deferred any session, else 0. A failed digest never writes an ok marker, so
+the next run digests that session again. A partial digest is neither settled nor failed.
+<state-dir>/backfill.status (JSON, replaced atomically) holds attempt {ts, state running|ok|partial|failed,
+settled, live, deferred, failed} plus last_success_ts and latest_event_ts (newest journal entry a settled
+session's digest had read; the marker keeps it as covered_ts). Only an ok run moves those two; a run that dies leaves state "running". A run that cannot prove the PHI
+roots writes nothing, the status file included.
+
 PAIRED SNAPSHOT. Every eval-runs row carries meta.digest_id (a hash of the measurement: the digest's counts,
-classes, meaning versions and stamped attribution; never a write time or the recorder's checkout) and
+classes, meaning versions, stamped attribution and derived causes; never a write time or the recorder's checkout) and
 meta.tool_failures (the session's failure rows without refusal text). Tool health reads that pair, so the
 failures it shows always belong to the eval row it counts; a row without the field falls back to the ledger.
 
@@ -124,10 +136,15 @@ LINE_MAX = 240
 NOT_PRINTABLE = re.compile("[\x00-\x1f\x7f-\x9f  ]")
 DIGEST_TIMEOUT = 60
 LIVE_MINUTES = 30
+EXIT_FAILED = 1
+EXIT_DEFERRED = 3
+STATUS_FILE = "backfill.status"
 DIGEST_ERRORS = ("timeout", "crash", "no-journal", "bad-json", "too-big")
 UTC_TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 DIGEST_ID = re.compile(r"^[0-9a-f]{32}$")
 REFRESH_STOP_ENV = "HIMMEL_LEDGER_REFRESH_STOP_AFTER"
+CGROUP_EVENTS_ENV = "HIMMEL_CGROUP_EVENTS_LEDGER"
+CGROUP_SLACK_MS = 60000
 
 
 
@@ -152,7 +169,7 @@ def validate(row):
     """List of problems; empty = a valid v1 worker-failures row."""
     if not isinstance(row, dict):
         return ["row is not an object"]
-    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta"})
+    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause"})
     p = ["unknown key %s" % k for k in extra] + ["missing %s" % k for k in KEYS if k not in row]
     if p:
         return p
@@ -204,6 +221,8 @@ def validate(row):
         p.append("tool_call_ids must be at most five ids")
     if "final_red" in row and (row["failure"] != "suite" or not isinstance(row["final_red"], bool)):
         p.append("final_red is a boolean on suite rows only")
+    if "cause" in row and row["cause"] != "cgroup-oom":
+        p.append("cause is cgroup-oom when present")
     if "refusal_line" in row:
         line = row["refusal_line"]
         if row["failure"] != "denied" or not (line is None or _line_ok(line)):
@@ -487,6 +506,29 @@ def record_lane(who):
     return next(iter(seen)) if len(seen) == 1 else None
 
 
+def cgroup_oom_ms(ticket):
+    if not ticket:
+        return []
+    path = os.environ.get(CGROUP_EVENTS_ENV) or os.path.expanduser("~/.himmel/cgroup-events.jsonl")
+    times = []
+    try:
+        fh = open(path, encoding="utf-8", errors="replace")
+    except OSError as err:
+        if not isinstance(err, FileNotFoundError):
+            print("worker-ledger: cgroup-events unreadable, no cause recorded: %s" % err.strerror, file=sys.stderr)
+        return times
+    with fh:
+        for line in fh:
+            try:
+                r = json.loads(line)
+                if r["cause"] == "cgroup-oom" and r["ticket"] == ticket:
+                    ts = datetime.strptime(r["ts"], "%Y-%m-%dT%H:%M:%SZ")
+                    times.append(int(ts.replace(tzinfo=timezone.utc).timestamp() * 1000))
+            except (ValueError, TypeError, KeyError):
+                continue
+    return times
+
+
 def build_rows(digest, who):
     """(worker-failures rows, eval-runs row) for one digest; raises ValueError."""
     session = digest.get("session")
@@ -498,6 +540,7 @@ def build_rows(digest, who):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     host = socket.gethostname()
     frows = []
+    ooms = cgroup_oom_ms(who["ticket"])
     for f in digest.get("failures") or []:
         r = {"v": 1, "ts": now, "host": host, "source": SOURCE, "kind": "leg-failure", "session": session,
              "leg": who["leg"], "console": who["console"], "ticket": who["ticket"], "pr": who["pr"],
@@ -509,6 +552,9 @@ def build_rows(digest, who):
             r["final_red"] = f["final_red"]
         if "refusal_line" in f:
             r["refusal_line"] = f["refusal_line"]
+        first, last = r["first_ts"], r["last_ts"]
+        if _int(first, 0) and _int(last, 0) and any(first - CGROUP_SLACK_MS <= t <= last + CGROUP_SLACK_MS for t in ooms):
+            r["cause"] = "cgroup-oom"
         problems = validate(r)
         if problems:
             raise ValueError("worker-failures row %s: %s" % (f.get("class"), "; ".join(problems)))
@@ -537,7 +583,7 @@ def build_rows(digest, who):
         stamp = {"lane": lane, **({"profile": profile} if profile else {}), **({"launch_gap": gap} if gap else {})}
         meta["tool_health"] = [dict(r, **stamp) for r in health if isinstance(r, dict)]
         meta["started_ts"] = digest.get("started_ts")
-    meta["digest_id"] = digest_id(digest, lane, meta)
+    meta["digest_id"] = digest_id(digest, lane, meta, [[r["agent"]["id"], r["class"], r["cause"]] for r in frows if "cause" in r])
     meta["tool_failures"] = [{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
                                                 "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r} for r in frows]
     m = _metrics(digest)
@@ -551,13 +597,15 @@ def build_rows(digest, who):
     return frows, erow
 
 
-def digest_id(digest, lane, meta):
-    """The measurement's identity: counts, classes, meaning versions and stamped attribution. No write or
-    refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
+def digest_id(digest, lane, meta, causes):
+    """The measurement's identity: counts, classes, meaning versions, stamped attribution and derived failure
+    causes. No write or refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
     keep = ("digest_v", "mapper_v", "trajectory_v", "session", "status", "model", "metrics", "failures", "by_design")
     content = {k: digest.get(k) for k in keep}
     content["tool_health"] = meta.get("tool_health")
     content["attribution"] = {"lane": lane, "profile": meta.get("profile"), "launch_gap": meta.get("launch_gap")}
+    if causes:
+        content["causes"] = causes
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
@@ -865,7 +913,9 @@ def run_digest(journal, session, denials):
         r = subprocess.run(cmd, capture_output=True, timeout=DIGEST_TIMEOUT, check=False,
                            env=dict(os.environ, WORKER_SESSION_LANE="unknown"))
         if r.returncode == 0:
-            return json.loads(r.stdout)
+            d = json.loads(r.stdout)
+            if isinstance(d, dict):
+                return d
     except (OSError, subprocess.TimeoutExpired, ValueError):
         pass
     return {"digest_v": 1, "mapper_v": 1, "trajectory_v": None, "session": session, "status": "inconclusive",
@@ -891,6 +941,31 @@ def backfill(a):
         _ROWS_CACHE = None
 
 
+def publish_status(state_dir, state, counts, covered=None):
+    path = os.path.join(state_dir, STATUS_FILE)
+    os.makedirs(state_dir, exist_ok=True)
+    with open(path + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                prior = json.load(fh)
+        except (OSError, ValueError):
+            prior = None
+        prior = prior if isinstance(prior, dict) else {}
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        out = {"v": 1, "attempt": dict(counts, ts=now, state=state),
+               "last_success_ts": prior.get("last_success_ts"), "latest_event_ts": prior.get("latest_event_ts")}
+        if state == "ok":
+            out["last_success_ts"] = now
+            if covered is not None:
+                newest = datetime.fromtimestamp(covered, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                out["latest_event_ts"] = max(newest, str(out["latest_event_ts"] or ""))
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, separators=(",", ":"))
+        os.replace(tmp, path)
+
+
 def _backfill(a):
     since = datetime.strptime(a.since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     roots = _roots("phi-roots") + _roots("egress-denylist")
@@ -900,12 +975,31 @@ def _backfill(a):
     index = _OkIndex(a.eval_ledger) if getattr(a, "refresh", False) else None
     budget = getattr(a, "budget_seconds", None)
     stop_at = time.monotonic() + budget if budget else None
-    deferred = 0
+    deferred = failed = settled = 0
+    covered = None
+
+    def settle(digest):
+        nonlocal settled, covered
+        settled += 1
+        ts = digest.get("covered_ts")
+        if isinstance(ts, (int, float)):
+            covered = ts if covered is None else max(covered, ts)
+
+    def fresh_digest(path, sid):
+        upto = journal_last_ts(path)
+        return dict(run_digest(path, sid, a.denials_ledger), covered_ts=upto)
+
+    publish_status(a.state_dir, "running", {"settled": 0, "live": 0, "deferred": 0, "failed": 0})
     for j in sorted(glob.glob(os.path.join(a.projects, "*", "*.jsonl"))):
         session = os.path.basename(j)[:-len(".jsonl")]
-        if not UUID.match(session) or os.path.getmtime(j) < since.timestamp():
+        try:
+            if not UUID.match(session) or os.path.getmtime(j) < since.timestamp():
+                continue
+            title, ts, cwd = journal_head(j)
+        except OSError as err:
+            failed += 1
+            print("backfill: %s unreadable: %s" % (session, err.strerror), file=sys.stderr)
             continue
-        title, ts, cwd = journal_head(j)
         try:
             when = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
         except (TypeError, ValueError):
@@ -928,6 +1022,9 @@ def _backfill(a):
         except (OSError, ValueError):
             pass
         done_ok = isinstance(saved, dict) and saved.get("status") == "ok"
+        if not done_ok and journal_last_ts(j) > live_cut:
+            live += 1
+            continue
         if stop_at is not None and not done_ok and time.monotonic() > stop_at:
             deferred += 1
             continue
@@ -941,37 +1038,52 @@ def _backfill(a):
                    "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                    "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
             try:
-                words[refresh(run_digest(j, session, a.denials_ledger), who, a.failures_ledger, a.eval_ledger, index)] += 1
+                digest = fresh_digest(j, session)
+                word = refresh(digest, who, a.failures_ledger, a.eval_ledger, index)
             except ValueError as err:
+                failed += 1
                 print("refresh: %s skipped: %s" % (session, err), file=sys.stderr)
+                continue
+            words[word] += 1
+            if digest.get("status") == "inconclusive" or word == "refused":
+                failed += 1
+            elif word != "inconclusive":
+                settle(digest if word == "refreshed" else saved)
             continue
         if done_ok and saved.get("lane") != "unknown" and not no_profile:
             done += 1
-            continue
-        if not done_ok and journal_last_ts(j) > live_cut:
-            live += 1
+            settle(saved)
             continue
         who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
         try:
-            digest = saved if done_ok else run_digest(j, session, a.denials_ledger)
+            digest = saved if done_ok else fresh_digest(j, session)
             f, e = record(digest, who, a.failures_ledger, a.eval_ledger)
         except ValueError as err:
+            failed += 1
             print("backfill: %s skipped: %s" % (session, err), file=sys.stderr)
             continue
         if done_ok:
             done += 1
             restamped += e
+            settle(saved)
             continue
         fa += f
         ea += e
-    print("backfill: journals=%d workers=%d others=%d salus=%d already=%d failures+=%d eval+=%d live=%d restamped=%d"
-          % (n, workers, others, salus, done, fa, ea, live, restamped)
+        if digest["status"] == "ok":
+            settle(digest)
+        elif digest["status"] == "inconclusive":
+            failed += 1
+            print("backfill: %s inconclusive" % session, file=sys.stderr)
+    publish_status(a.state_dir, "failed" if failed else "partial" if deferred else "ok",
+                   {"settled": settled, "live": live, "deferred": deferred, "failed": failed}, covered)
+    print("backfill: journals=%d workers=%d others=%d salus=%d already=%d failures+=%d eval+=%d live=%d restamped=%d settled=%d failed=%d"
+          % (n, workers, others, salus, done, fa, ea, live, restamped, settled, failed)
           + ("" if not deferred else " deferred=%d (budget %ds spent; the next run resumes)" % (deferred, budget))
           + ("" if not getattr(a, "refresh", False) else " refreshed=%d unchanged=%d refused=%d inconclusive=%d"
              % (words["refreshed"], words["unchanged"], words["refused"], words["inconclusive"])))
-    return 0
+    return EXIT_FAILED if failed else EXIT_DEFERRED if deferred else 0
 
 
 def main(argv=None):

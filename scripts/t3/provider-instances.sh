@@ -138,6 +138,39 @@ for p in $AGY_LIST; do
         die 2 "antigravity_$p: the check ended rc=$agy_rc with neither OK nor NOT OK; nothing written"
     fi
 done
+CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
+CODEX_ADD='{}'
+CODEX_IDS='[]'
+if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
+    cat "$WORK/codex.err" >&2
+    die 2 "$CODEX_SCRIPT --list failed; nothing written"
+fi
+for p in $CODEX_LIST; do
+    case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad Codex profile name '$p'" ;; esac
+    if grep -Eqi "$DENIED_ROLE" <<<"$p"; then
+        echo "provider-instances: skip denied Codex role '$p'" >&2
+        continue
+    fi
+    CODEX_IDS="$(printf '%s' "$CODEX_IDS" | jq -c --arg i "codex_$p" '. + [$i]')" || die 2 "jq failed"
+    codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
+    codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
+    codex_first="${codex_out%%$'\n'*}"
+    if [ "$codex_rc" = 0 ] && [ "$codex_out" = "OK codex_$p" ]; then
+        codex_inst="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/codex.err")" || { cat "$WORK/codex.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
+        CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
+            '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"
+    elif [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
+        if [ "$codex_have" = true ]; then
+            echo "provider-instances: codex_$p: home is stale, run: bash scripts/codex/codex-profiles.sh --apply --profile $p" >&2
+        else
+            echo "provider-instances: codex_$p skipped, home not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile $p)" >&2
+        fi
+    else
+        cat "$WORK/codex.err" >&2
+        [ -z "$codex_out" ] || printf '%s\n' "$codex_out" >&2
+        die 2 "codex_$p: the check ended rc=$codex_rc with neither OK nor NOT OK; nothing written"
+    fi
+done
 if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
     && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map({name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
     echo "provider-instances: antigravity_chief exists and is not edited (its environment is not the chief pair)" >&2
@@ -247,6 +280,9 @@ NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" '
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson add "$CODEX_ADD" '
+  reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
+    || die 2 "codex merge failed"
 NEW="$(printf '%s' "$NEW" | jq '
   reduce ((.providerInstances // {}) | to_entries[]
       | select((.value | type) == "object" and .value.driver == "antigravity" and .key != "antigravity_chief" and ((.value.environment // []) | length == 0)) | .key) as $id (.;
@@ -259,12 +295,13 @@ if [ -f "$CFG" ]; then
     RELAY="$(jq -c '(.t3.relay_instances // []) | if type == "array" then map(select(type == "string")) else [] end' "$CFG" 2>/dev/null)" \
         || { echo "provider-instances: warning: $CFG is not readable; no relay copies" >&2; RELAY='[]'; }
 fi
-RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" --arg denied "$DENIED_ID" '
+RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --argjson cx "$CODEX_IDS" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" --arg denied "$DENIED_ID" '
   (.providerInstances // {}) as $pi
   | $ids[] | if (test("^[A-Za-z0-9._-]+$") | not) or endswith("_relay") then "unknown\t" + (gsub("[^A-Za-z0-9._-]"; "?"))
              elif test($denied; "i") or test("^claudeAgent_maintainer-"; "i")
                   or ((($pi[.] | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0) then "skip-denied\t" + .
              elif test("^(antigravity|agy)_"; "i") or (. != "antigravity" and (($pi[.] | if type == "object" then .driver else null end) == "antigravity")) then "skip-agy\t" + .
+             elif test("^codex_"; "i") and (($pi[.] | type) == "object") and ($pi[.].driver == "codex") and (. as $rid | ($cx | index($rid)) != null) then "skip-codex\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
              else "unknown\t" + . end')" || die 2 "relay plan failed"
@@ -274,6 +311,7 @@ while IFS=$'\t' read -r kind rid; do
         copy) COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. + [$i]')" || die 2 "jq failed" ;;
         skip-builtin) echo "provider-instances: skip relay copy of built-in '$rid': T3 is not shown to accept a driver-only entry (T3_PI_BUILTIN_RELAY=1 forces it)" >&2 ;;
         skip-agy) echo "provider-instances: skip relay copy of '$rid': an Antigravity profile instance gets no relay copy (its '${rid}_relay' home would be one no check passed)" >&2 ;;
+        skip-codex) echo "provider-instances: skip relay copy of '$rid': a Codex profile instance gets no relay copy (its home is the profile's, not the relay's)" >&2 ;;
         skip-denied) echo "provider-instances: skip relay copy of denied role '$rid'" >&2 ;;
         unknown) echo "provider-instances: skip relay id '$rid': no such provider instance" >&2 ;;
     esac

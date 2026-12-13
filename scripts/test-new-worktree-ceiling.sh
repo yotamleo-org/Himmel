@@ -52,13 +52,24 @@ git -C "$REPO" remote set-head origin main
 
 mk() { frg_check "$TMPBASE" "$REPO" || return 1; ( cd "$REPO" && bash "$NEW_WT" "$1" --no-install ) >"$TMPBASE/out" 2>"$TMPBASE/err"; }
 
-NAME="under the ceiling: first worktree is created"
+mkdir -p "$HOME/.himmel"
+export HIMMEL_CONFIG_DIR="$HOME/.himmel"
+wg_ceiling_on() { printf '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}\n' > "$HOME/.himmel/config.json"; }
+cfgset() { printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s,"workflowGuards":{"worktree_ceiling":true}}}\n' "$1" > "$HOME/.himmel/config.json"; }
+live_claude() { git -C "$REPO" worktree list --porcelain | grep -c '^worktree .*/\.claude/worktrees/' || true; }
+
+NAME="default OFF: worktree_ceiling switch off allows creation past HIMMEL_WORKTREE_CEILING=1"
+rm -f "$HOME/.himmel/config.json"
 rc=0; HIMMEL_WORKTREE_CEILING=1 mk fix/nwc-one || rc=$?
-if [ "$rc" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-one" ]; then
+rc2=0; HIMMEL_WORKTREE_CEILING=1 mk fix/nwc-off-two || rc2=$?
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-off-two" ]; then
     _pass "$NAME"
 else
-    _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+    _fail "$NAME" "rc=$rc rc2=$rc2 err=[$(cat "$TMPBASE/err")]"
 fi
+git -C "$REPO" worktree remove --force "$REPO/.claude/worktrees/fix+nwc-off-two"
+
+wg_ceiling_on
 
 NAME="at the ceiling: second worktree is refused, nothing created"
 rc=0; HIMMEL_WORKTREE_CEILING=1 mk fix/nwc-two || rc=$?
@@ -84,11 +95,6 @@ if [ "$rc" -eq 0 ]; then
 else
     _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
 fi
-
-mkdir -p "$HOME/.himmel"
-export HIMMEL_CONFIG_DIR="$HOME/.himmel"
-cfgset() { printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
-live_claude() { git -C "$REPO" worktree list --porcelain | grep -c '^worktree .*/\.claude/worktrees/' || true; }
 
 NAME="config ceiling beats a higher env ceiling: creation is refused"
 LIVE_NOW=$(live_claude)
@@ -120,7 +126,7 @@ if [ "$rc" -ne 0 ] && [ ! -e "$REPO/.claude/worktrees/fix+nwc-t3-over" ] && grep
 else
     _fail "$NAME" "rc=$rc both=$BOTH err=[$(cat "$TMPBASE/err")]"
 fi
-rm -f "$HOME/.himmel/config.json"
+wg_ceiling_on
 git -C "$REPO" worktree remove --force "$HOME/.t3/worktrees/proj/nwc-t3"
 
 REAL_GIT=$(command -v git)
@@ -211,8 +217,8 @@ else
     _fail "$NAME" "rc=$rc guard=[$(head -c 400 "$TMPBASE/gerr")]"
 fi
 
-NAME="no config: the env ceiling applies to the T3 path, then the default admits a small fleet"
-rm -f "$HOME/.himmel/config.json"
+NAME="no config ceiling: the env ceiling applies to the T3 path when enabled, then the default admits a small fleet"
+wg_ceiling_on
 rc=0; HIMMEL_WORKTREE_CEILING="$LIVE_G" guard "$(t3_payload "$WT_STRAT")" || rc=$?
 rc2=0; guard "$(t3_payload "$WT_STRAT")" || rc2=$?
 if [ "$rc" -eq 2 ] && [ "$rc2" -eq 0 ]; then
@@ -220,6 +226,16 @@ if [ "$rc" -eq 2 ] && [ "$rc2" -eq 0 ]; then
 else
     _fail "$NAME" "env rc=$rc default rc=$rc2 guard=[$(head -c 400 "$TMPBASE/gerr")]"
 fi
+
+NAME="default OFF on T3 path: worktree launch is not refused by worktree ceiling"
+rm -f "$HOME/.himmel/config.json"
+rc=0; HIMMEL_WORKTREE_CEILING="$LIVE_G" guard "$(t3_payload "$WT_STRAT")" || rc=$?
+if [ "$rc" -eq 0 ]; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc guard=[$(head -c 400 "$TMPBASE/gerr")]"
+fi
+wg_ceiling_on
 
 NAME="unreadable worktree list: a T3 worktree launch is refused (fail closed)"
 rc=0; GIT_SHIM_FAIL_LIST=1 PATH="$SHIMDIR:$PATH" guard "$(t3_payload "$WT_STRAT")" || rc=$?

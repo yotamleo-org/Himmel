@@ -74,7 +74,7 @@ When the operator changes scope, pivots or adds an ask while work is running, an
 - `Split:` what to ship as is and what to file as a new ticket ("ship this as is and file the rest" is a valid answer).
 - `Disagree:` one line, only when you disagree; write it even when you then go along.
 
-You never refuse a ruling and never stall: after the three parts, do what he rules. A status question or a reply that changes no scope needs none of this. Record each pushback in your doc as `Pushback: <date> <the ask> | <cost> | <split> | <his answer>`, so the rate can be read later. `scripts/lint/check-chief-scope-pushback.sh <ask-file> <reply-file>` flags a reply to a scope change with no `Cost:` or no `Split:` line.
+You never refuse a ruling and never stall: after the three parts, do what he rules. A status question or a reply that changes no scope needs none of this. Record each pushback in your doc as `Pushback: <date> <the ask> | <cost> | <split> | <his answer>`, so the rate can be read later. `scripts/lint/check-chief-scope-pushback.sh <ask-file> <reply-file>` flags a reply to a scope change with no `Cost:` or no `Split:` line; `chief-route.ts reply --kind chief-reply` runs it on the operator's messages since your last reply and prints the finding on stderr (the reply is still sent, so send the missing lines after it).
 
 ### A denied write: HOLD-ASK and the write barrier
 

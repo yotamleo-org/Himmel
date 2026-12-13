@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredAccount, creditState, namedKey } from '../lib/api-credit-state.mjs';
+import { BudgetRefusal, LINES, openProbe } from '../verify/llm-health-budget.mjs';
 import { Refusal as ScanRefusal, preReservationPathScan, readInputFile } from './gemini-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -168,12 +169,17 @@ async function main() {
 
   const key = readKey(stateDir, letter, env);
   const price = priceOf(o.model);
+  const probing = env.HIMMEL_API_KIND === 'probe';
+  if (probing && (o.effort || o.sysFile || o.format !== 'json')) refuse('a probe takes --output-format json and no --effort or --append-system-prompt-file');
+  if (probing && o.budgetMicro > BigInt(LINES.openai.alloc)) refuse(`a probe budget is at most ${microText(BigInt(LINES.openai.alloc))}`);
+  const probe = probing ? openProbe(env, { provider: 'openai', model: o.model, upstream: env.HIMMEL_OPENAI_BASE_URL, key }) : null;
 
   const inputUpper = BigInt(Buffer.byteLength(instructions) + Buffer.byteLength(prompt) + 256);
   const budgetNano = o.budgetMicro * 1000n;
   const room = budgetNano - inputUpper * price.input;
   let maxOut = room > 0n && price.output > 0n ? room / price.output : 0n;
-  if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
+  const outCap = BigInt(probe ? LINES.openai.maxOutput : MAX_OUT_CAP);
+  if (maxOut > outCap) maxOut = outCap;
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
   const jobId = `openai-${Date.now()}-${process.pid}`;
@@ -195,24 +201,39 @@ async function main() {
     body.instructions = instructions;
   }
   if (o.effort) body.reasoning = { effort: gpt62 && o.effort === 'none' ? 'low' : o.effort };
+  if (probe) body.service_tier = 'default';
+
+  const payload = JSON.stringify(body);
+  if (probe) {
+    try { probe.claim(jobId, Buffer.byteLength(payload), body.max_output_tokens); } catch (e) {
+      warnSettle(creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
+      throw e;
+    }
+  }
+  const unknown = (error, status = null) => {
+    creditState('unknown', { id: jobId }, ledgerEnv);
+    probe?.settle(jobId, null, { error, http_status: status });
+  };
+  const callS = probe ? Math.min(timeoutS, 30) : timeoutS;
 
   const ctl = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutS * 1000);
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, callS * 1000);
   let status, text;
   try {
     const res = await fetch(`${(env.HIMMEL_OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '')}/responses`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: payload,
       signal: ctl.signal,
+      ...(probe ? { redirect: 'manual' } : {}),
     });
     status = res.status;
     text = await res.text();
   } catch (e) {
-    creditState('unknown', { id: jobId }, ledgerEnv);
+    unknown(timedOut ? 'timeout' : 'connection');
     if (timedOut) {
-      process.stderr.write(`openai-api: call timed out after ${timeoutS}s; its cost is unknown and the reservation is marked unknown\n`);
+      process.stderr.write(`openai-api: call timed out after ${callS}s; its cost is unknown and the reservation is marked unknown\n`);
       return 124;
     }
     process.stderr.write(`openai-api: call failed before a response (${oneLine(e?.cause?.code || e?.name || 'network error', key)}); its cost is unknown and the reservation is marked unknown\n`);
@@ -225,11 +246,12 @@ async function main() {
   if (status < 200 || status >= 300) {
     const code = data?.error?.code;
     if (status >= 500) {
-      creditState('unknown', { id: jobId }, ledgerEnv);
+      unknown('http', status);
       process.stderr.write(`openai-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; its cost is unknown and the reservation is marked unknown\n`);
       return 1;
     }
-    warnSettle(creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
+    if (probe) unknown(status < 400 ? 'redirect' : 'http', status);
+    else warnSettle(creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
     if (status === 401 || code === 'invalid_api_key') {
       creditState('key-rejected', {}, ledgerEnv);
       process.stderr.write(`openai-api: account ${letter} rejected the key\n`);
@@ -248,13 +270,33 @@ async function main() {
   const cached = u?.input_tokens_details?.cached_tokens || 0;
   const valid = [u?.input_tokens, u?.output_tokens, cached].every((n) => Number.isSafeInteger(n) && n >= 0) && cached <= u.input_tokens;
   if (!data || typeof data !== 'object' || !valid) {
-    creditState('unknown', { id: jobId }, ledgerEnv);
+    unknown('missing usage', status);
     process.stderr.write('openai-api: the response carried no usable usage; its cost is unknown and the reservation is marked unknown\n');
     return 1;
   }
   const nanoCost = BigInt(u.input_tokens - cached) * price.input + BigInt(cached) * price.cached + BigInt(u.output_tokens) * price.output;
   const costMicro = (nanoCost + 999n) / 1000n;
-  warnSettle(creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
+  if (probe) {
+    const sameModel = data.model === o.model || String(data.model).startsWith(`${o.model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(String(data.model).slice(o.model.length + 1));
+    const fault = !sameModel ? 'wrong model' : typeof data.id !== 'string' || !data.id ? 'no response id'
+      : data.status !== 'completed' ? 'incomplete' : u.input_tokens < 1 || u.output_tokens < 1 ? 'missing usage'
+        : u.output_tokens > LINES.openai.maxOutput ? 'output over the cap' : data.service_tier !== 'default' ? 'non-standard service tier' : '';
+    if (fault) {
+      unknown(fault, status);
+      process.stderr.write(`openai-api: probe refused the response (${fault}); the reservation is retained\n`);
+      return 1;
+    }
+  }
+  const settled = creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv);
+  warnSettle(settled);
+  if (probe) {
+    const recorded = probe.settle(jobId, settled.verdict === 'PROCEED' || settled.reason === 'reservation-overrun' ? Number(costMicro) : null,
+      { http_status: status, response_id: data.id, request_id: data.id, returned_model: data.model, input_tokens: u.input_tokens, output_tokens: u.output_tokens });
+    if (!recorded || settled.verdict !== 'PROCEED' || settled.reason === 'reservation-overrun') {
+      process.stderr.write('openai-api: probe settlement failed; the result is refused\n');
+      return 1;
+    }
+  }
   creditState('key-ok', {}, ledgerEnv);
 
   const result = (Array.isArray(data.output) ? data.output : [])
@@ -268,7 +310,7 @@ async function main() {
       total_cost_usd: Number(microText(costMicro)),
       usage: { input_tokens: u.input_tokens, cached_input_tokens: cached, output_tokens: u.output_tokens,
         reasoning_tokens: u.output_tokens_details?.reasoning_tokens || 0 },
-      response_id: data.id ?? null, account: letter,
+      response_id: data.id ?? null, account: letter, ...(probe ? { job_id: jobId } : {}),
     })}\n`);
   } else if (result) await out(process.stdout, result.endsWith('\n') ? result : `${result}\n`);
   if (ok) return 0;
@@ -279,7 +321,7 @@ async function main() {
 }
 
 main().then(finish, async (e) => {
-  if (e instanceof Refusal || e instanceof ScanRefusal) {
+  if (e instanceof Refusal || e instanceof ScanRefusal || e instanceof BudgetRefusal) {
     process.stderr.write(`openai-api: refused: ${e.message}\n`);
     return finish(2);
   }
