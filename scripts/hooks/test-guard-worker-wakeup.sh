@@ -121,6 +121,7 @@ cp -R "$(dirname "$HOOK")/lib" "$NOLIB/"
 NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
 HOOK="$NOLIB_HOOK"
 check "missing workflow-guards.sh -> deny" block "$WAKE" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONFIG_DIR="$WG_TMP/none"
+check "missing workflow-guards.sh, no marker -> allow" allow "$WAKE" HIMMEL_CONFIG_DIR="$WG_TMP/none"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

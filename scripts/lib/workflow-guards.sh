@@ -42,7 +42,7 @@ _wg_config_lookup() {
     local want="$1" cfg raw
     cfg="$(_wg_config_file)"
     [ -f "$cfg" ] && [ -r "$cfg" ] || return 1
-    grep -q '"workflowGuards"' "$cfg" 2>/dev/null || return 1
+    grep -qE '"workflowGuards"|\\u' "$cfg" 2>/dev/null || return 1
     command -v jq >/dev/null 2>&1 || return 1
     # shellcheck disable=SC2016
     raw="$(jq -r --arg k "$want" '

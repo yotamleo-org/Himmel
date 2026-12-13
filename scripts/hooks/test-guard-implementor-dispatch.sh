@@ -1239,6 +1239,9 @@ NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
 REAL_HOOK="$HOOK"; HOOK="$NOLIB_HOOK"
 RC_NOLIB=$(run_hook nolib-lane "$REG_CLAUDEX" "$(payload general-purpose sonnet "Implement ${KEY_PFX}-1513" 'Write the guard and commit the changes.')" HIMMEL_CONFIG_DIR="$TMP/none" IMPL_GUARD_CACHE_PATH="$CACHE_DEF_LOW")
 assert_rc "missing workflow-guards.sh still steers to the lane" 2 "$RC_NOLIB"
+assert_contains "missing workflow-guards.sh refusal is the lane steer" "bun scripts/telegram/spawn-claudex.ts" "$(cat "$TMP/err-nolib-lane")"
+RC_NOLIB_OK=$(run_hook nolib-allow "$REG_CLAUDEX" "$(payload Explore haiku 'Look around' 'Find where the guard is registered.')" HIMMEL_CONFIG_DIR="$TMP/none" IMPL_GUARD_CACHE_PATH="$CACHE_DEF_LOW")
+assert_rc "missing workflow-guards.sh still allows a read-only dispatch" 0 "$RC_NOLIB_OK"
 HOOK="$REAL_HOOK"
 
 echo ""

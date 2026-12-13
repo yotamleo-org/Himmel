@@ -282,14 +282,18 @@ assert_empty "no permission-gate Codex hook is marked --lifecycle" "$(lc_field B
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
 for v in GIT_STASH_OK ROGUE_SCHEDULE_OK QUIET_RUN_BYPASS EDIT_LIVE_SETTINGS_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK; do unset "$v"; done
 chain_deny() {
-  local label="$1" matcher="$2" tool="$3" cmd="$4" chain payload out
+  local label="$1" matcher="$2" tool="$3" cmd="$4" want="${5:-}" chain payload out
   chain="$(jq -r --arg m "$matcher" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' .codex/hooks.json \
     | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
   payload="$(jq -cn --arg t "$tool" --arg c "$cmd" --arg d "$PWD" \
     '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{command:$c},cwd:$d}')"
   out="$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$PWD" bash .codex/codex-hook-adapter.sh "$chain" 2>&1 || true)"
   case "$out" in
-    *'"permissionDecision":"deny"'*) echo "  ok   $label";;
+    *'"permissionDecision":"deny"'*)
+      case "$out" in
+        *"$want"*) echo "  ok   $label";;
+        *) echo "  FAIL $label: deny without $want ($out)"; fails=$((fails + 1));;
+      esac;;
     *) echo "  FAIL $label: no deny ($out)"; fails=$((fails + 1));;
   esac
 }
@@ -299,7 +303,7 @@ mkdir -p "$TMP_T3_STUB/wgcfg"
 printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true}}}\n' > "$TMP_T3_STUB/wgcfg/config.json"
 chain_deny "Codex Bash chain denies git stash push (block-git-stash)" Bash Bash "git stash push -m x"
 chain_deny "Codex PowerShell chain denies git stash push (block-git-stash)" PowerShell PowerShell "git stash push -m x"
-HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex Bash chain denies a raw crontab claude arm (block-rogue-claude-schedule)" Bash Bash 'echo "0 4 * * * claude go" | crontab -'
+HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex Bash chain denies a raw crontab claude arm (block-rogue-claude-schedule)" Bash Bash 'echo "0 4 * * * claude go" | crontab -' block-rogue-claude-schedule
 HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex PowerShell chain denies a raw crontab claude arm (block-rogue-claude-schedule)" PowerShell PowerShell 'echo "0 4 * * * claude go" | crontab -'
 chain_deny "Codex Bash chain denies a bare test suite run (require-quiet-run)" Bash Bash "bash scripts/hooks/test-block-git-stash.sh"
 chain_deny "Codex Bash chain denies a live settings write (block-edit-live-settings)" Bash Bash "echo x > $HOME/.claude/settings.json"

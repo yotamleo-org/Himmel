@@ -49,11 +49,16 @@ check_rc "malformed JSON keeps an unlisted key ON" 0 env HIMMEL_CONFIG_DIR="$BAD
 
 echo "=== 4. status output lists all 8 keys ==="
 status_out="$(env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" status)"
-if [ "$(printf '%s\n' "$status_out" | wc -l | tr -d ' ')" = "8" ] && grep -q '^antigravity_orchestration	off$' <<<"$status_out"; then
+status_want="$(printf '%s\toff\n' antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling)"
+if [ "$status_out" = "$status_want" ]; then
     ok "status prints all 8 default-off keys"
 else
     bad "unexpected status output: $status_out"
 fi
+
+echo "=== 5. a \\uXXXX-encoded property name is read ==="
+CFG_ESC="$(mkcfg esc '{"policy":{"workflowGuards":{"chief_dispatch":true}}}')"
+check_rc "escaped workflowGuards key enables chief_dispatch" 0 env HIMMEL_CONFIG_DIR="$CFG_ESC" bash "$LIB" enabled chief_dispatch
 
 echo "=== Summary: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
