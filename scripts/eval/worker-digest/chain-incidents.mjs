@@ -1,12 +1,19 @@
 // Reader for the two hook-chain logs behind the Tool health page.
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const TAIL_BYTES = 16 * 1024 * 1024;
+export const CACHE_ENTRY_CAP = 256;
+export const CACHE_BYTE_CAP = 128 * 1024 * 1024;
 export const EVENT_CAP = 300;
 export const MEMBER_EVENT_CAP = 20;
 export const KINDS = ['rule', 'timeout', 'deadline', 'buffer', 'other'];
+const MERGED_CAP = 4;
+const SEEN_CAP = 4096;
+const SCAN_CHUNK = 256 * 1024;
+const READ_CHUNK = 8 * 1024 * 1024;
+const YIELD_ROWS = 500;
 const KIND_OF = { RULE: 'rule', ETIMEDOUT: 'timeout', ENTRY_DEADLINE: 'deadline', ENOBUFS: 'buffer' };
 const NEVER_STARTED = new Set(['INTEGRITY', 'ENTRY_DEADLINE', 'SPAWN']);
 const DENY_LINE_MAX_CODE_POINTS = 240;
@@ -16,6 +23,7 @@ const MEMBER = /^[A-Za-z0-9_.-]{1,120}$/;
 const REASON = /^[A-Za-z0-9_=.:-]{1,40}$/;
 const TOOL = /^[A-Za-z0-9_.:-]{1,160}$/;
 const SESSION = /^[A-Za-z0-9_.:-]{1,128}$/;
+const AUDIT_KEYS = ['total', 'accepted', 'excluded_fixture', 'unverified', 'non_tool', 'malformed', 'duplicates', 'outside_window'];
 // eslint-disable-next-line no-control-regex
 const NOT_PRINTABLE = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
 const nonNegative = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
@@ -63,38 +71,39 @@ export function chainLogPaths(env, repoRoot) {
   };
 }
 
-function readTail(file) {
-  let fd;
-  try { fd = openSync(file, 'r'); } catch (e) { return { state: e?.code === 'ENOENT' ? 'absent' : 'error' }; }
-  try {
-    const size = fstatSync(fd).size, start = Math.max(0, size - TAIL_BYTES);
-    const from = Math.max(0, start - 1);
-    const buf = Buffer.alloc(size - from);
-    readSync(fd, buf, 0, buf.length, from);
-    let text = buf.toString('utf8');
-    if (start > 0) text = text.slice(text.indexOf('\n') + 1);
-    return { state: 'ok', lines: text.split('\n'), truncated: start > 0 };
-  } catch { return { state: 'error' }; } finally { closeSync(fd); }
+function lineSplitter(take) {
+  let carry = [];
+  return {
+    push(chunk) {
+      const cut = chunk.lastIndexOf(10);
+      if (cut < 0) { carry.push(Buffer.from(chunk)); return; }
+      const head = chunk.subarray(0, cut);
+      const whole = carry.length ? Buffer.concat([...carry, head]) : head;
+      for (const line of whole.toString('utf8').split('\n')) take(line);
+      carry = cut + 1 < chunk.length ? [Buffer.from(chunk.subarray(cut + 1))] : [];
+    },
+    end() { if (carry.length) take(Buffer.concat(carry).toString('utf8')); carry = []; },
+  };
 }
 
-function readSource(files) {
-  const rows = [];
-  let malformed = 0, truncated = false, readable = 0, unreadable = 0;
-  for (const file of files) {
-    const t = readTail(file);
-    if (t.state === 'error') unreadable++;
-    if (t.state !== 'ok') continue;
-    readable++; truncated ||= t.truncated;
-    for (const line of t.lines) {
-      if (!line.trim()) continue;
-      try { rows.push(JSON.parse(line)); } catch { malformed++; }
-    }
-  }
-  const state = unreadable ? 'error' : readable ? 'ok' : 'absent';
-  return { state, rows, malformed, truncated, files: readable };
+function eachLineSync(fd, take) {
+  const chunk = Buffer.alloc(READ_CHUNK), lines = lineSplitter(take);
+  let pos = 0, n;
+  while ((n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) { pos += n; lines.push(chunk.subarray(0, n)); }
+  lines.end();
 }
 
-const READ_CHUNK = 8 * 1024 * 1024;
+const sourceState = (readable, unreadable) => (unreadable ? 'error' : readable ? 'ok' : 'absent');
+
+function denyRow(r, firstDay, lastDay) {
+  if (!(isObject(r) && r.origin === 'production' && typeof r.callId === 'string' && Array.isArray(r.members) && typeof r.ts === 'string')) return null;
+  const day = r.ts.slice(0, 10);
+  if (!day || (firstDay && day < firstDay) || (lastDay && day > lastDay)) return null;
+  const members = r.members.filter((m) => m && m.outcome === 'deny' && typeof m.member === 'string').map((m) => m.member);
+  return members.length ? { ts: r.ts, callId: r.callId, session: r.session, tool: r.tool, members } : null;
+}
+
+const fullDenyRow = ({ members, ...row }) => ({ ...row, origin: 'production', members: members.map((member) => ({ member, outcome: 'deny' })) });
 
 export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
   const rows = [];
@@ -108,30 +117,43 @@ export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
   for (const file of files) {
     let fd;
     try { fd = openSync(file, 'r'); } catch (e) { if (e?.code !== 'ENOENT') unreadable++; continue; }
-    try {
-      const chunk = Buffer.alloc(READ_CHUNK);
-      let carry = Buffer.alloc(0), pos = 0, n;
-      while ((n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) {
-        pos += n;
-        const buf = Buffer.concat([carry, chunk.subarray(0, n)]), cut = buf.lastIndexOf(10);
-        if (cut < 0) { carry = buf; continue; }
-        carry = buf.subarray(cut + 1);
-        for (const line of buf.toString('utf8', 0, cut).split('\n')) take(line);
-      }
-      if (carry.length) take(carry.toString('utf8'));
-      readable++;
-    } catch { unreadable++; } finally { closeSync(fd); }
+    try { eachLineSync(fd, take); readable++; } catch { unreadable++; } finally { closeSync(fd); }
   }
   return { rows, unreadable, readable };
 }
 
-export function readChainLogs(env = process.env, repoRoot = null) {
+export function readChainLogs(env = process.env, repoRoot = null, { firstDay = null, lastDay = null } = {}) {
   const paths = chainLogPaths(env, repoRoot);
-  const skip = readSource(paths.skip), run = readSource(paths.run);
-  return { skip, run, worktreesUnreadable: paths.worktreesUnreadable };
+  const tally = createTally(firstDay, lastDay), denyRows = [];
+  const source = (name) => {
+    let malformed = 0, readable = 0, unreadable = 0;
+    const take = (line) => {
+      if (!line.trim()) return;
+      let r; try { r = JSON.parse(line); } catch { malformed++; return; }
+      tally.add(name, r);
+      const denied = name === 'run' ? denyRow(r, firstDay, lastDay) : null;
+      if (denied) denyRows.push(fullDenyRow(denied));
+    };
+    for (const file of paths[name]) {
+      let fd;
+      try { fd = openSync(file, 'r'); } catch (e) { if (e?.code !== 'ENOENT') unreadable++; continue; }
+      try { eachLineSync(fd, take); readable++; } catch { unreadable++; } finally { closeSync(fd); }
+    }
+    return { state: sourceState(readable, unreadable), rows: [], malformed, truncated: false, files: readable };
+  };
+  const skip = source('skip'), run = source('run');
+  run.rows = denyRows;
+  return { skip, run, worktreesUnreadable: paths.worktreesUnreadable, tally: tally.finish() };
 }
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+export function chainWindow(query = new URLSearchParams(), now = Date.now()) {
+  const utcDay = (t) => (Number.isFinite(t) && Math.abs(t) <= 8640000000000000 ? dayOf(t) : null);
+  const days = query.get('days') === '30' ? 30 : 7, since = query.get('since');
+  const lastDay = utcDay(now);
+  return { firstDay: since ? utcDay(Date.parse(since)) : utcDay(Date.parse(lastDay) - (days - 1) * 86400000), lastDay };
+}
 
 function skipIdentity(r) {
   const ok = (r.action === 'deny' || r.action === 'skip') && MEMBER.test(r.member ?? '') && REASON.test(r.reason ?? '')
@@ -171,18 +193,25 @@ function makeEvent(ts, base, entry) {
 
 const blankMember = (member) => ({ member, denials: 0, skips: 0, by_reason: Object.fromEntries(KINDS.map((k) => [k, 0])), runs: 0, errors: 0, run_ms: 0, max_ms: 0, events: [] });
 
-export function rollupChain(chain, { firstDay = null, lastDay = null, refused = null, eventCap = EVENT_CAP } = {}) {
-  if (!isObject(chain)) return { state: 'not-read' };
-  const sources = {};
-  for (const name of ['skip', 'run']) {
-    const s = isObject(chain[name]) ? chain[name] : { state: 'absent' };
-    sources[name] = { state: s.state === 'ok' || s.state === 'error' ? s.state : 'absent', rows: Array.isArray(s.rows) ? s.rows : [], malformed: count(s.malformed) ? s.malformed : 0, truncated: s.truncated === true, files: count(s.files) ? s.files : null };
-  }
-  const audit = { total: 0, accepted: 0, excluded_fixture: 0, unverified: 0, non_tool: 0, malformed: 0, duplicates: 0, outside_window: 0 };
-  audit.total = sources.skip.malformed + sources.run.malformed; audit.malformed = audit.total;
-  const events = new Map(), members = new Map(), seen = new Set();
+function classifyRow(name, r, firstDay, lastDay) {
+  const ms = isObject(r) ? Date.parse(r.ts) : NaN;
+  if (!isObject(r) || !Number.isFinite(ms) || Math.abs(ms) > 8640000000000000) return { as: 'malformed', start: null };
+  const day = dayOf(ms);
+  const start = name === 'run' && r.origin === 'production' && !nonToolRow(r) && runIdentity(r) !== null ? ms : null;
+  if ((firstDay && day < firstDay) || (lastDay && day > lastDay)) return { as: 'outside_window', start };
+  if (r.origin === 'test') return { as: 'excluded_fixture', start };
+  if (r.origin !== 'production') return { as: 'unverified', start };
+  if (nonToolRow(r)) return { as: 'non_tool', start };
+  const identity = name === 'skip' ? skipIdentity(r) : runIdentity(r);
+  return identity === null ? { as: 'unverified', start } : { as: 'accepted', start, ms, identity };
+}
+
+const earliest = (a, b) => (a === null || (b !== null && b < a) ? b : a);
+
+function createTally(firstDay, lastDay) {
+  const audit = Object.fromEntries(AUDIT_KEYS.map((k) => [k, 0]));
+  const events = new Map(), members = new Map(), seen = new Set(), hookMs = new Map();
   let invocations = 0, joined = 0, runStart = null;
-  const hookMs = new Map();
   const member = (name) => { if (!members.has(name)) members.set(name, blankMember(name)); return members.get(name); };
   const addEvent = (ts, base, entry) => {
     const ev = makeEvent(ts, base, entry), key = `${base.callId}\0${base.invocation}\0${base.member}\0${base.occurrence}`, prev = events.get(key);
@@ -190,59 +219,80 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
     joined++;
     if (!prev.deny_line && ev.deny_line) prev.deny_line = ev.deny_line;
   };
-
-  for (const name of ['skip', 'run']) {
-    for (const r of sources[name].rows) {
-      audit.total++;
-      const ms = isObject(r) ? Date.parse(r.ts) : NaN;
-      if (!isObject(r) || !Number.isFinite(ms) || Math.abs(ms) > 8640000000000000) { audit.malformed++; continue; }
-      const day = dayOf(ms);
-      if (name === 'run' && r.origin === 'production' && !nonToolRow(r) && runIdentity(r) !== null && (runStart === null || ms < runStart)) runStart = ms;
-      if ((firstDay && day < firstDay) || (lastDay && day > lastDay)) { audit.outside_window++; continue; }
-      if (r.origin === 'test') { audit.excluded_fixture++; continue; }
-      if (r.origin !== 'production') { audit.unverified++; continue; }
-      if (nonToolRow(r)) { audit.non_tool++; continue; }
-      const identity = name === 'skip' ? skipIdentity(r) : runIdentity(r);
-      if (identity === null) { audit.unverified++; continue; }
-      const dedupe = `${name}\0${identity}`;
-      if (seen.has(dedupe)) { audit.duplicates++; continue; }
-      seen.add(dedupe); audit.accepted++;
-      const ts = new Date(ms).toISOString();
-      if (name === 'skip') {
-        addEvent(ts, { member: r.member, occurrence: r.occurrence, tool: r.tool, session: r.sessionId, callId: r.callId, invocation: r.invocation },
-          { outcome: r.action, reason: r.reason, elapsed: r.elapsed, budget: r.budget, denyLine: r.denyLine });
-        continue;
+  const add = (name, r) => {
+    audit.total++;
+    const c = classifyRow(name, r, firstDay, lastDay);
+    runStart = earliest(runStart, c.start);
+    if (c.as !== 'accepted') { audit[c.as]++; return; }
+    const dedupe = `${name}\0${c.identity}`;
+    if (seen.has(dedupe)) { audit.duplicates++; return; }
+    seen.add(dedupe); audit.accepted++;
+    const ts = new Date(c.ms).toISOString();
+    if (name === 'skip') {
+      addEvent(ts, { member: r.member, occurrence: r.occurrence, tool: r.tool, session: r.sessionId, callId: r.callId, invocation: r.invocation },
+        { outcome: r.action, reason: r.reason, elapsed: r.elapsed, budget: r.budget, denyLine: r.denyLine });
+      return;
+    }
+    invocations++;
+    if (nonNegative(r.elapsed) && TOOL.test(r.tool ?? '')) { if (!hookMs.has(r.tool)) hookMs.set(r.tool, []); hookMs.get(r.tool).push(r.elapsed); }
+    for (const m of r.members) {
+      const stats = member(m.member);
+      if (!NEVER_STARTED.has(m.reason)) {
+        stats.runs++;
+        if (m.outcome === 'error') stats.errors++;
+        if (nonNegative(m.elapsed)) { stats.run_ms += m.elapsed; stats.max_ms = Math.max(stats.max_ms, m.elapsed); }
       }
-      invocations++;
-      if (nonNegative(r.elapsed) && TOOL.test(r.tool ?? '')) { if (!hookMs.has(r.tool)) hookMs.set(r.tool, []); hookMs.get(r.tool).push(r.elapsed); }
-      for (const m of r.members) {
-        const stats = member(m.member);
-        if (!NEVER_STARTED.has(m.reason)) {
-          stats.runs++;
-          if (m.outcome === 'error') stats.errors++;
-          if (nonNegative(m.elapsed)) { stats.run_ms += m.elapsed; stats.max_ms = Math.max(stats.max_ms, m.elapsed); }
-        }
-        if (m.outcome === 'deny' || m.outcome === 'skip') {
-          addEvent(ts, { member: m.member, occurrence: m.occurrence, tool: r.tool, session: r.session, callId: r.callId, invocation: r.invocation }, m);
-        }
+      if (m.outcome === 'deny' || m.outcome === 'skip') {
+        addEvent(ts, { member: m.member, occurrence: m.occurrence, tool: r.tool, session: r.session, callId: r.callId, invocation: r.invocation }, m);
       }
     }
+  };
+  const addCounted = (counts, start) => {
+    for (const [k, n] of Object.entries(counts)) { audit[k] += n; audit.total += n; }
+    runStart = earliest(runStart, start);
+  };
+  const finish = () => {
+    const list = [...events.values()].sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
+    const byReason = Object.fromEntries(KINDS.map((k) => [k, 0]));
+    const byAction = { deny: 0, skip: 0 };
+    for (const ev of list) {
+      byReason[ev.kind]++; byAction[ev.outcome]++;
+      const m = member(ev.member);
+      m.by_reason[ev.kind]++; if (ev.outcome === 'deny') m.denials++; else m.skips++;
+      if (m.events.length < MEMBER_EVENT_CAP) m.events.push(ev);
+    }
+    const nearest = (xs, p) => xs[Math.ceil(p * xs.length) - 1];
+    const hookByTool = Object.fromEntries([...hookMs].map(([tool, xs]) => { xs.sort((a, b) => a - b); return [tool, { n: xs.length, p50_ms: nearest(xs, 0.5), p95_ms: nearest(xs, 0.95) }]; }));
+    return { firstDay, lastDay, audit, list, byReason, byAction, members, hookByTool, invocations, joined, runStart };
+  };
+  return { add, addCounted, finish };
+}
+
+export function rollupChain(chain, { firstDay = null, lastDay = null, refused = null, eventCap = EVENT_CAP } = {}) {
+  if (!isObject(chain)) return { state: 'not-read' };
+  const sources = {};
+  for (const name of ['skip', 'run']) {
+    const s = isObject(chain[name]) ? chain[name] : { state: 'absent' };
+    sources[name] = { state: s.state === 'ok' || s.state === 'error' ? s.state : 'absent', rows: Array.isArray(s.rows) ? s.rows : [], malformed: count(s.malformed) ? s.malformed : 0, truncated: s.truncated === true, files: count(s.files) ? s.files : null, missing: count(s.missing) ? s.missing : 0, stale: count(s.stale) ? s.stale : 0 };
   }
+  let tally = chain.tally;
+  if (tally && (tally.firstDay !== firstDay || tally.lastDay !== lastDay)) throw new Error('chain tally was built for another day window');
+  if (!tally) {
+    const t = createTally(firstDay, lastDay);
+    for (const name of ['skip', 'run']) for (const r of sources[name].rows) t.add(name, r);
+    tally = t.finish();
+  }
+  const { list, byReason, byAction, members, joined, invocations, runStart } = tally;
+  const audit = { ...tally.audit };
+  const unparsed = sources.skip.malformed + sources.run.malformed;
+  audit.total += unparsed; audit.malformed += unparsed;
 
   const ruleKnown = sources.run.state === 'ok', infraKnown = sources.skip.state === 'ok' || sources.run.state === 'ok';
-  const list = [...events.values()].sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
-  const byReason = Object.fromEntries(KINDS.map((k) => [k, 0]));
-  const byAction = { deny: 0, skip: 0 };
-  for (const ev of list) {
-    byReason[ev.kind]++; byAction[ev.outcome]++;
-    const m = member(ev.member);
-    m.by_reason[ev.kind]++; if (ev.outcome === 'deny') m.denials++; else m.skips++;
-    if (m.events.length < MEMBER_EVENT_CAP) m.events.push(ev);
-  }
   const infra = byReason.timeout + byReason.deadline + byReason.buffer + byReason.other;
   const usable = sources.skip.state === 'ok' || sources.run.state === 'ok';
   const worktreesUnreadable = chain.worktreesUnreadable === true;
-  const complete = sources.skip.state === 'ok' && sources.run.state === 'ok' && audit.unverified === 0 && audit.malformed === 0 && !sources.skip.truncated && !sources.run.truncated && !worktreesUnreadable;
+  const lost = sources.skip.missing + sources.skip.stale + sources.run.missing + sources.run.stale;
+  const complete = sources.skip.state === 'ok' && sources.run.state === 'ok' && audit.unverified === 0 && audit.malformed === 0 && !sources.skip.truncated && !sources.run.truncated && !worktreesUnreadable && lost === 0;
   const state = !usable ? (sources.skip.state === 'error' || sources.run.state === 'error' ? 'error' : 'absent') : complete ? 'ok' : 'partial';
   const unknown = (n, known) => known ? n : null;
   const reasonView = (r) => ({ ...r, rule: unknown(r.rule, ruleKnown), timeout: unknown(r.timeout, infraKnown), deadline: unknown(r.deadline, infraKnown), buffer: unknown(r.buffer, infraKnown), other: unknown(r.other, ruleKnown) });
@@ -275,13 +325,11 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
         unmatched_chain: denies.filter((ev) => !used.has(keyOf(ev.session, ev.call_id))).length, run_log_start: runLogStart };
     }
   }
-  const nearest = (xs, p) => xs.slice().sort((a, b) => a - b)[Math.ceil(p * xs.length) - 1];
-  const hookByTool = ruleKnown ? Object.fromEntries([...hookMs].map(([tool, xs]) => [tool, { n: xs.length, p50_ms: nearest(xs, 0.5), p95_ms: nearest(xs, 0.95) }])) : null;
   return {
-    state, gaps, run_log_start: runLogStart, hook_ms_by_tool: hookByTool,
-    sources: Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, { state: s.state, files: s.files, malformed: s.malformed, truncated: s.truncated }])),
+    state, gaps, run_log_start: runLogStart, hook_ms_by_tool: ruleKnown ? tally.hookByTool : null,
+    sources: Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, { state: s.state, files: s.files, malformed: s.malformed, truncated: s.truncated, ...(s.missing ? { missing: s.missing } : {}), ...(s.stale ? { stale: s.stale } : {}) }])),
     audit, joined, rule_known: ruleKnown, infra_known: infraKnown, worktrees_unreadable: worktreesUnreadable,
-    by_reason: reasonView(byReason), by_action: ruleKnown ? byAction : { deny: null, skip: null },
+    by_reason: reasonView(byReason), by_action: ruleKnown ? { ...byAction } : { deny: null, skip: null },
     infra: unknown(infra, ruleKnown), denials: unknown(byAction.deny, ruleKnown),
     invocations: unknown(invocations, ruleKnown),
     events: list.slice(0, eventCap), events_total: list.length,
@@ -299,3 +347,172 @@ export function denyLinesByCall(chain) {
 }
 
 export const memberOfGuardClass = (cls) => typeof cls === 'string' && cls.startsWith('denied/') ? `${cls.slice(7)}.sh` : null;
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+const identityOf = (st) => `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+
+function packer() {
+  const parts = [];
+  let lines = [];
+  const flush = () => { if (lines.length) parts.push(Buffer.from(`${lines.join('\n')}\n`)); lines = []; };
+  return {
+    push(row) { lines.push(JSON.stringify(row)); if (lines.length === YIELD_ROWS) flush(); },
+    done() { flush(); return Buffer.concat(parts); },
+  };
+}
+
+async function scanFile(handle, size, name, { firstDay, lastDay }) {
+  const names = new Map(), rows = packer(), denies = packer();
+  const counted = { malformed: 0, outside_window: 0, excluded_fixture: 0, unverified: 0, non_tool: 0 };
+  let unparsed = 0, start = null;
+  const nameId = (n) => { if (!names.has(n)) names.set(n, names.size); return names.get(n); };
+  const lines = lineSplitter((line) => {
+    if (!line.trim()) return;
+    let r; try { r = JSON.parse(line); } catch { unparsed++; return; }
+    const denied = name === 'run' ? denyRow(r, firstDay, lastDay) : null;
+    if (denied) denies.push([denied.ts, denied.callId, denied.session, denied.tool, denied.members.map(nameId)]);
+    const c = classifyRow(name, r, firstDay, lastDay);
+    start = earliest(start, c.start);
+    if (c.as !== 'accepted') { counted[c.as]++; return; }
+    rows.push(name === 'skip'
+      ? [r.ts, r.action, r.member, r.reason, r.sessionId, r.callId, r.invocation, r.occurrence, r.tool, r.elapsed, r.budget, r.denyLine]
+      : [r.ts, r.session, r.callId, r.invocation, r.tool, r.elapsed, r.members.map((m) => [nameId(m.member), m.occurrence, m.outcome, m.reason, m.elapsed, m.budget, m.outcome === 'deny' ? m.denyLine : null])]);
+  });
+  const chunk = Buffer.allocUnsafe(SCAN_CHUNK);
+  let pos = 0;
+  while (pos < size) {
+    const { bytesRead } = await handle.read(chunk, 0, Math.min(SCAN_CHUNK, size - pos), pos);
+    if (bytesRead === 0) break;
+    pos += bytesRead;
+    lines.push(chunk.subarray(0, bytesRead));
+    await nextTurn();
+  }
+  lines.end();
+  const out = { name, names: [...names.keys()], rows: rows.done(), denies: denies.done(), unparsed, counted, start, short: pos < size };
+  out.bytes = 1024 + out.rows.length + out.denies.length + out.names.reduce((n, x) => n + 2 * x.length, 0);
+  return out;
+}
+
+async function eachPacked(buf, take) {
+  let at = 0, n = 0;
+  while (at < buf.length) {
+    const end = buf.indexOf(10, at);
+    take(JSON.parse(buf.toString('utf8', at, end)));
+    at = end + 1;
+    if (++n % YIELD_ROWS === 0) await nextTurn();
+  }
+}
+
+function unpackRow({ name, names }, a) {
+  if (name === 'skip') {
+    const [ts, action, member, reason, sessionId, callId, invocation, occurrence, tool, elapsed, budget, denyLine] = a;
+    return { ts, origin: 'production', action, member, reason, sessionId, callId, invocation, occurrence, tool, elapsed, budget, denyLine };
+  }
+  const [ts, session, callId, invocation, tool, elapsed, members] = a;
+  return { ts, origin: 'production', v: 1, session, callId, invocation, tool, elapsed,
+    members: members.map(([id, occurrence, outcome, reason, ms, budget, denyLine]) => ({ member: names[id], occurrence, outcome, reason, elapsed: ms, budget, denyLine })) };
+}
+
+/**
+ * A full-history reader that yields between chunks. `read` answers like readChainLogs.
+ * Per-file summaries are bounded by entries and bytes, and concurrent demands for one scan share it.
+ */
+export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CACHE_BYTE_CAP } = {}) {
+  const cache = new Map(), flights = new Map(), merged = new Map(), mergedFlights = new Map(), seenPaths = new Map();
+  let bytes = 0, scans = 0;
+
+  const drop = (slot) => { const e = cache.get(slot); if (e) { bytes -= e.summary.bytes; cache.delete(slot); } };
+  const keep = (slot, identity, summary) => {
+    drop(slot);
+    if (summary.short || summary.bytes > maxBytes) return;
+    cache.set(slot, { identity, summary }); bytes += summary.bytes;
+    while (cache.size > maxEntries || bytes > maxBytes) drop(cache.keys().next().value);
+  };
+
+  async function summaryOf({ file, identity }, name, window) {
+    const slot = `${name}\0${window.firstDay}\0${window.lastDay}\0${file}`;
+    const hit = cache.get(slot);
+    if (hit?.identity === identity) { cache.delete(slot); cache.set(slot, hit); return hit.summary; }
+    const key = `${slot}\0${identity}`;
+    let flight = flights.get(key);
+    if (!flight) {
+      flight = (async () => {
+        let handle;
+        try {
+          handle = await open(file, 'r');
+          const st = await handle.stat();
+          scans++;
+          const summary = await scanFile(handle, st.size, name, window);
+          keep(slot, identityOf(st), summary);
+          return summary;
+        } catch (e) { return e?.code === 'ENOENT' ? { gone: true } : { error: true }; } finally { await handle?.close(); }
+      })().finally(() => flights.delete(key));
+      flights.set(key, flight);
+    }
+    return flight;
+  }
+
+  async function merge(files, missing, worktreesUnreadable, window) {
+    const tally = createTally(window.firstDay, window.lastDay);
+    const sources = {}, denyRows = [];
+    let cacheable = true;
+    for (const name of ['skip', 'run']) {
+      const out = { rows: [], malformed: 0, truncated: false, files: 0, missing: missing[name], stale: 0 };
+      let unreadable = 0;
+      for (const f of files[name]) {
+        if (f.identity === null) { unreadable++; continue; }
+        const s = await summaryOf(f, name, window);
+        if (s.gone) { out.missing++; cacheable = false; continue; }
+        if (s.error) { unreadable++; cacheable = false; continue; }
+        if (s.short) { out.stale++; cacheable = false; }
+        out.files++; out.malformed += s.unparsed;
+        tally.addCounted(s.counted, s.start);
+        await eachPacked(s.rows, (a) => tally.add(name, unpackRow(s, a)));
+        if (name === 'run') await eachPacked(s.denies, ([ts, callId, session, tool, ids]) => denyRows.push(fullDenyRow({ ts, callId, session, tool, members: ids.map((id) => s.names[id]) })));
+      }
+      sources[name] = { state: sourceState(out.files, unreadable), ...out };
+    }
+    sources.run.rows = denyRows;
+    await nextTurn();
+    return { chain: { ...sources, worktreesUnreadable, tally: tally.finish() }, cacheable };
+  }
+
+  async function read(env = process.env, repoRoot = null, window = {}) {
+    const span = { firstDay: window.firstDay ?? null, lastDay: window.lastDay ?? null };
+    const paths = chainLogPaths(env, repoRoot);
+    const scope = JSON.stringify([repoRoot, env.HOME, env.RUN_HOOK_CHAIN_SKIP_LOG, env.RUN_HOOK_CHAIN_RUN_LOG]);
+    if (!seenPaths.has(scope)) seenPaths.set(scope, new Map());
+    const seen = seenPaths.get(scope);
+    const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
+    for (const name of ['skip', 'run']) {
+      for (const file of paths[name]) {
+        let identity = null;
+        try { identity = identityOf(statSync(file)); } catch (e) { if (e?.code === 'ENOENT') continue; }
+        present.add(file); files[name].push({ file, identity });
+        seen.delete(file); seen.set(file, name);
+      }
+    }
+    while (seen.size > SEEN_CAP) seen.delete(seen.keys().next().value);
+    for (const [file, name] of seen) if (!present.has(file)) missing[name]++;
+    const slot = `${scope}\0${span.firstDay}\0${span.lastDay}`;
+    const fingerprint = JSON.stringify([files, missing, paths.worktreesUnreadable]);
+    const hit = merged.get(slot);
+    if (hit?.fingerprint === fingerprint) return hit.chain;
+    const key = `${slot}\0${fingerprint}`;
+    let flight = mergedFlights.get(key);
+    if (!flight) {
+      flight = merge(files, missing, paths.worktreesUnreadable, span).then(({ chain, cacheable }) => {
+        merged.delete(slot);
+        if (cacheable) merged.set(slot, { fingerprint, chain });
+        while (merged.size > MERGED_CAP) merged.delete(merged.keys().next().value);
+        return chain;
+      }).finally(() => mergedFlights.delete(key));
+      mergedFlights.set(key, flight);
+    }
+    return flight;
+  }
+
+  return { read, stats: () => ({ entries: cache.size, bytes, scans, maxEntries, maxBytes }) };
+}
+
+export const readChainLogsAsync = createChainReader().read;
