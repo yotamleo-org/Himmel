@@ -328,11 +328,48 @@ FAILURE_REVIEW_DIGEST_BOUND=5m FAILURE_REVIEW_BACKFILL="$STUB/backfill-args" FAI
   HIMMEL_FAILURE_ROUTES_STATE="$C8b/state.json" timeout "$BOUND" bash "$CAD" run >"$C8b/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (non-numeric digest bound)"
 check "a non-numeric digest bound falls back to 1800 and the digest still runs with its budget" '[ "$rc" = 0 ] && grep -q "bound-args:backfill .*--budget-seconds 1710" "$C8b/run.out" && ! grep -q "session digest failed" "$C8b/run.out"'
-C8s="$TMP/c8s"; mkdir -p "$C8s/home"
-env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
-  HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1; rc=$?
-hung "$rc" "cadence run (real digest, scratch HOME)"
-check "with the seam unset the real digest runs on a scratch HOME before the review, and writes nothing outside it" '[ "$rc" = 0 ] && grep -q "^backfill: journals=0 " "$C8s/run.out" && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ ! -e "$C8s/home/.himmel/state/leg-digest" ]'
+C8s="$TMP/c8s"; mkdir -p "$C8s/home/.claude/projects/proj" "$C8s/badbun"
+RSID=8942c1a5-0000-4000-8000-000000000001
+YDAY="$(date -u -d '1 day ago' +%FT%T.000Z 2>/dev/null || date -u -v-1d +%FT%T.000Z)"
+printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/proj/$RSID.jsonl"
+printf '#!/usr/bin/env bash\nexit 3\n' >"$C8s/badbun/bun"; chmod +x "$C8s/badbun/bun"
+real_run() {
+  env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" PATH="$1$PATH" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
+    HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C8s/ledger.jsonl" HIMMEL_EVAL_RUNS_LEDGER="$C8s/runs.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1
+}
+digest_alert_open() { ls "$CADENCE_ALERT_DEDUPE_DIR"/failure-review-digest.* >/dev/null 2>&1; }
+real_run "$C8s/badbun:"; rc=$?
+hung "$rc" "cadence run (real backfill, broken digest)"
+check "the real backfill with a broken digest says failed=1, exits 1 into the cadence and opens the alert" '[ "$rc" = 0 ] && grep -q "^backfill: journals=1 .* failed=1" "$C8s/run.out" && grep -q "session digest failed (exit 1)" "$C8s/run.out" && digest_alert_open'
+real_run ""; rc=$?
+hung "$rc" "cadence run (real backfill, retry)"
+check "with the seam unset the real digest retries on a scratch HOME, writes its marker in the named state dir only, and clears the alert" '[ "$rc" = 0 ] && grep -q "^backfill: journals=1 .* settled=1 failed=0" "$C8s/run.out" && [ -f "$C8s/state/$RSID.json" ] && [ ! -e "$C8s/home/.himmel/state/leg-digest" ] && ! digest_alert_open'
+printf '#!/usr/bin/env bash\nexit 3\n' >"$STUB/backfill-partial"; chmod +x "$STUB/backfill-partial"
+alert_run() {
+  rm -rf "$TMP/c8a"; mkdir -p "$TMP/c8a"
+  FAILURE_REVIEW_BACKFILL="$STUB/$1" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$TMP/c8a/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
+    HIMMEL_FAILURE_ROUTES_STATE="$TMP/c8a/state.json" timeout "$BOUND" bash "$CAD" run >"$TMP/c8a/run.out" 2>&1
+}
+alert_run backfill-fail
+check "a failed backfill leaves the alert open" 'digest_alert_open'
+alert_run backfill-partial
+check "a partial backfill leaves it open too" 'digest_alert_open && grep -q "session digest failed (exit 3)" "$TMP/c8a/run.out"'
+alert_run backfill-noop
+check "a clean backfill clears it" '! digest_alert_open'
+printf '#!/usr/bin/env bash\njq -nc --arg ts "$(date -u +%%FT%%TZ)" %q >>"$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"\n' \
+  '{v:1, ts:$ts, host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:"4713c1a5-0000-4000-8000-00000000f00d", leg:"N1", console:"c", ticket:"ACME-1", pr:1, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"}, class:"error/OrderProbe", failure:"error", count:1, identical_retry:0, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"]}' >"$STUB/backfill-order"
+chmod +x "$STUB/backfill-order"
+C8o="$TMP/c8o"; mkdir -p "$C8o"; : >"$C8o/ledger.jsonl"
+FAILURE_REVIEW_BACKFILL="$STUB/backfill-order" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8o/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C8o/ledger.jsonl" \
+  HIMMEL_FAILURE_ROUTES_STATE="$C8o/state.json" timeout "$BOUND" bash "$CAD" run >"$C8o/run.out" 2>&1; rc=$?
+hung "$rc" "cadence run (order)"
+check "the digest runs before the review: a row the backfill writes is in that run's review" '[ "$rc" = 0 ] && grep -q "error/OrderProbe" "$C8o/out"/failure-review-*.md'
+printf '#!/usr/bin/env bash\ntrap "" TERM\nfor i in $(seq 1 25); do sleep 1; done\n' >"$STUB/backfill-deaf"; chmod +x "$STUB/backfill-deaf"
+C8k="$TMP/c8k"; mkdir -p "$C8k"
+FAILURE_REVIEW_DIGEST_BOUND=1 FAILURE_REVIEW_BACKFILL="$STUB/backfill-deaf" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8k/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
+  HIMMEL_FAILURE_ROUTES_STATE="$C8k/state.json" timeout "$BOUND" bash "$CAD" run >"$C8k/run.out" 2>&1; rc=$?
+hung "$rc" "cadence run (digest ignores TERM)"
+check "a digest that ignores TERM is killed by the -k 10 bound (rc 137), and the review still runs" '[ "$rc" = 0 ] && grep -q "session digest failed (exit 137)" "$C8k/run.out" && ls "$C8k/out"/failure-review-*.md >/dev/null 2>&1'
 mkdir -p "$STUB/nodate"; REALDATE="$(command -v date)"
 printf '#!/usr/bin/env bash\ncase "$*" in *"7 days ago"*|*-v-7d*) exit 1;; esac\nexec %q "$@"\n' "$REALDATE" >"$STUB/nodate/date"; chmod +x "$STUB/nodate/date"
 : >"$BFLOG"; C8x="$TMP/c8x"; mkdir -p "$C8x"

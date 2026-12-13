@@ -685,9 +685,67 @@ check "300 sessions are all recorded and the eval ledger is never rescanned per 
 check "the run finishes inside a one-minute budget" 'awk -F"seconds=" "/seconds=/{exit !(\$2 < 60)}" "$D/out"'
 D="$TMP/vol2"; mkdir -p "$D"
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 1 0.3 >"$D/out1" 2>&1 || bad "a budgeted backfill exits 0: $(head -c 300 "$D/out1")"
-check "a spent budget defers the rest and still exits 0" 'grep -q "^rc=0 " "$D/out1" && grep -q "deferred=[1-9]" "$D/out1" && ! grep -q "marks=20 " "$D/out1"'
+check "a spent budget defers the rest and exits 3, never a complete success" 'grep -q "^rc=3 " "$D/out1" && grep -q "deferred=[1-9]" "$D/out1" && ! grep -q "marks=20 " "$D/out1" && jq -e ".attempt.state == \"partial\" and .attempt.deferred > 0 and .last_success_ts == null and .latest_event_ts == null" "$D/s/backfill.status" >/dev/null'
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 >"$D/out2" 2>&1 || bad "the resumed backfill exits 0: $(head -c 300 "$D/out2")"
 check "the next run resumes from the markers and finishes the rest without a duplicate row" 'grep -q "^rc=0 .*marks=20 " "$D/out2" && [ "$(lines "$D/e.jsonl")" = 20 ]'
+
+echo "20. a failed digest is counted, exits 1, leaves no ok marker and is digested again"
+FD="$TMP/faildig"; mkdir -p "$FD/nobun" "$FD/bin"
+ln -s "$(command -v git)" "$FD/nobun/git"
+PY="$(python3 -c 'import sys; print(sys.executable)')"
+printf '#!/bin/sh\nexit 3\n' >"$FD/bin/crash"
+printf '#!/bin/sh\necho not-json\n' >"$FD/bin/badjson"
+printf '#!/bin/sh\necho "[1]"\n' >"$FD/bin/notobject"
+printf '#!/bin/sh\necho "{\\"status\\":\\"ok\\",\\"session\\":\\"nope\\"}"\n' >"$FD/bin/valueerror"
+printf '#!/bin/sh\nexec sleep 30\n' >"$FD/bin/hang"
+chmod +x "$FD/bin/"*
+F1=4670b000-0000-4000-8000-0000000000a1
+jline() { printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$1" "$2" "$3"; }
+fjournal() { mkdir -p "$1/p/proj"; { title ACME-8942-N1-fail "$F1"; jline 2026-10-05T10:00:00.000Z "$TMP/w" "$F1"; } >"$1/p/proj/$F1.jsonl"; }
+fargs() { fa=(backfill --since 2026-10-01 --projects "$1/p" --failures-ledger "$1/f.jsonl" --eval-ledger "$1/e.jsonl" --state-dir "$1/s"); }
+fbf() { local d="$1" bunstub="$2" fa; fargs "$d"
+  mkdir -p "$d/stub"; rm -f "$d/stub/bun"; [ -z "$bunstub" ] || [ "$bunstub" = real ] || ln -s "$FD/bin/$bunstub" "$d/stub/bun"
+  case "$bunstub" in
+    '') env PATH="$FD/nobun" "$PY" "$LL" "${fa[@]}" ;;
+    real) "$PY" "$LL" "${fa[@]}" ;;
+    hang) env PATH="$d/stub:$PATH" "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; w.DIGEST_TIMEOUT = 1; sys.exit(w.main(sys.argv[2:]))' "$HERE" "${fa[@]}" ;;
+    *) env PATH="$d/stub:$PATH" "$PY" "$LL" "${fa[@]}" ;;
+  esac
+}
+for mode in '' crash badjson notobject hang valueerror; do
+  name="${mode:-missing-bun}"; d="$FD/$name"; fjournal "$d"
+  fbf "$d" "$mode" >"$d/out" 2>&1; rc=$?
+  check "$name: failed=1 in the output and exit 1" '[ "$rc" = 1 ] && grep -q "^backfill: .* settled=0 failed=1" "$d/out"'
+  check "$name: no ok marker is left and the status says failed" '[ "$(jq -r .status "$d/s/$F1.json" 2>/dev/null)" != ok ] && jq -e ".attempt.state == \"failed\" and .attempt.failed == 1 and .last_success_ts == null and .latest_event_ts == null" "$d/s/backfill.status" >/dev/null'
+  fbf "$d" real >"$d/out2" 2>&1; rc=$?
+  check "$name: the next run digests the session again and exits 0" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out2" && [ "$(jq -r .status "$d/s/$F1.json")" = ok ]'
+done
+if [ "$(id -u)" -eq 0 ]; then echo "  skip unreadable journal: chmod 000 takes nothing away from root"; else
+  d="$FD/unreadable"; fjournal "$d"; chmod 000 "$d/p/proj/$F1.jsonl"
+  fbf "$d" real >"$d/out" 2>&1; rc=$?
+  chmod 644 "$d/p/proj/$F1.jsonl"
+  check "an unreadable journal is counted as failed, not a traceback" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out" && ! grep -q Traceback "$d/out"'
+fi
+
+echo "21. freshness: only a complete run moves the watermarks, and only a settled session counts"
+d="$FD/fresh"; fjournal "$d"
+F2=4670b000-0000-4000-8000-0000000000a2; F3=4670b000-0000-4000-8000-0000000000a3
+{ title ACME-2-N8-phi "$F2"; jline 2026-10-09T10:00:00.000Z "$TMP/salus-root/w" "$F2"; } >"$d/p/proj/$F2.jsonl"
+fbf "$d" real >"$d/out" 2>&1 || bad "the good run exits 0: $(head -c 300 "$d/out")"
+st="$d/s/backfill.status"
+check "a good run publishes ok, its success time and the newest settled entry, not the excluded journal's" 'grep -q "salus=1 .*settled=1 failed=0" "$d/out" && jq -e ".attempt.state == \"ok\" and .attempt.settled == 1 and (.last_success_ts | type == \"string\") and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+check "the excluded session reaches neither ledger, marker nor status" 'absent "$F2" "$d/e.jsonl" "$st" && [ ! -e "$d/s/$F2.json" ]'
+jq -c '.last_success_ts = "2026-10-05T11:00:00Z"' "$st" >"$d/st" && mv "$d/st" "$st"
+{ title ACME-8942-N2-broken "$F3"; jline 2026-10-08T10:00:00.000Z "$TMP/w" "$F3"; } >"$d/p/proj/$F3.jsonl"
+fbf "$d" crash >"$d/out" 2>&1; rc=$?
+check "a failed run keeps both earlier watermarks and reports settled and failed apart" '[ "$rc" = 1 ] && jq -e ".attempt.state == \"failed\" and .attempt.settled == 1 and .attempt.failed == 1 and .last_success_ts == \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+mkdir -p "$d/stub"; rm -f "$d/stub/bun"; ln -s "$FD/bin/hang" "$d/stub/bun"
+fargs "$d"
+. "$HERE/../../lib/timeout-bin.sh"
+env PATH="$d/stub:$PATH" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
+check "a killed run stays running and keeps the watermarks" '[ "$rc" = 124 ] && jq -e ".attempt.state == \"running\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+fbf "$d" real >"$d/out" 2>&1 || bad "the retry exits 0: $(head -c 300 "$d/out")"
+check "the retry settles both and moves the watermarks forward" 'jq -e ".attempt.state == \"ok\" and .attempt.settled == 2 and .last_success_ts > \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

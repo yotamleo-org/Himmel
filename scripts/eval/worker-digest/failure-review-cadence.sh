@@ -33,7 +33,7 @@ digest_sessions() {
     if [ "$rc" -ne 0 ]; then
         echo "failure-review-cadence: session digest failed (exit $rc), the review goes on"
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail failure-review-digest "the daily session digest failed (exit $rc)" "$RUNNER_DIR/failure-review-cadence.log" \
-            "the digest of the last week's sessions stopped, so some sessions are missing from the ledgers" "read the log for the error, then run worker_ledger.py backfill by hand"
+            "some of the last week's sessions were not digested, so they are missing or inconclusive in the ledgers" "read the log for the failed and deferred counts, then run worker_ledger.py backfill by hand"
     else
         bash "$ROOT/scripts/luna/cadence-alert.sh" clear failure-review-digest
     fi
