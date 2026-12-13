@@ -861,7 +861,7 @@ python3 scripts/eval/worker-digest/worker_ledger.py validate ~/.himmel/leg-failu
 `--since` (a worker, a chief, a judge or an interactive session; the worker and
 ticket come from a `customTitle` of the form `<TICKET>-N<n>-...`, when there is
 one), reading the journals only. Only `~/.claude/projects` is scanned by default; a lane config
-dir such as `~/.claude-codex/projects` is not. The daily `failure-review-cadence.sh run` calls
+dir such as `~/.claude-openrouter/projects` is not. The daily `failure-review-cadence.sh run` calls
 it for the last seven days (with `--live-minutes 360`, so a resumed session is left for the
 next night) before it reviews, so those sessions are digested without a new schedule; a
 session already digested is skipped. The whole pass is cut at 1800 s

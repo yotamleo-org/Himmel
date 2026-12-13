@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: the claudex lane is gone: scripts/claude-codex is absent and a claudex lane request is refused, while the native lane still resolves
-# not-shown: the headed worker launcher, the T3 route guard and the docs sweep
+# evidence: the claudex lane is gone: scripts/claude-codex is absent, a claudex lane request is refused while the native lane still resolves, and the main docs carry the proxy teardown note and no longer name the launcher
+# not-shown: the headed worker launcher, the T3 route guard and the runbook pages
 # billed-exempt: sources claude-lane.sh only to resolve a lane name; it never runs claude
 set -u
 
@@ -28,5 +28,16 @@ HIMMEL_CLAUDE_LANE=claudex claude_lane_resolve "$PWD" 2>&1
 rc=$?
 echo "claudex exit code: $rc"
 [ "$rc" -eq 2 ] || fail "a claudex lane request was not refused (exit $rc)"
+
+echo "the docs sweep"
+grep -Fq 'disable --now cli-proxy-api.service' docs/setup/new-machine.md || fail "new-machine.md has no cli-proxy-api teardown note"
+echo "setup page: the proxy teardown note is present"
+for page in docs/internals/lane-calibration.md docs/configuration.md docs/architecture.md; do
+    grep -Fq 'scripts/claude-codex' "$page"
+    rc=$?
+    [ "$rc" -ne 2 ] || fail "$page could not be read"
+    [ "$rc" -ne 0 ] || fail "$page still names scripts/claude-codex"
+    echo "page ${page##*/} names no launcher path"
+done
 echo "EVIDENCE-CLAIM holds"
 exit 0

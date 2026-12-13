@@ -290,10 +290,8 @@ Security properties (all in `scripts/telegram/poller.ts` / `gate.ts` /
 ### 2.4 Lane routing & delegation
 
 Implementation work is delegated down the Claude tiers (native subagents).
-The external lanes reached through sanctioned spawn scripts run OpenAI
-Codex-side models: claudex is a live lane, taken only when a dispatch names it
-and once its readiness gate has 5 verified passes; codex-exec is dormant and
-runs only when opted in. hermes runs the cross-model critic rows inside
+Codex runs through the Codex CLI or T3 Code threads (the `codex-t3` lane);
+codex-exec is dormant and runs only when opted in. hermes runs the cross-model critic rows inside
 `/pr-check`. The
 lane *inventory* is data, not prose: `scripts/lanes/lanes.json` resolved
 against machine state by `/lanes` (`scripts/lanes/resolve.mjs`). A "subscription usage budget"
@@ -306,14 +304,11 @@ flowchart TD
     ROUTE --> GUARD{{"guard-implementor-dispatch.sh<br/>cost guard on native Agent dispatches only<br/>(blocks when the 5h Claude bank is ≥80% used<br/>or the weekly bank ≥85%;<br/>external-lane dispatch types are never deny-eligible)"}}
     GUARD --> TIER["Claude tiers — native subagents<br/>(haiku / sonnet / opus / fable,<br/>always available)"]
     ROUTE --> EXT{{"external lanes — available only if<br/>their probe passes (lanes.json)"}}
-    EXT -->|"CLIPROXY_API_KEY set<br/>+ codex bank < refuse threshold"| CLX["spawn-claudex → branch claudex/slug<br/>own worktree · live, named dispatch,<br/>5 verified passes"]
     EXT -->|"codex on PATH"| CDX["codex-exec<br/>(scripts/codex/dispatch-codex-exec.sh)<br/>dormant, CODEX_EXEC_LANE_OK"]
     EXT -->|"hermes installed"| HRM["hermes critics — CR panel rows<br/>inside /pr-check (CR_PROFILE)"]
     CDX ~~~ HRM
     GUARD ~~~ EXT
-    CLX --> CLXBACK["claudex commits on its own branch,<br/>or on the --branch it was given"]
     CDX --> CDXBACK["codex-exec result stays in<br/>the caller's worktree"]
-    CLXBACK --> BACK["parent session owns review + merge"]
     CDXBACK --> BACK
 ```
 
@@ -321,10 +316,7 @@ flowchart TD
 each sanctioned script *does*, not what is currently routed to it. `lanes.json`
 deliberately carries no `defaultImplLane`, so an unqualified impl dispatch
 refuses toward the native Claude-subagent path rather than silently picking a
-lane. claudex is the one live external impl lane: `dispatch-lane.sh --lane
-claudex` runs it once its readiness gate has 5 consecutive verified passes
-(`readiness.passesRequired`), and refuses until then. The other external impl
-lanes, codex-exec, hermes-oneshot and openrouter-claude, are marked `dormant`;
+lane. The external impl lanes, codex-exec, hermes-oneshot and openrouter-claude, are marked `dormant`;
 opting one in is per-dispatch and per-lane (`CODEX_EXEC_LANE_OK`,
 `HERMES_ONESHOT_LANE_OK`, `OPENROUTER_CLAUDE_LANE_OK`; `/lanes` prints each
 dormant lane's opt-in). The GLM lane was removed, registry row included
@@ -332,16 +324,12 @@ with it. Hermes critic rows inside `/pr-check` are unaffected.
 `/lanes` is the live inventory; `internals/lane-calibration.md` is the status
 of record.
 
-Key invariants (enforced or structural, not just prose): claudex workers
-commit on their **own** `claudex/<slug>` branches in isolated
-worktrees (shared-branch mode `--branch <existing>` serializes through
-`scripts/lib/shared-branch-lock.sh` — single writer). codex-exec runs in the
+Key invariants (enforced or structural, not just prose): codex-exec runs in the
 worktree the caller names under `.claude/worktrees/`, on that worktree's own
 throwaway branch; `--shared-branch <existing>` instead verifies the
 checked-out branch (never `main`/`master`, no uncommitted changes) and takes
-the same single-writer lock. The parent session owns review and merge for
-both. `spawn-claudex.ts` leaves git config untouched, so the no-push rule is
-the worker's contract, not a git-level fence.
+the single-writer lock (`scripts/lib/shared-branch-lock.sh`). The parent session
+owns review and merge.
 
 ## 3. The gates
 
@@ -694,10 +682,8 @@ sites are changed here.
 |---|---|
 | Jira / Confluence (`scripts/jira/src/client.ts`) | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`, `JIRA_SEVERITY_FIELD`, `JIRA_BOARD_ID`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` |
 | Bitbucket (`scripts/bitbucket/src/env.ts`) | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO_SLUG` |
-| Codex launcher, CLI proxy setup | `CLIPROXY_API_KEY` |
 | DeepSeek launcher | `DEEPSEEK_API_KEY` |
 | OpenRouter launcher, `lanes/openrouter-cost.sh` | `OPENROUTER_API_KEY` |
-| CR critic panel | `CLIPROXY_API_KEY` when the critic registry holds a Codex critic |
 | CR policy readers | `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `HIMMEL_DOC_FRESHNESS` as required by each reader; `pr-check-env.sh` permits only those plus `CR_CLAUDE_AGENTS` |
 | Handover tools, graph cadence, graphify fence, Hermes egress, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop, worker-timeline and worker-relaunch additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
@@ -784,7 +770,7 @@ title.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/cr/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (two rows down). Note: a lane key configured for *any* purpose (e.g. `CLIPROXY_API_KEY` for claudex delegation) makes the paid anchor runnable — set `CR_PROFILE=none` if you want delegation without paid review critics |
+| `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/cr/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (two rows down). |
 | `CR_CLAUDE_AGENTS` | OFF | `himmel.conf` | Claude reviewers inside `/pr-check`: `1` = the opt-in Claude-agent fan-out; `blast-radius` = the blast-radius pass on any diff; `blast-radius-off` = skip the pass on guard/gate diffs. A guard/gate diff gets the pass by default, and the review marker does not clear until a `ledger-append.sh blast` row records it, or an `--status off --reason` row records why it was skipped (`scripts/cr/clear-review-marker.sh` gate 4f) |
 | `CR_REQUIRE_CROSS_MODEL` | OFF | `config.json` `.policy` | opt-in cross-model floor: require ≥1 non-Claude critic `avail … ok` at the SHA before the review-owed marker clears — makes the claude-only floor above insufficient. Read with `load_policy` by `scripts/cr/clear-review-marker.sh` (gate 3b); a live-env value is ignored |
 | `CRITIC_TIMEOUT_SECS` / `CRITIC_PARALLEL` / `CRITIC_PANEL_TIERS` / `CR_TRIVIALITY_OVERRIDE` / `CR_USAGE_LOG` | 240s / sequential / `free` / heuristic / off | env | panel cost/scope tuning (`scripts/cr/critic-panel.sh`, `.claude/commands/pr-check.md`) |
@@ -978,13 +964,11 @@ written only into `.env` is not read (`load-dotenv.sh` bridges neither).
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `CLIPROXY_API_KEY` | unset (lane absent) | `.env` | makes the `claudex` lane *detectable*; it is a live lane, dispatched only when named (`--lane claudex`) and once its readiness gate has 5 verified passes |
 | `OPENROUTER_API_KEY` | unset (lane absent) | `.env` | enables the openrouter-free lane |
 | `scripts/lanes/lanes.local.json` | absent | `node scripts/lanes/set-lane-override.mjs <lane> <always\|never>` | per-machine forced lane override — the sanctioned way to turn a lane off (`never`) without touching the shared registry |
 | `LANES_REGISTRY` | unset | env | full registry-path override (test/CI; skips the local overlay) |
 | `HIMMEL_IMPL_LANE` | registry/overlay `defaultImplLane` | env | preferred implementation lane for `scripts/telegram/dispatch-lane.sh`; an explicit `--lane` still wins, and an unavailable selection is refused rather than substituted |
-| `CLAUDE_LANE_AUTO_RESEED` | ON | shell | `0` stops the lane config dirs (`~/.claude-codex`, `~/.claude-openrouter`, `~/.claude-deepseek`) auto-reseeding from `~/.claude` |
-| `CLAUDEX_USAGE_WARN_PCT` / `CLAUDEX_USAGE_REFUSE_PCT` / `CLAUDEX_USAGE_OK` | 80 / 90 / unset | env | claudex codex weekly usage budget preflight thresholds/override; the refuse point is shared with `usage-status`'s codex verdict (`LANE_FUNDED_MAX_PCT` wins; every other usage source keeps 99) |
+| `CLAUDE_LANE_AUTO_RESEED` | ON | shell | `0` stops the lane config dirs (`~/.claude-openrouter`, `~/.claude-deepseek`) auto-reseeding from `~/.claude` |
 | `IMPL_GUARD_HARD` / `IMPL_GUARD_WARN` / `IMPL_GUARD_WEEKLY_HARD` / `IMPL_GUARD_WEEKLY_WARN` / `IMPL_GUARD_CACHE_*` | 80 / 65 / 85 / 70 / … | env | implementor-dispatch cost-guard thresholds (5-hour and weekly windows) |
 | `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | cross-lane quota observation ledger path |
 | `CODEX_EXTERNAL_WRITES_OK` | unset | shell | bypass the codex-lane external-write fence (`scripts/hooks/block-terminal-write-fence.sh`) |

@@ -17,8 +17,7 @@ the lane inventory is `scripts/lanes/lanes.json`; the chains are in
 - The `chief` chain resolves to `claude-opus-5-5`, then `gemini-4-carbon`, then
   `gpt-6.2-sol`, then `grok-4.7`.
 - Within the eligible lanes, a lane with an open bank comes before a spent one.
-- `claudex` and `copilot-cli` are never fallbacks. `claudex` is used by name only.
-  `copilot-cli` is dormant and takes only the `harness-smoke` kind, by name.
+- `copilot-cli` is never a fallback. It is dormant and takes only the `harness-smoke` kind, by name.
 
 ### Cooldown file
 

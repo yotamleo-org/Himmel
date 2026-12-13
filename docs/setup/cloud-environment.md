@@ -151,7 +151,7 @@ version, a plugins directory, a `Graph: ... nodes` line, exactly one collection
 | luna and any other vault | Private vault data never leaves the station (`scripts/guardrails/egress-matrix.json`) |
 | Handover state | It lives in the state repo, which the cloud cannot reach; a cloud session reports through its PR |
 | A Jira token | Not in the environment on purpose; use the Atlassian connector |
-| Lane tickets (claudex, codex or another lane) | Cloud is Claude only; `/cloud-route` routes them LOCAL |
+| Lane tickets (codex or another lane) | Cloud is Claude only; `/cloud-route` routes them LOCAL |
 | The chief bridge and the hook-integrity off switch | Local launching-shell state; a ticket that edits `scripts/hooks/` routes HOOK-BYPASS |
 
 The cached graph and index live in `/tmp/himmel-setup`, a frozen clone. In the

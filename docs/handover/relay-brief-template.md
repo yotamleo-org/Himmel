@@ -34,7 +34,7 @@ full shape.
 >   forward nothing else that needs the chief until the chief replies.
 <!-- -->
 > **Delivery channels — relay → worker.** SendMessage for native workers;
-> `inbox-send.sh` **without** `--token` for claudex workers — running
+> `inbox-send.sh` **without** `--token` for file-inbox workers — running
 > `inbox-send.sh` is your only sanctioned inbox write, and Guard D denies
 > every direct write to the inbox dir, to any worker doc (`*-legN*-RESUME.md`),
 > and to the sent-record directory. You never run `inbox-send.sh --token`;

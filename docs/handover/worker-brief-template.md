@@ -36,7 +36,7 @@ asks its chief for a read-only consult instead (`CONSULT <list> :: <question>
 :: read: <paths>`, see `worker-preface.md`); the chief launches it with
 `headed-arm-worker.sh --consult --profile <list> --chief <name> …` and relays the
 answer back with `chief-kit/consult-relay.sh <consult-doc> <asker>`.
-Claudex briefs no longer paste the coordination paragraph: `--lane claudex`
+Deepseek briefs no longer paste the coordination paragraph: `--lane deepseek`
 always appends [`worker-preface-claudex.md`](worker-preface-claudex.md).
 
 ---
@@ -238,14 +238,12 @@ template_version: 3
 >    the review it relies on. Even on a branch behind main: the `$HIMMEL_REPO` spelling's
 >    rule carries an expansion the matcher does not resolve and the absolute
 >    spelling matches no rule, so both are left to the auto-mode classifier,
->    which allows and denies them run to run. **A `lane: claudex` worker never
->    runs that merge:** its auto-mode classifier refuses merge-path actions
->    (a review-evidence append was refused as Instruction Poisoning and the
->    worker sat BLOCKED for an hour), so `gen-briefs.py` ends its
+>    which allows and denies them run to run. **A worker on a non-native lane
+>    never runs that merge:** `gen-briefs.py` ends its
 >    Ship step at `READY <pr> <head> GREEN`. The chief merges
 >    (`chief-sections/merges.md`) and sends `MERGED #<pr> → <sha>`; the worker
 >    then `cd`s out and wraps. `completes-ticket:` still decides the chief's
->    `--jira-transition`. A hand-written claudex brief says the same.
+>    `--jira-transition`. A hand-written non-native-lane brief says the same.
 >    **A PR that fixes a Bug carries one bug-origin line** in its body, at
 >    column one and outside any code fence, saying how the bug got in:
 >    `bug-origin: <#pr|sha|unknown> <class> — <reason>`
@@ -440,7 +438,7 @@ Edit both together.
 | The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, GO-gated merge, the fill ceiling. It is injected by `--profile`, so a brief that omits it AND uses `--no-profile` is a worker running on vibes (a launch with neither is refused). |
 | `completes-ticket:` line | `merge-on-green.sh` closes the ticket only on `--jira-transition` (opt-in, because a default closes multi-PR tickets early). Without the line every worker guesses whether its PR finishes the ticket: in one shift six bare merges did not close their tickets and five were closed by hand. It is a per-brief decision, never a default. |
 | Proof leg section (`kind: proof`) | A hand-written proof brief keeps the PR Contract and overrides it in prose ("no commit, no PR"), so the worker reconciles two contracts: it opens a PR, or edits a repo file the brief never allowed, and a CLOSE rests on an exit code. The generated brief replaces the Contract and the Scope block as a unit, refuses a Writes that is not a bucket `specs/audits/*.md` file, and ends in three empty reads that show no repo write. |
-| Pre-granted follow-ups block (optional) | A mid-flight ruling that widens scope reads to an auto-mode classifier as instruction poisoning: claudex workers refused five token-quoting expansions on 2026-10-02. A ruling that only selects scope the dispatch already wrote down widens nothing, so the worker can verify it against its own system prompt. |
+| Pre-granted follow-ups block (optional) | A mid-flight ruling that widens scope reads to an auto-mode classifier as instruction poisoning: workers refused five token-quoting expansions on 2026-10-02. A ruling that only selects scope the dispatch already wrote down widens nothing, so the worker can verify it against its own system prompt. |
 | Guard escape tests block (guard/hook tickets) | A worker hand-writing bypass-shaped rows was stopped by a safety classifier and parked (N1308); without the block the next guard worker improvises instances again, or retries a stop by rephrasing it. |
 | Tier line (Opus/Fable only) | Without a trimmed, non-blank reason opening with one of the four exact-lowercase category tags (`design`, `unverified-finding`, `tier-return`, `operator-ruling`), `headed-arm-worker.sh` refuses the launch (CLAUDE.md: "raise effort before tier") — the tag is validated and the free text after it must be non-blank, but its content is otherwise unrestricted, so a paraphrase can never be falsely rejected. For a standing operator ruling on model choice, `operator-ruling:` free text names the ruling, its date and where it was given, so the chief can trace the Opus/Fable spend back to it. |
 
