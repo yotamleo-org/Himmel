@@ -18,7 +18,7 @@ _crg_gh() {
         | {data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},nodes:[
             {id:"PRRT_7",path:"src/a.sh",line:17,isResolved:true,
              comments:{nodes:[$comments[0]]},
-             lastComments:{totalCount:($comments|length),nodes:[$comments[-1]]}}
+             lastComments:{totalCount:($comments|length),nodes:$comments}}
         ]}}}}}'
 }
 

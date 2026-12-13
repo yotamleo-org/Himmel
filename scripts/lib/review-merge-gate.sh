@@ -318,7 +318,7 @@ _crg_coderabbit() {
         # shellcheck disable=SC2016  # GraphQL and jq variables
         if ! threads=$(_crg_gh api graphql \
             -f owner="$owner" -f name="$name" -F number="$num" ${cargs[@]+"${cargs[@]}"} \
-            -f query='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:1){totalCount nodes{author{login}}}}}}}}' \
+            -f query='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){totalCount nodes{author{__typename login}}}}}}}}' \
             </dev/null 2>/dev/null); then
             [ "$pages" -eq 0 ] || break
             _CRG_CR_DEG="${_CRG_CR_DEG:+$_CRG_CR_DEG; }reviewThreads query failed"
@@ -326,14 +326,13 @@ _crg_coderabbit() {
             return 0
         fi
         if ! page=$(printf '%s' "$threads" | jq -er --arg pr "$num" \
-            "def followup: $RT_FOLLOWUP_JQ; def location: $RT_LOCATION_JQ;"'
+            "def followup: $RT_FOLLOWUP_JQ; def silent: $RT_SILENT_JQ; def location: $RT_LOCATION_JQ;"'
             .data.repository.pullRequest.reviewThreads
             | [.nodes[]? | select(.isResolved == false and ((.comments.nodes[0].author.login // "") | test("coderabbit"; "i")))
                | "\((.path // "?") | gsub("[[:cntrl:]]"; "?")):\(.line // "?")"] as $open
             | [.nodes[]? | if followup then "\(location) (unanswered follow-up)"
-               elif .isResolved and .lastComments.totalCount == 1 and
-                    (.comments.nodes[0].author.login | . == "coderabbitai" or . == "coderabbitai[bot]")
-               then "\(location) (no reply)" else empty end] as $pending
+               elif .lastComments.totalCount > 0 and silent then "\(location) (no reply from a non-bot in recent comments)"
+               else empty end] as $pending
             | (if .pageInfo.hasNextPage == false then "done" elif .pageInfo.hasNextPage == true then "next \(.pageInfo.endCursor // "")" else "missing" end),
               (if ($open | length) > 0 then "\($open | length) unresolved CodeRabbit review thread(s) on PR #\($pr) [\($open | join(", "))]. Fix + RESOLVE each thread (operator rule 2026-07-12), or bypass with CR_MERGE_GATE_OK=1 in the launching shell if already adjudicated."
                else empty end),

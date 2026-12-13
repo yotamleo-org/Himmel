@@ -80,12 +80,14 @@ case "$1 $2" in
       # page-completeness BLOCK and mis-fail the allow cases).
       unresolved|cr-degraded-unresolved|cr-absent-unresolved) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
       other-author) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"someuser"}}]}}]}}}}}' ;;
-      followup|answered|silent|other-opener|paged-followup|paged-clean|paged-error|paged-stuck)
-        first=coderabbitai last='coderabbitai[bot]' count=3
+      followup|answered|silent|bot-only|bot-after-dev|other-opener|paged-followup|paged-clean|paged-error|paged-stuck)
         case "$GH_STUB_MODE" in
-          silent) count=1 ;;
-          answered|paged-clean) last=dev; count=2 ;;
-          other-opener) first=dev ;;
+          silent) authors=coderabbitai ;;
+          bot-only) authors=coderabbitai,some-app ;;
+          bot-after-dev) authors=coderabbitai,dev,some-app ;;
+          answered|paged-clean) authors=coderabbitai,dev ;;
+          other-opener) authors=dev,coderabbitai ;;
+          *) authors='coderabbitai,dev,coderabbitai[bot]' ;;
         esac
         case "$GH_STUB_MODE $*" in
           paged-error*'endCursor=next'*) exit 1 ;;
@@ -96,11 +98,12 @@ case "$1 $2" in
               nodes:[range(6) | {isResolved:true,comments:{nodes:[{author:{login:"dev"}}]}}]}}}}}'
             exit 0 ;;
         esac
-        jq -nc --arg first "$first" --arg last "$last" --argjson count "$count" '
-          {data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},
+        jq -nc --arg authors "$authors" '
+          ($authors | split(",") | map({author:{login:., __typename:(if . == "dev" then "User" else "Bot" end)}})) as $comments
+          | {data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},
             nodes:[{id:"PRRT_7",path:"src/a.sh",line:17,isResolved:true,
-            comments:{nodes:[{author:{login:$first}}]},
-            lastComments:{totalCount:$count,nodes:[{author:{login:$last}}]}}]}}}}}' ;;
+            comments:{nodes:[$comments[0]]},
+            lastComments:{totalCount:($comments|length),nodes:$comments}}]}}}}}' ;;
       paged) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":true},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
       *) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
     esac ;;
@@ -520,8 +523,10 @@ has "$TMP/err-RL1-comment-rate-limited-relaxed-go" 'coderabbit best-effort relax
 
 GH_STUB_MODE=followup t resolved-cr-followup 2
 has "$TMP/out-resolved-cr-followup" 'src/a.sh:17 thread PRRT_7 .*follow-up' "resolved follow-up names path, id and reason"
-has "$TMP/calls-resolved-cr-followup.log" 'lastComments:comments\(last:1\).*totalCount.*author' "merge reads the newest author and comment count"
+has "$TMP/calls-resolved-cr-followup.log" 'lastComments:comments\(last:5\).*totalCount.*author.*__typename' "merge reads the same reply window as CI"
 GH_STUB_MODE=answered t resolved-agent-last 0
+GH_STUB_MODE=bot-only t resolved-only-another-bot 2
+GH_STUB_MODE=bot-after-dev t resolved-another-bot-after-dev 0
 GH_STUB_MODE=other-opener t resolved-human-opener 0
 GH_STUB_MODE=silent t resolved-no-reply 2
 has "$TMP/out-resolved-no-reply" 'PRRT_7 .*no reply' "zero replies have a separate reason"
