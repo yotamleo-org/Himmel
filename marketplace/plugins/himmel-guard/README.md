@@ -12,10 +12,12 @@ before it runs.
 | `block-busy-loop` | sleepless busy loops and CPU load tools (`stress`, `taskset`, `numactl`) |
 | `block-token-shaped-web-query` | a web search or fetch that holds an access token |
 
-Inside a himmel checkout or an adopted repo with `himmel-ops@himmel` enabled,
-each guard stays quiet, because himmel already runs it there. Without
-`himmel-ops` enabled the guards keep running. A repo that wires a guard as a hook
-in its own `.claude/settings.json` also keeps that guard quiet, so it fires once.
+Inside a himmel checkout or an adopted repo with `himmel-ops@himmel` installed
+and enabled, a guard stays quiet where himmel already runs it: the docker and
+infrastructure guards only where the repo has its own `scripts/hooks/` copy.
+Without `himmel-ops` the guards keep running. A repo whose own
+`.claude/settings.json` wires a guard as a hook for that tool also keeps it quiet,
+so it fires once.
 
 The plugin runs with no himmel checkout. Registering the marketplace takes
 either one clone of the repo (`git clone https://github.com/yotamleo-org/Himmel`)

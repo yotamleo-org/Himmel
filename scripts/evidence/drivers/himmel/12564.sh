@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: guard alone denies five cases outside himmel; guard plus himmel-ops runs each once inside; template leaves it off
 # not-shown: a live Claude Code session, a marketplace install, and reconcile of an existing station
-# mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh:33
+# mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh:44
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -26,6 +26,9 @@ wired="bash \"\$CLAUDE_PROJECT_DIR/$hooks_rel/$name\""
 jq -n --arg c "$wired" '{enabledPlugins: {"himmel-ops@himmel": true}, hooks: {PreToolUse: [ {matcher: "Bash", hooks: [ {type: "command", command: $c} ]} ]}}' > "$like/.claude/settings.json" || fail "fixture settings"
 { git init -q "$like" && git init -q "$foreign"; } || fail "fixture repos"
 
+mkdir -p "$w/home/.claude/plugins" || fail "fixture registry"
+jq -n '{plugins: {"himmel-ops@himmel": [{}]}}' > "$w/home/.claude/plugins/installed_plugins.json" || fail "fixture registry"
+
 runs() {
     local project=$1 tool=$2 payload=$3 fence=$4 n=0 spec file root cmd rc
     shift 4
@@ -34,7 +37,7 @@ runs() {
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
             rc=0
-            printf '%s' "$payload" | (cd "$project" && env HOME="$w/home" HIMMEL_REPO="$like" \
+            printf '%s' "$payload" | (cd "$project" && env -u CLAUDE_CONFIG_DIR HOME="$w/home" HIMMEL_REPO="$like" \
                 CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$root" sh -c "$cmd") >/dev/null 2>&1 || rc=$?
             [ "$rc" = 2 ] && n=$((n + 1))
         done < <(jq -r --arg t "$tool" --arg f "$fence.sh" \

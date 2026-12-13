@@ -3,13 +3,18 @@
 set -u
 
 wired_by_project() {
-    jq -e --arg n "$1" '[.hooks // {} | .[]? | .[]? | .hooks[]?.command | strings | select(contains($n))] != []' \
+    local tool
+    tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
+    jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
+        | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
+        | .hooks[]?.command | strings | select(contains($n))] != []' \
         "$CLAUDE_PROJECT_DIR/.claude/settings.json" >/dev/null 2>&1
 }
 
-himmel_ops_enabled() {
-    local f files=()
-    for f in "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" \
+himmel_ops_active() {
+    local f files=() config="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+    jq -e '.plugins | has("himmel-ops@himmel")' "$config/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
+    for f in "$config/settings.json" \
         "$CLAUDE_PROJECT_DIR/.claude/settings.json" "$CLAUDE_PROJECT_DIR/.claude/settings.local.json"; do
         [ ! -f "$f" ] || files+=("$f")
     done
@@ -18,13 +23,19 @@ himmel_ops_enabled() {
         "${files[@]}" >/dev/null 2>&1
 }
 
+input=$(cat && printf x) || {
+    echo "translate-tool-call: could not read the hook payload; refusing the tool call" >&2
+    exit 2
+}
+input=${input%x}
+
 if [ "${1:-}" = --himmel-skip ]; then
     shift
     name=${1##*/}
     if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-        if wired_by_project "$name"; then exit 0; fi
+        if wired_by_project "$name" "$input"; then exit 0; fi
         scope=out
-        if himmel_ops_enabled; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
+        if himmel_ops_active; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
         case "$scope" in
             himmel | adopted)
                 case "$name" in
@@ -42,12 +53,6 @@ if [ -z "$guard" ]; then
     exit 2
 fi
 table="$(cd "$(dirname "$0")" && pwd)/lib/harness-tool-map.json"
-
-input=$(cat && printf x) || {
-    echo "translate-tool-call: could not read the hook payload; refusing the tool call" >&2
-    exit 2
-}
-input=${input%x}
 
 if ! command -v jq >/dev/null 2>&1; then
     echo "translate-tool-call: jq not found; refusing the tool call" >&2

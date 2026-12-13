@@ -44,6 +44,9 @@ cp -R "$REPO/scripts/hooks" "$REPO/scripts/lib" "$REPO/scripts/guardrails" "$lik
 jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{PreToolUse:[{matcher:"Bash|PowerShell",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}' > "$like/.claude/settings.json"
 { git init -q "$like" && git init -q "$foreign"; } || bad "fixture git init"
 
+registry="$tmp/profile-home/.claude/plugins/installed_plugins.json"
+mkdir -p "${registry%/*}" && jq -n '{plugins:{"himmel-ops@himmel":[{}]}}' > "$registry"
+
 runs() {
     local project=$1 tool=$2 payload=$3 fence=$4 n=0 spec file root cmd rc
     shift 4
@@ -52,7 +55,7 @@ runs() {
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
             rc=0
-            printf '%s' "$payload" | (cd "$project" && env -u HANDOVER_DIR -u HIMMEL_WORKER \
+            printf '%s' "$payload" | (cd "$project" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR \
                 HOME="$tmp/profile-home" HIMMEL_REPO="$like" CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$root" \
                 sh -c "$cmd") >/dev/null 2>&1 || rc=$?
             [ "$rc" = 2 ] && n=$((n + 1))
@@ -103,6 +106,13 @@ jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js
 for f in block-busy-loop block-token-shaped-web-query; do
     want 1 "$(runs "$adopted" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$guard_spec")" "adopted repo without himmel-ops enabled, hook name only in permissions: guard still runs $f"
 done
+
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+ps=$(payload_for block-docker-privesc | jq -c '.tool_name = "PowerShell"')
+want 1 "$(runs "$adopted" PowerShell "$ps" block-docker-privesc "$guard_spec")" "project hook for Bash only: guard still runs on PowerShell"
+mv "$registry" "$registry.off"
+want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops enabled but not installed: guard does not stand down"
+mv "$registry.off" "$registry"
 
 cp -R "$GUARD" "$tmp/mutant"
 sed 's/himmel | adopted)/no-such-scope)/' "$GUARD/hooks/translate-tool-call.sh" > "$tmp/mutant/hooks/translate-tool-call.sh"
