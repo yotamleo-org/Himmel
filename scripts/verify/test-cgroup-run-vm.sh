@@ -136,11 +136,16 @@ g_item4() {
     if [ -z "$(swapon --noheadings)" ]; then
         sudo -n bash -c '{ fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; } || { rm -f /swapfile; btrfs filesystem mkswapfile --size 2G /swapfile && swapon /swapfile; }' || { bad "item4 no swap on the clone"; return; }
     fi
-    g_chief 440M
-    local protected="$CHIEF_SWAP"
+    local try protected=-1
+    for try in 1 2 3; do
+        g_chief 440M
+        protected="$CHIEF_SWAP"
+        [ "$protected" -lt 0 ] || break
+        note "item4 attempt $try: the protected chief was gone before it was read"
+    done
     g_chief 0
     note "item4 chief swap: protected=$protected unprotected=$CHIEF_SWAP (bytes)"
-    if [ "$protected" -lt 20971520 ]; then ok "item4 the protected chief keeps its pages"; else bad "item4 protected chief swapped $protected"; fi
+    if [ "$protected" -ge 0 ] && [ "$protected" -lt 20971520 ]; then ok "item4 the protected chief keeps its pages"; else bad "item4 protected chief swapped $protected"; fi
     if [ "$CHIEF_SWAP" -gt "$protected" ] && [ "$CHIEF_SWAP" -gt 52428800 ]; then ok "item4 control: the unprotected chief swaps"; else bad "item4 control did not swap ($CHIEF_SWAP), the pressure is vacuous"; fi
 }
 
