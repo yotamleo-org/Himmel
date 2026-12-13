@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -103,8 +103,18 @@ function checkPrivate(path, isDir) {
 function writeDurable(path, text) {
   const tmp = `${path}.${process.pid}.tmp`;
   const fd = openSync(tmp, 'wx', 0o600);
-  try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(tmp, path);
+  try {
+    try {
+      const buf = Buffer.from(text);
+      for (let off = 0; off < buf.length;) {
+        const n = writeSync(fd, buf, off);
+        if (!(n > 0)) throw new Error('short write');
+        off += n;
+      }
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    renameSync(tmp, path);
+  } catch (e) { rmSync(tmp, { force: true }); throw e; }
   const dfd = openSync(dirname(path), 'r');
   try { fsyncSync(dfd); } finally { closeSync(dfd); }
 }
@@ -112,14 +122,16 @@ function writeDurable(path, text) {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isAmount = (v) => Number.isSafeInteger(v) && v >= 0;
 
+const commitRecord = (seq, text) => `${seq} ${createHash('sha256').update(text).digest('hex')}\n`;
+
 function load(dir, now) {
   checkPrivate(dir, true);
   const file = join(dir, 'ledger.json');
   const mark = join(dir, 'initialized');
   checkPrivate(file, false);
   checkPrivate(mark, false);
-  let l;
-  try { l = JSON.parse(readFileSync(file, 'utf8')); } catch { refuse('accounting is corrupt'); }
+  let l, text;
+  try { text = readFileSync(file, 'utf8'); l = JSON.parse(text); } catch { refuse('accounting is corrupt'); }
   if (!isObject(l) || l.version !== 1 || !isAmount(l.seq) || !isAmount(l.updated_at) || typeof l.discrepancy !== 'boolean' || !isObject(l.runs)) refuse('accounting is corrupt');
   for (const run of Object.values(l.runs)) {
     if (!isObject(run) || typeof run.head !== 'string' || !isAmount(run.at) || !(run.closed_at === null || isAmount(run.closed_at)) || !isObject(run.lines)) refuse('accounting is corrupt');
@@ -130,7 +142,18 @@ function load(dir, now) {
       }
     }
   }
-  if (readFileSync(mark, 'utf8') !== `${l.seq}\n`) refuse('accounting is stale: the ledger and its sequence mark disagree');
+  const marked = readFileSync(mark, 'utf8');
+  if (marked !== `${l.seq}\n`) {
+    const pending = join(dir, 'commit.pending');
+    let interrupted = false;
+    if (marked === `${l.seq - 1}\n` && existsSync(pending)) {
+      checkPrivate(pending, false);
+      interrupted = readFileSync(pending, 'utf8') === commitRecord(l.seq, text);
+    }
+    if (!interrupted) refuse('accounting is stale: the ledger and its sequence mark disagree');
+    writeDurable(mark, `${l.seq}\n`);
+    rmSync(pending, { force: true });
+  }
   if (l.updated_at > now + 60_000) refuse('accounting is stale: it was written after the current time');
   return l;
 }
@@ -138,8 +161,12 @@ function load(dir, now) {
 function save(dir, l, now) {
   l.seq += 1;
   l.updated_at = now;
-  writeDurable(join(dir, 'ledger.json'), `${JSON.stringify(l)}\n`);
+  const text = `${JSON.stringify(l)}\n`;
+  const pending = join(dir, 'commit.pending');
+  writeDurable(pending, commitRecord(l.seq, text));
+  writeDurable(join(dir, 'ledger.json'), text);
   writeDurable(join(dir, 'initialized'), `${l.seq}\n`);
+  rmSync(pending, { force: true });
 }
 
 function exclusive(dir, fn) {
@@ -389,6 +416,7 @@ export function createRelay({ probe, key, capability, job, upstream, signal }) {
       let body;
       try { body = JSON.parse(raw.toString('utf8')); } catch { refuse('request is not JSON'); }
       checkRequest(body, probe);
+      body.thinking ??= { type: 'disabled' };
       if (probe.provider === 'openrouter') body.provider = { order: ['Anthropic'], allow_fallbacks: false };
       payload = Buffer.from(JSON.stringify(body));
       id = limits.sends > 1 ? `${job}.s${state.results.length + 1}` : job;
@@ -582,7 +610,7 @@ async function main(argv) {
     const l = exclusive(dir, () => load(dir, now));
     result = { discrepancy: l.discrepancy, rolling_micro: rollingMicro(l, now), runs: l.runs };
   } else refuse(USAGE);
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  await new Promise((done) => process.stdout.write(`${JSON.stringify(result)}\n`, done));
   return 0;
 }
 

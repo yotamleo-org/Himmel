@@ -120,6 +120,7 @@ sweep_scrub_stubs() {
 }
 # shellcheck disable=SC2329  # invoked by EXIT
 api_runtime_exit() {
+  [ "${BASHPID:-$$}" = "$$" ] || return 0
   sweep_scrub_stubs
   [ -z "$SCRATCH_CWD" ] || rm -rf -- "$SCRATCH_CWD"
   rm -f "$OUT" "$FB_OUT" "$PROMPT_FILE" ${OUT:+"$OUT.timeout"}
@@ -370,7 +371,7 @@ fail_over() {
 refuse() { echo "claude-api: refused: $*" >&2; fail_over 2 refused "$*"; exit 2; }
 refuse_policy() { echo "claude-api: refused: $*" >&2; fail_over 2 refused-policy "$*"; exit 2; }
 
-PRINT=0 MODE="" MODEL="" BUDGET="" FORMAT="" PARSE_ERR="" HAS_PROMPT=0
+PRINT=0 MODE="" MODEL="" BUDGET="" FORMAT="" PARSE_ERR="" HAS_PROMPT=0 HAS_EFFORT=0 HAS_APPEND_SYS_FILE=0
 ARGS=()
 ORIG_ARGS=("$@")
 while [ "$#" -gt 0 ] && [ -z "$PARSE_ERR" ]; do
@@ -397,11 +398,11 @@ while [ "$#" -gt 0 ] && [ -z "$PARSE_ERR" ]; do
     --max-budget-usd) BUDGET="$val" ;;
     --output-format) FORMAT="$val" ;;
     --effort) case "$val" in ""|-*|*[!A-Za-z0-9._-]*) PARSE_ERR="--effort needs a value of [A-Za-z0-9._-] not starting with a dash"; continue ;; esac
-              ARGS+=(--effort "$val") ;;
+              ARGS+=(--effort "$val"); HAS_EFFORT=1 ;;
     --append-system-prompt-file)
               { [[ "$val" != -* ]] && [ -f "$val" ] && [ -r "$val" ]; } || { PARSE_ERR="--append-system-prompt-file needs a readable regular file not starting with a dash"; continue; }
               [[ "$val" == /* ]] || val="$PWD/$val"
-              ARGS+=(--append-system-prompt-file "$val") ;;
+              ARGS+=(--append-system-prompt-file "$val"); HAS_APPEND_SYS_FILE=1 ;;
   esac
 done
 if [ -z "$PARSE_ERR" ]; then
@@ -551,7 +552,7 @@ if [ "$PROBE" = 1 ]; then
   { [ "$HIMMEL_API_ACCOUNT" != auto ] && [ "$CHAIN_ON" = 0 ] && [ "${HIMMEL_API_FALLBACK:-off}" = off ]; } ||
     refuse "a probe names one account: no auto, chain or fallback"
   [ -z "${HIMMEL_API_TOOLS:-}" ] || refuse "a probe is tool-free"
-  case " ${ARGS[*]} " in *" --effort "*|*" --append-system-prompt-file "*) refuse "a probe takes no --effort or --append-system-prompt-file" ;; esac
+  [ "$HAS_EFFORT$HAS_APPEND_SYS_FILE" = 00 ] || refuse "a probe takes no --effort or --append-system-prompt-file"
   case "$MODEL" in haiku|claude-haiku-5-5) ;; *) refuse "a probe runs haiku only" ;; esac
   [ "$FORMAT" = json ] || refuse "a probe needs --output-format json"
   awk -v b="$BUDGET" 'BEGIN { exit !(b ~ /^[0-9]+([.][0-9]+)?$/ && b + 0 > 0 && b + 0 <= 0.02) }' ||

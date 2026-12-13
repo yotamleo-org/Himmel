@@ -9,7 +9,7 @@ cat >"$WORK/budget.test.mjs" <<'EOF'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -54,6 +54,40 @@ test('accounting that is missing, corrupt, linked, loose or rolled back is refus
   const future = reserved();
   refused(() => B.close(future, { run: 'run-1' }, NOW - 3_600_000), /stale/);
   refused(() => B.init(future, NOW), /already exists/);
+});
+
+test('a commit interrupted between the ledger and its sequence mark is completed; rollback is still refused', () => {
+  const interrupted = () => {
+    const d = reserved();
+    const before = readFileSync(join(d, 'ledger.json'));
+    const block = join(d, `initialized.${process.pid}.tmp`);
+    mkdirSync(block);
+    assert.throws(() => claim(d, 'anthropic', 100), /EEXIST/);
+    rmdirSync(block);
+    return { d, before };
+  };
+  const cli = (d) => spawnSync(process.execPath, [SUT, 'status'], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, HIMMEL_PROBE_BUDGET_DIR: d, HIMMEL_PROBE_NOW: String(NOW) } });
+
+  const { d } = interrupted();
+  const status = cli(d);
+  assert.equal(status.status, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).runs['run-1'].lines.anthropic.claims['job-1'].status, 'sent');
+  assert.equal(readFileSync(join(d, 'initialized'), 'utf8'), `${ledger(d).seq}\n`);
+  assert.equal(existsSync(join(d, 'commit.pending')), false);
+
+  const closing = interrupted().d;
+  B.close(closing, { run: 'run-1' }, NOW);
+  assert.equal(ledger(closing).runs['run-1'].lines.anthropic.claims['job-1'].status, 'unknown');
+
+  const rolled = interrupted();
+  writeFileSync(join(rolled.d, 'ledger.json'), rolled.before);
+  writeFileSync(join(rolled.d, 'initialized'), `${JSON.parse(rolled.before).seq + 1}\n`);
+  refused(() => B.close(rolled.d, { run: 'run-1' }, NOW), /stale/);
+
+  const edited = interrupted().d;
+  writeFileSync(join(edited, 'ledger.json'), `${JSON.stringify({ ...ledger(edited), runs: {} })}\n`);
+  refused(() => B.close(edited, { run: 'run-1' }, NOW), /stale/);
 });
 
 const sent = () => {
@@ -239,6 +273,7 @@ test('relay: one verified send is claimed, forwarded with the key, settled and r
   assert.equal(res.status, 200, res.text);
   assert.equal(r.up.hits[0].headers['x-api-key'], KEY);
   assert.equal(r.up.hits[0].headers['anthropic-beta'], 'effort-2025-11-24');
+  assert.deepEqual(r.up.hits[0].body.thinking, { type: 'disabled' });
   assert.equal(r.claims()['job-1'].status, 'settled');
   assert.equal(r.claims()['job-1'].actual, 11);
   const receipt = JSON.parse(readFileSync(join(r.dir, 'receipts.jsonl'), 'utf8'));
@@ -248,6 +283,11 @@ test('relay: one verified send is claimed, forwarded with the key, settled and r
   const second = await send(r.port, message());
   assert.equal(second.status, 400);
   assert.equal(r.up.hits.length, 1);
+}));
+
+test('relay: an explicit disabled thinking field is forwarded as sent', () => withRelay(ok, async (r) => {
+  assert.equal((await send(r.port, message({ thinking: { type: 'disabled' } }))).status, 200);
+  assert.deepEqual(r.up.hits[0].body.thinking, { type: 'disabled' });
 }));
 
 test('relay: refused before forwarding, nothing claimed', () => withRelay(ok, async (r) => {
@@ -325,7 +365,8 @@ const realClaude = netns && spawnSync('claude', ['--version']).status === 0;
 
 const STUB = `#!/usr/bin/env node
 const fs = require('node:fs');
-fs.readFileSync(0);
+const prompt = fs.readFileSync(0, 'utf8');
+if (prompt !== 'Reply with exactly ok') { console.error('stub: unexpected prompt ' + JSON.stringify(prompt)); process.exit(9); }
 fs.writeFileSync(SEEN, JSON.stringify({ key: process.env.ANTHROPIC_API_KEY, base: process.env.ANTHROPIC_BASE_URL, args: process.argv.slice(2), names: Object.keys(process.env) }));
 (async () => {
   let direct = 'reached';

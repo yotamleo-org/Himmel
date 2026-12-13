@@ -201,6 +201,7 @@ async function main() {
     body.instructions = instructions;
   }
   if (o.effort) body.reasoning = { effort: gpt62 && o.effort === 'none' ? 'low' : o.effort };
+  if (probe) body.service_tier = 'default';
 
   const payload = JSON.stringify(body);
   if (probe) {
@@ -279,7 +280,7 @@ async function main() {
     const sameModel = data.model === o.model || String(data.model).startsWith(`${o.model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(String(data.model).slice(o.model.length + 1));
     const fault = !sameModel ? 'wrong model' : typeof data.id !== 'string' || !data.id ? 'no response id'
       : data.status !== 'completed' ? 'incomplete' : u.input_tokens < 1 || u.output_tokens < 1 ? 'missing usage'
-        : u.output_tokens > LINES.openai.maxOutput ? 'output over the cap' : '';
+        : u.output_tokens > LINES.openai.maxOutput ? 'output over the cap' : data.service_tier !== 'default' ? 'non-standard service tier' : '';
     if (fault) {
       unknown(fault, status);
       process.stderr.write(`openai-api: probe refused the response (${fault}); the reservation is retained\n`);
@@ -289,7 +290,7 @@ async function main() {
   const settled = creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv);
   warnSettle(settled);
   if (probe) {
-    const recorded = probe.settle(jobId, settled.verdict === 'PROCEED' && settled.reason !== 'reservation-overrun' ? Number(costMicro) : null,
+    const recorded = probe.settle(jobId, settled.verdict === 'PROCEED' || settled.reason === 'reservation-overrun' ? Number(costMicro) : null,
       { http_status: status, response_id: data.id, request_id: data.id, returned_model: data.model, input_tokens: u.input_tokens, output_tokens: u.output_tokens });
     if (!recorded || settled.verdict !== 'PROCEED' || settled.reason === 'reservation-overrun') {
       process.stderr.write('openai-api: probe settlement failed; the result is refused\n');

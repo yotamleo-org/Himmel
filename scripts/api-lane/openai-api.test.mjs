@@ -34,8 +34,8 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       requests.push({ url: req.url, headers: req.headers, body: JSON.parse(raw) });
-      const [status, payload] = responder ? responder(requests.at(-1)) : [200, completed()];
-      res.writeHead(status, { 'Content-Type': 'application/json' });
+      const [status, payload, headers] = responder ? responder(requests.at(-1)) : [200, completed()];
+      res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
       res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
     });
   });
@@ -457,7 +457,7 @@ function probeEnv(f) {
 }
 const probeArgs = (usd = '0.0025') => ['-p', 'reply NONCE', '--model', PROBE_MODEL, '--max-budget-usd', usd, '--output-format', 'json'];
 const probeClaim = (f) => Object.values(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).runs['run-1'].lines.openai.claims)[0];
-const good = (over = {}) => ({ ...completed('NONCE', { input_tokens: 20, output_tokens: 5 }), model: PROBE_MODEL, ...over });
+const good = (over = {}) => ({ ...completed('NONCE', { input_tokens: 20, output_tokens: 5 }), model: PROBE_MODEL, service_tier: 'default', ...over });
 
 test('probe: 64-token body cap, job id, returned model and a settled claim; the run cannot be replayed', () => withFixture({
   responder: () => [200, good({ model: `${PROBE_MODEL}-2026-03-17` })],
@@ -466,6 +466,7 @@ test('probe: 64-token body cap, job id, returned model and a settled claim; the 
   const r = await f.run(probeArgs(), { extraEnv: env });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests[0].body.max_output_tokens, 64);
+  assert.equal(f.requests[0].body.service_tier, 'default');
   assert.match(JSON.parse(r.stdout).job_id, /^openai-/);
   assert.match(r.stderr, /llm-health-receipt: .*"status":"settled"/);
   assert.equal(probeClaim(f).status, 'settled');
@@ -482,13 +483,14 @@ for (const [name, reply, code] of [
   ['429 rate limit', [429, { error: { code: 'rate_limit_exceeded', message: 'slow' } }], 1],
   ['credit exhaustion', [429, { error: { code: 'insufficient_quota', message: 'empty' } }], 6],
   ['5xx', [503, 'busy'], 1],
-  ['redirect', [307, ''], 1],
   ['malformed success', [200, 'not json'], 1],
   ['missing usage', [200, good({ usage: null })], 1],
   ['wrong model', [200, good({ model: 'gpt-5.4-mini' })], 1],
   ['no response id', [200, good({ id: undefined })], 1],
   ['incomplete', [200, good({ status: 'incomplete' })], 1],
   ['output over the cap', [200, good({ usage: { input_tokens: 20, output_tokens: 65 } })], 1],
+  ['another service tier', [200, good({ service_tier: 'priority' })], 1],
+  ['no service tier', [200, good({ service_tier: undefined })], 1],
 ]) {
   test(`probe: ${name} exits ${code}, prints no result and retains both reservations`, () => withFixture({ responder: () => reply }, async (f) => {
     const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
@@ -501,14 +503,38 @@ for (const [name, reply, code] of [
   }));
 }
 
+test('probe: a redirect is not followed and retains both reservations', () => withFixture({
+  responder: (req) => (req.url === '/v1/second' ? [200, good()] : [307, '', { Location: `http://${req.headers.host}/v1/second` }]),
+}, async (f) => {
+  const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(f.requests.map((q) => q.url), ['/v1/responses']);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+  assert.equal(probeClaim(f).status, 'unknown');
+}));
+
+test('probe: a reservation overrun records the verified cost, flags the discrepancy and refuses the result', () => withFixture({
+  responder: () => [200, good({ usage: { input_tokens: 100000, output_tokens: 5 } })],
+}, async (f) => {
+  const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /reservation-overrun/);
+  assert.equal(probeClaim(f).status, 'settled');
+  assert.ok(probeClaim(f).actual > 2500, `actual ${probeClaim(f).actual}`);
+  assert.equal(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).discrepancy, true);
+}));
+
 test('probe: over budget, no reserved run or a real-looking key over the seam sends nothing', () => withFixture({}, async (f) => {
   const env = probeEnv(f);
   for (const [usd, extra] of [['0.0026', env], ['0.0025', { ...env, HIMMEL_PROBE_RUN: 'other' }], ['0.0025', { ...env, HIMMEL_PROBE_HEAD: 'b'.repeat(40) }]]) {
     const r = await f.run(probeArgs(usd), { extraEnv: extra });
     assert.equal(r.code, 2, r.stderr);
   }
-  const big = await f.run(['-p', 'x'.repeat(20000), '--model', PROBE_MODEL, '--max-budget-usd', '0.0025', '--output-format', 'json'], { extraEnv: env });
+  const big = await f.run(['-p', 'x'.repeat(7000), '--model', PROBE_MODEL, '--max-budget-usd', '0.0025', '--output-format', 'json'], { extraEnv: env });
   assert.equal(big.code, 2, big.stderr);
+  assert.match(big.stderr, /over budget/);
   writeFileSync(join(f.dir, 'key-A.env'), 'OPENAI_API_KEY=sk-proj-looks-real-000000000000\n');
   const real = await f.run(probeArgs(), { extraEnv: env });
   assert.equal(real.code, 2);
