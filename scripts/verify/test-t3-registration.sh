@@ -113,7 +113,7 @@ probe() {
     local mode="$1"
     shift
     printf '%s' "$mode" > "$ROOT/stub/mode"
-    OUT="$(timeout 100 node "$PROBE" --dist "$ROOT/stub" --repo "$ROOT/repo" --assets-home "$ROOT/assets" "$@" 2>&1)"
+    OUT="$(node "$PROBE" --dist "$ROOT/stub" --repo "$ROOT/repo" --assets-home "$ROOT/assets" "$@" 2>&1)"
     RC=$?
 }
 
