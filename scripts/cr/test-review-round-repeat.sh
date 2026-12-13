@@ -1,0 +1,474 @@
+#!/usr/bin/env bash
+# Promise: a file or known class flagged crit/imp at 3 reviewed heads stops every later panel round and takes a per-head repeat-ruling, and promote never records a Suggestion alone as fixed.
+# selector: names review-round.sh clear-review-marker.sh ledger-append.sh ledger-amend-auth.js known-findings.json write-verdict.sh
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/fixture-tempdir.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/fixture-tempdir.sh"
+tmp="$(fixture_mktemp_dir)" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/himmel-tmp.sh"
+jscratch="$(himmel_judge_scratch_root)" || exit 1
+mkdir -p "$jscratch" && chmod 700 "$jscratch" || exit 1
+jev="$(mktemp -d "$jscratch/review-round-repeat.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp" "$jev"' EXIT
+fails=0
+pass() { printf 'ok - %s\n' "$1"; }
+fail() { printf 'FAIL - %s\n' "$1" >&2; fails=$((fails + 1)); }
+assert_eq() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (got '$1', want '$2')"; fi; }
+assert_has() { case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (missing '$2'; got: $1)" ;; esac; }
+assert_lacks() { case "$1" in *"$2"*) fail "$3 (unexpected '$2'; got: $1)" ;; *) pass "$3" ;; esac; }
+
+export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
+unset FB_DELETE FB_SETNUM CLAUDECODE GH_TOKEN GITHUB_TOKEN CREDENTIALS_DIRECTORY HIMMEL_REPO CR_LEDGER ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL
+export HIMMEL_SECRETS_KEYRING=off MERGE_BLOCK_ALERT_CMD=true
+
+fx="$tmp/fx"
+mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib" "$fx/scripts/lint" "$fx/scripts/handover/chief-kit"
+find "$HERE" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/cr/" \;
+find "$HERE/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/lib/" \;
+cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
+cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$fx/scripts/lint/"
+cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/check-ci.sh"
+git -C "$fx" -c init.defaultBranch=main init -q
+RR="$fx/scripts/cr/review-round.sh"
+LA="$fx/scripts/cr/ledger-append.sh"
+CLEAR="$fx/scripts/cr/clear-review-marker.sh"
+
+mkdir -p "$tmp/hroot" "$tmp/home/.config/himmel"
+printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$tmp/home/.config/himmel/go-hmac.key"
+export HOME="$tmp/home" HANDOVER_DIR="$tmp/hroot" USER_SLUG=tuser
+
+sb="$tmp/stub-bin"
+mkdir -p "$sb"
+cat > "$sb/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = api ]; then
+    case "${2:-}" in
+        'repos/{owner}/{repo}') printf 'main\n'; exit 0 ;;
+        'repos/{owner}/{repo}/compare/'*) printf 'ahead\n'; exit 0 ;;
+        --paginate) exit 0 ;;
+    esac
+fi
+if [ "${1:-}" = pr ] && [ "${2:-}" = list ] && [ "${3:-}" = --head ]; then
+    for arg in "$@"; do
+        case "$arg" in
+            number) printf '1\n'; exit 0 ;;
+            number,headRefOid) printf '1 %s\n' "$(git rev-parse HEAD)"; exit 0 ;;
+        esac
+    done
+    exit 0
+fi
+printf 'unexpected gh invocation: %s\n' "$*" >&2
+exit 1
+STUB
+chmod +x "$sb/gh"
+export PATH="$sb:$PATH"
+
+repo="$tmp/repo"
+mkdir -p "$repo"
+(
+    fixture_enter_git_init_dir "$repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test
+    git config user.name tester
+    git config commit.gpgsign false
+    printf 'base\n' > README
+    git add README
+    git commit -q -m base
+    git init -q --bare "$tmp/origin.git"
+    git remote add origin "$tmp/origin.git"
+    git push -q origin main
+) || { printf 'FAIL - fixture setup\n' >&2; exit 1; }
+base="$(git -C "$repo" rev-parse HEAD)"
+git_dir="$repo/.git"
+ledger="$git_dir/cr-critic-scores.jsonl"
+rdir="$git_dir/cr-review-rounds"
+: > "$ledger"
+mkdir -p "$rdir"
+cd "$repo" || exit 1
+
+la() { CR_LEDGER="$ledger" bash "$LA" "$@" >/dev/null 2>"$tmp/la.err" || { fail "fixture ledger-append $1 ($(cat "$tmp/la.err"))"; return 1; }; }
+avail() { la avail --branch "$gb" --head "$1" --model codex --status ok; }
+flag() { la finding --branch "$gb" --head "$1" --model "${5:-codex}" --id "$2" --severity "${3:-imp}" --file "${4:-lib/a.sh}" --line 1; }
+amend() { local h="$1" id="$2"; shift 2; la amend --branch "$gb" --head "$h" --id "$id" "$@" --reason "fixture"; }
+commit() {
+    mkdir -p "$(dirname "$1")"
+    printf '%s %s\n' "$gb" "$2" >> "$1"
+    { git add "$1" && git commit -q -m "$gb $2"; } || { fail "$gb: fixture commit $2"; return 1; }
+    h="$(git rev-parse HEAD)"
+}
+mkbranch() {
+    gb="feat/$1"
+    git checkout -q -b "$gb" "$base" || { fail "$1: fixture branch"; return 1; }
+    commit lib/a.sh one; h1="$h"
+    commit lib/a.sh two; h2="$h"
+    commit lib/a.sh three; h3="$h"
+    commit lib/a.sh four; h4="$h"
+    avail "$h1"; avail "$h2"; avail "$h3"
+    mkdir -p "$rdir/feat"
+}
+state() { printf '%s\n' "$1" > "$rdir/$gb.round"; printf '%s\n' "$2" > "$rdir/$gb.head"; }
+sread() { if [ -f "$rdir/$gb.$1" ]; then cat "$rdir/$gb.$1"; else printf absent; fi; }
+flag3() { flag "$h1" c-1; flag "$h2" c-2; flag "$h3" c-3; }
+rr() { out="$(bash "$RR" "$@" 2>"$tmp/rr.err")"; rc=$?; err="$(cat "$tmp/rr.err")"; }
+start() { rr start --branch "$gb" --head "$1" "${@:2}"; }
+jgo() { rr judge-go --branch "$gb" --head "$1"; }
+record() {
+    local ev="$jev/$1.md"
+    printf 'ruling %s\n' "$1" > "$ev"
+    [ -z "${4:-}" ] || printf '%s\n' "$4" >> "$ev"
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess \
+        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" \
+        >/dev/null 2>"$tmp/wv.err" || fail "judge writes $1 $2 ($(cat "$tmp/wv.err"))"
+}
+judge_rows() { grep -c "\"kind\":\"judge-go\".*\"branch\":\"$gb\"" "$ledger"; }
+stop_rows() { grep -c "\"kind\":\"loop-stop\".*\"branch\":\"$gb\"" "$ledger"; }
+
+mkbranch rs1
+flag3
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 10 "RS1 three imp rows on a file at three reviewed heads exit 10"
+assert_has "$err" "REPEAT-STOP - file:lib/a.sh was flagged at 3 reviewed heads" "RS1 names the file key"
+assert_has "$err" "Escalate to a judge: simplify, cut or defer." "RS1 names the judge escalation"
+assert_eq "$(sread round)|$(sread head)" "2|$h3" "RS1 writes no round state"
+assert_eq "$(stop_rows)" 1 "RS1 writes one loop-stop row"
+start "$h4"
+assert_eq "$rc" 10 "RS2 a rerun exits 10"
+start "$h4" --full
+assert_eq "$rc" 10 "RS2 --full exits 10"
+start "$h3"
+assert_eq "$rc" 10 "RS2 a same-head rerun exits 10"
+commit tests/test-a.sh t
+start "$h"
+assert_eq "$rc" 10 "RS2 a tests-only increment exits 10"
+
+mkbranch rs3
+flag "$h1" c-1; flag "$h2" c-2; flag "$h3" cr-3 imp lib/a.sh coderabbit
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 10 "RS3 a coderabbit row at a reviewed head is the third flag"
+mkbranch rs3b
+flag "$h1" c-1; flag "$h2" c-2; flag "$h4" cr-4 imp lib/a.sh coderabbit
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 0 "RS3 a coderabbit row at an unreviewed push does not count (err: $err)"
+
+mkbranch rscarry
+flag3
+git checkout -q -b base-carry "$base"
+printf 'main moved\n' > main-only.txt
+git add main-only.txt && git commit -q -m "base moves"
+git checkout -q "$gb"
+git reset -q --hard "$h3"
+git merge -q --no-edit base-carry >/dev/null 2>&1 || fail "carried fixture merge"
+state 2 "$h3"
+start "$(git rev-parse HEAD)" --base-sha "$(git rev-parse base-carry)"
+assert_eq "$rc:$out" "0:2 carried $h3" "a carried merge on a repeat-stopped branch still exits 0 (err: $err)"
+
+mkbranch rs4
+flag3
+state 2 "$h3"
+record rs4a GO "$h4"
+jgo "$h4"
+assert_eq "$rc" 8 "RS4 a signed GO with no repeat-ruling line exits 8"
+assert_has "$err" "repeat-ruling: (simplify|cut|defer) <why>" "RS4 names the missing line"
+assert_eq "$(judge_rows)" 0 "RS4 the refusal writes no judge-go row"
+rs4_file="$(find "$tmp/hroot" -path '*/verdicts/rs4a/*.md' | head -n 1)"
+printf 'repeat-ruling: cut hand-added\n' >> "$rs4_file"
+jgo "$h4"
+assert_eq "$rc" 8 "RS4 a hand-edited record is refused"
+record rs4b GO "$h4" "repeat-ruling: cut drop the retry layer"
+jgo "$h4"
+assert_eq "$rc" 0 "RS4 a signed GO with the line is admitted below the cap (err: $err)"
+assert_has "$out" "rs4b/" "RS4 the ruled record is the one taken"
+assert_eq "$(judge_rows)" 1 "RS4 writes one judge-go row"
+rr judge-go --cross-family --pr 1 --branch "$gb" --head "$h4" --verdict "$tmp/no-such-verdict.md"
+assert_eq "$rc" 8 "RS5 judge-go --cross-family still refuses a missing verdict"
+assert_has "$err" "is missing, unreadable or a symlink - cross-family judge-go refused" "RS5 keeps its own text"
+assert_lacks "$(cat "$ledger")" '"cross_family":true' "RS5 the repeat path writes no cross_family row"
+commit lib/a.sh cifix; h5="$h"
+start "$h5"
+assert_eq "$rc" 10 "RS8 a CI fix after the lift exits 10 again"
+jgo "$h5"
+assert_eq "$rc" 8 "RS8 the H4 GO does not cover H5"
+record rs8 GO "$h5" "repeat-ruling: defer the rest is follow-up work"
+jgo "$h5"
+assert_eq "$rc" 0 "RS8 H5 takes its own ruling (err: $err)"
+
+mkbranch rs6
+flag "$h1" c-1 imp lib/x.sh; flag "$h2" c-2 imp lib/y.sh; flag "$h3" c-3 imp lib/z.sh
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 0 "RS6 three files flagged once each do not stop (err: $err)"
+
+mkbranch rs7
+flag "$h1" c-1 sug; flag "$h2" c-2 sug; flag "$h3" c-3 sug
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 0 "RS7 Suggestion rows at three heads do not stop (err: $err)"
+mkbranch rs7p
+flag3
+amend "$h1" c-1 --set pre_existing=true
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 0 "RS7 a signed pre_existing row does not count (err: $err)"
+
+mkbranch rsspace
+flag "$h1" c-1 imp "docs/User Guide.md"; flag "$h2" c-2 imp "docs/User Guide.md"; flag "$h3" c-3 imp "docs/User Guide.md"
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 10 "RS14 a path with a space stops"
+assert_has "$err" "file:docs/User Guide.md was flagged at 3 reviewed heads" "RS14 names the whole path and the head count (err: $err)"
+assert_has "$(grep "\"branch\":\"$gb\"" "$ledger" | grep '"kind":"loop-stop"')" '"key":"file:docs/User Guide.md"' "RS14 records the whole path as the key"
+
+mkbranch rsbare
+flag3
+printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","target_head":"%s","finding_id":"c-1","artifact":"diff","perspective":"off","set":{"pre_existing":true},"reason":"legacy branchless amend"}\n' "$h1" >> "$ledger"
+state 2 "$h3"
+mkdir -p "$tmp/nokey-home"
+HOME="$tmp/nokey-home" start "$h4"
+assert_eq "$rc" 0 "RS15 a legacy branchless pre_existing amend counts out its row (err: $err)"
+export HOME="$tmp/home"
+
+classed() {
+    mkbranch "$1"
+    flag "$h1" c-1 imp lib/x.sh; flag "$h2" c-2 imp lib/y.sh; flag "$h3" c-3 imp lib/z.sh
+    amend "$h1" c-1 --set "class=$2"; amend "$h2" c-2 --set "class=$2"; amend "$h3" c-3 --set "class=$2"
+    state 2 "$h3"
+    start "$h4"
+}
+classed rs9u unattributed
+assert_eq "$rc" 0 "RS9 class=unattributed does not stop (err: $err)"
+classed rs9n new:x
+assert_eq "$rc" 0 "RS9 a new: class does not stop (err: $err)"
+classed rs9a no-such-class
+assert_eq "$rc" 0 "RS9 an id absent from known-findings.json does not stop (err: $err)"
+classed rs9k errexit-false-positive
+assert_eq "$rc" 10 "RS9 a known class on three files at three heads stops"
+assert_has "$err" "class:errexit-false-positive" "RS9 names the class key"
+
+mkbranch rs11
+flag3
+state 3 "$h3"
+record rs11a GO "$h4"
+jgo "$h4"
+assert_eq "$rc" 8 "RS11 past the cap a plain GO is refused on a repeat-stopped branch"
+record rs11b GO "$h4" "repeat-ruling: simplify fold the two paths"
+jgo "$h4"
+assert_eq "$rc" 0 "RS11 with the line it is admitted (err: $err)"
+mkbranch rs11low
+flag3
+state 1 "$h3"
+record rs11c GO "$h4"
+jgo "$h4"
+assert_eq "$rc" 8 "RS11 below the cap the missing line exits 8, not 1"
+
+mkbranch rs12
+la loop-stop --branch "$gb" --head "$h3" --stop repeat --key file:lib/a.sh --heads "$h1,$h2,$h3"
+state 1 "$h3"
+record rs12 GO "$h4" "repeat-ruling: cut nothing to cut"
+jgo "$h4"
+assert_eq "$rc" 1 "RS12 a raw loop-stop row admits no below-cap judge-go"
+assert_has "$err" "has run 1 of 3 full rounds" "RS12 keeps the below-cap text"
+start "$h4"
+assert_eq "$rc" 0 "RS12 a raw loop-stop row changes no start outcome (err: $err)"
+
+marker() {
+    mkdir -p "$git_dir/cr-pending/feat"
+    printf '2026-07-16T10:00:00+02:00 | %s | full | origin | refs/heads/%s | %s | %s\n' \
+        "$(git rev-parse HEAD)" "$gb" "$tmp/origin.git" "$base" > "$git_dir/cr-pending/$gb"
+}
+clear_marker() { out="$(bash "$CLEAR" "$gb" 2>&1)"; rc=$?; }
+marked() { if [ -e "$git_dir/cr-pending/$gb" ]; then printf kept; else printf cleared; fi; }
+
+mkbranch rs10
+flag3
+state 3 "$h3"
+git push -q origin "$gb"
+marker
+record rs10a GO "$h4"
+clear_marker
+assert_has "$out" "JUDGE-GO-NOT-TAKEN" "RS10 an unruled GO is not taken by the marker clear"
+assert_eq "$(marked)" kept "RS10 the marker stays"
+record rs10b GO "$h4" "repeat-ruling: cut drop it"
+flag "$h3" c-crit crit lib/a.sh
+clear_marker
+assert_has "$out" "signed judge GO" "RS10 the ruled GO is taken"
+assert_has "$out" "c-crit" "RS10 an open Critical at the reviewed head still holds"
+assert_eq "$(marked)" kept "RS10 gate 4 keeps the marker under the ruling"
+
+sugbranch() {
+    gb="feat/$1"
+    git checkout -q -b "$gb" "$base" || { fail "$1: fixture branch"; return 1; }
+    commit lib/a.sh one; h1="$h"
+    commit lib/a.sh two; h2="$h"
+    avail "$h1"; avail "$h2"
+    mkdir -p "$rdir/feat"
+    la finding --branch "$gb" --head "$h1" --model codex --id c-sug --severity sug --file lib/a.sh --line 1 --text "tidy the loop"
+    amend "$h1" c-sug --set verdict=agreed
+}
+sweep() {
+    printf 'SWEEP [c-sug@%s] class=tidy :: single-site search=git grep -n one\n' "$h1" | bash "$fx/scripts/cr/write-verdicts.sh" sweep --branch "$gb" >/dev/null 2>"$tmp/sweep.err" \
+        || fail "$gb: sweep fixture ($(cat "$tmp/sweep.err"))"
+}
+eff_verdict() {
+    jq -r --arg b "$gb" --arg id "$1" 'select(.branch==$b and .finding_id==$id and (.kind=="finding" or .kind=="amend")) | (.set.verdict // .verdict // empty)' "$ledger" | tail -n 1
+}
+
+sugbranch pr1
+rr promote --branch "$gb" --head "$h2"
+assert_eq "$rc" 0 "PR1 promote exits 0 (err: $err)"
+assert_has "$out" "not-promoted (Suggestion) c-sug@${h1:0:8}" "PR1 prints not-promoted"
+assert_eq "$(eff_verdict c-sug)" agreed "PR1 the row stays agreed"
+
+rr promote --check --branch "$gb" --head "$h2"
+assert_eq "$rc" 0 "PR2 promote --check exits 0 (err: $err)"
+assert_has "$out" "not-promoted (Suggestion) c-sug@${h1:0:8}" "PR2 --check prints not-promoted"
+git push -q origin "$gb"
+state 2 "$h2"
+marker
+sweep
+clear_marker
+assert_eq "$rc:$(marked)" "0:cleared" "PR2 the real marker clears over the agreed Suggestion (out: $out)"
+assert_eq "$(eff_verdict c-sug)" agreed "PR2 the row is still agreed"
+sugbranch pr2b
+flag "$h1" c-imp imp
+git push -q origin "$gb"
+state 2 "$h2"
+marker
+sweep
+clear_marker
+assert_eq "$rc:$(marked)" "14:kept" "PR2 an unadjudicated imp row still holds with exit 14 (out: $out)"
+assert_has "$out" "still-open c-imp@" "PR2 with the still-open remedy"
+
+sugbranch pr3
+la finding --branch "$gb" --head "$h1" --model codex --id drift-1 --severity sug --file "(review body)" --verdict agreed --text "drift noted"
+rr promote --branch "$gb" --head "$h2"
+assert_has "$out" "promoted drift-1@${h1:0:8}" "PR3 a drift row is promoted as before (err: $err)"
+assert_eq "$(eff_verdict drift-1)" fixed "PR3 the drift row is fixed"
+
+sugbranch df1
+state 4 "$h2"
+rr defer --branch "$gb" --head "$h2"
+assert_eq "$rc" 0 "DF1 defer exits 0 (out: $out err: $err)"
+assert_eq "$(eff_verdict c-sug)" deferred "DF1 the agreed Suggestion is deferred"
+assert_eq "$(jq -r --arg b "$gb" 'select(.kind=="amend" and .branch==$b and .finding_id=="c-sug" and .set.verdict=="deferred") | .set.reason_code' "$ledger")" polish "DF1 with reason_code=polish"
+
+mkbranch rs13cap
+state 3 "$h3"
+start "$h4"
+assert_eq "$rc" 8 "RS13 past the cap with no trigger and no key stays 8"
+assert_has "$err" "new product work after three rounds" "RS13 keeps the cap text"
+flag3
+start "$h4"
+assert_eq "$rc" 10 "RS13 the same branch with a key exits 10"
+
+mkbranch rs13grow
+awk 'BEGIN { for (i = 1; i <= 400; i++) print "l" i }' >> lib/a.sh
+git commit -q -am grow; h5="$(git rev-parse HEAD)"
+state 2 "$h3"
+printf '10 %s\n' "$h1" > "$rdir/$gb.size0"
+start "$h5" --base-sha "$base"
+assert_eq "$rc" 8 "RS13 over the breaker with no key stays 8"
+assert_has "$err" "SCOPE-GROWTH BREAKER" "RS13 keeps the breaker text"
+flag3
+start "$h5" --base-sha "$base"
+assert_eq "$rc" 10 "RS13 over the breaker with a key exits 10"
+assert_has "$err" "REPEAT-STOP" "RS13 the repeat text wins over the breaker"
+
+mkbranch rs13veto
+state 3 "$h3"
+record rs13old NO-GO "$h1" "class: option-parsing"
+record rs13new NO-GO "$h3" "class: option-parsing"
+printf '%s %s rs13old/judge\n' "$h1" "$h2" > "$rdir/$gb.verdicts"
+start "$h4"
+assert_eq "$rc" 8 "RS13 a repeated NO-GO class with no key stays 8"
+assert_has "$err" "repeated NO-GO class option-parsing" "RS13 keeps the veto text"
+flag3
+start "$h4"
+assert_eq "$rc" 10 "RS13 a repeated NO-GO class with a key exits 10"
+
+t3id='thread:delegated-task:command%3Amcp%3Aab12'
+t3record() {
+    local ev="$jev/$1.md"
+    printf 'ruling %s\n%s\n' "$1" "$4" > "$ev"
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
+        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" --thread-id "$t3id" \
+        >/dev/null 2>"$tmp/wv.err" || fail "judge writes $1 $2 ($(cat "$tmp/wv.err"))"
+}
+resession() {
+    local f qid name mac scope
+    f="$(find "$tmp/hroot" -path "*/verdicts/$1/*.md" | head -n 1)"
+    qid="$1"; name="${f##*/}"; name="${name%.md}"
+    scope="${f#"$tmp/hroot"/}"; scope="${scope%/verdicts/*}"
+    sed "s|^writer-session: .*|writer-session: $2|" "$f" | sed '$d' > "$tmp/resigned"
+    mac="$(bash -c '. "$1" && go_verdict_mac "$2" "$3" "$4"' _ "$fx/scripts/lib/go-gate.sh" "$scope" "$qid" "$name" < "$tmp/resigned")" || { fail "$1: re-sign"; return 1; }
+    { cat "$tmp/resigned"; printf 'mac: %s\n' "$mac"; } > "$f"
+}
+
+mkbranch t3go
+flag3
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 10 "T1 the branch is repeat-stopped"
+t3record t3goa GO "$h4" "repeat-ruling: defer the rest is follow-up work"
+assert_has "$(cat "$tmp"/hroot/*/*/verdicts/t3goa/*.md)" "writer-session: t3:$t3id" "T1 the writer stamps the T3 session"
+jgo "$h4"
+assert_eq "$rc" 0 "T1 a signed T3 GO with a repeat-ruling is taken (err: $err)"
+assert_has "$out" "t3goa/" "T1 names the T3 record"
+
+i=0
+for bad in 't3:../bad' 't3:a%2fb' 't3:forged session!' 't3:' 'forged session!'; do
+    i=$((i + 1))
+    mkbranch "t3bad$i"
+    flag3
+    state 2 "$h3"
+    t3record "t3bad$i" GO "$h4" "repeat-ruling: defer later"
+    resession "t3bad$i" "$bad"
+    jgo "$h4"
+    assert_eq "$(judge_rows)" 0 "T2 a signed GO with writer-session '$bad' is not taken (rc $rc)"
+done
+resession t3bad5 "t3:$t3id"
+jgo "$h4"
+assert_eq "$rc" 0 "T2 control: the re-signed record with a good session is taken (err: $err)"
+
+mkbranch t3veto
+state 3 "$h3"
+t3record t3old NO-GO "$h1" "class: option-parsing"
+t3record t3new NO-GO "$h3" "class: option-parsing"
+printf '%s %s t3old/judge\n' "$h1" "$h2" > "$rdir/$gb.verdicts"
+start "$h4"
+assert_eq "$rc" 8 "T3 a T3 NO-GO is read by the round gate"
+assert_has "$err" "repeated NO-GO class option-parsing" "T3 the T3 NO-GOs raise the repeated-class veto (err: $err)"
+
+awk '/^writer_session_line_ok\(\)/,/^}/' "$RR" > "$tmp/ok.sh"
+awk '/^const writerOk = /,/^};/' "$RR" > "$tmp/ok.js"
+# shellcheck source=../lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/t3-thread-id.sh"
+# shellcheck disable=SC1091
+. "$tmp/ok.sh"
+long="a$(printf '%0255d' 0)"
+for row in "0|abc-123" "1|" "1|a b" "1|a:b" "0|t3:$t3id" "0|t3:$long" "1|t3:${long}0" "1|t3:" "1|t3:-a" "1|t3:a..b" \
+        "1|t3:a%2eb" "1|t3:a%2Fb" "1|t3:a%5Cb" "1|t3:a%00b" "1|t3:a%zz" "1|t3:a%" "1|t3:a/b" "1|t3:a b"; do
+    want="${row%%|*}" line="writer-session: ${row#*|}"
+    writer_session_line_ok "$line"; sh_rc=$?
+    node -e "$(cat "$tmp/ok.js")"'
+process.exit(writerOk(process.argv[1]) ? 0 : 3);' "$line"; js_rc=$?
+    assert_eq "$sh_rc$js_rc" "$want$((want * 3))" "T4 bash and node agree on '${line:0:60}'"
+done
+
+if [ "$fails" -eq 0 ]; then
+    printf 'all passed\n'
+    exit 0
+fi
+printf '%s failure(s)\n' "$fails" >&2
+exit 1

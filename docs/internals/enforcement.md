@@ -4321,7 +4321,7 @@ checks), `scripts/hooks/test-block-lesson-enforcement-writes.sh` (9 checks).
 
 Fires on `Agent`. Structural enforcement of the second-drift lane-routing
 rule: worker 31 routed four implementation workers through ordinary Agent-tool
-Claude subagents while the claudex/GLM entry points were available, consuming
+Claude subagents while an external lane's entry points were available, consuming
 the scarce Claude subscription usage budget and bypassing the flow-run ledger.
 
 **Policy decision: HARD BLOCK, not warn-only.** This matches
@@ -4329,7 +4329,7 @@ the scarce Claude subscription usage budget and bypassing the flow-run ledger.
 not enforcement. The guard refuses only when it can positively establish BOTH
 that the dispatch is implementation-shaped and that a suitable external lane
 is currently available. The refusal is one line and names the concrete command
-(`bun scripts/telegram/spawn-claudex.ts ...`) because the original failure was not knowing the dispatcher
+(the lane's dispatcher invocation) because the original failure was not knowing the dispatcher
 entry point; a bare "use a lane" refusal would reproduce the stall.
 
 **Classification:** the hook reads both Agent `description` and `prompt`.
@@ -4338,7 +4338,7 @@ and commit/attestation instructions are signals. Explicit read-only
 research/exploration/investigation/review/planning remains allowed, including a
 ticket or "how to fix" mention, unless the brief transitions to action (for
 example "investigate and then implement") or includes worktree/commit/trailer
-instructions. Read-only agent types and the claudex/GLM/Codex lane-wrapper
+instructions. Read-only agent types and the lane-wrapper
 agents are exempt. This conservative posture is intentional: over-blocking an
 orchestrator is worse than missing a cost-routing nudge.
 
@@ -4348,8 +4348,8 @@ local profile suppression, and `LANES_REGISTRY` test overrides remain the
 single source of truth for registry availability. A registry-available lane
 must also be RUNNABLE before the guard refuses toward it: `bun` must be on
 `PATH` and the lane's `scripts/telegram/spawn-<lane>.ts` dispatcher must exist
-on disk. An unrunnable lane is skipped with a warning; `claudex` is the only
-external lane (the GLM fallback was removed). No suitable lane, an unrunnable
+on disk. An unrunnable lane is skipped with a warning; the registry lists no
+external lane this guard routes to today. No suitable lane, an unrunnable
 lane, missing bun/jq/node/resolver, a missing dispatcher script, malformed
 hook input, resolver failure, or invalid resolver output all fail OPEN and
 allow the Agent dispatch — the orchestrator is never stranded on a command
@@ -4388,8 +4388,7 @@ Agent-dispatch chokepoint for the AFK-loop reviewed-round guard
 (`countReviewedRounds`/`checkRoundGuard` in `scripts/telegram/round-guard.ts`),
 via a CLI entry point on that same script (`bun round-guard.ts check --cwd
 <dir> [--branch <name>] --task-file <path>`) — never a shell
-reimplementation, so exactly one predicate backs this hook and
-`spawn-claudex.ts`. Thresholds are unchanged:
+reimplementation, so exactly one predicate backs this hook. Thresholds are unchanged:
 `ROUND_WARN_THRESHOLD` (2) allows with a substantive `INVARIANT:` section;
 `ROUND_ESCALATE_THRESHOLD` (3) refuses the cheap lane unconditionally (no
 `--rounds-override` is wired here, so there is no unblock at 3+ rounds at this
@@ -4726,8 +4725,7 @@ push, PR or fetch can publish whatever the lane can read, including in a URL.
 ### `block-worker-write-fence.sh` — dispatched-worker write fence
 
 Fires on `Bash|PowerShell|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
-lane-agnostic marker a dispatched worker's child env carries
-(`claudexChildEnv` in `scripts/telegram/spawn-claudex.ts` sets it); a headed
+lane-agnostic marker a dispatched worker's child env carries; a headed
 operator session sets no marker and exits 0 on the first check, before the
 `jq` check. It began as the deterministic classifier substitute for a
 third-party offload lane (push, `gh`, network and `mcp__*` arms keyed on that
@@ -6175,7 +6173,7 @@ forwarded — forwarding it would resurrect the original bug); extraction
 failure on non-find output → forwarded verbatim (nothing the guard
 screens).
 
-**Git in a worktree (also on the claudex lane).** Claude
+**Git in a worktree.** Claude
 Code's own worktree-isolation screen refuses a command that runs `rtk` with
 git among its operands, and the rewrite hands it exactly that. Nothing
 hook-visible marks a session as `EnterWorktree`-pinned, so the guard
@@ -7268,14 +7266,13 @@ exploit it. A future edit that answers a new bypass by appending one more
 spelling to a pattern is repeating the move that has failed six times —
 prefer removing the axis, and if that is genuinely impossible, say so here.
 
-## `merge-forward-check.sh --no-fetch` — the claudex merge-forward path
+## `merge-forward-check.sh --no-fetch` — merge-forward without a fetch
 
 The merge-forward gate (`scripts/handover/merge-forward-check.sh`) runs `git fetch --quiet origin main`
-by default, so it sees a fresh `origin/main`. The claudex developer lane forbids `git fetch`, so on that
-lane the default path exits 2 ("cannot fetch origin main") and a red PR could not merge forward (PR 4325
+by default, so it sees a fresh `origin/main`. A worker lane that forbids `git fetch` hits exit 2 on the default path ("cannot fetch origin main") and a red PR could not merge forward (PR 4325
 and PR 4323 stalled on this).
 
-A claudex worker passes `--no-fetch`. The check then runs **no** `git fetch`, reads the local
+A worker that may not fetch passes `--no-fetch`. The check then runs **no** `git fetch`, reads the local
 `origin/main` as it stands, and REFUSEs (exit 1) unless that `origin/main` already contains the
 `--latest-sha` run (the sha is an ancestor-or-equal of it). A stale local `origin/main` therefore
 refuses rather than ALLOWs on a tip that may predate the run the verdict rests on. With no local

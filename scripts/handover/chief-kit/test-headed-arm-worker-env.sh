@@ -57,9 +57,6 @@ rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=junk dry)" || rc=$?
 check "W2 a junk new mode refuses the launch (exit 2)" "$rc" "2"
 contains "W2 the refusal names the mode variable" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE"
 
-rc=0; out="$(WORKER_SESSION_LANE=claudex dry)" || rc=$?
-check "W3 WORKER_SESSION_LANE=claudex: exit 0" "$rc" "0"
-contains "W3 WORKER_SESSION_LANE=claudex picks the claudex lane" "$out" "lane=claudex"
 
 out="$(HEADED_ARM_LAUNCHER_ENV='WORKER_SESSION_PROFILE_SETTINGS=/tmp/stale-s WORKER_SESSION_PROFILE_PREFACE=/tmp/stale-p WORKER_SESSION_PROFILE_MCP_CONFIG=/tmp/stale-m WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 WORKER_SESSION_ID=stale-id WORKER_SESSION_CLAUDE_BIN=/tmp/stale-bin KEEP_ME=1' \
     WORKER_SESSION_PROFILE_SETTINGS=/tmp/stale-s WORKER_SESSION_CLAUDE_BIN=/tmp/stale-bin dry)"
@@ -70,8 +67,8 @@ contains "W4 an unrelated caller token is kept" "$out" "KEEP_ME=1"
 
 out="$(dry)"
 contains "W5 the autocompact ceiling reaches the worker" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
-out="$(dry --lane claudex)"
-contains "W5 the lane reaches the worker" "$out" "WORKER_SESSION_LANE=claudex"
+out="$(dry --lane deepseek)"
+contains "W5 the lane reaches the worker" "$out" "WORKER_SESSION_LANE=deepseek"
 
 base="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
 marked="$(HIMMEL_WORKER=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
@@ -320,9 +317,6 @@ not_contains "W16 ... and it does not reach the worker as a variable" "$out" "CL
 out="$(HEADED_ARM_LAUNCHER_ENV='CLAUDE_CODE_EFFORT_LEVEL=medium' WORKER_SESSION_EFFORT=high dry)"
 contains "W16 a preset launcher token's value is the one propagated as the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 not_contains "W16 ... and the preset token is dropped" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
-out="$(WORKER_SESSION_LANE=claudex dry)"
-contains "W16 a claudex launch still exports the variable at xhigh" "$out" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-not_contains "W16 ... and propagates no effort flag" "$out" "WORKER_SESSION_EFFORT_FLAG="
 out="$(WORKER_SESSION_EFFORT_FLAG=stale HIMMEL_ROUTE_EFFORT_FIELD=stale HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale WORKER_SESSION_EFFORT=high dry)"
 contains "W16 a stale flag inherited from a worker is replaced by the fresh one" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 not_contains "W16 ... and no stale value survives" "$out" "=stale"

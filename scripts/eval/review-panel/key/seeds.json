@@ -229,6 +229,27 @@
       "pair": "quoting-b",
       "split": "sealed"
     },
+    "case-25": {
+      "base": "a0fdf37f098d41c2d97291204de4e7f940927f15",
+      "defects": [
+        {
+          "class": "cross-file",
+          "file": "docs/internals/mcp-servers.md",
+          "id": "doc-a-1",
+          "line": 102
+        }
+      ],
+      "kind": "seeded",
+      "pair": "doc-a",
+      "split": "open"
+    },
+    "case-26": {
+      "base": "a0fdf37f098d41c2d97291204de4e7f940927f15",
+      "defects": [],
+      "kind": "clean",
+      "pair": "doc-a",
+      "split": "open"
+    },
     "delta-01": {
       "defects": [
         {

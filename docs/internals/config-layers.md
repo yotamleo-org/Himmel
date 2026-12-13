@@ -416,7 +416,7 @@ The worktree limits are not gate policy and read the process environment:
 variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
 is the one reader and counts the repo's live worktrees under both
 `.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
-(`_new-worktree.sh`, `dispatch-lane.sh`, `spawn-claudex.ts`, `series-next.sh`,
+(`_new-worktree.sh`, `dispatch-lane.sh`, `series-next.sh`,
 `shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
 count. So do the launch tools: `guard-t3-route.sh` refuses a T3 launch with
 `workspaceStrategy` `worktree`, and a `delegate_task` or native `Agent` call with

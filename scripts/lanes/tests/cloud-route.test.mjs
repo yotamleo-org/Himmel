@@ -1,5 +1,6 @@
 // scripts/lanes/tests/cloud-route.test.mjs
 // Fixture tickets + stubbed Jira/gh: no live calls, no real bucket.
+import './lib/hermetic-config.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, mkdirSync, readdirSync, rmSync } from 'node:fs';

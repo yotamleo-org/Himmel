@@ -2,23 +2,6 @@
 # scripts/lib/test-red-control.sh -- unit tests for the RED-control contract
 # helper.
 #
-# The helper's whole job is to REFUSE evidence that a control is entitled to
-# treat as proof, so the cases that matter are the negative ones: one per
-# contract failure mode (crashed / empty / wrong-mutation / genuinely-not-red,
-# plus the caller-error `broken` mode), each driven by a purpose-built mutant
-# that reproduces exactly that mode. A positive control proves a genuine mutant
-# still passes -- without it a helper that failed everything would score 100%.
-#
-# T14 below is the load-bearing one: it runs the SAME five broken mutants
-# through the naive `[ "$observed" != "$correct" ]` shape this helper replaces,
-# and pins that FOUR of the five are ACCEPTED by it -- every one whose value is
-# empty or merely different. That is the defect class this helper exists for,
-# asserted rather than asserted-about.
-#
-# Platform guard: POSIX bash 3.2+.
-# Pure shell over a scratch dir.
-#
-# Usage: bash scripts/lib/test-red-control.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

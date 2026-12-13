@@ -137,8 +137,6 @@
     "Bash(bash scripts/handover/queue-lock.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)": "fleet",
     "Bash(bash scripts/handover/resolve-active-item.sh)": "fleet",
-    "Bash(bun scripts/telegram/spawn-claudex.ts:*)": "fleet",
-    "Bash(nohup bun scripts/telegram/spawn-claudex.ts:*)": "fleet",
     "Bash(bash scripts/handover/wrap-subtree-check.sh:*)": "fleet",
     "Bash(bash scripts/handover/arm-resume.sh:*)": "fleet",
     "Bash(bash scripts/handover/resolve-active-item.sh:*)": "fleet",

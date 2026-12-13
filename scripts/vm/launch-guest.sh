@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: launcher into a test VM; the operator or chief arming it is the billed act
 # launch-guest.sh - start ONE claude session on a himmel test VM, the sanctioned guest launch for the worker-vm profile.
-# Usage: launch-guest.sh [--dry-run] [--lane native|claudex] [--classifier-model <m>] [--debug-file <guest path>] <vm> <prompt-file>
+# Usage: launch-guest.sh [--dry-run] <vm> <prompt-file>
 # launch-profile-ok-file: the claude runs on the guest's own login and config, where no host profile applies
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -15,15 +15,11 @@ case "$GUEST_REPO" in
     *) echo "launch-guest: HIMMEL_GUEST_REPO must be an absolute or ~/ guest path of [A-Za-z0-9._/-], no .." >&2; exit 2 ;;
 esac
 ALLOWED_TOOLS='Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(bash scripts/*:*)'
-DRY=0; LANE=native; CMODEL=""; DEBUG=""
-USAGE="usage: launch-guest.sh [--dry-run] [--lane native|claudex] [--classifier-model <m>] [--debug-file <guest path>] <vm> <prompt-file>"
+DRY=0
+USAGE="usage: launch-guest.sh [--dry-run] <vm> <prompt-file>"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1; shift ;;
-        --lane|--classifier-model|--debug-file)
-            [ "$#" -ge 2 ] || { echo "$USAGE" >&2; exit 2; }
-            case "$1" in --lane) LANE="$2" ;; --classifier-model) CMODEL="$2" ;; *) DEBUG="$2" ;; esac
-            shift 2 ;;
         *) break ;;
     esac
 done
@@ -33,20 +29,6 @@ if [ "$#" -ne 2 ]; then
 fi
 VM="$1"; PROMPT="$2"
 TIMEOUT="${LAUNCH_GUEST_TIMEOUT:-1800}"
-case "$LANE" in native|claudex) ;; *) echo "$USAGE" >&2; exit 2 ;; esac
-if [ "$LANE" = claudex ]; then
-    [ "$VM" = himmel-claudex ] || { echo "launch-guest: --lane claudex runs only on himmel-claudex" >&2; exit 2; }
-    [ -n "$CMODEL" ] && [ -n "$DEBUG" ] || { echo "launch-guest: --lane claudex requires --classifier-model and --debug-file" >&2; exit 2; }
-    case "$CMODEL" in [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) echo "launch-guest: --classifier-model must match [A-Za-z0-9][A-Za-z0-9._-]*" >&2; exit 2 ;; esac
-    # shellcheck disable=SC2088  # a literal ~/ prefix of a guest path, not a host expansion
-    case "$DEBUG" in
-        */../*|*/..|*[!A-Za-z0-9._/~-]*) echo "launch-guest: --debug-file must be an absolute or ~/ guest path of [A-Za-z0-9._/-], no .." >&2; exit 2 ;;
-        '~/'*|/*) ;;
-        *) echo "launch-guest: --debug-file must be an absolute or ~/ guest path of [A-Za-z0-9._/-], no .." >&2; exit 2 ;;
-    esac
-elif [ -n "$CMODEL$DEBUG" ]; then
-    echo "launch-guest: --classifier-model and --debug-file belong to --lane claudex" >&2; exit 2
-fi
 case "$VM" in ''|*[!A-Za-z0-9_-]*) echo "launch-guest: '$VM' is not a registered test VM name" >&2; exit 2 ;; esac
 case "$TIMEOUT" in ''|*[!0-9]*|0*) echo "launch-guest: LAUNCH_GUEST_TIMEOUT must be whole seconds above 0, no leading zero" >&2; exit 2 ;; esac
 ACCOUNT="${LAUNCH_GUEST_ACCOUNT:-$VM}"
@@ -85,12 +67,7 @@ if (e && e.os === "ubuntu" && e.kind !== "station" && Number.isInteger(e.ssh_por
     exit 2
 fi
 PORT="${ROW%% *}"; GUSER="${ROW#* }"
-if [ "$LANE" = claudex ]; then
-    # shellcheck disable=SC2088  # the guest shell, not this one, expands the tilde
-    INNER="cd $GUEST_REPO && timeout --signal=KILL $TIMEOUT bash scripts/claude-codex --classifier-model $CMODEL -p --permission-mode auto --settings ~/.config/himmel/worker-settings.json --debug-file $DEBUG --output-format json"
-else
-    INNER="cd $GUEST_REPO && timeout --signal=KILL $TIMEOUT claude -p --permission-mode acceptEdits --allowedTools '$ALLOWED_TOOLS' --output-format json"
-fi
+INNER="cd $GUEST_REPO && timeout --signal=KILL $TIMEOUT claude -p --permission-mode acceptEdits --allowedTools '$ALLOWED_TOOLS' --output-format json"
 # shellcheck disable=SC2088
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o "UserKnownHostsFile=~/.himmel/vm/known_hosts/$VM" -o StrictHostKeyChecking=accept-new)
 CMD=(ssh -p "$PORT" "${SSHO[@]}" "$GUSER@127.0.0.1" "bash -lc \"$INNER\"")
@@ -98,41 +75,23 @@ if [ "$DRY" -eq 1 ]; then
     echo "ssh -p $PORT ${SSHO[*]} $GUSER@127.0.0.1 bash -lc \"$INNER\" < $PROMPT"
     exit 0
 fi
-if [ "$LANE" = claudex ]; then
-    GP=(ssh -p "$PORT" "${SSHO[@]}" "$GUSER@127.0.0.1" "bash -lc \"cd $GUEST_REPO && timeout --signal=KILL 120 bash scripts/claude-codex --preflight-only\"")
-    GRC=0; "${GP[@]}" >&2 < /dev/null || GRC=$?
-    [ "$GRC" -eq 0 ] || { echo "launch-guest: guest claude-codex --preflight-only exited $GRC - not launching a guest session" >&2; exit 2; }
-fi
 PREFLIGHT="${LAUNCH_GUEST_PREFLIGHT:-$HERE/../lib/usage-preflight.sh}"
-if [ "$LANE" = claudex ]; then
-    VERDICT="$(CADENCE_USAGE_LANE=claudex bash "$PREFLIGHT" 2>/dev/null | tail -n 1)"
-    case "$VERDICT" in
-        SKIPPED-*) echo "launch-guest: codex bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
-    esac
-    if [ "$CMODEL" != gateway ]; then
-        VERDICT="$(CADENCE_USAGE_LANE=native bash "$PREFLIGHT" 2>/dev/null | tail -n 1)"
-        case "$VERDICT" in
-            SKIPPED-*) echo "launch-guest: claude bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
-        esac
-    fi
-else
-    VERDICT="$(bash "$PREFLIGHT" 2>/dev/null | tail -n 1)"
-    case "$VERDICT" in
-        SKIPPED-*) echo "launch-guest: bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
-    esac
-    if [ -n "${LAUNCH_GUEST_USAGE:-}" ]; then USAGE_CMD=("$LAUNCH_GUEST_USAGE")
-    elif command -v uv >/dev/null 2>&1; then USAGE_CMD=(uv run --quiet "$HERE/../lib/vmsdk.py")
-    else USAGE_CMD=(python3 "$HERE/../lib/vmsdk.py"); fi
-    PCT="$("${USAGE_CMD[@]}" "$VM" usage 2>/dev/null < /dev/null | tail -n 1)"
-    case "$PCT" in ''|*[!0-9.]*|*.*.*|.|*.) PCT=unknown ;; esac
-    if [ "$PCT" = unknown ]; then
-        echo "launch-guest: WARN guest account '$ACCOUNT' usage is unknown (the guest login exposes none) - launching anyway" >&2
-    elif awk -v p="$PCT" 'BEGIN { exit !(p >= 100) }'; then
-        echo "launch-guest: guest account '$ACCOUNT' is exhausted (${PCT}% of its limit) - not launching a guest session" >&2
-        exit 2
-    elif awk -v p="$PCT" -v w="$WARN_PCT" 'BEGIN { exit !(p >= w) }'; then
-        echo "launch-guest: WARN guest account '$ACCOUNT' is at ${PCT}% of its limit (warns from ${WARN_PCT}%)" >&2
-    fi
+VERDICT="$(bash "$PREFLIGHT" 2>/dev/null | tail -n 1)"
+case "$VERDICT" in
+    SKIPPED-*) echo "launch-guest: bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
+esac
+if [ -n "${LAUNCH_GUEST_USAGE:-}" ]; then USAGE_CMD=("$LAUNCH_GUEST_USAGE")
+elif command -v uv >/dev/null 2>&1; then USAGE_CMD=(uv run --quiet "$HERE/../lib/vmsdk.py")
+else USAGE_CMD=(python3 "$HERE/../lib/vmsdk.py"); fi
+PCT="$("${USAGE_CMD[@]}" "$VM" usage 2>/dev/null < /dev/null | tail -n 1)"
+case "$PCT" in ''|*[!0-9.]*|*.*.*|.|*.) PCT=unknown ;; esac
+if [ "$PCT" = unknown ]; then
+    echo "launch-guest: WARN guest account '$ACCOUNT' usage is unknown (the guest login exposes none) - launching anyway" >&2
+elif awk -v p="$PCT" 'BEGIN { exit !(p >= 100) }'; then
+    echo "launch-guest: guest account '$ACCOUNT' is exhausted (${PCT}% of its limit) - not launching a guest session" >&2
+    exit 2
+elif awk -v p="$PCT" -v w="$WARN_PCT" 'BEGIN { exit !(p >= w) }'; then
+    echo "launch-guest: WARN guest account '$ACCOUNT' is at ${PCT}% of its limit (warns from ${WARN_PCT}%)" >&2
 fi
 LRC=0; TO="$(command -v timeout || command -v gtimeout)"
 ${TO:+"$TO" 15} bash "$HERE/vm-lease.sh" take "$VM" > /dev/null 2>&1 < /dev/null || LRC=$?

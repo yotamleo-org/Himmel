@@ -16,6 +16,7 @@ import { gitClean } from './git-clean.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
+const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..', '..');
@@ -38,7 +39,8 @@ export function aliasOfModel(table, model) {
 
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
-const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
+const NATIVE_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
 const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
 const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(chainName);
@@ -99,6 +101,7 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
   const raw = lanes.flatMap((lane) => (lane.models ?? [])
     .filter((m) => Boolean(effortsForClass(m, cls)) && onChain(m, chainName) && kindAllowedForModel(m, kind))
     .map((model, idx) => ({ lane, model, idx })));
+  const preferred = preferredGptModel();
   return raw.sort((a, b) => {
     const specA = Array.isArray(a.model.allowed_kinds) && present(kind) && a.model.allowed_kinds.includes(kind) ? 0 : 1;
     const specB = Array.isArray(b.model.allowed_kinds) && present(kind) && b.model.allowed_kinds.includes(kind) ? 0 : 1;
@@ -109,10 +112,14 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
     const fitsWithoutLift = (m) => {
       if (!present(effort)) return 0;
       const ce = effortsForClass(m, cls) ?? [];
-      return ce.includes(effort) || EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(ce.at(-1)) ? 0 : 1;
+      if (ce.includes(effort)) return 0;
+      return EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(ce.at(-1)) ? 1 : 2;
     };
     const fitDiff = fitsWithoutLift(a.model) - fitsWithoutLift(b.model);
-    return fitDiff !== 0 ? fitDiff : a.idx - b.idx;
+    if (fitDiff !== 0) return fitDiff;
+    const wantA = a.model.id === preferred ? 0 : 1;
+    const wantB = b.model.id === preferred ? 0 : 1;
+    return wantA !== wantB ? wantA - wantB : a.idx - b.idx;
   }).map(({ lane, model }) => ({ lane, model }));
 }
 
@@ -1011,7 +1018,7 @@ function compareNative(route, given, claudeAlias, isChief, instLane, add) {
     if (gotAlias !== route.alias) add('model', route.alias, given.model);
   }
   if (given.effort) {
-    const chiefEffortOk = isChief && present(route.effort) && EFFORT_ORDER.indexOf(given.effort) >= EFFORT_ORDER.indexOf(route.effort);
+    const chiefEffortOk = isChief && present(route.effort) && NATIVE_EFFORTS.includes(given.effort) && EFFORT_ORDER.indexOf(given.effort) >= EFFORT_ORDER.indexOf(route.effort);
     if (!chiefEffortOk && given.effort !== route.effort) add('effort', route.effort, given.effort);
   }
   if (given.lane && route.lane !== null && given.lane !== route.lane) add('lane', route.lane, given.lane);

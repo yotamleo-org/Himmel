@@ -961,7 +961,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     let argv: string[] = [];
     if (procRoot) try { argv = (await readFile(join(procRoot, c.pid, "cmdline"), "utf8")).split("\0"); } catch { }
     let rec: { sessionId?: unknown; status?: unknown; name?: unknown; startedAt?: unknown } = {};
-    const configs = launch.CLAUDE_CONFIG_DIR ? [launch.CLAUDE_CONFIG_DIR] : [join(opts.home, ".claude"), join(opts.home, ".claude-codex")];
+    const configs = launch.CLAUDE_CONFIG_DIR ? [launch.CLAUDE_CONFIG_DIR] : [join(opts.home, ".claude")];
     for (const config of configs) {
       try { rec = JSON.parse(await readFile(join(config, "sessions", `${c.pid}.json`), "utf8")); break; } catch { }
     }

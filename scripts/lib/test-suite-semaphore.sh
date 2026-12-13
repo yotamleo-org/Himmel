@@ -2,31 +2,6 @@
 # Tests for scripts/lib/suite-semaphore.sh, the machine-wide suite concurrency
 # budget, through its two chokepoints: scripts/quiet-run.sh
 # (label `suite`) and scripts/ci/run-shell-tests.sh.
-#
-# Pinned:
-#   - a second concurrent suite fails loud: rc 75, naming the holder's pid and
-#     label, and the exact retry shape (SUITE_LOCK_WAIT=60 ...);
-#   - SUITE_LOCK_WAIT=<n> waits for the slot instead;
-#   - a killed runner's stale slot is reclaimed (dead pid, identity mismatch,
-#     TTL expiry);
-#   - re-entrancy is honoured only for a DESCENDANT of the slot owner: a nested
-#     quiet-run under the holder proceeds, a forged HIMMEL_SUITE_SLOT_HELD from
-#     an unrelated process does not;
-#   - HIMMEL_SUITE_SLOTS=N admits N concurrent suites;
-#   - run-shell-tests.sh takes a slot too;
-#   - the default (HIMMEL_SUITE_SLOTS unset) admits 6 concurrent suites;
-#   - a mixed fleet (old 3-slot and new 6-slot processes on one slot dir)
-#     never deadlocks;
-#   - the rc 75 message names SUITE_LOCK_WAIT=<secs> as the way to queue;
-#   - SUITE_LOCK_WAIT with a leading zero (octal-looking) is read as decimal.
-#
-# Every case runs against its own sandbox HIMMEL_SUITE_SEMAPHORE_DIR, with the
-# outer runner's HIMMEL_SUITE_SLOT_HELD removed, so the slot this suite itself
-# runs under is never touched.
-#
-# Usage: bash scripts/lib/test-suite-semaphore.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed
-# Platform guard: POSIX bash 3.2+, ps, coreutils. ASCII only.
 # shellcheck disable=SC2329  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
 set -uo pipefail
 

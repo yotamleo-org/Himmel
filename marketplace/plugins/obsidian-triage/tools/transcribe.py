@@ -15,8 +15,10 @@ probability >= 0.8 is transcribed by the ivrit-ai fine-tune (HIMMEL_WHISPER_ROUT
 turns that off; the CPU path never routes).
 HIMMEL_WHISPER_DEVICE (cpu|cuda) and HIMMEL_WHISPER_MODEL override; an explicit
 [model] argument wins over both."""
+import contextlib
 import ctypes
 import glob
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -150,11 +152,23 @@ def run_model(wav, model_arg):
     return list(segments)
 
 
+def gpu_lock():
+    path = os.path.join(HERE, "lib", "visual-digest.py")
+    try:
+        spec = importlib.util.spec_from_file_location("visual_digest", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.gpu_lock()
+    except (OSError, ImportError, AttributeError):
+        return contextlib.nullcontext()
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: transcribe.py <wav> [model]", file=sys.stderr)
         sys.exit(1)
-    segments = run_model(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    with gpu_lock():
+        segments = run_model(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     text = " ".join(seg.text.strip() for seg in segments).strip()
     sys.stdout.write(text + "\n")
     meta = os.environ.get("X_TRANSCRIBE_META_FILE")

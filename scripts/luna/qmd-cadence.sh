@@ -464,6 +464,8 @@ emit_runner() {
     printf '    _rc=0; %s || _rc=$?\n' "$payload"
     cadence_posix_worker_end "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" \
         "$(printf '%q' "$HIMMEL_ROOT/scripts/luna/cadence-alert.sh")" qmd-reindex
+    printf '    if [ "$_rc" = 0 ]; then bash %q write qmd-reindex 0 ok || true; else bash %q write qmd-reindex "$_rc" failed "rc-$_rc" || true; fi\n' \
+        "$HIMMEL_ROOT/scripts/lib/job-status.sh" "$HIMMEL_ROOT/scripts/lib/job-status.sh"
     printf '    echo "[exit rc=$_rc]"\n'
     printf '} >> "$log" 2>&1\n'
     printf 'exit "$_rc"\n'

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # test-vm-maintain.sh - hermetic coverage for scripts/vm/vm-maintain.sh.
 # Stubs stand in for guest-exec.sh, vmsdk.py, VBoxManage and the operator alert sender, so
-# no VM, network or ssh is touched. What is real: the pins (read from installer-pins.sh and
-# cli-proxy-lane.sh as shipped), vm-lock.sh, cadence-alert.sh, and the guest-side login probe
+# no VM, network or ssh is touched. What is real: the pins (read from installer-pins.sh as
+# shipped), vm-lock.sh, cadence-alert.sh, and the guest-side login probe
 # (the stub runs it locally against a fake guest HOME whose credential files have the field
-# names of the real ~/.claude/.credentials.json, ~/.codex/auth.json and ~/.cli-proxy-api/codex-*.json).
+# names of the real ~/.claude/.credentials.json, ~/.codex/auth.json).
 # Each success check is shown to FAIL on a broken run (the RED controls).
 #
 # Platform guard (linux-only): a bash test harness for the Linux station's VirtualBox flow.
@@ -37,9 +37,7 @@ control() {
 
 CLAUDE_VER=$(sed -n 's/^CLAUDE_VERSION="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/machine-setup/installer-pins.sh")
 CLAUDE_SHA=$(sed -n 's/^CLAUDE_LINUX_X64_SHA256="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/machine-setup/installer-pins.sh")
-PROXY_VER=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/setup/cli-proxy-lane.sh" | head -n1)
-PROXY_SHA=$(sed -n 's/^ASSET_SHA256="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/setup/cli-proxy-lane.sh" | head -n1)
-[ -n "$CLAUDE_VER" ] && [ -n "$CLAUDE_SHA" ] && [ -n "$PROXY_VER" ] && [ -n "$PROXY_SHA" ] \
+[ -n "$CLAUDE_VER" ] && [ -n "$CLAUDE_SHA" ] \
     || { echo "FAIL could not read the shipped pins"; exit 1; }
 
 mkdir -p "$WORK/bin"
@@ -59,7 +57,6 @@ if [ -n "${FAIL_STEP:-}" ] && [[ "$cmd" == *"$FAIL_STEP"* ]]; then echo "E: stub
 case "$cmd" in
     *'; claude --version') echo "${STUB_CLAUDE_VERSION:-$CLAUDE_VER} (Claude Code)" ;;
     *'; codex --version') echo "codex-cli ${STUB_CODEX_VERSION:-0.99.0}" ;;
-    *cli-proxy-api.version*) echo "${STUB_PROXY_VERSION:-$PROXY_VER}" ;;
 esac
 exit 0
 STUB
@@ -107,23 +104,22 @@ EOF
 mkhome() {
     local d="$1" now_ms future past
     now_ms=$(( $(date +%s) * 1000 )); future=$(( now_ms + 30 * 86400000 )); past=$(( now_ms - 86400000 ))
-    rm -rf "$d"; mkdir -p "$d/.claude" "$d/.codex" "$d/.cli-proxy-api"
+    rm -rf "$d"; mkdir -p "$d/.claude" "$d/.codex"
     case "$2" in
         live) printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%s,"refreshTokenExpiresAt":%s,"scopes":[],"subscriptionType":"max"}}' "$past" "$future" > "$d/.claude/.credentials.json" ;;
         dead) printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%s,"refreshTokenExpiresAt":%s,"scopes":[],"subscriptionType":"max"}}' "$past" "$past" > "$d/.claude/.credentials.json" ;;
     esac
     [ "$3" = live ] && printf '{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"i","access_token":"a","refresh_token":"r","account_id":"x"},"last_refresh":"2026-11-06T00:55:18Z"}' > "$d/.codex/auth.json"
-    [ "$4" = live ] && printf '{"access_token":"a","disabled":false,"expired":"2026-11-13T14:25:54+01:00","refresh_token":"r","type":"codex"}' > "$d/.cli-proxy-api/codex-1-x.json"
     return 0
 }
 fresh() {
     rm -rf "$WORK/state" "$WORK/lock" "$WORK/alerts"; mkdir -p "$WORK/state" "$WORK/lock" "$WORK/alerts"
     : > "$LOG"; : > "$WORK/sent"; reset_snaps
-    mkhome "$WORK/home" live live live
+    mkhome "$WORK/home" live live
 }
 vm_maintain() {
     env LOG="$LOG" SNAPS="$SNAPS" VM="$VM" SENT="$WORK/sent" FAKE_HOME="$WORK/home" \
-        CLAUDE_VER="$CLAUDE_VER" PROXY_VER="$PROXY_VER" \
+        CLAUDE_VER="$CLAUDE_VER" \
         VM_MAINTAIN_GUEST_EXEC="$WORK/bin/guest-exec" VM_MAINTAIN_VMSDK="$WORK/bin/vmsdk" \
         VM_MAINTAIN_VBOX="$WORK/bin/vbox" VM_MAINTAIN_STATE_DIR="$WORK/state" \
         VM_MAINTAIN_NOW="20261107-1432" HIMMEL_VM_LOCK_DIR="$WORK/lock" \
@@ -146,7 +142,7 @@ logged() { grep -qF -e "$1" "$LOG"; }
 not_logged() { ! grep -qF -e "$1" "$LOG"; }
 run_ok_check() {
     [ "$rc" -eq 0 ] \
-      && in_order "sdk $VM up" "apt-get update" "apt-get -y upgrade" "$CLAUDE_VER" "@openai/codex" "$PROXY_VER" "sdk $VM down" "sdk $VM snapshot maint-20261107-1432" \
+      && in_order "sdk $VM up" "apt-get update" "apt-get -y upgrade" "$CLAUDE_VER" "@openai/codex" "sdk $VM down" "sdk $VM snapshot maint-20261107-1432" \
       && grep -q "^$VM	maint-20261107-1432	" "$WORK/state/newest-good.tsv" 2>/dev/null
 }
 stopped_check() {
@@ -161,9 +157,8 @@ sent_count() { [ "$(wc -l < "$WORK/sent" | tr -d ' ')" -eq "$1" ]; }
 echo "== run =="
 ARGS=(run "$VM" --no-secret-scan)
 fresh; out=$(vm_maintain 2>&1); rc=$?
-check "R1 a run updates apt, claude, codex, cli-proxy, powers off, snapshots under a dated name and records it" run_ok_check
+check "R1 a run updates apt, claude, codex, powers off, snapshots under a dated name and records it" run_ok_check
 check "R2 claude is installed at the shipped pin and its shipped sha256" logged "$CLAUDE_SHA"
-check "R3 cli-proxy is installed at the shipped pin and its shipped sha256" logged "$PROXY_SHA"
 check "R4 the snapshot is taken powered off, so it names --no-secret-scan" logged "sdk $VM snapshot maint-20261107-1432 --no-secret-scan"
 check "R5 the oldest maint-* snapshot beyond the last 3 is deleted" logged "vbox snapshot $VM delete maint-20261101-0000"
 check "R6 snapshots that are not maint-* are never deleted" not_logged "delete suite-ready-v4"
@@ -207,8 +202,6 @@ fresh; out=$(vm_maintain FAIL_STEP="downloads.claude.ai" 2>&1); rc=$?
 check "F-claude-update a failing claude install stops with FAILED claude-update" stopped_check claude-update
 fresh; out=$(vm_maintain STUB_CLAUDE_VERSION=0.0.1 2>&1); rc=$?
 check "F-claude-version an install that exits 0 but leaves the wrong claude version is FAILED claude-update" stopped_check claude-update
-fresh; out=$(vm_maintain STUB_PROXY_VERSION=0.0.1 2>&1); rc=$?
-check "F-proxy-version a wrong cli-proxy version stamp is FAILED cli-proxy-update" stopped_check cli-proxy-update
 fresh; out=$(vm_maintain FAIL_SDK=up 2>&1); rc=$?
 check "F-boot a VM that will not boot stops with FAILED boot and is still powered off" stopped_check boot
 fresh; out=$(vm_maintain FAIL_SDK=snapshot 2>&1); rc=$?
@@ -246,26 +239,25 @@ check "P2 all logins live: silent on stdout and stderr" test -z "$out"
 check "P3 all logins live: no operator page" sent_count 0
 check "P4 the probe makes no model call: only up, probe command, down" bash -c '[ "$(grep -c "^guest" "$1")" -eq 1 ] && ! grep -qE "claude -p|--print" "$1"' _ "$LOG"
 
-fresh; mkhome "$WORK/home" dead live none; out=$(vm_maintain 2>&1); rc=$?
+fresh; mkhome "$WORK/home" dead live; out=$(vm_maintain 2>&1); rc=$?
 check "P5 an expired claude login exits 1" rc_is 1
 check "P6 the report names the CLI and the exact claude login command" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -qF "claude auth login" <<<"$1"' _ "$out"
-check "P7 the report names the cli-proxy login that is missing, with its exact command" bash -c 'grep -q "cli-proxy.*EXPIRED" <<<"$1" && grep -qF -e "-codex-device-login" <<<"$1"' _ "$out"
 check "P8 a live codex login is not reported" out_lacks "codex EXPIRED"
-check "P9 the operator is paged once per expired CLI (claude and cli-proxy)" sent_count 2
+check "P9 the operator is paged once per expired CLI (claude)" sent_count 1
 out=$(vm_maintain 2>&1); rc=$?
-check "P10 a repeat probe of the same dead logins pages nobody again" sent_count 2
+check "P10 a repeat probe of the same dead logins pages nobody again" sent_count 1
 check "P11 a repeat probe still reports on stdout (the page is deduped, the report is not)" out_has "claude auth login"
-mkhome "$WORK/home" live live live; out=$(vm_maintain 2>&1); rc=$?
+mkhome "$WORK/home" live live; out=$(vm_maintain 2>&1); rc=$?
 check "P12 once the login is live again the probe is silent and re-arms the page" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$out"
-mkhome "$WORK/home" dead live live; out=$(vm_maintain 2>&1); rc=$?
-check "P13 a login that dies again pages again" sent_count 3
-mkhome "$WORK/home" live live live; out=$(vm_maintain 2>&1); rc=$?
+mkhome "$WORK/home" dead live; out=$(vm_maintain 2>&1); rc=$?
+check "P13 a login that dies again pages again" sent_count 2
+mkhome "$WORK/home" live live; out=$(vm_maintain 2>&1); rc=$?
 control "P-RED the expired-report check fails when every login is live" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -qF "claude auth login" <<<"$1"' _ "$out"
 
 fresh; out=$(vm_maintain STUB_PROBE_EMPTY=1 2>&1); rc=$?
 check "P15 a probe command that prints no result is FAILED probe, never read as healthy" bash -c '[ "$1" -ne 0 ] && grep -q "FAILED probe" <<<"$2"' _ "$rc" "$out"
-fresh; mkhome "$WORK/home" none none none; out=$(vm_maintain 2>&1); rc=$?
-check "P14 a guest with no login files reports all three CLIs" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -q "codex.*EXPIRED" <<<"$1" && grep -q "cli-proxy.*EXPIRED" <<<"$1"' _ "$out"
+fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
+check "P14 a guest with no login files reports both CLIs" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -q "codex.*EXPIRED" <<<"$1"' _ "$out"
 
 echo "== usage =="
 ARGS=(); fresh; out=$(vm_maintain 2>&1); rc=$?

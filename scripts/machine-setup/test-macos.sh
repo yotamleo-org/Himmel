@@ -34,7 +34,27 @@ if grepq "$out" -F 'WARNING: install bun failed'; then pass "brew-absent: instal
 run >/dev/null 2>&1
 n="$(jq '[.hooks.PreToolUse[]?.hooks[]?.command | select(test("auto-arm-on-cap"))] | length' "$t/home/.claude/settings.json")"
 if [ "$n" -eq 1 ]; then pass "auto-arm hook registered once (idempotent)"; else fail "auto-arm hook count=$n"; fi
-rm -rf "$t"
+t4="$(mktemp -d "$t/notty.XXXXXX")" || exit 1
+out4="$(env -i HOME="$t4/home" PATH="$bin" HIMMEL_PATH="$REPO_ROOT" CLAUDE_DIR="$t4/home/.claude" bash "$M" 2>&1 < /dev/null)"; rc4=$?
+if [ "$rc4" -eq 0 ]; then pass "no tty: macos.sh rc0"; else fail "no tty: rc=$rc4"; fi
+if grep -q 'auto-arm-on-cap' "$t4/home/.claude/settings.json"; then fail "no tty: auto-arm hook registered without consent"; else pass "no tty: auto-arm hook not registered unasked"; fi
+if grepq "$out4" -F 'skipped: no terminal on stdin to confirm' && grepq "$out4" -F 'MACOS_ASSUME_YES=1 bash'; then pass "no tty: step 5 skips cleanly and names how to opt in"; else fail "no tty: step 5 did not skip: $out4"; fi
+if grepq "$out4" -F 'Step 5:'; then fail "no tty: step 5 flagged as failed"; else pass "no tty: step 5 not a failure"; fi
+if grepq "$out4" -F 'skipped: no terminal on stdin, and the wizard' && grepq "$out4" -F "bootstrap.sh' --default-scope user"; then pass "no tty: step 9 skips cleanly with the bootstrap follow-up command"; else fail "no tty: step 9 did not skip: $out4"; fi
+if grepq "$out4" -F 'Step 9:'; then fail "no tty: step 9 flagged as failed"; else pass "no tty: step 9 not a failure"; fi
+rm -rf "$t" "$t4"
+
+shq_roundtrip() { bash -c "$(sed -n '/^shq() /p' "$M"); eval \"printf '%s' \$(shq \"\$1\")\"" _ "$1"; }
+odd_path="$(printf '/work/caf\303\251 %s "q" it%ss' "\$x" "'")"
+if [ "$(shq_roundtrip "$odd_path")" = "$odd_path" ]; then pass "macos.sh shq: a path with a non-ASCII byte, dollar, quotes and a space survives pasting"; else fail "macos.sh shq roundtrip: $(shq_roundtrip "$odd_path")"; fi
+
+setup_rc() { SHELL="$1" bash -c "$(sed -n '/^setup_shell_rc() {/,/^}/p' "$REPO_ROOT/scripts/setup.sh"); setup_shell_rc"; }
+if [ "$(setup_rc /bin/zsh)" = '~'/.zshrc ]; then pass "setup.sh names ~/.zshrc for zsh"; else fail "setup.sh zsh rc: $(setup_rc /bin/zsh)"; fi
+if [ "$(setup_rc /bin/bash)" = '~'/.bashrc ]; then pass "setup.sh names ~/.bashrc for bash"; else fail "setup.sh bash rc: $(setup_rc /bin/bash)"; fi
+if [ "$(setup_rc /usr/bin/fish)" = '~'/.config/fish/config.fish ]; then pass "setup.sh names fish's config.fish for fish"; else fail "setup.sh fish rc: $(setup_rc /usr/bin/fish)"; fi
+if [ "$(setup_rc /bin/dash)" = '~'/.profile ]; then pass "setup.sh falls back to ~/.profile for other shells"; else fail "setup.sh other-shell rc: $(setup_rc /bin/dash)"; fi
+if [ "$(setup_rc '')" = '~'/.profile ]; then pass "setup.sh falls back to ~/.profile when SHELL is unset"; else fail "setup.sh unset-SHELL rc: $(setup_rc '')"; fi
+if grep -q 'add to ~/.bashrc' "$REPO_ROOT/scripts/setup.sh"; then fail "setup.sh still hardcodes ~/.bashrc in the PATH hint"; else pass "setup.sh PATH hint is shell-aware"; fi
 
 t2="$(mktemp -d "${TMPDIR:-/tmp}/test-macos-brew.XXXXXX")"; bin2="$t2/bin"; brewlog="$t2/brew.log"; mkdir -p "$bin2"
 printf '#!/bin/sh\nexit 0\n' > "$bin2/crontab"; chmod +x "$bin2/crontab"

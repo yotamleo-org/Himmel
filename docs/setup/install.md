@@ -35,7 +35,20 @@ your `PATH`. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
 vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first; it
-installs Node.
+installs Node (on a Mac it runs `brew install node bun`, so Homebrew must be there first).
+
+**On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
+and `bun` if you want them. A new Mac leaves three things for you to do:
+
+- The Claude installer and `uv tool install` put commands in `~/.local/bin`. That folder is not
+  on your `PATH`. See [Put `~/.local/bin` on your `PATH`](new-machine.md#put-localbin-on-your-path-macos).
+- A new Mac has no git identity. Set `git config --global user.name` and `user.email` before
+  your first commit.
+- Sign in to `claude` and `gh` in the desktop session, not over SSH. Over SSH the login
+  Keychain is locked, and `gh auth status` reports a valid login as invalid.
+
+The full run is in [Getting started](../getting-started.md#1-install-the-tools); the contributor
+setup, with the doctor check, is [new-machine.md](new-machine.md#macos-clean-install-end-to-end).
 
 > **Windows is not supported**. himmel runs on Linux and macOS.
 
@@ -264,7 +277,7 @@ deal, and every guard has an off switch (see
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
 | | `user` | The harness is wired in **`~/.claude/settings.json`** | Nothing extra | Applies to *every* project you open on this machine, including ones you did not mean to gate |
-| **Install profile** | `starter` → `core` | 46 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins, the Jira CLI build, and, when qmd is already on the machine, the himmel search collection (no qmd shows a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3` | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 48 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins, the Jira CLI build, and, with `bun` installed, qmd search: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181 (without `bun` there is no qmd and a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3`; `bun` for qmd search | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, graphify MCP, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (60 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
