@@ -41,6 +41,19 @@ cr_on_term() {
   kill -TERM "$1" 2>/dev/null || :
 }
 
+cr_stop_unit() {
+  "$CR_TMO" -k 1 3 "$CR_SC" --user stop "$CR_STOP_UNIT" >/dev/null 2>&1 || :
+}
+
+cr_unit_gone() {
+  local out
+  cr_stop_unit
+  out="$("$CR_TMO" -k 1 3 "$CR_SC" --user show -p ActiveState -p Job "$CR_STOP_UNIT" 2>/dev/null)" || return 1
+  case "$out" in *Job=[1-9]*) return 1 ;; esac
+  case $'\n'"$out"$'\n' in *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;; esac
+  return 1
+}
+
 cr_fg() {
   "$@" 0<&0 &
   local p=$! r
@@ -52,7 +65,7 @@ cr_fg() {
     r=$?
   done
   if [ "$CR_TERM" = 1 ] && [ -n "$CR_STOP_UNIT" ]; then
-    "$CR_TMO" -k 1 3 "$CR_SC" --user stop "$CR_STOP_UNIT" >/dev/null 2>&1 || :
+    cr_stop_unit
   fi
   trap - TERM INT HUP
   return "$r"
@@ -86,7 +99,7 @@ cr_child() {
   if [ "$scoped" = yes ] && [ -r "$CR_FS$cpath/memory.peak" ]; then
     read -r peak < "$CR_FS$cpath/memory.peak" || peak=""
   fi
-  printf 'started=1\nscoped=%s\npeak=%s\n' "$scoped" "$peak" > "$res"
+  printf 'started=1\nscoped=%s\npeak=%s\n' "$scoped" "$peak" >> "$res"
   return "$rc"
 }
 
@@ -194,9 +207,19 @@ cr_run() {
       opts+=(-p "MemoryHigh=$mh" -p "MemoryMax=$mx" -p "MemorySwapMax=$ms" -p "OOMPolicy=$oom")
     fi
     CR_STOP_UNIT="$CR_UNIT" CR_SC="$sc" CR_TMO="$tmo"
+    local arg d='$' dd='$$'
+    local -a cmd=()
+    for arg in "$BASH" "$CR_SELF" --child "$res" "$CR_UNIT" "$mode" "$adj" -- "$@"; do
+      cmd+=("${arg//"$d"/"$dd"}")
+    done
     cr_fg "$sdrun" --user --wait --pipe --quiet --slice=himmel-batch.slice "--unit=$CR_UNIT" "--working-directory=$PWD" \
-      "${opts[@]}" ${envargs[@]+"${envargs[@]}"} -- "$BASH" "$CR_SELF" --child "$res" "$CR_UNIT" "$mode" "$adj" -- "$@"
+      "${opts[@]}" ${envargs[@]+"${envargs[@]}"} -- "${cmd[@]}"
     rc=$?
+    if [ "$rc" -ne 0 ] && [ "$CR_TERM" != 1 ] && ! grep -q '^started=1$' "$res" && ! cr_unit_gone; then
+      rm -f "$res"
+      cr_warn "$CR_UNIT is not confirmed stopped - not running the command unscoped"
+      exit "$rc"
+    fi
   fi
 
   while IFS='=' read -r k v; do

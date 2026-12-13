@@ -71,16 +71,38 @@ if [ -e "$D/hang" ]; then
   wait "$s"
   exit 0
 fi
-unit=""
-for a in "$@"; do
-  case "$a" in --unit=*) unit="${a#--unit=}" ;; esac
+[ ! -e "$D/client_fail" ] || exit 1
+unit=""; prev=""
+unitenv=("PATH=$D/bin" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+  case "$1" in --unit=*) unit="${1#--unit=}" ;; esac
+  if [ "$prev" = -E ]; then
+    case "$1" in
+      *=*) unitenv+=("$1") ;;
+      *) [ -z "${!1+x}" ] || unitenv+=("$1=${!1}") ;;
+    esac
+  fi
+  prev="$1"
+  shift
 done
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
 shift
+argv=()
+for a in "$@"; do
+  out=""
+  while [[ "$a" == *\$* ]]; do
+    out+="${a%%\$*}"; a="${a#*\$}"
+    if [[ "$a" == \$* ]]; then out+="\$"; a="${a#?}"
+    elif [[ "$a" =~ ^\{([A-Za-z_][A-Za-z0-9_]*)\}(.*)$ ]]; then
+      n="${BASH_REMATCH[1]}"; a="${BASH_REMATCH[2]}"
+      for e in "${unitenv[@]}"; do [ "${e%%=*}" != "$n" ] || out+="${e#*=}"; done
+    else out+="\$"; fi
+  done
+  argv+=("$out$a")
+done
 printf "0::/user.slice/user-'"$UID_N"'.slice/user@'"$UID_N"'.service/himmel.slice/himmel-batch.slice/%s\n" "$unit" > "$D/cg"
 mkdir -p "$D/fs/'"$SCOPE_DIR"'/$unit"
 [ ! -r "$D/peak" ] || cat "$D/peak" > "$D/fs/'"$SCOPE_DIR"'/$unit/memory.peak"
-"$@"
+env -i "${unitenv[@]}" "${argv[@]}"
 exit $?'
   mk_stub systemctl '
 printf "%s\n" "$*" >> "$D/systemctl.calls"
@@ -88,6 +110,7 @@ case "$*" in
   *is-system-running*) [ "$(cat "$D/sysrun_rc" 2>/dev/null || echo 0)" = 0 ] && { echo running; exit 0; }; exit 1 ;;
   *reset-failed*) exit 0 ;;
   "--user stop "*) echo stop >> "$D/order"; exit 0 ;;
+  *ActiveState*) printf "ActiveState=%s\n" "$(cat "$D/unit.ActiveState" 2>/dev/null || echo inactive)"; exit 0 ;;
   *himmel-batch.slice*) printf "MemoryMax=%s\n" "$(cat "$D/slice_memmax" 2>/dev/null || echo 17179869184)"; exit 0 ;;
   *show*) [ ! -e "$D/unit.fail" ] || exit 1
           printf "LoadState=%s\nResult=%s\n" "$(cat "$D/unit.LoadState" 2>/dev/null || echo not-found)" "$(cat "$D/unit.Result" 2>/dev/null || echo success)"; exit 0 ;;
@@ -317,6 +340,32 @@ run_in -- --kind suite -- "$D/cmd"
 chk 6d "user manager not running: no systemd-run call" 0 "$(lines "$D/systemd-run.calls")"
 chk 6d "user manager not running: one unscoped row" 1 "$(rowcount "$(LEDGER)" unscoped)"
 chk 6d "user manager not running: the command ran" 1 "$(lines "$D/cmd.log")"
+mk_box 6e; arm; echo 'x' > "$D/run/bus"
+printf '%s\n' '0::/system.slice/cronie.service' > "$D/cg"
+run_in -- --kind suite -- "$D/bin/bash" -c 'label=ok; printf "%s\n" "${label}"'
+chk 6e "a literal \${label} reaches the command through systemd-run" ok "$(cat "$D/out")"
+mk_box 6f
+FOO=bar BAZ=qux XDG_RUNTIME_DIR="$D/run" "$D/bin/systemd-run" -E FOO -E BAZ= -E NOPE -- \
+  "$D/bin/bash" -c 'printf "%s|%s|%s|%s" "${FOO-unset}" "${BAZ-unset}" "${NOPE-unset}" "${HOME-unset}"' > "$D/out"
+chk 6f "the service stub builds the environment from -E only" "bar||unset|unset" "$(cat "$D/out")"
+mk_box 6g; arm; echo 'x' > "$D/run/bus"; : > "$D/client_fail"
+printf '%s\n' '0::/system.slice/cronie.service' > "$D/cg"
+run_in -- --kind suite -- "$D/cmd"
+chk 6g "client failed, unit confirmed inactive: exit 0" 0 "$RC"
+has 6g "the unit is stopped before the fallback" "$D/systemctl.calls" '--user stop himmel-batch-suite-'
+chk 6g "the unscoped fallback runs once" 1 "$(lines "$D/cmd.log")"
+chk 6g "one unscoped row" 1 "$(rowcount "$(LEDGER)" unscoped)"
+for st in active activating deactivating; do
+  mk_box "6h-$st"; arm; echo 'x' > "$D/run/bus"; : > "$D/client_fail"; echo "$st" > "$D/unit.ActiveState"
+  printf '%s\n' '0::/system.slice/cronie.service' > "$D/cg"
+  run_in -- --kind suite -- "$D/cmd"
+  chk 6h "unit $st after stop: failure comes back" 1 "$RC"
+  chk 6h "unit $st after stop: the command is not run unscoped" 0 "$(lines "$D/cmd.log")"
+  has 6h "unit $st after stop: a WARN" "$D/err" 'WARN'
+done
+mk_box 6i
+"$D/bin/bash" "$RUNNER" --child "$D/res" u observe 0 -- "$D/bin/bash" -c 'echo marker >> "$0"' "$D/res"
+has 6i "the child appends to the result file, never truncates it after the start" "$D/res" 'marker'
 
 echo "== 7. fail open: no scope means a plain run and an unscoped row =="
 mk_box 7a; arm; echo 1 > "$D/start_rc"; echo 6 > "$D/cmd_rc"
