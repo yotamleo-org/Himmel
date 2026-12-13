@@ -569,7 +569,7 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
   const floor = bandAt(row.frontier.band_floor);
   if (floor < 0 || !chain) return [];
   const shadowed = new Set(modelData.shadowedPoints(frontier.points));
-  const usable = frontier.points.filter((p) => !shadowed.has(p) && Object.hasOwn(row.frontier.benchmarks, p.benchmark) && p.kinds?.length !== 0);
+  const usable = frontier.points.filter((p) => !shadowed.has(p) && Object.hasOwn(row.frontier.benchmarks, p.benchmark) && (p.kinds === undefined || p.kinds.includes(kind)));
   const pairs = new Map();
   for (const entry of chain.lanes) {
     if (chain.fallback?.[entry] === 'explicit-only') continue;
@@ -580,7 +580,7 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
       const provider = lane.provider ?? (native ? 'anthropic' : null);
       if (!state?.up || (!native && state.egress !== 'allow')) continue;
       if ((ask.provider && ask.provider !== provider) || (ask.exclude_family && ask.exclude_family === provider)) continue;
-      if (ask.named_lane && ask.named_lane !== 'native' && ask.named_lane !== lane.id) continue;
+      if (ask.named_lane && (ask.named_lane === 'native' ? !native : ask.named_lane !== lane.id)) continue;
       for (const m of lane.models ?? []) {
         if (!rankedClass(m) || !onChain(m, chainName) || !kindAllowedForModel(m, kind)) continue;
         if ((state.models?.[m.id]?.bank ?? state.bank) === 'spent') continue;
@@ -675,8 +675,8 @@ export function lintFrontier(doc, { table, data }) {
   const bands = new Set((data.bands ?? []).map((b) => b.name));
   for (const row of table.rows.filter((r) => r.frontier)) {
     const { benchmarks: weights = {}, band_floor: floor, q_floor: qFloor } = row.frontier;
-    const known = Object.keys(weights).length && Object.entries(weights).every(([b, w]) => Object.hasOwn(benchmarks, b) && w > 0);
-    if (!known || !bands.has(floor) || !(qFloor > 0 && qFloor <= 1)) gaps.push(`row ${row.id} has a frontier block with a bad benchmarks, band_floor or q_floor`);
+    const known = Object.keys(weights).length && Object.entries(weights).every(([b, w]) => Object.hasOwn(benchmarks, b) && Number.isFinite(w) && w > 0);
+    if (!known || !bands.has(floor) || !(Number.isFinite(qFloor) && qFloor > 0 && qFloor <= 1)) gaps.push(`row ${row.id} has a frontier block with a bad benchmarks, band_floor or q_floor`);
   }
   const registered = new Set(data.models.map((m) => m.id));
   return {

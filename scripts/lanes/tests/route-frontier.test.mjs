@@ -102,11 +102,29 @@ test('a candidate with under half the benchmark weight is not scored, and a cost
 });
 
 test('lint fails a bad point', () => {
-  for (const bad of [{ vendor_sourced: undefined }, { vendor_sourced: 'yes' }, { cost_per_task_usd: -1 }, { effort_source: 'guess' }, { benchmark: 'nope' }, { score: '50' }, { extra: 1 }]) {
+  for (const bad of [{ vendor_sourced: undefined }, { vendor_sourced: 'yes' }, { cost_per_task_usd: -1 }, { effort_source: 'guess' }, { benchmark: 'nope' }, { score: '50' }, { benchmark: ['terminal-bench-4.1'] }, { extra: 1 }]) {
     const p = point(bad);
     for (const [k, v] of Object.entries(p)) if (v === undefined) delete p[k];
     assert.equal(lintFrontier(doc([p]), { table: TABLE, data: MODELS }).gaps.length, 1, JSON.stringify(bad));
   }
+});
+
+test('lint fails a weight or q_floor that is not a number', () => {
+  for (const bad of [{ benchmarks: { 'terminal-bench-4.1': '1' } }, { q_floor: '0.97' }]) {
+    const table = { rows: [{ ...H12, frontier: { ...H12.frontier, ...bad } }] };
+    assert.equal(lintFrontier(SEED, { table, data: MODELS }).gaps.length, 1, JSON.stringify(bad));
+  }
+});
+
+test('a point scoped to kinds scores only asks of those kinds', () => {
+  const frontier = doc(SEED.points.map((p) => (p.model === 'gpt-6.3-astra' && p.kinds === undefined ? { ...p, kinds: ['ui-implement'] } : p)));
+  assert.notEqual(pick(H12, snapshot('himmel-code'), { frontier }).model, 'gpt-6.3-astra');
+  assert.equal(pick(H12, snapshot('himmel-code'), { frontier, kind: 'ui-implement' }).model, 'gpt-6.3-astra');
+});
+
+test('an ask naming the native lane gets no pick from another lane', () => {
+  const got = pick(H12, snapshot('himmel-code'), { ask: { named_lane: 'native' } });
+  assert.equal(got.lane, 'opus');
 });
 
 const dir = makeTmpDir('route-frontier-');

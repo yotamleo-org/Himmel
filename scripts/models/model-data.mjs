@@ -23,7 +23,7 @@ export function pointProblem(p, benchmarks) {
   if (!isText(p.model)) return 'has no model';
   if (!POINT_EFFORTS.has(p.effort)) return `has the effort ${JSON.stringify(p.effort)}`;
   if (!EFFORT_SOURCES.has(p.effort_source)) return `has the effort_source ${JSON.stringify(p.effort_source)}`;
-  if (!Object.hasOwn(benchmarks, p.benchmark)) return `names the unknown benchmark ${JSON.stringify(p.benchmark)}`;
+  if (!isText(p.benchmark) || !Object.hasOwn(benchmarks, p.benchmark)) return `names the unknown benchmark ${JSON.stringify(p.benchmark)}`;
   if (!isPositive(p.score)) return 'has a score that is not a number above 0';
   if (p.cost_per_task_usd !== null && !isPositive(p.cost_per_task_usd)) return 'has a cost_per_task_usd that is neither null nor a number above 0';
   if (!isText(p.source) || !/^\d{4}-\d{2}-\d{2}$/.test(p.retrieved)) return 'has no source or retrieved date';
