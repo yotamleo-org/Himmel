@@ -79,7 +79,7 @@ fi
 exit 2
 STUB
 chmod 755 "$t/qmd"
-printf '{"items":[{"id":"qmd-index","desired":false,"severity":"n/a"}]}' > "$t/status-qmd-off.json"
+printf '{"items":[{"id":"qmd-binary","desired":true,"severity":"n/a"},{"id":"qmd-index","desired":false,"severity":"n/a"}]}' > "$t/status-qmd-off.json"
 out="$(DOCTOR_STATUS_JSON="$t/status-qmd-off.json" HIMMEL_DOCTOR_SKILL_INDEX_QMD="$t/qmd" bash "$DOC" --only C44 --no-color 2>&1)"
 if grepq "$out" 'INFO C44-skill-index' && ! grepq "$out" 'FAIL C44-skill-index'; then
     pass "C44 qmd not wanted -> INFO, no FAIL"

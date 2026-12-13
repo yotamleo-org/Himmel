@@ -379,8 +379,8 @@ if want_row TK3; then
     if [ "$HAVE_BASE" = 1 ]; then
         norm() { sed -E 's/(unowned-prs=[^ ]*:)[0-9]+m/\1Nm/g; s/(dependabot=)[0-9]+:[0-9]+m:[0-9]+m/\1N:Nm:Nm/g; s/ (close-tracks|overdue-proofs)=([0-9]+|\?)//g; s/ ciwait=[^ ]*//g; s/ held=[^ ]*//g' "$1" | sed -e "s#$BASE#TREE#g" -e "s#$WT#TREE#g"; }
         rm -rf "$DB"
-        run_tick "$W/tk3-base" "$BASE_SUT"
-        run_tick "$W/tk3-head"
+        CI_CADENCE_STATE="$W/tk3-base.cadence" run_tick "$W/tk3-base" "$BASE_SUT"
+        CI_CADENCE_STATE="$W/tk3-head.cadence" run_tick "$W/tk3-head"
         same 'TK3 stdout is byte-equal (normalized minutes-since fields)' "$(norm "$W/tk3-head.out" | cksum)" "$(norm "$W/tk3-base.out" | cksum)"
         same 'TK3 exit status equals the base run' "$(cat "$W/tk3-head.rc")" "$(cat "$W/tk3-base.rc")"
     else
@@ -779,10 +779,11 @@ if want_row TK12; then
     ing=$!
     wait_for 30 test -e "$DB/spool/overflow.claimed"
     same 'TK12 an ingest paused at after-claim holds overflow.claimed' "$(spool_n '^overflow\.claimed$')" 1
-    obs_run >/dev/null 2>&1
+    HIMMEL_STATE_TEST_PAUSE=after-final-check obs_run >/dev/null 2>&1
     same 'TK12 a producer whose lock wait expired created a new plain overflow' "$(spool_n '^overflow$')" 1
-    sleep 0.7
-    ok 'TK12 the competing wrapper exited while the reference ingest stayed paused' "$(wait_for 60 wrapper_gone && echo 1 || echo 0)"
+    tk12_drain_done() { : >"$DB/test-release/after-final-check"; wrapper_gone; }
+    ok 'TK12 the competing wrapper exited while the reference ingest stayed paused' "$(wait_for 60 test -e "$DB/test-release/after-final-check.paused" && wait_for 60 tk12_drain_done && echo 1 || echo 0)"
+    rm -f "$DB/test-release/after-final-check" "$DB/test-release/after-final-check.paused"
     : > "$DB/test-release/after-claim"
     wait "$ing" 2>/dev/null
     rm -f "$DB/test-release/after-claim"

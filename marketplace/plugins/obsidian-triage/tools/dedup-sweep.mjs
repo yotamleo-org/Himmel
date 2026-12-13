@@ -79,13 +79,13 @@ function findClips(vault) {
   if (!existsSync(root)) return [];
   const out = [];
   for (const e of readdirSync(root, { withFileTypes: true })) {
-    if (e.isFile() && e.name.endsWith(".md")) {
+    if (e.isFile() && e.name.endsWith(".md") && !e.name.endsWith(".transcript.md")) {
       out.push(join(root, e.name));
     } else if (e.isDirectory()) {
       const sub = join(root, e.name);
       try {
         for (const s of readdirSync(sub, { withFileTypes: true })) {
-          if (s.isFile() && s.name.endsWith(".md")) out.push(join(sub, s.name));
+          if (s.isFile() && s.name.endsWith(".md") && !s.name.endsWith(".transcript.md")) out.push(join(sub, s.name));
         }
       } catch {}
     }

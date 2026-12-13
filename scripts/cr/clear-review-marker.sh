@@ -50,9 +50,8 @@
 #      A stand-in that was not taken is audited JUDGE-GO-NOT-TAKEN with the
 #      verb's refusal line; the clear never passes --open-threads-ok.
 #   4b. The ledger records NO finding at that SHA with an EMPTY/missing verdict
-#      — including `sug`, which gate 4 never blocks on. `amend`
-#      records are applied first, same as gate 4. A cleared head must carry a
-#      decision for every finding, not just crit|imp.
+#      — `sug` too, unless code-located with no fixed or agreed crit|imp beside
+#      it. `amend` records are applied first, same as gate 4.
 #   4e. A lane=full marker needs, on a branch with `score` rows, a
 #      `preflight` row (/pr-check step 2.8) stamped before the first `score`
 #      row at a commit this branch added. The docs-audit lane and a branch whose
@@ -582,7 +581,7 @@ if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$br
     fi
 fi
 # shellcheck disable=SC2016  # $-refs below are JS inside a single-quoted node script, not shell
-verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
+verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
     FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" node -e '
   const fs = require("fs"), e = process.env;
   const lines = fs.existsSync(e.LEDGER)
@@ -934,6 +933,12 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   }
   for (const v of unadjByKey.values()) {
       if (v.verdict === undefined || v.verdict === null || v.verdict === "") {
+          if (String(v.severity).toLowerCase() === "sug") {
+              const sc = cp.spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check", "--branch", e.BRANCH,
+                  "--head", e.FULL_SHA, "--id", v.id, "--artifact", v.artifact, "--perspective", v.perspective],
+                  { env: Object.assign({}, e, { CR_LEDGER: e.LEDGER }), encoding: "utf8" });
+              if (sc.status === 3) continue;
+          }
           unadjudicated.push({ id: v.id, severity: v.severity, file: v.file, artifact: v.artifact, perspective: v.perspective });
       }
   }
@@ -1284,7 +1289,7 @@ gate_4c_promote() {
         fi
         if [ "$_needs_decision" -eq 1 ]; then
             echo "  For each row without a defer command, resolve the finding and record its actual verdict at its own head:" >&2
-            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> --reason "<evidence>"\n' "$branch" >&2
+            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> [--set reason_code=<code> when the verdict is disproved or deferred] --reason "<evidence>"\n' "$branch" >&2
         fi
         rm -f "$_promote_out"
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
@@ -1435,6 +1440,105 @@ elif [ "${require_cross_model:-0}" = "1" ] && [ "${cleared_via_floor:-0}" != "1"
     clear_basis=" via=cross-model non_claude=${non_claude_responders:-0}"
 fi
 
+pair_advisory=0
+pair_scope_word=""
+pair_refused() {
+    local state="$1" why="$2"
+    case "$why" in
+        no-base|anchor-unavailable|pair-row-disabled|config-error)
+            echo "clear-cr-marker: reason=pair-missing scope=$pair_scope_word state=$state why=$why — diagnose $why; a re-run of the panel cannot clear it until it is repaired." >&2 ;;
+        floor-not-accepted)
+            echo "clear-cr-marker: reason=pair-missing scope=$pair_scope_word state=$state why=$why — a floor-only degrade clears only when the gate accepted the Claude floor at this head." >&2 ;;
+        *)
+            echo "clear-cr-marker: reason=pair-missing scope=$pair_scope_word state=$state why=$why — this head needs two reviewers from two families; re-run the panel (/pr-check step 3)." >&2 ;;
+    esac
+    audit "REFUSED reason=pair-missing scope=$pair_scope_word state=$state why=$why branch=$branch sha=$tip"
+    exit 14
+}
+pair_check() {
+    local anchor="" line="" root origin families slot_f ctx_f got
+    local scrub=(-u CRITICS_JSON -u CRITICS_BASE_JSON -u CRITICS_LOCAL_JSON -u HIMMELCTL_CACHE_DIR -u BASH_ENV)
+    if [ -n "${HIMMEL_REPO:-}" ]; then
+        case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
+    elif [ -r "$SCRIPT_DIR/../lib/pair-scope.sh" ]; then
+        anchor="$SCRIPT_DIR/../.."
+    fi
+    root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
+    if [ -n "$anchor" ]; then
+        line=$(env "${scrub[@]}" bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$branch" --head "$tip" --default "$family_default" 2>/dev/null) || line=""
+        case "$line" in *$'\n'*) line="" ;; esac
+        grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<<"$line" || line=""
+    fi
+    case "$line" in
+        "single off"|"single base="*) return 0 ;;
+        "pair blast "*) pair_scope_word=blast ;;
+        "pair trust "*) pair_scope_word=trust ;;
+        "pair refused "*) pair_scope_word=refused ;;
+        *) pair_scope_word=refused; pair_refused missing anchor-unavailable ;;
+    esac
+    families="$family_author_families"
+    [ "$families" != none ] || families=""
+    origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
+    slot_f=$(mktemp 2>/dev/null) || slot_f=""
+    ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
+    if [ -z "$slot_f" ] || [ -z "$ctx_f" ]; then pair_refused incomplete config-error; fi
+    got=""
+    if env "${scrub[@]}" bash -c ". \"\$1/scripts/lib/critics-config.sh\" && critics_config_resolve \"\$1/scripts/cr\"" _ "$anchor" > "$slot_f" 2>/dev/null \
+        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$tip" \
+            --slot-json "$slot_f" --families "$families" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
+        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
+            node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const fam = (m) => (m && m.family) || "-";
+              process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
+    fi
+    rm -f "$slot_f" "$ctx_f"
+    [ -n "$got" ] || pair_refused incomplete config-error
+    local state why reason fams
+    read -r state why reason fams <<<"$got"
+    case "$state" in
+        met) clear_basis="$clear_basis pair=met:$fams" ;;
+        degraded)
+            [ "$pair_scope_word" != refused ] || pair_refused incomplete degrade-on-refused
+            [ "$reason" != floor-only ] || [ "$cleared_via_floor" = 1 ] || pair_refused degraded floor-not-accepted
+            clear_basis="$clear_basis pair=degraded:$reason" ;;
+        *) pair_refused "$state" "$why" ;;
+    esac
+    pair_advisory=1
+}
+[ "$family_mode" != family ] || pair_check
+
+print_pair_advisory() {
+    local side="$git_dir/cr-advisory/$branch.jsonl"
+    [ -s "$side" ] || return 0
+    SIDE="$side" TIP="$tip" node -e '
+      const fs = require("fs"), cp = require("child_process"), e = process.env;
+      const near = new Map();
+      const reaches = (h) => {
+          if (!near.has(h)) {
+              let ok = h === e.TIP;
+              if (!ok) { try { cp.execFileSync("git", ["merge-base", "--is-ancestor", h, e.TIP], { stdio: "ignore" }); ok = true; } catch (_) { ok = false; } }
+              near.set(h, ok);
+          }
+          return near.get(h);
+      };
+      const oneLine = (s) => String(s == null ? "" : s).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+      const seen = new Set(), out = [];
+      for (const l of fs.readFileSync(e.SIDE, "utf8").split("\n")) {
+          let r;
+          try { r = JSON.parse(l); } catch (_) { continue; }
+          if (!r || typeof r.finding_id !== "string" || typeof r.key !== "string" || typeof r.text !== "string") continue;
+          if (!/^[0-9a-f]{40}$/.test(String(r.head)) || !reaches(r.head) || seen.has(r.key)) continue;
+          seen.add(r.key);
+          const where = oneLine(r.file) + ":" + oneLine(r.line);
+          let text = oneLine(r.text).replace(/^- \[[^\]]*\]:\s*/, "");
+          if (text.endsWith("[" + where + "]")) text = text.slice(0, -where.length - 2).trim();
+          out.push("- [" + oneLine(r.finding_id) + "]: " + text + " [" + where + "]");
+      }
+      if (out.length) console.log(["Withheld suggestions (advisory, after clear):", "## Suggestions (" + out.length + " found)", ...out].join("\n"));' ||
+        echo "clear-cr-marker: WARNING: the withheld-suggestion side file could not be printed ($side)." >&2
+    return 0
+}
+
 _path_in_diff() {
     local _p
     # read-sink-ok: $2 is this script's own mktemp of git diff --name-only -z
@@ -1463,7 +1567,7 @@ if [ -n "$blocking" ]; then
     fi
     rm -f "$_difffile" "$_bffile"
     echo "  If a finding is genuinely out-of-diff / pre-existing / out-of-scope, DEFER it to a ticket instead of downgrading or disproving it:" >&2
-    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
+    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
     audit "REFUSED reason=blocking-findings branch=$branch sha=$tip findings=$blocking"
     exit 15
 fi
@@ -1493,8 +1597,9 @@ if [ "${unadjudicated_count:-0}" -gt 0 ]; then
     echo "  not the diff/off default shown there — omitting a non-default value targets" >&2
     echo "  the WRONG ledger key and leaves the marker wedged:" >&2
     echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=<agreed-or-disproved> --reason \"<one line>\"" >&2
+    echo "  A disproved verdict also needs --set reason_code=<scope-creep|by-design|pre-existing|wrong|duplicate>; the amend is refused without it." >&2
     echo "  For a suggestion that is real but out of scope here, defer it instead:" >&2
-    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --reason \"<why>\"" >&2
+    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --reason \"<why>\"" >&2
     audit "REFUSED reason=unadjudicated-findings branch=$branch sha=$tip count=$unadjudicated_count"
     exit 14
 fi
@@ -1983,4 +2088,5 @@ if [ "${cleared_via_floor:-0}" = "1" ]; then
 else
     echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}). Safe to gh pr create."
 fi
+[ "$pair_advisory" -eq 0 ] || print_pair_advisory
 exit 0

@@ -23,9 +23,7 @@
 # shellcheck disable=SC2034 # CAF_* globals are the sourced function output contract.
 
 # The context tiers a dispatch may buy, cheapest first, and their window. Input
-# past 272k bills at a higher rate, so 272k is the default. Twin of
-# CODEX_CONTEXT_TIER_WINDOW in scripts/telegram/spawn-claudex.ts; the filter
-# suite fails if the two maps disagree.
+# past 272k bills at a higher rate, so 272k is the default.
 CAF_CONTEXT_TIERS="272k 353k 900k"
 caf_context_window() {
     case "$1" in

@@ -1359,17 +1359,17 @@ d36b="$tmp/c36b"; mk_stub "$d36b" 1 alive "HIMMEL-launcher2"
 rc36b=0
 KONSOLE_CMD="$d36b/konsole" PGREP_CMD="$d36b/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36b/proc" \
   HEADED_ARM_LOCK_DIR="$d36b/locks" \
-  HEADED_ARM_LAUNCHER="/some/repo/scripts/claude-codex" \
+  HEADED_ARM_LAUNCHER="/some/repo/scripts/claude-openrouter" \
   HEADED_ARM_LAUNCHER_ENV="CLAUDEX_LANE_OK=1 CLAUDE_CODE_EFFORT_LEVEL=medium" \
   HEADED_ARM_RECORDER=1 HEADED_ARM_UNAME=Linux \
   bash "$SCRIPT" "HIMMEL-launcher2" "doc36b.md" "$d36b/signal-never" "$PAST" "$d36b/log" "gpt-6-astra" >/dev/null 2>&1 || rc36b=$?
 wait_record "$d36b" || true
 rec36b="$(cat "$d36b/record" 2>/dev/null || true)"
-check "HEADED_ARM_LAUNCHER=claude-codex + RECORDER=1: exit 0" "$rc36b" "0"
+check "HEADED_ARM_LAUNCHER=claude-openrouter + RECORDER=1: exit 0" "$rc36b" "0"
 contains "resolved launcher: extra env tokens reach the konsole argv" "$rec36b" "CLAUDEX_LANE_OK=1 CLAUDE_CODE_EFFORT_LEVEL=medium"
 contains "resolved launcher: wrapped in script(1) with the SAME log path, appending (-a)" "$rec36b" "script -q -a -f $d36b/log -c"
-contains "resolved launcher: the launcher path reaches the recorded argv" "$rec36b" "/some/repo/scripts/claude-codex"
-not_contains "resolved launcher: not force-wrapped in bash (execs via its own shebang)" "$rec36b" "bash /some/repo/scripts/claude-codex"
+contains "resolved launcher: the launcher path reaches the recorded argv" "$rec36b" "/some/repo/scripts/claude-openrouter"
+not_contains "resolved launcher: not force-wrapped in bash (execs via its own shebang)" "$rec36b" "bash /some/repo/scripts/claude-openrouter"
 contains "resolved launcher: still carries --model gpt-6-astra, bare" "$rec36b" "--model gpt-6-astra --autocompact"
 contains "resolved launcher: still carries -n NAME" "$rec36b" "-n HIMMEL-launcher2"
 contains "resolved launcher (recorder branch): clears CLAUDE_JOB_DIR" "$rec36b" "-u CLAUDE_JOB_DIR"
@@ -1972,12 +1972,12 @@ for _m43 in headed headless; do
   contains "43b $_m43 console: argv carries the chief --mcp-config file" "$out43b" "chief.mcp.json"
 done
 
-for _m43r in headed headless claudex lanebin; do
+for _m43r in headed headless recorder lanebin; do
   d43r="$tmp/c43r-$_m43r"; mk_stub "$d43r" 1 alive
   _hl43r=0; _rec43r=0; _lau43r=claude
   [ "$_m43r" = headless ] && _hl43r=1
-  [ "$_m43r" = claudex ] && _rec43r=1
-  [ "$_m43r" = lanebin ] && _lau43r="$d43r/claude-codex"
+  [ "$_m43r" = recorder ] && _rec43r=1
+  [ "$_m43r" = lanebin ] && _lau43r="$d43r/claude-openrouter"
   rc43r=0
   out43r=$(HEADED_ARM_HEADLESS="$_hl43r" HEADED_ARM_RECORDER="$_rec43r" HEADED_ARM_LAUNCHER="$_lau43r" WORKER_SESSION_PROFILE_SETTINGS=/dev/null HEADED_ARM_CLAUDE_CLI=true \
     KONSOLE_CMD="$d43r/konsole" PGREP_CMD=true HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d43r/locks" HEADED_ARM_PROC="$d43r/proc" \

@@ -22,7 +22,7 @@ function usageKeepers(rows, now) {
   const recent = r => (typeof r.day === 'string' && r.day >= cutoffDay) || stamp(r.ts) >= cutoff;
   const undated = r => typeof r.day !== 'string' && Number.isNaN(stamp(r.ts));
   keepLatest(rows, keep, r => r.ticket, r => typeof r.ticket === 'string');
-  keepLatest(rows, keep, r => JSON.stringify([r.day, r.session, r.phase]),
+  keepLatest(rows, keep, r => JSON.stringify([r.day, r.session, r.phase, r.account ?? 'unknown']),
     r => r.kind === 'phase-cost' && typeof r.day === 'string');
   keepLatest(rows, keep, r => JSON.stringify([r.session, r.tool_use_id]), r => r.kind === 'route-call');
   rows.forEach((r, i) => { if (recent(r) || undated(r)) keep.add(i); });

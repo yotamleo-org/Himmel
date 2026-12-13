@@ -231,7 +231,8 @@ itself.
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
 when you decommission the bot.
 
-The `himmel` alias in `~/.local/bin` also stays; delete it yourself. Every
+The `himmel` alias and the `himmelctl` launchers in `~/.local/bin` are removed
+too, while they still carry himmel's marker. Every
 item, with its path and owner:
 [What changes on your machine](footprint.md).
 
@@ -446,7 +447,7 @@ statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
-the cli-proxy host roll, the installed-marketplaces catch-up, the
+the installed-marketplaces catch-up, the
 himmel plugin install, update and cache refresh, a **plugin install-state
 report** (`marketplace update` only re-syncs *already-installed*
 plugins, so it can't surface a himmel plugin that is missing or being served
@@ -631,8 +632,16 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
 - **Jira URL.** `JIRA_BASE_URL` now resolves from non-empty process env, station
   `.local`, the selected profile, then `himmel.conf`; `.env` is a one-release
   fallback. Station config is a trusted credential destination, guarded against
-  agent writes; repository project config cannot choose it. Verify Jira before
-  deleting the migrated legacy URL line; C74 then stops warning about it.
+  agent writes; repository project config cannot choose it. Check the new home
+  before you delete anything. Open `~/.himmel/himmel.conf` and confirm it has a
+  `JIRA_BASE_URL=` line with your Jira address. If it does not, keep the legacy
+  URL line. If it does, run this from your himmel clone:
+  `JIRA_PROJECT_KEY=<KEY> node scripts/jira/dist/index.js get <KEY>-1`.
+  Replace `<KEY>` with your Jira project key, without the angle brackets.
+  `<KEY>-1` is any ticket you can open. You should see one line with the ticket
+  key, type, status and title, then the ticket text. If it prints an error,
+  keep the legacy URL line. If it works, delete the migrated legacy URL line.
+  `himmel-doctor` then stops warning about it.
 - **Mismatch.** When `~/.himmel` already held a different value for a key, the
   apply prints `these keys hold different values in .env and in ~/.himmel
   (values not shown):`, then one `<KEY>: <.env path>  vs  <~/.himmel file>`
@@ -784,9 +793,8 @@ still need doing:
 ### Machine-local catch-up
 
 A merged pin bump reaches this checkout's **repo**. It does not reach the
-**machine**. `git pull` updates `scripts/lib/graphify-bin.sh` and
-`scripts/setup/cli-proxy-lane.sh`; it does not reinstall graphify, swap the
-running cli-proxy binary, or reload the qmd daemon.
+**machine**. `git pull` updates `scripts/lib/graphify-bin.sh`; it does not reinstall graphify or reload the
+qmd daemon.
 
 That staleness is invisible to `scripts/check-plugin-drift.sh`. For a
 `tag_release` / `mode: base` entry the guard reads `synced_base` (a literal in
@@ -799,14 +807,6 @@ unconditional rather than drift-driven:
 - **graphify pin sync:** reinstalls at the pinned version. When
   live `graphify-mcp` processes hold the `uv` tool dir it refuses to force and
   prints the exact reinstall command instead.
-- **cli-proxy-api host roll:** rolls the proxy only when the
-  machine's version stamp is **strictly older** than the `VERSION` pin. A host
-  at or ahead of the pin is left alone (never a downgrade), and a version that
-  cannot be compared (no `python3`, or a stamp that is not a version) is left
-  alone too, with the manual roll command printed instead.
-  `cli-proxy-lane.sh` owns the risk when it does roll: pin-aware, refuses to
-  bounce under a live codex-lane client, staged rollback, health-gated on
-  `/v1/models`.
 - **installed-marketplaces catch-up:**
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual` rows
   (`autoUpdate` off) nothing else refreshes. Failure-isolated: every row is
@@ -823,8 +823,8 @@ unconditional rather than drift-driven:
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
   `chief.sh --arm`, `headed-arm` and `arm-resume` launches refuse naming `claude
-  update` (print-only and `--dry-run` warn), and `himmel-doctor` check **C63**
-  WARNs.
+  update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
+  about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
@@ -837,7 +837,7 @@ unconditional rather than drift-driven:
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
-`cli_proxy`, `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
+`marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
@@ -879,7 +879,7 @@ bash scripts/machine-setup/reconcile-enabled-plugins.sh
 
 It uses a **whitelist**: only floor plugins survive; every other enabled plugin
 (including a future one that ships enabled) is set `false`. **`/himmel-doctor`**
-(check **C15**) reports drift read-only, so you can see the cost before acting.
+(its plugin-drift check) reports drift read-only, so you can see the cost before acting.
 
 **Keep a plugin you actually want:** add it to `~/.claude/settings.local.json`.
 The reconciler reads this sibling file and **bakes its entries into
@@ -912,8 +912,7 @@ echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc   # or ~/.zshrc / your pro
 export HIMMEL_RECONCILE_PLUGINS=1                        # this shell, now
 ```
 
-Other lanes inherit this for free: claudex workers seed their config from the
-same `~/.claude/settings.json`. (The codex lane uses a different plugin model: its
+(The codex lane uses a different plugin model: its
 leanness is governed by what `install-himmel-codex.sh` provisions, not an
 `enabledPlugins` map, and himmelctl's full-set enable stays a deliberate opt-in
 that `settings.local.json` protects.)

@@ -1,3 +1,4 @@
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -237,13 +238,13 @@ test('the lane guide holds the class table the lane list generates', () => {
 test('multi-lane role-capability bar: standalone lanes, kind bounds, hooks leaf exclusion, and cross-family judge', () => {
   const snap = snapshotOf(REG);
   const codexBuild = decide(REAL, snap, { kind: 'build', named_lane: 'codex-t3' }, REG);
-  assert.deepEqual([codexBuild.lane, codexBuild.model, codexBuild.class], ['codex-t3', 'gpt-6.2-sol', 'standard']);
+  assert.deepEqual([codexBuild.lane, codexBuild.model, codexBuild.class], ['codex-t3', 'gpt-6.3-astra', 'standard']);
 
   const codexUi = decide(REAL, snap, { kind: 'ui-implement', named_lane: 'codex-t3' }, REG);
   assert.deepEqual([codexUi.lane, codexUi.model, codexUi.effort], ['codex-t3', 'gpt-6.1-terra', 'medium']);
 
   const codexChief = decide(REAL, snap, { kind: 'chief', named_lane: 'codex-t3' }, REG);
-  assert.deepEqual([codexChief.lane, codexChief.model, codexChief.class, codexChief.effort], ['codex-t3', 'gpt-6.2-sol', 'deep', 'high']);
+  assert.deepEqual([codexChief.lane, codexChief.model, codexChief.class, codexChief.effort], ['codex-t3', 'gpt-6.3-astra', 'deep', 'high']);
 
   const agyChief = decide(REAL, snap, { kind: 'chief', named_lane: 'antigravity-t3' }, REG);
   assert.deepEqual([agyChief.lane, agyChief.model, agyChief.class, agyChief.effort], ['antigravity-t3', 'gemini-4-carbon', 'deep', 'medium']);

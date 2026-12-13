@@ -258,4 +258,20 @@ withoutF=$(membershipF "$work/tgtF-without")
   || fail "caseF: vault=none core target with its own .pre-commit-config.yaml must want pre-commit, without it n/a (got with=$withF without=$withoutF)"
 echo "ok: caseF — pre-commit wanted for a vault=none core target that ships its own .pre-commit-config.yaml"
 
+caseG_dir="$work/caseG-target"; mkdir -p "$caseG_dir"
+outG=$(cd "$caseG_dir" && HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheA")" "$node_bin" -e "
+const state = require('$state_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const answers = { role: 'adopter', tier: 'standard', scope: 'project', vault: { mode: 'none', path: '' }, handover: { mode: 'none', path: '' }, pluginSet: 'lean', lanes: [], alwaysOn: false };
+console.log(JSON.stringify(state.deriveTarget(manifest, answers)));
+")
+echo "$outG" | jq -e '.profile == "core"' >/dev/null || fail "caseG: starter answers should derive profile 'core' (got: $outG)"
+for id in qmd-binary qmd-daemon qmd-himmel-collection; do # t13b-ok: iterates manifest row ids, starts nothing
+  echo "$outG" | jq -e --arg id "$id" '.items[$id].enabled == true' >/dev/null \
+    || fail "caseG: a starter project install runs adopt.sh's qmd wiring, so '$id' must be enabled:true (got: $outG)"
+done
+echo "$outG" | jq -e '.items["qmd-index"].enabled == false' >/dev/null \
+  || fail "caseG: qmd-index probes the luna and skills collections a core install never registers, so it stays enabled:false (got: $outG)"
+echo "ok: caseG — a starter (core) project install records qmd-binary, qmd-daemon and qmd-himmel-collection as desired" # t13b-ok: prints manifest row ids, starts nothing
+
 echo "PASS"

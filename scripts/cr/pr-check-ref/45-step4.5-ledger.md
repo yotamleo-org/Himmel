@@ -43,10 +43,15 @@
        --set verdict=<agreed|disproved|conflict|unaddressed> \
        --reason 'adjudicated by /pr-check step 4.5'
    ```
+   A `disproved` or `deferred` verdict also carries a reason code: add
+   `--set reason_code=<code>` unless the row already has one that fits. With no
+   fitting code the append exits 2 and writes nothing. `disproved` takes `scope-creep`, `by-design`, `pre-existing`,
+   `wrong`, `duplicate` or `dismissed-unverified`; `deferred` takes
+   `scope-creep`, `pre-existing`, `duplicate`, `polish` or `post-cap`.
    A `deferred` verdict additionally carries its ticket, its follow-up class
    and the reason the gate reads (`--set verdict=deferred --set
    deferred_to=HIMMEL-<n> --set fu_class=<escape|hardening|polish> --set
-   'reason=<why out of scope>'`; without a class the append exits 2) — see the deferral paragraph below, whose
+   reason_code=<code> --set 'reason=<why out of scope>'`; without a class the append exits 2) — see the deferral paragraph below, whose
    `--set reason=` is a different field from `amend`'s own `--reason`.
    A `disproved` verdict on a finding whose text names a shell or platform
    (dash, bash, zsh, busybox, macOS, git-bash, ...) is refused with the generic
@@ -158,6 +163,7 @@
        --set fu_class=<escape|hardening|polish> \
        --set 'reason=<why it is out of scope for this branch>' \
        --reason 'deferred by /pr-check step 4.5'
+   # also pass --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap>: a deferral without one is refused
    ```
    (`--set reason=` is a DIFFERENT field from `amend`'s own `--reason` — the
    gate reads the finding's `reason`; `--reason` records why the row
@@ -202,7 +208,7 @@
    # reads the FINDING's reason). The whole --set operand is single-quoted,
    # not just its value: the free text after the `=` is pasted, so it is
    # shell-parsed the same way any other substituted literal is.
-   #   --set verdict=deferred --set deferred_to=HIMMEL-<n> --set fu_class=<escape|hardening|polish> --set 'reason=<why out of scope>'
+   #   --set verdict=deferred --set deferred_to=HIMMEL-<n> --set fu_class=<escape|hardening|polish> --set reason_code=<code> --set 'reason=<why out of scope>'
    ```
    `amend` APPENDS a supersede record — the ledger stays append-only and the
    correction is itself auditable. It refuses non-zero when no matching finding
