@@ -32,7 +32,8 @@ g commit -qam 'fix: plant an invariant failure' || exit 2
 out="$(cd "$fx" && HOME="$work/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$work/ledger" \
     bash "$fx/scripts/cr/impacted-suites.sh" --fast-local "$base..HEAD" --state-dir "$work/state" --lock-dir "$work/mutex" 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(FAST-LOCAL (SELECTION|SUMMARY)|fail )'
+printf '%s\n' "$out" | grep -E '^FAST-LOCAL (SELECTION|SUMMARY)'
+printf '%s\n' "$out" | awk '$1 == "fail" { print $1, $2, $3 }'
 echo "--fast-local exit: $rc"
 
 case "$out" in
