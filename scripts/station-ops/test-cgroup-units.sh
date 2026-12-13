@@ -159,8 +159,8 @@ absent symlink "nothing else written" "$UD/himmel-batch.slice"
 
 mk_box usage
 for args in "" "bogus" "arm --bogus" "disarm --enforce" "arm --enforce extra"; do
-  # shellcheck disable=SC2086
-  units $args
+  read -ra argv <<< "$args"
+  units ${argv[@]+"${argv[@]}"}
   chk usage "[$args] exits 2" 2 "$RC"
 done
 chk usage "nothing written" "" "$(tree)"

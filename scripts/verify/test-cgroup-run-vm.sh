@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Promise: on a leased clone an armed suite runs in a capped, caller-bound unit, and disarm and the rollback leave nothing behind.
 # Usage: test-cgroup-run-vm.sh [--vm NAME] | --guest <2|3|4|6|8|rollback> | Exit: 0 all passed; 1 a check failed; 2 usage; 3 no pool member; 4 setup failed. Needs a commit: the clone gets HEAD. --guest runs inside the leased clone and refuses without its marker.
-# shellcheck disable=SC2016,SC2034,SC2254
 set -uo pipefail
 
 VT_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +10,7 @@ fails=0
 ok() { printf 'ok - %s\n' "$1"; }
 bad() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected [$2] got [$3]"; fi; }
+# shellcheck disable=SC2254
 match() { case "$3" in $2) ok "$1" ;; *) bad "$1: [$3] does not match [$2]" ;; esac; }
 note() { printf 'note - %s\n' "$1"; }
 
@@ -21,6 +21,7 @@ g_init() {
     mkdir -p "$W" "$HOME/.himmel/state"
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     LEDGER="$HOME/.himmel/cgroup-events.jsonl"
+    # shellcheck disable=SC2034
     UD="$HOME/.config/systemd/user"
     V_REAL="$R/scripts/station-ops/cgroup/values.json"
     V_VM="$W/values-vm.json"
@@ -106,6 +107,7 @@ g_item3() {
 g_item4() {
     local before rc pid
     g_units "$V_VM" arm --enforce || { bad "arm --enforce"; return; }
+    # shellcheck disable=SC2016
     local hog='sleep 300 >/dev/null 2>&1 & echo $! >"$1"; python3 -c "import os; a=[os.urandom(1<<20) for _ in range(1400)]"'
     CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-probe4 -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
         bash -c "$hog" _ "$W/sleeper" >"$W/throttle.log" 2>&1 &
@@ -174,7 +176,8 @@ g_item8() {
     local out rc peak adj
     g_units "$V_VM" arm || { bad "arm"; return; }
     adj="$(cat /proc/self/oom_score_adj)"
-    out="$(CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-caller8 -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
+    # shellcheck disable=SC2016
+    out="$(CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-caller8 --bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
         bash -c 'u=$(sed "s#.*/##" /proc/self/cgroup); systemctl --user show "$u" -p BindsTo -p TimeoutStopUSec -p MemoryMax; echo "adj=$(cat /proc/self/oom_score_adj)"; python3 -c "import os,time; a=[os.urandom(1<<20) for _ in range(1024)]; time.sleep(2)"' 2>&1)"
     rc=$?
     printf '%s\n' "$out"
@@ -320,6 +323,7 @@ host_main() {
     . "$VT_HERE/cgroup-rehearse.sh"
     local tree base item
     RH_ACQUIRED=0 RH_UP=0 RH_WORK=""
+    # shellcheck disable=SC2034
     WANT_VM="${1:-}"
     trap host_cleanup EXIT
     trap 'exit 143' HUP INT TERM
@@ -329,15 +333,18 @@ host_main() {
     RH_ACQUIRED=1
     rh_assert_pool_member || return 3
     rh_bring_up || return 4
+    # shellcheck disable=SC2016
     vexec 'sudo -n install -d -m 0755 /var/lib/himmel-rehearsal && printf "himmel-rehearsal guest %s\n" "$(date -u +%FT%TZ)" | sudo -n tee /var/lib/himmel-rehearsal/guest >/dev/null' || return 4
     base="$(git -C "$REPO_ROOT" merge-base HEAD origin/main)" || return 4
     tree="$(extract_tree "$REPO_ROOT" HEAD)" || return 4
     TMP_DIRS+=("$tree")
     guest_tree_set || return 4
     stage_tree_run "$tree" || return 4
+    # shellcheck disable=SC2016
     git -C "$REPO_ROOT" diff --binary "$base" HEAD | vmux 'mkdir -p $HOME/himmel_tmp && cat >$HOME/himmel_tmp/head.patch' || return 4
     vexec "cd $GUEST_TREE && g='git -c user.email=t3@himmel.invalid -c user.name=t3 -c core.hooksPath=/dev/null' && git apply -R \$HOME/himmel_tmp/head.patch && git add -A && \$g commit -qm base && git update-ref refs/remotes/origin/main HEAD && git apply \$HOME/himmel_tmp/head.patch && git add -A && \$g commit -qm head" || return 4
     printf '== %s: head %s, ' "$VM" "$(git -C "$REPO_ROOT" rev-parse HEAD)"
+    # shellcheck disable=SC2016
     vexec '. /etc/os-release; printf "%s, %s, " "$ID" "$(systemctl --version | head -n 1)"; uname -r; nproc; free -m | sed -n 2p'
     for item in 2 3 4 8 6 rollback; do
         printf '== item %s\n' "$item"
