@@ -220,8 +220,20 @@ else
       test-*|*/test-*|*.test.*) continue ;;
     esac
     scanned_count=$((scanned_count + 1))
-    grep -q -F 'supported-models.json' "$TREE/$f" 2>/dev/null
-    g_rc=$?
+    if [ "$f" = scripts/cr/pr-check-context.sh ]; then
+      if body="$(sed -E \
+        -e "/^(scripts\/[^ ]+ )*scripts\/models\/supported-models\.json( scripts\/[^ ]+)*$/s#scripts/models/supported-models\.json##" \
+        -e "/^ *(':\(top\)scripts\/[^' ]+' )*':\(top\)scripts\/models\/supported-models\.json'( ':\(top\)scripts\/[^' ]+')*( \\\\)?$/s#':\(top\)scripts/models/supported-models\.json'##" \
+        "$TREE/$f" 2>/dev/null)"; then
+        grep -q -F 'supported-models.json' <<< "$body"
+        g_rc=$?
+      else
+        g_rc=2
+      fi
+    else
+      grep -q -F 'supported-models.json' "$TREE/$f" 2>/dev/null
+      g_rc=$?
+    fi
     if [ "$g_rc" -eq 0 ]; then
       out="$out${out:+
 }$f names supported-models.json outside scripts/lib/supported-models.cjs"
@@ -309,6 +321,22 @@ rejects "R4a deleting gpt-6.1-terra fails cross-registry" "gpt-6.1-terra"
 fresh
 printf '#!/usr/bin/env bash\ncat scripts/models/supported-models.json\n' > "$tmp/root/scripts/lib/second-reader.sh"
 rejects "R4b second .sh reader fails one-reader grep" "one-reader: scripts/lib/second-reader.sh"
+
+guard_list() {
+  mkdir -p "$tmp/root/scripts/cr" || bad "fixture mkdir failed"
+  printf '%s\n' 'scripts/lanes/route.mjs scripts/models/supported-models.json' \
+    "    ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/supported-models.json'" \
+    > "$tmp/root/scripts/cr/pr-check-context.sh"
+}
+
+fresh
+guard_list
+accepts "R4b2 guard-list entries in pr-check-context.sh pass"
+
+fresh
+guard_list
+printf 'cat scripts/models/supported-models.json\n' >> "$tmp/root/scripts/cr/pr-check-context.sh"
+rejects "R4b3 a reader in pr-check-context.sh still fails" "one-reader: scripts/cr/pr-check-context.sh"
 
 fresh
 edit "$SM" '(.models[] | select(.id == "gpt-6.1-sol") | .status) = "current"'
