@@ -80,6 +80,27 @@ case "$1 $2" in
       # page-completeness BLOCK and mis-fail the allow cases).
       unresolved|cr-degraded-unresolved|cr-absent-unresolved) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
       other-author) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"someuser"}}]}}]}}}}}' ;;
+      followup|answered|silent|other-opener|paged-followup|paged-clean|paged-error|paged-stuck)
+        first=coderabbitai last='coderabbitai[bot]' count=3
+        case "$GH_STUB_MODE" in
+          silent) count=1 ;;
+          answered|paged-clean) last=dev; count=2 ;;
+          other-opener) first=dev ;;
+        esac
+        case "$GH_STUB_MODE $*" in
+          paged-error*'endCursor=next'*) exit 1 ;;
+          paged-clean*'endCursor=next'*|paged-followup*'endCursor=next'*) ;;
+          paged-*)
+            jq -nc '{data:{repository:{pullRequest:{reviewThreads:{
+              pageInfo:{hasNextPage:true,endCursor:"next"},
+              nodes:[range(6) | {isResolved:true,comments:{nodes:[{author:{login:"dev"}}]}}]}}}}}'
+            exit 0 ;;
+        esac
+        jq -nc --arg first "$first" --arg last "$last" --argjson count "$count" '
+          {data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},
+            nodes:[{id:"PRRT_7",path:"src/a.sh",line:17,isResolved:true,
+            comments:{nodes:[{author:{login:$first}}]},
+            lastComments:{totalCount:$count,nodes:[{author:{login:$last}}]}}]}}}}}' ;;
       paged) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":true},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
       *) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
     esac ;;
@@ -496,6 +517,19 @@ if [ "$rl_rc" = 0 ] && [ -z "$rl_out" ]; then pass=$((pass+1)); echo "ok   RL0d-
 else fail=$((fail+1)); echo "FAIL RL0d-completed-not-rate-limited (rc=$rl_rc out=[$rl_out])"; fi
 GH_STUB_MODE=cr-absent GH_STUB_COMMENTS_FILE="$RL_COMMENTS" rg RL1-comment-rate-limited-relaxed-go 0
 has "$TMP/err-RL1-comment-rate-limited-relaxed-go" 'coderabbit best-effort relaxed\(rate_limited\)' "RL1 state line names rate_limited"
+
+GH_STUB_MODE=followup t resolved-cr-followup 2
+has "$TMP/out-resolved-cr-followup" 'src/a.sh:17 thread PRRT_7 .*follow-up' "resolved follow-up names path, id and reason"
+has "$TMP/calls-resolved-cr-followup.log" 'lastComments:comments\(last:1\).*totalCount.*author' "merge reads the newest author and comment count"
+GH_STUB_MODE=answered t resolved-agent-last 0
+GH_STUB_MODE=other-opener t resolved-human-opener 0
+GH_STUB_MODE=silent t resolved-no-reply 2
+has "$TMP/out-resolved-no-reply" 'PRRT_7 .*no reply' "zero replies have a separate reason"
+GH_STUB_MODE=paged-followup t seventh-thread-followup 2
+has "$TMP/out-seventh-thread-followup" 'PRRT_7 .*follow-up' "second page identifies the actual blocker"
+GH_STUB_MODE=paged-clean t second-page-clean 0
+GH_STUB_MODE=paged-error t second-page-failure-blocks 2
+GH_STUB_MODE=paged-stuck t stuck-cursor-blocks 2
 
 GH_STUB_MODE=clean rg M1-all-clean-go 0
 has "$TMP/err-M1-all-clean-go" 'codex hard pass · claude hard pass · coderabbit best-effort pass' "M1 state line"
