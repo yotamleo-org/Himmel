@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: every clip writer queues its note for the fast index and preserves existing note edits under concurrent writes
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
