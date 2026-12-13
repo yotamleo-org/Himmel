@@ -4,7 +4,9 @@
 # Local certification evaluates the full ledger gates at the checked-out SHA.
 # Only a confirmed unpublished branch can lose its unbound marker before push.
 #
-# Gates (ALL must hold):
+# Gates (ALL must hold). Gates 4 to 4g report every gap in one run (15 if a
+# finding blocks, else 14); the floors refuse at once. The ledger is written
+# only after every eligibility check, under the marker lock.
 #   1. A marker exists, or --pre-push requests certification of the local tip without one.
 #   2. The marker binds a pushed remote, destination ref, push ENDPOINT URL and
 #      diff-base SHA; the endpoint ref's ACTUAL head (resolved via the endpoint,
@@ -102,11 +104,8 @@
 # Usage: clear-review-marker.sh [<branch>] [--dry-run | --pre-push [--pr-files <title-file> <body-file>]]
 #        clear-review-marker.sh --check-findings --tip <full-sha> [--assume-go] <branch>
 #   --pre-push verifies the checked-out tip. An older published head keeps its marker until a successful push and normal clear.
-#   --dry-run  run every gate that can be checked without writing, report the
-#              verdict, then STOP (never clears). Skips the
-#              branch-wide still-open check specifically: that check's own
-#              underlying command amends the shared ledger as a side effect
-#              of checking, which --dry-run must never do (see gate 4c).
+#   --dry-run  run every gate without writing, report the verdict, then STOP
+#              (never clears). Gate 4c is read with `promote --check`.
 #   --check-findings  the GO-time read of gates 4, 4b and 4c, for
 #              ready-check.sh. It runs this script's own ledger verdict, the
 #              review-head rule above and the same blocking predicate, at <tip>,
@@ -522,8 +521,6 @@ if [ -n "$family_key" ]; then
 fi
 _merge_only_kinds='delegation|preflight|blast|comments'
 review_head="$tip"
-carry_merge_forward=0
-carry_row_written=0
 jg_fixed_ok=0
 _rr_head_file="$git_dir/cr-review-rounds/$branch.head"
 if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
@@ -541,7 +538,6 @@ if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
         elif [ -n "${marker_base:-}" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$marker_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
-            carry_merge_forward=1
             echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${marker_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
         fi
@@ -1251,30 +1247,34 @@ if [ -n "$F_family_error" ]; then
     exit 14
 fi
 }
-gate_4c_promote() {
-    local _promote_out _promote_rc _stillopen_count _pline _needs_decision _rh_arg
-    local mode=$1
-    if [ "$pre_push" -eq 1 ]; then mode=--check; fi
-    if [ -n "$1" ] && ! git cat-file -e "$tip^{commit}" 2>/dev/null; then
-        return 0
-    fi
+run_promote() {
+    local _rh_arg=""
+    if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null; then _rh_arg="$review_head"; fi
+    bash "$SCRIPT_DIR/review-round.sh" promote "$@" --branch "$branch" --head "$tip" ${_rh_arg:+--review-head "$_rh_arg"}
+}
+gate_4c_check() {
+    local _promote_out _promote_rc _stillopen_count _pline _needs_decision _dup_count _so_id _so_head
     _promote_out="$(mktemp 2>/dev/null || true)"
     if [ -n "$_promote_out" ]; then
-        _rh_arg=""
-        if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null; then _rh_arg="$review_head"; fi
-        bash "$SCRIPT_DIR/review-round.sh" promote ${mode:+"$mode"} --branch "$branch" --head "$tip" ${_rh_arg:+--review-head "$_rh_arg"} >"$_promote_out" 2>&1
+        run_promote --check >"$_promote_out" 2>&1
         _promote_rc=$?
     else
         _promote_rc=1
     fi
     if [ "$_promote_rc" -eq 3 ]; then
-        echo "clear-cr-marker: review-round.sh promote found still-open finding(s) at an earlier round head on $branch — refusing. Every round's ledger rows must carry a decision before the branch can clear, not just the tip's." >&2
         _stillopen_count=0
+        _dup_count=0
         _needs_decision=0
         if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
             while IFS= read -r _pline; do
                 case "$_pline" in
                     "still-open "*)
+                        _so_id=${_pline#still-open }; _so_id=${_so_id%% *}
+                        _so_head=${_so_id##*@}; _so_id=${_so_id%@*}
+                        case "$reported_ids" in *" $_so_id "*)
+                            case "$review_head" in "$_so_head"*) _dup_count=$((_dup_count + 1)); continue ;; esac ;;
+                        esac
+                        [ "$_stillopen_count" -gt 0 ] || echo "clear-cr-marker: review-round.sh promote found still-open finding(s) at an earlier round head on $branch — refusing. Every round's ledger rows must carry a decision before the branch can clear, not just the tip's." >&2
                         echo "  $_pline" >&2
                         _stillopen_count=$((_stillopen_count + 1))
                         case "$_pline" in
@@ -1292,8 +1292,9 @@ gate_4c_promote() {
             printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> [--set reason_code=<code> when the verdict is disproved or deferred] --reason "<evidence>"\n' "$branch" >&2
         fi
         rm -f "$_promote_out"
+        if [ "$_stillopen_count" -eq 0 ] && [ "$_dup_count" -gt 0 ]; then return 0; fi
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
-        exit 14
+        return 14
     elif [ "$_promote_rc" -ne 0 ]; then
         echo "clear-cr-marker: review-round.sh promote exited $_promote_rc (malformed ledger, bad head, missing ledger, or an unclean round) for $branch@${tip_short:-$tip} — refusing closed rather than clearing on a broken ledger." >&2
         if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
@@ -1301,20 +1302,10 @@ gate_4c_promote() {
         fi
         rm -f "$_promote_out"
         audit "REFUSED reason=promote-error branch=$branch sha=$tip code=$_promote_rc"
-        exit 14
+        return 14
     fi
     rm -f "$_promote_out"
-    if [ "$pre_push" -eq 1 ]; then
-        if [ "$(git rev-parse --verify "refs/heads/$branch")" != "$tip" ]; then
-            echo 'clear-cr-marker: branch moved during local review certification' >&2
-            exit 13
-        fi
-        if [ "$local_check_only" -eq 1 ]; then
-            echo "clear-cr-marker: certified local $branch at $tip. Clear any pending marker after a successful push."
-            exit 0
-        fi
-        marker_lane=$pending_lane marker_base=$pending_base
-    fi
+    return 0
 }
 if [ "$check_findings" -eq 1 ]; then
     if [ "${malformed:-0}" -gt 0 ]; then
@@ -1329,7 +1320,10 @@ if [ "$check_findings" -eq 1 ]; then
         echo "clear-cr-marker: --check-findings: ${unadjudicated_count} finding(s) at ${review_head:0:8} (gating ${tip:0:8}) have no recorded verdict." >&2
         exit 14
     fi
-    gate_4c_promote --check
+    reported_ids=" "
+    if git cat-file -e "$tip^{commit}" 2>/dev/null; then
+        gate_4c_check || exit $?
+    fi
     exit 0
 fi
 
@@ -1546,6 +1540,8 @@ _path_in_diff() {
     return 1
 }
 
+blocking_gap=0
+prereq_gap=0
 if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
     _difffile="$(mktemp 2>/dev/null || true)"
@@ -1569,7 +1565,7 @@ if [ -n "$blocking" ]; then
     echo "  If a finding is genuinely out-of-diff / pre-existing / out-of-scope, DEFER it to a ticket instead of downgrading or disproving it:" >&2
     echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
     audit "REFUSED reason=blocking-findings branch=$branch sha=$tip findings=$blocking"
-    exit 15
+    blocking_gap=1
 fi
 if [ -n "$fixed_under_go" ]; then
     echo "clear-cr-marker: fixed finding(s) at the reviewed head ${review_head:0:8} (covered by the judge GO at ${tip:0:8}, not blocking): $fixed_under_go" >&2
@@ -1601,7 +1597,7 @@ if [ "${unadjudicated_count:-0}" -gt 0 ]; then
     echo "  For a suggestion that is real but out of scope here, defer it instead:" >&2
     echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --reason \"<why>\"" >&2
     audit "REFUSED reason=unadjudicated-findings branch=$branch sha=$tip count=$unadjudicated_count"
-    exit 14
+    prereq_gap=1
 fi
 
 case "$missing_sweep" in
@@ -1616,11 +1612,11 @@ case "$missing_sweep" in
         echo "  A tag after an id (e.g. search-option-refused:-A) names why that record failed; a search takes only -n -i -w -E -F -G -P -I -l -e, so otherwise list the files in the sites= form." >&2
         echo "  Write those lines to a file, then: bash scripts/cr/write-verdicts.sh sweep --branch '$branch' --from-file <path>" >&2
         audit "REFUSED reason=missing-variant-sweep branch=$branch sha=$tip findings=${missing_sweep#ok }"
-        exit 14 ;;
+        prereq_gap=1 ;;
     *)
         echo "clear-cr-marker: could not read the variant-sweep records at $git_dir/cr-class-sweeps/$branch — refusing." >&2
         audit "REFUSED reason=variant-sweep-unreadable branch=$branch sha=$tip path=$git_dir/cr-class-sweeps/$branch"
-        exit 14 ;;
+        prereq_gap=1 ;;
 esac
 
 if [ "$marker_lane" = "full" ]; then
@@ -1668,11 +1664,11 @@ if [ "$marker_lane" = "full" ]; then
             echo "  Then record it: bash scripts/cr/ledger-append.sh preflight --head $tip --duration-secs <s> --hit <class>=fixed|checked|waived:<reason>   (a clean pass is the same call with no --hit)" >&2
             echo "  The row must be stamped BEFORE the branch's first score row. If a panel round already ran without it, a row recorded now does not satisfy this gate: ask the chief." >&2
             audit "REFUSED reason=missing-preflight branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
         *)
             echo "clear-cr-marker: could not evaluate the pre-round lessons pass from $ledger (the ledger, the merge-base with ${marker_base:0:8} or a score row's head is unreadable) — refusing closed." >&2
             audit "REFUSED reason=preflight-unreadable branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
     esac
 fi
 
@@ -1711,11 +1707,11 @@ if [ "$marker_lane" = "full" ]; then
             echo "  Run the pass, then record it: bash scripts/cr/ledger-append.sh blast --head $tip --duration-secs <s>" >&2
             echo "  To skip it, record why: bash scripts/cr/ledger-append.sh blast --head $tip --status off --reason \"<why>\"" >&2
             audit "REFUSED reason=missing-blast-radius branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
         *)
             echo "clear-cr-marker: could not evaluate the blast-radius gate (diff ${marker_base:0:8}...${tip:0:8} or $ledger unreadable) — refusing closed." >&2
             audit "REFUSED reason=blast-radius-unreadable branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
     esac
 fi
 
@@ -1803,19 +1799,31 @@ if [ "$marker_lane" = "full" ]; then
             echo "  Run the review, then record it: bash scripts/cr/ledger-append.sh comments --head $tip --count <n> --status ok" >&2
             echo "  To skip it, record why: bash scripts/cr/ledger-append.sh comments --head $tip --status off --reason codex-lane|agent-not-loaded" >&2
             audit "REFUSED reason=missing-comment-review branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
         *)
             echo "clear-cr-marker: could not evaluate the comment-review gate (the HIMMEL_REPO anchor's comment counter, the diff ${marker_base:0:8}...${tip:0:8}, or a comments row in $ledger is unusable) — refusing closed." >&2
             echo "  If the branch was rebased, earlier comments rows no longer resolve. Run the review, then record a row at the clearing head: bash scripts/cr/ledger-append.sh comments --head $tip --count <n> --status ok" >&2
             audit "REFUSED reason=comment-review-unreadable branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
     esac
 fi
 
-if [ "$DRY_RUN" -eq 1 ]; then
-    echo "clear-cr-marker: [dry-run] skipping the branch-wide still-open check — scripts/cr/review-round.sh promote amends the shared ledger as a side effect of checking, and --dry-run must never write. Run without --dry-run, or run 'scripts/cr/review-round.sh promote --branch $branch --head $tip' directly, for the branch-wide verdict." >&2
-else
-    gate_4c_promote ""
+reported_ids=" $(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write([...(j.blockingFiles||[]),...(j.unadjudicated||[])].map(r=>r.id).join(" "))})' 2>/dev/null) "
+gate_4c_check || prereq_gap=1
+
+[ "$blocking_gap" -eq 0 ] || exit 15
+[ "$prereq_gap" -eq 0 ] || exit 14
+
+if [ "$pre_push" -eq 1 ]; then
+    if [ "$(git rev-parse --verify "refs/heads/$branch")" != "$tip" ]; then
+        echo 'clear-cr-marker: branch moved during local review certification' >&2
+        exit 13
+    fi
+    if [ "$local_check_only" -eq 1 ]; then
+        echo "clear-cr-marker: certified local $branch at $tip. Clear any pending marker after a successful push."
+        exit 0
+    fi
+    marker_lane=$pending_lane marker_base=$pending_base
 fi
 
 command -v gh >/dev/null 2>&1 || {
@@ -1868,7 +1876,6 @@ record_carry_row() {
         audit "REFUSED reason=carry-row-write-failed branch=$branch sha=$tip"
         return 1
     fi
-    carry_row_written=1
 }
 if [ -n "$pr_num" ]; then
     if [ "$pr_head" != "$tip" ]; then
@@ -1880,9 +1887,6 @@ if [ -n "$pr_num" ]; then
         echo "clear-cr-marker: PR #$pr_num exists but check-ci.sh is missing at $CHECK_CI — cannot certify CI. Refusing." >&2
         audit "REFUSED reason=no-check-ci branch=$branch pr=#$pr_num"
         exit 16
-    fi
-    if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
-        record_carry_row || exit 14
     fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
@@ -2052,7 +2056,17 @@ fi
 # The window the claim opens — the canonical path is empty between the rename
 # and the delete-or-restore — is closed on the way out by restore_marker_claim
 # above, on every exit path AND on INT/TERM/HUP.
-if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
+if [ "$pre_push" -eq 0 ]; then
+    promote_rc=0
+    promote_log=$(run_promote 2>&1) || promote_rc=$?
+    if [ "$promote_rc" -ne 0 ]; then
+        printf '%s\n' "$promote_log" >&2
+        echo "clear-cr-marker: every gate passed but the promotion commit failed (review-round.sh promote exit $promote_rc) — keeping the marker. Rows already appended stay in the ledger. Repair and re-run." >&2
+        audit "REFUSED reason=promote-write-failed branch=$branch sha=$tip code=$promote_rc"
+        exit 14
+    fi
+fi
+if [ "$review_head" != "$tip" ]; then
     record_carry_row || exit 14
 fi
 _pending_claim="$marker.clearing.$$"

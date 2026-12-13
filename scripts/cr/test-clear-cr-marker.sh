@@ -2358,20 +2358,18 @@ _r1="${sha:0:8}"
 _tip=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
 write_marker "$tmp" "$_tip"
 write_ledger "$tmp" \
-    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-agreed","severity":"imp","file":"a.sh","line":1,"verdict":"agreed"}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-agreed","severity":"imp","file":"a.sh","line":1,"verdict":"agreed","fingerprint":"fp-r1"}' "$_r1")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r2-fixed","severity":"sug","file":"a.sh","line":3,"verdict":"fixed"}' "${_tip:0:8}")" \
     "$(avail_ok "${_tip:0:8}")"
 write_sweeps "$tmp" "SWEEP [r1-agreed@$_r1] class=unquoted path :: sites=a.sh:1, b.sh:4" \
     "SWEEP [r2-fixed@${_tip:0:8}] class=typo :: single-site search=git grep -n typo -- a.sh b.sh c.sh"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 _ledger_before="$(cat "$tmp/.git/cr-critic-scores.jsonl")"
-run_clear "$tmp" 0 "--dry-run with a promotable earlier-round row -> exit 0, gate 4c skipped" --dry-run
+run_clear "$tmp" 0 "--dry-run with a promotable earlier-round row -> exit 0, gate 4c read only" --dry-run
 if marker_exists "$tmp"; then pass; else fail "8f dry-run: marker must REMAIN"; fi
 _ledger_after="$(cat "$tmp/.git/cr-critic-scores.jsonl")"
 if [ "$_ledger_before" = "$_ledger_after" ]; then pass; else
     fail "8f dry-run must NEVER write to the shared ledger -- content changed: before=[$_ledger_before] after=[$_ledger_after]"; fi
-if grepq "$LAST_CLEAR_OUT" -F 'skipping the branch-wide still-open check'; then pass; else
-    fail "8f dry-run must say it skipped the mutating branch-wide check: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 sweep_fixture() {
@@ -4596,6 +4594,88 @@ for qe3 in pair-fail finding-fail model-change avail-fail; do
     pair_merge_has "QE3 $qe3 merge gate" "NOTE: k=2 met (google,openai)"
     rm -rf "$tmp"
 done
+
+CM_ANCHOR_SELF=1
+ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl"; }
+same_ledger() { if [ "$(ledger_hash)" = "$_h" ]; then pass; else fail "$1: the ledger changed"; fi; }
+out_has() { if grepq "$LAST_CLEAR_OUT" -F -- "$2"; then pass; else fail "$1: missing [$2]: $LAST_CLEAR_OUT"; fi; }
+out_count() { if [ "$(grep -cF -- "$2" <<< "$LAST_CLEAR_OUT")" -eq "$3" ]; then pass; else fail "$1: [$2] must appear $3 time(s): $LAST_CLEAR_OUT"; fi; }
+gap_fixture() {
+    make_repo || exit 1
+    _r1="${sha:0:8}"
+    cm_commit "$tmp" src/a.sh "$_CM_CODE" || fail "gap_fixture: cm_commit"
+    (cd "$tmp" && site_files && git commit -qm "sites" -- a.sh b.sh c.sh && git push -q origin feat/x) >/dev/null 2>&1
+    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    write_marker "$tmp" "$sha" full "" "" "$_cm_ts"
+    _f_old=$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-agreed","severity":"imp","file":"a.sh","line":1,"verdict":"agreed","fingerprint":"fp-r1"}' "$_r1")
+    _f_tip=$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"tip-1","severity":"sug","file":"","line":0,"verdict":"disproved"}' "$sha")
+    write_sweeps "$tmp" "SWEEP [r1-agreed@$_r1] class=unquoted path :: sites=a.sh:1, b.sh:4"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+
+gap_fixture
+write_sweeps "$tmp"
+write_ledger "$tmp" "$_f_old" "${_f_tip/disproved/}" "$(avail_ok "$sha")"
+_h=$(ledger_hash)
+run_clear "$tmp" 14 "14-all sweep, verdict and comments row missing -> exit 14"
+out_has "14-all sweep" "REFUSED reason=missing-variant-sweep"
+out_has "14-all verdict" "REFUSED reason=unadjudicated-findings"
+out_has "14-all comments" "REFUSED reason=missing-comment-review"
+out_count "14-all one remedy per gap" "REFUSED reason=" 3
+same_ledger "14-all"
+write_ledger "$tmp" "$_f_old" "${_f_tip/disproved/}" "$(avail_ok "$sha")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"blk-1","severity":"crit","file":"a.sh","line":1,"verdict":"agreed"}' "$sha")"
+_h=$(ledger_hash)
+run_clear "$tmp" 15 "15-all a blocker wins over the other gaps -> exit 15"
+out_has "15-all blocker" "REFUSED reason=blocking-findings"
+out_has "15-all sweep" "REFUSED reason=missing-variant-sweep"
+out_has "15-all verdict" "REFUSED reason=unadjudicated-findings"
+out_has "15-all comments" "REFUSED reason=missing-comment-review"
+same_ledger "15-all"
+if marker_exists "$tmp"; then pass; else fail "15-all: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+gap_fixture
+write_ledger "$tmp" "$_f_old" "$_f_tip" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+_h=$(ledger_hash)
+run_clear "$tmp" 0 "ro-dry dry-run with a promotable row -> exit 0" --dry-run
+same_ledger "ro-dry"
+git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "ro-pre: push main"
+run_clear "$tmp" 0 "ro-pre pre-push with a promotable row -> exit 0" --pre-push
+same_ledger "ro-pre"
+write_marker "$tmp" "$sha" full "" "" "$_cm_ts"
+stub_gh "$tmp" 7; stub_check_ci "$tmp" 1
+run_clear "$tmp" 16 "ci-16 failing CI -> exit 16"
+same_ledger "ci-16"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$tmp/scripts/lib/shared-branch-lock.sh" \
+    acquire "$tmp" feat/x other-writer >/dev/null 2>&1 || fail "race-13: the fixture did not acquire the marker lock"
+REVIEW_MARKER_LOCK_WAIT_SECONDS=0 run_clear "$tmp" 13 "race-13 marker lock busy -> exit 13"
+same_ledger "race-13"
+rm -rf "$(marker_lock_dir "$tmp")"
+mv "$tmp/scripts/cr/ledger-append.sh" "$tmp/scripts/cr/ledger-append.real.sh"
+# shellcheck disable=SC2016  # the stub's own $1 and $@ expand when it runs
+printf '#!/usr/bin/env bash\n[ "$1" != amend ] || exit 9\nexec bash "${BASH_SOURCE[0]%%/*}/ledger-append.real.sh" "$@"\n' > "$tmp/scripts/cr/ledger-append.sh"
+run_clear "$tmp" 14 "commit-fail a failed promotion write -> exit 14"
+out_has "commit-fail" "REFUSED reason=promote-write-failed"
+same_ledger "commit-fail"
+if marker_exists "$tmp"; then pass; else fail "commit-fail: marker must REMAIN"; fi
+mv "$tmp/scripts/cr/ledger-append.real.sh" "$tmp/scripts/cr/ledger-append.sh"
+run_clear "$tmp" 0 "commit-ok the clean clear promotes -> exit 0"
+if grepq "$LAST_CLEAR_OUT" -F 'CR clean' && [ "$(ledger_hash)" != "$_h" ]; then pass; else
+    fail "commit-ok: the clear must record the promotion"; fi
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+_h=$(ledger_hash)
+run_clear "$tmp" 0 "ro-mf dry-run at a merge-forward tip -> exit 0" --dry-run
+same_ledger "ro-mf"
+stub_gh "$tmp" 7; stub_check_ci "$tmp" 1
+run_clear "$tmp" 16 "ci-mf failing CI at a merge-forward tip -> exit 16"
+same_ledger "ci-mf"
+rm -rf "$tmp"
+CM_ANCHOR_SELF=
 
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
