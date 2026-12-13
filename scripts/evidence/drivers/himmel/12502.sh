@@ -29,6 +29,7 @@ gate() { (cd "$w/repo" && TMPDIR="$w/tmp" HIMMEL_TMP_ROOT="$w/tmp" bash "$src/sc
 rc=0; out="$(gate)" || rc=$?
 printf '%s\n' "$out" | grep -E '^knockout-gate:'
 [ "$rc" -eq 1 ] || fail "the gate did not fail a vacuous change (exit $rc)"
+printf '%s\n' "$out" | grep -q 'knockout-gate: all-green' || fail "no suite ran and missed the change"
 out="$(gate --warn)" || fail "report mode did not exit 0"
 printf '%s\n' "$out" | grep -E '^::warning title=knockout gate::' || fail "report mode printed no warning"
 grep -F 'bash scripts/ci/knockout-ci.sh --warn' "$src/.github/workflows/knockout-gate.yml" || fail "the workflow does not run the CI entry"
