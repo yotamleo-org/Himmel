@@ -283,7 +283,7 @@ _crg_alert() {
 }
 
 _crg_coderabbit() {
-    local owner="$1" name="$2" num="$3" head="$4" st rl threads complete unresolved locs
+    local owner="$1" name="$2" num="$3" head="$4" st rl threads page cursor="" sent pages=0 cargs
     _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_RAW=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""
     if st=$(cr_signal_state "$owner" "$name" "$head" </dev/null); then
         _CRG_CR_RAW="$st"
@@ -307,36 +307,59 @@ _crg_coderabbit() {
         _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="status query failed"; _CRG_CR_DEG="CodeRabbit status query failed"
     fi
 
-    # shellcheck disable=SC2016  # GraphQL variables ($owner/$name/$number) are literal here
-    if ! threads=$(_crg_gh api graphql \
-        -f owner="$owner" -f name="$name" -F number="$num" \
-        -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved path line comments(first:1){nodes{author{login}}}}}}}}' \
-        </dev/null 2>/dev/null); then
-        _CRG_CR_DEG="${_CRG_CR_DEG:+$_CRG_CR_DEG; }reviewThreads query failed"
-        [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads query failed"; }
-        return 0
-    fi
-    complete=$(printf '%s' "$threads" | jq -r \
-        '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage == false' \
-        2>/dev/null || echo false)
-    unresolved=$(printf '%s' "$threads" | jq -r \
-        '[.data.repository.pullRequest.reviewThreads.nodes[]? | select(.isResolved==false) | select((.comments.nodes[0].author.login // "") | test("coderabbit"; "i"))] | length' \
-        2>/dev/null || true)
-    if [ -z "$unresolved" ]; then
-        _CRG_CR_DEG="${_CRG_CR_DEG:+$_CRG_CR_DEG; }reviewThreads parse failed"
-        [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads parse failed"; }
-        return 0
-    fi
-    if [ "$unresolved" -eq 0 ] 2>/dev/null && [ "$complete" != "true" ]; then
-        _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="over 100 threads"
-        _CRG_CR_HOLD="PR #$num has more review threads than the gate's single page (100) — cannot certify zero unresolved CodeRabbit threads. Check threads manually, or bypass with CR_MERGE_GATE_OK=1."
-    elif [ "$unresolved" -gt 0 ] 2>/dev/null; then
-        locs=$(printf '%s' "$threads" | jq -r \
-            '[.data.repository.pullRequest.reviewThreads.nodes[]? | select(.isResolved==false) | select((.comments.nodes[0].author.login // "") | test("coderabbit"; "i")) | "\(.path // "?"):\(.line // "?")"] | join(", ")' \
-            2>/dev/null || true)
-        _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="$unresolved thread(s)"
-        _CRG_CR_HOLD="$unresolved unresolved CodeRabbit review thread(s) on PR #$num [$locs]. Fix + RESOLVE each thread (operator rule 2026-07-12), or bypass with CR_MERGE_GATE_OK=1 in the launching shell if already adjudicated."
-    fi
+    while [ "$pages" -lt 50 ]; do
+        sent="$cursor"
+        cargs=()
+        [ -z "$cursor" ] || cargs=(-f "endCursor=$cursor")
+        # shellcheck disable=SC2016  # GraphQL and jq variables
+        if ! threads=$(_crg_gh api graphql \
+            -f owner="$owner" -f name="$name" -F number="$num" ${cargs[@]+"${cargs[@]}"} \
+            -f query='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){totalCount nodes{author{__typename login}}}}}}}}' \
+            </dev/null 2>/dev/null); then
+            [ "$pages" -eq 0 ] || break
+            _CRG_CR_DEG="${_CRG_CR_DEG:+$_CRG_CR_DEG; }reviewThreads query failed"
+            [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads query failed"; }
+            return 0
+        fi
+        # shellcheck disable=SC2016  # jq variables
+        if ! page=$(printf '%s' "$threads" | jq -er --arg pr "$num" '
+            def rabbit: . == "coderabbitai" or . == "coderabbitai[bot]";
+            def human: .author.__typename != "Bot" and
+                ((.author.login // "") | length > 0 and ((startswith("coderabbitai") or endswith("[bot]")) | not));
+            def location: "\((.path // "?") | gsub("[[:cntrl:]]"; "?")):\(.line // .originalLine // "?")";
+            .data.repository.pullRequest.reviewThreads
+            | [.nodes[]? | select(.isResolved == false and ((.comments.nodes[0].author.login // "") | test("coderabbit"; "i")))
+               | location] as $open
+            | [.nodes[]? | select(.isResolved and (.comments.nodes[0].author.login | rabbit))
+               | .lastComments as $recent
+               | if $recent.totalCount > 1 and ($recent.nodes[-1].author.login | rabbit)
+                 then "\(location) thread \(.id) (unanswered follow-up)"
+                 elif $recent.totalCount > 0 and (any($recent.nodes[]; human) | not)
+                 then "\(location) thread \(.id) (no reply from a non-bot in recent comments)"
+                 else empty end] as $pending
+            | (if .pageInfo.hasNextPage == false then "done" elif .pageInfo.hasNextPage == true then "next \(.pageInfo.endCursor // "")" else "missing" end),
+              (if ($open | length) > 0 then "\($open | length) unresolved CodeRabbit review thread(s) on PR #\($pr) [\($open | join(", "))]. Fix + RESOLVE each thread (operator rule 2026-07-12), or bypass with CR_MERGE_GATE_OK=1 in the launching shell if already adjudicated."
+               else empty end),
+              (if ($pending | length) > 0 then "Resolved CodeRabbit threads on PR #\($pr) need a reply: \($pending | join(", "))."
+               else empty end)' 2>/dev/null); then
+            [ "$pages" -eq 0 ] || break
+            _CRG_CR_DEG="${_CRG_CR_DEG:+$_CRG_CR_DEG; }reviewThreads parse failed"
+            [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads parse failed"; }
+            return 0
+        fi
+        cursor=${page%%$'\n'*}
+        if [ "$page" != "$cursor" ]; then
+            _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="review threads"
+            _CRG_CR_HOLD=${page#*$'\n'}
+            _CRG_CR_HOLD=${_CRG_CR_HOLD//$'\n'/ }
+            return 0
+        fi
+        case "$cursor" in done) return 0 ;; "next "*) cursor=${cursor#next } ;; *) break ;; esac
+        [ -n "$cursor" ] && [ "$cursor" != "$sent" ] || break
+        pages=$((pages + 1))
+    done
+    _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="incomplete threads"
+    _CRG_CR_HOLD="PR #$num has more review threads than the gate could read. Check the remaining pages and re-run."
     return 0
 }
 

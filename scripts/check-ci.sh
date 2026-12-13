@@ -115,7 +115,7 @@
 #       recipe the message prints (deferred needs a tracked ticket AND a reason,
 #       disproved needs a reason; a disposition never carries to a new head),
 #       then re-run
-#   4 — retired — no longer emitted. 9 — (armed only) every thread is resolved but a resolved CodeRabbit thread has no reply from a non-bot login in its last five comments: the message names path:line and thread id; answer it with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason and re-run (an unreadable read is exit 2).
+#   4 — retired — no longer emitted. 9 — (armed only) every thread is resolved but a resolved CodeRabbit thread has an unanswered follow-up or no non-bot reply in its last five comments: the message names path:line and thread id; answer it with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason and re-run (an unreadable read is exit 2).
 #   7 — only under CHECK_CI_DISTINCT_DEADLINE=1: the
 #       DEADLINE-PENDING verdict that is otherwise exit 2 — nothing failed, checks
 #       still pending at the --max-wait deadline. Never a red (that stays 1).
@@ -233,8 +233,8 @@ exit codes: 0 = checks green + all blocking review threads resolved
                 through --grace). CLEAN/HAS_HOOKS/UNSTABLE pass; UNKNOWN or unreadable = 2.
             7 = only under CHECK_CI_DISTINCT_DEADLINE=1: checks still pending at the --max-wait
                 deadline (the DEADLINE-PENDING verdict that is otherwise 2). Never a red.
-            9 = (if armed) every thread is resolved but a resolved CodeRabbit thread has no reply from a
-                non-bot login in its last five comments: the message names path:line and thread id. Answer it with
+            9 = (if armed) every thread is resolved but a resolved CodeRabbit thread has an unanswered follow-up
+                or no non-bot reply in its last five comments: the message names path:line and thread id. Answer it with
                 plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason fixed|followup|rejected, then re-run.
                 An unreadable read is 2.
             --max-wait below --settle is a usage error (64).
@@ -1324,8 +1324,8 @@ silent_resolved_gate() {
     fi
     n=${silent%%$'\n'*}
     [ "$n" != 0 ] || return 0
-    echo "check-ci: ${ctx}$n resolved CodeRabbit thread(s) on PR #$num have no reply — answer each with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason \"fixed <sha>|followup <KEY-n>|rejected <why>\", then re-run:" >&2
-    printf '%s' "${silent#*$'\n'}" >&2
+    echo "check-ci: ${ctx}$n resolved CodeRabbit thread(s) on PR #$num have no reply or an unanswered follow-up — answer each with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason \"fixed <sha>|followup <KEY-n>|rejected <why>\", then re-run:" >&2
+    printf '%s\n' "${silent#*$'\n'}" >&2
     exit 9
 }
 
