@@ -24,7 +24,7 @@ row_fail() { echo "FAIL - $1: $2"; fails=$((fails + 1)); }
 chk() { if [ "$3" = "$4" ]; then row_ok "$1 $2"; else row_fail "$1" "$2: expected [$3] got [$4]"; fi; }
 has() { if grep -qF -- "$4" "$3" 2>/dev/null; then row_ok "$1 $2"; else row_fail "$1" "$2: [$4] not in $3"; fi; }
 hasnt() { if [ -e "$3" ] && grep -qF -- "$4" "$3" 2>/dev/null; then row_fail "$1" "$2: [$4] is in $3"; else row_ok "$1 $2"; fi; }
-lines() { if [ -s "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+lines() { if [ -s "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }  # read-sink-ok: test helper reads only scratch fixture files created by this suite
 rowcount() { if [ -s "$1" ]; then jq -s --arg c "$2" '[.[] | select(.cause == $c)] | length' "$1"; else echo 0; fi; }
 rowval() { jq -r --arg c "$2" --arg k "$3" 'select(.cause == $c) | .[$k] | tostring' "$1" 2>/dev/null | head -n 1; }
 
