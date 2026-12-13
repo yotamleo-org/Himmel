@@ -478,6 +478,7 @@ test('probe: 64-token body cap, job id, returned model and a settled claim; the 
 for (const [name, reply, code] of [
   ['401', [401, { error: { code: 'invalid_api_key', message: 'no' } }], 6],
   ['403', [403, { error: { message: 'forbidden' } }], 1],
+  ['403 naming the key invalid', [403, { error: { code: 'invalid_api_key', message: 'no' } }], 6],
   ['429 rate limit', [429, { error: { code: 'rate_limit_exceeded', message: 'slow' } }], 1],
   ['credit exhaustion', [429, { error: { code: 'insufficient_quota', message: 'empty' } }], 6],
   ['5xx', [503, 'busy'], 1],

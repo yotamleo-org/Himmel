@@ -298,8 +298,8 @@ export function openProbe(env, { provider, model, upstream, key }) {
       try {
         settle(mode.dir, { run, provider, job, actual }, mode.now());
         if (actual !== null && actual > receipt.bound_micro) ok = false;
-        appendReceipt(mode.dir, receipt);
       } catch { ok = false; receipt.status = 'unknown'; }
+      try { appendReceipt(mode.dir, receipt); } catch { ok = false; }
       process.stderr.write(`llm-health-receipt: ${JSON.stringify(receipt)}\n`);
       return ok;
     },
@@ -577,7 +577,7 @@ async function main(argv) {
     result = reserve(dir, { run: o.run, head: o.head, providers: String(o.providers ?? '').split(','), limit }, now);
   } else if (command === 'close') close(dir, flags(rest, ['run']), now);
   else if (command === 'status') {
-    const l = load(dir, now);
+    const l = exclusive(dir, () => load(dir, now));
     result = { discrepancy: l.discrepancy, rolling_micro: rollingMicro(l, now), runs: l.runs };
   } else refuse(USAGE);
   process.stdout.write(`${JSON.stringify(result)}\n`);
