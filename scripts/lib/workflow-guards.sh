@@ -5,14 +5,10 @@
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "workflow-guards.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-_wg_dotenv="${BASH_SOURCE[0]%/*}"
-[ "$_wg_dotenv" != "${BASH_SOURCE[0]}" ] || _wg_dotenv=.
-_wg_dotenv="$_wg_dotenv/load-dotenv.sh"
-if ! command -v _himmel_config_dir >/dev/null 2>&1 && [ -r "$_wg_dotenv" ]; then
+if ! command -v _himmel_config_dir >/dev/null 2>&1 && [ -r "$(dirname "${BASH_SOURCE[0]}")/load-dotenv.sh" ]; then
     # shellcheck source=scripts/lib/load-dotenv.sh
-    . "$_wg_dotenv"
+    . "$(dirname "${BASH_SOURCE[0]}")/load-dotenv.sh"
 fi
-unset _wg_dotenv
 
 _wg_default() {
     case "$1" in
