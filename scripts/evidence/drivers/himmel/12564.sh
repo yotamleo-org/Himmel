@@ -69,13 +69,15 @@ for f in block-destructive-commands block-docker-privesc block-infra-destroy blo
     g2="$(runs "$like" "$t" "$p" "$f" "$like_spec" "$guard_spec" "$ops_spec")"
     g3in="$(runs "$like" "$t" "$p" "$f" "$like_spec" "$ops_spec")"
     g3out="$(runs "$foreign" "$t" "$p" "$f" "$ops_spec")"
-    echo "$f: guard only outside=$g1, both inside=$g2, ops only inside=$g3in, ops only outside=$g3out"
-    [ "$g1/$g2/$g3in/$g3out" = 1/1/1/0 ] || bad="$bad $f"
+    n=${f#block-}
+    n=${n%%-*}
+    echo "$n: alone $g1, both $g2, ops in $g3in, ops out $g3out"
+    [ "$g1/$g2/$g3in/$g3out" = 1/1/1/0 ] || bad="$bad $n"
 done
 
 template="$tree/docs/setup/settings-template.json"
 tier="$(jq -r '"enabled=\(.enabledPlugins["himmel-guard@himmel"]) on-demand=\(.onDemandPlugins | has("himmel-guard@himmel"))"' "$template")"
-echo "template himmel-guard: $tier"
+echo "template: $tier"
 [ "$tier" = "enabled=false on-demand=true" ] || bad="$bad template"
 
 [ -z "$bad" ] || fail "wrong counts or tier for:$bad"
