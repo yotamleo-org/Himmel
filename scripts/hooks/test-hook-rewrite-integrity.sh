@@ -599,7 +599,7 @@ write_record() {
   mkdir -p "$dir"
   local out="$dir/$sid.json"
   chmod 600 "$out" 2>/dev/null || true
-  printf '%s\n' "$pins" > "$T/write-record.pins"
+  printf '%s\n' "$pins" > "$T/write-record.pins" || exit 1
   jq -n --arg sid "$sid" --slurpfile pins "$T/write-record.pins" \
         --arg anchor "$anchor" --arg ref "$ref" --arg gd "$gd" \
     '{session_id:$sid, recorded_at:"2026-09-05T00:00:00Z", pins:$pins[0]}
@@ -2440,7 +2440,9 @@ jq --arg v "$NEW_BLOB" '. + {"scripts/hooks/newly-eligible.sh": $v}' "$T/bigmap.
 expect_pins "$FX_OUT/sv.json" "$T/bigmap.merged" "bigmap resumed v2"
 expect_anchor "$FX_OUT/sv.json" "$BIGMAP_TIP" "bigmap resumed v2: the anchor advanced"
 
-cp "$FX_OUT/sv.json" "$T/bigmap.before-failure"
+jq '.recorded_at = "2000-01-01T00:00:00Z"' "$FX_OUT/sv.json" > "$T/bigmap.before-failure"
+cp -f "$T/bigmap.before-failure" "$T/bigmap.old"
+mv -f "$T/bigmap.old" "$FX_OUT/sv.json"
 mkdir -p "$T/bigmap.bin"
 cp "$STUBS/mktemp.fail" "$T/bigmap.bin/mktemp"
 printf '{"session_id":"sv"}' | PATH="$T/bigmap.bin:$PATH" CLAUDE_PROJECT_DIR="$FX_PROJ" \
@@ -2451,7 +2453,7 @@ else
   bad "bigmap forced refresh failure: the old record changed"
 fi
 bigmap_tamper sv "bigmap forced refresh failure"
-if [ -z "$(find "$T"/bigmap-*/out -name '.pins.*' -o -name '.hook-integrity.*')" ]; then
+if left="$(find "$T/bigmap-legacy/out" "$T/bigmap-v2/out" -name '.pins.*' -o -name '.hook-integrity.*')" && [ -z "$left" ]; then
   ok "bigmap: no temp files are left in the pin directory"
 else
   bad "bigmap: temp files left behind"
