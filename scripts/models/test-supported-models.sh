@@ -49,7 +49,7 @@ done
 out="$(jq -r '
   def ver_ok: . == null or (type == "string" and test("^[0-9]{1,5}([.][0-9]{1,5})?$"));
   def v: split(".") | [(.[0] | tonumber), ((.[1] // "0") | tonumber)];
-  def top_extra: keys - ["version", "updated", "family_defaults", "models"];
+  def top_extra: keys - ["version", "updated", "family_defaults", "models", "bands", "lines", "family_patterns"];
   (if (top_extra | length) > 0 then "unknown top-level keys: \(top_extra | join(","))" else empty end),
   (if .version != 1 then "version must be 1" else empty end),
   (if (.updated | type) != "string" or (.updated | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") | not) then "updated must be YYYY-MM-DD" else empty end),
@@ -57,7 +57,7 @@ out="$(jq -r '
   (if (.models | type) != "array" or (.models | length) == 0 then "models must be a non-empty array" else empty end),
   (if (.models | type) == "array" then
     (.models | to_entries[] | .key as $i | .value as $m
-      | ($m | keys - ["id", "family", "line", "version", "status", "lanes", "provider_slugs", "priced"]) as $ex
+      | ($m | keys - ["id", "family", "line", "version", "status", "lanes", "provider_slugs", "priced", "rank"]) as $ex
       | (if ($ex | length) > 0 then "models[\($i)] unknown keys: \($ex | join(","))" else empty end),
         (if ($m.id | type) != "string" or $m.id == "" then "models[\($i)] missing id" else empty end),
         (if ($m.family | type) != "string" or $m.family == "" then "models[\($i)] missing family" else empty end),
@@ -86,7 +86,8 @@ out="$(jq -r '
            elif $hit.lanes != null then "family_defaults.\($fam) targets lane-restricted model \($tid)"
            else empty end),
         ([.models[].family] | unique[] | select($root.family_defaults[.] == null) | "family \(.) missing from family_defaults"))
-  else empty end)
+  else empty end),
+    ((.lines // {}) as $lines | [.models[].line] | unique[] | select($lines[.] == null) | "line \(.) has no entry in lines")
 ' "$LIST" 2>&1)"
 report "schema" "$out"
 
@@ -324,6 +325,10 @@ rejects "R4c5 null version on versioned id fails" "gpt-6.2-sol: versioned id has
 fresh
 edit "$SM" '.extra_key = 1'
 rejects "R4c3 unknown top-level key fails closed" "unknown top-level keys: extra_key"
+
+fresh
+edit "$SM" 'del(.lines["gpt:sol"])'
+rejects "R4d a model line missing from lines fails" "line gpt:sol has no entry in lines"
 
 fresh
 edit "$SM" '.models += [{id: "gpt-9.9-phantom", family: "gpt", line: "gpt:phantom", version: "9.9", status: "selectable"}]'
