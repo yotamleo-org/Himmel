@@ -378,7 +378,7 @@ SUB='path = str(p).replace(str(w), "<scratch>")'
 SCR='if path != "<scratch>/home/.cache/luna/gpu.lock":'
 HDR='# evidence: the claim
 # not-shown: a path'
-OPEN="cat > p <<'PY'"
+OPEN="cat > \"\$w/probe.py\" <<'PY'"
 printf '%s\n' "$HDR" "$REPO" "$OPEN" "$SUB" "$SCR" PY > "$F/benign.sh"
 printf '%s\n' "$HDR" "${REPO/\$PWD/\$\{PWD\}}" "$OPEN" "$SUB" "$SCR" PY > "$F/benign-brace.sh"
 for f in benign benign-brace; do
@@ -422,7 +422,12 @@ printf '%s\n' "$HDR" "$OPEN" "x = '$SUB'" "$SCR" PY > "$F/stringsub.sh"
 printf '%s\n' "$HDR" "$SUB" "$SCR" > "$F/noheredoc.sh"
 printf '%s\n' "$HDR" "$OPEN" "$SUB" PY "$SCR" > "$F/afterheredoc.sh"
 printf '%s\n' '# not-shown: a' "$OPEN" "$SUB" "$SCR" PY > "$F/nohdr.sh"
-for f in nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc:6 nohdr:4; do
+printf '%s\n' "$HDR" "$OPEN" "$SUB" 'path = other' "$SCR" PY > "$F/rebound.sh"
+printf '%s\n' "$HDR" "# <<'PY'" "$SUB" "$SCR" > "$F/fakeheredoc.sh"
+printf '%s\n' "$HDR" "$OPEN" "$SUB" PY 'printf "hi"<scratch>/home/a/f""' > "$F/shellredirect.sh"
+printf '%s\n' "$HDR" "$OPEN" "$SUB" 'print(f"   {path}")' "$SCR" PY > "$F/printed.sh"
+out="$(node "$SCAN" --driver "$F/printed.sh" 2>&1)" && pass "(12749) a print of the redacted value keeps the proof" || bad "(12749) printed: $out"
+for f in nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc:6 nohdr:4 rebound:6 fakeheredoc:5 shellredirect:6; do
     out="$(node "$SCAN" --driver "$F/${f%:*}.sh" 2>&1)"
     grep -qxF "driver-secret-path $F/${f%:*}.sh:${f#*:}" <<< "$out" && pass "(12749) ${f%:*} keeps the /home/ hit" || bad "(12749) ${f%:*} placeholder: $out"
 done
