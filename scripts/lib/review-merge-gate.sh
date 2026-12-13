@@ -120,10 +120,6 @@ _cmg_outside_block() {
 _cmg_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 { [ -r "$_cmg_dir/coderabbit-signal.sh" ] && . "$_cmg_dir/coderabbit-signal.sh"; } || return 1
 
-# shellcheck source=scripts/lib/open-review-threads.sh
-# shellcheck disable=SC1091
-{ [ -r "$_cmg_dir/open-review-threads.sh" ] && . "$_cmg_dir/open-review-threads.sh"; } || return 1
-
 # shellcheck source=scripts/lib/coderabbit-body-findings.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 { [ -r "$_cmg_dir/coderabbit-body-findings.sh" ] && . "$_cmg_dir/coderabbit-body-findings.sh"; } || return 1
@@ -325,14 +321,22 @@ _crg_coderabbit() {
             [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads query failed"; }
             return 0
         fi
-        if ! page=$(printf '%s' "$threads" | jq -er --arg pr "$num" \
-            "def followup: $RT_FOLLOWUP_JQ; def silent: $RT_SILENT_JQ; def location: $RT_LOCATION_JQ;"'
+        # shellcheck disable=SC2016  # jq variables
+        if ! page=$(printf '%s' "$threads" | jq -er --arg pr "$num" '
+            def rabbit: . == "coderabbitai" or . == "coderabbitai[bot]";
+            def human: .author.__typename != "Bot" and
+                ((.author.login // "") | length > 0 and ((startswith("coderabbitai") or endswith("[bot]")) | not));
+            def location: "\((.path // "?") | gsub("[[:cntrl:]]"; "?")):\(.line // .originalLine // "?")";
             .data.repository.pullRequest.reviewThreads
             | [.nodes[]? | select(.isResolved == false and ((.comments.nodes[0].author.login // "") | test("coderabbit"; "i")))
-               | "\((.path // "?") | gsub("[[:cntrl:]]"; "?")):\(.line // "?")"] as $open
-            | [.nodes[]? | if followup then "\(location) (unanswered follow-up)"
-               elif .lastComments.totalCount > 0 and silent then "\(location) (no reply from a non-bot in recent comments)"
-               else empty end] as $pending
+               | location] as $open
+            | [.nodes[]? | select(.isResolved and (.comments.nodes[0].author.login | rabbit))
+               | .lastComments as $recent
+               | if $recent.totalCount > 1 and ($recent.nodes[-1].author.login | rabbit)
+                 then "\(location) thread \(.id) (unanswered follow-up)"
+                 elif $recent.totalCount > 0 and (any($recent.nodes[]; human) | not)
+                 then "\(location) thread \(.id) (no reply from a non-bot in recent comments)"
+                 else empty end] as $pending
             | (if .pageInfo.hasNextPage == false then "done" elif .pageInfo.hasNextPage == true then "next \(.pageInfo.endCursor // "")" else "missing" end),
               (if ($open | length) > 0 then "\($open | length) unresolved CodeRabbit review thread(s) on PR #\($pr) [\($open | join(", "))]. Fix + RESOLVE each thread (operator rule 2026-07-12), or bypass with CR_MERGE_GATE_OK=1 in the launching shell if already adjudicated."
                else empty end),

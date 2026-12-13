@@ -80,11 +80,13 @@ case "$1 $2" in
       # page-completeness BLOCK and mis-fail the allow cases).
       unresolved|cr-degraded-unresolved|cr-absent-unresolved) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
       other-author) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"someuser"}}]}}]}}}}}' ;;
-      followup|answered|silent|bot-only|bot-after-dev|other-opener|paged-followup|paged-clean|paged-error|paged-stuck)
+      followup|answered|silent|bot-only|bot-after-dev|fifth|sixth|other-opener|paged-followup|paged-clean|paged-error|paged-stuck)
         case "$GH_STUB_MODE" in
           silent) authors=coderabbitai ;;
           bot-only) authors=coderabbitai,some-app ;;
           bot-after-dev) authors=coderabbitai,dev,some-app ;;
+          fifth) authors=coderabbitai,dev,app,app,app,app ;;
+          sixth) authors=coderabbitai,dev,app,app,app,app,app ;;
           answered|paged-clean) authors=coderabbitai,dev ;;
           other-opener) authors=dev,coderabbitai ;;
           *) authors='coderabbitai,dev,coderabbitai[bot]' ;;
@@ -103,7 +105,7 @@ case "$1 $2" in
           | {data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},
             nodes:[{id:"PRRT_7",path:"src/a.sh",line:17,isResolved:true,
             comments:{nodes:[$comments[0]]},
-            lastComments:{totalCount:($comments|length),nodes:$comments}}]}}}}}' ;;
+            lastComments:{totalCount:($comments|length),nodes:$comments[-5:]}}]}}}}}' ;;
       paged) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":true},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
       *) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
     esac ;;
@@ -527,6 +529,8 @@ has "$TMP/calls-resolved-cr-followup.log" 'lastComments:comments\(last:5\).*tota
 GH_STUB_MODE=answered t resolved-agent-last 0
 GH_STUB_MODE=bot-only t resolved-only-another-bot 2
 GH_STUB_MODE=bot-after-dev t resolved-another-bot-after-dev 0
+GH_STUB_MODE=fifth t fifth-last-human-reply-allows 0
+GH_STUB_MODE=sixth t sixth-last-human-reply-outside-window 2
 GH_STUB_MODE=other-opener t resolved-human-opener 0
 GH_STUB_MODE=silent t resolved-no-reply 2
 has "$TMP/out-resolved-no-reply" 'PRRT_7 .*no reply' "zero replies have a separate reason"
