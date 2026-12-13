@@ -7,8 +7,15 @@ umask 077
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 # shellcheck source=scripts/lib/dev-receipt.sh
 . "$here/../lib/dev-receipt.sh" || exit 2
+if [ -f "$here/verify-pr-evidence.sh" ]; then
+    # shellcheck source=scripts/ci/verify-pr-evidence.sh
+    . "$here/verify-pr-evidence.sh" || exit 2
+fi
 {
 dev_receipt_library
+if declare -F evidence_policy_library >/dev/null; then
+    evidence_policy_library
+fi
 cat <<'PY'
 import argparse
 import re
@@ -49,6 +56,8 @@ def select(paths, ticket):
         changed.write_text('\n'.join(paths) + '\n')
         proof = Path(work) / 'proof'
         proof.write_bytes(ticket)
+        if ticket and (anchor / evidence).is_file():
+            proof.write_text(proof_section(anchor, proof))
         decision = sp.check_output(['bash', anchor / 'evidence/required.sh', 'decide',
                                     '--proof', proof, '--changed', changed], timeout=30)
 
@@ -79,7 +88,7 @@ def select(paths, ticket):
         if path.startswith(('scripts/t3/provider-instances', 'scripts/codex/codex-profiles',
                             'scripts/verify/t3-registration', 'scripts/lanes/lanes.json')):
             suites.add(registration)
-    return sorted(suites), decision == b'evidence: required\n'
+    return sorted(suites), bool(ticket) and decision == b'evidence: required\n'
 
 
 def validate_checkout():
@@ -102,13 +111,35 @@ def snapshot():
     base = git('rev-parse', '--verify', ref + '^{commit}')
     merge = git('merge-base', '--all', base, head)
     paths = git('diff', '--name-only', '--no-renames', '-z', merge, head).split('\0')[:-1]
-    if not paths or '\n' in merge or any(re.search(r'[\x00-\x1f]', p) for p in paths):
+    if not paths or '\n' in merge or any(not p.strip() or re.search(r'[\x00-\x1f]', p) for p in paths):
         raise ValueError('empty or unknown scope, check the target and changed paths')
     files = {'title': args.title_file, 'body': args.body_file}
     if args.ticket_file:
         files['ticket'] = args.ticket_file
     content = {k: p.read_bytes() for k, p in files.items()}
-    slow, needs_proof = select(paths, content.get('ticket', b''))
+    keys = sorted(set(re.findall(r'\b[A-Z][A-Z0-9]+-[1-9][0-9]*\b', content['title'].decode())))
+    if not keys:
+        raise ValueError('include a ticket key in the PR title')
+    slow, explicit_requirement = select(paths, content.get('ticket', b''))
+    decisions = {}
+    if (anchor / evidence).is_file():
+        mirror = mirror_dir(anchor)
+        if evidence in slow or len(keys) > 1 or (mirror / (keys[0] + '.md')).is_file():
+            decisions = evidence_decisions(anchor, keys, paths, mirror)
+            if evidence not in slow and any(t['decision'] == 'required' for t in decisions.values()):
+                slow = sorted([*slow, evidence])
+            if explicit_requirement and any(t['decision'] != 'required' for t in decisions.values()):
+                key = keys[0] if len(keys) == 1 else args.ticket_file.stem
+                lines = content['ticket'].decode().splitlines()
+                if lines[:1] == ['---'] and '---' in lines[1:]:
+                    for line in lines[1:lines.index('---', 1)]:
+                        if line.startswith('key:'):
+                            key = line[4:].strip().strip("'\"")
+                            break
+                if key not in decisions:
+                    raise ValueError('policy: identify the explicit ticket with its mirror key or KEY.md filename')
+                if decisions[key]['decision'] != 'required':
+                    raise ValueError('policy: explicit ticket requires evidence, refresh the mirror')
     required = [metadata, remainder, *ranges, *slow]
     tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py',
                         'lib/check-pr-title.sh', 'lib/ticket-id-internal.sh', 'hooks/check-commit-msg.sh',
@@ -116,6 +147,10 @@ def snapshot():
                         'lib/project-mode.sh']
     policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh']
     policy.append('evidence/required.sh')
+    if evidence in slow:
+        tools.extend(['evidence/record.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
+                      'lib/jira-project.sh', '../marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs',
+                      '../marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs'])
     if portability in slow:
         tools.extend(str(p.relative_to(anchor)) for folder in ('hooks', 'lib')
                      for p in (anchor / folder).rglob('*') if p.suffix in ('.js', '.mjs', '.cjs') and p.is_file())
@@ -123,9 +158,6 @@ def snapshot():
         if name.startswith('ci/test-check-'):
             tools.append(name.replace('test-', ''))
             tools.extend(str(p.relative_to(anchor)) for p in (anchor / 'ci' / (Path(name).stem + '-fixtures')).glob('*'))
-    keys = sorted(set(re.findall(r'\b[A-Z][A-Z0-9]+-[1-9]\d*\b', content['title'].decode())))
-    if not keys:
-        raise ValueError('include a ticket key in the PR title')
     drivers = {p: git('rev-parse', head + ':' + p) for p in
                git('ls-tree', '-r', '--name-only', head, '--', 'scripts/evidence/drivers').splitlines()
                if Path(p).stem in {key.split('-')[1] for key in keys}}
@@ -136,12 +168,19 @@ def snapshot():
                   proof=digest(content.get('ticket', b'') + b'\0' + content['body']),
                   tools={s: digest((anchor / s).read_bytes()) if (anchor / s).is_file() else None for s in tools},
                   policy={s: digest((anchor / s).read_bytes()) for s in policy},
-                  triggers=slow, required=required, needs_proof=needs_proof)
+                  triggers=slow, required=required, decisions=decisions)
     return inputs, content
 
 
 def run(name, argv, seconds, cwd, stdin=b''):
-    proc = sp.Popen(argv, cwd=cwd, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT,
+    env = None
+    if name == evidence:
+        # Only the trusted recorder needs the user scope. Its guest starts with --clearenv.
+        allowed = ('HOME', 'PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HIMMEL_TMP_ROOT')
+        env = {k: os.environ[k] for k in allowed if k in os.environ}
+        objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects')
+        env['GIT_ALTERNATE_OBJECT_DIRECTORIES'] = json.dumps(objects, ensure_ascii=False)
+    proc = sp.Popen(argv, cwd=cwd, env=env, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT,
                     start_new_session=True)
     try:
         out = proc.communicate(stdin, timeout=seconds)[0]
@@ -180,7 +219,7 @@ def setup_private_origin_head(view, head, base):
     git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/contract', cwd=view)
 
 
-def checks(inputs, content, tmp):
+def checks(inputs, content, tmp, storage):
     head = inputs['H']
     view = tmp / 'view'
     setup_private_origin_head(view, head, inputs['B'])
@@ -207,8 +246,16 @@ def checks(inputs, content, tmp):
                 raise ValueError('pending mandatory checks: ' + ', '.join(missing) + ' — install in trusted anchor')
             print('slow mandatory:', name, flush=True)
             cmd, cwd = suite(name, inputs, tmp, view)
-        seconds = {registration: 120, evidence: 1200}.get(name, 300) if slow else 30
-        out, row = run(name, cmd, seconds, cwd, stdin)
+        seconds = {registration: 120, evidence: 1200 * len(inputs['keys'])}.get(name, 300) if slow else 30
+        try:
+            out, row = run(name, cmd, seconds, cwd, stdin)
+        except ValueError:
+            attempt = tmp / Path(name).stem / 'receipt.json'
+            if name == evidence and attempt.is_file():
+                with tempfile.NamedTemporaryFile(dir=storage, delete=False) as f:
+                    f.write(attempt.read_bytes())
+                os.replace(f.name, storage / 'failed-rehearsal.json')
+            raise
         if name == remainder:
             answer = json.loads(out)['answer']
             if answer['kind'] not in ('none', 'handed-off', 'owed') or answer['chief_invalid']:
@@ -234,7 +281,14 @@ def trusted_scan_tree(tmp, view):
 
 
 def suite(name, inputs, tmp, view):
-    if name in (registration, evidence):
+    if name == evidence:
+        # Resolve candidate objects only from the real anchor, with the recorder's own sandbox.
+        if validate_checkout() != inputs['H']:
+            raise ValueError('head changed before rehearsal')
+        return ['bash', anchor / name, '--base', inputs['B'], '--head', inputs['H'],
+                '--title-file', tmp / 'title', '--proof-dir', mirror_dir(anchor),
+                '--out', tmp / Path(name).stem], anchor.parent
+    if name == registration:
         repo = tmp / 'outgoing'
         if not repo.exists():
             git('clone', '--shared', '--no-checkout', '-q', '.', str(repo))
@@ -264,13 +318,7 @@ def suite(name, inputs, tmp, view):
                     raise ValueError('unknown alternate object path, check Git storage')
                 sandbox += ['--ro-bind', objects, objects]
         tool = '/anchor/scripts/' + name
-        if name == registration:
-            cmd = ['node', tool, '--required']
-        else:
-            for field in ('title', 'body'):
-                sandbox += ['--ro-bind', tmp / field, '/' + field,
-                            '--setenv', 'DEV_CONTRACT_' + field.upper() + '_FILE', '/' + field]
-            cmd = ['bash', tool, '--base', inputs['B']]
+        cmd = ['node', tool, '--required']
         return [*sandbox, '--', *cmd, '--head', inputs['H'], '--out', '/out'], tmp
     if not (tmp / 'checked-out').exists():
         git('reset', '--hard', inputs['H'], cwd=view)
@@ -308,17 +356,16 @@ def producer(name, inputs, tmp):
         valid &= (data['rehearsal'] is True and data['base'] == inputs['B'] and
                   data['merge_base'] == inputs['M'] and sorted(data['tickets']) == inputs['keys'])
         for key, ticket in data['tickets'].items():
-            valid &= bool(re.fullmatch('[a-f0-9]{64}', ticket['input_hash']))
-            if ticket['decision'] == 'not-required':
-                valid &= not inputs['needs_proof'] and len(inputs['keys']) == 1
-            else:
+            expected = inputs['decisions'][key]
+            valid &= all(ticket[field] == value for field, value in expected.items())
+            if expected['decision'] == 'required':
                 project, number = key.lower().split('-')
                 driver = f'scripts/evidence/drivers/{project}/{number}.sh'
                 valid &= (ticket['decision'] == 'required' and driver in inputs['drivers']
                           and ticket['driver'] == inputs['drivers'][driver]
                           and ticket['before'] == {'exit': 1, 'claim': 'fails'}
                           and ticket['after'] == {'exit': 0, 'claim': 'holds'}
-                          and ticket['mutant'] == {'exit': 1, 'claim': 'fails'}
+                          and ticket['control'] == 'passed' and ticket['mutant'] == {'exit': 1, 'claim': 'fails'}
                           and bool(re.fullmatch('[a-f0-9]{64}', ticket['opened_hash'])))
     if not valid:
         raise ValueError(f'invalid {name} proof, rerun the producer')
@@ -341,7 +388,7 @@ def main():
         raise ValueError('pending mandatory tools, restore trusted anchor')
     if not args.verify:
         with tempfile.TemporaryDirectory() as work:
-            completed = checks(inputs, content, Path(work))
+            completed = checks(inputs, content, Path(work), receipt.path.parent)
         if inputs['triggers']:
             signal.alarm(30)
         if snapshot()[0] != inputs:
