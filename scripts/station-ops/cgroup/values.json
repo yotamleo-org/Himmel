@@ -71,6 +71,13 @@
             "MemoryLow": "600M"
           }
         },
+        "OP-2e": {
+          "himmel-batch.slice": {
+            "MemoryHigh": "1400M",
+            "MemoryMax": "1600M",
+            "MemorySwapMax": "400M"
+          }
+        },
         "OP-5": {
           "plasma-kwin_wayland.service": {
             "MemoryLow": "100M"
@@ -144,6 +151,13 @@
           },
           "app-t3code-agents.slice": {
             "MemoryLow": "9G"
+          }
+        },
+        "OP-2e": {
+          "himmel-batch.slice": {
+            "MemoryHigh": "14G",
+            "MemoryMax": "16G",
+            "MemorySwapMax": "4G"
           }
         },
         "OP-5": {
@@ -234,6 +248,14 @@
             "session.slice",
             "app-t3code.slice",
             "app-t3code-agents.slice"
+          ]
+        },
+        {
+          "op": "OP-2e",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "himmel-batch.slice"
           ]
         }
       ]
