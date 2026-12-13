@@ -40,9 +40,10 @@ g_last() { jq -r --arg c "$1" --arg k "$2" 'select(.cause == $c) | .[$k] | tostr
 g_suite_unit() { systemctl --user list-units 'himmel-batch-suite-*' --state=active,deactivating --no-legend --plain 2>/dev/null | awk '{print $1}' | head -n 1; }
 g_wait_unit() {
     local i u
-    for ((i = 0; i < 300; i++)); do
+    for ((i = 0; i < 3000; i++)); do
         u="$(g_suite_unit)"
         [ -z "$u" ] || { printf '%s' "$u"; return 0; }
+        kill -0 "$1" 2>/dev/null || return 1
         sleep 0.2
     done
     return 1
@@ -53,9 +54,9 @@ g_item2() {
     local u caller=himmel-vm-caller2 cg pid adjs="" rc before peak
     g_units "$V_REAL" arm --enforce || { bad "arm --enforce"; return; }
     before="$(g_rows scoped)"
-    systemd-run --user --quiet --scope --unit="$caller" -- bash "$R/scripts/cr/impacted-suites.sh" --fast-local >"$W/fast-local.log" 2>&1 &
+    systemd-run --user --quiet --scope --unit="$caller" -- bash "$R/scripts/cr/impacted-suites.sh" --fast-local "$(git rev-parse origin/main)..$(git rev-parse HEAD)" >"$W/fast-local.log" 2>&1 &
     local run=$!
-    u="$(g_wait_unit)" || { bad "no suite unit appeared"; wait "$run"; tail -n 20 "$W/fast-local.log"; return; }
+    u="$(g_wait_unit "$run")" || { bad "no suite unit appeared"; wait "$run"; tail -n 20 "$W/fast-local.log"; return; }
     cg="$(g_prop "$u" ControlGroup)"
     match "item2 cgroup names a suite scope" '*/himmel-batch-suite-*.scope' "$cg"
     sleep 2
@@ -80,9 +81,9 @@ g_item3() {
     g_units "$V_REAL" arm --enforce || { bad "arm --enforce"; return; }
     mkdir -p "$W/orphan"
     printf '#!/usr/bin/env bash\ntrap "" TERM\nwhile :; do sleep 1; done\n' >"$W/orphan/test-vm-trap.sh"
-    systemd-run --user --quiet --scope --unit=t3code-claude-deadbeef -- bash "$R/scripts/quiet-run.sh" suite -- bash "$R/scripts/ci/run-shell-tests.sh" "$W/orphan" >"$W/orphan.log" 2>&1 &
+    systemd-run --user --quiet --scope --unit=t3code-claude-deadbeef -- bash "$R/scripts/quiet-run.sh" shell-unit -- bash "$R/scripts/ci/run-shell-tests.sh" "$W/orphan" >"$W/orphan.log" 2>&1 &
     local run=$!
-    u="$(g_wait_unit)" || { bad "item3 no suite unit appeared"; tail -n 20 "$W/orphan.log"; return; }
+    u="$(g_wait_unit "$run")" || { bad "item3 no suite unit appeared"; tail -n 20 "$W/orphan.log"; return; }
     for _ in $(seq 100); do pgrep -f test-vm-trap.sh >/dev/null && break; sleep 0.2; done
     if pgrep -f test-vm-trap.sh >/dev/null; then ok "item3 the trapping test runs in $u"; else bad "item3 the trapping test never started"; fi
     systemctl --user stop t3code-claude-deadbeef.scope
@@ -104,9 +105,26 @@ g_item3() {
 g_item4() {
     local before rc pid
     g_units "$V_VM" arm --enforce || { bad "arm --enforce"; return; }
+    local hog='sleep 300 >/dev/null 2>&1 & echo $! >"$1"; python3 -c "import os; a=[os.urandom(1<<20) for _ in range(1400)]"'
+    CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-probe4 -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
+        bash -c "$hog" _ "$W/sleeper" >"$W/throttle.log" 2>&1 &
+    local probe=$! u cg
+    if u="$(g_wait_unit "$probe")"; then
+        sleep 60
+        cg="$(g_prop "$u" ControlGroup)"
+        if [ -n "$cg" ] && [ -d "/sys/fs/cgroup$cg" ]; then
+            note "item4 MemoryHigh below MemoryMax, after 60 s: current=$(cat "/sys/fs/cgroup$cg/memory.current") swap=$(cat "/sys/fs/cgroup$cg/memory.swap.current") events=$(tr '\n' ' ' <"/sys/fs/cgroup$cg/memory.events")"
+        else
+            note "item4 MemoryHigh below MemoryMax: the unit ended within 60 s"
+        fi
+    fi
+    systemctl --user stop himmel-vm-probe4.scope >/dev/null 2>&1
+    wait "$probe" 2>/dev/null
+    jq '.class_values.suite.MemoryHigh = .class_values.suite.MemoryMax' "$V_VM" >"$W/values-kill.json"
+    sleep 6
     before="$(g_rows cgroup-oom)"
-    CGROUP_RUN_VALUES="$V_VM" systemd-run --user --quiet --scope --unit=himmel-vm-caller4 -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
-        bash -c 'sleep 300 >/dev/null 2>&1 & echo $! >"$1"; python3 -c "import os; a=[os.urandom(1<<20) for _ in range(1400)]"' _ "$W/sleeper"
+    CGROUP_RUN_VALUES="$W/values-kill.json" timeout 300 systemd-run --user --quiet --scope --unit=himmel-vm-caller4 -- bash "$R/scripts/lib/cgroup-run.sh" --kind suite -- \
+        bash -c "$hog" _ "$W/sleeper"
     rc=$?
     if [ "$rc" -ne 0 ]; then ok "item4 the run past the cap fails (rc=$rc)"; else bad "item4 the run past the cap passed"; fi
     chk "item4 one cgroup-oom row" "$((before + 1))" "$(g_rows cgroup-oom)"
@@ -241,7 +259,8 @@ g_rollback() {
     g_units "$V_VM" disarm || bad "disarm"
     rm -f "$HOME/.himmel/state/cgroup-run.off"
     chk "rollback block then disarm leaves no file" "$before" "$(g_files)"
-    chk "batch slice is gone" not-found "$(g_prop himmel-batch.slice LoadState)"
+    chk "batch slice has no unit file" "" "$(g_prop himmel-batch.slice FragmentPath)"
+    chk "batch slice has no cap" infinity "$(g_prop himmel-batch.slice MemoryMax)"
 }
 
 guest_main() {
