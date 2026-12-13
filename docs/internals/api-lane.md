@@ -494,6 +494,12 @@ developer message before the user prompt so reusable instructions are eligible f
 `gpt-6.3-astra`. Earlier models keep top-level `instructions` and receive effort as provided.
 [OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
 
+For `gpt-6.3-astra`, see the
+[GPT-6.3 migration section](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra).
+`reasoning.mode=pro` and the `ultrafast` tier are unsupported, and the sampling arguments `temperature`, `top_p`
+and `top_logprobs` are left out of a reasoning request. Persistent reasoning (beta) is not wired into
+`openai-api.mjs`, which takes fixed efforts only.
+
 ### Egress
 
 Before it reads the key or reserves credit, the launcher runs the Gemini senders' path scan as `himmel-code`

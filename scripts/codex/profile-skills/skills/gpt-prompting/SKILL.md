@@ -26,6 +26,9 @@ the Antigravity profiles carry.
 - For work with more than three steps or more than one file, write a numbered plan first:
   what you will change, in which files, and how you will check each step. Then execute it
   in order and tick the steps off.
+- When the work is already authorized and the plan is clear, go straight from the plan to
+  execution and verification; do not wait for a second approval. A planning-only request
+  ends at the plan, and required approvals and scope limits still apply.
 - For a small edit, skip the plan and do it.
 - Read the existing code and styles first. Match the project's tokens, components and
   naming rather than inventing new ones.
@@ -34,7 +37,9 @@ the Antigravity profiles carry.
 
 ## Output
 
-- Lead with the result, then what changed, then what you did not verify. Keep it short.
+- Follow the requested format. Otherwise lead with the result, then proof a reader can trace
+  (file, command or run), then material gaps: what you did not verify or what blocks. No
+  recap, generic praise or speculative follow-ups.
 - Use a list or a small table only when the content is a list or a comparison. One idea
   per paragraph otherwise.
 - Name files and commands exactly. Do not narrate each step you took.

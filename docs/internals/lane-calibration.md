@@ -497,6 +497,10 @@ rows below use.
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
 | `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-usage chores on non-vault corpora |
 
+In the `codex-t3` row, `gpt-6.3-astra` is not limited to `top`: it also serves
+scoped `standard` (`medium`/`high`) and `deep` (`high`/`xhigh`/`max`); see the
+[class table](#which-model-fills-each-class).
+
 **Chief wake-up budget:** the tick no longer runs as a `Monitor` loop capped at 30 min — it runs inside `chief-wait.sh`, started once with Bash `run_in_background`, which samples `tick.sh` every **180 seconds** and wakes the chief only on a change (or a failure streak); a message or a Telegram line wakes it too, but a full-context turn fires only on an actual event, never on the sample itself, so the idle chief costs zero turns. The one-shot `usage-monitor.sh` instead runs from a Bash polling loop every **300 seconds** so its 30-minute ring accumulates samples; that sampling interval is distinct from the chief tick's sample cadence and adds no scheduler. An unchanged cache emits `state=stale` once, preserving the last measured projections until sampling resumes; each usage window resets its own history independently. The chief batches rulings into one message per decision point, never one per thought. `ar-watch`, `pubci`, and vault monitors stay in Bash; their cost is the **EMIT**, so filters emit terminal-state changes only. Report at MILESTONES only (LIVE, FINDING, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
 
 ### Gemini 4 on the T3 Antigravity lane
@@ -786,10 +790,24 @@ short-context rate only. No Sol has shipped with 6.3: `gpt-6.2-sol`
 stays the Sol pin. The brief structure of the 6.2 section above still applies.
 [OpenAI GPT-6.3 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)
 
-- Effort follows the route; `max` is open on the deep and top classes;
-  Persistent mode suits a long autonomous run with a written stop condition.
-  `openai-api.mjs` accepts `max` and refuses
-  `none` and `minimal` on this model.
+- Effort follows the route and depends on the class: the scoped `standard` row
+  runs `medium`/`high`, `deep` runs `high`/`xhigh`/`max`, and `top` runs
+  `medium`/`high`/`xhigh`/`max`. The model's fixed efforts are `low`, `medium`,
+  `high`, `xhigh` and `max`, with no `none` or `minimal`; `openai-api.mjs`
+  accepts `max` and refuses the other two on this model. The `judge` kind stays
+  excluded until ticket 12640 qualifies it.
+- Context is 1,050,000 tokens total, 922,000 maximum input and 128,000 maximum
+  output ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
+  The 272K figure above is the long-context pricing threshold, not a limit, and
+  the model limits do not lift local role ceilings or budget caps.
+- When the brief authorizes implementation and the plan is clear, proceed
+  through the agreed checks. State reversible assumptions, continue independent
+  work if blocked, and pause only at a required authorization (including a
+  fresh GO), a material ambiguity or the stated stop. A planning-only request
+  ends at the plan.
+- Follow the requested format. Otherwise report the result, proof with file or
+  run references, and any unverified requirement or blocker. Skip the recap,
+  generic praise and speculative follow-ups. Preserve required protocol lines.
 - For a long autonomous run, write the stop condition into the brief
   (`Done when: ...`) and name the checkpoints that need authorization.
   Without them the worker keeps going past the task.
@@ -798,13 +816,26 @@ stays the Sol pin. The brief structure of the 6.2 section above still applies.
   versions.
 - Do not add "be concise" on top of the outcome-first brief; it is redundant
   and trims the evidence the final report needs.
+- Audio is a native input. Video goes through the video-understanding tool, not
+  native input ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
 
-Persistent mode. In Codex it is the effort `persistent`: pick it with `/model`
-or `/persistent`, or set `model_reasoning_effort = "persistent"` (the last one
-is untested). On the Responses API it is `reasoning.experimental.persistent.deadline`
-plus the hosted `clock` tool; `openai-api.mjs` does not wire it in.
-- Audio and video go in natively and are tokenized by the model; pass the
-  file rather than a transcript or frame dump.
+Migrating an API call
+([migration section](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)):
+
+- Drop the legacy `reasoning.mode=pro`.
+- `ultrafast` is unsupported. On the Responses API use `fast` or omit the tier.
+  Never select a paid tier automatically.
+- Omit `temperature`, `top_p` and `top_logprobs` when reasoning effort is not
+  `none`, per the
+  [deployment checklist](https://developers.openai.com/api/docs/guides/deployment-checklist).
+
+Persistent reasoning is a beta mode, separate from fixed effort. Codex lists it
+as the `persistent` choice (`/model` or `/persistent`). On the Responses API it
+is `reasoning.experimental.persistent.deadline="24h"` plus the hosted `clock`
+tool, and it cannot be combined with a fixed effort
+([beta guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)).
+`openai-api.mjs` exposes fixed efforts only. It suits a long autonomous run with
+a written stop condition.
 
 <a id="bank-scarcity-routing-rule"></a>
 
