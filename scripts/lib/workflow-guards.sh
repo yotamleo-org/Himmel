@@ -3,6 +3,8 @@
 # Usage: workflow-guards.sh enabled <key> | status (rc 0 = on, 1 = off).
 # Bash 3.2-compatible.
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "workflow-guards.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+
 _wg_dotenv="${BASH_SOURCE[0]%/*}"
 [ "$_wg_dotenv" != "${BASH_SOURCE[0]}" ] || _wg_dotenv=.
 _wg_dotenv="$_wg_dotenv/load-dotenv.sh"

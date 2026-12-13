@@ -293,16 +293,18 @@ chain_deny() {
     *) echo "  FAIL $label: no deny ($out)"; fails=$((fails + 1));;
   esac
 }
+TMP_T3_STUB="$(mktemp -d "${TMPDIR:-/tmp}/codex-parity-t3.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP_T3_STUB"' EXIT
+mkdir -p "$TMP_T3_STUB/wgcfg"
+printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true}}}\n' > "$TMP_T3_STUB/wgcfg/config.json"
 chain_deny "Codex Bash chain denies git stash push (block-git-stash)" Bash Bash "git stash push -m x"
 chain_deny "Codex PowerShell chain denies git stash push (block-git-stash)" PowerShell PowerShell "git stash push -m x"
-chain_deny "Codex Bash chain denies a raw crontab claude arm (block-rogue-claude-schedule)" Bash Bash 'echo "0 4 * * * claude go" | crontab -'
-chain_deny "Codex PowerShell chain denies a raw crontab claude arm (block-rogue-claude-schedule)" PowerShell PowerShell 'echo "0 4 * * * claude go" | crontab -'
+HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex Bash chain denies a raw crontab claude arm (block-rogue-claude-schedule)" Bash Bash 'echo "0 4 * * * claude go" | crontab -'
+HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex PowerShell chain denies a raw crontab claude arm (block-rogue-claude-schedule)" PowerShell PowerShell 'echo "0 4 * * * claude go" | crontab -'
 chain_deny "Codex Bash chain denies a bare test suite run (require-quiet-run)" Bash Bash "bash scripts/hooks/test-block-git-stash.sh"
 chain_deny "Codex Bash chain denies a live settings write (block-edit-live-settings)" Bash Bash "echo x > $HOME/.claude/settings.json"
 chain_deny "Codex PowerShell chain denies a live settings write (block-edit-live-settings)" PowerShell PowerShell "echo x > $HOME/.claude/settings.json"
 
-TMP_T3_STUB="$(mktemp -d "${TMPDIR:-/tmp}/codex-parity-t3.XXXXXX")" || exit 1
-trap 'rm -rf "$TMP_T3_STUB"' EXIT
 mkdir -p "$TMP_T3_STUB/home/.himmel" "$TMP_T3_STUB/home/.t3/userdata" "$TMP_T3_STUB/bin"
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$TMP_T3_STUB/home/.t3/userdata/settings.json"
 cat > "$TMP_T3_STUB/bin/gh" <<'EOF'

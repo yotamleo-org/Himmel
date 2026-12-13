@@ -598,6 +598,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 if command -v node >/dev/null 2>&1; then
+    printf '{"policy":{"workflowGuards":{"worker_wakeup":true}}}\n' > "$HIMMEL_CONFIG_DIR/config.json"
     fx ScheduleWakeup file_path "$R/f01.txt"
     env HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KA" HIMMEL_HOLD_DOC="$(docof "$KA")" HIMMEL_HOLD_LABEL="$KA lbl" node "$LAUNCHER" --chain "$HERE/guard-worker-wakeup.sh" "$HOOK" < "$FX" > /dev/null 2>&1
     same "I11 an earlier member denies: the chain exits 2" "$?" 2
@@ -606,6 +607,7 @@ if command -v node >/dev/null 2>&1; then
     env HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KA" HIMMEL_HOLD_DOC="$(docof "$KA")" HIMMEL_HOLD_LABEL="$KA lbl" node "$LAUNCHER" --chain "$HERE/guard-worker-wakeup.sh" "$HOOK" < "$FX" > /dev/null 2>&1
     same "control: no earlier deny, the chain exits 0" "$?" 0
     hasrow "control: no earlier deny, the last member publishes" f02.txt
+    : > "$HIMMEL_CONFIG_DIR/config.json"
 fi
 
 if [ -e "$REAL_HOME/.himmel/state/holds/$(esc "$R")" ]; then fail "no row of this run is in the real register"; else pass "no row of this run is in the real register"; fi
