@@ -100,6 +100,9 @@ set -eu
 test ! -e "$(git rev-parse --absolute-git-dir)/dev-contract/sentinel"
 test -z "${DEV_CONTRACT_PRIVATE_SENTINEL:-}"
 test ! -e "$HOME/.gitconfig"
+test -f scripts/evidence/drivers/himmel/42.sh
+git diff --exit-code "$4" -- scripts
+git cat-file -e "$2^{commit}"
 python3 -I - "$2" "$4" "$6" <<'PYTHON'
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -113,6 +116,7 @@ data = dict(base=base, head=head, merge_base=base, status='passed', rehearsal=Tr
 Path(out, 'receipt.json').write_text(json.dumps(data))
 PYTHON
 STUB
+printf 'test ! -e %q/.git/dev-contract/sentinel\n' "$PWD" >>"$a/scripts/ci/verify-pr-evidence.sh"
 echo 'spawn("bash")' >scripts/himmelctl/sample.js
 commit
 red 'pending.*run-hook-with-bash'
@@ -165,6 +169,9 @@ sed 's/negative_restart:false/negative_restart:true/' "$a/scripts/verify/t3-regi
 mv "$d/valid" "$a/scripts/verify/t3-registration.mjs"
 run
 run --verify
+git clone -q --shared . "$d/borrowed"
+git -C "$d/borrowed" update-ref refs/remotes/origin/stack "$(git rev-parse origin/stack)"
+(cd "$d/borrowed" && run && run --verify) || exit 1
 echo '{}' >package.json
 commit
 red 'pending.*test-check-manifest-coverage'

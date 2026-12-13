@@ -151,12 +151,13 @@ def run(name, argv, seconds, cwd, stdin=b''):
         proc.wait()
         raise ValueError(f'{name} timeout, rerun the mandatory check')
     if name == portability:
-        filtered = sum(b'# SKIP test name does not match' in line for line in out.splitlines())
+        rows = out.splitlines()
+        ignored = rb'^ok [0-9]+ - .* # SKIP test name does not match pattern$'
+        filtered = [line for line in rows if re.fullmatch(ignored, line)]
         summary = re.search(rb'^# skipped (\d+)$', out, re.M)
-        if summary and int(summary[1]) > filtered:
+        if summary and int(summary[1]) != len(filtered):
             raise ValueError('skipped Bash portability case, rerun the mandatory test')
-        out = b'\n'.join(line for line in out.splitlines()
-                         if not line.startswith(b'# skipped ') and b'# SKIP test name does not match' not in line)
+        out = b'\n'.join(line for line in rows if not line.startswith(b'# skipped ') and line not in filtered)
         if re.search(rb'(?im)^\s*(?:not )?ok .*#\s*(?:skip|todo)\b', out):
             raise ValueError('skipped Bash portability case, rerun the mandatory test')
     if proc.returncode or re.search(rb'(?im)^\s*(?:\[?(?:skip(?:ped)?|deferred|pending|timeout|timed out)\b|# (?:skipped|todo) [1-9])', out):
@@ -221,22 +222,34 @@ def suite(name, inputs, tmp, view):
     # D2 and T1 receive fixed arguments and a fresh output directory. Neither
     # caller-provided records nor a pre-existing branch manifest are accepted.
     if name in (registration, evidence):
+        repo = tmp / 'outgoing'
+        if not repo.exists():
+            git('clone', '--shared', '--no-checkout', '-q', '.', str(repo))
+            git('checkout', '-q', '--detach', inputs['H'], cwd=repo)
         output = tmp / Path(name).stem
         output.mkdir()
         (output / 'home').mkdir()
         if not shutil.which('bwrap'):
             raise ValueError('pending rehearsal, install bubblewrap and enable Linux namespaces')
         sandbox = ['bwrap', '--die-with-parent', '--unshare-all', '--new-session', '--clearenv',
-                   '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/out/home',
+                   '--setenv', 'PATH', '/tools:/usr/bin:/bin', '--setenv', 'HOME', '/out/home',
                    '--setenv', 'TMPDIR', '/out',
                    '--proc', '/proc', '--dev', '/dev']
         for system in ('/usr', '/bin', '/lib', '/lib64', '/etc/ld.so.cache'):
             if Path(system).exists():
                 sandbox += ['--ro-bind', system, system]
-        objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects')
-        sandbox += ['--ro-bind', anchor, '/anchor/scripts', '--ro-bind', view, '/repo',
-                    '--ro-bind', objects, '/repo/.git/objects', '--chdir', '/repo',
-                    '--bind', output, '/out']
+        node = shutil.which('node')
+        if not node:
+            raise ValueError('pending rehearsal, install Node on PATH')
+        sandbox += ['--ro-bind', Path(node).resolve(), '/tools/node',
+                    '--ro-bind', anchor, '/anchor/scripts', '--ro-bind', repo, '/repo',
+                    '--chdir', '/repo', '--bind', output, '/out']
+        for line in git('count-objects', '-v', cwd=repo).splitlines():
+            if line.startswith('alternate: '):
+                objects = line[len('alternate: '):]
+                if not Path(objects).is_absolute():
+                    raise ValueError('unknown alternate object path, check Git storage')
+                sandbox += ['--ro-bind', objects, objects]
         tool = '/anchor/scripts/' + name
         if name == registration:
             cmd = ['node', tool, '--required']
