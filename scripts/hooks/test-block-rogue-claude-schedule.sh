@@ -12,7 +12,7 @@ HOOK="$(cd "$(dirname "$0")" && pwd)/block-rogue-claude-schedule.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK"
 
 FAILED=0
-WG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/rogue-sched.XXXXXX")" || exit 1
+WG_TMP="$(mktemp -d -t rogue-sched.XXXXXX)" || exit 1
 trap 'rm -rf "$WG_TMP"' EXIT
 WG_ON_CFG="$WG_TMP/wg-on"
 mkdir -p "$WG_ON_CFG"

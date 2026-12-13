@@ -54,7 +54,7 @@ fail() { printf '  FAIL: %s\n' "$1"; [ $# -ge 2 ] && printf '        %s\n' "$2";
 
 CR="$(printf '\r')"
 
-WGCFG="$(mktemp -d "${TMPDIR:-/tmp}/crlf-wgcfg.XXXXXX")" || exit 1
+WGCFG="$(mktemp -d -t crlf-wgcfg.XXXXXX)" || exit 1
 printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$WGCFG/config.json"
 
 _rc() {

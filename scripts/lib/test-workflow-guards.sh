@@ -4,7 +4,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$HERE/workflow-guards.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/workflow-guards.XXXXXX")" || exit 1
+TMP="$(mktemp -d -t workflow-guards.XXXXXX)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 PASS=0

@@ -9,8 +9,8 @@ fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 
-ERR="$(mktemp "${TMPDIR:-/tmp}/rogue-codex-err.XXXXXX")" || exit 1
-WG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/rogue-codex-wg.XXXXXX")" || exit 1
+ERR="$(mktemp -t rogue-codex-err.XXXXXX)" || exit 1
+WG_TMP="$(mktemp -d -t rogue-codex-wg.XXXXXX)" || exit 1
 trap 'rm -rf "$ERR" "$WG_TMP"' EXIT
 mkdir -p "$WG_TMP/on" "$WG_TMP/off"
 printf '{"policy":{"workflowGuards":{"rogue_codex_exec":true}}}\n' > "$WG_TMP/on/config.json"

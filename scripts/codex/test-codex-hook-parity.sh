@@ -293,7 +293,7 @@ chain_deny() {
     *) echo "  FAIL $label: no deny ($out)"; fails=$((fails + 1));;
   esac
 }
-TMP_T3_STUB="$(mktemp -d "${TMPDIR:-/tmp}/codex-parity-t3.XXXXXX")" || exit 1
+TMP_T3_STUB="$(mktemp -d -t codex-parity-t3.XXXXXX)" || exit 1
 trap 'rm -rf "$TMP_T3_STUB"' EXIT
 mkdir -p "$TMP_T3_STUB/wgcfg"
 printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true}}}\n' > "$TMP_T3_STUB/wgcfg/config.json"

@@ -26,7 +26,7 @@ ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
 WAKE='{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":270,"prompt":"x","reason":"poll"}}'
-WG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/worker-wakeup.XXXXXX")" || exit 1
+WG_TMP="$(mktemp -d -t worker-wakeup.XXXXXX)" || exit 1
 trap 'rm -rf "$WG_TMP"' EXIT
 WG_ON_CFG="$WG_TMP/wg-on"
 mkdir -p "$WG_ON_CFG"
