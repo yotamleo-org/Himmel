@@ -406,7 +406,7 @@ neg other-variable driver-secret-path 'if other != "<scratch>/home/a/b":'
 neg keyring driver-secret-path 'keyring get x'
 neg secret-tool driver-secret-path 'secret-tool lookup x'
 neg proc-environ driver-secret-path 'cat /proc/1/environ'
-neg allow-marker allow-marker '# gitleaks:allow' # gitleaks:allow
+neg allow-marker allow-marker '# gitleaks:allow'
 neg pwd-traversal high-entropy 'x="$PWD/../marketplace/plugins/obsidian-triage/tools/lib"'
 neg pwd-mixed-case high-entropy "x=\"\$PWD/a/$T32\""
 neg pwd-one-segment high-entropy 'x="$PWD/abcdefghijklmnopqrstuvwxyz0123456789"'
@@ -414,8 +414,8 @@ neg pwd-unquoted high-entropy 'x=$PWD/marketplace/plugins/obsidian-triage/tools/
 neg other-var high-entropy 'x="$HOME/marketplace/plugins/obsidian-triage/tools/lib"'
 neg bare-mixed-token high-entropy 'x="PWD/marketplace/plugins/obsidian-triage/tools/lib"'
 neg slash-base64 high-entropy 'x="Zk9QmX3v/Tq7LpR2s+Wb8NcY5d/Hf1GjA4e=="'
-neg jwt jwt "t=eyJ$(rep a 10).$(rep a 10).$(rep a 10)" # gitleaks:allow
-neg token-prefix provider-key "x=\"\$PWD/a/ghp_$(rep c 36)\"" # gitleaks:allow
+neg jwt jwt "t=eyJ$(rep a 10).$(rep a 10).$(rep a 10)"
+neg token-prefix provider-key "x=\"\$PWD/a/ghp_$(rep c 36)\""
 printf '%s\n' "$HDR" "$OPEN" "$SCR" PY > "$F/nosub.sh"
 printf '%s\n' "$HDR" "$OPEN" "# $SUB" "$SCR" PY > "$F/commentsub.sh"
 printf '%s\n' "$HDR" "$OPEN" "x = '$SUB'" "$SCR" PY > "$F/stringsub.sh"
@@ -427,15 +427,28 @@ printf '%s\n' "$HDR" "# <<'PY'" "$SUB" "$SCR" > "$F/fakeheredoc.sh"
 printf '%s\n' "$HDR" "$OPEN" "$SUB" PY 'printf "hi"<scratch>/home/a/f""' > "$F/shellredirect.sh"
 printf '%s\n' "$HDR" "$OPEN" "$SUB" 'print(f"   {path}")' "$SCR" PY > "$F/printed.sh"
 out="$(node "$SCAN" --driver "$F/printed.sh" 2>&1)" && pass "(12749) a print of the redacted value keeps the proof" || bad "(12749) printed: $out"
+printf '%s\n' "$HDR" "$OPEN" "$SUB" "$SCR" > "$F/unterminated.sh"
 printf '%s\n' "$HDR" "$OPEN" 'if flag:' "    $SUB" 'print(f"   {path}")' "$SCR" PY > "$F/conditional.sh"
-for f in conditional:7 nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc:6 nohdr:4 rebound:6 fakeheredoc:5 shellredirect:6; do
+for f in conditional:7 nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc:6 nohdr:4 rebound:6 fakeheredoc:5 shellredirect:6 unterminated:5; do
     out="$(node "$SCAN" --driver "$F/${f%:*}.sh" 2>&1)"; rc=$?
     [ "$rc" -eq 1 ] && grep -qxF "driver-secret-path $F/${f%:*}.sh:${f#*:}" <<< "$out" && pass "(12749) ${f%:*} keeps the /home/ hit" || bad "(12749) ${f%:*} placeholder: $out"
 done
-printf '%s\n%s\nsk-an\n  t-%s\n' "$REPO" 'echo ok' "$A20" > "$F/split4a.txt" # gitleaks:allow
+printf '%s\n%s\nsk-an\n  t-%s\n' "$REPO" 'echo ok' "$A20" > "$F/split4a.txt"
 out="$(node "$SCAN" --only-view 4a "$F/split4a.txt" 2>&1)"
 [ "$out" = "provider-key $F/split4a.txt:3" ] && pass "(12749) 4a attributes a split key to its first line only" || bad "(12749) 4a attribution: $out"
-printf '%s\nx sk- ant-%s\n' "$REPO" "$A20" > "$F/split4b.txt" # gitleaks:allow
+OK3=('echo "ok";' 'echo "ok";' 'echo "ok";')
+only4() {
+    local id="$1" want="$2" args="$3" out
+    shift 3
+    printf '%s\n' "${OK3[@]}" "$@" > "$F/$id.txt"
+    out="$(node "$SCAN" $args --only-view 4a "$F/$id.txt" 2>&1)"
+    [ "$out" = "$want $F/$id.txt:4" ] && pass "(12749) 4a reports $id on its start line only" || bad "(12749) 4a $id: $out"
+}
+only4 punct-key provider-key "" 'sk-an' "  t-$A20"
+only4 punct-entropy high-entropy "" "${T32:0:16}" "  ${T32:16}"
+only4 split-scheme url-credential "" 'https' '://u:p@'
+only4 punct-identity identity "$IA" 'user@' 'example.com'
+printf '%s\nx sk- ant-%s\n' "$REPO" "$A20" > "$F/split4b.txt"
 has provider-key --only-view 4b "$F/split4b.txt" && pass "(12749) 4b still catches a split key" || bad "(12749) 4b split"
 
 sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
