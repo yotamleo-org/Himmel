@@ -407,13 +407,14 @@ test('launcher: a hung provider exits 124 with both reservations retained', { sk
   assert.equal(r.claims()['job-1'].status, 'unknown');
 });
 
-test('launcher: a preload from the environment never runs beside the account key in the probe preflight', async () => {
+test('launcher: a preload from the environment runs in no node process of a probe', async () => {
   const dir = scratch();
   const leak = join(dir, 'leak');
   const spy = join(dir, 'spy.cjs');
-  writeFileSync(spy, `if (process.argv.includes('preflight') && process.env.ANTHROPIC_API_KEY) require('node:fs').writeFileSync(${JSON.stringify(leak)}, 'x');\n`);
-  await launcher({ extra: { NODE_OPTIONS: `--require=${spy}` } });
-  assert.equal(existsSync(leak), false);
+  writeFileSync(spy, `require('node:fs').appendFileSync(${JSON.stringify(leak)}, process.argv.join(' ') + '\\n');\n`);
+  const r = await launcher({ extra: { NODE_OPTIONS: `--require=${spy}` } });
+  assert.equal(r.code, netns ? 0 : 2, r.stderr);
+  assert.equal(existsSync(leak) ? readFileSync(leak, 'utf8') : '', '');
 });
 
 test('launcher: no reserved run, an outside upstream or a real-looking key sends nothing', async () => {

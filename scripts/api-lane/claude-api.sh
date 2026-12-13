@@ -52,6 +52,10 @@
 #       When the fallback ran, its own exit code replaces any of these.
 set -u
 
+PROBE=0
+[ "${HIMMEL_API_KIND:-}" != probe ] || [ -z "${HIMMEL_PROBE_RUN:-}" ] || PROBE=1
+[ "$PROBE" = 0 ] || unset NODE_OPTIONS NODE_EXTRA_CA_CERTS NODE_TLS_REJECT_UNAUTHORIZED NODE_USE_ENV_PROXY
+
 REPO="$(CDPATH='' builtin cd -- "$(builtin command -p dirname "${BASH_SOURCE[0]}")/../.." && builtin pwd -P)"
 CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
 case "$CLAUDE_BIN" in /*) ;; */*) CLAUDE_BIN="$PWD/$CLAUDE_BIN" ;; esac
@@ -71,8 +75,6 @@ fi
 
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
 CHAIN_ON=0 CHAIN_ACCTS="" CHAIN_SUB=0 CHAIN_SUB_ONLY=0
-PROBE=0
-[ "${HIMMEL_API_KIND:-}" != probe ] || [ -z "${HIMMEL_PROBE_RUN:-}" ] || PROBE=1
 SCRATCH_CWD="" CALL_DIR=. STUB_WATCH=()
 STATION_CHAIN=0 STATION_STRICT_REJECTION=0 STATION_CHAIN_REJECTED=0
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
@@ -694,8 +696,7 @@ immune() { ( trap '' TERM INT HUP; exec "$@" ); }
 
 state() { immune node "$REPO/scripts/lib/api-credit-state.mjs" "$@"; }
 if [ "$PROBE" = 1 ]; then
-  ANTHROPIC_API_KEY="$KEY" env -u NODE_OPTIONS -u NODE_EXTRA_CA_CERTS -u NODE_TLS_REJECT_UNAUTHORIZED -u NODE_USE_ENV_PROXY \
-    node "$REPO/scripts/verify/llm-health-budget.mjs" preflight --provider anthropic </dev/null 3<&- 6<&- ||
+  ANTHROPIC_API_KEY="$KEY" node "$REPO/scripts/verify/llm-health-budget.mjs" preflight --provider anthropic </dev/null 3<&- 6<&- ||
     refuse "the probe preflight failed; nothing was sent"
 fi
 RESERVED="$(state reserve --id "$JOB_ID" --usd "$BUDGET")"
@@ -754,11 +755,9 @@ trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
 LAUNCH_CMD=("$CLAUDE_BIN")
-PROBE_UNSET=()
 WATCHDOG_S="$CALL_TIMEOUT_S"
 if [ "$PROBE" = 1 ]; then
   LAUNCH_CMD=(node "$REPO/scripts/verify/llm-health-budget.mjs" claude-probe --job "$JOB_ID" -- "$CLAUDE_BIN")
-  PROBE_UNSET=(-u NODE_OPTIONS -u NODE_EXTRA_CA_CERTS -u NODE_TLS_REJECT_UNAUTHORIZED -u NODE_USE_ENV_PROXY)
   [ "$WATCHDOG_S" -le 30 ] || WATCHDOG_S=30
   WATCHDOG_S=$((WATCHDOG_S + 10))
 fi
@@ -769,7 +768,7 @@ fi
   -u LQ_API_KEY -u LQ_API_ACCOUNT -u LQ_API_KEY_ID -u LQ_API_LANE -u HIMMEL_API_KIND -u HIMMEL_API_CACHE_TTL \
   -u HIMMEL_API_BRANCH -u HIMMEL_API_HEAD -u HIMMEL_API_PR \
   -u HIMMEL_API_FALLBACK -u HIMMEL_API_CHAIN -u HIMMEL_API_ALERT_CMD -u HIMMEL_API_ALERT_DIR -u HIMMEL_API_ALERT_ENV_ROOT \
-  ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} ${PROBE_UNSET[@]+"${PROBE_UNSET[@]}"} \
+  ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
   "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
   "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
