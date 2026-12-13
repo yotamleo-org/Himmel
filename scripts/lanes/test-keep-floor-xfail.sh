@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Promise: the keep-floor tag mechanism reports XFAIL, OVERDUE, XPASS, a malformed line and a duplicate line exactly as the 12734 spec defines, so a flipped slice cannot hide behind a tag.
+# Layer: table test on kf_judge, kf_load_slices and kf_tagged, plus runs of test-keep-floor.sh on a temporary slice file | Nearest test: test-keep-floor.sh reads only the real keep-floor-slice | Seen failing: swap OVERDUE and XFAIL in kf_judge and the S3 and S5 rows go red | Deterministic: a scratch dir, fake case functions, no network, no fixed wait
+# selector: names keep-floor-slice test-keep-floor.sh
+set -uo pipefail
+
+XF_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SUITE="$XF_HERE/test-keep-floor.sh"
+# shellcheck source=scripts/lanes/test-keep-floor.sh
+. "$SUITE"
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$KF_REPO/scripts/lib/himmel-tmp.sh"
+
+XF_PASS=0
+XF_FAIL=0
+t_ok() { XF_PASS=$((XF_PASS + 1)); printf 'ok   %s\n' "$1"; }
+t_bad() { XF_FAIL=$((XF_FAIL + 1)); printf 'FAIL %s\n' "$1"; }
+t_eq() {
+  if [ "$2" = "$3" ]; then t_ok "$1"; else t_bad "$1: want [$2] got [$3]"; fi
+}
+
+T="$(himmel_tmp_mkdir keep-floor-xfail)" || { echo "keep-floor-xfail: no scratch dir" >&2; exit 1; }
+T="$(cd "$T" && pwd -P)" && [ -n "$T" ] || { echo "keep-floor-xfail: cannot resolve the scratch dir" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+
+slice_file() {
+  printf '%b' "$2" > "$T/$1"
+  echo "$T/$1"
+}
+
+load_rc() {
+  kf_load_slices "$1" > "$T/load.out"
+  echo $?
+}
+
+t_eq "a single S0 line loads" 0 "$(load_rc "$(slice_file ok1 'S0\n')")"
+t_eq "several lines load in any order" 0 "$(load_rc "$(slice_file ok2 'S5\nS0\nS12\nS3\n')")"
+t_eq "a last line with no newline loads" 0 "$(load_rc "$(slice_file ok3 'S0\nS3')")"
+t_eq "a lowercase line is malformed" 1 "$(load_rc "$(slice_file bad1 'S0\ns3\n')")"
+t_eq "a line with no digits is malformed" 1 "$(load_rc "$(slice_file bad2 'S0\nS\n')")"
+t_eq "a line with a trailing word is malformed" 1 "$(load_rc "$(slice_file bad3 'S0\nS3 done\n')")"
+t_eq "a line with only digits is malformed" 1 "$(load_rc "$(slice_file bad4 'S0\n3\n')")"
+t_eq "a blank line is malformed" 1 "$(load_rc "$(slice_file bad5 'S0\n\nS3\n')")"
+t_eq "a trailing space is malformed" 1 "$(load_rc "$(slice_file bad6 'S0 \n')")"
+t_eq "a duplicate line fails" 1 "$(load_rc "$(slice_file dup1 'S0\nS3\nS0\n')")"
+t_eq "an empty file fails" 1 "$(load_rc "$(slice_file empty '')")"
+t_eq "a missing file fails" 1 "$(load_rc "$T/absent")"
+kf_load_slices "$(slice_file bad7 'S0\nbogus\n')" > "$T/load.out"
+if grep -q 'line 2 is not S<digits>' "$T/load.out"; then t_ok "a malformed line is named with its number"; else t_bad "a malformed line is named with its number: $(cat "$T/load.out")"; fi
+kf_load_slices "$(slice_file dup2 'S0\nS0\n')" > "$T/load.out"
+if grep -q 'line 2 duplicates S0' "$T/load.out"; then t_ok "a duplicate line is named with its number"; else t_bad "a duplicate line is named with its number: $(cat "$T/load.out")"; fi
+
+t_eq "a path outside the allowed roots fails" 1 "$(load_rc /etc/hosts)"
+if grep -q 'outside the allowed roots' "$T/load.out"; then t_ok "the refusal names the allowed roots"; else t_bad "the refusal names the allowed roots: $(cat "$T/load.out")"; fi
+ln -s "$KF_HERE/keep-floor-slice" "$T/link-to-a-valid-slice-file"
+t_eq "a leaf symlink pointing outside the tmp root fails" 1 "$(load_rc "$T/link-to-a-valid-slice-file")"
+
+kf_load_slices "$(slice_file set1 'S0\nS3\n')" > /dev/null
+t_eq "XFAIL: the case shows today's outcome and its slice is not landed" XFAIL "$(kf_judge S5 10)"
+t_eq "OVERDUE: the case shows today's outcome and its slice has landed" OVERDUE "$(kf_judge S3 10)"
+t_eq "XPASS: the case passes and its slice is not landed" XPASS "$(kf_judge S5 0)"
+t_eq "PASS: the case passes and its slice has landed" PASS "$(kf_judge S3 0)"
+t_eq "FAIL: any other result of an unlanded tagged case is a real failure" FAIL "$(kf_judge S5 1)"
+t_eq "FAIL: any other result of a landed tagged case is a real failure" FAIL "$(kf_judge S3 3)"
+t_eq "FAIL: a missing command (127) is a real failure, never an XFAIL" FAIL "$(kf_judge S5 127)"
+
+fake_pass() { return 0; }
+fake_today() { KF_TODAY='fixture outcome'; return 10; }
+fake_broken() { KF_DETAIL='harness crash'; return 3; }
+
+drive() {
+  KF_PASSED=0
+  KF_FAILED=0
+  KF_XFAILED=0
+  kf_tagged X1 "$1" "fixture case" "$2" > "$T/drive.out"
+}
+kf_load_slices "$(slice_file set2 'S0\n')" > /dev/null
+KF_SLICES_VALID=1
+drive S3 fake_today
+if [ "$KF_XFAILED" -eq 1 ] && [ "$KF_FAILED" -eq 0 ] && grep -q '^XFAIL X1 ' "$T/drive.out"; then t_ok "kf_tagged reports an XFAIL and does not fail"; else t_bad "kf_tagged reports an XFAIL and does not fail: $(cat "$T/drive.out")"; fi
+drive S3 fake_pass
+if [ "$KF_XFAILED" -eq 0 ] && [ "$KF_FAILED" -eq 1 ] && grep -q 'XPASS X1' "$T/drive.out"; then t_ok "kf_tagged fails an XPASS"; else t_bad "kf_tagged fails an XPASS: $(cat "$T/drive.out")"; fi
+drive S3 fake_broken
+if [ "$KF_XFAILED" -eq 0 ] && [ "$KF_FAILED" -eq 1 ] && grep -q 'harness crash' "$T/drive.out"; then t_ok "kf_tagged fails a harness error instead of hiding it as XFAIL"; else t_bad "kf_tagged fails a harness error instead of hiding it as XFAIL: $(cat "$T/drive.out")"; fi
+drive S0 fake_today
+if [ "$KF_XFAILED" -eq 0 ] && [ "$KF_FAILED" -eq 1 ] && grep -q 'OVERDUE X1' "$T/drive.out"; then t_ok "kf_tagged fails an OVERDUE"; else t_bad "kf_tagged fails an OVERDUE: $(cat "$T/drive.out")"; fi
+drive S0 fake_pass
+if [ "$KF_XFAILED" -eq 0 ] && [ "$KF_FAILED" -eq 0 ] && [ "$KF_PASSED" -eq 1 ]; then t_ok "kf_tagged passes a flipped case whose slice has landed"; else t_bad "kf_tagged passes a flipped case whose slice has landed: $(cat "$T/drive.out")"; fi
+KF_SLICES_VALID=0
+drive S3 fake_today
+if [ "$KF_XFAILED" -eq 0 ] && [ "$KF_FAILED" -eq 1 ]; then t_ok "kf_tagged judges nothing while the slice file is invalid"; else t_bad "kf_tagged judges nothing while the slice file is invalid: $(cat "$T/drive.out")"; fi
+
+suite_run() {
+  KEEP_FLOOR_GROUPS=tagged KEEP_FLOOR_SLICE_FILE="$1" bash "$SUITE" > "$T/run.out" 2>&1
+  echo $?
+}
+count_in_run() { grep -c "$1" "$T/run.out"; }
+
+rc="$(suite_run "$(slice_file e2e-s0 'S0\n')")"
+t_eq "the suite passes with S0 landed" 0 "$rc"
+t_eq "S0 landed: exactly 3 XFAIL lines" 3 "$(count_in_run '^XFAIL ')"
+rc="$(suite_run "$(slice_file e2e-s3 'S0\nS3\n')")"
+t_eq "the suite fails once S3 is landed and its cases still fail" 1 "$rc"
+t_eq "S3 landed: 2 OVERDUE and 1 XFAIL" "2 1" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
+rc="$(suite_run "$(slice_file e2e-s5 'S0\nS5\n')")"
+t_eq "the suite fails once S5 is landed and its case still fails" 1 "$rc"
+t_eq "S5 landed: 1 OVERDUE and 2 XFAIL" "1 2" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
+rc="$(suite_run "$(slice_file e2e-both 'S5\nS0\nS3\n')")"
+t_eq "the suite fails with S3 and S5 landed, in any line order" 1 "$rc"
+t_eq "S3 and S5 landed: 3 OVERDUE and no XFAIL" "3 0" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
+rc="$(suite_run "$(slice_file e2e-bad 'S0\nbogus\n')")"
+t_eq "the suite fails on a malformed slice line" 1 "$rc"
+if grep -q 'is not S<digits>' "$T/run.out"; then t_ok "the malformed line is reported by the suite"; else t_bad "the malformed line is reported by the suite: $(head -c 300 "$T/run.out")"; fi
+rc="$(suite_run "$(slice_file e2e-dup 'S0\nS0\n')")"
+t_eq "the suite fails on a duplicate slice line" 1 "$rc"
+rc="$(suite_run "$T/absent-slice-file")"
+t_eq "the suite fails on a missing slice file" 1 "$rc"
+
+printf 'keep-floor-xfail: pass=%d fail=%d\n' "$XF_PASS" "$XF_FAIL"
+[ "$XF_FAIL" -eq 0 ]
