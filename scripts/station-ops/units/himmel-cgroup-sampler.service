@@ -1,0 +1,14 @@
+[Unit]
+Description=himmel cgroup sampler: memory history for the stage gates
+
+[Service]
+Slice=app.slice
+Environment=HOME=%h
+Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env bun @HIMMEL_ROOT@/scripts/station-ops/cgroup-sampler.ts
+Restart=on-failure
+RestartSec=30s
+MemoryMax=64M
+
+[Install]
+WantedBy=default.target
