@@ -150,6 +150,7 @@
 ^scripts/handover/chief-kit/(test-)?close-facts\.sh$
 ^scripts/handover/chief-kit/(test-)?close-sweep\.sh$
 # The one authoritative supported-model list and its cross-registry gate.
+^scripts/models/model-data\.mjs$
 ^scripts/models/supported-models\.json$
 ^scripts/models/test-supported-models\.sh$
 # The one writer of the record of each worker's current RETASK token: the relay quotes what it derives.

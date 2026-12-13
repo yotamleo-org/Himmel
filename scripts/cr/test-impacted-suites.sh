@@ -2270,6 +2270,78 @@ fl_expect 'FN6 HIMMEL_FAST_LOCAL_CLOSURE=1 restores the closure class' '^LOCAL-F
 out=$(fn_plan HIMMEL_SUITES_LOCAL=1)
 fl_expect 'FN7 HIMMEL_SUITES_LOCAL=1 plans the untouched suite LOCAL' '^LOCAL scripts/test-fn-other\.sh \(HIMMEL_SUITES_LOCAL=1'
 
+echo "== fast-local static floor =="
+ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" {on=1; next} on && $0 == "\"" {exit} on' "$IS")
+ff_max=$(sed -n 's/^FAST_LOCAL_MAX_SECS=//p' "$IS")
+ff_bad=""
+ff_n=0
+for s in $ff_floor; do
+    ff_n=$((ff_n + 1))
+    [ -f "$REPO_ROOT/$s" ] || ff_bad="$ff_bad $s:absent"
+    awk -F '\t' -v s="$s" -v max="$ff_max" '$1 == s && $2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {ok=1} END {exit !ok}' "$REPO_ROOT/scripts/ci/suite-durations.tsv" || ff_bad="$ff_bad $s:over-cap-or-unmeasured"
+    awk -F '\t' -v s="$s" '$1 == s && ($2 == "quarantine" || $2 == "daily") {bad=1} END {exit bad}' "$REPO_ROOT/scripts/ci/suite-tiers.tsv" || ff_bad="$ff_bad $s:quarantine-or-daily"
+    ff_cov=$(bash "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$s" 2>&1)
+    grepq "$ff_cov" ': runs in PR CI' || ff_bad="$ff_bad $s:not-in-PR-CI"
+done
+if [ "$ff_n" -gt 0 ] && [ -z "$ff_bad" ]; then pass "FF1 all $ff_n floor suites exist, are under the cap and run in PR CI"; else fail "FF1 floor list (n=$ff_n):$ff_bad"; fi
+
+FFL="$(fixture_mktemp_dir)" || exit 1
+FFH="$(fixture_mktemp_dir)" || exit 1
+FFH=$(cd "$FFH" && pwd -P) || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FFL" "$FFH"' EXIT
+(
+    fixture_enter_git_init_dir "$FFL" || exit 1
+    git init -q
+    git config user.email fixture@example.test
+    git config user.name Fixture
+)
+mkdir -p "$FFL/scripts/handover" "$FFL/scripts/parity" "$FFL/fixture-trust" "$FFL/plain" "$FFH/state"
+cp -R "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/cr" "$REPO_ROOT/scripts/lib" "$FFL/scripts/"
+cp "$IS" "$FFL/scripts/cr/impacted-suites.sh"
+cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FFL/scripts/handover/"
+find "$FFL/scripts" -name 'test-*.sh' -exec rm -f {} +
+printf '^fixture-trust/' > "$FFL/scripts/ci/ci-trust-paths.txt"
+: > "$FFL/scripts/ci/tree-invariant-suites.txt"
+printf '#!/usr/bin/env bash\n! grep -q VIOLATION fixture-trust/rule.txt\n' > "$FFL/scripts/parity/test-ws5-invariants.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FFL/scripts/test-ff-plain.sh"
+printf 'scripts/parity/test-ws5-invariants.sh\t1\nscripts/test-ff-plain.sh\t1\n' > "$FFL/scripts/ci/suite-durations.tsv"
+: > "$FFL/scripts/ci/suite-tiers.tsv"
+printf 'ok\n' > "$FFL/fixture-trust/rule.txt"
+printf 'ok\n' > "$FFL/plain/data.txt"
+for d in templates marketplace packaging; do mkdir "$FFL/$d" && : > "$FFL/$d/.gitkeep"; done
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change() {
+    git -C "$FFL" reset -q --hard "$ff_base" || exit 1
+    printf '%s\n' "$2" >> "$FFL/$1"
+    git -C "$FFL" commit -qam "fix: $1" || exit 1
+}
+ff_is() {
+    out=$(cd "$FFL" && env -u HIMMEL_FAST_LOCAL_CLOSURE HOME="$FFH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$FFH/ledger" bash "$FFL/scripts/cr/impacted-suites.sh" "$@" 2>&1)
+    rc=$?
+}
+ff_change fixture-trust/rule.txt VIOLATION
+ff_is --plan "$ff_base..HEAD"
+fl_expect 'FF2 full selection plans the floor suite LOCAL-FAST' '^LOCAL-FAST scripts/parity/test-ws5-invariants\.sh '
+if grepq "$out" '^LOCAL-FAST scripts/test-ff-plain\.sh'; then fail "FF2b non-floor suite joined the full-selection class: $out"; else pass 'FF2b non-floor suite stays out of the full-selection class'; fi
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ]; then pass 'FF3 planted invariant failure -> --fast-local rc 1'; else fail "FF3 planted failure rc=$rc out=$out"; fi
+fl_expect 'FF3b the floor suite ran and is red' 'FAST-LOCAL SUMMARY: pass=0 fail=1 '
+ff_is --fast-local-gate "$ff_base..HEAD" --gate-source anchor
+if [ "$rc" -eq 1 ] && grepq "$out" '^verdict fail'; then pass 'FF3c red floor record -> --fast-local-gate rc 1'; else fail "FF3c gate on red record rc=$rc out=$out"; fi
+ff_change fixture-trust/rule.txt fine
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 0 ]; then pass 'FF4 clean trust-path diff -> rc 0'; else fail "FF4 clean diff rc=$rc out=$out"; fi
+fl_expect 'FF4b the floor suite ran and passed' 'FAST-LOCAL SUMMARY: pass=1 fail=0 '
+ff_is --fast-local-gate "$ff_base..HEAD" --gate-source anchor
+if [ "$rc" -eq 0 ] && grepq "$out" '^verdict ok'; then pass 'FF4c green floor record -> --fast-local-gate rc 0'; else fail "FF4c gate on green record rc=$rc out=$out"; fi
+ff_change plain/data.txt more
+ff_is --plan "$ff_base..HEAD"
+if [ "$rc" -eq 0 ] && ! grepq "$out" 'test-ws5-invariants'; then pass 'FF5 impacted selection does not run the floor'; else fail "FF5 floor leaked into an impacted selection: rc=$rc out=$out"; fi
+rm -rf "$FFL" "$FFH"
+
 echo "== fast-local runner and record =="
 FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
