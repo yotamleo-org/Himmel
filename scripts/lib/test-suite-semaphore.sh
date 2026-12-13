@@ -1791,7 +1791,7 @@ if [ "$RC" = 75 ] && [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$ERR")" = 1 ] \
     && ! grep -qF 'e.g. 1800' <<<"$ERR" \
     && grep -qF 'do not loop on rc 75' <<<"$ERR" \
     && grep -qF 'HIMMEL_SUITE_SLOTS (default 6)' <<<"$ERR"; then
-    pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command and no second duration"
+    pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command without the old 1800 example"
 else
     fail "busy hint: busy report -- expected rc 75 and one 60s command, got rc=$RC err: $ERR"
 fi
@@ -1799,7 +1799,7 @@ fi
 START=$(date +%s)
 ERR=$(hr_env SUITE_LOCK_WAIT=2 bash "$HR/retry.sh" 2>&1); RC=$?
 ELAPSED=$(($(date +%s) - START))
-if [ "$RC" = 75 ] && [ "$ELAPSED" -ge 1 ]; then
+if [ "$RC" = 75 ] && [ "$ELAPSED" -ge 2 ]; then
     pass "busy hint: a slot that stays busy past the deadline returns 75 (${ELAPSED}s)"
 else
     fail "busy hint: deadline -- expected rc 75 after waiting, got rc=$RC in ${ELAPSED}s: $ERR"
