@@ -292,7 +292,7 @@ guest_main() {
 
 host_cleanup() {
     local rc=$?
-    if [ -n "$VM" ] && [ "${RH_UP:-0}" = 1 ]; then
+    if [ -n "${VM:-}" ] && [ "${RH_UP:-0}" = 1 ]; then
         rh_final_restore || { rh_say "WARNING: restoring $VM to $BASE_SNAPSHOT failed"; [ "$rc" -ne 0 ] || rc=4; }
     fi
     [ "${RH_ACQUIRED:-0}" != 1 ] || be_release
@@ -309,11 +309,11 @@ host_arm_proof() {
     vexec "mkdir -p \$HOME/himmel_tmp && jq '.class_values.batch_slice |= (.MemoryHigh = 1468006400 | .MemoryMax = 1677721600 | .MemorySwapMax = 419430400)' $v >\$HOME/himmel_tmp/units-vm.json && CGROUP_UNITS_VALUES=\$HOME/himmel_tmp/units-vm.json $u arm" || { bad "guest arm"; return; }
     if ! { vexec "$show" >"$RH_WORK/show.txt" && rh_ctl capture --stage 1a-suite --step "$step" --profile vm --uid "$uid" --show-from "$RH_WORK/show.txt"; }; then bad "capture"; return; fi
     vexec "CGROUP_UNITS_VALUES=\$HOME/himmel_tmp/units-vm.json $u arm --enforce" || bad "guest arm --enforce"
-    vexec "$show" >"$RH_WORK/show.txt" && cat "$RH_WORK/show.txt"
-    if rh_ctl check --stage 1a-suite --step "$step" --profile vm --uid "$uid" --show-from "$RH_WORK/show.txt"; then ok "arm --enforce sets the OP-2e values"; else bad "arm --enforce check"; fi
+    if ! { vexec "$show" >"$RH_WORK/show.txt" && cat "$RH_WORK/show.txt"; }; then bad "show after arm --enforce"
+    elif rh_ctl check --stage 1a-suite --step "$step" --profile vm --uid "$uid" --show-from "$RH_WORK/show.txt"; then ok "arm --enforce sets the OP-2e values"; else bad "arm --enforce check"; fi
     vexec "CGROUP_UNITS_VALUES=\$HOME/himmel_tmp/units-vm.json $u arm" || bad "guest arm back"
-    vexec "$show" >"$RH_WORK/show.txt" && cat "$RH_WORK/show.txt"
-    if rh_ctl check --stage 1a-suite --step "$step" --rollback --profile vm --uid "$uid" --show-from "$RH_WORK/show.txt"; then ok "check --rollback after arm"; else bad "check --rollback after arm"; fi
+    if ! { vexec "$show" >"$RH_WORK/show.txt" && cat "$RH_WORK/show.txt"; }; then bad "show after arm back"
+    elif rh_ctl check --stage 1a-suite --step "$step" --rollback --profile vm --uid "$uid" --show-from "$RH_WORK/show.txt"; then ok "check --rollback after arm"; else bad "check --rollback after arm"; fi
     vexec "$u disarm" || bad "guest disarm"
 }
 
@@ -341,7 +341,7 @@ host_main() {
     stage_tree_run "$tree" || return 4
     # shellcheck disable=SC2016
     git -C "$REPO_ROOT" diff --binary "$base" HEAD | vmux 'mkdir -p $HOME/himmel_tmp && cat >$HOME/himmel_tmp/head.patch' || return 4
-    vexec "cd $GUEST_TREE && g='git -c user.email=t3@himmel.invalid -c user.name=t3 -c core.hooksPath=/dev/null' && git apply -R \$HOME/himmel_tmp/head.patch && git add -A && \$g commit -qm base && git update-ref refs/remotes/origin/main HEAD && git apply \$HOME/himmel_tmp/head.patch && git add -A && \$g commit -qm head" || return 4
+    vexec "cd $GUEST_TREE && g='git -c user.email=t3@himmel.invalid -c user.name=t3 -c core.hooksPath=/dev/null' && if [ -s \$HOME/himmel_tmp/head.patch ]; then git apply -R \$HOME/himmel_tmp/head.patch && git add -A && \$g commit -qm base && git update-ref refs/remotes/origin/main HEAD && git apply \$HOME/himmel_tmp/head.patch && git add -A && \$g commit -qm head; else git update-ref refs/remotes/origin/main HEAD; fi" || return 4
     printf '== %s: head %s, ' "$VM" "$(git -C "$REPO_ROOT" rev-parse HEAD)"
     # shellcheck disable=SC2016
     vexec '. /etc/os-release; printf "%s, %s, " "$ID" "$(systemctl --version | head -n 1)"; uname -r; nproc; free -m | sed -n 2p'
@@ -357,8 +357,9 @@ host_main() {
 vt_usage() { echo "usage: cgroup-run-vm.sh [--vm NAME] | --guest <2|3|4|6|8|rollback>" >&2; exit 2; }
 
 case "${1:-}" in
-    --guest) guest_main "${2:-}" ;;
-    --vm) [ -n "${2:-}" ] || vt_usage
+    --guest) [ "$#" -eq 2 ] || vt_usage
+        case "$2" in 2 | 3 | 4 | 6 | 8 | rollback) guest_main "$2" ;; *) vt_usage ;; esac ;;
+    --vm) { [ "$#" -eq 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ]; } || vt_usage
         host_main "$2" ;;
     '') host_main ;;
     *) vt_usage ;;
