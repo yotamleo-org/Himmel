@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readli
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BASH_BIN } from './lib/resolve-bash.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MODULE = join(here, '..', 'pool-budget.mjs');
@@ -151,7 +152,7 @@ test('PB2 caps', () => {
     [{ policy: { workflowGuards: { worktree_ceiling: true } } }, 'enabled'],
   ]) {
     const env = { PATH: process.env.PATH, HOME: dir, HIMMEL_CONFIG_DIR: writeCfg(cfg) };
-    const bash = spawnSync('bash', [reader, 'enabled'], { env, encoding: 'utf8' });
+    const bash = spawnSync(BASH_BIN, [reader, 'enabled'], { env, encoding: 'utf8' });
     assert.equal(bash.status, 0, bash.stderr);
     assert.equal(bash.stdout.trim(), word, JSON.stringify(cfg));
     const node = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8' });

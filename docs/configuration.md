@@ -479,7 +479,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 
 | Key | What `true` enforces |
 |---|---|
-| `antigravity_orchestration` | the Antigravity adapter's denials of `schedule`, `swarm`, `run_workflow`, `define_subagent`, `manage_subagents`, `manage_task` `send_input` and write-capable `invoke_subagent`, in Himmel workspaces only |
+| `antigravity_orchestration` | the Antigravity adapter's denials of `schedule`, `swarm`, `run_workflow`, `define_subagent`, `manage_subagents`, `manage_task` `send_input` and write-capable `invoke_subagent`, in Himmel workspaces only (`Workspace: branch` checkout containment stays active in Himmel even when `false`) |
 | `chief_dispatch` | `guard-chief-dispatch` |
 | `implementor_lane_steering` | the lane-steering part of `guard-implementor-dispatch` |
 | `subagent_park` | `block-subagent-park` |
