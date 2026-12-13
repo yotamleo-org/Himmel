@@ -56,6 +56,30 @@ test('accounting that is missing, corrupt, linked, loose or rolled back is refus
   refused(() => B.init(future, NOW), /already exists/);
 });
 
+const sent = () => {
+  const d = reserved();
+  const probe = B.openProbe({ HIMMEL_PROBE_RUN: 'run-1', HIMMEL_PROBE_HEAD: HEAD, HIMMEL_PROBE_BUDGET_DIR: d, HIMMEL_PROBE_NOW: String(NOW) },
+    { provider: 'anthropic', model: MODEL, upstream: 'http://127.0.0.1:1', key: KEY });
+  probe.claim('job-1', 100, 64);
+  return { d, probe, claimStatus: () => ledger(d).runs['run-1'].lines.anthropic.claims['job-1'].status };
+};
+
+test('a rejected settlement writes no receipt, and a failed receipt never relabels a settled claim', (t) => {
+  let printed = '';
+  t.mock.method(process.stderr, 'write', (chunk) => { printed += chunk; return true; });
+  const shared = sent();
+  chmodSync(shared.d, 0o755);
+  assert.equal(shared.probe.settle('job-1', 1), false);
+  assert.equal(existsSync(join(shared.d, 'receipts.jsonl')), false);
+  assert.match(printed, /"status":"unknown"/);
+  printed = '';
+  const blocked = sent();
+  mkdirSync(join(blocked.d, 'receipts.jsonl'));
+  assert.equal(blocked.probe.settle('job-1', 1), false);
+  assert.equal(blocked.claimStatus(), 'settled');
+  assert.match(printed, /"status":"settled"/);
+});
+
 test('init waits for the accounting lock, so a second initializer cannot replace a live ledger', () => {
   const d = join(scratch(), 'budget');
   mkdirSync(join(d, 'lock'), { recursive: true, mode: 0o700 });
