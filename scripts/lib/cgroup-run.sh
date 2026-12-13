@@ -8,7 +8,7 @@ case "$CR_SELF" in /*) ;; *) CR_SELF="$PWD/$CR_SELF" ;; esac
 CR_HERE="$(cd "$(dirname "$CR_SELF")" && pwd -P)"
 CR_STATE="${HOME:-}/.himmel/state"
 CR_SLICE_FILE="${XDG_CONFIG_HOME:-${HOME:-}/.config}/systemd/user/himmel-batch.slice"
-CR_LEDGER="${HIMMEL_CGROUP_EVENTS_LEDGER:-${HOME:-}/.himmel/cgroup-events.jsonl}"
+CR_EVENTS="${HIMMEL_CGROUP_EVENTS_LEDGER:-${HOME:-}/.himmel/cgroup-events.jsonl}"
 CR_VALUES="${CGROUP_RUN_VALUES:-$CR_HERE/../station-ops/cgroup/values.json}"
 CR_PROC_CGROUP="${CGROUP_RUN_PROC_CGROUP:-/proc/self/cgroup}"
 CR_FS="${CGROUP_RUN_FS:-/sys/fs/cgroup}"
@@ -76,11 +76,11 @@ cr_row() {
   command -v jq >/dev/null 2>&1 || return 0
   host="$(hostname 2>/dev/null || echo unknown)"
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  mkdir -p "$(dirname "$CR_LEDGER")" 2>/dev/null || return 0
+  mkdir -p "$(dirname "$CR_EVENTS")" 2>/dev/null || return 0
   jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" \
     '{v: 1, ts: $ts, host: $host, source: "result", kind: "cgroup-event", unit: $unit, class: "suite", cause: $cause, bound: ($bound == "true")}
      + (if $peak != "" then {peak_bytes: ($peak | tonumber)} else {} end)
-     + (if $reason != "" then {reason: $reason} else {} end)' >> "$CR_LEDGER" 2>/dev/null || :
+     + (if $reason != "" then {reason: $reason} else {} end)' >> "$CR_EVENTS" 2>/dev/null || :
 }
 
 cr_child() {
