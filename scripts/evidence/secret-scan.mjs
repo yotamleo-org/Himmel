@@ -219,8 +219,21 @@ function scanText(text, add) {
 }
 
 const DRV = [/\.himmel/i, /\/\.env/i, /(^|[^A-Za-z0-9_])\.env([^A-Za-z0-9_]|$)/i, /secret-tool/i, /keyring/i, /credentials/i, /\/home\//i, /\/run\/user/i, /\/proc\/[^ ]*environ/i, /gitleaks:allow/i, /leak-allow:/i, /secret-scan:ignore/i, /pragma: allowlist secret/i];
-const SCRATCH_SUB = /^[^#]*\.replace\(str\([a-z_]+\), "<scratch>"\)/;
-const SCRATCH_HOME = /"<scratch>\/home\/((?:[a-z0-9._-]+\/)*[a-z0-9._-]+)"/g;
+const QUOTED_HEREDOC = /<<'([A-Z]+)'$/;
+const SCRATCH_SUB = /^\s*([a-z_]+) = str\([^"'#]*\)\.replace\(str\([a-z_]+\), "<scratch>"\)$/;
+const SCRATCH_CMP = /^(\s*if ([a-z_]+) != "<scratch>)\/home(\/((?:[a-z0-9._-]+\/)*[a-z0-9._-]+)":)$/;
+function dropScratchHome(lines) {
+    let tag = null;
+    const redacted = new Set();
+    return lines.map((l) => {
+        if (tag === null) { tag = QUOTED_HEREDOC.exec(l)?.[1] ?? null; redacted.clear(); return l; }
+        if (l === tag) { tag = null; return l; }
+        const sub = SCRATCH_SUB.exec(l);
+        if (sub) redacted.add(sub[1]);
+        const m = SCRATCH_CMP.exec(l);
+        return m && redacted.has(m[2]) && noTraversal(m[4]) ? m[1] + m[3] : l;
+    });
+}
 function scanDriver(lines, add) {
     const ev = lines.filter((l) => /^# evidence:/.test(l)).length;
     const ns = lines.filter((l) => /^# not-shown:/.test(l)).length;
@@ -232,10 +245,8 @@ function scanDriver(lines, add) {
         if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; valid = false; }
     });
     if (bad) add('driver-header', 1);
-    const proven = valid && lines.some((l) => SCRATCH_SUB.test(l));
-    lines.forEach((l, i) => {
-        const s = proven ? l.replace(SCRATCH_HOME, (m, p) => (noTraversal(p) ? `"<scratch>/${p}"` : m)) : l;
-        if (DRV.some((r) => r.test(s))) add('driver-secret-path', i + 1);
+    (valid ? dropScratchHome(lines) : lines).forEach((l, i) => {
+        if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
     });
 }
 
