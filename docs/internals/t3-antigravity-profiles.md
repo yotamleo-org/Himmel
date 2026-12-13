@@ -60,6 +60,12 @@ global security and privacy floor (the read fence, `block-read-secrets`) runs on
 - **Workspace** (bare `antigravity`, `design`, `creative`): the workflow guards run only when the folder is
   inside himmel or luna, a worktree of himmel, or a repo that wires the himmel hooks.
 
+In a himmel workspace, `.policy.workflowGuards.antigravity_orchestration` (default OFF, see
+[configuration](../configuration.md#workflow-guard-switches)) decides whether the adapter restricts
+native orchestration (`schedule`, `swarm`, `run_workflow`, `define_subagent`, `manage_subagents`,
+`manage_task` `send_input`, write-capable `invoke_subagent`). Outside one it never does. The
+patient-data egress fence and the peer-taint gate run on those calls everywhere, in both states.
+
 ### Non-himmel projects
 
 A scratch thread or a non-himmel project (`station-ops`, another repo) uses bare `antigravity`, or `design` or

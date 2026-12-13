@@ -2783,13 +2783,15 @@ esac
 exec "$c126_git" "\$@"
 SHIM
 chmod +x "$t/bin/git"
-c126_run() { printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s,"HIMMEL_WORKTREE_ALARM":%s}}\n' "$1" "$2" > "$t/cfg/config.json"; PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_CONFIG_DIR="$t/cfg" bash "$DOC" --root "$REPO_ROOT" --no-color --only C126 2>&1; }
+c126_run() { printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s,"HIMMEL_WORKTREE_ALARM":%s,"workflowGuards":{"worktree_ceiling":%s}}}\n' "$1" "$2" "${3:-true}" > "$t/cfg/config.json"; PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_CONFIG_DIR="$t/cfg" bash "$DOC" --root "$REPO_ROOT" --no-color --only C126 2>&1; }
 out="$(c126_run 4 4)"
 if grepq "$out" -F "OK   C126-worktree-ceiling" && grepq "$out" -F "3 live worktrees (alarm 4, ceiling 4)"; then pass "C126 one under the alarm and the ceiling -> OK naming the live count, alarm and ceiling"; else fail "C126 healthy -> $(printf '%s' "$out" | head -4)"; fi
 out="$(c126_run 4 3)"
 if grepq "$out" -F "WARN C126-worktree-ceiling" && grepq "$out" -F "3 live worktrees, past the alarm 3 (ceiling 4)"; then pass "C126 exactly at the alarm -> WARN"; else fail "C126 alarm -> $(printf '%s' "$out" | head -4)"; fi
 out="$(c126_run 3 3)"
 if grepq "$out" -F "WARN C126-worktree-ceiling" && grepq "$out" -F "3 live worktrees, ceiling 3 (alarm 3): every worktree launch" && grepq "$out" -F 'HIMMEL_WORKTREE_CEILING'; then pass "C126 exactly at the ceiling -> WARN naming the key to raise"; else fail "C126 ceiling -> $(printf '%s' "$out" | head -4)"; fi
+out="$(c126_run 3 3 false)"
+if grepq "$out" -F "OK   C126-worktree-ceiling" && grepq "$out" -F "ceiling enforcement is off" && ! grepq "$out" -F "WARN C126"; then pass "C126 guard off -> OK advisory, no refusal warning"; else fail "C126 off -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$t"
 
 echo "== C127: pin-check row (SKIP without a key; exit 0 OK; 1 and 3 WARN; anything else FAIL; bounded) =="

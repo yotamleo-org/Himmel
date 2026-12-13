@@ -19,10 +19,11 @@ not a chief role; chief, worker, judge subagent and relay are defined once in
 
 ## 1. Default shape: map-reduce-and-manage
 
-The default fan-out shape, and the only one that holds up in production, is
-**map-reduce-and-manage**: the orchestrator decomposes, workers contribute
-**intelligence, not actions**, and **writes stay single-threaded through the
-orchestrator**. Unstructured swarms distract from the work and do not scale it.
+A reliable default fan-out shape is **map-reduce-and-manage**: the orchestrator
+decomposes, workers contribute **intelligence or isolated branch work**, and the
+orchestrator owns final synthesis and merge. Unstructured parallel edits to the
+same files still collide; use isolated worktrees or clean file partitioning when
+running parallel writers (see §8 for native harness orchestration).
 _Evidence:_ Cognition / walden_yan
 (`Clippings/_done/2026-05/@walden_yan – 2026-05-25T030401+0200.md`).
 _Shipped:_ `/afk-shift` (`.claude/commands/afk-shift.md`) is himmel's
@@ -121,15 +122,16 @@ arm-resume scheduling). The GA Workflow tool's 16-concurrent / 1000-total caps
 are Anthropic-enforced internals: a **fixed ceiling the machine budget lives
 UNDER**, never a consumer of it.
 
-## 8. Agent Teams (decision record)
+## 8. Available native harness orchestration
 
-**PARKED until GA.** Agent Teams remains experimental/flag-gated
-(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`), token cost scales linearly per active
-teammate. **Opt-in trigger:** the operator
-names a debugging-competing-hypotheses case AND accepts the experimental flag;
-the pilot mechanics (single session, ≤3 teammates, explicit token cap)
-instantiate only then. **No orchestration machinery depends on Teams**; everything rides
-subagents and saved workflows until GA.
+Models have direct access to each harness's native orchestration capabilities and choose them when they fit the task rather than being gatekept by workflow hooks:
+
+- **Antigravity:** native `/swarm` (coordinator + named workers sharing the current workspace by default with optional `share`/`branch` worktree isolation + verifiers on a shared message board), `run_workflow` (orchestration-as-code Python pipelines), `invoke_subagent`, custom session subagents (`define_subagent` / `manage_subagents`), and `schedule`.
+- **Claude Code:** built-in `Agent` subagents, background tasks / `Monitor` / `ScheduleWakeup`, and experimental **Agent Teams** when enabled via `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` (available for opt-in use and periodic re-inspection; token cost scales linearly with active teammates).
+- **Codex:** built-in parallel subagents (`spawn_agent`, `wait_agent`, `interrupt_agent`), custom `.codex/agents/*.toml` roles, and `codex exec` runs.
+- **T3 Code:** cross-harness `delegate_task`, worktree threads, `t3_thread_launch` / `create_threads`, fresh-session `schedule_task`, and built-in workflows.
+
+Security, privacy/PHI egress, secret-read, quota-cap, and PR merge-approval fences remain enforced independently of these native tools. Optional workflow guards can be toggled centrally under `.policy.workflowGuards` in `~/.himmel/config.json` (`scripts/lib/workflow-guards.sh`).
 
 ---
 

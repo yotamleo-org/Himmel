@@ -170,7 +170,7 @@ EOF
 #!/usr/bin/env bash
 { printf 'worktree'; printf ' %s' "$@"; printf '\n'; } >> "$FF_CALLS"
 [ -z "${FF_WT_FAIL:-}" ] || exit 1
-case "$1" in ceiling) printf '%s\n' "${FF_CEILING:-100}" ;; count) printf '%s\n' "${FF_COUNT:-0}" ;; *) exit 2 ;; esac
+case "$1" in enabled) if [ -n "${FF_WT_DISABLED:-}" ]; then echo disabled; else echo enabled; fi ;; ceiling) printf '%s\n' "${FF_CEILING:-100}" ;; count) printf '%s\n' "${FF_COUNT:-0}" ;; *) exit 2 ;; esac
 EOF
     cat > "$FF_STUBS/slots.sh" <<'EOF'
 #!/usr/bin/env bash

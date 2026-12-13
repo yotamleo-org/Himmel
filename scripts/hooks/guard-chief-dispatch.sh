@@ -136,6 +136,11 @@ for hatch in CHIEF_DISPATCH_OK CHIEF_DISPATCH_DISABLE; do
         *) log_override "$hatch"; exit 0 ;;
     esac
 done
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled chief_dispatch; then exit 0; fi
+fi
 
 command -v jq >/dev/null 2>&1 || { warn "jq not on PATH — allowing (fail-open)"; exit 0; }
 [ -n "$input" ] || exit 0

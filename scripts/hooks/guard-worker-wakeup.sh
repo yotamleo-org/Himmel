@@ -28,6 +28,11 @@
 set -uo pipefail
 
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled worker_wakeup; then exit 0; fi
+fi
 
 command -v jq >/dev/null 2>&1 || exit 0
 
