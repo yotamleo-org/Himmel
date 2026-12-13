@@ -40,7 +40,7 @@ mk_box() {
   D="$T/$1"
   mkdir -p "$D/bin" "$D/home/.config/systemd/user" "$D/home/.himmel/state" "$D/run" "$D/fs" "$D/runuser/$UID_N"
   local t p
-  for t in bash jq timeout date cat mktemp rm sleep grep sed id uname hostname dirname basename mkdir tr head env wc; do
+  for t in bash jq timeout date cat mktemp rm sleep grep sed id uname hostname dirname basename mkdir tr head env wc tail chmod flock; do
     p="$(command -v "$t" 2>/dev/null)" && [ -n "$p" ] && ln -s "$p" "$D/bin/$t"
   done
   printf '%s\n' "$CALLER_USER" > "$D/cg"
@@ -426,5 +426,32 @@ mk_box 8c; arm; observe; : > "$D/home/.himmel/state/cgroup-run.off"
 rst_run
 chk 8c "kill switch: --list exits 0" 0 "$RC"
 calls_empty 8c
+
+echo "== 9. the ledger append: shared lock, torn tail, modes =="
+mk_box 9a; arm; observe
+printf '{"ts":"torn' > "$D/events.jsonl"
+umask_was="$(umask)"; umask 022
+run_in -- --kind suite -- "$D/cmd"
+umask "$umask_was"
+chk 9a "torn tail: the new row is on its own line" 1 "$(tail -n 1 "$D/events.jsonl" | jq -r 'select(.cause == "scoped") | 1')"
+chk 9a "torn tail: two lines" 2 "$(lines "$D/events.jsonl")"
+chk 9a "ledger and lock are mode 600" 2 "$(find "$D/events.jsonl" "$D/events.jsonl.lock" -perm 600 | wc -l | tr -d ' ')"
+if command -v flock >/dev/null 2>&1; then
+  mk_box 9b; arm; observe
+  : > "$D/events.jsonl"
+  exec 8>>"$D/events.jsonl.lock"
+  flock -x 8
+  run_in -- --kind suite -- "$D/cmd" 8>&- &
+  runner=$!
+  n=0
+  while [ ! -s "$D/cmd.log" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+  sleep 0.5
+  chk 9b "no row is written while the lock is held" 0 "$(lines "$D/events.jsonl")"
+  mv "$D/events.jsonl" "$D/events.jsonl.gone"; : > "$D/events.jsonl"
+  exec 8>&-
+  wait "$runner"
+  chk 9b "the row lands in the rotated-in file" 1 "$(rowcount "$D/events.jsonl" scoped)"
+  chk 9b "the replaced file got nothing" 0 "$(lines "$D/events.jsonl.gone")"
+fi
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILED"; exit 1; fi

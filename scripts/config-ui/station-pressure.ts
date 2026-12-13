@@ -127,7 +127,7 @@ export function readGroupDetail(p: Probes, dir: string): GroupDetail | null {
   };
 }
 
-const HISTORY_TAIL_BYTES = 1024 * 1024;
+const HISTORY_TAIL_BYTES = 128 * 1024;
 
 export function readSampleHistory<T = Record<string, unknown>>(path: string, rows: number): T[] {
   let text: string;
@@ -145,10 +145,11 @@ export function readSampleHistory<T = Record<string, unknown>>(path: string, row
     return [];
   }
   const out: T[] = [];
-  for (const line of text.split("\n")) {
-    try { out.push(JSON.parse(line) as T); } catch { }
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0 && out.length < rows; i--) {
+    try { out.push(JSON.parse(lines[i]) as T); } catch { }
   }
-  return out.slice(-rows);
+  return out.reverse();
 }
 
 function sumGroups(p: Probes, dirs: string[]): Group | null {

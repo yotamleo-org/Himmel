@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { gate, groupDelta } from "../../himmelctl/lib/cgroup.js";
+import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { abortSignals, collectSample, main, prune, telegramArgv, tick } from "../../station-ops/cgroup-sampler";
+import { abortSignals, append, collectSample, main, prune, telegramArgv, tick } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
 
 const FIX = join(import.meta.dir, "fixtures", "cgroup-samples");
@@ -113,6 +113,11 @@ test("abort signal c: three PSI memory full samples above 10 percent give one ab
   expect(abortSignals([a], b, [], [])).toEqual([]);
 });
 
+const NOW = Date.parse("2026-12-13T00:00:00Z");
+const EXPIRED = "2000-01-01T00:00:00Z";
+const mode = (p: string) => statSync(p).mode & 0o777;
+const linux = test.skipIf(!Bun.which("flock"));
+
 function home(armed = true) {
   const dir = mkdtempSync(join(tmpdir(), "cgroup-sampler-"));
   const env: Record<string, string> = { HOME: dir };
@@ -124,7 +129,7 @@ function home(armed = true) {
 }
 const lines = (p: string) => (existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-test("tick appends a row, one abort row and one Telegram line whose argv parses as reply operator <text>", () => {
+linux("tick appends a row, one abort row and one Telegram line whose argv parses as reply operator <text>", () => {
   const h = home();
   const f = fake();
   station(f);
@@ -153,7 +158,7 @@ test("tick appends a row, one abort row and one Telegram line whose argv parses 
   expect(gate("1a", { env: h.env, now: t }).code).toBe(3);
 });
 
-test("the sampler keeps writing with no warden classes file", () => {
+linux("the sampler keeps writing with no warden classes file", () => {
   const h = home();
   const f = fake();
   station(f);
@@ -167,47 +172,148 @@ test("without the operator's arm the sampler writes nothing", async () => {
   expect(existsSync(join(h.dir, ".himmel"))).toBe(false);
 });
 
-test("prune drops samples older than 14 days and events older than 90 days", () => {
+linux("prune drops samples older than 14 days and events older than 90 days", () => {
   const h = home();
   mkdirSync(join(h.dir, ".himmel"), { recursive: true });
   const now = Date.parse("2026-12-13T00:00:00Z");
   const at = (days: number) => JSON.stringify({ ts: new Date(now - days * 86_400_000).toISOString() });
   writeFileSync(h.samples, `${at(15)}\n${at(13)}\n`);
   writeFileSync(h.events, `${at(91)}\n${at(89)}\n`);
-  prune(h.env, now, () => {});
+  prune(h.env, now);
   expect(lines(h.samples).length).toBe(1);
   expect(lines(h.events).length).toBe(1);
 });
 
-test("a writer that held the old file loses no row, even a round late, and a crash doubles none", () => {
+linux("a torn tail does not swallow the PSI abort: gate aborts and print refuses OP-2e", () => {
   const h = home();
-  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
-  const row = (ts: string) => `${JSON.stringify({ ts })}\n`;
-  const now = Date.parse("2026-12-13T00:00:00Z");
-  const stamps = () => lines(h.events).map((r) => r.ts.slice(17, 19));
-  writeFileSync(h.events, row("2026-01-01T00:00:00Z") + row("2026-12-12T00:00:01Z"));
-  prune(h.env, now, () => appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:02Z")));
-  expect(stamps()).toEqual(["01", "02"]);
-  appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:03Z"));
-  prune(h.env, now, () => {});
-  appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:04Z"));
-  prune(h.env, now, () => {});
-  expect(stamps()).toEqual(["01", "02", "03", "04"]);
-  writeFileSync(`${h.events}.old`, readFileSync(h.events));
-  prune(h.env, now, () => {});
-  expect(stamps()).toEqual(["01", "02", "03", "04"]);
+  const f = fake();
+  station(f);
+  const record = { stage: "1a", shape_sha: cgroup.shapeSha("1a", cgroup.loadValues()), forward_ok: true, rollback_ok: true, leftover_files: [], rehearsed_at: "2026-01-01T00:00:00Z" };
+  mkdirSync(join(h.dir, ".himmel", "state", "cgroup-rehearsal"), { recursive: true });
+  writeFileSync(join(h.dir, ".himmel", "state", "cgroup-rehearsal", "stage-1a.json"), JSON.stringify(record));
+  writeFileSync(h.events, `{"v":1,"ts":"${T0}","un`);
+  writeFileSync(h.samples, `{"v":1,"ts":"${T0}","bo`);
+  let t = Date.parse(T0);
+  const base = probes(f, () => t);
+  const hot: Probes = { ...base, readText: (p) => (p === "/proc/pressure/memory" ? "full avg10=50.00 avg60=0 avg300=0 total=0\n" : base.readText(p)) };
+  for (let i = 0; i < 3; i++, t += 60_000) tick({ env: h.env, probes: hot, notify: () => {}, journal: () => "" });
+  t -= 60_000;
+  expect(readFileSync(h.events, "utf8").split("\n")[1]).toContain('"cause":"abort"');
+  expect(readSampleHistory(h.samples, 5).length).toBe(3);
+  expect(gate("1a", { env: h.env, now: t }).code).toBe(3);
+  const out = print("1a", { env: h.env, step: "OP-2e" });
+  expect(out.code).toBe(1);
+  expect(out.stderr).toContain("REFUSED: gate --stage 1a: ABORT");
 });
 
-test("a reviewed mark is not undone and a half-written row does not swallow a carried one", () => {
+linux("prune keeps the other lines byte for byte and ends a torn tail", () => {
   const h = home();
   mkdirSync(join(h.dir, ".himmel"), { recursive: true });
-  const ts = "2026-12-12T00:00:01Z";
-  const now = Date.parse("2026-12-13T00:00:00Z");
-  writeFileSync(`${h.events}.old`, `${JSON.stringify({ ts, unit: "a" })}\n${JSON.stringify({ ts, unit: "b" })}\n`);
-  writeFileSync(h.events, `${JSON.stringify({ ts, unit: "a", reviewed: "runaway" })}\n{"ts":"${ts}","un`);
-  prune(h.env, now, () => {});
-  const rows = readFileSync(h.events, "utf8").split("\n").filter((l) => l.endsWith("}")).map((l) => JSON.parse(l));
-  expect(rows.map((r) => [r.unit, r.reviewed])).toEqual([["a", "runaway"], ["b", undefined]]);
+  const spaced = '{ "ts": "2026-12-12T00:00:00Z", "reviewed": "runaway" }';
+  const long = JSON.stringify({ ts: "2026-12-12T00:00:01Z", pad: "x".repeat(200_000) });
+  writeFileSync(h.events, `{ "ts": "${EXPIRED}" }\n${spaced}\n${long}\n{"ts":"2026-12-12T0`);
+  prune(h.env, NOW);
+  expect(readFileSync(h.events, "utf8")).toBe(`${spaced}\n${long}\n{"ts":"2026-12-12T0\n`);
+});
+
+linux("append and prune wait for another process that holds the ledger lock", async () => {
+  const h = home();
+  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
+  writeFileSync(h.events, `${JSON.stringify({ ts: EXPIRED })}\n`);
+  for (const write of [() => append(h.events, { ts: T0 }), () => prune(h.env, NOW)]) {
+    const holder = Bun.spawn(["flock", `${h.events}.lock`, "sh", "-c", "echo held; sleep 1"], { stdout: "pipe" });
+    await holder.stdout.getReader().read();
+    const start = performance.now();
+    write();
+    expect(performance.now() - start).toBeGreaterThan(600);
+    await holder.exited;
+  }
+  expect(lines(h.events).map((r) => r.ts)).toEqual([T0]);
+});
+
+linux("cgroup-run.sh writers lose no row across repeated rotations", async () => {
+  const h = home();
+  writeFileSync(join(h.dir, ".config", "systemd", "user", "himmel-batch.slice"), "x");
+  const env = { HOME: h.dir, PATH: process.env.PATH ?? "", XDG_CONFIG_HOME: join(h.dir, ".config"), CGROUP_RUN_VALUES: "/nonexistent", HIMMEL_CGROUP_EVENTS_LEDGER: h.events };
+  const runner = join(import.meta.dir, "..", "..", "lib", "cgroup-run.sh");
+  const total = 60;
+  const writers: Promise<number>[] = [];
+  let running = 0;
+  let rotations = 0;
+  while (writers.length < total || running > 0) {
+    for (let i = 0; i < 2 && writers.length < total; i++) {
+      running++;
+      writers.push(Bun.spawn(["bash", runner, "--kind", "suite", "--", "true"], { env, stderr: "ignore" }).exited.finally(() => running--));
+    }
+    append(h.events, { ts: EXPIRED });
+    const before = statSync(h.events).ino;
+    prune(h.env, Date.now());
+    if (statSync(h.events).ino !== before) rotations++;
+    await Bun.sleep(1);
+  }
+  expect(await Promise.all(writers)).toEqual(Array(total).fill(0));
+  expect(rotations).toBeGreaterThan(10);
+  const all = readFileSync(h.events, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l));
+  expect(all.filter((r) => r.cause === "unscoped").length).toBe(total);
+  expect(all.length).toBe(total);
+}, 60_000);
+
+linux("pruning a 14 day history stays inside a small fixed memory budget", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
+  const row = collectSample(probes(f, () => NOW), {}, []);
+  const at = (minutesAgo: number) => `${JSON.stringify({ ...row, ts: new Date(NOW - (minutesAgo + 0.5) * 60_000).toISOString() })}\n`;
+  let text = "";
+  for (let i = 20_164; i >= 0; i--) text += at(i);
+  writeFileSync(h.samples, text);
+  const child = `
+    const { prune } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});
+    const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);
+    const before = hwm();
+    prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
+    console.log(JSON.stringify({ before, after: hwm() }));`;
+  const kb = JSON.parse(Bun.spawnSync([process.execPath, "-e", child]).stdout.toString());
+  console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${kb.before} kB before, ${kb.after} kB after`);
+  expect(readFileSync(h.samples, "utf8").split("\n").length - 1).toBe(20_160);
+  expect(kb.after - kb.before).toBeLessThan(8 * 1024);
+  expect(kb.after).toBeLessThan(48 * 1024);
+}, 60_000);
+
+linux("ticking over a long history stays under the service's 64 MiB of anonymous memory", () => {
+  const h = home();
+  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
+  const at = new Date().toISOString();
+  writeFileSync(h.samples, `${JSON.stringify({ ts: at, boot_id: "b", psi: {}, groups: {}, pad: "x".repeat(2000) })}\n`.repeat(20_165));
+  writeFileSync(h.events, `${JSON.stringify({ v: 1, ts: at, cause: "scoped", unit: "himmel-batch-suite-1-2.scope", pad: "x".repeat(150) })}\n`.repeat(30_000));
+  const child = `
+    const { tick } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});
+    for (let i = 0; i < 100; i++) { tick({ env: { HOME: ${JSON.stringify(h.dir)} }, notify: () => {}, journal: () => "" }); await Bun.sleep(1); }
+    console.log(/RssAnon:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);`;
+  const anon = Number(Bun.spawnSync([process.execPath, "-e", child]).stdout.toString());
+  console.log(`100 ticks over 20165 samples and 30000 events: RssAnon ${anon} kB`);
+  expect(anon).toBeGreaterThan(0);
+  expect(anon).toBeLessThan(64 * 1024);
+}, 120_000);
+
+linux("the directory is 0700 and the ledgers 0600 under umask 022, before and after a rotation", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  const was = process.umask(0o022);
+  try {
+    tick({ env: h.env, probes: probes(f, () => Date.parse(EXPIRED)), notify: () => {} });
+    expect([mode(join(h.dir, ".himmel")), mode(h.samples), mode(`${h.samples}.lock`)]).toEqual([0o700, 0o600, 0o600]);
+    writeFileSync(h.events, `${JSON.stringify({ ts: EXPIRED })}\n`);
+    chmodSync(h.samples, 0o644);
+    const ino = statSync(h.samples).ino;
+    prune(h.env, NOW);
+    expect(statSync(h.samples).ino).not.toBe(ino);
+    expect([mode(h.samples), mode(h.events), mode(`${h.events}.lock`)]).toEqual([0o600, 0o600, 0o600]);
+  } finally {
+    process.umask(was);
+  }
 });
 
 test("a vanished watched unit whose journal cannot be read still aborts", () => {

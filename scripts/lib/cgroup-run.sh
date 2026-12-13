@@ -76,12 +76,30 @@ cr_row() {
   command -v jq >/dev/null 2>&1 || return 0
   host="$(hostname 2>/dev/null || echo unknown)"
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  mkdir -p "$(dirname "$CR_EVENTS")" 2>/dev/null || return 0
-  jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" \
+  local row
+  row="$(jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" \
     '{v: 1, ts: $ts, host: $host, source: "result", kind: "cgroup-event", unit: $unit, class: "suite", cause: $cause, bound: ($bound == "true")}
      + (if $peak != "" then {peak_bytes: ($peak | tonumber)} else {} end)
-     + (if $reason != "" then {reason: $reason} else {} end)' >> "$CR_EVENTS" 2>/dev/null || :
+     + (if $reason != "" then {reason: $reason} else {} end)' 2>/dev/null)" || return 0
+  cr_append_event "$row" 2>/dev/null || cr_warn "cgroup-events row not written ($cause)"
 }
+
+# shellcheck disable=SC2329  # run by with_lock in cr_append_event
+cr_append_line() {
+  if [ -s "$CR_EVENTS" ] && [ "$(tail -c 1 "$CR_EVENTS" | wc -l)" -eq 0 ]; then
+    printf '\n' >> "$CR_EVENTS" || return 1
+  fi
+  printf '%s\n' "$1" >> "$CR_EVENTS" && chmod 600 "$CR_EVENTS"
+}
+
+cr_append_event() (
+  umask 077
+  dir="$(dirname "$CR_EVENTS")"
+  [ -d "$dir" ] || { mkdir -p "$dir" && chmod 700 "$dir"; } || exit 1
+  # shellcheck source=prim.sh
+  . "$CR_HERE/prim.sh" || exit 1
+  with_lock "$CR_EVENTS.lock" cr_append_line "$1"
+)
 
 cr_child() {
   local res="$1" unit="$2" mode="$3" adj="$4" cpath scoped=no peak="" rc

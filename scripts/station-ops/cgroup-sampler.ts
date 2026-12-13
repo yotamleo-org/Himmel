@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -22,6 +22,10 @@ const PRUNE_EVERY = 60;
 const RUN_GAP_MS = 3 * INTERVAL_MS;
 const DEDUP_MS = 10 * INTERVAL_MS;
 const KEEP_DAYS = { samples: 14, events: 90 };
+const CHUNK_BYTES = 64 * 1024;
+const LOCK_WAIT_S = 30;
+const TS_KEY = Buffer.from('"ts":"');
+const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"'];
 
 const home = (env: Env) => env.HOME || homedir();
 const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), ".himmel", "cgroup-samples.jsonl");
@@ -147,46 +151,127 @@ function sendTelegram(argv: string[]) {
   child.on("exit", (code) => { if (code !== 0) console.error(`cgroup-sampler: Telegram line not sent: chief-route exit ${code}`); });
 }
 
-function append(path: string, row: unknown) {
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `${JSON.stringify(row)}\n`);
+function withLock(path: string, fn: () => void) {
+  if (mkdirSync(dirname(path), { recursive: true, mode: 0o700 })) chmodSync(dirname(path), 0o700);
+  const lockFd = openSync(`${path}.lock`, "a", 0o600);
+  try {
+    fchmodSync(lockFd, 0o600);
+    const r = Bun.spawnSync(["flock", "-x", "-w", String(LOCK_WAIT_S), "3"], { stdio: ["ignore", "ignore", "inherit", lockFd] });
+    if (!r.success) throw new Error(`cannot lock ${path}.lock: flock exit ${r.exitCode}`);
+    fn();
+  } finally {
+    closeSync(lockFd);
+  }
 }
 
-const rowsOf = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean);
-const joined = (rows: string[]) => rows.map((l) => `${l}\n`).join("");
-const identity = (line: string) => {
-  try {
-    const { reviewed, ...row } = JSON.parse(line);
-    return JSON.stringify(row);
-  } catch {
-    return line;
-  }
-};
+export function append(path: string, row: unknown) {
+  withLock(path, () => {
+    const fd = openSync(path, "a+", 0o600);
+    try {
+      fchmodSync(fd, 0o600);
+      const size = fstatSync(fd).size;
+      const last = Buffer.alloc(1);
+      const torn = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10;
+      writeFileSync(fd, `${torn ? "\n" : ""}${JSON.stringify(row)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+  });
+}
 
-export function prune(env: Env, now: number, settle: () => void = () => Bun.sleepSync(1000)) {
+function eachBlock(path: string, visit: (buf: Buffer, end: number) => "stop" | void) {
+  const fd = openSync(path, "r");
+  try {
+    let buf = Buffer.alloc(CHUNK_BYTES);
+    let len = 0;
+    for (;;) {
+      if (len === buf.length) buf = Buffer.concat([buf], len * 2);
+      const n = readSync(fd, buf, len, buf.length - len, null);
+      len += n;
+      if (!len) return;
+      const end = n ? buf.lastIndexOf(10, len - 1) + 1 : len;
+      if (end && visit(buf, end) === "stop") return;
+      if (!n) return;
+      buf.copyWithin(0, end, len);
+      len -= end;
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function eachExpired(buf: Buffer, end: number, cutoff: Buffer, visit: (from: number, to: number) => "stop" | void) {
+  for (let from = 0, to; from < end; from = to) {
+    const nl = buf.indexOf(10, from);
+    to = nl < 0 || nl >= end ? end : nl + 1;
+    const value = buf.indexOf(TS_KEY, from) + TS_KEY.length;
+    let expired = false;
+    if (value >= TS_KEY.length && value + cutoff.length <= to && buf[value + 4] === 45 && buf[value + 10] === 84) {
+      expired = buf.compare(cutoff, 0, cutoff.length, value, value + cutoff.length) < 0;
+    } else {
+      try {
+        expired = Date.parse(JSON.parse(buf.toString("utf8", from, to)).ts) < Date.parse(`${cutoff}Z`);
+      } catch {}
+    }
+    if (expired && visit(from, to) === "stop") return;
+  }
+}
+
+function signalEvents(path: string): Event[] {
+  const out: Event[] = [];
+  if (!existsSync(path)) return out;
+  eachBlock(path, (buf, end) => {
+    for (const cause of SIGNAL_CAUSES) {
+      for (let at = buf.indexOf(cause); at >= 0 && at < end; ) {
+        const next = buf.indexOf(10, at);
+        const to = next < 0 || next >= end ? end : next;
+        try {
+          const e = JSON.parse(buf.toString("utf8", buf.lastIndexOf(10, at) + 1, to));
+          if (!Number.isNaN(Date.parse(e.ts))) out.push(e);
+        } catch {}
+        at = buf.indexOf(cause, to);
+      }
+    }
+  });
+  return out;
+}
+
+export function prune(env: Env, now: number) {
   for (const [path, days] of [[samplesFile(env), KEEP_DAYS.samples], [eventsFile(env), KEEP_DAYS.events]] as const) {
     if (!existsSync(path)) continue;
-    const old = `${path}.old`;
-    const expired = (l: string) => {
-      try { return Date.parse(JSON.parse(l).ts) < now - days * 86_400_000; } catch { return false; }
-    };
-    const carry = () => {
-      const have = new Set(rowsOf(path).map(identity));
-      const lost = rowsOf(old).filter((l) => !have.has(identity(l)) && !expired(l));
-      if (!lost.length) return;
-      appendFileSync(path, (readFileSync(path, "utf8").endsWith("\n") ? "" : "\n") + joined(lost));
-    };
-    if (existsSync(old)) carry();
-    const all = rowsOf(path);
-    const kept = all.filter((l) => !expired(l));
-    if (kept.length === all.length) continue;
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, joined(kept));
-    if (existsSync(old)) unlinkSync(old);
-    linkSync(path, old);
-    renameSync(tmp, path);
-    settle();
-    carry();
+    const cutoff = Buffer.from(new Date(now - days * 86_400_000).toISOString().slice(0, 19));
+    withLock(path, () => {
+      chmodSync(path, 0o600);
+      let stale = false;
+      eachBlock(path, (buf, end) => {
+        eachExpired(buf, end, cutoff, () => {
+          stale = true;
+          return "stop";
+        });
+        if (stale) return "stop";
+      });
+      if (!stale) return;
+      const tmp = `${path}.tmp`;
+      const out = openSync(tmp, "w", 0o600);
+      try {
+        fchmodSync(out, 0o600);
+        let torn = false;
+        eachBlock(path, (buf, end) => {
+          let kept = 0;
+          eachExpired(buf, end, cutoff, (from, to) => {
+            if (from > kept) writeFileSync(out, buf.subarray(kept, from));
+            kept = to;
+          });
+          if (end > kept) writeFileSync(out, buf.subarray(kept, end));
+          torn = end > kept && buf[end - 1] !== 10;
+        });
+        if (torn) writeFileSync(out, "\n");
+        fsyncSync(out);
+      } finally {
+        closeSync(out);
+      }
+      renameSync(tmp, path);
+    });
   }
 }
 
@@ -201,7 +286,7 @@ export function tick(o: Options): Row {
   const history = readSampleHistory<Row>(samplesFile(o.env), cgroup.loadValues().class_values.gate.psi_samples);
   const row = collectSample(p, readClasses(o.env), o.stopped ?? []);
   append(samplesFile(o.env), row);
-  const events: Event[] = cgroup.readJsonl(eventsFile(o.env));
+  const events = signalEvents(eventsFile(o.env));
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
     (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup gate --stage 1a and the rollback block it prints.`));
