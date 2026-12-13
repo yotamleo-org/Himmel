@@ -114,6 +114,8 @@ kf_setup() {
   . "$KF_REPO/scripts/lib/himmel-tmp.sh" || return 1
   # shellcheck source=scripts/lib/override-env.sh
   . "$KF_REPO/scripts/lib/override-env.sh" || return 1
+  # shellcheck source=scripts/lib/git-clean.sh
+  . "$KF_REPO/scripts/lib/git-clean.sh" || return 1
   scrub_override_env
   KF_T="$(himmel_tmp_mkdir keep-floor)" || { echo "keep-floor: cannot make a scratch dir under the himmel tmp root" >&2; return 1; }
   KF_T="$(cd "$KF_T" && pwd -P)" && [ -n "$KF_T" ] || { echo "keep-floor: cannot resolve the scratch dir" >&2; return 1; }
@@ -307,8 +309,8 @@ kf_g1_egress_hooks() {
   local rc
   mkdir -p "$KF_T/salus-vault" "$KF_T/plain-vault" "$KF_T/luna" "$KF_T/salus-corpus/notes" "$KF_T/himmel-corpus/scripts" "$KF_T/handover" "$KF_T/glmcfg"
   : > "$KF_T/salus-vault/.salus"
-  git -C "$KF_T/salus-vault" init -q -b main
-  git -C "$KF_T/plain-vault" init -q -b main
+  git_clean -C "$KF_T/salus-vault" init -q -b main
+  git_clean -C "$KF_T/plain-vault" init -q -b main
   : > "$KF_T/salus-corpus/.salus"
   : > "$KF_T/salus-corpus/notes/patient.md"
   : > "$KF_T/himmel-corpus/scripts/thing.sh"
@@ -345,8 +347,6 @@ kf_g1_usage_preflight() {
 
 kf_g1_worktree_ceiling() {
   local repo="$KF_T/wt-repo" rc
-  # shellcheck source=scripts/lib/git-clean.sh
-  . "$KF_REPO/scripts/lib/git-clean.sh" || return 1
   git_clean init -q -b main "$repo"
   git_clean -C "$repo" config user.email t@example.invalid
   git_clean -C "$repo" config user.name t

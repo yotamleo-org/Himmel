@@ -20,7 +20,7 @@ t_eq() {
 }
 
 T="$(himmel_tmp_mkdir keep-floor-xfail)" || { echo "keep-floor-xfail: no scratch dir" >&2; exit 1; }
-T="$(cd "$T" && pwd -P)"
+T="$(cd "$T" && pwd -P)" && [ -n "$T" ] || { echo "keep-floor-xfail: cannot resolve the scratch dir" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 slice_file() {
