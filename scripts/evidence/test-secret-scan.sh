@@ -427,9 +427,10 @@ printf '%s\n' "$HDR" "# <<'PY'" "$SUB" "$SCR" > "$F/fakeheredoc.sh"
 printf '%s\n' "$HDR" "$OPEN" "$SUB" PY 'printf "hi"<scratch>/home/a/f""' > "$F/shellredirect.sh"
 printf '%s\n' "$HDR" "$OPEN" "$SUB" 'print(f"   {path}")' "$SCR" PY > "$F/printed.sh"
 out="$(node "$SCAN" --driver "$F/printed.sh" 2>&1)" && pass "(12749) a print of the redacted value keeps the proof" || bad "(12749) printed: $out"
-for f in nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc:6 nohdr:4 rebound:6 fakeheredoc:5 shellredirect:6; do
-    out="$(node "$SCAN" --driver "$F/${f%:*}.sh" 2>&1)"
-    grep -qxF "driver-secret-path $F/${f%:*}.sh:${f#*:}" <<< "$out" && pass "(12749) ${f%:*} keeps the /home/ hit" || bad "(12749) ${f%:*} placeholder: $out"
+printf '%s\n' "$HDR" "$OPEN" 'if flag:' "    $SUB" 'print(f"   {path}")' "$SCR" PY > "$F/conditional.sh"
+for f in conditional:7 nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc:6 nohdr:4 rebound:6 fakeheredoc:5 shellredirect:6; do
+    out="$(node "$SCAN" --driver "$F/${f%:*}.sh" 2>&1)"; rc=$?
+    [ "$rc" -eq 1 ] && grep -qxF "driver-secret-path $F/${f%:*}.sh:${f#*:}" <<< "$out" && pass "(12749) ${f%:*} keeps the /home/ hit" || bad "(12749) ${f%:*} placeholder: $out"
 done
 printf '%s\n%s\nsk-an\n  t-%s\n' "$REPO" 'echo ok' "$A20" > "$F/split4a.txt" # gitleaks:allow
 out="$(node "$SCAN" --only-view 4a "$F/split4a.txt" 2>&1)"

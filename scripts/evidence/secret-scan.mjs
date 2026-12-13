@@ -220,8 +220,8 @@ function scanText(text, add) {
 
 const DRV = [/\.himmel/i, /\/\.env/i, /(^|[^A-Za-z0-9_])\.env([^A-Za-z0-9_]|$)/i, /secret-tool/i, /keyring/i, /credentials/i, /\/home\//i, /\/run\/user/i, /\/proc\/[^ ]*environ/i, /gitleaks:allow/i, /leak-allow:/i, /secret-scan:ignore/i, /pragma: allowlist secret/i];
 const QUOTED_HEREDOC = /^cat > "\$[a-z]+\/[a-z0-9._-]+" <<'([A-Z]+)'$/;
-const SCRATCH_SUB = /^\s*([a-z_]+) = str\([^"'#]*\)\.replace\(str\([a-z_]+\), "<scratch>"\)$/;
-const SCRATCH_CMP = /^(\s*if ([a-z_]+) != "<scratch>)\/home(\/((?:[a-z0-9._-]+\/)*[a-z0-9._-]+)":)$/;
+const SCRATCH_SUB = /^([a-z_]+) = str\([^"'#]*\)\.replace\(str\([a-z_]+\), "<scratch>"\)$/;
+const SCRATCH_CMP = /^(if ([a-z_]+) != "<scratch>)\/home(\/((?:[a-z0-9._-]+\/)*[a-z0-9._-]+)":)$/;
 function dropScratchHome(lines) {
     let tag = null;
     let redacted = null;
@@ -230,7 +230,7 @@ function dropScratchHome(lines) {
         if (l === tag) { tag = null; return l; }
         const m = SCRATCH_CMP.exec(l);
         if (m && m[2] === redacted && noTraversal(m[4])) return m[1] + m[3];
-        if (!(redacted && l.trim() === `print(f"   {${redacted}}")`)) redacted = SCRATCH_SUB.exec(l)?.[1] ?? null;
+        if (!(redacted && l === `print(f"   {${redacted}}")`)) redacted = SCRATCH_SUB.exec(l)?.[1] ?? null;
         return l;
     });
 }
