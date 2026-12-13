@@ -142,7 +142,7 @@ try {
   const paths = chainLogPaths(env, copyRepo);
   const present = (name: Name) => paths[name].filter((f: string) => { try { return statSync(f).size > 0; } catch { return false; } });
   const largest = (files: string[]) => files.sort((a, b) => statSync(b).size - statSync(a).size)[0];
-  const stamp = new Date(through - 1000).toISOString();
+  const stamp = new Date(through).toISOString();
   const row = JSON.stringify({ ts: stamp, action: "deny", member: "verify-control.sh", reason: "RULE", sessionId: "verify-session", callId: "toolu_verify", invocation: "abcdefabcdef", occurrence: 0, tool: "Bash", event: "PreToolUse", origin: "production" }) + "\n";
   const skipFile = largest(present("skip")) ?? join(copyRepo, ".claude", "logs", FILE.skip);
   const before = (await get()).events_total;
