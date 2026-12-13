@@ -100,6 +100,7 @@ export HANDOVER_DIR="$tmp/no-handovers"
 GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 2. statusCheckRollup: 2/2 checks completed SUCCESS/SKIPPED/NEUTRAL
 [PASS] 3. unresolved review threads = 0
+[PASS] 3b. every resolved CodeRabbit thread carries a reply
 [PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok
 [PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
 [PASS] 6. every commit subject carries a ticket ID
