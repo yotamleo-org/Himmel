@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -132,7 +132,7 @@ test("tick appends a row, one abort row and one Telegram line whose argv parses 
   writeFileSync(join(h.dir, ".himmel", "state", "cgroup-warden", "classes.json"), JSON.stringify({ [C]: "chief" }));
   let t = Date.parse(T0);
   const sent: string[][] = [];
-  const o = { env: h.env, probes: probes(f, () => t), notify: (argv: string[]) => { sent.push(argv); } };
+  const o = { env: h.env, probes: probes(f, () => t), notify: (argv: string[]) => { sent.push(argv); }, journal: () => "" };
   tick(o);
   group(f, `${HOME_SLICE}/${C}`, 6, {}, 1);
   t += 60_000;
@@ -174,7 +174,33 @@ test("prune drops samples older than 14 days and events older than 90 days", () 
   const at = (days: number) => JSON.stringify({ ts: new Date(now - days * 86_400_000).toISOString() });
   writeFileSync(h.samples, `${at(15)}\n${at(13)}\n`);
   writeFileSync(h.events, `${at(91)}\n${at(89)}\n`);
-  prune(h.env, now);
+  prune(h.env, now, () => {});
   expect(lines(h.samples).length).toBe(1);
   expect(lines(h.events).length).toBe(1);
+});
+
+test("a row appended by a writer that held the old file survives a prune", () => {
+  const h = home();
+  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
+  const row = (ts: string) => `${JSON.stringify({ ts })}\n`;
+  writeFileSync(h.events, row("2026-01-01T00:00:00Z") + row("2026-12-12T00:00:00Z"));
+  prune(h.env, Date.parse("2026-12-13T00:00:00Z"), () => appendFileSync(`${h.events}.old`, row("2026-12-12T23:59:59Z")));
+  expect(lines(h.events).map((r) => r.ts)).toEqual(["2026-12-12T00:00:00Z", "2026-12-12T23:59:59Z"]);
+  expect(existsSync(`${h.events}.old`)).toBe(false);
+});
+
+test("a watched unit that systemd killed and removed or restarted aborts from the journal", () => {
+  const killed = (unit: string) => `${unit}: A process of this unit has been killed by the OOM killer.`;
+  const prev = mk("himmel-ui.service", "unknown", 0, T0);
+  const restarted = mk("himmel-ui.service", "unknown", 0, T1);
+  restarted.groups["himmel-ui.service"].cgroup_id = 2;
+  expect(abortSignals([prev], restarted, [], [], killed).map((a) => a.unit)).toEqual(["himmel-ui.service"]);
+  expect(abortSignals([mk(C, "chief", 0, T0)], { ...mk(W, "worker", 0, T1) }, [], [], killed).map((a) => a.unit)).toEqual([C]);
+  expect(abortSignals([prev], restarted, [], [], () => "Stopped himmel-ui.service.")).toEqual([]);
+});
+
+test("a ledger row stamped in the same second as the last sample is still read", () => {
+  const prev = mk(C, "chief", 0, "2026-12-13T10:00:00.500Z");
+  const ev = [{ ts: "2026-12-13T10:00:00Z", cause: "cgroup-oom", unit: C, class: "chief" }];
+  expect(abortSignals([prev], mk(C, "chief", 0, T1), ev, []).length).toBe(1);
 });

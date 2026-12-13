@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -13,7 +13,7 @@ export type Group = Partial<GroupDetail> & { class?: Class };
 export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
 export type Event = { ts: string; cause: string; unit: string; class?: string };
 export type Abort = { unit: string; class: string; reason: string };
-export type Options = { env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[] };
+export type Options = { env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string };
 
 const SOURCE = "sampler";
 const INTERVAL_MS = 60_000;
@@ -107,7 +107,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
 
 const watched = (unit: string, cls: string | undefined) => cls === "chief" || CHROME_UNIT.test(unit) || /^plasma-kwin_/.test(unit) || unit === "himmel-ui.service";
 
-export function abortSignals(history: Row[], cur: Row, events: Event[], recent: Event[]): Abort[] {
+export function abortSignals(history: Row[], cur: Row, events: Event[], recent: Event[], journal: (unit: string, since: string) => string = () => ""): Abort[] {
   const prev = history[history.length - 1];
   const out = new Map<string, Abort>();
   const add = (a: Abort) => {
@@ -116,7 +116,11 @@ export function abortSignals(history: Row[], cur: Row, events: Event[], recent: 
   for (const [unit, g] of Object.entries(cur.groups)) {
     if (watched(unit, g.class) && (cgroup.groupDelta(prev, cur, unit, "oom_kill") ?? 0) > 0) add({ unit, class: g.class ?? "unknown", reason: `oom_kill on ${unit}` });
   }
-  const since = prev ? Date.parse(prev.ts) : Date.parse(cur.ts) - INTERVAL_MS;
+  for (const [unit, g] of prev && prev.boot_id === cur.boot_id ? Object.entries(prev.groups) : []) {
+    if (!watched(unit, g.class) || cur.groups[unit]?.cgroup_id === g.cgroup_id) continue;
+    if (journal(unit, prev.ts).includes("killed by the OOM killer")) add({ unit, class: g.class ?? "unknown", reason: `oom_kill on ${unit}` });
+  }
+  const since = (prev ? Date.parse(prev.ts) : Date.parse(cur.ts) - INTERVAL_MS) - 1000;
   for (const e of events) {
     if (e.cause === "cgroup-oom" && Date.parse(e.ts) > since && watched(e.unit, e.class)) add({ unit: e.unit, class: e.class ?? "unknown", reason: `cgroup-oom for ${e.unit}` });
   }
@@ -146,19 +150,35 @@ function append(path: string, row: unknown) {
   appendFileSync(path, `${JSON.stringify(row)}\n`);
 }
 
-export function prune(env: Env, now: number) {
+export function prune(env: Env, now: number, settle: () => void = () => Bun.sleepSync(1000)) {
   for (const [path, days] of [[samplesFile(env), KEEP_DAYS.samples], [eventsFile(env), KEEP_DAYS.events]] as const) {
+    const old = `${path}.old`;
+    if (existsSync(old)) {
+      appendFileSync(path, readFileSync(old));
+      unlinkSync(old);
+    }
     if (!existsSync(path)) continue;
-    const size = statSync(path).size;
-    const all = readFileSync(path, "utf8").split("\n").filter(Boolean);
+    const snapshot = readFileSync(path);
+    const all = snapshot.toString("utf8").split("\n").filter(Boolean);
     const kept = all.filter((l) => {
       try { return !(Date.parse(JSON.parse(l).ts) < now - days * 86_400_000); } catch { return true; }
     });
     if (kept.length === all.length) continue;
+    const text = kept.map((l) => `${l}\n`).join("");
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, kept.map((l) => `${l}\n`).join(""));
-    if (statSync(path).size === size) renameSync(tmp, path);
+    writeFileSync(tmp, text);
+    renameSync(path, old);
+    try { linkSync(tmp, path); } catch { appendFileSync(path, text); }
+    unlinkSync(tmp);
+    settle();
+    appendFileSync(path, readFileSync(old).subarray(snapshot.length));
+    unlinkSync(old);
   }
+}
+
+function readJournal(unit: string, since: string): string {
+  const from = `@${Math.floor(Date.parse(since) / 1000)}`;
+  return spawnSync("journalctl", ["--user", `--unit=${unit}`, `--since=${from}`, "--output=cat", "--no-pager"], { encoding: "utf8", timeout: 5000 }).stdout ?? "";
 }
 
 export function tick(o: Options): Row {
@@ -167,7 +187,7 @@ export function tick(o: Options): Row {
   const row = collectSample(p, readClasses(o.env), o.stopped ?? []);
   append(samplesFile(o.env), row);
   const events: Event[] = cgroup.readJsonl(eventsFile(o.env));
-  for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"))) {
+  for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
     (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup gate --stage 1a and the rollback block it prints.`));
   }

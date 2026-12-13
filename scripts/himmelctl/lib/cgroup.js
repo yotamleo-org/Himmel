@@ -128,7 +128,8 @@ function planStep(step, profile, uid, ctx) {
     rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
   } else if (step.kind === 'arm-enforce') {
     guard = OBSERVE_GUARD;
-    const pre = (step.precheck || []).map((u) => `${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
+    const pre = (step.precheck || []).map((u) => `${ctx.valuesEnv}${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
+    if (step.gate && !ctx.profileFlag) pre.unshift(`${ctx.himmelctl} cgroup gate --stage ${step.gate}`);
     forward.push([guard, ...pre, `${unitsSh} arm --enforce`].join(' && '));
     rollback.push(`${unitsSh} arm`);
     for (const u of units) changes[u] = Object.keys(props[u] || {});
@@ -161,7 +162,8 @@ function plan(stage, opts) {
   const uid = o.uid !== undefined && o.uid !== null ? o.uid : profile.uid;
   if (!/^\d+$/.test(String(uid))) throw new Error(`profile ${name} needs --uid`);
   const root = o.root || REPO_ROOT;
-  if (/[^A-Za-z0-9/._-]/.test(root)) throw new Error(`the checkout path '${root}' cannot go into a command`);
+  const needsTree = template.steps.some((s) => Boolean(s.service) || s.kind === 'arm-enforce');
+  if (needsTree && /[^A-Za-z0-9/._-]/.test(root)) throw new Error(`the checkout path '${root}' cannot go into a command`);
   const station = name === 'station';
   const ctx = {
     stage,
@@ -169,6 +171,7 @@ function plan(stage, opts) {
     himmelctl: station ? 'himmelctl' : `node ${root}/scripts/himmelctl/bin.js`,
     profileFlag: station ? '' : ` --profile ${name}`,
     unitsEnv: station ? '' : `CGROUP_UNITS_VALUES="$HOME/himmel_tmp/units-${name}.json" `,
+    valuesEnv: station ? '' : `HIMMEL_CGROUP_VALUES="$HOME/himmel_tmp/units-${name}.json" `,
   };
   const steps = template.steps.map((s) => planStep(s, profile, uid, ctx));
   const out = {
@@ -178,7 +181,7 @@ function plan(stage, opts) {
     shape_sha: shapeSha(stage, values),
     standins: template.standins || [],
     requires: template.requires || null,
-    needs_tree: template.steps.some((s) => Boolean(s.service) || s.kind === 'arm-enforce'),
+    needs_tree: needsTree,
     steps,
   };
   const enforce = steps.find((s) => s.kind === 'arm-enforce');
@@ -438,7 +441,9 @@ function gate(name, o) {
   if (peaks.length < cfg.min_scoped) return fail(`${peaks.length} scoped runs with a peak, need ${cfg.min_scoped}`);
   const share = peaks.length / runs.length;
   if (share < cfg.min_scoped_ratio) return fail(`scoped share ${share.toFixed(2)} of ${runs.length} runs, need ${cfg.min_scoped_ratio}`);
-  const batchMax = rows.reduce((m, r) => Math.max(m, (r.groups && r.groups['himmel-batch.slice'] && r.groups['himmel-batch.slice'].current) || 0), 0);
+  const batch = rows.map((r) => r.groups && r.groups['himmel-batch.slice'] && r.groups['himmel-batch.slice'].current).filter((v) => typeof v === 'number');
+  if (!batch.length) return fail('himmel-batch.slice never sampled');
+  const batchMax = batch.reduce((m, v) => Math.max(m, v), 0);
   if (batchMax > cfg.batch_max_bytes) return fail(`himmel-batch.slice at ${batchMax} bytes, above ${cfg.batch_max_bytes}`);
   const cap = Math.max(values.class_values.suite.MemoryMax, peaks[peaks.length - 1] + cfg.cap_headroom_bytes);
   const typical = peaks[Math.floor(peaks.length / 2)];

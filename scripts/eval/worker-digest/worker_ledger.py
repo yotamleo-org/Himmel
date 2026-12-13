@@ -514,7 +514,9 @@ def cgroup_oom_ms(ticket):
     times = []
     try:
         fh = open(path, encoding="utf-8", errors="replace")
-    except FileNotFoundError:
+    except OSError as err:
+        if not isinstance(err, FileNotFoundError):
+            print("worker-ledger: cgroup-events unreadable, no cause recorded: %s" % err.strerror, file=sys.stderr)
         return times
     with fh:
         for line in fh:

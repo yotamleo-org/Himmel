@@ -780,6 +780,9 @@ check "control: another day, another ticket or another cause gives no cause" 'jq
 printf '{"ts":"2026-10-06T12:00:30Z","cause":"cgroup-oom","unit":"x.scope"}\n' >"$TMP/co-events.jsonl"
 crec || bad "the ticketless record exits 0: $(head -c 300 "$TMP/co.out")"
 check "control: a session and a row with no ticket never join" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
+rm -f "$TMP/co-events.jsonl" && mkdir "$TMP/co-events.jsonl"
+crec --ticket ACME-4670; urc=$?
+check "an unreadable events ledger records the rows without a cause" '[ "$urc" = 0 ] && jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
 check "validate refuses any other cause" '! vrow "$(jq -c ".cause = \"flaky\"" <<<"$row1")"'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"

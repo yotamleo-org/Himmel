@@ -97,13 +97,33 @@ test('gate_fails_on_the_gap_fixture_and_on_no_rows_at_all', () => {
 
 test('a_batch_oom_kill_delta_with_no_row_prints_unrecorded', () => {
   const { h, now } = setup();
-  const rows = samples(now);
+  const rows = samples(now, { capped: true });
   for (const r of rows.slice(-3)) r.groups['himmel-batch.slice'].oom_kill = 1;
   write(h.samples, rows);
   const r = ctl(h, ['gate', '--stage', '1a']);
   assert.equal(r.code, 0, r.all);
   assert.match(r.out, / unrecorded=1\b/);
-  assert.equal(ctl(h, ['gate', '--stage', '1a-enforce']).code, 1);
+  assert.match(ctl(h, ['gate', '--stage', '1a-enforce']).out, /^FAIL unrecorded=1\b/);
+});
+
+test('gate_1a_fails_when_no_sample_holds_the_batch_slice', () => {
+  const { h, now } = setup();
+  write(h.samples, samples(now).map((r) => Object.assign(r, { groups: {} })));
+  const r = ctl(h, ['gate', '--stage', '1a']);
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /^FAIL himmel-batch\.slice never sampled/);
+});
+
+test('a_checkout_path_is_checked_only_for_a_template_that_puts_it_in_a_command', () => {
+  const at = (stage) => cgroup.plan(stage, { profile: 'vm', uid: 1000, root: '/a b' });
+  assert.doesNotThrow(() => at('1a-suite'));
+  assert.throws(() => at('1a'), /cannot go into a command/);
+});
+
+test('a_rehearsal_precheck_reads_the_same_values_file_it_arms_from', () => {
+  const p = cgroup.plan('1a', { profile: 'vm', uid: 1000 });
+  const forward = p.steps.find((s) => s.op === 'OP-2e').forward[0];
+  assert.match(forward, /HIMMEL_CGROUP_VALUES="\$HOME\/himmel_tmp\/units-vm\.json" node \S+ cgroup precheck/);
 });
 
 const NOW = Date.parse('2026-12-13T10:00:40Z');
@@ -169,7 +189,7 @@ test('print_recomputes_the_gate_and_brackets_every_step_with_capture_and_check',
   assert.equal(r.code, 0, r.all);
   const block = r.out.split(/^# OP-2e /m)[1].split(/^# rollback /m)[0].split('\n').slice(1).filter((l) => l && !l.startsWith('#'));
   assert.equal(block[0], 'himmelctl cgroup capture --stage 1a --step OP-2e');
-  assert.match(block[1], /^test -e "\$HOME\/\.himmel\/state\/cgroup-run\.observe" && himmelctl cgroup precheck --stage 1a himmel-batch\.slice && bash \S+\/scripts\/station-ops\/cgroup-units\.sh arm --enforce$/);
+  assert.match(block[1], /^test -e "\$HOME\/\.himmel\/state\/cgroup-run\.observe" && himmelctl cgroup gate --stage 1a && himmelctl cgroup precheck --stage 1a himmel-batch\.slice && bash \S+\/scripts\/station-ops\/cgroup-units\.sh arm --enforce$/);
   assert.equal(block[block.length - 1], 'himmelctl cgroup check --stage 1a --step OP-2e');
   assert.match(r.out, /cgroup-units\.sh arm && systemctl --user enable --now himmel-cgroup-sampler\.service/);
   assert.match(r.out, /^#\s+systemctl --user disable --now himmel-cgroup-sampler\.service$/m);
