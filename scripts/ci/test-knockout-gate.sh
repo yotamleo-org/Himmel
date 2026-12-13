@@ -258,6 +258,15 @@ commit ci-vacuous
 ci_verdict ci-vacuous 1 all-green
 ci_verdict ci-vacuous-report 0 '::warning title=knockout gate::' --warn
 new_repo
+w value.txt fixed
+w test-hang.sh '[ "$(cat value.txt)" = fixed ] || sleep 60'
+commit ci-over-budget
+KNOCKOUT_BUDGET=3 ci_verdict ci-over-budget 0 'exit 124' --warn
+new_repo
+w value.txt fixed
+commit ci-usage
+ci_verdict ci-usage 2 'usage: knockout-ci.sh' --warn extra
+new_repo
 w test-only.sh 'exit 0'
 commit ci-test-only
 ci_verdict ci-test-only 0 not-applicable
