@@ -315,6 +315,14 @@ UNSAFE_CMDS=(
   $'codex exec hi \\\n  --yolo'
   $'codex exec "line one\nline two" --yolo'
   $'cat <<EOF\ndon\'t\nEOF\ncodex exec --yolo'
+  'codex exec --yolo>out.log hi'
+  'codex exec --sandbox danger-full-access>out.log hi'
+  'codex exec --sandbox=danger-full-access>out.log hi'
+  'codex exec --sandbox danger-full-access</dev/null'
+  'codex exec --sandbox >out.log danger-full-access hi'
+  'codex exec --sandbox 2>&1 danger-full-access hi'
+  'codex exec -s &>out.log danger-full-access hi'
+  'codex exec >$(date).log --yolo'
 )
 for mode in on off; do
   for c in "${UNSAFE_CMDS[@]}"; do
@@ -332,11 +340,18 @@ SAFE_CMDS=(
   'codex exec "explain --yolo and -c"'
   'codex exec hi # --yolo'
   'grep -c x f | codex exec -'
+  'codex exec --sandbox read-only >out.log 2>&1 hi'
+  'codex exec hi >--yolo'
 )
 for c in "${SAFE_CMDS[@]}"; do
   HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "$c"
   [ "$RC" -eq 0 ] && pass "default OFF allows: $c" || fail "default OFF blocked (rc=$RC): $c"
 done
+mkdir -p "$SD/badawk"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$SD/badawk/awk"
+chmod +x "$SD/badawk/awk"
+PATH="$SD/badawk:$PATH" HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash 'codex exec --yolo hi'
+[ "$RC" -eq 2 ] && pass "a failing awk refuses a raw codex exec" || fail "failing awk let --yolo through (rc=$RC)"
 printf '%s\n' '#!/usr/bin/env bash' 'mkdir -p out' 'codex exec --sandbox workspace-write hi' > "$SD/safe.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'codex exec --yolo hi' > "$SD/yolo.sh"
 HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "bash $SD/safe.sh"

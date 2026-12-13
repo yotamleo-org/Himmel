@@ -84,9 +84,9 @@ _raw_in_text() {
 
 _simple_commands() {
     printf '%s\n' "$1" | awk -v sq="'" '
-        function endword() { if (has[d]) { gsub(/[\n\036]/, " ", w[d]); cmd[d] = cmd[d] w[d] "\n" } w[d] = ""; has[d] = 0 }
-        function endcmd() { endword(); if (cmd[d] != "") printf "%s\036\n", cmd[d]; cmd[d] = "" }
-        function push(c) { has[d] = 1; d++; w[d] = ""; has[d] = 0; q[d] = ""; cmd[d] = ""; closer[d] = c }
+        function endword() { if (has[d]) { if (skip[d]) skip[d] = 0; else { gsub(/[\n\036]/, " ", w[d]); cmd[d] = cmd[d] w[d] "\n" } } w[d] = ""; has[d] = 0 }
+        function endcmd() { endword(); if (cmd[d] != "") printf "%s\036\n", cmd[d]; cmd[d] = ""; skip[d] = 0 }
+        function push(c) { has[d] = 1; d++; w[d] = ""; has[d] = 0; q[d] = ""; cmd[d] = ""; skip[d] = 0; closer[d] = c }
         function pop() { endcmd(); d-- }
         function add(c) { w[d] = w[d] c; has[d] = 1 }
         { text = text $0 "\n" }
@@ -104,8 +104,12 @@ _simple_commands() {
                 else if (c == " " || c == "\t") endword()
                 else if (c == "(") push(")")
                 else if (c == ")") { if (d > 0 && closer[d] == ")") pop(); else endcmd() }
-                else if (c == "&" && (nx == ">" || substr(text, i - 1, 1) == ">" || substr(text, i - 1, 1) == "<")) add(c)
-                else if (c == "|" && substr(text, i - 1, 1) == ">") add(c)
+                else if (c == "&" && nx == ">") endword()
+                else if (c == "<" || c == ">") {
+                    if (w[d] ~ /^[0-9]+$/) { w[d] = ""; has[d] = 0 } else endword()
+                    while (substr(text, i + 1, 1) != "" && index("<>&|", substr(text, i + 1, 1))) i++
+                    if (substr(text, i + 1, 1) != "(") skip[d] = 1
+                }
                 else if (c == ";" || c == "|" || c == "&" || c == "\n") endcmd()
                 else add(c)
             }
@@ -115,8 +119,12 @@ _simple_commands() {
 }
 _unsafe_in_commands() {
     local word base seen=0 verb=0 i=0
-    local args
+    local args words
     args=()
+    if ! words="$(_simple_commands "$1")"; then
+        echo "block-rogue-codex-exec: cannot tokenize the command (awk missing or failed) - refusing raw 'codex exec' (fail closed)" >&2
+        exit 2
+    fi
     while IFS= read -r word; do
         if [ "$word" = $'\036' ]; then
             if [ "$verb" = 1 ] && codex_unsafe_bypass_flag "${args[@]}"; then return 0; fi
@@ -132,7 +140,7 @@ _unsafe_in_commands() {
         case "$base" in
             [Cc][Oo][Dd][Ee][Xx]|[Cc][Oo][Dd][Ee][Xx].[Ee][Xx][Ee]) seen=1 ;;
         esac
-    done <<<"$(_simple_commands "$1")"
+    done <<<"$words"
     return 1
 }
 _has_unsafe_codex_flags() {
