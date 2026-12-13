@@ -73,9 +73,10 @@ function parseArgs(argv) {
     const name = argv[i].replace(/^--/, '');
     if (!argv[i].startsWith('--') || !flags.includes(name)) usage(`unknown argument ${argv[i]}`);
     if (name === 'required' || name === 'help') out[name] = true;
-    else if (argv[i + 1] === undefined) usage(`${argv[i]} needs a value`);
+    else if (!argv[i + 1]) usage(`${argv[i]} needs a value`);
     else out[name] = argv[++i];
   }
+  if (out.inner && Object.keys(out).length !== 1) usage('--inner takes no other flag');
   if (out.required) {
     if (!/^[0-9a-f]{7,40}$/.test(out.head ?? '')) usage('--required needs --head <sha>');
     for (const seam of ['repo', 'bwrap', 'deadline-ms', 'startup-ms']) {
@@ -119,14 +120,14 @@ function stageDist(args, found, scratch) {
   else { fs.copyFileSync(found.dist, target); fs.chmodSync(target, 0o500); }
   const stagedSha = found.fixture ? treeSha(target) : fileSha(target);
   if (stagedSha !== sourceSha) fail('DIGEST_MISMATCH', 'the staged distribution differs from its source');
-  if (args['dist-sha256'] && args['dist-sha256'] !== stagedSha) fail('DIGEST_MISMATCH', 'the distribution is not the expected build');
+  if (args['dist-sha256'] !== undefined && args['dist-sha256'] !== stagedSha) fail('DIGEST_MISMATCH', 'the distribution is not the expected build');
   return { path: target, sha256: stagedSha };
 }
 
 function git(repo, argv, options = {}) {
   const env = { ...process.env };
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key];
-  return spawnSync('git', ['-C', repo, ...argv], { env, maxBuffer: 1 << 29, ...options });
+  return spawnSync('git', ['-C', repo, ...argv], { env, maxBuffer: 1 << 29, timeout: CLI_MS, ...options });
 }
 
 function stageRepo(args, scratch) {
@@ -134,19 +135,26 @@ function stageRepo(args, scratch) {
   const resolved = git(source, ['rev-parse', '--verify', `${args.head ?? 'HEAD'}^{commit}`], { encoding: 'utf8' });
   if (resolved.status !== 0) fail('BAD_HEAD', `cannot resolve ${args.head ?? 'HEAD'}`);
   const head = resolved.stdout.trim();
+  if (args.head && /^[0-9a-f]+$/.test(args.head) && !head.startsWith(args.head)) fail('BAD_HEAD', `${args.head} names a ref, not that commit`);
   const tar = git(source, ['archive', '--format=tar', head]);
   if (tar.status !== 0) fail('BAD_HEAD', 'git archive failed');
   const dir = mkdir(path.join(scratch, 'repo'));
-  if (spawnSync('tar', ['-x', '-C', dir], { input: tar.stdout }).status !== 0) fail('BAD_HEAD', 'cannot unpack the head');
+  if (spawnSync('tar', ['-x', '-C', dir], { input: tar.stdout, timeout: CLI_MS }).status !== 0) fail('BAD_HEAD', 'cannot unpack the head');
   return { dir, head };
+}
+
+function repoJson(repo, file) {
+  const full = path.join(repo, file);
+  if (fs.realpathSync(full) !== path.join(fs.realpathSync(repo), file)) fail('BAD_HEAD', `${file} is a link`);
+  return readJson(full);
 }
 
 function stageAssets(repo, assetsHome, scratch) {
   const home = mkdir(path.join(scratch, 'home'));
   const registryFile = path.join(repo, 'scripts/t3/antigravity-profiles.json');
   if (!fs.existsSync(registryFile)) return { sha256: sha256(''), pins: 0, plugins: 0 };
-  const registry = readJson(registryFile);
-  const catalog = readJson(path.join(repo, 'scripts/lanes/plugin-profiles.json'));
+  const registry = repoJson(repo, 'scripts/t3/antigravity-profiles.json');
+  const catalog = repoJson(repo, 'scripts/lanes/plugin-profiles.json');
   const digest = createHash('sha256');
   const cache = mkdir(path.join(home, '.himmel/cache/agy-skills'));
   const pins = new Set();
@@ -154,7 +162,9 @@ function stageAssets(repo, assetsHome, scratch) {
   for (const name of PROFILES) {
     const profile = registry.profiles[name] ?? {};
     for (const pin of [...(profile.pinnedSkills ?? []), ...(profile.rootPinnedSkills ?? [])]) {
-      pins.add(`${path.basename(pin.repo, '.git')}@${pin.commit}`);
+      const dir = `${path.basename(pin.repo, '.git')}@${pin.commit}`;
+      if (!/^[A-Za-z0-9._-]+@[0-9a-f]{40}$/.test(dir)) fail('BAD_PIN', 'a pin is not a repository name and a full commit id');
+      pins.add(dir);
     }
     for (const from of profile.fromProfiles ?? []) {
       for (const id of catalog.profiles[from]?.enable ?? []) if (!(profile.excludePlugins ?? []).includes(id)) plugins.add(id);
@@ -265,6 +275,7 @@ async function host(args) {
       scratch, repo: repo.dir, dist: dist.path, fixture: found.fixture, startupMs: Number(args['startup-ms'] ?? 20000),
     });
     receipt.timings.stage_ms = Date.now() - started;
+    if (receipt.timings.stage_ms >= deadline) fail('DEADLINE', `staging took over ${deadline} ms`);
     await sleep(20);
     if (signal) fail('INTERRUPTED', signal);
 
@@ -313,6 +324,7 @@ async function host(args) {
     receipt.cleanup = cleanup;
   }
   receipt.timings.total_ms = Date.now() - started;
+  if (signal) Object.assign(receipt, { verdict: 'FAIL', category: 'INTERRUPTED', detail: signal });
   if (receipt.verdict === 'PASS' && receipt.evidence !== 'station') receipt.verdict = 'FIXTURE_PASS';
   if (args.receipt) writeJson(args.receipt, receipt);
   process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`);
@@ -501,7 +513,14 @@ function decodeCapabilities(result) {
   return data;
 }
 
-const tokenWorks = (result) => result.code === 0 && Array.isArray(parseCapabilities(result.out).data?.providers);
+async function requireDenied(server, token, category, detail) {
+  const reply = await http(`${server.origin}/mcp`, {
+    bearer: token,
+    json: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't3-registration', version: '1' } } },
+  });
+  if (reply.status >= 200 && reply.status < 300) fail(category, detail);
+  if (reply.status !== 401 && reply.status !== 403) fail('AUTH_CHECK', `no denial was observed, /mcp answered ${reply.status}`);
+}
 
 function assertProviders(data) {
   for (const id of IDS) {
@@ -514,7 +533,7 @@ function assertProviders(data) {
   if ((data.inheritedProviderInstanceId ?? null) !== null) fail('DEFAULT_CHANGED', 'a threadless caller inherited a provider');
 }
 
-async function session(ctx, { first }) {
+async function session(ctx, { first, want }) {
   const marks = {};
   let at = Date.now();
   const mark = (name) => { marks[name] = Date.now() - at; at = Date.now(); };
@@ -530,10 +549,10 @@ async function session(ctx, { first }) {
     mark('project_ms');
     auth = await authorize(ctx, server);
     mark('authorize_ms');
-    if (first && tokenWorks(await capabilitiesCall(ctx, server, auth.owner))) fail('OWNER_TOKEN_ACCEPTED', 'MCP accepted an ordinary owner token');
+    if (first) await requireDenied(server, auth.owner, 'OWNER_TOKEN_ACCEPTED', 'MCP accepted an ordinary owner token');
     const until = Date.now() + ctx.config.startupMs;
     let data = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
-    while (first && !IDS.every((id) => data.providers.some((p) => p.providerInstanceId === id)) && Date.now() < until && !aborted) {
+    while (!want.every((id) => data.providers.some((p) => p.providerInstanceId === id)) && Date.now() < until && !aborted) {
       await sleep(250);
       data = decodeCapabilities(await capabilitiesCall(ctx, server, auth.token));
     }
@@ -541,7 +560,7 @@ async function session(ctx, { first }) {
     const { token } = auth;
     await auth.revoke();
     auth = null;
-    if (first && tokenWorks(await capabilitiesCall(ctx, server, token))) fail('AUTH_REVOKE', 'the revoked MCP token still works');
+    if (first) await requireDenied(server, token, 'AUTH_REVOKE', 'the revoked MCP token still works');
     mark('revoke_ms');
     return { data, marks, port: server.port };
   } finally {
@@ -648,7 +667,7 @@ async function probe(config, result) {
   result.settings_sha256 = generated.settings_sha256;
   result.launch_args = generated.launch_args;
 
-  const positive = await session(ctx, { first: true });
+  const positive = await session(ctx, { first: true, want: IDS });
   result.seen = positive.data.providers.map((p) => `${p.providerInstanceId}:${p.driverKind}`);
   result.timings.positive = positive.marks;
   result.eligibility = {};
@@ -664,12 +683,14 @@ async function probe(config, result) {
   const current = readJson(generated.settingsFile);
   delete current.providerInstances?.codex_creative;
   writeJson(generated.settingsFile, current);
-  const negative = await session(ctx, { first: false });
+  const negative = await session(ctx, { first: false, want: ['codex_design'] });
   try {
     assertProviders(negative.data);
     fail('CONTROL_PASSED', 'the check passed with codex_creative removed');
   } catch (error) {
     if (error.category !== 'MISSING_INSTANCE' || error.detail !== 'codex_creative') throw error;
+    if (negative.data.providers.some((p) => p.providerInstanceId === 'codex_creative_relay')
+      || (negative.data.inheritedProviderInstanceId ?? null) !== null) fail('SUBSTITUTION', 'removal left a fallback behind');
     result.controls.restart_missing_instance = 'MISSING_INSTANCE codex_creative';
   }
   result.timings.negative_restart_ms = Date.now() - at;

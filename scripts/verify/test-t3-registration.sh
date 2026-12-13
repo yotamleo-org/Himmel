@@ -12,6 +12,7 @@ PROBE="$HERE/t3-registration.mjs"
 ROOT="$(tmpdir)" || exit 1
 trap 'rm -rf "$ROOT"' EXIT
 export TMPDIR="$ROOT/t"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 mkdir -p "$TMPDIR" "$ROOT/assets" "$ROOT/stub" "$ROOT/repo/scripts/codex" "$ROOT/repo/scripts/t3" "$ROOT/bin"
 PASS=0
 FAIL=0
@@ -69,6 +70,7 @@ if (args.includes('--help')) {
   let ids = Object.keys(settings.providerInstances);
   if (mode === 'missing') ids = ids.filter((i) => i !== 'codex_creative');
   if (mode === 'sticky') ids = ['codex_design', 'codex_creative'];
+  if (mode === 'fallback' && !ids.includes('codex_creative')) ids.push('codex_creative_relay');
   if (mode === 'duplicate') ids = [...ids, 'codex_design'];
   if (mode === 'relay') ids = [...ids, 'codex_design_relay'];
   const providers = ['codex', ...ids].map((id) => ({
@@ -150,6 +152,7 @@ assert_clean positive
 
 probe missing;     check "missing instance" 1 "FAIL MISSING_INSTANCE"
 probe sticky;      check "instance surviving removal on restart" 1 "FAIL CONTROL_PASSED"
+probe fallback;    check "fallback after removal" 1 "FAIL SUBSTITUTION"
 probe duplicate;   check "duplicate instance" 1 "FAIL DUPLICATE_INSTANCE"
 probe relay;       check "relay substitution" 1 "FAIL SUBSTITUTION"
 probe inherited;   check "changed default" 1 "FAIL DEFAULT_CHANGED"
@@ -170,6 +173,9 @@ assert_clean failures
 probe ok --bwrap "$(command -v false)"; check "failed isolation" 3 "BLOCKED NO_CONTAINMENT"
 probe ok --dist-sha256 00;              check "wrong build digest" 1 "FAIL DIGEST_MISMATCH"
 probe ok --head 0000000000;             check "unknown head" 1 "FAIL BAD_HEAD"
+probe ok --dist-sha256 "";              check "empty build digest" 2 "needs a value"
+OUT="$(node "$PROBE" --required --head abcdef0 --inner x 2>&1)"; RC=$?
+check "--inner takes no other flag" 2 "takes no other flag"
 probe ok --required --head abcdef0;     check "--required refuses fixture flags" 2 "refused with --required"
 
 OUT="$(node "$PROBE" --required 2>&1)"; RC=$?
@@ -196,8 +202,17 @@ mkdir -p "$ROOT/repo/scripts/lanes"
 mv "$ROOT/repo/scripts/lanes.json" "$ROOT/repo/scripts/lanes/plugin-profiles.json"
 git -C "$ROOT/repo" add -A
 git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qm pin --no-verify
+probe ok; check "bad pin commit" 1 "FAIL BAD_PIN"
+sed -i.bak 's/"abc"/"0123456789012345678901234567890123456789"/' "$ROOT/repo/scripts/t3/antigravity-profiles.json"
+rm -f "$ROOT/repo/scripts/t3/antigravity-profiles.json.bak"
+git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qam fullpin --no-verify
 probe ok; check "missing pin" 3 "BLOCKED MISSING_PIN"
-git -C "$ROOT/repo" reset -q --hard HEAD~1
+rm "$ROOT/repo/scripts/t3/antigravity-profiles.json"
+ln -s "$ROOT/receipt.json" "$ROOT/repo/scripts/t3/antigravity-profiles.json"
+git -C "$ROOT/repo" add -A
+git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qm link --no-verify
+probe ok; check "linked registry" 1 "FAIL BAD_HEAD"
+git -C "$ROOT/repo" reset -q --hard HEAD~3
 assert_clean refusals
 
 interrupt() {
