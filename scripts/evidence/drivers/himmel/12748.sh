@@ -76,5 +76,5 @@ for want in missing-variant-sweep unadjudicated-findings missing-comment-review;
 done
 n="$(printf '%s\n' "$reasons" | grep -c .)"
 [ "$n" -eq 3 ] || fail "$n refusal lines, not 3"
-echo "EVIDENCE-CLAIM holds: all three gaps reported in one run"
+echo "EVIDENCE-CLAIM holds"
 exit 0
