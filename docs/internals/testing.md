@@ -271,6 +271,9 @@ repeated in isolation and, when still red, at the merge-base.
 The plan's CI count includes the ordinary impacted fast-local suites; the
 separate fast-local count can also include suites outside that list when CI
 selects the full corpus.
+A full selection (a trust path or a selector error) runs, besides the suites
+named after an edited file, the tree-checking suites listed in
+`FAST_LOCAL_FLOOR` in `impacted-suites.sh`, under the same filters.
 
 The discovery-grade record under the git common directory's `fast-local/`
 binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
