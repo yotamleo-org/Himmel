@@ -12,6 +12,40 @@
     "grok": "grok-4.7",
     "copilot": "auto"
   },
+  "bands": [
+    { "name": "leaf",     "from": 0,  "efforts": ["low", "medium"] },
+    { "name": "standard", "from": 25, "efforts": ["medium", "high"] },
+    { "name": "deep",     "from": 50, "efforts": ["medium", "high"] },
+    { "name": "top",      "from": 75, "efforts": ["medium", "high", "xhigh"] }
+  ],
+  "lines": {
+    "claude:haiku":  { "rank": 20 },
+    "claude:sonnet": { "rank": 40 },
+    "claude:opus":   { "rank": 65 },
+    "claude:fable":  { "rank": 90 },
+    "gpt:luna":      { "rank": 20 },
+    "gpt:terra":     { "rank": 40 },
+    "gpt:sol":       { "rank": 65 },
+    "gpt:astra":     { "rank": 90 },
+    "gemini:hydrogen": { "rank": 20 },
+    "gemini:neon":     { "rank": 40 },
+    "gemini:carbon":   { "rank": 65 },
+    "grok:fast":     { "rank": 20 },
+    "grok:flagship": { "rank": 60 },
+    "deepseek:flash": { "rank": 35, "provisional": "no benchmark row yet" },
+    "copilot:auto":  { "rank": 5 },
+    "gemini:flash":  { "rank": null, "why": "decision 1328: unranked" },
+    "gemini:orchestrator-neon":   { "rank": null, "why": "a team, fixed effort, unpriced (ticket 12248)" },
+    "gemini:orchestrator-carbon": { "rank": null, "why": "a team, fixed effort, unpriced (ticket 12248)" },
+    "gemini:orchestrator-argon":  { "rank": null, "why": "a team, fixed effort, unpriced (ticket 12248)" }
+  },
+  "family_patterns": [
+    { "re": "^(claude-|anthropic/)", "family": "claude" },
+    { "re": "^gpt-",                 "family": "gpt" },
+    { "re": "^gemini-",              "family": "gemini" },
+    { "re": "^grok-",                "family": "grok" },
+    { "re": "^deepseek-",            "family": "deepseek" }
+  ],
   "models": [
     {
       "id": "claude-haiku-5-5",
