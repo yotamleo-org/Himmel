@@ -63,8 +63,7 @@ the next run digests that session again. A partial digest is neither settled nor
 <state-dir>/backfill.status (JSON, replaced atomically) holds attempt {ts, state running|ok|partial|failed,
 settled, live, deferred, failed} plus last_success_ts and latest_event_ts (newest journal entry a settled
 session's digest had read; the marker keeps it as covered_ts). Only an ok run moves those two; a run that dies leaves state "running". A run that cannot prove the PHI
-roots writes nothing, the status file included. The status file has no .json suffix because every *.json in
-the state dir is a session marker.
+roots writes nothing, the status file included.
 
 PAIRED SNAPSHOT. Every eval-runs row carries meta.digest_id (a hash of the measurement: the digest's counts,
 classes, meaning versions and stamped attribution; never a write time or the recorder's checkout) and
@@ -907,7 +906,6 @@ def backfill(a):
 
 
 def publish_status(state_dir, state, counts, covered=None):
-    """Replace the backfill status file; the two watermarks move only when state is ok."""
     path = os.path.join(state_dir, STATUS_FILE)
     os.makedirs(state_dir, exist_ok=True)
     with open(path + ".lock", "w") as lk:

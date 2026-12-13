@@ -6,13 +6,14 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+. scripts/lib/prim.sh || { echo "setup: no prim.sh"; exit 2; }
 cd scripts/eval || { echo "setup: no eval directory"; exit 2; }
 cd worker-digest || { echo "setup: no digest directory"; exit 2; }
 ledger="$PWD/worker_ledger.py"
 cad="$PWD/failure-review-cadence.sh"
 [ -f "$ledger" ] && [ -f "$cad" ] || { echo "setup: the backfill or its cadence is absent"; exit 2; }
 
-w="$(mktemp -d "${TMPDIR:?}/ev-8942.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/bin" "$w/projects/proj" "$w/work" || { echo "setup: no scratch directories"; exit 2; }
 printf '#!/bin/sh\nexit 3\n' > "$w/bin/bun"
