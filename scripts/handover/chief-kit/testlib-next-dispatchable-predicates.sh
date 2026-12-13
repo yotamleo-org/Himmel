@@ -10,6 +10,7 @@ HOLDS_PY="$HERE/holds.py"
 git_env_scrub
 # shellcheck source=scripts/lib/prim.sh
 . "$HERE/../../lib/prim.sh" || exit 1
+. "$HERE/../../lib/flock.sh" || exit 1
 WORK=$1
 fixture_mirror="$WORK/jira-mirror/$KP"
 REAL_HOME=$2
@@ -414,13 +415,12 @@ q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
 check "10222 snap-skewed: a file stamped ahead of the clock is replaced" True "$(snapget "d['at'] < $q7at")"
 snapput 60; cp "$SNAP" "$Q7/snap-before"
 rm -f "$Q7/locked"
-command -v flock >/dev/null || { fail "snap-locked requires flock"; exit 1; }
 mkfifo "$Q7/unlock" || exit 1
 exec 8<> "$Q7/unlock" || exit 1
 hold_snapshot_lock() {
     : > "$Q7/locked" && IFS= read -r -t 60 _ <&8
 }
-with_lock "$SNAP.lock" hold_snapshot_lock &
+( exec 9>>"$SNAP.lock" && himmel_flock -x 9 && hold_snapshot_lock ) &
 q7lockpid=$!
 for _ in $(seq 50); do [ -e "$Q7/locked" ] && break; sleep 0.2; done
 [ -e "$Q7/locked" ] || fail "snap-locked: the holder did not acquire the snapshot lock"

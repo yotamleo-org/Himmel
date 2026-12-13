@@ -44,6 +44,8 @@ fi
 # shellcheck source=lib/forge.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/forge.sh"
+# shellcheck source=lib/flock.sh
+. "$SCRIPT_DIR/lib/flock.sh" || exit 2
 # shellcheck source=lib/branch-shipped.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/branch-shipped.sh"
@@ -270,10 +272,10 @@ if [ "$RESUME" -eq 1 ]; then
         echo "RESUMED $WORKTREE_PATH $BRANCH $_wt_head $RESUME_STATE"
         exit 0
     fi
-    if command -v flock >/dev/null 2>&1; then
+    if command -v himmel_flock >/dev/null 2>&1; then
         exec 9>"$COMMON_DIR_ABS/himmel-worktree-create.lock"
         # prim-ok: the wait is bounded (HIMMEL_WORKTREE_LOCK_TIMEOUT, default 120 s) and the lock spans the rest of the script; with_lock waits unbounded and scopes to one command
-        if ! flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
+        if ! himmel_flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
             resume_refuse lock "timed out waiting for the worktree creation lock - refusing"
         fi
     fi
@@ -352,10 +354,10 @@ if [ "$HAS_ORIGIN" -eq 1 ] && [ "$NO_FETCH" -eq 0 ] && ! run git -C "$PRIMARY_WO
         exit 1
     fi
 fi
-if command -v flock >/dev/null 2>&1; then
+if command -v himmel_flock >/dev/null 2>&1; then
     exec 9>"$COMMON_DIR_ABS/himmel-worktree-create.lock"
     # prim-ok: the wait is bounded (HIMMEL_WORKTREE_LOCK_TIMEOUT, default 120 s) and the lock spans the rest of the script; with_lock waits unbounded and scopes to one command
-    if ! flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
+    if ! himmel_flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
         echo "ERR new-worktree: timed out waiting for the worktree creation lock — refusing" >&2
         exit 1
     fi

@@ -322,6 +322,10 @@ export async function resolve({ by, value, registryPath, ...sources }) {
   return run && run.state === 'retired' ? { ...answer, reason: 'retired' } : answer;
 }
 
+const PERL_FLOCK_FD3 = 'use Time::HiRes qw(time); open(my $h, "+<&=", 3) or exit 1; my $end = time + shift; '
+  + 'until (flock($h, 6)) { exit 1 unless $!{EWOULDBLOCK} || $!{EAGAIN}; '
+  + 'exit 75 if time >= $end; select(undef, undef, undef, 0.05) }';
+
 async function takeLock(fs, lockPath, timeoutMs) {
   let fd;
   try {
@@ -329,11 +333,14 @@ async function takeLock(fs, lockPath, timeoutMs) {
   } catch (error) {
     return { refuse: error.code ?? 'lock-unavailable' };
   }
-  const code = await new Promise((done) => {
-    const child = spawn('/usr/bin/flock', ['-w', String(Math.max(1, Math.ceil(timeoutMs / 1000))), '-E', '75', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
-    child.on('error', () => done(-1));
-    child.on('close', (status) => done(status));
+  const seconds = String(Math.max(1, Math.ceil(timeoutMs / 1000)));
+  const lockWith = (bin, args) => new Promise((done) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore', fd] });
+    child.on('error', (error) => done(error.code === 'ENOENT' ? null : -1));
+    child.on('close', (status) => done(status ?? -1));
   });
+  let code = await lockWith('/usr/bin/flock', ['-w', seconds, '-E', '75', '3']);
+  if (code === null) code = await lockWith('/usr/bin/perl', ['-e', PERL_FLOCK_FD3, seconds]);
   if (code === 0) return { fd };
   fs.closeSync(fd);
   return { refuse: code === 75 ? 'registry-busy' : 'lock-unavailable' };

@@ -69,6 +69,8 @@ esac
 . "$HERE/close-facts.sh" || { echo "close-sweep: cannot load close-facts.sh" >&2; exit 1; }
 # shellcheck source=scripts/handover/chief-kit/worker-transcripts.sh
 . "$HERE/worker-transcripts.sh" || { echo "close-sweep: cannot load worker-transcripts.sh" >&2; exit 1; }
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "close-sweep: cannot load git-clean.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/prim.sh
@@ -80,7 +82,7 @@ COST_LIB_OK=1
 
 mkdir -p "$STATE/pending" "$STATE/done" "$STATE/failed" || { echo "close-sweep: cannot create $STATE" >&2; exit 1; }
 exec 9>"$STATE/sweep.lock"
-flock -n 9 || exit 0 # prim-ok: the sweep holds this lock on fd 9 across its whole drain and releases it between scans; with_lock cannot hold a lock across a loop
+himmel_flock -n 9 || exit 0 # prim-ok: the sweep holds this lock on fd 9 across its whole drain and releases it between scans; with_lock cannot hold a lock across a loop
 
 for stale in "$STATE"/run.*; do
     [ -d "$stale" ] || continue
@@ -438,9 +440,9 @@ while :; do
         : > "$CLOSE_SWEEP_TEST_PAUSE_FILE.blocked"
         while [ -e "$CLOSE_SWEEP_TEST_PAUSE_FILE" ]; do sleep 0.2; done
     fi
-    flock -u 9 # prim-ok: release between scans, see the lock above
+    himmel_flock -u 9 # prim-ok: release between scans, see the lock above
     [ -n "$(unseen)" ] || break
-    flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
+    himmel_flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
 done
 PRUNE_GONE_BIN="${DEDUPE_PLUGIN_INSTALLS_BIN:-$HERE/../../setup/dedupe-plugin-installs.sh}"
 [ ! -f "$PRUNE_GONE_BIN" ] || timeout -k 5 30 bash "$PRUNE_GONE_BIN" --prune-gone --apply >/dev/null 2>&1 9>&- || log "WARN the gone-path plugin prune failed"

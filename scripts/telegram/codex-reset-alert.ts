@@ -133,7 +133,7 @@ function runUnderLock(env: Env, path: string): void {
     return;
   }
   const r = spawnSync("flock", ["-n", "-F", lock, process.execPath, fileURLToPath(import.meta.url), LOCKED_FLAG], {
-    env: env as NodeJS.ProcessEnv,
+    env: { ...env, PATH: `${env.PATH || "/usr/bin:/bin"}:${fileURLToPath(new URL("../lib/flock-fallback", import.meta.url))}` } as NodeJS.ProcessEnv,
     stdio: "ignore",
     timeout: 20_000,
   });

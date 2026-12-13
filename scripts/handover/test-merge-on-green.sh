@@ -65,15 +65,15 @@ mog_build_fixture() {
     local tmp="$1"
 
     mkdir -p "$tmp/scripts/handover" "$tmp/scripts/lib" "$tmp/scripts/cr" "$tmp/scripts/hooks" "$tmp/bin"
-    cp "${MOG_SRC:-$MOG}" "$tmp/scripts/handover/merge-on-green.sh"
-    cp "${ANCHOR_HANDOFF_SRC:-$SCRIPT_DIR/../cr/anchor-handoff.sh}" "$tmp/scripts/cr/anchor-handoff.sh"
-    cp "${WT_INUSE_SRC:-$SCRIPT_DIR/../lib/worktree-inuse.sh}" "$tmp/scripts/lib/worktree-inuse.sh"
+    cp "${MOG_SRC:-$MOG}" "$tmp/scripts/handover/merge-on-green.sh" || return 1
+    cp "${ANCHOR_HANDOFF_SRC:-$SCRIPT_DIR/../cr/anchor-handoff.sh}" "$tmp/scripts/cr/anchor-handoff.sh" || return 1
+    cp "${WT_INUSE_SRC:-$SCRIPT_DIR/../lib/worktree-inuse.sh}" "$tmp/scripts/lib/worktree-inuse.sh" || return 1
     mkdir -p "$tmp/scripts/handover/chief-kit" "$tmp/scripts/setup"
-    cp "$SCRIPT_DIR/../setup/dedupe-plugin-installs.sh" "$tmp/scripts/setup/dedupe-plugin-installs.sh"
-    cp "$SCRIPT_DIR/chief-kit/append-results.sh" "$tmp/scripts/handover/chief-kit/append-results.sh"
-    cp "$SCRIPT_DIR/chief-kit/owe.sh" "$tmp/scripts/handover/chief-kit/owe.sh"
-    cp "$SCRIPT_DIR/chief-kit/owed-events.py" "$tmp/scripts/handover/chief-kit/owed-events.py"
-    cp "$SCRIPT_DIR/../lib/pr_remainder.py" "$tmp/scripts/lib/pr_remainder.py"
+    cp "$SCRIPT_DIR/../setup/dedupe-plugin-installs.sh" "$tmp/scripts/setup/dedupe-plugin-installs.sh" || return 1
+    cp "$SCRIPT_DIR/chief-kit/append-results.sh" "$tmp/scripts/handover/chief-kit/append-results.sh" || return 1
+    cp "$SCRIPT_DIR/chief-kit/owe.sh" "$tmp/scripts/handover/chief-kit/owe.sh" || return 1
+    cp "$SCRIPT_DIR/chief-kit/owed-events.py" "$tmp/scripts/handover/chief-kit/owed-events.py" || return 1
+    cp "$SCRIPT_DIR/../lib/pr_remainder.py" "$tmp/scripts/lib/pr_remainder.py" || return 1
     case "${MOG_BO_REPORT:-real}" in
         none) ;;
         hang) mkdir -p "$tmp/scripts/eval/bug-origin"
@@ -99,9 +99,10 @@ mog_build_fixture() {
             "$tmp" "$(command -v git)" > "$tmp/bin/git"
         chmod +x "$tmp/bin/git"
     fi
-    cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh"
-    cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh"
-    cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/"
+    cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh" || return 1
+    cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh" || return 1
+    cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/flock.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/" || return 1
+    cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
     # shellcheck disable=SC2016 # $* must reach the stub FILE unexpanded
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/funnel.log"\n' "$tmp" > "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
     cat > "$tmp/scripts/cr/cr-thread-recorder.sh" <<'STUB'
@@ -112,9 +113,9 @@ printf 'GH_CMD=%s LEDGER=%s WAIT=%s SLEEP=%s TOKENS=%s FLOOR=%s CAP=%s REPO=%s\n
 [ -z "${STUB_RECORDER_SLEEP:-}" ] || sleep "$STUB_RECORDER_SLEEP"
 exit "${STUB_RECORDER_RC:-0}"
 STUB
-    cp "$SCRIPT_DIR/../lib/coderabbit-available.sh" "$tmp/scripts/lib/coderabbit-available.sh"
-    cp "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" "$SCRIPT_DIR/../lib/nwo.sh" "$SCRIPT_DIR/../lib/coderabbit-signal.sh" "$tmp/scripts/lib/"
-    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$tmp/scripts/lib/handover-path.sh"
+    cp "$SCRIPT_DIR/../lib/coderabbit-available.sh" "$tmp/scripts/lib/coderabbit-available.sh" || return 1
+    cp "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" "$SCRIPT_DIR/../lib/nwo.sh" "$SCRIPT_DIR/../lib/coderabbit-signal.sh" "$tmp/scripts/lib/" || return 1
+    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$tmp/scripts/lib/handover-path.sh" || return 1
     cat > "$tmp/scripts/lib/interaction-call.sh" <<'STUBIC'
 interaction_phase() { printf 'shadow'; }
 interaction_target_state() { IC_TARGET=no; }
@@ -132,19 +133,19 @@ interaction_cmd_verdict() {
     printf 'uncertain'
  }
 STUBIC
-    cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh"
+    cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh" || return 1
     for _mog_lib in go-head-nogo.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
-        cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib"
+        cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib" || return 1
     done
-    cp "${MBA_LIB_SRC:-$SCRIPT_DIR/../lib/merge-block-alert.sh}" "$tmp/scripts/lib/merge-block-alert.sh"
-    cp "$SCRIPT_DIR/../lib/resolve-node.sh" "$tmp/scripts/lib/resolve-node.sh"
-    cp "$SCRIPT_DIR/../lib/chokepoint-seam-guard.sh" "$tmp/scripts/lib/chokepoint-seam-guard.sh"
-    cp "$SCRIPT_DIR/../chokepoints.json" "$tmp/scripts/chokepoints.json"
-    cp "$SCRIPT_DIR/../lib/check-pr-title.sh" "$tmp/scripts/lib/check-pr-title.sh"
-    cp "$SCRIPT_DIR/../hooks/check-commit-msg.sh" "$tmp/scripts/hooks/check-commit-msg.sh"
-    cp "$SCRIPT_DIR/../lib/project-mode.sh" "$tmp/scripts/lib/project-mode.sh"
+    cp "${MBA_LIB_SRC:-$SCRIPT_DIR/../lib/merge-block-alert.sh}" "$tmp/scripts/lib/merge-block-alert.sh" || return 1
+    cp "$SCRIPT_DIR/../lib/resolve-node.sh" "$tmp/scripts/lib/resolve-node.sh" || return 1
+    cp "$SCRIPT_DIR/../lib/chokepoint-seam-guard.sh" "$tmp/scripts/lib/chokepoint-seam-guard.sh" || return 1
+    cp "$SCRIPT_DIR/../chokepoints.json" "$tmp/scripts/chokepoints.json" || return 1
+    cp "$SCRIPT_DIR/../lib/check-pr-title.sh" "$tmp/scripts/lib/check-pr-title.sh" || return 1
+    cp "$SCRIPT_DIR/../hooks/check-commit-msg.sh" "$tmp/scripts/hooks/check-commit-msg.sh" || return 1
+    cp "$SCRIPT_DIR/../lib/project-mode.sh" "$tmp/scripts/lib/project-mode.sh" || return 1
     chmod +x "$tmp/scripts/lib/check-pr-title.sh" "$tmp/scripts/hooks/check-commit-msg.sh"
-    cp "$SCRIPT_DIR/../ci/ci-trust-paths.txt" "$tmp/trust-paths.base"
+    cp "$SCRIPT_DIR/../ci/ci-trust-paths.txt" "$tmp/trust-paths.base" || return 1
     # shellcheck disable=SC2016
     printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >> "%s/alerts.log"\n[ -z "${STUB_ALERT_FAIL:-}" ]\n' "$tmp" > "$tmp/bin/alert-sender"
     chmod +x "$tmp/bin/alert-sender"
@@ -771,7 +772,7 @@ run_mog() {
     local clearlog="$tmp/clear.log"; : > "$clearlog"
     local jiralog="$tmp/jira.log"; : > "$jiralog"
 
-    mog_build_fixture "$tmp"
+    mog_build_fixture "$tmp" || { LAST_TMP="$tmp"; fail "$name (setup: fixture copy)"; return; }
     [ "${MOG_NO_RECORDER:-0}" != "1" ] || rm -f "$tmp/scripts/cr/cr-thread-recorder.sh"
     if [ -n "${MOG_POISON:-}" ]; then
         if ! printf '#!/usr/bin/env bash\n: > "%s/poison.ran"\nexit 42\n' "$tmp" > "$tmp/scripts/$MOG_POISON" \
@@ -810,8 +811,8 @@ run_mog() {
     if [ -n "${MOG_ANCHOR_READER:-}" ]; then
         himmel_repo_dir="$tmp/anchor"
         mkdir -p "$himmel_repo_dir"
-        mog_build_fixture "$himmel_repo_dir"
-        if [ "$MOG_ANCHOR_READER" = ABSENT ]; then rm -f "$himmel_repo_dir/scripts/lib/pr_remainder.py"; else cp "$MOG_ANCHOR_READER" "$himmel_repo_dir/scripts/lib/pr_remainder.py"; fi
+        mog_build_fixture "$himmel_repo_dir" || { LAST_TMP="$tmp"; fail "$name (setup: anchor fixture copy)"; return; }
+        if [ "$MOG_ANCHOR_READER" = ABSENT ]; then rm -f "$himmel_repo_dir/scripts/lib/pr_remainder.py"; else cp "$MOG_ANCHOR_READER" "$himmel_repo_dir/scripts/lib/pr_remainder.py" || { LAST_TMP="$tmp"; fail "$name (setup: anchor reader copy)"; return; }; fi
     fi
     [ "${MOG_NO_HIMMEL_REPO:-0}" = "1" ] && himmel_repo_dir=""
     # shellcheck disable=SC2086,SC2016 # the unset flag pair splits into two words, or none; the bash -c body expands in the child
@@ -2023,7 +2024,7 @@ SHEOF
             oa_gh="$oa_tmp/gh.log"; : > "$oa_gh"
             oa_clear="$oa_tmp/clear.log"; : > "$oa_clear"
             oa_audit="$oa_tmp/audit.log"
-            mog_build_fixture "$oa_tmp"
+            mog_build_fixture "$oa_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
             GH_LOG="$oa_gh" CLEAR_LOG="$oa_clear" MERGE_ON_GREEN_LOG="$oa_audit" PATH="$oa_tmp/bin:$PATH" \
                   MERGE_ON_GREEN_SLEEP_CMD=: CR_APP="" STUB_SHA="$OA_SHA" STUB_HEAD_BRANCH="feat/mog-prune" ARMAUTOMERGE=1 \
                   HIMMEL_REPO="$oa_tmp" \
@@ -2063,7 +2064,7 @@ SHEOF
                     rc1a_gh="$rc1a_tmp/gh.log"; : > "$rc1a_gh"
                     rc1a_clear="$rc1a_tmp/clear.log"; : > "$rc1a_clear"
                     rc1a_audit="$rc1a_tmp/audit.log"
-                    WT_INUSE_SRC="$rc1_wt_inuse_mutant" mog_build_fixture "$rc1a_tmp"
+                    WT_INUSE_SRC="$rc1_wt_inuse_mutant" mog_build_fixture "$rc1a_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
                     GH_LOG="$rc1a_gh" CLEAR_LOG="$rc1a_clear" MERGE_ON_GREEN_LOG="$rc1a_audit" PATH="$rc1a_tmp/bin:$PATH" \
                           MERGE_ON_GREEN_SLEEP_CMD=: CR_APP="" STUB_SHA="$RC1A_SHA" STUB_HEAD_BRANCH="feat/mog-prune" ARMAUTOMERGE=1 \
                           HIMMEL_REPO="$rc1a_tmp" \
@@ -2635,7 +2636,7 @@ else
             rc4_gh="$rc4_tmp/gh.log"; : > "$rc4_gh"
             rc4_clear="$rc4_tmp/clear.log"; : > "$rc4_clear"
             rc4_audit="$rc4_tmp/audit.log"
-            MOG_SRC="$rc4_mutant" mog_build_fixture "$rc4_tmp"
+            MOG_SRC="$rc4_mutant" mog_build_fixture "$rc4_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
             red_control_run --cwd "$rc4_tmp" \
                 --env GH_LOG="$rc4_gh" --env CLEAR_LOG="$rc4_clear" --env MERGE_ON_GREEN_LOG="$rc4_audit" \
                 --env PATH="$rc4_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
@@ -3128,7 +3129,7 @@ else
         rc5_gh="$rc5_tmp/gh.log"; : > "$rc5_gh"
         rc5_clear="$rc5_tmp/clear.log"; : > "$rc5_clear"
         rc5_audit="$rc5_tmp/audit.log"
-        MOG_SRC="$rc5_pre_mutant" GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_tmp"
+        MOG_SRC="$rc5_pre_mutant" GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         red_control_run --cwd "$rc5_tmp" \
             --env GH_LOG="$rc5_gh" --env CLEAR_LOG="$rc5_clear" --env MERGE_ON_GREEN_LOG="$rc5_audit" \
             --env PATH="$rc5_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
@@ -3154,7 +3155,7 @@ else
         rc5_post_audit="$rc5_post_tmp/audit.log"
         rc5_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-post-go.XXXXXX")
         rc5_post_go_root=$(cd "$rc5_post_go_root" && pwd)
-        GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_post_tmp"
+        GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         rc5_post_err="$rc5_post_tmp/stderr.log"
         (
             cd "$rc5_post_tmp" && \
@@ -3205,7 +3206,7 @@ EOF
         rc6_gh="$rc6_tmp/gh.log"; : > "$rc6_gh"
         rc6_clear="$rc6_tmp/clear.log"; : > "$rc6_clear"
         rc6_audit="$rc6_tmp/audit.log"
-        MOG_SRC="$rc67_pre_mutant" GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc6_tmp"
+        MOG_SRC="$rc67_pre_mutant" GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc6_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         red_control_run --cwd "$rc6_tmp" \
             --env GH_LOG="$rc6_gh" --env CLEAR_LOG="$rc6_clear" --env MERGE_ON_GREEN_LOG="$rc6_audit" \
             --env PATH="$rc6_bin:$rc6_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
@@ -3231,7 +3232,7 @@ EOF
         rc6_post_gh="$rc6_post_tmp/gh.log"; : > "$rc6_post_gh"
         rc6_post_clear="$rc6_post_tmp/clear.log"; : > "$rc6_post_clear"
         rc6_post_audit="$rc6_post_tmp/audit.log"
-        GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc6_post_tmp"
+        GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc6_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         rc6_post_err="$rc6_post_tmp/stderr.log"
         (
             cd "$rc6_post_tmp" && \
@@ -3261,7 +3262,7 @@ EOF
         rc7_gh="$rc7_tmp/gh.log"; : > "$rc7_gh"
         rc7_clear="$rc7_tmp/clear.log"; : > "$rc7_clear"
         rc7_audit="$rc7_tmp/audit.log"
-        MOG_SRC="$rc67_pre_mutant" GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc7_tmp"
+        MOG_SRC="$rc67_pre_mutant" GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc7_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         red_control_run --cwd "$rc7_tmp" \
             --env GH_LOG="$rc7_gh" --env CLEAR_LOG="$rc7_clear" --env MERGE_ON_GREEN_LOG="$rc7_audit" \
             --env PATH="$rc7_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
@@ -3287,7 +3288,7 @@ EOF
         rc7_post_gh="$rc7_post_tmp/gh.log"; : > "$rc7_post_gh"
         rc7_post_clear="$rc7_post_tmp/clear.log"; : > "$rc7_post_clear"
         rc7_post_audit="$rc7_post_tmp/audit.log"
-        GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc7_post_tmp"
+        GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc7_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         rc7_post_err="$rc7_post_tmp/stderr.log"
         (
             cd "$rc7_post_tmp" && \

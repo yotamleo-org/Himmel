@@ -14,6 +14,8 @@ PROBE_BACKOFF_FILE="${CACHE_FILE}.probe-failed"
 command -v jq >/dev/null 2>&1 || { echo "WARN usage-cache-producer: jq not found" >&2; exit 0; }
 
 IDLIB="$(cd "$(dirname "$0")" && pwd)/../lib/usage-cache-identity.sh"
+# shellcheck source=../lib/flock.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh" || exit 2
 if ! { [ -r "$IDLIB" ] && . "$IDLIB"; } 2>/dev/null; then
   current_account_hash() { :; }
 fi
@@ -162,8 +164,8 @@ account_for_session() {
     return
   fi
   lockfile="${SESSION_MAP_FILE}.lock"
-  if command -v flock >/dev/null 2>&1; then
-    exec 9>"$lockfile" 2>/dev/null && flock -x 9 2>/dev/null
+  if command -v himmel_flock >/dev/null 2>&1; then
+    exec 9>"$lockfile" 2>/dev/null && himmel_flock -x 9 2>/dev/null
   fi
   if [ -f "$SESSION_MAP_FILE" ] && jq -e --arg sid "$sid" 'has($sid)' "$SESSION_MAP_FILE" >/dev/null 2>&1; then
     mapped=$(jq -r --arg sid "$sid" '.[$sid]' "$SESSION_MAP_FILE" 2>/dev/null)

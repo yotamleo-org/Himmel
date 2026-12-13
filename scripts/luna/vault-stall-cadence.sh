@@ -85,6 +85,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/observability-registry.sh"
 # shellcheck source=../lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
+# shellcheck source=../lib/flock.sh
+. "$SCRIPT_DIR/../lib/flock.sh" || exit 2
 # shellcheck source=../lib/vault-sync.sh
 . "$SCRIPT_DIR/../lib/vault-sync.sh"
 # shellcheck source=../lib/load-dotenv.sh
@@ -566,13 +568,13 @@ cmd_run() {
         bash "$SCRIPT_DIR/../lib/test-run-guard" check vault-stall-cadence-run "$vault" "$STATE_DIR" || door_rc=$?
         [ "$door_rc" -ne 77 ] || return 77
         mkdir -p "$STATE_DIR" || return 2
-        command -v flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (needed to serialize runs)" >&2; return 2; }
+        command -v himmel_flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (needed to serialize runs)" >&2; return 2; }
         exec 9>"$STATE_DIR/run.lock"
         # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
-        flock -n 9 || { echo "vault-stall: busy (another run holds $STATE_DIR/run.lock)"; return 0; }
+        himmel_flock -n 9 || { echo "vault-stall: busy (another run holds $STATE_DIR/run.lock)"; return 0; }
         exec 8>"$gitdir/vault-writer.lock" || return 2
         # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
-        flock -n 8 || { echo "vault-stall: busy (the vault sweeper holds vault-writer.lock)"; return 0; }
+        himmel_flock -n 8 || { echo "vault-stall: busy (the vault sweeper holds vault-writer.lock)"; return 0; }
     fi
     if [ -e "$gitdir/index.lock" ]; then echo "vault-stall: busy (index.lock held - the sync is mid-commit)"; return 0; fi
 
@@ -680,7 +682,7 @@ cmd_arm() {
     done
     case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR vault-stall: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR vault-stall: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
-    command -v flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (every run needs it; on macOS: brew install flock)" >&2; return 2; }
+    command -v himmel_flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (every run needs it; on macOS: brew install flock)" >&2; return 2; }
     git -C "$vault" rev-parse --git-dir >/dev/null 2>&1 || { echo "ERR vault-stall: not a git repo: $vault" >&2; return 2; }
     vault="$(cd "$vault" && pwd -P)" || return 2
     root="$(resolve_primary)" || { echo "ERR vault-stall: cannot resolve the primary checkout" >&2; return 2; }

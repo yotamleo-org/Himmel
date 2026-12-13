@@ -74,7 +74,9 @@ unset HIMMEL_REPO 2>/dev/null || true
 FIXTURE_REPO="$WORK/repo"
 FIXTURE_BRIDGE_DIR="$FIXTURE_REPO/scripts/telegram"
 mkdir -p "$FIXTURE_BRIDGE_DIR" "$FIXTURE_REPO/scripts/lib"
-cp "$REPO_ROOT/scripts/lib/resolve-bun.sh" "$FIXTURE_REPO/scripts/lib/resolve-bun.sh"
+cp "$REPO_ROOT/scripts/lib/flock.sh" "$FIXTURE_REPO/scripts/lib/flock.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -r "$REPO_ROOT/scripts/lib/flock-fallback" "$FIXTURE_REPO/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp "$REPO_ROOT/scripts/lib/resolve-bun.sh" "$FIXTURE_REPO/scripts/lib/resolve-bun.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 : > "$FIXTURE_BRIDGE_DIR/supervisor.ts"
 
 export HIMMEL_TEST_FIXTURE=1
@@ -628,7 +630,10 @@ done
 
 SELF_REPO="$WORK/selfrepo"
 mkdir -p "$SELF_REPO/scripts/telegram"
-cp "$SCRIPT" "$SELF_REPO/scripts/telegram/restart-bridge.sh"
+mkdir -p "$SELF_REPO/scripts/lib"
+cp "$REPO_ROOT/scripts/lib/flock.sh" "$SELF_REPO/scripts/lib/flock.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -r "$REPO_ROOT/scripts/lib/flock-fallback" "$SELF_REPO/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp "$SCRIPT" "$SELF_REPO/scripts/telegram/restart-bridge.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 : > "$SELF_REPO/scripts/telegram/supervisor.ts"
 for self_verb in stop start run; do
   self_out=$(run_with_timeout 20 bash "$SELF_REPO/scripts/telegram/restart-bridge.sh" --repo "$SELF_REPO" "$self_verb" 2>&1)
