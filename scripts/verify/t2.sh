@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # standalone-cli: chief — run one worktree's check on the shared warm T2 VM
-# t2.sh (bash 4+) - T2: many worktrees share one booted VM; each job gets its own guest user v-<ticket> and bwrap, and only the diff against the merge base crosses, plus a generated CANARY .env.
 # Usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... (--system: root, no sandbox, alone on the VM, snapshot restored after) | Exit: 0 CMD passed; 1 CMD failed; 2 usage; 3 no free VM; 4 setup failed (no artifact).
 set -uo pipefail
 
@@ -306,7 +305,7 @@ t2_main() {
     trap 't2_release; be_release' EXIT
     trap 'exit 143' HUP INT TERM
     started="$(now_iso)"
-    t0="$(date +%s%3N)"  # gnu-ok: T2 runs on a Linux VirtualBox host only
+    t0="$(date +%s%3N)"
     t2_acquire "$want" || return $?
     os_release
     [ "$OS_ID" = arch ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
@@ -315,7 +314,7 @@ t2_main() {
     [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty" || { say "cannot flag $VM dirty: not running a --system job"; return 4; }
     t2_exec "$(t2_guest_cmd "$cmd")"
     rc=$?
-    t2_artifact "$head" "$mb" "$rc" "$dirty" "$ticket" "$started" $(($(date +%s%3N) - t0)) || return 4  # gnu-ok: Linux-only
+    t2_artifact "$head" "$mb" "$rc" "$dirty" "$ticket" "$started" $(($(date +%s%3N) - t0)) || return 4
     say "wrote $VERIFY_HOME/$head/t2.json (rc_head=$rc, $VM user $JOB_USER)"
     [ "$rc" -eq 0 ] || return 1
 }

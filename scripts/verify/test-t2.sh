@@ -25,7 +25,7 @@ vbox() {
 }
 lease() {
     case "$1" in
-        status) cat "$W/leases" 2>/dev/null; true ;; # read-sink-ok: suite-owned scratch fixture
+        status) cat "$W/leases" 2>/dev/null; true ;;
         *) echo "lease $*" >>"$W/log" ;;
     esac
 }
@@ -39,7 +39,7 @@ os_release() { OS_ID=ubuntu OS_VER=24.04; }
 t2_stage_job() { :; }
 t2_useradd() { JOB_USER="v-fake"; }
 t2_userdel() { echo "userdel $1" >>"$W/log"; [ ! -e "$W/stuck" ]; }
-t2_exec() { echo "exec" >>"$W/log"; return "$(cat "$W/rc" 2>/dev/null || echo 0)"; } # read-sink-ok: suite-owned scratch fixture
+t2_exec() { echo "exec" >>"$W/log"; return "$(cat "$W/rc" 2>/dev/null || echo 0)"; }
 EOF
 
 N=0
