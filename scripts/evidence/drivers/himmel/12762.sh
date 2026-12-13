@@ -2,6 +2,7 @@
 # evidence: on a trust-path diff, impacted-suites.sh --fast-local runs the static floor and a broken invariant exits 1.
 # not-shown: the real floor suites' own assertions, and the .github/workflows/ci.yml fail-fast jobs
 set -u
+unset HIMMEL_FAST_LOCAL_CLOSURE
 
 repo="${EVIDENCE_REPO:-$PWD}"
 [ -f "$repo/scripts/cr/impacted-suites.sh" ] || { echo "setup: no impacted-suites.sh under the repo"; exit 2; }

@@ -2278,7 +2278,7 @@ ff_n=0
 for s in $ff_floor; do
     ff_n=$((ff_n + 1))
     [ -f "$REPO_ROOT/$s" ] || ff_bad="$ff_bad $s:absent"
-    awk -F '\t' -v s="$s" -v max="$ff_max" '$1 == s && $2 <= max {ok=1} END {exit !ok}' "$REPO_ROOT/scripts/ci/suite-durations.tsv" || ff_bad="$ff_bad $s:over-cap-or-unmeasured"
+    awk -F '\t' -v s="$s" -v max="$ff_max" '$1 == s && $2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {ok=1} END {exit !ok}' "$REPO_ROOT/scripts/ci/suite-durations.tsv" || ff_bad="$ff_bad $s:over-cap-or-unmeasured"
     awk -F '\t' -v s="$s" '$1 == s && ($2 == "quarantine" || $2 == "daily") {bad=1} END {exit bad}' "$REPO_ROOT/scripts/ci/suite-tiers.tsv" || ff_bad="$ff_bad $s:quarantine-or-daily"
     ff_cov=$(bash "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$s" 2>&1)
     grepq "$ff_cov" ': runs in PR CI' || ff_bad="$ff_bad $s:not-in-PR-CI"
