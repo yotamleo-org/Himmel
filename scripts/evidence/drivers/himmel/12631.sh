@@ -29,11 +29,12 @@ head="$(g rev-parse HEAD)"
 out="$(bash "$batch" enqueue --repo "$w/repo" --pr 1 --head "$head" --force 2>&1)"; rc=$?
 printf '%s\n' "$out"
 echo "2. t3-batch.sh enqueue -> exit $rc"
-[ "$rc" -eq 0 ] && [ "$(jq -r .pr "$HIMMEL_VERIFY_HOME/t3-queue.jsonl" 2>/dev/null)" = 1 ] || fail 'the head was not queued'
-: > "$HIMMEL_VERIFY_HOME/t3-queue.jsonl"
+q="$w/verify/t3-queue.jsonl"
+row="$(jq -r .pr "$q" 2>/dev/null)"
+[ "$rc" -eq 0 ] && [ "$row" = 1 ] || fail 'the head was not queued'
+: > "$q"
 
-queue="$HIMMEL_VERIFY_HOME/t3-queue.jsonl"
-flushlock="$queue.flush-linux-arch.lock"
+flushlock="$q.flush-linux-arch.lock"
 try_lock() {
     bash -c '. "$1" || exit 99; exec 9>>"$2" || exit 98; himmel_flock -n 9' _ "$lib" "$flushlock"
 }
