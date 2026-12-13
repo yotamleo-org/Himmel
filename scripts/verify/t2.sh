@@ -12,6 +12,7 @@ T2_TIMEOUT="${HIMMEL_T2_TIMEOUT:-600}"
 T2_BOOT_WAIT="${HIMMEL_T2_BOOT_WAIT:-600}"
 T2_POOL="himmel-ar-1 himmel-ar-3"
 T2_GUEST_BASE=/srv/himmel-t2
+T2_USAGE='usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD...'
 export HIMMEL_VM_AR_MAX="${HIMMEL_VM_AR_MAX:-3}"
 
 GFD="" JOB_USER="" SYSTEM=0 HELD=0
@@ -288,13 +289,14 @@ t2_main() {
             --repo) repo="${2:-}"; shift ;;
             --base) base="${2:-}"; shift ;;
             --system) SYSTEM=1 ;;
+            -h | --help) printf '%s\n' "$T2_USAGE"; return 0 ;;
             --) shift; if [ $# -le 1 ]; then cmd="${1:-}"; else cmd="$(printf '%q ' "$@")"; fi; break ;;
             *) say "unknown argument: $1"; return 2 ;;
         esac
         shift
     done
     [[ "$ticket" =~ ^[A-Z][A-Z0-9]{0,15}-[0-9]+$ ]] || { say "--ticket must look like KEY-<n>"; return 2; }
-    [ -n "$cmd" ] || { say "usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD..."; return 2; }
+    [ -n "$cmd" ] || { say "$T2_USAGE"; return 2; }
     repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || { say "--repo is not a git work tree"; return 2; }
     head="$(git -C "$repo" rev-parse HEAD)" || return 2
     mb="$(git -C "$repo" merge-base "$head" "$base" 2>/dev/null)" || { say "no merge base of HEAD with $base"; return 2; }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016
+# Promise: T2 jobs sharing one VM stay isolated, never send secrets, and always release or restore the VM.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,7 +50,7 @@ world() {
     export W HIMMEL_VERIFY_HOME="$W/verify" HIMMEL_VM_AR_LOCK_DIR="$W"
     : >"$W/log"
 }
-inlib() { bash -c '. "$1"; . "$2"; snippet="$3"; shift 3; eval "$snippet"' _ "$T2" "$FAKE" "$@"; }
+inlib() { bash -c '. "$1"; . "$2"; snippet="$3"; shift 3; eval "$snippet"' _ "$T2" "$FAKE" "$@"; } # read-sink-ok: sources t2.sh and the suite-owned scratch fake
 logged() { grep -q "^$1" "$W/log"; }
 count() { grep -c "^$1" "$W/log"; }
 
@@ -99,7 +100,7 @@ check "a refused run touches nothing" test ! -s "$W/log"
 world
 inlib '
     t2_exec() { : >"$W/in-$$"; while [ ! -e "$W/go" ]; do sleep 0.1; done; echo exec >>"$W/log"; }
-    for i in 1 2 3 4; do bash -c '\''. "$1"; . "$2"; eval "$3"; t2_main --ticket TEST-1 --repo "$4" -- true'\'' _ "$2" "$3" "$(declare -f t2_exec)" "$1" >/dev/null 2>&1 & done
+    for i in 1 2 3 4; do bash -c '\''. "$1"; . "$2"; eval "$3"; t2_main --ticket TEST-1 --repo "$4" -- true'\'' _ "$2" "$3" "$(declare -f t2_exec)" "$1" >/dev/null 2>&1 & done # read-sink-ok: sources t2.sh and the suite-owned scratch fake
     n=0; while [ "$(ls "$W" | grep -c "^in-")" -lt 4 ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
     echo "inflight $(ls "$W" | grep -c "^in-")" >>"$W/log"; : >"$W/go"; wait' "$REPO" "$T2" "$FAKE"
 check "four jobs run at once on one VM" logged "inflight 4"
@@ -108,7 +109,7 @@ check "four jobs share one boot and one power off" test "$(count 'boot ') $(coun
 world
 inlib '
     SYSTEM=0; t2_join himmel-ar-1 || exit 1
-    bash -c '\''. "$1"; . "$2"; SYSTEM=1; t2_join himmel-ar-1'\'' _ "$1" "$2"
+    bash -c '\''. "$1"; . "$2"; SYSTEM=1; t2_join himmel-ar-1'\'' _ "$1" "$2" # read-sink-ok: sources t2.sh and the suite-owned scratch fake
     [ $? -eq 3 ]' "$T2" "$FAKE" >/dev/null 2>&1
 check "--system is refused while the VM is shared" test $? -eq 0
 world
@@ -158,6 +159,10 @@ inlib 't2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1
 check "a failed userdel restores the snapshot" logged "restore himmel-ar-1"
 
 world
+HELP="$(inlib 't2_main --help' 2>&1)"
+check "--help exits 0" test $? -eq 0
+check "--help prints usage" grep -q '^usage: t2.sh --ticket' <<<"$HELP"
+check "-h prints the same usage" test "$(inlib 't2_main -h' 2>&1)" = "$HELP"
 inlib 't2_main --ticket bad -- true' >/dev/null 2>&1
 check "a malformed ticket is a usage error" test $? -eq 2
 inlib 't2_main --ticket TEST-1' >/dev/null 2>&1
