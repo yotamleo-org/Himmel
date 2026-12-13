@@ -7,7 +7,7 @@
         "75": { "class": "retry", "meaning": "suite budget busy: every slot is taken (SUITE_LOCK_WAIT=<n> waits instead); retry later" }
       },
       "markers": {
-        "ERR quiet-run-usage:": { "rc": 2, "class": "refusal", "meaning": "invocation mistake, nothing ran; the line names the command to run when one can be built. An exit 2 without this line is the wrapped command's own" }
+        "ERR quiet-run-usage:": { "rc": 2, "class": "refusal", "meaning": "invocation mistake, nothing ran; the line names the command to run when one can be built. An exit 2 without this line is not this class: the wrapped command's own, or a wrapper refusal that keeps the plain 'ERR quiet-run:' line" }
       }
     },
     "scripts/check-ci.sh": {

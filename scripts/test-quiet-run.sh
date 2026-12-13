@@ -569,6 +569,17 @@ OUT=$(uq bash quiet-run.sh suite - bash scripts/test-granted.sh); RC=$?
 assert_usage "bad separator" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
 OUT=$(uq bash quiet-run.sh suite scripts/test-granted.sh); RC=$?
 assert_usage "two arguments, no '--'" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq env CDPATH=. bash quiet-run.sh suite bash scripts/test-granted.sh); RC=$?
+assert_usage "with CDPATH exported" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+for dropped in "bash -n scripts/test-granted.sh" "bash scripts/test-granted.sh --only-one"; do
+    read -r -a argv <<<"$dropped"
+    OUT=$(uq bash quiet-run.sh suite "${argv[@]}"); RC=$?
+    assert_rc "no '--', '$dropped': exit 2" 2 "$RC"
+    case "$OUT" in
+        *"; run:"*) echo "FAIL a command that drops arguments must not be suggested: $OUT"; FAILED=$((FAILED + 1)) ;;
+        *) echo "PASS no command is suggested when arguments would be dropped" ;;
+    esac
+done
 OUT=$(uq bash quiet-run.sh suite test-root.sh); RC=$?
 assert_usage "a suite outside the granted directories" "bash scripts/cr/impacted-suites.sh --run test-root.sh"
 OUT=$(uq bash quiet-run.sh suite test-absent.sh); RC=$?

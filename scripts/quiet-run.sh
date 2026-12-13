@@ -34,7 +34,7 @@ usage() {
 }
 
 untracked_suite_in_worktree() {
-    local path="$1" top="$2" dir real_top real_dir
+    local path="$1" top="$2" dir real_top real_dir CDPATH=''
     [ -f "$path" ] && [ ! -L "$path" ] || return 1
     case "$path" in */*) dir="${path%/*}"; [ -n "$dir" ] || dir=/ ;; *) dir=. ;; esac
     real_dir=$(cd "$dir" 2>/dev/null && pwd -P) || return 1
@@ -44,7 +44,7 @@ untracked_suite_in_worktree() {
 }
 
 suite_run_hint() {
-    local path="$1" top dir rel
+    local path="$1" top dir rel CDPATH=''
     case "$path" in ..|../*|*/..|*/../*) return 1 ;; esac
     case "${path##*/}" in test-*.sh) : ;; *) return 1 ;; esac
     top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
@@ -78,12 +78,14 @@ run_one_hint() {
 
 LABEL="$1"; shift
 if [ "${1:-}" != "--" ]; then
-    if [ "$LABEL" = "suite" ]; then
-        for arg in "$@"; do
-            if QR_HINT=$(suite_run_hint "$arg"); then
-                usage "missing or misplaced '--' after the label" "$QR_HINT"
-            fi
+    if [ "$LABEL" = "suite" ] && [ $# -gt 0 ]; then
+        QR_DROPPABLE=1
+        for arg in "${@:1:$#-1}"; do
+            case "$arg" in bash|-|---) ;; *) QR_DROPPABLE=0 ;; esac
         done
+        if [ "$QR_DROPPABLE" -eq 1 ] && QR_HINT=$(suite_run_hint "${!#}"); then
+            usage "missing or misplaced '--' after the label" "$QR_HINT"
+        fi
     fi
     usage "expected '--' between the label and the command"
 fi
