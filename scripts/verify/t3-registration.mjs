@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+/*
+# standalone-cli: chief — independent registration proof, run on the station before a GO
+*/
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
