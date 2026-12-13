@@ -203,7 +203,7 @@ recorded_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 if [ "$lock_verified" -eq 1 ]; then lock_unverified_json=false; else lock_unverified_json=true; fi
 
-pf_file="$(mktemp "$out_dir/.pins.XXXXXX")" || exit 0
+pf_file="$(mktemp "$out_dir/.pins.XXXXXX" 2>/dev/null)" || exit 0 # swallow-ok: a failed mktemp exits before publish
 printf '%s\n' "$pins_fresh" > "$pf_file" 2>/dev/null || exit 0
 
 if [ "$existing_shape" = "v2" ]; then
@@ -224,7 +224,7 @@ if [ "$existing_shape" = "v2" ]; then
     pins_anchor="$(pins_at "$chosen_anchor")"
     jq -e . >/dev/null 2>&1 <<<"$pins_anchor" || pins_anchor='{}'
 
-    pa_file="$(mktemp "$out_dir/.pins.XXXXXX")" || exit 0
+    pa_file="$(mktemp "$out_dir/.pins.XXXXXX" 2>/dev/null)" || exit 0 # swallow-ok: a failed mktemp exits before publish
     printf '%s\n' "$pins_anchor" > "$pa_file" 2>/dev/null || exit 0
 
     record="$(printf '%s' "$existing_json" | jq -c \
@@ -234,7 +234,9 @@ if [ "$existing_shape" = "v2" ]; then
         --slurpfile pf "$pf_file" \
         --slurpfile pa "$pa_file" \
         --argjson lu "$lock_unverified_json" \
-        '.session_id = $sid
+        'if ($pf | length) != 1 or ($pf[0] | type) != "object" or ($pa | length) != 1 or ($pa[0] | type) != "object"
+         then error("invalid pin map") else . end
+         | .session_id = $sid
          | .recorded_at = $ts
          | .anchor = $anchor
          | .pins = ((.pins // {}) as $old
@@ -251,26 +253,28 @@ else
             --arg git_dir "$git_dir" \
             --slurpfile pins "$pf_file" \
             --argjson lu "$lock_unverified_json" \
-            '{session_id: $sid, recorded_at: $ts, anchor_ref: $anchor_ref, anchor: $anchor, git_dir: $git_dir, pins: $pins[0]}
-             + (if $lu then {lock_unverified: true} else {} end)')"
+            'if ($pins | length) != 1 or ($pins[0] | type) != "object" then error("invalid pin map") else . end
+             | {session_id: $sid, recorded_at: $ts, anchor_ref: $anchor_ref, anchor: $anchor, git_dir: $git_dir, pins: $pins[0]}
+                + (if $lu then {lock_unverified: true} else {} end)')"
     else
         record="$(jq -nc \
             --arg sid "$session_id" \
             --arg ts "$recorded_at" \
             --slurpfile pins "$pf_file" \
             --argjson lu "$lock_unverified_json" \
-            '{session_id: $sid, recorded_at: $ts, pins: $pins[0]}
-             + (if $lu then {lock_unverified: true} else {} end)')"
+            'if ($pins | length) != 1 or ($pins[0] | type) != "object" then error("invalid pin map") else . end
+             | {session_id: $sid, recorded_at: $ts, pins: $pins[0]}
+                + (if $lu then {lock_unverified: true} else {} end)')"
     fi
 fi
 
-printf '%s' "$record" | jq -e . >/dev/null 2>&1 || exit 0
+printf '%s' "$record" | jq -e 'type == "object" and (.pins | type) == "object"' >/dev/null 2>&1 || exit 0
 
 tmp="$(mktemp "$out_dir/.hook-integrity.XXXXXX" 2>/dev/null)" || exit 0
 
 printf '%s\n' "$record" > "$tmp" 2>/dev/null || exit 0
 
-jq -e . "$tmp" >/dev/null 2>&1 || exit 0
+jq -e 'type == "object" and (.pins | type) == "object"' "$tmp" >/dev/null 2>&1 || exit 0
 
 if [ -e "$dest" ]; then
     chmod 600 "$dest" 2>/dev/null || true
@@ -279,5 +283,5 @@ fi
 mv -f "$tmp" "$dest" 2>/dev/null || exit 0
 chmod 400 "$dest" 2>/dev/null || true
 
-jq -e . "$dest" >/dev/null 2>&1 || exit 0
+jq -e 'type == "object" and (.pins | type) == "object"' "$dest" >/dev/null 2>&1 || exit 0
 exit 0
