@@ -114,12 +114,17 @@ bash_in() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1"; }
 probe block-git-stash.sh "$(bash_in 'git stash')" -u GIT_STASH_OK
 probe block-destructive-commands.sh "$(bash_in 'rm -rf /')"
 probe block-read-secrets.sh "$(bash_in 'cat ~/.ssh/id_rsa')"
-probe block-rogue-claude-schedule.sh "$(bash_in 'schtasks /create /tn X /tr claude.exe /sc ONCE')"
+# shellcheck source=../lib/prim.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prim.sh"
+wgdir="$(tmpdir)" || wgdir=""
+[ -z "$wgdir" ] || printf '%s' '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"worker_wakeup":true}}}' > "$wgdir/config.json"
+probe block-rogue-claude-schedule.sh "$(bash_in 'schtasks /create /tn X /tr claude.exe /sc ONCE')" HIMMEL_CONFIG_DIR="$wgdir"
 probe block-bare-qmd-query.sh "$(bash_in 'qmd '"query"' foo')" -u QMD_UNBOUNDED_OK
 probe block-edit-live-settings.sh "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${HOME:-/root}/.claude/settings.json\",\"content\":\"{}\"}}"
 probe block-worker-askuserquestion.sh '{"tool_name":"AskUserQuestion","tool_input":{}}' HIMMEL_CONSOLE_LEG=1
-probe guard-worker-wakeup.sh '{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":60}}' HIMMEL_CONSOLE_LEG=1
+probe guard-worker-wakeup.sh '{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":60}}' HIMMEL_CONSOLE_LEG=1 HIMMEL_CONFIG_DIR="$wgdir"
 probe redirect-webfetch-walled-hosts.sh '{"tool_name":"WebFetch","tool_input":{"url":"https://x.com/a/status/1"}}' WEBFETCH_WALLED_LOG=/dev/null
+[ -z "$wgdir" ] || rm -rf "$wgdir"
 
 section gates
 if have pre-commit; then row pre-commit "$(pre-commit --version 2>&1 | first_line)"; else row pre-commit "<absent>"; fi
