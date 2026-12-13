@@ -2445,9 +2445,15 @@ if ! { jq '.recorded_at = "2000-01-01T00:00:00Z"' "$FX_OUT/sv.json" > "$T/bigmap
   bad "bigmap forced refresh failure: setup failed"
 fi
 mkdir -p "$T/bigmap.bin"
-cp "$STUBS/mktemp.fail" "$T/bigmap.bin/mktemp"
+printf '#!/bin/sh\n: > "%s"\nexit 1\n' "$T/bigmap.mktemp-called" > "$T/bigmap.bin/mktemp"
+chmod +x "$T/bigmap.bin/mktemp"
 printf '{"session_id":"sv"}' | PATH="$T/bigmap.bin:$PATH" CLAUDE_PROJECT_DIR="$FX_PROJ" \
   HIMMEL_HOOK_INTEGRITY_DIR="$FX_OUT" bash "$RECORDER" >/dev/null 2>&1
+if [ -e "$T/bigmap.mktemp-called" ]; then
+  ok "bigmap forced refresh failure: the recorder reached the failing mktemp"
+else
+  bad "bigmap forced refresh failure: the failure was never injected"
+fi
 if cmp -s "$T/bigmap.before-failure" "$FX_OUT/sv.json"; then
   ok "bigmap forced refresh failure: the old record is kept byte for byte"
 else
