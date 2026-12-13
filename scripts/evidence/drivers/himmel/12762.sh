@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: the suite runner gives three slow suites a per-attempt Linux cap of at least 900 seconds.
-# not-shown: the Darwin doubling of each cap, and how long the three suites take on a hosted runner
+# evidence: the suite runner gives four slow suites a per-attempt Linux cap of at least 900 seconds.
+# not-shown: the Darwin doubling of each cap, and how long the four suites take on a hosted runner
 set -u
 
 runner=scripts/ci/run-shell-tests.sh
@@ -14,7 +14,7 @@ export SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT=''
 
 bad=""
 for s in scripts/handover/chief-kit/test-gen-briefs.sh scripts/evidence/test-gate.sh \
-    scripts/handover/test-merge-on-green-b.sh; do
+    scripts/handover/test-merge-on-green-b.sh scripts/api-lane/test-claude-api.sh; do
     cap="$(_suite_timeout_for "$s")"
     echo "$s -> ${cap}s"
     [ "$cap" -ge 900 ] 2>/dev/null || bad="$bad ${s##*/}=${cap}s"

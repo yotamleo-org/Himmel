@@ -352,6 +352,8 @@ _suite_timeout_for() {
       printf '900' ;;
     scripts/handover/test-merge-on-green-b.sh|*/scripts/handover/test-merge-on-green-b.sh)
       printf '900' ;;
+    scripts/api-lane/test-claude-api.sh|*/scripts/api-lane/test-claude-api.sh)
+      printf '900' ;;
     *)
       printf '%s' "$SUITE_TIMEOUT" ;;
   esac

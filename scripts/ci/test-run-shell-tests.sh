@@ -1061,7 +1061,7 @@ else
   check_os_timeout_2267 Darwin "scripts/test-adopt.sh" "2400"
   check_os_timeout_2267 Darwin "scripts/ci/test-not-in-any-arm-2895.sh" "1200"
   for p2267 in scripts/handover/chief-kit/test-gen-briefs.sh scripts/evidence/test-gate.sh \
-               scripts/handover/test-merge-on-green-b.sh; do
+               scripts/handover/test-merge-on-green-b.sh scripts/api-lane/test-claude-api.sh; do
     check_os_timeout_2267 Linux "$p2267" "900"
     check_os_timeout_2267 Linux "/repo/$p2267" "900"
     check_os_timeout_2267 Darwin "$p2267" "1800"
