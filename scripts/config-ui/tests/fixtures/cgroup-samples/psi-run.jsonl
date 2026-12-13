@@ -1,0 +1,5 @@
+{"ts":"2026-12-13T10:00:00Z","boot_id":"boot-a","psi":{"memory":{"some":2,"full":2}},"groups":{}}
+{"ts":"2026-12-13T10:01:00Z","boot_id":"boot-a","psi":{"memory":{"some":12,"full":12}},"groups":{}}
+{"ts":"2026-12-13T10:02:00Z","boot_id":"boot-a","psi":{"memory":{"some":15,"full":15}},"groups":{}}
+{"ts":"2026-12-13T10:03:00Z","boot_id":"boot-a","psi":{"memory":{"some":11,"full":11}},"groups":{}}
+{"ts":"2026-12-13T10:04:00Z","boot_id":"boot-a","psi":{"memory":{"some":13,"full":13}},"groups":{}}

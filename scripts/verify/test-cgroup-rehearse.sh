@@ -50,9 +50,13 @@ value() {
     if [ "${FAKE_STICKY:-0}" = 1 ] && [ -f "$FAKE/last/$scope.$unit.$p" ]; then norm "$(cat "$FAKE/last/$scope.$unit.$p")"; return; fi
     v="$(dropin_value "$unit" "$p")"
     if [ -n "$v" ]; then echo "$v"; return; fi
+    case "$p" in Memory*) [ -f "$UD/$unit" ] && v="$(sed -n "s/^$p=//p" "$UD/$unit")" ;; esac
+    if [ -n "$v" ]; then norm "$v"; return; fi
     case "$p" in
         MemoryLow) echo 0 ;;
         MemoryHigh | MemoryMax | MemorySwapMax) echo infinity ;;
+        MemoryCurrent | MemorySwapCurrent) echo 0 ;;
+        FragmentPath) echo "$UD/$unit" ;;
         MainPID) echo 4242 ;;
         NRestarts) echo 0 ;;
         OOMPolicy) echo "${FAKE_CRONIE_OOMPOLICY:-stop}" ;;
@@ -118,6 +122,7 @@ case "$cmd" in
         exit 1
         ;;
     is-system-running) echo running ;;
+    enable) mkdir -p "$HOME/.himmel" && echo '{"ts":"2026-01-01T00:00:00Z"}' | tee -a "$FAKE/history.expected" >>"$HOME/.himmel/cgroup-samples.jsonl" ;;
     *) ;;
 esac
 exit 0
@@ -173,12 +178,15 @@ vm_boot() { ev boot; }
 be_acquire() { ev acquire; BE="$1"; VM="${STUB_VM:-himmel-ar-1}"; return "${STUB_ACQUIRE_RC:-0}"; }
 be_release() { ev release; LEASED=0; }
 lease() { ev "lease $*"; }
+extract_tree() { printf 'extract-tree %s %s\n' "$1" "$2" >>"$TEST_VEXEC_LOG"; mktemp -d "$TMPDIR/tree.XXXXXX"; }
+guest_tree_set() { GUEST_TREE="$REPO_ROOT"; }
+stage_tree_run() { printf 'stage-tree %s\n' "$1" >>"$TEST_VEXEC_LOG"; }
 vexec() {
     printf '%s\n' "$1" >>"$TEST_VEXEC_LOG"
     [ "${STUB_VEXEC_FAIL:-0}" != 1 ] || return 255
     local cmd
     cmd="$(printf '%s' "$1" | sed -e "s#/etc/#$FAKE/etc/#g" -e "s#/var/lib/himmel-rehearsal#$FAKE/var/lib/himmel-rehearsal#g")"
-    FAKE="$FAKE" HOME="$FAKE/home" PATH="$FAKEBIN:$PATH" bash -c "$cmd"
+    env -u XDG_CONFIG_HOME FAKE="$FAKE" HOME="$FAKE/home" PATH="$FAKEBIN:$PATH" bash -c "$cmd"
 }
 EOF
 
@@ -221,6 +229,13 @@ events_are() { [ "$(grep -v -e '^lease' -e '^load$' -e '^poweroff$' -e '^boot$' 
 has_record() { [ -s "$RECORD_DIR/stage-$1.json" ]; }
 no_record() { ! has_record "$1"; }
 out_has() { grep -q -- "$1" <<<"$OUT"; }
+log_line() { grep -n -m1 -F -- "$1" "$VEXECLOG" | cut -d: -f1; }
+staged_before_use() {
+    local staged used
+    staged="$(log_line "stage-tree $TMP/scratch/tree.")"
+    used="$(log_line "$REPO_ROOT/scripts/")"
+    [ -n "$staged" ] && [ -n "$used" ] && [ "$staged" -lt "$used" ]
+}
 
 run_harness --stage 1a
 check "a clean stage exits 0 and writes a record" test "$RC" -eq 0
@@ -233,6 +248,12 @@ check "the guest marker is written on the clone" grep -q 'var/lib/himmel-rehears
 check "the rollback compare is a real check --rollback run" grep -q 'cgroup check --stage 1a --step OP-1 --rollback' "$TMP/node-calls.log"
 check "the forward pass check runs too" grep -q 'cgroup check --stage 1a --step OP-2' "$TMP/node-calls.log"
 check "a second forward run and rollback follow the first" test "$(grep -c 'cgroup check --stage 1a --step OP-1 --rollback' "$TMP/node-calls.log")" -eq 2
+check "stage 1a runs precheck before it arms enforce" grep -q 'cgroup precheck --stage 1a --profile vm himmel-batch.slice && .*cgroup-units.sh arm --enforce' "$VEXECLOG"
+check "stage 1a rolls the sampler back" grep -q 'disable --now himmel-cgroup-sampler.service' "$VEXECLOG"
+check "the sampler rollback leaves the history byte for byte" cmp "$FAKE/history.expected" "$FAKE/home/.himmel/cgroup-samples.jsonl"
+check "the checkout is extracted at HEAD" grep -qxF "extract-tree $REPO_ROOT HEAD" "$VEXECLOG"
+check "the extracted checkout is staged before a guest command uses it" staged_before_use
+check "and no unit file or observe or off file" test -z "$(find "$FAKE/home/.config/systemd/user" "$FAKE/home/.himmel/state" \( -name 'himmel*' -o -name 'cgroup-run.*' \) 2>/dev/null)"
 
 FAKE_LEAK_EXTRA=1 run_harness --stage 1a
 check "a rollback that leaves a drop-in exits 1" test "$RC" -eq 1
