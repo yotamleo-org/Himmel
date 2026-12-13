@@ -10,8 +10,8 @@ cd "$d" || exit 1
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q -b main
 git config user.name test
-project=HIMMEL
-key=$project-42
+export JIRA_PROJECT_KEY=HIMMEL
+key=$JIRA_PROJECT_KEY-42
 git config user.email test@example.org
 echo base >README.md
 git add .
