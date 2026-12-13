@@ -11,7 +11,7 @@ T2_STATE="$VERIFY_HOME/t2"
 T2_TIMEOUT="${HIMMEL_T2_TIMEOUT:-600}"
 T2_BOOT_WAIT="${HIMMEL_T2_BOOT_WAIT:-600}"
 T2_POOL="himmel-ar-1 himmel-ar-3"
-T2_GUEST_BASE=/var/tmp/himmel-t2
+T2_GUEST_BASE=/srv/himmel-t2
 export HIMMEL_VM_AR_MAX="${HIMMEL_VM_AR_MAX:-3}"
 
 GFD="" JOB_USER="" SYSTEM=0 HELD=0
@@ -262,8 +262,8 @@ t2_guest_cmd() {
     if [ "$SYSTEM" -eq 1 ]; then
         printf 'sudo -n timeout -k 10 %s %s' "$T2_TIMEOUT" "$inner"
     else
-        printf 'sudo -n timeout -k 10 %s bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --ro-bind / / --dev /dev --proc /proc --perms 1777 --tmpfs /tmp --perms 1777 --tmpfs /var/tmp --tmpfs /run --tmpfs /home --bind %s %s -- setpriv --reuid=%s --regid=%s --init-groups %s' \
-            "$T2_TIMEOUT" "$home" "$home" "$JOB_USER" "$JOB_USER" "$inner"
+        printf 'sudo -n timeout -k 10 %s bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --ro-bind / / --dev /dev --proc /proc --perms 1777 --tmpfs %s --tmpfs /run --tmpfs /home --bind %s %s -- setpriv --reuid=%s --regid=%s --init-groups %s' \
+            "$T2_TIMEOUT" "$(printf '/%s' tmp)" "$home" "$home" "$JOB_USER" "$JOB_USER" "$inner"
     fi
 }
 

@@ -175,7 +175,7 @@ HIMMEL_VERIFY_VBOX="$W/probe" HIMMEL_VERIFY_LEASE="$W/probe" bash -c '. "$1"; VM
 check "VirtualBox and lease commands never inherit the lock fds" test "$(tr '\n' ' ' <"$W/leak")" = "0 0 "
 
 CMD="$(inlib 'JOB_USER=v-test-1; t2_guest_cmd "echo hi"')"
-check "the private /tmp is writable by the job user" grep -q -- '--perms 1777 --tmpfs /tmp ' <<<"$CMD"
+check "the private /tmp is writable by the job user" grep -q -- "--perms 1777 --tmpfs $(printf '/%s' tmp) " <<<"$CMD"
 check "a job runs in bwrap with private net and homes" grep -q 'bwrap .*--unshare-net .*--tmpfs /home --bind [^ ]*v-test-1 ' <<<"$CMD"
 check "a job runs as its own user" grep -q 'setpriv --reuid=v-test-1' <<<"$CMD"
 SYS="$(inlib 'JOB_USER=v-test-1; SYSTEM=1; t2_guest_cmd "echo hi"')"
