@@ -13,7 +13,7 @@ export type Group = Partial<GroupDetail> & { class?: Class };
 export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
 export type Event = { ts: string; cause: string; unit: string; class?: string };
 export type Abort = { unit: string; class: string; reason: string };
-export type Options = { env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string };
+export type Options = { env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null };
 
 const SOURCE = "sampler";
 const INTERVAL_MS = 60_000;
@@ -107,7 +107,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
 
 const watched = (unit: string, cls: string | undefined) => cls === "chief" || CHROME_UNIT.test(unit) || /^plasma-kwin_/.test(unit) || unit === "himmel-ui.service";
 
-export function abortSignals(history: Row[], cur: Row, events: Event[], recent: Event[], journal: (unit: string, since: string) => string = () => ""): Abort[] {
+export function abortSignals(history: Row[], cur: Row, events: Event[], recent: Event[], journal: (unit: string, since: string) => string | null = () => ""): Abort[] {
   const prev = history[history.length - 1];
   const out = new Map<string, Abort>();
   const add = (a: Abort) => {
@@ -118,7 +118,9 @@ export function abortSignals(history: Row[], cur: Row, events: Event[], recent: 
   }
   for (const [unit, g] of prev && prev.boot_id === cur.boot_id ? Object.entries(prev.groups) : []) {
     if (!watched(unit, g.class) || cur.groups[unit]?.cgroup_id === g.cgroup_id) continue;
-    if (journal(unit, prev.ts).includes("killed by the OOM killer")) add({ unit, class: g.class ?? "unknown", reason: `oom_kill on ${unit}` });
+    const log = journal(unit, prev.ts);
+    if (log === null) add({ unit, class: g.class ?? "unknown", reason: `${unit} is gone and its journal cannot be read` });
+    else if (log.includes("killed by the OOM killer")) add({ unit, class: g.class ?? "unknown", reason: `oom_kill on ${unit}` });
   }
   const since = (prev ? Date.parse(prev.ts) : Date.parse(cur.ts) - INTERVAL_MS) - 1000;
   for (const e of events) {
@@ -150,35 +152,40 @@ function append(path: string, row: unknown) {
   appendFileSync(path, `${JSON.stringify(row)}\n`);
 }
 
+const rowsOf = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean);
+const joined = (rows: string[]) => rows.map((l) => `${l}\n`).join("");
+
 export function prune(env: Env, now: number, settle: () => void = () => Bun.sleepSync(1000)) {
   for (const [path, days] of [[samplesFile(env), KEEP_DAYS.samples], [eventsFile(env), KEEP_DAYS.events]] as const) {
+    if (!existsSync(path)) continue;
     const old = `${path}.old`;
+    const expired = (l: string) => {
+      try { return Date.parse(JSON.parse(l).ts) < now - days * 86_400_000; } catch { return false; }
+    };
+    const carry = () => {
+      const have = new Set(rowsOf(path));
+      appendFileSync(path, joined(rowsOf(old).filter((l) => !have.has(l) && !expired(l))));
+    };
     if (existsSync(old)) {
-      appendFileSync(path, readFileSync(old));
+      carry();
       unlinkSync(old);
     }
-    if (!existsSync(path)) continue;
-    const snapshot = readFileSync(path);
-    const all = snapshot.toString("utf8").split("\n").filter(Boolean);
-    const kept = all.filter((l) => {
-      try { return !(Date.parse(JSON.parse(l).ts) < now - days * 86_400_000); } catch { return true; }
-    });
+    const all = rowsOf(path);
+    const kept = all.filter((l) => !expired(l));
     if (kept.length === all.length) continue;
-    const text = kept.map((l) => `${l}\n`).join("");
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, text);
-    renameSync(path, old);
-    try { linkSync(tmp, path); } catch { appendFileSync(path, text); }
-    unlinkSync(tmp);
+    writeFileSync(tmp, joined(kept));
+    linkSync(path, old);
+    renameSync(tmp, path);
     settle();
-    appendFileSync(path, readFileSync(old).subarray(snapshot.length));
-    unlinkSync(old);
+    carry();
   }
 }
 
-function readJournal(unit: string, since: string): string {
+function readJournal(unit: string, since: string): string | null {
   const from = `@${Math.floor(Date.parse(since) / 1000)}`;
-  return spawnSync("journalctl", ["--user", `--unit=${unit}`, `--since=${from}`, "--output=cat", "--no-pager"], { encoding: "utf8", timeout: 5000 }).stdout ?? "";
+  const r = spawnSync("journalctl", ["--user", `--unit=${unit}`, `--since=${from}`, "--output=cat", "--no-pager"], { encoding: "utf8", timeout: 5000 });
+  return r.status === 0 ? r.stdout : null;
 }
 
 export function tick(o: Options): Row {

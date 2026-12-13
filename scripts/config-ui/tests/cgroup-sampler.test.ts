@@ -179,14 +179,27 @@ test("prune drops samples older than 14 days and events older than 90 days", () 
   expect(lines(h.events).length).toBe(1);
 });
 
-test("a row appended by a writer that held the old file survives a prune", () => {
+test("a writer that held the old file loses no row, even a round late, and a crash doubles none", () => {
   const h = home();
   mkdirSync(join(h.dir, ".himmel"), { recursive: true });
   const row = (ts: string) => `${JSON.stringify({ ts })}\n`;
-  writeFileSync(h.events, row("2026-01-01T00:00:00Z") + row("2026-12-12T00:00:00Z"));
-  prune(h.env, Date.parse("2026-12-13T00:00:00Z"), () => appendFileSync(`${h.events}.old`, row("2026-12-12T23:59:59Z")));
-  expect(lines(h.events).map((r) => r.ts)).toEqual(["2026-12-12T00:00:00Z", "2026-12-12T23:59:59Z"]);
+  const now = Date.parse("2026-12-13T00:00:00Z");
+  const stamps = () => lines(h.events).map((r) => r.ts.slice(17, 19));
+  writeFileSync(h.events, row("2026-01-01T00:00:00Z") + row("2026-12-12T00:00:01Z"));
+  prune(h.env, now, () => appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:02Z")));
+  expect(stamps()).toEqual(["01", "02"]);
+  appendFileSync(`${h.events}.old`, row("2026-12-12T00:00:03Z"));
+  prune(h.env, now, () => {});
+  expect(stamps()).toEqual(["01", "02", "03"]);
   expect(existsSync(`${h.events}.old`)).toBe(false);
+  writeFileSync(`${h.events}.old`, readFileSync(h.events));
+  prune(h.env, now, () => {});
+  expect(stamps()).toEqual(["01", "02", "03"]);
+});
+
+test("a vanished watched unit whose journal cannot be read still aborts", () => {
+  const out = abortSignals([mk("himmel-ui.service", "unknown", 0, T0)], mk(W, "worker", 0, T1), [], [], () => null);
+  expect(out.map((a) => a.reason)).toEqual(["himmel-ui.service is gone and its journal cannot be read"]);
 });
 
 test("a watched unit that systemd killed and removed or restarted aborts from the journal", () => {
