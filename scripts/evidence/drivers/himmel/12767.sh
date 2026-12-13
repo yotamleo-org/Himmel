@@ -12,10 +12,12 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12767.XXXXXX")" || fail "no scratch directory" # 
 holder=""
 trap 'if [ -n "$holder" ]; then kill "$holder" 2>/dev/null; fi; rm -rf "$w"' EXIT
 
+plain_cmd="$(printf 'bash %q' "$w/plain.sh")"
+ranked_cmd="$(printf 'bash %q' "$w/ranked.sh")"
 printf '. %q\nsuite_sem_acquire suite %q || exit $?\necho "   acquired"\nsuite_sem_release\n' \
-    "$lib" "bash $w/plain.sh" >"$w/plain.sh"
+    "$lib" "$plain_cmd" >"$w/plain.sh"
 printf '. %q\nsuite_sem_acquire_ranked fast-local %q 5 || exit $?\nsuite_sem_release\n' \
-    "$lib" "bash $w/ranked.sh" >"$w/ranked.sh"
+    "$lib" "$ranked_cmd" >"$w/ranked.sh"
 
 unset HIMMEL_SUITE_SLOT_HELD SUITE_LOCK_WAIT
 export HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem"
@@ -38,7 +40,8 @@ for who in plain ranked; do
     [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$out")" = 1 ] || bad="$bad $who-not-one-hint"
     grep -q 'e\.g\. 1800' <<<"$out" && bad="$bad $who-1800"
     line="$(sed -n 's/^  \(SUITE_LOCK_WAIT=60 .*\)$/\1/p' <<<"$out")"
-    [ "$line" = "SUITE_LOCK_WAIT=60 bash $w/$who.sh" ] || bad="$bad $who-no-60s-command"
+    want="$plain_cmd"; [ "$who" = ranked ] && want="$ranked_cmd"
+    [ "$line" = "SUITE_LOCK_WAIT=60 $want" ] || bad="$bad $who-no-60s-command"
     [ "$who" = plain ] && hint="$line"
 done
 left="$(find "$w/sem" -name 't.*' 2>/dev/null | wc -l | tr -d ' ')"

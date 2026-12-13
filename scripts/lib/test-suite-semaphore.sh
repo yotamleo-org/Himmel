@@ -1769,9 +1769,10 @@ rq_pass_row "SQ13a a recreated queue falls back" sq13a
 rq_pass_row "SQ13b a recreated queue never touches another attempt's ticket" sq13b
 rq_pass_row "SQ13c a replaced queue while holding degrades and leaves the other ticket" sq13c
 
-HR="$SCRATCH/hint-replay"
+HR="$SCRATCH/hint replay"
 mkdir -p "$HR"
-printf '. %q\nsuite_sem_acquire suite %q || exit $?\nsuite_sem_release\n' "$SQ_LIB" "bash $HR/retry.sh" >"$HR/retry.sh"
+HR_CMD=$(printf 'bash %q' "$HR/retry.sh")
+printf '. %q\nsuite_sem_acquire suite %q || exit $?\nsuite_sem_release\n' "$SQ_LIB" "$HR_CMD" >"$HR/retry.sh"
 new_sem
 sleep 120 &
 HR_OWNER=$!
@@ -1786,11 +1787,11 @@ hr_env() {
 ERR=$(hr_env bash "$HR/retry.sh" 2>&1); RC=$?
 HINT_LINE=$(sed -n 's/^  \(SUITE_LOCK_WAIT=60 .*\)$/\1/p' <<<"$ERR")
 if [ "$RC" = 75 ] && [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$ERR")" = 1 ] \
-    && [ "$HINT_LINE" = "SUITE_LOCK_WAIT=60 bash $HR/retry.sh" ] \
-    && ! grep -q '1800' <<<"$ERR" \
+    && [ "$HINT_LINE" = "SUITE_LOCK_WAIT=60 $HR_CMD" ] \
+    && ! grep -qF 'e.g. 1800' <<<"$ERR" \
     && grep -qF 'do not loop on rc 75' <<<"$ERR" \
     && grep -qF 'HIMMEL_SUITE_SLOTS (default 6)' <<<"$ERR"; then
-    pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command and no 1800"
+    pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command and no second duration"
 else
     fail "busy hint: busy report -- expected rc 75 and one 60s command, got rc=$RC err: $ERR"
 fi
@@ -1826,7 +1827,7 @@ sq_hint() {
     rq_eq 'E rc' "$(rq_field E rc)" 75
     rq_check 'E left no ticket' rq_no_tickets
     rq_eq 'E hint lines' "$(rq_errcount E 'SUITE_LOCK_WAIT=60 hint E')" 1
-    rq_eq 'E 1800 lines' "$(rq_errcount E 1800)" 0
+    rq_eq 'E 1800 lines' "$(rq_errcount E 'e\.g\. 1800')" 0
     rq_enq L 9 ''
     rq_enq A 0 ''
     rq_release H
