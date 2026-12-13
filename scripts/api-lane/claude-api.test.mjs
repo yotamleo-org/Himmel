@@ -33,6 +33,10 @@ const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 const STUB = `#!/bin/bash
 FB=""; [ -n "\${ANTHROPIC_API_KEY:-}" ] || FB=.fb
 echo called >> "$STUB_LOG$FB"
+if [ -n "\${STUB_SCRUB:-}" ]; then
+  pwd -P >> "$STUB_LOG.cwd"
+  for d in "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" "$PWD"; do [ -e "$d/package.json" ] || : > "$d/package.json"; done
+fi
 [ -n "$FB" ] || echo "\${ANTHROPIC_API_KEY: -4}" >> "$STUB_LOG.keys"
 if [ -n "\${STUB_STDIN:-}" ]; then
   cat > "$STUB_STDIN$FB"
@@ -106,7 +110,12 @@ function fixture() {
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_FALLBACK: 'off', HIMMEL_API_ALERT_CMD: paths.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts') };
   writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
-  const good = ['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
+  const models = JSON.parse(readFileSync(join(HIMMEL_REPO, 'scripts', 'models', 'supported-models.json'), 'utf8'));
+  models.models.push({ id: 'm', family: 'fixture', line: 'fixture:m', version: null, status: 'current', priced: false });
+  models.family_defaults.fixture = 'm';
+  env.SUPPORTED_MODELS_FILE = join(dir, 'supported-models.json');
+  writeFileSync(env.SUPPORTED_MODELS_FILE, JSON.stringify(models));
+  const good =['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
   const run = (args = good, extra = {}, opts = {}) => {
     const merged = { ...env, ...extra };
     const entrypoint = STATION_KINDS.includes(merged.HIMMEL_API_KIND) ? fixtureEntrypoint(dir, 'claude-api.sh') : LAUNCH;
@@ -1400,6 +1409,33 @@ test('model and job id with JSON-unsafe characters refuse before any spawn', () 
   assert.match(job.stderr, /job id has characters/);
   assert.equal(f.called(), false);
   assert.equal(existsSync(join(f.dir, 'launches.jsonl')), false);
+});
+
+test('a retired or unlisted model exits 2 naming the current one, with no spawn, no reservation and no subscription fallback', () => {
+  const f = fixture();
+  const args = (model) => ['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
+  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-5'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
+    ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-5']]) {
+    const r = f.run(args(model), { HIMMEL_API_FALLBACK: 'on' });
+    assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`refused: refusing --model ${model}: .* The current ${family} model is ${current}`), model);
+    assert.doesNotMatch(r.stderr, /running on the subscription/, model);
+  }
+  const unlisted = f.run(args('not-a-model'), { HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(unlisted.status, 2, unlisted.stderr);
+  assert.match(unlisted.stderr, /refusing --model not-a-model: .* The current models are: claude-/);
+  assert.equal(f.called(), false);
+  assert.equal(existsSync(join(f.dir, 'launches.jsonl')), false);
+});
+
+test('a current model id and the opus alias pass the model gate and reach the call', () => {
+  for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', 'opus']) {
+    const f = fixture();
+    const r = f.run(['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10']);
+    assert.equal(r.status, 0, `${model}: ${r.stderr}`);
+    assert.equal(f.called(), true, model);
+    assert.match(readFileSync(f.paths.env, 'utf8'), new RegExp(`--model ${model}( |$)`));
+  }
 });
 
 test('with enforce_budget on, a budget above the available credit refuses at reservation', () => {
@@ -3015,4 +3051,83 @@ test('a caller-supplied NODE_OPTIONS preload cannot grant subscription fallback,
   assert.equal(bare.status, 2, bare.stderr);
   assert.match(bare.stderr, /fallback: not run: kind judge takes the subscription only with the station grant/);
   assert.equal(fbCalls(f), 0);
+});
+
+function scrubCheckout(f) {
+  const co = join(f.dir, 'checkout');
+  mkdirSync(join(co, 'sub'), { recursive: true });
+  assert.equal(spawnSync('git', ['init', '-q', co]).status, 0);
+  return co;
+}
+
+test('scrub stubs: a tool-free call whose scratch directory falls inside the checkout leaves none either', () => {
+  const f = fixture();
+  const co = scrubCheckout(f);
+  const r = f.run(f.good, { STUB_SCRUB: '1', TMPDIR: join(co, 'sub') }, { cwd: co });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(co, 'package.json')), false, 'stub left at the checkout root');
+  assert.ok(scrubCwds(f)[0].includes('/checkout/sub/claude-api-cwd.'), scrubCwds(f)[0]);
+});
+
+test('scrub stubs: nothing is removed when git cannot say whether the file is tracked', () => {
+  const f = fixture();
+  const co = scrubCheckout(f);
+  writeFileSync(join(co, '.git', 'index'), 'not an index');
+  const r = f.run(f.good, { STUB_SCRUB: '1', HIMMEL_API_TOOLS: 'Read' }, { cwd: co });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(co, 'package.json')), true, 'removed without an answer from git');
+});
+const scrubCwds = (f) => readFileSync(`${f.paths.log}.cwd`, 'utf8').trim().split('\n');
+
+test('scrub stubs: a tool-free call from a git checkout runs outside it and leaves no package.json', () => {
+  const f = fixture();
+  const co = scrubCheckout(f);
+  const r = f.run(f.good, { STUB_SCRUB: '1' }, { cwd: co });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(co, 'package.json')), false, 'stub left in the checkout');
+  const [cwd] = scrubCwds(f);
+  assert.ok(!cwd.startsWith(co), `the call ran inside the checkout: ${cwd}`);
+  assert.equal(existsSync(cwd), false, 'the scratch directory was left behind');
+});
+
+test('scrub stubs: a tool-granted call runs in the checkout and its stub is removed, on success and on failure', () => {
+  for (const [extra, status] of [[{}, 0], [{ STUB_OUT: CALL_FAIL, STUB_RC: '1' }, 1]]) {
+    const f = fixture();
+    const co = scrubCheckout(f);
+    const r = f.run(f.good, { STUB_SCRUB: '1', HIMMEL_API_TOOLS: 'Read', ...extra }, { cwd: join(co, 'sub') });
+    assert.equal(r.status, status, r.stderr);
+    assert.ok(scrubCwds(f)[0].endsWith('/checkout/sub'), scrubCwds(f)[0]);
+    assert.equal(existsSync(join(co, 'package.json')), false, 'stub left at the checkout root');
+    assert.equal(existsSync(join(co, 'sub', 'package.json')), false, 'stub left in the caller directory');
+  }
+});
+
+test('scrub stubs: a package.json that was there before the call, tracked or empty, is never removed', () => {
+  const f = fixture();
+  const co = scrubCheckout(f);
+  writeFileSync(join(co, 'package.json'), '{"name":"real"}\n');
+  writeFileSync(join(co, 'sub', 'package.json'), '');
+  const r = f.run(f.good, { STUB_SCRUB: '1', HIMMEL_API_TOOLS: 'Read' }, { cwd: join(co, 'sub') });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(co, 'package.json'), 'utf8'), '{"name":"real"}\n');
+  assert.equal(existsSync(join(co, 'sub', 'package.json')), true);
+  const g = fixture();
+  const other = scrubCheckout(g);
+  writeFileSync(join(other, 'package.json'), '');
+  spawnSync('git', ['-C', other, 'add', 'package.json']);
+  rmSync(join(other, 'package.json'));
+  const s = g.run(g.good, { STUB_SCRUB: '1', HIMMEL_API_TOOLS: 'Read' }, { cwd: other });
+  assert.equal(s.status, 0, s.stderr);
+  assert.equal(existsSync(join(other, 'package.json')), true, 'a tracked package.json was removed');
+});
+
+test('scrub stubs: the subscription fallback leaves none either, tool-free or tool-granted', () => {
+  for (const tools of [undefined, 'Read']) {
+    const f = fixture();
+    const co = scrubCheckout(f);
+    const r = f.run(f.good, { ...FB_ON, STUB_SCRUB: '1', HIMMEL_API_TOOLS: tools, STUB_OUT: CALL_FAIL, STUB_RC: '1', STUB_FB_OUT: FB_OK }, { cwd: co });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fbCalls(f), 1);
+    assert.equal(existsSync(join(co, 'package.json')), false, `stub left in the checkout (tools=${tools})`);
+  }
 });

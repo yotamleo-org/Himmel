@@ -38,8 +38,7 @@ Writes name scripts/config-ui/ (adds the Playwright MCP server and a brief line 
 worker-docs when every Write is under docs/ or is a *.md file; worker-eval is only ever an explicit key. A profile
 with a sonnetAutocompact ceiling gives a native claude-sonnet-5 launch 400000, so ab_arm needs another profile
 there (worker-docs)),
-model (default claude-sonnet-5-5; a non-native lane with no model key takes its LANE_MODELS default and
-the launcher passes no model argument, so headed-arm-worker.sh's lane default applies; an opus or fable model is
+model (default claude-sonnet-5-5; a non-native lane needs a model key; an opus or fable model is
 refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT; an opus or
 fable model at high or xhigh also needs effort_reason, a non-blank one-line reason: the brief gets `> **Effort exception:** <effort> — <reason>`
 and nothing is written without it, so no worker runs Opus high by default),
@@ -49,7 +48,7 @@ opus or fable model, because headed-arm-worker.sh refuses such a launch without 
 design|unverified-finding|tier-return|operator-ruling, reason is non-blank single-line
 text; the brief gets that line, and nothing is written for a worker without it), lane (the manifest
 lane the printed add line passes as --lane; default native, the lane of the
-launchers written here; a lane other than native or claudex may not name a path under the
+launchers written here; a lane other than native may not name a path under the
 handover root, that worker cannot read it). A worker's completes-ticket answer is one value: an explicit `completes` key (yes|no), else the
 description's trailing `Completes ticket: yes|no` line, else the LAST `completes-ticket: yes|no` in the scope
 (a worker other than kind proof or kind rm that states none is refused naming the label; a proof worker that states none is no);
@@ -259,8 +258,7 @@ UI_LINE = ("> **UI work:** the chief starts `himmelctl ui` from YOUR worktree an
            "path outside it, so cite the path the server returns, and copy the file afterwards only into your scratch dir.\n")
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
 DEFAULT_MODEL = 'claude-sonnet-5-5'
-LANE_MODELS = {'claudex': 'gpt-6.1-sol'}
-READS_HANDOVER_ROOT = ('native', 'claudex')
+READS_HANDOVER_ROOT = ('native',)
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
 HIGH_EFFORTS = ('high', 'xhigh')
 COMPLETES_RE = re.compile(r'completes-ticket:\s*(yes|no)\b', re.I)
@@ -348,8 +346,6 @@ def load_trust_res():
         return [re.compile(line.strip()) for line in open(TRUST_PATHS) if line.strip() and not line.startswith('#')]
     except OSError:
         die('cannot read the trust paths from %s; a grant cannot be checked against them' % TRUST_PATHS, 2)
-MERGE_AT_READY_LINE = ("Stop at READY and never run a merge command: the chief merges (it runs the gate checks, writes the GO and merges "
-                      "from the primary checkout), then sends you `MERGED #<pr> → <sha>`. Hold for that message; then `cd` out, WRAPPED, release the lock,")
 SEARCH_BAD_RE = re.compile(r'["`<>\\$!\r\n]')
 
 
@@ -655,9 +651,9 @@ def validate(worker, i, repo):
         die('worker %s: profile %r must be a lowercase profile name (worker-impl, worker-e2e, ...)' % (worker['label'], worker['profile']))
     lane = worker.get('lane', 'native')
     if not isinstance(lane, str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]*', lane):
-        die('worker %s: lane %r must be a lowercase word (native, claudex, ...)' % (worker['label'], worker['lane']))
+        die('worker %s: lane %r must be a lowercase word (native, openrouter, ...)' % (worker['label'], worker['lane']))
     if lane != 'native':
-        if not worker.get('model') and lane not in LANE_MODELS:
+        if not worker.get('model'):
             die('worker %s: lane %s has no default model; pass a model' % (worker['label'], lane))
         if tier_gate(worker.get('model')):
             die('worker %s: model %s is refused on lane %s; only native workers take an opus or fable model' % (worker['label'], worker.get('model'), lane))
@@ -1515,7 +1511,7 @@ def completes_line(worker):
     return '\n> **Completes ticket:** %s\n' % completes_of(worker)
 
 
-def ship_completes(worker, lane='native'):
+def ship_completes(worker):
     found = completes_of(worker)
     shapes = ('; a remaining ask that another ticket owns is a `- <ask>: deferred → KEY` coverage line; a step the chief or operator owes after the merge is '
               '`- <ask>: owed → chief|operator|proof by YYYY-MM-DD`, at most 14 days out; executable read-only work owes proof, only a signature/release operator step/refused station step owes chief')
@@ -1525,8 +1521,6 @@ def ship_completes(worker, lane='native'):
     else:
         ct = 'completes-ticket: yes' + shapes
         cmd = '`bash scripts/handover/merge-on-green.sh --jira-transition` (typed exactly so as one bare command from the directory you are in, never after `cd` or joined with `&&`, then `--go <the GO file the chief\'s GO message names>`)'
-    if lane == 'claudex':
-        return ct, MERGE_AT_READY_LINE
     return ct, 'Merge only on GO with %s. After the merge (no message), `cd` out, WRAPPED, release the lock,' % cmd
 
 
@@ -2708,7 +2702,7 @@ template_version: 3
                       if tier_gate(l['model']) and l.get('effort') in HIGH_EFFORTS and l.get('effort_reason') else ''),
            legline=('\n> **Leg kind:** %s\n' % l['leg_kind']) if l.get('leg_kind') else '',
            liveline=('\n%s\n' % l['live_line']) if l.get('live_line') else '',
-           shipct=ship_completes(l, l.get('lane', 'native'))[0], shipmerge=ship_completes(l, l.get('lane', 'native'))[1],
+           shipct=ship_completes(l)[0], shipmerge=ship_completes(l)[1],
            ctline=completes_line(l), seriesline=series_lines(l), coreline=l.get('core_lines', ''), gatelines=l.get('gate_lines', ''), grants=grants_block(l), partialblock=partial_merge_block(keys, ctx['repo']),
            inhblock=(INHERITED_BLOCK.format(pr=l['inherited']['pr'], authors=', '.join(l['inherited']['authors']), mode=l['inherited']['mode']) + '\n') if l.get('inherited') else '',
            vmline=(VM_LINE + '\n') if VM_RE.search(' '.join(str(l.get(k, '')) for k in ('title', 'desc', 'why', 'prior', 'scope', 'extra'))) else '',
@@ -2993,7 +2987,7 @@ def main():
                 die('worker %s: a hook worker runs on profile %s, which carries the hook-integrity bypass; drop the profile key (got %s)' % (l['label'], HOOK_PROFILE, l['profile']))
             l['profile'] = HOOK_PROFILE if l['hook'] else l.get('profile') or (UI_PROFILE if UI_PATH_RE.search(write_paths(l.get('writes', ''))) else DOCS_PROFILE if docs_only(l['writes_folded']) else 'worker-impl')
         rm = l.get('kind') == 'rm'
-        l['model'] = l.get('model') or (RM_MODEL if rm else LANE_MODELS.get(l.get('lane', 'native'), DEFAULT_MODEL))
+        l['model'] = l.get('model') or (RM_MODEL if rm else DEFAULT_MODEL)
         if l.get('ab_arm') and l.get('lane', 'native') == 'native' and l['model'].startswith('claude-sonnet-5') and sonnet_ceiling_profile(l['profile']):
             die('worker %s: ab_arm %s needs the plain 200000 ceiling, but profile %s gives a claude-sonnet-5 launch its Sonnet ceiling; set "profile": "worker-docs" for the A/B arm' % (l['label'], l['ab_arm'], l['profile']))
         if rm:

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds with unchanged output, and merge-on-green.sh starts station-sync in its own app.slice scope.
+# not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store, live transcripts, the --repo join, and macOS
+# size: 160x45
+set -u
+
+limit=60
+export KP=BETA
+want="2cc0bd9fddf9ef38f06928a724affa461fa126f3f85965f950804746083269d3"
+
+. scripts/lib/prim.sh
+d="$(tmpdir)" || exit 1
+trap 'rm -rf "$d"' EXIT
+mkdir -p "$d/projects/slug" "$d/home"
+
+i=0
+while [ "$i" -lt 40 ]; do
+    i=$((i + 1))
+    {
+        printf '{"type":"custom-title","customTitle":"%s-%s-N1-leg","sessionId":"s%s"}\n' "$KP" "$i" "$i"
+        printf '{"type":"assistant","sessionId":"s%s","isSidechain":false,"timestamp":"2026-01-01T00:00:02.000Z","requestId":"r%s","message":{"usage":{"input_tokens":%s,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}}}\n' "$i" "$i" "$i"
+    } > "$d/projects/slug/s$i.jsonl"
+done
+awk 'BEGIN {
+    for (i = 1; i <= 30000; i++)
+        printf "{\"kind\":\"finding\",\"ts\":\"2026-01-01T01:00:00Z\",\"branch\":\"feat/beta-%d-x\",\"head\":\"h%d\",\"model\":\"codex\",\"finding_id\":\"f%d\",\"severity\":\"imp\",\"verdict\":\"%s\"}\n",
+            (i % 5000) + 1, i, i, (i % 3 == 0 ? "" : (i % 3 == 1 ? "agreed" : "disproved"))
+}' > "$d/ledger.jsonl"
+echo "fixture: 40 sessions, 30000 CR findings over 5000 tickets; time limit ${limit}s"
+
+HOME="$d/home" timeout "$limit" bash scripts/usage/usage-compute.sh --projects "$d/projects" --ledger "$d/ledger.jsonl" \
+    --store "$d/store" --budget-seconds 0 --print > "$d/out.jsonl" 2> "$d/err.log"
+rc=$?
+if [ "$rc" -eq 124 ]; then
+    echo "usage-compute did not finish inside ${limit}s"
+    echo "EVIDENCE-CLAIM fails: aggregation exceeded the ${limit}s limit"
+    exit 1
+fi
+if [ "$rc" -ne 0 ]; then
+    tail -n 3 "$d/err.log" # read-sink-ok: the stderr of the fixture run
+    echo "EVIDENCE-CLAIM fails: usage-compute exit $rc"
+    exit 1
+fi
+jq -c 'select(has("legs"))' "$d/out.jsonl" > "$d/tickets.jsonl"
+got="$(sha256sum < "$d/tickets.jsonl" | cut -d' ' -f1)"
+echo "usage-compute finished inside ${limit}s: $(jq -s length "$d/tickets.jsonl") ticket records"
+echo "records sha256, old code: $want"
+echo "records sha256, this ref: $got"
+if [ "$got" != "$want" ]; then
+    echo "EVIDENCE-CLAIM fails: the records differ from the old code's"
+    exit 1
+fi
+
+mkdir -p "$d/bin"
+cat > "$d/bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+args="$*"
+while [ "$#" -gt 0 ]; do case "$1" in --) shift; break ;; -*) shift ;; *) break ;; esac; done
+[ "${1:-}" = true ] || export LAUNCHED_BY="systemd-run ${args%% -- *}"
+exec "$@"
+EOF
+cat > "$d/station" <<'EOF'
+#!/usr/bin/env bash
+echo "station-sync $* started by: ${LAUNCHED_BY:-setsid only, inside the worker cgroup}"
+EOF
+chmod +x "$d/bin/systemd-run" "$d/station"
+eval "$(sed -n '/^trigger_station_post_merge() {/,/^}/p' scripts/handover/merge-on-green.sh)"
+# shellcheck disable=SC2034
+(
+    PATH="$d/bin:$PATH"
+    nwo=o/r HIMMEL_PUBLIC_ORIGIN_NWO=o/r himmel_repo="$PWD" MOG_STATION="$d/station" MOG_STATION_LOG="$d/station.log"
+    trigger_station_post_merge 1
+    wait
+)
+cat "$d/station.log" # read-sink-ok: the log of the fixture station
+if ! grep -q 'started by: systemd-run .*--slice=app.slice' "$d/station.log"; then
+    echo "EVIDENCE-CLAIM fails: station-sync shares the worker's scope and dies when it stops"
+    exit 1
+fi
+echo "EVIDENCE-CLAIM holds"

@@ -313,7 +313,7 @@ Three session populations exist in this harness, with three different owners:
 
 1. **Pipeline-cadence workers** (harvest/synthesize/health/armed-resume/vitals) —
    `flow-runs.jsonl`, the Flows row above.
-2. **Dispatched lane workers** (claudex; the GLM lane is removed) — their own per-session
+2. **Dispatched lane workers** — their own per-session
    `meta.json`/`outbox.jsonl` under the bridge root.
 3. **Interactive/foreground Claude Code sessions and the Task-tool subagents
    fanned out inside them** — this section. Nothing tracked these before: a

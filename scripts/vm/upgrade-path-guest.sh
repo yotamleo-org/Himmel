@@ -3,14 +3,14 @@
 #
 # Runs ON the VM against a staged himmel tree (scripts/vm/upgrade-path-e2e.sh stages
 # it and calls this). It proves an upgrade works end to end before a station roll:
-#   1. baseline: install the tree's own pins (ast-grep, graphify, cli-proxy-api, qmd);
+#   1. baseline: install the tree's own pins (ast-grep, graphify, qmd);
 #      himmel-doctor -> "before"
-#   2. upgrade: move ast-grep / graphify / cli-proxy-api to the stage INPUTS (the
+#   2. upgrade: move ast-grep / graphify to the stage INPUTS (the
 #      station targets; they are inputs, not repo pins, so this stage is independent
 #      of whichever dependency PR carries them) via himmel-update.sh / the installers
 #   3. assert: himmel-doctor shows no new FAIL and no worsened check other than the
-#      named harness artefacts; graphify update + query; qmd add + search; cli-proxy
-#      GET /v1/models 200; lane-canary.sh --dry-run
+#      named harness artefacts; graphify update + query; qmd add + search;
+#      lane-canary.sh --dry-run
 #
 # Live lane canaries stay a HOST step after a station roll (the golden guest is
 # credential-free by design: no claude login, no lane keys, no konsole).
@@ -18,8 +18,6 @@
 # Inputs (env, ALL required; refuses with exit 2 when one is missing or malformed):
 #   UPGRADE_AST_GREP_VERSION     e.g. 0.50.0
 #   UPGRADE_GRAPHIFY_VERSION     e.g. 0.9.85
-#   UPGRADE_CLIPROXY_VERSION     e.g. 8.0.23
-#   UPGRADE_CLIPROXY_SHA256      sha256 of that release's linux_amd64 asset
 #
 # Usage: bash scripts/vm/upgrade-path-guest.sh [repo-root]
 # Exit: 0 every assertion passed; 1 an assertion failed; 2 bad/missing inputs.
@@ -101,25 +99,20 @@ fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
 note() { echo "----  $1"; }
 verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$3"; fi; }
 
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION UPGRADE_CLIPROXY_VERSION UPGRADE_CLIPROXY_SHA256; do
+for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
   if [ -z "${!v:-}" ]; then echo "upgrade-path-guest: $v is required (a station target is an input)" >&2; exit 2; fi
 done
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION UPGRADE_CLIPROXY_VERSION; do
+for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
   if ! [[ "${!v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "upgrade-path-guest: $v '${!v}' is not a plain x.y.z version" >&2; exit 2
   fi
 done
-if ! [[ "$UPGRADE_CLIPROXY_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "upgrade-path-guest: UPGRADE_CLIPROXY_SHA256 is not a lowercase 64-char hex sha256" >&2; exit 2
-fi
 
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$PATH"
 export NPM_CONFIG_PREFIX="$HOME/.npm-global"; mkdir -p "$NPM_CONFIG_PREFIX"
 cd "$ROOT" || { echo "upgrade-path-guest: cannot cd to $ROOT" >&2; exit 2; }
 WORK="$HOME/.himmel-upgrade-stage"
 rm -rf "$WORK"; mkdir -p "$WORK"
-KEY="upgrade-stage-throwaway-key"
-export CLIPROXY_API_KEY="$KEY"
 export HANDOVER_DIR="$WORK/handovers"; mkdir -p "$HANDOVER_DIR"
 
 echo "---- VM: $(uname -srm) ----"
@@ -156,13 +149,6 @@ BASE_GRAPHIFY="$(printf '%s\n' "$BASE_GRAPHIFY" | grep -Eo '[0-9]+\.[0-9]+\.[0-9
 TREE_GRAPHIFY="$( . scripts/lib/graphify-bin.sh && _graphify_version )"
 if [ "$grc" -eq 0 ] && [ -n "$TREE_GRAPHIFY" ] && [ "$BASE_GRAPHIFY" = "$TREE_GRAPHIFY" ]; then pass "baseline graphify: $BASE_GRAPHIFY (tree pin $TREE_GRAPHIFY)"; else fail "baseline graphify '${BASE_GRAPHIFY:-none}' is not the tree pin '${TREE_GRAPHIFY:-?}' (see $WORK/graphify-base.log)"; fi
 
-note "baseline: cli-proxy-api (tree pin)"
-bash scripts/setup/cli-proxy-lane.sh --install >"$WORK/proxy-base.log" 2>&1; irc=$?
-if [ "$irc" -eq 0 ]; then pass "baseline cli-proxy-api installer rc=0"; else fail "baseline cli-proxy-api installer rc=$irc (see $WORK/proxy-base.log)"; fi
-BASE_PROXY="$(cat "$HOME/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null)"
-TREE_PROXY="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/setup/cli-proxy-lane.sh | head -1)"
-if [ -n "$TREE_PROXY" ] && [ "$BASE_PROXY" = "$TREE_PROXY" ]; then pass "baseline cli-proxy-api: v$BASE_PROXY (tree pin $TREE_PROXY)"; else fail "baseline cli-proxy-api '${BASE_PROXY:-none}' is not the tree pin '${TREE_PROXY:-?}' (see $WORK/proxy-base.log)"; fi
-
 note "baseline: qmd fork (himmel-update --only qmd_fork)"
 bash scripts/himmel-update.sh --only qmd_fork >"$WORK/qmd-base.log" 2>&1; urc=$?
 ( . scripts/lib/qmd-bin.sh && qmd_cmd --version >/dev/null 2>&1 ); crc=$?
@@ -190,14 +176,6 @@ AST_GREP_VERSION="$UPGRADE_AST_GREP_VERSION" bash scripts/machine-setup/install-
 GOT=""; command -v ast-grep >/dev/null 2>&1 && GOT="$(first_semver "$(ast-grep --version 2>&1)")"
 if [ "$irc" -eq 0 ] && [ "$GOT" = "$UPGRADE_AST_GREP_VERSION" ]; then pass "ast-grep now: $GOT"; else fail "ast-grep install rc=$irc, version '$GOT', wanted $UPGRADE_AST_GREP_VERSION (see $WORK/up-ast-grep.log)"; fi
 
-note "upgrade: cli-proxy-api -> v$UPGRADE_CLIPROXY_VERSION (CLIPROXY_API_VERSION + CLIPROXY_API_SHA256)"
-CLIPROXY_API_VERSION="$UPGRADE_CLIPROXY_VERSION" CLIPROXY_API_SHA256="$UPGRADE_CLIPROXY_SHA256" \
-  bash scripts/setup/cli-proxy-lane.sh --install >"$WORK/up-proxy.log" 2>&1; irc=$?
-GOT="$(cat "$HOME/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null)"
-if [ "$irc" -eq 0 ] && [ "$GOT" = "$UPGRADE_CLIPROXY_VERSION" ]; then pass "cli-proxy-api now: v$GOT"; else
-  fail "cli-proxy-api install rc=$irc, version '${GOT:-none}', wanted $UPGRADE_CLIPROXY_VERSION: $(grep -E 'checksum mismatch|failed' "$WORK/up-proxy.log" | head -1 | cut -c1-200)"
-fi
-
 note "assert: himmel-doctor (no new FAIL; harness-artefact WARNs allowlisted by name)"
 bash scripts/himmel-doctor.sh --no-color >"$WORK/doctor-after.txt" 2>&1
 doctor_valid "$WORK/doctor-after.txt"; verdict $? "doctor-after capture holds check rows + Summary" "doctor-after capture is empty or malformed (see $WORK/doctor-after.txt)"
@@ -206,24 +184,6 @@ note "doctor after: $(tail -1 "$WORK/doctor-after.txt")"
 REG="$(doctor_regressions "$WORK/doctor-before.txt" "$WORK/doctor-after.txt" $DOCTOR_ARTEFACT_ALLOW)"
 verdict $? "himmel-doctor: no new FAIL, no un-allowlisted regression" "himmel-doctor regressed:"
 [ -z "$REG" ] || printf '%s\n' "$REG" | sed 's/^/        /'
-
-note "assert: cli-proxy-api serves GET /v1/models with the existing config"
-PRE="$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8317/ 2>/dev/null)"
-if [ "$PRE" != "000" ]; then
-  fail "port 8317 already has a listener (HTTP $PRE): cannot prove the upgraded proxy answers"
-else
-  "$HOME/.cli-proxy-api/cli-proxy-api" -config "$HOME/.cli-proxy-api/config.yaml" >"$WORK/proxy.log" 2>&1 &
-  PPID_PROXY=$!
-  code="000"; alive=0
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    sleep 1
-    code="$(curl -s -m 5 -o "$WORK/models.json" -w '%{http_code}' -H "Authorization: Bearer $KEY" http://127.0.0.1:8317/v1/models)"
-    [ "$code" = "200" ] && break
-  done
-  kill -0 "$PPID_PROXY" 2>/dev/null && alive=1
-  kill "$PPID_PROXY" 2>/dev/null; wait "$PPID_PROXY" 2>/dev/null
-  if [ "$code" = "200" ] && [ "$alive" -eq 1 ]; then pass "GET /v1/models -> 200 from the launched proxy"; else fail "GET /v1/models -> $code, launched proxy alive=$alive (see $WORK/proxy.log)"; fi
-fi
 
 note "assert: graphify update + query"
 mkdir -p "$WORK/gsmoke"

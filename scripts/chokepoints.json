@@ -65,7 +65,10 @@
     "seam_env_vars": ["HIMMEL_PRIMARY_ROOT"]
   },
   "scripts/t3/provider-instances.sh": {
-    "seam_env_vars": ["T3_PI_RESOLVER", "T3_PI_PROFILES", "T3_PI_EMPTY_OK", "T3_PI_AGY_PROFILES", "HIMMEL_PROFILE_SETTINGS_DIR", "HIMMEL_PROFILE_REPO", "PLUGIN_PROFILES_REGISTRY", "PLUGIN_PROFILES_ADAPTERS"]
+    "seam_env_vars": ["T3_PI_RESOLVER", "T3_PI_PROFILES", "T3_PI_EMPTY_OK", "T3_PI_AGY_PROFILES", "T3_PI_CODEX_PROFILES", "HIMMEL_PROFILE_SETTINGS_DIR", "HIMMEL_PROFILE_REPO", "PLUGIN_PROFILES_REGISTRY", "PLUGIN_PROFILES_ADAPTERS"]
+  },
+  "scripts/codex/codex-profiles.sh": {
+    "seam_env_vars": ["T3_CP_REGISTRY", "T3_CP_AGY_PROFILES", "HIMMEL_CODEX_PROFILE_ROOT"]
   },
   "scripts/t3/harness-links.sh": {
     "seam_env_vars": ["T3_HL_REGISTRY", "T3_HL_MANIFEST", "T3_HL_APPROVED_SCOPE", "HIMMEL_PRIMARY_ROOT"]

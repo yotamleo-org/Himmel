@@ -44,7 +44,7 @@ eq "delta lint: a delta case with no delta patch is refused" "$rc" "1"
 has "delta lint: names the missing delta patch" "$out" "case-01.delta.patch"
 FIXD="$TMP/dl/shipped"; KEYD="$TMP/dl/shipped.json"
 mkdir -p "$FIXD"; cp "$FIX"/case-*.patch "$FIX_ALL"/delta-*.patch "$FIXD/"
-python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith(("case-", "delta-"))}; json.dump(k, open(sys.argv[2], "w"))' "$KEY_ALL" "$KEYD"
+python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("delta-") or (c.startswith("case-") and not v.get("base"))}; json.dump(k, open(sys.argv[2], "w"))' "$KEY_ALL" "$KEYD"
 out=$(python3 "$SCORE" lint --fixtures "$FIXD" --key "$KEYD" 2>&1); rc=$?
 eq "delta corpus: the shipped delta cases lint with the synthetic set" "$rc:$out" "0:review-panel lint: 17 seeded, 17 clean, 0 problem(s)"
 eq "delta corpus: 10 delta cases, each with a delta patch" \
@@ -985,8 +985,7 @@ fixture_repo() {
   mkdir -p "$d/scripts/eval/review-panel/key" "$d/scripts/eval/review-panel/fixtures" "$d/scripts/eval/lib" "$d/scripts/cr" "$d/scripts/lib"
   cp "$e/run.sh" "$e/score.py" "$e/adjudication.py" "$e/cbs.txt" "$d/scripts/eval/review-panel/"
   cp "$s/scripts/lib/critics-config.sh" "$s/scripts/lib/kill-tree.sh" "$d/scripts/lib/"
-  cp "$e/fixtures/"case-*.patch "$d/scripts/eval/review-panel/fixtures/"
-  python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-")}; json.dump(k, open(sys.argv[2], "w"))' "$e/key/seeds.json" "$d/scripts/eval/review-panel/key/seeds.json"
+  python3 -c 'import json,shutil,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-") and not v.get("base")}; json.dump(k, open(sys.argv[2], "w")); [shutil.copy("%s/%s.patch" % (sys.argv[3], c), sys.argv[4]) for c in k["cases"]]' "$e/key/seeds.json" "$d/scripts/eval/review-panel/key/seeds.json" "$e/fixtures" "$d/scripts/eval/review-panel/fixtures"
   cp "$s/scripts/eval/lib/"*.py "$d/scripts/eval/lib/"; cp "$s/scripts/eval/feedback-rules.json" "$d/scripts/eval/"
   cp "$s/scripts/cr/critics.json" "$d/scripts/cr/critics.json"
   printf '#!/bin/sh\n' > "$d/scripts/cr/critic-x.sh"

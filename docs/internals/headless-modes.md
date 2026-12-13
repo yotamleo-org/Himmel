@@ -123,16 +123,16 @@ what it's allowed to do.
 Headless `claude -p` spawn sites pick their launcher through
 `scripts/lib/claude-lane.sh` (`claude_lane_resolve`). Unset, empty or `native`
 runs the plain `claude` binary with byte-identical argv; `openrouter` runs
-`scripts/claude-openrouter` and `claudex` runs `scripts/claude-codex` (both
+`scripts/claude-openrouter` (which
 `exec claude "$@"`, so a site keeps its permission mode and `--output-format
 json` parsing). Any other value refuses with rc 2 — never a silent fallback to
-native. The launchers are not egress gates at these sites (both run `claude`
-from a scratch cwd, so their cwd-based guards never see the reviewed repo), so
+native. The launcher is not an egress gate at these sites (it runs `claude`
+from a scratch cwd, so its cwd-based guards never see the reviewed repo), so
 each site calls `claude_lane_egress <reviewed-repo>` first. It
 classifies the REVIEWED repo (`.salus`/`.salus-profile`/phi-roots, the luna
 vault, the handover root) and refuses a non-native lane (rc 3, before any
 launcher runs) unless `scripts/guardrails/egress-matrix.json` says `allow` for
-that lane's provider (`openrouter`; `openai-codex` for claudex) at purpose
+that lane's provider (`openrouter`) at purpose
 inference for that corpus; `conditional` counts as refused. For openrouter it
 exports `CLAUDE_OPENROUTER_CWD=<reviewed repo>`, so a himmel checkout classifies
 as himmel-code instead of corpus=unknown. A repo in no other corpus is himmel-code

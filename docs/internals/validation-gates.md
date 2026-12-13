@@ -37,7 +37,7 @@ cheap-lane IFF it carries a POSITIVE marker, classified by
   [`harness-compat.md`](harness-compat.md) §10);
 - a `role=worker` launch line naming the PR's head branch in this repo
   (`branch=<name> repo=<bucket>`, written by `headed-arm-worker.sh`) with
-  `lane=claudex` or `lane=codex` → `cheap-codex`;
+  `lane=codex` → `cheap-codex`;
 - everything else → `claude`.
 
 Absence is NEVER cheap-lane: an unmarked PR is indistinguishable from
@@ -65,7 +65,7 @@ gate stays Claude-only). The chief re-checks the PR at the exact reviewed head
 and writes a GO file with `chief-kit/go.sh` on the operator's authority. The
 operator can tell the chief to hold any PR. A native worker then runs
 `merge-on-green.sh --go <GO file>` (exit 17 without it). The chief merges a
-claudex worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
+non-native-lane worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
 
 **PASS/FAIL semantics:** fail-closed on the verdict-presence axis. No
@@ -290,9 +290,7 @@ an adoption-gate decision, not a build item here.
 
 ## 9. Deferred structural enforcement
 
-The live claudex implementation lane runs through the Claude Code harness
-([lane calibration](lane-calibration.md#claudex-worker--implementor-default-operating-model)),
-with publication subject to its permission classifier. The chief's
+Publication runs through the worker's permission classifier. The chief's
 `scripts/handover/chief-kit/ready-check.sh` separately refuses a head without
 an `ok` CR-ledger row. These cover publication authorization and automated review readiness.
 

@@ -167,7 +167,7 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
 ### Stamp the author model of a T3 thread
 
 The cross-family review gate reads which model authored a branch from signed lineage rows in that branch's repository
-ledger. A native or claudex worker is stamped at launch by `headed-arm-worker.sh`. A T3 thread is not: the chief stamps
+ledger. A native worker is stamped at launch by `headed-arm-worker.sh`. A T3 thread is not: the chief stamps
 it. `chief-duty-sweep.sh` prints `DUTY unstamped <threadId> :: <branch> has no lineage :: next: bash
 scripts/t3/impl-family-sweep.sh` for an unsettled thread whose worktree branch has no row from its source
 (`t3:<threadId>`); `DUTY unstamped ?` means the thread list timed out or was killed and no thread was checked. Run that sweep. For each unsettled thread with a worktree it appends one row for the thread's

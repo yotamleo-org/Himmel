@@ -18,6 +18,8 @@ done
 unset _v
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "antigravity-hook-adapter.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+HS_LOADED=1
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../lib/himmel-scope.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/himmel-scope.sh"; } 2>/dev/null; then HS_LOADED=0; fi
 emit_deny() {
     local r="$1"
     if command -v jq >/dev/null 2>&1; then
@@ -550,27 +552,12 @@ artifact_profile() {
 }
 
 himmel_dir() {
-    local d="$1" root="" common="" top=""
+    local d="$1" root=""
     for root in "$WS_PRIMARY_REAL" "$WS_LUNA_1" "$WS_LUNA_2"; do
         is_under_dir "$d" "$root" && return 0
     done
-    [ -d "$d" ] || return 1
-    if ! common="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then # swallow-ok: a failed lookup under any .git entry counts as Himmel just below
-        root="$d"
-        while :; do
-            [ ! -e "$root/.git" ] || return 0
-            [ -n "$root" ] && [ "$root" != / ] || return 1
-            root="${root%/*}"
-        done
-    fi
-    [ -n "$common" ] || return 0
-    common="$(canon_path "$common")" || return 0
-    [ -z "$WS_PRIMARY_COMMON" ] || [ "$common" != "$WS_PRIMARY_COMMON" ] || return 0
-    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || top="" # swallow-ok: a bare or .git-internal folder has no settings file to read
-    [ -n "$top" ] || return 1
-    # read-sink-ok: the checkout's own .claude/settings.json, read only to see whether it wires the himmel hooks
-    [ -f "$top/.claude/settings.json" ] && grep -qF 'run-hook-with-bash.js' -- "$top/.claude/settings.json" 2>/dev/null && return 0
-    return 1
+    [ "$HS_LOADED" = 1 ] || return 0
+    [ "$(himmel_scope "$d" "$PRIMARY_ROOT")" != out ]
 }
 
 detect_workspace() {
@@ -586,8 +573,6 @@ detect_workspace() {
     # shellcheck disable=SC2016
     wsp="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || return 0
     WS_PRIMARY_REAL="$(canon_path "$PRIMARY_ROOT")" || return 0
-    WS_PRIMARY_COMMON="$(git -C "$PRIMARY_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || WS_PRIMARY_COMMON="" # swallow-ok: a primary root outside git is matched by its path alone
-    if [ -n "$WS_PRIMARY_COMMON" ]; then WS_PRIMARY_COMMON="$(canon_path "$WS_PRIMARY_COMMON")" || return 0; fi
     WS_LUNA_1="" WS_LUNA_2=""
     if [ -n "${HANDOVER_DIR:-}" ]; then
         h="$(canon_path "$HANDOVER_DIR")" || return 0

@@ -119,7 +119,7 @@ commands:
   --version [--all]       print the himmel version, git describe string and
                           commit; --all also prints one line per updatable
                           component (himmel checkout, plugins, jira CLI, qmd,
-                          hermes, luna template, cli-proxy pin, node/npm/bun)
+                          hermes, luna template, node/npm/bun)
                           with installed vs available — read-only; exit 1 when
                           any is behind, 3 when none is but one is unknown
   profile              inspect/toggle the two-tier plugin profile — thin
@@ -131,6 +131,14 @@ commands:
                           <spec> is plugin@marketplace, or a bare name when
                           unambiguous; --dry-run prints the plugin-toggle
                           commands instead of running them
+  cgroup <print|capture|check> --stage <1a|1b|2|3> [--step <OP>] [--rollback]
+                          cgroup memory steps of a station stage: print shows a
+                          stage's commands only when a VM rehearsal record of
+                          its current shape exists; capture saves the live
+                          values a step names; check compares them (PASS, or
+                          FAIL <unit> <property> <want> <got>, exit 1);
+                          check --rollback compares with the capture taken
+                          before the step. --class is reserved.
   skill-scan [--stage2] [--report-dir <dir>] [<path>...]
                           SkillSpector scan of every skill directory under each
                           path (default: here). Stage 1 static + OSV by default;
@@ -139,8 +147,10 @@ commands:
   status                  read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
-  projects [--json]       list the projects himmel was given (adopted at project
-                          scope): path, items wired, adoption time
+  projects [--json] [--guard]
+                          list the projects himmel was given (adopted at project
+                          scope): path, items wired and their state, adoption
+                          time; --guard adds launch-guard's verdict
   projects remove <path>  operator-only: unwire a given project's station items,
                           strip its local files, drop it from the list
   ensure                  converge this target toward its desired manifest state:
@@ -215,6 +225,14 @@ commands:
                           line. "It is wired" is a different claim from "it is
                           recording", and both are different from "the rate can
                           be trusted"
+  bridge disable [--dry-run]
+                          turn the Telegram bridge off: the exact reverse of
+                          'bridge enable'. Stops and removes the persistence (the
+                          systemd user unit on Linux, the LaunchAgent on macOS),
+                          then sets bridge.enabled=false in ~/.himmel/config.json.
+                          Safe to repeat. Leaves linger, the pairing/.env and
+                          bridge state alone (uninstall --purge-state removes
+                          state). Prints one JSON line {ok, actions, detail}
   bridge enable [--dry-run]
                           turn the Telegram bridge on without the install wizard:
                           sets bridge.enabled in ~/.himmel/config.json (written
@@ -279,7 +297,8 @@ options:
   --scope <s>            install: non-interactive install (no wizard) from the shipped
                           docs/setup/profiles/adopter-<s>.install-profile.json
                           (project|user); combined with --from-profile, overrides that
-                          profile's own scope instead
+                          profile's own scope instead. The lane flags below may be
+                          added to --scope (not to --from-profile)
   --contribute           install: layer the contributor-dev setup.sh
                           primitive on top of the install (pre-commit gates,
                           .himmel-dev marker, doc-guard wiring, Jira/Bitbucket CLI
@@ -331,7 +350,7 @@ const ALLOWED_OPTIONS = {
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
   ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
-  projects: ['json'],
+  projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
@@ -397,6 +416,7 @@ function parseArgs(argv) {
     yes: false,
     scopeVerb: null,
     projectsVerb: null,
+    guard: false,
     projectsPath: null,
     trustVerb: null,
     bypassVerb: null,
@@ -557,6 +577,7 @@ function parseArgs(argv) {
         break;
       }
       case 'enable':
+      case 'disable':
         if (args.subcommand !== 'bridge') {
           console.error(`himmelctl: unknown argument: ${a}`);
           console.error("Run 'himmelctl --help' for usage.");
@@ -564,12 +585,12 @@ function parseArgs(argv) {
           return args;
         }
         if (args.bridgeVerb !== null) {
-          console.error("himmelctl: bridge takes exactly one verb (enable)");
+          console.error("himmelctl: bridge takes exactly one verb (enable|disable)");
           console.error("Run 'himmelctl --help' for usage.");
           process.exitCode = 2;
           return args;
         }
-        args.bridgeVerb = 'enable';
+        args.bridgeVerb = a;
         break;
       case 'on':
       case 'off':
@@ -671,6 +692,9 @@ function parseArgs(argv) {
         }
         break;
       }
+      case '--guard':
+        args.guard = true;
+        break;
       case '--json':
         args.json = true;
         break;
@@ -809,11 +833,10 @@ function parseArgs(argv) {
       }
     }
     if (args.subcommand === 'install' && (args.fromProfile !== null || args.scope !== null)) {
-      for (const key of ['lanes', 'withCodex', 'withHermes']) {
+      for (const key of args.fromProfile !== null ? ['lanes', 'withCodex', 'withHermes'] : []) {
         if (args[key] !== OPTION_DEFAULTS[key]) {
-          const combinedWith = args.fromProfile !== null ? '--from-profile' : '--scope';
-          console.error(`himmelctl: ${OPTION_FLAGS[key]} cannot be combined with ${combinedWith}`);
-          console.error(`  (the profile already carries its lane selection — edit the profile, or drop ${combinedWith})`);
+          console.error(`himmelctl: ${OPTION_FLAGS[key]} cannot be combined with --from-profile`);
+          console.error('  (the profile already carries its lane selection — edit the profile, or drop --from-profile)');
           process.exitCode = 2;
           return args;
         }
@@ -2705,8 +2728,44 @@ function bridgeEnable({ dryRun }) {
   return result;
 }
 
+function removeBridgePersistence({ dryRun }) {
+  const platform = bridgePlatform();
+  if (platform === 'darwin') return bridgePersistenceLib.uninstallLaunchAgent({ dryRun: dryRun });
+  if (platform === 'linux') return bridgePersistenceLib.uninstallSystemdUnit({ dryRun: dryRun });
+  return { ok: false, actions: [], detail: `bridge persistence has no installer for platform '${platform}' — nothing for himmelctl to remove` };
+}
+
+function bridgeDisable({ dryRun }) {
+  let persistence;
+  try {
+    persistence = removeBridgePersistence({ dryRun: dryRun });
+  } catch (e) {
+    persistence = { ok: false, actions: [], detail: `bridge persistence removal threw: ${e && e.message ? e.message : e}` };
+  }
+  if (!persistence.ok) return persistence;
+  let cfg;
+  try {
+    cfg = lunaConfigLib.inspect();
+  } catch (e) {
+    return { ok: false, actions: persistence.actions || [], detail: `${persistence.detail}; cannot read ~/.himmel/config.json (${e && e.message ? e.message : e}) — bridge.enabled was not cleared` };
+  }
+  const actions = (persistence.actions || []).slice();
+  if (cfg.doc.bridge.enabled) {
+    actions.push('write bridge.enabled=false to ~/.himmel/config.json');
+    if (!dryRun) {
+      cfg.doc.bridge.enabled = false;
+      try {
+        lunaConfigLib.save(cfg.doc);
+      } catch (e) {
+        return { ok: false, actions: persistence.actions || [], detail: `${persistence.detail}; could not save ~/.himmel/config.json (${e && e.message ? e.message : e}) — bridge.enabled is still true` };
+      }
+    }
+  }
+  return { ok: true, actions, detail: persistence.detail };
+}
+
 function cmdBridge(args) {
-  const result = bridgeEnable({ dryRun: args.dryRun });
+  const result = args.bridgeVerb === 'disable' ? bridgeDisable({ dryRun: args.dryRun }) : bridgeEnable({ dryRun: args.dryRun });
   console.log(JSON.stringify(result));
   return result.ok ? 0 : 1;
 }
@@ -3432,6 +3491,10 @@ async function cmdInstall(args) {
     if (args.scope) profileAnswers.scope = args.scope;
   } else if (args.scope) {
     profileAnswers = loadProfile(path.join(__dirname, '..', '..', 'docs', 'setup', 'profiles', `adopter-${args.scope}.install-profile.json`), false);
+    profileAnswers.lanes = adopterProfileLib.applyOptIns(
+      args.lanes !== null ? args.lanes : profileAnswers.lanes,
+      { withCodex: args.withCodex, withHermes: args.withHermes },
+    );
   }
 
   if (args.contribute && !contributeCheckoutOk()) {
@@ -3589,7 +3652,7 @@ function checkUninstallCompleteness(unwireItems) {
     const scopes = item.scopes && item.scopes.length > 0 ? item.scopes : ['user'];
     for (const scope of scopes) {
       if (scope === 'project' && isHimmelOwnCheckout) continue;
-      const ctx = { repoRoot: root, targetPath: root, scope, env: process.env, scopeFileOnly: true };
+      const ctx = { repoRoot: root, targetPath: root, scope, env: process.env, scopeFileOnly: true, ignoreProjectLayer: true };
       try {
         const probe = probesLib.runProbe(item, ctx);
         if (probe.actual !== 'absent') residue.push(`${item.id} (${probe.actual}, ${scope})`);
@@ -3813,6 +3876,8 @@ async function cmdStatus(args) {
   const report = statusReportLib.statusReport({
     manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items,
   });
+  const here = path.resolve(process.cwd());
+  report.givenScope = stateLib.listTargets({ forDir: here }).length > 0;
 
   if (args.json) {
     process.stdout.write(JSON.stringify(report) + '\n');
@@ -3825,6 +3890,7 @@ async function cmdStatus(args) {
     return byGroup !== 0 ? byGroup : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
   for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.detail}`);
+  if (!report.givenScope) console.log(`not a given scope: ${here}`);
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
   printOrphanedBundleInfo();
@@ -4045,7 +4111,13 @@ function cmdProjectsRemove(args) {
 
 function cmdProjects(args) {
   if (args.projectsVerb === 'remove') return cmdProjectsRemove(args);
-  const rows = stateLib.listTargets();
+  const manifest = loadManifest();
+  const answers = fs.existsSync(cachePath()) ? loadProfile(cachePath()) : {};
+  const rows = stateLib.listTargets().map((r) => {
+    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items, answers }) };
+    if (args.guard) out.guard = statusReportLib.launchGuardVerdict(r.path);
+    return out;
+  });
   if (args.json) {
     process.stdout.write(JSON.stringify({ projects: rows }, null, 2) + '\n');
     return 0;
@@ -4057,6 +4129,8 @@ function cmdProjects(args) {
   for (const r of rows) {
     console.log(`${r.path}${r.nwo ? `  (${r.nwo})` : ''}`);
     console.log(`  items: ${r.items.join(', ') || '-'}${r.adoptedAt ? `  adopted ${r.adoptedAt}` : ''}`);
+    for (const i of r.rows) console.log(`    ${i.id}  ${i.actual}  ${i.detail}`);
+    if (r.guard) console.log(`  guard: ${r.guard}`);
   }
   return 0;
 }
@@ -5658,6 +5732,9 @@ async function main() {
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
   }
+  if (argv[0] === 'cgroup') {
+    return require('./lib/cgroup.js').run(argv.slice(1));
+  }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
   }
@@ -5704,8 +5781,8 @@ async function main() {
     return cmdBypass(args);
   }
   if (args.subcommand === 'bridge') {
-    if (args.bridgeVerb !== 'enable') {
-      console.error("himmelctl: 'bridge' requires a verb: enable");
+    if (args.bridgeVerb !== 'enable' && args.bridgeVerb !== 'disable') {
+      console.error("himmelctl: 'bridge' requires a verb: enable|disable");
       console.error("Run 'himmelctl --help' for usage.");
       return 2;
     }

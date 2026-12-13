@@ -32,7 +32,7 @@ ones change something.
 | `trust` | yes | |
 | `projects` | no | |
 | `bypass` | yes (`on`/`off`/`restart`) | `status` is read-only |
-| `bridge enable` | yes | |
+| `bridge enable` / `bridge disable` | yes | `disable` removes the unit or LaunchAgent and sets `bridge.enabled=false`; safe to repeat |
 | `approve` / `deny` | yes | [internals/afk-sudo.md](internals/afk-sudo.md#approving-over-ssh) |
 | `report` | no | Secrets show presence, never values. See [ui.md](ui.md) |
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
@@ -216,7 +216,7 @@ request, the never-remote floor). The verb enables nothing: with the helper off,
 
 `himmelctl --version` prints the himmel version, the `git describe` string and
 the commit. `--version --all` adds one line per updatable component (himmel
-checkout, plugins, Jira CLI, qmd, hermes, luna template, CLI-proxy pin,
+checkout, plugins, Jira CLI, qmd, hermes, luna template,
 node/npm/bun) with installed against available. It is read-only.
 
 | Exit | Meaning |

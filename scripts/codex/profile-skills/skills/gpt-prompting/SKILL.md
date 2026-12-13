@@ -1,0 +1,74 @@
+---
+name: gpt-prompting
+description: How to prompt and work as a GPT model in a Codex design or creative thread: separate developer rules from the user's request, write a plan before editing, answer in short structured output, and check UI quality (layout, hierarchy, spacing, contrast, responsive states) with a screenshot before saying done. Use before writing a long prompt or a brief for a sub-task, and before reporting a UI change as finished.
+---
+
+# GPT and Codex prompting
+
+Applies to every `codex_design` and `codex_creative` thread. It replaces the Gemini guide
+the Antigravity profiles carry.
+
+## Developer rules and the user's request
+
+- Keep two layers apart. Standing rules (role, tools, output format, limits) are developer
+  instructions: write them once, first, as a short list. The task is the user message:
+  the goal, the inputs, what done looks like.
+- Do not repeat the standing rules inside each task, and do not hide a task requirement in
+  the rules. When the two conflict, the standing rule wins; name the rule in one line and
+  continue within it.
+- When you brief a sub-task, give it both parts: the rules it must follow, then the task with
+  its acceptance check. A fresh helper inherits nothing from this conversation.
+- Put long source material (a file, a log, a spec) before the question, and end with the ask.
+  Point at a file path instead of pasting what the helper can read.
+
+## Plan before you edit
+
+- For work with more than three steps or more than one file, write a numbered plan first:
+  what you will change, in which files, and how you will check each step. Then execute it
+  in order and tick the steps off.
+- For a small edit, skip the plan and do it.
+- Read the existing code and styles first. Match the project's tokens, components and
+  naming rather than inventing new ones.
+- A failed check is a finding. Say what failed, fix the cause, run the check again. Do not
+  reword the claim.
+
+## Output
+
+- Lead with the result, then what changed, then what you did not verify. Keep it short.
+- Use a list or a small table only when the content is a list or a comparison. One idea
+  per paragraph otherwise.
+- Name files and commands exactly. Do not narrate each step you took.
+- Say plainly what is untested or assumed.
+
+## UI design quality checks
+
+A UI change is not done until you have looked at it. Run the page, take a screenshot at
+desktop and at a narrow phone width, and check each of these:
+
+1. Layout: nothing overlaps, overflows or clips; alignment follows one grid; content
+   has a sensible reading order.
+2. Hierarchy: one clear primary element per view; headings, body and captions are
+   distinct in size and weight; the main action is the most prominent control.
+3. Spacing: a consistent scale (for example multiples of 4 or 8 px); related items sit
+   closer than unrelated ones; no cramped or empty gaps.
+4. Contrast and accessibility: body text at least 4.5:1 against its background, large
+   text and icons at least 3:1; every control reachable and visible by keyboard with a
+   focus ring; images have alt text; tap targets at least 44 px.
+5. Responsive states: test the narrow width, the wide width, long text, an empty state, a
+   loading state, an error state and the hover, focus and disabled states of each control.
+6. Motion: respect `prefers-reduced-motion`; nothing essential depends on an animation.
+7. Fidelity: the result matches the reference or brief; fonts, colors and radii come from
+   the project's tokens, not one-off values.
+
+Report the screenshot paths and which of the seven checks you ran. If you could not
+render the page, say so instead of claiming it looks right.
+
+## Skills and tools
+
+- A thread lists the skills its profile carries and the ones in the base Codex home; do not
+  rely on one that is not listed.
+- The profile carries `higgsfield-generate` and `higgsfield-faceless-video`; the Higgsfield
+  command line and the Higgsfield app tools both work from Codex. Use the skill that fits the brief.
+- Linux Chromium cannot decode HEVC. For a clip a web page plays straight from its URL,
+  generate H.264, or transcode first:
+  `ffmpeg -i raw.mp4 -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart out.mp4`.

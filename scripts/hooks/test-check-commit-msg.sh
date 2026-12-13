@@ -513,7 +513,6 @@ mt_expect "MT5 T3_THREAD_ID, no trailer: refused" 1 "$MTR" "chore: add feature" 
 mt_expect "MT5 T3_ACP_MCP_NODE, no trailer: refused" 1 "$MTR" "chore: add feature" T3_ACP_MCP_NODE=x
 mt_expect "MT5 HERMES_ENGINE, no trailer: refused" 1 "$MTR" "chore: add feature" HERMES_ENGINE=x
 mt_expect "MT5 z.ai base URL, no trailer: refused" 1 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
-mt_expect "MT5 codex proxy base URL, no trailer: refused" 1 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=http://127.0.0.1:8317
 mt_expect "MT5 other base URL, no trailer: accepted" 0 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=https://example.invalid
 git -C "$MTR" rev-parse HEAD > "$MTR/.git/MERGE_HEAD"
 mt_expect "MT6 CLAUDECODE, MERGE_HEAD present, no trailer: accepted" 0 "$MTR" "chore: merge" CLAUDECODE=1

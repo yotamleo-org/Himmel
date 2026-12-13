@@ -1850,7 +1850,7 @@ jobs:
   # `shell: bash` because the run lines below chain with `&&`.
   bun-suites:
     # Ungated (trust judge j2543g): `bun test scripts/telegram` globs suites that
-    # run extensionless scripts (scripts/claude-codex), so it runs on every PR like main.
+    # run extensionless scripts, so it runs on every PR like main.
     permissions:
       contents: read
       packages: read

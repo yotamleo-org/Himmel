@@ -1,4 +1,5 @@
 // scripts/lanes/tests/effort-route.test.mjs
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';

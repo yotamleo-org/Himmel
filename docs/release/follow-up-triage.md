@@ -228,11 +228,11 @@ error, exactly like a missing `--fu-class`; it is not a placement refusal.
 
 ## The class is required on a deferral
 
-The CR ledger refuses a deferral without a class (nothing is written):
+The CR ledger refuses a deferral without a class or a reason code (nothing is written). The code is one of `scope-creep`, `pre-existing`, `duplicate`, `polish` or `post-cap`:
 
 ```bash
-scripts/cr/ledger-append.sh finding ... --verdict deferred --deferred-to <TICKET> --fu-class <escape|hardening|polish> --reason "<why>"
-scripts/cr/ledger-append.sh amend ... --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> --set "reason=<why>" --reason "<why>"
+scripts/cr/ledger-append.sh finding ... --verdict deferred --deferred-to <TICKET> --fu-class <escape|hardening|polish> --reason "<why>" --reason-code <code>
+scripts/cr/ledger-append.sh amend ... --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> --set "reason=<why>" --reason "<why>" --set reason_code=<code>
 ```
 
 The amend also needs a finding class: it is attributed from the known-findings

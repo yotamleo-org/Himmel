@@ -20,7 +20,6 @@ ui.md
 guide/second-model-review.md
 launchers.md
 setup/codex.md
-setup/cli-proxy-lane.md
 hermes-runbook.md
 setup/cloud-environment.md
 telegram-bridge.md
