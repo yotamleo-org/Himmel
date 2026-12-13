@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as budget from '../verify/llm-health-budget.mjs';
 
 const SUT = join(dirname(fileURLToPath(import.meta.url)), 'openai-api.mjs');
 const KEY = 'sk-test-dummy-00000000000000000000';
@@ -442,3 +443,73 @@ test('prices file: every model it lists is priced by the lanes table at the same
     assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
   }
 });
+
+const PROBE_HEAD = 'a'.repeat(40);
+const PROBE_NOW = Date.parse('2026-12-13T12:00:00Z');
+const PROBE_MODEL = 'gpt-5.4-nano';
+
+function probeEnv(f) {
+  const dir = join(f.dir, 'budget');
+  budget.init(dir, PROBE_NOW);
+  budget.reserve(dir, { run: 'run-1', head: PROBE_HEAD, providers: ['openai'] }, PROBE_NOW);
+  return { HIMMEL_API_KIND: 'probe', HIMMEL_PROBE_RUN: 'run-1', HIMMEL_PROBE_HEAD: PROBE_HEAD, HIMMEL_PROBE_BUDGET_DIR: dir,
+    HIMMEL_PROBE_NOW: String(PROBE_NOW) };
+}
+const probeArgs = (usd = '0.0025') => ['-p', 'reply NONCE', '--model', PROBE_MODEL, '--max-budget-usd', usd, '--output-format', 'json'];
+const probeClaim = (f) => Object.values(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).runs['run-1'].lines.openai.claims)[0];
+const good = (over = {}) => ({ ...completed('NONCE', { input_tokens: 20, output_tokens: 5 }), model: PROBE_MODEL, ...over });
+
+test('probe: 64-token body cap, job id, returned model and a settled claim; the run cannot be replayed', () => withFixture({
+  responder: () => [200, good({ model: `${PROBE_MODEL}-2026-03-17` })],
+}, async (f) => {
+  const env = probeEnv(f);
+  const r = await f.run(probeArgs(), { extraEnv: env });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].body.max_output_tokens, 64);
+  assert.match(JSON.parse(r.stdout).job_id, /^openai-/);
+  assert.match(r.stderr, /llm-health-receipt: .*"status":"settled"/);
+  assert.equal(probeClaim(f).status, 'settled');
+  const again = await f.run(probeArgs(), { extraEnv: env });
+  assert.equal(again.code, 2);
+  assert.match(again.stderr, /no send left/);
+  assert.equal(f.requests.length, 1);
+}));
+
+for (const [name, reply, code] of [
+  ['401', [401, { error: { code: 'invalid_api_key', message: 'no' } }], 6],
+  ['403', [403, { error: { message: 'forbidden' } }], 6],
+  ['429 rate limit', [429, { error: { code: 'rate_limit_exceeded', message: 'slow' } }], 1],
+  ['credit exhaustion', [429, { error: { code: 'insufficient_quota', message: 'empty' } }], 6],
+  ['5xx', [503, 'busy'], 1],
+  ['redirect', [307, ''], 1],
+  ['malformed success', [200, 'not json'], 1],
+  ['missing usage', [200, good({ usage: null })], 1],
+  ['wrong model', [200, good({ model: 'gpt-5.4-mini' })], 1],
+  ['no response id', [200, good({ id: undefined })], 1],
+  ['incomplete', [200, good({ status: 'incomplete' })], 1],
+  ['output over the cap', [200, good({ usage: { input_tokens: 20, output_tokens: 65 } })], 1],
+]) {
+  test(`probe: ${name} exits ${code}, prints no result and retains both reservations`, () => withFixture({ responder: () => reply }, async (f) => {
+    const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+    assert.equal(r.code, code, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+    assert.equal(probeClaim(f).status, 'unknown');
+  }));
+}
+
+test('probe: over budget, no reserved run or a real-looking key over the seam sends nothing', () => withFixture({}, async (f) => {
+  const env = probeEnv(f);
+  for (const [usd, extra] of [['0.0026', env], ['0.0025', { ...env, HIMMEL_PROBE_RUN: 'other' }], ['0.0025', { ...env, HIMMEL_PROBE_HEAD: 'b'.repeat(40) }]]) {
+    const r = await f.run(probeArgs(usd), { extraEnv: extra });
+    assert.equal(r.code, 2, r.stderr);
+  }
+  const big = await f.run(['-p', 'x'.repeat(20000), '--model', PROBE_MODEL, '--max-budget-usd', '0.0025', '--output-format', 'json'], { extraEnv: env });
+  assert.equal(big.code, 2, big.stderr);
+  writeFileSync(join(f.dir, 'key-A.env'), 'OPENAI_API_KEY=sk-proj-looks-real-000000000000\n');
+  const real = await f.run(probeArgs(), { extraEnv: env });
+  assert.equal(real.code, 2);
+  assert.match(real.stderr, /loopback test with a dummy key/);
+  assert.equal(f.requests.length, 0);
+}));

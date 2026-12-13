@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { admitPrivate } from '../lib/google-private-egress.mjs';
 import * as geminiApi from './gemini-api.mjs';
+import * as budget from '../verify/llm-health-budget.mjs';
 import { grantFixtureHome } from './testlib-gemini-station.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1610,4 +1611,59 @@ test('QR2 without --keep-headroom-usd the lane reserves into the reserve as befo
   const r = await f.run(keepArgs());
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests.length, 1);
+}));
+
+const PROBE_HEAD = 'a'.repeat(40);
+const PROBE_NOW = Date.parse('2026-12-13T12:00:00Z');
+const PROBE_MODEL = 'gemini-2.5-flash-lite';
+
+function probeEnv(f) {
+  const dir = join(f.dir, 'budget');
+  budget.init(dir, PROBE_NOW);
+  budget.reserve(dir, { run: 'run-1', head: PROBE_HEAD, providers: ['gemini'] }, PROBE_NOW);
+  return { HIMMEL_API_KIND: 'probe', HIMMEL_PROBE_RUN: 'run-1', HIMMEL_PROBE_HEAD: PROBE_HEAD, HIMMEL_PROBE_BUDGET_DIR: dir, HIMMEL_PROBE_NOW: String(PROBE_NOW) };
+}
+const probeArgs = (usd = '0.0025') => ['-p', 'reply NONCE', '--model', PROBE_MODEL, '--max-budget-usd', usd, '--corpus', 'himmel-code', '--purpose', 'inference', '--output-format', 'json'];
+const probeClaim = (f) => Object.values(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).runs['run-1'].lines.gemini.claims)[0];
+const good = (over = {}) => ({ ...answer('NONCE', { usage: { promptTokenCount: 20, candidatesTokenCount: 5 } }), modelVersion: PROBE_MODEL, ...over });
+
+test('probe: 64-token body cap, job id, returned model and a settled claim', () => withFixture({ responder: () => [200, good()] }, async (f) => {
+  const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, 64);
+  assert.match(JSON.parse(r.stdout).job_id, /^gemini-/);
+  assert.equal(probeClaim(f).status, 'settled');
+}));
+
+const continued = good({ candidates: [{ content: { parts: [{ text: 'N' }] }, finishReason: 'CONTINUATION', continuationToken: 't1' }] });
+for (const [name, reply, code] of [
+  ['401', [401, { error: { message: 'no' } }], 6],
+  ['403', [403, { error: { message: 'forbidden' } }], 6],
+  ['429', [429, { error: { message: 'quota' } }], 1],
+  ['5xx', [503, 'busy'], 1],
+  ['redirect', [307, '', { location: 'http://127.0.0.1:1/x' }], 1],
+  ['continuation', [200, continued], 1],
+  ['malformed success', [200, 'not json'], 1],
+  ['missing usage', [200, good({ usageMetadata: undefined })], 1],
+  ['wrong model', [200, good({ modelVersion: 'gemini-3.1-flash-lite' })], 1],
+  ['no model', [200, good({ modelVersion: undefined })], 1],
+  ['no response id', [200, good({ responseId: undefined })], 1],
+]) {
+  test(`probe: ${name} exits ${code} after one request, prints no result and retains both reservations`, () => withFixture({ responder: () => reply }, async (f) => {
+    const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+    assert.equal(r.code, code, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+    assert.equal(probeClaim(f).status, 'unknown');
+  }));
+}
+
+test('probe: over budget or with no reserved run sends nothing', () => withFixture({}, async (f) => {
+  const env = probeEnv(f);
+  for (const [usd, extra] of [['0.0026', env], ['0.0025', { ...env, HIMMEL_PROBE_RUN: 'other' }]]) {
+    const r = await f.run(probeArgs(usd), { extraEnv: extra });
+    assert.equal(r.code, 2, r.stderr);
+  }
+  assert.equal(f.requests.length, 0);
 }));

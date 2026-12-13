@@ -71,6 +71,8 @@ fi
 
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
 CHAIN_ON=0 CHAIN_ACCTS="" CHAIN_SUB=0 CHAIN_SUB_ONLY=0
+PROBE=0
+[ "${HIMMEL_API_KIND:-}" != probe ] || [ -z "${HIMMEL_PROBE_RUN:-}" ] || PROBE=1
 SCRATCH_CWD="" CALL_DIR=. STUB_WATCH=()
 STATION_CHAIN=0 STATION_STRICT_REJECTION=0 STATION_CHAIN_REJECTED=0
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
@@ -310,6 +312,7 @@ run_fallback() {
 fail_over() {
   local rc="$1" class="$2" reason="$3" decision token="" run=0
   [ "${FLEET_LAUNCH_MANAGED:-false}" != true ] || return 0
+  [ "$PROBE" = 0 ] || return 0
   [ "$FAILING_OVER" = 0 ] || return 0
   FAILING_OVER=1
   if [ "$class" = refused-policy ]; then
@@ -541,6 +544,18 @@ case "${HIMMEL_CLAUDE_LANE:-}" in ""|native) ;; *) refuse "conflicting lane HIMM
 
 [ -z "$PARSE_ERR" ] || refuse "$PARSE_ERR"
 
+if [ "$PROBE" = 1 ]; then
+  NO_FB="a probe never falls back or rotates"
+  { [ "$HIMMEL_API_ACCOUNT" != auto ] && [ "$CHAIN_ON" = 0 ] && [ "${HIMMEL_API_FALLBACK:-off}" = off ]; } ||
+    refuse "a probe names one account: no auto, chain or fallback"
+  [ -z "${HIMMEL_API_TOOLS:-}" ] || refuse "a probe is tool-free"
+  case " ${ARGS[*]} " in *" --effort "*|*" --append-system-prompt-file "*) refuse "a probe takes no --effort or --append-system-prompt-file" ;; esac
+  case "$MODEL" in haiku|claude-haiku-5-5) ;; *) refuse "a probe runs haiku only" ;; esac
+  [ "$FORMAT" = json ] || refuse "a probe needs --output-format json"
+  awk -v b="$BUDGET" 'BEGIN { exit !(b ~ /^[0-9]+([.][0-9]+)?$/ && b + 0 > 0 && b + 0 <= 0.02) }' ||
+    refuse "a probe budget is at most 0.020"
+fi
+
 KIND="${HIMMEL_API_KIND:-other}"
 case "$KIND" in ""|*[!A-Za-z0-9._-]*) refuse "HIMMEL_API_KIND has characters outside [A-Za-z0-9._-]" ;; esac
 ROLE_ACCTS=""
@@ -678,6 +693,10 @@ fi
 immune() { ( trap '' TERM INT HUP; exec "$@" ); }
 
 state() { immune node "$REPO/scripts/lib/api-credit-state.mjs" "$@"; }
+if [ "$PROBE" = 1 ]; then
+  ANTHROPIC_API_KEY="$KEY" node "$REPO/scripts/verify/llm-health-budget.mjs" preflight --provider anthropic </dev/null 3<&- 6<&- ||
+    refuse "the probe preflight failed; nothing was sent"
+fi
 RESERVED="$(state reserve --id "$JOB_ID" --usd "$BUDGET")"
 case "$RESERVED" in *'"verdict":"PROCEED"'*) ;; *)
   refuse "reservation refused: $(printf '%s' "$RESERVED" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p'): $RESERVED" ;;
@@ -690,6 +709,7 @@ DEAD_SETTLED=0
 settle_dead() {
   [ "$DEAD_SETTLED" = 0 ] || return 0
   DEAD_SETTLED=1
+  if [ "$PROBE" = 1 ]; then state unknown --id "$JOB_ID" >/dev/null 2>&1; return; fi
   state settle --id "$JOB_ID" --usd "${1:-0.000000}" --completion verified >/dev/null 2>&1 ||
     state unknown --id "$JOB_ID" >/dev/null 2>&1
 }
@@ -732,6 +752,15 @@ on_signal() {
 trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
+LAUNCH_CMD=("$CLAUDE_BIN")
+PROBE_UNSET=()
+WATCHDOG_S="$CALL_TIMEOUT_S"
+if [ "$PROBE" = 1 ]; then
+  LAUNCH_CMD=(node "$REPO/scripts/verify/llm-health-budget.mjs" claude-probe --job "$JOB_ID" -- "$CLAUDE_BIN")
+  PROBE_UNSET=(-u NODE_OPTIONS -u NODE_EXTRA_CA_CERTS -u NODE_TLS_REJECT_UNAUTHORIZED -u NODE_USE_ENV_PROXY)
+  [ "$WATCHDOG_S" -le 30 ] || WATCHDOG_S=30
+  WATCHDOG_S=$((WATCHDOG_S + 10))
+fi
 ( cd "$CALL_DIR" && ANTHROPIC_API_KEY="$KEY" exec env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u ANTHROPIC_FEDERATION_RULE_ID \
   -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE \
   -u ANTHROPIC_ORGANIZATION_ID -u ANTHROPIC_AUTH_TOKEN -u HIMMEL_API_LANE -u HIMMEL_API_KEY_ID \
@@ -739,13 +768,13 @@ CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
   -u LQ_API_KEY -u LQ_API_ACCOUNT -u LQ_API_KEY_ID -u LQ_API_LANE -u HIMMEL_API_KIND -u HIMMEL_API_CACHE_TTL \
   -u HIMMEL_API_BRANCH -u HIMMEL_API_HEAD -u HIMMEL_API_PR \
   -u HIMMEL_API_FALLBACK -u HIMMEL_API_CHAIN -u HIMMEL_API_ALERT_CMD -u HIMMEL_API_ALERT_DIR -u HIMMEL_API_ALERT_ENV_ROOT \
-  ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
+  ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} ${PROBE_UNSET[@]+"${PROBE_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
-  "$CLAUDE_BIN" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
+  "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
   "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
 ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
-  sleep "$CALL_TIMEOUT_S" & wait $!; : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
+  sleep "$WATCHDOG_S" & wait $!; : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
 WATCHDOG_PID=$!
 wait "$CALL_PID"
 RC=$?
@@ -764,11 +793,13 @@ if [ "$RC" -eq 0 ] && [ -n "$COST" ]; then
     *) echo "claude-api: warning: settle failed ($SETTLED); keeping the reservation as unknown" >&2
        state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown ;;
   esac
+  [ "$PROBE" = 0 ] || [ "$OUTCOME" = settled ] || { : >"$OUT"; RC=1; }
 elif [ "$RC" -ne 0 ]; then
   COST="${COST:-0.000000}"
   settle_dead "$COST"; OUTCOME=failed
 else
   state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown
+  [ "$PROBE" = 0 ] || { : >"$OUT"; RC=1; echo "claude-api: the probe result carried no cost; refusing it" >&2; }
 fi
 
 EXIT_RC="$RC"

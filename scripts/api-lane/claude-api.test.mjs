@@ -3131,3 +3131,32 @@ test('scrub stubs: the subscription fallback leaves none either, tool-free or to
     assert.equal(existsSync(join(co, 'package.json')), false, `stub left in the checkout (tools=${tools})`);
   }
 });
+
+const probeAsk = (model, usd) => ['-p', 'hi', '--model', model, '--permission-mode', 'dontAsk', '--max-budget-usd', usd, '--output-format', 'json'];
+for (const [name, args, extra, why] of [
+  ['a budget over 0.020', probeAsk('haiku', '0.021'), {}, /at most 0\.020/],
+  ['another model', probeAsk('claude-sonnet-5-5', '0.02'), {}, /haiku only/],
+  ['a tool grant', probeAsk('haiku', '0.02'), { HIMMEL_API_TOOLS: 'Read' }, /tool-free/],
+  ['auto routing', probeAsk('haiku', '0.02'), { HIMMEL_API_ACCOUNT: 'auto', ANTHROPIC_API_KEY: undefined }, /no auto, chain or fallback/],
+  ['a fallback opt-in', probeAsk('haiku', '0.02'), { HIMMEL_API_FALLBACK: 'on' }, /no auto, chain or fallback/],
+  ['an effort', [...probeAsk('haiku', '0.02'), '--effort', 'high'], {}, /no --effort/],
+  ['no reserved run', probeAsk('haiku', '0.02'), {}, /preflight failed/],
+]) {
+  test(`probe mode refuses ${name} before any call, reservation, alert or fallback`, () => {
+    const f = fixture();
+    const r = f.run(args, { HIMMEL_API_KIND: 'probe', HIMMEL_PROBE_RUN: 'run-1', HIMMEL_PROBE_HEAD: 'a'.repeat(40), ...extra });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, why);
+    assert.equal(f.called(), false);
+    assert.equal(existsSync(f.paths.state), false);
+    assert.equal(existsSync(f.paths.alertLog), false);
+  });
+}
+
+test('kind=probe without a reserved run is only a label, as measure-credit uses it', () => {
+  const f = fixture();
+  const r = f.run(f.good, { HIMMEL_API_KIND: 'probe' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(f.record().trim()).kind, 'probe');
+  assert.equal(f.status().reserved_usd, '0.000000');
+});
