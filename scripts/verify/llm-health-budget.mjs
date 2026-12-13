@@ -295,11 +295,13 @@ export function openProbe(env, { provider, model, upstream, key }) {
       const receipt = { job_id: job, run, head, provider, model, status: actual === null ? 'unknown' : 'settled',
         cost_micro: actual, bound_micro: bounds.get(job) ?? null, at: new Date(mode.now()).toISOString(), ...meta };
       let ok = true;
+      let recorded = false;
       try {
         settle(mode.dir, { run, provider, job, actual }, mode.now());
+        recorded = true;
         if (actual !== null && actual > receipt.bound_micro) ok = false;
-      } catch { ok = false; receipt.status = 'unknown'; }
-      try { appendReceipt(mode.dir, receipt); } catch { ok = false; }
+        appendReceipt(mode.dir, receipt);
+      } catch { ok = false; if (!recorded) receipt.status = 'unknown'; }
       process.stderr.write(`llm-health-receipt: ${JSON.stringify(receipt)}\n`);
       return ok;
     },

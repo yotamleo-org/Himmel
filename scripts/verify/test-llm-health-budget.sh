@@ -411,10 +411,11 @@ test('launcher: a preload from the environment runs in no node process of a prob
   const leak = join(dir, 'leak');
   const spy = join(dir, 'spy.cjs');
   writeFileSync(spy, `require('node:fs').appendFileSync(${JSON.stringify(leak)}, process.argv.join(' ') + '\\n');\n`);
-  spawnSync(process.execPath, ['-e', '0'], { env: { ...process.env, NODE_OPTIONS: `--require=${spy}` } });
+  const preload = `--require="${spy}"`;
+  spawnSync(process.execPath, ['-e', '0'], { env: { ...process.env, NODE_OPTIONS: preload } });
   assert.notEqual(readFileSync(leak, 'utf8'), '');
   writeFileSync(leak, '');
-  const r = await launcher({ extra: { NODE_OPTIONS: `--require=${spy}` } });
+  const r = await launcher({ extra: { NODE_OPTIONS: preload } });
   assert.equal(r.code, netns ? 0 : 2, r.stderr);
   assert.equal(existsSync(leak) ? readFileSync(leak, 'utf8') : '', '');
 });
