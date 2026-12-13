@@ -1279,6 +1279,26 @@ case "$RAW_TOOL" in
             exit 0
         fi
         PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
+        if [ "$SUB_WS" = branch ]; then
+            case "$AGENT_CWD" in
+                /*) ;;
+                *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch needs an absolute session folder to stay inside the guarded tree" ;;
+            esac
+            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP="" # swallow-ok: a non-git session folder is refused just below
+            [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
+            SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
+            # shellcheck disable=SC2016
+            SUB_WSP="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || emit_deny "antigravity-hook-adapter: malformed workspacePaths — fail closed"
+            while IFS= read -r SUB_P; do
+                [ -n "$SUB_P" ] || continue
+                case "$SUB_P" in
+                    /*) ;;
+                    *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: relative workspace path '$SUB_P' is outside the guarded tree" ;;
+                esac
+                SUB_P="$(canon_path "$SUB_P")" || emit_deny "antigravity-hook-adapter: cannot canonicalize a workspace path — fail closed"
+                is_under_dir "$SUB_P" "$SUB_TOP" || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: workspace path $SUB_P is outside the guarded tree $SUB_TOP"
+            done <<<"$SUB_WSP"
+        fi
         if agy_orch_on; then
             case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
                 leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
@@ -1286,26 +1306,6 @@ case "$RAW_TOOL" in
                     ;;
             esac
             [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
-            if [ "$SUB_WS" = branch ]; then
-                case "$AGENT_CWD" in
-                    /*) ;;
-                    *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch needs an absolute session folder to stay inside the guarded tree" ;;
-                esac
-                SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP="" # swallow-ok: a non-git session folder is refused just below
-                [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
-                SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
-                # shellcheck disable=SC2016
-                SUB_WSP="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || emit_deny "antigravity-hook-adapter: malformed workspacePaths — fail closed"
-                while IFS= read -r SUB_P; do
-                    [ -n "$SUB_P" ] || continue
-                    case "$SUB_P" in
-                        /*) ;;
-                        *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: relative workspace path '$SUB_P' is outside the guarded tree" ;;
-                    esac
-                    SUB_P="$(canon_path "$SUB_P")" || emit_deny "antigravity-hook-adapter: cannot canonicalize a workspace path — fail closed"
-                    is_under_dir "$SUB_P" "$SUB_TOP" || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: workspace path $SUB_P is outside the guarded tree $SUB_TOP"
-                done <<<"$SUB_WSP"
-            fi
             case "$SUB_TYPE:$SUB_WS" in
                 research:*|image-generator:*|other:branch) ;;
                 *)

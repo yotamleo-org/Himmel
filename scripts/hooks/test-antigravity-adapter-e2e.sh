@@ -435,7 +435,7 @@ assert_deny "research invoke_subagent refused when peer-tainted and the guard is
 assert_deny "branch-workspace invoke_subagent refused when peer-tainted and the guard is enabled" "peer-taint-gate" \
     "$(make_pre invoke_subagent "$(jq -cn '{Prompt:"p",Role:"r",TypeName:"general",Workspace:"branch"}')")" HOME="$TAINT_HOME" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 
-echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model (strict checks behind antigravity_orchestration) =="
+echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model (checkout containment always; other strict checks behind antigravity_orchestration) =="
 ws_args() { jq -cn --arg t "$1" --arg w "$2" '{Prompt:"p", Role:"r", TypeName:$t} + (if $w == "-" then {} else {Workspace:$w} end)'; }
 for w in share inherit branch; do
     assert_pass "research subagent with Workspace $w passes" \
@@ -451,8 +451,6 @@ for w in share inherit; do
     assert_deny "write-capable subagent with Workspace $w denied when enabled (it shares a writer's folder)" "worktree" \
         "$(make_pre invoke_subagent "$(ws_args general "$w")")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 done
-assert_pass "write-capable subagent with Workspace branch passes inside the guarded tree" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 assert_pass "subagent with no TypeName and Workspace branch passes inside the guarded tree" \
     "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","Workspace":"branch"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
 for w in fork Branch ' share' $'branch\n' none; do
@@ -468,29 +466,35 @@ if [ ! -d "$PLAIN_DIR" ] || git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/
 else
     ok "6c precondition: the plain directory exists and is not inside a git checkout"
 fi
-assert_deny "Workspace branch refused when enabled and the session folder is not a git checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR" "$(jq -cn --arg a "$WT_REPO" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_deny "Workspace branch refused when enabled and the session has no cwd" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_pass "Workspace branch passes when every workspace path is inside the session checkout" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_deny "Workspace branch refused when enabled and a workspace path sits outside the session checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+for ws_state in "by default" "when enabled"; do
+ws_cfg=()
+[ "$ws_state" = "by default" ] || ws_cfg=(HIMMEL_CONFIG_DIR="$WG_ON_CFG")
+assert_pass "write-capable subagent with Workspace branch passes $ws_state inside the guarded tree" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_deny "Workspace branch refused $ws_state and the session folder is not a git checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR" "$(jq -cn --arg a "$WT_REPO" '[$a]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_deny "Workspace branch refused $ws_state and the session has no cwd" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_pass "Workspace branch passes $ws_state when every workspace path is inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_deny "Workspace branch refused $ws_state and a workspace path sits outside the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
 for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' '["\u0000"]' '["/x\u0009y"]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
-    assert_deny "Workspace branch refused when enabled for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
-        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+    assert_deny "Workspace branch refused $ws_state for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
+        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")" ${ws_cfg[@]+"${ws_cfg[@]}"}
 done
-ln -s "$MAIN_REPO" "$WT_REPO/lnk-main"
-assert_deny "Workspace branch refused when enabled and a workspace path is a symlink out of the session checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_deny "Workspace branch refused when enabled and a workspace path climbs out of the session checkout with .." "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_pass "Workspace branch passes when a workspace path is a symlink that stays inside the session checkout" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_pass "Workspace branch passes when workspacePaths is an empty array" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_pass "control: research Workspace share still passes with a workspace path outside the session checkout" \
-    "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
+ln -sfn "$MAIN_REPO" "$WT_REPO/lnk-main"
+assert_deny "Workspace branch refused $ws_state and a workspace path is a symlink out of the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_deny "Workspace branch refused $ws_state and a workspace path climbs out of the session checkout with .." "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_pass "Workspace branch passes $ws_state when a workspace path is a symlink that stays inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_pass "Workspace branch passes $ws_state when workspacePaths is an empty array" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')" ${ws_cfg[@]+"${ws_cfg[@]}"}
+assert_pass "control: research Workspace share still passes $ws_state with a workspace path outside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")" ${ws_cfg[@]+"${ws_cfg[@]}"}
+done
 assert_deny "invoke_subagent refused when the session is peer-tainted, whatever the Workspace" "peer-taint-gate" \
     "$(make_pre invoke_subagent "$(ws_args general branch)")" HOME="$TAINT_HOME"
 
