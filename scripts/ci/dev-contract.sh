@@ -109,7 +109,7 @@ def snapshot():
     base = git('rev-parse', '--verify', ref + '^{commit}')
     merge = git('merge-base', '--all', base, head)
     paths = git('diff', '--name-only', '--no-renames', '-z', merge, head).split('\0')[:-1]
-    if not paths or '\n' in merge or any(re.search(r'[\x00-\x1f]', p) for p in paths):
+    if not paths or '\n' in merge or any(not p.strip() or re.search(r'[\x00-\x1f]', p) for p in paths):
         raise ValueError('empty or unknown scope, check the target and changed paths')
     files = {'title': args.title_file, 'body': args.body_file}
     if args.ticket_file:
@@ -128,9 +128,12 @@ def snapshot():
                 slow = sorted([*slow, evidence])
             if explicit_requirement and any(t['decision'] != 'required' for t in decisions.values()):
                 key = keys[0] if len(keys) == 1 else args.ticket_file.stem
-                declared = re.match(rb'---\r?\nkey: "([A-Z][A-Z0-9]+-[1-9][0-9]*)"\r?\n', content['ticket'])
-                if declared:
-                    key = declared[1].decode()
+                lines = content['ticket'].decode().splitlines()
+                if lines[:1] == ['---'] and '---' in lines[1:]:
+                    for line in lines[1:lines.index('---', 1)]:
+                        if line.startswith('key:'):
+                            key = line[4:].strip().strip("'\"")
+                            break
                 if key not in decisions:
                     raise ValueError('policy: identify the explicit ticket with its mirror key or KEY.md filename')
                 if decisions[key]['decision'] != 'required':

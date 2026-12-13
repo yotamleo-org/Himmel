@@ -49,6 +49,13 @@ echo topic >>README.md
 commit
 run
 run --verify
+mv "$d/$key.md" "$d/first"
+touch '   '
+commit
+red 'unknown scope'
+rm '   '
+commit
+mv "$d/first" "$d/$key.md"
 printf 'feat: [%s] [%s-43] check both\n' "$key" "$JIRA_PROJECT_KEY" >"$title"
 red 'policy.*mirror'
 mv "$d/$key.md" "$d/first"
@@ -144,7 +151,7 @@ mkdir "$d/drafts"
 cp "$d/ticket" "$d/drafts/$key.md"
 run --ticket-file "$d/drafts/$key.md"
 run --verify --ticket-file "$d/drafts/$key.md"
-printf '%s\n' '---' "key: \"$key\"" '---' >"$d/draft"
+printf '%s\n' '---' 'type: Task' "key: \"$key\"" '---' >"$d/draft"
 cat "$d/ticket" >>"$d/draft"
 run --ticket-file "$d/draft"
 cp "$d/ticket" "$d/drafts/$JIRA_PROJECT_KEY-43.md"
