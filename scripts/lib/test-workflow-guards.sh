@@ -57,7 +57,7 @@ else
 fi
 
 echo "=== 5. a \\uXXXX-encoded property name is read ==="
-CFG_ESC="$(mkcfg esc '{"policy":{"workflowGuards":{"chief_dispatch":true}}}')"
+CFG_ESC="$(mkcfg esc '{"policy":{"workflow\u0047uards":{"chief_dispatch":true}}}')"
 check_rc "escaped workflowGuards key enables chief_dispatch" 0 env HIMMEL_CONFIG_DIR="$CFG_ESC" bash "$LIB" enabled chief_dispatch
 
 echo "=== Summary: $PASS passed, $FAIL failed ==="
