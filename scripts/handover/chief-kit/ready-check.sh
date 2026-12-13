@@ -1716,7 +1716,9 @@ ev_decide() {
         return 0
     fi
     case "$last" in
-        "evidence: required") echo "REQ" ;;
+        "evidence: required")
+            last=$(printf '%s\n' "$out" | sed -n 's/^required\.sh: opt-out refused: //p' | awk '{ printf "%s%s", s, $0; s = "; " }')
+            echo "REQ${last:+ $key: $last}" ;;
         "evidence: not required ("*")") last="${last#evidence: not required (}"; echo "OK ${last%)}" ;;
         *) echo "FAIL unreadable input ($key: required.sh answered: ${last:-no output})" ;;
     esac
@@ -1772,7 +1774,7 @@ if [ "$ONLY7" -eq 0 ]; then
             ev_out="FAIL unread (cannot resolve the Jira mirror with $ev_lib/jira-project.sh)"
         else
             ev_changed=$(printf '%s\n%s\n' "$files_json" "$ev_prev" | awk 'NF')
-            ev_req_any=0; ev_why=""
+            ev_req_any=0; ev_why=""; ev_refused=""
             for ev_k in $ev_keys; do
                 if [ ! -f "$ev_dir/$ev_k.md" ]; then
                     ev_res="FAIL unread ($ev_k jira mirror)"
@@ -1783,6 +1785,7 @@ if [ "$ONLY7" -eq 0 ]; then
                     FAIL*) ev_out="$ev_out
 $ev_res" ;;
                     REQ) ev_req_any=1 ;;
+                    "REQ "*) ev_req_any=1; ev_refused="${ev_refused:+$ev_refused; }${ev_res#REQ }" ;;
                     "OK "*) [ -n "$ev_why" ] || ev_why="${ev_res#OK }" ;;
                 esac
             done
@@ -1799,7 +1802,7 @@ $ev_res" ;;
                     ev_m=$(printf '%s\n' "$ev_m" | awk 'NF { l = $0 } END { print l }')
                     case "$ev_m_rc" in
                         0) ev_out="PASS ${ev_m#evidence: }" ;;
-                        1) ev_out="FAIL ${ev_m#evidence: }" ;;
+                        1) ev_out="FAIL ${ev_m#evidence: }${ev_refused:+ (opt-out refused, $ev_refused)}" ;;
                         *) ev_out="FAIL unreadable input (${ev_m#required.sh: })" ;;
                     esac
                 fi

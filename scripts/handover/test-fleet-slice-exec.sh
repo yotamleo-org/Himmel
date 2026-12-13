@@ -54,7 +54,9 @@ case "$method" in
   SetUnitProperties) exit "$W_RC" ;;
   StartTransientUnit)
     if [ "$S_RC" = 0 ]; then
-      line="0::/user.slice/user-1000.slice/user@1000.service/himmel.slice/himmel-fleet.slice/$unit"
+      sl=himmel-fleet.slice
+      case "$*" in *"Slice s himmel-batch.slice"*) sl=himmel-batch.slice ;; esac
+      line="0::/user.slice/user-1000.slice/user@1000.service/himmel.slice/$sl/$unit"
       case "$MOVE" in
         now) printf '%s\n' "$line" >> "$D/cg" ;;
         late) ( exec 8<>"$D/fifo"; read -r -t 0.25 -u 8 _x; printf '%s\n' "$line" >> "$D/cg" ) & ;;
@@ -79,10 +81,11 @@ CMD
 }
 
 ENVV=()
+OPTS=()
 fse() {
   local w="$1" d="$2"
-  env "FLEET_SLICE_PROC_CGROUP=$d/cg" "XDG_RUNTIME_DIR=$d" ${ENVV[@]+"${ENVV[@]}"} \
-    "$BASH_ABS" -p "$w" "$d/busctl" "$TIMEOUT_ABS" "${LOGF:-$d/log}" -- "$d/cmd" > "$d/out" 2> "$d/err" < /dev/null &
+  env "FLEET_SLICE_PROC_CGROUP=$d/cg" "XDG_RUNTIME_DIR=$d" "XDG_CONFIG_HOME=$d/xdg" ${ENVV[@]+"${ENVV[@]}"} \
+    "$BASH_ABS" -p "$w" "$d/busctl" "$TIMEOUT_ABS" "${LOGF:-$d/log}" ${OPTS[@]+"${OPTS[@]}"} -- "$d/cmd" > "$d/out" 2> "$d/err" < /dev/null &
   WPID=$!
   wait "$WPID"
   WRC=$?
@@ -179,6 +182,47 @@ rows() {
 
 echo "== rows 6a-6j =="
 rows "$WRAP" real
+
+HIM_CALL='--quiet --timeout=700ms --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager'
+
+ext_rows() {
+  local w="$1" d want got
+  RUN="$2"
+  ENVV=(); LOGF=""; OPTS=()
+
+  d="$(newdir 7a)"; mk_busctl "$d" 0 0 now plain; mk_cmd "$d" 0
+  fse "$w" "$d"
+  want="$HIM_CALL SetUnitProperties sba(sv) himmel.slice true 1 CPUWeight t 30
+$HIM_CALL StartTransientUnit ssa(sv)a(sa(sv)) himmel-fleet-$WPID-EPOCH.scope fail 3 PIDs au 1 $WPID Slice s himmel-fleet.slice CollectMode s inactive-or-failed 0"
+  got="$(sed -E 's/(himmel-fleet-[0-9]+-)[0-9]+\.scope/\1EPOCH.scope/' "$d/calls")"
+  chk 7a "no unit name, no property list, no caller: the busctl calls are today's, byte for byte" "$want" "$got"
+
+  d="$(newdir 7b)"; mk_busctl "$d" 0 0 now plain; mk_cmd "$d" 0
+  mkdir -p "$d/xdg/systemd/user"; : > "$d/xdg/systemd/user/himmel.slice"
+  fse "$w" "$d"
+  hasnt 7b "himmel.slice installed: no runtime weight call" "$d/calls" "SetUnitProperties"
+  has 7b "himmel.slice installed: the scope call is unchanged" "$d/calls" "Slice s himmel-fleet.slice CollectMode s inactive-or-failed 0"
+  chk 7b "himmel.slice installed: the command runs once" 1 "$(counter "$d")"
+  hasnt 7b "himmel.slice installed: no WARN" "$d/log" "WARN"
+
+  d="$(newdir 7c)"; mk_busctl "$d" 0 0 now plain; mk_cmd "$d" 0
+  mkdir -p "$d/xdg/systemd/user"; : > "$d/xdg/systemd/user/himmel.slice"
+  OPTS=(--unit himmel-batch-suite-9-9.scope --slice himmel-batch.slice --collect inactive --prop "MemoryHigh t 100" --caller t3code-claude-ab.scope)
+  fse "$w" "$d"
+  OPTS=()
+  want="$HIM_CALL StartTransientUnit ssa(sv)a(sa(sv)) himmel-batch-suite-9-9.scope fail 6 PIDs au 1 $WPID Slice s himmel-batch.slice CollectMode s inactive MemoryHigh t 100 BindsTo as 1 t3code-claude-ab.scope After as 1 t3code-claude-ab.scope 0"
+  chk 7c "unit, slice, collect mode, property and caller reach the scope call" "$want" "$(cat "$d/calls")"
+  chk 7c "the command runs once" 1 "$(counter "$d")"
+  hasnt 7c "the scope is seen in the named slice: no WARN" "$d/log" "WARN"
+
+  d="$(newdir 7d)"; mk_busctl "$d" 0 0 now plain; mk_cmd "$d" 0
+  OPTS=(--unit himmel-batch-suite-9-9.scope --slice himmel-batch.slice)
+  fse "$w" "$d"
+  OPTS=()
+  has 7d "a unit name alone still sets the weight when no himmel.slice file exists" "$d/calls" "CPUWeight t 30"
+  has 7d "a unit name alone: the name is used" "$d/calls" "himmel-batch-suite-9-9.scope fail 3 PIDs"
+}
+ext_rows "$WRAP" ext
 
 mutant() {
   mkdir -p "$T/mut/$1"
