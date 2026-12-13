@@ -152,7 +152,7 @@ for on in true false; do
 done
 ok "d: a user opt-out and a symlinked settings file survive the plugin leg"
 
-grep -q 'wire_user_claude_md'"$repo_root/scripts/himmel-update.sh" && fail "c: the update writes a user rule file again"
+grep -q 'wire_user_claude_md' "$repo_root/scripts/himmel-update.sh" && fail "c: the update writes a user rule file again"
 ok "c: the update never writes a user rule file (A19)"
 
 echo "PASS: test-a29-pre-m2.sh"

@@ -2807,11 +2807,20 @@ sync_marketplaces() {
 }
 
 _replace_keeping_link() {
-    if [ -L "$2" ]; then
-        cat "$1" > "$2" && rm -f "$1"
-    else
-        mv "$1" "$2" # prim-ok: cp -p sibling of the target, so the rename is atomic and keeps its mode
+    local src="$1" dest="$2" next
+    while [ -L "$dest" ]; do
+        next=$(readlink "$dest") || return 1
+        case "$next" in
+            /*) dest="$next" ;;
+            *)  dest="$(dirname "$dest")/$next" ;;
+        esac
+    done
+    if [ "$dest" != "$2" ]; then
+        cp -p "$src" "$dest.new.$$" || return 1
+        rm -f "$src"
+        src="$dest.new.$$"
     fi
+    mv "$src" "$dest" # prim-ok: cp -p sibling of the target, so the rename is atomic and keeps its mode
 }
 
 _strip_install_enables() {
