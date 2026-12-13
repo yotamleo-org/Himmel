@@ -37,7 +37,8 @@ untracked_suite_in_worktree() {
     local path="$1" top="$2" dir real_top real_dir CDPATH=''
     [ -f "$path" ] && [ ! -L "$path" ] || return 1
     case "$path" in */*) dir="${path%/*}"; [ -n "$dir" ] || dir=/ ;; *) dir=. ;; esac
-    real_dir=$(cd "$dir" 2>/dev/null && pwd -P) || return 1
+    case "$dir" in /*) ;; *) dir="./$dir" ;; esac
+    real_dir=$(cd -- "$dir" >/dev/null 2>&1 && pwd -P) || return 1
     real_top=$(cd "$top" 2>/dev/null && pwd -P) || return 1
     case "$real_dir/" in "$real_top"/*) return 0 ;; esac
     return 1
@@ -49,11 +50,13 @@ suite_run_hint() {
     case "${path##*/}" in test-*.sh) : ;; *) return 1 ;; esac
     top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
     untracked_suite_in_worktree "$path" "$top" || return 1
-    case "$path" in */*) dir="${path%/*}" ;; *) dir=. ;; esac
-    dir=$(cd "$dir" && pwd -P) || return 1
+    case "$path" in */*) dir="${path%/*}"; [ -n "$dir" ] || dir=/ ;; *) dir=. ;; esac
+    case "$dir" in /*) ;; *) dir="./$dir" ;; esac
+    dir=$(cd -- "$dir" >/dev/null && pwd -P) || return 1
     top=$(cd "$top" && pwd -P) || return 1
     rel="${dir#"$top"}/${path##*/}"
     rel="${rel#/}"
+    case "$rel" in -*) rel="./$rel" ;; esac
     case "${rel%/*}" in
         scripts|scripts/handover|scripts/handover/chief-kit|scripts/cr|scripts/git|scripts/hooks|scripts/guardrails|scripts/lib|scripts/luna|scripts/ci|templates/luna-second-brain/scripts)
             printf 'bash scripts/quiet-run.sh suite -- bash %q' "$rel" ;;
@@ -71,6 +74,7 @@ run_one_hint() {
             *) if [ -f "$path" ]; then path="$(git rev-parse --show-prefix)$path"; fi ;;
         esac
     fi
+    case "$path" in -*) path="./$path" ;; esac
     printf 'bash scripts/cr/impacted-suites.sh --run %q' "$path"
 }
 
