@@ -10,6 +10,7 @@ d=$(himmel_tmp_mkdir rehearsal-test) || exit 1
 trap 'rm -rf "$d"' EXIT
 export HIMMEL_TMP_ROOT=$d
 python3 -I - "$root" "$d" <<'PY'
+import fcntl
 import hashlib
 import json
 import os
@@ -205,5 +206,12 @@ title.write_text(f'feat: [{key}] [{other}] check both')
 shutil.copyfile(proof, work / (other + '.md'))
 run()
 assert scans.read_text() == '1' and len(calls()) == 6
+old = receipt.read_bytes()
+lock = os.open(out, os.O_DIRECTORY)
+fcntl.flock(lock, fcntl.LOCK_EX)
+busy = sp.run(['bash', tool, '--base', base, '--head', 'HEAD', '--title-file', title,
+               '--proof-dir', work, '--out', out], capture_output=True)
+assert busy.returncode and b'busy' in busy.stderr and receipt.read_bytes() == old
+os.close(lock)
 print('PASS evidence rehearsal')
 PY

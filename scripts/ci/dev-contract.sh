@@ -122,15 +122,19 @@ def snapshot():
     decisions = {}
     if (anchor / evidence).is_file():
         mirror = mirror_dir(anchor)
-        if evidence not in slow:
-            available = [k for k in keys if (mirror / (k + '.md')).is_file()]
-            optional = evidence_decisions(anchor, available, paths, mirror)
-            if any(t['decision'] == 'required' for t in optional.values()):
-                slow = sorted([*slow, evidence])
-        if evidence in slow:
+        if evidence in slow or len(keys) > 1 or (mirror / (keys[0] + '.md')).is_file():
             decisions = evidence_decisions(anchor, keys, paths, mirror)
+            if evidence not in slow and any(t['decision'] == 'required' for t in decisions.values()):
+                slow = sorted([*slow, evidence])
             if explicit_requirement and any(t['decision'] != 'required' for t in decisions.values()):
-                raise ValueError('policy: explicit ticket requires evidence, refresh the mirror')
+                key = keys[0] if len(keys) == 1 else args.ticket_file.stem
+                declared = re.match(rb'---\r?\nkey: "([A-Z][A-Z0-9]+-[1-9][0-9]*)"\r?\n', content['ticket'])
+                if declared:
+                    key = declared[1].decode()
+                if key not in decisions:
+                    raise ValueError('policy: identify the explicit ticket with its mirror key or KEY.md filename')
+                if decisions[key]['decision'] != 'required':
+                    raise ValueError('policy: explicit ticket requires evidence, refresh the mirror')
     required = [metadata, remainder, *ranges, *slow]
     tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py',
                         'lib/check-pr-title.sh', 'lib/ticket-id-internal.sh', 'hooks/check-commit-msg.sh',

@@ -236,7 +236,10 @@ try:
     output.mkdir(mode=0o700, exist_ok=True)
     private(output, True)
     lock = os.open(output, os.O_DIRECTORY | os.O_NOFOLLOW)
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit('tool: rehearsal output is busy, choose another directory')
     path = output / 'receipt.json'
     path.unlink(missing_ok=True)
     try:

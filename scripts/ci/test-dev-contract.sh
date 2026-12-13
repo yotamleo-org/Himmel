@@ -50,6 +50,11 @@ commit
 run
 run --verify
 printf 'feat: [%s] [%s-43] check both\n' "$key" "$JIRA_PROJECT_KEY" >"$title"
+red 'policy.*mirror'
+mv "$d/$key.md" "$d/first"
+red 'policy.*mirror'
+mv "$d/first" "$d/$key.md"
+cp "$d/$key.md" "$d/$JIRA_PROJECT_KEY-43.md"
 run
 printf 'feat: [%s] check details\n' "$key" >"$title"
 run
@@ -106,6 +111,7 @@ cp "$d/$key.md" "$d/saved"
 printf '## Proof\nEvidence: none (class: host-tool; paths: scripts/, feature.sh) — requires a host service\n' >"$d/$key.md"
 run
 red 'policy.*ticket' --ticket-file "$d/ticket"
+mv "$d/$key.md" "$d/$JIRA_PROJECT_KEY-43.md"
 mv "$d/saved" "$d/$key.md"
 touch .git/dev-contract/sentinel
 export DEV_CONTRACT_PRIVATE_SENTINEL=private
@@ -133,6 +139,17 @@ data = dict(mode='verify', sandbox='bwrap', test=False, side=opts['--side'], ref
 (out / 'side.json').write_text(json.dumps(data))
 PYTHON
 STUB
+printf 'feat: [%s-43] [%s] check both\n' "$JIRA_PROJECT_KEY" "$key" >"$title"
+mkdir "$d/drafts"
+cp "$d/ticket" "$d/drafts/$key.md"
+run --ticket-file "$d/drafts/$key.md"
+run --verify --ticket-file "$d/drafts/$key.md"
+printf '%s\n' '---' "key: \"$key\"" '---' >"$d/draft"
+cat "$d/ticket" >>"$d/draft"
+run --ticket-file "$d/draft"
+cp "$d/ticket" "$d/drafts/$JIRA_PROJECT_KEY-43.md"
+red 'policy.*ticket' --ticket-file "$d/drafts/$JIRA_PROJECT_KEY-43.md"
+printf 'feat: [%s] check details\n' "$key" >"$title"
 run
 run --verify
 cp "$a/scripts/ci/verify-pr-evidence.sh" "$d/original"
