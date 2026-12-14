@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# scripts/ci/test-ci-pr-fail-fast.sh -- fail-fast policy of .github/workflows/ci.yml:
-# the bun-suites and shell-unit-shard matrices stop at the first red worker on pull_request ONLY;
-# push-to-main and the nightly keep every worker running so a red stays attributable.
-# A PR with one red shard plus fail-fast-cancelled siblings
-# must still read FAILED: the shell-unit aggregator's first step is executed here
-# for each rollup value, and every job has a fail-fast twin that cancels the run
-# when it fails (pull_request only). Pure text + local bash runs of extracted steps; no network.
-#
+# Promise: a failed matrix worker leaves every sibling and independent check
+# running, while each required aggregator still rejects an incomplete run.
 # Usage: bash scripts/ci/test-ci-pr-fail-fast.sh
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
@@ -17,8 +11,6 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-PR_ONLY="\${{ github.event_name == 'pull_request' }}"
-
 failfast_of() {
   awk -v job="$1" '
     /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { cur = $1; sub(/:$/, "", cur) }
@@ -26,12 +18,10 @@ failfast_of() {
   ' "$CI_YML"
 }
 
-v="$(failfast_of bun-suites)"
-if [ "$v" = "$PR_ONLY" ]; then ok "bun-suites fail-fast is pull_request only"
-else bad "bun-suites fail-fast is '${v:-<absent>}' (expected: $PR_ONLY)"; fi
-v="$(failfast_of shell-unit-shard)"
-if [ "$v" = "$PR_ONLY" ]; then ok "shell-unit-shard fail-fast is pull_request only"
-else bad "shell-unit-shard fail-fast is '${v:-<absent>}' (expected: $PR_ONLY)"; fi
+for job in node-suites bun-suites shell-unit-shard; do
+  if [ "$(failfast_of "$job")" = false ]; then ok "$job lets every worker finish"
+  else bad "$job must set fail-fast: false"; fi
+done
 
 for aggregate in shell-unit bun-suites-result; do
 body="$(awk '
@@ -64,85 +54,16 @@ for required in '    name: bun-suites (ubuntu-latest)' '    needs: bun-suites' \
   else bad "bun aggregate missing $required"; fi
 done
 
-NO_TWIN=" shell-unit bun-suites-result ci-gate guard-corpus-full "
-twin_if() { echo "failure() && needs.$1.result == 'failure' && github.event_name == 'pull_request'"; }
-
-job_block() {
-  awk -v job="$1" '
-    /^jobs:/ { in_jobs = 1; next }
-    in_jobs && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { cur = $1; sub(/:$/, "", cur) }
-    in_jobs && cur == job { print }
-  ' "$CI_YML"
-}
-job_ids="$(awk '
-  /^jobs:/ { in_jobs = 1; next }
-  in_jobs && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { s = $1; sub(/:$/, "", s); print s }
-' "$CI_YML")"
-run_body() {
-  awk '
-    /^        run: \|/ { r = 1; next }
-    r && /^          / { sub(/^          /, ""); print; next }
-    r { exit }'
-}
-needs_twin() { case "$1" in fail-fast-*) return 1 ;; esac; case "$NO_TWIN" in *" $1 "*) return 1 ;; esac; return 0; }
-
-twin_body=""
-for job in $job_ids; do
-  needs_twin "$job" || continue
-  tb="$(job_block "fail-fast-$job")"
-  if [ -z "$tb" ]; then bad "$job has no fail-fast-$job twin"; continue; fi
-  perms="$(printf '%s\n' "$tb" | awk '/^    permissions:/ { p = 1; next } p && /^      / { print; next } p { exit }')"
-  body="$(printf '%s\n' "$tb" | run_body)"
-  if ! printf '%s\n' "$tb" | grep -qx "    needs: $job"; then bad "fail-fast-$job does not need exactly $job"
-  elif ! printf '%s\n' "$tb" | grep -qxF "    if: $(twin_if "$job")"; then bad "fail-fast-$job is not gated to '$(twin_if "$job")'"
-  elif [ "$perms" != "      actions: write" ]; then bad "fail-fast-$job permissions are '$perms' (expected actions: write only)"
-  elif printf '%s\n' "$tb" | grep -qE '^[[:space:]]+(- )?uses:'; then bad "fail-fast-$job runs an action"
-  elif [ -z "$body" ]; then bad "fail-fast-$job has no run: | step"
-  elif [ -n "$twin_body" ] && [ "$body" != "$twin_body" ]; then bad "fail-fast-$job step differs from the other twins"
-  else ok "fail-fast-$job cancels the run when $job fails"; twin_body="$body"; fi
-done
-
-fixture_jobs() { jq -r "$2" "$ROOT/scripts/ci/fixtures/pr-fail-fast-jobs-$1.json" | sed 's/ (.*//' | sort -u; }
-missing=""
-for job in $(fixture_jobs green '.jobs[].name'); do
-  needs_twin "$job" || continue
-  [ -n "$(job_block "fail-fast-$job")" ] || missing="$missing $job"
-done
-if [ -z "$missing" ]; then ok "every job of PR run 39034533470 has a twin"
-else bad "jobs of PR run 39034533470 with no twin:$missing"; fi
-red="$(fixture_jobs failed '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name')"
-if [ -n "$red" ] && [ -n "$(job_block "fail-fast-$red")" ]; then ok "run 39045466700's red $red would cancel the run"
-else bad "run 39045466700's red '${red:-<none>}' has no twin"; fi
-
-writers=""
-for job in $job_ids; do
-  case "$job" in fail-fast-*) continue ;; esac
-  job_block "$job" | grep -qE '^[[:space:]]+actions:[[:space:]]*write[[:space:]]*$' && writers="$writers $job"
-done
-if [ -z "$writers" ]; then ok "only fail-fast twins hold actions: write"
-else bad "jobs other than the twins hold actions: write:$writers"; fi
-
-if [ -z "$twin_body" ]; then
-  bad "no well-formed twin step to run"
+if grep -Eq '^  fail-fast-|gh run cancel|^[[:space:]]+actions: write' "$CI_YML"; then
+  bad "a job can cancel independent checks on the same head"
 else
-  stub="$(mktemp -d -t prfailfast.XXXXXX)" || exit 1
-  trap 'rm -rf "$stub"' EXIT
-  cat > "$stub/gh" <<'STUB'
-#!/usr/bin/env bash
-if [ "$1" = "run" ] && [ "$2" = "cancel" ]; then echo "$3" >> "$CANCEL_LOG"; exit "${GH_RC:-0}"; fi
-exit 1
-STUB
-  chmod +x "$stub/gh"
-  for gh_rc in 0 1; do
-    : > "$stub/cancel.log"
-    PATH="$stub:$PATH" CANCEL_LOG="$stub/cancel.log" GH_RC="$gh_rc" RUN_ID=4242 GH_REPO=o/r \
-      bash -c "$twin_body" >/dev/null 2>&1; rc=$?
-    n="$(wc -l < "$stub/cancel.log")"
-    if [ "$rc" -eq 0 ] && [ "$n" -eq 1 ] && grep -qx 4242 "$stub/cancel.log"; then ok "twin step cancels run 4242 once (gh rc $gh_rc), exit 0"
-    else bad "twin step with gh rc $gh_rc: rc=$rc cancels=$n (expected 0 and one cancel of 4242)"; fi
-  done
+  ok "no run cancellation jobs or actions write permission"
 fi
-
+if grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$CI_YML"; then
+  ok "a superseding push can still cancel the old head"
+else
+  bad "missing PR concurrency cancellation"
+fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
