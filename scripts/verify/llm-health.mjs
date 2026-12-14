@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,7 @@ const CALL_TIMEOUT_S = 20;
 const RUN_TIMEOUT_S = 150;
 const KILL_GRACE_MS = 5000;
 const MAX_CHILD_OUTPUT = 4_000_000;
+const MAX_REQUEST_BYTES = 200_000;
 const PROXY_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
 const LIVE_REFUSED_ENV = ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_USE_ENV_PROXY', ...PROXY_ENV,
   'HIMMEL_PROBE_NOW', 'HIMMEL_PROBE_UPSTREAM', 'HIMMEL_PROBE_OPENROUTER_UPSTREAM', 'HIMMEL_OPENAI_BASE_URL', 'HIMMEL_GEMINI_BASE_URL',
@@ -72,8 +74,10 @@ function isolated() {
 
 function eligibility(route, env, now) {
   const verdict = (status, reason = null) => ({ status, reason });
-  try { B.priceFor(route.provider, route.model, now); } catch (e) { return verdict('BLOCKED', e.message); }
-  if (route.provider === 'openrouter') return env.OPENROUTER_API_KEY ? verdict('ELIGIBLE') : verdict('UNCONFIGURED', 'OPENROUTER_API_KEY is not exported');
+  const priced = () => {
+    try { B.priceFor(route.provider, route.model, now); return verdict('ELIGIBLE'); } catch (e) { return verdict('BLOCKED', e.message); }
+  };
+  if (route.provider === 'openrouter') return env.OPENROUTER_API_KEY ? priced() : verdict('UNCONFIGURED', 'OPENROUTER_API_KEY is not exported');
   const config = env[route.roster] || join(env.HOME || homedir(), '.himmel', 'state', route.state, 'config.json');
   if (!existsSync(config)) return verdict('UNCONFIGURED', 'no account roster');
   if (env.HIMMEL_API_LANE !== 'on') return verdict('BLOCKED', 'HIMMEL_API_LANE is not on');
@@ -83,10 +87,15 @@ function eligibility(route, env, now) {
   if (roster.verdict) return verdict('BLOCKED', `roster: ${roster.reason}`);
   if (!existsSync(join(dirname(roster.ledger_path), `key-${letter}.env`)) && !(route.keyEnv && env[route.keyEnv(letter)])) return verdict('BLOCKED', `no key for account ${letter}`);
   if (route.provider === 'anthropic' && !isolated()) return verdict('BLOCKED', 'no private network namespace');
-  return verdict('ELIGIBLE');
+  return priced();
 }
 
-export function plan(env, now = Date.now()) {
+const clockOf = (env) => {
+  const fixed = env.HIMMEL_PROBE_BUDGET_DIR ? Number(env.HIMMEL_PROBE_NOW) : 0;
+  return () => (Number.isSafeInteger(fixed) && fixed > 0 ? fixed : Date.now());
+};
+
+export function plan(env, now = clockOf(env)()) {
   return ROUTES.map((r) => ({ provider: r.provider, model: r.model, worst_case_micro: B.LINES[r.provider].alloc,
     sends: B.LINES[r.provider].sends, ...eligibility(r, env, now) }));
 }
@@ -154,17 +163,52 @@ export function toolFault(stdout, canary) {
   return final && final.is_error === false && final.subtype === 'success' ? null : 'no completed response';
 }
 
+export function onlyCanary(body, canary) {
+  const blocks = (Array.isArray(body?.messages) ? body.messages : []).flatMap((m) => (Array.isArray(m?.content) ? m.content : []));
+  const calls = blocks.filter((b) => b?.type === 'tool_use');
+  return calls.every((b) => b.name === 'Read' && b.input?.file_path === canary)
+    && blocks.every((b) => b?.type !== 'tool_result' || calls.some((c) => c.id === b.tool_use_id));
+}
+
+function canaryGate(relayPort, canary, seen) {
+  return createServer((req, res) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size <= MAX_REQUEST_BYTES) chunks.push(c); });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks);
+      let allowed = false;
+      try { allowed = size <= MAX_REQUEST_BYTES && onlyCanary(JSON.parse(raw.toString('utf8')), canary); } catch { }
+      if (!allowed) {
+        seen.foreign = true;
+        res.writeHead(400, { 'content-type': 'application/json', 'x-should-retry': 'false' });
+        return res.end('{"type":"error","error":{"type":"invalid_request_error","message":"health: a tool call outside the canary"}}');
+      }
+      const up = request({ host: '127.0.0.1', port: relayPort, method: req.method, path: req.url, headers: req.headers, agent: false }, (r) => {
+        res.writeHead(r.statusCode, r.headers);
+        r.pipe(res);
+      });
+      up.on('error', () => res.destroy());
+      up.end(raw);
+    });
+  });
+}
+
+const listen = (server) => new Promise((done, fail) => { server.on('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
+
 async function openrouterLeg(route, ctx) {
   const key = ctx.env.OPENROUTER_API_KEY;
   const upstream = ctx.env.HIMMEL_PROBE_OPENROUTER_UPSTREAM;
   const probe = B.openProbe({ ...ctx.env, HIMMEL_PROBE_RUN: ctx.run, HIMMEL_PROBE_HEAD: ctx.head }, { provider: 'openrouter', model: route.model, upstream, key });
   const abort = new AbortController();
   const relay = B.createRelay({ probe, key, capability: key, job: `${ctx.run}.openrouter`, upstream, signal: abort.signal });
-  await new Promise((done, fail) => { relay.server.on('error', fail); relay.server.listen(0, '127.0.0.1', done); });
   const canary = join(realpathSync(REPO), `llm-health-canary-${randomBytes(6).toString('hex')}`);
+  const seen = { foreign: false };
+  const gate = canaryGate(await listen(relay.server), canary, seen);
+  const gatePort = await listen(gate);
   const env = {
     ...without(ctx.env, (k) => /^(ANTHROPIC_|HIMMEL_PROBE_|CLAUDE_(?!OPENROUTER_)|CLAUDECODE$|AI_AGENT$)/.test(k)),
-    WORKER_SESSION_LANE: 'openrouter', OPENROUTER_ANTHROPIC_BASE_URL: `http://127.0.0.1:${relay.server.address().port}`,
+    WORKER_SESSION_LANE: 'openrouter', OPENROUTER_ANTHROPIC_BASE_URL: `http://127.0.0.1:${gatePort}`,
     OPENROUTER_MODEL: route.model, OPENROUTER_HAIKU: route.model, OPENROUTER_SONNET: route.model, OPENROUTER_OPUS: route.model,
     CLAUDE_CODE_EXTRA_BODY: '{"thinking":{"type":"disabled"}}', CLAUDE_CODE_DISABLE_THINKING: '1', MAX_THINKING_TOKENS: '0',
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(B.LINES.openrouter.maxOutput), CLAUDE_CODE_MAX_RETRIES: '0', DISABLE_PROMPT_CACHING: '1',
@@ -175,22 +219,27 @@ async function openrouterLeg(route, ctx) {
       '--permission-mode', 'dontAsk', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--max-turns', '2',
       '--max-budget-usd', route.budget], env,
     { stdin: `Call the Read tool once on ${canary} and then reply with exactly ok.`, timeoutMs: ctx.legMs() });
+    if (seen.foreign) return { out, fault: 'a tool call outside the canary' };
     if (out.timedOut) return { out, fault: 'timeout' };
     if (out.code !== 0) return { out, fault: `exit ${out.code}` };
     if (relay.state.results.length !== B.LINES.openrouter.sends || !relay.state.results.every((r) => r.ok)) return { out, fault: 'unverified send' };
     return { out, fault: toolFault(out.stdout, canary) };
   } finally {
     abort.abort();
-    relay.server.closeAllConnections();
-    relay.server.close();
+    for (const server of [gate, relay.server]) {
+      server.closeAllConnections();
+      server.close();
+    }
   }
 }
 
 function receipts(dir, run, provider) {
   let text = '';
   try { text = readFileSync(join(dir, 'receipts.jsonl'), 'utf8'); } catch { }
-  return text.split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.run === run && r.provider === provider);
+  return text.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((r) => r?.run === run && r.provider === provider);
 }
+
+const claimsOf = (dir, run, provider) => Object.values(JSON.parse(readFileSync(join(dir, 'ledger.json'), 'utf8')).runs[run].lines[provider].claims);
 
 async function runLeg(route, ctx) {
   let leg;
@@ -200,13 +249,15 @@ async function runLeg(route, ctx) {
     leg = { out: { stderr: '' }, fault: e instanceof B.BudgetRefusal ? e.message : 'internal error' };
   }
   const rows = receipts(ctx.dir, ctx.run, route.provider);
+  const claims = claimsOf(ctx.dir, ctx.run, route.provider);
+  const sends = B.LINES[route.provider].sends;
+  const open = claims.some((c) => c.status !== 'settled');
   let fault = leg.fault;
-  const unsettled = rows.find((r) => r.status !== 'settled');
-  if (unsettled) fault = unsettled.error ?? fault ?? 'unknown settlement';
-  else if (!fault && (rows.length !== B.LINES[route.provider].sends || !rows.every((r) => r.cost_micro > 0))) fault = 'no settled receipt';
-  if (fault && !rows.length) fault = /refused: ([^\n]{1,160})/.exec(leg.out.stderr)?.[1] ?? fault;
-  return { status: fault ? 'FAIL' : 'PASS', reason: fault, requests: rows.length,
-    cost_micro: unsettled ? null : rows.reduce((s, r) => s + r.cost_micro, 0),
+  if (open) fault = rows.find((r) => r.status !== 'settled')?.error ?? fault ?? 'unknown settlement';
+  else if (!fault && (claims.length !== sends || rows.length !== sends || !rows.every((r) => r.cost_micro > 0))) fault = 'no settled receipt';
+  if (fault && !claims.length) fault = /refused: ([^\n]{1,160})/.exec(leg.out.stderr)?.[1] ?? fault;
+  return { status: fault ? 'FAIL' : 'PASS', reason: fault, requests: claims.length,
+    cost_micro: open ? null : claims.reduce((s, c) => s + c.actual, 0),
     returned_model: rows.at(-1)?.returned_model ?? null };
 }
 
@@ -217,8 +268,7 @@ async function live(o, env) {
     if (set) refuse(`ambient override ${set} is not allowed in a live run`);
   }
   const dir = test ? env.HIMMEL_PROBE_BUDGET_DIR : B.defaultDir();
-  const fixed = test ? Number(env.HIMMEL_PROBE_NOW) : 0;
-  const now = () => (Number.isSafeInteger(fixed) && fixed > 0 ? fixed : Date.now());
+  const now = clockOf(env);
   const routes = plan(env, now());
   const blocked = routes.find((r) => r.status === 'BLOCKED');
   if (blocked) refuse(`${blocked.provider} is blocked: ${blocked.reason}`);

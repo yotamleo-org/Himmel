@@ -9,7 +9,7 @@ cat >"$WORK/health.test.mjs" <<'EOF'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -72,15 +72,17 @@ const ROUTER_STUB = `#!/usr/bin/env node
 const prompt = require('node:fs').readFileSync(0, 'utf8');
 const canary = /Read tool once on (\\S+) /.exec(prompt)[1];
 (async () => {
-  const send = async () => {
+  const send = async (more = []) => {
     const res = await fetch(process.env.ANTHROPIC_BASE_URL + '/v1/messages?beta=true', { method: 'POST',
       headers: { authorization: 'Bearer ' + process.env.ANTHROPIC_AUTH_TOKEN },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL, max_tokens: 192, messages: [{ role: 'user', content: 'x' }], tools: [{ name: 'Read', input_schema: {} }], stream: true }) });
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL, max_tokens: 192, messages: [{ role: 'user', content: 'x' }, ...more], tools: [{ name: 'Read', input_schema: {} }], stream: true }) });
     await res.text();
     if (res.status !== 200) process.exit(1);
   };
   await send();
-  await send();
+  const other = process.env.STUB_FOREIGN;
+  await send(other ? [{ role: 'assistant', content: [{ type: 'tool_use', id: 't0', name: 'Read', input: { file_path: other } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', content: 'OTHER-FILE-CONTENT' }] }] : []);
   const emit = (o) => console.log(JSON.stringify(o));
   emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: canary } }] } });
   emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'File does not exist.' }] } });
@@ -171,6 +173,12 @@ test('the default run is a plan: all four routes, nothing sent or reserved, no s
   }
 }));
 
+test('a stale price blocks a configured route only', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli([], { ...w.env, HIMMEL_PROBE_NOW: String(NOW + 60 * 86_400_000) });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(statuses(r.report), { openrouter: 'BLOCKED', anthropic: 'UNCONFIGURED', openai: 'BLOCKED', gemini: 'UNCONFIGURED' });
+}));
+
 test('a live run without every flag, above five cents or with an unknown argument is refused', () => withWorld(['openrouter', 'openai'], async (w) => {
   const bad = [['--live'], ['--live', '--configured', '--max-run-usd', '0.05'], ['--live', '--billed', '--max-run-usd', '0.05'],
     ['--live', '--billed', '--configured'], ['--billed'], ['--plan', '--live'], ['--verbose'],
@@ -236,7 +244,6 @@ test('a full run sends serially, verifies the tool failure and settles every rec
   const run = w.ledger().runs[r.report.run];
   assert.notEqual(run.closed_at, null);
   assert.equal(run.head, r.report.head);
-  assert.equal(existsSync(join(REPO, 'llm-health-canary-x')), false);
   assert.doesNotMatch(r.stdout + r.stderr, /sk-test-dummy|AIzaSyDUMMY/);
 }));
 
@@ -268,6 +275,8 @@ for (const [name, fault, why] of [
     assert.deepEqual(w.up.hits, ['openrouter', 'openrouter', 'openai']);
     const claim = Object.values(w.ledger().runs[r.report.run].lines.openai.claims)[0];
     assert.equal(claim.status, 'unknown');
+    assert.equal(r.report.routes[2].requests, 1);
+    assert.equal(r.report.routes[2].cost_micro, null);
   }, { openai: fault }));
 }
 
@@ -284,6 +293,14 @@ test('an openrouter fault stops the run before any direct route', () => withWorl
   assert.deepEqual(statuses(r.report), { openrouter: 'FAIL', anthropic: 'UNCONFIGURED', openai: 'NOT_RUN', gemini: 'UNCONFIGURED' });
   assert.deepEqual(w.up.hits, ['openrouter']);
 }, { openrouter: reply(500, { type: 'error' }) }));
+
+test('a Read of any other file never leaves the machine', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, { ...w.env, STUB_FOREIGN: join(REPO, 'README.md') });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[0].reason, 'a tool call outside the canary');
+  assert.deepEqual(w.up.hits, ['openrouter']);
+  assert.equal(r.report.routes[2].status, 'NOT_RUN');
+}));
 
 test('a described tool call, another tool, another file or a turn-limit result is not proof', () => {
   const use = (name, file) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name, input: { file_path: file } }] } });
