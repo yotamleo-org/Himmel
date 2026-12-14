@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: the pre-commit gate rejects stale staged docs even with an unstaged repair, and skips unrelated generators.
 # selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh check-dev-graph.sh
+# selector: tree-scan
 set -Euo pipefail
 trap 'exit 1' ERR
 
