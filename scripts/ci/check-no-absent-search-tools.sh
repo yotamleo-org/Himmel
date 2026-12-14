@@ -46,7 +46,8 @@ scan_start() {
         hits=$((hits + 1))
     done <<<"$found"
     [ "$need" = fallback ] || return 0
-    if ! grep -w -E 'Grep|Glob' "$file" | grep -i -E "$CONDITIONAL" | grep -q -w -E 'git grep|git ls-files|rg|find'; then
+    found=$(grep -w -E 'Grep|Glob' "$file" | grep -i -E "$CONDITIONAL")
+    if ! grep -q -w -E 'git grep|git ls-files|rg|find' <<<"$found"; then
         echo "HIT $file: no conditional fallback to shell search for a session with no Grep or Glob tool"
         hits=$((hits + 1))
     fi
