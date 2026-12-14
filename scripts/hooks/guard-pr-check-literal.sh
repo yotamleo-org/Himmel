@@ -69,7 +69,7 @@
 #     (the actions that run or write);
 #   - gh pr|issue|run view|list|status|checks|diff without -w/--web (the browser
 #     is the one program those reads start);
-#   - the checksum printers and the other read-only tools in MW_FREE.
+#   - the checksum printers (sha*sum, md5sum, b2sum, cksum), which only read.
 # A command that binds a name (a for loop variable, a NAME= outside
 # MW_BIND_RE) is never admitted there: zsh evaluates math (a $NAME[...] subscript, a printf numeric
 # conversion or * width) that reads a bound value, and a substitution inside it
