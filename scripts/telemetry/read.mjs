@@ -123,7 +123,8 @@ export function sourceSnapshot(db, query = get) {
 /** Check the source using only metadata and rowid lookups on an already-open read transaction. */
 export function matchesT3Watermark(db, state, cursor, query = get) {
   const metadata = query(db, T3_METADATA_SQL);
-  if (metadata?.schema_version !== state.metadata_schema_version || metadata.last_sequence !== cursor.last_sequence) return false;
+  if (metadata?.schema_version !== state.metadata_schema_version || metadata.last_sequence !== cursor.last_sequence ||
+      metadata.updated_at !== cursor.watermark_updated_at) return false;
   const anchor = query(db, T3_ANCHOR_SQL, cursor.last_sequence);
   return Boolean(anchor && sha(anchor) === state.anchor_digest);
 }
@@ -156,19 +157,22 @@ export function readFreshToolRows(env, BunDatabase) {
   let tele, source;
   try {
     const path = telemetryPath(env), sourcePath = t3SourcePath(env);
+    if (hasPendingRestore(path)) return null;
     const key = JSON.stringify([...storeStamp(path), ...storeStamp(sourcePath)]);
     if (toolCache?.key === key && Date.now() < toolCache.expires) return toolCache.rows;
     tele = openTelemetryReader(env, BunDatabase);
-    if (!tele || !supportsSchema(schemaVersion(tele), 3) || hasPendingRestore(path)) return null;
+    if (!tele || !supportsSchema(schemaVersion(tele), 3)) return null;
     tele.exec('PRAGMA busy_timeout=0; BEGIN');
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const state = boundT3State(tele, cursor);
-    if (!state || t3Coverage(tele, cursor, state, Date.now()).state !== 'ok') return null;
+    if (!state || baselineInProgress(tele)) return null;
+    const coverage = t3Coverage(tele, cursor, state, Date.now());
+    if (coverage.state !== 'ok' || coverage.pending_reconcile > 0) return null;
     const matchesPath = () => {
       const { dev, ino } = statSync(sourcePath);
       return dev === state.dev && ino === state.ino && realpathSync(sourcePath) === state.source_path;
     };
-    if (!matchesPath()) return null;
+    if (!matchesPath() || hasPendingRestore(path)) return null;
     source = BunDatabase ? new BunDatabase(sourcePath, { readonly: true }) : new DatabaseSync(sourcePath, { readOnly: true });
     source.exec('PRAGMA busy_timeout=0; BEGIN');
     if (schemaVersion(source) !== state.user_version || !matchesT3Watermark(source, state, cursor) || !matchesPath()) return null;
@@ -229,12 +233,14 @@ const RANK = { ok: 0, stale: 1, incomplete: 2, missing: 3, unavailable: 4 };
 const worst = states => states.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'ok');
 const freshness = (at, now) => { const age = now - Date.parse(at); return { state: Number.isFinite(age) && age <= INGEST_STALE_MS ? 'ok' : 'stale', at, age_ms: Number.isFinite(age) ? age : null }; };
 
+const baselineInProgress = db => Boolean(get(db, "SELECT 1 FROM t3_baseline_work WHERE source='t3'"));
+
 function t3Coverage(db, cursor, state, now) {
   const verification = get(db, `SELECT min(v.verified_at) AS oldest, count(*) FILTER (WHERE v.due_at<=? OR v.due_at IS NULL) AS overdue,
     count(*) FILTER (WHERE v.verified_at IS NULL) AS unverified
     FROM t3_thread_attrs a LEFT JOIN t3_thread_verify v USING(thread_id) WHERE a.frozen=0`, now);
   const pending = get(db, 'SELECT count(*) AS n, min(pending_since) AS oldest FROM t3_thread_verify WHERE pending_since IS NOT NULL');
-  const conflicts = get(db, 'SELECT count(*) AS n FROM t3_conflicts').n;
+  const conflicts = get(db, 'SELECT count(*) AS n FROM t3_conflicts WHERE generation_id=?', state.generation_id).n;
   const canary_age = now - Date.parse(state.canary_at);
   const incomplete = conflicts > 0 || (pending.n > 0 && now - pending.oldest > T3_CANARY_MS);
   const stale = state.canary_due_at === 0 || !Number.isFinite(canary_age) || canary_age > 2 * T3_CANARY_MS ||
@@ -247,6 +253,7 @@ function t3Coverage(db, cursor, state, now) {
 function sourceCoverage(db, version, source, now) {
   if (!supportsSchema(version, source === 't3' ? 3 : 2)) return { state: 'unavailable', reason: `schema-${version}` };
   if (source === 't3') {
+    if (baselineInProgress(db)) return { state: 'incomplete', reason: 'baseline-in-progress' };
     const cursor = get(db, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const state = boundT3State(db, cursor);
     return state ? t3Coverage(db, cursor, state, now) : { state: 'missing', reason: 'no-cursor' };

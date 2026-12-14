@@ -26,7 +26,12 @@ async function ingestAll(repo) {
     throw new Error('--repo must name a canonical absolute repo root');
   }
   const registry = JSON.parse(readFileSync(new URL('../observability/ledgers.json', import.meta.url), 'utf8'));
-  const t3 = await retry(() => ingestT3());
+  let t3;
+  try { t3 = await retry(() => ingestT3()); }
+  catch (error) {
+    if (busy(error)) throw error;
+    t3 = { error: error.message };
+  }
   const ledgers = {};
   for (const id of LEDGER_IDS) {
     try {
@@ -40,7 +45,7 @@ async function ingestAll(repo) {
       else throw error;
     }
   }
-  return { t3, ledgers };
+  return { t3, ledgers, ...(t3.error ? { ok: false } : {}) };
 }
 
 function main([command, ...args]) {
@@ -65,7 +70,11 @@ function main([command, ...args]) {
     case 'ingest-jsonl-once': return ingestJsonl(process.env, { ledgers: values.ledgers?.split(',') });
   }
 }
-try { console.log(JSON.stringify({ ok: true, ...await main(process.argv.slice(2)) })); }
+try {
+  const result = await main(process.argv.slice(2));
+  if (result.ok === false) process.exitCode = 1;
+  console.log(JSON.stringify({ ok: true, ...result }));
+}
 catch (error) {
   console.error(JSON.stringify({ ok: false, error: error.message }));
   process.exitCode = busy(error) ? 75 : 1;

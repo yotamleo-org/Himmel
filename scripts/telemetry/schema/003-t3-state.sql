@@ -22,7 +22,6 @@ CREATE TABLE t3_source_state (
   state_version INTEGER NOT NULL,
   pass_gaps TEXT NOT NULL
 );
--- A baseline may commit facts in several transactions before publishing its cursor.
 CREATE TABLE t3_baseline_work (
   source TEXT PRIMARY KEY,
   generation_id TEXT NOT NULL,

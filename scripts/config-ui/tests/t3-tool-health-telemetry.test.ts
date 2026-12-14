@@ -1,10 +1,11 @@
 // Promise: Fresh telemetry preserves tool-health results without source scans and stale telemetry falls back.
 import { test, expect } from "bun:test";
-import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { Database } from "bun:sqlite";
+import { readFreshToolRows } from "../../telemetry/read.mjs";
 import { readT3ToolRows, readT3ToolRowsAsync, t3ToolScans } from "../t3-tool-health";
 
 test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls back on source change", async () => {
@@ -72,6 +73,10 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
       warm.push(performance.now() - started);
     }
     expect(median(warm)).toBeLessThan(5);
+    const journal = join(env.HIMMEL_TELEMETRY_DB_DIR, "restore-journal.json");
+    writeFileSync(journal, "{}", { mode: 0o600 });
+    expect(readFreshToolRows(env, Database)).toBeNull();
+    unlinkSync(journal);
     db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='j'; INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(2,'update','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2");
     expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
     expect(t3ToolScans()).toBe(scans + 1);
@@ -81,10 +86,14 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
     expect(t3ToolScans()).toBe(scans + 1);
 
-    const tele = new Database(join(env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db"));
-    tele.exec("UPDATE t3_source_state SET canary_at='2000-01-01T00:00:00Z',canary_due_at=1");
-    tele.close();
-    expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
+    const stale = { ...env, HIMMEL_TELEMETRY_DB_DIR: join(root, "stale") };
+    const module = join(import.meta.dir, "../../telemetry/ingest-t3.mjs");
+    const command = `import { ingestT3 } from ${JSON.stringify(module)};
+      ingestT3(process.env, { now: new Date(Date.now() - 3 * 60 * 60_000) });`;
+    const captured = spawnSync("node", ["--input-type=module", "-e", command],
+      { env: { ...process.env, ...stale }, encoding: "utf8" });
+    if (captured.status !== 0) throw new Error(captured.stderr);
+    expect(await readT3ToolRowsAsync(stale)).toEqual(readT3ToolRows(stale));
     expect(t3ToolScans()).toBe(scans + 2);
   } finally {
     db.close();

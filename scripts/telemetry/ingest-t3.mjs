@@ -277,7 +277,7 @@ function captureInGeneration(source, tele, id, full, generation) {
       !equal('t3_provider_turn_facts', 'provider_turn_id', providerFacts)) {
     throw new ThreadConflict('T3 replacement reused a thread identity with different facts');
   }
-  return { captured: { ...membership(id, captured.data), unfreeze: !attr.deleted_at }, owner: owner ?? generation };
+  return { captured: { ...membership(id, captured.data), unfreeze: !attr.deleted_at }, owner: generation };
 }
 
 function applyCapture(tele, captured) {
@@ -414,6 +414,7 @@ function commitBatch(tele, source, batch, context, finish) {
           failed = id;
           applyCapture(tele, data.captured);
           updateVerifiedThread(tele, id, data, now);
+          run(tele, 'DELETE FROM t3_conflicts WHERE thread_id=? AND generation_id=?', id, generation);
         }
         failed = undefined;
         beforeCommit?.(batch.map(([id]) => id));
@@ -498,7 +499,7 @@ export function ingestT3(env = process.env, {
         next_verify_due_at: get(tele, `SELECT min(coalesce(v.due_at,0)) AS at FROM t3_thread_attrs a
           LEFT JOIN t3_thread_verify v USING(thread_id) WHERE a.frozen=0`).at ?? VERIFY_NEVER,
         pending_reconcile: get(tele, 'SELECT count(*) AS n FROM t3_thread_verify WHERE pending_since IS NOT NULL').n,
-        conflicts: get(tele, 'SELECT count(*) AS n FROM t3_conflicts').n,
+        conflicts: get(tele, 'SELECT count(*) AS n FROM t3_conflicts WHERE generation_id=?', generation).n,
         open_cache_rows: cacheCount(tele), bound_ingested_at: ingested,
         baseline_at: baseline ? (provenance > ingested ? provenance : ingested) : previous.baseline_at,
         state_version: T3_STATE_VERSION, pass_gaps: JSON.stringify(passGaps) };

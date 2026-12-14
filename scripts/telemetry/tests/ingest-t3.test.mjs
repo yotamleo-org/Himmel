@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { userInfo } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { checkT3Gate, ingestT3, verifyThreadArchived } from '../ingest-t3.mjs';
-import { openTelemetryReader, T3_ANCHOR_SQL, T3_METADATA_SQL, readStoreCoverage } from '../read.mjs';
+import { openTelemetryReader, T3_ANCHOR_SQL, T3_METADATA_SQL, readFreshToolRows, readStoreCoverage } from '../read.mjs';
 
 const schema = readFileSync(new URL('./fixtures/t3-schema.sql', import.meta.url), 'utf8');
 const now = new Date('2026-12-10T12:00:00Z');
@@ -177,6 +177,37 @@ test('post-header appends remain beyond the committed watermark; a reset or repl
   assert.notEqual(w.query('SELECT generation_id FROM t3_source_state'), generation);
 });
 
+test('a metadata clock change invalidates an otherwise unchanged watermark', t => {
+  const w = world(t);
+  w.seed(1, 2);
+  w.db.exec(`UPDATE ${t3}turn_items SET status='running' WHERE turn_item_id='t1:1'`);
+  w.ingest();
+  const next = new Date(+now + minute);
+  w.db.exec(`UPDATE ${t3}turn_items SET status='completed' WHERE turn_item_id='t1:1';
+    UPDATE ${t3}metadata SET updated_at='${next.toISOString()}'`);
+  assert.equal(w.ingest({ now: next }).skipped, false);
+  assert.equal(w.query('SELECT last_sequence FROM ingest_cursors'), 1);
+  assert.equal(w.query("SELECT status FROM t3_turn_item_facts WHERE turn_item_id='t1:1'"), 'completed');
+});
+
+test('coverage withholds rows while a replacement baseline is only partially committed', t => {
+  const w = world(t);
+  w.seed(20, 1);
+  w.ingest();
+  w.append('t1');
+  w.ingest();
+  w.db.exec(`UPDATE ${t3}metadata SET last_sequence=1`);
+  let batches = 0;
+  assert.throws(() => w.ingest({ beforeCommit() {
+    if (++batches === 2) throw new Error('test interruption');
+  } }), /test interruption/);
+  assert.equal(w.query('SELECT last_sequence FROM ingest_cursors'), 2);
+  const read = () => readStoreCoverage(w.env, undefined, { now: +now, sources: ['t3'] }).t3;
+  assert.deepEqual(read(), { state: 'incomplete', reason: 'baseline-in-progress' });
+  assert.equal(w.ingest().last_sequence, 1);
+  assert.equal(read().state, 'ok');
+});
+
 test('an ingester that races past the precheck re-reads the winner cursor under the lock', t => {
   const w = world(t);
   w.seed(3, 1);
@@ -215,6 +246,20 @@ test('canary reconciles count and timestamp drift, and verification checks uncha
   assert.equal(status(36.01), 'stale');
 });
 
+test('a known pending capture is hidden from the default tool reader immediately', t => {
+  const w = world(t);
+  const fresh = new Date();
+  w.seed(1, 1);
+  w.ingest({ now: fresh });
+  assert.equal(readFreshToolRows(w.env).length, 1);
+  w.db.exec(`UPDATE ${t3}thread_item_counts SET item_count=7 WHERE thread_id='t1'`);
+  w.append('t1');
+  w.ingest({ now: fresh });
+  assert.equal(w.query('SELECT pending_reconcile FROM t3_source_state'), 1);
+  assert.equal(readStoreCoverage(w.env, undefined, { now: +fresh, sources: ['t3'] }).state, 'ok');
+  assert.equal(readFreshToolRows(w.env), null);
+});
+
 test('replacement refuses differing ids, keeps equal facts, and inode replacement interrupts a capture', t => {
   const w = world(t);
   w.seed(2, 1);
@@ -235,6 +280,20 @@ test('replacement refuses differing ids, keeps equal facts, and inode replacemen
   assert.equal(w.query("SELECT digest FROM t3_turn_item_facts WHERE turn_item_id='t2:1'"), equal);
   assert.equal(w.query('SELECT count(*) FROM t3_conflicts'), 1);
   assert.equal(readStoreCoverage(w.env, undefined, { now: +now, sources: ['t3'] }).state, 'incomplete');
+  const current = new DatabaseSync(w.path);
+  try {
+    current.exec(`UPDATE ${t3}turn_items SET status='completed' WHERE turn_item_id='t1:1';
+      UPDATE ${t3}turn_items SET status='failed' WHERE turn_item_id='t2:1';
+      INSERT INTO orchestration_events
+        (event_id,aggregate_kind,stream_id,stream_version,event_type,occurred_at,actor_kind,payload_json,metadata_json,application_event_version)
+      VALUES ('reconcile','thread','t1',3,'turn-item.updated','${now.toISOString()}','system','{}','{}',2),
+        ('update','thread','t2',1,'turn-item.updated','${now.toISOString()}','system','{}','{}',2);
+      UPDATE ${t3}metadata SET last_sequence=4`);
+  } finally { current.close(); }
+  assert.equal(w.ingest().last_sequence, 4);
+  assert.equal(w.query("SELECT status FROM t3_turn_item_facts WHERE turn_item_id='t2:1'"), 'failed');
+  assert.equal(w.query('SELECT count(*) FROM t3_conflicts'), 0);
+  assert.equal(readStoreCoverage(w.env, undefined, { now: +now, sources: ['t3'] }).state, 'ok');
 });
 
 test('loss of the open-item cache is repaired and archive proof rejects changed facts', t => {

@@ -79,7 +79,10 @@ function exportBase(root, env) {
   const base = join(root, 'base');
   mkdirSync(base);
   const tar = join(root, 'base.tar');
-  exec('git', ['archive', '--output', tar, '0757fa00af', 'scripts'], env);
+  const pinnedBase = '0757fa00af';
+  const object = spawnSync('git', ['cat-file', '-e', `${pinnedBase}^{commit}`], { env, cwd: repo });
+  assert.equal(object.status, 0, 'Rollback proof requires a checkout with the pinned pre-S1 commit in its Git history.');
+  exec('git', ['archive', '--output', tar, pinnedBase, 'scripts'], env);
   exec('tar', ['-xf', tar, '-C', base], env);
   return base;
 }

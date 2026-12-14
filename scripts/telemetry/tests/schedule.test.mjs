@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -74,4 +74,11 @@ test('printed Linux and Darwin argv runs from scratch and retries a competing ba
   assert.deepEqual(result.ledgers, {
     'usage-records': 'skipped:not-eligible', 'eval-runs': 'skipped:not-eligible', 'hook-runs': 'skipped:not-eligible'
   });
+  renameSync(path, path + '.unavailable');
+  const missingT3 = spawnSync(linux[0], linux.slice(1), { env, cwd: root, encoding: 'utf8' });
+  assert.equal(missingT3.status, 1, missingT3.stderr);
+  const partial = JSON.parse(missingT3.stdout);
+  assert.equal(partial.ok, false);
+  assert.match(partial.t3.error, /ENOENT/);
+  assert.deepEqual(partial.ledgers, result.ledgers);
 });
