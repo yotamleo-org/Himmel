@@ -480,9 +480,35 @@ Recommended, cheapest first:
 
 The measured per-run cost and cache read/write split for C is posted on the account C ticket after the one bounded run.
 
+## Reading a commit during an API review
+
+Run `judge-call.sh` from the repository under review. For a ranked Gemini or OpenAI judge, the
+bridge resolves the repository root before entering its scratch directory. When the requested
+commit is available locally, it passes `--tools Read,Glob,Grep --tool-root <dir> --tool-ref <40-hex>`
+to the launcher. All tool-enabled judges have a 65,536-byte limit on the assembled prompt.
+This includes the instructions and, for Claude, the recorded ceiling rows.
+If the commit is unavailable, the judge sees only the supplied material. The bridge refuses that
+packet above 30,720 bytes before contacting the provider. A tool failure ends the call.
+
+`Read` takes a repository-relative path and an optional starting line (counting from 1).
+`Glob` matches tracked paths. `Grep` searches for literal text and returns numbered matches.
+All three use Git objects at the requested commit. They exclude symlinks, untracked files,
+`.env*`, `key-*.env` and `*.pem`. The launcher checks each result against the egress policy
+before sending it. Each result is limited to 16,384 bytes, with up to eight calls per round
+and four tool rounds per question. Grep checks the full pinned blobs behind the matches.
+It truncates broad searches at 1 MiB of Git output, 64 matching files or 16 MiB of source content.
+
+Both launchers default to tool-free requests and refuse tools for probes and batches.
+Gemini tools require the `himmel-code` corpus and `inference` purpose. One reservation covers the
+whole conversation. Each round budgets for the replay and prior usage before setting the output
+limit. The launcher settles the combined usage once when the cost is known.
+
+Gemini Carbon remains available through `judge-call.sh --model gemini-4-carbon` on the
+`api-gemini` lane. Antigravity and Codex T3 subscription sessions cannot sign a trusted judgment.
+
 ## The OpenAI lane
 
-`scripts/api-lane/openai-api.mjs` sends one tool-free prompt to the OpenAI Responses API, billed to a named
+`scripts/api-lane/openai-api.mjs` sends a prompt to the OpenAI Responses API, billed to a named
 OpenAI account, under the same cap / reserve / settle ledger as the Anthropic lane. It keeps its own roster, so
 an OpenAI account and an Anthropic account never share a ledger. It is OFF unless the launching shell sets
 `HIMMEL_API_LANE=on`. Its flags, environment variables and exit codes are in the header of that script.
