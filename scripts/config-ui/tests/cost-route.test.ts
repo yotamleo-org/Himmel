@@ -229,7 +229,7 @@ test("daily and weekly deviations exclude historical mismatch refusals and flag 
   expect(section.deviations).toEqual({ count: 2, up: 1, down: 1, topReasons: [{ reason, count: 2 }], costDelta: 0.15 });
   const shared = "a".repeat(60);
   const samePrefix = ["alpha", "beta"].map((suffix) => ({ time, event, reason: shared + suffix }));
-  expect(buildRouteSection([], samePrefix, DAY).deviations?.topReasons.map((r) => r.count)).toEqual([1, 1]);
+  expect(buildRouteSection([], samePrefix, DAY).deviations?.topReasons).toEqual(samePrefix.map(({ reason }) => ({ reason, count: 1 })));
   expect(section.weeklyDeviations).toContain("3 (2 up, 1 down)");
   expect(buildRouteSection([], [...ledger, { time, event }], DAY).deviations?.costDelta).toBe("unpriced");
 });

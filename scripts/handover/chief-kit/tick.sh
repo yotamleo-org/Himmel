@@ -5189,26 +5189,36 @@ dev_state="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-deviations${console_doc:+
 if [ -s "$dev_ledger" ]; then
     # swallow-ok: a missing local ledger or a failed read omits both optional fields
     if dev_out="$(timeout -k 1 3 python3 - "$dev_ledger" "$dev_state" 2>/dev/null <<'PYDEV'  # gnu-ok: the chief kit runs only on Linux
-import collections, datetime, json, os, re, sys, tempfile, time
+import collections, datetime, fcntl, hashlib, json, os, re, sys, tempfile, time
 path, state = sys.argv[1:]
+directory = os.path.dirname(state)
+try:
+    os.makedirs(directory, exist_ok=True)
+    lock = open(state + ".lock", "a")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+except OSError:
+    lock = None
+try:
+    with open(state) as saved:
+        offset, fingerprint = saved.read().split()
+        offset = int(offset)
+except (ValueError, OSError):
+    offset, fingerprint = 0, ""
 now = time.time()
 pairs = collections.Counter()
-n = up = unreg = 0
+n = up = unreg = end = 0
+digest = hashlib.sha256()
 with open(path, "rb") as ledger:
-    stat = os.fstat(ledger.fileno())
-    cursor = None
-    try:
-        with open(state) as saved:
-            device, inode, offset = map(int, saved.read().split())
-        if (device, inode) == (stat.st_dev, stat.st_ino) and 0 <= offset <= stat.st_size:
-            cursor = offset
-    except (ValueError, OSError):
-        pass
-    end = 0
-    for line in ledger:
+    resumed = False
+    while True:
+        if end == offset and digest.hexdigest() == fingerprint:
+            resumed = True
+            n = up = unreg = 0
+        line = ledger.readline()
         if not line.endswith(b"\n"):
             break
         end += len(line)
+        digest.update(line)
         if b'"deviation"' not in line:
             continue
         try:
@@ -5222,20 +5232,25 @@ with open(path, "rb") as ledger:
                 continue
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-        if now - 604800 <= at <= now:
+        if at > now:
+            continue
+        if now - 604800 <= at:
             pairs[pair] += 1
-        if (end > cursor if cursor is not None else now - 86400 < at <= now):
+        if resumed or now - 86400 < at:
             n += 1
             up += row.get("direction") == "up"
             unreg += given.get("registered") is False
-with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(state), delete=False) as out:
-    print(stat.st_dev, stat.st_ino, end, file=out)
-try:
-    os.replace(out.name, state)
-finally:
-    if os.path.exists(out.name):
-        os.unlink(out.name)
-counts = (str(n) + (",up=%d" % up if up else "") + (",unreg=%d" % unreg if unreg else "")) if n else ""
+counts = ""
+if lock:
+    try:
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            with open(os.path.join(tmp, "cursor"), "w") as out:
+                print(end, digest.hexdigest(), file=out)
+            os.replace(out.name, state)
+        if n:
+            counts = str(n) + (",up=%d" % up if up else "") + (",unreg=%d" % unreg if unreg else "")
+    except OSError:
+        pass
 hot = ",".join("%s:%s" % pair for pair, count in pairs.most_common() if count >= 5)
 print(counts + "|" + hot)
 PYDEV

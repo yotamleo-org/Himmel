@@ -178,6 +178,8 @@ test('12 brief flags, quoted reasons and legacy spellings', () => {
   const args = ['--brief', brief, '--kind', 'research', '--model', 'fable', '--effort', 'high'];
   writeFileSync(brief, '~~~\n> **Reason:** ignored fenced example\n> **Route-step:** +1 evidence: ignored fenced example\n~~~\n');
   verify(args, 'no-reason');
+  writeFileSync(brief, '~~~md\n> ~~~\n> **Reason:** ignored mixed example\n~~~\n');
+  verify(args, 'no-reason');
   writeFileSync(brief, '> ~~~md\n> **Reason:** ignored quoted example\n> ~~~\n');
   verify(args, 'no-reason');
   assert.equal(verify([...args, reason], 'deviation').row.reason_source, 'REASON');

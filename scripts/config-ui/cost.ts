@@ -294,7 +294,7 @@ function deviationSummary(rows: LedgerRow[]) {
       reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     }
   }
-  const topReasons = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason: reason.slice(0, 60), count }));
+  const topReasons = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count }));
   return { count: rows.length, up, down, topReasons, costDelta: priced && priced === rows.length ? delta / priced : "unpriced" };
 }
 

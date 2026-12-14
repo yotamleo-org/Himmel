@@ -1301,13 +1301,14 @@ function checkGivenLane(table, flags, deps, model, laneId) {
 function* outsideFences(text) {
   let fence;
   for (const line of text.split(/\r?\n/)) {
-    const content = line.replace(/^\s*(?:>\s*)+/, '');
-    const mark = content.match(/^\s*(`{3,}|~{3,})/);
-    if (fence) {
-      if (mark && mark[1].startsWith(fence) && content.trim() === mark[1]) fence = null;
+    const mark = line.match(/^\s*((?:>\s*)*)(`{3,}|~{3,})(.*)$/);
+    if (mark) {
+      const depth = mark[1].replace(/\s/g, '').length;
+      if (!fence) fence = { depth, marker: mark[2] };
+      else if (depth === fence.depth && mark[2].startsWith(fence.marker) && !mark[3].trim()) fence = null;
       continue;
     }
-    if (mark) { fence = mark[1]; continue; }
+    if (fence) continue;
     yield line;
   }
 }
