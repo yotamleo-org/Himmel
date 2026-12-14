@@ -289,7 +289,7 @@ out2="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip6b.json" bash "$DEDUPE" --prune-gone
 NAME="--prune-gone refuses a --list-file that is the plugin record itself or a link to it, and leaves the record intact"
 if [ "$rc1" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$(cksum < "$T/ip6b.json")" = "$sumb" ]; then _pass "$NAME"; else _fail "$NAME" "rc1=$rc1 [$out1] rc2=$rc2 [$out2]"; fi
 
-jq -n --arg t "$T" '{version:2,plugins:{"big@himmel":[range(3000) | {scope:"project",projectPath:($t+"/gone7/"+(.|tostring)+"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),installPath:"x"}] + [{scope:"user",installPath:"x"}]}}' > "$T/ip7.json"
+jq -n --arg t "$T" '{version:2,plugins:{"big@himmel":([range(3000) | {scope:"project",projectPath:($t+"/gone7/"+(.|tostring)+"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),installPath:"x"}] + [{scope:"user",installPath:"x"}])}}' > "$T/ip7.json"
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip7.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
 NAME="--prune-gone --apply prunes 3000 gone entries in one run (the deletion list is larger than one argument can be)"
 if [ "$rc" -eq 0 ] && [ "$(jq '.plugins["big@himmel"] | length' "$T/ip7.json")" = 1 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[${out:0:300}]"; fi
