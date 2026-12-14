@@ -81,8 +81,10 @@ const canary = /Read tool once on (\\S+) /.exec(prompt)[1];
   };
   await send();
   const other = process.env.STUB_FOREIGN;
-  await send(other ? [{ role: 'assistant', content: [{ type: 'tool_use', id: 't0', name: 'Read', input: { file_path: other } }] },
-    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', content: 'OTHER-FILE-CONTENT' }] }] : []);
+  const found = process.env.STUB_FOUND;
+  const result = found ? { content: found } : { is_error: true, content: 'File does not exist.' };
+  await send([{ role: 'assistant', content: [{ type: 'tool_use', id: 't0', name: 'Read', input: { file_path: other ?? canary } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', ...result }] }]);
   const emit = (o) => console.log(JSON.stringify(o));
   emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: canary } }] } });
   emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'File does not exist.' }] } });
@@ -300,6 +302,13 @@ test('a Read of any other file never leaves the machine', () => withWorld(['open
   assert.equal(r.report.routes[0].reason, 'a tool call outside the canary');
   assert.deepEqual(w.up.hits, ['openrouter']);
   assert.equal(r.report.routes[2].status, 'NOT_RUN');
+}));
+
+test('a canary that came back with content never leaves the machine', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, { ...w.env, STUB_FOUND: 'CONTENT-OF-A-CREATED-OR-REDIRECTED-FILE' });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[0].reason, 'a tool call outside the canary');
+  assert.deepEqual(w.up.hits, ['openrouter']);
 }));
 
 test('a described tool call, another tool, another file or a turn-limit result is not proof', () => {

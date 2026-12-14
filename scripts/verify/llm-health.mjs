@@ -23,6 +23,7 @@ const RUN_TIMEOUT_S = 150;
 const KILL_GRACE_MS = 5000;
 const MAX_CHILD_OUTPUT = 4_000_000;
 const MAX_REQUEST_BYTES = 200_000;
+const MAX_DIAGNOSTIC_BYTES = 600;
 const PROXY_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
 const LIVE_REFUSED_ENV = ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_USE_ENV_PROXY', ...PROXY_ENV,
   'HIMMEL_PROBE_NOW', 'HIMMEL_PROBE_UPSTREAM', 'HIMMEL_PROBE_OPENROUTER_UPSTREAM', 'HIMMEL_OPENAI_BASE_URL', 'HIMMEL_GEMINI_BASE_URL',
@@ -167,7 +168,12 @@ export function onlyCanary(body, canary) {
   const blocks = (Array.isArray(body?.messages) ? body.messages : []).flatMap((m) => (Array.isArray(m?.content) ? m.content : []));
   const calls = blocks.filter((b) => b?.type === 'tool_use');
   return calls.every((b) => b.name === 'Read' && b.input?.file_path === canary)
-    && blocks.every((b) => b?.type !== 'tool_result' || calls.some((c) => c.id === b.tool_use_id));
+    && blocks.every((b) => b?.type !== 'tool_result' || (missingFile(b) && calls.some((c) => c.id === b.tool_use_id)));
+}
+
+function missingFile(result) {
+  const content = JSON.stringify(result.content ?? '');
+  return result.is_error === true && /does not exist/i.test(content) && content.length <= MAX_DIAGNOSTIC_BYTES;
 }
 
 function canaryGate(relayPort, canary, seen) {
