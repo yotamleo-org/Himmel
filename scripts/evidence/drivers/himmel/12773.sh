@@ -8,7 +8,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-git_id=(-c user.email=ev@example.invalid -c user.name=ev)
+git_id=(-c user.email=ev -c user.name=Fixture)
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 . scripts/lib/prim.sh || fail "no scratch helper"
 w="$(tmpdir)" || fail "no scratch directory"
