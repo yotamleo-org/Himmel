@@ -15,26 +15,26 @@ unset HIMMEL_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_CON
 w=$(mktemp -d "$HOME/branch-review.XXXXXX") || fail "scratch directory" # prim-ok: the sandbox provides a private disk-backed HOME
 trap 'rm -rf "$w"' EXIT
 export HOME=$w TMPDIR=$w HIMMEL_TMP_ROOT=$w/disk HANDOVER_DIR=$w/records HIMMELCTL_CACHE_DIR=$w/cache
-export PATH="$w/bin:$PATH" USER_SLUG=tester HIMMEL_ROUTE_LEDGER=$w/routes CR_LEDGER=$w/himmel/.git/cr-critic-scores.jsonl
+export PATH="$w/bin:$PATH" USER_SLUG=tester HIMMEL_ROUTE_LEDGER=$w/routes CR_LEDGER=$w/réview/himmel/.git/cr-critic-scores.jsonl
 export CLAUDE_CODE_SESSION_ID=11111111-2222-3333-4444-555555555555
 logs=$w/cache/launch-logs
-mkdir -p "$logs" "$w/bin" "$w/disk" "$w/records" "$w/.config/himmel" "$w/himmel/scripts/"{api-lane,handover/chief-kit}
+mkdir -p "$logs" "$w/bin" "$w/disk" "$w/records" "$w/.config/himmel" "$w/réview/himmel/scripts/"{api-lane,handover/chief-kit}
 openssl rand -hex 32 > "$w/.config/himmel/go-hmac.key"
 chmod 600 "$w/.config/himmel/go-hmac.key"
 kit=scripts/handover/chief-kit
-cp -R scripts/{lib,lanes,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/himmel/scripts/"
-cp scripts/api-lane/{judge-call.sh,judge-result.mjs} "$w/himmel/scripts/api-lane/"
-cp "$kit"/{go.sh,write-verdict.sh,residual-lines.sh} "$w/himmel/$kit/"
-cat > "$w/himmel/$kit/ready-check.sh" <<'STUB'
+cp -R scripts/{lib,lanes,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/réview/himmel/scripts/"
+cp scripts/api-lane/{judge-call.sh,judge-result.mjs} "$w/réview/himmel/scripts/api-lane/"
+cp "$kit"/{go.sh,write-verdict.sh,residual-lines.sh} "$w/réview/himmel/$kit/"
+cat > "$w/réview/himmel/$kit/ready-check.sh" <<'STUB'
 SELF_DIR=$(dirname "$0")
 PR=7 SHA=$REVIEW_HEAD
 snapshot='[{"headRefName":"feat/review"}]'
 anchor_primary() { pwd; }
 mark_fail() { exit 1; }
 STUB
-sed -n '/^C22_LINES=/,/^check_lane_gate$/p' "$kit/ready-check.sh" >> "$w/himmel/$kit/ready-check.sh"
-printf 'echo "TRUST-PATH: yes"\n' >> "$w/himmel/$kit/ready-check.sh"
-cd "$w/himmel" || fail "fixture checkout"
+sed -n '/^C22_LINES=/,/^check_lane_gate$/p' "$kit/ready-check.sh" >> "$w/réview/himmel/$kit/ready-check.sh"
+printf 'echo "TRUST-PATH: yes"\n' >> "$w/réview/himmel/$kit/ready-check.sh"
+cd "$w/réview/himmel" || fail "fixture checkout"
 kit="$PWD/$kit"
 for f in "$kit/reply-readback.sh" "$kit/cr-disposition.sh" "$kit/chain-plan-core.sh" scripts/api-lane/model-gate.sh; do
     echo 'exit 0' > "$f"
@@ -42,7 +42,10 @@ done
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-    "pr list") cat "$HOME/list" ;;
+    "pr list") case " $* " in
+        *" --state closed "*) cat "$HOME/closed" ;;
+        *) cat "$HOME/list" ;;
+    esac ;;
     "pr view") cat "$HOME/pr" ;;
     "repo view") echo example/himmel ;;
     *) exit 1 ;;
@@ -51,7 +54,7 @@ STUB
 chmod +x "$w/bin/gh"
 cat > scripts/api-lane/claude-api.sh <<'STUB'
 printf '%s\n' "$2" >> "$HOME/prompts"
-[ -z "${DIRTY:-}" ] || echo edit >> "$HOME/himmel/app"
+[ -z "${DIRTY:-}" ] || echo edit >> app
 jq -nc --arg h "$REVIEW_HEAD" --arg v "${TRUST:-GO}" --arg l "${STUB_LANE:-GO}" '
     {type:"result",is_error:false,result:("**"+$v+"** for head `"+$h+"`.\nChecked app:1.\n"+
       (if $v=="NO-GO" then "class: shell-parsing\n" else "" end)+
@@ -73,6 +76,7 @@ h=$REVIEW_HEAD
 bash scripts/cr/set-impl-family.sh --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
 echo 'Review app and check the report.' > "$w/q"
 echo '[]' > "$w/list"
+echo '[]' > "$w/closed"
 route() { node scripts/lanes/route.mjs ask --kind judge --phase "$1" --delta-class trust --head "$h" --no-lanes --record | jq -er .route_id; }
 r=$(route first)
 judge() {
@@ -105,7 +109,9 @@ echo '{"headRefName":"feat/review"}' > "$w/pr"
 refuse 7 'incomplete PR snapshot' bind_trust
 cp "$w/open" "$w/pr"
 git remote set-url origin https://example.org/other/himmel.git
-refuse 6 'repo or PR does not match' bind_trust
+refuse 6 'artifact origin does not match' bind_trust
+git remote set-url origin https://other.example.org/example/himmel.git
+refuse 6 'artifact origin does not match' bind_trust
 git remote set-url origin https://example.org/example/himmel.git
 mv "$src" "${src%/*}/other.md"
 refuse 6 'invalid source mac' bind_trust
@@ -148,6 +154,9 @@ r2=$(route re-judge) || fail "second route"
 rm "$w/list"
 refuse 2 'PR list is unreadable' judge blocked "$r2"
 echo '[]' > "$w/list"
+echo '[{"number":7}]' > "$w/closed"
+refuse 2 'closed PR' judge blocked "$r2"
+echo '[]' > "$w/closed"
 echo edit >> app
 refuse 2 'worktree must be clean' judge dirty "$r2"
 git show HEAD:app > app
@@ -181,4 +190,16 @@ refuse 6 'holds a NO-GO for head' bind_trust
 refuse 6 'holds a NO-GO for head' bind_lane
 refuse 10 'holds a NO-GO for head' trust
 refuse 1 'NO-GO for head' ready
+history=$(bash scripts/judge-dir.sh --branch feat/history) || fail "lane scratch"
+umask 077
+echo 'class: shell-parsing' > "$history/old"
+printf 'R1: one\nR2: two\nR3: three\nR4: four\n' >> "$history/old"
+old=$(git rev-parse main)
+lane_write() {
+    bash "$kit/write-verdict.sh" history "$1" "$2" --lane --branch feat/history --base main --model claude-opus-5-5 --effort high --evidence-file "$history/old"
+}
+lane_write NO-GO "$old" >/dev/null || fail "earlier lane rejection"
+corrected=$(lane_write GO "$h") || fail "corrected lane verdict"
+[ "${corrected##*/}" = lane.md ] || fail "corrected lane path"
+[ -f "${corrected%/*}/lane-$old.md" ] || fail "lost lane rejection"
 echo 'EVIDENCE-CLAIM holds'

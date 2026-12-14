@@ -732,10 +732,14 @@ if [ "$ANSWER" = GO ] && [ -n "$PR" ]; then
         # shellcheck source=scripts/lib/timeout-bin.sh
         # shellcheck disable=SC1091
         bb_tb=""; . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null && bb_tb=${_TIMEOUT_BIN:-}
+        live_repo=$WV_REPO
+        if [ -n "$GATE_NWO" ] && [ "$WV_REPO" = "$GATE_NWO" ]; then
+            live_repo=$(go_origin_slug "$GATE_DIR" --qualified) || exit 7
+        fi
         fields=headRefName
         [ "$PRBIND" -eq 0 ] || fields=state,headRefOid,headRefName,baseRefName,isCrossRepository
         # gh-main-ok: the PR snapshot for a verdict write stays on the main token
-        if ! live=$(in_reviewed ${bb_tb:+"$bb_tb" -k 5 30} gh pr view "$PR" ${WV_REPO:+--repo "$WV_REPO"} --json "$fields" </dev/null) ||
+        if ! live=$(in_reviewed ${bb_tb:+"$bb_tb" -k 5 30} gh pr view "$PR" ${live_repo:+--repo "$live_repo"} --json "$fields" </dev/null) ||
             ! live_branch=$(jq -ser 'select(length == 1) | .[0].headRefName | strings | select(length > 0)' <<< "$live"); then
             echo "write-verdict: could not read PR #$PR from gh" >&2; exit 7
         fi
@@ -752,8 +756,14 @@ if [ "$ANSWER" = GO ] && [ -n "$PR" ]; then
             fi
             if [ "$ROUTE_ID" != none ]; then
                 [ -n "$GATE_NWO" ] && [ "$GATE_NWO" = "$WV_REPO" ] || { echo "write-verdict: --bind refused - wrong origin" >&2; exit 6; }
-                in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" --bind-check "$ROUTE_ID" "$HEAD" "$PR" \
-                    "$GATE_NWO" "$BRANCH" "$BASE" "$bsrc" ${LANE_FLAG:+"$LANE_FLAG"} >&2 || exit 6
+                case "$ROUTE_SESSION:$PROVIDER" in
+                    t3:*:claudeAgent|t3:*:codex|t3:*:acpRegistry_*)
+                        in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" "$ROUTE_ID" "$HEAD" "$ROUTE_SESSION" \
+                            --pr "$PR" --branch "$BRANCH" --provider "$PROVIDER" --model "$MODEL" --effort "$EFFORT" >&2 || exit 6 ;;
+                    *)
+                        in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" --bind-check "$ROUTE_ID" "$HEAD" "$PR" \
+                            "$live_repo" "$BRANCH" "$BASE" "$bsrc" ${LANE_FLAG:+"$LANE_FLAG"} >&2 || exit 6 ;;
+                esac
                 [ "$(_go_sha256 < "$bsrc")" = "$BIND_SHA" ] || { echo "write-verdict: source changed during bind" >&2; exit 6; }
             fi
         fi
@@ -925,6 +935,22 @@ while [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; do
     old=$(tr -d '\r' < "$TARGET" 2>/dev/null | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }' \
         | sed -nE 's/^\*\*NO-GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')
     if [ -z "$old" ] || [ "$old" = "$HEAD" ]; then
+        break
+    fi
+    if [ "$LANE" = 1 ] && [ -z "$PR" ] && [ "$ANSWER" = GO ]; then
+        go_verdict_mac_ok "$TARGET" "$SCOPE" "$QID" lane || exit 4
+        archive="$dir/lane-$old.md"
+        [ ! -L "$archive" ] || exit 4
+        tmpf=$(mktemp "$dir/.lane.XXXXXX") || exit 5
+        printf '%s' "$GO_VERDICT_SNAP" | sed '$d' > "$tmpf" || exit 5
+        old_mac=$(go_verdict_mac "$SCOPE" "$QID" "lane-$old" < "$tmpf") || exit 5
+        printf 'mac: %s\n' "$old_mac" >> "$tmpf" || exit 5
+        if [ -e "$archive" ]; then
+            cmp -s "$tmpf" "$archive" && rm -f "$tmpf" || exit 4
+        else
+            # prim-ok: publish the signed veto before lane.md can be replaced
+            mv "$tmpf" "$archive" || exit 5
+        fi
         break
     fi
     NAME="$NAME-$HEAD"

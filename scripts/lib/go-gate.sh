@@ -253,12 +253,17 @@ go_fixred_gate() {
 }
 
 go_origin_slug() (
-    local url slug LC_ALL=C
+    local url slug host LC_ALL=C
     # shellcheck source=scripts/lib/git-clean.sh
     . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || exit 1
     url=$(git_clean -C "$1" remote get-url origin 2>/dev/null) || exit 1
     slug=$(printf '%s' "$url" | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
     [[ $url =~ ^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/) && $slug =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$ ]] || exit 1
+    if [ "${2:-}" = --qualified ]; then
+        host=${url#*://}; host=${host%%/*}; host=${host##*@}; host=${host%%:*}
+        [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || exit 1
+        printf '%s/' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+    fi
     printf '%s\n' "$slug"
 )
 
@@ -300,6 +305,7 @@ go_import_branch_nogos() (
         dest="import-pr$2-$name"
         if [ "${5:-}" = --lane ]; then
             dest="import-pr$2-$q"
+            [ "$name" = lane ] || dest="$dest-$name"
             q="lane-pr$2"
             [ ! -L "$1/$q" ] || exit 2
             mkdir -p "$1/$q" || exit 2

@@ -35,7 +35,7 @@ elif [ "${1:-}" = --branch ]; then
     case "$DIR_ID" in ''|-*|*[!A-Za-z0-9._/-]*|*..*|/*|*/) die "invalid branch" 2 ;; esac
     case "$SUF" in ''|[a-z]) ;; *) die "suffix must be one letter a-z" 2 ;; esac
 else
-    [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "usage: judge-dir.sh <PR-number> [suffix a-z] | --t3 <thread-id>" 2
+    [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "usage: judge-dir.sh <PR-number> [suffix a-z] | --t3 <thread-id> | --branch <name> [suffix a-z]" 2
     PR="$1"; SUF="${2:-}"
     case "$PR" in ''|*[!0-9]*) die "PR must be a number, got [$PR]" 2 ;; esac
     case "$SUF" in ''|[a-z]) ;; *) die "suffix must be one letter a-z, got [$SUF]" 2 ;; esac

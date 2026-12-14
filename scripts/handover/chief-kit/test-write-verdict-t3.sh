@@ -147,7 +147,27 @@ check "1. ...and the verdict file exists" "$([ -f "$v1" ] && echo "${v1##*/}" ||
 check_trust w1 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
 check "1. ...and go_trust_verdict (go.sh --trust-reviewed) accepts it" "$rc" 0
 has "1. ...the signed header carries the route id" "$(cat "$(written w1)")" "route_id: $R1"
+cat > "$TMP/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '{"state":"OPEN","headRefName":"feat/codex-work","headRefOid":"%s","baseRefName":"main","isCrossRepository":false}\n' "$BIND_HEAD"
+EOF
+chmod +x "$TMP/bin/gh"
+export PATH="$TMP/bin:$PATH" BIND_HEAD="$SHA_CODEX"
+t3bind() {
+    (cd "$FX" && bash "$WRITE_VERDICT" "$1" GO "$SHA_CODEX" --bind --pr 101)
+}
+for provider in claudeAgent anthropic; do
+    (cd "$FX" && bash "$WRITE_VERDICT" "branch-$provider" GO "$SHA_CODEX" --branch feat/codex-work \
+        --evidence-file "$(jdir judge-claude-1)/ev-w1.md" --model claude-opus-5-5 --effort high \
+        --provider "$provider" --thread-id judge-claude-1 --route-id "$R1") >/dev/null || exit 1
+done
+out=$(t3bind branch-claudeAgent 2>&1); rc=$?
+check "1c. a verified T3 branch GO binds" "$rc" 0 "$out"
+out=$(t3bind branch-anthropic 2>&1); rc=$?
+check "1d. API provider cannot borrow a T3 launch" "$rc" 6 "$out"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w1.log"
+out=$(t3bind branch-claudeAgent 2>&1); rc=$?
+check "1e. missing T3 provenance cannot bind" "$rc" 6 "$out"
 
 mk_thread "judge-gem-2" antigravity gemini-4-carbon
 out="$(wv w2 GO "$SHA_CODEX" judge-gem-2 antigravity gemini-4-carbon none --verify-route)"; rc=$?

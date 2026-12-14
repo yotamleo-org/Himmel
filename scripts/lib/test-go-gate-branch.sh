@@ -44,6 +44,16 @@ rc=0
 why=$(go_nogo_after "$tmp/v" 7 "$tmp/repo" "$head") || rc=$?
 [ "$rc" = 1 ]
 case "$why" in *"holds a NO-GO for head"*) ;; *) exit 1 ;; esac
+record a lane NO-GO feat/lane
+record a "lane-$head" NO-GO feat/lane
+go_import_branch_nogos "$tmp/v" 8 feat/lane scope --lane
+go_import_branch_nogos "$tmp/v" 8 feat/lane scope --lane
+set -- "$tmp/v/lane-pr8/"*.md
+[ "$#" = 2 ]
+for item in "$@"; do
+    file=${item##*/}
+    go_verdict_mac_ok "$item" scope lane-pr8 "${file%.md}"
+done
 chmod 000 "$tmp/v/b"
 rc=0
 go_import_branch_nogos "$tmp/v" 7 feat/a scope || rc=$?

@@ -120,10 +120,13 @@ clean_review() {
     [ "$(git_clean -C "$REVIEW_DIR" rev-parse HEAD)" = "$HEAD" ] &&
     dirty=$(git_clean -C "$REVIEW_DIR" status --porcelain --untracked-files=no) && [ -z "$dirty" ]
 }
-no_open_pr() {
+no_prior_pr() {
   local prs
-  prs=$(gh pr list --repo "$NWO" --head "$BRANCH" --state open --json number) &&
-    jq -se 'length == 1 and .[0] == []' <<< "$prs" >/dev/null
+  local state
+  for state in closed open; do
+    prs=$(gh pr list --repo "$ORIGIN" --head "$BRANCH" --state "$state" --json number) &&
+      jq -se 'length == 1 and .[0] == []' <<< "$prs" >/dev/null || return 1
+  done
 }
 SCOPE="pr"
 JD_ARGS=("$PR")
@@ -132,16 +135,22 @@ if [ -n "$ROUTE_ID" ]; then
   # shellcheck source=scripts/lib/git-clean.sh
   . "$REPO/scripts/lib/git-clean.sh" || usage "cannot load git-clean.sh"
   CHECKOUT=$(git_clean rev-parse --show-toplevel) || usage "cannot resolve reviewed checkout"
-  NWO=$(go_origin_slug "$CHECKOUT") || usage "cannot read the origin repo"
+  ORIGIN=$(go_origin_slug "$CHECKOUT" --qualified) || usage "cannot read the origin repo"
+  NWO=${ORIGIN#*/}
   if [ -z "$PR" ]; then
     SCOPE=branch
     JD_ARGS=(--branch "$BRANCH")
     SUBJECT="branch $BRANCH, base $BASE"
     [ "$(git_clean rev-parse --verify "refs/heads/$BRANCH")" = "$HEAD" ] || usage "branch does not resolve to --head"
-    no_open_pr || usage "an open PR exists or the PR list is unreadable; use --pr"
+    no_prior_pr || usage "an open PR exists, a closed PR could reopen, or the PR list is unreadable; use --pr"
     if [ "$PROVIDER" = anthropic ]; then
-      REVIEW_DIR=$(git_clean worktree list --porcelain | awk -v ref="refs/heads/$BRANCH" '
-        /^worktree / { path=substr($0,10) } $0 == "branch " ref { print path }')
+      REVIEW_DIR=""
+      while IFS= read -r -d '' field; do
+        case "$field" in
+          "worktree "*) wt=${field#worktree } ;;
+          "branch refs/heads/$BRANCH") REVIEW_DIR=$wt ;;
+        esac
+      done < <(git_clean worktree list --porcelain -z)
       [ -n "$REVIEW_DIR" ] || usage "no worktree holds the branch"
       clean_review || usage "the reviewed worktree must be clean at --head"
     fi
@@ -289,8 +298,8 @@ JS
 if [ "$RC" -eq 0 ] && [ "$SCOPE" = branch ]; then
   if [ "$PROVIDER" = anthropic ] && ! clean_review; then
     STATUS=STALE REASON="the reviewed worktree changed during the call"
-  elif ! no_open_pr; then
-    STATUS=STALE REASON="the branch acquired an open PR or the PR list became unreadable"
+  elif ! no_prior_pr; then
+    STATUS=STALE REASON="the branch acquired an open or closed PR or the PR list became unreadable"
   fi
 fi
 if [ "$RC" -eq 0 ] && [ -n "$LANE" ] && [ -z "$STATUS" ]; then
@@ -356,11 +365,11 @@ write_artifact() {
     "job_id=$JOB" "verdict_path=$VPATH" --excerpt "$EVID" || usage "cannot write the artifact"
   node -e '
     const fs = require("node:fs");
-    const [, file, branch, base, question_sha256, lane] = process.argv;
+    const [, file, branch, base, question_sha256, lane, origin] = process.argv;
     const art = JSON.parse(fs.readFileSync(file, "utf8"));
-    Object.assign(art, { branch: branch || null, base: base || null, question_sha256, lane_status: lane || null });
+    Object.assign(art, { origin: origin || null, branch: branch || null, base: base || null, question_sha256, lane_status: lane || null });
     fs.writeFileSync(file, JSON.stringify(art, null, 2) + "\n");
-  ' "$ART" "$BRANCH" "$BASE" "$QSHA" "$LSTATUS" || usage "cannot complete the artifact"
+  ' "$ART" "$BRANCH" "$BASE" "$QSHA" "$LSTATUS" "${ORIGIN:-}" || usage "cannot complete the artifact"
 }
 write_artifact
 

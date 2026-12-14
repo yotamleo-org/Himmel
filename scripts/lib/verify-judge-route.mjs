@@ -522,7 +522,8 @@ function bindCheck(argv) {
   if (launches.length !== 1) throw new RouteRefusal('the route must bind to exactly one API judge launch record');
   const record = parseApiRecord(launches[0]);
   if (record.scope !== 'branch') throw new RouteRefusal('binding requires a branch API judge record');
-  const opts = { pr, repo, branch, base, source, 'bound-from': `${basename(dirname(source))}/${basename(source)}`,
+  const origin = repo.split('/').length === 3 ? repo : null;
+  const opts = { pr, origin, repo: origin ? repo.slice(repo.indexOf('/') + 1) : repo, branch, base, source, 'bound-from': `${basename(dirname(source))}/${basename(source)}`,
     provider: record.provider, model: record.model, effort: record.asked_effort };
   if (flag) Object.assign(opts, { lane: 'true', 'lane-source': source });
   const { table, registry, rank, required, deep, asks } = routeRequirement(route, head);
@@ -551,6 +552,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
   const artifact = JSON.parse(readFileSync(artifactFile, 'utf8'));
   const claims = { status: 'RECORDED', qid: record.qid, pr: record.pr, head, verdict_head: head,
     model: record.model, verdict: record.verdict };
+  if (opts.origin) claims.origin = opts.origin;
   if (v2) Object.assign(claims, { pr: record.pr === '-' ? null : record.pr,
     base: record.base === '-' ? null : record.base, branch: record.branch, question_sha256: record.question_sha256 });
   for (const [key, value] of Object.entries(claims)) {
