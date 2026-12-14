@@ -4044,10 +4044,26 @@ Paired artifacts: `scripts/lib/review-merge-gate.sh` (predicate),
 construction), `scripts/lib/test-cr-merge-gate.sh` and
 `scripts/hooks/test-block-unresolved-cr-merge.sh` (smoke suites).
 
-### CodeRabbit is the App, and only the App
+### CodeRabbit: local CLI for internal work, the App for outside PRs
 
-**Operator ruling 2026-09-07: the GitHub App is the CodeRabbit surface. There is
-no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
+**Operator ruling 2026-12-14 (supersedes the 2026-09-07 CLI retirement ruling
+below).** Internal Himmel work is reviewed by the local adapter,
+`node scripts/cr/coderabbit-local.mjs [--base <ref>]`, and the trigger hooks
+post no App comment on an internal Himmel PR (same-repo head on
+`yotamleo-org/Himmel`). Outside-contributor PRs, other armed repos, a manual
+`@coderabbitai review` and the unresolved-thread gate are unchanged. A PR whose
+origin cannot be read still gets the trigger.
+
+The adapter reviews only the committed `merge_base..HEAD` diff of a clean
+checkout, never `--use-credits` and never extra context. The egress matrix
+admits `himmel-code` only; salus, luna, handover state, adopter repos, operator
+repos and the Jira mirror are refused. It reads live quota, takes one lock per
+station, caches completed results by input hash and keeps a rate-limit retry
+window. It reports `completed`, `incomplete` or `unavailable`; neither of the
+last two is a clean review. It is advisory and is never trust-judge evidence.
+
+**Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
+surface. There is no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
 `coderabbit-gate` (the `/pr-check` conserve-or-run gate) are
 DELETED, together with `CODERABBIT_BIN`, `CODERABBIT_WSL`,
 `CODERABBIT_TIMEOUT_SECS`, `CODERABBIT_CLI_DISABLE` and `CODERABBIT_ALLOW_WSL`.
@@ -4067,8 +4083,8 @@ no CodeRabbit signal at all, which is the accepted cost of the ruling. It does
 not weaken the merge gates above, because those were always keyed on the App.
 
 **What the App owes, and who checks it** — CodeRabbit is best effort:
-one CI-only reviewer beside the local critic panel, never run
-locally, never waited on. The push/PR hooks PRODUCE its trigger (3);
+one reviewer beside the local critic panel, never waited on.
+The push/PR hooks PRODUCE its trigger (3) on PRs that are not internal;
 `scripts/check-ci.sh` is the post-PR BACKSTOP that reads the head's thread
 state and CI, and prints the App's own status as a NOTE. The structural
 backstop for the rule itself is `scripts/hooks/check-cr-best-effort.sh`

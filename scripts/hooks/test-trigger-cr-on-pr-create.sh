@@ -72,6 +72,13 @@ if [ "${1:-}" = "api" ]; then
     exit 0
 fi
 if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
+    case "$*" in
+        *isCrossRepository*)
+            [ -n "${FAKE_GH_CROSS:-}" ] || exit 1
+            printf '%s\n' "$FAKE_GH_CROSS"
+            exit 0
+            ;;
+    esac
     if [ -n "${FAKE_GH_HEAD_SHA:-}" ]; then
         printf '%s\n' "$FAKE_GH_HEAD_SHA"
         exit 0
@@ -694,6 +701,37 @@ if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && grep -qxF "acme/widget 6158
 else
     fail "expected rc=0, 1 post and the ledger row with a failing sed, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
+
+internal_url="https://github.com/yotamleo-org/Himmel/pull/7000"
+saved_allow="$CR_TRIGGER_REPOS"
+export CR_TRIGGER_REPOS="yotamleo-org/Himmel"
+for internal_head in "feedface00007000" ""; do
+    echo "TEST: internal Himmel PR (head '${internal_head:-unresolvable}') -> no trigger, head not recorded"
+    reset_state
+    export FAKE_GH_CROSS=false
+    [ -z "$internal_head" ] || export FAKE_GH_HEAD_SHA="$internal_head"
+    run_hook "gh pr create --base main" "$internal_url"
+    if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 0 ] && [ ! -s "$LEDGER_PATH" ]; then
+        pass "internal PR posted nothing"
+    else
+        fail "expected rc=0, 0 posts and no ledger row for an internal PR, got rc=$rc posted=$(posted_count)" "out: $out"
+    fi
+done
+
+for cross in true ""; do
+    echo "TEST: Himmel PR with isCrossRepository='${cross:-unknown}' -> still triggers"
+    reset_state
+    export FAKE_GH_CROSS="$cross"
+    export FAKE_GH_HEAD_SHA="feedface00007001"
+    run_hook "gh pr create --base main" "$internal_url"
+    if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ]; then
+        pass "an outside-contributor or unclassified PR still gets the trigger"
+    else
+        fail "expected rc=0 and 1 post, got rc=$rc posted=$(posted_count)" "out: $out"
+    fi
+done
+unset FAKE_GH_CROSS
+export CR_TRIGGER_REPOS="$saved_allow"
 
 echo "TEST: the posted trigger comment id is written to the own-comment ledger (head-SHA path)"
 reset_state

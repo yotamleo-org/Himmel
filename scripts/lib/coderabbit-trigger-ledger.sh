@@ -145,6 +145,20 @@ cr_trigger_repo_armed() {
     _cmg_nwo_eq "$_CMG_CANON" "$repo_canon"
 }
 
+CR_TRIGGER_INTERNAL_REPO='yotamleo-org/Himmel'  # leak-allow: hostname  # env-literal-ok: the one repo reviewed by the local CLI
+CR_TRIGGER_INTERNAL_ADVISORY='internal Himmel PR — no App trigger (operator ruling 2026-12-14; node scripts/cr/coderabbit-local.mjs reviews locally)'
+
+cr_trigger_internal_pr() {
+    local repo="$1" num="$2" cross
+    declare -f _cmg_canon_nwo >/dev/null 2>&1 || return 1
+    _cmg_canon_nwo "$repo" || return 1
+    repo="$_CMG_CANON"
+    _cmg_canon_nwo "$CR_TRIGGER_INTERNAL_REPO" || return 1
+    _cmg_nwo_eq "$_CMG_CANON" "$repo" || return 1
+    cross=$("${GH_CMD:-gh}" pr view "$num" --repo "$repo" --json isCrossRepository --jq .isCrossRepository 2>/dev/null) || return 1
+    [ "$cross" = "false" ]
+}
+
 cr_trigger_rate_limited() {
     local repo_path="${1:-}" path last_line prior_sha owner name desc
     [ -n "$repo_path" ] || return 1
@@ -212,6 +226,11 @@ cr_trigger_post_review() {
 
     if ! cr_trigger_repo_armed "$repo_path"; then
         warn "$repo_path: $CR_TRIGGER_FOREIGN_ADVISORY"
+        return 0
+    fi
+
+    if cr_trigger_internal_pr "$repo_path" "$num"; then
+        warn "PR #$num ($repo_path): $CR_TRIGGER_INTERNAL_ADVISORY"
         return 0
     fi
 

@@ -181,6 +181,11 @@ if [ -n "$head_sha" ]; then
 fi
 warn "WARNING: could not resolve the head SHA for PR #$num — falling back to the per-PR comment scan"
 
+if cr_trigger_internal_pr "$repo_path" "$num"; then
+    warn "PR #$num ($repo_path): $CR_TRIGGER_INTERNAL_ADVISORY"
+    exit 0
+fi
+
 existing=$(gh api "repos/$repo_path/issues/$num/comments" --paginate --jq '.[].body' 2>/dev/null || true)
 if printf '%s\n' "$existing" | grep -qiE '@coderabbitai[[:space:]]+(full[[:space:]]+)?review'; then
     exit 0
