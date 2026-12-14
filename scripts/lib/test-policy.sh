@@ -216,6 +216,11 @@ assert.equal(rows.length, 3);
 assert.deepEqual(rows.map(r => r.ok), [['guard', 'read-clamp', '"off"'], ['guard', 'block-read-secrets', '"off"'], ['limit', 'subagentCaps.spawnDepth', '0']].map(a => code(...a) === 0));
 console.log('PASS validate-all matches the single-key calls');
 
+const flat = spawnSync(process.execPath, [lib + '/policy.mjs', 'validate-all'], { input: JSON.stringify({ policy: { limits: { 'subagentCaps.spawnDepth': 3 } } }), encoding: 'utf8' });
+assert.equal(flat.status, 0, flat.stderr);
+assert.deepEqual(JSON.parse(flat.stdout).map(r => [r.key, r.ok]), [['subagentCaps.spawnDepth', false]]);
+console.log('PASS validate-all refuses a dotted limit key the evaluator never reads');
+
 writeFileSync(cfg, JSON.stringify({ policy: { limits: { criticTimeout: 240, fleetCap: 4 } } }));
 for (const [conf, name, want] of [['criticTimeout=300', 'criticTimeout', 300], ['criticTimeout=200', 'criticTimeout', 240], ['fleetCap=2', 'fleetCap', 2], ['fleetCap=8', 'fleetCap', 4]]) {
   writeFileSync(project, 'policy.limits.' + conf + '\n');

@@ -244,7 +244,8 @@ function validateAll(doc) {
     const walk = (node, prefix) => {
       for (const [k, v] of Object.entries(node)) {
         const name = prefix + k;
-        if (!Object.hasOwn(limits, name) && record(v)) walk(v, name + '.');
+        if (k.includes('.')) rows.push({ kind: 'limit', key: name, ok: false, reason: 'a dotted key is never read; nest it' });
+        else if (!Object.hasOwn(limits, name) && record(v)) walk(v, name + '.');
         else row('limit', name, v);
       }
     };

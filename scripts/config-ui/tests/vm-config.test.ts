@@ -11,7 +11,7 @@ import { defaultConfig, configPath } from "../../himmelctl/lib/luna-config.js";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
-const SAVED = ["HOME", "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR", "HIMMELCTL_OPERATOR_PROC", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_CONFIG_AUDIT_ENV_FILE"] as const;
+const SAVED = ["HOME", "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR", "HIMMELCTL_OPERATOR_PROC", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_CONFIG_AUDIT_ENV_FILE", "HIMMEL_CONFIG_AUDIT_DIR"] as const;
 let saved: Record<string, string | undefined> = {};
 let dir = "";
 let cfg = "";
@@ -30,6 +30,7 @@ beforeEach(() => {
   process.env.HIMMELCTL_OPERATOR_PROC = OPERATOR_CLEAN;
   process.env.HIMMEL_POLICY_FOLLOWS_HOME = "1";
   process.env.HIMMEL_CONFIG_AUDIT_ENV_FILE = join(dir, "no.env");
+  process.env.HIMMEL_CONFIG_AUDIT_DIR = join(dir, "audit");
   login = sessionStub(dir);
 });
 afterEach(() => {
@@ -160,4 +161,20 @@ test("a token-only write of the remote target is 403 and writes nothing; vm.mode
   expect(readFileSync(cfg, "utf8")).toBe(bytes);
   expect((await post(port, { mode: "none" })).status).toBe(200);
   expect(read().vm).toEqual({ mode: "none" });
+});
+
+test("a token-only write refuses a remote target that landed just before the write", async () => {
+  const raced = { ...seed(), vm: { mode: "remote", remote: { ssh: "ops@vm.example" } } };
+  const call = `
+    const { writeFileSync } = require("node:fs");
+    const lib = require(${JSON.stringify(join(import.meta.dir, "../../himmelctl/lib/luna-config.js"))});
+    for (const name of ["save", "update"]) {
+      const real = lib[name];
+      lib[name] = (...args) => { writeFileSync(${JSON.stringify(cfg)}, ${JSON.stringify(JSON.stringify(raced))}); return real(...args); };
+    }
+    const { writeVm } = await import(${JSON.stringify(join(import.meta.dir, "../vm-config"))});
+    console.log(writeVm({ mode: "local" }, { session: false }).status);`;
+  const child = Bun.spawnSync([process.execPath, "-e", call], { env: { ...process.env } });
+  expect(child.stdout.toString().trim()).toBe("403");
+  expect(read().vm).toEqual(raced.vm);
 });
