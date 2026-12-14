@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-// Classifies T3 agent scopes from the fleet board and applies runtime properties: chief protection always,
-// worker caps only while ~/.himmel/state/cgroup-warden.observe is absent. The one writer of those properties.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
