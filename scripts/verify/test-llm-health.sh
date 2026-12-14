@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+# Promise: the health check sends nothing without --live --billed --configured, never plans past five cents, runs the routes one at a time and calls a run PASS only on settled receipts.
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+[ "$(uname -s)" = Linux ] || { echo "SKIP - the probe needs Linux network namespaces"; exit 0; }
+WORK="$(mktemp -d -t llm-health-cli.XXXXXX)" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+cat >"$WORK/health.test.mjs" <<'EOF'
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const REPO = process.env.REPO;
+const WORK = process.env.WORK;
+const SUT = join(REPO, 'scripts/verify/llm-health.mjs');
+const B = await import(pathToFileURL(join(REPO, 'scripts/verify/llm-health-budget.mjs')));
+const H = await import(pathToFileURL(SUT));
+const NOW = Date.parse('2026-12-13T12:00:00Z');
+const KEYS = { openrouter: 'sk-test-dummy-openrouter-0000', anthropic: 'sk-ant-dummy-not-a-real-key-0000',
+  openai: 'sk-test-dummy-openai-0000', gemini: 'AIzaSyDUMMY-not-a-real-key-0000' };
+const ROUTER_MODEL = 'anthropic/claude-haiku-5.5';
+const netns = spawnSync('unshare', ['--user', '--map-current-user', '--keep-caps', '--net', '--', 'ip', 'link', 'set', 'lo', 'up']).status === 0;
+const LIVE = ['--live', '--billed', '--configured', '--max-run-usd', '0.05'];
+
+const cli = (args, env) => new Promise((done) => {
+  const child = spawn(process.execPath, [SUT, ...args], { env, cwd: REPO });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', (c) => { stdout += c; });
+  child.stderr.on('data', (c) => { stderr += c; });
+  child.on('close', (code) => done({ code, stdout, stderr, report: stdout ? JSON.parse(stdout) : null }));
+});
+
+const sse = (model) => {
+  const ev = (type, o) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`;
+  return ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 100, output_tokens: 2 } } })
+    + ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } }) + ev('message_stop', {});
+};
+
+// One loopback server plays all four providers and the OpenRouter balance probe.
+async function providers(fault = {}) {
+  const hits = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const send = (status, body, headers = { 'content-type': 'application/json' }) => { res.writeHead(status, headers); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+      if (req.url.endsWith('/credits')) return send(200, { data: { total_credits: 21, total_usage: 1 } });
+      if (req.url.endsWith('/key')) return send(200, { data: { limit: null, limit_remaining: null } });
+      const body = JSON.parse(raw);
+      const provider = req.url === '/api/v1/messages' ? 'openrouter' : req.url.startsWith('/v1/messages') ? 'anthropic'
+        : req.url === '/v1/responses' ? 'openai' : 'gemini';
+      hits.push(provider);
+      if (fault[provider]) return fault[provider](send, res);
+      if (provider === 'openrouter') return send(200, sse(ROUTER_MODEL), { 'content-type': 'text/event-stream' });
+      if (provider === 'anthropic') return send(200, sse('claude-haiku-5-5'), { 'content-type': 'text/event-stream', 'request-id': 'req_1' });
+      const nonce = /health-[0-9a-f]{12}/.exec(raw)?.[0] ?? 'none';
+      if (provider === 'openai') return send(200, { id: 'resp_1', model: body.model, status: 'completed', service_tier: 'default',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: nonce }] }], usage: { input_tokens: 20, output_tokens: 5 } });
+      return send(200, { responseId: 'g_1', modelVersion: 'gemini-2.5-flash-lite',
+        candidates: [{ content: { parts: [{ text: nonce }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5 } });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { hits, url: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+}
+
+const ROUTER_STUB = `#!/usr/bin/env node
+const prompt = require('node:fs').readFileSync(0, 'utf8');
+const canary = /Read tool once on (\\S+) /.exec(prompt)[1];
+(async () => {
+  const send = async () => {
+    const res = await fetch(process.env.ANTHROPIC_BASE_URL + '/v1/messages?beta=true', { method: 'POST',
+      headers: { authorization: 'Bearer ' + process.env.ANTHROPIC_AUTH_TOKEN },
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL, max_tokens: 192, messages: [{ role: 'user', content: 'x' }], tools: [{ name: 'Read', input_schema: {} }], stream: true }) });
+    await res.text();
+    if (res.status !== 200) process.exit(1);
+  };
+  await send();
+  await send();
+  const emit = (o) => console.log(JSON.stringify(o));
+  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: canary } }] } });
+  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'File does not exist.' }] } });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: 'ok' });
+})();
+`;
+
+const CLAUDE_STUB = `#!/usr/bin/env node
+const prompt = require('node:fs').readFileSync(0, 'utf8');
+(async () => {
+  const res = await fetch(process.env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY },
+    body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 64, messages: [{ role: 'user', content: prompt }], stream: true }) });
+  await res.text();
+  if (res.status !== 200) process.exit(1);
+  console.log(JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.000011, result: /health-[0-9a-f]{12}/.exec(prompt)[0] }));
+})();
+`;
+
+async function world(fault) {
+  const dir = mkdtempSync(join(WORK, 'case-'));
+  const up = await providers(fault);
+  const now = Math.floor(Date.now() / 1000);
+  const env = { PATH: `${dir}/bin:${process.env.PATH}`, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on',
+    HIMMEL_PROBE_BUDGET_DIR: join(dir, 'budget'), HIMMEL_PROBE_NOW: String(NOW) };
+  B.init(env.HIMMEL_PROBE_BUDGET_DIR, NOW);
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, '.claude', 'himmel'), { recursive: true });
+  writeFileSync(join(dir, '.claude', 'himmel', '.env'), '');
+  writeFileSync(join(dir, '.claude', 'settings.json'), '{}');
+  writeFileSync(join(dir, 'bin', 'claude'), ROUTER_STUB, { mode: 0o700 });
+  writeFileSync(join(dir, 'bin', 'ps'), '#!/bin/bash\nexit 0\n', { mode: 0o700 });
+  const roster = (name, account, extra = {}) => {
+    const at = join(dir, name);
+    mkdirSync(at);
+    writeFileSync(join(at, 'config.json'), JSON.stringify({ version: 1, ledger_path: join(at, 'ledger.json'),
+      accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', cap_usd: '1.00', ...account } }, ...extra }));
+    return join(at, 'config.json');
+  };
+  const key = (name, line) => writeFileSync(join(dir, name, 'key-A.env'), `${line}\n`, { mode: 0o600 });
+  const routes = {
+    openrouter: () => Object.assign(env, { OPENROUTER_API_KEY: KEYS.openrouter, HIMMEL_PROBE_OPENROUTER_UPSTREAM: up.url,
+      OPENROUTER_API_BASE: `${up.url}/api/v1`, CLAUDE_OPENROUTER_DOTENV_ROOT: dir }),
+    openai: () => { Object.assign(env, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: roster('openai', {}), HIMMEL_OPENAI_BASE_URL: `${up.url}/v1` });
+      key('openai', `OPENAI_API_KEY=${KEYS.openai}`); },
+    gemini: () => { Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: roster('gemini', {}, { enforce_budget: true }),
+      HIMMEL_GEMINI_BASE_URL: `${up.url}/v1beta` }); key('gemini', `GEMINI_API_KEY=${KEYS.gemini}`); },
+    anthropic: () => {
+      const config = roster('anthropic', { key_id: 'key-a', reset_at: '2099-01-01T00:00:00Z' });
+      const snapshot = join(dir, 'snapshot.json');
+      writeFileSync(snapshot, JSON.stringify({ version: 1, accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', grant_usd: '2.00',
+        remaining_usd: '2.00', reconciled_spent_usd: '0', starts_at: now - 1000, expires_at: now + 3600, observed_at: now,
+        source: 'operator-console-snapshot', exclusive_org: true, discrepancy: false } } }));
+      writeFileSync(join(dir, 'cache.json'), JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
+      writeFileSync(join(dir, 'claude-stub'), CLAUDE_STUB, { mode: 0o700 });
+      Object.assign(env, { HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_CREDIT_CONFIG: config, HIMMEL_API_CREDIT_SNAPSHOT: snapshot,
+        HIMMEL_API_CREDIT_STATE: join(dir, 'anthropic', 'ledger.json'), HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: KEYS.anthropic,
+        HIMMEL_PROBE_UPSTREAM: up.url, HIMMEL_API_CLAUDE_BIN: join(dir, 'claude-stub'), HIMMEL_FLEET_CAP: '4', HIMMEL_POLICY_FOLLOWS_HOME: '1',
+        HIMMEL_FLEET_SLOTS: join(dir, 'slots'), FLEET_PS_CMD: join(dir, 'bin', 'ps'), FLEET_PROC: dir,
+        CADENCE_USAGE_LEDGER: join(dir, 'bank-ledger'), CADENCE_USAGE_SKIP_REFRESH: '1', CADENCE_USAGE_CACHE: join(dir, 'cache.json'),
+        HIMMEL_API_ALERT_DIR: join(dir, 'alerts'), HIMMEL_API_ALERT_CMD: '/bin/false' });
+    },
+  };
+  const ledger = () => JSON.parse(readFileSync(join(env.HIMMEL_PROBE_BUDGET_DIR, 'ledger.json'), 'utf8'));
+  return { dir, env, up, ledger, use: (...names) => names.forEach((n) => routes[n]()) };
+}
+
+async function withWorld(names, fn, fault) {
+  const w = await world(fault);
+  w.use(...names);
+  try { await fn(w); } finally { w.up.stop(); }
+}
+const statuses = (report) => Object.fromEntries(report.routes.map((r) => [r.provider, r.status]));
+const nothingSent = (w) => {
+  assert.equal(w.up.hits.length, 0);
+  assert.deepEqual(w.ledger().runs, {});
+};
+
+test('the default run is a plan: all four routes, nothing sent or reserved, no secret printed', () => withWorld(['openrouter', 'openai'], async (w) => {
+  for (const args of [[], ['--plan', '--configured']]) {
+    const r = await cli(args, w.env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.report.mode, 'plan');
+    assert.deepEqual(statuses(r.report), { openrouter: 'ELIGIBLE', anthropic: 'UNCONFIGURED', openai: 'ELIGIBLE', gemini: 'UNCONFIGURED' });
+    assert.equal(r.report.routes.reduce((s, x) => s + x.worst_case_micro, 0), 50000);
+    assert.match(r.stderr, /llm-health plan: PLANNED\nopenrouter +ELIGIBLE/);
+    assert.doesNotMatch(r.stdout + r.stderr, /sk-test-dummy/);
+    nothingSent(w);
+  }
+}));
+
+test('a live run without every flag, above five cents or with an unknown argument is refused', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const bad = [['--live'], ['--live', '--configured', '--max-run-usd', '0.05'], ['--live', '--billed', '--max-run-usd', '0.05'],
+    ['--live', '--billed', '--configured'], ['--billed'], ['--plan', '--live'], ['--verbose'],
+    ...['0.050001', '1', '0', '-0.01', '5e-2', ''].map((v) => ['--live', '--billed', '--configured', '--max-run-usd', v]),
+    ['--max-run-usd', '0.06'], ['--max-run-usd'], ['--max-run-usd', '0.05', '--max-run-usd', '0.01']];
+  for (const args of bad) {
+    const r = await cli(args, w.env);
+    assert.equal(r.code, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, '');
+  }
+  nothingSent(w);
+}));
+
+test('a cap below the planned maxima, a blocked route or a missing route refuses before any send', async () => {
+  await withWorld(['openrouter', 'openai'], async (w) => {
+    const r = await cli(['--live', '--billed', '--configured', '--max-run-usd', '0.027'], w.env);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /planned maxima 27500 exceed the limit 27000/);
+    nothingSent(w);
+  });
+  await withWorld(['openrouter', 'openai', 'gemini'], async (w) => {
+    delete w.env.HIMMEL_GEMINI_ACCOUNT;
+    const r = await cli(LIVE, w.env);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /gemini is blocked/);
+    nothingSent(w);
+  });
+  for (const names of [['openrouter'], ['openai', 'gemini']]) {
+    await withWorld(names, async (w) => {
+      const r = await cli(LIVE, w.env);
+      assert.equal(r.code, 2);
+      assert.match(r.stderr, /openrouter and at least one direct route/);
+      nothingSent(w);
+    });
+  }
+});
+
+test('a test run with any route off loopback, or a live run with an override, refuses', () => withWorld(['openrouter', 'openai'], async (w) => {
+  for (const name of ['HIMMEL_OPENAI_BASE_URL', 'HIMMEL_PROBE_OPENROUTER_UPSTREAM', 'OPENROUTER_API_BASE']) {
+    for (const value of ['', 'https://api.openai.com/v1']) {
+      const r = await cli(LIVE, { ...w.env, [name]: value });
+      assert.equal(r.code, 2, r.stderr);
+      assert.match(r.stderr, new RegExp(`needs ${name} on loopback`));
+    }
+  }
+  const live = { ...w.env };
+  delete live.HIMMEL_PROBE_BUDGET_DIR;
+  const r = await cli(LIVE, live);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /ambient override HIMMEL_PROBE_NOW/);
+  nothingSent(w);
+}));
+
+test('a full run sends serially, verifies the tool failure and settles every receipt inside the cap', () => withWorld(['openrouter', 'openai', 'gemini'], async (w) => {
+  const r = await cli(LIVE, w.env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.report.verdict, 'PASS');
+  assert.equal(r.report.mode, 'live-loopback');
+  assert.deepEqual(w.up.hits, ['openrouter', 'openrouter', 'openai', 'gemini']);
+  assert.deepEqual(statuses(r.report), { openrouter: 'PASS', anthropic: 'UNCONFIGURED', openai: 'PASS', gemini: 'PASS' });
+  assert.deepEqual(r.report.routes.map((x) => x.requests), [2, undefined, 1, 1]);
+  assert.ok(r.report.routes.every((x) => x.status !== 'PASS' || x.cost_micro > 0));
+  const run = w.ledger().runs[r.report.run];
+  assert.notEqual(run.closed_at, null);
+  assert.equal(run.head, r.report.head);
+  assert.equal(existsSync(join(REPO, 'llm-health-canary-x')), false);
+  assert.doesNotMatch(r.stdout + r.stderr, /sk-test-dummy|AIzaSyDUMMY/);
+}));
+
+test('the anthropic route runs through claude-api.sh and its relay', { skip: !netns }, () => withWorld(['openrouter', 'anthropic'], async (w) => {
+  const r = await cli(LIVE, w.env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(w.up.hits, ['openrouter', 'openrouter', 'anthropic']);
+  assert.equal(statuses(r.report).anthropic, 'PASS');
+}));
+
+const reply = (status, body, headers) => (send) => send(status, body, headers);
+for (const [name, fault, why] of [
+  ['401', reply(401, { error: { message: 'no' } }), /http/],
+  ['429', reply(429, { error: { message: 'slow' } }), /http/],
+  ['5xx', reply(503, 'busy'), /http/],
+  ['redirect', reply(307, '', { location: 'http://127.0.0.1:1/x' }), /redirect/],
+  ['connection loss', (send, res) => res.socket.destroy(), /connection/],
+  ['missing usage', reply(200, { id: 'r', status: 'completed' }), /missing usage/],
+  ['wrong model', reply(200, { id: 'r', model: 'gpt-nope', status: 'completed', service_tier: 'default', usage: { input_tokens: 1, output_tokens: 1 } }), /wrong model/],
+  ['timeout', () => { }, /timeout/],
+]) {
+  test(`openai ${name}: the route fails, its charge stays unknown and the later route never runs`, () => withWorld(['openrouter', 'openai', 'gemini'], async (w) => {
+    if (name === 'timeout') w.env.HIMMEL_HEALTH_LEG_TIMEOUT_S = '6';
+    const r = await cli(LIVE, w.env);
+    assert.equal(r.code, 1, r.stderr);
+    assert.equal(r.report.verdict, 'FAIL');
+    assert.deepEqual(statuses(r.report), { openrouter: 'PASS', anthropic: 'UNCONFIGURED', openai: 'FAIL', gemini: 'NOT_RUN' });
+    assert.match(r.report.routes[2].reason, why);
+    assert.deepEqual(w.up.hits, ['openrouter', 'openrouter', 'openai']);
+    const claim = Object.values(w.ledger().runs[r.report.run].lines.openai.claims)[0];
+    assert.equal(claim.status, 'unknown');
+  }, { openai: fault }));
+}
+
+test('a right charge with a wrong answer is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, w.env);
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[2].reason, 'wrong answer');
+}, { openai: reply(200, { id: 'r', model: 'gpt-5.4-nano', status: 'completed', service_tier: 'default',
+  output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }], usage: { input_tokens: 1, output_tokens: 1 } }) }));
+
+test('an openrouter fault stops the run before any direct route', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, w.env);
+  assert.equal(r.code, 1, r.stderr);
+  assert.deepEqual(statuses(r.report), { openrouter: 'FAIL', anthropic: 'UNCONFIGURED', openai: 'NOT_RUN', gemini: 'UNCONFIGURED' });
+  assert.deepEqual(w.up.hits, ['openrouter']);
+}, { openrouter: reply(500, { type: 'error' }) }));
+
+test('a described tool call, another tool, another file or a turn-limit result is not proof', () => {
+  const use = (name, file) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name, input: { file_path: file } }] } });
+  const back = (is_error, content) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error, content }] } });
+  const end = (subtype, is_error) => ({ type: 'result', subtype, is_error });
+  const good = [use('Read', '/c'), back(true, 'File does not exist.'), end('success', false)];
+  const of = (events) => H.toolFault(events.map((e) => JSON.stringify(e)).join('\n'), '/c');
+  assert.equal(of(good), null);
+  assert.match(of([{ type: 'assistant', message: { content: [{ type: 'text', text: 'Read(/c) failed: does not exist' }] } }, end('success', false)]), /no Read/);
+  assert.match(of([use('Bash', '/c'), good[1], good[2]]), /no Read/);
+  assert.match(of([use('Read', '/d'), good[1], good[2]]), /no Read/);
+  assert.match(of([good[0], back(true, 'Permission denied'), good[2]]), /missing-file/);
+  assert.match(of([good[0], back(false, 'does not exist'), good[2]]), /missing-file/);
+  assert.match(of([good[0], good[1], end('error_max_turns', true)]), /completed/);
+});
+EOF
+export REPO WORK
+node --test "$WORK/health.test.mjs"
