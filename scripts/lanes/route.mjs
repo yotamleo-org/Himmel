@@ -1300,15 +1300,20 @@ function checkGivenLane(table, flags, deps, model, laneId) {
 
 function* outsideFences(text) {
   let fence;
-  for (const line of text.split(/\r?\n/)) {
-    const mark = line.match(/^\s*((?:>\s*)*)(`{3,}|~{3,})(.*)$/);
-    if (mark) {
-      const depth = mark[1].replace(/\s/g, '').length;
-      if (!fence) fence = { depth, marker: mark[2] };
-      else if (depth === fence.depth && mark[2].startsWith(fence.marker) && !mark[3].trim()) fence = null;
+  for (const line of text.split(/\r\n?|\n/)) {
+    const prefix = line.match(/^[ \t]*(?:>[ \t]*)*/)[0];
+    const depth = prefix.replace(/[ \t]/g, '').length;
+    if (fence && depth < fence.depth) fence = null;
+    const content = line.slice(prefix.length);
+    const marker = content.match(/^(?:`{3,}|~{3,})/)?.[0];
+    if (fence) {
+      if (depth === fence.depth && marker?.startsWith(fence.marker) && /^[ \t]*$/.test(content.slice(marker.length))) fence = null;
       continue;
     }
-    if (fence) continue;
+    if (marker) {
+      fence = { depth, marker };
+      continue;
+    }
     yield line;
   }
 }
@@ -1337,7 +1342,7 @@ function readReason(table, flags, done) {
   const raw = flags['reason-stdin'] ? readFileSync(0, 'utf8').trim() : flags.reason;
   const candidates = [];
   if (typeof raw === 'string') {
-    if (raw.includes('\n') || /^\s*(?:REASON:|ESCALATION:|> \*\*Reason:)/.test(raw)) candidates.push(...reasonLines(raw));
+    if (/[\r\n]/.test(raw) || /^\s*(?:REASON:|ESCALATION:|> \*\*Reason:)/.test(raw)) candidates.push(...reasonLines(raw));
     else candidates.push([flags['reason-source'] || 'REASON', raw]);
   }
   if (done.text) candidates.push(...reasonLines(done.text));

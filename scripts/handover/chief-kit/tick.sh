@@ -5195,7 +5195,7 @@ directory = os.path.dirname(state)
 try:
     os.makedirs(directory, exist_ok=True)
     lock = open(state + ".lock", "a")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except OSError:
     lock = None
 try:
