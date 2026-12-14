@@ -214,6 +214,7 @@ merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"avail","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}' "$B" "$sha")"
 rm -f "$tmp/.git/cr-review-rounds/feat/x.head"
 run_clear "$tmp" 14 "5c a leftover carry row with no reviewed head on record is not the tip's own review -> exit 14"
+case "$LAST_CLEAR_OUT" in *"no critic responded"*) pass ;; *) fail "5c: must refuse for no responders (got: $LAST_CLEAR_OUT)" ;; esac
 rm -rf "$tmp"
 
 merge_case

@@ -911,6 +911,9 @@ mf_rows() { led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" "$@"; }
 export GH_STUB_BRANCH=feat/x GH_STUB_MODE=clean GH_STUB_BASE=$MF_B GH_STUB_HEAD=$MF_T
 mf_record "$MF_R"; mf_rows
 rgj MF1-clean-merge-forward-no-carry-row-passes 0
+if grep -q baseRefOid "$TMP/calls-MF1-clean-merge-forward-no-carry-row-passes.log"; then pass=$((pass+1)); echo "ok   MF1d a tip with no row looks up the carry"; else fail=$((fail+1)); echo "FAIL MF1d the carry lookup was not reached"; fi
+GH_STUB_HEAD=$MF_R rgj MF1e-reviewed-tip-passes 0
+if grep -q baseRefOid "$TMP/calls-MF1e-reviewed-tip-passes.log"; then fail=$((fail+1)); echo "FAIL MF1e a reviewed tip looked up the carry"; else pass=$((pass+1)); echo "ok   MF1e a reviewed tip skips the carry lookup"; fi
 t MF1b-merge-gate-clean-merge-forward-allows 0
 mf_rows "$(printf '{"kind":"comments","head":"%s","status":"ok"}' "$MF_T")"
 rgj MF1c-merge-only-row-at-tip-still-inherits 0
