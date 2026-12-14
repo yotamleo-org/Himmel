@@ -47,7 +47,13 @@ refuse_differs() {
 
 if [ "$MODE" = print ]; then
   refuse_differs
-  printf "sudo bash -c 'umask 022; set -C; mkdir -p \"\$1\" && cat \"\$2\" > \"\$1/requirements.toml\"' floor %q %q\n" "$DEST" "$SRC"
+  if [ -e "$TARGET" ]; then
+    echo "UNCHANGED: $TARGET is already installed"
+    exit 0
+  fi
+  # shellcheck disable=SC2016
+  step='[ ! -e "$2/requirements.toml" ] && install -d -m 0755 "$2" && install -m 0644 "$1" "$2/requirements.toml"'
+  printf "sudo bash -c '%s' floor %q %q\n" "$step" "$SRC" "$DEST"
   exit 0
 fi
 
@@ -57,8 +63,7 @@ if [ "$MODE" = install ]; then
     echo "UNCHANGED: $TARGET"
     exit 0
   fi
-  if ! { mkdir -p "$DEST" && (set -C; cat "$SRC" > "$TARGET") && chmod 0644 "$TARGET"; }; then
-    refuse_differs
+  if ! { mkdir -p "$DEST" && install -m 0644 "$SRC" "$TARGET"; }; then
     echo "ERR: cannot write $TARGET - run the command from --print-sudo-command" >&2
     exit 1
   fi
@@ -81,6 +86,10 @@ fi
 for p in "$DEST" "$TARGET"; do
   [ -n "$(find "$p" -maxdepth 0 -user 0 ! -perm -020 ! -perm -002)" ] || { echo "FAIL: $p is not owned by root alone, so someone without sudo can change the floor" >&2; exit 1; }
 done
+if [ "$(id -u)" != 0 ] && { [ -w "$DEST" ] || [ -w "$TARGET" ]; }; then
+  echo "FAIL: $TARGET is writable without sudo" >&2
+  exit 1
+fi
 
 CODEX="${CODEX_BIN:-$(command -v codex || true)}"
 [ -n "$CODEX" ] && [ -x "$CODEX" ] || { echo "FAIL: codex CLI not found (set CODEX_BIN) - enforcement not checked" >&2; exit 1; }

@@ -2,6 +2,7 @@
 # Platform guard (posix-bash): POSIX bash 3.2+; the live rows need Linux bwrap >= 0.11.
 # billed-exempt: the real codex runs only inside bwrap --unshare-net with a dummy key, so no request can leave
 set -u
+umask 022
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 S="$HERE/install-codex-floor.sh"
 # shellcheck source=../lib/himmel-tmp.sh
@@ -29,6 +30,10 @@ sudo() { "$@"; }
 if eval "$printed" && cmp -s "$HERE/codex-requirements.toml" "$T/printed dir/requirements.toml"; then ok "printed command installs"; else bad "printed command failed: $printed"; fi
 echo other > "$T/printed dir/requirements.toml"
 if ! eval "$printed" 2>/dev/null && [ "$(cat "$T/printed dir/requirements.toml")" = other ]; then ok "printed command keeps a policy written later"; else bad "printed command clobbered a later policy"; fi
+mkdir "$T/copy" && cp "$S" "$HERE/codex-requirements.toml" "$T/copy/"
+printed="$(bash "$T/copy/install-codex-floor.sh" --print-sudo-command --dest "$T/gone")"
+rm "$T/copy/codex-requirements.toml"
+if ! eval "$printed" 2>/dev/null && [ ! -e "$T/gone/requirements.toml" ]; then ok "printed command writes nothing without its source"; else bad "printed command left a policy without a source"; fi
 unset -f sudo
 echo 'allowed_sandbox_modes = ["read-only"]' > "$T/d/requirements.toml"
 expect "verify fails on drift" 1 "differs" bash "$S" --verify --dest "$T/d"
