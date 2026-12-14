@@ -95,7 +95,6 @@ function digest(file) {
   } finally { db.close(); }
 }
 
-/** Run a fresh full ingest of the given rows: the aggregate any lineage walk must reproduce. */
 function reference(t, id, rows) {
   const w = world(t);
   w.append(id, rows);
@@ -103,7 +102,6 @@ function reference(t, id, rows) {
   return w.content();
 }
 
-/** Count every byte the ingester pulls through readSync while fn runs. */
 function counted(t, fn, short) {
   const real = fs.readSync;
   let bytes = 0;
@@ -117,7 +115,6 @@ function counted(t, fn, short) {
   finally { mock.mock.restore(); syncBuiltinESMExports(); }
 }
 
-/** Overwrite bytes in place: same inode, the way a rewrite (not an append or a rename) looks. */
 function rewrite(file, position, text) {
   const fd = fs.openSync(file, 'r+');
   try { fs.writeSync(fd, Buffer.from(text), 0, Buffer.byteLength(text), position); } finally { fs.closeSync(fd); }
@@ -443,7 +440,6 @@ test('torn tail: a short read never advances the cursor past the last newline', 
   assert.equal(w.query('SELECT count(*) AS n FROM jsonl_occurrence_facts')[0].n, 6);
 });
 
-/** Make a store look as S1 left it: no 004 state, leg facts without `row`, one fact under an older rollup key. */
 function degrade(w) {
   w.exec(`DELETE FROM jsonl_ledger_state; DELETE FROM jsonl_consumed_segments;
     UPDATE jsonl_occurrence_facts SET data_json=json_remove(data_json,'$.row','$.truncated') WHERE ledger_id='eval-runs';
@@ -572,7 +568,6 @@ test('v4 rollback: daily money sums are bit-identical to the S1 accumulation', t
   assert.equal(w.query('SELECT usd FROM usage_daily_rollups')[0].usd, 0.1 + 0.2 + 0.3);
 });
 
-/** The rollback target: today's tree minus this slice's schema, with S1's ingester from its merge commit. */
 function previous(root, env) {
   const base = join(root, 'base');
   fs.mkdirSync(base);

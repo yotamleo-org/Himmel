@@ -73,7 +73,6 @@ export function normalize(ledgerId, record) {
     ts: str(record.ts), members } };
 }
 
-/** Facts written before schema 004 count as version 1. Bump when normalize() changes what a row stores. */
 export const NORMALIZE_VERSION = 2;
 const MiB = 1024 ** 2;
 const BATCH_ROWS = 10_000, BATCH_BYTES = 64 * MiB, MAX_LINE = 64 * MiB, SEGMENT = 4 * MiB, AUDIT_BUDGET = 256 * MiB, PREFIX = 4096;
@@ -92,7 +91,6 @@ export const ROLLUP_SQL = {
 
 const bump = (map, key, make, apply) => { const row = map.get(key) ?? make(); apply(row); map.set(key, row); };
 
-/** Stream key-ordered rows and emit once per run of equal keys, holding one group in memory. */
 function grouped(rows, keyOf, start, step, emit) {
   let current, group;
   for (const row of rows) {
@@ -108,7 +106,6 @@ function grouped(rows, keyOf, start, step, emit) {
 }
 
 const MARKS = ['counted', 'derived', 'unpriced'];
-/** One phase rollup from the newest row of each login. */
 function phaseRow(accounts) {
   const g = [...accounts.values()];
   if (g.length === 1) return g[0];
@@ -176,7 +173,6 @@ function recomputeHookDay(db, ledgerId, day) {
 
 const RECOMPUTE_DAY = { 'usage-records': recomputeUsageDay, 'eval-runs': recomputeEvalDay, 'hook-runs': recomputeHookDay };
 
-/** Record the rollup keys one fact payload belongs to. */
 function touch(touched, ledgerId, day, kind, data) {
   if (ledgerId === 'usage-records') {
     if (kind === 'ticket' && typeof data.ticket === 'string') touched.tickets.add(data.ticket);
@@ -205,7 +201,6 @@ const sourceChanged = () => new Error('hot generation or prefix hash mismatch');
 const segmentMismatch = why => new Error(`consumed segment mismatch (source rewritten or truncated): ${why}`);
 const discontinuity = ledgerId => new Error(`ordinal discontinuity for ${ledgerId}`);
 
-/** Hash captured bytes [start,end) in bounded chunks; returns the open hash and the last byte. */
 function hashRange(fd, start, end, onChunk) {
   const hash = createHash('sha256'), buffer = Buffer.allocUnsafe(Math.min(MiB, end - start));
   let position = start, last;
@@ -220,7 +215,6 @@ function hashRange(fd, start, end, onChunk) {
   return { hash, last };
 }
 
-/** Complete lines of the captured hot file from `start`; a partial last line is never yielded. */
 function* hotLines(snap, start, read) {
   let parts = [], size = 0, offset = start, position = start;
   while (position < snap.hot.size) {
@@ -246,7 +240,6 @@ function* hotLines(snap, start, read) {
   }
 }
 
-/** Verify bytes already consumed against their segments and append segments for new ones. */
 function segmenter(db, ledgerId, generationId, existing) {
   const covered = existing.at(-1)?.end_offset ?? 0;
   const save = db.prepare('INSERT INTO jsonl_consumed_segments VALUES (?,?,?,?,?,?,NULL) ON CONFLICT DO UPDATE SET end_offset=excluded.end_offset, sha256=excluded.sha256');
@@ -257,7 +250,6 @@ function segmenter(db, ledgerId, generationId, existing) {
   };
   return {
     flush,
-    /** Continue after the last segment, whose bytes the boundary check already hashed. */
     resume(last, lastHash) { open = { ...last }; hash = lastHash; at = existing.length; },
     add(raw, offset) {
       const end = offset + raw.length;
@@ -287,7 +279,6 @@ function segmenter(db, ledgerId, generationId, existing) {
   };
 }
 
-/** Re-hash up to AUDIT_BUDGET of older consumed segments, round-robin. The last one is the boundary check's. */
 function audit(db, ledgerId, snap, segments, state, stamp, read) {
   const older = segments.slice(0, -1);
   let at = state.audit_next_seg < older.length ? state.audit_next_seg : 0, spent = 0;
@@ -304,7 +295,6 @@ function audit(db, ledgerId, snap, segments, state, stamp, read) {
   return { next: at, full: older.length ? state.last_full_audit_at : stamp };
 }
 
-/** The captured logical chain: one entry per hot generation, archived ones first. */
 function generations(snap) {
   let inherited = 0, first = 0;
   const chain = snap.manifest.archives.map(archive => {
@@ -316,7 +306,6 @@ function generations(snap) {
   return [...chain, { id: snap.manifest.generation_id, hot: true, inherited: snap.inherited, first: snap.ordinal }];
 }
 
-/** Compressed archive and sidecar hashes are proven before the first History write. */
 function verifyFiles(snap, chain) {
   for (const { archive } of chain) {
     if (!archive) continue;
@@ -337,10 +326,6 @@ function parse(raw, where) {
   return record;
 }
 
-/**
- * Ingest one captured ledger in bounded batches, each committing facts, touched rollups and the cursor.
- * A negative stored normalize_version marks a backfill to that version in progress.
- */
 function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
   const { manifest, hot, path } = snap, uuid = manifest.ledger_uuid, stamp = now.toISOString();
   const read = { payload: 0, prefix: 0, boundary: 0, audit: 0 };
@@ -397,7 +382,6 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
     touch(touched, ledgerId, n.day, n.kind, n.data);
   }
 
-  /** `done` marks the batch that reached the captured end; only it publishes the version and complete=1. */
   function commit(done) {
     segment.flush();
     recompute(db, ledgerId, touched);
@@ -439,7 +423,6 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
       ({ next: auditNext, full: fullAudit } = audit(db, ledgerId, snap, existing, known, stamp, read));
     }
     let index = 0;
-    /** The sealed prefix is hashed again from the bytes actually consumed; a rewrite after the check above commits nothing past it. */
     const seal = gen.hot && sealBytes > 0 ? createHash('sha256') : null;
     for (const { raw, offset } of gen.hot ? hotLines(snap, position, read) : snap.archiveLines(gen.archive)) {
       if (seal && offset < sealBytes) {
@@ -476,7 +459,6 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
   return { added, total: next, read, ...(torn ? { torn: true } : {}) };
 }
 
-/** Contention leaves the cursor as it was; anything else about a known ledger marks it incomplete. */
 function markFailed(db, ledgerId, error) {
   if (/^(ledger lock busy|prepared journal, retry|manifest changed, retry|usage commit journal pending|database is locked)/.test(error.message)) return;
   if (!db.prepare('UPDATE jsonl_ingest_cursors SET complete=0 WHERE ledger_id=?').run(ledgerId).changes) return;
@@ -488,10 +470,6 @@ function defaultRegistry() {
   return JSON.parse(readFileSync(new URL('../observability/ledgers.json', import.meta.url), 'utf8'));
 }
 
-/**
- * Resume each ledger inside its validated lineage; source fences are released before decoding starts.
- * SQLite sort files land beside the store, never on tmpfs.
- */
 export function ingestJsonl(env = process.env, { now = new Date(), registry = defaultRegistry(), ledgers, cwd = process.cwd(), onPhase = () => {} } = {}) {
   const explicit = Array.isArray(ledgers);
   const ids = explicit ? ledgers : LEDGER_IDS;

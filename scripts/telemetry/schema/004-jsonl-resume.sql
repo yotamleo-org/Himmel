@@ -1,4 +1,3 @@
--- JSONL lineage cursor and consumed raw-byte segments (Cursor class). No History table is altered.
 CREATE TABLE jsonl_ledger_state (
   ledger_id TEXT PRIMARY KEY, ledger_uuid TEXT, generation_id TEXT, hot_dev INTEGER, hot_ino INTEGER,
   byte_offset INTEGER, logical_next_ordinal INTEGER, normalize_version INTEGER, backfill_through_ordinal INTEGER,
