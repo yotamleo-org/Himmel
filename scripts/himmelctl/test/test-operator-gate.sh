@@ -123,12 +123,10 @@ if command -v setsid >/dev/null 2>&1 && [ -r /proc/self/stat ]; then
     detached() {
         exec 3<>"$tmp/go" 4<>"$tmp/done"
         # shellcheck disable=SC2016 # expands in the detached fake claude
-        # read-sink-ok: $1 is the fifo this test made under its own scratch folder
-        local body='read -r _ < "$1"; HIMMELCTL_OPERATOR_PROC="$2" node -e "$3" "$4" > "$5" 2>/dev/null; echo d > "$6"'
         ( setsid env -i PATH="$PATH" HIMMEL_REPO="$ga" "$@" "$tmp/claude" -c \
-            "$body" \
-            _ "$tmp/go" "$CLEAN" "$JS" "$ga/scripts/himmelctl/lib/operator-gate.js" "$tmp/detached.out" "$tmp/done" \
-            </dev/null >/dev/null 2>&1 & )
+            'read -r _; HIMMELCTL_OPERATOR_PROC="$1" node -e "$2" "$3" > "$4" 2>/dev/null; echo d > "$5"' \
+            _ "$CLEAN" "$JS" "$ga/scripts/himmelctl/lib/operator-gate.js" "$tmp/detached.out" "$tmp/done" \
+            <"$tmp/go" >/dev/null 2>&1 & )
         echo g >&3
         read -r -t 60 -u 4 _ || echo "timed out" > "$tmp/detached.out"
         exec 3>&- 4>&-
@@ -141,7 +139,8 @@ else
 fi
 
 BIN="$REPO/scripts/himmelctl/bin.js"
-H="$tmp/cli"; CFG="$H/.himmel/config.json"
+H="$tmp/cli"
+CFG="$H/.himmel/config.json"
 mkdir -p "$H/.himmel"
 fixture; printf '{"CODEX_THREAD_ID":"x"}\n' > "$FX/environ.json"; MARKED="$FX"
 cli() {
@@ -157,7 +156,6 @@ at_pty() {
         node "$BIN" config "$@"); rc=$?
     out=${out//$'\r'/}
 }
-# read-sink-ok: CFG is a fixture file under this test's scratch folder
 bytes() { if [ -e "$CFG" ]; then cksum < "$CFG"; else echo absent; fi; }
 reset_cfg() { printf '%s\n' "${1:-{\"version\":1\}}" > "$CFG"; before=$(bytes); }
 
