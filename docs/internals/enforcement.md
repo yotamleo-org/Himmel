@@ -5492,6 +5492,14 @@ as a loud MISCONFIGURED banner (rc 1) rather than a check that silently stops
 running. Suites: `scripts/luna/test-qmd-staleness.sh` (guard) and
 `scripts/hooks/test-qmd-staleness-notice.sh` (the hook's routing table).
 
+### `inject-search-tools-note.sh` — search fallback note
+
+Always on. Prints one line at session start: a session whose tool list has no
+Grep or Glob tool searches through the shell instead. The harness refuses a call
+to a missing tool before any PreToolUse hook runs, so only a notice can prevent
+it. `scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the text
+goes away.
+
 ### `inject-initiative.sh` — opt-in initiative mode
 
 Default: OFF. When `HIMMEL_INITIATIVE=1` is set in the launching shell, the

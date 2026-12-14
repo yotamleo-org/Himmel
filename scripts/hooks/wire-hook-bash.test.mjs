@@ -243,7 +243,7 @@ test('installs a missing owned SessionStart entry back into place', () => {
     const idx = sessionHooks.findIndex((h) => (h.command ?? '').includes('qmd-staleness-notice.sh'));
     assert.ok(idx > 0, 'qmd-staleness-notice.sh entry was reinstalled');
     assert.ok(sessionHooks[idx].command.startsWith(`${WIRED_LAUNCHER} `));
-    assert.match(sessionHooks[idx - 1].command, /inject-initiative\.sh/);
+    assert.match(sessionHooks[idx - 1].command, /inject-search-tools-note\.sh/);
     assert.equal(sessionHooks[idx].timeout, 30, 'installed entry carries a bounded 30s timeout');
   });
 });
