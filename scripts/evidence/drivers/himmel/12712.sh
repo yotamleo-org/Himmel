@@ -27,7 +27,6 @@ while [ $# -gt 0 ]; do
     case "$1" in --sub-langs) shift; langs="$1" ;; -o) shift; tmpl="$1" ;; esac
     shift
 done
-echo "   yt-dlp run, --sub-langs $langs" >&2
 echo "$langs" >> "$STUB_LOG"
 case ",$langs" in *,en*) [ "$REFUSE_TRANSLATED" = 0 ] || exit 1 ;; esac
 case "$langs" in *-orig*) cp "$STUB_SUBS" "$(dirname "$tmpl")/$STUB_VID.iw-orig.json3" ;; esac
@@ -37,7 +36,7 @@ chmod +x "$w/bin/yt-dlp"
 run() {
     : > "$w/runs"
     PATH="$w/bin:$PATH" HOME="$w/home" HARVEST_SCRAPE_DENY="" STUB_LOG="$w/runs" STUB_SUBS="$PWD/$subs" STUB_VID="$vid" \
-        REFUSE_TRANSLATED="$1" python3 "$helper" --video-id "$vid" --from-html "$fix/watch.html" > "$w/out.json" || return 1
+        REFUSE_TRANSLATED="$1" python3 "$helper" --video-id "$vid" --from-html "$fix/watch.html" > "$w/out.json" 2> "$w/err" || { tail -n 1 "$w/err"; return 1; }
     sed 's/^/   requested: --sub-langs /' "$w/runs"
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["transcript"]), d["transcript_lang"], d["transcript_error"])' "$w/out.json"
 }
