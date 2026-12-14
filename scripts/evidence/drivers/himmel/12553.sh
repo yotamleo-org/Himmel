@@ -71,7 +71,7 @@ const fact = () => {
   } finally { db.close(); }
 };
 const [beforeVersion, beforeFact] = fact();
-assert.equal(beforeVersion, 4);
+if (beforeVersion !== 4) { console.log(`EVIDENCE-CLAIM fails: the store is at schema ${beforeVersion}, so there is no JSONL lineage resume`); process.exit(1); }
 assert.equal(beforeFact.status, 'completed');
 const { downgradeTelemetry } = await import('./scripts/telemetry/backup.mjs');
 downgradeTelemetry(process.env, { to: 2, maintenance: true });
