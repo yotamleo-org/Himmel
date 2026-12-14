@@ -344,7 +344,7 @@ CREATE INDEX open_thread_idx ON t3_open_turn_items(thread_id);`);
 }
 
 /** Read the persisted cursor and test the current source identity without a writer or a lock. */
-export function checkT3Gate(tele, source, paths, now, opened = sourceStamp(paths.source)) {
+export function checkT3Gate(tele, source, paths, now, opened) {
   const persisted = () => {
     if (!supportsSchema(schemaVersion(tele), 3) || hasPendingRestore(paths.store)) return null;
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
@@ -356,8 +356,10 @@ export function checkT3Gate(tele, source, paths, now, opened = sourceStamp(paths
     return { cursor, state };
   };
   const saved = transaction(tele, 'BEGIN', persisted);
-  if (!saved || !sameFile(saved.state, opened) || !sameFile(opened, sourceStamp(paths.source))) return null;
+  if (!saved) return null;
   const { cursor, state } = saved;
+  const before = sourceStamp(paths.source);
+  if (!sameFile(state, before) || (opened && !sameFile(opened, before))) return null;
   const matches = transaction(source, 'BEGIN', () => schemaVersion(source) === state.user_version &&
     matchesT3Watermark(source, state, cursor, get));
   return matches && sameFile(state, sourceStamp(paths.source)) ? { skipped: true, last_sequence: cursor.last_sequence } : null;
