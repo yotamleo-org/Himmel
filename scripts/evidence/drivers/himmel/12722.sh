@@ -30,6 +30,7 @@ printf '#!/usr/bin/env bash\necho "batch-scope=${HIMMEL_BATCH_SCOPE:-none}" >"$P
     cd "$t" || exit 2
     unset HIMMEL_BATCH_SCOPE HIMMEL_SUITE_SLOT_HELD SUITE_LOCK_WAIT
     export HOME="$w/home" PROBE_OUT="$w/probe" HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" HIMMEL_SUITE_LEDGER="$w/suites.jsonl"
+    export HIMMEL_TMP_ROOT="$w/tmproot"
     bash quiet-run.sh suite -- bash test-probe.sh >"$w/qr.out" 2>&1
 ) || bad="$bad suite-failed"
 probe="$(cat "$w/probe" 2>/dev/null)"
