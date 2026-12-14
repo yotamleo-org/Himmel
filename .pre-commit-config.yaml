@@ -447,6 +447,22 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: test-ratchet-push
+        name: a new test file or more suite seconds names its promise (same gate as CI)
+        language: system
+        entry: bash scripts/ci/check-test-ratchet.sh --range origin/main
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: host-file-read-sinks-push
+        name: no host-file read sink added without an allowlist (same gate as CI)
+        language: system
+        entry: bash scripts/ci/check-host-file-read-sinks.sh --range origin/main
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: npm-audit
         name: npm audit (production, high+) on every npm package
         language: system
