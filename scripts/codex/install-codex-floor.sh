@@ -2,6 +2,7 @@
 # Platform guard (posix-bash): POSIX bash 3.2+.
 # billed-exempt: runs only `codex features list` and `codex sandbox`, which make no model request
 set -uo pipefail
+umask 022
 
 usage() {
   cat <<'EOF'
@@ -46,7 +47,7 @@ refuse_differs() {
 
 if [ "$MODE" = print ]; then
   refuse_differs
-  printf 'sudo install -d -m 0755 %q && sudo install -m 0644 %q %q\n' "$DEST" "$SRC" "$TARGET"
+  printf 'sudo install -d -m 0755 %q && sudo cp -n %q %q; sudo chmod 0644 %q && cmp %q %q\n' "$DEST" "$SRC" "$TARGET" "$TARGET" "$SRC" "$TARGET"
   exit 0
 fi
 
@@ -56,7 +57,8 @@ if [ "$MODE" = install ]; then
     echo "UNCHANGED: $TARGET"
     exit 0
   fi
-  if ! { mkdir -p "$DEST" && cp "$SRC" "$TARGET" && chmod 0644 "$TARGET"; }; then
+  if ! { mkdir -p "$DEST" && (set -C; cat "$SRC" > "$TARGET") && chmod 0644 "$TARGET"; }; then
+    refuse_differs
     echo "ERR: cannot write $TARGET - run the command from --print-sudo-command" >&2
     exit 1
   fi
@@ -72,6 +74,15 @@ if [ "$DEST" != "$LIVE_DIR" ]; then
   exit 0
 fi
 
+if [ -L "$DEST" ] || [ -L "$TARGET" ]; then
+  echo "FAIL: $TARGET is reached through a symlink, so its owner can change the floor" >&2
+  exit 1
+fi
+if [ "$(id -u)" != 0 ] && { [ -w "$DEST" ] || [ -w "$TARGET" ]; }; then
+  echo "FAIL: $TARGET is writable without sudo" >&2
+  exit 1
+fi
+
 CODEX="${CODEX_BIN:-$(command -v codex || true)}"
 [ -n "$CODEX" ] && [ -x "$CODEX" ] || { echo "FAIL: codex CLI not found (set CODEX_BIN) - enforcement not checked" >&2; exit 1; }
 # shellcheck source=../lib/himmel-tmp.sh
@@ -85,9 +96,6 @@ hooks="$(CODEX_HOME="$T/home" "$CODEX" features list -c features.hooks=false 2>/
 
 # shellcheck disable=SC2016
 out="$(cd "$T/work" && CODEX_HOME="$T/home" "$CODEX" sandbox -c 'sandbox_mode="danger-full-access"' -- sh -c 'echo floor-ran; echo x > "$1"' floor "$T/escape" 2>&1 < /dev/null)" || true
-case "$out" in
-  *floor-ran*) ;;
-  *) echo "FAIL: codex sandbox did not run the probe, so nothing is proven: $out" >&2; exit 1 ;;
-esac
+grep -qx floor-ran <<< "$out" || { echo "FAIL: codex sandbox did not run the probe, so nothing is proven: $out" >&2; exit 1; }
 [ ! -e "$T/escape" ] || { echo "FAIL: codex ran unsandboxed under danger-full-access" >&2; exit 1; }
 echo "OK: $TARGET is installed and Codex enforces it"

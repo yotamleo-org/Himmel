@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platform guard (posix-bash): POSIX bash 3.2+; the live rows need Linux bwrap >= 0.8.
+# Platform guard (posix-bash): POSIX bash 3.2+; the live rows need Linux bwrap >= 0.11.
 # billed-exempt: the real codex runs only inside bwrap --unshare-net with a dummy key, so no request can leave
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,12 +22,14 @@ expect "verify fails before install" 1 "is not installed" bash "$S" --verify --d
 expect "install writes the policy" 0 "CHANGED" bash "$S" --dest "$T/d"
 expect "second install is a no-op" 0 "UNCHANGED" bash "$S" --dest "$T/d"
 expect "verify passes on a matching copy" 0 "content only" bash "$S" --verify --dest "$T/d"
-expect "print emits the sudo command" 0 "sudo install -m 0644" bash "$S" --print-sudo-command --dest "$T/fresh"
+expect "print emits the sudo command" 0 "sudo cp -n" bash "$S" --print-sudo-command --dest "$T/fresh"
 echo 'allowed_sandbox_modes = ["read-only"]' > "$T/d/requirements.toml"
 expect "verify fails on drift" 1 "differs" bash "$S" --verify --dest "$T/d"
 expect "install keeps a differing file" 1 "not overwriting" bash "$S" --dest "$T/d"
 expect "print refuses over a differing file" 1 "not overwriting" bash "$S" --print-sudo-command --dest "$T/d"
 if grep -qF '["read-only"]' "$T/d/requirements.toml"; then ok "differing file is untouched"; else bad "differing file was changed"; fi
+(umask 077 && bash "$S" --dest "$T/um" >/dev/null)
+if [ -n "$(find "$T/um" -maxdepth 0 -perm -755)" ] && [ -n "$(find "$T/um/requirements.toml" -perm -644)" ]; then ok "install stays readable under umask 077"; else bad "umask 077 hid the policy"; fi
 expect "unknown argument is refused" 2 "unknown argument" bash "$S" --nope
 
 CODEX="${CODEX_BIN:-$(command -v codex || true)}"
@@ -40,9 +42,13 @@ box() {
       env -i PATH="$PATH" HOME="$T/home" CODEX_HOME="$T/home" HIMMEL_TMP_ROOT="$T" CODEX_BIN="$CODEX" CODEX_API_KEY=dummy "$@" < /dev/null 2>&1 )
 }
 if [ -z "$CODEX" ] || ! command -v bwrap >/dev/null 2>&1 || ! box "$T/none" true >/dev/null 2>&1; then
-  echo "SKIP - live rows (need codex and bwrap >= 0.8)"
+  echo "SKIP - live rows (need codex and bwrap >= 0.11)"
 else
   expect "live verify passes under the policy" 0 "Codex enforces it" box "$T/floor" bash "$S" --verify
+  writable="$( cd "$T/work" && bwrap --dev-bind / / --overlay-src /etc --tmp-overlay /etc --bind "$T/floor" /etc/codex --unshare-net --die-with-parent env CODEX_BIN="$CODEX" bash "$S" --verify 2>&1 )"
+  if grep -qF "writable without sudo" <<< "$writable"; then ok "live verify refuses a user-writable policy"; else bad "writable policy accepted: $writable"; fi
+  mkdir -p "$T/link" && ln -sf "$T/floor/requirements.toml" "$T/link/requirements.toml"
+  expect "live verify refuses a symlinked policy" 1 "symlink" box "$T/link" bash "$S" --verify
   expect "live verify fails without it" 1 "is not installed" box "$T/none" bash "$S" --verify
 
   abs="$(command -v "$CODEX")"
