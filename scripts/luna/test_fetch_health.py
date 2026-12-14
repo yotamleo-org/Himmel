@@ -195,7 +195,12 @@ class FetchHealthTests(unittest.TestCase):
         with patch.object(fetch_health.shutil, "which", return_value="/bin/gh"):
             result = fetch_health.probe_github({"PATH": "/bin"}, command)
         self.assertEqual(result.status, "ok")
-        self.assertEqual(seen, ["/bin/gh", "api", "repos/cli/cli", "--jq", ".full_name"])
+        self.assertEqual(seen, ["/bin/gh", "api", "rate_limit", "--jq", ".resources.core.remaining"])
+
+    def test_github_exhausted_rate_limit_is_blocked(self):
+        with patch.object(fetch_health.shutil, "which", return_value="/bin/gh"):
+            result = fetch_health.probe_github({"PATH": "/bin"}, lambda args, **kw: subprocess.CompletedProcess(args, 0, "0\n", ""))
+        self.assertEqual(result.status, "blocked-or-rate-limited")
 
     def test_run_command_scrubs_pythonhome_and_pythonpath_from_child_env(self):
         seen_env = {}
@@ -312,22 +317,73 @@ class FetchHealthTests(unittest.TestCase):
             self.assertEqual(result.status, "ok", base_url)
             self.assertEqual(seen["url"], "https://api.firecrawl.dev/v2/team/credit-usage", base_url)
 
-    def test_jina_probe_reads_public_page_without_a_key(self):
-        seen = {}
+    def test_jina_reader_probe_is_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"HOME": tmp, "PATH": "", "HIMMEL_SECRETS_KEYRING": "off"}
+            registry = fetch_health.build_probe_registry(env, None, None, Path(tmp))
+        self.assertNotIn("jina-reader", registry)
+        self.assertNotIn("jina-reader", fetch_health.DEFAULT_URLS)
+        self.assertFalse(hasattr(fetch_health, "probe_jina_reader"))
 
-        def http(url, **kwargs):
-            seen["url"] = url
-            seen.update(kwargs)
-            return fetch_health.HttpResult(200, b"Title: Example Domain\n\nMarkdown Content:\nExample Domain\nThis domain is for use in examples.")
+    def test_unconfigured_backends_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"HOME": tmp, "PATH": "", "HIMMEL_SECRETS_KEYRING": "off"}
+            forbidden = lambda *a, **k: self.fail("no command should run")
+            http = lambda url, **kw: fetch_health.HttpResult(200, b"")
+            results = fetch_health.run_probes(env, http=http, command=forbidden, repo_root=Path(tmp))
+        self.assertEqual(set(results), {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"})
 
-        result = fetch_health.probe_jina_reader({}, http)
-        self.assertEqual(result.status, "ok")
-        self.assertEqual(seen["url"], "https://r.jina.ai/https://example.com/")
-        self.assertNotIn("Authorization", seen.get("headers") or {})
-        bad = fetch_health.probe_jina_reader({}, lambda url, **kw: fetch_health.HttpResult(200, b"<html>blocked</html>"))
-        self.assertEqual(bad.status, "blocked-or-rate-limited")
-        limited = fetch_health.probe_jina_reader({}, lambda url, **kw: fetch_health.HttpResult(429, b""))
-        self.assertEqual(limited.status, "blocked-or-rate-limited")
+    def test_half_configured_bitbucket_is_still_probed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"HOME": tmp, "PATH": "", "HIMMEL_SECRETS_KEYRING": "off", "BITBUCKET_EMAIL": "a@example.invalid"}
+            results = fetch_health.run_probes(env, http=lambda url, **kw: fetch_health.HttpResult(200, b""),
+                                              command=None, repo_root=Path(tmp))
+        self.assertEqual(results["bitbucket"].status, "auth-or-cookie-expired")
+
+    def test_configured_full_run_calls_no_billable_or_scrape_endpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            py = root / ".himmel" / "scrapling-venv" / "bin" / "python"
+            py.parent.mkdir(parents=True)
+            py.write_text("#!/bin/sh\n", encoding="utf-8")
+            urls, argvs = [], []
+
+            def http(url, **kwargs):
+                urls.append((kwargs.get("method", "GET"), url))
+                return fetch_health.HttpResult(200, b"")
+
+            def command(args, **kwargs):
+                argvs.append(args)
+                return subprocess.CompletedProcess(args, 0, "4999\n", "")
+
+            env = {"HOME": tmp, "PATH": "/bin", "HIMMEL_SECRETS_KEYRING": "off", "FIRECRAWL_API_KEY": "k",
+                   "BITBUCKET_EMAIL": "a@example.invalid", "BITBUCKET_API_TOKEN": "t"}
+            with patch.object(fetch_health.shutil, "which", lambda name, path=None: f"/bin/{name}"):
+                results = fetch_health.run_probes(env, http=http, command=command, repo_root=root)
+        self.assertEqual(len(results), 10)
+        self.assertEqual(sorted(urls), sorted([
+            ("GET", fetch_health.DEFAULT_URLS["reddit"].rstrip("/") + ".json?raw_json=1"),
+            ("GET", fetch_health.DEFAULT_URLS["x-fxtwitter"]),
+            ("GET", fetch_health.DEFAULT_URLS["instagram-embed"]),
+            ("GET", "https://api.bitbucket.org/2.0/user"),
+            ("GET", "https://api.firecrawl.dev/v2/team/credit-usage"),
+        ]))
+        self.assertEqual(sorted(a[1:3] for a in argvs),
+                         sorted([["-I", "-c"]] * 3 + [["api", "rate_limit"]]))
+
+    def test_json_run_lists_results_and_skipped_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {"HOME": tmp, "PATH": "", "HIMMEL_SECRETS_KEYRING": "off"}
+            out = io.StringIO()
+            with patch.object(fetch_health, "primary_repo_root", return_value=root), \
+                    patch.object(fetch_health.urllib.request, "build_opener", lambda *a, **k: _StubOpener(b"")), \
+                    patch.dict(os.environ, env, clear=True), redirect_stdout(out):
+                fetch_health.main(["--json", "--state", str(root / "state.json")])
+        payload = json.loads(out.getvalue())
+        self.assertIn("reddit", payload["sources"])
+        self.assertIn("firecrawl", payload["skipped"])
+        self.assertNotIn("firecrawl", payload["sources"])
 
     def test_harvest_article_fetch_fails_when_thin_article_clips_sit_unfetched(self):
         def clip(root, name, source, last=None, **extra):
@@ -510,7 +566,7 @@ class FetchHealthTests(unittest.TestCase):
                 raise RuntimeError("stub failure")
 
             results = fetch_health.run_probes(env, http=broken_http, command=lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("stub failure")), repo_root=Path(tmp))
-            self.assertEqual(set(results), {"reddit", "x-fxtwitter", "instagram-embed", "instagram-scrapling", "x-scrapling", "youtube-scrapling", "github", "bitbucket", "firecrawl", "jina-reader", "harvest-article-fetch"})
+            self.assertEqual(set(results), {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"})
             self.assertTrue(all(result.status in fetch_health.STATUSES for result in results.values()))
 
     def test_probe_mode_matches_full_run_for_every_source(self):
@@ -525,7 +581,7 @@ class FetchHealthTests(unittest.TestCase):
 
             root = Path(tmp)
             full = fetch_health.run_probes(env, http=http, command=command, repo_root=root)
-            registry = fetch_health.build_probe_registry(env, http, command, root)
+            registry = fetch_health.build_probe_registry(env, http, command, root, active_only=True)
             self.assertEqual(set(registry), set(full))
             for source in registry:
                 fresh = dict(env, HIMMEL_IG_THROTTLE_STATE=str(root / f"{source}-t.json"),
@@ -708,68 +764,10 @@ class KeyringReaderTests(unittest.TestCase):
         self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-from-dotenv")
 
 
-class InstagramScraplingProbeTests(unittest.TestCase):
-    """the cookieless Scrapling path the media rung now tries first."""
+class ScraplingProbeTests(unittest.TestCase):
+    """the Scrapling rungs are checked locally: venv, import, browser."""
 
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-        self.py = self.tmp / ".himmel" / "scrapling-venv" / "bin" / "python"
-        self.env = {"HOME": str(self.tmp), "PATH": "",
-                    "HIMMEL_IG_THROTTLE_STATE": str(self.tmp / "t.json"),
-                    "HIMMEL_IG_PROBE_CACHE": str(self.tmp / "c.json"),
-                    "HIMMEL_IG_MIN_GAP_S": "0", "HIMMEL_IG_JITTER_S": "0"}
-        self.seen = []
-
-    def venv(self):
-        self.py.parent.mkdir(parents=True)
-        self.py.write_text("#!/bin/sh\n", encoding="utf-8")
-        self.py.chmod(0o755)
-
-    def command(self, returncode, stdout):
-        def run(args, **kwargs):
-            self.seen.append((args, kwargs))
-            return subprocess.CompletedProcess(args, returncode, stdout, "")
-        return run
-
-    def probe(self, command):
-        return fetch_health.run_single_probe("instagram-scrapling", self.env, http=lambda *a, **k: None,
-                                             command=command, repo_root=self.tmp)
-
-    def test_is_a_guarded_instagram_probe(self):
-        self.assertIn("instagram-scrapling", fetch_health.IG_PROBE_SOURCES)
-
-    def test_missing_venv_names_the_venv_and_sends_nothing(self):
-        r = self.probe(lambda *a, **k: self.fail("command should not run"))
-        self.assertEqual(r.status, "transport-fail")
-        self.assertIn("scrapling-venv", r.reason)
-
-    def test_ok_runs_the_plugin_helper_cookieless(self):
-        self.venv()
-        r = self.probe(self.command(0, '{"status": "ok", "caption": null, "items": [{"kind": "image", "url": "u"}]}'))
-        self.assertEqual(r.status, "ok")
-        args, kwargs = self.seen[0]
-        helper = self.tmp / "marketplace/plugins/obsidian-triage/tools/ig-scrapling-media.py"
-        self.assertEqual(args[:2], [str(self.py), str(helper)])
-        self.assertEqual(args[2:], ["--url", fetch_health.DEFAULT_URLS["instagram"], "--shortcode", "CG0UU3ylXnv"])
-        self.assertNotIn("--cookies", args)
-
-    def test_login_wall_is_blocked(self):
-        self.venv()
-        r = self.probe(self.command(4, '{"status": "login_wall", "detail": "/accounts/login/"}'))
-        self.assertEqual(r.status, "blocked-or-rate-limited")
-        self.assertIn("login_wall", r.reason)
-
-    def test_helper_without_scrapling_is_transport_fail(self):
-        self.venv()
-        r = self.probe(self.command(3, '{"status": "error", "detail": "scrapling not installed"}'))
-        self.assertEqual(r.status, "transport-fail")
-        self.assertIn("scrapling not installed", r.reason)
-
-
-class XYouTubeScraplingProbeTests(unittest.TestCase):
-    """the cookieless Scrapling paths X and YouTube use."""
+    SOURCES = ("instagram-scrapling", "x-scrapling", "youtube-scrapling")
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -778,7 +776,7 @@ class XYouTubeScraplingProbeTests(unittest.TestCase):
         self.py = self.tmp / ".himmel" / "scrapling-venv" / "bin" / "python"
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        self.env = {"HOME": str(self.tmp), "PATH": str(self.bin)}
+        self.env = {"HOME": str(self.tmp), "PATH": str(self.bin), "HIMMEL_SECRETS_KEYRING": "off"}
         self.seen = []
 
     def venv(self):
@@ -791,42 +789,46 @@ class XYouTubeScraplingProbeTests(unittest.TestCase):
         exe.write_text("#!/bin/sh\n", encoding="utf-8")
         exe.chmod(0o755)
 
-    def command(self, returncode, stdout):
+    def command(self, returncode):
         def run(args, **kwargs):
-            self.seen.append((args, kwargs))
-            return subprocess.CompletedProcess(args, returncode, stdout, "")
+            self.seen.append(args)
+            return subprocess.CompletedProcess(args, returncode, "", "")
         return run
 
     def probe(self, source, command):
         return fetch_health.run_single_probe(source, self.env, http=lambda *a, **k: self.fail("no http"),
                                              command=command, repo_root=self.tmp)
 
-    def test_missing_venv_names_the_venv_and_sends_nothing(self):
-        for source in ("x-scrapling", "youtube-scrapling"):
+    def test_missing_venv_names_the_venv_and_runs_nothing(self):
+        for source in self.SOURCES:
             r = self.probe(source, lambda *a, **k: self.fail("command should not run"))
             self.assertEqual(r.status, "transport-fail", source)
             self.assertIn("scrapling-venv", r.reason, source)
 
-    def test_x_ok_runs_the_plugin_helper_cookieless(self):
-        self.venv()
-        r = self.probe("x-scrapling", self.command(0, '{"status": "ok", "items": [{"kind": "video", "url": "u", "hls": true}]}'))
-        self.assertEqual(r.status, "ok")
-        self.assertIn("1 media item", r.reason)
-        args, _ = self.seen[0]
-        helper = self.tmp / "marketplace/plugins/obsidian-triage/tools/x-scrapling-media.py"
-        self.assertEqual(args[:2], [str(self.py), str(helper)])
-        self.assertEqual(args[2:], ["--url", fetch_health.DEFAULT_URLS["x"], "--status-id", "266031293945503744"])
-        self.assertNotIn("--cookies", args)
+    def test_an_override_naming_a_missing_python_is_still_probed(self):
+        self.env["X_SCRAPLING_PYTHON"] = str(self.tmp / "gone")
+        registry = fetch_health.build_probe_registry(self.env, None, None, self.tmp, active_only=True)
+        self.assertIn("x-scrapling", registry)
+        self.assertNotIn("instagram-scrapling", registry)
 
-    def test_x_probe_tweet_still_carries_media(self):
-        fx = json.loads((Path(__file__).with_name("fixtures") / "x-media-probe-fxtwitter.json").read_text())["tweet"]
-        self.assertEqual(fetch_health.DEFAULT_URLS["x"].rstrip("/").split("/")[-1], fx["id"])
-        self.assertTrue((fx.get("media") or {}).get("all"), "the pinned probe tweet must carry media")
-
-    def test_x_login_wall_is_blocked(self):
+    def test_ok_is_a_local_check_that_fetches_no_page(self):
         self.venv()
-        r = self.probe("x-scrapling", self.command(4, '{"status": "login_wall", "detail": "/i/flow/login"}'))
-        self.assertEqual(r.status, "blocked-or-rate-limited")
+        self.ytdlp()
+        for source in self.SOURCES:
+            r = self.probe(source, self.command(0))
+            self.assertEqual(r.status, "ok", source)
+        for args in self.seen:
+            self.assertEqual(args, [str(self.py), "-I", "-c", fetch_health.SCRAPLING_CAPABILITY])
+        self.assertEqual(len(self.seen), 3)
+
+    def test_missing_browser_and_failed_import_are_transport_fail(self):
+        self.venv()
+        browser = self.probe("x-scrapling", self.command(4))
+        self.assertEqual(browser.status, "transport-fail")
+        self.assertIn("browser", browser.reason)
+        broken = self.probe("x-scrapling", self.command(1))
+        self.assertEqual(broken.status, "transport-fail")
+        self.assertIn("rc=1", broken.reason)
 
     def test_youtube_needs_ytdlp_for_the_transcript(self):
         self.venv()
@@ -834,27 +836,6 @@ class XYouTubeScraplingProbeTests(unittest.TestCase):
         self.assertEqual(r.status, "transport-fail")
         self.assertIn("yt-dlp", r.reason)
 
-    def test_youtube_ok_reports_the_transcript_source(self):
-        self.venv()
-        self.ytdlp()
-        out = json.dumps({"status": "ok", "title": "t", "transcript": [{"ts": "0:00", "tx": "a"}, {"ts": "0:01", "tx": "b"}],
-                          "transcript_source": "yt-dlp", "transcript_error": None})
-        r = self.probe("youtube-scrapling", self.command(0, out))
-        self.assertEqual(r.status, "ok")
-        self.assertIn("transcript via yt-dlp", r.reason)
-        self.assertIn("2 line", r.reason)
-        args, _ = self.seen[0]
-        helper = self.tmp / "marketplace/plugins/obsidian-triage/tools/yt-scrapling-meta.py"
-        self.assertEqual(args, [str(self.py), str(helper), "--video-id", "dQw4w9WgXcQ"])
-
-    def test_youtube_metadata_without_transcript_is_not_ok(self):
-        self.venv()
-        self.ytdlp()
-        out = json.dumps({"status": "ok", "title": "t", "transcript": [], "transcript_source": "yt-dlp",
-                          "transcript_error": "yt_dlp_error"})
-        r = self.probe("youtube-scrapling", self.command(0, out))
-        self.assertEqual(r.status, "transport-fail")
-        self.assertIn("yt_dlp_error", r.reason)
 
 class InstagramGuardTests(unittest.TestCase):
     """the Instagram probes share the throttle and cache their
@@ -932,17 +913,17 @@ class InstagramGuardTests(unittest.TestCase):
         r = self.probe("instagram-embed", http=self.http(429, b""))
         self.assertEqual(r.status, "blocked-or-rate-limited")
         self.calls = 0
-        media = self.probe("instagram-scrapling")
-        self.assertEqual(media.status, "cooldown")
-        self.assertIn("cooldown", media.reason)
+        Path(self.env["HIMMEL_IG_PROBE_CACHE"]).unlink()
         embed = self.probe("instagram-embed")
         self.assertEqual(embed.status, "cooldown")
+        self.assertIn("cooldown", embed.reason)
         self.assertEqual(self.calls, 0)
 
     def test_a_probe_never_waits_for_a_slot_it_reports_cooldown(self):
         self.env["HIMMEL_IG_MIN_GAP_S"] = "600"
         self.probe("instagram-embed")
-        r = self.probe("instagram-scrapling")
+        Path(self.env["HIMMEL_IG_PROBE_CACHE"]).unlink()
+        r = self.probe("instagram-embed")
         self.assertEqual(r.status, "cooldown")
         self.assertEqual(self.calls, 1)
 
