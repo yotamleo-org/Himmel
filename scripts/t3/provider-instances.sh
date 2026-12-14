@@ -201,7 +201,7 @@ for p in $CODEX_LIST; do
 done
 if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
     && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
-    echo "provider-instances: antigravity_chief exists and is not edited (its environment is not the chief pair)" >&2
+    echo "provider-instances: antigravity_chief exists and gets no chief pair (its environment is not that pair)" >&2
 fi
 
 # shellcheck disable=SC2016
@@ -212,7 +212,7 @@ BYPASS_JQ='def agy_env_bad($id):
           and (.name | type == "string") and (.value | type == "string")
           and ((has("sensitive") | not) or (.sensitive | type == "boolean"))) | not) then "environment"
     elif ([.[].name] | length) != ([.[].name] | unique | length) then "environment"
-    elif (all(.[]; .name != "TMPDIR" or (.value | endswith("/session.t3-" + $id))) | not) then "environment"
+    elif (all(.[]; .name != "TMPDIR" or ($root != "" and .value == ($root + "/session.t3-" + $id))) | not) then "environment"
     elif $id == "antigravity_chief" and length == 1 and .[0].name == "TMPDIR" then empty
     elif (map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
     else "environment" end;
@@ -229,7 +229,7 @@ BYPASS_JQ='def agy_env_bad($id):
             , ($v | keys[] | select(. == "launchArgs" or . == "env"))
             , ($v | select(has("environment")) | if $v.driver == "antigravity" then ($v.environment | agy_env_bad($id)) else "environment" end) ) ) )
   | "\($id): \(.)" ] | .[]'
-BAD_INPUT="$(jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
+BAD_INPUT="$(jq -r --arg root "" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
 case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
@@ -405,7 +405,7 @@ TMPDIR_JQ='
           | (.driver == "claudeAgent") as $claude
           | .environment = (
               ($env | map(if type == "object" and .name == "TMPDIR" and ((.value | type) == "string")
-                             and (.value | test("/session[.]t3-[A-Za-z0-9._-]+$")) then .value = $dir else . end))
+                             and (.value | startswith($root + "/session.t3-") and (ltrimstr($root + "/session.t3-") | test("^[A-Za-z0-9._-]+$"))) then .value = $dir else . end))
               + (if ($have | index("TMPDIR")) then [] else [{name: "TMPDIR", value: $dir}] end)
               + (if $claude and (($have | index("CLAUDE_CODE_TMPDIR")) | not) then [{name: "CLAUDE_CODE_TMPDIR", value: "/tmp"}] else [] end))
           end))
@@ -449,7 +449,7 @@ if [ -n "$ONLY" ]; then
     esac
 fi
 
-BAD="$(printf '%s' "$NEW" | jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
+BAD="$(printf '%s' "$NEW" | jq -r --arg root "$TMP_BASE" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then
     echo "provider-instances: REFUSED - an instance environment names a himmel guard bypass flag:" >&2
     printf '%s\n' "$BAD" >&2
@@ -495,7 +495,7 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
 
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
     TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
-        | .key as $id | .value | objects | .environment | arrays | .[] | objects
+        | select(.key | test("^[A-Za-z0-9._-]+$")) | .key as $id | .value | objects | .environment | arrays | .[] | objects
         | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue

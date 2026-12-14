@@ -156,7 +156,7 @@ expect_eq "a Claude instance keeps its own tmp at /tmp" "$(env_of "$S" claudeAge
 expect_eq "the built-in Claude instance too" "$(env_of "$S" claudeAgent CLAUDE_CODE_TMPDIR)" /tmp
 expect_eq "a non-Claude instance gets no CLAUDE_CODE_TMPDIR" "$(env_of "$S" mine CLAUDE_CODE_TMPDIR)" none
 TF="$T/tmpenv.json"
-printf '{"providerInstances":{"own":{"driver":"claudeAgent","environment":[{"name":"TMPDIR","value":"/srv/own"},{"name":"CLAUDE_CODE_TMPDIR","value":"/srv/cc"}]},"moved":{"driver":"codex","environment":[{"name":"TMPDIR","value":"/old/root/session.t3-other"}]}}}' > "$TF"
+printf '%s' '{"providerInstances":{"own":{"driver":"claudeAgent","environment":[{"name":"TMPDIR","value":"/srv/own"},{"name":"CLAUDE_CODE_TMPDIR","value":"/srv/cc"}]},"moved":{"driver":"codex","environment":[{"name":"TMPDIR","value":"'"$TD"'/session.t3-other"}]},"foreign":{"driver":"codex","environment":[{"name":"TMPDIR","value":"/mnt/fast/session.t3-foreign"}]},"x/../../esc":{"driver":"codex","environment":[{"name":"TMPDIR","value":"'"$TD"'/session.t3-x/../../esc"}]}}}' > "$TF"
 cp "$TF" "$T/tmpenv.orig"
 rm -rf "$TD"
 expect_ok "temp dirs: dry-run" env T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$TF"
@@ -165,6 +165,8 @@ expect_ok "temp dirs: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --sett
 expect_eq "an operator TMPDIR is kept" "$(env_of "$TF" own TMPDIR)" /srv/own
 expect_eq "an operator CLAUDE_CODE_TMPDIR is kept" "$(env_of "$TF" own CLAUDE_CODE_TMPDIR)" /srv/cc
 expect_eq "a generated TMPDIR value follows the instance id and root" "$(env_of "$TF" moved TMPDIR)" "$TD/session.t3-moved"
+expect_eq "an operator TMPDIR off the temp root is kept, whatever its suffix" "$(env_of "$TF" foreign TMPDIR)" /mnt/fast/session.t3-foreign
+expect_fail "an id with a slash makes no dir outside the temp root" test -e "$T/esc"
 rmdir "$TD/session.t3-moved"
 expect_ok "temp dirs: a no-change apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$TF"
 expect_ok "a no-change apply remakes a missing temp dir" test -d "$TD/session.t3-moved"
@@ -876,6 +878,11 @@ agy_refused "an extra key other than sensitive" '{"providerInstances":{"antigrav
 agy_refused "a duplicate name" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"','"$LEG_PAIR"']}}}'
 agy_refused "config.environment on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","config":{"environment":['"$LEG_PAIR"']}}}}'
 agy_refused "a TMPDIR off the instance's own dir" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp"}]}}}'
+agy_refused "a TMPDIR off the temp root with the right suffix" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp/session.t3-antigravity_design"}]}}}'
+fresh_as '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true}}}'
+agy_run >/dev/null; rc1=$?
+agy_run >/dev/null; rc2=$?
+expect_eq "an antigravity entry with no environment applies twice" "$rc1|$rc2|$(env_set "$AS" antigravity_design)" "0|0|$LEG_ENV_SET"
 agy_refused "env on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","env":{"HIMMEL_CONSOLE_LEG":"1"}}}}'
 agy_refused "launchArgs on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","launchArgs":"--x"}}}'
 agy_refused "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]}}}'

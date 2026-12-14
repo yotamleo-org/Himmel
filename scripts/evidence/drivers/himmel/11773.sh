@@ -40,7 +40,10 @@ touch -d '3 hours ago' "$work/disk/session.empty"
 touch -t 200001010000 "$t3dirp"
 ( exec 3<"$work/tmp/gh-read.held"; exec sleep 60 ) &
 hold=$!
-sleep 1
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ "$(readlink "/proc/$hold/fd/3" 2>/dev/null)" != "$work/tmp/gh-read.held" ] || break
+    sleep 0.1
+done
 HOME="$work/home" HIMMEL_TMP_ROOT="$work/disk" TMP_REAP_TMP_ROOT="$work/tmp" TMP_REAP_ARCHIVE_ROOT="$work/archive" \
     TMP_REAP_SESSIONS_DIR="$work/sessions" TMP_REAP_STATUS_FILE="$work/status.json" TMP_REAP_T3_BIN="$work/no-t3" \
     TMP_REAP_REPO="$work/no-repo" TMP_REAP_CRONTAB="$work/no-crontab" TMP_REAP_ATQ="$work/no-atq" \

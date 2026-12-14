@@ -767,6 +767,12 @@ exists "24. tmp.* is not himmel's" "$ROOT/tmp.keep"
 exists "24. a symlink is never reaped" "$ROOT/gh-read.link"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
+mkdir -p "$T/cwdv"; printf 'x\n' > "$T/cwdv/victim"; old "$T/cwdv/victim"
+printf 'x\n' > "$ROOT/gh-read.sp victim"; old "$ROOT/gh-read.sp victim"
+( cd "$T/cwdv" && dreap --apply >/dev/null )
+exists "24. a name with a space never reaches into the cwd" "$T/cwdv/victim"
+absent "24. ... and the spaced file itself is reaped" "$ROOT/gh-read.sp victim"
+
 echo "== 25. empty session.* after 2 h; session.t3-* stays =="
 fresh_disk session.used
 mkdir -p "$DK/session.empty" "$DK/session.young" "$DK/session.held" "$DK/session.t3-codex" "$DK/session.t3-claudeAgent/stale"
@@ -779,7 +785,7 @@ mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '
 out="$(dreap)"
 contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
 check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
-dreap --apply >/dev/null
+dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
 absent "25. unused empty session dir reaped" "$DK/session.empty"
 exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"

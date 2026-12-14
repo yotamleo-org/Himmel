@@ -442,16 +442,17 @@ done
 fix_total=0; fix_reaped=0; fix_failed=0
 set -f
 for fam in $FAMILIES; do
-    list=""; n=0
-    # shellcheck disable=SC2044  # mktemp family names carry no whitespace (see ponytail above)
-    for d in $(find "$TMP_ROOT" -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" -mmin +$((FIXTURE_AGE / 60)) 2>/dev/null); do
+    list=""; n=0; all=0
+    while IFS= read -r -d '' d; do
+        case "$d" in *$'\n'*) continue ;; esac
+        all=$((all + 1))
+        [ $((NOW - $(mtime "$d"))) -ge "$FIXTURE_AGE" ] || continue
         in_use "$d" && continue
         young "$d" $((FIXTURE_AGE / 60)) && continue
         list="$list$d
 "
         n=$((n+1))
-    done
-    all="$(find "$TMP_ROOT" -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" 2>/dev/null | wc -l | tr -d ' ')"
+    done < <(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" -print0 2>/dev/null)
     kept=$((all - n))
     if [ -n "$MAX_REAP" ] && [ "$n" -gt $((MAX_REAP - USED)) ]; then
         room=$((MAX_REAP - USED)); REMAINING=$((REMAINING + n - room))
@@ -513,7 +514,10 @@ disk_reap() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     USED=$((USED+1))
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
-    if rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
+    if [ "${3:-}" = empty ]; then
+        if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
+        else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"; fi
+    elif rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
 }
 disk_entry() {
@@ -536,11 +540,11 @@ disk_sweep() {
         case "${e##*/}" in
             session.*)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
-                idle="$DISK_SESSION_IDLE_MIN"
-                if held="$(ls -A "$e" 2>/dev/null)" && [ -z "$held" ]; then idle="$DISK_AGE_MIN"; fi
+                idle="$DISK_SESSION_IDLE_MIN"; how=""
+                if held="$(ls -A "$e" 2>/dev/null)" && [ -z "$held" ]; then idle="$DISK_AGE_MIN"; how=empty; fi
                 case "${e##*/}" in session.t3-*) idle="" ;; esac
                 if [ -n "$idle" ] && ! young "$e" "$idle" && ! disk_in_use "$e" && ! disk_named "$e"; then
-                    disk_reap "$e" "idle $idle min"; continue
+                    disk_reap "$e" "idle $idle min" "$how"; continue
                 fi
                 for k in "$e"/* "$e"/.[!.]* "$e"/..?*; do
                     [ -e "$k" ] || [ -L "$k" ] || continue
