@@ -356,7 +356,20 @@ put "$GO" 'node --import file:///elsewhere/x.mjs -e 0'
 lint
 if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 a file URL preload is unclassified"; else fail "I3 file URL preload -> rc=$RC: $OUT"; fi
 
+gates
+put "$GO" 'node -r ./lib/setup -e 0'
+put "$CK/lib/setup/package.json" '{"main":"real.js"}'
+put "$CK/lib/setup/index.js" 'console.log(1)'
+put "$CK/lib/setup/real.js" "$READ"
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1"; then pass "I3 a package directory preload is unclassified"; else fail "I3 package preload -> rc=$RC: $OUT"; fi
+
 echo "== I2: read-API imports =="
+mkroot
+put scripts/other/bracket.sh 'program='\''const db = await import("../telemetry/db.mjs"); db["openTelemetryWriter"]'\''
+node -e "$program"'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-DB-WRITE scripts/other/bracket.sh:1"; then pass "I2 a bracketed writer name in a shell program is reported"; else fail "I2 bracketed writer -> rc=$RC: $OUT"; fi
 mkroot
 put scripts/other/hint.sh 'echo "open the store with openTelemetryWriter from telemetry/db.mjs"'
 lint

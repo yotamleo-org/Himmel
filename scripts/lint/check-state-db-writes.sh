@@ -141,7 +141,7 @@ code = uncommented if rel.endswith((".sh", ".bash")) else re.sub(lexeme, lambda 
 
 writer = r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b"
 if rel.endswith((".sh", ".bash")):
-    writer = r"(?:(?<=[{,.])\s*%s|%s(?=\s*[(},:]))" % (writer, writer)
+    writer = r"(?:(?<=[{,.])\s*%s|%s(?=\s*[(},:])|(?<=\[)\s*\\?[\"']%s)" % (writer, writer, writer)
 for call in re.finditer(writer, code) if label == "TELEMETRY-DB-WRITE" else ():
     if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", uncommented):
         report(call.start(), "telemetry writer API")
@@ -954,6 +954,9 @@ class Closure:
 
     def edge(self, rel, line, text, path, suffixes=("",)):
         dirs = [os.path.dirname(caller) for caller in reversed(self.chains[rel])] + [""]
+        if len(suffixes) > 1 and any(os.path.isfile(os.path.join(root, d, path, "package.json")) for d in dirs):
+            self.exception(rel, line, text, "package directory preload")
+            return
         found = [os.path.normpath(os.path.join(d, path + suffix)) for d in dirs for suffix in suffixes]
         found = [candidate for candidate in found if exists(candidate)]
         for candidate in found:
