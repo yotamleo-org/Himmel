@@ -14,10 +14,7 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
 fi
 chokepoint_seam_guard scripts/lib/policy.sh || exit 96
 
-case "${1:-}" in
-    test-home) [ "${HIMMEL_POLICY_FOLLOWS_HOME:-}" = 1 ] && printf '%s' "$HOME" ;;
-    *) node "$_policy_lib/policy.mjs" "$@" ;;
-esac
+node "$_policy_lib/policy.mjs" "$@"
 )
 
 policy_guard_mode() {

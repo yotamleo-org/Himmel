@@ -863,6 +863,13 @@ has "16h and says why" "plan config.json remove: unknown (the live file cannot b
 eq "16h and writes no file" "$before" "$(sums16)"
 rm -rf "$S16"
 
+policy_dir_of() { bash -c '. "$1" && _himmel_policy_dir' _ "$HERE/load-dotenv.sh"; }
+node_path_of() { node "$HERE/policy-home.cjs" path; }
+account=$(HIMMEL_POLICY_FOLLOWS_HOME='' policy_dir_of)
+eq "17 without the seam both readers name the account's directory" "$account/config.json" "$(HIMMEL_POLICY_FOLLOWS_HOME='' node_path_of)"
+eq "17 with the seam both readers name HOME's directory" "$(policy_dir_of)/config.json" "$(node_path_of)"
+eq "17 control: the seam moved the directory" "$HOME/.himmel" "$(policy_dir_of)"
+
 real_after=$(real_marks)
 eq "8 a fixture-HOME run never touches the real backups" "$real_before" "$real_after"
 

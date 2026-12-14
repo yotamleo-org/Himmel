@@ -65,7 +65,7 @@ mkdir -p "$proj" "$hstate/tester/proj" "$hhome"
 git init -q "$proj"
 install_proj() { HOME="$hhome" bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$proj" >/dev/null 2>&1; }
 install_proj || { echo "FAIL: adopt.sh --profile core --scope project failed on the handover fixture" >&2; exit 1; }
-for f in scripts/lib/policy.sh scripts/lib/policy.mjs scripts/guardrails/guards.json scripts/lib/flags.tsv; do
+for f in scripts/lib/policy.sh scripts/lib/policy.mjs scripts/lib/policy-home.cjs scripts/lib/config-seam-gate.sh scripts/guardrails/guards.json scripts/lib/flags.tsv; do
   cmp -s "$repo_root/$f" "$proj/$f" || { echo "FAIL: missing or stale adopted $f" >&2; fail=1; }
 done
 adopted_guard() {
