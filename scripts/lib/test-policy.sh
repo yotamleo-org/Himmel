@@ -63,6 +63,29 @@ check false feature dark
 printf '{bad' > "$cfg" || exit 1
 check enforce guard require-quiet-run
 check false feature dark
+node --input-type=module - "$lib" "$HOME/.himmel" "$tmp/other" <<'JS' || exit 1
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import assert from 'node:assert/strict';
+const [lib, dir, replacement] = process.argv.slice(2);
+const { policyFeature } = await import(lib + '/policy.mjs');
+const original = fs.lstatSync;
+let swapped = false;
+fs.lstatSync = (path, ...args) => {
+  const stat = original(path, ...args);
+  if (!swapped && path === dir) {
+    fs.renameSync(dir, dir + '.original');
+    fs.renameSync(replacement, dir);
+    swapped = true;
+  }
+  return stat;
+};
+syncBuiltinESMExports();
+assert.equal(policyFeature('dark'), false);
+assert.ok(swapped);
+fs.renameSync(dir, replacement);
+fs.renameSync(dir + '.original', dir);
+JS
 node --input-type=module - "$lib" "$cfg" "$tmp/other/config.json" <<'JS' || exit 1
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -73,7 +96,7 @@ const original = fs.lstatSync;
 let swapped = false;
 fs.lstatSync = (path, ...args) => {
   const stat = original(path, ...args);
-  if (!swapped && path === file) {
+  if (!swapped && path.endsWith('/config.json')) {
     fs.unlinkSync(file);
     fs.symlinkSync(target, file);
     swapped = true;

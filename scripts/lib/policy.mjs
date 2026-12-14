@@ -15,26 +15,39 @@ function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function sameFile(a, b) {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
 function readFile(dir, name) {
-  const file = join(dir, name);
+  let parent, dirFd, fd, text;
   try {
-    if (!lstatSync(dir).isDirectory()) throw new Error('unsafe policy directory');
+    parent = lstatSync(dir, { bigint: true });
+    if (!parent.isDirectory()) throw new Error('unsafe policy directory');
+    let file = join(dir, name);
+    if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
+      dirFd = openSync(dir, constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      if (!sameFile(parent, fstatSync(dirFd, { bigint: true }))) throw new Error('policy directory changed');
+      file = join('/proc/self/fd', String(dirFd), name);
+    }
     const before = lstatSync(file, { bigint: true });
     if (!before.isFile()) throw new Error('unsafe policy file');
-    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const opened = fstatSync(fd, { bigint: true });
-      if (before.dev !== opened.dev || before.ino !== opened.ino || !lstatSync(dir).isDirectory()) {
-        throw new Error('policy path changed');
-      }
-      return readFileSync(fd, 'utf8');
-    } finally {
-      closeSync(fd);
-    }
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!sameFile(before, fstatSync(fd, { bigint: true }))) throw new Error('policy file changed');
+    text = readFileSync(fd, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') return undefined;
-    throw error;
+    if (error.code !== 'ENOENT' || fd !== undefined) throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+    if (dirFd !== undefined) closeSync(dirFd);
   }
+  if (parent) {
+    const after = lstatSync(dir, { bigint: true });
+    if (!sameFile(parent, after) || (dirFd === undefined && parent.ctimeNs !== after.ctimeNs)) {
+      throw new Error('policy directory changed');
+    }
+  }
+  return text;
 }
 
 function registry() {
@@ -53,15 +66,18 @@ function config() {
   return doc;
 }
 
-function projectValue(key) {
+function projectConfig() {
   const git = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
     env: { PATH: process.env.PATH, LC_ALL: 'C' }, encoding: 'utf8',
   });
   if (git.status !== 0) {
-    if (git.stderr?.includes('not a git repository')) return undefined;
+    if (git.stderr?.includes('not a git repository')) return '';
     throw new Error('cannot resolve primary checkout');
   }
-  const text = readFile(join(dirname(git.stdout.trimEnd()), '.himmel'), 'project.conf') ?? '';
+  return readFile(join(dirname(git.stdout.trimEnd()), '.himmel'), 'project.conf') ?? '';
+}
+
+function projectValue(text, key) {
   for (const line of text.split('\n')) {
     const i = line.indexOf('=');
     if (i < 0 || line.slice(0, i).trim() !== key) continue;
@@ -71,13 +87,12 @@ function projectValue(key) {
   return undefined;
 }
 
-function resolveGuard(guard, policy, legacyEnabled) {
-  if (guard.tier !== 'workflow') return 'enforce';
+function resolveGuard(guard, policy, legacyEnabled, text) {
   const legacy = guard.legacyKey && policy.workflowGuards?.[guard.legacyKey];
   const optIn = legacy === true || (legacy == null && guard.legacyKey && legacyEnabled);
   const mode = policy.guards?.[guard.id] ?? (optIn ? 'enforce' : guard.defaultMode);
   if (!modes.includes(mode) || !guard.allowedModes.includes(mode)) return 'enforce';
-  const project = projectValue('policy.guards.' + guard.id);
+  const project = projectValue(text, 'policy.guards.' + guard.id);
   return modes.indexOf(project) > modes.indexOf(mode) && guard.allowedModes.includes(project) ? project : mode;
 }
 
@@ -85,9 +100,10 @@ export function guardMode(id, legacyEnabled = false) {
   try {
     const { guards } = registry();
     const matches = guards.filter(g => g.id === id || (g.legacyKey && g.legacyKey === id));
-    if (!matches.length) return 'enforce';
+    if (!matches.length || matches.some(g => g.tier !== 'workflow')) return 'enforce';
     const policy = config().policy ?? {};
-    const levels = matches.map(g => modes.indexOf(resolveGuard(g, policy, legacyEnabled)));
+    const text = projectConfig();
+    const levels = matches.map(g => modes.indexOf(resolveGuard(g, policy, legacyEnabled, text)));
     return modes[Math.max(...levels)];
   } catch {
     return 'enforce';
@@ -103,7 +119,7 @@ export function policyLimit(name) {
   if (spec.type !== 'integer' || !valid(spec.default)) throw new Error('invalid policy limit schema');
   const n = name.split('.').reduce((value, part) => value?.[part], config().policy?.limits);
   const ceiling = valid(n) ? n : spec.default;
-  const raw = projectValue('policy.limits.' + name);
+  const raw = projectValue(projectConfig(), 'policy.limits.' + name);
   const project = Number(raw);
   if (/^[0-9]+$/.test(raw) && valid(project) && project > 0 && (!ceiling || project < ceiling)) return project;
   return ceiling;
