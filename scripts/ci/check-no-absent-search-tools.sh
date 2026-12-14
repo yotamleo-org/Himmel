@@ -56,7 +56,8 @@ scan_start() {
 scan_wiring() {
     local file=$1
     [ -r "$file" ] || { echo "check-no-absent-search-tools: cannot read: $file" >&2; exit 2; }
-    jq -e --arg h "$NOTE_HOOK" '[.hooks.SessionStart[]?.hooks[]?.command // empty | select(contains($h))]
+    jq -e --arg h "$NOTE_HOOK" '[.hooks.SessionStart[]? | select((.matcher // "") | . == "" or . == "*")
+        | .hooks[]?.command // empty | select(contains($h))]
         | length > 0 and all(.[]; split("; else ") | all(.[]; contains($h)))' "$file" >/dev/null
     case $? in
         0) ;;

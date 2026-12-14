@@ -73,6 +73,8 @@ printf 'not json\n' >"$T/broken-settings.json"
 expect "a SessionStart that runs the note in both branches passes" 0 "$(run "$T/ok/settings.json")"
 expect "a note missing from one branch is refused" 1 "$(run "$T/bad/settings.json")"
 expect "a SessionStart without the note is refused" 1 "$(run "$T/silent/settings.json")"
+sed 's/\[{"hooks":/[{"matcher":"resume","hooks":/' "$T/ok/settings.json" >"$T/silent/settings.json"
+expect "a note that only resumed sessions get is refused" 1 "$(run "$T/silent/settings.json")"
 expect "unreadable JSON is rc 2" 2 "$(run "$T/broken-settings.json")"
 
 if [ "$FAILED" -gt 0 ]; then
