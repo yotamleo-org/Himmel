@@ -699,6 +699,7 @@ function result(m, line, archived) {
 function* logicalEntries(snap, sealOptions) {
   const original = snap.manifest;
   upgrade(snap);
+  const seal = sealOptions && snap.hot.size > original.hot.bytes ? prepareSeal(snap, sealOptions, original) : noop;
   const m = snap.manifest;
   const hot = expand(snap, m.hot.kept);
   let prior = [];
@@ -714,7 +715,7 @@ function* logicalEntries(snap, sealOptions) {
       prior = a.kept;
     }
     assert(!next, 'unknown retained occurrence');
-    if (sealOptions) sealGrowth(snap, sealOptions, original);
+    seal();
     let count = 0;
     for (const line of hotRows(snap)) {
       if (count++ >= snap.inherited) yield result(m, line, false);
@@ -723,9 +724,8 @@ function* logicalEntries(snap, sealOptions) {
   } finally { hot.return(); }
 }
 
-function sealGrowth(snap, options, m) {
+function prepareSeal(snap, options, m) {
   const { path, hot } = snap;
-  if (hot.size === m.hot.bytes) return;
   let count = 0;
   const hash = createHash('sha256');
   const mapping = m.v === 1 ? [] : null;
@@ -735,10 +735,12 @@ function sealGrowth(snap, options, m) {
     if (mapping) mapping.push({ ...line.item, sha256: digest(line.raw) });
   }
   const sha256 = hash.digest('hex');
-  locked(path, options, () => {
+  return () => locked(path, options, () => {
     const current = readMetadata(manifestPath(path));
+    assert(current.ledger_uuid === m.ledger_uuid, 'manifest changed, retry');
+    if (current.generation > m.generation && current.archives[m.generation]?.origin_generation === m.generation_id) return;
     assert(!existsSync(journalPath(path)) && current.generation_id === m.generation_id &&
-      current.ledger_uuid === m.ledger_uuid && current.v === m.v, 'manifest changed, retry');
+      current.v === m.v, 'manifest changed, retry');
     if (current.hot.bytes >= hot.size) {
       assert(current.hot.bytes > hot.size || current.hot.sha256 === sha256, 'hot generation or prefix hash mismatch');
       return;

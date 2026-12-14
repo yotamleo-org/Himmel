@@ -670,7 +670,29 @@ test('alternate registry maintenance checks apply to writes only', t => {
   symlinkSync(file, link);
   const env = { ...process.env, HIMMEL_TMP_ROOT: process.env.HOME };
   const run = mode => spawnSync(process.execPath, [cli, '--registry', link, '--id', f.id, mode, '--maintenance'], { env, encoding: 'utf8' });
-  assert.match(run('--adopt').stderr, /scratch/);
+  const adopt = run('--adopt');
+  assert.equal(adopt.status, 1);
+  assert.match(adopt.stderr, /scratch/);
   assert.equal(run('--dry-run').status, 0);
-  assert.equal(run('--read').stdout, jsonl(rows));
+  const read = run('--read');
+  assert.equal(read.status, 0, read.stderr);
+  assert.equal(read.stdout, jsonl(rows));
+});
+
+test('non-pure readers check growth before yielding and finish across concurrent rotation', t => {
+  const f = fixture(t);
+  compactLedger({ ...f, policyOverride: keep });
+  const size = statSync(f.path).size;
+  appendFileSync(f.path, '{"n":');
+  const torn = readLogicalLedger(f);
+  try { assert.throws(() => torn.next(), /torn|incomplete|malformed/); }
+  finally { torn.return(); }
+  truncateSync(f.path, size);
+  appendFileSync(f.path, jsonl(rows));
+  const reader = readLogicalLedger(f);
+  const first = reader.next().value;
+  compactLedger({ ...f, policyOverride: keep });
+  const captured = [first, ...reader];
+  assert.deepEqual(ids(captured), ids(records(f)));
+  assert.deepEqual(captured.map(r => r.record), [...rows, ...rows]);
 });
