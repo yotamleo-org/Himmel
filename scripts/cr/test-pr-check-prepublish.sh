@@ -124,7 +124,7 @@ while IFS= read -r s; do
     n=${s##*/test-}
     n=${n%.sh}
     case "$*" in *"--skip-extra $s"*) continue ;; esac
-    if [ "$n" = mapped ] && [ -n "${SKIPPED:-}" ]; then echo "[SKIP] $s — $SKIPPED"; continue; fi
+    if [ -n "${SKIPPED:-}" ]; then echo "[SKIP] $s — $SKIPPED"; continue; fi
     echo "ran $s" >> "$LOG"
     if [ "$n" = mapped ] && [ -n "${RED:-}" ]; then echo "[FAIL] $s (rc=1, 1s)"; exit 1; fi
     if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then broke=1; continue; fi
