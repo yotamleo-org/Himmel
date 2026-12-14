@@ -128,9 +128,10 @@ mk_thread "judge-gem-1" "antigravity" "gemini-4-carbon"
 bash "$LAUNCH_RECORD" j1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 write_t3_verdict j1 GO "$SHA_CODEX" 101 feat/codex-work "judge-gem-1" antigravity gemini-4-carbon high "$R1"
 out="$(check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
-check "1. Codex author + Gemini Carbon T3 judge GO passes" "$rc" 0
+check "1. Codex author + Gemini Carbon subscription GO is refused" "$rc" 2
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
-check "1b. exact PR-bound cross-family verification passes" "$rc" 0
+check "1b. even a PR-bound cross-family Antigravity judge is refused" "$rc" 2
+has "1b. refusal directs the caller to the API" "$out" "api-gemini"
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --unsupported-option value 2>&1)"; rc=$?
 check "1c. unknown verifier option is refused" "$rc" 2
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --branch feat/codex-work 2>&1)"; rc=$?
@@ -145,7 +146,7 @@ has "1f. refusal names PR binding" "$out" "launch binding PR"
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 101 2>&1)"; rc=$?
 check "1g. verifier refuses an omitted launch PR whenever --pr is supplied" "$rc" 2
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work 2>&1)"; rc=$?
-check "1h. a verification without a PR binding request still works" "$rc" 0
+check "1h. omitting the PR cannot admit an Antigravity judge" "$rc" 2
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log"
 
 R2="$(mk_route "$SHA_GEMINI")"
@@ -432,11 +433,16 @@ for r in c1 c2 c3; do
     has "DJ5. $r refusal names not a re-judge finding route" "$out" "not a re-judge finding route"
 done
 
+ask_row aaaaaaaaaad0 deep first trust "$SHA_CODEX"
+out="$(dj_verify aaaaaaaaaad0 "$SHA_CODEX" dj-sub antigravity_worker gemini-4-carbon high t3 feat/codex-work 101)"; rc=$?
+check "DJ6. generic T3 lane cannot admit an Antigravity instance" "$rc" 2
+has "DJ6. refusal names API alternative" "$out" "api-gemini"
+
 ask_row aaaaaaaaaad1 standard re-judge finding "$SHA_CODEX" "$DJ_J" dj-q2
-out="$(dj_verify aaaaaaaaaad1 "$SHA_CODEX" dj-carbon-c antigravity gemini-4-carbon high antigravity-t3 feat/codex-work 101)"; rc=$?
+out="$(dj_verify aaaaaaaaaad1 "$SHA_CODEX" dj-opus-c claudeAgent claude-opus-5-5 high claude-t3 feat/codex-work 101)"; rc=$?
 check "DJ7. a deep verdict without the option is admitted" "$rc" 0
 ask_row aaaaaaaaaad2 standard re-judge finding "$SHA_CODEX"
-out="$(dj_verify aaaaaaaaaad2 "$SHA_CODEX" dj-carbon-h antigravity gemini-4-carbon high antigravity-t3 feat/codex-work 101)"; rc=$?
+out="$(dj_verify aaaaaaaaaad2 "$SHA_CODEX" dj-opus-h claudeAgent claude-opus-5-5 high claude-t3 feat/codex-work 101)"; rc=$?
 check "DJ9. a historical ask row (no judged_head) verifies identically" "$rc" 0
 
 ask_row aaaaaaaaaae1 deep first trust "$SHA_CLAUDE"
@@ -449,14 +455,16 @@ check "DJ8b. a same-family standard judge under --delta-verified is refused" "$r
 has "DJ8b. refusal names the same family reason" "$out" "matches author family"
 
 LONG_TID="thread:delegated-task:command%3Amcp%3Ajudge%3A$(printf 'a%.0s' $(seq 1 110))"
-mk_thread "$LONG_TID" "antigravity" "gemini-4-carbon" high
+mk_thread "$LONG_TID" "claudeAgent" "claude-opus-5-5" high
 RL="$(mk_route "$SHA_CODEX")"
-bash "$LAUNCH_RECORD" jlong bare antigravity-t3 judge "t3:$LONG_TID" gemini-4-carbon "$RL" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+bash "$LAUNCH_RECORD" jlong bare claude-t3 judge "t3:$LONG_TID" claude-opus-5-5 "$RL" high --provider claudeAgent --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 check "L1. launch-record accepts the long encoded T3 judge id" "$?" 0
-write_t3_verdict jlong GO "$SHA_CODEX" 101 feat/codex-work "$LONG_TID" antigravity gemini-4-carbon high "$RL"
+write_t3_verdict jlong GO "$SHA_CODEX" 101 feat/codex-work "$LONG_TID" claudeAgent claude-opus-5-5 high "$RL"
 check "L2. write-verdict accepts the long encoded T3 judge id" "$?" 0
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$LONG_TID" --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
 check "L3. the verifier passes the long encoded id verbatim to t3 thread show" "$rc" 0
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$LONG_TID" --branch feat/codex-work 2>&1)"; rc=$?
+check "L3b. an allowed judge still verifies when --pr is omitted" "$rc" 0
 out="$(check_trust jlong "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "L4. go_trust_verdict accepts the long encoded T3 judge GO" "$rc" 0
 for bad_tid in "$(printf 'a%.0s' $(seq 1 257))" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%5cb' 'a%00b' 'a%' 'a/b' 'a\b' 'a b' 'a;b' 'a%2e%2e' 'a..b'; do

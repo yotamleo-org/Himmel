@@ -151,7 +151,7 @@ function t3JudgeLaunches(route, head, branchOpt, prOpt) {
         throw new RouteRefusal('launch binding PR does not match verdict PR');
       }
       const existing = launches.get(sid);
-      if (existing && (existing.model !== model || existing.effort !== effort ||
+      if (existing && (existing.lane !== lane || existing.model !== model || existing.effort !== effort ||
           existing.provider !== provider || existing.branch !== launchBranch || existing.pr !== launchPr)) {
         throw new RouteRefusal(`conflicting T3 launch bindings for ${sid}`);
       }
@@ -415,6 +415,9 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   }
   if (required < deep && !STANDARD_EFFORTS.has(effectiveEffort)) {
     throw new RouteRefusal(`review effort ${effectiveEffort} is below the required medium effort for ${table.classes[required]} judge routes`);
+  }
+  if (/^antigravity/i.test(writerLaunch.lane) || /^(antigravity|gemini$)/i.test(thread.providerInstanceId)) {
+    throw new RouteRefusal('Antigravity subscription judges are disabled. Use api-gemini');
   }
 }
 

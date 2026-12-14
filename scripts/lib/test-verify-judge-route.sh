@@ -9,6 +9,8 @@ ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
 SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
 
+node --test "$REPO/scripts/api-lane/readonly-tools.test.mjs" || exit 1
+
 # shellcheck source=scripts/lib/himmel-tmp.sh
 . "$HERE/himmel-tmp.sh"
 TMP="$(himmel_tmp_mkdir verify-judge-route-api)" || exit 1
@@ -78,7 +80,12 @@ const server = createServer((req, res) => {
   let raw = '';
   req.on('data', c => { raw += c; });
   req.on('end', () => {
-    const head = /head ([0-9a-f]{40})/.exec(JSON.parse(raw).contents[0].parts[0].text)[1];
+    const body = JSON.parse(raw);
+    if (body.tools?.[0]?.functionDeclarations.map(t => t.name).join(',') !== 'Read,Glob,Grep') {
+      res.writeHead(400).end();
+      return;
+    }
+    const head = /head ([0-9a-f]{40})/.exec(body.contents[0].parts[0].text)[1];
     const veto = raw.includes('VETO-FIXTURE');
     const text = `**${veto ? 'NO-GO' : 'GO'}** for head \`${head}\`.\n\n${veto ? 'class: option-parsing\n\n' : ''}Checked the diff.\n`;
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -173,7 +180,7 @@ ART="$LOGS/judge-call-routed.json"
 VFILE="$(jq -r .verdict_path "$ART" 2>/dev/null)"
 has "7b. the record names the API lane and route" "$(cat "$REC" 2>/dev/null)" "lane=api-gemini role=judge session_id=$CLAUDE_CODE_SESSION_ID route_id=$ROUTE"
 out="$(trust routed "$SHA" 201)"; rc=$?
-check "8. go_trust_verdict accepts the routed verdict" "$rc" 0
+check "8. go_trust_verdict accepts the tool-enabled api-gemini verdict" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
 out="$(verify --require-cross-family true)"; rc=$?
 check "8b. strict cross-family verification accepts it" "$rc" 0

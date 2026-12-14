@@ -131,16 +131,22 @@ test('I5 a judge of a trust path resolves on the anthropic provider whichever la
 });
 
 test('judge selection uses the actual parent model bank and prefers an unknown eligible bank over a spent one', () => {
-  const snapshot = snapshotOf(REG, { bank: { opus: 'spent' } });
-  const judge = (pins) => decide(REAL, snapshot, { kind: 'judge', phase: 'first', delta_class: 'trust', ...pins }, REG);
+  const registry = clone(REG);
+  const models = laneOf(registry, 'grok-t3').models;
+  models.push({ ...models.find((m) => m.id === 'grok-4.7'), id: 'grok-test-alternate' });
+  const snapshot = snapshotOf(registry, { bank: { opus: 'spent' } });
+  const judge = (pins) => decide(REAL, snapshot, { kind: 'judge', phase: 'first', delta_class: 'trust', ...pins }, registry);
   assert.equal(judge({ provider: 'anthropic' }).refusal, 'bank-spent');
   assert.equal(judge({ named_lane: 'parent' }).refusal, 'bank-spent');
-  assert.equal(judge({ exclude_family: 'openai-codex' }).provider, 'google-antigravity');
-  const banks = snapshot.lanes['antigravity-t3'].models;
-  banks['gemini-4-neon'].bank = 'unknown';
-  banks['gemini-4-carbon'].bank = 'spent';
-  const pick = judge({ provider: 'google-antigravity' });
-  assert.deepEqual([pick.model, pick.bank], ['gemini-4-neon', 'unknown']);
+  assert.equal(judge({ provider: 'google-antigravity' }).refusal, 'no-model-for-class');
+  assert.equal(judge({ exclude_family: 'openai-codex' }).provider, 'grok-harness');
+  const banks = snapshot.lanes['grok-t3'].models;
+  banks['grok-4.7'].bank = 'spent';
+  banks['grok-test-alternate'].bank = 'unknown';
+  const pick = judge({ provider: 'grok-harness' });
+  assert.deepEqual([pick.model, pick.bank], ['grok-test-alternate', 'unknown']);
+  banks['grok-test-alternate'].bank = 'spent';
+  assert.equal(judge({ provider: 'grok-harness' }).refusal, 'bank-spent');
 });
 
 test('route effort reflects both a provider ceiling and an inferred class floor', () => {

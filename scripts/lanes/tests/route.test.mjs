@@ -1644,10 +1644,10 @@ test('judge family constraints hold without lane discovery and conflicting pins 
   assert.equal(judge().provider, 'anthropic');
   const excluded = judge('--exclude-family', 'anthropic');
   assert.ok(excluded.model);
-  assert.notEqual(excluded.provider, 'anthropic');
+  assert.equal(excluded.provider, 'grok-harness');
   assert.equal(judge('--provider', 'anthropic', '--exclude-family', 'anthropic').refusal, 'kind-mismatch');
   assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').refusal, 'no-model-for-class');
-  assert.equal(judge('--provider', 'google-antigravity', '--exclude-family', 'anthropic').provider, 'google-antigravity');
+  assert.equal(judge('--provider', 'google-antigravity', '--exclude-family', 'anthropic').refusal, 'no-model-for-class');
   const nativeOnly = { ...REGISTRY, lanes: REGISTRY.lanes.filter(lane => lane.class === 'claude-tier') };
   const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
   assert.equal(noAlternative.refusal, 'no-model-for-class');
@@ -1739,8 +1739,14 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   assert.equal(excludedJudgeCodex.ok, false);
 
   const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
-  assert.equal(excludedJudgeAgy.ok, true);
-  assert.equal(excludedJudgeAgy.route.provider, 'google-antigravity');
+  assert.equal(excludedJudgeAgy.ok, false);
+  for (const instance of ['antigravity', 'antigravity_worker', 'antigravity_design']) {
+    const verdict = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--instance', instance, '--model', 'gemini-4-carbon', '--effort', 'high'], env));
+    assert.equal(verdict.ok, false, instance);
+  }
+  const ask = { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234' };
+  assert.ok(decide(loadTable(), familySnap(), { ...ask, named_lane: 'antigravity-t3', caller_model: 'gemini-4-carbon' }).refusal);
+  assert.notEqual(decide(loadTable(), familySnap(['anthropic']), ask).provider, 'google-antigravity');
 });
 
 const FAMILY_LANES = {

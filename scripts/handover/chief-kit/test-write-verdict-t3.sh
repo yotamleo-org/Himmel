@@ -131,9 +131,17 @@ none_written() { [ -z "$(written "$1")" ] && echo none || echo written; }
 
 R1="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-gem-1" antigravity gemini-4-carbon
-launch w1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
-out="$(wv w1 GO "$SHA_CODEX" judge-gem-1 antigravity gemini-4-carbon "$R1" --verify-route)"; rc=$?
-check "1. a verified T3 Antigravity GO is written (rc 0)" "$rc" 0 "$out"
+launch w1agy bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+out="$(wv w1agy GO "$SHA_CODEX" judge-gem-1 antigravity gemini-4-carbon "$R1" --verify-route)"; rc=$?
+check "1a. --verify-route refuses a T3 Antigravity GO" "$rc" 2 "$out"
+has "1a. ...naming the subscription restriction" "$out" "Antigravity subscription judges are disabled"
+check "1a. ...and nothing is written" "$(none_written w1agy)" none
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w1agy.log"
+
+mk_thread "judge-claude-1" claudeAgent claude-opus-5-5
+launch w1 bare claude-t3 judge "t3:judge-claude-1" claude-opus-5-5 "$R1" high --provider claudeAgent --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+out="$(wv w1 GO "$SHA_CODEX" judge-claude-1 claudeAgent claude-opus-5-5 "$R1" --verify-route)"; rc=$?
+check "1b. a verified T3 Claude GO is written (rc 0)" "$rc" 0 "$out"
 v1="$(written w1)"
 check "1. ...and the verdict file exists" "$([ -f "$v1" ] && echo "${v1##*/}" || echo "$v1")" judge.md
 check_trust w1 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
