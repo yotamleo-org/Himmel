@@ -45,7 +45,6 @@ export PATH="$work/bin:$PATH"
 
 six='wiring-pretooluse wiring-statusline claude-plugins-pluginSet himmel-ops-plugin graphify-mcp station-env-keys'
 
-# prim-ok: a copy of the tree under test inside the suite's own scratch folder
 anchor="$work/himmel"
 mkdir -p "$anchor" || fail "cannot create the anchor"
 (cd "$repo_root" && tar --exclude=node_modules -cf - scripts docs/setup .claude/settings.json) \
