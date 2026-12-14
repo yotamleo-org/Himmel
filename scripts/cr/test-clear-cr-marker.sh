@@ -4656,6 +4656,28 @@ _h=$(ledger_hash)
 run_clear "$tmp" 0 "ro-mf dry-run at a merge-forward tip -> exit 0" --dry-run
 same_ledger "ro-mf"
 rm -rf "$tmp"
+
+gap_fixture
+write_ledger "$tmp" "$_f_old" "$_f_tip" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+_h=$(ledger_hash)
+stub_gh "$tmp" 7 "$sha"; stub_check_ci "$tmp" 1
+run_clear "$tmp" 16 "ro-ci red check-ci with a promotable row -> exit 16"
+same_ledger "ro-ci"
+stub_gh "$tmp" 7 "${sha%?????}00000"; stub_check_ci "$tmp" 0
+run_clear "$tmp" 16 "ro-head PR head mismatch with a promotable row -> exit 16"
+same_ledger "ro-head"
+stub_gh "$tmp" 7 "$sha"
+SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$tmp/scripts/lib/shared-branch-lock.sh" \
+    acquire "$tmp" feat/x pre-push-writer >/dev/null 2>&1 || fail "ro-lock: acquire"
+export REVIEW_MARKER_LOCK_WAIT_SECONDS=1
+run_clear "$tmp" 13 "ro-lock held marker lock with a promotable row -> exit 13"
+unset REVIEW_MARKER_LOCK_WAIT_SECONDS
+same_ledger "ro-lock"
+SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$tmp/scripts/lib/shared-branch-lock.sh" \
+    release "$tmp" feat/x >/dev/null 2>&1 || fail "ro-lock: release"
+run_clear "$tmp" 0 "ro-ok the same ledger clears once every check passes -> exit 0"
+if grep -qF 'Promoted from agreed' "$tmp/.git/cr-critic-scores.jsonl"; then pass; else fail "ro-ok: the clear must write the promotion"; fi
+rm -rf "$tmp"
 CM_ANCHOR_SELF=
 
 echo
