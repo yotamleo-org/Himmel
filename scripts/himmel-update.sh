@@ -3161,8 +3161,8 @@ refresh_drifted_plugin_caches() {
         echo "    skip: jq not on PATH (cannot enumerate installed plugins)."
         return 0
     fi
-    if [ ! -f "$manifest" ] || [ ! -f "$installed" ] || [ ! -f "$settings" ]; then
-        echo "    skip: marketplace manifest, settings or installed-plugins state not found."
+    if [ ! -f "$manifest" ] || [ ! -f "$installed" ]; then
+        echo "    skip: marketplace manifest or installed-plugins state not found."
         return 0
     fi
     if [ ! -f "$ROOT/scripts/lib/plugin-cache-drift.sh" ]; then
@@ -3189,6 +3189,8 @@ refresh_drifted_plugin_caches() {
             fi
             continue
         fi
+        [ -f "$settings" ] || continue
+        jq -e --arg k "$name@himmel" '.enabledPlugins[$k] == true' "$settings" >/dev/null 2>&1 || continue
         [ -n "$path" ] && [ -d "$path" ] || continue
         tree="$ROOT/marketplace/$src"
         failed=0
@@ -3230,8 +3232,7 @@ refresh_drifted_plugin_caches() {
             chain_rc=1
         fi
     done <<EOF
-$(jq -r --slurpfile s "$settings" '.plugins[]? | select(.source | type == "string") | .name as $n
-    | select(($s[0].enabledPlugins // {})[$n + "@himmel"] == true) | "\($n) \(.source)"' "$manifest" 2>/dev/null)
+$(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
     local scope ppath prow
     while IFS=' ' read -r name src; do
