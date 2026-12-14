@@ -95,10 +95,11 @@ stub_gh_pr() {
     printf "#!/usr/bin/env bash\nfor a in \"\$@\"; do [ \"\$a\" = \"--head\" ] && { echo \"7 %s\"; exit 0; }; done\nexit 1\n" "$2" > "$1/bin/gh"
     chmod +x "$1/bin/gh"
 }
-stub_check_ci_needs_carry() {
-    printf '#!/usr/bin/env bash\ngrep -F "%s" .git/cr-critic-scores.jsonl | grep -qF "trivial-descendant of reviewed head %s" && exit 0\necho "CR-FIRST HOLD codex not-yet-run" >&2\nexit 1\n' "$2" "$3" > "$1/scripts/check-ci.sh"
+stub_check_ci_read_only() {
+    printf '#!/usr/bin/env bash\n! grep -qF "trivial-descendant of reviewed head" .git/cr-critic-scores.jsonl\n' > "$1/scripts/check-ci.sh"
     chmod +x "$1/scripts/check-ci.sh"
 }
+ledger_sha() { sha256sum < "$1/.git/cr-critic-scores.jsonl" | cut -d' ' -f1; }
 carry_rows_at() { { grep -F "\"head\":\"$2\"" "$1/.git/cr-critic-scores.jsonl" 2>/dev/null || true; } | grep -cF "trivial-descendant of reviewed head" || true; }
 
 run_clear() {
@@ -177,8 +178,8 @@ rm -rf "$tmp"
 
 merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
-run_clear "$tmp" 0 "4 an open PR's clean merge-forward clears in one run, check-ci green only on the carry row -> exit 0"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
+run_clear "$tmp" 0 "4 an open PR's clean merge-forward clears in one run, no carry row when check-ci reads -> exit 0"
 if carried; then pass; else fail "4: the carry must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
 if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "4: exactly one carry row at the tip expected"; fi
 if [ ! -e "$tmp/.git/cr-pending/feat/x" ]; then pass; else fail "4: the marker must be cleared"; fi
@@ -190,28 +191,23 @@ write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s
 mkdir -p "$tmp/.git/cr-class-sweeps/feat"
 printf 'SWEEP [r1@%s] class=typo :: sites=c.txt:1, f.txt:1\n' "$prior" > "$tmp/.git/cr-class-sweeps/feat/x"
 stub_gh_pr "$tmp" "$B"
-printf '#!/usr/bin/env bash\ngrep -qF "Promoted from agreed" .git/cr-critic-scores.jsonl\n' > "$tmp/scripts/check-ci.sh"
-run_clear "$tmp" 0 "4p at a merge-forward tip the promotion is written before check-ci -> exit 0"
-rm -rf "$tmp"
-
-merge_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
-run_clear "$tmp" 16 "5a a red check-ci refuses -> exit 16"
-stub_check_ci_needs_carry "$tmp" "$B" "$sha"
-run_clear "$tmp" 0 "5b the rerun after the refusal clears -> exit 0"
-if carried; then pass; else fail "5b: the rerun must still take the clean-merge-forward carry, not read the leftover row as the tip's own review (got: $LAST_CLEAR_OUT)"; fi
+printf '#!/usr/bin/env bash\n! grep -qF "Promoted from agreed" .git/cr-critic-scores.jsonl\n' > "$tmp/scripts/check-ci.sh"
+run_clear "$tmp" 0 "4p at a merge-forward tip no promotion is written when check-ci reads -> exit 0"
+if grep -qF "Promoted from agreed" "$tmp/.git/cr-critic-scores.jsonl"; then pass; else fail "4p: the green run must write the promotion"; fi
 rm -rf "$tmp"
 
 merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
 stub_gh_pr "$tmp" "$B"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
-run_clear "$tmp" 16 "5c a red check-ci refuses -> exit 16"
-rm -f "$tmp/.git/cr-review-rounds/feat/x.head"
-stub_check_ci "$tmp"
-run_clear "$tmp" 14 "5c with no reviewed head to carry from, the leftover row is not the tip's own review -> exit 14"
+before=$(ledger_sha "$tmp")
+run_clear "$tmp" 16 "5a a red check-ci refuses -> exit 16"
+if [ -n "$before" ] && [ "$(ledger_sha "$tmp")" = "$before" ]; then pass; else fail "5a: a refused merge-forward clear must leave the ledger byte-identical"; fi
+if [ -f "$tmp/.git/cr-pending/feat/x" ]; then pass; else fail "5a: the marker must stay"; fi
+stub_check_ci_read_only "$tmp"
+run_clear "$tmp" 0 "5b the rerun on green CI clears -> exit 0"
+if carried; then pass; else fail "5b: the rerun must take the clean-merge-forward carry (got: $LAST_CLEAR_OUT)"; fi
+if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "5b: the green run must write exactly one carry row"; fi
 rm -rf "$tmp"
 
 merge_case
@@ -221,7 +217,7 @@ git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
 B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
 write_marker "$tmp" "$B"
 write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
 run_clear "$tmp" 14 "6 a merge-forward plus its own code change still needs its own review -> exit 14"
 if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "6: a refused non-carry clear must leave no carry row"; fi
 rm -rf "$tmp"
@@ -230,7 +226,7 @@ delegation_row() { printf '{"kind":"delegation","ts":"2026-12-01T10:30:00Z","bra
 
 merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
 run_clear "$tmp" 0 "7 an open PR's clean merge-forward tip with only a delegation row clears in one run -> exit 0"
 if carried; then pass; else fail "7: a delegation row at the tip must still audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
 if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "7: exactly one carry row at the tip expected"; fi
@@ -247,7 +243,7 @@ done
 
 merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")" "$(printf '{"kind":"blast","ts":"2026-12-01T10:31:00Z","branch":"feat/x","head":"%s","status":"ran","duration_secs":120}' "$B")" "$(tip_row impacted "$B")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
 run_clear "$tmp" 0 "7e the PR 5885 54796482 shape (delegation, blast, impacted at an open PR's clean merge-forward tip) clears in one run -> exit 0"
 if carried; then pass; else fail "7e: must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
 if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "7e: exactly one carry row at the tip expected"; fi
@@ -324,7 +320,7 @@ git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
 B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
 write_marker "$tmp" "$B"
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
 run_clear "$tmp" 14 "7d a delegation row on a merge-forward with its own code change still needs its own review -> exit 14"
 if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "7d: a refused non-carry clear must leave no carry row"; fi
 rm -rf "$tmp"

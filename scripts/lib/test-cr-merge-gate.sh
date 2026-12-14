@@ -71,7 +71,7 @@ case "$1 $2" in
     # GH_STUB_BRANCH_RC: the branch-only read prints its JSON, then fails.
     # GH_STUB_AUTHOR: the PR author's login (a real PR 3861 read prints app/dependabot).
     case "$*" in *'--json headRefName'*) if [ -n "${GH_STUB_BRANCH_RC:-}" ]; then printf '{"headRefName":"%s","author":{"login":"%s"}}\n' "${GH_STUB_BRANCH:-feat/x}" "${GH_STUB_AUTHOR:-yotamleo}"; exit "$GH_STUB_BRANCH_RC"; fi ;; esac
-    printf '{"number":42,"headRefOid":"%s","headRefName":"%s","author":{"login":"%s"},"url":"https://github.com/o/r/pull/42"}\n' "${GH_STUB_HEAD:-abc123}" "${GH_STUB_BRANCH:-feat/x}" "${GH_STUB_AUTHOR:-yotamleo}" ;;
+    printf '{"number":42,"headRefOid":"%s","headRefName":"%s","author":{"login":"%s"},"baseRefOid":"%s","url":"https://github.com/o/r/pull/42"}\n' "${GH_STUB_HEAD:-abc123}" "${GH_STUB_BRANCH:-feat/x}" "${GH_STUB_AUTHOR:-yotamleo}" "${GH_STUB_BASE:-}" ;;
   "api graphql")
     case "$GH_STUB_MODE" in
       api-error) exit 1 ;;
@@ -880,6 +880,59 @@ rgj F9-fixed-finding-no-codex-row-at-carried-head-holds 1
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_amend "$FX_R")" "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","set":{"verdict":"agreed"}}' "$FX_R")" "$(fx_jg)"
 rgj F10-fixed-finding-reopened-by-later-amend-holds 1
 has "$TMP/out-F10-fixed-finding-reopened-by-later-amend-holds" '^HOLD: codex has open finding.*codex-1' "F10 HOLD names the reopened finding"
+mf_rev() { git -C "$TMP/repo" rev-parse --verify "$1"; }
+mf_file() { printf '%s\n' "$2" > "$TMP/repo/$1" && fx_commit add "$1" && fx_commit commit -qm "$1"; }
+fx_commit checkout -qb mf-main
+mf_file base.txt base
+fx_commit checkout -qb mf-pr
+mf_file pr.txt reviewed
+MF_R=$(mf_rev HEAD)
+fx_commit checkout -qb mf-side
+mf_file side.txt side
+MF_S=$(mf_rev HEAD)
+fx_commit checkout -q mf-main
+mf_file main.txt main
+MF_B=$(mf_rev HEAD)
+fx_commit checkout -q mf-pr
+fx_commit merge --no-ff --no-edit mf-main
+MF_T=$(mf_rev HEAD)
+mf_file extra.txt extra
+MF_X=$(mf_rev HEAD)
+fx_commit checkout -qb mf-evil "$MF_R"
+fx_commit merge --no-ff --no-commit mf-main
+mf_file evil.txt evil
+MF_E=$(mf_rev HEAD)
+fx_commit checkout -qb mf-sided "$MF_R"
+fx_commit merge --no-ff --no-edit mf-side
+MF_D=$(mf_rev HEAD)
+mkdir -p "$TMP/repo/.git/cr-review-rounds/feat"
+mf_record() { printf '%s\n' "$1" > "$TMP/repo/.git/cr-review-rounds/feat/x.head"; }
+mf_rows() { led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" "$@"; }
+export GH_STUB_BRANCH=feat/x GH_STUB_MODE=clean GH_STUB_BASE=$MF_B GH_STUB_HEAD=$MF_T
+mf_record "$MF_R"; mf_rows
+rgj MF1-clean-merge-forward-no-carry-row-passes 0
+t MF1b-merge-gate-clean-merge-forward-allows 0
+mf_rows "$(printf '{"kind":"comments","head":"%s","status":"ok"}' "$MF_T")"
+rgj MF1c-merge-only-row-at-tip-still-inherits 0
+mf_rows "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","verdict":"agreed"}' "$MF_R")"
+rgj MF2-open-finding-at-reviewed-head-holds 1
+mf_rows "$(av "$MF_T" codex unavailable timeout)"
+rgj MF3-own-row-at-tip-is-not-inherited 1
+mf_rows "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"sug","verdict":"agreed"}' "$MF_T")"
+rgj MF4-finding-row-at-tip-is-not-inherited 1
+led "$(av "$MF_R" claude ok)"
+rgj MF5-unreviewed-head-holds 1
+mf_rows
+GH_STUB_HEAD=$MF_X rgj MF6-merge-plus-own-commit-holds 1
+GH_STUB_HEAD=$MF_E rgj MF7-evil-merge-holds 1
+GH_STUB_HEAD=$MF_D rgj MF8-merge-of-a-non-base-branch-holds 1
+GH_STUB_BASE='' rgj MF9-no-base-holds 1
+GH_STUB_BRANCH=feat/other rgj MF10-no-record-for-branch-holds 1
+mf_record "$MF_S"
+rgj MF11-record-not-an-ancestor-holds 1
+rm -f "$TMP/repo/.git/cr-review-rounds/feat/x.head"
+rgj MF12-no-round-record-holds 1
+unset GH_STUB_BASE
 unset GH_STUB_HEAD GH_STUB_BRANCH GH_STUB_MODE
 led "$CRIT_OK"
 if [ "${_CRG_RELEASE:-unset}" = unset ]; then pass=$((pass+1)); echo "ok   G4 a full --release call leaves no flag behind"; else fail=$((fail+1)); echo "FAIL G4 _CRG_RELEASE=$_CRG_RELEASE survives a --release call"; fi
