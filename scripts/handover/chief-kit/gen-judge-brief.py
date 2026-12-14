@@ -23,7 +23,7 @@ rule and a distinct `JUDGE-BRIEF: <16 hex>` line: declared generator provenance,
 guard-agent-model.sh only warns about when absent; it is not proof the generator ran. A Claude id
 or alias maps to the Agent alias of its line (an unlisted Claude id with an `unregistered-model`
 warning); a non-Claude id cannot run in process (launch a T3 judge thread) and a session-only
-setting such as opus[1m] is refused. A Haiku or Fable judge needs a model_reason (legacy key
+setting such as opus[1m] is refused. A Haiku, Fable or non-delta Sonnet judge needs a model_reason (legacy key
 escalation_reason) that passes scripts/lanes/routing-table.json reason_rules, rendered as its
 REASON line; a reason on an Opus judge is refused.
 
@@ -503,7 +503,7 @@ def agent_alias(s):
               file=sys.stderr)
     r = s.get('model_reason', s.get('escalation_reason'))
     if r is None:
-        if alias in ('haiku', 'fable'):
+        if alias in ('haiku', 'fable') or (alias == 'sonnet' and s.get('delta_class') != 'finding'):
             die('a %s judge needs a REASON: line: add model_reason, one line naming why this judge runs on it'
                 % alias.capitalize())
         return alias

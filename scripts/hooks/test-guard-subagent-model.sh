@@ -135,6 +135,25 @@ RC1H=$(run_hook null-model "$NULL_MODEL")
 assert_rc "explicit null model is DENIED like an omitted one (rc=2)" 2 "$RC1H"
 
 echo ""
+echo "=== a reason above the 128 KiB argv limit still reaches the router ==="
+
+big_payload() {
+    local i=0
+    { printf 'ROUTE: research\n'
+      while [ "$i" -lt 200 ]; do printf 'REASON: %s %01000d\n' "$1" 0; i=$((i + 1)); done
+    } | jq -Rsc '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{subagent_type:"general-purpose",description:"d",prompt:.,model:"fable"}}'
+}
+
+rm -f "$TMP/ledger.jsonl"
+RCB1=$(run_hook big-bad-reason "$(big_payload '<why>')")
+assert_rc "an oversized invalid reason is DENIED, not fallen open (rc=2)" 2 "$RCB1"
+
+rm -f "$TMP/ledger.jsonl"
+RCB2=$(run_hook big-good-reason "$(big_payload 'the review spans two provider implementations')")
+assert_rc "an oversized valid reason allows (rc=0)" 0 "$RCB2"
+assert_contains "the router judged the oversized reason" '"event":"deviation"' "$(cat "$TMP/ledger.jsonl" 2>/dev/null)"
+
+echo ""
 echo "=== explicit JSON null counts as no model (trips, not fail-open) ==="
 
 RC1I=$(run_hook gp-model-null "$(payload_model_null general-purpose)")

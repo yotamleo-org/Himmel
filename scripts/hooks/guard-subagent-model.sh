@@ -92,7 +92,7 @@ run_bounded() {
     bounded_out=""; bounded_err=""; bounded_rc=1
     outf=$(mktemp -t guard-subagent-route.XXXXXX) || return 1
     errf=$(mktemp -t guard-subagent-route.XXXXXX) || { rm -f "$outf"; return 1; }
-    "$@" >"$outf" 2>"$errf" &
+    "$@" <&0 >"$outf" 2>"$errf" &
     pid=$!
     ( n=0; while [ "$n" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung child
     dog=$!
@@ -173,14 +173,13 @@ route_check() {
     elif [ -n "$cwd" ]; then
         args+=(--cwd "$cwd")
     fi
-    [ -z "$reason_text" ] || args+=("--reason=
-$reason_text")
+    [ -z "$reason_text" ] || args+=(--reason-stdin)
     if [ -z "$route_line" ]; then
         delta=$(printf '%s' "$input" | jq -r '.tool_input.prompt | strings | split("\n")[] | capture("^[ \\t]*DELTA-JUDGE:[ \\t]*(?<r>[0-9a-f]{7,40})[ \\t]*$").r' 2>/dev/null | head -n 1)  # swallow-ok: an unreadable marker is no marker, so a judge call is routed as a typed judge
         [ -z "$delta" ] || args+=(--delta-judge "$delta")
     fi
 
-    run_router "${args[@]}"
+    run_router "${args[@]}" <<< $'.\n'"$reason_text"
     keep_line=""; json=$route_out
     case "$route_out" in
         'keep: '*)

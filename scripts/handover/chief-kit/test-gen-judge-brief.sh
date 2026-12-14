@@ -381,6 +381,8 @@ mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
+mutate fsonnet 'd["model"]="claude-sonnet-5-5"'
+djrefuse "dispatch: a non-delta Sonnet judge with no reason is refused" fsonnet "REASON:"
 mutate erlegacy 'd["escalation_reason"]="a cross-file lock replay Opus returned above-my-tier on"'
 dj erlegacy
 [ "$dj_rc" = 1 ] && grep -q "escalation_reason" "$WORK/dj.err" && pass "dispatch: an escalation_reason on an Opus judge is refused" || fail "non-fable reason rc=$dj_rc: $(cat "$WORK/dj.err")"
