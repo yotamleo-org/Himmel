@@ -374,6 +374,7 @@ fi
 
 IMAGE_STOP=1
 case "$cmd" in *[\'\"\\\$\`\<\>]*) IMAGE_STOP=0 ;; esac
+[ "$tool" != PowerShell ] || IMAGE_STOP=0
 legacy_blocked "$cmd" && deny_priv
 legacy_blocked "$cmd_nq" && deny_priv
 exit 0
