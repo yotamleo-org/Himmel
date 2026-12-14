@@ -367,6 +367,8 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
   if (resume && (top + 1 !== known.logical_next_ordinal || known.logical_next_ordinal < chain[at].first)) throw discontinuity(ledgerId);
   const from = resume ? at : 0;
   verifyFiles(snap, chain.slice(from));
+  const sealBytes = resume && chain[at].hot ? 0 : manifest.hot.bytes;
+  if (sealBytes > 0 && hashRange(hot.fd, 0, sealBytes, n => { read.boundary += n; }).hash.digest('hex') !== manifest.hot.sha256) throw sourceChanged();
 
   let next = resume ? known.logical_next_ordinal : 0, added = 0, rows = 0, bytes = 0, torn = false;
   let auditNext = known?.audit_next_seg ?? 0, fullAudit = known?.last_full_audit_at ?? null;
@@ -436,12 +438,14 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
       segment.resume(last, boundary.hash);
       ({ next: auditNext, full: fullAudit } = audit(db, ledgerId, snap, existing, known, stamp, read));
     }
-    if (gen.hot && !seek && manifest.hot.bytes > 0) {
-      const sealed = hashRange(hot.fd, 0, manifest.hot.bytes, n => { read.boundary += n; });
-      if (sealed.hash.digest('hex') !== manifest.hot.sha256) throw sourceChanged();
-    }
     let index = 0;
+    /** The sealed prefix is hashed again from the bytes actually consumed; a rewrite after the check above commits nothing past it. */
+    const seal = gen.hot && sealBytes > 0 ? createHash('sha256') : null;
     for (const { raw, offset } of gen.hot ? hotLines(snap, position, read) : snap.archiveLines(gen.archive)) {
+      if (seal && offset < sealBytes) {
+        seal.update(raw);
+        if (offset + raw.length >= sealBytes && seal.digest('hex') !== manifest.hot.sha256) throw sourceChanged();
+      }
       segment.add(raw, offset);
       if (head.length < PREFIX && offset === head.length) head = Buffer.concat([head, raw.subarray(0, PREFIX - head.length)]);
       position = offset + raw.length;

@@ -272,6 +272,34 @@ test('lineage: a rewritten sealed prefix is refused before any batch of the new 
   assert.deepEqual(w.history(), before);
 });
 
+test('lineage: a rewritten sealed prefix is refused before unseen archived rows commit', t => {
+  const w = world(t);
+  const file = w.paths['hook-runs'];
+  w.append('hook-runs', hooks(6));
+  w.ingest('hook-runs');
+  w.append('hook-runs', hooks(12_000, 6));
+  w.compact('hook-runs');
+  rewrite(file, fs.readFileSync(file).indexOf('"elapsed":6'), '"elapsed":9');
+  const before = w.history();
+  assert.throws(() => w.ingest('hook-runs'), /prefix hash mismatch/);
+  assert.deepEqual(w.history(), before);
+});
+
+test('lineage: a sealed row rewritten while the hot file is being read is not committed', t => {
+  const w = world(t);
+  const file = w.paths['hook-runs'];
+  w.append('hook-runs', hooks(12_000, 0, 200));
+  w.compact('hook-runs');
+  let batches = 0;
+  const onPhase = phase => {
+    if (phase !== 'after-batch' || batches++) return;
+    rewrite(file, fs.readFileSync(file).indexOf('"elapsed":12004'), '"elapsed":99999');
+  };
+  assert.throws(() => w.ingest('hook-runs', { onPhase }), /prefix hash mismatch/);
+  assert.equal(w.query('SELECT count(*) AS n FROM jsonl_occurrence_facts')[0].n, 10_000);
+  assert.equal(w.cursor('hook-runs').complete, 0);
+});
+
 test('lineage: a path that merely names a retry still marks the failed ledger incomplete', t => {
   const w = world(t);
   const dir = join(w.root, 'retry-logs');

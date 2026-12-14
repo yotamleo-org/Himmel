@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended payload bytes,refuses an in-place rewrite and backfills a pre-004 store.
+# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended payload bytes, refuses an in-place rewrite and backfills a pre-004 store.
 # not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, and running the legacy T3 ingester against a shared-only source.
 # not-shown: for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
 set -uo pipefail
