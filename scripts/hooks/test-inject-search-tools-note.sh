@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Usage: bash scripts/hooks/test-inject-search-tools-note.sh
 # shellcheck disable=SC2016
 set -uo pipefail
 
