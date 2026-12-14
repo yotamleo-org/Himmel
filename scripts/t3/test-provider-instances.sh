@@ -37,6 +37,7 @@ cat > "$T/codex-stub.sh" <<'STUB'
 case "$1" in
   --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
   --check)
+    if [ "$3" = "${CSTUB_BAD:-}" ]; then echo "bad-$3" >&2; exit 2; fi
     if [ -n "${CSTUB_ERR:-}" ]; then echo "$CSTUB_ERR" >&2; fi
     if [ "${CSTUB_OUT+set}" = set ]; then printf '%s' "$CSTUB_OUT"; [ -z "$CSTUB_OUT" ] || echo
     elif [ "${CSTUB_RC:-0}" = 0 ]; then echo "OK codex_$3"
@@ -927,6 +928,50 @@ cp "$AS" "$T/cx.orig"
 codex_run >/dev/null; rc=$?
 expect_eq "CX8 a launchArgs edited after the add is refused on the next run: rc 3" "$rc" 3
 expect_ok "CX8 and the file is untouched" cmp -s "$AS" "$T/cx.orig"
+
+only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver.sh" "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
+pi_keys() { jq -c '.providerInstances | keys' "$AS"; }
+fresh_as
+out="$(only_run codex_design CSTUB_LIST="design creative" CSTUB_BAD=creative T3_PI_PROFILES=alpha,broken)"; rc=$?
+expect_eq "OS-R1 --only a codex id beside a broken codex and Claude profile: rc 0" "$rc" 0
+expect_eq "OS-R1 only codex_design is written" "$(pi_keys)" '["codex_design"]'
+fresh_as
+out="$(only_run claudeAgent_alpha CSTUB_LIST=creative CSTUB_BAD=creative)"; rc=$?
+expect_eq "OS-R2 --only a Claude id beside a broken codex profile: rc 0" "$rc" 0
+expect_eq "OS-R2 only claudeAgent_alpha is written" "$(pi_keys)" '["claudeAgent_alpha"]'
+fresh_as
+out="$(only_run codex_design CSTUB_LIST=design CSTUB_RC=1 CSTUB_ERR=why-not-ok)"; rc=$?
+expect_eq "OS-R3 a named NOT OK profile: rc 0" "$rc" 0
+expect_ok "OS-R3 its stderr diagnostic is shown" grep -q why-not-ok <<<"$out"
+fresh_as; cp "$AS" "$T/os.orig"
+out="$(only_run codex_creative CSTUB_LIST="design creative" CSTUB_BAD=creative)"; rc=$?
+expect_eq "OS-C1 the named profile itself errors: rc 2" "$rc" 2
+expect_ok "OS-C1 and nothing is written" cmp -s "$AS" "$T/os.orig"
+codex_run CSTUB_LIST="design creative" CSTUB_BAD=creative >/dev/null; rc=$?
+expect_eq "OS-C2 without --only one broken profile still refuses: rc 2" "$rc" 2
+expect_ok "OS-C2 and nothing is written" cmp -s "$AS" "$T/os.orig"
+fresh_as '{"providerInstances":{"evil":{"driver":"claudeAgent","config":{"env":{"GUARD_BYPASS_X":"1"}}}}}'; cp "$AS" "$T/os.orig"
+out="$(only_run codex_design CSTUB_LIST=design)"; rc=$?
+expect_eq "OS-C3 --only with a bypass flag on another entry: rc 3" "$rc" 3
+expect_ok "OS-C3 and nothing is written" cmp -s "$AS" "$T/os.orig"
+fresh_as '{"providerInstances":{"hand":{"driver":"claudeAgent","config":{"launchArgs":"--settings /old/alpha.json"}}}}'
+out="$(only_run hand CSTUB_LIST=creative CSTUB_BAD=creative)"; rc=$?
+expect_eq "OS-hand a hand-named instance resolves the profile it launches: rc 0" "$rc" 0
+expect_eq "OS-hand it gets the limits switch" "$(limits_of "$AS" hand)" false
+
+fresh_as '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true}}}'
+out="$(only_run codex_design CSTUB_LIST=design)"
+expect_fail "OS-narrow an unchecked profile is not put on the narrow list" grep -qx claudeAgent_alpha <<<"$out"
+fresh_as
+out="$(agy_run_with "--only claudeAgent_alpha" STUB_RC=3)"; rc=$?
+expect_eq "OS-agy an unnamed Antigravity check error is not run: rc 0" "$rc" 0
+fresh_as
+out="$(agy_run_with "--only antigravity_design" STUB_RC=1 STUB_ERR=agy-why)"; rc=$?
+expect_eq "OS-agy a named NOT OK profile: rc 0" "$rc" 0
+expect_ok "OS-agy its stderr diagnostic is shown" grep -q agy-why <<<"$out"
+fresh_as
+agy_run_with "--only antigravity_design" STUB_RC=3 >/dev/null; rc=$?
+expect_eq "OS-agy the named profile itself errors: rc 2" "$rc" 2
 
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
