@@ -94,7 +94,7 @@ out="$(clear_marker)"
 rc=$?
 echo "exit: $rc"
 [ "$rc" -eq 0 ] || fail "the green run exited $rc: $out"
-grep -qF "trivial-descendant of reviewed head $reviewed" "$ledger" || fail "the green run wrote no carry row" # read-sink-ok: the ledger this driver wrote in its own scratch directory
+grep -qF "trivial-descendant of reviewed head $reviewed" "$ledger" || fail "the green run wrote no carry row"
 [ ! -e "$r/.git/cr-pending/feat/x" ] || fail "the green run left the marker"
 echo "carry row written, marker cleared"
 echo "EVIDENCE-CLAIM holds"
