@@ -463,6 +463,7 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
   seam('before-begin');
   const t0 = performance.now();
   db.exec('BEGIN IMMEDIATE');
+  const t1 = performance.now();
   try {
     seam('after-begin');
     const state = readState(db);
@@ -473,7 +474,7 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
       const skipped = state.meta.enabled !== '1' ? 'disabled'
         : Number(state.meta.generation) !== fence.generation ? 'wrong-generation'
           : state.lease?.run !== fence.run ? 'fenced' : null;
-      if (skipped) { db.exec('ROLLBACK'); return { ids: [], txnMs: performance.now() - t0, skipped }; }
+      if (skipped) { db.exec('ROLLBACK'); const t = performance.now(); return { ids: [], txnMs: t - t0, lockMs: t1 - t0, bodyMs: t - t1, commitMs: 0, skipped }; }
     }
     const { tx, ids, life } = makeTx(db, reducers);
     let out;
@@ -483,10 +484,11 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
     if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
     if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
     seam('before-commit');
+    const t2 = performance.now();
     db.exec('COMMIT');
-    const txnMs = performance.now() - t0;
+    const t3 = performance.now();
     seam('after-commit');
-    return { ids, txnMs };
+    return { ids, txnMs: t3 - t0, lockMs: t1 - t0, bodyMs: t2 - t1, commitMs: t3 - t2 };
   } catch (e) {
     rollback(db);
     throw wrap(e);
