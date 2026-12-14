@@ -39,12 +39,12 @@ function parse(rawFile, head, evidenceOut) {
   writeFileSync(evidenceOut, `${evidence}\n`, { mode: 0o600 });
   const parsed = { cost_usd: cost, verdict: m[1], verdict_head: m[2] };
   if (m[1] === 'NO-GO') {
-    const lines = evidence.split(/\r?\n/);
+    const lines = evidence.split(/\r?\n/).map((line) => line.trimEnd());
     const causes = lines.filter((line) => line.trimStart().startsWith('cause:'));
     const classes = lines.filter((line) => line.trimStart().startsWith('class:'));
     if (causes.length === 1 && causes[0] === 'cause: thin-question' &&
-        classes.length === 1 && classes[0].trimEnd() === 'class: other' &&
-        !lines.some((line) => /^\s*(?:[-*+]\s+)?finding:/.test(line))) parsed.cause = 'thin-question';
+        classes.length === 1 && classes[0] === 'class: other' &&
+        !lines.some((line) => /^[^a-z]*finding\s*:/i.test(line))) parsed.cause = 'thin-question';
   }
   return out('VERDICT', 'verdict parsed', parsed);
 }

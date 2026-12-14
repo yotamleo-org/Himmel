@@ -597,9 +597,11 @@ test('only an unambiguous missing-material NO-GO gets a thin-question cause', ()
   for (const [verdict, body, expected] of [
     ['NO-GO', thin, 'thin-question'],
     ['NO-GO', thin.replace('other', 'other  '), 'thin-question'],
+    ['NO-GO', thin + '  \nNo diff supplied.', 'thin-question'],
     ['GO', thin],
     ['NO-GO', thin + '\nfinding: scripts/x.sh:3'],
     ['NO-GO', thin + '\n- finding: scripts/x.sh:3'],
+    ['NO-GO', thin + '\n1. finding: scripts/x.sh:3'],
     ['NO-GO', thin + '\ncause: thin-question'],
     ['NO-GO', thin + '\ncause: defect'],
     ['NO-GO', thin.replace('other', 'option-parsing')],
