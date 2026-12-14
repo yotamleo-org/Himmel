@@ -367,15 +367,76 @@ function runInstall(plan, { dryRun } = {}) {
   return { ran, failed };
 }
 
+function unwireRunnable(unwire, scope) {
+  if (!unwire) return false;
+  if (unwire.type === 'wire') return true;
+  if (unwire.type !== 'script' && unwire.type !== 'settings-strip') return false;
+  return scope === undefined || scope === 'user';
+}
+
+function userPath(p, env) {
+  const home = (env && env.HOME) || os.homedir();
+  const configDir = env && env.CLAUDE_CONFIG_DIR;
+  if (p === '~/.claude.json') return path.join(configDir || home, '.claude.json');
+  if (p === '~/.claude/settings.json') return path.join(configDir || path.join(home, '.claude'), 'settings.json');
+  throw new Error(`unknown settings file in an unwire descriptor: ${p}`);
+}
+
+function pointerSegments(pointer) {
+  return pointer.split('/').slice(1).map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+}
+
+const STRIP_JS = [
+  "const fs = require('fs');",
+  'const [file, keys] = process.argv.slice(1);',
+  'const st = fs.lstatSync(file, { throwIfNoEntry: false });',
+  'if (!st) process.exit(0);',
+  "if (st.isSymbolicLink()) { console.error(file + ' is a symlink -- refusing to modify'); process.exit(1); }",
+  "const text = fs.readFileSync(file, 'utf8');",
+  "if (text.trim() === '') process.exit(0);",
+  'const doc = JSON.parse(text);',
+  'let changed = false;',
+  'for (const segs of JSON.parse(keys)) {',
+  '  const chain = [doc];',
+  '  for (const s of segs.slice(0, -1)) chain.push((chain[chain.length - 1] || {})[s]);',
+  '  const parent = chain[chain.length - 1];',
+  '  const leaf = segs[segs.length - 1];',
+  "  if (!parent || typeof parent !== 'object' || !Object.prototype.hasOwnProperty.call(parent, leaf)) continue;",
+  '  delete parent[leaf];',
+  '  changed = true;',
+  '  for (let i = chain.length - 1; i > 0 && Object.keys(chain[i]).length === 0; i--) delete chain[i - 1][segs[i - 1]];',
+  '}',
+  'if (changed) {',
+  "  const tmp = file + '.unwire.' + process.pid;",
+  "  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + String.fromCharCode(10), { mode: st.mode });",
+  '  fs.chmodSync(tmp, st.mode);',
+  '  fs.renameSync(tmp, file);',
+  "  console.log('  stripped himmel keys -> ' + file);",
+  '}',
+].join('\n');
+
+const SCRIPT_CHAIN_SH = 'd="$1"; u="$2"; shift 2; for c in "$@"; do set -- $c; s="$1"; shift; '
+  + 'a=(); for x in "$@"; do [ "$x" = "{userSettings}" ] && x="$u"; a+=("$x"); done; '
+  + 'bash "$d/$s" "${a[@]}" || { echo "himmelctl: unwire command failed: $c" >&2; exit 1; }; done';
+
 function unwireCommand(item, ctx) {
   const unwire = item.unwire;
-  if (!unwire || unwire.type !== 'wire') return { unrunnable: 'no runnable unwire descriptor' };
-  const scriptsDir = path.join(ctx.repoRoot, 'scripts');
+  if (!unwireRunnable(unwire)) return { unrunnable: 'no runnable unwire descriptor' };
+  if (!unwireRunnable(unwire, ctx.scope)) return { unrunnable: `unwire type '${unwire.type}' applies to the user scope only` };
+  const lib = path.join(ctx.repoRoot, 'scripts', 'lib');
+  if (unwire.type === 'settings-strip') {
+    const keys = JSON.stringify(unwire.keys.map(pointerSegments));
+    return { cmd: process.execPath, args: ['-e', STRIP_JS, userPath(unwire.file, ctx.env), keys] };
+  }
+  if (unwire.type === 'script') {
+    return { cmd: 'bash', args: ['-c', SCRIPT_CHAIN_SH, 'himmel-unwire', lib, userPath('~/.claude/settings.json', ctx.env), ...unwire.cmds] };
+  }
   const settings = wireSettingsPath(unwire.target, ctx);
   if (unwire.target === 'statusline') {
-    return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'unwire-statusline.sh'), settings] };
+    return { cmd: 'bash', args: [path.join(lib, 'unwire-statusline.sh'), '--with-hud-gate', settings] };
   }
-  return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'unwire-pretooluse-hooks.sh'), settings] };
+  const hooks = path.join(lib, 'unwire-pretooluse-hooks.sh');
+  return { cmd: 'bash', args: ['-c', 'bash "$1" "$2" && bash "$1" --sessionend "$2"', 'himmel-unwire', hooks, settings] };
 }
 
 function listBash() {
@@ -440,12 +501,14 @@ function listLocations(spec) {
 function listWired(spec) {
   const manifest = JSON.parse(fs.readFileSync(path.join(spec.repoRoot, 'scripts', 'install', 'manifest.json'), 'utf8'));
   const byId = new Map(manifest.items.map((it) => [it.id, it]));
-  const ids = spec.itemIds || manifest.items.filter((it) => it.unwire && it.unwire.type === 'wire').map((it) => it.id);
+  const ids = spec.itemIds || manifest.items.filter((it) => it.unwire).map((it) => it.id);
   const items = ids.map((id) => byId.get(id)).filter(Boolean);
   const wireItem = (target) => items.find((it) => it.unwire && it.unwire.type === 'wire' && it.unwire.target === target);
   const hooksItem = wireItem('pretooluse-hooks');
   const slItem = wireItem('statusline');
   const mcpItem = items.find((it) => it.probe && it.probe.type === 'mcp-registered');
+  const stripItems = items.filter((it) => it.unwire && it.unwire.type === 'settings-strip');
+  const stationItem = items.find((it) => it.id === 'station-env-keys');
   const keys = JSON.parse(scriptOut(spec.repoRoot, 'seed-worktree-local.sh', ['--print-keys']));
   const stationEnv = scriptOut(spec.repoRoot, 'station-env.sh', ['keys']).trim().split(/\s+/).filter(Boolean);
   const hookRe = Object.fromEntries(Object.entries(keys.hooks).map(([ev, re]) => [ev, new RegExp(re)]));
@@ -482,6 +545,32 @@ function listWired(spec) {
           if (Object.prototype.hasOwnProperty.call(j.env, k)) add('station-env', 'env', k, f.where, true);
         }
       }
+      if (!spec.userFile) continue;
+      const env = j.env && typeof j.env === 'object' ? j.env : {};
+      if (stationItem) {
+        for (const k of stationEnv) {
+          if (Object.prototype.hasOwnProperty.call(env, k)) add(stationItem.id, 'env', k, f.where, true);
+        }
+      }
+      if (slItem && Object.prototype.hasOwnProperty.call(env, 'CLAUDE_HUD_ALLOW_EXTRA_CMD')) {
+        add(slItem.id, 'env', 'CLAUDE_HUD_ALLOW_EXTRA_CMD', f.where, true);
+      }
+      for (const item of stripItems) {
+        for (const segs of item.unwire.keys.map(pointerSegments)) {
+          const parent = segs.slice(0, -1).reduce((o, s) => (o && typeof o === 'object' ? o[s] : undefined), j);
+          const leaf = segs[segs.length - 1];
+          if (parent && typeof parent === 'object' && Object.prototype.hasOwnProperty.call(parent, leaf)) {
+            add(item.id, segs[0] === 'enabledPlugins' ? 'plugin' : 'marketplace', leaf, f.where, true);
+          }
+        }
+      }
+    }
+  }
+  if (spec.userFile && mcpItem) {
+    const file = userPath('~/.claude.json', process.env);
+    const j = parseJsonObject(readFileText(file));
+    if (j && j.mcpServers && Object.prototype.hasOwnProperty.call(j.mcpServers, mcpItem.probe.server)) {
+      add(mcpItem.id, 'mcp', mcpItem.probe.server, file, true);
     }
   }
   return rows;
@@ -493,6 +582,6 @@ function runUnwire(spec, opts) {
 }
 
 module.exports = {
-  planInstall, runInstall, unwireCommand, runUnwire, settingsPath, RUNNABLE_INSTALL_TYPES, INSTALL_TARGETS, reverseDependencyOrder,
+  planInstall, runInstall, unwireCommand, unwireRunnable, runUnwire, settingsPath, RUNNABLE_INSTALL_TYPES, INSTALL_TARGETS, reverseDependencyOrder,
   resolveSudoPassword,
 };

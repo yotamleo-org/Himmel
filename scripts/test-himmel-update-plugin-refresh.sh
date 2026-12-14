@@ -17,6 +17,9 @@ fi
 
 TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
+mkdir -p "$HIMMELCTL_CACHE_DIR"
+echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
 
 pass=0
 fail=0
@@ -66,6 +69,8 @@ make_mock_clone() {
     mkdir -p "$clone/scripts/guardrails" "$clone/scripts/lib"
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
+    mkdir -p "$clone/scripts/himmelctl/lib"
+    cp "$src_scripts/himmelctl/lib/state.js" "$src_scripts/himmelctl/lib/helpers.js" "$clone/scripts/himmelctl/lib/"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
     cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
@@ -599,6 +604,20 @@ log_inst_content="$(cat "$log_inst")"
 assert_contains "installs the enabled @himmel plugin that is not installed" "plugin install i-have-adhd@himmel" "$log_inst_content"
 assert_not_contains "never installs a plugin the user left disabled" "plugin install off-by-choice@himmel" "$log_inst_content"
 assert_not_contains "never installs a non-@himmel plugin" "plugin install ghost@nowhere" "$log_inst_content"
+
+mkdir -p "$TMP/no-snapshot-bin"
+cat > "$TMP/no-snapshot-bin/mktemp" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *.before.*) exit 1 ;; esac
+exec "$(command -v mktemp)" "\$@"
+EOF
+chmod +x "$TMP/no-snapshot-bin/mktemp"
+: > "$log_inst"
+out_inst=$(PATH="$TMP/no-snapshot-bin:$PATH" USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
+assert_contains "a failed settings snapshot is said" "could not snapshot" "$out_inst"
+assert_not_contains "a failed settings snapshot installs nothing" "plugin install i-have-adhd@himmel" "$(cat "$log_inst")"
 
 echo "Test: an empty installed_plugins.json is unreadable state, not 'nothing installed'"
 : > "$fake_home_inst/.claude/plugins/installed_plugins.json"

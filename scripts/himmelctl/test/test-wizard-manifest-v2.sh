@@ -408,4 +408,17 @@ set -e
 grepq "$errY3" -F "'repo', when present, must be a non-empty string" || fail "case y: error should name the repo requirement (got: $errY3)"
 echo "ok: case y (part 3) — an empty repo exits 1"
 
+for shape in "type: 'script', cmds: []" \
+  "type: 'settings-strip', file: '/etc/x', keys: ['/a']" \
+  "type: 'settings-strip', file: '~/.claude.json', keys: ['a']"; do
+  caseZ="$work/case-z.json"
+  mutate_base "$caseZ" "m.items[0].unwire = { $shape };"
+  set +e
+  errZ=$(run_lint "$caseZ" 2>&1); rcZ=$?
+  set -e
+  [ "$rcZ" -eq 1 ] || fail "case z: unwire { $shape } should exit 1 (got rc=$rcZ): $errZ"
+  grepq "$errZ" -F "requires '" || fail "case z: error should name the required field (got: $errZ)"
+done
+echo "ok: case z — malformed script and settings-strip unwire shapes exit 1"
+
 echo "PASS"

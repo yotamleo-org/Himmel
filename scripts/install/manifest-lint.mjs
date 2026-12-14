@@ -201,7 +201,7 @@ const PROBE_TYPES = ['file-exists', 'git-hooks', 'settings-key', 'settings-hooks
 const ITEM_KEYS = ['id', 'kind', 'scopes', 'profiles', 'deps', 'probe'];
 const OPTIONAL_ITEM_KEYS = ['install', 'unwire', 'removable', 'offboard', 'contributorScopes', 'provenance', 'noNetwork', 'healthScope', 'repo'];
 const INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'config', 'observability'];
-const UNWIRE_TYPES = ['wire'];
+const UNWIRE_TYPES = ['wire', 'script', 'settings-strip'];
 const SCOPES_ENUM = ['project', 'user'];
 const PROFILES_ENUM = ['core', 'luna', 'all'];
 const REMOVABLE_VALUES = ['per-item', 'full-offboard-only'];
@@ -620,6 +620,21 @@ function checkUnwireShape(unwire, label, errors) {
         errors.push(`${label}: unwire type 'wire' target '${unwire.target}' not in [${installEngine.INSTALL_TARGETS.wire.join(', ')}]`);
       }
       reportExtra(['target']);
+      break;
+    case 'script':
+      if (!Array.isArray(unwire.cmds) || unwire.cmds.length === 0 || !unwire.cmds.every((c) => typeof c === 'string' && c !== '')) {
+        errors.push(`${label}: unwire type 'script' requires 'cmds' (non-empty array of strings)`);
+      }
+      reportExtra(['cmds']);
+      break;
+    case 'settings-strip':
+      if (!['~/.claude/settings.json', '~/.claude.json'].includes(unwire.file)) {
+        errors.push(`${label}: unwire type 'settings-strip' requires 'file' (~/.claude/settings.json or ~/.claude.json)`);
+      }
+      if (!Array.isArray(unwire.keys) || unwire.keys.length === 0 || !unwire.keys.every((k) => typeof k === 'string' && k.startsWith('/'))) {
+        errors.push(`${label}: unwire type 'settings-strip' requires 'keys' (non-empty array of JSON pointers)`);
+      }
+      reportExtra(['file', 'keys']);
       break;
   }
 }

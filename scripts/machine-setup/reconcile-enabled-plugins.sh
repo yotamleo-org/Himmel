@@ -107,6 +107,34 @@ if [[ "$TMPL_EP" == "{}" ]]; then
   exit 1
 fi
 
+USER_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+if [[ "$SCOPE" == user ]] && { [[ "$SETTINGS" == "$USER_FILE" ]] || [[ "$SETTINGS" -ef "$USER_FILE" ]]; }; then
+  STATE_JS="$REPO_ROOT/scripts/himmelctl/lib/state.js"
+  if command -v node >/dev/null 2>&1 && [[ -f "$STATE_JS" ]]; then
+    while IFS= read -r dir; do
+      [[ -n "$dir" ]] || continue
+      files=()
+      for f in "$dir/.claude/settings.json" "$dir/.claude/settings.local.json"; do
+        [[ -f "$f" ]] && files+=("$f")
+      done
+      drift=""
+      if [[ ${#files[@]} -gt 0 ]]; then
+        drift=$(jq -rs --argjson t "$TMPL_EP" 'map(.enabledPlugins // {}) | add // {} | to_entries[] | select(.value == true and $t[.key] != true) | .key' "${files[@]}" | tr -d '\r') \
+          || { echo "reconcile-enabled-plugins: cannot read the settings of $dir" >&2; continue; }
+      fi
+      if [[ -n "$drift" ]]; then
+        echo "==> $dir: enabled beyond the lean floor: $(printf '%s' "$drift" | tr '\n' ' ')"
+      else
+        echo "==> $dir: no drift."
+      fi
+    done <<< "$(node "$STATE_JS" list-targets --json | jq -r '.[].path' | tr -d '\r')"
+  fi
+  if ! { command -v node >/dev/null 2>&1 && node "$STATE_JS" user-records claude-plugins-pluginSet; }; then
+    echo "reconcile-enabled-plugins: claude-plugins-pluginSet is not recorded at user scope — $SETTINGS is not written."
+    exit 0
+  fi
+fi
+
 if [[ ! -f "$SETTINGS" ]]; then
   echo "reconcile-enabled-plugins: settings file not found ($SETTINGS) — nothing to reconcile."
   exit 0
