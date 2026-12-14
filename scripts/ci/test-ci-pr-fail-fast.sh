@@ -54,11 +54,20 @@ for required in '    name: bun-suites (ubuntu-latest)' '    needs: bun-suites' \
   else bad "bun aggregate missing $required"; fi
 done
 
-if grep -Eq '^  fail-fast-|gh run cancel' "$CI_YML"; then
-  bad "a job can cancel independent checks on the same head"
-else
-  ok "no run cancellation jobs"
-fi
+no_cancel_jobs() {
+  local rc
+  grep -Eq '^  fail-fast-|gh run cancel' "$1"
+  rc=$?
+  case "$rc" in
+    0) bad "a job can cancel independent checks on the same head" ;;
+    1) ok "no run cancellation jobs" ;;
+    *) bad "could not search $1 for cancellation jobs (grep rc=$rc)" ;;
+  esac
+}
+no_cancel_jobs "$CI_YML"
+out="$(no_cancel_jobs "$ROOT/scripts" 2>&1)"
+if grep -qF 'FAIL - could not search' <<< "$out"; then ok "a grep error is not a clean cancellation check"
+else bad "a grep error was reported as: $out"; fi
 if python3 -I - "$CI_YML" <<'PYAML'
 import sys
 try:

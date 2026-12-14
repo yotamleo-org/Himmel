@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 # Promise: the pre-commit gate rejects stale staged docs even with an unstaged repair, and skips unrelated generators.
 # selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh check-dev-graph.sh
+# selector: tree-scan
 set -Euo pipefail
 trap 'exit 1' ERR
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 hook="$root/scripts/hooks/check-tooling-catalog-drift.sh"
+if [ -z "${DRIFT_HOSTILE:-}" ]; then
+    DRIFT_HOSTILE=1 GIT_CONFIG_PARAMETERS="'commit.gpgsign=true' 'gpg.program=false' 'core.autocrlf=true'" bash "$0" || exit 1
+    echo 'ok - the suite passes under mandatory signing and CRLF conversion'
+fi
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_TEMPLATE_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 # shellcheck source=../lib/prim.sh
 . "$root/scripts/lib/prim.sh"
 tmp=$(tmpdir)
 trap 'rm -rf "$tmp"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-git -C "$root" archive HEAD -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
+git -C "$root" ls-files -z -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
     scripts/lanes/routing-table.json scripts/t3/antigravity-profiles.json docs/setup/profiles \
     docs/commands-catalog.md .claude/commands scripts/lib/gen-commands-catalog.mjs \
-    docs/profiles-catalog.md .claude/agents 'marketplace/plugins/*/agents/*.md' | tar -xf - -C "$tmp"
+    docs/profiles-catalog.md .claude/agents 'marketplace/plugins/*/agents/*.md' \
+    'docs/assets/*.svg' | tar -C "$root" --null -T - -cf - | tar -xf - -C "$tmp"
 cd "$tmp" || exit 1
 git init -q
 git add -A
@@ -93,3 +101,17 @@ bash "$hook"
 git -c user.email=test@example.com -c user.name=test commit -qm directory
 git rm -q scripts/example/nested/last
 reject 'bash scripts/docs/gen-tooling-catalog.sh'
+git reset -q
+
+printf '\n' >> scripts/docs/render-readme-charts.py
+git add scripts/docs/render-readme-charts.py
+git config core.autocrlf true
+bash "$hook"
+echo 'ok - core.autocrlf=true does not false-reject a staged LF chart'
+git config --unset core.autocrlf
+echo '*.svg text eol=crlf' > .git/info/attributes
+bash "$hook"
+echo 'ok - a CRLF checkout attribute does not false-reject a staged LF chart'
+echo stale >> docs/assets/safety-layers.svg
+git add docs/assets/safety-layers.svg
+reject 'python3 scripts/docs/render-readme-charts.py'
