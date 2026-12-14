@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # evidence: internal Himmel PRs get no App trigger, and a local adapter parses CLI findings but refuses a private corpus
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:231
-# not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a real App comment on a GitHub PR
+# mutate: scripts/cr/coderabbit-local.mjs:241
 set -u
+# not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a real App comment on a GitHub PR
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -29,6 +29,10 @@ cat > "$w/bin/coderabbit" <<'STUB'
 echo "$1" >> "$CALLS"
 if [ "$1" = usage ]; then
     echo '{"type":"status","phase":"usage","includedReviews":{"state":"available","remaining":5}}'
+    exit 0
+fi
+if [ -f "$HOME/clean" ]; then
+    echo '{"type":"complete","status":"review_completed","findings":0,"gate":{"status":"passed"}}'
     exit 0
 fi
 echo '{"type":"finding","severity":"major","fileName":"a.txt","title":"t","codegenInstructions":"fix it"}'
@@ -72,4 +76,11 @@ out=$(cd "$w/own" && node "$w/own/$adapter" --base main) || rc=$?
 echo "himmel-code: exit $rc: $out"
 [ "$rc" = 2 ] && [[ $out == *'"outcome":"completed"'* ]] && [[ $out == *'"severity":"major","fileName":"a.txt"'* ]] \
     || fail "the mocked finding was not parsed"
+
+: > "$HOME/clean"
+git -C "$w/own" commit -qm clean --allow-empty || fail "fixture commit"
+rc=0
+out=$(cd "$w/own" && node "$w/own/$adapter" --base main) || rc=$?
+echo "clean diff: exit $rc: $out"
+[ "$rc" = 0 ] && [[ $out == *'"outcome":"completed"'* ]] && [[ $out == *'"findings":[]'* ]] || fail "a clean diff did not pass"
 echo "EVIDENCE-CLAIM holds"

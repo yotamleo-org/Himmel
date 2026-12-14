@@ -4132,6 +4132,11 @@ the opens"; that was the second drift, so the rule became a gate.
    limit: nothing counts, rations or sequences reviews, and `check-ci.sh`
    requests none of its own (the `--escalate` full-review path is retired).
 
+**Self-check before push.** Commit, then run from your worktree root:
+`node scripts/cr/coderabbit-local.mjs --base origin/main`. stderr says `PASS`, `FAIL` (with each critical or major finding) or
+`NOT REVIEWED (<reason>)`; stdout carries the findings as JSON. Exit 0 pass,
+2 fail, 3 or 4 not reviewed.
+
 ### Codex adversarial pass — re-armed on high-risk diffs only, once per branch
 
 **The one-suite-run invariant.** The after-report's `== Summary ==` PR comment

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { classifyCheckout, isHimmelOrigin, normalizeReview, run } from './coderabbit-local.mjs';
+import { allHimmelOrigins, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -191,12 +191,82 @@ git rev-parse HEAD > '${seen}'
 cat '${f.top}/review'
 `);
   assert.equal(run(f.opts).outcome, 'completed');
+  assert.notEqual(sh(f.repo, 'rev-parse', 'HEAD'), approved);
   assert.equal(readFileSync(seen, 'utf8').trim(), approved);
   assert.equal(sh(f.repo, 'worktree', 'list').split('\n').length, 1);
   assert.equal(sh(f.repo, 'branch', '--list', 'coderabbit-local/*'), '');
 });
 
+test('a branch left behind by an earlier run is neither reset nor deleted', () => {
+  const f = fixture();
+  const stale = `coderabbit-local/${process.pid}`;
+  sh(f.repo, 'branch', stale, 'main');
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(sh(f.repo, 'rev-parse', stale), sh(f.repo, 'rev-parse', 'main'));
+});
+
+test('a committed .salus directory is refused', () => {
+  const f = fixture();
+  mkdirSync(join(f.repo, '.salus'));
+  writeFileSync(join(f.repo, '.salus', 'note.txt'), 'x\n');
+  sh(f.repo, 'add', '-f', '.');
+  sh(f.repo, 'commit', '-qm', 'marked');
+  assert.equal(run(f.opts).reason, 'egress-refused');
+  assert.equal(f.calls().length, 0);
+});
+
+test('an unauthenticated CLI is unavailable for auth on usage and on review', () => {
+  const required = (phase) => JSON.stringify({ type: 'action_required', phase, action: 'authenticate' });
+  const f = fixture();
+  writeFileSync(f.opts.cli, `#!/usr/bin/env bash\necho '${required('usage')}'\nexit 1\n`);
+  assert.deepEqual([run(f.opts).outcome, run(f.opts).reason], ['unavailable', 'auth']);
+  const out = normalizeReview({ stdout: JSON.stringify({ type: 'action_required', phase: 'auth', action: 'open_fallback_url' }), status: null });
+  assert.deepEqual([out.outcome, out.reason], ['unavailable', 'auth']);
+});
+
+test('a missing CLI is unavailable', () => {
+  const f = fixture();
+  assert.equal(run({ ...f.opts, cli: join(f.top, 'absent') }).reason, 'cli-missing');
+});
+
+test('the summary line says PASS, FAIL or NOT REVIEWED and names blocking findings', () => {
+  const clean = fixture();
+  assert.match(summary(run(clean.opts)), /^coderabbit-local: PASS/);
+  const dirty = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
+  assert.match(summary(run(dirty.opts)), /^coderabbit-local: FAIL.*\n {2}major a\.txt:1 t$/);
+  const empty = fixture({ usage: USAGE(0) });
+  assert.match(summary(run(empty.opts)), /^coderabbit-local: NOT REVIEWED \(quota-exhausted\)/);
+});
+
+const REAL_CLI = spawnSync('coderabbit', ['--version'], { encoding: 'utf8', timeout: 30000 });
+const noCli = { skip: REAL_CLI.error ? 'coderabbit is not on PATH' : false };
+
+test('the installed CLI accepts the flags the adapter passes', noCli, () => {
+  assert.match(REAL_CLI.stdout, /\d+\.\d+\.\d+/);
+  const help = spawnSync('coderabbit', ['review', '--help'], { encoding: 'utf8', timeout: 30000 }).stdout;
+  for (const flag of ['--committed', '--base-commit', '--deep', '--agent', '--gate', 'major']) assert.match(help, new RegExp(flag), flag);
+});
+
+test('the installed CLI without credentials is refused before any review', noCli, () => {
+  const f = fixture();
+  writeFileSync(f.opts.cli, `#!/usr/bin/env bash\n[ "$1" = usage ] || { echo "$1" > '${f.top}/reviewed'; exit 99; }\nexec coderabbit "$@"\n`);
+  const saved = { ...process.env };
+  for (const key of Object.keys(process.env)) if (/^(CODERABBIT|XDG)_/.test(key)) delete process.env[key];
+  process.env.HOME = f.top;
+  try {
+    const out = run(f.opts);
+    assert.deepEqual([out.outcome, out.reason], ['unavailable', 'auth']);
+    assert.equal(existsSync(join(f.top, 'reviewed')), false);
+  } finally {
+    Object.assign(process.env, saved);
+  }
+});
+
 test('only the Himmel origin counts as himmel', () => {
+  const own = 'https://github.com/yotamleo-org/Himmel'; // leak-allow: hostname  // env-literal-ok: the identity under test
+  assert.equal(allHimmelOrigins([own]), true);
+  assert.equal(allHimmelOrigins([own, 'https://github.com/acme/widget.git']), false); // leak-allow: hostname  // env-literal-ok: the identity under test
+  assert.equal(allHimmelOrigins([]), false);
   for (const url of ['https://github.com/yotamleo-org/Himmel', 'git@github.com:yotamleo-org/Himmel.git']) { // leak-allow: hostname  // env-literal-ok: the identity under test
     assert.equal(isHimmelOrigin(url), true, url);
   }

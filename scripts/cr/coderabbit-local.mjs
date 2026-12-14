@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local CodeRabbit CLI review of the committed merge_base..HEAD diff. Advisory and best effort, never
 // trust-judge evidence. Prints one JSON result; exit 0 completed, 2 completed with a major+ finding,
-// 3 incomplete, 4 unavailable, 64 usage. Run: node scripts/cr/coderabbit-local.mjs [--base <ref>]
+// 3 incomplete, 4 unavailable, 64 usage. Self-check after commit: node scripts/cr/coderabbit-local.mjs [--base <ref>]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -40,6 +40,10 @@ export function isHimmelOrigin(url) {
   return HIMMEL_ORIGIN_RE.test(String(url ?? '').trim());
 }
 
+export function allHimmelOrigins(urls) {
+  return urls.length > 0 && urls.every(isHimmelOrigin);
+}
+
 export function classifyCheckout(root) {
   const env = gitCleanEnv();
   delete env.GRAPHIFY_HIMMEL_ROOT;
@@ -52,7 +56,7 @@ export function classifyCheckout(root) {
   const own = gitCommonDir(HERE);
   if (own === null || own !== gitCommonDir(root)) return '';
   const urls = git(root, ['config', '--get-all', 'remote.origin.url'])?.trim().split('\n') ?? [];
-  return urls.length > 0 && urls.every(isHimmelOrigin) ? corpus : '';
+  return allHimmelOrigins(urls) ? corpus : '';
 }
 
 function salusBelow(root, files) {
@@ -99,6 +103,8 @@ function retryAfterMs(event, now) {
   return null;
 }
 
+const needsAuth = (events) => events.some((e) => (e.type === 'action_required' && (e.action === 'authenticate' || e.phase === 'auth')) || (e.type === 'error' && e.phase === 'auth'));
+
 export function normalizeReview({ stdout, status, now = Date.now() }) {
   const { events, malformed } = parseNdjson(stdout ?? '');
   const findings = events.filter((e) => e.type === 'finding').map((e) => ({
@@ -120,7 +126,7 @@ export function normalizeReview({ stdout, status, now = Date.now() }) {
     return result('unavailable', 'rate-limited', { ...extra, retryAfterMs: retryAfterMs(limited, now) ?? DEFAULT_RETRY_MS });
   }
   if (events.some((e) => e.status === 'awaiting_confirmation')) return result('unavailable', 'needs-paid-credits', extra);
-  if (errors.some((e) => e.phase === 'auth')) return result('unavailable', 'auth', extra);
+  if (needsAuth(events)) return result('unavailable', 'auth', extra);
   if (errors.length) return result('incomplete', 'error-event', extra);
   if (malformed) return result('incomplete', 'malformed-output', extra);
   if (!complete) return result('incomplete', 'no-complete-event', extra);
@@ -191,9 +197,11 @@ function takeLock(file) {
   }
 }
 
-function reviewSnapshot(cli, args, root, head, dir) {
-  const branch = `coderabbit-local/${process.pid}`;
-  const added = git(root, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '-B', branch, dir, head]);
+function reviewSnapshot(cli, args, root, head, stateDir) {
+  const tag = `${head.slice(0, 12)}-${process.pid}-${Date.now()}`;
+  const branch = `coderabbit-local/${tag}`;
+  const dir = join(stateDir, `snapshot-${tag}`);
+  const added = git(root, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '-b', branch, dir, head]);
   if (added === null) return null;
   try {
     return spawnSync(cli, args, { env: gitCleanEnv(), cwd: dir, encoding: 'utf8', timeout: REVIEW_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
@@ -206,8 +214,10 @@ function reviewSnapshot(cli, args, root, head, dir) {
 function quotaRefusal(cli, root) {
   const r = spawnSync(cli, ['usage', '--agent'], { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
   if (r.error?.code === 'ENOENT') return result('unavailable', 'cli-missing');
+  const { events } = parseNdjson(r.stdout ?? '');
+  if (needsAuth(events)) return result('unavailable', 'auth');
   if (r.status !== 0) return result('unavailable', 'quota-unknown');
-  const included = parseNdjson(r.stdout).events.find((e) => e.phase === 'usage')?.includedReviews;
+  const included = events.find((e) => e.phase === 'usage')?.includedReviews;
   if (!included || typeof included.remaining !== 'number') return result('unavailable', 'quota-unknown');
   if (included.state !== 'available' || included.remaining <= 0) return result('unavailable', 'quota-exhausted');
   return null;
@@ -220,7 +230,7 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
   const clean = () => git(root, ['status', '--porcelain', '--untracked-files=normal']) === '';
   if (!clean()) return result('unavailable', 'dirty-checkout');
   const head = git(root, ['rev-parse', 'HEAD'])?.trim();
-  const mergeBase = git(root, ['merge-base', base, 'HEAD'])?.trim();
+  const mergeBase = head && git(root, ['merge-base', base, head])?.trim();
   if (!head || !mergeBase) return result('unavailable', 'no-merge-base');
 
   const changed = git(root, ['diff', '--name-only', '--no-renames', '-z', mergeBase, head]);
@@ -254,7 +264,7 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
     const refused = quotaRefusal(cli, root);
     if (refused) return { ...refused, ...ids };
 
-    const r = reviewSnapshot(cli, args, root, head, join(stateDir, `snapshot-${process.pid}`));
+    const r = reviewSnapshot(cli, args, root, head, stateDir);
     if (!r) return result('unavailable', 'snapshot-failed', ids);
     const review = { ...normalizeReview({ stdout: r.stdout, status: r.status, now: now() }), ...ids };
     if (review.retryAfterMs) writeJson(cooldownFile, { until: now() + review.retryAfterMs });
@@ -263,6 +273,13 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
   } finally {
     unlinkSync(lock);
   }
+}
+
+export function summary(out) {
+  if (out.outcome !== 'completed') return `coderabbit-local: NOT REVIEWED (${out.reason})`;
+  const blocking = out.findings.filter((f) => BLOCKING.has(f.severity));
+  if (!blocking.length) return `coderabbit-local: PASS (${out.findings.length} non-blocking finding(s))`;
+  return [`coderabbit-local: FAIL (${blocking.length} critical/major finding(s))`, ...blocking.map((f) => `  ${f.severity} ${f.fileName}:${f.startLine ?? '?'} ${f.title ?? f.comment}`)].join('\n');
 }
 
 function main(argv) {
@@ -277,6 +294,7 @@ function main(argv) {
     out = result('unavailable', 'adapter-error', { detail: String(e?.message ?? e) });
   }
   process.stdout.write(`${JSON.stringify(out)}\n`);
+  process.stderr.write(`${summary(out)}\n`);
   process.exitCode = out.outcome === 'completed' && out.blocking ? 2 : EXIT[out.outcome];
 }
 
