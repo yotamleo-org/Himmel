@@ -254,6 +254,11 @@ describe("cgroup warden", () => {
     b.calls.length = 0;
     await run([{ threadId: "fx-operator", pids: [1801, 1802] }]);
     expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+    await run([one]);
+    writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
+    b.calls.length = 0;
+    await run([]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
   });
 
   test("a Codex app-server shared by two listed threads under the same pid stays uncapped", async () => {

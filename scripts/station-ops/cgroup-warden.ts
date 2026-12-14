@@ -232,7 +232,7 @@ export async function tick(o: Options): Promise<void> {
       protect(o, s.unit, s.dir, grants[s.home].low, undo ? s : null);
     } else if (info.cls === "worker" && !observe) {
       capWorker(o, s, info);
-    } else if ((info.shared || (info.cls === "unknown" && info.threadId && s.unit.startsWith("t3code-codex-"))) && capped.has(s.dir) && read(join(s.dir, "memory.max")) !== "max") {
+    } else if ((info.shared || (info.cls === "unknown" && s.unit.startsWith("t3code-codex-"))) && capped.has(s.dir) && read(join(s.dir, "memory.max")) !== "max") {
       uncapShared(o, s);
     }
   }

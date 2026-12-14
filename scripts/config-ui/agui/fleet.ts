@@ -528,7 +528,7 @@ async function cgroupScopes(deps: OwnedDeps): Promise<AgentScope[]> {
 }
 
 type Proc = { ppid: number; start: string; cmd: string[] };
-const LOADED_THREAD = /\/(?:thread-writer-locks\/|sessions\/.*\/rollout-[^/]*-)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(?:lock|jsonl)$/;
+const LOADED_THREAD = /\/thread-writer-locks\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/;
 async function loadedNatives(deps: OwnedDeps, pids: number[]): Promise<Set<string>> {
   const out = new Set<string>();
   for (const pid of pids) {

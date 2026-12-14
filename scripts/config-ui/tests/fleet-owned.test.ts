@@ -303,6 +303,13 @@ test("12722: a Codex app-server with two loaded threads is shared, also when the
   }
 });
 
+test("12722: a child reading another thread's rollout file does not make a Codex scope shared", async () => {
+  const h = linked({ scopes: { "t3code-codex-r.scope": [1000, 1001] }, codex: { 1000: [NATIVE(1)], 1001: [] }, natives: [[NATIVE(1), "thr-b"], [NATIVE(2), "thr-a"]] });
+  symlinkSync(`/u/codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-${NATIVE(2)}.jsonl`, join(h.proc, "1001", "fd", "3"));
+  const t = await threadsOf(h);
+  expect(t["thr-b"]).toEqual({ pids: [1000, 1001], shared: [] });
+});
+
 test("12722: a Codex scope with no loaded thread is not attributed by a child's working directory", async () => {
   const t = await threadsOf(linked({ scopes: { "t3code-codex-i.scope": [1000] } }));
   expect(t["thr-a"].pids).toEqual([]);
