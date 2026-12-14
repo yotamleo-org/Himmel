@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { acquireIngestLock, openTelemetryWriter, schemaVersion, supportsSchema } from './db.mjs';
 import {
   HEAD, MISSING, HOOK_TOOL, T3_ANCHOR_SQL, T3_CANARY_MS, T3_STATE_VERSION, T3_VERIFY_MS,
-  boundT3State, hasPendingRestore, matchesT3Watermark, openTelemetryReader, sourceSnapshot, sha, t3IngestInProgress, t3SourcePath, telemetryPath
+  boundT3State, hasPendingRestore, matchesT3Watermark, openTelemetryReader, readT3Work, sourceSnapshot, sha, t3IngestInProgress, t3SourcePath, telemetryPath
 } from './read.mjs';
 import { guardOf, toolName } from '../eval/worker-digest/t3-tool-health.mjs';
 
@@ -351,7 +351,7 @@ export function checkT3Gate(tele, source, paths, now, opened = sourceStamp(paths
     const state = boundT3State(tele, cursor, get);
     if (!state || now >= state.canary_due_at || now >= state.next_verify_due_at || state.pending_reconcile ||
         cacheCount(tele) !== state.open_cache_rows ||
-        t3IngestInProgress(tele, get) ||
+        readT3Work(tele, get) ||
         get(tele, 'SELECT 1 FROM t3_thread_verify WHERE pending_since IS NOT NULL LIMIT 1')) return null;
     return { cursor, state };
   };
@@ -383,6 +383,10 @@ function updateVerifiedThread(tele, id, data, now) {
     verified_at=coalesce(excluded.verified_at,verified_at),due_at=CASE WHEN excluded.verified_at IS NULL THEN due_at ELSE excluded.due_at END,
     pending_since=NULL,failures=0,last_failed_at=NULL,reason=NULL`,
   id, owner ?? null, captured.liveItemCount ?? captured.data.attr.item_count, verified ? +now : null, verified ? +now + T3_VERIFY_MS : 0);
+}
+
+function writeT3Work(tele, generation, snapshot) {
+  upsert(tele, 't3_baseline_work', 'source', { source: 't3', generation_id: generation, snapshot_json: JSON.stringify(snapshot) });
 }
 
 function commitBatch(tele, source, batch, context, finish) {
@@ -420,9 +424,8 @@ function commitBatch(tele, source, batch, context, finish) {
         failed = undefined;
         beforeCommit?.(batch.map(([id]) => id));
         transaction(source, 'BEGIN', () => checkContinuity(capturedAt));
-        if (finish) finish();
-        else upsert(tele, 't3_baseline_work', 'source',
-          { source: 't3', generation_id: generation, snapshot_json: JSON.stringify(capturedAt) });
+        if (finish) finish(capturedAt);
+        else writeT3Work(tele, generation, capturedAt);
       });
       context.floor = capturedAt;
       return;
@@ -466,7 +469,7 @@ export function ingestT3(env = process.env, {
     if (skipped) return skipped;
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const previous = get(tele, "SELECT * FROM t3_source_state WHERE source='t3'");
-    const working = get(tele, "SELECT * FROM t3_baseline_work WHERE source='t3'");
+    const working = readT3Work(tele, get);
     const bound = boundT3State(tele, cursor, get);
     ensureOpenCache(tele, previous?.open_cache_rows);
     const snapshot = () => {
@@ -476,17 +479,19 @@ export function ingestT3(env = process.env, {
     };
     const header = transaction(source, 'BEGIN', () => {
       const current = snapshot();
-      const resume = working && continuous(source, JSON.parse(working.snapshot_json), current);
+      const resume = working && continuous(source, working.snapshot, current);
+      const replay = Boolean(working && (!working.snapshot.committed_floor || !resume));
       const sameLineage = previous && cursor && previous.bound_ingested_at === cursor.ingested_at &&
         continuous(source, previous, current);
-      const generation = (resume ? working.generation_id : sameLineage ? previous.generation_id : null) ?? randomUUID();
-      const baseline = !bound || !sameLineage || Boolean(working);
+      const generation = (resume ? working.generation : sameLineage ? previous.generation_id : null) ?? randomUUID();
+      const baseline = !bound || !sameLineage || replay;
       const gap = !baseline && get(source, `SELECT count(*) AS n FROM ${E} WHERE sequence>? AND sequence<=?`,
         cursor.last_sequence, current.last_sequence).n !== current.last_sequence - cursor.last_sequence;
       const canary = baseline || gap || +now >= previous.canary_due_at;
-      return { current, generation, baseline, canary, ...collectCandidates(source, tele, cursor, current, baseline, canary) };
+      return { current, generation, baseline, replay, canary, ...collectCandidates(source, tele, cursor, current, baseline, canary) };
     });
-    const { current, generation, baseline, canary, candidates } = header;
+    const { current, generation, baseline, replay, canary, candidates } = header;
+    if (baseline) transaction(tele, 'BEGIN IMMEDIATE', () => writeT3Work(tele, generation, current));
     const passGaps = bound ? [...JSON.parse(bound.pass_gaps), Math.max(0, +now - Date.parse(cursor.ingested_at))].slice(-8) : [];
     const verification = baseline ? [] : verificationPicks(tele, +now, passGaps, candidates);
     const checkContinuity = floor => {
@@ -496,7 +501,7 @@ export function ingestT3(env = process.env, {
       }
       return latest;
     };
-    const finish = () => {
+    const finish = capturedAt => {
       const ingested = now.toISOString();
       const provenance = get(tele, "SELECT 1 FROM sqlite_schema WHERE name='telemetry_restore_provenance'")
         ? get(tele, 'SELECT max(restored_at) AS at FROM telemetry_restore_provenance').at : null;
@@ -515,7 +520,9 @@ export function ingestT3(env = process.env, {
       upsert(tele, 'ingest_cursors', 'source', { source: 't3', identity: sha(state), last_sequence,
         anchor: current.anchor_digest, watermark_updated_at: updated_at, swept_at: state.canary_at, ingested_at: ingested });
       upsert(tele, 't3_source_state', 'source', state);
-      if (!working || state.pending_reconcile === 0) run(tele, "DELETE FROM t3_baseline_work WHERE source='t3'");
+      if (replay && state.pending_reconcile > 0) return;
+      if (capturedAt.last_sequence > last_sequence) writeT3Work(tele, generation, { ...capturedAt, committed_floor: true });
+      else run(tele, "DELETE FROM t3_baseline_work WHERE source='t3'");
     };
     const context = { generation, now, checkContinuity, beforeCommit, opened, path: paths.source, floor: current };
     const deadline = performance.now() + 120_000;

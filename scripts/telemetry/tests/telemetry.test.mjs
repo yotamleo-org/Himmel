@@ -211,9 +211,9 @@ test('kernel lock contends across processes and fails closed without a helper', 
   const lockPath = join(env.HIMMEL_TELEMETRY_DB_DIR, 'ingest.lock');
   const child = `import { acquireIngestLock } from ${JSON.stringify(new URL('../db.mjs', import.meta.url).href)};
     try { acquireIngestLock().release(); } catch (e) { console.error(e.message); process.exitCode = 1; }`;
-  for (const helper of LOCK_HELPERS) {
-    const binary = findBin([helper]);
-    if (!binary) continue;
+  const installed = LOCK_HELPERS.map(helper => [helper, findBin([helper])]).filter(([, binary]) => binary);
+  if (!installed.length) t.diagnostic('No lock helper is installed. Only the no-helper refusal was exercised.');
+  for (const [helper, binary] of installed) {
     const bin = join(root, helper);
     mkdirSync(bin);
     symlinkSync(binary, join(bin, helper));

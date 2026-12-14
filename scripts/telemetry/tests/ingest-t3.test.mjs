@@ -162,7 +162,8 @@ test('post-header appends remain beyond the committed watermark; a reset or repl
     w.append('t20');
   } });
   assert.equal(first.last_sequence, seq);
-  assert.equal(w.ingest().last_sequence, seq + 1);
+  assert.equal(w.ingest({ now: new Date(+now + minute) }).last_sequence, seq + 1);
+  assert.equal(w.query('SELECT canary_at FROM t3_source_state'), now.toISOString());
   assert.equal(w.query("SELECT status FROM t3_turn_item_facts WHERE turn_item_id='t20:1'"), 'failed');
   const original = w.query("SELECT digest FROM t3_turn_item_facts WHERE turn_item_id='t1:1'");
   w.db.exec(`UPDATE ${t3}turn_items SET status='failed' WHERE turn_item_id='t1:1'`);
@@ -236,6 +237,39 @@ test('a rewind below a later capture rolls back that batch even when the header 
   assert.equal(w.query('SELECT count(*) FROM ingest_cursors'), 0);
   assert.equal(w.ingest().last_sequence, sequence);
   assert.equal(w.query("SELECT count(*) FROM t3_turn_item_facts WHERE status!='completed'"), 0);
+});
+
+test('a rewind after publication cannot reuse a header below the committed capture', t => {
+  const w = world(t);
+  const fresh = new Date();
+  w.seed(20, 1);
+  w.ingest({ now: fresh });
+  const sequence = w.append('t1');
+  let batches = 0;
+  assert.equal(w.ingest({ now: fresh, beforeCommit() {
+    if (++batches !== 1) return;
+    w.db.exec(`UPDATE ${t3}turn_items SET status='failed'`);
+    w.append('t20');
+  } }).last_sequence, sequence);
+  assert.ok(w.query("SELECT count(*) FROM t3_turn_item_facts WHERE status='failed'") > 0);
+  w.db.exec(`UPDATE ${t3}turn_items SET status='completed'; UPDATE ${t3}metadata SET last_sequence=${sequence}`);
+  assert.equal(readFreshToolRows(w.env), null);
+  assert.equal(w.ingest({ now: fresh }).skipped, false);
+  assert.equal(w.query("SELECT count(*) FROM t3_turn_item_facts WHERE status='failed'"), 0);
+  assert.equal(readFreshToolRows(w.env).length, 20);
+});
+
+test('coverage withholds the previous lineage as soon as a replacement baseline starts', t => {
+  const w = world(t);
+  w.seed(20, 1);
+  w.ingest();
+  w.append('t1');
+  w.ingest();
+  w.db.exec(`UPDATE ${t3}metadata SET last_sequence=1`);
+  assert.throws(() => w.ingest({ beforeCommit() { throw new Error('test interruption'); } }), /test interruption/);
+  assert.equal(w.query('SELECT last_sequence FROM ingest_cursors'), 2);
+  assert.equal(readT3ToolTelemetry(w.env, undefined, { now: +now }).state, 'incomplete');
+  assert.equal(w.ingest().last_sequence, 1);
 });
 
 test('a metadata clock change invalidates an otherwise unchanged watermark', t => {
