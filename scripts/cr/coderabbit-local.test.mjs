@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { classifyCheckout, normalizeReview, run } from './coderabbit-local.mjs';
+import { gitCleanEnv } from '../lanes/git-clean.mjs';
+import { classifyCheckout, isHimmelOrigin, normalizeReview, run } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -17,7 +18,7 @@ const FINDING = JSON.stringify({ type: 'finding', severity: 'major', fileName: '
 const COMPLETE = (extra = {}) => JSON.stringify({ type: 'complete', status: 'review_completed', findings: 0, ...extra });
 
 function sh(dir, ...args) {
-  const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', env: gitCleanEnv() });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
@@ -76,6 +77,7 @@ test('partial completion, stale checkpoint and malformed output are never comple
     [[FINDING], 0, 'no-complete-event'],
     [[COMPLETE()], 1, 'exit-1'],
     [[COMPLETE({ findings: 2 })], 0, 'findings-missing'],
+    [[COMPLETE({ findings: 'many' })], 0, 'findings-missing'],
     [[COMPLETE()], 2, 'gate-without-finding'],
     [[JSON.stringify({ type: 'error', message: 'boom' }), COMPLETE()], 0, 'error-event'],
   ];
@@ -159,4 +161,36 @@ test('a changed file under a nested salus marker is refused', () => {
 test('a request for paid credits is unavailable', () => {
   const out = normalizeReview({ stdout: JSON.stringify({ type: 'action_required', status: 'awaiting_confirmation' }), status: 1 });
   assert.deepEqual([out.outcome, out.reason], ['unavailable', 'needs-paid-credits']);
+});
+
+test('a salus subtree deleted on the branch is still refused', () => {
+  const f = fixture();
+  sh(f.repo, 'checkout', '-q', 'main');
+  mkdirSync(join(f.repo, 'sub'));
+  writeFileSync(join(f.repo, 'sub', '.salus'), '');
+  writeFileSync(join(f.repo, 'sub', 'b.txt'), 'private\n');
+  sh(f.repo, 'add', '.');
+  sh(f.repo, 'commit', '-qm', 'marked');
+  sh(f.repo, 'checkout', '-qb', 'drop');
+  sh(f.repo, 'rm', '-qr', 'sub');
+  sh(f.repo, 'commit', '-qm', 'drop');
+  assert.equal(run(f.opts).reason, 'egress-refused');
+  assert.equal(f.calls().length, 0);
+});
+
+test('a checkout that moves during the quota probe sends no review', () => {
+  const f = fixture();
+  writeFileSync(f.opts.cli, `#!/usr/bin/env bash\necho "$1" >> '${join(f.top, 'calls.log')}'\nif [ "$1" = usage ]; then echo moved > a.txt; cat '${f.top}/usage'; exit 0; fi\n`);
+  const out = run(f.opts);
+  assert.deepEqual([out.outcome, out.reason], ['unavailable', 'checkout-moved']);
+  assert.equal(f.reviews().length, 0);
+});
+
+test('only the Himmel origin counts as himmel', () => {
+  for (const url of ['https://github.com/yotamleo-org/Himmel', 'git@github.com:yotamleo-org/Himmel.git']) { // leak-allow: hostname  // env-literal-ok: the identity under test
+    assert.equal(isHimmelOrigin(url), true, url);
+  }
+  for (const url of ['https://github.com/acme/widget.git', 'https://example.com/github.com/yotamleo-org/Himmel', '', null]) { // leak-allow: hostname  // env-literal-ok: the identity under test
+    assert.equal(isHimmelOrigin(url), false, String(url));
+  }
 });

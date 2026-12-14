@@ -4,9 +4,9 @@
 // 3 incomplete, 4 unavailable, 64 usage. Run: node scripts/cr/coderabbit-local.mjs [--base <ref>]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { gitClean, gitCleanEnv } from '../lanes/git-clean.mjs';
@@ -19,6 +19,7 @@ const DEFAULT_RETRY_MS = 15 * 60 * 1000;
 const RATE_LIMIT_RE = /rate.?limit|limit reached|included review|free (cli )?review|too many requests/i;
 const BLOCKING = new Set(['critical', 'major']);
 const EXIT = { completed: 0, incomplete: 3, unavailable: 4 };
+const HIMMEL_ORIGIN_RE = /^(https:\/\/([^/@]+@)?|ssh:\/\/git@|git@)github\.com[:/]yotamleo-org\/himmel(\.git)?\/?$/i; // leak-allow: hostname  // env-literal-ok: the one repo this adapter may send
 
 const result = (outcome, reason, extra = {}) => ({ outcome, reason, findings: [], ...extra });
 
@@ -35,6 +36,10 @@ function gitCommonDir(dir) {
   return out === null ? null : realpathSync(resolve(dir, out.trim()));
 }
 
+export function isHimmelOrigin(url) {
+  return HIMMEL_ORIGIN_RE.test(String(url ?? '').trim());
+}
+
 export function classifyCheckout(root) {
   const env = gitCleanEnv();
   delete env.GRAPHIFY_HIMMEL_ROOT;
@@ -45,7 +50,8 @@ export function classifyCheckout(root) {
   const corpus = r.stdout.trim();
   if (corpus !== 'himmel-code') return corpus;
   const own = gitCommonDir(HERE);
-  return own !== null && own === gitCommonDir(root) ? corpus : '';
+  if (own === null || own !== gitCommonDir(root)) return '';
+  return isHimmelOrigin(git(root, ['config', '--get', 'remote.origin.url'])) ? corpus : '';
 }
 
 function salusBelow(root, files) {
@@ -55,6 +61,11 @@ function salusBelow(root, files) {
     }
     return false;
   });
+}
+
+function salusInTree(root, ref) {
+  const out = git(root, ['ls-tree', '-r', '--name-only', '-z', ref]);
+  return out === null || out.split('\0').some((file) => basename(file) === '.salus');
 }
 
 function parseNdjson(text) {
@@ -119,7 +130,7 @@ export function normalizeReview({ stdout, status, now = Date.now() }) {
   if (complete.persistence?.status === 'failed') return result('incomplete', 'persistence-failed', extra);
   if (complete.gate?.status === 'incomplete') return result('incomplete', 'gate-incomplete', extra);
   if (status !== 0 && status !== 2) return result('incomplete', `exit-${status}`, extra);
-  if (Number(complete.findings ?? 0) > findings.length) return result('incomplete', 'findings-missing', extra);
+  if (!(Number(complete.findings ?? 0) <= findings.length)) return result('incomplete', 'findings-missing', extra);
   const blocking = findings.some((f) => BLOCKING.has(f.severity));
   if ((status === 2 || complete.gate?.status === 'blocked') && !blocking) return result('incomplete', 'gate-without-finding', extra);
   return result('completed', 'reviewed', { ...extra, blocking });
@@ -149,14 +160,16 @@ function alive(pid) {
 }
 
 function createLock(file) {
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
-    const fd = openSync(file, 'wx', 0o600);
-    writeFileSync(fd, String(process.pid));
-    closeSync(fd);
+    writeFileSync(tmp, String(process.pid), { mode: 0o600 });
+    linkSync(tmp, file);
     return true;
   } catch (e) {
     if (e.code === 'EEXIST') return false;
     throw e;
+  } finally {
+    if (existsSync(tmp)) unlinkSync(tmp);
   }
 }
 
@@ -167,6 +180,7 @@ function takeLock(file) {
   try {
     const pid = Number(readFileSync(file, 'utf8'));
     if (!Number.isInteger(pid) || pid <= 0 || alive(pid)) return false;
+    if (Number(readFileSync(file, 'utf8')) !== pid) return false;
     unlinkSync(file);
     return createLock(file);
   } catch {
@@ -198,13 +212,15 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
 
   const changed = git(root, ['diff', '--name-only', '--no-renames', '-z', mergeBase, head]);
   if (changed === null) return result('unavailable', 'no-diff');
-  const corpus = salusBelow(root, changed.split('\0').filter(Boolean)) ? 'salus' : classify(root) || 'unclassified';
+  const marked = salusBelow(root, changed.split('\0').filter(Boolean)) || salusInTree(root, mergeBase) || salusInTree(root, head);
+  const corpus = marked ? 'salus' : classify(root) || 'unclassified';
   const { verdict } = evaluate(loadMatrix(), corpus, 'coderabbit', 'inference');
   if (verdict !== 'allow') return result('unavailable', 'egress-refused', { corpus });
 
   const args = ['review', '--committed', '--base-commit', mergeBase, '--deep', '--agent', '--gate', 'major'];
   const inputHash = createHash('sha256').update(JSON.stringify([mergeBase, head, args])).digest('hex');
   const ids = { base: mergeBase, head, inputHash };
+  const unmoved = () => git(root, ['rev-parse', 'HEAD'])?.trim() === head && clean();
 
   mkdirSync(join(stateDir, 'cache'), { recursive: true, mode: 0o700 });
   const cacheFile = join(stateDir, 'cache', `${inputHash}.json`);
@@ -225,12 +241,13 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
     if (until > now()) return result('unavailable', 'rate-limited', { ...ids, retryAfterMs: until - now() });
     const refused = quotaRefusal(cli, root);
     if (refused) return { ...refused, ...ids };
+    if (!unmoved()) return result('unavailable', 'checkout-moved', ids);
 
     const r = spawnSync(cli, args, { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: REVIEW_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
     const review = { ...normalizeReview({ stdout: r.stdout, status: r.status, now: now() }), ...ids };
     if (review.retryAfterMs) writeJson(cooldownFile, { until: now() + review.retryAfterMs });
     if (review.outcome === 'completed') {
-      if (git(root, ['rev-parse', 'HEAD'])?.trim() !== head || !clean()) {
+      if (!unmoved()) {
         return { ...review, outcome: 'incomplete', reason: 'checkout-moved' };
       }
       writeJson(cacheFile, review);

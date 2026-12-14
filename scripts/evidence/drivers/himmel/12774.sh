@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: internal Himmel PRs get no App trigger, and a local adapter parses CLI findings but refuses a private corpus
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:203
+# mutate: scripts/cr/coderabbit-local.mjs:218
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a real App comment on a GitHub PR
 set -u
 
@@ -60,6 +60,7 @@ repo() {
 }
 repo "$w/own" || fail "himmel fixture repo"
 repo "$w/private" || fail "private fixture repo"
+git -C "$w/own" remote add origin "https://github.com/yotamleo-org/Himmel.git" || fail "fixture origin"  # leak-allow: hostname  # env-literal-ok: fixture identity of the one suppressed repo
 
 rc=0
 out=$(cd "$w/private" && node "$w/own/$adapter" --base main) || rc=$?

@@ -4048,7 +4048,9 @@ construction), `scripts/lib/test-cr-merge-gate.sh` and
 
 **Operator ruling 2026-12-14 (supersedes the 2026-09-07 CLI retirement ruling
 below).** Internal Himmel work is reviewed by the local adapter,
-`node scripts/cr/coderabbit-local.mjs [--base <ref>]`, and the trigger hooks
+`node scripts/cr/coderabbit-local.mjs [--base <ref>]`, run by hand (no hook or
+`/pr-check` step calls it, so an internal PR has no CodeRabbit review until
+someone runs it), and the trigger hooks
 post no App comment on an internal Himmel PR (same-repo head on
 `yotamleo-org/Himmel`). Outside-contributor PRs, other armed repos, a manual
 `@coderabbitai review` and the unresolved-thread gate are unchanged. A PR whose
