@@ -267,7 +267,7 @@ const facts = () => {
 fs.writeFileSync(path, rows(0, 200), { mode: 0o600 });
 ingest();
 const appended = rows(200, 3);
-fs.appendFileSync(path, appended);
+fs.writeFileSync(path, appended, { flag: 'a' });
 const next = ingest();
 assert.equal(next.added, 3);
 assert.equal(next.read.payload, Buffer.byteLength(appended));
