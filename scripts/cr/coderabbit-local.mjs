@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { gitClean, gitCleanEnv } from '../lanes/git-clean.mjs';
@@ -51,7 +51,8 @@ export function classifyCheckout(root) {
   if (corpus !== 'himmel-code') return corpus;
   const own = gitCommonDir(HERE);
   if (own === null || own !== gitCommonDir(root)) return '';
-  return isHimmelOrigin(git(root, ['config', '--get', 'remote.origin.url'])) ? corpus : '';
+  const urls = git(root, ['config', '--get-all', 'remote.origin.url'])?.trim().split('\n') ?? [];
+  return urls.length > 0 && urls.every(isHimmelOrigin) ? corpus : '';
 }
 
 function salusBelow(root, files) {
@@ -65,7 +66,7 @@ function salusBelow(root, files) {
 
 function salusInTree(root, ref) {
   const out = git(root, ['ls-tree', '-r', '--name-only', '-z', ref]);
-  return out === null || out.split('\0').some((file) => basename(file) === '.salus');
+  return out === null || out.split('\0').some((file) => file.split('/').includes('.salus'));
 }
 
 function parseNdjson(text) {
@@ -190,6 +191,18 @@ function takeLock(file) {
   }
 }
 
+function reviewSnapshot(cli, args, root, head, dir) {
+  const branch = `coderabbit-local/${process.pid}`;
+  const added = git(root, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '-B', branch, dir, head]);
+  if (added === null) return null;
+  try {
+    return spawnSync(cli, args, { env: gitCleanEnv(), cwd: dir, encoding: 'utf8', timeout: REVIEW_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+  } finally {
+    git(root, ['worktree', 'remove', '--force', dir]);
+    git(root, ['branch', '-q', '-D', branch]);
+  }
+}
+
 function quotaRefusal(cli, root) {
   const r = spawnSync(cli, ['usage', '--agent'], { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
   if (r.error?.code === 'ENOENT') return result('unavailable', 'cli-missing');
@@ -220,7 +233,6 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
   const args = ['review', '--committed', '--base-commit', mergeBase, '--deep', '--agent', '--gate', 'major'];
   const inputHash = createHash('sha256').update(JSON.stringify([mergeBase, head, args])).digest('hex');
   const ids = { base: mergeBase, head, inputHash };
-  const unmoved = () => git(root, ['rev-parse', 'HEAD'])?.trim() === head && clean();
 
   mkdirSync(join(stateDir, 'cache'), { recursive: true, mode: 0o700 });
   const cacheFile = join(stateDir, 'cache', `${inputHash}.json`);
@@ -241,17 +253,12 @@ export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabb
     if (until > now()) return result('unavailable', 'rate-limited', { ...ids, retryAfterMs: until - now() });
     const refused = quotaRefusal(cli, root);
     if (refused) return { ...refused, ...ids };
-    if (!unmoved()) return result('unavailable', 'checkout-moved', ids);
 
-    const r = spawnSync(cli, args, { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: REVIEW_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+    const r = reviewSnapshot(cli, args, root, head, join(stateDir, `snapshot-${process.pid}`));
+    if (!r) return result('unavailable', 'snapshot-failed', ids);
     const review = { ...normalizeReview({ stdout: r.stdout, status: r.status, now: now() }), ...ids };
     if (review.retryAfterMs) writeJson(cooldownFile, { until: now() + review.retryAfterMs });
-    if (review.outcome === 'completed') {
-      if (!unmoved()) {
-        return { ...review, outcome: 'incomplete', reason: 'checkout-moved' };
-      }
-      writeJson(cacheFile, review);
-    }
+    if (review.outcome === 'completed') writeJson(cacheFile, review);
     return review;
   } finally {
     unlinkSync(lock);

@@ -143,8 +143,11 @@ test('the real classifier refuses a foreign repo and a salus-marked repo', () =>
   assert.equal(f.calls().length, 0);
 });
 
-test('the real classifier allows this checkout', () => {
-  assert.equal(classifyCheckout(fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')), 'himmel-code');
+const HERE_ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
+const HERE_ORIGIN = spawnSync('git', ['-C', HERE_ROOT, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8', env: gitCleanEnv() }).stdout;
+
+test('the real classifier allows this checkout', { skip: !isHimmelOrigin(HERE_ORIGIN) }, () => {
+  assert.equal(classifyCheckout(HERE_ROOT), 'himmel-code');
 });
 
 test('a changed file under a nested salus marker is refused', () => {
@@ -178,12 +181,19 @@ test('a salus subtree deleted on the branch is still refused', () => {
   assert.equal(f.calls().length, 0);
 });
 
-test('a checkout that moves during the quota probe sends no review', () => {
+test('the review runs on the approved head even if the source checkout moves', () => {
   const f = fixture();
-  writeFileSync(f.opts.cli, `#!/usr/bin/env bash\necho "$1" >> '${join(f.top, 'calls.log')}'\nif [ "$1" = usage ]; then echo moved > a.txt; cat '${f.top}/usage'; exit 0; fi\n`);
-  const out = run(f.opts);
-  assert.deepEqual([out.outcome, out.reason], ['unavailable', 'checkout-moved']);
-  assert.equal(f.reviews().length, 0);
+  const approved = sh(f.repo, 'rev-parse', 'HEAD');
+  const seen = join(f.top, 'seen');
+  writeFileSync(f.opts.cli, `#!/usr/bin/env bash
+if [ "$1" = usage ]; then git -C '${f.repo}' -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null commit -q --allow-empty -m moved; cat '${f.top}/usage'; exit 0; fi
+git rev-parse HEAD > '${seen}'
+cat '${f.top}/review'
+`);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(readFileSync(seen, 'utf8').trim(), approved);
+  assert.equal(sh(f.repo, 'worktree', 'list').split('\n').length, 1);
+  assert.equal(sh(f.repo, 'branch', '--list', 'coderabbit-local/*'), '');
 });
 
 test('only the Himmel origin counts as himmel', () => {
