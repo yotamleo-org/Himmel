@@ -41,14 +41,15 @@ def run(extra):
 
 keyless = {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"}
 sources, urls = run({})
+keyless_hosts = {urlparse(url).hostname for url in urls}
 if any("r.jina.ai" in url for url in urls) or "jina-reader" in sources:
     sys.exit("jina-reader is still probed")
 if sources != keyless:
     sys.exit("an unconfigured backend is still probed")
 
 sources, urls = run({"FIRECRAWL_API_KEY": "x"})
-firecrawl = [url for url in urls if "firecrawl" in url]
-if sources != keyless | {"firecrawl"} or firecrawl != ["https://api.firecrawl.dev/v2/team/credit-usage"]:
+added = [url for url in urls if urlparse(url).hostname not in keyless_hosts]
+if sources != keyless | {"firecrawl"} or added != ["https://api.firecrawl.dev/v2/team/credit-usage"]:
     sys.exit("a configured Firecrawl key is not checked by credit-usage alone")
 PY
 then

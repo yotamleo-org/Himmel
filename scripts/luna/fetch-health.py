@@ -471,7 +471,6 @@ with sync_playwright() as p:
 
 
 def scrapling_python(env: dict[str, str], source: str) -> Path:
-    """The venv python the media helpers and the YouTube crawler use."""
     override = (env.get(SCRAPLING_PYTHON_OVERRIDE[source]) or "").strip()
     return Path(override) if override else resolve_home(env) / ".himmel" / "scrapling-venv" / "bin" / "python"
 
@@ -490,7 +489,7 @@ def probe_scrapling(
     if source == "youtube-scrapling" and not shutil.which("yt-dlp", path=env.get("PATH")):
         return ProbeResult("transport-fail", "yt-dlp missing from PATH (the transcript source)")
     try:
-        completed = command([str(py), "-I", "-c", SCRAPLING_CAPABILITY],
+        completed = command([str(py), "-P", "-c", SCRAPLING_CAPABILITY],
                             env=child_env if child_env is not None else env, timeout=TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return ProbeResult("transport-fail", "scrapling check invocation failed")
@@ -502,6 +501,7 @@ def probe_scrapling(
 
 
 IG_PROBE_SOURCES = ("instagram-embed",)
+KEYLESS_SOURCES = ("reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch")
 IG_OK_TTL_S = 24 * 3600
 IG_BAD_TTL_S = 3600
 
@@ -576,12 +576,10 @@ def guarded_instagram_probe(
 
 
 def active_sources(env: dict[str, str]) -> set[str]:
-    """Sources with something configured to check. The keyless ones are always
-    active; the rest need their credential, CLI or scrapling venv."""
     def has(key: str) -> bool:
         return bool((env.get(key) or "").strip())
 
-    active = {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"}
+    active = set(KEYLESS_SOURCES)
     active.update(
         source for source, key in SCRAPLING_PYTHON_OVERRIDE.items()
         if has(key) or scrapling_python(env, source).is_file()

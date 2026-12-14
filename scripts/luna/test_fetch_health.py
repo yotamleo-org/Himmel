@@ -369,7 +369,7 @@ class FetchHealthTests(unittest.TestCase):
             ("GET", "https://api.firecrawl.dev/v2/team/credit-usage"),
         ]))
         self.assertEqual(sorted(a[1:3] for a in argvs),
-                         sorted([["-I", "-c"]] * 3 + [["api", "rate_limit"]]))
+                         sorted([["-P", "-c"]] * 3 + [["api", "rate_limit"]]))
 
     def test_json_run_lists_results_and_skipped_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -765,8 +765,6 @@ class KeyringReaderTests(unittest.TestCase):
 
 
 class ScraplingProbeTests(unittest.TestCase):
-    """the Scrapling rungs are checked locally: venv, import, browser."""
-
     SOURCES = ("instagram-scrapling", "x-scrapling", "youtube-scrapling")
 
     def setUp(self):
@@ -818,7 +816,7 @@ class ScraplingProbeTests(unittest.TestCase):
             r = self.probe(source, self.command(0))
             self.assertEqual(r.status, "ok", source)
         for args in self.seen:
-            self.assertEqual(args, [str(self.py), "-I", "-c", fetch_health.SCRAPLING_CAPABILITY])
+            self.assertEqual(args, [str(self.py), "-P", "-c", fetch_health.SCRAPLING_CAPABILITY])
         self.assertEqual(len(self.seen), 3)
 
     def test_missing_browser_and_failed_import_are_transport_fail(self):
@@ -838,7 +836,7 @@ class ScraplingProbeTests(unittest.TestCase):
 
 
 class InstagramGuardTests(unittest.TestCase):
-    """the Instagram probes share the throttle and cache their
+    """the Instagram embed probe uses the shared throttle and caches its
     verdict, so status/doctor runs stop hitting the operator's account."""
 
     def setUp(self):
