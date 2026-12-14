@@ -738,8 +738,7 @@ if [ "$ANSWER" = GO ] && [ -n "$PR" ]; then
         fi
         fields=headRefName
         [ "$PRBIND" -eq 0 ] || fields=state,headRefOid,headRefName,baseRefName,isCrossRepository
-        # gh-main-ok: the PR snapshot for a verdict write stays on the main token
-        if ! live=$(in_reviewed ${bb_tb:+"$bb_tb" -k 5 30} gh pr view "$PR" ${live_repo:+--repo "$live_repo"} --json "$fields" </dev/null) ||
+        if ! live=$(in_reviewed ${bb_tb:+"$bb_tb" -k 5 30} gh pr view "$PR" ${live_repo:+--repo "$live_repo"} --json "$fields" </dev/null) || # PR snapshot; gh-main-ok: verdict writes use the main token
             ! live_branch=$(jq -ser 'select(length == 1) | .[0].headRefName | strings | select(length > 0)' <<< "$live"); then
             echo "write-verdict: could not read PR #$PR from gh" >&2; exit 7
         fi
