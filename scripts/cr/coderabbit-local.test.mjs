@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync,mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
 import { allHimmelOrigins, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
@@ -146,6 +146,28 @@ const HERE_ORIGIN = spawnSync('git', ['-C', HERE_ROOT, 'config', '--get', 'remot
 
 test('the real classifier allows this checkout', { skip: !isHimmelOrigin(HERE_ORIGIN) }, () => {
   assert.equal(classifyCheckout(HERE_ROOT), 'himmel-code');
+});
+
+test('a linked himmel worktree outside the primary tree is himmel code', async () => {
+  const top = mkdtempSync(join(tmpdir(), 'cr-linked-'));
+  roots.push(top);
+  const primary = join(top, 'primary');
+  const linked = join(top, 'linked');
+  for (const dir of ['guardrails', 'lib', 'lanes', 'cr']) {
+    cpSync(join(HERE_ROOT, 'scripts', dir), join(primary, 'scripts', dir), { recursive: true });
+  }
+  sh(primary, 'init', '-q', '-b', 'main');
+  sh(primary, 'remote', 'add', 'origin', 'https://github.com/yotamleo-org/Himmel.git');
+  sh(primary, 'add', '.');
+  sh(primary, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+  sh(primary, 'worktree', 'add', '-q', linked);
+  const copy = await import(pathToFileURL(join(primary, 'scripts', 'cr', 'coderabbit-local.mjs')).href);
+  assert.equal(copy.classifyCheckout(linked), 'himmel-code');
+  writeFileSync(join(linked, '.salus'), '');
+  assert.equal(copy.classifyCheckout(linked), 'salus');
+  rmSync(join(linked, '.salus'));
+  sh(primary, 'remote', 'set-url', 'origin', 'https://github.com/someone/else.git');
+  assert.equal(copy.classifyCheckout(linked), '');
 });
 
 test('a changed file under a nested salus marker is refused', () => {
