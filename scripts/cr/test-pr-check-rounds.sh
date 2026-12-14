@@ -136,6 +136,7 @@ if [ "${GH_MAIN_SPENT:-}" = 1 ] && [ "$_tok" = main ]; then
     echo "gh: HTTP 403: API rate limit exceeded for user" >&2
     exit 1
 fi
+case "$*" in "pr view 1 --json headRefName"|"pr view 1 --repo "*" --json headRefName") echo '{"headRefName":"jg64p"}'; exit 0 ;; esac
 # review-round.sh resolves the branch's PR by --head to bind a
 # judge record (`--json number`; clear-cr-marker asks for number,headRefOid).
 if [ "${1:-}" = pr ] && [ "${2:-}" = list ] && [ "${3:-}" = --head ]; then

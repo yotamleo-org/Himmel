@@ -479,7 +479,7 @@ wv qbbr GO "$nb_tip" --branch other/branch --judge operator --evidence-file "$ev
 GR_ARGS=(--branch "$NB" "$nb_tip" qbbr)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a record naming another branch refuses" "$rc" 4
-wvb qbpr "$nb_tip" operator --pr 501
+PATH="$tmp:$PATH" wvb qbpr "$nb_tip" operator --pr 501
 GR_ARGS=(--branch "$NB" "$nb_tip" qbpr)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a PR record refuses" "$rc" 4

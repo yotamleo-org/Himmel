@@ -65,6 +65,13 @@ out="$(jd HIMMEL_TMP_ROOT="$T/linked" bash "$JDS" 9812 2>"$T/linked.err")"; rc=$
 check "7. a symlinked scratch root is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
 check "7. the refusal names the root rule" "$(grep -q 'not a 0700 directory' "$T/linked.err" && echo yes || echo no)" "yes"
 
+bd=$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --branch feat/test z) || exit 1
+check "branch scratch name and suffix" "$(basename "$bd" | grep -Ec '^b-feat-test-[0-9a-f]{16}z$')" 1
+check "branch holder" "$([ -s "$bd/.holder" ] && echo yes || echo no)" yes
+check "branch scratch mode" "$(stat -c %a "$bd" 2>/dev/null || stat -f %Lp "$bd")" 700
+jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --branch ../bad >/dev/null 2>&1
+check "bad branch refused" "$?" 2
+
 d1="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "mcp:launch:a:b" 2>/dev/null)"; rc1=$?
 d2="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "mcp:launch:a-b" 2>/dev/null)"; rc2=$?
 check "8. --t3 creates a scratch dir under claude-uid" "$rc1" "0"

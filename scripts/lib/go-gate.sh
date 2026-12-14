@@ -252,6 +252,93 @@ go_fixred_gate() {
     fi
 }
 
+go_origin_slug() (
+    local url slug host LC_ALL=C
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || exit 1
+    url=$(git_clean -C "$1" remote get-url origin 2>/dev/null) || exit 1
+    slug=$(printf '%s' "$url" | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ $url =~ ^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/) && $slug =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$ ]] || exit 1
+    if [ "${2:-}" = --qualified ]; then
+        host=${url#*://}; host=${host%%/*}; host=${host##*@}; host=${host%%:*}
+        [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || exit 1
+        printf '%s/' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+    fi
+    printf '%s\n' "$slug"
+)
+
+go_branch_records() {
+    local files f hdr rc=0
+    [ ! -L "$1" ] || return 2
+    [ -e "$1" ] || return 0
+    [ -d "$1" ] || return 2
+    files=$(grep -rl --include='*.md' -e '^branch: ' "$1") || rc=$?
+    [ "$rc" -le 1 ] || return 2
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        case "${f#"$1"/}" in */*/*) continue ;; */*) ;; *) continue ;; esac
+        hdr=$(go_header_lines "$f") || return 2
+        grep -q '^branch: ' <<< "$hdr" || continue
+        grep -q '^pr: ' <<< "$hdr" && continue
+        printf '%s\n' "$f"
+    done <<< "$files"
+}
+
+go_import_branch_nogos() (
+    local files f snap hdr line q name dest target digest import_tmp="" mac
+    set -o pipefail
+    if [ "$#" -ge 6 ]; then files=$6
+    else files=$(go_branch_records "$1") || exit 2; fi
+    trap '[ -z "$import_tmp" ] || rm -f "$import_tmp"' EXIT
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        go_verdict_snapshot "$f" || exit 2
+        snap=$GO_VERDICT_SNAP
+        hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || exit 2
+        grep -qxF "branch: $3" <<< "$hdr" || continue
+        grep -q '^pr: ' <<< "$hdr" && continue
+        line=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || exit 2
+        case "$line" in '**GO** '*) continue ;; '**NO-GO** '*) ;; *) exit 2 ;; esac
+        q=${f%/*}; q=${q##*/}; name=${f##*/}; name=${name%.md}
+        go_verdict_mac_ok_text "$snap" "$4" "$q" "$name" || exit 2
+        digest=$(printf '%s' "$snap" | go_record_sha256) || exit 2
+        dest="import-pr$2-$name"
+        if [ "${5:-}" = --lane ]; then
+            dest="import-pr$2-$q"
+            [ "$name" = lane ] || dest="$dest-$name"
+            q="lane-pr$2"
+            [ ! -L "$1/$q" ] || exit 2
+            mkdir -p "$1/$q" || exit 2
+        fi
+        target="$1/$q/$dest.md"
+        [ ! -L "$target" ] || exit 2
+        if [ -e "$target" ]; then
+            go_verdict_mac_ok "$target" "$4" "$q" "$dest" || exit 2
+            hdr=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || exit 2
+            grep -qxF "imported-source-sha256: $digest" <<< "$hdr" && continue
+            grep -qxF "imported-from: $name.md" <<< "$hdr" || exit 2
+        fi
+        import_tmp=$(mktemp "$1/$q/.import.XXXXXX") || exit 2
+        printf '%s' "$snap" | sed '$d' | awk -v pr="$2" -v src="$name.md" -v sha="$digest" '
+            /^## Verdict$/ && !seen { seen=1 }
+            seen == 1 && /^branch: / {
+                print "pr: " pr
+                print "imported-from: " src
+                print "imported-source-sha256: " sha
+                seen=2
+            }
+            { print }
+            END { if (seen != 2) exit 1 }
+        ' > "$import_tmp" || exit 2
+        mac=$(go_verdict_mac "$4" "$q" "$dest" < "$import_tmp") || exit 2
+        printf 'mac: %s\n' "$mac" >> "$import_tmp" || exit 2
+        # prim-ok: staged bytes are signed before the record becomes visible
+        mv -f "$import_tmp" "$target" || exit 2
+        import_tmp=""
+    done <<< "$files"
+    exit 0
+)
+
 go_repo_bucket() (
     LC_ALL=C
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
@@ -377,7 +464,7 @@ go_trust_verdict() {
             printf 'the verdict in %s carries no valid mac — only a record written by write-verdict.sh counts; the judge rewrites it.\n' "$f"
             return 2
         fi
-        if printf '%s' "$snap" | grep -qE '^delta-(scope|from): '; then
+        if grep -qE '^delta-(scope|from): ' <<< "$snap"; then
             printf 'the verdict in %s is a post-cap scope record (delta-scope:/delta-from:), not merge trust — pass the qid of a judge that ruled GO on the PR itself.\n' "$f"
             return 2
         fi
@@ -584,7 +671,7 @@ go_legacy_native_claude_declared() {
 }
 
 go_check_verdict_route() {
-    local route header session vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
+    local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if grep -qE '^delta: no-op[[:space:]]*$' <<< "$1"; then
@@ -627,6 +714,13 @@ go_check_verdict_route() {
     [ -z "$vprovider" ] || vargs+=(--provider "$vprovider")
     [ -z "$veffort" ] || vargs+=(--effort "$veffort")
     [ -z "$vpr" ] || vargs+=(--pr "$vpr")
+    bound=$(sed -n 's/^bound-from: //p' <<< "$header")
+    [ -z "$bound" ] || vargs+=(--bound-from "$bound")
+    vrepo=$(sed -n 's/^repo: //p' <<< "$header")
+    origin=$(go_origin_slug "${6:-$2}" --qualified) || origin=""
+    if [ -n "$origin" ] && { [ -z "$vrepo" ] || [ "${origin#*/}" = "$(printf '%s' "$vrepo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; }; then
+        vargs+=(--repo "$origin")
+    fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
     delta_why=""
     if [ -n "${6:-}" ]; then

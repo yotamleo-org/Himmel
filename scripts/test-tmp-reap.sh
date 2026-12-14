@@ -555,7 +555,11 @@ mkdir -p "$DJ/t3-dead-0000000000000001" "$DJ/t3-live-0000000000000002" "$DJ/t3-r
 sleep 3600 & T3_LIVE=$!; D_PIDS="$D_PIDS $T3_LIVE"
 : > "$DJ/t3-live-0000000000000002/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-live-0000000000000002/.holder"
 : > "$DJ/t3-rel-0000000000000003/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-rel-0000000000000003/.holder"; : > "$DJ/t3-rel-0000000000000003/.verdict-written"
+cp -R "$DJ/t3-dead-0000000000000001" "$DJ/b-dead-0000000000000001"
+cp -R "$DJ/t3-live-0000000000000002" "$DJ/b-live-0000000000000002"
 dreap --apply >/dev/null
+absent "17. dead-holder branch judge is reaped" "$DJ/b-dead-0000000000000001"
+exists "17. live-holder branch judge is kept" "$DJ/b-live-0000000000000002"
 absent "17. dead-holder t3-* judge dir is reaped" "$DJ/t3-dead-0000000000000001"
 exists "17. live-holder t3-* judge dir without release marker is kept" "$DJ/t3-live-0000000000000002"
 absent "17. live-holder t3-* judge dir with .verdict-written is reaped" "$DJ/t3-rel-0000000000000003"
