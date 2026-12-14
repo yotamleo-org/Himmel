@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const EXCERPT_MAX = 8192;
 const EVIDENCE_MAX = 32768;
 const REASON_MAX = 300;
+const FINDING_LINE = /^[^a-z]*finding[^a-z]*:/i;
 const VERDICT_LINE = /^\*\*(GO|NO-GO)\*\*(?: for head `([0-9a-f]{40})`)?\.?$/;
 
 const cut = (s, n) => (Buffer.byteLength(s) <= n ? s : Buffer.from(s).subarray(0, n).toString('utf8').replace(/�+$/, ''));
@@ -44,7 +45,7 @@ function parse(rawFile, head, evidenceOut) {
     const classes = lines.filter((line) => line.trimStart().startsWith('class:'));
     if (causes.length === 1 && causes[0] === 'cause: thin-question' &&
         classes.length === 1 && classes[0] === 'class: other' &&
-        !lines.some((line) => /(?:^|[^a-z0-9])finding[^a-z0-9]*:/i.test(line))) parsed.cause = 'thin-question';
+        !lines.some((line) => FINDING_LINE.test(line))) parsed.cause = 'thin-question';
   }
   return out('VERDICT', 'verdict parsed', parsed);
 }
