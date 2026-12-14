@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 echo "$langs" >> "$STUB_LOG"
-case ",$langs" in *,en*) [ "$REFUSE_TRANSLATED" = 0 ] || exit 1 ;; esac
+case ",$langs" in *,en*) [ "$REFUSE_TRANSLATED" = 0 ] || { echo refused >> "$STUB_LOG.refused"; exit 1; } ;; esac
 case "$langs" in *-orig*) cp "$STUB_SUBS" "$(dirname "$tmpl")/$STUB_VID.iw-orig.json3" ;; esac
 STUB
 chmod +x "$w/bin/yt-dlp"
@@ -51,6 +51,9 @@ for refuse in 0 1; do
     printf '%s\n' "$out" | sed '$d'
     echo "   transcript lines, language, error: $result"
     [ "$result" = "20 iw None" ] || bad="$bad refused-$refuse-got-[$result]"
+    if [ "$refuse" = 1 ]; then
+        if [ -s "$w/runs.refused" ]; then echo "   a translated-track request was refused: yes"; else bad="$bad no-request-was-refused"; fi
+    fi
 done
 
 if [ -n "$bad" ]; then
