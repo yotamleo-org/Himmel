@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { acquireIngestLock, SCHEMA_CATALOG, schemaVersion, supportsSchema } from './db.mjs';
-import { checkPath, telemetryPath } from './read.mjs';
+import { checkPath, t3IngestInProgress, telemetryPath } from './read.mjs';
 
 const JOURNAL = 'restore-journal.json';
 const BACKUP_NAME = /^himmel-telemetry-(\d{4}-\d{2}-\d{2})(?:-(\d{12})-[a-f0-9-]{36})?\.db$/;
@@ -147,6 +147,7 @@ export function downgradeTelemetry(env, { to, maintenance, now = new Date() }) {
     const from = schemaVersion(db);
     if (!supportsSchema(from, to)) throw new Error('unsupported telemetry downgrade');
     if (from === to) return { from, to };
+    if (supportsSchema(from, 3) && t3IngestInProgress(db)) throw new Error('complete T3 ingest recovery before downgrade');
     const { backupPath } = backupUnderLock(env, now);
     db.exec('PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     try {

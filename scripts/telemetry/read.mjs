@@ -165,7 +165,7 @@ export function readFreshToolRows(env, BunDatabase) {
     tele.exec('PRAGMA busy_timeout=0; BEGIN');
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const state = boundT3State(tele, cursor);
-    if (!state || baselineInProgress(tele)) return null;
+    if (!state || t3IngestInProgress(tele)) return null;
     const coverage = t3Coverage(tele, cursor, state, Date.now());
     if (coverage.state !== 'ok' || coverage.pending_reconcile > 0) return null;
     const matchesPath = () => {
@@ -233,7 +233,7 @@ const RANK = { ok: 0, stale: 1, incomplete: 2, missing: 3, unavailable: 4 };
 const worst = states => states.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'ok');
 const freshness = (at, now) => { const age = now - Date.parse(at); return { state: Number.isFinite(age) && age <= INGEST_STALE_MS ? 'ok' : 'stale', at, age_ms: Number.isFinite(age) ? age : null }; };
 
-const baselineInProgress = db => Boolean(get(db, "SELECT 1 FROM t3_baseline_work WHERE source='t3'"));
+export const t3IngestInProgress = (db, query = get) => Boolean(query(db, "SELECT 1 FROM t3_baseline_work WHERE source='t3'"));
 
 function t3Coverage(db, cursor, state, now) {
   const verification = get(db, `SELECT min(v.verified_at) AS oldest, count(*) FILTER (WHERE v.due_at<=? OR v.due_at IS NULL) AS overdue,
@@ -253,7 +253,7 @@ function t3Coverage(db, cursor, state, now) {
 function sourceCoverage(db, version, source, now) {
   if (!supportsSchema(version, source === 't3' ? 3 : 2)) return { state: 'unavailable', reason: `schema-${version}` };
   if (source === 't3') {
-    if (baselineInProgress(db)) return { state: 'incomplete', reason: 'baseline-in-progress' };
+    if (t3IngestInProgress(db)) return { state: 'incomplete', reason: 'ingest-in-progress' };
     const cursor = get(db, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const state = boundT3State(db, cursor);
     return state ? t3Coverage(db, cursor, state, now) : { state: 'missing', reason: 'no-cursor' };

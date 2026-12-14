@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { acquireIngestLock, openTelemetryWriter, schemaVersion, supportsSchema } from './db.mjs';
 import {
   HEAD, MISSING, HOOK_TOOL, T3_ANCHOR_SQL, T3_CANARY_MS, T3_STATE_VERSION, T3_VERIFY_MS,
-  boundT3State, hasPendingRestore, matchesT3Watermark, openTelemetryReader, sourceSnapshot, sha, t3SourcePath, telemetryPath
+  boundT3State, hasPendingRestore, matchesT3Watermark, openTelemetryReader, sourceSnapshot, sha, t3IngestInProgress, t3SourcePath, telemetryPath
 } from './read.mjs';
 import { guardOf, toolName } from '../eval/worker-digest/t3-tool-health.mjs';
 
@@ -344,19 +344,19 @@ CREATE INDEX open_thread_idx ON t3_open_turn_items(thread_id);`);
 }
 
 /** Read the persisted cursor and test the current source identity without a writer or a lock. */
-export function checkT3Gate(tele, source, paths, now) {
+export function checkT3Gate(tele, source, paths, now, opened = sourceStamp(paths.source)) {
   const persisted = () => {
     if (!supportsSchema(schemaVersion(tele), 3) || hasPendingRestore(paths.store)) return null;
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const state = boundT3State(tele, cursor, get);
     if (!state || now >= state.canary_due_at || now >= state.next_verify_due_at || state.pending_reconcile ||
         cacheCount(tele) !== state.open_cache_rows ||
-        get(tele, "SELECT 1 FROM t3_baseline_work WHERE source='t3'") ||
+        t3IngestInProgress(tele, get) ||
         get(tele, 'SELECT 1 FROM t3_thread_verify WHERE pending_since IS NOT NULL LIMIT 1')) return null;
     return { cursor, state };
   };
   const saved = transaction(tele, 'BEGIN', persisted);
-  if (!saved || !sameFile(saved.state, sourceStamp(paths.source))) return null;
+  if (!saved || !sameFile(saved.state, opened) || !sameFile(opened, sourceStamp(paths.source))) return null;
   const { cursor, state } = saved;
   const matches = transaction(source, 'BEGIN', () => schemaVersion(source) === state.user_version &&
     matchesT3Watermark(source, state, cursor, get));
@@ -387,9 +387,9 @@ function updateVerifiedThread(tele, id, data, now) {
 
 function commitBatch(tele, source, batch, context, finish) {
   const { generation, now, checkContinuity, beforeCommit } = context;
-  const captures = transaction(source, 'BEGIN', () => {
-    checkContinuity();
-    return batch.map(([id, full]) => {
+  const { capturedAt, captures } = transaction(source, 'BEGIN', () => {
+    const capturedAt = checkContinuity(context.floor);
+    const captures = batch.map(([id, full]) => {
       try { return { id, data: captureInGeneration(source, tele, id, full, generation) }; }
       catch (error) {
         if (error instanceof ThreadCaptureError) return { id, error };
@@ -400,6 +400,7 @@ function commitBatch(tele, source, batch, context, finish) {
         throw error;
       }
     });
+    return { capturedAt, captures };
   });
   if (!sameFile(context.opened, sourceStamp(context.path))) throw new Error('T3 source path changed during capture');
   for (const capture of captures) {
@@ -409,7 +410,7 @@ function commitBatch(tele, source, batch, context, finish) {
   for (;;) {
     let failed;
     try {
-      return transaction(tele, 'BEGIN IMMEDIATE', () => {
+      transaction(tele, 'BEGIN IMMEDIATE', () => {
         for (const { id, data } of valid) {
           failed = id;
           applyCapture(tele, data.captured);
@@ -418,9 +419,13 @@ function commitBatch(tele, source, batch, context, finish) {
         }
         failed = undefined;
         beforeCommit?.(batch.map(([id]) => id));
-        transaction(source, 'BEGIN', checkContinuity);
-        return finish?.();
+        transaction(source, 'BEGIN', () => checkContinuity(capturedAt));
+        if (finish) finish();
+        else upsert(tele, 't3_baseline_work', 'source',
+          { source: 't3', generation_id: generation, snapshot_json: JSON.stringify(capturedAt) });
       });
+      context.floor = capturedAt;
+      return;
     } catch (error) {
       if (!(failed && error instanceof ThreadCaptureError)) throw error;
       recordCaptureFailure(tele, failed, error, generation, now);
@@ -444,16 +449,20 @@ export function ingestT3(env = process.env, {
     try {
       if (!hasPendingRestore(paths.store)) openSource();
       tele = source && openTelemetryReader(env);
-      const skipped = tele && checkT3Gate(tele, source, paths, +now);
+      const skipped = tele && checkT3Gate(tele, source, paths, +now, opened);
       if (skipped) return skipped;
     } catch (error) {
       if (error.code !== 'ENOENT' && ![5, 6].includes(error.errcode)) throw error;
-    } finally { tele?.close(); tele = undefined; }
+    } finally {
+      tele?.close();
+      source?.close();
+      tele = source = undefined;
+    }
     beforeLock?.();
     lock = acquireLock(env);
-    if (!source) openSource();
+    openSource();
     tele = openWriter(env);
-    const skipped = checkT3Gate(tele, source, paths, +now);
+    const skipped = checkT3Gate(tele, source, paths, +now, opened);
     if (skipped) return skipped;
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const previous = get(tele, "SELECT * FROM t3_source_state WHERE source='t3'");
@@ -478,14 +487,14 @@ export function ingestT3(env = process.env, {
       return { current, generation, baseline, canary, ...collectCandidates(source, tele, cursor, current, baseline, canary) };
     });
     const { current, generation, baseline, canary, candidates } = header;
-    if (baseline) {
-      transaction(tele, 'BEGIN IMMEDIATE', () => upsert(tele, 't3_baseline_work', 'source',
-        { source: 't3', generation_id: generation, snapshot_json: JSON.stringify(current) }));
-    }
     const passGaps = bound ? [...JSON.parse(bound.pass_gaps), Math.max(0, +now - Date.parse(cursor.ingested_at))].slice(-8) : [];
     const verification = baseline ? [] : verificationPicks(tele, +now, passGaps, candidates);
-    const checkContinuity = () => {
-      if (!continuous(source, current, snapshot())) throw new Error('T3 source lineage changed during capture');
+    const checkContinuity = floor => {
+      const latest = snapshot();
+      if (!continuous(source, current, latest) || (floor !== current && !continuous(source, floor, latest))) {
+        throw new Error('T3 source lineage changed during capture');
+      }
+      return latest;
     };
     const finish = () => {
       const ingested = now.toISOString();
@@ -506,9 +515,9 @@ export function ingestT3(env = process.env, {
       upsert(tele, 'ingest_cursors', 'source', { source: 't3', identity: sha(state), last_sequence,
         anchor: current.anchor_digest, watermark_updated_at: updated_at, swept_at: state.canary_at, ingested_at: ingested });
       upsert(tele, 't3_source_state', 'source', state);
-      run(tele, "DELETE FROM t3_baseline_work WHERE source='t3'");
+      if (!working || state.pending_reconcile === 0) run(tele, "DELETE FROM t3_baseline_work WHERE source='t3'");
     };
-    const context = { generation, now, checkContinuity, beforeCommit, opened, path: paths.source };
+    const context = { generation, now, checkContinuity, beforeCommit, opened, path: paths.source, floor: current };
     const deadline = performance.now() + 120_000;
     const work = [...candidates, ...verification];
     let processed = 0;
@@ -529,6 +538,7 @@ export function ingestT3(env = process.env, {
 export function verifyThreadArchived(telemetryDb, t3Db, threadId) {
   try {
     return transaction(telemetryDb, 'BEGIN IMMEDIATE', () => {
+      if (t3IngestInProgress(telemetryDb)) return { ok: false, reason: 'ingest-in-progress' };
       const fail = reason => {
         run(telemetryDb, 'DELETE FROM t3_archived_threads WHERE thread_id=? AND NOT EXISTS (SELECT 1 FROM t3_thread_attrs a WHERE a.thread_id=t3_archived_threads.thread_id AND a.frozen=1)', threadId);
         return { ok: false, reason };

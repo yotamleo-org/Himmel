@@ -69,6 +69,22 @@ test('the S1 catalog head is additive and every reader refuses a later version',
   assert.equal(readStoreCoverage(env).reason, unavailable.reason);
 });
 
+test('a negative schema version cannot skip the base migrations', t => {
+  const { env, store } = world(t);
+  mkdirSync(dirname(store), { mode: 0o700 });
+  const invalid = new DatabaseSync(store);
+  invalid.exec('PRAGMA user_version=-1');
+  invalid.close();
+  chmodSync(store, 0o600);
+
+  assert.throws(() => openTelemetryWriter(env).close(), /unsupported telemetry schema/);
+  const reopened = new DatabaseSync(store, { readOnly: true });
+  try {
+    assert.equal(version(reopened), -1);
+    assert.deepEqual(tables(reopened), {});
+  } finally { reopened.close(); }
+});
+
 function exec(program, args, env, cwd = repo) {
   const result = spawnSync(program, args, { env, cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(result.status, 0, result.stderr || result.error?.message);

@@ -6,8 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { dirname, join } from 'node:path';
 import { userInfo } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
+import { downgradeTelemetry } from '../backup.mjs';
 import { checkT3Gate, ingestT3, verifyThreadArchived } from '../ingest-t3.mjs';
-import { openTelemetryReader, T3_ANCHOR_SQL, T3_METADATA_SQL, readFreshToolRows, readStoreCoverage } from '../read.mjs';
+import { openTelemetryReader, T3_ANCHOR_SQL, T3_METADATA_SQL, readFreshToolRows, readStoreCoverage, readT3ToolTelemetry, readToolHealthTelemetry } from '../read.mjs';
 
 const schema = readFileSync(new URL('./fixtures/t3-schema.sql', import.meta.url), 'utf8');
 const now = new Date('2026-12-10T12:00:00Z');
@@ -177,6 +178,66 @@ test('post-header appends remain beyond the committed watermark; a reset or repl
   assert.notEqual(w.query('SELECT generation_id FROM t3_source_state'), generation);
 });
 
+test('an interrupted incremental pass hides committed batches and replays after the source rewinds', t => {
+  const w = world(t);
+  const fresh = new Date();
+  w.seed(20, 1);
+  w.ingest({ now: fresh });
+  assert.equal(readFreshToolRows(w.env).length, 20);
+  w.db.exec(`UPDATE ${t3}turn_items SET status='failed'`);
+  w.append('t1');
+  let batches = 0;
+  let committed;
+  assert.throws(() => w.ingest({ now: fresh, beforeCommit() {
+    if (++batches !== 2) return;
+    committed = w.query("SELECT count(*) FROM t3_turn_item_facts WHERE status='failed'");
+    w.db.exec(`UPDATE ${t3}turn_items SET status='completed'; UPDATE ${t3}metadata SET last_sequence=1`);
+  } }), /lineage changed/);
+  assert.equal(committed, 16);
+  assert.equal(w.query('SELECT last_sequence FROM ingest_cursors'), 1);
+  assert.equal(readFreshToolRows(w.env), null);
+  const view = readT3ToolTelemetry(w.env, undefined, { now: +fresh });
+  assert.equal(view.state, 'incomplete');
+  assert.deepEqual(view.rows, []);
+  assert.equal(readToolHealthTelemetry(w.env, undefined, { now: +fresh }).t3, null);
+  const writable = new DatabaseSync(w.store);
+  try { assert.deepEqual(verifyThreadArchived(writable, w.db, 't1'), { ok: false, reason: 'ingest-in-progress' }); }
+  finally { writable.close(); }
+  assert.throws(() => downgradeTelemetry(w.env, { to: 2, maintenance: true }), /complete T3 ingest recovery/);
+
+  w.db.exec(`UPDATE ${t3}thread_item_counts SET item_count=7 WHERE thread_id='t1'`);
+  w.ingest({ now: fresh });
+  assert.equal(w.query('SELECT pending_reconcile FROM t3_source_state'), 1);
+  assert.equal(readT3ToolTelemetry(w.env, undefined, { now: +fresh }).state, 'incomplete');
+  assert.equal(readFreshToolRows(w.env), null);
+  w.db.exec(`UPDATE ${t3}thread_item_counts SET item_count=1 WHERE thread_id='t1'`);
+
+  assert.equal(w.ingest({ now: fresh }).skipped, false);
+  assert.equal(w.query("SELECT count(*) FROM t3_turn_item_facts WHERE status='failed'"), 0);
+  assert.equal(readFreshToolRows(w.env).length, 20);
+});
+
+test('a rewind below a later capture rolls back that batch even when the header still matches', t => {
+  const w = world(t);
+  const sequence = w.seed(20, 1);
+  let batches = 0;
+  let laterThread;
+  assert.throws(() => w.ingest({ beforeCommit(ids) {
+    if (++batches === 1) {
+      w.db.exec(`UPDATE ${t3}turn_items SET status='failed'`);
+      w.append('t20');
+    } else {
+      laterThread = ids[0];
+      w.db.exec(`UPDATE ${t3}turn_items SET status='completed'; UPDATE ${t3}metadata SET last_sequence=${sequence}`);
+    }
+  } }), /lineage changed/);
+  assert.equal(w.query('SELECT count(*) FROM t3_turn_item_facts'), 16);
+  assert.equal(w.query(`SELECT count(*) FROM t3_turn_item_facts WHERE thread_id='${laterThread}'`), 0);
+  assert.equal(w.query('SELECT count(*) FROM ingest_cursors'), 0);
+  assert.equal(w.ingest().last_sequence, sequence);
+  assert.equal(w.query("SELECT count(*) FROM t3_turn_item_facts WHERE status!='completed'"), 0);
+});
+
 test('a metadata clock change invalidates an otherwise unchanged watermark', t => {
   const w = world(t);
   w.seed(1, 2);
@@ -203,7 +264,7 @@ test('coverage withholds rows while a replacement baseline is only partially com
   } }), /test interruption/);
   assert.equal(w.query('SELECT last_sequence FROM ingest_cursors'), 2);
   const read = () => readStoreCoverage(w.env, undefined, { now: +now, sources: ['t3'] }).t3;
-  assert.deepEqual(read(), { state: 'incomplete', reason: 'baseline-in-progress' });
+  assert.deepEqual(read(), { state: 'incomplete', reason: 'ingest-in-progress' });
   assert.equal(w.ingest().last_sequence, 1);
   assert.equal(read().state, 'ok');
 });
@@ -216,6 +277,31 @@ test('an ingester that races past the precheck re-reads the winner cursor under 
   assert.equal(winner.skipped, false);
   assert.deepEqual(result, { skipped: true, last_sequence: winner.last_sequence });
   assert.equal(w.query('SELECT count(*) FROM t3_turn_item_facts'), 3);
+});
+
+test('the locked gate reads the file installed after the unlocked precheck', t => {
+  const w = world(t);
+  w.seed(1, 1);
+  w.db.exec('PRAGMA journal_mode=DELETE');
+  w.ingest();
+  w.amend('UPDATE t3_source_state SET next_verify_due_at=0');
+  const replacement = join(w.root, 'replacement.sqlite');
+  w.db.prepare('VACUUM INTO ?').run(replacement);
+  const pass = w.ingest({ beforeLock() {
+    renameSync(replacement, w.path);
+    assert.equal(w.ingest().last_sequence, 1);
+    const current = new DatabaseSync(w.path);
+    try {
+      current.exec(`UPDATE ${t3}turn_items SET status='failed';
+        INSERT INTO orchestration_events
+          (event_id,aggregate_kind,stream_id,stream_version,event_type,occurred_at,actor_kind,payload_json,metadata_json,application_event_version)
+        VALUES ('later','thread','t1',2,'turn-item.updated','${now.toISOString()}','system','{}','{}',2);
+        UPDATE ${t3}metadata SET last_sequence=2`);
+    } finally { current.close(); }
+  } });
+  assert.equal(pass.skipped, false);
+  assert.equal(pass.last_sequence, 2);
+  assert.equal(w.query('SELECT status FROM t3_turn_item_facts'), 'failed');
 });
 
 test('canary reconciles count and timestamp drift, and verification checks unchanged payload clocks', t => {

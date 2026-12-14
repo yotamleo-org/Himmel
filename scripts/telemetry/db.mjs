@@ -48,13 +48,14 @@ export function openTelemetryWriter(env = process.env, { schema = 1 } = {}) {
   const db = new DatabaseSync(file);
   try {
     db.exec('PRAGMA busy_timeout=3000');
-    if (schemaVersion(db) > SUPPORTED_MAX) throw new Error('unsupported telemetry schema');
+    const initialVersion = schemaVersion(db);
+    if (!supportsSchema(initialVersion, 0)) throw new Error('unsupported telemetry schema');
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
-    if (schemaVersion(db) < SUPPORTED_MAX) {
+    if (initialVersion < SUPPORTED_MAX) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const version = schemaVersion(db);
-        if (version > SUPPORTED_MAX) throw new Error('unsupported telemetry schema');
+        if (!supportsSchema(version, 0)) throw new Error('unsupported telemetry schema');
         for (const { up } of SCHEMA_CATALOG.slice(version)) db.exec(up);
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }

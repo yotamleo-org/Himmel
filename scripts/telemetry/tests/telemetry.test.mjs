@@ -2,14 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, mkdirSync, rmSync, statSync, symlinkSync, readFileSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findBin } from '../../where-are-we/lib/runtime.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { openTelemetryWriter, acquireIngestLock, backupTelemetryHistory } from '../db.mjs';
 import { openTelemetryReader, telemetryPath } from '../read.mjs';
 import { ingestT3, verifyThreadArchived } from '../ingest-t3.mjs';
 
+const LOCK_HELPERS = ['flock', 'perl', 'python3'];
 const NOW = '2026-12-10T12:00:00.000Z';
 function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'telemetry-')));
@@ -208,8 +211,9 @@ test('kernel lock contends across processes and fails closed without a helper', 
   const lockPath = join(env.HIMMEL_TELEMETRY_DB_DIR, 'ingest.lock');
   const child = `import { acquireIngestLock } from ${JSON.stringify(new URL('../db.mjs', import.meta.url).href)};
     try { acquireIngestLock().release(); } catch (e) { console.error(e.message); process.exitCode = 1; }`;
-  for (const helper of ['perl', 'python3']) {
-    const binary = execFileSync('sh', ['-c', 'command -v "$1"', 'helper', helper], { encoding: 'utf8' }).trim();
+  for (const helper of LOCK_HELPERS) {
+    const binary = findBin([helper]);
+    if (!binary) continue;
     const bin = join(root, helper);
     mkdirSync(bin);
     symlinkSync(binary, join(bin, helper));
@@ -230,4 +234,16 @@ test('kernel lock contends across processes and fails closed without a helper', 
   process.env.PATH = empty;
   try { assert.throws(() => acquireIngestLock(env), /lock unavailable/); }
   finally { process.env.PATH = original; }
+});
+
+test('lock portability suite accepts a PATH missing optional helpers', t => {
+  const { root, env } = fixture(t);
+  const bin = join(root, 'private-bin');
+  mkdirSync(bin);
+  const helper = LOCK_HELPERS.find(name => findBin([name]));
+  if (helper) symlinkSync(findBin([helper]), join(bin, helper));
+  const result = spawnSync(process.execPath, ['--test', '--test-name-pattern=^kernel lock contends', fileURLToPath(import.meta.url)], {
+    env: { ...env, TMPDIR: root, SQLITE_TMPDIR: root, PATH: bin }, encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
