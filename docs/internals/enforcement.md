@@ -6006,6 +6006,20 @@ The PostToolUse array of `.claude/settings.json` is the inventory of hooks that 
 `shadow-ledger.mjs` are the passive observability taps described below, not
 enforcement hooks.
 
+### `inject-search-tools-note.sh` — search fallback note (matcher `Bash`)
+
+Claude Code can omit the Grep and Glob tools while its own prompt still
+recommends them, and it refuses a call to a missing tool before any PreToolUse
+hook runs. After a Bash call, this hook reads the session's (or subagent's) tool
+list from the first 1 MiB of its transcript. If the list has Bash and neither
+tool, it says so once, as `additionalContext`; a marker under `TMPDIR` (else
+`~/himmel_tmp`) keeps later calls from reading the transcript. It prints nothing when either tool is
+present or the list cannot be read, and nothing is added to sessions at start.
+So a session that calls Grep before its first successful Bash call is not
+warned in time, and the note does not return after a compaction.
+`scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the
+behaviour goes away.
+
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 
 Both scripts are wired across many hook events — PreToolUse, PostToolUse,

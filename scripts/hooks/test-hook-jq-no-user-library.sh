@@ -147,6 +147,7 @@ scripts/hooks/guard-worker-context-handoff.sh	pending	-	-
 scripts/hooks/guard-worker-milestone-message.sh	pending	-	-
 scripts/hooks/guard-worker-wakeup.sh	pending	-	-
 scripts/hooks/inject-initiative.sh	pending	-	-
+scripts/hooks/inject-search-tools-note.sh	post-bash-shape	shape	-
 scripts/hooks/inject-where-are-we.sh	pending	-	-
 scripts/hooks/jira-nudge-on-end.sh	pending	-	-
 scripts/hooks/lib-cmdpos-clean.sh	pending	-	-
@@ -253,6 +254,7 @@ pre-read	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","
 pre-webfetch	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"WebFetch","tool_input":{"url":"https://example.invalid/","prompt":"x"}}
 pre-agent	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Agent","tool_input":{"description":"d","prompt":"p","subagent_type":"general-purpose"}}
 post-bash	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"","stderr":"","interrupted":false}}
+post-bash-shape	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","transcript_path":"shape.jsonl","tool_name":"Bash","tool_input":{"command":"ls"}}
 post-failure	{"hook_event_name":"PostToolUseFailure","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"false"},"error":"Exit code 1"}
 session-start	{"hook_event_name":"SessionStart","session_id":"s-hookjq","cwd":"/work","source":"startup"}
 session-end	{"hook_event_name":"SessionEnd","session_id":"s-hookjq","cwd":"/work","reason":"other"}
@@ -889,6 +891,8 @@ hostile_home() {
     printf '%s\n' "$1" > "$HOME_OUT/.jq"
 }
 CANARY='def HOSTILE_JQ_CANARY: ;'
+
+setup_shape() { printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' > "$1/shape.jsonl"; }
 
 sites_each() {
     local sp sr ss sa
