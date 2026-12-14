@@ -462,7 +462,8 @@ SCRAPLING_PYTHON_OVERRIDE = {
     "x-scrapling": "X_SCRAPLING_PYTHON",
     "youtube-scrapling": "YT_SCRAPLING_PYTHON",
 }
-SCRAPLING_CAPABILITY = """import os
+SCRAPLING_CAPABILITY = """import os, sys
+sys.path[:] = [p for p in sys.path if p]
 from scrapling.fetchers import StealthyFetcher
 from patchright.sync_api import sync_playwright
 with sync_playwright() as p:
@@ -489,7 +490,7 @@ def probe_scrapling(
     if source == "youtube-scrapling" and not shutil.which("yt-dlp", path=env.get("PATH")):
         return ProbeResult("transport-fail", "yt-dlp missing from PATH (the transcript source)")
     try:
-        completed = command([str(py), "-P", "-c", SCRAPLING_CAPABILITY],
+        completed = command([str(py), "-c", SCRAPLING_CAPABILITY],
                             env=child_env if child_env is not None else env, timeout=TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return ProbeResult("transport-fail", "scrapling check invocation failed")

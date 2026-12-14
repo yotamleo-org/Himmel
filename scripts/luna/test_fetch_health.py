@@ -369,7 +369,7 @@ class FetchHealthTests(unittest.TestCase):
             ("GET", "https://api.firecrawl.dev/v2/team/credit-usage"),
         ]))
         self.assertEqual(sorted(a[1:3] for a in argvs),
-                         sorted([["-P", "-c"]] * 3 + [["api", "rate_limit"]]))
+                         sorted([["-c", fetch_health.SCRAPLING_CAPABILITY]] * 3 + [["api", "rate_limit"]]))
 
     def test_json_run_lists_results_and_skipped_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -816,8 +816,16 @@ class ScraplingProbeTests(unittest.TestCase):
             r = self.probe(source, self.command(0))
             self.assertEqual(r.status, "ok", source)
         for args in self.seen:
-            self.assertEqual(args, [str(self.py), "-P", "-c", fetch_health.SCRAPLING_CAPABILITY])
+            self.assertEqual(args, [str(self.py), "-c", fetch_health.SCRAPLING_CAPABILITY])
         self.assertEqual(len(self.seen), 3)
+
+    def test_the_check_program_ignores_modules_in_the_working_directory(self):
+        planted = self.tmp / "scrapling"
+        planted.mkdir()
+        (planted / "__init__.py").write_text("raise SystemExit(9)\n", encoding="utf-8")
+        done = subprocess.run([sys.executable, "-c", fetch_health.SCRAPLING_CAPABILITY],
+                              cwd=self.tmp, capture_output=True, text=True, check=False)
+        self.assertNotEqual(done.returncode, 9, done.stderr)
 
     def test_missing_browser_and_failed_import_are_transport_fail(self):
         self.venv()

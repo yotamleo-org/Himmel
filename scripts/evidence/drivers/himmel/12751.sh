@@ -30,7 +30,7 @@ def run(extra):
     def command(args, **kwargs):
         raise OSError("no command in this driver")
 
-    env = {"HOME": str(work), "PATH": "", "HIMMEL_FIRECRAWL_LEDGER": str(work / "ledger.jsonl"), **extra}
+    env = {"HOME": str(work / f"home{len(extra)}"), "PATH": "", "HIMMEL_FIRECRAWL_LEDGER": str(work / "ledger.jsonl"), **extra}
     results = module.run_probes(env, http=http, command=command, repo_root=work)
     print(f"  configured: {', '.join(sorted(extra)) or 'nothing'};")
     print(f"  probed: {', '.join(sorted(results))};")
@@ -41,15 +41,14 @@ def run(extra):
 
 keyless = {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"}
 sources, urls = run({})
-keyless_hosts = {urlparse(url).hostname for url in urls}
+keyless_urls = urls
 if any("r.jina.ai" in url for url in urls) or "jina-reader" in sources:
     sys.exit("jina-reader is still probed")
 if sources != keyless:
     sys.exit("an unconfigured backend is still probed")
 
 sources, urls = run({"FIRECRAWL_API_KEY": "x"})
-added = [url for url in urls if urlparse(url).hostname not in keyless_hosts]
-if sources != keyless | {"firecrawl"} or added != ["https://api.firecrawl.dev/v2/team/credit-usage"]:
+if sources != keyless | {"firecrawl"} or urls != keyless_urls + ["https://api.firecrawl.dev/v2/team/credit-usage"]:
     sys.exit("a configured Firecrawl key is not checked by credit-usage alone")
 PY
 then
