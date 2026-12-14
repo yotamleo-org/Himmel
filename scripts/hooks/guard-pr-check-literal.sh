@@ -424,9 +424,7 @@ st_tokenize() {
                 esac
                 ;;
             '(')
-                j=$((i + 1))
-                while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
-                if [ "$wg" = 1 ] || { [ "$win" = 1 ] && [ "${s:j:1}" = e ]; }; then ST_ZSH=1; fi
+                if [[ $win = 1 && ${s:i+1:1} != ')' && ! $w =~ ^[A-Za-z_][A-Za-z0-9_]*\+?=$ ]]; then ST_ZSH=1; fi
                 _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
             ')')
                 case "$top" in
@@ -729,7 +727,7 @@ _st_sed_script() {
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
 if [ "$PR_TOKENIZED" = 0 ]; then
-    if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]]\(e ]]; then ST_ZSH=1; fi
+    if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]\$=\;\&\|\<\>\(]\([^\)] ]]; then ST_ZSH=1; fi
 fi
 if [ "$ST_ZSH" = 1 ]; then
     case "$gate_dir:$flat" in
@@ -1442,13 +1440,18 @@ readers_only && exit 0
 interp_data_only && exit 0
 rtk_proxy=0
 if [ "$PR_TOKFAIL" = 0 ]; then
-    k=0 sg=-1 cw=-1 prev_word=''
+    k=0 sg=-1 cw=-1 rtk_flags=0
     [ "$ST_SUBST" = 1 ] && ! st_procsub_only && PR_GIT_UNSAFE=1
     while [ "$k" -lt "$ST_N" ]; do
-        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; prev_word=''; fi
+        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; rtk_flags=0; fi
         if [ -z "${ST_RO[k]}" ]; then
-            if [ "${prev_word##*/}" = rtk ] && [ "${ST_W[k]}" = proxy ]; then rtk_proxy=1; fi
-            prev_word=${ST_W[k]}
+            case "${ST_W[k]}" in
+                -*) ;;
+                rtk|*/rtk) rtk_flags=1 ;;
+                *)
+                    if [ "$rtk_flags" = 1 ] && [ "${ST_W[k]}" = proxy ]; then rtk_proxy=1; fi
+                    rtk_flags=0 ;;
+            esac
             if [ "$cw" -lt 0 ]; then
                 [ "${ST_X[k]}${ST_G[k]}" = 00 ] || [ "${ST_W[k]}" = '{' ] || PR_GIT_UNSAFE=1
                 cw=$k
@@ -1828,6 +1831,12 @@ mention_only_wide() {
         cw=$k
         case "$w" in
             rtk | timeout)
+                if [ "$w" = rtk ]; then
+                    while [ "$((k + 1))" -lt "$ST_N" ] && [ "${ST_S[k + 1]}" = "$sg" ] &&
+                        [ -z "${ST_RO[k + 1]}" ] && [[ ${ST_W[k + 1]} =~ ^-v+$ ]]; do
+                        k=$((k + 1))
+                    done
+                fi
                 [ "$((k + 2))" -lt "$ST_N" ] && [ "${ST_S[k + 2]}" = "$sg" ] || return 1
                 [ -z "${ST_RO[k + 1]}${ST_RO[k + 2]}" ] && [ "${ST_Q[k + 1]}${ST_X[k + 1]}${ST_G[k + 1]}" = 000 ] || return 1
                 if [ "$w" = rtk ]; then

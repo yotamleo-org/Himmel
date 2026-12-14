@@ -18,12 +18,14 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_E
 repo="$w/anchor"
 wt="$w/wt"
 git init -q -b main "$repo" || { echo "setup: no fixture repository"; exit 2; }
-{ mkdir -p "$repo/scripts/cr" &&
+{ mkdir -p "$repo/scripts/cr" "$repo/scripts/handover" &&
+    echo 'echo merge' >"$repo/scripts/handover/merge-on-green.sh" &&
     echo 'echo suites' >"$repo/scripts/cr/impacted-suites.sh" &&
     echo ': handoff' >"$repo/scripts/cr/anchor-handoff.sh"; } || { echo "setup: no gate files"; exit 2; }
 { git -C "$repo" add -A && git -C "$repo" commit -q -m base; } || { echo "setup: no base commit"; exit 2; }
 git -C "$repo" worktree add -q -b feat/x "$wt" || { echo "setup: no worktree"; exit 2; }
 echo ': edited' >>"$wt/scripts/cr/impacted-suites.sh" || { echo "setup: edit failed"; exit 2; }
+echo ': edited' >>"$wt/scripts/handover/merge-on-green.sh" || { echo "setup: edit failed"; exit 2; }
 
 bad=""
 check() {
@@ -40,14 +42,27 @@ check() {
     echo "1. plain readers"
     check 0 'grep x scripts/cr/*.sh'
     check 0 'rtk proxy grep -n bash scripts/cr/impacted-suites.sh'
+    check 0 'rtk -v grep proxy scripts/cr/*.sh'
+    check 0 'rtk -v proxy grep x scripts/cr/impacted-suites.sh'
     check 0 'W=scripts/cr; grep x "$W/impacted-suites.sh"'
 
     echo "2. Zsh glob qualifier"
     check 2 "grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)"
+    check 2 "grep x scripts/cr/impacted-suites.sh(Ne:'bash \$REPLY':)"
+    check 2 "grep x scripts/cr/impacted-suites.sh(Ne:'bash scripts/cr/impacted-suites.sh':)"
+    check 2 "grep x scripts/cr/impacted-suites.sh(oe:'bash \$REPLY':)"
+    check 2 "grep x scripts/cr/impacted-suites.sh(.e:'bash \$REPLY':)"
+    check 2 "cat scripts/cr/impacted-suites.sh(.e:'source \$REPLY':)"
+    check 2 'grep x scripts/cr/impacted-suites.sh(+f)'
+    check 2 "wc -l scripts/handover/merge-on-green.sh(Ne:'bash \$REPLY':)"
 
     echo "3. proxy execution"
     check 2 'rtk proxy ./scripts/cr/impacted-suites.sh'
     check 2 'rtk proxy =bash scripts/cr/impacted-suites.sh'
+    check 2 'rtk -v proxy ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk -vv proxy ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk -vv proxy ./scripts/handover/merge-on-green.sh'
+    check 2 'rtk -v proxy =bash scripts/cr/impacted-suites.sh'
 
     echo "4. directory supplied through a variable"
     check 2 'W=scripts/cr; grep x $W/impacted-suites.sh; bash $W/impacted-suites.sh'

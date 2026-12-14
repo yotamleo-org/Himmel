@@ -2947,6 +2947,9 @@ grep -F '*(e:code:)' scripts/cr/*.sh; echo '$=W ${~W} $A[(e)1]'
 rtk proxy grep -F '=bash' scripts/cr/impacted-suites.sh
 rtk proxy grep x scripts/cr/*.sh; echo status=$?
 rtk grep proxy scripts/cr/*.sh
+rtk -v grep proxy scripts/cr/*.sh
+rtk -v proxy grep x scripts/cr/impacted-suites.sh
+grep -F '(Ne:example:)' scripts/cr/impacted-suites.sh
 grep -En "$name *[(]" scripts/cr/impacted-suites.sh
 grep -En "$name \$A[(e)1]" scripts/cr/impacted-suites.sh
 grep x scripts/cr/*.sh; echo \$=W
@@ -2962,6 +2965,23 @@ while IFS= read -r v; do
 done <<'DENY12779'
 grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)
 grep x scripts/cr/*.sh; ls scripts/cr/*.sh(e:'bash $REPLY':)
+grep x scripts/cr/impacted-suites.sh(Ne:'bash $REPLY':)
+grep x scripts/cr/impacted-suites.sh(Ne:'bash scripts/cr/impacted-suites.sh':)
+grep x scripts/cr/impacted-suites.sh(oe:'bash $REPLY':)
+grep x scripts/cr/impacted-suites.sh(.e:'bash $REPLY':)
+cat scripts/cr/impacted-suites.sh(.e:'source $REPLY':)
+grep x scripts/cr/impacted-suites.sh(+f)
+wc -l scripts/handover/merge-on-green.sh(Ne:'bash $REPLY':)
+rtk -v proxy ./scripts/cr/impacted-suites.sh
+rtk -vv proxy ./scripts/cr/impacted-suites.sh
+rtk -vv proxy ./scripts/handover/merge-on-green.sh
+rtk -v proxy =bash scripts/cr/impacted-suites.sh
+rtk -v 2>/dev/null -v proxy ./scripts/cr/impacted-suites.sh
+W=ok rtk -v proxy ./scripts/cr/impacted-suites.sh
+if rtk -v proxy ./scripts/cr/impacted-suites.sh; then echo done; fi
+! rtk proxy ./scripts/cr/impacted-suites.sh
+grep x scripts/cr/*=(+f)
+grep x scripts/cr/*.sh; echo ${W:-x}; grep x scripts/cr/impacted-suites.sh(+f)
 rtk proxy ./scripts/cr/impacted-suites.sh
 rtk proxy =bash scripts/cr/impacted-suites.sh
 rtk proxy rtk proxy ./scripts/handover/merge-on-green.sh
