@@ -235,11 +235,9 @@ DENY_ARGS="--settings $DENY_FILE"
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
-UNCHECKED=""
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
     if ! wanted "claudeAgent_$p" && ! grep -qxF -- "$p.json" <<<"$ONLY_FILES"; then
-        UNCHECKED="$UNCHECKED $p"
         continue
     fi
     sp="$("$RESOLVER" "$p" 2>/dev/null)"; sp_rc=$?
@@ -421,10 +419,9 @@ printf '%s' "$NEW" | jq -r '
   (.providerInstances // {}) as $pi
   | "codex", "claudeAgent"
   | select(($pi[.] // {}) | .enabled != false and (.config | if type == "object" then .enabled else null end) != false)'
-for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]') $UNCHECKED; do
+for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
     id="claudeAgent_$p"
     case "$id" in *_chief*) continue ;; esac
-    ! grep -Eqi "$DENIED_ID" <<<"$id" || continue
     printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
 done
 for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do

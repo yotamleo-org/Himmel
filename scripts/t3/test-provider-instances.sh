@@ -960,6 +960,20 @@ out="$(only_run "--only hand" CSTUB_LIST=creative CSTUB_BAD=creative)"; rc=$?
 expect_eq "OS-hand a hand-named instance resolves the profile it launches: rc 0" "$rc" 0
 expect_eq "OS-hand it gets the limits switch" "$(limits_of "$AS" hand)" false
 
+fresh_as '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true}}}'
+out="$(only_run "--only codex_design" CSTUB_LIST=design)"
+expect_fail "OS-narrow an unchecked profile is not put on the narrow list" grep -qx claudeAgent_alpha <<<"$out"
+fresh_as
+out="$(agy_run_with "--only claudeAgent_alpha" STUB_RC=3)"; rc=$?
+expect_eq "OS-agy an unnamed Antigravity check error is not run: rc 0" "$rc" 0
+fresh_as
+out="$(agy_run_with "--only antigravity_design" STUB_RC=1 STUB_ERR=agy-why)"; rc=$?
+expect_eq "OS-agy a named NOT OK profile: rc 0" "$rc" 0
+expect_ok "OS-agy its stderr diagnostic is shown" grep -q agy-why <<<"$out"
+fresh_as
+agy_run_with "--only antigravity_design" STUB_RC=3 >/dev/null; rc=$?
+expect_eq "OS-agy the named profile itself errors: rc 2" "$rc" 2
+
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
