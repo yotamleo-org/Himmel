@@ -124,7 +124,8 @@ mkdir -p "$tmp/bin" "$tmp/sys"
 for t in python3 bash env cat mkdir cp dirname; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
 cat > "$tmp/bin/yt-dlp" <<'STUB'
 #!/usr/bin/env bash
-echo "$*" > "$YTDLP_CALLS"
+echo "$*" >> "$YTDLP_CALLS"
+case " $* " in *" --sub-langs en"*|*",en.*"*) [ -z "${YTDLP_429:-}" ] || exit 1 ;; esac
 tmpl=""
 while [ $# -gt 0 ]; do case "$1" in -o) shift; tmpl="$1" ;; esac; shift; done
 for lang in ${YTDLP_LANGS:-en-orig}; do cp "$YTDLP_SUBS" "$(dirname "$tmpl")/Xxuxg8PcBvc.$lang.json3"; done
@@ -140,8 +141,8 @@ assert "yt-dlp: no config, no download, json3, URL after --" ok "$a"
 case "$calls" in *cookie*) a=cookie ;; *) a=none ;; esac
 assert "yt-dlp gets no cookie" none "$a"
 assert "en-orig track recorded as en" en "$(jq_py "$tmp/ytdlp.json" 'd["transcript_lang"]')"
-case "$calls" in *"--sub-langs en.*,en,.*-orig "*) a=ok ;; *) a="$calls" ;; esac
-assert "yt-dlp also asks for the original-language auto track" ok "$a"
+case "$calls" in *"--sub-langs .*-orig "*) a=ok ;; *) a="$calls" ;; esac
+assert "yt-dlp asks for the original-language auto track on its own" ok "$a"
 PATH="$tmp/bin:$tmp/sys" YTDLP_CALLS="$tmp/ytdlp.calls" YTDLP_SUBS="$FIX/$VID.en.json3" YTDLP_LANGS="ja-orig" \
   helper --from-html "$FIX/watch.html" >"$tmp/ytdlp-ja.json"
 assert "non-English orig track parsed" "20 None" "$(jq_py "$tmp/ytdlp-ja.json" 'str(len(d["transcript"]))+" "+str(d["transcript_error"])')"
@@ -152,6 +153,32 @@ assert "an English track still wins over the orig track" en-GB "$(jq_py "$tmp/yt
 PATH="$tmp/sys" helper --from-html "$FIX/watch.html" >"$tmp/noytdlp.json"
 assert "no yt-dlp: metadata still ok" ok "$(jq_py "$tmp/noytdlp.json" 'd["status"]')"
 assert "no yt-dlp: transcript error named" yt_dlp_missing "$(jq_py "$tmp/noytdlp.json" 'd["transcript_error"]')"
+
+PATH="$tmp/bin:$tmp/sys" YTDLP_CALLS="$tmp/ytdlp.calls" YTDLP_SUBS="$FIX/$VID.en.json3" YTDLP_LANGS="iw-orig" YTDLP_429=1 \
+  helper --from-html "$FIX/watch.html" >"$tmp/429.json"
+assert "translated track 429: original track kept" "20 iw None" \
+  "$(jq_py "$tmp/429.json" 'str(len(d["transcript"]))+" "+str(d["transcript_lang"])+" "+str(d["transcript_error"])')"
+
+cat > "$tmp/stt.py" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("yt_watch", sys.argv[1])
+w = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(w)
+calls = []
+w.orig_captions = lambda vid: None
+w.whisper_text = lambda vid: (calls.append(vid) or "spoken words", "stub")
+out = json.load(open(sys.argv[2]))
+w.attach_transcript(out, "Xxuxg8PcBvc", "s", sys.argv[3])
+print(len(calls), out["transcript_method"])
+PY
+PATH="$tmp/bin:$tmp/sys" YTDLP_CALLS="$tmp/ytdlp.calls" YTDLP_SUBS="$FIX/$VID.en.json3" YTDLP_LANGS=" " \
+  helper --from-html "$FIX/watch.html" >"$tmp/nocaps.json"
+assert "no captions: ok with an empty transcript" "ok 0 transcript_empty" \
+  "$(jq_py "$tmp/nocaps.json" 'd["status"]+" "+str(len(d["transcript"]))+" "+d["transcript_error"]')"
+assert "no captions: handed to speech-to-text" "1 faster-whisper:stub" \
+  "$(python3 "$tmp/stt.py" "$TOOLS_DIR/yt-watch.py" "$tmp/nocaps.json" "$tmp/ev")"
+assert "control: captions present, no speech-to-text" "0 yt-dlp-captions" \
+  "$(python3 "$tmp/stt.py" "$TOOLS_DIR/yt-watch.py" "$tmp/429.json" "$tmp/ev2")"
 
 mkdir -p "$tmp/tools/node_modules/js-yaml"
 cp -r "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$TOOLS_DIR/fxtwitter-enrich.mjs" "$TOOLS_DIR/lib" "$tmp/tools/"
