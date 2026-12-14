@@ -35,12 +35,11 @@ unwire_statusline() {
     echo "  repointed himmel statusLine to bash-bar fallback (if present) -> $settings"
   else
     printf '%s' "$base" | jq --arg re "$match_re" --arg gate "$hud_gate" '
-      if ((.statusLine.command? // "") | test($re))
-      then del(.statusLine)
-        | if $gate == "1" and (.env | type) == "object"
-          then del(.env.CLAUDE_HUD_ALLOW_EXTRA_CMD) | if .env == {} then del(.env) else . end
-          else . end
-      else . end
+      ((.statusLine.command? // "") | test($re)) as $ours
+      | if $ours then del(.statusLine) else . end
+      | if $gate == "1" and (.env | type) == "object" and ($ours or .env.CLAUDE_HUD_ALLOW_EXTRA_CMD == "1")
+        then del(.env.CLAUDE_HUD_ALLOW_EXTRA_CMD) | if .env == {} then del(.env) else . end
+        else . end
     ' > "$tmp" || { rm -f "$tmp"; return 1; }
     mv "$tmp" "$settings" || { rm -f "$tmp"; return 1; } # prim-ok: mktemp sibling cp -p copy of the target, so the rename is atomic and keeps its mode
     echo "  removed himmel statusLine (if present) -> $settings"

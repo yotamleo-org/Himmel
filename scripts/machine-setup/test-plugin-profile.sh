@@ -409,7 +409,7 @@ STUB_LIST_JSON=; STUB_LIVE=
 
 out=$(run --help); rc=$?
 assert_rc "help exits 0" 0 "$rc"
-assert_has "bash help defines full as installed-only at user scope" "Enable every installed on-demand plugin at user scope" "$out"
+assert_has "bash help defines full as installed-only" "Enable every installed on-demand plugin." "$out"
 for doc in "$repo_root/docs/configuration.md" "$repo_root/docs/setup/new-machine.md"; do
   doc_text=$(tr '\n' ' ' < "$doc")
   case "$doc_text" in

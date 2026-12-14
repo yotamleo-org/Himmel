@@ -4648,8 +4648,14 @@ async function cmdEnsure(args) {
     }
   }
 
+  const keptKeys = new Set(manifest.items
+    .filter((i) => (fullById.get(i.id) || {}).desired && i.unwire && i.unwire.type === 'settings-strip')
+    .flatMap((i) => i.unwire.keys));
+  if ([...keptKeys].some((k) => k.endsWith('@himmel'))) keptKeys.add('/extraKnownMarketplaces/himmel');
+  const pruneWritesSettings = (i) => i.removable === 'per-item' && i.unwire && (writesScopeSettings({ unwire: i.unwire })
+    || (scope === 'user' && i.unwire.type === 'settings-strip' && i.unwire.keys.some((k) => !keptKeys.has(k))));
   const trackedWriterIds = towardEnabled.filter(writesScopeSettings)
-    .concat(pruneConfirmed ? towardDisabled.filter((i) => i.removable === 'per-item' && i.unwire && writesScopeSettings({ unwire: i.unwire })) : [])
+    .concat(pruneConfirmed ? towardDisabled.filter(pruneWritesSettings) : [])
     .map((i) => i.id);
   if (!args.dryRun) {
     const refusal = trackedSettingsRefusal(scope, trackedWriterIds, args);
@@ -4666,10 +4672,6 @@ async function cmdEnsure(args) {
   const disableErrors = [];
   const disabled = [];
   let disableAborted = false;
-  const keptKeys = new Set(manifest.items
-    .filter((i) => (fullById.get(i.id) || {}).desired && i.unwire && i.unwire.type === 'settings-strip')
-    .flatMap((i) => i.unwire.keys));
-  if ([...keptKeys].some((k) => k.endsWith('@himmel'))) keptKeys.add('/extraKnownMarketplaces/himmel');
   for (const item of installEngineLib.reverseDependencyOrder(pruneConfirmed ? towardDisabled : [])) {
     if (item.removable === 'per-item' && item.unwire) {
       const unwire = item.unwire.type === 'settings-strip'
@@ -4802,6 +4804,31 @@ function cmdScopeGet() {
   return 0;
 }
 
+async function retireSurvivingUserRecord(args) {
+  console.log("himmelctl: the recorded scope is 'project' but a user-scope record survives (an interrupted scope switch, or an earlier user-scope install) — it still authorizes user-scope writes.");
+  if (args.dryRun) {
+    console.log("DRY: retire the 'user' state record");
+    return 0;
+  }
+  if (!args.yes) {
+    if (!isInteractive(args)) {
+      console.error('himmelctl: non-interactive scope switch requires --yes');
+      return 2;
+    }
+    if (/^\s*n/i.test(await askConfirmSafe('Retire it? [Y/n] '))) {
+      console.log('himmelctl: declined; nothing run.');
+      return 0;
+    }
+  }
+  stateLib.deleteTarget('user');
+  if ((stateLib.load().targets || {}).user) {
+    console.error("himmelctl: the user-scope record is still present — the switch to 'project' is NOT complete.");
+    return 1;
+  }
+  console.log("himmelctl: retired the user-scope record; run 'himmelctl ensure' to converge this project.");
+  return 0;
+}
+
 async function cmdScopeSet(args) {
   const manifest = loadManifest();
 
@@ -4815,6 +4842,7 @@ async function cmdScopeSet(args) {
   const oldScope = cachedAnswers.scope;
   const newScope = args.targetScope;
   if (oldScope === newScope) {
+    if (newScope === 'project' && (stateLib.load().targets || {}).user) return retireSurvivingUserRecord(args);
     console.log(`himmelctl: current scope is already '${oldScope}' — nothing to switch.`);
     return 0;
   }
