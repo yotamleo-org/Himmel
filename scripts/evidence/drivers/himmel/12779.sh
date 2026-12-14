@@ -80,7 +80,22 @@ check() {
     check 2 'rtk err ./scripts/cr/impacted-suites.sh'
     check 2 'rtk test ./scripts/cr/impacted-suites.sh'
 
-    echo "4. directory supplied through a variable"
+    echo "4. directory supplied through a variable or a directory change"
+    check 2 'cd scripts/cr && bash "$F"'
+    check 2 'cd scripts/cr && bash ./$F'
+    check 2 'cd scripts; cd cr; bash impacted-suites.sh'
+    check 2 'cd scripts//cr && bash impacted-suites.sh'
+    check 2 'readonly W=scripts/cr; bash "$W/$F"'
+    check 2 'mapfile -t W <<<scripts/cr; bash "$W/$F"'
+    check 2 'readarray -t W <<<scripts/cr; bash "$W/$F"'
+    check 2 'select W in scripts/cr; do bash "$W/$F"; done <<<1'
+    check 2 'W+=scripts/cr; bash "$W/$F"'
+    check 2 'W=$(echo scripts/cr); bash "$W/$F"'
+    check 2 'W=scripts//cr; bash "$W/$F"'
+    check 2 'W=scripts/./cr; bash "$W/$F"'
+    check 2 'W=scripts/CR; bash "$W/$F"'
+    check 2 'cd scripts/CR && bash impacted-suites.sh'
+    check 2 'select W in scripts/cr; do bash "$W/$F"; break; done <<<1'
     check 2 'for W in scripts/cr; do bash $W/impacted-suites.sh; done'
     check 2 'read W <<<scripts/cr; bash $W/impacted-suites.sh'
     check 2 'printf -v W scripts/cr; bash $W/impacted-suites.sh'

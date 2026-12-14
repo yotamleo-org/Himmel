@@ -2942,6 +2942,11 @@ DENY10113
 while IFS= read -r v; do
     run "12779 literal reader [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'ALLOW12779'
+cd scripts; cd docs; cd cr; bash ./build.sh "$X"
+readonly W=scripts/cr; bash ./build.sh "$OTHER"
+echo 'W+=scripts/cr'; bash ./build.sh "$W"
+W=$(echo scripts/cr); cat "$W/impacted-suites.sh"
+cd scripts/cr && grep x "$F"
 S=/scratch/claude-1000/s; bash /repo/scripts/handover/auto-commit.sh "docs(handover): x" > $S/a.log 2>&1
 cd /scratch/handover && bash ./run.sh $ARG
 for i in $(seq 1 40); do d=$(gh pr checks 921 -R yotamleo/Himmel --json name,description --jq '.[]|select(.name=="CodeRabbit")|.description' 2>/dev/null); case "$d" in *disabled*|"") sleep 30;; *) echo "921 CR: $d"; exit 0;; esac; done; echo "921 CR unchanged after 20 min: $d"
@@ -2997,6 +3002,25 @@ scripts/cr/*.sh" "$WT")" "$HR"
 while IFS= read -r v; do
     run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'DENY12779'
+cd scripts/cr && bash "$F"
+cd scripts/cr && bash ./$F
+cd scripts; cd cr; bash impacted-suites.sh
+cd scripts//cr && bash impacted-suites.sh
+readonly W=scripts/cr; bash "$W/$F"
+mapfile -t W <<<scripts/cr; bash "$W/$F"
+readarray -t W <<<scripts/cr; bash "$W/$F"
+select W in scripts/cr; do bash "$W/$F"; done <<<1
+W+=scripts/cr; bash "$W/$F"
+W=$(echo scripts/cr); bash "$W/$F"
+W=scripts//cr; bash "$W/$F"
+W=scripts/./cr; bash "$W/$F"
+W=scripts/CR; bash "$W/$F"
+cd scripts/CR && bash impacted-suites.sh
+select W in scripts/cr; do bash "$W/$F"; break; done <<<1
+W=scripts//./HandOver/./; bash "$W/$F"
+cd ./scripts/.; cd ./handover/; bash "$F"
+pushd scripts/./cR/ && bash "$F"
+W="$(echo scripts/cr)"; bash "$W/$F"
 case x in x) ;; esac; W=scripts/cr; bash $W/impacted-suites.sh
 cd scripts/cr && bash impacted-suites.sh
 cd scripts/handover && bash merge-on-green.sh
