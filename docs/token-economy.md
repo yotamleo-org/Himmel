@@ -313,9 +313,9 @@ on a sentence query, so the rewrite is redone in that PR.
 `scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise
 `scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
 or a hook refusal names the Grep or Glob tool, which sessions here do not load,
-and when the session-start text (`CLAUDE.md`, `AGENTS.md`, the worker preface,
-the `inject-search-tools-note.sh` SessionStart note) loses its conditional
-fallback to shell search.
+and when the conditional `inject-search-tools-note.sh` note on `PostToolUse`
+(Bash) is unwired or stops being conditional. That note costs a tool-equipped
+session no context bytes.
 The budget gate
 (`scripts/ci/check-claude-md-budget.sh`) counts ONLY himmel's bytes (it
 excludes the section using the installer's own boundary rule) and asserts

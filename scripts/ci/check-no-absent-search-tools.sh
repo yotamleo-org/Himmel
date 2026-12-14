@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 #   check-no-absent-search-tools.sh           scan the agent files and hook scripts, from the repo root
-#   check-no-absent-search-tools.sh FILE...   scan these files (*.md as an agent file, anything else as a hook script)
+#   check-no-absent-search-tools.sh FILE...   scan these files (agent *.md, *settings.json, the search note, else a hook)
 #
 # Exit: 0 clean, 1 a hit, 2 cannot evaluate (a named file is unreadable, or the repo scan finds no file).
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=scripts/lib/prim.sh
+. "$root/scripts/lib/prim.sh" || exit 2
 
 HOOK_SAYS='(use|using|try|trying|with|via)[[:space:]]+(the[[:space:]]+)?(Grep|Glob)[[:space:]]+tool'
-CONDITIONAL='(if|when|unless)[^.]*(tool list|your tools)'
 NOTE_HOOK=inject-search-tools-note.sh
 
 hits=0
@@ -36,43 +37,46 @@ scan_hook() {
     done <<<"$found"
 }
 
-scan_start() {
-    local file=$1 need=$2 found
-    [ -r "$file" ] || { echo "check-no-absent-search-tools: cannot read: $file" >&2; exit 2; }
-    found=$(grep -n -w -E 'Grep|Glob' "$file" | grep -v -i -E "$CONDITIONAL")
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        echo "HIT $file:${line%%:*}: session-start text names the Grep or Glob tool without saying what to do when the tool list lacks it"
-        hits=$((hits + 1))
-    done <<<"$found"
-    [ "$need" = fallback ] || return 0
-    found=$(grep -w -E 'Grep|Glob' "$file" | grep -i -E "$CONDITIONAL")
-    if ! grep -q -w -E 'git grep|git ls-files|rg|find' <<<"$found"; then
-        echo "HIT $file: no conditional fallback to shell search for a session with no Grep or Glob tool"
-        hits=$((hits + 1))
-    fi
-}
-
 scan_wiring() {
     local file=$1
     [ -r "$file" ] || { echo "check-no-absent-search-tools: cannot read: $file" >&2; exit 2; }
-    jq -e --arg h "$NOTE_HOOK" '[.hooks.SessionStart[]? | select((.matcher // "") | . == "" or . == "*")
+    jq -e --arg h "$NOTE_HOOK" '[.hooks.PostToolUse[]? | select(.matcher == "Bash")
         | .hooks[]?.command // empty | select(contains($h))]
-        | length > 0 and all(.[]; split("; else ") | all(.[]; contains($h)))' "$file" >/dev/null
+        | length == 1 and all(.[]; split("; else ") | all(.[]; contains($h)))' "$file" >/dev/null
     case $? in
         0) ;;
-        1) echo "HIT $file: SessionStart does not run $NOTE_HOOK in every branch"
+        1) echo "HIT $file: PostToolUse on Bash does not run $NOTE_HOOK once in every branch"
            hits=$((hits + 1)) ;;
         *) echo "check-no-absent-search-tools: jq failed on: $file" >&2; exit 2 ;;
     esac
 }
 
+probe_note() {
+    printf '{"session_id":"%s","transcript_path":"%s"}' "$2" "$3/$2" | TMPDIR="$3" bash "$1" 2>/dev/null
+}
+
+scan_note() {
+    local file=$1 dir first again full
+    [ -r "$file" ] || { echo "check-no-absent-search-tools: cannot read: $file" >&2; exit 2; }
+    dir=$(tmpdir) || exit 2
+    printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' >"$dir/bare"
+    printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"},{"name":"Grep"}]}}\n' >"$dir/full"
+    first=$(probe_note "$file" bare "$dir")
+    again=$(probe_note "$file" bare "$dir")
+    full=$(probe_note "$file" full "$dir")
+    rm -rf "$dir"
+    case $first in
+        *'"additionalContext"'*) [ -z "$again$full" ] && return 0 ;;
+    esac
+    echo "HIT $file: not one note for a session with no Grep or Glob tool and silence otherwise"
+    hits=$((hits + 1))
+}
+
 if [ "$#" -gt 0 ]; then
     for f in "$@"; do
-        case "${f##*/}" in
-            CLAUDE.md | AGENTS.md | *preface*.md) scan_start "$f" fallback ;;
-            GEMINI.md) scan_start "$f" any ;;
+        case "$f" in
             *settings.json) scan_wiring "$f" ;;
+            *"/$NOTE_HOOK") scan_note "$f" ;;
             *.md) scan_agent "$f" ;;
             *) scan_hook "$f" ;;
         esac
@@ -95,10 +99,7 @@ else
         echo "check-no-absent-search-tools: found $agents agent files and $hooksn hook scripts; cannot evaluate" >&2
         exit 2
     fi
-    for f in CLAUDE.md AGENTS.md docs/handover/worker-preface.md "scripts/hooks/$NOTE_HOOK"; do
-        scan_start "$f" fallback
-    done
-    scan_start GEMINI.md any
+    scan_note "scripts/hooks/$NOTE_HOOK"
     [ ! -f .claude/settings.json ] || scan_wiring .claude/settings.json
 fi
 

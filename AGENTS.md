@@ -21,7 +21,6 @@ For Jira operations, use the primary checkout’s built CLI as described in
 `docs/internals/jira-plugin.md`. For content searches, use
 `scripts/lib/qmd-bounded.sh`. For code relationships, use the `explain` or `path`
 command in `scripts/graphify/worker-graph.sh`. Run extraction on scratch copies.
-If your tool list has no Grep or Glob, never call them; search in the shell with `git grep`, `rg`, `git ls-files` or `find -maxdepth`.
 
 ## Working from a brief
 

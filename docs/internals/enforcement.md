@@ -5492,14 +5492,6 @@ as a loud MISCONFIGURED banner (rc 1) rather than a check that silently stops
 running. Suites: `scripts/luna/test-qmd-staleness.sh` (guard) and
 `scripts/hooks/test-qmd-staleness-notice.sh` (the hook's routing table).
 
-### `inject-search-tools-note.sh` — search fallback note
-
-Always on. Prints one line at session start: a session whose tool list has no
-Grep or Glob tool searches through the shell instead. The harness refuses a call
-to a missing tool before any PreToolUse hook runs, so only a notice can prevent
-it. `scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the text
-goes away.
-
 ### `inject-initiative.sh` — opt-in initiative mode
 
 Default: OFF. When `HIMMEL_INITIATIVE=1` is set in the launching shell, the
@@ -5989,6 +5981,20 @@ Paired hermetic suite: `scripts/hooks/test-jira-nudge-on-end.sh`.
 The PostToolUse array of `.claude/settings.json` is the inventory of hooks that fire AFTER a tool call completes, each with its matcher. `session-run-hook.ts` and
 `shadow-ledger.mjs` are the passive observability taps described below, not
 enforcement hooks.
+
+### `inject-search-tools-note.sh` — search fallback note (matcher `Bash`)
+
+Claude Code can omit the Grep and Glob tools while its own prompt still
+recommends them, and it refuses a call to a missing tool before any PreToolUse
+hook runs. After a Bash call, this hook reads the session's (or subagent's) tool
+list from the first 1 MiB of its transcript. If the list has Bash and neither
+tool, it says so once, as `additionalContext`; a marker under `TMPDIR` keeps
+later calls from reading the transcript. It prints nothing when either tool is
+present or the list cannot be read, and nothing is added to sessions at start.
+So a session that calls Grep before its first successful Bash call is not
+warned in time, and the note does not return after a compaction.
+`scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the
+behaviour goes away.
 
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 

@@ -21,7 +21,6 @@ writes. Rule changes, scope changes, guard relaxations and hard floors go to
 the operator. Follow standing rule 18 in `docs/handover/running-a-chief.md`.
 
 ## Claude Code sessions
-If your tool list has no Grep or Glob, never call them; search through Bash with `git grep`, `rg`, `git ls-files` or `find -maxdepth`.
 
 ### Claude invocation billing
 Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /

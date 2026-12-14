@@ -93,6 +93,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'trigger-cr-on-push.sh',
   'detect-dirty-primary.sh',
   'memory-bash-line-check.sh',
+  'inject-search-tools-note.sh',
   'check-hook-file-parse.sh',
   'record-read-clamp.sh',
   'detect-token-in-output.sh',
@@ -100,7 +101,6 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'bus-deliver-hook.sh',
   'check-update-available.sh',
   'inject-initiative.sh',
-  'inject-search-tools-note.sh',
   'qmd-staleness-notice.sh',
   'graphify-freshness-advisory.sh',
   'memory-index-state-notice.sh',
@@ -242,6 +242,7 @@ function bareCommand(script) {
 }
 
 const INSTALL_EVENT = Object.freeze({
+  'inject-search-tools-note.sh': 'PostToolUse',
   'bus-deliver-hook.sh': 'PostToolUse',
   'record-read-clamp.sh': 'PostToolUse',
   'read-clamp-failure.sh': 'PostToolUseFailure',
@@ -250,6 +251,7 @@ const INSTALL_EVENT = Object.freeze({
 });
 
 const INSTALL_MATCHER = Object.freeze({
+  'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',
 });
