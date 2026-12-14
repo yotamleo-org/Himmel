@@ -8,10 +8,11 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-w="$(mktemp -d "${HOME:?}/ev-12773.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
-trap 'rm -rf "$w"' EXIT
 git_id=(-c user.email=ev@example.invalid -c user.name=ev)
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+. scripts/lib/prim.sh || fail "no scratch helper"
+w="$(tmpdir)" || fail "no scratch directory"
+trap 'rm -rf "$w"' EXIT
 
 mkdir "$w/repo" || fail "fixture folder"
 tar -cf - scripts/docs scripts/lib scripts/hooks/check-tooling-catalog-drift.sh \
@@ -30,7 +31,7 @@ git -C "$w/repo" add scripts/docs/render-readme-charts.py || fail "stage the edi
 if (cd "$w/repo" && GIT_CONFIG_PARAMETERS="'core.autocrlf=true'" bash scripts/hooks/check-tooling-catalog-drift.sh) > "$w/gate" 2>&1; then
     echo "   the gate accepted the current charts"
 else
-    grep -v '^ ' "$w/gate" | tail -n 3 # tail-pipe-ok: prints the refusal only, the verdict is already taken
+    grep -v '^ ' "$w/gate"
     bad+=("the gate refused current charts")
 fi
 git -C "$w/repo" reset -q || fail "unstage"
@@ -40,7 +41,7 @@ echo "2. the gate's suite under commit.gpgsign=true with no usable signer"
 if (cd "$w/repo" && GIT_CONFIG_PARAMETERS="'commit.gpgsign=true' 'gpg.program=false'" bash scripts/hooks/test-check-tooling-catalog-drift.sh) > "$w/suite" 2>&1; then
     echo "   the suite passed"
 else
-    grep -E 'FAIL|error|gpg' "$w/suite" | sed "s|$w|<scratch>|g" | tail -n 3 # tail-pipe-ok: prints the failure only, the verdict is already taken
+    grep -E 'FAIL|error|gpg' "$w/suite" | sed "s|$w|<scratch>|g"
     bad+=("the suite failed under mandatory signing")
 fi
 
