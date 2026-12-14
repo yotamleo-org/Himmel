@@ -266,6 +266,7 @@ _c_ops_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`]/$'\n'}; }
 _c_ops_eq_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`=]/$'\n'}; }
 _c_join_continuations() { local LC_ALL=C; REPLY=${1//$'\\\n'/}; }
 _c_join_continuations "$cmd"
+joined=$REPLY
 _c_unquote "$REPLY"
 flat=$REPLY
 gate_dir=0
@@ -289,10 +290,10 @@ st_tokenize() {
         c=${s:i:1}
         top=''
         [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
-        if [[ $c = '$' ]]; then
-            _c_join_continuations "${s:i+1}"
-            [[ $REPLY =~ ^$ZSH_PARAM_RE ]] && ST_ZSH=1
-        fi
+        case "$c" in
+            '$') case "${s:i+1:2}" in [=~]*|'{'[=~\(]) ST_ZSH=1 ;; esac ;;
+            '(') if [[ $wx = 1 && $w = *'[' ]]; then ST_ZSH=1; fi ;;
+        esac
         if [ "$top" = D ]; then
             case "$c" in
                 '"') ctx=${ctx%?}; i=$((i + 1)) ;;
@@ -712,7 +713,7 @@ _st_sed_script() {
 }
 
 PR_TOKENIZED=0
-st_tokenize "$cmd" && PR_TOKENIZED=1
+st_tokenize "$joined" && PR_TOKENIZED=1
 if [ "$PR_TOKENIZED" = 0 ]; then
     if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]]\(e ]]; then ST_ZSH=1; fi
 fi
@@ -722,6 +723,10 @@ if [ "$ST_ZSH" = 1 ]; then
             shown=${cmd:0:200}
             deny "a Zsh glob qualifier or parameter expansion beside a gate path cannot be proven inert. Use a plain glob or a literal reader argument." ;;
     esac
+fi
+if [ "$joined" != "$cmd" ]; then
+    PR_TOKENIZED=0
+    st_tokenize "$cmd" && PR_TOKENIZED=1
 fi
 if [ "$ST_ANSIC" = 1 ] && { [ "${BASH_VERSINFO[0]}" -lt 4 ] \
     || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; }; then

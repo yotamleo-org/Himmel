@@ -2980,6 +2980,12 @@ DENY12779
 run "12779 continued parameter flag -> deny" 2 \
     "$(payload 'grep x scripts/cr/*.sh; echo $\
 =W' "$WT")" "$HR"
+run "12779 continued qualifier on a literal filename -> deny" 2 \
+    "$(payload "grep x scripts/cr/impacted-suites.sh(\\
+e:'bash scripts/cr/impacted-suites.sh':)" "$WT")" "$HR"
+run "12779 continued quoted qualifier -> allow" 0 \
+    "$(payload "grep -F '(e:example:)' \\
+scripts/cr/impacted-suites.sh" "$WT")" "$HR"
 for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
     g -C "$WT" checkout -q -- "$t13"
 done
