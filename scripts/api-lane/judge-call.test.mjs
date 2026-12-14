@@ -602,6 +602,7 @@ test('only an unambiguous missing-material NO-GO gets a thin-question cause', ()
     ['NO-GO', thin + '\nfinding: scripts/x.sh:3'],
     ['NO-GO', thin + '\n- finding: scripts/x.sh:3'],
     ['NO-GO', thin + '\n1. finding: scripts/x.sh:3'],
+    ['NO-GO', thin + '  \n1. **Finding**: scripts/x.sh:3'],
     ['NO-GO', thin + '\ncause: thin-question'],
     ['NO-GO', thin + '\ncause: defect'],
     ['NO-GO', thin.replace('other', 'option-parsing')],

@@ -44,7 +44,7 @@ function parse(rawFile, head, evidenceOut) {
     const classes = lines.filter((line) => line.trimStart().startsWith('class:'));
     if (causes.length === 1 && causes[0] === 'cause: thin-question' &&
         classes.length === 1 && classes[0] === 'class: other' &&
-        !lines.some((line) => /^[^a-z]*finding\s*:/i.test(line))) parsed.cause = 'thin-question';
+        !lines.some((line) => /(?:^|[^a-z0-9])finding[^a-z0-9]*:/i.test(line))) parsed.cause = 'thin-question';
   }
   return out('VERDICT', 'verdict parsed', parsed);
 }
