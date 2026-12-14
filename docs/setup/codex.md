@@ -101,6 +101,13 @@ access`. A `git commit` on a merged-PR branch should likewise hit
 `⛔ block-merged-pr-commit`. If a command runs instead of blocking, the hooks
 aren't trusted/loaded. Re-check §3/§4.
 
+### Optional: a floor Codex itself enforces
+
+Hooks can only judge the command text they see. To stop
+`danger-full-access`, `approval_policy = "never"` and disabled hooks no matter
+how Codex is launched, install himmel's `requirements.toml` into `/etc/codex`:
+[`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).
+
 ### Design and creative profiles in T3 Code
 
 T3 Code can start a Codex thread on `codex_design` or `codex_creative`, with the design, motion, 3D,

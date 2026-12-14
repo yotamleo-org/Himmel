@@ -92,6 +92,35 @@ bash scripts/codex/bump-codex-sessionend-timeout.sh              # patch in plac
 bash scripts/codex/bump-codex-sessionend-timeout.sh --dry-run    # report, change nothing
 ```
 
+## Sandbox, approval and hooks floor (`install-codex-floor.sh`)
+
+Codex reads `/etc/codex/requirements.toml` itself and clamps whatever a flag, a
+`-c` override, a profile or `config.toml` asks for, so the shape of the command
+line (a variable, `eval`, `npx`, an absolute path) does not matter.
+[`codex-requirements.toml`](codex-requirements.toml) is himmel's floor: no
+`danger-full-access`, no `approval_policy = "never"`, hooks stay on.
+
+```sh
+bash scripts/codex/install-codex-floor.sh --print-sudo-command   # run what it prints
+bash scripts/codex/install-codex-floor.sh --verify               # installed and enforced?
+```
+
+It is opt-in and needs root once. It covers every Codex run on the host,
+including your own interactive sessions and apps that drive Codex: a
+"full access" or "never ask" choice falls back to the narrower value with a
+warning. `codex exec` defaults to `never`, so it now runs as `on-request`, where
+a request to approve is rejected and returned to the model. Restart a running
+Codex app-server daemon after installing.
+
+What it does not do:
+
+- restrict your own `~/.codex/rules` `allow` entries or automatic approval
+  review (`--approve-for-me`), which can still approve a run outside the sandbox;
+- require any particular hook: a hook removed from config, or never trusted, does
+  not run;
+- stop a process that already has an unsandboxed shell from hiding `/etc/codex`
+  in its own mount namespace.
+
 ## Dispatching codex impl workers (lane chokepoint)
 
 The `codex-exec` impl lane (`scripts/lanes/lanes.json`) dispatches codex CLI
@@ -262,6 +291,10 @@ from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
   via `CODEX_BIN`, asserts marketplace-register-when-absent, per-plugin enable,
   idempotency, `--dry-run`, missing-CLI exit, non-destructiveness, `--plugins`.
   Auto-discovered by `scripts/ci/run-shell-tests.sh`.
+
+- `scripts/codex/test-install-codex-floor.sh` — installer rows everywhere; with
+  `codex` and `bwrap` present it also mounts the floor at a private `/etc/codex`
+  with no network and checks the real binary enforces it.
 
 > Not to be confused with the project-local Codex **guardrail** wiring in the
 > repo's `.codex/` dir (hooks adapter). That fires guardrails
