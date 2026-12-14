@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // one-shot Gemini API launcher.
-// Sends ONE tool-free prompt to the Gemini Developer API (generateContent), billed to the Google account named by
+// Sends one prompt (tool-free by default) to the Gemini Developer API (generateContent), billed to the Google account named by
 // HIMMEL_GEMINI_ACCOUNT, under the same cap / reserve / settle ledger as the Anthropic and OpenAI API lanes
 // (scripts/lib/api-credit-state.mjs), kept on its own roster so the three never share an account.
 //
 // Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P
 //                            [--output-format text|json] [--effort minimal|low|medium|high]
-//                            [--append-system-prompt-file F]  (no other flags)
+//                            [--append-system-prompt-file F] [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
 //        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
 // Env:   HIMMEL_API_LANE=on  HIMMEL_GEMINI_ACCOUNT=<A|B|C|D>   (auto is not supported)
 //        [HIMMEL_GEMINI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-gemini/config.json
@@ -33,6 +33,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readonlyTools, toolBudget, ToolRefusal } from './readonly-tools.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
 import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
@@ -93,6 +94,9 @@ function parseArgs(argv) {
     else if (a === '--output-format') o.format = value(i++, a);
     else if (a === '--effort') o.effort = value(i++, a);
     else if (a === '--append-system-prompt-file') o.sysFile = value(i++, a);
+    else if (a === '--tools') o.tools = value(i++, a);
+    else if (a === '--tool-root') o.toolRoot = value(i++, a);
+    else if (a === '--tool-ref') o.toolRef = value(i++, a);
     else refuse(`unsupported flag ${a.slice(0, 40)}`);
   }
   if (!o.p) refuse('-p is required');
@@ -686,6 +690,10 @@ async function main() {
   const files = o.sysFile ? [o.sysFile, sysReal] : [];
   preReservationPathScan({ ...guard, texts: [system, prompt], files });
 
+  if (o.tools && (o.corpora.length !== 1 || o.corpora[0] !== 'himmel-code' || o.purpose !== 'inference')) {
+    refuse('tools require --corpus himmel-code --purpose inference');
+  }
+  const tools = readonlyTools(o, input => preReservationPathScan({ ...guard, ...input }));
   const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
   const jobId = `gemini-${Date.now()}-${process.pid}`;
   admitPrivate({ ...egress, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
@@ -712,11 +720,18 @@ async function main() {
   if (maxOut > outCap) maxOut = outCap;
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
-  reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
-
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Number(maxOut) } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (o.effort) body.generationConfig.thinkingConfig = { thinkingLevel: o.effort };
+
+  const toolCap = o.model.startsWith('gemini-4-') ? REQUEST_OUT_CAP : MAX_OUT_CAP;
+  if (tools) {
+    body.tools = [{ functionDeclarations: tools.declarations }];
+    body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano, price, toolCap);
+    if (body.generationConfig.maxOutputTokens < MIN_OUT) refuse('budget too small for this prompt and model');
+  }
+
+  reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
 
   if (probe) {
     try { probe.claim(jobId, Buffer.byteLength(JSON.stringify(body)), body.generationConfig.maxOutputTokens); } catch (e) {
@@ -785,8 +800,30 @@ async function main() {
       }
       for (const k of Object.keys(total)) total[k] += t[k];
       nanoCost += BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
+      const candidate = data.candidates?.[0];
+      reason = candidate?.finishReason;
+      if (tools) {
+        const content = candidate?.content;
+        const calls = (Array.isArray(content?.parts) ? content.parts : []).filter(p => p?.functionCall).map(p => p.functionCall);
+        if (reason !== 'STOP') break;
+        if (calls.length) {
+          try {
+            const outputs = tools.run(calls);
+            const parts = calls.map(({ name, id }, i) => ({
+              functionResponse: { name, id, response: { output: outputs[i] } },
+            }));
+            body.contents.push(content, { role: 'user', parts });
+            body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano - nanoCost, price, toolCap);
+            if (body.generationConfig.maxOutputTokens < MIN_OUT) throw new ToolRefusal('budget exhausted');
+          } catch {
+            settleSpent();
+            process.stderr.write('gemini-api: tool round refused or budget exhausted\n');
+            return 1;
+          }
+          continue;
+        }
+      }
       result += textOf(data);
-      reason = data.candidates?.[0]?.finishReason;
       if (probe) {
         const fault = reason !== 'STOP' ? `finish reason ${oneLine(reason ?? 'unknown', key)}`
           : data.modelVersion !== o.model ? 'wrong model' : typeof data.responseId !== 'string' || !data.responseId ? 'no response id'
@@ -846,7 +883,7 @@ async function main() {
 const isEntry = () => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { return false; } };
 if (process.argv[1] && isEntry()) {
   main().then(finish, async (e) => {
-    if (e instanceof Refusal || e instanceof BudgetRefusal) {
+    if (e instanceof ToolRefusal || e instanceof Refusal || e instanceof BudgetRefusal) {
       process.stderr.write(`gemini-api: refused: ${e.message}\n`);
       return finish(2);
     }

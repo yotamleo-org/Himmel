@@ -4,7 +4,7 @@
 // on a URL, or taken from the environment, a rejected key left unmarked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -177,6 +177,7 @@ test('success prints the text, bounds the request and settles the exact cost', (
   assert.equal(r.stdout.trim(), 'hello from the stub');
   assert.equal(f.requests.length, 1);
   const q = f.requests[0];
+  assert.equal('tools' in q.body, false);
   assert.equal(q.method, 'POST');
   assert.equal(q.url, `/v1beta/models/${MODEL}:generateContent`);
   assert.equal(q.headers['x-goog-api-key'], KEY);
@@ -1666,4 +1667,69 @@ test('probe: over budget or with no reserved run sends nothing', () => withFixtu
     assert.equal(r.code, 2, r.stderr);
   }
   assert.equal(f.requests.length, 0);
+}));
+
+function toolArgs(f, text = 'pinned') {
+  const git = (...a) => execFileSync('git', a, { cwd: f.dir, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(f.dir, 'code'), text);
+  git('add', 'code');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
+  writeFileSync(join(f.dir, 'code'), 'uncommitted');
+  return args(['--output-format', 'json', '--tools', 'Read,Glob,Grep', '--tool-root', f.dir, '--tool-ref', git('rev-parse', 'HEAD')]);
+}
+
+function readRequest() {
+  const data = answer('intermediate');
+  data.candidates[0].content.parts.push({ thoughtSignature: 'opaque', functionCall: { id: 'fc1', name: 'Read', args: { path: 'code' } } });
+  return data;
+}
+
+test('tool rounds keep signatures, shrink the budget and settle one job', () => withFixture({
+  responder: ({ body }) => [200, body.contents.length === 1 ? readRequest() : answer('final')],
+}, async (f) => {
+  const r = await f.run(toolArgs(f));
+  assert.equal(r.code, 0, r.stderr);
+  const [a, b] = f.requests.map(q => q.body);
+  assert.deepEqual(a.tools[0].functionDeclarations.map(t => t.name), ['Read', 'Glob', 'Grep']);
+  assert.deepEqual(b.contents[1], readRequest().candidates[0].content);
+  assert.deepEqual(b.contents[2].parts[0].functionResponse, { id: 'fc1', name: 'Read', response: { output: 'pinned' } });
+  assert.ok(b.generationConfig.maxOutputTokens < a.generationConfig.maxOutputTokens);
+  assert.equal(JSON.parse(r.stdout).result, 'final');
+  assert.deepEqual(JSON.parse(r.stdout).usage, { input_tokens: 2000, cached_input_tokens: 400, output_tokens: 800, reasoning_tokens: 200 });
+  assert.equal(Object.keys(f.readLedger().accounts.A.jobs).length, 1);
+  assert.equal(Number(onlyJob(f.readLedger()).actual_usd), 2 * Number(COST));
+}));
+
+test('tool flags require a complete pin and refuse probe and batch before spend', () => withFixture({}, async f => {
+  const a = toolArgs(f);
+  for (const kind of ['probe', 'batch']) {
+    const r = await f.run(a, { extraEnv: { HIMMEL_API_KIND: kind } });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /probe|batch/);
+  }
+  assert.equal((await f.run(a.slice(0, -2))).code, 2);
+  assert.equal((await f.run(a.map(x => x === 'Read,Glob,Grep' ? 'Bash' : x))).code, 2);
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('tool output failing egress stops before replay, settling the first response', () => withFixture({
+  responder: () => [200, readRequest()],
+}, async f => {
+  const r = await f.run(toolArgs(f, 'corpus: salus'));
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(f.requests.length, 1);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('tool replay that no longer fits stops before a second request', () => withFixture({
+  responder: () => [200, readRequest()],
+}, async f => {
+  const a = toolArgs(f, 'x'.repeat(16000)).map(v => v === '0.01' ? '0.002' : v);
+  const r = await f.run(a);
+  assert.equal(r.code, 1, r.stderr);
+  assert.match(r.stderr, /budget/);
+  assert.equal(f.requests.length, 1);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
 }));

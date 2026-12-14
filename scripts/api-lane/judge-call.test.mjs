@@ -5,7 +5,7 @@
 // a tool grant wider than Read/Glob/Grep, a non-judgment-tier model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -567,11 +567,16 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
+  const git = (...args) => execFileSync('git', args, { cwd: f.dir, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('add', 'question.md');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
+  const pin = git('rev-parse', 'HEAD');
   const env = { ...f.env, ANTHROPIC_API_KEY: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '' };
   Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
   const args = f.args.map((a) => (a === 'claude-opus-5-5' ? spec.model : a));
   const run = (over = args, extra = {}) => new Promise((resolve) => {
-    const child = spawn('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('bash', [BRIDGE, ...over], { cwd: f.dir, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -583,7 +588,7 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   });
   const ledger = () => JSON.parse(readFileSync(ledgerPath, 'utf8'));
   const close = () => { server.closeAllConnections(); server.close(); };
-  return { ...f, args, run, requests, ledger, close, env, workErr: (r) => join(dirname(r.artPath), `work-q${f.pr}`, 'err.txt') };
+  return { ...f, pin, args, run, requests, ledger, close, env, workErr: (r) => join(dirname(r.artPath), `work-q${f.pr}`, 'err.txt') };
 }
 async function withProvider(spec, opts, fn) {
   const p = await providerFixture(spec, opts);
@@ -763,3 +768,20 @@ test('an unknown provider, or a model outside the judgment tier of a known one, 
   }
   assert.equal(f.called(), false);
 });
+
+test('judge packs at most 30720 bytes without a local commit and 65536 with tools', () =>
+  withProvider(PROVIDERS[0], {}, async p => {
+    const pinned = p.args.map(v => v === HEAD ? p.pin : v === '0.10' ? '0.50' : v);
+    writeFileSync(p.p.q, 'é'.repeat(15000));
+    const fallback = await p.run();
+    assert.equal(fallback.status, 2);
+    assert.match(fallback.stderr, /30720/);
+    assert.equal(p.requests.length, 0);
+    const tools = await p.run(pinned);
+    assert.equal(tools.art?.status, 'STALE', tools.stderr);
+    assert.deepEqual(p.requests[0].body.tools[0].functionDeclarations.map(t => t.name), ['Read', 'Glob', 'Grep']);
+    assert.match(PROVIDERS[0].prompt(p.requests[0].body), /Read, Glob and Grep/);
+    writeFileSync(p.p.q, 'x'.repeat(65535));
+    assert.equal((await p.run(pinned)).status, 2);
+    assert.equal(p.requests.length, 1);
+  }));
