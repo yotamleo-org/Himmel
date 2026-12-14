@@ -519,7 +519,7 @@
       "default_path": "~/.himmel/state/bypass-service/route-grants.log",
       "override_env": "HIMMEL_ROUTE_GRANTS",
       "writer": "scripts/station-ops/bypass-launchd.sh",
-      "readers": ["scripts/station-ops/bypass-launchd.sh", "scripts/lanes/route.mjs"],
+      "readers": ["scripts/station-ops/bypass-launchd.sh"],
       "format": "text",
       "rotation": "none",
       "retention": "unbounded",

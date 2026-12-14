@@ -5225,8 +5225,8 @@ with open(path, "rb") as ledger:
             if row.get("event") != "deviation":
                 continue
             at = datetime.datetime.fromisoformat(row["time"].replace("Z", "+00:00")).timestamp()
-            given = row["given"]
-            pair = (row["kind"], given["model"])
+            launch = row["given"]
+            pair = (row["kind"], launch["model"])
             if not all(isinstance(s, str) and re.fullmatch(r"[a-zA-Z0-9._/-]{1,120}", s) for s in pair):
                 continue
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -5238,7 +5238,7 @@ with open(path, "rb") as ledger:
         if resumed or now - 86400 < at:
             n += 1
             up += row.get("direction") == "up"
-            unreg += given.get("registered") is False
+            unreg += launch.get("registered") is False
 counts = ""
 if lock:
     try:
