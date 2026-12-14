@@ -24,7 +24,7 @@ const I = await load('ingest.mjs');
 const S = await load('shadow.mjs');
 M.hooks.home = () => path.join(w, 'fake');
 M.resolveRoot({ create: true });
-const db = M.openWriter(path.join(w, 'db', 'himmel-state.db'), { create: true });
+const db = M.openWriter(path.join(w, 'db', 'evidence.db'), { create: true });
 M.migrate(db);
 const ev = (kind, subject, body) => ({ kind, subject, actor: 'evidence', actor_role: 'system', trust: 'system', source: 'evidence', body });
 const life = (build) => M.transact(db, build, { lifecycle: true });
