@@ -81,5 +81,13 @@ printf '#!/usr/bin/env bash\ncat %q\n' "$T/live-match.json" > "$T/bin/higgsfield
 chmod +x "$T/bin/higgsfield"
 PATH="$T/bin:$PATH" expect "--live reads the higgsfield CLI" 0 '^OK higgsfield-models' --live
 
+: > "$T/live-empty.json"
+printf 'not json' > "$T/live-garbled.json"
+expect "empty live snapshot fails" 2 'live drift comparison failed' --live-json "$T/live-empty.json"
+expect "malformed live snapshot fails" 2 'live drift comparison failed' --live-json "$T/live-garbled.json"
+expect "empty --live-json path exits 2" 2 'missing path after --live-json' --live-json ''
+printf '#!/usr/bin/env bash\ncat %q\nexit 1\n' "$T/live-match.json" > "$T/bin/higgsfield"
+PATH="$T/bin:$PATH" expect "failing higgsfield CLI fails" 2 'higgsfield model list failed' --live
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -14,7 +14,7 @@ while [ "$#" -gt 0 ]; do
     --live) LIVE=1 ;;
     --live-json)
       shift
-      [ "$#" -gt 0 ] || { echo "missing path after --live-json" >&2; exit 2; }
+      [ -n "${1:-}" ] || { echo "missing path after --live-json" >&2; exit 2; }
       LIVE=1
       LIVE_JSON="$1"
       ;;
@@ -82,7 +82,7 @@ if [ "$LIVE" -eq 1 ]; then
     live_data="$(cat "$LIVE_JSON")"
   else
     command -v higgsfield >/dev/null 2>&1 || { echo "higgsfield CLI not on PATH" >&2; exit 2; }
-    live_data="$(higgsfield model list --json)"
+    live_data="$(higgsfield model list --json)" || { echo "higgsfield model list failed" >&2; exit 2; }
   fi
 
   drift="$(jq -rn --argjson live "$live_data" --slurpfile cat "$CATALOG" '
@@ -95,7 +95,7 @@ if [ "$LIVE" -eq 1 ]; then
         ($live_scoped | map(select((.job_type as $id | ($known | index($id)) == null and ($ignored | index($id)) == null))) | map("NEW_MODEL\t\(.type)\t\(.job_type)\t\(.display_name)"))
         + ($known | map(select(. as $id | ($live_ids | index($id)) == null)) | map("REMOVED_MODEL\t-\t\(.)\t-"))
       ) | .[]
-  ')"
+  ')" || { echo "live drift comparison failed" >&2; exit 2; }
 
   if [ -n "$drift" ]; then
     printf '%s\n' "$drift"
