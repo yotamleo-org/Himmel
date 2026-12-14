@@ -19,6 +19,10 @@ done
 exec "$real" "\$@"
 SH
 chmod +x "$tmp/sed"
+if PATH="$tmp:$PATH" sed -n 'p; T' </dev/null 2>/dev/null; then
+    echo "EVIDENCE-CLAIM fails: the sed shim is not in effect"
+    exit 1
+fi
 
 bad=""
 eval "$("$real" -n '/^origin_slug()/,/^}/p' "$sweep")"
