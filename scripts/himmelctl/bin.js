@@ -89,6 +89,9 @@ const HARD_GATE_TOOLS = ['bash', 'git', 'jq', 'python3'];
 const USAGE = `usage: himmelctl <command> [options]
 
 commands:
+  migrate-scopes --dry-run | --adopt <path>... | --remove [--yes] | --undo
+                          move this station from user-scope wiring to given
+                          projects; --remove and --undo are operator-only
   install                install himmel into this project or your user scope
   uninstall [--dry-run|-n] [--yes] [--purge-state]
                           offboard himmel from this machine (thin wrapper)
@@ -4851,7 +4854,8 @@ async function cmdScopeSet(args) {
   const oldScope = cachedAnswers.scope;
   const newScope = args.targetScope;
   if (oldScope === newScope) {
-    if (newScope === 'project' && (stateLib.load().targets || {}).user) return retireSurvivingUserRecord(args, manifest);
+    const userRecord = (stateLib.load().targets || {}).user;
+    if (newScope === 'project' && userRecord && !stateLib.hasMigratedOff(userRecord)) return retireSurvivingUserRecord(args, manifest);
     console.log(`himmelctl: current scope is already '${oldScope}' — nothing to switch.`);
     return 0;
   }
@@ -4872,6 +4876,8 @@ async function cmdScopeSet(args) {
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope) || !item.scopes.includes(newScope)) continue;
     if (installEngineLib.unwireRunnable(item.unwire, oldScope)) continue;
+    const recorded = state.targets[oldTargetKey] && state.targets[oldTargetKey].items;
+    if (recorded && stateLib.isMigratedOff(recorded[item.id])) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const probe = probesLib.runProbe(item, ctx);
     if (probe.actual !== 'absent') failClosed.push(item.id);
@@ -4885,6 +4891,11 @@ async function cmdScopeSet(args) {
 
   const targetProfile = profileForVault(cachedAnswers);
   const oldEntry = state.targets[oldTargetKey];
+  for (const [id, oldItem] of Object.entries((oldEntry && oldEntry.items) || {})) {
+    if (!stateLib.isMigratedOff(oldItem)) continue;
+    if (!state.targets[newTargetKey]) state.targets[newTargetKey] = { items: {} };
+    state.targets[newTargetKey].items[id] = { enabled: false, overrides: { ...oldItem.overrides } };
+  }
   const newEntry = stateLib.reconcileTarget(state, manifest, cachedAnswers, { profile: targetProfile, scope: newScope });
   if (oldEntry && oldEntry.items) {
     for (const item of manifest.items) {
@@ -4917,6 +4928,7 @@ async function cmdScopeSet(args) {
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope)) continue;
     if (!installEngineLib.unwireRunnable(item.unwire, oldScope)) continue;
+    if (stateLib.isMigratedOff(newEntry.items[item.id])) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const probe = probesLib.runProbe(item, ctx);
     if (probe.actual !== 'absent') unwireItems.push(item);
@@ -5795,6 +5807,13 @@ async function main() {
   }
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
+  }
+  if (argv[0] === 'migrate-scopes') {
+    return require('./lib/migrate-scopes.js').run(argv.slice(1), {
+      root: repoRoot(),
+      answers: () => (fs.existsSync(cachePath()) ? loadProfile(cachePath()) : {}),
+      session: (fn) => provSession(() => { provOpen({}); provStep = 'migrate-scopes'; return fn(); }),
+    });
   }
   if (argv[0] === 'cgroup') {
     return require('./lib/cgroup.js').run(argv.slice(1));

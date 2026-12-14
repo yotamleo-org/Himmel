@@ -272,6 +272,20 @@ mkdir -p "$tmp/a b"; mkrepo "$tmp/a b/repo"; register "$tmp/a b/repo"
 ln -s "$tmp/a b/repo" "$tmp/link"
 run "$tmp/link"; expect "spaces_and_symlink" 0 "guarded: user-layer $tmp/a b/repo"
 
+verdict() {
+  OUT="$(/usr/bin/env HOME="$HOME" HANDOVER_REGISTRY="$REG" CLAUDE_CONFIG_DIR="$CFG" HIMMEL_REPO="$1" \
+    "$BASH_BIN" "$CHECK" --himmel-tree-verdict "${@:2}" 2>/dev/null)"
+  RC=$?
+}
+verdict "$W" "$W"; expect "verdict_anchor_tree_passes" 0 "guarded: project $W"
+verdict "$W" "$tmp/adopter"; expect "verdict_refuses_non_himmel_without_layer_u" 1 "not a himmel tree: $tmp/adopter"
+verdict "$W" "$tmp/pmain" --ref main; expect "verdict_ref_passes" 0 "guarded: project $tmp/pmain at main"
+verdict "$W" "$tmp/rmain" --ref main; expect "verdict_ref_partial_chain_refused" 1 "himmel hook chain at main differs from main"
+verdict "$W" "$tmp/adopter" --ref main; expect "verdict_ref_refuses_non_himmel" 1 "not a himmel tree: $tmp/adopter at main"
+verdict "$tmp/hmo" "$tmp/add-hook-ceiling" --ref add-hook-ceiling
+expect "verdict_ref_branch_adds_hook_passes" 0 "guarded: project $tmp/add-hook-ceiling at add-hook-ceiling"
+verdict "$W" "$tmp/adopter" --bogus x; expect "verdict_usage" 2 ""
+
 callers_ok=1
 for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \
          scripts/handover/arm-resume.sh scripts/handover/chief/chief.sh; do

@@ -101,6 +101,14 @@ function hasDeliberateOverride(entry) {
     && !Array.isArray(entry.overrides) && Object.keys(entry.overrides).length > 0);
 }
 
+function isMigratedOff(entry) {
+  return Boolean(entry && entry.overrides && typeof entry.overrides === 'object' && entry.overrides.migratedOff);
+}
+
+function hasMigratedOff(target) {
+  return Boolean(target && target.items && Object.values(target.items).some(isMigratedOff));
+}
+
 function migrateTargetItems(target, manifest, cachedAnswers) {
   const scope = cachedAnswers.scope;
   let changed = false;
@@ -134,7 +142,7 @@ function reconcileTarget(state, manifest, cachedAnswers, { profile, scope }) {
     const overrides = (rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides))
       ? rawOverrides
       : {};
-    items[item.id] = { enabled, overrides };
+    items[item.id] = { enabled: isMigratedOff(existingItem) ? false : enabled, overrides };
   }
   const lastEnsured = (existing && typeof existing.lastEnsured === 'string') ? existing.lastEnsured : null;
   const entry = { profile, scope, items, lastEnsured, profileSource: 'explicit' };
@@ -256,6 +264,7 @@ function deleteTarget(key) {
   return withStateLock(() => {
     const state = load();
     if (!state.targets || !Object.prototype.hasOwnProperty.call(state.targets, key)) return false;
+    if (key === 'user' && hasMigratedOff(state.targets[key])) return false;
     delete state.targets[key];
     writeState(state);
     return true;
@@ -360,7 +369,7 @@ function cli(argv) {
 module.exports = {
   load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedDesired, additiveReconcile, dropRetiredItems,
-  addTarget, removeTarget, listTargets, deleteTarget, userRecords,
+  addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff,
 };
 
 if (require.main === module) {

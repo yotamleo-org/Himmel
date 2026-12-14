@@ -11,9 +11,16 @@ git_env_scrub
 # shellcheck source=claude-config-dir.sh
 . "$HERE/claude-config-dir.sh"
 
+usage="usage: launch-guard-check.sh [--state-repo] <dir> | --himmel-tree-verdict <dir> [--ref <ref>]"
 mode=check
+ref=""
 if [ "${1:-}" = "--state-repo" ]; then mode=state-repo; shift; fi
-[ "$#" -eq 1 ] && [ -n "$1" ] || { echo "usage: launch-guard-check.sh [--state-repo] <dir>" >&2; exit 2; }
+if [ "${1:-}" = "--himmel-tree-verdict" ]; then
+  [ "$mode" = check ] || { echo "$usage" >&2; exit 2; }
+  mode=himmel-tree; shift
+  if [ "$#" -eq 3 ] && [ "$2" = "--ref" ] && [ -n "$3" ]; then ref="$3"; set -- "$1"; fi
+fi
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo "$usage" >&2; exit 2; }
 dir="$(cd -P -- "$1" 2>/dev/null && pwd)" || { echo "launch-guard-check: cannot resolve: $1" >&2; exit 2; }
 
 refuse() { printf '%s\n' "$1"; exit 1; }
@@ -55,12 +62,12 @@ fi
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top=""
 
 settings_on_main_history() {
-  local f="$1" ref="" r mb head want
+  local f="$1" rev="${2:-HEAD}" ref="" r mb head want
   for r in refs/remotes/origin/main refs/heads/main; do
     if git -C "$anchor" rev-parse --verify -q "$r^{commit}" >/dev/null 2>&1; then ref="$r"; break; fi
   done
   [ -n "$ref" ] || return 1
-  head="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || return 1
+  head="$(git -C "$top" rev-parse --verify -q "$rev^{commit}" 2>/dev/null)" || return 1
   mb="$(git -C "$anchor" merge-base "$ref" "$head" 2>/dev/null)" || return 1
   [ -n "$mb" ] || return 1
   want="$(git -C "$anchor" hash-object --no-filters -- "$f" 2>/dev/null)" || return 1
@@ -73,25 +80,31 @@ settings_on_main_history() {
 }
 
 hooks_added_by_branch() {
-  local ref="" r head mb p name f
+  local rev="${1:-HEAD}" ref="" r head mb p name f
   for r in refs/remotes/origin/main refs/heads/main; do
     if git -C "$anchor" rev-parse --verify -q "$r^{commit}" >/dev/null 2>&1; then ref="$r"; break; fi
   done
   [ -n "$ref" ] || return 0
-  head="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || return 0
+  head="$(git -C "$top" rev-parse --verify -q "$rev^{commit}" 2>/dev/null)" || return 0
   mb="$(git -C "$anchor" merge-base "$ref" "$head" 2>/dev/null)" || return 0
   [ -n "$mb" ] || return 0
   git -C "$anchor" diff-tree -r --no-renames --name-only --diff-filter=A "$mb" "$head" -- scripts/hooks/ 2>/dev/null \
     | while IFS= read -r p; do
         name="${p#scripts/hooks/}"
         printf '%s\n' "$name" | grep -xE '[A-Za-z0-9._-]+\.sh' >/dev/null || continue
-        f="$dir/scripts/hooks/$name"
-        [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && printf '%s\n' "$name"
+        if [ "$rev" = HEAD ]; then
+          f="$dir/scripts/hooks/$name"
+          [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && printf '%s\n' "$name"
+        else
+          case "$(git -C "$top" ls-tree "$rev" -- "scripts/hooks/$name" 2>/dev/null)" in
+            100755*) printf '%s\n' "$name" ;;
+          esac
+        fi
       done
 }
 
-if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
-  settings="$dir/.claude/settings.json"
+himmel_tree_verdict() {
+  local settings="$dir/.claude/settings.json" name added
   if [ "$dir" != "$top" ] && [ ! -f "$settings" ]; then
     refuse "not a git work tree root (launch from $top)"
   fi
@@ -104,6 +117,35 @@ if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
     exit 0
   fi
   refuse "himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
+}
+
+himmel_ref_verdict() {
+  local name added work ok=1
+  git -C "$top" cat-file -e "$ref:scripts/hooks/wire-hook-bash.mjs" 2>/dev/null || refuse "not a himmel tree: $dir at $ref"
+  added=()
+  while IFS= read -r name; do added+=("$name"); done < <(hooks_added_by_branch "$ref")
+  work="$(mktemp -d "${TMPDIR:-/tmp}/launch-guard-ref.XXXXXX")" || refuse "mktemp failed" # prim-ok: removed two lines below on every path
+  if git -C "$top" show "$ref:.claude/settings.json" >"$work/settings.json" 2>/dev/null; then
+    if node "$HERE/launch-guard-p.mjs" "$anchor" "$work/settings.json" ${added[@]+"${added[@]}"} >/dev/null 2>&1 \
+       || settings_on_main_history "$work/settings.json" "$ref"; then
+      ok=0
+    fi
+  fi
+  rm -rf "$work"
+  [ "$ok" = 0 ] || refuse "himmel hook chain at $ref differs from main"
+  echo "guarded: project $dir at $ref"
+  exit 0
+}
+
+if [ "$mode" = himmel-tree ]; then
+  [ -n "$top" ] || refuse "not a himmel tree: $dir"
+  [ -z "$ref" ] || himmel_ref_verdict
+  [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ] || refuse "not a himmel tree: $dir"
+  himmel_tree_verdict
+fi
+
+if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
+  himmel_tree_verdict
 fi
 
 [ -n "$top" ] || refuse "not a git work tree"
