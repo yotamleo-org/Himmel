@@ -5,12 +5,12 @@
 #   bash scripts/lib/flags.sh chain_soft_edges        # same, as a command
 #
 # Exit: 0 on, 1 off, 2 unknown name or unreadable registry or an invalid value (loud, on stderr).
-# Resolution (docs/internals/config-layers.md): HIMMEL_FLAG_<NAME> in the environment,
+# Operator flags read only config.json features. Behaviour flags use HIMMEL_FLAG_<NAME> in the environment,
 # then ~/.himmel/himmel.conf.local, then ~/.himmel/himmel.conf (HIMMEL_CONFIG_DIR moves the
 # directory, as for load_dotenv), then the registry default. A flag is never read from .env.
 # HIMMEL_FLAGS_TSV points the reader at another registry (the test suites use it).
 # flags.py and flags.mjs read the same TSV by the same rules.
-# Platform guard: POSIX bash 3.2+, no external commands beyond tr.
+# Platform guard: POSIX bash 3.2+, tr, and node for operator switches.
 
 _HIMMEL_FLAGS_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -46,17 +46,30 @@ _hf_conf_value() {
 
 himmel_flag() {
     local name="${1:-}" reg="${HIMMEL_FLAGS_TSV:-$_HIMMEL_FLAGS_SELF_DIR/flags.tsv}"
-    local key val def="" found=0 line n d
+    local key val def="" found=0 line n scope canonical="$_HIMMEL_FLAGS_SELF_DIR/flags.tsv"
     case "$name" in
         ''|[!a-z]*|*[!a-z0-9_]*) echo "himmel_flag: '$name' is not a flag name (lower_snake_case)" >&2; return 2 ;;
     esac
+    if [ "$reg" != "$canonical" ]; then
+        [ -r "$canonical" ] || return 2
+        while IFS=$'\t' read -r n _ _ _ scope _; do
+            if [ "$n" = "$name" ] && [ "$scope" = operator ]; then reg="$canonical"; break; fi
+        done < "$canonical"
+    fi
     [ -r "$reg" ] || { echo "himmel_flag: cannot read the registry $reg" >&2; return 2; }
     while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in ''|'#'*) continue ;; esac
-        n="${line%%$'\t'*}"
-        [ "$n" = "$name" ] || continue
-        d="${line#*$'\t'}"; d="${d%%$'\t'*}"
-        def="$d"; found=1
+        [ "${line%%$'\t'*}" = "$name" ] || continue
+        IFS=$'\t' read -r n def _ _ scope _ <<< "$line"
+        if [ "$scope" = operator ]; then
+            val=$(node "$_HIMMEL_FLAGS_SELF_DIR/policy.mjs" feature "$name" "$def") || return 2
+            [ "$val" = true ]
+            return $?
+        fi
+        if [ "$scope" != behaviour ]; then
+            local tabs="${line//[!$'\t']/}"
+            [ "${#tabs}" != 5 ] || { echo "himmel_flag: invalid flag scope" >&2; return 2; }
+        fi
+        found=1
         break
     done < "$reg"
     if [ "$found" != 1 ]; then

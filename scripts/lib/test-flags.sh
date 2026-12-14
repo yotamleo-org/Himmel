@@ -38,7 +38,17 @@ want() {
     [ "$got" = "$rc" ] && pass "$label [$r]" || fail "$label [$r] (want rc $rc, got '$got')"
 }
 
+mkdir -p "$WORK/home/.himmel"
+printf 'foo_old\toff\tfeature\t2026-12-19\tlegacy\ndark\toff\tpermanent\t-\toperator\tdark switch\npreview\toff\trollout\t2026-12-19\tbehaviour\tpreview\n' >> "$WORK/flags.tsv"
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 for r in sh py mjs; do
+    printf 'HIMMEL_FLAG_DARK=1\n' > "$CONF/himmel.conf"
+    printf '{"features":{"dark":"true"}}\n' > "$HOME/.himmel/config.json"
+    want "operator ignores env, conf and string booleans" "$r" dark 1 HIMMEL_FLAG_DARK=1
+    printf '{"features":{"dark":true}}\n' > "$HOME/.himmel/config.json"
+    want "operator uses the policy home even with env off" "$r" dark 0 HIMMEL_FLAG_DARK=0
+    want "five columns still use behaviour" "$r" foo_old 0 HIMMEL_FLAG_FOO_OLD=1
+    want "behaviour still honors env" "$r" preview 0 HIMMEL_FLAG_PREVIEW=1
     want "the registry default off is off" "$r" foo_off 1
     want "the registry default on is on" "$r" foo_on 0
     want "env 1 beats a default off" "$r" foo_off 0 HIMMEL_FLAG_FOO_OFF=1
@@ -68,7 +78,7 @@ for r in sh py mjs; do
     [ "$got" = 1 ] && pass "a flag in .env is ignored [$r]" || fail "a flag in .env is ignored [$r] (want rc 1, got '$got')"
 done
 
-mkdir -p "$WORK/real"; cp "$LIB/flags.mjs" "$WORK/real/flags.mjs"; ln -s "$WORK/real" "$WORK/link"
+mkdir -p "$WORK/real"; cp "$LIB/flags.mjs" "$LIB/policy.mjs" "$LIB/flags.tsv" "$WORK/real/"; ln -s "$WORK/real" "$WORK/link"
 got="$(export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$CONF"; node "$WORK/link/flags.mjs" nope 2>/dev/null; echo $?)"
 [ "$got" = 2 ] && pass "flags.mjs: a symlinked path still runs the CLI" || fail "flags.mjs: a symlinked path (want rc 2, got '$got')"
 

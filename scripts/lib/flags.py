@@ -4,12 +4,13 @@
     from flags import himmel_flag      # himmel_flag("chain_soft_edges") -> bool
     python3 -I scripts/lib/flags.py chain_soft_edges    # exit 0 on, 1 off, 2 unknown or invalid
 
-Same rules as flags.sh: HIMMEL_FLAG_<NAME> in the environment, then himmel.conf.local, then
+Operator flags read only config.json features. Behaviour flags use HIMMEL_FLAG_<NAME> in the environment, then himmel.conf.local, then
 himmel.conf under HIMMEL_CONFIG_DIR (default ~/.himmel), then the registry default; never .env.
 HIMMEL_FLAGS_TSV points at another registry. An unknown name raises FlagError.
 """
 import os
 import re
+import subprocess
 import sys
 
 
@@ -44,9 +45,14 @@ def _conf_value(key):
 def himmel_flag(name):
     if not re.fullmatch(r'[a-z][a-z0-9_]*', name or ''):
         raise FlagError("'%s' is not a flag name (lower_snake_case)" % name)
-    reg = os.environ.get('HIMMEL_FLAGS_TSV') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flags.tsv')
+    lib = os.path.dirname(os.path.realpath(__file__))
+    canonical = os.path.join(lib, 'flags.tsv')
+    reg = os.environ.get('HIMMEL_FLAGS_TSV') or canonical
     try:
         rows = open(reg, encoding='utf-8').read().splitlines()
+        if reg != canonical:
+            with open(canonical, encoding='utf-8') as pinned:
+                rows[:0] = [row for row in pinned if row.split('\t')[4:5] == ['operator']]
     except OSError as e:
         raise FlagError('cannot read the registry %s (%s)' % (reg, e))
     default = None
@@ -55,6 +61,15 @@ def himmel_flag(name):
             cols = line.split('\t')
             if cols[0] == name:
                 default = cols[1] if len(cols) > 1 else ''
+                if cols[4:5] == ['operator']:
+                    try:
+                        return subprocess.check_output(
+                            ['node', os.path.join(lib, 'policy.mjs'), 'feature', name, default],
+                            text=True).strip() == 'true'
+                    except (OSError, subprocess.CalledProcessError) as error:
+                        raise FlagError('cannot read operator policy') from error
+                if len(cols) == 6 and cols[4] != 'behaviour':
+                    raise FlagError('invalid flag scope')
                 break
     if default is None:
         raise FlagError("unknown flag '%s' (not registered in %s)" % (name, reg))

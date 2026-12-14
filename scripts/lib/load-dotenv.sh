@@ -476,14 +476,22 @@ _himmel_policy_json() {
     node -e '
         const fs = require("fs");
         const [file, ...keys] = process.argv.slice(1);
+        if (fs.lstatSync(require("path").dirname(file)).isSymbolicLink() || !fs.lstatSync(file).isFile()) process.exit(3);
         const doc = JSON.parse(fs.readFileSync(file, "utf8"));
         const raw = doc && typeof doc === "object" ? doc.policy : undefined;
         if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) process.exit(3);
         const policy = raw || {};
         let out = "";
         for (const key of keys) {
-            if (!Object.prototype.hasOwnProperty.call(policy, key) || policy[key] === null) continue;
-            const v = policy[key];
+            let v = policy;
+            for (const part of key.split(".")) {
+                if (!v || typeof v !== "object" || Array.isArray(v) || !Object.hasOwn(v, part)) {
+                    v = undefined;
+                    break;
+                }
+                v = v[part];
+            }
+            if (v == null) continue;
             if (!["string", "number", "boolean"].includes(typeof v)) process.exit(3);
             const s = String(v);
             if (/[\r\n\0]/.test(s)) process.exit(3);
@@ -561,7 +569,7 @@ load_policy() {
         unset "$_lp_key"
     done
 
-    if [ -f "$_lp_conf" ]; then
+    if [ -L "${_lp_conf%/*}" ] || [ -L "$_lp_conf" ] || [ -e "$_lp_conf" ]; then
         if ! _lp_out=$(_himmel_policy_json "$_lp_conf" "${_lp_keys[@]}"); then
             printf 'himmel: ~/.himmel/config.json cannot be parsed; gate policy fails closed\n' >&2
             return 1

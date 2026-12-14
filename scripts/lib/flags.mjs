@@ -4,10 +4,11 @@
 //   import { himmelFlag } from './flags.mjs';    // himmelFlag('chain_soft_edges') -> boolean
 //   node scripts/lib/flags.mjs chain_soft_edges  // exit 0 on, 1 off, 2 unknown or invalid
 //
-// Same rules as flags.sh: HIMMEL_FLAG_<NAME> in the environment, then himmel.conf.local, then
+// Operator flags read only config.json features. Behaviour flags use HIMMEL_FLAG_<NAME> in the environment, then himmel.conf.local, then
 // himmel.conf under HIMMEL_CONFIG_DIR (default ~/.himmel), then the registry default; never .env.
 // HIMMEL_FLAGS_TSV points at another registry. An unknown name throws.
 import { readFileSync, realpathSync } from 'node:fs';
+import { policyFeature } from './policy.mjs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +38,15 @@ function confValue(key) {
 
 export function himmelFlag(name) {
   if (!/^[a-z][a-z0-9_]*$/.test(name || '')) throw new Error(`'${name}' is not a flag name (lower_snake_case)`);
-  const reg = process.env.HIMMEL_FLAGS_TSV || join(dirname(fileURLToPath(import.meta.url)), 'flags.tsv');
+  const canonical = join(dirname(fileURLToPath(import.meta.url)), 'flags.tsv');
+  const reg = process.env.HIMMEL_FLAGS_TSV || canonical;
   let rows;
   try {
     rows = readFileSync(reg, 'utf8').split('\n');
+    if (reg !== canonical) {
+      const pinned = readFileSync(canonical, 'utf8').split('\n').filter(row => row.split('\t')[4] === 'operator');
+      rows.unshift(...pinned);
+    }
   } catch (e) {
     throw new Error(`cannot read the registry ${reg} (${e.code})`);
   }
@@ -50,6 +56,8 @@ export function himmelFlag(name) {
       const cols = line.split('\t');
       if (cols[0] === name) {
         def = cols[1] ?? '';
+        if (cols[4] === 'operator') return policyFeature(name, def === 'on');
+        if (cols.length === 6 && cols[4] !== 'behaviour') throw new Error('invalid flag scope');
         break;
       }
     }

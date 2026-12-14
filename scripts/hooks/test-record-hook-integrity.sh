@@ -764,6 +764,9 @@ else
 fi
 
 PH="$(new_fixture rowH main)"
+mkdir -p "$PH/scripts/lib" "$PH/scripts/guardrails"
+policy_data="scripts/guardrails/guards.json scripts/lib/policy.mjs scripts/lib/flags.tsv"
+for rel in $policy_data; do printf '{}\n' > "$PH/$rel"; done
 mkdir -p "$PH/scripts/harnesses/fixtures" "$PH/scripts/himmelctl/lib"
 printf '{"name":"claude"}\n' > "$PH/scripts/harnesses/claude.json"
 printf '{"name":"codex"}\n' > "$PH/scripts/harnesses/codex.json"
@@ -800,7 +803,7 @@ h_verify() {
       process.stdout.write(r.ok ? "ok" : "deny " + r.relPath);' \
     "$HOOKS_DIR/hook-integrity.js" "$PH/scripts/hooks/fake-guard.sh" sess-h 2>&1
 }
-h_restore() { git -C "$PH" checkout -q -- scripts/harnesses scripts/himmelctl; rm -f "$PH/scripts/harnesses/evil.json"; }
+h_restore() { git -C "$PH" checkout -q -- scripts/harnesses scripts/himmelctl scripts/lib scripts/guardrails; rm -f "$PH/scripts/harnesses/evil.json"; }
 
 hH2="$(h_verify)"
 if [ "$hH2" = "ok" ]; then
@@ -809,7 +812,10 @@ else
   bad "rowH2 control: unedited registry gave '$hH2' (want ok)"
 fi
 
-for rel in scripts/harnesses/claude.json scripts/harnesses/registry.jq scripts/himmelctl/lib/bypass-flags.json; do
+for rel in $policy_data; do
+  if h_pinned_at_head "$rel"; then ok "rowH1: $rel pinned at HEAD"; else bad "rowH1: $rel not pinned"; fi
+done
+for rel in $policy_data scripts/harnesses/claude.json scripts/harnesses/registry.jq scripts/himmelctl/lib/bypass-flags.json; do
   printf ' ' >> "$PH/$rel"
   got="$(h_verify)"
   h_restore

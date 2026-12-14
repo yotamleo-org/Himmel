@@ -583,6 +583,10 @@ for g in .env.example templates/luna-second-brain/.env.example; do
 done
 
 echo
+printf '%s\n' '{"policy":{"CR_REQUIRE_CROSS_MODEL":1,"guards":{"one":"warn"},"limits":{"nested":{"n":3}}}}' > "$TMP/nested.json"
+got=$(_himmel_policy_json "$TMP/nested.json" CR_REQUIRE_CROSS_MODEL guards.one limits.nested.n guards.absent)
+assert_eq "nested policy leaves coexist with scalars" "$(printf 'CR_REQUIRE_CROSS_MODEL=1\nguards.one=warn\nlimits.nested.n=3')" "$got"
+
 if [ "$FAILED" -eq 0 ]; then
     echo "All load-dotenv tests passed."
 else
