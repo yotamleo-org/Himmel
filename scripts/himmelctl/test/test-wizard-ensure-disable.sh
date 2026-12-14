@@ -3,6 +3,8 @@
 
 set -euo pipefail
 
+unset CLAUDE_CONFIG_DIR
+
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
