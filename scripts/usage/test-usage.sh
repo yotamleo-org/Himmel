@@ -1320,11 +1320,12 @@ check "store read: a records.jsonl that cannot be read stops the run (non-zero),
 check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
 
 CLI="$HERE/../observability/compact-ledgers.mjs"
+ROOT="$(cd "$ROOT" && pwd -P)" || exit 1
 AR="$ROOT/archive"; mkdir -p "$AR/home"
 ARREG="$AR/registry.json"
-jq '{ledgers: [.ledgers[] | select(.id == "usage-records") | .rotation = "key-latest-plus-window-zst"]}' "$HERE/../observability/ledgers.json" > "$ARREG"
+jq '{ledgers: [.ledgers[] | select(.id == "usage-records") | .rotation_active = true | .rotation = "key-latest-plus-window-zst"]}' "$HERE/../observability/ledgers.json" > "$ARREG"
 NOW=2027-01-01T00:00:00Z
-arcompact() { HIMMEL_USAGE_STORE="$1" node "$CLI" --registry "$ARREG" --id usage-records --apply --now "$NOW"; }
+arcompact() { HOME="$AR/home" HIMMEL_TMP_ROOT="$ROOT" HIMMEL_USAGE_STORE="$1" node "$CLI" --registry "$ARREG" --id usage-records --apply --now "$NOW"; }
 arread() { HIMMEL_LEDGER_REGISTRY="$ARREG" bash "$READ" --store "$1" "${@:2}"; }
 arcompute() { HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RJ/cache" HIMMEL_ROUTE_LEDGER="$RJ/route-ledger.jsonl" HIMMEL_AGENTS_DIR="$RJ/agents" \
   HIMMEL_LEDGER_REGISTRY="$ARREG" bash "$COMPUTE" --projects "$RJ/projects" --ledger "$LEDGER" --store "$1"; }
@@ -1361,7 +1362,8 @@ check "archive: usage-read --phase-cost --day returns the same JSONL after compa
 check "archive: usage-read (latest per ticket) returns the same JSONL after compaction" "$(bread)" "$(arread "$AS" 2>&1)"
 check "archive: weekly-rollup usage columns are identical after compaction" "$(cat "$AR/before.rollup")" \
   "$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$AS" 2>&1)"
-ar_rc=0; env -u HIMMEL_LEDGER_REGISTRY bash "$READ" --store "$AS" --all >/dev/null 2>&1 || ar_rc=$?
+jq '.ledgers[0] |= (.rotation = "none" | .rotation_active = false)' "$ARREG" > "$AR/disabled.json"
+ar_rc=0; HIMMEL_LEDGER_REGISTRY="$AR/disabled.json" bash "$READ" --store "$AS" --all >/dev/null 2>&1 || ar_rc=$?
 check "archive: a reader whose registry does not rotate this ledger refuses rather than return the hot rows alone" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
 
 ar_hot="$(cksum < "$AS/records.jsonl")"; ar_all="$(arread "$AS" --all 2>&1 | cksum)"

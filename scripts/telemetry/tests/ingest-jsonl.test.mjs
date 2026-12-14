@@ -30,13 +30,14 @@ function world(t) {
   for (const id of IDS) {
     paths[id] = join(root, 'ledgers', id + '.jsonl');
     fs.writeFileSync(paths[id], '', { mode: 0o600 });
-    rows.push({ id, default_path: paths[id], writer: WRITERS[id], format: 'jsonl', rotation: 'key-latest-plus-window-zst' });
+    rows.push({ id, default_path: paths[id], writer: WRITERS[id], format: 'jsonl', rotation_active: true,
+      rotation: { 'usage-records': 'key-latest-plus-window-zst', 'eval-runs': 'baseline-preserving-zst', 'hook-runs': 'incident-window-zst' }[id] });
   }
   const registry = { ledgers: rows };
   return { root, env, paths, registry, db: join(root, 'telemetry', 'himmel-telemetry.db'),
     append: (id, records) => fs.appendFileSync(paths[id], jsonl(records)),
     ingest: (extra = {}) => ingestJsonl(env, { registry, cwd: root, ...extra }),
-    compact: id => compactLedger({ registry, id, writer: WRITERS[id], env, cwd: root, keep: KEEP[id] }) };
+    compact: id => compactLedger({ registry, id, writer: WRITERS[id], env, cwd: root, policyOverride: KEEP[id] }) };
 }
 
 const childEnv = w => ({ PATH: process.env.PATH, HOME: w.env.HOME, HIMMEL_TMP_ROOT: w.env.HIMMEL_TMP_ROOT, HIMMEL_TELEMETRY_DB_DIR: w.env.HIMMEL_TELEMETRY_DB_DIR });

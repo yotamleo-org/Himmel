@@ -157,7 +157,7 @@ STEP_EV="$TMP/failed-check.log"
 printf 'ticket: PROJ-77\nleg: N1\nFAIL check\n' >"$STEP_EV"
 run "CR4: +1 step-up succeeds when HIMMEL_ROUTE_TICKET and HIMMEL_ROUTE_LEG are forwarded" 0 - \
     "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)" HIMMEL_ROUTE_TICKET=PROJ-77 HIMMEL_ROUTE_LEG=N1
-run "CR4: +1 step-up fails without HIMMEL_ROUTE_TICKET and HIMMEL_ROUTE_LEG" 2 "no-authority" \
+run "CR4: +1 step-up uses its pointer as a reason without ticket and leg" 0 - \
     "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)"
 
 AGY_TP_LEAF="$TMP/agy-leaf.jsonl"
