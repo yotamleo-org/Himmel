@@ -52,5 +52,34 @@ else
   bad "offline check accepted mismatched plugin_version"
 fi
 
+expect() {
+  local label="$1" want="$2" pat="$3" rc=0
+  shift 3
+  out="$(bash "$CHECK" "$@" 2>&1)" || rc=$?
+  if [ "$rc" -eq "$want" ] && grep -q -e "$pat" <<< "$out"; then
+    ok "$label"
+  else
+    bad "$label (rc=$rc): $out"
+  fi
+}
+
+jq '.models[0].guide_ref = "references/absent.md"' "$CATALOG" > "$T/bad-ref.json"
+jq '.models[0].job_type = "zz_unmentioned"' "$CATALOG" > "$T/bad-mention.json"
+jq 'del(.synced_at)' "$CATALOG" > "$T/bad-schema.json"
+expect "missing guide_ref fails" 1 'missing guide_ref' --catalog "$T/bad-ref.json"
+expect "unmentioned job_type fails" 1 'zz_unmentioned: not mentioned' --catalog "$T/bad-mention.json"
+expect "schema violation fails" 1 'catalog schema check failed' --catalog "$T/bad-schema.json"
+expect "unknown option exits 2" 2 'unknown option' --nope
+expect "--live-json without a path exits 2" 2 'missing path after --live-json' --live-json
+expect "--catalog without a path exits 2" 2 'missing path after --catalog' --catalog
+expect "missing catalog exits 2" 2 'missing catalog' --catalog "$T/absent.json"
+expect "missing live json exits 2" 2 'missing live json' --live-json "$T/absent.json"
+expect "--help prints usage" 0 '^Usage:' --help
+
+mkdir "$T/bin"
+printf '#!/usr/bin/env bash\ncat %q\n' "$T/live-match.json" > "$T/bin/higgsfield"
+chmod +x "$T/bin/higgsfield"
+PATH="$T/bin:$PATH" expect "--live reads the higgsfield CLI" 0 '^OK higgsfield-models' --live
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
