@@ -2947,6 +2947,8 @@ grep -F '*(e:code:)' scripts/cr/*.sh; echo '$=W ${~W} $A[(e)1]'
 rtk proxy grep -F '=bash' scripts/cr/impacted-suites.sh
 rtk proxy grep x scripts/cr/*.sh; echo status=$?
 rtk grep proxy scripts/cr/*.sh
+grep -En "$name *[(]" scripts/cr/impacted-suites.sh
+grep -En "$name \$A[(e)1]" scripts/cr/impacted-suites.sh
 grep x scripts/cr/*.sh; echo \$=W
 ALLOW12779
 run "12779 continued literal search -> allow" 0 \
@@ -2986,6 +2988,13 @@ e:'bash scripts/cr/impacted-suites.sh':)" "$WT")" "$HR"
 run "12779 continued quoted qualifier -> allow" 0 \
     "$(payload "grep -F '(e:example:)' \\
 scripts/cr/impacted-suites.sh" "$WT")" "$HR"
+run "12779 comment cannot hide next qualifier -> deny" 2 \
+    "$(payload "# note \\
+grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)" "$WT")" "$HR"
+run "12779 comment before continued parameter -> deny" 2 \
+    "$(payload '# note \
+grep x scripts/cr/*.sh; echo $\
+=W' "$WT")" "$HR"
 for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
     g -C "$WT" checkout -q -- "$t13"
 done

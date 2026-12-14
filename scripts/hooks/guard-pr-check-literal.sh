@@ -266,7 +266,6 @@ _c_ops_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`]/$'\n'}; }
 _c_ops_eq_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`=]/$'\n'}; }
 _c_join_continuations() { local LC_ALL=C; REPLY=${1//$'\\\n'/}; }
 _c_join_continuations "$cmd"
-joined=$REPLY
 _c_unquote "$REPLY"
 flat=$REPLY
 gate_dir=0
@@ -279,7 +278,7 @@ ZSH_PARAM_RE='(\{?[=~]|\{\(|\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[\()'
 st_tokenize() {
     local LC_ALL=C
     local s="$1" n i c c2 c3 ctx='' top w='' win=0 wq=0 wx=0 wg=0 wqpos=-1
-    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0
+    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0 param=0
     local -a hd_d hd_q hd_t
     ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0 ST_ZSH=0
     ST_W=() ST_Q=() ST_X=() ST_G=() ST_A=() ST_S=() ST_RO=() ST_SEP=()
@@ -291,8 +290,21 @@ st_tokenize() {
         top=''
         [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
         case "$c" in
-            '$') case "${s:i+1:2}" in [=~]*|'{'[=~\(]) ST_ZSH=1 ;; esac ;;
-            '(') if [[ $wx = 1 && $w = *'[' ]]; then ST_ZSH=1; fi ;;
+            '$')
+                param=${#w}
+                j=$((i + 1))
+                while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                case "${s:j:1}" in
+                    '='|'~') ST_ZSH=1 ;;
+                    '{')
+                        j=$((j + 1))
+                        while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                        case "${s:j:1}" in '='|'~'|'(') ST_ZSH=1 ;; esac ;;
+                esac ;;
+            '(')
+                if [[ $wx = 1 && $w = *'[' && ${w:param} =~ ^\$\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[$ ]]; then
+                    ST_ZSH=1
+                fi ;;
         esac
         if [ "$top" = D ]; then
             case "$c" in
@@ -412,7 +424,9 @@ st_tokenize() {
                 esac
                 ;;
             '(')
-                if [ "$wg" = 1 ] || { [ "$win" = 1 ] && [ "${s:i+1:1}" = e ]; }; then ST_ZSH=1; fi
+                j=$((i + 1))
+                while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                if [ "$wg" = 1 ] || { [ "$win" = 1 ] && [ "${s:j:1}" = e ]; }; then ST_ZSH=1; fi
                 _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
             ')')
                 case "$top" in
@@ -713,7 +727,7 @@ _st_sed_script() {
 }
 
 PR_TOKENIZED=0
-st_tokenize "$joined" && PR_TOKENIZED=1
+st_tokenize "$cmd" && PR_TOKENIZED=1
 if [ "$PR_TOKENIZED" = 0 ]; then
     if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]]\(e ]]; then ST_ZSH=1; fi
 fi
@@ -723,10 +737,6 @@ if [ "$ST_ZSH" = 1 ]; then
             shown=${cmd:0:200}
             deny "a Zsh glob qualifier or parameter expansion beside a gate path cannot be proven inert. Use a plain glob or a literal reader argument." ;;
     esac
-fi
-if [ "$joined" != "$cmd" ]; then
-    PR_TOKENIZED=0
-    st_tokenize "$cmd" && PR_TOKENIZED=1
 fi
 if [ "$ST_ANSIC" = 1 ] && { [ "${BASH_VERSINFO[0]}" -lt 4 ] \
     || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; }; then
