@@ -348,7 +348,7 @@ test('LC7 metrics through real ingest runs: kinds, outcomes, input completeness,
   assert.equal(m.incremental.max_ms, ms3[2]);
   assert.equal(m.skips, 2);
   assert.equal(m.discards['prs-incomplete'], 1);
-  assert.deepEqual(Object.keys(m).sort(), ['discards', 'drops', 'incremental', 'max_busy_ms', 'max_txn_ms', 'runs', 'runs_inputs_incomplete', 'skips', 'stale_assessments']);
+  assert.deepEqual(Object.keys(m).sort(), ['discards', 'drops', 'incremental', 'max_body_ms', 'max_busy_ms', 'max_commit_ms', 'max_lock_ms', 'max_txn_ms', 'runs', 'runs_inputs_incomplete', 'skips', 'stale_assessments']);
   const none = json(cli(w, ['metrics', '--since', isoOf(min(500)), '--json']));
   for (const v of Object.values(none)) assert.equal(v, null);
   at(min(20));
@@ -790,6 +790,42 @@ test('SD7 class (t) tokens, departure reasons with a positive and a negative pai
   assert.equal(openRows(w3, 'a').length, 0);
   runAt(w3, 11, { entry: { prs: [prLine(12, 'ACME-12-x')], queue: 'queue: #12 HELD wake=pr:9 resume=/abs/doc', tick: '?' } });
   assert.equal(count(w3.db, "SELECT count(*) c FROM shadow_open WHERE class='t'"), 0);
+});
+
+test('SD7 departures from a retired scope leave shadow-status; active scopes still count', () => {
+  const w = world();
+  seedEpoch(w);
+  lifeTx(w, (tx) => {
+    for (const doc of ['/a/live.md', '/a/gone.md']) {
+      tx.append({ ...SYS, kind: 'shadow.scope-add', subject: `queue:${doc}`, body: { scope: `queue:${doc}`, class: 'a', reason: 'observed' } });
+      tx.cache('INSERT INTO cache_meta(key,value) VALUES (?,?)', [`dep:queue:${doc}`, JSON.stringify(doc === '/a/live.md' ? { grace: 1, other: 2 } : { grace: 10, other: 20 })]);
+    }
+  });
+  assert.deepEqual(stat(w).departures, { grace: 11, other: 22 });
+  lifeTx(w, (tx) => tx.append({ ...SYS, kind: 'shadow.scope-retire', subject: 'queue:/a/gone.md', body: { scope: 'queue:/a/gone.md', reason: 'chief ended' } }));
+  assert.deepEqual(stat(w).departures, { grace: 1, other: 2 });
+});
+
+test('TX1 workers, holds and mirror directory listings happen outside the write transaction', () => {
+  const w = world();
+  seedEpoch(w);
+  const roots = [w.workers, w.holds, w.mirror];
+  const real = fs.readdirSync;
+  const inside = [];
+  const listed = new Set();
+  putRecord(w, 'ACME-5', { state: 'wrapped' });
+  try {
+    fs.readdirSync = (p, o) => {
+      const root = roots.find((r) => String(p).startsWith(r));
+      if (root) { listed.add(root); if (w.db?.isTransaction) inside.push(String(p)); }
+      return real(p, o);
+    };
+    at(min(10));
+    prep(w);
+    runIn(w);
+  } finally { fs.readdirSync = real; }
+  assert.equal(listed.size, 3);
+  assert.deepEqual(inside, []);
 });
 
 test('SD8 a crash between the transactions retries only the oracle on the retained snapshot; in-transaction re-checks publish nothing', () => {
