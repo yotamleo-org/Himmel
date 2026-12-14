@@ -16,7 +16,8 @@ Collect prints one packet: the run context, the critic panel's first pass, the
 impacted suites and the thread snapshot. Write your verdicts and suite answers to
 files, then finish records them and clears the review marker only when nothing
 blocks (`--defer` closes a Suggestions-only round, `--defer-to <TICKET>` defers to a
-ticket). Both refuse a dirty or unpushed tree, and both run their helpers from the
+ticket). Both reject a dirty tree and require a pushed head unless you pass
+`--prepublish`. They run their helpers from the
 `himmel_dir` the `HIMMEL_REPO` anchor's context script chose, the same rule as the runbook.
 
 ## Review before pushing
@@ -30,7 +31,8 @@ bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title>
 ```
 
 Fix any failures. If evidence is required, append `--mutate path:line` with a
-changed line whose removal breaks the claim. When review is due, collect the
+changed line whose removal breaks the claim. All tickets in the title share
+that mutation. When review is due, collect the
 findings on the local commit.
 
 ```bash
@@ -46,7 +48,8 @@ bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --prepublish --head <sha> --ve
 Repeat `check` until it passes, then push and open the PR. A later commit needs
 a fresh check. The first run covers impacted suites and suites in each touched
 directory except the root and `scripts/`. Later runs reuse unaffected passes.
-Small additive changes to tests can reduce the critic count. They still require
+Test-only edits of up to 40 lines can reduce the critic count if no file is
+deleted and the total line count does not shrink. They still require
 a response and the same checks. The push hook verifies the certificate and
 repeats the range and review gates locally.
 

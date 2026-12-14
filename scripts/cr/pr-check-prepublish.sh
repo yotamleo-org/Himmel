@@ -260,16 +260,16 @@ check() {
     if [ "$branch" = "$db" ] || ! clean; then die "need a clean feature branch"; fi
     SHARED_BRANCH_LOCK_HOLDER_PID=$$ bash "$lock" acquire . "$branch" check || die "branch locked"
     locked=1
+    record_path
+    rm -f "$cert" || die "cannot invalidate certificate"
     git fetch origin "$db" || die "fetch failed"
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
-    record_path
-    rm -f "$cert" || die "cannot invalidate certificate"
     mkdir -p "${cert%/*}" || die "no record directory"
     cp -- "$title" "$tmp/title" || die "unreadable title"
     cp -- "$body" "$tmp/body" || die "unreadable body"
     ranges
-    if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/)|(^|/)SKILL[.]md$' "$tmp/changed"; then
+    if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
     elif DOCCMD_SRC_ROOT="$PWD" DOCCMD_MANIFEST="$PWD/scripts/testing/documented-commands.tsv" DOCCMD_ONLY="" \
@@ -297,6 +297,7 @@ check() {
 
 record_path() {
     local dir=$common/cr-prepublish part rest=$branch
+    case "$branch" in *.suites|*.suites/*) die "reserved suite log path" ;; esac
     while :; do
         [ ! -L "$dir" ] || die "unsafe record directory"
         case "$rest" in
@@ -366,6 +367,7 @@ verify() {
         refuse impacted
     fi
     if [ "$failed" = 0 ] && [ "$record_only" = 0 ]; then
+        clean || { refuse dirty; exit 1; }
         ranges
         [ "$failed" = 0 ] || refuse range-gates
         review || refuse review

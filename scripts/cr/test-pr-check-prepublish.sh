@@ -14,11 +14,12 @@ tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
 inventory() {
     local gate
+    awk '!/^ *#/ && /bash .*\.sh/ && /--range|--merge-ref|--added|--attest|BASE_SHA|base"|base.sha/ {
+        sub(/^.*bash /,""); sub(/\.sh.*/,".sh"); sub(/^.*\//,""); print
+    }' "$1" > "$tmp/inventory" || return 1
     while read -r gate; do
         grep -Fq "/$gate " "$tool" || return 1
-    done < <(awk '!/^ *#/ && /bash .*\.sh/ && /--range|--merge-ref|--added|--attest|BASE_SHA|base"|base.sha/ {
-        sub(/^.*bash /,""); sub(/\.sh.*/,".sh"); sub(/^.*\//,""); print
-    }' "$1")
+    done < "$tmp/inventory"
 }
 [ -f "$root/scripts/cr/pr-check-prepublish.sh" ] || fail "missing prepublish loop"
 mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
@@ -234,6 +235,11 @@ for edit in 's/^v 1/v 2/' '/^step suites/d' 's/^step body 0/step body skip/' 's/
     has REFUSED
 done
 cp "$tmp/good" "$cert"
+echo dirty >> scripts/ci/check-test-ratchet.sh
+verify 1
+has "REFUSED dirty"
+verify 0 --record-only
+git restore scripts/ci/check-test-ratchet.sh
 REVIEW=14 verify 1
 has "REFUSED review"
 GATE=1 verify 1
@@ -253,6 +259,16 @@ git update-ref refs/remotes/origin/main HEAD
 verify 1 --record-only
 has stale-base
 git update-ref refs/remotes/origin/main main
+git checkout -qb other.suites
+cp "$cert.suites" "$tmp/saved"
+check 2
+cmp "$cert.suites" "$tmp/saved"
+git checkout -q other
+echo doc > scripts/cr/README.md
+commit docs
+check 0
+has "PASS documented-commands"
+if inventory "$tmp/unreadable"; then fail "missing workflow accepted"; fi
 echo extra >> unrelated
 commit advance
 tip=$(git rev-parse HEAD)

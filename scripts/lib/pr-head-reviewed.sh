@@ -4,22 +4,27 @@
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-head-reviewed.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 pr_prepublish_active() (
-    local ref entry
     cd "$1" || exit 2
     case "${HIMMEL_REPO:-}" in
         /*) if [ -f "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" ]; then
                 exec bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" active
             fi ;;
     esac
+    pr_default_has_prepublish . || exit $?
+    echo "Update HIMMEL_REPO before publishing" >&2
+    exit 2
+)
+
+pr_default_has_prepublish() (
+    local ref entry
+    cd "$1" || exit 2
     ref=$(git symbolic-ref -q refs/remotes/origin/HEAD) || ref=refs/remotes/origin/main
     if ! git show-ref --verify --quiet "$ref"; then
         [ ! -e "$(git rev-parse --git-path "$ref")" ] || exit 2
         exit 3
     fi
     entry=$(git ls-tree --full-tree "$ref" -- scripts/cr/pr-check-prepublish.sh) || exit 2
-    [ -z "$entry" ] && exit 3
-    echo "Update HIMMEL_REPO before publishing" >&2
-    exit 2
+    [ -n "$entry" ] || exit 3
 )
 
 pr_head_certified() (

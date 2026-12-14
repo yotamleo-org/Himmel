@@ -261,14 +261,24 @@ if [ ! -f "$marker" ] && [ "$head_from_short" = "1" ]; then
 fi
 
 if [ -z "$branch" ] || [ ! -f "$marker" ]; then
-    case "$head_branch" in *:*) exit 0 ;; esac
+    case "$head_branch" in
+        *:*)
+            # shellcheck disable=SC1091
+            . "${BASH_SOURCE[0]%/*}/../lib/nwo.sh" || exit 0
+            origin_nwo=$(cd "$repo_dir" && _cmg_local_nwo) || exit 0
+            owner=${origin_nwo#*/}
+            _cmg_nwo_eq "${head_branch%%:*}" "${owner%%/*}" || exit 0
+            head_branch=${head_branch#*:} ;;
+    esac
     lib="${BASH_SOURCE[0]%/*}/../lib/pr-head-reviewed.sh"
     # shellcheck disable=SC1090,SC1091
     if ! { [ -r "$lib" ] && . "$lib"; }; then warn "cannot load certificate check"; exit 0; fi
-    if pr_prepublish_active "$repo_dir" >/dev/null; then
+    active_rc=0
+    pr_prepublish_active "$repo_dir" >/dev/null || active_rc=$?
+    if [ "$active_rc" = 0 ] || { [ "$active_rc" = 2 ] && pr_default_has_prepublish "$repo_dir"; }; then
         if [ "${SKIP_CR:-0}" = 1 ]; then warn "WARNING: SKIP_CR=1 in session"; exit 0; fi
         [ -z "$head_branch" ] || branch=$head_branch
-        if ! tip=$(git -C "$repo_dir" rev-parse --verify --quiet "refs/heads/$branch") || ! pr_origin_at_reviewed_head "$repo_dir" "$branch" "$tip" ||
+        if [ "$active_rc" != 0 ] || ! tip=$(git -C "$repo_dir" rev-parse --verify --quiet "refs/heads/$branch") || ! pr_origin_at_reviewed_head "$repo_dir" "$branch" "$tip" ||
             ! pr_head_certified "$repo_dir" "$branch" "$tip" --record-only; then
             # shellcheck disable=SC2016
             warn 'run: bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>, then push (session bypass SKIP_CR=1)'

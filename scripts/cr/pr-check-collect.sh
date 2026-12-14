@@ -7,7 +7,8 @@ set -uo pipefail
 die() { echo "pr-collect: $2" >&2; exit "$1"; }
 
 prepublish=0
-if [ "${1:-}" = --prepublish ]; then prepublish=1; fi
+if [ "${1:-}" = --prepublish ]; then prepublish=1; shift; fi
+[ "$#" = 0 ] || die 2 "expected only [--prepublish]"
 
 himmel_repo=$(printenv HIMMEL_REPO | grep .) || die 2 "HIMMEL_REPO is unset or empty; refusing to take a helper from the branch under review"
 [ -f "$himmel_repo/scripts/cr/pr-check-context.sh" ] || die 2 "no anchored scripts/cr/pr-check-context.sh under HIMMEL_REPO"

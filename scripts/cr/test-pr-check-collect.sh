@@ -92,6 +92,11 @@ assert_has "happy: no PR yet is reported" "$OUT" "pr=none state=none"
 assert_has "happy: panel was called with the branch" "$(cat "$LOG")" "panel-first-pass --branch feat/x"
 assert_lacks "happy: threads gate skipped with no PR" "$(cat "$LOG")" "check-ci"
 
+run_collect --prepub
+assert_eq "reject unknown option" 2 "$RC"
+run_collect --prepublish extra
+assert_eq "reject extra argument" 2 "$RC"
+
 new_repo
 STUB_PR=7 run_collect
 assert_has "pr: thread snapshot called" "$(cat "$LOG")" "check-ci --threads-only"

@@ -727,7 +727,12 @@ cert_create() {
     if [ "$rc" = "$1" ] && [ $((SECONDS-start)) -lt 30 ]; then pass "PR create $2 exit $rc"; else fail "PR create $2 exit $rc" "$out"; fi
 }
 cert_create 2 ""
+git -C "$REPO" remote set-url origin https://github.com/owner/project.git
+git -C "$REPO" config "url.$TMP_ROOT/remote.insteadOf" https://github.com/owner/project.git
+cert_create 2 "--head Owner:main"
+cert_create 0 "--head fork:main"
 touch "$REPO/.git/good"
+cert_create 0 "--head owner:main"
 cert_create 0 ""
 cert_create 2 "--head feat/X"
 git -C "$REPO" -c user.name=fixture -c user.email=fixture commit --allow-empty -qm advance
@@ -737,6 +742,15 @@ SKIP_CR=1 git -C "$REPO" push -q origin main
 cert_create 2 ""
 SKIP_CR=1 cert_create 0 ""
 SKIP_CR=1 cert_create 2 "--head claude/backup-42-topic"
+mkdir -p "$REPO/scripts/cr"
+cp "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" "$REPO/scripts/cr/"
+git -C "$REPO" add scripts
+git -C "$REPO" -c user.name=fixture -c user.email=fixture commit -qm activate
+git -C "$REPO" update-ref refs/remotes/origin/main HEAD
+rm "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
+cert_create 2 ""
+echo broken > "$REPO/.git/refs/remotes/origin/main"
+cert_create 0 ""
 
 echo
 echo "===================================="
