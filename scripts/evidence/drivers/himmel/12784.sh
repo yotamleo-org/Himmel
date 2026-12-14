@@ -26,9 +26,10 @@ cd "$w/base" || exit 2
 rm -f scripts/cr/coderabbit-local.mjs
 echo 'echo "evidence: not required (fixture)"' > scripts/evidence/required.sh
 find scripts -type f \( -name 'test-*.sh' -o -name '*.test.*' \) -delete
-skipped=scripts/handover/test-hop.sh
-remote=scripts/setup/test-remote-only.sh
-quick=scripts/cr/test-cr-guarded-closure.sh
+s=scripts
+skipped=$s/handover/test-hop.sh
+remote=$s/setup/test-remote-only.sh
+quick=$s/cr/test-cr-guarded-closure.sh
 printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh' > "$skipped"
 printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh && printenv CI | grep -qx hosted' > "$remote"
 printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh' > "$quick"
