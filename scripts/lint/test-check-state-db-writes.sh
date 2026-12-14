@@ -187,6 +187,158 @@ put scripts/telemetry/w.mjs 'const db = new DatabaseSync("himmel-state.db");'
 lint
 want "telemetry does not exempt state DB opens" 1
 
+CK=scripts/handover/chief-kit
+GO=$CK/go.sh
+READ='import { readStoreCoverage } from "../../telemetry/read.mjs";'
+gates() {
+    mkroot
+    for g in "$CK/ready-check.sh" "$GO" scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
+        put "$g" 'echo gate'
+    done
+    put scripts/telemetry/read.mjs 'export const readStoreCoverage = () => 1;'
+}
+HERE_LINE='HERE="$(cd "$(dirname "$0")" && pwd)"'
+closure_refuses() {
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-ISOLATION $2" && has "$GO -> "; then pass "$1"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+
+echo "== I3: gate closure positives =="
+gates
+put "$GO" "$HERE_LINE
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "I3 source, node, import chain is refused and named" "$CK/lib/b.mjs:1"
+for spelling in 'bash -c '\''. "$1"'\'' _ lib/a.sh' 'exec node lib/b.mjs' 'bash <<EOF
+node lib/b.mjs
+EOF'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/a.sh" 'node lib/b.mjs'
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling%% *} edge is followed" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import sibling'
+put "$CK/lib/sibling.py" 'P = "scripts/telemetry/read.mjs"'
+closure_refuses "I3 python sibling import is followed" "$CK/lib/sibling.py:1"
+for spelling in 'export * from "./d.mjs";' 'const d = await import("./d.mjs");'; do
+    gates
+    put "$GO" 'node lib/b.mjs'
+    put "$CK/lib/b.mjs" "$spelling"
+    put "$CK/lib/d.mjs" "$READ"
+    closure_refuses "I3 ${spelling%% *} is followed" "$CK/lib/d.mjs:1"
+done
+gates
+rm "$R/scripts/lib/go-gate.sh"
+lint
+want "I3 a missing gate root fails" 1
+if has "scripts/lib/go-gate.sh missing gate root"; then pass "I3 the missing root is named"; else fail "I3 missing root not named: $OUT"; fi
+
+echo "== I3: fail closed =="
+refused_unclassified() {
+    gates
+    put "$GO" "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 $1 is unclassified"; else fail "I3 $1 -> rc=$RC: $OUT"; fi
+}
+refused_unclassified "a non-literal import()" 'node -e "import(x)"'
+refused_unclassified "an unresolved source word" 'source "$X"'
+refused_unclassified "eval" 'eval "$cmd"'
+refused_unclassified "a variable in command position" '"$tool" run'
+refused_unclassified "indirect expansion" 'echo "${!V}"'
+refused_unclassified "a redirected anchor alias" 'HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE=/elsewhere
+. "$HERE/lib/b.sh"'
+refused_unclassified "a missing target" 'bash lib/nope.sh'
+refused_unclassified "stdin fed to an interpreter" 'echo x | bash'
+refused_unclassified "a wrapper function's interpreter argument" 'run_it bash "$x"'
+refused_unclassified "a path in command position" './lib/x.sh'
+refused_unclassified "an unresolved script handed to a variable command" '"${GH:-gh}" "$X/w.sh"
+"$tool" "$X/w.sh"'
+refused_unclassified "a default interpreter's unresolved script" '"${PY:-python3}" "$X"'
+gates
+put "$GO" 'echo "unterminated'
+lint
+want "I3 an unparseable file fails" 1
+
+row() {
+    mkdir -p "$R/scripts/lint"
+    printf 'gate-edge\t%s\t%s\t%s\ttest\n' "$GO" "$1" "$2" > "$R/scripts/lint/telemetry-lint-allow.tsv"
+}
+gates
+put "$GO" '"$tool" run'
+row '"$tool"' -
+lint
+want "I3 an exact gate-edge row excepts the edge" 0
+put "$GO" '"$tools" run'
+lint
+want "I3 changing the edge text by one character fails again" 1
+gates
+put "$GO" '. "$X"'
+put "$CK/lib/b.mjs" "$READ"
+row '. "$X"' "$CK/lib/b.mjs"
+closure_refuses "I3 the targets of an exception row are still scanned" "$CK/lib/b.mjs:1"
+
+echo "== I3: negatives =="
+gates
+put "$GO" "$HERE_LINE
+python3 -I -c 'import json'
+node -e 'console.log(1)'
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'D="${0%/*}"
+. "$D/z.sh"
+"${GH_CMD:-gh}" pr view
+GIT="${GIT:-git}"
+"$GIT" status'
+put "$CK/lib/z.sh" 'D="${0%/*}"
+. "$D/a.sh"'
+lint
+want "I3 benign built-ins and default commands pass, and a helper cycle terminates" 0
+put "$CK/lib/a.sh" "# node scripts/telemetry/read.mjs
+echo 'node scripts/telemetry/nope.mjs'"
+put "$CK/lib/z.sh" 'echo ok'
+lint
+if has "TELEMETRY-GATE-UNCLASSIFIED"; then fail "I3 comments and quoted data are not edges -> $OUT"; else pass "I3 comments and quoted data are not edges"; fi
+
+echo "== I2: read-API imports =="
+apirefused() {
+    mkroot
+    put scripts/other/use.mjs "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/use.mjs:"; then pass "I2 $1 reports"; else fail "I2 $1 -> rc=$RC: $OUT"; fi
+}
+apirefused "a path-producing export" "import { telemetryPath } from '../telemetry/read.mjs';
+const db = new DatabaseSync(telemetryPath());"
+apirefused "a namespace import" "import * as t from '../telemetry/read.mjs';"
+apirefused "require of db.mjs" "const d = require('../telemetry/db.mjs');"
+apirefused "load of an ingester" "const m = await load('scripts/telemetry/ingest-jsonl.mjs');"
+apirefused "a star re-export" "export * from '../telemetry/read.mjs';"
+apirefused "a non-literal import" "const m = await import('../telemetry/' + name);"
+mkroot
+put scripts/other/mixed.mjs 'const db = new DatabaseSync("himmel-telemetry.db", { readOnly: true, readOnly: false });'
+lint
+want "I2 mixed readonly and writable options report" 1
+mkroot
+put scripts/other/ok.mjs "import { readStoreCoverage, uiReadsTelemetry as ui } from '../telemetry/read.mjs';
+// openTelemetryWriter lives in telemetry/db.mjs
+/* import x from '../telemetry/db.mjs'; */
+const s = 'openTelemetryWriter';"
+lint
+want "I2 read-API imports, comments and quoted mentions pass" 0
+mkroot
+put scripts/other/drv.sh "node --input-type=module <<'JS'
+const { ingestJsonl } = await load('scripts/telemetry/ingest-jsonl.mjs');
+JS"
+lint
+want "I2 an unlisted heredoc loader reports" 1
+mkdir -p "$R/scripts/lint"
+printf 'consumer\tscripts/other/drv.sh\ttest\n' > "$R/scripts/lint/telemetry-lint-allow.tsv"
+lint
+want "I2 a consumer row permits it" 0
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

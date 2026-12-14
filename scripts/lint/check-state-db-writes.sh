@@ -127,8 +127,20 @@ def expression(start):
 def report(offset, form):
     print(f"{label} {rel}:{source.count(chr(10), 0, offset)+1} {form}")
 
-for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", source) if label == "TELEMETRY-DB-WRITE" else ():
-    if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", source):
+def blank(match, strings):
+    text = match[0]
+    if not strings and text[0] in "\"'`":
+        return text
+    return re.sub(r"[^\n]", " ", text)
+
+lexeme = r"""(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|/\*.*?\*/|//[^\n]*"""
+if rel.endswith((".py", ".sh", ".bash")):
+    lexeme += r"|(?<![^\s;])\#[^\n]*"
+uncommented = re.sub(lexeme, lambda m: blank(m, False), source)
+code = re.sub(lexeme, lambda m: blank(m, True), source)
+
+for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", code) if label == "TELEMETRY-DB-WRITE" else ():
+    if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", uncommented):
         report(call.start(), "telemetry writer API")
 
 for spelling, driver in forms.items():
@@ -150,6 +162,1110 @@ for line in re.finditer(r"(?m)^(?:[^\n]*\\\n)*[^\n]*", source):
     expr = line[0].replace("\\\n", " ")
     if re.search(r"\bsqlite3\s+", expr) and mentions(expr) and not re.search(r"(?<!\S)-readonly(?!\S)", expr):
         report(line.start(), "sqlite3")
+PYTHON
+}
+
+telemetry_closure() {
+    python3 - "$root" "$1" 3<<<"$targets" <<'PYTHON'
+import ast
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+root, mode_closure = sys.argv[1], sys.argv[2]
+with os.fdopen(3, encoding="utf-8") as handle:
+    targets_blob = handle.read()
+targets = [t for t in targets_blob.split("\n") if t]
+
+ROOTS = [
+    "scripts/handover/chief-kit/ready-check.sh",
+    "scripts/handover/chief-kit/go.sh",
+    "scripts/lib/go-gate.sh",
+    "scripts/handover/merge-on-green.sh",
+]
+GATE_CLOSURE_CEILING = "open row in the ceilings ledger"
+GATE_RE = re.compile(r"himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR|scripts/telemetry/|\.\./telemetry/")
+ALLOWED_EXPORTS = set(
+    "HEAD MISSING HOOK_TOOL readFreshToolRows readT3ToolTelemetry readToolHealthTelemetry readPhaseCostTelemetry "
+    "readLegTrajectoryTelemetry readStoreCoverage readUsageTelemetry readEvalTelemetry readHookTelemetry "
+    "readJsonlTelemetryRollups uiReadsTelemetry".split()
+)
+JS_EXT = (".mjs", ".js", ".cjs", ".ts", ".tsx", ".mts")
+failed = []
+
+
+def report(line):
+    failed.append(line)
+    print(line)
+
+
+def read(rel):
+    with open(os.path.join(root, rel), encoding="utf-8", errors="strict") as handle:
+        return handle.read()
+
+
+consumers = set()
+edges = {}
+allow_path = os.path.join(root, "scripts/lint/telemetry-lint-allow.tsv")
+if os.path.exists(allow_path):
+    with open(allow_path, encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            line = line.rstrip("\n")
+            if not line or line.startswith("#"):
+                continue
+            row = line.split("\t")
+            if row[0] == "consumer" and len(row) >= 3 and row[1] and row[2]:
+                consumers.add(row[1])
+            elif row[0] == "gate-edge" and len(row) >= 5 and row[1] and row[2] and row[3] and row[4]:
+                edges[(row[1], row[2])] = [] if row[3] == "-" else row[3].split(",")
+            else:
+                report("TELEMETRY-LINT-ALLOW scripts/lint/telemetry-lint-allow.tsv:%d malformed row" % number)
+
+
+class ParseError(Exception):
+    pass
+
+
+class Word:
+    def __init__(self, start):
+        self.start = start
+        self.end = start
+        self.parts = []
+        self.raw = ""
+
+    @property
+    def literal(self):
+        if all(p[0] == "lit" for p in self.parts):
+            return "".join(p[1] for p in self.parts)
+        return None
+
+
+class Command:
+    def __init__(self):
+        self.words = []
+        self.heredocs = []
+
+
+class Shell:
+    KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "time", "coproc"}
+
+    def __init__(self, text, base=0):
+        self.s = text
+        self.i = 0
+        self.n = len(text)
+        self.commands = []
+        self.comments = []
+        self.pending = []
+
+    def peek(self, k=0):
+        j = self.i + k
+        return self.s[j] if j < self.n else ""
+
+    def skip_blank(self):
+        while self.i < self.n:
+            c = self.s[self.i]
+            if c in " \t\r":
+                self.i += 1
+            elif c == "\\" and self.peek(1) == "\n":
+                self.i += 2
+            elif c == "#" and (self.i == 0 or self.s[self.i - 1] in " \t\r\n;&|()"):
+                j = self.s.find("\n", self.i)
+                j = self.n if j < 0 else j
+                self.comments.append((self.i, j))
+                self.i = j
+            else:
+                break
+
+    def newline(self):
+        self.i += 1
+        while self.pending:
+            delim, quoted, dash, command = self.pending.pop(0)
+            start = self.i
+            body = []
+            while True:
+                if self.i >= self.n:
+                    raise ParseError("unterminated heredoc " + delim)
+                j = self.s.find("\n", self.i)
+                j = self.n if j < 0 else j
+                line = self.s[self.i : j]
+                self.i = j + 1
+                if (line.lstrip("\t") if dash else line) == delim:
+                    break
+                body.append(line)
+            text = "\n".join(body) + "\n"
+            command.heredocs.append((text, quoted, start))
+            if not quoted:
+                self.scan_substitutions(text, start)
+
+    def scan_substitutions(self, text, base):
+        k = 0
+        while k < len(text):
+            if text[k] == "\\":
+                k += 2
+                continue
+            if text.startswith("$(", k) and not text.startswith("$((", k):
+                inner = Shell(self.s)
+                inner.i = base + k + 2
+                inner.parse(")")
+                self.commands += inner.commands
+                k = inner.i - base
+                continue
+            k += 1
+
+    def word(self):
+        w = Word(self.i)
+        while self.i < self.n:
+            c = self.s[self.i]
+            if c in " \t\r\n;&|<>()":
+                if c in "<>" and self.peek(1) == "(":
+                    self.i += 2
+                    self.parse(")")
+                    w.parts.append(("sub", None))
+                    continue
+                if c == "(" and w.parts and w.parts[-1][0] == "lit" and w.parts[-1][1].endswith(("?", "*", "+", "@", "!")):
+                    self.balanced("(", ")")
+                    w.parts.append(("other", "extglob"))
+                    continue
+                break
+            if c == "\\":
+                if self.peek(1) == "\n":
+                    self.i += 2
+                    continue
+                w.parts.append(("lit", self.peek(1)))
+                self.i += 2
+            elif c == "'":
+                j = self.s.find("'", self.i + 1)
+                if j < 0:
+                    raise ParseError("unterminated single quote")
+                w.parts.append(("lit", self.s[self.i + 1 : j]))
+                self.i = j + 1
+            elif c == '"':
+                self.double(w)
+            elif c == "`":
+                self.backtick(w)
+            elif c == "$":
+                self.dollar(w, quoted=False)
+            else:
+                w.parts.append(("lit", c))
+                self.i += 1
+        w.end = self.i
+        w.raw = self.s[w.start : w.end]
+        return w
+
+    def double(self, w):
+        self.i += 1
+        w.parts.append(("lit", ""))
+        while True:
+            if self.i >= self.n:
+                raise ParseError("unterminated double quote")
+            c = self.s[self.i]
+            if c == '"':
+                self.i += 1
+                return
+            if c == "\\":
+                nxt = self.peek(1)
+                if nxt != "\n":
+                    w.parts.append(("lit", nxt if nxt in '$`"\\' else "\\" + nxt))
+                self.i += 2
+            elif c == "`":
+                self.backtick(w)
+            elif c == "$":
+                self.dollar(w, quoted=True)
+            else:
+                w.parts.append(("lit", c))
+                self.i += 1
+
+    def backtick(self, w):
+        j = self.i + 1
+        while j < self.n and self.s[j] != "`":
+            j += 2 if self.s[j] == "\\" else 1
+        if j >= self.n:
+            raise ParseError("unterminated backtick")
+        inner = Shell(self.s[: j])
+        inner.i = self.i + 1
+        inner.parse(None)
+        self.commands += inner.commands
+        self.i = j + 1
+        w.parts.append(("sub", None))
+
+    def balanced(self, open_, close):
+        depth = 0
+        w = Word(self.i)
+        while self.i < self.n:
+            c = self.s[self.i]
+            if c == "\\":
+                self.i += 2
+                continue
+            if c == "'":
+                j = self.s.find("'", self.i + 1)
+                if j < 0:
+                    raise ParseError("unterminated single quote")
+                self.i = j + 1
+                continue
+            if c == '"':
+                self.double(w)
+                continue
+            if c == "`":
+                self.backtick(w)
+                continue
+            if c == "$" and self.peek(1) == "(" and self.peek(2) != "(":
+                self.dollar(w, quoted=False)
+                continue
+            if c == open_:
+                depth += 1
+            elif c == close:
+                depth -= 1
+                if depth == 0:
+                    self.i += 1
+                    return
+            self.i += 1
+        raise ParseError("unbalanced " + open_)
+
+    def dollar(self, w, quoted):
+        nxt = self.peek(1)
+        if nxt == "(" and self.peek(2) == "(":
+            self.i += 1
+            self.balanced("(", ")")
+            w.parts.append(("other", "arith"))
+        elif nxt == "(":
+            self.i += 2
+            self.parse(")")
+            w.parts.append(("sub", None))
+        elif nxt == "{":
+            start = self.i
+            self.i += 1
+            self.balanced("{", "}")
+            body = self.s[start + 2 : self.i - 1]
+            m = re.match(r"^([A-Za-z_]\w*|[0-9@*])(\[0\])?$", body)
+            if m:
+                w.parts.append(("var", body))
+            elif re.match(r"^![A-Za-z_]\w*$", body):
+                w.parts.append(("indirect", self.s[start : self.i]))
+            else:
+                w.parts.append(("other", self.s[start : self.i]))
+        elif nxt == "'" and not quoted:
+            j = self.i + 2
+            while j < self.n and self.s[j] != "'":
+                j += 2 if self.s[j] == "\\" else 1
+            if j >= self.n:
+                raise ParseError("unterminated $'")
+            w.parts.append(("lit", self.s[self.i + 2 : j]))
+            self.i = j + 1
+        else:
+            m = re.compile(r"[A-Za-z_]\w*|[0-9@*#?$!-]").match(self.s, self.i + 1)
+            if m:
+                w.parts.append(("var", m[0]))
+                self.i = m.end()
+            else:
+                w.parts.append(("lit", "$"))
+                self.i += 1
+
+    def parse(self, until):
+        """Parse commands until `until` (")" or ";;"/"esac" when until == "case")."""
+        cur = Command()
+
+        def flush():
+            nonlocal cur
+            if cur.words or cur.heredocs:
+                self.commands.append(cur)
+            cur = Command()
+
+        while True:
+            self.skip_blank()
+            if self.i >= self.n:
+                flush()
+                if until:
+                    raise ParseError("missing " + until)
+                return
+            c = self.s[self.i]
+            if c == "\n":
+                had_heredoc = cur
+                flush_needed = True
+                self.newline()
+                if flush_needed:
+                    if had_heredoc.words or had_heredoc.heredocs:
+                        if had_heredoc not in self.commands:
+                            self.commands.append(had_heredoc)
+                        cur = Command()
+                continue
+            if c == ";":
+                if until == "case" and self.peek(1) in (";", "&"):
+                    flush()
+                    return
+                self.i += 1
+                flush()
+                continue
+            if c == ")":
+                flush()
+                if until == ")":
+                    self.i += 1
+                    return
+                raise ParseError("unexpected )")
+            if c == "(":
+                if self.peek(1) == "(" and not cur.words:
+                    self.balanced("(", ")")
+                    continue
+                m = re.compile(r"\(\s*\)").match(self.s, self.i)
+                if m and len(cur.words) >= 1:
+                    self.i = m.end()
+                    cur = Command()
+                    continue
+                if cur.words and cur.words[-1].raw.endswith("="):
+                    self.array()
+                    continue
+                self.i += 1
+                flush()
+                self.parse(")")
+                continue
+            if c in "<>" and self.peek(1) != "(" or (c == "&" and self.peek(1) == ">"):
+                self.redirect(cur)
+                continue
+            if c in "&|":
+                self.i += 2 if self.peek(1) in "&|" else 1
+                flush()
+                continue
+            w = self.word()
+            if w.end == w.start:
+                raise ParseError("cannot read at offset %d" % self.i)
+            if w.raw.isdigit() and self.peek() in "<>":
+                continue
+            if not cur.words and w.raw in self.KEYWORDS:
+                continue
+            if not cur.words and w.raw == "esac" and until == "case":
+                self.i = w.start
+                flush()
+                return
+            if not cur.words and w.raw == "[[":
+                self.double_bracket()
+                continue
+            if not cur.words and w.raw == "case":
+                self.case()
+                continue
+            cur.words.append(w)
+
+    def redirect(self, cur):
+        m = re.compile(r"&>>?|<<<|<<-?|<&|>&|>>|<>|>\||<|>").match(self.s, self.i)
+        op = m[0]
+        self.i = m.end()
+        self.skip_blank()
+        target = self.word()
+        if op in ("<<", "<<-"):
+            raw = target.raw
+            quoted = any(q in raw for q in "'\"\\")
+            self.pending.append((re.sub(r"['\"\\]", "", raw), quoted, op == "<<-", cur))
+            cur.heredocs_pending = True
+
+    def array(self):
+        self.i += 1
+        while True:
+            self.skip_blank()
+            if self.i >= self.n:
+                raise ParseError("unterminated array")
+            if self.s[self.i] == "\n":
+                self.newline()
+                continue
+            if self.s[self.i] == ")":
+                self.i += 1
+                return
+            w = self.word()
+            if w.end == w.start:
+                raise ParseError("bad array")
+
+    def double_bracket(self):
+        while True:
+            self.skip_blank()
+            if self.i >= self.n:
+                raise ParseError("unterminated [[")
+            if self.s[self.i] == "\n":
+                self.newline()
+                continue
+            if self.s[self.i] in "&|<>()":
+                self.i += 1
+                continue
+            w = self.word()
+            if w.raw == "]]":
+                return
+
+    def case(self):
+        self.skip_blank()
+        self.word()
+        while True:
+            self.skip_blank()
+            if self.peek() == "\n":
+                self.newline()
+                continue
+            break
+        if self.word().raw != "in":
+            raise ParseError("case without in")
+        while True:
+            self.skip_blank()
+            if self.i >= self.n:
+                raise ParseError("unterminated case")
+            if self.peek() == "\n":
+                self.newline()
+                continue
+            if re.compile(r"esac(?![\w-])").match(self.s, self.i):
+                self.i += 4
+                return
+            if self.peek() == "(":
+                self.i += 1
+            while True:
+                self.skip_blank()
+                if self.peek() == ")":
+                    self.i += 1
+                    break
+                if self.peek() == "|":
+                    self.i += 1
+                    continue
+                w = self.word()
+                if w.end == w.start:
+                    raise ParseError("bad case pattern")
+            self.parse("case")
+            m = re.compile(r";;&|;;|;&").match(self.s, self.i)
+            if m:
+                self.i = m.end()
+
+
+def js_tokens(source):
+    """Return (tokens, comment_spans); token = (kind, value, offset)."""
+    tokens, comments = [], []
+    i, n = 0, len(source)
+    braces = []
+
+    def template(i):
+        start = i
+        value = []
+        while i < n:
+            c = source[i]
+            if c == "\\":
+                value.append(source[i + 1 : i + 2])
+                i += 2
+                continue
+            if c == "`":
+                return i + 1, "".join(value), False
+            if c == "$" and source[i + 1 : i + 2] == "{":
+                return i + 2, "".join(value), True
+            value.append(c)
+            i += 1
+        raise ParseError("unterminated template at %d" % start)
+
+    while i < n:
+        c = source[i]
+        if c.isspace():
+            i += 1
+        elif source.startswith("//", i):
+            j = source.find("\n", i)
+            j = n if j < 0 else j
+            comments.append((i, j))
+            i = j
+        elif source.startswith("/*", i):
+            j = source.find("*/", i + 2)
+            if j < 0:
+                raise ParseError("unterminated comment")
+            comments.append((i, j + 2))
+            i = j + 2
+        elif c in "\"'":
+            j, value = i + 1, []
+            while j < n and source[j] != c:
+                if source[j] == "\\":
+                    value.append(source[j + 1 : j + 2])
+                    j += 2
+                    continue
+                if source[j] == "\n":
+                    raise ParseError("unterminated string")
+                value.append(source[j])
+                j += 1
+            if j >= n:
+                raise ParseError("unterminated string")
+            tokens.append(("str", "".join(value), i))
+            i = j + 1
+        elif c == "`":
+            j, value, more = template(i + 1)
+            tokens.append(("tmpl" if more else "str", value, i))
+            if more:
+                braces.append(0)
+            i = j
+        elif c == "/":
+            prev = tokens[-1] if tokens else None
+            regex = prev is None or (prev[0] == "punct" and prev[1] not in (")", "]", "}")) or (
+                prev[0] == "id" and prev[1] in ("return", "typeof", "case", "do", "else", "in", "of", "throw", "new", "delete", "void", "await", "yield")
+            )
+            if regex:
+                j, cls = i + 1, False
+                while j < n and source[j] != "\n":
+                    if source[j] == "\\":
+                        j += 2
+                        continue
+                    if source[j] == "[":
+                        cls = True
+                    elif source[j] == "]":
+                        cls = False
+                    elif source[j] == "/" and not cls:
+                        break
+                    j += 1
+                if j < n and source[j] == "/":
+                    tokens.append(("regex", "", i))
+                    i = j + 1
+                    continue
+            tokens.append(("punct", c, i))
+            i += 1
+        elif c.isalnum() or c in "_$":
+            m = re.compile(r"[\w$]+").match(source, i)
+            tokens.append(("id", m[0], i))
+            i = m.end()
+        else:
+            if braces and c == "{":
+                braces[-1] += 1
+            if braces and c == "}":
+                if braces[-1] == 0:
+                    j, value, more = template(i + 1)
+                    tokens.append(("tmpl", value, i))
+                    if not more:
+                        braces.pop()
+                    i = j
+                    continue
+                braces[-1] -= 1
+            tokens.append(("punct", c, i))
+            i += 1
+    return tokens, comments
+
+
+def js_imports(tokens):
+    """Yield (form, specifier-or-None, names-or-None, offset). names None = whole namespace."""
+    def val(k):
+        return tokens[k][1] if 0 <= k < len(tokens) else ""
+
+    def kind(k):
+        return tokens[k][0] if 0 <= k < len(tokens) else ""
+
+    def brace_names(k):
+        names = []
+        k += 1
+        while k < len(tokens) and val(k) != "}":
+            if kind(k) in ("id", "str"):
+                name = val(k)
+                if name == "type" and kind(k + 1) == "id":
+                    k += 1
+                    name = val(k)
+                names.append(name)
+                if val(k + 1) in ("as", ":"):
+                    k += 2
+            k += 1
+        return names, k
+
+    def destructured(k):
+        j = k - 1
+        if val(j) == "await":
+            j -= 1
+        if val(j) != "=" or val(j - 1) != "}":
+            return None
+        j -= 1
+        while j >= 0 and val(j) != "{":
+            j -= 1
+        return brace_names(j)[0]
+
+    for k, (tk, v, off) in enumerate(tokens):
+        if tk != "id" or val(k - 1) == ".":
+            continue
+        if v in ("import", "export"):
+            nxt = val(k + 1)
+            if v == "import" and nxt == "(":
+                if kind(k + 2) == "str" and val(k + 3) in (")", ","):
+                    yield "import()", val(k + 2), destructured(k), off
+                else:
+                    yield "import()", None, None, off
+                continue
+            if v == "import" and nxt == ".":
+                continue
+            if v == "import" and kind(k + 1) == "str":
+                yield "import", nxt, None, off
+                continue
+            if v == "export" and nxt not in ("{", "*", "type"):
+                continue
+            names, j, namespace = [], k + 1, False
+            while j < len(tokens) and val(j) not in ("from", ";", "="):
+                if val(j) == "{":
+                    found, j = brace_names(j)
+                    names += found
+                elif val(j) == "*":
+                    namespace = True
+                elif v == "import" and kind(j) == "id" and val(j) != "type" and val(j - 1) != "as":
+                    namespace = True
+                j += 1
+            if val(j) == "from" and kind(j + 1) == "str":
+                yield v + " from", val(j + 1), None if namespace else names, off
+        elif v in ("require", "load") and val(k + 1) == "(":
+            if val(k - 1) == "function":
+                continue
+            if kind(k + 2) == "str" and val(k + 3) in (")", ","):
+                yield v + "()", val(k + 2), destructured(k), off
+            elif v == "require":
+                yield v + "()", None, None, off
+
+
+def line_of(source, offset):
+    return source.count("\n", 0, offset) + 1
+
+
+def strip(source, spans):
+    out = list(source)
+    for a, b in spans:
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def telemetry_specifier(rel, spec):
+    if spec.startswith("."):
+        resolved = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
+    else:
+        resolved = os.path.normpath(spec)
+    m = re.search(r"(?:^|/)scripts/telemetry/([^/]+)$", "/" + resolved)
+    return m[1] if m else None
+
+
+def check_api(rel, source, offset_base, text):
+    tokens, _ = js_tokens(text)
+    for form, spec, names, off in js_imports(tokens):
+        line = line_of(source, offset_base + off)
+        if spec is None:
+            if form == "import()" or form == "require()":
+                if "telemetry/" in text:
+                    report("TELEMETRY-READ-API %s:%d non-literal %s" % (rel, line, form))
+            continue
+        module = telemetry_specifier(rel, spec)
+        if module is None:
+            continue
+        stem = re.sub(r"\.(mjs|js)$", "", module)
+        if stem == "db" or stem == "backup" or stem.startswith("ingest-"):
+            report("TELEMETRY-READ-API %s:%d %s of %s" % (rel, line, form, module))
+        elif names is None:
+            report("TELEMETRY-READ-API %s:%d namespace %s of %s" % (rel, line, form, module))
+        else:
+            for name in names:
+                if name not in ALLOWED_EXPORTS:
+                    report("TELEMETRY-READ-API %s:%d %s names %s of %s" % (rel, line, form, name, module))
+
+
+def shell_parse(source):
+    parser = Shell(source)
+    parser.parse(None)
+    return parser
+
+
+for rel in targets:
+    if rel.startswith("scripts/telemetry/") or rel in consumers:
+        continue
+    try:
+        source = read(rel)
+        if "telemetry" not in source:
+            continue
+        if rel.endswith(JS_EXT):
+            check_api(rel, source, 0, source)
+        elif rel.endswith((".sh", ".bash")):
+            for command in shell_parse(source).commands:
+                if any((w.literal or "").rsplit("/", 1)[-1] in ("node", "bun") for w in command.words):
+                    for body, _, offset in command.heredocs:
+                        check_api(rel, source, offset, body)
+                    for index, word in enumerate(command.words[:-1]):
+                        if word.literal in ("-e", "-p", "--eval") and command.words[index + 1].literal is not None:
+                            code = command.words[index + 1].literal
+                            check_api(rel, source, command.words[index + 1].start, code)
+    except (ParseError, UnicodeDecodeError, OSError) as error:
+        report("TELEMETRY-READ-API %s unparseable: %s" % (rel, error))
+
+
+def tracked_files():
+    try:
+        top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        if top.returncode or os.path.realpath(top.stdout.strip()) != os.path.realpath(root):
+            return None
+        listing = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, text=True, check=True)
+        return set(listing.stdout.split("\0"))
+    except OSError:
+        return None
+
+
+TRACKED = tracked_files()
+
+
+def exists(rel):
+    if rel.startswith("..") or os.path.isabs(rel):
+        return False
+    if not os.path.isfile(os.path.join(root, rel)):
+        return False
+    return TRACKED is None or rel in TRACKED
+
+
+INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
+SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
+
+
+class Closure:
+    def __init__(self):
+        self.seen = set()
+        self.queue = []
+        self.chains = {}
+        self.defaults = {}
+
+    def add(self, rel, chain):
+        if rel not in self.seen:
+            self.seen.add(rel)
+            self.chains[rel] = chain + [rel]
+            self.queue.append(rel)
+
+    def fail(self, rel, line, what):
+        report("TELEMETRY-GATE-UNCLASSIFIED %s:%d %s (chain %s)" % (rel, line, what, " -> ".join(self.chains[rel])))
+
+    def exception(self, rel, line, text, why):
+        """An unclassified token passes only with an exact row; its targets still join."""
+        text = " ".join(text.split())
+        if len(text) > 160:
+            text = "%s ... sha256:%s" % (text[:100], hashlib.sha256(text.encode()).hexdigest()[:16])
+        if (rel, text) in edges:
+            for target in edges[(rel, text)]:
+                if exists(target):
+                    self.add(target, self.chains[rel])
+                else:
+                    self.fail(rel, line, "row target %s is missing or untracked: %s" % (target, text))
+        else:
+            self.fail(rel, line, "%s: %s" % (why, text))
+
+    def edge(self, rel, line, text, path):
+        dirs = [os.path.dirname(caller) for caller in reversed(self.chains[rel])] + [""]
+        found = [os.path.normpath(os.path.join(d, path)) for d in dirs]
+        found = [candidate for candidate in found if exists(candidate)]
+        for candidate in found:
+            self.add(candidate, self.chains[rel])
+        if not found:
+            self.exception(rel, line, text, "missing or untracked target")
+
+    def default_command(self, rel, word):
+        """`${V:-gh}`, inline or assigned, runs its literal default."""
+        if len(word.parts) == 2 and word.parts[0] == ("lit", ""):
+            part = word.parts[1]
+        elif len(word.parts) == 1:
+            part = word.parts[0]
+        else:
+            return None
+        if part[0] == "var":
+            value = self.defaults.get(rel, {}).get(part[1])
+        else:
+            m = re.match(r"^\$\{[A-Za-z_]\w*:-([A-Za-z][\w.-]*)\}$", part[1] or "") if part[0] == "other" else None
+            value = m[1] if m else None
+        return value
+
+    def anchors(self, rel, commands):
+        assigns = {}
+        for command in commands:
+            words = command.words
+            if words and words[0].raw in ("local", "export", "readonly", "declare", "typeset"):
+                words = words[1:]
+            for w in words:
+                m = re.match(r"^([A-Za-z_]\w*)\+?=(.*)$", w.raw, re.S)
+                if m:
+                    assigns.setdefault(m[1], []).append(m[2])
+                elif not w.raw.startswith("-"):
+                    break
+        here = os.path.dirname(rel) or "."
+        src = r"(?:\$0|\$\{0\}|\$\{BASH_SOURCE\[0\]\}|\$BASH_SOURCE|\$\{BASH_SOURCE\[0\]:-\$0\}|\$\{BASH_SOURCE:-\$0\})"
+        quiet = r"(?:\s+2>/dev/null)?"
+        here_re = [
+            r'^"?\$\(cd(?: --)? "\$\(dirname (?:-- )?"' + src + r'"\)"' + quiet + r" && pwd(?: -P)?\)\"?$",
+            r'^"?\$\(dirname (?:-- )?"?' + src + r'"?\)"?$',
+            r'^"?\$\{(?:0|BASH_SOURCE\[0\])%/\*\}"?$',
+        ]
+        resolved = {}
+        for _ in range(4):
+            for name, values in assigns.items():
+                found = set()
+                for value in values:
+                    if any(re.match(p, value) for p in here_re):
+                        found.add(here)
+                        continue
+                    if re.match(r'^"?\$\(git rev-parse --show-toplevel' + quiet + r'\)"?$', value):
+                        found.add(".")
+                        continue
+                    m = re.match(r'^"?\$\{' + name + r':-([\w./-]+)\}"?$', value)
+                    if m:
+                        found.add(os.path.normpath(m[1]))
+                        continue
+                    m = re.match(r'^"?\$\{?([A-Za-z_]\w*)\}?((?:/[\w.-]+)+)"?$', value)
+                    if m and m[1] in resolved:
+                        found.add(os.path.normpath(resolved[m[1]] + m[2]))
+                        continue
+                    found.add(None)
+                if len(found) == 1 and None not in found:
+                    resolved[name] = found.pop()
+        defaults = self.defaults.setdefault(rel, {})
+        for name, values in assigns.items():
+            found = set()
+            for value in values:
+                m = re.match(r'^"?\$\{' + name + r':-([A-Za-z][\w.-]*)\}"?$', value)
+                found.add(m[1] if m else None)
+            if len(found) == 1 and None not in found:
+                defaults[name] = found.pop()
+        return resolved
+
+    def resolve_word(self, rel, word, anchors, bind):
+        literal = word.literal
+        if literal is not None:
+            return literal if literal and not os.path.isabs(literal) and not re.search(r"[*?~]", literal) else None
+        parts = [p for p in word.parts if not (p[0] == "lit" and p[1] == "")]
+        if not parts or parts[0][0] != "var" or any(p[0] != "lit" for p in parts[1:]):
+            return None
+        name, rest = parts[0][1], "".join(p[1] for p in parts[1:])
+        if name in bind and not rest:
+            return bind[name]
+        if name in anchors and rest.startswith("/"):
+            return "./" + os.path.relpath(os.path.join(root, anchors[name] + rest), os.path.join(root, os.path.dirname(rel)))
+        return None
+
+    def shell(self, rel, source, base, full, anchors, bind):
+        parser = shell_parse(source)
+        if anchors is None:
+            anchors = self.anchors(rel, parser.commands)
+        for command in parser.commands:
+            self.command(rel, source, base, full, anchors, bind, command)
+        return parser.comments
+
+    def command(self, rel, source, base, full, anchors, bind, command):
+        words = list(command.words)
+
+        def line(w):
+            return line_of(full, base + w.start)
+
+        for w in words:
+            for part in w.parts:
+                if part[0] == "indirect":
+                    self.exception(rel, line(w), part[1], "indirect expansion")
+        while words and re.match(r"^[A-Za-z_]\w*(\[.*?\])?\+?=", words[0].raw, re.S):
+            words = words[1:]
+        if words and words[0].raw in ("local", "export", "readonly", "declare", "typeset"):
+            return
+        while words:
+            name = words[0].literal
+            if name in ("command", "builtin", "exec", "nohup", "setsid", "env", "nice", "timeout", "stdbuf", "xargs"):
+                rest = words[1:]
+                if name == "command" and rest and (rest[0].literal or "").startswith(("-v", "-V")):
+                    return
+                while rest and ((rest[0].literal or "").startswith("-") or re.match(r"^[A-Za-z_]\w*=", rest[0].raw)):
+                    takes = rest[0].literal in ("-u", "-k", "-s", "-n", "-I", "-a", "-C", "-P", "-L", "-d")
+                    rest = rest[2 if takes else 1 :]
+                if name == "timeout" and rest:
+                    rest = rest[1:]
+                words = rest
+                continue
+            break
+        if not words:
+            return
+        first = words[0]
+        name = first.literal
+        if name is None and self.default_command(rel, first):
+            name = self.default_command(rel, first)
+            literal = Word(first.start)
+            literal.end, literal.raw, literal.parts = first.end, first.raw, [("lit", name)]
+            words = [literal] + words[1:]
+        base_name = (name or "").rsplit("/", 1)[-1]
+        if name == "eval":
+            self.exception(rel, line(first), source[first.start : words[-1].end], "eval")
+        elif name in ("source", "."):
+            if len(words) < 2:
+                self.fail(rel, line(first), "source without a word")
+                return
+            self.file_edge(rel, line(first), source[first.start : words[1].end], words[1], anchors, bind)
+        elif base_name in INTERPRETERS and (name == base_name or name.startswith(("/bin/", "/usr/"))):
+            self.interpreter(rel, source, base, full, anchors, bind, command, words, line)
+        elif name == "trap":
+            args = [w for w in words[1:] if not (w.literal or "").startswith("-") or w.literal == "-"]
+            if len(args) >= 2:
+                code = args[0].literal
+                if code is None:
+                    self.exception(rel, line(first), source[first.start : args[0].end], "non-literal trap")
+                elif code != "-":
+                    self.shell(rel, code, base + args[0].start, full, anchors, bind)
+        elif name is None:
+            self.exception(rel, line(first), first.raw, "variable or substitution in command position")
+            for target in words[1:]:
+                self.script_arg(rel, line(first), target, anchors, bind)
+        elif "/" in name and not name.startswith(("/bin/", "/usr/", "/sbin/")):
+            self.exception(rel, line(first), first.raw, "path in command position")
+        if base_name not in INTERPRETERS:
+            for k in range(1, len(words) - 1):
+                if (words[k].literal or "") in INTERPRETERS:
+                    target = words[k + 1]
+                    if any(p[0] == "var" for p in target.parts) or (target.literal or "").endswith(SCRIPT_SUFFIX):
+                        self.file_edge(rel, line(first), source[words[k].start : target.end], target, anchors, bind)
+
+    def script_arg(self, rel, line, word, anchors, bind):
+        """A script path handed to an unclassified command is still an edge."""
+        named = any(p[0] == "lit" and p[1].endswith(SCRIPT_SUFFIX) for p in word.parts)
+        if named:
+            self.file_edge(rel, line, word.raw, word, anchors, bind)
+
+    def file_edge(self, rel, line, text, word, anchors, bind):
+        path = self.resolve_word(rel, word, anchors, bind)
+        if path is None:
+            self.exception(rel, line, text, "unresolved word")
+        else:
+            self.edge(rel, line, " ".join(text.split()), path)
+
+    def interpreter(self, rel, source, base, full, anchors, bind, command, words, line):
+        interp = words[0].literal.rsplit("/", 1)[-1]
+        args = words[1:]
+        shell = interp in ("bash", "sh")
+        python = interp.startswith("python")
+        k = 0
+        while k < len(args):
+            flag = args[k].literal
+            if flag is None or not flag.startswith("-") or flag == "-":
+                break
+            if flag in ("--version", "--help", "-v") and not shell:
+                return
+            if shell and re.match(r"^-[a-z]*n[a-z]*$", flag):
+                return
+            code_flag = (shell and re.match(r"^-[a-z]*c$", flag)) or (python and flag == "-c") or (not shell and not python and flag in ("-e", "-p", "--eval", "--print"))
+            if code_flag:
+                if k + 1 >= len(args) or args[k + 1].literal is None:
+                    end = args[k + 1].end if k + 1 < len(args) else args[k].end
+                    self.exception(rel, line(words[0]), source[words[0].start : end], "non-literal inline code")
+                    return
+                code = args[k + 1].literal
+                if shell:
+                    extra = args[k + 2 :]
+                    bound = {}
+                    for number, w in enumerate(extra[1:], 1):
+                        value = self.resolve_word(rel, w, anchors, bind)
+                        if value is not None:
+                            bound[str(number)] = value
+                    self.shell(rel, code, base + args[k + 1].start, full, anchors, bound)
+                else:
+                    self.inline(rel, line(words[0]), code, "py" if python else "js")
+                return
+            if python and flag == "-m":
+                module = args[k + 1].literal if k + 1 < len(args) else None
+                if module is None or exists(module.replace(".", "/") + ".py"):
+                    self.exception(rel, line(words[0]), source[words[0].start : args[-1].end], "python module")
+                return
+            k += 2 if flag in ("-o", "-W", "-X", "--require", "-r", "--import") else 1
+        rest = args[k:]
+        if interp == "bun" and rest and rest[0].literal in ("run", "test"):
+            rest = rest[1:]
+        if not rest or rest[0].literal == "-":
+            if command.heredocs:
+                for body, _, offset in command.heredocs:
+                    if shell:
+                        self.shell(rel, body, offset, full, anchors, bind)
+                    else:
+                        self.inline(rel, line_of(full, base + offset), body, "py" if python else "js")
+            else:
+                self.exception(rel, line(words[0]), source[words[0].start : words[-1].end], "interpreter reads code the lint cannot see")
+            return
+        self.file_edge(rel, line(words[0]), source[words[0].start : rest[0].end], rest[0], anchors, bind)
+
+    def inline(self, rel, line, code, kind):
+        try:
+            if kind == "py":
+                self.python(rel, code, line)
+            else:
+                self.javascript(rel, code, line)
+        except (ParseError, SyntaxError, ValueError) as error:
+            self.fail(rel, line, "unparseable inline %s: %s" % (kind, error))
+
+    def python(self, rel, source, line=None):
+        tree = ast.parse(source)
+        here = os.path.dirname(rel)
+        search = [here]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("sys.path.insert", "sys.path.append"):
+                value = node.args[-1] if node.args else None
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    search.append(os.path.normpath(value.value))
+        for node in ast.walk(tree):
+            names, dirs = [], search
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                prefix = node.module + "." if node.module else ""
+                names = ([node.module] if node.module else []) + [prefix + a.name for a in node.names]
+                if node.level:
+                    base = here
+                    for _ in range(node.level - 1):
+                        base = os.path.dirname(base)
+                    dirs = [base]
+            for name in names:
+                parts = name.split(".")
+                for d in dirs:
+                    for candidate in [os.path.join(d, *parts) + ".py", os.path.join(d, *parts, "__init__.py")]:
+                        if exists(os.path.normpath(candidate)):
+                            self.add(os.path.normpath(candidate), self.chains[rel])
+                for candidate in ["/".join(parts) + ".py", "/".join(parts) + "/__init__.py"]:
+                    if here and exists(candidate) and candidate not in self.seen:
+                        self.fail(rel, line or node.lineno, "import resolves to a tracked file outside the search path: %s" % name)
+
+    def javascript(self, rel, source, line=None):
+        tokens, comments = js_tokens(source)
+        for form, spec, _, off in js_imports(tokens):
+            at = line or line_of(source, off)
+            if form == "load()":
+                continue
+            if spec is None:
+                text = " ".join(source[off:].split("\n", 1)[0].split())
+                self.exception(rel, at, text, "non-literal " + form)
+                continue
+            if not spec.startswith((".", "/")):
+                continue
+            stem = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
+            tries = [stem] + [stem + e for e in JS_EXT] + [stem + "/index" + e for e in JS_EXT]
+            if stem.endswith(".js"):
+                tries += [stem[:-3] + ".ts", stem[:-3] + ".tsx"]
+            for candidate in tries:
+                if exists(candidate):
+                    self.add(candidate, self.chains[rel])
+                    break
+            else:
+                self.exception(rel, at, "%s %s" % (form, spec), "missing or untracked target")
+        return comments
+
+    def run(self):
+        for gate in ROOTS:
+            if exists(gate):
+                self.add(gate, [])
+            else:
+                report("TELEMETRY-GATE-UNCLASSIFIED %s missing gate root" % gate)
+        while self.queue:
+            rel = self.queue.pop(0)
+            try:
+                source = read(rel)
+                if rel.endswith(JS_EXT):
+                    clean = strip(source, self.javascript(rel, source))
+                elif rel.endswith(".py"):
+                    self.python(rel, source)
+                    clean = re.sub(r"(?m)^\s*#.*$", "", source)
+                elif rel.endswith(".json"):
+                    clean = source
+                elif rel.endswith((".sh", ".bash")) or source.startswith(("#!/usr/bin/env bash", "#!/bin/bash", "#!/bin/sh")):
+                    clean = strip(source, self.shell(rel, source, 0, source, None, {}))
+                else:
+                    self.fail(rel, 1, "unknown file type")
+                    clean = source
+            except (ParseError, SyntaxError, ValueError, OSError, RecursionError) as error:
+                self.fail(rel, 1, "parse failure: %s" % error)
+                continue
+            for number, text in enumerate(clean.split("\n"), 1):
+                if GATE_RE.search(text):
+                    report("TELEMETRY-GATE-ISOLATION %s:%d (chain %s)" % (rel, number, " -> ".join(self.chains[rel])))
+                    break
+
+
+if mode_closure == "1":
+    closure = Closure()
+    closure.run()
+
+sys.exit(1 if failed else 0)
 PYTHON
 }
 
@@ -205,6 +1321,14 @@ $hits"; fi
 done <<EOF
 $targets
 EOF
+
+closure=0
+for gate in scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/go.sh \
+    scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
+    [ -f "$root/$gate" ] && closure=1
+done
+[ "$root" = "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)" ] && closure=1
+telemetry_closure "$closure" || rc=1
 
 [ "$rc" -eq 0 ] && echo "state-db-writes: ok"
 exit "$rc"
