@@ -2948,6 +2948,7 @@ rtk proxy grep -F '=bash' scripts/cr/impacted-suites.sh
 rtk proxy grep x scripts/cr/*.sh; echo status=$?
 rtk grep proxy scripts/cr/*.sh
 rtk -v grep proxy scripts/cr/*.sh
+rtk grep bypass scripts/cr/*.sh
 rtk -v proxy grep x scripts/cr/impacted-suites.sh
 grep -F '(Ne:example:)' scripts/cr/impacted-suites.sh
 grep -En "$name *[(]" scripts/cr/impacted-suites.sh
@@ -2976,6 +2977,16 @@ rtk -v proxy ./scripts/cr/impacted-suites.sh
 rtk -vv proxy ./scripts/cr/impacted-suites.sh
 rtk -vv proxy ./scripts/handover/merge-on-green.sh
 rtk -v proxy =bash scripts/cr/impacted-suites.sh
+rtk bypass ./scripts/cr/impacted-suites.sh
+rtk -v bypass ./scripts/cr/impacted-suites.sh
+rtk bypass =bash scripts/cr/impacted-suites.sh
+rtk bypass ./scripts/handover/merge-on-green.sh
+grep x scripts/cr/*.sh; rtk bypass ./scripts/cr/impacted-suites.sh
+rtk run ./scripts/cr/impacted-suites.sh
+rtk run =bash scripts/cr/impacted-suites.sh
+rtk summary ./scripts/cr/impacted-suites.sh
+rtk err ./scripts/cr/impacted-suites.sh
+rtk test ./scripts/cr/impacted-suites.sh
 rtk -v 2>/dev/null -v proxy ./scripts/cr/impacted-suites.sh
 W=ok rtk -v proxy ./scripts/cr/impacted-suites.sh
 if rtk -v proxy ./scripts/cr/impacted-suites.sh; then echo done; fi

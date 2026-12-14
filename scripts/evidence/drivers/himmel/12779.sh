@@ -43,6 +43,7 @@ check() {
     check 0 'grep x scripts/cr/*.sh'
     check 0 'rtk proxy grep -n bash scripts/cr/impacted-suites.sh'
     check 0 'rtk -v grep proxy scripts/cr/*.sh'
+    check 0 'rtk grep bypass scripts/cr/*.sh'
     check 0 'rtk -v proxy grep x scripts/cr/impacted-suites.sh'
     check 0 'W=scripts/cr; grep x "$W/impacted-suites.sh"'
 
@@ -56,13 +57,23 @@ check() {
     check 2 'grep x scripts/cr/impacted-suites.sh(+f)'
     check 2 "wc -l scripts/handover/merge-on-green.sh(Ne:'bash \$REPLY':)"
 
-    echo "3. proxy execution"
+    echo "3. RTK command execution"
     check 2 'rtk proxy ./scripts/cr/impacted-suites.sh'
     check 2 'rtk proxy =bash scripts/cr/impacted-suites.sh'
     check 2 'rtk -v proxy ./scripts/cr/impacted-suites.sh'
     check 2 'rtk -vv proxy ./scripts/cr/impacted-suites.sh'
     check 2 'rtk -vv proxy ./scripts/handover/merge-on-green.sh'
     check 2 'rtk -v proxy =bash scripts/cr/impacted-suites.sh'
+    check 2 'rtk bypass ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk -v bypass ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk bypass =bash scripts/cr/impacted-suites.sh'
+    check 2 'rtk bypass ./scripts/handover/merge-on-green.sh'
+    check 2 'grep x scripts/cr/*.sh; rtk bypass ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk run ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk run =bash scripts/cr/impacted-suites.sh'
+    check 2 'rtk summary ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk err ./scripts/cr/impacted-suites.sh'
+    check 2 'rtk test ./scripts/cr/impacted-suites.sh'
 
     echo "4. directory supplied through a variable"
     check 2 'W=scripts/cr; grep x $W/impacted-suites.sh; bash $W/impacted-suites.sh'

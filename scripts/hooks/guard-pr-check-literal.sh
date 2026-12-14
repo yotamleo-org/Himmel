@@ -1449,7 +1449,7 @@ if [ "$PR_TOKFAIL" = 0 ]; then
                 -*) ;;
                 rtk|*/rtk) rtk_flags=1 ;;
                 *)
-                    if [ "$rtk_flags" = 1 ] && [ "${ST_W[k]}" = proxy ]; then rtk_proxy=1; fi
+                    if [[ $rtk_flags = 1 && ${ST_W[k]} =~ ^(proxy|bypass|run|err|test|summary)$ ]]; then rtk_proxy=1; fi
                     rtk_flags=0 ;;
             esac
             if [ "$cw" -lt 0 ]; then
