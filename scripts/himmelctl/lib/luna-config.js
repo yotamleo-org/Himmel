@@ -1,5 +1,6 @@
 'use strict';
 
+const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -10,7 +11,18 @@ const CURRENT_VERSION = 1;
 
 function configPath() {
   if (process.env.HIMMEL_LUNA_CONFIG_PATH) return process.env.HIMMEL_LUNA_CONFIG_PATH;
-  return path.join(os.homedir(), '.himmel', 'config.json');
+  return require('../../lib/policy-home.cjs').policyConfigPath();
+}
+
+let sectionCache = null;
+
+function sections() {
+  if (!sectionCache) sectionCache = JSON.parse(fs.readFileSync(path.join(__dirname, 'config-keys.json'), 'utf8')).sections;
+  return sectionCache;
+}
+
+function isProtectedPath(dotted) {
+  return !sections().some((e) => e.protected === false && (dotted === e.path || dotted.startsWith(`${e.path}.`)));
 }
 
 function defaultConfig() {
@@ -92,6 +104,19 @@ function validateVm(vm) {
   return errors;
 }
 
+const STRING = { type: 'string' };
+const BOOLEAN = { type: 'boolean' };
+const STRINGS = { type: 'stringArray' };
+const RECORD = { type: 'record' };
+const REGISTRY = { type: 'registry' };
+
+function optionalObject(fields, extra) {
+  const optional = Object.entries(fields).map(([key, spec]) => [key, { ...spec, optional: true }]);
+  return { type: 'object', fields: Object.fromEntries(optional), ...extra };
+}
+
+const section = (spec) => ({ ...spec, optional: true, soft: true });
+
 const SCHEMA = {
   type: 'object',
   fields: {
@@ -140,10 +165,39 @@ const SCHEMA = {
           fields: {
             cli: { type: 'stringOrNull' },
             model: { type: 'string' },
+            modelPath: { type: 'string', optional: true, soft: true },
           },
         },
       },
     },
+    jira: section(optionalObject({ sectorField: STRING })),
+    reports: section(optionalObject({
+      report_day: { type: 'enum', values: ['local', 'utc'] },
+      shift_idle_min: { type: 'int', min: 1, max: 1440 },
+      shift_cuts: { type: 'cuts' },
+      shift_min_run_h: { type: 'hours' },
+    })),
+    overlays: section(optionalObject({ lanes: RECORD, critics: RECORD })),
+    policy: section(optionalObject({
+      guards: REGISTRY,
+      limits: REGISTRY,
+      workflowGuards: REGISTRY,
+      peer_taint_scope: { type: 'taintScope' },
+    }, { upperScalars: true })),
+    features: section(REGISTRY),
+    t3: section(optionalObject({ instance_allowlist: STRINGS, instance_narrow: STRINGS }, { open: true })),
+    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, firecrawl_base_url: { type: 'httpsUrl' } })),
+    graphify: section(optionalObject({
+      salus_ollama_cloud_ok: BOOLEAN,
+      semantic_api_ok: BOOLEAN,
+      choices: { type: 'graphChoices' },
+    })),
+    telegram: section(RECORD),
+    api_lane: section(optionalObject({ judge_subscription_fallback_ok: BOOLEAN })),
+    models: section(optionalObject({ gpt: STRING })),
+    lane_grants: section({ type: 'map', values: STRINGS }),
+    lane_grants_origin: section(STRING),
+    lane_grants_hosts: section(RECORD),
   },
 };
 
@@ -151,7 +205,23 @@ function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function checkNode(value, spec, label, errors, unknown) {
+const CUT_PAIR = (v) => Array.isArray(v) && v.length === 2 && v.every((c) => typeof c === 'string' && TIME_RE.test(c)) && v[0] < v[1];
+
+function isHttpsUrl(value) {
+  try { return typeof value === 'string' && new URL(value).protocol === 'https:'; } catch (_) { return false; }
+}
+
+const RULES = {
+  stringArray: [(v) => Array.isArray(v) && v.every((s) => typeof s === 'string'), 'must be an array of strings'],
+  int: [(v, s) => Number.isInteger(v) && v >= s.min && v <= s.max, 'must be a whole number in range'],
+  cuts: [CUT_PAIR, 'must be two "HH:MM" times, the first earlier'],
+  hours: [(v) => typeof v === 'number' && v > 0 && v <= 24, 'must be hours above 0 and up to 24'],
+  httpsUrl: [isHttpsUrl, 'must be an https URL'],
+  taintScope: [(v) => v === 'off' || v === 'all' || RULES.stringArray[0](v), 'must be "off", "all" or an array of projects'],
+  record: [(v) => isPlainObject(v), 'must be an object'],
+};
+
+function checkNode(value, spec, label, errors, unknown, soft) {
   switch (spec.type) {
     case 'object': {
       if (!isPlainObject(value)) {
@@ -165,13 +235,27 @@ function checkNode(value, spec, label, errors, unknown) {
           if (!fieldSpec.optional) errors.push(`${label}.${key}: missing required field`);
           continue;
         }
-        checkNode(value[key], fieldSpec, `${label}.${key}`, errors, unknown);
+        checkNode(value[key], fieldSpec, `${label}.${key}`, fieldSpec.soft ? soft : errors, unknown, soft);
       }
       for (const k of Object.keys(value)) {
-        if (!allowed.includes(k)) unknown.push(`${label}.${k}`.replace(/^\$\./, ''));
+        if (allowed.includes(k)) continue;
+        if (spec.upperScalars && /^[A-Z][A-Z0-9_]*$/.test(k)) {
+          if (!['string', 'number', 'boolean'].includes(typeof value[k])) errors.push(`${label}.${k}: must be a string, number or boolean`);
+        } else if (!spec.open) {
+          unknown.push(`${label}.${k}`.replace(/^\$\./, ''));
+        }
       }
       break;
     }
+    case 'map':
+      if (!isPlainObject(value)) errors.push(`${label}: must be an object`);
+      else for (const k of Object.keys(value)) checkNode(value[k], spec.values, `${label}.${k}`, errors, unknown, soft);
+      break;
+    case 'registry':
+      break;
+    case 'graphChoices':
+      for (const e of require('./graph-choices.js').validateShape(value)) errors.push(`${label}: ${e}`);
+      break;
     case 'string':
       if (typeof value !== 'string') errors.push(`${label}: must be a string (got ${JSON.stringify(value)})`);
       break;
@@ -193,21 +277,60 @@ function checkNode(value, spec, label, errors, unknown) {
     case 'vm':
       errors.push(...validateVm(value));
       break;
-    default:
-      errors.push(`${label}: <internal> unknown schema node type '${spec.type}'`);
+    default: {
+      const rule = RULES[spec.type];
+      if (!rule) errors.push(`${label}: <internal> unknown schema node type '${spec.type}'`);
+      else if (!rule[0](value, spec)) errors.push(`${label}: ${rule[1]} (got ${JSON.stringify(value)})`);
+    }
   }
 }
 
 function validateConfig(doc) {
   const errors = [];
-  checkNode(doc, SCHEMA, '$', errors, []);
+  checkNode(doc, SCHEMA, '$', errors, [], []);
   return errors;
 }
 
 function unknownKeys(doc) {
   const unknown = [];
-  checkNode(doc, SCHEMA, '$', [], unknown);
+  checkNode(doc, SCHEMA, '$', [], unknown, []);
   return unknown;
+}
+
+const REGISTRY_BLOCKS = { guard: 'policy.guards', limit: 'policy.limits', workflowGuard: 'policy.workflowGuards', feature: 'features' };
+
+function registryInvalid(doc) {
+  const policy = isPlainObject(doc.policy) ? doc.policy : {};
+  const blocks = [['policy.guards', policy.guards], ['policy.limits', policy.limits],
+    ['policy.workflowGuards', policy.workflowGuards], ['features', doc.features]]
+    .filter(([, value]) => value !== undefined && value !== null);
+  if (blocks.length === 0) return [];
+  const r = childProcess.spawnSync(process.execPath, [path.join(__dirname, '../../lib/policy.mjs'), 'validate-all'],
+    { input: JSON.stringify({ policy, features: doc.features }), encoding: 'utf8', timeout: 30000 });
+  try {
+    if (r.status !== 0) throw new Error((r.stderr || '').trim() || String(r.error));
+    return JSON.parse(r.stdout).filter((row) => !row.ok).map((row) => ({
+      path: row.key ? `${REGISTRY_BLOCKS[row.kind]}.${row.key}` : REGISTRY_BLOCKS[row.kind],
+      reason: row.reason,
+    }));
+  } catch (error) {
+    const leaves = [];
+    for (const [prefix, value] of blocks) collectLeaves(value, prefix, leaves);
+    return leaves.map((leaf) => ({ path: leaf.path, reason: `policy evaluator unavailable: ${error.message}` }));
+  }
+}
+
+function asInvalid(message) {
+  const at = message.indexOf(': ');
+  return { path: message.slice(0, at).replace(/^\$\./, ''), reason: message.slice(at + 2) };
+}
+
+function assess(doc) {
+  const errors = [];
+  const unknown = [];
+  const soft = [];
+  checkNode(doc, SCHEMA, '$', errors, unknown, soft);
+  return { errors, unknown, invalid: [...soft.map(asInvalid), ...registryInvalid(doc)] };
 }
 
 function collectLeaves(value, prefix, out) {
@@ -267,9 +390,11 @@ function migrate(doc, filePath) {
   return current;
 }
 
-function inspect() {
+function inspectFull() {
   const p = configPath();
-  if (!fs.existsSync(p)) return { doc: defaultConfig(), existed: false, filled: [], unknown: [] };
+  if (!fs.existsSync(p)) {
+    return { file: p, doc: defaultConfig(), raw: null, existed: false, filled: [], unknown: [], errors: [], invalid: [] };
+  }
 
   const raw = fs.readFileSync(p, 'utf8');
   let doc;
@@ -282,11 +407,15 @@ function inspect() {
 
   const { doc: filledDoc, filled } = fillDefaults(migrate(doc, p));
 
-  const errors = validateConfig(filledDoc);
+  return { file: p, doc: filledDoc, raw: doc, existed: true, filled, ...assess(filledDoc) };
+}
+
+function inspect() {
+  const { file, raw, errors, ...result } = inspectFull();
   if (errors.length > 0) {
-    throw new Error(`luna-config: ${p} fails schema validation:\n  - ${errors.join('\n  - ')}`);
+    throw new Error(`luna-config: ${file} fails schema validation:\n  - ${errors.join('\n  - ')}`);
   }
-  return { doc: filledDoc, existed: true, filled, unknown: unknownKeys(filledDoc) };
+  return result;
 }
 
 function load() {
@@ -419,4 +548,4 @@ function save(doc) {
   if (preKnown) recordSections(p, prior, doc, !existed);
 }
 
-module.exports = { load, inspect, save, migrate, validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION };
+module.exports = { load, inspect, inspectFull, sections, isProtectedPath, save,migrate, validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION };

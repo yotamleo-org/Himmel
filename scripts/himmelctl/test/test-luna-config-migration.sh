@@ -195,5 +195,80 @@ const i=l.inspect();
 console.log(JSON.stringify({existed:i.existed,filled:i.filled.length,unknown:i.unknown.length}));" "$lunacfg" 2>&1)
 check "u absent file: inspect() reports nothing to migrate" "$outU" '{"existed":false,"filled":0,"unknown":0}'
 
+fx="$here/fixtures"
+live="$fx/config-live-shape.json"
+inv="$fx/config-inventory-paths.json"
+check "I6 a: no inventory path holds an integer segment" \
+    "$(jq '[.[][] | select(test("^-?[0-9]+$"))] | length' "$inv")" "0"
+check "I6 a: every inventory path survives into the live-shape fixture" "$(jq -r --slurpfile inv "$inv" '
+    . as $doc
+    | def has_path($p): if ($p | length) == 0 then true
+        elif type != "object" then false
+        elif $p[0] == "<key>" then any(.[]; has_path($p[1:]))
+        elif has($p[0]) then .[$p[0]] | has_path($p[1:])
+        else false end;
+      [$inv[0][] | . as $p | select($doc | has_path($p) | not) | join(".")] | join(" ")' "$live")" ""
+
+inspect_js() {
+    HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -e "
+const i = require(process.argv[1]).inspect();
+console.log($2);" "${3:-$lunacfg}" 2>&1
+}
+check "I6 a: the live-shape fixture loads with no unknown key" "$(inspect_js "$live" 'i.unknown.join(" ")')" ""
+check "I6 a: and with nothing invalid" "$(inspect_js "$live" 'JSON.stringify(i.invalid)')" "[]"
+
+scratch="$work/scratch/scripts/himmelctl/lib"
+mkdir -p "$scratch"
+cp "$repo/scripts/himmelctl/lib/luna-config.js" "$repo/scripts/himmelctl/lib/provenance.js" \
+    "$repo/scripts/himmelctl/lib/config-keys.json" "$scratch/"
+protected_js='const l = require(process.argv[1]); console.log(process.argv.slice(2).filter((p) => !l.isProtectedPath(p)).join(" "))'
+check "a' control: reports.x is unprotected" \
+    "$("$node_bin" -e "$protected_js" "$scratch/luna-config.js" reports.x 2>&1)" "reports.x"
+jq '.sections |= map(select(.path != "reports"))' "$repo/scripts/himmelctl/lib/config-keys.json" > "$scratch/config-keys.json"
+check "a' with the reports entry gone, reports.x is protected" \
+    "$("$node_bin" -e "$protected_js" "$scratch/luna-config.js" reports.x 2>&1)" ""
+mk_json="$work/jira.json"
+printf '{"version":1,"jira":{"sectorField":"f"}}\n' > "$mk_json"
+check "a' control: the typed jira node knows sectorField" \
+    "$(inspect_js "$mk_json" 'i.unknown.join(" ")' "$scratch/luna-config.js")" ""
+"$node_bin" -e '
+const fs = require("fs"); const f = process.argv[1];
+const s = fs.readFileSync(f, "utf8"); const t = s.replace("sectorField: STRING", "");
+if (s === t) throw new Error("typed node not found"); fs.writeFileSync(f, t);' "$scratch/luna-config.js" 2>/dev/null
+check "a' with that typed node removed, the path reads as unknown" \
+    "$(inspect_js "$mk_json" 'i.unknown.join(" ")' "$scratch/luna-config.js")" "jira.sectorField"
+
+cat > "$work/counter.cjs" <<'JS'
+const cp = require('node:child_process');
+let n = 0;
+for (const name of ['spawnSync', 'execFileSync']) {
+  const real = cp[name];
+  cp[name] = (...args) => { if (JSON.stringify(args.slice(0, 2)).includes('policy.mjs')) n += 1; return real(...args); };
+}
+process.on('exit', () => process.stdout.write(`spawns=${n}\n`));
+JS
+spawns() {
+    HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -r "$work/counter.cjs" -e 'require(process.argv[1]).inspect()' "$lunacfg" 2>&1
+}
+check "a'' one inspect() of the live shape spawns policy.mjs once" "$(spawns "$live")" "spawns=1"
+check "a'' a file with no policy or features block spawns it never" "$(spawns "$mk_json")" "spawns=0"
+
+bad="$work/bad.json"
+printf '{"version":1,"policy":{"guards":{"block-read-secrets":"off"},"lower":1},"bridge":{"whisper":{"modelPath":7}},"reports":{"shift_cuts":["20:00","08:00"]},"lane_grants":{"codex":"net-read"}}\n' > "$bad"
+check "b a hard guard set to off is listed as invalid, without a throw" \
+    "$(inspect_js "$bad" 'i.invalid.map((e) => e.path).sort().join(" ")')" \
+    "bridge.whisper.modelPath lane_grants.codex policy.guards.block-read-secrets reports.shift_cuts"
+check "b an unlisted lower-case policy key is unknown, not invalid" "$(inspect_js "$bad" 'i.unknown.join(" ")')" "policy.lower"
+
+check "c protected paths" "$("$node_bin" -e "$protected_js" "$lunacfg" \
+    jira.newKey telegram vm.remote.host foo.bar policy.guards.read-clamp bridge.whisper.cli 2>&1)" ""
+open_paths="luna.vaultPath reports.x vm.mode bridge.enabled lanes.x initiative.x commit.x hooks.plugin.x handover.root himmel.repo tracker.teamMode jira.testProject"
+# shellcheck disable=SC2086 # one argument per path
+check "c agent-settable paths" "$("$node_bin" -e "$protected_js" "$lunacfg" $open_paths 2>&1)" "$open_paths"
+
+check "d the defaults hold no modelPath and no firecrawl_base_url" "$("$node_bin" -e '
+const s = JSON.stringify(require(process.argv[1]).defaultConfig());
+console.log(["modelPath", "firecrawl_base_url"].filter((k) => s.includes(k)).join(" "))' "$lunacfg" 2>&1)" ""
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

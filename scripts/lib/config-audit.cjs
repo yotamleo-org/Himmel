@@ -24,7 +24,11 @@ function strict(file, args) {
   if (!fs.existsSync(SH)) throw new Error(`config-audit: ${SH} is missing`);
   const r = spawnSync('bash', [SH, ...args, '--pid', String(process.pid)], {
     encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, HIMMEL_CONFIG_DIR: path.dirname(file) },
+    env: {
+      ...process.env,
+      HIMMEL_CONFIG_DIR: path.dirname(file),
+      PATH: [process.env.PATH, path.dirname(process.execPath), '/usr/bin', '/bin'].filter(Boolean).join(path.delimiter),
+    },
   });
   if (r.status !== 0) {
     const why = r.status === 75 ? 'another writer holds the lock' : (r.stderr || '').trim();

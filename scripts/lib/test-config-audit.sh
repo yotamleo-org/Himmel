@@ -871,6 +871,7 @@ lst lock "$lf" --pid "$$"; eq "18a lock takes a free file" 0 "$?"
 lk=""
 for d in "$L/.himmel/state/config-audit/locks"/config.json-*; do [ -d "$d" ] && lk="$d"; done
 eq "18a the lock directory is named for the file" yes "$([ -n "$lk" ] && echo yes || echo no)"
+[ -n "$lk" ] || lk="$L/absent-lock"
 lst lock "$lf" --pid "$$" --timeout 1; eq "18a a second lock of a live holder exits 75" 75 "$?"
 lst unlock "$lf" --pid 1; eq "18d unlock by another pid exits 1" 1 "$?"
 eq "18d and leaves the lock" yes "$([ -d "$lk" ] && echo yes || echo no)"
