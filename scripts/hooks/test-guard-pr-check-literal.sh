@@ -2927,9 +2927,9 @@ ps; echo "$(bash scripts/cr/impacted-suites.sh)"
 W=scripts/cr/impacted-suites.sh; bash $W
 W=scripts/cr/impacted-suites.sh; $W
 W=scripts/cr/impacted-suites.sh; rtk proxy $W
-W=/tmp; W=x bash scripts/cr/impacted-suites.sh
-PATH=/tmp; grep bash scripts/cr/*.sh
-BASH_ENV=/tmp/x; grep bash scripts/cr/*.sh
+W=/srv; W=x bash scripts/cr/impacted-suites.sh
+PATH=/srv; grep bash scripts/cr/*.sh
+BASH_ENV=/srv/x; grep bash scripts/cr/*.sh
 W=a[1]; rtk proxy grep bash scripts/cr/*.sh
 rtk proxy grep bash scripts/cr/*.sh; echo $?[1]
 grep bash scripts/cr/*.sh; echo ${(e)v}
