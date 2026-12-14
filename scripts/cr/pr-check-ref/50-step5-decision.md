@@ -8,6 +8,11 @@
    ```bash
    bash "<himmel_dir>/scripts/cr/clear-review-marker.sh" '<branch>'
    ```
+   To see whether the marker is still there, never `ls` or `cat` it (absent means
+   cleared, and the miss reads as a failed call); substitute the same branch literal:
+   ```bash
+   d=$(git rev-parse --git-common-dir) && { test -e "$d/cr-pending/"'<branch>' && echo PENDING || echo CLEARED; }
+   ```
    A raw `rm` of `cr-pending/<branch>` is byte-identical to the
    self-declare-clean pattern the auto-mode classifier flags as **[CI Bypass]**,
    so it is reliably DENIED — the classifier cannot see that `/pr-check` really

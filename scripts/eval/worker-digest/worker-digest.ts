@@ -152,6 +152,16 @@ const BASH_ERRORS: { sub: string; out: RegExp; cmd?: RegExp }[] = [
   { sub: "no-such-file", out: /no such file or directory/i },
 ];
 const NO_MATCH = /^Exit code 1\s*$/;
+const EXIT_LINE = /^(?:Exit code \d+)?\s*$/;
+const PROBE_MISS = /^(?:\S*\/)?(ls|stat|cat): (?:cannot (?:access|stat|statx) )?'?([^'\n]+?)'?(?:: stat)?: No such file or directory$/;
+const OPTIONAL_PATH = /(?:^|\/)(?:cr-pending|himmel_tmp|\.himmel\/state)(?:\/|$)|(?:^|\/)\.git\/cr-ledger\.jsonl$/;
+const expectedAbsent = (stages: string[], text: string) => {
+  const misses = text.split("\n").filter((l) => !EXIT_LINE.test(l));
+  return /^\s*(?:\S*\/)?(?:ls|stat|cat)\s/.test(stages[0] ?? "") && misses.length > 0 && misses.every((l) => {
+    const hit = PROBE_MISS.exec(l.trim());
+    return !!hit && OPTIONAL_PATH.test(hit[2]) && (hit[1] !== "cat" || hit[2].includes("cr-pending/"));
+  });
+};
 type Registry = Map<string, Map<string, string>>;
 function exitCodes(): Registry | null {
   try {
@@ -439,6 +449,7 @@ async function main() {
     if (NO_MATCH.test(text) && GREP_CMD.test(stages.join(" ")) && PASS_THROUGH.test(stages[stages.length - 1])) return null;
     for (const e of BASH_ERRORS) {
       if (!e.out.test(text) || (e.cmd && !e.cmd.test(cmd))) continue;
+      if (e.sub === "no-such-file" && expectedAbsent(stages, text)) return ":expected-absent";
       if (e.sub !== "usage") return `:${e.sub}`;
       const named = [...new Set([...cmd.matchAll(SCRIPT_NAME)].map((h) => h[1]).filter((s) => scripts.has(s)))];
       const hit = named.length === 1 ? named : named.filter((s) => text.includes(s));
