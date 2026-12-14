@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the daily fetch-health run sends no jina-reader request and skips backends with nothing configured, while a configured Firecrawl key is checked by its free credit-usage call only.
-# not-shown: live endpoints, the real keyring and .env, and the Scrapling venv check, which the unit tests cover with a stub python
+# not-shown: live endpoints, stored credentials, and the Scrapling venv check, which the unit tests cover with a stub python
 set -u
 export HIMMEL_SECRETS_KEYRING=off
 
