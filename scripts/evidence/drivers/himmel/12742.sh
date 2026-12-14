@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Operator config changes a workflow guard and a feature while a hard guard stays enforced and a symlink cannot turn the feature on.
 # not-shown: Live harness dispatch and operator CLI writes.
-# mutate: scripts/lib/policy.mjs:132
+# mutate: scripts/lib/policy.mjs:150
 set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 lib=scripts/lib/policy.sh

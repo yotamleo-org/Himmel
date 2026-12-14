@@ -19,35 +19,53 @@ function sameFile(a, b) {
   return a.dev === b.dev && a.ino === b.ino;
 }
 
+function openDirectory(dir) {
+  if (process.platform !== 'linux' || !existsSync('/proc/self/fd')) return undefined;
+  try {
+    return openSync(dir, constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code !== 'EACCES') throw error;
+    return undefined;
+  }
+}
+
+function verifyInDirectory(dir, parent, name, opened) {
+  const result = spawnSync(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    const [name, dev, ino, fileDev, fileIno] = process.argv.slice(1);
+    const cwd = fs.statSync('.', { bigint: true });
+    if (cwd.dev !== BigInt(dev) || cwd.ino !== BigInt(ino)) process.exit(1);
+    const file = fs.lstatSync(name, { bigint: true });
+    if (!file.isFile() || file.dev !== BigInt(fileDev) || file.ino !== BigInt(fileIno)) process.exit(1);
+  `, name, String(parent.dev), String(parent.ino), String(opened.dev), String(opened.ino)], { cwd: dir });
+  if (result.status !== 0) throw new Error('policy path changed');
+}
+
 function readFile(dir, name) {
-  let parent, dirFd, fd, text;
+  let parent, dirFd, fd;
   try {
     parent = lstatSync(dir, { bigint: true });
     if (!parent.isDirectory()) throw new Error('unsafe policy directory');
-    let file = join(dir, name);
-    if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
-      dirFd = openSync(dir, constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      if (!sameFile(parent, fstatSync(dirFd, { bigint: true }))) throw new Error('policy directory changed');
-      file = join('/proc/self/fd', String(dirFd), name);
+    dirFd = openDirectory(dir);
+    if (dirFd !== undefined && !sameFile(parent, fstatSync(dirFd, { bigint: true }))) {
+      throw new Error('policy directory changed');
     }
+    const file = join(dirFd === undefined ? dir : '/proc/self/fd/' + dirFd, name);
     const before = lstatSync(file, { bigint: true });
     if (!before.isFile()) throw new Error('unsafe policy file');
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    if (!sameFile(before, fstatSync(fd, { bigint: true }))) throw new Error('policy file changed');
-    text = readFileSync(fd, 'utf8');
+    const opened = fstatSync(fd, { bigint: true });
+    if (!sameFile(before, opened)) throw new Error('policy file changed');
+    if (dirFd === undefined) verifyInDirectory(dir, parent, name, opened);
+    return readFileSync(fd, 'utf8');
   } catch (error) {
     if (error.code !== 'ENOENT' || fd !== undefined) throw error;
+    if (parent && !sameFile(parent, lstatSync(dir, { bigint: true }))) throw new Error('policy directory changed');
+    return undefined;
   } finally {
     if (fd !== undefined) closeSync(fd);
     if (dirFd !== undefined) closeSync(dirFd);
   }
-  if (parent) {
-    const after = lstatSync(dir, { bigint: true });
-    if (!sameFile(parent, after) || (dirFd === undefined && parent.ctimeNs !== after.ctimeNs)) {
-      throw new Error('policy directory changed');
-    }
-  }
-  return text;
 }
 
 function registry() {

@@ -46,6 +46,11 @@ check 0 limit worktreeCeiling
 check 4 limit fleetCap
 check 1 limit subagentCaps.spawnDepth
 check true feature dark
+(
+    chmod 111 "$HOME/.himmel" || exit 1
+    trap 'chmod 700 "$HOME/.himmel"' EXIT
+    check true feature dark
+) || exit 1
 printf 'policy.guards.require-quiet-run=enforce\n' > .himmel/project.conf || exit 1
 printf 'policy.guards.require-quiet-run=off\npolicy.limits.worktreeCeiling=30\npolicy.limits.fleetCap=8\n' > "$project" || exit 1
 check warn guard require-quiet-run
@@ -68,6 +73,8 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import assert from 'node:assert/strict';
 const [lib, dir, replacement] = process.argv.slice(2);
+const exists = fs.existsSync;
+fs.existsSync = path => path !== '/proc/self/fd' && exists(path);
 const { policyFeature } = await import(lib + '/policy.mjs');
 const original = fs.lstatSync;
 let swapped = false;
