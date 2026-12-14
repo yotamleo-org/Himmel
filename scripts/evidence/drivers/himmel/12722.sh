@@ -107,8 +107,10 @@ const env = {
   CONFIG_UI_ORPHAN_LOOPS: stub("orphans.sh", "true"), CONFIG_UI_T3_THREADS: stub("threads.sh", "exit 2"), CONFIG_UI_T3_COUNTS: stub("counts.sh", "exit 2"),
 };
 const fleet = await readFleet({ script, env, home: w, now: Date.now(), redact: (s: string) => s });
-// the fixture tree has no parent links, so the Codex builders are placed under the chief here
-for (const n of fleet.t3Tree.nodes) if (n.threadId.startsWith("thr-")) Object.assign(n, { role: "builder", parent: CHIEF });
+const linkCodexBuildersTheFixtureLeavesUnparented = () => {
+  for (const n of fleet.t3Tree.nodes) if (["thr-codex", "thr-a", "thr-b"].includes(n.threadId)) Object.assign(n, { role: "builder", parent: CHIEF });
+};
+linkCodexBuildersTheFixtureLeavesUnparented();
 
 const slice = join(w, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
 mkdirSync(slice, { recursive: true });
