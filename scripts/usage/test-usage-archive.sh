@@ -7,7 +7,8 @@ REPO="$(cd "$HERE/../.." && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
 READ="$HERE/usage-read.sh"
 
-ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-usage-archive.XXXXXX")" || exit 1
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+ROOT="$(himmel_tmp_mkdir test-usage-archive)" || exit 1
 ROOT="$(cd "$ROOT" && pwd -P)" || exit 1
 trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/home" "$ROOT/tmp" "$ROOT/projects/slug"
