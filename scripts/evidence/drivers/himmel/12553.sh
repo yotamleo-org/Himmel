@@ -305,7 +305,7 @@ echo "== scheduled ingest on the default registry"
 repo="$(pwd -P)" || exit 2
 node --no-warnings scripts/telemetry/telemetry-cli.mjs ingest-all-once --repo "$repo" > "$w/tick.json" 2> "$w/tick.err"
 jq -c .ledgers "$w/tick.json" || fail "no per-ledger result: $(cat "$w/tick.err")"
-jq -e '.ledgers | [."usage-records", ."eval-runs", ."hook-runs"] | all(.added? == 1)' "$w/tick.json" >/dev/null ||
+jq -e '.ledgers | [."usage-records", ."eval-runs", ."hook-runs"] | all(type == "object" and .added == 1)' "$w/tick.json" >/dev/null ||
     fail "the default registry leaves eligible ledgers out of the scheduled ingest"
 if node --no-warnings scripts/observability/compact-ledgers.mjs --id eval-runs --apply > "$w/out" 2> "$w/err"; then
     fail "the default registry allows publication"
