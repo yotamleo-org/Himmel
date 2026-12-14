@@ -2,7 +2,7 @@ id	cwd	state	command	source	owner	denier	note
 A1	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .value | length' .claude/settings.json | wc -l; echo done	audit-row-1	this-ticket	-
 A1k	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .key' .claude/settings.json | wc -l; echo done	design-leg	this-ticket	-
 A2	PRIMARY	pass	cd {SCRATCH}/memory && cat MEMORY.md a.md b.md | cut -c1-1500; ls {SCRATCH}/specs/designs | tail; ls -d {SCRATCH}/specs/*/	audit-row-2	this-ticket	-
-A3	PRIMARY	pending	wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l	audit-row-3	guard-internal	guard-pr-check-literal.sh
+A3	PRIMARY	pass	wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l	audit-row-3	guard-internal	-
 A4	PRIMARY	pass	J="node scripts/jira/dist/index.js list --limit 6 --jql"; for q in 'status = "To Do"' 'labels = core'; do $J "project = HIMMEL AND $q"; done	audit-row-4	this-ticket	-
 A5	PRIMARY	pass	cd {SCRATCH}/audit && sed -i "s#a#b#" data.py && grep -c x data.py	audit-row-5	this-ticket	-
 A6	PRIMARY	pending	python3 -c "v={'title': 'x'*99}\nif len(v['title'])>90: print(v['title'][:20])"	audit-row-6	sandbox-residual	block-write-into-main-checkout.sh

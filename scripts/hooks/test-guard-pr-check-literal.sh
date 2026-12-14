@@ -2890,6 +2890,59 @@ for rec_denied in \
     fi
 done
 
+for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
+    echo ': edited' >>"$WT/$t13"
+done
+while IFS= read -r v; do
+    run "10113 mention [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+done <<'ALLOW10113'
+pgrep -af "cr/panel-first-pass.sh|cr/critic-panel.sh" | cut -c1-200
+ps -p 1 -o etime=; pgrep -fc '^bash [^ ]*scripts/cr/impacted-suites\.sh --fast-local'
+timeout 60 grep -rn impacted-suites.sh scripts/*/*.sh; uptime
+grep -rl merge-on-green.sh scripts/*.md | xargs grep -ln headRefOid
+pgrep -f panel-first-pass.sh | head -1 | xargs -I{} tail --pid={} -f /dev/null
+rtk proxy grep -n 'bash scripts/cr/impacted-suites.sh' scripts/cr/*.sh
+rtk proxy grep -rn bash scripts/handover/merge-on-green.sh scripts/cr/*.sh | head -5
+shellcheck scripts/cr/*.sh; echo bash
+K=scripts/handover/chief-kit; rtk proxy grep -n bash $K/test-chief-wait.sh scripts/cr/*.sh
+rtk proxy grep -nE "bash$|sh$" scripts/cr/*.sh; echo rc=$?
+wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l
+ALLOW10113
+while IFS= read -r v; do
+    run "10113 smuggled [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+done <<'DENY10113'
+rtk proxy bash scripts/cr/impacted-suites.sh
+rtk proxy sh -c 'bash scripts/cr/impacted-suites.sh'
+rtk proxy env bash scripts/cr/impacted-suites.sh
+timeout 5 bash scripts/cr/impacted-suites.sh
+pgrep -f x | xargs bash scripts/cr/impacted-suites.sh
+grep -l x scripts/cr/*.sh | xargs bash
+ls scripts/cr/*.sh | xargs -I{} bash {}
+ls scripts/cr/*.sh | xargs -I{} {}
+ls scripts/cr/*.sh | xargs -Icat cat
+ls scripts/cr/*.sh | xargs -I{} sh -c 'bash {}'
+pgrep -f x; bash scripts/cr/impacted-suites.sh
+pgrep -f x; eval "bash scripts/cr/impacted-suites.sh"
+pgrep -f x | bash scripts/cr/impacted-suites.sh
+ps; echo "$(bash scripts/cr/impacted-suites.sh)"
+W=scripts/cr/impacted-suites.sh; bash $W
+W=scripts/cr/impacted-suites.sh; $W
+W=scripts/cr/impacted-suites.sh; rtk proxy $W
+W=/srv; W=x bash scripts/cr/impacted-suites.sh
+PATH=/srv; grep bash scripts/cr/*.sh
+BASH_ENV=/srv/x; grep bash scripts/cr/*.sh
+W=a[1]; rtk proxy grep bash scripts/cr/*.sh
+rtk proxy W=/srv/x; rtk proxy grep bash scripts/cr/*.sh
+timeout 5 W=/srv/x; rtk proxy grep bash scripts/cr/*.sh
+rtk proxy grep bash scripts/cr/*.sh; echo $?[1]
+grep bash scripts/cr/*.sh; echo ${(e)v}
+python3 -c "import os; os.system('bash scripts/cr/impacted-suites.sh')"
+wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs bash
+DENY10113
+for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
+    g -C "$WT" checkout -q -- "$t13"
+done
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "all guard-pr-check-literal cases passed"

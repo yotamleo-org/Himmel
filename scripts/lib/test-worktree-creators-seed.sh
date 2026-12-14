@@ -18,6 +18,7 @@ seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
+no-session scripts/evidence/drivers/himmel/10113.sh
 no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
