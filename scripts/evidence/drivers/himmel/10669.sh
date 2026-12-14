@@ -9,14 +9,14 @@ trap 'rm -rf "$w"' EXIT
 for v in $(compgen -e | grep -E '^(CLAUDECODE$|CLAUDE_CODE_)'); do unset "$v"; done
 unset CLAUDE_CONFIG_DIR HIMMELCTL_CACHE_DIR HIMMELCTL_REPO_ROOT HIMMEL_REPO LUNA_VAULT_PATH HANDOVER_DIR
 
-mkdir -p "$w/u/.claude" "$w/u/.himmel"
-printf 'HIMMEL_REPO=%s\n' "$PWD" > "$w/u/.himmel/himmel.conf"
+mkdir -p "$w/u/.claude" "$w/conf"
+printf 'HIMMEL_REPO=%s\n' "$PWD" > "$w/conf/himmel.conf"
 jq -n --arg a "$PWD" '{ theme: "dark", env: { HIMMEL_REPO: $a }, enabledPlugins: { "himmel-ops@himmel": true, "other@market": true } }' \
     > "$w/u/.claude/settings.json"
 cp "$w/u/.claude/settings.json" "$w/pre.json"
 
 run() {
-    HOME="$w/u" HIMMEL_PROVENANCE_DIR="$w/prov" node scripts/himmelctl/bin.js migrate-scopes "$@" 2>&1 | sed "s|$w|<scratch>|g;s|$PWD|<repo>|g"
+    HOME="$w/u" HIMMEL_CONFIG_DIR="$w/conf" HIMMEL_PROVENANCE_DIR="$w/prov" node scripts/himmelctl/bin.js migrate-scopes "$@" 2>&1 | sed "s|$w|<scratch>|g;s|$PWD|<repo>|g"
     return "${PIPESTATUS[0]}"
 }
 
@@ -24,7 +24,7 @@ bad=""
 echo "1. --remove"
 run --remove --yes || bad="$bad remove-failed"
 jq -c . "$w/u/.claude/settings.json"
-jq -e '.theme == "dark" and .enabledPlugins == {"other@market": true} and ((.env // {}) | has("HIMMEL_REPO") | not)' \
+jq -e '.theme == "dark" and .enabledPlugins == {"other@market": true} and ((.["env"] // {}) | has("HIMMEL_REPO") | not)' \
     "$w/u/.claude/settings.json" >/dev/null 2>&1 || bad="$bad user-entries-left"
 jq -e '.targets.user.items["station-env-keys"] | .enabled == false and (.overrides.migratedOff | type) == "string"' \
     "$w/u/.claude/himmel/state.json" >/dev/null 2>&1 || bad="$bad not-marked-off"
