@@ -1488,4 +1488,26 @@ jq -e '.enabledPlugins == {"kept@himmel":true} and (.extraKnownMarketplaces | ha
   || fail "case k: prune must keep a still-desired item's keys and strip the rest (got: $(cat "$homeK/.claude/settings.json")): $outK"
 echo "ok: case k — --prune keeps the settings keys a still-desired item needs"
 
+cacheW="$work/cache-w"; mkdir -p "$cacheW"
+homeW="$work/home-w"; mkdir -p "$homeW/.claude"
+write_cache "$cacheW/install-profile.json" adopter user none "" inline "" lean
+printf '{"enabledPlugins":{"kept@himmel":true,"gone@himmel":true},"extraKnownMarketplaces":{"himmel":{}}}\n' > "$homeW/.claude/settings.json"
+git init -q "$homeW"
+git -C "$homeW" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid add .claude/settings.json
+git -C "$homeW" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid commit -q -m seed
+runEnsureW() {
+  ( cd "$targetK" && HIMMELCTL_REPO_ROOT="$(winpath "$repoK")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheW")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheW")-luna-config.json" HOME="$homeW" USERPROFILE="$(winpath "$homeW")" \
+    "$node_bin" "$wizard" ensure --profile core --yes --prune "$@" 2>&1 </dev/null )
+}
+beforeW=$(snapshot_file "$homeW/.claude/settings.json")
+if outW=$(runEnsureW); then rcW=0; else rcW=$?; fi
+[ "$rcW" -eq 2 ] || fail "case w: pruning a settings-strip item in a git-tracked settings file should exit 2 (got rc=$rcW): $outW"
+grepq "$outW" -F -- '--write-tracked' || fail "case w: the refusal should name --write-tracked (got: $outW)"
+grepq "$outW" -F 'set-item' || fail "case w: the refusal should name set-item (got: $outW)"
+[ "$(snapshot_file "$homeW/.claude/settings.json")" = "$beforeW" ] || fail "case w: a refused prune must keep the tracked file's bytes: $outW"
+if outW2=$(runEnsureW --write-tracked); then rcW2=0; else rcW2=$?; fi
+[ "$rcW2" -eq 0 ] || fail "case w: --write-tracked should allow the prune (got rc=$rcW2): $outW2"
+jq -e '.enabledPlugins == {"kept@himmel":true}' "$homeW/.claude/settings.json" >/dev/null || fail "case w: --write-tracked should strip the key: $outW2"
+echo "ok: case w — a settings-strip prune of a git-tracked settings file needs --write-tracked"
+
 echo "PASS"

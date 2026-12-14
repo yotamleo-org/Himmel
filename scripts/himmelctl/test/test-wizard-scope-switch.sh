@@ -346,4 +346,31 @@ for mode in writes no-write; do
 done
 echo "ok: case h — user->project switch strips user plugin entries only once the project holds them"
 
+targetI="$work/targetI"; mkdir -p "$targetI"
+cacheI="$work/cacheI"; mkdir -p "$cacheI"
+homeI="$work/homeI"; mkdir -p "$homeI"
+write_cache "$cacheI/install-profile.json" adopter project none "" inline "" lean
+printf '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"wire-item":{"enabled":true,"overrides":{}}}}}}\n' > "$cacheI/state.json"
+runScopeI() {
+  ( cd "$targetI" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheI")-luna-config.json" HOME="$homeI" USERPROFILE="$(winpath "$homeI")" \
+    "$node_bin" "$wizard" scope set project "$@" 2>&1 </dev/null )
+}
+mkdir -p "$homeI/.claude"
+printf '{"statusLine":{"command":"himmel"}}\n' > "$homeI/.claude/settings.json"
+if outJ=$(runScopeI --yes); then rcJ=0; else rcJ=$?; fi
+[ "$rcJ" -eq 1 ] || fail "case j: a still-wired user install should exit 1 (got rc=$rcJ): $outJ"
+grepq "$outJ" -F 'still wired at user scope: wire-item' || fail "case j: the wired item should be named (got: $outJ)"
+jq -e '.targets | has("user")' "$cacheI/state.json" >/dev/null || fail "case j: a still-wired user record must be kept: $outJ"
+rm "$homeI/.claude/settings.json"
+echo "ok: case j — a user-scope record with wiring still in place is not retired"
+if outI=$(runScopeI); then rcI=0; else rcI=$?; fi
+[ "$rcI" -eq 2 ] || fail "case i: retiring the surviving record without --yes should exit 2 (got rc=$rcI): $outI"
+jq -e '.targets | has("user")' "$cacheI/state.json" >/dev/null || fail "case i: a refused retire must keep the record: $outI"
+if outI2=$(runScopeI --yes); then rcI2=0; else rcI2=$?; fi
+[ "$rcI2" -eq 0 ] || fail "case i: repeating scope set should exit 0 (got rc=$rcI2): $outI2"
+jq -e '.targets | has("user") | not' "$cacheI/state.json" >/dev/null || fail "case i: the surviving user record must be retired: $outI2"
+outI3=$(runScopeI --yes)
+grepq "$outI3" -F 'nothing to switch' || fail "case i: with no surviving record there is nothing to switch (got: $outI3)"
+echo "ok: case i — repeating an interrupted user->project switch retires the surviving user record"
+
 echo "PASS"
