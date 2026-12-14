@@ -117,6 +117,7 @@ mkdir -p scripts/sample
 for suite in extra mapped; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
 echo "runner $*" >> "$LOG"
+echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
 case "$*" in
     *--impacted*) names=mapped ;;
     *) names="extra mapped" ;;
@@ -179,6 +180,7 @@ has 'SKIP evidence evidence: not required'
 check 0
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
+grep -q '^wait=1800$' "$LOG" || fail "the runner does not queue for the suite lock"
 : > "$LOG"
 echo change > unrelated
 commit unrelated
@@ -195,6 +197,10 @@ grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"
 echo 'process.exit(1)' > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
 check 1
 has 'FAIL coderabbit:'
+echo 'process.exit(4)' > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
+check 0
+has 'SKIP coderabbit unavailable'
+grep -Fxq 'step coderabbit skip' "$cert"
 rm "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
 echo none > "$title"
 check 1

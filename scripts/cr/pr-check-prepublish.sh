@@ -149,7 +149,7 @@ shell_batch() {
     while IFS= read -r suite; do
         case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
     done < "$tmp/passed"
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" \
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-1800}" \
         bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
     if [ "$rc" != 0 ]; then
         cat "$tmp/results"
@@ -272,10 +272,14 @@ other_steps() {
     if [ ! -f "$anchor/cr/coderabbit-local.mjs" ]; then
         rabbit_status=skip
         skip coderabbit not-installed
-    elif node "$anchor/cr/coderabbit-local.mjs" --base "$mb"; then
-        pass coderabbit
     else
-        fail coderabbit "local review failed" "resolve findings or check local availability"
+        local rc=0
+        node "$anchor/cr/coderabbit-local.mjs" --base "$mb" || rc=$?
+        case "$rc" in
+            0) pass coderabbit ;;
+            4) rabbit_status=skip; skip coderabbit unavailable ;;
+            *) fail coderabbit "local review failed" "resolve findings or check local availability" ;;
+        esac
     fi
     # shellcheck disable=SC1091
     . "$anchor/lib/ticket-status.sh" || die "missing ticket helper"
