@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# evidence: a suite run through quiet-run.sh enters the batch scope on an armed host, the runner test fixture keeps synthetic rows out of the caller's cgroup ledger, and the worker and cronie caps are raised.
-# not-shown: the live systemd units, a real scope or out-of-memory kill, the live ledger and the VM rehearsal
+# evidence: a suite run through quiet-run.sh enters the batch scope on an armed host, the runner test fixture keeps synthetic rows out of the caller's cgroup ledger, and the worker and cronie caps are raised; the warden gives an Antigravity ACP chief its memory floor, caps a lone Codex builder and leaves a shared Codex process uncapped.
+# not-shown: the live systemd units, a real scope or out-of-memory kill, the live ledger, the VM rehearsal and the live T3 host with its real ACP and Codex processes
+# tools: bun
 set -u
 
 repo="$PWD"
 [ -f "$repo/scripts/quiet-run.sh" ] || { echo "setup: no quiet-run.sh"; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "setup: no git"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "setup: no node"; exit 2; }
+command -v bun >/dev/null 2>&1 || { echo "setup: no bun"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-12722.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 bad=""
@@ -57,6 +59,78 @@ console.log(`worker ${w.MemoryHigh / g}G/${w.MemoryMax / g}G cronie ${c.MemoryHi
 ' "$repo/scripts/station-ops/cgroup/values.json")"
 echo "   $caps"
 [ "$caps" = "worker 12G/16G cronie 12G/16G/4G" ] || bad="$bad caps"
+
+cat >"$w/probe.ts" <<'TS'
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const [repo, w] = process.argv.slice(2);
+const { readFleet } = await import(join(repo, "scripts/config-ui/agui/fleet.ts"));
+const { tick } = await import(join(repo, "scripts/station-ops/cgroup-warden.ts"));
+const { baseWorld, CHIEF, writeHost } = await import(join(repo, "scripts/config-ui/tests/fixtures/fleet-owned/world.ts"));
+
+const native = (n: number) => `01a20000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const world = baseWorld();
+const gemini = join("/u", createHash("sha256").update("antigravity_chief").digest("hex"));
+const scopes: Record<string, number> = { "t3code-acp-chief.scope": 1000, "t3code-codex-one.scope": 1100, "t3code-codex-two.scope": 1200 };
+for (const [name, pid] of Object.entries(scopes)) {
+  world.scopes[name] = [pid];
+  world.procs.push({ pid, ppid: 100, start: 9000 + pid, cwd: "/work/main", argv: pid === 1000 ? ["agy", "acp", "--gemini-dir", gemini] : ["codex", "app-server"] });
+}
+world.threads.push({ id: "thr-codex", title: "codex builder", instance: "codex", driver: "codex" });
+const host = writeHost(join(w, "host"), world);
+for (const [pid, ids] of [[1100, [1]], [1200, [2, 3]]] as const) {
+  mkdirSync(join(host.proc, String(pid), "fd"));
+  ids.forEach((id, i) => symlinkSync(`/u/codex/thread-writer-locks/${native(id)}.lock`, join(host.proc, String(pid), "fd", String(10 + i))));
+}
+const db = new Database(host.db);
+db.exec(`CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, status TEXT, provider_instance_id TEXT);
+  CREATE TABLE orchestration_v2_projection_provider_session_bindings (provider_session_id TEXT, thread_id TEXT);`);
+db.query("INSERT INTO orchestration_v2_projection_provider_sessions VALUES ('s1','ready','antigravity_chief')").run();
+db.query("INSERT INTO orchestration_v2_projection_provider_session_bindings VALUES ('s1', ?)").run(CHIEF);
+for (const [id, thread] of [[1, "thr-codex"], [2, "thr-a"], [3, "thr-b"]] as const) {
+  db.query("INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, driver, payload_json) VALUES (?,?,?,?)")
+    .run(`pt-${id}`, thread, "codex", JSON.stringify({ nativeThreadRef: { nativeId: native(id) } }));
+}
+db.close();
+
+const ui = join(w, "ui");
+mkdirSync(ui);
+mkdirSync(join(w, "lanes"));
+symlinkSync(join(repo, "scripts/lanes/plugin-profiles.json"), join(w, "lanes", "plugin-profiles.json"));
+const stub = (name: string, body: string) => { const f = join(ui, name); writeFileSync(f, `#!/bin/sh\n${body}\n`); chmodSync(f, 0o755); return f; };
+const script = stub("fleet.sh", `echo '{"census":"ok","sessions":[]}'`);
+const env = {
+  PATH: process.env.PATH, ...host.env, HIMMEL_FLEET_T3_DB_TTL_MS: "0",
+  CONFIG_UI_ORPHAN_LOOPS: stub("orphans.sh", "true"), CONFIG_UI_T3_THREADS: stub("threads.sh", "exit 2"), CONFIG_UI_T3_COUNTS: stub("counts.sh", "exit 2"),
+};
+const fleet = await readFleet({ script, env, home: w, now: Date.now(), redact: (s: string) => s });
+// the fixture tree has no parent links, so the Codex builder is placed under the chief here
+for (const n of fleet.t3Tree.nodes) if (n.threadId === "thr-codex") Object.assign(n, { role: "builder", parent: CHIEF });
+
+const slice = join(w, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+mkdirSync(slice, { recursive: true });
+writeFileSync(join(slice, "memory.low"), "0\n");
+for (const [unit, pid] of Object.entries(scopes)) {
+  mkdirSync(join(slice, unit));
+  for (const [f, v] of [["memory.current", 1024], ["memory.swap.current", 0], ["memory.max", "max"], ["memory.low", 0], ["cgroup.procs", pid]] as const) writeFileSync(join(slice, unit, f), `${v}\n`);
+}
+const calls: string[] = [];
+await tick({
+  env: { HOME: w }, cgroupRoot: join(w, "cg"), fleet: async () => fleet, journal: () => [], setOomAdj: () => {},
+  systemctl: (args: string[]) => (calls.push(args.slice(args.indexOf("--runtime") + 1).join(" ")), true),
+});
+for (const unit of Object.keys(scopes)) console.log(`   ${unit}: ${calls.filter((c) => c.startsWith(`${unit} `)).join(" ").replace(`${unit} `, "") || "untouched"}`);
+writeFileSync(join(w, "calls"), calls.join("\n"));
+TS
+
+echo "== one warden pass over an Antigravity chief, a lone Codex builder and a shared Codex process"
+HOME="$w" bun "$w/probe.ts" "$repo" "$w" 2>&1 || bad="$bad probe-failed"
+grep -q "^t3code-acp-chief.scope MemoryLow=3221225472" "$w/calls" 2>/dev/null || bad="$bad chief-unprotected"
+grep -q "^t3code-codex-one.scope MemoryHigh=" "$w/calls" 2>/dev/null || bad="$bad codex-builder-uncapped"
+grep -q "^t3code-codex-two.scope" "$w/calls" 2>/dev/null && bad="$bad shared-codex-touched"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
