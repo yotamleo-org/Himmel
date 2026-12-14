@@ -144,7 +144,7 @@ clear_marker --pre-push > jg-out 2>&1 || status=$?
 mv scripts/cr/review-round.sh scripts/cr/review-round.real.sh || exit 1
 cat > scripts/cr/review-round.sh <<'SH' || exit 1
 #!/usr/bin/env bash
-[ "$1" = judge-go ] && { echo jTEST/GO; exit 0; }
+if [ "$1" = judge-go ]; then [ "$5" = "$(git rev-parse HEAD)" ] || exit 1; echo jTEST/GO; exit 0; fi
 exec bash "${0%/*}/review-round.real.sh" "$@"
 SH
 status=0

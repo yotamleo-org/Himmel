@@ -181,10 +181,10 @@ shell_batch() {
 local_suite() (
     case "$1" in
         marketplace/plugins/claude-hud/tests/*)
-            cd marketplace/plugins/claude-hud && npm run build && node --test "tests/${1##*/}" ;;
+            cd marketplace/plugins/claude-hud && npm run build && node --test "${1#marketplace/plugins/claude-hud/}" ;;
         marketplace/plugins/pstack/skills/statechart/scripts/test/*)
             cd marketplace/plugins/pstack/skills/statechart/scripts &&
-                node --disable-warning=ExperimentalWarning --test "test/${1##*/}" ;;
+                node --disable-warning=ExperimentalWarning --test "${1#marketplace/plugins/pstack/skills/statechart/scripts/}" ;;
         *)
             if grep -q "[\"']bun:test[\"']" "$1"; then bun test "./$1"
             elif grep -q "[\"']node:test[\"']" "$1"; then node --test "$1"
@@ -228,7 +228,7 @@ suites() {
         grep -Fxq -- "$suite" "$tmp/passed" && continue
         rc=0
         bash "$impact" --run "$suite" || rc=$?
-        if [ "$rc" = 2 ]; then
+        if [ "$rc" = 2 ] && ! bash "$impact" --runner "$suite" >/dev/null 2>&1; then
             rc=0
             local_suite "$suite" </dev/null || rc=$?
         fi
@@ -241,8 +241,8 @@ suites() {
         FILENAME==ARGV[4] {skipped[$1]=$2;next}
         FILENAME==ARGV[5] {ci[$0];next}
         $0 in failed {next}
-        $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
         $0 in passed {print "SUITE " $0 " = PASS"; next}
+        $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
         $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
         $0 in ci {print "SUITE " $0 " = CI"}' \
         "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/impacted" > "$tmp/verdicts" || return 1

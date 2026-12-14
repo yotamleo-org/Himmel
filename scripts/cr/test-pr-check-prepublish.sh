@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -136,6 +136,7 @@ RUN
 cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
     --run) exit 2 ;;
+    --runner) exit "${MAPPED:-2}" ;;
     --plan)
         if [ -n "${UNIT:-}" ]; then echo 'LOCAL scripts/unit/local.test.mjs (CI has no runner for it)'; fi
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
@@ -145,7 +146,7 @@ case "$1" in
     --fast-local)
         echo "$*" >> "$LOG"
         mkdir -p .git/fast-local
-        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv"
+        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv" || exit 1
         exit "${FAST_RC:-0}" ;;
     --check)
         echo "$*" >> "$LOG"
@@ -241,9 +242,11 @@ for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; do
 verdict() { grep -Fxq "SUITE scripts/sample/test-$1.sh = $2" "$LOG.verdicts" || fail "verdict $1 $2: $(cat "$LOG.verdicts")"; }
 echo skip >> scripts/sample/code
 commit skipped
+rm -f "$LOG.verdicts"
 RED=1 check 1
 has 'FAIL suites:'
 [ ! -e "$cert" ] || fail "failing suite wrote a certificate"
+[ -f "$LOG.verdicts" ] || fail "the failing run never reached the check"
 if grep -q 'test-mapped' "$LOG.verdicts"; then fail "failing suite got a verdict"; fi
 SKIPPED='not in --only-list x' check 1
 has 'FAIL suites:'
@@ -260,10 +263,15 @@ verdict fast PASS
 grep -q '^--fast-local ' "$LOG" || fail "fast-local not run"
 FAST=skip check 0
 verdict fast CI
+rm -f "$LOG.verdicts"
 FAST=pass FAST_RC=2 check 1
+[ -f "$LOG.verdicts" ] || fail "the failed fast-local run never reached the check"
 if grep -q 'test-fast' "$LOG.verdicts"; then fail "a failed fast-local run gave a verdict"; fi
 UNIT=1 UNIT_RED=1 check 1
 has 'FAIL suites:'
+: > "$LOG"
+UNIT=1 MAPPED=0 check 1
+if grep -q '^ran unit' "$LOG"; then fail "a mapped runner failure fell back to the local table"; fi
 : > "$LOG"
 UNIT=1 check 0
 grep -q '^ran unit' "$LOG" || fail "the local-only suite did not run"
