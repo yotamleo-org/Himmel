@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project. Codex refreshes its cache and removes a retired config-only plugin.
+# mutate: scripts/himmel-update.sh:3235
+# not-shown: live CLI behavior, test-VM provisioning and macOS
+set -uo pipefail
+
+w="$(mktemp -d "${TMPDIR:?}/ev-12519.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
+trap 'rm -rf "$w"' EXIT
+export HOME="$w/home" CODEX_HOME="$w/codex" CLAUDE_CONFIG_DIR="$w/claude-state"
+export HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" CODEX_BIN="$w/codex-cli"
+unset CLAUDE_USER_SETTINGS
+repo="$w/repo"
+mkdir -p "$HOME" "$repo/scripts/codex" "$repo/marketplace/.claude-plugin" "$repo/marketplace/plugins/sample/.claude-plugin" || exit 2
+cp scripts/himmel-update.sh "$repo/scripts/" || exit 2
+ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$repo/scripts/" || exit 2
+cp scripts/codex/{install-himmel-codex.sh,himmel-plugin-set.conf} "$repo/scripts/codex/" || exit 2
+printf '%s\n' '{"name":"himmel","plugins":[{"name":"sample","source":"./plugins/sample"}]}' > "$repo/marketplace/.claude-plugin/marketplace.json" || exit 2
+printf '%s\n' '{"name":"sample","version":"2.0.0"}' > "$repo/marketplace/plugins/sample/.claude-plugin/plugin.json" || exit 2
+
+mkdir -p "${CLAUDE_CONFIG_DIR}/plugins" "$w/live" "${CODEX_HOME}/plugins/cache/himmel/sample/1.0.0" || exit 2
+registry="${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"
+jq -n --arg live "$w/live" --arg dead "$w/gone" '{version:2,plugins:{"sample@himmel":[
+  {scope:"user",version:"1.0.0"},
+  {scope:"project",projectPath:$live,version:"1.0.0"},
+  {scope:"project",projectPath:$dead,version:"1.0.0"}]}}' > "$registry" || exit 2
+printf '[plugins."retired@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml" || exit 2
+cat > "$HIMMEL_UPDATE_CLAUDE_BIN" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[ "$1 $2 $3 $4" = "plugin update sample@himmel --scope" ]
+reg="${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"
+jq --arg scope "$5" --arg dir "$PWD" '.plugins["sample@himmel"] |= map(
+  if .scope == $scope and ($scope == "user" or .projectPath == $dir) then .version = "2.0.0" else . end)' "$reg" > "$reg.new"
+mv "$reg.new" "$reg"
+STUB
+cat > "$CODEX_BIN" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+cache="${CODEX_HOME}/plugins/cache/himmel/sample"
+case "$*" in
+  'plugin marketplace list') echo himmel ;;
+  'plugin list') echo 'sample@himmel installed, enabled 1.0.0' ;;
+  'plugin remove sample@himmel') rmdir "$cache/1.0.0" ;;
+  'plugin add sample@himmel') mkdir "$cache/2.0.0" ;;
+  'plugin remove retired@himmel') : > "$CODEX_HOME/config.toml" ;;
+  'mcp get qmd') exit 1 ;;
+  'mcp add qmd '*) ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$HIMMEL_UPDATE_CLAUDE_BIN" "$CODEX_BIN" || exit 2
+
+echo "Fixture: sample@himmel 1.0.0 installed, marketplace 2.0.0. Both CLIs are stubs."
+bad=""
+bash "$repo/scripts/himmel-update.sh" --only plugin-refresh >/dev/null || bad=" updater"
+echo "Claude registry after refresh: $(jq -cr '.plugins["sample@himmel"] | map([.scope,.version])' "$registry")"
+jq -e --arg live "$w/live" '.plugins["sample@himmel"] == [
+  {scope:"user",version:"2.0.0"},{scope:"project",projectPath:$live,version:"2.0.0"}]' "$registry" >/dev/null || bad="$bad registry"
+bash "$repo/scripts/codex/install-himmel-codex.sh" --plugins=sample >/dev/null || bad="$bad installer"
+cache="${CODEX_HOME}/plugins/cache/himmel/sample"
+echo "Codex cache after refresh: $(ls "$cache")"
+[ -d "$cache/2.0.0" ] && [ ! -d "$cache/1.0.0" ] || bad="$bad cache"
+if [ -s "$CODEX_HOME/config.toml" ]; then
+    echo "Codex still has retired@himmel in config.toml"
+    bad="$bad retired-plugin"
+else
+    echo "Codex removed retired@himmel from config.toml"
+fi
+if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"

@@ -93,7 +93,25 @@ if ! command -v jq >/dev/null 2>&1; then
 elif [ -f "$MANIFEST" ]; then
   HAVE_JQ=1
 fi
-CODEX_CACHE="${CODEX_HOME:-$HOME/.codex}/plugins/cache/$MARKET"
+CODEX_ROOT="${CODEX_HOME:-$HOME/.codex}"
+CODEX_CACHE="$CODEX_ROOT/plugins/cache/$MARKET"
+
+configured_plugins() {
+  [ -f "$CODEX_ROOT/config.toml" ] || return 0
+  python3 -I - "$CODEX_ROOT/config.toml" "$MARKET" <<'PY'
+import re, sys
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+
+with open(sys.argv[1], "rb") as config:
+    plugins = tomllib.load(config).get("plugins", {})
+for key in plugins:
+    if re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*@" + re.escape(sys.argv[2]), key):
+        print(key)
+PY
+}
 
 plugin_repo_version() {
   local src
@@ -128,6 +146,10 @@ for p in $PLUGINS; do
       else
         "$CODEX" plugin remove "$sel" >/dev/null
         "$CODEX" plugin add "$sel" >/dev/null || { echo "ERR: $sel was removed but re-adding failed — run: codex plugin add $sel" >&2; exit 1; }
+        if ! grep -qF " $want " <<< " $(plugin_cached_versions "$p") "; then
+          echo "ERR: $sel cache still lacks $want after re-add. Check the registered marketplace path." >&2
+          exit 1
+        fi
         echo "CHANGED     : refreshed $sel (cached $have -> repo $want)"
       fi
       changed=$((changed + 1))
@@ -148,7 +170,11 @@ done
 if [ "$HAVE_JQ" = "1" ]; then
   known="$(jq -r '.plugins[]?.name // empty' "$MANIFEST" 2>/dev/null || true)"
   if [ -n "$known" ]; then
-    gone="$(printf '%s\n' "$plugin_list" | awk -v m="@$MARKET" 'length($1) > length(m) && substr($1, length($1) - length(m) + 1) == m {print $1}' \
+    if ! configured="$(configured_plugins 2>/dev/null)"; then
+      echo "WARN        : cannot read plugin keys from config.toml (requires Python 3 with tomllib or tomli). Pruning listed plugins only." >&2
+      configured=""
+    fi
+    gone="$(printf '%s\n' "$plugin_list" "$configured" | awk -v m="@$MARKET" 'length($1) > length(m) && substr($1, length($1) - length(m) + 1) == m && !seen[$1]++ {print $1}' \
       | while IFS= read -r sel; do grep -qxF -- "${sel%@"$MARKET"}" <<< "$known" || echo "$sel"; done)"
     for sel in $gone; do
       if [ "$DRY_RUN" = "1" ]; then
