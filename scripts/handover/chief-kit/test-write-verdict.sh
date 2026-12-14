@@ -1051,7 +1051,7 @@ check "30: a signed source carrying a reviewed-head line is refused rc 2" "$(bin
 check "30: ...and nothing is written (reviewed-head source)" "$([ -e "$scope_dir/q30h/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
 
 nowhere31="$tmp/nowhere31"; mkdir -p "$nowhere31" || { echo "FAIL: 31 setup" >&2; exit 1; }
-nwo31=$(git -C "$REPO" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | tr '[:upper:]' '[:lower:]')
+nwo31=$(. "$REPO/scripts/lib/go-gate.sh" && go_origin_slug "$REPO" --qualified) || exit 1
 : > "$tmp/gh31.log"
 rc=0; (cd "$nowhere31" && STUB_GH_LOG="$tmp/gh31.log" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" wv q30 GO "$SHA_A" >/dev/null 2>&1) || rc=$?
 check "31: --bind from a non-repo cwd rc 0" "$rc" 0

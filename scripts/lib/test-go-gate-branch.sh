@@ -16,6 +16,7 @@ git init -q "$tmp/repo"
 for url in https://example.org/Owner/Name.git git@example.org:OWNER/Name ssh://git@example.org/Owner/Name.git; do
     git -C "$tmp/repo" config remote.origin.url "$url"
     [ "$(go_origin_slug "$tmp/repo")" = owner/name ]
+    [ "$(go_origin_slug "$tmp/repo" --qualified)" = example.org/owner/name ]
 done
 git -C "$tmp/repo" config remote.origin.url "$tmp/origin"
 if go_origin_slug "$tmp/repo"; then exit 1; fi
