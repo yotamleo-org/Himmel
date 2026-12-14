@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the staged docs gate accepts current charts on a CRLF-converting host, its suite passes under mandatory commit signing, and the act matrix lists no removed fail-fast job
-# not-shown: a real Windows host, a real signing key, and the hosted CI jobs
+# not-shown: a real CRLF-default host, a real signing key, and the hosted CI jobs
 # not-shown: a grep error in the cancellation check (scripts/ci/test-ci-pr-fail-fast.sh asserts it)
 set -u
 
