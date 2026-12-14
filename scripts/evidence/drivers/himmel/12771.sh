@@ -22,7 +22,7 @@ record() {
     # shellcheck disable=SC2016  # literal verdict syntax
     printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 93\n%s\n\n%s\n' \
         "$1" "$2" "$3" "$head" "$4" "$5" > "$file" || exit 2
-    mac=$(go_verdict_mac fixture "$1" judge < "$file") || exit 2
+    mac=$(go_verdict_mac fixture "$1" judge < "$file") || exit 2 # read-sink-ok: driver scratch file under $work created by this script
     printf 'mac: %s\n' "$mac" >> "$file" || exit 2
 }
 
