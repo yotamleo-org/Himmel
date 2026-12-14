@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
