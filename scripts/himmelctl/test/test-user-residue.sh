@@ -20,6 +20,7 @@ trap 'rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 export HOME="$work/home"
 mkdir -p "$HOME" || fail "cannot create $HOME"
+unset CLAUDE_CONFIG_DIR
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 git config --global user.name t || fail "git config failed"
 git config --global user.email t@example.invalid || fail "git config failed"
@@ -150,6 +151,12 @@ for want_row in claude-plugins-pluginSet:plugin:himmel-ops@himmel claude-plugins
   graphify-mcp:mcp:graphify wiring-pretooluse:hook:end-session-wiki wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD \
   station-env-keys:env:HIMMEL_REPO; do
   case " $(keys_of "$rows") " in *" $want_row "*) ;; *) fail "h: list mode does not report $want_row: $(keys_of "$rows")" ;; esac
+done
+for want_row in "claude-plugins-pluginSet:plugin:himmel-ops@himmel=$user_file" "claude-plugins-pluginSet:marketplace:himmel=$user_file" \
+  "graphify-mcp:mcp:graphify=$HOME/.claude.json" "wiring-pretooluse:hook:end-session-wiki=$user_file" \
+  "wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD=$user_file" "station-env-keys:env:HIMMEL_REPO=$user_file"; do
+  jq -e --arg w "$want_row" 'any(.[]; "\(.item):\(.kind):\(.key)=\(.where)" == $w)' <<< "$rows" >/dev/null \
+    || fail "h: wrong source file, want $want_row: $rows"
 done
 grep -q 'other@market' <<< "$rows" && fail "h: a hand-enabled third-party plugin is listed: $rows"
 ok "h: the plugin, marketplace, graphify MCP, SessionEnd hook, U4 and HIMMEL_REPO are listed"

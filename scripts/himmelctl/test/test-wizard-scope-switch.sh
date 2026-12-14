@@ -296,4 +296,54 @@ snapGAfter=$(snapshot_dir "$work")
 [ "$snapGBefore" = "$snapGAfter" ] || fail "case g: a wrong-directory refusal should make ZERO mutations"
 echo "ok: case g — scope set from the wrong directory fails closed (CWD guard), zero mutation"
 
+repoH="$work/repoH"; mkdir -p "$repoH/scripts/install" "$repoH/scripts/machine-setup"
+cat > "$repoH/scripts/install/manifest.json" <<'JSON'
+{
+  "schemaVersion": 2,
+  "harness": "claude",
+  "items": [
+    {
+      "id": "set-item",
+      "kind": "plugin",
+      "scopes": ["project", "user"],
+      "profiles": ["core", "all"],
+      "deps": [],
+      "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins.demo@himmel", "expect": true },
+      "install": { "type": "plugins" },
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/demo@himmel"] },
+      "removable": "per-item"
+    }
+  ]
+}
+JSON
+cat > "$repoH/scripts/machine-setup/install-plugins.sh" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STUB_NO_WRITE:-}" ] || exit 0
+mkdir -p .claude
+printf '{"enabledPlugins":{"demo@himmel":true}}\n' > .claude/settings.json
+SH
+
+for mode in writes no-write; do
+  targetH="$work/targetH-$mode"; mkdir -p "$targetH"
+  cacheH="$work/cacheH-$mode"; mkdir -p "$cacheH"
+  homeH="$work/homeH-$mode"; mkdir -p "$homeH/.claude"
+  write_cache "$cacheH/install-profile.json" adopter user none "" inline "" lean
+  printf '{"enabledPlugins":{"demo@himmel":true}}\n' > "$homeH/.claude/settings.json"
+  noWrite=""; [ "$mode" = no-write ] && noWrite=1
+  set +e
+  outH=$( cd "$targetH" && STUB_NO_WRITE="$noWrite" HIMMELCTL_REPO_ROOT="$(winpath "$repoH")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
+    "$node_bin" "$wizard" scope set project --yes 2>&1 </dev/null ); rcH=$?
+  set -e
+  [ "$rcH" -eq 0 ] || fail "case h ($mode): user->project switch should exit 0 (got rc=$rcH): $outH"
+  inProject=$(jq -r '.enabledPlugins["demo@himmel"] // false' "$targetH/.claude/settings.json" 2>/dev/null || echo false)
+  inUser=$(jq -r '.enabledPlugins["demo@himmel"] // false' "$homeH/.claude/settings.json" 2>/dev/null || echo false)
+  if [ "$mode" = writes ]; then
+    [ "$inProject" = true ] || fail "case h: the project must hold the set after the switch: $outH"
+    [ "$inUser" = false ] || fail "case h: the user entry is stripped once the project holds the set: $outH"
+  else
+    [ "$inUser" = true ] || fail "case h2: the user entry must stay while the project lacks the set: $outH"
+  fi
+done
+echo "ok: case h — user->project switch strips user plugin entries only once the project holds them"
+
 echo "PASS"

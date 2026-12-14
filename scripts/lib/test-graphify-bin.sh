@@ -2254,6 +2254,7 @@ fi
 unreg="$tmpdir/unreg"; mkdir -p "$unreg"
 cat > "$unreg/claude" <<'STUB'
 #!/usr/bin/env bash
+[ "$*" = "mcp remove -s user graphify" ] || { echo "stub: unexpected args: $*" >&2; exit 64; }
 echo "$STUB_OUT"
 exit "$STUB_RC"
 STUB

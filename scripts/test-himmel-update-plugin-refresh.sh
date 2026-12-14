@@ -605,6 +605,20 @@ assert_contains "installs the enabled @himmel plugin that is not installed" "plu
 assert_not_contains "never installs a plugin the user left disabled" "plugin install off-by-choice@himmel" "$log_inst_content"
 assert_not_contains "never installs a non-@himmel plugin" "plugin install ghost@nowhere" "$log_inst_content"
 
+mkdir -p "$TMP/no-snapshot-bin"
+cat > "$TMP/no-snapshot-bin/mktemp" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *.before.*) exit 1 ;; esac
+exec "$(command -v mktemp)" "\$@"
+EOF
+chmod +x "$TMP/no-snapshot-bin/mktemp"
+: > "$log_inst"
+out_inst=$(PATH="$TMP/no-snapshot-bin:$PATH" USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
+assert_contains "a failed settings snapshot is said" "could not snapshot" "$out_inst"
+assert_not_contains "a failed settings snapshot installs nothing" "plugin install i-have-adhd@himmel" "$(cat "$log_inst")"
+
 echo "Test: an empty installed_plugins.json is unreadable state, not 'nothing installed'"
 : > "$fake_home_inst/.claude/plugins/installed_plugins.json"
 : > "$log_inst"

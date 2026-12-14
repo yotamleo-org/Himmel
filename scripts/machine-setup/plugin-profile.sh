@@ -117,10 +117,13 @@ ONDEMAND_SPECS="$(jq -r '(.onDemandPlugins // {}) | keys[]' "$TEMPLATE" | tr -d 
 load_live() {
   LIVE_JSON="$(claude plugin list --json 2>/dev/null | tr -d '\r')" || LIVE_JSON=""
   if [ -n "$LIVE_JSON" ] && printf '%s\n' "$LIVE_JSON" | jq -e 'type == "array" and all(.[]; (.id | type) == "string" and (.scope | type) == "string" and (.enabled | type) == "boolean")' >/dev/null 2>&1; then
-    if ! LIVE="$(printf '%s\n' "$LIVE_JSON" | jq -r '
+    if ! LIVE="$(printf '%s\n' "$LIVE_JSON" | jq -r --arg scope "$TARGET_SCOPE" --arg dir "$PROJECT_DIR" '
         [ .[] | select(.scope == "user") ] as $u
+        | [ .[] | select($scope == "local" and .projectPath == $dir) ] as $p
         | if ($u | map(.id) | unique | length) != ($u | length) then error("duplicate user row")
-          else $u[] | "\(.id)\t\(if .enabled then "enabled" else "disabled" end)" end' | sort -u)"; then
+          else reduce ($u + ($p | map(select(.scope == "project"))) + ($p | map(select(.scope == "local"))))[] as $r
+                 ({}; .[$r.id] = (if $r.enabled then "enabled" else "disabled" end))
+               | to_entries[] | "\(.key)\t\(.value)" end' | sort)"; then
       echo "plugin-profile: 'claude plugin list --json' returned an unrecognized response — cannot read live plugin state" >&2
       return 1
     fi
@@ -135,7 +138,7 @@ load_live() {
   EMPTY_LIST_RESPONSE="No plugins installed. Use \`claude plugin install\` to install a plugin."
   if [ "$LIVE_NORMALIZED" = "$EMPTY_LIST_RESPONSE" ]; then
     LIVE=""
-  elif ! LIVE="$(printf '%s\n' "$LIVE_NORMALIZED" | awk '
+  elif ! LIVE="$(printf '%s\n' "$LIVE_NORMALIZED" | awk -v target="$TARGET_SCOPE" '
     function invalid() { bad = 1; exit 1 }
     NR == 1 {
       if ($0 != "Installed plugins:") invalid()
@@ -170,19 +173,22 @@ load_live() {
         key = spec "\t" scope
         if (key in seen) invalid()
         seen[key] = 1
-        print spec "\t" $3
       }
+      r = scope == "local" ? 3 : scope == "project" ? 2 : 1
+      if ((scope == "user" || target == "local") && r >= rank[spec]) { rank[spec] = r; live[spec] = $3 }
       stage = 0
       next
     }
     { invalid() }
-    END { if (!bad && (stage != 0 || count == 0)) exit 1 }
-  ' | sort -u)"; then
+    END {
+      if (bad || stage != 0 || count == 0) exit 1
+      for (k in live) print k "\t" live[k]
+    }
+  ' | sort)"; then
     echo "plugin-profile: 'claude plugin list' returned an unrecognized response — cannot read live plugin state" >&2
     return 1
   fi
 }
-load_live || exit 1
 
 TARGET_SCOPE=user
 PROJECT_DIR="$PWD"
@@ -194,12 +200,14 @@ if [ "$VERB" != "list" ]; then
   if [ "$N_LISTED" != "0" ]; then
     TARGET_SCOPE=local
     PROJECT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd -P)"
     cd "$PROJECT_DIR"
   elif ! node "$STATE_JS" user-records claude-plugins-pluginSet; then
     echo "plugin-profile: $PWD is not a given scope, and the plugin set is no longer recorded at user scope." >&2
     exit 2
   fi
 fi
+load_live || exit 1
 
 settings_state() {
   for _f in "$PROJECT_DIR/.claude/settings.local.json" "$PROJECT_DIR/.claude/settings.json"; do
@@ -356,7 +364,8 @@ fi
 
 STATE="$(live_state "$RESOLVED")"
 if [ "$STATE" = "absent" ]; then
-  echo "plugin-profile: $RESOLVED is not installed at user scope." >&2
+  _where="at user scope"; [ "$TARGET_SCOPE" = local ] && _where="at user scope or in this project"
+  echo "plugin-profile: $RESOLVED is not installed $_where." >&2
   echo "  Install it first: bash scripts/machine-setup/install-plugins.sh --scope user" >&2
   exit 1
 fi

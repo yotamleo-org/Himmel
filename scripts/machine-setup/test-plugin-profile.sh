@@ -79,7 +79,7 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "list" ]; then
         | awk 'NF { if (!($1 in s)) order[++n] = $1; s[$1] = $2 } END { for (i = 1; i <= n; i++) print order[i], s[order[i]] }' \
         | jq -Rn '[inputs | split(" ") | {id: .[0], scope: "user", enabled: (.[1] == "enabled")}]' > "${STUB_OVERLAY:-/dev/null}.user"
       printf '%s\n' "${STUB_PROJECT_LIVE:-}" \
-        | jq -Rn '[inputs | select(length > 0) | split(" ") | {id: .[0], scope: "project", enabled: (.[1] == "enabled"), projectPath: "/p1"}]' > "${STUB_OVERLAY:-/dev/null}.proj"
+        | jq -Rn '[inputs | select(length > 0) | split(" ") | {id: .[0], scope: "project", enabled: (.[1] == "enabled"), projectPath: (env.STUB_PROJECT_PATH // "/p1")}]' > "${STUB_OVERLAY:-/dev/null}.proj"
       jq -s 'add' "${STUB_OVERLAY:-/dev/null}.user" "${STUB_OVERLAY:-/dev/null}.proj"; exit 0
     fi
     if [ -n "${STUB_LIST_JSON:-}" ]; then printf '%s\n' "$STUB_LIST_JSON"; exit 0; fi
@@ -147,6 +147,10 @@ if [ "${1:-}" = "plugin" ] && { [ "${2:-}" = "enable" ] || [ "${2:-}" = "disable
   if [ "${STUB_APPLY_MODE:-mutate}" != noop ]; then
     case "$2" in enable) _st=enabled ;; *) _st=disabled ;; esac
     echo "$3 $_st" >> "${STUB_OVERLAY:-/dev/null}"
+    if [ "${5:-}" = local ]; then
+      mkdir -p .claude
+      jq -n --arg k "$3" --arg v "$_st" '{enabledPlugins: {($k): ($v == "enabled")}}' > ".claude/settings.local.json"
+    fi
   fi
   exit 0
 fi
@@ -551,6 +555,28 @@ assert_rc "--json with a non-list verb exits 2" 2 "$rc"
 
 out=$(run enable --template "$TMPL"); rc=$?
 assert_rc "enable with no spec exits 2" 2 "$rc"
+
+proj="$TMP/given"
+git init -q "$proj"
+proj="$(cd "$proj" && pwd -P)"
+mkdir -p "$TMP/state-local"
+jq -n --arg p "$proj" '{schemaVersion:1,harness:"claude",targets:{},given:{($p):{items:[]}}}' > "$TMP/state-local/state.json"
+run_local() {
+  rm -f "$TMP/overlay" "$proj/.claude/settings.local.json"
+  ( cd "$proj" && HIMMELCTL_CACHE_DIR="$TMP/state-local" PATH="$STUB_DIR:$PATH" CALL_LOG="$CALL_LOG" STUB_LIVE='' \
+      STUB_JSON_LIVE="$1" STUB_PROJECT_LIVE='od-a@mkt disabled' STUB_PROJECT_PATH="$2" STUB_OVERLAY="$TMP/overlay" \
+      bash "$script" enable od-a@mkt --template "$TMPL" 2>&1 )
+}
+for json in 1 ""; do
+  : > "$CALL_LOG"
+  out=$(run_local "$json" "$proj"); rc=$?
+  assert_rc "local enable of a project-only install succeeds (json=${json:-0})" 0 "$rc"
+  assert_lines_eq "local enable writes at local scope (json=${json:-0})" "$CALL_LOG" "plugin enable od-a@mkt --scope local"
+done
+: > "$CALL_LOG"
+out=$(run_local 1 /elsewhere); rc=$?
+assert_rc "another project's install does not count as installed here" 1 "$rc"
+assert_empty_file "no write for another project's install" "$CALL_LOG"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

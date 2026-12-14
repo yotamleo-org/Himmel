@@ -1449,4 +1449,41 @@ grepq "$outV2" -F 'declined disabling' || fail "case v: expected the disable dec
 [ "$(cat "$targetV/.claude/settings.json")" = '{"statusLine":{"command":"project-wired"}}' ] || fail "case v: the tracked settings file must keep its bytes (got: $(cat "$targetV/.claude/settings.json"))"
 echo "ok: case v — declining the prune confirm drops its writers from the tracked-settings check"
 
+repoK="$work/repo-k"; mkdir -p "$repoK/scripts/install"
+cat > "$repoK/scripts/install/manifest.json" <<'JSON'
+{
+  "schemaVersion": 2,
+  "harness": "claude",
+  "items": [
+    {
+      "id": "set-item", "kind": "plugin", "scopes": ["user"], "profiles": ["luna"], "deps": [],
+      "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins" },
+      "install": { "type": "plugins" },
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/kept@himmel", "/enabledPlugins/gone@himmel", "/extraKnownMarketplaces/himmel"] },
+      "removable": "per-item"
+    },
+    {
+      "id": "kept-item", "kind": "plugin", "scopes": ["user"], "profiles": ["core", "luna"], "deps": [],
+      "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins.kept@himmel", "expect": true },
+      "install": { "type": "plugins" },
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/kept@himmel"] },
+      "removable": "per-item"
+    }
+  ]
+}
+JSON
+targetK="$work/target-k"; mkdir -p "$targetK"
+cacheK="$work/cache-k"; mkdir -p "$cacheK"
+homeK="$work/home-k"; mkdir -p "$homeK/.claude"
+write_cache "$cacheK/install-profile.json" adopter user none "" inline "" lean
+printf '{"enabledPlugins":{"kept@himmel":true,"gone@himmel":true},"extraKnownMarketplaces":{"himmel":{}}}\n' > "$homeK/.claude/settings.json"
+set +e
+outK=$( cd "$targetK" && HIMMELCTL_REPO_ROOT="$(winpath "$repoK")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheK")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheK")-luna-config.json" HOME="$homeK" USERPROFILE="$(winpath "$homeK")" \
+  "$node_bin" "$wizard" ensure --profile core --yes --prune 2>&1 </dev/null ); rcK=$?
+set -e
+[ "$rcK" -eq 0 ] || fail "case k: prune beside a still-desired plugin should exit 0 (got rc=$rcK): $outK"
+jq -e '.enabledPlugins == {"kept@himmel":true} and (.extraKnownMarketplaces | has("himmel"))' "$homeK/.claude/settings.json" >/dev/null \
+  || fail "case k: prune must keep a still-desired item's keys and strip the rest (got: $(cat "$homeK/.claude/settings.json")): $outK"
+echo "ok: case k — --prune keeps the settings keys a still-desired item needs"
+
 echo "PASS"

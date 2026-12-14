@@ -2913,7 +2913,11 @@ EOF
     strip=$(printf '%s\n' "$specs" | jq -Rn --argjson u "$user_on" --argjson pj "$project_on" --argjson r "$recorded" \
         '[inputs | select(length > 0) | . as $k | select($r == 0 or (($pj | has($k)) and $u[$k] != true))]')
     if [ -f "$settings" ]; then
-        before=$(mktemp "$settings.before.XXXXXX") && cp -p "$settings" "$before" || return 0
+        if ! { before=$(mktemp "$settings.before.XXXXXX") && cp -p "$settings" "$before"; }; then
+            if [ -n "$before" ]; then rm -f "$before"; fi
+            echo "    warn: could not snapshot $settings; skipping plugin install." >&2
+            return 0
+        fi
     fi
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
