@@ -67,3 +67,14 @@ echo moved > source.sh
 git add source.sh
 reject 'bash scripts/docs/check-dev-graph.sh'
 grep -Fq 'source.sh: anchor occurs 0 times' <<< "$out"
+
+git reset -q -- source.sh
+mkdir -p scripts/example/nested
+touch scripts/example/nested/last
+echo 'See scripts/example' > docs/tooling-catalog.md
+printf '%s\n' 'test -d scripts/example' > scripts/docs/gen-tooling-catalog.sh
+git add scripts/example docs/tooling-catalog.md scripts/docs/gen-tooling-catalog.sh
+bash "$hook"
+git -c user.email=test@example.com -c user.name=test commit -qm directory
+git rm -q scripts/example/nested/last
+reject 'bash scripts/docs/gen-tooling-catalog.sh'

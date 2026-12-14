@@ -49,11 +49,14 @@ scripts = re.findall(r'"(scripts/[^"]+)"', headers[1]) if headers else []
 # descendant for each named directory, so those checks see the index layout.
 named = {p.rstrip("./") for p in re.findall(r"scripts/[\w./-]+", staged(page))}
 directories = named - tracked
-for path in tracked:
-    parent = path.rpartition("/")[0]
-    if parent in directories:
-        named.add(path)
-        directories.remove(parent)
+for directory in directories:
+    prefix = directory + "/"
+    child = next((p for p in tracked if p.startswith(prefix)), None)
+    if child:
+        named.add(child)
+    else:
+        # Removing the last child also removes the directory from Git.
+        named.update(p for p in deleted if p.startswith(prefix))
 check(["bash", tooling], [
     page, "marketplace/*", ".claude/settings.json", "scripts/lanes/plugin-profiles.json",
     "scripts/plugin-upstreams.json", "scripts/handover/chief-kit/platform-dropped.re", *scripts,
@@ -75,7 +78,8 @@ check(["bash", team], re.findall(r'"((?:docs|scripts|\.claude)/[^"]+)"', staged(
 # commands-catalog-drift already checks staged command edits. Its files filter
 # cannot see deletions or changes to the generator itself.
 commands = "scripts/lib/gen-commands-catalog.mjs"
-if commands in changed or fnmatch.filter(deleted, ".claude/commands/*.md"):
+if ({commands, "docs/commands-catalog.md", "scripts/lib/is-main.mjs"} & changed
+        or fnmatch.filter(deleted, ".claude/commands/*.md")):
     check(["node", commands], [".claude/commands/*.md", "docs/commands-catalog.md",
                                "scripts/lib/is-main.mjs"], ["check"])
 

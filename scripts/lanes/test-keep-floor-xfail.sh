@@ -121,17 +121,22 @@ matrix_rc() (
   mkdir -p "$KF_REPO/scripts/ci"
   printf 'cat plan\n' > "$KF_REPO/scripts/ci/run-shell-tests.sh"
   printf '[RUN ] %s\n' "${KF_G2_SUITES[@]}" > "$KF_REPO/plan"
-  printf 'mode %s\n' "$1" > "$T/manifest"
+  if [ "$1" = full ]; then
+    bash "$XF_HERE/../ci/impacted-selection.sh" "" > "$T/manifest" || exit 1
+  else
+    printf "mode %s\n" "$1" > "$T/manifest"
+  fi
   case "$2" in
     selected) printf 'suite %s\n' "${KF_G2_SUITES[@]}" >> "$T/manifest" ;;
     partial) printf 'suite %s\n' "${KF_G2_SUITES[@]:1}" >> "$T/manifest" ;;
     skipped) printf '[RUN ] %s\n' "${KF_G2_SUITES[@]:1}" > "$KF_REPO/plan" ;;
   esac
+  printf 'shard 8/20\nran 0 %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
   kf_matrix_covers_group2 "$T/manifest"
   echo $?
 )
 t_eq "full matrix covers the floor" 0 "$(matrix_rc full all)"
-t_eq "selected matrix covers the floor" 0 "$(matrix_rc impacted selected)"
+t_eq "matrix selection covers the floor even when this shard runs only one member" 0 "$(matrix_rc impacted selected)"
 t_eq "one unselected suite requires a local run" 1 "$(matrix_rc impacted partial)"
 t_eq "one filtered suite requires a local run" 1 "$(matrix_rc full skipped)"
 t_eq "invalid selection cannot stand in for the floor" 1 "$(matrix_rc unknown all)"

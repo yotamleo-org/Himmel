@@ -435,14 +435,14 @@ KF_G2_SUITES=(
 )
 
 kf_matrix_covers_group2() {
-  local manifest="$1" suite mode plan
-  IFS= read -r mode < "$manifest" || return 1
+  local matrix_manifest="$1" suite mode plan
+  IFS= read -r mode < "$matrix_manifest" || return 1
   case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
   plan=$(cd "$KF_REPO" && bash scripts/ci/run-shell-tests.sh --list .) || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
     grep -Fxq "[RUN ] $suite" <<< "$plan" || return 1
     if [ "$mode" = 'mode impacted' ]; then
-      grep -Fxq "suite $suite" "$manifest" || return 1
+      grep -Fxq "suite $suite" "$matrix_manifest" || return 1
     fi
   done
 }

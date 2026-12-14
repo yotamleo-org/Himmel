@@ -54,7 +54,7 @@ for required in '    name: bun-suites (ubuntu-latest)' '    needs: bun-suites' \
   else bad "bun aggregate missing $required"; fi
 done
 
-if grep -Eq '^  fail-fast-|gh run cancel|^[[:space:]]+actions: write' "$CI_YML"; then
+if grep -Eq '^  fail-fast-|gh run cancel|^[[:space:]]+actions:[[:space:]]+write' "$CI_YML"; then
   bad "a job can cancel independent checks on the same head"
 else
   ok "no run cancellation jobs or actions write permission"
