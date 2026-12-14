@@ -53,7 +53,6 @@ import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
-// @ts-ignore CommonJS module without types
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import { accountCreate, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";

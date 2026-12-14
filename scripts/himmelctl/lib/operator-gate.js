@@ -1,5 +1,3 @@
-// Refuses a protected config write to a known agent harness: env markers, ancestry and, on request, a TTY.
-// It detects known harnesses; it does not prove operator identity.
 'use strict';
 
 const { spawnSync } = require('node:child_process');

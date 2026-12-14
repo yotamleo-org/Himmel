@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Which config.json is the operator's: the account's home, or HOME through the guarded test seam.
 'use strict';
 
 const { spawnSync } = require('node:child_process');

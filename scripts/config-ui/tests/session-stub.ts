@@ -1,4 +1,3 @@
-// A stored login in the stub keyring, plus the operator fixture seam, for tests that write a protected setting.
 import { randomBytes, scryptSync } from "node:crypto";
 import { join } from "node:path";
 import { stubKeyring } from "./keyring-stub";

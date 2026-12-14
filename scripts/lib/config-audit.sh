@@ -617,7 +617,6 @@ function watch(readOnly) {
   return ps;
 }
 
-// One name for a file whether it exists yet or not: follow dangling links, then resolve the deepest directory that exists.
 function lockIdentity(p) {
   let t = path.resolve(p);
   for (let i = 0; i < 40; i++) {

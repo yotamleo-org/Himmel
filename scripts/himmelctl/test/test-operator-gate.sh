@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Pins scripts/himmelctl/lib/operator-gate.js: markers, harness ancestry, TTY and the guarded fixture seam.
-# The fixture cases run under HIMMELCTL_OPERATOR_PROC; the live cases walk the real /proc.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"

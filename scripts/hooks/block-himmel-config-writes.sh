@@ -10,13 +10,7 @@
 # denial. There is deliberately NO env bypass - a bypass an agent can request is
 # the thing this hook exists to remove.
 #
-# WIRING: in EXPECTED_SCRIPT_ORDER (wire-hook-bash.mjs --check proves that it,
-# .claude/settings.json and .codex/hooks.json agree).
-#
 # DENIES
-#   himmelctl config - per command segment, a write verb whose path is not
-#     listed protected:false in ../himmelctl/lib/config-keys.json; list, get and
-#     migrate --dry-run allow. Aliases, interpreters and built commands escape.
 #   Bash - the command text names the config file (`.himmel` and `config.json`
 #     both present, in any quoting/spelling that keeps the two literals) unless
 #     it passes a STRUCTURAL ALLOW-LIST: every

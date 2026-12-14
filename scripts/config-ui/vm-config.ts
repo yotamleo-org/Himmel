@@ -1,7 +1,4 @@
 // the config UI's read and write of the `vm` section of ~/.himmel/config.json.
-// Everything goes through luna-config.js: validateVm (the mirror of scripts/lib/vm-mode.sh) runs before
-// the write, update() is atomic, and no other section is built here: the rest of the document is whatever
-// update() re-read under its lock.
 import { changedLeaves, inspect, isProtectedPath, update, validateVm } from "../himmelctl/lib/luna-config.js";
 
 export type VmView = { mode: string; remote: Record<string, unknown> | null };

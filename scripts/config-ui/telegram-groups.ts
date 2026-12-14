@@ -3,7 +3,6 @@
 // no bot token is read, returned or written here.
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-// @ts-ignore CommonJS module without types
 import { update } from "../himmelctl/lib/luna-config.js";
 import { ROUTE_GROUPS, readRoutes, type RouteGroup } from "../telegram/routes";
 
