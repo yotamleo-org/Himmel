@@ -106,6 +106,7 @@ for step in range-gates documented-commands body review; do has "FAIL $step:"; d
 for gate in check-test-ratchet check-host-file-read-sinks check-unchecked-mktemp check-commit-range \
     'check-hooks-on-pr-range.sh platforms' check-new-comments check-history-comments; do has "FAIL range-gates: $gate"; done
 has 'pr-check-collect.sh" --prepublish'
+has "pr-check-finish.sh\" --prepublish --head $(git rev-parse HEAD) --verdicts <file> --suites <file>"
 has 'INFO ready --only 7 5'
 
 git checkout -q main

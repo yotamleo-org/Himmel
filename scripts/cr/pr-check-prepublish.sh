@@ -112,7 +112,7 @@ review() {
     if bash "$anchor/cr/clear-review-marker.sh" --pre-push --tip "$tip" "$branch"; then
         pass review
     else
-        fail review "review incomplete" "bash \"$anchor/cr/pr-check-collect.sh\" --prepublish"
+        fail review "review incomplete" "bash \"$anchor/cr/pr-check-collect.sh\" --prepublish, adjudicate the findings, then bash \"$anchor/cr/pr-check-finish.sh\" --prepublish --head $tip --verdicts <file> --suites <file>"
         return 1
     fi
 }
