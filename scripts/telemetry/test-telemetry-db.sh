@@ -16,6 +16,7 @@ unset T3CODE_HOME
 node --test \
   tests/backup.test.mjs \
   tests/ingest-jsonl.test.mjs \
+  tests/ingest-jsonl-resume.test.mjs \
   tests/ingest-t3.test.mjs \
   tests/read-ui.test.mjs \
   tests/schedule.test.mjs \

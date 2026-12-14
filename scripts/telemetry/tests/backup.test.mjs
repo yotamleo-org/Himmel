@@ -46,7 +46,7 @@ function snapshot(file) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-    assert.ok([1, 2, 3].includes(db.prepare('PRAGMA user_version').get().user_version));
+    assert.ok([1, 2, 3, 4].includes(db.prepare('PRAGMA user_version').get().user_version));
     return Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
   } finally { db.close(); }
 }

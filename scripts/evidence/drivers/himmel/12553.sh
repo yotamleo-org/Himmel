@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion.
+# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended bytes, refuses an in-place rewrite and backfills a pre-004 store.
 # not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, and running the legacy T3 ingester against a shared-only source.
 # not-shown: for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
 set -uo pipefail
@@ -71,7 +71,7 @@ const fact = () => {
   } finally { db.close(); }
 };
 const [beforeVersion, beforeFact] = fact();
-assert.equal(beforeVersion, 3);
+assert.equal(beforeVersion, 4);
 assert.equal(beforeFact.status, 'completed');
 const { downgradeTelemetry } = await import('./scripts/telemetry/backup.mjs');
 downgradeTelemetry(process.env, { to: 2, maintenance: true });
@@ -238,3 +238,57 @@ JS
 mkdir "$w/telemetry" || fail "no telemetry scratch directory"
 echo "== telemetry read model"
 node --no-warnings "$w/check.mjs" "$w/telemetry"
+status=$?
+[ "$status" -eq 0 ] || exit "$status"
+
+cat > "$w/resume.mjs" <<'JS'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const load = file => import(pathToFileURL(resolve(file)).href);
+const root = process.argv[2];
+fs.mkdirSync(join(root, 'home'));
+const env = { PATH: process.env.PATH, HOME: join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, 'store') };
+const { ingestJsonl } = await load('scripts/telemetry/ingest-jsonl.mjs');
+const { openTelemetryWriter } = await load('scripts/telemetry/db.mjs');
+const path = join(root, 'hook-runs.jsonl');
+const registry = { ledgers: [{ id: 'hook-runs', default_path: path, writer: 'scripts/hooks/run-hook-with-bash.js', format: 'jsonl', rotation: 'incident-window-zst' }] };
+const rows = (from, n) => Array.from({ length: n }, (_, i) => JSON.stringify({ ts: '2026-11-04T01:00:00Z', event: 'PreToolUse', exit: 0, elapsed: 100000 + from + i, members: [] }) + '\n').join('');
+const ingest = () => ingestJsonl(env, { registry, cwd: root, ledgers: ['hook-runs'] }).ledgers['hook-runs'];
+const facts = () => {
+  const db = new DatabaseSync(join(root, 'store', 'himmel-telemetry.db'), { readOnly: true });
+  try { return JSON.stringify([db.prepare('SELECT * FROM jsonl_occurrence_facts ORDER BY ordinal').all(), db.prepare('SELECT * FROM hook_daily_rollups').all()]); }
+  finally { db.close(); }
+};
+
+fs.writeFileSync(path, rows(0, 200), { mode: 0o600 });
+ingest();
+const appended = rows(200, 3);
+fs.appendFileSync(path, appended);
+const next = ingest();
+assert.equal(next.added, 3);
+assert.equal(next.read.payload, Buffer.byteLength(appended));
+console.log(`resume read ${next.read.payload} appended bytes of ${fs.statSync(path).size}`);
+
+const before = facts();
+const db = openTelemetryWriter(env);
+db.exec('DELETE FROM jsonl_ledger_state; DELETE FROM jsonl_consumed_segments');
+db.close();
+assert.equal(ingest().added, 0);
+assert.equal(facts(), before);
+console.log('a pre-004 store backfilled with identical History');
+
+const fd = fs.openSync(path, 'r+');
+fs.writeSync(fd, Buffer.from('900150'), 0, 6, fs.readFileSync(path).indexOf('100150'));
+fs.closeSync(fd);
+assert.throws(ingest, /consumed segment mismatch/);
+assert.equal(facts(), before);
+console.log('an in-place rewrite was refused and History is unchanged\nEVIDENCE-CLAIM holds');
+JS
+
+mkdir "$w/resume" || fail "no resume scratch directory"
+echo "== jsonl lineage resume"
+node --no-warnings "$w/resume.mjs" "$w/resume"

@@ -54,17 +54,17 @@ test('the S1 catalog head is additive and every reader refuses a later version',
   const v2 = new DatabaseSync(':memory:');
   try {
     assert.equal(version(db), SUPPORTED_MAX);
-    assert.equal(SUPPORTED_MAX, 3);
+    assert.equal(SUPPORTED_MAX, 4);
     for (const { up } of SCHEMA_CATALOG.slice(0, 2)) v2.exec(up);
     const before = tables(v2), after = tables(db);
     for (const name of Object.keys(before)) assert.deepEqual(after[name], before[name], name);
     assert.deepEqual(Object.keys(after).filter(name => !(name in before)).sort(),
-      ['t3_baseline_work', 't3_conflicts', 't3_source_state', 't3_thread_verify']);
+      ['jsonl_consumed_segments', 'jsonl_ledger_state', 't3_baseline_work', 't3_conflicts', 't3_source_state', 't3_thread_verify']);
     db.exec(`PRAGMA user_version=${SUPPORTED_MAX + 1}`);
   } finally { db.close(); v2.close(); }
   assert.throws(() => openTelemetryWriter(env), /unsupported telemetry schema/);
   assert.equal(readFreshToolRows(env), null);
-  const unavailable = { available: false, reason: 'schema-4' };
+  const unavailable = { available: false, reason: 'schema-5' };
   assert.deepEqual(readUsageTelemetry(env), unavailable);
   assert.equal(readStoreCoverage(env).reason, unavailable.reason);
 });
@@ -146,9 +146,9 @@ for (const fromV1 of [false, true]) {
         return Object.fromEntries(history.map(name => [name, sha(db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all())]));
       } finally { db.close(); }
     };
-    const before = digests(3);
+    const before = digests(4);
     const down = JSON.parse(exec(process.execPath, [cli, 'downgrade', '--maintenance', '--to', '2'], env));
-    assert.equal(down.from, 3);
+    assert.equal(down.from, 4);
     assert.equal(down.to, 2);
     assert.deepEqual(digests(2), before);
     const base = exportBase(root, env);
@@ -161,6 +161,6 @@ for (const fromV1 of [false, true]) {
       if (tools?.length !== 1 || !readHookTelemetry(process.env).available) process.exit(1);`;
     exec(process.execPath, ['--input-type=module', '-e', script], env, base);
     assert.equal(ingestT3(env).skipped, false);
-    assert.deepEqual(digests(3), before);
+    assert.deepEqual(digests(4), before);
   });
 }
