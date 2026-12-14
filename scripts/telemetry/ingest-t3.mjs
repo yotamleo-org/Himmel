@@ -308,13 +308,18 @@ function applyCapture(tele, captured) {
   }
 }
 
-function sourceStamp(path) {
-  const source_path = realpathSync(path);
+function sourceStamp(path, resolve = realpathSync) {
+  const source_path = resolve(path);
   const { dev, ino } = statSync(path);
   return { source_path, dev, ino };
 }
 
 const sameFile = (a, b) => a.source_path === b.source_path && a.dev === b.dev && a.ino === b.ino;
+
+function gateStamp(state, path) {
+  const fast = sourceStamp(path, realpathSync.native);
+  return sameFile(state, fast) ? fast : sourceStamp(path);
+}
 
 function continuous(db, previous, current) {
   if (!sameFile(previous, current) || previous.user_version !== current.user_version ||
@@ -359,11 +364,11 @@ export function checkT3Gate(tele, source, paths, now, opened) {
   const saved = transaction(tele, 'BEGIN', persisted);
   if (!saved) return null;
   const { cursor, state } = saved;
-  const before = sourceStamp(paths.source);
+  const before = gateStamp(state, paths.source);
   if (!sameFile(state, before) || (opened && !sameFile(opened, before))) return null;
   const matches = transaction(source, 'BEGIN', () => userVersion(source) === state.user_version &&
     matchesT3Watermark(source, state, cursor, get));
-  return matches && sameFile(state, sourceStamp(paths.source)) ? { skipped: true, last_sequence: cursor.last_sequence } : null;
+  return matches && sameFile(state, gateStamp(state, paths.source)) ? { skipped: true, last_sequence: cursor.last_sequence } : null;
 }
 
 function recordCaptureFailure(tele, id, error, generation, now) {
