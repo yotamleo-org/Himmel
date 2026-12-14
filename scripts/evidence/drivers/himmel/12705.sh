@@ -27,6 +27,9 @@ STUB
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/atq"
 chmod +x "$w/bin/crontab" "$w/bin/atq"
 export PATH="$w/bin:/usr/local/bin:/usr/bin:/bin"
+for c in crontab atq; do
+    [ "$(command -v "$c")" = "$w/bin/$c" ] || fail "the $c stand-in is not the $c on PATH"
+done
 ln -s "$repo/scripts/lib" "$w/fix/scripts/lib"
 ln -s "$repo/scripts/luna" "$w/fix/scripts/luna"
 git -C "$w/fix" init -q . || fail "no fixture repository"
@@ -50,6 +53,7 @@ seed
 uninstall
 [ "$rc" -ne 0 ] || bad="$bad [edited run exited 0]"
 has operator-edit || bad="$bad [edit lost]"
+has HIMMEL-Resume- || bad="$bad [edited run rewrote]"
 
 echo "2. run uninstall again"
 uninstall

@@ -1847,7 +1847,7 @@ EOF
           else
             if [ "$_cron_changed" -eq 1 ]; then
               echo "  WARN: your crontab changed (or could not be re-read) while uninstall ran — not rewritten, so the edit is kept." >&2
-              echo "  HIMMEL-Resume-* and recorded lines remain; re-run uninstall to strip them." >&2
+              echo "  HIMMEL-Resume-* and recorded lines were not stripped; re-run uninstall." >&2
               fail_step "[3/8] scheduled jobs: crontab changed during uninstall"
             else
               echo "  WARN: failed to rewrite crontab — HIMMEL-Resume-* and recorded lines may remain." >&2
