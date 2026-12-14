@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { acquireIngestLock, openTelemetryWriter, schemaVersion, supportsSchema } from './db.mjs';
+import { acquireIngestLock, openTelemetryWriter, supportsSchema } from './db.mjs';
 import {
   HEAD, MISSING, HOOK_TOOL, T3_ANCHOR_SQL, T3_CANARY_MS, T3_STATE_VERSION, T3_VERIFY_MS,
   boundT3State, hasPendingRestore, matchesT3Watermark, openTelemetryReader, readT3Work, sourceSnapshot, sha, t3IngestInProgress, t3SourcePath, telemetryPath
@@ -36,6 +36,7 @@ function stmt(db, sql) {
 const rows = (db, sql, ...args) => stmt(db, sql).all(...args);
 const get = (db, sql, ...args) => stmt(db, sql).get(...args);
 const run = (db, sql, ...args) => stmt(db, sql).run(...args);
+const userVersion = db => get(db, 'PRAGMA user_version').user_version;
 const text = value => typeof value === 'string' && value ? value : null;
 const byId = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
@@ -346,7 +347,7 @@ CREATE INDEX open_thread_idx ON t3_open_turn_items(thread_id);`);
 /** Read the persisted cursor and test the current source identity without a writer or a lock. */
 export function checkT3Gate(tele, source, paths, now, opened) {
   const persisted = () => {
-    if (!supportsSchema(schemaVersion(tele), 3) || hasPendingRestore(paths.store)) return null;
+    if (!supportsSchema(userVersion(tele), 3) || hasPendingRestore(paths.store)) return null;
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const state = boundT3State(tele, cursor, get);
     if (!state || now >= state.canary_due_at || now >= state.next_verify_due_at || state.pending_reconcile ||
@@ -360,7 +361,7 @@ export function checkT3Gate(tele, source, paths, now, opened) {
   const { cursor, state } = saved;
   const before = sourceStamp(paths.source);
   if (!sameFile(state, before) || (opened && !sameFile(opened, before))) return null;
-  const matches = transaction(source, 'BEGIN', () => schemaVersion(source) === state.user_version &&
+  const matches = transaction(source, 'BEGIN', () => userVersion(source) === state.user_version &&
     matchesT3Watermark(source, state, cursor, get));
   return matches && sameFile(state, sourceStamp(paths.source)) ? { skipped: true, last_sequence: cursor.last_sequence } : null;
 }

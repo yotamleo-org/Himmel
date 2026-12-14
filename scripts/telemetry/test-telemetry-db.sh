@@ -13,12 +13,14 @@ export HOME="$root/home" HIMMEL_TMP_ROOT="$root" HIMMEL_TELEMETRY_DB_DIR="$root/
 export TMPDIR="$root/tmp" SQLITE_TMPDIR="$root/tmp" HIMMEL_USAGE_STORE="$root/usage" HIMMEL_EVAL_RUNS_LEDGER="$root/eval.jsonl"
 export CR_LEDGER="$root/cr.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$root/hooks.jsonl" HIMMEL_LEDGER_REGISTRY="$root/registry.json"
 unset T3CODE_HOME
+rc=0
+node --test tests/ingest-t3.test.mjs || rc=1
 node --test \
   tests/backup.test.mjs \
   tests/ingest-jsonl.test.mjs \
   tests/ingest-jsonl-resume.test.mjs \
-  tests/ingest-t3.test.mjs \
   tests/read-ui.test.mjs \
   tests/schedule.test.mjs \
   tests/schema-catalog.test.mjs \
-  tests/telemetry.test.mjs
+  tests/telemetry.test.mjs || rc=1
+exit "$rc"
