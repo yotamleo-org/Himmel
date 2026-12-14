@@ -232,6 +232,36 @@ describe("cgroup warden", () => {
     expect([row.class, row.threadId, row.ticket]).toEqual(["unknown", undefined, undefined]);
   });
 
+  test("an ACP scope holding the chief is protected in observe mode, a shared non-chief one is left alone", async () => {
+    const b = box({ observe: true, homes: { aa: ["t3code-acp-1.scope"] } });
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-registry", pids: [2001] }] }) });
+    expect(propsOf(b, "t3code-acp-1.scope")).toEqual({ MemoryLow: `${3 * G}` });
+    const s = box({ homes: { aa: ["t3code-acp-1.scope"] } });
+    await tick({ ...s.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-shared-a", pids: [2001], sharedPids: [2001] }, { threadId: "fx-shared-b", pids: [2001], sharedPids: [2001] }] }) });
+    expect(propsOf(s, "t3code-acp-1.scope")).toEqual({});
+  });
+
+  test("a Codex scope of one builder is capped, and uncapped once it serves another thread", async () => {
+    const b = box({ homes: { aa: ["t3code-codex-sh.scope"] } });
+    const run = (t3Threads: unknown[]) => tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads }) });
+    const one = { threadId: "fx-builder", pids: [1801, 1802] };
+    await run([one]);
+    expect(propsOf(b, "t3code-codex-sh.scope")).toEqual(WORKER);
+    await run([{ ...one, sharedPids: [1801, 1802] }]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+    await run([one]);
+    writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
+    b.calls.length = 0;
+    await run([{ threadId: "fx-operator", pids: [1801, 1802] }]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+  });
+
+  test("a Codex app-server shared by two listed threads under the same pid stays uncapped", async () => {
+    const b = box({ homes: { aa: ["t3code-codex-sh.scope"] } });
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-builder", pids: [1801] }, { threadId: "fx-judge", pids: [1801] }] }) });
+    expect(propsOf(b, "t3code-codex-sh.scope")).toEqual({});
+  });
+
   test("with no armed unit file the warden does nothing", async () => {
     const dir = mkdtempSync(join(tmpdir(), "warden-"));
     expect(await main({ env: { HOME: dir }, once: true })).toBe(0);
