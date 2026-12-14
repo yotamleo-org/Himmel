@@ -10,6 +10,7 @@ if python3 -B - "$w" <<'PY'
 import importlib.util
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 work = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("fetch_health", Path("scripts/luna/fetch-health.py").resolve())
@@ -34,7 +35,7 @@ def run(extra):
     print(f"  configured: {', '.join(sorted(extra)) or 'nothing'}")
     print(f"  probed: {', '.join(sorted(results))}")
     for url in urls:
-        print(f"  request: {url}")
+        print(f"  request to: {urlparse(url).hostname}")
     return set(results), urls
 
 
