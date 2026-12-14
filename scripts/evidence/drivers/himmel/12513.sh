@@ -6,6 +6,8 @@ set -u
 
 bad=0
 export T3_THREAD_TOOLS_OK=0
+unset HIMMEL_GUARD_REFUSALS_LOG
+export HOME=/nonexistent
 cd scripts/hooks || exit 1
 
 probe() {
