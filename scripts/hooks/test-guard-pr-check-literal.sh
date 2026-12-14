@@ -2939,6 +2939,41 @@ grep bash scripts/cr/*.sh; echo ${(e)v}
 python3 -c "import os; os.system('bash scripts/cr/impacted-suites.sh')"
 wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs bash
 DENY10113
+while IFS= read -r v; do
+    run "12779 literal reader [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+done <<'ALLOW12779'
+W=scripts/cr; grep x "$W/impacted-suites.sh"; rtk proxy cat ${W}/impacted-suites.sh
+grep -F '*(e:code:)' scripts/cr/*.sh; echo '$=W ${~W} $A[(e)1]'
+rtk proxy grep -F '=bash' scripts/cr/impacted-suites.sh
+rtk proxy grep x scripts/cr/*.sh; echo status=$?
+rtk grep proxy scripts/cr/*.sh
+grep x scripts/cr/*.sh; echo \$=W
+ALLOW12779
+while IFS= read -r v; do
+    run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+done <<'DENY12779'
+grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)
+grep x scripts/cr/*.sh; ls scripts/cr/*.sh(e:'bash $REPLY':)
+rtk proxy ./scripts/cr/impacted-suites.sh
+rtk proxy =bash scripts/cr/impacted-suites.sh
+rtk proxy rtk proxy ./scripts/handover/merge-on-green.sh
+W=scripts/cr; grep x $W/impacted-suites.sh; bash $W/impacted-suites.sh
+W=scripts/cr; bash "$W/impacted-suites.sh"
+grep x scripts/cr/*.sh; W=scripts/cr; bash ${W}/impacted-suites.sh
+W=scripts/handover; grep x "$W/merge-on-green.sh"; "$W/merge-on-green.sh"
+grep x scripts/cr/*.sh; echo $=W
+grep x scripts/cr/*.sh; echo ${~W}
+grep x scripts/cr/*.sh; echo $A[(e)1]
+grep x scripts/cr/*.sh; cat $~W
+grep x scripts/cr/*.sh; printf '%s' "${=W}"
+rtk 2>/dev/null proxy ./scripts/cr/impacted-suites.sh
+grep x scripts/cr/*.sh; echo ${W:-x} $=W
+grep x scripts/cr/*.sh; echo ${(e)W}
+W=scripts/cr; grep x $W/*.sh; echo $=W
+DENY12779
+run "12779 continued parameter flag -> deny" 2 \
+    "$(payload 'grep x scripts/cr/*.sh; echo $\
+=W' "$WT")" "$HR"
 for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
     g -C "$WT" checkout -q -- "$t13"
 done

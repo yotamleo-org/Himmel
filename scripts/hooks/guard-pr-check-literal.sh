@@ -268,6 +268,11 @@ _c_join_continuations() { local LC_ALL=C; REPLY=${1//$'\\\n'/}; }
 _c_join_continuations "$cmd"
 _c_unquote "$REPLY"
 flat=$REPLY
+gate_dir=0
+case "$flat" in
+    *=*/[cC][rR][[:space:]\;\&\|]*|*=*/[hH]andover[[:space:]\;\&\|]*) gate_dir=1 ;;
+esac
+ZSH_PARAM_RE='(\{?[=~]|\{\(|\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[\()'
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_tokenize() {
@@ -275,7 +280,7 @@ st_tokenize() {
     local s="$1" n i c c2 c3 ctx='' top w='' win=0 wq=0 wx=0 wg=0 wqpos=-1
     local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0
     local -a hd_d hd_q hd_t
-    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0
+    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0 ST_ZSH=0
     ST_W=() ST_Q=() ST_X=() ST_G=() ST_A=() ST_S=() ST_RO=() ST_SEP=()
     n=${#s}
     [ "$n" -le 8192 ] || return 1
@@ -284,6 +289,9 @@ st_tokenize() {
         c=${s:i:1}
         top=''
         [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
+        if [[ $c = '$' && ${s:i+1} =~ ^$ZSH_PARAM_RE ]]; then
+            ST_ZSH=1
+        fi
         if [ "$top" = D ]; then
             case "$c" in
                 '"') ctx=${ctx%?}; i=$((i + 1)) ;;
@@ -401,7 +409,9 @@ st_tokenize() {
                     *) _st_seg '|'; i=$((i + 1)) ;;
                 esac
                 ;;
-            '(') _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
+            '(')
+                if [ "$wg" = 1 ] || { [ "$win" = 1 ] && [ "${s:i+1:1}" = e ]; }; then ST_ZSH=1; fi
+                _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
             ')')
                 case "$top" in
                     P|S) _st_seg ')'; ctx=${ctx%?}; _st_resume; i=$((i + 1)) ;;
@@ -702,6 +712,16 @@ _st_sed_script() {
 
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
+if [ "$PR_TOKENIZED" = 0 ] || [[ $cmd == *$'\\\n'* ]]; then
+    if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]]\(e ]]; then ST_ZSH=1; fi
+fi
+if [ "$ST_ZSH" = 1 ]; then
+    case "$gate_dir:$flat" in
+        1:*|*[cC][rR]/*|*[hH]andover/*|*pr-check*)
+            shown=${cmd:0:200}
+            deny "a Zsh glob qualifier or parameter expansion beside a gate path cannot be proven inert. Use a plain glob or a literal reader argument." ;;
+    esac
+fi
 if [ "$ST_ANSIC" = 1 ] && { [ "${BASH_VERSINFO[0]}" -lt 4 ] \
     || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; }; then
     shown="$cmd"
@@ -1404,12 +1424,15 @@ interp_data_only() {
 }
 readers_only && exit 0
 interp_data_only && exit 0
+rtk_proxy=0
 if [ "$PR_TOKFAIL" = 0 ]; then
-    k=0 sg=-1 cw=-1
+    k=0 sg=-1 cw=-1 prev_word=''
     [ "$ST_SUBST" = 1 ] && ! st_procsub_only && PR_GIT_UNSAFE=1
     while [ "$k" -lt "$ST_N" ]; do
-        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; fi
+        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; prev_word=''; fi
         if [ -z "${ST_RO[k]}" ]; then
+            if [ "${prev_word##*/}" = rtk ] && [ "${ST_W[k]}" = proxy ]; then rtk_proxy=1; fi
+            prev_word=${ST_W[k]}
             if [ "$cw" -lt 0 ]; then
                 [ "${ST_X[k]}${ST_G[k]}" = 00 ] || [ "${ST_W[k]}" = '{' ] || PR_GIT_UNSAFE=1
                 cw=$k
@@ -1418,9 +1441,11 @@ if [ "$PR_TOKFAIL" = 0 ]; then
         fi
         k=$((k + 1))
     done
+else
+    case "$flat" in *rtk*proxy*) rtk_proxy=1 ;; esac
 fi
-case "$flat" in
-    *[cC][rR]/*|*[hH]andover/*) ;;
+case "$gate_dir:$flat" in
+    1:*|*[cC][rR]/*|*[hH]andover/*) ;;
     *[][*?]*|*'{'*) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || ! heredoc_data_only || exit 0 ;;
     *) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || exit 0 ;;
 esac
@@ -1748,6 +1773,10 @@ mention_only_wide() {
             k=$((k + 1))
             continue
         fi
+        if [ "$kind" = free ] && [ "${ST_W[cw]}" = echo ] && [[ $w =~ ^[a-zA-Z_][a-zA-Z0-9_]*=\$\?$ ]]; then
+            k=$((k + 1))
+            continue
+        fi
         if [ "${ST_A[k]}" = 1 ]; then
             [ "$cw" -lt 0 ] || [ "$kind" = assign ] || return 1
             [ "${ST_X[k]}${ST_G[k]}" = 00 ] && [[ $w =~ $MW_BIND_RE ]] || return 1
@@ -1857,6 +1886,7 @@ runs=0
 chdir=0
 wrapped=0
 bare_runs=0
+if [ "$rtk_proxy" = 1 ]; then runs=1; wrapped=1; bare_runs=1; fi
 rgword=0
 rgrun=0
 while IFS= read -r line; do
