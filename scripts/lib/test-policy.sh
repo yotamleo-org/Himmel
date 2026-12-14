@@ -2,7 +2,7 @@
 # Promise: only operator policy can relax workflow guards, and no policy can relax a hard guard.
 set -uo pipefail
 lib=$(cd "$(dirname "$0")" && pwd) || exit 1
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/policy.XXXXXX") || exit 1
+tmp=$(mktemp -d -t policy.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_DIR="$tmp/other"
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
