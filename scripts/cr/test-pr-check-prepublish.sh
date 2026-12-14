@@ -120,11 +120,11 @@ cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
     --check)
         echo "$*" >> "$LOG"
-        if git diff --name-only "$2" | grep -q '^scripts/sample/code$'; then
+        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
             grep -Fxq 'SUITE scripts/sample/test-mapped.sh = PASS' "$4" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) if git diff --name-only "$1" | grep -q '^scripts/sample/code$'; then echo scripts/sample/test-mapped.sh; fi ;;
+    *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi ;;
 esac
 LIST
 echo 'echo "evidence: ${DECIDE:-not required (test)}"' > "$HIMMEL_REPO/scripts/evidence/required.sh"

@@ -52,7 +52,7 @@ printf '{"kind":"comments","branch":"topic","head":"%s","status":"ok","count":0}
 printf '{"kind":"blast","branch":"topic","head":"%s","status":"ran"}\n' "$tip" >> .git/cr-critic-scores.jsonl
 push_gate() {
     if [ ! -f "$tool" ]; then
-        bash scripts/cr/impacted-suites.sh --fast-local "origin/main..$tip" || exit 2
+        bash scripts/cr/impacted-suites.sh --fast-local "origin/main..$tip" > "$w/fast-local" 2>&1 || exit 2
     fi
     rc=0
     bash scripts/hooks/check-cr-before-push.sh origin "$w/origin" \
