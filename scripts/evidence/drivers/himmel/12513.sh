@@ -5,11 +5,13 @@
 set -u
 
 bad=0
+export T3_THREAD_TOOLS_OK=0
+cd scripts/hooks || exit 1
 
 probe() {
     local name="$1" want="$2" rc out
     out=$(printf '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":"%s","arguments":{}}}' "$name" |
-        T3_THREAD_TOOLS_OK=0 HIMMEL_GUARD_REFUSALS_LOG=/dev/null bash scripts/hooks/guard-t3-thread-tools.sh 2>&1 >/dev/null)
+        bash ./guard-t3-thread-tools.sh 2>&1 >/dev/null)
     rc=$?
     echo "wrapped $name: rc=$rc want=$want"
     if [ "$rc" -ne "$want" ]; then bad=$((bad + 1)); return; fi
