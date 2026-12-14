@@ -38,7 +38,7 @@ triviality_patterns() {
   [ -r "$root/lib/git-clean.sh" ] && . "$root/lib/git-clean.sh" || return 1
   git_env_scrub
   base=$(cr_default_base_ref) || return 1
-  entry=$(git ls-tree "$base" -- "$list") || return 1
+  entry=$(git ls-tree --full-tree "$base" -- "$list") || return 1
   if [ -n "$entry" ]; then
     git show "$base:$list" | grep -Ev '^[[:space:]]*(#|$)'
   else

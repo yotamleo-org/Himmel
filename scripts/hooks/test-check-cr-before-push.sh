@@ -445,9 +445,10 @@ git -C "$MREPO" checkout -q -b feat/on-master
 echo "function f() {}" > "$MREPO/code.sh"
 git -C "$MREPO" -c user.email=t@test.com -c user.name=test add code.sh
 git -C "$MREPO" -c user.email=t@test.com -c user.name=test commit -q -m "code"
-out=$(run_hook_m)
+rc=0
+out=$(HIMMEL_REPO="$(cd "$SCRIPT_DIR/../.." && pwd)" run_hook_m) || rc=$?
 mfeat=$(mmarker_path feat/on-master)
-if [ -f "$mfeat" ]; then
+if [ "$rc" -eq 0 ] && [ -f "$mfeat" ]; then
     lane_m=$(awk -F' [|] ' '{print $3; exit}' "$mfeat" 2>/dev/null || true)
     if [ "$lane_m" = "full" ]; then
         pass "master-default feat+code -> full marker (resolved master as diff base)"

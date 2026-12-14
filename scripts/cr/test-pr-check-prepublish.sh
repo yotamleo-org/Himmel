@@ -68,6 +68,13 @@ run() {
 check() { local rc=$1; shift; run "$rc" check --title-file "$title" --body-file "$body" "$@"; }
 has() { [[ "$out" == *"$1"* ]] || fail "missing $1 in $out"; }
 
+git init -q -b master "$tmp/no-origin"
+(
+    cd "$tmp/no-origin" || exit 1
+    HIMMEL_REPO="$root" tool="$root/scripts/cr/pr-check-prepublish.sh" run 3 active
+    has inactive
+    run 2 verify --branch master --tip HEAD
+)
 touch dirty
 check 2
 rm dirty

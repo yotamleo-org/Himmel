@@ -132,6 +132,7 @@ check "$(classify_triviality "$test_diff"$'\ndeleted file mode 100755')" $'nontr
 check "$(classify_triviality "$test_diff"$'\n'"$(printf '+%s\n' {1..41})")" $'nontrivial\tsubstantive'
 trust='diff --git a/scripts/evidence/record.sh b/scripts/evidence/record.sh'
 : > scripts/ci/ci-trust-paths.txt
+check "$(cd scripts/ci && classify_triviality "$trust"$'\n+x')" $'nontrivial\ttrust-path'
 check "$(CR_TRIVIALITY_OVERRIDE=trivial classify_triviality "$trust"$'\n+x')" $'nontrivial\ttrust-path'
 check "$(classify_triviality 'diff --git a/scripts/hooks/x.sh b/docs/x.md')" $'nontrivial\tsafety-path'
 check "$(classify_triviality 'diff --git a/scripts/evidence/x.sh b/docs/x.md')" $'nontrivial\ttrust-path'

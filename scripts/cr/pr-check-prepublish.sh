@@ -11,7 +11,14 @@ anchor=$HIMMEL_REPO/scripts
 . "$anchor/lib/git-clean.sh" || exit 2
 git_env_scrub
 export GIT_NO_REPLACE_OBJECTS=1
-base=$(cr_default_base_ref) || die "cannot resolve origin default branch"
+if ! base=$(cr_default_base_ref); then
+    if [ "$#" = 1 ] && [ "$1" = active ]; then
+        rc=0
+        git show-ref refs/remotes/origin/HEAD refs/remotes/origin/main >/dev/null || rc=$?
+        if [ "$rc" = 1 ]; then echo inactive; exit 3; fi
+    fi
+    die "cannot resolve origin default branch"
+fi
 db=${base#refs/remotes/origin/}
 if [ "${1:-}" = active ]; then
     [ "$#" = 1 ] || die "active takes no arguments"
