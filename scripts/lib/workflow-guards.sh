@@ -5,9 +5,13 @@
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "workflow-guards.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-if [ -r "${BASH_SOURCE[0]%/*}/policy.sh" ]; then
+_wg_opt_in=(antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling)
+_wg_dir=${BASH_SOURCE[0]%/*}
+_wg_ready=0
+if [ -r "$_wg_dir/policy.sh" ] && [ -r "$_wg_dir/policy.mjs" ] \
+    && [ -r "$_wg_dir/../guardrails/guards.json" ] && command -v node >/dev/null 2>&1; then
     # shellcheck source=scripts/lib/policy.sh
-    . "${BASH_SOURCE[0]%/*}/policy.sh"
+    if . "$_wg_dir/policy.sh"; then _wg_ready=1; fi
 fi
 
 _wg_config_lookup() {
@@ -31,11 +35,20 @@ _wg_config_lookup() {
 }
 
 workflow_guard_enabled() {
-    local key="${1:-}" val=""
+    local key="${1:-}" val="" opt_in
     [ -n "$key" ] || return 0
-    command -v policy_workflow_guard_enabled >/dev/null 2>&1 || return 0
     val="$(_wg_config_lookup "$key")" || val=""
-    policy_workflow_guard_enabled "$key" "$val"
+    if [ "$_wg_ready" = 1 ] && command -v policy_workflow_guard_enabled >/dev/null 2>&1; then
+        policy_workflow_guard_enabled "$key" "$val"
+        return $?
+    fi
+    for opt_in in "${_wg_opt_in[@]}"; do
+        if [ "$key" = "$opt_in" ]; then
+            [ "$val" = 1 ]
+            return $?
+        fi
+    done
+    return 0
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
@@ -45,7 +58,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
             workflow_guard_enabled "$2"
             ;;
         status)
-            for _k in antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling; do
+            for _k in "${_wg_opt_in[@]}"; do
                 if workflow_guard_enabled "$_k"; then
                     printf '%s\ton\n' "$_k"
                 else
