@@ -20,9 +20,8 @@ on:
   # a required check and, because a check name's latest run wins, replaces an earlier
   # failure under that name. So a job that can still be skipped on any event (plan and
   # plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
-  # jira-cli-smoke when ci-quick passed their group, every fail-fast twin when its job
-  # did not fail) carries `name: <expression>` that resolves to its literal name only
-  # when the job runs and to `<name> (deferred)` otherwise; a skipped job reports the
+  # jira-cli-smoke when ci-quick passed their group) carries `name: <expression>` that
+  # resolves to its literal name only when the job runs and to `<name> (deferred)` otherwise; a skipped job reports the
   # raw expression, never a real name, and a skipped matrix job reports its unexpanded
   # id, which no result ever uses. A required context then stays missing, never
   # skipped-green, and a failure stays the latest result. A job that cannot be
@@ -173,344 +172,6 @@ jobs:
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
-
-  # Matrix fail-fast only stops sibling shards of one
-  # matrix; the other jobs keep their runners after the run is already red. Each
-  # job has a fail-fast-<job> twin that needs only that job, starts only when it
-  # failed on a pull_request, and cancels the whole run. A green run starts no
-  # twin, so nothing holds a runner while the shards work (the earlier watcher
-  # held one for up to 90 min). A twin checks out no PR code and uses no action; its
-  # one step comes from the PR's own ci.yml, which is safe because a same-repo
-  # author already has write access and a fork's token is read-only. It is the
-  # only kind of job that holds actions: write. A cancel the token
-  # refuses (a fork PR's is read-only) is swallowed: the run stays uncancelled,
-  # never reddened by the twin. Schedule and dispatch runs have no twins, so a
-  # red there stays attributable. A cancelled run still reads red: the failed
-  # job keeps its `failure` conclusion and the required `shell-unit` check never
-  # reports success. The aggregator (shell-unit) and the schedule-only
-  # guard-corpus-full have none.
-  fail-fast-plan:
-    name: ${{ needs.plan.result == 'failure' && 'fail-fast-plan' || 'fail-fast-plan (deferred)' }}
-    needs: plan
-    if: failure() && needs.plan.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-secret-scan:
-    name: ${{ needs.secret-scan.result == 'failure' && 'fail-fast-secret-scan' || 'fail-fast-secret-scan (deferred)' }}
-    needs: secret-scan
-    if: failure() && needs.secret-scan.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-bwk-awk-mktemp-gate:
-    name: ${{ needs.bwk-awk-mktemp-gate.result == 'failure' && 'fail-fast-bwk-awk-mktemp-gate' || 'fail-fast-bwk-awk-mktemp-gate (deferred)' }}
-    needs: bwk-awk-mktemp-gate
-    if: failure() && needs.bwk-awk-mktemp-gate.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-unchecked-mktemp-range:
-    name: ${{ needs.unchecked-mktemp-range.result == 'failure' && 'fail-fast-unchecked-mktemp-range' || 'fail-fast-unchecked-mktemp-range (deferred)' }}
-    needs: unchecked-mktemp-range
-    if: failure() && needs.unchecked-mktemp-range.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-leak-classes:
-    name: ${{ needs.leak-classes.result == 'failure' && 'fail-fast-leak-classes' || 'fail-fast-leak-classes (deferred)' }}
-    needs: leak-classes
-    if: failure() && needs.leak-classes.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-git-env-scrub:
-    name: ${{ needs.git-env-scrub.result == 'failure' && 'fail-fast-git-env-scrub' || 'fail-fast-git-env-scrub (deferred)' }}
-    needs: git-env-scrub
-    if: failure() && needs.git-env-scrub.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-commit-lint:
-    name: ${{ needs.commit-lint.result == 'failure' && 'fail-fast-commit-lint' || 'fail-fast-commit-lint (deferred)' }}
-    needs: commit-lint
-    if: failure() && needs.commit-lint.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-plugin-version-bump:
-    name: ${{ needs.plugin-version-bump.result == 'failure' && 'fail-fast-plugin-version-bump' || 'fail-fast-plugin-version-bump (deferred)' }}
-    needs: plugin-version-bump
-    if: failure() && needs.plugin-version-bump.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-lint:
-    name: ${{ needs.lint.result == 'failure' && 'fail-fast-lint' || 'fail-fast-lint (deferred)' }}
-    needs: lint
-    if: failure() && needs.lint.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-node-suites:
-    name: ${{ needs.node-suites.result == 'failure' && 'fail-fast-node-suites' || 'fail-fast-node-suites (deferred)' }}
-    needs: node-suites
-    if: failure() && needs.node-suites.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-jira-cli-smoke:
-    name: ${{ needs.jira-cli-smoke.result == 'failure' && 'fail-fast-jira-cli-smoke' || 'fail-fast-jira-cli-smoke (deferred)' }}
-    needs: jira-cli-smoke
-    if: failure() && needs.jira-cli-smoke.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-claude-startup:
-    name: ${{ needs.claude-startup.result == 'failure' && 'fail-fast-claude-startup' || 'fail-fast-claude-startup (deferred)' }}
-    needs: claude-startup
-    if: failure() && needs.claude-startup.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-lanes-and-trust-suites:
-    name: ${{ needs.lanes-and-trust-suites.result == 'failure' && 'fail-fast-lanes-and-trust-suites' || 'fail-fast-lanes-and-trust-suites (deferred)' }}
-    needs: lanes-and-trust-suites
-    if: failure() && needs.lanes-and-trust-suites.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-guardrail-matrices:
-    name: ${{ needs.guardrail-matrices.result == 'failure' && 'fail-fast-guardrail-matrices' || 'fail-fast-guardrail-matrices (deferred)' }}
-    needs: guardrail-matrices
-    if: failure() && needs.guardrail-matrices.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-bun-suites:
-    name: ${{ needs.bun-suites.result == 'failure' && 'fail-fast-bun-suites' || 'fail-fast-bun-suites (deferred)' }}
-    needs: bun-suites
-    if: failure() && needs.bun-suites.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-doc-invariants:
-    name: ${{ needs.doc-invariants.result == 'failure' && 'fail-fast-doc-invariants' || 'fail-fast-doc-invariants (deferred)' }}
-    needs: doc-invariants
-    if: failure() && needs.doc-invariants.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-security-scan:
-    name: ${{ needs.security-scan.result == 'failure' && 'fail-fast-security-scan' || 'fail-fast-security-scan (deferred)' }}
-    needs: security-scan
-    if: failure() && needs.security-scan.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-shell-unit-shard:
-    name: ${{ needs.shell-unit-shard.result == 'failure' && 'fail-fast-shell-unit-shard' || 'fail-fast-shell-unit-shard (deferred)' }}
-    needs: shell-unit-shard
-    if: failure() && needs.shell-unit-shard.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
-
-  fail-fast-ci-quick:
-    name: ${{ needs.ci-quick.result == 'failure' && 'fail-fast-ci-quick' || 'fail-fast-ci-quick (deferred)' }}
-    needs: ci-quick
-    if: failure() && needs.ci-quick.result == 'failure' && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN_ID" || true
 
   # The short checks run as step groups of this ONE job, so they
   # take one runner and one setup instead of eight (19 of 42 PR jobs finished
@@ -1575,6 +1236,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10 # p95 51s (matrix); floor 10
     strategy:
+      fail-fast: false
       matrix:
         pkg: [jira, bitbucket, himmel-run, ci-orchestrator]
         # The two plugin packages live under plugins/, not scripts/.
@@ -1859,8 +1521,7 @@ jobs:
       group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}
       cancel-in-progress: false
     strategy:
-      # A PR stops at its first red matrix entry.
-      fail-fast: ${{ github.event_name == 'pull_request' }}
+      fail-fast: false
       matrix:
         # Manifest consumers match the first matrix axis to the artifact suffix.
         pkg: [telegram, config-ui]
@@ -2156,7 +1817,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
     strategy:
-      fail-fast: ${{ github.event_name == 'pull_request' }}
+      fail-fast: false
       matrix:
         os: [ubuntu-latest]
         # shard: [1..N] fans run-shell-tests.sh across N runners.
@@ -2487,7 +2148,9 @@ jobs:
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
-          SUITE_STOP_ON_FAIL: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          # Keep-floor delegates only suites covered by this matrix and its manifest verifier.
+          KEEP_FLOOR_GROUP2: names
+          KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt
           # The shards (60 min) always run the fast guard-corpus
           # subset; the full replay runs in the schedule-only guard-corpus-full job.
           GUARD_CORPUS_TIER: fast

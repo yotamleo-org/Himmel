@@ -24,7 +24,7 @@ SHEOF
 cat > "$sb26/test-b-after.sh" <<'SHEOF'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/after.sentinel"
-exit 0
+exit 1
 SHEOF
 chmod +x "$sb26/test-a-fail.sh" "$sb26/test-b-after.sh"
 
@@ -39,8 +39,10 @@ rm -f "$sb26/after.sentinel"
 
 out26=$(env -u SUITE_STOP_ON_FAIL bash "$RUNNER" "$sb26" 2>&1)
 rc26=$?
-if [ "$rc26" -eq 1 ] && [ -e "$sb26/after.sentinel" ]; then
-  pass "26b: SUITE_STOP_ON_FAIL unset -> every suite still runs after a failure"
+if [ "$rc26" -eq 1 ] && [ -e "$sb26/after.sentinel" ] &&
+  grepq "$out26" '^\[FAIL\] .*test-a-fail.sh ' && grepq "$out26" '^\[FAIL\] .*test-b-after.sh ' &&
+  grepq "$out26" '^ FAIL: 2$'; then
+  pass "26b: SUITE_STOP_ON_FAIL unset -> both seeded failures are reported in one run"
 else
   fail "26b: expected exit 1 with after.sentinel present; rc=$rc26 output: $out26"
 fi
@@ -48,34 +50,21 @@ rm -rf "$sb26"
 fi
 
 ci_yml26="$RST_FIXTURE_DIR/../../.github/workflows/ci.yml"
-stop_line26="          SUITE_STOP_ON_FAIL: \${{ github.event_name == 'pull_request' && '1' || '' }}"
 shard_step26() {
   awk '/^      - run: bash scripts\/ci\/home-canary\.sh --shard / {in_step=1; next} in_step && /^      - / {exit} in_step' "$1"
 }
-stop_on_fail_set26() { shard_step26 "$1" | grep -qxF "$stop_line26"; }
-if stop_on_fail_set26 "$ci_yml26"; then
-  pass "26c: ci.yml passes SUITE_STOP_ON_FAIL on pull_request only"
+step26=$(shard_step26 "$ci_yml26")
+# shellcheck disable=SC2016
+if grep -qxF '          KEEP_FLOOR_GROUP2: names' <<< "$step26" &&
+  grep -qxF '          KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt' <<< "$step26"; then
+  pass "26c: keep-floor sees this shard's selection"
 else
-  fail "26c: ci.yml does not set SUITE_STOP_ON_FAIL to '1' on pull_request only"
+  fail "26c: keep-floor lacks the shard manifest"
 fi
-
-sb26c=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26c.XXXXXX") || { fail "26c: mktemp failed"; sb26c=""; }
-if [ -n "$sb26c" ]; then
-awk -v l="$stop_line26" '$0 == l {next} {print} /- name: Upload shard manifest/ {print "        env:"; print l}' "$ci_yml26" > "$sb26c/moved.yml"
-awk '{print} /^          FAIL_LOG_DIR: failed-suite-logs$/ {print "          UNRELATED_26C: x"}' "$ci_yml26" > "$sb26c/unrelated.yml"
-if ! grep -qxF "$stop_line26" "$sb26c/moved.yml"; then
-  fail "26c-moved: the fixture mutation did not move the line (it is gone from moved.yml)"
-elif stop_on_fail_set26 "$sb26c/moved.yml"; then
-  fail "26c-moved: SUITE_STOP_ON_FAIL moved out of the shard run step still passes 26c"
+if grep -Eq '^[[:space:]]+SUITE_STOP_ON_FAIL:' "$ci_yml26"; then
+  fail "26c: CI must leave SUITE_STOP_ON_FAIL unset"
 else
-  pass "26c-moved: SUITE_STOP_ON_FAIL moved to another step fails 26c"
-fi
-if shard_step26 "$sb26c/unrelated.yml" | grep -qxF "          UNRELATED_26C: x" && stop_on_fail_set26 "$sb26c/unrelated.yml"; then
-  pass "26c-unrelated: an unrelated env change in the shard step still passes 26c"
-else
-  fail "26c-unrelated: an unrelated env change broke 26c or did not apply"
-fi
-rm -rf "$sb26c"
+  pass "26c: stopping on the first failure is local opt-in only"
 fi
 
 # shellcheck disable=SC2016

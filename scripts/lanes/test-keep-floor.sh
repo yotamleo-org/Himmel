@@ -434,6 +434,19 @@ KF_G2_SUITES=(
   scripts/ci/test-ship-gate-Judge-and-settle.sh
 )
 
+kf_matrix_covers_group2() {
+  local matrix_manifest="$1" suite mode plan
+  IFS= read -r mode < "$matrix_manifest" || return 1
+  case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
+  plan=$(cd "$KF_REPO" && bash scripts/ci/run-shell-tests.sh --list .) || return 1
+  for suite in "${KF_G2_SUITES[@]}"; do
+    grep -Fxq "[RUN ] $suite" <<< "$plan" || return 1
+    if [ "$mode" = 'mode impacted' ]; then
+      grep -Fxq "suite $suite" "$matrix_manifest" || return 1
+    fi
+  done
+}
+
 kf_group2() {
   local suite jobs to idx=0 running=0 head_pid head_idx i logdir missing=0
   local -a qpid qidx
@@ -450,7 +463,8 @@ kf_group2() {
     kf_bad "group 2 the ci.yml lanes-and-trust-suites job is missing"
   fi
   [ "$missing" -eq 0 ] || return 0
-  if [ "${KEEP_FLOOR_GROUP2:-run}" = names ]; then
+  if [ "${KEEP_FLOOR_GROUP2:-run}" = names ] &&
+    { [ -z "${KEEP_FLOOR_MANIFEST:-}" ] || kf_matrix_covers_group2 "$KEEP_FLOOR_MANIFEST"; }; then
     kf_ok "group 2 all ${#KF_G2_SUITES[@]} named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
     return 0
   fi

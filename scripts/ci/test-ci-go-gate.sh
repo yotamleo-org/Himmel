@@ -2,7 +2,7 @@
 # scripts/ci/test-ci-go-gate.sh -- a pull request's CI starts every job at once
 # (.github/workflows/ci.yml): opened, synchronize and reopened run every heavy and cheap
 # job in one run whatever vars.CI_GO_GATE holds, a label event starts no run, and a first
-# failure cancels the rest of the run. Pure text + an evaluator for the job `if:`,
+# failure leaves the other jobs running. Pure text + an evaluator for the job `if:`,
 # `name:` and concurrency expressions over sample events, no network.
 #
 #   G1  the pull_request types are opened, synchronize and reopened: neither
@@ -30,9 +30,7 @@
 #       never skips a required job: the job runs and its steps skip, so the
 #       required context is written (a skipped job reports its raw name
 #       expression, which satisfies nothing)
-#   G16 fail-fast: every job that can fail a pull_request run has a fail-fast-<job>
-#       twin that needs only it, starts only when it failed on a pull_request and
-#       cancels the whole run; the shard matrix stops its own siblings
+#   G16 a failed job cannot cancel sibling workers or independent checks
 #   G17 no `if:`, `name:` or concurrency expression reads vars.CI_GO_GATE,
 #       vars.CI_GO_LABEL or a label event
 #
@@ -64,8 +62,6 @@ HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "bun-suites"
          "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 EXEMPT = {"guard-corpus-full"}
 PR_ONLY = {"plan", "plugin-version-bump"}  # their base condition already names pull_request
-AGGREGATOR = {"shell-unit", "bun-suites-result", "ci-gate"}  # the workers' twins cover these
-
 fails = 0
 def ok(m): print("ok - " + m)
 def bad(m):
@@ -110,9 +106,6 @@ for ln in lines:
             if kv:
                 jobs[cur]["mvals"].setdefault(kv.group(1), set()).update(
                     v.strip() for v in kv.group(2).strip("[] ").split(","))
-TWINS = {j for j in jobs if j.startswith("fail-fast-")}
-EXEMPT |= TWINS
-
 class N:
     def __init__(self, d): self.d = d
     def __getattr__(self, k):
@@ -230,10 +223,6 @@ for base in sample:
             got = name_of(j, ctx)
             if got != want:
                 bad2.append("%s resolves to %r, want %r" % (j, got, want))
-for j in sorted(TWINS):
-    n = jobs[j]["name"] or ""
-    if "${{" not in n or (j + " (deferred)") not in n:
-        bad2.append("%s has no name expression that defers when the twin is skipped" % j)
 if bad2:
     bad("G2 " + "; ".join(sorted(set(bad2))))
 else:
@@ -363,28 +352,14 @@ if bad12:
 else:
     ok("G12 no job skipped on a pull_request event reports a name the PR 3792 cheap or go run wrote")
 
-bad16 = []
-for j in sorted(set(jobs) - EXEMPT - AGGREGATOR):
-    t = "fail-fast-" + j
-    if t not in jobs:
-        bad16.append("%s has no %s twin" % (j, t))
-        continue
-    if jobs[t]["needs"] != j:
-        bad16.append("%s needs %r, want only %s" % (t, jobs[t]["needs"], j))
-    cond = jobs[t]["if"] or ""
-    if "needs.%s.result == 'failure'" % j not in cond or "github.event_name == 'pull_request'" not in cond or "failure()" not in cond:
-        bad16.append("%s does not start only on a failed %s on a pull_request" % (t, j))
-body = "\n".join(lines)
-twin_run = re.findall(r"\n  fail-fast-[a-z0-9-]+:.*?(?=\n  [A-Za-z0-9_-]+:\s*(?:#.*)?\n)", body, re.DOTALL)
-if not twin_run or any('gh run cancel "$RUN_ID"' not in blk for blk in twin_run):
-    bad16.append("a fail-fast twin does not cancel the run (gh run cancel \"$RUN_ID\")")
-ff = jobs.get("shell-unit-shard", {}).get("failfast")
-if ff not in ("true", "${{ github.event_name == 'pull_request' }}"):
-    bad16.append("the shell-unit-shard matrix does not stop at its first red shard on a pull_request (fail-fast: %r)" % ff)
+bad16 = [j for j in jobs if j.startswith("fail-fast-")]
+for j in ("shell-unit-shard", "bun-suites", "node-suites"):
+    if jobs.get(j, {}).get("failfast") != "false":
+        bad16.append(j + " must let sibling workers finish")
 if bad16:
-    bad("G16 " + "; ".join(sorted(set(bad16))))
+    bad("G16 " + "; ".join(bad16))
 else:
-    ok("G16 every job has a fail-fast twin that needs only it, starts only on a pull_request failure and cancels the run; the shard matrix stops its siblings")
+    ok("G16 no cancellation twins and all three matrices finish every worker")
 
 bad17 = []
 for i, ln in enumerate(lines, 1):

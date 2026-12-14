@@ -58,6 +58,11 @@ scripts/security/test-security-audit-cadence.sh	8
 #   their rows so that case still balances, and every other row is unchanged. Replay on
 #   those runs at 12 shards: max/min 1.426 before, 1.289 after; slowest/floor 1.198
 #   before, 1.112 after.
+#   2026-12-14: local Linux, keep-floor with matrix coverage 12s, xfail 3s,
+#   ready-check f/g/h 185/229/256s, staged docs gate suite rounded up to 1s.
+#   Refresh other rows off by at least 180s (absent = 3s median) using the
+#   rounded mean from main runs 49129696723, 49100387817 and 49098421058.
+#   Keep Case 22w's historical fixture weights as in the December 5 refresh.
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
@@ -321,13 +326,13 @@ scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
-scripts/cr/test-pr-check-rounds-b.sh	666
+scripts/cr/test-pr-check-rounds-b.sh	853
 scripts/cr/test-pr-check-rounds-c.sh	525
 scripts/cr/test-pr-check-rounds.sh	403
 scripts/cr/test-pr-check-run.sh	9
 scripts/cr/test-pr-check-step0.sh	1
 scripts/cr/test-residue-scan.sh	0
-scripts/cr/test-review-round.sh	316
+scripts/cr/test-review-round.sh	750
 scripts/cr/test-ship-tail-model-free.sh	0
 scripts/cr/test-suite-fail-ledger.sh	0
 # Local Linux measurement: fast default fixtures; explicit full diagnostics are not scheduled here.
@@ -507,7 +512,9 @@ scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
 scripts/handover/chief-kit/test-ready-check-e.sh	481
-scripts/handover/chief-kit/test-ready-check-f.sh	583
+scripts/handover/chief-kit/test-ready-check-f.sh	185
+scripts/handover/chief-kit/test-ready-check-g.sh	229
+scripts/handover/chief-kit/test-ready-check-h.sh	256
 scripts/handover/chief-kit/test-ready-check.sh	563
 scripts/handover/chief-kit/test-ready-go.sh	17
 scripts/handover/chief-kit/test-relay-batch.sh	33
@@ -771,6 +778,7 @@ scripts/hooks/test-check-push-target.sh	0
 scripts/hooks/test-check-security-reviewed.sh	8
 scripts/hooks/test-check-settings-portability.sh	0
 scripts/hooks/test-check-template-himmel-plugins.sh	1
+scripts/hooks/test-check-tooling-catalog-drift.sh	1
 scripts/hooks/test-check-update-available.sh	13
 scripts/hooks/test-check-worktree-isolation.sh	0
 scripts/hooks/test-check-write-hold.sh	22
@@ -876,6 +884,8 @@ scripts/lanes/bench/scorecard/test-tool-usage.sh	2
 scripts/lanes/srt-poc/test-push-wrapper.sh	0
 scripts/lanes/srt-poc/test-recorded-run.sh	1
 scripts/lanes/test-ceiling-conformance.sh	0
+scripts/lanes/test-keep-floor-xfail.sh	3
+scripts/lanes/test-keep-floor.sh	12
 scripts/lanes/test-lane-canary.sh	15
 scripts/lanes/test-launch-site-profiles.sh	1
 scripts/lanes/test-worker-cost-report.sh	0
@@ -1156,8 +1166,8 @@ scripts/test-e2e-symmetry-isolation.sh	17
 scripts/test-e2e-symmetry.sh	10
 scripts/test-gen-changelog-plain.sh	5
 scripts/test-handover-link.sh	0
-scripts/test-himmel-doctor-b.sh	686
-scripts/test-himmel-doctor-c.sh	830
+scripts/test-himmel-doctor-b.sh	30
+scripts/test-himmel-doctor-c.sh	143
 scripts/test-himmel-doctor.sh	297
 scripts/test-himmel-update-axis-b.sh	14
 scripts/test-himmel-update-chain.sh	7
@@ -1433,7 +1443,7 @@ scripts/handover/chief-kit/test-chief-wait-budget.sh	40
 scripts/handover/chief-kit/test-chief-wait-intake.sh	31
 scripts/handover/chief-kit/test-chief-wait-owed-stale.sh	73
 scripts/handover/chief-kit/test-chief-wait-rules.sh	42
-scripts/handover/chief-kit/test-chief-wait-stream.sh	260
+scripts/handover/chief-kit/test-chief-wait-stream.sh	625
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	63
 scripts/handover/chief-kit/test-drift-brief.sh	14
 scripts/handover/chief-kit/test-go-batch.sh	36
@@ -1497,3 +1507,17 @@ scripts/test-worktree-resume.sh	64
 scripts/handover/chief-kit/test-file-slices.sh	12
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
+scripts/evidence/test-gate.sh	624
+scripts/evidence/test-publish.sh	190
+scripts/handover/chief-kit/test-chief-wait-duty-b.sh	235
+scripts/handover/chief-kit/test-chief-wait-duty.sh	259
+scripts/handover/chief-kit/test-chief-wait-renudge.sh	247
+scripts/handover/chief-kit/test-current-base-interaction-report.sh	308
+scripts/handover/chief-kit/test-current-base-interaction.sh	257
+scripts/handover/chief-kit/test-go-gates.sh	234
+scripts/handover/chief-kit/test-judge-desk.sh	232
+scripts/handover/chief-kit/test-tick-pool-close.sh	183
+scripts/handover/chief-kit/test-tick-state-db.sh	346
+scripts/hooks/test-harness-tool-translation.sh	214
+scripts/lib/test-interaction-call.sh	355
+scripts/mission-control/test-emergency-brake.sh	192
