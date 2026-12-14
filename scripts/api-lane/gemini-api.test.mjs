@@ -358,13 +358,13 @@ test('a request the remaining budget cannot cover is not sent', () => withFixtur
   assert.equal(onlyJob(f.readLedger()).actual_usd, usd(60000, HOP));
 }));
 
-test('continuation stops after three requests', () => withFixture({
+test('continuation stops after six requests', () => withFixture({
   cap: '5.000000',
   responder: (_req, all) => [200, thinkingHop(`tok-${all.length}`, { thoughts: 10 })],
 }, async (f) => {
   const r = await f.run(bigArgs('2.00'));
   assert.equal(r.code, 1);
-  assert.equal(f.requests.length, 3);
+  assert.equal(f.requests.length, 6);
   assert.match(r.stderr, /incomplete: CONTINUATION \(.*not resumed: request limit reached\)/);
 }));
 
@@ -1719,6 +1719,7 @@ test('tool output failing egress stops before replay, settling the first respons
   responder: () => [200, readRequest()],
 }, async f => {
   const r = await f.run(toolArgs(f, 'corpus: salus'));
+  assert.match(r.stderr, /tool round.*egress denied.*salus/);
   assert.equal(r.code, 1, r.stderr);
   assert.equal(f.requests.length, 1);
   assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
@@ -1734,3 +1735,49 @@ test('tool replay that no longer fits stops before a second request', () => with
   assert.equal(f.requests.length, 1);
   assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
 }));
+
+test('Carbon can continue after two tool rounds and drops the spent token on a fresh round', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => [200, all.length === 3 ? thinkingHop('resume')
+    : all.length === 5 ? answer('verdict') : readRequest()],
+}, async f => {
+  const r = await f.run([...bigArgs('2.00'), ...toolArgs(f).slice(-6)]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).result, 'verdict');
+  assert.equal(f.requests[3].body.continuationToken, 'resume');
+  assert.equal(f.requests[4].body.continuationToken, undefined);
+  assert.equal(JSON.parse(r.stdout).usage.reasoning_tokens, HOP + 400);
+  assert.equal(Object.keys(f.readLedger().accounts.A.jobs).length, 1);
+}));
+
+test('completed tool turns spend money but leave the next generation its own output allowance', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => {
+    if (all.length === 3) return [200, thinkingHop('later')];
+    if (all.length === 4) return [200, answer('verdict')];
+    return [200, { ...readRequest(), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 17000 } }];
+  },
+}, async f => {
+  const r = await f.run([...bigArgs('4.00'), ...toolArgs(f).slice(-6)]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[3].body.continuationToken, 'later');
+  assert.equal(JSON.parse(r.stdout).usage.output_tokens, 34400);
+}));
+
+test('a tool continuation rechecks admission before sending the token and settles on refusal', () => {
+  let root;
+  return withFixture({
+    cap: '5.000000',
+    responder: () => {
+      writeFileSync(join(root, '.salus'), '');
+      return [200, thinkingHop('blocked')];
+    },
+  }, async f => {
+    root = f.dir;
+    const r = await f.run([...bigArgs('2.00'), ...toolArgs(f).slice(-6)]);
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, /marked input requires/);
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).actual_usd, usd(1000, HOP));
+  });
+});

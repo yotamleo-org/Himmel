@@ -488,20 +488,28 @@ commit is available locally, it passes `--tools Read,Glob,Grep --tool-root <dir>
 to the launcher. All tool-enabled judges have a 65,536-byte limit on the assembled prompt.
 This includes the instructions and, for Claude, the recorded ceiling rows.
 If the commit is unavailable, the judge sees only the supplied material. The bridge refuses that
-packet above 30,720 bytes before contacting the provider. A tool failure ends the call.
+packet above 30,720 bytes before contacting the provider. On the first verdict line, the judge
+can put backticks around the head or leave it bare. The full 40-hex commit must match.
 
-`Read` takes a repository-relative path and an optional starting line (counting from 1).
+`Read` takes a repository-relative path. Optional positive integers `offset` and `limit` set
+the first line (counting from 1) and the number of lines to return.
 `Glob` matches tracked paths. `Grep` searches for literal text and returns numbered matches.
 All three use Git objects at the requested commit. They exclude symlinks, untracked files,
 `.env*`, `key-*.env` and `*.pem`. The launcher checks each result against the egress policy
-before sending it. Each result is limited to 16,384 bytes, with up to eight calls per round
-and four tool rounds per question. Grep checks the full pinned blobs behind the matches.
-It truncates broad searches at 1 MiB of Git output, 64 matching files or 16 MiB of source content.
+before sending it. A missing file or bad argument returns `TOOL-ERROR` so the judge can retry.
+Unsafe paths, egress refusals and exhausted budgets stop the call. Each result is limited to
+16,384 bytes, with up to 16 calls per round and 12 tool rounds per question.
+`Read` and `Grep` check the full pinned blobs, including lines outside the requested range.
+For `himmel-code` inference, a literal Luna or handover path in those blobs can appear in
+source examples. The launcher still checks the working directory, repository root, file paths,
+Salus markers and PHI roots. Prompts and system instructions retain all path checks.
+`Grep` truncates broad searches at 1 MiB of Git output, 64 matching files or 16 MiB of source content.
 
 Both launchers default to tool-free requests and refuse tools for probes and batches.
 Gemini tools require the `himmel-code` corpus and `inference` purpose. One reservation covers the
 whole conversation. Each round budgets for the replay and prior usage before setting the output
-limit. The launcher settles the combined usage once when the cost is known.
+limit. Gemini allows up to six requests for generation and continuation, counted separately
+from tool rounds. The launcher settles the combined usage once when the cost is known.
 
 Gemini Carbon remains available through `judge-call.sh --model gemini-4-carbon` on the
 `api-gemini` lane. Antigravity and Codex T3 subscription sessions cannot sign a trusted judgment.
