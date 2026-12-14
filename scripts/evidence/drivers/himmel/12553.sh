@@ -316,7 +316,7 @@ grep -q 'rotation_active required' "$w/err" || fail "publication refused for ano
 w="$proof_root/parity"
 mkdir "$w" "$w/home" || fail "no parity scratch directory"
 cat > "$w/parity.mjs" <<'JS'
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -345,7 +345,8 @@ const after = read();
 console.log(`after archiving: ${after.state}, Bash calls ${calls(after)}`);
 if (calls(before) !== 30 || calls(after) !== 30) bad.push('archived-rows-lost');
 
-appendFileSync(join(root, readdirSync(root).find(n => n.endsWith('.jsonl.zst'))), 'x');
+const zst = join(root, readdirSync(root).find(n => n.endsWith('.jsonl.zst')));
+writeFileSync(zst, Buffer.concat([readFileSync(zst), Buffer.from('x')]));
 const broken = read();
 console.log(`corrupt archive: ${broken.state}, Bash calls ${calls(broken)}`);
 if (broken.state !== 'incomplete') bad.push('corrupt-archive-read-as-success');
