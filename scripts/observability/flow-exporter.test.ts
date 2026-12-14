@@ -2001,7 +2001,8 @@ test("archived eval-runs: a symlink whose target lost its hot file reports an er
   const w = archivedEvalWorld();
   w.compact();
   const alias = join(w.root, "home", "eval-runs.jsonl");
-  symlinkSync(w.ledger, alias);
+  symlinkSync(w.ledger, join(w.root, "home", "shared.jsonl"));
+  symlinkSync("shared.jsonl", alias);
   rmSync(w.ledger);
   const body = await w.scrape(alias);
   expect(body).toContain("himmel_eval_ledger_read_error 1");

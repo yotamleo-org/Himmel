@@ -85,7 +85,8 @@ test("a symlinked ledger whose archived target lost its hot file is incomplete",
   const w = world();
   w.compact();
   const alias = join(w.root, "home", "eval-runs.jsonl");
-  symlinkSync(w.ledger, alias);
+  symlinkSync(w.ledger, join(w.root, "home", "shared.jsonl"));
+  symlinkSync("shared.jsonl", alias);
   rmSync(w.ledger);
   const data = readToolHealth({ ...w.env, HIMMEL_EVAL_RUNS_LEDGER: alias }, new URLSearchParams(), NOW, { rtk: () => ({ state: "absent" }) });
   expect(data.state).toBe("incomplete");

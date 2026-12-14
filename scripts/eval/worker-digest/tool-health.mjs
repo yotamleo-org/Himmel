@@ -23,9 +23,15 @@ function readRows(path) {
   catch { return []; }
 }
 const observability = (name) => fileURLToPath(new URL(`../../observability/${name}`, import.meta.url));
+function canonical(path) {
+  let at = path;
+  for (let hop = 0; hop < 40; hop++) {
+    try { return realpathSync(at); } catch { try { at = resolve(dirname(at), readlinkSync(at)); } catch { break; } }
+  }
+  return at;
+}
 function hasArchives(path) {
-  let real = path;
-  try { real = realpathSync(path); } catch { try { real = resolve(dirname(path), readlinkSync(path)); } catch { real = path; } }
+  const real = canonical(path);
   const prefix = `${basename(real)}.`;
   const manifest = `${real}.manifest.json`;
   return (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, 'utf8')).generation > 0))

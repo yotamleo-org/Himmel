@@ -1329,9 +1329,16 @@ function evalRegressed(spec: EvalSpec | null, base: number | null, cand: number 
   return (hi ? base - cand : cand - base) > width + EPS;
 }
 
+function canonical(path: string): string {
+  let at = path;
+  for (let hop = 0; hop < 40; hop++) {
+    try { return realpathSync(at); } catch { try { at = resolve(dirname(at), readlinkSync(at)); } catch { break; } }
+  }
+  return at;
+}
+
 function hasArchives(path: string): boolean {
-  let real = path;
-  try { real = realpathSync(path); } catch { try { real = resolve(dirname(path), readlinkSync(path)); } catch { real = path; } }
+  const real = canonical(path);
   if (existsSync(real + ".journal.json")) return true;
   const manifest = real + ".manifest.json";
   if (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, "utf8")).generation > 0)) return true;
