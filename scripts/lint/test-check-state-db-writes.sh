@@ -387,6 +387,114 @@ put "$CK/lib/z.sh" 'x="$(cd /elsewhere && pwd)"
 lint
 want "I3 a subshell cd in a sourced script does not move the caller" 0
 
+echo "== I3: CodeRabbit round 7 =="
+unclassified_at() {
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $2"; then pass "$1"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+for spelling in 'bash <<EOF < lib/x
+echo ok
+EOF' 'bash <<EOF <<<"$x"
+echo ok
+EOF' 'bash 3<<EOF
+echo ok
+EOF' 'bash <<EOF 0<lib/x
+echo ok
+EOF'; do
+    refused_unclassified "stdin taken from ${spelling%%
+*}" "$spelling"
+done
+gates
+put "$GO" 'bash < lib/x <<EOF
+echo ok
+EOF'
+lint
+want "I3 a heredoc that wins stdin is scanned" 0
+
+gates
+put "$GO" "$HERE_LINE
+cd /elsewhere
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'bash lib/b.sh'
+put "$CK/lib/b.sh" 'echo ok'
+unclassified_at "I3 a sourced script inherits the caller's directory change" "$CK/lib/a.sh:1"
+gates
+put "$GO" "$HERE_LINE
+bash \"\$HERE/lib/a.sh\"
+cd /elsewhere
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'bash lib/b.sh'
+put "$CK/lib/b.sh" 'echo ok'
+unclassified_at "I3 a script already scanned is rescanned when sourced after cd" "$CK/lib/a.sh:1"
+
+for stale in 'shift' 'set -- "$x"' 'set a b'; do
+    gates
+    put "$GO" "bash -c '$stale; . \"\$1\"' _ lib/a.sh"
+    put "$CK/lib/a.sh" 'echo ok'
+    unclassified_at "I3 $stale drops the positional binding" "$GO:1"
+done
+gates
+put "$GO" "bash -c 'set -euo pipefail; . \"\$1\"' _ lib/a.sh"
+put "$CK/lib/a.sh" 'echo ok'
+lint
+want "I3 set -euo pipefail keeps the positional binding" 0
+
+gates
+put "$GO" "trap 'bash lib/b.sh' EXIT
+cd /elsewhere"
+put "$CK/lib/b.sh" 'echo ok'
+unclassified_at "I3 a trap path is judged after a later cd" "$GO:1"
+gates
+put "$GO" "trap 'bash lib/b.sh' EXIT
+(cd /elsewhere)"
+put "$CK/lib/b.sh" 'echo ok'
+lint
+want "I3 a subshell cd does not move a trap" 0
+
+gates
+put "$GO" 'python3 -v lib/c.py'
+put "$CK/lib/c.py" 'P = "scripts/telemetry/read.mjs"'
+closure_refuses "I3 python -v is verbose, the script is followed" "$CK/lib/c.py:1"
+gates
+put "$GO" 'python3 -V
+node -v'
+lint
+want "I3 version flags stop the interpreter scan" 0
+
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'import "file:///elsewhere/x.mjs";'
+unclassified_at "I3 a file URL import is unclassified" "$CK/lib/b.mjs:1"
+
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'require("./d");'
+put "$CK/lib/d.mjs" 'export const x = 1;'
+put "$CK/lib/d.js" 'x = 1'
+unclassified_at "I3 two files an import could mean are ambiguous" "$CK/lib/b.mjs:1"
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'import "./d";'
+put "$CK/lib/d.ts" 'export const x = 1;'
+put "$CK/lib/d.json" '{}'
+lint
+want "I3 an import takes the code file over its data sibling" 0
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'require("./d");'
+put "$CK/lib/d/package.json" '{"main":"real.js"}'
+put "$CK/lib/d/index.js" 'x = 1'
+unclassified_at "I3 a package directory import is unclassified" "$CK/lib/b.mjs:1"
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'require("./d");'
+put "$CK/lib/d" 'x = 1'
+put "$CK/lib/d.mjs" 'export const x = 1;'
+git init -q "$R" || { echo "cannot make the tracked fixture" >&2; exit 1; }
+git -C "$R" add -A || { echo "cannot stage the tracked fixture" >&2; exit 1; }
+git -C "$R" rm -q --cached "$CK/lib/d" || { echo "cannot untrack the fixture file" >&2; exit 1; }
+unclassified_at "I3 an untracked file Node would load first is not swapped for a tracked one" "$CK/lib/b.mjs:1"
+
 echo "== I2: read-API imports =="
 mkroot
 put scripts/other/bracket.sh 'program='\''const db = await import("../telemetry/db.mjs"); db["openTelemetryWriter"]'\''

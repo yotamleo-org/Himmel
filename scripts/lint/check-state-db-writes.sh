@@ -200,8 +200,9 @@ failed = []
 
 
 def report(line):
-    failed.append(line)
-    print(line)
+    if line not in failed:
+        failed.append(line)
+        print(line)
 
 
 def read(rel):
@@ -249,6 +250,7 @@ class Command:
     def __init__(self):
         self.words = []
         self.heredocs = []
+        self.stdin = None
         self.scope = ()
 
 
@@ -262,6 +264,7 @@ class Shell:
         self.commands = []
         self.comments = []
         self.pending = []
+        self.fd = None
 
     def peek(self, k=0):
         j = self.i + k
@@ -546,6 +549,7 @@ class Shell:
             if w.end == w.start:
                 raise ParseError("cannot read at offset %d" % self.i)
             if w.raw.isdigit() and self.peek() in "<>":
+                self.fd = w.raw
                 continue
             if not cur.words and w.raw in self.KEYWORDS:
                 continue
@@ -565,6 +569,9 @@ class Shell:
         m = re.compile(r"&>>?|<<<|<<-?|<&|>&|>>|<>|>\||<|>").match(self.s, self.i)
         op = m[0]
         self.i = m.end()
+        fd, self.fd = self.fd, None
+        if op.startswith("<") and int(fd or 0) == 0:
+            cur.stdin = op
         self.skip_blank()
         target = self.word()
         if op in ("<<", "<<-"):
@@ -930,6 +937,7 @@ class Closure:
         self.defaults = {}
         self.moved = set()
         self.scope = ()
+        self.traps = []
 
     def add(self, rel, chain):
         if rel not in self.seen:
@@ -1055,12 +1063,35 @@ class Closure:
         parser = shell_parse(source)
         if anchors is None:
             anchors = self.anchors(rel, parser.commands)
-        outer = self.scope
+        if any(self.moves_positionals(command) for command in parser.commands):
+            bind = {}
+        outer, traps, self.traps = self.scope, self.traps, []
         for command in parser.commands:
             self.scope = outer + command.scope
             self.command(rel, source, base, full, anchors, bind, command)
-        self.scope = outer
+        # A trap runs later, so it sees every directory change of its shell.
+        for scope, code, offset in self.traps:
+            self.scope = scope
+            self.shell(rel, code, offset, full, anchors, bind)
+        self.scope, self.traps = outer, traps
         return parser.comments
+
+    def moves_positionals(self, command):
+        words = command.words
+        while words and (words[0].literal in ("command", "builtin") or re.match(r"^[A-Za-z_]\w*\+?=", words[0].raw)):
+            words = words[1:]
+        if not words or words[0].literal not in ("set", "shift"):
+            return False
+        if words[0].literal == "shift":
+            return True
+        args = iter(words[1:])
+        for word in args:
+            flag = word.literal
+            if flag is None or flag in ("-", "--") or not flag.startswith(("-", "+")):
+                return True
+            if flag.endswith("o"):
+                next(args, None)
+        return False
 
     def command(self, rel, source, base, full, anchors, bind, command):
         words = list(command.words)
@@ -1109,6 +1140,9 @@ class Closure:
                 self.fail(rel, line(first), "source without a word")
                 return
             sourced = self.file_edge(rel, line(first), source[first.start : words[1].end], words[1], anchors, bind)
+            if self.has_moved(rel):
+                for target in sourced:
+                    self.enter_moved(target)
             if any(self.changes_directory(target, self.search_dirs(rel), set()) for target in sourced):
                 self.moved.add((rel, self.scope))
         elif base_name in INTERPRETERS and (name == base_name or name.startswith(("/bin/", "/usr/"))):
@@ -1120,7 +1154,7 @@ class Closure:
                 if code is None:
                     self.exception(rel, line(first), source[first.start : args[0].end], "non-literal trap")
                 elif code != "-":
-                    self.shell(rel, code, base + args[0].start, full, anchors, bind)
+                    self.traps.append((self.scope, code, base + args[0].start))
         elif name is None:
             self.exception(rel, line(first), first.raw, "variable or substitution in command position")
             for target in words[1:]:
@@ -1166,6 +1200,13 @@ class Closure:
                     return True
         return False
 
+    def enter_moved(self, rel):
+        """A file sourced after a `cd` starts in that directory; scan it again if already done."""
+        if (rel, ()) not in self.moved:
+            self.moved.add((rel, ()))
+            if rel in self.seen and rel not in self.queue:
+                self.queue.append(rel)
+
     def has_moved(self, rel):
         return any((rel, self.scope[:k]) in self.moved for k in range(len(self.scope) + 1))
 
@@ -1196,7 +1237,7 @@ class Closure:
             flag = args[k].literal
             if flag is None or not flag.startswith("-") or flag == "-":
                 break
-            if flag in ("--version", "--help", "-v") and not shell:
+            if not shell and flag in ("--version", "--help", "-h", "-V" if python else "-v"):
                 return
             if shell and re.match(r"^-[a-z]*n[a-z]*$", flag):
                 return
@@ -1248,7 +1289,7 @@ class Closure:
         if interp == "bun" and rest and rest[0].literal in ("run", "test"):
             rest = rest[1:]
         if not rest or rest[0].literal == "-":
-            if command.heredocs:
+            if command.heredocs and command.stdin in ("<<", "<<-"):
                 for body, _, offset in command.heredocs:
                     if shell:
                         self.shell(rel, body, offset, full, anchors, bind)
@@ -1310,18 +1351,36 @@ class Closure:
                 text = " ".join(source[off:].split("\n", 1)[0].split())
                 self.exception(rel, at, text, "non-literal " + form)
                 continue
+            if spec.lower().startswith("file:"):
+                self.exception(rel, at, "%s %s" % (form, spec), "file URL import")
+                continue
             if not spec.startswith((".", "/")):
                 continue
             stem = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
-            tries = [stem] + [stem + e for e in JS_EXT] + [stem + "/index" + e for e in JS_EXT]
-            if stem.endswith(".js"):
-                tries += [stem[:-3] + ".ts", stem[:-3] + ".tsx"]
-            for candidate in tries:
-                if exists(candidate):
-                    self.add(candidate, self.chains[rel])
-                    break
+
+            def on_disk(path):
+                return os.path.isfile(os.path.join(root, path))
+
+            # An exact file wins in Node; otherwise the loaders disagree on order,
+            # so only a single file on disk (tracked or not) is unambiguous.
+            if on_disk(stem):
+                found = [stem]
+            elif on_disk(stem + "/package.json"):
+                self.exception(rel, at, "%s %s" % (form, spec), "package directory import")
+                continue
             else:
-                self.exception(rel, at, "%s %s" % (form, spec), "missing or untracked target")
+                tries = [stem + e for e in JS_EXT] + [stem + "/index" + e for e in JS_EXT]
+                if stem.endswith(".js"):
+                    tries += [stem[:-3] + ".ts", stem[:-3] + ".tsx"]
+                found = [candidate for candidate in tries if on_disk(candidate)]
+                # `import` takes code over data (profiles.ts beside profiles.json); require may not.
+                if not found or form == "require()":
+                    found += [c for c in (stem + ".json", stem + ".node", stem + "/index.json", stem + "/index.node") if on_disk(c)]
+            if len(found) == 1 and exists(found[0]):
+                self.add(found[0], self.chains[rel])
+            else:
+                why = "ambiguous import target" if len(found) > 1 else "missing or untracked target"
+                self.exception(rel, at, "%s %s" % (form, spec), why)
         return comments
 
     def run(self):

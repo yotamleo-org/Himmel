@@ -295,13 +295,13 @@ w="$proof_root/gate-closure"
 mkdir -p "$w/scripts/handover/chief-kit/lib" "$w/scripts/lib" "$w/scripts/telemetry" || fail "no gate fixture directory"
 kit="$w/scripts/handover/chief-kit"
 for gate in "$kit/ready-check.sh" "$w/scripts/lib/go-gate.sh" "$w/scripts/handover/merge-on-green.sh"; do
-    echo 'echo gate' > "$gate"
+    echo 'echo gate' > "$gate" || fail "gate fixture not written"
 done
 # shellcheck disable=SC2016 # literal fixture source
-printf '%s\n' 'HERE="$(cd "$(dirname "$0")" && pwd)"' '. "$HERE/lib/a.sh"' > "$kit/go.sh"
-echo 'node lib/b.mjs' > "$kit/lib/a.sh"
-echo 'import { readStoreCoverage } from "../../../telemetry/read.mjs";' > "$kit/lib/b.mjs"
-echo 'export const readStoreCoverage = () => 1;' > "$w/scripts/telemetry/read.mjs"
+printf '%s\n' 'HERE="$(cd "$(dirname "$0")" && pwd)"' '. "$HERE/lib/a.sh"' > "$kit/go.sh" || fail "gate fixture not written"
+echo 'node lib/b.mjs' > "$kit/lib/a.sh" || fail "gate fixture not written"
+echo 'import { readStoreCoverage } from "../../../telemetry/read.mjs";' > "$kit/lib/b.mjs" || fail "gate fixture not written"
+echo 'export const readStoreCoverage = () => 1;' > "$w/scripts/telemetry/read.mjs" || fail "gate fixture not written"
 echo "== gate closure lint"
 if bash scripts/lint/check-state-db-writes.sh --root "$w" > "$w/lint.out" 2>&1; then
     fail "a gate that reaches telemetry through source and node passes the lint"
