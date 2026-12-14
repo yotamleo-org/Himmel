@@ -69,7 +69,9 @@ for (const mode of ["observe", "enforce"]) {
 }
 console.log(`   classes: ${JSON.stringify(JSON.parse(readFileSync(join(state, "cgroup-warden", "classes.json"), "utf8")))}`);
 TS
-bun "$w/warden.ts" "$warden" "$w" 2>&1 || bad="$bad warden-failed"
+human() { sed -e 's/3221225472/3G/g' -e 's/6442450944/6G/g' -e 's/8589934592/8G/g' -e 's/2147483648/2G/g' -e 's/\([A-Za-z]\)=/\1 /g'; }
+bun "$w/warden.ts" "$warden" "$w" >"$w/warden.out" 2>&1 || bad="$bad warden-failed"
+human <"$w/warden.out"
 
 grep -q "MemoryMax=" "$w/observe.calls" && bad="$bad observe-capped"
 grep -q "c1.scope MemoryLow=3221225472" "$w/observe.calls" || bad="$bad observe-no-chief-protection"
@@ -84,7 +86,7 @@ cat >"$w/bin/systemctl" <<'SH'
 SH
 chmod +x "$w/bin/systemctl"
 PATH="$w/bin:$PATH" node "$cli" cgroup reset >"$w/out" 2>&1 || bad="$bad reset-failed"
-sed 's/^/   /' "$w/reset.calls" 2>/dev/null
+sed 's/^/   /' "$w/reset.calls" 2>/dev/null | human
 grep -q "b1.scope MemoryHigh=infinity MemoryMax=infinity MemorySwapMax=infinity MemoryLow=0 CPUWeight=100" "$w/reset.calls" 2>/dev/null || bad="$bad reset-no-defaults"
 echo "   builder oom_score_adj after reset: $(cat "$w/proc/21/oom_score_adj" 2>/dev/null)"
 [ "$(cat "$w/proc/21/oom_score_adj" 2>/dev/null)" = 300 ] || bad="$bad reset-oom-adj"
