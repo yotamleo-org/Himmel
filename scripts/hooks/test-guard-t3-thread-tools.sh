@@ -1205,6 +1205,10 @@ run "W8: the Codex prefix unwraps alike" 0 - "$(jq -c '.tool_name = "mcp__t3_cod
 run "W8: the direct-server prefix unwraps alike" 0 - "$(jq -c '.tool_name = "mcp__t3_code_direct__tool_call"' <<<"$WR")"
 run "W8: a Codex-prefix malformed tool_call is refused" 2 'tool_call' '{"tool_name":"mcp__t3_code__tool_call","tool_input":{"name":"no_such_tool"}}'
 run "W9: T3_THREAD_TOOLS_OK lifts a malformed tool_call refusal on stderr" 0 'override: allowed' '{"tool_name":"'$T'tool_call","tool_input":{}}' T3_THREAD_TOOLS_OK=1
+run "W10: a wrapped read-only t3_environment_links is allowed" 0 - '{"tool_name":"'$T'tool_call","tool_input":{"name":"t3_environment_links","arguments":{}}}'
+for m in t3_environment_link t3_environment_unlink t3_environment_links_add; do
+    run "W10 control: a wrapped $m is refused" 2 'rule bad-tool-call' '{"tool_name":"'$T'tool_call","tool_input":{"name":"'$m'","arguments":{}}}'
+done
 
 set_maint_env() { write_t3_settings; jq --argjson e "$1" '.providerInstances["claudeAgent_maintainer-hooks"].environment = $e' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"; }
 FLAG_INT='[{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]'

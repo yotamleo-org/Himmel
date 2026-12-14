@@ -457,6 +457,8 @@ scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-f.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-g.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-relay-batch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -733,6 +735,7 @@ scripts/hooks/test-check-push-target.sh	pr	guard
 scripts/hooks/test-check-security-reviewed.sh	pr	guard
 scripts/hooks/test-check-settings-portability.sh	pr	guard
 scripts/hooks/test-check-template-himmel-plugins.sh	pr	guard
+scripts/hooks/test-check-tooling-catalog-drift.sh	pr	static-gate
 scripts/hooks/test-check-update-available.sh	pr	guard
 scripts/hooks/test-check-worktree-isolation.sh	pr	guard
 scripts/hooks/test-check-write-hold.sh	pr	guard
@@ -839,6 +842,8 @@ scripts/lanes/bench/scorecard/test-tool-usage.sh	local	behaviour suite, 0 catche
 scripts/lanes/srt-poc/test-push-wrapper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/srt-poc/test-recorded-run.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-ceiling-conformance.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/lanes/test-keep-floor-xfail.sh	pr	guard
+scripts/lanes/test-keep-floor.sh	pr	guard
 scripts/lanes/test-lane-canary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-launch-site-guard.sh	pr	guard
 scripts/lanes/test-launch-site-profiles.sh	local	behaviour suite, 0 catches in the 400-PR audit window

@@ -20,6 +20,7 @@ trap 'rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 export HOME="$work/home"
 mkdir -p "$HOME" || fail "cannot create $HOME"
+unset CLAUDE_CONFIG_DIR
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 git config --global user.name t || fail "git config failed"
 git config --global user.email t@example.invalid || fail "git config failed"
@@ -137,5 +138,41 @@ jq -n '{ hooks: { SessionEnd: [ { hooks: [ { type: "command", command: "bash /ol
 rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, itemIds: ["wiring-pretooluse"], userFile: $f}')") || fail "g: list mode failed: $rows"
 [ "$(keys_of "$rows")" = "wiring-pretooluse:hook:end-session-wiki" ] || fail "g: the SessionEnd hook is not listed: $rows"
 ok "g: himmel's SessionEnd hook is listed"
+
+jq -n --arg h "$hooks_dir" '{
+  env: { HIMMEL_REPO: "/clone", CLAUDE_HUD_ALLOW_EXTRA_CMD: "1" },
+  enabledPlugins: { "himmel-ops@himmel": true, "other@market": true },
+  extraKnownMarketplaces: { himmel: { source: { source: "directory", path: "/clone/marketplace" } } },
+  hooks: { SessionEnd: [ { hooks: [ { type: "command", command: ("bash " + $h + "/end-session-wiki.sh") } ] } ] }
+}' > "$user_file" || fail "h: cannot write the fixture"
+jq -n '{ mcpServers: { graphify: { command: "graphify-mcp" } } }' > "$HOME/.claude.json" || fail "h: cannot write .claude.json"
+rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, userFile: $f}')") || fail "h: list mode failed: $rows"
+for want_row in claude-plugins-pluginSet:plugin:himmel-ops@himmel claude-plugins-pluginSet:marketplace:himmel \
+  graphify-mcp:mcp:graphify wiring-pretooluse:hook:end-session-wiki wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD \
+  station-env-keys:env:HIMMEL_REPO; do
+  case " $(keys_of "$rows") " in *" $want_row "*) ;; *) fail "h: list mode does not report $want_row: $(keys_of "$rows")" ;; esac
+done
+for want_row in "claude-plugins-pluginSet:plugin:himmel-ops@himmel=$user_file" "claude-plugins-pluginSet:marketplace:himmel=$user_file" \
+  "graphify-mcp:mcp:graphify=$HOME/.claude.json" "wiring-pretooluse:hook:end-session-wiki=$user_file" \
+  "wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD=$user_file" "station-env-keys:env:HIMMEL_REPO=$user_file"; do
+  jq -e --arg w "$want_row" 'any(.[]; "\(.item):\(.kind):\(.key)=\(.where)" == $w)' <<< "$rows" >/dev/null \
+    || fail "h: wrong source file, want $want_row: $rows"
+done
+grep -q 'other@market' <<< "$rows" && fail "h: a hand-enabled third-party plugin is listed: $rows"
+ok "h: the plugin, marketplace, graphify MCP, SessionEnd hook, U4 and HIMMEL_REPO are listed"
+
+gate_file="$work/gate-settings.json"
+unwire_gate() {
+  printf '%s\n' "$1" > "$gate_file" || fail "i: cannot write the fixture"
+  bash "$repo_root/scripts/lib/unwire-statusline.sh" --with-hud-gate "$gate_file" >/dev/null || fail "i: unwire failed"
+  jq -cS . "$gate_file"
+}
+got=$(unwire_gate '{"statusLine":{"command":"mine.sh"},"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1","KEEP":"y"}}')
+[ "$got" = '{"env":{"KEEP":"y"},"statusLine":{"command":"mine.sh"}}' ] || fail "i: a replaced statusLine must not keep himmel's HUD gate: $got"
+got=$(unwire_gate '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"},"theme":"dark"}')
+[ "$got" = '{"theme":"dark"}' ] || fail "i: a removed statusLine must not keep himmel's HUD gate: $got"
+got=$(unwire_gate '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"0"}}')
+[ "$got" = '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"0"}}' ] || fail "i: a value himmel never wires is the user's: $got"
+ok "i: the HUD gate is torn down without a himmel statusLine"
 
 echo "PASS: test-user-residue.sh"

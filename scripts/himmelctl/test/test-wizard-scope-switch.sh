@@ -72,6 +72,7 @@ mv "$tmp" "$settings"
 SH
 cat > "$repo/scripts/lib/unwire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = "--with-hud-gate" ] && shift
 set -euo pipefail
 settings="$1"
 [ -f "$settings" ] || exit 0
@@ -294,5 +295,82 @@ grepq "$outG" -F 'not the recorded project install' \
 snapGAfter=$(snapshot_dir "$work")
 [ "$snapGBefore" = "$snapGAfter" ] || fail "case g: a wrong-directory refusal should make ZERO mutations"
 echo "ok: case g — scope set from the wrong directory fails closed (CWD guard), zero mutation"
+
+repoH="$work/repoH"; mkdir -p "$repoH/scripts/install" "$repoH/scripts/machine-setup"
+cat > "$repoH/scripts/install/manifest.json" <<'JSON'
+{
+  "schemaVersion": 2,
+  "harness": "claude",
+  "items": [
+    {
+      "id": "set-item",
+      "kind": "plugin",
+      "scopes": ["project", "user"],
+      "profiles": ["core", "all"],
+      "deps": [],
+      "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins.demo@himmel", "expect": true },
+      "install": { "type": "plugins" },
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/demo@himmel"] },
+      "removable": "per-item"
+    }
+  ]
+}
+JSON
+cat > "$repoH/scripts/machine-setup/install-plugins.sh" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STUB_NO_WRITE:-}" ] || exit 0
+mkdir -p .claude
+printf '{"enabledPlugins":{"demo@himmel":true}}\n' > .claude/settings.json
+SH
+
+for mode in writes no-write; do
+  targetH="$work/targetH-$mode"; mkdir -p "$targetH"
+  cacheH="$work/cacheH-$mode"; mkdir -p "$cacheH"
+  homeH="$work/homeH-$mode"; mkdir -p "$homeH/.claude"
+  write_cache "$cacheH/install-profile.json" adopter user none "" inline "" lean
+  printf '{"enabledPlugins":{"demo@himmel":true}}\n' > "$homeH/.claude/settings.json"
+  noWrite=""; [ "$mode" = no-write ] && noWrite=1
+  set +e
+  outH=$( cd "$targetH" && STUB_NO_WRITE="$noWrite" HIMMELCTL_REPO_ROOT="$(winpath "$repoH")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
+    "$node_bin" "$wizard" scope set project --yes 2>&1 </dev/null ); rcH=$?
+  set -e
+  [ "$rcH" -eq 0 ] || fail "case h ($mode): user->project switch should exit 0 (got rc=$rcH): $outH"
+  inProject=$(jq -r '.enabledPlugins["demo@himmel"] // false' "$targetH/.claude/settings.json" 2>/dev/null || echo false)
+  inUser=$(jq -r '.enabledPlugins["demo@himmel"] // false' "$homeH/.claude/settings.json" 2>/dev/null || echo false)
+  if [ "$mode" = writes ]; then
+    [ "$inProject" = true ] || fail "case h: the project must hold the set after the switch: $outH"
+    [ "$inUser" = false ] || fail "case h: the user entry is stripped once the project holds the set: $outH"
+  else
+    [ "$inUser" = true ] || fail "case h2: the user entry must stay while the project lacks the set: $outH"
+  fi
+done
+echo "ok: case h — user->project switch strips user plugin entries only once the project holds them"
+
+targetI="$work/targetI"; mkdir -p "$targetI"
+cacheI="$work/cacheI"; mkdir -p "$cacheI"
+homeI="$work/homeI"; mkdir -p "$homeI"
+write_cache "$cacheI/install-profile.json" adopter project none "" inline "" lean
+printf '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"wire-item":{"enabled":true,"overrides":{}}}}}}\n' > "$cacheI/state.json"
+runScopeI() {
+  ( cd "$targetI" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheI")-luna-config.json" HOME="$homeI" USERPROFILE="$(winpath "$homeI")" \
+    "$node_bin" "$wizard" scope set project "$@" 2>&1 </dev/null )
+}
+mkdir -p "$homeI/.claude"
+printf '{"statusLine":{"command":"himmel"}}\n' > "$homeI/.claude/settings.json"
+if outJ=$(runScopeI --yes); then rcJ=0; else rcJ=$?; fi
+[ "$rcJ" -eq 1 ] || fail "case j: a still-wired user install should exit 1 (got rc=$rcJ): $outJ"
+grepq "$outJ" -F 'still wired at user scope: wire-item' || fail "case j: the wired item should be named (got: $outJ)"
+jq -e '.targets | has("user")' "$cacheI/state.json" >/dev/null || fail "case j: a still-wired user record must be kept: $outJ"
+rm "$homeI/.claude/settings.json"
+echo "ok: case j — a user-scope record with wiring still in place is not retired"
+if outI=$(runScopeI); then rcI=0; else rcI=$?; fi
+[ "$rcI" -eq 2 ] || fail "case i: retiring the surviving record without --yes should exit 2 (got rc=$rcI): $outI"
+jq -e '.targets | has("user")' "$cacheI/state.json" >/dev/null || fail "case i: a refused retire must keep the record: $outI"
+if outI2=$(runScopeI --yes); then rcI2=0; else rcI2=$?; fi
+[ "$rcI2" -eq 0 ] || fail "case i: repeating scope set should exit 0 (got rc=$rcI2): $outI2"
+jq -e '.targets | has("user") | not' "$cacheI/state.json" >/dev/null || fail "case i: the surviving user record must be retired: $outI2"
+outI3=$(runScopeI --yes)
+grepq "$outI3" -F 'nothing to switch' || fail "case i: with no surviving record there is nothing to switch (got: $outI3)"
+echo "ok: case i — repeating an interrupted user->project switch retires the surviving user record"
 
 echo "PASS"

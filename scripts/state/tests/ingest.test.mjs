@@ -304,6 +304,68 @@ test('IG3 a byte changed 1 MiB before the offset, truncate-and-regrow and replac
   }
 });
 
+test('IG3 a changed st_dev with the same inode and prefix is not a discontinuity; a new inode or a new prefix still is', () => {
+  const real = M.hooks.fstat;
+  const w = world();
+  fs.writeFileSync(w.statusLog, `${holdRow('ACME-1')}\n`);
+  at(min(1));
+  go(w);
+  const before = one(w.db, "SELECT dev_ino FROM cursor WHERE source='status-log'").dev_ino;
+  try {
+    M.hooks.fstat = (fd) => { const st = real(fd); st.dev += 1; return st; };
+    appendLog(w, holdRow('ACME-2'));
+    at(min(2));
+    go(w);
+    assert.equal(count(w.db, "SELECT count(*) c FROM events WHERE kind='ingest.discontinuity'"), 0);
+    assert.equal(count(w.db, "SELECT count(*) c FROM events WHERE kind='ticket.held'"), 2);
+    const after = one(w.db, "SELECT dev_ino FROM cursor WHERE source='status-log'").dev_ino;
+    assert.notEqual(after, before);
+    assert.equal(after.split(':')[1], before.split(':')[1]);
+    const body = fs.readFileSync(w.statusLog);
+    fs.renameSync(w.statusLog, `${w.statusLog}.old`);
+    fs.writeFileSync(w.statusLog, body);
+    at(min(3));
+    go(w);
+    assert.deepEqual(kinds(w.db, 'ingest.discontinuity').map((e) => e.body.reason), ['replaced']);
+  } finally { M.hooks.fstat = real; }
+  const w2 = world();
+  fs.writeFileSync(w2.statusLog, `${holdRow('ACME-1')}\n`);
+  at(min(1));
+  go(w2);
+  try {
+    M.hooks.fstat = (fd) => { const st = real(fd); st.dev += 1; return st; };
+    const b = fs.readFileSync(w2.statusLog);
+    b[b.indexOf('ACME-1') + 5] = '7'.charCodeAt(0);
+    fs.writeFileSync(w2.statusLog, b);
+    at(min(2));
+    go(w2);
+    assert.deepEqual(kinds(w2.db, 'ingest.discontinuity').map((e) => e.body.reason), ['prefix-changed']);
+  } finally { M.hooks.fstat = real; }
+});
+
+test('IG3 transaction time splits into lock wait, body and commit, per run and in the metrics', async () => {
+  const w = world();
+  const holder = [
+    "const { DatabaseSync } = require('node:sqlite');",
+    'const d = new DatabaseSync(process.argv[1]);',
+    "d.exec('PRAGMA busy_timeout=5000'); d.exec('BEGIN IMMEDIATE'); process.stdout.write('locked');",
+    "setTimeout(() => d.exec('COMMIT'), 700);",
+  ].join(' ');
+  const child = spawn(process.execPath, ['-e', holder, w.dbPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const done = new Promise((res) => child.on('exit', res));
+  await new Promise((res) => child.stdout.once('data', res));
+  const r = M.transact(w.db, (tx) => tx.cache("INSERT INTO cache_meta(key,value) VALUES ('t','x')"), { lifecycle: true });
+  assert.equal(await done, 0);
+  assert.ok(r.lockMs >= 300, `lockMs ${r.lockMs}`);
+  assert.ok(r.bodyMs >= 0 && r.commitMs >= 0 && r.lockMs + r.bodyMs + r.commitMs <= r.txnMs + 0.001);
+  fs.writeFileSync(w.statusLog, `${holdRow('ACME-1')}\n`);
+  at(min(1));
+  const { out } = go(w);
+  for (const k of ['maxLockMs', 'maxBodyMs', 'maxCommitMs']) assert.equal(typeof out[k], 'number', k);
+  const split = JSON.parse(one(w.db, 'SELECT value FROM cache_meta WHERE key=?', [`txn:${out.run}`]).value);
+  assert.deepEqual(Object.keys(split).sort(), ['max_body_ms', 'max_commit_ms', 'max_lock_ms']);
+});
+
 test('IG3 rebaseStatusLog skips imported rows, imports new ones with rebase, counts identical lines and folds by ts', () => {
   const w = world();
   const A = holdRow('ACME-1', { ts: '2026-12-01T09:00:00Z' });

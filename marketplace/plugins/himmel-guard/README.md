@@ -39,7 +39,9 @@ himmel has not run this form live).
 
 Needs `bash` and `jq` on the machine. A missing `jq` or a malformed payload
 fails closed (the call is denied). The docker guard also needs `shfmt`; without
-it, a command that names docker or podman is refused.
+it, a command that names docker or podman is refused. The infrastructure guard
+needs `shfmt` to read a `$(...)` or backtick in a heredoc command; without it,
+such a command is refused.
 
 ## Optional: how to turn it on
 

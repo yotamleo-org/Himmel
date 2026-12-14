@@ -49,6 +49,9 @@ describe.skipIf(process.platform === "win32")("chief toggles, end to end", () =>
     for (const e of readdirSync(join(CHECKOUT, "scripts"))) if (e !== "lanes") symlinkSync(join(CHECKOUT, "scripts", e), join(repo, "scripts", e));
     for (const e of readdirSync(join(CHECKOUT, "scripts/lanes"))) if (e !== "lanes.local.json") symlinkSync(join(CHECKOUT, "scripts/lanes", e), join(repo, "scripts/lanes", e));
     symlinkSync(join(CHECKOUT, "docs"), join(repo, "docs"));
+    mkdirSync(join(home, ".claude/himmel"), { recursive: true });
+    writeFileSync(join(home, ".claude/himmel/state.json"), JSON.stringify({ schemaVersion: 1, harness: "claude",
+      targets: { user: { items: { "claude-plugins-pluginSet": { enabled: true, overrides: {} } } } } }));
     exe(join(bin, "crontab"), `#!/bin/sh
 f="$HOME/.fake-crontab"
 case "$1" in
@@ -81,7 +84,7 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     exe(doctor, "#!/bin/sh\nexit 0\n");
     const cron = join(bin, "crontab");
     env = {
-      PATH: `${bin}:${process.env.PATH}`, HOME: home, CONFIG_UI_IDLE_MS: "600000",
+      PATH: `${bin}:${process.env.PATH}`, HOME: home, TMPDIR: tmpdir(), CONFIG_UI_IDLE_MS: "600000",
       HIMMELCTL_REPO_ROOT: repo, HIMMEL_REPORT_DOCTOR: doctor, HIMMEL_RUNTIME_PREFLIGHT: "0",
       DOCTORCAD_CRONTAB: cron, QMD_CADENCE_CRONTAB: cron, GRAPHMAP_CRONTAB: cron, PIPELINE_CRONTAB: cron,
     };

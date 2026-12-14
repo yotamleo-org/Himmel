@@ -17,6 +17,9 @@ fi
 
 TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
+mkdir -p "$HIMMELCTL_CACHE_DIR"
+echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
 
 pass=0
 fail=0
@@ -66,6 +69,8 @@ make_mock_clone() {
     mkdir -p "$clone/scripts/guardrails" "$clone/scripts/lib"
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
+    mkdir -p "$clone/scripts/himmelctl/lib"
+    cp "$src_scripts/himmelctl/lib/state.js" "$src_scripts/himmelctl/lib/helpers.js" "$clone/scripts/himmelctl/lib/"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
     cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
@@ -600,6 +605,20 @@ assert_contains "installs the enabled @himmel plugin that is not installed" "plu
 assert_not_contains "never installs a plugin the user left disabled" "plugin install off-by-choice@himmel" "$log_inst_content"
 assert_not_contains "never installs a non-@himmel plugin" "plugin install ghost@nowhere" "$log_inst_content"
 
+mkdir -p "$TMP/no-snapshot-bin"
+cat > "$TMP/no-snapshot-bin/mktemp" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *.before.*) exit 1 ;; esac
+exec "$(command -v mktemp)" "\$@"
+EOF
+chmod +x "$TMP/no-snapshot-bin/mktemp"
+: > "$log_inst"
+out_inst=$(PATH="$TMP/no-snapshot-bin:$PATH" USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
+assert_contains "a failed settings snapshot is said" "could not snapshot" "$out_inst"
+assert_not_contains "a failed settings snapshot installs nothing" "plugin install i-have-adhd@himmel" "$(cat "$log_inst")"
+
 echo "Test: an empty installed_plugins.json is unreadable state, not 'nothing installed'"
 : > "$fake_home_inst/.claude/plugins/installed_plugins.json"
 : > "$log_inst"
@@ -680,6 +699,60 @@ fi
 log_prof_content="$(cat "$log_prof")"
 assert_contains "a corrupt profile registry still installs the settings-enabled plugin" "plugin install in-no-profile@himmel" "$log_prof_content"
 assert_not_contains "a corrupt profile registry adds no profile plugin" "plugin install find-docs@himmel" "$log_prof_content"
+
+echo "Test: (12777) enablement cleanup survives an interrupted install and keeps concurrent edits"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin" "$CHECKOUT_DIR/scripts/lanes"
+printf '%s\n' '{"name":"himmel","plugins":[{"name":"p-one","source":"./plugins/p-one"},{"name":"p-two","source":"./plugins/p-two"}]}' \
+    > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json"
+printf '%s\n' '{"floor":[],"base":["p-one@himmel","p-two@himmel"],"profiles":{}}' > "$CHECKOUT_DIR/scripts/lanes/plugin-profiles.json"
+mkdir -p "$TMP/unrecorded-cache"
+make_enabling_stub() {
+    cat > "$1" <<EOF
+#!/usr/bin/env bash
+case "\$*" in "plugin install "*) ;; *) exit 0 ;; esac
+s="\$HOME/.claude/settings.json"
+r="\$HOME/.claude/plugins/installed_plugins.json"
+jq --arg k "\$3" '.plugins[\$k] = [{scope:"user",installPath:"/x/1.0.0",version:"1.0.0"}]' "\$r" > "\$r.new" && mv "\$r.new" "\$r"
+jq --arg k "\$3" '.enabledPlugins[\$k] = true' "\$s" > "\$s.new" && mv "\$s.new" "\$s"
+$2
+EOF
+    chmod +x "$1"
+}
+enable_home() {
+    EN_HOME="$TMP/fake-home-enable-$1"
+    mkdir -p "$EN_HOME/.claude/plugins"
+    printf '%s\n' '{"theme":"dark"}' > "$EN_HOME/.claude/settings.json"
+    printf '%s\n' '{"version":2,"plugins":{}}' > "$EN_HOME/.claude/plugins/installed_plugins.json"
+}
+enable_run() {
+    USERPROFILE='' HOME="$EN_HOME" HIMMELCTL_CACHE_DIR="$TMP/unrecorded-cache" HIMMEL_UPDATE_CLAUDE_BIN="$1" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$EN_HOME/.claude/settings.json" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1 || true
+}
+# shellcheck disable=SC2016
+make_enabling_stub "$TMP/stub-kill" 'kill -KILL "$PPID"'
+make_enabling_stub "$TMP/stub-ok" 'exit 0'
+enable_home interrupted
+enable_run "$TMP/stub-kill" >/dev/null
+assert_contains "(12777) the interrupted run left the side effect behind" "p-one@himmel" "$(jq -c '.enabledPlugins // {}' "$EN_HOME/.claude/settings.json")"
+out_en=$(enable_run "$TMP/stub-ok")
+assert_contains "(12777) the healed key is named" "will revert p-one@himmel" "$out_en"
+if jq -e '(has("enabledPlugins") | not) and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
+    assert_pass "(12777) the next run heals the installed plugin's enablement"
+else
+    assert_fail "(12777) enablement left behind: $(cat "$EN_HOME/.claude/settings.json") — out: $out_en"
+fi
+if [ ! -e "$EN_HOME/.claude/settings.json.himmel-pending-strip" ]; then assert_pass "(12777) the finished cleanup is not queued again"; else assert_fail "(12777) the cleanup record is still there"; fi
+# shellcheck disable=SC2016
+make_enabling_stub "$TMP/stub-edit" 'jq --arg k "$3" '\''.userEdit = "kept" | if $k == "p-one@himmel" then .enabledPlugins[$k] = false else . end'\'' "$s" > "$s.new" && mv "$s.new" "$s"'
+enable_home concurrent
+out_en=$(enable_run "$TMP/stub-edit")
+if jq -e '.enabledPlugins == {"p-one@himmel": false} and .userEdit == "kept" and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
+    assert_pass "(12777) a choice made during the install survives the cleanup"
+else
+    assert_fail "(12777) concurrent edit lost: $(cat "$EN_HOME/.claude/settings.json") — out: $out_en"
+fi
 
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
 sentinel="$TMP/outside-config"

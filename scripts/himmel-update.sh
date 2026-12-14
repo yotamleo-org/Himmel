@@ -1053,10 +1053,19 @@ EOF
 }
 
 
+_user_records() {
+    [ -f "$ROOT/scripts/himmelctl/lib/state.js" ] && command -v node >/dev/null 2>&1 || return 1
+    node "$ROOT/scripts/himmelctl/lib/state.js" user-records "$1"
+}
+
+_listed_projects() {
+    [ -f "$ROOT/scripts/himmelctl/lib/state.js" ] && command -v node >/dev/null 2>&1 || return 0
+    node "$ROOT/scripts/himmelctl/lib/state.js" list-targets --json | jq -r '.[].path' | tr -d '\r'
+}
+
 rewire_statusline() {
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
-    local match_re='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
-    local cur lib="$ROOT/scripts/lib/wire-statusline.sh"
+    local dir
 
     echo ""
     echo "==> statusLine re-wire (hud migration)"
@@ -1064,6 +1073,25 @@ rewire_statusline() {
         echo "    skip: jq not on PATH (cannot inspect statusLine)."
         return 0
     fi
+    if _user_records wiring-statusline; then
+        _rewire_statusline_file "$settings"
+    else
+        echo "    wiring-statusline is not recorded at user scope — the user file is not written."
+    fi
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && [ -f "$dir/.claude/settings.local.json" ] || continue
+        _rewire_statusline_file "$dir/.claude/settings.local.json"
+    done <<EOF
+$(_listed_projects)
+EOF
+    return 0
+}
+
+_rewire_statusline_file() {
+    local settings="$1"
+    local match_re='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
+    local cur lib="$ROOT/scripts/lib/wire-statusline.sh"
+
     if [ ! -f "$settings" ]; then
         echo "    skip: settings file not found ($settings)."
         return 0
@@ -2778,6 +2806,76 @@ sync_marketplaces() {
     return 0
 }
 
+_replace_keeping_link() {
+    local src="$1" dest="$2" next
+    while [ -L "$dest" ]; do
+        next=$(readlink "$dest") || return 1
+        case "$next" in
+            /*) dest="$next" ;;
+            *)  dest="$(dirname "$dest")/$next" ;;
+        esac
+    done
+    if [ "$dest" != "$2" ]; then
+        if ! { next=$(mktemp "$dest.new.XXXXXX") && cp -p "$src" "$next"; }; then
+            echo "    warn: could not strip the install's enabledPlugins keys from $2 (its link target's directory is not writable)." >&2
+            return 1
+        fi
+        rm -f "$src"
+        src="$next"
+    fi
+    mv "$src" "$dest"
+}
+
+_journal_install_enables() {
+    local journal="$1" before="$2" keys="$3" old=/dev/null next had_file=true
+    [ -n "$before" ] || had_file=false
+    if [ -f "$journal" ]; then old="$journal"; fi
+    next=$(mktemp "$journal.XXXXXX") || return 1
+    if jq -n --argjson keys "$keys" --argjson had_file "$had_file" --slurpfile b "${before:-/dev/null}" --slurpfile o "$old" '
+            ($b[0] // {}) as $pre | $o[0] as $prev
+            | ($keys | map({key: ., value: $pre.enabledPlugins[.]}) | from_entries) as $now
+            | {had_file: (if $prev then $prev.had_file else $had_file end),
+               had_map: (if $prev then $prev.had_map else ($pre | has("enabledPlugins")) end),
+               prior: ($now + ($prev.prior // {}))}' > "$next" \
+        && mv "$next" "$journal"; then
+        return 0
+    fi
+    rm -f "$next"
+    return 1
+}
+
+_strip_install_enables() {
+    local settings="$1" before="$2" journal="$3" tmp="" done_ok=0
+    if [ ! -f "$settings" ]; then
+        done_ok=1
+    elif tmp=$(mktemp "$settings.strip.XXXXXX") && cp -p "$settings" "$tmp" \
+        && jq --slurpfile j "$journal" '
+            reduce ($j[0].prior | to_entries[]) as $e (.;
+                if .enabledPlugins[$e.key] == true
+                then (if $e.value == null then del(.enabledPlugins[$e.key]) else .enabledPlugins[$e.key] = $e.value end)
+                else . end)
+            | if .enabledPlugins == {} and ($j[0].had_map | not) then del(.enabledPlugins) else . end' \
+            "$settings" > "$tmp"; then
+        if jq -e '.had_file | not' "$journal" >/dev/null && jq -e '. == {}' "$tmp" >/dev/null; then
+            rm -f "$settings" "$tmp" && done_ok=1
+        elif [ -n "$before" ] && [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$before")" ]; then
+            rm -f "$tmp"
+            _replace_keeping_link "$before" "$settings" && done_ok=1
+        elif [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$settings")" ]; then
+            rm -f "$tmp" && done_ok=1
+        elif _replace_keeping_link "$tmp" "$settings"; then
+            done_ok=1
+        else
+            rm -f "$tmp"
+        fi
+    else
+        if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+        echo "    warn: could not strip the install's enabledPlugins keys from $settings." >&2
+    fi
+    if [ "$done_ok" = 1 ]; then rm -f "$journal"; fi
+    if [ -n "$before" ]; then rm -f "$before"; fi
+}
+
 install_missing_himmel_plugins() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
@@ -2789,18 +2887,48 @@ install_missing_himmel_plugins() {
         echo "    skip: jq not on PATH."
         return 0
     fi
-    if [ ! -f "$manifest" ] || [ ! -f "$settings" ] || [ ! -f "$installed" ]; then
+    local journal="$settings.himmel-pending-strip"
+    if [ -f "$journal" ]; then
+        if [ "$mode" = "check" ]; then
+            echo "    would finish an earlier run's enabledPlugins cleanup."
+        else
+            echo "    finishing an earlier run's enabledPlugins cleanup."
+            if [ -f "$settings" ]; then
+                jq -r --slurpfile j "$journal" '($j[0].prior | keys[]) as $k | select(.enabledPlugins[$k] == true and $j[0].prior[$k] != true)
+                    | "    will revert \($k) (claude plugin enable \($k) restores it)"' "$settings" 2>/dev/null || true
+            fi
+            _strip_install_enables "$settings" "" "$journal"
+        fi
+    fi
+    local recorded=0
+    _user_records claude-plugins-pluginSet && recorded=1
+    if [ ! -f "$manifest" ] || [ ! -f "$installed" ] || { [ "$recorded" = 1 ] && [ ! -f "$settings" ]; }; then
         echo "    skip: marketplace manifest, settings or installed-plugins state not found."
         return 0
     fi
+    local user_on='{}' project_on='{}' dir f one
+    if [ "$recorded" = 1 ]; then
+        user_on=$(jq -c '.enabledPlugins // {}' "$settings" 2>/dev/null || echo '{}')
+    fi
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        one='{}'
+        for f in "$dir/.claude/settings.json" "$dir/.claude/settings.local.json"; do
+            [ -f "$f" ] || continue
+            one=$(jq -c --argjson a "$one" '$a + (.enabledPlugins // {})' "$f" 2>/dev/null || printf '%s' "$one")
+        done
+        project_on=$(jq -cn --argjson a "$project_on" --argjson b "$one" '$a + ($b | with_entries(select(.value == true)))')
+    done <<EOF
+$(_listed_projects)
+EOF
     local mp_name specs
     mp_name=$(jq -r '.name // "himmel"' "$manifest" 2>/dev/null | tr -d '\r' || true)
     [ -n "$mp_name" ] || mp_name="himmel"
     local profiles="$ROOT/scripts/lanes/plugin-profiles.json"
     jq -e . "$profiles" >/dev/null 2>&1 || profiles=/dev/null
-    specs=$(jq -r --arg mp "$mp_name" --slurpfile s "$settings" --slurpfile i "$installed" --slurpfile p "$profiles" '
+    specs=$(jq -r --arg mp "$mp_name" --argjson u "$user_on" --argjson pj "$project_on" --slurpfile i "$installed" --slurpfile p "$profiles" '
         ($i[0].plugins | if type == "object" then . else empty end) as $have
-        | ($s[0].enabledPlugins // {}) as $on
+        | ($u + $pj) as $on
         | (try ((($p[0].base // []) + ($p[0].floor // []) + [($p[0].profiles // {})[]? | (.enable // [])[]])
             | map({key: ., value: true}) | from_entries) catch {}) as $prof
         | .plugins[]?.name | (. + "@" + $mp) as $spec
@@ -2818,7 +2946,23 @@ install_missing_himmel_plugins() {
         done
         return 0
     fi
-    local failed=""
+    local failed="" before="" strip
+    strip=$(printf '%s\n' "$specs" | jq -Rn --argjson u "$user_on" --argjson pj "$project_on" --argjson r "$recorded" \
+        '[inputs | select(length > 0) | . as $k | select($r == 0 or (($pj | has($k)) and $u[$k] != true))]')
+    if [ -f "$settings" ]; then
+        if ! { before=$(mktemp "$settings.before.XXXXXX") && cp -p "$settings" "$before"; }; then
+            if [ -n "$before" ]; then rm -f "$before"; fi
+            echo "    warn: could not snapshot $settings; skipping plugin install." >&2
+            return 0
+        fi
+    fi
+    if [ "$strip" != "[]" ]; then
+        if ! { mkdir -p "$(dirname "$journal")" && _journal_install_enables "$journal" "$before" "$strip"; }; then
+            if [ -n "$before" ]; then rm -f "$before"; fi
+            echo "    warn: could not record the enabledPlugins cleanup for $settings; skipping plugin install." >&2
+            return 0
+        fi
+    fi
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
         echo "    ==> claude plugin install $spec"
@@ -2826,6 +2970,11 @@ install_missing_himmel_plugins() {
     done <<EOF
 $specs
 EOF
+    if [ "$strip" != "[]" ]; then
+        _strip_install_enables "$settings" "$before" "$journal"
+    elif [ -n "$before" ]; then
+        rm -f "$before"
+    fi
     if [ -n "$failed" ]; then
         echo "    warn: failed to install:$failed — run \`claude plugin install <spec>\` yourself." >&2
     fi

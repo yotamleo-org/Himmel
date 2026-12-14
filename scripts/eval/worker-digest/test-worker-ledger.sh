@@ -783,6 +783,9 @@ corow 2026-10-06T12:00:30Z cgroup-oom ACME-4670 >"$TMP/co-events.jsonl"
 crec --ticket ACME-4670 || bad "the cgroup-oom record exits 0: $(head -c 300 "$TMP/co.out")"
 check "every timed failure in the window gets cause cgroup-oom" 'jq -es "$timed | length > 0 and all(.[]; .cause == \"cgroup-oom\")" "$TMP/co-f.jsonl" >/dev/null'
 check "a row with the cause still validates" 'python3 "$LL" validate "$TMP/co-f.jsonl" >/dev/null'
+corow 2026-10-06T12:00:30.123Z cgroup-oom ACME-4670 >"$TMP/co-events.jsonl"
+crec --ticket ACME-4670 || bad "the millisecond record exits 0: $(head -c 300 "$TMP/co.out")"
+check "a millisecond timestamp joins too" 'jq -es "$timed | length > 0 and all(.[]; .cause == \"cgroup-oom\")" "$TMP/co-f.jsonl" >/dev/null'
 { corow 2026-10-07T12:00:30Z cgroup-oom ACME-4670; corow 2026-10-06T12:00:30Z cgroup-oom ACME-9; corow 2026-10-06T12:00:30Z scoped ACME-4670; echo torn; } >"$TMP/co-events.jsonl"
 crec --ticket ACME-4670 || bad "the control record exits 0: $(head -c 300 "$TMP/co.out")"
 check "control: another day, another ticket or another cause gives no cause" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'

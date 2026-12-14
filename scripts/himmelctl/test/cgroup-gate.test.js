@@ -173,15 +173,152 @@ test('an_abort_row_gives_ABORT_exit_3_with_the_rollback_block_until_a_new_rehear
   const r = ctl(h, ['gate', '--stage', '1a']);
   assert.equal(r.code, 3, r.all);
   assert.match(r.out.split('\n')[0], /^ABORT oom_kill on himmel-ui\.service/);
-  assert.match(r.out, /^# rollback OP-2e$/m);
+  assert.match(r.out, /^# rollback OP-2e/m);
   assert.match(r.out, /check --stage 1a --step OP-1 --rollback$/m);
   record(h);
   assert.equal(ctl(h, ['gate', '--stage', '1a']).code, 0, 'a record rehearsed after the abort clears it');
 });
 
+test('a_partial_rollout_ABORT_prints_rollback_commands_only_for_steps_that_were_captured', () => {
+  const { h } = setup({ events: (n) => [{ ts: iso(n - HOUR), cause: 'abort', unit: 'station', reason: 'PSI memory full' }] });
+  const dir = path.join(h.env.HIMMEL_CGROUP_STATE_DIR, 'cgroup-capture');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const op of ['OP-1', 'OP-2']) fs.writeFileSync(path.join(dir, `stage-1a-${op}.json`), '{"units":{}}');
+  const r = ctl(h, ['gate', '--stage', '1a']);
+  assert.equal(r.code, 3, r.all);
+  const live = r.out.split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.ok(live.some((l) => l.startsWith('sudo rm -f /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf')), r.out);
+  assert.ok(!live.some((l) => /cgroup-units\.sh arm$/.test(l) || / --step OP-2e /.test(l)), r.out);
+  assert.match(r.out, /^# rollback OP-2e: SKIPPED, no capture/m);
+  assert.match(r.out, /^#\s+bash \S+cgroup-units\.sh arm$/m);
+});
+
+const WARDEN = (n) => [{ cgroup_id: 2, class: 'worker', peak: n }, { cgroup_id: 3, class: 'chief', peak: G }];
+function samples1c(now, o = {}) {
+  return samples(now, o).map((r, i) => {
+    const [w, c] = WARDEN(o.peak || 2 * G);
+    r.groups['t3code-a.scope'] = w;
+    r.groups['t3code-c.scope'] = c;
+    r.counts = { batch_suite_units: 0, stopped_workers: 0 };
+    if (o.edit) o.edit(r, i);
+    return r;
+  });
+}
+function observing(h, hours) {
+  const flag = path.join(h.env.HIMMEL_CGROUP_STATE_DIR, 'cgroup-warden.observe');
+  fs.mkdirSync(path.dirname(flag), { recursive: true });
+  fs.writeFileSync(flag, '');
+  const at = new Date(Date.now() - hours * HOUR);
+  fs.utimesSync(flag, at, at);
+}
+function classifiedAgo(h, minutes) {
+  const file = path.join(h.env.HIMMEL_CGROUP_STATE_DIR, 'cgroup-warden', 'classes.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{}\n');
+  const at = new Date(Date.now() - minutes * 60000);
+  fs.utimesSync(file, at, at);
+}
+function gate1c(o = {}) {
+  const h = home();
+  const now = Date.now();
+  if (o.observed !== null) observing(h, o.observed || 49);
+  classifiedAgo(h, o.classifiedMin || 1);
+  write(h.samples, samples1c(now, o));
+  write(h.events, o.events ? o.events(now) : []);
+  return ctl(h, ['gate', '--stage', '1c']);
+}
+test('gate_1c_passes_on_observe_rows_and_prints_the_worker_cap', () => {
+  const r = gate1c({ peak: 4 * G });
+  assert.equal(r.code, 0, r.all);
+  assert.match(r.out, new RegExp(`^PASS rows=\\d+ worker_peak=${4 * G} worker_cap=${8 * G}`));
+});
+
+test('gate_1c_fails_until_the_values_file_holds_the_cap_the_observed_peak_needs', () => {
+  const r = gate1c({ peak: 6 * G });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, new RegExp(`^FAIL worker peak ${6 * G} needs class_values\\.worker MemoryHigh=${7 * G} MemoryMax=${9 * G}`));
+});
+
+test('gate_1c_fails_until_observe_mode_has_lasted_the_whole_window', () => {
+  assert.match(gate1c({ observed: null }).out, /^FAIL the warden is not observing/);
+  const r = gate1c({ observed: 1 });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /^FAIL observe mode began 1h ago, the gate needs 48h/);
+});
+
+test('gate_1c_fails_when_the_warden_has_stopped_classifying', () => {
+  const r = gate1c({ classifiedMin: 20 });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /^FAIL the warden last classified 20 min ago/);
+});
+
+test('gate_1c_allows_an_extra_suite_unit_for_each_stopped_worker_and_no_more', () => {
+  const extra = (stopped) => ({ edit: (r, i) => { if (i === 100) r.counts = { batch_suite_units: 7, stopped_workers: stopped }; } });
+  assert.equal(gate1c(extra(1)).code, 0);
+  const r = gate1c(extra(0));
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /^FAIL 7 live batch suite units with 6 slots/);
+});
+
+const grow = (counter) => ({ edit: (r, i) => { if (i > 5) r.groups['himmel-batch.slice'] = Object.assign({ cgroup_id: 1, current: G, oom_kill: 0, oom_group_kill: 0, high: 0 }, { [counter]: 1 }); else r.groups['himmel-batch.slice'].high = 0; } });
+
+test('gate_1c_fails_on_an_unreviewed_batch_high_delta_and_passes_once_reviewed', () => {
+  const bad = gate1c(grow('high'));
+  assert.equal(bad.code, 1, bad.all);
+  assert.match(bad.out, /^FAIL himmel-batch\.slice high rose/);
+  const ok = gate1c(Object.assign({ events: (n) => [{ ts: iso(n), cause: 'high-reviewed', unit: 'himmel-batch.slice', reviewed: 'a large suite run' }] }, grow('high')));
+  assert.equal(ok.code, 0, ok.all);
+});
+
+test('gate_1c_fails_on_a_batch_kill_with_no_row_and_on_an_unreviewed_row', () => {
+  assert.match(gate1c(grow('oom_kill')).out, /^FAIL unrecorded=1\b/);
+  const r = gate1c({ events: (n) => [{ ts: iso(n - HOUR), cause: 'cgroup-oom', unit: 'himmel-batch-suite-1-1.scope', class: 'suite' }] });
+  assert.match(r.out, /^FAIL unreviewed cgroup-oom/);
+});
+
+test('gate_1c_fails_when_the_warden_never_classified_a_scope', () => {
+  const r = gate1c({ edit: (row) => { delete row.groups['t3code-a.scope']; delete row.groups['t3code-c.scope']; } });
+  assert.match(r.out, /^FAIL no sample holds a warden-classified scope/);
+});
+
+test('gate_1c_fails_on_a_gap', () => {
+  const r = gate1c({ hole: [Date.now() - 10 * HOUR, Date.now() - 10 * HOUR + 20 * 60000 + 1] });
+  assert.match(r.out, /^FAIL gap of \d+ min/);
+});
+
+test('status_lists_capped_workers_and_protected_chiefs_and_prints_an_abort_with_its_rollback', () => {
+  const h = home();
+  const root = path.join(h.dir, 'cg');
+  const slice = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice', 'app-t3code-agents-aa.slice');
+  const scope = (unit, max, low) => {
+    const d = path.join(slice, unit);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'memory.max'), `${max}\n`);
+    fs.writeFileSync(path.join(d, 'memory.low'), `${low}\n`);
+  };
+  scope('t3code-w.scope', 8 * G, 0);
+  scope('t3code-c.scope', 'max', 3 * G);
+  scope('t3code-u.scope', 'max', 0);
+  h.env.HIMMEL_CGROUP_ROOT = root;
+  const state = path.join(h.env.HIMMEL_CGROUP_STATE_DIR, 'cgroup-warden');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'classes.json'), JSON.stringify({ 't3code-w.scope': 'worker', 't3code-c.scope': 'chief' }, null, 2));
+  const quiet = ctl(h, ['status']);
+  assert.equal(quiet.code, 0, quiet.all);
+  assert.match(quiet.out, /^capped workers: 1$/m);
+  assert.match(quiet.out, /^ {2}t3code-w\.scope/m);
+  assert.match(quiet.out, /^protected chiefs: 1$/m);
+  assert.match(quiet.out, /^unclassified: 1$/m);
+  write(h.events, [{ ts: iso(Date.now()), cause: 'abort', unit: 't3code-c.scope', reason: 'oom_kill on t3code-c.scope' }]);
+  const r = ctl(h, ['status']);
+  assert.equal(r.code, 3, r.all);
+  assert.match(r.out, /^ABORT oom_kill on t3code-c\.scope/m);
+  assert.match(r.out, /^# rollback OP-3/m);
+});
+
 test('a_gate_that_does_not_exist_yet_is_a_usage_error', () => {
   const h = home();
-  assert.equal(ctl(h, ['gate', '--stage', '1c']).code, 2);
+  assert.equal(ctl(h, ['gate', '--stage', '2-ui']).code, 2);
 });
 
 test('print_refuses_OP_2e_while_gate_1a_is_not_PASS_and_keeps_its_rollback', () => {
@@ -204,7 +341,7 @@ test('print_recomputes_the_gate_and_brackets_every_step_with_capture_and_check',
   assert.equal(r.code, 0, r.all);
   const block = r.out.split(/^# OP-2e /m)[1].split(/^# rollback /m)[0].split('\n').slice(1).filter((l) => l && !l.startsWith('#'));
   assert.equal(block[0], 'himmelctl cgroup capture --stage 1a --step OP-2e');
-  assert.match(block[1], /^test -e "\$HOME\/\.himmel\/state\/cgroup-run\.observe" && himmelctl cgroup gate --stage 1a && himmelctl cgroup precheck --stage 1a himmel-batch\.slice && bash \S+\/scripts\/station-ops\/cgroup-units\.sh arm --enforce$/);
+  assert.match(block[1], /^test -e "\$HOME\/\.himmel\/state\/cgroup-run\.observe" && himmelctl cgroup gate --stage 1a && himmelctl cgroup precheck --stage 1a himmel-batch\.slice && CGROUP_UNITS_VALUES= bash \S+\/scripts\/station-ops\/cgroup-units\.sh arm --enforce$/);
   assert.equal(block[block.length - 1], 'himmelctl cgroup check --stage 1a --step OP-2e');
   assert.match(r.out, /cgroup-units\.sh arm && systemctl --user enable --now himmel-cgroup-sampler\.service/);
   assert.match(r.out, /^#\s+systemctl --user disable --now himmel-cgroup-sampler\.service$/m);

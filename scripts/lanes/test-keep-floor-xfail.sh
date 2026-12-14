@@ -116,5 +116,30 @@ t_eq "the suite fails on a duplicate slice line" 1 "$rc"
 rc="$(suite_run "$T/absent-slice-file")"
 t_eq "the suite fails on a missing slice file" 1 "$rc"
 
+matrix_rc() (
+  KF_REPO="$T/matrix"
+  mkdir -p "$KF_REPO/scripts/ci"
+  printf 'cat plan\n' > "$KF_REPO/scripts/ci/run-shell-tests.sh"
+  printf '[RUN ] %s\n' "${KF_G2_SUITES[@]}" > "$KF_REPO/plan"
+  if [ "$1" = full ]; then
+    bash "$XF_HERE/../ci/impacted-selection.sh" "" > "$T/manifest" || exit 1
+  else
+    printf "mode %s\n" "$1" > "$T/manifest"
+  fi
+  case "$2" in
+    selected) printf 'suite %s\n' "${KF_G2_SUITES[@]}" >> "$T/manifest" ;;
+    partial) printf 'suite %s\n' "${KF_G2_SUITES[@]:1}" >> "$T/manifest" ;;
+    skipped) printf '[RUN ] %s\n' "${KF_G2_SUITES[@]:1}" > "$KF_REPO/plan" ;;
+  esac
+  printf 'shard 8/20\nran 0 %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
+  kf_matrix_covers_group2 "$T/manifest"
+  echo $?
+)
+t_eq "full matrix covers the floor" 0 "$(matrix_rc full all)"
+t_eq "matrix selection covers the floor even when this shard runs only one member" 0 "$(matrix_rc impacted selected)"
+t_eq "one unselected suite requires a local run" 1 "$(matrix_rc impacted partial)"
+t_eq "one filtered suite requires a local run" 1 "$(matrix_rc full skipped)"
+t_eq "invalid selection cannot stand in for the floor" 1 "$(matrix_rc unknown all)"
+
 printf 'keep-floor-xfail: pass=%d fail=%d\n' "$XF_PASS" "$XF_FAIL"
 [ "$XF_FAIL" -eq 0 ]

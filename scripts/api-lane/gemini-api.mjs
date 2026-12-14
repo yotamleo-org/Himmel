@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // one-shot Gemini API launcher.
-// Sends ONE tool-free prompt to the Gemini Developer API (generateContent), billed to the Google account named by
+// Sends one prompt (tool-free by default) to the Gemini Developer API (generateContent), billed to the Google account named by
 // HIMMEL_GEMINI_ACCOUNT, under the same cap / reserve / settle ledger as the Anthropic and OpenAI API lanes
 // (scripts/lib/api-credit-state.mjs), kept on its own roster so the three never share an account.
 //
 // Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P
 //                            [--output-format text|json] [--effort minimal|low|medium|high]
-//                            [--append-system-prompt-file F]  (no other flags)
+//                            [--append-system-prompt-file F] [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
 //        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
 // Env:   HIMMEL_API_LANE=on  HIMMEL_GEMINI_ACCOUNT=<A|B|C|D>   (auto is not supported)
 //        [HIMMEL_GEMINI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-gemini/config.json
@@ -33,6 +33,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readonlyTools, toolBudget, ToolRefusal } from './readonly-tools.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
 import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
@@ -48,7 +49,7 @@ const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
 // A non-streaming gemini-4 request stops here with CONTINUATION: https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference
 const REQUEST_OUT_CAP = 32768n;
-const MAX_REQUESTS = 3;
+const MAX_REQUESTS = 6;
 const EFFORTS = ['minimal', 'low', 'medium', 'high'];
 
 export class Refusal extends Error {}
@@ -93,6 +94,9 @@ function parseArgs(argv) {
     else if (a === '--output-format') o.format = value(i++, a);
     else if (a === '--effort') o.effort = value(i++, a);
     else if (a === '--append-system-prompt-file') o.sysFile = value(i++, a);
+    else if (a === '--tools') o.tools = value(i++, a);
+    else if (a === '--tool-root') o.toolRoot = value(i++, a);
+    else if (a === '--tool-ref') o.toolRef = value(i++, a);
     else refuse(`unsupported flag ${a.slice(0, 40)}`);
   }
   if (!o.p) refuse('-p is required');
@@ -419,7 +423,7 @@ function resolveGuardRoots(env) {
   return { lunaRoots, handoverRoots };
 }
 
-export function preReservationPathScan({ corpora, purpose, provider, texts, files = [], env, stationEnv }) {
+export function preReservationPathScan({ corpora, purpose, provider, texts, files = [], env, stationEnv, pinnedBlob = false }) {
   let matrix;
   try { matrix = loadMatrix(); } catch { refuse('egress: matrix is unreadable'); }
   if (!Array.isArray(matrix.purposes) || !matrix.purposes.includes(purpose)) refuse(`egress: unknown purpose ${purpose}`);
@@ -433,13 +437,14 @@ export function preReservationPathScan({ corpora, purpose, provider, texts, file
     checkCell(corpus);
   }
 
-  checkEgressPaths({ texts, files, env }, checkCell);
+  const code = pinnedBlob && files.length > 0 && corpora.length === 1 && corpora[0] === 'himmel-code' && purpose === 'inference';
+  checkEgressPaths({ texts, files, env, code }, checkCell);
   if (stationEnv.HOME !== env.HOME) {
-    checkEgressPaths({ texts, files, env: stationEnv }, checkCell);
+    checkEgressPaths({ texts, files, env: stationEnv, code }, checkCell);
   }
 }
 
-function checkEgressPaths({ texts, files, env }, checkCell) {
+function checkEgressPaths({ texts, files, env, code }, checkCell) {
   const phiRoots = collectPhiRoots(env);
   const { lunaRoots, handoverRoots } = resolveGuardRoots(env);
   const homeRaw = env.HOME ? stripTrailingSlash(env.HOME) : '';
@@ -479,6 +484,10 @@ function checkEgressPaths({ texts, files, env }, checkCell) {
     }
   }
 
+  const checkLiteral = (corpus, why) => {
+    if (code && ['luna-personal', 'luna-clippings', 'handover-state'].includes(corpus)) return;
+    checkCell(corpus, why);
+  };
   const MAX_EGRESS_CANDIDATES = 20000;
   const MAX_PATH_SCAN_LEN = 4096;
   const MAX_PATH_PREFIXES = 32;
@@ -506,7 +515,7 @@ function checkEgressPaths({ texts, files, env }, checkCell) {
     const real = canonPath(expanded);
     if (real === '/' || (homeReal && real === homeReal)) return;
     const pc = classify(expanded, real);
-    if (pc) checkCell(pc, 'payload path');
+    if (pc) checkLiteral(pc, 'payload path');
   };
   for (const text of texts) {
     if (!text) continue;
@@ -519,12 +528,12 @@ function checkEgressPaths({ texts, files, env }, checkCell) {
       if (luna.raw !== '/' && (text.includes(luna.raw) || text.includes(luna.real))) {
         const onlyClippings = !text.replaceAll(`${luna.raw}/Clippings`, '').includes(luna.raw)
           && !text.replaceAll(`${luna.real}/Clippings`, '').includes(luna.real);
-        checkCell(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
+        checkLiteral(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
       }
     }
     for (const handover of handoverRoots) {
       if (handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
-        checkCell('handover-state', 'payload handover root');
+        checkLiteral('handover-state', 'payload handover root');
       }
     }
     const hasSepBefore = (idx) => idx === 0
@@ -686,10 +695,15 @@ async function main() {
   const files = o.sysFile ? [o.sysFile, sysReal] : [];
   preReservationPathScan({ ...guard, texts: [system, prompt], files });
 
+  if (o.tools && (o.corpora.length !== 1 || o.corpora[0] !== 'himmel-code' || o.purpose !== 'inference')) {
+    refuse('tools require --corpus himmel-code --purpose inference');
+  }
+  const tools = readonlyTools(o, input => preReservationPathScan({ ...guard, ...input }));
   const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
   const jobId = `gemini-${Date.now()}-${process.pid}`;
-  admitPrivate({ ...egress, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
-    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file)))], refuse });
+  const admit = (size) => admitPrivate({ ...egress, account: letter, bytes: size, items: 1, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file))), ...(tools ? [resolve(o.toolRoot)] : [])], refuse });
+  if (!tools) admit(bytes);
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
@@ -712,11 +726,19 @@ async function main() {
   if (maxOut > outCap) maxOut = outCap;
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
-  reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
-
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Number(maxOut) } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (o.effort) body.generationConfig.thinkingConfig = { thinkingLevel: o.effort };
+
+  const toolCap = o.model.startsWith('gemini-4-') ? REQUEST_OUT_CAP : MAX_OUT_CAP;
+  if (tools) {
+    body.tools = [{ functionDeclarations: tools.declarations }];
+    body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano, price, toolCap);
+    if (body.generationConfig.maxOutputTokens < MIN_OUT) refuse('budget too small for this prompt and model');
+    admit(Buffer.byteLength(JSON.stringify(body)));
+  }
+
+  reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
 
   if (probe) {
     try { probe.claim(jobId, Buffer.byteLength(JSON.stringify(body)), body.generationConfig.maxOutputTokens); } catch (e) {
@@ -735,6 +757,11 @@ async function main() {
   let nanoCost = 0n;
   const costMicro = () => (nanoCost + 999n) / 1000n;
   const settleSpent = () => warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro()), completion: 'verified' }, ledgerEnv));
+  function refusedRound(e) {
+    settleSpent();
+    process.stderr.write(`gemini-api: tool round refused: ${oneLine(e?.message || 'unknown', key)}\n`);
+    return 1;
+  }
   let data, reason;
   let result = '';
   let notResumed = '';
@@ -743,7 +770,9 @@ async function main() {
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, callS * 1000);
   try {
-    for (let request = 1; ; request++) {
+    let continuations = 0;
+    let generated = 0n;
+    for (;;) {
       let status, text;
       try {
         ({ status, text } = await post(`${apiBase}/models/${o.model}:generateContent`,
@@ -785,8 +814,29 @@ async function main() {
       }
       for (const k of Object.keys(total)) total[k] += t[k];
       nanoCost += BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
+      const candidate = data.candidates?.[0];
+      reason = candidate?.finishReason;
+      if (tools && reason !== 'CONTINUATION') {
+        const content = candidate?.content;
+        const calls = (Array.isArray(content?.parts) ? content.parts : []).filter(p => p?.functionCall).map(p => p.functionCall);
+        if (reason !== 'STOP') break;
+        if (calls.length) {
+          try {
+            const outputs = tools.run(calls);
+            const parts = calls.map(({ name, id }, i) => ({
+              functionResponse: { name, id, response: { output: outputs[i] } },
+            }));
+            delete body.continuationToken;
+            generated = 0n;
+            body.contents.push(content, { role: 'user', parts });
+            body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano - nanoCost, price, toolCap);
+            if (body.generationConfig.maxOutputTokens < MIN_OUT) throw new ToolRefusal('budget exhausted');
+            admit(Buffer.byteLength(JSON.stringify(body)));
+          } catch (e) { return refusedRound(e); }
+          continue;
+        }
+      }
       result += textOf(data);
-      reason = data.candidates?.[0]?.finishReason;
       if (probe) {
         const fault = reason !== 'STOP' ? `finish reason ${oneLine(reason ?? 'unknown', key)}`
           : data.modelVersion !== o.model ? 'wrong model' : typeof data.responseId !== 'string' || !data.responseId ? 'no response id'
@@ -800,14 +850,24 @@ async function main() {
       if (reason !== 'CONTINUATION') break;
 
       const token = data.candidates[0].continuationToken;
-      const generated = BigInt(total.answer + total.thinking);
+      generated += BigInt(t.answer + t.thinking);
       const nextInput = (BigInt(t.prompt) > inputUpper ? BigInt(t.prompt) : inputUpper) + generated;
       if (typeof token !== 'string' || !token || token === body.continuationToken) notResumed = 'no continuation token';
-      else if (request === MAX_REQUESTS) notResumed = 'request limit reached';
+      else if (++continuations >= MAX_REQUESTS) notResumed = 'request limit reached';
       else if (generated >= maxOut) notResumed = 'output limit reached';
-      else if (nanoCost + nextInput * price.input + (maxOut - generated) * price.output > budgetNano) notResumed = 'the budget cannot cover another request';
+      else if (tools) {
+        const replay = { ...body, continuationToken: token };
+        const remaining = budgetNano - nanoCost - generated * price.input;
+        const cap = Math.min(body.generationConfig.maxOutputTokens, Number(maxOut - generated));
+        body.generationConfig.maxOutputTokens = Math.min(toolBudget(replay, remaining, price, cap),
+          Number((budgetNano - nanoCost - nextInput * price.input) / price.output));
+        if (body.generationConfig.maxOutputTokens < MIN_OUT) notResumed = 'the budget cannot cover another request';
+      } else if (nanoCost + nextInput * price.input + (maxOut - generated) * price.output > budgetNano) notResumed = 'the budget cannot cover another request';
       if (notResumed) break;
       body.continuationToken = token;
+      if (tools) {
+        try { admit(Buffer.byteLength(JSON.stringify(body))); } catch (e) { return refusedRound(e); }
+      }
     }
   } finally { clearTimeout(timer); }
 
@@ -846,7 +906,7 @@ async function main() {
 const isEntry = () => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { return false; } };
 if (process.argv[1] && isEntry()) {
   main().then(finish, async (e) => {
-    if (e instanceof Refusal || e instanceof BudgetRefusal) {
+    if (e instanceof ToolRefusal || e instanceof Refusal || e instanceof BudgetRefusal) {
       process.stderr.write(`gemini-api: refused: ${e.message}\n`);
       return finish(2);
     }

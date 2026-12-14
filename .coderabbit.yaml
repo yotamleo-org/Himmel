@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit review settings. This is the GitHub App's config --
-# the App is the ONLY CodeRabbit surface himmel uses -- and it
-# overrides the org dashboard for this repo.
+# CodeRabbit review settings. This is the GitHub App's config, and it
+# overrides the org dashboard for this repo. Internal PRs get no trigger:
+# docs/internals/enforcement.md, "CodeRabbit: local CLI for internal work".
 #
 # Decisions:
 #   - profile chill: CodeRabbit is one finding source in a multi-critic panel;

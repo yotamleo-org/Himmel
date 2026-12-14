@@ -99,7 +99,10 @@ export function classOfModel(table, model, registry) {
   return null;
 }
 
+const subscriptionJudge = (kind, lane) => kind === 'judge' && /^antigravity/i.test(lane ?? '');
+
 export function rankedModels(registry, entry, cls, chainName, { effort = null, kind = null } = {}) {
+  if (subscriptionJudge(kind, entry)) return [];
   const lanes = NATIVE_ENTRIES.includes(entry)
     ? claudeLanes(registry)
     : (registry.lanes ?? []).filter((l) => l.id === entry).map((l) => effectiveLane(registry, l));
@@ -160,6 +163,7 @@ export function resolveModel(registry, { lane, modelClass, chain, effort = null,
     : (registry.lanes ?? []).filter((l) => l.id === lane).map((l) => effectiveLane(registry, l));
   const ranked = lanes.flatMap((l) => (l.models ?? []).map((m) => ({ lane: l, model: m })));
   const refusal = (next) => ({ refusal: 'no-model-for-class', next });
+  if (subscriptionJudge(kind, lane)) return refusal('Antigravity subscription judges are disabled. Use api-gemini.');
   let hit;
   if (present(model)) {
     hit = ranked.find((r) => r.model.id === model);
@@ -305,7 +309,8 @@ function openAuthority(table, snapshot, row, step, ask, rung) {
 function candidates(registry, snapshot, chainName, chain, cls, { effort = null, kind = null, provider } = {}) {
   const out = [];
   for (const entry of chain.lanes) {
-    const ranked = rankedModels(registry, entry, cls, chainName, { effort, kind });
+    const ranked = rankedModels(registry, entry, cls, chainName, { effort, kind })
+      .filter(({ model }) => kind !== 'judge' || !effort || effortsForClass(model, cls).includes(effort));
     if (!ranked.length) continue;
     if (NATIVE_ENTRIES.includes(entry)) {
       const alias = ranked[0].lane.id;
@@ -573,7 +578,7 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
   const usable = inScope.filter((p) => !shadowed.has(p));
   const pairs = new Map();
   for (const entry of chain.lanes) {
-    if (chain.fallback?.[entry] === 'explicit-only') continue;
+    if (subscriptionJudge(kind, entry) || chain.fallback?.[entry] === 'explicit-only') continue;
     const lanes = NATIVE_ENTRIES.includes(entry) ? claudeLanes(registry) : (registry.lanes ?? []).filter((l) => l.id === entry);
     for (const lane of lanes) {
       const state = snapshot.lanes[entry === 'api' ? entry : lane.id];
@@ -1231,6 +1236,9 @@ function compare(table, route, ask, given, registry = loadRegistry()) {
   const instLane = laneOfInstance(given.instance);
   if (present(given.instance) && !instLane) {
     return { kindRefusal: refused(table, 'no-lane', `no ranked driver lane for instance ${given.instance}`, route.rule) };
+  }
+  if (subscriptionJudge(ask.kind, instLane) || subscriptionJudge(ask.kind, given.lane)) {
+    return { kindRefusal: refused(table, 'no-lane', 'Antigravity subscription judges are disabled. Use api-gemini.', route.rule) };
   }
   const gateLane = instLane ?? (String(given.lane ?? '').startsWith('antigravity-t3') ? given.lane : null);
   if (gateLane?.startsWith('antigravity-t3')) {

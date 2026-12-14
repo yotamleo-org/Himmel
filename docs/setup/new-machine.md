@@ -356,8 +356,8 @@ node scripts/himmelctl/bin.js install --scope user
 ```
 
 `setup.sh` installs the contributor checks. The dry run prints the plan. The last command installs.
-`setup.sh` and the install take about two minutes each. Together they download about 2 GB of search
-models (the qmd index).
+`setup.sh` and the install take about two minutes each. Together they download about 3 GB for qmd
+search: a ~1 GB clone of the qmd source and about 2.1 GB of search models.
 
 **Step 5. Check the result.**
 

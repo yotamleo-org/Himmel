@@ -11,10 +11,6 @@
 # edit of a live settings.json, which is hook-blocked (block-edit-live-settings)
 # precisely because a hand edit drifts from the template silently.
 #
-# This script is the ONLY sanctioned writer for that flip, and it writes solely
-# through `claude plugin enable|disable <spec> --scope user`. It never opens a
-# settings.json.
-#
 # Cadences do NOT use this script: an unattended worker that needs an on-demand
 # plugin force-enables it per run via a settings fragment
 # (scripts/luna/pipeline-cadence.sh) so the machine's own profile
@@ -31,9 +27,9 @@
 #   list              Print both tiers with each plugin's LIVE enabled/disabled
 #                     state, and the `neededBy` line for every on-demand entry.
 #   lean              Disable every on-demand plugin that is currently enabled.
-#   full              Enable every installed on-demand plugin at user scope.
-#   enable  <spec>    Enable one plugin at user scope.
-#   disable <spec>    Disable one plugin at user scope.
+#   full              Enable every installed on-demand plugin.
+#   enable  <spec>    Enable one plugin.
+#   disable <spec>    Disable one plugin.
 #
 # <spec> takes the full `plugin@marketplace` form, or a bare plugin name when
 # that name is unambiguous across the template's two tiers.
@@ -117,10 +113,13 @@ ONDEMAND_SPECS="$(jq -r '(.onDemandPlugins // {}) | keys[]' "$TEMPLATE" | tr -d 
 load_live() {
   LIVE_JSON="$(claude plugin list --json 2>/dev/null | tr -d '\r')" || LIVE_JSON=""
   if [ -n "$LIVE_JSON" ] && printf '%s\n' "$LIVE_JSON" | jq -e 'type == "array" and all(.[]; (.id | type) == "string" and (.scope | type) == "string" and (.enabled | type) == "boolean")' >/dev/null 2>&1; then
-    if ! LIVE="$(printf '%s\n' "$LIVE_JSON" | jq -r '
+    if ! LIVE="$(printf '%s\n' "$LIVE_JSON" | jq -r --arg scope "$TARGET_SCOPE" --arg dir "$PROJECT_DIR" '
         [ .[] | select(.scope == "user") ] as $u
+        | [ .[] | select($scope == "local" and .projectPath == $dir) ] as $p
         | if ($u | map(.id) | unique | length) != ($u | length) then error("duplicate user row")
-          else $u[] | "\(.id)\t\(if .enabled then "enabled" else "disabled" end)" end' | sort -u)"; then
+          else reduce ($u + ($p | map(select(.scope == "project"))) + ($p | map(select(.scope == "local"))))[] as $r
+                 ({}; .[$r.id] = (if $r.enabled then "enabled" else "disabled" end))
+               | to_entries[] | "\(.key)\t\(.value)" end' | sort)"; then
       echo "plugin-profile: 'claude plugin list --json' returned an unrecognized response — cannot read live plugin state" >&2
       return 1
     fi
@@ -135,7 +134,7 @@ load_live() {
   EMPTY_LIST_RESPONSE="No plugins installed. Use \`claude plugin install\` to install a plugin."
   if [ "$LIVE_NORMALIZED" = "$EMPTY_LIST_RESPONSE" ]; then
     LIVE=""
-  elif ! LIVE="$(printf '%s\n' "$LIVE_NORMALIZED" | awk '
+  elif ! LIVE="$(printf '%s\n' "$LIVE_NORMALIZED" | awk -v target="$TARGET_SCOPE" '
     function invalid() { bad = 1; exit 1 }
     NR == 1 {
       if ($0 != "Installed plugins:") invalid()
@@ -170,23 +169,56 @@ load_live() {
         key = spec "\t" scope
         if (key in seen) invalid()
         seen[key] = 1
-        print spec "\t" $3
       }
+      r = scope == "local" ? 3 : scope == "project" ? 2 : 1
+      if ((scope == "user" || target == "local") && r >= rank[spec]) { rank[spec] = r; live[spec] = $3 }
       stage = 0
       next
     }
     { invalid() }
-    END { if (!bad && (stage != 0 || count == 0)) exit 1 }
-  ' | sort -u)"; then
+    END {
+      if (bad || stage != 0 || count == 0) exit 1
+      for (k in live) print k "\t" live[k]
+    }
+  ' | sort)"; then
     echo "plugin-profile: 'claude plugin list' returned an unrecognized response — cannot read live plugin state" >&2
     return 1
   fi
 }
+
+TARGET_SCOPE=user
+PROJECT_DIR="$PWD"
+STATE_JS="$REPO_ROOT/scripts/himmelctl/lib/state.js"
+if [ "$VERB" != "list" ]; then
+  command -v node >/dev/null 2>&1 || { echo "plugin-profile: node required" >&2; exit 1; }
+  LISTED="$(node "$STATE_JS" list-targets --json --for "$PWD")" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
+  N_LISTED="$(printf '%s' "$LISTED" | jq 'length')" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
+  if [ "$N_LISTED" != "0" ]; then
+    TARGET_SCOPE=local
+    PROJECT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd -P)"
+    cd "$PROJECT_DIR"
+  elif ! node "$STATE_JS" user-records claude-plugins-pluginSet; then
+    echo "plugin-profile: $PWD is not a given scope, and the plugin set is no longer recorded at user scope." >&2
+    exit 2
+  fi
+fi
 load_live || exit 1
+
+settings_state() {
+  for _f in "$PROJECT_DIR/.claude/settings.local.json" "$PROJECT_DIR/.claude/settings.json"; do
+    [ -f "$_f" ] || continue
+    _v="$(jq -r --arg k "$1" '.enabledPlugins[$k] | if . == true then "enabled" elif . == false then "disabled" else empty end' "$_f" | tr -d '\r')"
+    if [ -n "$_v" ]; then printf '%s' "$_v"; return 0; fi
+  done
+  return 1
+}
 
 live_state() {
   _s="$(printf '%s\n' "$LIVE" | awk -F'\t' -v k="$1" '$1 == k { print $2; exit }')"
-  [ -n "$_s" ] && printf '%s' "$_s" || printf 'absent'
+  [ -n "$_s" ] || { printf 'absent'; return 0; }
+  if [ "$TARGET_SCOPE" = local ] && settings_state "$1"; then return 0; fi
+  printf '%s' "$_s"
 }
 
 in_list() {
@@ -221,25 +253,25 @@ apply() {
     return 1
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY: claude plugin $1 $2 --scope user"
+    echo "DRY: claude plugin $1 $2 --scope $TARGET_SCOPE"
     return 0
   fi
-  if ! _out="$(claude plugin "$1" "$2" --scope user 2>&1)"; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' failed:" >&2
+  if ! _out="$(claude plugin "$1" "$2" --scope "$TARGET_SCOPE" 2>&1)"; then
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' failed:" >&2
     printf '%s\n' "$_out" | sed 's/^/    /' >&2
     return 1
   fi
   _wst="enabled"; [ "$1" = "disable" ] && _wst="disabled"
   if ! load_live; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' exited 0 but could not verify the change: 'claude plugin list' could not be re-read; user-scope state of $2 is unknown." >&2
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' exited 0 but could not verify the change: 'claude plugin list' could not be re-read; $TARGET_SCOPE-scope state of $2 is unknown." >&2
     return 1
   fi
   _got="$(live_state "$2")"
   if [ "$_got" != "$_wst" ]; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' exited 0 but $2 is still $_got at user scope (wanted $_wst)." >&2
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' exited 0 but $2 is still $_got at $TARGET_SCOPE scope (wanted $_wst)." >&2
     return 1
   fi
-  echo "  user scope changed: $1 $2 (re-read: $_got); project/local settings may override effective state"
+  echo "  $TARGET_SCOPE scope changed: $1 $2 (re-read: $_got); project/local settings may override effective state"
 }
 
 if [ "$VERB" = "list" ]; then
@@ -328,14 +360,15 @@ fi
 
 STATE="$(live_state "$RESOLVED")"
 if [ "$STATE" = "absent" ]; then
-  echo "plugin-profile: $RESOLVED is not installed at user scope." >&2
+  _where="at user scope"; [ "$TARGET_SCOPE" = local ] && _where="at user scope or in this project"
+  echo "plugin-profile: $RESOLVED is not installed $_where." >&2
   echo "  Install it first: bash scripts/machine-setup/install-plugins.sh --scope user" >&2
   exit 1
 fi
 
 WANT="disabled"; [ "$VERB" = "enable" ] && WANT="enabled"
 if [ "$STATE" = "$WANT" ]; then
-  echo "  user scope already $WANT: $RESOLVED; project/local settings may override effective state"
+  echo "  $TARGET_SCOPE scope already $WANT: $RESOLVED; project/local settings may override effective state"
   exit 0
 fi
 

@@ -537,7 +537,8 @@ function settingsLayerFiles(file, ctx, item) {
   const userFile = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'settings.json');
   if (ctx.scope === 'user') return { primary: userFile, files: [userFile] };
   const shared = resolveConfigFile(file, ctx);
-  return { primary: scopeFile, files: [localFile, ...(shared === localFile ? [] : [shared]), userFile] };
+  const project = [localFile, ...(shared === localFile ? [] : [shared])];
+  return { primary: scopeFile, files: ctx.ignoreUserLayer ? project : [...project, userFile] };
 }
 
 function probeSettingsKey(item, ctx) {

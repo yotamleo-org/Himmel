@@ -199,3 +199,71 @@ test('check_without_a_capture_refuses_even_for_a_step_with_no_service', () => {
   assert.equal(r.code, 1);
   assert.match(r.err, /REFUSED: no capture for stage 1a step OP-2/);
 });
+
+const G = 1024 ** 3;
+const block = (unit, cls, high, max, swap, low) => `Id=${unit}\nMemoryHigh=${high}\nMemoryMax=${max}\nMemorySwapMax=${swap}\nMemoryLow=${low}\n\nId=${unit}\nWardenClass=${cls}\n`;
+const worker = (unit, capped = true) => (capped ? block(unit, 'worker', 6 * G, 8 * G, 2 * G, 0) : block(unit, 'worker', 'infinity', 'infinity', 'infinity', 0));
+const chief = (unit, low = 3 * G) => block(unit, 'chief', 'infinity', 'infinity', 'infinity', low);
+
+function op3e(shows, rollback = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-check-1b-'))) {
+  const file = path.join(dir, 'show.txt');
+  fs.writeFileSync(file, shows.join('\n'));
+  const o = { env: { HOME: dir, HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state') }, showFrom: file, rollback };
+  return { dir, capture: () => cgroup.capture('1b', 'OP-3e', o), check: () => cgroup.check('1b', 'OP-3e', o) };
+}
+
+test('check_OP_3e_passes_on_capped_workers_and_protected_chiefs', () => {
+  const c = op3e([worker('t3code-a.scope'), chief('t3code-c.scope')]);
+  c.capture();
+  assert.equal(c.check().code, 0, c.check().stdout);
+});
+
+test('check_OP_3e_fails_on_one_uncapped_worker_scope', () => {
+  const c = op3e([worker('t3code-a.scope'), worker('t3code-b.scope', false), chief('t3code-c.scope')]);
+  c.capture();
+  const r = c.check();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /^FAIL t3code-b\.scope MemoryMax /m);
+  assert.doesNotMatch(r.stdout, /t3code-a\.scope/);
+});
+
+test('check_OP_3e_fails_on_one_unprotected_chief_scope', () => {
+  const c = op3e([worker('t3code-a.scope'), chief('t3code-c.scope', 0)]);
+  c.capture();
+  assert.match(c.check().stdout, /^FAIL t3code-c\.scope MemoryLow /m);
+});
+
+test('check_OP_3e_fails_when_no_scope_is_classified', () => {
+  const c = op3e(['']);
+  c.capture();
+  assert.match(c.check().stdout, /^FAIL .*no classified scope/);
+});
+
+test('check_OP_3e_rollback_compares_with_the_uncapped_capture', () => {
+  const before = op3e([worker('t3code-a.scope', false), chief('t3code-c.scope')]);
+  before.capture();
+  const still = op3e([worker('t3code-a.scope'), chief('t3code-c.scope')], true, before.dir);
+  assert.match(still.check().stdout, /^FAIL t3code-a\.scope MemoryMax infinity /m);
+  const back = op3e([worker('t3code-a.scope', false), chief('t3code-c.scope')], true, before.dir);
+  assert.equal(back.check().code, 0, back.check().stdout);
+});
+
+test('check_OP_3e_rollback_fails_on_a_worker_capped_after_the_capture', () => {
+  const before = op3e([chief('t3code-c.scope')]);
+  before.capture();
+  const late = op3e([chief('t3code-c.scope'), worker('t3code-n.scope')], true, before.dir);
+  assert.match(late.check().stdout, /^FAIL t3code-n\.scope MemoryMax infinity /m);
+});
+
+test('check_OP_3e_rollback_skips_a_captured_scope_that_has_exited', () => {
+  const before = op3e([worker('t3code-a.scope', false), chief('t3code-c.scope')]);
+  before.capture();
+  const after = op3e([chief('t3code-c.scope')], true, before.dir);
+  assert.equal(after.check().code, 0, after.check().stdout);
+});
+
+test('check_OP_3e_ignores_a_classified_scope_that_has_exited', () => {
+  const c = op3e([worker('t3code-a.scope'), 'Id=t3code-gone.scope\nWardenClass=worker\n']);
+  c.capture();
+  assert.equal(c.check().code, 0, c.check().stdout);
+});

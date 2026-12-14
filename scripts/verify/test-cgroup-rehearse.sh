@@ -42,8 +42,26 @@ dropin_value() {
     local p="$2" f
     for f in "$UD/$1.d"/*.conf; do [ -f "$f" ] && sed -n "s/^$p=//p" "$f"; done | tail -n 1
 }
+t3_value() {
+    local capped=0
+    [ -e "$FAKE/warden-active" ] || { [ "$2" = MemoryLow ] && echo 0 || echo infinity; return; }
+    [ -e "$HOME/.himmel/state/cgroup-warden.observe" ] || [ "${FAKE_WARDEN_NOCAP:-0}" = 1 ] || capped=1
+    case "$1:$2:$capped" in
+        t3code-claude-c1a1.scope:MemoryLow:*) echo 3221225472 ;;
+        *:MemoryLow:*) echo 0 ;;
+        t3code-claude-b2b2.scope:MemoryHigh:1) echo 6442450944 ;;
+        t3code-claude-b2b2.scope:MemoryMax:1) echo 8589934592 ;;
+        t3code-claude-b2b2.scope:MemorySwapMax:1) echo 2147483648 ;;
+        *) echo infinity ;;
+    esac
+}
 value() {
     local unit="$1" p="$2" f v
+    case "$unit:$p" in
+        t3code-*:Memory*) t3_value "$unit" "$p"; return ;;
+        t3code-*:ControlGroup) mkdir -p "$FAKE/sys/fs/cgroup/t3/$unit" && echo 100 >"$FAKE/sys/fs/cgroup/t3/$unit/cgroup.procs"; echo "/t3/$unit"; return ;;
+        himmel-cgroup-warden.service:ActiveState) if [ -e "$FAKE/warden-active" ]; then echo active; else echo inactive; fi; return ;;
+    esac
     f="$CTL/$unit.d/50-$p.conf"
     if [ -f "$f" ]; then norm "$(sed -n "s/^$p=//p" "$f")"; return; fi
     if [ -f "$FAKE/run/$scope.$unit.$p" ]; then norm "$(cat "$FAKE/run/$scope.$unit.$p")"; return; fi
@@ -104,6 +122,7 @@ case "$cmd" in
             esac
             shift
         done
+        [ "${units[0]:-}" != 't3code-*.scope' ] || units=(t3code-claude-b2b2.scope t3code-claude-c1a1.scope)
         first=1
         for u in "${units[@]}"; do
             [ "$first" = 1 ] || echo
@@ -122,7 +141,17 @@ case "$cmd" in
         exit 1
         ;;
     is-system-running) echo running ;;
-    enable) mkdir -p "$HOME/.himmel" && echo '{"ts":"2026-01-01T00:00:00Z"}' | tee -a "$FAKE/history.expected" >>"$HOME/.himmel/cgroup-samples.jsonl" ;;
+    enable | start)
+        case "$*" in
+            *himmel-cgroup-warden.service*)
+                : >"$FAKE/warden-active"
+                mkdir -p "$HOME/.himmel/state/cgroup-warden"
+                printf '{\n  "t3code-claude-b2b2.scope": "worker",\n  "t3code-claude-c1a1.scope": "chief"\n}\n' >"$HOME/.himmel/state/cgroup-warden/classes.json"
+                ;;
+            *) mkdir -p "$HOME/.himmel" && echo '{"ts":"2026-01-01T00:00:00Z"}' | tee -a "$FAKE/history.expected" >>"$HOME/.himmel/cgroup-samples.jsonl" ;;
+        esac
+        ;;
+    disable | stop) case "$*" in *himmel-cgroup-warden.service*) rm -f "$FAKE/warden-active" ;; esac ;;
     *) ;;
 esac
 exit 0
@@ -144,10 +173,8 @@ fi
 exit "$rc"
 EOF
 } >"$FAKEBIN/rm"
-cat >"$FAKEBIN/systemd-run" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FAKEBIN/systemd-run"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FAKEBIN/sleep"
 cat >"$FAKEBIN/loginctl" <<'EOF'
 #!/usr/bin/env bash
 echo yes
@@ -185,7 +212,7 @@ vexec() {
     printf '%s\n' "$1" >>"$TEST_VEXEC_LOG"
     [ "${STUB_VEXEC_FAIL:-0}" != 1 ] || return 255
     local cmd
-    cmd="$(printf '%s' "$1" | sed -e "s#/etc/#$FAKE/etc/#g" -e "s#/var/lib/himmel-rehearsal#$FAKE/var/lib/himmel-rehearsal#g")"
+    cmd="$(printf '%s' "$1" | sed -e "s#/etc/#$FAKE/etc/#g" -e "s#/var/lib/himmel-rehearsal#$FAKE/var/lib/himmel-rehearsal#g" -e "s#/sys/fs/cgroup\$cg#$FAKE/sys/fs/cgroup\$cg#g")"
     env -u XDG_CONFIG_HOME FAKE="$FAKE" HOME="$FAKE/home" PATH="$FAKEBIN:$PATH" bash -c "$cmd"
 }
 EOF
@@ -290,9 +317,25 @@ run_harness --stage 9
 check "an unknown stage is a usage error" test "$RC" -eq 2
 check "an unknown stage takes no lease" events_are ""
 
-run_harness --stage 1b
+jq '.templates["1b"].steps = []' "$REPO_ROOT/scripts/station-ops/cgroup/values.json" >"$TMP/nosteps.json"
+HIMMEL_CGROUP_VALUES="$TMP/nosteps.json" run_harness --stage 1b
 check "a stage with no steps is refused" test "$RC" -eq 1
 check "a stage with no steps takes no lease" events_are ""
+
+run_harness --stage 1b
+check "stage 1b exits 0 and writes a record" test "$RC" -eq 0
+check "the stage-1b record says the rollback held" jq -e '.rollback_ok == true and .forward_ok == true and .leftover_files == []' "$RECORD_DIR/stage-1b.json"
+check "stage 1b starts its stand-in T3 scopes under a per-home slice" grep -q 'slice=app-t3code-agents-aa11.slice --unit=t3code-claude-c1a1.scope' "$VEXECLOG"
+check "stage 1b serves a fixture fleet" grep -q 'unit=himmel-rehearse-fleet' "$VEXECLOG"
+check "stage 1b runs the OP-3e pass check" grep -q 'cgroup check --stage 1b --step OP-3e --profile vm' "$TMP/node-calls.log"
+check "stage 1b rolls back with reset on the guest" grep -q 'cgroup reset' "$VEXECLOG"
+check "stage 1b leaves no observe file" test ! -e "$FAKE/home/.himmel/state/cgroup-warden.observe"
+check "stage 1b leaves no warden unit" test ! -e "$FAKE/home/.config/systemd/user/himmel-cgroup-warden.service"
+
+FAKE_WARDEN_NOCAP=1 run_harness --stage 1b
+check "a warden that caps nothing fails stage 1b" test "$RC" -eq 1
+check "the failure names the uncapped worker" out_has 'FAIL t3code-claude-b2b2.scope MemoryMax'
+check "an uncapped worker gives no record" no_record 1b
 
 run_harness --selftest
 check "the selftest exits 0" test "$RC" -eq 0

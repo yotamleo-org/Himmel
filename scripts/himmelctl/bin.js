@@ -3647,7 +3647,7 @@ function printOffboardPlan(unwireItems, adviseItems, keepItems) {
 }
 
 function checkUninstallCompleteness(unwireItems) {
-  const convergeable = unwireItems.filter((item) => item.unwire);
+  const convergeable = unwireItems.filter((item) => item.unwire && !NO_STATE_PROBE_ITEMS.has(item.id));
   const root = repoRoot();
   const isHimmelOwnCheckout = sameFsEntry(primaryCheckoutRoot(root), primaryCheckoutRoot(himmelRoot()));
   const residue = [];
@@ -3970,6 +3970,7 @@ function recordGivenProject(dir) {
 
 const REPO_CONTENT_ITEMS = new Set(['pre-commit-hooks', 'claude-plugins-pluginSet', 'himmel-ops-plugin']);
 const STATION_LEVEL_ITEMS = new Set(['graphify-mcp']);
+const NO_STATE_PROBE_ITEMS = new Set(['station-env-keys']);
 
 function runScript(rel, scriptArgs) {
   return installEngineLib.runUnwire({ cmd: 'bash', args: [path.join(repoRoot(), 'scripts', 'lib', rel), ...scriptArgs] });
@@ -4002,7 +4003,7 @@ function cmdProjectsRemove(args) {
   const blocked = (recorded || []).filter((id) => {
     if (REPO_CONTENT_ITEMS.has(id) || STATION_LEVEL_ITEMS.has(id)) return false;
     const item = byId.get(id);
-    return !(item && item.unwire && item.unwire.type === 'wire');
+    return !(item && installEngineLib.unwireRunnable(item.unwire));
   });
   if (blocked.length > 0) {
     console.error(`himmelctl: cannot remove ${primary}: the following recorded item(s) are not repo content and have no runnable unwire, so removing would leave them wired:`);
@@ -4474,7 +4475,7 @@ async function cmdEnsure(args) {
   const towardDisabledProbes = new Map();
   const desiredIds = new Set(pre.items.filter((r) => r.desired).map((r) => r.id));
   for (const item of manifest.items) {
-    if (!item.removable || !item.scopes.includes(scope) || desiredIds.has(item.id)) continue;
+    if (!item.removable || NO_STATE_PROBE_ITEMS.has(item.id) || !item.scopes.includes(scope) || desiredIds.has(item.id)) continue;
     if (args.items && args.items.indexOf(item.id) === -1) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
     const probe = probesLib.runProbe(item, ctx);
@@ -4647,8 +4648,14 @@ async function cmdEnsure(args) {
     }
   }
 
+  const keptKeys = new Set(manifest.items
+    .filter((i) => (fullById.get(i.id) || {}).desired && i.unwire && i.unwire.type === 'settings-strip')
+    .flatMap((i) => i.unwire.keys));
+  if ([...keptKeys].some((k) => k.endsWith('@himmel'))) keptKeys.add('/extraKnownMarketplaces/himmel');
+  const pruneWritesSettings = (i) => i.removable === 'per-item' && i.unwire && (writesScopeSettings({ unwire: i.unwire })
+    || (scope === 'user' && i.unwire.type === 'settings-strip' && i.unwire.keys.some((k) => !keptKeys.has(k))));
   const trackedWriterIds = towardEnabled.filter(writesScopeSettings)
-    .concat(pruneConfirmed ? towardDisabled.filter((i) => i.removable === 'per-item' && i.unwire && writesScopeSettings({ unwire: i.unwire })) : [])
+    .concat(pruneConfirmed ? towardDisabled.filter(pruneWritesSettings) : [])
     .map((i) => i.id);
   if (!args.dryRun) {
     const refusal = trackedSettingsRefusal(scope, trackedWriterIds, args);
@@ -4667,7 +4674,10 @@ async function cmdEnsure(args) {
   let disableAborted = false;
   for (const item of installEngineLib.reverseDependencyOrder(pruneConfirmed ? towardDisabled : [])) {
     if (item.removable === 'per-item' && item.unwire) {
-      const spec = installEngineLib.unwireCommand(item, { repoRoot: repoRoot(), scope, targetPath: baseTargetPath, env: process.env });
+      const unwire = item.unwire.type === 'settings-strip'
+        ? { ...item.unwire, keys: item.unwire.keys.filter((k) => !keptKeys.has(k)) }
+        : item.unwire;
+      const spec = installEngineLib.unwireCommand({ ...item, unwire }, { repoRoot: repoRoot(), scope, targetPath: baseTargetPath, env: process.env });
       if (spec.unrunnable) {
         disableErrors.push(`${item.id}: ${spec.unrunnable}`);
         if (args.dryRun) continue;
@@ -4686,7 +4696,7 @@ async function cmdEnsure(args) {
       }
       const reprobeCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
       const reprobe = probesLib.runProbe(item, reprobeCtx);
-      if (reprobe.actual !== 'absent') {
+      if (item.unwire.type === 'wire' && reprobe.actual !== 'absent') {
         disableErrors.push(`${item.id}: unwire ran but the resource is still ${reprobe.actual} (expected absent)`);
         disableAborted = true;
         break;
@@ -4794,6 +4804,40 @@ function cmdScopeGet() {
   return 0;
 }
 
+async function retireSurvivingUserRecord(args, manifest) {
+  console.log("himmelctl: the recorded scope is 'project' but a user-scope record survives (an interrupted scope switch, or an earlier user-scope install) — it still authorizes user-scope writes.");
+  const ctx = { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'user', env: process.env };
+  const wiredAtUser = () => manifest.items.filter((item) => item.scopes.includes('user') && item.unwire && item.unwire.type === 'wire'
+    && probesLib.runProbe(item, ctx).actual !== 'absent').map((item) => item.id);
+  let wired = wiredAtUser();
+  if (wired.length === 0 && !args.yes && !args.dryRun) {
+    if (!isInteractive(args)) {
+      console.error('himmelctl: non-interactive scope switch requires --yes');
+      return 2;
+    }
+    if (/^\s*n/i.test(await askConfirmSafe('Retire it? [Y/n] '))) {
+      console.log('himmelctl: declined; nothing run.');
+      return 0;
+    }
+    wired = wiredAtUser();
+  }
+  if (wired.length > 0) {
+    console.error(`himmelctl: the record is kept: still wired at user scope: ${wired.join(', ')}. To move them, run 'himmelctl scope set user', then 'himmelctl scope set project'.`);
+    return 1;
+  }
+  if (args.dryRun) {
+    console.log("DRY: retire the 'user' state record");
+    return 0;
+  }
+  stateLib.deleteTarget('user');
+  if ((stateLib.load().targets || {}).user) {
+    console.error("himmelctl: the user-scope record is still present — the switch to 'project' is NOT complete.");
+    return 1;
+  }
+  console.log("himmelctl: retired the user-scope record; run 'himmelctl ensure' to converge this project.");
+  return 0;
+}
+
 async function cmdScopeSet(args) {
   const manifest = loadManifest();
 
@@ -4807,6 +4851,7 @@ async function cmdScopeSet(args) {
   const oldScope = cachedAnswers.scope;
   const newScope = args.targetScope;
   if (oldScope === newScope) {
+    if (newScope === 'project' && (stateLib.load().targets || {}).user) return retireSurvivingUserRecord(args, manifest);
     console.log(`himmelctl: current scope is already '${oldScope}' — nothing to switch.`);
     return 0;
   }
@@ -4826,8 +4871,7 @@ async function cmdScopeSet(args) {
   const failClosed = [];
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope) || !item.scopes.includes(newScope)) continue;
-    const hasUnwire = Boolean(item.unwire && item.unwire.type === 'wire');
-    if (hasUnwire) continue;
+    if (installEngineLib.unwireRunnable(item.unwire, oldScope)) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const probe = probesLib.runProbe(item, ctx);
     if (probe.actual !== 'absent') failClosed.push(item.id);
@@ -4872,10 +4916,20 @@ async function cmdScopeSet(args) {
   const unwireItems = [];
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope)) continue;
-    if (!Boolean(item.unwire && item.unwire.type === 'wire')) continue;
+    if (!installEngineLib.unwireRunnable(item.unwire, oldScope)) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const probe = probesLib.runProbe(item, ctx);
     if (probe.actual !== 'absent') unwireItems.push(item);
+  }
+
+  const stripsAfterWire = (item) => item.unwire.type === 'settings-strip' && item.scopes.includes(newScope);
+  const setInTarget = (item) => probesLib.runProbe(item, {
+    repoRoot: repoRoot(), targetPath: newBaseTargetPath, scope: newScope, env: process.env, ignoreUserLayer: true,
+  }).actual === 'present';
+  const desiredInTarget = new Set(pre.items.filter((r) => r.desired).map((r) => r.id));
+  for (const item of unwireItems) {
+    if (!stripsAfterWire(item) || !desiredInTarget.has(item.id) || wireItems.includes(item)) continue;
+    if (item.install && installEngineLib.RUNNABLE_INSTALL_TYPES.indexOf(item.install.type) !== -1 && !setInTarget(item)) wireItems.push(item);
   }
 
   if (hints.length > 0) {
@@ -4931,36 +4985,30 @@ async function cmdScopeSet(args) {
   provOpen(args);
   provStep = 'scope-set';
 
-  const unwireErrors = [];
-  let unwireAborted = false;
-  for (const item of installEngineLib.reverseDependencyOrder(unwireItems)) {
+  const unwireOne = (item) => {
     const spec = installEngineLib.unwireCommand(item, { repoRoot: repoRoot(), scope: oldScope, targetPath: oldBaseTargetPath, env: process.env });
-    if (spec.unrunnable) {
-      unwireErrors.push(`${item.id}: ${spec.unrunnable}`);
-      unwireAborted = true;
-      break;
-    }
+    if (spec.unrunnable) return `${item.id}: ${spec.unrunnable}`;
     const result = installEngineLib.runUnwire(spec);
-    if (!result.ok) {
-      unwireErrors.push(`${item.id}: unwire failed (${result.reason})`);
-      unwireAborted = true;
-      break;
-    }
+    if (!result.ok) return `${item.id}: unwire failed (${result.reason})`;
     const reprobeCtx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const reprobe = probesLib.runProbe(item, reprobeCtx);
-    if (reprobe.actual !== 'absent') {
-      unwireErrors.push(`${item.id}: unwire ran but the resource is still ${reprobe.actual} in ${oldScope} (expected absent)`);
-      unwireAborted = true;
-      break;
+    if (item.unwire.type === 'wire' && reprobe.actual !== 'absent') {
+      return `${item.id}: unwire ran but the resource is still ${reprobe.actual} in ${oldScope} (expected absent)`;
     }
-  }
-  if (unwireAborted) {
-    for (const e of unwireErrors) console.error(`himmelctl: ${e}`);
+    return null;
+  };
+
+  const ordered = installEngineLib.reverseDependencyOrder(unwireItems);
+  for (const item of ordered.filter((i) => !stripsAfterWire(i))) {
+    const error = unwireOne(item);
+    if (!error) continue;
+    console.error(`himmelctl: ${error}`);
     console.error(`himmelctl: scope switch aborted — old scope '${oldScope}' teardown did not converge; the new scope was NOT wired and the recorded scope was NOT changed. Re-run 'himmelctl scope set ${newScope}' to retry (idempotent).`);
     return 1;
   }
 
   let failed = [];
+  let kept = 0;
   if (wireItems.length > 0) {
     const result = installEngineLib.runInstall(wirePlan, { dryRun: false });
     failed = result.failed;
@@ -4985,11 +5033,24 @@ async function cmdScopeSet(args) {
     return 1;
   }
 
+  for (const item of ordered.filter(stripsAfterWire)) {
+    if (!setInTarget(item)) {
+      console.log(`himmelctl: keeping ${item.id}'s '${oldScope}' settings entries — '${newScope}' does not have the set configured itself.`);
+      kept += 1;
+      continue;
+    }
+    const error = unwireOne(item);
+    if (!error) continue;
+    console.error(`himmelctl: ${error}`);
+    console.error(`himmelctl: scope switch incomplete — '${newScope}' is wired but '${oldScope}' teardown did not converge, and the recorded scope was NOT changed. Re-run 'himmelctl scope set ${newScope}' to retry (idempotent).`);
+    return 1;
+  }
+
   writeCache(Object.assign({}, cachedAnswers, { scope: newScope }));
   stateLib.save(state);
   stateLib.deleteTarget(oldTargetKey);
 
-  console.log(`himmelctl: scope switched '${oldScope}' -> '${newScope}' (${wireItems.length} wired, ${unwireItems.length} unwired).`);
+  console.log(`himmelctl: scope switched '${oldScope}' -> '${newScope}' (${wireItems.length} wired, ${unwireItems.length - kept} unwired).`);
   return 0;
 }
 

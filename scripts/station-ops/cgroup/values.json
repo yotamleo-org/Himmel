@@ -318,7 +318,46 @@
       ]
     },
     "1b": {
-      "steps": []
+      "standins": [
+        {
+          "unit": "t3code-claude-c1a1.scope",
+          "scope": "user",
+          "kind": "t3-scope",
+          "home": "aa11",
+          "thread": "rh-chief",
+          "role": "chief"
+        },
+        {
+          "unit": "t3code-claude-b2b2.scope",
+          "scope": "user",
+          "kind": "t3-scope",
+          "home": "aa11",
+          "thread": "rh-builder",
+          "role": "builder"
+        }
+      ],
+      "steps": [
+        {
+          "op": "OP-3",
+          "kind": "warden-enable",
+          "scope": "user",
+          "units": [
+            "himmel-cgroup-warden.service"
+          ],
+          "want": {
+            "ActiveState": "active"
+          }
+        },
+        {
+          "op": "OP-3e",
+          "kind": "warden-enforce",
+          "scope": "user",
+          "units": [
+            "t3code-*.scope"
+          ],
+          "gate": "1c"
+        }
+      ]
     },
     "2": {
       "requires": {

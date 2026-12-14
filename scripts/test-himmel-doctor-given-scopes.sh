@@ -103,7 +103,7 @@ out=$(doc "$listed" C133) || fail "d: C133 exited non-zero: $out"
 has "d: a user hook is WARN" "$out" "WARN C133-user-residue: himmel entry at user scope: wiring-pretooluse: hook block-read-secrets"
 has "d: the user statusLine is WARN" "$out" "himmel entry at user scope: wiring-statusline"
 has "d: the operator keys are INFO, ARMAUTOMERGE marked live" "$out" "ARMAUTOMERGE (live: merge-on-green reads it), CR_PROFILE"
-has_not "d: a station env key is not listed as an item" "$out" "HIMMEL_REPO"
+has "d: a station env key is listed as an item" "$out" "himmel entry at user scope: station-env-keys"
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
 out=$(doc "$listed" C133)
 has "d: a clean user file is OK" "$out" "OK   C133-user-residue"
