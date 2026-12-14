@@ -32,10 +32,10 @@ def run(extra):
 
     env = {"HOME": str(work), "PATH": "", "HIMMEL_FIRECRAWL_LEDGER": str(work / "ledger.jsonl"), **extra}
     results = module.run_probes(env, http=http, command=command, repo_root=work)
-    print(f"  configured: {', '.join(sorted(extra)) or 'nothing'}")
-    print(f"  probed: {', '.join(sorted(results))}")
+    print(f"  configured: {', '.join(sorted(extra)) or 'nothing'};")
+    print(f"  probed: {', '.join(sorted(results))};")
     for url in urls:
-        print(f"  request to: {urlparse(url).hostname}")
+        print(f"  request to: {urlparse(url).hostname};")
     return set(results), urls
 
 
