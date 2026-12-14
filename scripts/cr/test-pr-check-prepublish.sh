@@ -62,7 +62,7 @@ echo 'broken' > "$body"
 run() {
     local expect=$1 rc=0
     shift
-    out=$(bash "$tool" "$@" 2>&1) || rc=$?
+    out=$(trap - ERR; "$BASH" "$tool" "$@" 2>&1) || rc=$?
     [ "$expect" = "$rc" ] || fail "$* expected $expect got $rc: $out"
 }
 check() { local rc=$1; shift; run "$rc" check --title-file "$title" --body-file "$body" "$@"; }
