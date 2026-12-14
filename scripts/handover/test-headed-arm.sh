@@ -2557,7 +2557,7 @@ not_contains "guard_control_worktree_passes: no WARN" "$goutc1" "WARN unguarded 
 not_contains "guard_control_worktree_passes: no refusal" "$goutc1" "refusing to launch"
 
 GSTALE="$tmp/guard-stale-wt"
-GOLDER="$(git -C "$GWT" log -2 --format=%H -- .claude/settings.json | sed -n 2p)"
+GOLDER="$(for r in refs/remotes/origin/main refs/heads/main HEAD; do git -C "$GWT" log -2 --format=%H "$r" -- .claude/settings.json 2>/dev/null && break; done | sed -n 2p)"
 if [ -n "$GOLDER" ] && git -C "$GWT" worktree add -q --detach "$GSTALE" "$GOLDER" >/dev/null 2>&1; then
   trap 'git -C "$GWT" worktree remove --force "$GSTALE" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
   dgc2="$tmp/gc2"; mk_stub "$dgc2" 1 alive "PROJ-9026-gc2"
