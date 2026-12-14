@@ -43,7 +43,7 @@ case "$denied" in
     *) fail "the table route moved" ;;
 esac
 
-echo "== check-no-tmp-literal.sh accepts the statusline cache path in bank-status-core.mjs"
+echo "== temp path lint on the moved statusline cache line"
 line="$(cd "$src" && grep -h '^[[:space:]]*return .*statusline-usage-cache\.json' scripts/observability/quota-sources.ts scripts/lanes/bank-status-core.mjs 2>/dev/null | head -n 1)"
 [ -n "$line" ] || fail "no statusline cache line to replay"
 r="$w/lint-repo"
@@ -53,7 +53,7 @@ g() { run git -C "$r" "$@"; }
 { g init -q && g config user.name fixture && g config user.email t@localhost && g add scripts && g commit -qm base; } || fail "no base commit"
 printf '%s\n' "$line" > "$r/scripts/lanes/bank-status-core.mjs" || fail "no fixture write"
 { g add scripts && g commit -qm moved; } || fail "no moved commit"
-(cd "$r" && run TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1) || fail "bank-status-core allowlist missing"
+(cd "$r" && run TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 > "$w/lint.out") || fail "bank-status-core allowlist missing"
 
 echo "EVIDENCE-CLAIM holds"
 exit 0
