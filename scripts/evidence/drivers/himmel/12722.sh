@@ -122,7 +122,8 @@ await tick({
   env: { HOME: w }, cgroupRoot: join(w, "cg"), fleet: async () => fleet, journal: () => [], setOomAdj: () => {},
   systemctl: (args: string[]) => (calls.push(args.slice(args.indexOf("--runtime") + 1).join(" ")), true),
 });
-for (const unit of Object.keys(scopes)) console.log(`   ${unit}: ${calls.filter((c) => c.startsWith(`${unit} `)).join(" ").replace(`${unit} `, "") || "untouched"}`);
+const readable = (c: string) => c.replace(/=(\d{6,})/g, (_, n) => ` ${Number(n) / 1024 ** 3}G`);
+for (const unit of Object.keys(scopes)) console.log(`   ${unit.replace("t3code-", "").replace(".scope", "")}: ${readable(calls.filter((c) => c.startsWith(`${unit} `)).join(" ").replace(`${unit} `, "")) || "untouched"}`);
 writeFileSync(join(w, "calls"), calls.join("\n"));
 TS
 
