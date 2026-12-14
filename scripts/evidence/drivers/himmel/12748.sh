@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: one clear-review-marker run names all three missing same-head prerequisites, exits 14 and leaves the ledger unchanged
-# not-shown: the exit 15 blocker path, a live pull request, check-ci or a real pushed remote
+# evidence: with an earlier-round finding due for promotion, a red CI refuses with exit 16 and leaves the review ledger byte for byte unchanged
+# not-shown: a merge-forward tip (its rows are still written before check-ci), the lock and race refusals, a real check-ci, pull request or remote
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -31,50 +31,53 @@ cp -R "$src/scripts/cr" "$src/scripts/lib" "$src/scripts/lint" "$r/scripts/" || 
 g init -q --bare .git/test-origin.git || fail "fixture remote"
 g remote add origin .git/test-origin.git || fail "fixture remote"
 
-mkdir -p "$r/src" || fail "source folder"
-printf '# keep the lock order stable\necho hi\n' > "$r/src/a.sh"
 printf 'echo a\n' > "$r/a.sh"
-printf 'echo b\n' > "$r/b.sh"
-printf 'echo c\n' > "$r/c.sh"
-g add src/a.sh a.sh b.sh c.sh || fail "tip commit"
-g commit -qm sites || fail "tip commit"
+g add a.sh || fail "tip commit"
+g commit -qm fix || fail "tip commit"
 g push -q -u origin feat/x 2>/dev/null || fail "tip push"
 tip="$(g rev-parse --verify HEAD)" || fail "tip"
 base="$(g rev-parse --verify main)" || fail "base"
 
-printf '#!/usr/bin/env bash\nexit 0\n' > "$r/scripts/check-ci.sh"
-# shellcheck disable=SC2016  # the stub expands these when it runs
-printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = "--head" ] && exit 0; done\nexit 1\n' > "$r/bin/gh"
+printf '#!/usr/bin/env bash\necho "check-ci: a required check is red" >&2\nexit 1\n' > "$r/scripts/check-ci.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = "--head" ] && { echo "7 %s"; exit 0; }; done\nexit 1\n' "$tip" > "$r/bin/gh"
 chmod +x "$r/scripts/check-ci.sh" "$r/bin/gh" || fail "stubs"
 
 mkdir -p "$r/.git/cr-pending/feat" "$r/.git/cr-class-sweeps/feat" || fail "marker folders"
 printf '2026-12-01T10:00:00+00:00 | %s | full | origin | refs/heads/feat/x | .git/test-origin.git | %s\n' "$tip" "$base" > "$r/.git/cr-pending/feat/x"
-: > "$r/.git/cr-class-sweeps/feat/x"
+printf 'SWEEP [r1-agreed@%s] class=unquoted path :: sites=a.sh:1, f.txt:1\n' "$first" > "$r/.git/cr-class-sweeps/feat/x"
 
 ledger="$r/.git/cr-critic-scores.jsonl"
 {
     printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-agreed","severity":"imp","file":"a.sh","line":1,"verdict":"agreed","fingerprint":"fp-r1"}\n' "$first"
-    printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"tip-1","severity":"sug","file":"","line":0,"verdict":""}\n' "$tip"
     printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$tip"
 } > "$ledger"
-before="$(git hash-object --no-filters "$ledger")" || fail "ledger hash"
+ledger_sha() { sha256sum < "$ledger" | cut -d' ' -f1; }
+clear_marker() { (cd "$r" && HIMMEL_REPO="$r" PATH="$r/bin:$PATH" bash "$r/scripts/cr/clear-review-marker.sh" 2>&1); }
+before="$(ledger_sha)"
+[ -n "$before" ] || fail "ledger hash"
 
-echo "missing at the tip: the variant sweep, a finding verdict and the comment review"
-out="$(cd "$r" && HIMMEL_REPO="$r" PATH="$r/bin:$PATH" bash "$r/scripts/cr/clear-review-marker.sh" 2>&1)"
+echo "an earlier-round finding is due for promotion and the pull request's CI is red"
+out="$(clear_marker)"
 rc=$?
-reasons="$(printf '%s\n' "$out" | grep -o 'REFUSED reason=[a-z-]*')"
+after="$(ledger_sha)"
 echo "exit: $rc"
-printf '%s\n' "$reasons" | sed 's/$/;/'
-after="$(git hash-object --no-filters "$ledger")" || fail "ledger hash after the run"
+printf '%s\n' "$out" | grep -o 'REFUSED reason=[a-z-]*'
+echo "ledger sha256 before: $before"
+echo "ledger sha256 after:  $after"
 
+[ "$rc" -eq 16 ] || fail "exit $rc, not 16"
 [ -f "$r/.git/cr-pending/feat/x" ] || fail "the marker was cleared"
 [ "$before" = "$after" ] || fail "the refused run changed the ledger"
-echo "ledger: unchanged"
-[ "$rc" -eq 14 ] || fail "exit $rc, not 14"
-for want in missing-variant-sweep unadjudicated-findings missing-comment-review; do
-    printf '%s\n' "$reasons" | grep -qx "REFUSED reason=$want" || fail "the run did not report $want"
-done
-n="$(printf '%s\n' "$reasons" | grep -c .)"
-[ "$n" -eq 3 ] || fail "$n refusal lines, not 3"
+
+echo "the same ledger once CI is green"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$r/scripts/check-ci.sh"
+out="$(clear_marker)"
+rc=$?
+echo "exit: $rc"
+[ "$rc" -eq 0 ] || fail "the green run exited $rc: $out"
+grep -qF 'Promoted from agreed' "$ledger" || fail "the green run wrote no promotion" # read-sink-ok: the ledger this driver wrote in its own scratch directory
+[ ! -e "$r/.git/cr-pending/feat/x" ] || fail "the green run left the marker"
+echo "promotion written, marker cleared"
 echo "EVIDENCE-CLAIM holds"
 exit 0
