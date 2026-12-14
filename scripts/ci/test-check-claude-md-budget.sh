@@ -115,10 +115,10 @@ if grep -q 'fork' <<< "$subagent_rule" && grep -q 'fresh child' <<< "$subagent_r
 else
     fail "subagent policy has no fork-versus-fresh routing"
 fi
-if grep -q 'ROUTE:. line is denied. \[enforced: guard-subagent-model\]' <<< "$subagent_rule" && grep -q 'ESCALATION: <reason>' <<< "$subagent_rule"; then
-    pass "subagent policy names the ROUTE: line check and the ESCALATION: marker"
+if grep -q 'REASON: <why>' <<< "$subagent_rule" && grep -q '\[enforced: guard-subagent-model\]' <<< "$subagent_rule" && grep -q '\[enforced: guard-t3-route\]' <<< "$subagent_rule"; then
+    pass "subagent policy names the REASON: line and both guard tags"
 else
-    fail "subagent policy does not name the ROUTE: line check and the ESCALATION: marker"
+    fail "subagent policy does not name the REASON: line and both guard tags"
 fi
 tier_rc=0
 grep -q 'TIER:' <<< "$subagent_rule" || tier_rc=$?

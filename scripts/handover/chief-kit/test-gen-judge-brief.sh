@@ -309,7 +309,7 @@ lacks "dispatch: no headed-session lock instruction" "$p" "queue-lock"
 lacks "dispatch: no RESUME instruction" "$p" "RESUME"
 lacks "dispatch: no scratch-file instruction for a judge with no Write tool" "$p" "Put every scratch file"
 lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
-lacks "dispatch: no ESCALATION on a first judge" "$p" "ESCALATION:"
+lacks "dispatch: no REASON on a first judge" "$p" "REASON:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
     "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>\`"
 has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599\`"
@@ -350,31 +350,40 @@ djrefuse() {
     if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q "$3" "$WORK/dj.err" && [ ! -e "$DBUCKET" ]; then pass "$1"; else fail "$1 (rc=$dj_rc, out=$dj_out, err: $(cat "$WORK/dj.err"))"; fi
 }
 mutate fnr 'd["model"]="claude-fable-5-2"'
-djrefuse "dispatch: Fable without an escalation_reason is refused" fnr "escalation_reason"
+djrefuse "dispatch: Fable without a reason is refused and names REASON:" fnr "REASON:"
 mutate fph 'd["model"]="claude-fable-5-2"; d["escalation_reason"]="n/a"'
-djrefuse "dispatch: Fable with a placeholder escalation_reason is refused" fph "escalation_reason"
+djrefuse "dispatch: Fable with a placeholder reason is refused" fph "REASON:"
 mutate fshort 'd["model"]="claude-fable-5-2"; d["escalation_reason"]="hard"'
-djrefuse "dispatch: Fable with a too-short escalation_reason is refused" fshort "escalation_reason"
+djrefuse "dispatch: Fable with a too-short reason is refused" fshort "REASON:"
 mutate fok 'd["model"]="claude-fable-5-2"; d["escalation_reason"]="a cross-file lock replay Opus returned above-my-tier on"'
 dj fok
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "fable" ] && pass "dispatch: Fable with a valid escalation_reason maps to the alias fable" || fail "fable ok rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "dispatch: Fable renders the ESCALATION line" "$(jf prompt)" "
-ESCALATION: a cross-file lock replay Opus returned above-my-tier on
+has "dispatch: a legacy escalation_reason renders the REASON line" "$(jf prompt)" "
+REASON: a cross-file lock replay Opus returned above-my-tier on
 "
 g="$(guards "$(as_call "$dj_out")")"
 [ "${g% *}" = "0 0" ] && pass "dispatch: a Fable judge with its reason passes both model guards" || fail "fable guards: $g"
-stripped="$(printf '%s' "$dj_out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); d["prompt"]="\n".join(l for l in d["prompt"].split("\n") if not l.startswith("ESCALATION:")); print(json.dumps(d))')"
+stripped="$(printf '%s' "$dj_out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); d["prompt"]="\n".join(l for l in d["prompt"].split("\n") if not l.startswith("REASON:")); print(json.dumps(d))')"
 g="$(guards "$(as_call "$stripped")")"
-[ "${g%% *}" = "2" ] && pass "dispatch: the same Fable call without its ESCALATION line is denied" || fail "stripped fable guards: $g"
+[ "${g%% *}" = "2" ] && pass "dispatch: the same Fable call without its REASON line is denied" || fail "stripped fable guards: $g"
 mutate fhaiku 'd["model"]="claude-haiku-5-5"'
-djrefuse "dispatch: a Haiku judge is refused" fhaiku "haiku"
+djrefuse "dispatch: G11 a Haiku judge with no reason is refused" fhaiku "REASON:"
+mutate hok 'd["model"]="claude-haiku-5-5"; d["model_reason"]="a bulk recount needs no deeper model"'
+dj hok
+[ "$dj_rc" = 0 ] && [ "$(jf model)" = "haiku" ] && pass "dispatch: G11 a Haiku judge with a reason renders" || fail "haiku ok rc=$dj_rc: $(cat "$WORK/dj.err")"
+has "dispatch: G11 the Haiku brief carries the REASON line" "$(jf prompt)" "
+REASON: a bulk recount needs no deeper model
+"
 mutate fold 'd["model"]="claude-opus-4-1-20250805"'
-djrefuse "dispatch: an unrepresentable model id is refused" fold "alias"
+dj fold
+[ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && grep -q "unregistered-model" "$WORK/dj.err" && pass "dispatch: G11 an unlisted Claude id maps to its line's alias with a warning" || fail "unlisted id rc=$dj_rc: $(cat "$WORK/dj.err")"
+mutate fgpt 'd["model"]="gpt-6.3-astra"'
+djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
 mutate erlegacy 'd["escalation_reason"]="a cross-file lock replay Opus returned above-my-tier on"'
 dj erlegacy
-[ "$dj_rc" = 1 ] && grep -q "escalation_reason" "$WORK/dj.err" && pass "dispatch: an escalation_reason on a non-Fable judge is refused" || fail "non-fable reason rc=$dj_rc: $(cat "$WORK/dj.err")"
+[ "$dj_rc" = 1 ] && grep -q "escalation_reason" "$WORK/dj.err" && pass "dispatch: an escalation_reason on an Opus judge is refused" || fail "non-fable reason rc=$dj_rc: $(cat "$WORK/dj.err")"
 
 DO_NOT_LINE='Do not run judge-dir.sh or write-verdict.sh, and write no file: your reply is the verdict.'
 djnp() {

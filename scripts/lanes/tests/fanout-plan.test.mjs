@@ -115,7 +115,7 @@ test('implementation lane must be class "claude-tier", not e.g. a critic lane', 
     LIVE,
   );
   assert.deepEqual(plan, []);
-  assert.match(errors[0], /only routes to claude-tier lanes/);
+  assert.match(errors[0], /add a `reason`/);
 });
 
 test('an impl-class lane is refused for implementation work even when NOT dormant', () => {
@@ -124,7 +124,7 @@ test('an impl-class lane is refused for implementation work even when NOT dorman
     LIVE,
   );
   assert.deepEqual(plan, []);
-  assert.match(errors[0], /only routes to claude-tier lanes/);
+  assert.match(errors[0], /add a `reason`/);
 });
 
 test('a dormant lane is refused even though it is present in the live roster', () => {
@@ -142,13 +142,35 @@ test('a live impl lane is refused as an impl-class lane, not as a dormant one', 
     LIVE,
   );
   assert.deepEqual(plan, []);
-  assert.match(errors[0], /only routes to claude-tier lanes/);
+  assert.match(errors[0], /add a `reason`/);
 });
 
-test('bulk item requesting further spawning is refused — Haiku does not spawn', () => {
+test('G8c: a bulk item that asks to spawn plans — Haiku is not a leaf', () => {
   const { plan, errors } = buildFanoutPlan([{ id: 'x', type: 'bulk', spawnsChildren: true }], LIVE);
-  assert.deepEqual(plan, []);
-  assert.match(errors[0], /does NOT spawn/);
+  assert.deepEqual(errors, []);
+  assert.equal(plan[0].lane, 'haiku');
+});
+
+test('G8c: a destructive implementation item needs a valid reason, and then carries it', () => {
+  const item = { id: 'x', type: 'implementation', destructive: true };
+  for (const reason of [undefined, 'because', 'x x x x x x']) {
+    assert.deepEqual(buildFanoutPlan([{ ...item, reason }], LIVE).plan, [], String(reason));
+  }
+  const { plan, errors } = buildFanoutPlan([{ ...item, reason: WHY }], LIVE);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(plan[0].deviation, { reason: WHY });
+});
+
+test('G8c: a lane off claude-tier needs a reason, and KEEP still applies to it', () => {
+  const lanes = [...LIVE, { id: 'codex-t3', label: 'Codex T3', class: 'impl' }];
+  const item = { id: 'x', type: 'implementation', lane: 'codex-t3' };
+  assert.match(buildFanoutPlan([item], lanes).errors[0], /add a `reason`/);
+  const ok = buildFanoutPlan([{ ...item, reason: WHY }], lanes, undefined, () => null);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.plan[0].deviation, { reason: WHY });
+  const kept = buildFanoutPlan([{ ...item, reason: WHY }], lanes, undefined, () => ({ route: { refusal: 'bank-spent', next: 'the bank is spent' } }));
+  assert.deepEqual(kept.plan, []);
+  assert.match(kept.errors[0], /bank-spent.*does not lift/);
 });
 
 test('implementation item marked mechanical defaults to Haiku; unmarked stays Sonnet', () => {
@@ -163,13 +185,10 @@ test('implementation item marked mechanical defaults to Haiku; unmarked stays So
   assert.deepEqual(plan.map((p) => p.lane), ['haiku', 'sonnet']);
 });
 
-test('mechanical never overrides a caller-named lane, and Haiku mechanical items cannot spawn', () => {
+test('mechanical never overrides a caller-named lane', () => {
   const named = buildFanoutPlan([{ id: 'hard', type: 'implementation', mechanical: true, lane: 'opus' }], LIVE);
   assert.deepEqual(named.errors, []);
   assert.equal(named.plan[0].lane, 'opus');
-  const spawn = buildFanoutPlan([{ id: 'm', type: 'implementation', mechanical: true, spawnsChildren: true }], LIVE);
-  assert.deepEqual(spawn.plan, []);
-  assert.match(spawn.errors[0], /Haiku does NOT spawn/);
 });
 
 test('a caller-named implementation lane is recorded as an override of the routed lane', () => {

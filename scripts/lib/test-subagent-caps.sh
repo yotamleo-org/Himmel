@@ -82,20 +82,6 @@ check "helper: a disk temp root is usable" "$got" "$TMP/diskroot"
 got=$(env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS \
     bash -c '. "$1"; subagent_caps_export; printf "%s %s" "$CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH" "$CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"' _ "$LIB")
 check "helper: subagent_caps_export exports 2 and 20" "$got" "2 20"
-for m in haiku claude-haiku-5-5 Haiku 'haiku[1m]' claude-3-5-haiku-20241022; do
-    if subagent_caps_is_haiku "$m"; then ok "helper: $m is Haiku"; else bad "helper: $m is Haiku"; fi
-done
-for m in sonnet opus claude-opus-5-5 fable '' haikus; do
-    if subagent_caps_is_haiku "$m"; then bad "helper: '$m' is not Haiku"; else ok "helper: '$m' is not Haiku"; fi
-done
-subagent_caps_haiku_args --model haiku -n x "load doc"
-check "helper: --model haiku -> --disallowedTools Agent" "${SUBAGENT_CAPS_HAIKU_ARGS[*]-}" "--disallowedTools Agent"
-subagent_caps_haiku_args --model=claude-haiku-5-5 "load doc"
-check "helper: --model=claude-haiku-5-5 -> --disallowedTools Agent" "${SUBAGENT_CAPS_HAIKU_ARGS[*]-}" "--disallowedTools Agent"
-subagent_caps_haiku_args --model sonnet -n x "haiku"
-check "helper: --model sonnet (prompt says haiku) -> nothing" "${SUBAGENT_CAPS_HAIKU_ARGS[*]-}" ""
-subagent_caps_haiku_args -n x "load doc"
-check "helper: no --model -> nothing" "${SUBAGENT_CAPS_HAIKU_ARGS[*]-}" ""
 
 echo ""
 echo "=== 2. worker-claude-launcher.sh ==="
@@ -122,11 +108,11 @@ has "worker: the session's TMPDIR is under the temp root" "$w1env" "$SESS"
 has "worker: the session keeps claude's own scratch in /tmp" "$w1env" "$CCTMP"
 check "worker: a Sonnet argv reaches claude unchanged" "$(tr '\n' ' ' < "$TMP/w1.argv")" "--model claude-sonnet-5-5 --autocompact auto -n W1 load doc and continue "
 run_launcher "$TMP/w2" --model haiku --autocompact auto -n W2 "load doc and continue"
-check "worker: a Haiku session starts with the Agent tool disallowed, in front of the caller's argv" \
-    "$(tr '\n' ' ' < "$TMP/w2.argv")" "--disallowedTools Agent --model haiku --autocompact auto -n W2 load doc and continue "
+check "worker: a Haiku argv reaches claude unchanged (G8: no Agent withdrawal)" \
+    "$(tr '\n' ' ' < "$TMP/w2.argv")" "--model haiku --autocompact auto -n W2 load doc and continue "
 has "worker: the Haiku session gets the caps too" "$(cat "$TMP/w2.env" 2>/dev/null)" "$DEPTH"
 run_launcher "$TMP/w3" --model claude-haiku-5-5 -n W3 "load doc and continue"
-has "worker: the full Haiku id disallows the Agent tool" "$(tr '\n' ' ' < "$TMP/w3.argv")" "--disallowedTools Agent --model claude-haiku-5-5"
+lacks "worker: the full Haiku id keeps the Agent tool" "$(tr '\n' ' ' < "$TMP/w3.argv")" "--disallowedTools"
 
 echo ""
 echo "=== 3. headed-arm.sh ==="
@@ -187,7 +173,7 @@ n=0; while [ ! -s "$HA_STUBS/session.env" ] && [ "$n" -lt 40 ]; do sleep 0.05; n
 check "headed: a launcher-env duplicate cannot override the spawn depth" \
     "$(grep '^CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=' "$HA_STUBS/session.env" 2>/dev/null)" "$DEPTH"
 hdry="$(HA_MODEL=haiku run_headed_arm --dry-run 2>&1)"
-has "headed: a direct Haiku launch starts with the Agent tool disallowed" "$hdry" "--disallowedTools Agent --model haiku"
+lacks "headed: a direct Haiku launch keeps the Agent tool (G8b)" "$hdry" "--disallowedTools"
 lacks "headed: a non-Haiku launch keeps the Agent tool" "$dry" "--disallowedTools"
 
 echo ""
@@ -232,7 +218,8 @@ has "arm-resume: the relaunch entry exports both caps and the session TMPDIR" "$
 has "arm-resume: the relaunch entry keeps claude's own scratch in /tmp" "$aout" "$CCTMP && export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 lacks "arm-resume: an Opus relaunch keeps the Agent tool" "$aout" "--disallowedTools"
 aout="$(arm_dry --model haiku)"
-has "arm-resume: a Haiku relaunch starts with the Agent tool disallowed" "$aout" "--model haiku --disallowedTools Agent --autocompact"
+has "arm-resume: a Haiku relaunch names its model" "$aout" "--model haiku --autocompact"
+lacks "arm-resume: a Haiku relaunch keeps the Agent tool (G8b)" "$aout" "--disallowedTools"
 
 echo ""
 echo "=== 3d. pipeline-cadence.sh's generated claude runner ==="
@@ -248,7 +235,7 @@ pc_runner() {
 prun="$(pc_runner haiku)"
 has "cadence: the Haiku health runner starts claude with both caps" "$prun" "env $DEPTH $CONC $BACK $SESS"
 has "cadence: the Haiku health runner keeps claude's own scratch in /tmp" "$prun" "$CCTMP claude --model haiku"
-has "cadence: the Haiku health runner starts with the Agent tool disallowed" "$prun" "--model haiku --disallowedTools Agent --permission-mode acceptEdits --settings"
+has "cadence: the Haiku health runner keeps the Agent tool (G8b)" "$prun" "--model haiku --permission-mode acceptEdits --settings"
 prun="$(pc_runner claude-sonnet-5-5)"
 has "cadence: a Sonnet runner carries the caps too" "$prun" "$CCTMP claude --model claude-sonnet-5-5"
 lacks "cadence: a Sonnet runner keeps the Agent tool" "$prun" "--disallowedTools"
