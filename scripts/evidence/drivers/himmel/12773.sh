@@ -11,6 +11,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 w="$(mktemp -d "${HOME:?}/ev-12773.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
 git_id=(-c user.email=ev@example.invalid -c user.name=ev)
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 mkdir "$w/repo" || fail "fixture folder"
 tar -cf - scripts/docs scripts/lib scripts/hooks/check-tooling-catalog-drift.sh \

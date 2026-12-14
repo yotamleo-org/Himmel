@@ -4,6 +4,7 @@
 # must never make a stale index pass, including after a rename or deletion.
 exec python3 -I - <<'PY'
 import fnmatch
+import io
 import json
 import os
 from pathlib import Path
@@ -113,15 +114,19 @@ if not checks:
     sys.exit(0)
 
 with tempfile.TemporaryDirectory(prefix="staged-docs-") as work:
+    entries = []
     for entry in git("ls-files", "-s", "-z").split(b"\0")[:-1]:
         meta, name = entry.split(b"\t", 1)
         mode, blob, _ = meta.split()
-        name = os.fsdecode(name)
-        if name not in inputs:
-            continue
+        if os.fsdecode(name) in inputs:
+            entries.append((mode, blob, os.fsdecode(name)))
+    blobs = io.BytesIO(subprocess.run(["git", "cat-file", "--batch"], stdout=subprocess.PIPE, check=True,
+                                      input=b"".join(blob + b"\n" for _, blob, _ in entries)).stdout)
+    for mode, _, name in entries:
         target = Path(work) / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        data = git("cat-file", "blob", os.fsdecode(blob))
+        data = blobs.read(int(blobs.readline().split()[2]))
+        blobs.read(1)
         if mode == b"120000":
             target.symlink_to(os.fsdecode(data))
         else:

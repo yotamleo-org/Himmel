@@ -17,7 +17,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 tmp=$(tmpdir)
 trap 'rm -rf "$tmp"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-git -C "$root" ls-files -z -co --exclude-standard -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
+git -C "$root" ls-files -z -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
     scripts/lanes/routing-table.json scripts/t3/antigravity-profiles.json docs/setup/profiles \
     docs/commands-catalog.md .claude/commands scripts/lib/gen-commands-catalog.mjs \
     docs/profiles-catalog.md .claude/agents 'marketplace/plugins/*/agents/*.md' \
