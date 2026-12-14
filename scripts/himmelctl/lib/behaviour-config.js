@@ -141,7 +141,28 @@ function writeTarget(key) {
   return profileParsed && profileParsed[key] ? local : confPath();
 }
 
+function explain(key, legacyEnvFile, options) {
+  const local = confLocalPath(options);
+  const conf = confPath(options);
+  for (const { file, read } of layers(options, key, legacyEnvFile)) {
+    const parsed = read();
+    if (!parsed || !parsed[key]) continue;
+    const layer = file === local ? 'himmel.conf.local' : file === conf ? 'himmel.conf' : file === legacyEnvFile ? 'env-file' : 'profile';
+    return { value: parsed[key], layer, file };
+  }
+  return { value: '', layer: 'default', file: conf };
+}
+
 function upsertConfEntries(link, entries, dropKeys) {
+  configAudit().lock(link);
+  try {
+    rewriteConf(link, entries, dropKeys);
+  } finally {
+    configAudit().unlock(link);
+  }
+}
+
+function rewriteConf(link, entries, dropKeys) {
   const file = linkTarget(link);
   const isKey = (l, k) => {
     const eq = l.indexOf('=');
@@ -195,4 +216,4 @@ function confPathOk(v) {
     && v === v.trim() && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk };
+module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain };

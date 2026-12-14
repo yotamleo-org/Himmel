@@ -6,8 +6,8 @@ import { mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync, 
 const holderPid = (lock) => {
   try { const pid = Number(readFileSync(`${lock}.pid`, 'utf8').trim()); return Number.isSafeInteger(pid) && pid > 0 ? pid : null; } catch { return null; }
 };
-const recordHolder = (lock) => {
-  try { writeFileSync(`${lock}.pid`, `${process.pid}\n`, { mode: 0o600 }); } catch { }
+const recordHolder = (lock, pid = process.pid) => {
+  try { writeFileSync(`${lock}.pid`, `${pid}\n`, { mode: 0o600 }); } catch { }
 };
 const running = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
@@ -63,7 +63,7 @@ function reclaim(lock, crashAfterS, onReclaim) {
 }
 
 /** Takes the lock or throws an error with code DIRLOCK and the lock's facts. */
-export function acquireDirLock(lock, { waitMs, crashAfterS, onReclaim }) {
+export function acquireDirLock(lock, { waitMs, crashAfterS, onReclaim, holderPid: holder }) {
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
   const deadline = Date.now() + waitMs;
   for (let pause = 5; ; pause = Math.min(pause * 2, 50)) {
@@ -75,7 +75,7 @@ export function acquireDirLock(lock, { waitMs, crashAfterS, onReclaim }) {
       Atomics.wait(sleeper, 0, 0, pause + Math.floor(Math.random() * pause));
       continue;
     }
-    recordHolder(lock);
+    recordHolder(lock, holder);
     return;
   }
 }

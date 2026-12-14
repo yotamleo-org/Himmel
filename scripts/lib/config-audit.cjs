@@ -20,4 +20,35 @@ function run(args, script) {
 const pre = (file, script) => run(['pre', file], script);
 const post = (id, file, action, script) => { run(['post', id || '', file, action], script); };
 
-module.exports = { pre, post };
+function strict(file, args) {
+  if (!fs.existsSync(SH)) throw new Error(`config-audit: ${SH} is missing`);
+  const r = spawnSync('bash', [SH, ...args, '--pid', String(process.pid)], {
+    encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, HIMMEL_CONFIG_DIR: path.dirname(file) },
+  });
+  if (r.status !== 0) {
+    const why = r.status === 75 ? 'another writer holds the lock' : (r.stderr || '').trim();
+    throw new Error(`config-audit: ${args[0]} failed for ${file}: ${why}`);
+  }
+  return (r.stdout || '').trim();
+}
+
+const lock = (file) => { strict(file, ['lock', file]); };
+const unlock = (file) => { strict(file, ['unlock', file]); };
+
+function preStrict(file, script) {
+  const id = strict(file, ['pre', file, '--script', script]);
+  if (!id) throw new Error(`config-audit: no backup id for ${file}`);
+  return id;
+}
+
+function postStrict(file, script, id, action = 'write') {
+  try {
+    strict(file, ['post', id, file, action, '--script', script]);
+    return { ok: true, reason: '' };
+  } catch (e) {
+    return { ok: false, reason: e.message };
+  }
+}
+
+module.exports = { pre, post, lock, unlock, preStrict, postStrict };

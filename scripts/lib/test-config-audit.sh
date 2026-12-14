@@ -863,6 +863,66 @@ has "16h and says why" "plan config.json remove: unknown (the live file cannot b
 eq "16h and writes no file" "$before" "$(sums16)"
 rm -rf "$S16"
 
+L="$TMP/lock"; mkdir -p "$L/.himmel" "$L/other"
+lf="$L/.himmel/config.json"
+printf '{"version":1}\n' > "$lf"
+lst() { HIMMEL_CONFIG_DIR="$L/.himmel" bash "$CA" "$@" 2>/dev/null; }
+lst lock "$lf" --pid "$$"; eq "18a lock takes a free file" 0 "$?"
+lk=""
+for d in "$L/.himmel/state/config-audit/locks"/config.json-*; do [ -d "$d" ] && lk="$d"; done
+eq "18a the lock directory is named for the file" yes "$([ -n "$lk" ] && echo yes || echo no)"
+lst lock "$lf" --pid "$$" --timeout 1; eq "18a a second lock of a live holder exits 75" 75 "$?"
+lst unlock "$lf" --pid 1; eq "18d unlock by another pid exits 1" 1 "$?"
+eq "18d and leaves the lock" yes "$([ -d "$lk" ] && echo yes || echo no)"
+lst unlock "$lf" --pid "$$"; eq "18d unlock by the holder exits 0" 0 "$?"
+eq "18d and releases it" no "$([ -d "$lk" ] && echo yes || echo no)"
+mkdir "$lk"; rm -f "$lk.pid"; touch -t 200001010000 "$lk"
+lst lock "$lf" --pid "$$" --timeout 1; eq "18b an old lock with no holder file is reclaimed" 0 "$?"
+lst unlock "$lf" --pid "$$"
+mkdir "$lk"; echo 999999999 > "$lk.pid"; touch -t 200001010000 "$lk"
+lst lock "$lf" --pid "$$" --timeout 1; eq "18c a dead holder is reclaimed" 0 "$?"
+eq "18c the recorded holder is the --pid value" "$$" "$(cat "$lk.pid" 2>/dev/null)"
+lst unlock "$lf" --pid "$$"
+
+strict() { HIMMEL_CONFIG_DIR="$L/other" node -e '
+    const [lib, verb, file, id] = process.argv.slice(1);
+    const a = require(lib);
+    try {
+      if (verb === "pre") console.log(a.preStrict(file, "test"));
+      else console.log(a.postStrict(file, "test", id).ok);
+    } catch (e) { console.log("threw"); process.exit(1); }' "$@"; }
+mkdir -p "$L/nosh"; cp "$HERE/config-audit.cjs" "$L/nosh/"
+out=$(strict "$L/nosh/config-audit.cjs" pre "$lf" 2>/dev/null); eq "18e preStrict with no script throws" "threw" "$out"
+sid=$(strict "$HERE/config-audit.cjs" pre "$lf" 2>/dev/null)
+case "$sid" in [0-9]*T[0-9]*Z-*) pass "18f preStrict follows the target's directory" ;; *) fail "18f preStrict printed '$sid'" ;; esac
+eq "18f control: plain pre with another station directory backs up nothing" "" "$(HIMMEL_CONFIG_DIR="$L/other" bash "$CA" pre "$lf" --script test)"
+eq "18g postStrict reports a written row" true "$(strict "$HERE/config-audit.cjs" post "$lf" "$sid" 2>/dev/null)"
+if [ "$(id -u)" != 0 ]; then
+    chmod 444 "$L/.himmel/state/config-audit/audit.jsonl"
+    eq "18g postStrict reports a row it cannot append" false "$(strict "$HERE/config-audit.cjs" post "$lf" "$sid" 2>/dev/null)"
+    chmod 600 "$L/.himmel/state/config-audit/audit.jsonl"
+else
+    echo "SKIP 18g running as root"
+fi
+
+bc() { HIMMEL_CONFIG_DIR="$L/.himmel" node -e '
+    const b = require(process.argv[1]);
+    const [verb, key, n] = process.argv.slice(2);
+    if (verb === "explain") { const r = b.explain(key); console.log(r.layer + " " + r.value + " " + require("path").basename(r.file)); }
+    else for (let i = 1; i <= Number(n); i += 1) b.upsertConfEntries(b.confPath(), [[key, String(i)]]);
+    ' "$REPO/scripts/himmelctl/lib/behaviour-config.js" "$@"; }
+printf 'CR_APP=conf\n' > "$L/.himmel/himmel.conf"
+eq "18h explain names the winning layer" "himmel.conf conf himmel.conf" "$(bc explain CR_APP)"
+printf 'CR_APP=local\n' > "$L/.himmel/himmel.conf.local"
+eq "18h the local file wins" "himmel.conf.local local himmel.conf.local" "$(bc explain CR_APP)"
+eq "18h an unset key is default" "default  himmel.conf" "$(bc explain CR_PROFILE)"
+bc upsert K_ONE 20 & one=$!
+bc upsert K_TWO 20 & two=$!
+wait "$one"; eq "18i the first writer exits 0" 0 "$?"
+wait "$two"; eq "18i the second writer exits 0" 0 "$?"
+has "18i the first key holds" "K_ONE=20" "$(cat "$L/.himmel/himmel.conf")"
+has "18i the second key holds" "K_TWO=20" "$(cat "$L/.himmel/himmel.conf")"
+
 policy_dir_of() { bash -c '. "$1" && _himmel_policy_dir' _ "$HERE/load-dotenv.sh"; }
 node_path_of() { node "$HERE/policy-home.cjs" path; }
 account=$(HIMMEL_POLICY_FOLLOWS_HOME='' policy_dir_of)

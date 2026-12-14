@@ -617,8 +617,53 @@ function watch(readOnly) {
   return ps;
 }
 
+// One name for a file whether it exists yet or not: follow dangling links, then resolve the deepest directory that exists.
+function lockIdentity(p) {
+  let t = path.resolve(p);
+  for (let i = 0; i < 40; i++) {
+    let next;
+    try { next = fs.readlinkSync(t); } catch { break; }
+    t = path.resolve(path.dirname(t), next);
+  }
+  const rest = [];
+  for (let dir = t; ; dir = path.dirname(dir)) {
+    try { return path.join(fs.realpathSync(dir), ...rest); } catch {}
+    if (path.dirname(dir) === dir) return t;
+    rest.unshift(path.basename(dir));
+  }
+}
+
+async function lock(verb, target, pid, timeout) {
+  const lib = await import(require("url").pathToFileURL(E.CA_DIRLOCK));
+  const dir = path.join(STATE, "locks");
+  const id = lockIdentity(target);
+  const file = path.join(dir, path.basename(id) + "-" + sha(Buffer.from(id)).slice(0, 12));
+  const holder = Number(pid);
+  if (!Number.isSafeInteger(holder) || holder <= 0) process.exit(2);
+  if (verb === "unlock") {
+    let recorded = "";
+    try { recorded = fs.readFileSync(file + ".pid", "utf8").trim(); } catch {}
+    if (recorded !== String(holder) || !fs.existsSync(file)) process.exit(1);
+    fs.unlinkSync(file + ".pid");
+    lib.releaseDirLock(file);
+    return;
+  }
+  mkdir(dir);
+  try {
+    lib.acquireDirLock(file, { waitMs: Number(timeout || 10) * 1000, crashAfterS: 30, holderPid: holder });
+  } catch (e) {
+    if (e.code !== "DIRLOCK") throw e;
+    console.error(`config-audit: ${target} is locked by another writer`);
+    process.exit(75);
+  }
+}
+
 try {
   if (verb === "pre") console.log(pre(argv[0], opt("--script", "")));
+  else if (verb === "lock" || verb === "unlock") lock(verb, argv[0], argv[1], argv[2]).catch((e) => {
+    console.error(`config-audit: ${verb} failed: ${e && e.code ? e.code : "error"}`);
+    process.exit(1);
+  });
   else if (verb === "post") post(argv[0], argv[1], argv[2], opt("--script", ""), opt("--pid", ""));
   else if (verb === "list") list();
   else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes");
@@ -666,7 +711,7 @@ _ca_node() {
     CA_STATE="${HIMMEL_CONFIG_AUDIT_DIR:-$dir/state/config-audit}" CA_ENV="$envf" \
         CA_ENV_CACHE="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/.env" \
         CA_CONF="$dir/himmel.conf" CA_LOCAL="$dir/himmel.conf.local" CA_JSON="$dir/config.json" \
-        node -e "$_CA_JS" "$@"
+        CA_DIRLOCK="$_CA_DIR/dir-lock.mjs" node -e "$_CA_JS" "$@"
 }
 
 _ca_operator_chat() {
@@ -802,6 +847,9 @@ config_audit_main() {
         pre) [ "$#" -eq 1 ] || _ca_usage; _ca_node pre "$1" --script "$script" ;;
         post) [ "$#" -eq 3 ] || _ca_usage; _ca_node post "$1" "$2" "$3" --script "$script" --pid "$pid" ;;
         list) _ca_node list ;;
+        lock) { [ "$#" -eq 1 ] || { [ "$#" -eq 3 ] && [ "$2" = --timeout ]; }; } || _ca_usage
+            _ca_node lock "$1" "$pid" "${3:-}" ;;
+        unlock) [ "$#" -eq 1 ] || _ca_usage; _ca_node unlock "$1" "$pid" ;;
         scrub) _ca_node scrub "$@" ;;
         restore)
             local rid="" rkey="" rfile="" ryes=""
