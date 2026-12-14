@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # evidence: a clean test edit pushes without a marker, but a stale or incomplete certificate, an uncertified second push and an unreviewed PR are refused
 # not-shown: hosted CI, live critics, the optional local CodeRabbit adapter and the network. The fixture runs a single test and uses system ShellCheck.
-# mutate: scripts/cr/pr-check-prepublish.sh:359
+# mutate: scripts/cr/pr-check-prepublish.sh:361
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" PATH="$w/bin:$PATH" TRACKER=jira JIRA_PROJECT_KEY="HIMMEL"
+export HIMMEL_TMP_ROOT="$w" HOME="$w/home" PATH="$w/bin:$PATH" TRACKER=jira JIRA_PROJECT_KEY="HIMMEL"
 ticket=$JIRA_PROJECT_KEY-1
 . scripts/lib/ticket-status.sh || exit 2
 unset TICKET_STATUS_STATE_DIR
@@ -51,6 +51,9 @@ printf '{"kind":"avail","head":"%s","model":"fixture","status":"ok"}\n' "$tip" >
 printf '{"kind":"comments","branch":"topic","head":"%s","status":"ok","count":0}\n' "$tip" >> .git/cr-critic-scores.jsonl
 printf '{"kind":"blast","branch":"topic","head":"%s","status":"ran"}\n' "$tip" >> .git/cr-critic-scores.jsonl
 push_gate() {
+    if [ ! -f "$tool" ]; then
+        bash scripts/cr/impacted-suites.sh --fast-local "origin/main..$tip" || exit 2
+    fi
     rc=0
     bash scripts/hooks/check-cr-before-push.sh origin "$w/origin" \
         <<< "refs/heads/topic $tip refs/heads/topic $1" > "$w/result" 2>&1 || rc=$?
@@ -66,7 +69,7 @@ if [ -f "$tool" ]; then
     grep -E '^(PASS|SKIP) ' "$w/check"
 fi
 push_gate 0000000000000000000000000000000000000000
-[ "$rc" = 0 ] && [ ! -e .git/cr-pending/topic ] || fail "clean first push failed"
+[ "$rc" = 0 ] && [ ! -e .git/cr-pending/topic ] || { tail -12 "$w/result"; fail "clean first push failed"; }
 git push -q origin topic
 echo "Clean first push accepted without a marker"
 if [ -f "$tool" ]; then

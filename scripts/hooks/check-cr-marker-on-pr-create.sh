@@ -111,7 +111,6 @@ if ! echo "$stripped" | grep -qE '(^|[;&|`$({!])[[:space:]]*((if|then|else|elif|
     exit 0
 fi
 
-if [ "${SKIP_CR:-0}" = 1 ]; then warn "WARNING: SKIP_CR=1 in session"; exit 0; fi
 
 if ! command -v git >/dev/null 2>&1; then
     warn "WARNING: git not in PATH; fail-open"
@@ -267,6 +266,7 @@ if [ -z "$branch" ] || [ ! -f "$marker" ]; then
     # shellcheck disable=SC1090,SC1091
     if ! { [ -r "$lib" ] && . "$lib"; }; then warn "cannot load certificate check"; exit 0; fi
     if pr_prepublish_active "$repo_dir" >/dev/null; then
+        if [ "${SKIP_CR:-0}" = 1 ]; then warn "WARNING: SKIP_CR=1 in session"; exit 0; fi
         [ -z "$head_branch" ] || branch=$head_branch
         if ! tip=$(git -C "$repo_dir" rev-parse --verify --quiet "refs/heads/$branch") || ! pr_origin_at_reviewed_head "$repo_dir" "$branch" "$tip" ||
             ! pr_head_certified "$repo_dir" "$branch" "$tip" --record-only; then

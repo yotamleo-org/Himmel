@@ -35,7 +35,7 @@ cleanup() {
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
 }
 trap cleanup EXIT
-fail() { printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; }
+fail() { if [ "$1" = evidence ]; then evidence_failed=1; fi; printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
 
@@ -101,6 +101,7 @@ review() {
         pass review
     else
         fail review "review incomplete" "bash \"$anchor/cr/pr-check-collect.sh\" --prepublish"
+        return 1
     fi
 }
 clean() {
@@ -158,13 +159,13 @@ suites() {
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     sed -n 's|/[^/]*$||p' "$tmp/changed" | awk '$0!="scripts"' | sort -u > "$tmp/dirs" || return 1
     cp "$tmp/impacted" "$tmp/union" || return 1
-    git ls-files | grep -E '(^|/)test-[^/]*\.sh$|\.test\.(mjs|cjs|js|ts)$' > "$tmp/tracked"
+    git ls-files | awk '/(^|\/)test-[^/]*\.sh$|\.test\.(mjs|cjs|js|ts)$/' > "$tmp/tracked" || return 1
     while IFS= read -r dir; do
         awk -v d="$dir/" 'index($0,d)==1' "$tmp/tracked" >> "$tmp/union" || return 1
     done < "$tmp/dirs"
     sort -u "$tmp/union" > "$tmp/all" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/all") || return 1
-    : > "$tmp/passed"
+    : > "$tmp/passed" || return 1
     reuse || return 1
     shell_batch "$tmp/impacted" --impacted "$mb..$tip" . || bad=1
     while IFS= read -r dir; do
@@ -221,7 +222,7 @@ evidence_key() {
     done
 }
 other_steps() {
-    local keys key
+    local keys key evidence_failed=0
     if suites; then pass suites; else fail suites "suite run or record failed" "fix and rerun the failing suites"; fi
     if [ ! -f "$anchor/cr/coderabbit-local.mjs" ]; then
         rabbit_status=skip
@@ -235,7 +236,7 @@ other_steps() {
     . "$anchor/lib/ticket-status.sh" || die "missing ticket helper"
     if keys=$(ticket_keys_from_title "$(head -n 1 "$tmp/title")"); then
         for key in $keys; do evidence_key "$key"; done
-        if [ "$evidence_status" = 0 ] && [ "$failed" = 0 ]; then pass evidence; fi
+        if [ "$evidence_status" = 0 ] && [ "$evidence_failed" = 0 ]; then pass evidence; fi
     else
         fail evidence "no ticket key" "include a bracketed ticket in the title"
     fi
@@ -271,7 +272,8 @@ check() {
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
-    elif bash scripts/testing/test-documented-commands.sh; then
+    elif DOCCMD_SRC_ROOT="$PWD" DOCCMD_MANIFEST="$PWD/scripts/testing/documented-commands.tsv" DOCCMD_ONLY="" \
+        bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"; then
         pass documented-commands
     else
         fail documented-commands "broken command" "update the documentation"
@@ -366,7 +368,7 @@ verify() {
     if [ "$failed" = 0 ] && [ "$record_only" = 0 ]; then
         ranges
         [ "$failed" = 0 ] || refuse range-gates
-        review
+        review || refuse review
     fi
     exit "$failed"
 }

@@ -45,7 +45,9 @@ for path in ci/check-{test-ratchet,host-file-read-sinks,commit-range,hooks-on-pr
     lint/{check-{new-comments,new-ticket-ids,history-comments,platform-dropped,no-tmp-literal,no-npx-test-tools}.sh,comment-count.awk,ticket-refs.awk,ticket-ref-allow.tsv,comment-baseline.tsv,platform-dropped-allow.json,no-tmp-literal-allow.tsv} \
     handover/chief-kit/platform-dropped.re; do cp "$root/scripts/$path" "scripts/$path"; done
 cp -R "$root/scripts/lib" scripts/
-echo 'test -s docs/example' > scripts/testing/test-documented-commands.sh
+mkdir -p "$HIMMEL_REPO/scripts/testing"
+echo 'test -s "$DOCCMD_SRC_ROOT/docs/example"' > "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"
+echo 'exit 0' > scripts/testing/test-documented-commands.sh
 echo 'run' > docs/example
 commit() { git add .; git commit -qm "$1"; }
 commit base
@@ -232,6 +234,8 @@ for edit in 's/^v 1/v 2/' '/^step suites/d' 's/^step body 0/step body skip/' 's/
     has REFUSED
 done
 cp "$tmp/good" "$cert"
+REVIEW=14 verify 1
+has "REFUSED review"
 GATE=1 verify 1
 has REFUSED
 : > "$LOG"

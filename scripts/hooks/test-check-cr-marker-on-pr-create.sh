@@ -708,6 +708,8 @@ for q in "bash \\\"-c\\\" 'true; gh pr create --head feat/X --base main'" "bash\
     fi
 done
 
+SKIP_CR=1 run_hook 'gh pr create --head feat/X'
+if [ "$rc" = 2 ]; then pass "inactive marker retained"; else fail "inactive marker skipped" "$out"; fi
 export HIMMEL_REPO="$TMP_ROOT/anchor"
 mkdir -p "$HIMMEL_REPO/scripts/cr"
 cat > "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" <<'STUB'
@@ -734,6 +736,7 @@ rm "$REPO/.git/good"
 SKIP_CR=1 git -C "$REPO" push -q origin main
 cert_create 2 ""
 SKIP_CR=1 cert_create 0 ""
+SKIP_CR=1 cert_create 2 "--head claude/backup-42-topic"
 
 echo
 echo "===================================="
