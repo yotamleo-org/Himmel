@@ -50,11 +50,11 @@ export function classifyCheckout(root) {
   const r = spawnSync('bash', [FENCE, '--classify-walkup', root], { env, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
   if (r.status !== 0) return '';
   const corpus = r.stdout.trim();
-  if (corpus !== 'himmel-code') return corpus;
+  if (corpus !== '' && corpus !== 'himmel-code') return corpus;
   const own = gitCommonDir(HERE);
   if (own === null || own !== gitCommonDir(root)) return '';
   const urls = git(root, ['config', '--get-all', 'remote.origin.url'])?.trim().split('\n') ?? [];
-  return allHimmelOrigins(urls) ? corpus : '';
+  return allHimmelOrigins(urls) ? 'himmel-code' : '';
 }
 
 function salusBelow(root, files) {

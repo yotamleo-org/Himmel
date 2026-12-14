@@ -28,6 +28,10 @@ check() {
 
 tmp="$(mktemp -d -t test-doc-freshness-advisory.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 
+export HOME="$tmp/home"
+unset HIMMEL_CONFIG_DIR HIMMEL_INITIATIVE HIMMEL_DOC_FRESHNESS
+mkdir -p "$HOME"
+
 repo="$tmp/fixture_repo"
 mkdir -p "$repo/scripts/cr" "$repo/scripts/guardrails" "$repo/scripts/lib" "$repo/scripts/hooks" "$repo/docs" "$repo/src"
 cp "$SCRIPT" "$repo/scripts/cr/doc-freshness-advisory.sh"
@@ -62,7 +66,7 @@ printf 'v1\n' >"$repo/src/thing.txt"
     git commit -q -m "feat: change other"
 )
 
-out1="$(cd "$repo" && git checkout -q feature && env -u HIMMEL_DOC_FRESHNESS HIMMEL_REPO="$repo" bash scripts/cr/doc-freshness-advisory.sh)"
+out1="$(cd "$repo" && git checkout -q feature && env -u HIMMEL_DOC_FRESHNESS -u HIMMEL_INITIATIVE HIMMEL_REPO="$repo" bash scripts/cr/doc-freshness-advisory.sh)"
 rc1=$?
 check "$out1" "" "T1 worker inactive: no output"
 check "$rc1" "0" "T1 worker inactive: exit 0"
