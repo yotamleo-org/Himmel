@@ -485,7 +485,8 @@ The measured per-run cost and cache read/write split for C is posted on the acco
 Run `judge-call.sh` from the repository under review. For a ranked Gemini or OpenAI judge, the
 bridge resolves the repository root before entering its scratch directory. When the requested
 commit is available locally, it passes `--tools Read,Glob,Grep --tool-root <dir> --tool-ref <40-hex>`
-to the launcher. The assembled prompt can contain up to 65,536 bytes including the instructions.
+to the launcher. All tool-enabled judges have a 65,536-byte limit on the assembled prompt.
+This includes the instructions and, for Claude, the recorded ceiling rows.
 If the commit is unavailable, the judge sees only the supplied material. The bridge refuses that
 packet above 30,720 bytes before contacting the provider. A tool failure ends the call.
 
@@ -495,7 +496,7 @@ All three use Git objects at the requested commit. They exclude symlinks, untrac
 `.env*`, `key-*.env` and `*.pem`. The launcher checks each result against the egress policy
 before sending it. Each result is limited to 16,384 bytes, with up to eight calls per round
 and four tool rounds per question. Grep checks the full pinned blobs behind the matches.
-It truncates broad searches at 64 matching files or 16 MiB of source content.
+It truncates broad searches at 1 MiB of Git output, 64 matching files or 16 MiB of source content.
 
 Both launchers default to tool-free requests and refuse tools for probes and batches.
 Gemini tools require the `himmel-code` corpus and `inference` purpose. One reservation covers the

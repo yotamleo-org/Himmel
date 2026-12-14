@@ -103,10 +103,10 @@ export function readonlyTools({ tools, toolRoot, toolRef }, scan) {
         if (!file.startsWith(toolRef + ':') || !paths.has(path)) continue;
         if (!files.has(resolve(root, path))) {
           if (files.size >= 64) { lines.push('[truncated]'); break; }
-          const blob = git('show', toolRef + ':' + path);
-          sourceBytes += Buffer.byteLength(blob);
+          const object = toolRef + ':' + path;
+          sourceBytes += Number(git('cat-file', '-s', object));
           if (sourceBytes > 16 * 1024 * 1024) { lines.push('[truncated]'); break; }
-          raw.push(blob);
+          raw.push(git('show', object));
         }
         if (append(path, path + ':' + number + ':' + line)) break;
       }

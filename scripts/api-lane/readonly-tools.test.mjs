@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { preReservationPathScan } from './gemini-api.mjs';
 import { readonlyTools } from './readonly-tools.mjs';
 
-function fixture(t, broad = false) {
+delete process.env.HIMMEL_API_KIND;
+
+function fixture(t, { broad, marked } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pinned-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const git = (...args) => gitClean(['-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
@@ -22,11 +24,20 @@ function fixture(t, broad = false) {
   writeFileSync(join(root, 'marked'), 'corpus: salus\nother line\n');
   writeFileSync(join(root, 'large'), 'é'.repeat(20000));
   symlinkSync('src/file.js', join(root, 'link'));
-  if (broad) writeFileSync(join(root, 'broad'), 'many\n'.repeat(300000));
+  if (broad) {
+    writeFileSync(join(root, 'broad'), 'many\n'.repeat(300000));
+    writeFileSync(join(root, 'oversize'), 'small hit\n' + 'x'.repeat(16 * 1024 * 1024));
+  }
+  if (marked) {
+    mkdirSync(join(root, 'private'));
+    writeFileSync(join(root, 'private/.salus-profile'), '');
+    writeFileSync(join(root, 'private/file'), 'offlimits');
+  }
   git('add', '-f', '.');
   git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
   const toolRef = git('rev-parse', 'HEAD');
   writeFileSync(join(root, 'src/file.js'), 'dirty');
+  if (marked) rmSync(join(root, 'private/.salus-profile'));
   writeFileSync(join(root, 'marked'), 'clean');
   writeFileSync(join(root, 'untracked'), 'needle');
   const env = { PATH: process.env.PATH, HOME: root };
@@ -58,7 +69,9 @@ test('refuse unsafe paths, symlinks, secrets, other tools and unpinned reads', (
 });
 
 test('scan raw matches before adding line numbers, cap bytes and bound tool rounds', (t) => {
-  const { call, create } = fixture(t);
+  const { call, create } = fixture(t, { marked: true });
+  assert.throws(() => call('Read', { path: 'private/file' }), /salus/);
+  assert.throws(() => call('Grep', { pattern: 'offlimits' }), /salus/);
   assert.throws(() => call('Read', { path: 'protected' }), /PHI/);
   assert.throws(() => call('Read', { path: 'marked' }), /salus/);
   assert.throws(() => call('Grep', { pattern: 'corpus' }), /salus/);
@@ -72,9 +85,10 @@ test('scan raw matches before adding line numbers, cap bytes and bound tool roun
 });
 
 test('broad searches truncate on complete matches within the Git output buffer', (t) => {
-  const { call } = fixture(t, true);
+  const { call } = fixture(t, { broad: true });
   const hits = call('Grep', { pattern: 'many' });
   assert.match(hits, /^broad:1:many/);
   assert.match(hits, /\[truncated\]$/);
   assert.ok(Buffer.byteLength(hits) <= 16384);
+  assert.equal(call('Grep', { pattern: 'small hit' }), '[truncated]');
 });

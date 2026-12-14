@@ -770,6 +770,15 @@ test('an unknown provider, or a model outside the judgment tier of a known one, 
   assert.equal(f.called(), false);
 });
 
+test('the 65536-byte packed prompt limit includes Claude instructions and ceilings', () => {
+  const f = fixture();
+  writeFileSync(f.p.q, 'x'.repeat(65535));
+  const r = f.run();
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /packed prompt exceeds 65536/);
+  assert.equal(f.called(), false);
+});
+
 test('judge packs at most 30720 bytes without a local commit and 65536 with tools', () =>
   withProvider(PROVIDERS[0], {}, async p => {
     const pinned = p.args.map(v => v === HEAD ? p.pin : v === '0.10' ? '0.50' : v);
