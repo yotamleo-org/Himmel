@@ -364,6 +364,29 @@ put "$CK/lib/setup/real.js" "$READ"
 lint
 if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1"; then pass "I3 a package directory preload is unclassified"; else fail "I3 package preload -> rc=$RC: $OUT"; fi
 
+gates
+put "$GO" '[[ a ; b ]]'
+if command -v timeout >/dev/null 2>&1; then
+    OUT="$(timeout 60 bash "$LINT" --root "$R" 2>&1)"; RC=$?
+else
+    lint
+fi
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1"; then pass "I3 an unexpected token inside [[ ]] is refused, not looped on"; else fail "I3 [[ ; ]] -> rc=$RC: $OUT"; fi
+gates
+put "$GO" "$HERE_LINE
+. \"\$HERE/lib/a.sh\"
+bash lib/b.sh"
+put "$CK/lib/a.sh" 'D="${0%/*}"
+. "$D/z.sh"'
+put "$CK/lib/z.sh" 'cd /elsewhere'
+put "$CK/lib/b.sh" 'echo ok'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:3"; then pass "I3 a cd in a sourced script moves the caller"; else fail "I3 sourced cd -> rc=$RC: $OUT"; fi
+put "$CK/lib/z.sh" 'x="$(cd /elsewhere && pwd)"
+(cd /elsewhere)'
+lint
+want "I3 a subshell cd in a sourced script does not move the caller" 0
+
 echo "== I2: read-API imports =="
 mkroot
 put scripts/other/bracket.sh 'program='\''const db = await import("../telemetry/db.mjs"); db["openTelemetryWriter"]'\''

@@ -601,6 +601,8 @@ class Shell:
                 self.i += 1
                 continue
             w = self.word()
+            if w.end == w.start:
+                raise ParseError("cannot read inside [[ at offset %d" % self.i)
             if w.raw == "]]":
                 return
 
@@ -949,20 +951,24 @@ class Closure:
                     self.add(target, self.chains[rel])
                 else:
                     self.fail(rel, line, "row target %s is missing or untracked: %s" % (target, text))
-        else:
-            self.fail(rel, line, "%s: %s" % (why, text))
+            return edges[(rel, text)]
+        self.fail(rel, line, "%s: %s" % (why, text))
+        return []
+
+    def search_dirs(self, rel):
+        return [os.path.dirname(caller) for caller in reversed(self.chains[rel])] + [""]
 
     def edge(self, rel, line, text, path, suffixes=("",)):
-        dirs = [os.path.dirname(caller) for caller in reversed(self.chains[rel])] + [""]
+        dirs = self.search_dirs(rel)
         if len(suffixes) > 1 and any(os.path.isfile(os.path.join(root, d, path, "package.json")) for d in dirs):
-            self.exception(rel, line, text, "package directory preload")
-            return
+            return self.exception(rel, line, text, "package directory preload")
         found = [os.path.normpath(os.path.join(d, path + suffix)) for d in dirs for suffix in suffixes]
         found = [candidate for candidate in found if exists(candidate)]
         for candidate in found:
             self.add(candidate, self.chains[rel])
         if not found:
-            self.exception(rel, line, text, "missing or untracked target")
+            return self.exception(rel, line, text, "missing or untracked target")
+        return found
 
     def default_command(self, rel, word):
         """`${V:-gh}`, inline or assigned, runs its literal default."""
@@ -1102,7 +1108,9 @@ class Closure:
             if len(words) < 2:
                 self.fail(rel, line(first), "source without a word")
                 return
-            self.file_edge(rel, line(first), source[first.start : words[1].end], words[1], anchors, bind)
+            sourced = self.file_edge(rel, line(first), source[first.start : words[1].end], words[1], anchors, bind)
+            if any(self.changes_directory(target, self.search_dirs(rel), set()) for target in sourced):
+                self.moved.add((rel, self.scope))
         elif base_name in INTERPRETERS and (name == base_name or name.startswith(("/bin/", "/usr/"))):
             self.interpreter(rel, source, base, full, anchors, bind, command, words, line)
         elif name == "trap":
@@ -1126,6 +1134,38 @@ class Closure:
                     if any(p[0] == "var" for p in target.parts) or (target.literal or "").endswith(SCRIPT_SUFFIX):
                         self.file_edge(rel, line(first), source[words[k].start : target.end], target, anchors, bind)
 
+    def changes_directory(self, rel, dirs, seen):
+        """A sourced file runs in its caller's shell, so its `cd` moves the caller."""
+        if rel in seen or not exists(rel):
+            return False
+        seen.add(rel)
+        dirs = [os.path.dirname(rel)] + dirs
+        try:
+            commands = shell_parse(read(rel)).commands
+        except (ParseError, UnicodeDecodeError, OSError, RecursionError):
+            return True
+        anchors = self.anchors(rel, commands)
+        for command in commands:
+            if command.scope:
+                continue
+            words = command.words
+            while words and (words[0].literal in ("command", "builtin") or re.match(r"^[A-Za-z_]\w*\+?=", words[0].raw)):
+                words = words[1:]
+            if not words:
+                continue
+            if words[0].literal in ("cd", "pushd"):
+                return True
+            if words[0].literal in ("source", ".") and len(words) > 1:
+                path = self.resolve_word(rel, words[1], anchors, {})
+                if path is None:
+                    text = " ".join(("%s %s" % (words[0].raw, words[1].raw)).split())
+                    targets = edges.get((rel, text), [])
+                else:
+                    targets = [os.path.normpath(os.path.join(d, path)) for d in dirs]
+                if any(self.changes_directory(target, dirs, seen) for target in targets):
+                    return True
+        return False
+
     def has_moved(self, rel):
         return any((rel, self.scope[:k]) in self.moved for k in range(len(self.scope) + 1))
 
@@ -1141,11 +1181,10 @@ class Closure:
     def file_edge(self, rel, line, text, word, anchors, bind, suffixes=("",)):
         path = self.resolve_word(rel, word, anchors, bind)
         if path is None:
-            self.exception(rel, line, text, "unresolved word")
-        elif self.has_moved(rel) and word.literal is not None:
-            self.exception(rel, line, text, "relative path after a directory change")
-        else:
-            self.edge(rel, line, " ".join(text.split()), path, suffixes)
+            return self.exception(rel, line, text, "unresolved word")
+        if self.has_moved(rel) and word.literal is not None:
+            return self.exception(rel, line, text, "relative path after a directory change")
+        return self.edge(rel, line, " ".join(text.split()), path, suffixes)
 
     def interpreter(self, rel, source, base, full, anchors, bind, command, words, line):
         interp = words[0].literal.rsplit("/", 1)[-1]
