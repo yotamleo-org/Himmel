@@ -197,9 +197,10 @@ suites() {
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" || return 1
     reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then
-        bash "$impact" --fast-local "$mb..$tip" || bad=1
-        if [ -f "$record" ]; then
+        if bash "$impact" --fast-local "$mb..$tip"; then
             awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
+        else
+            bad=1
         fi
     fi
     shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1

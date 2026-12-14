@@ -28,24 +28,25 @@ echo 'echo "evidence: not required (fixture)"' > scripts/evidence/required.sh
 find scripts -type f \( -name 'test-*.sh' -o -name '*.test.*' \) -delete
 skipped=scripts/handover/test-hop.sh
 remote=scripts/setup/test-remote-only.sh
-quick=scripts/test-quiet-run.sh
-printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/quiet-run.sh' > "$skipped"
-printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/quiet-run.sh && printenv CI | grep -qx hosted' > "$remote"
-printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/quiet-run.sh' > "$quick"
+quick=scripts/cr/test-cr-guarded-closure.sh
+printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh' > "$skipped"
+printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh && printenv CI | grep -qx hosted' > "$remote"
+printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh' > "$quick"
 printf '%s\t1\n' "$quick" > scripts/ci/suite-durations.tsv
+mkdir -p templates packaging
+touch templates/.keep packaging/.keep
 git init -qb main
-git add -f scripts marketplace .pre-commit-config.yaml
+git add -f scripts marketplace templates packaging .pre-commit-config.yaml
 git -c user.name=Fixture -c user.email=fixture commit -qm base
 git clone -q --bare . "$w/origin"
 git clone -q "$w/origin" "$w/work"
 cd "$w/work" || exit 2
 export HIMMEL_REPO="$PWD"
-mkdir -p templates packaging
 git config user.name Fixture
 git config user.email fixture
 git checkout -qb topic
-echo ':' >> scripts/quiet-run.sh
-echo "fix(setup): [$ticket] extend the quiet runner" > "$w/title"
+echo ':' >> scripts/check-ci.sh
+echo "fix(setup): [$ticket] extend the CI check" > "$w/title"
 printf '## User summary\nContributors can push a runner change.\n\n## Ticket coverage\n- Extend the runner: done\n\nRED -> GREEN: the change certifies.\n' > "$w/body"
 git commit -qam "$(cat "$w/title")" -m $'Platforms tested: Linux\nSecurity reviewed: manual'
 ledger() {
@@ -62,6 +63,8 @@ ledger
 certify || fail "a skipped suite or a CI-only suite blocked certification"
 grep -q "^SUITE $skipped = SKIP ." "$w/check" || fail "the skip has no recorded reason"
 [ -f "$cert" ] || fail "no certificate"
+grep -q 'FAST-LOCAL SELECTION FULL' "$w/check" || fail "the selection was not full"
+grep -q '3 impacted, 0 without a verdict, 1 to CI' "$w/check" || fail "the CI-only suite was not left to CI"
 echo "Skip-listed, CI-only and quick suites certified"
 printf '%s\n' 'exit 1' >> "$remote"
 git commit -qam "fix(setup): [$ticket] break the remote suite"

@@ -142,7 +142,8 @@ case "$1" in
     --fast-local)
         echo "$*" >> "$LOG"
         mkdir -p .git/fast-local
-        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv" ;;
+        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv"
+        exit "${FAST_RC:-0}" ;;
     --check)
         echo "$*" >> "$LOG"
         echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
@@ -244,6 +245,8 @@ verdict fast PASS
 grep -q '^--fast-local ' "$LOG" || fail "fast-local not run"
 FAST=skip check 0
 verdict fast CI
+FAST=pass FAST_RC=2 check 1
+if grep -q 'test-fast' "$LOG.verdicts"; then fail "a failed fast-local run gave a verdict"; fi
 
 run 3 active
 has inactive
