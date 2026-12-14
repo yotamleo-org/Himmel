@@ -836,9 +836,6 @@ class ScraplingProbeTests(unittest.TestCase):
 
 
 class InstagramGuardTests(unittest.TestCase):
-    """the Instagram embed probe uses the shared throttle and caches its
-    verdict, so status/doctor runs stop hitting the operator's account."""
-
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
