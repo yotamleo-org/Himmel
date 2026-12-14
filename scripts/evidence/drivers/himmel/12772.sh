@@ -16,7 +16,7 @@ git -C "$work" init -q || exit 2
 printf 'committed\n' > "$work/code" || exit 2
 ln -s code "$work/link" || exit 2
 git -C "$work" add -f code link || exit 2
-git -C "$work" -c user.name=test -c user.email=test@example.test -c commit.gpgsign=false commit -qm fixture || exit 2
+git -C "$work" -c user.name=test -c user.email=ev -c commit.gpgsign=false commit -qm fixture || exit 2
 pin=$(git -C "$work" rev-parse HEAD) || exit 2
 printf 'dirty\n' > "$work/code" || exit 2
 
