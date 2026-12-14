@@ -919,8 +919,8 @@ function verifyRunnerLibs(runnerDir, sessionId, cache, noBypass) {
   return { ok: true };
 }
 
-const GUARD_DATA = /^scripts\/(?:harnesses\/(?:[^/]+\.json|registry\.jq)|himmelctl\/lib\/bypass-flags\.json)$/;
-const GUARD_DATA_DIRS = ['scripts/harnesses', 'scripts/himmelctl/lib'];
+const GUARD_DATA = /^scripts\/(?:harnesses\/(?:[^/]+\.json|registry\.jq)|himmelctl\/lib\/bypass-flags\.json|guardrails\/guards\.json|lib\/(?:policy\.mjs|flags\.tsv))$/;
+const GUARD_DATA_DIRS = ['scripts/harnesses', 'scripts/himmelctl/lib', 'scripts/guardrails', 'scripts/lib'];
 const guardDataVerdicts = new Map();
 
 function verifyGuardData(sessionId, cache) {

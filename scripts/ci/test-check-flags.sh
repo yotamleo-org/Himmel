@@ -222,7 +222,27 @@ expect_rc "April 31 fails" "$t" 1 "malformed: alpha"
 printf 'alpha\toff\tfeature\t2027-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "February 29 of a common year fails" "$t" 1 "malformed: alpha"
 printf 'alpha\toff\tfeature\t2028-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
-expect_rc "February 29 of a leap year passes" "$t" 0
+TODAY=2028-02-20 expect_rc "February 29 of a leap year passes" "$t" 0
+
+t="$(tree scopes)"
+printf 'alpha\toff\tpermanent\t-\toperator\tdurable\n' > "$t/scripts/lib/flags.tsv"
+printf 'himmel_flag alpha\n' > "$t/scripts/hooks/use.sh"
+expect_rc "operator switches may be read on a trust path" "$t" 0
+printf 'echo "$HIMMEL_FLAG_ALPHA"\n' > "$t/scripts/hooks/use.sh"
+expect_rc "operator switches cannot be read from env directly" "$t" 1 "forbidden: alpha"
+printf 'policy_feature alpha\n' > "$t/scripts/hooks/use.sh"
+printf 'alpha\toff\tpermanent\t-\tbehaviour\tdurable\n' > "$t/scripts/lib/flags.tsv"
+expect_rc "a behaviour switch cannot enter a trusted hook" "$t" 1 "forbidden: alpha"
+printf 'bash scripts/handover/chief-kit/user.sh\n' > "$t/scripts/hooks/use.sh"
+expect_rc "a reached behaviour switch is forbidden too" "$t" 1 "reached from"
+printf 'alpha\toff\trollout\t2026-11-09\toperator\ttrial\n' > "$t/scripts/lib/flags.tsv"
+expect_rc "operator rollout through helper at 14 days" "$t" 0
+printf 'alpha\toff\trollout\t2026-11-10\toperator\ttrial\n' > "$t/scripts/lib/flags.tsv"
+expect_rc "a rollout above 14 days fails" "$t" 1 "14 days"
+printf 'alpha\toff\tpermanent\t2026-11-09\toperator\tbad expiry\n' > "$t/scripts/lib/flags.tsv"
+expect_rc "a permanent switch has no date" "$t" 1 "malformed: alpha"
+printf 'alpha\toff\trollout\t-\toperator\tbad rollout\n' > "$t/scripts/lib/flags.tsv"
+expect_rc "rollout needs a date" "$t" 1 "malformed: alpha"
 
 t="$(tree noregistry)"
 rm -f "$t/scripts/lib/flags.tsv"

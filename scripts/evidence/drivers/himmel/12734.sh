@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: an implement ask records gpt-6.3-astra at medium as a shadow frontier pick while the table route stays Sonnet, and drops it for content the egress matrix denies to Codex.
-# not-shown: any dispatch following the shadow pick, which a later slice of the ticket turns on
+# evidence: the cache path passes lint, a higher model needs a recorded reason, and egress restrictions still apply to frontier picks and deviations.
+# not-shown: live bank balances, guard changes and any model dispatch
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -42,6 +42,40 @@ case "$denied" in
     "sonnet "*) ;;
     *) fail "the table route moved" ;;
 esac
+
+echo "== temp path lint on the moved statusline cache line"
+line="$(cd "$src" && grep -h '^[[:space:]]*return .*statusline-usage-cache\.json' scripts/observability/quota-sources.ts scripts/lanes/bank-status-core.mjs 2>/dev/null | head -n 1)"
+[ -n "$line" ] || fail "no statusline cache line to replay"
+r="$w/lint-repo"
+mkdir -p "$r/scripts/lint" "$r/scripts/lanes" || fail "no lint repo"
+cp "$src/scripts/lint/check-no-tmp-literal.sh" "$src/scripts/lint/no-tmp-literal-allow.tsv" "$r/scripts/lint/" || fail "no lint copy"
+g() { run git -C "$r" "$@"; }
+{ g init -q && g config user.name fixture && g config user.email t@localhost && g add scripts && g commit -qm base; } || fail "no base commit"
+printf '%s\n' "$line" > "$r/scripts/lanes/bank-status-core.mjs" || fail "no fixture write"
+{ g add scripts && g commit -qm moved; } || fail "no moved commit"
+(cd "$r" && run TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 > "$w/lint.out") || fail "bank-status-core allowlist missing"
+
+verify() { (cd "$src" && run node scripts/lanes/route.mjs verify --helper --route-line 'ROUTE: research' --effort high "$@"); }
+why="the review spans two different provider implementations"
+echo "== research on Fable high without a reason"
+rc=0
+verify --model claude-fable-5-2 > "$w/no" || rc=$?
+[ "$rc" = 1 ] || fail "expected an off-route refusal"
+echo "== same call with a reason"
+rc=0
+verify --model claude-fable-5-2 "--reason=$why" > "$w/yes" || rc=$?
+[ "$rc" = 0 ] || fail "the reason did not allow the deviation"
+echo "== Codex on adopter-repo with the same reason"
+rc=0
+verify --model gpt-6.3-astra --class adopter-repo "--reason=$why" > "$w/deny" || rc=$?
+[ "$rc" = 1 ] || fail "expected an egress refusal"
+run node -e '
+  const rows = require("node:fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(line => JSON.parse(line));
+  for (const r of rows) console.log(r.event, r.refusal || r.direction, r.reason || "");
+  const [a,b,c] = rows;
+  if (rows.length !== 3 || a.refusal !== "no-reason" || b.event !== "deviation" || b.reason !== process.argv[2] ||
+      b.direction !== "up" || c.refusal !== "egress") process.exit(1);
+' "$w/ledger.jsonl" "$why" || fail "wrong ledger events"
 
 echo "EVIDENCE-CLAIM holds"
 exit 0

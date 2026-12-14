@@ -256,6 +256,10 @@ PORTABLE_FILES=(
   scripts/lib/station-env.sh
   scripts/lib/seed-worktree-local.sh
   scripts/lib/workflow-guards.sh
+  scripts/lib/policy.sh
+  scripts/lib/policy.mjs
+  scripts/guardrails/guards.json
+  scripts/lib/flags.tsv
   scripts/lib/worktree-ceiling.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh

@@ -60,5 +60,41 @@ echo "=== 5. a \\uXXXX-encoded property name is read ==="
 CFG_ESC="$(mkcfg esc '{"policy":{"workflow\u0047uards":{"chief_dispatch":true}}}')"
 check_rc "escaped workflowGuards key enables chief_dispatch" 0 env HIMMEL_CONFIG_DIR="$CFG_ESC" bash "$LIB" enabled chief_dispatch
 
+legacy="$TMP/legacy/scripts/lib"
+mkdir -p "$legacy" || exit 1
+cp "$LIB" "$legacy/" || exit 1
+status_out=$(HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$legacy/workflow-guards.sh" status 2>/dev/null)
+if [ "$status_out" = "$status_want" ]; then ok "standalone shim keeps all eight defaults off"
+else bad "standalone shim flipped a default"; fi
+check_rc "standalone shim accepts a legacy true" 0 env HIMMEL_CONFIG_DIR="$CFG_WT" bash "$legacy/workflow-guards.sh" enabled worktree_ceiling
+check_rc "standalone shim respects explicit false" 1 env HIMMEL_CONFIG_DIR="$CFG_ONE" bash "$legacy/workflow-guards.sh" enabled rogue_codex_exec
+CFG_HARD=$(mkcfg hard '{"policy":{"workflowGuards":{"block-read-secrets":false,"unknown":false}}}')
+check_rc "standalone hard guard still enforces" 0 env HIMMEL_CONFIG_DIR="$CFG_HARD" bash "$legacy/workflow-guards.sh" enabled block-read-secrets
+check_rc "standalone unknown guard still enforces" 0 env HIMMEL_CONFIG_DIR="$CFG_HARD" bash "$legacy/workflow-guards.sh" enabled unknown
+
+cp "$HERE/policy.sh" "$legacy/" || exit 1
+check_rc "partial install retains legacy default" 1 env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$legacy/workflow-guards.sh" enabled worktree_ceiling
+cp "$HERE/policy.mjs" "$HERE/flags.tsv" "$legacy/" || exit 1
+mkdir -p "$legacy/../guardrails" || exit 1
+cp "$HERE/../guardrails/guards.json" "$legacy/../guardrails/" || exit 1
+for seam in missing denied; do
+    if [ "$seam" = denied ]; then
+        printf '%s\n' 'chokepoint_seam_guard() { exit 96; }' > "$legacy/chokepoint-seam-guard.sh"
+    fi
+    check_rc "$seam seam refuses direct CLI" 96 bash "$legacy/policy.sh" guard block-read-secrets
+    check_rc "$seam seam lets a strict sourcing hook reach its hard floor" 42 bash -eu -s -- "$legacy" <<'HOOK'
+        . "$1/workflow-guards.sh"
+        workflow_guard_enabled rogue_codex_exec || :
+        workflow_guard_enabled block-read-secrets || exit 3
+        exit 42
+HOOK
+    check_rc "$seam seam does not terminate a direct policy caller" 42 bash -eu -s -- "$legacy" <<'HOOK'
+        . "$1/policy.sh"
+        [ "$(policy_guard_mode block-read-secrets)" = enforce ] || exit 3
+        if policy_feature dark; then exit 4; fi
+        exit 42
+HOOK
+done
+
 echo "=== Summary: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

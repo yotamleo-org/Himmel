@@ -25,6 +25,8 @@ const API_LANES = { anthropic: 'api-claude', openai: 'api-openai', gemini: 'api-
 const API_CALIBRATION = { anthropic: 'claude', openai: 'codex', gemini: 'antigravity' };
 const API_RECORD_KEYS = ['lane', 'role', 'session_id', 'route_id', 'model', 'asked_effort', 'provider',
   'head', 'branch', 'pr', 'qid', 'verdict', 'verdict_sha256', 'artifact_sha256'];
+const API_RECORD_V2_KEYS = [...API_RECORD_KEYS.slice(0, 7), 'repo', 'scope', 'pr', 'head', 'branch', 'base',
+  'qid', 'verdict', 'verdict_sha256', 'artifact_sha256', 'question_sha256', 'lane_verdict', 'lane_sha256'];
 const QID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const DEEP_EFFORTS =new Set(['high', 'xhigh']);
 const STANDARD_EFFORTS = new Set(['medium', 'high', 'xhigh']);
@@ -42,7 +44,7 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
-  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--require-cross-family', '--delta-verified']);
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -50,6 +52,9 @@ function parseCli(argv) {
       throw new RouteRefusal('malformed verifier option');
     }
     opts[flag.slice(2)] = value;
+  }
+  if ((opts.lane || opts['lane-source']) && (opts.lane !== 'true' || !opts['lane-source'])) {
+    throw new RouteRefusal('invalid verifier lane options');
   }
   if (opts.pr && !/^[1-9][0-9]*$/.test(opts.pr)) throw new RouteRefusal('invalid verifier PR number');
   if (opts['require-cross-family'] && opts['require-cross-family'] !== 'true') {
@@ -438,7 +443,8 @@ function sha256(file) {
 
 function parseApiRecord(line) {
   const fields = line.split(' ');
-  const keys = [...API_RECORD_KEYS, 'mac'];
+  const v2 = fields.length === API_RECORD_V2_KEYS.length + 1;
+  const keys = [...(v2 ? API_RECORD_V2_KEYS : API_RECORD_KEYS), 'mac'];
   if (fields.length !== keys.length || fields.some((field, i) => !field.startsWith(`${keys[i]}=`))) {
     throw new RouteRefusal('the API judge launch record is malformed');
   }
@@ -446,7 +452,7 @@ function parseApiRecord(line) {
   const key = readFileSync(join(home, '.config', 'himmel', 'go-hmac.key'), 'utf8').split('\n')[0];
   if (!/^[0-9a-f]{64}$/.test(key)) throw new RouteRefusal('no readable key to check the API judge launch record');
   const want = createHmac('sha256', Buffer.from(key, 'hex'))
-    .update(`himmel-api-judge-v1|${fields.slice(0, -1).join(' ')}`).digest('hex');
+    .update(`himmel-api-judge-v${v2 ? 2 : 1}|${fields.slice(0, -1).join(' ')}`).digest('hex');
   if (record.mac.length !== want.length || !timingSafeEqual(Buffer.from(record.mac), Buffer.from(want))) {
     throw new RouteRefusal('the API judge launch record signature does not verify');
   }
@@ -477,14 +483,63 @@ function checkApiAsks(asks) {
   if (asks.some(row => row.tool_use_id)) throw new RouteRefusal('the route has an unresolved judge run');
 }
 
-function verifyApi(table, registry, rank, required, deep, asks, launches, route, head, writer, opts) {
+function verifyApiScope(record, opts, verdict) {
+  if (!opts.pr || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
+    throw new RouteRefusal('API judge launch record repo or PR does not match the verdict');
+  }
+  const lane = opts.lane === 'true';
+  if (record.scope === 'branch') {
+    const source = `${record.qid}/${lane ? 'lane.md' : basename(verdict)}`;
+    if (record.pr !== '-' || !record.base || record.base === '-' || opts['bound-from'] !== source) {
+      throw new RouteRefusal('branch API judge requires bound-from naming its own source');
+    }
+    if (opts.base && record.base !== opts.base) throw new RouteRefusal('API judge base does not match the PR');
+  } else if (record.scope !== 'pr' || record.pr !== opts.pr || record.base !== '-' || opts['bound-from']) {
+    throw new RouteRefusal('API judge launch record scope or pr does not match the verdict');
+  }
+  const question = join(launchLogs, `judge-question-${record.qid}.txt`);
+  if (!existsSync(question) || sha256(question) !== record.question_sha256) {
+    throw new RouteRefusal('the API judge question is missing or was changed');
+  }
+  if (lane) {
+    const source = opts['lane-source'];
+    if (record.provider !== 'anthropic' || record.lane_verdict !== 'GO' || !source ||
+        !existsSync(source) || sha256(source) !== record.lane_sha256) {
+      throw new RouteRefusal('the API judge lane GO is missing or was changed');
+    }
+  }
+  if (opts.source && sha256(opts.source) !== (lane ? record.lane_sha256 : record.verdict_sha256)) {
+    throw new RouteRefusal('the API judge source digest does not match');
+  }
+}
+
+function bindCheck(argv) {
+  const [, route, head, pr, repo, branch, base, source, flag] = argv;
+  if (!(argv.length === 8 || (argv.length === 9 && flag === '--lane')) || !/^[1-9][0-9]*$/.test(pr) || !repo || !base) {
+    throw new RouteRefusal('invalid API bind arguments');
+  }
+  const launches = routeLaunchLines(route);
   if (launches.length !== 1) throw new RouteRefusal('the route must bind to exactly one API judge launch record');
   const record = parseApiRecord(launches[0]);
+  if (record.scope !== 'branch') throw new RouteRefusal('binding requires a branch API judge record');
+  const opts = { pr, repo, branch, base, source, 'bound-from': `${basename(dirname(source))}/${basename(source)}`,
+    provider: record.provider, model: record.model, effort: record.asked_effort };
+  if (flag) Object.assign(opts, { lane: 'true', 'lane-source': source });
+  const { table, registry, rank, required, deep, asks } = routeRequirement(route, head);
+  verifyApi(table, registry, rank, required, deep, asks, launches, route, head, record.session_id, opts, record);
+}
+
+function verifyApi(table, registry, rank, required, deep, asks, launches, route, head, writer, opts, parsed) {
+  if (launches.length !== 1) throw new RouteRefusal('the route must bind to exactly one API judge launch record');
+  const record = parsed ?? parseApiRecord(launches[0]);
+  const v2 = Object.hasOwn(record, 'scope');
+  if (!v2 && opts.lane) throw new RouteRefusal('lane verification requires API judge v2');
   if (record.role !== 'judge' || record.lane !== API_LANES[record.provider]) {
     throw new RouteRefusal('the API judge launch record names no API judge lane');
   }
   const expected = { route_id: route, head, session_id: writer, branch: opts.branch, model: opts.model,
-    provider: opts.provider, asked_effort: opts.effort, pr: opts.pr };
+    provider: opts.provider, asked_effort: opts.effort };
+  if (!v2) expected.pr = opts.pr;
   for (const [key, value] of Object.entries(expected)) {
     if (record[key] !== value) throw new RouteRefusal(`API judge launch record ${key} does not match the verdict`);
   }
@@ -496,6 +551,12 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
   const artifact = JSON.parse(readFileSync(artifactFile, 'utf8'));
   const claims = { status: 'RECORDED', qid: record.qid, pr: record.pr, head, verdict_head: head,
     model: record.model, verdict: record.verdict };
+  if (v2 && opts.repo?.split('/').length === 3) {
+    claims.origin = opts.repo.toLowerCase();
+    opts = { ...opts, repo: opts.repo.slice(opts.repo.indexOf('/') + 1) };
+  }
+  if (v2) Object.assign(claims, { pr: record.pr === '-' ? null : record.pr,
+    base: record.base === '-' ? null : record.base, branch: record.branch, question_sha256: record.question_sha256 });
   for (const [key, value] of Object.entries(claims)) {
     if (artifact[key] !== value) throw new RouteRefusal(`API judge call artifact ${key} does not match its launch record`);
   }
@@ -504,6 +565,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
       !existsSync(verdict) || sha256(verdict) !== record.verdict_sha256) {
     throw new RouteRefusal('the verdict the API judge call recorded is missing or was changed');
   }
+  if (v2) verifyApiScope(record, opts, verdict);
   if (record.verdict !== 'GO') throw new RouteRefusal('the API judge ruled NO-GO on this route, so it backs no GO');
   checkApiAsks(asks);
   checkApiJudge(table, registry, rank, required, deep,
@@ -511,8 +573,12 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
 }
 
 function apiPreflight(argv) {
+  const lane = argv.at(-1) === '--lane';
+  if (lane) argv.pop();
+  if (argv.length === 10 && (argv[9] === '-' || /^[1-9][0-9]*$/.test(argv[9]))) argv.pop();
   if (argv.length !== 9) throw new RouteRefusal('usage: --api-preflight <route> <head> <provider> <model> <effort> <branch> <qid> <session>');
   const [, route, head, provider, model, effort, branch, qid, session] = argv;
+  if (lane && provider !== 'anthropic') throw new RouteRefusal('the lane rubric requires an anthropic judge');
   if (!sessionId.test(session) && !matchT3Session(session)) {
     throw new RouteRefusal('the writer session is no native or T3 judge session');
   }
@@ -557,6 +623,8 @@ function verify(argv) {
   const launches = routeLaunchLines(route);
   if (launches.some(isApiLaunch)) {
     verifyApi(table, registry, rank, required, deep, asks, launches, route, head, writer, opts);
+  } else if (opts.lane) {
+    throw new RouteRefusal('no API judge launch for the lane verdict');
   } else if (isNative) {
     if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a T3 judge session');
     verifyNative(table, registry, rank, required, asks, route, writer, opts);
@@ -568,6 +636,7 @@ function verify(argv) {
 try {
   const argv = process.argv.slice(2);
   if (argv[0] === '--delta-ask') deltaAsk(argv);
+  else if (argv[0] === '--bind-check') bindCheck(argv);
   else if (argv[0] === '--api-preflight') apiPreflight(argv);
   else verify(argv);
 } catch (error) {

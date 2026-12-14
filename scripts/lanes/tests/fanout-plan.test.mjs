@@ -1,7 +1,11 @@
 // scripts/lanes/tests/fanout-plan.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { buildFanoutPlan } from '../fanout-plan.mjs';
 
 const REG = JSON.parse(readFileSync(new URL('../lanes.json', import.meta.url), 'utf8'));
@@ -53,12 +57,25 @@ test('destructive + judgement is allowed (the correct route)', () => {
   assert.equal(plan[0].lane, 'fable');
 });
 
-test('a judgement item with no authority the router can open is refused, not sent to Fable', () => {
-  const none = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true }], LIVE);
-  assert.deepEqual(none.plan, []);
-  assert.match(none.errors[0], /no-authority/);
-  const word = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', authority: 'tier-line:because: i said so' }], LIVE);
-  assert.deepEqual(word.plan, []);
+test('judgement recommends H9 without authority and an off-route launch needs a reason', () => {
+  const item = { id: 'cleanup', type: 'judgement', destructive: true };
+  for (const authority of [undefined, 'tier-line:because: i said so', WHY]) {
+    const { plan, errors } = buildFanoutPlan([{ ...item, authority }], LIVE);
+    assert.deepEqual(errors, []);
+    assert.equal(plan[0].rule, 'H9');
+  }
+  const home = makeTmpDir('fanout-reason-');
+  const ledger = join(home, 'ledger');
+  const env = { ...process.env, HOME: home, HIMMEL_ROUTE_LEDGER: ledger, HIMMEL_PROVIDER_HEALTH: join(home, 'health'),
+    CLAUDE_USAGE_CACHE: join(home, 'claude'), CODEX_USAGE_CACHE: join(home, 'codex') };
+  writeFileSync(ledger, '{"event":"refusal","refusal":"mismatch"}\n');
+  const route = fileURLToPath(new URL('../route.mjs', import.meta.url));
+  const launch = (...extra) => spawnSync(process.execPath, [route, 'verify', '--helper', '--route-line', 'ROUTE: hard-call',
+    '--model', 'opus', '--effort', 'high', ...extra], { encoding: 'utf8', env });
+  assert.equal(JSON.parse(launch().stdout).no_reason, true);
+  assert.equal(JSON.parse(launch('--reason=' + WHY).stdout).deviation.reason, WHY);
+  assert.deepEqual(readFileSync(ledger, 'utf8').trim().split('\n').map((s) => JSON.parse(s)).map((r) => r.refusal ?? r.event),
+    ['mismatch', 'no-reason', 'deviation']);
 });
 
 test('the fan-out plan names the router rule per item', () => {

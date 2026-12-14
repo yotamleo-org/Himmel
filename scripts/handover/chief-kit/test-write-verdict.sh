@@ -51,9 +51,11 @@ if [ "${1:-} ${2:-}" = "api graphql" ]; then
 fi
 if [ "${1:-} ${2:-}" = "pr view" ]; then
     case "$*" in *"--json title"*) printf '%s\n' "${STUB_PR_TITLE:-fix(x): [TKT-501] the PR under judgement}"; exit 0 ;; esac
+    case "$*" in *"--json headRefName"*) printf '%s\n' '{"headRefName":"feat/test"}'; exit 0 ;; esac
     [ "${3:-}" = "${STUB_PR_NUM:-9845}" ] || { echo "pr view: unexpected PR ${3:-}" >&2; exit 1; }
     [ -n "${STUB_PR_HEAD:-}" ] || { echo "pr view boom" >&2; exit 1; }
-    printf '%s\n' "$STUB_PR_HEAD"
+    jq -nc --arg h "$STUB_PR_HEAD" --arg b "${STUB_BRANCH:-fix/acme-9845-x}" \
+        '{state:"OPEN",headRefOid:$h,headRefName:$b,baseRefName:"main",isCrossRepository:false}'
     exit 0
 fi
 echo "unexpected gh: $*" >&2
@@ -392,9 +394,9 @@ check "14: the branch-only record carries no pr line" "$(grep -c '^pr: ' "$f14d"
 check "14: the branch line sits where the pr line does" "$(awk '/^## Verdict/ {p=1; next} p && NF && !n {n=NR+2; next} n && NR==n {print; exit}' "$f14d")" "branch: fix/acme-6427-x"
 VPR=501; rc=0; verdict_rc q14d "$SHA_A" || rc=$?
 check "14: go_trust_verdict refuses a branch-only record (no merge trust)" "$([ "$rc" -ne 0 ] && echo refused || echo accepted)" refused
-rc=0; WV_NOPR="--branch fix/acme-6427-x" wv q14e NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
-check "14: --branch without --pr refuses a NO-GO rc 2" "$rc" 2
-check "14: the refused branch-only NO-GO writes nothing" "$([ -e "$scope_dir/q14e" ] && echo yes || echo no)" no
+rc=0; WV_NOPR="--branch fix/acme-6427-x --base main" wv q14e NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "14: --branch without --pr records a NO-GO" "$rc" 0
+check "14: the branch-only NO-GO records base" "$(grep -c '^base: main$' "$scope_dir/q14e/judge.md")" 1
 VPR=503; rc=0; verdict_rc q14c "$SHA_A" || rc=$?
 check "14: go_trust_verdict refuses another PR on the same head" "$rc" 2
 VPR=
@@ -1000,7 +1002,7 @@ rc=0; out=$(STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" wv q30 GO "$SHA_A" 
 check "30: the bind at the PR's head is written rc 0" "$rc" 0
 check "30: ...to bind-pr<n>-<head>.md" "$([ -f "$(bindf)" ] && echo yes || echo no)" yes
 check "30: the pr line sits two lines after the verdict line" "$(awk '/^## Verdict/ {p=1; next} p && NF && !n {n=NR+2; next} n && NR==n {print; exit}' "$(bindf)")" "pr: 9845"
-contains "30: the record names its source" "$(cat "$(bindf)")" "bound-from: judge.md"
+contains "30: the record names its source" "$(cat "$(bindf)")" "bound-from: q30/judge.md"
 contains "30: the evidence body is carried verbatim" "$(cat "$(bindf)")" "- the hook never runs unset"
 VPR=9845; rc=0; verdict_rc q30 "$SHA_A" || rc=$?
 check "30: go_trust_verdict accepts the bound PR" "$rc" 0
@@ -1027,7 +1029,7 @@ src30() {
 }
 bind30() {
     local r=0
-    STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" wv "$1" GO "$SHA_A" >/dev/null 2>&1 || r=$?
+    STUB_BRANCH=fix/x STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" wv "$1" GO "$SHA_A" >/dev/null 2>&1 || r=$?
     printf '%s' "$r"
 }
 src30 q30s 1
@@ -1036,7 +1038,7 @@ rc=0; out=$(STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9846" wv q30s GO "$SHA_A"
 check "30: a bind naming a PR the stub does not know is refused rc 7" "$rc" 7
 check "30: ...and nothing is written (wrong PR)" "$([ -e "$scope_dir/q30s/bind-pr9846-$SHA_A.md" ] && echo yes || echo no)" no
 src30 q30a 0
-check "30: an unsigned source branch GO is refused rc 2" "$(bind30 q30a)" 2
+check "30: an unsigned source branch GO is refused rc 6" "$(bind30 q30a)" 6
 check "30: ...and nothing is written (unsigned source)" "$([ -e "$scope_dir/q30a/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
 src30 q30r 1 "repo: other/name"
 check "30: a signed source of another repo is refused rc 2" "$(bind30 q30r)" 2
@@ -1049,7 +1051,7 @@ check "30: a signed source carrying a reviewed-head line is refused rc 2" "$(bin
 check "30: ...and nothing is written (reviewed-head source)" "$([ -e "$scope_dir/q30h/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
 
 nowhere31="$tmp/nowhere31"; mkdir -p "$nowhere31" || { echo "FAIL: 31 setup" >&2; exit 1; }
-nwo31=$(git -C "$REPO" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | tr '[:upper:]' '[:lower:]')
+nwo31=$(. "$REPO/scripts/lib/go-gate.sh" && go_origin_slug "$REPO" --qualified) || exit 1
 : > "$tmp/gh31.log"
 rc=0; (cd "$nowhere31" && STUB_GH_LOG="$tmp/gh31.log" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" wv q30 GO "$SHA_A" >/dev/null 2>&1) || rc=$?
 check "31: --bind from a non-repo cwd rc 0" "$rc" 0
@@ -1506,12 +1508,9 @@ for bad_tid in "${t3_max_tid}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 
 done
 check "T3: no verdict is written for a bad --thread-id" "$([ -e "$scope_dir/qt3badtid/judge.md" ] && echo yes || echo no)" no
 check "T3: unrelated t3 dir does not get .verdict-written after second write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
-rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
-check "T3: --bind on T3 verdict exits 0" "$rc" 0
-t3_bound=$(cat "$scope_dir/qt3other/bind-pr9845-$SHA_A.md" 2>/dev/null)
-contains "T3: --bind preserves provider:" "$t3_bound" "provider: antigravity"
-contains "T3: --bind preserves route-session: t3:<id>" "$t3_bound" "route-session: t3:mcp:launch:t3other02"
-contains "T3: --bind preserves route_id:" "$t3_bound" "route_id: dddddddddddd"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_BRANCH=feat/t3-bind STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
+check "T3: --bind refuses a routed source without a signed API launch" "$rc" 6
+check "T3: missing provenance writes no bound verdict" "$([ -f "$scope_dir/qt3other/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

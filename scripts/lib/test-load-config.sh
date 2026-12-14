@@ -357,6 +357,12 @@ else
     echo "SKIP (i) no user namespace to run as a uid with no passwd entry"
 fi
 
+reset
+printf '%s\n' '{"policy":{"CR_REQUIRE_CROSS_MODEL":0}}' > "$TMP/planted.json"
+ln -s "$TMP/planted.json" "$HOME/.himmel/config.json"
+out=$(run 'load_policy --root "$PWD" CR_REQUIRE_CROSS_MODEL; printf "[rc=%s]" "$?"')
+assert_has "a symlink cannot supply gate policy" "[rc=1]" "$out"
+
 if [ "$FAILED" -gt 0 ]; then
     echo "test-load-config: $FAILED FAILED"
     exit 1

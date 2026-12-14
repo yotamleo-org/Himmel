@@ -294,7 +294,7 @@ out_drift_stale=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$c
 if [ "$rc" -ne 0 ]; then assert_pass "a reinstall that leaves drift fails --only plugin-refresh (rc=$rc)"; else assert_fail "stale cache after reinstall left rc=0 — out: $out_drift_stale"; fi
 assert_contains "the failure names the plugin and the recovery command" "p1@himmel still differs from the checkout after the reinstall" "$out_drift_stale"
 
-echo "Test: a disabled plugin and a version-lagged cache are left alone"
+echo "Test: a disabled plugin with same-version drift is left alone"
 make_drift_scenario disabled
 printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false, "same@himmel": true } }' > "$DRIFT_HOME/.claude/settings.json"
 : > "$log_drift"
@@ -388,6 +388,36 @@ assert_contains "(12519) the prune is announced" "missing path $wt_dead" "$out_p
 assert_contains "(12519) check mode reports the user update" "would update p1@himmel (user scope: 1.0.0 -> 1.0.1)" "$out_proj_check"
 assert_contains "(12519) check mode reports the project update" "would update p1@himmel (project scope at $wt_live: 1.0.0 -> 1.0.1)" "$out_proj_check"
 assert_contains "(12519) check mode reports the prune" "would prune @himmel plugin entries for missing path $wt_dead" "$out_proj_check"
+
+echo "Test: (12519) installed scopes still refresh without user enablement"
+for setting in empty absent; do
+    cp "$TMP/proj-registry-before.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+    settings="$DRIFT_HOME/.claude/settings.json"
+    if [ "$setting" = empty ]; then
+        printf '{}\n' > "$settings"
+        args=(--only plugin-refresh)
+    else
+        rm -f "$settings"
+        args=()
+    fi
+    : > "$log_proj"
+    rc=0
+    out_unset=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$settings" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "${args[@]+"${args[@]}"}" 2>&1) || rc=$?
+    if [ "$rc" = 0 ] && jq -e --arg live "$wt_live" --arg dead "$wt_dead" '
+        .plugins["p1@himmel"] |
+        any(.scope == "user" and .version == "1.0.1") and
+        any(.projectPath == $live and .version == "1.0.1") and
+        all(.projectPath != $dead)' "$DRIFT_HOME/.claude/plugins/installed_plugins.json" >/dev/null; then
+        assert_pass "(12519) $setting settings: updated user and live project, pruned dead project"
+    else
+        assert_fail "(12519) $setting settings: incomplete refresh (rc=$rc) — $out_unset"
+    fi
+    assert_not_contains "(12519) $setting settings: no reinstall" "plugin uninstall" "$(cat "$log_proj")"
+    if [ -f "$settings" ] && ! jq -e 'has("enabledPlugins") | not' "$settings" >/dev/null; then
+        assert_fail "(12519) $setting settings: wrote user enablement"
+    fi
+done
 
 echo "Test: (12519) a failed update is loud, fails the run and the others still run"
 make_drift_scenario projfail
