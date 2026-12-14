@@ -189,7 +189,7 @@ want "telemetry does not exempt state DB opens" 1
 
 CK=scripts/handover/chief-kit
 GO=$CK/go.sh
-READ='import { readStoreCoverage } from "../../telemetry/read.mjs";'
+READ='import { readStoreCoverage } from "../../../telemetry/read.mjs";'
 gates() {
     mkroot
     for g in "$CK/ready-check.sh" "$GO" scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
@@ -336,7 +336,31 @@ put "$CK/lib/b.sh" 'echo ok'
 lint
 if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:2"; then pass "I3 a relative script after a directory change is unclassified"; else fail "I3 relative script after cd -> rc=$RC: $OUT"; fi
 
+gates
+put "$GO" "$HERE_LINE
+bash lib/b.sh"
+put "$CK/lib/b.sh" 'echo ok'
+lint
+want "I3 a cd inside a command substitution does not move the script" 0
+gates
+put "$GO" 'cd /elsewhere
+python3 -m pkg'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:2"; then pass "I3 a module run after a directory change is unclassified"; else fail "I3 -m after cd -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'node -r ./lib/setup -e 0'
+put "$CK/lib/setup.js" "$READ"
+closure_refuses "I3 an extensionless preload resolves" "$CK/lib/setup.js:1"
+gates
+put "$GO" 'node --import file:///elsewhere/x.mjs -e 0'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 a file URL preload is unclassified"; else fail "I3 file URL preload -> rc=$RC: $OUT"; fi
+
 echo "== I2: read-API imports =="
+mkroot
+put scripts/other/hint.sh 'echo "open the store with openTelemetryWriter from telemetry/db.mjs"'
+lint
+want "I2 a printed hint naming the writer passes" 0
 mkroot
 put scripts/other/v.sh "program='import { openTelemetryWriter } from \"../telemetry/db.mjs\"; openTelemetryWriter();'
 node -e \"\$program\""

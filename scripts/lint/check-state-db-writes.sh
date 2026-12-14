@@ -139,7 +139,10 @@ if rel.endswith((".py", ".sh", ".bash")):
 uncommented = re.sub(lexeme, lambda m: blank(m, False), source)
 code = uncommented if rel.endswith((".sh", ".bash")) else re.sub(lexeme, lambda m: blank(m, True), source)
 
-for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", code) if label == "TELEMETRY-DB-WRITE" else ():
+writer = r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b"
+if rel.endswith((".sh", ".bash")):
+    writer = r"(?:(?<=[{,.])\s*%s|%s(?=\s*[(},:]))" % (writer, writer)
+for call in re.finditer(writer, code) if label == "TELEMETRY-DB-WRITE" else ():
     if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", uncommented):
         report(call.start(), "telemetry writer API")
 
@@ -246,6 +249,7 @@ class Command:
     def __init__(self):
         self.words = []
         self.heredocs = []
+        self.scope = ()
 
 
 class Shell:
@@ -299,6 +303,10 @@ class Shell:
             if not quoted:
                 self.scan_substitutions(text, start)
 
+    def scoped(self, before, mark):
+        for command in self.commands[before:]:
+            command.scope = (mark,) + command.scope
+
     def scan_substitutions(self, text, base):
         k = 0
         while k < len(text):
@@ -309,6 +317,7 @@ class Shell:
                 inner = Shell(self.s)
                 inner.i = base + k + 2
                 inner.parse(")")
+                inner.scoped(0, base + k)
                 self.commands += inner.commands
                 k = inner.i - base
                 continue
@@ -321,7 +330,9 @@ class Shell:
             if c in " \t\r\n;&|<>()":
                 if c in "<>" and self.peek(1) == "(":
                     self.i += 2
+                    before = len(self.commands)
                     self.parse(")")
+                    self.scoped(before, w.start)
                     w.parts.append(("sub", None))
                     continue
                 if c == "(" and w.parts and w.parts[-1][0] == "lit" and w.parts[-1][1].endswith(("?", "*", "+", "@", "!")):
@@ -386,6 +397,7 @@ class Shell:
         inner = Shell(self.s[: j])
         inner.i = self.i + 1
         inner.parse(None)
+        inner.scoped(0, self.i)
         self.commands += inner.commands
         self.i = j + 1
         w.parts.append(("sub", None))
@@ -431,7 +443,9 @@ class Shell:
             w.parts.append(("other", "arith"))
         elif nxt == "(":
             self.i += 2
+            before = len(self.commands)
             self.parse(")")
+            self.scoped(before, self.i)
             w.parts.append(("sub", None))
         elif nxt == "{":
             start = self.i
@@ -517,7 +531,9 @@ class Shell:
                     continue
                 self.i += 1
                 flush()
+                before = len(self.commands)
                 self.parse(")")
+                self.scoped(before, self.i)
                 continue
             if c in "<>" and self.peek(1) != "(" or (c == "&" and self.peek(1) == ">"):
                 self.redirect(cur)
@@ -911,6 +927,7 @@ class Closure:
         self.chains = {}
         self.defaults = {}
         self.moved = set()
+        self.scope = ()
 
     def add(self, rel, chain):
         if rel not in self.seen:
@@ -935,9 +952,9 @@ class Closure:
         else:
             self.fail(rel, line, "%s: %s" % (why, text))
 
-    def edge(self, rel, line, text, path):
+    def edge(self, rel, line, text, path, suffixes=("",)):
         dirs = [os.path.dirname(caller) for caller in reversed(self.chains[rel])] + [""]
-        found = [os.path.normpath(os.path.join(d, path)) for d in dirs]
+        found = [os.path.normpath(os.path.join(d, path + suffix)) for d in dirs for suffix in suffixes]
         found = [candidate for candidate in found if exists(candidate)]
         for candidate in found:
             self.add(candidate, self.chains[rel])
@@ -1029,8 +1046,11 @@ class Closure:
         parser = shell_parse(source)
         if anchors is None:
             anchors = self.anchors(rel, parser.commands)
+        outer = self.scope
         for command in parser.commands:
+            self.scope = outer + command.scope
             self.command(rel, source, base, full, anchors, bind, command)
+        self.scope = outer
         return parser.comments
 
     def command(self, rel, source, base, full, anchors, bind, command):
@@ -1066,7 +1086,7 @@ class Closure:
         first = words[0]
         name = first.literal
         if name in ("cd", "pushd"):
-            self.moved.add(rel)
+            self.moved.add((rel, self.scope))
         if name is None and self.default_command(rel, first):
             name = self.default_command(rel, first)
             literal = Word(first.start)
@@ -1103,6 +1123,9 @@ class Closure:
                     if any(p[0] == "var" for p in target.parts) or (target.literal or "").endswith(SCRIPT_SUFFIX):
                         self.file_edge(rel, line(first), source[words[k].start : target.end], target, anchors, bind)
 
+    def has_moved(self, rel):
+        return any((rel, self.scope[:k]) in self.moved for k in range(len(self.scope) + 1))
+
     def script_arg(self, rel, line, word, anchors, bind):
         """A script path handed to an unclassified command is still an edge."""
         tail = ""
@@ -1112,14 +1135,14 @@ class Closure:
         if named:
             self.file_edge(rel, line, word.raw, word, anchors, bind)
 
-    def file_edge(self, rel, line, text, word, anchors, bind):
+    def file_edge(self, rel, line, text, word, anchors, bind, suffixes=("",)):
         path = self.resolve_word(rel, word, anchors, bind)
         if path is None:
             self.exception(rel, line, text, "unresolved word")
-        elif rel in self.moved and word.literal is not None:
+        elif self.has_moved(rel) and word.literal is not None:
             self.exception(rel, line, text, "relative path after a directory change")
         else:
-            self.edge(rel, line, " ".join(text.split()), path)
+            self.edge(rel, line, " ".join(text.split()), path, suffixes)
 
     def interpreter(self, rel, source, base, full, anchors, bind, command, words, line):
         interp = words[0].literal.rsplit("/", 1)[-1]
@@ -1149,14 +1172,18 @@ class Closure:
                         value = self.resolve_word(rel, w, anchors, bind)
                         if value is not None:
                             bound[str(number)] = value
+                    outer = self.scope
+                    self.scope = outer + (("code", base + args[k + 1].start),)
                     self.shell(rel, code, base + args[k + 1].start, full, anchors, bound)
+                    self.scope = outer
                 else:
                     self.inline(rel, line(words[0]), code, "py" if python else "js")
                 return
             if python and flag == "-m":
                 module = args[k + 1].literal if k + 1 < len(args) else None
                 stem = (module or "").replace(".", "/")
-                if module is None or exists(stem + ".py") or exists(stem + "/__main__.py"):
+                elsewhere = self.has_moved(rel) and stem.split("/")[0] not in getattr(sys, "stdlib_module_names", ())
+                if module is None or elsewhere or exists(stem + ".py") or exists(stem + "/__main__.py"):
                     self.exception(rel, line(words[0]), source[words[0].start : args[-1].end], "python module")
                 return
             if not shell and not python:
@@ -1168,8 +1195,12 @@ class Closure:
                         preload.parts, preload.raw, preload.end = [("lit", value)], value, args[k].end
                     elif k + 1 < len(args):
                         preload = args[k + 1]
-                    if preload is not None and (preload.literal is None or preload.literal.startswith((".", "/"))):
-                        self.file_edge(rel, line(words[0]), source[words[0].start : preload.end], preload, anchors, bind)
+                    if preload is not None and (preload.literal is None or preload.literal.startswith((".", "/", "file:"))):
+                        text = source[words[0].start : preload.end]
+                        if (preload.literal or "").startswith("file:"):
+                            self.exception(rel, line(words[0]), text, "file URL preload")
+                        else:
+                            self.file_edge(rel, line(words[0]), text, preload, anchors, bind, ("", ".js", ".cjs", "/index.js", "/index.cjs"))
             k += 2 if flag in ("-o", "-W", "-X", "--require", "-r", "--import") else 1
         rest = args[k:]
         if interp == "bun" and rest and rest[0].literal in ("run", "test"):
