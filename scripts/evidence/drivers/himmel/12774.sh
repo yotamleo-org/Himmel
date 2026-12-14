@@ -64,7 +64,7 @@ repo() {
 }
 repo "$w/own" || fail "himmel fixture repo"
 repo "$w/private" || fail "private fixture repo"
-git -C "$w/own" remote add origin "https://github.com/yotamleo-org/Himmel.git" || fail "fixture origin"  # leak-allow: hostname  # env-literal-ok: fixture identity of the one suppressed repo
+git -C "$w/own" remote add origin "https://github.com/yotamleo-org/Himmel.git" || fail "fixture origin"  # env-literal-ok: fixture identity of the one suppressed repo
 
 rc=0
 out=$(cd "$w/private" && node "$w/own/$adapter" --base main) || rc=$?

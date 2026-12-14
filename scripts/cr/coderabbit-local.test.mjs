@@ -261,14 +261,14 @@ test('the installed CLI without credentials is refused before any review', noCli
 });
 
 test('only the Himmel origin counts as himmel', () => {
-  const own = 'https://github.com/yotamleo-org/Himmel'; // leak-allow: hostname
+  const own = 'https://github.com/yotamleo-org/Himmel';
   assert.equal(allHimmelOrigins([own]), true);
-  assert.equal(allHimmelOrigins([own, 'https://github.com/acme/widget.git']), false); // leak-allow: hostname
+  assert.equal(allHimmelOrigins([own, 'https://github.com/acme/widget.git']), false);
   assert.equal(allHimmelOrigins([]), false);
-  for (const url of ['https://github.com/yotamleo-org/Himmel', 'git@github.com:yotamleo-org/Himmel.git']) { // leak-allow: hostname
+  for (const url of ['https://github.com/yotamleo-org/Himmel', 'git@github.com:yotamleo-org/Himmel.git']) {
     assert.equal(isHimmelOrigin(url), true, url);
   }
-  for (const url of ['https://github.com/acme/widget.git', 'https://example.com/github.com/yotamleo-org/Himmel', '', null]) { // leak-allow: hostname
+  for (const url of ['https://github.com/acme/widget.git', 'https://example.com/github.com/yotamleo-org/Himmel', '', null]) {
     assert.equal(isHimmelOrigin(url), false, String(url));
   }
 });

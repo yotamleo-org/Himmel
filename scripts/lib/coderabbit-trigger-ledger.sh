@@ -145,7 +145,7 @@ cr_trigger_repo_armed() {
     _cmg_nwo_eq "$_CMG_CANON" "$repo_canon"
 }
 
-CR_TRIGGER_INTERNAL_REPO='yotamleo-org/Himmel'  # leak-allow: hostname  # env-literal-ok: the one repo reviewed by the local CLI
+CR_TRIGGER_INTERNAL_REPO='yotamleo-org/Himmel'  # env-literal-ok: the one repo reviewed by the local CLI
 CR_TRIGGER_INTERNAL_ADVISORY='internal Himmel PR — no App trigger (operator ruling 2026-12-14; node scripts/cr/coderabbit-local.mjs reviews locally)'
 
 cr_trigger_internal_pr() {
