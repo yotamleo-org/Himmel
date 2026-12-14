@@ -127,6 +127,14 @@ need_in_err() {
 
 HR="HIMMEL_REPO=$PRIMARY"
 
+joined=$(eval "$(sed -n '/^norm() {$/,/^}$/p' "$HOOK")" && norm a/b/c && printf '%s' "$REPLY")
+if [ "$joined" = a/b/c ]; then
+    echo "PASS 12779 norm joins with / on the running bash"
+else
+    echo "FAIL 12779 norm a/b/c returned '$joined' on bash $BASH_VERSION"
+    FAILED=$((FAILED + 1))
+fi
+
 mkdir -p "$TMP/legacy/hooks"
 ln -s "$(dirname "$HOOK")/../lib" "$TMP/legacy/lib"
 # shellcheck disable=SC2016 # replace version expressions, not their expanded values
@@ -3002,6 +3010,28 @@ scripts/cr/*.sh" "$WT")" "$HR"
 while IFS= read -r v; do
     run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'DENY12779'
+while read W; do bash "$W/$F"; done < <(echo scripts/cr)
+while IFS= read -r W; do bash "$W/$F"; done <<<scripts/cr
+W=`echo scripts/cr`; bash "$W/$F"
+bash scripts/cr/impacted-suites.sh
+{ cd scripts/cr; bash "$F"; }
+{ cd scripts/cr && bash "$F"; }
+if cd scripts/cr; then bash "$F"; fi
+if true; then cd scripts/cr; bash "$F"; fi
+builtin cd scripts/cr && bash "$F"
+command cd scripts/cr && bash "$F"
+command -p cd scripts/cr && bash "$F"
+time cd scripts/cr; bash "$F"
+! cd scripts/cr || bash "$F"
+cd scripts/handover/../cr && bash "$F"
+cd scripts/lib/../cr && bash "$F"
+cd scripts/x/../cr && bash "$F"
+W=scripts/lib/../cr; bash "$W/$F"
+D=scripts; W=$D/cr; bash "$W/$F"
+D=scripts; cd "$D/handover" && bash "$F"
+mapfile -t W < <(echo scripts/cr); bash "$W/$F"
+readarray -t W < <(echo scripts/cr); bash "$W/$F"
+read W < <(echo scripts/cr); bash "$W/$F"
 cd scripts/cr && bash "$F"
 cd scripts/cr && bash ./$F
 cd scripts; cd cr; bash impacted-suites.sh

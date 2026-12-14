@@ -32,7 +32,7 @@ check() {
     local want="$1" cmd="$2" rc=0 payload
     payload=$(jq -cn --arg c "$cmd" --arg d "$wt" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}') ||
         { echo "setup: cannot build payload"; exit 2; }
-    HIMMEL_REPO="$repo" bash "$hook" <<<"$payload" >/dev/null 2>&1 || rc=$?
+    HIMMEL_REPO="$repo" "${BASH:-bash}" "$hook" <<<"$payload" >/dev/null 2>&1 || rc=$?
     echo "   exit $rc (want $want): $cmd"
     [ "$rc" = "$want" ] || bad="$bad [$cmd]"
 }
@@ -106,6 +106,37 @@ check() {
     check 2 'W=scripts/handover; bash "$W/$F"'
     check 2 'W=handover; bash scripts/${W}/merge-on-green.sh'
     check 2 'W=scripts/cr; grep x $W/impacted-suites.sh; bash $W/impacted-suites.sh'
+    check 2 'bash scripts/cr/impacted-suites.sh'
+    check 2 '{ cd scripts/cr; bash "$F"; }'
+    check 2 '{ cd scripts/cr && bash "$F"; }'
+    check 2 'if cd scripts/cr; then bash "$F"; fi'
+    check 2 'if true; then cd scripts/cr; bash "$F"; fi'
+    check 2 'builtin cd scripts/cr && bash "$F"'
+    check 2 'command cd scripts/cr && bash "$F"'
+    check 2 'command -p cd scripts/cr && bash "$F"'
+    check 2 'time cd scripts/cr; bash "$F"'
+    check 2 '! cd scripts/cr || bash "$F"'
+    check 2 'cd scripts/handover/../cr && bash "$F"'
+    check 2 'cd scripts/lib/../cr && bash "$F"'
+    check 2 'cd scripts/x/../cr && bash "$F"'
+    check 2 'W=scripts/lib/../cr; bash "$W/$F"'
+    check 2 'D=scripts; W=$D/cr; bash "$W/$F"'
+    check 2 'D=scripts; cd "$D/handover" && bash "$F"'
+    check 2 'mapfile -t W < <(echo scripts/cr); bash "$W/$F"'
+    check 2 'readarray -t W < <(echo scripts/cr); bash "$W/$F"'
+    check 2 'read W < <(echo scripts/cr); bash "$W/$F"'
+    check 0 'for i in $(seq 1 40); do d=$(gh pr checks 921 -R acme/repo --json name,description --jq '\''.[]|select(.name=="CodeRabbit")|.description'\'' 2>/dev/null); case "$d" in *disabled*|"") sleep 30;; *) echo "921 CR: $d"; exit 0;; esac; done; echo "921 CR unchanged after 20 min: $d"'
+    check 0 'S=/scratch/s; bash /repo/scripts/handover/auto-commit.sh "docs(handover): x" > $S/a.log 2>&1'
+    check 0 'echo cr; bash $HOME/bin/tool.sh'
+    check 0 'echo handover; bash ./build.sh "$X"'
+    check 0 'git commit -m "docs: cr notes"; bash ./scripts/x.sh "$A"'
+    check 0 'bash scripts/build.sh "$ARG"  # cr'
+    check 0 'bash ./x.sh "$A" cr'
+    check 0 'cd /scratch/handover && bash ./run.sh $ARG'
+    check 0 'node scripts/jira/dist/index.js comment ACME-1 --body "cr done" ; bash ./a.sh $B'
+    check 2 'W=`echo scripts/cr`; bash "$W/$F"'
+    check 2 'while read W; do bash "$W/$F"; done < <(echo scripts/cr)'
+    check 2 'while IFS= read -r W; do bash "$W/$F"; done <<<scripts/cr'
 
     echo "5. Zsh parameter expansions"
     check 2 'grep x scripts/cr/*.sh; echo $=W'

@@ -739,13 +739,30 @@ norm() {
         esac
     done
     local IFS=/
-    REPLY=${out[*]-}
+    REPLY="${out[*]-}"
+}
+
+norm_dir() {
+    local -a parts out=()
+    local p n
+    norm "$1"
+    IFS=/ read -r -a parts <<<"$REPLY"
+    for p in ${parts[@]+"${parts[@]}"}; do
+        n=${#out[@]}
+        if [ "$p" = .. ] && [ "$n" -gt 0 ] && [ "${out[n-1]}" != .. ]; then
+            unset "out[n-1]"
+        else
+            out+=("$p")
+        fi
+    done
+    local IFS=/
+    REPLY="${out[*]-}"
 }
 
 scan_gate_bindings() {
-    local k=0 sg=-1 cw=-1 verb='' w name value_sg=-1 value_var='' in_scripts=0 ST_LOWER
+    local k=0 sg=-1 cw=-1 verb='' w name value_sg=-1 value_var='' in_scripts=0 prefix='' read_var='' ST_LOWER
     while [ "$k" -lt "$ST_N" ]; do
-        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; verb=''; fi
+        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; verb=''; prefix=''; fi
         w=${ST_W[k]}
         name=''
         if [ "${ST_X[k]}" = 1 ] && split_gate_word "$w"; then split_gate_path=1; fi
@@ -756,31 +773,46 @@ scan_gate_bindings() {
             name=${w%%=*}
             name=${name%+}
             w=${w#*=}
-            if [[ -z $w && ( ${ST_SEP[sg]:-} = '(' || ${ST_SEP[sg]:-} = "\$(" ) ]]; then
+            if [[ -z $w && ( ${ST_SEP[sg]:-} = '(' || ${ST_SEP[sg]:-} = "\$(" || ${ST_SEP[sg]:-} = '`' ) ]]; then
                 value_sg=$((sg + 1)); value_var=$name
             fi
         elif [ "$cw" -lt 0 ] && [ -z "${ST_RO[k]}" ]; then
-            cw=$k; verb=${w##*/}
+            case "$prefix:$w" in
+                *:'{'|*:'!'|*:if|*:then|*:elif|*:else|*:do|*:while|*:until|*:time|*:builtin|*:command) prefix=$w ;;
+                time:-p|command:-p) ;;
+                *)
+                    cw=$k; verb=${w##*/}
+                    if [[ $verb = 'done' &&${ST_SEP[sg]:-} = '<(' && ${ST_S[k+1]:-} != "$sg" ]]; then
+                        value_sg=$((sg + 1)); value_var=$read_var
+                    fi ;;
+            esac
         else
             case "$verb" in
                 cd|pushd)
                     if [[ -z ${ST_RO[k]} && $w != -* ]]; then
-                        norm "$w"; st_lower "$REPLY"
+                        norm_dir "$w"; st_lower "$REPLY"
                         case "$ST_LOWER" in
-                            scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover) gate_cwd=1 ;;
+                            scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover|'$'*/cr|'$'*/handover) gate_cwd=1 ;;
                             cr|handover) if [[ $in_scripts = 1 && $w != /* ]]; then gate_cwd=1; fi ;;
                         esac
                         case "$ST_LOWER" in scripts|*/scripts) in_scripts=1 ;; '') ;; *) in_scripts=0 ;; esac
                     fi ;;
                 for|select) if (( k > cw + 2 )) && [ "${ST_W[cw+2]}" = in ]; then name=${ST_W[cw+1]}; fi ;;
-                read|mapfile|readarray) if [[ ${ST_RO[k]} = *'<<<' ]]; then name=${ST_W[k-1]}; fi ;;
+                done) if [[ ${ST_RO[k]} = *'<<<' ]]; then name=$read_var; fi ;;
+                read|mapfile|readarray)
+                    if [[ $verb = read && -z ${ST_RO[k]} ]]; then read_var=$w; fi
+                    if [[ ${ST_RO[k]} = *'<<<' ]]; then
+                        name=${ST_W[k-1]}
+                    elif [[ ${ST_SEP[sg]:-} = '<(' && ${ST_S[k+1]:-} != "$sg" ]]; then
+                        value_sg=$((sg + 1)); value_var=$w
+                    fi ;;
                 printf) if (( k > cw + 2 )) && [ "${ST_W[cw+1]}" = -v ]; then name=${ST_W[cw+2]}; fi ;;
             esac
         fi
         if [[ $name =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]; then
-            norm "$w"; st_lower "$REPLY"
+            norm_dir "$w"; st_lower "$REPLY"
             case "$ST_LOWER" in
-                cr|handover|scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover)
+                cr|handover|scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover|'$'*/cr|'$'*/handover)
                     gate_dir=1; gate_vars="$gate_vars $name" ;;
             esac
         fi
@@ -796,9 +828,17 @@ uses_gate_var() {
     return 1
 }
 
+gate_dir=0 gate_cwd=0 gate_vars='' split_gate_path=0
+procsub_scan=$cmd procsub_re='<[[:space:]]+<\(' procsub_open='<('
+while [[ $procsub_scan =~ $procsub_re ]]; do
+    procsub_scan=${procsub_scan/"${BASH_REMATCH[0]}"/$procsub_open}
+done
+if [ "$procsub_scan" != "$cmd" ]; then
+    st_tokenize "$procsub_scan" || :
+    scan_gate_bindings
+fi
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
-gate_dir=0 gate_cwd=0 gate_vars='' split_gate_path=0
 scan_gate_bindings
 [ "$gate_cwd" = 0 ] || gate_dir=1
 if [ "$PR_TOKENIZED" = 0 ]; then
