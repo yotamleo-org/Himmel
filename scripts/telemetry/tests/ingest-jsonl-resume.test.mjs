@@ -32,7 +32,7 @@ const usage = (n, from = 0) => Array.from({ length: n }, (_, j) => {
   const i = from + j;
   return i % 2 ? { ticket: `HIMMEL-${i % 7}`, kind: 'leg', ts: '2026-12-01T00:00:00Z', usd: i, tokens: 5 * i }
     : { kind: 'phase-cost', day: `2026-12-0${1 + (i % 3)}`, session: `s${i % 5}`, parent: null, lane: 'impl', class: 'leg', model: 'm', phase: `p${i % 2}`,
-      phase_rule: 'r', calls: 1 + (i % 9), in: 10, out: 1, cache_read: 3, cc_5m: 0, cc_1h: 0, usd: 0.25, mark: 'counted' };
+      phase_rule: 'r', calls: 1 + (i % 9), in: 10, out: 1, cache_read: 3, cc_5m: 0, cc_1h: 0, usd: 0.1 * (1 + (i % 7)), mark: 'counted' };
 });
 const evals = (n, from = 0) => Array.from({ length: n }, (_, j) => {
   const i = from + j;
@@ -257,6 +257,34 @@ test('lineage: broken identity or history fails that ledger closed', async t => 
       assert.deepEqual(w.history(), before);
     });
   }
+});
+
+test('lineage: a rewritten sealed prefix is refused before any batch of the new rows commits', t => {
+  const w = world(t);
+  const file = w.paths['hook-runs'];
+  w.append('hook-runs', hooks(6));
+  w.ingest('hook-runs');
+  w.compact('hook-runs');
+  rewrite(file, fs.readFileSync(file).indexOf('"elapsed":6'), '"elapsed":9');
+  writeRepeated(file, 12_000, i => JSON.stringify(hooks(1, 6 + i)[0]) + '\n');
+  const before = w.history();
+  assert.throws(() => w.ingest('hook-runs'), /prefix hash mismatch/);
+  assert.deepEqual(w.history(), before);
+});
+
+test('lineage: a path that merely names a retry still marks the failed ledger incomplete', t => {
+  const w = world(t);
+  const dir = join(w.root, 'retry-logs');
+  fs.mkdirSync(dir);
+  const moved = join(dir, 'hook-runs.jsonl');
+  fs.renameSync(w.paths['hook-runs'], moved);
+  w.paths['hook-runs'] = moved;
+  w.registry.ledgers.find(r => r.id === 'hook-runs').default_path = moved;
+  w.append('hook-runs', hooks(3));
+  w.ingest('hook-runs');
+  fs.appendFileSync(moved, '{not json}\n');
+  assert.throws(() => w.ingest('hook-runs'), /malformed JSONL/);
+  assert.equal(w.cursor('hook-runs').complete, 0);
 });
 
 test('lineage: an interrupted adoption leaves no manifest and the next pass adopts', t => {
@@ -491,6 +519,15 @@ test('bounded heap: a 65 MiB line refuses with oversized-record and the cursor s
   assert.ok((w.cursor('hook-runs')?.byte_offset ?? 0) <= end);
 });
 
+test('v4 rollback: daily money sums are bit-identical to the S1 accumulation', t => {
+  const w = world(t);
+  const phase = (session, usd) => ({ kind: 'phase-cost', day: '2026-12-01', session, parent: null, lane: 'impl', class: 'leg', model: 'm', phase: 'p',
+    phase_rule: 'r', calls: 1, in: 1, out: 1, cache_read: 0, cc_5m: 0, cc_1h: 0, usd, mark: 'counted' });
+  w.append('usage-records', [phase('a', 0.1), phase('b', 0.2), phase('c', 0.3)]);
+  w.ingest('usage-records');
+  assert.equal(w.query('SELECT usd FROM usage_daily_rollups')[0].usd, 0.1 + 0.2 + 0.3);
+});
+
 /** The rollback target: today's tree minus this slice's schema, with S1's ingester from its merge commit. */
 function previous(root, env) {
   const base = join(root, 'base');
@@ -517,7 +554,7 @@ for (const fromV1 of [false, true]) {
       legacy.close();
       fs.chmodSync(w.db, 0o600);
     }
-    for (const [id, rows] of [['usage-records', usage(20)], ['eval-runs', evals(20)], ['hook-runs', hooks(20)]]) {
+    for (const [id, rows] of [['usage-records', usage(400)], ['eval-runs', evals(20)], ['hook-runs', hooks(20)]]) {
       w.append(id, rows);
       w.ingest(id);
     }

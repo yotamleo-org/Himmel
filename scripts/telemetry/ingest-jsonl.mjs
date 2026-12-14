@@ -123,15 +123,21 @@ function phaseRow(accounts) {
 function recomputeUsageDay(db, ledgerId, day) {
   db.prepare('DELETE FROM usage_phase_rollups WHERE day=?').run(day);
   const insert = db.prepare('INSERT INTO usage_phase_rollups VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  const daily = new Map();
   grouped(db.prepare(ROLLUP_SQL.phaseDay).iterate(ledgerId, day), d => [d.session, d.phase], () => new Map(),
     (accounts, data, ordinal) => accounts.set(data.account ?? 'unknown', { data, ordinal }), accounts => {
       const { data: d, ordinal } = phaseRow(accounts);
       insert.run(day, d.session, d.phase, d.parent, d.lane, d.class, d.model, d.phase_rule, d.calls, d.in, d.out, d.cache_read, d.cc_5m, d.cc_1h, d.usd, d.mark, ordinal);
+      bump(daily, JSON.stringify([d.model ?? '', d.lane ?? '']), () => ({ phases: 0, unpriced: 0, calls: 0, tin: 0, tout: 0, cache: 0, usd: 0 }), r => {
+        r.phases++; r.unpriced += d.usd === null || d.mark === 'unpriced' ? 1 : 0; r.calls += d.calls ?? 0; r.tin += d.in ?? 0; r.tout += d.out ?? 0; r.cache += d.cache_read ?? 0; r.usd += d.usd ?? 0;
+      });
     });
   db.prepare('DELETE FROM usage_daily_rollups WHERE day=?').run(day);
-  db.prepare(`INSERT INTO usage_daily_rollups SELECT day, coalesce(model,''), coalesce(lane,''), count(*), sum(usd IS NULL OR coalesce(mark,'')='unpriced'),
-    sum(coalesce(calls,0)), sum(coalesce(tokens_in,0)), sum(coalesce(tokens_out,0)), sum(coalesce(cache_read,0)), sum(coalesce(usd,0))
-    FROM usage_phase_rollups WHERE day=? GROUP BY 2,3 ORDER BY 2,3`).run(day);
+  const total = db.prepare('INSERT INTO usage_daily_rollups VALUES (?,?,?,?,?,?,?,?,?,?)');
+  for (const [pair, r] of daily) {
+    const [model, lane] = JSON.parse(pair);
+    total.run(day, model, lane, r.phases, r.unpriced, r.calls, r.tin, r.tout, r.cache, r.usd);
+  }
 }
 
 function recomputeEvalDay(db, ledgerId, day) {
@@ -430,17 +436,15 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
       segment.resume(last, boundary.hash);
       ({ next: auditNext, full: fullAudit } = audit(db, ledgerId, snap, existing, known, stamp, read));
     }
-    const sealed = gen.hot && !seek && manifest.hot.bytes > 0 ? createHash('sha256') : null;
-    let sealedMatched = !sealed, index = 0;
+    if (gen.hot && !seek && manifest.hot.bytes > 0) {
+      const sealed = hashRange(hot.fd, 0, manifest.hot.bytes, n => { read.boundary += n; });
+      if (sealed.hash.digest('hex') !== manifest.hot.sha256) throw sourceChanged();
+    }
+    let index = 0;
     for (const { raw, offset } of gen.hot ? hotLines(snap, position, read) : snap.archiveLines(gen.archive)) {
       segment.add(raw, offset);
       if (head.length < PREFIX && offset === head.length) head = Buffer.concat([head, raw.subarray(0, PREFIX - head.length)]);
       position = offset + raw.length;
-      if (sealed && offset < manifest.hot.bytes) {
-        if (position > manifest.hot.bytes) throw sourceChanged();
-        sealed.update(raw);
-        if (position === manifest.hot.bytes) sealedMatched = sealed.digest('hex') === manifest.hot.sha256;
-      }
       const i = index++;
       if (!seek && i < gen.inherited) continue;
       if (resuming && offset < known.byte_offset) continue;
@@ -455,7 +459,6 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
         db.exec('BEGIN IMMEDIATE');
       }
     }
-    if (!sealedMatched) throw sourceChanged();
     segment.finish();
     if (gen.hot) torn = position < hot.size;
     else if (next !== gen.first + gen.count) throw discontinuity(ledgerId);
@@ -470,7 +473,7 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
 
 /** Contention leaves the cursor as it was; anything else about a known ledger marks it incomplete. */
 function markFailed(db, ledgerId, error) {
-  if (/lock busy|retry|journal pending|database is locked/.test(error.message)) return;
+  if (/^(ledger lock busy|prepared journal, retry|manifest changed, retry|usage commit journal pending|database is locked)/.test(error.message)) return;
   if (!db.prepare('UPDATE jsonl_ingest_cursors SET complete=0 WHERE ledger_id=?').run(ledgerId).changes) return;
   db.prepare('INSERT INTO jsonl_ledger_state (ledger_id, coverage_reason) VALUES (?,?) ON CONFLICT(ledger_id) DO UPDATE SET coverage_reason=excluded.coverage_reason')
     .run(ledgerId, String(error.message).slice(0, 200));
