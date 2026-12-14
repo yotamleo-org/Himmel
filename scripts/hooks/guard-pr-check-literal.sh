@@ -268,14 +268,6 @@ _c_join_continuations() { local LC_ALL=C; REPLY=${1//$'\\\n'/}; }
 _c_join_continuations "$cmd"
 _c_unquote "$REPLY"
 flat=$REPLY
-gate_dir=0
-if [[ $flat =~ (^|[^[:alnum:]_.-])([cC][rR]|[hH]andover)/?([[:space:]\;\&\|\(\)\<\>]|$) ]]; then
-    gate_dir=1
-elif [[ $flat == *'$'* && $flat == *.sh* ]]; then
-    for target in $TARGETS $HTARGETS $HFORWARDERS; do
-        case " $flat " in *[![:alnum:]_.-]"${target##*/}"[![:alnum:]_.-]*) gate_dir=1; break ;; esac
-    done
-fi
 ZSH_PARAM_RE='(\{?[=~]|\{\(|\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[\()'
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
@@ -728,14 +720,70 @@ _st_sed_script() {
     scripts="$scripts $1"
 }
 
+split_gate_word() {
+    case "$1" in *'$'*/*.sh) ;; *) return 1 ;; esac
+    case " $TARGETS $HTARGETS $HFORWARDERS " in
+        *[[:space:]/]"${1##*/}"[[:space:]]*) return 0 ;;
+    esac
+    return 1
+}
+
+scan_gate_bindings() {
+    local k=0 sg=-1 cw=-1 verb='' w name array_sg=-1 array_var=''
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; verb=''; fi
+        w=${ST_W[k]}
+        name=''
+        if [ "${ST_X[k]}" = 1 ] && split_gate_word "$w"; then split_gate_path=1; fi
+        if [ "$sg" = "$array_sg" ]; then
+            name=$array_var
+        elif [[ ${ST_A[k]} = 1 && ( $cw = -1 || $verb = export || $verb = local || $verb = declare || $verb = typeset ) ]]; then
+            name=${w%%=*}
+            w=${w#*=}
+            if [[ -z $w && ${ST_SEP[sg]:-} = '(' ]]; then array_sg=$((sg + 1)); array_var=$name; fi
+        elif [ "$cw" -lt 0 ] && [ -z "${ST_RO[k]}" ]; then
+            cw=$k; verb=${w##*/}
+        else
+            case "$verb" in
+                cd|pushd)
+                    case "${w%/}" in scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover) gate_dir=1 ;; esac ;;
+                for) if (( k > cw + 2 )) && [ "${ST_W[cw+2]}" = in ]; then name=${ST_W[cw+1]}; fi ;;
+                read) if [[ ${ST_RO[k]} = *'<<<' ]]; then name=${ST_W[k-1]}; fi ;;
+                printf) if (( k > cw + 2 )) && [ "${ST_W[cw+1]}" = -v ]; then name=${ST_W[cw+2]}; fi ;;
+            esac
+        fi
+        if [[ $name =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]; then
+            case "${w%/}" in
+                cr|handover|scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover)
+                    gate_dir=1; gate_vars="$gate_vars $name" ;;
+            esac
+        fi
+        k=$((k + 1))
+    done
+}
+
+uses_gate_var() {
+    local name
+    for name in $gate_vars; do
+        case "$1 " in *\$"$name"[!a-zA-Z_0-9]*|*\$\{"$name"[!a-zA-Z_0-9]*) return 0 ;; esac
+    done
+    return 1
+}
+
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
+gate_dir=0 gate_vars='' split_gate_path=0
+scan_gate_bindings
 if [ "$PR_TOKENIZED" = 0 ]; then
+    _c_ops_to_nl "$flat"
+    for word in $REPLY; do
+        if split_gate_word "$word"; then split_gate_path=1; break; fi
+    done
     if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]\$=\;\&\|\<\>\(]\([^\)] ]]; then ST_ZSH=1; fi
 fi
 if [ "$ST_ZSH" = 1 ]; then
-    case "$gate_dir:$flat" in
-        1:*|*[cC][rR]/*|*[hH]andover/*|*pr-check*)
+    case "$gate_dir$split_gate_path:$flat" in
+        1?:*|?1:*|*[cC][rR]/*|*[hH]andover/*|*pr-check*)
             shown=${cmd:0:200}
             deny "a Zsh glob qualifier or parameter expansion beside a gate path cannot be proven inert. Use a plain glob or a literal reader argument." ;;
     esac
@@ -1469,8 +1517,8 @@ else
         *rtk*proxy*|*rtk*bypass*|*rtk*run*|*rtk*err*|*rtk*test*|*rtk*summary*) rtk_proxy=1 ;;
     esac
 fi
-case "$gate_dir:$flat" in
-    1:*|*[cC][rR]/*|*[hH]andover/*) ;;
+case "$gate_dir$split_gate_path:$flat" in
+    1?:*|?1:*|*[cC][rR]/*|*[hH]andover/*) ;;
     *[][*?]*|*'{'*) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || ! heredoc_data_only || exit 0 ;;
     *) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || exit 0 ;;
 esac
@@ -2243,7 +2291,7 @@ for tok in $REPLY; do
     case "$tok" in /*|'~'*) continue ;; esac
     case "$tok" in
         *'$'[A-Za-z_'{']*)
-            if [[ $mentions = 1 || ( $gate_dir = 1 && ( $bare_runs = 1 || $tok = */* ) ) ]]; then
+            if [ "$mentions" = 1 ] || uses_gate_var "$tok"; then
                 hit=1; unresolved=$tok
             fi ;;
     esac

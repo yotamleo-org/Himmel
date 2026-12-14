@@ -2942,6 +2942,26 @@ DENY10113
 while IFS= read -r v; do
     run "12779 literal reader [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'ALLOW12779'
+S=/scratch/claude-1000/s; bash /repo/scripts/handover/auto-commit.sh "docs(handover): x" > $S/a.log 2>&1
+cd /scratch/handover && bash ./run.sh $ARG
+for i in $(seq 1 40); do d=$(gh pr checks 921 -R yotamleo/Himmel --json name,description --jq '.[]|select(.name=="CodeRabbit")|.description' 2>/dev/null); case "$d" in *disabled*|"") sleep 30;; *) echo "921 CR: $d"; exit 0;; esac; done; echo "921 CR unchanged after 20 min: $d"
+echo cr; bash $HOME/bin/tool.sh
+git commit -m "docs: cr notes"; bash ./scripts/x.sh "$A"
+bash ./x.sh "$A" cr
+node scripts/jira/dist/index.js comment ACME-1 --body "cr done" ; bash ./a.sh $B
+W=cr; bash ./build.sh "$X"
+printf -v W handover; bash ./build.sh "$X"
+git commit -m "docs: impacted-suites.sh"; bash ./x.sh "$A"
+for i in $(seq 1 40); do echo "921 CR: $d"; done
+bash scripts/handover/auto-commit.sh "docs(handover): x" > $S/a.log
+git commit -m "docs: cr notes"; bash ./x.sh "$A"
+bash scripts/build.sh "$ARG"  # cr
+echo handover; bash ./build.sh "$X"
+printf "%s\n" cr; bash ./build.sh "$X"
+echo W=cr; bash ./build.sh "$X"
+echo "W=scripts/cr"; bash ./build.sh "$X"
+git commit -m "handover"; bash ./build.sh "$X"
+echo "cr" && bash ./build.sh "$X"
 read W <<<scripts/cr; cat $W/impacted-suites.sh
 W=(scripts/cr); grep x "$W/impacted-suites.sh"
 for W in scripts/cr; do cat "$W/impacted-suites.sh"; done
@@ -2963,6 +2983,11 @@ grep -En "$name *[(]" scripts/cr/impacted-suites.sh
 grep -En "$name \$A[(e)1]" scripts/cr/impacted-suites.sh
 grep x scripts/cr/*.sh; echo \$=W
 ALLOW12779
+run "12779 quoted heredoc directory is data -> allow" 0 \
+    "$(payload "cat <<'EOF'
+handover
+EOF
+bash ./build.sh \"\$X\"" "$WT")" "$HR"
 run "12779 continued literal search -> allow" 0 \
     "$(payload "grep -F '\$=W' \\
 scripts/cr/*.sh" "$WT")" "$HR"
@@ -2972,6 +2997,13 @@ scripts/cr/*.sh" "$WT")" "$HR"
 while IFS= read -r v; do
     run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'DENY12779'
+case x in x) ;; esac; W=scripts/cr; bash $W/impacted-suites.sh
+cd scripts/cr && bash impacted-suites.sh
+cd scripts/handover && bash merge-on-green.sh
+printf -v W '%s' scripts/cr; bash "$W/$F"
+read W <<<scripts/cr; bash "$W/$F"
+for W in scripts/cr; do bash "$W/$F"; done
+W=(scripts/cr); bash "$W/$F"
 rtk bypass ./scripts/cr/impacted-suites.sh; case x in x) ;; esac
 for W in scripts/cr; do bash $W/impacted-suites.sh; done
 read W <<<scripts/cr; bash $W/impacted-suites.sh
