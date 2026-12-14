@@ -921,6 +921,18 @@ na12 "qid mismatch" "$d" "$T2"$'\n'"L judge $s" 1
 na12 "sha mismatch" "$d" "$T2"$'\n'"K judge $SHA64" 1
 na12 "no scope" "$d" "$T2"$'\n'"K judge $s" 1 ""
 na12 "a set naming nothing" "$d" "$T2" 1
+d=$(ks12 thin "$A12" "$T2" "nogo-cause: thin-question"); s=$(sha12 "$d/K/judge.md")
+rec12h "$d" J judge "**GO** for head \`$A12\`." "$T3" "supersedes: K/judge:$s" "J checked the full diff missing from K"; sign12 "$d" J judge
+got=$(HOME="$PINHOME" gg12 go_supersede_of "$d/J" "$A12" s)
+na12 thin-question "$d" "${got#0|}" 0
+[ "$got" = "0|superseded K judge $A12 $T3" ] || fail "12s thin-question: expected the signed pin to lift K: $got"
+na12 "thin-question tie" "$d" "$T2"$'\n'"K judge $s" 1
+na12 "thin-question older GO" "$d" "$T1"$'\n'"K judge $s" 1
+na12 "thin-question wrong digest" "$d" "$T3"$'\n'"K judge $SHA64" 1
+d=$(ks12 thin-unsigned "$A12" "$T1" "nogo-cause: thin-question" nosign)
+na12 "unsigned thin-question" "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
+d=$(ks12 thin-descendant "$B12" "$T1" "nogo-cause: thin-question")
+na12 "thin-question at a descendant" "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
 d=$(ks12 outside "$A12" "$T1" "nogo-cause: outside-code"); na12 outside-code "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 0
 d=$(ks12 defect "$A12" "$T1" "nogo-cause: defect"); na12 defect "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1
 d=$(ks12 nocause "$A12" "$T1" ""); na12 "no cause" "$d" "$T2"$'\n'"K judge $(sha12 "$d/K/judge.md")" 1

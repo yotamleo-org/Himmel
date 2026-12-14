@@ -810,7 +810,7 @@ go_nogo_cause() {
         fi
     fi
     case "$c" in
-        ci|outside-code|authority) printf '%s\n' "$c" ;;
+        ci|outside-code|authority|thin-question) printf '%s\n' "$c" ;;
         *) printf 'defect\n' ;;
     esac
 }
@@ -930,8 +930,8 @@ go_supersede_of() {
 # go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<supersede-set> <scope>] — rc 1 on a
 # NO-GO for <pr> at <head> or a descendant (go_nogo_records), rc 2 on a read failure. A NO-GO at
 # <head> is skipped only when go_supersede_of's <supersede-set> names it, one snapshot of it
-# hashes to that sha, its cause is ci, outside-code or authority and its stamp is strictly older than the
-# set's line 1; each skip prints `superseded <qid> <name> <head> <go-written-at>`.
+# hashes to that sha, its cause is ci, outside-code, authority or thin-question and its stamp is
+# strictly older than the set's line 1; each skip prints `superseded <qid> <name> <head> <go-written-at>`.
 go_nogo_after() {
     local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt kr st="" sup="" grc
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
@@ -966,7 +966,7 @@ go_nogo_after() {
                             done <<< "$(printf '%s\n' "$5" | awk 'NR > 1 && NF == 2 && $1 == "ruling" { print $2 }')"
                         fi
                         case "$kc" in
-                            ci|outside-code|authority)
+                            ci|outside-code|authority|thin-question)
                                 if [ -n "$kt" ] && [[ $st > $kt ]]; then
                                     sup="${sup}superseded $q $name $nh $st"$'\n'
                                     continue
