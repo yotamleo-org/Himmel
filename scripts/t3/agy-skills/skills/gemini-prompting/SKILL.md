@@ -1,6 +1,6 @@
 ---
 name: gemini-prompting
-description: How to prompt and work as a Gemini model in an Antigravity (agy) thread: write short direct instructions, put long data first and the ask last, keep plans explicit, and pick a browser-safe video codec. Use before writing a long prompt, a brief for a sub-task, or a Higgsfield video for an HTML page.
+description: "Use when writing Gemini 4 prompts, briefing Carbon, Neon or Hydrogen, handling multimodal files, or choosing between Antigravity image generation and Higgsfield."
 ---
 
 # Gemini and Antigravity prompting
@@ -32,8 +32,16 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
   Use low, medium or high on Carbon. Neon and Hydrogen also support xhigh.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
 
-For model-specific effort choices, repeated prompt prefixes, and a worked example,
-read [Gemini 4 prompt design](references/gemini-4.md).
+For per-model prompting styles (Carbon, Neon, Hydrogen), effort defaults, multimodal files,
+sampling parameters, repeated prompt prefixes, and worked briefs, read
+[Gemini 4 prompt design](references/gemini-4.md).
+
+## Images (Antigravity `image-generator`)
+
+For stills, icons, UI assets, transparent PNGs, and conversational single-element edits, use
+Antigravity's native `image-generator` subagent before spending Higgsfield credits. Read
+[Antigravity image generation](references/antigravity-image-generator.md) for the prompt order,
+edit-locking pattern, leaf-caller guard note, and routing vs. Higgsfield.
 
 ## Skills and rules
 

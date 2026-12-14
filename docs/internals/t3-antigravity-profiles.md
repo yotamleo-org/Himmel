@@ -50,14 +50,15 @@ Optional registry fields per profile:
 |---|---|---|---|---|
 | `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `higgsfield-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides`, `ui-styling` of `ui-ux-pro-max` and `higgsfield-marketplace-cards` are dropped to stay at 22 |
 | `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting`, `higgsfield-prompting` |
-| `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
-| `worker` | `antigravity_worker` | Himmel-always | builds, Minerva specs and plans, critics | 16 `skillAllow` names, among them `minerva`, `effort-assess`, `ticket-standard`, `grilling`, `brainstorming`, `writing-plans` |
+| `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied), plus local `gemini-prompting`; the `himmel-bus` MCP server |
+| `worker` | `antigravity_worker` | Himmel-always | builds, Minerva specs and plans, critics | 16 `skillAllow` names, among them `minerva`, `effort-assess`, `ticket-standard`, `grilling`, `brainstorming`, `writing-plans`, plus local `gemini-prompting` |
 
 Each profile also carries a `purpose` string (and `uiProfile: true` on `design` and `creative`), printed by
 `antigravity-profiles.sh --purposes` and shown in the T3 instance name.
 
 `agy` lists at most 56 skills per thread. In the himmel checkout `.agents/skills.json` excludes 20 of the 39
-workspace skills, so 19 are listed, and `worker` lists 34 skills in all (28 before the Minerva names were
+workspace skills, so 19 are listed, and `worker` lists 35 skills in all (16 `skillAllow` plus local
+`gemini-prompting` plus 18 workspace skills, 28 before the Minerva names and `gemini-prompting` were
 added). The manifest test bounds the worst case at 50. After a merge, run `antigravity-profiles.sh --apply`
 from the primary checkout to put the new skills in the live home.
 
@@ -85,8 +86,7 @@ A T3 project with no pinned default model inherits the last instance used, so a 
 a chief one can start as the chief. Pin each non-himmel project's default instance (see "Antigravity
 profile instances" in `docs/internals/t3-provider-instances.md`).
 
-`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
-(direct instructions, data first and the ask last, explicit plans) and the Higgsfield codec rule
+`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace), loaded via `localSkills` on all four profiles (`design`, `creative`, `worker`, `chief`): general Gemini 4 habits, per-model Carbon/Neon/Hydrogen prompting styles and multimodal/cache guidance (`references/gemini-4.md`), Antigravity's native `image-generator` (Nano Banana) guide and routing vs. Higgsfield (`references/antigravity-image-generator.md`), and the Higgsfield codec rule
 (`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
 `ffmpeg -c:v libx264 -pix_fmt yuv420p`). `higgsfield-prompting` is loaded via `localSkills` from
 `marketplace/plugins/higgsfield-prompting/skills` (and excluded from `excludePlugins` so an installed
@@ -122,9 +122,10 @@ role; `chief-relay` and the other denied roles still are.
   `bash scripts/t3/provider-instances.sh --apply --only antigravity_chief --settings-file <T3 settings>`,
   then start a thread on `antigravity_chief` in the T3 UI. An agent never names that instance:
   `guard-t3-thread-tools.sh` refuses `antigravity_chief` and `antigravity_chief_*` on every thread tool.
-- **Skills.** The profile resolves the plugin set of the `chief` entry in `scripts/lanes/plugin-profiles.json`
-  and keeps the names in its `skillAllow`. `chief` and `check-ci` are slash commands, not skills, so they are
-  not in the list.
+- **Skills.** The profile resolves the plugin set of the `chief` entry in `scripts/lanes/plugin-profiles.json`,
+  keeps the eight names in its `skillAllow`, and adds `gemini-prompting` via `localSkills` (9 skills total;
+  `antigravity_worker` resolves 10 operational skills plus `gemini-prompting`, 11 total). `chief` and `check-ci`
+  are slash commands, not skills, so they are not in the list.
 - **`catalogMcpServers`.** A profile may name servers from the `mcpCatalog` of
   `scripts/lanes/plugin-profiles.json`. Each name must be a catalog entry; the only placeholder allowed in its
   spec is `${HIMMEL_REPO}`, which becomes the checkout the script runs from. Any other placeholder or an unknown
