@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 #   check-no-absent-search-tools.sh           scan the agent files and hook scripts, from the repo root
-#   check-no-absent-search-tools.sh FILE...   scan these files (agent *.md, *settings.json, the search note, else a hook)
 #
 # Exit: 0 clean, 1 a hit, 2 cannot evaluate (a named file is unreadable, or the repo scan finds no file).
 set -uo pipefail

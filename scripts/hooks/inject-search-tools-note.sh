@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# PostToolUse Bash: a session or subagent whose tool list has Bash but neither
-# Grep nor Glob is told so once; every other case prints nothing. Claude Code's
-# own prompt still recommends both tools where it omits them. Fails open.
 set -uo pipefail
 
 payload=$(cat)

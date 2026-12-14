@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: After a Bash call, a session with no Grep or Glob tool is told once to search through the shell, and one that has either is told nothing.
 # not-shown: A live T3 Code or CLI session obeying the note, and the 7-day Tool health recount of error/Grep plus error/Glob.
-# mutate: scripts/hooks/inject-search-tools-note.sh:28
+# mutate: scripts/hooks/inject-search-tools-note.sh:25
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
