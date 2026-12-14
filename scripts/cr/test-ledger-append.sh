@@ -1372,7 +1372,8 @@ check "no \$set_pairs pipeline into grep remains in ledger-append.sh" \
 
 RS="$tmp/round-scope.jsonl"; : > "$RS"
 A40=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; B40=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; C40=cccccccccccccccccccccccccccccccccccccccc
-rs_rc() { CR_LEDGER="$RS" bash "$LA" "$@" >/dev/null 2>&1; echo $?; }
+git init -q "$tmp/rs-repo"
+rs_rc() { (cd "$tmp/rs-repo" && CR_LEDGER="$RS" bash "$LA" "$@") >/dev/null 2>&1; echo $?; }
 rs_n() { grep -c "\"kind\":\"$1\"" "$RS"; }
 check "T1.40 round-scope: a short head is refused" "$(rs_rc round-scope --branch b --head aaaa --scope full --base-sha "$B40" --round 1 --source panel-first-pass)" "2"
 check "T1.40 round-scope: delta without --from is refused" "$(rs_rc round-scope --branch b --head "$A40" --scope delta --base-sha "$B40" --round 2 --source panel-first-pass)" "2"
