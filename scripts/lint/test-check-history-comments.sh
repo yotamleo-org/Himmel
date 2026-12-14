@@ -51,8 +51,9 @@ PT="pony""tail:"
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
 push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../../.pre-commit-config.yaml")
+# shellcheck disable=SC2016
 case "$push" in
-    *"check-history-comments.sh --range origin/main"*"always_run: true"*"stages: [pre-push]"*) pass "comment range gate at push" ;;
+    *'check-history-comments.sh --range "$base" --tip "$tip"'*'check-new-ticket-ids.sh --range "$base" --tip "$tip"'*"always_run: true"*"stages: [pre-push]"*) pass "history and ticket gates use the push range" ;;
     *) fail "missing pre-push comment gate" ;;
 esac
 

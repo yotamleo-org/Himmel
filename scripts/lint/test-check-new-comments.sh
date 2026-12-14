@@ -17,8 +17,9 @@ PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
 push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../../.pre-commit-config.yaml")
+# shellcheck disable=SC2016
 case "$push" in
-    *"check-new-comments.sh --range origin/main"*"always_run: true"*"stages: [pre-push]"*) pass "comment range gate at push" ;;
+    *'check-new-comments.sh --range "$base" --tip "$tip"'*"always_run: true"*"stages: [pre-push]"*) pass "comment range gate at push" ;;
     *) fail "missing pre-push comment gate" ;;
 esac
 
@@ -170,6 +171,30 @@ gate --range main; want "--range refuses a committed comment" 1
 git -C "$R" checkout -q main
 gate --range main; want "--range on an empty range" 0
 gate --range main --tip topic; want "--tip judges a branch HEAD is not on" 1
+
+echo "== comment-gates-push on divergent branches =="
+entry=$(awk '/^          / { printf "%s ", $0 }' <<< "$push")
+push_gate() {
+    OUT=$(cd "$R" && PRE_COMMIT_TO_REF="${1:-}" bash -c "$entry" 2>&1); RC=$?
+}
+mkrepo
+cp "$SELF_DIR/check-history-comments.sh" "$SELF_DIR/check-new-ticket-ids.sh" "$R/scripts/lint/"
+git -C "$R" branch topic
+echo 'echo ok' > "$R/src/a.sh"
+git -C "$R" commit -qam "remove old comments upstream"
+git -C "$R" checkout -q topic
+echo 'echo topic' > "$R/src/b.sh"
+git -C "$R" add src/b.sh
+git -C "$R" commit -qm topic
+push_gate
+if [ "$RC" -ne 0 ]; then pass "missing merge base blocks push"; else fail "missing merge base accepted"; fi
+git -C "$R" update-ref refs/remotes/origin/main main
+push_gate; want "upstream-only comment removals are outside the push" 0
+printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
+git -C "$R" commit -qam "add a comment on topic"
+push_gate
+if [ "$RC" -eq 1 ] && has "src/a.sh:6: $HASH print it again"; then pass "comment added on topic refused"; else fail "topic comment -> rc=$RC: $OUT"; fi
+push_gate HEAD^; want "the pushed tip selects the clean parent" 0
 
 echo "== 8. heredoc bodies and triple-quoted strings =="
 mkrepo

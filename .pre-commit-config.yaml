@@ -451,9 +451,11 @@ repos:
         name: check new comments and ticket references before push
         language: system
         entry: >-
-          bash -c 'bash scripts/lint/check-history-comments.sh --range origin/main &&
-          bash scripts/lint/check-new-ticket-ids.sh --range origin/main &&
-          bash scripts/lint/check-new-comments.sh --range origin/main'
+          bash -c 'tip="${PRE_COMMIT_TO_REF:-HEAD}" &&
+          base=$(git merge-base origin/main "$tip") &&
+          bash scripts/lint/check-history-comments.sh --range "$base" --tip "$tip" &&
+          bash scripts/lint/check-new-ticket-ids.sh --range "$base" --tip "$tip" &&
+          bash scripts/lint/check-new-comments.sh --range "$base" --tip "$tip"'
         pass_filenames: false
         always_run: true
         stages: [pre-push]
