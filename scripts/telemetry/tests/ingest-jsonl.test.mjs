@@ -200,16 +200,16 @@ test('backup, restore and re-ingest recover the exact aggregate', t => {
   assert.equal(readJsonlTelemetryRollups(w.env).available, true);
 });
 
-test('a v1 store upgrades to v2 and keeps its rows; unknown versions are refused', t => {
+test('the schema minimum retains rows at the catalog head; unknown versions are refused', t => {
   const w = world(t);
   const v1 = openTelemetryWriter(w.env);
   v1.exec("INSERT INTO ingest_cursors VALUES('t3','i',1,'a','2026-12-01','2026-12-01','2026-12-01')");
-  assert.equal(v1.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(v1.prepare('PRAGMA user_version').get().user_version, 3);
   v1.close();
   const v2 = openTelemetryWriter(w.env, { schema: 2 });
-  assert.equal(v2.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(v2.prepare('PRAGMA user_version').get().user_version, 3);
   assert.equal(v2.prepare('SELECT count(*) c FROM ingest_cursors').get().c, 1);
-  v2.exec('PRAGMA user_version = 3');
+  v2.exec('PRAGMA user_version = 4');
   v2.close();
   assert.throws(() => openTelemetryWriter(w.env, { schema: 2 }), /unsupported telemetry schema/);
 });

@@ -22,12 +22,6 @@
 # lane rubric R1-R4, docs/internals/validation-gates.md §1): the record is
 # <root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md (lane-<head>.md beside a
 # NO-GO for another head) and its signed header carries `lane-rubric: R1-R4`.
-# Every other rule holds (the signature, the worker, relay and desk refusals, the
-# evidence path, the symlink walk, which starts at <root>/lane). No merge-trust
-# reader reads under <root>/lane/, so a lane GO is never merge trust; ready-check
-# item 22 reads it. --lane needs the qid lane-pr<n> with <n> the --pr number and
-# refuses --judge, --delta-noop, --bind and --repo; a lane-pr qid without --lane
-# is refused, so the two namespaces never mix.
 #
 # --repo <owner/name> rules on a PR of that adopted repo instead of this
 # checkout's: the record goes under <user>/<owner>--<name> and carries a
@@ -222,6 +216,8 @@ case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3di
 
 usage() {
     echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+       write-verdict.sh <qid> GO|NO-GO <head> --branch <name> --base <name> [--lane] --evidence-file <path>
+       write-verdict.sh lane-pr<n> GO <head> --lane --bind --pr <n> --source-qid <qid>
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -235,7 +231,7 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
+BASE="" SOURCE_QID="" LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
 ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION="" VERIFY_ROUTE=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -259,6 +255,8 @@ while [ "$#" -gt 0 ]; do
         --residual-of) [ "$#" -ge 2 ] || usage; RESIDUAL_OF=$2; shift 2 ;;
         --pr) [ "$#" -ge 2 ] || usage; PR=$2; shift 2 ;;
         --repo) [ "$#" -ge 2 ] || usage; VREPO=$2; VREPO_SET=1; shift 2 ;;
+        --source-qid) [ "$#" -ge 2 ] || usage; seg_ok "$2" || usage; SOURCE_QID=$2; shift 2 ;;
+        --base) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; BASE=$2; shift 2 ;;
         --branch) [ "$#" -ge 2 ] || usage; BRANCH=$2; shift 2 ;;
         --prior) [ "$#" -ge 2 ] || usage; PRIOR=$2; shift 2 ;;
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE=$2; shift 2 ;;
@@ -414,21 +412,32 @@ case "$PRIOR" in
     *) echo "write-verdict: --prior must be GO or NO-GO (got '$PRIOR')" >&2; exit 2 ;;
 esac
 case "$PR" in
-    '') if [ -z "$BRANCH" ] || [ "$ANSWER" != GO ]; then
-            echo "write-verdict: --pr <n> is required (only a GO may be written with --branch and no --pr, for a branch with no PR yet)" >&2; exit 2
+    '') if [ -z "$BRANCH" ]; then
+            echo "write-verdict: --pr <n> is required (or give --branch for a branch with no PR yet)" >&2; exit 2
         fi ;;
     0*|*[!0-9]*) echo "write-verdict: --pr <n> is required and must be a PR number without a leading zero (got '$PR')" >&2; exit 2 ;;
 esac
+if [ -n "$BASE" ]; then
+    [ -n "$BRANCH" ] && [ -z "$PR" ] || usage
+    case "$BASE" in *[!A-Za-z0-9._/-]*|*..*|/*|*/|-*) usage ;; esac
+fi
+if [ -n "$SOURCE_QID" ]; then
+    [ "$LANE:$PRBIND" = 1:1 ] || usage
+    case "$SOURCE_QID" in lane-pr*) usage ;; esac
+fi
 if [ "$LANE" -eq 1 ]; then
-    if [ "$NAME_SET" -eq 1 ] || [ -n "$DNOOP" ] || [ "$PRBIND" -eq 1 ] || [ "$VREPO_SET" -eq 1 ]; then
-        echo "write-verdict: --lane records the lane verdict of a himmel PR under its own name: it takes no --judge, --delta-noop, --bind or --repo" >&2
+    if [ "$NAME_SET" -eq 1 ] || [ -n "$DNOOP" ] || [ "$VREPO_SET" -eq 1 ] || { [ "$PRBIND" -eq 1 ] && [ -z "$SOURCE_QID" ]; }; then
+        echo "write-verdict: --lane records the lane verdict of a himmel PR under its own name: no --judge, --delta-noop or --repo, and --bind requires --source-qid" >&2
         exit 2
     fi
-    if [ -z "$PR" ] || [ "$QID" != "lane-pr$PR" ]; then
+    if [ -z "$PR" ]; then
+        [ -n "$BASE" ] || usage
+        case "$QID" in lane-pr*) usage ;; esac
+    elif [ "$QID" != "lane-pr$PR" ]; then
         echo "write-verdict: --lane needs the qid lane-pr<n> with <n> the --pr number (got qid '$QID', --pr '$PR')" >&2
         exit 2
     fi
-    NAME=lane
+    [ "$PRBIND" -eq 1 ] || NAME=lane
 else
     case "$QID" in
         lane-pr*) echo "write-verdict: the qid '$QID' names a lane verdict, written only with --lane (a lane verdict is never merge trust)" >&2; exit 2 ;;
@@ -638,12 +647,10 @@ fi
 # shellcheck disable=SC1091
 . "$HERE/../../lib/gate-repo-resolver.sh" || { echo "write-verdict: cannot load scripts/lib/gate-repo-resolver.sh; nothing written" >&2; exit 2; }
 GATE_DIR=$(gate_repo_dir write-verdict "; nothing written" "; nothing written") || exit 2
-origin_nwo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]'; }  # swallow-ok: no origin reads empty, which keeps the harness bucket
-GATE_NWO=$(origin_nwo "$GATE_DIR")
+GATE_NWO=$(go_origin_slug "$GATE_DIR") || GATE_NWO=""
 if [ "$VREPO_SET" -eq 0 ]; then
-    HARNESS_NWO=$(origin_nwo "$ANCHOR")
-    nwo_ok() { case "$1" in ""|*/*/*|*[!a-z0-9._/-]*|*/|/*|.*|*/.*) return 1 ;; */*) return 0 ;; *) return 1 ;; esac; }
-    if nwo_ok "$GATE_NWO" && nwo_ok "$HARNESS_NWO" && [ "$GATE_NWO" != "$HARNESS_NWO" ]; then
+    HARNESS_NWO=$(go_origin_slug "$ANCHOR") || HARNESS_NWO=""
+    if [ -n "$GATE_NWO" ] && [ -n "$HARNESS_NWO" ] && [ "$GATE_NWO" != "$HARNESS_NWO" ]; then
         echo "write-verdict: refusing - HIMMEL_REPO ($GATE_DIR) has origin $GATE_NWO, not this harness's $HARNESS_NWO; point HIMMEL_REPO at the harness checkout (an adopted repo's verdict is written with --repo <owner/name>)" >&2
         exit 2
     fi
@@ -655,6 +662,14 @@ in_reviewed() { if [ -n "$VREPO" ]; then "$@"; else (cd "$GATE_DIR" && "$@"); fi
 SCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO") || { echo "write-verdict: cannot resolve this repo's <user>/<bucket> verdict scope" >&2; exit 3; }
 [ -d "$ROOT" ] || { echo "write-verdict: handover root '$ROOT' is not a directory" >&2; exit 3; }
 
+TRUST_DIR="$ROOT/$SCOPE/verdicts"
+LANE_DIR="$ROOT/lane/$SCOPE/verdicts"
+VERDICTS=$TRUST_DIR
+LANE_FLAG=""
+if [ "$LANE" -eq 1 ]; then
+    VERDICTS=$LANE_DIR
+    LANE_FLAG=--lane
+fi
 bind_field() {
     printf '%s' "$1" | tr -d '\r' | awk -v f="$2: " '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; if (index($0, f) == 1) { print substr($0, length(f) + 1); exit } }'
 }
@@ -666,7 +681,9 @@ if [ "$PRBIND" -eq 1 ]; then
         echo "write-verdict: cannot load go_verdict_snapshot from scripts/lib/go-gate.sh - refusing" >&2; exit 3
     fi
     bsrc="" bn=0 bsnap=""
-    for bf in "$ROOT/$SCOPE/verdicts/$QID"/*.md; do
+    SOURCE_QID=${SOURCE_QID:-$QID}
+    for bf in "$VERDICTS/$SOURCE_QID"/*.md; do
+        [ "$LANE" -eq 0 ] || [ "${bf##*/}" = lane.md ] || continue
         [ -f "$bf" ] || continue
         go_verdict_snapshot "$bf" || { echo "write-verdict: --bind refused - cannot read '$bf' whole; nothing written" >&2; exit 2; }
         bl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
@@ -674,7 +691,10 @@ if [ "$PRBIND" -eq 1 ]; then
         [ -n "$(bind_field "$GO_VERDICT_SNAP" branch)" ] && [ -z "$(bind_field "$GO_VERDICT_SNAP" pr)" ] || continue
         [ "$(bind_field "$GO_VERDICT_SNAP" repo)" = "$VREPO" ] || continue
         bname=${bf##*/}; bname=${bname%.md}
-        go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$SCOPE" "$QID" "$bname" || continue
+        go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$SCOPE" "$SOURCE_QID" "$bname" || {
+            echo "write-verdict: --bind refused - invalid source mac" >&2; exit 6
+        }
+        [ "$LANE" -eq 0 ] || [ "$(bind_field "$GO_VERDICT_SNAP" lane-rubric)" = R1-R4 ] || exit 6
         grep -qE '^(delta|delta-scope|delta-from|delta-judged|bound-from|reviewed-head):' <<< "$GO_VERDICT_SNAP" && continue
         bn=$((bn + 1)); bsrc=$bf; bsnap=$GO_VERDICT_SNAP
     done
@@ -682,19 +702,7 @@ if [ "$PRBIND" -eq 1 ]; then
         echo "write-verdict: --bind refused - $QID holds $bn signed branch GO(s) for head $HEAD (a branch GO is a record with branch: and no pr:, written with --branch and no --pr); want exactly one; nothing written" >&2
         exit 2
     fi
-    # shellcheck source=scripts/lib/timeout-bin.sh
-    # shellcheck disable=SC1091
-    bb_tb=""; . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null && bb_tb=${_TIMEOUT_BIN:-}
-    bb_rc=0; BIND_PRHEAD=$(in_reviewed ${bb_tb:+"$bb_tb" -k 5 30} gh pr view "$PR" ${WV_REPO:+--repo "$WV_REPO"} --json headRefOid --jq .headRefOid 2>/dev/null </dev/null) || bb_rc=$? # swallow-ok: rc captured, a failed or empty read exits 7 below; gh-main-ok: the --bind head check is a verdict-write read that stays on the main token (test-gh-read A3)
-    if [ "$bb_rc" -ne 0 ] || [ -z "$BIND_PRHEAD" ]; then
-        echo "write-verdict: --bind refused - could not read PR #$PR's head from gh (rc $bb_rc); nothing written" >&2
-        exit 7
-    fi
-    if [ "$BIND_PRHEAD" != "$HEAD" ]; then
-        echo "write-verdict: --bind refused - PR #$PR is at head $BIND_PRHEAD, not $HEAD; a GO is about the bytes at its head, so it binds only to a PR at that head; nothing written" >&2
-        exit 6
-    fi
-    BIND_FROM=${bsrc##*/}
+    BIND_FROM="$SOURCE_QID/${bsrc##*/}"
     BIND_SHA=$(printf '%s' "$bsnap" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1) # swallow-ok: an empty digest is refused just below
     BRANCH=$(bind_field "$bsnap" branch) MODEL=$(bind_field "$bsnap" model) EFFORT=$(bind_field "$bsnap" effort) PROVIDER=$(bind_field "$bsnap" provider)
     if [ -z "$BIND_SHA" ] || [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
@@ -712,6 +720,60 @@ if [ "$PRBIND" -eq 1 ]; then
             echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2
         fi
     fi
+    BASE=$(bind_field "$bsnap" base)
+    BASE=${BASE:-main}
+fi
+
+if [ "$ANSWER" = GO ] && [ -n "$PR" ]; then
+    if ! trust_records=$(go_branch_records "$TRUST_DIR") || ! lane_records=$(go_branch_records "$LANE_DIR"); then
+        echo "write-verdict: unreadable branch verdicts" >&2; exit 7
+    fi
+    if [ "$PRBIND" -eq 1 ] || [ -n "$trust_records$lane_records" ]; then
+        # shellcheck source=scripts/lib/timeout-bin.sh
+        # shellcheck disable=SC1091
+        bb_tb=""; . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null && bb_tb=${_TIMEOUT_BIN:-}
+        live_repo=$WV_REPO
+        if [ -n "$GATE_NWO" ] && [ "$WV_REPO" = "$GATE_NWO" ]; then
+            live_repo=$(go_origin_slug "$GATE_DIR" --qualified) || exit 7
+        fi
+        fields=headRefName
+        [ "$PRBIND" -eq 0 ] || fields=state,headRefOid,headRefName,baseRefName,isCrossRepository
+        if ! live=$(in_reviewed ${bb_tb:+"$bb_tb" -k 5 30} gh pr view "$PR" ${live_repo:+--repo "$live_repo"} --json "$fields" </dev/null) || # PR snapshot; gh-main-ok: verdict writes use the main token
+            ! live_branch=$(jq -ser 'select(length == 1) | .[0].headRefName | strings | select(length > 0)' <<< "$live"); then
+            echo "write-verdict: could not read PR #$PR from gh" >&2; exit 7
+        fi
+        if [ "$PRBIND" -eq 1 ]; then
+            if ! jq -e '((.isCrossRepository | type) == "boolean") and
+                ([.state, .headRefOid, .baseRefName] | all(type == "string" and length > 0))' <<< "$live" >/dev/null; then
+                echo "write-verdict: incomplete PR snapshot" >&2; exit 7
+            fi
+            BIND_PRHEAD=$(jq -r .headRefOid <<< "$live")
+            if ! jq -e --arg h "$HEAD" --arg b "$BRANCH" --arg m "$BASE" '
+                .state == "OPEN" and .isCrossRepository == false and .headRefOid == $h and .headRefName == $b and .baseRefName == $m
+            ' <<< "$live" >/dev/null; then
+                echo "write-verdict: --bind refused - PR #$PR must be open in this repo at $BRANCH -> $BASE, head $HEAD" >&2; exit 6
+            fi
+            if [ "$ROUTE_ID" != none ]; then
+                [ -n "$GATE_NWO" ] && [ "$GATE_NWO" = "$WV_REPO" ] || { echo "write-verdict: --bind refused - wrong origin" >&2; exit 6; }
+                case "$ROUTE_SESSION:$PROVIDER" in
+                    t3:*:claudeAgent|t3:*:codex|t3:*:acpRegistry_*)
+                        in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" "$ROUTE_ID" "$HEAD" "$ROUTE_SESSION" \
+                            --pr "$PR" --branch "$BRANCH" --provider "$PROVIDER" --model "$MODEL" --effort "$EFFORT" >&2 || exit 6 ;;
+                    *)
+                        in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" --bind-check "$ROUTE_ID" "$HEAD" "$PR" \
+                            "$live_repo" "$BRANCH" "$BASE" "$bsrc" ${LANE_FLAG:+"$LANE_FLAG"} >&2 || exit 6 ;;
+                esac
+                [ "$(_go_sha256 < "$bsrc")" = "$BIND_SHA" ] || { echo "write-verdict: source changed during bind" >&2; exit 6; }
+            fi
+        fi
+        if ! go_import_branch_nogos "$TRUST_DIR" "$PR" "$live_branch" "$SCOPE" "" "$trust_records" ||
+            ! go_import_branch_nogos "$LANE_DIR" "$PR" "$live_branch" "$SCOPE" --lane "$lane_records"; then
+            echo "write-verdict: cannot import branch NO-GOs" >&2; exit 7
+        fi
+    fi
+fi
+if [ "$PRBIND" -eq 1 ]; then
+    go_nogo_after "$VERDICTS" "$PR" "$GATE_DIR" "$HEAD" >&2 || exit 6
     bindbody=$(mktemp "${TMPDIR:-/tmp}/write-verdict-bind.XXXXXX") || { echo "write-verdict: cannot create a temp file" >&2; exit 5; }
     trap 'rm -f "$bindbody" "$EV_SNAP"' EXIT
     bound_body_after_header "$bsnap" > "$bindbody"
@@ -874,6 +936,22 @@ while [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; do
     if [ -z "$old" ] || [ "$old" = "$HEAD" ]; then
         break
     fi
+    if [ "$LANE" = 1 ] && [ -z "$PR" ] && [ "$ANSWER" = GO ]; then
+        go_verdict_mac_ok "$TARGET" "$SCOPE" "$QID" lane || exit 4
+        archive="$dir/lane-$old.md"
+        [ ! -L "$archive" ] || exit 4
+        tmpf=$(mktemp "$dir/.lane.XXXXXX") || exit 5
+        printf '%s' "$GO_VERDICT_SNAP" | sed '$d' > "$tmpf" || exit 5
+        old_mac=$(go_verdict_mac "$SCOPE" "$QID" "lane-$old" < "$tmpf") || exit 5
+        printf 'mac: %s\n' "$old_mac" >> "$tmpf" || exit 5
+        if [ -e "$archive" ]; then
+            cmp -s "$tmpf" "$archive" && rm -f "$tmpf" || exit 4
+        else
+            # prim-ok: publish the signed veto before lane.md can be replaced
+            mv "$tmpf" "$archive" || exit 5
+        fi
+        break
+    fi
     NAME="$NAME-$HEAD"
     bound_name
     TARGET="$dir/$NAME.md"
@@ -1001,6 +1079,7 @@ if ! {
     { [ -z "$PR" ] || printf 'pr: %s\n' "$PR"; } &&
     { [ -z "$VREPO" ] || printf 'repo: %s\n' "$VREPO"; } &&
     { [ -z "$BRANCH" ] || printf 'branch: %s\n' "$BRANCH"; } &&
+    { [ -z "$BASE" ] || printf 'base: %s\n' "$BASE"; } &&
     { [ -z "$PRIOR" ] || printf 'prior: %s\nflipped: %s\n' "$PRIOR" "$([ "$PRIOR" = "$ANSWER" ] && echo n || echo y)"; } &&
     { [ "$CAUSE_SET" -eq 0 ] || printf 'nogo-cause: %s\n' "$CAUSE"; } &&
     { [ -z "$SUP_LINES" ] || printf '%s' "$SUP_LINES"; } &&

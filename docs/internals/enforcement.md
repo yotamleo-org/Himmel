@@ -4044,10 +4044,29 @@ Paired artifacts: `scripts/lib/review-merge-gate.sh` (predicate),
 construction), `scripts/lib/test-cr-merge-gate.sh` and
 `scripts/hooks/test-block-unresolved-cr-merge.sh` (smoke suites).
 
-### CodeRabbit is the App, and only the App
+### CodeRabbit: local CLI for internal work, the App for outside PRs
 
-**Operator ruling 2026-09-07: the GitHub App is the CodeRabbit surface. There is
-no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
+**Operator ruling 2026-12-14 (supersedes the 2026-09-07 CLI retirement ruling
+below).** Internal Himmel work is reviewed by the local adapter,
+`node scripts/cr/coderabbit-local.mjs [--base <ref>]`, run by hand (no hook or
+`/pr-check` step calls it, so an internal PR gets no automatic CodeRabbit
+review), and the trigger hooks
+post no App comment on an internal Himmel PR (same-repo head on
+`yotamleo-org/Himmel`). Outside-contributor PRs, other armed repos, a manual
+`@coderabbitai review` and the unresolved-thread gate are unchanged. A PR whose
+origin cannot be read still gets the trigger.
+
+The adapter reviews only the committed `merge_base..HEAD` diff of a clean
+checkout, from a private worktree pinned at that head, never `--use-credits` and
+never extra context. A `.salus` marker anywhere in the base or head tree refuses. The egress matrix
+admits `himmel-code` only; salus, luna, handover state, adopter repos, operator
+repos and the Jira mirror are refused. It reads live quota, takes one lock per
+station, caches completed results by input hash and keeps a rate-limit retry
+window. It reports `completed`, `incomplete` or `unavailable`; neither of the
+last two is a clean review. It is advisory and is never trust-judge evidence.
+
+**Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
+surface. There is no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
 `coderabbit-gate` (the `/pr-check` conserve-or-run gate) are
 DELETED, together with `CODERABBIT_BIN`, `CODERABBIT_WSL`,
 `CODERABBIT_TIMEOUT_SECS`, `CODERABBIT_CLI_DISABLE` and `CODERABBIT_ALLOW_WSL`.
@@ -4067,8 +4086,8 @@ no CodeRabbit signal at all, which is the accepted cost of the ruling. It does
 not weaken the merge gates above, because those were always keyed on the App.
 
 **What the App owes, and who checks it** — CodeRabbit is best effort:
-one CI-only reviewer beside the local critic panel, never run
-locally, never waited on. The push/PR hooks PRODUCE its trigger (3);
+one reviewer beside the local critic panel, never waited on.
+The push/PR hooks PRODUCE its trigger (3) on PRs that are not internal;
 `scripts/check-ci.sh` is the post-PR BACKSTOP that reads the head's thread
 state and CI, and prints the App's own status as a NOTE. The structural
 backstop for the rule itself is `scripts/hooks/check-cr-best-effort.sh`
@@ -4112,6 +4131,11 @@ the opens"; that was the second drift, so the rule became a gate.
    That post is the whole of the harness's relationship with the App's rate
    limit: nothing counts, rations or sequences reviews, and `check-ci.sh`
    requests none of its own (the `--escalate` full-review path is retired).
+
+**Self-check before push.** Commit, then run from your worktree root:
+`node scripts/cr/coderabbit-local.mjs --base origin/main`. stderr says `PASS`, `FAIL` (with each critical or major finding) or
+`NOT REVIEWED (<reason>)`; stdout carries the findings as JSON. Exit 0 pass,
+2 fail, 3 or 4 not reviewed.
 
 ### Codex adversarial pass — re-armed on high-risk diffs only, once per branch
 
@@ -5981,6 +6005,20 @@ Paired hermetic suite: `scripts/hooks/test-jira-nudge-on-end.sh`.
 The PostToolUse array of `.claude/settings.json` is the inventory of hooks that fire AFTER a tool call completes, each with its matcher. `session-run-hook.ts` and
 `shadow-ledger.mjs` are the passive observability taps described below, not
 enforcement hooks.
+
+### `inject-search-tools-note.sh` — search fallback note (matcher `Bash`)
+
+Claude Code can omit the Grep and Glob tools while its own prompt still
+recommends them, and it refuses a call to a missing tool before any PreToolUse
+hook runs. After a Bash call, this hook reads the session's (or subagent's) tool
+list from the first 1 MiB of its transcript. If the list has Bash and neither
+tool, it says so once, as `additionalContext`; a marker under `TMPDIR` (else
+`~/himmel_tmp`) keeps later calls from reading the transcript. It prints nothing when either tool is
+present or the list cannot be read, and nothing is added to sessions at start.
+So a session that calls Grep before its first successful Bash call is not
+warned in time, and the note does not return after a compaction.
+`scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the
+behaviour goes away.
 
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 

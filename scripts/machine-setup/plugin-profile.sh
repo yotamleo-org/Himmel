@@ -11,10 +11,6 @@
 # edit of a live settings.json, which is hook-blocked (block-edit-live-settings)
 # precisely because a hand edit drifts from the template silently.
 #
-# This script is the ONLY sanctioned writer for that flip, via `claude plugin
-# enable|disable`: `--scope local` in a given project, else `--scope user` while
-# the plugin set is recorded there, else exit 2. It never writes settings.json.
-#
 # Cadences do NOT use this script: an unattended worker that needs an on-demand
 # plugin force-enables it per run via a settings fragment
 # (scripts/luna/pipeline-cadence.sh) so the machine's own profile
@@ -31,9 +27,9 @@
 #   list              Print both tiers with each plugin's LIVE enabled/disabled
 #                     state, and the `neededBy` line for every on-demand entry.
 #   lean              Disable every on-demand plugin that is currently enabled.
-#   full              Enable every installed on-demand plugin at user scope.
-#   enable  <spec>    Enable one plugin at user scope.
-#   disable <spec>    Disable one plugin at user scope.
+#   full              Enable every installed on-demand plugin.
+#   enable  <spec>    Enable one plugin.
+#   disable <spec>    Disable one plugin.
 #
 # <spec> takes the full `plugin@marketplace` form, or a bare plugin name when
 # that name is unambiguous across the template's two tiers.

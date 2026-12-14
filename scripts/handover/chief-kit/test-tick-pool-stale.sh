@@ -29,6 +29,9 @@ check() {
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/tick-pool-stale-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/home"
+export HOME="$WORK/home"
+unset HIMMEL_STATE_DB_DIR HIMMEL_STATE_DIR HIMMEL_STATE_DB TICKET_STATUS_STATE_DIR HIMMEL_JIRA_MIRROR
 export HIMMEL_VMLEASE_PROBE="$WORK/no-vmlease-probe"
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
 printf 'v1.1.3\tfalse\t\n' > "$WORK/mirror/HIMMEL.versions.tsv"
@@ -757,6 +760,9 @@ d="$(doc key-carry2 "$pd APP2-152 slice APP2-999")"
 printf '%s\n' "STALE-DISPOSITION APP2-152 line=$(hash12 'APP2-152 slice APP2-999') APP2-999=? carried" > "$WORK/key-carry2.prior"
 check 'a carried STALE-DISPOSITION record of an APP2 key is read back' '1:APP2-152,?' \
     "$(JIRA_PROJECT_KEY=APP2 NEXT_DISPATCH_MIRROR="$p" ofield pool-stale "$(JIRA_PROJECT_KEY=APP2 NEXT_DISPATCH_MIRROR="$p" cout "$d" "$WORK/notarepo" "$WORK/key-carry2.prior")")"
+
+check 'live-state isolation: HOME is the fixture home and no state-db override is set' "$WORK/home:" \
+    "$HOME:${HIMMEL_STATE_DB_DIR:-}${HIMMEL_STATE_DIR:-}${HIMMEL_STATE_DB:-}"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

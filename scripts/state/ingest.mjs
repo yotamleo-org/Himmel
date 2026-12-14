@@ -487,8 +487,8 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
   const R = resolveRoot();
   const rootDir = typeof root === 'string' ? root : root?.root ?? R.root;
   if (rootDir !== R.root) throw new StateDbError('containment', `${rootDir} is not the resolved root`);
-  const A = { pair() {}, afterScan() {}, onScopes() {}, observation: () => 'stopped', mirror() {}, ...assess };
-  const out = { run: null, kind: 'incremental', outcome: null, inputsComplete: 0, selected: 0, discarded: {}, drops: 0, skips: 0, staleAssessments: 0, maxTxnMs: 0, busyMs: 0 };
+  const A = { pair() {}, preScan() {}, afterScan() {}, onScopes() {}, observation: () => 'stopped', mirror() {}, ...assess };
+  const out = { run: null, kind: 'incremental', outcome: null, inputsComplete: 0, selected: 0, discarded: {}, drops: 0, skips: 0, staleAssessments: 0, maxTxnMs: 0, maxLockMs: 0, maxBodyMs: 0, maxCommitMs: 0, busyMs: 0 };
   if (lockIngest(rootDir) !== 'ok') return { ...out, busy: true };
 
   const meta0 = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
@@ -510,6 +510,9 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
   const T = (build) => {
     const r = transact(db, build, { fence });
     out.maxTxnMs = Math.max(out.maxTxnMs, r.txnMs);
+    out.maxLockMs = Math.max(out.maxLockMs, r.lockMs);
+    out.maxBodyMs = Math.max(out.maxBodyMs, r.bodyMs);
+    out.maxCommitMs = Math.max(out.maxCommitMs, r.commitMs);
     if (r.skipped) throw new Stop(r.skipped);
     if (r.ids.length) changed = true;
     return r;
@@ -569,6 +572,8 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
     T((tx) => {
       tx.cache('UPDATE ingest_runs SET ended=?, kind=?, outcome=?, inputs_complete=?, ms=?, selected=?, discarded=?, drops=?, stale_assessments=?, max_txn_ms=?, busy_ms=? WHERE run=?',
         [now(), out.kind, out.outcome, out.inputsComplete, ms, out.selected, JSON.stringify(out.discarded), out.drops, out.staleAssessments, Math.round(out.maxTxnMs), Math.round(out.busyMs), runId]);
+      tx.cache('INSERT INTO cache_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [`txn:${runId}`, JSON.stringify({ max_lock_ms: Math.round(out.maxLockMs), max_body_ms: Math.round(out.maxBodyMs), max_commit_ms: Math.round(out.maxCommitMs) })]);
     });
     prune();
   }
@@ -586,7 +591,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
     if (!oldObs.length && !oldRuns.length) return;
     T((tx) => {
       for (const o of oldObs) tx.cache('DELETE FROM ingest_obs WHERE obs=?', [o]);
-      for (const r of oldRuns) { tx.cache('DELETE FROM skip_seen WHERE run=?', [r]); tx.cache('DELETE FROM ingest_runs WHERE run=?', [r]); }
+      for (const r of oldRuns) { tx.cache('DELETE FROM skip_seen WHERE run=?', [r]); tx.cache('DELETE FROM ingest_runs WHERE run=?', [r]); tx.cache('DELETE FROM cache_meta WHERE key=?', [`txn:${r}`]); }
     });
   }
 
@@ -828,7 +833,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       const buf = Buffer.alloc(CHUNK);
       let base = 0;
       if (cur) {
-        if (cur.dev_ino !== `${st.dev}:${st.ino}`) return disc('replaced');
+        if (cur.dev_ino.split(':')[1] !== String(st.ino)) return disc('replaced');
         if (st.size < cur.offset) return disc('truncated');
         let pos = 0;
         while (pos < cur.offset) {
@@ -895,12 +900,13 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       parsed.set(key, rec.over ? { state: 'unknown', malformed: 1 } : parseRecord(rec.bytes));
     }
     seam('after-read');
+    const scan = partial ? null : A.preScan('workers');
     T((tx) => {
       for (const [key, p] of [...parsed].sort()) ticketRecordEvent(tx, key, p, t.at, 'workers');
       if (!partial) {
         for (const r of tx.all('SELECT key FROM tickets WHERE record_present=1 ORDER BY key')) if (!parsed.has(r.key)) ticketRecordEvent(tx, r.key, null, t.at, 'workers');
         const set = tx.all('SELECT key, state, raw_state, malformed, record_present FROM tickets ORDER BY key');
-        A.afterScan(tx, 'workers', set, t.at, t.w);
+        A.afterScan(tx, 'workers', set, t.at, t.w, scan);
         A.pair(tx, 'b', 'workers', true, t.at, t.w);
       }
     });
@@ -930,6 +936,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       }
     }
     seam('after-read');
+    const scan = partial ? null : A.preScan('holds-register');
     T((tx) => {
       const have = new Map(tx.all('SELECT slug, name, kind, ticket, label, doc, source, pr, granted_at, grantor, session, bytes_sha FROM holds').map((r) => [`${r.slug}\0${r.name}`, r]));
       for (const [k, b] of [...found].sort()) {
@@ -940,7 +947,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       if (!partial) {
         for (const [k, cur] of have) if (!found.has(k)) tx.append({ ...EV, kind: 'hold.gone', subject: `${cur.slug}/${cur.name}`, ts: t.at, source: 'holds', body: { slug: cur.slug, name: cur.name } });
         const set = tx.all('SELECT slug, name, kind FROM holds ORDER BY slug, name');
-        A.afterScan(tx, 'holds-register', set, t.at, t.w);
+        A.afterScan(tx, 'holds-register', set, t.at, t.w, scan);
         A.pair(tx, 'g', 'holds-register', true, t.at, t.w);
       }
     });
@@ -1185,7 +1192,7 @@ function readMirror(mroot, project, snapRoot, run, t) {
     try { second = openChecked(cursorPath, 64 * KB); } catch { return defer('cursor-changed'); }
     if (!second.bytes.equals(first.bytes) || second.ident.devIno !== first.ident.devIno) return defer('cursor-changed');
     void t;
-    return { status: 'complete', project, lastSync: cur.lastSync, held, done, files: l1.size };
+    return { status: 'complete', project, lastSync: cur.lastSync, held, done, files: l1.size, names: [...l2.keys()].map((n) => n.slice(0, -3)) };
   } catch (e) {
     if (e instanceof Fault) return fault(e.message);
     if (e instanceof StateDbError) return fault(e.message);

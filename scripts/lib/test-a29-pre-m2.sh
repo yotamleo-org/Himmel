@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# test-a29-pre-m2.sh: the user-scope writers keep writing while their item is recorded, and stop once it is marked off (spec A29).
 # Promise: an update leg never writes a marked-off item or loses a user's settings file.
 set -uo pipefail
 
@@ -72,7 +71,7 @@ write_state() {
   } + (if $given then { given: { ($l): { items: [] } } } else {} end)' > "$state" || fail "cannot write the state"
 }
 
-fns='_user_records _listed_projects rewire_statusline _rewire_statusline_file _replace_keeping_link _strip_install_enables install_missing_himmel_plugins reconcile_plugins'
+fns='_user_records _listed_projects rewire_statusline _rewire_statusline_file _replace_keeping_link _journal_install_enables _strip_install_enables install_missing_himmel_plugins reconcile_plugins'
 extract() {
   local n
   for n in $fns; do sed -n "/^$n() {/,/^}/p" "$repo_root/scripts/himmel-update.sh"; done
@@ -165,7 +164,9 @@ for branch in restore rewrite; do
   ln -sfn "$ro/target.json" "$user" || fail "e: cannot link the user file"
   chmod 555 "$ro"
   if [ -w "$ro" ]; then echo "skip: e: a chmod 555 directory is still writable here"; chmod 755 "$ro"; rm -f "$user" "$pre"; break; fi
-  out=$(update_leg _strip_install_enables "$user" "$pre" '["qmd@himmel"]' 2>&1); rc=$?
+  journal="$work/journal.$branch"
+  update_leg _journal_install_enables "$journal" "$pre" '["qmd@himmel"]' || { chmod 755 "$ro"; fail "e: cannot record the cleanup"; }
+  out=$(update_leg _strip_install_enables "$user" "$pre" "$journal" 2>&1); rc=$?
   chmod 755 "$ro"
   [ "$rc" -eq 0 ] || fail "e: $branch: a read-only link target aborted the strip (rc=$rc): $out"
   grep -q "link target's directory is not writable" <<< "$out" || fail "e: $branch: no warning: $out"

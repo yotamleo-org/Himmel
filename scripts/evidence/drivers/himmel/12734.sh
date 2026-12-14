@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a higher model needs a reason, records one deviation with that reason, and still cannot cross a denied egress boundary.
+# evidence: the cache path passes lint, a higher model needs a recorded reason, and egress restrictions still apply to frontier picks and deviations.
 # not-shown: live bank balances, guard changes and any model dispatch
 set -u
 
@@ -42,6 +42,18 @@ case "$denied" in
     "sonnet "*) ;;
     *) fail "the table route moved" ;;
 esac
+
+echo "== temp path lint on the moved statusline cache line"
+line="$(cd "$src" && grep -h '^[[:space:]]*return .*statusline-usage-cache\.json' scripts/observability/quota-sources.ts scripts/lanes/bank-status-core.mjs 2>/dev/null | head -n 1)"
+[ -n "$line" ] || fail "no statusline cache line to replay"
+r="$w/lint-repo"
+mkdir -p "$r/scripts/lint" "$r/scripts/lanes" || fail "no lint repo"
+cp "$src/scripts/lint/check-no-tmp-literal.sh" "$src/scripts/lint/no-tmp-literal-allow.tsv" "$r/scripts/lint/" || fail "no lint copy"
+g() { run git -C "$r" "$@"; }
+{ g init -q && g config user.name fixture && g config user.email t@localhost && g add scripts && g commit -qm base; } || fail "no base commit"
+printf '%s\n' "$line" > "$r/scripts/lanes/bank-status-core.mjs" || fail "no fixture write"
+{ g add scripts && g commit -qm moved; } || fail "no moved commit"
+(cd "$r" && run TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 > "$w/lint.out") || fail "bank-status-core allowlist missing"
 
 verify() { (cd "$src" && run node scripts/lanes/route.mjs verify --helper --route-line 'ROUTE: research' --effort high "$@"); }
 why="the review spans two different provider implementations"

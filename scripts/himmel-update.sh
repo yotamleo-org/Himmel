@@ -2823,32 +2823,56 @@ _replace_keeping_link() {
         rm -f "$src"
         src="$next"
     fi
-    mv "$src" "$dest" # prim-ok: cp -p sibling of the target, so the rename is atomic and keeps its mode
+    mv "$src" "$dest"
+}
+
+_journal_install_enables() {
+    local journal="$1" before="$2" keys="$3" old=/dev/null next had_file=true
+    [ -n "$before" ] || had_file=false
+    if [ -f "$journal" ]; then old="$journal"; fi
+    next=$(mktemp "$journal.XXXXXX") || return 1
+    if jq -n --argjson keys "$keys" --argjson had_file "$had_file" --slurpfile b "${before:-/dev/null}" --slurpfile o "$old" '
+            ($b[0] // {}) as $pre | $o[0] as $prev
+            | ($keys | map({key: ., value: $pre.enabledPlugins[.]}) | from_entries) as $now
+            | {had_file: (if $prev then $prev.had_file else $had_file end),
+               had_map: (if $prev then $prev.had_map else ($pre | has("enabledPlugins")) end),
+               prior: ($now + ($prev.prior // {}))}' > "$next" \
+        && mv "$next" "$journal"; then
+        return 0
+    fi
+    rm -f "$next"
+    return 1
 }
 
 _strip_install_enables() {
-    local settings="$1" before="$2" keys="$3" tmp pre='{}'
-    if [ -f "$settings" ] && [ "$keys" != "[]" ]; then
-        if [ -n "$before" ]; then pre=$(cat "$before"); fi
-        tmp=$(mktemp "$settings.strip.XXXXXX") || return 0
-        cp -p "$settings" "$tmp"
-        if jq --argjson keys "$keys" --argjson b "$pre" '
-                reduce $keys[] as $k (.; if ($b.enabledPlugins // {} | has($k)) then .enabledPlugins[$k] = $b.enabledPlugins[$k] else del(.enabledPlugins[$k]) end)
-                | if .enabledPlugins == {} and ($b | has("enabledPlugins") | not) then del(.enabledPlugins) else . end' \
-                "$settings" > "$tmp"; then
-            if [ -z "$before" ] && jq -e '. == {}' "$tmp" >/dev/null; then
-                rm -f "$settings" "$tmp"
-            elif [ -n "$before" ] && [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$before")" ]; then
-                rm -f "$tmp"
-                _replace_keeping_link "$before" "$settings" || true
-            else
-                _replace_keeping_link "$tmp" "$settings" || rm -f "$tmp"
-            fi
+    local settings="$1" before="$2" journal="$3" tmp="" done_ok=0
+    if [ ! -f "$settings" ]; then
+        done_ok=1
+    elif tmp=$(mktemp "$settings.strip.XXXXXX") && cp -p "$settings" "$tmp" \
+        && jq --slurpfile j "$journal" '
+            reduce ($j[0].prior | to_entries[]) as $e (.;
+                if .enabledPlugins[$e.key] == true
+                then (if $e.value == null then del(.enabledPlugins[$e.key]) else .enabledPlugins[$e.key] = $e.value end)
+                else . end)
+            | if .enabledPlugins == {} and ($j[0].had_map | not) then del(.enabledPlugins) else . end' \
+            "$settings" > "$tmp"; then
+        if jq -e '.had_file | not' "$journal" >/dev/null && jq -e '. == {}' "$tmp" >/dev/null; then
+            rm -f "$settings" "$tmp" && done_ok=1
+        elif [ -n "$before" ] && [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$before")" ]; then
+            rm -f "$tmp"
+            _replace_keeping_link "$before" "$settings" && done_ok=1
+        elif [ "$(jq -cS . "$tmp")" = "$(jq -cS . "$settings")" ]; then
+            rm -f "$tmp" && done_ok=1
+        elif _replace_keeping_link "$tmp" "$settings"; then
+            done_ok=1
         else
             rm -f "$tmp"
-            echo "    warn: could not strip the install's enabledPlugins keys from $settings." >&2
         fi
+    else
+        if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+        echo "    warn: could not strip the install's enabledPlugins keys from $settings." >&2
     fi
+    if [ "$done_ok" = 1 ]; then rm -f "$journal"; fi
     if [ -n "$before" ]; then rm -f "$before"; fi
 }
 
@@ -2862,6 +2886,19 @@ install_missing_himmel_plugins() {
     if ! command -v jq >/dev/null 2>&1; then
         echo "    skip: jq not on PATH."
         return 0
+    fi
+    local journal="$settings.himmel-pending-strip"
+    if [ -f "$journal" ]; then
+        if [ "$mode" = "check" ]; then
+            echo "    would finish an earlier run's enabledPlugins cleanup."
+        else
+            echo "    finishing an earlier run's enabledPlugins cleanup."
+            if [ -f "$settings" ]; then
+                jq -r --slurpfile j "$journal" '($j[0].prior | keys[]) as $k | select(.enabledPlugins[$k] == true and $j[0].prior[$k] != true)
+                    | "    will revert \($k) (claude plugin enable \($k) restores it)"' "$settings" 2>/dev/null || true
+            fi
+            _strip_install_enables "$settings" "" "$journal"
+        fi
     fi
     local recorded=0
     _user_records claude-plugins-pluginSet && recorded=1
@@ -2919,6 +2956,13 @@ EOF
             return 0
         fi
     fi
+    if [ "$strip" != "[]" ]; then
+        if ! { mkdir -p "$(dirname "$journal")" && _journal_install_enables "$journal" "$before" "$strip"; }; then
+            if [ -n "$before" ]; then rm -f "$before"; fi
+            echo "    warn: could not record the enabledPlugins cleanup for $settings; skipping plugin install." >&2
+            return 0
+        fi
+    fi
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
         echo "    ==> claude plugin install $spec"
@@ -2926,7 +2970,11 @@ EOF
     done <<EOF
 $specs
 EOF
-    _strip_install_enables "$settings" "$before" "$strip"
+    if [ "$strip" != "[]" ]; then
+        _strip_install_enables "$settings" "$before" "$journal"
+    elif [ -n "$before" ]; then
+        rm -f "$before"
+    fi
     if [ -n "$failed" ]; then
         echo "    warn: failed to install:$failed — run \`claude plugin install <spec>\` yourself." >&2
     fi
@@ -3113,8 +3161,8 @@ refresh_drifted_plugin_caches() {
         echo "    skip: jq not on PATH (cannot enumerate installed plugins)."
         return 0
     fi
-    if [ ! -f "$manifest" ] || [ ! -f "$installed" ] || [ ! -f "$settings" ]; then
-        echo "    skip: marketplace manifest, settings or installed-plugins state not found."
+    if [ ! -f "$manifest" ] || [ ! -f "$installed" ]; then
+        echo "    skip: marketplace manifest or installed-plugins state not found."
         return 0
     fi
     if [ ! -f "$ROOT/scripts/lib/plugin-cache-drift.sh" ]; then
@@ -3141,6 +3189,8 @@ refresh_drifted_plugin_caches() {
             fi
             continue
         fi
+        [ -f "$settings" ] || continue
+        jq -e --arg k "$name@himmel" '.enabledPlugins[$k] == true' "$settings" >/dev/null 2>&1 || continue
         [ -n "$path" ] && [ -d "$path" ] || continue
         tree="$ROOT/marketplace/$src"
         failed=0
@@ -3182,8 +3232,7 @@ refresh_drifted_plugin_caches() {
             chain_rc=1
         fi
     done <<EOF
-$(jq -r --slurpfile s "$settings" '.plugins[]? | select(.source | type == "string") | .name as $n
-    | select(($s[0].enabledPlugins // {})[$n + "@himmel"] == true) | "\($n) \(.source)"' "$manifest" 2>/dev/null)
+$(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
     local scope ppath prow
     while IFS=' ' read -r name src; do

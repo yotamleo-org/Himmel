@@ -175,11 +175,14 @@ function compare(tx, cls, domain, mismatch, at, detail) {
   }
 }
 
-function afterScan(tx, scope, _set, at) {
+function preScan(scope) {
   const R = resolveRoot();
+  return scope === 'workers' ? recordsOf(R.sources.workers) : holdsOf(R.sources.holds);
+}
+
+function afterScan(tx, scope, _set, at, _w, parsed) {
+  if (!parsed) return;
   if (scope === 'workers') {
-    const parsed = recordsOf(R.sources.workers);
-    if (!parsed) return;
     const dbRows = new Map(tx.all('SELECT * FROM tickets').map((r) => [r.key, r]));
     const keys = new Set([...parsed.keys(), ...dbRows.keys(), ...tx.all("SELECT subject FROM shadow_open WHERE class='b'").map((r) => r.subject.slice(8))]);
     compare(tx, 'b', [...keys].sort().map((k) => `workers:${k}`), (s) => {
@@ -188,8 +191,6 @@ function afterScan(tx, scope, _set, at) {
       return !d || d.record_present !== 1 || !same(TICKET_FIELDS, { malformed: 0, ...p }, d);
     }, at, () => 'parsed-vs-db');
   } else if (scope === 'holds-register') {
-    const parsed = holdsOf(R.sources.holds);
-    if (!parsed) return;
     const dbRows = new Map(tx.all('SELECT * FROM holds').map((r) => [`${r.slug}/${r.name}`, r]));
     const keys = new Set([...parsed.keys(), ...dbRows.keys(), ...tx.all("SELECT subject FROM shadow_open WHERE class='g'").map((r) => r.subject.slice(6))]);
     compare(tx, 'g', [...keys].sort().map((k) => `holds:${k}`), (s) => {
@@ -216,8 +217,7 @@ function mirrorHook(tx, read) {
   const heldSet = new Set(held), doneSet = new Set(done);
   const pendSet = new Set(pend.map((r) => r.subject));
   const openC = new Map(tx.all("SELECT subject, state FROM shadow_open WHERE class='c'").map((r) => [r.subject, r.state]));
-  let files = new Set();
-  try { files = new Set(fs.readdirSync(resolveRoot().sources.mirror).filter((n) => n.endsWith('.md')).map((n) => n.slice(0, -3))); } catch { files = new Set(); }
+  const files = new Set(read.names);
   const domain = new Set([...dbHeld, ...heldSet, ...openC.keys(), ...pendSet, ...newer.keys()]);
   for (const s of [...domain].sort()) {
     if (newer.has(s) && !doneSet.has(s)) {
@@ -345,7 +345,7 @@ function observation(db, h) {
 }
 
 export function makeAssess(db) {
-  return { pair: recordPair, afterScan, onScopes, mirror: mirrorHook, observation: (h) => observation(db, h) };
+  return { pair: recordPair, preScan, afterScan, onScopes, mirror: mirrorHook, observation: (h) => observation(db, h) };
 }
 
 export function spoolScan(spool, g, at) {
@@ -430,7 +430,9 @@ function statusRead(db, at, spool, scan) {
     days = Math.floor((ms(at) - ms(meta.clean_since)) / DAY);
   }
   const departures = {};
-  for (const r of q.all("SELECT value FROM cache_meta WHERE key LIKE 'dep:%'")) {
+  const retired = new Set(q.all("SELECT scope FROM roster WHERE state='retired'").map((r) => r.scope));
+  for (const r of q.all("SELECT key, value FROM cache_meta WHERE key LIKE 'dep:%'")) {
+    if (retired.has(r.key.slice(4))) continue;
     for (const [k, v] of Object.entries(JSON.parse(r.value))) departures[k] = (departures[k] ?? 0) + v;
   }
   let holdsOff = false;
@@ -475,7 +477,7 @@ export function metrics(db, since) {
   const at = now();
   const runs = q.all('SELECT * FROM ingest_runs WHERE started >= ? ORDER BY started', [since]);
   if (!runs.length) {
-    return { runs: null, runs_inputs_incomplete: null, incremental: null, max_txn_ms: null, max_busy_ms: null, drops: null, skips: null, stale_assessments: null, discards: null };
+    return { runs: null, runs_inputs_incomplete: null, incremental: null, max_txn_ms: null, max_lock_ms: null, max_body_ms: null, max_commit_ms: null, max_busy_ms: null, drops: null, skips: null, stale_assessments: null, discards: null };
   }
   const out = { initial: {}, incremental: {} };
   let incomplete = 0;
@@ -491,6 +493,8 @@ export function metrics(db, since) {
   const inc = runs.filter((r) => r.kind === 'incremental' && r.outcome === 'complete' && r.inputs_complete === 1 && (r.selected ?? 0) >= 1 && r.ms != null).map((r) => r.ms);
   const sum = (k) => runs.reduce((a, r) => a + (r[k] ?? 0), 0);
   const max = (k) => runs.reduce((a, r) => Math.max(a, r[k] ?? 0), 0);
+  const split = new Map(q.all("SELECT key, value FROM cache_meta WHERE key LIKE 'txn:%'").map((r) => [r.key.slice(4), JSON.parse(r.value)]));
+  const maxSplit = (k) => runs.reduce((a, r) => Math.max(a, split.get(r.run)?.[k] ?? 0), 0);
   const discards = {};
   for (const r of runs) for (const [k, v] of Object.entries(r.discarded ? JSON.parse(r.discarded) : {})) discards[k] = (discards[k] ?? 0) + v;
   return {
@@ -498,6 +502,9 @@ export function metrics(db, since) {
     runs_inputs_incomplete: incomplete,
     incremental: inc.length ? { count: inc.length, p50_ms: pct(inc, 50), p95_ms: pct(inc, 95), max_ms: Math.max(...inc) } : null,
     max_txn_ms: max('max_txn_ms'),
+    max_lock_ms: maxSplit('max_lock_ms'),
+    max_body_ms: maxSplit('max_body_ms'),
+    max_commit_ms: maxSplit('max_commit_ms'),
     max_busy_ms: max('busy_ms'),
     drops: sum('drops'),
     skips: sum('skips'),

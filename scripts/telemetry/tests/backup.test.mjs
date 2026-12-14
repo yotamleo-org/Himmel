@@ -8,20 +8,24 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { acquireIngestLock, backupTelemetryHistory, openTelemetryWriter } from '../db.mjs';
+import { acquireIngestLock, backupTelemetryHistory, openTelemetryWriter, SCHEMA_CATALOG } from '../db.mjs';
 import { ingestT3 } from '../ingest-t3.mjs';
 
 const cli = fileURLToPath(new URL('../telemetry-cli.mjs', import.meta.url));
 const schedule = fileURLToPath(new URL('../install-schedule.sh', import.meta.url));
 const tables = ['ingest_cursors', 't3_thread_attrs', 't3_turn_item_facts', 't3_provider_turn_facts',
   't3_thread_tool_rollups', 't3_archived_threads', 't3_open_turn_items'];
-function fixture(t) {
+function fixture(t, version = 3) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'telemetry-backup-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = join(root, 'telemetry');
   const env = { ...process.env, HOME: join(root, 'home'), T3CODE_HOME: join(root, 't3'), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: dir };
   fs.mkdirSync(env.HOME);
-  const db = openTelemetryWriter(env);
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const file = join(dir, 'himmel-telemetry.db');
+  const db = new DatabaseSync(file);
+  fs.chmodSync(file, 0o600);
+  for (const { up } of SCHEMA_CATALOG.slice(0, version)) db.exec(up);
   db.exec(`
     INSERT INTO ingest_cursors VALUES('t3','identity',42,'anchor','2026-12-01','2026-12-01','2026-12-01');
     INSERT INTO t3_thread_attrs VALUES('thread','proj','2026-12-01','2026-12-01',NULL,0,1,1,'d','c','r','codex','model');
@@ -30,6 +34,11 @@ function fixture(t) {
     INSERT INTO t3_thread_tool_rollups VALUES('thread','session','2026-12-01','shell','completed',NULL,0,1,1,'codex','model','group');
     INSERT INTO t3_archived_threads VALUES('thread','2026-12-01',1,'items',1,'2026-12-01',42,'identity','snapshot',NULL);
   `);
+  if (version >= 2) db.exec(`INSERT INTO jsonl_ingest_cursors VALUES ('eval-runs','fixture',0,0,0,0,'prefix',0,1,'fixture','2026-12-01','2026-12-01')`);
+  if (version >= 3) db.exec(`
+    INSERT INTO t3_source_state VALUES ('t3','fixture',0,0,0,2,42,42,'anchor','gen','2026-12-01',123,0,1,456,0,0,0,'2026-12-01','2026-12-01',1,'[]');
+    INSERT INTO t3_thread_verify (thread_id,generation_id,verified_at,due_at) VALUES ('thread','gen',3,456);
+  `);
   db.close();
   return { root, dir, env, file: join(dir, 'himmel-telemetry.db'), backupDir: join(dir, 'backup') };
 }
@@ -37,7 +46,7 @@ function snapshot(file) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.ok([1, 2, 3].includes(db.prepare('PRAGMA user_version').get().user_version));
     return Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
   } finally { db.close(); }
 }
@@ -84,9 +93,7 @@ test('backup refuses a competing kernel lock', t => {
   const { env, backupDir } = fixture(t);
   const lock = acquireIngestLock(env);
   try {
-    const result = command(env, 'backup');
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /already running/);
+    assert.throws(() => backupTelemetryHistory(env), /already running/);
     assert.equal(fs.existsSync(backupDir), false);
   } finally { lock.release(); }
 });
@@ -146,8 +153,11 @@ test('scratch restore preserves historical facts and a recoverable preimage; ref
   const emptySource = new DatabaseSync(join(sourceDir, 'statev2.sqlite'));
   emptySource.exec(`
     CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
-    CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, project_id TEXT, updated_at TEXT);
-    CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY, event_id TEXT, event_type TEXT);
+    CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, project_id TEXT, updated_at TEXT, deleted_at TEXT);
+    CREATE TABLE orchestration_v2_projection_thread_item_counts(thread_id TEXT PRIMARY KEY, item_count INTEGER);
+    CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
+      event_type TEXT, stream_id TEXT, aggregate_kind TEXT DEFAULT 'thread', stream_version INTEGER DEFAULT 1,
+      application_event_version INTEGER DEFAULT 2, payload_json TEXT DEFAULT '{}', metadata_json TEXT DEFAULT '{}');
     CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER, updated_at TEXT);
     INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',1,0,'2026-12-01T12:00:00Z');
   `);
@@ -235,7 +245,7 @@ test('opt-in Linux and Darwin schedule generation and missing runtime refusal', 
     const content = files.map(name => fs.readFileSync(join(dest, name), 'utf8')).join('\n');
     assert.match(content, /telemetry-cli\.mjs/);
     assert.match(content, /backup/);
-    assert.match(content, /ingest-once/);
+    assert.match(content, /ingest-all-once/);
     if (platform === 'linux') {
       assert.ok(files.some(name => name.endsWith('.timer')));
       assert.match(content, /Nice=19/);
@@ -253,3 +263,49 @@ test('opt-in Linux and Darwin schedule generation and missing runtime refusal', 
   assert.notEqual(run('--platform', 'unknown', '--print').status, 0);
   assert.notEqual(run('--platform', 'linux', '--print', '--dest-dir', join(root, 'unused')).status, 0);
 });
+
+for (const version of [1, 2, 3]) {
+  test(`daily backup, restore and recovery preserve version ${version} and invalidate freshness`, async t => {
+    const { env, dir, file, backupDir } = fixture(t, version);
+    const { runDailyTelemetryBackup, restoreTelemetryBackup } = await import('../backup.mjs');
+    let copy;
+    for (let day = 1; day <= 8; day++) copy = runDailyTelemetryBackup(env, { now: `2026-12-0${day}T12:00:00Z` });
+    assert.equal(copy.retained.length, 7);
+    assert.equal(fs.readdirSync(backupDir).length, 7);
+    const before = snapshot(file);
+    const rename = fs.renameSync;
+    const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+      if (from === join(dir, 'restore-journal.json')) throw new Error('test interruption');
+      return rename(from, to);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => restoreTelemetryBackup(env, { backupPath: copy.backupPath, maintenance: true }), /test interruption/);
+    } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+    assert.equal(success(env, 'recover-restore', '--maintenance').ok, true);
+    assert.deepEqual(snapshot(file).t3_turn_item_facts, before.t3_turn_item_facts);
+    const db = new DatabaseSync(file);
+    try {
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version, version);
+      assert.equal(db.prepare('SELECT swept_at FROM ingest_cursors').get().swept_at, '1970-01-01T00:00:00.000Z');
+      if (version >= 2) assert.equal(db.prepare('SELECT complete FROM jsonl_ingest_cursors').get().complete, 0);
+      if (version >= 3) {
+        const { canary_due_at, next_verify_due_at } = db.prepare('SELECT canary_due_at,next_verify_due_at FROM t3_source_state').get();
+        assert.equal(canary_due_at, 0);
+        assert.equal(next_verify_due_at, 0);
+        assert.equal(db.prepare('SELECT due_at FROM t3_thread_verify').get().due_at, 0);
+      }
+      db.exec('CREATE TABLE unexpected(x)');
+      assert.throws(() => runDailyTelemetryBackup(env), /unexpected telemetry schema object/);
+      db.exec('DROP TABLE unexpected');
+    } finally { db.close(); }
+    const sourceDir = join(env.T3CODE_HOME, 'userdata');
+    fs.mkdirSync(sourceDir, { recursive: true });
+    const source = new DatabaseSync(join(sourceDir, 'statev2.sqlite'));
+    source.exec(fs.readFileSync(new URL('./fixtures/t3-schema.sql', import.meta.url), 'utf8'));
+    source.exec("INSERT INTO orchestration_v2_projection_metadata VALUES ('thread-projections',2,0,'2026-12-01T00:00:00Z')");
+    source.close();
+    assert.equal(success(env, 'ingest-once').skipped, false);
+    assert.equal(snapshot(file).t3_turn_item_facts[0].digest, before.t3_turn_item_facts[0].digest);
+  });
+}

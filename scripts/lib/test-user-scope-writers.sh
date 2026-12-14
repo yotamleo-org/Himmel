@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# test-user-scope-writers.sh: every file that names a user-scope write target is classed; a new one fails.
 # Promise: a new user-scope writer cannot land without being classed for unwire.
 set -uo pipefail
 

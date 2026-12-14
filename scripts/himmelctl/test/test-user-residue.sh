@@ -161,4 +161,18 @@ done
 grep -q 'other@market' <<< "$rows" && fail "h: a hand-enabled third-party plugin is listed: $rows"
 ok "h: the plugin, marketplace, graphify MCP, SessionEnd hook, U4 and HIMMEL_REPO are listed"
 
+gate_file="$work/gate-settings.json"
+unwire_gate() {
+  printf '%s\n' "$1" > "$gate_file" || fail "i: cannot write the fixture"
+  bash "$repo_root/scripts/lib/unwire-statusline.sh" --with-hud-gate "$gate_file" >/dev/null || fail "i: unwire failed"
+  jq -cS . "$gate_file"
+}
+got=$(unwire_gate '{"statusLine":{"command":"mine.sh"},"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1","KEEP":"y"}}')
+[ "$got" = '{"env":{"KEEP":"y"},"statusLine":{"command":"mine.sh"}}' ] || fail "i: a replaced statusLine must not keep himmel's HUD gate: $got"
+got=$(unwire_gate '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"},"theme":"dark"}')
+[ "$got" = '{"theme":"dark"}' ] || fail "i: a removed statusLine must not keep himmel's HUD gate: $got"
+got=$(unwire_gate '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"0"}}')
+[ "$got" = '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"0"}}' ] || fail "i: a value himmel never wires is the user's: $got"
+ok "i: the HUD gate is torn down without a himmel statusLine"
+
 echo "PASS: test-user-residue.sh"

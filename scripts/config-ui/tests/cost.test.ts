@@ -233,8 +233,8 @@ test("cost: before the first read lands the page says loading, and after a faile
 
 const T3_DAY = "2026-11-24";
 type T3Turn = { thread: string; driver: string; model?: unknown; runModel?: unknown; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
-function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: string; env: Record<string, string | undefined> } {
-  const dir = mkdtempSync(join(tmpdir(), "cost-t3-"));
+function makeT3Home(turns: T3Turn[], titles: Record<string, string>, parent = tmpdir()): { home: string; env: Record<string, string | undefined> } {
+  const dir = mkdtempSync(join(parent, "cost-t3-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "t3", "userdata"), { recursive: true });
   const db = new Database(join(dir, "t3", "userdata", "statev2.sqlite"));
@@ -848,7 +848,7 @@ test("I4/I5/I10 telemetry mode: the Cost page model from the store equals the le
 
 test("I10 telemetry mode: the sections the store does not carry yet say so, and no T3 database is opened for them", async () => {
   const w = costWorld();
-  const { home } = makeT3Home(T3_TURNS, T3_TITLES);
+  const { home } = makeT3Home(T3_TURNS, T3_TITLES, w.root);
   w.env.T3CODE_HOME = home;
   w.ingestLedgers();
   const turns = t3Reads();

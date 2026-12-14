@@ -521,7 +521,7 @@ fi
 _merge_only_kinds='delegation|preflight|blast|comments'
 review_head="$tip"
 carry_merge_forward=0
-carry_row_written=0
+rows_written=0
 jg_fixed_ok=0
 _rr_head_file="$git_dir/cr-review-rounds/$branch.head"
 if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
@@ -1824,10 +1824,6 @@ if [ "$pre_push" -eq 1 ]; then
     fi
     marker_lane=$pending_lane marker_base=$pending_base
 fi
-if [ "$pre_push" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
-    gate_4c || exit 14
-fi
-
 command -v gh >/dev/null 2>&1 || {
     echo "clear-cr-marker: required tool 'gh' not on PATH (cannot determine PR state) — refusing." >&2
     audit "REFUSED reason=no-gh branch=$branch sha=$tip"
@@ -1878,7 +1874,15 @@ record_carry_row() {
         audit "REFUSED reason=carry-row-write-failed branch=$branch sha=$tip"
         return 1
     fi
-    carry_row_written=1
+}
+write_clear_rows() {
+    if [ "$pre_push" -eq 0 ]; then
+        gate_4c || return 1
+    fi
+    if [ "$review_head" != "$tip" ]; then
+        record_carry_row || return 1
+    fi
+    rows_written=1
 }
 if [ -n "$pr_num" ]; then
     if [ "$pr_head" != "$tip" ]; then
@@ -1892,7 +1896,7 @@ if [ -n "$pr_num" ]; then
         exit 16
     fi
     if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
-        record_carry_row || exit 14
+        write_clear_rows || exit 14
     fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
@@ -2062,8 +2066,13 @@ fi
 # The window the claim opens — the canonical path is empty between the rename
 # and the delete-or-restore — is closed on the way out by restore_marker_claim
 # above, on every exit path AND on INT/TERM/HUP.
-if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
-    record_carry_row || exit 14
+if [ "$(cat "$marker" 2>/dev/null)" != "$marker_content" ]; then
+    echo "clear-cr-marker: the marker was rewritten while the gates ran — refusing (nothing was deleted). Re-run /pr-check on the new HEAD." >&2
+    audit "REFUSED reason=marker-content-changed branch=$branch sha=$tip"
+    exit 13
+fi
+if [ "$rows_written" -ne 1 ]; then
+    write_clear_rows || exit 14
 fi
 _pending_claim="$marker.clearing.$$"
 rm -f "$_pending_claim"

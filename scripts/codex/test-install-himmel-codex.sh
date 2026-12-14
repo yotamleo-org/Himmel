@@ -52,6 +52,7 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "add" ]; then
   if [ -n "${CODEX_STUB_REPO:-}" ]; then
     n="${3%@*}"
     v="$(jq -r .version "$CODEX_STUB_REPO/marketplace/plugins/$n/.claude-plugin/plugin.json")"
+    if [ -f "$S/stale-add" ]; then v=1.0.0; fi
     mkdir -p "$CODEX_HOME/plugins/cache/himmel/$n/$v"
     printf '%s\tinstalled, enabled\n' "${3:-}" >> "$S/plugins.txt"
   fi
@@ -349,6 +350,16 @@ out="$(frun "$S" --dry-run)"
 assert_log_lacks "$S/calls.log" "plugin" "O4 --dry-run refreshes nothing"
 if grepq "$out" -F 'WOULD REFRESH: himmel-ops@himmel (cached 1.0.0, repo 2.0.0)'; then pass "O4 --dry-run reports the refresh"; else fail "O4 --dry-run did not report the refresh: $out"; fi
 
+S="$TMP/O5"; fix_state "$S" 1.0.0
+touch "$S/stale-add"
+if out="$(frun "$S" --plugins=himmel-ops 2>&1)"; then
+  fail "O5 successful re-add with stale bytes reported success"
+elif grepq "$out" -F 'himmel-ops@himmel' && grepq "$out" -F '2.0.0'; then
+  pass "O5 stale re-add fails with the plugin and required version"
+else
+  fail "O5 stale re-add gave no recovery context: $out"
+fi
+
 echo "== scenario P: plugin entries the marketplace no longer lists are pruned =="
 S="$TMP/P1"; fix_state "$S" 2.0.0
 { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done
@@ -365,6 +376,41 @@ printf 'pr-review-toolkit-himmel@himmel\tinstalled, enabled\n' >> "$S/plugins.tx
 out="$(frun "$S" --dry-run)"
 assert_log_lacks "$S/calls.log" "plugin" "P2 --dry-run prunes nothing"
 if grepq "$out" -F 'WOULD REMOVE: plugin pr-review-toolkit-himmel@himmel'; then pass "P2 --dry-run reports the prune"; else fail "P2 --dry-run did not report the prune: $out"; fi
+
+S="$TMP/P3"; fix_state "$S" 2.0.0
+cat > "$TMP/fix-codex-home/config.toml" <<'TOML'
+[plugins."retired@himmel"]
+enabled = false
+[plugins."listed-gone@himmel"]
+enabled = true
+[plugins."remote-one@himmel"]
+enabled = true
+[plugins."retired@other"]
+enabled = true
+TOML
+printf 'listed-gone@himmel\tinstalled, enabled\n' >> "$S/plugins.txt"
+out="$(frun "$S" --dry-run)"
+assert_log_lacks "$S/calls.log" "plugin remove" "P3 dry-run keeps config-only entries"
+if grepq "$out" -F 'WOULD REMOVE: plugin retired@himmel'; then pass "P3 dry-run reports config-only entry"; else fail "P3 missed config-only entry"; fi
+frun "$S" >/dev/null
+assert_log_has "$S/calls.log" "plugin remove retired@himmel" "P3 removes obsolete config entry missing from plugin list"
+assert_count "$S/calls.log" "plugin remove listed-gone@himmel" 1 "P3 removes a listed config entry only once"
+assert_count "$S/calls.log" "plugin remove" 2 "P3 keeps known and other-market config entries"
+
+S="$TMP/P4"; fix_state "$S" 2.0.0
+printf '[plugins."retired@himmel"]\nenabled = true\n' > "$TMP/fix-codex-home/config.toml"
+manifest="$FIX/marketplace/.claude-plugin/marketplace.json"
+cp "$manifest" "$manifest.saved"
+for entry in 'null' '{"name":"himmel-ops "}'; do
+  printf '{"name":"himmel","plugins":[{"name":"handover"},%s]}\n' "$entry" > "$manifest"
+  if out="$(frun "$S" 2>&1)" && grepq "$out" -F 'incomplete marketplace manifest'; then
+    pass "P4 warns and completes with invalid entry $entry"
+  else
+    fail "P4 expected a warning and successful exit for $entry: $out"
+  fi
+  assert_log_lacks "$S/calls.log" "plugin remove" "P4 invalid entry $entry never authorizes plugin removal"
+done
+mv "$manifest.saved" "$manifest"
 
 echo "== scenario Q: without jq the installer says so once and skips the refresh and prune =="
 NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"

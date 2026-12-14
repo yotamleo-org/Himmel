@@ -294,7 +294,7 @@ out_drift_stale=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$c
 if [ "$rc" -ne 0 ]; then assert_pass "a reinstall that leaves drift fails --only plugin-refresh (rc=$rc)"; else assert_fail "stale cache after reinstall left rc=0 — out: $out_drift_stale"; fi
 assert_contains "the failure names the plugin and the recovery command" "p1@himmel still differs from the checkout after the reinstall" "$out_drift_stale"
 
-echo "Test: a disabled plugin and a version-lagged cache are left alone"
+echo "Test: a disabled plugin with same-version drift is left alone"
 make_drift_scenario disabled
 printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false, "same@himmel": true } }' > "$DRIFT_HOME/.claude/settings.json"
 : > "$log_drift"
@@ -388,6 +388,36 @@ assert_contains "(12519) the prune is announced" "missing path $wt_dead" "$out_p
 assert_contains "(12519) check mode reports the user update" "would update p1@himmel (user scope: 1.0.0 -> 1.0.1)" "$out_proj_check"
 assert_contains "(12519) check mode reports the project update" "would update p1@himmel (project scope at $wt_live: 1.0.0 -> 1.0.1)" "$out_proj_check"
 assert_contains "(12519) check mode reports the prune" "would prune @himmel plugin entries for missing path $wt_dead" "$out_proj_check"
+
+echo "Test: (12519) installed scopes still refresh without user enablement"
+for setting in empty absent; do
+    cp "$TMP/proj-registry-before.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+    settings="$DRIFT_HOME/.claude/settings.json"
+    if [ "$setting" = empty ]; then
+        printf '{}\n' > "$settings"
+        args=(--only plugin-refresh)
+    else
+        rm -f "$settings"
+        args=()
+    fi
+    : > "$log_proj"
+    rc=0
+    out_unset=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$settings" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "${args[@]+"${args[@]}"}" 2>&1) || rc=$?
+    if [ "$rc" = 0 ] && jq -e --arg live "$wt_live" --arg dead "$wt_dead" '
+        .plugins["p1@himmel"] |
+        any(.scope == "user" and .version == "1.0.1") and
+        any(.projectPath == $live and .version == "1.0.1") and
+        all(.projectPath != $dead)' "$DRIFT_HOME/.claude/plugins/installed_plugins.json" >/dev/null; then
+        assert_pass "(12519) $setting settings: updated user and live project, pruned dead project"
+    else
+        assert_fail "(12519) $setting settings: incomplete refresh (rc=$rc) — $out_unset"
+    fi
+    assert_not_contains "(12519) $setting settings: no reinstall" "plugin uninstall" "$(cat "$log_proj")"
+    if [ -f "$settings" ] && ! jq -e 'has("enabledPlugins") | not' "$settings" >/dev/null; then
+        assert_fail "(12519) $setting settings: wrote user enablement"
+    fi
+done
 
 echo "Test: (12519) a failed update is loud, fails the run and the others still run"
 make_drift_scenario projfail
@@ -699,6 +729,60 @@ fi
 log_prof_content="$(cat "$log_prof")"
 assert_contains "a corrupt profile registry still installs the settings-enabled plugin" "plugin install in-no-profile@himmel" "$log_prof_content"
 assert_not_contains "a corrupt profile registry adds no profile plugin" "plugin install find-docs@himmel" "$log_prof_content"
+
+echo "Test: (12777) enablement cleanup survives an interrupted install and keeps concurrent edits"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin" "$CHECKOUT_DIR/scripts/lanes"
+printf '%s\n' '{"name":"himmel","plugins":[{"name":"p-one","source":"./plugins/p-one"},{"name":"p-two","source":"./plugins/p-two"}]}' \
+    > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json"
+printf '%s\n' '{"floor":[],"base":["p-one@himmel","p-two@himmel"],"profiles":{}}' > "$CHECKOUT_DIR/scripts/lanes/plugin-profiles.json"
+mkdir -p "$TMP/unrecorded-cache"
+make_enabling_stub() {
+    cat > "$1" <<EOF
+#!/usr/bin/env bash
+case "\$*" in "plugin install "*) ;; *) exit 0 ;; esac
+s="\$HOME/.claude/settings.json"
+r="\$HOME/.claude/plugins/installed_plugins.json"
+jq --arg k "\$3" '.plugins[\$k] = [{scope:"user",installPath:"/x/1.0.0",version:"1.0.0"}]' "\$r" > "\$r.new" && mv "\$r.new" "\$r"
+jq --arg k "\$3" '.enabledPlugins[\$k] = true' "\$s" > "\$s.new" && mv "\$s.new" "\$s"
+$2
+EOF
+    chmod +x "$1"
+}
+enable_home() {
+    EN_HOME="$TMP/fake-home-enable-$1"
+    mkdir -p "$EN_HOME/.claude/plugins"
+    printf '%s\n' '{"theme":"dark"}' > "$EN_HOME/.claude/settings.json"
+    printf '%s\n' '{"version":2,"plugins":{}}' > "$EN_HOME/.claude/plugins/installed_plugins.json"
+}
+enable_run() {
+    USERPROFILE='' HOME="$EN_HOME" HIMMELCTL_CACHE_DIR="$TMP/unrecorded-cache" HIMMEL_UPDATE_CLAUDE_BIN="$1" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$EN_HOME/.claude/settings.json" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1 || true
+}
+# shellcheck disable=SC2016
+make_enabling_stub "$TMP/stub-kill" 'kill -KILL "$PPID"'
+make_enabling_stub "$TMP/stub-ok" 'exit 0'
+enable_home interrupted
+enable_run "$TMP/stub-kill" >/dev/null
+assert_contains "(12777) the interrupted run left the side effect behind" "p-one@himmel" "$(jq -c '.enabledPlugins // {}' "$EN_HOME/.claude/settings.json")"
+out_en=$(enable_run "$TMP/stub-ok")
+assert_contains "(12777) the healed key is named" "will revert p-one@himmel" "$out_en"
+if jq -e '(has("enabledPlugins") | not) and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
+    assert_pass "(12777) the next run heals the installed plugin's enablement"
+else
+    assert_fail "(12777) enablement left behind: $(cat "$EN_HOME/.claude/settings.json") — out: $out_en"
+fi
+if [ ! -e "$EN_HOME/.claude/settings.json.himmel-pending-strip" ]; then assert_pass "(12777) the finished cleanup is not queued again"; else assert_fail "(12777) the cleanup record is still there"; fi
+# shellcheck disable=SC2016
+make_enabling_stub "$TMP/stub-edit" 'jq --arg k "$3" '\''.userEdit = "kept" | if $k == "p-one@himmel" then .enabledPlugins[$k] = false else . end'\'' "$s" > "$s.new" && mv "$s.new" "$s"'
+enable_home concurrent
+out_en=$(enable_run "$TMP/stub-edit")
+if jq -e '.enabledPlugins == {"p-one@himmel": false} and .userEdit == "kept" and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
+    assert_pass "(12777) a choice made during the install survives the cleanup"
+else
+    assert_fail "(12777) concurrent edit lost: $(cat "$EN_HOME/.claude/settings.json") — out: $out_en"
+fi
 
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
 sentinel="$TMP/outside-config"
