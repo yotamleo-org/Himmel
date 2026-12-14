@@ -202,7 +202,7 @@ test('check_without_a_capture_refuses_even_for_a_step_with_no_service', () => {
 
 const G = 1024 ** 3;
 const block = (unit, cls, high, max, swap, low) => `Id=${unit}\nMemoryHigh=${high}\nMemoryMax=${max}\nMemorySwapMax=${swap}\nMemoryLow=${low}\n\nId=${unit}\nWardenClass=${cls}\n`;
-const worker = (unit, capped = true) => (capped ? block(unit, 'worker', 6 * G, 8 * G, 2 * G, 0) : block(unit, 'worker', 'infinity', 'infinity', 'infinity', 0));
+const worker = (unit, capped = true) => (capped ? block(unit, 'worker', 12 * G, 16 * G, 2 * G, 0) : block(unit, 'worker', 'infinity', 'infinity', 'infinity', 0));
 const chief = (unit, low = 3 * G) => block(unit, 'chief', 'infinity', 'infinity', 'infinity', low);
 
 function op3e(shows, rollback = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-check-1b-'))) {

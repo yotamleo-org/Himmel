@@ -96,7 +96,9 @@ pin_mismatch() {
   [ "$got" = "$want" ] || printf '%s -> %s: %s extractor sites, pinned x%s\n' "$parent" "$target" "$got" "$want"
 }
 
-NOT_RUN="scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
+NOT_RUN="scripts/cr/pr-check-prepublish.sh -> marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs x1
+scripts/cr/pr-check-prepublish.sh -> scripts/testing/test-documented-commands.sh x1
+scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/clear-review-marker.sh -> scripts/lint/check-history-comments.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
@@ -274,6 +276,12 @@ while IFS= read -r pin; do
   check "$refs" "$pinned" "DIST_PRIMARY pin covers every jira/dist reference: ${pin%%::*}"
   check "$([[ "$pinned" -gt 0 ]] && echo held || echo gone)" "held" "DIST_PRIMARY pin still holds: ${pin%%::*}"
 done <<< "$DIST_PRIMARY"
+
+prepublish="$DIR/pr-check-prepublish.sh"
+# shellcheck disable=SC2016
+check "$(grep -cF 'node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"' "$prepublish")" 1 "prepublish uses anchor ticket policy"
+# shellcheck disable=SC2016
+check "$(grep -cF 'bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"' "$prepublish")" 1 "prepublish uses anchor command harness"
 
 reached="$(closure)"
 echo "closure ($(printf '%s\n' "$reached" | grep -c .) files reached from the runbook and scripts/cr):"

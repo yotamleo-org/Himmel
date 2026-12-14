@@ -21,6 +21,14 @@ tmp="$(mktemp -d -t critic-panel-triviality-test.XXXXXX)"
 trap "rm -rf $tmp" EXIT
 mkdir -p "$tmp/home"
 export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
+git init -q --bare -b main "$tmp/origin"
+git clone -q "$tmp/origin" "$tmp/work"
+cd "$tmp/work" || exit 1
+mkdir -p scripts/ci
+echo '^scripts/evidence/' > scripts/ci/ci-trust-paths.txt
+git add scripts
+git -c user.name=fixture -c user.email=fixture commit -qm base
+git push -q origin main
 fails=0
 _skips=0
 LEDGER_NOOP="$tmp/ledger-noop.sh"
@@ -182,6 +190,9 @@ run_case2() {
 CR_PROFILE="paid" CR_REQUIRE_CROSS_MODEL=1 \
     run_case2 "$TRIVIAL_DIFF" "$tmp/out6" "$tmp/err6" "$tmp/cap6"
 rc6=$?
+CR_PROFILE=paid run_case2 "${NONTRIVIAL_DIFF//src\/foo.py/test-foo.sh}" "$tmp/outT" "$tmp/errT" "$tmp/capT"
+check "test-only keeps one paid critic" "$(grep -c . "$tmp/capT")" 1
+
 out6="$(cat "$tmp/out6")"; err6="$(cat "$tmp/err6")"
 check "6: panel does NOT degrade to claude-only" "$rc6" "0"
 check "6: exactly ONE critic ran" "$(grep -c . "$tmp/cap6")" "1"

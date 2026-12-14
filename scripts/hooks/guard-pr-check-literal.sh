@@ -268,14 +268,15 @@ _c_join_continuations() { local LC_ALL=C; REPLY=${1//$'\\\n'/}; }
 _c_join_continuations "$cmd"
 _c_unquote "$REPLY"
 flat=$REPLY
+ZSH_PARAM_RE='(\{?[=~]|\{\(|\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[\()'
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_tokenize() {
     local LC_ALL=C
     local s="$1" n i c c2 c3 ctx='' top w='' win=0 wq=0 wx=0 wg=0 wqpos=-1
-    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0
+    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0 param=0
     local -a hd_d hd_q hd_t
-    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0
+    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0 ST_ZSH=0
     ST_W=() ST_Q=() ST_X=() ST_G=() ST_A=() ST_S=() ST_RO=() ST_SEP=()
     n=${#s}
     [ "$n" -le 8192 ] || return 1
@@ -284,6 +285,23 @@ st_tokenize() {
         c=${s:i:1}
         top=''
         [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
+        case "$c" in
+            '$')
+                param=${#w}
+                j=$((i + 1))
+                while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                case "${s:j:1}" in
+                    '='|'~') ST_ZSH=1 ;;
+                    '{')
+                        j=$((j + 1))
+                        while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                        case "${s:j:1}" in '='|'~'|'(') ST_ZSH=1 ;; esac ;;
+                esac ;;
+            '(')
+                if [[ $wx = 1 && $w = *'[' && ${w:param} =~ ^\$\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[$ ]]; then
+                    ST_ZSH=1
+                fi ;;
+        esac
         if [ "$top" = D ]; then
             case "$c" in
                 '"') ctx=${ctx%?}; i=$((i + 1)) ;;
@@ -401,7 +419,9 @@ st_tokenize() {
                     *) _st_seg '|'; i=$((i + 1)) ;;
                 esac
                 ;;
-            '(') _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
+            '(')
+                if [[ $win = 1 && ${s:i+1:1} != ')' && ! $w =~ ^[A-Za-z_][A-Za-z0-9_]*\+?=$ ]]; then ST_ZSH=1; fi
+                _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
             ')')
                 case "$top" in
                     P|S) _st_seg ')'; ctx=${ctx%?}; _st_resume; i=$((i + 1)) ;;
@@ -700,8 +720,141 @@ _st_sed_script() {
     scripts="$scripts $1"
 }
 
+split_gate_word() {
+    case "$1" in *'$'*/*.sh) ;; *) return 1 ;; esac
+    case " $TARGETS $HTARGETS $HFORWARDERS " in
+        *[[:space:]/]"${1##*/}"[[:space:]]*) return 0 ;;
+    esac
+    return 1
+}
+
+norm() {
+    local -a parts out=()
+    local p
+    IFS=/ read -r -a parts <<<"$1"
+    for p in ${parts[@]+"${parts[@]}"}; do
+        case "$p" in
+            ''|.) ;;
+            *) out+=("$p") ;;
+        esac
+    done
+    local IFS=/
+    REPLY="${out[*]-}"
+}
+
+norm_dir() {
+    local -a parts out=()
+    local p n
+    norm "$1"
+    IFS=/ read -r -a parts <<<"$REPLY"
+    for p in ${parts[@]+"${parts[@]}"}; do
+        n=${#out[@]}
+        if [ "$p" = .. ] && [ "$n" -gt 0 ] && [ "${out[n-1]}" != .. ]; then
+            unset "out[n-1]"
+        else
+            out+=("$p")
+        fi
+    done
+    local IFS=/
+    REPLY="${out[*]-}"
+}
+
+scan_gate_bindings() {
+    local k=0 sg=-1 cw=-1 verb='' w name value_sg=-1 value_var='' in_scripts=0 prefix='' read_var='' ST_LOWER
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; verb=''; prefix=''; fi
+        w=${ST_W[k]}
+        name=''
+        if [ "${ST_X[k]}" = 1 ] && split_gate_word "$w"; then split_gate_path=1; fi
+        if [ "$sg" = "$value_sg" ]; then
+            name=$value_var
+        elif [[ ( ${ST_A[k]} = 1 || $w =~ ^[a-zA-Z_][a-zA-Z_0-9]*\+= ) &&
+            ( $cw = -1 || $verb = export || $verb = local || $verb = declare || $verb = typeset || $verb = readonly ) ]]; then
+            name=${w%%=*}
+            name=${name%+}
+            w=${w#*=}
+            if [[ -z $w && ( ${ST_SEP[sg]:-} = '(' || ${ST_SEP[sg]:-} = "\$(" || ${ST_SEP[sg]:-} = '`' ) ]]; then
+                value_sg=$((sg + 1)); value_var=$name
+            fi
+        elif [ "$cw" -lt 0 ] && [ -z "${ST_RO[k]}" ]; then
+            case "$prefix:$w" in
+                *:'{'|*:'!'|*:if|*:then|*:elif|*:else|*:do|*:while|*:until|*:time|*:builtin|*:command) prefix=$w ;;
+                time:-p|command:-p) ;;
+                *)
+                    cw=$k; verb=${w##*/}
+                    if [[ $verb = 'done' &&${ST_SEP[sg]:-} = '<(' && ${ST_S[k+1]:-} != "$sg" ]]; then
+                        value_sg=$((sg + 1)); value_var=$read_var
+                    fi ;;
+            esac
+        else
+            case "$verb" in
+                cd|pushd)
+                    if [[ -z ${ST_RO[k]} && $w != -* ]]; then
+                        norm_dir "$w"; st_lower "$REPLY"
+                        case "$ST_LOWER" in
+                            scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover|'$'*/cr|'$'*/handover) gate_cwd=1 ;;
+                            cr|handover) if [[ $in_scripts = 1 && $w != /* ]]; then gate_cwd=1; fi ;;
+                        esac
+                        case "$ST_LOWER" in scripts|*/scripts) in_scripts=1 ;; '') ;; *) in_scripts=0 ;; esac
+                    fi ;;
+                for|select) if (( k > cw + 2 )) && [ "${ST_W[cw+2]}" = in ]; then name=${ST_W[cw+1]}; fi ;;
+                done) if [[ ${ST_RO[k]} = *'<<<' ]]; then name=$read_var; fi ;;
+                read|mapfile|readarray)
+                    if [[ $verb = read && -z ${ST_RO[k]} ]]; then read_var=$w; fi
+                    if [[ ${ST_RO[k]} = *'<<<' ]]; then
+                        name=${ST_W[k-1]}
+                    elif [[ ${ST_SEP[sg]:-} = '<(' && ${ST_S[k+1]:-} != "$sg" ]]; then
+                        value_sg=$((sg + 1)); value_var=$w
+                    fi ;;
+                printf) if (( k > cw + 2 )) && [ "${ST_W[cw+1]}" = -v ]; then name=${ST_W[cw+2]}; fi ;;
+            esac
+        fi
+        if [[ $name =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]; then
+            norm_dir "$w"; st_lower "$REPLY"
+            case "$ST_LOWER" in
+                cr|handover|scripts/cr|*/scripts/cr|scripts/handover|*/scripts/handover|'$'*/cr|'$'*/handover)
+                    gate_dir=1; gate_vars="$gate_vars $name" ;;
+            esac
+        fi
+        k=$((k + 1))
+    done
+}
+
+uses_gate_var() {
+    local name
+    for name in $gate_vars; do
+        case "$1 " in *\$"$name"[!a-zA-Z_0-9]*|*\$\{"$name"[!a-zA-Z_0-9]*) return 0 ;; esac
+    done
+    return 1
+}
+
+gate_dir=0 gate_cwd=0 gate_vars='' split_gate_path=0
+procsub_scan=$cmd procsub_re='<[[:space:]]+<\(' procsub_open='<('
+while [[ $procsub_scan =~ $procsub_re ]]; do
+    procsub_scan=${procsub_scan/"${BASH_REMATCH[0]}"/$procsub_open}
+done
+if [ "$procsub_scan" != "$cmd" ]; then
+    st_tokenize "$procsub_scan" || :
+    scan_gate_bindings
+fi
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
+scan_gate_bindings
+[ "$gate_cwd" = 0 ] || gate_dir=1
+if [ "$PR_TOKENIZED" = 0 ]; then
+    _c_ops_to_nl "$flat"
+    for word in $REPLY; do
+        if split_gate_word "$word"; then split_gate_path=1; break; fi
+    done
+    if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]\$=\;\&\|\<\>\(]\([^\)] ]]; then ST_ZSH=1; fi
+fi
+if [ "$ST_ZSH" = 1 ]; then
+    case "$gate_dir$split_gate_path:$flat" in
+        1?:*|?1:*|*[cC][rR]/*|*[hH]andover/*|*pr-check*)
+            shown=${cmd:0:200}
+            deny "a Zsh glob qualifier or parameter expansion beside a gate path cannot be proven inert. Use a plain glob or a literal reader argument." ;;
+    esac
+fi
 if [ "$ST_ANSIC" = 1 ] && { [ "${BASH_VERSINFO[0]}" -lt 4 ] \
     || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; }; then
     shown="$cmd"
@@ -1404,12 +1557,20 @@ interp_data_only() {
 }
 readers_only && exit 0
 interp_data_only && exit 0
+rtk_proxy=0
 if [ "$PR_TOKFAIL" = 0 ]; then
-    k=0 sg=-1 cw=-1
+    k=0 sg=-1 cw=-1 rtk_flags=0
     [ "$ST_SUBST" = 1 ] && ! st_procsub_only && PR_GIT_UNSAFE=1
     while [ "$k" -lt "$ST_N" ]; do
-        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; fi
+        if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; rtk_flags=0; fi
         if [ -z "${ST_RO[k]}" ]; then
+            case "${ST_W[k]}" in
+                -*) ;;
+                rtk|*/rtk) rtk_flags=1 ;;
+                *)
+                    if [[ $rtk_flags = 1 && ${ST_W[k]} =~ ^(proxy|bypass|run|err|test|summary)$ ]]; then rtk_proxy=1; fi
+                    rtk_flags=0 ;;
+            esac
             if [ "$cw" -lt 0 ]; then
                 [ "${ST_X[k]}${ST_G[k]}" = 00 ] || [ "${ST_W[k]}" = '{' ] || PR_GIT_UNSAFE=1
                 cw=$k
@@ -1418,9 +1579,13 @@ if [ "$PR_TOKFAIL" = 0 ]; then
         fi
         k=$((k + 1))
     done
+else
+    case "$flat" in
+        *rtk*proxy*|*rtk*bypass*|*rtk*run*|*rtk*err*|*rtk*test*|*rtk*summary*) rtk_proxy=1 ;;
+    esac
 fi
-case "$flat" in
-    *[cC][rR]/*|*[hH]andover/*) ;;
+case "$gate_dir$split_gate_path:$flat" in
+    1?:*|?1:*|*[cC][rR]/*|*[hH]andover/*) ;;
     *[][*?]*|*'{'*) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || ! heredoc_data_only || exit 0 ;;
     *) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || exit 0 ;;
 esac
@@ -1748,6 +1913,10 @@ mention_only_wide() {
             k=$((k + 1))
             continue
         fi
+        if [ "$kind" = free ] && [ "${ST_W[cw]}" = echo ] && [[ $w =~ ^[a-zA-Z_][a-zA-Z0-9_]*=\$\?$ ]]; then
+            k=$((k + 1))
+            continue
+        fi
         if [ "${ST_A[k]}" = 1 ]; then
             [ "$cw" -lt 0 ] || [ "$kind" = assign ] || return 1
             [ "${ST_X[k]}${ST_G[k]}" = 00 ] && [[ $w =~ $MW_BIND_RE ]] || return 1
@@ -1783,6 +1952,12 @@ mention_only_wide() {
         cw=$k
         case "$w" in
             rtk | timeout)
+                if [ "$w" = rtk ]; then
+                    while [ "$((k + 1))" -lt "$ST_N" ] && [ "${ST_S[k + 1]}" = "$sg" ] &&
+                        [ -z "${ST_RO[k + 1]}" ] && [[ ${ST_W[k + 1]} =~ ^-v+$ ]]; do
+                        k=$((k + 1))
+                    done
+                fi
                 [ "$((k + 2))" -lt "$ST_N" ] && [ "${ST_S[k + 2]}" = "$sg" ] || return 1
                 [ -z "${ST_RO[k + 1]}${ST_RO[k + 2]}" ] && [ "${ST_Q[k + 1]}${ST_X[k + 1]}${ST_G[k + 1]}" = 000 ] || return 1
                 if [ "$w" = rtk ]; then
@@ -1837,26 +2012,13 @@ if cmdpos_clean || git_read_to_file || mention_only_wide; then
     exit 0
 fi
 
-norm() {
-    local -a parts out=()
-    local p
-    IFS=/ read -r -a parts <<<"$1"
-    for p in ${parts[@]+"${parts[@]}"}; do
-        case "$p" in
-            ''|.) ;;
-            *) out+=("$p") ;;
-        esac
-    done
-    local IFS=/
-    printf '%s' "${out[*]-}"
-}
-
 _c_ops_to_nl "$flat"
 simple=$REPLY
 runs=0
 chdir=0
 wrapped=0
 bare_runs=0
+if [ "$rtk_proxy" = 1 ]; then runs=1; wrapped=1; bare_runs=1; fi
 rgword=0
 rgrun=0
 while IFS= read -r line; do
@@ -1882,7 +2044,7 @@ while IFS= read -r line; do
         bash|sh|zsh|dash|ksh|mksh|busybox|toybox|source|.|eval) runs=1; bare_runs=1 ;;
         cd|pushd|popd) chdir=1 ;;
     esac
-    case "$cw" in /dev/null) ;; */*|pr-check*) runs=1 ;; esac
+    case "$cw" in /dev/null|scripts/cr|scripts/handover) ;; */*|pr-check*) runs=1 ;; esac
     is_target "${cw##*/}" && runs=1
     is_htarget "${cw##*/}" && runs=1
 done <<<"$simple"
@@ -2181,7 +2343,10 @@ for tok in $REPLY; do
     fi
     case "$tok" in /*|'~'*) continue ;; esac
     case "$tok" in
-        *'$'[A-Za-z_'{']*) [ "$mentions" -eq 0 ] || { hit=1; unresolved=$tok; } ;;
+        *'$'[A-Za-z_'{']*)
+            if [[ $mentions = 1 || ( $gate_cwd = 1 && ( $bare_runs = 1 || $tok = */* ) ) ]] || uses_gate_var "$tok"; then
+                hit=1; unresolved=$tok
+            fi ;;
     esac
     case "$tok" in *'{'*|*'}'*) ! names_target "$tok" || { hit=1; unresolved=$tok; } ;; esac
     raw=$tok
@@ -2195,7 +2360,7 @@ for tok in $REPLY; do
         tok=${tok%'{'*}'*'${rest#*'}'}
     done
     case "$tok" in *'{'*'}'*) hit=1; unresolved=$tok ;; esac
-    rel=$(norm "$tok")
+    norm "$tok"; rel=$REPLY
     if is_target "${rel##*/}" && ! glob_is_literal_elsewhere "$raw" "$rel"; then
         hit=1
         case "$rel" in

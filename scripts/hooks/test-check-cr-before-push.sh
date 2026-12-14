@@ -445,9 +445,10 @@ git -C "$MREPO" checkout -q -b feat/on-master
 echo "function f() {}" > "$MREPO/code.sh"
 git -C "$MREPO" -c user.email=t@test.com -c user.name=test add code.sh
 git -C "$MREPO" -c user.email=t@test.com -c user.name=test commit -q -m "code"
-out=$(run_hook_m)
+rc=0
+out=$(HIMMEL_REPO="$(cd "$SCRIPT_DIR/../.." && pwd)" run_hook_m) || rc=$?
 mfeat=$(mmarker_path feat/on-master)
-if [ -f "$mfeat" ]; then
+if [ "$rc" -eq 0 ] && [ -f "$mfeat" ]; then
     lane_m=$(awk -F' [|] ' '{print $3; exit}' "$mfeat" 2>/dev/null || true)
     if [ "$lane_m" = "full" ]; then
         pass "master-default feat+code -> full marker (resolved master as diff base)"
@@ -1169,6 +1170,7 @@ stub_lock_root=$(lock_root)
 mkdir -p "$stub_tree/scripts/hooks" "$stub_tree/scripts/guardrails" "$stub_tree/scripts/lib"
 cp "$HOOK" "$stub_tree/scripts/hooks/check-cr-before-push.sh"
 cp "$SCRIPT_DIR/../guardrails/lib.sh" "$stub_tree/scripts/guardrails/lib.sh"
+cp "$SCRIPT_DIR/../lib/pr-head-reviewed.sh" "$stub_tree/scripts/lib/"
 cp "$LOCK_LIB" "$stub_tree/scripts/lib/shared-branch-lock-real.sh"
 cat > "$stub_tree/scripts/lib/shared-branch-lock.sh" <<STUB
 #!/usr/bin/env bash
@@ -2290,7 +2292,7 @@ EOS
 chmod +x "$FL_HOME/bin/gh"
 mkdir -p "$FL_REPO/scripts/hooks" "$FL_REPO/scripts/guardrails"
 cp "$SCRIPT_DIR/../cr/"{clear-review-marker.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} "$FL_REPO/scripts/cr/"
-cp "$SCRIPT_DIR/../lib/"{chokepoint-seam-guard.sh,shared-branch-lock.sh,timeout-bin.sh,attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh} "$FL_REPO/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/"{pr-head-reviewed.sh,chokepoint-seam-guard.sh,shared-branch-lock.sh,timeout-bin.sh,attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh} "$FL_REPO/scripts/lib/"
 cp "$SCRIPT_DIR/../guardrails/lib.sh" "$FL_REPO/scripts/guardrails/"
 cp "$SCRIPT_DIR/"{check-cr-before-push.sh,check-commit-msg.sh} "$FL_REPO/scripts/hooks/"
 cp "$SCRIPT_DIR/../ci/check-pr-body-local.sh" "$FL_REPO/scripts/ci/"
@@ -2298,6 +2300,71 @@ HOOK="$FL_REPO/scripts/hooks/check-cr-before-push.sh"
 fl_push anchor origin "$FL_ORIGIN" PATH="$FL_HOME/bin:$PATH"
 if [ "$rc" -eq 0 ] && [[ "$out" == *'first push of ledger-certified'* ]] && [[ "$out" == *'RED scripts/test-fast.sh'* ]] && [ ! -e "$FL_MARKER" ] && fl_last_telemetry '.phase=="shadow" and .verdict=="fail"'; then pass 'FL7o gate precedes certified first-push return'; else fail 'FL7o certified first push' "$out"; fi
 if jq -es 'length > 0 and any(.[]; .phase == "unknown") and all(.[]; .v == 1 and (.ts | type == "string" and length > 0) and (.host | type == "string" and length > 0) and .kind == "fast-local-gate" and .source == (if .phase == "unknown" then "check-cr-before-push" else "impacted-suites" end))' "$FL_TELEMETRY" >/dev/null; then pass 'FL7p telemetry envelope'; else fail 'FL7p missing telemetry envelope'; fi
+
+HOOK="$SCRIPT_DIR/check-cr-before-push.sh"
+REPO="$TMP_ROOT/certified"
+BARE_ORIGIN="$TMP_ROOT/cert-origin"
+git init -q --bare -b main "$BARE_ORIGIN"
+git clone -q "$BARE_ORIGIN" "$REPO"
+git -C "$REPO" config user.name fixture
+git -C "$REPO" config user.email fixture
+export HIMMEL_REPO="$REPO"
+mkdir -p "$REPO/scripts/"{cr,lib,ci,testing,handover/chief-kit}
+cp "$SCRIPT_DIR/../cr/pr-check-prepublish.sh" "$REPO/scripts/cr/"
+cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim}.sh "$REPO/scripts/lib/"
+for dep in cr/critic-panel.sh ci/run-shell-tests.sh handover/chief-kit/ready-check.sh lib/ticket-status.sh cr/impacted-suites.sh; do
+    echo 'touch .git/forbidden; exit 1' > "$REPO/scripts/$dep"
+done
+echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
+while IFS= read -r dep; do
+    mkdir -p "$REPO/scripts/${dep%/*}"
+    echo 'exit 0' > "$REPO/scripts/$dep"
+done < <(awk '/^(tree|base) / {print $2;for(i=4;i<=NF;i++)print $i}' "$REPO/scripts/cr/pr-check-prepublish.sh")
+git -C "$REPO" add .
+git -C "$REPO" commit -qm base
+git -C "$REPO" push -q origin main
+base=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" checkout -qb topic
+echo work > "$REPO/work.sh"
+git -C "$REPO" add .
+git -C "$REPO" commit -qm work
+tip=$(git -C "$REPO" rev-parse HEAD)
+mkdir -p "$REPO/.git/cr-prepublish"
+certificate=$REPO/.git/cr-prepublish/topic
+active_push() {
+    local rc=0 out start=$SECONDS
+    out=$(run_hook_refs "refs/heads/topic $tip refs/heads/topic $2") || rc=$?
+    if [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] && [ ! -e "$REPO/.git/cr-pending/topic" ] &&
+        [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push $3"; else fail "active push $3 rc=$rc" "$out"; fi
+}
+stamp() {
+    printf '%s\n' 'v 1' 'branch topic' "head $tip" "base $base" "inputs $tip${tip:0:24} $tip${tip:0:24} -" \
+        'step range-gates 0' 'step documented-commands skip' 'step suites 0 0' 'step coderabbit skip' 'step evidence skip' 'step body 0' 'step review 0' > "$certificate"
+    printf '{"kind":"impacted","branch":"topic","head":"%s","status":"ok"}\n' "$tip" > "$REPO/.git/cr-critic-scores.jsonl"
+}
+stamp
+active_push 0 "$Z40" "certified topic"
+active_push 0 "$tip" "certified topic"
+old=$tip
+echo more >> "$REPO/work.sh"
+git -C "$REPO" commit -qam more
+tip=$(git -C "$REPO" rev-parse HEAD)
+active_push 2 "$old" stale-head
+stamp
+sed "s/^base .*/base $old/" "$certificate" > "$TMP_ROOT/stale"
+cp "$TMP_ROOT/stale" "$certificate"
+active_push 2 "$old" stale-base
+stamp
+: > "$REPO/.git/cr-critic-scores.jsonl"
+active_push 2 "$old" impacted
+rm "$certificate"
+active_push 2 "$old" missing-certificate
+SKIP_CR=1 active_push 0 "$old" WARNING
+git -C "$REPO" checkout -q main
+active_push 2 "$old" prepublish
+git -C "$REPO" checkout -q topic
+echo broken > "$REPO/.git/refs/remotes/origin/main"
+active_push 2 "$old" ""
 
 echo
 echo "===================================="

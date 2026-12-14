@@ -27,8 +27,8 @@
       "CPUWeight": 30
     },
     "worker": {
-      "MemoryHigh": 6442450944,
-      "MemoryMax": 8589934592,
+      "MemoryHigh": 12884901888,
+      "MemoryMax": 17179869184,
       "MemorySwapMax": 2147483648,
       "CPUWeight": 30,
       "oom_score_adj": 700
@@ -193,9 +193,9 @@
         },
         "OP-7": {
           "cronie.service": {
-            "MemoryHigh": "4G",
-            "MemoryMax": "6G",
-            "MemorySwapMax": "2G"
+            "MemoryHigh": "12G",
+            "MemoryMax": "16G",
+            "MemorySwapMax": "4G"
           }
         },
         "OP-6": {

@@ -190,6 +190,11 @@ subst() {
     printf '%s' "${t//⏎/$'\n'}"
 }
 
+if [ "$MANIFEST" = "$SRC/scripts/testing/documented-commands.tsv" ]; then
+    for id in PP1 PP2 PP3; do
+        grep -q "^$id"$'\t' "$MANIFEST" || fail "missing prepublish command $id"
+    done
+fi
 ROWS=0
 RAN=0
 declare -a ROW_IDS=()
