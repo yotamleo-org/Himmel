@@ -57,7 +57,7 @@ ledger() {
     bash scripts/cr/ledger-append.sh comments --branch topic --head "$head" --status ok --count 0
     bash scripts/cr/ledger-append.sh blast --branch topic --head "$head" --status ran
 }
-fail() { echo "EVIDENCE-CLAIM fails: $1"; tail -20 "$w/check"; exit 1; }
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cert=.git/cr-prepublish/topic
 certify() { bash scripts/cr/pr-check-prepublish.sh check --title-file "$w/title" --body-file "$w/body" > "$w/check" 2>&1; }
 ledger

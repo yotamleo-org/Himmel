@@ -118,6 +118,7 @@ for suite in extra mapped; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; d
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
+echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
 case "$*" in
     *--impacted*) names=mapped ;;
     *) names="extra mapped" ;;
@@ -191,6 +192,7 @@ check 0
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
 grep -q '^wait=1800$' "$LOG" || fail "the runner does not queue for the suite lock"
+grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
 : > "$LOG"
 echo change > unrelated
 commit unrelated

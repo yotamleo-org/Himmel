@@ -150,7 +150,7 @@ shell_batch() {
         case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
     done < "$tmp/passed"
     SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-1800}" \
-        bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
+        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
     if [ "$rc" != 0 ]; then
         cat "$tmp/results"
         if grep -q '^ERROR: no suites ran under scan root .*(all discovered suites were skipped)' "$tmp/results"; then rc=0; fi
@@ -179,6 +179,7 @@ shell_batch() {
 }
 
 local_suite() (
+    unset GIT_NO_REPLACE_OBJECTS
     case "$1" in
         marketplace/plugins/claude-hud/tests/*)
             cd marketplace/plugins/claude-hud && npm run build && node --test "${1#marketplace/plugins/claude-hud/}" ;;
@@ -227,7 +228,7 @@ suites() {
         case "$suite" in *.sh) continue ;; esac
         grep -Fxq -- "$suite" "$tmp/passed" && continue
         rc=0
-        bash "$impact" --run "$suite" || rc=$?
+        env -u GIT_NO_REPLACE_OBJECTS bash "$impact" --run "$suite" || rc=$?
         if [ "$rc" = 2 ] && ! bash "$impact" --runner "$suite" >/dev/null 2>&1; then
             rc=0
             local_suite "$suite" </dev/null || rc=$?
