@@ -135,7 +135,9 @@ case "$*" in *--impacted*) if [ -n "${SKIPPED:-}" ]; then echo 'ERROR: no suites
 RUN
 cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
+    --run) exit 2 ;;
     --plan)
+        if [ -n "${UNIT:-}" ]; then echo 'LOCAL scripts/unit/local.test.mjs (CI has no runner for it)'; fi
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
         if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
         if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
@@ -155,7 +157,8 @@ case "$1" in
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
     *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
         if [ -n "${REMOTE:-}" ]; then echo scripts/sample/test-remote.sh; fi
-        if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi ;;
+        if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi
+        if [ -n "${UNIT:-}" ]; then echo scripts/unit/local.test.mjs; fi ;;
 esac
 LIST
 echo 'echo "evidence: ${DECIDE:-not required (test)}"' > "$HIMMEL_REPO/scripts/evidence/required.sh"
@@ -168,6 +171,12 @@ cp "$root"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$HIMMEL_RE
 mirror=$HOME/.himmel/state/jira-mirror/$JIRA_PROJECT_KEY/$JIRA_PROJECT_KEY-1.md
 mkdir -p "$(dirname "$mirror")"
 printf '## Proof\nRun the test.\n' > "$mirror"
+mkdir -p scripts/unit
+cat > scripts/unit/local.test.mjs <<'UNIT'
+import { appendFileSync } from 'node:fs';
+import { test } from 'node:test';
+test('local', () => { appendFileSync(process.env.LOG, 'ran unit\n'); if (process.env.UNIT_RED) throw new Error('red'); });
+UNIT
 commit fixture
 git push -q origin main
 git checkout -q -B topic
@@ -253,6 +262,12 @@ FAST=skip check 0
 verdict fast CI
 FAST=pass FAST_RC=2 check 1
 if grep -q 'test-fast' "$LOG.verdicts"; then fail "a failed fast-local run gave a verdict"; fi
+UNIT=1 UNIT_RED=1 check 1
+has 'FAIL suites:'
+: > "$LOG"
+UNIT=1 check 0
+grep -q '^ran unit' "$LOG" || fail "the local-only suite did not run"
+grep -Fxq 'SUITE scripts/unit/local.test.mjs = PASS' "$LOG.verdicts" || fail "no local-only verdict"
 
 run 3 active
 has inactive

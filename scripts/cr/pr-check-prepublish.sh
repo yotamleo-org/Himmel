@@ -178,6 +178,21 @@ shell_batch() {
     return "$rc"
 }
 
+local_suite() (
+    case "$1" in
+        marketplace/plugins/claude-hud/tests/*)
+            cd marketplace/plugins/claude-hud && npm run build && node --test "tests/${1##*/}" ;;
+        marketplace/plugins/pstack/skills/statechart/scripts/test/*)
+            cd marketplace/plugins/pstack/skills/statechart/scripts &&
+                node --disable-warning=ExperimentalWarning --test "test/${1##*/}" ;;
+        *)
+            if grep -q "[\"']bun:test[\"']" "$1"; then bun test "./$1"
+            elif grep -q "[\"']node:test[\"']" "$1"; then node --test "$1"
+            else exit 2
+            fi ;;
+    esac
+)
+
 suites() {
     local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv dir suite rc bad=0
     [ ! -L "$log" ] || return 1
@@ -213,6 +228,10 @@ suites() {
         grep -Fxq -- "$suite" "$tmp/passed" && continue
         rc=0
         bash "$impact" --run "$suite" || rc=$?
+        if [ "$rc" = 2 ]; then
+            rc=0
+            local_suite "$suite" </dev/null || rc=$?
+        fi
         printf '%s %s %s\n' "$tip" "$suite" "$rc" >> "$log" || return 1
         if [ "$rc" = 0 ]; then echo "$suite" >> "$tmp/passed"; else echo "$suite" >> "$tmp/failed"; bad=1; fi
     done < "$tmp/here"
