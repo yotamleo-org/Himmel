@@ -10,6 +10,7 @@ set -uo pipefail
 unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC WORKER_SESSION_DOC
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+export HIMMEL_REPO="$HERE/../.."
 SUT="$HERE/worker-pr-open.sh"
 
 PASS=0
@@ -566,6 +567,12 @@ not_contains "no PR is created while the marker is held" "$(cat "$ARGV_LOG")" "p
 rm -f "$MARKER"
 REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_m2=$?
 assert_eq "cleared marker plus record opens (rc=0)" "0" "$rc_m2"
+
+mkdir -p "$TMP_ROOT/active/scripts/cr"
+# shellcheck disable=SC2016
+printf '%s\n' '[ "$1" = active ]' > "$TMP_ROOT/active/scripts/cr/pr-check-prepublish.sh"
+HIMMEL_REPO="$TMP_ROOT/active" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_active=$?
+assert_eq "active repo requires a certificate" 1 "$rc_active"
 
 echo "TEST: the gate is for opening; an existing PR's body update is not gated"
 : > "$ARGV_LOG"

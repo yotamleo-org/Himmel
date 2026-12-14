@@ -64,6 +64,7 @@ marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
+scripts/cr/pr-check-prepublish.sh	static:needs-live-state	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
@@ -224,6 +225,11 @@ scripts/handover/arm-resume.sh	text	scripts/hooks/guard-chief-dispatch.sh:307
 scripts/handover/arm-resume.sh	text	scripts/hooks/auto-arm-on-cap.sh:953
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
+scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
+scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create.sh:285
+scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:153
+scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:288
+scripts/handover/chief-kit/ready-check.sh	text	scripts/cr/pr-check-prepublish.sh:301
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
@@ -1011,7 +1017,7 @@ e1_row() {
     evs=$(
         while IFS=$'\t' read -r sp _; do
             [ -n "$sp" ] || continue
-            case "$sp" in \#*) continue ;; esac
+            case "$sp" in (\#*) continue ;; esac
             grep -h -o -E '\b(PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|SubagentStart|SubagentStop|PreCompact|Notification|PermissionRequest|PermissionDenied|UserPromptSubmit|UserPromptExpansion)\b' "$ROOT/$sp" 2>/dev/null
         done < "$T/sites.tsv" | sort -u
     )

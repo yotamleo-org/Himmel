@@ -326,6 +326,7 @@ scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
+scripts/cr/test-pr-check-prepublish.sh	5
 scripts/cr/test-pr-check-rounds-b.sh	853
 scripts/cr/test-pr-check-rounds-c.sh	525
 scripts/cr/test-pr-check-rounds.sh	403
@@ -965,6 +966,7 @@ scripts/lib/test-observability-registry.sh	0
 scripts/lib/test-orphan-branches.sh	6
 scripts/lib/test-outside-contributors.sh	3
 scripts/lib/test-override-env.sh	1
+scripts/lib/test-pr-head-reviewed.sh	1
 scripts/lib/test-prim.sh	7
 scripts/lib/test-proc-tree.sh	3
 scripts/lib/test-project-mode.sh	6
