@@ -185,6 +185,16 @@ if [ ! -e "$tmp/.git/cr-pending/feat/x" ]; then pass; else fail "4: the marker m
 rm -rf "$tmp"
 
 merge_case
+prior=$(git -C "$tmp" rev-parse --verify "$sha^")
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1","severity":"imp","file":"c.txt","line":1,"verdict":"agreed","fingerprint":"fp-r1"}' "$prior")"
+mkdir -p "$tmp/.git/cr-class-sweeps/feat"
+printf 'SWEEP [r1@%s] class=typo :: sites=c.txt:1, f.txt:1\n' "$prior" > "$tmp/.git/cr-class-sweeps/feat/x"
+stub_gh_pr "$tmp" "$B"
+printf '#!/usr/bin/env bash\ngrep -qF "Promoted from agreed" .git/cr-critic-scores.jsonl\n' > "$tmp/scripts/check-ci.sh"
+run_clear "$tmp" 0 "4p at a merge-forward tip the promotion is written before check-ci -> exit 0"
+rm -rf "$tmp"
+
+merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
 stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
@@ -288,6 +298,15 @@ tests_only_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
 run_clear "$tmp" 0 "7g a tests-only tip with no row of its own takes the tests-only carry -> exit 0"
 if tests_carried; then pass; else fail "7g: the tests-only carry must audit TRIVIAL-DESCENDANT (got: $LAST_CLEAR_OUT)"; fi
+rm -rf "$tmp"
+
+tests_only_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+stub_gh_pr "$tmp" "$B"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
+before=$(git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl")
+run_clear "$tmp" 16 "7i a red check-ci on a tests-only tip -> exit 16"
+if [ -n "$before" ] && [ "$(git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl")" = "$before" ]; then pass; else fail "7i: only a merge-forward carry may write before check-ci"; fi
 rm -rf "$tmp"
 
 for _kind in delegation preflight blast comments; do
