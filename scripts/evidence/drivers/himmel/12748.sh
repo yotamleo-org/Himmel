@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: with an earlier-round finding due for promotion, a red CI refuses with exit 16 and leaves the review ledger byte for byte unchanged
-# not-shown: the carried-review row, the lock and race refusals, the real check-ci, a live pull request or a real pushed remote
+# not-shown: a merge-forward tip (its rows are still written before check-ci), the lock and race refusals, a real check-ci, pull request or remote
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -77,6 +77,7 @@ rc=$?
 echo "exit: $rc"
 [ "$rc" -eq 0 ] || fail "the green run exited $rc: $out"
 grep -qF 'Promoted from agreed' "$ledger" || fail "the green run wrote no promotion" # read-sink-ok: the ledger this driver wrote in its own scratch directory
+[ ! -e "$r/.git/cr-pending/feat/x" ] || fail "the green run left the marker"
 echo "promotion written, marker cleared"
 echo "EVIDENCE-CLAIM holds"
 exit 0

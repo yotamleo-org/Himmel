@@ -4663,7 +4663,7 @@ _h=$(ledger_hash)
 stub_gh "$tmp" 7 "$sha"; stub_check_ci "$tmp" 1
 run_clear "$tmp" 16 "ro-ci red check-ci with a promotable row -> exit 16"
 same_ledger "ro-ci"
-stub_gh "$tmp" 7 "${sha%?????}00000"; stub_check_ci "$tmp" 0
+stub_gh "$tmp" 7 "0000000000000000000000000000000000000000"; stub_check_ci "$tmp" 0
 run_clear "$tmp" 16 "ro-head PR head mismatch with a promotable row -> exit 16"
 same_ledger "ro-head"
 stub_gh "$tmp" 7 "$sha"
