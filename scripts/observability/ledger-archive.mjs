@@ -1,16 +1,22 @@
 // Crash-safe, lossless JSONL generations. Domain retention and fence adoption
 // are deliberately separate: a registry row is not a deployment readiness proof.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, constants, existsSync, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync,
-  mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync,
-  realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync,
+  mkdirSync, openSync, readFileSync, readSync, readdirSync,
+  realpathSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectionLock, findBin } from '../where-are-we/lib/runtime.mjs';
+
+import { DatabaseSync } from 'node:sqlite';
+import { Worker, workerData } from 'node:worker_threads';
+import { pipeline } from 'node:stream/promises';
+import * as usage from './retention/usage-records.mjs';
+import * as evals from './retention/eval-runs.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const ROTATIONS = new Set([
@@ -84,7 +90,11 @@ export function registeredLedger(options) {
       assert(source.rotation_policy === row.rotation, 'unknown or conflicting rotation_policy');
     }
   }
+  if (options.alternateRegistry) {
+    assert(!inside(join(userInfo().homedir, '.himmel'), configured), 'alternate registry cannot target live paths');
+  }
   const canonical = canonicalFile(configured);
+  if (options.alternateRegistry) assert(!inside(join(userInfo().homedir, '.himmel'), canonical), 'alternate registry cannot target live paths');
   refuseAuthority(id, canonical);
   if (path !== undefined) {
     refuseAuthority(id, path);
@@ -93,33 +103,81 @@ export function registeredLedger(options) {
   return { row, path: canonical };
 }
 
-function mkdirLock(path) {
-  try { mkdirSync(path, { mode: 0o700 }); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw new Error('ledger lock busy');
-    throw error;
-  }
-  return { release: () => rmdirSync(path) };
+const policies = new Map([['usage-records', usage], ['eval-runs', evals]]);
+const defaultRegistry = JSON.parse(readFileSync(new URL('./ledgers.json', import.meta.url), 'utf8'));
+const MAX = 64 * 1024 ** 2;
+const manifestPath = path => path + '.manifest.json';
+const journalPath = path => path + '.journal.json';
+const archivePath = (path, gen) => path + '.' + gen + '.jsonl.zst';
+const stagedHot = (path, gen) => path + '.' + gen + '.hot.tmp';
+const nextPath = (path, gen) => path + '.manifest.' + gen + '.next.json';
+const noop = () => {};
+const inside = (root, path) => path.startsWith(root + '/');
+
+function scratchOnly(path, env) {
+  const root = env.HIMMEL_TMP_ROOT || env.TMPDIR;
+  assert(root && isAbsolute(root) && resolve(root) === realpathSync(root) && inside(root, path) &&
+    env.HOME && isAbsolute(env.HOME) && inside(root, resolve(env.HOME)) && realpathSync(env.HOME) === resolve(env.HOME) &&
+    !inside(join(userInfo().homedir, '.himmel'), path), 'fixture requires canonical scratch HOME and ledger');
 }
 
-function acquireFence(path, usageStore) {
-  const store = usageStore ? mkdirLock(join(dirname(path), '.lock')) : null;
+function publicationPolicy(options, row, path) {
+  assert(row.rotation_active === true, 'rotation_active required');
+  assert(!Object.hasOwn(options, 'keep'), 'keep removed; use a registered policy');
+  const original = defaultRegistry.ledgers.find(r => r.id === row.id);
+  const fixture = !equal(original, row);
+  if (fixture) scratchOnly(path, options.env ?? process.env);
+  const policy = policies.get(row.id);
+  if (policy) assert(row.rotation === policy.rotation, 'policy rotation mismatch');
+  if (options.policyOverride !== undefined) {
+    assert(fixture && typeof options.policyOverride === 'function', 'scratch policyOverride required');
+    return null;
+  }
+  assert(policy, 'no retention policy for ' + row.id);
+  return policy;
+}
+
+function checkCommit(path, id) {
+  if (id !== 'usage-records') return;
+  for (const leaf of ['.commit', '.commit.new']) {
+    assert(!lstatSync(join(dirname(path), leaf), { throwIfNoEntry: false }), 'usage commit journal pending; operation refused');
+  }
+}
+
+function startTime(pid) {
+  const ps = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
+  assert(ps.status === 0 && ps.stdout.trim(), 'cannot verify lock owner start time');
+  return ps.stdout.trim();
+}
+
+function acquireFence(path, usageStore, phase = noop, deadline) {
+  const dir = join(dirname(path), '.lock'), owner = join(dir, 'owner.json');
+  if (usageStore) {
+    checkCommit(path, 'usage-records');
+    try { mkdirSync(dir, { mode: 0o700 }); }
+    catch (e) { if (e.code === 'EEXIST') throw new Error('ledger lock busy'); throw e; }
+  }
+  const releaseStore = () => {
+    if (usageStore) { rmSync(owner, { force: true }); rmdirSync(dir); }
+  };
+  let lock;
   try {
     if (usageStore) {
-      for (const name of ['.commit', '.commit.new']) {
-        assert(!existsSync(join(dirname(path), name)), 'usage commit journal pending; operation refused');
-      }
+      writeFileSync(owner, json({ pid: process.pid, start_time: startTime(process.pid), op: 'ledger-archive',
+        started_at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
+      phase('lock-usage');
+      checkCommit(path, 'usage-records');
     }
-    const lock = findBin(['flock', 'perl', 'python3'])
-      ? collectionLock(path, undefined, { busy: 'ledger lock busy' })
-      : mkdirLock(path + '.collect.lock.d');
-    return { release() { try { lock.release(); } finally { store?.release(); } } };
-  } catch (error) {
-    store?.release();
-    throw error;
-  }
+    lock = collectionLock(path, deadline, { busy: 'ledger lock busy' });
+    phase('lock-collect');
+    return { release() { try { lock.release(); } finally { releaseStore(); } } };
+  } catch (e) { lock?.release(); releaseStore(); throw e; }
 }
 
+function locked(path, options, fn, deadline) {
+  const fence = acquireFence(path, options.id === 'usage-records', options.onPhase, deadline);
+  try { return fn(); } finally { fence.release(); }
+}
 function assertCompleteTail(path) {
   const fd = openSync(path, 'r');
   try {
@@ -159,98 +217,6 @@ export function ledgerLock(path, options = {}) {
   }
 }
 
-function locked(path, id, fn) {
-  const lock = acquireFence(path, id === 'usage-records');
-  try { return fn(); } finally { lock.release(); }
-}
-
-function fsyncPath(path) {
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try { fsyncSync(fd); } finally { closeSync(fd); }
-}
-
-function durableWrite(path, bytes, mode = 0o600) {
-  const fd = openSync(path, 'wx', 0o600);
-  try {
-    writeFileSync(fd, bytes);
-    fchmodSync(fd, mode);
-    fsyncSync(fd);
-  } finally { closeSync(fd); }
-}
-
-function writeMetadata(path, body) {
-  const stage = path + '.tmp-' + randomUUID();
-  durableWrite(stage, json({ ...body, integrity: digest(json(body)) }) + '\n');
-  renameSync(stage, path);
-  fsyncPath(dirname(path));
-}
-
-function readMetadata(path) {
-  const { integrity, ...body } = JSON.parse(readFileSync(path, 'utf8'));
-  assert(integrity === digest(json(body)), 'manifest/journal integrity or mapping mismatch: ' + path);
-  return body;
-}
-
-function hashFile(path, limit = statSync(path).size) {
-  const hash = createHash('sha256');
-  const fd = openSync(path, 'r');
-  try {
-    const chunk = Buffer.allocUnsafe(1024 * 1024);
-    let offset = 0;
-    while (offset < limit) {
-      const n = readSync(fd, chunk, 0, Math.min(chunk.length, limit - offset), offset);
-      assert(n > 0, 'ledger prefix truncated');
-      hash.update(chunk.subarray(0, n));
-      offset += n;
-    }
-    return hash.digest('hex');
-  } finally { closeSync(fd); }
-}
-
-function descriptor(path) {
-  const { dev, ino, size } = statSync(path);
-  return { dev, ino, bytes: size, sha256: hashFile(path, size) };
-}
-
-function matchesDescriptor(path, desc, prefix = false) {
-  const st = statSync(path);
-  return st.dev === desc.dev && st.ino === desc.ino &&
-    (prefix ? st.size >= desc.bytes : st.size === desc.bytes) &&
-    hashFile(path, desc.bytes) === desc.sha256;
-}
-
-function* lines(path) {
-  const fd = openSync(path, 'r');
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let parts = [], offset = 0, lineNo = 0;
-  const buf = Buffer.allocUnsafe(1024 * 1024);
-  try {
-    let n;
-    while ((n = readSync(fd, buf, 0, buf.length, null)) > 0) {
-      const chunk = buf.subarray(0, n);
-      let start = 0, end;
-      while ((end = chunk.indexOf(10, start)) !== -1) {
-        const raw = Buffer.concat([...parts, chunk.subarray(start, end + 1)]);
-        parts = [];
-        lineNo++;
-        let record;
-        try { record = JSON.parse(decoder.decode(raw)); }
-        catch { throw new Error(`malformed JSONL at ${path}:${lineNo}`); }
-        assert(record && typeof record === 'object' && !Array.isArray(record), 'malformed JSONL record at ' + path + ':' + lineNo);
-        yield { raw, record, offset, lineNo };
-        offset += raw.length;
-        start = end + 1;
-      }
-      if (start < n) parts.push(Buffer.from(chunk.subarray(start)));
-    }
-    assert(parts.length === 0, 'torn JSONL line at ' + path);
-  } finally { closeSync(fd); }
-}
-
-function occurrence(generation, ordinal, line) {
-  return { generationId: generation, ordinal, offset: line.offset, lineNo: line.lineNo, sha256: digest(line.raw) };
-}
-
 function generationId(number) {
   return 'g' + String(number).padStart(8, '0') + '-' + randomUUID();
 }
@@ -259,296 +225,911 @@ function validGeneration(value, number) {
   return typeof value === 'string' && new RegExp('^g' + String(number).padStart(8, '0') + '-[0-9a-f-]{36}$').test(value);
 }
 
-const manifestPath = path => path + '.manifest.json';
-const journalPath = path => path + '.journal.json';
-const archivePath = (path, generation) => path + '.' + generation + '.jsonl.zst';
-const stagedHot = (path, generation) => path + '.' + generation + '.hot.tmp';
-
-function cleanupStaging(path, except) {
-  const prefix = basename(path);
-  const dir = dirname(path);
-  let removed = false;
-  for (const name of readdirSync(dir)) {
-    if (!name.startsWith(prefix + '.')) continue;
-    const suffix = name.slice(prefix.length);
-    if (!/^\.g\d{8}-[0-9a-f-]{36}\.(hot|jsonl\.zst)\.tmp$/.test(suffix) &&
-        !/^\.(manifest|journal)\.json\.tmp-[0-9a-f-]{36}$/.test(suffix)) continue;
-    const candidate = join(dir, name);
-    if (candidate === except || !lstatSync(candidate).isFile()) continue;
-    unlinkSync(candidate);
-    removed = true;
-  }
-  if (removed) fsyncPath(dir);
+function remaining(deadline) {
+  if (!deadline) return undefined;
+  const ms = deadline - Date.now();
+  if (ms <= 0) throw Object.assign(new Error('phase B deadline expired'), { code: 'DEADLINE' });
+  return ms;
 }
 
-
-function loadManifest(path) {
-  if (existsSync(manifestPath(path))) return readMetadata(manifestPath(path));
-  assert(!readdirSync(dirname(path)).some(name =>
-    name.startsWith(basename(path) + '.') && name.endsWith('.jsonl.zst')),
-  'archive history exists without manifest');
-  const hot = descriptor(path);
-  const uuid = randomUUID(), generation_id = generationId(0);
-  const mapping = [];
-  for (const line of lines(path)) mapping.push(occurrence(generation_id, mapping.length, line));
-  assert(matchesDescriptor(path, hot), 'ledger changed during adoption');
-  const manifest = { v: 1, ledger_uuid: uuid, generation: 0, generation_id,
-    hot: { ...hot, mapping }, archives: [] };
-  writeMetadata(manifestPath(path), manifest);
-  return manifest;
+function step(phase, name, fn, deadline) {
+  phase('before-' + name);
+  remaining(deadline);
+  fn();
+  phase('after-' + name);
 }
 
-function zstd(args, input, output) {
-  const fd = openSync(output, 'wx', 0o600);
+function syncDir(path, phase = noop, label = 'metadata', deadline) {
+  const fd = openSync(dirname(path), 'r');
+  try { step(phase, 'fsync-dir-' + label, () => fsyncSync(fd), deadline); } finally { closeSync(fd); }
+}
+
+const encode = body => json({ ...body, integrity: digest(json(body)) }) + '\n';
+
+function stageMetadata(path, body, phase, label, deadline) {
+  const fd = openSync(path, 'wx', 0o600);
   try {
-    execFileSync('zstd', [...args, '--', input], { stdio: ['ignore', fd, 'pipe'] });
-    fsyncSync(fd);
+    writeFileSync(fd, encode(body));
+    step(phase, 'fsync-' + label, () => fsyncSync(fd), deadline);
   } finally { closeSync(fd); }
 }
 
-function testArchive(path) {
-  execFileSync('zstd', ['-t', '--', path], { stdio: ['ignore', 'ignore', 'pipe'] });
-}
-
-function decodeArchive(archive, path, fn, source = archive.archive_path) {
-  assert(archive.archive_path === archivePath(path, archive.generation_id), 'wrong archive generation or path');
-  assert(lstatSync(source).isFile(), 'archive is not a regular file');
-  assert(hashFile(source) === archive.archive_sha256, 'archive SHA-256 mismatch');
-  testArchive(source);
-  const dir = mkdtempSync(join(tmpdir(), 'ledger-decode-'));
+function writeMetadata(path, body, phase = noop, label = 'metadata', deadline) {
+  const stage = path + '.tmp-' + randomUUID();
   try {
-    const raw = join(dir, 'decoded.jsonl');
-    zstd(['-dc'], source, raw);
-    assert(hashFile(raw) === archive.raw_sha256, 'archive decompressed hash mismatch');
-    return fn(raw);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    stageMetadata(stage, body, phase, label, deadline);
+    step(phase, 'rename-' + label, () => renameSync(stage, path), deadline);
+    syncDir(path, phase, label);
+  } finally { rmSync(stage, { force: true }); }
 }
 
-function validateMappedLine(actual, expected, line) {
-  assert(expected && equal(actual, expected) && actual.sha256 === digest(line.raw),
-    'missing or conflicting occurrence mapping');
+function readMetadata(path) {
+  const { integrity, ...body } = JSON.parse(readFileSync(path, 'utf8'));
+  assert(integrity === digest(json(body)), 'manifest/journal integrity or mapping mismatch: ' + path);
+  return body;
 }
 
-function scanArchive(path, archive, prior, ordinal, source = archive.archive_path) {
-  assert(Array.isArray(archive.mapping) && Array.isArray(archive.kept_ordinals) &&
-    archive.archived_count === archive.mapping.length && archive.kept_count === archive.kept_ordinals.length,
-  'archive count or mapping mismatch');
-  return decodeArchive(archive, path, raw => {
-    let i = 0;
-    const retained = [], kept = new Set(archive.kept_ordinals);
-    assert(kept.size === archive.kept_count, 'duplicate kept occurrence');
-    for (const line of lines(raw)) {
-      const item = archive.mapping[i];
-      const expected = i < prior.length ? prior[i] : occurrence(archive.origin_generation, ordinal++, line);
-      validateMappedLine(item, expected, line);
-      if (kept.delete(item.ordinal)) retained.push(item);
-      i++;
+function* chunks(fd, end, start = 0, deadline) {
+  while (start < end) {
+    remaining(deadline);
+    const buf = Buffer.allocUnsafe(Math.min(1024 ** 2, end - start));
+    const n = readSync(fd, buf, 0, buf.length, start);
+    assert(n > 0, 'ledger prefix truncated');
+    yield buf.subarray(0, n);
+    start += n;
+  }
+}
+
+function hashFd(fd, size = fstatSync(fd).size, deadline) {
+  const hash = createHash('sha256');
+  for (const chunk of chunks(fd, size, 0, deadline)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+function opened(path, fn) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try { return fn(fd); } finally { closeSync(fd); }
+}
+
+const hashFile = (path, deadline) => opened(path, fd => hashFd(fd, undefined, deadline));
+function* lines(source, path, offset = 0, lineNo = 0) {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let parts = [], size = 0;
+  for (const chunk of source) {
+    let start = 0;
+    while (start < chunk.length) {
+      const end = chunk.indexOf(10, start);
+      const part = chunk.subarray(start, end < 0 ? chunk.length : end + 1);
+      size += part.length;
+      assert(size <= MAX, 'oversized-record');
+      if (end < 0) { parts.push(part); break; }
+      const raw = parts.length ? Buffer.concat([...parts, part], size) : part;
+      parts = []; size = 0; lineNo++;
+      let record;
+      try { record = JSON.parse(decoder.decode(raw)); }
+      catch { throw new Error('malformed JSONL at ' + path + ':' + lineNo); }
+      assert(record && typeof record === 'object' && !Array.isArray(record), 'malformed JSONL record at ' + path + ':' + lineNo);
+      yield { raw, record, offset, lineNo };
+      offset += raw.length;
+      start = end + 1;
     }
-    assert(i === archive.archived_count && i >= prior.length && kept.size === 0, 'archive mapping count mismatch');
-    return { retained, ordinal };
-  }, source);
+  }
+  assert(!size, 'torn JSONL line at ' + path);
 }
 
-function history(path, manifest) {
-  assert(manifest.v === 1 && typeof manifest.ledger_uuid === 'string' &&
-    Number.isSafeInteger(manifest.generation) && manifest.generation >= 0 &&
-    Array.isArray(manifest.archives) && manifest.archives.length === manifest.generation &&
-    validGeneration(manifest.generation_id, manifest.generation), 'invalid manifest generation');
-  let retained = [], ordinal = 0;
-  let previous;
-  for (const [index, archive] of manifest.archives.entries()) {
-    assert(validGeneration(archive.origin_generation, index) &&
-      validGeneration(archive.generation_id, index + 1) &&
-      (!previous || archive.origin_generation === previous), 'wrong archive generation');
-    ({ retained, ordinal } = scanArchive(path, archive, retained, ordinal));
-    previous = archive.generation_id;
-  }
-  assert(!previous || previous === manifest.generation_id, 'wrong hot generation');
-  assert(Array.isArray(manifest.hot?.mapping), 'missing hot occurrence mapping');
-  if (manifest.generation > 0) {
-    assert(equal(manifest.hot.mapping.slice(0, retained.length), retained), 'missing hot occurrence mapping or wrong generation');
-  }
-  return { retained, ordinal };
-}
-
-function* scanHot(path, manifest, state, exact = false) {
-  const hot = manifest.hot;
-  assert(matchesDescriptor(path, hot, !exact), 'hot generation or prefix hash mismatch');
-  let i = 0, ordinal = state.ordinal, prefixBytes = 0;
-  for (const line of lines(path)) {
-    const inherited = i < state.retained.length;
-    const item = inherited ? state.retained[i] : occurrence(manifest.generation_id, ordinal++, line);
-    if (i < hot.mapping.length) {
-      validateMappedLine(item, hot.mapping[i], line);
-      prefixBytes += line.raw.length;
+async function pump({ fd, start, end, output, control, data, deadline }) {
+  const signal = value => { Atomics.store(control, 0, value); Atomics.notify(control, 0); };
+  let child;
+  try {
+    for (const arg of output === undefined ? ['-t', '-dc'] : ['-c']) {
+      child = spawn('zstd', [arg], { stdio: ['pipe', output ?? 'pipe', 'ignore'] });
+      const done = new Promise((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', code => code === 0 ? resolve() : reject(new Error('zstd failed')));
+      });
+      const input = chunks(fd, end, start);
+      const feed = pipeline(input, child.stdin);
+      const drain = async () => {
+        if (!child.stdout) return;
+        for await (const chunk of child.stdout) {
+          if (arg === '-t') continue;
+          for (let i = 0; i < chunk.length; i += data.length) {
+            const bytes = chunk.subarray(i, i + data.length);
+            data.set(bytes);
+            signal(bytes.length);
+            if (Atomics.load(control, 1)) throw new Error('cancelled');
+            Atomics.wait(control, 0, bytes.length);
+            if (Atomics.load(control, 1)) throw new Error('cancelled');
+          }
+        }
+      };
+      if (deadline) child.once('spawn', () => {
+        const timer = setTimeout(() => child.kill('SIGKILL'), Math.max(0, deadline - Date.now()));
+        child.once('close', () => clearTimeout(timer));
+      });
+      await Promise.all([done, feed, drain()]);
     }
-    yield { item, ...line, inherited };
-    i++;
+    signal(-1);
+  } catch {
+    child?.kill('SIGKILL');
+    signal(-2);
   }
-  assert(i >= hot.mapping.length && prefixBytes === hot.bytes, 'missing hot mapping or prefix length mismatch');
 }
 
-function validateHot(path, manifest, state, exact = false) {
-  const mapping = [];
-  for (const row of scanHot(path, manifest, state, exact)) mapping.push(row.item);
-  return mapping;
+if (workerData?.ledgerZstd) await pump(workerData);
+
+function* zstd(fd, { start = 0, end = fstatSync(fd).size, output, deadline } = {}) {
+  remaining(deadline);
+  const control = new Int32Array(new SharedArrayBuffer(8));
+  const data = new Uint8Array(new SharedArrayBuffer(128 * 1024));
+  const worker = new Worker(new URL(import.meta.url), {
+    execArgv: [], workerData: { ledgerZstd: true, fd, start, end, output, control, data, deadline },
+  });
+  try {
+    for (;;) {
+      Atomics.wait(control, 0, 0, remaining(deadline));
+      remaining(deadline);
+      const size = Atomics.load(control, 0);
+      if (size === -1) return;
+      assert(size > 0, 'zstd stream failed');
+      yield Buffer.from(data.subarray(0, size));
+      Atomics.store(control, 0, 0);
+      Atomics.notify(control, 0);
+    }
+  } finally {
+    Atomics.store(control, 1, 1);
+    const pending = Atomics.load(control, 0);
+    if (pending > 0) {
+      Atomics.compareExchange(control, 0, pending, 0);
+      Atomics.notify(control, 0);
+    }
+    Atomics.wait(control, 0, 0, 1000);
+    worker.unref();
+  }
 }
 
-function observeHot(path, manifest, state) {
-  const observed = descriptor(path);
-  const mapping = validateHot(path, manifest, state);
-  assert(matchesDescriptor(path, observed), 'hot ledger changed while reading');
-  if (observed.bytes !== manifest.hot.bytes) {
-    const next = { ...manifest, hot: { ...observed, mapping } };
-    writeMetadata(manifestPath(path), next);
-    return next;
-  }
-  return manifest;
+function compress(fd, path, start, end, phase = noop, deadline) {
+  const output = openSync(path, 'wx', 0o600);
+  try {
+    for (const _ of zstd(fd, { start, end, output, deadline })) { }
+    step(phase, 'fsync-archive', () => fsyncSync(output), deadline);
+  } finally { closeSync(output); }
 }
 
-function recover(path) {
-  const journalFile = journalPath(path);
-  if (!existsSync(journalFile)) return loadManifest(path);
-  const journal = readMetadata(journalFile);
-  const current = readMetadata(manifestPath(path));
-  const { next, old, preimage } = journal;
-  assert(equal(current, old) || equal(current, next), 'journal does not match current manifest generation');
-  assert(next.ledger_uuid === old.ledger_uuid && next.generation === old.generation + 1 &&
-    equal(next.archives.slice(0, -1), old.archives) &&
-    next.archives.at(-1).origin_generation === old.generation_id &&
-    next.archives.at(-1).raw_sha256 === preimage.sha256, 'wrong journal generation');
-  const state = history(path, next);
-  if (matchesDescriptor(path, next.hot)) {
-    validateHot(path, next, state, true);
-  } else {
-    assert(equal(current, old) && matchesDescriptor(path, preimage), 'hot ledger matches neither journal generation');
-    const stage = stagedHot(path, next.generation_id);
-    validateHot(stage, next, state, true);
-    renameSync(stage, path);
-    fsyncPath(dirname(path));
+function* decode(fd, sha256, path, rawHash) {
+  assert(hashFd(fd) === sha256, 'archive or sidecar SHA-256 mismatch: ' + path);
+  const hash = createHash('sha256');
+  for (const chunk of zstd(fd)) {
+    hash.update(chunk);
+    yield chunk;
   }
-  if (!equal(current, next)) writeMetadata(manifestPath(path), next);
-  unlinkSync(journalFile);
-  fsyncPath(dirname(path));
-  return next;
+  if (rawHash) assert(hash.digest('hex') === rawHash, 'archive decompressed hash mismatch');
+}
+
+function generationZero(fd, pure) {
+  const { dev, ino } = fstatSync(fd);
+  return { v: 2, ledger_uuid: pure ? null : randomUUID(), generation: 0, generation_id: generationId(0),
+    next_ordinal: 0, hot: { dev, ino, bytes: 0, sha256: digest(''), kept: [], count: 0 }, archives: [] };
+}
+
+function loadManifest(path, fd, pure = false) {
+  if (existsSync(manifestPath(path))) {
+    const m = readMetadata(manifestPath(path));
+    assert(typeof m.ledger_uuid === 'string' && m.ledger_uuid, 'missing ledger identity');
+    return m;
+  }
+  assert(!readdirSync(dirname(path)).some(n => n.startsWith(basename(path) + '.') && n.endsWith('.jsonl.zst')),
+    'archive history exists without manifest');
+  return generationZero(fd, pure);
+}
+
+function checkManifest(path, m) {
+  assert([1, 2].includes(m.v) && Number.isSafeInteger(m.generation) && m.generation >= 0 &&
+    m.archives.length === m.generation && validGeneration(m.generation_id, m.generation), 'invalid manifest generation');
+  let previous, ordinal = 0, inherited = 0;
+  for (const [i, a] of m.archives.entries()) {
+    assert(validGeneration(a.origin_generation, i) && validGeneration(a.generation_id, i + 1) &&
+      (!previous || previous === a.origin_generation) && a.archive_path === archivePath(path, a.generation_id),
+    'wrong archive generation or path');
+    if (m.v === 2) {
+      assert(a.inherited_count === inherited && a.first_new_ordinal === ordinal &&
+        a.new_count === a.archived_count - inherited && a.new_count >= 0, 'archive mapping count mismatch');
+      for (const [name, list] of [['map', a.map], ['keep', a.kept]]) {
+        assert(Array.isArray(list) || list?.path === path + '.' + a.generation_id + '.' + name + '.zst', 'invalid mapping path');
+      }
+    }
+    ordinal += a.archived_count - inherited;
+    inherited = a.kept_count;
+    previous = a.generation_id;
+  }
+  assert(!previous || previous === m.generation_id, 'wrong hot generation');
+  if (m.v === 2) {
+    assert(equal(m.hot.kept, m.archives.at(-1)?.kept ?? []) && m.hot.count >= inherited &&
+      m.next_ordinal === ordinal + m.hot.count - inherited, 'invalid hot mapping');
+  }
+  return { ordinal, inherited };
+}
+
+function capture(path, { pure = false, adopt = false } = {}) {
+  const fds = new Map();
+  function open(file) {
+    if (!fds.has(file)) {
+      const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+      fds.set(file, fd);
+      assert(fstatSync(fd).isFile(), 'archive or sidecar is not a regular file');
+    }
+    return fds.get(file);
+  }
+  function close() { for (const fd of fds.values()) closeSync(fd); fds.clear(); }
+  try {
+    assert(!existsSync(journalPath(path)), 'prepared journal, retry');
+    const fd = open(path);
+    const adopted = existsSync(manifestPath(path));
+    const manifest = loadManifest(path, fd, pure);
+    const state = checkManifest(path, manifest);
+    const { dev, ino, size } = fstatSync(fd);
+    assert(dev === manifest.hot.dev && ino === manifest.hot.ino && size >= manifest.hot.bytes, 'hot generation or prefix hash mismatch');
+    for (const a of manifest.archives) {
+      open(a.archive_path);
+      for (const list of [a.map, a.kept]) if (list?.path) open(list.path);
+    }
+    if (adopt && !existsSync(manifestPath(path))) writeMetadata(manifestPath(path), manifest);
+    const snap = { manifest, adopted, path, fds, hot: { fd, dev, ino, size }, ...state, close,
+      entries: () => logicalEntries(snap),
+      archiveLines: a => archiveLines(snap, a),
+      hotLines: (start = 0) => lines(chunks(fd, size, start), path, start) };
+    return snap;
+  } catch (e) { close(); throw e; }
+}
+
+/** Capture under the ledger fences. Caller holds any outer ingest.lock and must close the snapshot. */
+export function snapshotLedger(options, { pure = false } = {}) {
+  const { path } = registeredLedger(options);
+  checkCommit(path, options.id);
+  if (pure && !existsSync(path + '.collect.lock')) {
+    assert(findBin(['flock', 'perl', 'python3']), 'collector lock unavailable');
+    if (options.id === 'usage-records') assert(!existsSync(join(dirname(path), '.lock')), 'ledger lock busy');
+    const snap = capture(path, { pure });
+    if (!existsSync(path + '.collect.lock') && (options.id !== 'usage-records' || !existsSync(join(dirname(path), '.lock')))) return snap;
+    snap.close();
+  }
+  return locked(path, options, () => capture(path, { pure, adopt: !pure }));
+}
+
+function* archiveLines(snap, a) {
+  const fd = snap.fds.get(a.archive_path);
+  yield* lines(decode(fd, a.archive_sha256, a.archive_path, a.raw_sha256), a.archive_path);
+}
+
+function* runs(snap, list) {
+  if (Array.isArray(list)) yield* list;
+  else for (const line of lines(decode(snap.fds.get(list.path), list.sha256, list.path), list.path)) yield line.record;
+}
+
+function* expand(snap, list) {
+  for (const run of runs(snap, list)) {
+    assert(Number.isSafeInteger(run.count) && run.count > 0, 'invalid mapping run');
+    for (let i = 0; i < run.count; i++) yield { run, i, ordinal: run.first_ordinal + i };
+  }
+}
+
+function* mapped(snap, source, prior, generation, first, inherited) {
+  const retained = expand(snap, prior);
+  let offset = 0, hash, index = 0;
+  try {
+    for (const line of source) {
+      let item;
+      if (index < inherited) {
+        const entry = retained.next().value;
+        assert(entry, 'missing inherited mapping');
+        const { run, i, ordinal } = entry;
+        if (!i) { offset = run.first_origin_offset; hash = createHash('sha256'); }
+        item = { generationId: run.origin_generation, ordinal, offset, lineNo: run.first_line + i };
+        offset += line.raw.length;
+        hash.update(line.raw);
+        if (i + 1 === run.count) assert(offset === run.first_origin_offset + run.bytes && hash.digest('hex') === run.sha256,
+          'retained row hash or mapping mismatch');
+      } else {
+        item = { generationId: generation, ordinal: first + index - inherited, offset: line.offset, lineNo: line.lineNo };
+      }
+      yield { ...line, item, index: index++ };
+    }
+    assert(index >= inherited && retained.next().done, 'missing hot mapping');
+  } finally { retained.return(); }
+}
+
+function* checkedArchive(snap, a, prior) {
+  const map = runs(snap, a.map), kept = runs(snap, a.kept);
+  let run, remainingRows = 0, bytes = 0, rawBytes = 0, count = 0, keptCount = 0, hash, keptBytes;
+  try {
+    let k = kept.next().value;
+    for (const line of mapped(snap, archiveLines(snap, a), prior, a.origin_generation, a.first_new_ordinal, a.inherited_count)) {
+      const { item, index, raw } = line;
+      if (!remainingRows) {
+        run = map.next().value;
+        assert(run && run.first_origin_offset === item.offset && run.first_ordinal === item.ordinal &&
+          run.origin_generation === item.generationId && run.first_line === item.lineNo, 'archive mapping mismatch');
+        remainingRows = run.count;
+        bytes = 0;
+      }
+      rawBytes += raw.length;
+      bytes += raw.length;
+      if (!--remainingRows) assert(bytes === run.bytes, 'archive mapping length mismatch');
+      const retained = k && index >= k.start;
+      if (retained) {
+        if (index === k.start) {
+          assert(k.first_ordinal === item.ordinal && k.first_origin_offset === item.offset &&
+            k.origin_generation === item.generationId && k.first_line === item.lineNo, 'kept mapping mismatch');
+          hash = createHash('sha256'); keptBytes = 0;
+        }
+        hash.update(raw); keptBytes += raw.length; keptCount++;
+        if (index + 1 === k.start + k.count) {
+          assert(keptBytes === k.bytes && hash.digest('hex') === k.sha256, 'kept mapping hash mismatch');
+          k = kept.next().value;
+        }
+      }
+      count++;
+      yield { ...line, retained };
+    }
+    assert(!remainingRows && map.next().done && !k && rawBytes === a.raw_bytes && count === a.archived_count && keptCount === a.kept_count,
+      'archive mapping count mismatch');
+  } finally { map.return(); kept.return(); }
+}
+
+function runWriter(path, kind, files) {
+  const inline = [];
+  let run, hash, fd, buffer = '', raw;
+  function flush() {
+    if (!run) return;
+    if (hash) run.sha256 = hash.digest('hex');
+    if (!files || (fd === undefined && inline.length < 512)) inline.push(run);
+    else {
+      if (fd === undefined) {
+        raw = path + '.raw.tmp';
+        fd = openSync(raw, 'wx', 0o600);
+        buffer = inline.map(r => json(r) + '\n').join('');
+      }
+      buffer += json(run) + '\n';
+      if (buffer.length >= 65536) { writeFileSync(fd, buffer); buffer = ''; }
+    }
+    run = undefined;
+  }
+  return {
+    add({ raw, item, index }) {
+      if (!run || run.origin_generation !== item.generationId || run.first_ordinal + run.count !== item.ordinal ||
+          run.first_origin_offset + run.bytes !== item.offset || (kind === 'keep' && run.start + run.count !== index)) {
+        flush();
+        run = { origin_generation: item.generationId, first_origin_offset: item.offset, first_ordinal: item.ordinal,
+          first_line: item.lineNo, count: 0, bytes: 0 };
+        if (kind === 'keep') { run.start = index; hash = createHash('sha256'); }
+      }
+      run.bytes += raw.length;
+      run.count++;
+      hash?.update(raw);
+    },
+    finish() {
+      flush();
+      if (fd === undefined) return inline;
+      writeFileSync(fd, buffer);
+      closeSync(fd); fd = undefined;
+      const temp = path + '.tmp';
+      opened(raw, input => compress(input, temp, 0, fstatSync(input).size));
+      unlinkSync(raw);
+      const ref = { path, sha256: hashFile(temp) };
+      files.push(ref);
+      return ref;
+    },
+    close() { if (fd !== undefined) closeSync(fd); if (raw) rmSync(raw, { force: true }); },
+  };
+}
+
+function builders(path, gen, files) {
+  const map = runWriter(path + '.' + gen + '.map.zst', 'map', files);
+  const kept = runWriter(path + '.' + gen + '.keep.zst', 'keep', files);
+  return { map, kept, close() { map.close(); kept.close(); } };
+}
+
+function legacyFields({ generation_id, origin_generation, archive_path, archive_sha256, raw_sha256, archived_count, kept_count }) {
+  return { generation_id, origin_generation, archive_path, archive_sha256, raw_sha256, archived_count, kept_count };
+}
+
+function upgrade(snap) {
+  const m = snap.manifest;
+  if (m.v === 2) return;
+  let inherited = 0, ordinal = 0, prior = [];
+  const archives = [];
+  for (const a of m.archives) {
+    const b = builders(snap.path, a.generation_id);
+    const keep = new Set(a.kept_ordinals);
+    let bytes = 0, count = 0;
+    for (const line of mapped(snap, archiveLines(snap, a), prior, a.origin_generation, ordinal, inherited)) {
+      assert(equal(a.mapping[count++], { ...line.item, sha256: digest(line.raw) }), 'legacy archive mapping mismatch');
+      b.map.add(line);
+      if (keep.delete(line.item.ordinal)) b.kept.add(line);
+      bytes += line.raw.length;
+    }
+    assert(!keep.size && a.mapping.length === count && count === a.archived_count &&
+      a.kept_count === a.kept_ordinals.length, 'legacy archive count mismatch');
+    prior = b.kept.finish();
+    const fields = legacyFields(a);
+    archives.push({ ...fields, raw_bytes: bytes, inherited_count: inherited, first_new_ordinal: ordinal,
+      new_count: count - inherited, map: b.map.finish(), kept: prior });
+    ordinal += count - inherited;
+    inherited = a.kept_count;
+  }
+  const { mapping, ...hot } = m.hot;
+  let count = 0;
+  for (const line of mapped(snap, lines(chunks(snap.hot.fd, hot.bytes), snap.path), prior, m.generation_id, ordinal, inherited)) {
+    assert(equal(mapping[count++], { ...line.item, sha256: digest(line.raw) }), 'legacy hot mapping mismatch');
+  }
+  assert(mapping.length === count, 'legacy hot count mismatch');
+  snap.manifest = { ...m, v: 2, archives, hot: { ...hot, kept: prior, count }, next_ordinal: ordinal + count - inherited };
+}
+
+function* hotRows(snap) {
+  const m = snap.manifest;
+  assert(hashFd(snap.hot.fd, m.hot.bytes) === m.hot.sha256, 'hot generation or prefix hash mismatch');
+  let prefix = 0;
+  for (const line of mapped(snap, snap.hotLines(), m.hot.kept, m.generation_id, snap.ordinal, snap.inherited)) {
+    if (line.index < m.hot.count) prefix += line.raw.length;
+    yield line;
+  }
+  assert(prefix === m.hot.bytes, 'hot mapping length mismatch');
+}
+
+function result(m, line, archived) {
+  const { record, raw, item: { generationId, offset, ordinal, lineNo } } = line;
+  return { record, raw, generationId, offset, ordinal, lineNo, archived,
+    occurrenceId: m.ledger_uuid ? m.ledger_uuid + ':' + generationId + ':' + offset : null };
+}
+
+function* logicalEntries(snap) {
+  upgrade(snap);
+  const m = snap.manifest;
+  const hot = expand(snap, m.hot.kept);
+  let prior = [];
+  try {
+    let next = hot.next().value;
+    for (const a of m.archives) {
+      for (const line of checkedArchive(snap, a, prior)) {
+        if (line.index < a.inherited_count) continue;
+        const archived = next?.ordinal !== line.item.ordinal;
+        if (!archived) next = hot.next().value;
+        yield result(m, line, archived);
+      }
+      prior = a.kept;
+    }
+    assert(!next, 'unknown retained occurrence');
+    let count = 0;
+    for (const line of hotRows(snap)) {
+      if (count++ >= snap.inherited) yield result(m, line, false);
+    }
+    snap.count = count;
+  } finally { hot.return(); }
+}
+
+export function* readLogicalLedger(options, { pure = options.pure ?? false } = {}) {
+  const { path } = registeredLedger(options);
+  if (!pure && existsSync(journalPath(path))) recoverLedger(options);
+  const snap = snapshotLedger(options, { pure });
+  const m = snap.manifest;
+  try {
+    yield* snap.entries();
+    if (!pure && m.v === 2 && snap.hot.size > m.hot.bytes) {
+      const sha256 = hashFd(snap.hot.fd, snap.hot.size);
+      locked(path, options, () => {
+        assert(!existsSync(journalPath(path)) && equal(readMetadata(manifestPath(path)), m), 'manifest changed, retry');
+        writeMetadata(manifestPath(path), { ...m, next_ordinal: snap.ordinal + snap.count - snap.inherited,
+          hot: { ...m.hot, count: snap.count, bytes: snap.hot.size, sha256 } });
+      });
+    }
+  } finally { snap.close(); }
+}
+
+function retentionPass(snap, policy, options, file) {
+  if (!policy) return { keep: line => options.policyOverride(line.record), close: noop };
+  const old = process.env.SQLITE_TMPDIR;
+  process.env.SQLITE_TMPDIR = dirname(file);
+  let db;
+  function close() {
+    try { db?.close(); } finally {
+      if (old === undefined) delete process.env.SQLITE_TMPDIR;
+      else process.env.SQLITE_TMPDIR = old;
+      rmSync(file, { force: true });
+    }
+  }
+  try {
+    closeSync(openSync(file, 'wx', 0o600));
+    db = new DatabaseSync(file);
+    db.exec(`PRAGMA cache_size=-65536; PRAGMA temp_store=FILE; PRAGMA journal_mode=OFF;
+      CREATE TABLE keep(ordinal INTEGER PRIMARY KEY); BEGIN`);
+    const plan = policy.retention(db, options.now ?? Date.now());
+    for (const line of hotRows(snap)) plan.add(line.record, line.item.ordinal);
+    plan.finish();
+    db.exec('COMMIT');
+    const cursor = db.prepare('SELECT ordinal FROM keep ORDER BY ordinal').iterate();
+    let next = cursor.next().value;
+    return {
+      keep(line) {
+        if (next?.ordinal !== line.item.ordinal) return false;
+        next = cursor.next().value;
+        return true;
+      },
+      close,
+    };
+  } catch (e) { close(); throw e; }
+}
+
+function same(fd, desc) {
+  const st = fstatSync(fd);
+  return st.dev === desc.dev && st.ino === desc.ino && st.size === desc.bytes && hashFd(fd) === desc.sha256;
+}
+
+function install(path, j, phase, moveHot, moveManifest) {
+  if (moveHot) {
+    step(phase, 'rename-hot', () => renameSync(j.stage, path));
+    syncDir(path, phase, 'hot');
+    phase('after-hot');
+  }
+  if (moveManifest) {
+    step(phase, 'rename-manifest', () => renameSync(j.next, manifestPath(path)));
+    syncDir(path, phase, 'manifest');
+    phase('after-manifest');
+  }
+  unlinkSync(journalPath(path));
+  syncDir(path, phase, 'removed');
+}
+
+function recover(path, phase = noop) {
+  if (!existsSync(journalPath(path))) return;
+  const j = readMetadata(journalPath(path));
+  const installed = hashFile(manifestPath(path));
+  const pending = installed !== j.next_sha256;
+  assert(!pending || installed === j.old_sha256, 'journal does not match installed manifest');
+  assert(j.stage === stagedHot(path, j.generation_id) && j.next === nextPath(path, j.generation_id), 'invalid journal paths');
+  const source = pending ? j.next : manifestPath(path);
+  assert(hashFile(source) === j.next_sha256, 'staged manifest mismatch');
+  const next = readMetadata(source), last = next.archives.at(-1);
+  checkManifest(path, next);
+  assert(next.generation_id === j.generation_id && last.raw_sha256 === j.preimage.sha256 &&
+    equal(next.hot, j.hot) && last.archive_path === j.archive.path && last.archive_sha256 === j.archive.sha256,
+  'journal generation mismatch');
+  if (pending) {
+    const old = readMetadata(manifestPath(path));
+    assert(next.ledger_uuid === old.ledger_uuid && next.generation === old.generation + 1 &&
+      last.origin_generation === old.generation_id, 'journal lineage mismatch');
+  }
+  for (const a of next.archives) {
+    assert(hashFile(a.archive_path) === a.archive_sha256, 'archive journal mismatch');
+    for (const ref of [a.map, a.kept]) {
+      if (ref.path) assert(hashFile(ref.path) === ref.sha256, 'sidecar journal mismatch');
+    }
+  }
+  const moveHot = !opened(path, fd => same(fd, j.hot));
+  if (moveHot) assert(pending && opened(path, fd => same(fd, j.preimage)) &&
+    opened(j.stage, fd => same(fd, j.hot)), 'hot ledger matches neither journal generation');
+  install(path, j, phase, moveHot, pending);
+}
+
+function alive(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (e) { if (e.code === 'ESRCH') return false; throw e; }
+}
+
+function cleanupStaging(path) {
+  if (existsSync(journalPath(path))) { readMetadata(journalPath(path)); return; }
+  const prefix = basename(path) + '.', dir = dirname(path);
+  const names = readdirSync(dir).filter(n => n.startsWith(prefix));
+  for (const name of names) {
+    const suffix = name.slice(prefix.length);
+    if (/^(manifest|journal)\.json\.tmp-[0-9a-f-]{36}$/.test(suffix)) rmSync(join(dir, name), { force: true });
+    const gen = suffix.match(/^(g\d{8}-[0-9a-f-]{36})\.owner\.tmp$/)?.[1];
+    if (!gen) continue;
+    const owner = join(dir, name);
+    if (alive(Number(readFileSync(owner, 'utf8')))) continue;
+    const installed = existsSync(manifestPath(path)) && readMetadata(manifestPath(path)).archives.some(a => a.generation_id === gen);
+    for (const ext of ['hot.tmp', 'tail.tmp', 'keep.db.tmp', 'jsonl.zst.tmp', 'keep.zst.tmp', 'map.zst.tmp', 'keep.zst.raw.tmp',
+      'map.zst.raw.tmp', ...installed ? [] : ['jsonl.zst', 'map.zst', 'keep.zst']]) {
+      rmSync(path + '.' + gen + '.' + ext, { force: true });
+    }
+    for (const n of names) {
+      if (n.startsWith(prefix + gen + '.') && /^legacy(-[0-9]+)?\.tmp$/.test(n.slice(prefix.length + gen.length + 1))) {
+        rmSync(join(dir, n), { force: true });
+      }
+    }
+    rmSync(nextPath(path, gen), { force: true });
+    unlinkSync(owner);
+  }
+}
+
+function recoverLocked(path, options) {
+  recover(path, options.onPhase);
+  cleanupStaging(path);
+  const snap = capture(path, { adopt: true });
+  try {
+    const m = snap.manifest;
+    for (const _ of snap.entries()) { }
+    return m;
+  } finally { snap.close(); }
 }
 
 export function recoverLedger(options) {
+  const { path } = registeredLedger(options);
+  return locked(path, options, () => recoverLocked(path, options));
+}
+
+export function recoverOrphanLock(options) {
   const { path, row } = registeredLedger(options);
-  return locked(path, row.id, () => {
-    const manifest = recover(path);
-    validateHot(path, manifest, history(path, manifest));
-    cleanupStaging(path);
-    return manifest;
+  checkCommit(path, row.id);
+  assert(options.maintenance && row.id === 'usage-records', 'usage-records --maintenance required');
+  const dir = join(dirname(path), '.lock'), owner = join(dir, 'owner.json');
+  const lock = collectionLock(path, undefined, { busy: 'ledger lock busy' });
+  try {
+    assert(lstatSync(dir).isDirectory() && lstatSync(owner).isFile(), 'invalid lock owner');
+    const info = JSON.parse(readFileSync(owner, 'utf8'));
+    assert(info.op === 'ledger-archive' && Number.isSafeInteger(info.pid) && info.pid > 0 && info.start_time &&
+      (!alive(info.pid) || startTime(info.pid) !== info.start_time), 'unknown or live usage lock owner');
+    recoverLocked(path, options);
+    unlinkSync(owner);
+    rmdirSync(dir);
+  } finally { lock.release(); }
+}
+
+function verifyFrame(path, sha256, deadline) {
+  opened(path, fd => {
+    const hash = createHash('sha256');
+    for (const chunk of zstd(fd, { deadline })) hash.update(chunk);
+    assert(hash.digest('hex') === sha256, 'zstd frame hash mismatch');
   });
 }
 
-function stageHot(path, stage, manifest, state, keep) {
-  const fd = openSync(stage, 'wx', 0o600);
-  const mapping = [], retained = [];
-  try {
-    for (const line of scanHot(path, manifest, state)) {
-      mapping.push(line.item);
-      if (keep(line.record)) {
-        writeFileSync(fd, line.raw);
-        retained.push(line.item);
+function spillLegacy(m, path, base, sidecars) {
+  for (const a of m.archives) {
+    for (const field of ['map', 'kept']) {
+      const list = a[field];
+      if (list.length <= 512) continue;
+      const target = path + '.' + a.generation_id + (field === 'map' ? '.map.zst' : '.keep.zst');
+      const raw = base + '.legacy.tmp';
+      const fd = openSync(raw, 'wx', 0o600);
+      try { for (const run of list) writeFileSync(fd, json(run) + '\n'); }
+      finally { closeSync(fd); }
+      const ref = { path: target };
+      if (existsSync(target)) {
+        verifyFrame(target, hashFile(raw));
+        ref.sha256 = hashFile(target);
+      } else {
+        const temp = base + '.legacy-' + sidecars.length + '.tmp';
+        sidecars.push(ref);
+        opened(raw, input => compress(input, temp, 0, fstatSync(input).size));
+        ref.sha256 = hashFile(temp);
       }
+      unlinkSync(raw);
+      a[field] = ref;
     }
-    const source = statSync(path), staged = fstatSync(fd);
-    if (source.uid !== staged.uid || source.gid !== staged.gid) fchownSync(fd, source.uid, source.gid);
-    fchmodSync(fd, source.mode & 0o7777);
-    fsyncSync(fd);
-  } finally { closeSync(fd); }
-  return { mapping, retained };
+  }
+  m.hot.kept = m.archives.at(-1)?.kept ?? [];
 }
 
-function publish(path, manifest, keep, onPhase) {
-  const state = history(path, manifest);
-  const preimage = descriptor(path);
-  const generation = manifest.generation + 1, generation_id = generationId(generation);
-  const stage = stagedHot(path, generation_id);
-  const archive_path = archivePath(path, generation_id);
-  const tempArchive = archive_path + '.tmp';
-  let prepared = false;
+function appendRun(list, run, path, sidecars, deadline, phase) {
+  if (!run) return list;
+  if (Array.isArray(list) && list.length < 512) return [...list, run];
+  const rows = Array.isArray(list) ? [...list, run] : [run];
+  const ref = Array.isArray(list) ? { path } : list;
+  if (Array.isArray(list)) sidecars.push(ref);
+  const fd = openSync(path + '.tmp', Array.isArray(list) ? 'wx' : 'a', 0o600);
   try {
-    const { mapping, retained } = stageHot(path, stage, manifest, state, keep);
-    cleanupStaging(path, stage);
-    onPhase('before-archive');
-    zstd(['-c'], path, tempArchive);
-    const archive = {
-      generation_id, origin_generation: manifest.generation_id, archive_path,
-      archive_sha256: hashFile(tempArchive), raw_sha256: preimage.sha256,
-      archived_count: mapping.length, kept_count: retained.length,
-      mapping, kept_ordinals: retained.map(item => item.ordinal),
-    };
-    const next = { ...manifest, generation, generation_id,
-      hot: { ...descriptor(stage), mapping: retained }, archives: [...manifest.archives, archive] };
-    const nextState = scanArchive(path, archive, state.retained, state.ordinal, tempArchive);
-    validateHot(stage, next, nextState, true);
-    assert(matchesDescriptor(path, preimage), 'hot ledger changed under writer fence');
-    linkSync(tempArchive, archive_path);
-    unlinkSync(tempArchive);
-    fsyncPath(dirname(path));
-    onPhase('after-archive');
-    assert(matchesDescriptor(path, preimage), 'hot ledger changed under writer fence');
-    writeMetadata(journalPath(path), { old: manifest, next, preimage });
-    prepared = true;
-    onPhase('after-journal');
-    renameSync(stage, path);
-    fsyncPath(dirname(path));
-    onPhase('after-hot');
-    writeMetadata(manifestPath(path), next);
-    onPhase('after-manifest');
-    unlinkSync(journalPath(path));
-    fsyncPath(dirname(path));
-    return next;
+    execFileSync('zstd', ['-c'], { input: rows.map(r => json(r) + '\n').join(''), stdio: ['pipe', fd, 'pipe'],
+      timeout: remaining(deadline), killSignal: 'SIGKILL' });
+    step(phase, 'fsync-sidecar', () => fsyncSync(fd), deadline);
+  } finally { closeSync(fd); }
+  ref.sha256 = hashFile(path + '.tmp', deadline);
+  return ref;
+}
+
+function publish(options, path, row) {
+  const policy = publicationPolicy(options, row, path);
+  const phase = options.onPhase ?? noop;
+  checkCommit(path, row.id);
+  const snap = capture(path);
+  const old = snap.manifest, hot = snap.hot;
+  const generation = old.generation + 1, gen = generationId(generation);
+  const base = path + '.' + gen, stage = stagedHot(path, gen), next = nextPath(path, gen);
+  const archive = archivePath(path, gen), owner = base + '.owner.tmp';
+  const sidecars = [], linked = [];
+  const b = builders(path, gen, sidecars);
+  let out, plan, installed = false;
+  try {
+    writeFileSync(owner, String(process.pid), { flag: 'wx', mode: 0o600 });
+    upgrade(snap);
+    const m = snap.manifest;
+    let prior = [];
+    for (const a of m.archives) {
+      for (const _ of checkedArchive(snap, a, prior)) { }
+      prior = a.kept;
+    }
+    const prefix = hashFd(hot.fd, hot.size);
+    plan = retentionPass(snap, policy, options, base + '.keep.db.tmp');
+    out = openSync(stage, 'wx+', 0o600);
+    const retainedHash = createHash('sha256'), rawHash = createHash('sha256');
+    let count = 0, keptCount = 0;
+    for (const line of hotRows(snap)) {
+      rawHash.update(line.raw);
+      b.map.add(line);
+      count++;
+      if (plan.keep(line)) {
+        b.kept.add(line);
+        retainedHash.update(line.raw);
+        writeFileSync(out, line.raw);
+        keptCount++;
+      }
+    }
+    plan.close(); plan = null;
+    assert(rawHash.copy().digest('hex') === prefix, 'hot changed in phase A');
+    let map = b.map.finish(), kept = b.kept.finish();
+    if (old.v === 1) spillLegacy(m, path, base, sidecars);
+    phase('before-archive');
+    compress(hot.fd, archive + '.tmp', 0, hot.size);
+    verifyFrame(archive + '.tmp', prefix);
+    const source = fstatSync(hot.fd), staged = fstatSync(out);
+    if (source.uid !== staged.uid || source.gid !== staged.gid) fchownSync(out, source.uid, source.gid);
+    fchmodSync(out, source.mode & 0o7777);
+    fsyncSync(out);
+    assert(hashFd(out) === retainedHash.copy().digest('hex'), 'staged hot hash mismatch');
+
+    const deadline = Date.now() + 5000;
+    return locked(path, options, () => {
+      phase('phase-b');
+      remaining(deadline);
+      assert(!existsSync(journalPath(path)), 'prepared journal, retry');
+      const current = statSync(path);
+      assert(current.dev === hot.dev && current.ino === hot.ino && current.size >= hot.size &&
+        hashFd(hot.fd, hot.size, deadline) === prefix, 'hot changed before publication');
+      const file = manifestPath(path);
+      if (existsSync(file)) assert(equal(readMetadata(file), old), 'manifest changed before publication');
+      else assert(!snap.adopted, 'manifest disappeared');
+      if (current.size > hot.size) {
+        const tail = builders(path, gen);
+        const tailHash = createHash('sha256');
+        for (const line of lines(chunks(hot.fd, current.size, hot.size, deadline), path, hot.size, count)) {
+          remaining(deadline);
+          const item = { generationId: m.generation_id, ordinal: snap.ordinal + count - snap.inherited,
+            offset: line.offset, lineNo: line.lineNo };
+          const entry = { ...line, item, index: count++ };
+          tail.map.add(entry); tail.kept.add(entry);
+          rawHash.update(line.raw); tailHash.update(line.raw); retainedHash.update(line.raw);
+          writeFileSync(out, line.raw);
+          keptCount++;
+        }
+        compress(hot.fd, base + '.tail.tmp', hot.size, current.size, phase, deadline);
+        verifyFrame(base + '.tail.tmp', tailHash.digest('hex'), deadline);
+        const fd = openSync(archive + '.tmp', 'a');
+        try {
+          opened(base + '.tail.tmp', input => {
+            for (const chunk of chunks(input, fstatSync(input).size, 0, deadline)) writeFileSync(fd, chunk);
+          });
+          step(phase, 'fsync-frames', () => fsyncSync(fd), deadline);
+        } finally { closeSync(fd); }
+        map = appendRun(map, tail.map.finish()[0], base + '.map.zst', sidecars, deadline, phase);
+        kept = appendRun(kept, tail.kept.finish()[0], base + '.keep.zst', sidecars, deadline, phase);
+      }
+      step(phase, 'fsync-hot', () => fsyncSync(out), deadline);
+      const preimage = { dev: hot.dev, ino: hot.ino, bytes: current.size, sha256: rawHash.digest('hex') };
+      const ref = { path: archive, sha256: hashFile(archive + '.tmp', deadline) };
+      const a = { generation_id: gen, origin_generation: m.generation_id, archive_path: archive, archive_sha256: ref.sha256,
+        raw_sha256: preimage.sha256, raw_bytes: current.size, inherited_count: snap.inherited, first_new_ordinal: snap.ordinal,
+        new_count: count - snap.inherited, archived_count: count, kept_count: keptCount, map, kept };
+      const newHot = { dev: staged.dev, ino: staged.ino, bytes: fstatSync(out).size,
+        sha256: retainedHash.digest('hex'), kept, count: keptCount };
+      const body = { ...m, generation, generation_id: gen, next_ordinal: snap.ordinal + a.new_count,
+        hot: newHot, archives: [...m.archives, a] };
+      checkManifest(path, body);
+      stageMetadata(next, body, phase, 'next', deadline);
+      syncDir(path, phase, 'next', deadline);
+      if (!existsSync(file)) writeMetadata(file, old, phase, 'adopt', deadline);
+      for (const target of [ref, ...sidecars]) {
+        remaining(deadline);
+        const temp = target.path.startsWith(base + '.') ? target.path + '.tmp' :
+          base + '.legacy-' + sidecars.indexOf(target) + '.tmp';
+        linkSync(temp, target.path);
+        linked.push(target.path);
+        unlinkSync(temp);
+      }
+      syncDir(path, phase, 'archive', deadline);
+      phase('after-archive');
+      const j = { generation_id: gen, old_sha256: hashFile(file, deadline), next, next_sha256: hashFile(next, deadline),
+        preimage, stage, hot: newHot, archive: ref, sidecars };
+      checkCommit(path, row.id);
+      assert(statSync(path).size === current.size, 'ledger changed under writer fence');
+      writeMetadata(journalPath(path), j, phase, 'journal', deadline);
+      installed = true;
+      phase('after-journal');
+      install(path, j, phase, true, true);
+      return body;
+    }, deadline);
+  } catch (e) {
+    if (e.code === 'ETIMEDOUT') e.code = 'DEADLINE';
+    throw e;
   } finally {
-    if (!prepared && !existsSync(journalPath(path))) rmSync(stage, { force: true });
-    rmSync(tempArchive, { force: true });
+    snap.close();
+    if (out !== undefined) closeSync(out);
+    plan?.close();
+    b.close();
+    const prepared = existsSync(journalPath(path)) && lstatSync(journalPath(path)).isFile();
+    if (!installed && !prepared) {
+      for (const file of [stage, next, ...linked]) rmSync(file, { force: true });
+    }
+    for (const [i, ref] of sidecars.entries()) {
+      if (!ref.path.startsWith(base + '.')) rmSync(base + '.legacy-' + i + '.tmp', { force: true });
+    }
+    for (const file of [owner, base + '.legacy.tmp', base + '.tail.tmp', archive + '.tmp', base + '.map.zst.tmp', base + '.keep.zst.tmp']) {
+      rmSync(file, { force: true });
+    }
   }
 }
 
-/** Rotate under the writer fence; keep is the caller-provided, reviewed retention predicate. */
 export function compactLedger(options) {
   const { path, row } = registeredLedger(options);
-  assert(typeof options.keep === 'function', 'domain retention policy required');
-  return locked(path, row.id, () => publish(path, recover(path), options.keep, options.onPhase ?? (() => {})));
+  return publish(options, path, row);
 }
 
-function result(manifest, item, record, archived, raw) {
-  return { record, raw, occurrenceId: `${manifest.ledger_uuid}:${item.generationId}:${item.offset}`,
-    generationId: item.generationId, lineNo: item.lineNo, archived };
-}
-
-/** Yield each occurrence once in append order; holds the shared writer fence until exhausted or closed. */
-export function* readLogicalLedger(options) {
+export function downgradeManifest(options) {
   const { path, row } = registeredLedger(options);
-  const lock = acquireFence(path, row.id === 'usage-records');
+  checkCommit(path, row.id);
+  assert(options.maintenance, '--maintenance required');
+  return locked(path, options, () => {
+    recover(path);
+    const snap = capture(path);
+    try {
+      if (snap.manifest.v === 1) return;
+      downgrade(snap, options.onPhase ?? noop);
+    } finally { snap.close(); }
+  });
+}
+
+function* legacyBody(snap) {
+  const m = snap.manifest;
+  const { dev, ino } = snap.hot;
+  const mapping = line => json({ ...line.item, sha256: digest(line.raw) });
+  yield json({ v: 1, ledger_uuid: m.ledger_uuid, generation: m.generation, generation_id: m.generation_id,
+    hot: { dev, ino, bytes: snap.hot.size, sha256: hashFd(snap.hot.fd, snap.hot.size) } }).slice(0, -2) + ',"mapping":[';
+  for (const line of hotRows(snap)) yield (line.index ? ',' : '') + mapping(line);
+  yield ']},"archives":[';
+  let prior = [];
+  for (const [i, a] of m.archives.entries()) {
+    const fields = legacyFields(a);
+    yield (i ? ',' : '') + json(fields).slice(0, -1) + ',"mapping":[';
+    for (const line of checkedArchive(snap, a, prior)) yield (line.index ? ',' : '') + mapping(line);
+    yield '],"kept_ordinals":[';
+    let comma = '';
+    for (const entry of expand(snap, a.kept)) { yield comma + entry.ordinal; comma = ','; }
+    yield ']}';
+    prior = a.kept;
+  }
+  yield ']';
+}
+
+function downgrade(snap, phase) {
+  const path = manifestPath(snap.path), stage = path + '.tmp-' + randomUUID();
+  const limit = 'v1 manifest exceeds 64 MiB';
+  const suffix = hash => ',"integrity":"' + hash + '"}\n';
+  let size = suffix(digest('')).length;
+  for (const a of snap.manifest.archives) assert(a.archived_count * 100 <= MAX, limit);
+  for (const text of legacyBody(snap)) {
+    size += Buffer.byteLength(text);
+    assert(size <= MAX, limit);
+  }
+  const { bsize, bavail } = statfsSync(path);
+  assert(bsize * bavail >= size * 2, 'insufficient free space for manifest downgrade');
+  const hash = createHash('sha256');
+  const fd = openSync(stage, 'wx', 0o600);
   try {
-    const recovered = recover(path);
-    const state = history(path, recovered);
-    const manifest = observeHot(path, recovered, state);
-    cleanupStaging(path);
-    const hotOrdinals = new Set(manifest.hot.mapping.map(item => item.ordinal));
-    let prior = [];
-    for (const archive of manifest.archives) {
-      const dir = mkdtempSync(join(tmpdir(), 'ledger-read-'));
-      try {
-        const raw = join(dir, 'archive.jsonl');
-        assert(hashFile(archive.archive_path) === archive.archive_sha256, 'archive SHA-256 mismatch');
-        zstd(['-dc'], archive.archive_path, raw);
-        assert(hashFile(raw) === archive.raw_sha256, 'archive decompressed hash mismatch');
-        let i = 0;
-        for (const line of lines(raw)) {
-          const item = archive.mapping[i];
-          if (i >= prior.length) yield result(manifest, item, line.record, !hotOrdinals.has(item.ordinal), line.raw);
-          i++;
-        }
-      } finally { rmSync(dir, { recursive: true, force: true }); }
-      prior = archive.kept_ordinals;
-    }
-    for (const line of scanHot(path, manifest, state)) {
-      if (!line.inherited) yield result(manifest, line.item, line.record, false, line.raw);
-    }
-  } finally { lock.release(); }
+    try {
+      for (const text of legacyBody(snap)) { hash.update(text); writeFileSync(fd, text); }
+      writeFileSync(fd, suffix(hash.update('}').digest('hex')));
+      fsyncSync(fd);
+      assert(fstatSync(fd).size === size, 'downgrade size changed');
+    } finally { closeSync(fd); }
+    step(phase, 'rename-downgrade', () => renameSync(stage, path));
+    syncDir(path);
+  } finally { rmSync(stage, { force: true }); }
 }

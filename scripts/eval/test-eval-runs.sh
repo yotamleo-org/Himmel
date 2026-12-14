@@ -404,8 +404,11 @@ has "review-panel compare: the candidate stays the original execution's row" "$o
 
 CLI="$HERE/../observability/compact-ledgers.mjs"
 if command -v node >/dev/null 2>&1 && command -v zstd >/dev/null 2>&1; then
+mkdir -p "$TMP/archive-home"
+TMP="$(cd "$TMP" && pwd -P)" || exit 1
+export HOME="$TMP/archive-home" HIMMEL_TMP_ROOT="$TMP"
 AREG="$TMP/archive-registry.json"
-jq '{ledgers: [.ledgers[] | select(.id == "eval-runs") | .rotation = "baseline-preserving-zst"]}' "$HERE/../observability/ledgers.json" > "$AREG"
+jq '{ledgers: [.ledgers[] | select(.id == "eval-runs") | .rotation_active = true | .rotation = "baseline-preserving-zst"]}' "$HERE/../observability/ledgers.json" > "$AREG"
 export HIMMEL_LEDGER_REGISTRY="$AREG"
 NOW=2026-12-10T00:00:00Z
 E="$TMP/archive.jsonl"; ACFG='{"modes":"hybrid","temperature":1.0}'

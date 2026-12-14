@@ -87,7 +87,7 @@ mkdir "$w" || exit 2
 jq '{ledgers: [.ledgers[]
       | if .id == "usage-records" then .rotation = "key-latest-plus-window-zst"
         elif .id == "eval-runs" then .rotation = "baseline-preserving-zst"
-        else empty end]}' scripts/observability/ledgers.json > "$w/registry.json" || fail "no registry copy"
+        else empty end | .rotation_active = true]}' scripts/observability/ledgers.json > "$w/registry.json" || fail "no registry copy"
 export HIMMEL_LEDGER_REGISTRY="$w/registry.json"
 export HIMMEL_USAGE_STORE="$w/store"
 export HIMMEL_EVAL_RUNS_LEDGER="$w/eval-runs.jsonl"
@@ -115,7 +115,7 @@ const { compactLedger } = await import(pathToFileURL(process.cwd() + '/scripts/o
 const [file] = process.argv.slice(2);
 const registry = JSON.parse(readFileSync(file, 'utf8'));
 for (const { id, writer } of registry.ledgers) {
-  compactLedger({ registry, id, writer, keep: r => (r.day ?? r.ts) >= '2026' });
+  compactLedger({ registry, id, writer, policyOverride: r => (r.day ?? r.ts) >= '2026' });
 }
 JS
 
