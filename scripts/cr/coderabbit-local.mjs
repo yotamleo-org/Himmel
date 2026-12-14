@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// Local CodeRabbit CLI review of the committed merge_base..HEAD diff. Advisory and best effort, never
-// trust-judge evidence. Prints one JSON result; exit 0 completed, 2 completed with a major+ finding,
-// 3 incomplete, 4 unavailable, 64 usage. Self-check after commit: node scripts/cr/coderabbit-local.mjs [--base <ref>]
+// CLI: coderabbit-local.mjs [--base <ref>]; exit 0 pass, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';

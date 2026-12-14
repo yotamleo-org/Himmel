@@ -1,5 +1,3 @@
-// Run: node --test scripts/cr/coderabbit-local.test.mjs
-// Every CodeRabbit call goes to a stub script; no live or billed call is made.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
