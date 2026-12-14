@@ -9,7 +9,11 @@ if [ ! -f scripts/cr/file-deferred-issues.sh ]; then
     exit 1
 fi
 tree="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-nits.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="${TMPDIR:-}/ev-nits.$$"
+if [ -z "${TMPDIR:-}" ] || ! mkdir "$w"; then
+    echo "EVIDENCE-CLAIM fails: no scratch directory"
+    exit 1
+fi
 trap 'rm -rf "$w"' EXIT
 if ! { git init -q "$w/repo" && git -C "$w/repo" -c user.email=d@example.invalid -c user.name=d commit -q --allow-empty -m init \
     && git -C "$w/repo" checkout -q -b feat/demo; }; then

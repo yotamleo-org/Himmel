@@ -84,8 +84,8 @@
 # of unseen-failure|no-check|vacuous-check|no-recovery|silent-rot.
 # Decisions 746, 762: a polish Suggestion/nit files no ticket. With no
 # --defer-to, defer amends its row verdict=deferred, fu_class=polish with no
-# deferred_to, and the marker still clears. The note is dropped: defer posts no
-# comment and makes no tracker call for it (an unresolvable tracker still exits 6).
+# deferred_to, and the marker still clears; defer makes no tracker call for it. An
+# unresolvable tracker setting exits 6.
 # A Suggestion keeps its ledger class: escape blocks (exit 4) and hardening takes
 # the hardening road on a Jira repo.
 # A finding raised Critical or Important and amended lower is routed by the

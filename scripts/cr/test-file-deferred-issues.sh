@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests for file-deferred-issues.sh: it files nothing and prints no finding text
-# in any tracker mode; --import and step 7 work from the CR ledger alone.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -146,6 +144,15 @@ assert_eq "TX2 → exit 4" "4" "$rc"
 assert_contains "TX2 names file:line" "$out" "src/a.ts:10 rt-"
 assert_contains "TX2 names the citation-less line" "$out" "(no file) rt-"
 silent TX2 "$out"
+
+echo "TEST: TX2 a textless row with a reused panel id does not stand for the finding"
+: >"$LEDGER"
+seed_row codex-2 scripts/foo.py 308 ""
+REUSED="$TMP_ROOT/reused.txt"
+printf '%s\n' "## Suggestions (1 found)" "- [codex-2]: $S a different finding [scripts/foo.py:308]" >"$REUSED"
+out=$(run TST "" github --pr 1 --input "$REUSED"); rc=$?
+assert_eq "textless reused id → exit 4" "4" "$rc"
+silent "textless reused id" "$out"
 
 rows() { grep -c '"kind":"finding"' "$LEDGER" 2>/dev/null || true; }
 echo "TEST: TX1 a text-only nit is imported once"

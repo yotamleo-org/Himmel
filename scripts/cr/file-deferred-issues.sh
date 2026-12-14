@@ -66,7 +66,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$INPUT" ] || { [ "$IMPORT" -eq 0 ] && [ -z "$PR_NUMBER" ]; }; then
-    echo "ERR file-deferred-issues: --pr and --input are required" >&2
+    echo "ERR file-deferred-issues: --input is required, and --pr too without --import" >&2
     usage >&2
     exit 1
 fi
@@ -127,8 +127,8 @@ fi
 
 [ -n "$BRANCH" ] || BRANCH=$(git symbolic-ref --short -q HEAD || true)
 [ -n "$HEAD_SHA" ] || HEAD_SHA=$(git rev-parse HEAD)
-if [ "$IMPORT" -eq 1 ] && [ -z "$BRANCH" ]; then
-    echo "ERR file-deferred-issues: --import needs --branch on a detached HEAD" >&2
+if [ -z "$BRANCH" ]; then
+    echo "ERR file-deferred-issues: a detached HEAD names no branch; pass --branch" >&2
     exit 1
 fi
 LEDGER="${CR_LEDGER:-$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl}"
@@ -140,10 +140,10 @@ const { normalizeFileAnchor, normalizeClaim } = require(path.join(e.FDI_DIR, "fi
 const auth = require(path.join(e.FDI_DIR, "ledger-amend-auth.js"));
 
 const items = new Map();
-const add = (file, line, panelId, text) => {
+const add = (file, line, text) => {
   const anchor = normalizeFileAnchor(file), claim = normalizeClaim(text);
   const id = "rt-" + crypto.createHash("sha1").update(anchor + "\u001f" + claim).digest("hex").slice(0, 12);
-  if (!items.has(id)) items.set(id, { id, file, line, panelId, text, anchor, claim });
+  if (!items.has(id)) items.set(id, { id, file, line, text, anchor, claim });
 };
 let section = "";
 for (const raw of fs.readFileSync(0, "utf8").split("\n")) {
@@ -154,12 +154,12 @@ for (const raw of fs.readFileSync(0, "utf8").split("\n")) {
   if (panel) {
     if (section !== "Suggestions") continue;
     const loc = /\S\s+\[([^\]\[\s]+?)(?::([0-9]+))?\]\s*$/.exec(panel[2]);
-    add(loc ? loc[1] : "", loc && loc[2] ? loc[2] : "", panel[1], "- [" + panel[1] + "]: " + panel[2]);
+    add(loc ? loc[1] : "", loc && loc[2] ? loc[2] : "", "- [" + panel[1] + "]: " + panel[2]);
     continue;
   }
   const line = raw.replace(/^\s*[-*]\s+/, "").replace(/^`+/, "").replace(/`+$/, "");
   const m = /^([^\s:]+)(?::([0-9]+))?:\s*(?:NIT|LOW|SUGGESTION|IMPROVEMENT|DEFERRED)\s*:\s*(.*)$/.exec(line);
-  if (m) add(m[1], m[2] || "", "", m[3]);
+  if (m) add(m[1], m[2] || "", m[3]);
 }
 
 let text = "";
@@ -179,7 +179,7 @@ const findings = rows
   .map((r) => Object.assign({}, r, amends.get(key("", r.head, r)), r.branch ? amends.get(key(r.branch, r.head, r)) : {}));
 const matches = (item, r) => {
   if (normalizeFileAnchor(r.file) !== item.anchor) return false;
-  if (!r.text) return Boolean(item.panelId) && r.finding_id === item.panelId;
+  if (!r.text) return false;
   if (r.text.length < 500) return normalizeClaim(r.text) === item.claim;
   return item.claim.startsWith(normalizeClaim(r.text).replace(/\s*\[[^\]]*$/, ""));
 };

@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
 # emit-gate-fail — D6 blocking-fail corpus emission (WS7, spec D6).
 #
-# The CR ledger records the low-severity text findings (NIT/LOW/…); blocking
-# CRITICAL/HIGH/IMPORTANT CR fails block the marker and get fixed in place.
-# WS7 places ONE added emission: blocking CR fails on a CHEAP-LANE branch are
-# appended to the SAME session-dir gate-report path as lane fails, so WS10's
-# self-improvement corpus includes the failures that matter. No new storage
-# system (YAGNI) — session dirs are the corpus v1.
-#
-# The blocking tier (CRITICAL|HIGH|IMPORTANT) is its own set — NOT the complement
-# of the ledger's low-severity set. MEDIUM sits in neither and is captured by
-# neither (unchanged from today).
+# Appends the blocking (CRITICAL|HIGH|IMPORTANT) CR fails of a cheap-lane branch
+# to the session gate report. Other severities are not emitted.
 #
 # Cheap-lane only (spec D6): a branch that classifies `claude` via lane_classify
 # emits nothing (Claude-lane blocking fails are fixed in place, not corpus'd).
@@ -18,7 +10,6 @@
 # Report contract (spec D2): each emitted line preserves file:line + severity
 # verbatim from the CR output.
 #
-# bash 3.2-safe; shares file-deferred-issues.sh's line grammar.
 # Exit codes: 0 — completed (incl. nothing-to-do); 1 — usage/scan error.
 set -euo pipefail
 
