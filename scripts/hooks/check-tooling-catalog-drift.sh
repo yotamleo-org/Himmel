@@ -113,9 +113,20 @@ if not checks:
     sys.exit(0)
 
 with tempfile.TemporaryDirectory(prefix="staged-docs-") as work:
-    files = b"".join(os.fsencode(p) + b"\0" for p in inputs & tracked)
-    subprocess.run(["git", "checkout-index", "--prefix=" + work + "/", "--stdin", "-z"],
-                   input=files, check=True)
+    for entry in git("ls-files", "-s", "-z").split(b"\0")[:-1]:
+        meta, name = entry.split(b"\t", 1)
+        mode, blob, _ = meta.split()
+        name = os.fsdecode(name)
+        if name not in inputs:
+            continue
+        target = Path(work) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        data = git("cat-file", "blob", os.fsdecode(blob))
+        if mode == b"120000":
+            target.symlink_to(os.fsdecode(data))
+        else:
+            target.write_bytes(data)
+            target.chmod(0o755 if mode == b"100755" else 0o644)
     for command, args in checks:
         ok = subprocess.run(command + list(args), cwd=work).returncode == 0
         if ok and command[1] == charts:
