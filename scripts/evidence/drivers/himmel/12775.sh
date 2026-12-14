@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # evidence: a clean test edit pushes without a marker, but a stale or incomplete certificate, an uncertified second push and an unreviewed PR are refused
 # not-shown: hosted CI, live critics, the optional local CodeRabbit adapter and the network. The fixture runs a single test and uses system ShellCheck.
-# mutate: scripts/cr/pr-check-prepublish.sh:369
+# mutate: scripts/cr/pr-check-prepublish.sh:374
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
@@ -47,9 +47,9 @@ echo "fix(setup): [$ticket] group the test expression" > "$w/title"
 printf '## User summary\nContributors can run the corrected setup test locally.\n\n## Ticket coverage\n- Fix setup test: done\n\nRED -> GREEN: the corrected test passes.\n' > "$w/body"
 git commit -qam "$(cat "$w/title")" -m $'Platforms tested: Linux\nSecurity reviewed: manual'
 tip=$(git rev-parse HEAD)
-printf '{"kind":"avail","head":"%s","model":"fixture","status":"ok"}\n' "$tip" > .git/cr-critic-scores.jsonl
-printf '{"kind":"comments","branch":"topic","head":"%s","status":"ok","count":0}\n' "$tip" >> .git/cr-critic-scores.jsonl
-printf '{"kind":"blast","branch":"topic","head":"%s","status":"ran"}\n' "$tip" >> .git/cr-critic-scores.jsonl
+bash scripts/cr/ledger-append.sh avail --branch topic --head "$tip" --model fixture --status ok
+bash scripts/cr/ledger-append.sh comments --branch topic --head "$tip" --status ok --count 0
+bash scripts/cr/ledger-append.sh blast --branch topic --head "$tip" --status ran
 push_gate() {
     if [ ! -f "$tool" ]; then
         bash scripts/cr/impacted-suites.sh --fast-local "origin/main..$tip" > "$w/fast-local" 2>&1 || exit 2

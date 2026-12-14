@@ -6,6 +6,8 @@ die() { echo "prepublish: $*" >&2; exit 2; }
 case "${HIMMEL_REPO:-}" in /*) ;; *) die "use an absolute HIMMEL_REPO" ;; esac
 anchor=$HIMMEL_REPO/scripts
 # shellcheck disable=SC1091
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-prepublish.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+# shellcheck disable=SC1091
 . "$anchor/lib/review-default-base.sh" || exit 2
 # shellcheck disable=SC1091
 . "$anchor/lib/git-clean.sh" || exit 2
@@ -13,9 +15,12 @@ git_env_scrub
 export GIT_NO_REPLACE_OBJECTS=1
 if ! base=$(cr_default_base_ref); then
     if [ "$#" = 1 ] && [ "$1" = active ]; then
+        git rev-parse --git-dir >/dev/null || exit 2
+        # shellcheck disable=SC1091
+        . "$anchor/lib/pr-head-reviewed.sh" || exit 2
         rc=0
-        git show-ref refs/remotes/origin/HEAD refs/remotes/origin/main >/dev/null || rc=$?
-        if [ "$rc" = 1 ]; then echo inactive; exit 3; fi
+        pr_default_has_prepublish . || rc=$?
+        if [ "$rc" = 3 ]; then echo inactive; exit 3; fi
     fi
     die "cannot resolve origin default branch"
 fi
@@ -166,7 +171,7 @@ suites() {
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     sed -n 's|/[^/]*$||p' "$tmp/changed" | awk '$0!="scripts"' | sort -u > "$tmp/dirs" || return 1
     cp "$tmp/impacted" "$tmp/union" || return 1
-    git ls-files | awk '/(^|\/)test-[^/]*\.sh$|\.test\.(mjs|cjs|js|ts)$/' > "$tmp/tracked" || return 1
+    git ls-files | awk '/(^|\/)test-[^\/]*\.sh$|\.test\.(mjs|cjs|js|ts)$/' > "$tmp/tracked" || return 1
     while IFS= read -r dir; do
         awk -v d="$dir/" 'index($0,d)==1' "$tmp/tracked" >> "$tmp/union" || return 1
     done < "$tmp/dirs"

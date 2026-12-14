@@ -18,7 +18,7 @@ pr_prepublish_active() (
 pr_default_has_prepublish() (
     local ref entry
     cd "$1" || exit 2
-    ref=$(git symbolic-ref -q refs/remotes/origin/HEAD) || ref=refs/remotes/origin/main
+    ref=$(git symbolic-ref -q --no-recurse refs/remotes/origin/HEAD) || ref=refs/remotes/origin/main
     if ! git show-ref --verify --quiet "$ref"; then
         [ ! -e "$(git rev-parse --git-path "$ref")" ] || exit 2
         exit 3

@@ -74,6 +74,10 @@ git init -q -b master "$tmp/no-origin"
     HIMMEL_REPO="$root" tool="$root/scripts/cr/pr-check-prepublish.sh" run 3 active
     has inactive
     run 2 verify --branch master --tip HEAD
+    has "cannot resolve origin default branch"
+    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+    git symbolic-ref refs/remotes/origin/main refs/remotes/origin/missing
+    run 2 active
 )
 touch dirty
 check 2
