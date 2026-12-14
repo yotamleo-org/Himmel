@@ -431,3 +431,19 @@ gate-edge	scripts/lib/git-test-env.sh	eval "[ \"\${${_valname}+set}\" = set ]"	-
 gate-edge	scripts/lib/runtime-preflight.sh	"$node_bin"	-	variable or substitution in command position
 gate-edge	scripts/lib/runtime-preflight.sh	. "$(_runtime_preflight_dir)/preflight-adopter.sh"	scripts/lib/preflight-adopter.sh	unresolved word
 gate-edge	scripts/lib/runtime-preflight.sh	bun --revision	-	interpreter reads code the lint cannot see
+gate-edge	scripts/cr/clear-review-marker.sh	"$anchor/scripts/cr/critic-pair.cjs"	scripts/cr/critic-pair.cjs	unresolved word
+gate-edge	scripts/cr/clear-review-marker.sh	"$anchor/scripts/lib/pair-scope.sh"	scripts/lib/pair-scope.sh	unresolved word
+gate-edge	scripts/cr/impacted-suites.sh	"$dir/scripts/ci/impacted-selection.sh"	scripts/ci/impacted-selection.sh	unresolved word
+gate-edge	scripts/cr/impacted-suites.sh	"$dir/scripts/ci/run-shell-tests.sh"	scripts/ci/run-shell-tests.sh	unresolved word
+gate-edge	scripts/cr/impacted-suites.sh	"$dir/scripts/handover/suite-coverage.sh"	scripts/handover/suite-coverage.sh	unresolved word
+gate-edge	scripts/cr/impacted-suites.sh	"$dir/tree/scripts/ci/run-shell-tests.sh"	scripts/ci/run-shell-tests.sh	unresolved word
+gate-edge	scripts/cr/write-verdicts.sh	"$_sw_dir/../lib/cr-first-release.sh"	scripts/lib/cr-first-release.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/chain-plan-core.sh	"$(dirname "$common")/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
+gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	"$ANCHOR/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	"$cr_lib_dir/coderabbit-signal.sh"	scripts/lib/coderabbit-signal.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	"$o_anchor/scripts/check-ci.sh"	scripts/check-ci.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	"$o_lib/coderabbit-signal.sh"	scripts/lib/coderabbit-signal.sh	unresolved word
+gate-edge	scripts/handover/merge-on-green.sh	"$himmel_repo/scripts/cr/cr-thread-recorder.sh"	scripts/cr/cr-thread-recorder.sh	unresolved word
+gate-edge	scripts/handover/merge-on-green.sh	"$himmel_repo/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
+gate-edge	scripts/handover/merge-on-green.sh	"$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
+gate-edge	scripts/lib/review-merge-gate.sh	"$anchor/scripts/cr/critic-pair.cjs"	scripts/cr/critic-pair.cjs	unresolved word

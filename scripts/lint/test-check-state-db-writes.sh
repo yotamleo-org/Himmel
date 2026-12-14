@@ -303,7 +303,49 @@ put "$CK/lib/z.sh" 'echo ok'
 lint
 if has "TELEMETRY-GATE-UNCLASSIFIED"; then fail "I3 comments and quoted data are not edges -> $OUT"; else pass "I3 comments and quoted data are not edges"; fi
 
+echo "== I3: indirect spellings =="
+gates
+mkdir -p "$R/scripts/lint"
+put "$GO" "$HERE_LINE
+\"\$tool\" \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+row '"$tool"' -
+closure_refuses "I3 a script handed to an excepted variable command is followed" "$CK/lib/b.mjs:1"
+for spelling in 'node --require ./lib/b.mjs -e 0' 'node -r ./lib/b.mjs -e 0' 'node --import=./lib/b.mjs -e 0' 'node -e "module.require('\''./lib/b.mjs'\'')"'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling% -e 0} is followed" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import pkg.worker'
+put "$CK/lib/pkg/__init__.py" 'P = "scripts/telemetry/read.mjs"'
+put "$CK/lib/pkg/worker.py" 'x = 1'
+closure_refuses "I3 a package initializer is scanned" "$CK/lib/pkg/__init__.py:1"
+gates
+put "$GO" 'python3 -m pkg'
+put pkg/__main__.py 'x = 1'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 a tracked package run with -m is unclassified"; else fail "I3 python -m -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'cd /elsewhere
+bash lib/b.sh'
+put "$CK/lib/b.sh" 'echo ok'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:2"; then pass "I3 a relative script after a directory change is unclassified"; else fail "I3 relative script after cd -> rc=$RC: $OUT"; fi
+
 echo "== I2: read-API imports =="
+mkroot
+put scripts/other/v.sh "program='import { openTelemetryWriter } from \"../telemetry/db.mjs\"; openTelemetryWriter();'
+node -e \"\$program\""
+lint
+want "I2 a writer API held in a shell string reports" 1
+mkroot
+put scripts/other/p.sh "node --print \"require('../telemetry/db.mjs')\""
+lint
+want "I2 node --print inline code is scanned" 1
 apirefused() {
     mkroot
     put scripts/other/use.mjs "$2"

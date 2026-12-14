@@ -137,7 +137,7 @@ lexeme = r"""(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|/\*.*
 if rel.endswith((".py", ".sh", ".bash")):
     lexeme += r"|(?<![^\s;])\#[^\n]*"
 uncommented = re.sub(lexeme, lambda m: blank(m, False), source)
-code = re.sub(lexeme, lambda m: blank(m, True), source)
+code = uncommented if rel.endswith((".sh", ".bash")) else re.sub(lexeme, lambda m: blank(m, True), source)
 
 for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", code) if label == "TELEMETRY-DB-WRITE" else ():
     if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", uncommented):
@@ -767,7 +767,7 @@ def js_imports(tokens):
         return brace_names(j)[0]
 
     for k, (tk, v, off) in enumerate(tokens):
-        if tk != "id" or val(k - 1) == ".":
+        if tk != "id" or (val(k - 1) == "." and not (v == "require" and val(k - 2) == "module")):
             continue
         if v in ("import", "export"):
             nxt = val(k + 1)
@@ -871,7 +871,7 @@ for rel in targets:
                     for body, _, offset in command.heredocs:
                         check_api(rel, source, offset, body)
                     for index, word in enumerate(command.words[:-1]):
-                        if word.literal in ("-e", "-p", "--eval") and command.words[index + 1].literal is not None:
+                        if word.literal in ("-e", "-p", "--eval", "--print") and command.words[index + 1].literal is not None:
                             code = command.words[index + 1].literal
                             check_api(rel, source, command.words[index + 1].start, code)
     except (ParseError, UnicodeDecodeError, OSError) as error:
@@ -910,6 +910,7 @@ class Closure:
         self.queue = []
         self.chains = {}
         self.defaults = {}
+        self.moved = set()
 
     def add(self, rel, chain):
         if rel not in self.seen:
@@ -1064,6 +1065,8 @@ class Closure:
             return
         first = words[0]
         name = first.literal
+        if name in ("cd", "pushd"):
+            self.moved.add(rel)
         if name is None and self.default_command(rel, first):
             name = self.default_command(rel, first)
             literal = Word(first.start)
@@ -1102,7 +1105,10 @@ class Closure:
 
     def script_arg(self, rel, line, word, anchors, bind):
         """A script path handed to an unclassified command is still an edge."""
-        named = any(p[0] == "lit" and p[1].endswith(SCRIPT_SUFFIX) for p in word.parts)
+        tail = ""
+        for part in word.parts:
+            tail = tail + part[1] if part[0] == "lit" else ""
+        named = tail.endswith(SCRIPT_SUFFIX)
         if named:
             self.file_edge(rel, line, word.raw, word, anchors, bind)
 
@@ -1110,6 +1116,8 @@ class Closure:
         path = self.resolve_word(rel, word, anchors, bind)
         if path is None:
             self.exception(rel, line, text, "unresolved word")
+        elif rel in self.moved and word.literal is not None:
+            self.exception(rel, line, text, "relative path after a directory change")
         else:
             self.edge(rel, line, " ".join(text.split()), path)
 
@@ -1147,9 +1155,21 @@ class Closure:
                 return
             if python and flag == "-m":
                 module = args[k + 1].literal if k + 1 < len(args) else None
-                if module is None or exists(module.replace(".", "/") + ".py"):
+                stem = (module or "").replace(".", "/")
+                if module is None or exists(stem + ".py") or exists(stem + "/__main__.py"):
                     self.exception(rel, line(words[0]), source[words[0].start : args[-1].end], "python module")
                 return
+            if not shell and not python:
+                option, joined, value = flag.partition("=")
+                if option in ("--require", "-r", "--import"):
+                    preload = None
+                    if joined:
+                        preload = Word(args[k].start)
+                        preload.parts, preload.raw, preload.end = [("lit", value)], value, args[k].end
+                    elif k + 1 < len(args):
+                        preload = args[k + 1]
+                    if preload is not None and (preload.literal is None or preload.literal.startswith((".", "/"))):
+                        self.file_edge(rel, line(words[0]), source[words[0].start : preload.end], preload, anchors, bind)
             k += 2 if flag in ("-o", "-W", "-X", "--require", "-r", "--import") else 1
         rest = args[k:]
         if interp == "bun" and rest and rest[0].literal in ("run", "test"):
@@ -1199,7 +1219,8 @@ class Closure:
             for name in names:
                 parts = name.split(".")
                 for d in dirs:
-                    for candidate in [os.path.join(d, *parts) + ".py", os.path.join(d, *parts, "__init__.py")]:
+                    packages = [os.path.join(d, *parts[:i], "__init__.py") for i in range(1, len(parts) + 1)]
+                    for candidate in [os.path.join(d, *parts) + ".py"] + packages:
                         if exists(os.path.normpath(candidate)):
                             self.add(os.path.normpath(candidate), self.chains[rel])
                 for candidate in ["/".join(parts) + ".py", "/".join(parts) + "/__init__.py"]:
