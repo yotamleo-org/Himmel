@@ -50,6 +50,13 @@ PASS=0; FAIL=0
 PT="pony""tail:"
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
+push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../../.pre-commit-config.yaml")
+# shellcheck disable=SC2016
+case "$push" in
+    *'check-history-comments.sh --range "$base" --tip "$tip"'*'check-new-ticket-ids.sh --range "$base" --tip "$tip"'*"always_run: true"*"stages: [pre-push]"*) pass "history and ticket gates use the push range" ;;
+    *) fail "missing pre-push comment gate" ;;
+esac
+
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/hist-comment-gate.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -338,7 +345,7 @@ for f in scripts/check-ci.sh scripts/ci/run-shell-tests.sh scripts/lib/go-gate.s
 done
 HELP="$(bash "$REPO_ROOT/scripts/check-ci.sh" --help 2>&1)"; HRC=$?
 OUT="$(printf '%s\n' "$HELP" | grep -n -E "${H}-[0-9]+" | cut -c1-100)"
-if [ "$HRC" -ne 0 ] || ! printf '%s' "$HELP" | grep -q 'exit codes'; then fail "check-ci.sh --help: rc=$HRC, usage text not printed"
+if [ "$HRC" -ne 0 ] || ! grep -q 'exit codes' <<< "$HELP"; then fail "check-ci.sh --help: rc=$HRC, usage text not printed"
 elif [ -z "$OUT" ]; then pass "check-ci.sh --help prints no ticket id"; else fail "check-ci.sh --help: $(printf '%s' "$OUT" | head -3)"; fi
 
 echo "== 19-20. a key in a doc heading and in a YAML comment =="
@@ -466,9 +473,9 @@ echo "== 34. pre-commit entry sees every file =="
 PC="$SELF_DIR/../../.pre-commit-config.yaml"
 ENTRY="$(awk '/^      - id: /{ inb = ($3 == "no-history-comments") } inb' "$PC")"
 if [ -n "$ENTRY" ] \
-   && ! printf '%s\n' "$ENTRY" | grep -q '^ *files:' \
-   && ! printf '%s\n' "$ENTRY" | grep -q '^ *types:' \
-   && printf '%s\n' "$ENTRY" | grep -q '^ *pass_filenames: false'; then
+   && ! grep -q '^ *files:' <<< "$ENTRY" \
+   && ! grep -q '^ *types:' <<< "$ENTRY" \
+   && grep -q '^ *pass_filenames: false' <<< "$ENTRY"; then
     pass "no-history-comments has no files: or types: filter and pass_filenames: false"
 else
     fail "no-history-comments entry: $ENTRY"

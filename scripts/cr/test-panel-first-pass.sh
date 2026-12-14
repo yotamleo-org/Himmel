@@ -1491,9 +1491,10 @@ pr_run_x() {
         PATH="$tmp/prbin:$PATH" "${envs[@]}" bash "$SCRIPT" "$@") 2>"$tmp/err" )"; pr_rc=$?
     pr_err="$(cat "$tmp/err")"
 }
+git -C "$prrepo" update-ref refs/remotes/origin/main "$pr_oid"
 git -C "$prrepo" update-ref refs/himmel/outside/11 "$pr_oid"
 cp "$HERE/critic-panel.sh" "$HERE/failure-classify.sh" "$HERE/finding-reraise.js" "$HERE/triviality-gate.sh" "$fx/scripts/cr/"
-cp "$HERE/../lib/prim.sh" "$HERE/../lib/canon-path.sh" "$fx/scripts/lib/"
+cp "$HERE/../lib/prim.sh" "$HERE/../lib/canon-path.sh" "$HERE/../lib/review-default-base.sh" "$HERE/../lib/git-clean.sh" "$fx/scripts/lib/"
 REAL_MEMBER="$tmp/real-member.sh"
 cat > "$REAL_MEMBER" <<'EOS'
 #!/usr/bin/env bash
@@ -1805,7 +1806,7 @@ sys.exit(int(os.environ.get("PF_EXIT", "0")))
 PYEOF
 pf_run() {
     rm -f "$tmp/pf-err"
-    pf_out="$( (cd "$repo" && FAKE_RC=0 FAKE_OUT="$pf_findings" "$@" \
+    pf_out="$( (cd "$repo" && CR_PROFILE=paid FAKE_RC=0 FAKE_OUT="$pf_findings" "$@" \
         bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/pf-err" )"; pf_rc=$?
     pf_err="$(cat "$tmp/pf-err")"
 }

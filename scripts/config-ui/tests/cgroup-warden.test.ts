@@ -81,7 +81,7 @@ const propsOf = (b: ReturnType<typeof box>, unit: string) => {
 const CAPPED = ["t3code-claude-b1.scope", "t3code-claude-j1.scope", "t3code-claude-big.scope"];
 const CHIEFS = ["t3code-claude-c1.scope", "t3code-claude-s1.scope", "t3code-claude-r1.scope"];
 const UNTOUCHED = ["t3code-claude-o1.scope", "t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"];
-const WORKER = { MemoryHigh: `${6 * G}`, MemoryMax: `${8 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
+const WORKER = { MemoryHigh: `${12 * G}`, MemoryMax: `${16 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
 
 describe("cgroup warden", () => {
   test("observe mode applies no caps, protects chiefs and writes classes.json", async () => {
@@ -109,10 +109,10 @@ describe("cgroup warden", () => {
   });
 
   test("a cap is never set below usage + 1G or swap + 512M, and the raise is ledgered", async () => {
-    const b = box({ usage: { "t3code-claude-big.scope": [7 * G, 2 * G], "t3code-claude-b1.scope": [5 * G, 0] } });
+    const b = box({ usage: { "t3code-claude-big.scope": [13 * G, 2 * G], "t3code-claude-b1.scope": [5 * G, 0] } });
     await tick(b.o);
-    expect(propsOf(b, "t3code-claude-big.scope")).toEqual({ MemoryHigh: `${8 * G}`, MemoryMax: `${10 * G}`, MemorySwapMax: `${2 * G + 512 * M}`, CPUWeight: "30" });
-    expect(propsOf(b, "t3code-claude-b1.scope").MemoryHigh).toBe(`${6 * G}`);
+    expect(propsOf(b, "t3code-claude-big.scope")).toEqual({ MemoryHigh: `${14 * G}`, MemoryMax: `${18 * G}`, MemorySwapMax: `${2 * G + 512 * M}`, CPUWeight: "30" });
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryHigh).toBe(`${12 * G}`);
     expect(b.rows("cgroup-events.jsonl").map((r) => [r.unit, r.cause, r.threadId])).toEqual([["t3code-claude-big.scope", "late-classified", "fx-big"]]);
   });
 

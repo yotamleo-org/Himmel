@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-finish.sh - /pr-check finish half: verdict files in, then verdict writer, orphan check, impacted-suite record, thread gate and the clear-review-marker chokepoint; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage, anchor or git status unreadable, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed, and a --defer or --defer-to close exits with review-round.sh defer's own code (4 for an open Critical or Important).
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" [--prepublish] --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage, anchor or git status unreadable, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed, and a --defer or --defer-to close exits with review-round.sh defer's own code (4 for an open Critical or Important).
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 
 die() { echo "pr-finish: $2" >&2; exit "$1"; }
 
-head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
+prepublish=0 head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
 while [ $# -gt 0 ]; do
     case "$1" in
+        --prepublish) prepublish=1; shift ;;
         --head) head_arg="${2:-}"; shift 2 || die 2 "--head needs a value" ;;
         --verdicts) verdicts="${2:-}"; shift 2 || die 2 "--verdicts needs a value" ;;
         --suites) suites="${2:-}"; shift 2 || die 2 "--suites needs a value" ;;
@@ -61,8 +62,10 @@ cr="$himmel_dir/scripts/cr"
 [ "$head" = "$head_arg" ] || die 7 "--head $head_arg is not the live head $head: re-run the collect on the new head"
 porcelain=$(git status --porcelain) || die 2 "git status failed; cannot show the worktree is clean"
 [ -z "$porcelain" ] || die 5 "worktree is dirty; the verdicts judge the committed head"
-remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
-[ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch"
+if [ "$prepublish" = 0 ]; then
+    remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
+    [ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch"
+fi
 
 bash "$cr/write-verdicts.sh" batch --branch "$branch" --from-file "$verdicts" --check || die 20 "verdicts refused by write-verdicts.sh --check"
 bash "$cr/write-verdicts.sh" batch --branch "$branch" --from-file "$verdicts" || die 20 "verdicts refused by write-verdicts.sh"
@@ -124,7 +127,11 @@ if [ "$defer" -eq 1 ]; then
     exec bash "$cr/review-round.sh" defer --head "$head" --branch "$branch"
 fi
 clear_rc=0
-bash "$cr/clear-review-marker.sh" "$branch" || clear_rc=$?
+if [ "$prepublish" = 1 ]; then
+    bash "$cr/clear-review-marker.sh" --pre-push --tip "$head" "$branch" || clear_rc=$?
+else
+    bash "$cr/clear-review-marker.sh" "$branch" || clear_rc=$?
+fi
 [ "$clear_rc" -eq 0 ] || exit "$clear_rc"
 promote_rc=0
 bash "$cr/review-round.sh" promote --branch "$branch" --head "$head" || promote_rc=$?

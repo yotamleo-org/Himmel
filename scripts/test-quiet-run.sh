@@ -702,6 +702,47 @@ assert_usage "no '--', suite in a '-sub' directory" "bash scripts/cr/impacted-su
 OUT=$(uq bash quiet-run.sh suite -- bash ./-foo.test.ts); RC=$?
 assert_usage "JS/TS test file starting with '-'" "bash scripts/cr/impacted-suites.sh --run ./-foo.test.ts"
 
+CG="$SCRATCH/cg"
+mkdir -p "$CG/lib" "$CG/ci"
+git -C "$CG" init -q
+cp "$QUIET_RUN" "$CG/quiet-run.sh"
+cp "$REPO_ROOT"/scripts/lib/{suite-semaphore.sh,proc-tree.sh,chokepoint-seam-guard.sh,himmel-tmp.sh} "$CG/lib/"
+cp "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$CG/ci/"
+cat >"$CG/lib/cgroup-run.sh" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = --armed ]; then
+    [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && [ "${STUB_ARMED:-0}" = 1 ]; exit $?
+fi
+printf '%s\n' "$*" >>"$STUB_CALLS"
+shift 3
+HIMMEL_BATCH_SCOPE=1 exec "$@"
+STUB
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "scope=${HIMMEL_BATCH_SCOPE:-none}"\nexit 7\n' >"$CG/test-scope.sh"
+cg_run() {
+    : >"$SCRATCH/cg.calls"
+    rm -f "$SCRATCH/cg.ledger"
+    OUT=$(cd "$CG" && env -u HIMMEL_BATCH_SCOPE -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT \
+        HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/cg-sem" HIMMEL_SUITE_LEDGER="$SCRATCH/cg.ledger" \
+        STUB_CALLS="$SCRATCH/cg.calls" "$@" 2>&1); RC=$?
+    CG_LOG="${OUT##*log: }"
+    CG_LOG=$(cat "${CG_LOG%)}" 2>/dev/null || true)
+}
+cg_run env STUB_ARMED=1 bash quiet-run.sh suite -- bash test-scope.sh
+assert_rc "armed suite: the suite's exit code survives the wrap" 7 "$RC"
+assert_eq "armed suite: runs through cgroup-run" "--kind suite -- bash test-scope.sh" "$(cat "$SCRATCH/cg.calls")"
+assert_contains "armed suite: output is in the quiet-run log" "scope=1" "$CG_LOG"
+assert_contains "armed suite: the log names the caller's command" "cmd=bash test-scope.sh" "$CG_LOG"
+assert_contains "armed suite: the ledger names the suite" 'test-scope.sh' "$(cat "$SCRATCH/cg.ledger" 2>/dev/null)"
+cg_run env STUB_ARMED=0 bash quiet-run.sh suite -- bash test-scope.sh
+assert_rc "unarmed suite: exit code" 7 "$RC"
+assert_eq "unarmed suite: no wrap" "" "$(cat "$SCRATCH/cg.calls")"
+cg_run env STUB_ARMED=1 HIMMEL_BATCH_SCOPE=1 bash quiet-run.sh suite -- bash test-scope.sh
+assert_rc "suite already in a batch scope: exit code" 7 "$RC"
+assert_eq "suite already in a batch scope: no second wrap" "" "$(cat "$SCRATCH/cg.calls")"
+cg_run env STUB_ARMED=1 bash quiet-run.sh other -- bash test-scope.sh
+assert_eq "another label: no wrap" "" "$(cat "$SCRATCH/cg.calls")"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All quiet-run.sh guard cases passed."

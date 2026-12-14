@@ -263,9 +263,10 @@
       "default_path": "~/.himmel/eval-runs.jsonl",
       "override_env": "HIMMEL_EVAL_RUNS_LEDGER",
       "writer": "scripts/eval/lib/eval_runs.py",
-      "readers": ["scripts/eval/eval-compare", "scripts/observability/flow-exporter.ts", "scripts/eval/worker-digest/tool-health.mjs"],
+      "readers": ["scripts/eval/eval-compare", "scripts/observability/flow-exporter.ts", "scripts/eval/worker-digest/tool-health.mjs", "scripts/config-ui/rag-eval.ts", "scripts/handover/chief-kit/tick.sh"],
       "format": "jsonl",
-      "rotation": "none",
+      "rotation": "baseline-preserving-zst",
+      "rotation_active": false,
       "retention": "unbounded",
       "schema_version": 1,
       "envelope": ["v", "ts", "host", "source", "kind"],
@@ -581,7 +582,8 @@
         "scripts/eval/weekly-rollup.py"
       ],
       "format": "jsonl",
-      "rotation": "none",
+      "rotation": "key-latest-plus-window-zst",
+      "rotation_active": false,
       "retention": "unbounded",
       "schema_version": 1,
       "envelope": [],
@@ -669,7 +671,8 @@
         "scripts/eval/worker-digest/chain-incidents.mjs"
       ],
       "format": "jsonl",
-      "rotation": "none",
+      "rotation": "incident-window-zst",
+      "rotation_active": false,
       "retention": "unbounded",
       "schema_version": 1,
       "envelope": [

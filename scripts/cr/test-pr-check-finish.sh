@@ -158,6 +158,16 @@ FIN_HEAD=$(git -C "$TMP/work" rev-parse HEAD) run_finish
 assert_eq "unpushed: exit 6" 6 "$RC"
 assert_lacks "unpushed: nothing written" "$CALLS" "write-verdicts"
 
+HEAD_SHA=$(git -C "$TMP/work" rev-parse HEAD)
+run_finish --prepublish
+assert_eq "prepublish unpushed" 0 "$RC"
+assert_has "prepublish tip" "$CALLS" "clear-review-marker --pre-push --tip $HEAD_SHA feat/x"
+: > "$LOG"
+echo 'VERDICT [codex-1] = agreed' > "$TMP/work/.git/cr-aggregate-verdicts/feat/x"
+run_finish --prepublish
+assert_eq "prepublish blocked" 21 "$RC"
+assert_lacks "prepublish held" "$CALLS" "clear-review-marker"
+
 new_repo
 OUT=$(cd "$TMP/work" && PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" bash "$SCRIPT" --head "$HEAD_SHA" --suites "$TMP/in/suites" 2>&1)
 RC=$?

@@ -230,13 +230,13 @@ function gate1c(o = {}) {
 test('gate_1c_passes_on_observe_rows_and_prints_the_worker_cap', () => {
   const r = gate1c({ peak: 4 * G });
   assert.equal(r.code, 0, r.all);
-  assert.match(r.out, new RegExp(`^PASS rows=\\d+ worker_peak=${4 * G} worker_cap=${8 * G}`));
+  assert.match(r.out, new RegExp(`^PASS rows=\\d+ worker_peak=${4 * G} worker_cap=${16 * G}`));
 });
 
 test('gate_1c_fails_until_the_values_file_holds_the_cap_the_observed_peak_needs', () => {
-  const r = gate1c({ peak: 6 * G });
+  const r = gate1c({ peak: 14 * G });
   assert.equal(r.code, 1, r.all);
-  assert.match(r.out, new RegExp(`^FAIL worker peak ${6 * G} needs class_values\\.worker MemoryHigh=${7 * G} MemoryMax=${9 * G}`));
+  assert.match(r.out, new RegExp(`^FAIL worker peak ${14 * G} needs class_values\\.worker MemoryHigh=${13 * G} MemoryMax=${17 * G}`));
 });
 
 test('gate_1c_fails_until_observe_mode_has_lasted_the_whole_window', () => {

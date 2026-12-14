@@ -1,0 +1,439 @@
+#!/usr/bin/env bash
+
+set -uo pipefail
+die() { echo "prepublish: $*" >&2; exit 2; }
+case "${HIMMEL_REPO:-}" in /*) ;; *) die "use an absolute HIMMEL_REPO" ;; esac
+anchor=$HIMMEL_REPO/scripts
+# shellcheck disable=SC1091
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-prepublish.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+# shellcheck disable=SC1091
+. "$anchor/lib/review-default-base.sh" || exit 2
+# shellcheck disable=SC1091
+. "$anchor/lib/git-clean.sh" || exit 2
+git_env_scrub
+export GIT_NO_REPLACE_OBJECTS=1
+if ! base=$(cr_default_base_ref); then
+    if [ "$#" = 1 ] && [ "$1" = active ]; then
+        git rev-parse --git-dir >/dev/null || exit 2
+        # shellcheck disable=SC1091
+        . "$anchor/lib/pr-head-reviewed.sh" || exit 2
+        rc=0
+        pr_default_has_prepublish . || rc=$?
+        if [ "$rc" = 3 ]; then echo inactive; exit 3; fi
+    fi
+    die "cannot resolve origin default branch"
+fi
+db=${base#refs/remotes/origin/}
+if [ "${1:-}" = active ]; then
+    [ "$#" = 1 ] || die "active takes no arguments"
+    entry=$(git ls-tree --full-tree "$base" -- scripts/cr/pr-check-prepublish.sh) || die "cannot inspect default tree"
+    if [ -z "$entry" ]; then echo inactive; exit 3; fi
+    echo active
+    exit 0
+fi
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+tip=$(git rev-parse --verify HEAD) || exit 2
+branch=$(git symbolic-ref --quiet --short HEAD) || die "need a named branch"
+export SHARED_BRANCH_LOCK_NS=himmel-prepublish
+lock="$anchor/lib/shared-branch-lock.sh"
+locked=0 failed=0
+# shellcheck disable=SC1091
+. "$anchor/lib/prim.sh" || exit 2
+tmp=$(tmpdir) || die "no scratch directory"
+# shellcheck disable=SC2329
+cleanup() {
+    rm -rf "$tmp"
+    if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
+}
+trap cleanup EXIT
+fail() { if [ "$1" = evidence ]; then evidence_failed=1; fi; printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; }
+pass() { printf 'PASS %s\n' "$1"; }
+skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
+
+inventory() {
+    cat <<'GATES'
+tree ci/check-test-ratchet.sh range
+tree ci/check-host-file-read-sinks.sh range
+tree hooks/check-unchecked-mktemp.sh range
+tree ci/check-commit-range.sh base
+tree ci/check-hooks-on-pr-range.sh platforms
+tree ci/check-hooks-on-pr-range.sh security
+tree docs/check-version-timing-words.sh added
+base ci/shellcheck-pr-range.sh base
+base ci/check-hardcoded-env-values.sh base ci/hardcoded-env-values-allow.txt
+base lint/check-history-comments.sh range lint/ticket-refs.awk lint/ticket-ref-allow.tsv
+base lint/check-new-ticket-ids.sh range lint/ticket-refs.awk lint/ticket-ref-allow.tsv
+base lint/check-new-comments.sh range lint/comment-count.awk lint/ticket-refs.awk lint/ticket-ref-allow.tsv
+base lint/check-platform-dropped.sh range lint/platform-dropped-allow.json handover/chief-kit/platform-dropped.re
+base lint/check-no-tmp-literal.sh range lint/no-tmp-literal-allow.tsv
+base lint/check-no-npx-test-tools.sh range
+exclude ci/pr-plan.sh CI job selection needs the event payload
+exclude lint/skill-lint.sh CI selects full or incremental lint from the event and workflow changes
+GATES
+}
+
+gate() (
+    local src=$1 path=$2 form=$3 dir=scripts file
+    shift 3
+    if [ "$src" = base ]; then
+        dir=$tmp/scripts
+        for file in "$path" "$@"; do
+            mkdir -p "$dir/${file%/*}" && git show "$mb:scripts/$file" > "$dir/$file" && [ -s "$dir/$file" ] || exit 2
+        done
+    fi
+    case "$form" in
+        platforms|security|base)
+            export TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL
+            unset TICKET_ID_TRUSTED_AUTHOR ;;
+    esac
+    case "$form" in
+        platforms|security) set -- --attest "$form" --base "$mb" ;;
+        range|added) set -- "--$form" "$mb" ;;
+        base) set -- "$mb" ;;
+        *) exit 2 ;;
+    esac
+    bash "$dir/$path" "$@"
+)
+ranges() {
+    local src path form deps bad=0
+    local -a dep_arr
+    while read -r src path form deps; do
+        [ "$src" != exclude ] || continue
+        IFS=' ' read -r -a dep_arr <<< "$deps"
+        if ! gate "$src" "$path" "$form" ${dep_arr[@]+"${dep_arr[@]}"} </dev/null > "$tmp/out" 2>&1; then
+            cat "$tmp/out"
+            fail range-gates "${path##*/} $form" "fix the reported violation"
+            bad=1
+        fi
+    done < <(inventory)
+    if [ "$bad" = 0 ]; then pass range-gates; fi
+}
+review() {
+    if bash "$anchor/cr/clear-review-marker.sh" --pre-push --tip "$tip" "$branch"; then
+        pass review
+    else
+        fail review "review incomplete" "bash \"$anchor/cr/pr-check-collect.sh\" --prepublish, adjudicate the findings, then bash \"$anchor/cr/pr-check-finish.sh\" --prepublish --head $tip --verdicts <file> --suites <file>"
+        return 1
+    fi
+}
+clean() {
+    local state
+    state=$(git status --porcelain) && [ -z "$state" ] &&
+        [ "$(git symbolic-ref HEAD)" = "refs/heads/$branch" ] && [ "$(git rev-parse "refs/heads/$branch")" = "$tip" ]
+}
+
+reuse() {
+    local old suite rc
+    [ -s "$log" ] || return 0
+    awk '{last[$2]=$0} END {for (s in last) print last[s]}' "$log" > "$tmp/latest" || return 1
+    while read -r old suite rc; do
+        [[ "$rc" = 0 && "$old" =~ ^[0-9a-f]{40}$ ]] || continue
+        grep -Fxq -- "$suite" "$tmp/impacted" || continue
+        if [ "$old" != "$tip" ]; then
+            git merge-base --is-ancestor "$old" "$tip" || continue
+            if [ ! -f "$tmp/$old" ]; then
+                bash "$impact" "$old..$tip" > "$tmp/$old" || return 1
+                git diff --name-only --no-renames "$old" "$tip" >> "$tmp/$old" || return 1
+            fi
+            grep -Fxq -- "$suite" "$tmp/$old" && continue
+        fi
+        printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+    done < "$tmp/latest"
+}
+
+shell_batch() {
+    local list=$1 suite reason rc=0
+    shift
+    awk 'FILENAME==ARGV[1] {seen[$0];next} /\.sh$/ && !($0 in seen)' "$tmp/passed" "$list" > "$tmp/run" || return 1
+    [ -s "$tmp/run" ] || return 0
+    while IFS= read -r suite; do
+        case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
+    done < "$tmp/passed"
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-1800}" \
+        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
+    if [ "$rc" != 0 ]; then
+        cat "$tmp/results"
+        if grep -q '^ERROR: no suites ran under scan root .*(all discovered suites were skipped)' "$tmp/results"; then rc=0; fi
+    fi
+    awk '/^\[PASS\] / {print $2}' "$tmp/results" > "$tmp/ok" || return 1
+    awk '/^\[FAIL\] / {print $2}' "$tmp/results" > "$tmp/red" || return 1
+    awk '/^\[SKIP\] / {s=$2; sub(/^\[SKIP\] [^ ]+ +(— +)?/, ""); print s "\t" $0}' "$tmp/results" > "$tmp/skip" || return 1
+    while IFS= read -r suite; do
+        reason=$(awk -F '\t' -v s="$suite" '$1==s {print $2; exit}' "$tmp/skip") || return 1
+        case "$reason" in 'not in --only-list'*|'impacted:'*|'skipped via --skip-extra'*|'docs-only '*) reason="" ;; esac
+        if grep -Fxq -- "$suite" "$tmp/red"; then reason=""
+        elif grep -Fxq -- "$suite" "$tmp/ok"; then
+            printf '%s\n' "$suite" >> "$tmp/passed" && printf '%s %s 0\n' "$tip" "$suite" >> "$log" || return 1
+            continue
+        fi
+        if [ -n "$reason" ]; then
+            echo "SUITE $suite = SKIP $reason"
+            printf '%s\t%s\n' "$suite" "$reason" >> "$tmp/skipped" || return 1
+        else
+            echo "no pass for $suite" >&2
+            printf '%s\n' "$suite" >> "$tmp/failed" && printf '%s %s 1\n' "$tip" "$suite" >> "$log" || return 1
+            rc=1
+        fi
+    done < "$tmp/run"
+    return "$rc"
+}
+
+local_suite() (
+    unset GIT_NO_REPLACE_OBJECTS
+    case "$1" in
+        marketplace/plugins/claude-hud/tests/*)
+            cd marketplace/plugins/claude-hud && npm run build && node --test "${1#marketplace/plugins/claude-hud/}" ;;
+        marketplace/plugins/pstack/skills/statechart/scripts/test/*)
+            cd marketplace/plugins/pstack/skills/statechart/scripts &&
+                node --disable-warning=ExperimentalWarning --test "${1#marketplace/plugins/pstack/skills/statechart/scripts/}" ;;
+        *)
+            if grep -q "[\"']bun:test[\"']" "$1"; then bun test "./$1"
+            elif grep -q "[\"']node:test[\"']" "$1"; then node --test "$1"
+            else exit 2
+            fi ;;
+    esac
+)
+
+suites() {
+    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0
+    [ ! -L "$log" ] || return 1
+    bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
+    bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
+    awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
+    awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
+    suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" || return 1
+    reuse || return 1
+    if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then
+        if bash "$impact" --fast-local "$mb..$tip"; then
+            awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
+        else
+            bad=1
+        fi
+    fi
+    shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    while IFS= read -r suite; do
+        case "$suite" in *.sh) continue ;; esac
+        grep -Fxq -- "$suite" "$tmp/passed" && continue
+        rc=0
+        env -u GIT_NO_REPLACE_OBJECTS bash "$impact" --run "$suite" || rc=$?
+        if [ "$rc" = 2 ] && ! bash "$impact" --runner "$suite" >/dev/null 2>&1; then
+            rc=0
+            local_suite "$suite" </dev/null || rc=$?
+        fi
+        printf '%s %s %s\n' "$tip" "$suite" "$rc" >> "$log" || return 1
+        if [ "$rc" = 0 ]; then echo "$suite" >> "$tmp/passed"; else echo "$suite" >> "$tmp/failed"; bad=1; fi
+    done < "$tmp/local"
+    awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
+        FILENAME==ARGV[2] {failed[$0];next}
+        FILENAME==ARGV[3] {passed[$0];next}
+        FILENAME==ARGV[4] {skipped[$1]=$2;next}
+        FILENAME==ARGV[5] {ci[$0];next}
+        $0 in failed {next}
+        $0 in passed {print "SUITE " $0 " = PASS"; next}
+        $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
+        $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
+        $0 in ci {print "SUITE " $0 " = CI"}' \
+        "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/impacted" > "$tmp/verdicts" || return 1
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" || bad=1
+    return "$bad"
+}
+
+evidence_key() {
+    local key=$1 mirror project result side ref expect
+    mirror="$HOME/.himmel/state/jira-mirror/${key%%-*}/$key.md"
+    if [ ! -r "$mirror" ] || ! node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs" \
+        --draft "$mirror" --sections Proof | jq -er .Proof > "$tmp/proof"; then
+        fail evidence "mirror unreadable" "sync the jira mirror"; return
+    fi
+    cat "$tmp/proof" >> "$tmp/proofs" || die "cannot save Proof"
+    if ! result=$(bash "$anchor/evidence/required.sh" decide --proof "$tmp/proof" --changed "$tmp/changed"); then
+        fail evidence "unreadable input" "check $key Proof"; return
+    fi
+    case "$result" in
+        "evidence: not required ("*")") skip evidence "$result"; return ;;
+        "evidence: required") ;;
+        *) fail evidence "unreadable input" "check $key Proof"; return ;;
+    esac
+    if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
+    project=$(printf '%s' "${key%%-*}" | tr '[:upper:]' '[:lower:]')
+    if ! git cat-file -e "$tip:scripts/evidence/drivers/$project/${key#*-}.sh" 2>/dev/null; then
+        fail evidence "no driver" "add a driver for $key"; return
+    fi
+    if [ -z "$mutate" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
+    evidence_status=0
+    for side in before after mutant; do
+        ref=$tip expect=fails
+        set --
+        case "$side" in
+            before) ref=$mb ;;
+            after) expect=holds ;;
+            mutant) set -- --base "$mb" --mutate "$mutate" ;;
+        esac
+        bash "$anchor/evidence/record.sh" --mode verify --ticket "$key" --driver-ref "$tip" --side "$side" \
+            --ref "$ref" --expect "$expect" --out "$tmp/$key-$side" "$@" || fail evidence "$side $key" "check the driver and mutation"
+    done
+}
+other_steps() {
+    local keys key evidence_failed=0
+    if suites; then pass suites; else fail suites "suite run or record failed" "fix and rerun the failing suites"; fi
+    if [ ! -f "$anchor/cr/coderabbit-local.mjs" ]; then
+        rabbit_status=skip
+        skip coderabbit not-installed
+    else
+        local rc=0
+        node "$anchor/cr/coderabbit-local.mjs" --base "$mb" || rc=$?
+        case "$rc" in
+            0) pass coderabbit ;;
+            4) rabbit_status=skip; skip coderabbit unavailable ;;
+            *) fail coderabbit "local review failed" "resolve findings or check local availability" ;;
+        esac
+    fi
+    # shellcheck disable=SC1091
+    . "$anchor/lib/ticket-status.sh" || die "missing ticket helper"
+    if keys=$(ticket_keys_from_title "$(head -n 1 "$tmp/title")"); then
+        for key in $keys; do evidence_key "$key"; done
+        if [ "$evidence_status" = 0 ] && [ "$evidence_failed" = 0 ]; then pass evidence; fi
+    else
+        fail evidence "no ticket key" "include a bracketed ticket in the title"
+    fi
+}
+
+
+check() {
+    local title="" body="" pr mutate=""
+    local docs_status=0 rabbit_status=0 evidence_status=skip suite_count=0
+    while [ $# -gt 0 ]; do
+        [ $# -ge 2 ] || die "missing argument"
+        case "$1" in
+            --title-file) title=$2 ;;
+            --body-file) body=$2 ;;
+            --mutate) mutate=$2 ;;
+            *) die "unknown argument $1" ;;
+        esac
+        shift 2
+    done
+    [ -f "$title" ] && [ -f "$body" ] || die "supply --title-file and --body-file"
+    if [ "$branch" = "$db" ] || ! clean; then die "need a clean feature branch"; fi
+    SHARED_BRANCH_LOCK_HOLDER_PID=$$ bash "$lock" acquire . "$branch" check || die "branch locked"
+    locked=1
+    record_path
+    rm -f "$cert" || die "cannot invalidate certificate"
+    git fetch origin "$db" || die "fetch failed"
+    mb=$(git merge-base "$base" "$tip") || die "no merge base"
+    git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
+    mkdir -p "${cert%/*}" || die "no record directory"
+    cp -- "$title" "$tmp/title" || die "unreadable title"
+    cp -- "$body" "$tmp/body" || die "unreadable body"
+    ranges
+    if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
+        docs_status=skip
+        skip documented-commands no-docs-skills-hooks
+    elif DOCCMD_SRC_ROOT="$PWD" DOCCMD_MANIFEST="$PWD/scripts/testing/documented-commands.tsv" DOCCMD_ONLY="" \
+        bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"; then
+        pass documented-commands
+    else
+        fail documented-commands "broken command" "update the documentation"
+    fi
+    other_steps
+    if bash scripts/ci/check-pr-body-local.sh "$tmp/title" "$tmp/body"; then
+        pass body
+    else
+        fail body "invalid PR" "correct the title and body"
+    fi
+    review
+    if pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number') && [[ "$pr" =~ ^[0-9]+$ ]]; then
+        bash "$anchor/handover/chief-kit/ready-check.sh" --only 7 "$pr" 2>&1 | sed 's/^/INFO /'
+    fi
+    if [ "$failed" = 0 ]; then
+        clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
+        write_certificate
+    fi
+    exit "$failed"
+}
+
+record_path() {
+    local dir=$common/cr-prepublish part rest=$branch
+    case "$branch/" in *.[Ss][Uu][Ii][Tt][Ee][Ss]/*) die "reserved suite log path" ;; esac
+    while :; do
+        [ ! -L "$dir" ] || die "unsafe record directory"
+        case "$rest" in
+            */*) part=${rest%%/*}; dir=$dir/$part; rest=${rest#*/} ;;
+            *) break ;;
+        esac
+    done
+    cert=$dir/$rest
+    [ ! -L "$cert" ] && [ ! -d "$cert" ] || die "unsafe certificate"
+}
+write_certificate() {
+    local t b p
+    # shellcheck disable=SC1091
+    . "$anchor/lib/sha256-bin.sh" || exit 2
+    t=$(sha256_hex "$tmp/title") || die "cannot hash title"
+    b=$(sha256_hex "$tmp/body") || die "cannot hash body"
+    p=$(sha256_hex "$tmp/proofs") || die "cannot hash inputs"
+    umask 077
+    if ! printf '%s\n' 'v 1' "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
+        'step range-gates 0' "step documented-commands $docs_status" "step suites 0 $suite_count" \
+        "step coderabbit $rabbit_status" "step evidence $evidence_status" 'step body 0' 'step review 0' | atomic_write "$cert"; then
+        die "cannot save certificate"
+    fi
+}
+
+refuse() { echo "REFUSED $1"; failed=1; }
+verify() {
+    local requested="" record_only=0 cert_head
+    branch=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --branch) branch=${2:-}; shift 2 || die "missing branch" ;;
+            --tip) requested=${2:-}; shift 2 || die "missing tip" ;;
+            --record-only) record_only=1; shift ;;
+            *) die "unknown argument $1" ;;
+        esac
+    done
+    git check-ref-format "refs/heads/$branch" && [ "$requested" = "$tip" ] &&
+        [ "$(git rev-parse --verify "refs/heads/$branch")" = "$tip" ] || die "branch and tip must match HEAD"
+    mb=$(git merge-base "$base" "$tip") || die "no merge base"
+    record_path
+    if [ ! -f "$cert" ]; then refuse missing-certificate; exit 1; fi
+    [ "$(git symbolic-ref HEAD)" = "refs/heads/$branch" ] || die "branch is not checked out"
+    if ! awk '
+        NR==1 && $0=="v 1" {next}
+        NR==2 && /^branch [^ ]+$/ {next}
+        NR==3 && /^head [0-9a-f]+$/ && length==45 {next}
+        NR==4 && /^base [0-9a-f]+$/ && length==45 {next}
+        NR==5 && /^inputs [0-9a-f]+ [0-9a-f]+ ([0-9a-f]+|-)$/ && length($2)==64 && length($3)==64 && (length($4)==64 || $4=="-") {next}
+        NR==6 && $0=="step range-gates 0" {next}
+        NR==7 && /^step documented-commands (0|skip)$/ {next}
+        NR==8 && /^step suites 0 [0-9]+$/ {next}
+        NR==9 && /^step coderabbit (0|skip)$/ {next}
+        NR==10 && /^step evidence (0|skip)$/ {next}
+        NR==11 && $0=="step body 0" {next}
+        NR==12 && $0=="step review 0" {next}
+        {bad=1}
+        END {exit (bad || NR!=12)}
+    ' "$cert"; then refuse invalid-format; fi
+    [ "$(sed -n '2p' "$cert")" = "branch $branch" ] || refuse wrong-branch
+    cert_head=$(sed -n '3s/^head //p' "$cert")
+    [ "$cert_head" = "$tip" ] || refuse stale-head
+    [ "$(sed -n '4p' "$cert")" = "base $mb" ] || refuse stale-base
+    if ! HOME=/dev/null jq -ne --arg h "$tip" --arg b "$branch" '
+        reduce (inputs | select(.kind=="impacted" and .head==$h and .branch==$b)) as $r (null; $r)
+        | .status=="ok" and (.rc // 0)==0 and (.unverdicted_n // 0)==0' "$common/cr-critic-scores.jsonl" >/dev/null; then
+        refuse impacted
+    fi
+    if [ "$failed" = 0 ] && [ "$record_only" = 0 ]; then
+        clean || { refuse dirty; exit 1; }
+        ranges
+        [ "$failed" = 0 ] || refuse range-gates
+        review || refuse review
+    fi
+    exit "$failed"
+}
+
+case "${1:-}" in
+    verify) shift; verify "$@" ;;
+    check) shift; check "$@" ;;
+    *) die "expected active, check or verify" ;;
+esac
