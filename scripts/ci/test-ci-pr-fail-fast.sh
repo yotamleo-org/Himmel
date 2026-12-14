@@ -61,14 +61,17 @@ else
 fi
 if python3 -I - "$CI_YML" <<'PYAML'
 import sys
-import yaml
+try:
+    import yaml
+except ImportError:
+    sys.exit("Install PyYAML for python3 as pinned in .github/ci-image/requirements-ci.txt")
 
 with open(sys.argv[1]) as source:
     workflow = yaml.safe_load(source)
-for scope in [workflow, *workflow["jobs"].values()]:
+for name, scope in [("workflow", workflow), *workflow["jobs"].items()]:
     permissions = scope.get("permissions", {})
     if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("actions") == "write"):
-        sys.exit(1)
+        sys.exit(f"{name} grants Actions write access via {permissions}")
 PYAML
 then ok "no actions write permission"
 else bad "could not verify absence of actions write permission"; fi

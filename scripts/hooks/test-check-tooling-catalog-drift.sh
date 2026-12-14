@@ -29,6 +29,10 @@ reject() {
 }
 
 commands=docs/commands-catalog.md
+printf '\n' >> "$commands"
+git add "$commands"
+bash "$hook"
+echo 'ok - current staged commands catalog passes'
 echo stale > "$commands"
 git add "$commands"
 reject 'node scripts/lib/gen-commands-catalog.mjs write'
