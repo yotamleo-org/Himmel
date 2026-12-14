@@ -45,7 +45,7 @@ if any("r.jina.ai" in url for url in urls) or "jina-reader" in sources:
 if sources != keyless:
     sys.exit("an unconfigured backend is still probed")
 
-sources, urls = run({"FIRECRAWL_API_KEY": "placeholder"})
+sources, urls = run({"FIRECRAWL_API_KEY": "x"})
 firecrawl = [url for url in urls if "firecrawl" in url]
 if sources != keyless | {"firecrawl"} or firecrawl != ["https://api.firecrawl.dev/v2/team/credit-usage"]:
     sys.exit("a configured Firecrawl key is not checked by credit-usage alone")
