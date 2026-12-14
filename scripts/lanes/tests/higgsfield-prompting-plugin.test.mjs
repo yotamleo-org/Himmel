@@ -39,7 +39,7 @@ test('marketplace entry is a local MIT plugin with manifest and README', () => {
   assert.ok(existsSync(PLUGIN), 'plugin dir missing');
   const pj = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(pj.name, 'higgsfield-prompting');
-  assert.equal(pj.version, '0.1.0');
+  assert.equal(pj.version, '0.1.1');
   const readme = readFileSync(join(PLUGIN, 'README.md'), 'utf8');
   assert.match(readme, /plugin disable higgsfield-prompting@himmel/);
   assert.match(readme, /plugin uninstall higgsfield-prompting@himmel/);
@@ -71,6 +71,48 @@ test('Antigravity and Codex design/creative profiles wire higgsfield-prompting w
     const local = (agy.localSkills ?? []).find((x) => x.path === 'marketplace/plugins/higgsfield-prompting/skills');
     assert.ok(local && local.include.includes('higgsfield-prompting'), `antigravity ${p} loads local skill`);
     assert.ok(CODEX.profiles[p].requireSkills.includes('higgsfield-prompting'), `codex ${p} requires higgsfield-prompting`);
+  }
+});
+
+test('every profile that activates Higgsfield pairs it with higgsfield-prompting and its lane prompting skill', () => {
+  for (const [name, p] of Object.entries(REG.profiles)) {
+    if (!p) continue;
+    const enabled = p.enable ?? [];
+    if (enabled.includes('higgsfield-skills@himmel')) {
+      assert.ok(enabled.includes(ID), `claude profile ${name} enables higgsfield-skills@himmel without ${ID}`);
+    }
+  }
+  for (const [name, p] of Object.entries(AGY.profiles)) {
+    if (!(p.fromProfiles ?? []).includes('design-imagegen')) continue;
+    assert.ok((p.excludePlugins ?? []).includes(ID), `antigravity ${name} excludes ${ID} from plugin scan`);
+    const locals = (p.localSkills ?? []).flatMap((x) => x.include ?? []);
+    assert.ok(locals.includes('higgsfield-prompting'), `antigravity ${name} must load higgsfield-prompting`);
+    assert.ok(locals.includes('gemini-prompting'), `antigravity ${name} must load gemini-prompting`);
+  }
+  for (const [name, p] of Object.entries(CODEX.profiles)) {
+    const req = p.requireSkills ?? [];
+    if (req.some((s) => s.startsWith('higgsfield-'))) {
+      assert.ok(req.includes('higgsfield-prompting'), `codex ${name} requires higgsfield-* without higgsfield-prompting`);
+      assert.ok(req.includes('gpt-prompting'), `codex ${name} must require gpt-prompting`);
+      assert.ok((p.dropSkills ?? []).includes('gemini-prompting'), `codex ${name} must drop gemini-prompting`);
+    }
+  }
+});
+
+test('versioned Higgsfield model catalog stays in sync with plugin version and reference guides', () => {
+  const cat = JSON.parse(readFileSync(join(ROOT, 'scripts', 'models', 'higgsfield-models.json'), 'utf8'));
+  const pj = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(cat.version, 1);
+  assert.equal(cat.plugin_version, pj.version);
+  assert.match(cat.synced_at, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(cat.cli_version, /^\d+\.\d+\.\d+/);
+  assert.ok(cat.models.length >= 50);
+  const skillText = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
+  for (const m of cat.models) {
+    const refPath = join(SKILL_DIR, m.guide_ref);
+    assert.ok(existsSync(refPath), `missing guide_ref ${m.guide_ref} for ${m.job_type}`);
+    const refText = readFileSync(refPath, 'utf8');
+    assert.ok(refText.includes(m.job_type) || skillText.includes(m.job_type), `${m.job_type} missing from ${m.guide_ref}`);
   }
 });
 

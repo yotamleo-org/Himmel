@@ -5,6 +5,15 @@ Applies to image models `text2image_soul_v2`, `soul_cinematic`, `soul_cast`, `so
 `cinematic_studio_3_0`, `cinematic_studio_2_5`, `cinematic_studio_image`,
 `cinematic_studio_soul_cast`, `cinematic_studio_soul_location`, and `soul_cinema_studio`.
 
+## Models, credits & levels (synced 2026-12-14, CLI 1.2.2)
+
+| `job_type` | Default credits | Quality / Levels | Notes |
+|---|---:|---|---|
+| `text2image_soul_v2` | 0.12 | `quality`: `1.5k`\|**`2k`** | Ultra-cheap photorealistic Soul 2.0 stills |
+| `soul_cinematic` | 0.12 | `quality`: `1.5k`\|**`2k`** | Cinematographer optics / halation stills |
+| `soul_location` | 0.12 | default | Locked location stills for multi-shot consistency |
+| `soul_cast` | varies | requires character inputs | Turnaround sheets (check `higgsfield generate cost soul_cast ...`) |
+
 ## Drop buzzwords; write a cinematographer's 5-line shot brief
 
 Avoid empty tokens like `"8K, masterpiece, hyper-cinematic, trending"`. Treat Soul and Cinema

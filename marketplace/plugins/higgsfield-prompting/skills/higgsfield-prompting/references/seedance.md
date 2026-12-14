@@ -2,6 +2,16 @@
 
 Applies to `seedance_2_0`, `seedance_2_0_mini`, and `seedance_2_5`.
 
+## Models, credits & levels (synced 2026-12-14, CLI 1.2.2)
+
+| `job_type` | Default credits | Resolution | Mode / Effort knobs | Duration & Audio |
+|---|---:|---|---|---|
+| `seedance_2_0_mini` | 5 | `480p`, **`720p`** | `bitrate_mode`: `standard`\|`high`; `genre`: `auto`\|`action`\|`horror`\|`comedy`\|`noir`\|`drama`\|`epic` | `duration=5`, `generate_audio=true` |
+| `seedance_2_0` | 22.5 | `480p`, **`720p`**, `1080p`, `4k` | `mode`: `std`\|`fast`; `bitrate_mode`: `standard`\|`high`; `genre` | `duration=5`, `generate_audio=true` |
+| `seedance_2_5` | 35 | `480p`, **`720p`**, `1080p`, `4k` | `draft=false\|true`; `mode`: `t2v`\|`omni_reference`\|`video_edit`\|`video_extension`; `bitrate_mode`: `standard`\|`high` | `duration=5`, `generate_audio=true` |
+
+Use `seedance_2_0_mini` (5 cr) or `seedance_2_5` with `draft=true` to iterate before spending 35+ cr on final renders.
+
 ## Core structure
 
 Seedance is a multi-shot, narrative-arc video engine. State the shot container **upfront** before

@@ -3,6 +3,12 @@
 Applies to `magi_2` (native audio-video generation, 4–30 seconds at up to 1080p, supporting
 References — up to 10 images, 5 videos, 5 audio files — or start/end Frames).
 
+## Model, credits & levels (synced 2026-12-14, CLI 1.2.2)
+
+| `job_type` | Default credits | Resolution | Mode / Effort knobs | Duration & Audio |
+|---|---:|---|---|---|
+| `magi_2` | 12.5 | **`1080p`** | `enhance_prompt=false\|true` (keep `false` when passing an already-structured 6-part prompt) | `duration=5`, `generate_audio=true\|false` |
+
 ## Strict six-part order
 
 Write MAGI-2 prompts like director's notes in this exact order so fixed details lock in before

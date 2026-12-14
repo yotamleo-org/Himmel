@@ -2,6 +2,17 @@
 
 Applies to `happy_wan`, `happy_wan_prime`, `wan2_6`, `wan2_7`, `wan3_0`, and `wan3_0_prime`.
 
+## Models, credits & levels (synced 2026-12-14, CLI 1.2.2)
+
+| `job_type` | Default credits | Resolution | Mode / Effort knobs | Duration & Audio |
+|---|---:|---|---|---|
+| `wan2_6` | 7.5 | `quality`: **`720p`**\|`1080p` | Legacy Wan 2.6 | `duration`: **`5`**\|`10`\|`15` |
+| `wan2_7` | 7.5 | **`720p`**, `1080p` | First/last frame & multi-ref | `duration=5` |
+| `wan3_0` | 7.5 | `480p`, **`720p`**, `1080p` | Standard Wan 3.0 | `duration=5`, `generate_audio=true` |
+| `happy_wan` | 10 | `480p`, **`720p`**, `1080p` | `mode`: `generate`\|`video_edit`\|`video_extend` | `duration=5`, `generate_audio=true` |
+| `wan3_0_prime` | 13.75 | `480p`, **`720p`**, `1080p` | Higher-fidelity Wan 3.0 | `duration=5`, `generate_audio=true` |
+| `happy_wan_prime` | 15 | `480p`, **`720p`**, `1080p` | Higher-fidelity HappyWan (`generate`\|`video_edit`\|`video_extend`) | `duration=5`, `generate_audio=true` |
+
 ## HappyWan (`happy_wan`, `happy_wan_prime`)
 
 Supports 2–45 second clips (up to 1080p) across four modes: **References**, **Frames**, **Edit**,

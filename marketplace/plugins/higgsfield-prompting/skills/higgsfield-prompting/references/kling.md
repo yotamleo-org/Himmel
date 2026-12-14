@@ -4,6 +4,20 @@ Applies to `kling3_0`, `kling3_0_turbo`, `kling_o3_image_reference`, `kling_o3_f
 `kling_video_edit`, `kling4_0`, `kling_4_0_flash`, `kling_4_5_preview`, and workflow
 `kling3_0_motion_control`.
 
+## Models, credits & levels (synced 2026-12-14, CLI 1.2.2)
+
+| `job_type` | Default credits | Resolution / Tier | Mode / Effort knobs | Duration & Audio |
+|---|---:|---|---|---|
+| `kling_o3_image_reference` | 6.25 | `mode`: **`std`**\|`pro`\|`4k` | Omni image-reference control | `duration=5`, `sound=on\|off` |
+| `kling_o3_flf` | 6.25 | `mode`: **`std`**\|`pro`\|`4k` | Omni first/last frame bridge | `duration=5`, `sound=on\|off` |
+| `kling3_0_turbo` | 7.5 | **`720p`**, `1080p` | Fast Kling 3.0 tier | `duration=5` |
+| `kling3_0` | 10 | `mode`: **`std`**\|`pro`\|`4k` | Elements + physics motion | `duration=5`, `sound=on\|off` |
+| `kling_4_0_flash` | 15 | **`720p`** | `mode`: `text-to-video`\|`image-to-video`\|`reference-to-video`\|`video-edit` | `duration=10` |
+| `kling_4_5_preview` | 25 | `480p`, **`1080p`** | `draft=false\|true`; `prompt_mode`: `director`\|`precision` | `duration=10` |
+| `kling4_0` | 37.5 | `720p`, **`1080p`**, `4k` | `dynamic_range`: `sdr`\|`hdr`; `mode`: `text-to-video`\|`image-to-video`\|`reference-to-video`\|`video-edit` | `duration=10` |
+
+Use `kling_4_0_flash` (15 cr) or `kling_4_5_preview` with `draft=true` to test framing before paying 37.5 cr on `kling4_0`.
+
 ## Choosing between Kling 3.0 and Kling 4.0+
 
 - **Kling 3.0 (`kling3_0`, `kling3_0_turbo`, `kling_o3_*`):** best for clips up to **15 seconds**,

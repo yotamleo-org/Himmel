@@ -5,6 +5,19 @@ Applies to `nano_banana`, `nano_banana_flash` (Nano Banana 2), `nano_banana_2_li
 `nano_banana_2_ai_stylist`, `nano_banana_2_relight`, `nano_banana_2_skin_enhancer`,
 `nano_banana_2_shots`).
 
+## Models, credits & levels (synced 2026-12-14, CLI 1.2.2)
+
+| `job_type` | Default credits | Resolution | Thinking / Effort & Format knobs |
+|---|---:|---|---|
+| `nano_banana_3` | 0.5 | **`1k`**, `2k`, `4k`, `8k` | `thinking_level`: `minimal`\|**`medium`**\|`high`; `background`: `auto`\|`opaque`\|`transparent`; `output_format`: **`png`**\|`jpg`\|`webp`\|`svg` |
+| `nano_banana` | 1 | default | Legacy base tier |
+| `nano_banana_2_lite` | 1 | **`1k`** | `thinking`: `MINIMAL`\|**`HIGH`** |
+| `nano_banana_flash` | 1.5 | **`1k`**, `2k`, `4k` | Nano Banana 2 standard |
+| `nano_banana_2_1` | 1.5 | **`1k`**, `2k`, `4k` | `thinking_level`: `minimal`\|**`medium`**\|`high` |
+| `nano_banana_pro` | 2 | `1k`, **`2k`**, `4k` | Higher default 2k output |
+
+Prefer `nano_banana_3` (0.5 cr at 1k, with `thinking_level=high` for complex layouts/text and `background=transparent` for cutouts) before escalating resolution to `2k`/`4k`/`8k`.
+
 ## Leverage reasoning and spatial logic
 
 Nano Banana Pro / 2 / 3 use a reasoning core that understands **semantic grids, exact counts,

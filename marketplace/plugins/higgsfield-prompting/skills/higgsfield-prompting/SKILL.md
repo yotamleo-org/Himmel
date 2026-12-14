@@ -11,6 +11,10 @@ one generic prompt style across every engine.
 
 Source: [Higgsfield Creator Hub — How do I write a good prompt?](https://higgsfield.ai/creator-hub/help-center/getting-started/how-do-i-write-a-good-prompt)
 
+Catalog snapshot: **2026-12-14** (`@higgsfield/cli` `1.2.2`, 54 tracked image/video models in
+`scripts/models/higgsfield-models.json`). Check for newly shipped or retired models with
+`bash scripts/models/check-higgsfield-models.sh --live`.
+
 ## Core prompting rules
 
 - **Be specific, never vague.** Short generic prompts ("make it cinematic", "a cool car") leave the
@@ -36,18 +40,20 @@ Source: [Higgsfield Creator Hub — How do I write a good prompt?](https://higgs
 
 ## Choose a model and read its guide
 
-Inspect live parameters with `higgsfield model get <job_type>` and estimate credits with
-`higgsfield generate cost <job_type> ...` before generating.
+Inspect live parameters with `higgsfield model get <job_type>` and verify exact spend with
+`higgsfield generate cost <job_type> ...` before generating. Default credits below are live CLI
+defaults at 2026-12-14 (`draft`, `resolution`, `duration`, `quality`, and `thinking_level` change
+spend—each reference lists every model's exact levels and credit cost).
 
-| Need | Primary `job_type` ids | Read first |
+| Need | Primary `job_type` ids (default credits) | Read first |
 |---|---|---|
-| Multi-shot story video, escalation arcs, multimodal refs | `seedance_2_0`, `seedance_2_0_mini`, `seedance_2_5` | [Seedance](references/seedance.md) |
-| Physics-heavy motion, Elements (3.0) or 30s + keyframes (4.0) | `kling3_0`, `kling_o3_image_reference`, `kling4_0`, `kling_4_5_preview` | [Kling](references/kling.md) |
-| Native audio-video with quoted dialogue & director notes | `magi_2` | [MAGI-2](references/magi-2.md) |
-| Long multi-shot clips (up to 45s), bracketed SFX/dialogue, start/end frames | `happy_wan`, `happy_wan_prime`, `wan2_7`, `wan3_0`, `wan3_0_prime` | [HappyWan & Wan](references/happywan-wan.md) |
-| Cinematographer shot briefs, lenses/halation, consistent characters | `text2image_soul_v2`, `soul_cinematic`, `soul_cast`, `cinematic_studio_video_4_0` | [Cinema Studio & Soul](references/cinema-studio-soul.md) |
-| Reasoning-heavy stills, UI/infographics, crisp typography, image edits | `nano_banana_pro`, `nano_banana_flash`, `nano_banana_2_1`, `nano_banana_3` | [Nano Banana](references/nano-banana.md) |
-| Atmospheric video, H.264 web video, fast physics, FLUX/Seedream/Ideogram | `veo3_1`, `grok_video_v15`, `minimax_h3`, `flux_3_1_image`, `flux_3_video`, `seedream_5_5`, `ideogram_4_6`, `recraft_v4_1` | [Veo, Grok, FLUX & Seedream](references/other-models.md) |
+| Multi-shot story video, escalation arcs, multimodal refs | `seedance_2_0_mini` (5), `seedance_2_0` (22.5), `seedance_2_5` (35) | [Seedance](references/seedance.md) |
+| Physics-heavy motion, Elements (3.0) or 30s + keyframes (4.0+) | `kling_o3_flf` (6.25), `kling3_0` (10), `kling_4_0_flash` (15), `kling_4_5_preview` (25), `kling4_0` (37.5) | [Kling](references/kling.md) |
+| Native audio-video with quoted dialogue & director notes | `magi_2` (12.5) | [MAGI-2](references/magi-2.md) |
+| Long multi-shot clips (up to 45s), bracketed SFX/dialogue, frames | `wan3_0` (7.5), `happy_wan` (10), `wan3_0_prime` (13.75), `happy_wan_prime` (15) | [HappyWan & Wan](references/happywan-wan.md) |
+| Cinematographer shot briefs, lenses/halation, consistent characters | `text2image_soul_v2` (0.12), `soul_cinematic` (0.12), `soul_location` (0.12), `soul_cast` | [Cinema Studio & Soul](references/cinema-studio-soul.md) |
+| Reasoning-heavy stills, UI/infographics, crisp typography, edits | `nano_banana_3` (0.5), `nano_banana_2_lite` (1), `nano_banana_2_1` (1.5), `nano_banana_pro` (2) | [Nano Banana](references/nano-banana.md) |
+| Atmospheric/H.264 web video, fast physics, FLUX/Seedream/GPT/Ideogram | `grok_video_v15_lite` (5), `grok_video_v15` (22.5), `veo3_1_lite` (12), `veo3_1` (32), `flux_3_1_image` (1), `seedream_5_0_flash` (0.5), `seedream_5_5` (1.5), `gpt_image_2_5` (0.25), `gpt_image_2_6` (0.75), `ideogram_4_6` (2), `recraft_v4_1` (1.25) | [Veo, Grok, FLUX & Seedream](references/other-models.md) |
 
 ## CLI execution & web video rules
 

@@ -1,6 +1,6 @@
 {
   "name": "higgsfield-prompting",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "[himmel] Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). No hooks, agents, scripts, or MCP servers.",
   "author": {
     "name": "yotamleo"
