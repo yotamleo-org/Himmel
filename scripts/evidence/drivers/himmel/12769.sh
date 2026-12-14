@@ -14,7 +14,7 @@ bad=0
 check() {
     local want=$1 guard=$2 command=$3 rc=0
     jq -nc --arg c "$command" '{tool_name:"Bash",tool_input:{command:$c}}' | bash "$dir/$guard" >/dev/null 2>&1 || rc=$?
-    echo "$dir/$guard: exit $rc (want $want): ${command//$nl/ / }"
+    echo "exit $rc (want $want) $dir/$guard: ${command//$nl/ / }"
     [ "$rc" = "$want" ] || bad=1
 }
 
