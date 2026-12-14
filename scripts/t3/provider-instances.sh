@@ -86,6 +86,16 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+WANT=" $ONLY "
+for oid in $ONLY; do
+    case "$oid" in *_relay) WANT="$WANT${oid%_relay} " ;; esac
+done
+ONLY_FILES="$(jq -r --arg w "$WANT" '($w | split(" ")) as $ids | (.providerInstances // {}) | to_entries[]
+  | select(.key != "claudeAgent" and (.key as $k | $ids | index($k))) | .value | objects | .config | objects
+  | .launchArgs | strings | scan("--settings ([^ ]+)")[0] | split("/")[-1]' "$FILE")" || die 2 "jq failed"
+named() { case "$WANT" in *" $1 "*) return 0 ;; esac; return 1; }
+wanted() { [ -z "$ONLY" ] || named "$1"; }
+wanted claudeAgent_maintainer-hooks || MAINT=0
 
 if [ -n "${T3_PI_PROFILES:-}" ]; then
     PROFILES="$(printf '%s' "$T3_PI_PROFILES" | tr ',' '\n')"
@@ -116,6 +126,7 @@ for p in $AGY_LIST; do
         continue
     fi
     [ -n "$AGY_X" ] || continue
+    wanted "antigravity_$p" || continue
     agy_have="$(jq -r --arg i "antigravity_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     agy_out="$(T3CODE_HOME="$AGY_X" bash "$AGY_SCRIPT" --check --profile "$p" 2>"$WORK/agy.err")"; agy_rc=$?
     agy_first="${agy_out%%$'\n'*}"
@@ -125,6 +136,7 @@ for p in $AGY_LIST; do
         AGY_ADD="$(printf '%s' "$AGY_ADD" | jq --arg i "antigravity_$p" --arg n "Antigravity ($p)" --argjson env "$agy_env" \
             '.[$i] = {"driver":"antigravity","displayName":$n,"enabled":true,"environment":$env}')" || die 2 "jq failed"
     elif [ "$agy_rc" = 1 ] && case "$agy_first" in "NOT OK antigravity_$p"|"NOT OK antigravity_$p;"*) true ;; *) false ;; esac; then
+        ! named "antigravity_$p" || cat "$WORK/agy.err" >&2
         if [ "$agy_have" = true ]; then
             echo "provider-instances: antigravity_$p: home is stale, run --apply" >&2
         elif command -v agy >/dev/null 2>&1 || [ -d "$AGY_X/userdata/providers/antigravity" ]; then
@@ -152,6 +164,7 @@ for p in $CODEX_LIST; do
         continue
     fi
     CODEX_IDS="$(printf '%s' "$CODEX_IDS" | jq -c --arg i "codex_$p" '. + [$i]')" || die 2 "jq failed"
+    wanted "codex_$p" || continue
     codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
@@ -160,6 +173,7 @@ for p in $CODEX_LIST; do
         CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
             '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"
     elif [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
+        ! named "codex_$p" || cat "$WORK/codex.err" >&2
         if [ "$codex_have" = true ]; then
             echo "provider-instances: codex_$p: home is stale, run: bash scripts/codex/codex-profiles.sh --apply --profile $p" >&2
         else
@@ -221,8 +235,13 @@ DENY_ARGS="--settings $DENY_FILE"
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
+UNCHECKED=""
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
+    if ! wanted "claudeAgent_$p" && ! grep -qxF -- "$p.json" <<<"$ONLY_FILES"; then
+        UNCHECKED="$UNCHECKED $p"
+        continue
+    fi
     sp="$("$RESOLVER" "$p" 2>/dev/null)"; sp_rc=$?
     if [ "$sp_rc" = 4 ]; then
         echo "provider-instances: skip '$p': it carries a maintainer grant, so it gets no T3 instance" >&2
@@ -402,9 +421,10 @@ printf '%s' "$NEW" | jq -r '
   (.providerInstances // {}) as $pi
   | "codex", "claudeAgent"
   | select(($pi[.] // {}) | .enabled != false and (.config | if type == "object" then .enabled else null end) != false)'
-for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
+for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]') $UNCHECKED; do
     id="claudeAgent_$p"
     case "$id" in *_chief*) continue ;; esac
+    ! grep -Eqi "$DENIED_ID" <<<"$id" || continue
     printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
 done
 for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
