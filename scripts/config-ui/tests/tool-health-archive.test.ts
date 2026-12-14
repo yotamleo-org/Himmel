@@ -1,6 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readToolHealth } from "../../eval/worker-digest/tool-health.mjs";
@@ -36,7 +37,7 @@ function world() {
   };
   const listing = () => readdirSync(root).sort().map((n) => `${n} ${statSync(join(root, n)).size} ${statSync(join(root, n)).mtimeMs}`);
   const archive = () => join(root, readdirSync(root).find((n) => n.endsWith(".jsonl.zst")) as string);
-  return { root, ledger, read, compact, listing, archive };
+  return { root, ledger, env, read, compact, listing, archive };
 }
 
 test("legacy eval denominators are identical after a compaction and the read writes nothing", () => {
@@ -66,3 +67,27 @@ for (const [name, damage] of [
     expect(data.tools).toEqual([]);
   });
 }
+
+test("a first compaction landing during the hot read loses no rows", () => {
+  const w = world();
+  const before = w.read();
+  const original = fs.readFileSync;
+  let raced = false;
+  const spy = spyOn(fs, "readFileSync").mockImplementation(((path: any, options: any) => {
+    if (path === w.ledger && !raced) { raced = true; w.compact(); }
+    return original(path, options);
+  }) as any);
+  try { expect(w.read()).toEqual(before); } finally { spy.mockRestore(); }
+  expect(raced).toBe(true);
+});
+
+test("a symlinked ledger whose archived target lost its hot file is incomplete", () => {
+  const w = world();
+  w.compact();
+  const alias = join(w.root, "home", "eval-runs.jsonl");
+  symlinkSync(w.ledger, alias);
+  rmSync(w.ledger);
+  const data = readToolHealth({ ...w.env, HIMMEL_EVAL_RUNS_LEDGER: alias }, new URLSearchParams(), NOW, { rtk: () => ({ state: "absent" }) });
+  expect(data.state).toBe("incomplete");
+  expect(data.reason).toContain("eval-runs");
+});

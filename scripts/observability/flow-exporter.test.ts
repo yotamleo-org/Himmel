@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderMetrics, createExporterCache, runGitDivergence, readShippedGraphCommitTime, renderSessionsJson, defaultPidLiveness, hookChainMetrics, defaultHookChainSkipLogPaths, hookChainSkipLogUnreadableMetrics, registryLedgerPath } from "./flow-exporter";
@@ -1957,14 +1957,14 @@ function archivedEvalWorld() {
     evalRow({ run_id: "a1", eval: "guard-corpus", confighash: "c", ts: "2026-07-01T00:00:00Z", metrics: { regressions: 2 } }),
     evalRow({ run_id: "a2", eval: "guard-corpus", confighash: "c", ts: "2026-07-12T00:00:00Z", metrics: { regressions: 1 } }),
   ]);
-  const scrape = async () => normalizeMetrics(await renderMetrics({
+  const scrape = async (evalPath = ledger) => normalizeMetrics(await renderMetrics({
     nowMs: NOW,
     configPath: join(root, "missing-observability.json"),
     flowLedgerPath: join(root, "none"),
     quotaLedgerPath: join(root, "none"),
     lanesPath: join(root, "no-lanes.json"),
     platform: "linux",
-    evalRunsLedgerPath: ledger,
+    evalRunsLedgerPath: evalPath,
   }));
   const compact = () => {
     const script = `
@@ -1995,6 +1995,17 @@ test("archived eval-runs: exporter output is identical after a compaction and th
   const files = w.listing();
   expect(await w.scrape()).toBe(before);
   expect(w.listing()).toEqual(files);
+});
+
+test("archived eval-runs: a symlink whose target lost its hot file reports an error state", async () => {
+  const w = archivedEvalWorld();
+  w.compact();
+  const alias = join(w.root, "home", "eval-runs.jsonl");
+  symlinkSync(w.ledger, alias);
+  rmSync(w.ledger);
+  const body = await w.scrape(alias);
+  expect(body).toContain("himmel_eval_ledger_read_error 1");
+  expect(body).not.toContain("himmel_eval_metric_value{");
 });
 
 for (const [name, damage] of [

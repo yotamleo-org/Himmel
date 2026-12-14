@@ -2,7 +2,7 @@
 // Denominators live in eval-runs metadata; class/recovery rows come from worker-failures.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readlinkSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,16 +23,21 @@ function readRows(path) {
   catch { return []; }
 }
 const observability = (name) => fileURLToPath(new URL(`../../observability/${name}`, import.meta.url));
+function hasArchives(path) {
+  let real = path;
+  try { real = realpathSync(path); } catch { try { real = resolve(dirname(path), readlinkSync(path)); } catch { real = path; } }
+  const prefix = `${basename(real)}.`;
+  const manifest = `${real}.manifest.json`;
+  return (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, 'utf8')).generation > 0))
+    || existsSync(`${real}.journal.json`)
+    || (existsSync(dirname(real)) && readdirSync(dirname(real)).some((n) => n.startsWith(prefix) && n.endsWith('.jsonl.zst')));
+}
 function readEvalRows(path, env) {
   try {
-    let real = path;
-    try { real = realpathSync(path); } catch { real = path; }
-    const prefix = `${basename(real)}.`;
-    const manifest = `${real}.manifest.json`;
-    const archived = (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, 'utf8')).generation > 0))
-      || existsSync(`${real}.journal.json`)
-      || (existsSync(dirname(real)) && readdirSync(dirname(real)).some((n) => n.startsWith(prefix) && n.endsWith('.jsonl.zst')));
-    if (!archived) return { rows: readRows(path) };
+    if (!hasArchives(path)) {
+      const rows = readRows(path);
+      if (!hasArchives(path)) return { rows };
+    }
     const args = [observability('compact-ledgers.mjs'), '--registry', env.HIMMEL_LEDGER_REGISTRY || observability('ledgers.json'), '--id', 'eval-runs', '--read'];
     for (let attempt = 0; ; attempt++) {
       const out = spawnSync('node', args, { env: { ...env, HIMMEL_EVAL_RUNS_LEDGER: resolve(path) }, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 60_000 });

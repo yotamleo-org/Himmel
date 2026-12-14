@@ -46,7 +46,8 @@ COST="$ROOT/cost.mjs"
 printf 'const { readPhaseCostRows } = await import(process.argv[2]);\nconsole.log(JSON.stringify(readPhaseCostRows({ HIMMEL_USAGE_STORE: process.argv[3], PATH: process.env.PATH, HOME: process.env.HOME })));\n' > "$COST"
 cost() { bun "$COST" "$REPO/scripts/config-ui/cost.ts" "$STORE" 2>&1; }
 
-before_rollup="$(rollup)"; before_cost="$(cost)"; before_all="$(bash "$READ" --store "$STORE" --all 2>&1)"
+before_rollup="$(rollup)"; check "weekly-rollup.py reads the store before compaction" "0" "$?"
+before_cost="$(cost)"; before_all="$(bash "$READ" --store "$STORE" --all 2>&1)"; check "usage-read --all reads the store before compaction" "0" "$?"
 check "the cost read returns the phase-cost row before compaction" "yes" "$(grep -q '"session":"s-old"' <<< "$before_cost" && echo yes || echo no)"
 before_ci="$(cksum < "$STORE/ci-minutes.jsonl")"
 before_hot="$(wc -l < "$STORE/records.jsonl" | tr -d ' ')"
@@ -87,7 +88,8 @@ check "station-sync runs usage_compute on the next run" "yes" "$(grep -q 'STEP u
 check "ci-minutes.jsonl is unchanged by records compaction" "$before_ci" "$(cksum < "$STORE/ci-minutes.jsonl")"
 check "usage-read --all is unchanged" "$before_all" "$(bash "$READ" --store "$STORE" --all 2>&1)"
 check "cost.ts's usage-read path gives equal output" "$before_cost" "$(cost)"
-check "weekly-rollup.py gives equal output" "$before_rollup" "$(rollup)"
+after_rollup="$(rollup)"; check "weekly-rollup.py reads the compacted store" "0" "$?"
+check "weekly-rollup.py gives equal output" "$before_rollup" "$after_rollup"
 
 hot="$(cksum < "$STORE/records.jsonl")"
 rm -f "$STORE/build-checkpoint.json"

@@ -1,6 +1,6 @@
 // Passive Prometheus exporter over local flow/quota ledgers.
 // Pure reader: no ledger writes, no process control, no enforcement.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -1331,7 +1331,7 @@ function evalRegressed(spec: EvalSpec | null, base: number | null, cand: number 
 
 function hasArchives(path: string): boolean {
   let real = path;
-  try { real = realpathSync(path); } catch { real = path; }
+  try { real = realpathSync(path); } catch { try { real = resolve(dirname(path), readlinkSync(path)); } catch { real = path; } }
   if (existsSync(real + ".journal.json")) return true;
   const manifest = real + ".manifest.json";
   if (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, "utf8")).generation > 0)) return true;
@@ -1365,9 +1365,12 @@ async function archivedEvalRuns(path: string, env: Record<string, string | undef
 async function evalRunsMetrics(path: string, thresholdsPath: string, nowMs: number, env: Record<string, string | undefined>): Promise<{ lines: string[]; comments: string[] }> {
   let text: string;
   try {
-    if (hasArchives(path)) text = await archivedEvalRuns(path, env);
-    else if (!existsSync(path)) return { lines: [], comments: [] };
-    else text = readFileSync(path, "utf8");
+    let hot: string | null = null;
+    if (!hasArchives(path)) {
+      if (!existsSync(path)) return { lines: [], comments: [] };
+      hot = readFileSync(path, "utf8");
+    }
+    text = hot !== null && !hasArchives(path) ? hot : await archivedEvalRuns(path, env);
   } catch (e) {
     const message = e instanceof Error && e.message ? e.message : "eval ledger read failed";
     const failed: string[] = [];
