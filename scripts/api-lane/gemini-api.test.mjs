@@ -1749,3 +1749,35 @@ test('Carbon can continue after two tool rounds and drops the spent token on a f
   assert.equal(JSON.parse(r.stdout).usage.reasoning_tokens, HOP + 400);
   assert.equal(Object.keys(f.readLedger().accounts.A.jobs).length, 1);
 }));
+
+test('completed tool turns spend money but leave the next generation its own output allowance', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => {
+    if (all.length === 3) return [200, thinkingHop('later')];
+    if (all.length === 4) return [200, answer('verdict')];
+    return [200, { ...readRequest(), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 17000 } }];
+  },
+}, async f => {
+  const r = await f.run([...bigArgs('4.00'), ...toolArgs(f).slice(-6)]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[3].body.continuationToken, 'later');
+  assert.equal(JSON.parse(r.stdout).usage.output_tokens, 34400);
+}));
+
+test('a tool continuation rechecks admission before sending the token and settles on refusal', () => {
+  let root;
+  return withFixture({
+    cap: '5.000000',
+    responder: () => {
+      writeFileSync(join(root, '.salus'), '');
+      return [200, thinkingHop('blocked')];
+    },
+  }, async f => {
+    root = f.dir;
+    const r = await f.run([...bigArgs('2.00'), ...toolArgs(f).slice(-6)]);
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, /marked input requires/);
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).actual_usd, usd(1000, HOP));
+  });
+});

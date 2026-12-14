@@ -757,6 +757,11 @@ async function main() {
   let nanoCost = 0n;
   const costMicro = () => (nanoCost + 999n) / 1000n;
   const settleSpent = () => warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro()), completion: 'verified' }, ledgerEnv));
+  function refusedRound(e) {
+    settleSpent();
+    process.stderr.write(`gemini-api: tool round refused: ${oneLine(e?.message || 'unknown', key)}\n`);
+    return 1;
+  }
   let data, reason;
   let result = '';
   let notResumed = '';
@@ -766,6 +771,7 @@ async function main() {
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, callS * 1000);
   try {
     let continuations = 0;
+    let generated = 0n;
     for (;;) {
       let status, text;
       try {
@@ -821,15 +827,12 @@ async function main() {
               functionResponse: { name, id, response: { output: outputs[i] } },
             }));
             delete body.continuationToken;
+            generated = 0n;
             body.contents.push(content, { role: 'user', parts });
             body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano - nanoCost, price, toolCap);
             if (body.generationConfig.maxOutputTokens < MIN_OUT) throw new ToolRefusal('budget exhausted');
             admit(Buffer.byteLength(JSON.stringify(body)));
-          } catch (e) {
-            settleSpent();
-            process.stderr.write(`gemini-api: tool round refused: ${oneLine(e?.message || 'unknown', key)}\n`);
-            return 1;
-          }
+          } catch (e) { return refusedRound(e); }
           continue;
         }
       }
@@ -847,7 +850,7 @@ async function main() {
       if (reason !== 'CONTINUATION') break;
 
       const token = data.candidates[0].continuationToken;
-      const generated = BigInt(total.answer + total.thinking);
+      generated += BigInt(t.answer + t.thinking);
       const nextInput = (BigInt(t.prompt) > inputUpper ? BigInt(t.prompt) : inputUpper) + generated;
       if (typeof token !== 'string' || !token || token === body.continuationToken) notResumed = 'no continuation token';
       else if (++continuations >= MAX_REQUESTS) notResumed = 'request limit reached';
@@ -862,6 +865,9 @@ async function main() {
       } else if (nanoCost + nextInput * price.input + (maxOut - generated) * price.output > budgetNano) notResumed = 'the budget cannot cover another request';
       if (notResumed) break;
       body.continuationToken = token;
+      if (tools) {
+        try { admit(Buffer.byteLength(JSON.stringify(body))); } catch (e) { return refusedRound(e); }
+      }
     }
   } finally { clearTimeout(timer); }
 
