@@ -909,7 +909,7 @@ chmod +x "$T/nodeshim/node"
     bash_case "o control: cat of the link -> allow" allow "cat $T/cfg"
     file_case "o control: an Edit of the literal passwd-home config -> block" block Edit "$PW_HOME/.himmel/config.json"
     : > "$T/spawns"
-    PATH="$T/nodeshim:$PATH" bash_case "cost: ls /tmp -> allow" allow 'ls /tmp'
+    PATH="$T/nodeshim:$PATH" bash_case "cost: ls /usr -> allow" allow 'ls /usr'
     PATH="$T/nodeshim:$PATH" bash_case "cost: git status -> allow" allow 'git status'
     [ "$(wc -l < "$T/spawns")" -eq 0 ] && echo ZERO > "$T/zero"
     printf '%s %s\n' "$pass" "$fail" > "$T/counts"
