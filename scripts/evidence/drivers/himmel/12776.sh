@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a single mocked Claude review binds to the matching open PR, passes item 22 and earns trust-reviewed GO. Drift, tampering, ineligible judges and branch vetoes fail closed.
 # not-shown: live providers, GitHub, delivery, unrelated readiness items, predecessor and disposition checks
+# billed-exempt: Check 25 evidence driver exercises stubbed judge-call.sh locally with no live API spend
 set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 trap 'fail "fixture setup or assertion at line $LINENO"' ERR
