@@ -49,8 +49,12 @@ still_off() {
   [ "$(sha "$cwd/.claude/settings.json")" = "$before_shared" ] || fail "$label: the current folder's shared file changed"
   [ "$(sha "$cwd/.mcp.json")" = "$before_mcp" ] || fail "$label: .mcp.json changed"
   [ ! -e "$cwd/.claude/settings.local.json" ] || fail "$label: a local file appeared in the current folder"
-  red=$(cd "$cwd" && ctl status --json 2>/dev/null | jq -r --arg six "$six" '($six | split(" ")) as $s
-    | [.. | objects | select(has("id") and has("severity")) | select((.id as $i | $s | index($i)) and .severity == "red") | .id] | join(" ")')
+  report=$(cd "$cwd" && ctl status --json 2>/dev/null)
+  jq -e '[.. | objects | select(has("id") and has("severity"))] | length > 0' <<< "$report" >/dev/null \
+    || fail "$label: status --json reported no items: $report"
+  red=$(jq -r --arg six "$six" '($six | split(" ")) as $s
+    | [.. | objects | select(has("id") and has("severity")) | select((.id as $i | $s | index($i)) and .severity == "red") | .id] | join(" ")' <<< "$report") \
+    || fail "$label: cannot read the status report"
   [ -z "$red" ] || fail "$label: red: $red"
   ok "$label"
 }
@@ -83,6 +87,16 @@ got=$(node -e '
 ' "$anchor/scripts/himmelctl/lib/state.js") || fail "h: node failed"
 [ "$got" = true ] || fail "h: a consent override that is not migratedOff no longer follows ensure --profile: $got"
 ok "h: another consent override still follows ensure --profile"
+
+got=$(node -e '
+  const s = require(process.argv[1]);
+  const from = { items: { x: { enabled: false, overrides: { migratedOff: "t", consent: "user" } } } };
+  const state = { targets: { p: { items: { x: { enabled: true, overrides: { consent: "project", mine: 1 } } } } } };
+  s.carryMigratedOff(state, from, "p");
+  console.log(JSON.stringify(state.targets.p.items.x));
+' "$anchor/scripts/himmelctl/lib/state.js") || fail "j: node failed"
+[ "$got" = '{"enabled":false,"overrides":{"migratedOff":"t","consent":"project","mine":1}}' ] || fail "j: the project's own overrides were replaced: $got"
+ok "j: scope set keeps an existing target's own overrides when it carries the marker"
 
 reset_station
 jq -n '{ theme: "dark", statusLine: { type: "command", command: "mine.sh" } }' > "$user_file" || fail "i: cannot write the fixture"

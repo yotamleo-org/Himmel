@@ -28,6 +28,9 @@ cp "$work/b1.local" "$work/b1/.claude/settings.local.json"
 edit_local "$work/b1" 'del(.extraKnownMarketplaces)'
 refused "b2: no local marketplace entry refuses" "no himmel marketplace entry"
 cp "$work/b1.local" "$work/b1/.claude/settings.local.json"
+edit_local "$work/b1" '.extraKnownMarketplaces.himmel.source.path = "/gone/marketplace"'
+refused "b4: a local marketplace entry pointing at a missing folder refuses" "points to a missing folder"
+cp "$work/b1.local" "$work/b1/.claude/settings.local.json"
 edit_local "$work/b1" '.env.LUNA_VAULT_PATH = "/stale"'
 refused "b3: a stale env copy refuses" "LUNA_VAULT_PATH differs from himmel.conf"
 
@@ -43,6 +46,15 @@ jq '.permissions.allow = ["Bash(ls *)"]' "$work/c1/.claude/settings.json" > "$wo
 publish "$work/c1" permission
 git -C "$work/c1" checkout -q -b feature || fail "c: cannot branch"
 passes "c2: a merged adopt passes with the primary on a feature branch and an unrelated permission edit"
+
+fresh
+make_repo "$work/c3"
+write_shared "$work/c3"
+publish "$work/c3" "chain without scripts"
+add_scripts "$work/c3"
+write_local "$work/c3"
+list_project "$work/c3"
+refused "c3: a default branch with the hook commands and no scripts refuses" "the committed tree lacks scripts/hooks/"
 
 fresh
 make_repo "$work/d1"

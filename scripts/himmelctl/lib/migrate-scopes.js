@@ -119,7 +119,14 @@ function localFileProblems(ctx, need, dir) {
   const enabled = { ...(isObj(shared.enabledPlugins) ? shared.enabledPlugins : {}), ...(isObj(local.enabledPlugins) ? local.enabledPlugins : {}) };
   for (const id of need.ids) if (enabled[id] !== true) out.push(`plugin ${id} is not enabled`);
   if (need.statusLine && !(local.statusLine && ctx.slPat.test(local.statusLine.command || ''))) out.push('no himmel statusLine in the local file');
-  if (need.marketplace && !hasDirectoryMarketplace(local)) out.push('no himmel marketplace entry in the local file');
+  if (need.marketplace) {
+    if (!hasDirectoryMarketplace(local)) {
+      out.push('no himmel marketplace entry in the local file');
+    } else {
+      const to = local.extraKnownMarketplaces.himmel.source.path;
+      if (!to || !fs.existsSync(path.resolve(dir, to))) out.push('the himmel marketplace entry in the local file points to a missing folder');
+    }
+  }
   const off = local.disableAllHooks !== undefined ? local.disableAllHooks : shared.disableAllHooks;
   if (off === true) out.push('hooks are disabled (disableAllHooks)');
   const check = bashLib(ctx.root, 'station-env.sh', ['check', path.join(dir, LOCAL)]);
@@ -157,8 +164,10 @@ function treeProblems(ctx, need, dir, himmel) {
   return out;
 }
 
+const chainSpecs = (ctx) => JSON.parse(bashLibOut(ctx.root, 'wire-pretooluse-hooks.sh', ['--print-chain', '$CLAUDE_PROJECT_DIR']));
+
 async function chainProblems(ctx, doc) {
-  const chain = JSON.parse(bashLibOut(ctx.root, 'wire-pretooluse-hooks.sh', ['--print-chain', '$CLAUDE_PROJECT_DIR']));
+  const chain = chainSpecs(ctx);
   const { matcherMatches } = await import(pathToFileURL(path.join(ctx.root, 'scripts', 'hooks', 'bench-hook-stack.mjs')).href);
   const groups = doc && doc.hooks && Array.isArray(doc.hooks.PreToolUse) ? doc.hooks.PreToolUse.filter(isObj) : [];
   for (const spec of chain) {
@@ -183,6 +192,10 @@ async function defaultBranchProblems(ctx, need, primary, himmel) {
     return [...(why ? [why] : []), ...missingPlugins(doc, [...new Set([...ctx.floor, ...need.ids])])];
   }
   const out = await chainProblems(ctx, doc);
+  for (const { name } of chainSpecs(ctx)) {
+    const script = `scripts/hooks/${name}.sh`;
+    if (gitOut(primary, ['cat-file', '-e', `${ref}:${script}`]) === null) out.push(`the committed tree lacks ${script}`);
+  }
   for (const row of stationRows(ctx, primary, [ref]).filter((x) => x.where.startsWith(`${ref}:`))) {
     out.push(`old station item: ${row.kind} ${row.key}`);
   }
@@ -373,6 +386,11 @@ function ask(question) {
 
 const writeUndo = (snap) => writeAtomic(undoFile(), JSON.stringify(snap, null, 2) + '\n', 0o600);
 
+const userRecord = () => stateLib.load().targets.user || null;
+const sameRecord = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const changedSince = (snap, fileNow, recordNow) => (fileNow !== snap.userPost && fileNow !== snap.userPre)
+  || (!sameRecord(recordNow, snap.targetPost) && !sameRecord(recordNow, snap.targetPre));
+
 async function remove(ctx, { yes, answers }) {
   const state = stateLib.load();
   const targetPre = state.targets.user ? JSON.parse(JSON.stringify(state.targets.user)) : null;
@@ -416,14 +434,20 @@ async function remove(ctx, { yes, answers }) {
   const file = userSettingsFile();
   const userPre = readText(file);
   const old = readText(undoFile());
-  const snap = old === null
-    ? { userFile: file, userPre, targetPre, graphify: graphifyEntry(), at: new Date().toISOString() }
-    : JSON.parse(old);
-  delete snap.userPost;
+  let snap = old === null ? null : JSON.parse(old);
+  if (snap && changedSince(snap, userPre, targetPre)) {
+    writeAtomic(`${undoFile()}.prev`, old, 0o600);
+    snap = null;
+  }
+  if (!snap) snap = { userFile: file, userPre, targetPre, graphify: graphifyEntry(), at: new Date().toISOString() };
+  snap.userPost = userPre;
+  snap.targetPost = targetPre;
   writeUndo(snap);
   for (const item of installEngine.reverseDependencyOrder(wired.map((id) => byId.get(id)))) {
     const spec = installEngine.unwireCommand(item, { repoRoot: ctx.root, scope: 'user', targetPath: ctx.root, env: process.env });
     const result = spec.unrunnable ? { ok: false, reason: spec.unrunnable } : installEngine.runUnwire(spec);
+    snap.userPost = readText(file);
+    writeUndo(snap);
     if (!result.ok) {
       console.error(`himmelctl: ${item.id}: unwire failed (${result.reason}); restore with: himmelctl migrate-scopes --undo`);
       return 1;
@@ -435,12 +459,15 @@ async function remove(ctx, { yes, answers }) {
     return 1;
   }
   const at = new Date().toISOString();
+  const fresh = stateLib.load();
+  const current = stateLib.ensureTarget(fresh, ctx.manifest, { ...answers, scope: 'user' });
   for (const id of marked) {
-    const overrides = isObj(target.items[id].overrides) ? target.items[id].overrides : {};
-    target.items[id] = { enabled: false, overrides: { ...overrides, migratedOff: overrides.migratedOff || at } };
+    const overrides = isObj(current.items[id].overrides) ? current.items[id].overrides : {};
+    current.items[id] = { enabled: false, overrides: { ...overrides, migratedOff: overrides.migratedOff || at } };
   }
-  stateLib.save(state);
+  stateLib.save(fresh);
   snap.userPost = readText(file);
+  snap.targetPost = userRecord();
   writeUndo(snap);
   if (snap.userPost !== userPre) record(file, userPre);
   console.log('himmelctl: removed; undo with: himmelctl migrate-scopes --undo');
@@ -455,9 +482,9 @@ function undo() {
   }
   const snap = JSON.parse(text);
   const current = readText(snap.userFile);
-  if (snap.userPost !== undefined && current !== snap.userPost && current !== snap.userPre) {
-    console.error(`himmelctl: migrate-scopes --undo refused: ${snap.userFile} changed since --remove, and restoring would drop that change.`);
-    console.error(`  the pre-state is the userPre field of ${undoFile()}`);
+  if (changedSince(snap, current, userRecord())) {
+    console.error(`himmelctl: migrate-scopes --undo refused: ${snap.userFile} or the user-scope record changed since --remove, and restoring would drop that change.`);
+    console.error(`  the pre-state is the userPre and targetPre fields of ${undoFile()}`);
     return 1;
   }
   if (current !== snap.userPre) {

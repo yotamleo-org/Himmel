@@ -113,7 +113,9 @@ function carryMigratedOff(state, fromEntry, toKey) {
   for (const [id, item] of Object.entries((fromEntry && fromEntry.items) || {})) {
     if (!isMigratedOff(item)) continue;
     if (!state.targets[toKey]) state.targets[toKey] = { items: {} };
-    state.targets[toKey].items[id] = { enabled: false, overrides: { ...item.overrides } };
+    const kept = state.targets[toKey].items[id];
+    const overrides = { ...item.overrides, ...((kept && kept.overrides) || {}), migratedOff: item.overrides.migratedOff };
+    state.targets[toKey].items[id] = { enabled: false, overrides };
   }
 }
 

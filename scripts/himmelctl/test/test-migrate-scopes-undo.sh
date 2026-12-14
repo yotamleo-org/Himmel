@@ -41,4 +41,38 @@ run_ctl migrate-scopes --undo
 six_off d
 ok "d: --undo refuses rather than drop an edit made after --remove"
 
+jq --arg a "$anchor" '.env.HIMMEL_REPO = $a' "$user_file" > "$work/t" && mv "$work/t" "$user_file"
+cp "$user_file" "$work/user.edited"
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "e: --remove after a later edit failed: $out"
+run_ctl migrate-scopes --undo
+[ "$rc" -eq 0 ] || fail "e: --undo failed: $out"
+cmp -s "$user_file" "$work/user.edited" || fail "e: an edit made between two removes was lost: $(cat "$user_file")"
+ok "e: a remove after a later edit takes a new pre-state, so --undo keeps the edit"
+
+reset_station
+write_conf
+rm -f "$HOME/.claude/himmel/"migrate-scopes-undo.json*
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "f: --remove failed: $out"
+jq '.targets.user.lastEnsured = "later"' "$state_file" > "$work/t" && mv "$work/t" "$state_file"
+run_ctl migrate-scopes --undo
+[ "$rc" -ne 0 ] && grep -q 'changed since --remove' <<< "$out" || fail "f: --undo dropped a later record change: rc=$rc $out"
+[ "$(jq -r .targets.user.lastEnsured "$state_file")" = later ] || fail "f: the record was written"
+ok "f: --undo refuses rather than drop a record change made after --remove"
+
+reset_station
+write_conf
+cp "$work/bin/claude" "$work/claude.ok"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$work/bin/claude"
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -ne 0 ] || fail "g: --remove passed with a failing unwire: $out"
+cp "$work/claude.ok" "$work/bin/claude"
+jq '.theme = "light"' "$user_file" > "$work/t" && mv "$work/t" "$user_file"
+changed=$(sha "$user_file")
+run_ctl migrate-scopes --undo
+[ "$rc" -ne 0 ] && grep -q 'changed since --remove' <<< "$out" || fail "g: --undo dropped an edit made after a failed --remove: rc=$rc $out"
+[ "$(sha "$user_file")" = "$changed" ] || fail "g: the user file was written"
+ok "g: after a failed --remove, --undo still refuses rather than drop a later edit"
+
 echo "PASS: test-migrate-scopes-undo.sh"

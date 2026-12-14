@@ -34,7 +34,9 @@ run --undo || bad="$bad undo-failed"
 cmp -s "$w/pre.json" "$w/u/.claude/settings.json" || bad="$bad undo-not-byte-identical"
 
 echo "3. --remove inside a Claude session"
-CLAUDECODE=1 run --remove --yes && bad="$bad ran-in-claude-session"
+said=$(CLAUDECODE=1 run --remove --yes) && bad="$bad ran-in-claude-session"
+printf '%s\n' "$said"
+case "$said" in *operator-only*) ;; *) bad="$bad no-operator-refusal" ;; esac
 cmp -s "$w/pre.json" "$w/u/.claude/settings.json" || bad="$bad claude-session-wrote"
 
 if [ -z "$bad" ]; then
