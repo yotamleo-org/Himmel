@@ -176,6 +176,9 @@ at_pty set policy.guards.block-read-secrets warn
 eq "(c) a mode outside allowedModes exits 2" 2 "$rc"
 has "(c) with the allowedModes reason" "not in allowedModes" "$out"
 eq "(c) and writes nothing" "$before" "$(bytes)"
+marked set policy.guards.block-read-secrets warn --dry-run
+eq "(c) bin.js validates before the gate and in a dry run" 2 "$rc"
+has "(c) naming its own usage" "himmelctl: config set:" "$out"
 
 reset_cfg '{"version":1,"policy":{"guards":{"read-clamp":"off"}}}'
 marked reset policy.guards.read-clamp --yes
