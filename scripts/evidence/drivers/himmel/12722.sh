@@ -79,7 +79,7 @@ for (const [name, pid] of Object.entries(scopes)) {
   world.scopes[name] = [pid];
   world.procs.push({ pid, ppid: 100, start: 9000 + pid, cwd: "/work/main", argv: pid === 1000 ? ["agy", "acp", "--gemini-dir", gemini] : ["codex", "app-server"] });
 }
-world.threads.push({ id: "thr-codex", title: "codex builder", instance: "codex", driver: "codex" });
+for (const id of ["thr-codex", "thr-a", "thr-b"]) world.threads.push({ id, title: "codex builder", instance: "codex", driver: "codex" });
 const host = writeHost(join(w, "host"), world);
 for (const [pid, ids] of [[1100, [1]], [1200, [2, 3]]] as const) {
   mkdirSync(join(host.proc, String(pid), "fd"));
@@ -107,8 +107,8 @@ const env = {
   CONFIG_UI_ORPHAN_LOOPS: stub("orphans.sh", "true"), CONFIG_UI_T3_THREADS: stub("threads.sh", "exit 2"), CONFIG_UI_T3_COUNTS: stub("counts.sh", "exit 2"),
 };
 const fleet = await readFleet({ script, env, home: w, now: Date.now(), redact: (s: string) => s });
-// the fixture tree has no parent links, so the Codex builder is placed under the chief here
-for (const n of fleet.t3Tree.nodes) if (n.threadId === "thr-codex") Object.assign(n, { role: "builder", parent: CHIEF });
+// the fixture tree has no parent links, so the Codex builders are placed under the chief here
+for (const n of fleet.t3Tree.nodes) if (n.threadId.startsWith("thr-")) Object.assign(n, { role: "builder", parent: CHIEF });
 
 const slice = join(w, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
 mkdirSync(slice, { recursive: true });
@@ -125,12 +125,15 @@ await tick({
 const readable = (c: string) => c.replace(/=(\d{6,})/g, (_, n) => ` ${Number(n) / 1024 ** 3}G`);
 for (const unit of Object.keys(scopes)) console.log(`   ${unit.replace("t3code-", "").replace(".scope", "")}: ${readable(calls.filter((c) => c.startsWith(`${unit} `)).join(" ").replace(`${unit} `, "")) || "untouched"}`);
 writeFileSync(join(w, "calls"), calls.join("\n"));
+const sharing = fleet.t3Threads.filter((t: { sharedPids?: number[] }) => t.sharedPids?.includes(1200)).map((t: { threadId: string }) => t.threadId).sort();
+writeFileSync(join(w, "sharing"), `${sharing.join(" ")}\n`);
 TS
 
 echo "== one warden pass over an Antigravity chief, a lone Codex builder and a shared Codex process"
 HOME="$w" bun "$w/probe.ts" "$repo" "$w" 2>&1 || bad="$bad probe-failed"
 grep -q "^t3code-acp-chief.scope MemoryLow=3221225472" "$w/calls" 2>/dev/null || bad="$bad chief-unprotected"
-grep -q "^t3code-codex-one.scope MemoryHigh=" "$w/calls" 2>/dev/null || bad="$bad codex-builder-uncapped"
+grep -q "^t3code-codex-one.scope MemoryHigh=12884901888 MemoryMax=17179869184 " "$w/calls" 2>/dev/null || bad="$bad codex-builder-uncapped"
+grep -qx "thr-a thr-b" "$w/sharing" 2>/dev/null || bad="$bad shared-codex-unmarked"
 grep -q "^t3code-codex-two.scope" "$w/calls" 2>/dev/null && bad="$bad shared-codex-touched"
 
 if [ -z "$bad" ]; then
