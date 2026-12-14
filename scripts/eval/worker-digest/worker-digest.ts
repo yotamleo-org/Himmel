@@ -153,8 +153,8 @@ const BASH_ERRORS: { sub: string; out: RegExp; cmd?: RegExp }[] = [
 ];
 const NO_MATCH = /^Exit code 1\s*$/;
 const EXIT_LINE = /^(?:Exit code \d+)?\s*$/;
-const PROBE_MISS = /^(?:\S*\/)?(ls|stat|cat): (?:cannot (?:access|stat|statx) )?'?([^'\n]+?)'?: No such file or directory$/;
-const OPTIONAL_PATH = /(?:^|\/)(?:cr-pending|himmel_tmp|\.himmel\/state)\/|(?:^|\/)\.git\/cr-ledger\.jsonl$/;
+const PROBE_MISS = /^(?:\S*\/)?(ls|stat|cat): (?:cannot (?:access|stat|statx) )?'?([^'\n]+?)'?(?:: stat)?: No such file or directory$/;
+const OPTIONAL_PATH = /(?:^|\/)(?:cr-pending|himmel_tmp|\.himmel\/state)(?:\/|$)|(?:^|\/)\.git\/cr-ledger\.jsonl$/;
 const expectedAbsent = (stages: string[], text: string) => {
   const misses = text.split("\n").filter((l) => !EXIT_LINE.test(l));
   return /^\s*(?:\S*\/)?(?:ls|stat|cat)\s/.test(stages[0] ?? "") && misses.length > 0 && misses.every((l) => {
