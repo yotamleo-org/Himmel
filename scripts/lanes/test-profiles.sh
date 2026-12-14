@@ -99,7 +99,7 @@ for name in $(lines_of route); do
     n=$((n + 1))
     out=$(node "$HERE/route.mjs" ask --kind "$name" --no-lanes 2>&1); rc=$?
     if [ "$name" = hard-call ]; then
-        [ "$rc" = 3 ] && grep -qF '"refusal": "no-authority"' <<<"$out" && ok "route.mjs ask --kind hard-call rc 3 no-authority" || bad "route.mjs ask --kind hard-call rc=$rc (want 3 no-authority)"
+        [ "$rc" = 0 ] && grep -qF '"rule": "H9"' <<<"$out" && grep -qF '"alias": "fable"' <<<"$out" && ok "hard-call picks Fable on H9" || bad "hard-call rc=$rc (want H9 Fable)"
     else
         [ "$rc" = 0 ] && ok "route.mjs ask --kind $name rc 0" || bad "route.mjs ask --kind $name rc=$rc (want 0)"
     fi

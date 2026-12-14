@@ -5,6 +5,45 @@
 // itself never spawns it.
 export const CODEX_USAGE_PROBE_REMEDY = 'run: bun scripts/lanes/codex-usage-probe.ts';
 
+/** @param {unknown} v */
+export function parseResetsAtMs(v) {
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v * 1000;
+  if (typeof v === 'string') {
+    const s = v.trim();
+    if (/^[0-9]+$/.test(s)) return Number(s) * 1000;
+    const ms = Date.parse(s);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
+/** @param {unknown} v @returns {v is number} */
+export function validPct(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+}
+
+/** @param {Record<string, string | undefined>} env @param {string} [_platform] */
+export function defaultClaudeCachePath(env, _platform) {
+  const override = env.CLAUDE_USAGE_CACHE?.trim();
+  if (override) return override;
+  return '/tmp/claude/statusline-usage-cache.json';
+}
+
+/** @param {Record<string, unknown>} parsed @param {number} nowMs */
+export function claudeCacheReadings(parsed, nowMs) {
+  const readings = [];
+  const windows = [['five_hour', '5h'], ['seven_day', 'weekly']];
+  for (const [key, label] of windows) {
+    const win = parsed[key];
+    if (!win || typeof win !== 'object') continue;
+    const { utilization, resets_at } = /** @type {Record<string, unknown>} */ (win);
+    const resetsMs = parseResetsAtMs(resets_at);
+    if (!validPct(utilization) || resetsMs === null || resetsMs <= nowMs) continue;
+    readings.push({ window: label, usedPct: utilization });
+  }
+  return { readings, omitReason: readings.length ? null : 'no live window in statusline cache' };
+}
+
 export function codexWindowLabel(minutes) {
   if (minutes === 300) return '5h';
   if (minutes === 10080) return 'weekly';
