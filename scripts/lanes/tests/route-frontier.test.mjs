@@ -207,12 +207,16 @@ test('ask with no lane read carries no frontier field, and a lane read with no c
   assert.equal(unscored.frontier_version, SEED.updated);
 });
 
-test('verify answers and rows carry no frontier field', () => {
-  const r = cli(['verify', '--helper', '--route-line', 'ROUTE: implement', '--model', 'sonnet', '--effort', 'medium']);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(!r.stdout.includes('frontier_'));
-  assert.equal(r.rows.length, 1);
-  assert.ok(!JSON.stringify(r.rows).includes('frontier_'));
+test('verify records the frontier version without making a shadow pick', () => {
+  for (const [event, model, ...extra] of [['ask', 'sonnet'], ['deviation', 'fable', '--reason=the patch crosses several provider boundaries']]) {
+    const r = cli(['verify', '--helper', '--route-line', 'ROUTE: implement', '--model', model, '--effort', 'medium', ...extra]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!r.stdout.includes('frontier_pick'));
+    assert.equal(r.rows.length, 1);
+    assert.equal(r.rows[0].event, event);
+    assert.equal(r.rows[0].frontier_version, SEED.updated);
+    assert.ok(!('frontier_pick' in r.rows[0]));
+  }
 });
 
 test('frontier --lint passes the seed and flags an orphan id without failing', () => {

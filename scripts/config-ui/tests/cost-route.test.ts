@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PAGES, navLinks, parseLanding } from "../public/nav.js";
 import { renderCost } from "../public/cost.js";
 import { startServer } from "../server";
-import type { PhaseCostRow } from "../cost";
+import { buildRouteSection, type PhaseCostRow } from "../cost";
 import { telemetryWorld } from "./telemetry-fixture";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -212,4 +212,21 @@ test("cost route table: steps by authority, launches with no route and the basel
 
 test("cost route table: no route rows and no steps draw no route table", () => {
   expect(renderCost(routeModel({ launches: 0 }), {})).not.toContain("Asked against effective");
+});
+
+test("daily and weekly deviations exclude historical mismatch refusals and flag missing prices", () => {
+  const event = "deviation";
+  const time = DAY + "T12:00:00Z";
+  const reason = "The change spans provider APIs";
+  const ledger = [
+    { time, event: "refusal", refusal: "mismatch" },
+    { time, event, reason, direction: "up", cost_delta: 0.5 },
+    { time, event, reason, direction: "down", cost_delta: -0.2 },
+    { time: "2026-10-29T12:00:00Z", event, direction: "up" },
+    { time: "2026-10-28T12:00:00Z", event, direction: "up" },
+  ];
+  const section = buildRouteSection([], ledger, DAY);
+  expect(section.deviations).toEqual({ count: 2, up: 1, down: 1, topReasons: [{ reason, count: 2 }], costDelta: 0.15 });
+  expect(section.weeklyDeviations).toContain("3 (2 up, 1 down)");
+  expect(buildRouteSection([], [...ledger, { time, event }], DAY).deviations?.costDelta).toBe("unpriced");
 });

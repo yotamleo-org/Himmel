@@ -591,6 +591,9 @@ VM cost ledger by `vm-cost.sh --today` (a local file read, no network). The ? ma
 out a row whose cost could not be read. Absent when no ledger row is from today or the ledger cannot be
 read. Sits right after usage=; verbose prints it as `vm spend today:`. Not part of chief-wait's wake key.
 
+dev=<count>[,up=<n>][,unreg=<n>] counts deviations since the previous tick.
+dev-hot=<kind>:<model> flags five or more occurrences in seven days.
+
 faults=<kind>:<n>[,...] is the last 24 hours of agent fault reports per kind, read by
 `report-fault.sh --count` (a local file read, bounded). Only kinds with a non-zero count appear; absent
 when there are none or the count cannot be read. Sits right after vmspend=; verbose prints it as
@@ -5180,6 +5183,54 @@ if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.
     rm -f "$ciguard_base.alerts.$$"
 fi
 
+dev_summary="" dev_hot=""
+dev_ledger="${HIMMEL_ROUTE_LEDGER:-${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}/route-ledger.jsonl}"
+dev_state="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-deviations${console_doc:+-$(basename "$console_doc" .md)}"
+if [ -s "$dev_ledger" ]; then
+    # swallow-ok: a missing local ledger or a failed read omits both optional fields
+    if dev_out="$(timeout -k 1 3 python3 - "$dev_ledger" "$dev_state" 2>/dev/null <<'PYDEV'
+import collections, datetime, json, os, re, sys, time
+path, state = sys.argv[1:]
+now = time.time()
+since = os.path.getmtime(state) if os.path.isfile(state) else now - 86400
+pairs = collections.Counter()
+n = up = unreg = 0
+with open(path, encoding="utf-8") as ledger:
+    for line in ledger:
+        if '"deviation"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+            if row.get("event") != "deviation":
+                continue
+            at = datetime.datetime.fromisoformat(row["time"].replace("Z", "+00:00")).timestamp()
+            given = row["given"]
+            pair = (row["kind"], given["model"])
+            if not all(isinstance(s, str) and re.fullmatch(r"[a-zA-Z0-9._/-]{1,120}", s) for s in pair):
+                continue
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if now - 604800 <= at <= now:
+            pairs[pair] += 1
+        if since < at <= now:
+            n += 1
+            up += row.get("direction") == "up"
+            unreg += given.get("registered") is False
+counts = (str(n) + (",up=%d" % up if up else "") + (",unreg=%d" % unreg if unreg else "")) if n else ""
+hot = ",".join("%s:%s" % pair for pair, count in pairs.most_common() if count >= 5)
+print(counts + "|" + hot)
+try:
+    with open(state, "a"):
+        os.utime(state, (now, now))
+except OSError:
+    pass
+PYDEV
+    )"; then
+        dev_summary="${dev_out%%|*}"
+        dev_hot="${dev_out#*|}"
+    fi
+fi
+
 deadline_over=""
 [ "$SECONDS" -lt "$tick_deadline" ] || deadline_over="$((SECONDS - tick_deadline))s"
 
@@ -5213,6 +5264,8 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$relaunch" ] || printf 'relaunch: %s\n' "$relaunch"
     [ "$dispatch_summary" = none ] || printf 'dispatch: %s\n' "$dispatch_summary"
     printf 'subscription usage budget: %s\n' "$bank"
+    [ -z "$dev_summary" ] || printf 'dev=%s\n' "$dev_summary"
+    [ -z "$dev_hot" ] || printf 'dev-hot=%s\n' "$dev_hot"
     [ -z "$vmspend" ] || printf 'vm spend today: %s\n' "$vmspend"
     [ -z "$faults" ] || printf 'agent faults 24h: %s\n' "$faults"
     printf 'fill: %s\n' "$fill"
@@ -5349,6 +5402,8 @@ else
     compact_field cadence "$cadence_summary"
     compact_field review "$review_summary"
     compact_field usage "$bank"
+    compact_field dev "$dev_summary"
+    compact_field dev-hot "$dev_hot"
     compact_field vmspend "$vmspend"
     compact_field faults "$faults"
     compact_field fill "$fill"

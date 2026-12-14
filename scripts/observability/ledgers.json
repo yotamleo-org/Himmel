@@ -505,14 +505,14 @@
       "default_path": "~/.himmel/state/usage/route-ledger.jsonl",
       "override_env": "HIMMEL_ROUTE_LEDGER",
       "writer": "scripts/lanes/route.mjs",
-      "readers": ["scripts/lanes/route.mjs", "scripts/hooks/guard-subagent-model.sh"],
+      "readers": ["scripts/lanes/route.mjs", "scripts/hooks/guard-subagent-model.sh", "scripts/config-ui/cost.ts", "scripts/handover/chief-kit/tick.sh"],
       "format": "jsonl",
       "rotation": "none",
       "retention": "unbounded",
-      "schema_version": 1,
+      "schema_version": 2,
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
-      "_note": "One row per router answer that is recorded (ask, step, refusal, bypass), and one unchecked row the helper hook appends when the router cannot answer. kind repeats event. HIMMEL_USAGE_STORE moves the default folder."
+      "_note": "Router v2 records one ask, deviation or refusal per verification. kind is the task kind. A deviation includes given, recommended, reason, reason_source, direction, band_step, warnings and fractional cost_delta (null if unpriced). Historical step and mismatch rows, bypass and guard events remain readable. HIMMEL_USAGE_STORE moves the default folder."
     },
     {
       "id": "route-grants",

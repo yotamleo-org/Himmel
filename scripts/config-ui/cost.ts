@@ -272,6 +272,7 @@ export type RouteCallRow = {
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
   event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
+  direction?: string; reason?: string; cost_delta?: number | null;
   outcome?: string; spare?: { account?: string; at?: string };
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
@@ -281,7 +282,24 @@ export type RouteLine = {
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
+function deviationSummary(rows: LedgerRow[]) {
+  const reasons = new Map<string, number>();
+  let up = 0, down = 0, delta = 0, priced = 0;
+  for (const row of rows) {
+    if (row.direction === "up") up++;
+    if (row.direction === "down") down++;
+    if (typeof row.cost_delta === "number" && Number.isFinite(row.cost_delta)) { delta += row.cost_delta; priced++; }
+    if (typeof row.reason === "string") {
+      const reason = row.reason.slice(0, 60);
+      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    }
+  }
+  const topReasons = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count }));
+  return { count: rows.length, up, down, topReasons, costDelta: priced && priced === rows.length ? delta / priced : "unpriced" };
+}
+
 export type RouteSection = {
+  deviations?: ReturnType<typeof deviationSummary>; weeklyDeviations?: string;
   state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; callDrift: number; pinDrift: number; unknown: number; unranked: number;
   lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; t3Opus: T3OpusLine[]; t3NoRoute: number; notRecorded: string[]; basis: string; reason?: string;
 };
@@ -334,8 +352,13 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   const mine = picked ? calls.filter((r) => r.day === picked) : [];
   if (!picked || !days.includes(picked)) return { state: "nodata", day: picked, ...ROUTE_EMPTY };
 
+  const weekStart = Date.parse(picked) - 6 * 86400000;
+  const recent = ledger.filter((l) => l.event === "deviation" && dayOf(l) <= picked && Date.parse(dayOf(l)) >= weekStart);
+  const deviations = deviationSummary(recent.filter((l) => dayOf(l) === picked));
+  const week = deviationSummary(recent);
+  const weeklyDeviations = `Deviations in seven days: ${week.count} (${week.up} up, ${week.down} down)`;
   const ruleOf = new Map<string, string>();
-  for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
+  for (const l of ledger) if ((l.event === "ask" || l.event === "step" || l.event === "deviation") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
   const unrankedRoutes = new Set(ledger.filter((l) => l.event === "ask" && l.ranked === false && l.route_id).map((l) => l.route_id));
   const firstDay = [...ledgerDays].sort()[0] ?? null;
   type Group = { line: RouteLine; asked: string[]; effective: string[]; haikuCalls: number; haikuOver: number };
@@ -385,7 +408,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   const haikuMiss = { asks: leafAskRows.length, stepped: missed, rate: leafAskRows.length > 0 ? missed / leafAskRows.length : null };
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
-    state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0),
+    state: "ok", day: picked, deviations, weeklyDeviations, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0),
     callDrift: lines.reduce((a, l) => a + l.callDrift, 0), pinDrift: lines.reduce((a, l) => a + l.pinDrift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
     unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, haikuMiss, buildsNoEstimate,
     ...t3Counts(ledger.filter((l) => dayOf(l) === picked)), notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
@@ -449,7 +472,7 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
 
   const spareOf = new Map<string, string>(), routed = new Set<string>();
   for (const l of routeRows.ledger) {
-    if (!(l.event === "ask" || l.event === "step") || !l.route_id) continue;
+    if (!(l.event === "ask" || l.event === "step" || l.event === "deviation") || !l.route_id) continue;
     routed.add(l.route_id);
     if (l.spare && typeof l.spare === "object") spareOf.set(l.route_id, l.spare.account ?? "unknown");
   }

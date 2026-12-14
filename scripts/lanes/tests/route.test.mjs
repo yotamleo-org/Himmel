@@ -54,9 +54,9 @@ test('plan-first also refuses an unusable record and a sigma past the ceiling', 
   }
 });
 
-test('no-authority refuses a step whose authority does not open', () => {
+test('a step preview does not open the evidence pointer', () => {
   const r = decide(FIXTURE, snap(), { kind: 'research', step: { rung: '+1', authority: 'evidence', pointer: '/nope' } });
-  assert.equal(r.refusal, 'no-authority');
+  assert.equal(r.step.to, 'standard:high');
 });
 
 test('no-lane comes back only when every lane of the chain is down', () => {
@@ -90,16 +90,12 @@ test('a pending field returns the caller choice under today gates', () => {
   assert.deepEqual(noCaller.pending, { class: 'FIX-2', effort: 'FIX-2' });
 });
 
-test('Opus on a pending-class build row needs tier-line; with none it is refused', () => {
+test('pending builds recommend the table class regardless of legacy Tier words', () => {
   const ask = { kind: 'build', caller_model: 'opus', estimate: est(['S', 'M']) };
-  assert.equal(decide(FIXTURE, snap(), ask).refusal, 'no-authority');
-  const ok = decide(FIXTURE, snap(), { ...ask, step: { authority: 'tier-line', pointer: 'design: a multi-step design' } });
-  assert.equal(ok.alias, 'opus');
-  assert.equal(ok.effort, 'high');
-  const blank = decide(FIXTURE, snap(), { ...ask, step: { authority: 'tier-line', pointer: 'design:   ' } });
-  assert.equal(blank.refusal, 'no-authority');
-  const word = decide(FIXTURE, snap(), { ...ask, step: { authority: 'tier-line', pointer: 'because: i said so' } });
-  assert.equal(word.refusal, 'no-authority');
+  for (const pointer of [null, 'design: a multi-step design', 'design:   ', 'because: i said so']) {
+    const r = decide(FIXTURE, snap(), { ...ask, step: pointer && { authority: 'tier-line', pointer } });
+    assert.deepEqual([r.alias, r.effort], ['sonnet', 'high']);
+  }
 });
 
 test('a step from a pending-class row starts from the caller model at the route effort', () => {
@@ -120,8 +116,8 @@ test('a spent lane moves to the back of its chain, and a lone spent lane is stil
   assert.match(r.bank_note, /spent/);
 });
 
-test('hard-call needs an authority and a judge picks J2 only for a re-judge with a finding delta', () => {
-  assert.equal(decide(FIXTURE, snap(), { kind: 'hard-call' }).refusal, 'no-authority');
+test('hard-call recommends Fable and a judge picks J2 only for a re-judge with a finding delta', () => {
+  assert.equal(decide(FIXTURE, snap(), { kind: 'hard-call' }).refusal, undefined);
   assert.equal(decide(FIXTURE, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } }).alias, 'fable');
   assert.equal(decide(FIXTURE, snap(), { kind: 'judge', phase: 're-judge', delta_class: 'finding' }).rule, 'F-J2');
   for (const delta of ['trust', undefined, 'unknown', '']) {
@@ -280,7 +276,19 @@ const FIXTURE_PATH = join(HERE, 'fixtures/route/table.json');
 const KIT = join(REPO, 'scripts', 'handover', 'chief-kit');
 const QUIET = { WORKER_SESSION_JIRA_STATUS: '0' };
 const LEDGER = join(makeTmpDir('route-cli-ledger-'), 'route-ledger.jsonl');
-const cli = (args, env = {}) => spawnSync(process.execPath, [ROUTE, '--table', FIXTURE_PATH, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, HIMMEL_ROUTE_LEDGER: LEDGER, ...env }, timeout: 30000 });
+function routeCli(args, env = {}, table = []) {
+  const run = (extra, ledger) => spawnSync(process.execPath, [ROUTE, ...table, ...args, ...extra], {
+    encoding: 'utf8', cwd: REPO, env: { ...process.env, ...env, HIMMEL_ROUTE_LEDGER: ledger }, timeout: 30000,
+  });
+  const result = run([], env.HIMMEL_ROUTE_LEDGER ?? LEDGER);
+  if (args[0] === 'verify' && result.status === 1 && out(result).no_reason) {
+    const twin = run(['--reason=this review crosses two provider boundaries'], LEDGER + '.twins');
+    assert.equal(twin.status, 0, twin.stderr + twin.stdout);
+    assert.ok(out(twin).deviation, twin.stdout);
+  }
+  return result;
+}
+const cli = (args, env) => routeCli(args, env, ['--table', FIXTURE_PATH]);
 const out = (r) => JSON.parse(r.stdout);
 
 function shimBin(dir, body) {
@@ -307,63 +315,32 @@ function verdictFile(dir, qid, answer, pr) {
   return path;
 }
 
-test('each evidence kind opens for this ticket and leg and is refused for another', () => {
+test('a leg, verdict, check, relative or absent file is reason text regardless of ticket and leg', () => {
   const dir = makeTmpDir('route-evidence-');
-  const ask = (pointer, o = {}) => ({ kind: 'research', ticket: 'PROJ-77', leg: 'N2', pr: 41, step: { rung: '+1', authority: 'evidence', pointer }, ...o });
-  const opens = (pointer, o) => collect(ask(pointer, o), { lanes: false, deps: { repoSlug: 'yotamleo-org/Himmel' } }).openings[`evidence:${pointer}`].open;
-
   const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
-  assert.equal(opens(prev), true, 'the previous leg document with a return note opens');
-  assert.equal(opens(prev, { ticket: 'PROJ-78' }), false, 'another ticket does not');
-  assert.equal(opens(prev, { leg: 'N1' }), false, 'this leg itself is not the previous one');
-  assert.equal(opens(legDoc(dir, 'PROJ-77-N0-bare-2026-11-28.md', false)), false, 'no return note');
-
-  const refusing = verdictFile(dir, 'q-41', 'NO-GO', 41);
-  assert.equal(opens(refusing), true, 'a verdict refusing this ticket PR opens');
-  assert.equal(opens(refusing, { pr: 42 }), false, 'the same verdict for another PR does not');
-  assert.equal(opens(verdictFile(dir, 'q-43', 'NO-GO', 43)), false, 'a real verdict written for another PR does not');
-
   const check = join(dir, 'check.log');
-  writeFileSync(check, 'ticket: PROJ-77\nleg: N2\nERR suite: 3 failed\n');
-  assert.equal(opens(check), true, 'a failed check output of this leg opens');
-  assert.equal(opens(check, { leg: 'N3' }), false, 'a check output of another leg does not');
-  writeFileSync(check, 'ticket: PROJ-77\nleg: N2\nOK suite\n');
-  assert.equal(opens(check), false, 'a check that passed opens nothing');
-  assert.equal(opens('relative/path.md'), false);
-  assert.equal(opens(join(dir, 'missing.md')), false);
+  writeFileSync(check, 'OK suite');
+  for (const pointer of [prev, verdictFile(dir, 'q-41', 'NO-GO', 41), check, 'relative/path.md', join(dir, 'missing.md')]) {
+    const r = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 evidence:' + pointer, '--ticket', 'PROJ-78', '--leg', 'N1', '--pr', '42', '--model', 'sonnet', '--effort', 'high']);
+    assert.equal(out(r).deviation.reason, 'evidence:' + pointer);
+  }
 });
 
-test('collect carries an opening into the snapshot and decide takes the step on it', () => {
+test('step previews are independent of ticket and leg', () => {
   const dir = makeTmpDir('route-step-');
   const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
   const ask = { kind: 'tlkind', caller_model: 'sonnet', ticket: 'PROJ-77', leg: 'N2', step: { rung: '+1', authority: 'evidence', pointer: prev } };
   const r = decide(FIXTURE, collect(ask, { lanes: false }), ask);
   assert.deepEqual([r.alias, r.effort], ['sonnet', 'high']);
   const other = { ...ask, ticket: 'PROJ-99' };
-  assert.equal(decide(FIXTURE, collect(other, { lanes: false }), other).refusal, 'no-authority');
+  assert.equal(decide(FIXTURE, collect(other, { lanes: false }), other).refusal, undefined);
 });
 
-test('a cited ruling is recorded and opens no tier step; an operator grant has no route yet', () => {
-  const bucket = makeTmpDir('route-rulings-');
-  mkdirSync(join(bucket, 'specs', 'decisions'), { recursive: true });
-  writeFileSync(join(bucket, 'specs', 'decisions', 'verbatim-decision-1618-x.txt'), 'the ruling\n');
-  const rec = spawnSync(BASH_BIN, [join(KIT, 'rulings-in-force.sh'), 'record', '--bucket', bucket, '--id', '1618', '--status', 'in-force', '--date', '2026-11-28', '--line', 'answered the rules', '--path', 'specs/decisions/verbatim-decision-1618-x.txt'], { encoding: 'utf8' });
-  assert.equal(rec.status, 0, rec.stderr);
-  const ask = (id) => ({ kind: 'tlkind', caller_model: 'sonnet', ruling_bucket: bucket, step: { rung: '+1', authority: 'chief-ruling', pointer: id } });
-  const known = ask('1618');
-  const r = decide(FIXTURE, collect(known, { lanes: false }), known);
-  assert.equal(r.refusal, 'no-authority');
-  assert.deepEqual(r.recorded, { authority: 'chief-ruling', pointer: '1618', found: true });
-  const unknown = ask('9999');
-  assert.equal(decide(FIXTURE, collect(unknown, { lanes: false }), unknown).recorded.found, false);
-  const op = decide(FIXTURE, snap(), { kind: 'tlkind', step: { rung: '+1', authority: 'operator', pointer: 'go-1' } });
-  assert.equal(op.refusal, 'no-authority');
-  assert.match(op.next, /no grant route yet \(task 4\.7\)/);
-});
-
-test('tier-line on a standing row is refused', () => {
-  const r = decide(FIXTURE, snap(), { kind: 'research', step: { rung: '+1', authority: 'tier-line', pointer: 'design: a design' } });
-  assert.equal(r.refusal, 'no-authority');
+test('chief-ruling and operator are text, including an unknown ruling or a missing grant', () => {
+  for (const pointer of ['chief-ruling:1618', 'chief-ruling:9999', 'operator:worker', 'tier-line:design: a design']) {
+    const args = ['verify', '--helper', '--route-line', 'ROUTE: research +1 ' + pointer, '--model', 'sonnet', '--effort', 'high'];
+    assert.equal(out(cli(args)).deviation.reason, pointer);
+  }
 });
 
 test('ask prints one JSON answer, exits 0, and exits 3 on a refusal', () => {
@@ -385,7 +362,7 @@ test('ask reads the estimate record, the written files and the step flags', () =
   const trust = cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--files', 'scripts/hooks/guard-subagent-model.sh']);
   assert.equal(out(trust).rule, 'F-W4');
   const tier = cli(['ask', '--no-lanes', '--kind', 'build', '--caller-model', 'opus', '--authority', 'tier-line:design: a multi-step design']);
-  assert.equal(out(tier).alias, 'opus');
+  assert.equal(out(tier).alias, 'sonnet');
   const bad = join(dir, 'bad.json');
   writeFileSync(bad, '{not json');
   assert.equal(cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', bad]).status, 2);
@@ -435,30 +412,30 @@ for (const [label, line] of [
   ['with a duplicate field', WORKER_GRANT + GRANT_ENVELOPE.replace('v=1', 'v=1 v=1')],
   ['with trailing text', WORKER_GRANT + GRANT_ENVELOPE + ' extra'],
 ]) {
-  test(`operator grant ${label} is refused`, () => {
+  test(`operator grant ${label} has no effect on a preview`, () => {
     const { dir, grants, ask } = grantFixture();
     writeFileSync(grants, `${line}\n`);
-    const refused = ask(join(dir, 'brief.md'));
-    assert.equal(refused.status, 3, refused.stdout);
-    assert.equal(out(refused).refusal, 'no-authority');
+    const preview = ask(join(dir, 'brief.md'));
+    assert.equal(preview.status, 0, preview.stdout);
+    assert.equal(out(preview).refusal, undefined);
   });
 }
 
-test('operator grant override needs the test fixture flag', () => {
+test('operator grants are not consulted with or without a fixture flag', () => {
   const { dir, grants, ask } = grantFixture();
   writeFileSync(grants, `${WORKER_GRANT}${GRANT_ENVELOPE}\n`);
-  const refused = ask(join(dir, 'brief.md'), 'operator:worker', { HIMMEL_TEST_FIXTURE: '' });
-  assert.equal(refused.status, 3, refused.stdout);
-  assert.equal(out(refused).refusal, 'no-authority');
-  assert.match(refused.stderr.trim(), /^route: ignoring HIMMEL_ROUTE_GRANTS without HIMMEL_TEST_FIXTURE=1$/);
+  const preview = ask(join(dir, 'brief.md'), 'operator:worker', { HIMMEL_TEST_FIXTURE: '' });
+  assert.equal(preview.status, 0, preview.stdout);
+  assert.equal(out(preview).refusal, undefined);
+  assert.equal(preview.stderr, '');
 });
 
-test('operator grant lookup names a read error instead of reporting a missing grant', () => {
+test('a grant file read error has no effect on a step preview', () => {
   const { dir, grants, ask } = grantFixture();
   mkdirSync(grants);
-  const refused = ask(join(dir, 'brief.md'));
-  assert.equal(refused.status, 3, refused.stdout);
-  assert.match(out(refused).next, /grant file cannot be read: EISDIR/);
+  const preview = ask(join(dir, 'brief.md'));
+  assert.equal(preview.status, 0, preview.stdout);
+  assert.equal(out(preview).rule, 'W5');
 });
 
 test('a brief can key the route before its parent directory exists', () => {
@@ -489,40 +466,40 @@ test('operator grant steps W5 past its top rung and binds both spellings of a br
   const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
   assert.equal(checked.status, 0, checked.stdout);
   const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  const keys = rows.filter((row) => row.event === 'step').map((row) => row.key);
+  const keys = rows.filter((row) => row.event === 'deviation' || row.event === 'ask').map((row) => row.key);
   assert.ok(keys.length > 0);
   assert.equal(new Set(keys).size, 1);
   assert.equal(ask(path).status, 0);
-  assert.match(out(ask(join(dir, 'other.md'))).next, /already used/);
+  assert.equal(ask(join(dir, 'other.md')).status, 0);
 });
 
-test('operator grant refuses mismatched fields, absent grants, bucket logs and chief rulings', () => {
+test('a step preview ignores mismatched fields, absent grants, bucket logs and chief rulings', () => {
   const { dir, grants, ask } = grantFixture();
   const path = join(dir, 'brief.md');
   const line = `${WORKER_GRANT}${GRANT_ENVELOPE}\n`;
   writeFileSync(join(dir, 'daemon.log'), line);
-  assert.equal(out(ask(path)).refusal, 'no-authority');
+  assert.equal(out(ask(path)).refusal, undefined);
   for (const [field, from, to] of [
     ['ticket', 'PROJ-77', 'PROJ-78'], ['leg', 'N2', 'N3'], ['rule', 'W5', 'W6'],
     ['rung', 'top:medium', 'top:high'],
   ]) {
     writeFileSync(grants, line.replace(from, to));
     const refused = out(ask(path));
-    assert.equal(refused.refusal, 'no-authority');
-    assert.match(refused.next, new RegExp(`grant ${field}`));
+    assert.equal(refused.refusal, undefined);
+    assert.equal(refused.step.to, 'top:medium', field);
   }
   writeFileSync(grants, line);
-  assert.equal(out(ask(path, 'chief-ruling:worker')).refusal, 'no-authority');
+  assert.equal(out(ask(path, 'chief-ruling:worker')).refusal, undefined);
 });
 
-test('operator grant opens a helper step only in its session', () => {
+test('operator text is a reason in both sessions', () => {
   const { grants, run } = grantFixture();
   writeFileSync(grants, `STEP-GRANT helper ticket=PROJ-77 session=s1 rule=H3 rung=standard:high go=ABC234${GRANT_ENVELOPE}\n`);
   const verifySession = (session) => run(['verify', '--helper', '--route-line', 'ROUTE: research +1 operator:helper',
     '--session', session, '--tool-use-id', 't1', '--model', 'sonnet', '--effort', 'high']);
   const ok = verifySession('s1');
   assert.equal(ok.status, 0, ok.stdout);
-  assert.match(out(verifySession('s2')).route.next, /grant session/);
+  assert.equal(out(verifySession('s2')).deviation.reason, 'operator:helper');
 });
 
 test('verify --brief refuses a mismatch on each of model, effort, lane and kind, naming the field', () => {
@@ -544,8 +521,8 @@ test('verify --brief refuses a mismatch on each of model, effort, lane and kind,
   const named = brief(dir, ['Route: F-H3 research sonnet claude-sonnet-5-5 medium abc123', '> **Writes:** scripts/lanes/a.mjs']);
   const kindDiff = verify(dir, named, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
   assert.equal(kindDiff.status, 1);
-  assert.deepEqual(field(kindDiff), ['kind']);
-  assert.equal(out(kindDiff).route.rule, 'F-W2', 'the kind given routes, never the brief Route line');
+  assert.ok(out(kindDiff).warnings.includes('self-declared'));
+  assert.equal(out(kindDiff).route.rule, 'F-H3', 'the stated kind routes');
 });
 
 test('verify --brief reads the written files, the estimate record, the Tier line and the step pointer', () => {
@@ -562,7 +539,7 @@ test('verify --brief reads the written files, the estimate record, the Tier line
   const noTier = brief(dir, ['> **Writes:** scripts/lanes/a.mjs']);
   const refused = verify(dir, noTier, ['--kind', 'build', '--model', 'opus', '--effort', 'high', '--lane', 'opus']);
   assert.equal(refused.status, 1);
-  assert.equal(out(refused).differences[0].field, 'refusal');
+  assert.equal(out(refused).differences[0].field, 'model');
   const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
   const stepped = brief(dir, [`Route-step: +1 evidence:${prev}`, '> **Writes:** scripts/lanes/a.mjs']);
   const s = verify(dir, stepped, ['--kind', 'tlkind', '--ticket', 'PROJ-77', '--leg', 'N2', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
@@ -589,10 +566,10 @@ test('verify --helper exits non-zero with the exact difference, and applies the 
   const hard = cli(['verify', '--helper', '--route-line', 'ROUTE: hard-call tier-line:design: the one hard call', '--model', 'fable', '--effort', 'high']);
   assert.equal(hard.status, 0, hard.stdout + hard.stderr);
   const stepped = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 tier-line:design: x', '--model', 'sonnet', '--effort', 'high']);
-  assert.equal(stepped.status, 1);
+  assert.equal(out(stepped).deviation.reason_source, 'tier-line');
   const noLine = cli(['verify', '--helper', '--route-line', 'no route here', '--model', 'sonnet', '--effort', 'high']);
   assert.equal(noLine.status, 1, 'a call with no route line and no type is a no-route refusal');
-  assert.equal(out(noLine).route.refusal, 'no-route');
+  assert.equal(out(noLine).route.refusal, 'no-reason');
 });
 
 test('record --bypass writes nothing and exits 0; explain prints a kind row', () => {
@@ -693,10 +670,10 @@ test('H1 and W9 are live: extract is Haiku at medium on the leaf helper type, th
   assert.deepEqual([w9.rule, w9.alias, w9.effort, w9.pending], ['W9', 'haiku', 'low', {}]);
 });
 
-test('H9: the hard call is Fable at high on a Tier line, its authority waiting on the eval', () => {
-  assert.equal(route({ kind: 'hard-call' }).refusal, 'no-authority');
+test('H9 recommends Fable at high regardless of legacy reasons', () => {
+  assert.equal(route({ kind: 'hard-call' }).refusal, undefined);
   const r = route({ kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } });
-  assert.deepEqual([r.rule, r.alias, r.effort, r.pending], ['H9', 'fable', 'high', { authority: 'ticket 11710' }]);
+  assert.deepEqual([r.rule, r.alias, r.effort, r.pending], ['H9', 'fable', 'high', {}]);
   assert.equal(r.top_rung, 'top:xhigh');
 });
 
@@ -792,13 +769,9 @@ const INVARIANTS = {
       assert.ok(at >= 0, `${row.id} base ${base.class}:${base.effort} is not on the ladder`);
       const top = t.ladder.indexOf(base.top_rung);
       assert.ok(top >= at, `${row.id} top rung ${base.top_rung} is below its base`);
-      const policy = row.pending.authority ? row.today.authority : row.proposed.authority;
-      const via = policy === 'tier-line' ? { authority: 'tier-line', pointer: 'design: the one hard call' } : { authority: 'evidence', pointer: '/p' };
-      const stepAsk = { ...ask, step: { rung: '+1', ...via } };
-      const stepped = decide(t, snap0, stepAsk);
+      const stepped = decide(t, snap0, { ...ask, step: { rung: '+1' } });
       if (at + 1 <= top) assert.equal(`${stepped.class}:${stepped.effort}`, t.ladder[at + 1], `${row.id} must step exactly one rung`);
-      else assert.equal(stepped.refusal, 'no-authority', `${row.id} at its top rung must refuse a step`);
-      if (policy !== 'tier-line') assert.equal(decide(t, { ...snap0, openings: {} }, stepAsk).refusal, 'no-authority', `${row.id} must refuse a step whose authority does not open`);
+      else assert.equal(stepped.step?.to, t.ladder[at + 1], row.id);
     }
   },
   I5(t) {
@@ -836,10 +809,10 @@ const INVARIANTS = {
       decide(t, snapshot(), { kind: 'nope' }),
       decide(t, snapshot(), { kind: 'build', stated_kind: 'design' }),
       decide(t, snapshot(), { kind: 'build', estimate: est(['XS', 'XL'], { dod: { passed: false, failed: ['range_width'] } }) }),
-      decide(t, snapshot(), { kind: 'hard-call' }),
+      decide(t, snapshot(), { kind: 'research', provider: 'unlisted' }),
       decide(t, snapshot({ lanes: { parent: { up: false } } }), { kind: 'research' }),
     ];
-    assert.deepEqual(refusals.map((r) => r.refusal), ['unknown-kind', 'kind-mismatch', 'plan-first', 'no-authority', 'no-lane']);
+    assert.deepEqual(refusals.map((r) => r.refusal), ['unknown-kind', 'kind-mismatch', 'plan-first', 'unknown-provider', 'no-lane']);
     for (const r of [...answers, ...refusals]) {
       assert.ok(typeof r.rule === 'string' && r.rule !== '', `no rule id in ${JSON.stringify(r)}`);
       assert.ok(typeof r.table_version === 'string' && r.table_version !== '', `no table version in ${JSON.stringify(r)}`);
@@ -864,10 +837,8 @@ const INVARIANTS = {
         else assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
         const onOpus = decide(t, snap0, { ...ask, caller_model: 'opus', step: { authority: 'tier-line', pointer: 'design: a multi-step design' } });
         const noTier = decide(t, snap0, { ...ask, caller_model: 'opus' });
-        if (row.today.class === 'deep') assert.equal(noTier.alias, 'opus', `${row.id} today is Opus`);
-        else assert.equal(noTier.refusal, 'no-authority', `${row.id} must refuse Opus with no authority`);
-        if (row.today.class === 'deep' || row.tier_line) assert.equal(onOpus.alias, 'opus', `${row.id} must pass Opus with a Tier line`);
-        else assert.equal(onOpus.refusal, 'no-authority', `${row.id} must refuse Opus: a Tier line opens only on the rows 1618 left pending`);
+        assert.equal(noTier.alias, base.alias, row.id);
+        assert.equal(onOpus.alias, noTier.alias, row.id);
       }
       if (row.pending.effort) {
         const r = decide(t, snap0, { ...ask, caller_effort: 'high' });
@@ -944,7 +915,7 @@ test('table lint: an agent pin that differs from its row is reported, naming the
   assert.match(lintTable(REAL, { ...INPUTS, agents: model })[0], /judge.*model/);
 });
 
-const realCli = (args) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, HIMMEL_ROUTE_LEDGER: LEDGER }, timeout: 30000 });
+const realCli = (args) => routeCli(args);
 const HAIKU_ROWS =[['H10', 'himmel-ops:comment-review', 'comment-review'], ['H11', 'ticket-auditor', 'ticket-audit']];
 for (const [id, type, kind] of HAIKU_ROWS) {
   test(`${id}: ${type} is a Haiku helper; verify --helper allows Haiku and refuses the same call on Sonnet`, () => {
@@ -1057,8 +1028,10 @@ test('I5: a Haiku call on a type that can spawn is refused by the guard exactly 
   }
 });
 
-test('table lint: the reason rules equal agent-model-policy.json', () => {
-  assert.match(lintOf((t) => { t.reason_rules.min_reason_chars = 3; })[0], /reason_rules.*min_reason_chars/);
+test('table lint: reason rules have exactly two typed keys', () => {
+  assert.match(lintOf((t) => { t.reason_rules.min_reason_chars = 3.5; })[0], /reason_rules.*min_reason_chars/);
+  assert.match(lintOf((t) => { t.reason_rules.extra = true; })[0], /reason_rules.*extra/);
+  assert.match(lintOf((t) => { t.reason_rules.placeholder_reasons = [1]; })[0], /placeholder_reasons/);
 });
 
 test('table --lint exits 0 on the real table and non-zero naming each gap on a broken one', () => {
@@ -1083,39 +1056,35 @@ test('verify --brief with a Route-step starts from the table default, not the la
   const stepped = brief(dir, ['> **Writes:** scripts/hooks/guard-subagent-model.sh', `Route-step: +1 evidence:${prev}`]);
   const r = verify(dir, stepped, ['--kind', 'build', '--ticket', 'PROJ-77', '--leg', 'N2', '--model', 'opus', '--effort', 'medium', '--lane', 'opus']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual([out(r).route.rule, out(r).route.alias, out(r).route.effort], ['F-W4', 'opus', 'medium']);
+  assert.deepEqual([out(r).route.rule, out(r).route.alias, out(r).route.effort], ['F-W4', 'sonnet', 'high']);
+  assert.equal(out(r).deviation.reason, 'evidence:' + prev);
 });
 
-test('a hard call whose authority is pending takes a Tier line only; evidence opens it once the ruling lands', () => {
+test('evidence and Tier lines leave the H9 pick unchanged', () => {
   const evidence = { openings: OPEN_EVIDENCE };
   const ask = { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } };
-  assert.equal(decide(FIXTURE, snap(evidence), ask).refusal, 'no-authority');
+  assert.equal(decide(FIXTURE, snap(evidence), ask).refusal, undefined);
   assert.equal(decide(FIXTURE, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } }).alias, 'fable');
   const ruled = clone(FIXTURE);
   rowOf(ruled, 'F-HARD').pending = {};
   assert.equal(decide(ruled, snap(evidence), ask).alias, 'fable');
-  assert.equal(decide(ruled, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } }).refusal, 'no-authority');
+  assert.equal(decide(ruled, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } }).refusal, undefined);
 });
 
-test('leg-document evidence matches the ticket and leg as whole tokens, never as substrings', () => {
-  const dir = makeTmpDir('route-r1-tokens-');
-  const opens = (name, ask) => {
-    const doc = legDoc(dir, name, true);
-    return collect({ kind: 'research', pr: 41, step: { rung: '+1', authority: 'evidence', pointer: doc }, ...ask }, { lanes: false }).openings[`evidence:${doc}`].open;
-  };
-  assert.equal(opens('PROJ-770-N1-x-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N2' }), false, 'PROJ-770 is not PROJ-77');
-  assert.equal(opens('PROJ-77-N1-x-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N2' }), true);
-  assert.equal(opens('PROJ-77-N10-x-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N1' }), true, 'N10 is another leg, not N1');
-  assert.equal(opens('PROJ-77-N1-y-2026-11-28.md', { ticket: 'PROJ-77', leg: 'N1' }), false, 'N1 is this leg');
+test('leg-document names do not constrain an evidence reason', () => {
+  for (const name of ['PROJ-770-N1', 'PROJ-77-N10', 'PROJ-77-N1']) {
+    const r = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 evidence:' + name + '-leg-document.md', '--ticket', 'PROJ-77', '--leg', 'N1']);
+    assert.equal(out(r).deviation.reason_source, 'evidence');
+  }
 });
 
-test('verify --helper carries the ticket, leg and PR so an evidence step can open', () => {
+test('verify --helper accepts evidence text with or without ticket context', () => {
   const dir = makeTmpDir('route-r1-helper-');
   const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
   const base = ['verify', '--helper', '--route-line', `ROUTE: research +1 evidence:${prev}`, '--model', 'sonnet', '--effort', 'high'];
   const ok = cli([...base, '--ticket', 'PROJ-77', '--leg', 'N2']);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-  assert.equal(cli(base).status, 1, 'with no ticket context the pointer does not open');
+  assert.equal(out(cli(base)).deviation.reason_source, 'evidence');
 });
 
 test('a named lane needs the model the caller names', () => {
@@ -1149,67 +1118,55 @@ test('table lint checks each pin that is present, so dropping one pin does not h
   assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: only('effort', {}) }), []);
 });
 
-test('a verdict naming another repository opens only for an ask that names that repository', () => {
+test('a verdict for another repository and a leg with no ticket both count as text', () => {
   const dir = makeTmpDir('route-r2-repo-');
-  const real = verdictFile(dir, 'q-51', 'NO-GO', 41);
-  const text = readFileSync(real, 'utf8');
-  const other = join(dir, 'other-repo-verdict.md');
-  writeFileSync(other, text.replace(/^pr: 41$/m, 'pr: 41\nrepo: other/repo'));
-  const opens = (pointer, repo) => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer } }, { lanes: false, deps: { repoSlug: 'yotamleo-org/Himmel' } }).openings[`evidence:${pointer}`].open;
-  assert.equal(opens(real), true, 'a verdict with no repo line is this checkout');
-  assert.equal(opens(other), false);
-  assert.equal(opens(other, 'yotamleo-org/Himmel'), false);
-  assert.equal(opens(other, 'other/repo'), true);
-});
-
-test('leg-document evidence needs the leg to be named, since no previous leg can be told apart otherwise', () => {
-  const dir = makeTmpDir('route-r2-leg-');
+  const verdict = verdictFile(dir, 'q-51', 'NO-GO', 41);
   const doc = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
-  const ask = { kind: 'research', ticket: 'PROJ-77', step: { rung: '+1', authority: 'evidence', pointer: doc } };
-  assert.equal(collect(ask, { lanes: false }).openings[`evidence:${doc}`].open, false);
-  assert.equal(collect({ ...ask, leg: 'N2' }, { lanes: false }).openings[`evidence:${doc}`].open, true);
+  for (const pointer of [verdict, doc]) {
+    for (const repo of ['other/repo', 'yotamleo-org/Himmel', '']) {
+      const r = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 evidence:' + pointer, '--repo', repo]);
+      assert.equal(out(r).deviation.reason, 'evidence:' + pointer);
+    }
+  }
 });
 
-test('a hard-call row that names an authority policy the router does not know refuses every authority', () => {
+test('legacy authority fields never affect the hard-call recommendation', () => {
   const typo = clone(FIXTURE);
   const row = rowOf(typo, 'F-HARD');
   row.pending = {};
   row.proposed.authority = 'evidance-or-operator';
-  assert.equal(decide(typo, snap({ openings: OPEN_EVIDENCE }), { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } }).refusal, 'no-authority');
-  assert.equal(decide(typo, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
+  assert.equal(decide(typo, snap({ openings: OPEN_EVIDENCE }), { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } }).refusal, undefined);
+  assert.equal(decide(typo, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, undefined);
 });
 
 
-test('a verdict with no repo header is this checkout, so it opens for no other repository', () => {
+test('a headerless verdict has no repository requirement', () => {
   const dir = makeTmpDir('route-r3-repo-');
   const real = verdictFile(dir, 'q-61', 'NO-GO', 41);
-  const opens = (repo, repoSlug = 'yotamleo-org/Himmel') => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer: real } }, { lanes: false, deps: { repoSlug } }).openings[`evidence:${real}`].open;
-  assert.equal(opens(), true);
-  assert.equal(opens('yotamleo-org/Himmel'), true);
-  assert.equal(opens('other/repo'), false);
-  assert.equal(opens(undefined, null), false, 'a checkout whose repository cannot be told opens no headerless verdict');
+  const ask = { kind: 'research', step: { rung: '+1', authority: 'evidence', pointer: real } };
+  assert.equal(collect(ask, { lanes: false }).openings, undefined);
 });
 
-test('verify --helper passes the repository into the evidence check', () => {
+test('verify --helper accepts the same reason with or without a repository', () => {
   const dir = makeTmpDir('route-r3-helper-');
   const real = verdictFile(dir, 'q-62', 'NO-GO', 41);
   const other = join(dir, 'other-repo-verdict.md');
   writeFileSync(other, readFileSync(real, 'utf8').replace(/^pr: 41$/m, 'pr: 41\nrepo: other/repo'));
   const base = ['verify', '--helper', '--route-line', `ROUTE: research +1 evidence:${other}`, '--model', 'sonnet', '--effort', 'high', '--pr', '41'];
   assert.equal(cli([...base, '--repo', 'other/repo']).status, 0);
-  assert.equal(cli(base).status, 1);
+  assert.equal(out(cli(base)).deviation.reason_source, 'evidence');
 });
 
 test('a name that is an inherited property is never read as a table entry', () => {
   for (const name of ['constructor', 'toString', '__proto__']) {
-    assert.equal(decide(FIXTURE, snap(), { kind: 'research', step: { rung: '+1', authority: name, pointer: 'x' } }).refusal, 'no-authority', name);
+    assert.equal(decide(FIXTURE, snap(), { kind: 'research', step: { rung: '+1', authority: name, pointer: 'x' } }).refusal, undefined, name);
     assert.equal(decide(FIXTURE, snap(), { kind: 'research', agent_type: name }).rule, 'F-H3', name);
   }
   const odd = clone(FIXTURE);
   const row = rowOf(odd, 'F-HARD');
   row.pending = {};
   row.proposed.authority = 'constructor';
-  assert.equal(decide(odd, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
+  assert.equal(decide(odd, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, undefined);
 });
 
 test('verify --helper reads the agent-type map by own property only', () => {
@@ -1226,19 +1183,14 @@ test('an estimate that is false, zero or empty is an unusable record, never no e
   assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate: null }).rule, 'W2');
 });
 
-test('a repo header that is malformed still names a repository, so it never reads as absent', () => {
+test('even a malformed repository header is not read by verify', () => {
   const dir = makeTmpDir('route-r5-header-');
-  const real = verdictFile(dir, 'q-71', 'NO-GO', 41);
-  const text = readFileSync(real, 'utf8');
-  const opensWith = (header) => {
-    const path = join(dir, `verdict-${Math.random().toString(36).slice(2)}.md`);
-    writeFileSync(path, text.replace(/^pr: 41$/m, `pr: 41\n${header}`));
-    return collect({ kind: 'research', pr: 41, step: { rung: '+1', authority: 'evidence', pointer: path } }, { lanes: false, deps: { repoSlug: 'yotamleo-org/Himmel' } }).openings[`evidence:${path}`].open;
-  };
-  assert.equal(opensWith('repo: other/repo   '), false);
-  assert.equal(opensWith('repo:'), false);
-  assert.equal(opensWith('repo: two words'), false);
-  assert.equal(opensWith('repo: yotamleo-org/Himmel  '), true);
+  const path = verdictFile(dir, 'q-71', 'NO-GO', 41);
+  for (const header of ['repo: other/repo   ', 'repo:', 'repo: two words', 'repo: yotamleo-org/Himmel  ']) {
+    writeFileSync(path, header);
+    const r = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 evidence:' + path]);
+    assert.equal(out(r).deviation.reason, 'evidence:' + path);
+  }
 });
 
 test('table lint compares an agent pin only with a field that is not pending', () => {
@@ -1285,7 +1237,7 @@ test('a brief whose effort record is false, zero or empty is refused as an unusa
 });
 
 const NO_VAULT = { LUNA_VAULT_PATH: '', LUNA_VAULT: '' };
-const rcli = (args, env = {}) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, HIMMEL_ROUTE_LEDGER: LEDGER, CLAUDE_PROJECT_DIR: REPO, ...env }, timeout: 30000 });
+const rcli = (args, env) => routeCli(args, { CLAUDE_PROJECT_DIR: REPO, ...env });
 const helperCli = (args, env) => rcli(['verify', '--helper', ...args], env);
 const ledgerOf = (dir) => join(dir, 'route-ledger.jsonl');
 const rowsOf = (dir) => (existsSync(ledgerOf(dir)) ? readFileSync(ledgerOf(dir), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -1310,7 +1262,7 @@ test('critic-spec routes by the caller model while its class waits on ticket 118
   assert.deepEqual([at(undefined).alias, at(undefined).effort, at(undefined).pending], ['opus', 'high', { class: 'ticket 11866' }]);
   assert.deepEqual([at('sonnet').alias, at('sonnet').effort], ['sonnet', 'high']);
   assert.deepEqual([at('opus').alias, at('opus').effort], ['opus', 'high']);
-  assert.equal(at('haiku').refusal, 'no-authority');
+  assert.equal(at('haiku').refusal, undefined);
 });
 
 test('J3: a first judge with no trust path routes Opus at medium; trust or no class routes J1; a finding re-judge stays J2', () => {
@@ -1342,13 +1294,13 @@ test('one step gives H12 Sonnet at high and H13 Opus at medium; H7 gives Opus at
   const fromSonnet = route({ kind: 'critic-spec', caller_model: 'sonnet', step }, { openings });
   assert.deepEqual([fromSonnet.alias, fromSonnet.effort], ['opus', 'medium']);
   const parsed = parseRouteLine('ROUTE: implement +1 evidence:/p +1 evidence:/q');
-  assert.equal(route({ kind: 'implement', step: parsed.step }, { openings }).refusal, 'no-authority', 'the pointer carries the whole rest of the line, so it opens nothing');
+  assert.equal(route({ kind: 'implement', step: parsed.step }, { openings }).refusal, undefined, 'the second step is only reason text');
 });
 
-test('an Opus-caller critic-spec +1 is refused no-authority, and so is one with no caller model', () => {
+test('critic-spec can preview the next rung with or without an Opus caller', () => {
   const step = { rung: '+1', authority: 'evidence', pointer: '/p' };
   for (const caller_model of ['opus', undefined]) {
-    assert.equal(route({ kind: 'critic-spec', caller_model, step }, { openings: OPEN_EVIDENCE }).refusal, 'no-authority', String(caller_model));
+    assert.equal(route({ kind: 'critic-spec', caller_model, step }, { openings: OPEN_EVIDENCE }).refusal, undefined, String(caller_model));
   }
 });
 
@@ -1358,7 +1310,7 @@ test('I1: verify --helper refuses no-route for no type and for general-purpose, 
   for (const args of [[], ['--agent-type', 'general-purpose'], ['--agent-type', 'claude']]) {
     const r = helperCli([...args, '--model', 'opus'], env);
     assert.equal(r.status, 1, `${args}: ${r.stdout}${r.stderr}`);
-    assert.equal(out(r).route.refusal, 'no-route');
+    assert.equal(out(r).route.refusal, 'no-reason');
     for (const kind of ['research', 'audit', 'critic-plan', 'implement', 'review']) assert.match(out(r).route.next, new RegExp(kind), `${args} next step lists ${kind}`);
   }
   assert.equal(rowsOf(dir).length, 3, 'each refusal leaves one row');
@@ -1370,24 +1322,24 @@ test('I1: verify --helper refuses no-route for no type and for general-purpose, 
   assert.equal(lined.status, 0, lined.stdout + lined.stderr);
 });
 
-test('a typed ticket-auditor with ROUTE: audit is refused as kind-mismatch', () => {
+test('a typed ticket-auditor with ROUTE: audit is self-declared', () => {
   const r = helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'high']);
-  assert.equal(r.status, 1);
-  assert.equal(out(r).route.refusal, 'kind-mismatch');
+  assert.equal(r.status, 0);
+  assert.ok(out(r).warnings.includes('self-declared'));
 });
 
-test('a leaf type opening ROUTE: research runs the research route on Sonnet; other kinds and other types stay mismatched', () => {
+test('a leaf type opening ROUTE: research runs the research route on Sonnet; other kinds and types are self-declared', () => {
   for (const type of ['ticket-auditor', 'himmel-ops:comment-review', 'edit-runner', 'haiku-worker', 'web-fetch']) {
     const r = helperCli(['--agent-type', type, '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']);
     assert.equal(r.status, 0, `${type}: ${r.stdout}${r.stderr}`);
     assert.equal(out(r).route.rule, 'H3', type);
   }
-  assert.equal(helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']).status, 1);
+  assert.equal(helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']).status, 0);
   const notLeaf = helperCli(['--agent-type', 'brief-drafter', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium']);
-  assert.equal(out(notLeaf).route.refusal, 'kind-mismatch');
+  assert.ok(out(notLeaf).warnings.includes('self-declared'));
 });
 
-test('the auditor type serves the research and audit routes and no other kind', () => {
+test('the auditor type can also declare another kind', () => {
   const research = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']);
   assert.equal(research.status, 0, research.stdout + research.stderr);
   assert.equal(out(research).route.rule, 'H3');
@@ -1397,8 +1349,8 @@ test('the auditor type serves the research and audit routes and no other kind', 
   assert.equal(out(audit).route.rule, 'H5');
   assert.equal(out(audit).route.agent_type, 'auditor');
   const draft = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']);
-  assert.equal(draft.status, 1);
-  assert.equal(out(draft).route.refusal, 'kind-mismatch');
+  assert.equal(draft.status, 0);
+  assert.ok(out(draft).warnings.includes('self-declared'));
   const bare = helperCli(['--agent-type', 'auditor', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
   assert.equal(out(bare).route.rule, 'H5', 'a bare auditor call routes as audit');
 });
@@ -1461,7 +1413,7 @@ test('with --need-effort a typed pin counts as named, and an untyped call with n
   assert.equal(need(['--agent-type', 'himmel-ops:comment-review', '--model', 'haiku']).status, 0, 'the plugin file pins medium');
   const bare = need(['--route-line', 'ROUTE: draft', '--model', 'sonnet']);
   assert.equal(bare.status, 1);
-  assert.equal(out(bare).route.refusal, 'no-effort');
+  assert.equal(out(bare).route.refusal, 'no-reason');
   assert.match(out(bare).route.next, /medium/);
   assert.equal(need(['--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']).status, 0);
 });
@@ -1470,7 +1422,7 @@ test('with --need-effort and a ROUTE line, the types ../x and a:b:c are looked u
   for (const type of ['../x', 'a:b:c']) {
     const lined = helperCli(['--agent-type', type, '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--need-effort']);
     assert.equal(lined.status, 1, type);
-    assert.equal(out(lined).route.refusal, 'no-effort', type);
+    assert.equal(out(lined).route.refusal, 'no-reason', type);
     const bare = helperCli(['--agent-type', type, '--model', 'sonnet', '--need-effort']);
     assert.equal(bare.status, 0, type);
     assert.equal(out(bare).unmapped, type);
@@ -1480,7 +1432,7 @@ test('with --need-effort and a ROUTE line, the types ../x and a:b:c are looked u
 test('with --need-effort a mapped built-in type with no agent file (Explore) and no effort is refused no-effort, and passes with --effort medium', () => {
   const r = helperCli(['--agent-type', 'Explore', '--model', 'sonnet', '--need-effort']);
   assert.equal(r.status, 1);
-  assert.equal(out(r).route.refusal, 'no-effort');
+  assert.equal(out(r).route.refusal, 'no-reason');
   assert.match(out(r).route.next, /medium/);
   assert.equal(helperCli(['--agent-type', 'Explore', '--model', 'sonnet', '--effort', 'medium', '--need-effort']).status, 0);
 });
@@ -1522,7 +1474,7 @@ test('an ask row of verify --helper carries need_effort, true with the flag and 
   assert.deepEqual(asks.map((r) => r.asked.need_effort), [false, true]);
 });
 
-test('--delta-judge on a judge-ro call routes J2; --escalation on a judge call answers escalation with no row; both on general-purpose are ignored; console-judge is unmapped', () => {
+test('--delta-judge on a judge-ro call routes J2; --escalation on a judge call records the legacy reason; both on general-purpose are ignored; console-judge is unmapped', () => {
   const dir = makeTmpDir('route-judge-');
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
   const delta = helperCli(['--agent-type', 'judge-ro', '--delta-judge', 'abc1234', '--model', 'sonnet', '--effort', 'high'], env);
@@ -1531,11 +1483,12 @@ test('--delta-judge on a judge-ro call routes J2; --escalation on a judge call a
   const before = rowsOf(dir).length;
   const escalation = helperCli(['--agent-type', 'judge', '--escalation', '--model', 'opus', '--effort', 'high'], env);
   assert.equal(escalation.status, 0);
-  assert.deepEqual(out(escalation), { ok: true, route: null, escalation: true });
-  assert.equal(rowsOf(dir).length, before, 'an escalation leaves no row');
+  assert.equal(out(escalation).route.rule, 'J1');
+  assert.equal(rowsOf(dir).at(-1).reason_source, 'ESCALATION');
+  assert.equal(rowsOf(dir).length, before + 1);
   const ignored = helperCli(['--agent-type', 'general-purpose', '--delta-judge', 'abc1234', '--escalation', '--model', 'sonnet', '--effort', 'high'], env);
   assert.equal(ignored.status, 1);
-  assert.equal(out(ignored).route.refusal, 'no-route');
+  assert.equal(out(ignored).route.refusal, 'no-reason');
   const unmapped = helperCli(['--agent-type', 'console-judge', '--model', 'opus'], env);
   assert.equal(unmapped.status, 0);
   assert.equal(out(unmapped).unmapped, 'console-judge');
@@ -1550,13 +1503,13 @@ test('record --bypass --route-line writes one bypass row with the kind parsed fr
   assert.deepEqual(rows.map((r) => [r.event, r.asked.kind, r.tool_use_id]), [['bypass', 'audit', 'tu-1'], ['bypass', undefined, 'tu-2']]);
 });
 
-test('with --ticket and --leg, a +1 evidence step on a check output of this ticket and leg opens, and one of another leg is refused', () => {
+test('with --ticket and --leg, a +1 evidence step on a check output of this ticket and leg opens, and one of another leg also counts as text', () => {
   const dir = makeTmpDir('route-checkout-');
   const check = join(dir, 'check.txt');
   writeFileSync(check, 'ticket: PROJ-77\nleg: N2\nFAIL: a check\n');
   const call = (leg) => helperCli(['--route-line', `ROUTE: research +1 evidence:${check}`, '--model', 'sonnet', '--effort', 'high', '--ticket', 'PROJ-77', '--leg', leg], { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-checkout-l-')) });
   assert.equal(call('N2').status, 0);
-  assert.equal(call('N3').status, 1);
+  assert.equal(out(call('N3')).deviation.reason_source, 'evidence');
 });
 
 test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen kind bounds, chief decision 1802, and Gemini/Codex bank separation', () => {
@@ -1721,11 +1674,11 @@ test('named-lane selection and cross-lane verification preserve provider pins an
 
   const pinnedHelper = out(helperCli(['--route-line', 'ROUTE: build', '--provider', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
   assert.equal(pinnedHelper.ok, false);
-  assert.equal(pinnedHelper.route.refusal, 'no-lane');
+  assert.equal(pinnedHelper.route.refusal, 'no-reason');
 
   const pinnedBrief = out(rcli(['verify', '--brief', brief, '--kind', 'build', '--provider', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
   assert.equal(pinnedBrief.ok, false);
-  assert.equal(pinnedBrief.route.refusal, 'no-lane');
+  assert.equal(pinnedBrief.route.refusal, 'no-reason');
 
   const matchingCrossHelper = out(helperCli(['--route-line', 'ROUTE: build', '--provider', 'openai-codex', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
   assert.equal(matchingCrossHelper.ok, true);
@@ -1733,7 +1686,7 @@ test('named-lane selection and cross-lane verification preserve provider pins an
 
   const excludedJudgeBad = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'openai-codex', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
   assert.equal(excludedJudgeBad.ok, false);
-  assert.equal(excludedJudgeBad.route.refusal, 'no-lane');
+  assert.equal(excludedJudgeBad.route.refusal, 'no-reason');
 
   const excludedJudgeCodex = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
   assert.equal(excludedJudgeCodex.ok, false);
@@ -2020,23 +1973,23 @@ test('a Route-spare: no brief whose model is the spare route is a mismatch', () 
   assert.deepEqual(out(r).differences.map((d) => d.field), ['model']);
 });
 
-test('verify --helper with a route line for a hard call and a yes reading reads the reading, the lane and the bank', () => {
+test('H9 is independent of spare readings and probe stubs', () => {
   const allowed = spareFixture();
   const ok = allowed.run(hardVerify(allowed.note()));
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   for (const o of [{ reading: 'no' }, { env: { HIMMEL_CLAUDE_LANE: 'openrouter' } }, { status: SPENT_STATUS }]) {
     const f = spareFixture(o);
     const r = f.run(hardVerify(f.note()));
-    assert.equal(r.status, 1, `${JSON.stringify(o)}: ${r.stdout}`);
-    assert.equal(out(r).route.refusal, 'no-authority');
+    assert.equal(r.status, 0, `${JSON.stringify(o)}: ${r.stdout}`);
+    assert.equal(out(r).route.refusal, undefined);
   }
 });
 
 test('on the helper path an unread bank gives the default', () => {
   const f = spareFixture({ status: null });
   const r = f.run(hardVerify(f.note()));
-  assert.equal(r.status, 1, r.stdout);
-  assert.equal(out(r).route.refusal, 'no-authority');
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(out(r).reason_source, 'evidence');
 });
 
 test('a design leg on the impl chain routes to class top at high with the reading yes', () => {
@@ -2127,34 +2080,31 @@ const hardSnap = (t, value, evidence = 'leg-doc') => spareSnap(t, { openings: { 
 test('a hard call with a leg-doc pointer opens H9 with the reading yes', () => {
   const t = cleared();
   const r = decide(t, hardSnap(t, 'yes'), HARD);
-  assert.deepEqual([r.rule, r.alias, r.effort, r.spare?.account], ['H9', 'fable', 'high', ACCT]);
+  assert.deepEqual([r.rule, r.alias, r.effort, r.spare?.account], ['H9', 'fable', 'high', undefined]);
 });
 
-test('one with a check or verdict pointer does not', () => {
+test('H9 also matches a check or verdict pointer', () => {
   const t = cleared();
-  for (const evidence of ['check', 'verdict']) assert.equal(decide(t, hardSnap(t, 'yes', evidence), HARD).refusal, 'no-authority', evidence);
+  for (const evidence of ['check', 'verdict']) assert.equal(decide(t, hardSnap(t, 'yes', evidence), HARD).refusal, undefined, evidence);
 });
 
-test('with the reading no or unknown it is refused for lack of authority', () => {
+test('H9 is still recommended with no or unknown spare', () => {
   const t = cleared();
-  for (const value of ['no', 'unknown']) assert.equal(decide(t, hardSnap(t, value), HARD).refusal, 'no-authority', value);
+  for (const value of ['no', 'unknown']) assert.equal(decide(t, hardSnap(t, value), HARD).refusal, undefined, value);
 });
 
-test('it writes one step row with authority evidence and a spare field, and its pointer is refused a second time', () => {
+test('H9 writes a reason without charging spare and accepts a repeated pointer', () => {
   const f = spareFixture();
   const doc = f.note();
   assert.equal(f.run(hardAsk(doc)).status, 0);
-  const steps = f.rows().filter((r) => r.event === 'step');
-  assert.deepEqual([steps.length, steps[0]?.authority, steps[0]?.spare?.account], [1, 'evidence', ACCT]);
-  assert.equal(f.rows().filter((r) => r.spare).length, 1, 'one row carries the spare field');
-  const again = f.run(hardAsk(doc));
-  assert.equal(again.status, 3, again.stdout);
-  assert.equal(out(again).refusal, 'no-authority');
+  const asks = f.rows().filter((r) => r.event === 'ask');
+  assert.deepEqual([asks.length, asks[0].reason_source, asks[0].spare], [1, 'evidence', undefined]);
+  assert.equal(f.run(hardAsk(doc)).status, 0);
 });
 
-test('H9\'s own pending authority is unchanged and a typed Tier line still opens it', () => {
+test('H9\'s pick has no pending authority and accepts a typed Tier line', () => {
   const h9 = REAL.rows.find((r) => r.id === 'H9');
-  assert.deepEqual([h9.pending.authority, h9.pending.when_spare, h9.today.authority, h9.proposed.authority], ['ticket 11710', 'ticket 11695, RULE 2', 'tier-line', 'evidence-or-operator']);
+  assert.deepEqual(h9.pending, {});
   const r = decide(REAL, spareSnap(REAL), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } });
   assert.deepEqual([r.alias, r.spare], ['fable', undefined]);
 });
@@ -2243,23 +2193,23 @@ test('an ask then a dispatch verify of the same F3 pointer is allowed', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
-test('a second verify of the same pointer under another tool-use id is refused', () => {
+test('a second verify under a different tool-use id logs the same reason', () => {
   const f = spareFixture();
   const doc = f.note();
   assert.equal(f.run(hardAsk(doc)).status, 0);
   assert.equal(f.run(hardVerify(doc, '--tool-use-id', 'toolu_1')).status, 0);
   const r = f.run(hardVerify(doc, '--tool-use-id', 'toolu_2'));
-  assert.equal(r.status, 1, r.stdout);
-  assert.equal(out(r).route.refusal, 'no-authority');
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(out(r).reason_source, 'evidence');
 });
 
-test('a forged step row with another route id opens nothing', () => {
+test('a forged step row has no bearing on the current reason', () => {
   const f = spareFixture();
   const doc = f.note();
   writeFileSync(f.ledger, `${JSON.stringify({ event: 'step', route_id: 'forged000000', authority: 'evidence', pointer_digest: createHash('sha256').update(doc).digest('hex'), key: '' })}\n`);
   const r = f.run(hardVerify(doc, '--tool-use-id', 'toolu_1'));
-  assert.equal(r.status, 1, r.stdout);
-  assert.equal(out(r).route.refusal, 'no-authority');
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(out(r).reason_source, 'evidence');
 });
 
 test('with the cap at 2, a third spare ask for the same login in 6 hours gets the default, while a re-ask with the same key and the verify of an admitted brief do not count against themselves', () => {

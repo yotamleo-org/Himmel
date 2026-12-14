@@ -481,7 +481,7 @@ RC=$(run_hook rt-critic-med "$(payload_full '' sonnet medium "$(RP critic-spec)"
 assert_rc "a ROUTE: critic-spec call on sonnet at medium is DENIED by the router, not by the leaf check" 2 "$RC"
 assert_contains "the router's deny names the route's effort" "high" "$(cat "$TMP/err-rt-critic-med")"
 
-echo "--- fork, unmapped types and the markers leave no row"
+echo "--- fork, unmapped types and the escalation marker"
 for case_name in fork:fork unmapped:some-plugin:agent; do
     n="${case_name%%:*}"; t="${case_name#*:}"; rm -f "$TMP/led-$n.jsonl"
     RC=$(run_hook "rt-$n" "$(payload_full "$t" sonnet medium x)" HIMMEL_ROUTE_LEDGER="$TMP/led-$n.jsonl")
@@ -489,9 +489,9 @@ for case_name in fork:fork unmapped:some-plugin:agent; do
     assert_empty "a $n call leaves no ask row" "$(rows_in "$TMP/led-$n.jsonl" | grep -v '^0$')"
 done
 rm -f "$TMP/led-esc.jsonl"
-RC=$(run_hook rt-esc "$(payload_full judge opus high $'x\nESCALATION: one hard call needs taste')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc.jsonl")
+RC=$(run_hook rt-esc "$(payload_full judge fable high $'x\nESCALATION: the verdict turns on a new ruling')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc.jsonl")
 assert_rc "a judge with an ESCALATION line and no ROUTE line is allowed" 0 "$RC"
-assert_empty "an ESCALATION judge leaves no row" "$(rows_in "$TMP/led-esc.jsonl" | grep -v '^0$')"
+assert_rc "the escalation is a logged deviation" "deviation ESCALATION" "$(jq -r '.event + " " + .reason_source' "$TMP/led-esc.jsonl")"
 rm -f "$TMP/led-cj.jsonl"
 RC=$(run_hook rt-cj "$(payload_full console-judge opus high x)" HIMMEL_ROUTE_LEDGER="$TMP/led-cj.jsonl")
 assert_rc "a console-judge call with no ROUTE line is allowed" 0 "$RC"
@@ -549,8 +549,11 @@ assert_contains "with ticket and leg set the off-route deny offers the step form
 RC=$(run_hook rt-nostep "$(payload_full '' opus medium "$(RP research)")")
 case "$(errof rt-nostep)" in *"+1"*) echo "FAIL the step form is offered with no ticket and leg"; fail=$((fail + 1)) ;; *) echo "ok   no step form without ticket and leg"; pass=$((pass + 1)) ;; esac
 RC=$(run_hook rt-step-judge "$(payload_full judge sonnet high x)" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
-RC2=$(run_hook rt-step-hard "$(payload_full '' opus high "$HC")" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
-case "$(errof rt-step-judge)$(errof rt-step-hard)" in *"+1"*) echo "FAIL a judge or hard-call deny offers the step form"; fail=$((fail + 1)) ;; *) echo "ok   a judge or hard-call deny offers no step form"; pass=$((pass + 1)) ;; esac
+RC2=$(run_hook rt-step-hard "$(payload_full '' opus high "$HC")" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1 HIMMEL_ROUTE_LEDGER="$TMP/led-step-hard.jsonl")
+assert_rc "a hard-call with legacy reason is allowed" 0 "$RC2"
+assert_rc "the legacy reason is logged" "deviation tier-line:operator-ruling: one hard call, needs taste" "$(jq -r '.event + " " + .reason' "$TMP/led-step-hard.jsonl")"
+RC2=$(run_hook rt-step-hard-bare "$(payload_full '' opus high 'ROUTE: hard-call')" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
+case "$(errof rt-step-judge)$(errof rt-step-hard-bare)" in *"+1"*) echo "FAIL a judge or hard-call deny offers the step form"; fail=$((fail + 1)) ;; *) echo "ok   a judge or hard-call deny offers no step form"; pass=$((pass + 1)) ;; esac
 assert_rc "the judge off-route call is DENIED" 2 "$RC"
 assert_rc "the hard-call off-route call is DENIED" 2 "$RC2"
 case "$(cat "$TMP"/out-rt-*)" in *updatedInput*) echo "FAIL a hook output carries updatedInput"; fail=$((fail + 1)) ;; *) echo "ok   the hook never rewrites a call: no updatedInput in any output"; pass=$((pass + 1)) ;; esac
@@ -629,10 +632,12 @@ for t in himmel-ops:comment-review ticket-auditor edit-runner haiku-worker; do
 done
 RC=$(run_hook rp-haiku "$(payload_full ticket-auditor haiku medium "$(RP research)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
 assert_rc "a leaf type opening ROUTE: research on haiku stays DENIED" 2 "$RC"
-RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus high "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
-assert_rc "a leaf type opening another kind stays DENIED" 2 "$RC"
-RC=$(run_hook rp-notleaf "$(payload_full brief-drafter sonnet medium "$(RP research)")" "${REPO_DEFS[@]}")
-assert_rc "a type that is not a leaf type stays DENIED on ROUTE: research" 2 "$RC"
+RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus high "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-otherkind.jsonl")
+assert_rc "rp-otherkind matches the stated route" 0 "$RC"
+assert_rc "rp-otherkind records the self-declared kind" "self-declared" "$(jq -r '.warnings[] | select(. == "self-declared")' "$TMP/rp-otherkind.jsonl")"
+RC=$(run_hook rp-notleaf "$(payload_full brief-drafter sonnet medium "$(RP research)")" "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-notleaf.jsonl")
+assert_rc "rp-notleaf matches the stated route" 0 "$RC"
+assert_rc "rp-notleaf records the self-declared kind" "self-declared" "$(jq -r '.warnings[] | select(. == "self-declared")' "$TMP/rp-notleaf.jsonl")"
 RC=$(run_hook rp-cw "$(payload_full closure-writer sonnet '' x)" "${EF[@]}" "${REPO_DEFS[@]}")
 assert_rc "a closure-writer call with no effort is allowed from its file's pin" 0 "$RC"
 
@@ -729,7 +734,7 @@ marker_case() {
         out=$(printf '%s' "$(payload_full judge fable high "$prompt")" | bash "$AGENT_GUARD" 2>&1)
         case "$out" in *"without an escalation marker"*) got_a=0 ;; *) got_a=1 ;; esac
         run_hook mk-e "$(payload_full judge opus high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl" >/dev/null
-        if [ "$(rows_in "$TMP/led-mk.jsonl")" = 0 ]; then got_s=1; else got_s=0; fi
+        if jq -e '.reason_source == "ESCALATION"' "$TMP/led-mk.jsonl" >/dev/null 2>&1; then got_s=1; else got_s=0; fi
     else
         if printf '%s' "$(payload_full judge-ro sonnet high "$prompt")" | bash "$AGENT_GUARD" >/dev/null 2>&1; then got_a=1; else got_a=0; fi
         RC=$(run_hook mk-d "$(payload_full judge-ro sonnet high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl")
