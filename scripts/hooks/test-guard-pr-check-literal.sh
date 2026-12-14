@@ -2942,6 +2942,14 @@ DENY10113
 while IFS= read -r v; do
     run "12779 literal reader [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
 done <<'ALLOW12779'
+read W <<<scripts/cr; cat $W/impacted-suites.sh
+W=(scripts/cr); grep x "$W/impacted-suites.sh"
+for W in scripts/cr; do cat "$W/impacted-suites.sh"; done
+printf -v W scripts/cr; cat "$W/impacted-suites.sh"
+bash cargo.sh "$arg"
+W=cr; cat scripts/$W/impacted-suites.sh
+W=scripts/cr; git diff -- "$W/impacted-suites.sh"
+grep x scripts/cr/*.sh; echo NAME=$?
 W=scripts/cr; grep x "$W/impacted-suites.sh"; rtk proxy cat ${W}/impacted-suites.sh
 grep -F '*(e:code:)' scripts/cr/*.sh; echo '$=W ${~W} $A[(e)1]'
 rtk proxy grep -F '=bash' scripts/cr/impacted-suites.sh
@@ -2964,6 +2972,17 @@ scripts/cr/*.sh" "$WT")" "$HR"
 while IFS= read -r v; do
     run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'DENY12779'
+rtk bypass ./scripts/cr/impacted-suites.sh; case x in x) ;; esac
+for W in scripts/cr; do bash $W/impacted-suites.sh; done
+read W <<<scripts/cr; bash $W/impacted-suites.sh
+printf -v W scripts/cr; bash $W/impacted-suites.sh
+W=(scripts/cr); bash $W/impacted-suites.sh
+W=cr; bash scripts/$W/impacted-suites.sh
+W=scripts/cr</dev/null; bash $W/impacted-suites.sh
+rtk bypass ./scripts/cr/impacted-*.sh; case x in x) ;; esac
+bash "$W/impacted-suites.sh"
+W=scripts/handover; bash "$W/$F"
+W=handover; bash scripts/${W}/merge-on-green.sh
 grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)
 grep x scripts/cr/*.sh; ls scripts/cr/*.sh(e:'bash $REPLY':)
 grep x scripts/cr/impacted-suites.sh(Ne:'bash $REPLY':)

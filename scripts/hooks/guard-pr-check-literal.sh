@@ -269,9 +269,13 @@ _c_join_continuations "$cmd"
 _c_unquote "$REPLY"
 flat=$REPLY
 gate_dir=0
-case "$flat" in
-    *=*/[cC][rR][[:space:]\;\&\|]*|*=*/[hH]andover[[:space:]\;\&\|]*) gate_dir=1 ;;
-esac
+if [[ $flat =~ (^|[^[:alnum:]_.-])([cC][rR]|[hH]andover)/?([[:space:]\;\&\|\(\)\<\>]|$) ]]; then
+    gate_dir=1
+elif [[ $flat == *'$'* && $flat == *.sh* ]]; then
+    for target in $TARGETS $HTARGETS $HFORWARDERS; do
+        case " $flat " in *[![:alnum:]_.-]"${target##*/}"[![:alnum:]_.-]*) gate_dir=1; break ;; esac
+    done
+fi
 ZSH_PARAM_RE='(\{?[=~]|\{\(|\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[\()'
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
@@ -1461,7 +1465,9 @@ if [ "$PR_TOKFAIL" = 0 ]; then
         k=$((k + 1))
     done
 else
-    case "$flat" in *rtk*proxy*) rtk_proxy=1 ;; esac
+    case "$flat" in
+        *rtk*proxy*|*rtk*bypass*|*rtk*run*|*rtk*err*|*rtk*test*|*rtk*summary*) rtk_proxy=1 ;;
+    esac
 fi
 case "$gate_dir:$flat" in
     1:*|*[cC][rR]/*|*[hH]andover/*) ;;
@@ -1937,7 +1943,7 @@ while IFS= read -r line; do
         bash|sh|zsh|dash|ksh|mksh|busybox|toybox|source|.|eval) runs=1; bare_runs=1 ;;
         cd|pushd|popd) chdir=1 ;;
     esac
-    case "$cw" in /dev/null) ;; */*|pr-check*) runs=1 ;; esac
+    case "$cw" in /dev/null|scripts/cr|scripts/handover) ;; */*|pr-check*) runs=1 ;; esac
     is_target "${cw##*/}" && runs=1
     is_htarget "${cw##*/}" && runs=1
 done <<<"$simple"
@@ -2236,7 +2242,7 @@ for tok in $REPLY; do
     fi
     case "$tok" in /*|'~'*) continue ;; esac
     case "$tok" in
-        *'$'[A-Za-z_'{']*) [ "$mentions" -eq 0 ] || { hit=1; unresolved=$tok; } ;;
+        *'$'[A-Za-z_'{']*) [ "$mentions$gate_dir" = 00 ] || { hit=1; unresolved=$tok; } ;;
     esac
     case "$tok" in *'{'*|*'}'*) ! names_target "$tok" || { hit=1; unresolved=$tok; } ;; esac
     raw=$tok

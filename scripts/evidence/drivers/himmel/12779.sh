@@ -40,6 +40,9 @@ check() {
 # shellcheck disable=SC2016 # feed literal commands to the guard without executing them
 {
     echo "1. plain readers"
+    check 0 'W=cr; cat scripts/$W/impacted-suites.sh'
+    check 0 'W=scripts/cr; git diff -- "$W/impacted-suites.sh"'
+    check 0 'grep x scripts/cr/*.sh; echo NAME=$?'
     check 0 'grep x scripts/cr/*.sh'
     check 0 'rtk proxy grep -n bash scripts/cr/impacted-suites.sh'
     check 0 'rtk -v grep proxy scripts/cr/*.sh'
@@ -58,6 +61,8 @@ check() {
     check 2 "wc -l scripts/handover/merge-on-green.sh(Ne:'bash \$REPLY':)"
 
     echo "3. RTK command execution"
+    check 2 'rtk bypass ./scripts/cr/impacted-suites.sh; case x in x) ;; esac'
+    check 2 'rtk bypass ./scripts/cr/impacted-*.sh; case x in x) ;; esac'
     check 2 'rtk proxy ./scripts/cr/impacted-suites.sh'
     check 2 'rtk proxy =bash scripts/cr/impacted-suites.sh'
     check 2 'rtk -v proxy ./scripts/cr/impacted-suites.sh'
@@ -76,6 +81,15 @@ check() {
     check 2 'rtk test ./scripts/cr/impacted-suites.sh'
 
     echo "4. directory supplied through a variable"
+    check 2 'for W in scripts/cr; do bash $W/impacted-suites.sh; done'
+    check 2 'read W <<<scripts/cr; bash $W/impacted-suites.sh'
+    check 2 'printf -v W scripts/cr; bash $W/impacted-suites.sh'
+    check 2 'W=(scripts/cr); bash $W/impacted-suites.sh'
+    check 2 'W=cr; bash scripts/$W/impacted-suites.sh'
+    check 2 'W=scripts/cr</dev/null; bash $W/impacted-suites.sh'
+    check 2 'bash "$W/impacted-suites.sh"'
+    check 2 'W=scripts/handover; bash "$W/$F"'
+    check 2 'W=handover; bash scripts/${W}/merge-on-green.sh'
     check 2 'W=scripts/cr; grep x $W/impacted-suites.sh; bash $W/impacted-suites.sh'
 
     echo "5. Zsh parameter expansions"
