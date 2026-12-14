@@ -65,6 +65,21 @@ mkdir -p "$proj" "$hstate/tester/proj" "$hhome"
 git init -q "$proj"
 install_proj() { HOME="$hhome" bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$proj" >/dev/null 2>&1; }
 install_proj || { echo "FAIL: adopt.sh --profile core --scope project failed on the handover fixture" >&2; exit 1; }
+for f in scripts/lib/policy.sh scripts/lib/policy.mjs scripts/guardrails/guards.json scripts/lib/flags.tsv; do
+  cmp -s "$repo_root/$f" "$proj/$f" || { echo "FAIL: missing or stale adopted $f" >&2; fail=1; }
+done
+adopted_guard() {
+  (cd "$proj" && PATH="$saved_path" HOME="$hhome" HIMMEL_CONFIG_DIR="$hhome/.himmel" HIMMEL_POLICY_FOLLOWS_HOME=1 bash scripts/lib/workflow-guards.sh enabled "$1")
+}
+adopted_guard worktree_ceiling; grc=$?
+[ "$grc" = 1 ] || { echo "FAIL: adopted worktree ceiling default rc=$grc" >&2; fail=1; }
+(cd "$proj" && HOME="$hhome" HIMMEL_CONFIG_DIR="$hhome/.himmel" bash scripts/lib/workflow-guards.sh enabled worktree_ceiling); grc=$?
+[ "$grc" = 1 ] || { echo "FAIL: a node-free adoption changed the default rc=$grc" >&2; fail=1; }
+mkdir -p "$hhome/.himmel"
+printf '%s\n' '{"policy":{"guards":{"worktree-ceiling":"enforce","block-read-secrets":"off"}}}' > "$hhome/.himmel/config.json"
+adopted_guard worktree_ceiling || { echo "FAIL: adopted project ignored operator opt-in" >&2; fail=1; }
+adopted_guard block-read-secrets || { echo "FAIL: adopted project disabled a hard guard" >&2; fail=1; }
+
 guard_in_proj() { (cd "$proj" && printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | PATH="$saved_path" HOME="$hhome" bash scripts/hooks/block-read-secrets.sh 2>&1); }
 if out=$(guard_in_proj 'ls'); then echo "ok: portable_secrets_guard_allows_a_benign_call"
 else echo "FAIL: portable_secrets_guard_allows_a_benign_call: the installed guard refused ls: $out" >&2; fail=1; fi

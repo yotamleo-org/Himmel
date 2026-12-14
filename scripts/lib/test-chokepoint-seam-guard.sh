@@ -371,6 +371,11 @@ assert_eq "T4c t3-send on the anchor with T3_SEND_DB differing from the launch e
 assert_eq "T4c a registered t3-send seam set beside the markers is refused, T3M_DB too -> 96" "96" "$(gate "$Q1" "$TS" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 T3M_DB=/x)"
 assert_eq "T4c negative control: no registered seam set -> ALLOW" "0" "$(gate "$Q1" "$TS" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1)"
 
+assert_eq "policy only follows HOME through the launch seam" "HIMMEL_POLICY_FOLLOWS_HOME" \
+    "$(_csg_registry_seams "$REGISTRY" scripts/lib/policy.sh)"
+assert_eq "policy refuses a per-call HOME opt-in on the anchor" "96" \
+    "$(gate "$Q1" scripts/lib/policy.sh "HIMMEL_REPO=$GA" HIMMEL_POLICY_FOLLOWS_HOME=1)"
+
 KEYS=$(jq -r 'keys[]' "$REGISTRY")
 for key in $KEYS; do
     f="$REPO/$key"

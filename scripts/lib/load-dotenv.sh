@@ -475,15 +475,35 @@ _himmel_tracked_dotenv_notice() {
 _himmel_policy_json() {
     node -e '
         const fs = require("fs");
-        const [file, ...keys] = process.argv.slice(1);
-        const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+        const [path, ...keys] = process.argv.slice(1);
+        const dir = require("path").dirname(path);
+        const file = require("path").basename(path);
+        const parent = fs.lstatSync(dir, {bigint: true});
+        if (!parent.isDirectory()) process.exit(3);
+        process.chdir(dir);
+        const cwd = fs.statSync(".", {bigint: true});
+        if (parent.dev !== cwd.dev || parent.ino !== cwd.ino) process.exit(3);
+        const before = fs.lstatSync(file, {bigint: true});
+        if (!before.isFile()) process.exit(3);
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        const opened = fs.fstatSync(fd, {bigint: true});
+        if (before.dev !== opened.dev || before.ino !== opened.ino) process.exit(3);
+        const doc = JSON.parse(fs.readFileSync(fd, "utf8"));
+        fs.closeSync(fd);
         const raw = doc && typeof doc === "object" ? doc.policy : undefined;
         if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) process.exit(3);
         const policy = raw || {};
         let out = "";
         for (const key of keys) {
-            if (!Object.prototype.hasOwnProperty.call(policy, key) || policy[key] === null) continue;
-            const v = policy[key];
+            let v = policy;
+            for (const part of key.split(".")) {
+                if (!v || typeof v !== "object" || Array.isArray(v) || !Object.hasOwn(v, part)) {
+                    v = undefined;
+                    break;
+                }
+                v = v[part];
+            }
+            if (v == null) continue;
             if (!["string", "number", "boolean"].includes(typeof v)) process.exit(3);
             const s = String(v);
             if (/[\r\n\0]/.test(s)) process.exit(3);
@@ -561,7 +581,7 @@ load_policy() {
         unset "$_lp_key"
     done
 
-    if [ -f "$_lp_conf" ]; then
+    if [ -L "${_lp_conf%/*}" ] || [ -L "$_lp_conf" ] || [ -e "$_lp_conf" ]; then
         if ! _lp_out=$(_himmel_policy_json "$_lp_conf" "${_lp_keys[@]}"); then
             printf 'himmel: ~/.himmel/config.json cannot be parsed; gate policy fails closed\n' >&2
             return 1

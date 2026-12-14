@@ -106,7 +106,7 @@ pins_at() {
   local rev="$1" dir
   for dir in scripts/hooks scripts/guardrails scripts/lib scripts/handover scripts/lanes/lib marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib scripts/harnesses scripts/himmelctl/lib; do
     git -C "$CLAUDE_PROJECT_DIR" ls-tree -r "$rev" -- "$dir" 2>/dev/null
-  done | jq -Rn '[inputs | select(if test("\\tscripts/(harnesses|himmelctl)/") then test("\\tscripts/(harnesses/([^/]+\\.json|registry\\.jq)|himmelctl/lib/bypass-flags\\.json)$") else (test("\\.sh$") or test("\\tmarketplace/plugins/himmel-bus/lib/[^/]+\\.mjs$") or test("\\tscripts/hooks/lib/harness-tool-(translate\\.js|map\\.json)$")) end) | split("\t") | select(length >= 2)
+  done | jq -Rn '[inputs | select(if test("\\tscripts/(harnesses|himmelctl)/") then test("\\tscripts/(harnesses/([^/]+\\.json|registry\\.jq)|himmelctl/lib/bypass-flags\\.json)$") else (test("\\tscripts/(guardrails/guards\\.json|lib/(policy\\.mjs|flags\\.tsv))$") or test("\\.sh$") or test("\\tmarketplace/plugins/himmel-bus/lib/[^/]+\\.mjs$") or test("\\tscripts/hooks/lib/harness-tool-(translate\\.js|map\\.json)$")) end) | split("\t") | select(length >= 2)
                   | {key: (.[1:] | join("\t")), value: (.[0] | split(" ") | .[2] // "")}
                   | select(.key != "" and .value != "")] | from_entries'
 }
