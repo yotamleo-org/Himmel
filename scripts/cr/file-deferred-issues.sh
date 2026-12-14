@@ -1,156 +1,82 @@
 #!/usr/bin/env bash
-# file-deferred-issues — file low-severity CR findings on the repo's tracker.
+# file-deferred-issues — check that low-severity CR text findings are in the CR ledger.
 #
-# Reads CR review output from --input (file or `-` for stdin) and extracts
-# lines tagged with deferred-class severities (NIT, LOW, SUGGESTION,
-# IMPROVEMENT, DEFERRED). Where they go is decided by an EXPLICIT, printed
-# tracker mode (`tracker=jira|forge|none`) built on the one resolver,
-# scripts/lib/project-mode.sh (TRACKER / himmel.tracker / JIRA_PROJECT_KEY):
-#   tracker=jira   Jira is configured: ONE ticket per run (label cr-deferred,
-#                  all findings as a numbered list). Never a GitHub issue: a
-#                  failed lookup or create exits non-zero, with no fallback.
-#   tracker=forge  No Jira, but the repo's forge is github|bitbucket: one issue
-#                  per finding via the forge seam (scripts/lib/forge.sh). A
-#                  forge whose tracker is disabled (Bitbucket default → 404,
-#                  spec §5.2) degrades: nothing filed, findings warned.
-#   tracker=none   Local tickets / no remote tracker: nothing is filed; the
-#                  numbered batch is printed for the PR's Ticket coverage and
-#                  the chief.
-# Dedupe is content-hash based: re-running on the same review output is a
-# no-op (closed tickets/issues count too). On a Bitbucket repo whose tracker
-# is *enabled* there is no dedupe, so re-runs would duplicate.
+# It files nothing and prints no finding text, in any tracker mode: no ticket,
+# issue, comment or PR-body list.
 #
-# Source format expected (matches our heavy-CR pattern):
+# Input (--input file, or `-` for stdin): lines tagged NIT, LOW, SUGGESTION,
+# IMPROVEMENT or DEFERRED in the shape
 #     path/to/file.ext:LINE: <SEVERITY>: <problem>. <fix>.
+# (bullets and backticks are stripped), and the critic panel's
+# `## Suggestions (N found)` + `- [id]: text [path:line]` items. Important and
+# Critical items are not read: they block through the ledger already.
 #
-# Bullets (`- ` / `* `) and backtick fences/spans wrapping the finding
-# line are stripped before matching. The critic panel's own shape
-# (`## Suggestions (N found)` heading + `- [id]: text [path:line]` findings)
-# is rewritten into the canonical shape above by a
-# normalisation pass before matching — see normalize_panel_input() below.
-#
-# Why MEDIUM is NOT auto-filed: MEDIUM findings warrant attention before
-# merge — auto-filing would let them slip into a backlog. NIT / LOW /
-# SUGGESTION / IMPROVEMENT / DEFERRED are the "non-blocking but worth
-# tracking" tier. CRITICAL / HIGH / IMPORTANT block the PR via the
-# existing /pr-check marker flow.
-#
-# Output: `tracker=<mode>` first, then one line per finding (forge) or per
-# batch (jira), stdout unless noted —
-#     filed <url|JIRA-KEY> <hash>
-#     skipped (duplicate, issue #N | JIRA-KEY) <hash>
-#     skipped (dry-run) <hash> — would file: <title>
-#     skipped (gh-dedupe-check-failed | jira-dedupe-check-failed) <hash> — fail-closed: <reason>   (stderr)
-#     FAILED <hash>: <reason>                                           (stderr)
+#   --import   record each unique finding the ledger does not hold yet as a row
+#              (model review-toolkit, id from the file anchor and claim).
+#   default    every finding must match a ledger identity on the branch whose
+#              verdict is fixed, disproved or deferred.
 #
 # Exit codes:
-#     0 — completed (including all-duplicates / all-dry-run, AND the
-#         issues-disabled graceful degrade — nothing filed, findings warned)
+#     0 — completed
 #     1 — usage / input error
-#     2 — required tool missing or environment unusable (git always; gh on
-#         the GitHub path; sha1sum/shasum), the tracker setting is invalid
-#         (e.g. TRACKER=jira without JIRA_PROJECT_KEY) or the forge could not
-#         be detected
-#     3 — ticket/issue creation failed for at least one finding
-#     4 — at least one dedupe check failed (fail-closed, nothing filed
-#         for that finding — operator should re-run after investigating)
-#     5 — tracker=jira, polish: the polish note could not be recorded on the
-#         PR ticket (note-polish.sh failed, or a detached HEAD); nothing filed
+#     2 — required tool missing or environment unusable, the tracker setting is
+#         invalid (e.g. TRACKER=jira without JIRA_PROJECT_KEY) or the forge
+#         could not be detected
+#     3 — --import could not write a ledger row
+#     4 — at least one finding has no ledger row with a final verdict
 set -euo pipefail
 
 PR_NUMBER=""
 INPUT=""
-LABEL="cr-deferred"
-DRY_RUN=0
-RESIDUAL_OF=""
-FU_CLASS="polish"
-FU_WHY=""
-FU_OVERRIDE=""
-CR_CLASS=""
-SEVERITIES_REGEX='NIT|LOW|SUGGESTION|IMPROVEMENT|DEFERRED'
+IMPORT=0
+BRANCH=""
+HEAD_SHA=""
 
 usage() {
     cat <<'EOF'
-Usage: file-deferred-issues.sh --pr <number> --input <file|-> [--label NAME] [--dry-run]
+Usage: file-deferred-issues.sh --pr <number> --input <file|-> [--branch <name>]
+       file-deferred-issues.sh --import --input <file|-> [--branch <name>] [--head <sha>]
 
 Required:
-  --pr <number>         Target PR number on the current repo. Linked in each issue body.
-  --input <file|->      Review output to scan. `-` reads from stdin.
+  --input <file|->   Review output to scan. `-` reads from stdin.
+  --pr <number>      Target PR number (not needed with --import).
 
 Optional:
-  --label <name>        Label to apply (default: cr-deferred). On the forge
-                        path it is auto-created on first non-dry-run invocation.
-  --dry-run             Parse + show plan, don't create tickets, issues or labels.
-  --residual-of <KEY>   Jira only: the PR's ticket the residual hangs off (default: the
-                        ticket key in the branch name). The Jira ticket is filed by
-                        `jira create --residual-of`, which picks version and depth.
-  --fu-class <c>        Jira only: polish (default) | escape | hardening. Polish is not filed
-                        (decisions 746, 762): the batch is noted on the PR ticket instead.
-  --fu-why <code>       Jira only: required with --fu-class hardening (and only then):
-                        unseen-failure | no-check | vacuous-check | no-recovery | silent-rot.
-  --fu-override <id>    Jira only: required with --fu-class hardening, a judge verdict id of the
-                        form XX-jNNNN-N or decision-N (an unverified audit label, shape only);
-                        hardening is filed only with a named override.
-  --class <id>          Jira only: CR class id (default: the one class the CR ledger holds
-                        for these findings on this branch, else unclassified).
+  --import           Record the findings as ledger rows (/pr-check step 4.5).
+  --branch <name>    Branch of the ledger rows (default: the current branch).
+  --head <sha>       Head an imported row is recorded at (default: HEAD).
+  --dry-run          Same as the default check, which writes nothing.
 
-Tracker (printed as tracker=jira|forge|none): jira when Jira is configured
-(one ticket per run), else forge issues on a github/bitbucket forge, else
-nothing is filed (the batch is printed for the PR's Ticket coverage).
-
-Severity tiers auto-filed: NIT, LOW, SUGGESTION, IMPROVEMENT, DEFERRED.
-MEDIUM and above are NOT touched — they need to block the PR.
+Nothing is ever filed and no finding text is printed.
 EOF
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --pr)       PR_NUMBER="${2:-}"; shift 2 ;;
-        --input)    INPUT="${2:-}"; shift 2 ;;
-        --label)    LABEL="${2:-}"; shift 2 ;;
-        --dry-run)  DRY_RUN=1; shift ;;
-        --residual-of) RESIDUAL_OF="${2:-}"; shift 2 ;;
-        --fu-class) FU_CLASS="${2:-}"; shift 2 ;;
-        --fu-why)   FU_WHY="${2:-}"; shift 2 ;;
-        --fu-override) FU_OVERRIDE="${2:-}"; shift 2 ;;
-        --class)   CR_CLASS="${2:-}"; shift 2 ;;
-        -h|--help)  usage; exit 0 ;;
-        *)          echo "ERR file-deferred-issues: unknown arg: $1" >&2; usage >&2; exit 1 ;;
+        --pr)      PR_NUMBER="${2:-}"; shift 2 ;;
+        --input)   INPUT="${2:-}"; shift 2 ;;
+        --import)  IMPORT=1; shift ;;
+        --branch)  BRANCH="${2:-}"; shift 2 ;;
+        --head)    HEAD_SHA="${2:-}"; shift 2 ;;
+        --dry-run) shift ;;
+        --label|--residual-of|--fu-class|--fu-why|--fu-override|--class) shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *)         echo "ERR file-deferred-issues: unknown arg: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
 
-if [ -z "$PR_NUMBER" ] || [ -z "$INPUT" ]; then
+if [ -z "$INPUT" ] || { [ "$IMPORT" -eq 0 ] && [ -z "$PR_NUMBER" ]; }; then
     echo "ERR file-deferred-issues: --pr and --input are required" >&2
     usage >&2
     exit 1
 fi
-if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+if [ -n "$PR_NUMBER" ] && ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
     echo "ERR file-deferred-issues: --pr must be a positive integer, got: $PR_NUMBER" >&2
     exit 1
 fi
-FU_WHY_ARGS=()
-if [ "$FU_CLASS" = "hardening" ]; then
-    case "$FU_WHY" in
-        unseen-failure|no-check|vacuous-check|no-recovery|silent-rot) FU_WHY_ARGS=(--fu-why "$FU_WHY") ;;
-        *)
-            echo "ERR file-deferred-issues: --fu-class hardening requires --fu-why unseen-failure|no-check|vacuous-check|no-recovery|silent-rot (got: ${FU_WHY:-none})" >&2
-            exit 1
-            ;;
-    esac
-    if ! [[ $FU_OVERRIDE =~ ^(decision-[0-9]+|[A-Z]{2}-j[0-9]+-[0-9]+)$ ]]; then
-        echo "ERR file-deferred-issues: --fu-class hardening requires --fu-override <judge verdict id of the form XX-jNNNN-N|decision-N> (got: ${FU_OVERRIDE:-none}); the id is printed into the ticket and not verified; nothing filed" >&2
-        exit 1
-    fi
-    FU_WHY_ARGS+=(--fu-override "$FU_OVERRIDE")
-elif [ -n "$FU_WHY" ]; then
-    echo "ERR file-deferred-issues: --fu-why applies only to --fu-class hardening" >&2
-    exit 1
-elif [ -n "$FU_OVERRIDE" ]; then
-    echo "ERR file-deferred-issues: --fu-override applies only to --fu-class hardening" >&2
-    exit 1
-fi
 
-FDI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+FDI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FDI_LIB_DIR="$FDI_DIR/../lib"
 # shellcheck source=scripts/lib/project-mode.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$FDI_LIB_DIR/project-mode.sh"
@@ -159,7 +85,7 @@ FDI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 . "$FDI_LIB_DIR/load-dotenv.sh"
 load_dotenv JIRA_PROJECT_KEY >/dev/null 2>&1 || true
 if ! PM_TRACKER=$(project_mode_tracker); then
-    echo "ERR file-deferred-issues: invalid tracker setting (see above); nothing filed." >&2
+    echo "ERR file-deferred-issues: invalid tracker setting (see above)." >&2
     exit 2
 fi
 tracker_explicit="${TRACKER:-$(git config --get himmel.tracker 2>/dev/null || true)}"
@@ -169,7 +95,7 @@ elif [ -n "$tracker_explicit" ]; then
     TRACKER_MODE=none
 else
     if ! PM_FORGE=$(project_mode_forge --quiet); then
-        echo "ERR file-deferred-issues: invalid forge setting (see above); nothing filed." >&2
+        echo "ERR file-deferred-issues: invalid forge setting (see above)." >&2
         exit 2
     fi
     case "$PM_FORGE" in
@@ -179,32 +105,12 @@ else
 fi
 echo "tracker=${TRACKER_MODE}"
 
-if [ "$TRACKER_MODE" = forge ]; then
-    # shellcheck source=scripts/lib/forge.sh
-    # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
-    . "$FDI_LIB_DIR/forge.sh"
-    if ! FORGE=$(forge_detect); then
-        echo "ERR file-deferred-issues: could not determine the forge (see above)." >&2
-        exit 2
-    fi
-fi
-
-req_tools="git"
-[ "$TRACKER_MODE" = forge ] && [ "$FORGE" = "github" ] && req_tools="git gh"
-for tool in $req_tools; do
+for tool in git node; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "ERR file-deferred-issues: required tool '$tool' not on PATH" >&2
         exit 2
     fi
 done
-if command -v sha1sum >/dev/null 2>&1; then
-    HASH_CMD="sha1sum"
-elif command -v shasum >/dev/null 2>&1; then
-    HASH_CMD="shasum -a 1"
-else
-    echo "ERR file-deferred-issues: neither sha1sum nor shasum found on PATH" >&2
-    exit 2
-fi
 
 if [ "$INPUT" = "-" ]; then
     INPUT_CONTENT=$(cat)
@@ -214,390 +120,91 @@ else
     echo "ERR file-deferred-issues: --input file not readable: $INPUT" >&2
     exit 1
 fi
-
 if [ -z "$INPUT_CONTENT" ]; then
     echo "ERR file-deferred-issues: input is empty" >&2
     exit 1
 fi
 
-normalize_panel_input() {
-    local section="" line id rest sev path lnum
-    local suggestion_n=0 important_n=0 critical_n=0 skipped_n=0
-
-    while IFS= read -r line; do
-        if [[ "$line" =~ ^##[[:space:]]+(.+)[[:space:]]+\([0-9]+[[:space:]]+found\)[[:space:]]*$ ]]; then
-            section="${BASH_REMATCH[1]}"
-            continue
-        fi
-        if [[ "$line" =~ ^##[[:space:]] ]]; then
-            section=""
-            continue
-        fi
-
-        if [[ "$line" =~ ^[[:space:]]*([-*][[:space:]]+)?\[([^]]+)\]:[[:space:]]*(.*)$ ]]; then
-            id="${BASH_REMATCH[2]}"
-            rest="${BASH_REMATCH[3]}"
-
-            case "$section" in
-                Suggestions)         sev="SUGGESTION" ;;
-                "Important Issues")  sev="IMPORTANT" ;;
-                "Critical Issues")   sev="CRITICAL" ;;
-                *)                   sev="" ;;
-            esac
-
-            if [ -n "$sev" ] && [[ "$rest" =~ ^(.*[^[:space:]])[[:space:]]+\[([^][:space:]]+)(:([0-9]+))?\][[:space:]]*$ ]]; then
-                path="${BASH_REMATCH[2]}"
-                lnum="${BASH_REMATCH[4]}"
-                if [ -n "$lnum" ]; then
-                    printf '%s\n' "${path}:${lnum}: ${sev}: [${id}] ${BASH_REMATCH[1]}"
-                else
-                    printf '%s\n' "${path}: ${sev}: [${id}] ${BASH_REMATCH[1]}"
-                fi
-                case "$sev" in
-                    SUGGESTION) suggestion_n=$((suggestion_n + 1)) ;;
-                    IMPORTANT)  important_n=$((important_n + 1)) ;;
-                    CRITICAL)   critical_n=$((critical_n + 1)) ;;
-                esac
-            else
-                echo "skipped (unparsable) ${id}: ${line:0:100}" >&2
-                skipped_n=$((skipped_n + 1))
-            fi
-            continue
-        fi
-
-        printf '%s\n' "$line"
-    done <<< "$1"
-
-    if [ "$((suggestion_n + important_n + critical_n + skipped_n))" -gt 0 ]; then
-        echo "file-deferred-issues: panel findings recognised — Suggestions=${suggestion_n}, Important Issues=${important_n}, Critical Issues=${critical_n}; ${skipped_n} skipped (unparsable)" >&2
-    fi
-}
-NORMALIZED_CONTENT=$(normalize_panel_input "$INPUT_CONTENT")
-
-HEAD_SHA=$(git rev-parse --short HEAD)
-
-set +e
-# shellcheck disable=SC2016  # single-quoted sed expressions are intentional (literal regex)
-candidates=$(printf '%s\n' "$NORMALIZED_CONTENT" \
-    | sed -E 's/^[[:space:]]*[-*][[:space:]]+//; s/^`+//; s/`+$//' \
-    | grep -E "^[^[:space:]:]+(:[0-9]+)?:[[:space:]]*(${SEVERITIES_REGEX})[[:space:]]*:")
-pipeline_rc=$?
-set -e
-if [ "$pipeline_rc" -gt 1 ]; then
-    echo "ERR file-deferred-issues: input scan failed (pipeline rc=$pipeline_rc)" >&2
+[ -n "$BRANCH" ] || BRANCH=$(git symbolic-ref --short -q HEAD || true)
+[ -n "$HEAD_SHA" ] || HEAD_SHA=$(git rev-parse HEAD)
+if [ "$IMPORT" -eq 1 ] && [ -z "$BRANCH" ]; then
+    echo "ERR file-deferred-issues: --import needs --branch on a detached HEAD" >&2
     exit 1
 fi
+LEDGER="${CR_LEDGER:-$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl}"
 
-if [ -z "$candidates" ]; then
-    echo "file-deferred-issues: no deferred-class findings detected in input — nothing to file."
-    exit 0
-fi
+# shellcheck disable=SC2016
+printf '%s\n' "$INPUT_CONTENT" | FDI_DIR="$FDI_DIR" CR_LEDGER="$LEDGER" BRANCH="$BRANCH" HEAD_SHA="$HEAD_SHA" IMPORT="$IMPORT" node -e '
+const fs = require("fs"), cp = require("child_process"), crypto = require("crypto"), path = require("path"), e = process.env;
+const { normalizeFileAnchor, normalizeClaim } = require(path.join(e.FDI_DIR, "finding-fingerprint.js"));
+const auth = require(path.join(e.FDI_DIR, "ledger-amend-auth.js"));
 
-batch_repo=$(git config --get remote.origin.url 2>/dev/null || git rev-parse --show-toplevel 2>/dev/null || echo unknown-repo)
-batch_hash=$(printf '%s\n%s\n' "$batch_repo" "$candidates" | $HASH_CMD | awk '{print $1}')
-batch_short="${batch_hash:0:12}"
-batch_marker="crbatch${batch_short}"
-batch_list=$(printf '%s\n' "$candidates" | awk '{printf "%d. %s\n", NR, $0}')
-batch_count=$(printf '%s\n' "$candidates" | grep -c .)
+const items = new Map();
+const add = (file, line, panelId, text) => {
+  const anchor = normalizeFileAnchor(file), claim = normalizeClaim(text);
+  const id = "rt-" + crypto.createHash("sha1").update(anchor + "\u001f" + claim).digest("hex").slice(0, 12);
+  if (!items.has(id)) items.set(id, { id, file, line, panelId, text, anchor, claim });
+};
+let section = "";
+for (const raw of fs.readFileSync(0, "utf8").split("\n")) {
+  const head = /^##\s+(.+)\s+\([0-9]+\s+found\)\s*$/.exec(raw);
+  if (head) { section = head[1]; continue; }
+  if (/^##\s/.test(raw)) { section = ""; continue; }
+  const panel = /^\s*(?:[-*]\s+)?\[([^\]]+)\]:\s*(.*)$/.exec(raw);
+  if (panel) {
+    if (section !== "Suggestions") continue;
+    const loc = /\S\s+\[([^\]\[\s]+?)(?::([0-9]+))?\]\s*$/.exec(panel[2]);
+    add(loc ? loc[1] : "", loc && loc[2] ? loc[2] : "", panel[1], "- [" + panel[1] + "]: " + panel[2]);
+    continue;
+  }
+  const line = raw.replace(/^\s*[-*]\s+/, "").replace(/^`+/, "").replace(/`+$/, "");
+  const m = /^([^\s:]+)(?::([0-9]+))?:\s*(?:NIT|LOW|SUGGESTION|IMPROVEMENT|DEFERRED)\s*:\s*(.*)$/.exec(line);
+  if (m) add(m[1], m[2] || "", "", m[3]);
+}
 
-if [ "$TRACKER_MODE" = none ]; then
-    echo "file-deferred-issues: no remote tracker is configured here — nothing filed. Put these ${batch_count} deferred finding(s) in the PR's Ticket coverage as 'deferred → <ticket>' and report them to the chief (batch ${batch_short}):"
-    printf '%s\n' "$batch_list"
-    exit 0
-fi
+let text = "";
+try { text = fs.readFileSync(e.CR_LEDGER, "utf8"); } catch (_) { text = ""; }
+const rows = [];
+for (const l of text.split("\n")) { try { const r = JSON.parse(l); if (r && typeof r === "object") rows.push(r); } catch (_) {} }
+const kept = new Set(auth.filterRows(rows));
+const key = (branch, head, r) => [branch, head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join("\u001f");
+const amends = new Map();
+for (const a of rows) {
+  if (a.kind !== "amend" || !a.set || !kept.has(a)) continue;
+  const k = key(a.branch || "", a.target_head, a);
+  amends.set(k, Object.assign({}, amends.get(k), a.set));
+}
+const findings = rows
+  .filter((r) => r.kind === "finding" && ((r.branch || "") === "" || r.branch === e.BRANCH))
+  .map((r) => Object.assign({}, r, amends.get(key("", r.head, r)), r.branch ? amends.get(key(r.branch, r.head, r)) : {}));
+const matches = (item, r) => {
+  if (normalizeFileAnchor(r.file) !== item.anchor) return false;
+  if (!r.text) return Boolean(item.panelId) && r.finding_id === item.panelId;
+  if (r.text.length < 500) return normalizeClaim(r.text) === item.claim;
+  return item.claim.startsWith(normalizeClaim(r.text).replace(/\s*\[[^\]]*$/, ""));
+};
+const where = (i) => (i.file ? i.file + (i.line ? ":" + i.line : "") : "(no file)");
+const held = (i) => findings.filter((r) => matches(i, r)).pop();
 
-if [ "$TRACKER_MODE" = jira ]; then
-    jira_run() {
-        local common
-        if [ -n "${JIRA_CMD:-}" ]; then
-            # shellcheck disable=SC2086
-            $JIRA_CMD "$@"
-            return $?
-        fi
-        common=$(git -C "$FDI_LIB_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
-            echo "cannot locate the Jira CLI (set JIRA_CMD)" >&2
-            return 1
-        }
-        node "$(dirname "$common")/scripts/jira/dist/index.js" "$@"
-    }
-    jira_title="[CR PR #${PR_NUMBER}] Deferred review findings (${batch_count})"
-
-    if [ "$FU_CLASS" = polish ]; then
-        if [ "$DRY_RUN" -eq 1 ]; then
-            echo "file-deferred-issues: polish is not filed (decisions 746, 762) — would note ${batch_count} finding(s) on the PR ticket (batch ${batch_short}):"
-            printf '%s\n' "$batch_list"
-            echo "file-deferred-issues: summary — 0 filed, 0 duplicates, 0 dry-run, 0 failed, 0 dedupe-check-failed"
-            exit 0
-        fi
-        note_branch=$(git rev-parse --abbrev-ref HEAD) || note_branch=""
-        if [ -z "$note_branch" ] || [ "$note_branch" = HEAD ]; then
-            echo "ERR file-deferred-issues: a detached HEAD names no branch to find the PR ticket from; the polish note could not be recorded, nothing filed." >&2
-            exit 5
-        fi
-        note_list=$(mktemp -t fdi-polish.XXXXXX) || exit 1
-        if ! printf '%s\n' "$candidates" | BATCH="$batch_short" node -e '
-const lines = require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean);
-lines.forEach((l, i) => {
-  const m = /^([^\s:]+)(?::([0-9]+))?:/.exec(l);
-  process.stdout.write(JSON.stringify({id: "batch-" + (i + 1) + "-" + process.env.BATCH, file: m ? m[1] : "", line: m && m[2] ? m[2] : "",
-    severity: "sug", class_source: "batch", text: l}) + "\n");
-});
-' >"$note_list"; then
-            rm -f "$note_list"
-            echo "ERR file-deferred-issues: could not build the polish note list; nothing filed." >&2
-            exit 5
-        fi
-        note_rc=0
-        bash "$(dirname "${BASH_SOURCE[0]}")/note-polish.sh" --branch "$note_branch" --head "$(git rev-parse HEAD)" \
-            --list-file "$note_list" || note_rc=$?
-        rm -f "$note_list"
-        if [ "$note_rc" -ne 0 ]; then
-            echo "ERR file-deferred-issues: the polish note could not be recorded on the PR ticket (put its key in the PR title as [KEY-n], or in the branch name); nothing filed." >&2
-            exit 5
-        fi
-        echo "file-deferred-issues: polish is not filed (decisions 746, 762) — nothing filed. These ${batch_count} finding(s) are noted on the PR ticket; file a plain ticket if someone will really work them (batch ${batch_short}):"
-        printf '%s\n' "$batch_list"
-        echo "file-deferred-issues: summary — 0 filed, 0 duplicates, 0 dry-run, 0 failed, 0 dedupe-check-failed"
-        exit 0
-    fi
-
-    jira_err_file=$(mktemp -t fdi-jira.err.XXXXXX) || exit 1
-    if ! existing=$(jira_run list --project "$JIRA_PROJECT_KEY" --limit 1 \
-            --jql "project = ${JIRA_PROJECT_KEY} AND labels = \"${LABEL}\" AND text ~ \"${batch_marker}\"" 2>"$jira_err_file"); then
-        dedupe_err=$(cat "$jira_err_file" 2>/dev/null || true)
-        rm -f "$jira_err_file"
-        echo "skipped (jira-dedupe-check-failed) ${batch_short} — fail-closed: ${dedupe_err}" >&2
-        echo "file-deferred-issues: summary — 0 filed, 0 duplicates, 0 dry-run, 0 failed, 1 dedupe-check-failed"
-        exit 4
-    fi
-    rm -f "$jira_err_file"
-    existing_key=$(printf '%s\n' "$existing" | awk 'NF{print $1; exit}')
-    if [ -n "$existing_key" ]; then
-        echo "skipped (duplicate, ${existing_key}) ${batch_short}"
-        echo "file-deferred-issues: summary — 0 filed, 1 duplicates, 0 dry-run, 0 failed, 0 dedupe-check-failed"
-        exit 0
-    fi
-    if [ "$DRY_RUN" -eq 1 ]; then
-        echo "skipped (dry-run) ${batch_short} — would file Jira ticket: ${jira_title}"
-        printf '%s\n' "$batch_list"
-        echo "file-deferred-issues: summary — 0 filed, 0 duplicates, 1 dry-run, 0 failed, 0 dedupe-check-failed"
-        exit 0
-    fi
-
-    if [ -z "$RESIDUAL_OF" ]; then
-        shopt -s nocasematch
-        if branch_name=$(git rev-parse --abbrev-ref HEAD) && [[ "$branch_name" =~ ${JIRA_PROJECT_KEY}-[0-9]+ ]]; then
-            RESIDUAL_OF=$(printf '%s' "${BASH_REMATCH[0]}" | tr '[:lower:]' '[:upper:]')
-        fi
-        shopt -u nocasematch
-    fi
-    if [ -z "$RESIDUAL_OF" ]; then
-        echo "ERR file-deferred-issues: no parent ticket: pass --residual-of <KEY> (the branch name carries no ${JIRA_PROJECT_KEY}-<n> key); nothing filed." >&2
-        exit 1
-    fi
-
-    if [ -z "$CR_CLASS" ]; then
-        fdi_ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}" # swallow-ok: an unresolvable git dir leaves a path the node read below treats as no ledger
-        fdi_branch=$(git rev-parse --abbrev-ref HEAD) || fdi_branch=""
-        CR_CLASS=$(printf '%s\n' "$candidates" | LEDGER="$fdi_ledger" BRANCH="$fdi_branch" node -e '
-const fs = require("fs"), e = process.env;
-const files = new Set(fs.readFileSync(0, "utf8").split("\n").map(l => l.replace(/^\s*[-*]\s+/, "").replace(/^`+/, "").split(":")[0]).filter(Boolean));
-const file = {}, cls = {}, verdict = {};
-let raw = ""; try { raw = fs.readFileSync(e.LEDGER, "utf8"); } catch { /* no ledger: the placeholder stays */ }
-for (const l of raw.split("\n")) {
-  let r; try { r = JSON.parse(l); } catch { continue; }
-  if (r.branch !== e.BRANCH) continue;
-  if (r.kind === "finding") { const k = r.head + "\0" + r.finding_id; file[k] = r.file; verdict[k] = r.verdict; }
-  else if (r.kind === "amend" && r.set) {
-    const k = r.target_head + "\0" + r.finding_id;
-    if (r.set.verdict) verdict[k] = r.set.verdict;
-    if (r.set.class === "unattributed") delete cls[k];
-    else if (r.set.class) cls[k] = r.set.class;
+if (e.IMPORT === "1") {
+  let added = 0, failed = 0;
+  for (const i of items.values()) {
+    if (held(i)) continue;
+    const p = cp.spawnSync("bash", [path.join(e.FDI_DIR, "ledger-append.sh"), "finding", "--branch", e.BRANCH, "--head", e.HEAD_SHA,
+      "--model", "review-toolkit", "--id", i.id, "--severity", "sug", "--file", i.file, "--line", i.line, "--text", i.text], { stdio: "ignore" });
+    if (p.status === 0) added++;
+    else { failed++; console.error("unrecorded " + where(i) + " " + i.id); }
+  }
+  console.log("review findings imported into the ledger: " + added + " new, " + (items.size - added - failed) + " already recorded");
+  process.exitCode = failed ? 3 : 0;
+} else {
+  const open = [...items.values()].filter((i) => !["fixed", "disproved", "deferred"].includes((held(i) || {}).verdict));
+  if (open.length) {
+    for (const i of open) console.error("unmatched " + where(i) + " " + i.id);
+    console.error("file-deferred-issues: " + open.length + " of " + items.size + " review findings have no ledger row with a final verdict; run --import (step 4.5) and record a verdict");
+    process.exitCode = 4;
+  } else {
+    console.log("review findings are dispositioned in the ledger: " + items.size + " lines, nothing filed");
   }
 }
-const found = new Set(Object.keys(cls).filter(k => verdict[k] === "deferred" && files.has(file[k])).map(k => cls[k]));
-console.log(found.size === 1 ? [...found][0] : "");
-') || CR_CLASS=""
-        [ -n "$CR_CLASS" ] || CR_CLASS="unclassified"
-    fi
-
-    jira_body_file=$(mktemp -t fdi-jira.body.XXXXXX) || exit 1
-    printf '%s\n' \
-        "## Impact" \
-        "Non-blocking review findings from PR #${PR_NUMBER} would otherwise be lost once it merges." \
-        "" \
-        "## What" \
-        "Triage these ${batch_count} deferred finding(s): fix each, or close it as won't-fix." \
-        "" \
-        "## Why" \
-        "They were flagged NIT / LOW / SUGGESTION / IMPROVEMENT / DEFERRED during pre-merge review and did not block the merge." \
-        "" \
-        "## Plan" \
-        "1. Read the findings below and fix each one, or close it as won't-fix with a one-line reason." \
-        "" \
-        "## DoD" \
-        "- Every finding below is fixed or closed with a reason, and this ticket is moved to Done." \
-        "" \
-        "## Proof" \
-        "Each fix lands with the test that shows it, or the close comment records the reason." \
-        "" \
-        "## Agent detail" \
-        "Origin: PR #${PR_NUMBER} (HEAD ${HEAD_SHA}) in ${batch_repo}." \
-        "Filed by: scripts/cr/file-deferred-issues.sh, the /pr-check step 7 deferred-finding filer." \
-        "Dedupe marker: ${batch_marker}" \
-        "" \
-        "Findings:" \
-        "" \
-        "$batch_list" >"$jira_body_file"
-
-    if grep -Eq '^[^[:space:]:]+(:[0-9]+)?:[[:space:]]*(LOW|IMPROVEMENT|DEFERRED)[[:space:]]*:' <<<"$candidates"; then
-        batch_priority=Medium
-    else
-        batch_priority=Low
-    fi
-
-    jira_err_file=$(mktemp -t fdi-jira.err.XXXXXX) || exit 1
-    create_rc=0
-    created=$(jira_run create --type Task --title "$jira_title" --labels "$LABEL,standalone" --sector 'Ship loop' \
-        --priority "$batch_priority" --project "$JIRA_PROJECT_KEY" --desc-file "$jira_body_file" \
-        --residual-of "$RESIDUAL_OF" --fu-class "$FU_CLASS" ${FU_WHY_ARGS[@]+"${FU_WHY_ARGS[@]}"} --class "$CR_CLASS" \
-        --new-reason "file-deferred-issues: deferred findings batch ${batch_marker} of PR #${PR_NUMBER}; its dedupe marker search found no ticket" 2>"$jira_err_file") || create_rc=$?
-    create_err=$(cat "$jira_err_file" 2>/dev/null || true)
-    rm -f "$jira_err_file" "$jira_body_file"
-    dup_key=$(printf '%s\n' "$created" | sed -n 's/^Duplicate \([A-Za-z][A-Za-z0-9]*-[0-9][0-9]*\).*/\1/p' | head -n1)
-    if [ "$create_rc" -eq 0 ] && [ -n "$dup_key" ]; then
-        echo "skipped (duplicate, ${dup_key}) ${batch_short}"
-        echo "file-deferred-issues: summary — 0 filed, 1 duplicates, 0 dry-run, 0 failed, 0 dedupe-check-failed"
-        exit 0
-    fi
-    new_key=$(printf '%s\n' "$created" | sed -n 's/^Created \([A-Za-z][A-Za-z0-9]*-[0-9][0-9]*\).*/\1/p' | head -n1)
-    if [ "$create_rc" -ne 0 ] || [ -z "$new_key" ]; then
-        echo "FAILED ${batch_short}: ${create_err:-no 'Created <KEY>' line in the Jira CLI output: $created}" >&2
-        echo "file-deferred-issues: summary — 0 filed, 0 duplicates, 0 dry-run, 1 failed, 0 dedupe-check-failed"
-        exit 3
-    fi
-    echo "filed ${new_key} ${batch_short}"
-    echo "file-deferred-issues: summary — 1 filed, 0 duplicates, 0 dry-run, 0 failed, 0 dedupe-check-failed"
-    exit 0
-fi
-
-repo_err_file=$(mktemp -t fdi-repo.err.XXXXXX) || exit 1
-# shellcheck disable=SC2119  # forge_repo_nwo takes no positional args
-if ! REPO=$(forge_repo_nwo 2>"$repo_err_file"); then
-    echo "ERR file-deferred-issues: could not resolve repo via forge ($FORGE):" >&2
-    sed 's/^/    /' "$repo_err_file" >&2
-    rm -f "$repo_err_file"
-    exit 2
-fi
-rm -f "$repo_err_file"
-
-if [ "$DRY_RUN" -eq 0 ] && [ "$FORGE" = "github" ]; then
-    label_err=""
-    if ! label_err=$(gh label create "$LABEL" \
-            --repo "$REPO" \
-            --description "Auto-filed deferred CR finding" \
-            --color B0E0E6 \
-            2>&1); then
-        case "$label_err" in
-            *"already exists"*) ;;
-            *) echo "WARN file-deferred-issues: gh label create failed (per-finding creates may fail): ${label_err}" >&2 ;;
-        esac
-    fi
-fi
-
-filed=0
-duplicates=0
-dryrun_count=0
-failed=0
-dedupe_failed=0
-issues_disabled=0
-
-while IFS= read -r line; do
-    [ -z "$line" ] && continue
-
-    hash=$(printf '%s' "$line" | $HASH_CMD | awk '{print $1}')
-    short_hash="${hash:0:12}"
-    marker="cr-deferred-id:${short_hash}"
-
-    title_text=$(printf '%s' "$line" | cut -c1-80)
-    title="[CR ${short_hash}] ${title_text}"
-
-    if [ "$FORGE" = "github" ]; then
-        dedupe_err_file=$(mktemp -t fdi-dedupe.err.XXXXXX)
-        if ! existing=$(gh issue list \
-                --repo "$REPO" \
-                --state all \
-                --search "$marker in:body" \
-                --json number \
-                --jq '.[0].number' 2>"$dedupe_err_file"); then
-            dedupe_err=$(cat "$dedupe_err_file" 2>/dev/null || true)
-            rm -f "$dedupe_err_file"
-            echo "skipped (gh-dedupe-check-failed) ${short_hash} — fail-closed: ${dedupe_err}" >&2
-            dedupe_failed=$((dedupe_failed + 1))
-            continue
-        fi
-        rm -f "$dedupe_err_file"
-        if [ -n "$existing" ] && [ "$existing" != "null" ]; then
-            echo "skipped (duplicate, issue #${existing}) ${short_hash}"
-            duplicates=$((duplicates + 1))
-            continue
-        fi
-    fi
-
-    if [ "$DRY_RUN" -eq 1 ]; then
-        echo "skipped (dry-run) ${short_hash} — would file: ${title}"
-        dryrun_count=$((dryrun_count + 1))
-        continue
-    fi
-
-    body=$(printf '%s\n' \
-        "Auto-filed deferred finding from CR review of PR #${PR_NUMBER}." \
-        "" \
-        "**Finding:**" \
-        '```' \
-        "${line}" \
-        '```' \
-        "" \
-        "**Origin:** PR #${PR_NUMBER} (HEAD ${HEAD_SHA})" \
-        "**Filed by:** \`scripts/cr/file-deferred-issues.sh\`, the /pr-check step 7 deferred-finding filer" \
-        "**Dedupe marker:** \`${marker}\`" \
-        "" \
-        "This was flagged as a low-severity / deferred finding during pre-merge" \
-        "code review and was not blocking. Triage as time permits or close as" \
-        "won't-fix; re-running the filer on the same review output will not" \
-        "recreate this issue (dedupe by content hash; closed issues count too).")
-
-    create_err_file=$(mktemp -t fdi-create.err.XXXXXX)
-    create_rc=0
-    issue_url=$(forge_issue_create "$REPO" "$title" "$body" "$LABEL" 2>"$create_err_file") || create_rc=$?
-    create_err=$(cat "$create_err_file" 2>/dev/null || true)
-    rm -f "$create_err_file"
-    if [ "$create_rc" -eq 0 ]; then
-        echo "filed ${issue_url} ${short_hash}"
-        filed=$((filed + 1))
-    elif [ "$create_rc" -eq 3 ]; then
-        issues_disabled=1
-        break
-    else
-        echo "FAILED ${short_hash}: ${create_err}" >&2
-        failed=$((failed + 1))
-    fi
-done <<< "$candidates"
-
-if [ "$issues_disabled" -eq 1 ]; then
-    echo "WARN file-deferred-issues: issue tracker appears disabled on this ${FORGE} repository (spec §5.2; ${filed} already filed before this point) — the following deferred CR finding(s) were NOT filed (non-blocking, triage manually):" >&2
-    while IFS= read -r dline; do
-        [ -z "$dline" ] && continue
-        echo "    - ${dline}" >&2
-    done <<< "$candidates"
-    exit 0
-fi
-
-echo "file-deferred-issues: summary — ${filed} filed, ${duplicates} duplicates, ${dryrun_count} dry-run, ${failed} failed, ${dedupe_failed} dedupe-check-failed"
-if [ "$failed" -gt 0 ]; then
-    exit 3
-fi
-if [ "$dedupe_failed" -gt 0 ]; then
-    exit 4
-fi
-exit 0
+'
