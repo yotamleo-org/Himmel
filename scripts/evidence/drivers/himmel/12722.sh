@@ -11,7 +11,7 @@ command -v node >/dev/null 2>&1 || { echo "setup: no node"; exit 2; }
 command -v bun >/dev/null 2>&1 || { echo "setup: no bun"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-12722.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w" HIMMEL_CGROUP_STATE_DIR="$w/.himmel/state" HIMMEL_CGROUP_SAMPLES="$w/samples.jsonl" HIMMEL_CGROUP_EVENTS_LEDGER="$w/events.jsonl" HIMMEL_CGROUP_PROC="$w/proc"
+export HOME="$w" HIMMEL_CGROUP_STATE_DIR="$w/state" HIMMEL_CGROUP_SAMPLES="$w/samples.jsonl" HIMMEL_CGROUP_EVENTS_LEDGER="$w/events.jsonl" HIMMEL_CGROUP_PROC="$w/proc"
 bad=""
 
 if [ ! -f "$warden" ]; then
@@ -29,7 +29,7 @@ import { join } from "node:path";
 
 const [warden, w] = process.argv.slice(2);
 const { tick } = await import(warden);
-const state = join(w, ".himmel", "state");
+const state = join(w, "state");
 const slice = join(w, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
 const units: Record<string, number> = { "t3code-claude-c1.scope": 11, "t3code-claude-b1.scope": 21, "t3code-claude-o1.scope": 31 };
 mkdirSync(join(state, "cp"), { recursive: true });
