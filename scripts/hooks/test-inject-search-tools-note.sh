@@ -4,7 +4,8 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 hook="$here/inject-search-tools-note.sh"
-T=$(mktemp -d "${TMPDIR:-/tmp}/search-note-test.XXXXXX") || exit 1
+. "$here/../lib/prim.sh" || exit 1
+T=$(tmpdir) || exit 1
 trap 'rm -rf "$T"' EXIT
 export TMPDIR="$T"
 FAILED=0
@@ -87,6 +88,10 @@ run s-sub "$T/s-sub.jsonl" a1
 check "a subagent gets the note once" 'silent'
 run s-sub "$T/s-sub.jsonl" a2
 check "a subagent with Grep gets nothing" 'silent'
+
+out=$(printf '{"session_id":"s-home","transcript_path":"%s"}' "$T/bare.jsonl" | env -u TMPDIR HOME="$T/home" bash "$hook")
+rc=$?
+check "without TMPDIR the marker goes under HOME" 'noted && [ -d "$T/home/himmel_tmp/himmel-search-note.s-home" ]'
 
 out=$(printf 'junk' | bash "$hook")
 rc=$?
