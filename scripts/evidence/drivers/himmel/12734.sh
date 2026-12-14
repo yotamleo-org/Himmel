@@ -44,14 +44,14 @@ case "$denied" in
 esac
 
 echo "== check-no-tmp-literal.sh accepts the statusline cache path in bank-status-core.mjs"
-line="$(cd "$src" && grep -h 'statusline-usage-cache\.json' scripts/observability/quota-sources.ts scripts/lanes/bank-status-core.mjs 2>/dev/null | head -n 1)"
+line="$(cd "$src" && grep -h '^[[:space:]]*return .*statusline-usage-cache\.json' scripts/observability/quota-sources.ts scripts/lanes/bank-status-core.mjs 2>/dev/null | head -n 1)"
 [ -n "$line" ] || fail "no statusline cache line to replay"
 r="$w/lint-repo"
 mkdir -p "$r/scripts/lint" "$r/scripts/lanes" || fail "no lint repo"
 cp "$src/scripts/lint/check-no-tmp-literal.sh" "$src/scripts/lint/no-tmp-literal-allow.tsv" "$r/scripts/lint/" || fail "no lint copy"
 g() { run git -C "$r" "$@"; }
 { g init -q && g config user.name fixture && g config user.email t@localhost && g add scripts && g commit -qm base; } || fail "no base commit"
-printf '%s\n' "$line" > "$r/scripts/lanes/bank-status-core.mjs"
+printf '%s\n' "$line" > "$r/scripts/lanes/bank-status-core.mjs" || fail "no fixture write"
 { g add scripts && g commit -qm moved; } || fail "no moved commit"
 (cd "$r" && run TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1) || fail "bank-status-core allowlist missing"
 
