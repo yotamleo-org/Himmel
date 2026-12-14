@@ -21,9 +21,11 @@ function sections() {
   return sectionCache;
 }
 
-function isProtectedPath(dotted) {
-  return !sections().some((e) => e.protected === false && (dotted === e.path || dotted.startsWith(`${e.path}.`)));
+function isProtectedKeys(keys) {
+  return !sections().some((e) => e.protected === false && e.path.split('.').every((part, i) => keys[i] === part));
 }
+
+const isProtectedPath = (dotted) => isProtectedKeys(dotted.split('.'));
 
 function defaultConfig() {
   return {
@@ -390,10 +392,15 @@ function migrate(doc, filePath) {
   return current;
 }
 
+function remember(result) {
+  snapshots.set(result.doc, JSON.stringify(result.doc));
+  return result;
+}
+
 function inspectFull() {
   const p = configPath();
   if (!fs.existsSync(p)) {
-    return { file: p, doc: defaultConfig(), raw: null, existed: false, filled: [], unknown: [], errors: [], invalid: [] };
+    return remember({ file: p, doc: defaultConfig(), raw: null, existed: false, filled: [], unknown: [], errors: [], invalid: [] });
   }
 
   const raw = fs.readFileSync(p, 'utf8');
@@ -407,7 +414,7 @@ function inspectFull() {
 
   const { doc: filledDoc, filled } = fillDefaults(migrate(doc, p));
 
-  return { file: p, doc: filledDoc, raw: doc, existed: true, filled, ...assess(filledDoc) };
+  return remember({ file: p, doc: filledDoc, raw: doc, existed: true, filled, ...assess(filledDoc) });
 }
 
 function inspect() {
@@ -489,28 +496,103 @@ function recordSections(p, prior, doc, fileCreated) {
   }
 }
 
-function save(doc) {
-  const p = configPath();
-  const dir = path.dirname(p);
-  fs.mkdirSync(dir, { recursive: true });
+const snapshots = new WeakMap();
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-  const existed = fs.existsSync(p);
-  const auditId = configAudit().pre(p, 'himmelctl luna-config');
-  let prior = null;
-  let preKnown = true;
-  if (existed) {
-    try {
-      prior = JSON.parse(fs.readFileSync(p, 'utf8'));
-      if (prior === null || typeof prior !== 'object' || Array.isArray(prior)) { prior = null; preKnown = false; }
-    } catch (_e) { prior = null; preKnown = false; }
-    backupExisting(p);
+function leafKeys(before, after, keys, out) {
+  const wasObject = isPlainObject(before);
+  const isObject = isPlainObject(after);
+  if (!wasObject && !isObject) {
+    if (!same(before, after)) out.push(keys);
+    return out;
   }
+  const a = wasObject ? before : {};
+  const b = isObject ? after : {};
+  const start = out.length;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    leafKeys(own(a, key) ? a[key] : undefined, own(b, key) ? b[key] : undefined, [...keys, key], out);
+  }
+  const retyped = (!wasObject && before !== undefined) || (!isObject && after !== undefined);
+  if (retyped || (out.length === start && wasObject !== isObject)) out.push(keys);
+  return out;
+}
 
+function changedLeaves(before, after) {
+  return leafKeys(before, after, [], []).map((keys) => keys.join('.'));
+}
+
+function applyDelta(target, before, after) {
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!own(after, key)) { delete target[key]; continue; }
+    const had = own(before, key);
+    if (had && same(before[key], after[key])) continue;
+    if (had && isPlainObject(before[key]) && isPlainObject(after[key])) {
+      if (!own(target, key) || !isPlainObject(target[key])) target[key] = {};
+      applyDelta(target[key], before[key], after[key]);
+    } else {
+      target[key] = clone(after[key]);
+    }
+  }
+  return target;
+}
+
+const effective = (raw, p) => (raw === null ? defaultConfig() : fillDefaults(migrate(raw, p)).doc);
+
+function hasUnsafeInteger(text) {
+  const bare = text.replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const limit = 2n ** 53n;
+  return (bare.match(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) || [])
+    .some((n) => /^-?\d+$/.test(n) && (BigInt(n) > limit || BigInt(n) < -limit));
+}
+
+function readRaw(p) {
+  if (!fs.existsSync(p)) return null;
+  const text = fs.readFileSync(p, 'utf8');
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`luna-config: refusing to save ${p} — it holds malformed JSON: ${err.message}`);
+  }
+  if (hasUnsafeInteger(text)) {
+    throw new Error(`luna-config: refusing to save ${p} — it holds an integer beyond 2^53, which a rewrite would change; hand-edit that value first`);
+  }
+  return raw;
+}
+
+function validateChange(p, before, after, changed) {
+  const touched = (at) => changed.some((leaf) => leaf === at || leaf.startsWith(`${at}.`) || at.startsWith(`${leaf}.`));
+  const errors = [];
+  const soft = [];
+  checkNode(before, SCHEMA, '$', errors, [], soft);
+  const standing = new Set([...errors, ...soft]);
+  const next = { errors: [], unknown: [], soft: [] };
+  checkNode(after, SCHEMA, '$', next.errors, next.unknown, next.soft);
+  const structural = [...next.errors, ...next.soft];
+  const registry = registryInvalid(after);
+  const refused = [
+    ...structural.filter((m) => !standing.has(m) || touched(asInvalid(m).path)).map(asInvalid),
+    ...registry.filter((entry) => touched(entry.path)),
+  ];
+  if (refused.length > 0) {
+    const lines = refused.map((e) => `${e.path}: ${e.reason}`);
+    throw new Error(`luna-config: refusing to save ${p} — schema violation(s):\n  - ${lines.join('\n  - ')}`);
+  }
+  const untouched = [...structural.map(asInvalid), ...registry].map((e) => e.path);
+  if (untouched.length > 0) {
+    console.error(`luna-config: WARN: ${p} holds invalid entries this write does not touch: ${untouched.join(', ')}`);
+  }
+}
+
+function writeAtomic(p, doc, existed) {
   const tmp = `${p}.tmp-${process.pid}`;
+  const text = JSON.stringify(doc, null, 2) + '\n';
   let tmpRemovalRefused = false;
   try {
     try {
-      fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', { flag: 'wx' });
+      fs.writeFileSync(tmp, text, { flag: 'wx' });
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
       if (fs.lstatSync(tmp).isSymbolicLink()) {
@@ -518,34 +600,99 @@ function save(doc) {
         throw new Error(`a symlink already exists at ${tmp} — refusing to write through it`);
       }
       fs.unlinkSync(tmp);
-      fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', { flag: 'wx' });
+      fs.writeFileSync(tmp, text, { flag: 'wx' });
     }
+    if (existed) fs.chmodSync(tmp, fs.statSync(p).mode & 0o777);
   } catch (err) {
     if (!tmpRemovalRefused) removeTempBestEffort(tmp);
     throw new Error(`luna-config: refusing to save ${p} — write to ${tmp} failed: ${err.message}`);
   }
-
-  let written;
-  try {
-    written = JSON.parse(fs.readFileSync(tmp, 'utf8'));
-  } catch (err) {
-    removeTempBestEffort(tmp);
-    throw new Error(`luna-config: internal error — just-written ${tmp} failed to parse: ${err.message}`);
-  }
-  const errors = validateConfig(written);
-  if (errors.length > 0) {
-    removeTempBestEffort(tmp);
-    throw new Error(`luna-config: refusing to save ${p} — schema violation(s):\n  - ${errors.join('\n  - ')}`);
-  }
-
   try {
     fs.renameSync(tmp, p);
   } catch (err) {
     removeTempBestEffort(tmp);
     throw new Error(`luna-config: refusing to save ${p} — rename from ${tmp} failed: ${err.message}`);
   }
-  configAudit().post(auditId, p, existed ? 'write' : 'create', 'himmelctl luna-config');
-  if (preKnown) recordSections(p, prior, doc, !existed);
 }
 
-module.exports = { load, inspect, inspectFull, sections, isProtectedPath, save,migrate, validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION };
+function writeLocked(p, mutator, script) {
+  const raw = readRaw(p);
+  const existed = raw !== null;
+  const prior = existed ? clone(raw) : null;
+  const before = effective(raw === null ? null : clone(raw), p);
+  const start = existed ? raw : defaultConfig();
+  const next = mutator(start, { existed }) || start;
+  if (existed && same(prior, next)) return { changed: [], backupId: '', audited: true };
+
+  const after = effective(clone(next), p);
+  const keys = leafKeys(before, after, [], []);
+  validateChange(p, before, after, keys.map((k) => k.join('.')));
+
+  const guarded = keys.filter(isProtectedKeys).map((k) => k.join('.'));
+  if (guarded.length > 0) {
+    const gate = require('./operator-gate.js').check({ requireTty: false });
+    if (!gate.ok) throw new Error(`luna-config: ${guarded.join(', ')} is operator-only: ${gate.reasons.join('; ')}`);
+  }
+
+  let backupId = '';
+  try {
+    if (path.basename(p) === 'config.json') backupId = configAudit().preStrict(p, script);
+  } catch (err) {
+    if (guarded.length > 0) throw new Error(`luna-config: refusing to save ${p} — no backup: ${err.message}`);
+    console.error(`luna-config: WARN: writing ${p} without an audit backup: ${err.message}`);
+  }
+  if (existed) backupExisting(p);
+  writeAtomic(p, next, existed);
+
+  let audited = false;
+  if (backupId) {
+    const row = configAudit().postStrict(p, script, backupId, existed ? 'write' : 'create');
+    audited = row.ok;
+    if (!row.ok) {
+      const level = guarded.length > 0 ? 'ERROR' : 'WARN';
+      console.error(`luna-config: ${level} committed but unaudited, backup ${backupId}: ${row.reason}`);
+    }
+  }
+  if (!existed || isPlainObject(prior)) recordSections(p, prior, next, !existed);
+  return { changed: keys.map((k) => k.join('.')), backupId, audited };
+}
+
+function update(mutator, { reason = 'himmelctl luna-config' } = {}) {
+  const p = configPath();
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  try {
+    configAudit().lock(p);
+  } catch (err) {
+    throw new Error(`luna-config: refusing to save ${p} — ${err.message}`);
+  }
+  try {
+    return writeLocked(p, mutator, reason);
+  } finally {
+    try {
+      configAudit().unlock(p);
+    } catch (err) {
+      console.error(`luna-config: WARN: ${err.message}`);
+    }
+  }
+}
+
+function save(doc, { fill = false } = {}) {
+  const snapshot = snapshots.get(doc);
+  const result = update((raw, { existed }) => {
+    if (!existed) return clone(doc);
+    let base = snapshot && JSON.parse(snapshot);
+    if (!base) {
+      console.error('luna-config: WARN: save() of a document that was not loaded; writing its difference from the file');
+      base = fillDefaults(raw).doc;
+    }
+    const next = applyDelta(raw, base, clone(doc));
+    return fill ? fillDefaults(next).doc : next;
+  });
+  snapshots.set(doc, JSON.stringify(doc));
+  return result;
+}
+
+module.exports = {
+  load, inspect, inspectFull, sections, isProtectedPath, update, save, changedLeaves, migrate,
+  validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION,
+};

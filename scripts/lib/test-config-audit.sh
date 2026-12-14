@@ -924,6 +924,57 @@ wait "$two"; eq "18i the second writer exits 0" 0 "$?"
 has "18i the first key holds" "K_ONE=20" "$(cat "$L/.himmel/himmel.conf")"
 has "18i the second key holds" "K_TWO=20" "$(cat "$L/.himmel/himmel.conf")"
 
+U="$TMP/txn"; mkdir -p "$U/.himmel"
+uf="$U/.himmel/config.json"
+upd() {
+    HIMMELCTL_OPERATOR_PROC="$REPO/scripts/himmelctl/test/fixtures/operator-proc-clean" \
+    HIMMEL_LUNA_CONFIG_PATH="$uf" HIMMEL_CONFIG_AUDIT_ENV_FILE="$U/no.env" node -e '
+        const l = require(process.argv[1]);
+        const [kind, ready] = process.argv.slice(2);
+        if (ready) require("fs").writeFileSync(ready, "started\n");
+        try {
+          l.update((d) => {
+            if (kind === "protected") d.policy = { limits: { fleetCap: 2 } };
+            else d.reports = { ...d.reports, report_day: "utc" };
+          });
+          console.log("wrote");
+        } catch (e) { console.log(e.message); process.exit(1); }' \
+        "$REPO/scripts/himmelctl/lib/luna-config.js" "$@"
+}
+ulock() { HIMMEL_CONFIG_DIR="$U/.himmel" bash "$CA" "$@"; }
+
+printf '{"version":1}\n' > "$uf"; mkfifo "$U/ready"
+ulock lock "$uf" --pid "$$" >/dev/null 2>&1
+upd reports "$U/ready" > "$U/b.out" 2>&1 & bpid=$!
+read -r _ < "$U/ready"
+printf '{"version":1,"reports":{"shift_idle_min":30}}\n' > "$uf"
+ulock unlock "$uf" --pid "$$" >/dev/null 2>&1
+wait "$bpid"; eq "19n the blocked update finishes" 0 "$?"
+eq "19n both writers' keys hold" '{"shift_idle_min":30,"report_day":"utc"}' "$(jq -c '.reports' "$uf")"
+
+printf '{"version":1}\n' > "$uf"; before=$(cat "$uf")
+ulock lock "$uf" --pid "$$" >/dev/null 2>&1
+out=$(upd protected 2>&1); eq "19o a protected update against a held lock exits 1" 1 "$?"
+has "19o and says why" "another writer holds the lock" "$out"
+eq "19o and changes nothing" "$before" "$(cat "$uf")"
+ulock unlock "$uf" --pid "$$" >/dev/null 2>&1
+
+if [ "$(id -u)" != 0 ]; then
+    export HIMMEL_CONFIG_AUDIT_DIR="$U/audit"
+    mkdir -p "$U/audit/locks" "$U/audit/backups"; chmod 500 "$U/audit/backups"
+    HIMMEL_CONFIG_AUDIT_ENV_FILE="$U/no.env" ulock pre "$uf" --script test >/dev/null 2>&1
+    eq "19p control: pre itself fails on this fixture" 1 "$?"
+    out=$(upd protected 2>&1); eq "19p a protected update with no backup exits 1" 1 "$?"
+    eq "19p and changes nothing" "$before" "$(cat "$uf")"
+    eq "19p and releases the lock" "" "$(find "$U/audit/locks" -mindepth 1)"
+    out=$(upd reports 2>&1); eq "19q an unprotected update with no backup still writes" 0 "$?"
+    has "19q with a WARN" "WARN" "$out"
+    eq "19q and the value landed" utc "$(jq -r '.reports.report_day' "$uf")"
+    chmod 700 "$U/audit/backups"; unset HIMMEL_CONFIG_AUDIT_DIR
+else
+    echo "SKIP 19p/19q running as root"
+fi
+
 policy_dir_of() { bash -c '. "$1" && _himmel_policy_dir' _ "$HERE/load-dotenv.sh"; }
 node_path_of() { node "$HERE/policy-home.cjs" path; }
 account=$(HIMMEL_POLICY_FOLLOWS_HOME='' policy_dir_of)

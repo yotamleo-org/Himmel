@@ -2953,7 +2953,7 @@ function applyLunaSectionsStep(answers) {
     console.log('himmelctl: ~/.himmel/config.json unchanged — nothing to write');
   } else {
     try {
-      lunaConfigLib.save(doc);
+      lunaConfigLib.save(doc, { fill: migrating });
       if (migrating) for (const line of lunaConfigMigrationLines(cfg.filled, doc, supplied)) console.log(line);
       console.log('himmelctl: wrote ~/.himmel/config.json (luna.vaultPath'
         + (dispositions.pipeline !== undefined ? ', luna.cadence.enabled' : '')
