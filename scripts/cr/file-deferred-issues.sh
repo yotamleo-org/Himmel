@@ -139,9 +139,10 @@ const fs = require("fs"), cp = require("child_process"), crypto = require("crypt
 const { normalizeFileAnchor, normalizeClaim } = require(path.join(e.FDI_DIR, "finding-fingerprint.js"));
 const auth = require(path.join(e.FDI_DIR, "ledger-amend-auth.js"));
 
+const claimOf = (t) => normalizeClaim(t.replace(/\s*\[(?:prefilter-demoted|pre-existing|context)\]/g, ""));
 const items = new Map();
 const add = (file, line, text) => {
-  const anchor = normalizeFileAnchor(file), claim = normalizeClaim(text);
+  const anchor = normalizeFileAnchor(file), claim = claimOf(text);
   const id = "rt-" + crypto.createHash("sha1").update(anchor + "\u001f" + claim).digest("hex").slice(0, 12);
   if (!items.has(id)) items.set(id, { id, file, line, text, anchor, claim });
 };
@@ -180,8 +181,8 @@ const findings = rows
 const matches = (item, r) => {
   if (normalizeFileAnchor(r.file) !== item.anchor) return false;
   if (!r.text) return false;
-  if (r.text.length < 500) return normalizeClaim(r.text) === item.claim;
-  return item.claim.startsWith(normalizeClaim(r.text).replace(/\s*\[[^\]]*$/, ""));
+  if (r.text.length < 500) return claimOf(r.text) === item.claim;
+  return item.claim.startsWith(claimOf(r.text).replace(/\s*\[[^\]]*$/, ""));
 };
 const where = (i) => (i.file ? i.file + (i.line ? ":" + i.line : "") : "(no file)");
 const held = (i) => findings.filter((r) => matches(i, r)).pop();

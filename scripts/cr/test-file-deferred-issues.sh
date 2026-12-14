@@ -147,12 +147,21 @@ silent TX2 "$out"
 
 echo "TEST: TX2 a textless row with a reused panel id does not stand for the finding"
 : >"$LEDGER"
-seed_row codex-2 scripts/foo.py 308 ""
+seed_row codex-2 scripts/foo.py 308 ""; rc=$?
+assert_eq "textless row seeded" "0 1" "$rc $(grep -c '"finding_id":"codex-2"' "$LEDGER")"
 REUSED="$TMP_ROOT/reused.txt"
 printf '%s\n' "## Suggestions (1 found)" "- [codex-2]: $S a different finding [scripts/foo.py:308]" >"$REUSED"
 out=$(run TST "" github --pr 1 --input "$REUSED"); rc=$?
 assert_eq "textless reused id → exit 4" "4" "$rc"
 silent "textless reused id" "$out"
+
+echo "TEST: a tag the panel adds to its printed line does not unmatch the ledger row"
+seed_matched
+TAGGED="$TMP_ROOT/tagged.txt"
+printf '%s\n' "## Suggestions (1 found)" "- [codex-2]: $S parser stores raw values [prefilter-demoted] [scripts/foo.py:308]" >"$TAGGED"
+out=$(run TST "" github --pr 1 --input "$TAGGED"); rc=$?
+assert_eq "tagged panel line → exit 0" "0" "$rc"
+silent "tagged panel line" "$out"
 
 rows() { grep -c '"kind":"finding"' "$LEDGER" 2>/dev/null || true; }
 echo "TEST: TX1 a text-only nit is imported once"
