@@ -96,7 +96,7 @@ stub_gh_pr() {
     chmod +x "$1/bin/gh"
 }
 stub_check_ci_read_only() {
-    printf '#!/usr/bin/env bash\n! grep -qF "trivial-descendant of reviewed head" .git/cr-critic-scores.jsonl\n' > "$1/scripts/check-ci.sh"
+    printf '#!/usr/bin/env bash\ngrep -qF "trivial-descendant of reviewed head" .git/cr-critic-scores.jsonl\n[ $? -eq 1 ]\n' > "$1/scripts/check-ci.sh"
     chmod +x "$1/scripts/check-ci.sh"
 }
 ledger_sha() { sha256sum < "$1/.git/cr-critic-scores.jsonl" | cut -d' ' -f1; }
@@ -191,7 +191,7 @@ write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s
 mkdir -p "$tmp/.git/cr-class-sweeps/feat"
 printf 'SWEEP [r1@%s] class=typo :: sites=c.txt:1, f.txt:1\n' "$prior" > "$tmp/.git/cr-class-sweeps/feat/x"
 stub_gh_pr "$tmp" "$B"
-printf '#!/usr/bin/env bash\n! grep -qF "Promoted from agreed" .git/cr-critic-scores.jsonl\n' > "$tmp/scripts/check-ci.sh"
+printf '#!/usr/bin/env bash\ngrep -qF "Promoted from agreed" .git/cr-critic-scores.jsonl\n[ $? -eq 1 ]\n' > "$tmp/scripts/check-ci.sh"
 run_clear "$tmp" 0 "4p at a merge-forward tip no promotion is written when check-ci reads -> exit 0"
 if grep -qF "Promoted from agreed" "$tmp/.git/cr-critic-scores.jsonl"; then pass; else fail "4p: the green run must write the promotion"; fi
 rm -rf "$tmp"
@@ -208,6 +208,12 @@ stub_check_ci_read_only "$tmp"
 run_clear "$tmp" 0 "5b the rerun on green CI clears -> exit 0"
 if carried; then pass; else fail "5b: the rerun must take the clean-merge-forward carry (got: $LAST_CLEAR_OUT)"; fi
 if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "5b: the green run must write exactly one carry row"; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"avail","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}' "$B" "$sha")"
+rm -f "$tmp/.git/cr-review-rounds/feat/x.head"
+run_clear "$tmp" 14 "5c a leftover carry row with no reviewed head on record is not the tip's own review -> exit 14"
 rm -rf "$tmp"
 
 merge_case

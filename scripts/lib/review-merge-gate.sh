@@ -536,10 +536,14 @@ _crg_eval() {
         done
     fi
     if [ -n "$crit" ]; then
-        local _CRG_CARRY
-        _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head")
+        local _CRG_CARRY=""
         # shellcheck disable=SC2086  # one word per slug, by construction
         states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        case "$states" in *$'\tnot-yet-run\t'*) _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head") ;; esac
+        if [ -n "$_CRG_CARRY" ]; then
+            # shellcheck disable=SC2086  # one word per slug, by construction
+            states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        fi
         case "$states" in degraded$'\t'*) crit_deg=${states#degraded$'\t'}; states="" ;; esac
         if [ -z "$crit_deg" ]; then
             for slug in $crit; do

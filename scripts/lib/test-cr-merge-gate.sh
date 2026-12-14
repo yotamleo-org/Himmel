@@ -924,6 +924,7 @@ led "$(av "$MF_R" claude ok)"
 rgj MF5-unreviewed-head-holds 1
 mf_rows
 GH_STUB_HEAD=$MF_X rgj MF6-merge-plus-own-commit-holds 1
+if mf_rev "$MF_E^2" >/dev/null; then pass=$((pass+1)); echo "ok   MF7a the evil fixture is a merge"; else fail=$((fail+1)); echo "FAIL MF7a the evil fixture is not a merge"; fi
 GH_STUB_HEAD=$MF_E rgj MF7-evil-merge-holds 1
 GH_STUB_HEAD=$MF_D rgj MF8-merge-of-a-non-base-branch-holds 1
 GH_STUB_BASE='' rgj MF9-no-base-holds 1
