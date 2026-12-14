@@ -42,7 +42,7 @@ const sse = (model) => {
 
 // One loopback server plays all four providers and the OpenRouter balance probe.
 async function providers(fault = {}) {
-  const hits = [];
+  const hits = [], bodies = [];
   const server = createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
@@ -54,6 +54,7 @@ async function providers(fault = {}) {
       const provider = req.url === '/api/v1/messages' ? 'openrouter' : req.url.startsWith('/v1/messages') ? 'anthropic'
         : req.url === '/v1/responses' ? 'openai' : 'gemini';
       hits.push(provider);
+      bodies.push(raw);
       if (fault[provider]) return fault[provider](send, res);
       if (provider === 'openrouter') return send(200, sse(ROUTER_MODEL), { 'content-type': 'text/event-stream' });
       if (provider === 'anthropic') return send(200, sse('claude-haiku-5-5'), { 'content-type': 'text/event-stream', 'request-id': 'req_1' });
@@ -65,7 +66,7 @@ async function providers(fault = {}) {
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { hits, url: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+  return { hits, bodies, url: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
 }
 
 const ROUTER_STUB = `#!/usr/bin/env node
@@ -82,7 +83,7 @@ const canary = /Read tool once on (\\S+) /.exec(prompt)[1];
   await send();
   const other = process.env.STUB_FOREIGN;
   const found = process.env.STUB_FOUND;
-  const result = found ? { content: found } : { is_error: true, content: 'File does not exist.' };
+  const result = found ? { content: 'File does not exist. ' + found } : { is_error: true, content: 'File does not exist.' };
   await send([{ role: 'assistant', content: [{ type: 'tool_use', id: 't0', name: 'Read', input: { file_path: other ?? canary } }] },
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', ...result }] }]);
   const emit = (o) => console.log(JSON.stringify(o));
@@ -304,11 +305,12 @@ test('a Read of any other file never leaves the machine', () => withWorld(['open
   assert.equal(r.report.routes[2].status, 'NOT_RUN');
 }));
 
-test('a canary that came back with content never leaves the machine', () => withWorld(['openrouter', 'openai'], async (w) => {
+test('whatever a canary Read returned, only a fixed diagnostic is forwarded', () => withWorld(['openrouter', 'openai'], async (w) => {
   const r = await cli(LIVE, { ...w.env, STUB_FOUND: 'CONTENT-OF-A-CREATED-OR-REDIRECTED-FILE' });
-  assert.equal(r.code, 1, r.stderr);
-  assert.equal(r.report.routes[0].reason, 'a tool call outside the canary');
-  assert.deepEqual(w.up.hits, ['openrouter']);
+  assert.equal(r.code, 0, r.stderr);
+  const second = JSON.parse(w.up.bodies[1]).messages.at(-1).content[0];
+  assert.deepEqual(second, { type: 'tool_result', tool_use_id: 't0', content: 'File does not exist.', is_error: true });
+  assert.doesNotMatch(w.up.bodies.join(''), /CONTENT-OF-A-CREATED/);
 }));
 
 test('a described tool call, another tool, another file or a turn-limit result is not proof', () => {

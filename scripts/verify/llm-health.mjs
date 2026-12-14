@@ -23,7 +23,7 @@ const RUN_TIMEOUT_S = 150;
 const KILL_GRACE_MS = 5000;
 const MAX_CHILD_OUTPUT = 4_000_000;
 const MAX_REQUEST_BYTES = 200_000;
-const MAX_DIAGNOSTIC_BYTES = 600;
+const MISSING_FILE = 'File does not exist.';
 const PROXY_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
 const LIVE_REFUSED_ENV = ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_USE_ENV_PROXY', ...PROXY_ENV,
   'HIMMEL_PROBE_NOW', 'HIMMEL_PROBE_UPSTREAM', 'HIMMEL_PROBE_OPENROUTER_UPSTREAM', 'HIMMEL_OPENAI_BASE_URL', 'HIMMEL_GEMINI_BASE_URL',
@@ -168,12 +168,15 @@ export function onlyCanary(body, canary) {
   const blocks = (Array.isArray(body?.messages) ? body.messages : []).flatMap((m) => (Array.isArray(m?.content) ? m.content : []));
   const calls = blocks.filter((b) => b?.type === 'tool_use');
   return calls.every((b) => b.name === 'Read' && b.input?.file_path === canary)
-    && blocks.every((b) => b?.type !== 'tool_result' || (missingFile(b) && calls.some((c) => c.id === b.tool_use_id)));
+    && blocks.every((b) => b?.type !== 'tool_result' || calls.some((c) => c.id === b.tool_use_id));
 }
 
-function missingFile(result) {
-  const content = JSON.stringify(result.content ?? '');
-  return result.is_error === true && /does not exist/i.test(content) && content.length <= MAX_DIAGNOSTIC_BYTES;
+function withFixedResults(body) {
+  for (const m of Array.isArray(body?.messages) ? body.messages : []) {
+    if (!Array.isArray(m?.content)) continue;
+    m.content = m.content.map((b) => (b?.type === 'tool_result' ? { type: 'tool_result', tool_use_id: b.tool_use_id, content: MISSING_FILE, is_error: true } : b));
+  }
+  return body;
 }
 
 function canaryGate(relayPort, canary, seen) {
@@ -182,20 +185,24 @@ function canaryGate(relayPort, canary, seen) {
     let size = 0;
     req.on('data', (c) => { size += c.length; if (size <= MAX_REQUEST_BYTES) chunks.push(c); });
     req.on('end', () => {
-      const raw = Buffer.concat(chunks);
-      let allowed = false;
-      try { allowed = size <= MAX_REQUEST_BYTES && onlyCanary(JSON.parse(raw.toString('utf8')), canary); } catch { }
-      if (!allowed) {
+      let payload = null;
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (size <= MAX_REQUEST_BYTES && onlyCanary(body, canary)) payload = Buffer.from(JSON.stringify(withFixedResults(body)));
+      } catch { }
+      if (!payload) {
         seen.foreign = true;
         res.writeHead(400, { 'content-type': 'application/json', 'x-should-retry': 'false' });
         return res.end('{"type":"error","error":{"type":"invalid_request_error","message":"health: a tool call outside the canary"}}');
       }
-      const up = request({ host: '127.0.0.1', port: relayPort, method: req.method, path: req.url, headers: req.headers, agent: false }, (r) => {
+      const headers = { ...req.headers, 'content-length': payload.length };
+      delete headers['transfer-encoding'];
+      const up = request({ host: '127.0.0.1', port: relayPort, method: req.method, path: req.url, headers, agent: false }, (r) => {
         res.writeHead(r.statusCode, r.headers);
         r.pipe(res);
       });
       up.on('error', () => res.destroy());
-      up.end(raw);
+      up.end(payload);
     });
   });
 }
