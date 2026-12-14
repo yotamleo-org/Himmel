@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderMetrics, createExporterCache, runGitDivergence, readShippedGraphCommitTime, renderSessionsJson, defaultPidLiveness, hookChainMetrics, defaultHookChainSkipLogPaths, hookChainSkipLogUnreadableMetrics, registryLedgerPath } from "./flow-exporter";
@@ -1945,3 +1945,72 @@ for (const [label, text] of [["invalid JSON", "{not json"], ["a null row", '{"le
   expect(await renderMetrics(opts)).toContain('flow="reg-flow"');
   expect(typeof (await renderSessionsJson(opts))).toBe("string");
 });
+
+function archivedEvalWorld() {
+  const root = realpathSync(tmp);
+  mkdirSync(join(root, "home"));
+  const ledger = join(root, "eval-runs.jsonl");
+  const registry = join(root, "registry.json");
+  const shipped = JSON.parse(readFileSync(join(import.meta.dir, "ledgers.json"), "utf8")) as { ledgers: Array<Record<string, unknown>> };
+  writeFileSync(registry, JSON.stringify({ ledgers: shipped.ledgers.filter((r) => r.id === "eval-runs").map((r) => ({ ...r, rotation_active: true })) }));
+  writeLines(ledger, [
+    evalRow({ run_id: "a1", eval: "guard-corpus", confighash: "c", ts: "2026-07-01T00:00:00Z", metrics: { regressions: 2 } }),
+    evalRow({ run_id: "a2", eval: "guard-corpus", confighash: "c", ts: "2026-07-12T00:00:00Z", metrics: { regressions: 1 } }),
+  ]);
+  const scrape = async () => normalizeMetrics(await renderMetrics({
+    nowMs: NOW,
+    configPath: join(root, "missing-observability.json"),
+    flowLedgerPath: join(root, "none"),
+    quotaLedgerPath: join(root, "none"),
+    lanesPath: join(root, "no-lanes.json"),
+    platform: "linux",
+    evalRunsLedgerPath: ledger,
+  }));
+  const compact = () => {
+    const script = `
+      const { compactLedger } = await import(${JSON.stringify(join(import.meta.dir, "ledger-archive.mjs"))});
+      const registry = JSON.parse((await import('node:fs')).readFileSync(${JSON.stringify(registry)}, 'utf8'));
+      compactLedger({ registry, id: 'eval-runs', writer: registry.ledgers[0].writer, policyOverride: (r) => r.ts >= '2026-07-10' });`;
+    const out = spawnSync("node", ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+      env: { ...process.env, HOME: join(root, "home"), HIMMEL_TMP_ROOT: root, HIMMEL_EVAL_RUNS_LEDGER: ledger },
+    });
+    expect(out.stderr).toBe("");
+    expect(out.status).toBe(0);
+    expect(readFileSync(ledger, "utf8")).not.toContain('"run_id":"a1"');
+  };
+  const listing = () => readdirSync(root).sort().map((n) => {
+    const s = statSync(join(root, n));
+    return `${n} ${s.size} ${s.mtimeMs}`;
+  });
+  const archive = () => join(root, readdirSync(root).find((n) => n.endsWith(".jsonl.zst")) as string);
+  return { root, ledger, scrape, compact, listing, archive };
+}
+
+test("archived eval-runs: exporter output is identical after a compaction and the scrape writes nothing", async () => {
+  const w = archivedEvalWorld();
+  const before = await w.scrape();
+  expect(before).toContain('himmel_eval_metric_baseline_delta{eval="guard-corpus",metric="regressions"} -1');
+  w.compact();
+  const files = w.listing();
+  expect(await w.scrape()).toBe(before);
+  expect(w.listing()).toEqual(files);
+});
+
+for (const [name, damage] of [
+  ["corrupt archive", (w: ReturnType<typeof archivedEvalWorld>) => appendFileSync(w.archive(), "x")],
+  ["missing archive", (w: ReturnType<typeof archivedEvalWorld>) => rmSync(w.archive())],
+  ["missing manifest", (w: ReturnType<typeof archivedEvalWorld>) => rmSync(w.ledger + ".manifest.json")],
+  ["missing hot file", (w: ReturnType<typeof archivedEvalWorld>) => rmSync(w.ledger)],
+] as const) {
+  test(`archived eval-runs: a ${name} reports an error state, not metrics`, async () => {
+    const w = archivedEvalWorld();
+    w.compact();
+    damage(w);
+    const body = await w.scrape();
+    expect(body).toContain("himmel_eval_ledger_read_error 1");
+    expect(body).toContain("# himmel_eval_* omitted:");
+    expect(body).not.toContain("himmel_eval_metric_value{");
+    expect(body).not.toContain("himmel_eval_last_run_ok{");
+  });
+}

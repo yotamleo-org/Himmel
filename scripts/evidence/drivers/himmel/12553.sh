@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended payload bytes, refuses an in-place rewrite and backfills a pre-004 store, and the scheduled ingest on the default registry ingests all three eligible ledgers while publication stays refused.
-# not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, and running the legacy T3 ingester against a shared-only source.
+# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended payload bytes, refuses an in-place rewrite and backfills a pre-004 store, and the scheduled ingest on the default registry ingests all three eligible ledgers while publication stays refused, and the legacy Tool health read spans archive generations and reports a corrupt one as incomplete.
+# not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, the flow exporter and cost.ts readers, and running the legacy T3 ingester against a shared-only source.
 # not-shown: for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
 set -uo pipefail
 umask 077
@@ -312,4 +312,46 @@ if node --no-warnings scripts/observability/compact-ledgers.mjs --id eval-runs -
 fi
 cat "$w/err"
 grep -q 'rotation_active required' "$w/err" || fail "publication refused for another reason"
-echo "EVIDENCE-CLAIM holds"
+
+w="$proof_root/parity"
+mkdir "$w" "$w/home" || fail "no parity scratch directory"
+cat > "$w/parity.mjs" <<'JS'
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = file => import(pathToFileURL(resolve(file)).href);
+const root = process.argv[2];
+const { readToolHealth } = await load('scripts/eval/worker-digest/tool-health.mjs');
+const { compactLedger } = await load('scripts/observability/ledger-archive.mjs');
+const path = join(root, 'eval-runs.jsonl');
+const env = { PATH: process.env.PATH, HOME: join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_EVAL_RUNS_LEDGER: path,
+  HIMMEL_WORKER_SESSION_FAILURES_LEDGER: join(root, 'none.jsonl'), CLAUDE_CONFIG_DIR: join(root, 'cfg') };
+Object.assign(process.env, env);
+const leg = (n, day, calls) => JSON.stringify({ kind: 'eval-run', eval: 'leg-trajectory', run_id: `leg-${n}`, status: 'ok', ts: `${day}T12:00:00Z`,
+  lane: 'native', model: 'm', config: {}, meta: { leg: true, started_ts: Date.parse(`${day}T12:00:00Z`),
+    tool_health: [{ agent: { id: 'main' }, tool: 'Bash', calls, failures: 1, errors: 1, denials: 0, day }] } });
+writeFileSync(path, [leg(1, '2026-10-03', 10), leg(2, '2026-10-06', 20)].join('\n') + '\n', { mode: 0o600 });
+const read = () => readToolHealth(env, new URLSearchParams(), Date.parse('2026-10-07T23:59:00Z'), { rtk: () => ({ state: 'absent' }) });
+const calls = data => data.tools?.find(t => t.tool === 'Bash')?.calls ?? 0;
+const bad = [];
+
+const before = read();
+console.log(`legacy tool-health before archiving: ${before.state}, Bash calls ${calls(before)}`);
+const shipped = JSON.parse(readFileSync('scripts/observability/ledgers.json', 'utf8'));
+const registry = { ledgers: shipped.ledgers.filter(r => r.id === 'eval-runs').map(r => ({ ...r, rotation: 'baseline-preserving-zst', rotation_active: true })) };
+compactLedger({ registry, id: 'eval-runs', writer: registry.ledgers[0].writer, policyOverride: r => r.ts >= '2026-10-05' });
+const after = read();
+console.log(`after archiving: ${after.state}, Bash calls ${calls(after)}`);
+if (calls(before) !== 30 || calls(after) !== 30) bad.push('archived-rows-lost');
+
+appendFileSync(join(root, readdirSync(root).find(n => n.endsWith('.jsonl.zst'))), 'x');
+const broken = read();
+console.log(`corrupt archive: ${broken.state}, Bash calls ${calls(broken)}`);
+if (broken.state !== 'incomplete') bad.push('corrupt-archive-read-as-success');
+
+console.log(bad.length ? `EVIDENCE-CLAIM fails: ${bad.join(' ')}` : 'EVIDENCE-CLAIM holds');
+process.exit(bad.length ? 1 : 0);
+JS
+echo "== legacy eval reader over archives"
+node --no-warnings "$w/parity.mjs" "$w" || exit $?
