@@ -2242,7 +2242,10 @@ for tok in $REPLY; do
     fi
     case "$tok" in /*|'~'*) continue ;; esac
     case "$tok" in
-        *'$'[A-Za-z_'{']*) [ "$mentions$gate_dir" = 00 ] || { hit=1; unresolved=$tok; } ;;
+        *'$'[A-Za-z_'{']*)
+            if [[ $mentions = 1 || ( $gate_dir = 1 && ( $bare_runs = 1 || $tok = */* ) ) ]]; then
+                hit=1; unresolved=$tok
+            fi ;;
     esac
     case "$tok" in *'{'*|*'}'*) ! names_target "$tok" || { hit=1; unresolved=$tok; } ;; esac
     raw=$tok
