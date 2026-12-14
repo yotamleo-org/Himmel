@@ -61,3 +61,4 @@ go_import_branch_nogos "$tmp/v" 7 feat/a scope || rc=$?
 chmod 700 "$tmp/v/b"
 [ "$(id -u)" = 0 ] || [ "$rc" = 2 ]
 echo 'branch veto imported once and verified'
+node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"
