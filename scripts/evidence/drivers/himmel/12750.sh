@@ -5,11 +5,11 @@ set -u
 
 s=scripts/codex/install-codex-floor.sh
 if [ ! -f "$s" ]; then
-    echo "no Codex floor installer in this tree: nothing puts a sandbox, approval or hooks requirement where Codex enforces it"
+    echo "EVIDENCE-CLAIM fails: no Codex floor installer in this tree"
     exit 1
 fi
 
-w="$(mktemp -d "${TMPDIR:?}/ev-12750.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-12750.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 bad=""
 
@@ -43,8 +43,9 @@ grep -qxF 'allowed_sandbox_modes = ["read-only"]' "$w/etc/requirements.toml" || 
 run 1 --verify --dest "$w/etc"
 
 echo
-if [ -n "$bad" ]; then
-    echo "FAILED:$bad"
-    exit 1
+if [ -z "$bad" ]; then
+    echo "EVIDENCE-CLAIM holds"
+    exit 0
 fi
-echo "PASS"
+echo "EVIDENCE-CLAIM fails:$bad" | sed "s#$w#<scratch>#g"
+exit 1
