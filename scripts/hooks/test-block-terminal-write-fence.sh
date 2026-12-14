@@ -11,6 +11,7 @@ set -uo pipefail
 unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
+export HIMMEL_REPO="$HOOKS/../.."
 GUARD="$HOOKS/block-terminal-write-fence.sh"
 [ -f "$GUARD" ] || { echo "guard not found: $GUARD" >&2; exit 1; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not on PATH"; exit 0; }
@@ -196,6 +197,7 @@ LGH="$LG/home"; LGP="$LG/primary"; LGW="$LG/wt"; LGC="$LGH/.himmel/config.json"
 mkdir -p "$LGH/.himmel"; chmod 700 "$LGH/.himmel"
 git init -q -b main "$LGP"
 git -C "$LGP" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$LGP" update-ref refs/remotes/origin/main HEAD
 git -C "$LGP" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$LGP" worktree add -q -b feat/x "$LGW"
 printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGW" rev-parse HEAD)" > "$LGP/.git/cr-critic-scores.jsonl"

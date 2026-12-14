@@ -140,7 +140,7 @@ stripped=$(strip_quoted_spans "$cmd")
 # shellcheck disable=SC2016  # literal $ inside the character class
 if _rtk_out=$(printf '%s\n' "$stripped" | sed -E 's/(^|[;&|`$({!])([[:space:]]*)((if|then|else|elif|while|until|do|time|sudo|nohup|command|exec)[[:space:]]+)?rtk[[:space:]]+(proxy[[:space:]]+)?/\1\2\3/g'); then stripped=$_rtk_out; fi
 # shellcheck disable=SC2016  # literal $ inside the character class — intentional
-if ! echo "$stripped" | grep -qE '(^|[;&|`$({!])[[:space:]]*((if|then|else|elif|while|until|do|time|sudo|nohup|command|exec)[[:space:]]+)?((env|timeout|xargs)[[:space:]]+[^|;&]*)?gh([[:space:]]+-[^[:space:];&|()<>`]+([[:space:]]+[^[:space:];&|()<>`-][^[:space:];&|()<>`]*)?)*[[:space:]]+pr[[:space:]]+(create|new)([^[:alnum:]_-]|$)'; then
+if ! grep -qE '(^|[;&|`$({!])[[:space:]]*((if|then|else|elif|while|until|do|time|sudo|nohup|command|exec)[[:space:]]+)?((env|timeout|xargs)[[:space:]]+[^|;&]*)?gh([[:space:]]+-[^[:space:];&|()<>`]+([[:space:]]+[^[:space:];&|()<>`-][^[:space:];&|()<>`]*)?)*[[:space:]]+pr[[:space:]]+(create|new)([^[:alnum:]_-]|$)' <<< "$stripped"; then
     exit 0
 fi
 

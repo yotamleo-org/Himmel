@@ -5,12 +5,6 @@
 # any verdict (exit 2 only on usage error). WIRED into critic-panel.sh (a
 # trivial verdict strips the paid tier); the CLI form remains standalone.
 #
-# Decision order: override=full -> fail-closed (empty/pathless) -> safety
-# carve-out -> override=trivial -> docs-only -> one-liner -> substantive.
-# 'trivial' never beats fail-closed or safety paths (codex-adv).
-# Pure function (deterministic from diff text + CR_TRIVIALITY_OVERRIDE) plus a
-# CLI form guarded by BASH_SOURCE[0] = $0. Mirrors scripts/cr/lane-classify.sh.
-# bash 3.2-safe (no mapfile, no associative arrays); ASCII only.
 set -euo pipefail
 
 path_is_safety() {
@@ -35,10 +29,28 @@ path_is_doc() {
   return 1
 }
 
+triviality_patterns() {
+  local root base list=scripts/ci/ci-trust-paths.txt entry
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || return 1
+  # shellcheck disable=SC1091
+  [ -r "$root/lib/review-default-base.sh" ] && . "$root/lib/review-default-base.sh" || return 1
+  # shellcheck disable=SC1091
+  [ -r "$root/lib/git-clean.sh" ] && . "$root/lib/git-clean.sh" || return 1
+  git_env_scrub
+  base=$(cr_default_base_ref) || return 1
+  entry=$(git ls-tree --full-tree "$base" -- "$list") || return 1
+  if [ -n "$entry" ]; then
+    git show "$base:$list" | grep -Ev '^[[:space:]]*(#|$)'
+  else
+    grep -Ev '^[[:space:]]*(#|$)' "$root/ci/ci-trust-paths-core.txt"
+  fi
+}
+
 classify_triviality() {
   local diff_text="$1"
   local override="${CR_TRIVIALITY_OVERRIDE:-}"
-  local line rest apath bpath path
+  local line rest apath bpath path paths="" patterns rc
+  local tests=1 deleted=0 net=0 hunk=0
   local nfiles=0 nlines=0 any_safety=0 all_docs=1
 
   if [ -n "$override" ]; then
@@ -59,24 +71,37 @@ classify_triviality() {
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
     case "$line" in
-      "diff --git "*)
+      "diff --git"*)
         nfiles=$((nfiles + 1))
+        hunk=0
         rest="${line#diff --git a/}"
-        apath="${rest% b/*}"
-        bpath="${rest##* b/}"
-        if [ "$bpath" = "dev/null" ]; then
-          path="$apath"
-        else
-          path="$bpath"
+        apath="${rest%% b/*}"
+        bpath="${rest#* b/}"
+        if [[ "$line" == *'"'* || "$rest" = "$line" || "$rest" = "$apath" ||
+              -z "$apath" || -z "$bpath" || "$bpath" == *" b/"* ]]; then
+          printf 'nontrivial\tunparseable-header\n'; return 0
         fi
-        if path_is_safety "$path"; then any_safety=1; fi
-        if ! path_is_doc "$path"; then all_docs=0; fi
+        for path in "$apath" "$bpath"; do
+          paths+="$path"$'\n'
+          if path_is_safety "$path"; then any_safety=1; fi
+          if ! path_is_doc "$path"; then all_docs=0; fi
+          case "${path##*/}" in
+            test-*.sh|*.test.mjs|*.test.cjs|*.test.js|*.test.ts) ;;
+            *) tests=0 ;;
+          esac
+        done
         ;;
+      "deleted file mode "*) deleted=1 ;;
+      "@@"*) hunk=1 ;;
       [-+]*)
-        case "$line" in
-          "--- a/"*|"+++ b/"*|"--- /dev/null"|"+++ /dev/null") ;;
-          *) nlines=$((nlines + 1)) ;;
-        esac
+        if [ "$hunk" = 0 ]; then
+          case "$line" in
+            "+++ /dev/null") deleted=1; continue ;;
+            "--- a/"*|"+++ b/"*|"--- /dev/null") continue ;;
+          esac
+        fi
+        nlines=$((nlines + 1))
+        case "$line" in +*) net=$((net+1)) ;; *) net=$((net-1)) ;; esac
         ;;
     esac
   done < <(printf '%s\n' "$diff_text")
@@ -88,14 +113,26 @@ classify_triviality() {
   if [ "$any_safety" -eq 1 ]; then
     printf 'nontrivial\tsafety-path\n'; return 0
   fi
+  rc=0
+  if patterns=$(triviality_patterns); then
+    printf '%s' "$paths" | grep -E -f <(printf '%s\n' "$patterns") >/dev/null || rc=$?
+    if [ "$rc" = 0 ]; then printf 'nontrivial\ttrust-path\n'; return 0; fi
+  fi
+  if [ "$rc" != 1 ]; then printf 'nontrivial\ttrust-list-unreadable\n'; return 0; fi
   if [ "$override" = "trivial" ]; then
     printf 'trivial\toverride\n'; return 0
   fi
   if [ "$all_docs" -eq 1 ]; then
     printf 'trivial\tdocs-only\n'; return 0
   fi
+  if [ "$tests" = 1 ] && { [ "$deleted" = 1 ] || [ "$net" -lt 0 ]; }; then
+    printf 'nontrivial\ttest-shrink\n'; return 0
+  fi
   if [ "$nfiles" -le 1 ] && [ "$nlines" -le 2 ]; then
     printf 'trivial\tone-liner\n'; return 0
+  fi
+  if [ "$tests" = 1 ] && [ "$nlines" -le 40 ]; then
+    printf 'trivial\ttest-only\n'; return 0
   fi
   printf 'nontrivial\tsubstantive\n'
 }

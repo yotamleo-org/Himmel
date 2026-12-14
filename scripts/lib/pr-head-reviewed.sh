@@ -3,12 +3,59 @@
 # shellcheck disable=SC1091
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-head-reviewed.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-pr_head_reviewed() {
-    local cwd="$1" common_dir="$2" head_sha="$3" harness_common origin_url
-    if [ -f "$common_dir/cr-critic-scores.jsonl" ] && HOME=/dev/null jq -ne --arg h "$head_sha" \
-        'any(inputs; .kind == "avail" and .status == "ok" and .head == $h)' "$common_dir/cr-critic-scores.jsonl" >/dev/null; then
-        return 0
+pr_prepublish_active() (
+    cd "$1" || exit 2
+    case "${HIMMEL_REPO:-}" in
+        /*) if [ -f "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" ]; then
+                exec bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" active
+            fi ;;
+    esac
+    pr_default_has_prepublish . || exit $?
+    echo "Update HIMMEL_REPO before publishing" >&2
+    exit 2
+)
+
+pr_default_has_prepublish() (
+    local ref entry
+    cd "$1" || exit 2
+    ref=$(git symbolic-ref -q --no-recurse refs/remotes/origin/HEAD) || ref=refs/remotes/origin/main
+    if ! git show-ref --verify --quiet "$ref"; then
+        [ ! -e "$(git rev-parse --git-path "$ref")" ] || exit 2
+        exit 3
     fi
+    entry=$(git ls-tree --full-tree "$ref" -- scripts/cr/pr-check-prepublish.sh) || exit 2
+    [ -n "$entry" ] || exit 3
+)
+
+pr_head_certified() (
+    case "${HIMMEL_REPO:-}" in /*) ;; *) exit 2 ;; esac
+    cd "$1" || exit 2
+    exec bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" verify --branch "$2" --tip "$3" "${@:4}"
+)
+
+pr_head_reviewed() {
+    local rc=0 branch
+    if pr_prepublish_active "$1" >/dev/null; then
+        if branch=$(git -C "$1" symbolic-ref --quiet --short HEAD) &&
+            pr_head_certified "$1" "$branch" "$3" --record-only && pr_has_review "$2" "$3"; then
+            return 0
+        fi
+    else
+        rc=$?
+        if [ "$rc" = 3 ] && pr_has_review "$2" "$3"; then return 0; fi
+    fi
+    pr_registered_adapter "$1"
+}
+
+pr_has_review() {
+    local common_dir=$1 head_sha=$2
+
+    [ -f "$common_dir/cr-critic-scores.jsonl" ] && HOME=/dev/null jq -ne --arg h "$head_sha" \
+        'any(inputs; .kind == "avail" and .status == "ok" and .head == $h)' "$common_dir/cr-critic-scores.jsonl" >/dev/null
+}
+
+pr_registered_adapter() {
+    local cwd=$1 harness_common origin_url
     harness_common=$(git -C "${BASH_SOURCE[0]%/*}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     [ -r "$harness_common/../scripts/guardrails/himmel-adapters.json" ] || return 1
     origin_url=$(git -C "$cwd" remote get-url origin 2>/dev/null) || return 1
