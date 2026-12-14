@@ -92,14 +92,18 @@ test('wiring-pretooluse runs both of its commands', (t) => {
   assert.doesNotMatch(JSON.stringify(f.read()), /block-read-secrets|end-session-wiki/);
 });
 
-test('wiring-statusline deletes the HUD gate only with a himmel statusLine', (t) => {
+test('wiring-statusline keeps only a non-himmel HUD gate value beside a custom statusLine', (t) => {
   const gate = { CLAUDE_HUD_ALLOW_EXTRA_CMD: '1' };
   const f = fixture(t, { env: gate, statusLine: { type: 'command', command: 'node /c/marketplace/plugins/claude-hud/dist/index.js' } });
   assert.equal(run(f.command('wiring-statusline')).ok, true);
   assert.deepEqual(f.read(), {});
-  fs.writeFileSync(f.file, JSON.stringify({ env: gate, statusLine: { type: 'command', command: 'mine' } }));
+  const mine = { type: 'command', command: 'mine' };
+  fs.writeFileSync(f.file, JSON.stringify({ env: gate, statusLine: mine }));
   assert.equal(run(f.command('wiring-statusline')).ok, true);
-  assert.deepEqual(f.read().env, gate);
+  assert.deepEqual(f.read(), { statusLine: mine });
+  fs.writeFileSync(f.file, JSON.stringify({ env: { CLAUDE_HUD_ALLOW_EXTRA_CMD: '0' }, statusLine: mine }));
+  assert.equal(run(f.command('wiring-statusline')).ok, true);
+  assert.deepEqual(f.read().env, { CLAUDE_HUD_ALLOW_EXTRA_CMD: '0' });
 });
 
 test('a failing first command stops the chain', (t) => {
