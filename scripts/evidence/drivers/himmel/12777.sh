@@ -32,7 +32,7 @@ hud() {
     local got
     got="$(jq -c . "$w/hud.json")"
     echo "   $1: $got"
-    jq -e '(.env // {}) | has("CLAUDE_HUD_ALLOW_EXTRA_CMD") | not' "$w/hud.json" >/dev/null || bad="$bad hud-gate-kept-$1"
+    jq -e '[.. | objects | has("CLAUDE_HUD_ALLOW_EXTRA_CMD")] | any | not' "$w/hud.json" >/dev/null || bad="$bad hud-gate-kept-$1"
 }
 echo "2. unwire-statusline.sh --with-hud-gate without a himmel statusLine"
 hud custom '{"statusLine":{"command":"mine.sh"},"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"}}'
