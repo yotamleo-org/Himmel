@@ -696,8 +696,9 @@ async function main() {
   const tools = readonlyTools(o, input => preReservationPathScan({ ...guard, ...input }));
   const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
   const jobId = `gemini-${Date.now()}-${process.pid}`;
-  admitPrivate({ ...egress, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
-    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file)))], refuse });
+  const admit = (size) => admitPrivate({ ...egress, account: letter, bytes: size, items: 1, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file))), ...(tools ? [resolve(o.toolRoot)] : [])], refuse });
+  if (!tools) admit(bytes);
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
@@ -729,6 +730,7 @@ async function main() {
     body.tools = [{ functionDeclarations: tools.declarations }];
     body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano, price, toolCap);
     if (body.generationConfig.maxOutputTokens < MIN_OUT) refuse('budget too small for this prompt and model');
+    admit(Buffer.byteLength(JSON.stringify(body)));
   }
 
   reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
@@ -815,6 +817,7 @@ async function main() {
             body.contents.push(content, { role: 'user', parts });
             body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano - nanoCost, price, toolCap);
             if (body.generationConfig.maxOutputTokens < MIN_OUT) throw new ToolRefusal('budget exhausted');
+            admit(Buffer.byteLength(JSON.stringify(body)));
           } catch {
             settleSpent();
             process.stderr.write('gemini-api: tool round refused or budget exhausted\n');

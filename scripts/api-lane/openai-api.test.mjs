@@ -3,7 +3,8 @@
 // a key in any output, an ambient OPENAI_API_KEY used, a rejected key or empty credit left unmarked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { gitClean } from '../lanes/git-clean.mjs';
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -544,7 +545,7 @@ test('probe: over budget, no reserved run or a real-looking key over the seam se
 }));
 
 function toolArgs(f, text = 'pinned') {
-  const git = (...a) => execFileSync('git', a, { cwd: f.dir, encoding: 'utf8' }).trim();
+  const git = (...a) => gitClean(['-c', 'commit.gpgsign=false', ...a], { cwd: f.dir, encoding: 'utf8' }).trim();
   git('init', '-q');
   writeFileSync(join(f.dir, 'code'), text);
   git('add', 'code');

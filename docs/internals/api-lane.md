@@ -494,7 +494,8 @@ packet above 30,720 bytes before contacting the provider. A tool failure ends th
 All three use Git objects at the requested commit. They exclude symlinks, untracked files,
 `.env*`, `key-*.env` and `*.pem`. The launcher checks each result against the egress policy
 before sending it. Each result is limited to 16,384 bytes, with up to eight calls per round
-and four tool rounds per question.
+and four tool rounds per question. Grep checks the full pinned blobs behind the matches.
+It truncates broad searches at 64 matching files or 16 MiB of source content.
 
 Both launchers default to tool-free requests and refuse tools for probes and batches.
 Gemini tools require the `himmel-code` corpus and `inference` purpose. One reservation covers the

@@ -463,6 +463,8 @@ write_t3_verdict jlong GO "$SHA_CODEX" 101 feat/codex-work "$LONG_TID" claudeAge
 check "L2. write-verdict accepts the long encoded T3 judge id" "$?" 0
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$LONG_TID" --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
 check "L3. the verifier passes the long encoded id verbatim to t3 thread show" "$rc" 0
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$LONG_TID" --branch feat/codex-work 2>&1)"; rc=$?
+check "L3b. an allowed judge still verifies when --pr is omitted" "$rc" 0
 out="$(check_trust jlong "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "L4. go_trust_verdict accepts the long encoded T3 judge GO" "$rc" 0
 for bad_tid in "$(printf 'a%.0s' $(seq 1 257))" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%5cb' 'a%00b' 'a%' 'a/b' 'a\b' 'a b' 'a;b' 'a%2e%2e' 'a..b'; do

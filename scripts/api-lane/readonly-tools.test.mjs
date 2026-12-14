@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { gitClean } from '../lanes/git-clean.mjs';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { preReservationPathScan } from './gemini-api.mjs';
 import { readonlyTools } from './readonly-tools.mjs';
 
-function fixture(t) {
+function fixture(t, broad = false) {
   const root = mkdtempSync(join(tmpdir(), 'pinned-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const git = (...args) => gitClean(['-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
   git('init', '-q');
   mkdirSync(join(root, 'src'));
   for (const path of ['src/file.js', '.env.local', 'src/key-A.env', 'x.pem', '-option', 'bad\nname']) {
@@ -19,13 +19,15 @@ function fixture(t) {
   mkdirSync(join(root, '.config/himmel/phi'), { recursive: true });
   writeFileSync(join(root, '.config/himmel/phi/phi-roots'), '/private/patient-records');
   writeFileSync(join(root, 'protected'), '/private/patient-records/file');
-  writeFileSync(join(root, 'marked'), 'corpus: salus\n');
+  writeFileSync(join(root, 'marked'), 'corpus: salus\nother line\n');
   writeFileSync(join(root, 'large'), 'é'.repeat(20000));
   symlinkSync('src/file.js', join(root, 'link'));
+  if (broad) writeFileSync(join(root, 'broad'), 'many\n'.repeat(300000));
   git('add', '-f', '.');
   git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
   const toolRef = git('rev-parse', 'HEAD');
   writeFileSync(join(root, 'src/file.js'), 'dirty');
+  writeFileSync(join(root, 'marked'), 'clean');
   writeFileSync(join(root, 'untracked'), 'needle');
   const env = { PATH: process.env.PATH, HOME: root };
   const guard = { env, stationEnv: env, provider: 'openai-api', corpora: ['himmel-code'], purpose: 'inference' };
@@ -60,10 +62,19 @@ test('scan raw matches before adding line numbers, cap bytes and bound tool roun
   assert.throws(() => call('Read', { path: 'protected' }), /PHI/);
   assert.throws(() => call('Read', { path: 'marked' }), /salus/);
   assert.throws(() => call('Grep', { pattern: 'corpus' }), /salus/);
+  assert.throws(() => call('Grep', { pattern: 'other line' }), /salus/);
   assert.ok(Buffer.byteLength(call('Read', { path: 'large' })) <= 16384);
   const session = create();
   const calls = [{ name: 'Glob', args: { pattern: 'src/*' } }];
   for (let i = 0; i < 4; i++) session.run(calls);
   assert.throws(() => session.run(calls), /limit/);
   assert.throws(() => create().run(Array(20).fill(calls[0])), /limit/);
+});
+
+test('broad searches truncate on complete matches within the Git output buffer', (t) => {
+  const { call } = fixture(t, true);
+  const hits = call('Grep', { pattern: 'many' });
+  assert.match(hits, /^broad:1:many/);
+  assert.match(hits, /\[truncated\]$/);
+  assert.ok(Buffer.byteLength(hits) <= 16384);
 });

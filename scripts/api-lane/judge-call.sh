@@ -171,8 +171,10 @@ $(cat "$QFILE")
 Context to verify, not a verdict: check each row still matches the code; a ceiling never waives a defect the change introduces. Cite a row by its id only; never quote its ceiling or trigger.
 $CEILINGS"
 
-PROMPT_BYTES="$(printf '%s' "$PROMPT" | wc -c)" || usage "cannot measure prompt"
-[ "$PROMPT_BYTES" -le "$PROMPT_MAX" ] || usage "packed prompt exceeds $PROMPT_MAX bytes"
+if [ "$PROVIDER" != anthropic ]; then
+  PROMPT_BYTES="$(printf '%s' "$PROMPT" | wc -c)" || usage "cannot measure prompt"
+  [ "$PROMPT_BYTES" -le "$PROMPT_MAX" ] || usage "packed prompt exceeds $PROMPT_MAX bytes"
+fi
 
 EFFORT_ARGS=()
 [ -z "$EFFORT" ] || EFFORT_ARGS=(--effort "$EFFORT")

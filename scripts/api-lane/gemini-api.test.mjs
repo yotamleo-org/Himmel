@@ -4,7 +4,8 @@
 // on a URL, or taken from the environment, a rejected key left unmarked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { gitClean } from '../lanes/git-clean.mjs';
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -1670,7 +1671,7 @@ test('probe: over budget or with no reserved run sends nothing', () => withFixtu
 }));
 
 function toolArgs(f, text = 'pinned') {
-  const git = (...a) => execFileSync('git', a, { cwd: f.dir, encoding: 'utf8' }).trim();
+  const git = (...a) => gitClean(['-c', 'commit.gpgsign=false', ...a], { cwd: f.dir, encoding: 'utf8' }).trim();
   git('init', '-q');
   writeFileSync(join(f.dir, 'code'), text);
   git('add', 'code');

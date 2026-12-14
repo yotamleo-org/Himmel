@@ -9,6 +9,8 @@ ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
 SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
 
+node --test "$REPO/scripts/api-lane/readonly-tools.test.mjs" || exit 1
+
 # shellcheck source=scripts/lib/himmel-tmp.sh
 . "$HERE/himmel-tmp.sh"
 TMP="$(himmel_tmp_mkdir verify-judge-route-api)" || exit 1

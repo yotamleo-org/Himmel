@@ -40,9 +40,12 @@ export function readonlyTools({ tools, toolRoot, toolRef }, scan) {
   function git(...args) {
     try {
       return gitClean(['--no-replace-objects', '-C', root, ...args], {
-        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 16 * 1024 * 1024,
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: args[0] === 'grep' ? 1024 * 1024 : 16 * 1024 * 1024,
       });
     } catch (e) {
+      if (args[0] === 'grep' && e.code === 'ENOBUFS' && e.stdout) {
+        return e.stdout.slice(0, e.stdout.lastIndexOf('\n') + 1) + '[truncated]';
+      }
       if (args[0] === 'grep' && e.status === 1) return '';
       deny('git object read failed');
     }
@@ -53,7 +56,7 @@ export function readonlyTools({ tools, toolRoot, toolRef }, scan) {
   for (const entry of git('ls-tree', '-rz', toolRef).split('\0')) {
     if (!entry) continue;
     const path = entry.slice(entry.indexOf('\t') + 1);
-    if (path === '.salus' || path.endsWith('/.salus')) marked.add(path.slice(0, -6));
+    if (/(^|\/)\.salus(-profile)?$/.test(path)) marked.add(path.slice(0, path.lastIndexOf('/') + 1));
     if (/^100(644|755) blob /.test(entry) && safePath(path)) paths.add(path);
   }
 
@@ -94,12 +97,20 @@ export function readonlyTools({ tools, toolRoot, toolRef }, scan) {
       }
     } else {
       const hits = git('grep', '-I', '-n', '-z', '-F', '--no-textconv', '-e', value, toolRef, '--');
-      for (const [, file, number, line] of hits.matchAll(/([^\0]+)\0(\d+)\0([^\n]*)\n/g)) {
+      let sourceBytes = 0;
+      for (const [, file, number, line] of hits.matchAll(/([^\0]+)\0(\d+)\0([^\n]*)\n/gy)) {
         const path = file.slice(toolRef.length + 1);
         if (!file.startsWith(toolRef + ':') || !paths.has(path)) continue;
-        raw.push(line);
+        if (!files.has(resolve(root, path))) {
+          if (files.size >= 64) { lines.push('[truncated]'); break; }
+          const blob = git('show', toolRef + ':' + path);
+          sourceBytes += Buffer.byteLength(blob);
+          if (sourceBytes > 16 * 1024 * 1024) { lines.push('[truncated]'); break; }
+          raw.push(blob);
+        }
         if (append(path, path + ':' + number + ':' + line)) break;
       }
+      if (hits.endsWith('[truncated]')) lines.push('[truncated]');
     }
     const result = bounded(lines.join('\n'));
     scan({ texts: [result, ...raw], files: [...files] });

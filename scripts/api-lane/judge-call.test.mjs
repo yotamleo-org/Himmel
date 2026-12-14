@@ -5,7 +5,8 @@
 // a tool grant wider than Read/Glob/Grep, a non-judgment-tier model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { gitClean } from '../lanes/git-clean.mjs';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -553,6 +554,11 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   const keyFile = join(sub, 'key-A.env');
   writeFileSync(keyFile, `GEMINI_API_KEY=${spec.key}\n`);
   chmodSync(keyFile, 0o600);
+  const git = (...args) => gitClean(['-c', 'commit.gpgsign=false', ...args], { cwd: f.dir, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('add', 'question.md');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
+  const pin = git('rev-parse', 'HEAD');
   const requests = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -567,11 +573,6 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
-  const git = (...args) => execFileSync('git', args, { cwd: f.dir, encoding: 'utf8' }).trim();
-  git('init', '-q');
-  git('add', 'question.md');
-  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
-  const pin = git('rev-parse', 'HEAD');
   const env = { ...f.env, ANTHROPIC_API_KEY: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '' };
   Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
   const args = f.args.map((a) => (a === 'claude-opus-5-5' ? spec.model : a));

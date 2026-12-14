@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The API judge reads committed code despite a dirty checkout and refuses a tracked symlink.
 # verify: fix
-# mutate: scripts/api-lane/readonly-tools.mjs:67
+# mutate: scripts/api-lane/readonly-tools.mjs:70
 set -uo pipefail
 # not-shown: Live requests to https://ai.google.dev/ or https://api.openai.com/, billing and signed verdicts.
 
@@ -16,7 +16,7 @@ git -C "$work" init -q || exit 2
 printf 'committed\n' > "$work/code" || exit 2
 ln -s code "$work/link" || exit 2
 git -C "$work" add -f code link || exit 2
-git -C "$work" -c user.name=test -c user.email=test@example.test commit -qm fixture || exit 2
+git -C "$work" -c user.name=test -c user.email=test@example.test -c commit.gpgsign=false commit -qm fixture || exit 2
 pin=$(git -C "$work" rev-parse HEAD) || exit 2
 printf 'dirty\n' > "$work/code" || exit 2
 
