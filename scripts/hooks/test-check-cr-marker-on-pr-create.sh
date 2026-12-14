@@ -135,6 +135,14 @@ case "$out" in
     *) fail "expected 'Automated review pending for feat/X' in stderr" "out: $out" ;;
 esac
 
+printf -v padding '%262144s' ''
+run_hook "gh pr create --head feat/X\\n#$padding"
+if [ "$rc" -eq 2 ] && [[ "$out" == *"Automated review pending for feat/X"* ]]; then
+    pass "a command larger than a pipe buffer still checks the pending marker"
+else
+    fail "large PR command with pending marker returned $rc" "$out"
+fi
+
 echo "TEST: --head=feat/X (equals form), marker present -> BLOCK"
 run_hook "gh pr create --head=feat/X --base main"
 if [ "$rc" -eq 2 ]; then

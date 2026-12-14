@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Promise: prepublish loads the jq wrapper. Its three text-only children run under check, unreachable from hook-invoked active and verify.
 # shellcheck disable=SC2016
 set -uo pipefail
 
@@ -1016,7 +1015,7 @@ e1_row() {
     evs=$(
         while IFS=$'\t' read -r sp _; do
             [ -n "$sp" ] || continue
-            case "$sp" in \#*) continue ;; esac
+            case "$sp" in (\#*) continue ;; esac
             grep -h -o -E '\b(PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|SubagentStart|SubagentStop|PreCompact|Notification|PermissionRequest|PermissionDenied|UserPromptSubmit|UserPromptExpansion)\b' "$ROOT/$sp" 2>/dev/null
         done < "$T/sites.tsv" | sort -u
     )

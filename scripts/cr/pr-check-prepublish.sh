@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run local gates before publishing a branch, or verify its recorded result.
 
 set -uo pipefail
 die() { echo "prepublish: $*" >&2; exit 2; }
@@ -97,10 +96,11 @@ gate() (
 )
 ranges() {
     local src path form deps bad=0
+    local -a dep_arr
     while read -r src path form deps; do
         [ "$src" != exclude ] || continue
-        # shellcheck disable=SC2086
-        if ! gate "$src" "$path" "$form" $deps </dev/null > "$tmp/out" 2>&1; then
+        IFS=' ' read -r -a dep_arr <<< "$deps"
+        if ! gate "$src" "$path" "$form" ${dep_arr[@]+"${dep_arr[@]}"} </dev/null > "$tmp/out" 2>&1; then
             cat "$tmp/out"
             fail range-gates "${path##*/} $form" "fix the reported violation"
             bad=1
