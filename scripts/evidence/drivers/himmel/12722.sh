@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a suite run through quiet-run.sh enters the batch scope on an armed host, the runner test fixture keeps synthetic rows out of the caller's cgroup ledger, and the worker and cronie caps are raised.
 # not-shown: the live systemd units, a real scope or out-of-memory kill, the live ledger and the VM rehearsal
-# tools: none
 set -u
 
 repo="$PWD"
