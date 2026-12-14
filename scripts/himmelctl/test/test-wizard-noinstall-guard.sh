@@ -49,6 +49,7 @@ wire-pretooluse-hooks.sh
 unwire-pretooluse-hooks.sh
 unwire-statusline.sh
 seed-worktree-local.sh
+policy.mjs
 NAMES
 
 extract_script_targets() {
@@ -113,9 +114,10 @@ allow_modules="child_process
 fs
 os
 path
-readline"
+readline
+url"
 [ "$required" = "$allow_modules" ] \
   || fail "caseD: bin.js requires modules beyond the node-builtin allow-set -- got: $required"
-echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process) -- zero npm deps"
+echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process/url) -- zero npm deps"
 
 echo "PASS"

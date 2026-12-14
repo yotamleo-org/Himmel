@@ -87,7 +87,7 @@ function liveReasons({ env, procRoot = '/proc', platform = process.platform, psC
 }
 
 function seamReasons(root, options) {
-  const gate = spawnSync('bash', [path.join(tree, 'scripts/lib/config-seam-gate.sh')], {
+  const gate = spawnSync(path.join(tree, 'scripts/lib/config-seam-gate.sh'), [], {
     env: { ...process.env, HIMMELCTL_OPERATOR_PROC: root }, stdio: 'ignore',
   });
   if (gate.status !== 0) return ['seam refused: config-seam-gate.sh denied HIMMELCTL_OPERATOR_PROC'];

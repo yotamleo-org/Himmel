@@ -6,6 +6,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 GATE="$REPO/scripts/himmelctl/lib/operator-gate.js"
 CLEAN="$HERE/fixtures/operator-proc-clean"
+# shellcheck source=_hermetic-home.sh
+. "$HERE/_hermetic-home.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/operator-gate.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 unset HIMMELCTL_OPERATOR_PROC
