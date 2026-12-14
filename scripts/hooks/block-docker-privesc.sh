@@ -262,8 +262,9 @@ scan_cp() {
 }
 
 scan_docker_words() {
-    local tok cmdtok="" sub="" expectsub=0 skipval=0
+    local tok cmdtok="" sub="" expectsub=0 skipval=0 at=0
     for tok in "$@"; do
+        at=$((at + 1))
         tok=$(strip_quotes "$tok")
         if [ "$expectsub" = "0" ]; then
             case "${tok##*/}" in
@@ -275,7 +276,7 @@ scan_docker_words() {
         case "$tok" in
             -H|--host|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey)
                 skipval=1 ;;
-            -*) ;;
+            -*|container) ;;
             *) sub="$tok"; break ;;
         esac
     done
@@ -286,12 +287,13 @@ scan_docker_words() {
         *) return 1 ;;
     esac
 
-    local pending="" seensub=0
+    local pending="" stop="${IMAGE_STOP:-0}"
+    shift "$at"
     for tok in "$@"; do
         tok=$(strip_quotes "$tok")
-        if [ "$seensub" = "0" ]; then
-            [ "$tok" = "$sub" ] && seensub=1
-            continue
+        if [ "$pending" = skip ]; then
+            pending=""
+            case "$tok" in -*) ;; *) continue ;; esac
         fi
         if [ -n "$pending" ]; then
             case "$pending" in
@@ -312,6 +314,7 @@ scan_docker_words() {
             --mount)            pending=mount ;;
             --mount=*)          check_mount "${tok#--mount=}" && return 0 ;;
             --privileged)       return 0 ;;
+            --privileged=*)     case "${tok#*=}" in 0|f|F|false|FALSE|False) ;; *) return 0 ;; esac ;;
             --pid=host)         return 0 ;;
             --pid)              pending=pid ;;
             --user)             pending=user ;;
@@ -323,6 +326,11 @@ scan_docker_words() {
             --device)           pending=device ;;
             --device=*)         is_block_device "${tok#--device=}" && return 0 ;;
             --volumes-from|--volumes-from=*) return 0 ;;
+            --rm|--detach|--interactive|--tty|--init|--read-only|--publish-all|--no-healthcheck|--oom-kill-disable|--sig-proxy|--quiet|--disable-content-trust|--*=*) ;;
+            --*|-*[!ditPq]*)    pending=skip ;;
+            -*) ;;
+            *'$'*|*'`'*|*'<'*|*'>'*) stop=0 ;;
+            *) [ "$stop" = 1 ] && break ;;
         esac
     done
     return 1
@@ -399,7 +407,7 @@ if [ "$tool" != PowerShell ]; then
                     [ -n "$line" ] || continue
                     toks=()
                     IFS=$'\037' read -r -a toks <<<"$line"
-                    if scan_docker_words "${toks[@]}"; then blocked=1; fi
+                    if IMAGE_STOP=1 scan_docker_words "${toks[@]}"; then blocked=1; fi
                 done <<<"$verdict"
                 [ "$blocked" = 1 ] && deny_priv
             fi
@@ -417,6 +425,8 @@ if [ "$tool" != PowerShell ]; then
     esac
 fi
 
+IMAGE_STOP=1
+case "$cmd" in *[\'\"\\\$\`\<\>]*) IMAGE_STOP=0 ;; esac
 legacy_blocked "$cmd" && deny_priv
 legacy_blocked "$cmd_nq" && deny_priv
 exit 0

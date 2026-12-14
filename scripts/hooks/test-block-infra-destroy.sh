@@ -63,6 +63,12 @@ run_fixture "$FIX/allow.tsv" 0
 HOOK_TOOL=PowerShell run_fixture "$FIX/deny-powershell.tsv" 2
 
 first_deny=$(head -n1 "$FIX/deny.tsv" | cut -f2)
+nl=$'\n'
+assert_rc "substitution in an unquoted heredoc denies" 2 "$(run_hook "cat <<EOF${nl}\$(terraform destroy)${nl}EOF")"
+assert_rc "wrapped substitution in a heredoc denies" 2 "$(run_hook "cat <<EOF${nl}x \$(sudo terraform destroy) y${nl}EOF")"
+assert_rc "backtick in an unquoted heredoc denies" 2 "$(run_hook "cat <<-EOF${nl}\`kubectl delete pod web-1\`${nl}EOF")"
+assert_rc "quoted heredoc is data" 0 "$(run_hook "cat <<'EOF'${nl}\$(terraform destroy)${nl}EOF")"
+assert_rc "verb as heredoc data beside a benign substitution" 0 "$(run_hook "cat <<EOF${nl}\$(date) terraform destroy${nl}EOF")"
 assert_rc "bypass INFRADESTROYOK=1" 0 "$(run_hook "$first_deny" INFRADESTROYOK=1)"
 assert_rc "bypass INFRADESTROYOK=0 still denies" 2 "$(run_hook "$first_deny" INFRADESTROYOK=0)"
 

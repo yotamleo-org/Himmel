@@ -215,4 +215,31 @@ else
         _k=$((_k + 1))
     done
 fi
+# shellcheck disable=SC2016 # the dollar and backtick are literal pattern bytes
+if [ "$tool" != PowerShell ] && [ "${INFRA_HD_CHILD:-0}" != 1 ]; then
+    case "$cmd" in
+        *'<<'*'$('* | *'<<'*'`'*)
+            lib="$_here/../lib/bash-ast.sh"
+            # shellcheck source=../lib/bash-ast.sh
+            if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+                echo "block-infra-destroy: cannot load $lib - failing closed" >&2
+                exit 2
+            fi
+            ast_rc=0
+            pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+            case "$ast_rc" in
+                0)
+                    hd=$(printf '%s' "$pos" | jq -r '.[] | (.argv // []) | map((if .t == "lit" then .v else (.raw // "") end) | @sh) | join(" ")') || exit 2
+                    child=$(jq -cn --arg c "$hd" '{tool_name:"Bash",tool_input:{command:$c}}') || exit 2
+                    printf '%s' "$child" | INFRA_HD_CHILD=1 "${BASH:-bash}" "${BASH_SOURCE[0]}" || exit 2
+                    ;;
+                3) ;;
+                *)
+                    echo "block-infra-destroy: cannot read the substitutions in this heredoc command (shfmt missing, timed out or failed); refusing. Install shfmt, split the command, or set INFRADESTROYOK=1." >&2
+                    exit 2
+                    ;;
+            esac
+            ;;
+    esac
+fi
 exit 0
