@@ -14,11 +14,11 @@ printf '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none
 printf '{"enabledPlugins":{"gone@himmel":true}}\n' > "$HOME/.claude/settings.json"
 git init -q "$HOME"
 git -C "$HOME" -c core.hooksPath=/dev/null add .claude/settings.json
-git -C "$HOME" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@example.invalid commit -q -m seed
+git -C "$HOME" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t commit -q -m seed
 
 bad=""
 echo "1. ensure --prune on a git-tracked settings file, without --write-tracked"
-out="$(cd "$w/target" && HIMMELCTL_REPO_ROOT="$w/repo" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/luna-config.json" node "$ROOT/scripts/himmelctl/bin.js" ensure --profile core --yes --prune 2>&1 </dev/null)"
+out="$(cd "$w/target" && HIMMELCTL_REPO_ROOT="$w/repo" HIMMELCTL_CACHE_DIR="$w/cache" node "$ROOT/scripts/himmelctl/bin.js" ensure --profile core --yes --prune 2>&1 </dev/null)"
 rc=$?
 printf '%s\n' "$out" | sed "s|$w|<scratch>|g"
 after="$(jq -c . "$HOME/.claude/settings.json")"
