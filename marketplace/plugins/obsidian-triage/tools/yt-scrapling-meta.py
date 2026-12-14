@@ -203,7 +203,8 @@ def fetch_transcript(video_id):
                 error = "yt_dlp_timeout"
                 continue
             except OSError:
-                return None, "yt_dlp_missing", None
+                error = "yt_dlp_missing"
+                break
             if proc.returncode != 0:
                 error = "yt_dlp_error"
         subs = _pick_subs(Path(d), video_id)

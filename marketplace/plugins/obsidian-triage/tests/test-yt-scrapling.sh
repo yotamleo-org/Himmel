@@ -159,6 +159,14 @@ PATH="$tmp/bin:$tmp/sys" YTDLP_CALLS="$tmp/ytdlp.calls" YTDLP_SUBS="$FIX/$VID.en
 assert "translated track 429: original track kept" "20 iw None" \
   "$(jq_py "$tmp/429.json" 'str(len(d["transcript"]))+" "+str(d["transcript_lang"])+" "+str(d["transcript_error"])')"
 
+mkdir -p "$tmp/once"
+{ cat "$tmp/bin/yt-dlp"; echo ": > \"\$0\""; } >"$tmp/once/yt-dlp"
+chmod +x "$tmp/once/yt-dlp"
+PATH="$tmp/once:$tmp/sys" YTDLP_CALLS="$tmp/ytdlp.calls" YTDLP_SUBS="$FIX/$VID.en.json3" YTDLP_LANGS="iw-orig" \
+  helper --from-html "$FIX/watch.html" >"$tmp/once.json"
+assert "second launch fails: the saved original track is kept" "20 iw None" \
+  "$(jq_py "$tmp/once.json" 'str(len(d["transcript"]))+" "+str(d["transcript_lang"])+" "+str(d["transcript_error"])')"
+
 cat > "$tmp/stt.py" <<'PY'
 import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location("yt_watch", sys.argv[1])
