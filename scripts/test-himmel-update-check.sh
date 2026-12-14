@@ -31,6 +31,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
+echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
 unset HIMMEL_UPDATE_CHANNEL
 
 export USERPROFILE=''

@@ -246,6 +246,12 @@ function removeTarget(dir) {
   });
 }
 
+function userRecords(id) {
+  const user = (load().targets || {}).user;
+  const entry = user && user.items && user.items[id];
+  return Boolean(entry && entry.enabled === true && !hasDeliberateOverride(entry));
+}
+
 function deleteTarget(key) {
   return withStateLock(() => {
     const state = load();
@@ -276,7 +282,8 @@ function listTargets({ station = false, forDir } = {}) {
 const CLI_USAGE = `usage:
   node state.js add-target <path> [--items <id>,...] [--nwo <owner>/<repo>] [--state-repo-ok]
   node state.js remove-target <path>     (operator-only: refused inside a Claude session)
-  node state.js list-targets [--json] [--station] [--for <dir>]`;
+  node state.js list-targets [--json] [--station] [--for <dir>]
+  node state.js user-records <item id>   (exit 0 recorded, 1 not)`;
 
 function cli(argv) {
   const [verb, ...rest] = argv;
@@ -307,6 +314,7 @@ function cli(argv) {
     'add-target': ['items', 'nwo', 'stateRepoOk'],
     'remove-target': [],
     'list-targets': ['json', 'station', 'forDir'],
+    'user-records': [],
   };
   if (!allowed[verb]) {
     console.error(CLI_USAGE);
@@ -318,6 +326,14 @@ function cli(argv) {
   if (stray.length > 0 || positional.length !== (wantsPath ? 1 : 0)) {
     console.error(CLI_USAGE);
     return 2;
+  }
+  if (verb === 'user-records') {
+    try {
+      return userRecords(positional[0]) ? 0 : 1;
+    } catch (e) {
+      console.error(`state.js: user-records: ${e.message}`);
+      return 2;
+    }
   }
   if (verb === 'list-targets') {
     const rows = listTargets({ station: opts.station, forDir: opts.forDir });
@@ -344,7 +360,7 @@ function cli(argv) {
 module.exports = {
   load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedDesired, additiveReconcile, dropRetiredItems,
-  addTarget, removeTarget, listTargets, deleteTarget,
+  addTarget, removeTarget, listTargets, deleteTarget, userRecords,
 };
 
 if (require.main === module) {
