@@ -46,27 +46,29 @@ _hf_conf_value() {
 
 himmel_flag() {
     local name="${1:-}" reg="${HIMMEL_FLAGS_TSV:-$_HIMMEL_FLAGS_SELF_DIR/flags.tsv}"
-    local key val def="" found=0 line n scope canonical="$_HIMMEL_FLAGS_SELF_DIR/flags.tsv"
+    local key val def="" found=0 line n scope tabs canonical="$_HIMMEL_FLAGS_SELF_DIR/flags.tsv"
     case "$name" in
         ''|[!a-z]*|*[!a-z0-9_]*) echo "himmel_flag: '$name' is not a flag name (lower_snake_case)" >&2; return 2 ;;
     esac
     if [ "$reg" != "$canonical" ]; then
         [ -r "$canonical" ] || return 2
-        while IFS=$'\t' read -r n _ _ _ scope _; do
-            if [ "$n" = "$name" ] && [ "$scope" = operator ]; then reg="$canonical"; break; fi
+        while IFS= read -r line || [ -n "$line" ]; do
+            tabs="${line//[!$'\t']/}"
+            IFS=$'\t' read -r n _ _ _ scope _ <<< "$line"
+            if [ "$n" = "$name" ] && [ "${#tabs}" = 5 ] && [ "$scope" = operator ]; then reg="$canonical"; break; fi
         done < "$canonical"
     fi
     [ -r "$reg" ] || { echo "himmel_flag: cannot read the registry $reg" >&2; return 2; }
     while IFS= read -r line || [ -n "$line" ]; do
         [ "${line%%$'\t'*}" = "$name" ] || continue
         IFS=$'\t' read -r n def _ _ scope _ <<< "$line"
-        if [ "$scope" = operator ]; then
+        tabs="${line//[!$'\t']/}"
+        if [ "${#tabs}" = 5 ] && [ "$scope" = operator ]; then
             val=$(node "$_HIMMEL_FLAGS_SELF_DIR/policy.mjs" feature "$name" "$def") || return 2
             [ "$val" = true ]
             return $?
         fi
         if [ "$scope" != behaviour ]; then
-            local tabs="${line//[!$'\t']/}"
             [ "${#tabs}" != 5 ] || { echo "himmel_flag: invalid flag scope" >&2; return 2; }
         fi
         found=1

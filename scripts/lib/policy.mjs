@@ -2,7 +2,7 @@
 // Operator policy. The project may raise a guard's mode or lower a ceiling.
 // Only the legacy workflow shim accepts booleans from the behaviour directory.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +18,19 @@ function record(value) {
 function readFile(dir, name) {
   const file = join(dir, name);
   try {
-    if (!lstatSync(dir).isDirectory() || !lstatSync(file).isFile()) throw new Error('unsafe policy path');
-    return readFileSync(file, 'utf8');
+    if (!lstatSync(dir).isDirectory()) throw new Error('unsafe policy directory');
+    const before = lstatSync(file, { bigint: true });
+    if (!before.isFile()) throw new Error('unsafe policy file');
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const opened = fstatSync(fd, { bigint: true });
+      if (before.dev !== opened.dev || before.ino !== opened.ino || !lstatSync(dir).isDirectory()) {
+        throw new Error('policy path changed');
+      }
+      return readFileSync(fd, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
   } catch (error) {
     if (error.code === 'ENOENT') return undefined;
     throw error;
@@ -60,19 +71,24 @@ function projectValue(key) {
   return undefined;
 }
 
-export function guardMode(id, legacyValue) {
+function resolveGuard(guard, policy, legacyEnabled) {
+  if (guard.tier !== 'workflow') return 'enforce';
+  const legacy = guard.legacyKey && policy.workflowGuards?.[guard.legacyKey];
+  const optIn = legacy === true || (legacy == null && guard.legacyKey && legacyEnabled);
+  const mode = policy.guards?.[guard.id] ?? (optIn ? 'enforce' : guard.defaultMode);
+  if (!modes.includes(mode) || !guard.allowedModes.includes(mode)) return 'enforce';
+  const project = projectValue('policy.guards.' + guard.id);
+  return modes.indexOf(project) > modes.indexOf(mode) && guard.allowedModes.includes(project) ? project : mode;
+}
+
+export function guardMode(id, legacyEnabled = false) {
   try {
     const { guards } = registry();
-    const guard = guards.find(g => g.id === id) ?? guards.find(g => g.legacyKey === id);
-    if (guard?.tier !== 'workflow') return 'enforce';
+    const matches = guards.filter(g => g.id === id || (g.legacyKey && g.legacyKey === id));
+    if (!matches.length) return 'enforce';
     const policy = config().policy ?? {};
-    const legacy = policy.workflowGuards?.[guard.legacyKey] ?? legacyValue;
-    const fallback = typeof legacy === 'boolean' && guard.legacyKey
-      ? (legacy ? 'enforce' : 'off') : guard.defaultMode;
-    const mode = policy.guards?.[guard.id] ?? fallback;
-    if (!modes.includes(mode) || !guard.allowedModes.includes(mode)) return 'enforce';
-    const project = projectValue('policy.guards.' + guard.id);
-    return modes.indexOf(project) > modes.indexOf(mode) && guard.allowedModes.includes(project) ? project : mode;
+    const levels = matches.map(g => modes.indexOf(resolveGuard(g, policy, legacyEnabled)));
+    return modes[Math.max(...levels)];
   } catch {
     return 'enforce';
   }
@@ -93,25 +109,31 @@ export function policyLimit(name) {
   return ceiling;
 }
 
-export function policyFeature(name, fallback = false) {
+export function policyFeature(name, fallback) {
   try {
     const features = config().features;
-    if (!record(features) || !Object.hasOwn(features, name)) return fallback;
-    return features[name] === true;
+    if (features != null && !record(features)) return false;
+    if (features && Object.hasOwn(features, name)) return features[name] === true;
+    if (fallback !== undefined) return fallback;
+    const rows = readFile(lib, 'flags.tsv')?.split('\n') ?? [];
+    return rows.some(row => {
+      const cols = row.split('\t');
+      return cols.length === 6 && cols[0] === name && cols[4] === 'operator' && cols[1] === 'on';
+    });
   } catch {
     return false;
   }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === self) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === self) {
   const [, , action, key, value] = process.argv;
   try {
     if (!key) throw new Error('expected a policy key');
     switch (action) {
       case 'guard': console.log(guardMode(key)); break;
-      case 'legacy': console.log(guardMode(key, value === '1' ? true : value === '0' ? false : undefined)); break;
+      case 'legacy': console.log(guardMode(key, value === '1')); break;
       case 'limit': console.log(policyLimit(key)); break;
-      case 'feature': console.log(policyFeature(key, value === 'on')); break;
+      case 'feature': console.log(policyFeature(key, value === undefined ? undefined : value === 'on')); break;
       default: throw new Error('expected guard, limit or feature');
     }
   } catch (error) {

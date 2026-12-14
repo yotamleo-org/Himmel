@@ -26,7 +26,6 @@ _wg_config_lookup() {
     ' "$cfg" 2>/dev/null)" || return 1
     case "$raw" in
         true)  printf '1'; return 0 ;;
-        false) printf '0'; return 0 ;;
         *)     return 1 ;;
     esac
 }

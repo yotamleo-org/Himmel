@@ -20,6 +20,10 @@ policy_feature() { [ "$(node "$_policy_lib/policy.mjs" feature "$1")" = true ]; 
 policy_workflow_guard_enabled() {
     local mode
     mode=$(node "$_policy_lib/policy.mjs" legacy "$1" "$2") || return 0
+    if [ "$mode" = warn ]; then
+        printf 'workflow guard in warn mode: %s (non-blocking)\n' "$1" >&2
+        return 1
+    fi
     [ "$mode" != off ]
 }
 

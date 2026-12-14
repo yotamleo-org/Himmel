@@ -27,6 +27,16 @@ check() {
 printf '%s\n' '{"policy":{"guards":{"require-quiet-run":"off"}},"features":{"dark":true}}' > "$tmp/other/config.json" || exit 1
 check enforce guard require-quiet-run
 check false feature dark
+printf '%s\n' '{"policy":{"guards":{"agy-manage-task-input":"enforce","guard-chief-dispatch":"warn"}}}' > "$cfg" || exit 1
+check enforce guard antigravity_orchestration
+check off guard agy-native-orchestration
+rc=0
+bash "$lib/workflow-guards.sh" enabled chief_dispatch 2>"$tmp/warn" || rc=$?
+[ "$rc" = 1 ] && grep -q 'warn.*chief_dispatch' "$tmp/warn" || exit 1
+printf '%s\n' '{"policy":{"workflowGuards":{"chief_dispatch":false}}}' > "$tmp/other/config.json" || exit 1
+printf '%s\n' '{"policy":{"workflowGuards":{"chief_dispatch":true}}}' > "$cfg" || exit 1
+bash "$lib/workflow-guards.sh" enabled chief_dispatch || exit 1
+printf '%s\n' '{"features":{"dark":true}}' > "$tmp/other/config.json" || exit 1
 printf '%s\n' '{"policy":{"guards":{"block-read-secrets":"off","guard-t3-thread-tools":"warn","unknown":"off","require-quiet-run":"warn"},"limits":{"worktreeCeiling":0,"fleetCap":0,"subagentCaps":{"spawnDepth":1}}},"features":{"dark":true}}' > "$cfg" || exit 1
 check enforce guard block-read-secrets
 check enforce guard guard-t3-thread-tools
@@ -53,6 +63,27 @@ check false feature dark
 printf '{bad' > "$cfg" || exit 1
 check enforce guard require-quiet-run
 check false feature dark
+node --input-type=module - "$lib" "$cfg" "$tmp/other/config.json" <<'JS' || exit 1
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import assert from 'node:assert/strict';
+const [lib, file, target] = process.argv.slice(2);
+const { policyFeature } = await import(lib + '/policy.mjs');
+const original = fs.lstatSync;
+let swapped = false;
+fs.lstatSync = (path, ...args) => {
+  const stat = original(path, ...args);
+  if (!swapped && path === file) {
+    fs.unlinkSync(file);
+    fs.symlinkSync(target, file);
+    swapped = true;
+  }
+  return stat;
+};
+syncBuiltinESMExports();
+assert.equal(policyFeature('dark'), false);
+assert.ok(swapped);
+JS
 rm "$cfg" || exit 1
 ln -s "$tmp/other/config.json" "$cfg" || exit 1
 check enforce guard require-quiet-run
@@ -63,12 +94,14 @@ check enforce guard require-quiet-run
 check false feature dark
 
 cd "$lib/../.." || exit 1
-node --input-type=module <<'JS' || exit 1
+node --input-type=module - <<'JS' || exit 1
+import { guardMode } from './scripts/lib/policy.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EXPECTED_HOOKS } from './scripts/hooks/wire-plugin-hook-bash.mjs';
 import { EXPECTED_SCRIPT_ORDER } from './scripts/hooks/wire-hook-bash.mjs';
 import runner from './scripts/hooks/run-hook-with-bash.js';
+assert.equal(guardMode('block-read-secrets'), 'enforce');
 const { guards } = JSON.parse(readFileSync('scripts/guardrails/guards.json'));
 const ids = new Set(guards.map(g => g.id));
 assert.equal(ids.size, guards.length);

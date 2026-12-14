@@ -49,10 +49,15 @@ def himmel_flag(name):
     canonical = os.path.join(lib, 'flags.tsv')
     reg = os.environ.get('HIMMEL_FLAGS_TSV') or canonical
     try:
-        rows = open(reg, encoding='utf-8').read().splitlines()
         if reg != canonical:
             with open(canonical, encoding='utf-8') as pinned:
-                rows[:0] = [row for row in pinned if row.split('\t')[4:5] == ['operator']]
+                for row in pinned:
+                    cols = row.split('\t')
+                    if len(cols) == 6 and cols[0] == name and cols[4] == 'operator':
+                        reg = canonical
+                        break
+        with open(reg, encoding='utf-8') as registry:
+            rows = registry.read().splitlines()
     except OSError as e:
         raise FlagError('cannot read the registry %s (%s)' % (reg, e))
     default = None
@@ -61,7 +66,7 @@ def himmel_flag(name):
             cols = line.split('\t')
             if cols[0] == name:
                 default = cols[1] if len(cols) > 1 else ''
-                if cols[4:5] == ['operator']:
+                if len(cols) == 6 and cols[4] == 'operator':
                     try:
                         return subprocess.check_output(
                             ['node', os.path.join(lib, 'policy.mjs'), 'feature', name, default],
