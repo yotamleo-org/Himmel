@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the daily fetch-health run sends no jina-reader request and skips backends with nothing configured, while a configured Firecrawl key is checked by its free credit-usage call only.
-# not-shown: live endpoints, stored credentials, and the Scrapling venv check, which the unit tests cover with a stub python
+# not-shown: live endpoints, how stored keys are loaded, and the Scrapling venv check, which the unit tests cover with a stub python
 set -u
-export HIMMEL_SECRETS_KEYRING=off
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12751.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -17,6 +16,7 @@ spec = importlib.util.spec_from_file_location("fetch_health", Path("scripts/luna
 module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
 spec.loader.exec_module(module)
+module.load_repo_env = lambda env, root: dict(env)
 
 
 def run(extra):
