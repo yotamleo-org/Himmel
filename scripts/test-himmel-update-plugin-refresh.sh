@@ -737,7 +737,7 @@ enable_home interrupted
 enable_run "$TMP/stub-kill" >/dev/null
 assert_contains "(12777) the interrupted run left the side effect behind" "p-one@himmel" "$(jq -c '.enabledPlugins // {}' "$EN_HOME/.claude/settings.json")"
 out_en=$(enable_run "$TMP/stub-ok")
-assert_contains "(12777) the healed key is named" "reverting p-one@himmel" "$out_en"
+assert_contains "(12777) the healed key is named" "will revert p-one@himmel" "$out_en"
 if jq -e '(has("enabledPlugins") | not) and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
     assert_pass "(12777) the next run heals the installed plugin's enablement"
 else

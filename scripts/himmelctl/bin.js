@@ -4806,6 +4806,16 @@ function cmdScopeGet() {
 
 async function retireSurvivingUserRecord(args, manifest) {
   console.log("himmelctl: the recorded scope is 'project' but a user-scope record survives (an interrupted scope switch, or an earlier user-scope install) — it still authorizes user-scope writes.");
+  if (!args.yes && !args.dryRun) {
+    if (!isInteractive(args)) {
+      console.error('himmelctl: non-interactive scope switch requires --yes');
+      return 2;
+    }
+    if (/^\s*n/i.test(await askConfirmSafe('Retire it? [Y/n] '))) {
+      console.log('himmelctl: declined; nothing run.');
+      return 0;
+    }
+  }
   const ctx = { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'user', env: process.env };
   const wired = manifest.items.filter((item) => item.scopes.includes('user') && item.unwire && item.unwire.type === 'wire'
     && probesLib.runProbe(item, ctx).actual !== 'absent').map((item) => item.id);
@@ -4816,16 +4826,6 @@ async function retireSurvivingUserRecord(args, manifest) {
   if (args.dryRun) {
     console.log("DRY: retire the 'user' state record");
     return 0;
-  }
-  if (!args.yes) {
-    if (!isInteractive(args)) {
-      console.error('himmelctl: non-interactive scope switch requires --yes');
-      return 2;
-    }
-    if (/^\s*n/i.test(await askConfirmSafe('Retire it? [Y/n] '))) {
-      console.log('himmelctl: declined; nothing run.');
-      return 0;
-    }
   }
   stateLib.deleteTarget('user');
   if ((stateLib.load().targets || {}).user) {

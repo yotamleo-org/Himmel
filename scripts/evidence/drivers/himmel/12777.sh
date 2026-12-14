@@ -23,7 +23,8 @@ rc=$?
 printf '%s\n' "$out" | sed "s|$w|<scratch>|g"
 after="$(jq -c . "$HOME/.claude/settings.json")"
 echo "   rc=$rc settings after: $after"
-if [ "$rc" -ne 2 ] || [ "$after" != '{"enabledPlugins":{"gone@himmel":true}}' ] || ! grep -q -- '--write-tracked' <<< "$out"; then bad="$bad tracked-settings-written"; fi
+[ "$after" = '{"enabledPlugins":{"gone@himmel":true}}' ] || bad="$bad tracked-settings-written"
+if [ "$rc" -ne 2 ] || ! grep -q -- '--write-tracked' <<< "$out"; then bad="$bad no-write-tracked-refusal"; fi
 
 hud() {
     printf '%s\n' "$2" > "$w/hud.json"
