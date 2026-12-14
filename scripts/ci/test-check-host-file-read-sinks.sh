@@ -209,6 +209,29 @@ run_check
 OUT="$(timeout 10 bash "$CHECK" --range no-such-ref 2>&1)"; RC=$?
 [ "$RC" -ne 0 ] && ok "an unresolvable base fails closed" || bad "unresolvable base passed"
 
+hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "host-file-read-sinks-push") } NF == 0 { on = 0 } on' "$ROOT/.pre-commit-config.yaml")"
+entry="$(sed -n 's/^ *entry: //p' <<< "$hook")"
+case "$hook" in
+  *"always_run: true"*"stages: [pre-push]"*) ok "the pre-push hook always runs" ;;
+  *) bad "no always_run pre-push hook host-file-read-sinks-push: $hook" ;;
+esac
+push_hook() {
+  case_repo base "$1"
+  {
+    mkdir -p scripts/ci && cp "$CHECK" scripts/ci/ &&
+    git update-ref refs/remotes/origin/main HEAD~1
+  } || { echo "FAIL - push repo setup failed ($1)" >&2; exit 1; }
+  if [ -z "$entry" ]; then OUT="no hook entry"; RC=127; return; fi
+  OUT="$(timeout 10 bash -c "$entry" 2>&1)"; RC=$?
+}
+push_hook flag-argv-cat
+case "$RC:$OUT" in
+  1:*"launch.sh:3"*) ok "pre-push refuses an unannotated read sink" ;;
+  *) bad "pre-push let the sink through (rc=$RC): $OUT" ;;
+esac
+push_hook pass-length-control
+[ "$RC" -eq 0 ] && ok "pre-push passes a branch that adds no sink" || bad "clean push refused (rc=$RC): $OUT"
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1

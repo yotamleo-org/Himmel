@@ -215,6 +215,35 @@ expect "16 an unresolvable base is a usage/git error" 2
 OUT="$(bash "$CHECK" 2>&1)"; RC=$?
 expect "17 no mode is a usage error" 2
 
+hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "test-ratchet-push") } NF == 0 { on = 0 } on' "$ROOT/.pre-commit-config.yaml")"
+entry="$(sed -n 's/^ *entry: //p' <<< "$hook")"
+case "$hook" in
+  *"always_run: true"*"stages: [pre-push]"*) ok "27 the pre-push hook always runs" ;;
+  *) bad "27 no always_run pre-push hook test-ratchet-push: $hook" ;;
+esac
+run_hook() {
+  if [ -z "$entry" ]; then OUT="no hook entry"; RC=127; return; fi
+  OUT="$(bash -c "$entry" 2>&1)"; RC=$?
+}
+push_repo() {
+  new_repo
+  { cp "$CHECK" scripts/ci/ && git add -A && git commit -q -m tool && git update-ref refs/remotes/origin/main HEAD; } ||
+    { echo "FAIL - push repo setup failed" >&2; exit 1; }
+}
+
+push_repo
+printf '#!/usr/bin/env bash\necho new\n' > scripts/x/test-new.sh
+commit
+printf 'x\n' > scripts/x/later.sh
+commit
+run_hook; expect "28 pre-push refuses an earlier commit's test with no promise" 1
+case "$OUT" in *"scripts/x/test-new.sh"*) ok "28b the refusal names the file" ;; *) bad "28b no file name in: $OUT" ;; esac
+
+push_repo
+printf '#!/usr/bin/env bash\n# Promise: a deleted lock file is noticed by the sweep.\necho new\n' > scripts/x/test-new.sh
+commit
+run_hook; expect "29 pre-push passes a branch with a promise" 0
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; fi
 echo "$fails failed" >&2
 exit 1
