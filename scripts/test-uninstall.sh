@@ -254,6 +254,49 @@ else
 fi
 
 mk_state
+STUB_CAS="$TMP/stub-cas"
+mkdir -p "$STUB_CAS"
+CAS_FILE="$TMP/cas-file"
+CAS_ONCE="$TMP/cas-once"
+printf '%s\n' '0 3 * * 0 run-himmel # HIMMEL-Resume-Y' '15 4 * * * unrelated-job' > "$CAS_FILE"
+cat > "$STUB_CAS/crontab" <<STUB_EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-l" ]; then
+  cat "$CAS_FILE"
+  [ -e "$CAS_ONCE" ] || { : > "$CAS_ONCE"; echo '30 5 * * * operator-edit' >> "$CAS_FILE"; }
+  exit 0
+fi
+if [ "\${1:-}" = "-" ]; then
+  cat > "$CAS_FILE"
+  exit 0
+fi
+exit 1
+STUB_EOF
+cat > "$STUB_CAS/atq" <<'STUB_EOF'
+#!/usr/bin/env bash
+exit 0
+STUB_EOF
+chmod +x "$STUB_CAS/atq" "$STUB_CAS/crontab"
+out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_CAS:$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "12705: concurrent crontab edit fails the step" 2 "$rc"
+assert_has "12705: warns that the crontab changed" "your crontab changed" "$out"
+assert_not_has "12705: no strip reported" "stripped HIMMEL-Resume-" "$out"
+if grep -qF 'operator-edit' "$CAS_FILE" && grep -qF 'HIMMEL-Resume-Y' "$CAS_FILE"; then
+    echo "PASS 12705: the edited crontab is left unwritten"
+else
+    echo "FAIL 12705: crontab was rewritten (crontab: $(cat "$CAS_FILE"))"; FAILED=$((FAILED + 1))
+fi
+out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_CAS:$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "12705: re-run exits 0" 0 "$rc"
+if [ "$(cat "$CAS_FILE")" = "$(printf '%s\n' '15 4 * * * unrelated-job' '30 5 * * * operator-edit')" ]; then
+    echo "PASS 12705: re-run strips the Himmel row and keeps the edit"
+else
+    echo "FAIL 12705: unexpected crontab after re-run (crontab: $(cat "$CAS_FILE"))"; FAILED=$((FAILED + 1))
+fi
+
+mk_state
 STUB_TR="$TMP/stub-tmpreap"
 mkdir -p "$STUB_TR"
 link_hermetic_tool stat "$STUB_TR"
