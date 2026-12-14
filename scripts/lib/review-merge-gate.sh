@@ -284,7 +284,7 @@ _crg_carry_head() {
     file="$common/cr-review-rounds/$branch.head"
     [ -f "$file" ] && [ ! -L "$file" ] || return 0
     prior=$(sed -n '1p' "$file" 2>/dev/null) || return 0
-    printf '%s' "$prior" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || return 0
+    grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' <<<"$prior" || return 0
     [ "$prior" != "$head" ] || return 0
     bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$base" "$prior" "$head" >/dev/null 2>&1 </dev/null || return 0
     printf '%s' "$prior"
