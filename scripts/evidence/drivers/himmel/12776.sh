@@ -62,14 +62,14 @@ jq -nc --arg h "$REVIEW_HEAD" --arg v "${TRUST:-GO}" --arg l "${STUB_LANE:-GO}" 
       (if $l=="NO-GO" then "class: shell-parsing\n" else "" end)+"R4: report")}'
 STUB
 git init -q -b main
-git remote add origin ssh://git@example.org/Example/Himmel.git
+git remote add origin https://example.org/Example/Himmel.git
 echo base > app
 git add app
-git -c user.name=test -c user.email=test@example.org commit -qm base
+git -c user.name=test -c user.email=t@localhost commit -qm base
 git update-ref refs/remotes/origin/main HEAD
 git checkout -qb feat/review
 echo review >> app
-git -c user.name=test -c user.email=test@example.org commit -qam review
+git -c user.name=test -c user.email=t@localhost commit -qam review
 REVIEW_HEAD=$(git rev-parse HEAD)
 export REVIEW_HEAD
 h=$REVIEW_HEAD
