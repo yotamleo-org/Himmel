@@ -31,7 +31,7 @@ cp "$repo/$page" "$page"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 git init -q
 git add -A
-git -c commit.gpgsign=false -c user.email=test@example.com -c user.name=test commit -qm base
+git -c commit.gpgsign=false -c user.email=ev -c user.name=ev -c core.hooksPath=/dev/null commit -qm base
 
 profile=docs/setup/profiles/example.install-profile.json
 printf '{"pluginSet":"example"}\n' > "$profile"
