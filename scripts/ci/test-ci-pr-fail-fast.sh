@@ -54,11 +54,24 @@ for required in '    name: bun-suites (ubuntu-latest)' '    needs: bun-suites' \
   else bad "bun aggregate missing $required"; fi
 done
 
-if grep -Eq '^  fail-fast-|gh run cancel|^[[:space:]]+actions:[[:space:]]+write' "$CI_YML"; then
+if grep -Eq '^  fail-fast-|gh run cancel' "$CI_YML"; then
   bad "a job can cancel independent checks on the same head"
 else
-  ok "no run cancellation jobs or actions write permission"
+  ok "no run cancellation jobs"
 fi
+if python3 -I - "$CI_YML" <<'PYAML'
+import sys
+import yaml
+
+with open(sys.argv[1]) as source:
+    workflow = yaml.safe_load(source)
+for scope in [workflow, *workflow["jobs"].values()]:
+    permissions = scope.get("permissions", {})
+    if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("actions") == "write"):
+        sys.exit(1)
+PYAML
+then ok "no actions write permission"
+else bad "could not verify absence of actions write permission"; fi
 if grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$CI_YML"; then
   ok "a superseding push can still cancel the old head"
 else

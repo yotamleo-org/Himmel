@@ -13,6 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 git -C "$root" archive HEAD -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
     scripts/lanes/routing-table.json scripts/t3/antigravity-profiles.json docs/setup/profiles \
+    docs/commands-catalog.md .claude/commands scripts/lib/gen-commands-catalog.mjs \
     docs/profiles-catalog.md .claude/agents 'marketplace/plugins/*/agents/*.md' | tar -xf - -C "$tmp"
 cd "$tmp" || exit 1
 git init -q
@@ -26,6 +27,16 @@ reject() {
     fi
     echo "ok - refused drift and named $1"
 }
+
+commands=docs/commands-catalog.md
+echo stale > "$commands"
+git add "$commands"
+reject 'node scripts/lib/gen-commands-catalog.mjs write'
+git -c user.email=test@example.com -c user.name=test commit -qm 'fixture with stale commands' -- "$commands"
+printf '\n' >> scripts/lib/is-main.mjs
+git add scripts/lib/is-main.mjs
+reject 'node scripts/lib/gen-commands-catalog.mjs write'
+git reset -q -- scripts/lib/is-main.mjs
 
 page=docs/profiles-catalog.md
 gen=scripts/docs/gen-profiles-catalog.sh
