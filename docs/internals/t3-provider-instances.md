@@ -56,6 +56,30 @@ script's shape (`<harness> (<profile>)`, or `<harness> (<profile> — …)`). A 
 to anything else is kept. This refresh is an exception to every "only edit" and "never
 edited" statement below.
 
+## Temp directories
+
+T3 threads otherwise write their temp files to `/tmp`, which is often held in RAM. Every instance
+entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and the built-in
+`claudeAgent` included) gets these `environment` entries:
+
+| Name | Value | Instances |
+|---|---|---|
+| `TMPDIR` | `<temp root>/session.t3-<id>` | all |
+| `CLAUDE_CODE_TMPDIR` | `/tmp` | `claudeAgent` driver |
+
+- `<temp root>` is `HIMMEL_TMP_ROOT`, default `~/himmel_tmp`. It must be on disk: when it cannot be
+  used, the script warns `no usable disk temp root`, adds no `TMPDIR` and leaves existing ones as they are.
+- A `TMPDIR` or `CLAUDE_CODE_TMPDIR` you set yourself is kept, except that an Antigravity entry
+  refuses a foreign `TMPDIR` (see "Antigravity profile instances"). An `environment` that is not a list
+  is left alone.
+- `<settings file>.tmproot` lists every temp root an `--apply` has used, one per line. A `TMPDIR` of
+  the form `<listed or current root>/session.t3-<some id>` counts as generated and is rewritten to the
+  instance's own directory, so moving the root or restoring a backup needs no hand edit.
+- `--apply` creates the directories with mode 700, including missing ones when nothing else changes.
+  A dry run creates none.
+- The maintainer instance gets these entries only from a `--maintainer-hooks` run.
+- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories.
+
 ## Antigravity profile instances
 
 One `providerInstances.antigravity_<profile>` entry per profile that
@@ -85,12 +109,14 @@ the Claude entries go ahead.
   `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
   Antigravity instance, an existing one included, gets `[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]` when it
   has no environment; that is the only edit an existing entry receives. An existing `antigravity_chief`
-  whose pair differs is left alone, with one line naming it.
+  whose pair differs is left alone, with one line naming it. Every Antigravity instance also gets the
+  `TMPDIR` of "Temp directories".
 - **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check
   compares the set of `{name, value}` pairs in any order and ignores a boolean `sensitive`. Any other key, a
   duplicate name, a `HIMMEL_CONSOLE_LEG` on a non-Antigravity instance or on `antigravity_chief`, a value
   other than `1`, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
-  `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written.
+  `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written. A `TMPDIR`
+  is accepted only when it is that instance's own directory (for a relay id, its base's is accepted too).
 - **Himmel-only instances.** `antigravity_chief` (`HIMMEL_CONSOLE=1`) and `antigravity_worker` run the himmel
   workflow guards in any folder, scratch and non-himmel projects included. Bare `antigravity`,
   `antigravity_design` and `antigravity_creative` run them only inside himmel or luna, a worktree of himmel,
@@ -175,7 +201,7 @@ bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file
   this profile without the flag. The flag is the last argument.
 - **What it writes.** `{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings <file> --mcp-config <file> --strict-mcp-config","usageLimits":false}}`.
   The grant rides the settings file's `env`, so the entry has no `environment` grant, only the two helper
-  backstops every Claude instance gets.
+  backstops every Claude instance gets and the two entries of "Temp directories".
 - **Plain runs never touch it.** A run without `--maintainer-hooks` creates no maintainer entry and leaves an
   existing one (any id starting `claudeAgent_maintainer-`, or any instance whose `--settings` file is
   `maintainer-*.json`) byte-identical. Its absence is not reported as a missing profile.
