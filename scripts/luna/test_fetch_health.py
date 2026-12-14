@@ -823,7 +823,7 @@ class ScraplingProbeTests(unittest.TestCase):
         planted = self.tmp / "scrapling"
         planted.mkdir()
         (planted / "__init__.py").write_text("raise SystemExit(9)\n", encoding="utf-8")
-        done = subprocess.run([sys.executable, "-c", fetch_health.SCRAPLING_CAPABILITY],
+        done = subprocess.run([sys.executable, "-E", "-c", fetch_health.SCRAPLING_CAPABILITY],
                               cwd=self.tmp, capture_output=True, text=True, check=False)
         self.assertNotEqual(done.returncode, 9, done.stderr)
 
