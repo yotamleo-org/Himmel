@@ -128,9 +128,9 @@ fi
 st_tokenize() {
     local LC_ALL=C
     local s="$1" n i c c2 c3 ctx='' top w='' win=0 wq=0 wx=0 wg=0 wqpos=-1
-    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0
+    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0 param=0
     local -a hd_d hd_q hd_t
-    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0
+    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0 ST_ZSH=0
     ST_W=() ST_Q=() ST_X=() ST_G=() ST_A=() ST_S=() ST_RO=() ST_SEP=()
     n=${#s}
     [ "$n" -le 8192 ] || return 1
@@ -139,6 +139,23 @@ st_tokenize() {
         c=${s:i:1}
         top=''
         [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
+        case "$c" in
+            '$')
+                param=${#w}
+                j=$((i + 1))
+                while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                case "${s:j:1}" in
+                    '='|'~') ST_ZSH=1 ;;
+                    '{')
+                        j=$((j + 1))
+                        while [ "${s:j:2}" = $'\\\n' ]; do j=$((j + 2)); done
+                        case "${s:j:1}" in '='|'~'|'(') ST_ZSH=1 ;; esac ;;
+                esac ;;
+            '(')
+                if [[ $wx = 1 && $w = *'[' && ${w:param} =~ ^\$\{?[a-zA-Z_][a-zA-Z0-9_]*\}?\[$ ]]; then
+                    ST_ZSH=1
+                fi ;;
+        esac
         if [ "$top" = D ]; then
             case "$c" in
                 '"') ctx=${ctx%?}; i=$((i + 1)) ;;
@@ -256,7 +273,9 @@ st_tokenize() {
                     *) _st_seg '|'; i=$((i + 1)) ;;
                 esac
                 ;;
-            '(') _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
+            '(')
+                if [[ $win = 1 && ${s:i+1:1} != ')' && ! $w =~ ^[A-Za-z_][A-Za-z0-9_]*\+?=$ ]]; then ST_ZSH=1; fi
+                _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
             ')')
                 case "$top" in
                     P|S) _st_seg ')'; ctx=${ctx%?}; _st_resume; i=$((i + 1)) ;;

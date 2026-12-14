@@ -72,7 +72,7 @@ test('printed Linux and Darwin argv runs from scratch and retries a competing ba
   const result = JSON.parse(stdout);
   assert.equal(result.t3.last_sequence, 1);
   assert.deepEqual(result.ledgers, {
-    'usage-records': 'skipped:not-eligible', 'eval-runs': 'skipped:not-eligible', 'hook-runs': 'skipped:not-eligible'
+    'usage-records': 'skipped:not-adopted', 'eval-runs': 'skipped:not-adopted', 'hook-runs': 'skipped:not-adopted'
   });
   renameSync(path, path + '.unavailable');
   const missingT3 = spawnSync(linux[0], linux.slice(1), { env, cwd: root, encoding: 'utf8' });

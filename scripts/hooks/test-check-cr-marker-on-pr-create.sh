@@ -135,6 +135,14 @@ case "$out" in
     *) fail "expected 'Automated review pending for feat/X' in stderr" "out: $out" ;;
 esac
 
+printf -v padding '%262144s' ''
+run_hook "gh pr create --head feat/X\\n#$padding"
+if [ "$rc" -eq 2 ] && [[ "$out" == *"Automated review pending for feat/X"* ]]; then
+    pass "a command larger than a pipe buffer still checks the pending marker"
+else
+    fail "large PR command with pending marker returned $rc" "$out"
+fi
+
 echo "TEST: --head=feat/X (equals form), marker present -> BLOCK"
 run_hook "gh pr create --head=feat/X --base main"
 if [ "$rc" -eq 2 ]; then
@@ -707,6 +715,51 @@ for q in "bash \\\"-c\\\" 'true; gh pr create --head feat/X --base main'" "bash\
         fail "expected exit 2, got rc=$rc" "cmd: $q out: $out"
     fi
 done
+
+SKIP_CR=1 run_hook 'gh pr create --head feat/X'
+if [ "$rc" = 2 ]; then pass "inactive marker retained"; else fail "inactive marker skipped" "$out"; fi
+export HIMMEL_REPO="$TMP_ROOT/anchor"
+mkdir -p "$HIMMEL_REPO/scripts/cr"
+cat > "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" <<'STUB'
+if [ "$1" = active ]; then exit 0; fi
+[ "$*" = "verify --branch main --tip $(git rev-parse main) --record-only" ] && [ -f .git/good ]
+STUB
+git -C "$REPO" checkout -q main
+git clone -q --bare "$REPO" "$TMP_ROOT/remote"
+git -C "$REPO" remote remove origin 2>/dev/null || :
+git -C "$REPO" remote add origin "$TMP_ROOT/remote"
+rm -f "$(marker_for main)" "$(marker_for feat/X)"
+cert_create() {
+    local start=$SECONDS
+    run_hook "gh pr create $2" "$REPO"
+    if [ "$rc" = "$1" ] && [ $((SECONDS-start)) -lt 30 ]; then pass "PR create $2 exit $rc"; else fail "PR create $2 exit $rc" "$out"; fi
+}
+cert_create 2 ""
+git -C "$REPO" remote set-url origin https://github.com/owner/project.git
+git -C "$REPO" config "url.$TMP_ROOT/remote.insteadOf" https://github.com/owner/project.git
+cert_create 2 "--head Owner:main"
+cert_create 0 "--head fork:main"
+touch "$REPO/.git/good"
+cert_create 0 "--head owner:main"
+cert_create 0 ""
+cert_create 2 "--head feat/X"
+if [[ "$out" == *"checked out"* ]]; then pass "checkout hint"; else fail "missing checkout hint" "$out"; fi
+git -C "$REPO" -c user.name=fixture -c user.email=fixture commit --allow-empty -qm advance
+cert_create 2 ""
+rm "$REPO/.git/good"
+SKIP_CR=1 git -C "$REPO" push -q origin main
+cert_create 2 ""
+SKIP_CR=1 cert_create 0 ""
+SKIP_CR=1 cert_create 2 "--head claude/backup-42-topic"
+mkdir -p "$REPO/scripts/cr"
+cp "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" "$REPO/scripts/cr/"
+git -C "$REPO" add scripts
+git -C "$REPO" -c user.name=fixture -c user.email=fixture commit -qm activate
+git -C "$REPO" update-ref refs/remotes/origin/main HEAD
+rm "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
+cert_create 2 ""
+echo broken > "$REPO/.git/refs/remotes/origin/main"
+cert_create 0 ""
 
 echo
 echo "===================================="

@@ -69,6 +69,7 @@ build_repo() {
     cp "$INSTALLER" "$REPO/scripts/hooks/install-cr-pre-push-legacy.sh"
     cp "$PUSH_HOOK" "$REPO/scripts/hooks/check-push-target.sh"
     cp "$LIB" "$REPO/scripts/guardrails/lib.sh"
+    cp "$SCRIPT_DIR/../lib/"{pr-head-reviewed,git-clean}.sh "$REPO/scripts/lib/"
     cp "$LOCK_LIB" "$REPO/scripts/lib/shared-branch-lock.sh"
     cat > "$REPO/.pre-commit-config.yaml" <<'YAML'
 repos:
@@ -242,6 +243,15 @@ if [ "$rc" -eq 0 ]; then
 else
     fail "scenario-4-no-legacy: retry still refused ($rc: $out)"
 fi
+
+build_repo with-origin
+export HIMMEL_REPO="$TMP_ROOT/active"
+mkdir -p "$HIMMEL_REPO/scripts/cr"
+# shellcheck disable=SC2016
+printf '%s\n' '[ "$1" = active ] && exit 0' 'echo REFUSED; exit 1' > "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
+rc=0
+out=$(feed_shim "refs/heads/feat/worktree-branch $dest_sha refs/heads/feat/worktree-branch $ZERO") || rc=$?
+if [ "$rc" != 0 ] && [[ "$out" = *REFUSED* ]]; then pass "active shim refuses missing certificate"; else fail "active shim $out"; fi
 
 echo
 echo "===================================="

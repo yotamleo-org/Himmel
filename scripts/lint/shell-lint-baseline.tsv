@@ -169,6 +169,7 @@ scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
 scripts/eval/qmd-quality/test-qmd-quality.sh	gnu-flag	1
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worktree-latency-curve.sh	errexit	1
+scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/gen-changelog.sh	errexit	1
 scripts/git/classify-branches.sh	mktemp	1
 scripts/graphify/ast-update.sh	errexit	2
@@ -416,7 +417,7 @@ scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
 scripts/hooks/guard-judge-writes.sh	gnu-flag	2
-scripts/hooks/guard-pr-check-literal.sh	bash32	1
+scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/inject-doc-freshness.sh	errexit	1
 scripts/hooks/inject-initiative.sh	errexit	1
@@ -489,7 +490,7 @@ scripts/hooks/test-guard-agent-model.sh	mktemp	1
 scripts/hooks/test-guard-bus-store.sh	mktemp	1
 scripts/hooks/test-guard-identical-denied-retry.sh	mktemp	1
 scripts/hooks/test-guard-memory-capture.sh	mktemp	1
-scripts/hooks/test-guard-pr-check-literal.sh	bash32	2
+scripts/hooks/test-guard-pr-check-literal.sh	bash32	6	process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/hooks/test-guard-pr-check-literal.sh	gnu-flag	2
 scripts/hooks/test-guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/test-inject-initiative.sh	errexit	1

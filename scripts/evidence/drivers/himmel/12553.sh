@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion.
+# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended payload bytes, refuses an in-place rewrite and backfills a pre-004 store, and the scheduled ingest on the default registry ingests all three eligible ledgers while publication stays refused.
 # not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, and running the legacy T3 ingester against a shared-only source.
 # not-shown: for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
 set -uo pipefail
@@ -71,7 +71,7 @@ const fact = () => {
   } finally { db.close(); }
 };
 const [beforeVersion, beforeFact] = fact();
-assert.equal(beforeVersion, 3);
+if (beforeVersion !== 4) { console.log(`EVIDENCE-CLAIM fails: the store is at schema ${beforeVersion}, so there is no JSONL lineage resume`); process.exit(1); }
 assert.equal(beforeFact.status, 'completed');
 const { downgradeTelemetry } = await import('./scripts/telemetry/backup.mjs');
 downgradeTelemetry(process.env, { to: 2, maintenance: true });
@@ -238,3 +238,78 @@ JS
 mkdir "$w/telemetry" || fail "no telemetry scratch directory"
 echo "== telemetry read model"
 node --no-warnings "$w/check.mjs" "$w/telemetry"
+status=$?
+[ "$status" -eq 0 ] || exit "$status"
+
+cat > "$w/resume.mjs" <<'JS'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const load = file => import(pathToFileURL(resolve(file)).href);
+const root = process.argv[2];
+fs.mkdirSync(join(root, 'home'));
+const env = { PATH: process.env.PATH, HOME: join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, 'store') };
+const { ingestJsonl } = await load('scripts/telemetry/ingest-jsonl.mjs');
+const { downgradeTelemetry } = await load('scripts/telemetry/backup.mjs');
+const path = join(root, 'hook-runs.jsonl');
+const registry = { ledgers: [{ id: 'hook-runs', default_path: path, writer: 'scripts/hooks/run-hook-with-bash.js', format: 'jsonl', rotation: 'incident-window-zst' }] };
+const rows = (from, n) => Array.from({ length: n }, (_, i) => JSON.stringify({ ts: '2026-11-04T01:00:00Z', event: 'PreToolUse', exit: 0, elapsed: 100000 + from + i, members: [] }) + '\n').join('');
+const ingest = () => ingestJsonl(env, { registry, cwd: root, ledgers: ['hook-runs'] }).ledgers['hook-runs'];
+const facts = () => {
+  const db = new DatabaseSync(join(root, 'store', 'himmel-telemetry.db'), { readOnly: true });
+  try { return JSON.stringify([db.prepare('SELECT * FROM jsonl_occurrence_facts ORDER BY ordinal').all(), db.prepare('SELECT * FROM hook_daily_rollups').all()]); }
+  finally { db.close(); }
+};
+
+fs.writeFileSync(path, rows(0, 200), { mode: 0o600 });
+ingest();
+const appended = rows(200, 3);
+fs.writeFileSync(path, appended, { flag: 'a' });
+const next = ingest();
+assert.equal(next.added, 3);
+assert.equal(next.read.payload, Buffer.byteLength(appended));
+console.log(`resume read ${next.read.payload} appended bytes of ${fs.statSync(path).size}`);
+
+const before = facts();
+downgradeTelemetry(env, { to: 3, maintenance: true });
+assert.equal(ingest().added, 0);
+assert.equal(facts(), before);
+console.log('a pre-004 store backfilled with identical History');
+
+const fd = fs.openSync(path, 'r+');
+fs.writeSync(fd, Buffer.from('900150'), 0, 6, fs.readFileSync(path).indexOf('100150'));
+fs.closeSync(fd);
+assert.throws(ingest, /consumed segment mismatch/);
+assert.equal(facts(), before);
+console.log('an in-place rewrite was refused and History is unchanged\nEVIDENCE-CLAIM holds');
+JS
+
+mkdir "$w/resume" || fail "no resume scratch directory"
+echo "== jsonl lineage resume"
+node --no-warnings "$w/resume.mjs" "$w/resume" || exit $?
+
+w="$proof_root/registry"
+mkdir "$w" "$w/home" "$w/tmp" "$w/t3" "$w/usage" || fail "no registry scratch directory"
+export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_TELEMETRY_DB_DIR="$w/store" T3CODE_HOME="$w/t3"
+export TMPDIR="$w/tmp" SQLITE_TMPDIR="$w/tmp" HIMMEL_USAGE_STORE="$w/usage" HIMMEL_EVAL_RUNS_LEDGER="$w/eval-runs.jsonl"
+export RUN_HOOK_CHAIN_RUN_LOG="$w/hook-runs.jsonl"
+unset HIMMEL_LEDGER_REGISTRY
+echo '{"v":1,"ticket":"DEMO-1","day":"2026-12-10","totals":{}}' > "$w/usage/records.jsonl"
+echo '{"eval":"qmd-quality","run_id":"demo-1","status":"ok","ts":"2026-12-10T12:00:00Z","config":{}}' > "$w/eval-runs.jsonl"
+echo '{"ts":"2026-12-10T12:00:00Z","event":"PreToolUse","exit":0,"elapsed":1,"members":[]}' > "$w/hook-runs.jsonl"
+
+echo "== scheduled ingest on the default registry"
+repo="$(pwd -P)" || exit 2
+node --no-warnings scripts/telemetry/telemetry-cli.mjs ingest-all-once --repo "$repo" > "$w/tick.json" 2> "$w/tick.err"
+jq -c .ledgers "$w/tick.json" || fail "no per-ledger result: $(cat "$w/tick.err")"
+jq -e '.ledgers | [."usage-records", ."eval-runs", ."hook-runs"] | all(type == "object" and .added == 1)' "$w/tick.json" >/dev/null ||
+    fail "the default registry leaves eligible ledgers out of the scheduled ingest"
+if node --no-warnings scripts/observability/compact-ledgers.mjs --id eval-runs --apply > "$w/out" 2> "$w/err"; then
+    fail "the default registry allows publication"
+fi
+cat "$w/err"
+grep -q 'rotation_active required' "$w/err" || fail "publication refused for another reason"
+echo "EVIDENCE-CLAIM holds"

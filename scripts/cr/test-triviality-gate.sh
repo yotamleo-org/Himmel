@@ -7,6 +7,16 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/cr/triviality-gate.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$DIR/triviality-gate.sh"
+tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+git init -q --bare -b main "$tmp/origin"
+git clone -q "$tmp/origin" "$tmp/work"
+cd "$tmp/work" || exit 1
+mkdir -p scripts/ci
+echo '^scripts/evidence/' > scripts/ci/ci-trust-paths.txt
+git add scripts
+git -c user.name=fixture -c user.email=fixture commit -qm base
+git push -q origin main
 fail=0
 check() { [ "$1" = "$2" ] || { echo "FAIL: got '$1' want '$2'"; fail=1; }; }
 vverdict() { printf '%s' "${1%%$'\t'*}"; }
@@ -113,6 +123,29 @@ crlf_one="$(printf '%s' "$code_one" | sed 's/$/\r/')"
 check "$(vverdict "$(classify_triviality "$crlf_one")")" trivial
 crlf_docs="$(printf '%s' "$docs_multi" | sed 's/$/\r/')"
 check "$(vverdict "$(classify_triviality "$crlf_docs")")" trivial
+
+test_diff='diff --git a/scripts/setup/test-dedupe-plugin-installs.sh b/scripts/setup/test-dedupe-plugin-installs.sh'
+check "$(classify_triviality "$test_diff"$'\n-jq old\n+jq fixed')" $'trivial\tone-liner'
+check "$(classify_triviality "$test_diff"$'\n+a\n+b\n+c\n+d\n+e\n+f')" $'trivial\ttest-only'
+check "$(classify_triviality "$test_diff"$'\n-a\n-b\n+c')" $'nontrivial\ttest-shrink'
+check "$(classify_triviality "$test_diff"$'\ndeleted file mode 100755')" $'nontrivial\ttest-shrink'
+check "$(classify_triviality "$test_diff"$'\n'"$(printf '+%s\n' {1..41})")" $'nontrivial\tsubstantive'
+trust='diff --git a/scripts/evidence/record.sh b/scripts/evidence/record.sh'
+: > scripts/ci/ci-trust-paths.txt
+check "$(cd scripts/ci && classify_triviality "$trust"$'\n+x')" $'nontrivial\ttrust-path'
+check "$(CR_TRIVIALITY_OVERRIDE=trivial classify_triviality "$trust"$'\n+x')" $'nontrivial\ttrust-path'
+check "$(classify_triviality 'diff --git a/scripts/hooks/x.sh b/docs/x.md')" $'nontrivial\tsafety-path'
+check "$(classify_triviality 'diff --git a/scripts/evidence/x.sh b/docs/x.md')" $'nontrivial\ttrust-path'
+for header in 'diff --git "a/x y" "b/x y"' 'diff --git a/x b/y b/z' 'diff --git x b/x'; do
+  check "$(classify_triviality "$header")" $'nontrivial\tunparseable-header'
+done
+git update-ref -d refs/remotes/origin/main
+check "$(classify_triviality "$code_one")" $'nontrivial\ttrust-list-unreadable'
+git rm -qf scripts/ci/ci-trust-paths.txt
+git -c user.name=fixture -c user.email=fixture commit -qm adopter
+git push -q origin main
+check "$(classify_triviality 'diff --git a/scripts/check-ci.sh b/scripts/check-ci.sh')" $'nontrivial\ttrust-path'
+check "$(classify_triviality "$code_one")" $'trivial\tone-liner'
 
 set +e
 empty_out=$(printf '' | bash "$DIR/triviality-gate.sh" 2>/dev/null)
