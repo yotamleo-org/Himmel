@@ -48,22 +48,22 @@ echo "1. a row is added to the crontab after uninstall has read it"
 seed
 : > "$w/edit-pending"
 uninstall
-[ "$rc" -ne 0 ] || bad="$bad edited-run-exited-0"
-has operator-edit || bad="$bad operator-edit-lost"
+[ "$rc" -ne 0 ] || bad="$bad [edited run exited 0]"
+has operator-edit || bad="$bad [edit lost]"
 
 echo "2. run uninstall again"
 uninstall
-[ "$rc" -eq 0 ] || bad="$bad re-run-failed"
-has operator-edit || bad="$bad operator-edit-lost-on-re-run"
-has unrelated-job || bad="$bad unrelated-row-lost"
-if has HIMMEL-Resume-; then bad="$bad himmel-row-survives"; fi
+[ "$rc" -eq 0 ] || bad="$bad [re-run failed]"
+has operator-edit || bad="$bad [edit lost on re-run]"
+has unrelated-job || bad="$bad [unrelated row lost]"
+if has HIMMEL-Resume-; then bad="$bad [row survives]"; fi
 
 echo "3. control: nothing edits the crontab"
 seed
 uninstall
-[ "$rc" -eq 0 ] || bad="$bad control-failed"
-has unrelated-job || bad="$bad control-unrelated-row-lost"
-if has HIMMEL-Resume-; then bad="$bad control-himmel-row-survives"; fi
+[ "$rc" -eq 0 ] || bad="$bad [control failed]"
+has unrelated-job || bad="$bad [control lost a row]"
+if has HIMMEL-Resume-; then bad="$bad [control row survives]"; fi
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
