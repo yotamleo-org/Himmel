@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
@@ -589,6 +590,64 @@ async function withProvider(spec, opts, fn) {
   try { await fn(p); } finally { p.close(); }
 }
 
+test('only an unambiguous missing-material NO-GO gets a thin-question cause', () => {
+  const f = fixture();
+  const raw = join(f.dir, 'raw.json');
+  const thin = 'class: other\nclass-reason: missing diff\ncause: thin-question';
+  for (const [verdict, body, expected] of [
+    ['NO-GO', thin, 'thin-question'],
+    ['NO-GO', thin.replace('other', 'other  '), 'thin-question'],
+    ['NO-GO', thin + '  \nNo diff supplied.', 'thin-question'],
+    ['NO-GO', thin + '\nI cannot verify the reported finding: the diff is missing.', 'thin-question'],
+    ['GO', thin],
+    ['NO-GO', thin + '\nfinding: scripts/x.sh:3'],
+    ['NO-GO', thin + '\n- finding: scripts/x.sh:3'],
+    ['NO-GO', thin + '\n1. finding: scripts/x.sh:3'],
+    ['NO-GO', thin + '  \n1. **Finding**: scripts/x.sh:3'],
+    ['NO-GO', thin + '\n**Finding 1:** scripts/x.sh:3'],
+    ['NO-GO', thin + '\ncause: thin-question'],
+    ['NO-GO', thin + '\ncause: defect'],
+    ['NO-GO', thin.replace('other', 'option-parsing')],
+    ['NO-GO', thin + '\nclass: other'],
+  ]) {
+    writeFileSync(raw, result(`**${verdict}** for head \`${HEAD}\`.\n${body}`));
+    const r = spawnSync(process.execPath, [join(HERE, 'judge-result.mjs'), 'parse', raw, HEAD, join(f.dir, 'evidence.md')], { encoding: 'utf8' });
+    const parsed = JSON.parse(r.stdout);
+    assert.equal(parsed.status, 'VERDICT');
+    assert.equal(parsed.cause, expected, body);
+  }
+});
+
+test('a finding keeps a thin-question reply blocking', () => {
+  const f = fixture();
+  const r = f.run(f.args, {
+    STUB_OUT: result(`**NO-GO** for head \`${HEAD}\`.\nclass: other\nclass-reason: missing diff\ncause: thin-question\nfinding: scripts/x.sh:3`),
+  });
+  assert.equal(r.status, 0, r.art?.reason ?? r.stderr);
+  const rec = readFileSync(r.art.verdict_path, 'utf8');
+  assert.match(rec, /^finding: scripts\/x\.sh:3$/m);
+  assert.doesNotMatch(rec, /^nogo-cause:/m);
+});
+
+test('the bridge signs both missing-material records and forwards both pins on a fresh GO', () => {
+  const f = fixture();
+  const pins = [];
+  for (const judge of ['first', 'second']) {
+    const r = f.run([...f.args, '--judge', judge], {
+      STUB_OUT: result(`**NO-GO** for head \`${HEAD}\`.\nclass: other\nclass-reason: missing diff\ncause: thin-question`),
+    });
+    assert.equal(r.status, 0, r.art?.reason ?? r.stderr);
+    const rec = readFileSync(r.art.verdict_path, 'utf8');
+    assert.match(rec, /^nogo-cause: thin-question$/m);
+    pins.push(`q${f.pr}/${judge}:${createHash('sha256').update(rec).digest('hex')}`);
+  }
+  const r = f.run(['--qid', 'full', ...f.args.slice(2), '--supersedes', pins[0], '--supersedes', pins[1]], {
+    STUB_OUT: result(go(HEAD, `Checked the full diff missing from q${f.pr} and found no defect.`)),
+  });
+  assert.equal(r.status, 0, r.art?.reason ?? r.stderr);
+  assert.deepEqual(readFileSync(r.art.verdict_path, 'utf8').match(/^supersedes: .*$/gm), pins.map((pin) => `supersedes: ${pin}`));
+});
+
 for (const spec of PROVIDERS) {
   test(`${spec.kind}: --model ${spec.model} records the same signed GO as the claude lane with no claude call and no Anthropic key`, () => withProvider(spec, {}, async (p) => {
     assert.equal(p.env.ANTHROPIC_API_KEY, '');
@@ -613,6 +672,8 @@ for (const spec of PROVIDERS) {
     assert.match(sent, /Is the change in scripts\/x\.sh sound\?/);
     assert.match(sent, /You have no tools/);
     assert.match(sent, /rule NO-GO with class other/);
+    assert.match(sent, /cause: thin-question/);
+    assert.match(sent, /finding:/);
     assert.doesNotMatch(sent, /Read, Glob and Grep/);
     assert.match(sent, /class-reason: <why>/);
     assert.match(sent, /CEILINGS: withheld/);

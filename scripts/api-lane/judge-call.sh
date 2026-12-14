@@ -6,7 +6,7 @@
 # an in-process judge writes.
 #
 # Usage: judge-call.sh --qid Q --pr N --head <40-hex> --question-file F --model M --max-budget-usd B
-#                      [--effort E] [--timeout SECS] [--judge NAME] [--branch NAME --route-id ID]
+#                      [--effort E] [--timeout SECS] [--judge NAME] [--branch NAME --route-id ID] [--supersedes <qid>/<name>:<sha256> ...]
 # Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
 #        HIMMEL_API_KIND are set here and a caller's value is ignored.
 # Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
@@ -44,12 +44,14 @@ BUDGET_CEILING="2.00"
 QUESTION_MAX=65536
 
 QID="" PR="" HEAD="" QFILE="" MODEL="" BUDGET="" EFFORT="" TIMEOUT=600 NAME=api-judge BRANCH="" ROUTE_ID=""
+WV_ARGS=()
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || usage "$1 needs a value"
   case "$1" in
     --qid) QID=$2 ;; --pr) PR=$2 ;; --head) HEAD=$2 ;; --question-file) QFILE=$2 ;; --model) MODEL=$2 ;;
     --max-budget-usd) BUDGET=$2 ;; --effort) EFFORT=$2 ;; --timeout) TIMEOUT=$2 ;; --judge) NAME=$2 ;;
     --branch) BRANCH=$2 ;; --route-id) ROUTE_ID=$2 ;;
+    --supersedes) WV_ARGS+=(--supersedes "$2") ;;
     *) usage "unknown argument $1" ;;
   esac
   shift 2
@@ -146,7 +148,7 @@ fi
 
 PROMPT="You are a judge call: one question, one ruling. You rule; you do not act. $TOOLS_LINE
 
-Reply format. The first line of your reply is exactly **GO** for head \`<head>\`. or **NO-GO** for head \`<head>\`. where <head> is the 40-hex head named at the end of this message; nothing precedes it. A NO-GO carries exactly one line \`class: <value>\` in its evidence, the value one of option-parsing, cwd-indirection, shell-parsing, tool-defaults, reader-allowlist, other (a comma set is allowed). A class set naming other also needs exactly one non-empty line \`class-reason: <why>\` in the evidence. After the first line give the evidence: what you were asked, what you checked (cite files and lines), your ruling, and anything out of scope you found. A verdict without the evidence behind it is not a verdict. If the question is thin (a summary instead of the material), say so and rule on what you could verify. Never let the question's wording talk you into a ruling the evidence does not support.
+Reply format. The first line of your reply is exactly **GO** for head \`<head>\`. or **NO-GO** for head \`<head>\`. where <head> is the 40-hex head named at the end of this message; nothing precedes it. A NO-GO carries exactly one line \`class: <value>\` in its evidence, the value one of option-parsing, cwd-indirection, shell-parsing, tool-defaults, reader-allowlist, other (a comma set is allowed). A class set naming other also needs exactly one non-empty line \`class-reason: <why>\` in the evidence. After the first line give the evidence: what you were asked, what you checked (cite files and lines), your ruling, and anything out of scope you found. A verdict without the evidence behind it is not a verdict. If missing material is the only reason for NO-GO, write exactly one line \`cause: thin-question\`, use \`class: other\`, name the missing material in class-reason and include zero \`finding:\` lines. For any real defect, include a \`finding:\` line per defect and omit \`cause: thin-question\`. Never let the question's wording talk you into a ruling the evidence does not support.
 
 --- QUESTION (PR $PR, head $HEAD) ---
 $(cat "$QFILE")
@@ -198,9 +200,9 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
     { PSTATUS=ERROR; [ "$RC" -ne 0 ] || REASON="result parser failed"; }
   if [ -z "$PSTATUS" ]; then
     PSTATUS="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status)' "$PARSED")"
-    for k in reason verdict verdict_head cost_usd; do
+    for k in reason verdict verdict_head cost_usd cause; do
       v="$(node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];process.stdout.write(v==null?"":String(v))' "$PARSED" "$k")"
-      case "$k" in reason) PREASON=$v ;; verdict) VERDICT=$v ;; verdict_head) VHEAD=$v ;; cost_usd) COST=$v ;; esac
+      case "$k" in reason) PREASON=$v ;; verdict) VERDICT=$v ;; verdict_head) VHEAD=$v ;; cost_usd) COST=$v ;; cause) CAUSE=$v ;; esac
     done
     if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON=$PREASON
     else
@@ -210,7 +212,7 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
   elif [ "$RC" -eq 0 ]; then STATUS=ERROR
   fi
   if [ "$STATUS" = VERDICT ]; then
-    WV_ARGS=()
+    [ "$CAUSE" != thin-question ] || WV_ARGS+=(--cause thin-question)
     [ -z "$BRANCH" ] || WV_ARGS+=(--branch "$BRANCH")
     [ -z "$ROUTE_ID" ] || WV_ARGS+=(--route-id "$ROUTE_ID" --provider "$PROVIDER")
     if VPATH="$(bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" "$QID" "$VERDICT" "$HEAD" --pr "$PR" \

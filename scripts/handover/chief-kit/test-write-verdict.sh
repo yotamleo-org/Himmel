@@ -1225,7 +1225,7 @@ cause34() { gg34 go_nogo_cause "$scope" "$1" "$2" < "$scope_dir/$1/$2.md"; }
 hdr34() { gg34 go_header_lines "$1"; }
 SHA64=$(printf 'a%.0s' $(seq 1 64))
 printf 'class: other\nclass-reason: CI was still running at this head\n\n## Evidence checked\n\n- read the checks\n' > "$evd/c-ci.md"
-for c in ci outside-code defect; do
+for c in ci outside-code thin-question defect; do
     rc=0; wv "q34c-$c" NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause "$c" >/dev/null 2>"$tmp/34.err" || rc=$?
     check "34: --cause $c on a class-other NO-GO writes rc 0" "$rc" 0
     check "34: ...its header carries nogo-cause: $c" "$(hdr34 "$scope_dir/q34c-$c/judge.md" | grep '^nogo-cause:')" "nogo-cause: $c"
@@ -1247,6 +1247,12 @@ lowered34 "--cause ci with a CRLF finding: line" q34g "$evd/c-findcr.md" ci
 wv q34m NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause defect >/dev/null 2>&1
 lowered34 "a ci re-ruling into the same file as a defect NO-GO (M1)" q34m "$evd/c-ci.md" ci
 check "34: ...the re-ruled record still reads defect" "$(cause34 q34m judge)" defect
+lowered34 "thin-question with a defect class" q34td "$evd/c-shell.md" thin-question
+lowered34 "thin-question with a finding" q34tf "$evd/c-find.md" thin-question
+lowered34 "thin-question over a same-head defect" q34m "$evd/c-ci.md" thin-question
+rc=0; wv q34c-thin-question NO-GO "$SHA_A" --evidence-file "$evd/c-ci.md" --cause thin-question >/dev/null 2>&1 || rc=$?
+check "34: a repeated thin-question writes rc 0" "$rc" 0
+check "34: a repeated thin-question remains supersedable" "$(cause34 q34c-thin-question judge)" thin-question
 printf 'class: other\nclass-reason: green now\n\nq34k ruled NO-GO on CI alone; every check is green at this head\n' > "$evd/g.md"
 rc=0; wv q34gc GO "$SHA_A" --evidence-file "$evd/g.md" --cause ci >/dev/null 2>"$tmp/34.err" || rc=$?
 check "34: --cause on a GO writes rc 0" "$rc" 0
@@ -1323,6 +1329,7 @@ check "34: ...and records authority" "$(cause34 q34ax judge)" authority
 rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
 check "34: an authority re-ruling into the same file as an authority NO-GO writes rc 0" "$rc" 0
 check "34: ...and stays authority" "$(cause34 q34ax judge)" authority
+lowered34 "thin-question over a same-head authority ruling" q34ax "$evd/c-ci.md" thin-question
 ASHA34=$(sha34 "$scope_dir/q34a/judge.md")
 printf 'class: other\nclass-reason: ruled\n\nq34a ruled NO-GO for want of an authority ruling; decision 1797 now rules it\n' > "$evd/g-a.md"
 refused34 "a GO naming an authority NO-GO with no --ruling" q34ar0 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34"

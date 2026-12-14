@@ -175,6 +175,14 @@ check "D1d: the writer writes the ci re-ruling into the same file (exit 0)" "$rc
 hv29 J judge "**GO** for head \`$B29\`." "2099-01-01T00:00:00Z" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 check "D1d: the writer's ci re-ruling over K's defect NO-GO kept defect" "$(grep '^nogo-cause:' "$V29/K/judge.md")" "nogo-cause: defect"
 s29 "D1d: J's GO naming that re-ruled record is refused (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
+hv29 K judge "**NO-GO** for head \`$B29\`." "2020-01-01T00:00:00Z" "nogo-cause: thin-question"
+printf 'K lacked the diff. Checked the full diff at this head.\n' > "$ev29"
+rc=0; env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$ROOT29" HIMMEL_CEILINGS_LEDGER="$GO_TMP/no-ceilings.tsv" \
+  bash "$HERE/write-verdict.sh" J GO "$B29" --pr 93 --evidence-file "$ev29" --model claude-opus-5-5 --effort high \
+    --supersedes "K/judge:$(sha29 "$V29/K/judge.md")" >/dev/null || rc=$?
+check "12771: a full review can name K's thin-question NO-GO" "$rc" 0
+check "12771: the newer signed GO lifts K at this head" "$(go29s "$B29")" "0:go"
+clear29
 rm -rf "$ev29d"
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
@@ -451,6 +459,9 @@ hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "
 check "11770-c: a real GO at the head written after K's ci NO-GO and naming it supersedes it" "$(go34 "$B29")" "0:go"
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
 check "11770-c2: a later real GO at the head that names nothing does not (exit 10, no GO)" "$(go34 "$B29")" "10:none"
+hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: defect"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
+check "12771: a newer signed GO naming a defect still refuses the plain GO" "$(go34 "$B29")" "10:none"
 rm -rf "$V29"
 VWRITTEN=$T2_29 verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." "$KP"-1-judge-K
 VWRITTEN=$T1_29 verdict "$ROOT29" J "**GO** for head \`$B29\`." "$KP"-1-judge-J

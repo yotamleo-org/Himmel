@@ -7,7 +7,7 @@
 # generates that line itself; the judge's prose comes from a file it wrote to
 # its scratch, so the command a judge types names nothing the guards key on.
 #
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
 #
 # `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
 # branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
@@ -166,16 +166,16 @@
 # A `layer-decision:` evidence line without its text|os|classifier|accept
 # keyword draws a stderr warning (review-round.sh would silently ignore it).
 #
-# `--cause <ci|outside-code|authority|defect>` records why a NO-GO stands, as the signed header
+# `--cause <ci|outside-code|authority|thin-question|defect>` records why a NO-GO stands, as the signed header
 # line `nogo-cause:`: ci when the only blocker is CI not finished or not green at that
 # head, outside-code when it lies outside the diff, authority when the only blocker is a
-# ruling only the operator can give (any class), defect for anything in the diff.
-# Only a ci, outside-code or authority NO-GO can ever be superseded at its head. The asked
-# cause is lowered to defect, with a stderr note and never a refusal (a refused NO-GO drops a
-# veto), for an unknown value, a class set other than exactly `other` (authority is exempt), a
-# `finding:` line, or a same-head NO-GO this one replaces in the same file whose own cause
-# (go_nogo_cause) is not ci, outside-code or authority, or is authority while the asked cause
-# is ci or outside-code. On a GO the option is ignored with a note.
+# ruling only the operator can give (any class), thin-question when the judge lacked
+# material to rule, defect for anything in the diff. A defect cannot be superseded.
+# An unknown cause, a class set other than exactly `other` (authority is exempt), or a
+# `finding:` line lowers the cause to defect with a stderr note. Refusing would drop a veto.
+# A replacement in the same file at the same head also records defect if the old cause
+# reads as defect or if a non-authority cause would bypass an authority ruling.
+# On a GO the option is ignored with a note.
 # `--ruling <decision id>` (a GO with --supersedes only) is required when a named NO-GO has
 # cause authority, and is refused when none does: the id must be a recorded (not reserved)
 # row of the bucket's rulings ledger (go_ruling_held), and is signed in as `ruling: <id>`.
@@ -185,7 +185,7 @@
 # replaces, as gen-judge-brief.py's `supersedes` key rendered it. Each entry must pass
 # go_supersede_entry_ok, name no go-pr- qid and not this qid, name a record that
 # go_nogo_records lists as a NO-GO for <head> on this PR, hash (go_record_sha256) to the
-# named sha and carry a ci, outside-code or authority cause; every NO-GO of a named qid
+# named sha and carry a ci, outside-code, authority or thin-question cause; every NO-GO of a named qid
 # at <head> must be named, and the evidence must name each qid as a whole word. Any failure exits
 # 2 and writes nothing. Each entry is signed into the header as `supersedes:`. On a
 # NO-GO the option is ignored with a note and checks nothing. Evidence carrying a
@@ -221,7 +221,7 @@ case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3di
 . "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -546,7 +546,7 @@ if grep -Eq '^(flipped|prior):' "$EVIDENCE"; then
     exit 2
 fi
 if grep -Eq '^nogo-cause:' "$EVIDENCE"; then
-    echo "write-verdict: the evidence carries a nogo-cause: line; pass --cause <ci|outside-code|authority|defect> and the writer records it" >&2
+    echo "write-verdict: the evidence carries a nogo-cause: line; pass --cause <ci|outside-code|authority|thin-question|defect> and the writer records it" >&2
     exit 2
 fi
 if grep -Eq '^ruling:' "$EVIDENCE"; then
@@ -886,7 +886,7 @@ fi
 if [ "$CAUSE_SET" -eq 1 ]; then
     cause_why=""
     case "$CAUSE" in
-        ci|outside-code|authority)
+        ci|outside-code|authority|thin-question)
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
             if [ "$CAUSE" != authority ] && [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
                 cause_why="the class set is not exactly other"
@@ -896,13 +896,13 @@ if [ "$CAUSE_SET" -eq 1 ]; then
                     | grep -qE '^\*\*NO-GO\*\* for head `'"$HEAD"'`\.?$'; then
                 old_cause=$(go_nogo_cause "$SCOPE" "$QID" "$NAME" < "$TARGET")
                 case "$old_cause" in
-                    ci|outside-code) ;;
+                    ci|outside-code|thin-question) ;;
                     authority) [ "$CAUSE" = authority ] || cause_why="it replaces a same-head authority NO-GO in $TARGET, which needs an operator ruling to lift" ;;
-                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci, outside-code or authority" ;;
+                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci, outside-code, authority or thin-question" ;;
                 esac
             fi ;;
         defect) ;;
-        *) cause_why="not one of ci, outside-code, authority, defect" ;;
+        *) cause_why="not one of ci, outside-code, authority, thin-question, defect" ;;
     esac
     if [ -n "$cause_why" ]; then
         echo "write-verdict: --cause $CAUSE recorded as defect ($cause_why)" >&2
@@ -960,9 +960,9 @@ if [ -n "$SUPERSEDES" ]; then
             || sup_refuse "$sup_f no longer hashes to $sup_s: it changed after the brief pinned it, so the chief re-briefs"
         sup_c=$(printf '%s' "$sup_snap" | go_nogo_cause "$SCOPE" "$sup_q" "$sup_n")
         case "$sup_c" in
-            ci|outside-code) ;;
+            ci|outside-code|thin-question) ;;
             authority) sup_auth=1 ;;
-            *) sup_refuse "$sup_f has cause $sup_c: only a ci, outside-code or authority NO-GO can be superseded" ;;
+            *) sup_refuse "$sup_f has cause $sup_c: only a ci, outside-code, authority or thin-question NO-GO can be superseded" ;;
         esac
         sup_named="$sup_named$sup_q $sup_n"$'\n'
         sup_qids="$sup_qids$sup_q"$'\n'

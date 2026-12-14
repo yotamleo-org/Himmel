@@ -1,6 +1,6 @@
 // Reads a judge call's result and builds the bounded artifact the parent gets.
 //   parse <raw-result.json> <requested-head> <evidence-out>
-//     prints one JSON line: {status, reason, verdict, verdict_head, cost_usd}; status VERDICT means the
+//     prints one JSON line: {status, reason, verdict, verdict_head, cost_usd, cause?}; status VERDICT means the
 //     first line is a verdict naming the requested head and the evidence behind it is in <evidence-out>.
 //   artifact <out.json> [key=value ...] [--excerpt <file>]
 //     writes the artifact (mode 600): every field bounded, the excerpt cut to EXCERPT_MAX bytes.
@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const EXCERPT_MAX = 8192;
 const EVIDENCE_MAX = 32768;
 const REASON_MAX = 300;
+const FINDING_LINE = /^[^a-z]*finding[^a-z]*:/i;
 const VERDICT_LINE = /^\*\*(GO|NO-GO)\*\*(?: for head `([0-9a-f]{40})`)?\.?$/;
 
 const cut = (s, n) => (Buffer.byteLength(s) <= n ? s : Buffer.from(s).subarray(0, n).toString('utf8').replace(/�+$/, ''));
@@ -37,7 +38,16 @@ function parse(rawFile, head, evidenceOut) {
   if (!evidence) return out('MISSING', 'a verdict with no evidence behind it', { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
   if (Buffer.byteLength(evidence) > EVIDENCE_MAX) return out('ERROR', `the evidence is over ${EVIDENCE_MAX} bytes; not recorded cut`, { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
   writeFileSync(evidenceOut, `${evidence}\n`, { mode: 0o600 });
-  return out('VERDICT', 'verdict parsed', { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
+  const parsed = { cost_usd: cost, verdict: m[1], verdict_head: m[2] };
+  if (m[1] === 'NO-GO') {
+    const lines = evidence.split(/\r?\n/).map((line) => line.trimEnd());
+    const causes = lines.filter((line) => line.trimStart().startsWith('cause:'));
+    const classes = lines.filter((line) => line.trimStart().startsWith('class:'));
+    if (causes.length === 1 && causes[0] === 'cause: thin-question' &&
+        classes.length === 1 && classes[0] === 'class: other' &&
+        !lines.some((line) => FINDING_LINE.test(line))) parsed.cause = 'thin-question';
+  }
+  return out('VERDICT', 'verdict parsed', parsed);
 }
 
 function artifact(outFile, rest) {
