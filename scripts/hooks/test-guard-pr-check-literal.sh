@@ -2931,6 +2931,8 @@ W=/srv; W=x bash scripts/cr/impacted-suites.sh
 PATH=/srv; grep bash scripts/cr/*.sh
 BASH_ENV=/srv/x; grep bash scripts/cr/*.sh
 W=a[1]; rtk proxy grep bash scripts/cr/*.sh
+rtk proxy W=/srv/x; rtk proxy grep bash scripts/cr/*.sh
+timeout 5 W=/srv/x; rtk proxy grep bash scripts/cr/*.sh
 rtk proxy grep bash scripts/cr/*.sh; echo $?[1]
 grep bash scripts/cr/*.sh; echo ${(e)v}
 python3 -c "import os; os.system('bash scripts/cr/impacted-suites.sh')"

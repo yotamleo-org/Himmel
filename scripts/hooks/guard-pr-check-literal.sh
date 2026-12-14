@@ -1791,6 +1791,7 @@ mention_only_wide() {
                     [[ ${ST_W[k + 1]} =~ ^[0-9]+([.][0-9]+)?[smhd]?$ ]] || return 1
                 fi
                 k=$((k + 2))
+                [ "${ST_A[k]}" = 0 ] || return 1
                 cw=-1
                 continue
                 ;;
