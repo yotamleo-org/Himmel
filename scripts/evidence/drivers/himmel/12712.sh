@@ -37,7 +37,7 @@ chmod +x "$w/bin/yt-dlp"
 run() {
     : > "$w/runs"
     PATH="$w/bin:$PATH" HOME="$w/home" HARVEST_SCRAPE_DENY="" STUB_LOG="$w/runs" STUB_SUBS="$PWD/$subs" STUB_VID="$vid" \
-        REFUSE_TRANSLATED="$1" python3 "$helper" --video-id "$vid"--from-html "$fix/watch.html" > "$w/out.json" || return 1
+        REFUSE_TRANSLATED="$1" python3 "$helper" --video-id "$vid" --from-html "$fix/watch.html" > "$w/out.json" || return 1
     sed 's/^/   requested: --sub-langs /' "$w/runs"
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["transcript"]), d["transcript_lang"], d["transcript_error"])' "$w/out.json"
 }
