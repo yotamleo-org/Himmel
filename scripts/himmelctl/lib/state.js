@@ -109,6 +109,19 @@ function hasMigratedOff(target) {
   return Boolean(target && target.items && Object.values(target.items).some(isMigratedOff));
 }
 
+function carryMigratedOff(state, fromEntry, toKey) {
+  for (const [id, item] of Object.entries((fromEntry && fromEntry.items) || {})) {
+    if (!isMigratedOff(item)) continue;
+    if (!state.targets[toKey]) state.targets[toKey] = { items: {} };
+    state.targets[toKey].items[id] = { enabled: false, overrides: { ...item.overrides } };
+  }
+}
+
+function restoreTarget(state, key, entry) {
+  if (entry === null) delete state.targets[key];
+  else state.targets[key] = entry;
+}
+
 function migrateTargetItems(target, manifest, cachedAnswers) {
   const scope = cachedAnswers.scope;
   let changed = false;
@@ -369,7 +382,7 @@ function cli(argv) {
 module.exports = {
   load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedDesired, additiveReconcile, dropRetiredItems,
-  addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff,
+  addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff, carryMigratedOff, restoreTarget,
 };
 
 if (require.main === module) {

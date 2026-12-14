@@ -466,8 +466,7 @@ function undo() {
     if (snap.userPre !== null) record(snap.userFile, current);
   }
   const state = stateLib.load();
-  if (snap.targetPre === null) delete state.targets.user;
-  else state.targets.user = snap.targetPre;
+  stateLib.restoreTarget(state, 'user', snap.targetPre);
   stateLib.save(state);
   if (snap.graphify !== null && graphifyEntry() === null) {
     const file = claudeJsonFile();

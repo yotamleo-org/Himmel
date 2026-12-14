@@ -4891,11 +4891,7 @@ async function cmdScopeSet(args) {
 
   const targetProfile = profileForVault(cachedAnswers);
   const oldEntry = state.targets[oldTargetKey];
-  for (const [id, oldItem] of Object.entries((oldEntry && oldEntry.items) || {})) {
-    if (!stateLib.isMigratedOff(oldItem)) continue;
-    if (!state.targets[newTargetKey]) state.targets[newTargetKey] = { items: {} };
-    state.targets[newTargetKey].items[id] = { enabled: false, overrides: { ...oldItem.overrides } };
-  }
+  stateLib.carryMigratedOff(state, oldEntry, newTargetKey);
   const newEntry = stateLib.reconcileTarget(state, manifest, cachedAnswers, { profile: targetProfile, scope: newScope });
   if (oldEntry && oldEntry.items) {
     for (const item of manifest.items) {
