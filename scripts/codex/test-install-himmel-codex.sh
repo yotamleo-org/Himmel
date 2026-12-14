@@ -401,9 +401,15 @@ S="$TMP/P4"; fix_state "$S" 2.0.0
 printf '[plugins."retired@himmel"]\nenabled = true\n' > "$TMP/fix-codex-home/config.toml"
 manifest="$FIX/marketplace/.claude-plugin/marketplace.json"
 cp "$manifest" "$manifest.saved"
-printf '{"name":"himmel","plugins":[{"name":"handover"},null]}\n' > "$manifest"
-frun "$S" >/dev/null
-assert_log_lacks "$S/calls.log" "plugin remove" "P4 incomplete manifest never authorizes plugin removal"
+for entry in 'null' '{"name":"himmel-ops "}'; do
+  printf '{"name":"himmel","plugins":[{"name":"handover"},%s]}\n' "$entry" > "$manifest"
+  if out="$(frun "$S" 2>&1)" && grepq "$out" -F 'incomplete marketplace manifest'; then
+    pass "P4 warns and completes with invalid entry $entry"
+  else
+    fail "P4 expected a warning and successful exit for $entry: $out"
+  fi
+  assert_log_lacks "$S/calls.log" "plugin remove" "P4 invalid entry $entry never authorizes plugin removal"
+done
 mv "$manifest.saved" "$manifest"
 
 echo "== scenario Q: without jq the installer says so once and skips the refresh and prune =="

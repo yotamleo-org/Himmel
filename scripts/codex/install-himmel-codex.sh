@@ -170,10 +170,10 @@ done
 if [ "$HAVE_JQ" = "1" ]; then
   if known="$(jq -ers --arg market "$MARKET" '
       select(length == 1) | .[0] | select(.name == $market)
-      | .plugins | select(type == "array" and all(.[]; .name | type == "string" and length > 0))
+      | .plugins | select(type == "array" and all(.[]; .name | type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")))
       | .[].name' "$MANIFEST" 2>/dev/null)"; then
     if ! configured="$(configured_plugins 2>/dev/null)"; then
-      echo "WARN        : cannot read plugin keys from config.toml (requires Python 3 with tomllib or tomli). Pruning listed plugins only." >&2
+      echo "WARN        : cannot read plugin keys from config.toml (python3 -I needs tomllib or a system installation of tomli). Pruning listed plugins only." >&2
       configured=""
     fi
     gone="$(printf '%s\n' "$plugin_list" "$configured" | awk -v m="@$MARKET" 'length($1) > length(m) && substr($1, length($1) - length(m) + 1) == m && !seen[$1]++ {print $1}' \
