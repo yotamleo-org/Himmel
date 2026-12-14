@@ -11,23 +11,26 @@ command -v jq >/dev/null 2>&1 || { echo "setup: jq is absent"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-12779.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="/dev/null"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
 repo="$w/anchor"
 wt="$w/wt"
 git init -q -b main "$repo" || { echo "setup: no fixture repository"; exit 2; }
-mkdir -p "$repo/scripts/cr"
-echo 'echo suites' >"$repo/scripts/cr/impacted-suites.sh"
-echo ': handoff' >"$repo/scripts/cr/anchor-handoff.sh"
+{ mkdir -p "$repo/scripts/cr" &&
+    echo 'echo suites' >"$repo/scripts/cr/impacted-suites.sh" &&
+    echo ': handoff' >"$repo/scripts/cr/anchor-handoff.sh"; } || { echo "setup: no gate files"; exit 2; }
 { git -C "$repo" add -A && git -C "$repo" commit -q -m base; } || { echo "setup: no base commit"; exit 2; }
 git -C "$repo" worktree add -q -b feat/x "$wt" || { echo "setup: no worktree"; exit 2; }
-echo ': edited' >>"$wt/scripts/cr/impacted-suites.sh"
+echo ': edited' >>"$wt/scripts/cr/impacted-suites.sh" || { echo "setup: edit failed"; exit 2; }
 
 bad=""
 check() {
-    local want="$1" cmd="$2" rc=0
-    jq -cn --arg c "$cmd" --arg d "$wt" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
-        HIMMEL_REPO="$repo" bash "$hook" >/dev/null 2>&1 || rc=$?
+    local want="$1" cmd="$2" rc=0 payload
+    payload=$(jq -cn --arg c "$cmd" --arg d "$wt" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}') ||
+        { echo "setup: cannot build payload"; exit 2; }
+    HIMMEL_REPO="$repo" bash "$hook" <<<"$payload" >/dev/null 2>&1 || rc=$?
     echo "   exit $rc (want $want): $cmd"
     [ "$rc" = "$want" ] || bad="$bad [$cmd]"
 }

@@ -289,8 +289,9 @@ st_tokenize() {
         c=${s:i:1}
         top=''
         [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
-        if [[ $c = '$' && ${s:i+1} =~ ^$ZSH_PARAM_RE ]]; then
-            ST_ZSH=1
+        if [[ $c = '$' ]]; then
+            _c_join_continuations "${s:i+1}"
+            [[ $REPLY =~ ^$ZSH_PARAM_RE ]] && ST_ZSH=1
         fi
         if [ "$top" = D ]; then
             case "$c" in
@@ -712,7 +713,7 @@ _st_sed_script() {
 
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
-if [ "$PR_TOKENIZED" = 0 ] || [[ $cmd == *$'\\\n'* ]]; then
+if [ "$PR_TOKENIZED" = 0 ]; then
     if [[ $flat =~ \$$ZSH_PARAM_RE || $flat =~ [^[:space:]]\(e ]]; then ST_ZSH=1; fi
 fi
 if [ "$ST_ZSH" = 1 ]; then

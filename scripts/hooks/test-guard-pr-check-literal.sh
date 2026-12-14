@@ -2949,6 +2949,12 @@ rtk proxy grep x scripts/cr/*.sh; echo status=$?
 rtk grep proxy scripts/cr/*.sh
 grep x scripts/cr/*.sh; echo \$=W
 ALLOW12779
+run "12779 continued literal search -> allow" 0 \
+    "$(payload "grep -F '\$=W' \\
+scripts/cr/*.sh" "$WT")" "$HR"
+run "12779 continued escaped search -> allow" 0 \
+    "$(payload "grep -F \\\${~W} \\
+scripts/cr/*.sh" "$WT")" "$HR"
 while IFS= read -r v; do
     run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done <<'DENY12779'
