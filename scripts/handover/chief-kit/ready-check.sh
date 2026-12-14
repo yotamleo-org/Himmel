@@ -3840,7 +3840,7 @@ c22_verdict() (
             c22_vargs=("$c22_route" "$4" "$c22_sess" --pr "$3" --require-cross-family true --model "$m" --provider "$c22_prov" --effort "$c22_eff")
             [ -z "${5:-}" ] || c22_vargs+=(--branch "$5")
             if [ "$c22_prov" = anthropic ]; then
-                c22_repo=$(go_origin_slug "$2") || { printf 'FAIL\tcannot resolve lane origin\n'; exit 0; }
+                c22_repo=$(go_origin_slug "$2" --qualified) || { printf 'FAIL\tcannot resolve lane origin\n'; exit 0; }
                 c22_bound=$(sed -n 's/^bound-from: //p' <<< "$hdr")
                 c22_source=$f
                 if [ -n "$c22_bound" ]; then

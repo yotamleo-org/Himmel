@@ -122,11 +122,9 @@ clean_review() {
 }
 no_prior_pr() {
   local prs
-  local state
-  for state in closed open; do
-    prs=$(gh pr list --repo "$ORIGIN" --head "$BRANCH" --state "$state" --json number) &&
-      jq -se 'length == 1 and .[0] == []' <<< "$prs" >/dev/null || return 1
-  done
+  prs=$(gh pr list --repo "$ORIGIN" --head "$BRANCH" --state all --limit 1000 --json state,isCrossRepository) &&
+    jq -se 'length == 1 and (.[0] | type == "array" and length < 1000 and
+      all(.[]; .state == "MERGED" or (.state == "CLOSED" and .isCrossRepository == true)))' <<< "$prs" >/dev/null
 }
 SCOPE="pr"
 JD_ARGS=("$PR")

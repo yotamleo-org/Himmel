@@ -671,7 +671,7 @@ go_legacy_native_claude_declared() {
 }
 
 go_check_verdict_route() {
-    local route header session vrepo bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
+    local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if grep -qE '^delta: no-op[[:space:]]*$' <<< "$1"; then
@@ -717,8 +717,10 @@ go_check_verdict_route() {
     bound=$(sed -n 's/^bound-from: //p' <<< "$header")
     [ -z "$bound" ] || vargs+=(--bound-from "$bound")
     vrepo=$(sed -n 's/^repo: //p' <<< "$header")
-    if [ -z "$vrepo" ]; then vrepo=$(go_origin_slug "$2") || vrepo=""; fi
-    [ -z "$vrepo" ] || vargs+=(--repo "$vrepo")
+    origin=$(go_origin_slug "${6:-$2}" --qualified) || origin=""
+    if [ -n "$origin" ] && { [ -z "$vrepo" ] || [ "${origin#*/}" = "$(printf '%s' "$vrepo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; }; then
+        vargs+=(--repo "$origin")
+    fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
     delta_why=""
     if [ -n "${6:-}" ]; then

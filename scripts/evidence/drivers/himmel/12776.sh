@@ -43,8 +43,8 @@ cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
     "pr list") case " $* " in
-        *" --state closed "*) cat "$HOME/closed" ;;
-        *) cat "$HOME/list" ;;
+        *" --repo example.org/example/himmel --head feat/review --state all "*) cat "$HOME/list" ;;
+        *) exit 1 ;;
     esac ;;
     "pr view") cat "$HOME/pr" ;;
     "repo view") echo example/himmel ;;
@@ -75,8 +75,7 @@ export REVIEW_HEAD
 h=$REVIEW_HEAD
 bash scripts/cr/set-impl-family.sh --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
 echo 'Review app and check the report.' > "$w/q"
-echo '[]' > "$w/list"
-echo '[]' > "$w/closed"
+echo '[{"state":"CLOSED","isCrossRepository":true},{"state":"MERGED","isCrossRepository":false}]' > "$w/list"
 route() { node scripts/lanes/route.mjs ask --kind judge --phase "$1" --delta-class trust --head "$h" --no-lanes --record | jq -er .route_id; }
 r=$(route first)
 judge() {
@@ -98,7 +97,7 @@ cmp "$w/q" "$logs/judge-question-good.txt"
 grep -q 'repo=example/himmel scope=branch pr=-' "$logs/api-judge-good.log" || fail "origin or scope"
 echo 'recorded branch GO and independent lane GO'
 git update-ref refs/remotes/origin/feat/review "$h"
-echo '[{"number":7}]' > "$w/list"
+echo '[{"state":"OPEN","isCrossRepository":false}]' > "$w/list"
 jq -nc --arg h "$h" '{state:"OPEN",headRefName:"feat/review",headRefOid:$h,baseRefName:"main",isCrossRepository:false}' > "$w/open"
 for edit in '.state="CLOSED"' '.isCrossRepository=true' '.headRefOid="0000000000000000000000000000000000000000"' '.headRefName="wrong"' '.baseRefName="other"'; do
     echo "$edit"
@@ -140,6 +139,10 @@ echo "bound lane to PR 7"
 ready | grep -F '[PASS] 22.' | cut -d ';' -f 1 || fail "item 22"
 trust >/dev/null || fail "trust-reviewed GO"
 echo "trust-reviewed GO written"
+git remote set-url origin https://mirror.example.org/example/himmel.git
+refuse 5 'artifact origin does not match' trust
+refuse 1 'artifact origin does not match' ready
+git remote set-url origin https://example.org/example/himmel.git
 [ "$(grep -c '^You are a judge' "$w/prompts")" = 1 ] || fail "extra judge call"
 cp "$lane" "$w/lane"
 echo edit >> "$lane"
@@ -153,10 +156,9 @@ echo '[]' > "$w/list"
 r2=$(route re-judge) || fail "second route"
 rm "$w/list"
 refuse 2 'PR list is unreadable' judge blocked "$r2"
-echo '[]' > "$w/list"
-echo '[{"number":7}]' > "$w/closed"
+echo '[{"state":"CLOSED","isCrossRepository":false}]' > "$w/list"
 refuse 2 'closed PR' judge blocked "$r2"
-echo '[]' > "$w/closed"
+echo '[]' > "$w/list"
 echo edit >> app
 refuse 2 'worktree must be clean' judge dirty "$r2"
 git show HEAD:app > app
@@ -185,7 +187,7 @@ jq -e '.status=="RECORDED" and .lane_status=="RECORDED" and .base==null' "$direc
 ready | grep -F '[PASS] 22.' | cut -d ';' -f 1 || fail "PR-mode item 22"
 export HIMMELCTL_CACHE_DIR=$w/cache HANDOVER_DIR=$w/records
 TRUST=NO-GO STUB_LANE=NO-GO judge veto "$r2" >/dev/null || fail "branch veto"
-echo '[{"number":7}]' > "$w/list"
+echo '[{"state":"OPEN","isCrossRepository":false}]' > "$w/list"
 refuse 6 'holds a NO-GO for head' bind_trust
 refuse 6 'holds a NO-GO for head' bind_lane
 refuse 10 'holds a NO-GO for head' trust
