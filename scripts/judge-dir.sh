@@ -19,16 +19,21 @@
 set -uo pipefail
 
 die() { echo "judge-dir: $*" >&2; exit "${2:-1}"; }
-T3_THREAD=""
+DIR_ID="" PREFIX=t3
 case "${BASH_SOURCE[0]}" in */*) _jd_dir="${BASH_SOURCE[0]%/*}" ;; *) _jd_dir=. ;; esac
 if [ "${1:-}" = "--t3" ]; then
     [ "$#" -eq 2 ] || die "usage: judge-dir.sh --t3 <thread-id>" 2
-    T3_THREAD="$2"
+    DIR_ID="$2"
     # shellcheck source=lib/t3-thread-id.sh
     # shellcheck disable=SC1091
     . "$_jd_dir/lib/t3-thread-id.sh" 2>/dev/null || die "cannot read lib/t3-thread-id.sh"
-    t3_thread_id_ok "$T3_THREAD" || die "T3 thread id must start with an alphanumeric character, be 1-256 chars of [A-Za-z0-9._:-] or %XX and contain no '..' or encoded . / \\ NUL, got [$T3_THREAD]" 2
+    t3_thread_id_ok "$DIR_ID" || die "T3 thread id must start with an alphanumeric character, be 1-256 chars of [A-Za-z0-9._:-] or %XX and contain no '..' or encoded . / \\ NUL, got [$DIR_ID]" 2
     PR="" SUF=""
+elif [ "${1:-}" = --branch ]; then
+    [ "$#" -ge 2 ] && [ "$#" -le 3 ] || die "usage: judge-dir.sh --branch <name> [suffix]" 2
+    DIR_ID=$2 PREFIX=b SUF=${3:-}
+    case "$DIR_ID" in ''|-*|*[!A-Za-z0-9._/-]*|*..*|/*|*/) die "invalid branch" 2 ;; esac
+    case "$SUF" in ''|[a-z]) ;; *) die "suffix must be one letter a-z" 2 ;; esac
 else
     [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "usage: judge-dir.sh <PR-number> [suffix a-z] | --t3 <thread-id>" 2
     PR="$1"; SUF="${2:-}"
@@ -46,13 +51,13 @@ else
         || die "cannot read lib/himmel-tmp.sh"
     SCRATCH_ROOT="$(himmel_judge_scratch_root)" || die "no disk temp root: scripts/lib/himmel-tmp.sh refused it (a RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run judge-dir.sh again"
 fi
-if [ -n "$T3_THREAD" ]; then
-    t3_hash="$(printf '%s' "$T3_THREAD" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1 | cut -c1-16)"
-    [ "${#t3_hash}" -eq 16 ] || die "cannot hash T3 thread id (sha256sum/shasum missing)" 1
-    t3_pre="$(printf '%s' "$T3_THREAD" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-16)"
-    t3_pre="${t3_pre%-}"
-    [ -n "$t3_pre" ] || t3_pre="thread"
-    DIR="$SCRATCH_ROOT/t3-${t3_pre}-${t3_hash}"
+if [ -n "$DIR_ID" ]; then
+    id_hash="$(printf '%s' "$DIR_ID" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1 | cut -c1-16)"
+    [ "${#id_hash}" -eq 16 ] || die "cannot hash judge directory id (sha256sum/shasum missing)" 1
+    id_pre="$(printf '%s' "$DIR_ID" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-16)"
+    id_pre="${id_pre%-}"
+    [ -n "$id_pre" ] || id_pre="thread"
+    DIR="$SCRATCH_ROOT/$PREFIX-${id_pre}-${id_hash}$SUF"
 else
     DIR="$SCRATCH_ROOT/j$PR$SUF"
 fi
@@ -85,7 +90,7 @@ pcomm_of() {
 holder=""; p="$PPID"; n=0
 while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 32 ]; do
     if [ -f "$SESSIONS/$p.json" ]; then holder="$p"; break; fi
-    if [ -n "$T3_THREAD" ]; then
+    if [ -n "$DIR_ID" ]; then
         case "$(pcomm_of "$p" 2>/dev/null || true)" in
             agy|codex|copilot|cursor|grok|t3code) holder="$p"; break ;;
         esac
@@ -107,7 +112,7 @@ if [ ! -e "$DIR" ] && [ ! -L "$DIR" ]; then
 fi
 dir_mode="$(stat -c %a "$DIR" 2>/dev/null || stat -f %Lp "$DIR" 2>/dev/null)" || dir_mode=""  # swallow-ok: an unread mode is not 700, so the dir is refused below
 [ -d "$DIR" ] && [ -O "$DIR" ] && [ ! -L "$DIR" ] && [ ! -L "$DIR/.holder" ] || die "refusing $DIR: not ours or a symlink"
-if [ -n "$T3_THREAD" ]; then
+if [ -n "$DIR_ID" ]; then
     [ "$dir_mode" = 700 ] || die "refusing $DIR: not a 0700 directory this uid owns"
 fi
 # the holder check and the holder write below are one critical section: two judges

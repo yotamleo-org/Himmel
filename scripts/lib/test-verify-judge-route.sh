@@ -128,7 +128,7 @@ trust() {
 }
 verify() {
     ( cd "$FX" && node "$VERIFY" "$ROUTE" "$SHA" "$CLAUDE_CODE_SESSION_ID" --branch feat/codex-work \
-        --model gemini-4-carbon --provider gemini --effort high --pr 201 "$@" 2>&1 )
+        --model gemini-4-carbon --provider gemini --effort high --pr 201 --repo "$NWO" "$@" 2>&1 )
 }
 
 echo "== base shape: an API verdict with no route_id =="
@@ -170,6 +170,43 @@ check "6e2. a T3 writer session holding '..' is refused" "$rc" 2
 has "6e2. names the writer session" "$out" "writer session"
 check "6f. no refusal spent anything" "${spent:+$(cat "$TMP/credit-ledger.json")}" "$spent"
 check "6g. the spend baseline was read" "${spent:+read}" read
+
+# shellcheck source=scripts/lib/go-gate.sh
+. "$GO_GATE"
+NWO=$(go_origin_slug "$FX")
+mkdir -p "$TMP/branch"
+src="$TMP/branch/judge.md"
+printf 'signed source bytes\n' > "$src"
+printf 'question\n' > "$LOGS/judge-question-branch.txt"
+question=$(_go_sha256 < "$LOGS/judge-question-branch.txt")
+jq -n --arg head "$SHA" --arg path "$src" --arg question "$question" \
+    '{qid:"branch",pr:null,base:"main",branch:"feat/codex-work",head:$head,verdict_head:$head,status:"RECORDED",model:"gemini-4-carbon",verdict:"GO",verdict_path:$path,question_sha256:$question}' > "$LOGS/judge-call-branch.json"
+common="lane=api-gemini role=judge session_id=$CLAUDE_CODE_SESSION_ID route_id=$ROUTE model=gemini-4-carbon asked_effort=high provider=gemini"
+digests="qid=branch verdict=GO verdict_sha256=$(_go_sha256 < "$src") artifact_sha256=$(_go_sha256 < "$LOGS/judge-call-branch.json")"
+v2="$common repo=$NWO scope=branch pr=- head=$SHA branch=feat/codex-work base=main $digests question_sha256=$question lane_verdict=none lane_sha256=none"
+sign_record() {
+    printf '%s mac=%s\n' "$1" "$(go_msg_mac "himmel-api-judge-v$2" "$1")" > "$LOGS/api-judge-branch.log"
+}
+sign_record "$v2" 2
+out=$(verify --bound-from branch/judge.md); check 'v2 bound branch GO' "$?" 0
+out=$(verify); check 'no unbound branch trust' "$?" 2
+has 'binding reason' "$out" 'bound-from'
+out=$(verify --bound-from other/judge.md); check 'no transplanted branch trust' "$?" 2
+has 'transplant reason' "$out" 'bound-from'
+out=$(cd "$FX" && node "$VERIFY" --bind-check "$ROUTE" "$SHA" 201 "$NWO" feat/codex-work main "$src")
+check 'v2 bind-check' "$?" 0
+sign_record "$v2" 1
+out=$(verify --bound-from branch/judge.md); check 'wrong v2 domain refused' "$?" 2
+has 'v2 domain reason' "$out" 'signature does not verify'
+jq '.pr="201"' "$LOGS/judge-call-branch.json" > "$TMP/pr"
+mv "$TMP/pr" "$LOGS/judge-call-branch.json"
+v1="$common head=$SHA branch=feat/codex-work pr=201 ${digests% artifact*} artifact_sha256=$(_go_sha256 < "$LOGS/judge-call-branch.json")"
+sign_record "$v1" 2
+out=$(verify); check 'wrong v1 domain refused' "$?" 2
+has 'v1 domain reason' "$out" 'signature does not verify'
+sign_record "$v1" 1
+out=$(verify); check 'legacy v1 still verifies' "$?" 0
+rm "$LOGS/api-judge-branch.log"
 
 echo "== routed API verdict =="
 out="$(judge routed 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
