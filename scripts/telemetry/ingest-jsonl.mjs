@@ -463,6 +463,7 @@ function ingestSnapshot(db, ledgerId, snap, { now, onPhase }) {
         db.exec('BEGIN IMMEDIATE');
       }
     }
+    if (seal && position < sealBytes) throw sourceChanged();
     segment.finish();
     if (gen.hot) torn = position < hot.size;
     else if (next !== gen.first + gen.count) throw discontinuity(ledgerId);

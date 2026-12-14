@@ -285,7 +285,23 @@ test('lineage: a rewritten sealed prefix is refused before unseen archived rows 
   assert.deepEqual(w.history(), before);
 });
 
-test('lineage: a sealed row rewritten while the hot file is being read is not committed', t => {
+test('lineage: a hot file truncated after the seal check commits nothing and leaves no poisoned cursor', t => {
+  const w = world(t);
+  const file = w.paths['hook-runs'];
+  w.append('hook-runs', hooks(12_000, 0, 200));
+  w.compact('hook-runs');
+  const original = fs.readFileSync(file);
+  let batches = 0;
+  const onPhase = phase => {
+    if (phase === 'after-batch' && !batches++) fs.truncateSync(file, original.indexOf('\n') + 20);
+  };
+  assert.throws(() => w.ingest('hook-runs', { onPhase }), /prefix hash mismatch/);
+  assert.equal(w.query('SELECT count(*) AS n FROM jsonl_occurrence_facts')[0].n, 10_000);
+  fs.writeFileSync(file, original);
+  assert.equal(w.ingest('hook-runs').total, 12_000);
+});
+
+test('lineage: a sealed row rewritten after the seal check is not committed', t => {
   const w = world(t);
   const file = w.paths['hook-runs'];
   w.append('hook-runs', hooks(12_000, 0, 200));
