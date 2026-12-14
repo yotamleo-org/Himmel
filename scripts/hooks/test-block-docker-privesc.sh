@@ -79,6 +79,7 @@ assert_rc "unknown bool before --privileged"   2 "$(run_case "$(j_bash 'docker r
 assert_rc "quoted spaced value then flag"      2 "$(run_case "$(j_bash 'docker run -e "A=x y" --privileged img')")"
 assert_rc "unreadable word then flag"          2 "$(run_case "$(j_bash 'docker run $OPTS --privileged img')")"
 assert_rc "PowerShell splat then flag"         2 "$(run_case "$(printf '{"tool_name":"PowerShell","tool_input":{"command":"docker run @opts --privileged img"}}')")"
+assert_rc "PowerShell flag after image"         0 "$(run_case "$(printf '{"tool_name":"PowerShell","tool_input":{"command":"docker run --rm alpine echo --privileged"}}')")"
 assert_rc "redirect then flag"                 2 "$(run_case "$(j_bash 'docker run >log --privileged img')")"
 
 assert_rc "docker ps"                          0 "$(run_case "$(j_bash 'docker ps')")"

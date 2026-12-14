@@ -426,8 +426,7 @@ if [ "$tool" != PowerShell ]; then
 fi
 
 IMAGE_STOP=1
-case "$cmd" in *[\'\"\\\$\`\<\>]*) IMAGE_STOP=0 ;; esac
-[ "$tool" != PowerShell ] || IMAGE_STOP=0
+case "$cmd" in *[!A-Za-z0-9._:/=\;\&\|[:space:]-]*) IMAGE_STOP=0 ;; esac
 legacy_blocked "$cmd" && deny_priv
 legacy_blocked "$cmd_nq" && deny_priv
 exit 0
