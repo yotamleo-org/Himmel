@@ -34,7 +34,7 @@ assert_not_contains() {
 }
 assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected='$2' actual='$3'"; fi; }
 
-TMP_ROOT=$(mktemp -d) || exit 1
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-fdi.XXXXXX") || exit 1
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 export HIMMEL_CONFIG_DIR="$TMP_ROOT/config"
 
