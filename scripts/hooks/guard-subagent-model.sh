@@ -275,7 +275,7 @@ need_reason=0
 if [ -z "$model_trimmed" ] && [ "$subagent_type" != "fork" ] && ! agent_pins_cheap_model "$subagent_type"; then
     if [ "${SUBAGENT_MODEL_OK:-0}" = "1" ]; then
         warn "SUBAGENT_MODEL_OK=1 — the model deny skipped by explicit session override"
-    elif printf '%s\n' "$reason_text" | grep -qE 'REASON:|ESCALATION:|\*\*(Reason|Tier|Effort exception):\*\*'; then
+    elif grep -qE 'REASON:|ESCALATION:|\*\*(Reason|Tier|Effort exception):\*\*' <<< "$reason_text"; then
         need_reason=1
     else
         unnamed_deny
