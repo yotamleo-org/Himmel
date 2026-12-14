@@ -206,7 +206,7 @@ same 'retired: --view user exits 2' "rc=$rc" 'rc=2'
 contains 'retired: --view user names the config UI Fleet page' "$(cat "$W/stderr.log")" 'Fleet page'
 same 'retired: --view user writes no shift page' "$([ -e "$NH/chief-shift-board.html" ] && echo present || echo absent)" 'absent'
 same 'retired: a plain run prints the board json path' "$(run_nh)" "$NH/chief-nh.board.json"
-same 'retired: a plain run leaves only the chief doc and its board json in the bucket' "$(find "$NH" -type f -printf '%f\n' | sort | tr '\n' ' ')" 'chief-nh.board.json chief-nh.md '
+same 'retired: a plain run leaves only the chief doc and its board json in the bucket' "$(find "$NH" -type f -exec basename {} \; | sort | tr '\n' ' ')" 'chief-nh.board.json chief-nh.md '
 node "$HERE/board-section.mjs" --doc "$NH/chief-nh.md" set note --title 'Worker note' --body 'kept for the Fleet page' >/dev/null; rc=$?
 same 'sections: board-section.mjs writes the sidecar beside the chief doc' "$rc:$([ -f "$NH/chief-nh.sections.json" ] && echo present || echo absent)" '0:present'
 nh_sections_before="$(cksum < "$NH/chief-nh.sections.json")"

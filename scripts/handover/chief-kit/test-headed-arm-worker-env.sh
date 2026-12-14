@@ -74,7 +74,8 @@ base="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
 marked="$(HIMMEL_WORKER=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
 check "W6 HIMMEL_WORKER=1 changes nothing in the launch report" "$marked" "$base"
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+_td="${TMPDIR:-/tmp}"
+T="$(mktemp -d "${_td%/}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
 mkdir -p "$HOME" "$T/handover"
