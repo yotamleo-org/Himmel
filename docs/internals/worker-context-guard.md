@@ -358,7 +358,7 @@ mode 700) and one `Read(//<that dir>/**)` permission rule.
 | A brief worker on an adopted repository, or with no chief name | yes | no |
 | A judge, consult or release-manager launch | yes | no |
 | A `--relay` launch | yes | no |
-| A readiness launch, the claudex lane | no | no |
+| A readiness launch | no | no |
 
 **The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard runs the gate
 after its scope check, the subagent exemption and the PreCompact skip, and

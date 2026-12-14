@@ -7,6 +7,7 @@ TOOL="${HARVEST_TOOL:-$here/../tools/harvest-clip-body-batch.py}"
 PY="$(command -v python3)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/harvest-so.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2"; }

@@ -544,13 +544,13 @@ rm -f "$REPO/.claude/settings.local.json"
 
 mkdir -p "$TMP/himmelcfg"
 export HIMMEL_CONFIG_DIR="$TMP/himmelcfg"
-printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0}}\n' > "$TMP/himmelcfg/config.json"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0,"workflowGuards":{"worktree_ceiling":true}}}\n' > "$TMP/himmelcfg/config.json"
 run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilcase --cwd "$REPO"
 if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling" && [ ! -e "$REPO/.claude/worktrees/stub+ceilcase" ]; then ok "ceiling: a config ceiling already reached refuses before the worktree is added"; else bad "ceiling refusal (rc=$RC out=$OUT)"; fi
 WT_LIST=$(git -C "$REPO" worktree list --porcelain) || { echo "setup: worktree list failed" >&2; exit 1; }
 LIVE_ROOT=$(awk -v p="worktree $REPO/.claude/worktrees/" 'index($0, p) == 1 { n++ } END { print n + 0 }' <<<"$WT_LIST")
 mkdir -p "$REPO/subdir/nested"
-printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s}}\n' "$LIVE_ROOT" > "$TMP/himmelcfg/config.json"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s,"workflowGuards":{"worktree_ceiling":true}}}\n' "$LIVE_ROOT" > "$TMP/himmelcfg/config.json"
 git -C "$REPO" branch ceil-shared || { echo "setup: creating the ceil-shared branch failed" >&2; exit 1; }
 run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilsub --cwd "$REPO/subdir/nested"
 if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling reached ($LIVE_ROOT live >= $LIVE_ROOT)" \
@@ -558,7 +558,7 @@ if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling reached ($LIVE_ROOT live
 run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilsubshared --cwd "$REPO/subdir/nested" --branch ceil-shared
 if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling reached ($LIVE_ROOT live >= $LIVE_ROOT)" \
    && [ ! -e "$REPO/.claude/worktrees/stub+ceilsubshared" ] && [ ! -e "$REPO/subdir/nested/.claude" ]; then ok "ceiling: the shared-branch add from a subdirectory refuses too"; else bad "shared-branch ceiling from a subdirectory (rc=$RC live=$LIVE_ROOT out=$OUT)"; fi
-printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s}}\n' "$((LIVE_ROOT + 5))" > "$TMP/himmelcfg/config.json"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s,"workflowGuards":{"worktree_ceiling":true}}}\n' "$((LIVE_ROOT + 5))" > "$TMP/himmelcfg/config.json"
 run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilsubok --cwd "$REPO/subdir/nested"
 if [ "$RC" -eq 0 ] && [ -d "$REPO/.claude/worktrees/stub+ceilsubok" ] && [ ! -e "$REPO/subdir/nested/.claude" ]; then ok "ceiling: a subdirectory cwd under the ceiling allocates at the primary root"; else bad "subdirectory allocation (rc=$RC out=$OUT)"; fi
 rm -f "$TMP/himmelcfg/config.json"

@@ -210,6 +210,7 @@ scripts/lib/usage-cache-identity.sh	pending	-	-
 scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
+scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 

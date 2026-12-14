@@ -12,7 +12,7 @@ or `MERGED` worker (`waiter.md`, the script relay) and wakes you only with
 worker already closed prints `HANDLED noop <label>`. The paths below are for that
 wake, or a chief started without `--workers-from`.
 
-**One call per message.** Write the worker's `WRAPPED` bullet line (or a claudex
+**One call per message.** Write the worker's `WRAPPED` bullet line (or a
 `MERGED` line you wrote yourself) to a file and run
 `bash scripts/handover/chief-kit/worker-event.sh --doc <chief doc> --fleet <manifest> <message-file>`.
 It finds the worker doc by the message's `N<k>` label and runs

@@ -60,6 +60,8 @@ fi
 
 # shellcheck source=../lib/jira-project.sh
 . "$HERE/../lib/jira-project.sh"
+# shellcheck source=../lib/flock.sh
+. "$HERE/../lib/flock.sh" || exit 2
 KEY="$(jira_project_key 2>/dev/null)"
 MIRROR="$(jira_mirror_dir 2>/dev/null)"
 
@@ -97,7 +99,7 @@ if [ "$MODE" = retire ]; then
         exit 5
     fi
     # prim-ok: a 5 s bounded flock on fd 9; the append is one short write.
-    ( flock -w 5 9 || exit 2
+    ( himmel_flock -w 5 9 || exit 2
       grep -qxF "$RID $RRUN" "$RETIRED_FILE" 2>/dev/null || printf '%s %s\n' "$RID" "$RRUN" >> "$RETIRED_FILE"
     ) 9>>"$RETIRED_FILE.lock" || die 2 "cannot write the retired file"
     echo "retired $RID $RRUN"

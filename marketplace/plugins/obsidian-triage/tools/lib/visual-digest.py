@@ -18,6 +18,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clip_queue  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 CORPUS = "luna-clippings"
 PURPOSE = "vision"
@@ -53,11 +56,7 @@ def _load(name):
 
 
 def gpu_lock_path():
-    base = os.environ.get("XDG_RUNTIME_DIR")
-    if not base:
-        run_dir = Path(f"/run/user/{os.getuid()}")
-        base = str(run_dir) if run_dir.is_dir() else str(Path.home() / ".cache")
-    return Path(base) / "luna" / "gpu.lock"
+    return Path.home() / ".cache" / "luna" / "gpu.lock"
 
 
 @contextlib.contextmanager
@@ -197,15 +196,7 @@ def call_claude(images, prompt):
 
 
 def call_codex(images, prompt):
-    _require_billed()
-    cmd = ["codex", "exec", "--skip-git-repo-check", "-s", "read-only"]
-    for i in images:
-        cmd += ["-i", str(i)]
-    cmd += ["--", prompt]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=CLI_TIMEOUT)
-    if p.returncode != 0 or not p.stdout.strip():
-        raise RuntimeError(f"codex_rc{p.returncode}")
-    return p.stdout.strip(), "codex"
+    raise RuntimeError("codex_refused: cannot confine reads to the frame directory")
 
 
 CALLERS = {"local-ollama": call_ollama, "anthropic": call_claude, "openai-codex": call_codex}
@@ -410,6 +401,7 @@ def write_transcript_artifact(evidence_dir, slug, text, source, method, coverage
     tmp = dst.with_suffix(".md.tmp")
     tmp.write_text("\n".join(head), encoding="utf-8")
     os.replace(tmp, dst)
+    clip_queue.queue_note(dst, enqueue_only=True)
     return dst
 
 
@@ -422,8 +414,9 @@ def run(note, slug, media, carousel=False, providers=None, work_dir=None, caller
         return {"slug": slug, "skipped": "retry_not_due"}
     work = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix=f"vdigest-{slug}-"))
     try:
-        return _digest(note, slug, [Path(m) for m in media], carousel, providers, work, callers,
-                       allow_fallback, sampled, videos)
+        with clip_queue.tracked(note, enqueue_only=True):
+            return _digest(note, slug, [Path(m) for m in media], carousel, providers, work, callers,
+                           allow_fallback, sampled, videos)
     finally:
         if not work_dir:
             shutil.rmtree(work, ignore_errors=True)
@@ -468,7 +461,8 @@ def inject_transcript(note, text):
     raw = note.read_text(encoding="utf-8")
     fm = re.match(r"(?s)\A(---\n.*?\n---\n)(.*)\Z", raw)
     head, body = (fm.group(1), fm.group(2)) if fm else ("", raw)
-    note.write_text(mark_stage_done(head + upsert_h3(body, "Transcript", text), "transcript"), encoding="utf-8")
+    with clip_queue.tracked(note, enqueue_only=True):
+        note.write_text(mark_stage_done(head + upsert_h3(body, "Transcript", text), "transcript"), encoding="utf-8")
 
 
 def emit_transcripts(vault, stem, transcripts, source, method, expected=None):
@@ -482,7 +476,8 @@ def emit_transcripts(vault, stem, transcripts, source, method, expected=None):
 def finish_clip(note, slug, vault, videos, has_transcript, allow_fallback=False):
     note = Path(note)
     if has_transcript:
-        note.write_text(mark_stage_done(note.read_text(encoding="utf-8"), "transcript"), encoding="utf-8")
+        with clip_queue.tracked(note, enqueue_only=True):
+            note.write_text(mark_stage_done(note.read_text(encoding="utf-8"), "transcript"), encoding="utf-8")
     slides = sorted((Path(vault) / "Clippings" / "_media" / slug).glob("slide-*.jpg"))
     if slides:
         return run(note, slug, slides, carousel=True, allow_fallback=allow_fallback, videos=videos[:2])
@@ -499,7 +494,7 @@ def main(argv=None):
     ap.add_argument("--carousel", action="store_true")
     ap.add_argument("--providers", help="comma list; default local-ollama only")
     ap.add_argument("--allow-fallback", action="store_true",
-                    help="interactive only: also try Claude (preflighted) and Codex when local fails; needs HIMMEL_BILLED_OK=1")
+                    help="interactive only: also try Claude (preflighted) when local fails; needs HIMMEL_BILLED_OK=1")
     ap.add_argument("--work-dir", type=Path)
     a = ap.parse_args(argv)
     try:

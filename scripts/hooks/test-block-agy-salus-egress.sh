@@ -17,7 +17,7 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; exit 0; }
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/override-env.sh"
 scrub_override_env
-unset CLAUDE_GLM_CONFIG_DIR
+unset CLAUDE_GLM_CONFIG_DIR HIMMEL_CONFIG_DIR
 
 # shellcheck source=lib-fixture-root.sh
 # shellcheck disable=SC1091
@@ -280,13 +280,13 @@ import sys
 
 HOOK = 'block-agy-salus-egress.sh'
 TABLE = {
-    'schedule': 'refused-always', 'swarm|run_workflow': 'refused-always',
-    'define_subagent|manage_subagents': 'refused-always',
+    'schedule': 'floor', 'swarm|run_workflow': 'floor',
+    'define_subagent|manage_subagents': 'floor',
     'run_command': 'floor', 'search_web|send_message|ask_question': 'floor',
     'list_resources|read_resource': 'floor', 'mcp_*': 'floor', 'call_mcp_tool': 'floor',
     'read_file': 'local', 'edit_file': 'local', 'write_file': 'local', 'exit_plan_mode|update_steps': 'local',
-    'manage_task': 'local',
-    'invoke_subagent': 'inherits-cwd',
+    'manage_task': 'floor',
+    'invoke_subagent': 'floor',
     '*': 'default-deny',
 }
 src = open(sys.argv[1], encoding='utf-8').read().split('\n')
@@ -448,9 +448,16 @@ adapter_deny "U2-drive mcp t3-code unwatch_pull_request route" "block-agy-salus-
 adapter_deny "U2-drive lazy call_mcp_tool route" "block-agy-salus-egress" \
     "$(make_pre call_mcp_tool '{"ServerName":"graphify","ToolName":"graph_stats","Arguments":{}}' "$SALUS_VAULT")"
 adapter_deny "U2-drive run_command scp" "block-agy-salus-egress" "$(make_pre run_command '{"CommandLine":"scp x h:"}' "$SALUS_VAULT")"
-for t in schedule swarm run_workflow define_subagent manage_subagents unknown_tool_xyz; do
-    adapter_deny "U2-drive refused tool $t" "antigravity-hook-adapter" "$(make_pre "$t" '{}' "$SALUS_VAULT")"
+for t in schedule swarm run_workflow define_subagent manage_subagents manage_task; do
+    adapter_deny "U2-drive $t in the salus vault" "block-agy-salus-egress" "$(make_pre "$t" '{"Action":"list"}' "$SALUS_VAULT")"
 done
+adapter_deny "U2-drive invoke_subagent in the salus vault" "block-agy-salus-egress" "$(make_pre invoke_subagent '{"TypeName":"research","Prompt":"x"}' "$SALUS_VAULT")"
+WG_AGY_ON="$TMP/wg-agy-on"
+mkdir -p "$WG_AGY_ON"
+printf '{"policy":{"workflowGuards":{"antigravity_orchestration":true}}}\n' > "$WG_AGY_ON/config.json"
+adapter_deny "U2-drive manage_task in salus vault with antigravity_orchestration=true" "block-agy-salus-egress" "$(make_pre manage_task '{"Action":"list"}' "$SALUS_VAULT")" HIMMEL_CONFIG_DIR="$WG_AGY_ON"
+adapter_deny "U2-drive invoke_subagent in salus vault with antigravity_orchestration=true" "block-agy-salus-egress" "$(make_pre invoke_subagent '{"TypeName":"research","Prompt":"x"}' "$SALUS_VAULT")" HIMMEL_CONFIG_DIR="$WG_AGY_ON"
+adapter_deny "U2-drive refused tool unknown_tool_xyz" "antigravity-hook-adapter" "$(make_pre unknown_tool_xyz '{}' "$SALUS_VAULT")"
 
 echo "== U6 the adapter guards every PHI list the classifier reads (I10) =="
 GLM_OUT="$TMP/glm-out"

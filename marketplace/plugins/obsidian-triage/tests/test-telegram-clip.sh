@@ -10,6 +10,7 @@ LIB="$TOOLS_DIR/lib/telegram-clip.mjs"
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
+export LUNA_STATE_DIR="$tmpdir/luna-state"
 
 pass=0
 fail=0

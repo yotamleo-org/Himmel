@@ -5,11 +5,13 @@
 set -u -o pipefail
 
 export HARVEST_SCRAPE_DENY=all
+LUNA_STATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/luna-state.XXXXXX")" || exit 1
+export LUNA_STATE_DIR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CMD_ALL="$(mktemp "${TMPDIR:-/tmp}/harvest-clips-all.XXXXXX")" || exit 1
-trap 'rm -f "$CMD_ALL"' EXIT
+trap 'rm -f "$CMD_ALL"; rm -rf "$LUNA_STATE_DIR"' EXIT
 cat "$PLUGIN_DIR/commands/harvest-clips.md" "$PLUGIN_DIR"/references/harvest-clips/*.md > "$CMD_ALL"
 CMD="$CMD_ALL"
 FIXTURES="$SCRIPT_DIR/fixtures/clips"
@@ -249,7 +251,7 @@ fi
 assert "runbook scan uses -not -path '*/_synthesis/*'" "yes" "$found"
 
 tmp_vault="$(mktemp -d)" || exit 1
-trap 'rm -rf "$tmp_vault"' EXIT
+trap 'rm -rf "$tmp_vault"; rm -rf "$LUNA_STATE_DIR"' EXIT
 mkdir -p "$tmp_vault/Clippings/_synthesis"
 printf -- '---\ntype: tweet\nsource: https://x.com/a/status/1\n---\nbody\n' \
     > "$tmp_vault/Clippings/real-clip.md"
@@ -283,7 +285,7 @@ fi
 assert "harvest-clips.md documents Phase 4.5 injection screen" "yes" "$found"
 
 TRIAGE_CMD="$(mktemp "${TMPDIR:-/tmp}/triage-clips-all.XXXXXX")" || exit 1
-trap 'rm -f "$CMD_ALL" "$TRIAGE_CMD"' EXIT
+trap 'rm -f "$CMD_ALL" "$TRIAGE_CMD"; rm -rf "$LUNA_STATE_DIR"' EXIT
 cat "$PLUGIN_DIR/commands/triage-clips.md" "$PLUGIN_DIR"/references/triage-clips/*.md > "$TRIAGE_CMD"
 if grep -qF "harvest_flag: injection-suspect" "$TRIAGE_CMD" \
     && grep -qF "metadata only" "$TRIAGE_CMD"; then

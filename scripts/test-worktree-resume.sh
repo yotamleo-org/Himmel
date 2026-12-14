@@ -12,6 +12,9 @@ _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 TMPBASE="${TMPDIR:-/tmp}/test-wtresume-$$"
 mkdir -p "$TMPBASE"
 trap 'rm -rf "$TMPBASE"' EXIT
+WG_CEIL_CFG="$TMPBASE/wg-ceil-cfg"
+mkdir -p "$WG_CEIL_CFG"
+printf '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}\n' > "$WG_CEIL_CFG/config.json"
 
 export HOME="$TMPBASE/home"
 mkdir -p "$HOME"
@@ -153,7 +156,7 @@ printf 'dirty\n' > "$(wt_dir $B2)/b1"
 printf 'new\n' > "$(wt_dir $B2)/untracked"
 rm -f "$(wt_dir $B2)/.claude/settings.local.json"
 before="$(snap; git -C "$(wt_dir $B2)" status --porcelain)"
-HIMMEL_WORKTREE_CEILING=0 run bash "$WT" resume "$B2" --no-install
+HIMMEL_CONFIG_DIR="$WG_CEIL_CFG" HIMMEL_WORKTREE_CEILING=0 run bash "$WT" resume "$B2" --no-install
 if [ "$rc" -eq 0 ] && grep -Fxq "RESUMED $(wt_dir $B2) $B2 $tip2 behind-ff" "$OUT"; then _pass "uncommitted: handed back at its own HEAD, behind-ff, ceiling not applied"
 else _fail "uncommitted: handed back" "rc=$rc out=[$(cat "$OUT")] err=[$(cat "$ERR")]"; fi
 if [ "$rc" -eq 0 ] && [ "$before" = "$(snap; git -C "$(wt_dir $B2)" status --porcelain)" ] && [ "$(cat "$(wt_dir $B2)/b1")" = dirty ] \
@@ -272,7 +275,7 @@ git -C "$TMPBASE/seed2" checkout -q -B "$B10" "origin/$B10"
 mk_commit "$TMPBASE/seed2" c2
 git -C "$TMPBASE/seed2" push -q origin "$B10"
 l_before="$(g rev-parse "refs/heads/$B10")"
-HIMMEL_WORKTREE_CEILING=0 run bash "$WT" resume "$B10" --no-install
+HIMMEL_CONFIG_DIR="$WG_CEIL_CFG" HIMMEL_WORKTREE_CEILING=0 run bash "$WT" resume "$B10" --no-install
 if [ "$rc" -eq 1 ] && [ "$(g rev-parse "refs/heads/$B10")" = "$l_before" ] && [ ! -e "$(wt_dir $B10)" ]; then _pass "attach-fails-after-behind: refused, local unchanged"
 else _fail "attach-fails-after-behind" "rc=$rc err=[$(cat "$ERR")]"; fi
 

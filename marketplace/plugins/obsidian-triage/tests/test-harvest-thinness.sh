@@ -4,6 +4,7 @@ export HARVEST_SCRAPE_DENY=all
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lib="$here/../tools/lib/clip-lookup.mjs"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 LIBURL="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$lib")"
 cat > "$tmp/h.mjs" <<'JS'
 const { isThinClipBody } = await import(process.env.LIB);

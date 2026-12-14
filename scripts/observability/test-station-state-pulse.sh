@@ -263,9 +263,9 @@ lacks "18 and again no heal" "$calls" "--heal"
 check "18 and the new head is recorded" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
 
 mkdir -p "$W/noflock"
-for f in /usr/bin/*; do [ "${f##*/}" = flock ] || ln -sf "$f" "$W/noflock/${f##*/}"; done
+for f in /usr/bin/*; do case "${f##*/}" in flock|perl) ;; *) ln -sf "$f" "$W/noflock/${f##*/}" ;; esac; done
 fresh; out="$(PATH="$W/noflock" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
-check "19 a missing flock fails the run" "$rc" 1
+check "19 no flock and no perl fails the run" "$rc" 1
 contains "19 and says so" "$out" "the file-lock tool is not installed"
 contains "19 and raises the CRITICAL alert" "$calls" "alert fail station-pulse the file-lock tool is not installed"
 lacks "19 and runs no step unguarded" "$calls" "sync"

@@ -438,9 +438,11 @@ selectively by manually clearing the `crawled_at:` marker.)
   `--note` it writes `_evidence/<slug>.transcript.md` (source, coverage and method
   stamps) before anything summarises it, then injects `### Transcript` and one
   `### Visual Digest`. The IG and X media fetchers write the same artifact and take
-  `--visual-digest`. Vision runs on local Ollama first, then Claude or Codex as the
-  egress matrix allows for `luna-clippings`; Gemini and OpenRouter are refused.
-  Whisper and the vision model share one flock, `${XDG_RUNTIME_DIR}/luna/gpu.lock`.
+  `--visual-digest`. Vision runs on local Ollama first, then Claude as the egress
+  matrix allows for `luna-clippings`. The Codex fallback is refused because its
+  reads cannot be confined to the frame directory; Gemini and OpenRouter are
+  refused too. Whisper and the vision model share one flock,
+  `~/.cache/luna/gpu.lock`.
 - **No proxy / sleep-jitter randomization beyond 3-5s.** Aggressive bursts
   may trip rate limits. Run overnight, not synchronously.
 

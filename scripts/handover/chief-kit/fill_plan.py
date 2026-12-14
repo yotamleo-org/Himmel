@@ -558,11 +558,15 @@ def do_run(args):
         rows = read_ledger(args.ledger)
         runs, done, reserved, refilled_before, bound = ledger_state(rows, args.run_id)
         wt = seam('FLEET_FILL_WORKTREE_CMD', ['bash', os.path.join(args.kit, '..', '..', 'lib', 'worktree-ceiling.sh')])
-        rc1, o1, e1 = run_cmd(wt + ['ceiling'], 15)
-        rc2, o2, e2 = run_cmd(wt + ['count', '--primary', args.primary], 15)
-        if rc1 != 0 or rc2 != 0 or not o1.strip().isdigit() or not o2.strip().isdigit():
-            raise Stop('worktree-unread', 'ceiling or count unreadable')
-        headroom = max(0, int(o1) - int(o2))
+        rc_en, o_en, _ = run_cmd(wt + ['enabled'], 15)
+        if rc_en == 0 and o_en.strip() == 'disabled':
+            headroom = m['own_free']
+        else:
+            rc1, o1, e1 = run_cmd(wt + ['ceiling'], 15)
+            rc2, o2, e2 = run_cmd(wt + ['count', '--primary', args.primary], 15)
+            if rc1 != 0 or rc2 != 0 or not o1.strip().isdigit() or not o2.strip().isdigit():
+                raise Stop('worktree-unread', 'ceiling or count unreadable')
+            headroom = max(0, int(o1) - int(o2))
         hdr['headroom'] = headroom
         pool = read_pool(args, m['own_free'], not unmanaged)
         if pool['stops']:

@@ -10,6 +10,46 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-docker-privesc.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-infra-destroy.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-busy-loop.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "WebSearch|WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-token-shaped-web-query.sh\"",
+            "timeout": 15
+          }
+        ]
       }
     ]
   }

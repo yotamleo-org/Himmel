@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 LIB = Path(__file__).resolve().parent.parent / "tools" / "lib"
+os.environ["LUNA_STATE_DIR"] = tempfile.mkdtemp(prefix="vd-state-")
 
 
 def load(name):
@@ -74,6 +75,48 @@ class SamplerTest(unittest.TestCase):
         self.assertGreater(info["scene_survivors"], FS.CAP_VIDEO)
         self.assertEqual(len(info["frames"]), FS.CAP_VIDEO)
 
+    def test_a_video_with_more_than_60_cuts_yields_frames_from_its_last_section(self):
+        plain, red = [], []
+        for i, src in enumerate(CUT_SOURCES):
+            for parts, extra in ((plain, ""), (red, ",colorchannelmixer=gg=0:bb=0")):
+                part = self.tmp / f"{i}-{len(extra)}.mp4"
+                ffmpeg("-f", "lavfi", "-t", "0.4", "-i", f"{src}=s=320x240:r=25",
+                       "-vf", f"format=gbrp{extra},format=yuv420p,setsar=1", str(part))
+                parts.append(part)
+        order = [plain[i % len(plain)] for i in range(64)] + red[:6]
+        listing = self.tmp / "list.txt"
+        listing.write_text("".join(f"file '{p}'\n" for p in order))
+        clip = self.tmp / "long.mp4"
+        ffmpeg("-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(clip))
+        frames = FS.sample_video(clip, self.tmp / "out")["frames"]
+        means = [subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-vf", "scale=1:1:flags=area",
+                                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                capture_output=True, check=True).stdout for f in frames]
+        self.assertTrue(any(r > 20 and g < 10 and b < 10 for r, g, b in means), [list(m) for m in means])
+
+    def test_a_scene_pull_that_times_out_falls_back_to_frames_across_the_clip(self):
+        clip = self.tmp / "smooth.mp4"
+        make_smooth(clip, 20)
+        real = FS._run
+
+        def slow(cmd, *args, **kw):
+            if any("gt(scene" in str(c) for c in cmd):
+                raise subprocess.TimeoutExpired(cmd, 1)
+            return real(cmd, *args, **kw)
+
+        with mock.patch.object(FS, "_run", slow):
+            info = FS.sample_video(clip, self.tmp / "out")
+        self.assertEqual((info["method"], len(info["frames"])), ("uniform", 4))
+        self.assertEqual(max(p.name for p in info["frames"]), "uniform_90.jpg")
+
+    def test_a_scene_pull_writes_a_bounded_number_of_frames(self):
+        clip = self.tmp / "reel.mp4"
+        make_fast_cuts(clip)
+        for duration in (7.7, None):
+            FS.scene_frames(clip, self.tmp / "out", limit=1, duration=duration)
+            written = list((self.tmp / "out").glob("scene_*.jpg"))
+            self.assertTrue(0 < len(written) <= 5, (duration, len(written)))
+
     def test_dedup_drops_identical_frames(self):
         clip = self.tmp / "smooth.mp4"
         make_smooth(clip, 2)
@@ -128,16 +171,13 @@ class GpuLockTest(unittest.TestCase):
         self.assertEqual([e[1] for e in events], ["in", "out", "in", "out"])
         self.assertLessEqual(float(events[1][2]), float(events[2][2]))
 
-    def test_lock_path_follows_xdg_runtime_dir(self):
-        old = os.environ.get("XDG_RUNTIME_DIR")
-        os.environ["XDG_RUNTIME_DIR"] = "/x/run"
-        try:
-            self.assertEqual(str(VD.gpu_lock_path()), "/x/run/luna/gpu.lock")
-        finally:
-            if old is None:
-                del os.environ["XDG_RUNTIME_DIR"]
-            else:
-                os.environ["XDG_RUNTIME_DIR"] = old
+    def test_lock_path_does_not_depend_on_login_state(self):
+        with mock.patch.dict(os.environ, {"HOME": "/x/home", "XDG_RUNTIME_DIR": "/x/run"}):
+            with_login = VD.gpu_lock_path()
+            del os.environ["XDG_RUNTIME_DIR"]
+            without_login = VD.gpu_lock_path()
+        self.assertEqual(str(with_login), "/x/home/.cache/luna/gpu.lock")
+        self.assertEqual(without_login, with_login)
 
 
 class EgressTest(unittest.TestCase):
@@ -246,9 +286,15 @@ class EgressTest(unittest.TestCase):
     @mock.patch.dict(os.environ, {"HIMMEL_BILLED_OK": ""})
     def test_billed_fallbacks_refuse_without_the_opt_in(self):
         with mock.patch.object(VD.subprocess, "run") as run:
-            for call in (VD.call_claude, VD.call_codex):
-                with self.assertRaisesRegex(RuntimeError, "HIMMEL_BILLED_OK"):
-                    call(["a.jpg"], "p")
+            with self.assertRaisesRegex(RuntimeError, "HIMMEL_BILLED_OK"):
+                VD.call_claude(["a.jpg"], "p")
+        run.assert_not_called()
+
+    @mock.patch.dict(os.environ, {"HIMMEL_BILLED_OK": "1"})
+    def test_codex_fallback_cannot_read_outside_the_frame_directory(self):
+        with mock.patch.object(VD.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "codex_refused"):
+                VD.vision_call(["a.jpg"], providers=("openai-codex",))
         run.assert_not_called()
 
     def test_missing_matrix_allows_only_local(self):
@@ -306,6 +352,17 @@ class NoteTest(unittest.TestCase):
     def test_legacy_pending_flag_blocks_enriched(self):
         note = "---\nneeds_thread: true\npending_stages: [visual_digest]\n---\nb\n"
         self.assertNotIn("enrichment_state: enriched", VD.mark_stage_done(note, "visual_digest"))
+
+    def test_artifact_and_injected_note_are_queued(self):
+        tmp = Path(tempfile.mkdtemp(prefix="vd-queue-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        note = tmp / "n.md"
+        note.write_text("---\npending_stages: [transcript]\n---\nb\n")
+        art = VD.write_transcript_artifact(tmp / "_evidence", "s", "hello", "u", "m")
+        VD.inject_transcript(note, "hello")
+        queued = (Path(os.environ["LUNA_STATE_DIR"]) / "qmd-dirty-paths.queue").read_text().splitlines()
+        self.assertIn(str(art.resolve()), queued)
+        self.assertIn(str(note.resolve()), queued)
 
     def test_transcript_artifact_carries_stamps(self):
         tmp = Path(tempfile.mkdtemp(prefix="vd-art-"))
@@ -524,16 +581,6 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn('coverage: "partial"', art.read_text())
         art = VD.emit_transcripts(self.tmp, "clip2", [{"index": 1, "text": "a"}], "src", "m", expected=1)
         self.assertIn('coverage: "full"', art.read_text())
-
-    def test_lock_path_is_the_same_with_and_without_xdg_runtime_dir(self):
-        run_dir = Path(f"/run/user/{os.getuid()}")
-        if not run_dir.is_dir():
-            self.skipTest("no /run/user dir")
-        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(run_dir)}):
-            with_xdg = VD.gpu_lock_path()
-        env = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
-        with mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(VD.gpu_lock_path(), with_xdg)
 
     @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "needs ffmpeg and Pillow")
     def test_a_run_without_a_work_dir_leaves_no_temp_directory(self):

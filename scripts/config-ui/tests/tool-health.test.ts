@@ -1,9 +1,10 @@
 // three seeded digests exercise the real ledger writer and server rate math.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as sources from "../health-sources";
+import { chainLogPaths, chainWindow, createChainReader, readChainLogs, rollupChain } from "../../eval/worker-digest/chain-incidents.mjs";
 import { GUARD_FP_VERDICT, guardFpFromLogs, guardVerdict, rollupToolHealth } from "../../eval/worker-digest/tool-health.mjs";
 import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
@@ -2002,4 +2003,126 @@ test("telemetry mode: an ingest landing after the caller read its T3 rows cannot
   const after = run();
   expect(after.coverage.t3.calls).toBe(before.coverage.t3.calls + 1);
   expect(after.telemetry.t3.ingested_at).toBe(ingested);
+});
+
+function chainRepo() {
+  const home = mkdtempSync(join(tmpdir(), "tool-health-chain-")); dirs.push(home);
+  const repo = join(home, "repo");
+  const env: Record<string, string> = { HOME: home };
+  const logs = (name: string) => { const d = name ? join(repo, ".claude", "worktrees", name, ".claude", "logs") : join(repo, ".claude", "logs"); mkdirSync(d, { recursive: true }); return d; };
+  return { home, repo, env, logs };
+}
+const jsonl = (rows: any[]) => rows.map((r) => (typeof r === "string" ? r : JSON.stringify(r))).join("\n") + "\n";
+const WINDOW = chainWindow(new URLSearchParams(), B_NOW);
+const rolled = (chain: any) => rollupChain(chain, WINDOW) as any;
+function plainRead(paths: { skip: string[]; run: string[] }) {
+  const source = (files: string[]) => {
+    const rows: any[] = [];
+    let malformed = 0, found = 0;
+    for (const file of files) {
+      if (!existsSync(file)) continue;
+      found++;
+      for (const line of readFileSync(file, "utf8").split("\n")) {
+        if (!line.trim()) continue;
+        try { rows.push(JSON.parse(line)); } catch { malformed++; }
+      }
+    }
+    return { state: found ? "ok" : "absent", rows, malformed, files: found };
+  };
+  return rolled({ skip: source(paths.skip), run: source(paths.run) });
+}
+const matchesPlain = (chain: any, w: ReturnType<typeof chainRepo>) => expect(rolled(chain)).toEqual(plainRead(chainLogPaths(w.env, w.repo)));
+
+test("a log past 16 MiB is read from its first row, and the answer matches a plain full-file read", async () => {
+  const w = chainRepo(), dir = w.logs("");
+  const filler = JSON.stringify(skipRow(9, { origin: "test", toolCall: "x".repeat(4000) }));
+  writeFileSync(join(dir, "hook-chain-skips.jsonl"), jsonl([skipRow(1), ...Array(4400).fill(filler), skipRow(2)]));
+  writeFileSync(join(dir, "hook-runs.jsonl"), jsonl([runRow(3, [runMember({ denyLine: "é".repeat(400) })]), runRow(3, [runMember()]), runRow(4, [runMember({ outcome: "allow" })]), runRow(5, [], { origin: "test" }), runRow(6, [], { event: "SessionStart" }), "{not json"]));
+  expect(statSync(join(dir, "hook-chain-skips.jsonl")).size).toBeGreaterThan(16 * 1024 * 1024);
+  const full = await createChainReader().read(w.env, w.repo, WINDOW);
+  expect(rolled(full).events_total).toBe(3);
+  expect(rolled(full).audit).toMatchObject({ excluded_fixture: 4401, duplicates: 1, malformed: 1, non_tool: 1 });
+  expect(Array.from(rolled(full).events.find((e: any) => e.call_id === "toolu_C3").deny_line as string)).toHaveLength(240);
+  matchesPlain(full, w);
+  matchesPlain(readChainLogs(w.env, w.repo, WINDOW), w);
+});
+
+test("a warm read reuses the cached answer in under 10 ms and concurrent cold reads share one scan per file", async () => {
+  const w = chainRepo();
+  writeFileSync(join(w.logs(""), "hook-chain-skips.jsonl"), jsonl([skipRow(1)]));
+  writeFileSync(join(w.logs("a"), "hook-runs.jsonl"), jsonl(Array.from({ length: 3000 }, (_, i) => runRow(100 + i, [runMember()]))));
+  const reader = createChainReader();
+  const cold = await Promise.all(Array.from({ length: 5 }, () => reader.read(w.env, w.repo, WINDOW)));
+  expect(reader.stats().scans).toBe(2);
+  expect(new Set(cold).size).toBe(1);
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) { const at = performance.now(); expect(await reader.read(w.env, w.repo, WINDOW)).toBe(cold[0]); times.push(performance.now() - at); }
+  expect(times.sort((a, b) => a - b)[2]).toBeLessThan(10);
+  expect(reader.stats().scans).toBe(2);
+});
+
+test("the per-file cache holds at most 256 entries and stays under its byte cap across repeated reads", async () => {
+  const w = chainRepo();
+  for (let i = 0; i < 300; i++) writeFileSync(join(w.logs(`w${i}`), "hook-runs.jsonl"), jsonl([runRow(i, [runMember()])]));
+  const reader = createChainReader();
+  expect(rolled(await reader.read(w.env, w.repo, WINDOW)).events_total).toBe(300);
+  expect(reader.stats()).toMatchObject({ entries: 256, maxEntries: 256 });
+  const small = createChainReader({ maxBytes: 20_000 });
+  for (let i = 0; i < 3; i++) {
+    writeFileSync(join(w.logs("w0"), "hook-runs.jsonl"), jsonl([runRow(1000 + i, [runMember()])]));
+    expect(rolled(await small.read(w.env, w.repo, WINDOW)).events_total).toBe(300);
+    const s = small.stats();
+    expect(s.bytes).toBeLessThanOrEqual(20_000);
+    expect(s.entries).toBeGreaterThan(0);
+    expect(s.entries).toBeLessThan(300);
+  }
+});
+
+test("append, a partial last line, bad UTF-8, truncation, rotation and replacement each read like the file on disk", async () => {
+  const w = chainRepo(), dir = w.logs(""), run = join(dir, "hook-runs.jsonl"), reader = createChainReader();
+  const next = async (n: number) => { const chain = await reader.read(w.env, w.repo, WINDOW); matchesPlain(chain, w); expect(rolled(chain).events_total).toBe(n); return rolled(chain); };
+  writeFileSync(run, jsonl([runRow(1, [runMember()]), runRow(2, [runMember()])]));
+  await next(2);
+  appendFileSync(run, JSON.stringify(runRow(3, [runMember()])).slice(0, 40));
+  expect((await next(2)).audit.malformed).toBe(1);
+  appendFileSync(run, JSON.stringify(runRow(3, [runMember()])).slice(40) + "\n");
+  expect((await next(3)).audit.malformed).toBe(0);
+  appendFileSync(run, Buffer.concat([Buffer.from([0xff, 0xfe, 0x0a]), Buffer.from(jsonl([runRow(4, [runMember()])]))]));
+  expect((await next(4)).audit.malformed).toBe(1);
+  truncateSync(run, Buffer.byteLength(jsonl([runRow(1, [runMember()])])));
+  await next(1);
+  renameSync(run, `${run}.1`);
+  writeFileSync(run, jsonl([runRow(5, [runMember()])]));
+  await next(1);
+  writeFileSync(`${run}.new`, jsonl([runRow(6, [runMember()])]));
+  renameSync(`${run}.new`, run);
+  expect((await next(1)).events[0].call_id).toBe("toolu_C6");
+});
+
+test("a log that was read and is gone, or cannot be read, stays visible", async () => {
+  const w = chainRepo(), reader = createChainReader();
+  const skip = join(w.logs("a"), "hook-chain-skips.jsonl");
+  writeFileSync(skip, jsonl([skipRow(1)]));
+  writeFileSync(join(w.logs(""), "hook-chain-skips.jsonl"), jsonl([skipRow(3)]));
+  writeFileSync(join(w.logs(""), "hook-runs.jsonl"), jsonl([runRow(2, [runMember()])]));
+  expect(rolled(await reader.read(w.env, w.repo, WINDOW)).state).toBe("ok");
+  rmSync(join(w.repo, ".claude", "worktrees", "a"), { recursive: true });
+  const gone = rolled(await reader.read(w.env, w.repo, WINDOW));
+  expect(gone).toMatchObject({ state: "partial", events_total: 2 });
+  expect(gone.sources.skip.missing).toBe(1);
+  if (process.getuid?.() === 0) return;
+  chmodSync(join(w.logs(""), "hook-runs.jsonl"), 0o000);
+  try { expect(rolled(await reader.read(w.env, w.repo, WINDOW)).sources.run.state).toBe("error"); }
+  finally { chmodSync(join(w.logs(""), "hook-runs.jsonl"), 0o644); }
+});
+
+test("the route answers with the full chain history", async () => {
+  const w = chainRepo(), token = "c".repeat(64);
+  writeFileSync(join(w.logs(""), "hook-runs.jsonl"), jsonl([runRow(1, [runMember()]), runRow(2, [runMember()])]));
+  const s = startServer({ onIdle: () => {}, port: 0, token, now: () => B_NOW, env: { PATH: process.env.PATH, HIMMEL_REPO: w.repo, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), ...w.env } });
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.port}/api/tool-health`, { headers: { "X-Himmel-Token": token } });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).chain).toMatchObject({ events_total: 2, invocations: 2, sources: { run: { files: 1, truncated: false } } });
+  } finally { s.stop(); }
 });

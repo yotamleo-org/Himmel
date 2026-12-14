@@ -40,6 +40,8 @@
 ^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|test-run-guard)$
 ^scripts/lib/(afk-sudo|fixtures|shims)/
 ^scripts/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|cjs|py|json|tsv|txt)$
+# The perl flock fallback flock.sh runs in place of util-linux flock (extensionless, so no rule above covers it).
+^scripts/lib/flock-fallback/flock$
 ^scripts/hooks/lib/
 ^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
 
@@ -150,6 +152,7 @@
 ^scripts/handover/chief-kit/(test-)?close-facts\.sh$
 ^scripts/handover/chief-kit/(test-)?close-sweep\.sh$
 # The one authoritative supported-model list and its cross-registry gate.
+^scripts/models/model-data\.mjs$
 ^scripts/models/supported-models\.json$
 ^scripts/models/test-supported-models\.sh$
 # The one writer of the record of each worker's current RETASK token: the relay quotes what it derives.

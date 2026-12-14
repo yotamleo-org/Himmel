@@ -1,0 +1,400 @@
+{
+  "shape_sha": {
+    "algorithm": "sha256",
+    "covers": [
+      "the stage template",
+      "profiles.vm.values and profiles.station.values for the ops of that template",
+      "profiles.station.uid"
+    ],
+    "rule": "sha256 hex of the canonical JSON (object keys sorted at every depth, arrays in order, no whitespace) of {stage, template, vm, station, station_uid}; vm and station hold each profile's values for the template's ops only"
+  },
+  "class_values": {
+    "suite": {
+      "MemoryHigh": 6442450944,
+      "MemoryMax": 8589934592,
+      "MemorySwapMax": 2147483648,
+      "OOMPolicy": "kill",
+      "TimeoutStopSec_us": 5000000,
+      "oom_score_adj": 700
+    },
+    "batch_slice": {
+      "MemoryHigh": 15032385536,
+      "MemoryMax": 17179869184,
+      "MemorySwapMax": 4294967296,
+      "CPUWeight": 10
+    },
+    "himmel_slice": {
+      "CPUWeight": 30
+    },
+    "worker": {
+      "MemoryHigh": 6442450944,
+      "MemoryMax": 8589934592,
+      "MemorySwapMax": 2147483648,
+      "CPUWeight": 30,
+      "oom_score_adj": 700
+    },
+    "chief": {
+      "MemoryLow": 3221225472,
+      "MemoryLow_total": 9663676416
+    },
+    "desktop": {
+      "chrome_MemoryLow": 4294967296,
+      "kwin_MemoryLow": 1073741824
+    },
+    "gate": {
+      "window_s": 172800,
+      "max_gap_s": 900,
+      "min_scoped": 100,
+      "min_scoped_ratio": 0.95,
+      "batch_max_bytes": 12884901888,
+      "cap_headroom_bytes": 3221225472,
+      "slots": 6,
+      "psi_full_avg10": 10,
+      "psi_samples": 3
+    }
+  },
+  "profiles": {
+    "vm": {
+      "uid": "auto",
+      "precheck": {
+        "MemoryHigh": 104857600,
+        "MemorySwapMax": 52428800
+      },
+      "values": {
+        "OP-1": {
+          "user.slice": {
+            "MemoryLow": "1G"
+          },
+          "user-{uid}.slice": {
+            "MemoryLow": "1G"
+          },
+          "user@{uid}.service": {
+            "MemoryLow": "1G"
+          }
+        },
+        "OP-2": {
+          "app.slice": {
+            "MemoryLow": "900M"
+          },
+          "session.slice": {
+            "MemoryLow": "100M"
+          },
+          "app-t3code.slice": {
+            "MemoryLow": "600M"
+          },
+          "app-t3code-agents.slice": {
+            "MemoryLow": "600M"
+          }
+        },
+        "OP-2e": {
+          "himmel-batch.slice": {
+            "MemoryHigh": "1400M",
+            "MemoryMax": "1600M",
+            "MemorySwapMax": "400M"
+          }
+        },
+        "OP-5": {
+          "plasma-kwin_wayland.service": {
+            "MemoryLow": "100M"
+          }
+        },
+        "OP-10": {
+          "cronie.service": {
+            "OOMPolicy": "continue",
+            "ActiveState": "active",
+            "DropInPaths": "/etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf"
+          }
+        },
+        "OP-7": {
+          "cronie.service": {
+            "MemoryHigh": "400M",
+            "MemoryMax": "600M",
+            "MemorySwapMax": "200M"
+          }
+        },
+        "OP-6": {
+          "himmel-ui.service": {
+            "MemoryHigh": "150M",
+            "MemoryMax": "250M",
+            "MemorySwapMax": "50M"
+          }
+        },
+        "OP-8": {
+          "app-t3code.slice": {
+            "MemoryHigh": "2G",
+            "MemoryMax": "2200M",
+            "MemorySwapMax": "600M"
+          }
+        },
+        "P-1": {
+          "himmel-rehearse-probe-user.service": {
+            "MemoryHigh": "64M",
+            "MemoryMax": "96M"
+          }
+        },
+        "P-2": {
+          "himmel-rehearse-probe-sys.service": {
+            "MemoryHigh": "64M",
+            "MemoryMax": "96M"
+          }
+        }
+      }
+    },
+    "station": {
+      "uid": 1000,
+      "precheck": {
+        "MemoryHigh": 1073741824,
+        "MemorySwapMax": 536870912
+      },
+      "values": {
+        "OP-1": {
+          "user.slice": {
+            "MemoryLow": "14G"
+          },
+          "user-{uid}.slice": {
+            "MemoryLow": "14G"
+          },
+          "user@{uid}.service": {
+            "MemoryLow": "14G"
+          }
+        },
+        "OP-2": {
+          "app.slice": {
+            "MemoryLow": "13G"
+          },
+          "session.slice": {
+            "MemoryLow": "1G"
+          },
+          "app-t3code.slice": {
+            "MemoryLow": "9G"
+          },
+          "app-t3code-agents.slice": {
+            "MemoryLow": "9G"
+          }
+        },
+        "OP-2e": {
+          "himmel-batch.slice": {
+            "MemoryHigh": "14G",
+            "MemoryMax": "16G",
+            "MemorySwapMax": "4G"
+          }
+        },
+        "OP-5": {
+          "plasma-kwin_wayland.service": {
+            "MemoryLow": "1G"
+          }
+        },
+        "OP-10": {
+          "cronie.service": {
+            "OOMPolicy": "continue",
+            "ActiveState": "active",
+            "DropInPaths": "/etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf"
+          }
+        },
+        "OP-7": {
+          "cronie.service": {
+            "MemoryHigh": "4G",
+            "MemoryMax": "6G",
+            "MemorySwapMax": "2G"
+          }
+        },
+        "OP-6": {
+          "himmel-ui.service": {
+            "MemoryHigh": "1536M",
+            "MemoryMax": "2560M",
+            "MemorySwapMax": "512M"
+          }
+        },
+        "OP-8": {
+          "app-t3code.slice": {
+            "MemoryHigh": "34G",
+            "MemoryMax": "36G",
+            "MemorySwapMax": "6G"
+          }
+        }
+      }
+    }
+  },
+  "templates": {
+    "selftest": {
+      "standins": [
+        {
+          "unit": "himmel-rehearse-probe-user.service",
+          "scope": "user"
+        },
+        {
+          "unit": "himmel-rehearse-probe-sys.service",
+          "scope": "system"
+        }
+      ],
+      "steps": [
+        {
+          "op": "P-1",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "himmel-rehearse-probe-user.service"
+          ]
+        },
+        {
+          "op": "P-2",
+          "kind": "set-property",
+          "scope": "system",
+          "units": [
+            "himmel-rehearse-probe-sys.service"
+          ]
+        }
+      ]
+    },
+    "1a-suite": {
+      "steps": [
+        {
+          "op": "OP-1",
+          "kind": "set-property",
+          "scope": "system",
+          "units": [
+            "user.slice",
+            "user-{uid}.slice",
+            "user@{uid}.service"
+          ]
+        },
+        {
+          "op": "OP-2",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "app.slice",
+            "session.slice",
+            "app-t3code.slice",
+            "app-t3code-agents.slice"
+          ]
+        },
+        {
+          "op": "OP-2e",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "himmel-batch.slice"
+          ]
+        }
+      ]
+    },
+    "1a": {
+      "steps": [
+        {
+          "op": "OP-1",
+          "kind": "set-property",
+          "scope": "system",
+          "units": [
+            "user.slice",
+            "user-{uid}.slice",
+            "user@{uid}.service"
+          ]
+        },
+        {
+          "op": "OP-2",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "app.slice",
+            "session.slice",
+            "app-t3code.slice",
+            "app-t3code-agents.slice"
+          ],
+          "service": "himmel-cgroup-sampler.service"
+        },
+        {
+          "op": "OP-2e",
+          "kind": "arm-enforce",
+          "scope": "user",
+          "units": [
+            "himmel-batch.slice"
+          ],
+          "gate": "1a",
+          "precheck": [
+            "himmel-batch.slice"
+          ]
+        }
+      ]
+    },
+    "1b": {
+      "steps": []
+    },
+    "2": {
+      "requires": {
+        "os_id": "arch",
+        "cronie": {
+          "OOMPolicy": "stop",
+          "Restart": "on-failure",
+          "RestartUSec": "30s",
+          "KillMode": "process",
+          "DropInPaths": ""
+        }
+      },
+      "standins": [
+        {
+          "unit": "plasma-kwin_wayland.service",
+          "scope": "user"
+        },
+        {
+          "unit": "himmel-ui.service",
+          "scope": "user"
+        }
+      ],
+      "steps": [
+        {
+          "op": "OP-5",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "plasma-kwin_wayland.service"
+          ]
+        },
+        {
+          "op": "OP-10",
+          "kind": "dropin",
+          "scope": "system",
+          "units": [
+            "cronie.service"
+          ],
+          "dropin": {
+            "path": "/etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf",
+            "content": "[Service]\nOOMPolicy=continue\n"
+          },
+          "changes": [
+            "OOMPolicy",
+            "DropInPaths"
+          ]
+        },
+        {
+          "op": "OP-7",
+          "kind": "set-property",
+          "scope": "system",
+          "units": [
+            "cronie.service"
+          ]
+        },
+        {
+          "op": "OP-6",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "himmel-ui.service"
+          ]
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "op": "OP-8",
+          "kind": "set-property",
+          "scope": "user",
+          "units": [
+            "app-t3code.slice"
+          ]
+        }
+      ]
+    }
+  }
+}

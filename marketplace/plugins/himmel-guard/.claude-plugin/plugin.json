@@ -1,7 +1,7 @@
 {
   "name": "himmel-guard",
-  "version": "0.1.16",
-  "description": "Standalone himmel safety guards, installable with no himmel checkout. It ships one guard so far: the destructive-command guard denies a Bash call before it runs. Needs bash and jq.",
+  "version": "0.1.17",
+  "description": "Standalone himmel safety guards, installable with no himmel checkout. Optional global safety layer with five guards: destructive commands, docker privilege escalation, infrastructure destroy, busy loops and token-shaped web queries. Needs bash, jq and, for docker commands, shfmt.",
   "author": {
     "name": "yotamleo"
   },

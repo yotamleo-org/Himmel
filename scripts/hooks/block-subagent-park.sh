@@ -51,6 +51,11 @@ set -uo pipefail
 warn() { echo "block-subagent-park: $*" >&2; }
 
 [ "${SUBAGENT_PARK_GUARD_DISABLE:-0}" = "1" ] && exit 0
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled subagent_park; then exit 0; fi
+fi
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-subagent-park.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { warn "jq not on PATH — allowing (fail-open, no gate)"; exit 0; }

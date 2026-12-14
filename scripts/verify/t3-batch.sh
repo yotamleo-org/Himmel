@@ -7,6 +7,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=t3-lifecycle-vm.sh
 . "$HERE/t3-lifecycle-vm.sh"
+# shellcheck source=../lib/flock.sh
+. "$REPO_ROOT/scripts/lib/flock.sh" || exit 4
 
 QUEUE="$VERIFY_HOME/t3-queue.jsonl"
 PATHS_FILE="${HIMMEL_T3_PATHS_FILE:-$HERE/t3-paths.txt}"
@@ -43,7 +45,7 @@ queue_locked() {
     mkdir -p "$VERIFY_HOME" || return 1
     exec {QFD}>>"$QUEUE.lock" || return 1
     # prim-ok: a bounded wait on an fd released by queue_unlock; with_lock has no deadline
-    flock -w 30 "$QFD"
+    himmel_flock -w 30 "$QFD"
 }
 
 queue_unlock() { exec {QFD}>&-; }
@@ -136,7 +138,7 @@ cmd_flush() {
         mkdir -p "$VERIFY_HOME" || return 4
         exec {FFD}>>"$QUEUE.flush-$platform.lock" || return 4
         # prim-ok: non-blocking, held for the whole flush so two flushes never take the same rows
-        flock -n "$FFD" || { say "another $platform flush is running"; return 3; }
+        himmel_flock -n "$FFD" ||{ say "another $platform flush is running"; return 3; }
     fi
     rows="$(rows_for "$platform")" || { say "flush: the queue is unreadable or malformed"; return 4; }
     [ -n "$rows" ] || { say "nothing queued for $platform"; return 0; }

@@ -23,6 +23,7 @@ assert() {
 }
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/uv" <<'STUB'
@@ -282,6 +283,10 @@ grep -qF "![[Clippings/_media/clip/slide-01.jpg]]" "$VD/Clippings/clip.md" && a=
 assert "slide-01 embed written into clip" ok "$a"
 [ -f "$VD/Clippings/_media/clip/slide-02.jpg" ] && a=ok || a=no
 assert "slide-02.jpg copied into vault _media/" ok "$a"
+grep -qxF "$VD/Clippings/clip.md" "$LUNA_STATE_DIR/qmd-dirty-paths.queue" && a=ok || a=no
+assert "enriched clip is queued for the fast index" ok "$a"
+grep -q '^enrichment_state: ' "$VD/Clippings/clip.md" && a=ok || a=no
+assert "enriched clip carries enrichment_state" ok "$a"
 
 echo "Test 5: stale-cache cleanup"
 VS="$tmp/vault-stale"

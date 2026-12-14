@@ -11,7 +11,7 @@ CLI lane parity table against the real hook wiring, and
 stay `deferred`.
 
 > **Note:** this index records compatibility/parity, not current routing —
-> dormancy status for impl lanes (claudex is live; hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
+> dormancy status for impl lanes (hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
 > [`lane-calibration.md`](lane-calibration.md), not here.
 
 ## Doctrine
@@ -135,11 +135,6 @@ guard x lane sub-table below. hermes-main's `parity_guard` fences both
 engines; its write-fence is in the write-authority row above
 (`tested:scripts/hermes/test-parity-guard.sh`), and the other deny-guards are
 in the hermes table below ("What `parity_guard.py` enforces under hermes").
-
-**claudex (`scripts/claude-codex`).** Claude Code with its backend swapped to
-the Codex subscription through a self-hosted CLIProxyAPI that serves an
-Anthropic-compatible endpoint. Every PreToolUse hook fires natively, so its guard posture is the native column. It has
-no row of its own in this index yet.
 
 ## Guard-firing conformance sub-table (deny-guard x lane)
 
@@ -343,7 +338,7 @@ record never taints them.
 | capability | claude | codex | antigravity |
 |---|---|---|---|
 | launcher | has: scripts/lanes/worker-claude-launcher.sh under headed-arm | has: the codex CLI with the himmel plugin set from scripts/codex/install-himmel-codex.sh; headless through scripts/codex/dispatch-codex-exec.sh | has: agy in a guarded T3 thread (lane antigravity-t3 in scripts/lanes/lanes.json); a headless agy call needs a headless-gemini-ok reason |
-| role profile | has: scripts/lanes/plugin-profiles.json resolved to --settings and an MCP allowlist | gap-ticketed: no Codex consumer reads scripts/lanes/plugin-profiles.json: a launcher edit under scripts/codex/ owes a role profile | gap-ticketed: no Antigravity consumer reads scripts/lanes/plugin-profiles.json: one always-on rule in GEMINI.md serves every role |
+| role profile | has: scripts/lanes/plugin-profiles.json resolved to --settings and an MCP allowlist | gap-ticketed: no Codex consumer reads scripts/lanes/plugin-profiles.json: a launcher edit under scripts/codex/ owes a role profile; the design and creative T3 profiles are the codex-t3-design and codex-t3-creative rows (instances codex_design, codex_creative) in scripts/lanes/lanes.json | gap-ticketed: no Antigravity consumer reads scripts/lanes/plugin-profiles.json: one always-on rule in GEMINI.md serves every role |
 | instruction projection | has: CLAUDE.md read natively | has: authored AGENTS.md | has: AGENTS.md plus GEMINI.md |
 | hook wiring | has: .claude/settings.json and the himmel-ops plugin hooks.json | has: .codex/hooks.json through .codex/run-hook.sh | has: .agents/hooks.json through scripts/hooks/antigravity-hook-adapter.sh |
 | deny bridge | has: a guard exits 2 to block | has: codex-hook-adapter.sh turns exit 2 into a JSON deny | has: the adapter emits a JSON deny and fails closed on error, timeout or a missing tool name |
@@ -445,8 +440,14 @@ Reading the gaps:
   `guard-merge-compound` and `block-unresolved-cr-merge`). The exceptions are the salus egress floor, which
   the Codex lane's salus work owns, and the capability rows (role profile,
   Minerva), which need launcher or skill work rather than a hook edit.
+- **Codex role profiles in T3.** The `codex_design` and `codex_creative` instances carry a design or
+  creative skill set through a per-profile `homePath` (`docs/internals/codex-profiles.md`). They do not
+  read `scripts/lanes/plugin-profiles.json`, so the "role profile" cell above stays `gap-ticketed`; the
+  cell changes with the next edit of `scripts/lanes/lanes.json`, which another change owns. The profile home has no hooks
+  of its own: the project `.codex/hooks.json` guards and the shared hook trust apply to a profile thread, and the
+  shadow `auth.json` stays denied to reads by `block-read-secrets.sh`.
 - **Antigravity** wires `guard-t3-route.sh` on T3 launch tools and `invoke_subagent`. It blocks `gemini-4-hydrogen-low` / `-tiered-low` callers unconditionally and `gemini-4-hydrogen` at `medium` only when `HIMMEL_SESSION_CLASS=leaf` or the session's opening `USER_INPUT` in `transcriptPath` carries an unstepped leaf `ROUTE:` (the `leaf` rows of `scripts/lanes/routing-table.json`). Without `HIMMEL_SESSION_CLASS=leaf`, a `standard` route (for example `research` or `browser-check`) and an unrouted interactive chat stay open at Hydrogen `medium`, and the adapter does not inspect the target `Model` of `invoke_subagent`.
-- **Leaf non-delegation and provider boundaries across Claude, Codex and Grok.** On Codex, `guard-t3-route.sh` reads the caller model from the hook payload or the `turn_context` rows of the transcript, so `mcp__.*` T3 launches from `gpt-6-luna` are blocked; `.codex/hooks.json` also wires `Agent|spawn_agent`, and `test-codex-adapter-e2e.sh` (R9) proves that chain denies a `gpt-6-luna` `spawn_agent` from a synthetic payload; no suite shows a live Codex run delivering `PreToolUse` for native `spawn_agent`. On Claude Code, leaf agent definitions (`haiku-worker`, `edit-runner`, `ticket-auditor`, `comment-review`) exclude `Agent` and the three T3 launch tools, `worker-claude-launcher.sh` withdraws `Agent` via `subagent-caps.sh`, and `.claude/settings.json` runs `guard-t3-route.sh` over `Agent` and T3 launch tools, reading the assistant `.message.model` from `transcript_path` and falling back to `HIMMEL_SESSION_MODEL` (then `CLAUDE_MODEL`). Only `scripts/claude-codex` exports `HIMMEL_SESSION_MODEL`, and a direct `claudeAgent` Haiku T3 thread is not covered by the launcher's `subagent_caps_haiku_args`, so before its first assistant row reaches `transcript_path`, unless `CLAUDE_MODEL` happens to be set, the guard has no caller model and fails open. Grok (`scripts/harnesses/grok.json`, `complete: false`) has no repo-wired hook loop; at the T3 launch boundary from guarded harnesses, `guard-t3-route.sh` restricts Grok launches to `grok-*` models only and restricts `gemini-*` (including `gemini-4-carbon`) to Antigravity (`agy` / `antigravity*`) only.
+- **Leaf non-delegation and provider boundaries across Claude, Codex and Grok.** On Codex, `guard-t3-route.sh` reads the caller model from the hook payload or the `turn_context` rows of the transcript, so `mcp__.*` T3 launches from `gpt-6-luna` are blocked; `.codex/hooks.json` also wires `Agent|spawn_agent`, and `test-codex-adapter-e2e.sh` (R9) proves that chain denies a `gpt-6-luna` `spawn_agent` from a synthetic payload; no suite shows a live Codex run delivering `PreToolUse` for native `spawn_agent`. On Claude Code, leaf agent definitions (`haiku-worker`, `edit-runner`, `ticket-auditor`, `comment-review`) exclude `Agent` and the three T3 launch tools, `worker-claude-launcher.sh` withdraws `Agent` via `subagent-caps.sh`, and `.claude/settings.json` runs `guard-t3-route.sh` over `Agent` and T3 launch tools, reading the assistant `.message.model` from `transcript_path` and falling back to `HIMMEL_SESSION_MODEL` (then `CLAUDE_MODEL`). No launcher in this repo sets `HIMMEL_SESSION_MODEL` now, and a direct `claudeAgent` Haiku T3 thread is not covered by the launcher's `subagent_caps_haiku_args`, so before its first assistant row reaches `transcript_path`, unless `CLAUDE_MODEL` happens to be set, the guard has no caller model and fails open. Grok (`scripts/harnesses/grok.json`, `complete: false`) has no repo-wired hook loop; at the T3 launch boundary from guarded harnesses, `guard-t3-route.sh` restricts Grok launches to `grok-*` models only and restricts `gemini-*` (including `gemini-4-carbon`) to Antigravity (`agy` / `antigravity*`) only.
 - The Claude-session role guards (chief, judge, readiness, orchestrator, in-process
   subagent) are `structural`: those roles do not run on the other lanes. A role
   that later runs on Codex or Antigravity turns its row into a `gap-ticketed` one.

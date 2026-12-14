@@ -35,7 +35,7 @@ the smaller of account credit and the key's `limit_remaining` is available.
 (or `WORKER_SESSION_LANE=openrouter`), reusing the balance helper and the same floor:
 `PROCEED` at/above the floor, `SKIPPED-BANK` below it, `BANK-UNKNOWN` when
 unmeasurable. Tick's `usage=openrouter:<verdict>` reports that lane verdict;
-its separate `or=` reading remains informational. Native and claudex usage budget
+its separate `or=` reading remains informational. The native usage budget
 paths are unchanged.
 
 The launcher keeps the session pin (`OPENROUTER_MODEL`) separate from subagent
@@ -121,8 +121,7 @@ that wants the deterministic rule uses the label `suite`; any other label
 simply falls back to today's classifier path — no regression. Unlisted suite
 directories also retain that path. The matcher's handling of the env prefix
 and of a tail glob is unproven until the chief's first native
-`--profile worker-impl` dispatch. These profile rules also reach claudex workers
-through `--lane claudex --profile worker-impl`; operator-managed
+`--profile worker-impl` dispatch. Operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
 `worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +
@@ -142,7 +141,7 @@ follow-up to this lever.
 
 `telegram` is the profile the bridge (`scripts/telegram/poller.ts`)
 resolves for every cold `claude` spawn dispatched from a Telegram message,
-via `resolveProfileSettings` (the same seam `spawn-claudex.ts` already uses)
+via `resolveProfileSettings`
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
 the floor plus `obsidian-triage` and `i-have-adhd`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
@@ -159,13 +158,7 @@ exists to wire.
 `--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the three warn-only
 SessionStart hooks (graphify freshness, qmd staleness, where-are-we) for that
 session only — a worker has one ticket and a chief to report to, and never acts
-on a warn-only hook. `--profile` composes with `--lane claudex` through
-`scripts/lanes/worker-claude-launcher.sh` and its `WORKER_SESSION_CLAUDE_BIN` exec target:
-settings, worker system prompt and optional strict MCP config reach `scripts/claude-codex`
-without changing native argv. Every `--lane claudex` launch also appends
-[`worker-preface-claudex.md`](../handover/worker-preface-claudex.md), concatenated
-after the profile worker system prompt when both apply, making document-channel
-coordination independent of a hand-pasted brief.
+on a warn-only hook.
 
 Until launcher wiring is reconciled, consumers invoking
 `plugin-profiles.mjs` directly must run it with the child's effective `cwd` and
@@ -315,8 +308,7 @@ prompts work unchanged). Fold into the brief when it is more than one step:
   Claude subscription, changing effort mid-session keeps the cache (Fable 5.1 needs
   Claude Code v2.1.260+). On other models, and on Bedrock, Vertex, a Claude apps
   gateway, with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` set or a HIPAA
-  configuration, a change recomputes the whole request. The claudex lane routes
-  through a gateway, so assume a change throws the cache away there.
+  configuration, a change recomputes the whole request.
 
 **Known stale rows.** The `[1m]` suffix table below was measured on Haiku 4.5;
 Haiku 5.5 is natively 1M and takes no suffix, and its rows are unmeasured. The
@@ -405,8 +397,7 @@ unmeasured; re-measure with the zero-spend method before you rely on them.
 Same harness, now 7 tasks (the 4 above plus `cr-fix`, `class-sweep`,
 `guard-cmd`; the real himmel hooks are live in the worktree, so denials are
 counted), `medium` effort, 2 reps per cell (14 runs each), rep 1 judged by the
-blind Opus judge, rep 2 unjudged. Codex runs through the claudex launcher
-(`CLAUDEX_LANE_OK=1`, now accepted by `run.sh --lane claudex`). Raw rows:
+blind Opus judge, rep 2 unjudged. Raw rows:
 the state repo's `specs/research/` bundle.
 
 | Cell | Accepted | Agent cost, 14 runs | Mean turns | Mean wall s | Hook denials | Judge mean C/S/T/H (rep 1) |
@@ -488,13 +479,11 @@ selects, or probes either; an operator who wants them sets the registry's
 scoping decision, not a registry deletion: both rows stay fully live in
 `/lanes` and this table, on the operator's own explicit opt-in, "based on user
 requests" (the ruling's own words) — the same dormant shape the other dormant
-rows below use. `claudex` is the exception: a live implementation lane with no
-`dormant` entry and no opt-in.
+rows below use.
 
 | Lane (`lanes.json` id) | Class | Default effort convention | Cost-optimal context window | Quota | Calibration status |
 |---|---|---|---|---|---|
 | `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-| `claudex` — claudex lane (claude-codex over CLIProxyAPI) | impl | launcher default model `gpt-6.2-sol` (a headed worker started by `headed-arm-worker.sh` runs that script's own default, `gpt-6.1-sol`); launcher default `xhigh` (decision 223); a brief's `effort` key or `WORKER_SESSION_EFFORT` overrides it per dispatch; never `ultra`/`max` | 900000 — declared window raised by operator ruling (2026-08-17) alongside `hermes-oneshot`; the CLIProxyAPI path itself is UNMEASURED at 900k (see below) — the launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (its own code warns past the ~372k backend ceiling it has evidence for), so a caller opts UP toward 900k per-dispatch and accepts the risk | codex | live — calibrated; `dispatch-lane.sh` accepts it once 5 consecutive verified passes exist (`readiness.passesRequired`) |
 | `hermes-critics` — hermes free critics (scripts/cr/hermes-critic.sh) | critic | — (critic pass, not effort-tiered) | unverified/varies | none (dashboard-omitted) | calibrated — model is PINNED to gpt-6.2-sol via `critics.json`; the `himmel_agent` profile supplies a separate default for `hermes-oneshot`; not yet wired into the `/pr-check` gate |
 | `codex` (paid, via hermes) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.2-sol via `critics.json` — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
@@ -508,28 +497,11 @@ rows below use. `claudex` is the exception: a live implementation lane with no
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
 | `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-usage chores on non-vault corpora |
 
-**`claudex` chief reachability:** a claudex worker has no
-`ListAgents`/`SendMessage` path to a native session, so a chief ruling
-reaches it through a per-worker file inbox instead — `inbox-send.sh` appends a
-bullet, the worker's own next PostToolUse (or a SessionStart resume) delivers any
-undelivered bullets as `additionalContext`, no operator paste required. See
-[`docs/internals/retask-channel.md`](retask-channel.md#3-the-retask-block-verbatim-dispatch-brief-template)'s
-"Claudex file inbox" note for the RETASK-token equivalence this relies on, and
-`scripts/hooks/claudex-inbox-hook.sh` for the delivery hook itself.
+In the `codex-t3` row, `gpt-6.3-astra` is not limited to `top`: it also serves
+scoped `standard` (`medium`/`high`) and `deep` (`high`/`xhigh`/`max`); see the
+[class table](#which-model-fills-each-class).
 
 **Chief wake-up budget:** the tick no longer runs as a `Monitor` loop capped at 30 min — it runs inside `chief-wait.sh`, started once with Bash `run_in_background`, which samples `tick.sh` every **180 seconds** and wakes the chief only on a change (or a failure streak); a message or a Telegram line wakes it too, but a full-context turn fires only on an actual event, never on the sample itself, so the idle chief costs zero turns. The one-shot `usage-monitor.sh` instead runs from a Bash polling loop every **300 seconds** so its 30-minute ring accumulates samples; that sampling interval is distinct from the chief tick's sample cadence and adds no scheduler. An unchanged cache emits `state=stale` once, preserving the last measured projections until sampling resumes; each usage window resets its own history independently. The chief batches rulings into one message per decision point, never one per thought. `ar-watch`, `pubci`, and vault monitors stay in Bash; their cost is the **EMIT**, so filters emit terminal-state changes only. Report at MILESTONES only (LIVE, FINDING, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
-
-**`claudex` review and deferral rows:** the panel's first pass never fetches under
-`HIMMEL_SESSION_LANE=claudex`; it reviews against the local
-`refs/remotes/origin/<base>` and refuses when that ref is missing. A deferral row
-(gate 7's `deferred_to`) is the chief's to write: under a keyless HOME (the srt box, not yet
-used in production) a claudex worker's scratch HOME holds no GO key, so an amend
-it writes carries no `amend_mac` and, once the ledger holds a signed amend (the cutover), every
-keyed reader (`review-round.sh`, `clear-review-marker.sh`, `cr-disposition.sh`,
-`review-ledger-evidence.sh`) drops it. The worker sends the chief
-`AMEND-REQUEST <pr> <head> <finding-id> deferred_to=<KEY> fu_class=<class> reason=<why out of scope>`
-(a `hardening` request also carries `fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot>`),
-and the chief or a native worker runs `ledger-append.sh amend` for it, which signs the row.
 
 ### Gemini 4 on the T3 Antigravity lane
 
@@ -818,10 +790,24 @@ short-context rate only. No Sol has shipped with 6.3: `gpt-6.2-sol`
 stays the Sol pin. The brief structure of the 6.2 section above still applies.
 [OpenAI GPT-6.3 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)
 
-- Effort follows the route; `max` is open on the deep and top classes;
-  Persistent mode suits a long autonomous run with a written stop condition.
-  `openai-api.mjs` accepts `max` and refuses
-  `none` and `minimal` on this model.
+- Effort follows the route and depends on the class: the scoped `standard` row
+  runs `medium`/`high`, `deep` runs `high`/`xhigh`/`max`, and `top` runs
+  `medium`/`high`/`xhigh`/`max`. The model's fixed efforts are `low`, `medium`,
+  `high`, `xhigh` and `max`, with no `none` or `minimal`; `openai-api.mjs`
+  accepts `max` and refuses the other two on this model. The `judge` kind stays
+  excluded until ticket 12640 qualifies it.
+- Context is 1,050,000 tokens total, 922,000 maximum input and 128,000 maximum
+  output ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
+  The 272K figure above is the long-context pricing threshold, not a limit, and
+  the model limits do not lift local role ceilings or budget caps.
+- When the brief authorizes implementation and the plan is clear, proceed
+  through the agreed checks. State reversible assumptions, continue independent
+  work if blocked, and pause only at a required authorization (including a
+  fresh GO), a material ambiguity or the stated stop. A planning-only request
+  ends at the plan.
+- Follow the requested format. Otherwise report the result, proof with file or
+  run references, and any unverified requirement or blocker. Skip the recap,
+  generic praise and speculative follow-ups. Preserve required protocol lines.
 - For a long autonomous run, write the stop condition into the brief
   (`Done when: ...`) and name the checkpoints that need authorization.
   Without them the worker keeps going past the task.
@@ -830,47 +816,26 @@ stays the Sol pin. The brief structure of the 6.2 section above still applies.
   versions.
 - Do not add "be concise" on top of the outcome-first brief; it is redundant
   and trims the evidence the final report needs.
+- Audio is a native input. Video goes through the video-understanding tool, not
+  native input ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
 
-Persistent mode. In Codex it is the effort `persistent`: pick it with `/model`
-or `/persistent`, or set `model_reasoning_effort = "persistent"` (the last one
-is untested). On the Responses API it is `reasoning.experimental.persistent.deadline`
-plus the hosted `clock` tool; `openai-api.mjs` does not wire it in.
-- Audio and video go in natively and are tokenized by the model; pass the
-  file rather than a transcript or frame dump.
+Migrating an API call
+([migration section](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)):
 
-### claudex effort — the launcher defaults to `xhigh` (decision 223), `low` first for mechanical chunks
+- Drop the legacy `reasoning.mode=pro`.
+- `ultrafast` is unsupported. On the Responses API use `fast` or omit the tier.
+  Never select a paid tier automatically.
+- Omit `temperature`, `top_p` and `top_logprobs` when reasoning effort is not
+  `none`, per the
+  [deployment checklist](https://developers.openai.com/api/docs/guides/deployment-checklist).
 
-The `claudex` launcher (`scripts/claude-codex`, documented in
-`scripts/lanes/lanes.json`) defaulted `CLAUDE_CODE_EFFORT_LEVEL` to `high`,
-then to `medium`. Decision 223 raised the claudex default to **`xhigh`**
-while the lane used GPT-6.1 Sol. An explicitly exported value still wins.
-The `medium` step rested on a vendor calibration note, recorded on
-the ticket as reported (we have not re-measured it) and about an earlier model,
-not the current default model:
-
-> OpenAI/Tibo says GPT-6 Astra on **low** performs better than GPT-5.6 Sol on
-> **high**, and anyone who ran Sol at high should move to low or medium on Astra.
-
-The ladder stays; only its resting point moves. Mind which model each lane runs:
-`codex-exec` follows the `codex` critic in `scripts/cr/critics.json` (currently
-`gpt-6.2-sol`), and the `claudex` launcher's own default model is
-`gpt-6.3-astra` (`CODEX_MODEL` in `scripts/claude-codex`, overridable) —
-the claudex launcher runs at effort `xhigh` by default; export
-`CLAUDE_CODE_EFFORT_LEVEL` (or set `WORKER_SESSION_EFFORT` on a worker) to
-step down when a brief does not need it. The rungs:
-
-| Effort | Use for |
-|---|---|
-| `low` | the **first lever** for a mechanical chunk — rename, fan-out edit, fixture/doc sync, a change whose acceptance check is a single command |
-| `medium` | a well-specified single-worker implementation brief that does not need the full default |
-| `high` | a multi-file or long-running brief where `medium` measurably under-delivers |
-| `xhigh` | **default** — the claudex launcher and worker resting point (decision 223) |
-
-Lower effort per dispatch, not per station: the `xhigh` default spends codex
-usage budget tokens on every worker, so a mechanical chunk steps down to `low`
-explicitly. What is **not** in this change: the measured before/after (an effort
-sweep on real briefs) that the ticket also asks for — it belongs to the
-usage budget attribution table, which this change leaves untouched.
+Persistent reasoning is a beta mode, separate from fixed effort. Codex lists it
+as the `persistent` choice (`/model` or `/persistent`). On the Responses API it
+is `reasoning.experimental.persistent.deadline="24h"` plus the hosted `clock`
+tool, and it cannot be combined with a fixed effort
+([beta guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)).
+`openai-api.mjs` exposes fixed efforts only. It suits a long autonomous run with
+a written stop condition.
 
 <a id="bank-scarcity-routing-rule"></a>
 
@@ -1255,105 +1220,6 @@ informational `FLEET native=N claudex=M total=X/CAP` line, printed
 unconditionally either way, but is never itself refused by a cap that exists
 to gate new launches, not reads.
 
-## claudex worker — implementor-default operating model
-
-`headed-arm-worker.sh --lane claudex` (or `WORKER_SESSION_LANE=claudex`) routes a worker launch
-through `scripts/claude-codex` — the Claude Code harness running against
-a GPT model (the launcher's default is GPT-6.2 Sol, `gpt-6.2-sol`) via the local CLIProxyAPI service — drawing on the **codex weekly
-usage budget** (`usage-preflight.sh` parks a claudex worker on
-`scripts/lanes/codex-usage-probe.ts`'s cache, never the Claude five-hour/weekly
-check) instead of the Claude subscription usage budget the native lane spends from.
-
-**A live lane.** claudex is a live implementation lane in
-`scripts/lanes/lanes.json`: its row has no `dormant` entry, `/lanes` lists it
-without a DORMANT note, and no opt-in variable is needed to dispatch it. Two
-routes reach it:
-
-- **A worker** (`headed-arm-worker.sh --lane claudex`) runs `gpt-6.1-sol` by
-  default, that script's own default (a brief's `model` key overrides it); the
-  launcher's own default, used when no model is passed, is `gpt-6.2-sol`. The
-  launcher's own default effort is `xhigh`; a brief's `effort` key exports `WORKER_SESSION_EFFORT`
-  to override it per dispatch.
-- **A one-off dispatch** (`dispatch-lane.sh --lane claudex`) is accepted once
-  the flow-runs ledger holds 5 consecutive verified passes on `claudex/`
-  branches (`readiness.passesRequired`). Until then the readiness gate refuses
-  it.
-
-`CLAUDEX_LANE_OK=1` is not a dispatch opt-in. Neither `scripts/claude-codex`
-nor `spawn-claudex.ts` sets it; only `headed-arm-worker.sh --lane claudex`
-exports it into the worker it launches. `usage-preflight.sh` reads it to label
-that worker's fleet line `claudex`, and `chief-context.sh` strips it before it
-launches a chief. One run still requires it: `scripts/eval/lane-quality/run.sh
---lane claudex` exits 3 unless `CLAUDEX_LANE_OK=1` is on the command.
-
-**Default while the Claude weekly is scarce.** A well-specified, single-worker
-implementation brief is the claudex lane's home case precisely because it
-draws a *different* usage budget: every worker that ships on claudex is a worker that never
-touched the Claude weekly bucket at all, which is the whole point when that
-bucket is the constrained resource (the fleet-cap incident
-above, is what scarcity looks like). Prefer `--lane claudex` for routine worker
-implementation work; fall back to native only when the work needs something
-claudex structurally cannot provide (next section).
-
-**Effort ladder.** On the claudex lane `WORKER_SESSION_EFFORT` maps onto `CLAUDE_CODE_EFFORT_LEVEL`, exported
-into the launched process via `HEADED_ARM_LAUNCHER_ENV` (a native launch passes it as `claude --effort`) — the same
-low/medium/high/xhigh scale as [Effort calibration](#effort-calibration)
-above, not a separate claudex-only scale:
-
-| `WORKER_SESSION_EFFORT` | When |
-|---|---|
-| `xhigh` (default, unset) | the claudex resting point (decision 223) |
-| `high` | a multi-file or long-running brief that does not need the full default |
-| `medium` | routine single-worker implementation briefs |
-| `low` | a mechanical chunk whose acceptance check is a single command |
-
-**What stays on Claude tiers.** claudex is an **impl-only** lane (`class:
-"impl"` in `lanes.json`) reached through one wrapper script that cannot see
-or message anything else running — it is not a substitute for:
-
-- **Orchestration / parenting** — a parent that spawns and coordinates
-  children needs `ListAgents`/`SendMessage`, which no claudex worker has (next
-  paragraph). Parenting stays native.
-- **Automated review / critic passes** — cross-model review already has its own dedicated
-  lanes (`codex`, `hermes-critics`, `codex-exec` as critics via
-  `/pr-check`); claudex is not one of them and is never itself a reviewer.
-- **Anything needing live coordination with another running session** —
-  chief launches, `war-room`-style multi-agent flows, or a worker an operator
-  expects to redirect mid-flight via `SendMessage`.
-- **Judgment calls above the brief** — a claudex worker executes a well-specified
-  brief; a call that needs escalation (Fable-class judgment, a genuinely
-  ambiguous ticket) belongs on a native tier that can actually escalate.
-
-**Operating model — claudex workers cannot ask, so they never park.** A claudex
-worker is `scripts/claude-codex` (Claude Code) talking to a GPT model (the launcher's default is `gpt-6.2-sol`) through
-CLIProxyAPI; it is not a peer session in this operator's `ListAgents`
-registry and structurally cannot see or message any native session —
-`ListAgents`/`SendMessage` simply do not reach it, and it cannot reach them.
-The only channel a claudex worker has back to the operator is the handover
-document itself: it writes its status, findings, and any blocker straight
-into the handover doc (the "N53 Results"-style section this ticket's own
-handover uses), and the chief polls that doc on its own cadence. This makes
-one rule load-bearing for every claudex worker brief: **never park for
-authorization.** A native worker that hits a decision point can message a
-chief and wait; a claudex worker that does the equivalent — idling on a
-signal file, a park loop, an implicit "waiting for approval" — is invisible
-to everything except the next doc poll, which can be arbitrarily far away.
-Make the reasonable call, record it and the reasoning in the handover doc,
-and keep going; halt only for something genuinely destructive or ambiguous
-enough that guessing wrong is worse than the wait, and say so explicitly in
-the doc rather than going quiet.
-
-**The one sanctioned park:** the READY → GO merge hold
-(`docs/handover/worker-preface-claudex.md`) does not violate "never park" — it is
-bounded by the file inbox channel (`scripts/handover/chief-kit/inbox-send.sh`
-writing, `scripts/hooks/claudex-inbox-hook.sh` delivering), observable (a READY
-bullet in the doc, held by one background Bash wait on the doc for the
-matching GO file (merge approval), with a 30-minute timeout, re-issued rather than open-ended), and
-required because a merge is irreversible. See also `docs/internals/retask-channel.md` for the token
-discipline governing the GO itself. No other wait qualifies.
-
-**Measuring the split.** Details: see the header of `scripts/lanes/bench/scorecard/fleet-scorecard.sh`.
-
 ## Every launch path applies a role-matched plugin profile
 
 A claude session's plugin set is fixed at launch by `--settings <profile file>`
@@ -1529,14 +1395,6 @@ delta can under-report. Re-read the account balance after the sweep before
 quoting its spend. The balance is the real figure. In the first live sweeps
 it fell 12-16% more than the list-price repricing (2.00 against 1.75 on one
 sweep), so the repriced cost carries a 1.2 markup.
-
-**Live.** `--lane claudex` is a live lane. It bills the codex usage budget,
-so the sweep exits 3 unless `CLAUDEX_LANE_OK=1` is on the command. The sweep
-preflights every call, the claudex agent included, against the native Claude
-budget, so low Claude usage stops a claudex sweep; do not select claudex
-for the preflight with `CADENCE_USAGE_LANE=claudex` or, when that is unset,
-`WORKER_SESSION_LANE=claudex`: either selection also moves the native
-judge's gate to the codex usage.
 
 **Not enabled.** `--lane deepseek` exits 3.
 - DeepSeek also needs the station opt-in `HIMMEL_DEEPSEEK_INFERENCE_OK=1`,

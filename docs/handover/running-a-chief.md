@@ -224,7 +224,7 @@ original text moved verbatim, and every standing rule in it still binds (standin
 | When this happens | Read |
 | --- | --- |
 | You dispatch, re-dispatch or brief a worker (includes standing rule 18, the spec-signing rule) | [`chief-sections/dispatching-workers.md`](chief-sections/dispatching-workers.md) |
-| A worker runs on the claudex lane | [`chief-sections/claudex-inbox.md`](chief-sections/claudex-inbox.md) |
+| A worker runs on a file-inbox lane (openrouter, deepseek) | [`chief-sections/claudex-inbox.md`](chief-sections/claudex-inbox.md) |
 | An operator ruling, a scope change or a denied write (HOLD-ASK) arrives | [`chief-sections/rulings.md`](chief-sections/rulings.md) |
 | A PR is ready to merge, or is a fork PR | [`chief-sections/merges-and-fork-prs.md`](chief-sections/merges-and-fork-prs.md) |
 | You hand over, or start as a successor | [`chief-sections/handing-over-runbook.md`](chief-sections/handing-over-runbook.md) |

@@ -86,6 +86,27 @@ check "5 rows are due and flush takes at most --max" flush_says "would flush 3 h
 printf '{"pr":1,"head":"a","ticket":"","platform":"linux-arch","repo":"x","queued_at":"2026-01-01T00:00:00Z"}\n' >"$QUEUE"
 check "one row older than 2 h is due" flush_says "would flush 1 head"
 
+NOFLOCK="$TMP/noflock"
+mkdir -p "$NOFLOCK"
+for tool in bash perl jq git cat mkdir date sleep dirname basename mktemp rm mv cp ln sed grep awk head tail tr wc cut sort uname id stat env chmod ls readlink touch; do
+    path="$(type -P "$tool")" && ln -s "$path" "$NOFLOCK/$tool"
+done
+check "the test PATH hides flock" test -z "$(PATH="$NOFLOCK" type -P flock)"
+nf() { PATH="$NOFLOCK" HIMMEL_VERIFY_HOME="$TMP/nf" bash "$BATCH" "$@" >/dev/null 2>&1; }
+check "enqueue succeeds with no flock on PATH" nf enqueue --repo "$REPO" --pr 40 --head "$T3_HEAD" --force
+check "enqueue wrote its row with no flock on PATH" test "$(jq -r .pr "$TMP/nf/t3-queue.jsonl" 2>/dev/null)" = 40
+: >"$TMP/nf/empty"
+mv "$TMP/nf/empty" "$TMP/nf/t3-queue.jsonl"
+PATH="$NOFLOCK" bash -c '. "$1" || exit 99; exec 9>>"$2" || exit 98; himmel_flock -x 9 || exit 97; : > "$3"; exec sleep 30' _ \
+    "$HERE/../lib/flock.sh" "$TMP/nf/t3-queue.jsonl.flush-linux-arch.lock" "$TMP/nf/held" 2>/dev/null &
+HOLDER=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$TMP/nf/held" ] && break; sleep 0.1; done
+nf flush
+check "a second flush is refused with no flock on PATH" test "$?" -eq 3
+kill "$HOLDER" 2>/dev/null
+wait "$HOLDER" 2>/dev/null
+check "a free flush lock is taken with no flock on PATH" nf flush
+
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/tart" <<'EOF'
 #!/usr/bin/env bash

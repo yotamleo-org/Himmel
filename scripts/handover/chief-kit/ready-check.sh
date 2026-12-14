@@ -50,7 +50,7 @@
 #      (read-only: no label written); variable off or unset: nothing is added.
 #   3. GraphQL unresolved review threads == 0. The snapshot follows every
 #      page with cursor/hasNextPage guards and the same 50-page ceiling as
-#      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS.
+#      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS. 3b: a resolved CodeRabbit thread with no non-bot reply in its last five comments FAILs (path:line, thread id).
 #   4. CR ledger: <git-common-dir>/cr-critic-scores.jsonl has >=1 row for
 #      <head-sha> with status "ok": a critic avail row (not claude,
 #      claude-floor or codex-adv), or an evidence/judge-go/dependabot-go row for
@@ -1020,6 +1020,21 @@ else
     mark_fail
 fi
 
+. "$SELF_DIR/../../lib/open-review-threads.sh" || { echo "ready-check: cannot load open-review-threads.sh" >&2; exit 2; }
+if [ "$threads_ok" -eq 1 ]; then
+    if ! silent_rows=$(printf '%s' "$snapshot" | jq -r ".[0].reviewThreads.nodes[] | select($RT_SILENT_JQ) | \"       \(.path // \"?\"):\(.line // .originalLine // \"?\") thread \(.id)\(${RT_WINDOW_NOTE_JQ})\""); then
+        silent_rows=""
+        echo "[FAIL] 3b. cannot read the resolved CodeRabbit threads"
+        mark_fail
+    elif [ -z "$silent_rows" ]; then
+        echo "[PASS] 3b. every resolved CodeRabbit thread carries a reply"
+    else
+        echo "[FAIL] 3b. $(printf '%s\n' "$silent_rows" | wc -l | tr -d ' ') resolved CodeRabbit thread(s) with no reply (answer each with thread-resolve-action-cli.mjs --reason fixed|followup|rejected):"
+        printf '%s\n' "$silent_rows"
+        mark_fail
+    fi
+fi
+
 common_dir=$(git rev-parse --git-common-dir 2>/dev/null)
 if [ -z "$common_dir" ]; then
     echo "[FAIL] 4. cannot resolve git-common-dir (git rev-parse --git-common-dir failed)"
@@ -1701,7 +1716,9 @@ ev_decide() {
         return 0
     fi
     case "$last" in
-        "evidence: required") echo "REQ" ;;
+        "evidence: required")
+            last=$(printf '%s\n' "$out" | sed -n 's/^required\.sh: opt-out refused: //p' | awk '{ printf "%s%s", s, $0; s = "; " }')
+            echo "REQ${last:+ $key: $last}" ;;
         "evidence: not required ("*")") last="${last#evidence: not required (}"; echo "OK ${last%)}" ;;
         *) echo "FAIL unreadable input ($key: required.sh answered: ${last:-no output})" ;;
     esac
@@ -1757,7 +1774,7 @@ if [ "$ONLY7" -eq 0 ]; then
             ev_out="FAIL unread (cannot resolve the Jira mirror with $ev_lib/jira-project.sh)"
         else
             ev_changed=$(printf '%s\n%s\n' "$files_json" "$ev_prev" | awk 'NF')
-            ev_req_any=0; ev_why=""
+            ev_req_any=0; ev_why=""; ev_refused=""
             for ev_k in $ev_keys; do
                 if [ ! -f "$ev_dir/$ev_k.md" ]; then
                     ev_res="FAIL unread ($ev_k jira mirror)"
@@ -1768,6 +1785,7 @@ if [ "$ONLY7" -eq 0 ]; then
                     FAIL*) ev_out="$ev_out
 $ev_res" ;;
                     REQ) ev_req_any=1 ;;
+                    "REQ "*) ev_req_any=1; ev_refused="${ev_refused:+$ev_refused; }${ev_res#REQ }" ;;
                     "OK "*) [ -n "$ev_why" ] || ev_why="${ev_res#OK }" ;;
                 esac
             done
@@ -1784,7 +1802,7 @@ $ev_res" ;;
                     ev_m=$(printf '%s\n' "$ev_m" | awk 'NF { l = $0 } END { print l }')
                     case "$ev_m_rc" in
                         0) ev_out="PASS ${ev_m#evidence: }" ;;
-                        1) ev_out="FAIL ${ev_m#evidence: }" ;;
+                        1) ev_out="FAIL ${ev_m#evidence: }${ev_refused:+ (opt-out refused, $ev_refused)}" ;;
                         *) ev_out="FAIL unreadable input (${ev_m#required.sh: })" ;;
                     esac
                 fi

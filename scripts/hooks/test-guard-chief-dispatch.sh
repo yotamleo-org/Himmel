@@ -61,10 +61,14 @@ payload() {
         '{tool_name:"Agent",session_id:"sess-test",transcript_path:$tp,tool_input:{subagent_type:$st,description:$d,prompt:$p}}'
 }
 
+WG_ON_CFG="$TMP/wg-on"
+mkdir -p "$WG_ON_CFG"
+printf '{"policy":{"workflowGuards":{"chief_dispatch":true}}}\n' > "$WG_ON_CFG/config.json"
+
 run_hook() {
     local name="$1" json="$2"; shift 2
     printf '%s' "$json" >"$TMP/in-$name"
-    env "$@" "$BASH_ABS" "$HOOK" \
+    HIMMEL_CONFIG_DIR="$WG_ON_CFG" env "$@" "$BASH_ABS" "$HOOK" \
         <"$TMP/in-$name" >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }
@@ -88,6 +92,8 @@ BARE_FILENAME_TRANSCRIPT="$TMP/bare-filename.jsonl"
 printf '%s\n' '{"type":"user","message":{"content":"See notes-chief.md for context."}}' > "$BARE_FILENAME_TRANSCRIPT"
 
 REAL_HANDOVER_TRANSCRIPT="$TMP/real-handover.jsonl"
+RC_DEF_CHIEF=$(printf '%s' "$(payload "general-purpose" "ship worktree" "create a worktree, open PR, run /pr-check")" | env HIMMEL_CONFIG_DIR="$TMP/none" HIMMEL_SESSION_ROLE=chief "$BASH_ABS" "$HOOK" >"$TMP/out-def-chief" 2>"$TMP/err-def-chief"; echo $?)
+assert_rc "0. default OFF allows chief ship-flow Agent dispatch" 0 "$RC_DEF_CHIEF"
 printf '%s\n' '{"type":"user","message":{"content":"Loaded handover: /home/yotamleo/state/handovers/yotamleo/himmel/ACME-2323-chief.md — resume from there."}}' > "$REAL_HANDOVER_TRANSCRIPT"  # leak-allow: home-path operator username in a dispatch fixture
 
 ASSISTANT_TURN_TRANSCRIPT="$TMP/assistant-turn-only.jsonl"
@@ -503,7 +509,8 @@ bd_flags_ok "$BD_REAL"; assert_rc "the real brief-drafter.md bars the output, co
 assert_contains "the real brief-drafter.md keeps the PR-merge ban" 'merge-on-green.sh' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
 assert_contains "the real brief-drafter.md tells a refused dispatch to say so in the reply" 'say so in your reply' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
 BD_TOOLS=$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit } fm && /^tools:/' "$BD_REAL")
-[ "$BD_TOOLS" = 'tools: Read, Write, Edit, Bash, WebFetch, WebSearch' ]; assert_rc "the real brief-drafter.md keeps its one tools: line exactly pinned" 0 "$?"
+if [ "$BD_TOOLS" = 'tools: Read, Write, Edit, Bash, WebFetch, WebSearch' ]; then BD_RC=0; else BD_RC=1; fi
+assert_rc "the real brief-drafter.md keeps its one tools: line exactly pinned" 0 "$BD_RC"
 
 BD_SCRATCH="$TMP/bd-scratch.md"
 bd_scratch() {
@@ -522,6 +529,15 @@ bd_scratch 's/--no-show-signature/--no-show-sig/'
 bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing no-driver flag is caught" 1 "$?"
 bd_scratch "s/an inline \`--format\` string with no \`%G\` signature placeholder/a format/"
 bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing signature-placeholder bar is caught" 1 "$?"
+
+echo "=== a missing workflow-guards.sh enforces ==="
+NOLIB="$TMP/nolib/scripts/hooks"
+mkdir -p "$NOLIB"
+cp "$HOOK" "$NOLIB/"
+cp -R "$(dirname "$HOOK")/lib" "$NOLIB/"
+NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
+RC_NOLIB=$(printf '%s' "$(payload "general-purpose" "ship worktree" "create a worktree, open PR, run /pr-check")" | env HIMMEL_CONFIG_DIR="$TMP/none" HIMMEL_SESSION_ROLE=chief "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-nolib" 2>"$TMP/err-nolib"; echo $?)
+assert_rc "missing workflow-guards.sh still denies a chief ship-flow dispatch" 2 "$RC_NOLIB"
 
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"

@@ -251,8 +251,11 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/lib/flock.sh
+  scripts/lib/flock-fallback/flock
   scripts/lib/station-env.sh
   scripts/lib/seed-worktree-local.sh
+  scripts/lib/workflow-guards.sh
   scripts/lib/worktree-ceiling.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
@@ -459,7 +462,7 @@ copy_portable() {
   for f in "${PORTABLE_FILES[@]}"; do
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
-      *.sh) copy_recorded "$f" exec ;;
+      *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
     echo "  $f"

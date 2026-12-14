@@ -44,6 +44,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { acquire as igAcquire, record as igRecord } from "./lib/ig-throttle.mjs";
+import { trackClipWrite } from "./lib/clip-queue.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const FETCH_TIMEOUT_MS = 15000;
@@ -515,7 +516,7 @@ async function main() {
   let enriched = 0, partial = 0, failed = 0, skipped = 0, processed = 0;
   for (const clip of clips) {
     if (args.limit > 0 && processed >= args.limit) break;
-    const res = await processClip(clip, args.vault, args.dryRun);
+    const res = await trackClipWrite(clip, () => processClip(clip, args.vault, args.dryRun), { dryRun: args.dryRun });
     const prefix =
       res.glyph === "v" ? "OK  " :
       res.glyph === "o" ? "SKIP" :

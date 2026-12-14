@@ -26,11 +26,16 @@ ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
 WAKE='{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":270,"prompt":"x","reason":"poll"}}'
+WG_TMP="$(mktemp -d -t worker-wakeup.XXXXXX)" || exit 1
+trap 'rm -rf "$WG_TMP"' EXIT
+WG_ON_CFG="$WG_TMP/wg-on"
+mkdir -p "$WG_ON_CFG"
+printf '{"policy":{"workflowGuards":{"worker_wakeup":true}}}\n' > "$WG_ON_CFG/config.json"
 
 check() {
     local label="$1" expect="$2" json="$3"; shift 3
     local rc got
-    env -u HIMMEL_CONSOLE_LEG "$@" bash "$HOOK" <<< "$json" >/dev/null 2>&1
+    HIMMEL_CONFIG_DIR="$WG_ON_CFG" env -u HIMMEL_CONSOLE_LEG "$@" bash "$HOOK" <<< "$json" >/dev/null 2>&1
     rc=$?
     case "$rc" in
         0) got=allow ;;
@@ -44,14 +49,21 @@ check() {
 silent() {
     local label="$1" json="$2"; shift 2
     local out
-    out="$(env -u HIMMEL_CONSOLE_LEG "$@" bash "$HOOK" <<< "$json" 2>&1)"
+    out="$(HIMMEL_CONFIG_DIR="$WG_ON_CFG" env -u HIMMEL_CONSOLE_LEG "$@" bash "$HOOK" <<< "$json" 2>&1)"
     if [ -z "$out" ]; then ok "$label"; else
         bad "$label - expected no output, got: $out"; fi
 }
 
-echo "== marker set + ScheduleWakeup -> deny =="
+echo "== default OFF =="
+if HIMMEL_CONFIG_DIR="$WG_TMP/none" env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_LEG=1 bash "$HOOK" <<< "$WAKE" >/dev/null 2>&1; then
+    ok "default OFF allows ScheduleWakeup in chief worker"
+else
+    bad "default OFF unexpectedly blocked ScheduleWakeup"
+fi
+
+echo "== marker set + ScheduleWakeup -> deny (when worker_wakeup=true) =="
 check "marker + ScheduleWakeup -> deny" block "$WAKE" HIMMEL_CONSOLE_LEG=1
-out="$(env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_LEG=1 bash "$HOOK" <<< "$WAKE" 2>/dev/null)"
+out="$(HIMMEL_CONFIG_DIR="$WG_ON_CFG" env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_LEG=1 bash "$HOOK" <<< "$WAKE" 2>/dev/null)"
 reason="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
 case "$reason" in
     "worker wakeup-deny: "*) ok "stdout JSON reason starts with 'worker wakeup-deny: '" ;;
@@ -64,7 +76,7 @@ esac
 decision="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null)"
 if [ "$decision" = "deny" ]; then ok "permissionDecision is deny"; else
     bad "permissionDecision not deny - got: $decision"; fi
-err="$(env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_LEG=1 bash "$HOOK" <<< "$WAKE" 2>&1 >/dev/null)"
+err="$(HIMMEL_CONFIG_DIR="$WG_ON_CFG" env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_LEG=1 bash "$HOOK" <<< "$WAKE" 2>&1 >/dev/null)"
 case "$err" in
     "worker wakeup-deny: "*) ok "stderr carries the same deny text" ;;
     *) bad "stderr not 'worker wakeup-deny: ...' - got: $err" ;;
@@ -100,6 +112,16 @@ echo "== the old path forwards to this hook =="
 HOOK="$HOOKS/guard-worker-wakeup.sh"
 check "old path: marker + ScheduleWakeup -> deny" block "$WAKE" HIMMEL_CONSOLE_LEG=1
 silent "old path: no marker + ScheduleWakeup -> no output" "$WAKE"
+
+echo "== a missing workflow-guards.sh enforces =="
+NOLIB="$WG_TMP/nolib/scripts/hooks"
+mkdir -p "$NOLIB"
+cp "$HOOK" "$NOLIB/"
+cp -R "$(dirname "$HOOK")/lib" "$NOLIB/"
+NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
+HOOK="$NOLIB_HOOK"
+check "missing workflow-guards.sh -> deny" block "$WAKE" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONFIG_DIR="$WG_TMP/none"
+check "missing workflow-guards.sh, no marker -> allow" allow "$WAKE" HIMMEL_CONFIG_DIR="$WG_TMP/none"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

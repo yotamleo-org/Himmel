@@ -101,6 +101,13 @@ access`. A `git commit` on a merged-PR branch should likewise hit
 `⛔ block-merged-pr-commit`. If a command runs instead of blocking, the hooks
 aren't trusted/loaded. Re-check §3/§4.
 
+### Design and creative profiles in T3 Code
+
+T3 Code can start a Codex thread on `codex_design` or `codex_creative`, with the design, motion, 3D,
+diagram, slide and video skills of the Antigravity profiles. Each profile is its own Codex home under
+`~/.himmel/codex-profiles/<profile>/`; the default `codex` thread does not see these skills. Setup,
+modes and the first sign-in: [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
+
 ## 7. Known Claude-only / degraded surfaces under Codex
 
 - **`AskUserQuestion`** is a Claude-only interactive tool. Under Codex it

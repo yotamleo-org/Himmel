@@ -28,6 +28,8 @@ set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$REPO/scripts/lib/qmd-bounded.sh" || { echo "bulk-call: cannot load qmd-bounded.sh" >&2; exit 2; }
+# shellcheck source=scripts/lib/flock.sh
+. "$REPO/scripts/lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "bulk-call: cannot load llm-backend.sh" >&2; exit 2; }
 
@@ -69,7 +71,7 @@ if [ "${1:-}" = "--cancel" ]; then
   seg_ok "$2" || usage "task id must be a path segment"
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
-  if flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
+  if himmel_flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   P="$(cat "$ROOT/bulk-$2/pid" 2>/dev/null)"
   case "$P" in ''|*[!0-9]*) echo "bulk-call: task $2 has no pid yet" >&2; exit 3 ;; esac
   [ "$(readlink "/proc/$P/fd/9" 2>/dev/null)" = "$ROOT/bulk-$2.lock" ] || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
@@ -133,7 +135,7 @@ WORK="$ROOT/bulk-$TASK"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"
 exec 9>"$ROOT/bulk-$TASK.lock" || usage "cannot open the task lock"
 # prim-ok: fail-fast (flock -n) and held on fd 9 until the process exits; with_lock blocks and scopes to one command
-flock -n 9 || usage "task $TASK is already running"
+himmel_flock -n 9 || usage "task $TASK is already running"
 rm -rf "$WORK"
 mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
 chmod 700 "$WORK"

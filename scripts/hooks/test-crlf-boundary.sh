@@ -54,6 +54,9 @@ fail() { printf '  FAIL: %s\n' "$1"; [ $# -ge 2 ] && printf '        %s\n' "$2";
 
 CR="$(printf '\r')"
 
+WGCFG="$(mktemp -d -t crlf-wgcfg.XXXXXX)" || exit 1
+printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$WGCFG/config.json"
+
 _rc() {
     local hook="$1" tool="$2" cmd="$3"; shift 3
     local json
@@ -68,6 +71,7 @@ _rc() {
     if [ -n "${CRLF_CWD:-}" ]; then
         json=$(printf '%s' "$json" | jq -c --arg c "$CRLF_CWD" '. + {cwd:$c}')
     fi
+    case "$hook" in block-rogue-*) set -- "$@" "HIMMEL_CONFIG_DIR=$WGCFG" ;; esac
     if [ $# -gt 0 ]; then
         printf '%s' "$json" | env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
     else
@@ -252,7 +256,7 @@ case "$BWIMC_BASE" in /tmp|/temp|/tmp/*|*/tmp/*|*/temp/*)BWIMC_BASE="$(cd "$(dir
 BWIMC_FIX="$(mktemp -d "$BWIMC_BASE/.himmel-crlf-bwimc.XXXXXX")" || { echo "FATAL: mktemp -d (HOME) failed" >&2; exit 1; }
 [ -n "$BWIMC_FIX" ] || { echo "FATAL: mktemp -d (HOME) returned empty" >&2; exit 1; }
 
-trap 'rm -rf "$TMP" "$BWIMC_FIX"' EXIT
+trap 'rm -rf "$TMP" "$BWIMC_FIX" "$WGCFG"' EXIT
 
 _mkrepo() {
     mkdir -p "$1"

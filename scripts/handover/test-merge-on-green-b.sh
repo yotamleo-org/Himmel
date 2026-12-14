@@ -1020,8 +1020,8 @@ else
     mog3475_worktree="$mog3475_base/worktree"
     mog3475_anchor="$mog3475_base/anchor"
     mkdir -p "$mog3475_worktree" "$mog3475_anchor"
-    STUB_CI_RC=1 mog_build_fixture "$mog3475_worktree"
-    STUB_CI_RC=0 mog_build_fixture "$mog3475_anchor"
+    STUB_CI_RC=1 mog_build_fixture "$mog3475_worktree" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
+    STUB_CI_RC=0 mog_build_fixture "$mog3475_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
     mog3475_gh="$mog3475_worktree/gh.log"; : > "$mog3475_gh"
     mog3475_clear="$mog3475_worktree/clear.log"; : > "$mog3475_clear"
     mog3475_audit="$mog3475_worktree/audit.log"
@@ -1073,8 +1073,8 @@ else
 chief_worker() { return 0; }
 go_gate() { return 0; }
 EOF
-            STUB_CI_RC=0 GO_GATE_SRC="$mog3475b_mutant_gogate" mog_build_fixture "$mog3475b_worktree"
-            STUB_CI_RC=0 mog_build_fixture "$mog3475b_anchor"
+            STUB_CI_RC=0 GO_GATE_SRC="$mog3475b_mutant_gogate" mog_build_fixture "$mog3475b_worktree" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
+            STUB_CI_RC=0 mog_build_fixture "$mog3475b_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
             mog3475b_gh="$mog3475b_worktree/gh.log"; : > "$mog3475b_gh"
             mog3475b_clear="$mog3475b_worktree/clear.log"; : > "$mog3475b_clear"
             mog3475b_audit="$mog3475b_worktree/audit.log"
@@ -1133,9 +1133,9 @@ cat > "$mog3475c_mutant_hpath" <<EOF
 # lets it run.
 handover_root() { printf '%s\n' "$mog3475c_fake_go_root"; }
 EOF
-STUB_CI_RC=0 mog_build_fixture "$mog3475c_worktree"
+STUB_CI_RC=0 mog_build_fixture "$mog3475c_worktree" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
 cp "$mog3475c_mutant_hpath" "$mog3475c_worktree/scripts/lib/handover-path.sh"
-STUB_CI_RC=0 mog_build_fixture "$mog3475c_anchor"
+STUB_CI_RC=0 mog_build_fixture "$mog3475c_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
 mog3475c_gh="$mog3475c_worktree/gh.log"; : > "$mog3475c_gh"
 mog3475c_clear="$mog3475c_worktree/clear.log"; : > "$mog3475c_clear"
 mog3475c_audit="$mog3475c_worktree/audit.log"
@@ -1236,8 +1236,8 @@ fi
 
 mog3437_anchor="$(mktemp -d "${TMPDIR:-/tmp}/mog-3437-anchor.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 mog3437_wt="$(mktemp -d "${TMPDIR:-/tmp}/mog-3437-wt.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-mog_build_fixture "$mog3437_anchor"
-mog_build_fixture "$mog3437_wt"
+mog_build_fixture "$mog3437_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
+mog_build_fixture "$mog3437_wt" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
 git init -q "$mog3437_wt"
 # shellcheck disable=SC2016  # the literal line merge-on-green.sh carries, not an expansion
 mog3437_src_line='. "$_ah_d/../cr/anchor-handoff.sh" || exit 2'
