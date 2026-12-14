@@ -4806,7 +4806,11 @@ function cmdScopeGet() {
 
 async function retireSurvivingUserRecord(args, manifest) {
   console.log("himmelctl: the recorded scope is 'project' but a user-scope record survives (an interrupted scope switch, or an earlier user-scope install) — it still authorizes user-scope writes.");
-  if (!args.yes && !args.dryRun) {
+  const ctx = { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'user', env: process.env };
+  const wiredAtUser = () => manifest.items.filter((item) => item.scopes.includes('user') && item.unwire && item.unwire.type === 'wire'
+    && probesLib.runProbe(item, ctx).actual !== 'absent').map((item) => item.id);
+  let wired = wiredAtUser();
+  if (wired.length === 0 && !args.yes && !args.dryRun) {
     if (!isInteractive(args)) {
       console.error('himmelctl: non-interactive scope switch requires --yes');
       return 2;
@@ -4815,10 +4819,8 @@ async function retireSurvivingUserRecord(args, manifest) {
       console.log('himmelctl: declined; nothing run.');
       return 0;
     }
+    wired = wiredAtUser();
   }
-  const ctx = { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'user', env: process.env };
-  const wired = manifest.items.filter((item) => item.scopes.includes('user') && item.unwire && item.unwire.type === 'wire'
-    && probesLib.runProbe(item, ctx).actual !== 'absent').map((item) => item.id);
   if (wired.length > 0) {
     console.error(`himmelctl: the record is kept: still wired at user scope: ${wired.join(', ')}. To move them, run 'himmelctl scope set user', then 'himmelctl scope set project'.`);
     return 1;
