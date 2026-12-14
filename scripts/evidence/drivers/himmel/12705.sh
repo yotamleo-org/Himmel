@@ -65,5 +65,6 @@ uninstall
 has unrelated-job || bad="$bad [control lost a row]"
 if has HIMMEL-Resume-; then bad="$bad [control row survives]"; fi
 
+echo "4. result of the three runs:"
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
