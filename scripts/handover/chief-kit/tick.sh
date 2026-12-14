@@ -5189,7 +5189,7 @@ dev_state="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-deviations${console_doc:+
 if [ -s "$dev_ledger" ]; then
     # swallow-ok: a missing local ledger or a failed read omits both optional fields
     if dev_out="$(timeout -k 1 3 python3 - "$dev_ledger" "$dev_state" 2>/dev/null <<'PYDEV'  # gnu-ok: the chief kit runs only on Linux
-import collections, datetime, fcntl, hashlib, json, os, re, sys, tempfile, time
+import collections, datetime, fcntl, hashlib, itertools, json, os, re, sys, tempfile, time
 path, state = sys.argv[1:]
 directory = os.path.dirname(state)
 try:
@@ -5210,11 +5210,10 @@ n = up = unreg = end = 0
 digest = hashlib.sha256()
 with open(path, "rb") as ledger:
     resumed = False
-    while True:
+    for line in itertools.chain(ledger, (b"",)):
         if end == offset and digest.hexdigest() == fingerprint:
             resumed = True
             n = up = unreg = 0
-        line = ledger.readline()
         if not line.endswith(b"\n"):
             break
         end += len(line)
