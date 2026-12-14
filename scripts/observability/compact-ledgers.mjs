@@ -20,11 +20,12 @@ try {
   } });
   const modes = ['dry-run', 'recover', 'apply', 'read', 'adopt', 'recover-orphan-lock', 'downgrade-manifest'].filter(m => values[m]);
   if (!values.id || modes.length > 1) throw new Error('specify --id and at most one operation');
-  const registry = JSON.parse(readFileSync(values.registry, 'utf8'));
+  const registryFile = realpathSync(values.registry);
+  const alternateRegistry = registryFile !== realpathSync(defaultFile);
+  const registry = JSON.parse(readFileSync(alternateRegistry ? registryFile : defaultFile, 'utf8'));
   const row = registry.ledgers?.find(r => r.id === values.id);
   const options = { registry, id: values.id, writer: row?.writer, maintenance: values.maintenance,
-    alternateRegistry: realpathSync(values.registry) !== realpathSync(defaultFile),
-    maintenanceWrite: !!(values.adopt || values.recover || values.maintenance) };
+    alternateRegistry, maintenanceWrite: ['adopt', 'recover', 'recover-orphan-lock', 'downgrade-manifest'].includes(modes[0]) };
   const { path } = registeredLedger(options);
   if (values['dry-run']) {
     console.log(JSON.stringify({ id: row.id, path, rotation: row.rotation, activated: false }));

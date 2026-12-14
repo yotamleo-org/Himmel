@@ -696,7 +696,8 @@ function result(m, line, archived) {
     occurrenceId: m.ledger_uuid ? m.ledger_uuid + ':' + generationId + ':' + offset : null };
 }
 
-function* logicalEntries(snap) {
+function* logicalEntries(snap, sealOptions) {
+  const original = snap.manifest;
   upgrade(snap);
   const m = snap.manifest;
   const hot = expand(snap, m.hot.kept);
@@ -713,6 +714,7 @@ function* logicalEntries(snap) {
       prior = a.kept;
     }
     assert(!next, 'unknown retained occurrence');
+    if (sealOptions) sealGrowth(snap, sealOptions, original);
     let count = 0;
     for (const line of hotRows(snap)) {
       if (count++ >= snap.inherited) yield result(m, line, false);
@@ -721,10 +723,9 @@ function* logicalEntries(snap) {
   } finally { hot.return(); }
 }
 
-function sealGrowth(snap, options) {
-  const { path, manifest: m, hot } = snap;
+function sealGrowth(snap, options, m) {
+  const { path, hot } = snap;
   if (hot.size === m.hot.bytes) return;
-  upgrade(snap);
   let count = 0;
   const hash = createHash('sha256');
   const mapping = m.v === 1 ? [] : null;
@@ -755,8 +756,7 @@ export function* readLogicalLedger(options, { pure = options.pure ?? false } = {
   if (!pure && existsSync(journalPath(path))) recoverLedger(options);
   const snap = snapshotLedger(options, { pure });
   try {
-    if (!pure) sealGrowth(snap, options);
-    yield* snap.entries();
+    yield* logicalEntries(snap, pure ? undefined : options);
   } finally { snap.close(); }
 }
 

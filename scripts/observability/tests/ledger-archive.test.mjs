@@ -609,6 +609,7 @@ test('a corrupt sidecar compressor cannot publish even when it exits zero', t =>
   const f = fixture(t);
   const old = process.env.PATH;
   const zstd = spawnSync('sh', ['-c', 'command -v zstd'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(zstd);
   seed(f.path, 1200, n => ({ n }));
   writeFileSync(join(f.dir, 'zstd'), `#!/bin/sh
 if [ "$1" = -c ] && [ ! -e "${f.dir}/called" ]; then
@@ -618,8 +619,9 @@ if [ "$1" = -c ] && [ ! -e "${f.dir}/called" ]; then
 else exec "${zstd}" "$@"; fi
 `, { mode: 0o700 });
   process.env.PATH = f.dir + ':' + old;
-  try { assert.throws(() => compactLedger({ ...f, policyOverride: r => r.n % 2 === 0 }), /zstd/); }
+  try { assert.throws(() => compactLedger({ ...f, policyOverride: r => r.n % 2 === 0 }), /zstd frame hash mismatch/); }
   finally { process.env.PATH = old; }
+  assert.ok(fs.existsSync(join(f.dir, 'called')));
   assert.deepEqual(archives(f), []);
 });
 
@@ -643,4 +645,32 @@ test('v1 journals recover before and after the legacy hot rename', t => {
     assert.equal(readFileSync(f.path, 'utf8'), jsonl(rows.slice(2)));
     assert.deepEqual(records(f).map(r => r.record), rows);
   }
+});
+
+test('archive failure leaves a grown hot prefix unsealed', t => {
+  const f = fixture(t);
+  compactLedger({ ...f, policyOverride: keep });
+  const before = manifest(f);
+  appendFileSync(f.path, jsonl(rows));
+  const [file] = archives(f);
+  const bytes = readFileSync(file);
+  truncateSync(file);
+  assert.throws(() => records(f), /archive|zstd/);
+  assert.deepEqual(manifest(f), before);
+  writeFileSync(file, bytes);
+  truncateSync(f.path, before.hot.bytes);
+  assert.deepEqual(records(f).map(r => r.record), rows);
+});
+
+test('alternate registry maintenance checks apply to writes only', t => {
+  const f = fixture(t);
+  const file = join(f.dir, 'registry.json');
+  writeFileSync(file, JSON.stringify(f.registry));
+  const link = join(f.dir, 'link');
+  symlinkSync(file, link);
+  const env = { ...process.env, HIMMEL_TMP_ROOT: process.env.HOME };
+  const run = mode => spawnSync(process.execPath, [cli, '--registry', link, '--id', f.id, mode, '--maintenance'], { env, encoding: 'utf8' });
+  assert.match(run('--adopt').stderr, /scratch/);
+  assert.equal(run('--dry-run').status, 0);
+  assert.equal(run('--read').stdout, jsonl(rows));
 });
