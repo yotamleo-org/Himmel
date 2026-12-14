@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: an implement ask records gpt-6.3-astra at medium as a shadow frontier pick while the table route stays Sonnet, and drops it for content the egress matrix denies to Codex.
+# evidence: an implement ask records gpt-6.3-astra at medium as a shadow frontier pick while the table route stays Sonnet, and drops it for content the egress matrix denies to Codex; the temp-path lint accepts the statusline cache path in bank-status-core.mjs.
 # not-shown: any dispatch following the shadow pick, which a later slice of the ticket turns on
 set -u
 
@@ -42,6 +42,18 @@ case "$denied" in
     "sonnet "*) ;;
     *) fail "the table route moved" ;;
 esac
+
+echo "== check-no-tmp-literal.sh accepts the statusline cache path in bank-status-core.mjs"
+line="$(cd "$src" && grep -h 'statusline-usage-cache\.json' scripts/observability/quota-sources.ts scripts/lanes/bank-status-core.mjs 2>/dev/null | head -n 1)"
+[ -n "$line" ] || fail "no statusline cache line to replay"
+r="$w/lint-repo"
+mkdir -p "$r/scripts/lint" "$r/scripts/lanes" || fail "no lint repo"
+cp "$src/scripts/lint/check-no-tmp-literal.sh" "$src/scripts/lint/no-tmp-literal-allow.tsv" "$r/scripts/lint/" || fail "no lint copy"
+g() { run git -C "$r" "$@"; }
+{ g init -q && g config user.name fixture && g config user.email t@localhost && g add scripts && g commit -qm base; } || fail "no base commit"
+printf '%s\n' "$line" > "$r/scripts/lanes/bank-status-core.mjs"
+{ g add scripts && g commit -qm moved; } || fail "no moved commit"
+(cd "$r" && run TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1) || fail "bank-status-core allowlist missing"
 
 echo "EVIDENCE-CLAIM holds"
 exit 0
