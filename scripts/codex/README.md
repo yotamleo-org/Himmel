@@ -100,17 +100,24 @@ line (a variable, `eval`, `npx`, an absolute path) does not matter.
 [`codex-requirements.toml`](codex-requirements.toml) is himmel's floor: no
 `danger-full-access`, no `approval_policy = "never"`, hooks stay on.
 
+It is opt-in and needs root once.
+
+> **Before you install:** the file covers every Codex run on the host, including
+> your interactive sessions and apps that drive Codex. A "full access" or "never
+> ask" choice (T3 Code's full-access Codex threads too) falls back to the narrower
+> value with a warning, and `codex exec` moves from `never` to `on-request`, where
+> a request to approve is rejected and returned to the model. Test your own lanes
+> and T3 threads against it first.
+
+If `/etc/codex/requirements.toml` already exists, merge it by hand: this command
+replaces it. From the repo root:
+
 ```sh
-bash scripts/codex/install-codex-floor.sh --print-sudo-command   # run what it prints
-bash scripts/codex/install-codex-floor.sh --verify               # installed and enforced?
+sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
+bash scripts/codex/install-codex-floor.sh --verify   # content matches; enforcement is not probed
 ```
 
-It is opt-in and needs root once. It covers every Codex run on the host,
-including your own interactive sessions and apps that drive Codex: a
-"full access" or "never ask" choice falls back to the narrower value with a
-warning. `codex exec` defaults to `never`, so it now runs as `on-request`, where
-a request to approve is rejected and returned to the model. Restart a running
-Codex app-server daemon after installing.
+Restart a running Codex app-server daemon after installing.
 
 What it does not do:
 

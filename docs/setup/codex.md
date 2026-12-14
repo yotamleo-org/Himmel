@@ -105,7 +105,16 @@ aren't trusted/loaded. Re-check §3/§4.
 
 Hooks can only judge the command text they see. To stop
 `danger-full-access`, `approval_policy = "never"` and disabled hooks no matter
-how Codex is launched, install himmel's `requirements.toml` into `/etc/codex`:
+how Codex is launched, install himmel's `requirements.toml`. It applies to every
+Codex run on the host, T3 Code full-access threads included, and moves
+`codex exec` from `never` to `on-request`, so test your lanes before installing.
+If `/etc/codex/requirements.toml` already exists, merge by hand. From the repo root:
+
+```bash
+sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
+```
+
+Details and limits:
 [`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).
 
 ### Design and creative profiles in T3 Code
