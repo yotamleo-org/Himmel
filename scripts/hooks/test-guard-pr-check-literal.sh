@@ -2906,6 +2906,7 @@ rtk proxy grep -rn bash scripts/handover/merge-on-green.sh scripts/cr/*.sh | hea
 shellcheck scripts/cr/*.sh; echo bash
 K=scripts/handover/chief-kit; rtk proxy grep -n bash $K/test-chief-wait.sh scripts/cr/*.sh
 rtk proxy grep -nE "bash$|sh$" scripts/cr/*.sh; echo rc=$?
+wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l
 ALLOW10113
 while IFS= read -r v; do
     run "10113 smuggled [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
@@ -2936,6 +2937,7 @@ timeout 5 W=/srv/x; rtk proxy grep bash scripts/cr/*.sh
 rtk proxy grep bash scripts/cr/*.sh; echo $?[1]
 grep bash scripts/cr/*.sh; echo ${(e)v}
 python3 -c "import os; os.system('bash scripts/cr/impacted-suites.sh')"
+wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs bash
 DENY10113
 for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
     g -C "$WT" checkout -q -- "$t13"
