@@ -100,6 +100,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'bus-deliver-hook.sh',
   'check-update-available.sh',
   'inject-initiative.sh',
+  'inject-search-tools-note.sh',
   'qmd-staleness-notice.sh',
   'graphify-freshness-advisory.sh',
   'memory-index-state-notice.sh',
