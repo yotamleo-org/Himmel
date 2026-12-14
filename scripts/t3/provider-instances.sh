@@ -27,7 +27,7 @@
 # Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
 # gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
 # CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
-# entry the operator set is kept, and an environment that is not a list is left alone.
+# entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
 # Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
 # T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
@@ -200,7 +200,7 @@ for p in $CODEX_LIST; do
     fi
 done
 if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
-    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map({name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
+    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
     echo "provider-instances: antigravity_chief exists and is not edited (its environment is not the chief pair)" >&2
 fi
 
@@ -212,7 +212,9 @@ BYPASS_JQ='def agy_env_bad($id):
           and (.name | type == "string") and (.value | type == "string")
           and ((has("sensitive") | not) or (.sensitive | type == "boolean"))) | not) then "environment"
     elif ([.[].name] | length) != ([.[].name] | unique | length) then "environment"
-    elif (map({name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
+    elif (all(.[]; .name != "TMPDIR" or (.value | endswith("/session.t3-" + $id))) | not) then "environment"
+    elif $id == "antigravity_chief" and length == 1 and .[0].name == "TMPDIR" then empty
+    elif (map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
     else "environment" end;
   [ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
@@ -246,6 +248,14 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
     die 2 "cannot write $DENY_FILE"
 fi
 DENY_ARGS="--settings $DENY_FILE"
+
+TMP_BASE=""
+# shellcheck source=scripts/lib/himmel-tmp.sh
+if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
+else
+    TMP_BASE=""
+    echo "provider-instances: warning: no usable disk temp root (HIMMEL_TMP_ROOT); no instance gets a TMPDIR" >&2
+fi
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
@@ -383,6 +393,25 @@ BACKSTOP_JQ='
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
+TMPDIR_JQ='
+  if $root == "" then . else
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and (.key | test("^[A-Za-z0-9._-]+$"))) | .key) as $id (.;
+    ($root + "/session.t3-" + $id) as $dir
+    | .providerInstances[$id] |= (
+        (if has("environment") and .environment != null then .environment else [] end) as $env
+        | if ($env | type) != "array" then .
+          else ([$env[] | objects | .name]) as $have
+          | (.driver == "claudeAgent") as $claude
+          | .environment = (
+              ($env | map(if type == "object" and .name == "TMPDIR" and ((.value | type) == "string")
+                             and (.value | test("/session[.]t3-[A-Za-z0-9._-]+$")) then .value = $dir else . end))
+              + (if ($have | index("TMPDIR")) then [] else [{name: "TMPDIR", value: $dir}] end)
+              + (if $claude and (($have | index("CLAUDE_CODE_TMPDIR")) | not) then [{name: "CLAUDE_CODE_TMPDIR", value: "/tmp"}] else [] end))
+          end))
+  end'
+NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" "$TMPDIR_JQ")" || die 2 "temp dir merge failed"
+# shellcheck disable=SC2016
 MAINT_JQ='def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
     or (((.value | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0);'
 if [ "$MAINT" = 1 ]; then
@@ -394,6 +423,7 @@ if [ "$MAINT" = 1 ]; then
             | .enabled = (if .enabled == false then false else true end)
             | .config = (((.config // {}) + {launchArgs: $a}) | .usageLimits //= false))})')" || die 2 "maintainer entry merge failed"
     NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" || die 2 "maintainer backstop merge failed"
+    NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" "$TMPDIR_JQ")" || die 2 "maintainer temp dir merge failed"
 else
     NEW="$(printf '%s' "$NEW" | jq --slurpfile orig "$FILE" "$MAINT_JQ"'
       reduce (($orig[0].providerInstances // {}) | to_entries[] | select(ismaint)) as $e (.; .providerInstances[$e.key] = $e.value)')" \
@@ -462,6 +492,19 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(test("_chief"; "i") | not)
   | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
+
+if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
+    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
+        | .key as $id | .value | objects | .environment | arrays | .[] | objects
+        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
+    while IFS= read -r tdir; do
+        [ -n "$tdir" ] || continue
+        [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"
+        { (umask 077 && mkdir -p "$tdir") && chmod 700 "$tdir"; } || die 2 "cannot create $tdir (settings not written)"
+    done <<EOF
+$TDIRS
+EOF
+fi
 
 if [ "$MODE" = apply ] && { ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; }; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
