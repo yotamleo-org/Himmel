@@ -127,6 +127,14 @@ need_in_err() {
 
 HR="HIMMEL_REPO=$PRIMARY"
 
+joined=$(eval "$(sed -n '/^norm() {$/,/^}$/p' "$HOOK")" && norm a/b/c && printf '%s' "$REPLY")
+if [ "$joined" = a/b/c ]; then
+    echo "PASS 12779 norm joins with / on the running bash"
+else
+    echo "FAIL 12779 norm a/b/c returned '$joined' on bash $BASH_VERSION"
+    FAILED=$((FAILED + 1))
+fi
+
 mkdir -p "$TMP/legacy/hooks"
 ln -s "$(dirname "$HOOK")/../lib" "$TMP/legacy/lib"
 # shellcheck disable=SC2016 # replace version expressions, not their expanded values
@@ -2939,6 +2947,190 @@ grep bash scripts/cr/*.sh; echo ${(e)v}
 python3 -c "import os; os.system('bash scripts/cr/impacted-suites.sh')"
 wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs bash
 DENY10113
+while IFS= read -r v; do
+    run "12779 literal reader [$v] -> allow" 0 "$(payload "$v" "$WT")" "$HR"
+done <<'ALLOW12779'
+cd scripts; cd docs; cd cr; bash ./build.sh "$X"
+readonly W=scripts/cr; bash ./build.sh "$OTHER"
+echo 'W+=scripts/cr'; bash ./build.sh "$W"
+W=$(echo scripts/cr); cat "$W/impacted-suites.sh"
+cd scripts/cr && grep x "$F"
+S=/scratch/claude-1000/s; bash /repo/scripts/handover/auto-commit.sh "docs(handover): x" > $S/a.log 2>&1
+cd /scratch/handover && bash ./run.sh $ARG
+for i in $(seq 1 40); do d=$(gh pr checks 921 -R yotamleo/Himmel --json name,description --jq '.[]|select(.name=="CodeRabbit")|.description' 2>/dev/null); case "$d" in *disabled*|"") sleep 30;; *) echo "921 CR: $d"; exit 0;; esac; done; echo "921 CR unchanged after 20 min: $d"
+echo cr; bash $HOME/bin/tool.sh
+git commit -m "docs: cr notes"; bash ./scripts/x.sh "$A"
+bash ./x.sh "$A" cr
+node scripts/jira/dist/index.js comment ACME-1 --body "cr done" ; bash ./a.sh $B
+W=cr; bash ./build.sh "$X"
+printf -v W handover; bash ./build.sh "$X"
+git commit -m "docs: impacted-suites.sh"; bash ./x.sh "$A"
+for i in $(seq 1 40); do echo "921 CR: $d"; done
+bash scripts/handover/auto-commit.sh "docs(handover): x" > $S/a.log
+git commit -m "docs: cr notes"; bash ./x.sh "$A"
+bash scripts/build.sh "$ARG"  # cr
+echo handover; bash ./build.sh "$X"
+printf "%s\n" cr; bash ./build.sh "$X"
+echo W=cr; bash ./build.sh "$X"
+echo "W=scripts/cr"; bash ./build.sh "$X"
+git commit -m "handover"; bash ./build.sh "$X"
+echo "cr" && bash ./build.sh "$X"
+read W <<<scripts/cr; cat $W/impacted-suites.sh
+W=(scripts/cr); grep x "$W/impacted-suites.sh"
+for W in scripts/cr; do cat "$W/impacted-suites.sh"; done
+printf -v W scripts/cr; cat "$W/impacted-suites.sh"
+bash cargo.sh "$arg"
+W=cr; cat scripts/$W/impacted-suites.sh
+W=scripts/cr; git diff -- "$W/impacted-suites.sh"
+grep x scripts/cr/*.sh; echo NAME=$?
+W=scripts/cr; grep x "$W/impacted-suites.sh"; rtk proxy cat ${W}/impacted-suites.sh
+grep -F '*(e:code:)' scripts/cr/*.sh; echo '$=W ${~W} $A[(e)1]'
+rtk proxy grep -F '=bash' scripts/cr/impacted-suites.sh
+rtk proxy grep x scripts/cr/*.sh; echo status=$?
+rtk grep proxy scripts/cr/*.sh
+rtk -v grep proxy scripts/cr/*.sh
+rtk grep bypass scripts/cr/*.sh
+rtk -v proxy grep x scripts/cr/impacted-suites.sh
+grep -F '(Ne:example:)' scripts/cr/impacted-suites.sh
+grep -En "$name *[(]" scripts/cr/impacted-suites.sh
+grep -En "$name \$A[(e)1]" scripts/cr/impacted-suites.sh
+grep x scripts/cr/*.sh; echo \$=W
+ALLOW12779
+run "12779 quoted heredoc directory is data -> allow" 0 \
+    "$(payload "cat <<'EOF'
+handover
+EOF
+bash ./build.sh \"\$X\"" "$WT")" "$HR"
+run "12779 continued literal search -> allow" 0 \
+    "$(payload "grep -F '\$=W' \\
+scripts/cr/*.sh" "$WT")" "$HR"
+run "12779 continued escaped search -> allow" 0 \
+    "$(payload "grep -F \\\${~W} \\
+scripts/cr/*.sh" "$WT")" "$HR"
+while IFS= read -r v; do
+    run "12779 expansion [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+done <<'DENY12779'
+while read W; do bash "$W/$F"; done < <(echo scripts/cr)
+while IFS= read -r W; do bash "$W/$F"; done <<<scripts/cr
+W=`echo scripts/cr`; bash "$W/$F"
+bash scripts/cr/impacted-suites.sh
+{ cd scripts/cr; bash "$F"; }
+{ cd scripts/cr && bash "$F"; }
+if cd scripts/cr; then bash "$F"; fi
+if true; then cd scripts/cr; bash "$F"; fi
+builtin cd scripts/cr && bash "$F"
+command cd scripts/cr && bash "$F"
+command -p cd scripts/cr && bash "$F"
+time cd scripts/cr; bash "$F"
+! cd scripts/cr || bash "$F"
+cd scripts/handover/../cr && bash "$F"
+cd scripts/lib/../cr && bash "$F"
+cd scripts/x/../cr && bash "$F"
+W=scripts/lib/../cr; bash "$W/$F"
+D=scripts; W=$D/cr; bash "$W/$F"
+D=scripts; cd "$D/handover" && bash "$F"
+mapfile -t W < <(echo scripts/cr); bash "$W/$F"
+readarray -t W < <(echo scripts/cr); bash "$W/$F"
+read W < <(echo scripts/cr); bash "$W/$F"
+cd scripts/cr && bash "$F"
+cd scripts/cr && bash ./$F
+cd scripts; cd cr; bash impacted-suites.sh
+cd scripts//cr && bash impacted-suites.sh
+readonly W=scripts/cr; bash "$W/$F"
+mapfile -t W <<<scripts/cr; bash "$W/$F"
+readarray -t W <<<scripts/cr; bash "$W/$F"
+select W in scripts/cr; do bash "$W/$F"; done <<<1
+W+=scripts/cr; bash "$W/$F"
+W=$(echo scripts/cr); bash "$W/$F"
+W=scripts//cr; bash "$W/$F"
+W=scripts/./cr; bash "$W/$F"
+W=scripts/CR; bash "$W/$F"
+cd scripts/CR && bash impacted-suites.sh
+select W in scripts/cr; do bash "$W/$F"; break; done <<<1
+W=scripts//./HandOver/./; bash "$W/$F"
+cd ./scripts/.; cd ./handover/; bash "$F"
+pushd scripts/./cR/ && bash "$F"
+W="$(echo scripts/cr)"; bash "$W/$F"
+case x in x) ;; esac; W=scripts/cr; bash $W/impacted-suites.sh
+cd scripts/cr && bash impacted-suites.sh
+cd scripts/handover && bash merge-on-green.sh
+printf -v W '%s' scripts/cr; bash "$W/$F"
+read W <<<scripts/cr; bash "$W/$F"
+for W in scripts/cr; do bash "$W/$F"; done
+W=(scripts/cr); bash "$W/$F"
+rtk bypass ./scripts/cr/impacted-suites.sh; case x in x) ;; esac
+for W in scripts/cr; do bash $W/impacted-suites.sh; done
+read W <<<scripts/cr; bash $W/impacted-suites.sh
+printf -v W scripts/cr; bash $W/impacted-suites.sh
+W=(scripts/cr); bash $W/impacted-suites.sh
+W=cr; bash scripts/$W/impacted-suites.sh
+W=scripts/cr</dev/null; bash $W/impacted-suites.sh
+rtk bypass ./scripts/cr/impacted-*.sh; case x in x) ;; esac
+bash "$W/impacted-suites.sh"
+W=scripts/handover; bash "$W/$F"
+W=handover; bash scripts/${W}/merge-on-green.sh
+grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)
+grep x scripts/cr/*.sh; ls scripts/cr/*.sh(e:'bash $REPLY':)
+grep x scripts/cr/impacted-suites.sh(Ne:'bash $REPLY':)
+grep x scripts/cr/impacted-suites.sh(Ne:'bash scripts/cr/impacted-suites.sh':)
+grep x scripts/cr/impacted-suites.sh(oe:'bash $REPLY':)
+grep x scripts/cr/impacted-suites.sh(.e:'bash $REPLY':)
+cat scripts/cr/impacted-suites.sh(.e:'source $REPLY':)
+grep x scripts/cr/impacted-suites.sh(+f)
+wc -l scripts/handover/merge-on-green.sh(Ne:'bash $REPLY':)
+rtk -v proxy ./scripts/cr/impacted-suites.sh
+rtk -vv proxy ./scripts/cr/impacted-suites.sh
+rtk -vv proxy ./scripts/handover/merge-on-green.sh
+rtk -v proxy =bash scripts/cr/impacted-suites.sh
+rtk bypass ./scripts/cr/impacted-suites.sh
+rtk -v bypass ./scripts/cr/impacted-suites.sh
+rtk bypass =bash scripts/cr/impacted-suites.sh
+rtk bypass ./scripts/handover/merge-on-green.sh
+grep x scripts/cr/*.sh; rtk bypass ./scripts/cr/impacted-suites.sh
+rtk run ./scripts/cr/impacted-suites.sh
+rtk run =bash scripts/cr/impacted-suites.sh
+rtk summary ./scripts/cr/impacted-suites.sh
+rtk err ./scripts/cr/impacted-suites.sh
+rtk test ./scripts/cr/impacted-suites.sh
+rtk -v 2>/dev/null -v proxy ./scripts/cr/impacted-suites.sh
+W=ok rtk -v proxy ./scripts/cr/impacted-suites.sh
+if rtk -v proxy ./scripts/cr/impacted-suites.sh; then echo done; fi
+! rtk proxy ./scripts/cr/impacted-suites.sh
+grep x scripts/cr/*=(+f)
+grep x scripts/cr/*.sh; echo ${W:-x}; grep x scripts/cr/impacted-suites.sh(+f)
+rtk proxy ./scripts/cr/impacted-suites.sh
+rtk proxy =bash scripts/cr/impacted-suites.sh
+rtk proxy rtk proxy ./scripts/handover/merge-on-green.sh
+W=scripts/cr; grep x $W/impacted-suites.sh; bash $W/impacted-suites.sh
+W=scripts/cr; bash "$W/impacted-suites.sh"
+grep x scripts/cr/*.sh; W=scripts/cr; bash ${W}/impacted-suites.sh
+W=scripts/handover; grep x "$W/merge-on-green.sh"; "$W/merge-on-green.sh"
+grep x scripts/cr/*.sh; echo $=W
+grep x scripts/cr/*.sh; echo ${~W}
+grep x scripts/cr/*.sh; echo $A[(e)1]
+grep x scripts/cr/*.sh; cat $~W
+grep x scripts/cr/*.sh; printf '%s' "${=W}"
+rtk 2>/dev/null proxy ./scripts/cr/impacted-suites.sh
+grep x scripts/cr/*.sh; echo ${W:-x} $=W
+grep x scripts/cr/*.sh; echo ${(e)W}
+W=scripts/cr; grep x $W/*.sh; echo $=W
+DENY12779
+run "12779 continued parameter flag -> deny" 2 \
+    "$(payload 'grep x scripts/cr/*.sh; echo $\
+=W' "$WT")" "$HR"
+run "12779 continued qualifier on a literal filename -> deny" 2 \
+    "$(payload "grep x scripts/cr/impacted-suites.sh(\\
+e:'bash scripts/cr/impacted-suites.sh':)" "$WT")" "$HR"
+run "12779 continued quoted qualifier -> allow" 0 \
+    "$(payload "grep -F '(e:example:)' \\
+scripts/cr/impacted-suites.sh" "$WT")" "$HR"
+run "12779 comment cannot hide next qualifier -> deny" 2 \
+    "$(payload "# note \\
+grep x scripts/cr/*(e:'bash scripts/cr/impacted-suites.sh':)" "$WT")" "$HR"
+run "12779 comment before continued parameter -> deny" 2 \
+    "$(payload '# note \
+grep x scripts/cr/*.sh; echo $\
+=W' "$WT")" "$HR"
 for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
     g -C "$WT" checkout -q -- "$t13"
 done

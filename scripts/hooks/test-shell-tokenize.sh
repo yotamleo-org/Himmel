@@ -13,15 +13,17 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/lib/shell-tokenize.sh"
 HOOKS=("$HERE/block-edit-live-settings.sh" "$HERE/guard-pr-check-literal.sh")
 code_of() {
-    grep -v '^[[:space:]]*#' "$1"
+    awk '/^# shellcheck / || !/^[[:space:]]*#/' "$1"
 }
 
 lib_block() {
     code_of "$LIB" | awk '
+        /^st_tokenize\(\) \{/ { started = 1 }
+        !started { next }
         /^st_expand\(\) \{/ { exit }
         NF || n { L[++n] = $0 }
         END {
-            while (n && L[n] == "") n--
+            while (n && (L[n] == "" || L[n] ~ /^# shellcheck /)) n--
             for (i = 1; i <= n; i++) print L[i]
         }'
 }
@@ -107,6 +109,11 @@ tok 'echo "a $(b) c"'; check "\$(…) inside double quotes sets SUBST" "$R:$ST_S
 tok 'echo `b`'; check "a backtick sets SUBST" "$R:$ST_SUBST" "0:1"
 tok "echo '\$(b)'"; check "a single-quoted \$(…) is inert" "$R:$ST_SUBST:${ST_X[1]}" "0:0:0"
 tok 'echo "$X"'; check "a double-quoted \$X is live" "$R:${ST_X[1]}" "0:1"
+tok 'grep x script.sh(+f)'; check "attached qualifier sets ZSH" "${ST_ZSH:-unset}" 1
+tok 'echo "$A[(e)1]"'; check "live subscript flag sets ZSH" "${ST_ZSH:-unset}" 1
+tok 'echo "$=W"'; check "live splitting flag sets ZSH" "${ST_ZSH:-unset}" 1
+tok "echo '\$=W' 'script.sh(+f)'"; check "quoted literals reset ZSH" "${ST_ZSH:-unset}" 0
+tok 'f() { a=(x); }'; check "function and array syntax leave ZSH clear" "${ST_ZSH:-unset}" 0
 tok 'ls *.sh'; check "an unquoted glob sets G" "$R:${ST_G[1]}" "0:1"
 tok "ls '*.sh'"; check "a quoted glob does not" "$R:${ST_G[1]}" "0:0"
 tok 'ls ~/x'; check "a tilde is not a glob" "$R:${ST_G[1]}" "0:0"
