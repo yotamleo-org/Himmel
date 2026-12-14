@@ -2205,7 +2205,7 @@ update_luna_template() {
     if [ "$rc" -eq 3 ]; then
         STATUS_luna_template="needs-reconcile"; DETAIL_luna_template="$(_last_line_trimmed "$out")$note"
         local held keeps="" rel
-        held=$(printf '%s\n' "$out" | sed -n 's/^ *local edits withheld (not overwritten): \(.*\) (backup:.*/\1/p; t; s/^ *local edits withheld (not overwritten): \(.*\)$/\1/p')
+        held=$(printf '%s\n' "$out" | sed -n -e 's/^ *local edits withheld (not overwritten): \(.*\) (backup:.*/\1/p' -e t -e 's/^ *local edits withheld (not overwritten): \(.*\)$/\1/p')
         while IFS= read -r rel; do
             [ -n "$rel" ] || continue
             keeps="$keeps --keep $(printf %q "$rel")"
