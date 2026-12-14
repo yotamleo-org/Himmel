@@ -651,7 +651,7 @@ the GNU `timeout` command, which macOS does not ship, so it stops with
 `command not found: timeout`. `--at` does not use it.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
-start another VM once two are running, and it counts every running tart VM, a Linux one too, so a
+start a **macOS guest** once two tart VMs are running. It counts every running tart VM, so a
 running Linux guest can block a second macOS guest. `provision` and `e2e` are VirtualBox-only and
 exit 4 on a tart guest.
 
