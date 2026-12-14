@@ -69,9 +69,9 @@
 #     (the actions that run or write);
 #   - gh pr|issue|run view|list|status|checks|diff without -w/--web (the browser
 #     is the one program those reads start);
-#   - the checksum printers (sha*sum, md5sum, b2sum, cksum), which only read.
-# A command that binds a name (a for loop variable, a NAME= assignment) is never
-# admitted there: zsh evaluates math (a $NAME[...] subscript, a printf numeric
+#   - the checksum printers and the other read-only tools in MW_FREE.
+# A command that binds a name (a for loop variable, a NAME= outside
+# MW_BIND_RE) is never admitted there: zsh evaluates math (a $NAME[...] subscript, a printf numeric
 # conversion or * width) that reads a bound value, and a substitution inside it
 # runs. sort, uniq, find, gh, sed and git take literal words only, and printf a
 # literal format whose conversions are %s, %b and %q.
@@ -150,7 +150,9 @@ deny() {
         echo "for every other target, merge-on-green.sh and chief-kit/go.sh included. An entry the"
         echo "branch never changed (any target but pr-check-context.sh / pr-check-env.sh) may instead"
         echo "equal its merge-base with main's copy."
-        echo "If the command only mentions the script (a message, a heredoc), move that text into a file."
+        echo "If the command only mentions the script (a message, a heredoc): write the text with the"
+        echo "Write tool and pass the file (-F, --body-file); or keep the line to plain readers (grep, cat,"
+        echo "head, pgrep, rtk proxy <reader>) with no bash/sh, python, loop or \$( )."
         case "$flat" in
             *pr-check-env*)
                 echo "Run the canonical spelling with step 0's printed himmel_dir instead:"
@@ -1684,7 +1686,26 @@ cmdpos_clean() {
     case "$raw" in *HIMMEL_REPO*) return 1 ;; esac
     return 0
 }
-MW_FREE=' grep egrep fgrep cat head tail wc ls cut tr nl jq echo cd sha256sum sha1sum sha224sum sha384sum sha512sum md5sum b2sum cksum '
+MW_FREE=' grep egrep fgrep cat head tail wc ls cut tr nl jq echo cd sha256sum sha1sum sha224sum sha384sum sha512sum md5sum b2sum cksum pgrep ps uptime sleep nproc stat realpath basename dirname readlink pwd true shellcheck ' # prim-ok: reader names in a list, nothing is called
+MW_BIND_RE='^(A|B|C|D|E|F|G|H|J|K|L|M|N|P|Q|R|S|T|U|V|W|X|Y|Z|DIR|OUT|REPO|ROOT|SC|SCR|SD|SP|WD|WT)=[A-Za-z0-9_./][A-Za-z0-9_./-]*$'
+xargs_reader() {
+    local j=$(($1 + 1))
+    while [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "${ST_S[$1]}" ]; do
+        [ -z "${ST_RO[j]}" ] && [ "${ST_X[j]}" = 0 ] || return 1
+        case "${ST_W[j]}" in
+            -r | -0 | '-I{}') ;;
+            -n) j=$((j + 1)); [[ ${ST_W[j]:-} =~ ^[0-9]+$ ]] || return 1 ;;
+            -I) j=$((j + 1)); [ "${ST_W[j]:-}" = '{}' ] || return 1 ;;
+            *)
+                [ "${ST_Q[j]}${ST_G[j]}" = 00 ] || return 1
+                case "$MW_FREE" in *" ${ST_W[j]} "*) return 0 ;; esac
+                return 1
+                ;;
+        esac
+        j=$((j + 1))
+    done
+    return 1
+}
 mention_only_wide() {
     local k j h sg=-1 cw=-1 w t kind='' ops=0
     local -a mw_kind
@@ -1717,16 +1738,24 @@ mention_only_wide() {
             *'>' | *'>|') [ "$w" = /dev/null ] || return 1 ;;
         esac
         if [ "${ST_X[k]}" = 1 ]; then
-            [[ ! $w =~ \$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)\[ ]] || return 1
+            [[ ! $w =~ \$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*|\?)\[ ]] || return 1
             t=$w
+            t=${t//'$?'/}
             while [[ $t =~ $CMDPOS_REF_RE ]]; do t="${BASH_REMATCH[1]}${BASH_REMATCH[3]}"; done
-            case "$t" in *'$'*) return 1 ;; esac
+            case "$t" in *'$'[A-Za-z0-9_\{\(\[\!\@\#\$\*\?\+=\~^-]*) return 1 ;; esac
         fi
         if [ -n "${ST_RO[k]}" ]; then
             k=$((k + 1))
             continue
         fi
-        [ "${ST_A[k]}" = 0 ] || return 1
+        if [ "${ST_A[k]}" = 1 ]; then
+            [ "$cw" -lt 0 ] || [ "$kind" = assign ] || return 1
+            [ "${ST_X[k]}${ST_G[k]}" = 00 ] && [[ $w =~ $MW_BIND_RE ]] || return 1
+            cw=$k; kind=assign
+            k=$((k + 1))
+            continue
+        fi
+        [ "$kind" != assign ] || return 1
         if [ "$cw" -ge 0 ]; then
             [ "$kind" = free ] || [ "${ST_X[k]}${ST_G[k]}" = 00 ] || return 1
             case "$kind" in
@@ -1753,6 +1782,19 @@ mention_only_wide() {
         [ "${ST_Q[k]}${ST_X[k]}${ST_G[k]}" = 000 ] || return 1
         cw=$k
         case "$w" in
+            rtk | timeout)
+                [ "$((k + 2))" -lt "$ST_N" ] && [ "${ST_S[k + 2]}" = "$sg" ] || return 1
+                [ -z "${ST_RO[k + 1]}${ST_RO[k + 2]}" ] && [ "${ST_Q[k + 1]}${ST_X[k + 1]}${ST_G[k + 1]}" = 000 ] || return 1
+                if [ "$w" = rtk ]; then
+                    [ "${ST_W[k + 1]}" = proxy ] || return 1
+                else
+                    [[ ${ST_W[k + 1]} =~ ^[0-9]+([.][0-9]+)?[smhd]?$ ]] || return 1
+                fi
+                k=$((k + 2))
+                cw=-1
+                continue
+                ;;
+            xargs) xargs_reader "$k" || return 1; kind=free ;;
             sed) st_sed_args "$k" 0 || return 1; kind=strict ;;
             git | /usr/bin/git) cmdpos_git "$k" || return 1; kind=strict ;;
             printf)
