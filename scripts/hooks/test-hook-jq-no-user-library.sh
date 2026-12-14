@@ -65,6 +65,7 @@ marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
 scripts/cr/pr-check-prepublish.sh	static:needs-live-state	-	-
+scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
@@ -229,6 +230,7 @@ scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:153
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:288
 scripts/handover/chief-kit/ready-check.sh	text	scripts/cr/pr-check-prepublish.sh:301
+scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238

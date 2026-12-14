@@ -20,7 +20,8 @@ while [ "$#" -gt 0 ]; do
 done
 case "$platform" in linux|darwin) ;; *) die "unsupported platform: $platform" ;; esac
 case "$node" in /*) ;; *) die "node must be an absolute executable" ;; esac
-cli="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/telemetry-cli.mjs" || exit 1
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" || exit 1
+cli="$repo/scripts/telemetry/telemetry-cli.mjs"
 [ -f "$node" ] && [ -x "$node" ] && [ -f "$cli" ] && [ -x "$cli" ] || die "missing executable node or telemetry CLI"
 case "$node$cli" in *[!a-zA-Z0-9_./\ -]*) die "unsupported character in executable path" ;; esac
 [ "$print" -eq 1 ] || [ -n "$dest" ] || die "choose --print or --dest-dir"
@@ -32,14 +33,15 @@ emit() {
     else (umask 077; set -o noclobber; cat > "$dest/$1"); fi
 }
 linux_unit() {
-    local name="$1" command="$2" calendar="$3"
+    local name="$1" command="$2" calendar="$3" args=""
+    if [ "$command" = ingest-all-once ]; then args=" --repo \"$repo\""; fi
     emit "$name.service" <<UNIT || return 1
 [Unit]
 Description=Himmel telemetry $command
 
 [Service]
 Type=oneshot
-ExecStart="$node" "$cli" $command
+ExecStart="$node" "$cli" $command$args
 Nice=19
 IOSchedulingClass=idle
 UNIT
@@ -56,7 +58,8 @@ WantedBy=timers.target
 UNIT
 }
 darwin_unit() {
-    local name="$1" command="$2" interval="$3"
+    local name="$1" command="$2" interval="$3" args=""
+    if [ "$command" = ingest-all-once ]; then args="<string>--repo</string><string>$repo</string>"; fi
     emit "$name.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,7 +67,7 @@ darwin_unit() {
 <dict>
   <key>Label</key><string>$name</string>
   <key>ProgramArguments</key>
-  <array><string>$node</string><string>$cli</string><string>$command</string></array>
+  <array><string>$node</string><string>$cli</string><string>$command</string>$args</array>
   $interval
   <key>LowPriorityIO</key><true/>
   <key>Nice</key><integer>19</integer>
@@ -75,8 +78,8 @@ PLIST
 case "$platform" in
     linux)
         linux_unit himmel-telemetry-backup backup 'daily UTC' &&
-            linux_unit himmel-telemetry-ingest ingest-once '*:0/15' || exit 1 ;;
+            linux_unit himmel-telemetry-ingest ingest-all-once '*:0/15' || exit 1 ;;
     darwin)
         darwin_unit org.himmel.telemetry-backup backup '<key>StartCalendarInterval</key><dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>0</integer></dict>' &&
-            darwin_unit org.himmel.telemetry-ingest ingest-once '<key>StartInterval</key><integer>900</integer>' || exit 1 ;;
+            darwin_unit org.himmel.telemetry-ingest ingest-all-once '<key>StartInterval</key><integer>900</integer>' || exit 1 ;;
 esac

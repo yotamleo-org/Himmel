@@ -1976,7 +1976,7 @@ test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incom
   w.ingestT3(); w.ingestLedgers();
   const expected = readAt(w.legacy());
   w.amend("UPDATE jsonl_ingest_cursors SET ingested_at='2026-10-28T20:00:00.000Z'");
-  w.amend("UPDATE ingest_cursors SET swept_at='2026-10-28T20:00:00.000Z'");
+  w.amend("UPDATE t3_source_state SET canary_at='2026-10-28T20:00:00.000Z', canary_due_at=1");
   const stale = readAt(w.env, B_NOW);
   expect(stale.telemetry).toMatchObject({ state: "stale", ledgers: { "eval-runs": { state: "stale" } } });
   expect(expected.tools.length).toBeGreaterThan(0);
@@ -1994,7 +1994,7 @@ test("telemetry mode: an ingest landing after the caller read its T3 rows cannot
   const before = run();
   const src = new Database(w.files.source);
   src.exec(`INSERT INTO orchestration_v2_projection_turn_items VALUES('k','t',NULL,'pt',3,'command_execution','completed','${new Date().toISOString()}','{}');
-    INSERT INTO orchestration_v2_events VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
+    INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
     UPDATE orchestration_v2_projection_thread_item_counts SET item_count=3`);
   src.close();
   w.ingestT3();

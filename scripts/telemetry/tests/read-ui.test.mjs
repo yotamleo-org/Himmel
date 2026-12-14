@@ -39,7 +39,9 @@ function t3Source(w, t) {
   t.after(() => { if (db.isOpen) db.close(); });
   db.exec(`
     CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
-    CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY, event_id TEXT, event_type TEXT, thread_id TEXT);
+    CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
+      event_type TEXT, stream_id TEXT, aggregate_kind TEXT DEFAULT 'thread', stream_version INTEGER DEFAULT 1,
+      application_event_version INTEGER DEFAULT 2, payload_json TEXT DEFAULT '{}', metadata_json TEXT DEFAULT '{}');
     CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER, updated_at TEXT);
     CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, project_id TEXT, updated_at TEXT, deleted_at TEXT, provider_instance_id TEXT, payload_json TEXT);
     CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id,updated_at);
@@ -49,7 +51,7 @@ function t3Source(w, t) {
     CREATE TABLE orchestration_v2_projection_provider_turns(provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, status TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_thread_item_counts(thread_id TEXT PRIMARY KEY, item_count INTEGER);
-    INSERT INTO orchestration_v2_events VALUES(1,'create-1','thread.created','t');
+    INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(1,'create-1','thread.created','t');
     INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',2,1,'${NOW}');
     INSERT INTO orchestration_v2_projection_threads VALUES('t','p','${NOW}',NULL,'codex','{"settledAt":"${NOW}","modelSelection":{"model":"m"}}');
     INSERT INTO orchestration_v2_projection_provider_threads VALUES('pt','t','{"nativeThreadRef":{"nativeId":"session"}}');
@@ -108,7 +110,7 @@ test('a T3 thread deleted at the source stays in lifetime history and leaves cur
   assert.equal(live.state, 'ok');
   assert.deepEqual(tuples(live.rows), [['t', 'Bash', 'completed', 1, 1], ['t', 'Bash', 'failed', 1, 1]]);
   source.exec(`DELETE FROM orchestration_v2_projection_turn_items; DELETE FROM orchestration_v2_projection_thread_item_counts;
-    DELETE FROM orchestration_v2_projection_threads; INSERT INTO orchestration_v2_events VALUES(2,'purge','thread.deleted','t');
+    DELETE FROM orchestration_v2_projection_threads; INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(2,'purge','thread.deleted','t');
     UPDATE orchestration_v2_projection_metadata SET last_sequence=2`);
   ingestT3(w.env, { now: new Date() });
   source.close();
@@ -180,17 +182,17 @@ test('a leg row whose run id or meta key is cut is counted as truncated', t => {
   assert.equal(out.truncated, 2);
 });
 
-test('T3 coverage keeps the sweep time that decides freshness apart from the last ingest time', t => {
+test('T3 coverage keeps the canary time that decides freshness apart from the last ingest time', t => {
   const w = world(t);
   const source = t3Source(w, t);
   ingestT3(w.env, { now: new Date() });
   source.close();
-  w.amend("UPDATE ingest_cursors SET swept_at='2026-12-10T12:00:00.000Z', ingested_at='2026-12-10T12:05:00.000Z' WHERE source='t3'");
+  w.amend("UPDATE ingest_cursors SET ingested_at='2026-12-10T12:05:00.000Z' WHERE source='t3'; UPDATE t3_source_state SET canary_at='2026-12-10T12:00:00.000Z', bound_ingested_at='2026-12-10T12:05:00.000Z' WHERE source='t3'");
   const { t3 } = readStoreCoverage(w.env, undefined, { now: Date.parse('2026-12-10T12:06:00.000Z') });
   assert.deepEqual([t3.state, t3.at, t3.ingested_at], ['ok', '2026-12-10T12:00:00.000Z', '2026-12-10T12:05:00.000Z']);
 });
 
-test('a v1 store has no ledger coverage: the JSONL sources read as missing, T3 still reads', t => {
+test('a store with just T3 ingested reports missing JSONL coverage', t => {
   const w = world(t);
   const source = t3Source(w, t);
   ingestT3(w.env, { now: new Date() });

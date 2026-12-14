@@ -520,8 +520,6 @@ if [ -n "$family_key" ]; then
 fi
 _merge_only_kinds='delegation|preflight|blast|comments'
 review_head="$tip"
-carry_merge_forward=0
-rows_written=0
 jg_fixed_ok=0
 _rr_head_file="$git_dir/cr-review-rounds/$branch.head"
 if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
@@ -539,7 +537,6 @@ if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
         elif [ -n "${marker_base:-}" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$marker_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
-            carry_merge_forward=1
             echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${marker_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
         fi
@@ -1882,7 +1879,6 @@ write_clear_rows() {
     if [ "$review_head" != "$tip" ]; then
         record_carry_row || return 1
     fi
-    rows_written=1
 }
 if [ -n "$pr_num" ]; then
     if [ "$pr_head" != "$tip" ]; then
@@ -1894,9 +1890,6 @@ if [ -n "$pr_num" ]; then
         echo "clear-cr-marker: PR #$pr_num exists but check-ci.sh is missing at $CHECK_CI — cannot certify CI. Refusing." >&2
         audit "REFUSED reason=no-check-ci branch=$branch pr=#$pr_num"
         exit 16
-    fi
-    if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
-        write_clear_rows || exit 14
     fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
@@ -2071,9 +2064,7 @@ if [ "$(cat "$marker" 2>/dev/null)" != "$marker_content" ]; then
     audit "REFUSED reason=marker-content-changed branch=$branch sha=$tip"
     exit 13
 fi
-if [ "$rows_written" -ne 1 ]; then
-    write_clear_rows || exit 14
-fi
+write_clear_rows || exit 14
 _pending_claim="$marker.clearing.$$"
 rm -f "$_pending_claim"
 if ! mv "$marker" "$_pending_claim" 2>/dev/null; then

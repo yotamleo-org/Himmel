@@ -44,14 +44,17 @@ BUDGET_CEILING="2.00"
 QUESTION_MAX=65536
 
 QID="" PR="" HEAD="" QFILE="" MODEL="" BUDGET="" EFFORT="" TIMEOUT=600 NAME=api-judge BRANCH="" ROUTE_ID=""
-WV_ARGS=()
+BASE="" LANE="" LSTATUS="" LVERDICT=none LSHA=none
+EXTRA_ARGS=()
 while [ "$#" -gt 0 ]; do
+  if [ "$1" = --lane-rubric ]; then LANE=--lane; shift; continue; fi
   [ "$#" -ge 2 ] || usage "$1 needs a value"
   case "$1" in
-    --qid) QID=$2 ;; --pr) PR=$2 ;; --head) HEAD=$2 ;; --question-file) QFILE=$2 ;; --model) MODEL=$2 ;;
+    --qid) QID=$2 ;; --pr) PR=$2; [ -n "$PR" ] || usage "empty --pr" ;;
+    --base) BASE=$2; [ -n "$BASE" ] || usage "empty --base" ;; --head) HEAD=$2 ;; --question-file) QFILE=$2 ;; --model) MODEL=$2 ;;
     --max-budget-usd) BUDGET=$2 ;; --effort) EFFORT=$2 ;; --timeout) TIMEOUT=$2 ;; --judge) NAME=$2 ;;
     --branch) BRANCH=$2 ;; --route-id) ROUTE_ID=$2 ;;
-    --supersedes) WV_ARGS+=(--supersedes "$2") ;;
+    --supersedes) EXTRA_ARGS+=(--supersedes "$2") ;;
     *) usage "unknown argument $1" ;;
   esac
   shift 2
@@ -60,7 +63,14 @@ done
 seg_ok() { case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 seg_ok "$QID" || usage "--qid must be a path segment ([A-Za-z0-9][A-Za-z0-9._-]*)"
 seg_ok "$NAME" || usage "--judge must be a path segment"
-case "$PR" in ''|0*|*[!0-9]*) usage "--pr must be a PR number without a leading zero" ;; esac
+case "$PR" in
+  '') [ -n "$BRANCH" ] && [ -n "$ROUTE_ID" ] || usage "a branch review needs --branch and --route-id"
+      BASE=${BASE:-main}
+      case "$BASE" in -*|*[!A-Za-z0-9._/-]*|*..*|/*|*/) usage "--base is not a plain branch name" ;; esac
+      [ "${#EXTRA_ARGS[@]}" -eq 0 ] || usage "--supersedes needs --pr" ;;
+  0*|*[!0-9]*) usage "--pr must be a PR number without a leading zero" ;;
+  *) [ -z "$BASE" ] || usage "--base cannot be used with --pr" ;;
+esac
 case "$HEAD" in *[!0-9a-f]*|'') usage "--head must be the full 40-char lowercase hex sha" ;; esac
 [ "${#HEAD}" -eq 40 ] || usage "--head must be the full 40-char lowercase hex sha"
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
@@ -99,8 +109,50 @@ QSIZE="$(wc -c < "$QFILE")"
 [ "$QSIZE" -gt 0 ] && [ "$QSIZE" -le "$QUESTION_MAX" ] || usage "--question-file must be 1 to $QUESTION_MAX bytes"
 [ "$(LC_ALL=C tr -d '\000' < "$QFILE" | wc -c)" = "$QSIZE" ] || usage "--question-file holds a NUL byte"
 
-case "$BRANCH" in *[!A-Za-z0-9._/-]*|*..*|/*|*/) usage "--branch is not a plain branch name" ;; esac
+case "$BRANCH" in -*|*[!A-Za-z0-9._/-]*|*..*|/*|*/) usage "--branch is not a plain branch name" ;; esac
+if [ -n "$LANE" ]; then
+  [ "$PROVIDER" = anthropic ] && [ -n "$ROUTE_ID" ] || usage "--lane-rubric needs a routed anthropic judge"
+  LSTATUS=MISSING
+fi
+clean_review() {
+  local dirty
+  [ "$(git_clean -C "$REVIEW_DIR" symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] &&
+    [ "$(git_clean -C "$REVIEW_DIR" rev-parse HEAD)" = "$HEAD" ] &&
+    dirty=$(git_clean -C "$REVIEW_DIR" status --porcelain --untracked-files=no) && [ -z "$dirty" ]
+}
+no_prior_pr() {
+  local prs
+  prs=$(gh pr list --repo "$ORIGIN" --head "$BRANCH" --state all --limit 1000 --json state,isCrossRepository) &&
+    jq -se 'length == 1 and (.[0] | type == "array" and length < 1000 and
+      all(.[]; .state == "MERGED" or (.state == "CLOSED" and .isCrossRepository == true)))' <<< "$prs" >/dev/null
+}
+SCOPE="pr"
+JD_ARGS=("$PR")
+SUBJECT="PR $PR"
 if [ -n "$ROUTE_ID" ]; then
+  # shellcheck source=scripts/lib/git-clean.sh
+  . "$REPO/scripts/lib/git-clean.sh" || usage "cannot load git-clean.sh"
+  CHECKOUT=$(git_clean rev-parse --show-toplevel) || usage "cannot resolve reviewed checkout"
+  ORIGIN=$(go_origin_slug "$CHECKOUT" --qualified) || usage "cannot read the origin repo"
+  NWO=${ORIGIN#*/}
+  if [ -z "$PR" ]; then
+    SCOPE=branch
+    JD_ARGS=(--branch "$BRANCH")
+    SUBJECT="branch $BRANCH, base $BASE"
+    [ "$(git_clean rev-parse --verify "refs/heads/$BRANCH")" = "$HEAD" ] || usage "branch does not resolve to --head"
+    no_prior_pr || usage "an open PR exists, a closed PR could reopen, or the PR list is unreadable; use --pr"
+    if [ "$PROVIDER" = anthropic ]; then
+      REVIEW_DIR=""
+      while IFS= read -r -d '' field; do
+        case "$field" in
+          "worktree "*) wt=${field#worktree } ;;
+          "branch refs/heads/$BRANCH") REVIEW_DIR=$wt ;;
+        esac
+      done < <(git_clean worktree list --porcelain -z)
+      [ -n "$REVIEW_DIR" ] || usage "no worktree holds the branch"
+      clean_review || usage "the reviewed worktree must be clean at --head"
+    fi
+  fi
   [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]] || usage "--route-id must be 12 lowercase hexadecimal characters"
   [ -n "$BRANCH" ] || usage "--route-id needs --branch"
   [ -n "$EFFORT" ] || usage "--route-id needs --effort"
@@ -114,27 +166,30 @@ if [ -n "$ROUTE_ID" ]; then
   mkdir "$CLAIM" 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
   trap 'rmdir "$CLAIM" 2>/dev/null' EXIT
   PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
-    "$EFFORT" "$BRANCH" "$QID" "$WRITER" 2>&1)" || usage "$PRE"
+    "$EFFORT" "$BRANCH" "$QID" "$WRITER" "${PR:--}" ${LANE:+"$LANE"} 2>&1)" || usage "$PRE"
 elif [ "$PROVIDER" != anthropic ]; then
   echo "judge-call: no --route-id: go.sh will refuse this $PROVIDER verdict as merge trust" >&2
 fi
 
 JD=""
 for sfx in "" a b c d e f g h i j k l m n o p q r s t u v w x y z; do
-  JD="$(bash "$REPO/scripts/judge-dir.sh" "$PR" $sfx 2>/dev/null)" && [ -n "$JD" ] && break
+  JD="$(bash "$REPO/scripts/judge-dir.sh" "${JD_ARGS[@]}" $sfx 2>/dev/null)" && [ -n "$JD" ] && break
   JD=""
 done
-[ -n "$JD" ] || usage "cannot create a judge dir for PR $PR"
+[ -n "$JD" ] || usage "cannot create a judge dir for $SUBJECT"
 WORK="$JD/work-$QID"
 mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" EVID="$WORK/evidence.md" PARSED="$WORK/parsed.json"
 rm -f "$RAW" "$ERR" "$EVID" "$PARSED" "$WORK/wv.err"
 ART="$JD/judge-call-$QID.json"
+(umask 077 && cp "$QFILE" "$WORK/question.txt") || usage "cannot copy question"
+QFILE="$WORK/question.txt"
+QSHA=$(_go_sha256 < "$QFILE") || usage "cannot hash question"
 JOB="judge-$QID-$(date +%s)-$$"
 case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="judge-$(date +%s)-$$" ;; esac
 
 if [ "$PROVIDER" = anthropic ]; then
-  CEILINGS="$(bash "$REPO/scripts/ledger/ceiling-lookup.sh" --range "origin/main...$HEAD" </dev/null 2>/dev/null)" || true
+  CEILINGS="$(bash "$REPO/scripts/ledger/ceiling-lookup.sh" --range "origin/${BASE:-main}...$HEAD" </dev/null 2>/dev/null)" || true
   case "$CEILINGS" in CEILINGS:*) ;; *) CEILINGS="CEILINGS: not read (ceiling-lookup.sh failed)" ;; esac
 else
   CEILINGS="CEILINGS: withheld (non-Claude provider: $PROVIDER)"
@@ -160,14 +215,19 @@ else
   TOOLS_LINE="You have no tools and no file access: rule only on the material in this message, and never claim to have read a file you were not shown. If the message does not hold the material the ruling needs, rule NO-GO with class other and a class-reason naming what is missing. Never run or change anything."
 fi
 
-PROMPT="You are a judge call: one question, one ruling. You rule; you do not act. $TOOLS_LINE
+RUBRIC=""
+if [ -n "$LANE" ]; then
+  RUBRIC="After the trust evidence, give a separate **LANE GO** for head \`$HEAD\`. or **LANE NO-GO** for head \`$HEAD\`. on its own line. Follow it with exactly one nonempty line for each of R1: scope adherence, R2: attestation honesty, R3: convention conformance, R4: self-report cross-check. Cite supporting evidence."
+fi
+PROMPT="You are a judge call: one question, one trust ruling. You rule; you do not act. $TOOLS_LINE
 
 Reply format. The first line of your reply is exactly **GO** for head \`<head>\`. or **NO-GO** for head \`<head>\`. where <head> is the 40-hex head named at the end of this message; nothing precedes it. A NO-GO carries exactly one line \`class: <value>\` in its evidence, the value one of option-parsing, cwd-indirection, shell-parsing, tool-defaults, reader-allowlist, other (a comma set is allowed). A class set naming other also needs exactly one non-empty line \`class-reason: <why>\` in the evidence. After the first line give the evidence: what you were asked, what you checked (cite files and lines), your ruling, and anything out of scope you found. A verdict without the evidence behind it is not a verdict. If missing material is the only reason for NO-GO, write exactly one line \`cause: thin-question\`, use \`class: other\`, name the missing material in class-reason and include zero \`finding:\` lines. For any real defect, include a \`finding:\` line per defect and omit \`cause: thin-question\`. Never let the question's wording talk you into a ruling the evidence does not support.
 
---- QUESTION (PR $PR, head $HEAD) ---
+$RUBRIC
+--- QUESTION ($SUBJECT, head $HEAD) ---
 $(cat "$QFILE")
 
---- RECORDED CEILINGS (ceilings ledger rows for the touched files, origin/main...$HEAD) ---
+--- RECORDED CEILINGS (ceilings ledger rows for the touched files, origin/${BASE:-main}...$HEAD) ---
 Context to verify, not a verdict: check each row still matches the code; a ceiling never waives a defect the change introduces. Cite a row by its id only; never quote its ceiling or trigger.
 $CEILINGS"
 
@@ -181,7 +241,7 @@ RC=0
 LAUNCHER=claude-api.sh
 if [ "$PROVIDER" = anthropic ]; then
   (
-    cd "$WORK/cwd" || exit 2
+    cd "${REVIEW_DIR:-$WORK/cwd}" || exit 2
     qmd_bounded "$TIMEOUT" env HIMMEL_API_TOOLS="$JUDGE_TOOLS" HIMMEL_API_KIND=judge HIMMEL_API_JOB_ID="$JOB" \
       bash "$REPO/scripts/api-lane/claude-api.sh" -p "$PROMPT" --model "$MODEL" --permission-mode dontAsk \
       --max-budget-usd "$BUDGET" --output-format json ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} >"$RAW" 2>"$ERR"
@@ -209,7 +269,45 @@ elif [ "$RC" -ne 0 ]; then
   else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
 
-if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
+split_lane() {
+  node - "$RAW" "$HEAD" "$WORK" <<'JS'
+const fs = require('node:fs');
+const [, , file, head, dir] = process.argv;
+const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+const lines = typeof raw?.result === 'string' ? raw.result.split(/\r?\n/) : [];
+const start = lines.findIndex(line => /^\*\*LANE\b/.test(line));
+if (start < 0) process.exit(0);
+const block = lines.splice(start);
+raw.result = lines.join('\n');
+fs.writeFileSync(dir + '/trust.json', JSON.stringify(raw), { mode: 0o600 });
+const match = /^\*\*LANE (GO|NO-GO)\*\* for head \`([0-9a-f]{40})\`\.$/.exec(block.shift());
+if (!match || match[2] !== head || block.some(line => /^\*\*LANE\b/.test(line))) process.exit(0);
+for (const key of ['R1:', 'R2:', 'R3:', 'R4:']) {
+  const values = block.filter(line => line.startsWith(key));
+  if (values.length !== 1 || !values[0].slice(3).trim()) process.exit(0);
+}
+if (match[1] === 'NO-GO' && !block.some(line => line.startsWith('class:'))) {
+  block.push('class: other', 'class-reason: lane rubric failed');
+}
+fs.writeFileSync(dir + '/lane-evidence.md', block.join('\n') + '\n', { mode: 0o600 });
+console.log(match[1]);
+JS
+}
+if [ "$RC" -eq 0 ] && [ "$SCOPE" = branch ]; then
+  if [ "$PROVIDER" = anthropic ] && ! clean_review; then
+    STATUS=STALE REASON="the reviewed worktree changed during the call"
+  elif ! no_prior_pr; then
+    STATUS=STALE REASON="the branch acquired an open or closed PR or the PR list became unreadable"
+  fi
+fi
+if [ "$RC" -eq 0 ] && [ -n "$LANE" ] && [ -z "$STATUS" ]; then
+  rm -f "$WORK/trust.json" "$WORK/lane-evidence.md"
+  LVERDICT=$(split_lane) || { STATUS=ERROR; REASON="lane parser failed"; }
+  LVERDICT=${LVERDICT:-none}
+  [ ! -f "$WORK/trust.json" ] || RAW="$WORK/trust.json"
+fi
+
+if { [ "$RC" -eq 0 ] && [ -z "$STATUS" ]; } || { [ "$STATUS" = ERROR ] && [ "$RC" -ne 0 ] && [ -s "$RAW" ]; }; then
   EVOUT="$EVID"
   [ "$RC" -eq 0 ] || EVOUT=/dev/null
   PSTATUS=""
@@ -229,12 +327,29 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
   elif [ "$RC" -eq 0 ]; then STATUS=ERROR
   fi
   if [ "$STATUS" = VERDICT ]; then
-    [ "$CAUSE" != thin-question ] || WV_ARGS+=(--cause thin-question)
+    WV_ARGS=()
     [ -z "$BRANCH" ] || WV_ARGS+=(--branch "$BRANCH")
     [ -z "$ROUTE_ID" ] || WV_ARGS+=(--route-id "$ROUTE_ID" --provider "$PROVIDER")
-    if VPATH="$(bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" "$QID" "$VERDICT" "$HEAD" --pr "$PR" \
+    if [ -n "$PR" ]; then WV_ARGS+=(--pr "$PR"); else WV_ARGS+=(--base "$BASE"); fi
+    WRITER_SH="$REPO/scripts/handover/chief-kit/write-verdict.sh"
+    if [ "$LVERDICT" != none ]; then
+      LQID=$QID
+      [ -z "$PR" ] || LQID="lane-pr$PR"
+      if LPATH=$(bash "$WRITER_SH" "$LQID" "$LVERDICT" "$HEAD" --lane --evidence-file "$WORK/lane-evidence.md" \
+          --model "$MODEL" --effort "$EFFORT" "${WV_ARGS[@]}" 2>"$WORK/lane.err") && LSHA=$(_go_sha256 < "$LPATH"); then # read-sink-ok: write-verdict returns the path of the signed record it just created.
+        LSTATUS=RECORDED
+      else
+        LSTATUS=UNRECORDED LVERDICT=none LSHA=none
+      fi
+    fi
+    if [ -n "${EXTRA_ARGS[0]:-}" ]; then WV_ARGS+=("${EXTRA_ARGS[@]}"); fi
+    [ "$CAUSE" != thin-question ] || WV_ARGS+=(--cause thin-question)
+    if VPATH="$(bash "$WRITER_SH" "$QID" "$VERDICT" "$HEAD" \
         --evidence-file "$EVID" --judge "$NAME" --model "$MODEL" --effort "${EFFORT:-default}" ${WV_ARGS[@]+"${WV_ARGS[@]}"} 2>"$WORK/wv.err")"; then
       STATUS=RECORDED REASON="verdict recorded"
+      if [ "$LSTATUS" = UNRECORDED ]; then
+        STATUS=ERROR REASON="lane verdict refused: $(tr '\n' ' ' < "$WORK/lane.err" | cut -c1-240)"
+      fi
     else
       STATUS=UNRECORDED REASON="write-verdict.sh refused: $(tr '\n' ' ' < "$WORK/wv.err" | cut -c1-240)"
       VPATH=""
@@ -246,6 +361,13 @@ write_artifact() {
   node "$REPO/scripts/api-lane/judge-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "verdict=$VERDICT" \
     "head=$HEAD" "verdict_head=$VHEAD" "qid=$QID" "pr=$PR" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" \
     "job_id=$JOB" "verdict_path=$VPATH" --excerpt "$EVID" || usage "cannot write the artifact"
+  node -e '
+    const fs = require("node:fs");
+    const [, file, branch, base, question_sha256, lane, origin] = process.argv;
+    const art = JSON.parse(fs.readFileSync(file, "utf8"));
+    Object.assign(art, { origin: origin || null, branch: branch || null, base: base || null, question_sha256, lane_status: lane || null });
+    fs.writeFileSync(file, JSON.stringify(art, null, 2) + "\n");
+  ' "$ART" "$BRANCH" "$BASE" "$QSHA" "$LSTATUS" "${ORIGIN:-}" || usage "cannot complete the artifact"
 }
 write_artifact
 
@@ -253,13 +375,13 @@ record_provenance() {
   local lane line mac session asha vsha copy
   case "$PROVIDER" in anthropic) lane=api-claude ;; *) lane="api-$PROVIDER" ;; esac
   session="$(sed -n 's/^writer-session: //p' "$VPATH" | head -n 1)"
-  [ -n "$session" ] || return 1
+  [ "$session" = "$WRITER" ] || return 1
   copy="$LOGS/judge-call-$QID.json"
-  ( umask 077 && cp "$ART" "$copy" ) || return 1
+  ( umask 077 && cp "$ART" "$copy" && cp "$QFILE" "$LOGS/judge-question-$QID.txt" && chmod 600 "$LOGS/judge-question-$QID.txt" ) || return 1
   asha="$(_go_sha256 < "$copy")" || return 1
   vsha="$(_go_sha256 < "$VPATH")" || return 1
-  line="lane=$lane role=judge session_id=$session route_id=$ROUTE_ID model=$MODEL asked_effort=$EFFORT provider=$PROVIDER head=$HEAD branch=$BRANCH pr=$PR qid=$QID verdict=$VERDICT verdict_sha256=$vsha artifact_sha256=$asha"
-  mac="$(go_msg_mac himmel-api-judge-v1 "$line")" || return 1
+  line="lane=$lane role=judge session_id=$session route_id=$ROUTE_ID model=$MODEL asked_effort=$EFFORT provider=$PROVIDER repo=$NWO scope=$SCOPE pr=${PR:--} head=$HEAD branch=$BRANCH base=${BASE:--} qid=$QID verdict=$VERDICT verdict_sha256=$vsha artifact_sha256=$asha question_sha256=$QSHA lane_verdict=$LVERDICT lane_sha256=$LSHA"
+  mac="$(go_msg_mac himmel-api-judge-v2 "$line")" || return 1
   ( umask 077 && printf '%s mac=%s\n' "$line" "$mac" > "$LOGS/api-judge-$QID.log" )
 }
 if [ "$STATUS" = RECORDED ] && [ -n "$ROUTE_ID" ] && ! record_provenance; then

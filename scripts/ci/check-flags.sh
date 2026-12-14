@@ -4,12 +4,9 @@
 #   unregistered a flag read in code (himmel_flag <n>, himmel_flag("n"), himmelFlag('n'),
 #                HIMMEL_FLAG_<N>) that the registry does not list
 #   unread       a registered flag that no code reads
-#   forbidden    a flag read under scripts/hooks/, in a gate script (scripts/cr/,
-#                merge-on-green.sh, go.sh, merge-forward-check.sh) or on a path in ci-trust-paths.txt or
-#                ci-trust-paths-core.txt, or in a file one of those sources or execs by a literal
-#                path (one level down): a flag never wraps a safety rail
-#   malformed / duplicate   a registry row that is not 5 columns, has a default other than
-#                on|off, a kind other than feature|content, a bad date, or repeats a name
+#   forbidden    a behaviour flag read on a trust path or one of its literal helpers,
+#                an operator flag read via env, or a behaviour flag read via policy
+#   malformed / duplicate   invalid lifecycle, expiry, scope, name, default or duplicate
 #
 # Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
 # Not a read: the readers (scripts/lib/flags.{sh,py,mjs}), the registry, this script, markdown,
@@ -65,6 +62,7 @@ day_num() {
 }
 
 NAMES="$SCRATCH/names"; : > "$NAMES"
+OPERATORS="$SCRATCH/operators"; : > "$OPERATORS"
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; esac
   name="$(printf '%s' "$line" | cut -f1)"
@@ -72,17 +70,27 @@ while IFS= read -r line || [ -n "$line" ]; do
   default="$(printf '%s' "$line" | cut -f2)"
   kind="$(printf '%s' "$line" | cut -f3)"
   expires="$(printf '%s' "$line" | cut -f4)"
-  if [ "$ncols" -ne 5 ] || ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$' \
+  scope="$(printf '%s' "$line" | cut -f5)"
+  case "$ncols:$kind" in
+    5:feature|5:content) kind=rollout; scope=behaviour ;;
+    6:rollout|6:permanent) ;;
+    *) kind=invalid ;;
+  esac
+  if ! grep -Eq '^[a-z][a-z0-9_]*$' <<< "$name" \
      || { [ "$default" != on ] && [ "$default" != off ]; } \
-     || { [ "$kind" != feature ] && [ "$kind" != content ]; } \
-     || ! printf '%s' "$expires" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || ! real_date "$expires"; then
-    finding "malformed: ${name:-?} (want 5 tab-separated columns: name, default on|off, kind feature|content, expires YYYY-MM-DD, description)"
+     || { [ "$scope" != operator ] && [ "$scope" != behaviour ]; } \
+     || [ "$kind" = invalid ] || { [ "$kind" = permanent ] && [ "$expires" != - ]; } \
+     || { [ "$kind" = rollout ] && { ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' <<< "$expires" || ! real_date "$expires"; }; }; then
+    finding "malformed: ${name:-?} (want name, on|off, rollout|permanent, YYYY-MM-DD|-, operator|behaviour, description)"
     continue
   fi
   if grep -qxF "$name" "$NAMES"; then finding "duplicate: $name"; continue; fi
   printf '%s\n' "$name" >> "$NAMES"
+  [ "$scope" != operator ] || printf '%s\n' "$name" >> "$OPERATORS"
+  [ "$kind" != permanent ] || continue
   [ "$expires" \< "$TODAY" ] && finding "expired: $name (expires $expires, today $TODAY; remove the flag or file the flip)"
   left=$(($(day_num "$expires") - $(day_num "$TODAY")))
+  [ "$left" -le 14 ] || finding "expiry: $name (rollout exceeds 14 days)"
   if [ "$left" -ge 0 ] && [ "$left" -le 3 ]; then printf 'WARN flag %s expires %s (in %d days)\n' "$name" "$expires" "$left"; fi
 done < "$REG"
 
@@ -104,17 +112,18 @@ READS="$SCRATCH/reads"; : > "$READS"
 if [ -s "$FILES" ]; then
   PATS="$SCRATCH/patterns"; RAW="$SCRATCH/raw"
   printf '%s\n' \
-    'himmel_flag[[:space:]]+["'"'"']?[a-z][a-z0-9_]*' \
-    'himmel_?[fF]lag\([[:space:]]*["'"'"'][a-z][a-z0-9_]*' \
+    '(himmel_flag|policy_feature)[[:space:]]+["'"'"']?[a-z][a-z0-9_]*' \
+    '(himmel_?[fF]lag|policyFeature)\([[:space:]]*["'"'"'][a-z][a-z0-9_]*' \
     'HIMMEL_FLAG_[A-Z][A-Z0-9_]*' > "$PATS"
   # shellcheck disable=SC2016  # the sh -c body is literal; $0 and "$@" expand in the child
   tr '\n' '\0' < "$FILES" | (cd "$ROOT" && xargs -0 sh -c 'grep -IHoE -f "$0" -- "$@"; [ "$?" -le 1 ]' "$PATS") > "$RAW" \
     || { echo "check-flags: the source scan failed (an unreadable file?) (fail-closed)" >&2; exit 2; }
   awk -F: '{
       file = $1; m = substr($0, length(file) + 2)
+      source = (m ~ /^HIMMEL_FLAG_/ ? "env" : (m ~ /^policy/ ? "policy" : "reader"))
       if (m ~ /^HIMMEL_FLAG_/) { sub(/^HIMMEL_FLAG_/, "", m); n = tolower(m) }
-      else { sub(/^himmel_?[fF]lag/, "", m); sub(/^[^a-z]+/, "", m); n = m }
-      print n "\t" file
+      else { sub(/^(himmel_?[fF]lag|policy_feature|policyFeature)/, "", m); sub(/^[^a-z]+/, "", m); n = m }
+      print n "\t" file "\t" source
     }' "$RAW" | sort -u > "$READS"
 fi
 
@@ -127,14 +136,18 @@ GATE_RE='^scripts/hooks/|^scripts/cr/|(^|/)merge-on-green\.sh$|(^|/)go\.sh$|(^|/
 GATES="$SCRATCH/gates"
 { grep -E "$GATE_RE" "$FILES"; [ -s "$TRUST" ] && grep -E -f "$TRUST" "$FILES"; } | sort -u > "$GATES"
 
-while IFS="$(printf '\t')" read -r name file; do
+while IFS="$(printf '\t')" read -r name file source; do
   [ -n "$name" ] || continue
   if ! grep -qxF "$name" "$NAMES"; then
     finding "unregistered: $name read in $file (add a row to scripts/lib/flags.tsv)"
   fi
-  if printf '%s\n' "$file" | grep -Eq "$GATE_RE" \
-     || { [ -s "$TRUST" ] && printf '%s\n' "$file" | grep -Eq -f "$TRUST"; }; then
-    finding "forbidden: $name read in $file (a flag never wraps a hook, a gate or a ci-trust-paths path)"
+  if grep -qxF "$name" "$OPERATORS"; then
+    [ "$source" != env ] || finding "forbidden: $name read in $file (operator flags require the policy reader)"
+    continue
+  fi
+  if [ "$source" = policy ] || grep -Eq "$GATE_RE" <<< "$file" \
+     || { [ -s "$TRUST" ] && grep -Eq -f "$TRUST" <<< "$file"; }; then
+    finding "forbidden: $name read in $file (behaviour flags cannot control policy or trust paths)"
   fi
 done < "$READS"
 
@@ -161,6 +174,7 @@ while IFS= read -r gate; do
       [ "$helper" != "$gate" ] || continue
       grep -qxF "$helper" "$GATES" && continue
       awk -F'\t' -v f="$helper" '$2 == f {print $1}' "$READS" | while IFS= read -r name; do
+        grep -qxF "$name" "$OPERATORS" && continue
         printf 'forbidden: %s read in %s (reached from %s)\n' "$name" "$helper" "$gate"
       done
     done
@@ -169,7 +183,7 @@ done < "$GATES" | sort -u > "$SCRATCH/reached"
 while IFS= read -r line; do finding "$line"; done < "$SCRATCH/reached"
 
 while IFS= read -r name; do
-  cut -f1 "$READS" | grep -qxF "$name" || finding "unread: $name (registered, but no code reads it; delete the row or add the read)"
+  grep -q "^$name$(printf '\t')" "$READS" || finding "unread: $name (registered, but no code reads it; delete the row or add the read)"
 done < "$NAMES"
 
 [ "$findings" = 0 ] && { echo "check-flags: OK ($(wc -l < "$NAMES" | tr -d ' ') flag(s) registered)"; exit 0; }

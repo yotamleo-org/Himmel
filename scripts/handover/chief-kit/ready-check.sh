@@ -1086,12 +1086,12 @@ else
                     [ -n "$cf_src" ] || continue
                     cf_sup="" cf_valid=0
                     case "$cf_src" in
-                        judge:*/delta-noop-*)
+                        (judge:*/delta-noop-*)
                             [ "$cf_delta" = "no-op" ] || continue
                             cf_ref=${cf_src#judge:}
                             cf_qid=${cf_ref%%/*}
                             case "$cf_qid" in
-                                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) continue ;;
+                                (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) continue ;;
                             esac
                             [ "${cf_ref#*/}" = "delta-noop-$SHA" ] || continue
                             if ! cf_proof=$(go_cf_noop_root "$cf_rt" "$cf_qid" "$PR" "$ledger_branch" "$PWD" "$SHA" "$cf_anc" 2>&1); then
@@ -1108,15 +1108,15 @@ else
                                 continue
                             fi
                             cf_valid=1 ;;
-                        judge:*/*)
+                        (judge:*/*)
                             cf_ref=${cf_src#judge:}
                             cf_qid=${cf_ref%%/*}
                             cf_vname=${cf_ref#*/}
                             case "$cf_qid" in
-                                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) cf_qid="" ;;
+                                (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) cf_qid="" ;;
                             esac
                             case "$cf_vname" in
-                                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|*/*) cf_vname="" ;;
+                                (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|*/*) cf_vname="" ;;
                             esac
                             if [ -n "$cf_qid" ] && [ -n "$cf_vname" ]; then
                                 cf_vf="$cf_vdir/$cf_qid/$cf_vname.md"
@@ -1129,7 +1129,7 @@ else
                                     cf_vl=$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin 2>/dev/null) || cf_vl=""  # swallow-ok: unreadable verdict line fails this row closed
                                     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
                                     case "$cf_vl" in
-                                        '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
+                                        ('**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
                                             if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
                                                     && ! grep -qE '^delta-(scope|from): |^delta: no-op[[:space:]]*$' <<< "$cf_snap"; then
                                                 cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header fails this row closed
@@ -1138,7 +1138,7 @@ else
                                                     cf_wsess=$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)
                                                 fi
                                                 case "$cf_wsess" in
-                                                    t3:*)
+                                                    (t3:*)
                                                         cf_vpr=$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
                                                         cf_vbr=$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)
                                                         cf_vrepo=$(printf '%s\n' "$cf_hdr" | sed -n 's/^repo: //p' | head -n 1)
@@ -3826,8 +3826,8 @@ c22_verdict() (
                 printf 'FAIL\trouted lane verdict for %s requires a valid route_id\n' "$4"
                 exit 0
             fi
-            case "$c22_sess" in
-                t3:*) ;;
+            case "$c22_prov:$c22_sess" in
+                anthropic:*|*:t3:*) ;;
                 *)
                     printf 'FAIL\trouted lane verdict for %s requires a T3 cross-family session (got %s)\n' "$4" "${c22_sess:-<none>}"
                     exit 0 ;;
@@ -3839,6 +3839,17 @@ c22_verdict() (
             fi
             c22_vargs=("$c22_route" "$4" "$c22_sess" --pr "$3" --require-cross-family true --model "$m" --provider "$c22_prov" --effort "$c22_eff")
             [ -z "${5:-}" ] || c22_vargs+=(--branch "$5")
+            if [ "$c22_prov" = anthropic ]; then
+                c22_repo=$(go_origin_slug "$2" --qualified) || { printf 'FAIL\tcannot resolve lane origin\n'; exit 0; }
+                c22_bound=$(sed -n 's/^bound-from: //p' <<< "$hdr")
+                c22_source=$f
+                if [ -n "$c22_bound" ]; then
+                    [[ $c22_bound =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/lane\.md$ ]] || { printf 'FAIL\tinvalid bound lane source\n'; exit 0; }
+                    c22_source="$root/lane/$scope/verdicts/$c22_bound"
+                    c22_vargs+=(--bound-from "$c22_bound")
+                fi
+                c22_vargs+=(--repo "$c22_repo" --lane true --lane-source "$c22_source")
+            fi
             if ! c22_rerr=$(node "$1/verify-judge-route.mjs" "${c22_vargs[@]}" 2>&1); then
                 printf 'FAIL\trouted lane verdict route check failed: %s\n' "$(printf '%s' "$c22_rerr" | tr '\n' ' ' | sed 's/ *$//; s/\.$//')"
                 exit 0

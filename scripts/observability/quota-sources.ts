@@ -7,6 +7,9 @@ import { existsSync, readFileSync, readdirSync, openSync, readSync, closeSync, f
 import { join } from "node:path";
 import { quotaGaugeRead } from "../telegram/quota-gauge";
 
+import { claudeCacheReadings, parseResetsAtMs, validPct } from "../lanes/bank-status-core.mjs";
+export { defaultClaudeCachePath, parseResetsAtMs } from "../lanes/bank-status-core.mjs";
+
 export const BANK_IDS = ["claude", "codex", "glm"] as const;
 export type BankId = (typeof BANK_IDS)[number];
 export type BankReading = { window: string; usedPct: number };
@@ -19,27 +22,6 @@ export function windowLabel(minutes: number): string {
   return `${minutes}m`;
 }
 
-export function parseResetsAtMs(v: unknown): number | null {
-  if (typeof v === "number" && Number.isFinite(v) && v > 0) return v * 1000;
-  if (typeof v === "string") {
-    const s = v.trim();
-    if (/^[0-9]+$/.test(s)) return Number(s) * 1000;
-    const ms = Date.parse(s);
-    if (Number.isFinite(ms)) return ms;
-  }
-  return null;
-}
-
-function validPct(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100;
-}
-
-export function defaultClaudeCachePath(env: Record<string, string | undefined>, _platform: NodeJS.Platform): string {
-  const override = env.CLAUDE_USAGE_CACHE?.trim();
-  if (override) return override;
-  return "/tmp/claude/statusline-usage-cache.json";
-}
-
 export function readClaudeBank(cachePath: string, nowMs: number): BankResult {
   if (!existsSync(cachePath)) return { readings: [], omitReason: "statusline cache not found" };
   let parsed: Record<string, unknown>;
@@ -49,17 +31,7 @@ export function readClaudeBank(cachePath: string, nowMs: number): BankResult {
   } catch {
     return { readings: [], omitReason: "statusline cache unparseable" };
   }
-  const readings: BankReading[] = [];
-  const windows: Array<[key: string, label: string]> = [["five_hour", "5h"], ["seven_day", "weekly"]];
-  for (const [key, label] of windows) {
-    const win = parsed[key];
-    if (!win || typeof win !== "object") continue;
-    const { utilization, resets_at } = win as Record<string, unknown>;
-    const resetsMs = parseResetsAtMs(resets_at);
-    if (!validPct(utilization) || resetsMs === null || resetsMs <= nowMs) continue;
-    readings.push({ window: label, usedPct: utilization });
-  }
-  return { readings, omitReason: readings.length ? null : "no live window in statusline cache" };
+  return claudeCacheReadings(parsed, nowMs);
 }
 
 export type ClaudeCacheProvenance = { account: string | null; derivedAtMs: number; producedBy: string | null };

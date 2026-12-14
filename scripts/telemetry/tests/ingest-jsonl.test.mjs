@@ -30,13 +30,14 @@ function world(t) {
   for (const id of IDS) {
     paths[id] = join(root, 'ledgers', id + '.jsonl');
     fs.writeFileSync(paths[id], '', { mode: 0o600 });
-    rows.push({ id, default_path: paths[id], writer: WRITERS[id], format: 'jsonl', rotation: 'key-latest-plus-window-zst' });
+    rows.push({ id, default_path: paths[id], writer: WRITERS[id], format: 'jsonl', rotation_active: true,
+      rotation: { 'usage-records': 'key-latest-plus-window-zst', 'eval-runs': 'baseline-preserving-zst', 'hook-runs': 'incident-window-zst' }[id] });
   }
   const registry = { ledgers: rows };
   return { root, env, paths, registry, db: join(root, 'telemetry', 'himmel-telemetry.db'),
     append: (id, records) => fs.appendFileSync(paths[id], jsonl(records)),
     ingest: (extra = {}) => ingestJsonl(env, { registry, cwd: root, ...extra }),
-    compact: id => compactLedger({ registry, id, writer: WRITERS[id], env, cwd: root, keep: KEEP[id] }) };
+    compact: id => compactLedger({ registry, id, writer: WRITERS[id], env, cwd: root, policyOverride: KEEP[id] }) };
 }
 
 const childEnv = w => ({ PATH: process.env.PATH, HOME: w.env.HOME, HIMMEL_TMP_ROOT: w.env.HIMMEL_TMP_ROOT, HIMMEL_TELEMETRY_DB_DIR: w.env.HIMMEL_TELEMETRY_DB_DIR });
@@ -200,16 +201,16 @@ test('backup, restore and re-ingest recover the exact aggregate', t => {
   assert.equal(readJsonlTelemetryRollups(w.env).available, true);
 });
 
-test('a v1 store upgrades to v2 and keeps its rows; unknown versions are refused', t => {
+test('the schema minimum retains rows at the catalog head; unknown versions are refused', t => {
   const w = world(t);
   const v1 = openTelemetryWriter(w.env);
   v1.exec("INSERT INTO ingest_cursors VALUES('t3','i',1,'a','2026-12-01','2026-12-01','2026-12-01')");
-  assert.equal(v1.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(v1.prepare('PRAGMA user_version').get().user_version, 3);
   v1.close();
   const v2 = openTelemetryWriter(w.env, { schema: 2 });
-  assert.equal(v2.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(v2.prepare('PRAGMA user_version').get().user_version, 3);
   assert.equal(v2.prepare('SELECT count(*) c FROM ingest_cursors').get().c, 1);
-  v2.exec('PRAGMA user_version = 3');
+  v2.exec('PRAGMA user_version = 4');
   v2.close();
   assert.throws(() => openTelemetryWriter(w.env, { schema: 2 }), /unsupported telemetry schema/);
 });

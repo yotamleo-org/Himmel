@@ -583,6 +583,32 @@ for g in .env.example templates/luna-second-brain/.env.example; do
 done
 
 echo
+printf '%s\n' '{"policy":{"CR_REQUIRE_CROSS_MODEL":1,"guards":{"one":"warn"},"limits":{"nested":{"n":3}}}}' > "$TMP/nested.json"
+got=$(_himmel_policy_json "$TMP/nested.json" CR_REQUIRE_CROSS_MODEL guards.one limits.nested.n guards.absent)
+assert_eq "nested policy leaves coexist with scalars" "$(printf 'CR_REQUIRE_CROSS_MODEL=1\nguards.one=warn\nlimits.nested.n=3')" "$got"
+
+mkdir "$TMP/account" "$TMP/replacement" || exit 1
+printf '%s\n' '{"policy":{"one":false}}' > "$TMP/account/config.json"
+printf '%s\n' '{"policy":{"one":true}}' > "$TMP/replacement/config.json"
+cat > "$TMP/swap.cjs" <<'JS'
+const fs = require('node:fs');
+const original = fs.lstatSync;
+fs.lstatSync = (path, ...args) => {
+    const stat = original(path, ...args);
+    if (path === process.env.SWAP_DIR) {
+        fs.renameSync(path, path + '.old');
+        fs.renameSync(process.env.REPLACEMENT, path);
+        fs.lstatSync = original;
+    }
+    return stat;
+};
+JS
+rc=0
+SWAP_DIR="$TMP/account" REPLACEMENT="$TMP/replacement" NODE_OPTIONS="--require=\"$TMP/swap.cjs\"" \
+    _himmel_policy_json "$TMP/account/config.json" one >/dev/null || rc=$?
+assert_eq "a directory swap rejects redirected scalar policy" "3" "$rc"
+[ -d "$TMP/account.old" ] || exit 1
+
 if [ "$FAILED" -eq 0 ]; then
     echo "All load-dotenv tests passed."
 else
