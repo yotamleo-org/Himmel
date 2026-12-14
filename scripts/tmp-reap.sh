@@ -516,7 +516,8 @@ disk_reap() {
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
     if [ "${3:-}" = empty ]; then
         if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
-        else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"; fi
+        elif [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"
+        else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); fi
     elif rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
 }

@@ -170,6 +170,17 @@ expect_fail "an id with a slash makes no dir outside the temp root" test -e "$T/
 rmdir "$TD/session.t3-moved"
 expect_ok "temp dirs: a no-change apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$TF"
 expect_ok "a no-change apply remakes a missing temp dir" test -d "$TD/session.t3-moved"
+MV="$T/moved.json"
+printf '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true},"mine":{"driver":"codex"}}}' > "$MV"
+move_run() { env HIMMEL_TMP_ROOT="$1" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MV" >/dev/null 2>&1; }
+move_run "$T/root-a"; rc1=$?
+move_run "$T/root-b"; rc2=$?
+expect_eq "a moved temp root applies" "$rc1|$rc2" "0|0"
+for id in antigravity_design mine; do
+    expect_eq "a moved temp root carries the $id TMPDIR along" "$(env_of "$MV" "$id" TMPDIR)" "$T/root-b/session.t3-$id"
+done
+move_run /dev/shm/t3pi; rc=$?
+expect_eq "a temp root that became unusable does not block the apply" "$rc" 0
 printf '{"providerInstances":{}}' > "$T/ramroot.json"
 ram_out="$(env HIMMEL_TMP_ROOT=/dev/shm/t3pi T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$T/ramroot.json" 2>&1)"; rc=$?
 expect_eq "a RAM temp root: rc 0" "$rc" 0
@@ -883,6 +894,7 @@ fresh_as '{"providerInstances":{"antigravity_design":{"driver":"antigravity","en
 agy_run >/dev/null; rc1=$?
 agy_run >/dev/null; rc2=$?
 expect_eq "an antigravity entry with no environment applies twice" "$rc1|$rc2|$(env_set "$AS" antigravity_design)" "0|0|$LEG_ENV_SET"
+expect_eq "and carries its own TMPDIR" "$(env_of "$AS" antigravity_design TMPDIR)" "$TD/session.t3-antigravity_design"
 agy_refused "env on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","env":{"HIMMEL_CONSOLE_LEG":"1"}}}}'
 agy_refused "launchArgs on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","launchArgs":"--x"}}}'
 agy_refused "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]}}}'

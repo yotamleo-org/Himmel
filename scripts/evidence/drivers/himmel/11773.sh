@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: T3 instances get a disk TMPDIR, and tmp-reap removes unused /tmp scratch files and empty session dirs while keeping held ones and session.t3-*.
 # not-shown: a live T3 server reading these settings, the real T3 settings file, the real /tmp, the cron install, and macOS.
-# mutate: scripts/t3/provider-instances.sh:387
+# mutate: scripts/t3/provider-instances.sh:392
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -44,6 +44,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ "$(readlink "/proc/$hold/fd/3" 2>/dev/null)" != "$work/tmp/gh-read.held" ] || break
     sleep 0.1
 done
+[ "$(readlink "/proc/$hold/fd/3" 2>/dev/null)" = "$work/tmp/gh-read.held" ] || fail "the holder never opened its file"
 HOME="$work/home" HIMMEL_TMP_ROOT="$work/disk" TMP_REAP_TMP_ROOT="$work/tmp" TMP_REAP_ARCHIVE_ROOT="$work/archive" \
     TMP_REAP_SESSIONS_DIR="$work/sessions" TMP_REAP_STATUS_FILE="$work/status.json" TMP_REAP_T3_BIN="$work/no-t3" \
     TMP_REAP_REPO="$work/no-repo" TMP_REAP_CRONTAB="$work/no-crontab" TMP_REAP_ATQ="$work/no-atq" \

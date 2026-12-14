@@ -27,7 +27,7 @@
 # Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
 # gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
 # CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
-# entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp.
+# entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp. <settings file>.tmproot keeps the last root, so a moved root carries those entries along.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
 # Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
 # T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
@@ -204,6 +204,10 @@ if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
     echo "provider-instances: antigravity_chief exists and gets no chief pair (its environment is not that pair)" >&2
 fi
 
+TMP_PREV=""
+if [ -f "$FILE.tmproot" ] && [ ! -L "$FILE.tmproot" ]; then IFS= read -r TMP_PREV < "$FILE.tmproot" || TMP_PREV=""; fi
+case "$TMP_PREV" in /*) ;; *) TMP_PREV="" ;; esac
+
 # shellcheck disable=SC2016
 BYPASS_JQ='def agy_env_bad($id):
     if . == null then empty
@@ -212,7 +216,7 @@ BYPASS_JQ='def agy_env_bad($id):
           and (.name | type == "string") and (.value | type == "string")
           and ((has("sensitive") | not) or (.sensitive | type == "boolean"))) | not) then "environment"
     elif ([.[].name] | length) != ([.[].name] | unique | length) then "environment"
-    elif (all(.[]; .name != "TMPDIR" or ($root != "" and .value == ($root + "/session.t3-" + $id))) | not) then "environment"
+    elif (all(.[]; .name != "TMPDIR" or (.value as $v | any(($root, $prev); . as $r | $r != "" and any(($id, ($id | rtrimstr("_relay"))); $v == ($r + "/session.t3-" + .))))) | not) then "environment"
     elif $id == "antigravity_chief" and length == 1 and .[0].name == "TMPDIR" then empty
     elif (map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
     else "environment" end;
@@ -229,7 +233,7 @@ BYPASS_JQ='def agy_env_bad($id):
             , ($v | keys[] | select(. == "launchArgs" or . == "env"))
             , ($v | select(has("environment")) | if $v.driver == "antigravity" then ($v.environment | agy_env_bad($id)) else "environment" end) ) ) )
   | "\($id): \(.)" ] | .[]'
-BAD_INPUT="$(jq -r --arg root "" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
+BAD_INPUT="$(jq -r --arg root "" --arg prev "" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
 case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
@@ -394,9 +398,10 @@ NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
 TMPDIR_JQ='
+  def made($r): $r != "" and startswith($r + "/session.t3-") and (ltrimstr($r + "/session.t3-") | (contains("/") or contains("\n")) | not);
   if $root == "" then . else
   reduce ((.providerInstances // {}) | to_entries[]
-      | select((.value | type) == "object" and (.key | test("^[A-Za-z0-9._-]+$"))) | .key) as $id (.;
+      | select((.value | type) == "object" and (.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not))) | .key) as $id (.;
     ($root + "/session.t3-" + $id) as $dir
     | .providerInstances[$id] |= (
         (if has("environment") and .environment != null then .environment else [] end) as $env
@@ -405,12 +410,12 @@ TMPDIR_JQ='
           | (.driver == "claudeAgent") as $claude
           | .environment = (
               ($env | map(if type == "object" and .name == "TMPDIR" and ((.value | type) == "string")
-                             and (.value | startswith($root + "/session.t3-") and (ltrimstr($root + "/session.t3-") | test("^[A-Za-z0-9._-]+$"))) then .value = $dir else . end))
+                             and (.value | made($root) or made($prev)) then .value = $dir else . end))
               + (if ($have | index("TMPDIR")) then [] else [{name: "TMPDIR", value: $dir}] end)
               + (if $claude and (($have | index("CLAUDE_CODE_TMPDIR")) | not) then [{name: "CLAUDE_CODE_TMPDIR", value: "/tmp"}] else [] end))
           end))
   end'
-NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" "$TMPDIR_JQ")" || die 2 "temp dir merge failed"
+NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" --arg prev "$TMP_PREV" "$TMPDIR_JQ")" || die 2 "temp dir merge failed"
 # shellcheck disable=SC2016
 MAINT_JQ='def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
     or (((.value | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0);'
@@ -423,7 +428,7 @@ if [ "$MAINT" = 1 ]; then
             | .enabled = (if .enabled == false then false else true end)
             | .config = (((.config // {}) + {launchArgs: $a}) | .usageLimits //= false))})')" || die 2 "maintainer entry merge failed"
     NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" || die 2 "maintainer backstop merge failed"
-    NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" "$TMPDIR_JQ")" || die 2 "maintainer temp dir merge failed"
+    NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" --arg prev "$TMP_PREV" "$TMPDIR_JQ")" || die 2 "maintainer temp dir merge failed"
 else
     NEW="$(printf '%s' "$NEW" | jq --slurpfile orig "$FILE" "$MAINT_JQ"'
       reduce (($orig[0].providerInstances // {}) | to_entries[] | select(ismaint)) as $e (.; .providerInstances[$e.key] = $e.value)')" \
@@ -449,7 +454,7 @@ if [ -n "$ONLY" ]; then
     esac
 fi
 
-BAD="$(printf '%s' "$NEW" | jq -r --arg root "$TMP_BASE" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
+BAD="$(printf '%s' "$NEW" | jq -r --arg root "$TMP_BASE" --arg prev "$TMP_PREV" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then
     echo "provider-instances: REFUSED - an instance environment names a himmel guard bypass flag:" >&2
     printf '%s\n' "$BAD" >&2
@@ -495,7 +500,7 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
 
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
     TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
-        | select(.key | test("^[A-Za-z0-9._-]+$")) | .key as $id | .value | objects | .environment | arrays | .[] | objects
+        | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
         | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue
@@ -528,5 +533,9 @@ if [ "$MODE" = apply ] && { ! cmp -s "$WORK/before.json" "$WORK/after.json" || [
         i=$((i + 1))
     done
     echo "provider-instances: applied; backup at $BAK" >&2
+fi
+if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && [ "$TMP_BASE" != "$TMP_PREV" ]; then
+    { [ ! -L "$FILE.tmproot" ] && printf '%s\n' "$TMP_BASE" > "$FILE.tmproot"; } \
+        || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
 exit 0

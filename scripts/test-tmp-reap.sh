@@ -769,9 +769,15 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 
 mkdir -p "$T/cwdv"; printf 'x\n' > "$T/cwdv/victim"; old "$T/cwdv/victim"
 printf 'x\n' > "$ROOT/gh-read.sp victim"; old "$ROOT/gh-read.sp victim"
-( cd "$T/cwdv" && dreap --apply >/dev/null )
+( cd "$T/cwdv" && dreap --apply >/dev/null ); check "24. apply with a spaced name rc 0" "$?" 0
 exists "24. a name with a space never reaches into the cwd" "$T/cwdv/victim"
 absent "24. ... and the spaced file itself is reaped" "$ROOT/gh-read.sp victim"
+
+fresh_disk; mkdir -p "$DK/session.stuck"; touch -d '3 hours ago' "$DK/session.stuck"
+mkdir -p "$T/rmdir-bin"; printf '#!/bin/sh\nexit 1\n' > "$T/rmdir-bin/rmdir"; chmod +x "$T/rmdir-bin/rmdir"
+out="$(PATH="$T/rmdir-bin:$PATH" dreap --apply)"; rc=$?
+check "25. a failed rmdir of an empty session dir exits non-zero" "$rc" 1
+contains "25. ... and is reported as a failure" "$out" "SKIP temp-root $DK/session.stuck (rmdir failed)"
 
 echo "== 25. empty session.* after 2 h; session.t3-* stays =="
 fresh_disk session.used
