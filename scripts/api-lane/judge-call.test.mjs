@@ -123,6 +123,17 @@ test('a recorded GO: artifact names the verdict file, the cost and a bounded exc
   assert.match(readFileSync(join(f.dir, 'launches.jsonl'), 'utf8'), /"kind":"judge"/);
 });
 
+test('bare verdict heads require exactly the requested SHA and backticks must pair', () => {
+  const f = fixture();
+  for (const [head, status] of [[HEAD, 'VERDICT'], [OLD, 'STALE'], [HEAD.slice(1), 'MISSING'],
+    [HEAD + '0', 'MISSING'], ['`' + HEAD, 'MISSING'], [HEAD + '`', 'MISSING']]) {
+    const raw = join(f.dir, 'verdict.json');
+    writeFileSync(raw, result(`**GO** for head ${head}.\nEvidence`));
+    const r = spawnSync(process.execPath, [join(HERE, 'judge-result.mjs'), 'parse', raw, HEAD, join(f.dir, 'evidence.md')], { encoding: 'utf8' });
+    assert.equal(JSON.parse(r.stdout).status, status, head);
+  }
+});
+
 test('a verdict naming another head is STALE: nothing is written to the verdict store', () => {
   const f = fixture();
   const r = f.run(f.args, { STUB_OUT: result(go(OLD)) });

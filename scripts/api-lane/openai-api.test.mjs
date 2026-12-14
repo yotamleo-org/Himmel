@@ -591,6 +591,7 @@ test('tool output failing egress stops before replay, settling the first respons
   responder: () => [200, readRequest()],
 }, async f => {
   const r = await f.run(toolArgs(f, 'corpus: salus'));
+  assert.match(r.stderr, /tool round.*egress denied.*salus/);
   assert.equal(r.code, 1, r.stderr);
   assert.equal(f.requests.length, 1);
   assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
@@ -605,4 +606,17 @@ test('tool replay that no longer fits stops before a second request', () => with
   assert.match(r.stderr, /budget/);
   assert.equal(f.requests.length, 1);
   assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('a missing path returns a recoverable function output', () => withFixture({
+  responder: ({ body }) => [200, body.input.length === 1 ? {
+    ...completed(), output: [
+      { ...readRequest().output[1], arguments: '{"path":"missing"}' },
+      { ...readRequest().output[1], call_id: 'fc2', arguments: '{' },
+    ],
+  } : completed()],
+}, async f => {
+  const r = await f.run(toolArgs(f));
+  assert.equal(r.code, 0, r.stderr);
+  for (const item of f.requests[1].body.input.slice(-2)) assert.match(item.output, /^TOOL-ERROR: /);
 }));

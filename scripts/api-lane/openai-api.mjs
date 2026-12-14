@@ -314,16 +314,18 @@ async function main() {
       const calls = outputs.filter(item => item?.type === 'function_call');
       if (!calls.length) break;
       try {
-        const results = tools.run(calls.map(call => ({ name: call.name, args: JSON.parse(call.arguments) })));
+        const results = tools.run(calls.map(({ name, arguments: json }) => {
+          try { return { name, args: JSON.parse(json) }; } catch { return { name, args: null }; }
+        }));
         body.input.push(...outputs, ...calls.map((call, i) => ({
           type: 'function_call_output', call_id: call.call_id, output: results[i],
         })));
         body.max_output_tokens = toolBudget(body, budgetNano - nanoCost, price, outCap);
         if (body.max_output_tokens < MIN_OUT) throw new ToolRefusal('budget exhausted');
         payload = JSON.stringify(body);
-      } catch {
+      } catch (e) {
         warnSettle(settleSpent());
-        process.stderr.write('openai-api: tool round refused or budget exhausted\n');
+        process.stderr.write(`openai-api: tool round refused: ${oneLine(e?.message || 'unknown', key)}\n`);
         return 1;
       }
     }
