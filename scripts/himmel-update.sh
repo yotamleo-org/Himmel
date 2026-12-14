@@ -2893,6 +2893,10 @@ install_missing_himmel_plugins() {
             echo "    would finish an earlier run's enabledPlugins cleanup."
         else
             echo "    finishing an earlier run's enabledPlugins cleanup."
+            if [ -f "$settings" ]; then
+                jq -r --slurpfile j "$journal" '($j[0].prior | keys[]) as $k | select(.enabledPlugins[$k] == true and $j[0].prior[$k] != true)
+                    | "    reverting \($k) (claude plugin enable \($k) restores it)"' "$settings" 2>/dev/null || true
+            fi
             _strip_install_enables "$settings" "" "$journal"
         fi
     fi

@@ -4804,8 +4804,15 @@ function cmdScopeGet() {
   return 0;
 }
 
-async function retireSurvivingUserRecord(args) {
+async function retireSurvivingUserRecord(args, manifest) {
   console.log("himmelctl: the recorded scope is 'project' but a user-scope record survives (an interrupted scope switch, or an earlier user-scope install) — it still authorizes user-scope writes.");
+  const ctx = { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'user', env: process.env };
+  const wired = manifest.items.filter((item) => item.scopes.includes('user') && item.unwire && item.unwire.type === 'wire'
+    && probesLib.runProbe(item, ctx).actual !== 'absent').map((item) => item.id);
+  if (wired.length > 0) {
+    console.error(`himmelctl: the record is kept: still wired at user scope: ${wired.join(', ')}. To move them, run 'himmelctl scope set user', then 'himmelctl scope set project'.`);
+    return 1;
+  }
   if (args.dryRun) {
     console.log("DRY: retire the 'user' state record");
     return 0;
@@ -4842,7 +4849,7 @@ async function cmdScopeSet(args) {
   const oldScope = cachedAnswers.scope;
   const newScope = args.targetScope;
   if (oldScope === newScope) {
-    if (newScope === 'project' && (stateLib.load().targets || {}).user) return retireSurvivingUserRecord(args);
+    if (newScope === 'project' && (stateLib.load().targets || {}).user) return retireSurvivingUserRecord(args, manifest);
     console.log(`himmelctl: current scope is already '${oldScope}' — nothing to switch.`);
     return 0;
   }

@@ -737,6 +737,7 @@ enable_home interrupted
 enable_run "$TMP/stub-kill" >/dev/null
 assert_contains "(12777) the interrupted run left the side effect behind" "p-one@himmel" "$(jq -c '.enabledPlugins // {}' "$EN_HOME/.claude/settings.json")"
 out_en=$(enable_run "$TMP/stub-ok")
+assert_contains "(12777) the healed key is named" "reverting p-one@himmel" "$out_en"
 if jq -e '(has("enabledPlugins") | not) and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
     assert_pass "(12777) the next run heals the installed plugin's enablement"
 else
@@ -744,7 +745,7 @@ else
 fi
 if [ ! -e "$EN_HOME/.claude/settings.json.himmel-pending-strip" ]; then assert_pass "(12777) the finished cleanup is not queued again"; else assert_fail "(12777) the cleanup record is still there"; fi
 # shellcheck disable=SC2016
-make_enabling_stub "$TMP/stub-edit"'jq --arg k "$3" '\''.userEdit = "kept" | if $k == "p-one@himmel" then .enabledPlugins[$k] = false else . end'\'' "$s" > "$s.new" && mv "$s.new" "$s"'
+make_enabling_stub "$TMP/stub-edit" 'jq --arg k "$3" '\''.userEdit = "kept" | if $k == "p-one@himmel" then .enabledPlugins[$k] = false else . end'\'' "$s" > "$s.new" && mv "$s.new" "$s"'
 enable_home concurrent
 out_en=$(enable_run "$TMP/stub-edit")
 if jq -e '.enabledPlugins == {"p-one@himmel": false} and .userEdit == "kept" and .theme == "dark"' "$EN_HOME/.claude/settings.json" >/dev/null; then
