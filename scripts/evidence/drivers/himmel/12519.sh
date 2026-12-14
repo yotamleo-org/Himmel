@@ -50,7 +50,7 @@ esac
 STUB
 chmod +x "$HIMMEL_UPDATE_CLAUDE_BIN" "$CODEX_BIN" || exit 2
 
-echo "Fixture: sample@himmel 1.0.0 installed, marketplace 2.0.0. Both CLIs are stubs."
+echo "Fixture: installed 1.0.0, marketplace 2.0.0. Both CLIs are stubs."
 bad=""
 bash "$repo/scripts/himmel-update.sh" --only plugin-refresh >/dev/null || bad=" updater"
 echo "Claude registry after refresh: $(jq -cr '.plugins["sample@himmel"] | map([.scope,.version])' "$registry")"
@@ -61,10 +61,10 @@ cache="${CODEX_HOME}/plugins/cache/himmel/sample"
 echo "Codex cache after refresh: $(ls "$cache")"
 [ -d "$cache/2.0.0" ] && [ ! -d "$cache/1.0.0" ] || bad="$bad cache"
 if [ -s "$CODEX_HOME/config.toml" ]; then
-    echo "Codex still has retired@himmel in config.toml"
+    echo "Codex retired entry: kept"
     bad="$bad retired-plugin"
 else
-    echo "Codex removed retired@himmel from config.toml"
+    echo "Codex retired entry: removed"
 fi
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"

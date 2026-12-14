@@ -397,6 +397,15 @@ assert_log_has "$S/calls.log" "plugin remove retired@himmel" "P3 removes obsolet
 assert_count "$S/calls.log" "plugin remove listed-gone@himmel" 1 "P3 removes a listed config entry only once"
 assert_count "$S/calls.log" "plugin remove" 2 "P3 keeps known and other-market config entries"
 
+S="$TMP/P4"; fix_state "$S" 2.0.0
+printf '[plugins."retired@himmel"]\nenabled = true\n' > "$TMP/fix-codex-home/config.toml"
+manifest="$FIX/marketplace/.claude-plugin/marketplace.json"
+cp "$manifest" "$manifest.saved"
+printf '{"name":"himmel","plugins":[{"name":"handover"},null]}\n' > "$manifest"
+frun "$S" >/dev/null
+assert_log_lacks "$S/calls.log" "plugin remove" "P4 incomplete manifest never authorizes plugin removal"
+mv "$manifest.saved" "$manifest"
+
 echo "== scenario Q: without jq the installer says so once and skips the refresh and prune =="
 NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"
 for t in bash env awk grep tr dirname basename cat mv rm mkdir sed head mktemp date uname sort; do

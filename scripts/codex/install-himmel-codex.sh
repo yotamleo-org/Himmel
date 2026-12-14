@@ -168,8 +168,10 @@ for p in $PLUGINS; do
 done
 
 if [ "$HAVE_JQ" = "1" ]; then
-  known="$(jq -r '.plugins[]?.name // empty' "$MANIFEST" 2>/dev/null || true)"
-  if [ -n "$known" ]; then
+  if known="$(jq -ers --arg market "$MARKET" '
+      select(length == 1) | .[0] | select(.name == $market)
+      | .plugins | select(type == "array" and all(.[]; .name | type == "string" and length > 0))
+      | .[].name' "$MANIFEST" 2>/dev/null)"; then
     if ! configured="$(configured_plugins 2>/dev/null)"; then
       echo "WARN        : cannot read plugin keys from config.toml (requires Python 3 with tomllib or tomli). Pruning listed plugins only." >&2
       configured=""
@@ -185,6 +187,8 @@ if [ "$HAVE_JQ" = "1" ]; then
       fi
       changed=$((changed + 1))
     done
+  else
+    echo "WARN        : incomplete marketplace manifest. Skipping plugin removal." >&2
   fi
 fi
 
