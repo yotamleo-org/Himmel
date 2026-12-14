@@ -503,9 +503,9 @@ function gapFail(rows, start, now, maxGapS) {
   return null;
 }
 
-function observedSince(env) {
+function stateMtime(env, ...parts) {
   try {
-    return fs.statSync(path.join(stateDir(env), 'cgroup-warden.observe')).mtimeMs;
+    return fs.statSync(path.join(stateDir(env), ...parts)).mtimeMs;
   } catch (_) {
     return null;
   }
@@ -514,9 +514,12 @@ function observedSince(env) {
 function gate1c({ all, rows, events, values, env, now }) {
   const cfg = values.class_values.gate;
   const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
-  const observed = observedSince(env);
+  const observed = stateMtime(env, 'cgroup-warden.observe');
   if (observed === null) return fail('the warden is not observing (no cgroup-warden.observe file)');
   if (now - observed < cfg.window_s * 1000) return fail(`observe mode began ${Math.floor((now - observed) / 3600000)}h ago, the gate needs ${cfg.window_s / 3600}h`);
+  const classifiedAt = stateMtime(env, 'cgroup-warden', 'classes.json');
+  if (classifiedAt === null) return fail('the warden has classified nothing (no classes.json)');
+  if (now - classifiedAt > cfg.max_gap_s * 1000) return fail(`the warden last classified ${Math.floor((now - classifiedAt) / 60000)} min ago`);
   const ooms = events.filter((e) => e.cause === 'cgroup-oom' && String(e.unit).startsWith(BATCH_PREFIX));
   const open = ooms.find((e) => !e.reviewed);
   if (open) return fail(`unreviewed cgroup-oom for ${open.unit} at ${open.ts}`);

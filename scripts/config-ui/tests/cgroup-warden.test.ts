@@ -220,6 +220,18 @@ describe("cgroup warden", () => {
     expect(rows[0]).toMatchObject({ class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1" });
   });
 
+  test("an OOM kill in a scope that became shared is not charged to its former worker", async () => {
+    const b = box();
+    const ooms: { unit: string; ts: number }[] = [];
+    const o: Options = { ...b.o, state: {}, journal: () => ooms };
+    await tick(o);
+    writeFileSync(join(b.at("t3code-claude-b1.scope"), "cgroup.procs"), "1301\n1302\n1801\n");
+    ooms.push({ unit: "t3code-claude-b1.scope", ts: Date.parse("2026-12-14T10:00:00Z") });
+    await tick(o);
+    const row = b.rows("cgroup-events.jsonl").find((r) => r.cause === "cgroup-oom");
+    expect([row.class, row.threadId, row.ticket]).toEqual(["unknown", undefined, undefined]);
+  });
+
   test("with no armed unit file the warden does nothing", async () => {
     const dir = mkdtempSync(join(tmpdir(), "warden-"));
     expect(await main({ env: { HOME: dir }, once: true })).toBe(0);

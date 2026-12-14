@@ -210,7 +210,7 @@ export async function tick(o: Options): Promise<void> {
     for (const s of scopes) infos.set(s.unit, classify(s, nodes, threadOf, chiefs));
   }
   const last = (state.last ??= new Map());
-  for (const [unit, info] of infos) if (info.threadId) last.set(unit, info);
+  for (const [unit, info] of infos) if (info.threadId || info.shared) last.set(unit, info);
   recordOoms(o, state, infos, Date.now());
   if (!usable) return;
 

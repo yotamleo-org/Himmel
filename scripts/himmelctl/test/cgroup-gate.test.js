@@ -211,10 +211,18 @@ function observing(h, hours) {
   const at = new Date(Date.now() - hours * HOUR);
   fs.utimesSync(flag, at, at);
 }
+function classifiedAgo(h, minutes) {
+  const file = path.join(h.env.HIMMEL_CGROUP_STATE_DIR, 'cgroup-warden', 'classes.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{}\n');
+  const at = new Date(Date.now() - minutes * 60000);
+  fs.utimesSync(file, at, at);
+}
 function gate1c(o = {}) {
   const h = home();
   const now = Date.now();
   if (o.observed !== null) observing(h, o.observed || 49);
+  classifiedAgo(h, o.classifiedMin || 1);
   write(h.samples, samples1c(now, o));
   write(h.events, o.events ? o.events(now) : []);
   return ctl(h, ['gate', '--stage', '1c']);
@@ -236,6 +244,12 @@ test('gate_1c_fails_until_observe_mode_has_lasted_the_whole_window', () => {
   const r = gate1c({ observed: 1 });
   assert.equal(r.code, 1, r.all);
   assert.match(r.out, /^FAIL observe mode began 1h ago, the gate needs 48h/);
+});
+
+test('gate_1c_fails_when_the_warden_has_stopped_classifying', () => {
+  const r = gate1c({ classifiedMin: 20 });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /^FAIL the warden last classified 20 min ago/);
 });
 
 test('gate_1c_allows_an_extra_suite_unit_for_each_stopped_worker_and_no_more', () => {
