@@ -592,7 +592,7 @@ function writeAtomic(p, doc, existed) {
   let tmpRemovalRefused = false;
   try {
     try {
-      fs.writeFileSync(tmp, text, { flag: 'wx' });
+      fs.writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 });
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
       if (fs.lstatSync(tmp).isSymbolicLink()) {
@@ -600,7 +600,7 @@ function writeAtomic(p, doc, existed) {
         throw new Error(`a symlink already exists at ${tmp} — refusing to write through it`);
       }
       fs.unlinkSync(tmp);
-      fs.writeFileSync(tmp, text, { flag: 'wx' });
+      fs.writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 });
     }
     if (existed) fs.chmodSync(tmp, fs.statSync(p).mode & 0o777);
   } catch (err) {
@@ -657,8 +657,8 @@ function writeLocked(p, mutator, script) {
   return { changed: keys.map((k) => k.join('.')), backupId, audited };
 }
 
-function update(mutator, { reason = 'himmelctl luna-config' } = {}) {
-  const p = configPath();
+function update(mutator, { reason = 'himmelctl luna-config', file = configPath() } = {}) {
+  const p = file;
   fs.mkdirSync(path.dirname(p), { recursive: true });
   try {
     configAudit().lock(p);

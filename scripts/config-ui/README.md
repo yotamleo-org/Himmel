@@ -482,8 +482,9 @@ a symlink or a file that is not mode 600 is refused), never idles out, and rebui
 (the verb against a stub `systemctl`).
 
 **Login.** `/login` takes one operator user and password. Set them from your own terminal with
-`bun scripts/config-ui/server.ts --set-login <user>`, which reads the password from stdin: echo is off
-and it asks twice on a terminal, the minimum is 8 characters. The login is stored in the OS keyring as the item
+`bun scripts/config-ui/server.ts --set-login <user>`, which needs a terminal and refuses a pipe or an agent
+session. Saving the VM target, the graph choice or a Telegram group needs this login in every mode. Echo is off
+and it asks twice, the minimum is 8 characters. The login is stored in the OS keyring as the item
 `HIMMEL_UI_LOGIN` (through `scripts/lib/himmel-secrets`, so it needs an unlocked Secret Service, or on macOS an unlocked login Keychain), as a scrypt hash,
 never the password. The process env never overrides it, and a locked keyring, or a keyring lookup that fails, answers
 500, not 404. A login file

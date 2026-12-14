@@ -2,7 +2,7 @@
 // Everything goes through luna-config.js: validateVm (the mirror of scripts/lib/vm-mode.sh) runs before
 // the write, save() is atomic, and no other section is built here: the rest of the document is whatever
 // inspect() loaded.
-import { inspect, save, validateVm } from "../himmelctl/lib/luna-config.js";
+import { changedLeaves, inspect, isProtectedPath, save, validateVm } from "../himmelctl/lib/luna-config.js";
 
 export type VmView = { mode: string; remote: Record<string, unknown> | null };
 export type VmResult = { status: number; body: VmView | { error: string } };
@@ -27,12 +27,16 @@ function toVm(b: Record<string, unknown>): Record<string, unknown> {
   return vm;
 }
 
-export function writeVm(b: Record<string, unknown>): VmResult {
+export function writeVm(b: Record<string, unknown>, { session }: { session?: boolean } = {}): VmResult {
   const vm = toVm(b);
   const errors: string[] = validateVm(vm);
   if (errors.length > 0) return { status: 400, body: { error: errors.join("; ") } };
   try {
     const { doc } = inspect();
+    const guarded: string[] = changedLeaves(doc, { ...doc, vm }).filter(isProtectedPath);
+    if (guarded.length > 0 && !session) {
+      return { status: 403, body: { error: `log in to change ${guarded.join(", ")}, or run: himmelctl config set ${guarded[0]} <value>` } };
+    }
     doc.vm = vm;
     save(doc);
   } catch (e) { return { status: 422, body: { error: (e as Error).message } }; }
