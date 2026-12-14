@@ -7,9 +7,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-8523.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="${TMPDIR:?}/ev-8523.$$"
+mkdir -m 700 "$w" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
-chmod 700 "$w"
 mkdir -m 700 "$w/db" "$w/home" "$w/fake" "$w/state" "$w/mirror" || fail "setup: directories"
 
 cat > "$w/run.mjs" <<'EOF'
