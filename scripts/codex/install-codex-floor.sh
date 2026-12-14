@@ -47,7 +47,7 @@ refuse_differs() {
 
 if [ "$MODE" = print ]; then
   refuse_differs
-  printf 'sudo install -d -m 0755 %q && sudo cp -n %q %q; sudo chmod 0644 %q && cmp %q %q\n' "$DEST" "$SRC" "$TARGET" "$TARGET" "$SRC" "$TARGET"
+  printf "sudo bash -c 'umask 022; set -C; mkdir -p \"\$1\" && cat \"\$2\" > \"\$1/requirements.toml\"' floor %q %q\n" "$DEST" "$SRC"
   exit 0
 fi
 
@@ -78,10 +78,9 @@ if [ -L "$DEST" ] || [ -L "$TARGET" ]; then
   echo "FAIL: $TARGET is reached through a symlink, so its owner can change the floor" >&2
   exit 1
 fi
-if [ "$(id -u)" != 0 ] && { [ -w "$DEST" ] || [ -w "$TARGET" ]; }; then
-  echo "FAIL: $TARGET is writable without sudo" >&2
-  exit 1
-fi
+for p in "$DEST" "$TARGET"; do
+  [ -n "$(find "$p" -maxdepth 0 -user 0 ! -perm -020 ! -perm -002)" ] || { echo "FAIL: $p is not owned by root alone, so someone without sudo can change the floor" >&2; exit 1; }
+done
 
 CODEX="${CODEX_BIN:-$(command -v codex || true)}"
 [ -n "$CODEX" ] && [ -x "$CODEX" ] || { echo "FAIL: codex CLI not found (set CODEX_BIN) - enforcement not checked" >&2; exit 1; }
