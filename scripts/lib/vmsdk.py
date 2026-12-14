@@ -23,7 +23,9 @@ CLI: python scripts/lib/vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|
                                       push FILE [DEST]|usage|
                                       trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
 """
+import contextlib
 import datetime
+import errno
 import hashlib
 import fnmatch
 import functools
@@ -156,6 +158,16 @@ def secret_scan_cmd(root, profile="full"):
             "-name '*.local.json'",
             f"\\( -name '*.local.json' ! \\( {_inert_lanes_test()} \\) \\)")
     return f"{_SCAN_FN_HEAD}{names}{_SCAN_FN_TAIL}_s {q}"
+
+
+_MAC_CLAUDE_PROBE = (
+    "zsh -lc 'command -v claude' || for p in \"$HOME/.local/bin/claude\" "
+    "/opt/homebrew/bin/claude /usr/local/bin/claude; do "
+    "[ -x \"$p\" ] && { echo \"$p\"; break; }; done")
+_MAC_TIMEOUT = (
+    "$t=shift; $p=fork; die unless defined $p; if(!$p){setpgrp; exec @ARGV; exit 127} "
+    "$SIG{ALRM}=sub{kill 9,-$p; waitpid $p,0; exit 124}; alarm $t; waitpid $p,0; "
+    "exit($?&127 ? 128+($?&127) : $?>>8)")
 
 
 class VMError(RuntimeError):
@@ -844,15 +856,18 @@ class VM:
         3. Pre-seed workspace trust (non-fatal — ignore rc).
         4. Launch: timeout --signal=KILL … bash -lc '…' and return (rc, out).
            rc 124 = guest timeout kill; caller decides whether to retry/raise.
+           A macOS guest uses zsh, and perl for the time limit.
 
         Positional prompt (not -p/--print) keeps the invocation non-headless
         and billing-safe.
         """
-        rc, claude_path = self.run("bash -lc 'command -v claude'")
+        mac = self.os == "macos"
+        probe = _MAC_CLAUDE_PROBE if mac else "bash -lc 'command -v claude'"
+        rc, claude_path = self.run(probe)
         if rc != 0 or not claude_path.strip():
             raise EnvironmentError(
                 "claude not found on guest (command -v claude failed or returned empty)")
-        claude_bin = claude_path.strip()
+        claude_bin = claude_path.strip().splitlines()[-1]
 
         rc, abscwd = self.run(f"cd {cwd} && pwd")
         if rc != 0:
@@ -863,7 +878,8 @@ class VM:
         self.run(f"bash ~/github/himmel/scripts/lib/ensure-workspace-trust.sh {abscwd}")
 
         inner = f"cd {abscwd} && {claude_bin} {shlex.quote(prompt)} --dangerously-skip-permissions < /dev/null"
-        outer = f"timeout --signal=KILL {timeout} bash -lc {shlex.quote(inner)}"
+        limit = f"perl -e {shlex.quote(_MAC_TIMEOUT)}" if mac else "timeout --signal=KILL"
+        outer = f"{limit} {timeout} {'zsh' if mac else 'bash'} -lc {shlex.quote(inner)}"
         return self.run(outer)
 
     @staticmethod
@@ -1049,6 +1065,72 @@ _TART_SNAP_SEP = "--snap-"
 _TART_SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
+@contextlib.contextmanager
+def _tart_admission_lock(timeout=None):
+    """Host-wide flock serialising the macOS-cap check with the VM start, so two
+    concurrent `up` calls cannot both pass the licence check before either runs."""
+    import fcntl
+    if timeout is None:
+        timeout = float(os.environ.get("HIMMEL_TART_LOCK_TIMEOUT", "2400"))
+    path = Path(os.path.expanduser("~/.himmel/vm/tart-admission.lock"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        deadline = time.monotonic() + timeout
+        locked = False
+        while not locked:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError as e:
+                if e.errno not in (errno.EAGAIN, errno.EACCES):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise VMError(f"tart admission lock {path} busy for {timeout:.0f}s; "
+                                  "another `up` is still starting a VM") from None
+                time.sleep(0.2)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+class _PinnedHostKeyPolicy:
+    """Trust-on-first-use host key pinning, keyed by the stable VM name (the guest
+    IP is DHCP and changes between boots). First boot records the key; any later
+    connect must present that same key, else it is refused."""
+
+    def __init__(self, path, label):
+        self.path, self.label = Path(path), label
+
+    def missing_host_key(self, client, hostname, key):
+        import paramiko
+        keys = paramiko.HostKeys()
+        try:
+            keys.load(str(self.path))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as e:
+            raise VMError(f"unreadable pinned host keys {self.path}: {e}") from e
+        pinned = keys.lookup(self.label)
+        if pinned is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            keys.add(self.label, key.get_name(), key)
+            tmp = self.path.with_name(self.path.name + f".tmp{os.getpid()}")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.close(fd)
+            keys.save(str(tmp))
+            os.replace(tmp, self.path)
+            return
+        pinned_key = pinned.get(key.get_name())
+        if pinned_key is None or pinned_key != key:
+            raise VMError(f"host key MISMATCH for {self.label} ({hostname}): presented "
+                          f"{key.get_name()} {key.get_fingerprint().hex()} differs from the pinned key in "
+                          f"{self.path}; refusing to connect (restore/revert the VM to re-pin)")
+
+
 def _tart_guests():
     guests = dict(_TART_GUESTS)
     f = Path(os.environ.get("HIMMEL_TART_GUESTS")
@@ -1112,6 +1194,31 @@ class TartVM(VM):
     def _running(self):
         return self._list().get(self.vm, False)
 
+    def _guest_os(self, name):
+        """Guest OS per `tart get` ('darwin'/'linux'), None when it cannot be told."""
+        try:
+            out = json.loads(self._tart("get", name, "--format", "json", timeout=60))
+            val = out.get("OS")
+        except (VMError, ValueError, AttributeError):
+            return None
+        return val.strip().lower() if isinstance(val, str) and val.strip() else None
+
+    def _macos_running(self, listed):
+        """Running guests that count against Apple's 2-VM macOS cap: everything not
+        positively known to be Linux (unknown OS is counted, conservatively)."""
+        return sorted(n for n, run in listed.items() if run and self._guest_os(n) != "linux")
+
+    def _await_running(self, limit=60):
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            if self._running():
+                return
+            if self._proc.poll() is not None:
+                raise VMError(f"tart run {self.vm} exited rc {self._proc.returncode} before it was running")
+            time.sleep(0.5)
+        self._proc.kill()
+        raise VMError(f"tart run {self.vm}: not listed as running after {limit}s")
+
     def _snap_vm(self, name):
         if not _TART_SNAP_RE.fullmatch(name):
             raise VMError(f"snapshot name {name!r}: letters, digits, . _ - only")
@@ -1142,21 +1249,26 @@ class TartVM(VM):
         return None
 
     def up(self):
-        listed = self._list()
-        if not listed.get(self.vm):
-            if self.os == "macos" and sum(listed.values()) >= _TART_MAX_MACOS_RUNNING:
-                raise VMError(f"refusing to start {self.vm}: {sum(listed.values())} VMs already "
-                              f"run (Apple's licence allows {_TART_MAX_MACOS_RUNNING} macOS VMs per Mac)")
-            if self.vm not in listed:
-                if self.image not in listed:
-                    raise VMError(f"golden image {self.image!r} is not a local tart image; "
-                                  "build it first (docs/setup/vms.md, Mac VMs)")
-                self._tart("clone", self.image, self.vm, timeout=1800)
-            self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
-                       "--memory", str(_TART_CAP_MEM_MB))
-            self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+        with _tart_admission_lock():
+            listed = self._list()
+            if not listed.get(self.vm):
+                if self.os == "macos":
+                    counted = self._macos_running(listed)
+                    if len(counted) >= _TART_MAX_MACOS_RUNNING:
+                        raise VMError(f"refusing to start {self.vm}: {len(counted)} macOS/unknown-OS VMs "
+                                      f"already run (Apple's licence allows {_TART_MAX_MACOS_RUNNING} macOS VMs per Mac)")
+                if self.vm not in listed:
+                    if self.image not in listed:
+                        raise VMError(f"golden image {self.image!r} is not a local tart image; "
+                                      "build it first (docs/setup/vms.md, Mac VMs)")
+                    self._tart("clone", self.image, self.vm, timeout=1800)
+                    self._known_hosts_file().unlink(missing_ok=True)
+                self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
+                           "--memory", str(_TART_CAP_MEM_MB))
+                self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                self._await_running()
         banner = self._wait_ssh(int(os.environ.get("HIMMEL_TART_BOOT_TIMEOUT", "300")))
         if not self._running():
             raise VMError(f"up readback: {self.vm} is not running")
@@ -1222,11 +1334,12 @@ class TartVM(VM):
             raise VMError("missing dependency paramiko: " + _DEPS_HINT) from None
         key = os.path.expanduser(os.environ.get("HIMMEL_TART_KEY") or "~/.ssh/tart_vm_ed25519")
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.set_missing_host_key_policy(_PinnedHostKeyPolicy(self._known_hosts_file(), self.vm))
         try:
             client.connect(hostname=self._ip(), port=22, username=self.user,
                            key_filename=key, timeout=10)
         except Exception as e:
+            client.close()
             raise VMError(f"ssh to {self.vm} failed: {e}") from e
         self._client = client
         return client

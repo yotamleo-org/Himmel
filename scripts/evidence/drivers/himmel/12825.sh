@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the VM registry names no retired laptop row and no station row, and vmsdk builds every registered row as a loopback VM.
 # not-shown: a real VM or a real SSH connection; the hook-layer and pinned files that still name the retired laptop.
-# mutate: scripts/lib/vmsdk.py:336
+# mutate: scripts/lib/vmsdk.py:348
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
