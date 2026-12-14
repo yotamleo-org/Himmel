@@ -94,7 +94,10 @@ export function registeredLedger(options) {
     assert(!inside(join(userInfo().homedir, '.himmel'), configured), 'alternate registry cannot target live paths');
   }
   const canonical = canonicalFile(configured);
-  if (options.alternateRegistry) assert(!inside(join(userInfo().homedir, '.himmel'), canonical), 'alternate registry cannot target live paths');
+  if (options.alternateRegistry) {
+    assert(!inside(join(userInfo().homedir, '.himmel'), canonical), 'alternate registry cannot target live paths');
+    if (options.maintenanceWrite) scratchOnly(canonical, env ?? process.env);
+  }
   refuseAuthority(id, canonical);
   if (path !== undefined) {
     refuseAuthority(id, path);
@@ -152,8 +155,11 @@ function startTime(pid) {
 
 function acquireFence(path, usageStore, phase = noop, deadline) {
   const dir = join(dirname(path), '.lock'), owner = join(dir, 'owner.json');
+  let ownerBytes;
   if (usageStore) {
     checkCommit(path, 'usage-records');
+    ownerBytes = json({ pid: process.pid, start_time: startTime(process.pid), op: 'ledger-archive',
+      started_at: new Date().toISOString() });
     try { mkdirSync(dir, { mode: 0o700 }); }
     catch (e) { if (e.code === 'EEXIST') throw new Error('ledger lock busy'); throw e; }
   }
@@ -163,8 +169,7 @@ function acquireFence(path, usageStore, phase = noop, deadline) {
   let lock;
   try {
     if (usageStore) {
-      writeFileSync(owner, json({ pid: process.pid, start_time: startTime(process.pid), op: 'ledger-archive',
-        started_at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
+      writeFileSync(owner, ownerBytes, { flag: 'wx', mode: 0o600 });
       phase('lock-usage');
       checkCommit(path, 'usage-records');
     }
@@ -254,11 +259,11 @@ function stageMetadata(path, body, phase, label, deadline) {
   } finally { closeSync(fd); }
 }
 
-function writeMetadata(path, body, phase = noop, label = 'metadata', deadline) {
+function writeMetadata(path, body, phase = noop, label = 'metadata', deadline, renamed = noop) {
   const stage = path + '.tmp-' + randomUUID();
   try {
     stageMetadata(stage, body, phase, label, deadline);
-    step(phase, 'rename-' + label, () => renameSync(stage, path), deadline);
+    step(phase, 'rename-' + label, () => { renameSync(stage, path); renamed(); }, deadline);
     syncDir(path, phase, label);
   } finally { rmSync(stage, { force: true }); }
 }
@@ -318,6 +323,8 @@ function* lines(source, path, offset = 0, lineNo = 0) {
 }
 
 async function pump({ fd, start, end, output, control, data, deadline }) {
+  Atomics.store(control, 2, 1);
+  Atomics.notify(control, 2);
   const signal = value => { Atomics.store(control, 0, value); Atomics.notify(control, 0); };
   let child;
   try {
@@ -360,12 +367,17 @@ if (workerData?.ledgerZstd) await pump(workerData);
 
 function* zstd(fd, { start = 0, end = fstatSync(fd).size, output, deadline } = {}) {
   remaining(deadline);
-  const control = new Int32Array(new SharedArrayBuffer(8));
+  const control = new Int32Array(new SharedArrayBuffer(12));
   const data = new Uint8Array(new SharedArrayBuffer(128 * 1024));
   const worker = new Worker(new URL(import.meta.url), {
     execArgv: [], workerData: { ledgerZstd: true, fd, start, end, output, control, data, deadline },
   });
   try {
+    if (Atomics.wait(control, 2, 0, remaining(deadline) ?? 10000) === 'timed-out') {
+      worker.terminate();
+      remaining(deadline);
+      throw new Error('zstd worker startup timed out');
+    }
     for (;;) {
       Atomics.wait(control, 0, 0, remaining(deadline));
       remaining(deadline);
@@ -450,7 +462,7 @@ function checkManifest(path, m) {
   return { ordinal, inherited };
 }
 
-function capture(path, { pure = false, adopt = false } = {}) {
+function capture(path, { pure = false, adopt = false, legacy, hotFile = path } = {}) {
   const fds = new Map();
   function open(file) {
     if (!fds.has(file)) {
@@ -462,10 +474,10 @@ function capture(path, { pure = false, adopt = false } = {}) {
   }
   function close() { for (const fd of fds.values()) closeSync(fd); fds.clear(); }
   try {
-    assert(!existsSync(journalPath(path)), 'prepared journal, retry');
-    const fd = open(path);
+    assert(legacy || !existsSync(journalPath(path)), 'prepared journal, retry');
+    const fd = open(hotFile);
     const adopted = existsSync(manifestPath(path));
-    const manifest = loadManifest(path, fd, pure);
+    const manifest = legacy ?? loadManifest(path, fd, pure);
     const state = checkManifest(path, manifest);
     const { dev, ino, size } = fstatSync(fd);
     assert(dev === manifest.hot.dev && ino === manifest.hot.ino && size >= manifest.hot.bytes, 'hot generation or prefix hash mismatch');
@@ -614,6 +626,7 @@ function runWriter(path, kind, files) {
       closeSync(fd); fd = undefined;
       const temp = path + '.tmp';
       opened(raw, input => compress(input, temp, 0, fstatSync(input).size));
+      verifyFrame(temp, hashFile(raw));
       unlinkSync(raw);
       const ref = { path, sha256: hashFile(temp) };
       files.push(ref);
@@ -708,21 +721,42 @@ function* logicalEntries(snap) {
   } finally { hot.return(); }
 }
 
+function sealGrowth(snap, options) {
+  const { path, manifest: m, hot } = snap;
+  if (hot.size === m.hot.bytes) return;
+  upgrade(snap);
+  let count = 0;
+  const hash = createHash('sha256');
+  const mapping = m.v === 1 ? [] : null;
+  for (const line of hotRows(snap)) {
+    hash.update(line.raw);
+    count++;
+    if (mapping) mapping.push({ ...line.item, sha256: digest(line.raw) });
+  }
+  const sha256 = hash.digest('hex');
+  locked(path, options, () => {
+    const current = readMetadata(manifestPath(path));
+    assert(!existsSync(journalPath(path)) && current.generation_id === m.generation_id &&
+      current.ledger_uuid === m.ledger_uuid && current.v === m.v, 'manifest changed, retry');
+    if (current.hot.bytes >= hot.size) {
+      assert(current.hot.bytes > hot.size || current.hot.sha256 === sha256, 'hot generation or prefix hash mismatch');
+      return;
+    }
+    assert(equal(current, m), 'manifest changed, retry');
+    const observed = { ...m.hot, bytes: hot.size, sha256 };
+    const next = mapping ? { ...m, hot: { ...observed, mapping } } :
+      { ...m, next_ordinal: snap.ordinal + count - snap.inherited, hot: { ...observed, count } };
+    writeMetadata(manifestPath(path), next);
+  });
+}
+
 export function* readLogicalLedger(options, { pure = options.pure ?? false } = {}) {
   const { path } = registeredLedger(options);
   if (!pure && existsSync(journalPath(path))) recoverLedger(options);
   const snap = snapshotLedger(options, { pure });
-  const m = snap.manifest;
   try {
+    if (!pure) sealGrowth(snap, options);
     yield* snap.entries();
-    if (!pure && m.v === 2 && snap.hot.size > m.hot.bytes) {
-      const sha256 = hashFd(snap.hot.fd, snap.hot.size);
-      locked(path, options, () => {
-        assert(!existsSync(journalPath(path)) && equal(readMetadata(manifestPath(path)), m), 'manifest changed, retry');
-        writeMetadata(manifestPath(path), { ...m, next_ordinal: snap.ordinal + snap.count - snap.inherited,
-          hot: { ...m.hot, count: snap.count, bytes: snap.hot.size, sha256 } });
-      });
-    }
   } finally { snap.close(); }
 }
 
@@ -780,9 +814,33 @@ function install(path, j, phase, moveHot, moveManifest) {
   syncDir(path, phase, 'removed');
 }
 
+function recoverLegacy(path, { old, next, preimage }, phase) {
+  const current = readMetadata(manifestPath(path));
+  const pending = !equal(current, next);
+  assert((!pending || equal(current, old)) && next.ledger_uuid === old.ledger_uuid &&
+    next.generation === old.generation + 1 && equal(next.archives.slice(0, -1), old.archives) &&
+    next.archives.at(-1).origin_generation === old.generation_id &&
+    next.archives.at(-1).raw_sha256 === preimage.sha256, 'legacy journal generation mismatch');
+  checkManifest(path, next);
+  const moveHot = !opened(path, fd => same(fd, next.hot));
+  const stage = stagedHot(path, next.generation_id);
+  if (moveHot) assert(pending && opened(path, fd => same(fd, preimage)) &&
+    opened(stage, fd => same(fd, next.hot)), 'legacy staged hot mismatch');
+  const snap = capture(path, { legacy: next, hotFile: moveHot ? stage : path });
+  try { for (const _ of snap.entries()) { } } finally { snap.close(); }
+  if (moveHot) {
+    step(phase, 'rename-hot', () => renameSync(stage, path));
+    syncDir(path, phase, 'hot');
+  }
+  if (pending) writeMetadata(manifestPath(path), next, phase, 'manifest');
+  unlinkSync(journalPath(path));
+  syncDir(path, phase, 'removed');
+}
+
 function recover(path, phase = noop) {
   if (!existsSync(journalPath(path))) return;
   const j = readMetadata(journalPath(path));
+  if (j.old?.v === 1 && j.next?.v === 1) return recoverLegacy(path, j, phase);
   const installed = hashFile(manifestPath(path));
   const pending = installed !== j.next_sha256;
   assert(!pending || installed === j.old_sha256, 'journal does not match installed manifest');
@@ -894,15 +952,11 @@ function spillLegacy(m, path, base, sidecars) {
       try { for (const run of list) writeFileSync(fd, json(run) + '\n'); }
       finally { closeSync(fd); }
       const ref = { path: target };
-      if (existsSync(target)) {
-        verifyFrame(target, hashFile(raw));
-        ref.sha256 = hashFile(target);
-      } else {
-        const temp = base + '.legacy-' + sidecars.length + '.tmp';
-        sidecars.push(ref);
-        opened(raw, input => compress(input, temp, 0, fstatSync(input).size));
-        ref.sha256 = hashFile(temp);
-      }
+      const temp = base + '.legacy-' + sidecars.length + '.tmp';
+      sidecars.push(ref);
+      opened(raw, input => compress(input, temp, 0, fstatSync(input).size));
+      verifyFrame(temp, hashFile(raw));
+      ref.sha256 = hashFile(temp);
       unlinkSync(raw);
       a[field] = ref;
     }
@@ -918,8 +972,11 @@ function appendRun(list, run, path, sidecars, deadline, phase) {
   if (Array.isArray(list)) sidecars.push(ref);
   const fd = openSync(path + '.tmp', Array.isArray(list) ? 'wx' : 'a', 0o600);
   try {
-    execFileSync('zstd', ['-c'], { input: rows.map(r => json(r) + '\n').join(''), stdio: ['pipe', fd, 'pipe'],
-      timeout: remaining(deadline), killSignal: 'SIGKILL' });
+    const input = Buffer.from(rows.map(r => json(r) + '\n').join(''));
+    const frame = execFileSync('zstd', ['-c'], { input, timeout: remaining(deadline), killSignal: 'SIGKILL' });
+    const check = execFileSync('zstd', ['-dc'], { input: frame, timeout: remaining(deadline), killSignal: 'SIGKILL' });
+    assert(input.equals(check), 'zstd sidecar hash mismatch');
+    writeFileSync(fd, frame);
     step(phase, 'fsync-sidecar', () => fsyncSync(fd), deadline);
   } finally { closeSync(fd); }
   ref.sha256 = hashFile(path + '.tmp', deadline);
@@ -1028,11 +1085,15 @@ function publish(options, path, row) {
       if (!existsSync(file)) writeMetadata(file, old, phase, 'adopt', deadline);
       for (const target of [ref, ...sidecars]) {
         remaining(deadline);
-        const temp = target.path.startsWith(base + '.') ? target.path + '.tmp' :
-          base + '.legacy-' + sidecars.indexOf(target) + '.tmp';
-        linkSync(temp, target.path);
-        linked.push(target.path);
-        unlinkSync(temp);
+        if (target.path.startsWith(base + '.')) {
+          linkSync(target.path + '.tmp', target.path);
+          linked.push(target.path);
+          unlinkSync(target.path + '.tmp');
+        } else {
+          const index = sidecars.indexOf(target);
+          step(phase, 'rename-legacy-' + index,
+            () => renameSync(base + '.legacy-' + index + '.tmp', target.path), deadline);
+        }
       }
       syncDir(path, phase, 'archive', deadline);
       phase('after-archive');
@@ -1040,8 +1101,7 @@ function publish(options, path, row) {
         preimage, stage, hot: newHot, archive: ref, sidecars };
       checkCommit(path, row.id);
       assert(statSync(path).size === current.size, 'ledger changed under writer fence');
-      writeMetadata(journalPath(path), j, phase, 'journal', deadline);
-      installed = true;
+      writeMetadata(journalPath(path), j, phase, 'journal', deadline, () => { installed = true; });
       phase('after-journal');
       install(path, j, phase, true, true);
       return body;

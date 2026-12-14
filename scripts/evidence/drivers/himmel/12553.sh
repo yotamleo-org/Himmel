@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: shared-log T3 ingest and downgrade preserve facts, archived ledger readers preserve output, and UI store reads survive source-ledger deletion.
+# evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion.
 # not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, and running the legacy T3 ingester against a shared-only source.
 # not-shown: for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
 set -uo pipefail
@@ -111,11 +111,24 @@ mv "$w/dated" "$w/eval-runs.jsonl" || fail "eval rows not dated"
 cat > "$w/archive.mjs" <<'JS'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-const { compactLedger } = await import(pathToFileURL(process.cwd() + '/scripts/observability/ledger-archive.mjs'));
+const { compactLedger, snapshotLedger } = await import(pathToFileURL(process.cwd() + '/scripts/observability/ledger-archive.mjs'));
 const [file] = process.argv.slice(2);
 const registry = JSON.parse(readFileSync(file, 'utf8'));
 for (const { id, writer } of registry.ledgers) {
-  compactLedger({ registry, id, writer, policyOverride: r => (r.day ?? r.ts) >= '2026' });
+  const options = { registry, id, writer };
+  try {
+    compactLedger({ ...options, policyOverride: r => (r.day ?? r.ts) >= '2026' });
+  } catch (error) {
+    if (error.message !== 'domain retention policy required') throw error;
+    console.error('This engine requires a legacy keeper and cannot publish a v2 snapshot.');
+    process.exit(1);
+  }
+  const snap = snapshotLedger(options);
+  try {
+    const rows = [...snap.entries()];
+    if (snap.manifest.v !== 2 || rows.length !== (id === 'usage-records' ? 3 : 2)) process.exitCode = 1;
+    console.log(id, 'snapshot version', snap.manifest.v, 'logical rows', rows.length);
+  } finally { snap.close(); }
 }
 JS
 

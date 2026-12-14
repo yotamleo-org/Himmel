@@ -1320,7 +1320,7 @@ check "store read: a records.jsonl that cannot be read stops the run (non-zero),
 check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
 
 CLI="$HERE/../observability/compact-ledgers.mjs"
-ROOT="$(cd "$ROOT" && pwd -P)"
+ROOT="$(cd "$ROOT" && pwd -P)" || exit 1
 AR="$ROOT/archive"; mkdir -p "$AR/home"
 ARREG="$AR/registry.json"
 jq '{ledgers: [.ledgers[] | select(.id == "usage-records") | .rotation_active = true | .rotation = "key-latest-plus-window-zst"]}' "$HERE/../observability/ledgers.json" > "$ARREG"

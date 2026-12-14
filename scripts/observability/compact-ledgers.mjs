@@ -2,7 +2,7 @@
 /*
 # standalone-cli: chief — crash-safe JSONL ledger archive and compaction runner
 */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,8 @@ try {
   const registry = JSON.parse(readFileSync(values.registry, 'utf8'));
   const row = registry.ledgers?.find(r => r.id === values.id);
   const options = { registry, id: values.id, writer: row?.writer, maintenance: values.maintenance,
-    alternateRegistry: values.registry !== defaultFile };
+    alternateRegistry: realpathSync(values.registry) !== realpathSync(defaultFile),
+    maintenanceWrite: !!(values.adopt || values.recover || values.maintenance) };
   const { path } = registeredLedger(options);
   if (values['dry-run']) {
     console.log(JSON.stringify({ id: row.id, path, rotation: row.rotation, activated: false }));

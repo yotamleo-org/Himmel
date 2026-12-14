@@ -578,12 +578,69 @@ test('manifest downgrade reads through the original engine, then upgrades on pub
 
 test('fragmented downgrade and re-upgrade keep origin offsets through sidecars', t => {
   const f = fixture(t);
-  seed(f.path, 1100, n => ({ n }));
+  seed(f.path, 1101, n => ({ n }));
+  compactLedger({ ...f, policyOverride: r => r.n % 2 === 0,
+    onPhase(at) { if (at === 'before-archive') appendFileSync(f.path, jsonl([{ n: 1101 }])); } });
   const expected = ids(records(f));
-  compactLedger({ ...f, policyOverride: r => r.n % 2 === 0 });
   assert.equal(command(f, '--downgrade-manifest', '--maintenance').status, 0);
   const next = compactLedger({ ...f, policyOverride: keep });
   assert.ok(next.archives[0].kept.path);
   assert.ok(next.archives[1].map.path);
   assert.deepEqual(ids(records(f)), expected);
+});
+
+test('a stopped reader seals its observed suffix and overlapping readers accept the same snapshot', t => {
+  const f = fixture(t);
+  records(f);
+  appendFileSync(f.path, jsonl(rows));
+  const a = readLogicalLedger(f), b = readLogicalLedger(f);
+  a.next(); b.next();
+  assert.equal([...a].length, 7);
+  assert.equal([...b].length, 7);
+  appendFileSync(f.path, jsonl(rows));
+  const partial = readLogicalLedger(f);
+  for (let i = 0; i < 9; i++) partial.next();
+  partial.return();
+  truncateSync(f.path, jsonl(rows).length * 2);
+  assert.throws(() => records(f), /prefix|generation/);
+});
+
+test('a corrupt sidecar compressor cannot publish even when it exits zero', t => {
+  const f = fixture(t);
+  const old = process.env.PATH;
+  const zstd = spawnSync('sh', ['-c', 'command -v zstd'], { encoding: 'utf8' }).stdout.trim();
+  seed(f.path, 1200, n => ({ n }));
+  writeFileSync(join(f.dir, 'zstd'), `#!/bin/sh
+if [ "$1" = -c ] && [ ! -e "${f.dir}/called" ]; then
+  touch "${f.dir}/called"
+  cat >/dev/null
+  printf wrong | "${zstd}" -c
+else exec "${zstd}" "$@"; fi
+`, { mode: 0o700 });
+  process.env.PATH = f.dir + ':' + old;
+  try { assert.throws(() => compactLedger({ ...f, policyOverride: r => r.n % 2 === 0 }), /zstd/); }
+  finally { process.env.PATH = old; }
+  assert.deepEqual(archives(f), []);
+});
+
+test('v1 journals recover before and after the legacy hot rename', t => {
+  for (const phase of ['after-journal', 'after-hot', 'after-manifest']) {
+    const f = fixture(t);
+    const base = join(f.dir, 'scripts/observability/ledger-archive.mjs');
+    for (const file of ['scripts/observability/ledger-archive.mjs', 'scripts/where-are-we/lib/runtime.mjs', f.writer]) {
+      const dest = join(f.dir, file);
+      mkdirSync(join(dest, '..'), { recursive: true });
+      const blob = spawnSync('git', ['show', '0757fa00af:' + file]);
+      assert.equal(blob.status, 0);
+      writeFileSync(dest, blob.stdout);
+    }
+    const p = child(`import {compactLedger} from ${JSON.stringify('file://' + base)};
+      compactLedger({...JSON.parse(process.argv[1]), keep:r=>r.n>=2,
+        onPhase(at) { if (at === process.argv[2]) process.kill(process.pid,'SIGKILL'); }});`, JSON.stringify(f), phase);
+    assert.equal(p.signal, 'SIGKILL', p.stderr);
+    f.registry.ledgers[0].rotation_active = false;
+    assert.equal(recoverLedger(f).generation, 1);
+    assert.equal(readFileSync(f.path, 'utf8'), jsonl(rows.slice(2)));
+    assert.deepEqual(records(f).map(r => r.record), rows);
+  }
 });
