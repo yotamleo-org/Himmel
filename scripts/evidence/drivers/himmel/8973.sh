@@ -29,8 +29,8 @@ marker=.git/cr-pending/feat/x
 echo "== probes for files that may be absent"
 call "ls $marker" "Exit code 2
 ls: cannot access '$marker': No such file or directory"
-call "stat /data/himmel_tmp/DEMO-1/out.log" "Exit code 1
-stat: cannot statx '/data/himmel_tmp/DEMO-1/out.log': No such file or directory"
+call "stat /x/himmel_tmp/log" "Exit code 1
+stat: cannot statx '/x/himmel_tmp/log': No such file or directory"
 echo "== real missing paths"
 call "bash scripts/lanes/nope.sh" "Exit code 127
 bash: scripts/lanes/nope.sh: No such file or directory"
