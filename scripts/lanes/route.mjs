@@ -1235,7 +1235,9 @@ function settle(path, snapshot, ask, who, evaluate, rowsOf) {
     const answer = evaluate(snap);
     const route = answer.route === undefined ? answer : answer.route;
     if (route === null) return answer;
-    if (writeLedger(path, rowsOf(answer)) || !route.spare) return answer;
+    if (writeLedger(path, rowsOf(answer))) return answer;
+    if (answer.deviation) throw new Error('cannot record deviation in route ledger');
+    if (!route.spare) return answer;
     return evaluate({ ...snap, spare: undefined });
   });
 }
@@ -1270,15 +1272,23 @@ function checkGiven(table, flags, deps, model) {
   const instance = flags.instance;
   const inherit = !flags.model && !instance && (!flags['keep-line'] || flags['inherit-claude']);
   const familyLane = { claude: 'native', gpt: 'codex-t3', gemini: 'antigravity-t3', grok: 'grok-t3' };
-  const id = instance ? laneOfInstance(instance) : inherit || model.family === 'claude' ? 'native'
+  const fromModel = inherit || model.family === 'claude' ? 'native'
     : findModelLaneId(deps.registry, model.id) ?? own(familyLane, model.family);
-  const laneId = id === 'native' ? aliasOfModel(table, flags.model) ?? 'sonnet' : id;
+  const id = instance ? laneOfInstance(instance) : fromModel;
+  if (flags.lane && !NATIVE_ENTRIES.includes(flags.lane) && flags.lane !== id) {
+    const named = checkGivenLane(table, flags, deps, model, flags.lane);
+    if (named) return named;
+  }
+  return checkGivenLane(table, flags, deps, model, id === 'native' ? aliasOfModel(table, flags.model) ?? 'sonnet' : id);
+}
+
+function checkGivenLane(table, flags, deps, model, laneId) {
   const lane = effectiveLane(deps.registry, deps.registry.lanes.find((l) => l.id === laneId));
-  const native = id === 'native' || lane?.class === 'claude-tier';
+  const native = lane?.class === 'claude-tier';
   const provider = native ? 'anthropic' : lane?.provider ?? 'unknown';
   if (!native) {
     const explicit = flags.class !== undefined;
-    if (!explicit && flags.cwd) flags.class = walkupClass(flags.cwd);
+    if (!explicit && flags.cwd) flags.class = walkupClass(flags.cwd) || undefined;
     if ((explicit || flags.class || flags['keep-line']) && egressOf({ provider }, flags.class ?? '', loadMatrix()) !== 'allow') {
       return refused(table, 'egress', `the ${provider} lane may not see this content`);
     }
@@ -1291,9 +1301,10 @@ function checkGiven(table, flags, deps, model) {
 function* outsideFences(text) {
   let fence;
   for (const line of text.split(/\r?\n/)) {
-    const mark = line.match(/^\s*(`{3,}|~{3,})/);
+    const content = line.replace(/^\s*(?:>\s*)+/, '');
+    const mark = content.match(/^\s*(`{3,}|~{3,})/);
     if (fence) {
-      if (mark && mark[1].startsWith(fence) && line.trim() === mark[1]) fence = null;
+      if (mark && mark[1].startsWith(fence) && content.trim() === mark[1]) fence = null;
       continue;
     }
     if (mark) { fence = mark[1]; continue; }
@@ -1409,7 +1420,7 @@ function verifyBrief(table, flags, deps) {
   if (selfDeclared) ask.kind = brief.kind;
   const given = { model: flags.model, effort: flags.effort, lane: flags.lane, instance: flags.instance };
   const evaluate = (snapshot) => {
-    if (selfDeclared && computed.kind === 'build' && computed.estimate) {
+    if (selfDeclared && computed.kind === 'build' && computed.estimate !== undefined) {
       const plan = decide(table, snapshot, computed, deps.registry);
       if (plan.refusal === 'plan-first') return refused(table, plan.refusal, plan.next, plan.rule);
     }

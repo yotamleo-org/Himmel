@@ -5188,16 +5188,28 @@ dev_ledger="${HIMMEL_ROUTE_LEDGER:-${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usa
 dev_state="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-deviations${console_doc:+-$(basename "$console_doc" .md)}"
 if [ -s "$dev_ledger" ]; then
     # swallow-ok: a missing local ledger or a failed read omits both optional fields
-    if dev_out="$(timeout -k 1 3 python3 - "$dev_ledger" "$dev_state" 2>/dev/null <<'PYDEV'
-import collections, datetime, json, os, re, sys, time
+    if dev_out="$(timeout -k 1 3 python3 - "$dev_ledger" "$dev_state" 2>/dev/null <<'PYDEV'  # gnu-ok: the chief kit runs only on Linux
+import collections, datetime, json, os, re, sys, tempfile, time
 path, state = sys.argv[1:]
 now = time.time()
-since = os.path.getmtime(state) if os.path.isfile(state) else now - 86400
 pairs = collections.Counter()
 n = up = unreg = 0
-with open(path, encoding="utf-8") as ledger:
+with open(path, "rb") as ledger:
+    stat = os.fstat(ledger.fileno())
+    cursor = None
+    try:
+        with open(state) as saved:
+            device, inode, offset = map(int, saved.read().split())
+        if (device, inode) == (stat.st_dev, stat.st_ino) and 0 <= offset <= stat.st_size:
+            cursor = offset
+    except (ValueError, OSError):
+        pass
+    end = 0
     for line in ledger:
-        if '"deviation"' not in line:
+        if not line.endswith(b"\n"):
+            break
+        end += len(line)
+        if b'"deviation"' not in line:
             continue
         try:
             row = json.loads(line)
@@ -5212,18 +5224,20 @@ with open(path, encoding="utf-8") as ledger:
             continue
         if now - 604800 <= at <= now:
             pairs[pair] += 1
-        if since < at <= now:
+        if (end > cursor if cursor is not None else now - 86400 < at <= now):
             n += 1
             up += row.get("direction") == "up"
             unreg += given.get("registered") is False
+with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(state), delete=False) as out:
+    print(stat.st_dev, stat.st_ino, end, file=out)
+try:
+    os.replace(out.name, state)
+finally:
+    if os.path.exists(out.name):
+        os.unlink(out.name)
 counts = (str(n) + (",up=%d" % up if up else "") + (",unreg=%d" % unreg if unreg else "")) if n else ""
 hot = ",".join("%s:%s" % pair for pair, count in pairs.most_common() if count >= 5)
 print(counts + "|" + hot)
-try:
-    with open(state, "a"):
-        os.utime(state, (now, now))
-except OSError:
-    pass
 PYDEV
     )"; then
         dev_summary="${dev_out%%|*}"

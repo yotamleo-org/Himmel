@@ -10,6 +10,11 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { collect, decide, lintFrontier, loadTable, paretoFront, recommend, scorePairs } from '../route.mjs';
 import { loadFrontier } from '../../models/model-data.mjs';
 
+const bankHome = makeTmpDir('verify-banks-');
+process.env.CLAUDE_USAGE_CACHE = join(bankHome, 'claude');
+process.env.CODEX_USAGE_CACHE = join(bankHome, 'codex');
+process.env.HIMMEL_PROVIDER_HEALTH = join(bankHome, 'health');
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const ROUTE = join(HERE, '..', 'route.mjs');

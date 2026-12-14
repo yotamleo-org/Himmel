@@ -112,6 +112,7 @@ test('a reason lifts converted labels, with the old label preserved in the deny 
 test('8 and 10b KEEP wins before reading a reason, with and without a keep line', () => {
   for (const flags of [[], ['--keep-line']]) {
     verify([...cross, ...flags, '--class', 'adopter-repo', reason], 'egress');
+    verify([...up, ...flags, '--lane', 'codex-t3', '--class', 'adopter-repo', reason], 'egress');
     verify([...cross, ...flags, '--class', 'salus', reason], 'deviation');
     verify([...up, ...flags], 'no-reason');
     writeFileSync(env.CODEX_USAGE_CACHE, JSON.stringify({ capturedAt: new Date().toISOString(),
@@ -177,10 +178,23 @@ test('12 brief flags, quoted reasons and legacy spellings', () => {
   const args = ['--brief', brief, '--kind', 'research', '--model', 'fable', '--effort', 'high'];
   writeFileSync(brief, '~~~\n> **Reason:** ignored fenced example\n> **Route-step:** +1 evidence: ignored fenced example\n~~~\n');
   verify(args, 'no-reason');
+  writeFileSync(brief, '> ~~~md\n> **Reason:** ignored quoted example\n> ~~~\n');
+  verify(args, 'no-reason');
   assert.equal(verify([...args, reason], 'deviation').row.reason_source, 'REASON');
   for (const [line, text] of [['> **Reason:** ', why], ['> **Tier:** top — design: ', 'design: ' + why],
     ['> **Effort exception:** high — ', 'effort high: ' + why]]) {
     writeFileSync(brief, line + why);
     assert.equal(verify(args, 'deviation').row.reason, text);
+  }
+});
+
+test('stating another kind does not lift plan-first for a rejected build estimate', () => {
+  const brief = join(root, 'build.md'), record = join(root, 'estimate.json');
+  writeFileSync(brief, '> **Route:** v1 research standard medium native sonnet\n> **Effort-record:** ' + record);
+  for (const invalid of [false, 0, '']) {
+    writeFileSync(record, JSON.stringify(invalid));
+    const r = run(['verify', '--brief', brief, '--kind', 'build', '--model', 'sonnet', '--effort', 'medium', reason]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(JSON.parse(r.stdout).route.refusal, 'plan-first');
   }
 });

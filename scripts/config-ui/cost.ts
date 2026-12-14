@@ -290,11 +290,11 @@ function deviationSummary(rows: LedgerRow[]) {
     if (row.direction === "down") down++;
     if (typeof row.cost_delta === "number" && Number.isFinite(row.cost_delta)) { delta += row.cost_delta; priced++; }
     if (typeof row.reason === "string") {
-      const reason = row.reason.slice(0, 60);
+      const reason = row.reason;
       reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     }
   }
-  const topReasons = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count }));
+  const topReasons = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason: reason.slice(0, 60), count }));
   return { count: rows.length, up, down, topReasons, costDelta: priced && priced === rows.length ? delta / priced : "unpriced" };
 }
 

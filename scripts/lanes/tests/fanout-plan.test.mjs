@@ -64,11 +64,14 @@ test('judgement recommends H9 without authority and an off-route launch needs a 
     assert.deepEqual(errors, []);
     assert.equal(plan[0].rule, 'H9');
   }
-  const ledger = join(makeTmpDir('fanout-reason-'), 'ledger');
+  const home = makeTmpDir('fanout-reason-');
+  const ledger = join(home, 'ledger');
+  const env = { ...process.env, HOME: home, HIMMEL_ROUTE_LEDGER: ledger, HIMMEL_PROVIDER_HEALTH: join(home, 'health'),
+    CLAUDE_USAGE_CACHE: join(home, 'claude'), CODEX_USAGE_CACHE: join(home, 'codex') };
   writeFileSync(ledger, '{"event":"refusal","refusal":"mismatch"}\n');
   const route = fileURLToPath(new URL('../route.mjs', import.meta.url));
   const launch = (...extra) => spawnSync(process.execPath, [route, 'verify', '--helper', '--route-line', 'ROUTE: hard-call',
-    '--model', 'opus', '--effort', 'high', ...extra], { encoding: 'utf8', env: { ...process.env, HIMMEL_ROUTE_LEDGER: ledger } });
+    '--model', 'opus', '--effort', 'high', ...extra], { encoding: 'utf8', env });
   assert.equal(JSON.parse(launch().stdout).no_reason, true);
   assert.equal(JSON.parse(launch('--reason=' + WHY).stdout).deviation.reason, WHY);
   assert.deepEqual(readFileSync(ledger, 'utf8').trim().split('\n').map((s) => JSON.parse(s)).map((r) => r.refusal ?? r.event),

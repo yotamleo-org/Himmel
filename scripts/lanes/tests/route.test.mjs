@@ -12,6 +12,11 @@ import { BASH_BIN } from './lib/resolve-bash.mjs';
 import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
+const bankHome = makeTmpDir('verify-banks-');
+process.env.CLAUDE_USAGE_CACHE = join(bankHome, 'claude');
+process.env.CODEX_USAGE_CACHE = join(bankHome, 'codex');
+process.env.HIMMEL_PROVIDER_HEALTH = join(bankHome, 'health');
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const FIXTURE = JSON.parse(readFileSync(join(HERE, 'fixtures/route/table.json'), 'utf8'));

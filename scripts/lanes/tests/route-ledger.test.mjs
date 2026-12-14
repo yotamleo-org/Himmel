@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
 
+const bankHome = makeTmpDir('verify-banks-');
+process.env.CLAUDE_USAGE_CACHE = join(bankHome, 'claude');
+process.env.CODEX_USAGE_CACHE = join(bankHome, 'codex');
+process.env.HIMMEL_PROVIDER_HEALTH = join(bankHome, 'health');
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const ROUTE = join(HERE, '..', 'route.mjs');
@@ -187,25 +192,25 @@ test('two evidence paths that share their first 200 characters are two ledger id
   assert.equal(new Set(asks.map((r) => r.key_digest)).size, 2);
 });
 
-test('a ledger that exists but cannot be read does not prevent a deviation, and an ask with no pointer still answers', () => {
+test('an unreadable ledger stops a deviation with an I/O error, while a plain ask still answers', () => {
   const unreadable = join(dir, 'ledger-is-a-folder.jsonl');
   mkdirSync(unreadable, { recursive: true });
   const prev = legDoc('PROJ-77-N1-unreadable-2026-11-28.md');
   const step = helper(unreadable, stepLine(prev), ['--tool-use-id', 'toolu_a', '--session', 's1']);
-  assert.equal(step.status, 0, step.stdout + step.stderr);
-  assert.equal(JSON.parse(step.stdout).deviation.reason_source, 'evidence');
+  assert.equal(step.status, 2, step.stdout + step.stderr);
+  assert.equal(step.stdout, '');
   assert.match(step.stderr, /ledger/);
   const plain = run(unreadable, ['ask', '--no-lanes', '--kind', 'research']);
   assert.equal(plain.status, 0, plain.stdout + plain.stderr);
 });
 
-test('a ledger path under a regular file does not prevent a deviation either', () => {
+test('an unwritable ledger stops a deviation with an I/O error', () => {
   const blocker = join(dir, 'ledger-parent-is-a-file');
   writeFileSync(blocker, 'x');
   const prev = legDoc('PROJ-77-N1-parent-file-2026-11-28.md');
   const step = helper(join(blocker, 'ledger.jsonl'), stepLine(prev), ['--tool-use-id', 'toolu_a', '--session', 's1']);
-  assert.equal(step.status, 0, step.stdout + step.stderr);
-  assert.equal(JSON.parse(step.stdout).deviation.reason_source, 'evidence');
+  assert.equal(step.status, 2, step.stdout + step.stderr);
+  assert.equal(step.stdout, '');
 });
 
 test('a forged row opens nothing', () => {
