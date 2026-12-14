@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: T3 instances get a disk TMPDIR, and tmp-reap removes unused /tmp scratch files and empty session dirs while keeping held ones and session.t3-*.
 # not-shown: a live T3 server reading these settings, the real T3 settings file, the real /tmp, the cron install, and macOS.
-# mutate: scripts/t3/provider-instances.sh:392
+# mutate: scripts/t3/provider-instances.sh:393
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

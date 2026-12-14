@@ -179,7 +179,15 @@ expect_eq "a moved temp root applies" "$rc1|$rc2" "0|0"
 for id in antigravity_design mine; do
     expect_eq "a moved temp root carries the $id TMPDIR along" "$(env_of "$MV" "$id" TMPDIR)" "$T/root-b/session.t3-$id"
 done
+cp "$MV" "$T/moved.b"
+move_run "$T/root-a"; printf '%s' "$(cat "$T/moved.b")" > "$MV"; move_run "$T/root-c"; rc=$?
+expect_eq "a restored older file still follows a later move" "$rc|$(env_of "$MV" antigravity_design TMPDIR)" "0|$T/root-c/session.t3-antigravity_design"
+printf '{"providerInstances":{"mine":{"driver":"codex","environment":[{"name":"TMPDIR","value":"%s/session.t3-shared cache"}]}}}' "$T/root-c" > "$MV"
+move_run "$T/root-c"
+expect_eq "a path that is no instance id stays the operator's" "$(env_of "$MV" mine TMPDIR)" "$T/root-c/session.t3-shared cache"
+cp "$T/moved.b" "$MV"; rm -rf "$T/root-b"
 move_run /dev/shm/t3pi; rc=$?
+expect_eq "an unusable root leaves the entries as they were" "$(env_of "$MV" mine TMPDIR)" "$T/root-b/session.t3-mine"
 expect_eq "a temp root that became unusable does not block the apply" "$rc" 0
 printf '{"providerInstances":{}}' > "$T/ramroot.json"
 ram_out="$(env HIMMEL_TMP_ROOT=/dev/shm/t3pi T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$T/ramroot.json" 2>&1)"; rc=$?
