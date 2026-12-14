@@ -128,7 +128,7 @@ reuse() {
     awk '{last[$2]=$0} END {for (s in last) print last[s]}' "$log" > "$tmp/latest" || return 1
     while read -r old suite rc; do
         [[ "$rc" = 0 && "$old" =~ ^[0-9a-f]{40}$ ]] || continue
-        grep -Fxq -- "$suite" "$tmp/all" || continue
+        grep -Fxq -- "$suite" "$tmp/impacted" || continue
         if [ "$old" != "$tip" ]; then
             git merge-base --is-ancestor "$old" "$tip" || continue
             if [ ! -f "$tmp/$old" ]; then
@@ -195,21 +195,13 @@ local_suite() (
 )
 
 suites() {
-    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv dir suite rc bad=0
+    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0
     [ ! -L "$log" ] || return 1
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
-    sed -n 's|/[^/]*$||p' "$tmp/changed" | awk '$0!="scripts"' | sort -u > "$tmp/dirs" || return 1
-    git ls-files | awk '/(^|\/)test-[^\/]*\.sh$|\.test\.(mjs|cjs|js|ts)$/' > "$tmp/tracked" || return 1
-    : > "$tmp/touched" || return 1
-    while IFS= read -r dir; do
-        awk -v d="$dir/" 'index($0,d)==1' "$tmp/tracked" >> "$tmp/touched" || return 1
-    done < "$tmp/dirs"
-    sort -u "$tmp/impacted" "$tmp/touched" > "$tmp/all" || return 1
-    sort -u "$tmp/local" "$tmp/touched" > "$tmp/here" || return 1
-    suite_count=$(awk 'END {print NR}' "$tmp/all") || return 1
+    suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" || return 1
     reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then
@@ -220,10 +212,6 @@ suites() {
         fi
     fi
     shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
-    while IFS= read -r dir; do
-        awk -v d="$dir/" 'index($0,d)==1' "$tmp/here" > "$tmp/group" || return 1
-        shell_batch "$tmp/group" "$dir" || bad=1
-    done < "$tmp/dirs"
     while IFS= read -r suite; do
         case "$suite" in *.sh) continue ;; esac
         grep -Fxq -- "$suite" "$tmp/passed" && continue
@@ -235,7 +223,7 @@ suites() {
         fi
         printf '%s %s %s\n' "$tip" "$suite" "$rc" >> "$log" || return 1
         if [ "$rc" = 0 ]; then echo "$suite" >> "$tmp/passed"; else echo "$suite" >> "$tmp/failed"; bad=1; fi
-    done < "$tmp/here"
+    done < "$tmp/local"
     awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
         FILENAME==ARGV[2] {failed[$0];next}
         FILENAME==ARGV[3] {passed[$0];next}

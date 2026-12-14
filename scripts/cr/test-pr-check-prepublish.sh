@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -114,25 +114,24 @@ for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.
     echo 'echo gate >> "$LOG"; exit "${GATE:-0}"' > "$f"
 done
 mkdir -p scripts/sample
-for suite in extra mapped; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
+for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
 echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
-case "$*" in
-    *--impacted*) names=mapped ;;
-    *) names="extra mapped" ;;
-esac
-for n in $names; do
-    s=scripts/sample/test-$n.sh
+broke=0
+while IFS= read -r s; do
+    n=${s##*/test-}
+    n=${n%.sh}
     case "$*" in *"--skip-extra $s"*) continue ;; esac
     if [ "$n" = mapped ] && [ -n "${SKIPPED:-}" ]; then echo "[SKIP] $s — $SKIPPED"; continue; fi
     echo "ran $s" >> "$LOG"
     if [ "$n" = mapped ] && [ -n "${RED:-}" ]; then echo "[FAIL] $s (rc=1, 1s)"; exit 1; fi
-    if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then exit 1; fi
+    if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then broke=1; continue; fi
     echo "[PASS] $s (1s)"
-done
-case "$*" in *--impacted*) if [ -n "${SKIPPED:-}" ]; then echo 'ERROR: no suites ran under scan root "." (all discovered suites were skipped) — refusing to report green.'; exit 1; fi ;; esac
+done < "${!#}"
+if [ -n "${SKIPPED:-}" ]; then echo 'ERROR: no suites ran under scan root "." (all discovered suites were skipped) — refusing to report green.'; exit 1; fi
+exit "$broke"
 RUN
 cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
@@ -141,6 +140,7 @@ case "$1" in
     --plan)
         if [ -n "${UNIT:-}" ]; then echo 'LOCAL scripts/unit/local.test.mjs (CI has no runner for it)'; fi
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
+        if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-extra.sh (changed)'; fi
         if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
         if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
         echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
@@ -158,6 +158,7 @@ case "$1" in
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
     *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
+        if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-extra.sh; fi
         if [ -n "${REMOTE:-}" ]; then echo scripts/sample/test-remote.sh; fi
         if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi
         if [ -n "${UNIT:-}" ]; then echo scripts/unit/local.test.mjs; fi ;;
@@ -183,6 +184,7 @@ commit fixture
 git push -q origin main
 git checkout -q -B topic
 echo work > scripts/sample/code
+echo 'exit 8' >> scripts/sample/test-extra.sh
 commit work
 BROKEN=1 check 1
 has 'FAIL suites:'
@@ -193,6 +195,7 @@ grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
 grep -q '^wait=1800$' "$LOG" || fail "the runner does not queue for the suite lock"
 grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
+if grep -q '^ran .*test-sibling' "$LOG"; then fail "an unplanned sibling suite ran locally"; fi
 : > "$LOG"
 echo change > unrelated
 commit unrelated
@@ -306,7 +309,7 @@ for change in one multi; do
     done
     [ "$(find "$cert" -prune -perm 0600 -print)" = "$cert" ] || fail permissions
     grep -Fxq "head $tip" "$cert"
-    grep -Fxq 'step suites 0 2' "$cert"
+    grep -Fxq 'step suites 0 1' "$cert"
     verify 0
     REVIEW=14 check 1
     has 'FAIL review:'

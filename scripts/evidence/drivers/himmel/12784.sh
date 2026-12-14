@@ -67,11 +67,11 @@ grep -q "^SUITE $skipped = SKIP ." "$w/check" || fail "the skip has no recorded 
 grep -q 'FAST-LOCAL SELECTION FULL' "$w/check" || fail "the selection was not full"
 grep -q '3 impacted, 0 without a verdict, 1 to CI' "$w/check" || fail "the CI-only suite was not left to CI"
 echo "Skip-listed, CI-only and quick suites certified"
-printf '%s\n' 'exit 1' >> "$remote"
-git commit -qam "fix(setup): [$ticket] break the remote suite"
+printf '%s\n' 'exit 1' >> "$quick"
+git commit -qam "fix(setup): [$ticket] break the quick suite"
 ledger
 if certify; then fail "a failing suite was certified"; fi
-grep -q "no pass for $remote" "$w/check" || fail "the failing suite was not the refusal"
+grep -q "no pass for $quick" "$w/check" || fail "the failing suite was not the refusal"
 [ ! -e "$cert" ] || fail "a failing suite left a certificate"
 echo "Failing suite refused with no certificate"
 echo "EVIDENCE-CLAIM holds"
