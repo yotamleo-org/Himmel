@@ -401,8 +401,7 @@ function commitBatch(tele, source, batch, context, finish) {
       }
     });
   });
-  beforeCommit?.(batch.map(([id]) => id));
-  transaction(source, 'BEGIN', checkContinuity);
+  if (!sameFile(context.opened, sourceStamp(context.path))) throw new Error('T3 source path changed during capture');
   for (const capture of captures) {
     if (capture.error) recordCaptureFailure(tele, capture.id, capture.error, generation, now);
   }
@@ -417,6 +416,8 @@ function commitBatch(tele, source, batch, context, finish) {
           updateVerifiedThread(tele, id, data, now);
         }
         failed = undefined;
+        beforeCommit?.(batch.map(([id]) => id));
+        transaction(source, 'BEGIN', checkContinuity);
         return finish?.();
       });
     } catch (error) {
@@ -506,7 +507,7 @@ export function ingestT3(env = process.env, {
       upsert(tele, 't3_source_state', 'source', state);
       run(tele, "DELETE FROM t3_baseline_work WHERE source='t3'");
     };
-    const context = { generation, now, checkContinuity, beforeCommit };
+    const context = { generation, now, checkContinuity, beforeCommit, opened, path: paths.source };
     const deadline = performance.now() + 120_000;
     const work = [...candidates, ...verification];
     let processed = 0;
