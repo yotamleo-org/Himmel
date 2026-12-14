@@ -71,14 +71,26 @@ cr_fg() {
   return "$r"
 }
 
+cr_ticket() {
+  local key="${JIRA_PROJECT_KEY:-HIMMEL}" name="${HIMMEL_TICKET:-}"
+  if [[ ! "$name" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; then
+    name="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
+    name="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
+    [[ "$name" =~ (^|[/_-])(${key}-[0-9]+)($|[/_-]) ]] || return 0
+    name="${BASH_REMATCH[2]}"
+  fi
+  printf '%s' "$name"
+}
+
 cr_row() {
   local cause="$1" bound="$2" reason="${3:-}" peak="${4:-}" host ts
   command -v jq >/dev/null 2>&1 || return 0
   host="$(hostname 2>/dev/null || echo unknown)"
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local row
-  row="$(jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" \
+  row="$(jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" --arg ticket "$(cr_ticket)" \
     '{v: 1, ts: $ts, host: $host, source: "result", kind: "cgroup-event", unit: $unit, class: "suite", cause: $cause, bound: ($bound == "true")}
+     + (if $ticket != "" then {ticket: $ticket} else {} end)
      + (if $peak != "" then {peak_bytes: ($peak | tonumber)} else {} end)
      + (if $reason != "" then {reason: $reason} else {} end)' 2>/dev/null)" || return 0
   cr_append_event "$row" 2>/dev/null || cr_warn "cgroup-events row not written ($cause)"

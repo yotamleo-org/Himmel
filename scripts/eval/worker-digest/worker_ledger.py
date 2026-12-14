@@ -522,7 +522,7 @@ def cgroup_oom_ms(ticket):
             try:
                 r = json.loads(line)
                 if r["cause"] == "cgroup-oom" and r["ticket"] == ticket:
-                    ts = datetime.strptime(r["ts"], "%Y-%m-%dT%H:%M:%SZ")
+                    ts = datetime.strptime(r["ts"], "%Y-%m-%dT%H:%M:%S.%fZ" if "." in r["ts"] else "%Y-%m-%dT%H:%M:%SZ")
                     times.append(int(ts.replace(tzinfo=timezone.utc).timestamp() * 1000))
             except (ValueError, TypeError, KeyError):
                 continue

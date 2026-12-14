@@ -33,7 +33,7 @@ mk_box() {
   D="$T/$1"
   mkdir -p "$D/bin" "$D/home" "$D/cfg/systemd/user"
   local t p
-  for t in bash jq cat mkdir mktemp mv rm sed grep uname dirname basename head touch chmod flock; do
+  for t in bash jq cat mkdir mktemp mv rm sed grep uname dirname basename head touch chmod flock cp; do
     p="$(command -v "$t" 2>/dev/null)" && [ -n "$p" ] && ln -s "$p" "$D/bin/$t"
   done
   { printf '#!%s\n' "$BASH_ABS"; printf 'D=%q\n' "$D"
@@ -236,6 +236,27 @@ units arm --enforce
 chk scaled "arm --enforce exit" 0 "$RC"
 has scaled "profile override is rendered" "$UD/himmel-batch.slice" "MemoryMax=1677721600"
 EXTRA=()
+
+mk_box onevalues
+jq '.class_values.batch_slice.MemoryMax = 1677721600' "$VALUES" > "$D/values.json"
+EXTRA=(HIMMEL_CGROUP_VALUES="$D/values.json")
+units arm --enforce
+chk onevalues "arm --enforce exit" 0 "$RC"
+has onevalues "arm reads the values file precheck reads" "$UD/himmel-batch.slice" "MemoryMax=1677721600"
+EXTRA=()
+
+for gone in cgroup-sampler.ts cgroup-warden.ts; do
+  mk_box "noscript-$gone"
+  mkdir -p "$D/tree/scripts/station-ops/cgroup" "$D/tree/scripts/lib"
+  cp -R "$HERE/units" "$D/tree/scripts/station-ops/"
+  cp "$UNITS" "$HERE/cgroup-sampler.ts" "$HERE/cgroup-warden.ts" "$D/tree/scripts/station-ops/"
+  cp "$VALUES" "$D/tree/scripts/station-ops/cgroup/"
+  cp "$ROOT/scripts/lib/prim.sh" "$D/tree/scripts/lib/"
+  rm "$D/tree/scripts/station-ops/$gone"
+  env -i HOME="$D/home" XDG_CONFIG_HOME="$D/cfg" PATH="$D/bin" "$BASH_ABS" "$D/tree/scripts/station-ops/cgroup-units.sh" arm > "$D/out" 2>&1
+  chk "noscript-$gone" "arm refuses a unit whose script is missing" 1 "$?"
+  absent "noscript-$gone" "nothing written" "$UD/himmel.slice"
+done
 
 mk_box reloadfail
 units arm

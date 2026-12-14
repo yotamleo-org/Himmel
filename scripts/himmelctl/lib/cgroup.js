@@ -9,9 +9,15 @@ const { spawnSync } = require('child_process');
 const STATION_STAGES = ['1a', '1b', '2', '3'];
 const DEFAULT_VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json');
 const SERVICE_PROPS = ['MainPID', 'NRestarts'];
-const VERBS = ['print', 'capture', 'check', 'gate', 'precheck', 'plan', 'record'];
+const VERBS = ['print', 'capture', 'check', 'gate', 'precheck', 'plan', 'record', 'reset', 'status'];
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
-const GATES = { '1a': '1a', '1a-enforce': '1a' };
+const GATES = { '1a': '1a', '1a-enforce': '1a', '1c': '1b' };
+const WARDEN_UNIT = 'himmel-cgroup-warden.service';
+const WARDEN_PROPS = ['MemoryHigh', 'MemoryMax', 'MemorySwapMax', 'MemoryLow'];
+const WARDEN_FLAG = '"$HOME/.himmel/state/cgroup-warden.observe"';
+const WARDEN_WANTS = `"$HOME/.config/systemd/user/default.target.wants/${WARDEN_UNIT}"`;
+const CLASSES_SHELL = 'sed -n \'s/^ *"\\(t3code[^"]*\\)": "\\([a-z]*\\)",\\{0,1\\}$/Id=\\1\\nWardenClass=\\2\\n/p\' "$HOME/.himmel/state/cgroup-warden/classes.json"';
+const RESET_PROPS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
 const BATCH_PREFIX = 'himmel-batch';
 const OBSERVE_GUARD = 'test -e "$HOME/.himmel/state/cgroup-run.observe"';
 const OFF_FILE = '"$HOME/.himmel/state/cgroup-run.off"';
@@ -23,11 +29,13 @@ const USAGE = `usage: himmelctl cgroup <print|capture|check> --stage <1a|1b|2|3>
   check    --stage <n> --step <OP> [--rollback]
                                        PASS (exit 0) or FAIL <unit> <property> <want> <got> (exit 1);
                                        --rollback compares with the capture taken before the step
-  gate     --stage <1a|1a-enforce>     PASS (exit 0), FAIL <reason> (1) or ABORT <reason> (3) over the sampler history;
+  reset    [--class <name>]            put every unit the warden touched back to its defaults (stop the warden first)
+  status                               the warden's capped workers and protected chiefs; ABORT <reason> (exit 3) with the rollback block
+  gate     --stage <1a|1a-enforce|1c>  PASS (exit 0), FAIL <reason> (1) or ABORT <reason> (3) over the sampler history;
                                        1a-enforce counts a cgroup-oom row as reviewed when it holds "reviewed":"runaway"
   precheck --stage <n> <unit>          refuse (exit 1) when live usage is too close to the limit the stage would set
   harness-only verbs: plan --stage <n> --profile <vm|station> [--uid <n>]; record --stage <n> ...
-  --class <name> is accepted and reserved; --show-from <file> reads systemctl show text from a file`;
+  --show-from <file> reads systemctl show text from a file`;
 
 function stateDir(env) {
   if (env.HIMMEL_CGROUP_STATE_DIR) return env.HIMMEL_CGROUP_STATE_DIR;
@@ -126,11 +134,25 @@ function planStep(step, profile, uid, ctx) {
     forward.push([guard, ...before, ...sets].join(' && '));
     for (const u of units) changes[u] = Object.keys(props[u]);
     rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+  } else if (step.kind === 'warden-enable') {
+    for (const u of units) {
+      props[u] = step.want;
+      changes[u] = Object.keys(step.want);
+    }
+    guard = `test ! -L ${WARDEN_WANTS}`;
+    const station = !ctx.profileFlag;
+    forward.push([guard, ...(station ? [] : [`${unitsSh} arm`]), `test -r ${ctx.root}/scripts/station-ops/cgroup-warden.ts`, 'mkdir -p "$HOME/.himmel/state"', `touch ${WARDEN_FLAG}`, `systemctl --user enable --now ${WARDEN_UNIT}`, `systemctl --user is-active ${WARDEN_UNIT}`, 'sleep 10'].join(' && ')); // t13b-ok: prints the operator's own command; nothing is started here
+    rollback.push(`systemctl --user disable --now ${WARDEN_UNIT}`, `${ctx.himmelctl} cgroup reset`, `rm -f ${WARDEN_FLAG}`, ...(station ? [] : [`${unitsSh} disarm`]));
+  } else if (step.kind === 'warden-enforce') {
+    guard = `test -e ${WARDEN_FLAG}`;
+    const pre = step.gate && !ctx.profileFlag ? [`${ctx.himmelctl} cgroup gate --stage ${step.gate}`] : [];
+    forward.push([guard, ...pre, `rm ${WARDEN_FLAG}`, 'sleep 30'].join(' && '));
+    rollback.push(`touch ${WARDEN_FLAG}`, `systemctl --user stop ${WARDEN_UNIT}`, `${ctx.himmelctl} cgroup reset`, `systemctl --user start ${WARDEN_UNIT}`, 'sleep 30'); // t13b-ok: prints the operator's own command; nothing is started here
   } else if (step.kind === 'arm-enforce') {
     guard = OBSERVE_GUARD;
     const pre = (step.precheck || []).map((u) => `${ctx.valuesEnv}${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
     if (step.gate && !ctx.profileFlag) pre.unshift(`${ctx.himmelctl} cgroup gate --stage ${step.gate}`);
-    forward.push([guard, ...pre, `${unitsSh} arm --enforce`].join(' && '));
+    forward.push([guard, ...pre, `${ctx.profileFlag ? '' : 'CGROUP_UNITS_VALUES= '}${unitsSh} arm --enforce`].join(' && '));
     rollback.push(`${unitsSh} arm`);
     for (const u of units) changes[u] = Object.keys(props[u] || {});
   } else if (step.kind === 'dropin') {
@@ -148,7 +170,9 @@ function planStep(step, profile, uid, ctx) {
   const names = [];
   for (const u of units) for (const k of Object.keys(props[u] || {})) if (!names.includes(k)) names.push(k);
   const hasService = units.some((u) => u.endsWith('.service'));
-  const show = `systemctl ${user ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(hasService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
+  const withService = hasService && step.kind !== 'warden-enable';
+  let show = `systemctl ${user ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(withService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
+  if (step.kind === 'warden-enforce') show = `systemctl --user show '${units.join("' '")}' -p Id${WARDEN_PROPS.map((n) => ` -p ${n}`).join('')}; echo; ${CLASSES_SHELL}`;
   return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', gate: step.gate || null, units, props, changes, guard, forward, rollback, abandon, files, show };
 }
 
@@ -162,7 +186,7 @@ function plan(stage, opts) {
   const uid = o.uid !== undefined && o.uid !== null ? o.uid : profile.uid;
   if (!/^\d+$/.test(String(uid))) throw new Error(`profile ${name} needs --uid`);
   const root = o.root || REPO_ROOT;
-  const needsTree = template.steps.some((s) => Boolean(s.service) || s.kind === 'arm-enforce');
+  const needsTree = template.steps.some((s) => Boolean(s.service) || s.kind === 'arm-enforce' || s.kind.startsWith('warden-'));
   if (needsTree && /[^A-Za-z0-9/._-]/.test(root)) throw new Error(`the checkout path '${root}' cannot go into a command`);
   const station = name === 'station';
   const ctx = {
@@ -185,9 +209,16 @@ function plan(stage, opts) {
     steps,
   };
   const enforce = steps.find((s) => s.kind === 'arm-enforce');
-  if (!station && enforce) {
+  if (station && enforce) {
+    for (const [k, v] of Object.entries(enforce.props['himmel-batch.slice'])) {
+      if (Number(normalize(k, v)) !== values.class_values.batch_slice[k]) {
+        throw new Error(`${enforce.op}: ${k} ${v} of the station profile differs from class_values.batch_slice.${k}, which cgroup-units.sh writes`);
+      }
+    }
+  }
+  if (!station && needsTree) {
     const scaled = JSON.parse(JSON.stringify(values));
-    for (const [k, v] of Object.entries(enforce.props['himmel-batch.slice'])) scaled.class_values.batch_slice[k] = Number(normalize(k, v));
+    for (const [k, v] of Object.entries(enforce ? enforce.props['himmel-batch.slice'] : {})) scaled.class_values.batch_slice[k] = Number(normalize(k, v));
     out.units_values = scaled;
   }
   return out;
@@ -204,7 +235,7 @@ function parseShow(text) {
     if (props.Id !== undefined) {
       const id = props.Id;
       delete props.Id;
-      out[id] = props;
+      out[id] = Object.assign(out[id] || {}, props);
     }
   }
   return out;
@@ -245,25 +276,77 @@ function capturePath(stage, step, env) {
   return path.join(captureDir(env), `stage-${stage}-${step}.json`);
 }
 
+function readClasses(env) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(stateDir(env), 'cgroup-warden', 'classes.json'), 'utf8'));
+  } catch (_) {
+    return {};
+  }
+}
+
+function liveWarden(s, o) {
+  let text;
+  if (o.showFrom) {
+    text = fs.readFileSync(o.showFrom, 'utf8');
+  } else {
+    const r = spawnSync('systemctl', ['--user', 'show', ...s.units, ...['Id', ...WARDEN_PROPS].flatMap((p) => ['-p', p])], { encoding: 'utf8', env: o.env });
+    if (r.error || r.status !== 0) throw new Error(`systemctl show ${s.units.join(' ')} failed: ${r.error ? r.error.message : r.stderr}`);
+    text = [r.stdout, ...Object.entries(readClasses(o.env)).map(([u, c]) => `Id=${u}\nWardenClass=${c}`)].join('\n\n');
+  }
+  return Object.fromEntries(Object.entries(parseShow(text)).filter(([, p]) => p.MemoryHigh !== undefined));
+}
+
+function classified(live) {
+  return Object.fromEntries(Object.entries(live).filter(([, p]) => p.WardenClass === 'worker' || p.WardenClass === 'chief'));
+}
+
+function wardenFails(all, values) {
+  const { worker, chief } = values.class_values;
+  const live = classified(all);
+  if (!Object.keys(live).length) return ['FAIL - - a-classified-scope no classified scope'];
+  const fails = [];
+  for (const [unit, p] of Object.entries(live)) {
+    if (p.WardenClass === 'chief') {
+      const low = Number(p.MemoryLow);
+      if (!(low > 0 && low <= chief.MemoryLow)) fails.push(`FAIL ${unit} MemoryLow 1..${chief.MemoryLow} ${p.MemoryLow}`);
+      continue;
+    }
+    const high = Number(p.MemoryHigh);
+    if (!(high >= worker.MemoryHigh)) fails.push(`FAIL ${unit} MemoryHigh >=${worker.MemoryHigh} ${p.MemoryHigh}`);
+    const max = high + (worker.MemoryMax - worker.MemoryHigh);
+    if (Number(p.MemoryMax) !== max) fails.push(`FAIL ${unit} MemoryMax ${Number.isFinite(max) ? max : worker.MemoryMax} ${p.MemoryMax}`);
+    if (!(Number(p.MemorySwapMax) >= worker.MemorySwapMax)) fails.push(`FAIL ${unit} MemorySwapMax >=${worker.MemorySwapMax} ${p.MemorySwapMax}`);
+  }
+  return fails;
+}
+
+function writeCapture(stage, step, units, env) {
+  const file = capturePath(stage, step, env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ stage, step, captured_at: new Date().toISOString(), units }, null, 2)}\n`);
+  return file;
+}
+
 function capture(stage, step, o) {
   const s = findStep(stage, step, o);
+  if (s.kind === 'warden-enforce') {
+    const live = classified(liveWarden(s, o));
+    return writeCapture(stage, step, Object.fromEntries(Object.entries(live).map(([u, p]) => [u, pick(p, WARDEN_PROPS)])), o.env);
+  }
   const live = liveFor(s, o.showFrom);
   for (const u of s.units) {
     if (!live[u]) throw new Error(`REFUSED: the show output has no block for ${u}`);
   }
   const units = {};
   for (const u of s.units) {
-    const want = Object.keys(s.props[u] || {}).concat(u.endsWith('.service') ? SERVICE_PROPS : []);
+    const want = Object.keys(s.props[u] || {}).concat(u.endsWith('.service') && s.kind !== 'warden-enable' ? SERVICE_PROPS : []);
     units[u] = {};
     for (const k of want) {
       if (live[u][k] === undefined) throw new Error(`REFUSED: the show output has no ${k} for ${u}`);
       units[u][k] = live[u][k];
     }
   }
-  const file = capturePath(stage, step, o.env);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ stage, step, captured_at: new Date().toISOString(), units }, null, 2)}\n`);
-  return file;
+  return writeCapture(stage, step, units, o.env);
 }
 
 function show(v) {
@@ -276,15 +359,22 @@ function check(stage, step, o) {
   const have = fs.existsSync(file);
   if (!have) return { code: 1, stdout: '', stderr: `REFUSED: no capture for stage ${stage} step ${step} (run himmelctl cgroup capture first)\n` };
   const cap = have ? JSON.parse(fs.readFileSync(file, 'utf8')).units : {};
-  const live = liveFor(s, o.showFrom);
+  const enforce = s.kind === 'warden-enforce';
+  const live = enforce ? liveWarden(s, o) : liveFor(s, o.showFrom);
   const fails = [];
   const cmp = (unit, prop, want, got) => {
     if (want !== got) fails.push(`FAIL ${unit} ${prop} ${show(want)} ${show(got === undefined ? '<absent>' : got)}`);
   };
   const liveVal = (u, k) => (live[u] && live[u][k] !== undefined ? normalize(k, live[u][k]) : undefined);
-  if (o.rollback) {
-    for (const u of s.units) {
+  if (enforce && !o.rollback) {
+    fails.push(...wardenFails(live, loadValues(undefined, o.env)));
+  } else if (o.rollback) {
+    for (const u of enforce ? Object.keys(cap).filter((n) => live[n]) : s.units) {
       for (const [k, v] of Object.entries(cap[u] || {})) cmp(u, k, normalize(k, v), liveVal(u, k));
+    }
+    const late = enforce ? Object.keys(classified(live)).filter((u) => !cap[u] && live[u].WardenClass === 'worker') : [];
+    for (const u of late) {
+      for (const k of ['MemoryHigh', 'MemoryMax', 'MemorySwapMax']) cmp(u, k, normalize(k, 'infinity'), liveVal(u, k));
     }
   } else {
     for (const u of s.units) {
@@ -294,7 +384,7 @@ function check(stage, step, o) {
           fails.push(`FAIL ${u} ${k} ${show(normalize(k, s.props[u][k]))} <already-set>`);
         }
       }
-      if (u.endsWith('.service')) {
+      if (u.endsWith('.service') && s.kind !== 'warden-enable') {
         for (const k of SERVICE_PROPS) if (cap[u] && cap[u][k] !== undefined) cmp(u, k, cap[u][k], liveVal(u, k));
       }
     }
@@ -315,7 +405,7 @@ function validRecord(stage, values, env) {
     && Array.isArray(rec.leftover_files) && rec.leftover_files.length === 0;
 }
 
-function renderBlocks(stage, p, only, refused) {
+function renderBlocks(stage, p, only, refused, applied) {
   const steps = p.steps.filter((s) => !only || s.op === only);
   const lines = [`# stage ${stage}, shape ${p.shape_sha}`];
   const ctl = (verb, s, extra) => `himmelctl cgroup ${verb} --stage ${stage} --step ${s.op}${extra || ''}`;
@@ -328,7 +418,12 @@ function renderBlocks(stage, p, only, refused) {
   }
   for (const s of steps.slice().reverse()) {
     const abandon = s.abandon.length ? ['# only when Layer A is abandoned, not paused, also run:'].concat(s.abandon.map((c) => `#   ${c}`)) : [];
-    lines.push('', `# rollback ${s.op}`, ...s.rollback, ...abandon, s.show, ctl('check', s, ' --rollback'));
+    const block = [...s.rollback, ...abandon, s.show, ctl('check', s, ' --rollback')];
+    if (applied && !applied(s.op)) {
+      lines.push('', `# rollback ${s.op}: SKIPPED, no capture for this step, so it was not applied from this block. Only if you applied it by hand:`, ...block.map((c) => `#   ${c.replace(/^#\s*/, '')}`));
+    } else {
+      lines.push('', `# rollback ${s.op}`, ...block);
+    }
   }
   return `${lines.join('\n')}\n`;
 }
@@ -394,6 +489,64 @@ function clearedAt(stage, values, env) {
   return Date.parse(JSON.parse(fs.readFileSync(recordFile(stage, env), 'utf8')).rehearsed_at) || 0;
 }
 
+function abortBlock(stage, values, env) {
+  const p = plan(stage, { profile: 'station', values });
+  return renderBlocks(stage, p, undefined, 'rollback', (op) => fs.existsSync(capturePath(stage, op, env)));
+}
+
+function gapFail(rows, start, now, maxGapS) {
+  if (!rows.length) return 'no sample rows';
+  const times = [start, ...rows.map((r) => Date.parse(r.ts)), now];
+  for (let i = 1; i < times.length; i++) {
+    if (times[i] - times[i - 1] > maxGapS * 1000) return `gap of ${Math.round((times[i] - times[i - 1]) / 60000)} min after ${new Date(times[i - 1]).toISOString()}`;
+  }
+  return null;
+}
+
+function stateMtime(env, ...parts) {
+  try {
+    return fs.statSync(path.join(stateDir(env), ...parts)).mtimeMs;
+  } catch (_) {
+    return null;
+  }
+}
+
+function gate1c({ all, rows, events, values, env, now }) {
+  const cfg = values.class_values.gate;
+  const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
+  const observed = stateMtime(env, 'cgroup-warden.observe');
+  if (observed === null) return fail('the warden is not observing (no cgroup-warden.observe file)');
+  if (now - observed < cfg.window_s * 1000) return fail(`observe mode began ${Math.floor((now - observed) / 3600000)}h ago, the gate needs ${cfg.window_s / 3600}h`);
+  const classifiedAt = stateMtime(env, 'cgroup-warden', 'classes.json');
+  if (classifiedAt === null) return fail('the warden has classified nothing (no classes.json)');
+  if (now - classifiedAt > cfg.max_gap_s * 1000) return fail(`the warden last classified ${Math.floor((now - classifiedAt) / 60000)} min ago`);
+  const ooms = events.filter((e) => e.cause === 'cgroup-oom' && String(e.unit).startsWith(BATCH_PREFIX));
+  const open = ooms.find((e) => !e.reviewed);
+  if (open) return fail(`unreviewed cgroup-oom for ${open.unit} at ${open.ts}`);
+  let kills = 0;
+  const measured = [];
+  for (let i = 1; i < all.length; i++) {
+    const delta = (c) => groupDelta(all[i - 1], all[i], 'himmel-batch.slice', c);
+    if (delta('oom_kill') !== null) measured.push([Date.parse(all[i - 1].ts), Date.parse(all[i].ts)]);
+    kills += delta('oom_group_kill') || delta('oom_kill') || 0;
+    if (delta('high') > 0 && !events.some((e) => e.cause === 'high-reviewed' && Date.parse(e.ts) >= Date.parse(all[i].ts))) {
+      return fail(`himmel-batch.slice high rose at ${all[i].ts} with no high-reviewed row after it`);
+    }
+  }
+  const missing = kills - ooms.filter((e) => measured.some(([from, to]) => Date.parse(e.ts) > from && Date.parse(e.ts) <= to)).length;
+  if (missing > 0) return fail(`unrecorded=${missing} batch kills`);
+  const slots = Number(env.HIMMEL_SUITE_SLOTS) || cfg.slots;
+  const over = rows.find((r) => r.counts && r.counts.batch_suite_units > slots + (r.counts.stopped_workers || 0));
+  if (over) return fail(`${over.counts.batch_suite_units} live batch suite units with ${slots} slots and ${over.counts.stopped_workers || 0} stopped workers at ${over.ts}`);
+  const scopes = rows.flatMap((r) => Object.values(r.groups || {})).filter((g) => g.class === 'worker' || g.class === 'chief');
+  if (!scopes.length) return fail('no sample holds a warden-classified scope');
+  const peak = scopes.filter((g) => g.class === 'worker' && typeof g.peak === 'number').reduce((m, g) => Math.max(m, g.peak), 0);
+  const w = values.class_values.worker;
+  const cap = Math.max(w.MemoryMax, peak + cfg.cap_headroom_bytes);
+  if (cap > w.MemoryMax) return fail(`worker peak ${peak} needs class_values.worker MemoryHigh=${cap - (w.MemoryMax - w.MemoryHigh)} MemoryMax=${cap} before enforce`);
+  return { code: 0, stdout: `PASS rows=${rows.length} worker_peak=${peak} worker_cap=${cap} oom_kills=${ooms.length}\n`, stderr: '' };
+}
+
 function gate(name, o) {
   const env = (o && o.env) || process.env;
   const now = o && o.now !== undefined ? o.now : Date.now();
@@ -404,19 +557,15 @@ function gate(name, o) {
   const events = readJsonl(eventsFile(env));
   const since = clearedAt(stage, values, env);
   const abort = events.filter((e) => e.cause === 'abort' && Date.parse(e.ts) > since).pop();
-  if (abort) {
-    const p = plan(stage, { profile: 'station', values });
-    return { code: 3, stdout: `ABORT ${abort.reason || abort.unit} at ${abort.ts}\n${renderBlocks(stage, p, undefined, 'rollback')}`, stderr: '' };
-  }
+  if (abort) return { code: 3, stdout: `ABORT ${abort.reason || abort.unit} at ${abort.ts}\n${abortBlock(stage, values, env)}`, stderr: '' };
   const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
   const start = now - cfg.window_s * 1000;
   const within = (r) => Date.parse(r.ts) >= start && Date.parse(r.ts) <= now;
-  const rows = readJsonl(samplesFile(env)).filter(within);
-  if (!rows.length) return fail('no sample rows');
-  const times = [start, ...rows.map((r) => Date.parse(r.ts)), now];
-  for (let i = 1; i < times.length; i++) {
-    if (times[i] - times[i - 1] > cfg.max_gap_s * 1000) return fail(`gap of ${Math.round((times[i] - times[i - 1]) / 60000)} min after ${new Date(times[i - 1]).toISOString()}`);
-  }
+  const all = readJsonl(samplesFile(env));
+  const rows = all.filter(within);
+  const gap = gapFail(rows, start, now, cfg.max_gap_s);
+  if (gap) return fail(gap);
+  if (name === '1c') return gate1c({ all, rows, events, values, env, now });
   const inWindow = events.filter(within);
   const ooms = inWindow.filter((e) => e.cause === 'cgroup-oom');
   const batchOom = (e) => String(e.unit).startsWith(BATCH_PREFIX);
@@ -513,6 +662,127 @@ function clearRecord(stage, env) {
   fs.rmSync(recordFile(stage, env), { force: true });
 }
 
+function touchedUnits(env, cls) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(stateDir(env), 'cgroup-warden', 'touched.jsonl'), 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+  const units = new Map();
+  for (const line of text.split('\n')) {
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch (_) {
+      continue;
+    }
+    if (!r || !r.unit || !r.dir) continue;
+    units.set(r.dir, { unit: r.unit, dir: r.dir, cls: r.class, oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
+  }
+  return [...units.values()].filter((t) => !cls || t.cls === cls);
+}
+
+function restoreOomAdj(unit, dir, env) {
+  const proc = env.HIMMEL_CGROUP_PROC || '/proc';
+  let pids;
+  try {
+    pids = fs.readFileSync(path.join(dir, 'cgroup.procs'), 'utf8').split('\n').filter(Boolean);
+  } catch (err) {
+    return err.code === 'ENOENT' ? '' : `FAIL ${unit}: ${err.message}\n`;
+  }
+  let failures = '';
+  for (const pid of pids) {
+    try {
+      const member = fs.readFileSync(path.join(proc, pid, 'cgroup'), 'utf8').split('\n').some((l) => l.endsWith(`/${unit}`));
+      if (member) fs.writeFileSync(path.join(proc, pid, 'oom_score_adj'), '300\n');
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ESRCH') failures += `FAIL ${unit}: ${err.message}\n`;
+    }
+  }
+  return failures;
+}
+
+function reset(o) {
+  const env = o.env || process.env;
+  const sc = (args) => spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8', env });
+  let stdout = '';
+  let stderr = '';
+  for (const t of touchedUnits(env, o.cls)) {
+    if (!fs.existsSync(t.dir)) continue;
+    const set = sc(['set-property', '--runtime', t.unit, ...RESET_PROPS]);
+    if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
+    if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);
+    stdout += sc(['show', t.unit, '-p', 'Id', ...WARDEN_PROPS.concat('CPUWeight').flatMap((p) => ['-p', p])]).stdout || '';
+  }
+  return { code: stderr ? 1 : 0, stdout, stderr };
+}
+
+function newestStage(env) {
+  let newest = '1b';
+  let at = -1;
+  let names = [];
+  try {
+    names = fs.readdirSync(captureDir(env));
+  } catch (_) {
+    names = [];
+  }
+  for (const n of names) {
+    const m = /^stage-(1a|1b|2|3)-.*\.json$/.exec(n);
+    if (!m) continue;
+    const t = fs.statSync(path.join(captureDir(env), n)).mtimeMs;
+    if (t > at) [newest, at] = [m[1], t];
+  }
+  return newest;
+}
+
+function readDir(d) {
+  try {
+    return fs.readdirSync(d);
+  } catch (_) {
+    return [];
+  }
+}
+
+function readText(f) {
+  try {
+    return fs.readFileSync(f, 'utf8').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function status(o) {
+  const env = o.env || process.env;
+  const uid = process.getuid();
+  const root = env.HIMMEL_CGROUP_ROOT || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service`;
+  const agents = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice');
+  const classes = readClasses(env);
+  const groups = { 'capped workers': [], 'uncapped workers': [], 'protected chiefs': [], 'unprotected chiefs': [], unclassified: [] };
+  for (const home of readDir(agents).filter((n) => n.startsWith('app-t3code-agents-'))) {
+    for (const unit of readDir(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n))) {
+      const dir = path.join(agents, home, unit);
+      if (classes[unit] === 'worker') {
+        const max = readText(path.join(dir, 'memory.max'));
+        groups[max === 'max' || !max ? 'uncapped workers' : 'capped workers'].push(`${unit} MemoryMax=${max || '?'}`);
+      } else if (classes[unit] === 'chief') {
+        const low = readText(path.join(dir, 'memory.low'));
+        groups[Number(low) > 0 ? 'protected chiefs' : 'unprotected chiefs'].push(`${unit} MemoryLow=${low || '?'}`);
+      } else {
+        groups.unclassified.push(unit);
+      }
+    }
+  }
+  const stdout = `${Object.entries(groups).map(([name, rows]) => [`${name}: ${rows.length}`, ...rows.map((r) => `  ${r}`)].join('\n')).join('\n')}\n`;
+  const values = loadValues(undefined, env);
+  const stage = newestStage(env);
+  const since = clearedAt(stage, values, env);
+  const abort = readJsonl(eventsFile(env)).filter((e) => e.cause === 'abort' && Date.parse(e.ts) > since).pop();
+  if (!abort) return { code: 0, stdout, stderr: '' };
+  return { code: 3, stdout: `${stdout}ABORT ${abort.reason || abort.unit} at ${abort.ts}\n${abortBlock(stage, values, env)}`, stderr: '' };
+}
+
 function parseKeyValues(file) {
   const out = {};
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
@@ -593,6 +863,14 @@ function run(argv, env) {
     return 2;
   }
   const stage = f['--stage'];
+  if (verb === 'reset' || verb === 'status') {
+    try {
+      return emit(verb === 'reset' ? reset({ env: e, cls: f['--class'] }) : status({ env: e }));
+    } catch (err) {
+      process.stderr.write(`REFUSED: ${err.message}\n`);
+      return 1;
+    }
+  }
   if (!stage) {
     process.stderr.write(`himmelctl cgroup ${verb}: --stage is required\n`);
     return 2;
@@ -642,5 +920,5 @@ function run(argv, env) {
 
 module.exports = {
   STATION_STAGES, USAGE, loadValues, shapeSha, normalize, plan, parseShow, readUnits, capture, check, print, gate, precheck, groupDelta, readJsonl,
-  writeRecord, clearRecord, run,
+  writeRecord, clearRecord, reset, status, run,
 };

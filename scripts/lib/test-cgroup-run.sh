@@ -462,4 +462,17 @@ run_in timeout 5 -- --kind suite -- "$D/cmd"
 chk 9c "no flock, leftover empty lock: the runner does not hang" 0 "$RC"
 chk 9c "the row is written" 1 "$(rowcount "$D/events.jsonl" scoped)"
 
+echo "== 10. the row names the ticket =="
+mk_box 10a; arm; observe
+run_in HIMMEL_TICKET=FIXTURE-99 -- --kind suite -- "$D/cmd"
+chk 10a "HIMMEL_TICKET wins" FIXTURE-99 "$(rowval "$(LEDGER)" scoped ticket)"
+mk_box 10b; arm; observe
+mk_stub git 'echo feat/fixture-7-s3-warden'
+run_in JIRA_PROJECT_KEY=FIXTURE -- --kind suite -- "$D/cmd"
+chk 10b "the branch names the ticket" FIXTURE-7 "$(rowval "$(LEDGER)" scoped ticket)"
+mk_box 10c; arm; observe
+mk_stub git 'echo t3/92adaec0-85f5'
+run_in HIMMEL_TICKET=nonsense -- --kind suite -- "$D/cmd"
+chk 10c "no ticket is invented" null "$(rowval "$(LEDGER)" scoped ticket)"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILED"; exit 1; fi
