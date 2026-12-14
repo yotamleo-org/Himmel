@@ -708,6 +708,33 @@ for q in "bash \\\"-c\\\" 'true; gh pr create --head feat/X --base main'" "bash\
     fi
 done
 
+export HIMMEL_REPO="$TMP_ROOT/anchor"
+mkdir -p "$HIMMEL_REPO/scripts/cr"
+cat > "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" <<'STUB'
+if [ "$1" = active ]; then exit 0; fi
+[ "$*" = "verify --branch main --tip $(git rev-parse main) --record-only" ] && [ -f .git/good ]
+STUB
+git -C "$REPO" checkout -q main
+git clone -q --bare "$REPO" "$TMP_ROOT/remote"
+git -C "$REPO" remote remove origin 2>/dev/null || :
+git -C "$REPO" remote add origin "$TMP_ROOT/remote"
+rm -f "$(marker_for main)" "$(marker_for feat/X)"
+cert_create() {
+    local start=$SECONDS
+    run_hook "gh pr create $2" "$REPO"
+    if [ "$rc" = "$1" ] && [ $((SECONDS-start)) -lt 30 ]; then pass "PR create $2 exit $rc"; else fail "PR create $2 exit $rc" "$out"; fi
+}
+cert_create 2 ""
+touch "$REPO/.git/good"
+cert_create 0 ""
+cert_create 2 "--head feat/X"
+git -C "$REPO" -c user.name=fixture -c user.email=fixture commit --allow-empty -qm advance
+cert_create 2 ""
+rm "$REPO/.git/good"
+SKIP_CR=1 git -C "$REPO" push -q origin main
+cert_create 2 ""
+SKIP_CR=1 cert_create 0 ""
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

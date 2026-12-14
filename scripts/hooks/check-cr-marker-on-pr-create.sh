@@ -106,10 +106,12 @@ strip_quoted_spans() {
 }
 
 stripped=$(strip_quoted_spans "$cmd")
-# shellcheck disable=SC2016  # literal $ inside the character class — intentional
+# shellcheck disable=SC2016,SC2337  # literal $ inside the character class — intentional
 if ! echo "$stripped" | grep -qE '(^|[;&|`$({!])[[:space:]]*((if|then|else|elif|while|until|do|time|sudo|nohup|command|exec)[[:space:]]+)?((env|timeout|xargs)[[:space:]]+[^|;&]*)?gh([[:space:]]+-[^[:space:];&|()<>`]+([[:space:]]+[^[:space:];&|()<>`-][^[:space:];&|()<>`]*)?)*[[:space:]]+pr[[:space:]]+(create|new)([^[:alnum:]_-]|$)'; then
     exit 0
 fi
+
+if [ "${SKIP_CR:-0}" = 1 ]; then warn "WARNING: SKIP_CR=1 in session"; exit 0; fi
 
 if ! command -v git >/dev/null 2>&1; then
     warn "WARNING: git not in PATH; fail-open"
@@ -260,6 +262,19 @@ if [ ! -f "$marker" ] && [ "$head_from_short" = "1" ]; then
 fi
 
 if [ -z "$branch" ] || [ ! -f "$marker" ]; then
+    case "$head_branch" in *:*) exit 0 ;; esac
+    lib="${BASH_SOURCE[0]%/*}/../lib/pr-head-reviewed.sh"
+    # shellcheck disable=SC1090,SC1091
+    if ! { [ -r "$lib" ] && . "$lib"; }; then warn "cannot load certificate check"; exit 0; fi
+    if pr_prepublish_active "$repo_dir" >/dev/null; then
+        [ -z "$head_branch" ] || branch=$head_branch
+        if ! tip=$(git -C "$repo_dir" rev-parse --verify --quiet "refs/heads/$branch") || ! pr_origin_at_reviewed_head "$repo_dir" "$branch" "$tip" ||
+            ! pr_head_certified "$repo_dir" "$branch" "$tip" --record-only; then
+            # shellcheck disable=SC2016
+            warn 'run: bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>, then push (session bypass SKIP_CR=1)'
+            exit 2
+        fi
+    fi
     exit 0
 fi
 

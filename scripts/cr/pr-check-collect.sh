@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-collect.sh - /pr-check collect half: step 0, panel first pass, impacted suites and thread snapshot as one packet; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" (no arguments). Exit 2 anchor or context missing or git status unreadable, 5 dirty, 6 head not pushed, 7 HEAD moved, 10 docs-audit lane; a helper's own refusal (3, 4, 8, ...) is relayed.
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" [--prepublish]. Exit 2 anchor or context missing or git status unreadable, 5 dirty, 6 head not pushed, 7 HEAD moved, 10 docs-audit lane; a helper's own refusal (3, 4, 8, ...) is relayed.
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 
 die() { echo "pr-collect: $2" >&2; exit "$1"; }
+
+prepublish=0
+if [ "${1:-}" = --prepublish ]; then prepublish=1; fi
 
 himmel_repo=$(printenv HIMMEL_REPO | grep .) || die 2 "HIMMEL_REPO is unset or empty; refusing to take a helper from the branch under review"
 [ -f "$himmel_repo/scripts/cr/pr-check-context.sh" ] || die 2 "no anchored scripts/cr/pr-check-context.sh under HIMMEL_REPO"
@@ -42,10 +45,14 @@ live_head=$(git rev-parse HEAD) || die 2 "not a git work tree"
 [ "$live_head" = "$head" ] || die 7 "HEAD $live_head is not the context head $head"
 porcelain=$(git status --porcelain) || die 2 "git status failed; cannot show the worktree is clean"
 [ -z "$porcelain" ] || die 5 "worktree is dirty; commit or discard before the review"
-remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
-[ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch (origin has '${remote_head:-nothing}'); push first"
+if [ "$prepublish" = 0 ]; then
+    remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
+    [ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch (origin has '${remote_head:-nothing}'); push first"
+fi
 
-if [ ! -e "$marker" ] && [ "$no_marker_review" != "yes" ]; then
+if [ "$prepublish" = 1 ] && [ ! -e "$marker" ]; then
+    lane=full
+elif [ ! -e "$marker" ] && [ "$no_marker_review" != "yes" ]; then
     echo "pr-collect: no pending CR for $branch (HEAD=$head) - nothing to do"
     exit 0
 fi

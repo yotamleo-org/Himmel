@@ -447,6 +447,17 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: comment-gates-push
+        name: check new comments and ticket references before push
+        language: system
+        entry: >-
+          bash -c 'bash scripts/lint/check-history-comments.sh --range origin/main &&
+          bash scripts/lint/check-new-ticket-ids.sh --range origin/main &&
+          bash scripts/lint/check-new-comments.sh --range origin/main'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: test-ratchet-push
         name: a new test file or more suite seconds names its promise (same gate as CI)
         language: system

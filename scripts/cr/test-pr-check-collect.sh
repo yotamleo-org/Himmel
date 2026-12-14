@@ -76,7 +76,7 @@ new_repo() {
 }
 
 run_collect() {
-    OUT=$(cd "$TMP/work" && PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" bash "$SCRIPT" 2>"$TMP/err")
+    OUT=$(cd "$TMP/work" && PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" bash "$SCRIPT" "$@" 2>"$TMP/err")
     RC=$?
     ERR=$(cat "$TMP/err")
 }
@@ -117,6 +117,17 @@ run_collect
 assert_eq "unpushed: exit 6" 6 "$RC"
 assert_has "unpushed: says push first" "$ERR" "push first"
 assert_lacks "unpushed: no panel call" "$(cat "$LOG")" "panel-first-pass"
+
+rm -f "$MARKER"
+run_collect --prepublish
+assert_eq "prepublish unpushed" 0 "$RC"
+assert_has "full lane" "$OUT" "lane=full"
+assert_has "runs panel" "$(cat "$LOG")" "panel-first-pass"
+
+new_repo
+rm -f "$MARKER"
+run_collect
+assert_has "normal markerless exit" "$OUT" "no pending CR"
 
 new_repo
 STUB_RC_pr_check_context=4 run_collect

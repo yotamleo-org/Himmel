@@ -90,3 +90,6 @@ L76	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit
 L77	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/close-wrapped-worker.sh @SCRATCH@
 L78	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief/chief.sh wrap "@SCRATCH@" release-token-x 'done'
 L79	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/append-results.sh @SCRATCH@ 'LIVE ok'
+PP1	scripts/cr/README.md	wt	ask	bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> #600215051	bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file @SB@/title --body-file @SB@/body
+PP2	scripts/cr/README.md	wt	ask	bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" --prepublish #2139053649	bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" --prepublish
+PP3	scripts/cr/README.md	wt	ask	bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --prepublish --head <sha> --verdicts <file> --suites <file> #4126396191	bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --prepublish --head @HEAD@ --verdicts @SCRATCH@ --suites @SCRATCH@
