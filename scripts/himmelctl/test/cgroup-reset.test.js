@@ -57,6 +57,43 @@ test('reset_writes_oom_score_adj_only_to_pids_still_in_the_scope', () => {
   assert.equal(b.adj(13), '700', 'a reused pid now outside the scope is not written');
 });
 
+test('reset_reports_an_unwritable_score_and_still_resets_the_other_pids_and_units', { skip: process.getuid() === 0 && 'root ignores file modes' }, () => {
+  const b = box();
+  const first = b.scope('t3code-claude-b1.scope', [11, 12]);
+  const second = b.scope('t3code-claude-b2.scope', [21]);
+  b.proc(11, 't3code-claude-b1.scope');
+  b.proc(12, 't3code-claude-b1.scope');
+  b.proc(21, 't3code-claude-b2.scope');
+  fs.chmodSync(path.join(b.dir, 'proc', '11', 'oom_score_adj'), 0o444);
+  b.touched([
+    { unit: 't3code-claude-b1.scope', dir: first, class: 'worker', oom_adj: true },
+    { unit: 't3code-claude-b2.scope', dir: second, class: 'worker', oom_adj: true },
+  ]);
+  const r = b.run();
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.all, /^FAIL t3code-claude-b1\.scope: EACCES.*\/11\/oom_score_adj/m);
+  assert.equal(b.adj(11), '700');
+  assert.equal(b.adj(12), '300', 'the next pid of the same unit is still reset');
+  assert.equal(b.adj(21), '300', 'the next unit is still reset');
+  assert.ok(b.calls().includes(`--user set-property --runtime t3code-claude-b2.scope ${DEFAULTS.join(' ')}`), b.calls().join('\n'));
+});
+
+test('reset_reports_an_unreadable_process_list_and_still_resets_the_next_unit', () => {
+  const b = box();
+  const first = path.join(b.dir, 'cg', 't3code-claude-b1.scope');
+  fs.mkdirSync(path.join(first, 'cgroup.procs'), { recursive: true });
+  const second = b.scope('t3code-claude-b2.scope', [21]);
+  b.proc(21, 't3code-claude-b2.scope');
+  b.touched([
+    { unit: 't3code-claude-b1.scope', dir: first, class: 'worker', oom_adj: true },
+    { unit: 't3code-claude-b2.scope', dir: second, class: 'worker', oom_adj: true },
+  ]);
+  const r = b.run();
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.all, /^FAIL t3code-claude-b1\.scope: EISDIR/m);
+  assert.equal(b.adj(21), '300');
+});
+
 test('reset_sets_every_live_touched_unit_to_the_defaults_and_shows_it', () => {
   const b = box();
   const chief = b.scope('t3code-claude-c1.scope', [21]);

@@ -689,17 +689,19 @@ function restoreOomAdj(unit, dir, env) {
   let pids;
   try {
     pids = fs.readFileSync(path.join(dir, 'cgroup.procs'), 'utf8').split('\n').filter(Boolean);
-  } catch (_) {
-    return;
+  } catch (err) {
+    return err.code === 'ENOENT' ? '' : `FAIL ${unit}: ${err.message}\n`;
   }
+  let failures = '';
   for (const pid of pids) {
     try {
       const member = fs.readFileSync(path.join(proc, pid, 'cgroup'), 'utf8').split('\n').some((l) => l.endsWith(`/${unit}`));
       if (member) fs.writeFileSync(path.join(proc, pid, 'oom_score_adj'), '300\n');
     } catch (err) {
-      if (err.code !== 'ENOENT' && err.code !== 'ESRCH') throw err;
+      if (err.code !== 'ENOENT' && err.code !== 'ESRCH') failures += `FAIL ${unit}: ${err.message}\n`;
     }
   }
+  return failures;
 }
 
 function reset(o) {
@@ -711,7 +713,7 @@ function reset(o) {
     if (!fs.existsSync(t.dir)) continue;
     const set = sc(['set-property', '--runtime', t.unit, ...RESET_PROPS]);
     if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
-    if (t.oomAdj) restoreOomAdj(t.unit, t.dir, env);
+    if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);
     stdout += sc(['show', t.unit, '-p', 'Id', ...WARDEN_PROPS.concat('CPUWeight').flatMap((p) => ['-p', p])]).stdout || '';
   }
   return { code: stderr ? 1 : 0, stdout, stderr };
