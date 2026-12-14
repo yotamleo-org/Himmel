@@ -1,15 +1,19 @@
 // Promise: Fresh telemetry preserves tool-health results without source scans and stale telemetry falls back.
 import { test, expect } from "bun:test";
 import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { Database } from "bun:sqlite";
 import { readT3ToolRows, readT3ToolRowsAsync, t3ToolScans } from "../t3-tool-health";
 
 test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls back on source change", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "t3-telemetry-ui-")));
-  const env = { HOME: join(root, "home"), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, "telemetry") };
+  const parent = process.env.HIMMEL_TMP_ROOT || join(userInfo().homedir, "himmel_tmp", "telemetry-tests");
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const root = realpathSync(mkdtempSync(join(realpathSync(parent), "t3-telemetry-ui-")));
+  const env = { HOME: join(root, "home"), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, "telemetry"),
+    T3CODE_HOME: join(root, "home", ".t3"), TMPDIR: join(root, "tmp"), SQLITE_TMPDIR: join(root, "tmp") };
+  mkdirSync(env.TMPDIR);
   const now = new Date().toISOString();
   const path = join(env.HOME, ".t3", "userdata");
   mkdirSync(path, { recursive: true });
@@ -19,7 +23,9 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL");
     db.exec(`
       CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
-      CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY,event_id TEXT,event_type TEXT,thread_id TEXT);
+      CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
+      event_type TEXT, stream_id TEXT, aggregate_kind TEXT DEFAULT 'thread', stream_version INTEGER DEFAULT 1,
+      application_event_version INTEGER DEFAULT 2, payload_json TEXT DEFAULT '{}', metadata_json TEXT DEFAULT '{}');
       CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY,schema_version INTEGER,last_sequence INTEGER,updated_at TEXT);
       CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY,project_id TEXT,updated_at TEXT,deleted_at TEXT,provider_instance_id TEXT,payload_json TEXT);
       CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id,updated_at);
@@ -29,7 +35,7 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
       CREATE TABLE orchestration_v2_projection_provider_turns(provider_turn_id TEXT PRIMARY KEY,thread_id TEXT,status TEXT,payload_json TEXT);
       CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY,thread_id TEXT,payload_json TEXT);
       CREATE TABLE orchestration_v2_projection_thread_item_counts(thread_id TEXT PRIMARY KEY,item_count INTEGER);
-      INSERT INTO orchestration_v2_events VALUES(1,'create','thread.created','t');
+      INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(1,'create','thread.created','t');
       INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',2,1,'${now}');
       INSERT INTO orchestration_v2_projection_threads VALUES('t','p','${now}',NULL,'codex','{"modelSelection":{"model":"test"}}');
       INSERT INTO orchestration_v2_projection_provider_threads VALUES('pt','t','{"nativeThreadRef":{"nativeId":"session"}}');
@@ -66,14 +72,20 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
       warm.push(performance.now() - started);
     }
     expect(median(warm)).toBeLessThan(5);
-    db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='j'; INSERT INTO orchestration_v2_events VALUES(2,'update','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2");
+    db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='j'; INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(2,'update','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2");
     expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
     expect(t3ToolScans()).toBe(scans + 1);
-    db.exec("DELETE FROM orchestration_v2_projection_turn_items; DELETE FROM orchestration_v2_projection_thread_item_counts; DELETE FROM orchestration_v2_projection_threads; INSERT INTO orchestration_v2_events VALUES(3,'purge','thread.deleted','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=3");
+    db.exec("DELETE FROM orchestration_v2_projection_turn_items; DELETE FROM orchestration_v2_projection_thread_item_counts; DELETE FROM orchestration_v2_projection_threads; INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(3,'purge','thread.deleted','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=3");
     const recaptured = spawnSync("node", [join(import.meta.dir, "../../telemetry/ingest-t3.mjs")], { env: { ...process.env, ...env, T3CODE_HOME: join(env.HOME, ".t3") }, encoding: "utf8" });
     expect(recaptured.status).toBe(0);
     expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
     expect(t3ToolScans()).toBe(scans + 1);
+
+    const tele = new Database(join(env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db"));
+    tele.exec("UPDATE t3_source_state SET canary_at='2000-01-01T00:00:00Z',canary_due_at=1");
+    tele.close();
+    expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
+    expect(t3ToolScans()).toBe(scans + 2);
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

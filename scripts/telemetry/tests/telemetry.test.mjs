@@ -2,11 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, mkdirSync, rmSync, statSync, symlinkSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openTelemetryWriter, acquireIngestLock, backupTelemetryHistory } from '../db.mjs';
-import { openTelemetryReader } from '../read.mjs';
+import { openTelemetryReader, telemetryPath } from '../read.mjs';
 import { ingestT3, verifyThreadArchived } from '../ingest-t3.mjs';
 
 const NOW = '2026-12-10T12:00:00.000Z';
@@ -20,7 +21,9 @@ function fixture(t) {
   t.after(() => db.close());
   db.exec(`
     CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
-    CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY, event_id TEXT, event_type TEXT, thread_id TEXT);
+    CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
+      event_type TEXT, stream_id TEXT, aggregate_kind TEXT DEFAULT 'thread', stream_version INTEGER DEFAULT 1,
+      application_event_version INTEGER DEFAULT 2, payload_json TEXT DEFAULT '{}', metadata_json TEXT DEFAULT '{}');
     CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER, updated_at TEXT);
     CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, project_id TEXT, updated_at TEXT, deleted_at TEXT, provider_instance_id TEXT, payload_json TEXT);
     CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id,updated_at);
@@ -30,7 +33,7 @@ function fixture(t) {
     CREATE TABLE orchestration_v2_projection_provider_turns(provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, status TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_thread_item_counts(thread_id TEXT PRIMARY KEY,item_count INTEGER);
-    INSERT INTO orchestration_v2_events VALUES(1,'create-1','thread.created','thread');
+    INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(1,'create-1','thread.created','thread');
     INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',1,1,'${NOW}');
     INSERT INTO orchestration_v2_projection_threads VALUES('thread','orphan-project','2026-01-01T12:00:00Z',NULL,'codex','{"settledAt":"${NOW}","modelSelection":{"model":"model"}}');
     INSERT INTO orchestration_v2_projection_turn_items VALUES('item','thread',NULL,'pt',1,'command_execution','completed','${NOW}','{}');
@@ -40,7 +43,7 @@ function fixture(t) {
     INSERT INTO orchestration_v2_projection_provider_threads VALUES('pt','thread','{"nativeThreadRef":{"nativeId":"session"}}');
   `);
   const ingest = () => ingestT3(env, { now: new Date(NOW) });
-  const event = () => db.exec(`INSERT INTO orchestration_v2_events SELECT last_sequence+1,'evt-'||(last_sequence+1),'turn-item.updated','thread' FROM orchestration_v2_projection_metadata;
+  const event = () => db.exec(`INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) SELECT last_sequence+1,'evt-'||(last_sequence+1),'turn-item.updated','thread' FROM orchestration_v2_projection_metadata;
     UPDATE orchestration_v2_projection_metadata SET last_sequence=last_sequence+1;`);
   const reader = new DatabaseSync(source, { readOnly: true });
   t.after(() => reader.close());
@@ -109,27 +112,28 @@ test('orphan project, eligible run counts, old-event correction, equal-count ver
   db.exec("UPDATE orchestration_v2_projection_threads SET deleted_at=updated_at; DELETE FROM orchestration_v2_projection_turn_items; DELETE FROM orchestration_v2_projection_thread_item_counts");
   event(); ingest();
   assert.equal(verifyThreadArchived(tele, reader, 'thread').ok, false);
-  db.exec('UPDATE orchestration_v2_projection_metadata SET last_sequence=1; DELETE FROM orchestration_v2_events WHERE sequence>1');
+  db.exec('UPDATE orchestration_v2_projection_metadata SET last_sequence=1; DELETE FROM orchestration_events WHERE sequence>1');
   ingest();
   assert.equal(scalar('SELECT count(*) FROM t3_turn_item_facts'), 2);
   assert.equal(scalar('SELECT count(*) FROM t3_archived_threads'), 1);
   assert.equal(scalar('SELECT superseded_at FROM t3_archived_threads'), null);
 });
 
-test('missing/incorrect count refuses watermark; missing row remains in history after periodic sweep', t => {
+test('incorrect count records pending reconciliation; rolling verification updates unchanged sequences', t => {
   const { env, db, ingest, event } = fixture(t);
   ingest();
   db.exec("DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id='item'");
   event();
-  assert.throws(ingest, /eligible item count mismatch/);
+  ingest();
   const tele = openTelemetryWriter(env); t.after(() => tele.close());
-  assert.equal(tele.prepare('SELECT last_sequence FROM ingest_cursors').get().last_sequence, 1);
+  assert.equal(tele.prepare('SELECT last_sequence FROM ingest_cursors').get().last_sequence, 2);
+  assert.match(tele.prepare('SELECT reason FROM t3_thread_verify').get().reason, /eligible item count mismatch/);
   db.exec("DELETE FROM orchestration_v2_projection_thread_item_counts");
   ingest();
   assert.equal(tele.prepare("SELECT present FROM t3_turn_item_facts WHERE turn_item_id='item'").get().present, 0);
   db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='orphan-item'");
   assert.equal(ingest().skipped, true);
-  ingestT3(env, { now: new Date(Date.parse(NOW) + 16 * 60_000) });
+  ingestT3(env, { now: new Date(Date.parse(NOW) + 60 * 60_000) });
   assert.equal(tele.prepare("SELECT status FROM t3_turn_item_facts WHERE turn_item_id='orphan-item'").get().status, 'completed');
 });
 
@@ -153,16 +157,17 @@ test('deletion captures final facts, then physical purge hides live counts witho
   assert.equal(tele.prepare('SELECT sum(n) AS n FROM t3_thread_tool_rollups').get().n, 2);
 });
 
-test('frozen provider content corrections cannot advance the cursor or overwrite retained facts', t => {
+test('frozen provider content corrections surface as conflicts and preserve retained facts', t => {
   const { env, db, ingest, event } = fixture(t);
   ingest();
   db.exec("UPDATE orchestration_v2_projection_threads SET deleted_at=updated_at");
   event(); ingest();
   db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json='{"turnTokenUsage":{"inputTokens":99}}'`);
   event();
-  assert.throws(ingest, /frozen provider/);
+  ingest();
   const tele = openTelemetryWriter(env); t.after(() => tele.close());
-  assert.equal(tele.prepare('SELECT last_sequence FROM ingest_cursors').get().last_sequence, 2);
+  assert.equal(tele.prepare('SELECT last_sequence FROM ingest_cursors').get().last_sequence, 3);
+  assert.match(tele.prepare('SELECT reason FROM t3_conflicts').get().reason, /frozen provider/);
   assert.equal(tele.prepare("SELECT input_tokens FROM t3_provider_turn_facts WHERE provider_turn_id='turn'").get().input_tokens, null);
 });
 
@@ -176,4 +181,53 @@ test('frozen membership rollups exclude workspace preparation from live tool cou
   event(); ingest();
   const tele = openTelemetryWriter(env); t.after(() => tele.close());
   assert.equal(tele.prepare('SELECT sum(live_n) AS n FROM t3_thread_tool_rollups').get().n, 2);
+});
+
+test('containment checks the scratch HOME and T3 override independently of the store', t => {
+  const { root, env } = fixture(t);
+  const scratch = join(root, 'scratch');
+  mkdirSync(scratch, { mode: 0o700 });
+  const home = join(scratch, 'home');
+  mkdirSync(home);
+  const scope = { ...env, HOME: home, HIMMEL_TMP_ROOT: scratch, HIMMEL_TELEMETRY_DB_DIR: join(scratch, 'store') };
+  assert.equal(telemetryPath(scope), join(scope.HIMMEL_TELEMETRY_DB_DIR, 'himmel-telemetry.db'));
+  const alias = join(scratch, 'alias');
+  symlinkSync(env.HOME, alias);
+  assert.throws(() => telemetryPath({ ...scope, HOME: alias }), /canonical scratch root/);
+  assert.throws(() => telemetryPath({ ...scope, HOME: undefined }), /HOME/);
+  assert.throws(() => telemetryPath({ ...scope, T3CODE_HOME: env.HOME }), /T3CODE_HOME/);
+  const rootAlias = join(root, 'root-alias');
+  symlinkSync(scratch, rootAlias);
+  assert.throws(() => telemetryPath({ ...scope, HIMMEL_TMP_ROOT: rootAlias }), /canonical scratch root/);
+  assert.throws(() => telemetryPath({ HOME: home }), /passwd HOME/);
+});
+
+test('kernel lock contends across processes and fails closed without a helper', t => {
+  const { env, root } = fixture(t);
+  const original = process.env.PATH;
+  const lockPath = join(env.HIMMEL_TELEMETRY_DB_DIR, 'ingest.lock');
+  const child = `import { acquireIngestLock } from ${JSON.stringify(new URL('../db.mjs', import.meta.url).href)};
+    try { acquireIngestLock().release(); } catch (e) { console.error(e.message); process.exitCode = 1; }`;
+  for (const helper of ['perl', 'python3']) {
+    const binary = execFileSync('sh', ['-c', 'command -v "$1"', 'helper', helper], { encoding: 'utf8' }).trim();
+    const bin = join(root, helper);
+    mkdirSync(bin);
+    symlinkSync(binary, join(bin, helper));
+    process.env.PATH = bin;
+    try {
+      const lock = acquireIngestLock(env);
+      try {
+        const competitor = spawnSync(process.execPath, ['--input-type=module', '-e', child],
+          { env: { ...env, PATH: bin }, encoding: 'utf8' });
+        assert.equal(competitor.status, 1);
+        assert.match(competitor.stderr, /already running/);
+      } finally { lock.release(); }
+    } finally { process.env.PATH = original; }
+    assert.ok(statSync(lockPath).isFile());
+  }
+  const empty = join(root, 'empty');
+  mkdirSync(empty);
+  process.env.PATH = empty;
+  try { assert.throws(() => acquireIngestLock(env), /lock unavailable/); }
+  finally { process.env.PATH = original; }
 });

@@ -5,7 +5,7 @@ import {
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { acquireIngestLock, openTelemetryWriter } from './db.mjs';
+import { acquireIngestLock, SCHEMA_CATALOG, schemaVersion, supportsSchema } from './db.mjs';
 import { checkPath, telemetryPath } from './read.mjs';
 
 const JOURNAL = 'restore-journal.json';
@@ -48,15 +48,13 @@ function digest(db, table) {
 }
 
 function validate(db) {
+  const version = schemaVersion(db);
   const integrity = db.prepare('PRAGMA integrity_check').all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
-      ![1, 2].includes(db.prepare('PRAGMA user_version').get().user_version)) throw new Error('invalid telemetry backup integrity or version');
+      !supportsSchema(version)) throw new Error('invalid telemetry backup integrity or version');
   const schema = new DatabaseSync(':memory:');
   try {
-    schema.exec(readFileSync(new URL('./schema/001-v1.sql', import.meta.url), 'utf8'));
-    if (db.prepare('PRAGMA user_version').get().user_version === 2) {
-      schema.exec(readFileSync(new URL('./schema/002-v2-jsonl.sql', import.meta.url), 'utf8'));
-    }
+    for (const { up } of SCHEMA_CATALOG.slice(0, version)) schema.exec(up);
     const definitions = connection => connection.prepare(
       "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('table','index','trigger','view') ORDER BY type,name"
     ).all();
@@ -84,7 +82,7 @@ function publishBackup(env, dir, date, temp) {
   const names = readdirSync(dir).filter(name => BACKUP_NAME.test(name));
   const generation = Math.max(0, ...names.map(name => Number(BACKUP_NAME.exec(name)[2] || 0))) + 1;
   const target = join(dir, `himmel-telemetry-${date}-${String(generation).padStart(12, '0')}-${randomUUID()}.db`);
-  const db = openTelemetryWriter(env);
+  const db = new DatabaseSync(telemetryPath(env), { readOnly: true });
   try {
     validate(db);
     ensureFile(temp);
@@ -116,8 +114,7 @@ function prune(dir) {
   sync(dir);
   return { retained: verified.slice(0, 7), warnings };
 }
-export function runDailyTelemetryBackup(env = process.env, { now = new Date() } = {}) {
-  const lock = acquireIngestLock(env);
+function backupUnderLock(env, now) {
   let temp;
   try {
     const file = telemetryPath(env), root = dirname(file);
@@ -129,8 +126,37 @@ export function runDailyTelemetryBackup(env = process.env, { now = new Date() } 
     const backupPath = publishBackup(env, dir, date, temp);
     return { backupPath, ...prune(dir) };
   } finally {
-    try { if (temp) remove(temp); } finally { lock.release(); }
+    if (temp) remove(temp);
   }
+}
+
+export function runDailyTelemetryBackup(env = process.env, { now = new Date() } = {}) {
+  const lock = acquireIngestLock(env);
+  try { return backupUnderLock(env, now); } finally { lock.release(); }
+}
+
+export function downgradeTelemetry(env, { to, maintenance, now = new Date() }) {
+  requireMaintenance(maintenance);
+  if (!Number.isInteger(to) || !supportsSchema(to, 2)) throw new Error('unsupported telemetry downgrade target');
+  const lock = acquireIngestLock(env);
+  let db;
+  try {
+    const file = telemetryPath(env);
+    if (!checkPath(file, false, 0o600)) throw new Error('missing telemetry database');
+    db = new DatabaseSync(file);
+    const from = schemaVersion(db);
+    if (!supportsSchema(from, to)) throw new Error('unsupported telemetry downgrade');
+    if (from === to) return { from, to };
+    const { backupPath } = backupUnderLock(env, now);
+    db.exec('PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
+    try {
+      for (let version = from; version > to; version--) db.exec(SCHEMA_CATALOG[version - 1].down);
+      if (schemaVersion(db) !== to) throw new Error('unexpected telemetry downgrade version');
+      validate(db);
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    return { from, to, backupPath };
+  } finally { try { db?.close(); } finally { lock.release(); } }
 }
 
 function copyPrivate(from, to) {
@@ -163,8 +189,7 @@ function prepareStage(stage, restoredAt, backupHash) {
   try {
     db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     db.prepare('UPDATE t3_archived_threads SET superseded_at=? WHERE superseded_at IS NULL').run(restoredAt);
-    db.exec("UPDATE ingest_cursors SET swept_at='1970-01-01T00:00:00.000Z' WHERE source='t3'");
-    if (db.prepare('PRAGMA user_version').get().user_version === 2) db.exec('UPDATE jsonl_ingest_cursors SET complete=0');
+    for (const { restore } of SCHEMA_CATALOG.slice(0, schemaVersion(db))) db.exec(restore);
     db.exec(PROVENANCE_SCHEMA);
     db.prepare('INSERT INTO telemetry_restore_provenance VALUES (?,?)').run(restoredAt, backupHash);
     db.exec('COMMIT');

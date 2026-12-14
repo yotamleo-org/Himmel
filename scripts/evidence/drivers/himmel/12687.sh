@@ -7,9 +7,13 @@ umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-w="$(mktemp -d "${TMPDIR:?}/ev-12687.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+scratch="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp/telemetry-tests}"
+mkdir -p "$scratch" || fail "no scratch parent"
+w="$(mktemp -d "$scratch/ev-12687.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
+mkdir "$w/tmp" || fail "no SQLite scratch directory"
+export TMPDIR="$w/tmp" SQLITE_TMPDIR="$w/tmp"
 
 cat > "$w/check.mjs" <<'JS'
 import fs from 'node:fs';
@@ -26,6 +30,7 @@ for (const d of [home, books]) fs.mkdirSync(d);
 const runs = join(books, 'eval-runs.jsonl');
 const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, 'store'),
   HIMMEL_USAGE_STORE: books, HIMMEL_EVAL_RUNS_LEDGER: runs, T3CODE_HOME: join(home, '.t3'),
+  TMPDIR: join(root, 'tmp'), SQLITE_TMPDIR: join(root, 'tmp'),
   HIMMEL_WORKER_SESSION_FAILURES_LEDGER: join(books, 'none.jsonl'), CLAUDE_CONFIG_DIR: join(root, 'cfg') };
 const ui = Object.assign({ HIMMEL_UI_READ_MODEL: 'telemetry' }, env);
 
@@ -40,7 +45,9 @@ fs.mkdirSync(join(env.T3CODE_HOME, 'userdata'), { recursive: true });
 const t3 = new DatabaseSync(source);
 t3.exec(`
   CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
-  CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY, event_id TEXT, event_type TEXT, thread_id TEXT);
+  CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
+      event_type TEXT, stream_id TEXT, aggregate_kind TEXT DEFAULT 'thread', stream_version INTEGER DEFAULT 1,
+      application_event_version INTEGER DEFAULT 2, payload_json TEXT DEFAULT '{}', metadata_json TEXT DEFAULT '{}');
   CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER, updated_at TEXT);
   CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, project_id TEXT, updated_at TEXT, deleted_at TEXT, provider_instance_id TEXT, payload_json TEXT);
   CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id,updated_at);
@@ -50,7 +57,7 @@ t3.exec(`
   CREATE TABLE orchestration_v2_projection_provider_turns(provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, status TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_thread_item_counts(thread_id TEXT PRIMARY KEY, item_count INTEGER);
-  INSERT INTO orchestration_v2_events VALUES(1,'create-1','thread.created','t');
+  INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(1,'create-1','thread.created','t');
   INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',2,1,'${stamp(Date.now())}');
   INSERT INTO orchestration_v2_projection_threads VALUES('t','p','${stamp(Date.now())}',NULL,'codex','{"modelSelection":{"model":"m"}}');
   INSERT INTO orchestration_v2_projection_provider_threads VALUES('pt','t','{"nativeThreadRef":{"nativeId":"session"}}');
@@ -70,7 +77,7 @@ const firstIngest = readStoreCoverage(ui).t3.ingested_at;
 const callerRows = readT3ToolTelemetry(ui).rows;
 console.log(`   rows the caller read: ${callerRows.reduce((n, r) => n + r.n, 0)} calls`);
 t3.exec(`INSERT INTO orchestration_v2_projection_turn_items VALUES('k','t',NULL,'pt',3,'command_execution','completed','${stamp(Date.now())}','{}');
-  INSERT INTO orchestration_v2_events VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
+  INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
   UPDATE orchestration_v2_projection_thread_item_counts SET item_count=3`);
 t3.close();
 ingestT3();
