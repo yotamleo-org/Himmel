@@ -124,20 +124,36 @@ esac
 for n in $names; do
     s=scripts/sample/test-$n.sh
     case "$*" in *"--skip-extra $s"*) continue ;; esac
+    if [ "$n" = mapped ] && [ -n "${SKIPPED:-}" ]; then echo "[SKIP] $s — $SKIPPED"; continue; fi
     echo "ran $s" >> "$LOG"
+    if [ "$n" = mapped ] && [ -n "${RED:-}" ]; then echo "[FAIL] $s (rc=1, 1s)"; exit 1; fi
     if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then exit 1; fi
     echo "[PASS] $s (1s)"
 done
+case "$*" in *--impacted*) if [ -n "${SKIPPED:-}" ]; then echo 'ERROR: no suites ran under scan root "." (all discovered suites were skipped) — refusing to report green.'; exit 1; fi ;; esac
 RUN
 cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
+    --plan)
+        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
+        if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
+        if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
+        echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
+    --fast-local)
+        echo "$*" >> "$LOG"
+        mkdir -p .git/fast-local
+        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv" ;;
     --check)
         echo "$*" >> "$LOG"
+        echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
+        cp "$4" "$LOG.verdicts"
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
-            grep -Fxq 'SUITE scripts/sample/test-mapped.sh = PASS' "$4" || exit 1
+            grep -Eq '^SUITE scripts/sample/test-mapped\.sh = (PASS|SKIP .+)$' "$4" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi ;;
+    *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
+        if [ -n "${REMOTE:-}" ]; then echo scripts/sample/test-remote.sh; fi
+        if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi ;;
 esac
 LIST
 echo 'echo "evidence: ${DECIDE:-not required (test)}"' > "$HIMMEL_REPO/scripts/evidence/required.sh"
@@ -205,6 +221,29 @@ has 'FAIL evidence: no mutant line'
 DECIDE=required MUTANT=1 check 1 --mutate scripts/sample/code:1
 has 'FAIL evidence: mutant'
 for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; done
+
+verdict() { grep -Fxq "SUITE scripts/sample/test-$1.sh = $2" "$LOG.verdicts" || fail "verdict $1 $2: $(cat "$LOG.verdicts")"; }
+echo skip >> scripts/sample/code
+commit skipped
+RED=1 check 1
+has 'FAIL suites:'
+[ ! -e "$cert" ] || fail "failing suite wrote a certificate"
+if grep -q 'test-mapped' "$LOG.verdicts"; then fail "failing suite got a verdict"; fi
+SKIPPED='not in --only-list x' check 1
+has 'FAIL suites:'
+[ ! -e "$cert" ] || fail "narrowing skip wrote a certificate"
+: > "$LOG"
+SKIPPED='needs a VM' check 0
+verdict mapped 'SKIP needs a VM'
+grep -q '^seam=unset$' "$LOG" || fail "check forced a local run"
+REMOTE=1 check 0
+verdict remote CI
+if grep -q '^ran .*test-remote' "$LOG"; then fail "CI suite ran locally"; fi
+FAST=pass check 0
+verdict fast PASS
+grep -q '^--fast-local ' "$LOG" || fail "fast-local not run"
+FAST=skip check 0
+verdict fast CI
 
 run 3 active
 has inactive

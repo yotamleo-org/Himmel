@@ -142,7 +142,7 @@ reuse() {
 }
 
 shell_batch() {
-    local list=$1 suite rc=0
+    local list=$1 suite reason rc=0
     shift
     awk 'FILENAME==ARGV[1] {seen[$0];next} /\.sh$/ && !($0 in seen)' "$tmp/passed" "$list" > "$tmp/run" || return 1
     [ -s "$tmp/run" ] || return 0
@@ -151,14 +151,27 @@ shell_batch() {
     done < "$tmp/passed"
     SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" \
         bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
-    if [ "$rc" != 0 ]; then cat "$tmp/results"; fi
+    if [ "$rc" != 0 ]; then
+        cat "$tmp/results"
+        if grep -q '^ERROR: no suites ran under scan root .*(all discovered suites were skipped)' "$tmp/results"; then rc=0; fi
+    fi
     awk '/^\[PASS\] / {print $2}' "$tmp/results" > "$tmp/ok" || return 1
+    awk '/^\[FAIL\] / {print $2}' "$tmp/results" > "$tmp/red" || return 1
+    awk '/^\[SKIP\] / {s=$2; sub(/^\[SKIP\] [^ ]+ +(— +)?/, ""); print s "\t" $0}' "$tmp/results" > "$tmp/skip" || return 1
     while IFS= read -r suite; do
-        if grep -Fxq -- "$suite" "$tmp/ok"; then
+        reason=$(awk -F '\t' -v s="$suite" '$1==s {print $2; exit}' "$tmp/skip") || return 1
+        case "$reason" in 'not in --only-list'*|'impacted:'*|'skipped via --skip-extra'*|'docs-only '*) reason="" ;; esac
+        if grep -Fxq -- "$suite" "$tmp/red"; then reason=""
+        elif grep -Fxq -- "$suite" "$tmp/ok"; then
             printf '%s\n' "$suite" >> "$tmp/passed" && printf '%s %s 0\n' "$tip" "$suite" >> "$log" || return 1
+            continue
+        fi
+        if [ -n "$reason" ]; then
+            echo "SUITE $suite = SKIP $reason"
+            printf '%s\t%s\n' "$suite" "$reason" >> "$tmp/skipped" || return 1
         else
             echo "no pass for $suite" >&2
-            printf '%s %s 1\n' "$tip" "$suite" >> "$log" || return 1
+            printf '%s\n' "$suite" >> "$tmp/failed" && printf '%s %s 1\n' "$tip" "$suite" >> "$log" || return 1
             rc=1
         fi
     done < "$tmp/run"
@@ -166,22 +179,32 @@ shell_batch() {
 }
 
 suites() {
-    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites dir suite rc bad=0
+    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv dir suite rc bad=0
     [ ! -L "$log" ] || return 1
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
+    bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
+    awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
+    awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     sed -n 's|/[^/]*$||p' "$tmp/changed" | awk '$0!="scripts"' | sort -u > "$tmp/dirs" || return 1
-    cp "$tmp/impacted" "$tmp/union" || return 1
     git ls-files | awk '/(^|\/)test-[^\/]*\.sh$|\.test\.(mjs|cjs|js|ts)$/' > "$tmp/tracked" || return 1
+    : > "$tmp/touched" || return 1
     while IFS= read -r dir; do
-        awk -v d="$dir/" 'index($0,d)==1' "$tmp/tracked" >> "$tmp/union" || return 1
+        awk -v d="$dir/" 'index($0,d)==1' "$tmp/tracked" >> "$tmp/touched" || return 1
     done < "$tmp/dirs"
-    sort -u "$tmp/union" > "$tmp/all" || return 1
+    sort -u "$tmp/impacted" "$tmp/touched" > "$tmp/all" || return 1
+    sort -u "$tmp/local" "$tmp/touched" > "$tmp/here" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/all") || return 1
-    : > "$tmp/passed" || return 1
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" || return 1
     reuse || return 1
-    shell_batch "$tmp/impacted" --impacted "$mb..$tip" . || bad=1
+    if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then
+        bash "$impact" --fast-local "$mb..$tip" || bad=1
+        if [ -f "$record" ]; then
+            awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
+        fi
+    fi
+    shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
     while IFS= read -r dir; do
-        awk -v d="$dir/" 'index($0,d)==1' "$tmp/all" > "$tmp/group" || return 1
+        awk -v d="$dir/" 'index($0,d)==1' "$tmp/here" > "$tmp/group" || return 1
         shell_batch "$tmp/group" "$dir" || bad=1
     done < "$tmp/dirs"
     while IFS= read -r suite; do
@@ -190,11 +213,20 @@ suites() {
         rc=0
         bash "$impact" --run "$suite" || rc=$?
         printf '%s %s %s\n' "$tip" "$suite" "$rc" >> "$log" || return 1
-        if [ "$rc" = 0 ]; then echo "$suite" >> "$tmp/passed"; else bad=1; fi
-    done < "$tmp/all"
-    awk 'FILENAME==ARGV[1] {seen[$0];next} $0 in seen {print "SUITE " $0 " = PASS"}' \
-        "$tmp/passed" "$tmp/impacted" > "$tmp/verdicts" || return 1
-    HIMMEL_SUITES_LOCAL=1 bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" || bad=1
+        if [ "$rc" = 0 ]; then echo "$suite" >> "$tmp/passed"; else echo "$suite" >> "$tmp/failed"; bad=1; fi
+    done < "$tmp/here"
+    awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
+        FILENAME==ARGV[2] {failed[$0];next}
+        FILENAME==ARGV[3] {passed[$0];next}
+        FILENAME==ARGV[4] {skipped[$1]=$2;next}
+        FILENAME==ARGV[5] {ci[$0];next}
+        $0 in failed {next}
+        $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
+        $0 in passed {print "SUITE " $0 " = PASS"; next}
+        $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
+        $0 in ci {print "SUITE " $0 " = CI"}' \
+        "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/impacted" > "$tmp/verdicts" || return 1
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" || bad=1
     return "$bad"
 }
 
