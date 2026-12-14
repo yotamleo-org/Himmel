@@ -1,0 +1,845 @@
+# shellcheck shell=bash
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+st_tokenize() {
+    local LC_ALL=C
+    local s="$1" n i c c2 c3 ctx='' top w='' win=0 wq=0 wx=0 wg=0 wqpos=-1
+    local rop='' fd op rest body j bad=0 hd_n=0 hd_i=0
+    local -a hd_d hd_q hd_t
+    ST_OK=0 ST_N=0 ST_NSEG=0 ST_SUBST=0 ST_HEREDOC=0 ST_ANSIC=0 ST_COMMENT=0
+    ST_W=() ST_Q=() ST_X=() ST_G=() ST_A=() ST_S=() ST_RO=() ST_SEP=()
+    n=${#s}
+    [ "$n" -le 8192 ] || return 1
+    i=0
+    while [ "$i" -lt "$n" ]; do
+        c=${s:i:1}
+        top=''
+        [ -z "$ctx" ] || top=${ctx:${#ctx}-1:1}
+        if [ "$top" = D ]; then
+            case "$c" in
+                '"') ctx=${ctx%?}; i=$((i + 1)) ;;
+                '\')
+                    c2=${s:i+1:1}
+                    case "$c2" in
+                        '$'|'`'|'"'|'\') _st_q; w=$w$c2; i=$((i + 2)) ;;
+                        $'\n') i=$((i + 2)) ;;
+                        *) _st_q; w=$w'\'; i=$((i + 1)) ;;
+                    esac
+                    ;;
+                '$')
+                    if [ "${s:i+1:1}" = '(' ]; then
+                        ST_SUBST=1; _st_seg '$('; ctx=${ctx}P; i=$((i + 2))
+                    else
+                        _st_q; wx=1; w=$w'$'; i=$((i + 1))
+                    fi
+                    ;;
+                '`')
+                    case "$ctx" in *B*) return 1 ;; esac
+                    ST_SUBST=1; _st_seg '`'; ctx=${ctx}B; i=$((i + 1))
+                    ;;
+                *) _st_q; w=$w$c; i=$((i + 1)) ;;
+            esac
+            continue
+        fi
+        case "$c" in
+            ' '|$'\t') _st_word; i=$((i + 1)) ;;
+            $'\n')
+                _st_seg nl; i=$((i + 1))
+                [ "$hd_i" -ge "$hd_n" ] || _st_heredocs
+                ;;
+            "'")
+                rest=${s:i+1}
+                case "$rest" in *"'"*) ;; *) return 1 ;; esac
+                body=${rest%%"'"*}
+                _st_q; w=$w$body; i=$((i + ${#body} + 2))
+                ;;
+            '"') _st_q; ctx=${ctx}D; i=$((i + 1)) ;;
+            '\')
+                c2=${s:i+1:1}
+                case "$c2" in
+                    $'\n') i=$((i + 2)) ;;
+                    '') _st_q; w=$w'\'; i=$((i + 1)) ;;
+                    *) _st_q; w=$w$c2; i=$((i + 2)) ;;
+                esac
+                ;;
+            '$')
+                c2=${s:i+1:1}
+                case "$c2" in
+                    "'")
+                        ST_ANSIC=1; body=''; j=$((i + 2))
+                        while [ "$j" -lt "$n" ]; do
+                            c3=${s:j:1}
+                            if [ "$c3" = '\' ]; then
+                                body=$body${s:j:2}; j=$((j + 2))
+                            elif [ "$c3" = "'" ]; then
+                                break
+                            else
+                                body=$body$c3; j=$((j + 1))
+                            fi
+                        done
+                        [ "$j" -lt "$n" ] || return 1
+                        _st_ansic_e "$body" || return 1; body=$_ST_DEC
+                        _st_q; w=$w$body; i=$((j + 1))
+                        ;;
+                    '"') _st_q; ctx=${ctx}D; i=$((i + 2)) ;;
+                    '(') ST_SUBST=1; _st_seg '$('; ctx=${ctx}P; i=$((i + 2)) ;;
+                    '{')
+                        rest=${s:i+2}
+                        body=${rest%%\}*}
+                        [ "$body" != "$rest" ] || return 1
+                        case "$body" in ''|*[!A-Za-z0-9_#!@*?$-]*) return 1 ;; esac
+                        win=1; wx=1; w=$w'${'$body'}'; i=$((i + ${#body} + 3))
+                        ;;
+                    *) win=1; wx=1; w=$w'$'; i=$((i + 1)) ;;
+                esac
+                ;;
+            '`')
+                if [ "$top" = B ]; then
+                    _st_seg '`'; ctx=${ctx%?}; _st_resume
+                else
+                    ST_SUBST=1; _st_seg '`'; ctx=${ctx}B
+                fi
+                i=$((i + 1))
+                ;;
+            '#')
+                if [ "$win" = 0 ]; then
+                    ST_COMMENT=1; rest=${s:i}; body=${rest%%$'\n'*}; i=$((i + ${#body}))
+                else
+                    w=$w'#'; i=$((i + 1))
+                fi
+                ;;
+            ';')
+                [ "${s:i+1:1}" != ';' ] || return 1
+                _st_seg ';'; i=$((i + 1))
+                ;;
+            '&')
+                c2=${s:i+1:1}
+                case "$c2" in
+                    '&') _st_seg '&&'; i=$((i + 2)) ;;
+                    '>')
+                        _st_word
+                        [ -z "$rop" ] || return 1
+                        if [ "${s:i+2:1}" = '>' ]; then rop='&>>'; i=$((i + 3)); else rop='&>'; i=$((i + 2)); fi
+                        ;;
+                    *) _st_seg '&'; i=$((i + 1)) ;;
+                esac
+                ;;
+            '|')
+                c2=${s:i+1:1}
+                case "$c2" in
+                    '|') _st_seg '||'; i=$((i + 2)) ;;
+                    '&') _st_seg '|&'; i=$((i + 2)) ;;
+                    *) _st_seg '|'; i=$((i + 1)) ;;
+                esac
+                ;;
+            '(') _st_seg '('; ctx=${ctx}S; i=$((i + 1)) ;;
+            ')')
+                case "$top" in
+                    P|S) _st_seg ')'; ctx=${ctx%?}; _st_resume; i=$((i + 1)) ;;
+                    *) return 1 ;;
+                esac
+                ;;
+            '<'|'>')
+                fd=''
+                if [ "$win" = 1 ] && [ "$wq" = 0 ] && [ -z "$rop" ]; then
+                    case "$w" in *[!0-9]*) ;; *) fd=$w; w=''; win=0; wqpos=-1 ;; esac
+                fi
+                _st_word
+                [ -z "$rop" ] || return 1
+                c2=${s:i+1:1}
+                c3=${s:i+2:1}
+                if [ "$c" = '<' ]; then
+                    case "$c2" in
+                        '<')
+                            if [ "$c3" = '<' ]; then op='<<<'
+                            elif [ "$c3" = '-' ]; then op='<<-'; ST_HEREDOC=1
+                            else op='<<'; ST_HEREDOC=1
+                            fi
+                            ;;
+                        '&') op='<&' ;;
+                        '>') op='<>' ;;
+                        '(') op='<(' ;;
+                        *) op='<' ;;
+                    esac
+                else
+                    case "$c2" in
+                        '>') op='>>' ;;
+                        '&') op='>&' ;;
+                        '|') op='>|' ;;
+                        '(') op='>(' ;;
+                        *) op='>' ;;
+                    esac
+                fi
+                case "$op" in
+                    '<('|'>(')
+                        [ -z "$fd" ] || return 1
+                        ST_SUBST=1; _st_seg "$op"; ctx=${ctx}P; i=$((i + 2))
+                        ;;
+                    *) rop=$fd$op; i=$((i + ${#op})) ;;
+                esac
+                ;;
+            *)
+                case "$c" in '*'|'?'|'['|'{') wg=1 ;; esac
+                win=1; w=$w$c; i=$((i + 1))
+                ;;
+        esac
+    done
+    [ -z "$ctx" ] || return 1
+    _st_word
+    [ -z "$rop" ] || return 1
+    ST_SEP[ST_NSEG]=''
+    ST_NSEG=$((ST_NSEG + 1))
+    [ "$bad" = 0 ] || return 1
+    ST_OK=1
+    return 0
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+_st_q() {
+    [ "$wqpos" -ge 0 ] || wqpos=${#w}
+    wq=1; win=1
+}
+
+# shellcheck disable=SC1003 # literal \ bytes, not escaped quotes
+_st_ansic_e() {
+    local r=$1
+    case "$r" in
+        *'\c\'*)
+            while [ -n "$r" ]; do
+                case "$r" in
+                    '\c\'*) return 1 ;;
+                    '\'?*) r=${r:2} ;;
+                    *) r=${r:1} ;;
+                esac
+            done ;;
+    esac
+    if [ "${BASH_VERSINFO[0]}" -gt 4 ] \
+        || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
+        eval '_ST_DEC=${1@E}'
+    else
+        _st_ansic_walk "$1"
+    fi
+}
+
+_st_emit() {
+    local ch
+    [ "$1" -gt 0 ] || return 1
+    printf -v ch '\\0%03o' "$1"
+    printf -v ch '%b' "$ch"
+    _ST_DEC=$_ST_DEC$ch
+}
+
+# shellcheck disable=SC1003 # literal \ bytes
+_st_ansic_walk() {
+    local b=$1 n=${#1} i=0 c k v d max
+    _ST_DEC=''
+    while [ "$i" -lt "$n" ]; do
+        c=${b:i:1}
+        if [ "$c" != '\' ]; then _ST_DEC=$_ST_DEC$c; i=$((i + 1)); continue; fi
+        c=${b:i+1:1}
+        k=$((i + 2)); v=''
+        case "$c" in
+            a) _ST_DEC=$_ST_DEC$'\007' ;;
+            b) _ST_DEC=$_ST_DEC$'\010' ;;
+            e | E) _ST_DEC=$_ST_DEC$'\033' ;;
+            f) _ST_DEC=$_ST_DEC$'\014' ;;
+            n) _ST_DEC=$_ST_DEC$'\n' ;;
+            r) _ST_DEC=$_ST_DEC$'\r' ;;
+            t) _ST_DEC=$_ST_DEC$'\t' ;;
+            v) _ST_DEC=$_ST_DEC$'\013' ;;
+            '\') _ST_DEC=$_ST_DEC'\' ;;
+            "'") _ST_DEC=$_ST_DEC"'" ;;
+            '"') _ST_DEC=$_ST_DEC'"' ;;
+            '?') _ST_DEC=$_ST_DEC'?' ;;
+            [0-7])
+                k=$((i + 1))
+                while [ "${#v}" -lt 3 ]; do
+                    d=${b:k:1}
+                    case "$d" in [0-7]) v=$v$d; k=$((k + 1)) ;; *) break ;; esac
+                done
+                _st_emit $((8#$v & 255)) || return 0
+                ;;
+            x | u | U)
+                case "$c" in x) max=2 ;; u) max=4 ;; *) max=8 ;; esac
+                while [ "${#v}" -lt "$max" ]; do
+                    d=${b:k:1}
+                    case "$d" in [0-9A-Fa-f]) v=$v$d; k=$((k + 1)) ;; *) break ;; esac
+                done
+                if [ -z "$v" ]; then
+                    _ST_DEC=$_ST_DEC'\'$c
+                elif [ "$c" = x ]; then
+                    _st_emit $((16#$v)) || return 0
+                elif [ $((16#$v)) -ge 128 ]; then
+                    _ST_DEC=$_ST_DEC'\'$c$v
+                else
+                    _st_emit $((16#$v)) || return 0
+                fi
+                ;;
+            c)
+                d=${b:k:1}
+                if [ -z "$d" ]; then
+                    _ST_DEC=$_ST_DEC'\c'
+                else
+                    k=$((k + 1))
+                    if [ "$d" = '?' ]; then v=127; else printf -v v %d "'$d"; v=$((v & 31)); fi
+                    _st_emit "$v" || return 0
+                fi
+                ;;
+            '') _ST_DEC=$_ST_DEC'\'; k=$((i + 1)) ;;
+            *) _ST_DEC=$_ST_DEC'\'$c ;;
+        esac
+        i=$k
+    done
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+_st_word() {
+    local k e re='^[A-Za-z_][A-Za-z0-9_]*='
+    if [ "$win" = 1 ]; then
+        k=$ST_N
+        ST_W[k]=$w; ST_Q[k]=$wq; ST_X[k]=$wx; ST_G[k]=$wg
+        ST_S[k]=$ST_NSEG; ST_RO[k]=$rop; ST_A[k]=0
+        if [ -z "$rop" ] && [[ $w =~ $re ]]; then
+            e=${w%%=*}
+            if [ "$wqpos" -lt 0 ] || [ "$wqpos" -gt "${#e}" ]; then ST_A[k]=1; fi
+        fi
+        case "$rop" in
+            '<<'|'<<-'|[0-9]'<<'|[0-9]'<<-')
+                hd_d[hd_n]=$w; hd_q[hd_n]=$wq
+                case "$rop" in *-) hd_t[hd_n]=1 ;; *) hd_t[hd_n]=0 ;; esac
+                hd_n=$((hd_n + 1))
+                ;;
+        esac
+        ST_N=$((k + 1)); rop=''
+    fi
+    w=''; win=0; wq=0; wx=0; wg=0; wqpos=-1
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+_st_seg() {
+    _st_word
+    [ -z "$rop" ] || bad=1
+    ST_SEP[ST_NSEG]=$1
+    ST_NSEG=$((ST_NSEG + 1))
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+_st_resume() {
+    case "$ctx" in *D) win=1; wq=1; [ "$wqpos" -ge 0 ] || wqpos=0 ;; esac
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+_st_heredocs() {
+    local d line t
+    while [ "$hd_i" -lt "$hd_n" ]; do
+        d=${hd_d[hd_i]}
+        while [ "$i" -lt "$n" ]; do
+            rest=${s:i}
+            line=${rest%%$'\n'*}
+            i=$((i + ${#line} + 1))
+            if [ "${hd_t[hd_i]}" = 1 ]; then
+                while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done
+            fi
+            [ "$line" != "$d" ] || break
+            if [ "${hd_q[hd_i]}" = 0 ]; then
+                t=${line//\\\\/}
+                t=${t//\\\$/}
+                case "$t" in *'$'*|*'`'*) ST_SUBST=1 ;; esac
+            fi
+        done
+        hd_i=$((hd_i + 1))
+    done
+}
+
+# shellcheck disable=SC2034,SC2317,SC2329 # ST_LOWER is read by the caller; only block-edit calls it, the guard inlines the whole lib
+st_lower() {
+    local s="$1" u=ABCDEFGHIJKLMNOPQRSTUVWXYZ l=abcdefghijklmnopqrstuvwxyz i=0
+    while [ "$i" -lt 26 ]; do
+        s=${s//${u:i:1}/${l:i:1}}
+        i=$((i + 1))
+    done
+    ST_LOWER=$s
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+st_sed_inert() {
+    local LC_ALL=C s="$1" d n i c part=0 re='^([0-9]+(,([0-9]+|\$))?|\$)'
+    case "$s" in *$'\n'*) return 1 ;; esac
+    if [[ $s =~ $re ]]; then s=${s:${#BASH_REMATCH[0]}}; fi
+    case "$s" in p|d) return 0 ;; s?*) ;; *) return 1 ;; esac
+    d=${s:1:1}
+    case "$d" in '\'|' ') return 1 ;; esac
+    n=${#s}
+    i=2
+    while [ "$i" -lt "$n" ] && [ "$part" -lt 2 ]; do
+        c=${s:i:1}
+        if [ "$c" = '\' ]; then i=$((i + 2)); continue; fi
+        [ "$c" != "$d" ] || part=$((part + 1))
+        i=$((i + 1))
+    done
+    [ "$part" = 2 ] || return 1
+    case "${s:i}" in *[!gpiImM0-9]*) return 1 ;; esac
+    return 0
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+st_sed_args() {
+    local k=$1 inpl=$2 j sg a have=0 eo=0 scripts=''
+    sg=${ST_S[k]}
+    j=$((k + 1))
+    while [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ]; do
+        if [ -n "${ST_RO[j]}" ]; then j=$((j + 1)); continue; fi
+        a=${ST_W[j]}
+        if [ "$eo" = 0 ]; then
+            case "$a" in
+                -e|--expression)
+                    j=$((j + 1))
+                    [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ] || return 1
+                    _st_sed_script "$j" "${ST_W[j]}" || return 1
+                    ;;
+                --expression=*) _st_sed_script "$j" "${a#--expression=}" || return 1 ;;
+                -e?*) _st_sed_script "$j" "${a#-e}" || return 1 ;;
+                -f*|--file|--file=*) return 1 ;;
+                -i*|--in-place|--in-place=*) [ "$inpl" = 1 ] || return 1 ;;
+                -l|--line-length) j=$((j + 1)) ;;
+                --line-length=*|-l[0-9]*) ;;
+                --) eo=1 ;;
+                --posix|--debug|--sandbox|--quiet|--silent|--regexp-extended|--separate|--unbuffered|--null-data|--zero-terminated|--follow-symlinks) ;;
+                -*[!nErsuz]*) return 1 ;;
+                -?*) ;;
+                *)
+                    if [ "$have" = 0 ]; then
+                        _st_sed_script "$j" "$a" || return 1
+                    fi
+                    ;;
+            esac
+        elif [ "$have" = 0 ]; then
+            _st_sed_script "$j" "$a" || return 1
+        fi
+        j=$((j + 1))
+    done
+    [ "$have" = 1 ] || return 1
+    ST_SED_SCRIPTS=$scripts
+    return 0
+}
+
+# shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
+_st_sed_script() {
+    [ "${ST_X[$1]}" = 0 ] && [ "${ST_G[$1]}" = 0 ] || return 1
+    st_sed_inert "$2" || return 1
+    have=1
+    scripts="$scripts $1"
+}
+
+# shellcheck disable=SC2034,SC2317,SC2329 # ST_EXP is read by the caller; reached only through guard-unwrap's source
+st_expand() {
+    local LC_ALL=C _SX='' _SX_DQ=0 _SX_E=0 _SX_W='' _SX_Q=0 _SX_D=0 _SX_OVER=0
+    ST_EXP=''
+    [ "${#2}" -le 16384 ] || return 1
+    _stx_walk "$1" "$2" 0 0
+    [ "$_SX_OVER" = 0 ] || return 1
+    ST_EXP=$_SX
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_walk() {
+    local m=$1 s=$2 dq=$3 wb=$4 n=${#2} i=0 j o='' c c2 b e rest sq="'"
+    local -a hd_d hd_t hd_q
+    local hd_n=0 _SX_D=$((_SX_D + 1))
+    if [ "$_SX_D" -gt 32 ]; then _SX_OVER=1; _SX=$s; _SX_DQ=$dq; return; fi
+    while [ "$i" -lt "$n" ]; do
+        c=${s:i:1}
+        case $c in
+            '\')
+                if [ "${s:i+1:1}" = $'\n' ]; then i=$((i + 2)); continue; fi
+                o=$o${s:i:2}; i=$((i + 2)); continue ;;
+            '"') o=$o'"'; dq=$((1 - dq)); i=$((i + 1)); continue ;;
+            '`')
+                _stx_end "$s" $((i + 1)) B || { o=$o${s:i}; break; }
+                e=$_SX_E
+                _stx_walk "$m" "${s:i+1:e-i-2}" 0 0
+                o=$o'`'$_SX'`'; i=$e; continue ;;
+            '$')
+                while [ "${s:i+1:2}" = $'\\\n' ]; do s=${s:0:i+1}${s:i+3}; n=${#s}; done
+                c2=${s:i+1:1}
+                case $c2 in
+                    '(')
+                        _stx_end "$s" $((i + 2)) P || { o=$o${s:i}; break; }
+                        e=$_SX_E
+                        if [ "${s:i+2:1}" = '(' ]; then
+                            o=$o${s:i:e-i}
+                        else
+                            _stx_walk "$m" "${s:i+2:e-i-3}" 0 0
+                            o=$o'$('$_SX')'
+                        fi
+                        i=$e; continue ;;
+                    '{')
+                        _stx_end "$s" $((i + 2)) C "$dq" || { o=$o${s:i}; break; }
+                        e=$_SX_E
+                        b=${s:i+2:e-i-3}
+                        if _stx_param "$m" "$b" "$dq"; then o=$o$_SX; else o=$o'${'$b'}'; fi
+                        i=$e; continue ;;
+                    "'")
+                        if [ "$dq" = 0 ]; then
+                            _stx_ansi "$s" $((i + 2)) || { _SX=$s; _SX_DQ=$dq; return; }
+                            b=$_SX_W
+                            b=${b//$sq/$sq\\$sq$sq}; o=$o$sq$b$sq; i=$_SX_E; continue
+                        fi ;;
+                    '"')
+                        if [ "$dq" = 0 ]; then o=$o'"'; dq=1; i=$((i + 2)); continue; fi ;;
+                    [A-Za-z_])
+                        rest=${s:i+1}
+                        b=${rest%%[!A-Za-z0-9_]*}
+                        j=$((i + 1 + ${#b}))
+                        if [ "$m" = text ]; then o=$o'$'$b; i=$j; continue; fi
+                        while :; do
+                            if [ "${s:j:1}" = '[' ]; then
+                                rest=${s:j}; b=${rest%%]*}
+                                [ "$b" != "$rest" ] || break
+                                j=$((j + ${#b} + 1)); continue
+                            fi
+                            [ "${s:j:1}" = ':' ] || break
+                            case ${s:j+1:1} in [aAcehlPqQrtu]) ;; *) break ;; esac
+                            j=$((j + 2))
+                            while case ${s:j:1} in [0-9]) true ;; *) false ;; esac; do j=$((j + 1)); done
+                        done
+                        i=$j; continue ;;
+                    [0-9@*#?\$!-])
+                        [ "$m" = text ] && o=$o'$'$c2
+                        i=$((i + 2)); continue ;;
+                esac
+                o=$o'$'; i=$((i + 1)); continue ;;
+        esac
+        if [ "$dq" = 1 ]; then o=$o$c; i=$((i + 1)); continue; fi
+        case $c in
+            "'")
+                rest=${s:i+1}; b=${rest%%\'*}
+                [ "$b" != "$rest" ] || { o=$o${s:i}; break; }
+                o=$o$sq$b$sq; i=$((i + ${#b} + 2)); continue ;;
+            '#')
+                if [ "$wb" = 1 ]; then o=$o'\#'; i=$((i + 1)); continue; fi
+                case ${s:i-1:1} in
+                    ' ' | $'\t' | $'\n' | ';' | '|' | '&' | '(' | ')' | '<' | '>') ;;
+                    *) [ "$i" = 0 ] || { o=$o$c; i=$((i + 1)); continue; } ;;
+                esac
+                rest=${s:i}; b=${rest%%$'\n'*}
+                o=$o$b; i=$((i + ${#b})); continue ;;
+            $'\n')
+                if [ "$wb" = 1 ]; then o="$o "; i=$((i + 1)); continue; fi
+                o=$o$c; i=$((i + 1))
+                [ "$hd_n" = 0 ] || _stx_bodies
+                hd_n=0; continue ;;
+            '<')
+                if [ "$wb" = 0 ] && [ "${s:i:2}" = '<<' ]; then
+                    if [ "${s:i:3}" = '<<<' ]; then o=$o'<<<'; i=$((i + 3)); continue; fi
+                    j=$((i + 2)); b=0
+                    [ "${s:j:1}" != '-' ] || { b=1; j=$((j + 1)); }
+                    while case ${s:j:1} in ' ' | $'\t') true ;; *) false ;; esac; do j=$((j + 1)); done
+                    _stx_hdword "$s" "$j"
+                    if [ -n "$_SX_W" ] || [ "$_SX_Q" = 1 ]; then
+                        hd_d[hd_n]=$_SX_W; hd_t[hd_n]=$b; hd_q[hd_n]=$_SX_Q; hd_n=$((hd_n + 1))
+                        o="$o "; i=$_SX_E; continue
+                    fi
+                fi ;;
+        esac
+        if [ "$wb" = 1 ]; then
+            case $c in ';' | '|' | '&' | '<' | '>' | '(' | ')') o=$o'\'$c; i=$((i + 1)); continue ;; esac
+        fi
+        o=$o$c; i=$((i + 1))
+    done
+    _SX=$o
+    _SX_DQ=$dq
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_bodies() {
+    local k=0 p q l line lift='' rest
+    while [ "$k" -lt "$hd_n" ]; do
+        while [ "$i" -lt "$n" ]; do
+            j=$i; line=''
+            while :; do
+                rest=${s:j}; l=${rest%%$'\n'*}
+                j=$((j + ${#l} + 1))
+                if [ "${hd_q[k]}" = 0 ] && [ "$j" -le "$n" ]; then
+                    rest=${l##*[!\\]}
+                    [ "$rest" != "$l" ] || rest=$l
+                    if [ $((${#rest} % 2)) = 1 ]; then line=$line${l%?}; continue; fi
+                fi
+                line=$line$l; break
+            done
+            if [ "${hd_t[k]}" = 1 ]; then
+                while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done
+            fi
+            if [ "$line" = "${hd_d[k]}" ]; then i=$j; break; fi
+            if [ "${hd_q[k]}" = 0 ]; then
+                p=$i
+                while [ "$p" -lt $((j - 1)) ]; do
+                    case ${s:p:1} in
+                        '\') p=$((p + 2)); continue ;;
+                        '$' | '`')
+                            while [ "${s:p:1}" = '$' ] && [ "${s:p+1:2}" = $'\\\n' ]; do
+                                s=${s:0:p+1}${s:p+3}; n=${#s}; j=$((j - 2))
+                            done
+                            if [ "${s:p:1}" = '`' ]; then
+                                _stx_end "$s" $((p + 1)) B || { j=$((n + 1)); break; }
+                                q=$_SX_E; _stx_walk "$m" "${s:p+1:q-p-2}" 0 0
+                            elif [ "${s:p+1:1}" = '(' ]; then
+                                _stx_end "$s" $((p + 2)) P || { j=$((n + 1)); break; }
+                                q=$_SX_E; _stx_walk "$m" "${s:p+2:q-p-3}" 0 0
+                            else
+                                p=$((p + 1)); continue
+                            fi
+                            lift=$lift$_SX$'\n'; p=$q
+                            if [ "$p" -ge "$j" ]; then
+                                rest=${s:p}; l=${rest%%$'\n'*}; j=$((p + ${#l} + 1))
+                            fi
+                            continue ;;
+                    esac
+                    p=$((p + 1))
+                done
+            fi
+            i=$j
+        done
+        k=$((k + 1))
+    done
+    [ "$i" -le "$n" ] || i=$n
+    o=$o$lift
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_end() {
+    local s=$1 i=$2 st=$3 n=${#1} c t rest b
+    [ "$st" != C ] || [ "${4:-0}" = 0 ] || st=E
+    while [ "$i" -lt "$n" ]; do
+        [ "${#st}" -le 32 ] || { _SX_OVER=1; _SX_E=-1; return 1; }
+        c=${s:i:1}; t=${st#"${st%?}"}
+        case $t in
+            B)
+                case $c in
+                    '\') i=$((i + 2)); continue ;;
+                    '`') st=${st%?} ;;
+                esac ;;
+            D)
+                case $c in
+                    '\') i=$((i + 2)); continue ;;
+                    '"') st=${st%?} ;;
+                    '`') st=${st}B ;;
+                    '$')
+                        case ${s:i+1:1} in
+                            '(') st=${st}P; i=$((i + 2)); continue ;;
+                            '{') st=${st}E; i=$((i + 2)); continue ;;
+                        esac ;;
+                esac ;;
+            *)
+                case $c in
+                    '\') i=$((i + 2)); continue ;;
+                    "'")
+                        if [ "$t" != E ]; then
+                            rest=${s:i+1}; b=${rest%%\'*}
+                            [ "$b" != "$rest" ] || break
+                            i=$((i + ${#b} + 2)); continue
+                        fi ;;
+                    '"') st=${st}D ;;
+                    '`') st=${st}B ;;
+                    '$')
+                        case ${s:i+1:1} in
+                            '(') st=${st}P; i=$((i + 2)); continue ;;
+                            '{')
+                                if [ "$t" = E ]; then st=${st}E; else st=${st}C; fi
+                                i=$((i + 2)); continue ;;
+                            "'")
+                                if [ "$t" != E ]; then
+                                    _stx_ansi "$s" $((i + 2)) || return 1; i=$_SX_E; continue
+                                fi ;;
+                        esac ;;
+                    '(') case $t in P | p) st=${st}p ;; esac ;;
+                    ')') case $t in P | p) st=${st%?} ;; esac ;;
+                    '}') case $t in C | E) st=${st%?} ;; esac ;;
+                    '#')
+                        case $t in
+                            P | p)
+                                case ${s:i-1:1} in
+                                    ' ' | $'\t' | $'\n' | ';' | '|' | '&' | '(')
+                                        rest=${s:i}; b=${rest%%$'\n'*}
+                                        i=$((i + ${#b})); continue ;;
+                                esac ;;
+                        esac ;;
+                esac ;;
+        esac
+        i=$((i + 1))
+        [ -n "$st" ] || { _SX_E=$i; return 0; }
+    done
+    _SX_E=-1
+    return 1
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_ansi() {
+    local s=$1 j=$2 n=${#1} c body=''
+    while [ "$j" -lt "$n" ]; do
+        c=${s:j:1}
+        if [ "$c" = '\' ]; then
+            body=$body${s:j:2}; j=$((j + 2))
+        elif [ "$c" = "'" ]; then
+            break
+        else
+            body=$body$c; j=$((j + 1))
+        fi
+    done
+    _SX_E=$((j + 1))
+    _st_ansic_e "$body" || { _SX_OVER=1; _SX_W=''; return 1; }
+    _SX_W=$_ST_DEC
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_hdword() {
+    local s=$1 j=$2 n=${#1} c w='' q=0 rest b
+    while [ "$j" -lt "$n" ]; do
+        c=${s:j:1}
+        case $c in
+            ' ' | $'\t' | $'\n' | ';' | '|' | '&' | '<' | '>' | '(' | ')') break ;;
+            "'") rest=${s:j+1}; b=${rest%%\'*}; w=$w$b; q=1; j=$((j + ${#b} + 2)) ;;
+            '\') w=$w${s:j+1:1}; q=1; j=$((j + 2)) ;;
+            '"')
+                q=1; j=$((j + 1))
+                while [ "$j" -lt "$n" ]; do
+                    c=${s:j:1}
+                    if [ "$c" = '"' ]; then j=$((j + 1)); break; fi
+                    if [ "$c" = '\' ]; then
+                        case ${s:j+1:1} in
+                            '$' | '`' | '"' | '\') w=$w${s:j+1:1}; j=$((j + 2)); continue ;;
+                            $'\n') j=$((j + 2)); continue ;;
+                        esac
+                    fi
+                    w=$w$c; j=$((j + 1))
+                done ;;
+            '$')
+                case ${s:j+1:1} in
+                    "'") _stx_ansi "$s" $((j + 2)) || { _SX_W=''; _SX_Q=1; return 1; }; w=$w$_SX_W; q=1; j=$_SX_E ;;
+                    '"') j=$((j + 1)) ;;
+                    *) w=$w'$'; j=$((j + 1)) ;;
+                esac ;;
+            *) w=$w$c; j=$((j + 1)) ;;
+        esac
+    done
+    _SX_W=$w; _SX_Q=$q; _SX_E=$j
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_param() {
+    local m=$1 b=$2 dq=$3 r f d cl t k a np=0 pe=0 o='' re
+    local -a tp
+    r=$b
+    if [ "${r:0:1}" = '(' ]; then
+        r=${r:1}
+        while :; do
+            f=${r:0:1}; r=${r:1}
+            case $f in
+                ')') break ;;
+                l | r | j | s | Z | _ | g | I)
+                    d=${r:0:1}
+                    case $d in
+                        '') return 1 ;;
+                        '(') cl=')' ;;
+                        '[') cl=']' ;;
+                        '{') cl='}' ;;
+                        '<') cl='>' ;;
+                        *) cl=$d ;;
+                    esac
+                    case $f in l | r) k=3 ;; *) k=1 ;; esac
+                    a=0
+                    while [ "$a" -lt "$k" ] && [ "${r:0:1}" = "$d" ]; do
+                        r=${r:1}; t=${r%%"$cl"*}
+                        [ "$t" != "$r" ] || return 1
+                        r=${r:${#t}+1}
+                        if [ "$pe" = 1 ]; then _st_ansic_e "$t" || { _SX_OVER=1; return 1; }; t=$_ST_DEC; fi
+                        case $f in
+                            l | r) [ "$a" = 0 ] || { tp[np]=$t; np=$((np + 1)); } ;;
+                            j | s) tp[np]=$t; np=$((np + 1)) ;;
+                        esac
+                        a=$((a + 1))
+                    done
+                    [ "$a" -gt 0 ] || return 1 ;;
+                p) pe=1 ;;
+                [#%@AabcCDefFikLnoOPqQtuUvVwWXz0~^=SBEMNRm*]) ;;
+                *) return 1 ;;
+            esac
+        done
+    fi
+    a=0
+    while [ "$a" -lt 2 ]; do
+        case ${r:0:1} in
+            '#' | '!' | '^' | '=' | '~' | '+')
+                case ${r:1:1} in
+                    [A-Za-z0-9_@*#?\$!^=~+-]) r=${r:1}; a=$((a + 1)); continue ;;
+                esac ;;
+        esac
+        break
+    done
+    case ${r:0:1} in
+        [A-Za-z_]) t=${r%%[!A-Za-z0-9_]*} ;;
+        [0-9]) t=${r%%[!0-9]*} ;;
+        [@*#?\$!-]) t=${r:0:1} ;;
+        *) return 1 ;;
+    esac
+    r=${r:${#t}}
+    while [ "${r:0:1}" = '[' ]; do
+        t=${r%%]*}
+        [ "$t" != "$r" ] || return 1
+        case $t in *'$('* | *'`'* | '['*'['*) return 1 ;; esac
+        r=${r:${#t}+1}
+    done
+    case $r in
+        '' | '*' | '@') ;;
+        '::='*) tp[np]=${r:3}; np=$((np + 1)) ;;
+        ':-'* | ':='* | ':+'*) tp[np]=${r:2}; np=$((np + 1)) ;;
+        '-'* | '='* | '+'*) tp[np]=${r:1}; np=$((np + 1)) ;;
+        ':?'* | '?'* | '#'* | '%'* | ':#'* | '^'* | ','* | '~'*) ;;
+        '@'[QEPAKakuUL]) ;;
+        '/'* | ':/'*)
+            r=${r#:}; r=${r#/}
+            case $r in '/'* | '#'* | '%'*) r=${r:1} ;; esac
+            if _stx_slash "$r"; then tp[np]=${r:_SX_E+1}; np=$((np + 1)); fi ;;
+        ':'*)
+            case $r in *':s'* | *':S'* | *':g'* | *':G'* | *':&'*) return 1 ;; esac
+            re='^(:[aAcehlPqQrtu][0-9]*)+$'
+            if ! [[ $r =~ $re ]]; then
+                case ${r:1:1} in [0-9' '\$'('A-Za-z_]) ;; *) return 1 ;; esac
+            fi ;;
+        *) return 1 ;;
+    esac
+    _SX=''
+    [ "$m" = text ] || return 0
+    if [ "$np" = 0 ]; then _SX='${'$b'}'; return 0; fi
+    k=0
+    while [ "$k" -lt "$np" ]; do
+        _stx_walk "$m" "${tp[k]}" "$dq" 1
+        o=$o$_SX
+        [ "$_SX_DQ" = "$dq" ] || o=$o'"'
+        k=$((k + 1))
+    done
+    _SX=$o
+}
+
+# shellcheck disable=SC2317,SC2329
+_stx_slash() {
+    local s=$1 n=${#1} i=0 c rest b
+    while [ "$i" -lt "$n" ]; do
+        c=${s:i:1}
+        case $c in
+            '\') i=$((i + 2)); continue ;;
+            "'" | '"')
+                rest=${s:i+1}; b=${rest%%"$c"*}
+                [ "$b" != "$rest" ] || break
+                i=$((i + ${#b} + 2)); continue ;;
+            '$')
+                case ${s:i+1:1} in
+                    '(') _stx_end "$s" $((i + 2)) P || break; i=$_SX_E; continue ;;
+                    '{') _stx_end "$s" $((i + 2)) C || break; i=$_SX_E; continue ;;
+                esac ;;
+            '/') _SX_E=$i; return 0 ;;
+        esac
+        i=$((i + 1))
+    done
+    _SX_E=-1
+    return 1
+}

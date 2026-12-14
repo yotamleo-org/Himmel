@@ -304,8 +304,7 @@
         "lean-skills@himmel",
         "find-docs@himmel",
         "graphify@himmel",
-        "pstack@himmel",
-        "himmel-guard@himmel"
+        "pstack@himmel"
       ],
       "contextBudget": 50000,
       "contextMode": "standard",

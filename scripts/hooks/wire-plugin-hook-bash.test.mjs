@@ -241,7 +241,7 @@ test('block-busy-loop.sh is a plugin-sourced Bash entry, never a $CLAUDE_PROJECT
   const entries = pre.filter((g) => g.hooks.some((h) => h.command.includes('block-busy-loop.sh')));
   assert.equal(entries.length, 1);
   assert.equal(entries[0].matcher, 'Bash');
-  assert.equal(entries[0].hooks[0].command, `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"`);
+  assert.equal(entries[0].hooks[0].command, `${gate()}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"`);
 });
 
 test('redirect-webfetch-walled-hosts.sh is a plugin-sourced WebFetch entry, never a $CLAUDE_PROJECT_DIR one', () => {
@@ -507,6 +507,7 @@ const SLICE_A_SCOPED = [
   'inject-where-are-we.sh', 'inject-doc-freshness.sh', 'inject-worktree-nudge.sh', 'record-hook-integrity.sh',
   'record-primary-baseline.sh', 'readiness-session.sh', 'refresh-where-are-we-on-end.sh', 'jira-nudge-on-end.sh',
   'telegram-session-end.sh', 'telegram-notification.sh', 'suggest-missing-path.sh',
+  'block-busy-loop.sh', 'block-token-shaped-web-query.sh',
 ];
 
 test('the slice A inventory marks exactly the spec 2.5 slice A rows himmelScope true; the slice B rows stay false', () => {
@@ -514,7 +515,7 @@ test('the slice A inventory marks exactly the spec 2.5 slice A rows himmelScope 
   assert.deepEqual([...scoped].sort(), [...new Set(SLICE_A_SCOPED)].sort());
   const unscoped = wirer.EXPECTED_HOOKS.filter((row) => row.himmelScope !== true).map((row) => row.script);
   assert.deepEqual([...new Set(unscoped)].sort(), [
-    'block-agent-native-egress.sh', 'block-busy-loop.sh', 'block-token-shaped-web-query.sh',
+    'block-agent-native-egress.sh',
     'guard-judge-writes.sh', 'guard-rm-writes.sh',
     'peer-taint-gate.sh', 'peer-taint-mark.sh', 'peer-taint-resume.sh', 'phi-read-mark.sh',
   ]);
@@ -524,4 +525,36 @@ test('the structural rule refuses a project-relative row without himmelScope and
   assert.doesNotThrow(() => wirer.assertInventoryStructure(wirer.EXPECTED_HOOKS));
   const mutated = wirer.EXPECTED_HOOKS.map((row) => (row.script === PROJECT_HOOK ? { ...row, himmelScope: false } : row));
   assert.throws(() => wirer.assertInventoryStructure(mutated), /project-relative.*himmelScope/);
+});
+
+const GUARD_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-guard', 'hooks', 'hooks.json');
+
+test('the live himmel-guard hooks.json matches GUARD_HOOKS: the five universal fences and nothing else', () => {
+  assert.doesNotThrow(() => wirer.assertGuardHooks(readFileSync(GUARD_HOOKS_PATH, 'utf8')));
+  assert.equal(wirer.GUARD_HOOKS.length, 5);
+});
+
+test('himmel-guard matchers come from himmel-ops and an unreadable lookup fails closed', () => {
+  const guard = readFileSync(GUARD_HOOKS_PATH, 'utf8');
+  const ops = JSON.parse(readFileSync(join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json'), 'utf8'));
+  const privesc = ops.hooks.PreToolUse.find((group) => group.hooks[0].command.includes('/block-docker-privesc.sh"'));
+  privesc.matcher = '';
+  assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /no single matcher/);
+  privesc.matcher = 'Bash';
+  assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /inventory mismatch/);
+  assert.throws(() => wirer.assertGuardHooks(guard, '{"hooks":{}}'), /no single matcher/);
+});
+
+test('a drifted himmel-guard hooks.json fails --check without writing', () => {
+  const root = makeTmpDir('wire-guard-');
+  const dir = join(root, 'himmel-guard', 'hooks');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'hooks.json');
+  const text = readFileSync(GUARD_HOOKS_PATH, 'utf8').replace(' --himmel-skip', '');
+  writeFileSync(path, text);
+  const run = spawnSync(process.execPath, [WIRER, '--check', path], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /himmel-guard hook inventory mismatch/);
+  assert.equal(readFileSync(path, 'utf8'), text);
+  rmSync(root, { recursive: true, force: true });
 });

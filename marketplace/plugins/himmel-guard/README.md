@@ -1,9 +1,23 @@
 # himmel-guard
 
-Himmel's safety guards as a standalone plugin: install it with no himmel
-checkout. This first slice carries one guard family, the destructive-command
-guard (`hooks/block-destructive-commands.sh`), which denies `rm -rf`, force
-pushes, hard resets and similar before the Bash call runs.
+Himmel's universal safety guards as a standalone plugin: an optional global
+layer for projects that have no himmel checkout. Each guard refuses the tool call
+before it runs.
+
+| Guard | Refuses |
+|---|---|
+| `block-destructive-commands` | `rm -rf`, force pushes, hard resets and similar |
+| `block-docker-privesc` | containers that give root-equivalent access to the host |
+| `block-infra-destroy` | infrastructure teardown such as `terraform destroy` |
+| `block-busy-loop` | sleepless busy loops and CPU load tools (`stress`, `taskset`, `numactl`) |
+| `block-token-shaped-web-query` | a web search or fetch that holds an access token |
+
+Inside a himmel checkout or an adopted repo with `himmel-ops@himmel` installed
+and enabled, a guard stays quiet where himmel already runs it: the docker and
+infrastructure guards only where the repo has its own `scripts/hooks/` copy.
+Without `himmel-ops` the guards keep running. A repo whose own
+`.claude/settings.json` wires a guard as a hook for that tool also keeps it quiet,
+so it fires once.
 
 The plugin runs with no himmel checkout. Registering the marketplace takes
 either one clone of the repo (`git clone https://github.com/yotamleo-org/Himmel`)
@@ -24,41 +38,60 @@ With no clone, declare the marketplace in `extraKnownMarketplaces` with a
 himmel has not run this form live).
 
 Needs `bash` and `jq` on the machine. A missing `jq` or a malformed payload
-fails closed (the call is denied).
+fails closed (the call is denied). The docker guard also needs `shfmt`; without
+it, a command that names docker or podman is refused.
 
-## On by default, and how to opt out
+## Optional: how to turn it on
 
-The starter install enables this plugin: `himmel-guard@himmel` is `true` in
-the `enabledPlugins` map of `docs/setup/settings-template.json`, so a fresh
-install refuses destructive commands with no extra step. To opt out:
+The himmel install puts this plugin on disk and leaves it disabled. To turn it
+on:
 
 ```text
-/profile disable himmel-guard@himmel
+/profile enable himmel-guard@himmel
 ```
 
-(or `claude plugin disable himmel-guard@himmel --scope user`). A later
-`/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` rewrites the template map
-verbatim and turns it back on, so to keep it off permanently also record
-`"himmel-guard@himmel": false` under `enabledPlugins` in
+A later `/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` rewrites the
+template map verbatim and turns it off again, so to keep it on also record
+`"himmel-guard@himmel": true` under `enabledPlugins` in
 `~/.claude/settings.local.json`. Claude Code does not read that file at
-runtime; himmel's reconcile reads it as an override input and copies the
-`false` into `settings.json` on its next run. To turn it back on, run
-`/profile enable himmel-guard@himmel` and remove that `false` override from
-`~/.claude/settings.local.json` too, or the next reconcile disables it again.
+runtime; himmel's reconcile reads it as an override input.
+
+## Optional deny rules
+
+The guards above do not replace Claude Code's own permission rules. To refuse
+these commands outright in every project, add them to `permissions.deny` in
+`~/.claude/settings.json`:
+
+```json
+"permissions": {
+  "deny": [
+    "Bash(git checkout -- *)",
+    "Bash(git clean -f*)",
+    "Bash(git clean -d*)",
+    "Bash(git reset --hard*)",
+    "Bash(git rebase -i*)",
+    "Bash(git push --force-with-lease*)",
+    "Bash(git push --delete*)",
+    "Bash(rm -r*)"
+  ]
+}
+```
 
 ## Layout
 
-The hook and its libraries are snapshot copies of files in `scripts/hooks/` and
-`scripts/guardrails/` in the harness, placing the guardrails library under hooks/guardrails/ so the
-hook resolves it from its own directory. Nothing keeps the copies in step, so they can lag the harness
-files. `hooks/translate-tool-call.sh` exists only in this plugin: it runs the guard on a payload in
-Claude's shape. Every path in `hooks/hooks.json` is rooted at `${CLAUDE_PLUGIN_ROOT}`; the one read of
-`$CLAUDE_PROJECT_DIR` is the check of the project's `.claude/settings.json`, and when that file already wires
-`block-destructive-commands.sh` the plugin hook exits 0 without running, so the guard fires once.
-The harness keeps its own wiring: this plugin copies the hook, it does not move it.
+`hooks/block-destructive-commands.sh` and its libraries are snapshot copies of
+files in the harness's `scripts/hooks/` and `scripts/guardrails/`; they can lag
+those files. `hooks/fences/` holds the other four guards and their libraries:
+their code matches the sources line for line, without the comments (the docker
+guard alone runs without `set -e`), and the test below fails when one drifts.
+`hooks/translate-tool-call.sh` exists only in this plugin: it runs a guard on a
+payload in Claude's shape, and with `--himmel-skip` stays quiet where himmel
+already runs that guard. Every path in `hooks/hooks.json` is rooted at
+`${CLAUDE_PLUGIN_ROOT}`. The harness keeps its own wiring: this plugin copies the
+guards, it does not move them.
 
 ## Test
 
-`bash marketplace/plugins/himmel-guard/test-himmel-guard.sh` installs only this
-plugin into an empty `HOME` and checks the installed hook denies a destructive
-payload.
+`bash marketplace/plugins/himmel-guard/test-himmel-guard.sh` checks that each
+guard fires once in a himmel-like repo and outside it, then installs only this
+plugin into an empty `HOME` and checks the installed copy.

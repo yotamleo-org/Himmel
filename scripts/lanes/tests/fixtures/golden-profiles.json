@@ -68,7 +68,7 @@
       "emilkowalski-skills@himmel": false,
       "pstack@himmel": true,
       "humanizer@himmel": false,
-      "himmel-guard@himmel": true,
+      "himmel-guard@himmel": false,
       "domain-modeling@himmel": false
     }
   },
