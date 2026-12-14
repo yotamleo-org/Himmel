@@ -137,5 +137,149 @@ else
     echo "SKIP scratch-anchor seam cases: no setsid or /proc"
 fi
 
+BIN="$REPO/scripts/himmelctl/bin.js"
+H="$tmp/cli"; CFG="$H/.himmel/config.json"
+mkdir -p "$H/.himmel"
+fixture; printf '{"CODEX_THREAD_ID":"x"}\n' > "$FX/environ.json"; MARKED="$FX"
+cli() {
+    local proc="$1"; shift
+    ( cd "$tmp" && HOME="$H" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_DIR="$H/.himmel" \
+        HIMMEL_CONFIG_AUDIT_DIR="$H/state" HIMMEL_CONFIG_AUDIT_ENV_FILE="$H/no.env" \
+        HIMMELCTL_OPERATOR_PROC="$proc" "$@" 2>&1 </dev/null )
+}
+marked() { out=$(cli "$MARKED" node "$BIN" config "$@"); rc=$?; }
+last() { printf '%s\n' "$out" | tail -n 1; }
+at_pty() {
+    out=$(cli "$CLEAN" python3 -I -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+        node "$BIN" config "$@"); rc=$?
+    out=${out//$'\r'/}
+}
+bytes() { if [ -e "$CFG" ]; then cksum < "$CFG"; else echo absent; fi; }
+reset_cfg() { printf '%s\n' "${1:-{\"version\":1\}}" > "$CFG"; before=$(bytes); }
+
+if ! command -v python3 >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    echo "SKIP config CLI cases: python3 and jq are needed"
+else
+reset_cfg
+marked set policy.guards.read-clamp off
+eq "(a) a marked process cannot set a guard" 3 "$rc"
+has "(a) the refusal names the marker" "env marker CODEX_THREAD_ID" "$out"
+eq "(a) and writes nothing" "$before" "$(bytes)"
+
+at_pty set policy.guards.read-clamp off
+eq "(b) the operator can set it" 0 "$rc"
+marked get policy.guards.read-clamp
+eq "(b) get prints value and layer" "policy.guards.read-clamp: off (layer: config.json:policy.guards)" "$(last)"
+
+reset_cfg
+at_pty set policy.guards.block-read-secrets warn
+eq "(c) a mode outside allowedModes exits 2" 2 "$rc"
+has "(c) with the allowedModes reason" "not in allowedModes" "$out"
+eq "(c) and writes nothing" "$before" "$(bytes)"
+
+reset_cfg '{"version":1,"policy":{"guards":{"read-clamp":"off"}}}'
+marked reset policy.guards.read-clamp --yes
+eq "(d') a marked process cannot reset a guard" 3 "$rc"
+eq "(d') and writes nothing" "$before" "$(bytes)"
+at_pty reset policy.guards.read-clamp --yes
+eq "(d) the operator can reset it" 0 "$rc"
+eq "(d) the key is gone" null "$(jq -c '.policy.guards["read-clamp"]' "$CFG")"
+marked get policy.guards.read-clamp
+eq "(d) and get falls back to the registry" "policy.guards.read-clamp: enforce (layer: registry-default)" "$(last)"
+
+reset_cfg
+marked set reports.report_day utc
+eq "(e) an unprotected key needs no operator" 0 "$rc"
+eq "(e) and is written" utc "$(jq -r '.reports.report_day' "$CFG")"
+mkdir -p "$H/vault"
+marked set luna.vaultPath "$H/vault"
+eq "(e) the behaviour route stays open" 0 "$rc"
+
+marked list policy.guards --json
+eq "(f) list exits 0" 0 "$rc"
+eq "(f) one row per workflow guard" "$(jq '[.guards[]|select(.tier=="workflow")]|length' "$REPO/scripts/guardrails/guards.json")" \
+    "$(last | jq '[.rows[]|select(.tier=="workflow")]|length')"
+eq "(f) one hard-guard count" "$(jq '[.guards[]|select(.tier!="workflow")]|length' "$REPO/scripts/guardrails/guards.json")" \
+    "$(last | jq '.hardGuards')"
+eq "(f) every row carries mustRun" true "$(last | jq '[.rows[]|select(.tier=="workflow")|has("mustRun")]|all')"
+marked list policy.guards
+eq "(f) the text form prints one hard-guard line" 1 "$(printf '%s\n' "$out" | grep -c '^hard guards: ')"
+
+reset_cfg
+marked set telegram '{}' --json
+eq "(g) an ancestor of protected keys is protected" 3 "$rc"
+eq "(g) and writes nothing" "$before" "$(bytes)"
+
+out=$(cli "$MARKED" env -u HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LUNA_CONFIG_PATH="$CFG" node "$BIN" config list luna --json); rc=$?
+eq "(h) list luna exits 0 under a moved HOME" 0 "$rc"
+has "(h) and warns about it" "is not your passwd home" "$out"
+
+reset_cfg
+at_pty set policy.limits.subagentCaps.spawnDepth 3
+eq "(i) a nested limit can be set" 0 "$rc"
+marked get policy.limits.subagentCaps.spawnDepth
+has "(i) and read back" "policy.limits.subagentCaps.spawnDepth: 3 " "$out"
+before=$(bytes)
+marked reset policy.limits.subagentCaps
+eq "(j) a subtree reset needs --yes" 2 "$rc"
+has "(j) and lists the children" "policy.limits.subagentCaps.spawnDepth" "$out"
+marked reset policy.limits.subagentCaps --dry-run
+eq "(j) a reset dry run exits 0" 0 "$rc"
+marked set policy.guards.read-clamp off --dry-run
+eq "(j) a set dry run exits 0" 0 "$rc"
+eq "(j) and neither writes" "$before" "$(bytes)"
+at_pty reset policy.limits.subagentCaps --yes
+eq "(i) reset removes the subtree" "0 null" "$rc $(jq -c '.policy.limits.subagentCaps' "$CFG")"
+
+marked set policy.Guards.read-clamp off
+eq "a miscased path is unknown" 2 "$rc"
+marked set reports.nonsense x
+eq "an unknown field is refused" 2 "$rc"
+marked set reports.shift_idle_min soon
+eq "a non-number for a number is refused" 2 "$rc"
+marked set lane_grants.codex x
+eq "a list value needs --json" 2 "$rc"
+marked get no.such.path
+eq "an unknown get exits 2" 2 "$rc"
+
+if [ "$(id -u)" != 0 ]; then
+    reset_cfg
+    at_pty set policy.limits.fleetCap 3
+    cat > "$tmp/nopost.js" <<'JS'
+const fs = require('fs');
+const path = require('path');
+const real = fs.renameSync;
+fs.renameSync = (a, b) => {
+  real(a, b);
+  if (b === process.env.NOPOST_CFG) fs.chmodSync(path.join(process.env.HIMMEL_CONFIG_AUDIT_DIR, 'audit.jsonl'), 0o444);
+};
+JS
+    out=$(cli "$CLEAN" env NOPOST_CFG="$CFG" python3 -I -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+        node -r "$tmp/nopost.js" "$BIN" config set policy.limits.fleetCap 2); rc=$?
+    eq "(k) a failed audit row exits 4" 4 "$rc"
+    has "(k) naming the backup" "committed but unaudited, backup " "$out"
+    eq "(k) and the value is on disk" 2 "$(jq -r '.policy.limits.fleetCap' "$CFG")"
+fi
+
+marked migrate
+eq "(l) migrate is not a verb yet" 2 "$rc"
+
+reset_cfg
+printf 'TRACKER=local\n' > "$H/.himmel/himmel.conf"
+marked get commit.tracker
+eq "(m) a set himmel.conf key shows its layer" "commit.tracker: local (layer: himmel.conf)" "$(last)"
+marked get commit.ticketIdRequired
+eq "(m) an unset one says default" "commit.ticketIdRequired: (unset) (layer: default)" "$(last)"
+marked reset commit.tracker
+eq "a behaviour reset drops the key" "0 " "$rc $(grep '^TRACKER=' "$H/.himmel/himmel.conf")"
+
+reset_cfg
+out=$(env -i PATH="$PATH" HOME="$H" HIMMEL_CONFIG_AUDIT_DIR="$H/state" HIMMEL_CONFIG_DIR="$H/.himmel" \
+    HIMMEL_CONFIG_AUDIT_ENV_FILE="$H/no.env" CLAUDECODE=1 HIMMEL_LUNA_CONFIG_PATH="$CFG" \
+    node "$BIN" config set policy.guards.read-clamp off 2>&1 </dev/null); rc=$?
+eq "(n) the real environment's marker refuses with the seam unset" 3 "$rc"
+eq "(n) and writes nothing" "$before" "$(bytes)"
+fi
+
 echo "operator-gate: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -173,8 +173,16 @@ commands:
   config                  prints the link to the UI Configure page, where himmel
                           capabilities (initiative steps, delegation lanes, opt-in
                           hooks) are toggled without hand-editing files; scripts use:
-                            config set <path> <value>   (value is on|off)
+                            config list [<prefix>] [--json]
                             config get <path>
+                            config set <path> <value> [--json] [--dry-run]
+                            config reset <path> [--yes] [--dry-run]
+                          config.json paths (policy.*, features.*, overlays.*,
+                            reports.*, ...) are listed by config list; a
+                            protected one is set only from your own terminal.
+                            Exit: 0 done, 1 write failed, 2 bad path or value,
+                            3 operator-only refusal, 4 written but unaudited
+                          the switches below take on|off:
                           get/set paths: initiative.<step>, lanes.<id>
                           set-only: commit.tracker <jira|local|none>,
                             commit.ticketIdRequired <on|off> (write the commit
@@ -5538,6 +5546,312 @@ function cmdConfigSet(pathParts, value, args) {
   return 2;
 }
 
+const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
+const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', initiative: 'HIMMEL_INITIATIVE' };
+const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
+
+function isBehaviourPath(keys) {
+  const dotted = keys.join('.');
+  return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
+    || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
+    || dotted === 'tracker.teamMode' || dotted === 'jira.testProject';
+}
+
+function configKeys(text) {
+  const keys = text.split('.');
+  return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const dig = (doc, keys) => keys.reduce((node, key) => (isObject(node) && Object.prototype.hasOwnProperty.call(node, key) ? node[key] : undefined), doc);
+const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' ? value : JSON.stringify(value));
+
+function guardRegistry() {
+  return JSON.parse(fs.readFileSync(path.join(repoRoot(), 'scripts', 'guardrails', 'guards.json'), 'utf8'));
+}
+
+function featureNames() {
+  return fs.readFileSync(path.join(repoRoot(), 'scripts', 'lib', 'flags.tsv'), 'utf8').split('\n')
+    .map((line) => line.split('\t')).filter((cols) => cols.length === 6 && cols[4] === 'operator').map((cols) => cols[0]);
+}
+
+function policyModule() {
+  return import(require('url').pathToFileURL(path.join(repoRoot(), 'scripts', 'lib', 'policy.mjs')).href);
+}
+
+function warnMovedHome() {
+  const passwd = os.userInfo().homedir;
+  const home = process.env.HOME;
+  if (!home || path.resolve(home) === path.resolve(passwd)) return;
+  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configPath()}`);
+}
+
+function inspectConfig() {
+  try {
+    return lunaConfigLib.inspectFull();
+  } catch (e) {
+    console.error(`himmelctl: config: ${e.message}`);
+    return null;
+  }
+}
+
+function confValue(key) {
+  const got = behaviourConfigLib.explain(key, envFilePath());
+  return { value: got.value, layer: got.layer };
+}
+
+async function registryTarget(keys) {
+  const dotted = keys.join('.');
+  if (keys.length === 3 && dotted.startsWith('policy.guards.')) return { kind: 'guard', name: keys[2], known: guardRegistry().guards.some((g) => g.id === keys[2]) };
+  if (keys.length > 2 && dotted.startsWith('policy.limits.')) {
+    const name = keys.slice(2).join('.');
+    return Object.prototype.hasOwnProperty.call(guardRegistry().limits, name) ? { kind: 'limit', name, known: true } : null;
+  }
+  if (keys.length === 2 && keys[0] === 'features') return { kind: 'feature', name: keys[1], known: featureNames().includes(keys[1]) };
+  return null;
+}
+
+async function cmdConfigGetPath(keys) {
+  const dotted = keys.join('.');
+  if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted)) {
+    warnMovedHome();
+    const got = confValue(CONF_GET_KEYS[dotted]);
+    console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
+    return 0;
+  }
+  if (isBehaviourPath(keys)) return cmdConfigGet(keys);
+  const target = await registryTarget(keys);
+  if (!lunaConfigLib.pathSpec(keys) || (target && !target.known)) {
+    console.error(`himmelctl: unknown config path: ${dotted}`);
+    return 2;
+  }
+  warnMovedHome();
+  let got;
+  if (target) {
+    got = (await policyModule()).explain(target.kind, target.name);
+  } else {
+    const inspected = inspectConfig();
+    if (!inspected) return 1;
+    got = { value: dig(inspected.doc, keys), layer: dig(inspected.raw, keys) === undefined ? 'default' : 'config.json' };
+  }
+  console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
+  return 0;
+}
+
+async function cmdConfigList(prefix, args) {
+  const keys = prefix ? configKeys(prefix) : [];
+  const want = keys.join('.');
+  const match = (p) => !want || p === want || p.startsWith(`${want}.`);
+  warnMovedHome();
+  const inspected = inspectConfig();
+  if (!inspected) return 1;
+  const rows = [];
+  const add = (p, value, layer, extra) => rows.push({ path: p, value: value === undefined ? null : value, layer, protected: lunaConfigLib.isProtectedPath(p), ...extra });
+  const fromDoc = (p) => add(p, dig(inspected.doc, p.split('.')), dig(inspected.raw, p.split('.')) === undefined ? 'default' : 'config.json');
+
+  const registry = guardRegistry();
+  const workflow = registry.guards.filter((g) => g.tier === 'workflow');
+  const registered = [
+    ...workflow.map((g) => ({ path: `${REGISTRY_PREFIXES.guard}.${g.id}`, kind: 'guard', name: g.id, extra: { tier: g.tier, mustRun: g.mustRun } })),
+    ...Object.keys(registry.limits).map((name) => ({ path: `${REGISTRY_PREFIXES.limit}.${name}`, kind: 'limit', name })),
+    ...featureNames().map((name) => ({ path: `${REGISTRY_PREFIXES.feature}.${name}`, kind: 'feature', name })),
+  ].filter((entry) => match(entry.path));
+  if (registered.length > 0) {
+    const policy = await policyModule();
+    for (const entry of registered) {
+      const got = policy.explain(entry.kind, entry.name);
+      add(entry.path, got.value, got.layer, entry.extra);
+    }
+  }
+  const hardGuards = !want || match(REGISTRY_PREFIXES.guard) || want === REGISTRY_PREFIXES.guard
+    ? registry.guards.length - workflow.length : 0;
+
+  for (const section of lunaConfigLib.sections()) {
+    if (section.kind === 'registry') continue;
+    if (section.kind === 'upperScalars') {
+      const scalars = isObject(inspected.doc.policy) ? inspected.doc.policy : {};
+      for (const key of Object.keys(scalars)) if (/^[A-Z][A-Z0-9_]*$/.test(key) && match(`policy.${key}`)) fromDoc(`policy.${key}`);
+      continue;
+    }
+    if (section.kind === 'behaviour') {
+      const names = section.path === 'commit' ? ['commit.tracker', 'commit.ticketIdRequired'] : [section.path];
+      for (const name of names.filter(match)) {
+        const key = RESET_KEYS[name];
+        const got = key ? confValue(key) : { value: null, layer: 'external' };
+        add(name, got.value, got.layer);
+      }
+      continue;
+    }
+    if (match(section.path)) fromDoc(section.path);
+  }
+  if (rows.length === 0 && want) {
+    if (!lunaConfigLib.pathSpec(keys)) {
+      console.error(`himmelctl: config list: unknown path '${want}'`);
+      return 2;
+    }
+    fromDoc(want);
+  }
+
+  const invalid = [...inspected.errors.map((message) => ({ path: message.slice(0, message.indexOf(': ')).replace(/^\$\./, ''), reason: message.slice(message.indexOf(': ') + 2) })), ...inspected.invalid];
+  if (args.json) {
+    process.stdout.write(`${JSON.stringify({ rows, hardGuards, invalid, unknown: inspected.unknown })}\n`);
+    return 0;
+  }
+  for (const row of rows) {
+    const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
+    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
+  }
+  if (hardGuards) console.log(`hard guards: ${hardGuards} (always enforce; not listed)`);
+  for (const entry of invalid) console.log(`invalid: ${entry.path}: ${entry.reason}`);
+  for (const entry of inspected.unknown) console.log(`unknown key: ${entry}`);
+  return 0;
+}
+
+function parseConfigValue(keys, spec, text, asJson) {
+  const dotted = keys.join('.');
+  const bad = (expected) => ({ error: `${dotted} ${expected} (got '${text}')` });
+  if (asJson) {
+    try { return { value: JSON.parse(text) }; } catch (_e) { return bad('needs valid JSON'); }
+  }
+  let type = spec.type;
+  if (type === 'registry') {
+    const depth = keys[0] === 'features' ? 1 : 2;
+    if (keys.length <= depth) return bad('needs --json');
+    type = dotted.startsWith('policy.guards.') ? 'string' : dotted.startsWith('policy.limits.') ? 'int' : 'boolean';
+  }
+  const integer = /^-?\d+$/.test(text) && Number.isSafeInteger(Number(text));
+  if (type === 'boolean') {
+    if (text === 'on' || text === 'true') return { value: true };
+    if (text === 'off' || text === 'false') return { value: false };
+    return bad('must be on, off, true or false');
+  }
+  if (type === 'int' || type === 'exact') return integer ? { value: Number(text) } : bad('must be a whole number');
+  if (type === 'hours') return text.trim() !== '' && Number.isFinite(Number(text)) ? { value: Number(text) } : bad('must be a number');
+  if (type === 'stringOrNull') return { value: text === 'null' ? null : text };
+  if (type === 'free') {
+    if (text === 'true' || text === 'false') return { value: text === 'true' };
+    return { value: integer ? Number(text) : text };
+  }
+  if (['object', 'vm', 'record', 'map', 'graphChoices', 'stringArray', 'cuts'].includes(type)) return bad('needs --json');
+  return { value: text };
+}
+
+function setLeaf(doc, keys, value) {
+  let node = doc;
+  keys.slice(0, -1).forEach((key, i) => {
+    if (!Object.prototype.hasOwnProperty.call(node, key)) node[key] = {};
+    if (!isObject(node[key])) throw Object.assign(new Error(`${keys.slice(0, i + 1).join('.')} is not an object in config.json`), { code: 'EINVALID_CONFIG' });
+    node = node[key];
+  });
+  node[keys[keys.length - 1]] = value;
+}
+
+function dropLeaf(doc, keys) {
+  const parent = dig(doc, keys.slice(0, -1));
+  if (isObject(parent)) delete parent[keys[keys.length - 1]];
+}
+
+function writeConfigDoc(verb, dotted, mutator, args, done) {
+  const exitFor = (e) => {
+    console.error(`himmelctl: config ${verb}: ${e.message}`);
+    return e.code === 'EINVALID_CONFIG' ? 2 : e.code === 'EOPERATOR' ? 3 : 1;
+  };
+  try {
+    lunaConfigLib.preview(mutator);
+  } catch (e) {
+    return exitFor(e);
+  }
+  if (args.dryRun) {
+    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configPath()})`);
+    return 0;
+  }
+  if (lunaConfigLib.isProtectedPath(dotted)) {
+    const gate = require('./lib/operator-gate.js').check({ requireTty: true });
+    if (!gate.ok) {
+      console.error(`himmelctl: config ${verb}: ${dotted} is operator-only: ${gate.reasons.join('; ')}`);
+      console.error('  run it in your own terminal, not through a session or a ! prefix.');
+      return 3;
+    }
+  }
+  let result;
+  try {
+    result = lunaConfigLib.update(mutator, { reason: `himmelctl config ${verb}` });
+  } catch (e) {
+    return exitFor(e);
+  }
+  console.log(result.changed.length > 0 ? `${done} (written to ${lunaConfigLib.configPath()})` : `${dotted} unchanged`);
+  const unaudited = result.backupId && !result.audited && result.changed.some((leaf) => lunaConfigLib.isProtectedPath(leaf));
+  return unaudited ? 4 : 0;
+}
+
+function cmdConfigSetAny(keys, text, args) {
+  const dotted = keys.join('.');
+  if (isBehaviourPath(keys)) {
+    if (args.json) {
+      console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
+      return 2;
+    }
+    return cmdConfigSet(keys, text, args);
+  }
+  const spec = lunaConfigLib.pathSpec(keys);
+  if (!spec) {
+    console.error(`himmelctl: config set: unknown path '${dotted}'`);
+    return 2;
+  }
+  const parsed = parseConfigValue(keys, spec, text, args.json);
+  if (parsed.error) {
+    console.error(`himmelctl: config set: ${parsed.error}`);
+    return 2;
+  }
+  return writeConfigDoc('set', dotted, (doc) => { setLeaf(doc, keys, parsed.value); }, args, `${dotted} -> ${shown(parsed.value)}`);
+}
+
+function cmdConfigReset(keys, args) {
+  const dotted = keys.join('.');
+  if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted)) {
+    const key = RESET_KEYS[dotted];
+    const targets = behaviourConfigLib.layersSetting(key, envFilePath());
+    if (targets.length === 0) console.log(`${dotted} is not set`);
+    for (const target of targets) {
+      if (args.dryRun) {
+        console.log(`DRY: remove ${key} (would write to ${target})`);
+        continue;
+      }
+      try {
+        behaviourConfigLib.upsertConfEntries(target, [], [key]);
+      } catch (e) {
+        console.error(`himmelctl: config reset: could not remove ${key} from ${target}: ${e.message}`);
+        return 1;
+      }
+      console.log(`${key} removed (written to ${target})`);
+    }
+    return 0;
+  }
+  if (isBehaviourPath(keys)) {
+    console.error(`himmelctl: config reset: ${dotted} has no reset; use 'himmelctl config set'`);
+    return 2;
+  }
+  if (!lunaConfigLib.pathSpec(keys)) {
+    console.error(`himmelctl: config reset: unknown path '${dotted}'`);
+    return 2;
+  }
+  const inspected = inspectConfig();
+  if (!inspected) return 1;
+  const current = dig(inspected.raw, keys);
+  if (current === undefined) {
+    console.log(`${dotted} is not set`);
+    return 0;
+  }
+  if (isObject(current) && Object.keys(current).length > 0) {
+    for (const leaf of lunaConfigLib.changedLeaves(current, {})) console.log(`  ${dotted}.${leaf}`);
+    if (!args.yes && !args.dryRun) {
+      console.error(`himmelctl: config reset: ${dotted} has the settings listed above; pass --yes to remove them`);
+      return 2;
+    }
+  }
+  return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
+}
+
 function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
@@ -5545,38 +5859,58 @@ function cmdConfigHandoff() {
   } else {
     console.log('Configure himmel in the UI. Open it with `himmelctl ui` (prints the link), or keep it running with `himmelctl ui --service install`.');
   }
-  console.log('Scripts can still use `himmelctl config get <path>` and `himmelctl config set <path> <value>`; both read and write the same settings the UI shows.');
+  console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
   return 0;
 }
 
 async function cmdConfig(argv) {
-  const args = { dryRun: false };
+  const args = { dryRun: false, json: false, yes: false };
   const positional = [];
+  const flags = { list: ['--json'], set: ['--json'], reset: ['--yes'] };
+  const seen = [];
   for (const a of argv) {
     if (a === '--dry-run') { args.dryRun = true; continue; }
-    if (a.indexOf('--') === 0) {
-      console.error(`himmelctl: config: unknown argument: ${a}`);
-      return 2;
-    }
+    if (a.indexOf('--') === 0) { seen.push(a); continue; }
     positional.push(a);
   }
-  if (positional.length === 0) return cmdConfigHandoff();
   const action = positional[0];
+  const stray = seen.find((a) => !(flags[action] || []).includes(a));
+  if (stray !== undefined) {
+    console.error(`himmelctl: config: unknown argument: ${stray}`);
+    return 2;
+  }
+  args.json = seen.includes('--json');
+  args.yes = seen.includes('--yes');
+  if (positional.length === 0) return cmdConfigHandoff();
+  if (action === 'list') {
+    if (positional.length > 2) {
+      console.error('himmelctl: config list takes at most one <prefix>');
+      return 2;
+    }
+    return cmdConfigList(positional[1], args);
+  }
   if (action === 'get') {
     if (positional.length !== 2) {
       console.error('himmelctl: config get requires exactly one <path>');
       return 2;
     }
-    return cmdConfigGet(positional[1].split('.'));
+    return cmdConfigGetPath(configKeys(positional[1]));
   }
   if (action === 'set') {
     if (positional.length !== 3) {
       console.error('himmelctl: config set requires exactly <path> <value>');
       return 2;
     }
-    return cmdConfigSet(positional[1].split('.'), positional[2], args);
+    return cmdConfigSetAny(configKeys(positional[1]), positional[2], args);
   }
-  console.error(`himmelctl: config: unknown action '${action}' (expected 'get' or 'set')`);
+  if (action === 'reset') {
+    if (positional.length !== 2) {
+      console.error('himmelctl: config reset requires exactly one <path>');
+      return 2;
+    }
+    return cmdConfigReset(configKeys(positional[1]), args);
+  }
+  console.error(`himmelctl: config: unknown action '${action}' (expected 'list', 'get', 'set' or 'reset')`);
   return 2;
 }
 

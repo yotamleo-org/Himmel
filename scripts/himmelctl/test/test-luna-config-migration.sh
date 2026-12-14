@@ -374,5 +374,10 @@ catch (e) { console.log(e.message); }' "$lunacfg" 2>&1)
 has "m' the real environment's marker refuses with the seam unset" "env marker CLAUDECODE" "$out"
 check "m' and the bytes are unchanged" "$(sha "$f")" "$b"
 
+# shellcheck disable=SC2016
+table_paths=$(sed -n '/^### config\.json sections/,/^#/p' "$repo/docs/configuration.md" | grep '^| `' | sed 's/^| `\([^`]*\)`.*/\1/' | sort)
+registry_paths=$(jq -r '.sections[].path' "$repo/scripts/himmelctl/lib/config-keys.json" | sort)
+check "the configuration.md table has one row per sections entry and no other" "$table_paths" "$registry_paths"
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

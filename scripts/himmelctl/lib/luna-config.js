@@ -123,7 +123,7 @@ const SCHEMA = {
   type: 'object',
   fields: {
     version: { type: 'exact', value: CURRENT_VERSION },
-    vm: { type: 'vm', optional: true },
+    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
     luna: {
       type: 'object',
       fields: {
@@ -202,6 +202,24 @@ const SCHEMA = {
     lane_grants_hosts: section(RECORD),
   },
 };
+
+const FREE = { type: 'free' };
+
+function pathSpec(keys) {
+  let node = SCHEMA;
+  for (const key of keys) {
+    if (!key || key === '__proto__') return null;
+    if (node.type === 'object' || node.type === 'vm') {
+      if (Object.prototype.hasOwnProperty.call(node.fields, key)) node = node.fields[key];
+      else if (node.upperScalars && /^[A-Z][A-Z0-9_]*$/.test(key)) node = { type: 'string' };
+      else if (node.open) node = FREE;
+      else return null;
+    } else if (node.type === 'map') node = node.values;
+    else if (node.type === 'record' || node.type === 'graphChoices' || node.type === 'free') node = FREE;
+    else if (node.type !== 'registry') return null;
+  }
+  return node;
+}
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -562,7 +580,11 @@ function readRaw(p) {
   return raw;
 }
 
-function validateChange(p, before, after, changed) {
+function invalidConfig(message) {
+  return Object.assign(new Error(message), { code: 'EINVALID_CONFIG' });
+}
+
+function validateChange(p, before, after, changed, quiet) {
   const touched = (at) => changed.some((leaf) => leaf === at || leaf.startsWith(`${at}.`) || at.startsWith(`${leaf}.`));
   const errors = [];
   const soft = [];
@@ -578,10 +600,10 @@ function validateChange(p, before, after, changed) {
   ];
   if (refused.length > 0) {
     const lines = refused.map((e) => `${e.path}: ${e.reason}`);
-    throw new Error(`luna-config: refusing to save ${p} — schema violation(s):\n  - ${lines.join('\n  - ')}`);
+    throw invalidConfig(`luna-config: refusing to save ${p} — schema violation(s):\n  - ${lines.join('\n  - ')}`);
   }
   const untouched = [...structural.map(asInvalid), ...registry].map((e) => e.path);
-  if (untouched.length > 0) {
+  if (untouched.length > 0 && !quiet) {
     console.error(`luna-config: WARN: ${p} holds invalid entries this write does not touch: ${untouched.join(', ')}`);
   }
 }
@@ -615,23 +637,34 @@ function writeAtomic(p, doc, existed) {
   }
 }
 
-function writeLocked(p, mutator, script) {
+function plan(p, mutator, quiet) {
   const raw = readRaw(p);
   const existed = raw !== null;
   const prior = existed ? clone(raw) : null;
   const before = effective(raw === null ? null : clone(raw), p);
   const start = existed ? raw : defaultConfig();
   const next = mutator(start, { existed }) || start;
-  if (existed && same(prior, next)) return { changed: [], backupId: '', audited: true };
+  if (existed && same(prior, next)) return { existed, prior, next, keys: null };
 
   const after = effective(clone(next), p);
   const keys = leafKeys(before, after, [], []);
-  validateChange(p, before, after, keys.map((k) => k.join('.')));
+  validateChange(p, before, after, keys.map((k) => k.join('.')), quiet);
+  return { existed, prior, next, keys };
+}
+
+function preview(mutator, { file = configPath() } = {}) {
+  const { keys } = plan(file, mutator, true);
+  return { changed: (keys || []).map((k) => k.join('.')) };
+}
+
+function writeLocked(p, mutator, script) {
+  const { existed, prior, next, keys } = plan(p, mutator, false);
+  if (!keys) return { changed: [], backupId: '', audited: true };
 
   const guarded = keys.filter(isProtectedKeys).map((k) => k.join('.'));
   if (guarded.length > 0) {
     const gate = require('./operator-gate.js').check({ requireTty: false });
-    if (!gate.ok) throw new Error(`luna-config: ${guarded.join(', ')} is operator-only: ${gate.reasons.join('; ')}`);
+    if (!gate.ok) throw Object.assign(new Error(`luna-config: ${guarded.join(', ')} is operator-only: ${gate.reasons.join('; ')}`), { code: 'EOPERATOR' });
   }
 
   let backupId = '';
@@ -693,6 +726,6 @@ function save(doc, { fill = false } = {}) {
 }
 
 module.exports = {
-  load, inspect, inspectFull, sections, isProtectedPath, update, save, changedLeaves, migrate,
+  load, inspect, inspectFull, sections, isProtectedPath, pathSpec, preview, update, save, changedLeaves, migrate,
   validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION,
 };

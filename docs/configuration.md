@@ -599,6 +599,52 @@ loop; run a long wait with `run_in_background`.
 
 ## 4. The control surface
 
+### config.json sections
+
+`himmelctl config list` shows every setting with its value and where the value
+comes from; `config get`, `config set` and `config reset` work on one path. A
+path marked protected is changed only from your own terminal: a command run by
+an agent session is refused, and so is one typed behind a `!` prefix. Anything
+not under an unprotected path below is protected.
+
+| Path | Protected | Owner | What it holds |
+|---|---|---|---|
+| `version` | yes | `scripts/himmelctl/lib/luna-config.js` | Schema version of config.json. |
+| `luna` | no | `scripts/himmelctl/lib/luna-config.js` | Luna vault path, cadence schedule and PHI declaration. |
+| `bridge.enabled` | no | `scripts/himmelctl/bin.js` | Whether the Telegram bridge is enabled. |
+| `bridge.envPath` | yes | `scripts/himmelctl/lib/luna-config.js` | Env file the Telegram bridge reads. |
+| `bridge.whisper` | yes | `scripts/telegram/transcribe.ts` | Whisper program and model the Telegram poller runs. |
+| `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
+| `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
+| `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
+| `reports` | no | `scripts/config-ui/report-settings.ts` | Report day zone and shift cut rule. |
+| `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
+| `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
+| `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |
+| `policy.guards` | yes | `scripts/lib/policy.mjs` | Mode of each registered guard. |
+| `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
+| `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
+| `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
+| `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
+| `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
+| `egress` | yes | `scripts/guardrails/egress-matrix-eval.mjs` | Egress consents and endpoints. |
+| `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Graph consents and the station's graph choice. |
+| `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
+| `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
+| `models` | yes | `scripts/lib/supported-models.cjs` | Preferred model per family. |
+| `lane_grants` | yes | `scripts/lib/lane-grants.sh` | Capabilities granted to each lane. |
+| `lane_grants_origin` | yes | `scripts/lib/lane-grants.sh` | Repository the lane grants are pinned to. |
+| `lane_grants_hosts` | yes | `scripts/lib/lane-grants.sh` | Network host lists per lane. |
+| `initiative` | no | `scripts/himmelctl/bin.js` | Workflow steps performed proactively. |
+| `lanes` | no | `scripts/himmelctl/bin.js` | Lane switches. |
+| `commit` | no | `scripts/himmelctl/bin.js` | Commit message rules. |
+| `hooks.plugin` | no | `scripts/himmelctl/bin.js` | Plugin hook switches. |
+| `handover.root` | no | `scripts/himmelctl/bin.js` | Directory holding handover state. |
+| `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |
+| `himmel.repo` | no | `scripts/himmelctl/bin.js` | Absolute path of the himmel checkout. |
+| `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
+| `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
+
 ### 4.1 `.env` — the file-based config
 
 **Which file holds a key.** `.env` is for secrets. Behaviour settings
