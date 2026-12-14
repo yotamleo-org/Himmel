@@ -73,7 +73,7 @@ if [ "${1:-}" = "api" ]; then
 fi
 if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
     case "$*" in
-        "pr view 7000 --repo github.com/yotamleo-org/"[Hh]immel" --json isCrossRepository"*) # leak-allow: hostname  # env-literal-ok: the query under test
+        "pr view 7000 --repo github.com/yotamleo-org/"[Hh]immel" --json isCrossRepository"*) # leak-allow: hostname
             [ -n "${FAKE_GH_CROSS:-}" ] || exit 1
             printf '%s\n' "$FAKE_GH_CROSS"
             exit 0

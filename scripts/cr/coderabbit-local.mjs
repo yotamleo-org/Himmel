@@ -17,7 +17,7 @@ const DEFAULT_RETRY_MS = 15 * 60 * 1000;
 const RATE_LIMIT_RE = /rate.?limit|limit reached|included review|free (cli )?review|too many requests/i;
 const BLOCKING = new Set(['critical', 'major']);
 const EXIT = { completed: 0, incomplete: 3, unavailable: 4 };
-const HIMMEL_ORIGIN_RE = /^(https:\/\/([^/@]+@)?|ssh:\/\/git@|git@)github\.com[:/]yotamleo-org\/himmel(\.git)?\/?$/i; // leak-allow: hostname  // env-literal-ok: the one repo this adapter may send
+const HIMMEL_ORIGIN_RE = /^(https:\/\/([^/@]+@)?|ssh:\/\/git@|git@)github\.com[:/]yotamleo-org\/himmel(\.git)?\/?$/i; // leak-allow: hostname
 
 const result = (outcome, reason, extra = {}) => ({ outcome, reason, findings: [], ...extra });
 
