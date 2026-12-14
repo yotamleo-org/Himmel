@@ -259,11 +259,14 @@ git update-ref refs/remotes/origin/main HEAD
 verify 1 --record-only
 has stale-base
 git update-ref refs/remotes/origin/main main
-git checkout -qb other.suites
 cp "$cert.suites" "$tmp/saved"
-check 2
-cmp "$cert.suites" "$tmp/saved"
-git checkout -q other
+for reserved in other.suites other.SUITES other.SuItEs/nested; do
+    git checkout -qb "$reserved"
+    check 2
+    cmp "$cert.suites" "$tmp/saved"
+    git checkout -q other
+    git branch -D "$reserved"
+done
 echo doc > scripts/cr/README.md
 commit docs
 check 0

@@ -297,7 +297,7 @@ check() {
 
 record_path() {
     local dir=$common/cr-prepublish part rest=$branch
-    case "$branch" in *.suites|*.suites/*) die "reserved suite log path" ;; esac
+    case "$branch/" in *.[Ss][Uu][Ii][Tt][Ee][Ss]/*) die "reserved suite log path" ;; esac
     while :; do
         [ ! -L "$dir" ] || die "unsafe record directory"
         case "$rest" in

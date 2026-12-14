@@ -735,6 +735,7 @@ touch "$REPO/.git/good"
 cert_create 0 "--head owner:main"
 cert_create 0 ""
 cert_create 2 "--head feat/X"
+if [[ "$out" == *"checked out"* ]]; then pass "checkout hint"; else fail "missing checkout hint" "$out"; fi
 git -C "$REPO" -c user.name=fixture -c user.email=fixture commit --allow-empty -qm advance
 cert_create 2 ""
 rm "$REPO/.git/good"

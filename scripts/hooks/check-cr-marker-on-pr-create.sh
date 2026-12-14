@@ -280,6 +280,7 @@ if [ -z "$branch" ] || [ ! -f "$marker" ]; then
         [ -z "$head_branch" ] || branch=$head_branch
         if [ "$active_rc" != 0 ] || ! tip=$(git -C "$repo_dir" rev-parse --verify --quiet "refs/heads/$branch") || ! pr_origin_at_reviewed_head "$repo_dir" "$branch" "$tip" ||
             ! pr_head_certified "$repo_dir" "$branch" "$tip" --record-only; then
+            warn "Open the PR from the worktree where '$branch' is checked out. Certify the branch if needed."
             # shellcheck disable=SC2016
             warn 'run: bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>, then push (session bypass SKIP_CR=1)'
             exit 2
