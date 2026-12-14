@@ -463,7 +463,15 @@ async function remove(ctx, { yes, answers }) {
   const at = new Date().toISOString();
   const fresh = stateLib.load();
   const recordNow = fresh.targets.user || null;
-  if (!sameRecord(recordNow, targetPre)) snap.targetPre = JSON.parse(JSON.stringify(recordNow));
+  if (recordNow && !sameRecord(recordNow, targetPre)) {
+    const pre = JSON.parse(JSON.stringify(recordNow));
+    for (const id of marked) {
+      const was = snap.targetPre && snap.targetPre.items[id];
+      if (was) pre.items[id] = was;
+      else delete pre.items[id];
+    }
+    snap.targetPre = pre;
+  }
   const current = stateLib.ensureTarget(fresh, ctx.manifest, { ...answers, scope: 'user' });
   for (const id of marked) {
     const overrides = isObj(current.items[id].overrides) ? current.items[id].overrides : {};

@@ -79,7 +79,6 @@ reset_station
 write_conf
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "h: --remove failed: $out"
-jq --arg a "$anchor" '.env.HIMMEL_REPO = $a' "$user_file" > "$work/t" && mv "$work/t" "$user_file"
 jq '.mcpServers.graphify = { type: "stdio", command: "graphify-new" }' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "h: the second --remove failed: $out"
@@ -100,5 +99,22 @@ run_ctl migrate-scopes --undo
 [ "$rc" -eq 0 ] || fail "i: --undo failed: $out"
 [ "$(jq -r .targets.user.lastEnsured "$state_file")" = during ] || fail "i: --undo erased a record change made while --remove ran: $(jq -c .targets.user "$state_file")"
 ok "i: --undo keeps a record change made while --remove ran"
+
+reset_station
+write_conf
+cp "$work/claude.ok" "$work/bin/claude"
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "j: --remove failed: $out"
+jq '.mcpServers.graphify = { type: "stdio", command: "graphify-new" }' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
+sed -i.bak "s|^  exit\$|  jq '.targets.user.lastEnsured = \"during\"' \"$state_file\" > \"\$f.s\" \&\& mv \"\$f.s\" \"$state_file\"; exit|" "$work/bin/claude" \
+  || fail "j: cannot edit the fake claude"
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "j: the second --remove failed: $out"
+cp "$work/claude.ok" "$work/bin/claude"
+run_ctl migrate-scopes --undo
+[ "$rc" -eq 0 ] || fail "j: --undo failed: $out"
+jq -e '.targets.user | .lastEnsured == "during" and .items["graphify-mcp"].enabled == true and (.items["graphify-mcp"].overrides | has("migratedOff") | not)' "$state_file" >/dev/null \
+  || fail "j: --undo left the items marked off: $(jq -c .targets.user "$state_file")"
+ok "j: a record change during a second --remove keeps the first pre-state of the marked items"
 
 echo "PASS: test-migrate-scopes-undo.sh"
