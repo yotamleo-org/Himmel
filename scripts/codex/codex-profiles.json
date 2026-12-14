@@ -3,7 +3,7 @@
     "design": {
       "fromAgy": "design",
       "dropSkills": ["gemini-prompting"],
-      "requireSkills": ["gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video"],
+      "requireSkills": ["gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-prompting"],
       "localSkills": [
         {
           "path": "scripts/codex/profile-skills/skills",
@@ -23,7 +23,7 @@
     "creative": {
       "fromAgy": "creative",
       "dropSkills": ["gemini-prompting"],
-      "requireSkills": ["cook", "gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video"],
+      "requireSkills": ["cook", "gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-prompting"],
       "localSkills": [
         {
           "path": "scripts/codex/profile-skills/skills",

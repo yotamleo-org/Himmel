@@ -260,6 +260,7 @@
     "diagram-design@himmel",
     "builder-visual@himmel",
     "higgsfield-skills@himmel",
+    "higgsfield-prompting@himmel",
     "frontend-slides@himmel",
     "design-dna@himmel",
     "anydesign@himmel",
@@ -365,7 +366,8 @@
       "enable": [
         "taste-skill-core@himmel",
         "ai-image-prompts@himmel",
-        "higgsfield-skills@himmel"
+        "higgsfield-skills@himmel",
+        "higgsfield-prompting@himmel"
       ],
       "contextBudget": 50000,
       "contextMode": "standard",

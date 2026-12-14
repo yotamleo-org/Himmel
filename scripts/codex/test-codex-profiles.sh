@@ -355,8 +355,8 @@ rm -rf "$H/skills/a1"
 out="$(T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "12 a required skill missing from the home: check rc 1" "$rc" 1
 expect_ok "12 and names it" grep -q "skill a1 missing" <<<"$out"
-jq -e '.profiles.creative.requireSkills == ["cook","gpt-prompting","higgsfield-generate","higgsfield-faceless-video"] and (.profiles.design.requireSkills | index("higgsfield-generate") != null and index("higgsfield-faceless-video") != null and index("gpt-prompting") != null)' "$HERE/codex-profiles.json" >/dev/null 2>&1
-expect_eq "12 the shipped registry requires cook, the two Higgsfield skills and gpt-prompting" "$?" 0
+jq -e '.profiles.creative.requireSkills == ["cook","gpt-prompting","higgsfield-generate","higgsfield-faceless-video","higgsfield-prompting"] and (.profiles.design.requireSkills | index("higgsfield-generate") != null and index("higgsfield-faceless-video") != null and index("higgsfield-prompting") != null and index("gpt-prompting") != null)' "$HERE/codex-profiles.json" >/dev/null 2>&1
+expect_eq "12 the shipped registry requires cook, the Higgsfield skills (including higgsfield-prompting) and gpt-prompting" "$?" 0
 jq -e '[.profiles[].dropSkills[]] | all(.[]; startswith("higgsfield") | not)' "$HERE/codex-profiles.json" >/dev/null 2>&1
 expect_eq "12 the shipped registry drops no Higgsfield skill" "$?" 0
 

@@ -4,12 +4,16 @@
   "profiles": {
     "design": {
       "fromProfiles": ["design", "design-imagegen", "design-diagram", "design-slides"],
-      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
-      "excludeSkills": ["banner-design", "brand", "slides", "ui-styling"],
+      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel", "higgsfield-prompting@himmel"],
+      "excludeSkills": ["banner-design", "brand", "slides", "ui-styling", "higgsfield-marketplace-cards"],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
           "include": ["gemini-prompting"]
+        },
+        {
+          "path": "marketplace/plugins/higgsfield-prompting/skills",
+          "include": ["higgsfield-prompting"]
         }
       ],
       "mcpServers": {
@@ -39,10 +43,10 @@
     },
     "creative": {
       "fromProfiles": ["design", "design-imagegen", "design-motion", "design-3d", "design-diagram", "design-slides"],
-      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
+      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel", "higgsfield-prompting@himmel"],
       "skillAllow": [
         "taste-skill", "impeccable", "frontend-design", "unslop",
-        "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-video-explainer",
+        "higgsfield-generate", "higgsfield-faceless-video",
         "motion-lexicon", "motion-design", "emil-design-eng", "gsap-core", "gsap-timeline",
         "threejs-fundamentals", "threejs-react-three-fiber", "threejs-animation",
         "diagram-design", "frontend-slides", "cook"
@@ -51,6 +55,10 @@
         {
           "path": "scripts/t3/agy-skills/skills",
           "include": ["gemini-prompting"]
+        },
+        {
+          "path": "marketplace/plugins/higgsfield-prompting/skills",
+          "include": ["higgsfield-prompting"]
         }
       ],
       "mcpServers": {
