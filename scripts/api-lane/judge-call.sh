@@ -329,7 +329,7 @@ if { [ "$RC" -eq 0 ] && [ -z "$STATUS" ]; } || { [ "$STATUS" = ERROR ] && [ "$RC
       LQID=$QID
       [ -z "$PR" ] || LQID="lane-pr$PR"
       if LPATH=$(bash "$WRITER_SH" "$LQID" "$LVERDICT" "$HEAD" --lane --evidence-file "$WORK/lane-evidence.md" \
-          --model "$MODEL" --effort "$EFFORT" "${WV_ARGS[@]}" 2>"$WORK/lane.err") && LSHA=$(_go_sha256 < "$LPATH"); then
+          --model "$MODEL" --effort "$EFFORT" "${WV_ARGS[@]}" 2>"$WORK/lane.err") && LSHA=$(_go_sha256 < "$LPATH"); then # read-sink-ok: write-verdict returns the path of the signed record it just created.
         LSTATUS=RECORDED
       else
         LSTATUS=UNRECORDED LVERDICT=none LSHA=none

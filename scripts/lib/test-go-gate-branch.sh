@@ -6,7 +6,8 @@ set -uo pipefail
 trap 'echo "failed at $LINENO" >&2; exit 1' ERR
 # shellcheck source=scripts/lib/go-gate.sh
 . "$(dirname "$0")/go-gate.sh"
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/branch-gate.XXXXXX") || exit 1
+. "$(dirname "$0")/himmel-tmp.sh"
+tmp=$(himmel_tmp_mkdir branch-gate) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp
 mkdir -p "$HOME/.config/himmel" "$tmp/v/a" "$tmp/v/b"
@@ -16,13 +17,14 @@ for url in https://example.org/Owner/Name.git git@example.org:OWNER/Name ssh://g
     git -C "$tmp/repo" config remote.origin.url "$url"
     [ "$(go_origin_slug "$tmp/repo")" = owner/name ]
 done
-git -C "$tmp/repo" config remote.origin.url /tmp/origin
+git -C "$tmp/repo" config remote.origin.url "$tmp/origin"
 if go_origin_slug "$tmp/repo"; then exit 1; fi
 head=$(printf '%040d' 1)
 record() {
     local f="$tmp/v/$1/$2.md" mac
     # shellcheck disable=SC2016
     printf '## Verdict\n\n**%s** for head `%s`.\n\nbranch: %s\n\nEvidence.\n' "$3" "$head" "$4" > "$f"
+    # read-sink-ok: this fixture just wrote the record in its private directory.
     mac=$(go_verdict_mac scope "$1" "$2" < "$f")
     printf 'mac: %s\n' "$mac" >> "$f"
 }
