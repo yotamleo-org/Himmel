@@ -10,7 +10,7 @@ const EXCERPT_MAX = 8192;
 const EVIDENCE_MAX = 32768;
 const REASON_MAX = 300;
 const FINDING_LINE = /^[^a-z]*finding[^a-z]*:/i;
-const VERDICT_LINE = /^\*\*(GO|NO-GO)\*\*(?: for head `([0-9a-f]{40})`)?\.?$/;
+const VERDICT_LINE = /^\*\*(GO|NO-GO)\*\*(?: for head (`?)([0-9a-f]{40})\2)?\.?$/;
 
 const cut = (s, n) => (Buffer.byteLength(s) <= n ? s : Buffer.from(s).subarray(0, n).toString('utf8').replace(/�+$/, ''));
 
@@ -32,13 +32,14 @@ function parse(rawFile, head, evidenceOut) {
   const first = (nl < 0 ? text : text.slice(0, nl)).replace(/\r$/, '');
   const m = VERDICT_LINE.exec(first);
   if (!m) return out('MISSING', 'the first line is not **GO** or **NO-GO**', { cost_usd: cost });
-  if (!m[2]) return out('MISSING', 'the verdict line names no head', { cost_usd: cost, verdict: m[1] });
-  if (m[2] !== head) return out('STALE', `the verdict names head ${m[2]}, not the requested head`, { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
+  const verdictHead = m[3];
+  if (!verdictHead) return out('MISSING', 'the verdict line names no head', { cost_usd: cost, verdict: m[1] });
+  if (verdictHead !== head) return out('STALE', `the verdict names head ${verdictHead}, not the requested head`, { cost_usd: cost, verdict: m[1], verdict_head: verdictHead });
   const evidence = nl < 0 ? '' : text.slice(nl + 1).trim();
-  if (!evidence) return out('MISSING', 'a verdict with no evidence behind it', { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
-  if (Buffer.byteLength(evidence) > EVIDENCE_MAX) return out('ERROR', `the evidence is over ${EVIDENCE_MAX} bytes; not recorded cut`, { cost_usd: cost, verdict: m[1], verdict_head: m[2] });
+  if (!evidence) return out('MISSING', 'a verdict with no evidence behind it', { cost_usd: cost, verdict: m[1], verdict_head: verdictHead });
+  if (Buffer.byteLength(evidence) > EVIDENCE_MAX) return out('ERROR', `the evidence is over ${EVIDENCE_MAX} bytes; not recorded cut`, { cost_usd: cost, verdict: m[1], verdict_head: verdictHead });
   writeFileSync(evidenceOut, `${evidence}\n`, { mode: 0o600 });
-  const parsed = { cost_usd: cost, verdict: m[1], verdict_head: m[2] };
+  const parsed = { cost_usd: cost, verdict: m[1], verdict_head: verdictHead };
   if (m[1] === 'NO-GO') {
     const lines = evidence.split(/\r?\n/).map((line) => line.trimEnd());
     const causes = lines.filter((line) => line.trimStart().startsWith('cause:'));
