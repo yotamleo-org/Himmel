@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -193,6 +193,31 @@ describe("cgroup warden", () => {
     const rows = b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ unit: "t3code-claude-b1.scope", source: "journal", class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1", ts: "2026-12-14T10:00:00.000Z" });
+  });
+
+  test("a capped worker scope that becomes shared is uncapped, one whose threads are not seen keeps its caps", async () => {
+    const b = box();
+    await tick(b.o);
+    b.calls.length = 0;
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [] }) });
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({});
+    writeFileSync(join(b.at("t3code-claude-b1.scope"), "cgroup.procs"), "1301\n1302\n1801\n");
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({ MemoryHigh: "infinity", MemoryMax: "infinity", MemorySwapMax: "infinity", CPUWeight: "100" });
+    expect(b.adj[1301]).toBe("300");
+  });
+
+  test("an OOM kill that takes its scope with it still names the thread and ticket", async () => {
+    const b = box();
+    const ooms: { unit: string; ts: number }[] = [];
+    const o: Options = { ...b.o, state: {}, journal: () => ooms };
+    await tick(o);
+    rmSync(b.at("t3code-claude-b1.scope"), { recursive: true });
+    ooms.push({ unit: "t3code-claude-b1.scope", ts: Date.parse("2026-12-14T10:00:00Z") });
+    await tick(o);
+    const rows = b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1" });
   });
 
   test("with no armed unit file the warden does nothing", async () => {

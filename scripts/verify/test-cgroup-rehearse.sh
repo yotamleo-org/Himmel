@@ -59,7 +59,7 @@ value() {
     local unit="$1" p="$2" f v
     case "$unit:$p" in
         t3code-*:Memory*) t3_value "$unit" "$p"; return ;;
-        t3code-*:ControlGroup) echo "/t3/$unit"; return ;;
+        t3code-*:ControlGroup) mkdir -p "$FAKE/sys/fs/cgroup/t3/$unit" && echo 100 >"$FAKE/sys/fs/cgroup/t3/$unit/cgroup.procs"; echo "/t3/$unit"; return ;;
         himmel-cgroup-warden.service:ActiveState) if [ -e "$FAKE/warden-active" ]; then echo active; else echo inactive; fi; return ;;
     esac
     f="$CTL/$unit.d/50-$p.conf"
@@ -173,15 +173,7 @@ fi
 exit "$rc"
 EOF
 } >"$FAKEBIN/rm"
-cat >"$FAKEBIN/systemd-run" <<'EOF'
-#!/usr/bin/env bash
-for a in "$@"; do
-    case "$a" in
-        --unit=t3code-*) mkdir -p "$FAKE/sys/fs/cgroup/t3/${a#--unit=}" && echo 100 >"$FAKE/sys/fs/cgroup/t3/${a#--unit=}/cgroup.procs" ;;
-    esac
-done
-exit 0
-EOF
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FAKEBIN/systemd-run"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$FAKEBIN/sleep"
 cat >"$FAKEBIN/loginctl" <<'EOF'
 #!/usr/bin/env bash

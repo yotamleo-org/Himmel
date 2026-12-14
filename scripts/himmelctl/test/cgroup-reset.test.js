@@ -85,6 +85,17 @@ test('reset_class_filters_the_touched_units', () => {
   assert.deepEqual(b.calls(), []);
 });
 
+test('reset_class_takes_the_latest_class_of_a_unit', () => {
+  const b = box();
+  const d = b.scope('t3code-claude-b1.scope', []);
+  b.touched([
+    { unit: 't3code-claude-b1.scope', dir: d, class: 'worker', oom_adj: true },
+    { unit: 't3code-claude-b1.scope', dir: d, class: 'chief', oom_adj: false },
+  ]);
+  assert.equal(b.run(['--class', 'worker']).code, 0);
+  assert.deepEqual(b.calls(), [], 'a worker promoted to chief keeps its protection');
+});
+
 test('reset_with_no_touched_file_does_nothing', () => {
   const b = box();
   const r = b.run();

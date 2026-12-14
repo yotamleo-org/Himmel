@@ -14,9 +14,9 @@ type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
 type Node = { threadId: string; parent: string | null; role: string; ticket?: string | null };
 type Scope = { unit: string; dir: string; home: string; pids: number[] };
-type Info = { cls: Class; threadId?: string; ticket?: string };
+type Info = { cls: Class; threadId?: string; ticket?: string; shared?: boolean };
 export type Oom = { unit: string; ts: number };
-export type State = { since?: number; seen?: Set<string> };
+export type State = { since?: number; seen?: Set<string>; last?: Map<string, Info> };
 export type Options = {
   env: Env;
   cgroupRoot?: string;
@@ -88,7 +88,7 @@ function classify(scope: Scope, nodes: Map<string, Node>, threadOf: Map<number, 
   const of = (cls: Class, id?: string): Info => ({ cls, threadId: id, ticket: (id && nodes.get(id)?.ticket) || undefined });
   const chief = threads.find((id) => chiefs.has(id) || ["chief", "sub-chief"].includes(nodes.get(id)?.role ?? ""));
   if (chief) return of("chief", chief);
-  if (threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return of("unknown");
+  if (threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return { ...of("unknown"), shared: threads.length > 1 };
   const node = nodes.get(threads[0]);
   return of(node && ["builder", "judge"].includes(node.role) && node.parent ? "worker" : "unknown", threads[0]);
 }
@@ -152,12 +152,19 @@ function capWorker(o: Options, s: Scope, info: Info) {
   if (high > w.MemoryHigh || swapMax > w.MemorySwapMax) event(o.env, Date.now(), "sampler", s.unit, "late-classified", info, `capped above the class value: usage ${current}, swap ${swap}`);
 }
 
+function uncapProps(o: Options, s: Scope): string[] {
+  setAdj(o, s.pids, "300");
+  return ["MemoryHigh=infinity", "MemoryMax=infinity", "MemorySwapMax=infinity", "CPUWeight=100"];
+}
+
+function uncapShared(o: Options, s: Scope) {
+  const props = uncapProps(o, s);
+  touch(o.env, { unit: s.unit, dir: s.dir, class: "worker", props, oom_adj: false });
+  setProps(o, s.unit, props);
+}
+
 function protect(o: Options, unit: string, dir: string, low: number, undoCap: Scope | null) {
-  const props: string[] = [];
-  if (undoCap) {
-    props.push("MemoryHigh=infinity", "MemoryMax=infinity", "MemorySwapMax=infinity", "CPUWeight=100");
-    setAdj(o, undoCap.pids, "300");
-  }
+  const props: string[] = undoCap ? uncapProps(o, undoCap) : [];
   if (bytes(join(dir, "memory.low")) !== low) props.push(`MemoryLow=${low}`);
   if (!props.length) return;
   touch(o.env, { unit, dir, class: "chief", props, oom_adj: false });
@@ -184,7 +191,7 @@ function recordOoms(o: Options, state: State, infos: Map<string, Info>, now: num
     const key = `${e.unit}|${e.ts}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    event(o.env, e.ts, "journal", e.unit, "cgroup-oom", infos.get(e.unit), "killed by the OOM killer");
+    event(o.env, e.ts, "journal", e.unit, "cgroup-oom", state.last?.get(e.unit) ?? infos.get(e.unit), "killed by the OOM killer");
   }
 }
 
@@ -204,6 +211,8 @@ export async function tick(o: Options): Promise<void> {
     const threadOf = new Map(threadList.flatMap((t) => (t.pids ?? []).map((p) => [p, t.threadId] as const)));
     for (const s of scopes) infos.set(s.unit, classify(s, nodes, threadOf, chiefs));
   }
+  const last = (state.last ??= new Map());
+  for (const [unit, info] of infos) if (info.threadId) last.set(unit, info);
   recordOoms(o, state, infos, Date.now());
   if (!usable) return;
 
@@ -222,6 +231,8 @@ export async function tick(o: Options): Promise<void> {
       protect(o, s.unit, s.dir, grants[s.home].low, undo ? s : null);
     } else if (info.cls === "worker" && !observe) {
       capWorker(o, s, info);
+    } else if (info.shared && capped.has(s.dir) && read(join(s.dir, "memory.max")) !== "max") {
+      uncapShared(o, s);
     }
   }
 }

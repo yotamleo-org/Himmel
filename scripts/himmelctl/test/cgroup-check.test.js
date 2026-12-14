@@ -247,3 +247,23 @@ test('check_OP_3e_rollback_compares_with_the_uncapped_capture', () => {
   const back = op3e([worker('t3code-a.scope', false), chief('t3code-c.scope')], true, before.dir);
   assert.equal(back.check().code, 0, back.check().stdout);
 });
+
+test('check_OP_3e_rollback_fails_on_a_worker_capped_after_the_capture', () => {
+  const before = op3e([chief('t3code-c.scope')]);
+  before.capture();
+  const late = op3e([chief('t3code-c.scope'), worker('t3code-n.scope')], true, before.dir);
+  assert.match(late.check().stdout, /^FAIL t3code-n\.scope MemoryMax infinity /m);
+});
+
+test('check_OP_3e_rollback_skips_a_captured_scope_that_has_exited', () => {
+  const before = op3e([worker('t3code-a.scope', false), chief('t3code-c.scope')]);
+  before.capture();
+  const after = op3e([chief('t3code-c.scope')], true, before.dir);
+  assert.equal(after.check().code, 0, after.check().stdout);
+});
+
+test('check_OP_3e_ignores_a_classified_scope_that_has_exited', () => {
+  const c = op3e([worker('t3code-a.scope'), 'Id=t3code-gone.scope\nWardenClass=worker\n']);
+  c.capture();
+  assert.equal(c.check().code, 0, c.check().stdout);
+});

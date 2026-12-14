@@ -204,17 +204,38 @@ function samples1c(now, o = {}) {
     return r;
   });
 }
+function observing(h, hours) {
+  const flag = path.join(h.env.HIMMEL_CGROUP_STATE_DIR, 'cgroup-warden.observe');
+  fs.mkdirSync(path.dirname(flag), { recursive: true });
+  fs.writeFileSync(flag, '');
+  const at = new Date(Date.now() - hours * HOUR);
+  fs.utimesSync(flag, at, at);
+}
 function gate1c(o = {}) {
   const h = home();
   const now = Date.now();
+  if (o.observed !== null) observing(h, o.observed || 49);
   write(h.samples, samples1c(now, o));
   write(h.events, o.events ? o.events(now) : []);
   return ctl(h, ['gate', '--stage', '1c']);
 }
 test('gate_1c_passes_on_observe_rows_and_prints_the_worker_cap', () => {
-  const r = gate1c({ peak: 6 * G });
+  const r = gate1c({ peak: 4 * G });
   assert.equal(r.code, 0, r.all);
-  assert.match(r.out, new RegExp(`^PASS rows=\\d+ worker_peak=${6 * G} worker_cap=${9 * G}`));
+  assert.match(r.out, new RegExp(`^PASS rows=\\d+ worker_peak=${4 * G} worker_cap=${8 * G}`));
+});
+
+test('gate_1c_fails_until_the_values_file_holds_the_cap_the_observed_peak_needs', () => {
+  const r = gate1c({ peak: 6 * G });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, new RegExp(`^FAIL worker peak ${6 * G} needs class_values\\.worker MemoryHigh=${7 * G} MemoryMax=${9 * G}`));
+});
+
+test('gate_1c_fails_until_observe_mode_has_lasted_the_whole_window', () => {
+  assert.match(gate1c({ observed: null }).out, /^FAIL the warden is not observing/);
+  const r = gate1c({ observed: 1 });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /^FAIL observe mode began 1h ago, the gate needs 48h/);
 });
 
 test('gate_1c_allows_an_extra_suite_unit_for_each_stopped_worker_and_no_more', () => {

@@ -293,11 +293,16 @@ function liveWarden(s, o) {
     if (r.error || r.status !== 0) throw new Error(`systemctl show ${s.units.join(' ')} failed: ${r.error ? r.error.message : r.stderr}`);
     text = [r.stdout, ...Object.entries(readClasses(o.env)).map(([u, c]) => `Id=${u}\nWardenClass=${c}`)].join('\n\n');
   }
-  return Object.fromEntries(Object.entries(parseShow(text)).filter(([, p]) => p.WardenClass === 'worker' || p.WardenClass === 'chief'));
+  return Object.fromEntries(Object.entries(parseShow(text)).filter(([, p]) => p.MemoryHigh !== undefined));
 }
 
-function wardenFails(live, values) {
+function classified(live) {
+  return Object.fromEntries(Object.entries(live).filter(([, p]) => p.WardenClass === 'worker' || p.WardenClass === 'chief'));
+}
+
+function wardenFails(all, values) {
   const { worker, chief } = values.class_values;
+  const live = classified(all);
   if (!Object.keys(live).length) return ['FAIL - - a-classified-scope no classified scope'];
   const fails = [];
   for (const [unit, p] of Object.entries(live)) {
@@ -325,7 +330,7 @@ function writeCapture(stage, step, units, env) {
 function capture(stage, step, o) {
   const s = findStep(stage, step, o);
   if (s.kind === 'warden-enforce') {
-    const live = liveWarden(s, o);
+    const live = classified(liveWarden(s, o));
     return writeCapture(stage, step, Object.fromEntries(Object.entries(live).map(([u, p]) => [u, pick(p, WARDEN_PROPS)])), o.env);
   }
   const live = liveFor(s, o.showFrom);
@@ -364,8 +369,12 @@ function check(stage, step, o) {
   if (enforce && !o.rollback) {
     fails.push(...wardenFails(live, loadValues(undefined, o.env)));
   } else if (o.rollback) {
-    for (const u of enforce ? Object.keys(cap) : s.units) {
+    for (const u of enforce ? Object.keys(cap).filter((n) => live[n]) : s.units) {
       for (const [k, v] of Object.entries(cap[u] || {})) cmp(u, k, normalize(k, v), liveVal(u, k));
+    }
+    const late = enforce ? Object.keys(classified(live)).filter((u) => !cap[u] && live[u].WardenClass === 'worker') : [];
+    for (const u of late) {
+      for (const k of ['MemoryHigh', 'MemoryMax', 'MemorySwapMax']) cmp(u, k, normalize(k, 'infinity'), liveVal(u, k));
     }
   } else {
     for (const u of s.units) {
@@ -494,9 +503,20 @@ function gapFail(rows, start, now, maxGapS) {
   return null;
 }
 
-function gate1c({ all, rows, events, values, env }) {
+function observedSince(env) {
+  try {
+    return fs.statSync(path.join(stateDir(env), 'cgroup-warden.observe')).mtimeMs;
+  } catch (_) {
+    return null;
+  }
+}
+
+function gate1c({ all, rows, events, values, env, now }) {
   const cfg = values.class_values.gate;
   const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
+  const observed = observedSince(env);
+  if (observed === null) return fail('the warden is not observing (no cgroup-warden.observe file)');
+  if (now - observed < cfg.window_s * 1000) return fail(`observe mode began ${Math.floor((now - observed) / 3600000)}h ago, the gate needs ${cfg.window_s / 3600}h`);
   const ooms = events.filter((e) => e.cause === 'cgroup-oom' && String(e.unit).startsWith(BATCH_PREFIX));
   const open = ooms.find((e) => !e.reviewed);
   if (open) return fail(`unreviewed cgroup-oom for ${open.unit} at ${open.ts}`);
@@ -518,7 +538,9 @@ function gate1c({ all, rows, events, values, env }) {
   const scopes = rows.flatMap((r) => Object.values(r.groups || {})).filter((g) => g.class === 'worker' || g.class === 'chief');
   if (!scopes.length) return fail('no sample holds a warden-classified scope');
   const peak = scopes.filter((g) => g.class === 'worker' && typeof g.peak === 'number').reduce((m, g) => Math.max(m, g.peak), 0);
-  const cap = Math.max(values.class_values.worker.MemoryMax, peak + cfg.cap_headroom_bytes);
+  const w = values.class_values.worker;
+  const cap = Math.max(w.MemoryMax, peak + cfg.cap_headroom_bytes);
+  if (cap > w.MemoryMax) return fail(`worker peak ${peak} needs class_values.worker MemoryHigh=${cap - (w.MemoryMax - w.MemoryHigh)} MemoryMax=${cap} before enforce`);
   return { code: 0, stdout: `PASS rows=${rows.length} worker_peak=${peak} worker_cap=${cap} oom_kills=${ooms.length}\n`, stderr: '' };
 }
 
@@ -540,7 +562,7 @@ function gate(name, o) {
   const rows = all.filter(within);
   const gap = gapFail(rows, start, now, cfg.max_gap_s);
   if (gap) return fail(gap);
-  if (name === '1c') return gate1c({ all, rows, events, values, env });
+  if (name === '1c') return gate1c({ all, rows, events, values, env, now });
   const inWindow = events.filter(within);
   const ooms = inWindow.filter((e) => e.cause === 'cgroup-oom');
   const batchOom = (e) => String(e.unit).startsWith(BATCH_PREFIX);
@@ -653,10 +675,10 @@ function touchedUnits(env, cls) {
     } catch (_) {
       continue;
     }
-    if (!r || !r.unit || !r.dir || (cls && r.class !== cls)) continue;
-    units.set(r.dir, { unit: r.unit, dir: r.dir, oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
+    if (!r || !r.unit || !r.dir) continue;
+    units.set(r.dir, { unit: r.unit, dir: r.dir, cls: r.class, oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
   }
-  return [...units.values()];
+  return [...units.values()].filter((t) => !cls || t.cls === cls);
 }
 
 function restoreOomAdj(unit, dir, env) {
