@@ -200,6 +200,20 @@ out=$(run "" local local-git --pr 1 --input "$ESC"); rc=$?
 assert_eq "TX4 → exit 4" "4" "$rc"
 silent TX4 "$out"
 
+echo "TEST: TX5 a CRLF review file is read like an LF one"
+: >"$LEDGER"
+CRLF="$TMP_ROOT/crlf.txt"
+printf '%s\r\n' "src/c.ts:3: NIT: $S tidy this. do it." "## Suggestions (1 found)" "- [codex-9]: $S parser stores raw values [scripts/foo.py:308]" >"$CRLF"
+out=$(run TST "" github --pr 1 --input "$CRLF"); rc=$?
+assert_eq "TX5 → exit 4" "4" "$rc"
+assert_contains "TX5 reads both shapes" "$out" "2 of 2 review findings"
+
+echo "TEST: TX6 --import with --dry-run is refused and writes nothing"
+: >"$LEDGER"
+out=$(run TST "" github --import --dry-run --input "$NIT" --head "$HEAD_SHA"); rc=$?
+assert_eq "TX6 → exit 1" "1" "$rc"
+assert_eq "TX6 writes no row" "0" "$(rows)"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

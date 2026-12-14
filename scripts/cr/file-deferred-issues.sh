@@ -29,6 +29,7 @@ set -euo pipefail
 PR_NUMBER=""
 INPUT=""
 IMPORT=0
+DRY_RUN=0
 BRANCH=""
 HEAD_SHA=""
 
@@ -58,13 +59,17 @@ while [ $# -gt 0 ]; do
         --import)  IMPORT=1; shift ;;
         --branch)  BRANCH="${2:-}"; shift 2 ;;
         --head)    HEAD_SHA="${2:-}"; shift 2 ;;
-        --dry-run) shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
         --label|--residual-of|--fu-class|--fu-why|--fu-override|--class) shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *)         echo "ERR file-deferred-issues: unknown arg: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
 
+if [ "$IMPORT" -eq 1 ] && [ "$DRY_RUN" -eq 1 ]; then
+    echo "ERR file-deferred-issues: --import writes rows; it takes no --dry-run" >&2
+    exit 1
+fi
 if [ -z "$INPUT" ] || { [ "$IMPORT" -eq 0 ] && [ -z "$PR_NUMBER" ]; }; then
     echo "ERR file-deferred-issues: --input is required, and --pr too without --import" >&2
     usage >&2
@@ -147,7 +152,7 @@ const add = (file, line, text) => {
   if (!items.has(id)) items.set(id, { id, file, line, text, anchor, claim });
 };
 let section = "";
-for (const raw of fs.readFileSync(0, "utf8").split("\n")) {
+for (const raw of fs.readFileSync(0, "utf8").split(/\r?\n/)) {
   const head = /^##\s+(.+)\s+\([0-9]+\s+found\)\s*$/.exec(raw);
   if (head) { section = head[1]; continue; }
   if (/^##\s/.test(raw)) { section = ""; continue; }
