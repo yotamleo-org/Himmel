@@ -522,12 +522,12 @@ _merge_only_kinds='delegation|preflight|blast|comments'
 review_head="$tip"
 jg_fixed_ok=0
 _rr_head_file="$git_dir/cr-review-rounds/$branch.head"
-if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
+if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     _rr_head=$(sed -n '1p' "$_rr_head_file" 2>/dev/null || true)
     case "$_rr_head" in
         *[!0-9a-f]*|'') _rr_head="" ;;
     esac
-    if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
+    if [ "$pre_push" -eq 0 ] && { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
         && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"amend\".*\"set\":\{\"disposition\":\"[^\"]*\"\}|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
         if ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \

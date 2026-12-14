@@ -126,4 +126,29 @@ clear_marker || status=$?
 git push -q origin topic || exit 1
 clear_marker || exit 1
 [ ! -e "$marker" ] || exit 1
+reviewed=$tip
+printf 'false\n' > scripts/hooks/fixture-guard.sh || exit 1
+git commit -qm repeat-stop-fix scripts/hooks/fixture-guard.sh || exit 1
+tip=$(git rev-parse HEAD) || exit 1
+mkdir -p .git/cr-review-rounds || exit 1
+printf '%s\n' "$reviewed" > .git/cr-review-rounds/topic.head || exit 1
+printf '2026-12-01 | %s | full\n' "$tip" > "$marker" || exit 1
+review "$reviewed" || exit 1
+printf '{"kind":"blast","branch":"topic","head":"%s","status":"ran"}\n' "$reviewed" >> "$ledger"
+blast || exit 1
+printf '{"kind":"comments","branch":"topic","head":"%s","status":"ok","count":0}\n' "$tip" >> "$ledger"
+status=0
+clear_marker --pre-push > jg-out 2>&1 || status=$?
+[ "$status" -eq 14 ] || { cat jg-out; echo "expected refusal without judge-go, got $status" >&2; exit 1; }
+[ -f "$marker" ] || exit 1
+mv scripts/cr/review-round.sh scripts/cr/review-round.real.sh || exit 1
+cat > scripts/cr/review-round.sh <<'SH' || exit 1
+#!/usr/bin/env bash
+[ "$1" = judge-go ] && { echo jTEST/GO; exit 0; }
+exec bash "${0%/*}/review-round.real.sh" "$@"
+SH
+status=0
+clear_marker --pre-push > jg-out 2>&1 || status=$?
+[ "$status" -eq 0 ] || { cat jg-out; echo "pre-push refused a signed judge GO: $status" >&2; exit 1; }
+grep -qF 'signed judge GO' jg-out || exit 1
 echo 'local and remote marker checks passed'
