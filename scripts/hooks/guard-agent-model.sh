@@ -5,22 +5,16 @@
 # judge agent, and a closure-writer or closure-critic that names a model other
 # than sonnet are denied unless the prompt states a reason: a line of its own
 # `REASON: <why>` or a legacy spelling (`ESCALATION: <why>`, a brief's
-# `> **Reason:**`, `> **Tier:**` or `> **Effort exception:**` line). Decision
-# 2074 turned these pins into recommendations; a Fable call that is off its
-# route is caught by guard-subagent-model.sh's reason gate, not here.
+# `> **Reason:**`, `> **Tier:**` or `> **Effort exception:**` line).
 #
-# The reason rules (min_reason_chars, placeholder_reasons) live in
-# scripts/lanes/routing-table.json reason_rules, the one home route.mjs reads
-# too; the grammar here matches route.mjs readReason: lines inside a code fence
-# are skipped, the first valid reason wins. A reason that rescues a would-be deny
+# A reason that rescues a would-be deny
 # is echoed on stderr (`agent-model-reason: …`, exit 0) so the override is
 # auditable.
 #
 # Allow prints NOTHING (no stdout, no stderr) unless a reason just rescued a
 # deny or the JUDGE-BRIEF warn fired: zero context cost. A missing `model` is
 # allowed here (guard-subagent-model.sh owns that refusal, so no deny text here
-# may suggest omitting it). The judge tier is hardcoded to opus;
-# test-guard-agent-model.sh asserts the frontmatter still says so.
+# may suggest omitting it).
 #
 # Workflow nudge, not a security fence (scripts/hooks/CLAUDE.md "Fail-open vs
 # fail-closed"): fails OPEN on anything it cannot parse (missing jq, missing or
@@ -30,9 +24,7 @@
 # DELTA JUDGE: a judge or judge-ro dispatch on model sonnet whose prompt carries
 # a line of its own `DELTA-JUDGE: <head sha, 7 to 40 lowercase hex>` is allowed
 # with no reason (stderr `agent-model-delta-judge: …`, exit 0), for the re-judge
-# of a LATER push. Only sonnet is rescued. The guard sees a declaration, it
-# cannot verify the delta class (the chief runs delta-class.sh;
-# docs/handover/chief-sections/judge.md).
+# of a LATER push.
 #
 # Platform guard: jq only, no git/path work beyond the sibling table file; any
 # POSIX bash 3.2+.

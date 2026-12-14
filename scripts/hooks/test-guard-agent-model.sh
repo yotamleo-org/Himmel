@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# Smoke suite for scripts/hooks/guard-agent-model.sh: a judge, closure-writer,
-# closure-critic or critic-as-judge dispatch off its recommended model is denied
-# unless the prompt states a reason (REASON: <why> or a legacy spelling), and
-# passes with one. A judge on Sonnet with a DELTA-JUDGE line passes. Every other
-# agent, Fable included, is silent here: guard-subagent-model.sh gates it.
-# Covers reason quality (placeholder, too short, fenced), the audit line on
-# stderr, the reason rules as data in scripts/lanes/routing-table.json
-# (missing or malformed table -> allow), and the two guards together.
-#
-# bash 3.2-safe. Platform guard: jq checks only, no git/path work.
+# Smoke suite for scripts/hooks/guard-agent-model.sh.
+
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"

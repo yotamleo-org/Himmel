@@ -5,15 +5,10 @@
 # an effort where the Agent tool offers one) from the call's ROUTE line or agent
 # type, and a call off that recommendation passes only with a one-line reason
 # (`REASON: <why>`, or a legacy spelling such as `ESCALATION:`; decision 2074).
-# The router reads and validates the reason; this hook only picks the lines out.
 #
 # WHY NOW: a 24h/4.40e9-token measurement found subagents at 50.06% of raw
 # spend, with subagent_type "general-purpose" alone at 49.85% — the dominant
 # shape is the unnamed-model, generic-worker dispatch this hook targets.
-#
-# OWNERSHIP: this hook owns "a model must be named" and the route check;
-# guard-agent-model.sh owns the judge and closure pins. Neither repeats the
-# other's check.
 #
 # UNNAMED MODEL: tool_input.model is absent, null, empty or whitespace-only,
 # tool_input.subagent_type is not "fork" (a fork inherits the parent model) and
