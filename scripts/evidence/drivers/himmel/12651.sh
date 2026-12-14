@@ -4,7 +4,8 @@
 # not-shown: the suites' results before and after
 set -u
 
-sweep=scripts/handover/chief-kit/chief-duty-sweep.sh
+kit=scripts/handover/chief-kit
+sweep=$kit/chief-duty-sweep.sh
 update=scripts/himmel-update.sh
 tmp="$(mktemp -d "${TMPDIR:?}/ev-12651.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
