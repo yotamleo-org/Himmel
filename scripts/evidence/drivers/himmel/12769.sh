@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: source and himmel-guard fences deny container run, privileged=true and a heredoc terraform destroy, and allow a flag after the image
-# not-shown: a live Claude Code session, a marketplace install, PowerShell, and a station without shfmt
+# not-shown: a live Claude Code session, a marketplace install, and a station without shfmt
 # mutate: scripts/hooks/block-docker-privesc.sh:317
 set -u
 

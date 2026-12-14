@@ -216,7 +216,7 @@ else
     done
 fi
 # shellcheck disable=SC2016 # the dollar and backtick are literal pattern bytes
-if [ "$tool" != PowerShell ] && [ "${INFRA_HD_CHILD:-0}" != 1 ]; then
+if [ "$tool" = Bash ] && [ "${INFRA_HD_CHILD:-0}" != 1 ]; then
     case "$cmd" in
         *'<<'*'$('* | *'<<'*'`'*)
             lib="$_here/../lib/bash-ast.sh"
