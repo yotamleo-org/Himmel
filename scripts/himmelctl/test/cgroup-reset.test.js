@@ -1,0 +1,93 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const BIN = path.join(__dirname, '..', 'bin.js');
+const DEFAULTS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
+
+function box() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-reset-'));
+  const calls = path.join(dir, 'calls');
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/sh\nprintf '%s\\n' "$*" >>'${calls}'\ncase "$*" in *" show "*) printf 'Id=%s\\nMemoryLow=0\\n' "$3" ;; esac\n`, { mode: 0o755 });
+  const state = path.join(dir, 'state');
+  fs.mkdirSync(path.join(state, 'cgroup-warden'), { recursive: true });
+  const scope = (unit, procs) => {
+    const d = path.join(dir, 'cg', unit);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'cgroup.procs'), procs.map((p) => `${p}\n`).join(''));
+    return d;
+  };
+  const proc = (pid, unit) => {
+    const d = path.join(dir, 'proc', String(pid));
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'cgroup'), `0::/user.slice/app.slice/${unit}\n`);
+    fs.writeFileSync(path.join(d, 'oom_score_adj'), '700\n');
+  };
+  const adj = (pid) => fs.readFileSync(path.join(dir, 'proc', String(pid), 'oom_score_adj'), 'utf8').trim();
+  const touched = (rows) => fs.writeFileSync(path.join(state, 'cgroup-warden', 'touched.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  const env = Object.assign({}, process.env, { HOME: dir, HIMMEL_CGROUP_STATE_DIR: state, HIMMEL_CGROUP_PROC: path.join(dir, 'proc'), PATH: `${bin}:${process.env.PATH}` });
+  const run = (args) => {
+    const r = spawnSync(process.execPath, [BIN, 'cgroup', 'reset'].concat(args || []), { env, encoding: 'utf8' });
+    return { code: r.status, all: r.stdout + r.stderr };
+  };
+  const read = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : []);
+  return { dir, scope, proc, adj, touched, run, calls: read };
+}
+
+test('reset_writes_oom_score_adj_only_to_pids_still_in_the_scope', () => {
+  const b = box();
+  const d = b.scope('t3code-claude-b1.scope', [11, 12, 13]);
+  b.proc(10, 't3code-claude-b1.scope');
+  b.proc(11, 't3code-claude-b1.scope');
+  b.proc(12, 't3code-claude-b1.scope');
+  b.proc(13, 'other.scope');
+  b.touched([{ unit: 't3code-claude-b1.scope', dir: d, class: 'worker', oom_adj: true, pids: [10, 11] }]);
+  const r = b.run();
+  assert.equal(r.code, 0, r.all);
+  assert.equal(b.adj(11), '300');
+  assert.equal(b.adj(12), '300');
+  assert.equal(b.adj(10), '700', 'a touched pid that left the scope is not written');
+  assert.equal(b.adj(13), '700', 'a reused pid now outside the scope is not written');
+});
+
+test('reset_sets_every_live_touched_unit_to_the_defaults_and_shows_it', () => {
+  const b = box();
+  const chief = b.scope('t3code-claude-c1.scope', [21]);
+  const home = b.scope('app-t3code-agents-aa.slice', []);
+  b.proc(21, 't3code-claude-c1.scope');
+  b.touched([
+    { unit: 't3code-claude-c1.scope', dir: chief, class: 'chief', oom_adj: false },
+    { unit: 'app-t3code-agents-aa.slice', dir: home, class: 'chief', oom_adj: false },
+    { unit: 't3code-claude-gone.scope', dir: path.join(b.dir, 'cg', 'gone'), class: 'worker', oom_adj: true },
+  ]);
+  const r = b.run();
+  assert.equal(r.code, 0, r.all);
+  for (const unit of ['t3code-claude-c1.scope', 'app-t3code-agents-aa.slice']) {
+    assert.ok(b.calls().includes(`--user set-property --runtime ${unit} ${DEFAULTS.join(' ')}`), `${unit}: ${b.calls().join('\n')}`);
+    assert.ok(b.calls().some((c) => c.startsWith(`--user show ${unit}`)));
+  }
+  assert.ok(!b.calls().some((c) => c.includes('gone.scope')), 'a unit that no longer exists is left alone');
+  assert.equal(b.adj(21), '700', 'a unit whose score was never raised keeps it');
+});
+
+test('reset_class_filters_the_touched_units', () => {
+  const b = box();
+  const d = b.scope('t3code-claude-b1.scope', []);
+  b.touched([{ unit: 't3code-claude-b1.scope', dir: d, class: 'worker', oom_adj: false }]);
+  assert.equal(b.run(['--class', 'desktop']).code, 0);
+  assert.deepEqual(b.calls(), []);
+});
+
+test('reset_with_no_touched_file_does_nothing', () => {
+  const b = box();
+  const r = b.run();
+  assert.equal(r.code, 0, r.all);
+  assert.deepEqual(b.calls(), []);
+});

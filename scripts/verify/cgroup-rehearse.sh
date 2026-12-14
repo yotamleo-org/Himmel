@@ -122,10 +122,42 @@ rh_show_to() {
     vexec "$(jq -r ".steps[$i].show" "$RH_WORK/plan.json")" >"$out" 2>/dev/null
 }
 
+# shellcheck disable=SC2016  # the guest expands these, not this shell
+rh_t3_script() {
+    jq -r '.standins[] | select(.kind == "t3-scope") | "\(.unit) \(.home) \(.thread) \(.role)"' "$RH_WORK/plan.json" >"$RH_WORK/t3.txt" || return 1
+    cat <<'EOF'
+set -e
+mkdir -p "$HOME/himmel_tmp" "$HOME/.himmel/state"
+[ -e "$HOME/.himmel/state/ui-token" ] || (umask 077; printf '%064d\n' 0 >"$HOME/.himmel/state/ui-token")
+nodes="" threads=""
+EOF
+    local unit home thread role parent
+    while read -r unit home thread role; do
+        parent=null
+        [ "$role" = chief ] || parent='"rh-chief"'
+        printf 'setsid nohup systemd-run --user --quiet --scope --slice=app-t3code-agents-%s.slice --unit=%s sleep infinity >/dev/null 2>&1 </dev/null &\n' "$home" "$unit"
+        printf 'sleep 2\ncg="$(systemctl --user show -p ControlGroup --value %s)"\npids="$(tr "\\n" "," <"/sys/fs/cgroup$cg/cgroup.procs")"\n' "$unit"
+        printf 'nodes="$nodes${nodes:+,}{\\"threadId\\":\\"%s\\",\\"parent\\":%s,\\"role\\":\\"%s\\"}"\n' "$thread" "${parent//\"/\\\"}" "$role"
+        printf 'threads="$threads${threads:+,}{\\"threadId\\":\\"%s\\",\\"pids\\":[${pids%%,}]}"\n' "$thread"
+    done <"$RH_WORK/t3.txt"
+    cat <<'EOF'
+printf '{"t3Tree":{"nodes":[%s]},"t3Threads":[%s]}\n' "$nodes" "$threads" >"$HOME/himmel_tmp/rh-fleet.json"
+printf 'Bun.serve({hostname:"127.0.0.1",port:47391,fetch:()=>new Response(Bun.file(`${process.env.HOME}/himmel_tmp/rh-fleet.json`))});\n' >"$HOME/himmel_tmp/rh-fleet.ts"
+systemd-run --user --quiet --unit=himmel-rehearse-fleet "$(command -v bun || echo "$HOME/.bun/bin/bun")" "$HOME/himmel_tmp/rh-fleet.ts"
+EOF
+}
+
 rh_install_standins() {
     local n i unit scope body
     n="$(jq '.standins | length' "$RH_WORK/plan.json")"
+    if [ "$(jq '[.standins[] | select(.kind == "t3-scope")] | length' "$RH_WORK/plan.json")" -gt 0 ]; then
+        body="$(rh_t3_script)" || return 1
+        RH_STANDINS+=("user:himmel-rehearse-fleet.service")
+        for unit in $(rh_plan_field '.standins[] | select(.kind == "t3-scope") | .unit'); do RH_STANDINS+=("user:$unit"); done
+        vexec "$body" || return 1
+    fi
     for ((i = 0; i < n; i++)); do
+        [ "$(rh_plan_field ".standins[$i].kind // empty")" != t3-scope ] || continue
         unit="$(rh_plan_field ".standins[$i].unit")"
         scope="$(rh_plan_field ".standins[$i].scope")"
         if [ "$scope" = user ]; then

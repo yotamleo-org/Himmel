@@ -146,11 +146,38 @@ test('shape_sha_is_hex_stable_and_independent_of_key_order', () => {
   assert.notEqual(cgroup.shapeSha('2', v), cgroup.shapeSha('3', v));
 });
 
-test('a_stage_with_no_steps_can_have_no_record_so_print_refuses_it', () => {
+test('a_stage_with_no_steps_can_have_no_record', () => {
   const h = home();
-  assert.deepEqual(cgroup.loadValues().templates['1b'].steps, []);
-  assert.throws(() => harnessRecord(h, '1b'), /no steps/);
-  assert.equal(ctl(h, ['print', '--stage', '1b']).code, 1);
+  const values = JSON.parse(JSON.stringify(cgroup.loadValues()));
+  values.templates['1b'].steps = [];
+  const record = { stage: '1b', shapeSha: cgroup.shapeSha('1b', values), vm: 'v', systemdVersion: '255', forwardOk: true, rollbackOk: true, leftoverFiles: [] };
+  assert.throws(() => cgroup.writeRecord(record, { env: h.env, values }), /no steps/);
+});
+
+test('print_1b_brackets_OP_3_and_refuses_OP_3e_while_gate_1c_is_not_PASS', () => {
+  const h = home();
+  harnessRecord(h, '1b');
+  const all = ctl(h, ['print', '--stage', '1b']);
+  assert.equal(all.code, 0, all.all);
+  assert.match(all.out, /^himmelctl cgroup capture --stage 1b --step OP-3$/m);
+  assert.match(all.out, /touch "\$HOME\/\.himmel\/state\/cgroup-warden\.observe" && systemctl --user enable --now himmel-cgroup-warden\.service/);
+  assert.match(all.out, /test -r \S+\/scripts\/station-ops\/cgroup-warden\.ts && /);
+  assert.match(all.out, /^# OP-3e REFUSED: gate --stage 1c: FAIL /m);
+  assert.doesNotMatch(all.out, /rm "\$HOME\/\.himmel\/state\/cgroup-warden\.observe" && sleep/);
+  const one = ctl(h, ['print', '--stage', '1b', '--step', 'OP-3e']);
+  assert.equal(one.code, 1);
+  assert.match(one.err, /^REFUSED: gate --stage 1c: FAIL /);
+});
+
+test('the_1b_rollback_stops_the_warden_before_reset', () => {
+  const h = home();
+  harnessRecord(h, '1b');
+  const out = ctl(h, ['print', '--stage', '1b']).out;
+  const op3 = out.split(/^# rollback OP-3$/m)[1];
+  assert.ok(op3.indexOf('disable --now himmel-cgroup-warden.service') < op3.indexOf('himmelctl cgroup reset'), op3);
+  const op3e = out.split(/^# rollback OP-3e$/m)[1].split(/^# rollback /m)[0];
+  assert.ok(op3e.indexOf('stop himmel-cgroup-warden.service') < op3e.indexOf('himmelctl cgroup reset'), op3e);
+  assert.match(out, /check --stage 1b --step OP-3e --rollback$/m);
 });
 
 test('values_file_holds_only_class_values_profiles_templates_and_shape_sha_keys', () => {
@@ -179,6 +206,19 @@ test('every_forward_block_starts_with_a_guard_that_no_override_file_exists_yet',
   const two = cgroup.plan('2', {});
   const dropin = two.steps.find((s) => s.kind === 'dropin');
   assert.match(dropin.forward[0], /^test ! -e \/etc\/systemd\/system\/cronie\.service\.d\/50-himmel-oompolicy\.conf && printf /);
+});
+
+test('print_refuses_when_the_station_OP_2e_values_differ_from_what_cgroup_units_writes', () => {
+  const h = home();
+  const values = JSON.parse(JSON.stringify(cgroup.loadValues()));
+  values.class_values.batch_slice.MemoryMax += 1;
+  const file = path.join(h.dir, 'values.json');
+  fs.writeFileSync(file, JSON.stringify(values));
+  harnessRecord(h, '1a');
+  cgroup.writeRecord({ stage: '1a', shapeSha: cgroup.shapeSha('1a', values), vm: 'v', systemdVersion: '255', forwardOk: true, rollbackOk: true, leftoverFiles: [] }, { env: h.env, values });
+  const r = ctl(h, ['print', '--stage', '1a'], { HIMMEL_CGROUP_VALUES: file });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.err, /^REFUSED: OP-2e: MemoryMax 16G of the station profile differs from class_values\.batch_slice\.MemoryMax/);
 });
 
 test('the_station_uid_is_part_of_the_shape_sha', () => {

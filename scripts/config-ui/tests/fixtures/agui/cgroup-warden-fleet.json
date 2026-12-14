@@ -1,0 +1,33 @@
+{
+  "census": "ok",
+  "generatedAt": 1700000000000,
+  "t3Tree": {
+    "chief": null,
+    "nodes": [
+      { "threadId": "fx-chief", "parent": null, "role": "chief", "title": "fixture chief", "ticket": null },
+      { "threadId": "fx-sub", "parent": "fx-chief", "role": "sub-chief", "title": "fixture sub-chief", "ticket": null },
+      { "threadId": "fx-builder", "parent": "fx-chief", "role": "builder", "title": "fixture builder FIXTURE-1", "ticket": "FIXTURE-1" },
+      { "threadId": "fx-judge", "parent": "fx-chief", "role": "judge", "title": "fixture judge", "ticket": null },
+      { "threadId": "fx-operator", "parent": null, "role": "builder", "title": "fixture operator thread", "ticket": null },
+      { "threadId": "fx-maintainer", "parent": "fx-chief", "role": "maintainer", "title": "fixture maintainer", "ticket": null },
+      { "threadId": "fx-registry", "parent": null, "role": "builder", "title": "fixture registered chief with no child yet", "ticket": null },
+      { "threadId": "fx-shared-a", "parent": "fx-chief", "role": "builder", "title": "fixture shared builder a", "ticket": null },
+      { "threadId": "fx-shared-b", "parent": "fx-chief", "role": "builder", "title": "fixture shared builder b", "ticket": null },
+      { "threadId": "fx-big", "parent": "fx-chief", "role": "builder", "title": "fixture builder over usage", "ticket": null },
+      { "threadId": "fx-acp", "parent": "fx-chief", "role": "builder", "title": "fixture acp builder", "ticket": null }
+    ]
+  },
+  "t3Threads": [
+    { "threadId": "fx-chief", "pids": [1101, 1102] },
+    { "threadId": "fx-sub", "pids": [1201] },
+    { "threadId": "fx-builder", "pids": [1301, 1302] },
+    { "threadId": "fx-judge", "pids": [1401] },
+    { "threadId": "fx-operator", "pids": [1501] },
+    { "threadId": "fx-maintainer", "pids": [1601] },
+    { "threadId": "fx-registry", "pids": [1701] },
+    { "threadId": "fx-shared-a", "pids": [1801] },
+    { "threadId": "fx-shared-b", "pids": [1802] },
+    { "threadId": "fx-big", "pids": [1901] },
+    { "threadId": "fx-acp", "pids": [2001] }
+  ]
+}

@@ -6,7 +6,7 @@ set -uo pipefail
 CU_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CU_ROOT="$(cd "$CU_HERE/../.." && pwd -P)"
 CU_SRC="$CU_HERE/units"
-CU_VALUES="${CGROUP_UNITS_VALUES:-$CU_HERE/cgroup/values.json}"
+CU_VALUES="${CGROUP_UNITS_VALUES:-${HIMMEL_CGROUP_VALUES:-$CU_HERE/cgroup/values.json}}"
 CU_MARK="# himmel cgroup-units.sh: rendered file, removed by disarm"
 CU_UNITS="himmel.slice himmel-batch.slice himmel-cgroup-sampler.service himmel-cgroup-warden.service"
 # shellcheck source=../lib/prim.sh
@@ -42,6 +42,9 @@ cu_arm() {
   local -a rendered=()
   command -v jq >/dev/null 2>&1 || cu_die "jq is required"
   case "$CU_ROOT" in *[!A-Za-z0-9/._-]*) cu_die "the checkout path '$CU_ROOT' cannot go into a unit file" ;; esac
+  for f in cgroup-sampler.ts cgroup-warden.ts; do
+    [ -r "$CU_HERE/$f" ] || cu_die "cannot read $CU_HERE/$f, which a unit runs: nothing written"
+  done
   batch_w="$(cu_value batch_slice.CPUWeight)" || exit 1
   himmel_w="$(cu_value himmel_slice.CPUWeight)" || exit 1
   if [ "$enforce" = 1 ]; then

@@ -1,0 +1,203 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { homeGrants, main, tick, type Options } from "../../station-ops/cgroup-warden";
+
+const G = 1024 ** 3;
+const M = 1024 ** 2;
+const FLEET = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "agui", "cgroup-warden-fleet.json"), "utf8"));
+
+const SCOPES: Record<string, number[]> = {
+  "t3code-claude-c1.scope": [1101, 1102],
+  "t3code-claude-s1.scope": [1201],
+  "t3code-claude-b1.scope": [1301, 1302],
+  "t3code-claude-j1.scope": [1401],
+  "t3code-claude-o1.scope": [1501],
+  "t3code-claude-m1.scope": [1601],
+  "t3code-claude-r1.scope": [1701],
+  "t3code-codex-sh.scope": [1801, 1802],
+  "t3code-claude-big.scope": [1901],
+  "t3code-acp-1.scope": [2001],
+  "t3code-claude-none.scope": [9999],
+};
+
+type BoxOpts = { homes?: Record<string, string[]>; observe?: boolean; chiefs?: unknown; usage?: Record<string, [number, number]> };
+
+function box(opts: BoxOpts = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "warden-"));
+  const root = join(dir, "cg");
+  const agents = join(root, "app.slice", "app-t3code.slice", "app-t3code-agents.slice");
+  const homes = opts.homes ?? { aa: Object.keys(SCOPES) };
+  const where: Record<string, string> = {};
+  for (const [h, units] of Object.entries(homes)) {
+    const slice = join(agents, `app-t3code-agents-${h}.slice`);
+    mkdirSync(slice, { recursive: true });
+    writeFileSync(join(slice, "memory.low"), "0\n");
+    where[`app-t3code-agents-${h}.slice`] = slice;
+    for (const u of units) {
+      const d = join(slice, u);
+      mkdirSync(d, { recursive: true });
+      const [cur, swap] = opts.usage?.[u] ?? [G, 0];
+      for (const [f, v] of [["memory.current", cur], ["memory.swap.current", swap], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(d, f), `${v}\n`);
+      writeFileSync(join(d, "cgroup.procs"), `${SCOPES[u].join("\n")}\n`);
+      where[u] = d;
+    }
+  }
+  mkdirSync(join(dir, ".himmel", "state", "cp"), { recursive: true });
+  const chiefs = opts.chiefs === undefined ? { v: 1, chiefs: { x: { threadId: "fx-registry", state: "active" } }, epochs: {} } : opts.chiefs;
+  if (chiefs !== null) writeFileSync(join(dir, ".himmel", "state", "cp", "chief-target.json"), typeof chiefs === "string" ? chiefs : JSON.stringify(chiefs));
+  if (opts.observe) writeFileSync(join(dir, ".himmel", "state", "cgroup-warden.observe"), "");
+  const calls: string[][] = [];
+  const adj: Record<number, string> = {};
+  const o: Options = {
+    env: { HOME: dir },
+    cgroupRoot: root,
+    fleet: async () => FLEET,
+    systemctl: (args) => {
+      calls.push(args);
+      const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
+      for (const p of props) {
+        const [k, v] = p.split("=");
+        if (k === "MemoryMax") writeFileSync(join(where[unit], "memory.max"), `${v === "infinity" ? "max" : v}\n`);
+        if (k === "MemoryLow") writeFileSync(join(where[unit], "memory.low"), `${v}\n`);
+      }
+      return true;
+    },
+    setOomAdj: (pid, v) => { adj[pid] = v; },
+    journal: () => [],
+  };
+  const read = (f: string) => readFileSync(join(dir, ".himmel", f), "utf8");
+  const rows = (f: string) => read(f).trim().split("\n").map((l) => JSON.parse(l));
+  return { dir, calls, adj, o, read, rows, at: (u: string) => where[u] };
+}
+
+const propsOf = (b: ReturnType<typeof box>, unit: string) => {
+  const out: Record<string, string> = {};
+  for (const c of b.calls) if (c.includes(unit)) for (const p of c.slice(c.indexOf(unit) + 1)) out[p.split("=")[0]] = p.split("=")[1];
+  return out;
+};
+const CAPPED = ["t3code-claude-b1.scope", "t3code-claude-j1.scope", "t3code-claude-big.scope"];
+const CHIEFS = ["t3code-claude-c1.scope", "t3code-claude-s1.scope", "t3code-claude-r1.scope"];
+const UNTOUCHED = ["t3code-claude-o1.scope", "t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"];
+const WORKER = { MemoryHigh: `${6 * G}`, MemoryMax: `${8 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
+
+describe("cgroup warden", () => {
+  test("observe mode applies no caps, protects chiefs and writes classes.json", async () => {
+    const b = box({ observe: true });
+    await tick(b.o);
+    expect(b.calls.flat().filter((a) => /^Memory(Max|High|SwapMax)=|^CPUWeight=/.test(a))).toEqual([]);
+    expect(b.adj).toEqual({});
+    for (const u of CHIEFS) expect(Number(propsOf(b, u).MemoryLow)).toBeGreaterThan(0);
+    const classes = JSON.parse(b.read("state/cgroup-warden/classes.json"));
+    expect(classes["t3code-claude-b1.scope"]).toBe("worker");
+    expect(classes["t3code-claude-c1.scope"]).toBe("chief");
+    expect(classes["t3code-claude-o1.scope"]).toBe("unknown");
+    expect(b.read("state/cgroup-warden/classes.json")).toContain('\n  "t3code-claude-b1.scope": "worker"');
+  });
+
+  test("enforce caps builder and judge children and protects chief, sub-chief and registry chiefs", async () => {
+    const b = box();
+    await tick(b.o);
+    for (const u of CAPPED) expect(propsOf(b, u)).toEqual(WORKER);
+    for (const u of CHIEFS) expect(Object.keys(propsOf(b, u))).toEqual(["MemoryLow"]);
+    for (const u of UNTOUCHED) expect(propsOf(b, u)).toEqual({});
+    expect(b.adj).toEqual({ 1301: "700", 1302: "700", 1401: "700", 1901: "700" });
+    const touched = b.rows("state/cgroup-warden/touched.jsonl").find((t) => t.unit === CAPPED[0]);
+    expect(touched).toMatchObject({ oom_adj: true, dir: b.at(CAPPED[0]), class: "worker" });
+  });
+
+  test("a cap is never set below usage + 1G or swap + 512M, and the raise is ledgered", async () => {
+    const b = box({ usage: { "t3code-claude-big.scope": [7 * G, 2 * G], "t3code-claude-b1.scope": [5 * G, 0] } });
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-big.scope")).toEqual({ MemoryHigh: `${8 * G}`, MemoryMax: `${10 * G}`, MemorySwapMax: `${2 * G + 512 * M}`, CPUWeight: "30" });
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryHigh).toBe(`${6 * G}`);
+    expect(b.rows("cgroup-events.jsonl").map((r) => [r.unit, r.cause, r.threadId])).toEqual([["t3code-claude-big.scope", "late-classified", "fx-big"]]);
+  });
+
+  test("a scope whose usage cannot be read is never capped", async () => {
+    const b = box();
+    writeFileSync(join(b.at("t3code-claude-b1.scope"), "memory.current"), "nonsense\n");
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({});
+  });
+
+  test("a second pass over applied scopes changes nothing", async () => {
+    const b = box();
+    await tick(b.o);
+    const n = b.calls.length;
+    await tick(b.o);
+    expect(b.calls.length).toBe(n);
+  });
+
+  for (const [name, chiefs] of [["unparsable", "{"], ["the wrong shape", { v: 2 }]] as const) {
+    test(`a registry that is ${name} pauses classification`, async () => {
+      const b = box({ chiefs });
+      await tick(b.o);
+      expect(b.calls).toEqual([]);
+      expect(existsSync(join(b.dir, ".himmel", "state", "cgroup-warden", "classes.json"))).toBe(false);
+    });
+  }
+
+  for (const [name, fleet] of [["does not answer", null], ["has no tree", { t3Tree: null, t3Threads: [] }], ["has no threads", { t3Tree: { nodes: [] }, t3Threads: null }]] as const) {
+    test(`a fleet API that ${name} pauses classification`, async () => {
+      const b = box();
+      await tick({ ...b.o, fleet: async () => fleet });
+      expect(b.calls).toEqual([]);
+    });
+  }
+
+  test("an absent registry is an empty one", async () => {
+    const b = box({ chiefs: null });
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-r1.scope")).toEqual({});
+    expect(Number(propsOf(b, "t3code-claude-c1.scope").MemoryLow)).toBeGreaterThan(0);
+  });
+
+  test("a capped worker that turns out to be a chief is uncapped and protected", async () => {
+    const b = box({ chiefs: null });
+    await tick(b.o);
+    writeFileSync(join(b.dir, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "fx-builder" } } }));
+    b.calls.length = 0;
+    await tick(b.o);
+    const p = propsOf(b, "t3code-claude-b1.scope");
+    expect([p.MemoryMax, p.MemoryHigh, p.MemorySwapMax, p.CPUWeight]).toEqual(["infinity", "infinity", "infinity", "100"]);
+    expect(Number(p.MemoryLow)).toBeGreaterThan(0);
+    expect(b.adj[1301]).toBe("300");
+  });
+
+  test("per-home grants: two homes with one, two and four chiefs clamp at 9G", () => {
+    expect(homeGrants({ a: 1, b: 1 })).toEqual({ a: { share: 3 * G, low: 3 * G }, b: { share: 3 * G, low: 3 * G } });
+    expect(homeGrants({ a: 1, b: 2 })).toEqual({ a: { share: 3 * G, low: 3 * G }, b: { share: 6 * G, low: 3 * G } });
+    const four = homeGrants({ a: 1, b: 4 });
+    expect(four.a.share + four.b.share).toBeLessThanOrEqual(9 * G);
+    expect(four.b.share).toBe(Math.floor((9 * G * 4) / 5 / M) * M);
+    expect(four.a.low).toBeLessThan(3 * G);
+    expect(homeGrants({ a: 4 })).toEqual({ a: { share: 9 * G, low: (9 * G) / 4 } });
+  });
+
+  test("each home slice holds its chiefs' claim, and a home without chiefs holds none", async () => {
+    const b = box({ homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-s1.scope"], bb: ["t3code-claude-b1.scope"] } });
+    writeFileSync(join(b.at("app-t3code-agents-bb.slice"), "memory.low"), `${G}\n`);
+    await tick(b.o);
+    expect(propsOf(b, "app-t3code-agents-aa.slice")).toEqual({ MemoryLow: `${6 * G}` });
+    expect(propsOf(b, "app-t3code-agents-bb.slice")).toEqual({ MemoryLow: "0" });
+  });
+
+  test("an OOM-killed worker gives one journal-sourced row", async () => {
+    const b = box();
+    const o: Options = { ...b.o, state: {}, journal: () => [{ unit: "t3code-claude-b1.scope", ts: Date.parse("2026-12-14T10:00:00Z") }] };
+    await tick(o);
+    await tick(o);
+    const rows = b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ unit: "t3code-claude-b1.scope", source: "journal", class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1", ts: "2026-12-14T10:00:00.000Z" });
+  });
+
+  test("with no armed unit file the warden does nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "warden-"));
+    expect(await main({ env: { HOME: dir }, once: true })).toBe(0);
+    expect(existsSync(join(dir, ".himmel"))).toBe(false);
+  });
+});
