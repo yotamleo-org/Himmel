@@ -100,6 +100,7 @@ function replacementsNeeded(ctx, rows) {
   };
 }
 
+const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch (_e) { return false; } };
 const isHimmelTree = (dir) => fs.existsSync(path.join(dir, 'scripts', 'hooks', 'wire-hook-bash.mjs'));
 
 function himmelTreeVerdict(ctx, dir, ref) {
@@ -124,7 +125,7 @@ function localFileProblems(ctx, need, dir) {
       out.push('no himmel marketplace entry in the local file');
     } else {
       const to = local.extraKnownMarketplaces.himmel.source.path;
-      if (!to || !fs.existsSync(path.resolve(dir, to))) out.push('the himmel marketplace entry in the local file points to a missing folder');
+      if (!to || !isFolder(path.resolve(dir, to))) out.push('the himmel marketplace entry in the local file points to a missing folder');
     }
   }
   const off = local.disableAllHooks !== undefined ? local.disableAllHooks : shared.disableAllHooks;
@@ -194,7 +195,7 @@ async function defaultBranchProblems(ctx, need, primary, himmel) {
   const out = await chainProblems(ctx, doc);
   for (const { name } of chainSpecs(ctx)) {
     const script = `scripts/hooks/${name}.sh`;
-    if (gitOut(primary, ['cat-file', '-e', `${ref}:${script}`]) === null) out.push(`the committed tree lacks ${script}`);
+    if (!/^100(644|755) /.test(gitOut(primary, ['ls-tree', ref, '--', script]) || '')) out.push(`the committed tree lacks ${script}`);
   }
   for (const row of stationRows(ctx, primary, [ref]).filter((x) => x.where.startsWith(`${ref}:`))) {
     out.push(`old station item: ${row.kind} ${row.key}`);
@@ -439,7 +440,8 @@ async function remove(ctx, { yes, answers }) {
     writeAtomic(`${undoFile()}.prev`, old, 0o600);
     snap = null;
   }
-  if (!snap) snap = { userFile: file, userPre, targetPre, graphify: graphifyEntry(), at: new Date().toISOString() };
+  if (!snap) snap = { userFile: file, userPre, targetPre, graphify: null, at: new Date().toISOString() };
+  snap.graphify = graphifyEntry() || snap.graphify;
   snap.userPost = userPre;
   snap.targetPost = targetPre;
   writeUndo(snap);
@@ -460,6 +462,8 @@ async function remove(ctx, { yes, answers }) {
   }
   const at = new Date().toISOString();
   const fresh = stateLib.load();
+  const recordNow = fresh.targets.user || null;
+  if (!sameRecord(recordNow, targetPre)) snap.targetPre = JSON.parse(JSON.stringify(recordNow));
   const current = stateLib.ensureTarget(fresh, ctx.manifest, { ...answers, scope: 'user' });
   for (const id of marked) {
     const overrides = isObj(current.items[id].overrides) ? current.items[id].overrides : {};

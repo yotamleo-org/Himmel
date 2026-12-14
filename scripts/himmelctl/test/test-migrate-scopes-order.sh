@@ -28,8 +28,11 @@ cp "$work/b1.local" "$work/b1/.claude/settings.local.json"
 edit_local "$work/b1" 'del(.extraKnownMarketplaces)'
 refused "b2: no local marketplace entry refuses" "no himmel marketplace entry"
 cp "$work/b1.local" "$work/b1/.claude/settings.local.json"
-edit_local "$work/b1" '.extraKnownMarketplaces.himmel.source.path = "/gone/marketplace"'
+edit_local "$work/b1" ".extraKnownMarketplaces.himmel.source.path = \"$work/no-such-marketplace\""
 refused "b4: a local marketplace entry pointing at a missing folder refuses" "points to a missing folder"
+: > "$work/a-file"
+edit_local "$work/b1" ".extraKnownMarketplaces.himmel.source.path = \"$work/a-file\""
+refused "b5: a local marketplace entry pointing at a file refuses" "points to a missing folder"
 cp "$work/b1.local" "$work/b1/.claude/settings.local.json"
 edit_local "$work/b1" '.env.LUNA_VAULT_PATH = "/stale"'
 refused "b3: a stale env copy refuses" "LUNA_VAULT_PATH differs from himmel.conf"
@@ -55,6 +58,16 @@ add_scripts "$work/c3"
 write_local "$work/c3"
 list_project "$work/c3"
 refused "c3: a default branch with the hook commands and no scripts refuses" "the committed tree lacks scripts/hooks/"
+
+fresh
+make_project "$work/c4"
+git -C "$work/c4" checkout -q -b fixed || fail "c4: cannot branch"
+git clone -q "$work/c4.git" "$work/c4-other" || fail "c4: clone failed"
+rm "$work/c4-other/scripts/hooks/block-read-secrets.sh"
+ln -s gone.sh "$work/c4-other/scripts/hooks/block-read-secrets.sh" || fail "c4: cannot link"
+git -C "$work/c4-other" commit -q -am "hook becomes a dangling link" || fail "c4: commit failed"
+git -C "$work/c4-other" push -q origin HEAD:main || fail "c4: push failed"
+refused "c4: a default branch whose hook script is a symlink refuses" "the committed tree lacks scripts/hooks/block-read-secrets.sh"
 
 fresh
 make_repo "$work/d1"

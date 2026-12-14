@@ -75,4 +75,30 @@ run_ctl migrate-scopes --undo
 [ "$(sha "$user_file")" = "$changed" ] || fail "g: the user file was written"
 ok "g: after a failed --remove, --undo still refuses rather than drop a later edit"
 
+reset_station
+write_conf
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "h: --remove failed: $out"
+jq --arg a "$anchor" '.env.HIMMEL_REPO = $a' "$user_file" > "$work/t" && mv "$work/t" "$user_file"
+jq '.mcpServers.graphify = { type: "stdio", command: "graphify-new" }' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "h: the second --remove failed: $out"
+run_ctl migrate-scopes --undo
+[ "$rc" -eq 0 ] || fail "h: --undo failed: $out"
+[ "$(jq -r .mcpServers.graphify.command "$claude_json")" = graphify-new ] || fail "h: --undo lost the newer graphify registration: $(cat "$claude_json")"
+ok "h: a graphify registration made between two removes is the one --undo restores"
+
+reset_station
+write_conf
+cp "$work/claude.ok" "$work/bin/claude"
+sed -i.bak "s|^  exit\$|  jq '.targets.user.lastEnsured = \"during\"' \"$state_file\" > \"\$f.s\" \&\& mv \"\$f.s\" \"$state_file\"; exit|" "$work/bin/claude" \
+  || fail "i: cannot edit the fake claude"
+run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "i: --remove failed: $out"
+cp "$work/claude.ok" "$work/bin/claude"
+run_ctl migrate-scopes --undo
+[ "$rc" -eq 0 ] || fail "i: --undo failed: $out"
+[ "$(jq -r .targets.user.lastEnsured "$state_file")" = during ] || fail "i: --undo erased a record change made while --remove ran: $(jq -c .targets.user "$state_file")"
+ok "i: --undo keeps a record change made while --remove ran"
+
 echo "PASS: test-migrate-scopes-undo.sh"
