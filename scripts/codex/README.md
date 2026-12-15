@@ -22,9 +22,13 @@ line endings). It is **idempotent** and **non-destructive**:
 1. Registers the `himmel` marketplace (`<repo>/marketplace`) if not already
    registered.
 2. Enables the himmel plugin set if not already `installed, enabled`. Default
-   set (all `@himmel`): `himmel-ops handover obsidian-triage`.
+   set (all `@himmel`): `himmel-ops handover obsidian-triage lean-skills`.
    `himmel-ops` is the one that delivers the minerva / stuck-playbook / vm /
-   himmel-doctor / himmel-update skills + the himmel-ops hooks to Codex.
+   himmel-doctor / himmel-update skills + the himmel-ops hooks to Codex;
+   `lean-skills` delivers the planning skills Minerva calls. On a station installed
+   before `lean-skills` joined the set, run `bash scripts/codex/install-himmel-codex.sh`
+   once after the merge: until then `startup-health.sh` warns `plugin-unregistered`
+   and exits 1.
 
 3. **qmd goes through the shared daemon.** Removes upstream's `qmd@qmd` plugin
    and `qmd` marketplace (its stdio `qmd mcp` starts a private runtime per Codex

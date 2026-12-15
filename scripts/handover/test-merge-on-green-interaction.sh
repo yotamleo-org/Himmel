@@ -42,7 +42,7 @@ interaction_gate() {
     n=\$(grep -c . "\$_IGD/ig.calls")
     mode=\$(_ig_nth "\${IG_MODES:-pass}" "\$n"); live=\$(_ig_nth "\${IG_LIVES:-$IC_T1}" "\$n"); slp=\$(_ig_nth "\${IG_SLEEPS:-0}" "\$n")
     [ "\$slp" = 0 ] || sleep "\$slp"
-    if [ "\${IG_BREAK:-0}" = "\$n" ]; then sed -i 's/^INTERACTION_GATE=.*/INTERACTION_GATE=bogus/' "\$_IGD/scripts/lib/interaction-gate.sh"; fi # gnu-ok: stub runs on the Linux test station
+    if [ "\${IG_BREAK:-0}" = "\$n" ]; then sed -i.bak 's/^INTERACTION_GATE=.*/INTERACTION_GATE=bogus/' "\$_IGD/scripts/lib/interaction-gate.sh" && rm -f "\$_IGD/scripts/lib/interaction-gate.sh.bak"; fi
     case "\$mode" in
         pass) INTERACTION_AUDIT="INTERACTION ok class=DISJOINT live=\$live proof=-"; INTERACTION_REASON=""; return 0 ;;
         *) INTERACTION_REASON=\$mode
