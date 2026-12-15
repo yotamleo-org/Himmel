@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Promise: ready-check re-runs check 26 only for a GO, prints its line, writes the ledger row, and lets the anchor's gate-mode alone decide whether a non-PASS fails the run.
+# billed-exempt: hermetic wiring suite, its anchor and sides are stubs and it makes no model call
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
 KP=HIMMEL
 set -uo pipefail

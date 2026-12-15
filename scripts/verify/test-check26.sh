@@ -558,6 +558,7 @@ reset_sides
 mkdir -p "$SUITE/noflock"
 ln -s /usr/bin/* "$SUITE/noflock/" 2>/dev/null  # swallow-ok: a duplicate name in the farm is harmless
 rm -f "$SUITE/noflock/flock"
+ln -sf "$(command -v node)" "$SUITE/noflock/node"
 pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
 fix_sides
 OUT="$(PATH="$SUITE/noflock" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
