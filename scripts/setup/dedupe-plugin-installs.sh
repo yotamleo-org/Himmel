@@ -98,7 +98,10 @@ is_linked_worktree() {
     [ -f "$1/.git" ] || return 1
     g="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1)"
     [ -n "$g" ] || return 1
-    case "$g" in /*) ;; *) g="$(CDPATH='' cd -P -- "$1" 2>/dev/null && CDPATH='' cd -P -- "$g" 2>/dev/null && pwd -P)" || return 1 ;; esac
+    case "$g" in
+        /*) g="$(CDPATH='' cd -P -- "$g" 2>/dev/null && pwd -P)" || return 1 ;;
+        *) g="$(CDPATH='' cd -P -- "$1" 2>/dev/null && CDPATH='' cd -P -- "$g" 2>/dev/null && pwd -P)" || return 1 ;;
+    esac
     case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
     case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
     [ -f "$g/gitdir" ] && [ -f "$g/commondir" ]
