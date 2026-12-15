@@ -590,10 +590,9 @@ config_dir_mutation() {
         operand_clean "$w"; o="$OPERAND"
         [ -n "$o" ] || continue
         if [ -z "$seg_verb" ]; then
-            case "$o" in
-                *=*|-*|sudo|env|command|nohup|time|exec|nice|if|then|else|elif|while|until|do|\!|\{) continue ;;
+            case "${o##*/}" in
+                cp|mv|rsync|install|ln|rm|rmdir|unlink) seg_verb="${o##*/}" ;;
             esac
-            seg_verb="${o##*/}"
             continue
         fi
         if [ "$expect_t" = 1 ]; then tdir="$o"; expect_t=0; continue; fi

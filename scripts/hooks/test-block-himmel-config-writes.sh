@@ -289,6 +289,13 @@ bash_case "move policy directory" block "mv ~/.himmel/state $T/backup"
 bash_case "remove policy directory" block "rm -rf ~/.himmel/state"
 bash_case "copy onto policy directory" block "cp -r $T/payload/. ~/.himmel/state/"
 bash_case "link over policy directory" block "ln -sfn $T/storage ~/.himmel/state"
+for shell in bash sh; do
+    bash_case "$shell move policy directory" block "$shell -c 'mv ~/.himmel/state $T/backup'"
+    bash_case "$shell remove policy directory" block "$shell -c 'rm -rf ~/.himmel/state'"
+    bash_case "$shell copy onto policy directory" block "$shell -c 'cp -r $T/payload/. ~/.himmel/state/'"
+    bash_case "$shell list policy directory" allow "$shell -c 'ls ~/.himmel/state'"
+done
+bash_case "wrapped move policy directory" block "timeout 5 mv ~/.himmel/state $T/backup"
 bash_case "list policy directory" allow "ls ~/.himmel/state"
 bash_case "write policy sibling" allow "echo '{}' > ~/.himmel/state/other.json"
 file_case "unrelated lane policy" allow Write "$T/other/lane-policy.json"
