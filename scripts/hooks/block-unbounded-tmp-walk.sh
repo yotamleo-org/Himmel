@@ -29,15 +29,25 @@ WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[[:space:]]*[:=][[:s
 
 SEGS=''
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' pend='' tag line rest j w
+    local s=$1 n=${#1} i=0 c q='' cur='' pend='' tag line rest j w pe=-1
     SEGS=''
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
         if [ "$q" = "'" ]; then
             cur+=$c
             [ "$c" != "'" ] || q=''
-        elif [ "$q" = '"' ]; then
+        elif [ "$q" = A ]; then
             if [ "$c" = "$BS" ]; then
+                cur+=$c${s:i+1:1}
+                i=$((i + 1))
+            else
+                cur+=$c
+                [ "$c" != "'" ] || q=''
+            fi
+        elif [ "$q" = '"' ]; then
+            if [ "$c" = "$BS" ] && [ "${s:i+1:1}" = "$NL" ]; then
+                i=$((i + 1))
+            elif [ "$c" = "$BS" ]; then
                 cur+=$c${s:i+1:1}
                 i=$((i + 1))
             else
@@ -47,8 +57,23 @@ split_segments() {
         else
             case $c in
                 "'" | '"') q=$c cur+=$c ;;
+                '$')
+                    cur+=$c
+                    if [ "${s:i+1:1}" = "'" ]; then
+                        cur+="'"
+                        q=A
+                        i=$((i + 1))
+                    fi
+                    ;;
+                '#')
+                    if [ -z "$cur" ] || { [[ ${cur: -1} == [[:space:]] ]] && [ "$pe" != "$i" ]; }; then
+                        while [ "$i" -lt "$n" ] && [ "${s:i:1}" != "$NL" ]; do i=$((i + 1)); done
+                        continue
+                    fi
+                    cur+=$c
+                    ;;
                 "$BS")
-                    cur+=$c${s:i+1:1}
+                    if [ "${s:i+1:1}" != "$NL" ]; then cur+=$c${s:i+1:1}; pe=$((i + 2)); fi
                     i=$((i + 1))
                     ;;
                 '<')
@@ -124,6 +149,10 @@ check_text() {
             [ -n "$rest" ] || break
             w=${rest%%[[:space:]]*}
             rest=${rest#"$w"}
+            w=${w//\$\'/\'}
+            w=${w//\'/}
+            w=${w//\"/}
+            w=${w//"$BS"/}
             case $w in
                 [A-Za-z_]*=* | sudo | env | nice | nohup | exec | command | builtin | time | timeout | stdbuf | ionice | setsid | xargs | watch | -* | [0-9]* | '!' | '{' | do | then | else | elif | if | while | until) ;;
                 *)
@@ -170,6 +199,15 @@ check_text() {
         [ -n "$segs" ] || break
     done
 }
+
+case "${BASH_SOURCE[0]}" in
+    */*) gee_lib=${BASH_SOURCE[0]%/*}/../lib/guard-empty-expansion.sh ;;
+    *) gee_lib=../lib/guard-empty-expansion.sh ;;
+esac
+# shellcheck source=../lib/guard-empty-expansion.sh
+if { [ -r "$gee_lib" ] && . "$gee_lib"; } 2>/dev/null; then
+    guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$cmd" 'himmel_tmp' || exit 2
+fi
 
 check_text "$cmd" 0
 exit 0

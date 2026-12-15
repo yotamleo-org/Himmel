@@ -104,6 +104,7 @@ scripts/hooks/block-subagent-release-operator.sh	pending	-	-
 scripts/hooks/block-t3code-unwatch-open-pr.sh	pending	-	-
 scripts/hooks/block-tail-pipe-on-gates.sh	pending	-	-
 scripts/hooks/block-terminal-write-fence.sh	pending	-	-
+scripts/hooks/block-unbounded-tmp-walk.sh	pending	-	-
 scripts/hooks/block-unexpanded-file-path.sh	pending	-	-
 scripts/hooks/block-unresolved-cr-merge.sh	pending	-	-
 scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
