@@ -85,7 +85,9 @@ IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plu
 case "$IPJSON" in /*|./*|../*) ;; *) IPJSON="./$IPJSON" ;; esac
 unreadable() { echo "refresh-worktree-plugins: cannot read $IPJSON; no entry was checked or changed (fix its permissions, then rerun with --path for this worktree)" >&2; exit 1; }
 if [ ! -f "$IPJSON" ]; then
-    case "$(export LC_ALL=C; { : < "$IPJSON"; } 2>&1)" in *"Permission denied"*) unreadable ;; esac
+    if [ ! -e "$IPJSON" ]; then
+        case "$(export LC_ALL=C; { : < "$IPJSON"; } 2>&1)" in *": Permission denied") unreadable ;; esac
+    fi
     exit 0
 fi
 [ -r "$IPJSON" ] || unreadable

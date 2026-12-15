@@ -162,6 +162,11 @@ if [ "$(id -u)" -ne 0 ]; then
     case "$out" in *"cannot read"*) _pass "record in a directory the user cannot search: says so" ;; *) _fail "record in a directory the user cannot search: says so" "$out" ;; esac
     out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/missing-dir/ipj.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
     check "record whose directory does not exist: silent exit 0" "$rc:$out" "0:"
+    mkfifo "$T/ipj.fifo"
+    HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj.fifo" bash "$REFRESH" --path "$T/wt-stale" >/dev/null 2>&1 & fp=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$fp" 2>/dev/null || break; sleep 0.2; done
+    if kill -0 "$fp" 2>/dev/null; then kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null; _fail "record that is a FIFO: returns without blocking" "still running after 2s"
+    else wait "$fp"; check "record that is a FIFO: returns without blocking, exit 0" "$?" 0; fi
     check "unreadable record: nothing was backed up" "$(baks | wc -l | tr -d ' ')" 0
     check "unreadable record: record untouched" "$(versions "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/wt-stale" himmel-ops@himmel)" "project:0.4.240,local:0.4.240"
 fi
