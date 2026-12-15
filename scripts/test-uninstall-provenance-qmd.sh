@@ -627,6 +627,9 @@ check "RED36c: a server of a pre-existing qmd (no create in the ledger) survives
 kill "$srv36c" 2>/dev/null
 unset srv36c out36c rc36c
 
+case "$(cd -P -- "$SUITE_TMP" && pwd)/" in
+  "$(cd -P -- "$REAL_HOME" && pwd)"/*) echo "skip - RED36d: real_home_check (a) refuses a symlinked HOME inside the real home, and the suite scratch dir is inside it" ;;
+  *)
 new_case red36d
 ln -s "$CASE_DIR" "$SUITE_TMP/home36d"
 export HOME="$SUITE_TMP/home36d"
@@ -640,5 +643,7 @@ check "RED36d: the server is stopped" "$(_red36_alive "$srv36d")" "gone"
 check "RED36d: the default fork path is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
 kill "$srv36d" 2>/dev/null
 unset srv36d out36d rc36d
+    ;;
+esac
 
 uninstall_prov_finish
