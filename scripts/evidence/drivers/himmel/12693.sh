@@ -13,6 +13,10 @@ d=$(tmpdir) || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
 trap 'rm -rf "$d"' EXIT
 
 stub() { { echo '#!/bin/sh'; cat; } >"$d/$1" && chmod +x "$d/$1"; }
+stub stub5 <<'EOF'
+[ "$1" = -c ] && { echo 5.3; exit 0; }
+exit 0
+EOF
 stub stub-accept <<'EOF'
 [ "$1" = -c ] && echo 3.2
 exit 0
@@ -55,7 +59,7 @@ run() {
     fi
 }
 
-run bash5 2 "not bash 3.2" empty --bash /bin/bash
+run bash5 2 "not bash 3.2" empty --bash "$d/stub5"
 run accept-all 2 "accepted the RED control" empty --bash "$d/stub-accept"
 run broken-127 2 "rejected the valid control" empty --bash "$d/stub-127"
 run tampered-tarball 2 "sha256 mismatch" empty --build "$d/garbage"
