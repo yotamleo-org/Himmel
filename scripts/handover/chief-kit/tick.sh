@@ -454,6 +454,15 @@ marker exists (CADENCE_ALERT_SEND_FAILED_MARK, default
 ~/.himmel/state/cadence-alert-send-failed): the newest cadence whose failure alert could
 not reach Telegram, and how long ago. A delivered alert removes the marker. Follows station=.
 
+armed-refused=<job>@<fired>[,...][,+<n>] appears only while the flow-run ledger
+(HIMMEL_FLOW_RUNS_LEDGER, default ~/.himmel/flow-runs.jsonl) holds an armed-resume run
+that ended with exit 24 within the last TICK_ARMREFUSED_HOURS (default 24): a scheduled
+resume whose fire-time check refused to start the worker (its doc moved into a fleet
+family after the arm), so no resume is armed any more. <job> is the arm's task name,
+<fired> the fire time (UTC, minutes); exit-0 and other rows are never listed. Three jobs
+show, then +<n>. --verbose prints one `armed-refused: <job> fired <ts> exit 24 (...)`
+line per row. Follows alert-fail=.
+
 vault=<ok|STALL:<age>,<n>[,<reason>]|PUSH-LAG:<age>|skip|unknown> is the luna
 vault's commit health, from vault-status.sh (git plumbing only, fail-soft): STALL =
 <n> staged/modified files, the oldest <age> old (the vault's auto-commit is stuck;
@@ -4531,6 +4540,36 @@ if [ -s "$alertfail_mark" ]; then
             alertfail_tail=" alert-fail=$af_leg:$af_age" ;;
     esac
 fi
+armref_tail=""
+armref_lines=""
+# shellcheck source=../../lib/flow-run-ledger-path.sh
+if command -v jq >/dev/null 2>&1 && . "$HERE/../../lib/flow-run-ledger-path.sh" 2>/dev/null; then
+    armref_ledger="$(flow_run_ledger_path 2>/dev/null)" || armref_ledger=""  # swallow-ok: no ledger path means no field
+    case "${TICK_ARMREFUSED_HOURS:-24}" in ""|*[!0-9]*) armref_hours=24 ;; *) armref_hours=$((10#${TICK_ARMREFUSED_HOURS:-24})) ;; esac
+    armref_cut="$(date -u -d "$armref_hours hours ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" || armref_cut=""  # gnu-ok: console kit is Linux-only; swallow-ok: no cutoff means no field
+    if [ -n "$armref_ledger" ] && [ -n "$armref_cut" ] && [ -r "$armref_ledger" ]; then
+        # shellcheck disable=SC2016  # a jq program: $s and $st are jq variables
+        armref_jq='(map(select(.ev == "start" and (.run_id | type) == "string")) | map({key: .run_id, value: .}) | from_entries) as $s
+            | map(select(.ev == "end" and .exit_code == 24 and (.run_id | type) == "string"))
+            | map(($s[.run_id] // {}) as $st | {at: ($st.fired_at // .ended_at // ""), job: (($st.task_name // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
+            | map(select(.at >= $cut)) | sort_by(.at) | .[] | "\(.at) \(.job)"'
+        armref_rows="$(tail -n 5000 "$armref_ledger" 2>/dev/null | jq -R -c 'fromjson? | select(type == "object" and .flow == "armed-resume")' 2>/dev/null | jq -s -r --arg cut "$armref_cut" "$armref_jq" 2>/dev/null)" || armref_rows=""  # swallow-ok: an unreadable ledger leaves no field
+        armref_n=0
+        while read -r armref_at armref_job; do
+            [ -n "$armref_at" ] || continue
+            armref_n=$((armref_n + 1))
+            armref_lines="${armref_lines}${armref_lines:+
+}$armref_job fired $armref_at exit 24 (refused at fire time, nothing started)"
+            if [ "$armref_n" -le 3 ]; then
+                armref_tail="${armref_tail:+$armref_tail,}$armref_job@${armref_at:0:16}Z"
+            fi
+        done <<EOF_ARMREF
+$armref_rows
+EOF_ARMREF
+        [ "$armref_n" -le 3 ] || armref_tail="$armref_tail,+$((armref_n - 3))"
+        [ -z "$armref_tail" ] || armref_tail=" armed-refused=$armref_tail"
+    fi
+fi
 stall_tail=""
 stall_probe="${TICK_STALL_PROBE:-$HERE/pr-stall.sh}"
 stall_cache="${TICK_STALL_CACHE:-${HOME:-/tmp}/.himmel/state/tick-stall.cache}"
@@ -5397,6 +5436,7 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$station_tail" ] || printf 'station: %s\n' "${station_tail# station=}"
     [ -z "$mon_tail" ] || printf 'mon-down: %s\n' "${mon_tail# mon-down=}"
     [ -z "$alertfail_tail" ] || printf 'alert-fail: %s\n' "${alertfail_tail# alert-fail=}"
+    [ -z "$armref_lines" ] || printf 'armed-refused: %s\n' "$armref_lines"
     [ -z "$slotage_tail" ] || printf 'slot age: %s\n' "${slotage_tail# slotage=}"
     [ -z "$tmp_tail" ] || printf 'tmp: %s\n' "${tmp_tail# tmp=}"
     [ -z "$spare_tail" ] || printf 'spare: %s\n' "${spare_tail# spare=}"
@@ -5529,7 +5569,7 @@ else
     compact_field arrivals "$arrivals_summary"
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
-    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         drift_claim="$drift_dir/tick-drift-wake-$(date -u +%F)"
