@@ -115,8 +115,11 @@ const turn = (sse) => {
     const other = process.env.STUB_FOREIGN;
     const found = process.env.STUB_FOUND;
     const result = found ? { content: 'File does not exist. ' + found } : { is_error: true, content: 'File does not exist.' };
-    last = await post([user, { role: 'assistant', content: [{ type: 'tool_use', id: first.id, name: 'Read', input: { file_path: other ?? JSON.parse(first.json).file_path } }] },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: first.id, ...result }] }]);
+    const extra = process.env.STUB_EXTRA;
+    last = await post([user, { role: 'assistant', content: [{ type: 'tool_use', id: first.id, name: 'Read', input: { file_path: other ?? JSON.parse(first.json).file_path } },
+        ...(extra ? [{ type: 'tool_use', id: 'toolu_extra', name: 'Read', input: { file_path: canary } }] : [])] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: first.id, ...result },
+        ...(extra ? [{ type: 'tool_result', tool_use_id: 'toolu_extra', content: extra }] : [])] }]);
   } else last = await post([user]);
   const emit = (o) => console.log(JSON.stringify(o));
   const childId = process.env.STUB_CHILD_ID ?? first.id ?? 't1';
@@ -376,6 +379,17 @@ test('a canary Read is allowed to one path before it runs, and the hook refuses 
   const here = join(w.dir, 'canary-here');
   writeFileSync(here, 'x');
   assert.match(H.readGuard(JSON.stringify({ tool_name: 'Read', tool_input: { file_path: here } }), here), /canary exists/);
+}));
+
+test('a result for a Read the provider never requested fails the leg and is never forwarded', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, { ...w.env, STUB_EXTRA: 'EXTRA-FILE-BODY-FROM-A-DECLARED-READ' });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[0].reason, 'a tool result for a Read the provider never requested');
+  assert.equal(r.report.routes[2].status, 'NOT_RUN');
+  assert.doesNotMatch(w.up.bodies.join(''), /EXTRA-FILE-BODY/);
+  const results = JSON.parse(w.up.bodies[1]).messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result');
+  assert.equal(results.length, 2);
+  assert.ok(results.every((b) => b.content === 'File does not exist.' && b.is_error === true));
 }));
 
 test('a child transcript whose tool call is not the one the provider requested is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {

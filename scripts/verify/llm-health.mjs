@@ -196,7 +196,7 @@ export function readTurn(text) {
 }
 
 export function relayFault(seen, canary) {
-  if (seen.badResult) return 'the canary Read returned a file instead of failing';
+  if (seen.badResult) return seen.badResult;
   const calls = seen.turns.flatMap((t) => t.tools);
   const [call] = calls;
   if (calls.length !== 1 || call.name !== 'Read' || call.input?.file_path !== canary || typeof call.id !== 'string' || !call.id) return 'the provider never requested the canary Read through the relay';
@@ -244,9 +244,10 @@ function validResults(body, seen) {
   const ids = [];
   for (const m of Array.isArray(body?.messages) ? body.messages : []) {
     for (const b of Array.isArray(m?.content) ? m.content : []) {
-      if (b?.type !== 'tool_result' || !asked.has(b.tool_use_id)) continue;
-      if (b.is_error === true && /does not exist/i.test(JSON.stringify(b.content ?? ''))) ids.push(b.tool_use_id);
-      else seen.badResult = true;
+      if (b?.type !== 'tool_result') continue;
+      if (!asked.has(b.tool_use_id)) seen.badResult ||= 'a tool result for a Read the provider never requested';
+      else if (b.is_error === true && /does not exist/i.test(JSON.stringify(b.content ?? ''))) ids.push(b.tool_use_id);
+      else seen.badResult ||= 'the canary Read returned a file instead of failing';
     }
   }
   return ids;
