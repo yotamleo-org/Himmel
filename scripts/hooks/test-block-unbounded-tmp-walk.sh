@@ -349,6 +349,18 @@ deny "a subshell group leaves the parent stack unchanged" "cd ~/himmel_tmp && pu
 deny "a subshell cd does not leave the root" "cd ~/himmel_tmp && (cd /tmp) && find ."
 allow "a subshell cd into the root does not move the parent" "cd /tmp && (cd ~/himmel_tmp) && find ."
 deny "a subshell inherits the parent root" "cd ~/himmel_tmp && (find .)"
+deny "a subshell after if leaves the parent root" "cd ~/himmel_tmp && if (cd /tmp); then find .; fi"
+deny "a subshell after while leaves the parent root" "cd ~/himmel_tmp && while (cd /tmp); do find .; done"
+deny "a subshell after a bang leaves the parent root" "cd ~/himmel_tmp && ! (cd /tmp) && find ."
+allow "a subshell after if does not move the parent into the root" "cd /tmp && if (cd ~/himmel_tmp); then find .; fi"
+deny "a paren in a comment does not close a substitution" "cd ~/himmel_tmp && ${ds}(echo a # 1) inspect"$'\n'" cd /tmp) && find ."
+deny "a paren in a comment does not close a subshell" "cd ~/himmel_tmp && (echo a # 1) inspect"$'\n'" cd /tmp) && find ."
+allow "a hash inside a word is not a comment" "cd ~/himmel_tmp && ${ds}(echo a#b; cd /tmp) && find . -maxdepth 1"
+nest='ls -R ~/himmel_tmp; echo done'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+deny "the recursion cap reads a root followed by a semicolon" "$nest"
+deny "esac then a redirect closes the case clause" "find ${ds}(case a in a) :;; esac>/dev/null) ~/himmel_tmp"
+deny "a case clause ending in a redirect inside a subshell" "(case a in a) :;; esac>/dev/null) && find ~/himmel_tmp"
 allow "dirs -p leaves the stack alone" "cd /tmp && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /tmp && find ."
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"

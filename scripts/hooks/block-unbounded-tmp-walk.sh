@@ -21,7 +21,7 @@ case $cmd in *himmel_tmp*) ;; *) exit 0 ;; esac
 SEP=$'\001'
 NL=$'\n'
 BS=$'\\'
-ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:]]|\$)"
+ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:];&|]|\$)"
 WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[[:space:]]*[:=][[:space:]]*[Tt]rue|File::Find|Find\.find|walkdir|readdirSync[^)]*recursive'
 MAXD=8
 TOOL_RE='(^|[^[:alnum:]_.-])(find|gfind|grep|egrep|fgrep|zgrep|rgrep|rg|ag|ack|fd|fdfind|tree|du|python[0-9.]*|node|nodejs|deno|bun|perl|ruby|php)([^[:alnum:]_.-]|$)'
@@ -63,7 +63,7 @@ subst_end() {
                     wd+=$c
                 else
                     if [ -n "$wd" ]; then
-                        case $c in [[:space:]] | ';' | '|' | '&' | '(' | ')') term=1 ;; *) term=0 ;; esac
+                        case $c in [[:space:]] | ';' | '|' | '&' | '(' | ')' | '<' | '>') term=1 ;; *) term=0 ;; esac
                         if [ "$term" = 1 ] && [ "$cmds" = 1 ]; then
                             if [ "$wd" = case ]; then
                                 cst+=,$d
@@ -81,6 +81,14 @@ subst_end() {
                     esac
                     case $c in
                         "$BS") j=$((j + 1)) ;;
+                        '#')
+                            case ${s:j-1:1} in
+                                [[:space:]] | ';' | '|' | '&' | '(')
+                                    while [ "$j" -lt "$n" ] && [ "${s:j:1}" != "$NL" ]; do j=$((j + 1)); done
+                                    continue
+                                    ;;
+                            esac
+                            ;;
                         "'") q="'" ;;
                         '"') q='"' ;;
                         '$')
@@ -211,7 +219,7 @@ split_segments() {
                     SEGS+=$cur$SEP
                     SUBS+=$cursubs$RS
                     cursubs=''
-                    if [[ $cur != *[![:space:]]* ]]; then
+                    if [[ $cur =~ ^([[:space:]]*(if|elif|then|else|do|while|until|!|\{)([[:space:]]|$))*[[:space:]]*$ ]]; then
                         subst_end "$s" $((i + 1))
                         SEGS+=$SEP
                         SUBS+=${s:i+1:SE-i-1}$SEP$RS
