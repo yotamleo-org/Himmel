@@ -288,5 +288,14 @@ eq "(n) the real environment's marker refuses with the seam unset" 3 "$rc"
 eq "(n) and writes nothing" "$before" "$(bytes)"
 fi
 
+chain 10; rm -r "$FX/1"; entry 1010 sh 0 sh
+has "a parent outside the namespace with pid 1 unreadable refuses" "cannot walk" "$(under "$FX")"
+chain 10; entry 1010 sh 0 sh; entry 1 claude 0 claude
+has "a parent outside the namespace under a harness pid 1 refuses" "pid 1 (claude)" "$(under "$FX")"
+chain 10; printf '101 (node) R 0 1 1 0 -1 0\n' > "$FX/self/stat"
+has "a process whose own parent is outside the namespace refuses" "cannot walk" "$(under "$FX")"
+fixture; printf '101 (node) R 0 1 1 0 -1 0\n' > "$FX/self/stat"; rm -r "$FX/1"
+has "and refuses with no pid 1 to inspect" "cannot walk" "$(under "$FX")"
+
 echo "operator-gate: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
