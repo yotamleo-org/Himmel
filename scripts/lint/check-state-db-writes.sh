@@ -816,8 +816,26 @@ def js_tokens(source):
     return tokens, comments
 
 
+def plain_members(tokens):
+    out = []
+    for token in tokens:
+        kind, value, off = token
+        if kind == "punct" and value == "." and out and out[-1][:2] == ("punct", "?"):
+            out.pop()
+        elif kind == "punct" and value in ("(", "[") and out and out[-1][:2] == ("punct", "."):
+            out.pop()
+        elif (kind, value) == ("punct", "]") and [t[:2] for t in out[-3:]] == [("id", "module"), ("punct", "["), ("str", "require")]:
+            off = out[-1][2]
+            out[-2:] = [("punct", ".", off), ("id", "require", off)]
+            continue
+        out.append(token)
+    return out
+
+
 def js_imports(tokens):
     """Yield (form, specifier-or-None, names-or-None, offset). names None = whole namespace."""
+    tokens = plain_members(tokens)
+
     def val(k):
         return tokens[k][1] if 0 <= k < len(tokens) else ""
 
@@ -1027,6 +1045,7 @@ def squash(text):
 
 INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
 SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
+PRELOAD_FLAGS = ("--require", "-r", "--import", "--loader", "--experimental-loader")
 
 
 class Closure:
@@ -1359,7 +1378,7 @@ class Closure:
         flags = iter(shlex.split(word.literal.partition("=")[2]))
         for flag in flags:
             option, joined, value = flag.partition("=")
-            if option in ("--require", "-r", "--import"):
+            if option in PRELOAD_FLAGS:
                 value = value if joined else next(flags, "")
                 preload = Word(word.start)
                 preload.parts, preload.raw, preload.end = [("lit", value)], value, word.end
@@ -1417,7 +1436,7 @@ class Closure:
                 return
             if not shell and not python:
                 option, joined, value = flag.partition("=")
-                if option in ("--require", "-r", "--import"):
+                if option in PRELOAD_FLAGS:
                     preload = None
                     if joined:
                         preload = Word(args[k].start)
@@ -1426,7 +1445,7 @@ class Closure:
                         preload = args[k + 1]
                     if preload is not None:
                         self.preload(rel, line(words[0]), source[words[0].start : preload.end], preload, anchors, bind)
-            k += 2 if flag in ("-o", "-W", "-X", "--require", "-r", "--import") else 1
+            k += 2 if flag in ("-o", "-W", "-X") + PRELOAD_FLAGS else 1
         rest = args[k:]
         if interp == "bun" and rest and rest[0].literal in ("run", "test"):
             rest = rest[1:]

@@ -315,7 +315,10 @@ put "$CK/lib/a.sh" 'node lib/b.mjs'
 put "$CK/lib/b.mjs" "$READ"
 row '"$tool"' -
 closure_refuses "I3 a script handed to an excepted variable command is followed" "$CK/lib/b.mjs:1"
-for spelling in 'node --require ./lib/b.mjs -e 0' 'node -r ./lib/b.mjs -e 0' 'node --import=./lib/b.mjs -e 0' 'node -e "module.require('\''./lib/b.mjs'\'')"'; do
+for spelling in 'node --require ./lib/b.mjs -e 0' 'node -r ./lib/b.mjs -e 0' 'node --import=./lib/b.mjs -e 0' 'node -e "module.require('\''./lib/b.mjs'\'')"' \
+    'node --experimental-loader=./lib/b.mjs -e 0' 'node --loader=./lib/b.mjs -e 0' 'NODE_OPTIONS=--experimental-loader=./lib/b.mjs node -e 0' \
+    "node -e \"module['require']('./lib/b.mjs')\"" "node -e \"module?.require('./lib/b.mjs')\"" \
+    "node -e \"module.require?.('./lib/b.mjs')\"" "node -e \"require?.('./lib/b.mjs')\""; do
     gates
     put "$GO" "$spelling"
     put "$CK/lib/b.mjs" "$READ"
@@ -592,6 +595,8 @@ apirefused "a path-producing export" "import { telemetryPath } from '../telemetr
 const db = new DatabaseSync(telemetryPath());"
 apirefused "a namespace import" "import * as t from '../telemetry/read.mjs';"
 apirefused "require of db.mjs" "const d = require('../telemetry/db.mjs');"
+apirefused "module['require'] of db.mjs" "const d = module['require']('../telemetry/db.mjs');"
+apirefused "module?.require of db.mjs" "const d = module?.require('../telemetry/db.mjs');"
 apirefused "load of an ingester" "const m = await load('scripts/telemetry/ingest-jsonl.mjs');"
 apirefused "a star re-export" "export * from '../telemetry/read.mjs';"
 apirefused "a non-literal import" "const m = await import('../telemetry/' + name);"
