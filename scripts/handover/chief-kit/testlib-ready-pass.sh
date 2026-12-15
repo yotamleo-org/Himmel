@@ -107,7 +107,7 @@ esac
 self=$(cd "$(dirname "$0")" && pwd)
 IFS=:
 for d in $PATH; do
-    [ "$d" = "$self" ] && continue
+    { [ "$d" = "$self" ] || [ "$(cd "$d" 2>/dev/null && pwd)" = "$self" ]; } && continue  # swallow-ok: an unreadable PATH entry yields empty, which never equals $self
     [ -x "$d/gh" ] && exec "$d/gh" "$@"
 done
 echo "ready-pass gh: no gh after $self on PATH for: $*" >&2

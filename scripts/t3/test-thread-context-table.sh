@@ -3,7 +3,8 @@
 # Promise: thread-context-table.sh keeps its legacy outputs byte for byte, adds uncached budget keys, and its read-only audit modes print no titles.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
-work="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}/thread-context-table.XXXXXX")" || exit 1
+tmp_root="${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}"
+work="$(mktemp -d "${tmp_root%/}/thread-context-table.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
 unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES
@@ -747,7 +748,7 @@ WRAP
 chmod +x "$work/sqlite-wrap.sh"
 T3_CTX_SQLITE3="$work/sqlite-wrap.sh" on ext --doc "$T3_SEND_PROJECT/chief.md" --manifest "$fx/q.fleet.json" --json > "$work/doc.json"
 check TC4b-first jq -e '.[0] | .provider_thread_id == "q1" and .compactions == 3 and .instance == "codex_worker"' "$work/doc.json"
-same TC4b-calls "$(wc -l < "$work/wrap.calls")" 1
+same TC4b-calls "$(wc -l < "$work/wrap.calls" | tr -d " ")" 1
 on ext --doc "$T3_SEND_PROJECT/chief.md" --manifest "$fx/q.fleet.json" --json > "$work/doc.json"
 check TC4b-next jq -e '.[0] | .provider_thread_id == "q2" and .compactions == 1 and .context_known == true' "$work/doc.json"
 on ext --json > "$work/ext.json"

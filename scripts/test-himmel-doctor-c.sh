@@ -2340,6 +2340,7 @@ rm -rf "$c92_t"
 # shellcheck disable=SC1091
 { . "$REPO_ROOT/scripts/lib/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
 c95_t="$(mktemp -d "${TMPDIR:-/tmp}/c95.XXXXXX")" || { echo "FATAL: C95 setup mktemp failed" >&2; exit 1; }
+c95_t="$(cd "$c95_t" && pwd -P)" || { echo "FATAL: C95 setup cd failed" >&2; exit 1; }
 git init -q "$c95_t/repo"
 c95_repo="$(cd "$c95_t/repo" && pwd -P)"
 c95_esc="${c95_repo//%/%25}"; c95_esc="${c95_esc//\//%2F}"
