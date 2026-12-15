@@ -113,18 +113,19 @@ done < "$names"
 [ -n "$ns_bad" ] || [ -z "$st" ] || ns_bad="truncated"
 [ -z "$ns_bad" ] || finish unread "" "names-$ns_bad"
 runtime_of() {
-    local p; local -a args=()
+    local p sorted; local -a args=()
+    sorted=$(printf '%s' "$1" | sort -u) || return 3
     while IFS= read -r p; do [ -z "$p" ] || args+=("$p"); done <<EOF
-$1
+$sorted
 EOF
     [ "${#args[@]}" -gt 0 ] || return 0
     bash "$required" runtime "${args[@]}"
 }
-runtime_all=$(runtime_of "$(printf '%s' "$allpaths" | sort -u)") || finish unread "" "required-runtime"
-runtime_present=$(runtime_of "$(printf '%s' "$present" | sort -u)") || runtime_present=""
-runtime_deleted=$(runtime_of "$(printf '%s' "$deleted" | sort -u)") || runtime_deleted=""
-runtime_added=$(runtime_of "$(printf '%s' "$added" | sort -u)") || runtime_added=""
-runtime_modified=$(runtime_of "$(printf '%s' "$modified" | sort -u)") || runtime_modified=""
+runtime_all=$(runtime_of "$allpaths") || finish unread "" "required-runtime"
+runtime_present=$(runtime_of "$present") || finish unread "" "required-runtime"
+runtime_deleted=$(runtime_of "$deleted") || finish unread "" "required-runtime"
+runtime_added=$(runtime_of "$added") || finish unread "" "required-runtime"
+runtime_modified=$(runtime_of "$modified") || finish unread "" "required-runtime"
 
 tsv="$anchor/scripts/verify/paths.tsv"
 class_match() {
@@ -157,7 +158,7 @@ if [ -n "$runtime_all" ]; then
     done <<EOF
 $runtime_present
 EOF
-    pkg_dirs=$(printf '%s' "$pkg_dirs" | sort -u)
+    pkg_dirs=$(printf '%s' "$pkg_dirs" | sort -u) || finish unread "" "required-runtime"
 fi
 
 [ -n "$runtime_all" ] || finish not-required "" "not required (no runtime file)"

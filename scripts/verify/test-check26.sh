@@ -566,5 +566,16 @@ check "26cf: and exits 1 in enforce" "$RC" "1"
 check "26cf: no side ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
 check "26cf: nothing was written without the lock" "$([ -e "$LEDGER" ] || [ -d "$GD/verify/$HEAD" ] && echo written || echo none)" "none"
 
+reset_sides
+mkdir -p "$SUITE/sortfail"
+printf '#!/bin/sh\nexit 2\n' > "$SUITE/sortfail/sort"; chmod +x "$SUITE/sortfail/sort"
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+fix_sides
+OUT="$(PATH="$SUITE/sortfail:$PATH" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
+has "26cg: a failed sort on a runtime PR is unread, not not-required" "$OUT" "[FAIL] 26. unread required-runtime"
+check "26cg: and never reads as not required" "$(grep -c 'not required' <<<"$OUT")" "0"
+check "26cg: and exits 1 in enforce" "$RC" "1"
+check "26cg: no side ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]
