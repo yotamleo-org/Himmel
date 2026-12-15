@@ -674,7 +674,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit 0; fi
+if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit $?; fi
 if [ -n "${REPO+x}" ]; then cw_orig_repo="$REPO"; fi
 cw_tick_repo=""; [ -z "${REPO:-}" ] || cw_tick_repo="$(CDPATH='' cd -- "$REPO" 2>/dev/null && pwd)" || cw_tick_repo=""  # swallow-ok: a REPO that names no directory keeps the waiter's own checkout, as before
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -1332,7 +1332,11 @@ record_usage_word_and_detect_recovery() {
 field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
-rule_rewake() { awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' "$HERE/wake-rules.tsv"; }
+rule_rewake() {
+    local minutes
+    minutes="$(awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' "$HERE/wake-rules.tsv" 2>/dev/null)" || minutes=""  # swallow-ok: an unreadable table fails the sample in tick_run; 0 keeps this arithmetic alive until then
+    printf '%s\n' "${minutes:-0}"
+}
 table_wake_read() {
     local root="${HIMMEL_RELEASE_STATE_DIR:-}" anchor hr
     if [ -z "$root" ] && [ -n "${USER_SLUG:-}" ] && [ -n "$(field repair "$tick_line")" ]; then
@@ -1382,7 +1386,7 @@ tick_log_add() {
 }
 
 sample() {
-    local f v raw bank rc owed_n t0 t1 extract
+    local f v raw bank rc owed_n t0 t1 extract key_fields
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
     stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
@@ -1396,6 +1400,7 @@ sample() {
     fi
     tick_line="$(printf '%s\n' "$raw" | grep '^TICK ' | head -n 1)"
     owed_notifications="$(printf '%s\n' "$raw" | sed -n 's/^ACTION owed-notify=//p' | head -n 1)"
+    owed_unknown=""; ! printf '%s\n' "$raw" | grep -q '^ACTION owed-events=unknown' || owed_unknown=1
     untracked_lines="$(printf '%s\n' "$raw" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
     if [ -z "$tick_line" ]; then fail_step=no-tick-line; tick_state=fail; return; fi
     bank_word || { fail_step=usage-read; tick_state=fail; return; }
@@ -1410,8 +1415,9 @@ sample() {
         tick_render "$tick_line"
     fi
     cap_val="$(field capacity "$tick_line")"
+    key_fields="$(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv")" || { fail_step=rules-unreadable; tick_state=fail; key=""; return; }
     # shellcheck disable=SC2013  # table field names are single words, never paths or free text
-    for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
+    for f in $key_fields; do
         v="$(field "$f" "$tick_line")"
         extract="$(awk -F'\t' -v f="$f" '$1 == f {print $2}' "$HERE/wake-rules.tsv")"
         if [ -z "$v" ]; then
@@ -2358,7 +2364,7 @@ owed_file="$inbox.wait.owed"
 notify_file="$inbox.wait.notify"
 notification_wake() {
     if [ -z "$owed_notifications" ]; then
-        rm -f "$notify_file"
+        [ -n "$owed_unknown" ] || rm -f "$notify_file"
         return 1
     fi
     set_wake "$(printf '%s\n' "$owed_notifications" | tr ',' '\n')" "$notify_file" "${CHIEF_WAIT_NOTIFY_REWAKE_MIN:-60}"
@@ -3115,7 +3121,7 @@ r0_retry_clear() {
     rm -f "$inbox.wait.r0-next"
 }
 r0_relay() {
-    local cands label marker ldoc bullet sum line stem out rc outf what pr wake_line pending_slow pending_to pending_rc h0 h1 rin ready_first="" ready_picked="" ready_wake_line
+    local cands label marker ldoc bullet sum line stem out rc outf what pr wake_line pending_slow pending_to pending_rc h0 h1 rin ready_first="" ready_picked="" ready_wake_line event_sum=""
     r0_handled=""
     [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 1
     rin="$( { field tails "$tick_line" | tr ',' '\n' | sed -n 's/^\(.*\):WRAPPED$/\1 WRAPPED/p'
@@ -3177,12 +3183,15 @@ r0_relay() {
             r0_warned=1
             continue
         fi
+        event_sum=""
+        case "$event_line" in *" "*) event_sum="${event_line#* }"; event_line="${event_line%% *}" ;; esac
         ldoc="$(jq -r --arg l "$label" "$JQ_W"'W[]? | select(.label == $l) | .doc' "$legs_from" 2>/dev/null | head -n 1)"
         [ -n "$ldoc" ] && [ -f "$ldoc" ] || continue
         if [ "$marker" = READY ]; then
             if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
                 ready_line="$event_line"; ready_bullet="$(sed -n "${event_line}p" "$ldoc")"
                 [[ $ready_bullet =~ $ready_re ]] || continue
+                [ -z "$event_sum" ] || [ "$(printf '%s\n' "$ready_bullet" | cksum | cut -d' ' -f1)" = "$event_sum" ] || continue
                 ready_off=""; auto_go_on || ready_off=1
             fi
             bullet="$ready_bullet"
@@ -3247,17 +3256,14 @@ r0_relay() {
             r0_retry_set "$label" "$marker"
             break
         fi
-        case "$rc:$out" in
-            *"step pr-state"*) ;;
-            *"wrap-merged: step log failed"*|*"wrap-merged: step board failed"*) ;;
-            10:*-failed\ rc=[3467]\ *)
-                r0_retry_set "$label" "$marker"
-                if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] && r0_ladder "$label" "${sum##* }" "$marker" "$out"; then
-                    printf '%s' "$r0_warning_lines"
-                    return 0
-                fi
-                break ;;
-        esac
+        if [ "$rc" -eq 10 ] && printf '%s\n' "$out" | python3 -I "$HERE/pending-events.py" --refused 9>&-; then
+            r0_retry_set "$label" "$marker"
+            if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] && r0_ladder "$label" "${sum##* }" "$marker" "$out"; then
+                printf '%s' "$r0_warning_lines"
+                return 0
+            fi
+            break
+        fi
         rm -f "$outf.tries" "$outf.slow"
         r0_retry_clear "$label" "$marker"
         wake_line="$(printf 'WAKE worker-event %s rc=%s out=%s' "$(printf '%s\n' "$out" | grep -m 1 '[^[:space:]]')" "$rc" "$outf")"
@@ -4514,7 +4520,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
     next_tick="$(cat "$inbox.wait.next-tick" 2>/dev/null)" || next_tick=0  # swallow-ok: no persisted deadline schedules an immediate full sample
     case "$next_tick" in ''|*[!0-9]*) next_tick=0 ;; esac
 fi
-tick_line=""; tick_out=""; key=""; owed_notifications=""; rm -f "$tick_flag"
+tick_line=""; tick_out=""; key=""; owed_notifications=""; owed_unknown=""; rm -f "$tick_flag"
 heartbeat sampling
 if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
     : >> "$inbox"

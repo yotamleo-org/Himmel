@@ -423,7 +423,10 @@ wait_hb "$I" || fail "(cap) no saved-cap heartbeat"
 sed -i 's/ residual-cap=v1.1.3:16/ residual-cap=?/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 wait_exit "$WPID"
 check "(cap) residual-cap=? (a cut read) keeps the saved cap and wakes nothing" "running" "$rc"
-sed -i 's/ residual-cap=?/ residual-cap=v1.1.3:17/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+sed -i 's/ residual-cap=?/ residual-cap=v1.1.3:16/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+wait_exit "$WPID"
+check "(cap2) the saved cap returning after residual-cap=? is no change (no wake)" "running" "$rc"
+sed -i 's/ residual-cap=v1.1.3:16/ residual-cap=v1.1.3:17/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 wait_exit "$WPID"
 check "(cap) a moved cap after residual-cap=? wakes as cap" "WAKE tick changed=residual-cap usage=PROCEED" "$(head -n1 "$WORK/cap-cut.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
@@ -1063,6 +1066,36 @@ check "(rb3) the wake ends the wait with exit 0" "0" "$rc"
 check "(rb3) a plain yes wakes with the block and the line only" "WAKE telegram|- 19:22Z [telegram from=1 chat=2 answers=4] yes merge it|0" \
     "$(sed -n 1p "$WORK/rb3.out")|$(sed -n 2p "$WORK/rb3.out")|$(grep -c 'READ-BACK-OWED' "$WORK/rb3.out")"
 check "(rb3) and records no mark" "none" "$([ -e "$I.readback" ] && echo some || echo none)"
+
+reset_stub
+RF="$WORK/rules-farm"
+mkdir -p "$RF/scripts/handover/chief-kit"
+for e in "$HERE"/../../*; do [ "${e##*/}" = handover ] || ln -s "$e" "$RF/scripts/${e##*/}"; done
+for e in "$HERE"/../*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$RF/scripts/handover/${e##*/}"; done
+for e in "$HERE"/*; do [ "${e##*/}" = wake-rules.tsv ] || ln -s "$e" "$RF/scripts/handover/chief-kit/${e##*/}"; done
+cp "$HERE/wake-rules.tsv" "$RF/scripts/handover/chief-kit/wake-rules.tsv"
+RW="$RF/scripts/handover/chief-kit/chief-wait.sh"
+I="$(new_inbox rules0)"
+CHIEF_WAIT_FAIL_WAKE=1 WAIT="$RW" start "$I" "$WORK/rules0.out" --doc "$WORK/rules0.chief.md"
+wait_hb "$I" || fail "(10370-rules0) no baseline heartbeat"
+check "(10370-rules0) control: a readable table keeps the waiter sampling" "running" "$(kill -0 "$WPID" 2>/dev/null && echo running || echo exited)"
+stop_waiter "$WPID"
+chmod 000 "$RF/scripts/handover/chief-kit/wake-rules.tsv"
+if [ -r "$RF/scripts/handover/chief-kit/wake-rules.tsv" ]; then
+    pass "(10370-rules1) skipped: this user reads a mode-000 file"
+else
+    I="$(new_inbox rules1)"
+    HOUSEKEEPING_DIGEST_SECS=0 CHIEF_WAIT_FAIL_WAKE=1 WAIT="$RW" start "$I" "$WORK/rules1.out" --doc "$WORK/rules1.chief.md"
+    wait_exit "$WPID"
+    if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+    check "(10370-rules1) an unreadable rule table fails the sample" "WAKE tick-fail samples=1 step=rules-unreadable" "$(grep -m 1 '^WAKE tick-fail' "$WORK/rules1.out")"
+    check "(10370-rules1) and the heartbeat does not say tick=ok" "0" "$(grep -c 'tick=ok' "$I.wait" 2>/dev/null || true)"
+    rules_rc=0; bash "$RW" --rules > "$WORK/rules.print" 2>/dev/null || rules_rc=$?
+    check "(10370-rules2) --rules on an unreadable table returns the read's status" "nonzero" "$([ "$rules_rc" -ne 0 ] && echo nonzero || echo zero)"
+fi
+chmod 644 "$RF/scripts/handover/chief-kit/wake-rules.tsv"
+rules_rc=0; bash "$RW" --rules > "$WORK/rules.print" 2>/dev/null || rules_rc=$?
+check "(10370-rules3) --rules on a readable table prints it and returns 0" "0 $(wc -c < "$HERE/wake-rules.tsv" | tr -d ' ')" "$rules_rc $(wc -c < "$WORK/rules.print" | tr -d ' ')"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

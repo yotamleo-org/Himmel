@@ -36,26 +36,33 @@ run_waiter() {
     wait "$wp" 2>/dev/null
 }
 
+quiet() {
+    local rc
+    rm -f "$inbox.wait"
+    run_waiter "$2" "$3"; rc=$?
+    if [ "$rc" -eq 1 ] && grep -q 'key=[0-9a-f]' "$inbox.wait" 2>/dev/null; then pass "$1"; else fail "$1 (waiter rc=$rc, heartbeat: $(cat "$inbox.wait" 2>/dev/null))"; fi
+}
+
 reset
 printf '%s\n' '- 10:00 OWED sig-9608 sign the 9608 spec' >> "$chief"
 if CHIEF_WAIT_OWED_SEC=0 run_waiter "$WORK/o1.out" 60; then pass 'an OWED item with no receipt wakes the waiter'; else fail 'an OWED item with no receipt did not wake the waiter'; fi
 contains 'the wake names the key: WAKE owed-undelivered sig-9608' "$(cat "$WORK/o1.out")" 'WAKE owed-undelivered sig-9608'
-if CHIEF_WAIT_OWED_SEC=0 run_waiter "$WORK/o2.out" 30; then fail "the same OWED item woke twice: $(cat "$WORK/o2.out")"; else pass 'the same OWED item does not wake again'; fi
+CHIEF_WAIT_OWED_SEC=0 quiet 'the same OWED item does not wake again, and a live waiter sampled' "$WORK/o2.out" 30
 
 reset
 printf '%s\n' '- 10:00 OWED sig-9609 sign the other spec' >> "$chief"
-if run_waiter "$WORK/o3.out" 30; then fail "an OWED item younger than the 300 s default woke: $(cat "$WORK/o3.out")"; else pass 'an OWED item younger than 5 minutes does not wake'; fi
+quiet 'an OWED item younger than 5 minutes does not wake' "$WORK/o3.out" 30
 printf 'sig-9609 %s 0\n' "$(( $(date +%s) - 400 ))" > "$inbox.wait.owed"
 if run_waiter "$WORK/o4.out" 60; then pass 'an OWED item first seen 400 s ago wakes at the default window'; else fail 'an aged OWED item did not wake'; fi
 contains 'the aged wake names it' "$(cat "$WORK/o4.out")" 'WAKE owed-undelivered sig-9609'
 
 reset
 printf '%s\n' '- 10:00 OWED sig-9610 sign it' '- 10:01 DELIVERED sig-9610 msg=555 chat=1' >> "$chief"
-if CHIEF_WAIT_OWED_SEC=0 run_waiter "$WORK/o5.out" 30; then fail "a receipted item woke: $(cat "$WORK/o5.out")"; else pass 'an OWED item with a DELIVERED receipt does not wake'; fi
+CHIEF_WAIT_OWED_SEC=0 quiet 'an OWED item with a DELIVERED receipt does not wake' "$WORK/o5.out" 30
 
 reset
 printf '%s\n' '- 10:00 OWED sig-9616 sign it' '- 10:01Z DELIVERED sig-9616 msg=561 chat=1' >> "$chief"
-if CHIEF_WAIT_OWED_SEC=0 run_waiter "$WORK/o5z.out" 30; then fail "a receipt stamped with a Z woke: $(cat "$WORK/o5z.out")"; else pass 'an OWED item with a UTC-Z DELIVERED receipt does not wake'; fi
+CHIEF_WAIT_OWED_SEC=0 quiet 'an OWED item with a UTC-Z DELIVERED receipt does not wake' "$WORK/o5z.out" 30
 
 reset
 printf '%s\n' '- 10:00 OWED sig-9611 sign it' '- 10:01 DELIVERED sig-9612 msg=556 chat=1' >> "$chief"
@@ -88,15 +95,36 @@ printf 'ACTION owed-notify=%s\n' "$notification" >> "$STUB/tick.line"
 if run_waiter "$WORK/notification.out" 60; then pass 'an overdue source row wakes the waiter'; else fail 'overdue source row did not wake'; fi
 contains 'the wake names the source row' "$(cat "$WORK/notification.out")" "WAKE owed-actions $notification"
 if [ "$(cat "$WORK/owed.jsonl")" = "$ledger_before" ]; then pass 'a printed wake leaves the source row open and writes no row'; else fail "a printed wake changed the ledger: $(cat "$WORK/owed.jsonl")"; fi
-if run_waiter "$WORK/notification-repeat.out" 30; then fail 'observing pending chief debt caused an immediate re-arm loop'; else pass 'pending chief debt stays quiet across immediate one-shot re-arm'; fi
+quiet 'pending chief debt stays quiet across immediate one-shot re-arm' "$WORK/notification-repeat.out" 30
 touch -d '2 hours ago' "$inbox.wait.notify" # gnu-ok: the chief waiter is Linux-only
 if run_waiter "$WORK/notification-reminder.out" 60; then pass 'pending chief debt reminds after its bounded interval'; else fail 'pending chief debt never reminded'; fi
+contains 'the reminder is the same wake line' "$(cat "$WORK/notification-reminder.out")" "WAKE owed-actions $notification"
 second="$(bash "$HERE/owe.sh" add --bucket "$WORK" --chief old-chief --kind step --key fixture-b --text 'new overdue step')"
 sed -i "s/^ACTION owed-notify=.*/ACTION owed-notify=$notification,$second/" "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
 if run_waiter "$WORK/notification-new.out" 60; then pass 'new chief debt wakes before the reminder'; else fail 'new chief debt did not wake'; fi
+contains 'the new-debt wake names the new row' "$(cat "$WORK/notification-new.out")" "WAKE owed-actions $notification,$second"
 sed -i '/^ACTION owed-notify=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
 reset
-if run_waiter "$WORK/restart.out" 30; then fail 'a settled step woke after restart'; else pass 'once the tick stops naming a step it stays quiet after restart'; fi
+! grep -q '^ACTION owed-notify=' "$STUB/tick.line" || fail 'the restart row still names a step in the tick'
+quiet 'once the tick stops naming a step it stays quiet after restart' "$WORK/restart.out" 30
+
+reset
+printf 'ACTION owed-notify=owe-x11-8\n' >> "$STUB/tick.line"
+if run_waiter "$WORK/u1.out" 60; then pass '(10370-u1) a pending owed id wakes on first sight'; else fail '(10370-u1) a pending owed id did not wake'; fi
+sed -i '/^ACTION owed-notify=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
+printf 'ACTION owed-events=unknown: reconcile unreadable owed/readiness inputs\n' >> "$STUB/tick.line"
+run_waiter "$WORK/u2.out" 30 > /dev/null
+if [ -e "$inbox.wait.notify" ]; then pass '(10370-u2) an unknown owed read keeps the reminder marker'; else fail '(10370-u2) an unknown owed read deleted the reminder marker'; fi
+sed -i '/^ACTION owed-events=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
+printf 'ACTION owed-notify=owe-x11-8\n' >> "$STUB/tick.line"
+quiet '(10370-u3) the same id stays quiet once the owed read recovers' "$WORK/u3.out" 30
+sed -i '/^ACTION owed-notify=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
+reset
+printf 'ACTION owed-notify=owe-x11-8b\n' >> "$STUB/tick.line"
+run_waiter "$WORK/u4.out" 60 > /dev/null
+sed -i '/^ACTION owed-notify=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
+run_waiter "$WORK/u5.out" 30 > /dev/null
+if [ -e "$inbox.wait.notify" ]; then fail '(10370-u5) control: a settled read left the marker'; else pass '(10370-u5) control: an empty owed read still clears the marker'; fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed"; exit 1
