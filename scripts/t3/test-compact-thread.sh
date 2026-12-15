@@ -141,11 +141,13 @@ has 'CT3 r3 wakes under the doc-name key' 'WAKE t3-ctx ACME-21 r3 pth=r3-p1 k=3 
 ! grep -Eq $'\tr3\t' <<< "$legacy" || bad 'CT3 r3 is not listed by --over-limit (no title ticket)'
 
 eq 'CT4 ask row' 'DECISION a1 pth=a1-p1 k=3 instance=codex_worker none reason=not-eligible' "$(status a1)"
-for id in s1 ar1 dup chf crd dsg dfl cch dg; do
+for id in s1 ar1 dup chf crd dfl cch; do
     case "$(status "$id")" in "DECISION $id pth=$id-p1 k=3 instance="*' none reason=not-eligible') ;; *) bad "CT4 $id is not-eligible: $(status "$id")" ;; esac
     lacks "CT4 $id never appears in a scan" " $id pth=" "$out"
 done
 lacks 'CT4 the ask thread is not in a scan' ' a1 pth=' "$out"
+has 'CT4 an Antigravity design thread is eligible' "$(line ACME-42 dsg 3 'handover reason=third-compaction' antigravity_worker antigravity 250000)" "$out"
+has 'CT4 a grok design thread is eligible' "$(line ACME-45 dg 3 'handover reason=third-compaction' grok_worker grok 180000)" "$out"
 
 rf="$(records_file)"
 has 'CT5 records hold the unmeasured generation' 'c1 c1-p1 0 unmeasured' "$(cat "$rf")"

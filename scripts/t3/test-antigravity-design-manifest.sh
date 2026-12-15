@@ -80,5 +80,17 @@ expect_eq "every npx mcp server pins an exact version" "$(jq -r '[.profiles.desi
 expect_eq "design pins a short TMPDIR for playwright (Chrome's socket path limit)" "$(jq -c '.profiles.design.mcpEnv.playwright // {}' "$REGISTRY")" '{"TMPDIR":"@HIMMEL_TMP@/pw"}'
 expect_eq "the shared mcpCatalog carries no literal env for playwright" "$(jq -r '.mcpCatalog.playwright | has("env")' "$PLUGIN_PROFILES")" "false"
 
+ROOT="$(cd "$HERE/../.." && pwd -P)"
+ACTIVE=$(( $(git -C "$ROOT" ls-files '.agents/skills/*/SKILL.md' | wc -l) - $(jq '.exclude | length' "$ROOT/.agents/skills.json") ))
+if [ "$ACTIVE" -le "$WORKSPACE_SKILLS" ]; then ok "checkout lists $ACTIVE workspace skills (<= $WORKSPACE_SKILLS)"; else bad "checkout lists $ACTIVE workspace skills (> $WORKSPACE_SKILLS)"; fi
+for s in minerva:himmel-ops effort-assess:himmel-ops ticket-standard:himmel-ops grilling:lean-skills brainstorming:lean-skills writing-plans:lean-skills; do
+    md="$ROOT/marketplace/plugins/${s#*:}/skills/${s%:*}/SKILL.md"
+    expect_eq "worker Minerva skill ${s%:*} exists, is model-invocable and not excluded" \
+        "$([ -f "$md" ] && ! sed -n '2,/^---$/p' "$md" | grep -q '^disable-model-invocation: *true' && jq -e --arg n "${s%:*}" '.exclude | index($n) | not' "$ROOT/.agents/skills.json" >/dev/null && echo ok)" ok
+done
+WORKER_N="$(jq -r '.profiles.worker.skillAllow | length' "$REGISTRY")"
+WORST=$((AGY_BUILTINS + WORKSPACE_SKILLS + SPARE + WORKER_N))
+if [ "$WORKER_N" = 16 ] && [ "$WORST" -le "$LISTED_BEFORE_AGY_DROPS_ONE_2026_11_27" ]; then ok "worker worst-case listing $WORST <= $LISTED_BEFORE_AGY_DROPS_ONE_2026_11_27"; else bad "worker lists $WORKER_N skills, worst case $WORST"; fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

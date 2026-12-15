@@ -281,3 +281,17 @@ test("12527: the T3 chip counts the fallback thread list when there is no T3 tre
   expect(r.exitCode, r.stderr.toString()).toBe(0);
   expect(JSON.parse(r.stdout.toString())).toEqual({ chip: true });
 });
+
+test("12790: design instances count under their harness role, with no design bucket", async () => {
+  const drivers = [["claudeAgent", "claudeAgent_design"], ["antigravity", "antigravity_design"], ["antigravity", "antigravity_creative"], ["codex", "codex_design"]];
+  const s = boot({}, drivers.map(([, instance], i) => ({ id: `d-${i}`, title: `ACME-${i} ui`, instance, runs: ["completed"] })));
+  const db = new Database(join(s.dir, "t3home", "userdata", "statev2.sqlite"));
+  db.exec(`CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, driver TEXT, provider TEXT, provider_instance_id TEXT);
+    CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);`);
+  drivers.forEach(([driver, instance], i) => {
+    db.query("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)").run(`p-${i}`, driver, driver, instance);
+    db.query("UPDATE orchestration_v2_projection_threads SET active_provider_thread_id = ? WHERE thread_id = ?").run(`p-${i}`, `d-${i}`);
+  });
+  db.close();
+  expect((await fleet(s.port)).t3Counts.byRole).toEqual({ claude_standard: 1, antigravity_worker: 2, codex_worker: 1 });
+});

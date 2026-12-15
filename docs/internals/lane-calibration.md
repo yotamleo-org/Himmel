@@ -885,8 +885,8 @@ an opted-in codex-exec dispatch can do.
 Context mode is chosen **per launch** via `--context 1m|standard`
 (`arm-resume.sh`, and the 7th positional of `headed-arm.sh`). The baseline
 default is **`standard`**; the headed launchers use per-profile defaults,
-including `design`'s declared `1m` mode and numeric ceiling, without an
-operator override. A chief launch defaults to `1m`; `chief.sh --context standard`
+including a declared `1m` mode and numeric ceiling, without an
+operator override (no committed profile declares `1m`). A chief launch defaults to `1m`; `chief.sh --context standard`
 or `CHIEF_CONTEXT=standard` in the launching shell opts down to 200000.
 
 `--context` drives two independent levers, because measurement showed one of
@@ -911,9 +911,8 @@ the null `operator` sentinel. Both `headed-arm-worker.sh` and `headed-arm.sh`
 validate this output before launching. A composed list takes the largest
 member ceiling, and `1m` only when a member explicitly declares it.
 
-`design` declares `1m` / `1000000` (no early compaction), so a
-design worker needs no env or brief override. All other profiles, including design
-kit add-ons launched alone, remain `standard` / `200000`. Integer ceilings below
+No committed profile declares `1m`: `design`, its kit add-ons and every other
+profile are `standard` / `200000`. Integer ceilings below
 200000 or above 1000000, malformed fields and unknown profiles refuse; a
 standard profile cannot declare a ceiling above 200000 in `autocompact`. Child autocompact
 inheritance remains **UNMEASURED**: no real session was launched for this audit.
@@ -953,7 +952,7 @@ without it. A requested A/B arm skips the Opus fields and runs at its own ceilin
   "t3RoleLimits": { "claude_worker": 300000 } }
 ```
 
-Per profile it takes only `autocompact`, `sonnetAutocompact`, `opusAutocompact`,
+Per profile it takes only `contextMode`, `autocompact`, `sonnetAutocompact`, `opusAutocompact`,
 `sonnetContextShare`, `opusContextShare`, `sonnetContextGuard` and `opusContextGuard`; at the top level only
 `t3RoleLimits`. The merged registry meets the same bounds as `plugin-profiles.json`. A symlink, bad JSON, an
 out-of-range value or any other key (`enable`, `denyTools`, hooks) makes `plugin-profiles.mjs` exit 2 and the
@@ -961,6 +960,20 @@ launch refuse, so a typo never silently falls back. `node scripts/lanes/plugin-p
 prints the effective per-role limits; a reader of the T3 limits goes through it, because reading the JSON file
 directly skips the local file. `.context-defaults-off` still wins: it resolves the
 pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
+
+**Headed and T3 compaction differ.** A headed launch passes the profile's ceiling as `--autocompact`.
+A T3 `claudeAgent_*` instance sets no ceiling: `scripts/t3/compact-thread.sh` only wakes a thread
+past its role's limit (setting it at launch is separate work). `scripts/t3/thread-context-table.sh`
+reads those limits from `node scripts/lanes/plugin-profiles.mjs --t3-effective-limits`, so the local
+file applies there too:
+
+- A local `profiles.<name>.autocompact` or `contextMode` changes the limit of `claudeAgent_<name>`
+  threads in the `claude_standard` role only. `"contextMode": "1m"` alone means 1000000.
+- Every other role (`claude_worker`, `chief`, `coordinator`, the Codex, Antigravity and Grok
+  workers) follows `t3RoleLimits` only.
+- `t3RoleLimits.design` is deprecated and unused. The key still validates, and a local file that
+  sets it gets a warning on stderr.
+- A local file that fails validation makes the table exit 2.
 
 | Measured from JSONL, 2026-11-07 (price: estimate, cache read at 0.1 of input) | Opus at 200000 | Sonnet at 450000 |
 |---|---|---|
@@ -1106,7 +1119,7 @@ measured** — do not assume a `standard` worker makes its children compact earl
 | lane | default mode | override |
 |---|---|---|
 | chief launch (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker launch | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
+| headed worker / worker launch | profile default (`design`: `standard` / 200000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
 | subagent of either | inherits the parent | none — set it on the parent's launch |
 
 Given that, the chief-side mitigation is a lean parent (the

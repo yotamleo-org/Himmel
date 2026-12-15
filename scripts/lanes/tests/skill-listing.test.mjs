@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import {
   skillListingSettings, DEFAULT_FRACTION, MAX_FRACTION, BUILTIN_SKILL_NAMES, hiddenSkillsFor,
 } from '../skill-listing.mjs';
-import { resolveProfile, loadListingLib } from '../plugin-profiles.mjs';
+import { resolveProfile, loadListingLib, loadRegistry } from '../plugin-profiles.mjs';
 
 await loadListingLib();
 
@@ -219,4 +219,38 @@ test('resolveProfile: the same listing on a standard profile still trips the 0.0
 
 test('skillListingSettings: no window passed defaults to 200k', () => {
   assert.throws(() => skillListingSettings({ entries: bigEntries, enabledIds: ['lean-skills@himmel'], requiredIds: ['lean-skills@himmel'] }), /exceeds the 0\.05 sanity cap/);
+});
+
+const uiWindow = (uiProfile) => ({ ...registry, profiles: { ...registry.profiles, user: { enable: ['lean-skills@himmel'], contextMode: 'standard', contextBudget: 55000, ...(uiProfile ? { uiProfile } : {}) } } });
+
+test('resolveProfile: a standard uiProfile sizes the fraction against 1_000_000, a non-UI one does not', () => {
+  const r = resolveProfile(uiWindow(true), 'user', { skillEntries: bigEntries });
+  assert.ok(r.skillListingBudgetFraction > 0.01 && r.skillListingBudgetFraction < 0.02, String(r.skillListingBudgetFraction));
+  assert.throws(() => resolveProfile(uiWindow(false), 'user', { skillEntries: bigEntries }), /exceeds the 0\.05 sanity cap/);
+});
+
+test('real registry: UI profiles size on 1m, non-UI profiles keep the 200k denominator', () => {
+  const reg = loadRegistry();
+  const configDir = mkConfigDir({});
+  const entries = [];
+  for (const id of reg.catalog) {
+    const [name, market] = id.split('@');
+    for (const i of [0, 1]) {
+      const skill = `${name}-s${i}`;
+      const dir = join(configDir, 'plugins', 'cache', market, name, '1.0.0', 'skills', skill);
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, 'SKILL.md');
+      writeFileSync(path, `---\nname: ${skill}\n---\n`);
+      entries.push({ scope: 'plugin-skills', name: skill, countedRoutingChars: 1500, chars: skill.length + 1502, path });
+    }
+  }
+  const fraction = (name) => resolveProfile(reg, name, { skillEntries: entries, configDir }).skillListingBudgetFraction;
+  for (const [name, want] of [['design', 0.012], ['design,design-motion', 0.017], ['design,design-reference', 0.017]]) {
+    assert.equal(fraction(name), want, name);
+    const enabledIds = Object.entries(resolveProfile(reg, name).enabledPlugins).filter(([, on]) => on).map(([id]) => id);
+    assert.throws(() => skillListingSettings({ entries, configDir, enabledIds, requiredIds: enabledIds }), /exceeds the 0\.05 sanity cap/, name);
+  }
+  for (const [name, want] of [['user', 0.029], ['chief', 0.013], ['worker-impl', 0.014], ['worker-docs', 0.018], ['worker-eval', 0.014], ['worker-bus', 0.014], ['maintainer-hooks', 0.014], ['console-judge', 0.014]]) {
+    assert.equal(fraction(name), want, name);
+  }
 });

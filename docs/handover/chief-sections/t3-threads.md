@@ -50,6 +50,18 @@ its subagent children too.
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
   every 15 polls (about 5 minutes) while it was running.
 
+### Pick the instance by the work
+
+The `design` and `creative` instances of each harness (`claudeAgent_design`, `codex_design`,
+`codex_creative`, `antigravity_design`, `antigravity_creative`) are for UI, visuals and media.
+A Minerva spec or plan goes to `claudeAgent_worker-docs`, `claudeAgent_worker-impl`,
+`antigravity_worker` or plain `codex`. `bash scripts/t3/provider-instances.sh` puts each
+profile's purpose in the instance's display name, and
+[`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
+
+A UI thread is woken for compaction at its harness's ordinary limit: 200000 on Claude
+(`claude_standard`), 250000 on Codex and Antigravity. There is no separate `design` role.
+
 ### A T3 worker's context wake: compact in place, or hand over
 
 Compaction in place is the default (decision 1804) where an enforceable path
