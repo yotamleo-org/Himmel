@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# Smoke suite for scripts/hooks/guard-agent-model.sh: an Agent
-# dispatch that overrides model to Fable without an `ESCALATION: <reason>` prompt
-# line is denied, and so is a judge model override off its frontmatter
-# tier (opus) without the marker.
-# Covers: fable / claude-fable-5-1 -> deny; same WITH marker -> allow; empty marker
-# -> deny; opus/sonnet/haiku and no model -> allow; judge sonnet -> deny,
-# opus -> allow, no model -> allow, marked sonnet -> allow; other tool -> allow;
-# malformed/empty stdin -> allow (fail-open); allow path prints nothing. A
-# placeholder / too-short ESCALATION reason -> deny; a marked override echoes its
-# reason on stderr; the blocked-model list is data in
-# scripts/guardrails/agent-model-policy.json (listed -> deny, removed -> allow,
-# broken policy -> allow).
-#
-# bash 3.2-safe. Platform guard: jq checks only, no git/path work.
+# Smoke suite for scripts/hooks/guard-agent-model.sh.
+
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
@@ -47,33 +35,12 @@ silent() {
 }
 
 MARK=$'do the review\nESCALATION: one hard call, needs taste'
-EMPTY=$'do the review\nESCALATION:   \nnext line'
 JBL='JUDGE-BRIEF: 0123456789abcdef'
 JBX="x"$'\n'"$JBL"
 
-echo "== fable model override =="
-check "model fable, no marker -> deny" block "$(agent general-purpose fable 'do the review')"
-check "model claude-fable-5-1, no marker -> deny" block "$(agent general-purpose claude-fable-5-1 'do the review')"
-check "model Fable (case) -> deny" block "$(agent '' Fable 'do the review')"
-check "model fable, marker -> allow" allow "$(agent general-purpose fable "$MARK")"
-check "model claude-fable-5-1, marker -> allow" allow "$(agent general-purpose claude-fable-5-1 "$MARK")"
-check "model fable[1m] (suffixed alias) -> deny" block "$(agent general-purpose 'fable[1m]' 'do the review')"
-check "model fablet (not a Fable alias) -> allow" allow "$(agent general-purpose fablet 'do the review')"
-check "model claude-fablet (not a Fable alias) -> allow" allow "$(agent general-purpose claude-fablet 'do the review')"
-check "model fable, empty marker -> deny" block "$(agent general-purpose fable "$EMPTY")"
-check "model fable, marker mid-line (not a line) -> deny" block \
-    "$(agent general-purpose fable 'please note ESCALATION: x is fine')"
-out="$(agent general-purpose fable 'x' | bash "$HOOK" 2>/dev/null)"
-reason="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
-case "$reason" in
-    *"ESCALATION:"*) ok "deny reason names the marker" ;;
-    *) bad "deny reason missing the marker - got: $reason" ;;
-esac
-if [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" = "deny" ]; then
-    ok "permissionDecision is deny"
-else
-    bad "permissionDecision not deny - got: $out"
-fi
+echo "== Fable is no longer blocked here (guard-subagent-model.sh gates an off-route call) =="
+check "general-purpose + fable, no reason -> allow" allow "$(agent general-purpose fable 'do the review')"
+silent "general-purpose + fable -> no output" "$(agent general-purpose fable 'do the review')"
 
 echo "== other tiers / no model -> allow, zero output (the route check owns the model and effort of a helper) =="
 check "model opus on a named Sonnet helper, no TIER line -> allow (guard-subagent-model.sh decides)" allow "$(agent ticket-auditor opus 'x')"
@@ -97,7 +64,7 @@ silent "judge + opus + JUDGE-BRIEF -> no output (its own tier)" "$(agent judge o
 silent "judge-ro + opus + JUDGE-BRIEF -> no output (its own tier)" "$(agent judge-ro opus "$JBX")"
 silent "general-purpose + opus-sonnet (opus-prefixed, not Opus) -> no output" "$(agent general-purpose opus-sonnet 'x')"
 silent "general-purpose + opusfake -> no output" "$(agent general-purpose opusfake 'x')"
-check "general-purpose + fable, no marker -> still denied" block "$(agent general-purpose fable 'x')"
+check "general-purpose + fable, no reason -> allowed here" allow "$(agent general-purpose fable 'x')"
 
 echo "== effort never warns or denies here (the route check owns it) =="
 agent_e() { agent "$1" "$2" "$4" | jq -c --arg e "$3" '.tool_input.effort = $e'; }
@@ -113,7 +80,7 @@ silent "judge + effort high (its own frontmatter effort) -> no output" "$(agent_
 silent "judge-ro + opus + effort high (its own frontmatter effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
 silent "non-string effort -> no output" '{"tool_name":"Agent","tool_input":{"model":"sonnet","effort":7,"prompt":"x"}}'
 silent "effort high on a non-Agent tool -> no output" '{"tool_name":"Write","tool_input":{"effort":"high"}}'
-check "fable + effort high, no marker -> still denied" block "$(agent_e general-purpose fable high 'x')"
+check "fable + effort high, no reason -> allowed here" allow "$(agent_e general-purpose fable high 'x')"
 check "judge + sonnet + effort high, no marker -> still denied" block "$(agent_e judge sonnet high 'x')"
 check "fable + effort high + ESCALATION -> allow (the reason is stated)" allow "$(agent_e general-purpose fable high "$MARK")"
 
@@ -326,16 +293,16 @@ check "spec critic on general-purpose + sonnet -> allow" allow "$(described 'Spe
 check "spec closure check on general-purpose + haiku -> allow" allow "$(described 'Spec closure check round 6' "$(agent general-purpose haiku 'x')")"
 ctxt="$(deny_text "$(described 'Spec critic round 2 PROJ-1' "$(agent judge opus 'x')")")"
 needs "a critic on judge + opus -> text names general-purpose, sonnet, high effort and the bypass" "$ctxt" \
-    "subagent_type: general-purpose" "model: sonnet" "high effort" "ROUTE: critic-spec" "ESCALATION: <reason>" "minerva"
+    "subagent_type: general-purpose" "model: sonnet" "high effort" "ROUTE: critic-spec" "REASON: <why>" "minerva"
 case "$ctxt" in
     *"Fable is retired"*) bad "a critic refusal must not carry the Fable judge preamble - got: $ctxt" ;;
     *) ok "a critic refusal carries no Fable judge preamble" ;;
 esac
-check "spec critic on judge + opus + ESCALATION reason -> allow (the bypass)" allow \
+check "spec critic on judge + opus + a reason -> allow" allow \
     "$(described 'Spec critic r1' "$(agent judge opus "$MARK")")"
 caud="$(described 'Spec critic r1' "$(agent judge opus "$MARK")" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$caud" in
-    "agent-model-escalation: "*critic*"one hard call"*) ok "a bypassed critic echoes its ESCALATION reason on stderr" ;;
+    "agent-model-reason: "*critic*"ESCALATION reason: one hard call"*) ok "a bypassed critic echoes its reason on stderr" ;;
     *) bad "no audit line for a bypassed critic - got: $caud" ;;
 esac
 check "spec critic on judge + opus + placeholder ESCALATION -> deny" block \
@@ -373,10 +340,6 @@ check "a closure pack line with a CRLF ending on judge -> deny" block \
     "$(described 'Review spec round 6' "$(agent judge opus $'x\nCLOSURE-CHECK PROJ-1 spec r5 0123456789ab\r\n\n## open blocking findings')")"
 check "a plural 'Closure checks' description on judge -> deny" block \
     "$(described 'Closure checks for PROJ-1' "$(agent judge opus 'x')")"
-btxt="$(deny_text "$(agent general-purpose fable 'do the review')")"
-needs "fable with no ESCALATION line -> text names the line and the dispatch that keeps fable" "$btxt" \
-    "keep model: fable" "ESCALATION: <reason>" "line of its own"
-
 echo "== the deny remedy passes BOTH model guards =="
 SUBGUARD="$HOOKS/guard-subagent-model.sh"
 RL="$(mktemp -d -t guard-agent-model-rl.XXXXXX)" || { echo "failed to create temporary directory" >&2; exit 1; }
@@ -409,26 +372,13 @@ case "$jdeny" in
     *"guard-subagent-model.sh"*) ok "judge deny says an omitted model is refused too" ;;
     *) bad "judge deny does not warn that an omitted model is refused - got: $jdeny" ;;
 esac
-fdeny="$(deny_text "$(agent general-purpose fable 'x')")"
-case "$fdeny" in
-    *"Drop the model override"*|*"drop the model"*|*"omit"*) bad "fable deny recommends dropping the model: $fdeny" ;;
-    *) ok "blocked-model deny never recommends dropping the model" ;;
-esac
-case "$fdeny" in
-    *"ROUTE: hard-call"*) ok "blocked-model deny names the ROUTE: hard-call line the retry needs" ;;
-    *) bad "blocked-model deny does not name ROUTE: hard-call - got: $fdeny" ;;
-esac
-case "$fdeny" in
-    *"model: opus"*"model: sonnet"*) ok "blocked-model deny names explicit permitted aliases" ;;
-    *) bad "blocked-model deny names no explicit alias - got: $fdeny" ;;
-esac
 both "judge-ro + opus (the judge remedy) -> both guards allow" allow "$(agent judge-ro opus $'x\nJUDGE-BRIEF: 0123456789abcdef')"
 both "judge + opus (the judge remedy) -> both guards allow" allow "$(agent judge opus 'x')"
-both "general-purpose + sonnet opening ROUTE: research (the blocked-model remedy) -> both guards allow" allow "$(agent general-purpose sonnet $'ROUTE: research\nx')"
+both "general-purpose + sonnet opening ROUTE: research -> both guards allow" allow "$(agent general-purpose sonnet $'ROUTE: research\nx')"
 both "the same sonnet call with no ROUTE line -> refused" block "$(agent general-purpose sonnet 'x')"
 HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nESCALATION: one hard call, needs taste'
 both "general-purpose + fable + ROUTE hard-call + ESCALATION (the one-call remedy) -> both guards allow" allow "$(agent general-purpose fable "$HC")"
-both "the same fable call with no ROUTE line -> refused" block "$(agent general-purpose fable "$MARK")"
+both "the same fable call with no ROUTE line and no reason -> refused" block "$(agent general-purpose fable 'x')"
 subonly "an untyped Opus call with no ROUTE line is denied once, by guard-subagent-model.sh only" "$(agent '' opus 'x')"
 both "a call opening ROUTE: audit on opus at high passes both hooks" allow "$(agent_e general-purpose opus high $'ROUTE: audit\nx')"
 both "a console-judge call with no ROUTE line passes both hooks on opus" allow "$(agent console-judge opus 'x')"
@@ -476,85 +426,94 @@ check "malformed JSON -> allow" allow '{not json'
 check "empty stdin -> allow" allow ''
 check "no tool_input -> allow" allow '{"tool_name":"Agent"}'
 check "non-string model -> allow" allow '{"tool_name":"Agent","tool_input":{"model":7,"prompt":"x"}}'
-check "non-string prompt + fable -> deny" block '{"tool_name":"Agent","tool_input":{"model":"fable","prompt":7}}'
+check "non-string prompt on a judge off opus -> deny" block '{"tool_name":"Agent","tool_input":{"subagent_type":"judge","model":"fable","prompt":7}}'
 
-echo "== ESCALATION reason quality (shipped policy) =="
-reasoned() { agent general-purpose fable "do the review"$'\n'"ESCALATION: $1"; }
+echo "== reason quality (shipped table) =="
+reasoned() { agent judge sonnet "do the review"$'\n'"REASON: $1"; }
 check "reason 'test' (placeholder) -> deny" block "$(reasoned 'test')"
 check "reason 'N/A.' (placeholder, punctuation) -> deny" block "$(reasoned 'N/A.')"
-check "reason 'TBD.....' (placeholder padded to length) -> deny" block "$(reasoned 'TBD.....')"
 check "reason 'not applicable' (placeholder over min length) -> deny" block "$(reasoned 'not applicable')"
-check "reason '----------' (no alphanumerics) -> deny" block "$(reasoned '----------')"
+check "reason '----------' (no words) -> deny" block "$(reasoned '----------')"
+check "reason '<why>' copied from the docs -> deny" block "$(reasoned '<why> it is needed')"
+check "reason 'x x x x x x' (no two words) -> deny" block "$(reasoned 'x x x x x x')"
+check "reason 'reason reason reason' (one word) -> deny" block "$(reasoned 'reason reason reason')"
 check "reason 'hard call' (9 chars, under min) -> deny" block "$(reasoned 'hard call')"
 check "reason 'hard call!' (10 chars) -> allow" allow "$(reasoned 'hard call!')"
+check "a reason inside a code fence -> deny" block "$(agent judge sonnet $'x\n```\nREASON: needs a second reading\n```')"
+check "a reason mid-line -> deny" block "$(agent judge sonnet 'please note REASON: needs a second reading')"
 check "weak line then a real line -> allow" allow \
-    "$(agent general-purpose fable $'x\nESCALATION: test\nESCALATION: needs taste on one verdict')"
-check "judge + sonnet + placeholder reason -> deny" block \
-    "$(agent judge sonnet $'x\nESCALATION: n/a')"
+    "$(agent judge sonnet $'x\nREASON: test\nREASON: needs taste on one verdict')"
+check "a legacy brief Reason line -> allow" allow "$(agent judge sonnet $'x\n> **Reason:** needs taste on one verdict')"
+check "a legacy brief Tier line -> allow" allow "$(agent judge sonnet $'x\n> **Tier:** opus \xe2\x80\x94 design: needs a second reading')"
+check "judge + sonnet + placeholder ESCALATION -> deny" block "$(agent judge sonnet $'x\nESCALATION: n/a')"
 out="$(reasoned 'test' | bash "$HOOK" 2>&1 >/dev/null)"
 case "$out" in
-    *placeholder*min_reason_chars*) ok "weak-reason deny explains the rule" ;;
-    *) bad "weak-reason deny does not explain the rule - got: $out" ;;
+    *"not counted (placeholder)"*) ok "weak-reason deny explains why" ;;
+    *) bad "weak-reason deny does not explain why - got: $out" ;;
 esac
 
-echo "== a marked override is echoed for audit; nothing else is =="
-aud="$(agent general-purpose fable "$MARK" | bash "$HOOK" 2>&1 >/dev/null)"
+echo "== a reason-backed override is echoed for audit; nothing else is =="
+aud="$(agent judge sonnet "$MARK" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$aud" in
-    "agent-model-escalation: "*"one hard call, needs taste"*) ok "marked fable override echoes its reason on stderr" ;;
-    *) bad "no audit line for a marked override - got: $aud" ;;
+    "agent-model-reason: "*"one hard call, needs taste"*) ok "a reasoned judge override echoes its reason on stderr" ;;
+    *) bad "no audit line for a reasoned override - got: $aud" ;;
 esac
-silent "marker with nothing to override (opus, judge) -> no output" "$(agent judge opus "$MARK"$'\n'"$JBL")"
-silent "marker with no model -> no output" "$(agent general-purpose '' "$MARK")"
+silent "reason with nothing to override (opus, judge) -> no output" "$(agent judge opus "$MARK"$'\n'"$JBL")"
+silent "reason with no model -> no output" "$(agent general-purpose '' "$MARK")"
 
-echo "== the blocked-model list is DATA (agent-model-policy.json) =="
+echo "== the reason rules are DATA (routing-table.json reason_rules) =="
 POLICY="$HOOKS/../guardrails/agent-model-policy.json"
-if jq -e '(.blocked_model_patterns | type == "array" and length > 0) and (.min_reason_chars | type == "number") and (.placeholder_reasons | type == "array")' "$POLICY" >/dev/null 2>&1; then
-    ok "shipped policy parses and blocks at least one pattern"
+TABLE="$HOOKS/../lanes/routing-table.json"
+if jq -e '(has("blocked_model_patterns") or has("min_reason_chars") or has("placeholder_reasons")) | not' "$POLICY" >/dev/null 2>&1; then
+    ok "the policy file no longer carries the block or reason keys"
 else
-    bad "shipped policy missing, unparseable or malformed: $POLICY"
+    bad "the policy file still carries a moved key: $POLICY"
 fi
+if jq -e '.reason_rules | (.min_reason_chars | type == "number") and (.placeholder_reasons | type == "array")' "$TABLE" >/dev/null 2>&1; then
+    ok "the shipped table carries the reason rules"
+else
+    bad "the shipped table lacks reason_rules: $TABLE"
+fi
+
 echo "== closure helpers: closure-writer is Sonnet only, closure-critic is Sonnet with an Opus rescue =="
 CCMARK=$'CLOSURE-CHECK KEY-1 spec r7 0123456789ab\nESCALATION: one hard call, the plan has a cross-section regression'
 CCWEAK=$'check it\nESCALATION: n/a'
-check "closure-writer on opus -> deny" block "$(agent closure-writer opus 'x')"
+check "closure-writer on opus, no reason -> deny" block "$(agent closure-writer opus 'x')"
 check "closure-writer on claude-opus-5-5 -> deny" block "$(agent closure-writer claude-opus-5-5 'x')"
 check "closure-writer on opus[1m] -> deny" block "$(agent closure-writer 'opus[1m]' 'x')"
-check "closure-writer on haiku -> deny (Sonnet only)" block "$(agent closure-writer haiku 'x')"
-check "closure-writer on opus with a usable ESCALATION line -> deny (no rescue)" block "$(agent closure-writer opus "$CCMARK")"
-check "closure-writer on opus with a TIER line -> deny (no rescue)" block "$(agent closure-writer opus $'x\nTIER: one hard call, needs Opus')"
-check "closure-writer on fable with a usable ESCALATION line -> deny (no rescue)" block "$(agent closure-writer fable "$CCMARK")"
+check "closure-writer on haiku, no reason -> deny" block "$(agent closure-writer haiku 'x')"
+check "closure-writer on opus with a reason -> allow (G4)" allow "$(agent closure-writer opus "$CCMARK")"
+check "closure-writer on fable with a reason -> allow" allow "$(agent closure-writer fable "$CCMARK")"
+check "closure-writer on opus with a placeholder reason -> deny" block "$(agent closure-writer opus "$CCWEAK")"
 check "closure-writer on sonnet -> allow" allow "$(agent closure-writer sonnet 'x')"
 check "closure-writer on claude-sonnet-5-5 -> allow" allow "$(agent closure-writer claude-sonnet-5-5 'x')"
 check "closure-writer with no model -> allow (guard-subagent-model.sh owns that refusal)" allow "$(agent closure-writer '' 'x')"
 silent "closure-writer on sonnet -> no output" "$(agent closure-writer sonnet 'x')"
-check "closure-critic on opus, no ESCALATION line -> deny" block "$(agent closure-critic opus 'x')"
-check "closure-critic on opus, TIER line only -> deny" block "$(agent closure-critic opus $'x\nTIER: one hard call, needs Opus')"
-check "closure-critic on opus, placeholder ESCALATION reason -> deny" block "$(agent closure-critic opus "$CCWEAK")"
-check "closure-critic on opus, usable ESCALATION line -> allow" allow "$(agent closure-critic opus "$CCMARK")"
-check "closure-critic on claude-opus-5-5, usable ESCALATION line -> allow" allow "$(agent closure-critic claude-opus-5-5 "$CCMARK")"
-check "closure-critic on haiku with a usable ESCALATION line -> deny (the rescue is Opus only)" block "$(agent closure-critic haiku "$CCMARK")"
-check "closure-critic on fable with a usable ESCALATION line -> deny (the rescue is Opus only)" block "$(agent closure-critic fable "$CCMARK")"
-check "closure-critic on sonnet, no TIER or EFFORT line -> allow" allow "$(agent closure-critic sonnet 'x')"
+check "closure-critic on opus, no reason -> deny" block "$(agent closure-critic opus 'x')"
+check "closure-critic on opus, placeholder reason -> deny" block "$(agent closure-critic opus "$CCWEAK")"
+check "closure-critic on opus, usable reason -> allow" allow "$(agent closure-critic opus "$CCMARK")"
+check "closure-critic on claude-opus-5-5, usable reason -> allow" allow "$(agent closure-critic claude-opus-5-5 "$CCMARK")"
+check "closure-critic on haiku with a reason -> allow" allow "$(agent closure-critic haiku "$CCMARK")"
+check "closure-critic on fable with a reason -> allow" allow "$(agent closure-critic fable "$CCMARK")"
+check "closure-critic on sonnet -> allow" allow "$(agent closure-critic sonnet 'x')"
 check "closure-critic with no model -> allow (guard-subagent-model.sh owns that refusal)" allow "$(agent closure-critic '' 'x')"
 silent "closure-critic on sonnet -> no output" "$(agent closure-critic sonnet 'x')"
 silent "closure-critic on sonnet at its own frontmatter effort (high) -> no output" \
     "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"closure-critic",model:"sonnet",effort:"high",description:"d",prompt:"x"}}')"
 cc_err="$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$cc_err" in
-    *"agent-model-escalation"*"closure-critic"*"ESCALATION reason: one hard call, the plan has a cross-section regression"*) ok "a rescued closure-critic echoes its ESCALATION reason on stderr" ;;
+    *"agent-model-reason"*"closure-critic"*"ESCALATION reason: one hard call, the plan has a cross-section regression"*) ok "a rescued closure-critic echoes its reason on stderr" ;;
     *) bad "a rescued closure-critic echoes nothing auditable - got: $cc_err" ;;
 esac
-cw_out="$(agent closure-writer opus 'x' | bash "$HOOK" 2>/dev/null)"
-cw_reason="$(printf '%s' "$cw_out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+cw_reason="$(deny_text "$(agent closure-writer opus 'x')")"
 case "$cw_reason" in
-    *"model: sonnet"*) ok "the closure-writer deny names model: sonnet" ;;
-    *) bad "the closure-writer deny does not name model: sonnet - got: $cw_reason" ;;
+    *"model: sonnet"*"REASON: <why>"*) ok "the closure-writer deny names model: sonnet and the REASON line" ;;
+    *) bad "the closure-writer deny lacks them - got: $cw_reason" ;;
 esac
-cc_out="$(agent closure-critic opus 'x' | bash "$HOOK" 2>/dev/null)"
-cc_reason="$(printf '%s' "$cc_out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+cc_reason="$(deny_text "$(agent closure-critic opus 'x')")"
 case "$cc_reason" in
-    *"model: sonnet"*"ESCALATION:"*) ok "the closure-critic deny names model: sonnet and the ESCALATION line" ;;
-    *) bad "the closure-critic deny does not name sonnet and the ESCALATION line - got: $cc_reason" ;;
+    *"model: sonnet"*"REASON: <why>"*) ok "the closure-critic deny names model: sonnet and the REASON line" ;;
+    *) bad "the closure-critic deny lacks them - got: $cc_reason" ;;
 esac
 check "judge-ro described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
     "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge-ro",model:"opus",description:"closure check of the spec",prompt:"x"}}')"
@@ -566,50 +525,21 @@ check "a name that only contains closure-writer is not the pinned type" allow "$
 
 SB="$(mktemp -d -t guard-agent-model-sb.XXXXXX)" || { echo "failed to create temporary directory" >&2; exit 1; }
 trap 'rm -rf "$TC" "$TC.chief-gp.md" "$SB" "$RL"' EXIT
-mkdir -p "$SB/hooks" "$SB/guardrails"
+mkdir -p "$SB/hooks" "$SB/lanes"
 cp "$HOOK" "$SB/hooks/guard-agent-model.sh"
 SHIPPED_HOOK="$HOOK"; HOOK="$SB/hooks/guard-agent-model.sh"
-FABLE_RE='^(claude-)?fable([^a-z0-9]|$)'
-polset() { printf '%s' "$1" > "$SB/guardrails/agent-model-policy.json"; }
-
-polset "{\"blocked_model_patterns\":[\"$FABLE_RE\"],\"min_reason_chars\":10,\"placeholder_reasons\":[]}"
-check "pattern listed -> fable denied" block "$(agent general-purpose fable 'x')"
-polset '{"blocked_model_patterns":[],"min_reason_chars":10,"placeholder_reasons":[]}'
-check "pattern removed -> fable allowed" allow "$(agent general-purpose fable 'x')"
-silent "pattern removed -> no output" "$(agent general-purpose fable 'x')"
-polset '{"blocked_model_patterns":["^(claude-)?fable-6"],"min_reason_chars":10,"placeholder_reasons":[]}'
-check "future pattern listed -> claude-fable-6 denied" block "$(agent general-purpose claude-fable-6 'x')"
-check "future pattern listed -> fable (unlisted) allowed" allow "$(agent general-purpose fable 'x')"
-polset "{\"blocked_model_patterns\":[\"$FABLE_RE\"],\"min_reason_chars\":10,\"placeholder_reasons\":[\"needs taste\"]}"
-check "policy placeholder list is honoured" block "$(agent general-purpose fable $'x\nESCALATION: needs taste')"
-polset "{\"blocked_model_patterns\":[\"$FABLE_RE\"],\"min_reason_chars\":4,\"placeholder_reasons\":[]}"
-check "policy min_reason_chars is honoured (4)" allow "$(agent general-purpose fable $'x\nESCALATION: real')"
-polset '{"blocked_model_patterns":["("],"min_reason_chars":10,"placeholder_reasons":[]}'
-check "invalid regex in policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
-polset '{"blocked_model_patterns":["^(claude-)?opus"],"min_reason_chars":10,"placeholder_reasons":[]}'
-check "policy blocks opus: an ordinary general-purpose dispatch on opus is denied (control: the pattern is live)" block "$(agent general-purpose opus 'x')"
-check "policy blocks opus: a closure-critic on opus with a usable ESCALATION line is allowed (the marker overrides a blocked model)" allow "$(agent closure-critic opus "$CCMARK")"
-check "policy blocks opus: a closure-critic on opus with no ESCALATION line is denied" block "$(agent closure-critic opus 'x')"
-case "$(agent closure-critic haiku "$CCMARK" | bash "$HOOK" 2>/dev/null)" in
-    *"add a prompt line of its own"*) bad "a usable ESCALATION line on haiku: the deny still tells the caller to add one" ;;
-    *"usable but cannot rescue it"*) ok "a usable ESCALATION line on haiku: the deny says it cannot rescue it, with no add-a-line advice" ;;
-    *) bad "a usable ESCALATION line on haiku: the deny does not say it cannot rescue it" ;;
-esac
-polset '{"blocked_model_patterns":[],"min_reason_chars":10,"placeholder_reasons":[]}'
-check "policy blocks nothing: a closure-critic on opus with a usable ESCALATION line is allowed" allow "$(agent closure-critic opus "$CCMARK")"
-silent "policy without warn_model_patterns -> opus general-purpose is silent" "$(agent general-purpose opus 'x')"
-polset '{"blocked_model_patterns":[],"warn_model_patterns":["^opus$"],"default_sonnet_agent_types":["general-purpose",""],"min_reason_chars":10,"placeholder_reasons":[]}'
-silent "warn_model_patterns and default_sonnet_agent_types are no longer read: opus general-purpose -> no output" "$(agent general-purpose opus 'x')"
-polset "{\"blocked_model_patterns\":[\"$FABLE_RE\"],\"warn_model_patterns\":[\"(\"],\"min_reason_chars\":10,\"placeholder_reasons\":[]}"
-check "invalid warn regex: a blocked model is still denied (blocked is evaluated first)" block "$(agent general-purpose fable 'x')"
-check "invalid warn regex: opus general-purpose -> allow (fail-open)" allow "$(agent general-purpose opus 'x')"
-silent "invalid warn regex: opus general-purpose -> no output" "$(agent general-purpose opus 'x')"
-polset '{not json'
-check "malformed policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
-polset '[]'
-check "policy of the wrong shape -> allow (nothing blocked)" allow "$(agent general-purpose fable 'x')"
-rm -f "$SB/guardrails/agent-model-policy.json"
-check "missing policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
+tabset() { printf '%s' "$1" > "$SB/lanes/routing-table.json"; }
+JR="$(agent judge sonnet $'x\nREASON: needs taste')"
+tabset '{"reason_rules":{"min_reason_chars":10,"placeholder_reasons":["needs taste"]}}'
+check "the table's placeholder list is honoured" block "$JR"
+tabset '{"reason_rules":{"min_reason_chars":40,"placeholder_reasons":[]}}'
+check "the table's min_reason_chars is honoured (40)" block "$JR"
+tabset '{"reason_rules":{"min_reason_chars":10,"placeholder_reasons":[]}}'
+check "control: the same reason passes under the plain rules" allow "$JR"
+tabset '{not json'
+check "malformed table -> allow (fail-open)" allow "$(agent judge sonnet 'x')"
+rm -f "$SB/lanes/routing-table.json"
+check "missing table -> allow (fail-open)" allow "$(agent judge sonnet 'x')"
 HOOK="$SHIPPED_HOOK"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

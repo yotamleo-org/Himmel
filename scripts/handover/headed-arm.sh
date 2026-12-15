@@ -399,12 +399,6 @@ if [ "$HEADLESS" = "1" ]; then
         LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")
     fi
 fi
-if [ -n "${SUBAGENT_CAPS_ENV[0]:-}" ] && subagent_caps_is_haiku "$MODEL"; then
-    case "${LAUNCHER##*/}" in
-        worker-claude-launcher.sh|worker-claude-launcher-consult.sh) ;;
-        *) LAUNCH_ARGV=("$LAUNCHER" --disallowedTools Agent "${LAUNCH_ARGV[@]:1}") ;;
-    esac
-fi
 
 if [ -n "$REQUIRED_AUTOCOMPACT" ]; then
     _headed_required_found=0

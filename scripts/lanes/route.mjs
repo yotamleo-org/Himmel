@@ -1298,6 +1298,12 @@ function checkGivenLane(table, flags, deps, model, laneId) {
   return null;
 }
 
+export function keepForLane(table, laneId, { cwd = process.cwd(), env = process.env } = {}) {
+  const registry = loadRegistry();
+  const deps = { registry, statuses: cachedBanks(registry), cooling: activeCooldowns(readProviderHealth(), Date.now()) };
+  return checkGivenLane(table, { cwd, class: env.HIMMEL_ROUTE_CLASS || undefined, 'keep-line': true }, deps, { id: null }, laneId);
+}
+
 function* outsideFences(text) {
   let fence;
   for (const line of text.split(/\r\n?|\n/)) {
@@ -1329,7 +1335,7 @@ function* reasonLines(text) {
   }
 }
 
-function reasonProblem(rules, text) {
+export function reasonProblem(rules, text) {
   const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (/<[^>]*>/.test(text)) return 'template span';
   if (rules.placeholder_reasons.some((p) => normalize(p) === normalize(text))) return 'placeholder';
@@ -1347,7 +1353,6 @@ function readReason(table, flags, done) {
   }
   if (done.text) candidates.push(...reasonLines(done.text));
   if (done.step?.pointer?.trim()) candidates.push([done.step.authority, `${done.step.authority}:${done.step.pointer}`]);
-  if (done.escalation) candidates.push(['ESCALATION', '(ESCALATION line; text not passed)']);
   let problem;
   for (const [source, candidate] of candidates) {
     const reason = candidate.replace(/\p{Cc}/gu, ' ').trim();
@@ -1487,7 +1492,6 @@ function verifyHelper(table, flags, deps) {
   const mapped = present(type) ? own(table.agent_types, type) : undefined;
   const need = Boolean(flags['need-effort']);
   let parsed = parseRouteLine(flags['route-line']);
-  const escalation = !parsed && mapped === 'judge' && flags.escalation && !flags['delta-judge'];
   if (!parsed && mapped === 'judge') {
     if (present(flags['delta-judge'])) parsed = parseRouteLine(`ROUTE: judge re-judge finding ${flags['delta-judge']}`);
   }
@@ -1509,7 +1513,7 @@ function verifyHelper(table, flags, deps) {
   if (flags.class) ask.class = flags.class;
   if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
   const selectionAsk = selfDeclared ? { ...ask, agent_type: undefined } : ask;
-  const done = { ask, given, escalation, step, selfDeclared };
+  const done = { ask, given, step, selfDeclared };
   const evaluate = (snapshot) => {
     let result = outcome(table, snapshot, selectionAsk, given, deps.registry);
     if (!present(ask.class) && present(flags.cwd) && !result.route.refusal && result.route.class === 'leaf') {
@@ -1577,14 +1581,6 @@ function lintParagraphs(row, byName, paragraphs) {
   if (!paragraphs.keep || !body.includes(paragraphs.keep)) gaps.push(`${row.id} is a Haiku row but agent file ${agent.name} lacks the keep-working paragraph of scripts/lanes/haiku-paragraphs.md`);
   if (edits && (!paragraphs.check || !body.includes(paragraphs.check))) gaps.push(`${row.id} is a Haiku row and agent file ${agent.name} can edit, but it lacks the real-check paragraph of scripts/lanes/haiku-paragraphs.md`);
   return gaps;
-}
-
-const SPAWN_TOOLS = ['Agent', 'Task'];
-
-function spawnFree(agent) {
-  const { tools, disallowedTools } = agent;
-  const callsSpawn = (t) => t === '*' || SPAWN_TOOLS.includes(t) || SPAWN_TOOLS.some((s) => t.startsWith(`${s}(`));
-  return (Array.isArray(tools) && !tools.some(callsSpawn)) || (Array.isArray(disallowedTools) && disallowedTools.some((t) => SPAWN_TOOLS.includes(t)));
 }
 
 const WAITS_ON = /(Ask \d|ticket \d+)/;
@@ -1705,11 +1701,9 @@ function lintSpare(table, row) {
 
 function lintAgentTypes(row, byName) {
   const gaps = [];
-  const leaf = row.today.class === 'leaf' || row.proposed.class === 'leaf';
   for (const type of new Set([row.today.agent_type, row.proposed.agent_type].filter(Boolean))) {
     const agent = byName.get(type);
     if (!agent) gaps.push(`${row.id} names agent type ${type}, which has no agent file`);
-    else if (leaf && !spawnFree(agent)) gaps.push(`${row.id} is a leaf row but agent file ${type} can spawn: it needs a tools key naming no Agent, Task or *, or a disallowedTools key naming Agent or Task`);
   }
   return gaps;
 }

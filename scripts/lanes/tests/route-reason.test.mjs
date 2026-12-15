@@ -151,7 +151,7 @@ test('10a unknown provider follows the matrix and the real fence walkup', () => 
 
 test('10d–e bare judge escalation, explicit inherit and named instance', () => {
   const judge = ['--helper', '--agent-type', 'judge', '--escalation', '--model', 'fable'];
-  assert.equal(verify(judge, 'deviation').row.reason_source, 'ESCALATION');
+  verify(judge, 'no-reason');
   verify(['--helper', '--escalation', '--model', 'fable'], 'no-reason');
   const args = ['--helper', '--route-line', 'ROUTE: implement', '--class', 'adopter-repo', reason];
   verify(['--keep-line', ...args], 'egress');
