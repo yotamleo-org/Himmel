@@ -2280,7 +2280,7 @@ SHEOF
   rm -f "$sb35/home/tooldir" "$sb35/tree/.env"
   mv "$sb35/tree/tools/real.env" "$sb35/tree/.env"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
-  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then
     echo "  [SKIP] 39g: no unprivileged mount namespace here"
   else
@@ -2334,8 +2334,14 @@ SHEOF
   printf x > "$sb35/nl/"$'target\n'
   ln -s $'target\n' "$sb35/nl/lnk"
   ln -s missing "$sb35/nl/dangling"
+  mkdir -p "$sb35/nl/"$'dir\n' "$sb35/inode"
+  echo x > "$sb35/inode/f"
   cat > "$sb35/real.sh" <<'SHEOF'
 . "$1/helper.sh"
+_sbx_is_same_or_ancestor "$1/nl/"$'dir\n' "$1/nl/"$'dir\n' || exit 36
+_sbx_dir_contains_inode "$1/inode" "$1/inode/f" || exit 37
+_sbx_dir_contains_inode "$1/nl" "$1/inode/f" && exit 38
+_sbx_dir_contains_inode "$1/inode" "" && exit 39
 _sbx_real_file "$1/nl/lnk" || exit 31
 [ "${_SBX_REAL_OUT##*/}" = $'target\n' ] || exit 32
 [ "$_SBX_REAL_OUT" -ef "$1/nl/lnk" ] || exit 33

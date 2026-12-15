@@ -2355,7 +2355,8 @@ _sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
 _sbx_is_same_or_ancestor() {
   local cand="$1" a
   [ -n "$2" ] && [ -d "$2" ] || return 1
-  a=$(CDPATH='' cd -P -- "$2" && pwd -P) || return 1
+  a=$(CDPATH='' cd -P -- "$2" && pwd -P && printf x) || return 1
+  a="${a%x}"; a="${a%$'\n'}"
   case "$a" in /*) ;; *) return 1 ;; esac
   while :; do
     [ "$cand" -ef "$a" ] && return 0
@@ -2390,14 +2391,9 @@ _sbx_real_file() {
   _SBX_REAL_OUT="${d%/}/${f##*/}"
   [ "$_SBX_REAL_OUT" -ef "$1" ] || { _SBX_REAL_OUT=""; return 1; }
 }
-_sbx_dir_hardlinks_file() {
-  local dir="$1" target="$2" real nlink hit
-  [ -f "$target" ] || return 1
-  _sbx_real_file "$target" || return 0
-  real="$_SBX_REAL_OUT"
-  nlink=$(stat -L -c '%h' -- "$real") || return 0  # gnu-ok: only the Linux bwrap sandbox calls this
-  case "$nlink" in ''|*[!0-9]*) return 0 ;; esac
-  [ "$nlink" -gt 1 ] || return 1
+_sbx_dir_contains_inode() {
+  local dir="$1" real="$2" hit
+  [ -n "$real" ] || return 1
   hit=$(find -P "$dir" -samefile "$real" -print -quit) || return 0
   [ -n "$hit" ]
 }
@@ -2441,8 +2437,8 @@ _sandbox_setup() {
     [ -z "$_prim_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_prim_env%/*}" || continue
     [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
     [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
-    ! _sbx_dir_hardlinks_file "$_r" "$REPO_ROOT/.env" || continue
-    [ -z "$_primary" ] || ! _sbx_dir_hardlinks_file "$_r" "$_primary/.env" || continue
+    ! _sbx_dir_contains_inode "$_r" "$_repo_env" || continue
+    ! _sbx_dir_contains_inode "$_r" "$_prim_env" || continue
     _sbx_no_submount "$_r" || continue
     _sbx_base+=(--ro-bind "$_r" "$_d")
   done
