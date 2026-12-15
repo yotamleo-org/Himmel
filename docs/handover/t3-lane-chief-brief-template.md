@@ -24,8 +24,9 @@ and from the deterministic tools, not from your own reasoning. So:
   and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
   ruling rule binds cleanly.
 - A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan goes to
-  `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`; a build goes to
-  `claudeAgent_worker-impl`, which has no planning skills on the native lane.
+  `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
+  worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`); on the native lane
+  `claudeAgent_worker-impl` lacks the `lean-skills` planning skills Minerva calls.
 - Every worker brief also says: "When this brief authorizes implementation and the plan is clear, proceed
   through the agreed checks; state reversible assumptions, continue independent work if blocked, and pause only
   at a required authorization (including a fresh GO), a material ambiguity or the stated stop." and "Follow the

@@ -55,8 +55,8 @@ its subagent children too.
 The `design` and `creative` instances of each harness (`claudeAgent_design`, `codex_design`,
 `codex_creative`, `antigravity_design`, `antigravity_creative`) are for UI, visuals and media.
 A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` or plain
-`codex`; `claudeAgent_worker-impl` is for builds and has no planning skills on the native
-lane. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
+`codex`; `claudeAgent_worker-impl` is for builds and lacks the `lean-skills` planning skills
+on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
 A UI thread is woken for compaction at its harness's ordinary limit: 200000 on Claude

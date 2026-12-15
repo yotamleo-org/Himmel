@@ -497,7 +497,7 @@ pasted into the brief. Detail:
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
-  (`worker-impl` has no planning skills on the native lane); a build or a critic runs on a
+  (`worker-impl` lacks the `lean-skills` planning skills on the native lane); a build or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well, and then resolves
   `auto` with no profile guard, so it drops the Sonnet or Opus ceiling
