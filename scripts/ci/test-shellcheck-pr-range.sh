@@ -701,6 +701,47 @@ out=$(PATH="$T/shim:$PATH" bash "$SPR" --dry-run "$BASE" 2>/dev/null)
 case "$out" in ALL*) ok "consumers_rc: a failing neighbour lookup selects ALL" ;; *) bad "consumers_rc: failing lookup gave: ${out%%$'\n'*}" ;; esac
 rm -f "$T/shim/awk"
 
+reset; w scripts/zzu/lib/shared.sh '#!/usr/bin/env bash
+. scripts/zzu/lib/deeper.sh
+'; w scripts/zzu/lib/deeper.sh '#!/usr/bin/env bash
+ZZU_D=1
+'; w scripts/zzu/lib/other.sh '#!/usr/bin/env bash
+ZZU_O=1
+'; w scripts/zzu/lib/twin.sh '#!/usr/bin/env bash
+ZZU_T=1
+'; w scripts/zzu/b1.sh '#!/usr/bin/env bash
+. scripts/zzu/lib/shared.sh
+. scripts/zzu/lib/other.sh
+'; w scripts/zzu/b2.sh '#!/usr/bin/env bash
+. scripts/zzu/lib/shared.sh
+'; w docs/zzu.md 'the source of truth is zzu-notes.md
+'; w scripts/zzu/prose.sh '#!/usr/bin/env bash
+echo "open source . see zzu-notes.md"
+'; git add -A && git commit -q -m zzu_base; UBASE=$(git rev-parse HEAD)
+w scripts/zzu/new.sh '#!/usr/bin/env bash
+. "$HERE/lib/shared.sh"
+'; commit_case unchanged_lib
+BASE=$UBASE verdict_exact unchanged_lib scripts/zzu/new.sh scripts/zzu/lib/shared.sh scripts/zzu/lib/deeper.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+printf '# touched\n' >> scripts/zzu/lib/shared.sh; commit_case changed_lib
+BASE=$UBASE verdict_exact changed_lib scripts/zzu/lib/shared.sh scripts/zzu/lib/deeper.sh scripts/zzu/b1.sh scripts/zzu/b2.sh scripts/zzu/lib/other.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+w zzu-notes.md 'notes
+'; commit_case changed_doc
+BASE=$UBASE verdict_exact changed_doc zzu-notes.md
+git checkout -q -f "$UBASE" && git clean -fdxq
+w scripts/zzu/sub/up.sh '#!/usr/bin/env bash
+. "${ZZU_DIR}/../lib/other.sh"
+'; commit_case var_parent
+BASE=$UBASE verdict_exact var_parent scripts/zzu/sub/up.sh scripts/zzu/lib/other.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+w scripts/zzu/sub/twin.sh '#!/usr/bin/env bash
+ZZU_S=1
+'; w scripts/zzu/sub/user.sh '#!/usr/bin/env bash
+. "$ZZU_LIB/twin.sh"
+'; commit_case var_sibling
+BASE=$UBASE verdict_exact var_sibling scripts/zzu/sub/user.sh scripts/zzu/sub/twin.sh scripts/zzu/lib/twin.sh
+
 pre=$(git commit-tree "$(git rev-parse "$BASE^{tree}")" -m pre)
 if git show "$pre:scripts/ci/shellcheck-pr-range.sh" >/dev/null 2>&1; then
   bad "script-absent-at-base: git show unexpectedly succeeded"
