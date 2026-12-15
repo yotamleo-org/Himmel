@@ -2081,4 +2081,73 @@ else
   fail "fixture leaves the caller's cgroup ledger or batch scope in place: $iso"
 fi
 
+echo "== Case 35: bwrap sandbox hides the host HOME and keeps suite writes out of it =="
+if command -v bwrap >/dev/null 2>&1 && bwrap --die-with-parent --ro-bind / / --dev /dev true >/dev/null 2>&1; then
+  sb35=$(tmpdir) || { fail "35: mktemp failed"; sb35=""; }
+else
+  printf '  SKIP  35-36: bwrap cannot create a namespace here\n'
+  sb35=""
+fi
+if [ -n "$sb35" ]; then
+  mkdir -p "$sb35/scripts" "$sb35/home"
+  echo secret > "$sb35/home/canary"
+  cat > "$sb35/scripts/test-home.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -e "$HOME/canary" ] && { echo "saw the host canary"; exit 1; }
+: > "$HOME/pollution"
+: > "$TMPDIR/scratch"
+SHEOF
+  out35=$(HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc35=$?
+  if [ "$rc35" -eq 0 ] && [ ! -e "$sb35/home/pollution" ] && [ -f "$sb35/home/canary" ]; then
+    pass "35a: sandboxed suite neither reads nor writes the host HOME"
+  else
+    fail "35a: rc=$rc35 pollution=$([ -e "$sb35/home/pollution" ] && echo yes || echo no); out: $out35"
+  fi
+  out35b=$(HOME="$sb35/home" SUITE_SANDBOX=off HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc35b=$?
+  if [ "$rc35b" -eq 1 ] && grepq "$out35b" -F 'saw the host canary'; then
+    pass "35b: control: without the sandbox the same suite sees the canary"
+  else
+    fail "35b: expected rc 1 with the canary seen; rc=$rc35b out: $out35b"
+  fi
+
+  echo "== Case 36: --classify names bwrap vs direct-host, with the reason =="
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/scripts/test-hostly.sh"
+  out36=$(SUITE_SANDBOX=bwrap SUITE_DIRECT='*/test-hostly.sh needs the host thing' bash "$RUNNER" --classify "$sb35/scripts" 2>&1); rc36=$?
+  if [ "$rc36" -eq 0 ] \
+     && grepq "$out36" -E '^\[BWRAP \] .*test-home\.sh$' \
+     && grepq "$out36" -E '^\[DIRECT\] .*test-hostly\.sh — needs the host thing$' \
+     && grepq "$out36" -F ' bwrap: 1' && grepq "$out36" -F ' direct: 1'; then
+    pass "36: --classify splits the two lanes and runs nothing"
+  else
+    fail "36: rc=$rc36 out: $out36"
+  fi
+  rm -rf "$sb35"
+fi
+
+echo "== Case 37: an unusable bwrap falls back under auto and is refused when forced =="
+sb37=$(tmpdir) || { fail "37: mktemp failed"; sb37=""; }
+if [ -n "$sb37" ]; then
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$sb37/bwrap"
+  chmod +x "$sb37/bwrap"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb37/test-a.sh"
+  out37=$(cd "$RST_FIXTURE_DIR/../.." && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    PATH="$sb37:$PATH" bash "$RUNNER" --classify scripts/ci 2>&1); rc37=$?
+  if [ "$rc37" -eq 0 ] && grepq "$out37" -F 'sandbox off: ' && ! grepq "$out37" -F '[BWRAP ]'; then
+    if [ "$(uname -s)" != Linux ] || grepq "$out37" -F 'sandbox off: bwrap missing or cannot create a namespace'; then
+      pass "37a: auto with a failing bwrap runs every suite direct and says why"
+    else
+      fail "37a: wrong fallback reason; out: $out37"
+    fi
+  else
+    fail "37a: rc=$rc37 out: $out37"
+  fi
+  out37b=$(SUITE_SANDBOX=bwrap PATH="$sb37:$PATH" bash "$RUNNER" "$sb37" 2>&1); rc37b=$?
+  if [ "$rc37b" -eq 2 ] && grepq "$out37b" -F 'refusing'; then
+    pass "37b: SUITE_SANDBOX=bwrap with a failing bwrap -> rc 2"
+  else
+    fail "37b: expected rc 2; rc=$rc37b out: $out37b"
+  fi
+  rm -rf "$sb37"
+fi
+
 rst_tally
