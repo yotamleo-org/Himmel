@@ -280,7 +280,7 @@ export function run(options = {}) {
   return found.by ? { ...out, disposition: found } : { ...out, dispositionRefused: found.refused };
 }
 
-function review({ cwd =process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now() } = {}) {
+function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now() } = {}) {
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   if (top === null) return result('unavailable', 'not-a-checkout');
   const root = top.trim();
