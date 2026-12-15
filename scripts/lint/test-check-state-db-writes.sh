@@ -653,6 +653,48 @@ cd /elsewhere'
 lint
 if [ "$RC" -ne 0 ] || has "TELEMETRY-GATE-UNCLASSIFIED scripts/shared/h.sh:1"; then fail "I3 a rescan does not apply a later cd to an earlier line -> $OUT"; else pass "I3 a rescan does not apply a later cd to an earlier line"; fi
 
+echo "== I3: CodeRabbit: quoted writer access and the caller's working directory =="
+for spelling in 't["openTelemetryWriter"]()' "t?.['backupTelemetryHistory']()" 't[ `openTelemetryWriter` ]()'; do
+    mkroot
+    put scripts/other/q.mjs "const t = await import('../telemetry/db.mjs');
+$spelling;"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-DB-WRITE scripts/other/q.mjs:2"; then pass "I3 $spelling is a writer call"; else fail "I3 $spelling -> rc=$RC: $OUT"; fi
+done
+gates
+put "$GO" "cd scripts/other && node -e \"require('./x.js')\""
+put "$CK/x.js" '1;'
+put scripts/other/x.js 'require("../telemetry/read.mjs");'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative import after a directory change"; then pass "I3 an inline require after cd is not resolved beside the gate"; else fail "I3 inline require after cd -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'cd scripts/other && python3 -c "import x"'
+put "$CK/x.py" 'pass'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 import after a directory change"; then pass "I3 an inline python import after cd is not resolved beside the gate"; else fail "I3 inline import after cd -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'cd scripts/other && python3 -c "import json"'
+lint
+want "I3 an inline stdlib import after cd passes" 0
+gates
+put "$GO" "cd scripts/other && python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import x' d"
+put "$CK/x.py" 'pass'
+lint
+want "I3 an inline import from a path the program inserts passes after cd" 0
+gates
+put "$GO" "node -e \"require('./x.js')\""
+put "$CK/x.js" '1;'
+put x.js 'require("./scripts/telemetry/read.mjs");'
+closure_refuses "I3 an inline require is also tried from the repo root" "x.js:1"
+gates
+put "$CK/ready-check.sh" "$HERE_LINE
+cd /elsewhere
+bash \"\$HERE/child.sh\""
+put "$CK/child.sh" 'node x.mjs'
+put "$CK/x.mjs" '1;'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/child.sh:1 relative path after a directory change"; then pass "I3 an executed child shell inherits the caller's cd"; else fail "I3 child shell after cd -> rc=$RC: $OUT"; fi
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

@@ -131,10 +131,14 @@ def blank(match, strings):
     text = match[0]
     if not strings and text[0] in "\"'`":
         return text
+    # A writer name quoted inside bracket access is a call, not prose.
+    if (text[1:-1] in ("openTelemetryWriter", "backupTelemetryHistory")
+            and re.search(r"(?:[\w$)\]]|\?\.)\s*\[\s*$", match.string[: match.start()])
+            and re.match(r"\s*\]", match.string[match.end() :])):
+        return text
     return re.sub(r"[^\n]", " ", text)
 
 lexeme = r"""(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"""
-# `//` and `/*` are JavaScript comments only; a shell has `${a//b/c}` and `dir/*`.
 if rel.endswith((".py", ".sh", ".bash")):
     lexeme += r"|(?<![^\s;])\#[^\n]*"
 else:
@@ -511,7 +515,6 @@ class Shell:
                 self.i += 1
 
     def parse(self, until):
-        """Parse commands until `until` (")" or ";;"/"esac" when until == "case")."""
         cur = Command()
 
         def flush():
@@ -703,7 +706,6 @@ def js_unescape(m):
 
 
 def js_string(source, i):
-    """Decode the escape at source[i]; return (text, next index)."""
     if source.startswith("\\\r\n", i):
         return "", i + 3
     m = ESCAPE_RE.match(source, i)
@@ -713,7 +715,6 @@ def js_string(source, i):
 
 
 def js_tokens(source):
-    """Return (tokens, comment_spans); token = (kind, value, offset)."""
     tokens, comments = [], []
     i, n = 0, len(source)
     braces = []
@@ -833,7 +834,6 @@ def plain_members(tokens):
 
 
 def js_imports(tokens):
-    """Yield (form, specifier-or-None, names-or-None, offset). names None = whole namespace."""
     tokens = plain_members(tokens)
 
     def val(k):
@@ -1005,10 +1005,6 @@ def exists(rel):
 
 
 def squash(text):
-    """Collapse whitespace between words; a quoted operand keeps its own, newlines included.
-
-    A gate-edge row is one tab-separated line, so a newline that is not a continuation is written as U+2424.
-    """
     out, stack, k = [], [], 0
     while k < len(text):
         c, pair, top = text[k], text[k : k + 2], stack[-1] if stack else ""
@@ -1060,8 +1056,9 @@ class Closure:
         self.traps = []
 
     def add(self, rel, parent=None):
-        """Queue `rel`, again whenever a caller brings a directory its paths were not tried in."""
         dirs = {os.path.dirname(rel)} | self.dirs.get(parent, set())
+        if parent is not None and self.has_moved(parent):
+            self.enter_moved(rel)
         if rel in self.dirs and dirs <= self.dirs[rel]:
             return
         self.dirs.setdefault(rel, set()).update(dirs)
@@ -1076,7 +1073,6 @@ class Closure:
         report("TELEMETRY-GATE-UNCLASSIFIED %s:%d %s (chain %s)" % (rel, line, what, " -> ".join(self.chains[rel])))
 
     def exception(self, rel, line, text, why):
-        """An unclassified token passes only with an exact row; its targets still join."""
         text = squash(text)
         if len(text) > 160:
             text = "%s ... sha256:%s" % (text[:100], hashlib.sha256(text.encode()).hexdigest()[:16])
@@ -1187,7 +1183,6 @@ class Closure:
         return None
 
     def cwd_relative(self, word, bind):
-        """A literal, or a positional bound to one; an anchored `$HERE/x` is absolute."""
         if word.literal is not None:
             return True
         parts = [p for p in word.parts if not (p[0] == "lit" and p[1] == "")]
@@ -1281,9 +1276,6 @@ class Closure:
                 self.fail(rel, line(first), "source without a word")
                 return
             sourced = self.file_edge(rel, line(first), source[first.start : words[1].end], words[1], anchors, bind)
-            if self.has_moved(rel):
-                for target in sourced:
-                    self.enter_moved(target)
             if any(self.changes_directory(target, self.search_dirs(rel), set()) for target in sourced):
                 self.moved.add((rel, self.scope))
         elif base_name in INTERPRETERS and (name == base_name or name.startswith(("/bin/", "/usr/"))):
@@ -1342,7 +1334,6 @@ class Closure:
         return False
 
     def enter_moved(self, rel):
-        """A file sourced after a `cd` starts in that directory; scan it again if already done."""
         if rel not in self.entered:
             self.entered.add(rel)
             self.moved.add((rel, ()))
@@ -1353,7 +1344,6 @@ class Closure:
         return any((rel, self.scope[:k]) in self.moved for k in range(len(self.scope) + 1))
 
     def script_arg(self, rel, line, word, anchors, bind):
-        """A script path handed to an unclassified command is still an edge."""
         tail = ""
         for part in word.parts:
             tail = tail + part[1] if part[0] == "lit" else ""
@@ -1473,12 +1463,16 @@ class Closure:
     def python(self, rel, source, line=None):
         tree = ast.parse(source)
         here = os.path.dirname(rel)
-        search = [here]
+        inline = line is not None
+        search = self.search_dirs(rel) if inline else [here]
+        pinned = False
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and ast.unparse(node.func) in ("sys.path.insert", "sys.path.append"):
                 value = node.args[-1] if node.args else None
                 if isinstance(value, ast.Constant) and isinstance(value.value, str):
                     search.append(os.path.normpath(value.value))
+                else:
+                    pinned = True
         loaders = {"importlib.import_module", "__import__"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -1503,6 +1497,10 @@ class Closure:
                     for _ in range(node.level - 1):
                         base = os.path.dirname(base)
                     dirs = [base]
+            stdlib = getattr(sys, "stdlib_module_names", ())
+            if inline and not pinned and self.has_moved(rel) and any(name.split(".")[0] not in stdlib for name in names):
+                self.exception(rel, line, ast.unparse(node), "import after a directory change")
+                continue
             for name in names:
                 parts = name.split(".")
                 for d in dirs:
@@ -1529,31 +1527,44 @@ class Closure:
                 continue
             if not spec.startswith((".", "/")):
                 continue
-            stem = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
+            inline = line is not None
+            if inline and spec.startswith(".") and self.has_moved(rel):
+                self.exception(rel, at, "%s %s" % (form, spec), "relative import after a directory change")
+                continue
 
             def on_disk(path):
                 return os.path.isfile(os.path.join(root, path))
 
-            # An exact file wins in Node; otherwise the loaders disagree on order,
-            # so only a single file on disk (tracked or not) is unambiguous.
-            if on_disk(stem):
-                found = [stem]
-            elif on_disk(stem + "/package.json"):
-                self.exception(rel, at, "%s %s" % (form, spec), "package directory import")
-                continue
+            targets, why = [], None
+            for base in self.search_dirs(rel) if inline else [os.path.dirname(rel)]:
+                stem = os.path.normpath(os.path.join(base, spec))
+                # An exact file wins in Node; otherwise the loaders disagree on order,
+                # so only a single file on disk (tracked or not) is unambiguous.
+                if on_disk(stem):
+                    found = [stem]
+                elif on_disk(stem + "/package.json"):
+                    why = "package directory import"
+                    break
+                else:
+                    tries = [stem + e for e in JS_EXT] + [stem + "/index" + e for e in JS_EXT]
+                    if stem.endswith(".js"):
+                        tries += [stem[:-3] + ".ts", stem[:-3] + ".tsx"]
+                    found = [candidate for candidate in tries if on_disk(candidate)]
+                    # `import` takes code over data (profiles.ts beside profiles.json); require may not.
+                    if not found or form == "require()":
+                        found += [c for c in (stem + ".json", stem + ".node", stem + "/index.json", stem + "/index.node") if on_disk(c)]
+                if len(found) > 1:
+                    why = "ambiguous import target"
+                    break
+                if found and not exists(found[0]):
+                    why = "missing or untracked target"
+                    break
+                targets += found
+            if why or not targets:
+                self.exception(rel, at, "%s %s" % (form, spec), why or "missing or untracked target")
             else:
-                tries = [stem + e for e in JS_EXT] + [stem + "/index" + e for e in JS_EXT]
-                if stem.endswith(".js"):
-                    tries += [stem[:-3] + ".ts", stem[:-3] + ".tsx"]
-                found = [candidate for candidate in tries if on_disk(candidate)]
-                # `import` takes code over data (profiles.ts beside profiles.json); require may not.
-                if not found or form == "require()":
-                    found += [c for c in (stem + ".json", stem + ".node", stem + "/index.json", stem + "/index.node") if on_disk(c)]
-            if len(found) == 1 and exists(found[0]):
-                self.add(found[0], rel)
-            else:
-                why = "ambiguous import target" if len(found) > 1 else "missing or untracked target"
-                self.exception(rel, at, "%s %s" % (form, spec), why)
+                for target in targets:
+                    self.add(target, rel)
         return comments
 
     def run(self):
@@ -1564,7 +1575,6 @@ class Closure:
                 report("TELEMETRY-GATE-UNCLASSIFIED %s missing gate root" % gate)
         while self.queue:
             rel = self.queue.pop(0)
-            # A rescan must not see the directory changes of the previous pass.
             self.moved = {m for m in self.moved if m[0] != rel}
             if rel in self.entered:
                 self.moved.add((rel, ()))
