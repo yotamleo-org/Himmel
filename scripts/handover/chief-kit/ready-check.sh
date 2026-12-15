@@ -1886,7 +1886,7 @@ if [ "$ONLY7" -eq 0 ]; then
         c26_names=""
         [ -z "$c26_dir" ] || c26_names="$c26_dir/names"
         c26_base=""
-        if [ -n "$c26_names" ] && pr_name_status && printf '%s\n' "$pr_ns_rows" > "$c26_names" 2>/dev/null; then  # swallow-ok: a failed write leaves no names file, which the helper reports as unread
+        if [ -n "$c26_names" ] && pr_merge_base && git diff --name-status -M -z "$pr_mb"..."$SHA" > "$c26_names" 2>/dev/null; then  # swallow-ok: a failed write leaves no names file, which the helper reports as unread
             c26_base="$pr_mb"
         else
             c26_names=""
@@ -1899,11 +1899,11 @@ if [ "$ONLY7" -eq 0 ]; then
             c26_out=$(bash "$c26_helper" --pr "$PR" --head "$SHA" --base "$c26_base" --title "$c26_title" --keys "$c26_keys" \
                 --names "$c26_names" --anchor "$(anchor_primary)" ${c26_at:+--deadline-at "$c26_at"} --cross-repo "$c26_cross" --dep-pr "$c26_dep" 2>&1 </dev/null) || c26_rc=$?
             printf '%s\n' "$c26_out"
-            if [ "$c26_rc" -eq 1 ]; then
-                mark_fail
-            elif [ "$c26_rc" -ne 0 ]; then
+            if [ "$c26_rc" -ne 0 ]; then
                 if [ "$c26_gm" = observe ]; then
-                    echo "[WARN] 26. unread helper-exit-$c26_rc (observe: would fail)"
+                    echo "NOTE 26. helper exited $c26_rc (observe: not blocking)"
+                elif [ "$c26_rc" -eq 1 ]; then
+                    mark_fail
                 else
                     echo "[FAIL] 26. unread helper-exit-$c26_rc"
                     mark_fail

@@ -30,7 +30,7 @@ printf '#!/usr/bin/env bash\n# verify: fix\necho driver\n' > scripts/evidence/dr
 git add -A
 git commit -q -m head || fail "head commit"
 head=$(git rev-parse HEAD)
-git diff --name-status -M "$base" "$head" > "$w/names"
+git diff --name-status -M -z "$base" "$head" > "$w/names"
 
 mkdir -p "$w/a/scripts/evidence" "$w/a/scripts/verify"
 cp "$ROOT/scripts/evidence/required.sh" "$w/a/scripts/evidence/required.sh"

@@ -95,7 +95,7 @@ if (verb === 'decide') {
     const isRuntime = (p) => !exempt(p) && !/^\.github\//.test(p) && !/^scripts\/evidence\/drivers\//.test(p)
         && (!/\.(md|txt)$/.test(p) || STEERS.some((r) => r.test(p)));
     for (const p of rest) if (isRuntime(p)) process.stdout.write(`${p}\n`);
-    process.exit(0);
+    process.exitCode = 0;
 } else {
     die('usage: required.sh decide --proof <file> --changed <file> | match --comments <json file> --head <40 hex> | runtime <path>...');
 }

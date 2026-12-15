@@ -74,6 +74,29 @@ printf 'enforce\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
 rc=0; out="$(run)" || rc=$?
 contains "26ac: --observe does not demote check 26 when gate-mode enforces" "$out" "[FAIL] 26."
 
+cp "$C26_ANCHOR/scripts/verify/check26.sh" "$tmp/check26.real"
+cat > "$C26_ANCHOR/scripts/verify/check26.sh" <<'STUBHELPER'
+#!/usr/bin/env bash
+case "$*" in *--print-mode*) echo "${C26_STUB_MODE:-enforce}"; exit 0 ;; esac
+n=""
+while [ $# -gt 0 ]; do case "$1" in --names) n="$2"; shift 2 ;; *) shift ;; esac; done
+[ -z "${C26_NAMES_DUMP:-}" ] || tr '\0' '@' < "$n" > "$C26_NAMES_DUMP"
+echo "[FAIL] 26. stub"
+exit "${C26_STUB_RC:-0}"
+STUBHELPER
+export C26_STUB_MODE=observe C26_STUB_RC=1 C26_NAMES_DUMP="$tmp/names.dump"
+rc=0; out="$(run)" || rc=$?
+contains "26be observe: a helper exit 1 is a NOTE, never a blocked GO" "$out" "NOTE 26. helper exited 1 (observe: not blocking)"
+notcontains "26be observe: and READY-CHECK FAIL is absent" "$out" "READY-CHECK FAIL"
+check "26be observe: exit 0" "$rc" "0"
+contains "26bf: the names file the helper reads is NUL-delimited" "$(cat "$tmp/names.dump")" "A@data/x.json@"
+export C26_STUB_MODE=enforce
+rc=0; out="$(run)" || rc=$?
+contains "26be enforce: the same exit 1 still blocks the GO" "$out" "READY-CHECK FAIL"
+check "26be enforce: exit 1" "$rc" "1"
+unset C26_STUB_MODE C26_STUB_RC C26_NAMES_DUMP
+cp "$tmp/check26.real" "$C26_ANCHOR/scripts/verify/check26.sh"
+
 unset READY_CHECK_LIVE_VERIFY READY_CHECK_ANCHOR
 reset_stubs
 

@@ -82,6 +82,7 @@ finish() {
 
 [ "$print_mode" -eq 0 ] || { echo "$mode"; exit 0; }
 [ -n "$gitdir" ] || gitdir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gitdir=""
+case "$deadline_at" in *[!0-9]*) usage_err="--deadline-at needs digits" ;; esac
 [ -z "$usage_err" ] || finish unread "" "usage ($usage_err)"
 case "$pr" in ''|*[!0-9]*) finish unread "" "usage (--pr needs digits)" ;; esac
 [[ $head =~ ^[0-9a-f]{40}$ ]] || finish unread "" "usage (--head needs 40 hex)"
@@ -94,17 +95,26 @@ ledger="$gitdir/verify/check26.jsonl"
 [[ $base =~ ^[0-9a-f]{40}$ ]] || finish unread "" "merge-base"
 { [ -f "$record" ] && [ -f "$required" ]; } || finish unread "" "toolchain-missing"
 
-present="" deleted="" added="" modified="" allpaths=""
-while IFS=$'\t' read -r st a b; do
+present="" deleted="" added="" modified="" allpaths="" driverchg="" ns_bad=""
+while IFS= read -r -d '' st; do
+    b=""
     case "$st" in
-        A) present="$present$a$NL"; added="$added$a$NL"; allpaths="$allpaths$a$NL" ;;
-        M|T) present="$present$a$NL"; modified="$modified$a$NL"; allpaths="$allpaths$a$NL" ;;
+        R*|C*)
+            IFS= read -r -d '' a || { ns_bad="truncated"; break; }
+            IFS= read -r -d '' b || { ns_bad="truncated"; break; } ;;
+        *) IFS= read -r -d '' a || { ns_bad="truncated"; break; } ;;
+    esac
+    case "$a$b" in *"$NL"*) ns_bad="newline-in-path"; break ;; esac
+    case "$st" in
+        A) present="$present$a$NL"; added="$added$a$NL"; allpaths="$allpaths$a$NL"; driverchg="$driverchg$a$NL" ;;
+        M|T) present="$present$a$NL"; modified="$modified$a$NL"; allpaths="$allpaths$a$NL"; driverchg="$driverchg$a$NL" ;;
         D) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;;
-        R*|C*) present="$present$b$NL"; added="$added$b$NL"; allpaths="$allpaths$b$NL"
+        R*|C*) present="$present$b$NL"; added="$added$b$NL"; allpaths="$allpaths$b$NL"; driverchg="$driverchg$b$NL"
             case "$st" in R100) ;; R*) modified="$modified$a$NL" ;; esac
             case "$st" in R*) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;; esac ;;
     esac
 done < "$names"
+[ -z "$ns_bad" ] || finish unread "" "names-$ns_bad"
 runtime_of() {
     local p; local -a args=()
     while IFS= read -r p; do [ -z "$p" ] || args+=("$p"); done <<EOF
@@ -186,7 +196,7 @@ fits() {
     esac
 }
 changed_driver() {
-    awk -F'\t' -v p="$1" '$1 ~ /^[AM]/ && $2 == p { f = 1 } $1 ~ /^[RC]/ && $3 == p { f = 1 } END { exit !f }' "$names"
+    grep -qxF -- "$1" <<<"$driverchg"
 }
 drivers=""
 for key in $keys; do
@@ -249,6 +259,27 @@ EOF
     return 1
 }
 
+lock_ledger() {
+    local lk="${ledger:-$gitdir/verify/check26.jsonl}"
+    mkdir -p "$gitdir/verify" 2>/dev/null || return 0  # swallow-ok: an unwritable receipt store never changes the verdict
+    if command -v flock >/dev/null 2>&1; then
+        ( flock -w 30 9 && "$@" ) 9>>"$lk" 2>/dev/null  # swallow-ok: an unwritable receipt store never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one receipt set
+    else
+        "$@"
+    fi
+}
+store_receipts() {
+    local s e rd="$gitdir/verify/$head" src
+    mkdir -p "$rd" 2>/dev/null || return 0  # swallow-ok: receipts are a record, no check reads them
+    for s in $sides; do
+        for e in json:side.json txt:opened.txt; do
+            src="$dwork/$s/out/${e#*:}"
+            [ -f "$src" ] || continue
+            cp "$src" "$rd/.$key-$s.${e%%:*}.tmp" 2>/dev/null && mv "$rd/.$key-$s.${e%%:*}.tmp" "$rd/$key-$s.${e%%:*}" 2>/dev/null  # swallow-ok: receipts are a record, no check reads them
+        done
+    done
+}
+
 pass_lines="" fail_msg="" unread_msg="" classes=""
 note_fail() { fail_msg="${fail_msg:+$fail_msg; }$1"; }
 note_unread() { unread_msg="${unread_msg:+$unread_msg; }$1"; }
@@ -285,7 +316,7 @@ while IFS=' ' read -r key dpath; do
     fi
 
     if [ -n "$deadline_at" ]; then
-        ts=$(( deadline_at - $(date +%s) - K - R - T ))
+        ts=$(( 10#$deadline_at - $(date +%s) - K - R - T ))
         [ "$ts" -le 60 ] || ts=60
         if [ "$ts" -lt 20 ]; then note_unread "budget"; continue; fi
         EVIDENCE_TIMEOUT_S=$ts
@@ -316,11 +347,8 @@ while IFS=' ' read -r key dpath; do
             fail) if [ "$s" = mutant ]; then d_fail="${d_fail:+$d_fail, }mutant did not fail"; else d_fail="${d_fail:+$d_fail, }$s claim mismatch"; fi ;;
             unread:*) d_unread="${d_unread:+$d_unread, }${st#unread:}" ;;
         esac
-        if mkdir -p "$gitdir/verify/$head" 2>/dev/null; then
-            cp "$dwork/$s/out/side.json" "$gitdir/verify/$head/$key-$s.json" 2>/dev/null  # swallow-ok: receipts are a record, no check reads them
-            cp "$dwork/$s/out/opened.txt" "$gitdir/verify/$head/$key-$s.txt" 2>/dev/null  # swallow-ok: receipts are a record, no check reads them
-        fi
     done
+    lock_ledger store_receipts
     if [ -n "$d_fail" ]; then note_fail "$key: $d_fail"; continue; fi
     if [ -n "$d_unread" ]; then note_unread "$d_unread"; continue; fi
 

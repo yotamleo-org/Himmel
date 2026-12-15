@@ -59,7 +59,7 @@ case "$side" in before) transcript="EVIDENCE-CLAIM fails: setup" ;; mutant) tran
 mkdir -p "$out"
 printf '%s\n' "$transcript" > "$out/transcript.txt"
 for f in $opened; do printf '%s\n' "$f"; done > "$out/opened.txt"
-printf '{"mode":"verify"}\n' > "$out/side.json"
+printf '{"mode":"verify","run":"%s"}\n' "${STUB_RUN:-0}" > "$out/side.json"
 exit "$rc"
 STUB
 export REAL_RECORD="$ROOT/scripts/evidence/record.sh" STUB_DIR="$SUITE/stub" STUB_LOG="$SUITE/stub.log"
@@ -74,7 +74,7 @@ drv() {
     { echo '#!/usr/bin/env bash'; [ -z "$cls" ] || echo "# verify: $cls"; [ -z "$extra" ] || echo "# mutate: $extra"; echo ': driver'; } > "scripts/evidence/drivers/test/$n.sh"
 }
 pr_begin() { git checkout -q --detach "$C0"; git clean -fdq; }
-pr_end() { git add -A; git commit -q -m "feat: pr"; HEAD=$(git rev-parse HEAD); git diff --name-status -M "$C0" "$HEAD" > "$SUITE/names"; }
+pr_end() { git add -A; git commit -q -m "feat: pr"; HEAD=$(git rev-parse HEAD); git diff --name-status -M -z "$C0" "$HEAD" > "$SUITE/names"; }
 OUT="" RC=0
 run() {
     OUT="$(bash "$CHECK" --pr 7 --head "$HEAD" --base "${BASE:-$C0}" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" "$@" 2>&1)"; RC=$?
@@ -374,7 +374,7 @@ ORIG=$(git rev-parse HEAD)
 git revert --no-edit "$ORIG" >/dev/null
 git update-ref refs/remotes/origin/main "$ORIG"
 REVERT_HEAD=$(git rev-parse HEAD)
-git diff --name-status -M "$ORIG" "$REVERT_HEAD" > "$SUITE/names"
+git diff --name-status -M -z "$ORIG" "$REVERT_HEAD" > "$SUITE/names"
 HEAD="$REVERT_HEAD"
 BASE="$ORIG" run
 BASE=""
@@ -393,7 +393,7 @@ put scripts/x/ws.sh "echo a"
 git add -A; git commit -q -m "Revert ws" -m "This reverts commit $WSO."
 WSR=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$WSO"
-git diff --name-status -M "$WSO" "$WSR" > "$SUITE/names"
+git diff --name-status -M -z "$WSO" "$WSR" > "$SUITE/names"
 HEAD="$WSR"
 BASE="$WSO" run
 BASE=""
@@ -410,7 +410,7 @@ printf 'a' > scripts/x/nl.sh
 git add -A; git commit -q -m "Revert nl" -m "This reverts commit $NLO."
 NLR=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$NLO"
-git diff --name-status -M "$NLO" "$NLR" > "$SUITE/names"
+git diff --name-status -M -z "$NLO" "$NLR" > "$SUITE/names"
 HEAD="$NLR"
 BASE="$NLO" run
 BASE=""
@@ -419,7 +419,7 @@ git update-ref refs/remotes/origin/main "$C0"
 
 reset_sides
 pr_begin; put scripts/x/run.sh "echo changed"; pr_end
-printf 'T\tscripts/x/run.sh\n' > "$SUITE/names"
+printf 'T\0scripts/x/run.sh\0' > "$SUITE/names"
 run
 has "26bp: a type-change runtime row is judged, not dropped" "$OUT" "[FAIL] 26. no driver"
 
@@ -443,7 +443,7 @@ HSO=$(git rev-parse HEAD)
 put scripts/x/hs.sh "$(printf '[a]\nx=2\n[b]\nx=1')"; git add -A; git commit -q -m "Revert hs" -m "This reverts commit $HSO."
 HSR=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$HSO"
-git diff --name-status -M "$HSO" "$HSR" > "$SUITE/names"
+git diff --name-status -M -z "$HSO" "$HSR" > "$SUITE/names"
 HEAD="$HSR"
 BASE="$HSO" run
 BASE=""
@@ -459,7 +459,7 @@ BNO=$(git rev-parse HEAD)
 git revert --no-edit "$BNO" >/dev/null
 BNR=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$BNO"
-git diff --name-status -M "$BNO" "$BNR" > "$SUITE/names"
+git diff --name-status -M -z "$BNO" "$BNR" > "$SUITE/names"
 HEAD="$BNR"
 BASE="$BNO" run
 BASE=""
@@ -475,7 +475,7 @@ printf 'l7\n' >> scripts/x/rn2.sh
 drv 9001 fix
 git add -A; git commit -q -m "fix: rename and edit"
 HEAD=$(git rev-parse HEAD)
-git diff --name-status -M "$RNB" "$HEAD" > "$SUITE/names"
+git diff --name-status -M -z "$RNB" "$HEAD" > "$SUITE/names"
 side before "opened='scripts/x/rn2.sh'"
 side after1 "opened='scripts/x/rn2.sh'"
 side after2 "opened='scripts/x/rn2.sh'"
@@ -492,6 +492,52 @@ if [ "$(id -u)" -ne 0 ]; then
     chmod 644 "$SUITE/names"
     has "26bw: an unreadable names file is unread, not not-required" "$OUT" "usage (--names needs a file)"
 fi
+
+reset_sides
+mode_file ""
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+fix_sides
+PWN="$SUITE/pwned"; rm -f "$PWN"
+OUT="$(bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --git-dir "$GD" --deadline-at "a[\$(touch $PWN)]" 2>&1)"; RC=$?
+has "26ca: a non-numeric --deadline-at is refused before any arithmetic" "$OUT" "usage (--deadline-at needs digits)"
+check "26ca: and the injected command never ran" "$([ -e "$PWN" ] && echo ran || echo absent)" "absent"
+
+reset_sides
+fix_sides
+STUB_RUN=1 run
+side after1 "opened='scripts/x/run.sh scripts/x/keep.sh'"
+STUB_RUN=2 run
+RD="$GD/verify/$HEAD"
+check "26cb: the receipt json comes from the latest run" "$(jq -r .run "$RD/TEST-9001-after1.json")" "2"
+has "26cb: and its trace comes from the same run" "$(cat "$RD/TEST-9001-after1.txt")" "scripts/x/keep.sh"
+check "26cb: no temporary receipt is left behind" "$(find "$RD" -name '*.tmp' | wc -l | tr -d ' ')" "0"
+
+reset_sides
+fix_sides
+mkdir -p "$GD/verify"
+( flock 9; : > "$SUITE/locked"; while [ ! -e "$SUITE/release" ]; do sleep 0.1; done ) 9>>"$LEDGER" &
+HOLD=$!
+for _ in $(seq 1 50); do [ -e "$SUITE/locked" ] && break; sleep 0.1; done
+bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --git-dir "$GD" > "$SUITE/lock.out" 2>&1 &
+HELPER=$!
+for _ in $(seq 1 200); do [ "$(wc -l < "$STUB_LOG" | tr -d ' ')" -ge 3 ] && break; sleep 0.1; done
+sleep 1
+check "26cc: no receipt is written while another check holds the ledger lock" "$(find "$GD/verify/$HEAD" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')" "0"
+: > "$SUITE/release"
+wait "$HOLD"; wait "$HELPER"
+rm -f "$SUITE/locked" "$SUITE/release"
+check "26cc: the receipts land once the lock is free" "$(find "$GD/verify/$HEAD" -name '*.json' | wc -l | tr -d ' ')" "3"
+
+reset_sides
+TITLE="feat(x): [TEST-9001] thing"
+pr_begin; put 'scripts/x/q"b.sh' "echo q"; put scripts/x/run.sh "echo changed"; drv 9001 feature; pr_end
+fix_sides
+run
+has "26cd: a path with a double quote keeps its real name" "$OUT" 'added file scripts/x/q"b.sh was never opened by the After run'
+pr_begin; put "scripts/x/n"$'\n'"l.sh" "echo n"; put scripts/x/run.sh "echo changed"; drv 9001 feature; pr_end
+run
+has "26cd: a path with a newline is unread, not misread" "$OUT" "unread names-newline-in-path"
+TITLE="fix(x): [TEST-9001] thing"
 
 FROZEN_MB=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) || FROZEN_MB=""
 [ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" HEAD -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && git -C "$ROOT" diff --quiet "$FROZEN_MB" -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
