@@ -495,6 +495,58 @@ git -C "$R" add -A || { echo "cannot stage the tracked fixture" >&2; exit 1; }
 git -C "$R" rm -q --cached "$CK/lib/d" || { echo "cannot untrack the fixture file" >&2; exit 1; }
 unclassified_at "I3 an untracked file Node would load first is not swapped for a tracked one" "$CK/lib/b.mjs:1"
 
+echo "== I3: CodeRabbit round 8 =="
+gates
+put "$GO" 'eval  "a  b"'
+row 'eval "a  b"' -
+lint
+want "I3 spacing between words does not change a gate-edge row" 0
+row 'eval "a b"' -
+unclassified_at "I3 spacing inside a quoted operand changes the edge" "$GO:1"
+gates
+put "$GO" 'eval "$(f "a  b")"'
+row 'eval "$(f "a b")"' -
+unclassified_at "I3 spacing quoted inside a substitution changes the edge" "$GO:1"
+for spelling in 'NODE_OPTIONS="--require ./lib/b.mjs" node -e 0' 'export NODE_OPTIONS=--import=./lib/b.mjs' 'env NODE_OPTIONS="-r ./lib/b.mjs" node -e 0' 'NODE_OPTIONS="-r ./lib/b.mjs"'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling% node -e 0} preload is followed" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'NODE_OPTIONS="$X" node -e 0'
+unclassified_at "I3 a non-literal NODE_OPTIONS is unclassified" "$GO:1"
+gates
+put "$GO" 'NODE_OPTIONS="--max-old-space-size=64 -r dotenv/config" node -e 0'
+lint
+want "I3 NODE_OPTIONS without a file preload passes" 0
+gates
+put "$GO" "bash -c 'cd /elsewhere; . \"\$1\"' _ lib/a.sh"
+put "$CK/lib/a.sh" 'echo ok'
+unclassified_at "I3 a relative positional is refused after a directory change" "$GO:1"
+gates
+put "$GO" "$HERE_LINE
+bash -c 'cd /elsewhere; . \"\$1\"' _ \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'echo ok'
+lint
+want "I3 an anchored positional survives a directory change" 0
+for spelling in 'import importlib
+importlib.import_module("sibling")' 'from importlib import import_module as load
+load("sibling")' 'import importlib as il
+il.import_module("sibling")' '__import__("sibling")'; do
+    gates
+    put "$GO" 'python3 -I lib/c.py'
+    put "$CK/lib/c.py" "$spelling"
+    put "$CK/lib/sibling.py" 'P = "scripts/telemetry/read.mjs"'
+    closure_refuses "I3 ${spelling%%
+*} dynamic import is followed" "$CK/lib/sibling.py:1"
+done
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import importlib
+importlib.import_module(name)'
+unclassified_at "I3 a non-literal import_module is unclassified" "$CK/lib/c.py:2"
+
 echo "== I2: read-API imports =="
 mkroot
 put scripts/other/bracket.sh 'program='\''const db = await import("../telemetry/db.mjs"); db["openTelemetryWriter"]'\''

@@ -174,6 +174,7 @@ import ast
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -925,6 +926,50 @@ def exists(rel):
     return TRACKED is None or rel in TRACKED
 
 
+def squash(text):
+    """Collapse whitespace between words; one-line quoted whitespace is part of the operand.
+
+    A quoted run that spans lines is inline code, and collapses like the rest.
+    """
+    out, stack, k = [], [], 0
+
+    def pop():
+        _, at, opened = stack.pop()
+        if "\n" in text[opened : k + 1]:
+            out[at:] = [" ".join("".join(out[at:]).split())]
+
+    while k < len(text):
+        c, pair, top = text[k], text[k : k + 2], stack[-1][0] if stack else ""
+        step, closing = 1, False
+        if top in ("'", "$'") and c != "\\":
+            closing = c == "'"
+        elif c == "\\" and top != "'" and pair != "\\\n":
+            step = 2
+        elif c == '"' and top == '"':
+            closing = True
+        elif c == '"' and top not in ("'", "$'"):
+            stack.append((c, len(out), k))
+        elif pair == "$(" or (c == "(" and top == "("):
+            stack.append(("(", len(out), k))
+            step = 2 if c == "$" else 1
+        elif c == ")" and top == "(":
+            closing = True
+        elif top not in ('"', "'", "$'") and (c == "'" or pair == "$'"):
+            stack.append(("$'" if c == "$" else "'", len(out), k))
+            step = 2 if c == "$" else 1
+        elif c.isspace() and top not in ('"', "'", "$'"):
+            if out and not out[-1].endswith(" "):
+                out.append(" ")
+            k += 1
+            continue
+        out.append(text[k : k + step])
+        if closing:
+            pop()
+        k += step
+    # A gate-edge row is one tab-separated line.
+    return "".join(out).strip().replace("\n", " ").replace("\t", "\\t")
+
+
 INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
 SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
 
@@ -950,7 +995,7 @@ class Closure:
 
     def exception(self, rel, line, text, why):
         """An unclassified token passes only with an exact row; its targets still join."""
-        text = " ".join(text.split())
+        text = squash(text)
         if len(text) > 160:
             text = "%s ... sha256:%s" % (text[:100], hashlib.sha256(text.encode()).hexdigest()[:16])
         if (rel, text) in edges:
@@ -1054,10 +1099,17 @@ class Closure:
             return None
         name, rest = parts[0][1], "".join(p[1] for p in parts[1:])
         if name in bind and not rest:
-            return bind[name]
+            return bind[name][0]
         if name in anchors and rest.startswith("/"):
             return "./" + os.path.relpath(os.path.join(root, anchors[name] + rest), os.path.join(root, os.path.dirname(rel)))
         return None
+
+    def cwd_relative(self, word, bind):
+        """A literal, or a positional bound to one; an anchored `$HERE/x` is absolute."""
+        if word.literal is not None:
+            return True
+        parts = [p for p in word.parts if not (p[0] == "lit" and p[1] == "")]
+        return len(parts) == 1 and parts[0][0] == "var" and bind.get(parts[0][1], ("", False))[1]
 
     def shell(self, rel, source, base, full, anchors, bind):
         parser = shell_parse(source)
@@ -1103,9 +1155,15 @@ class Closure:
             for part in w.parts:
                 if part[0] == "indirect":
                     self.exception(rel, line(w), part[1], "indirect expansion")
+        def options(w):
+            self.node_options(rel, line(w), source[w.start : w.end], w, anchors, bind)
+
         while words and re.match(r"^[A-Za-z_]\w*(\[.*?\])?\+?=", words[0].raw, re.S):
+            options(words[0])
             words = words[1:]
         if words and words[0].raw in ("local", "export", "readonly", "declare", "typeset"):
+            for w in words[1:]:
+                options(w)
             return
         while words:
             name = words[0].literal
@@ -1114,6 +1172,7 @@ class Closure:
                 if name == "command" and rest and (rest[0].literal or "").startswith(("-v", "-V")):
                     return
                 while rest and ((rest[0].literal or "").startswith("-") or re.match(r"^[A-Za-z_]\w*=", rest[0].raw)):
+                    options(rest[0])
                     takes = rest[0].literal in ("-u", "-k", "-s", "-n", "-I", "-a", "-C", "-P", "-L", "-d")
                     rest = rest[2 if takes else 1 :]
                 if name == "timeout" and rest:
@@ -1192,7 +1251,7 @@ class Closure:
             if words[0].literal in ("source", ".") and len(words) > 1:
                 path = self.resolve_word(rel, words[1], anchors, {})
                 if path is None:
-                    text = " ".join(("%s %s" % (words[0].raw, words[1].raw)).split())
+                    text = squash("%s %s" % (words[0].raw, words[1].raw))
                     targets = edges.get((rel, text), [])
                 else:
                     targets = [os.path.normpath(os.path.join(d, path)) for d in dirs]
@@ -1223,9 +1282,32 @@ class Closure:
         path = self.resolve_word(rel, word, anchors, bind)
         if path is None:
             return self.exception(rel, line, text, "unresolved word")
-        if self.has_moved(rel) and word.literal is not None:
+        if self.has_moved(rel) and self.cwd_relative(word, bind):
             return self.exception(rel, line, text, "relative path after a directory change")
-        return self.edge(rel, line, " ".join(text.split()), path, suffixes)
+        return self.edge(rel, line, squash(text), path, suffixes)
+
+    def node_options(self, rel, line, text, word, anchors, bind):
+        if not re.match(r"^NODE_OPTIONS\+?=", word.raw):
+            return
+        if word.literal is None:
+            self.exception(rel, line, text, "non-literal NODE_OPTIONS")
+            return
+        flags = iter(shlex.split(word.literal.partition("=")[2]))
+        for flag in flags:
+            option, joined, value = flag.partition("=")
+            if option in ("--require", "-r", "--import"):
+                value = value if joined else next(flags, "")
+                preload = Word(word.start)
+                preload.parts, preload.raw, preload.end = [("lit", value)], value, word.end
+                self.preload(rel, line, text, preload, anchors, bind)
+
+    def preload(self, rel, line, text, word, anchors, bind):
+        if word.literal is not None and not word.literal.startswith((".", "/", "file:")):
+            return
+        if (word.literal or "").startswith("file:"):
+            self.exception(rel, line, text, "file URL preload")
+        else:
+            self.file_edge(rel, line, text, word, anchors, bind, ("", ".js", ".cjs", "/index.js", "/index.cjs"))
 
     def interpreter(self, rel, source, base, full, anchors, bind, command, words, line):
         interp = words[0].literal.rsplit("/", 1)[-1]
@@ -1254,7 +1336,7 @@ class Closure:
                     for number, w in enumerate(extra[1:], 1):
                         value = self.resolve_word(rel, w, anchors, bind)
                         if value is not None:
-                            bound[str(number)] = value
+                            bound[str(number)] = (value, self.cwd_relative(w, bind))
                     outer = self.scope
                     self.scope = outer + (("code", base + args[k + 1].start),)
                     self.shell(rel, code, base + args[k + 1].start, full, anchors, bound)
@@ -1278,12 +1360,8 @@ class Closure:
                         preload.parts, preload.raw, preload.end = [("lit", value)], value, args[k].end
                     elif k + 1 < len(args):
                         preload = args[k + 1]
-                    if preload is not None and (preload.literal is None or preload.literal.startswith((".", "/", "file:"))):
-                        text = source[words[0].start : preload.end]
-                        if (preload.literal or "").startswith("file:"):
-                            self.exception(rel, line(words[0]), text, "file URL preload")
-                        else:
-                            self.file_edge(rel, line(words[0]), text, preload, anchors, bind, ("", ".js", ".cjs", "/index.js", "/index.cjs"))
+                    if preload is not None:
+                        self.preload(rel, line(words[0]), source[words[0].start : preload.end], preload, anchors, bind)
             k += 2 if flag in ("-o", "-W", "-X", "--require", "-r", "--import") else 1
         rest = args[k:]
         if interp == "bun" and rest and rest[0].literal in ("run", "test"):
@@ -1318,9 +1396,21 @@ class Closure:
                 value = node.args[-1] if node.args else None
                 if isinstance(value, ast.Constant) and isinstance(value.value, str):
                     search.append(os.path.normpath(value.value))
+        loaders = {"importlib.import_module", "__import__"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                loaders.update(a.asname + ".import_module" for a in node.names if a.name == "importlib" and a.asname)
+            elif isinstance(node, ast.ImportFrom) and node.module == "importlib":
+                loaders.update(a.asname or a.name for a in node.names if a.name == "import_module")
         for node in ast.walk(tree):
             names, dirs = [], search
-            if isinstance(node, ast.Import):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in loaders:
+                value = node.args[0] if node.args else None
+                if isinstance(value, ast.Constant) and isinstance(value.value, str) and not value.value.startswith("."):
+                    names = [value.value]
+                else:
+                    self.exception(rel, line or node.lineno, ast.unparse(node), "non-literal or relative dynamic import")
+            elif isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             elif isinstance(node, ast.ImportFrom):
                 prefix = node.module + "." if node.module else ""
@@ -1348,7 +1438,7 @@ class Closure:
             if form == "load()":
                 continue
             if spec is None:
-                text = " ".join(source[off:].split("\n", 1)[0].split())
+                text = squash(source[off:].split("\n", 1)[0])
                 self.exception(rel, at, text, "non-literal " + form)
                 continue
             if spec.lower().startswith("file:"):
