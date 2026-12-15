@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: plugin-refresh makes two claude calls however many linked-worktree entries the registry holds, and the dedupe prune clears the dead and redundant worktree entries.
-# mutate: scripts/himmel-update.sh:3249
+# mutate: scripts/himmel-update.sh:3257
 # not-shown: live ~/.claude registry, real claude CLI behavior and the chief's live apply
 set -uo pipefail
 
@@ -19,7 +19,8 @@ printf '%s\n' '{"name":"sample","version":"2.0.0"}' > "$repo/marketplace/plugins
 primary="$w/primary"
 mkdir -p "${CLAUDE_CONFIG_DIR}/plugins" "$primary/.git/worktrees" "$w/wts" || exit 2
 for i in $(seq 1 30); do
-    mkdir -p "$w/wts/t3-$i" || exit 2
+    mkdir -p "$w/wts/t3-$i" "$primary/.git/worktrees/t3-$i" || exit 2
+    printf '%s\n' "$w/wts/t3-$i/.git" > "$primary/.git/worktrees/t3-$i/gitdir" || exit 2
     printf 'gitdir: %s\n' "$primary/.git/worktrees/t3-$i" > "$w/wts/t3-$i/.git" || exit 2
 done
 registry="${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"

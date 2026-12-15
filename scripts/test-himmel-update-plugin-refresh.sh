@@ -394,9 +394,11 @@ make_drift_scenario wtcrawl
 printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
 wt_primary="$TMP/wt-primary-adopted"; wt_root="$TMP/wt-linked"; wt_sub="$TMP/wt-submodule"
 mkdir -p "$wt_primary/.git/worktrees" "$wt_root" "$wt_sub"
-printf 'gitdir: %s\n' "$wt_primary/.git/worktrees/t3-1/modules/sub" > "$wt_sub/.git"
+mkdir -p "$wt_primary/.git/modules/worktrees/sub"
+printf 'gitdir: %s\n' "$wt_primary/.git/modules/worktrees/sub" > "$wt_sub/.git"
 for i in $(seq 1 40); do
-    mkdir -p "$wt_root/t3-$i"
+    mkdir -p "$wt_root/t3-$i" "$wt_primary/.git/worktrees/t3-$i"
+    printf '%s\n' "$wt_root/t3-$i/.git" > "$wt_primary/.git/worktrees/t3-$i/gitdir"
     printf 'gitdir: %s\n' "$wt_primary/.git/worktrees/t3-$i" > "$wt_root/t3-$i/.git"
 done
 wt_cache="$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0"

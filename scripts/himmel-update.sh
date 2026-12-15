@@ -3114,6 +3114,14 @@ _update_behind_plugin() {
     return 0
 }
 
+_is_linked_worktree() {
+    local g
+    [ -f "$1/.git" ] || return 1
+    g="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1)"
+    case "$g" in /*) ;; *) g="$1/$g" ;; esac
+    [ -f "$g/gitdir" ]
+}
+
 _prune_dead_project_entries() {
     local mode="$1" installed="$2" paths p dead="" dead_json tmp
     paths="$(jq -r '.plugins | to_entries[] | select(.key | endswith("@himmel")) | .value[]? | select(.scope != "user") | .projectPath // empty' "$installed" 2>/dev/null | sort -u)" || return 0
@@ -3246,7 +3254,7 @@ EOF
             [ -n "$have" ] && [ "$have" != "$want" ] || continue
             case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
-            if [ "$has_user" -eq 1 ] && [ -f "$ppath/.git" ] && grep -Eq '^gitdir: .*/worktrees/[^/]+[[:space:]]*$' "$ppath/.git" 2>/dev/null; then wt_skipped=$((wt_skipped + 1)); continue; fi
+            if [ "$has_user" -eq 1 ] && _is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
             n=$((n + 1))
             _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
         done <<EOF
