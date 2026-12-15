@@ -3234,7 +3234,7 @@ refresh_drifted_plugin_caches() {
     done <<EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
-    local scope ppath prow
+    local scope ppath prow wt_skipped=0
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
@@ -3243,6 +3243,7 @@ EOF
         while IFS='|' read -r have scope ppath; do
             [ -n "$have" ] && [ "$have" != "$want" ] || continue
             case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
+            if [ -f "$ppath/.git" ]; then wt_skipped=$((wt_skipped + 1)); continue; fi
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
             n=$((n + 1))
             _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
@@ -3252,6 +3253,7 @@ EOF
     done <<EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
+    [ "$wt_skipped" -eq 0 ] || echo "    skipped $wt_skipped behind project entr$([ "$wt_skipped" -eq 1 ] && echo y || echo ies) of linked worktrees (they use the primary checkout and user-scope installs); prune them: bash scripts/setup/dedupe-plugin-installs.sh --prune-worktrees --apply"
     [ "$n" -gt 0 ] || echo "    every @himmel plugin is current and its cache matches the checkout."
     return 0
 }

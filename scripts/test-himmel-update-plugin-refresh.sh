@@ -389,6 +389,41 @@ assert_contains "(12519) check mode reports the user update" "would update p1@hi
 assert_contains "(12519) check mode reports the project update" "would update p1@himmel (project scope at $wt_live: 1.0.0 -> 1.0.1)" "$out_proj_check"
 assert_contains "(12519) check mode reports the prune" "would prune @himmel plugin entries for missing path $wt_dead" "$out_proj_check"
 
+echo "Test: (11767) a behind entry of a linked worktree is never updated one claude call at a time"
+make_drift_scenario wtcrawl
+printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
+wt_primary="$TMP/wt-primary-adopted"; wt_root="$TMP/wt-linked"
+mkdir -p "$wt_primary/.git/worktrees" "$wt_root"
+for i in $(seq 1 40); do
+    mkdir -p "$wt_root/t3-$i"
+    printf 'gitdir: %s\n' "$wt_primary/.git/worktrees/t3-$i" > "$wt_root/t3-$i/.git"
+done
+wt_cache="$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0"
+jq -n --arg c "$wt_cache" --arg prim "$wt_primary" --arg root "$wt_root" '{version:2,plugins:{"p1@himmel":(
+  [{scope:"user",installPath:$c,version:"1.0.0"},{scope:"project",projectPath:$prim,installPath:$c,version:"1.0.0"}]
+  + [range(1;41) | {scope:"project",projectPath:($root + "/t3-" + (. | tostring)),installPath:$c,version:"1.0.0"}])}}' \
+    > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+log_wt="$TMP/claude-invocations-wt.log"
+: > "$log_wt"
+claude_stub_wt="$TMP/claude-wt-stub"
+make_claude_bump_stub "$claude_stub_wt" "$log_wt" 1.0.1
+rc=0
+out_wt=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+log_wt_content="$(cat "$log_wt")"
+if [ "$rc" -eq 0 ]; then assert_pass "(11767) the run with 40 linked-worktree entries completed (rc=$rc)"; else assert_fail "(11767) rc=$rc — out: $out_wt"; fi
+assert_contains "(11767) the user entry is updated" "|plugin update p1@himmel --scope user" "$log_wt_content"
+assert_contains "(11767) the primary checkout's project entry is updated" "$wt_primary|plugin update p1@himmel --scope project" "$log_wt_content"
+assert_not_contains "(11767) no linked worktree is entered" "$wt_root" "$log_wt_content"
+if [ "$(wc -l < "$log_wt" | tr -d ' ')" = 2 ]; then assert_pass "(11767) exactly two claude calls, not one per worktree"; else assert_fail "(11767) claude calls: $(wc -l < "$log_wt")"; fi
+assert_contains "(11767) the skipped worktree entries are counted and the prune command is named" "skipped 40 behind project entries of linked worktrees" "$out_wt"
+assert_contains "(11767) the prune command is named" "dedupe-plugin-installs.sh --prune-worktrees --apply" "$out_wt"
+out_wt_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+assert_not_contains "(11767) check mode lists no per-worktree update" "$wt_root" "$(printf '%s\n' "$out_wt_check" | grep 'would update' || true)"
+
 echo "Test: (12519) installed scopes still refresh without user enablement"
 for setting in empty absent; do
     cp "$TMP/proj-registry-before.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
