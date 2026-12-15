@@ -48,8 +48,8 @@ Optional registry fields per profile:
 
 | Profile | Instance | Scope | For | Skills |
 |---|---|---|---|---|
-| `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides` and `ui-styling` of `ui-ux-pro-max` are dropped to stay at 22 |
-| `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
+| `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `higgsfield-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides`, `ui-styling` of `ui-ux-pro-max` and `higgsfield-marketplace-cards` are dropped to stay at 22 |
+| `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting`, `higgsfield-prompting` |
 | `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
 | `worker` | `antigravity_worker` | Himmel-always | builds, Minerva specs and plans, critics | 16 `skillAllow` names, among them `minerva`, `effort-assess`, `ticket-standard`, `grilling`, `brainstorming`, `writing-plans` |
 
@@ -88,7 +88,10 @@ profile instances" in `docs/internals/t3-provider-instances.md`).
 `gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
 (direct instructions, data first and the ask last, explicit plans) and the Higgsfield codec rule
 (`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
-`ffmpeg -c:v libx264 -pix_fmt yuv420p`).
+`ffmpeg -c:v libx264 -pix_fmt yuv420p`). `higgsfield-prompting` is loaded via `localSkills` from
+`marketplace/plugins/higgsfield-prompting/skills` (and excluded from `excludePlugins` so an installed
+Claude plugin never duplicates it): general and per-model Higgsfield prompting guides (Seedance, Kling,
+MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream).
 
 External pins on `design` and `creative`, each scanned with NVIDIA SkillSpector before pinning (`remotion-dev/skills` static, `--no-llm`; `cook` static plus Stage 2 LLM):
 

@@ -49,11 +49,12 @@ for P in design creative; do
     for id in taste-skill-core@himmel higgsfield-skills@himmel; do
         if printf '%s\n' "$PLUGINS" | grep -qx "$id"; then ok "$P keeps $id"; else bad "$P lost $id"; fi
     done
-    for id in builder-visual@himmel plannotator-effective-html@himmel domain-modeling@himmel; do
+    for id in builder-visual@himmel plannotator-effective-html@himmel domain-modeling@himmel higgsfield-prompting@himmel; do
         if printf '%s\n' "$PLUGINS" | grep -qx "$id"; then bad "$P still resolves $id"; else ok "$P excludes $id"; fi
     done
     expect_eq "$P pins gemini-frontend-design" "$(jq -r --arg p "$P" '[.profiles[$p].pinnedSkills[].include[]] | index("gemini-frontend-design") != null' "$REGISTRY")" true
     expect_eq "$P loads the gemini-prompting guide" "$(jq -r --arg p "$P" '[.profiles[$p].localSkills[].include[]] | index("gemini-prompting") != null' "$REGISTRY")" true
+    expect_eq "$P loads the higgsfield-prompting guide" "$(jq -r --arg p "$P" '[.profiles[$p].localSkills[].include[]] | index("higgsfield-prompting") != null' "$REGISTRY")" true
     expect_eq "$P adds diagram-design and frontend-slides" "$(jq -r --arg p "$P" --slurpfile pp "$PLUGIN_PROFILES" '[.profiles[$p].fromProfiles[] as $f | $pp[0].profiles[$f].enable[]] | map(select(. == "diagram-design@himmel" or . == "frontend-slides@himmel")) | unique | length' "$REGISTRY")" 2
 done
 CREATIVE_PLUGINS="$(jq -r --slurpfile pp "$PLUGIN_PROFILES" '[.profiles.creative.fromProfiles[] as $f | $pp[0].profiles[$f].enable[]] | .[]' "$REGISTRY")"

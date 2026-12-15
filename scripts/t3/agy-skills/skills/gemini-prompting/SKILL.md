@@ -43,6 +43,9 @@ read [Gemini 4 prompt design](references/gemini-4.md).
 
 ## Video for a web page (Higgsfield)
 
+For model-specific Higgsfield prompt syntax (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul,
+Nano Banana, Veo, Grok, FLUX, Seedream), read the `higgsfield-prompting` skill before generating.
+
 Linux Chromium cannot decode HEVC. A Higgsfield `seedance_2_5` clip is HEVC, so a `<video>` tag
 that points at it shows only its poster image.
 

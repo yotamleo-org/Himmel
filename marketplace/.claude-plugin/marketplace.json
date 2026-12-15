@@ -612,6 +612,21 @@
       "homepage": "https://github.com/higgsfield-ai/skills"
     },
     {
+      "name": "higgsfield-prompting",
+      "source": "./plugins/higgsfield-prompting",
+      "description": "Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). No hooks, agents, scripts, or MCP servers. Enabled in the `design-imagegen` add-on profile and loaded as a local skill on Antigravity and Codex design/creative profiles.",
+      "author": {
+        "name": "yotamleo"
+      },
+      "license": "MIT",
+      "keywords": [
+        "himmel",
+        "design",
+        "higgsfield",
+        "prompting"
+      ]
+    },
+    {
       "name": "find-docs",
       "source": {
         "source": "git-subdir",
