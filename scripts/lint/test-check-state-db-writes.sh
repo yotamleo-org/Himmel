@@ -780,6 +780,25 @@ put scripts/other/e.sh "node -- --eval=\"import('../telemetry/db.mjs')\""
 lint
 want "I2 an argument after -- is not node's eval flag (CONTROL)" 0
 
+echo "== I3: judge j12553s6d classifier gaps =="
+gates
+put "$GO" 'env "-${opt}" bash ./check.sh'
+put "$CK/check.sh" 'echo ok'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 a quoted dynamic env option fails closed"; else fail "I3 quoted dynamic env option -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/e.sh "node --title worker -e \"require('../telemetry/db.mjs')\""
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after --title worker reports"; else fail "I2 --title worker -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/e.sh "bun --cwd sub --define X=1 -e \"require('../telemetry/db.mjs')\""
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after bun value flags reports"; else fail "I2 bun value flags -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/e.sh "node \"--conditions=\$COND\" -e \"require('../telemetry/db.mjs')\""
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after a quoted dynamic option reports"; else fail "I2 quoted dynamic option -> rc=$RC: $OUT"; fi
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

@@ -972,7 +972,47 @@ def telemetry_specifier(rel, spec):
     return m[1] if m else None
 
 
-INLINE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--input-type", "--env-file", "--preload", "--cwd")
+def leading_literal(word):
+    if word.literal is not None:
+        return word.literal
+    lead = ""
+    for part in word.parts:
+        if part[0] != "lit":
+            break
+        lead += part[1]
+    return lead
+
+
+INLINE_VALUE_FLAGS = (
+    "-C", "--conditions", "-r", "--require",
+    "--import", "--loader", "--experimental-loader", "--input-type",
+    "--env-file", "--env-file-if-exists", "--title", "--max-old-space-size",
+    "--max-semi-space-size", "--stack-trace-limit", "--diagnostic-dir", "--cpu-prof-dir",
+    "--cpu-prof-name", "--cpu-prof-interval", "--heap-prof-dir", "--heap-prof-name",
+    "--heap-prof-interval", "--heapsnapshot-signal", "--heapsnapshot-near-heap-limit", "--redirect-warnings",
+    "--report-directory", "--report-filename", "--report-signal", "--trace-event-categories",
+    "--trace-event-file-pattern", "--trace-require-module", "--watch-path", "--watch-kill-signal",
+    "--test-name-pattern", "--test-skip-pattern", "--test-reporter", "--test-reporter-destination",
+    "--test-shard", "--test-concurrency", "--test-timeout", "--test-random-seed",
+    "--test-rerun-failures", "--test-global-setup", "--test-coverage-branches", "--test-coverage-functions",
+    "--test-coverage-lines", "--test-coverage-include", "--test-coverage-exclude", "--dns-result-order",
+    "--openssl-config", "--icu-data-dir", "--tls-cipher-list", "--tls-keylog",
+    "--use-openssl-ca", "--v8-pool-size", "--inspect-publish-uid", "--secure-heap",
+    "--secure-heap-min", "--max-http-header-size", "--max-old-space-size-percentage", "--network-family-autoselection-attempt-timeout",
+    "--allow-fs-read", "--allow-fs-write", "--disable-proto", "--disable-warning",
+    "--unhandled-rejections", "--use-largepages", "--localstorage-file", "--process-timeout",
+    "--snapshot-blob", "--run", "--build-sea", "--build-snapshot-config",
+    "--experimental-sea-config", "--experimental-package-map", "--experimental-test-tag-filter", "--bench-isolation",
+    "--bench-name-pattern", "--bench-reporter", "--bench-reporter-destination", "--bench-samples",
+    "--bench-warmup", "--vfs-load", "-F", "--filter",
+    "--shell", "--elide-lines", "--preload", "-c",
+    "--config", "-d", "--define", "--drop",
+    "--feature", "-l", "--cwd", "--port",
+    "--install", "--fetch-preconnect", "--console-depth", "--user-agent",
+    "--cron-title", "--cron-period", "--main-fields", "--extension-order",
+    "--tsconfig-override", "--jsx-factory", "--jsx-fragment", "--jsx-import-source",
+    "--jsx-runtime",
+)
 
 
 def check_api(rel, source, offset_base, text):
@@ -1024,12 +1064,17 @@ for rel in targets:
                     words, index = command.words, runner + 1
                     while index < len(words):
                         word = words[index]
-                        flag = word.literal if word.literal is not None else ""
-                        if word.literal is None and not word.raw.startswith("-"):
+                        flag = leading_literal(word)
+                        if word.literal is None and not flag.startswith("-"):
                             break
                         if flag in ("--", "-") or (word.literal is not None and not flag.startswith("-")):
                             break
                         nxt = words[index + 1] if index + 1 < len(words) else None
+                        if word.literal is None:
+                            if "=" not in flag and nxt is not None and not leading_literal(nxt).startswith("-"):
+                                index += 1
+                            index += 1
+                            continue
                         attached = re.match(r"^--(?:eval|print)=(.*)$", flag, re.S) or re.match(r"^-[ep](.*[^A-Za-z0-9].*)$", flag, re.S)
                         if attached:
                             check_api(rel, source, word.start, attached[1])
@@ -1099,17 +1144,6 @@ def squash(text):
             stack.pop()
         k += step
     return "".join(out).strip().replace("\n", "␤").replace("\t", "\\t")
-
-
-def leading_literal(word):
-    if word.literal is not None:
-        return word.literal
-    lead = ""
-    for part in word.parts:
-        if part[0] != "lit":
-            break
-        lead += part[1]
-    return lead
 
 
 INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
@@ -1392,7 +1426,7 @@ class Closure:
                         elif match:
                             self.set_chdir(rel, rest[1] if len(rest) > 1 else None, anchors)
                             takes = True
-                        elif rest[0].literal is None and rest[0].raw.startswith("-"):
+                        elif rest[0].literal is None and flag.startswith("-"):
                             self.chdir = UNKNOWN_DIR
                     rest = rest[2 if takes else 1 :]
                 if name == "timeout" and rest:
