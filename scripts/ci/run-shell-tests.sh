@@ -2294,8 +2294,8 @@ case "$SUITE_SANDBOX" in
     ;;
 esac
 _home_bad=0
-_home_real=$(cd "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
-_root_real=$(cd "$REPO_ROOT" && pwd -P) || _root_real="$REPO_ROOT"
+_home_real=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
+_root_real=$(cd -P "$REPO_ROOT" && pwd -P) || _root_real="$REPO_ROOT"
 _prim=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _prim=""  # swallow-ok: a scan tree that is not a repo has no primary checkout
 _prim="${_prim%/.git}"
 [ -n "$_prim" ] || _prim="$_root_real"
