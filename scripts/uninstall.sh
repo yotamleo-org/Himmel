@@ -2835,8 +2835,15 @@ done
 remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  grep -q '^Description=Himmel qmd search server' "$1" 2>/dev/null || return 1
-  grep -q '^ExecStart=.*ensure-qmd-daemon\.sh' "$1" 2>/dev/null
+  [ "$(grep -c '^Description=' "$1" 2>/dev/null)" = 1 ] || return 1
+  grep -qx 'Description=Himmel qmd search server (starts before the chief and workers)' "$1" 2>/dev/null || return 1
+  [ "$(grep -c '^ExecStart=' "$1" 2>/dev/null)" = 1 ] || return 1
+  grep -Eqx 'ExecStart=/usr/bin/env bash "/[^"]*/ensure-qmd-daemon\.sh"' "$1" 2>/dev/null
+}
+qmd_boot_link_is_ours() {
+  [ -L "$1" ] || return 1
+  target_has_symlinked_component_below_home "${1%/*}" && return 1
+  [ "$1" -ef "$2" ]
 }
 remove_qmd_boot_unit() {
   local _u _w _name _sc
@@ -2852,8 +2859,9 @@ remove_qmd_boot_unit() {
     echo "  kept: $_u — a path component under HOME is a symlink; himmel will not remove through it"
   elif ! qmd_boot_unit_is_ours "$_u"; then
     echo "  kept: $_u — not himmel's (no himmel qmd unit marker)"
-  elif { [ ! -L "$_w" ] || guarded run rm -f -- "$_w"; } && guarded run rm -f -- "$_u"; then
+  elif { ! qmd_boot_link_is_ours "$_w" "$_u" || guarded run rm -f -- "$_w"; } && guarded run rm -f -- "$_u"; then
     if [ "$DRY_RUN" -eq 0 ]; then
+      { [ ! -L "$_w" ] || [ "$_w" -ef "$_u" ]; } || echo "  kept: $_w — not the enable link of $_u, or reached through a symlink"
       echo "  removed: $_u"
       command -v "$_sc" >/dev/null 2>&1 && ! "$_sc" --user daemon-reload \
         && echo "  WARN: systemd user manager reload failed — run: systemctl --user daemon-reload" >&2

@@ -33,7 +33,7 @@ INV_ALLOW_HOME=(
     'parent directories of the removed unit and shims, directories only (a shim or qmd-daemon.service inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
 )
 INV_ALLOW_TMP=(
-    'bun, node-gyp and Claude Code scratch under /tmp::bunx-[0-9]+-node-gyp@latest(/|$)|\.[0-9a-f]+-C4\.node-gyp(/|$)|claude-[0-9]+(/|$)'
+    'bun, node-gyp and Claude Code scratch under /tmp::bunx-[0-9]+-node-gyp@latest(/bun\.lock|/package\.json|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
 )
 inv_allow_default() {
     local e home="" tmp=""
@@ -456,13 +456,13 @@ inventory_run() {
 }
 
 inv_offenders() {
-    local out
+    local out rows
     if [ -n "$INV_ALLOW" ]; then
         grep -q -E -- "$INV_ALLOW" </dev/null 2>/dev/null
         [ $? -le 1 ] || { say "invalid HIMMEL_T3_INV_ALLOW regex"; return 4; }
     fi
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
-    printf '%s\n' "$out" | awk '
+    rows="$(printf '%s\n' "$out" | awk '
         /^== (ADDED|REMOVED)/ {sec="ar"; next}
         /^== CONTENT-CHANGED/ {sec="c"; next}
         /^== META-CHANGED/ {sec="m"; next}
@@ -471,7 +471,12 @@ inv_offenders() {
         /^== sys\.meta/ {sec=""; if ($0 !~ /added=\[\] removed=\[\] meta-changed=\[\]/) print $0; next}
         /^###/ {next}
         sec=="ar" && NF>=3 {print $3; next}
-        (sec=="c" || sec=="m") && NF>=1 {sub(/:$/, "", $1); print $1}' | { if [ -n "$INV_ALLOW" ]; then grep -v -E "$INV_ALLOW"; else cat; fi; } | grep . || true
+        (sec=="c" || sec=="m") && NF>=1 {sub(/:$/, "", $1); print $1}')" || { say "inventory row filter failed"; return 4; }
+    if [ -n "$INV_ALLOW" ]; then
+        rows="$(grep -v -E -- "$INV_ALLOW" <<<"$rows")"
+        [ $? -le 1 ] || { say "inventory allowlist filter failed"; return 4; }
+    fi
+    grep . <<<"$rows" || true
 }
 
 mac_leftovers() {

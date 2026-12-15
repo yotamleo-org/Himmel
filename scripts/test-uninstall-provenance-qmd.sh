@@ -677,7 +677,7 @@ new_case red37a
 _red37_seed
 out37a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37a=$?
 check "RED37a: uninstall exit status" "$rc37a" "0"
-check "RED37a: the qmd-daemon.service unit is removed" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37a: the qmd-daemon.service unit is removed" "$([ -e "$U37/qmd-daemon.service" ] || [ -L "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
 check "RED37a: its enable symlink is removed (not left dangling)" "$([ -e "$U37/default.target.wants/qmd-daemon.service" ] || [ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "gone"
 check "RED37a: a named-index unit is not touched" "$([ -e "$U37/qmd-daemon-named.service" ] && echo present || echo gone)" "present"
 check "RED37a: the user manager is reloaded once" "$(grep -c -e '--user daemon-reload' "$SC37")" "1"
@@ -698,6 +698,51 @@ out37c=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-ho
 check "RED37c: uninstall exit status" "$rc37c" "0"
 check "RED37c: a qmd-daemon.service that is not himmel's survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37c-keep")"
 check "RED37c: its enable link survives" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
-unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c
+new_case red37d
+_red37_seed
+mkdir -p "$CASE_DIR/elsewhere-wants"
+rm -rf "$U37/default.target.wants"
+ln -s "$U37/qmd-daemon.service" "$CASE_DIR/elsewhere-wants/qmd-daemon.service"
+ln -s "$CASE_DIR/elsewhere-wants" "$U37/default.target.wants"
+out37d=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37d=$?
+check "RED37d: uninstall exit status" "$rc37d" "0"
+check "RED37d: a link reached through a symlinked default.target.wants is not unlinked" "$([ -L "$CASE_DIR/elsewhere-wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+check "RED37d: the symlinked default.target.wants itself survives" "$([ -L "$U37/default.target.wants" ] && echo present || echo gone)" "present"
+
+new_case red37e
+_red37_seed
+rm -f "$U37/default.target.wants/qmd-daemon.service"
+ln -s "$CASE_DIR/other.service" "$U37/default.target.wants/qmd-daemon.service"
+out37e=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37e=$?
+check "RED37e: uninstall exit status" "$rc37e" "0"
+check "RED37e: an enable link that points at another file is left alone" "$(readlink "$U37/default.target.wants/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/other.service"
+check "RED37e: the himmel unit itself is still removed" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+
+new_case red37f
+_red37_seed
+grep -v '^ExecStart=' "$U37/qmd-daemon.service" > "$CASE_DIR/red37f.unit"
+printf 'ExecStart=/usr/bin/echo ensure-qmd-daemon.sh\n' >> "$CASE_DIR/red37f.unit"
+cp "$CASE_DIR/red37f.unit" "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37f-keep"
+out37f=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37f=$?
+check "RED37f: uninstall exit status" "$rc37f" "0"
+check "RED37f: a unit that merely names ensure-qmd-daemon.sh as an argument survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37f-keep")"
+check "RED37f: its enable link survives" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+
+new_case red37g
+_red37_seed
+printf 'ExecStart=/bin/true\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g-keep"
+out37g=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g=$?
+check "RED37g: a unit with a second ExecStart survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g-keep")"
+
+new_case red37h
+_red37_seed
+rm -f "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
+ln -s "$CASE_DIR/no-such-unit" "$U37/qmd-daemon.service"
+out37h=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37h=$?
+check "RED37h: uninstall exit status" "$rc37h" "0"
+check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
+unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37h rc37h
 
 uninstall_prov_finish
