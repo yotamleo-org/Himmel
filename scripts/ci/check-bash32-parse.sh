@@ -31,7 +31,6 @@ build() {
     mkdir -p "$dir" || refuse "cannot make $dir"
     dir="$(CDPATH='' cd "$dir" && pwd)" || refuse "cannot enter $1"
     tarball="$dir/bash-3.2.57.tar.gz"
-    rm -f "$dir/bash" || refuse "cannot remove a stale $dir/bash"
     if [ ! -f "$tarball" ]; then
         curl -fsSL --retry 3 -o "$work/fetched" "$BASH32_URL" || refuse "cannot fetch $BASH32_URL"
         mv "$work/fetched" "$tarball" || refuse "cannot store $tarball"
@@ -47,6 +46,7 @@ build() {
         tail -n 40 "$work/build.log" >&2
         refuse "building bash 3.2.57 failed"
     fi
+    rm -f "$dir/bash" || refuse "cannot remove a stale $dir/bash"
     cp "$work/bash-3.2.57/bash" "$dir/bash" || refuse "the build produced no bash"
     bash32="$dir/bash"
 }
@@ -58,6 +58,7 @@ else
     case "$bash32" in
         /*) ;;
         */*) bash32="$PWD/$bash32" ;;
+        *) bash32="$(command -v -- "$bash32")" || refuse "cannot find $2" ;;
     esac
 fi
 
@@ -96,7 +97,7 @@ checked=0
 bad=0
 while IFS= read -r -d '' file; do
     checked=$((checked + 1))
-    parse "$file"
+    parse "./$file"
     [ "$rc" -eq 0 ] && continue
     case "$err" in
         *'syntax error'* | *'unexpected EOF'*) ;;

@@ -90,16 +90,35 @@ row "U2 a bash 5 parser is refused" 2 "not bash 3.2: 5.3" "$t/empty" --bash "$t/
 row "U3 an accept-all parser is refused" 2 "accepted the RED control" "$t/empty" --bash "$t/stub-accept"
 
 echo garbage >"$t/garbage/bash-3.2.57.tar.gz"
+echo keep >"$t/garbage/bash"
 printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/curl-ran" >"$t/shim/curl"
 chmod +x "$t/shim/curl" || exit 1
 PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" "$t/empty" --build "$t/garbage"
 [ ! -e "$t/curl-ran" ] || fail "U4 a tarball already there was fetched again"
+[ -e "$t/garbage/bash" ] || fail "U4 a failed rebuild removed the previous bash"
 rm -f "$t/shim/curl"
 
 row "U5 a broken parser is refused" 2 "rejected the valid control (rc=127)" "$t/empty" --bash "$t/stub-127"
 GIT_CEILING_DIRECTORIES="$t" row "U6 outside a git repo is refused" 2 "cannot list tracked files" "$t/plain" --bash "$t/stub-smart"
 row "U7 an empty repo is a clean sweep" 0 "checked=0 bad=0" "$t/empty" --bash "$t/stub-smart"
 last "U7 last line" "checked=0 bad=0"
+
+mkdir -p "$t/bin" "$t/dot" || exit 1
+cp "$t/stub-smart" "$t/bin/b32stub" || exit 1
+PATH="$t/bin:$PATH" row "U9 a bare parser name is pinned to its path" 0 "bash 3.2 at $t/bin/b32stub" "$t/empty" --bash b32stub
+
+stub stub-dot <<'EOF'
+[ "$1" = -c ] && { echo 3.2; exit 0; }
+for f in "$@"; do :; done
+case "$f" in /* | ./*) ;; *) exit 127 ;; esac
+grep -qF 'case a in a)' "$f" || exit 0
+echo "$f: syntax error near unexpected token" >&2
+exit 2
+EOF
+repo "$t/dot"
+echo ':' >"$t/dot/ok.sh"
+git -C "$t/dot" add ok.sh || exit 1
+row "U10 a tracked path is never looked up on PATH" 0 "checked=1 bad=0" "$t/dot" --bash "$t/stub-dot"
 
 real_git="$(command -v git)" || exit 1
 printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim/git"
