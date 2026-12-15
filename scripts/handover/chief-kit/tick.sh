@@ -4559,7 +4559,7 @@ if command -v jq >/dev/null 2>&1 && . "$HERE/../../lib/flow-run-ledger-path.sh" 
             [ -n "$armref_at" ] || continue
             armref_n=$((armref_n + 1))
             armref_lines="${armref_lines}${armref_lines:+
-}$armref_job fired $armref_at exit 24 (refused at fire time, nothing started)"
+}armed-refused: $armref_job fired $armref_at exit 24 (refused at fire time, nothing started)"
             if [ "$armref_n" -le 3 ]; then
                 armref_tail="${armref_tail:+$armref_tail,}$armref_job@${armref_at:0:16}Z"
             fi
@@ -5436,7 +5436,7 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$station_tail" ] || printf 'station: %s\n' "${station_tail# station=}"
     [ -z "$mon_tail" ] || printf 'mon-down: %s\n' "${mon_tail# mon-down=}"
     [ -z "$alertfail_tail" ] || printf 'alert-fail: %s\n' "${alertfail_tail# alert-fail=}"
-    [ -z "$armref_lines" ] || printf 'armed-refused: %s\n' "$armref_lines"
+    [ -z "$armref_lines" ] || printf '%s\n' "$armref_lines"
     [ -z "$slotage_tail" ] || printf 'slot age: %s\n' "${slotage_tail# slotage=}"
     [ -z "$tmp_tail" ] || printf 'tmp: %s\n' "${tmp_tail# tmp=}"
     [ -z "$spare_tail" ] || printf 'spare: %s\n' "${spare_tail# spare=}"

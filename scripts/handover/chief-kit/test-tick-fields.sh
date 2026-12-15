@@ -870,6 +870,7 @@ mkdir -p "$HOME/.himmel"
 fr_start() { printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"%s","fired_at":"%s","host":null,"lane":"claude","model":null,"task_name":"%s","log_path":null,"pid":1}\n' "$1" "$2" "$3"; }
 fr_end() { printf '{"v":1,"ev":"end","flow":"armed-resume","run_id":"%s","ended_at":"%s","exit_code":%s,"outcome":"%s","items_processed":null,"note":"x"}\n' "$1" "$2" "$3" "$4"; }
 fr_t1="$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
+fr_t3="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
 fr_t2="$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
 rm -f "$fr_ledger"
 same 'armed-refused= is absent with no ledger' "$(armref_of)" ''
@@ -879,11 +880,14 @@ same 'armed-refused= ignores an exit-0 armed-resume row' "$(armref_of)" ''
   fr_start ar-bad "$fr_t1" "handover-resume-bad"; fr_end ar-bad "$fr_t1" 24 error
   fr_start ar-old "$fr_t2" "handover-resume-old"; fr_end ar-old "$fr_t2" 24 error
   fr_start ar-oth "$fr_t1" "other-flow-job"; fr_end ar-oth "$fr_t1" 24 error | sed 's/"armed-resume"/"qmd-reindex"/'
+  fr_start ar-bad2 "$fr_t3" "handover-resume-bad2"; fr_end ar-bad2 "$fr_t3" 24 error
   fr_start ar-e1 "$fr_t1" "handover-resume-e1"; fr_end ar-e1 "$fr_t1" 1 error; } > "$fr_ledger"
 fr_want="handover-resume-bad@${fr_t1%:??Z}Z"
-fr_want="handover-resume-bad@${fr_t1:0:16}Z"
-same 'armed-refused= lists only the recent exit-24 armed-resume row' "$(armref_of)" "$fr_want"
-contains 'verbose names the job, the fire time and the reason' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" "armed-refused: handover-resume-bad fired $fr_t1 exit 24"
+fr_want="handover-resume-bad@${fr_t1:0:16}Z,handover-resume-bad2@${fr_t3:0:16}Z"
+same 'armed-refused= lists only the recent exit-24 armed-resume rows, oldest first' "$(armref_of)" "$fr_want"
+fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
+contains 'verbose names the job, the fire time and the reason' "$fr_verbose" "armed-refused: handover-resume-bad fired $fr_t1 exit 24 (refused at fire time, nothing started)"
+contains 'verbose prefixes every row, not just the first' "$fr_verbose" "armed-refused: handover-resume-bad2 fired $fr_t3 exit 24 (refused at fire time, nothing started)"
 not_contains 'verbose never lists the exit-0 job' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" 'handover-resume-ok'
 rm -f "$fr_ledger"
 
