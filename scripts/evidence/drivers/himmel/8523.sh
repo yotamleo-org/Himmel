@@ -126,11 +126,11 @@ classify() {
 tab="$(printf '\t')"
 searches() { grep -c 'in:title,body' "$w/gh.log" 2> /dev/null || true; }
 
+cr_bad=""
 : > "$w/gh.log"
-classify > "$w/run1.out"
+classify > "$w/run1.out" || cr_bad="$cr_bad classify-run1-failed"
 n1="$(searches)"
 echo "5. one run of 12 tickets, a budget of 3 searches: $n1 GitHub searches (want 3 or fewer)"
-cr_bad=""
 [ "$n1" -le 3 ] || cr_bad="$cr_bad classify-searches-every-ticket"
 
 wasted="$(grep -cE 'ACME-(9108|9109|911[01]) in:title' "$w/gh.log" 2> /dev/null || true)"
@@ -142,9 +142,9 @@ echo "7. tickets past the budget held back as BLOCKED, never CLOUD-OK on an unse
 [ "$deferred" -eq 5 ] || cr_bad="$cr_bad past-budget-not-blocked"
 
 : > "$w/gh.log"
-classify > "$w/run2.out"
-classify > "$w/run3.out"
-classify > "$w/run4.out"
+classify > "$w/run2.out" || cr_bad="$cr_bad classify-run2-failed"
+classify > "$w/run3.out" || cr_bad="$cr_bad classify-run3-failed"
+classify > "$w/run4.out" || cr_bad="$cr_bad classify-run4-failed"
 n234="$(searches)"
 ok_final="$(grep -cE "^ACME-91[0-9][0-9]$tab"'CLOUD-OK' "$w/run4.out" 2> /dev/null || true)"
 echo "8. three more runs: $n234 further searches (want 5), then $ok_final of 8 file-naming tickets CLOUD-OK (want 8)"

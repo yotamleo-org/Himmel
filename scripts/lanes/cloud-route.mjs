@@ -383,7 +383,13 @@ function writeSearchCache(key, hits) {
 function ghMerged() {
   const readHelper = join(REPO, 'scripts', 'lib', 'gh-read.sh');
   const gh = process.env.CLOUD_ROUTE_GH_CMD || (existsSync(readHelper) ? readHelper : 'gh');
-  return (extra) => JSON.parse(execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }) || '[]');
+  return (extra) => {
+    const raw = execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }).trim();
+    if (!raw) throw new Error('empty gh response');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('non-array gh response');
+    return parsed;
+  };
 }
 function mergedWindow(run) {
   const since = new Date(Date.now() - STALE_DAYS * 86400e3).toISOString().slice(0, 10);

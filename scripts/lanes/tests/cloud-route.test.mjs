@@ -601,6 +601,33 @@ exit 1`);
   assert.equal(rows(settled)['ACME-9107'], 'CLOUD-OK');
 });
 
+for (const [label, answer] of [['empty stdout', ''], ['a non-array JSON object', '{}'], ['a JSON null', 'null']]) {
+  test(`CLI: a search that exits 0 with ${label} blocks the key and writes no cache entry`, () => {
+    const { dir, bucket } = setup();
+    const jira = stub(dir, 'jira-one', `
+printf '\\x1ebatch\\n'
+for k in "\${@:2}"; do
+  b="$k\\tTask\\tTo Do\\tt\\n\\nEdit scripts/lanes/example.sh.\\n"
+  printf '\\x1e%s %s\\n' "$k" "$(printf "$b" | wc -c)"
+  printf "$b"
+done`);
+    const gh = stub(dir, 'gh-odd-answer', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'in:title,body'; then printf '%s' '${answer}'; exit 0; fi
+if [ "$1 $2" = "pr list" ]; then echo '[]'; exit 0; fi
+exit 1`);
+    const g = mainRepo(dir, 'fix(x): [ACME-9001] a (#1)', 'fix(x): [ACME-9002] b (#2)');
+    const cache = join(dir, 'cache');
+    const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-9001', 'ACME-9002'], {
+      encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: cache, CLOUD_ROUTE_SEARCH_TTL: '600' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /ACME-9001\tBLOCKED\tmerged-PR search for ACME-9001 failed/);
+    assert.match(r.stdout, /ACME-9002\tBLOCKED\tmerged-PR search for ACME-9002 failed/);
+    assert.ok(!r.stdout.includes('CLOUD-OK'), r.stdout);
+    assert.deepEqual(existsSync(cache) ? readdirSync(cache) : [], [], 'no cache entry is written for an answer that is not a list');
+  });
+}
+
 test('CLI: a failed per-key search blocks only that key, not the rest of the run', () => {
   const { dir, bucket } = setup();
   const jira = stub(dir, 'jira-two', `
