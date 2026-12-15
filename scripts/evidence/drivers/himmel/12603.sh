@@ -7,9 +7,9 @@ set -u
 tree=$PWD
 base="$(cd -P -- "${TMPDIR:?}" && pwd)"
 w="$(mktemp -d "$base/ev-12603.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-pids=""
-# shellcheck disable=SC2086,SC2329 # the pid list splits on purpose; the EXIT trap invokes cleanup
-cleanup() { [ -z "$pids" ] || kill $pids 2>/dev/null; rm -rf "$w"; }
+pids=()
+# shellcheck disable=SC2329 # the EXIT trap invokes cleanup
+cleanup() { [ "${#pids[@]}" -eq 0 ] || kill "${pids[@]}" 2>/dev/null; rm -rf "$w"; }
 trap cleanup EXIT
 unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR HIMMEL_USER_SETTINGS HIMMELCTL_CACHE_DIR
 
@@ -47,7 +47,7 @@ alive() { kill -0 "$1" 2>/dev/null && echo alive || echo gone; }
 
 srv="$(standin "$fork/dist/cli/qmd.js" mcp --http --port 18181)"
 other="$(standin "$w/elsewhere/qmd.js" mcp --http --port 18181)"
-pids="$srv $other"
+pids=("$srv" "$other")
 sleep 1
 
 echo "1. before: a server from the fork path and one from another path are running"
