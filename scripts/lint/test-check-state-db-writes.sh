@@ -695,6 +695,68 @@ put "$CK/x.mjs" '1;'
 lint
 if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/child.sh:1 relative path after a directory change"; then pass "I3 an executed child shell inherits the caller's cd"; else fail "I3 child shell after cd -> rc=$RC: $OUT"; fi
 
+echo "== I3: judge j12553s6b classifier gaps =="
+for spelling in 'env -C lib node ./b.mjs' 'env -Clib node ./b.mjs' 'env --chdir lib node ./b.mjs' 'env --chdir=lib node ./b.mjs' 'env -C . env -C lib node ./b.mjs'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/b.mjs" '1;'
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling} resolves the script against the changed directory" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'env -C "$D" node ./b.mjs'
+put "$CK/b.mjs" '1;'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 an env -C directory the lint cannot resolve fails closed"; else fail "I3 dynamic env -C -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'env -C lib node ./b.mjs'
+put "$CK/b.mjs" "$READ"
+put "$CK/lib/b.mjs" '1;'
+lint
+want "I3 env -C does not follow the same-named file outside its directory (CONTROL)" 0
+gates
+put "$GO" 'cat <<EOF
+`node lib/b.mjs`
+EOF'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "I3 a backtick substitution in an unquoted heredoc is followed" "$CK/lib/b.mjs:1"
+gates
+put "$GO" "cat <<'EOF'
+\`node lib/b.mjs\`
+EOF"
+put "$CK/lib/b.mjs" "$READ"
+lint
+want "I3 a backtick in a quoted heredoc is text (CONTROL)" 0
+gates
+put "$GO" 'cat <<EOF
+\`node lib/b.mjs\`
+EOF'
+put "$CK/lib/b.mjs" "$READ"
+lint
+want "I3 an escaped backtick in an unquoted heredoc is text (CONTROL)" 0
+evalrefused() {
+    mkroot
+    put scripts/other/e.sh "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 $1 reports"; else fail "I2 $1 -> rc=$RC: $OUT"; fi
+}
+evalrefused "attached --eval=" "node --eval=\"import('../telemetry/db.mjs')\""
+evalrefused "attached --print=" "node --print=\"import('../telemetry/db.mjs')\""
+evalrefused "attached -e" "node -e\"import('../telemetry/db.mjs')\""
+evalrefused "attached -p" "node -p\"import('../telemetry/db.mjs')\""
+evalrefused "combined -pe" "node -pe \"import('../telemetry/db.mjs')\""
+mkroot
+put scripts/other/e.sh "node --eval=\"console.log(1)\""
+lint
+want "I2 an attached eval without a telemetry import passes (CONTROL)" 0
+apirefused "a nested object default in a destructured import" "const { privateHelper = {} } = await import('../telemetry/read.mjs');"
+apirefused "a renamed private export with a nested default" "const { readStoreCoverage = {}, privateHelper: ok = [] } = await import('../telemetry/read.mjs');"
+apirefused "a private export after a call default" "const { readStoreCoverage = f({ a: 1 }), privateHelper } = await import('../telemetry/read.mjs');"
+mkroot
+put scripts/other/use.mjs "const { readStoreCoverage = {}, uiReadsTelemetry: ui = (() => 1)() } = await import('../telemetry/read.mjs');"
+lint
+want "I2 allowlisted names with nested defaults pass (CONTROL)" 0
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

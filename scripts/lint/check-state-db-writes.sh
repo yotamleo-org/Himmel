@@ -360,6 +360,19 @@ class Shell:
                 self.commands += inner.commands
                 k = inner.i - base
                 continue
+            if text[k] == "`":
+                j = k + 1
+                while j < len(text) and text[j] != "`":
+                    j += 2 if text[j] == "\\" else 1
+                if j >= len(text):
+                    raise ParseError("unterminated backtick")
+                inner = Shell(self.s[: base + j])
+                inner.i = base + k + 1
+                inner.parse(None)
+                inner.scoped(0, base + k)
+                self.commands += inner.commands
+                k = j + 1
+                continue
             k += 1
 
     def word(self):
@@ -843,31 +856,58 @@ def js_imports(tokens):
     def kind(k):
         return tokens[k][0] if 0 <= k < len(tokens) else ""
 
+    def punct(k, chars):
+        return kind(k) == "punct" and val(k) in chars
+
+    def group_end(k):
+        depth = 0
+        while k < len(tokens):
+            if punct(k, "({["):
+                depth += 1
+            elif punct(k, ")}]"):
+                depth -= 1
+                if depth == 0:
+                    return k
+            k += 1
+        return k
+
     def brace_names(k):
         names = []
+        end = group_end(k)
         k += 1
-        while k < len(tokens) and val(k) != "}":
+        while k < end:
+            while punct(k, "."):
+                k += 1
             if kind(k) in ("id", "str"):
                 name = val(k)
                 if name == "type" and kind(k + 1) == "id":
                     k += 1
                     name = val(k)
                 names.append(name)
-                if val(k + 1) in ("as", ":"):
-                    k += 2
+            while k < end and not punct(k, ","):
+                if punct(k, "({["):
+                    k = group_end(k)
+                k += 1
             k += 1
-        return names, k
+        return names, end
 
     def destructured(k):
         j = k - 1
         if val(j) == "await":
             j -= 1
-        if val(j) != "=" or val(j - 1) != "}":
+        if not punct(j, "=") or not punct(j - 1, "}"):
             return None
         j -= 1
-        while j >= 0 and val(j) != "{":
+        depth = 0
+        while j >= 0:
+            if punct(j, ")}]"):
+                depth += 1
+            elif punct(j, "({["):
+                depth -= 1
+                if depth == 0:
+                    break
             j -= 1
-        return brace_names(j)[0]
+        return brace_names(j)[0] if j >= 0 and punct(j, "{") else None
 
     for k, (tk, v, off) in enumerate(tokens):
         if tk != "id" or (val(k - 1) == "." and not (v == "require" and val(k - 2) == "module")):
@@ -975,10 +1015,14 @@ for rel in targets:
                 if any((w.literal or "").rsplit("/", 1)[-1] in ("node", "bun") for w in command.words):
                     for body, _, offset in command.heredocs:
                         check_api(rel, source, offset, body)
-                    for index, word in enumerate(command.words[:-1]):
-                        if word.literal in ("-e", "-p", "--eval", "--print") and command.words[index + 1].literal is not None:
-                            code = command.words[index + 1].literal
-                            check_api(rel, source, command.words[index + 1].start, code)
+                    for index, word in enumerate(command.words):
+                        flag = word.literal or ""
+                        nxt = command.words[index + 1] if index + 1 < len(command.words) else None
+                        attached = re.match(r"^--(?:eval|print)=(.*)$", flag, re.S) or re.match(r"^-[ep](.*[^A-Za-z0-9].*)$", flag, re.S)
+                        if attached:
+                            check_api(rel, source, word.start, attached[1])
+                        elif nxt is not None and nxt.literal is not None and re.match(r"^(?:--eval|--print|-[A-Za-z]*[ep])$", flag):
+                            check_api(rel, source, nxt.start, nxt.literal)
     except (ParseError, UnicodeDecodeError, OSError) as error:
         report("TELEMETRY-READ-API %s unparseable: %s" % (rel, error))
 
@@ -1043,6 +1087,7 @@ def squash(text):
 INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
 SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
 PRELOAD_FLAGS = ("--require", "-r", "--import", "--loader", "--experimental-loader")
+UNKNOWN_DIR = "?"
 
 
 class Closure:
@@ -1055,9 +1100,12 @@ class Closure:
         self.moved = set()
         self.scope = ()
         self.traps = []
+        self.chdir = None
 
     def add(self, rel, parent=None):
         dirs = {os.path.dirname(rel)} | self.dirs.get(parent, set())
+        if parent is not None and self.chdir not in (None, UNKNOWN_DIR):
+            dirs |= set(self.cwd_dirs(parent))
         if parent is not None and self.has_moved(parent):
             self.enter_moved(rel)
         if rel in self.dirs and dirs <= self.dirs[rel]:
@@ -1090,8 +1138,44 @@ class Closure:
     def search_dirs(self, rel):
         return sorted(self.dirs[rel] - {""}) + [""]
 
-    def edge(self, rel, line, text, path, suffixes=("",)):
+    def cwd_dirs(self, rel):
         dirs = self.search_dirs(rel)
+        if self.chdir in (None, UNKNOWN_DIR):
+            return dirs
+        rooted, path = self.chdir
+        return [os.path.normpath(path)] if rooted else [os.path.normpath(os.path.join(d, path)) for d in dirs]
+
+    def cwd_unknown(self, rel):
+        if self.chdir == UNKNOWN_DIR:
+            return True
+        return not (self.chdir and self.chdir[0]) and self.has_moved(rel)
+
+    def set_chdir(self, rel, word, anchors):
+        cur = self.chdir
+        value = None if word is None else word.literal
+        if word is None or cur == UNKNOWN_DIR:
+            self.chdir = UNKNOWN_DIR
+        elif value is not None and os.path.isabs(value):
+            under = os.path.relpath(os.path.normpath(value), root)
+            self.chdir = UNKNOWN_DIR if under.startswith("..") or re.search(r"[*?~]", value) else (True, under)
+        elif value is not None:
+            if re.search(r"[*?~]", value):
+                self.chdir = UNKNOWN_DIR
+            elif cur is None:
+                self.chdir = (False, os.path.normpath(value))
+            else:
+                self.chdir = (cur[0], os.path.normpath(os.path.join(cur[1], value)))
+        else:
+            parts = [p for p in word.parts if not (p[0] == "lit" and p[1] == "")]
+            name = parts[0][1] if parts and parts[0][0] == "var" else None
+            rest = "".join(p[1] for p in parts[1:]) if all(p[0] == "lit" for p in parts[1:]) else None
+            if name in anchors and rest is not None and (not rest or rest.startswith("/")):
+                self.chdir = (True, os.path.normpath(anchors[name] + rest))
+            else:
+                self.chdir = UNKNOWN_DIR
+
+    def edge(self, rel, line, text, path, suffixes=("",), dirs=None):
+        dirs = self.search_dirs(rel) if dirs is None else dirs
         if len(suffixes) > 1 and any(os.path.isfile(os.path.join(root, d, path, "package.json")) for d in dirs):
             return self.exception(rel, line, text, "package directory preload")
         found = [os.path.normpath(os.path.join(d, path + suffix)) for d in dirs for suffix in suffixes]
@@ -1223,6 +1307,13 @@ class Closure:
         return False
 
     def command(self, rel, source, base, full, anchors, bind, command):
+        outer = self.chdir
+        try:
+            self.command_words(rel, source, base, full, anchors, bind, command)
+        finally:
+            self.chdir = outer
+
+    def command_words(self, rel, source, base, full, anchors, bind, command):
         words = list(command.words)
 
         def line(w):
@@ -1251,6 +1342,24 @@ class Closure:
                 while rest and ((rest[0].literal or "").startswith("-") or re.match(r"^[A-Za-z_]\w*=", rest[0].raw)):
                     options(rest[0])
                     takes = rest[0].literal in ("-u", "-k", "-s", "-n", "-I", "-a", "-C", "-P", "-L", "-d")
+                    if name == "env":
+                        flag = rest[0].literal
+                        short = re.match(r"^-[i0v]*C(.*)$", flag or "", re.S)
+                        long_ = re.match(r"^--c(?:h(?:d(?:i(?:r)?)?)?)?(?:=(.*))?$", flag or "", re.S)
+                        match = short or long_
+                        if match and match[1]:
+                            attached = Word(rest[0].start)
+                            attached.parts, attached.raw, attached.end = [("lit", match[1])], match[1], rest[0].end
+                            self.set_chdir(rel, attached, anchors)
+                            takes = False
+                        elif match and (long_ and "=" in flag):
+                            self.chdir = UNKNOWN_DIR
+                            takes = False
+                        elif match:
+                            self.set_chdir(rel, rest[1] if len(rest) > 1 else None, anchors)
+                            takes = True
+                        elif rest[0].literal is None and rest[0].raw.startswith("-"):
+                            self.chdir = UNKNOWN_DIR
                     rest = rest[2 if takes else 1 :]
                 if name == "timeout" and rest:
                     rest = rest[1:]
@@ -1354,9 +1463,13 @@ class Closure:
         path = self.resolve_word(rel, word, anchors, bind)
         if path is None:
             return self.exception(rel, line, text, "unresolved word")
-        if self.has_moved(rel) and self.cwd_relative(word, bind):
-            return self.exception(rel, line, text, "relative path after a directory change")
-        return self.edge(rel, line, squash(text), path, suffixes)
+        dirs = None
+        if self.cwd_relative(word, bind):
+            if self.cwd_unknown(rel):
+                return self.exception(rel, line, text, "relative path after a directory change")
+            if self.chdir is not None:
+                dirs = self.cwd_dirs(rel)
+        return self.edge(rel, line, squash(text), path, suffixes, dirs)
 
     def node_options(self, rel, line, text, word, anchors, bind):
         if not re.match(r"^NODE_OPTIONS\+?=", word.raw):
@@ -1419,7 +1532,7 @@ class Closure:
             if python and flag == "-m":
                 module = args[k + 1].literal if k + 1 < len(args) else None
                 stem = (module or "").replace(".", "/")
-                elsewhere = self.has_moved(rel) and stem.split("/")[0] not in getattr(sys, "stdlib_module_names", ())
+                elsewhere = (self.chdir is not None or self.has_moved(rel)) and stem.split("/")[0] not in getattr(sys, "stdlib_module_names", ())
                 if module is None or elsewhere or exists(stem + ".py") or exists(stem + "/__main__.py"):
                     self.exception(rel, line(words[0]), source[words[0].start : args[-1].end], "python module")
                 return
@@ -1463,7 +1576,7 @@ class Closure:
         tree = ast.parse(source)
         here = os.path.dirname(rel)
         inline = line is not None
-        search = self.search_dirs(rel) if inline else [here]
+        search = self.cwd_dirs(rel) if inline else [here]
         pinned = False
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and ast.unparse(node.func) in ("sys.path.insert", "sys.path.append"):
@@ -1497,7 +1610,7 @@ class Closure:
                         base = os.path.dirname(base)
                     dirs = [base]
             stdlib = getattr(sys, "stdlib_module_names", ())
-            if inline and not pinned and self.has_moved(rel) and any(name.split(".")[0] not in stdlib for name in names):
+            if inline and not pinned and self.cwd_unknown(rel) and any(name.split(".")[0] not in stdlib for name in names):
                 self.exception(rel, line, ast.unparse(node), "import after a directory change")
                 continue
             for name in names:
@@ -1527,7 +1640,7 @@ class Closure:
             if not spec.startswith((".", "/")):
                 continue
             inline = line is not None
-            if inline and spec.startswith(".") and self.has_moved(rel):
+            if inline and spec.startswith(".") and self.cwd_unknown(rel):
                 self.exception(rel, at, "%s %s" % (form, spec), "relative import after a directory change")
                 continue
 
@@ -1535,7 +1648,7 @@ class Closure:
                 return os.path.isfile(os.path.join(root, path))
 
             targets, why = [], None
-            for base in self.search_dirs(rel) if inline else [os.path.dirname(rel)]:
+            for base in self.cwd_dirs(rel) if inline else [os.path.dirname(rel)]:
                 stem = os.path.normpath(os.path.join(base, spec))
                 # An exact file wins in Node; otherwise the loaders disagree on order,
                 # so only a single file on disk (tracked or not) is unambiguous.
