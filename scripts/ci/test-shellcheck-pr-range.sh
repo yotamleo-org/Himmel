@@ -762,6 +762,9 @@ ln -s real scripts/zzs/alias
 sh_file "scripts/zzs/my dir/spaced.sh" 'ZZS_S=1'
 sh_file "scripts/zzs/my #dir/hashed.sh" 'ZZS_H=1'
 sh_file scripts/zzs/other/hashed.sh 'ZZS_H=2'
+sh_file "scripts/zzs/lib#.sh" 'ZZS_Q=1'
+sh_file scripts/zzs/other/lib#.sh 'ZZS_Q=2'
+sh_file zzsx/scripts/zzs/alias/linked.sh 'ZZS_L=3'
 git add -A && git commit -q -m zzs_base || bad "zzs_base: commit failed"
 SBASE=$(git rev-parse HEAD)
 sreset() { BASE=$SBASE reset; }
@@ -775,6 +778,9 @@ rm -f "$T/shim/git"
 sreset; git rm -q scripts/zzs/del/lib.lock; w scripts/zzs/del/lib.lock/keep.txt 'plain
 '; commit_case del_replaced_by_dir
 BASE=$SBASE verdict_exact del_replaced_by_dir scripts/zzs/del/a.sh scripts/zzs/del/lib.lock/keep.txt
+printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict del_replaced_by_dir_show_fails ALL
+rm -f "$T/shim/git"
 
 sreset; printf '# touched\n' >> scripts/zzs/pipe/lib.sh; commit_case index_stage
 printf '#!/bin/sh\nexit 2\n' > "$T/shim/cut"; chmod +x "$T/shim/cut"
@@ -792,11 +798,13 @@ BASE=$SBASE verdict_exact rel_ambiguous scripts/zzs/rel/a.sh scripts/zzs/rel/zzs
 sreset; sh_file scripts/zzs/dd.sh '. scripts/zzs/up/sub/../up.sh'; commit_case rel_dotdot
 BASE=$SBASE verdict_exact rel_dotdot scripts/zzs/dd.sh scripts/zzs/up/up.sh
 sreset; sh_file scripts/zzs/ln.sh '. scripts/zzs/alias/linked.sh'; commit_case rel_symlink_dir
-BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh scripts/zzs/other/linked.sh
+BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh scripts/zzs/other/linked.sh zzsx/scripts/zzs/alias/linked.sh
 sreset; sh_file scripts/zzs/sp.sh '. "scripts/zzs/my dir/spaced.sh"'; commit_case quoted_space
 BASE=$SBASE verdict_exact quoted_space scripts/zzs/sp.sh "scripts/zzs/my dir/spaced.sh"
 sreset; sh_file scripts/zzs/hs.sh '. "scripts/zzs/my #dir/hashed.sh"'; commit_case quoted_hash
 BASE=$SBASE verdict_exact quoted_hash scripts/zzs/hs.sh "scripts/zzs/my #dir/hashed.sh"
+sreset; sh_file scripts/zzs/qh.sh '. "scripts/zzs/lib#.sh"'; commit_case quoted_hash_filename
+BASE=$SBASE verdict_exact quoted_hash_filename scripts/zzs/qh.sh "scripts/zzs/lib#.sh"
 sreset; sh_file scripts/zzs/hc.sh '. scripts/zzs/other/hashed.sh # trailing comment'; commit_case unquoted_comment
 BASE=$SBASE verdict_exact unquoted_comment scripts/zzs/hc.sh scripts/zzs/other/hashed.sh
 

@@ -214,7 +214,7 @@ sweep_pack() {
       if (!(file in isf) || !(file in sh)) next
       if (rest ~ /^[[:space:]]*#/ && rest !~ /shellcheck[[:space:]]+source=/) next
       d = file; sub(/[^\/]*$/, "", d)
-      while (match(rest, /[A-Za-z0-9_.\/+-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
+      while (match(rest, /[A-Za-z0-9_.\/+-]*[A-Za-z0-9_+#-]\.(sh|bash)/)) {
         nm = substr(rest, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(rest, RSTART - 1, 1) : ""
         rest = substr(rest, RSTART + RLENGTH)
         if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
@@ -421,7 +421,7 @@ is_shell() {
     mb=$(git merge-base "${rng%%...*}" "${rng##*...}") || run_all "merge base lookup failed"
     if git show "$mb:$1" > "$dz.b" 2> /dev/null; then
       src=$dz.b
-    elif [ ! -e "$1" ] && [ ! -L "$1" ]; then
+    elif git cat-file -e "$mb:$1" 2> /dev/null || { [ ! -e "$1" ] && [ ! -L "$1" ]; }; then
       run_all "base content of deleted $1 unreadable"
     fi
   fi
@@ -521,7 +521,7 @@ awk '
     return out
   }
   function ref(w, nm, pre, k, q, base, m, t, j, lit, link, seg, part, sib, hit) {
-    while (match(w, /[A-Za-z0-9_.\/+#\001-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
+    while (match(w, /[A-Za-z0-9_.\/+#\001-]*[A-Za-z0-9_+#-]\.(sh|bash)/)) {
       nm = substr(w, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(w, RSTART - 1, 1) : ""
       w = substr(w, RSTART + RLENGTH)
       if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
