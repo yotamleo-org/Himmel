@@ -5,9 +5,7 @@
 # billed-exempt: the check reads a local JSON snapshot; no model or Higgsfield call is made
 set -u
 
-check=scripts/models/check-higgsfield-models.sh
-catalog=scripts/models/higgsfield-models.json
-if [ ! -f "$check" ] || [ ! -f "$catalog" ]; then
+if [ ! -f scripts/models/check-higgsfield-models.sh ] || [ ! -f scripts/models/higgsfield-models.json ]; then
     echo "EVIDENCE-CLAIM fails: the Higgsfield model catalog or its check is absent at this commit"
     exit 1
 fi
@@ -15,6 +13,8 @@ fi
 w="$(mktemp -d "${TMPDIR:?}/ev-higgsfield.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 bad=""
+check="$PWD/scripts/models/check-higgsfield-models.sh"
+catalog="$PWD/scripts/models/higgsfield-models.json"
 
 echo "1. design-imagegen add-on entry"
 wired="$(jq '[.profiles["design-imagegen"].enable[] | select(. == "higgsfield-prompting@himmel")] | length' scripts/lanes/plugin-profiles.json)"

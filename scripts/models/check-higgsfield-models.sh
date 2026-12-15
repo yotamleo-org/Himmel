@@ -79,7 +79,7 @@ done < <(jq -r '.models[] | [.job_type, .guide_ref] | @tsv' "$CATALOG")
 if [ "$LIVE" -eq 1 ]; then
   if [ -n "$LIVE_JSON" ]; then
     [ -f "$LIVE_JSON" ] || { echo "missing live json: $LIVE_JSON" >&2; exit 2; }
-    live_data="$(cat "$LIVE_JSON")"
+    live_data="$(cat "$LIVE_JSON")" # read-sink-ok: the operator names the snapshot; it is only parsed as JSON
   else
     command -v higgsfield >/dev/null 2>&1 || { echo "higgsfield CLI not on PATH" >&2; exit 2; }
     live_data="$(higgsfield model list --json)" || { echo "higgsfield model list failed" >&2; exit 2; }
