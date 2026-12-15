@@ -67,7 +67,15 @@ bad=""
 stub="$w/stub"
 mkdir -p "$stub" "$w/foreign/.config/systemd/user"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "$*" >> "$HOME/systemctl.log"\ncase "$2" in enable) mkdir -p "$HOME/.config/systemd/user/default.target.wants" && ln -sf "$HOME/.config/systemd/user/$3" "$HOME/.config/systemd/user/default.target.wants/$3" ;; esac\nexit 0\n' > "$stub/systemctl"
+{
+    echo '#!/bin/sh'
+    echo 'u="$HOME/.config/systemd/user"'
+    echo 'if [ "$2" = enable ]; then'
+    echo '    mkdir -p "$u/default.target.wants"'
+    echo '    ln -sf "$u/$3" "$u/default.target.wants/$3"'
+    echo 'fi'
+    echo 'exit 0'
+} > "$stub/systemctl"
 chmod 755 "$stub/systemctl"
 unit="$w/fh/.config/systemd/user/qmd-daemon.service"
 wants="$w/fh/.config/systemd/user/default.target.wants/qmd-daemon.service"
