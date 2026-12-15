@@ -412,9 +412,9 @@ side after2 "opened='scripts/x/keep.sh'"
 run
 has "26bq: a deletions-only data PR FAILs" "$OUT" "deletions-only data PR"
 
-OUT="$(timeout 10 bash "$CHECK" --pr 7 --anchor "$A" --git-dir "$GD" --head 2>&1)"; RC=$?
+OUT="$(timeout 10 bash "$CHECK" --pr 7 --anchor "$A" --git-dir "$GD" --head 2>&1)"; RC=$?  # gnu-ok: Linux-only suite
 check "26br: a trailing option without a value ends instead of looping" "$([ "$RC" -ne 124 ] && echo ended)" "ended"
-OUT="$(timeout 10 bash "$CHECK" --pr 7 --head nothex --names "$SUITE/names" --anchor "$A" --git-dir "$GD" 2>&1)"; RC=$?
+OUT="$(timeout 10 bash "$CHECK" --pr 7 --head nothex --names "$SUITE/names" --anchor "$A" --git-dir "$GD" 2>&1)"; RC=$?  # gnu-ok: Linux-only suite
 has "26bs: a bad head with an explicit git dir reports usage" "$OUT" "usage (--head needs 40 hex)"
 lacks "26bs: and hits no unbound variable" "$OUT" "unbound"
 

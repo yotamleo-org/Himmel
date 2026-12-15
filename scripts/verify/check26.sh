@@ -276,7 +276,7 @@ while IFS=' ' read -r key dpath; do
         fi
     fi
 
-    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 15 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh
+    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 15 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh  # gnu-ok: the helper refuses non-Linux platforms
     if [ -n "$deadline_at" ]; then
         ts=$(( deadline_at - $(date +%s) - K - R - T ))
         [ "$ts" -le 60 ] || ts=60
