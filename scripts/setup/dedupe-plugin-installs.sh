@@ -98,7 +98,10 @@ worktree_primary() {
     [ -f "$1/.git" ] || return 1
     g="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1)"
     case "$g" in /*) ;; *) g="$(cd "$1" 2>/dev/null && cd "$g" 2>/dev/null && pwd -P)" || return 1 ;; esac
-    case "$g" in /*/.git/worktrees/*) printf '%s\n' "${g%/.git/worktrees/*}" ;; *) return 1 ;; esac
+    case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
+    case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
+    g="${g%/worktrees/*}"
+    printf '%s\n' "${g%/.git}"
 }
 
 if [ "$PRUNE_GONE" -eq 1 ]; then

@@ -394,7 +394,7 @@ make_drift_scenario wtcrawl
 printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
 wt_primary="$TMP/wt-primary-adopted"; wt_root="$TMP/wt-linked"; wt_sub="$TMP/wt-submodule"
 mkdir -p "$wt_primary/.git/worktrees" "$wt_root" "$wt_sub"
-printf 'gitdir: ../.git/modules/sub\n' > "$wt_sub/.git"
+printf 'gitdir: %s\n' "$wt_primary/.git/worktrees/t3-1/modules/sub" > "$wt_sub/.git"
 for i in $(seq 1 40); do
     mkdir -p "$wt_root/t3-$i"
     printf 'gitdir: %s\n' "$wt_primary/.git/worktrees/t3-$i" > "$wt_root/t3-$i/.git"
@@ -419,13 +419,13 @@ assert_contains "(11767) the primary checkout's project entry is updated" "$wt_p
 assert_not_contains "(11767) no linked worktree is entered" "$wt_root" "$log_wt_content"
 assert_contains "(11767) a submodule checkout (its .git file is no linked worktree) is still updated" "$wt_sub|plugin update p1@himmel --scope project" "$log_wt_content"
 if [ "$(wc -l < "$log_wt" | tr -d ' ')" = 3 ]; then assert_pass "(11767) exactly three claude calls (user, primary, submodule), not one per worktree"; else assert_fail "(11767) claude calls: $(wc -l < "$log_wt")"; fi
-assert_not_contains "(11767) skipped behind entries suppress the everything-is-current line" "every @himmel plugin is current" "$out_wt"
 assert_contains "(11767) the skipped worktree entries are counted and the prune command is named" "skipped 40 behind project entries of linked worktrees" "$out_wt"
 assert_contains "(11767) the prune command is named" "dedupe-plugin-installs.sh --prune-worktrees --apply" "$out_wt"
 out_wt_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "(11767) check mode reaches plugin-refresh and counts the skipped worktree entries" "skipped 40 behind project entries of linked worktrees" "$out_wt_check"
+assert_not_contains "(11767) skipped-only behind entries suppress the everything-is-current line" "every @himmel plugin is current" "$out_wt_check"
 assert_not_contains "(11767) check mode lists no per-worktree update" "$wt_root" "$(printf '%s\n' "$out_wt_check" | grep 'would update' || true)"
 
 echo "Test: (12519) installed scopes still refresh without user enablement"

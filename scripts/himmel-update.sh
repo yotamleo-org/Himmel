@@ -3246,7 +3246,7 @@ EOF
             [ -n "$have" ] && [ "$have" != "$want" ] || continue
             case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
-            if [ "$has_user" -eq 1 ] && [ -f "$ppath/.git" ] && grep -q '/worktrees/' "$ppath/.git" 2>/dev/null; then wt_skipped=$((wt_skipped + 1)); continue; fi
+            if [ "$has_user" -eq 1 ] && [ -f "$ppath/.git" ] && grep -Eq '^gitdir: .*/worktrees/[^/]+[[:space:]]*$' "$ppath/.git" 2>/dev/null; then wt_skipped=$((wt_skipped + 1)); continue; fi
             n=$((n + 1))
             _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
         done <<EOF
