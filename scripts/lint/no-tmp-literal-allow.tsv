@@ -57,3 +57,6 @@
 ^scripts/hooks/block-destructive-commands\.sh$	/tmp/claude-.*scratchpad	matches Claude Code's session scratchpad path, which lives under /tmp; the guard recognises it and writes nothing there
 ^scripts/hooks/test-block-destructive-commands-d\.sh$	/tmp/claude-.*scratchpad	fixture for the session scratchpad match
 ^scripts/lanes/bank-status-core\.mjs$	/tmp/claude/statusline-usage-cache\.json	Claude statusline publishes its usage cache at this path
+^scripts/evidence/drivers/himmel/11773\.sh$	^# (evidence|not-shown):|CLAUDE_CODE_TMPDIR=/tmp|a scratch /tmp and temp root	the claim headers, claude's own scratch folder and the step label name the paths
+^scripts/t3/provider-instances\.sh$	CLAUDE_CODE_TMPDIR	claude's own scratch folder stays at /tmp, until its move lands
+^scripts/t3/test-provider-instances\.sh$	CLAUDE_CODE_TMPDIR|/dev/shm/t3pi|"value":"/tmp	the rows that check claude's own scratch folder, a RAM temp root and a foreign TMPDIR
