@@ -1043,7 +1043,7 @@ group_iso() {
 }
 
 check_text() {
-    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gf hs sv scnt seg_swv nwn gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
+    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gf hs sv scnt nwn gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
     set_lvl
     if [ "$depth" -ge "$MAXD" ]; then
         if [ "$in_root" = 1 ] || [[ $text =~ $ROOT_RE ]]; then
@@ -1088,7 +1088,6 @@ check_text() {
         wl=''
         hs=0
         scnt=0
-        seg_swv=0
         wlv=$lvl
         gopen=0
         gclose=0
@@ -1178,8 +1177,7 @@ check_text() {
                             i=$nw
                         else
                             split_env_s "$sv"
-                            if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]]; }; then deny "an env -S that expands a variable the guard cannot read"; fi
-                            [ "$SWV" != 1 ] || seg_swv=1
+                            if [ "$SWV" = 1 ]; then deny "an env -S that expands a variable the guard cannot read"; fi
                             if [ "$SWBAD" = 1 ]; then
                                 i=$nw
                                 break
@@ -1207,12 +1205,6 @@ check_text() {
                     ;;
             esac
         done
-        if [ "$seg_swv" = 1 ] && [ -n "$cw" ]; then
-            case ${TW[i]}:$cw in
-                *\$\{*:* | *:sh | *:bash | *:zsh | *:dash | *:ksh | *:eval | *:exec | *:command) deny "an env -S whose command depends on a variable the guard cannot read" ;;
-            esac
-            if [ "$wlv" = 1 ] || [[ $cw =~ $PARSE_RE ]]; then deny "an env -S walker with a variable the guard cannot read"; fi
-        fi
         j=1
         while [ "$j" -le "$gopen" ]; do
             gf=0
