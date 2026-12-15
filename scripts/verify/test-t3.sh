@@ -245,6 +245,14 @@ check "inventory verdict: a directory-only allowlisted path replaced by a symlin
 mk_inv3
 printf 'f\t644\t1\t/home/h/.local/bin himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: a file with a space in its name keeps the whole name and is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin himmel-residue"
+mk_inv3
+for d in vanilla uninstalled; do printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-$d/home.meta"; done
+printf 'd\t755\t0\t/home/h/.local/bin: himmel-residue\t\n' >>"$INV3/inv-vanilla/home.meta"
+printf 'd\t700\t0\t/home/h/.local/bin: himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a changed path that extends an allowed directory's name after a colon is an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin: himmel-residue"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file name holding a Unicode line separator stays one offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue'
 check "inventory verdict: an unparseable invdiff line is a setup failure, not a clean pass" bash -c 'printf "%s\n" "== tmp.meta: added=[broken removed=[] meta-changed=[]" | python3 -I "$1/t3-inv-offenders.py" "$2" "" "" >/dev/null 2>&1; [ $? -eq 4 ]' _ "$HERE" "$INV3"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"

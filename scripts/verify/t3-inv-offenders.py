@@ -30,10 +30,18 @@ def meta(label, name):
             for line in fh:
                 f = line.rstrip("\n").split("\t")
                 if len(f) >= 4:
-                    d[f[3]] = f[0]
+                    d[f[3]] = (f[0], f[1], f[4] if len(f) > 4 else "")
     except OSError as e:
         fail("cannot read %s inventory %s: %s" % (label, name, e))
     return d
+
+
+def kind(d, p, default=""):
+    return d[p][0] if p in d else default
+
+
+def describe(t):
+    return "%s %s" % (t[0], t[1]) + (" -> %s" % t[2] if t[2] else "")
 
 
 home_a, home_b = meta("vanilla", "home.meta"), meta("uninstalled", "home.meta")
@@ -66,8 +74,10 @@ def lists(line, head, names):
 
 
 sec = ""
-for line in sys.stdin.read().splitlines():
-    if not line.strip() or line.startswith("###"):
+for line in sys.stdin.read().split("\n"):
+    if line.endswith("\r"):
+        line = line[:-1]
+    if line == "" or (sec == "" and line.startswith("###")):
         continue
     if line.startswith("== "):
         if line.startswith("== ADDED"):
@@ -90,11 +100,11 @@ for line in sys.stdin.read().splitlines():
             sec = ""
             added, removed, changed = lists(line, "tmp.meta", ("added", "removed", "meta-changed"))
             for p in added:
-                emit(p, [tmp_b.get(p, "")])
+                emit(p, [kind(tmp_b, p)])
             for p in removed:
-                emit(p, [tmp_a.get(p, "")])
+                emit(p, [kind(tmp_a, p)])
             for p in changed:
-                emit(p, [tmp_a.get(p, ""), tmp_b.get(p, "")])
+                emit(p, [kind(tmp_a, p), kind(tmp_b, p)])
         else:
             fail("unknown section: " + line[:200])
         continue
@@ -103,23 +113,23 @@ for line in sys.stdin.read().splitlines():
         if not m:
             fail("unparseable row: " + line[:200])
         p = m.group(1)
-        emit(p, [(home_b if sec == "added" else home_a).get(p, "")])
+        emit(p, [kind(home_b if sec == "added" else home_a, p)])
     elif sec == "content":
         if not line.startswith("   "):
             fail("unparseable row: " + line[:200])
-        emit(line[3:], [home_b.get(line[3:], "f")])
+        emit(line[3:], [kind(home_b, line[3:], "f")])
     elif sec == "meta":
         if not line.startswith("   "):
             fail("unparseable row: " + line[:200])
         rest = line[3:]
-        p = None
+        found = []
         for m in re.finditer(": ", rest):
-            if rest[: m.start()] in home_a and rest[: m.start()] in home_b:
-                p = rest[: m.start()]
-                break
-        if p is None:
-            fail("meta-changed path not in both inventories: " + line[:200])
-        emit(p, [home_a[p], home_b[p]])
+            p = rest[: m.start()]
+            if p in home_a and p in home_b and rest == "%s: %s => %s" % (p, describe(home_a[p]), describe(home_b[p])):
+                found.append(p)
+        if len(found) != 1:
+            fail("meta-changed row matches %d recorded paths: %s" % (len(found), line[:200]))
+        emit(found[0], [kind(home_a, found[0]), kind(home_b, found[0])])
     else:
         fail("row outside a section: " + line[:200])
 
