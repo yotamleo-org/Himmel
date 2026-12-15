@@ -24,7 +24,7 @@ echo "1. the suite's first section, with HOME behind a symlink"
 out="$(cd "$tree" && EV_TREE="$tree" HOME="$work/home" bash "$work/slice.sh" 2>&1)"
 echo "$out" | grep -E '^  (PASS|FAIL)  |^SLICE ' | sed 's/^  //'
 passed="$(printf '%s\n' "$out" | sed -n 's/^SLICE passed=\([0-9]*\) failed=\([0-9]*\)$/\1 \2/p')"
-[ -n "$passed" ] || { printf '%s\n' "$out" | sed "s|$work|<work>|g"; fail "the section did not finish"; }
+[ -n "$passed" ] || { printf '%s\n' "${out//"$work"/<work>}"; fail "the section did not finish"; }
 [ "${passed#* }" = 0 ] || { printf '%s\n' "$out" | grep -o 'REFUSED malformed: [a-z, -]*' | sort -u; fail "rows failed behind the symlinked home"; }
 [ "${passed% *}" -ge 4 ] || fail "too few rows ran"
 echo "EVIDENCE-CLAIM holds"
