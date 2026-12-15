@@ -448,6 +448,22 @@ HEAD="$HSR"
 BASE="$HSO" run
 BASE=""
 lacks "26bu: a revert applied to the wrong section is not exempt" "$OUT" "revert of a main commit"
+has "26bu: and is judged on its merits" "$OUT" "[FAIL] 26. no driver"
+git update-ref refs/remotes/origin/main "$C0"
+
+reset_sides
+git checkout -q --detach "$C0"; git clean -fdq
+printf 'a\0b\n' > scripts/x/bin.sh; git add -A; git commit -q -m "chore: bin base"
+printf 'a\0c\n' > scripts/x/bin.sh; git add -A; git commit -q -m "feat: bin"
+BNO=$(git rev-parse HEAD)
+git revert --no-edit "$BNO" >/dev/null
+BNR=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$BNO"
+git diff --name-status -M "$BNO" "$BNR" > "$SUITE/names"
+HEAD="$BNR"
+BASE="$BNO" run
+BASE=""
+has "26bx: a revert of a binary change is exempt" "$OUT" "[PASS] 26. not required (revert of a main commit)"
 git update-ref refs/remotes/origin/main "$C0"
 
 reset_sides
@@ -478,7 +494,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 FROZEN_MB=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) || FROZEN_MB=""
-[ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" HEAD -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
+[ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]
