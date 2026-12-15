@@ -363,7 +363,7 @@ split_segments() {
                             cursubs+=$HS
                         fi
                     done
-                    push_seg "$prevpipe" "$prevpipe"
+                    push_seg 0 "$prevpipe"
                     [[ $cur != *[![:space:]]* ]] || prevpipe=0
                     SUBS+=$cursubs$RS
                     cursubs=''
@@ -876,6 +876,78 @@ dir_op() {
     fi
 }
 
+SW=()
+NT=()
+nsw=0
+split_env_s() {
+    local s=$1 n=${#1} i=0 c w='' has=0 q=''
+    SW=()
+    nsw=0
+    while [ "$i" -lt "$n" ]; do
+        c=${s:i:1}
+        case $q in
+            "'")
+                if [ "$c" = "'" ]; then q=''; else w+=$c; fi
+                ;;
+            '"')
+                if [ "$c" = "$BS" ]; then
+                    i=$((i + 1))
+                    c=${s:i:1}
+                    if [ "$c" = _ ]; then w+=' '; else w+=$c; fi
+                elif [ "$c" = '"' ]; then
+                    q=''
+                else
+                    w+=$c
+                fi
+                ;;
+            *)
+                case $c in
+                    "'")
+                        q="'"
+                        has=1
+                        ;;
+                    '"')
+                        q='"'
+                        has=1
+                        ;;
+                    "$BS")
+                        i=$((i + 1))
+                        c=${s:i:1}
+                        if [ "$c" = _ ]; then
+                            if [ -n "$w" ] || [ "$has" = 1 ]; then
+                                SW[nsw]=$w
+                                nsw=$((nsw + 1))
+                            fi
+                            w=''
+                            has=0
+                        else
+                            w+=$c
+                            has=1
+                        fi
+                        ;;
+                    [[:space:]])
+                        if [ -n "$w" ] || [ "$has" = 1 ]; then
+                            SW[nsw]=$w
+                            nsw=$((nsw + 1))
+                        fi
+                        w=''
+                        has=0
+                        ;;
+                    '#')
+                        if [ -z "$w" ] && [ "$has" = 0 ]; then i=$n; else w+=$c; fi
+                        ;;
+                    *) w+=$c ;;
+                esac
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ -n "$w" ] || [ "$has" = 1 ]; then
+        SW[nsw]=$w
+        nsw=$((nsw + 1))
+    fi
+}
+
 GI=0
 group_iso() {
     local r=$1 g d=$3 pm w1
@@ -921,7 +993,7 @@ group_iso() {
 }
 
 check_text() {
-    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gf hs sv q gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
+    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gf hs sv scnt nwn gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
     set_lvl
     if [ "$depth" -ge "$MAXD" ]; then
         if [ "$in_root" = 1 ] || [[ $text =~ $ROOT_RE ]]; then
@@ -965,6 +1037,7 @@ check_text() {
         wrap=''
         wl=''
         hs=0
+        scnt=0
         wlv=$lvl
         gopen=0
         gclose=0
@@ -1048,13 +1121,27 @@ check_text() {
                     esac
                     if [ "$hs" = 1 ]; then
                         hs=0
-                        body=''
-                        for ((j = i; j < nw; j++)); do
-                            printf -v q ' %q' "${TW[j]}"
-                            body+=$q
-                        done
-                        check_text "env $sv$body" $((depth + 1)) "$wlv" "" "$pin"
-                        i=$nw
+                        scnt=$((scnt + 1))
+                        if [ "$scnt" -ge "$MAXD" ]; then
+                            if [ "$in_root" = 1 ] || [[ $seg =~ $ROOT_RE ]]; then deny "an env -S nested past $MAXD levels"; fi
+                            i=$nw
+                        else
+                            split_env_s "$sv"
+                            nwn=0
+                            for ((k = 0; k < nsw; k++)); do
+                                NT[nwn]=${SW[k]}
+                                nwn=$((nwn + 1))
+                            done
+                            for ((k = i; k < nw; k++)); do
+                                NT[nwn]=${TW[k]}
+                                nwn=$((nwn + 1))
+                            done
+                            TW=()
+                            for ((k = 0; k < nwn; k++)); do TW[k]=${NT[k]}; done
+                            nw=$nwn
+                            [ "$NLI" -lt 0 ] || NLI=$nw
+                            i=0
+                        fi
                     fi
                     ;;
                 *)

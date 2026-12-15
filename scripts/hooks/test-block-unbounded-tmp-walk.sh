@@ -634,6 +634,20 @@ PAYLOAD_CWD=$root_cwd allow "env -S that changes out of the root" "env -S\"-C /s
 PAYLOAD_CWD=$root_cwd allow "env --split-string= that changes out of the root" "env --split-string=\"-C /srv find .\""
 allow "env -S with a bounded find" "env -S\"find ~/himmel_tmp -maxdepth 1\""
 
+PAYLOAD_CWD=$root_cwd/a deny "a newline in a pipe-fed group keeps the cd for the next line" "printf x | { cd .."$'\n'"find .; }"
+PAYLOAD_CWD=$root_cwd/a allow "a newline in a pipe-fed group that enters a deeper directory" "printf x | { cd sub"$'\n'"find .; }"
+deny "a newline in a pipe-fed group is restored at its close" "cd ~/himmel_tmp && printf x | { cd /srv"$'\n'"true; }; find ."
+
+deny "a heredoc reaches an env -S bash -s stage" "cat <<'EOF' | env -S 'bash -s' | cat"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+PAYLOAD_CWD=$root_cwd deny "a heredoc reaches an env -S bash -s stage from the root" "cat <<'EOF' | env -S 'bash -s' | cat"$'\n'"find ."$'\n'"EOF"
+allow "a bounded heredoc body in an env -S bash -s stage" "cat <<'EOF' | env -S 'bash -s' | cat"$'\n'"find ~/himmel_tmp -maxdepth 1"$'\n'"EOF"
+PAYLOAD_CWD=$root_cwd allow "env -S words are never split on a semicolon" "env -S 'echo hello; find .'"
+PAYLOAD_CWD=$root_cwd allow "env -S words are never split on a pipe" "env -S 'echo find . | cat'"
+PAYLOAD_CWD=$root_cwd deny "a find after an env -S echo on the next command" "env -S 'echo hello'; find ."
+PAYLOAD_CWD=$root_cwd allow "env -S single quotes keep a space inside one word" "env -S \"echo 'a find .'\""
+PAYLOAD_CWD=$root_cwd deny "env -S with a leading comment word is skipped" "env -S '#note' find ."
+deny "env -S with a double-quoted escaped space keeps one word" "env -S 'find \"/home/o/himmel_tmp\" -type f'"
+
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
     echo "ok   deny text: the steer names ls, ls -la, stat and find -maxdepth, and no du -sh"; pass=$((pass + 1))
