@@ -247,7 +247,7 @@ chmod +x "$T/shim/jq"
 out="$(PATH="$T/shim:$PATH" bash "$REFRESH" --path "$T/wt-race" 2>&1)"; rc=$?
 check "record changed during the prune: exit 1" "$rc" 1
 check "record changed during the prune: nothing written over it" "$(left "$T/wt-race")" 1
-case "$out" in *"nothing was written"*) _pass "record changed during the prune: says nothing was written" ;; *) _fail "record changed during the prune: says nothing was written" "$out" ;; esac
+case "$out" in *"the record was not replaced"*) _pass "record changed during the prune: says the record was not replaced" ;; *) _fail "record changed during the prune: says the record was not replaced" "$out" ;; esac
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

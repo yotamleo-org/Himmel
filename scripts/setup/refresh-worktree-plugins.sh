@@ -8,7 +8,7 @@ refresh-worktree-plugins.sh [--path <dir>] [--check]
 Resume-time clean-up for a linked worktree (its .git is a file). Looks only at the
 @himmel project/local entries of installed_plugins.json recorded for <dir> (default $PWD):
   - behind the plugin's user-scope version: pruned (lock, timestamped backup, atomic
-    write), so the session falls through to the current user-scope install;
+    write), so the next session falls through to the current user-scope install;
   - behind only the primary checkout's project entry (no user-scope install): reported
     STALE with the update command, never edited;
   - current or newer: left alone.
@@ -148,4 +148,4 @@ if [ "$CHECK" -eq 1 ]; then
     printf '[refresh-worktree-plugins] would prune stale project-scope entries for %s: %s\n' "$ROOT" "$ids"
     exit 0
 fi
-with_lock "$IPJSON.lock" prune_locked || { echo "refresh-worktree-plugins: could not prune $IPJSON; nothing was written" >&2; exit 1; }
+with_lock "$IPJSON.lock" prune_locked || { echo "refresh-worktree-plugins: could not prune $IPJSON; the record was not replaced" >&2; exit 1; }
