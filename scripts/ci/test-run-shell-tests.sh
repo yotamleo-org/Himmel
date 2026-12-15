@@ -2167,7 +2167,7 @@ SHEOF
 exit 0
 SHEOF
   out39c=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
-    SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/tree/suites" 2>&1); rc39c=$?
+    HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/tree/suites" 2>&1); rc39c=$?
   if [ "$rc39c" -eq 0 ] && grepq "$out39c" -F '[PASS]'; then
     pass "39c: the checkout .env is masked inside the sandbox"
   else

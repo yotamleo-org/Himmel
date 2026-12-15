@@ -3144,7 +3144,7 @@ _lane_worker_stop() {
   done
   for _g in ${watch_pid:-} ${suite_pid:-}; do kill -KILL -"$_g" 2>/dev/null; done
   [ -z "${suite_tmp:-}" ] || rm -rf "$suite_tmp" 2>/dev/null
-  [ -z "${log:-}" ] || rm -f "$log" "$log.rc"
+  [ -z "${log:-}" ] || rm -f "$log" "$log.rc" "$log.survivors"
 }
 _lane_launch() {
   local _i="$1"
