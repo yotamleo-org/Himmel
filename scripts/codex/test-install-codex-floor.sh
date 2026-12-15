@@ -28,6 +28,11 @@ echo 'allowed_sandbox_modes = ["read-only"]' > "$T/d/requirements.toml"
 expect "verify fails on drift" 1 "differs" bash "$S" --verify --dest "$T/d"
 expect "install keeps a differing file" 1 "not overwriting" bash "$S" --dest "$T/d"
 if grep -qF '["read-only"]' "$T/d/requirements.toml"; then ok "differing file is untouched"; else bad "differing file was changed"; fi
+mkdir -p "$T/dl"
+ln -s /nonexistent "$T/dl/requirements.toml"
+expect "install keeps a dangling symlink" 1 "not overwriting" bash "$S" --dest "$T/dl"
+if [ -L "$T/dl/requirements.toml" ] && [ "$(readlink "$T/dl/requirements.toml")" = /nonexistent ]; then ok "dangling symlink is untouched"; else bad "dangling symlink was replaced"; fi
+if [ -z "$(find "$T/d" "$T/dl" -name '.requirements.toml.*')" ]; then ok "no temp file is left behind"; else bad "temp file left behind"; fi
 (umask 077 && bash "$S" --dest "$T/um" >/dev/null)
 if [ -n "$(find "$T/um" -maxdepth 0 -perm -755)" ] && [ -n "$(find "$T/um/requirements.toml" -perm -644)" ]; then ok "install stays readable under umask 077"; else bad "umask 077 hid the policy"; fi
 expect "unknown argument is refused" 2 "unknown argument" bash "$S" --nope

@@ -41,14 +41,23 @@ if [ "$MODE" = verify ]; then
   exit 0
 fi
 
-if [ -e "$TARGET" ]; then
+same_or_refuse() {
   cmp -s "$SRC" "$TARGET" || { echo "ERR: $TARGET exists and differs from $SRC - merge the two by hand; not overwriting." >&2; exit 1; }
   echo "UNCHANGED: $TARGET"
   exit 0
-fi
-if ! { mkdir -p "$DEST" && install -m 0644 "$SRC" "$TARGET"; }; then
+}
+if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then same_or_refuse; fi
+fail_write() {
   echo "ERR: cannot write $TARGET - for /etc/codex use the sudo command in scripts/codex/README.md" >&2
   exit 1
+}
+mkdir -p "$DEST" || fail_write
+TMP="$(mktemp "$DEST/.requirements.toml.XXXXXX")" || fail_write
+trap 'rm -f "$TMP"' EXIT
+install -m 0644 "$SRC" "$TMP" || fail_write
+if ! ln "$TMP" "$TARGET" 2>/dev/null; then
+  if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then same_or_refuse; fi
+  fail_write
 fi
 echo "CHANGED: installed $TARGET"
 echo "Restart any running Codex (and its app-server daemon) so it reloads the policy."
