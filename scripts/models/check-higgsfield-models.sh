@@ -72,7 +72,7 @@ jq -e '
     and (.guide_ref | type == "string" and test("\\Areferences/[A-Za-z0-9._/-]+\\z") and (split("/") | all(. != "" and . != "." and . != "..")))
     and (.levels | type == "object")
   )
-' < "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
+' -- "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
 
 py_rc=0
 plugin_ver="$(python3 -I - "$CATALOG" "$REPO_ROOT" <<'PY'
@@ -260,7 +260,7 @@ if [ "$fails" -ne 0 ]; then
   exit 1
 fi
 printf 'OK higgsfield-models: %s tracked models (synced %s, cli %s, plugin %s)\n' \
-  "$(jq '.models | length' < "$CATALOG")" \
-  "$(jq -r '.synced_at' < "$CATALOG")" \
-  "$(jq -r '.cli_version' < "$CATALOG")" \
+  "$(jq '.models | length' -- "$CATALOG")" \
+  "$(jq -r '.synced_at' -- "$CATALOG")" \
+  "$(jq -r '.cli_version' -- "$CATALOG")" \
   "$plugin_ver"

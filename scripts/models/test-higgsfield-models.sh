@@ -151,6 +151,16 @@ else
   bad "dash-prefixed catalog and live-json paths succeed (rc=$dash_rc): $dash_out"
 fi
 
+mkdir -p "$T/dash-cat"
+cp "$CATALOG" "$T/dash-cat/-"
+lcat_rc=0
+lcat_out="$(CDPATH='' cd -P -- "$T/dash-cat" >/dev/null && bash "$CHECK" --catalog - </dev/null 2>&1)" || lcat_rc=$?
+if [ "$lcat_rc" -eq 0 ] && grep -q -e '^OK higgsfield-models' <<< "$lcat_out"; then
+  ok "literal - catalog path reads file not stdin"
+else
+  bad "literal - catalog path reads file not stdin (rc=$lcat_rc): $lcat_out"
+fi
+
 cp "$T/live-match.json" "$T/unreadable.json"
 chmod 000 "$T/unreadable.json"
 if [ ! -r "$T/unreadable.json" ]; then
