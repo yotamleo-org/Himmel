@@ -55,7 +55,7 @@ mkdir -p "$DEST" || fail_write
 TMP="$(mktemp "$DEST/.requirements.toml.XXXXXX")" || fail_write
 trap 'rm -f "$TMP"' EXIT
 install -m 0644 "$SRC" "$TMP" || fail_write
-if ! ln "$TMP" "$TARGET" 2>/dev/null; then
+if ! python3 -c 'import os,sys; os.link(sys.argv[1], sys.argv[2])' "$TMP" "$TARGET" 2>/dev/null; then
   if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then same_or_refuse; fi
   fail_write
 fi
