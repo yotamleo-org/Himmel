@@ -57,6 +57,7 @@ while [ $# -gt 0 ]; do
                  if [ $# -ge 2 ] && [ "${2#-}" = "$2" ]; then RANGE="$2"; shift 2; else RANGE=""; shift; fi;;
     --prompt)    MODE=prompt; shift;;
     --list)      MODE=list; shift;;
+    --classify)  MODE=classify; shift;;
     --ladder)    MODE=ladder; shift;;
     --refresh)   MODE=refresh; shift;;
     --learnings) [ $# -ge 2 ] || { echo "known-findings.sh: --learnings requires a csv path" >&2; exit 2; }; LEARNINGS="$2"; shift 2;;
@@ -70,7 +71,7 @@ while [ $# -gt 0 ]; do
     *) echo "known-findings.sh: unknown option $1" >&2; exit 2;;
   esac
 done
-[ -n "$MODE" ] || { echo "known-findings.sh: one of --diff <range> | --prompt | --list | --ladder | --refresh is required" >&2; exit 2; }
+[ -n "$MODE" ] || { echo "known-findings.sh: one of --diff <range> | --prompt | --list | --classify | --ladder | --refresh is required" >&2; exit 2; }
 case "$PROMO_N" in *[!0-9]*) echo "known-findings.sh: promotion N must be a non-negative integer (got '$PROMO_N')" >&2; exit 2;; esac
 case "$PROMO_M" in *[!0-9]*) echo "known-findings.sh: promotion M must be a non-negative integer (got '$PROMO_M')" >&2; exit 2;; esac
 [ -z "$OPT_BRANCH$OPT_HEAD" ] || [ "$AREA" = 1 ] || { echo "known-findings.sh: --branch and --head are valid only with --diff --area" >&2; exit 2; }
@@ -246,6 +247,20 @@ const attributed = (c, r, requireMatch) => {
   return typeof r.text === "string" && new RegExp(c.match, "i").test(r.text);
 };
 const DAY = 864e5;
+
+if (MODE === "classify") {
+  const input = fs.readFileSync(0, "utf8").split("\n").filter((l) => l.trim());
+  const lines = [];
+  for (const l of input) {
+    let r;
+    try { r = JSON.parse(l); } catch (e) { r = null; }
+    if (!r || typeof r !== "object" || Array.isArray(r)) { console.error("known-findings.sh: --classify: a stdin line is not a JSON object"); process.exit(2); }
+    const c = classes.find((k) => attributed(k, r, true));
+    lines.push(`${r.finding_id ?? ""}\t${c ? c.id : "unclassified"}`);
+  }
+  if (lines.length) console.log(lines.join("\n"));
+  process.exit(0);
+}
 
 if (MODE === "list") {
   // Paste-safe markdown cells: escape | and collapse newlines.

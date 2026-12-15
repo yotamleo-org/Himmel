@@ -6,7 +6,7 @@
 #                            [--members FILE] [--epic KEY] [--dry-run]
 #
 # A pair is (area, class). area = the finding's directory cut to its first three
-# segments; class = the exact `class=` id an amend row carries
+# segments; class = the `class=` id an amend row carries, else known-findings.sh --classify's
 # (unattributed rows are never counted; `new:<slug>` counts as `new-<slug>`).
 # The placeholder labels class-unclassified and class-unattributed never count either.
 # In the rolling window (--days, default 14) a class fires when either holds:
@@ -103,7 +103,7 @@ else
         || die "cannot list merged PRs (pass --merged-file): $(cat "$W/gh.err")"
 fi
 
-LEDGER="$LEDGER" MERGED="$W/merged.txt" DAYS="$DAYS" PR_MIN="$PR_MIN" DEFER_MIN="$DEFER_MIN" node -e '
+CLASSIFY="$HERE/known-findings.sh" LEDGER="$LEDGER" MERGED="$W/merged.txt" DAYS="$DAYS" PR_MIN="$PR_MIN" DEFER_MIN="$DEFER_MIN" node -e '
 const fs = require("fs");
 const e = process.env;
 const merged = new Set(fs.readFileSync(e.MERGED, "utf8").split("\n").map(s => s.trim()).filter(Boolean));
@@ -117,6 +117,7 @@ for (const l of fs.readFileSync(e.LEDGER, "utf8").split("\n")) {
 }
 const areaOf = (f) => { const d = String(f || "").split("/").slice(0, -1).slice(0, 3).join("/"); return d || "."; };
 const pairs = {};
+const rows = [];
 for (const k of Object.keys(first)) {
   const f = first[k];
   if (!(Date.parse(f.ts) >= cutoff) || !merged.has(f.branch)) continue;
@@ -126,7 +127,17 @@ for (const k of Object.keys(first)) {
     if (a.set.verdict) { verdict = a.set.verdict; deferred = verdict === "deferred"; }
     else if (a.set.deferred_to) deferred = true;
   }
-  if (!cls || cls === "unattributed" || verdict === "disproved") continue;
+  if (verdict !== "disproved") rows.push({ f, cls, deferred });
+}
+const open = rows.filter((r) => !r.cls);
+if (open.length) {
+  const res = require("child_process").spawnSync("bash", [e.CLASSIFY, "--classify"], { input: open.map((r) => JSON.stringify(r.f)).join("\n") + "\n", encoding: "utf8" });
+  const out = String(res.stdout || "").split("\n").filter(Boolean);
+  if (res.status !== 0 || out.length !== open.length) { console.error("class-recurrence: known-findings.sh --classify failed: " + String(res.stderr || "").trim()); process.exit(1); }
+  out.forEach((l, i) => { const c = l.split("\t")[1]; if (c && c !== "unclassified") open[i].cls = c; });
+}
+for (const { f, cls, deferred } of rows) {
+  if (!cls || cls === "unattributed") continue;
   const id = cls.replace(/:/g, "-"), p = id + "\t" + areaOf(f.file);
   const e2 = pairs[p] = pairs[p] || { prs: new Set(), def: new Set() };
   e2.prs.add(f.branch); if (deferred) e2.def.add(f.branch);

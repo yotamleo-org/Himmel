@@ -316,6 +316,26 @@ assert_eq "no merged list creates nothing" "0" "$(count '^create' "$JLOG")"
 out=$(cd "$TMP_ROOT" && env -u JIRA_PROJECT_KEY JIRA_CMD="$JSTUB" bash "$CR" --ledger "$LEDGER" --merged-file "$MERGED" 2>&1); rc=$?
 assert_eq "missing JIRA_PROJECT_KEY exits 2" "2" "$rc"
 
+echo "TEST: class_recurrence_delegates: a finding with no amend class takes known-findings.sh --classify's class"
+reset
+KF="$TMP_ROOT/kf-delegate.json"
+printf '%s\n' '{"classes":[{"id":"delegated-class","kind":"fix","rung":"advisory","title":"t","source":"s","globs":["scripts/hooks/**"],"match":"needle","canonical":"c","prompt":false}]}' >"$KF"
+DL="$TMP_ROOT/ledger-delegate.jsonl"; DM="$TMP_ROOT/merged-delegate.txt"
+: >"$DL"; : >"$DM"
+for b in p1 p2 p3 p4 p5; do
+    v=agreed; case "$b" in p1|p2) v=deferred ;; esac
+    printf '{"kind":"finding","ts":"%s","branch":"%s","head":"h-%s","model":"m","finding_id":"fd-1","severity":"imp","file":"scripts/hooks/foo.sh","line":1,"verdict":"%s","text":"a needle in the hook"}\n' "$TS_NEW" "$b" "$b" "$v" >>"$DL"
+    printf '%s\n' "$b" >>"$DM"
+done
+printf '{"kind":"finding","ts":"%s","branch":"p6","head":"h-p6","model":"m","finding_id":"fd-2","severity":"imp","file":"scripts/hooks/foo.sh","line":1,"verdict":"deferred","text":"nothing relevant"}\n' "$TS_NEW" >>"$DL"
+printf 'p6\n' >>"$DM"
+direct=$(cd "$TMP_ROOT" && KNOWN_FINDINGS_FILE="$KF" bash "$SCRIPT_DIR/known-findings.sh" --classify <"$DL" 2>&1 | head -n1 | cut -f2)
+assert_eq "--classify names the class for the finding" "delegated-class" "$direct"
+out=$(cd "$TMP_ROOT" && KNOWN_FINDINGS_FILE="$KF" JIRA_PROJECT_KEY=TST JIRA_CMD="$JSTUB" JLOG="$JLOG" JSTATE="$JSTATE" bash "$CR" --ledger "$DL" --members "$MEMBERS" --merged-file "$DM" --dry-run 2>&1); rc=$?
+assert_eq "delegated run exits 0" "0" "$rc"
+assert_contains "class-recurrence fires the class --classify names" "$out" "class delegated-class: prs=5"
+assert_not_contains "an unclassified finding is never counted" "$out" "unclassified"
+
 echo
 echo "class-recurrence tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

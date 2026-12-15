@@ -279,6 +279,27 @@ contains "promote: --min-branches 1 lets the one-branch class cross" "$pl2" "PRO
 pl3="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" CR_LEDGER="$tmp/promo-ledger.jsonl" KNOWN_FINDINGS_PROMOTE_N=4 bash "$SCRIPT" --ladder 2>&1)"
 not_contains "promote: env N=4 raises the bar" "$pl3" "PROPOSE [spread]"
 KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" CR_LEDGER="$tmp/promo-ledger.jsonl" bash "$SCRIPT" --ladder --min-recurrences x >/dev/null 2>&1; check "promote: non-numeric N exits 2" "$?" "2"
+TAB="$(printf '\t')"
+grep -F '"kind":"finding"' "$tmp/promo-ledger.jsonl" > "$tmp/cl-in.jsonl"
+pf "$(rd 9)" b4 0a0a0a0 f19 elsewhere/x.sh >> "$tmp/cl-in.jsonl"
+printf '{"kind":"finding","ts":"%s","branch":"b4","head":"1b1b1b1","model":"codex","finding_id":"f20","severity":"imp","file":"spread/d.sh","line":1,"verdict":"agreed","text":"nothing relevant"}\n' "$(rd 9)" >> "$tmp/cl-in.jsonl"
+cl="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify < "$tmp/cl-in.jsonl" 2>&1)"; clrc=$?
+check "classify_matches_ladder: exit 0" "$clrc" "0"
+check "classify_matches_ladder: one line per finding" "$(printf '%s\n' "$cl" | wc -l | tr -d ' ')" "20"
+contains "classify_matches_ladder: a glob and match hit takes the class" "$cl" "f1${TAB}spread"
+contains "classify_matches_ladder: another class by its own glob" "$cl" "f10${TAB}prompt-only"
+contains "classify_matches_ladder: a file outside every glob is unclassified" "$cl" "f19${TAB}unclassified"
+contains "classify_matches_ladder: a glob hit whose text misses the match is unclassified" "$cl" "f20${TAB}unclassified"
+cl_spread="$(printf '%s\n' "$cl" | grep -c "${TAB}spread\$")"
+lad_spread="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" CR_LEDGER="$tmp/promo-ledger.jsonl" bash "$SCRIPT" --ladder --min-recurrences 3 --min-branches 2 2>&1 | sed -n 's/.*PROPOSE \[spread\].*recurrences=\([0-9]*\).*/\1/p')"
+check "classify_matches_ladder: the classified count equals the ladder's recurrences" "$cl_spread" "$lad_spread"
+KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify < /dev/null > "$tmp/cl-empty.out" 2>&1; check "classify: empty input exits 0" "$?" "0"
+check "classify: empty input prints nothing" "$(wc -c < "$tmp/cl-empty.out" | tr -d ' ')" "0"
+printf 'not json\n' | KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify >/dev/null 2>&1; check "classify: a non-JSON line exits 2, not a silent skip" "$?" "2"
+
+KNOWN_FINDINGS_FILE="$HERE/testdata/known-findings-prompt/classes.json" bash "$SCRIPT" --prompt > "$tmp/prompt-frozen.txt" 2>&1
+check "prompt_bytes_unchanged: --prompt over the frozen class file is byte-identical to the output captured from main" "$(cmp -s "$tmp/prompt-frozen.txt" "$HERE/testdata/known-findings-prompt/expected.txt" && echo same || echo differs)" "same"
+
 cp "$tmp/promo-kf.json" "$tmp/promo-kf-copy.json"
 pr="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf-copy.json" CR_LEDGER="$tmp/promo-ledger.jsonl" KNOWN_FINDINGS_PROMOTE_N=3 KNOWN_FINDINGS_PROMOTE_M=2 bash "$SCRIPT" --refresh 2>&1)"
 contains "promote: --refresh prints the proposals" "$pr" "PROPOSE [spread] advisory -> gate"
