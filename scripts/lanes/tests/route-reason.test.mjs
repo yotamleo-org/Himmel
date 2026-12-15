@@ -96,7 +96,7 @@ test('a reason lifts converted labels, with the old label preserved in the deny 
     [helper('nonexistent', 'sonnet', 'medium'), 'unknown-kind', 'unknown-kind'],
     [['--helper', '--model', 'sonnet'], 'no-route', 'no-route'],
     [['--helper', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--need-effort'], 'no-effort'],
-    [helper('judge', astra, 'high'), 'kind-mismatch'],
+    [helper('judge', 'gemini-4-hydrogen', 'high'), 'kind-mismatch'],
     [helper('research', 'sonnet', 'medium', '--instance', 'new-instance'), 'no-lane', 'unregistered-instance'],
     [helper('research', 'sonnet', 'medium', '--provider', 'new-provider'), 'unknown-provider', 'unknown-provider'],
     [helper('research', 'sonnet', 'medium', '--exclude-family', 'anthropic'), 'kind-mismatch', 'unknown-provider'],

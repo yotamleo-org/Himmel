@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Astra passes judge gate, policy reroutes to Sol, same-family opt-in works, guard blocks writes.
+# evidence: Astra passes judge gate, policy reroutes to Sol, same-family opt-in works, guard blocks writes!
 # not-shown: Live provider calls, signing and T3 transcripts.
 # billed-exempt: the judge bridge stops at an invalid budget before any request
 # mutate: scripts/lib/judge-calibration.mjs:61
