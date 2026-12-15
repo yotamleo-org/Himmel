@@ -3263,7 +3263,7 @@ EOF
     done <<EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
-    [ "$wt_skipped" -eq 0 ] || echo "    skipped $wt_skipped behind project entr$([ "$wt_skipped" -eq 1 ] && echo y || echo ies) of linked worktrees (they use the primary checkout and user-scope installs); prune them: bash scripts/setup/dedupe-plugin-installs.sh --prune-worktrees --apply"
+    [ "$wt_skipped" -eq 0 ] || echo "    skipped $wt_skipped behind project entr$([ "$wt_skipped" -eq 1 ] && echo y || echo ies) of linked worktrees (a user-scope install covers them); prune them: bash scripts/setup/dedupe-plugin-installs.sh --prune-worktrees --apply"
     [ "$n" -gt 0 ] || [ "$wt_skipped" -gt 0 ] || echo "    every @himmel plugin is current and its cache matches the checkout."
     return 0
 }
