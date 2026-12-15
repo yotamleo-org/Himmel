@@ -37,7 +37,8 @@ echo "$out" | sed "s|$w/||g" | sed 's/^/  /'
 
 chmod 600 "$HIMMEL_INSTALLED_PLUGINS_JSON"
 after="$(cksum < "$HIMMEL_INSTALLED_PLUGINS_JSON")"
-baks="$(find "$w" -maxdepth 1 -name 'installed_plugins.json.bak-*' | wc -l | tr -d ' ')"
+baks=0
+for b in "$w"/installed_plugins.json.bak-*; do [ -e "$b" ] && baks=$((baks + 1)); done
 
 [ "$rc" = 1 ] || fail "the helper exited $rc, not 1"
 case "$err" in *"cannot read"*) ;; *) fail "the helper printed no diagnostic" ;; esac
