@@ -25,6 +25,8 @@ no_canary() {
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-migrate-env.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
+export HIMMEL_CONFIG_AUDIT_ENV_FILE="$TMP/decoy.env"
+printf 'DECOY_SENTINEL=1\n' > "$HIMMEL_CONFIG_AUDIT_ENV_FILE" || exit 1
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMELCTL_OPERATOR_PROC="$REPO/scripts/himmelctl/test/fixtures/operator-proc-clean"
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
@@ -746,6 +748,7 @@ lacks "R13 no config-audit copy holds JIRA_API_TOKEN" "JIRA_API_TOKEN" "$cab_all
 lacks "R13 no config-audit copy holds READ_SECRET" "READ_SECRET" "$cab_all"
 lacks "R13 no config-audit copy holds BITBUCKET_API_TOKEN" "BITBUCKET_API_TOKEN" "$cab_all"
 has "R13 a config-audit copy keeps its config line" "HANDOVER_DIR=" "$cab_all"
+lacks "R13 every config-audit copy is of the migrated .env" "DECOY_SENTINEL" "$cab_all"
 for f in $cab; do
     d=$(dirname "$f")
     ok=$(node -e 'const fs=require("fs"),c=require("crypto"),d=process.argv[1];

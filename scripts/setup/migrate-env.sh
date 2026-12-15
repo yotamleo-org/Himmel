@@ -833,7 +833,7 @@ write_policy() {
     for key in "$@"; do
         line=$(env_extract "$envfile" "$key")
         printf '%s=%s\n' "$key" "$(_load_dotenv_trim "${line#*=}")"
-    done | node -e '
+    done | HIMMEL_CONFIG_AUDIT_ENV_FILE="$envfile" node -e '
         const fs = require("fs");
         const [file, forced, lib] = process.argv.slice(1);
         const lines = fs.readFileSync(0, "utf8").split("\n");
