@@ -781,6 +781,9 @@ BASE=$SBASE verdict_exact del_replaced_by_dir scripts/zzs/del/a.sh scripts/zzs/d
 printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
 PATH="$T/shim:$PATH" BASE=$SBASE verdict del_replaced_by_dir_show_fails ALL
 rm -f "$T/shim/git"
+printf '#!/bin/sh\ncase " $* " in *" show "* | *" ls-tree "* | *" cat-file "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict del_replaced_by_dir_show_and_probe_fail ALL
+rm -f "$T/shim/git"
 
 sreset; printf '# touched\n' >> scripts/zzs/pipe/lib.sh; commit_case index_stage
 printf '#!/bin/sh\nexit 2\n' > "$T/shim/cut"; chmod +x "$T/shim/cut"

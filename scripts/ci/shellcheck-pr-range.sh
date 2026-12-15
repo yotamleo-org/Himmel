@@ -416,13 +416,17 @@ is_shell() {
     *.md | *.markdown | *.txt | *.rst | *.json | *.jsonc | *.yml | *.yaml | *.toml | *.xml | *.html | *.htm | *.css | *.svg | *.png | *.jpg | *.jpeg | *.gif | *.ico | *.pdf | *.lock | *.tsv | *.csv | *.js | *.mjs | *.cjs | *.jsx | *.ts | *.tsx | *.py | *.rb | *.sql | *.gql | *.graphql) ;;
     *) return 0 ;;
   esac
-  local first='' src=$1 mb
+  local first='' src=$1 mb base_entry
   if [ ! -f "$1" ]; then
     mb=$(git merge-base "${rng%%...*}" "${rng##*...}") || run_all "merge base lookup failed"
     if git show "$mb:$1" > "$dz.b" 2> /dev/null; then
       src=$dz.b
-    elif git cat-file -e "$mb:$1" 2> /dev/null || { [ ! -e "$1" ] && [ ! -L "$1" ]; }; then
-      run_all "base content of deleted $1 unreadable"
+    else
+      base_entry=$(git --literal-pathspecs ls-tree --name-only "$mb" -- "$1" 2> /dev/null) || run_all "base lookup of $1 failed"
+      if [ -n "$base_entry" ] || { [ ! -e "$1" ] && [ ! -L "$1" ]; }; then
+        run_all "base content of deleted $1 unreadable"
+      fi
+      return 1
     fi
   fi
   # read-sink-ok: $src is a path from the PR's own git diff or tracked tree (or its base copy), read for its first line only and never echoed
