@@ -21,7 +21,27 @@ INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-node scripts/himmelctl/bin.js install --sc
 UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
 DOCTOR_CMD="${HIMMEL_T3_DOCTOR_CMD:-NODE_MAJOR_DRIFT_OK=1 bash scripts/himmel-doctor.sh --no-color}"
 UNINSTALL_CMD="${HIMMEL_T3_UNINSTALL_CMD:-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state}"
-INV_ALLOW="${HIMMEL_T3_INV_ALLOW:-/(\.npm/_cacache|\.cache/node-gyp|\.cache/qmd/models|\.bun/install/cache|\.claude/plugins/cache)(/|$)}"
+INV_ALLOW_HOME=(
+    'third-party caches other tools write while himmel runs (manifest row third-party-caches, class keep)::\.npm/_cacache(/|$)|\.cache/node-gyp(/|$)|\.cache/qmd/models(/|$)|\.bun/install/cache(/|$)|\.claude/plugins/cache(/|$)'
+    'npm update-check stamp, npm writes it::\.npm/_update-notifier-last-checked$'
+    'Claude Code config and lock, theirs::\.claude\.json[^/]*$'
+    'Claude Code config backups, theirs::\.claude/backups(/|$)'
+    'Claude Code plugin registry files, theirs; the directory and marketplaces directory only::\.claude/plugins(/\.last_inuse_sweep|/installed_plugins\.json|/known_marketplaces\.json|/marketplaces)?$'
+    'default qmd index and config, kept by default (manifest row qmd-fork, class state; --purge-state is not widened to it)::\.cache/qmd(/index\.sqlite(-shm|-wal)?)?$|\.config/qmd(/index\.yml|/index\.yml\.lock\.sqlite)?$'
+    'bun global directories above the removed qmd link, directories only::\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?$'
+    'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/tmp)?$'
+    'parent directories of the removed unit and shims, directories only (a shim or qmd-daemon.service inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
+)
+INV_ALLOW_TMP=(
+    'bun, node-gyp and Claude Code scratch under /tmp::bunx-[0-9]+-node-gyp@latest(/|$)|\.[0-9a-f]+-C4\.node-gyp(/|$)|claude-[0-9]+(/|$)'
+)
+inv_allow_default() {
+    local e home="" tmp=""
+    for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
+    for e in "${INV_ALLOW_TMP[@]}"; do tmp="$tmp|${e#*::}"; done
+    printf '^(/(home/[^/]+|root)/(%s)|/tmp/(%s))' "${home#|}" "${tmp#|}"
+}
+INV_ALLOW="${HIMMEL_T3_INV_ALLOW:-$(inv_allow_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
@@ -447,7 +467,8 @@ inv_offenders() {
         /^== CONTENT-CHANGED/ {sec="c"; next}
         /^== META-CHANGED/ {sec="m"; next}
         /^== \/etc/ {sec=""; if ($0 !~ /added=\[\] removed=\[\] changed=\[\]/) print $0; next}
-        /^== (sys|tmp)\.meta/ {sec=""; if ($0 !~ /added=\[\] removed=\[\] meta-changed=\[\]/) print $0; next}
+        /^== tmp\.meta/ {sec=""; n=split($0, q, sprintf("%c", 39)); for (i=2; i<=n; i+=2) if (q[i] ~ /^\//) print q[i]; next}
+        /^== sys\.meta/ {sec=""; if ($0 !~ /added=\[\] removed=\[\] meta-changed=\[\]/) print $0; next}
         /^###/ {next}
         sec=="ar" && NF>=3 {print $3; next}
         (sec=="c" || sec=="m") && NF>=1 {sub(/:$/, "", $1); print $1}' | { if [ -n "$INV_ALLOW" ]; then grep -v -E "$INV_ALLOW"; else cat; fi; } | grep . || true

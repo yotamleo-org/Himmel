@@ -300,6 +300,7 @@ _ix_graph_choices_graphs=$(m_index graph-choices-graphs) || exit 2
 _ix_obs=$(m_index observability-registry) || exit 2
 _ix_shims=$(m_index himmelctl-shims) || exit 2
 _ix_qmdw=$(m_index qmd-wrapper) || exit 2
+_ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
@@ -2832,6 +2833,37 @@ for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 remove_command_shim "$_ix_qmdw" qmd qmd
+qmd_boot_unit_is_ours() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  grep -q '^Description=Himmel qmd search server' "$1" 2>/dev/null || return 1
+  grep -q '^ExecStart=.*ensure-qmd-daemon\.sh' "$1" 2>/dev/null
+}
+remove_qmd_boot_unit() {
+  local _u _w _name _sc
+  _u="$(m_path "$_ix_qmdunit")"; _name="${_u##*/}"
+  _w="${_u%/*}/default.target.wants/$_name"; _sc="${QMD_SYSTEMCTL:-systemctl}"
+  if [ "$HALTED" -eq 1 ]; then
+    STEPS_INCOMPLETE+=("[8/8] qmd boot unit: skipped — halted after an earlier failure")
+  elif ! class_removes "$_ix_qmdunit"; then
+    echo "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
+  elif [ ! -e "$_u" ] && [ ! -L "$_u" ]; then
+    echo "  absent, skipping: $_u"
+  elif target_has_symlinked_component_below_home "$_u"; then
+    echo "  kept: $_u — a path component under HOME is a symlink; himmel will not remove through it"
+  elif ! qmd_boot_unit_is_ours "$_u"; then
+    echo "  kept: $_u — not himmel's (no himmel qmd unit marker)"
+  elif { [ ! -L "$_w" ] || guarded run rm -f -- "$_w"; } && guarded run rm -f -- "$_u"; then
+    if [ "$DRY_RUN" -eq 0 ]; then
+      echo "  removed: $_u"
+      command -v "$_sc" >/dev/null 2>&1 && ! "$_sc" --user daemon-reload \
+        && echo "  WARN: systemd user manager reload failed — run: systemctl --user daemon-reload" >&2
+    fi
+  else
+    echo "  ERROR: failed to remove $_u — residue remains; remove it manually." >&2
+    fail_step "[8/8] qmd boot unit: $_u could not be removed"
+  fi
+}
+remove_qmd_boot_unit
 for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   _cf="$(m_path "$_ix")"
   if [ "$HALTED" -eq 1 ]; then

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: after the real installers write the himmelctl and qmd shims and a pinned qmd fork checkout, the real scripts/uninstall.sh --purge-state leaves no himmel shim in the bin dir and no fork, and a foreign qmd, himmel and himmelctl.js in another home all survive.
+# evidence: after the real installers write the himmelctl and qmd shims and a pinned qmd fork checkout, the real scripts/uninstall.sh --purge-state leaves no himmel shim in the bin dir, no fork and no qmd-daemon.service boot unit or enable link, and a foreign qmd, himmel, himmelctl.js and qmd-daemon.service in another home all survive.
 # not-shown: a full himmelctl install (bun, network and plugins are not run here; the T3 lifecycle run on a clean-room VM covers it) and macOS
-# not-shown: the qmd daemon unit, the qmd index and the runtime state in the home state dir, which uninstall still leaves
+# not-shown: the qmd index and the runtime state in the home state dir, which uninstall still leaves, and a real systemd user manager (a stub systemctl stands in)
 set -u
 hm=".h""immel"
 
@@ -62,6 +62,21 @@ l.writeMarkedLauncher(process.argv[2] + "/himmel", sh, 0o755);
       --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null ) 2>/dev/null
 
+echo "2b. the qmd boot unit, written by the real ensure-qmd-daemon.sh --install-boot-unit (a stub systemctl makes the enable link)"
+bad=""
+stub="$w/stub"
+mkdir -p "$stub" "$w/foreign/.config/systemd/user"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$*" >> "$HOME/systemctl.log"\ncase "$2" in enable) mkdir -p "$HOME/.config/systemd/user/default.target.wants" && ln -sf "$HOME/.config/systemd/user/$3" "$HOME/.config/systemd/user/default.target.wants/$3" ;; esac\nexit 0\n' > "$stub/systemctl"
+chmod 755 "$stub/systemctl"
+unit="$w/fh/.config/systemd/user/qmd-daemon.service"
+wants="$w/fh/.config/systemd/user/default.target.wants/qmd-daemon.service"
+export QMD_SYSTEMCTL="$stub/systemctl"
+bash "$repo/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" --install-boot-unit >/dev/null 2>&1
+[ -f "$unit" ] || bad="$bad unit-not-written"
+[ -L "$wants" ] || bad="$bad enable-link-not-written"
+echo "   boot unit before uninstall: $([ -f "$unit" ] && echo present || echo absent), enable link: $([ -L "$wants" ] && echo present || echo absent)"
+
 list_bin() {
     local f
     for f in "$1"/* "$1"/.[!.]*; do
@@ -71,7 +86,6 @@ list_bin() {
 echo "   bin dir before uninstall:"
 list_bin "$bin"
 echo "   qmd fork before uninstall: $([ -d "$fork" ] && echo present || echo absent)"
-bad=""
 for n in himmel himmelctl himmelctl.js qmd; do [ -f "$bin/$n" ] || bad="$bad shim-$n-not-written"; done
 [ -d "$fork" ] || bad="$bad fork-not-written"
 
@@ -83,6 +97,9 @@ printf '#!/bin/sh\necho my own qmd\n' > "$fbin/qmd"
 printf '#!/bin/sh\necho my own himmel\n' > "$fbin/himmel"
 ln -s "$w/elsewhere" "$fbin/himmelctl.js"
 for n in qmd himmel; do cp "$fbin/$n" "$w/keep-$n"; done
+funit="$w/foreign/.config/systemd/user/qmd-daemon.service"
+printf '[Unit]\nDescription=my own qmd\n[Service]\nExecStart=/bin/true\n' > "$funit"
+cp "$funit" "$w/keep-unit"
 
 echo "4. run the real scripts/uninstall.sh --purge-state in each home"
 out="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
@@ -97,6 +114,9 @@ for n in himmel himmelctl himmelctl.js qmd; do
     [ ! -e "$bin/$n" ] && [ ! -L "$bin/$n" ] || bad="$bad shim-$n-left-behind"
 done
 [ ! -d "$fork" ] || bad="$bad fork-left-behind"
+echo "   boot unit after uninstall: $([ -e "$unit" ] && echo present || echo absent), enable link: $([ -e "$wants" ] || [ -L "$wants" ] && echo present || echo absent)"
+[ ! -e "$unit" ] || bad="$bad boot-unit-left-behind"
+{ [ ! -e "$wants" ] && [ ! -L "$wants" ]; } || bad="$bad enable-link-left-behind"
 
 export HOME="$w/foreign"
 export HIMMEL_PROVENANCE_DIR="$w/foreign/$hm"
@@ -111,6 +131,7 @@ for n in qmd himmel; do
     cmp -s "$fbin/$n" "$w/keep-$n" || bad="$bad foreign-$n-lost"
 done
 [ -L "$fbin/himmelctl.js" ] || bad="$bad foreign-himmelctl.js-lost"
+cmp -s "$funit" "$w/keep-unit" || bad="$bad foreign-qmd-daemon.service-lost"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

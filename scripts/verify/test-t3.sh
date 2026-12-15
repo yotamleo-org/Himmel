@@ -188,6 +188,21 @@ printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalle
 check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: a broken allowlist regex is a setup failure" inlib 'INV_ALLOW="("; inv_offenders "$1" >/dev/null 2>&1; [ $? -eq 4 ]' "$INV"
 check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+{
+    printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n'
+    for p in .claude.json .claude.json.lock .claude/backups/.claude.json.backup.1 .claude/plugins/installed_plugins.json .claude/plugins/known_marketplaces.json .npm/_update-notifier-last-checked .cache/qmd/index.sqlite .config/qmd/index.yml .himmel/session-runs.jsonl .himmel/state/doctor-cadence/last.tsv .himmel/stop-queue/queue.jsonl; do
+        printf 'f\t644\t1\t/home/h/%s\t\n' "$p"
+    done
+    for p in .config/systemd/user .local/bin .bun/install/global/node_modules/@tobilu; do printf 'd\t755\t0\t/home/h/%s\t\n' "$p"; done
+} >"$INV/inv-uninstalled/home.meta"
+printf 'd\t755\t0\t/tmp/bunx-1000-node-gyp@latest\t\nd\t755\t0\t/tmp/claude-1000\t\n' >"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: the kept and non-himmel host files are allowed by default" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+for bad in .local/bin/himmelctl .local/bin/himmel .local/bin/himmelctl.js .local/bin/qmd .config/systemd/user/qmd-daemon.service .config/systemd/user/default.target.wants/qmd-daemon.service .himmel/qmd-fork .himmel/provenance.jsonl .claude/himmel/state.json .himmel/state/qmd-daemon.env; do
+    printf 'f\t644\t1\t/home/h/%s\t\n' "$bad" >>"$INV/inv-uninstalled/home.meta"
+    check "inventory verdict: a leftover $bad still fails by default" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "/home/h/$bad"
+done
+printf 'd\t755\t0\t/tmp/himmel-leftover\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a leftover /tmp path of himmel's is an offender, bun and Claude scratch is not" inlib 'o="$(inv_offenders "$1")"; grep -q -F /tmp/himmel-leftover <<<"$o" && ! grep -q -E "bunx|claude-1000" <<<"$o"' "$INV"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
 check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"

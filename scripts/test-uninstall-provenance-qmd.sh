@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2034 # SC2016: the RED35 fixtures write literal shell text into scratch launchers; the CASE_QMD_* values are read by run_uninstall in the sourced fixture
-# test-uninstall-provenance-qmd.sh -- the RED20-RED32 cases (the qmd fork checkout and collection).
+# test-uninstall-provenance-qmd.sh -- the RED20-RED37 cases (the qmd fork checkout and collection).
 # One of four files (test-uninstall-provenance.sh, -qmd, -legacy, -tty-block) split from one 525 s
 # suite so no CI shard is bounded by it. The shared fixture is
 # scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
@@ -662,5 +662,42 @@ case "$probe36d" in
   *) check "RED36d: the real-home probe could load uninstall.sh" "$probe36d" "0 or 1" ;;
 esac
 unset probe36d
+
+echo "==== RED37: --purge-state removes the qmd boot unit himmel wrote (and its enable link), nothing else ===="
+_red37_seed() {
+  U37="$CASE_DIR/.config/systemd/user"; mkdir -p "$U37/default.target.wants"
+  printf '[Unit]\nDescription=Himmel qmd search server (starts before the chief and workers)\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env bash "/gone/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"\n\n[Install]\nWantedBy=default.target\n' > "$U37/qmd-daemon.service"
+  ln -s "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
+  cp "$U37/qmd-daemon.service" "$U37/qmd-daemon-named.service"
+  SC37="$CASE_DIR/systemctl-calls.log"; : > "$SC37"
+  printf '#!/bin/sh\necho "$*" >> "%s"\n' "$SC37" > "$CASE_DIR/fake-systemctl"; chmod 755 "$CASE_DIR/fake-systemctl"
+  export QMD_SYSTEMCTL="$CASE_DIR/fake-systemctl"
+}
+new_case red37a
+_red37_seed
+out37a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37a=$?
+check "RED37a: uninstall exit status" "$rc37a" "0"
+check "RED37a: the qmd-daemon.service unit is removed" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37a: its enable symlink is removed (not left dangling)" "$([ -e "$U37/default.target.wants/qmd-daemon.service" ] || [ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37a: a named-index unit is not touched" "$([ -e "$U37/qmd-daemon-named.service" ] && echo present || echo gone)" "present"
+check "RED37a: the user manager is reloaded once" "$(grep -c -e '--user daemon-reload' "$SC37")" "1"
+check "RED37a: nothing is stopped or disabled through systemctl" "$(grep -c -E 'stop|disable|--now' "$SC37")" "0"
+
+new_case red37b
+_red37_seed
+out37b=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc37b=$?
+check "RED37b: uninstall exit status" "$rc37b" "0"
+check "RED37b: without --purge-state the unit is kept" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "present"
+check "RED37b: without --purge-state the enable link is kept" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+
+new_case red37c
+_red37_seed
+printf '[Unit]\nDescription=my own qmd\n[Service]\nExecStart=/bin/true\n' > "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37c-keep"
+out37c=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37c=$?
+check "RED37c: uninstall exit status" "$rc37c" "0"
+check "RED37c: a qmd-daemon.service that is not himmel's survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37c-keep")"
+check "RED37c: its enable link survives" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c
 
 uninstall_prov_finish
