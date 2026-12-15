@@ -2341,6 +2341,15 @@ done >"$TMPDIR/.survivors"
 exit "$rc"'
 
 _sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
+_sbx_is_same_or_ancestor() {
+  local cand="$1" a="$2"
+  [ -n "$a" ] || return 1
+  while :; do
+    [ "$cand" -ef "$a" ] && return 0
+    [ "$a" = "/" ] && return 1
+    a="${a%/*}"; [ -n "$a" ] || a="/"
+  done
+}
 _sandbox_setup() {
   local _d _r _common _primary _path
   _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
@@ -2360,10 +2369,17 @@ _sandbox_setup() {
     [ -d "$_d" ] || continue
     _r=$(cd -P -- "$_d" && pwd -P) || continue
     [ "$_r" != "/" ] || continue
+    [ ! "$_r" -ef / ] || continue
     case "$HOME/" in "$_r"/*) continue ;; esac
     case "$_sbx_pw/" in "$_r"/*) continue ;; esac
     case "$REPO_ROOT/" in "$_r"/*) continue ;; esac
     [ -z "$_primary" ] || case "$_primary/" in "$_r"/*) continue ;; esac
+    ! _sbx_is_same_or_ancestor "$_r" "$HOME" || continue
+    ! _sbx_is_same_or_ancestor "$_r" "$_sbx_pw" || continue
+    ! _sbx_is_same_or_ancestor "$_r" "$REPO_ROOT" || continue
+    [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
+    [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
+    [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
     _sbx_base+=(--ro-bind "$_r" "$_d")
   done
   case "$_common/" in

@@ -2201,6 +2201,41 @@ SHEOF
   else
     fail "39e: rc=$rc39e out: $out39e"
   fi
+  mkdir -p "$sb35/home/binddir" "$sb35/suites39f"
+  ln "$sb35/tree/.env" "$sb35/home/binddir/.env"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/binddir/.env"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/binddir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f=$?
+  if [ "$rc39f" -eq 0 ] && grepq "$out39f" -F '[PASS]'; then
+    pass "39f: a PATH dir hardlinking the checkout .env is skipped"
+  else
+    fail "39f: rc=$rc39f out: $out39f"
+  fi
+  rm -f "$sb35/home/binddir/.env"
+  mkdir -p "$sb35/home/bindtree" "$sb35/other"
+  sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER" > "$sb35/helper.sh"
+  cat > "$sb35/bindcheck.sh" <<'SHEOF'
+. "$1/helper.sh"
+mount --bind "$1/tree" "$1/home/bindtree" || exit 9
+_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/tree/scripts/ci" || exit 1
+_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/other" && exit 2
+exit 0
+SHEOF
+  unshare -rm bash "$sb35/bindcheck.sh" "$sb35" >/dev/null 2>&1; rc39g=$?
+  if [ "$rc39g" -eq 0 ]; then
+    pass "39g: a bind-mount alias of an ancestor of the checkout is recognized, an unrelated dir is not"
+  elif [ "$rc39g" -eq 9 ]; then
+    echo "  [SKIP] 39g: no unprivileged mount namespace here (rc=$rc39g)"
+  else
+    fail "39g: rc=$rc39g"
+  fi
   rm -rf "$sb35"
 fi
 
