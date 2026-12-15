@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Astra passes the judge model gate, operator denials reroute to Sol, same-family preflight requires opt-in and marks the result, and the guard blocks policy writes.
+# evidence: Astra passes judge gate, policy reroutes to Sol, same-family opt-in works, guard blocks writes.
 # not-shown: Live provider calls, signing and T3 transcripts.
 # billed-exempt: the judge bridge stops at an invalid budget before any request
 # mutate: scripts/lib/judge-calibration.mjs:61
@@ -19,7 +19,7 @@ policy=$w/lane-policy.json
 export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH=$policy
 git init -qb feat/example "$HIMMEL_REPO"
 cd "$HIMMEL_REPO" || exit 2
-git -c user.name=test -c user.email=test@example.test commit --allow-empty -qm example
+git -c user.name=test -c user.email=test commit --allow-empty -qm example
 head=$(git rev-parse HEAD)
 bash "$root/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
 route() {
