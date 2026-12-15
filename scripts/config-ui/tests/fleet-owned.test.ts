@@ -2,6 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeT3Stores, ownedPids, runCmd, procRootOf, readFleet, realFs, t3StoreStats, type FsLike, type OwnedDeps } from "../agui/fleet";
@@ -238,4 +239,78 @@ test("12586: a command killed at its output limit is a failure, not a partial ta
   expect(await runCmd("printf", ["a b"])).toBe("a b");
   expect(await runCmd("sh", ["-c", "printf x; exit 1"])).toBe("x");
   expect(await runCmd("sh", ["-c", "printf x; kill -TERM $$"])).toBeNull();
+});
+
+type Linked = { scopes: Record<string, number[]>; acp?: Record<number, string>; codex?: Record<number, string[]>; bound?: [string, string][]; natives?: [string, string, string?][] };
+const NATIVE = (n: number) => `01a20000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+function linked(l: Linked) {
+  const h = host((w) => {
+    for (const pids of Object.values(l.scopes)) for (const pid of pids) {
+      const inst = l.acp?.[pid];
+      w.procs.push({ pid, ppid: 100, start: 9000 + pid, cwd: "/work/wt-a", argv: inst ? ["agy", "acp", "--gemini-dir", join("/u", createHash("sha256").update(inst).digest("hex"))] : undefined });
+    }
+    Object.assign(w.scopes, l.scopes);
+  });
+  for (const [pid, ids] of Object.entries(l.codex ?? {})) {
+    mkdirSync(join(h.proc, pid, "fd"));
+    ids.forEach((id, i) => symlinkSync(`/u/codex/thread-writer-locks/${id}.lock`, join(h.proc, pid, "fd", String(10 + i))));
+  }
+  const db = new Database(h.db);
+  db.exec(`CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, status TEXT, provider_instance_id TEXT);
+    CREATE TABLE orchestration_v2_projection_provider_session_bindings (provider_session_id TEXT, thread_id TEXT);`);
+  const bind = (id: string, status: string, inst: string, thread: string) => {
+    db.query("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?,?)").run(id, status, inst);
+    db.query("INSERT INTO orchestration_v2_projection_provider_session_bindings VALUES (?,?)").run(id, thread);
+  };
+  (l.bound ?? []).forEach(([inst, thread], i) => bind(`s${i}`, "ready", inst, thread));
+  bind("gone", "stopped", "antigravity_chief", "thr-b");
+  for (const [native, thread, forkedFrom] of l.natives ?? []) {
+    db.query("INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, driver, payload_json) VALUES (?,?,?,?)")
+      .run(`pt-${native}`, thread, "codex", JSON.stringify({ nativeThreadRef: { nativeId: native }, forkedFrom: forkedFrom ? { providerThreadId: `pt-${forkedFrom}` } : null }));
+  }
+  db.close();
+  return h;
+}
+const threadsOf = async (h: Host) => Object.fromEntries((await reader(h).read()).t3Threads!.map((t) => [t.threadId, { pids: t.pids.filter((p) => p >= 1000).sort((a, b) => a - b), shared: [...(t.sharedPids ?? [])].sort((a, b) => a - b) }]));
+
+test("12722: an ACP scope is attributed to the thread its instance's live session is bound to", async () => {
+  const t = await threadsOf(linked({ scopes: { "t3code-acp-chief.scope": [1000, 1001] }, acp: { 1000: "antigravity_chief" }, bound: [["antigravity_chief", CHIEF]] }));
+  expect(t[CHIEF]).toEqual({ pids: [1000, 1001], shared: [] });
+  expect([t["thr-a"].pids, t["thr-b"].pids]).toEqual([[], []]);
+});
+
+test("12722: an ACP instance serving two threads lists its pids under both and marks them shared", async () => {
+  const t = await threadsOf(linked({ scopes: { "t3code-acp-x.scope": [1000] }, acp: { 1000: "antigravity" }, bound: [["antigravity", CHIEF], ["antigravity", "thr-b"]] }));
+  expect(t[CHIEF]).toEqual({ pids: [1000], shared: [1000] });
+  expect(t["thr-b"]).toEqual({ pids: [1000], shared: [1000] });
+});
+
+test("12722: two ACP scopes of one instance are not attributed through its bindings", async () => {
+  const t = await threadsOf(linked({ scopes: { "t3code-acp-x.scope": [1000], "t3code-acp-y.scope": [1002] }, acp: { 1000: "antigravity", 1002: "antigravity" }, bound: [["antigravity", CHIEF]] }));
+  expect(t[CHIEF].pids).toEqual([]);
+});
+
+test("12722: a Codex scope is attributed to the thread whose writer lock it holds, a native subagent to its parent", async () => {
+  const t = await threadsOf(linked({ scopes: { "t3code-codex-w.scope": [1000, 1001] }, codex: { 1000: [NATIVE(1), NATIVE(2)] }, natives: [[NATIVE(1), "thr-b"], [NATIVE(2), "thread:subagent:x", NATIVE(1)]] }));
+  expect(t["thr-b"]).toEqual({ pids: [1000, 1001], shared: [] });
+  expect(t["thr-a"].pids).toEqual([]);
+});
+
+test("12722: a Codex app-server with two loaded threads is shared, also when the second one is not listed", async () => {
+  for (const second of ["thr-a", "thr-old", null]) {
+    const t = await threadsOf(linked({ scopes: { "t3code-codex-s.scope": [1000] }, codex: { 1000: [NATIVE(1), NATIVE(2)] }, natives: [[NATIVE(1), "thr-b"], ...(second ? [[NATIVE(2), second] as [string, string]] : [])] }));
+    expect(t["thr-b"]).toEqual({ pids: [1000], shared: [1000] });
+  }
+});
+
+test("12722: a child reading another thread's rollout file does not make a Codex scope shared", async () => {
+  const h = linked({ scopes: { "t3code-codex-r.scope": [1000, 1001] }, codex: { 1000: [NATIVE(1)], 1001: [] }, natives: [[NATIVE(1), "thr-b"], [NATIVE(2), "thr-a"]] });
+  symlinkSync(`/u/codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-${NATIVE(2)}.jsonl`, join(h.proc, "1001", "fd", "3"));
+  const t = await threadsOf(h);
+  expect(t["thr-b"]).toEqual({ pids: [1000, 1001], shared: [] });
+});
+
+test("12722: a Codex scope with no loaded thread is not attributed by a child's working directory", async () => {
+  const t = await threadsOf(linked({ scopes: { "t3code-codex-i.scope": [1000] } }));
+  expect(t["thr-a"].pids).toEqual([]);
 });

@@ -214,7 +214,11 @@ assert_eq "D6 load_dotenv on Darwin takes a secret key from the Keychain, not .e
 DABS="$TMP/dabs-bin"
 mkdir -p "$DABS"
 cp "$SBIN/uname" "$DABS/uname"
-got=$( (cd "$REPO" && export HOME="$DHOME" PATH="$DABS:$PATH" && unset TEST_HS_D && "$HS" status 2>/dev/null | sed -n 1p) )
+for _l_t in "$NOST"/*; do
+    ln -sf "$_l_t" "$DABS/${_l_t##*/}"
+done
+assert_eq "D5 the absent-binary PATH has no security" "" "$(PATH="$DABS" command -v security)"
+got=$( (cd "$REPO" && export HOME="$DHOME" PATH="$DABS" && unset TEST_HS_D && "$HS" status 2>/dev/null | sed -n 1p) )
 assert_eq "D5 no security binary: the keyring is absent" "keyring: absent" "$got"
 
 if [ "$(uname -s)" = Darwin ]; then
