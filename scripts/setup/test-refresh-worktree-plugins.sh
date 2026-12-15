@@ -263,6 +263,8 @@ jq -n --arg p "$T/wt-local" --arg q "$PRIMARY" '{"version":2,"plugins":{"nouser@
     {"scope":"project","version":"1.0.0","projectPath":$p}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
 out="$(bash "$REFRESH" --status-only --path "$T/wt-local")"
 check "--status-only stale: stdout is the single token STALE" "$out" "STALE"
+out="$(bash "$REFRESH" --status-only --check --path "$T/wt-local")"; rc=$?
+check "--status-only --check on a primary-only stale entry: silent exit 0" "$rc:$out" "0:"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

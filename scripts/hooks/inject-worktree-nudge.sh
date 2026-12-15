@@ -42,7 +42,11 @@ if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
 _wn_anchor="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$_wn_anchor" ] || _wn_anchor="$(pwd)"
-_wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null || true)"
+if _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null && printf x)"; then
+    _wn_root="${_wn_root%x}"; _wn_root="${_wn_root%$'\n'}"
+else
+    exit 0
+fi
 [ -n "$_wn_root" ] || exit 0
 _wn_root="${_wn_root%/}"
 _wn_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../setup" && pwd -P)/refresh-worktree-plugins.sh"

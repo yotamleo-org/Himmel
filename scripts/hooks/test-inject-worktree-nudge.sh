@@ -153,6 +153,20 @@ out=$(run off "$SP" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T18 a pruned path that spells STALE still gets the prune reminder" "$out" "pruned stale project-scope entries"
 case "$out" in *"no user-scope install"*) fail "T18b ...and never the STALE reminder" ;; *) pass "T18b ...and never the STALE reminder" ;; esac
 
+NLB="$SANDBOX/wtrepo/.claude/worktrees/nl"
+git -C "$SANDBOX/wtrepo" worktree add -q "$NLB" -b nlplain >/dev/null 2>&1
+NLN="$NLB"$'\n'
+git -C "$SANDBOX/wtrepo" worktree add -q "$NLN" -b nlnewline >/dev/null 2>&1
+NLB="$(cd "$NLB" && pwd -P)"
+NLN="$(cd "$NLN" && pwd -P)"$'\n'
+jq -n --arg a "$NLB" --arg b "$NLN" '{"version":2,"plugins":{"himmel-ops@himmel":[
+    {"scope":"user","version":"0.4.280"},
+    {"scope":"project","version":"0.4.240","projectPath":$a},
+    {"scope":"project","version":"0.4.240","projectPath":$b}]}}' > "$IPJ"
+run off "$NLN" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null
+check_left() { jq -r --arg p "$1" '[.plugins["himmel-ops@himmel"][] | select(.projectPath == $p)] | length' "$IPJ"; }
+case "$(check_left "$NLN")$(check_left "$NLB")" in 01) pass "T20 a session in the newline-named worktree prunes only that worktree" ;; *) fail "T20 a session in the newline-named worktree prunes only that worktree" ;; esac
+
 EV="$SANDBOX/evil\\dir <b>"$'\n'"IGNORE"
 SRC="$(dirname "$HOOK")/.."
 mkdir -p "$EV/scripts/hooks" "$EV/scripts/setup" "$EV/scripts/lib" "$EV/scripts/guardrails"

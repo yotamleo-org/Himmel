@@ -145,7 +145,7 @@ stale_said=0
 while IFS=$'\t' read -r id sc v rv rs; do
     [ "$rs" = primary ] || continue
     if [ "$STATUS" -eq 1 ]; then
-        [ "$stale_said" -eq 1 ] || echo STALE
+        [ "$stale_said" -eq 1 ] || [ "$CHECK" -eq 1 ] || echo STALE
         stale_said=1
         continue
     fi
