@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the PreToolUse guard refuses os.walk, find without -maxdepth and grep -r over the himmel_tmp root with the probe-first steer, and passes ls, find -maxdepth 1, du and a one-ticket-directory read
+# evidence: the PreToolUse guard refuses os.walk, find without -maxdepth and grep -r over the himmel_tmp root with the probe-first steer, and passes ls, ls -la, find -maxdepth 1 and a one-ticket-directory read
 # not-shown: a live Claude Code session dispatching the wired chain, and a real multi-gigabyte himmel_tmp tree; the guard reads command text only, so no directory is walked
-# mutate: scripts/hooks/block-unbounded-tmp-walk.sh:136
+# mutate: scripts/hooks/block-unbounded-tmp-walk.sh:384
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -16,7 +16,7 @@ denied() {
     local out rc=0
     out=$(payload "$2" | bash "$hook" 2>&1) || rc=$?
     [ "$rc" = 2 ] || fail "$1 was not refused (exit $rc)"
-    case $out in *"du -sh ~/himmel_tmp/*"*"find ~/himmel_tmp -maxdepth 1"*) ;; *) fail "$1 was refused without the probe-first steer" ;; esac
+    case $out in *"ls ~/himmel_tmp | wc -l"*"find ~/himmel_tmp -maxdepth 1"*) ;; *) fail "$1 was refused without the probe-first steer" ;; esac
 }
 
 allowed() {
@@ -31,7 +31,7 @@ denied "grep -r of the root" "grep -r TODO ~/himmel_tmp"
 
 allowed "ls of the root" "ls ~/himmel_tmp"
 allowed "find -maxdepth 1" "find ~/himmel_tmp -maxdepth 1"
-allowed "du of the root children" "du -sh ~/himmel_tmp/*"
+allowed "ls -la of the root" "ls -la ~/himmel_tmp"
 allowed "grep -r in one ticket directory" "grep -rn TODO ~/himmel_tmp/ticket-a/"
 
 echo "EVIDENCE-CLAIM holds"

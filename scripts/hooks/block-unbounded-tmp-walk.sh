@@ -21,16 +21,16 @@ case $cmd in *himmel_tmp*) ;; *) exit 0 ;; esac
 SEP=$'\001'
 NL=$'\n'
 BS=$'\\'
-ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/(\\*[^[:space:]\"')]*)?)?([\"')[:space:]]|\$)"
-MAXD_RE="-maxdepth[[:space:]=]+[\"']?[012]([^0-9]|\$)"
-DEPTH_RE="(--max-depth|--maxdepth|--depth|-d|-L)[[:space:]=]+[\"']?[012]([^0-9]|\$)"
-RECURSIVE_RE='(^|[[:space:]])(-[a-zA-Z]*[rR][a-zA-Z0-9]*|--recursive|--dereference-recursive)([[:space:]]|$)'
+ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:]]|\$)"
 WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[[:space:]]*[:=][[:space:]]*[Tt]rue|File::Find|Find\.find|walkdir|readdirSync[^)]*recursive'
+DOT_RE='^(\.|\./+\.?|\./*\*+|\*+)$'
 
 SEGS=''
+SUBS=''
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' pend='' tag line rest j w pe=-1
+    local s=$1 n=${#1} i=0 c q='' cur='' pend='' tag line rest j k d w pe=-1
     SEGS=''
+    SUBS=''
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
         if [ "$q" = "'" ]; then
@@ -50,6 +50,27 @@ split_segments() {
             elif [ "$c" = "$BS" ]; then
                 cur+=$c${s:i+1:1}
                 i=$((i + 1))
+            elif [ "$c" = '$' ] && [ "${s:i+1:1}" = '(' ]; then
+                d=1
+                j=$((i + 2))
+                while [ "$j" -lt "$n" ] && [ "$d" -gt 0 ]; do
+                    case ${s:j:1} in
+                        '(') d=$((d + 1)) ;;
+                        ')') d=$((d - 1)) ;;
+                    esac
+                    j=$((j + 1))
+                done
+                SUBS+=${s:i+2:j-i-3}$SEP
+                cur+=$c
+            elif [ "$c" = '`' ]; then
+                k=$((i + 1))
+                while [ "$k" -lt "$n" ] && [ "${s:k:1}" != '`' ]; do
+                    if [ "${s:k:1}" = "$BS" ]; then k=$((k + 1)); fi
+                    k=$((k + 1))
+                done
+                SUBS+=${s:i+1:k-i-1}$SEP
+                cur+=${s:i:k-i+1}
+                i=$k
             else
                 cur+=$c
                 [ "$c" != '"' ] || q=''
@@ -124,12 +145,239 @@ split_segments() {
     SEGS+=$cur
 }
 
+TW=()
+nw=0
+tokenize() {
+    local s=$1 n=${#1} i=0 c w='' has=0 q=''
+    TW=()
+    nw=0
+    while [ "$i" -lt "$n" ]; do
+        c=${s:i:1}
+        case $q in
+            "'")
+                if [ "$c" = "'" ]; then q=''; else w+=$c; fi
+                ;;
+            A)
+                if [ "$c" = "$BS" ]; then
+                    w+=${s:i+1:1}
+                    i=$((i + 1))
+                elif [ "$c" = "'" ]; then q=''; else w+=$c; fi
+                ;;
+            '"')
+                if [ "$c" = "$BS" ]; then
+                    w+=${s:i+1:1}
+                    i=$((i + 1))
+                elif [ "$c" = '"' ]; then q=''; else w+=$c; fi
+                ;;
+            *)
+                case $c in
+                    "'") q="'" has=1 ;;
+                    '"') q='"' has=1 ;;
+                    '$')
+                        if [ "${s:i+1:1}" = "'" ]; then
+                            q=A
+                            has=1
+                            i=$((i + 1))
+                        else
+                            w+=$c
+                        fi
+                        ;;
+                    "$BS")
+                        w+=${s:i+1:1}
+                        has=1
+                        i=$((i + 1))
+                        ;;
+                    [[:space:]])
+                        if [ -n "$w" ] || [ "$has" = 1 ]; then
+                            TW[nw]=$w
+                            nw=$((nw + 1))
+                        fi
+                        w=''
+                        has=0
+                        ;;
+                    *) w+=$c ;;
+                esac
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ -n "$w" ] || [ "$has" = 1 ]; then
+        TW[nw]=$w
+        nw=$((nw + 1))
+    fi
+}
+
+in_root=0
+is_root_word() {
+    local w=$1 w2=$1 last
+    while [ -n "$w2" ]; do
+        last=${w2##*/}
+        if [ -z "$last" ] || [ "$last" = . ] || [[ $last == \** ]]; then
+            if [[ $w2 == */* ]]; then w2=${w2%/*}; else w2=''; fi
+        else
+            break
+        fi
+    done
+    case $w2 in
+        himmel_tmp) return 0 ;;
+        */himmel_tmp)
+            [[ ${w2%himmel_tmp} != *himmel_tmp* ]] && return 0
+            ;;
+    esac
+    [ "$in_root" = 1 ] && [[ $w =~ $DOT_RE ]] && return 0
+    return 1
+}
+
+PO=()
+npo=0
+ON=()
+OV=()
+non=0
+parse_args() {
+    local shortarg=$1 longarg=" $2 " j=$3 w val rest ch
+    PO=()
+    npo=0
+    ON=()
+    OV=()
+    non=0
+    while [ "$j" -lt "$nw" ]; do
+        w=${TW[j]}
+        j=$((j + 1))
+        case $w in
+            --)
+                while [ "$j" -lt "$nw" ]; do
+                    PO[npo]=${TW[j]}
+                    npo=$((npo + 1))
+                    j=$((j + 1))
+                done
+                ;;
+            --*=*)
+                ON[non]=${w%%=*}
+                OV[non]=${w#*=}
+                non=$((non + 1))
+                ;;
+            --*)
+                val=''
+                if [[ $longarg == *" ${w#--} "* ]] && [ "$j" -lt "$nw" ]; then
+                    val=${TW[j]}
+                    j=$((j + 1))
+                fi
+                ON[non]=$w
+                OV[non]=$val
+                non=$((non + 1))
+                ;;
+            -?*)
+                rest=${w#-}
+                while [ -n "$rest" ]; do
+                    ch=${rest:0:1}
+                    rest=${rest:1}
+                    val=''
+                    if [[ $shortarg == *"$ch"* ]]; then
+                        if [ -n "$rest" ]; then
+                            val=$rest
+                            rest=''
+                        elif [ "$j" -lt "$nw" ]; then
+                            val=${TW[j]}
+                            j=$((j + 1))
+                        fi
+                    fi
+                    ON[non]=-$ch
+                    OV[non]=$val
+                    non=$((non + 1))
+                done
+                ;;
+            *)
+                PO[npo]=$w
+                npo=$((npo + 1))
+                ;;
+        esac
+    done
+}
+
+has_opt() {
+    local k name
+    for ((k = 0; k < non; k++)); do
+        for name in "$@"; do
+            [ "${ON[k]}" != "$name" ] || return 0
+        done
+    done
+    return 1
+}
+
+opt_depth_ok() {
+    local k name
+    for ((k = 0; k < non; k++)); do
+        for name in "$@"; do
+            if [ "${ON[k]}" = "$name" ] && [[ ${OV[k]} =~ ^[012]$ ]]; then return 0; fi
+        done
+    done
+    return 1
+}
+
+paths_hit() {
+    local k skip=$1
+    for ((k = skip; k < npo; k++)); do
+        ! is_root_word "${PO[k]}" || return 0
+    done
+    for ((k = 0; k < non; k++)); do
+        [ "${ON[k]}" != --search-path ] || ! is_root_word "${OV[k]}" || return 0
+    done
+    [ "$npo" -le "$skip" ] && [ "$in_root" = 1 ] && return 0
+    return 1
+}
+
+find_check() {
+    local j=$1 w maxd=-1 v hit=0 npaths=0
+    while [ "$j" -lt "$nw" ]; do
+        case ${TW[j]} in
+            -H | -L | -P | -O*) j=$((j + 1)) ;;
+            -D) j=$((j + 2)) ;;
+            *) break ;;
+        esac
+    done
+    while [ "$j" -lt "$nw" ]; do
+        w=${TW[j]}
+        case $w in
+            -* | '!' | '(' | ')' | ',') break ;;
+        esac
+        npaths=$((npaths + 1))
+        ! is_root_word "$w" || hit=1
+        j=$((j + 1))
+    done
+    [ "$npaths" -gt 0 ] || [ "$in_root" = 0 ] || hit=1
+    while [ "$j" -lt "$nw" ]; do
+        w=${TW[j]}
+        j=$((j + 1))
+        case $w in
+            -maxdepth)
+                v=${TW[j]:-}
+                j=$((j + 1))
+                if [[ $v =~ ^[0-9]+$ ]]; then
+                    [ "$v" -le "$maxd" ] || maxd=$v
+                else
+                    maxd=999
+                fi
+                ;;
+            -exec | -execdir | -ok | -okdir)
+                while [ "$j" -lt "$nw" ] && [ "${TW[j]}" != ';' ] && [ "${TW[j]}" != '+' ]; do j=$((j + 1)); done
+                j=$((j + 1))
+                ;;
+            -fprintf) j=$((j + 2)) ;;
+            -name | -iname | -path | -ipath | -wholename | -iwholename | -regex | -iregex | -lname | -ilname | -type | -xtype | -user | -group | -perm | -size | -newer | -newer?? | -anewer | -cnewer | -mtime | -ctime | -atime | -mmin | -cmin | -amin | -fstype | -samefile | -links | -inum | -uid | -gid | -printf | -fprint | -fprint0 | -fls | -mindepth | -regextype | -context)
+                j=$((j + 1))
+                ;;
+        esac
+    done
+    if [ "$hit" = 1 ] && { [ "$maxd" -lt 0 ] || [ "$maxd" -gt 2 ]; }; then deny "find without -maxdepth 0|1|2"; fi
+}
+
 deny() {
     {
         echo "block-unbounded-tmp-walk: refused, $1 over the himmel_tmp root."
         echo "A walk of the whole temp root crosses every ticket's scratch tree; an unbounded Python os.walk there reached 14 GB RSS and tripped the host low-memory alert (decision 2105)."
         echo "Probe first, then bound it:"
-        echo "  ls ~/himmel_tmp | wc -l ; du -sh ~/himmel_tmp/*        (count and size, no walk)"
+        echo "  ls ~/himmel_tmp | wc -l                                (count the entries, no walk)"
+        echo "  ls -la ~/himmel_tmp ; stat ~/himmel_tmp/<TICKET>       (look at one level)"
         echo "  find ~/himmel_tmp -maxdepth 1                          (or -maxdepth 2)"
         echo "  grep -rn PATTERN ~/himmel_tmp/<TICKET>/                (aim at one subdirectory or file)"
     } >&2
@@ -137,61 +385,109 @@ deny() {
 }
 
 check_text() {
-    local text=$1 depth=$2 segs seg rest w cw body
+    local text=$1 depth=$2 in_root=$3 segs subs seg sub i cw body j w k
     split_segments "$text"
     segs=$SEGS
+    subs=$SUBS
+    while [ -n "$subs" ]; do
+        sub=${subs%%"$SEP"*}
+        subs=${subs#*"$SEP"}
+        if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root"; fi
+    done
     while :; do
         seg=${segs%%"$SEP"*}
         if [ "$seg" != "$segs" ]; then segs=${segs#*"$SEP"}; else segs=''; fi
-        rest=$seg cw=''
-        while :; do
-            rest=${rest#"${rest%%[![:space:]]*}"}
-            [ -n "$rest" ] || break
-            w=${rest%%[[:space:]]*}
-            rest=${rest#"$w"}
-            w=${w//\$\'/\'}
-            w=${w//\'/}
-            w=${w//\"/}
-            w=${w//"$BS"/}
-            case $w in
-                [A-Za-z_]*=* | sudo | env | nice | nohup | exec | command | builtin | time | timeout | stdbuf | ionice | setsid | xargs | watch | -* | [0-9]* | '!' | '{' | do | then | else | elif | if | while | until) ;;
+        tokenize "$seg"
+        i=0
+        cw=''
+        while [ "$i" -lt "$nw" ]; do
+            case ${TW[i]} in
+                [A-Za-z_]*=* | sudo | env | nice | nohup | exec | command | builtin | time | timeout | stdbuf | ionice | setsid | xargs | watch | -* | [0-9]* | '!' | '{' | do | then | else | elif | if | while | until) i=$((i + 1)) ;;
                 *)
-                    cw=${w##*/}
+                    cw=${TW[i]##*/}
                     break
                     ;;
             esac
         done
         if [ -n "$cw" ]; then
+            i=$((i + 1))
             case $cw in
-                find | gfind)
-                    if [[ $rest =~ $ROOT_RE ]] && ! [[ $rest =~ $MAXD_RE ]]; then deny "find without -maxdepth 1|2"; fi
+                cd | pushd)
+                    k=''
+                    for ((j = i; j < nw; j++)); do
+                        case ${TW[j]} in
+                            -*) ;;
+                            *)
+                                k=${TW[j]}
+                                break
+                                ;;
+                        esac
+                    done
+                    in_root=0
+                    if [ -n "$k" ] && is_root_word "$k"; then in_root=1; fi
                     ;;
+                popd) in_root=0 ;;
+                find | gfind) find_check "$i" ;;
                 grep | egrep | fgrep | zgrep | rgrep)
-                    if [[ $rest =~ $ROOT_RE ]] && { [ "$cw" = rgrep ] || [[ $rest =~ $RECURSIVE_RE ]]; }; then deny "a recursive $cw"; fi
+                    parse_args efmABCdD 'regexp file max-count after-context before-context context directories devices include exclude exclude-dir exclude-from label binary-files color colour group-separator' "$i"
+                    k=1
+                    ! has_opt -e -f --regexp --file || k=0
+                    if { [ "$cw" = rgrep ] || has_opt -r -R --recursive --dereference-recursive || opt_value_is recurse -d --directories; } && paths_hit "$k"; then deny "a recursive $cw"; fi
                     ;;
-                rg | ag | ack | fd | fdfind | tree)
-                    if [[ $rest =~ $ROOT_RE ]] && ! [[ $rest =~ $DEPTH_RE ]]; then deny "$cw without a depth bound (-d 1|2)"; fi
+                rg)
+                    parse_args ABCEefgjMmrTtd 'after-context before-context context encoding regexp file glob iglob type type-not type-add max-count max-depth max-filesize threads max-columns replace sort sortr pre pre-glob ignore-file path-separator colors color context-separator field-context-separator field-match-separator engine dfa-size-limit regex-size-limit' "$i"
+                    k=1
+                    ! has_opt -e -f --regexp --file --files || k=0
+                    if paths_hit "$k" && ! opt_depth_ok --max-depth; then deny "rg without --max-depth 1|2"; fi
+                    ;;
+                ag)
+                    parse_args ABCGgmp 'depth ignore ignore-dir file-search-regex after before context max-count path-to-ignore pager workers width' "$i"
+                    k=1
+                    ! has_opt -g || k=0
+                    if paths_hit "$k" && ! opt_depth_ok --depth; then deny "ag without --depth 1|2"; fi
+                    ;;
+                ack)
+                    parse_args ABCm 'after-context before-context context max-count type ignore-dir noignore-dir ignore-file output pager' "$i"
+                    k=1
+                    ! has_opt -f -g || k=0
+                    if paths_hit "$k"; then deny "ack (it has no depth bound)"; fi
+                    ;;
+                fd | fdfind)
+                    parse_args dEetSxXcjo 'max-depth maxdepth min-depth exact-depth extension exclude type size exec exec-batch color threads changed-within changed-before newer older owner base-directory search-path ignore-file' "$i"
+                    if paths_hit 1 && ! opt_depth_ok -d --max-depth --maxdepth --exact-depth; then deny "$cw without -d 1|2"; fi
+                    ;;
+                tree)
+                    parse_args LPIoHT 'charset filelimit sort timefmt' "$i"
+                    if paths_hit 0 && ! opt_depth_ok -L; then deny "tree without -L 1|2"; fi
                     ;;
                 ls)
-                    if [[ $rest =~ $ROOT_RE ]] && [[ $rest =~ $RECURSIVE_RE ]]; then deny "ls -R"; fi
+                    parse_args IwT 'ignore width tabsize time sort format color indicator-style quoting-style block-size time-style hide' "$i"
+                    if has_opt -R --recursive && paths_hit 0; then deny "ls -R"; fi
                     ;;
                 python | python[0-9]* | node | nodejs | deno | bun | perl | ruby | php)
-                    body=${rest//next(os.walk(/}
-                    if [[ $rest =~ $ROOT_RE ]] && [[ $body =~ $WALKER_RE ]]; then deny "a $cw directory walker (os.walk / rglob / glob '**')"; fi
+                    body=${seg//next(os.walk(/}
+                    if [[ $seg =~ $ROOT_RE ]] && [[ $body =~ $WALKER_RE ]]; then deny "a $cw directory walker (os.walk / rglob / glob '**')"; fi
                     ;;
-                bash | sh | zsh | dash | ksh | eval)
+                bash | sh | zsh | dash | ksh)
                     if [ "$depth" -lt 2 ]; then
-                        body=$rest
-                        while :; do
-                            body=${body#"${body%%[![:space:]]*}"}
-                            case $body in
-                                -*) body=${body#*[[:space:]]} ;;
+                        for ((j = i; j < nw; j++)); do
+                            w=${TW[j]}
+                            case $w in
+                                -c | -[!-]*c*)
+                                    if [ "$((j + 1))" -lt "$nw" ]; then check_text "${TW[j + 1]}" $((depth + 1)) "$in_root"; fi
+                                    break
+                                    ;;
+                                -*) ;;
                                 *) break ;;
                             esac
                         done
-                        body=${body//\"/}
-                        body=${body//\'/}
-                        check_text "$body" $((depth + 1))
+                    fi
+                    ;;
+                eval)
+                    if [ "$depth" -lt 2 ]; then
+                        body=''
+                        for ((j = i; j < nw; j++)); do body+=${TW[j]}' '; done
+                        check_text "$body" $((depth + 1)) "$in_root"
                     fi
                     ;;
             esac
@@ -200,14 +496,25 @@ check_text() {
     done
 }
 
+opt_value_is() {
+    local want=$1 k name
+    shift
+    for ((k = 0; k < non; k++)); do
+        for name in "$@"; do
+            if [ "${ON[k]}" = "$name" ] && [ "${OV[k]}" = "$want" ]; then return 0; fi
+        done
+    done
+    return 1
+}
+
 case "${BASH_SOURCE[0]}" in
     */*) gee_lib=${BASH_SOURCE[0]%/*}/../lib/guard-empty-expansion.sh ;;
     *) gee_lib=../lib/guard-empty-expansion.sh ;;
 esac
 # shellcheck source=../lib/guard-empty-expansion.sh
 if { [ -r "$gee_lib" ] && . "$gee_lib"; } 2>/dev/null; then
-    guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$cmd" 'himmel_tmp' || exit 2
+    guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$cmd" || exit 2
 fi
 
-check_text "$cmd" 0
+check_text "$cmd" 0 0
 exit 0
