@@ -25,6 +25,6 @@ out="$(cd "$tree" && HOME="$work/home" bash "$work/slice.sh" 2>&1)"
 echo "$out" | grep -E '^  (PASS|FAIL)  |^SLICE ' | sed 's/^  //'
 passed="$(printf '%s\n' "$out" | sed -n 's/^SLICE passed=\([0-9]*\) failed=\([0-9]*\)$/\1 \2/p')"
 [ -n "$passed" ] || { printf '%s\n' "$out" | sed "s|$work|<work>|g"; fail "the section did not finish"; }
-[ "${passed#* }" = 0 ] || fail "rows failed behind the symlinked home"
+[ "${passed#* }" = 0 ] || { printf '%s\n' "$out" | sed "s|$work|<work>|g" | head -n 40; fail "rows failed behind the symlinked home"; }
 [ "${passed% *}" -ge 4 ] || fail "too few rows ran"
 echo "EVIDENCE-CLAIM holds"
