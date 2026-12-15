@@ -97,6 +97,61 @@ if [ "$sym_rc" -eq 2 ] && grep -q -e 'invalid references dir' <<< "$sym_out"; th
 else
   bad "symlinked references root exits 2 (rc=$sym_rc): $sym_out"
 fi
+
+mkdir -p "$T/sym-skillmd-repo/scripts/models" \
+  "$T/sym-skillmd-repo/marketplace/plugins/higgsfield-prompting/.claude-plugin" \
+  "$T/sym-skillmd-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/references"
+cp "$CHECK" "$T/sym-skillmd-repo/scripts/models/check-higgsfield-models.sh"
+cp "$HERE/../../marketplace/plugins/higgsfield-prompting/.claude-plugin/plugin.json" \
+  "$T/sym-skillmd-repo/marketplace/plugins/higgsfield-prompting/.claude-plugin/plugin.json"
+cp "$HERE/../../marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/references/"*.md \
+  "$T/sym-skillmd-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/references/"
+ln -s "$HERE/../../marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/SKILL.md" \
+  "$T/sym-skillmd-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/SKILL.md"
+sym_rc=0
+sym_out="$(bash "$T/sym-skillmd-repo/scripts/models/check-higgsfield-models.sh" --catalog "$CATALOG" 2>&1)" || sym_rc=$?
+if [ "$sym_rc" -eq 2 ] && grep -q -e 'invalid SKILL.md' <<< "$sym_out"; then
+  ok "symlinked SKILL.md exits 2"
+else
+  bad "symlinked SKILL.md exits 2 (rc=$sym_rc): $sym_out"
+fi
+
+mkdir -p "$T/sym-skilldir-repo/scripts/models" \
+  "$T/sym-skilldir-repo/marketplace/plugins/higgsfield-prompting/.claude-plugin" \
+  "$T/sym-skilldir-repo/marketplace/plugins/higgsfield-prompting/skills"
+cp "$CHECK" "$T/sym-skilldir-repo/scripts/models/check-higgsfield-models.sh"
+cp "$HERE/../../marketplace/plugins/higgsfield-prompting/.claude-plugin/plugin.json" \
+  "$T/sym-skilldir-repo/marketplace/plugins/higgsfield-prompting/.claude-plugin/plugin.json"
+ln -s "$HERE/../../marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting" \
+  "$T/sym-skilldir-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting"
+sym_rc=0
+sym_out="$(bash "$T/sym-skilldir-repo/scripts/models/check-higgsfield-models.sh" --catalog "$CATALOG" 2>&1)" || sym_rc=$?
+if [ "$sym_rc" -eq 2 ] && grep -q -e 'invalid skill dir' <<< "$sym_out"; then
+  ok "symlinked skill dir exits 2"
+else
+  bad "symlinked skill dir exits 2 (rc=$sym_rc): $sym_out"
+fi
+
+cp "$CATALOG" "$T/-cat.json"
+cp "$T/live-match.json" "$T/-live.json"
+dash_rc=0
+dash_out="$(cd "$T" && bash "$CHECK" --catalog -cat.json --live-json -live.json 2>&1)" || dash_rc=$?
+if [ "$dash_rc" -eq 0 ] && grep -q -e '^OK higgsfield-models' <<< "$dash_out"; then
+  ok "dash-prefixed catalog and live-json paths succeed"
+else
+  bad "dash-prefixed catalog and live-json paths succeed (rc=$dash_rc): $dash_out"
+fi
+
+cp "$T/live-match.json" "$T/unreadable.json"
+chmod 000 "$T/unreadable.json"
+unr_rc=0
+unr_out="$(bash "$CHECK" --live-json "$T/unreadable.json" 2>&1)" || unr_rc=$?
+chmod 644 "$T/unreadable.json"
+if [ "$unr_rc" -eq 2 ] && grep -q -E 'unreadable live json|failed to read live json' <<< "$unr_out"; then
+  ok "unreadable live-json exits 2 cleanly"
+else
+  bad "unreadable live-json exits 2 cleanly (rc=$unr_rc): $unr_out"
+fi
 expect "unknown option exits 2" 2 'unknown option' --nope
 expect "--live-json without a path exits 2" 2 'missing path after --live-json' --live-json
 expect "--catalog without a path exits 2" 2 'missing path after --catalog' --catalog

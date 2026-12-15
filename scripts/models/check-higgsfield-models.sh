@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-REPO_ROOT="$(cd "$HERE/../.." && pwd -P)"
+_here_dir="$(dirname -- "${BASH_SOURCE[0]}"; printf x)"
+_here_dir="${_here_dir%x}"
+_here_dir="${_here_dir%$'\n'}"
+HERE="$(cd -- "$_here_dir" && pwd -P; printf x)" || exit 2
+HERE="${HERE%x}"
+HERE="${HERE%$'\n'}"
+REPO_ROOT="$(cd -- "$HERE/../.." && pwd -P; printf x)" || exit 2
+REPO_ROOT="${REPO_ROOT%x}"
+REPO_ROOT="${REPO_ROOT%$'\n'}"
 CATALOG="${HIGGSFIELD_MODELS_CATALOG:-$REPO_ROOT/scripts/models/higgsfield-models.json}"
 PLUGIN_DIR="$REPO_ROOT/marketplace/plugins/higgsfield-prompting"
 SKILL_DIR="$PLUGIN_DIR/skills/higgsfield-prompting"
@@ -20,7 +27,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --catalog)
       shift
-      [ "$#" -gt 0 ] || { echo "missing path after --catalog" >&2; exit 2; }
+      [ -n "${1:-}" ] || { echo "missing path after --catalog" >&2; exit 2; }
       CATALOG="$1"
       ;;
     -h|--help)
@@ -37,7 +44,12 @@ done
 
 command -v jq >/dev/null 2>&1 || { echo "jq is required" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 2; }
+case "$CATALOG" in
+  /*|./*|../*) ;;
+  *) CATALOG="./$CATALOG" ;;
+esac
 [ -f "$CATALOG" ] || { echo "missing catalog: $CATALOG" >&2; exit 2; }
+[ -r "$CATALOG" ] || { echo "unreadable catalog: $CATALOG" >&2; exit 2; }
 
 fails=0
 err() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
@@ -45,8 +57,8 @@ err() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
 jq -e '
   .version == 1
   and (.synced_at | type == "string" and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z"))
-  and (.cli_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+"))
-  and (.plugin_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+"))
+  and (.cli_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+([.-][A-Za-z0-9._-]+)?\\z"))
+  and (.plugin_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+([.-][A-Za-z0-9._-]+)?\\z"))
   and (.tracked_types | type == "array" and length > 0)
   and (.models | type == "array" and length > 0)
   and ([.models[].job_type] | length == (unique | length))
@@ -58,10 +70,12 @@ jq -e '
     and (.guide_ref | type == "string" and test("\\Areferences/[A-Za-z0-9._/-]+\\z") and (split("/") | all(. != "" and . != "." and . != "..")))
     and (.levels | type == "object")
   )
-' "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
+' < "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
 
-catalog_ver="$(jq -r '.plugin_version' "$CATALOG")"
-plugin_ver="$(jq -r '.version' "$PLUGIN_DIR/.claude-plugin/plugin.json")"
+catalog_ver="$(jq -r '.plugin_version' < "$CATALOG" 2>/dev/null || true)"
+plugin_manifest="$PLUGIN_DIR/.claude-plugin/plugin.json"
+[ -f "$plugin_manifest" ] && [ ! -L "$plugin_manifest" ] || { echo "missing plugin manifest: $plugin_manifest" >&2; exit 2; }
+plugin_ver="$(jq -r '.version' < "$plugin_manifest")" || { echo "failed to read plugin manifest: $plugin_manifest" >&2; exit 2; }
 if [ "$catalog_ver" != "$plugin_ver" ]; then
   err "plugin_version mismatch: catalog=$catalog_ver plugin.json=$plugin_ver"
 fi
@@ -71,20 +85,71 @@ if [ ! -d "$SKILL_DIR/references" ] || [ -L "$SKILL_DIR/references" ]; then
   exit 2
 fi
 
-if ! python3 -I - "$CATALOG" "$SKILL_DIR" <<'PY'
+py_rc=0
+python3 -I - "$CATALOG" "$REPO_ROOT" <<'PY' || py_rc=$?
 import json, os, re, sys
 
-catalog_path, skill_dir = sys.argv[1], sys.argv[2]
-refs_dir = os.path.join(skill_dir, "references")
-if os.path.islink(refs_dir) or not os.path.isdir(refs_dir):
-    print(f"invalid references dir: {refs_dir}", file=sys.stderr)
+catalog_path, repo_root_arg = sys.argv[1], sys.argv[2]
+repo_root = os.path.realpath(os.path.abspath(repo_root_arg))
+
+def walk_contained(base_path, parts, label, expect_file=False):
+    cur = base_path
+    for idx, part in enumerate(parts):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            print(f"invalid {label}: {cur}", file=sys.stderr)
+            sys.exit(2)
+        is_last = idx == len(parts) - 1
+        if is_last and expect_file:
+            if not os.path.isfile(cur):
+                print(f"invalid {label}: {cur}", file=sys.stderr)
+                sys.exit(2)
+        elif not os.path.isdir(cur):
+            print(f"invalid {label}: {cur}", file=sys.stderr)
+            sys.exit(2)
+        resolved = os.path.realpath(cur)
+        if os.path.commonpath([repo_root, resolved]) != repo_root or resolved == repo_root:
+            print(f"invalid {label}: {cur}", file=sys.stderr)
+            sys.exit(2)
+    return cur, os.path.realpath(cur)
+
+plugin_dir, _ = walk_contained(
+    repo_root_arg,
+    ("marketplace", "plugins", "higgsfield-prompting"),
+    "skill dir",
+)
+walk_contained(
+    plugin_dir,
+    (".claude-plugin", "plugin.json"),
+    "plugin manifest",
+    expect_file=True,
+)
+skill_dir, skill_root = walk_contained(
+    plugin_dir,
+    ("skills", "higgsfield-prompting"),
+    "skill dir",
+)
+_, refs_root = walk_contained(
+    skill_dir,
+    ("references",),
+    "references dir",
+)
+if os.path.commonpath([skill_root, refs_root]) != skill_root or refs_root == skill_root:
+    print(f"invalid references dir: {os.path.join(skill_dir, 'references')}", file=sys.stderr)
     sys.exit(2)
-refs_root = os.path.realpath(refs_dir)
-skill_md = os.path.join(skill_dir, "SKILL.md")
-skill_text = ""
-if os.path.isfile(skill_md):
-    with open(skill_md, encoding="utf-8") as sfh:
-        skill_text = sfh.read()
+
+_, skill_md_real = walk_contained(
+    skill_dir,
+    ("SKILL.md",),
+    "SKILL.md",
+    expect_file=True,
+)
+if os.path.commonpath([skill_root, skill_md_real]) != skill_root or skill_md_real == skill_root:
+    print(f"invalid SKILL.md: {os.path.join(skill_dir, 'SKILL.md')}", file=sys.stderr)
+    sys.exit(2)
+with open(skill_md_real, encoding="utf-8") as sfh:
+    skill_text = sfh.read()
+
 ref_re = re.compile(r"\Areferences/[A-Za-z0-9._/-]+\Z")
 
 try:
@@ -142,14 +207,21 @@ for entry in models:
 
 sys.exit(1 if bad else 0)
 PY
-then
+if [ "$py_rc" -eq 2 ]; then
+  exit 2
+elif [ "$py_rc" -ne 0 ]; then
   fails=$((fails + 1))
 fi
 
 if [ "$LIVE" -eq 1 ]; then
   if [ -n "$LIVE_JSON" ]; then
+    case "$LIVE_JSON" in
+      /*|./*|../*) ;;
+      *) LIVE_JSON="./$LIVE_JSON" ;;
+    esac
     [ -f "$LIVE_JSON" ] || { echo "missing live json: $LIVE_JSON" >&2; exit 2; }
-    live_data="$(cat "$LIVE_JSON")" # read-sink-ok: the operator names the snapshot; it is only parsed as JSON
+    [ -r "$LIVE_JSON" ] || { echo "unreadable live json: $LIVE_JSON" >&2; exit 2; }
+    live_data="$(cat < "$LIVE_JSON")" || { echo "failed to read live json: $LIVE_JSON" >&2; exit 2; } # read-sink-ok: the operator names the snapshot; it is only parsed as JSON
   else
     command -v higgsfield >/dev/null 2>&1 || { echo "higgsfield CLI not on PATH" >&2; exit 2; }
     live_data="$(higgsfield model list --json)" || { echo "higgsfield model list failed" >&2; exit 2; }
@@ -177,7 +249,7 @@ if [ "$fails" -ne 0 ]; then
   exit 1
 fi
 printf 'OK higgsfield-models: %s tracked models (synced %s, cli %s, plugin %s)\n' \
-  "$(jq '.models | length' "$CATALOG")" \
-  "$(jq -r '.synced_at' "$CATALOG")" \
-  "$(jq -r '.cli_version' "$CATALOG")" \
+  "$(jq '.models | length' < "$CATALOG")" \
+  "$(jq -r '.synced_at' < "$CATALOG")" \
+  "$(jq -r '.cli_version' < "$CATALOG")" \
   "$plugin_ver"
