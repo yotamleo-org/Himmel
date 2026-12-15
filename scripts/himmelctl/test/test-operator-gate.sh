@@ -296,6 +296,8 @@ chain 10; printf '101 (node) R 0 1 1 0 -1 0\n' > "$FX/self/stat"
 has "a process whose own parent is outside the namespace refuses" "cannot walk" "$(under "$FX")"
 fixture; printf '101 (node) R 0 1 1 0 -1 0\n' > "$FX/self/stat"; rm -r "$FX/1"
 has "and refuses with no pid 1 to inspect" "cannot walk" "$(under "$FX")"
+chain 10; entry 1010 sh 0 sh; rm "$FX/1/comm" "$FX/1/cmdline"
+has "a parent outside the namespace with pid 1 unidentifiable refuses" "cannot identify pid 1" "$(under "$FX")"
 
 echo "operator-gate: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

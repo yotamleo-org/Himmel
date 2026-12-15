@@ -72,7 +72,9 @@ function ancestorReasons(start, lookup) {
       if (name) reasons.push(`harness ancestor pid ${pid} (${name})`);
       if (pid === 1) break;
       if (proc.ppid === 0) {
-        const init = harnessName(lookup(1));
+        const first = lookup(1);
+        if (!first.comm && !first.argv.length && !first.exe) throw new Error('cannot identify pid 1');
+        const init = harnessName(first);
         if (init) reasons.push(`harness ancestor pid 1 (${init})`);
         break;
       }
