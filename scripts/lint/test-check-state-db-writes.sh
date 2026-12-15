@@ -843,6 +843,20 @@ put scripts/other/e.sh 'node --print "console.log(1)" app.mjs'
 lint
 want "I2 --print with a plain body and a script passes (CONTROL)" 0
 
+echo "== I3: judge j12553s6j runtime option tables =="
+for spelling in "node --print -c app.mjs --eval=\"require('../telemetry/db.mjs')\"" "node -c app.mjs --eval=\"require('../telemetry/db.mjs')\"" "node -F app.mjs --eval=\"require('../telemetry/db.mjs')\"" "bun --elide-lines 5 app.mjs --eval=\"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    want "I2 ${spelling%%--eval*} leaves the application's argument alone (CONTROL)" 0
+done
+for spelling in "bun -c bunfig.toml -e \"require('../telemetry/db.mjs')\"" "bun --elide-lines 5 -e \"require('../telemetry/db.mjs')\"" "node --title worker -e \"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%-e \"*} reaches the eval flag"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

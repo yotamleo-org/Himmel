@@ -983,36 +983,45 @@ def leading_literal(word):
     return lead
 
 
-INLINE_VALUE_FLAGS = (
-    "-C", "--conditions", "-r", "--require",
-    "--import", "--loader", "--experimental-loader", "--input-type",
-    "--env-file", "--env-file-if-exists", "--title", "--max-old-space-size",
-    "--max-semi-space-size", "--stack-trace-limit", "--diagnostic-dir", "--cpu-prof-dir",
-    "--cpu-prof-name", "--cpu-prof-interval", "--heap-prof-dir", "--heap-prof-name",
-    "--heap-prof-interval", "--heapsnapshot-signal", "--heapsnapshot-near-heap-limit", "--redirect-warnings",
-    "--report-directory", "--report-filename", "--report-signal", "--trace-event-categories",
-    "--trace-event-file-pattern", "--trace-require-module", "--watch-path", "--watch-kill-signal",
-    "--test-name-pattern", "--test-skip-pattern", "--test-reporter", "--test-reporter-destination",
-    "--test-shard", "--test-concurrency", "--test-timeout", "--test-random-seed",
-    "--test-rerun-failures", "--test-global-setup", "--test-coverage-branches", "--test-coverage-functions",
-    "--test-coverage-lines", "--test-coverage-include", "--test-coverage-exclude", "--dns-result-order",
-    "--openssl-config", "--icu-data-dir", "--tls-cipher-list", "--tls-keylog",
-    "--v8-pool-size", "--inspect-publish-uid", "--secure-heap", "--secure-heap-min",
-    "--max-http-header-size", "--max-old-space-size-percentage", "--network-family-autoselection-attempt-timeout", "--allow-fs-read",
-    "--allow-fs-write", "--disable-proto", "--disable-warning", "--unhandled-rejections",
-    "--use-largepages", "--localstorage-file", "--process-timeout", "--snapshot-blob",
-    "--run", "--build-sea", "--build-snapshot-config", "--experimental-sea-config",
-    "--experimental-package-map", "--experimental-test-tag-filter", "--bench-isolation", "--bench-name-pattern",
-    "--bench-reporter", "--bench-reporter-destination", "--bench-samples", "--bench-warmup",
-    "--vfs-load", "-F", "--filter", "--shell",
-    "--elide-lines", "--preload", "-c", "--config",
-    "-d", "--define", "--drop", "--feature",
-    "-l", "--cwd", "--port", "--install",
-    "--fetch-preconnect", "--console-depth", "--user-agent", "--cron-title",
-    "--cron-period", "--main-fields", "--extension-order", "--tsconfig-override",
-    "--jsx-factory", "--jsx-fragment", "--jsx-import-source", "--jsx-runtime",
-    "--config-file", "--report-dir", "--test-isolation",
-)
+INLINE_VALUE_FLAGS = {
+    "node": (
+        "-C", "--conditions", "-r", "--require",
+        "--import", "--loader", "--experimental-loader", "--input-type", "--env-file",
+        "--env-file-if-exists", "--title", "--max-old-space-size", "--max-semi-space-size",
+        "--stack-trace-limit", "--diagnostic-dir", "--cpu-prof-dir", "--cpu-prof-name",
+        "--cpu-prof-interval", "--heap-prof-dir", "--heap-prof-name", "--heap-prof-interval",
+        "--heapsnapshot-signal", "--heapsnapshot-near-heap-limit", "--redirect-warnings", "--report-directory",
+        "--report-filename", "--report-signal", "--trace-event-categories", "--trace-event-file-pattern",
+        "--trace-require-module", "--watch-path", "--watch-kill-signal", "--test-name-pattern",
+        "--test-skip-pattern", "--test-reporter", "--test-reporter-destination", "--test-shard",
+        "--test-concurrency", "--test-timeout", "--test-random-seed", "--test-rerun-failures",
+        "--test-global-setup", "--test-coverage-branches", "--test-coverage-functions", "--test-coverage-lines",
+        "--test-coverage-include", "--test-coverage-exclude", "--dns-result-order", "--openssl-config",
+        "--icu-data-dir", "--tls-cipher-list", "--tls-keylog", "--v8-pool-size",
+        "--inspect-publish-uid", "--secure-heap", "--secure-heap-min", "--max-http-header-size",
+        "--max-old-space-size-percentage", "--network-family-autoselection-attempt-timeout", "--allow-fs-read", "--allow-fs-write",
+        "--disable-proto", "--disable-warning", "--unhandled-rejections", "--use-largepages",
+        "--localstorage-file", "--process-timeout", "--snapshot-blob", "--run",
+        "--build-sea", "--build-snapshot-config", "--experimental-sea-config", "--experimental-package-map",
+        "--experimental-test-tag-filter", "--bench-isolation", "--bench-name-pattern", "--bench-reporter",
+        "--bench-reporter-destination", "--bench-samples", "--bench-warmup", "--vfs-load",
+        "--config-file", "--report-dir", "--test-isolation",
+    ),
+    "bun": (
+        "--conditions", "-r", "--require", "--import",
+        "--loader", "--env-file", "--title", "--cpu-prof-dir",
+        "--cpu-prof-name", "--cpu-prof-interval", "--heap-prof-dir", "--heap-prof-name",
+        "--heap-prof-interval", "--redirect-warnings", "--watch-kill-signal", "--dns-result-order",
+        "--max-http-header-size", "--disable-warning", "--unhandled-rejections", "-F",
+        "--filter", "--shell", "--elide-lines", "--preload",
+        "-c", "--config", "-d", "--define",
+        "--drop", "--feature", "-l", "--cwd",
+        "--port", "--install", "--fetch-preconnect", "--console-depth",
+        "--user-agent", "--cron-title", "--cron-period", "--main-fields",
+        "--extension-order", "--tsconfig-override", "--jsx-factory", "--jsx-fragment",
+        "--jsx-import-source", "--jsx-runtime",
+    ),
+}
 
 
 def check_api(rel, source, offset_base, text):
@@ -1062,6 +1071,7 @@ for rel in targets:
                         check_api(rel, source, offset, body)
                     runner = next(i for i, w in enumerate(command.words) if (w.literal or "").rsplit("/", 1)[-1] in ("node", "bun"))
                     words, index = command.words, runner + 1
+                    value_flags = INLINE_VALUE_FLAGS[words[runner].literal.rsplit("/", 1)[-1]]
                     while index < len(words):
                         word = words[index]
                         flag = leading_literal(word)
@@ -1101,7 +1111,7 @@ for rel in targets:
                                         raise
                             if not modifier:
                                 index += 1
-                        elif flag in INLINE_VALUE_FLAGS:
+                        elif flag in value_flags:
                             index += 1
                         index += 1
     except (ParseError, UnicodeDecodeError, OSError) as error:
