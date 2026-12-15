@@ -1054,7 +1054,7 @@ for variant in shipped base-equiv; do
     (cd "$T3CODE_HOME" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum < "$f")"; done) > "$T/others-$variant.sum"
 done
 expect_eq "others-unchanged: the worker home is byte-identical with and without the chief profile in the registry" "$(cksum < "$T/others-shipped.sum")" "$(cksum < "$T/others-base-equiv.sum")"
-expect_eq "shipped worker resolves 11 skills (10 operational plus local gemini-prompting)" "$(jq '[.entries[].include_only[]] | length' "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json")" 11
+expect_eq "shipped worker resolves 17 skills (16 operational plus local gemini-prompting)" "$(jq '[.entries[].include_only[]] | length' "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json")" 17
 expect_eq "shipped worker loads gemini-prompting from the repo localSkills directory" "$(entry_of "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json" "$REPO_PHYS/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
 # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
 [ -s "$T/others-shipped.sum" ] && ok "others-unchanged: the worker home was written" || bad "others-unchanged: the worker apply wrote nothing"
