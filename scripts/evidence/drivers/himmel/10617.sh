@@ -17,7 +17,7 @@ ln -s "$work/real" "$work/home" || fail "no symlinked home"
 
 end="$(grep -n '^echo "== api_account= carries' "$suite" | head -n 1 | cut -d: -f1)"
 [ -n "$end" ] || fail "the first section's end marker is gone from the suite"
-# shellcheck disable=SC2016 # the appended line expands inside the slice, not here
+# shellcheck disable=SC2016
 { head -n $((end - 1)) "$suite" | sed 's|^REPO_ROOT=.*|REPO_ROOT="${EV_TREE:?}"|'; echo 'stop; echo "SLICE passed=$PASS failed=$FAIL"'; } >"$work/slice.sh"
 
 echo "1. the suite's first section, with HOME behind a symlink"
