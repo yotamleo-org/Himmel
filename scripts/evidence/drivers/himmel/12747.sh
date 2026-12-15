@@ -95,7 +95,8 @@ let ok = true;
 async function expect(label, args, code) {
   const r = await cli(args);
   console.log(`${label}: exit ${r.code}, provider calls ${hits.length}, reserved runs ${reserved()}`);
-  console.log(r.err.split('\n').filter((l) => /^(llm-health|openrouter|anthropic|openai|gemini)/.test(l)).join('\n'));
+  const shown = (l) => { const m = /^llm-health-receipt: (.*)$/.exec(l); if (!m) return l; const x = JSON.parse(m[1]); return `receipt ${x.provider} ${x.status} http ${x.http_status}`; };
+  console.log(r.err.split('\n').filter((l) => /^(llm-health|openrouter|anthropic|openai|gemini)/.test(l)).map(shown).join('\n'));
   if (r.code !== code) ok = false;
   return r;
 }
