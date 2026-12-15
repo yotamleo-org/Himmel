@@ -1081,9 +1081,10 @@ test('Google roster requires top-level enforce_budget true', async () => {
 });
 
 for (const cap of ['0', '0.000000', '-1', 'invalid']) {
-  test(`Google roster refuses cap_usd ${cap} before sending a request`, () => withFixture({ cap }, async (f) => {
+  test(`Google roster refuses cap_usd ${cap} before sending a request`, () => withFixture({ cap, enforceBudget: true }, async (f) => {
     const r = await f.run(args());
     assert.equal(r.code, 2, r.stderr);
+    assert.match(r.stderr, cap.startsWith('0') ? /refused: --max-budget-usd must be positive/ : /refused: roster: invalid-money/);
     assert.equal(f.requests.length, 0);
   }));
 }
