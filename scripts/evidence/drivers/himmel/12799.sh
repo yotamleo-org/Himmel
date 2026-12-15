@@ -1,91 +1,43 @@
 #!/usr/bin/env bash
-# evidence: apply_mutant accepts a changed non-comment TSV row while still refusing TSV comment lines and unknown extensions!
-# not-shown: record.sh --mode verify end-to-end orchestration and nested bwrap sandboxing (proved by test-record.sh); macOS
-# mutate: scripts/evidence/record.sh:406
-set -uo pipefail
+# evidence: the temp-path lint accepts the two private sandbox mount lines in run-shell-tests.sh and still rejects any other host temp path there!
+# not-shown: the sandboxed test runner itself, which a later change to the ticket adds; the record.sh TSV mutation cases, which test-record.sh proves
+# mutate: scripts/lint/no-tmp-literal-allow.tsv:56
+set -u
 
-# shellcheck source=../../../lib/prim.sh
-. scripts/lib/prim.sh || exit 2
-w="$(tmpdir)" || exit 2
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+src="$PWD"
+w="$(mktemp -d "${TMPDIR:?}/ev-12799.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/home" || fail "no scratch home"
 
-export HOME="$w/home"
-export GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-mkdir -p "$HOME" "$w/repo"
+t="/""tmp"
+v="/var/""tmp"
+r="$w/lint-repo"
+mkdir -p "$r/scripts/lint" "$r/scripts/ci" || fail "no lint repo"
+cp "$src/scripts/lint/check-no-tmp-literal.sh" "$src/scripts/lint/no-tmp-literal-allow.tsv" "$r/scripts/lint/" || fail "no lint copy"
+g() { env -i PATH="/usr/bin:/bin" HOME="$w/home" git -C "$r" "$@"; }
+{ g init -q && g config user.name fixture && g config user.email fixture && g add scripts && g commit -qm base; } || fail "no base commit"
 
-REC="$PWD/scripts/evidence/record.sh"
-[ -f "$REC" ] || { echo "EVIDENCE-CLAIM fails: record.sh is missing"; exit 1; }
-
-fn_file="$w/apply_mutant.sh"
 {
-    sed -n '/^refuse() {$/,/^}$/p' "$REC"
-    sed -n '/^apply_mutant() {$/,/^}$/p' "$REC"
-} > "$fn_file"
-[ -s "$fn_file" ] || { echo "EVIDENCE-CLAIM fails: apply_mutant not found"; exit 1; }
+    printf '%s\n' '#!/usr/bin/env bash'
+    printf '    --tmpfs %s --tmpfs /run)\n' "$t"
+    # shellcheck disable=SC2016 # the fixture line must keep its literal dollar signs
+    printf '  _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" %s)\n' "$v"
+} > "$r/scripts/ci/run-shell-tests.sh" || fail "no fixture write"
+{ g add scripts && g commit -qm added; } || fail "no added commit"
 
-git -C "$w/repo" init -q -b main || exit 2
-git -C "$w/repo" config user.name Fixture
-git -C "$w/repo" config user.email fixture
-printf '# header\nkeep\trow\ntail\trow\n' > "$w/repo/allow.tsv"
-printf 'plain\ntext\n' > "$w/repo/notes.cfg"
-git -C "$w/repo" add -A
-git -C "$w/repo" commit -q -m base || exit 2
-base_sha="$(git -C "$w/repo" rev-parse HEAD)"
+lint() { (cd "$r" && env -i PATH="/usr/bin:/bin" HOME="$w/home" TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 > "$w/lint.out" 2>&1); }
 
-printf '# header\nkeep\trow\n# new comment\nadded-tsv\trow\ntail\trow\n' > "$w/repo/allow.tsv"
-printf 'plain\nchanged\n' > "$w/repo/notes.cfg"
-git -C "$w/repo" add -A
-git -C "$w/repo" commit -q -m topic || exit 2
-head_sha="$(git -C "$w/repo" rev-parse HEAD)"
+echo "== temp path lint on the two sandbox mount lines"
+lint || fail "the lint rejected $(grep -c 'literal tmp path' "$w/lint.out") sandbox mount line(s)"
 
-run_case() {
-    local target="$1"
-    CASE_OUT=""
-    CASE_RC=99
-    rm -rf "${w:?}/run"
-    mkdir -p "$w/run/work" "$w/run/scratch"
-    git -C "$w/repo" archive --format=tar "$head_sha" | tar -x -C "$w/run/work" || return 2
-    CASE_OUT="$(mode=verify ROOT="$w/repo" base="$base_sha" ref="$head_sha" mutate="$target" run="$w/run" \
-        bash -uo pipefail -c '. "$1" && apply_mutant' _ "$fn_file" 2>&1)"
-    CASE_RC=$?
-}
+echo "== temp path lint on a host temp path in the same file"
+printf 'echo %s/leak\n' "$t" >> "$r/scripts/ci/run-shell-tests.sh" || fail "no control write"
+{ g add scripts && g commit -qm leak; } || fail "no control commit"
+lint
+rc=$?
+[ "$rc" -eq 1 ] || fail "a host temp path in the file was not rejected (exit $rc)"
 
-bad=""
-
-echo "1. changed non-comment TSV row (allow.tsv:4)"
-run_case "allow.tsv:4" || exit 2
-line4="$(sed -n '4p' "$w/run/work/allow.tsv")"
-line2="$(sed -n '2p' "$w/run/work/allow.tsv")"
-line5="$(sed -n '5p' "$w/run/work/allow.tsv")"
-echo "   rc: $CASE_RC | out: (${CASE_OUT:-ok}) | line4: [$line4] | line2: [$line2] | line5: [$line5]"
-if [ "$CASE_RC" -eq 0 ] && [ -z "$line4" ] && [ "$line2" = "$(printf 'keep\trow')" ] && [ "$line5" = "$(printf 'tail\trow')" ]; then
-    echo "   accepted and blanked the targeted TSV row!"
-else
-    bad="$bad tsv-row-not-accepted"
-fi
-
-echo "2. TSV comment line inside hunk (allow.tsv:3)"
-run_case "allow.tsv:3" || exit 2
-echo "   rc: $CASE_RC | out: ($CASE_OUT)"
-if [ "$CASE_RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED mutate-invalid' <<<"$CASE_OUT"; then
-    echo "   refused TSV comment line!"
-else
-    bad="$bad tsv-comment-not-refused"
-fi
-
-echo "3. unknown extension inside hunk (notes.cfg:2)"
-run_case "notes.cfg:2" || exit 2
-echo "   rc: $CASE_RC | out: ($CASE_OUT)"
-if [ "$CASE_RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED mutate-invalid' <<<"$CASE_OUT"; then
-    echo "   refused unknown extension!"
-else
-    bad="$bad unknown-ext-not-refused"
-fi
-
-if [ -z "$bad" ]; then
-    echo "EVIDENCE-CLAIM holds"
-    exit 0
-fi
-echo "EVIDENCE-CLAIM fails:$bad"
-exit 1
+echo "EVIDENCE-CLAIM holds"
+exit 0
