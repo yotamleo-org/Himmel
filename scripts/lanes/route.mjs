@@ -499,8 +499,11 @@ function providerConstraintError(ask, provider, laneLabel) {
   return null;
 }
 
-function checkResolvedLane(ask, lane, resolved, baseId, refuse) {
+function checkResolvedLane(ask, lane, resolved, baseId, refuse, snapshot) {
   if (resolved.refusal) return refuse(resolved.refusal, resolved.next, baseId);
+  if (ask.kind === 'judge' && lane.lane === 'api' && snapshot.cooldowns?.[resolved.provider]) {
+    return refuse('no-lane', `provider ${resolved.provider} is on cooldown`, baseId);
+  }
   const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId);
   return err ? refuse('no-lane', err, baseId) : null;
 }
@@ -745,7 +748,7 @@ function decideOne(table, snapshot, ask, registry) {
   const resolved = lane.laneId
     ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named), kind: ask.kind, liftFloor: true })
     : { provider: null, effort_resolved: effort ?? null, effort_sent: effort ?? null, clamped: false, floor_raised: false, ranked: false, evidence: null };
-  const resolvedErr = checkResolvedLane(selection, lane, resolved, base.id, refuse);
+  const resolvedErr = checkResolvedLane(selection, lane, resolved, base.id, refuse, snapshot);
   if (resolvedErr) return resolvedErr;
 
   if (moved && !claudeLanes(registry).some((l) => l.id === lane.laneId)) moved = false;

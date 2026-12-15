@@ -545,6 +545,16 @@ fi
 cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
 [ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
 
+himmel_config_dir() {
+    case "$1" in .himmel|*/.himmel) return 0 ;; esac
+    case "${1%/*}" in
+        .himmel|*/.himmel)
+            # shellcheck disable=SC2053 # The final component is intentionally a glob.
+            [[ state == ${1##*/} ]] && return 0 ;;
+    esac
+    return 1
+}
+
 config_dir_operand() {
     local o="$1" f r
     while :; do
@@ -555,11 +565,11 @@ config_dir_operand() {
         esac
     done
     fold_to "$o"; f="$FOLDED"
-    case "$f" in .himmel|*/.himmel|.himmel/state|*/.himmel/state) return 0 ;; esac
+    himmel_config_dir "$f" && return 0
     case "$o" in /*) ;; *) o="$cmd_cwd/$o" ;; esac
     r=$(hook_resolve_m "$o") || deny "a destination ($o) could not be resolved (fail-closed)"
     fold_to "$r"; f="$FOLDED"
-    case "$f" in */.himmel|*/.himmel/state) return 0 ;; esac
+    himmel_config_dir "$f" && return 0
     case "$F_POLICY_CFG" in "$f"/*) return 0 ;; esac
     case "$F_ACCOUNT_POLICY" in "$f"/*) return 0 ;; esac
     [ "$f" = "$F_STATION_DIR_R" ] && return 0

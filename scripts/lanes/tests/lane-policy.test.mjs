@@ -158,6 +158,15 @@ test('cross-family paid judges need a live transport and an available provider',
   assert.ok(route({ up: true }, { 'google-antigravity': true, anthropic: true }).refusal);
 });
 
+test('a named API judge with an explicit model respects its provider cooldown', () => {
+  write({ judge_fallback: { order: [carbon, sol] } });
+  const request = { ...ask, api: true, named_lane: 'api', caller_model: carbon.model };
+  const snapshot = { lanes, cooldowns: { 'google-antigravity': true } };
+  assert.equal(decide(table, { lanes }, request).model, carbon.model);
+  assert.equal(decide(table, snapshot, request).refusal, 'no-lane');
+  assert.equal(decide(table, snapshot, { ...request, caller_model: sol.model }).model, sol.model);
+});
+
 test('paid judge transport survives only unrelated provider cooldowns', () => {
   write({ judge_fallback: { order: [carbon, sol] } });
   const api = { ...ask, api: true, class: 'himmel-code' };
