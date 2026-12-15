@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/coderabbit-local.mjs:255
 set -u
+# not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a live T3 judge thread; both are stubbed
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -15,8 +16,8 @@ scratch="/tmp/claude-$(id -u)"
 evd="$(mktemp -d "$scratch/ev-12798.XXXXXX")" || fail "no evidence directory" # prim-ok: the writer requires this root
 trap 'rm -rf "$w" "$evd"' EXIT
 own="$w/own"
-mkdir -p "$w/bin" "$w/home/.config/himmel" "$w/handover" "$w/cache" "$own/scripts" || fail "fixture folders"
-export HOME="$w/home" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_ROUTE_LEDGER="$w/route.jsonl"
+mkdir -p "$w/bin" "$w/h/.config/himmel" "$w/handover" "$w/cache" "$own/scripts" || fail "fixture folders"
+export HOME="$w/h" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_ROUTE_LEDGER="$w/route.jsonl"
 export HIMMEL_REPO="$own" CR_LEDGER="$own/.git/cr-critic-scores.jsonl" USER_SLUG=tuser T3_SEND_BIN="$w/bin/t3" PATH="$w/bin:$PATH"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$tree/scripts/handover" "$own/scripts/" || fail "fixture copy"
