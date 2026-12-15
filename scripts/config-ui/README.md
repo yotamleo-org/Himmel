@@ -413,8 +413,8 @@ out.
 when nothing changed; the fleet is re-read when a session file, journal, T3 store,
 bus directory or worker doc moves, and at least every 30 s. The bus edges (one
 entry per from→to pair, most of the body on a busy station) are not in that
-answer: `GET /api/agui/fleet-edges` serves them with their own `ETag`, so edge
-churn never resends the fleet rows. A focused tab polls
+answer: `GET /api/agui/fleet-edges` serves them with their own `ETag`, so a new edge
+alone never resends the fleet rows (a change to a row's own bus counts still does). A focused tab polls
 every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
 heartbeat.
 
