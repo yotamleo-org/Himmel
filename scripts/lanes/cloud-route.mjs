@@ -146,7 +146,7 @@ export function fixedBy(t, files, ctx) {
   return out;
 }
 
-const joinText = (a, b) => (b && !(a ?? '').includes(b) ? (a ? `${a}\n${b}` : b) : a);
+const mergeText = (a, b) => [...new Set([...String(a ?? '').split('\n'), ...String(b ?? '').split('\n')].filter(Boolean))].join('\n');
 const pathOf = (f) => (typeof f === 'string' ? f : f?.path);
 
 function absorb(ctx, prs) {
@@ -156,8 +156,8 @@ function absorb(ctx, prs) {
     if (!prev) { ctx.merged.push({ ...pr }); continue; }
     const have = new Set((prev.files ?? []).map(pathOf));
     prev.files = [...(prev.files ?? []), ...(pr.files ?? []).filter((f) => !have.has(pathOf(f)))];
-    prev.title = joinText(prev.title, pr.title);
-    prev.body = joinText(prev.body, pr.body);
+    prev.title = mergeText(prev.title, pr.title);
+    prev.body = mergeText(prev.body, pr.body);
     if (Date.parse(pr.mergedAt ?? '') > Date.parse(prev.mergedAt ?? '')) prev.mergedAt = pr.mergedAt;
   }
 }

@@ -720,6 +720,26 @@ exit 1`);
   assert.match(r.stdout, /ACME-9002\tVERIFY-LOCAL\t.*4244/);
 });
 
+test('CLI: a key that is a prefix of another key in the first snapshot of a PR is still found in the second', () => {
+  const { dir, bucket } = setup();
+  const gh = stub(dir, 'gh-prefix', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-90020 in:title'; then
+  echo '[{"number":4245,"title":"fix: w","body":"ACME-90020","mergedAt":"2099-01-01T00:00:00Z","files":[]}]'; exit 0
+fi
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-9002 in:title'; then
+  echo '[{"number":4245,"title":"fix: w","body":"ACME-9002","mergedAt":"2099-01-02T00:00:00Z","files":[]}]'; exit 0
+fi
+if [ "$1 $2" = "pr list" ]; then echo '[]'; exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, 'fix(x): [ACME-90020] a (#1)', 'fix(x): [ACME-9002] b (#2)');
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-90020', 'ACME-9002'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: twoFiles(dir), CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ACME-90020\tVERIFY-LOCAL\t.*4245/);
+  assert.match(r.stdout, /ACME-9002\tVERIFY-LOCAL\t.*4245/);
+});
+
 test('CLI: an empty local answer from a shallow or stale main ref is unknown, so the key is still searched on GitHub', () => {
   const { dir, bucket, jira } = setup();
   const log = join(dir, 'gh.log');
