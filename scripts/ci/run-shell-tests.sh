@@ -3127,7 +3127,7 @@ ${suite_key#"$manifest_root"/}
     fi
   fi
   rm -f "$log"
-  [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc"
+  [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc" "$first_log.survivors"
   [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
 }
 
