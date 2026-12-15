@@ -1499,7 +1499,7 @@ _agy_text_writes() {
     s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
     s=${s//\\$'\n'/}
     case "$s" in *[\"\']*) case "$s" in *[\<\>]*) s=$(_agy_mask_quoted_redirects "$s") ;; esac ;; esac
-    s=${s//[\"\']/}
+    s=$(printf '%s' "$s" | tr -d "\"'")
     while [[ $s =~ $rre ]]; do s=${s/"${BASH_REMATCH[0]}"/ }; done
     if [[ $s =~ $gre ]]; then g=$(_agy_text_groups "$s"); fi
     _agy_text_segs "$s" && return 0
@@ -1509,8 +1509,7 @@ _agy_text_writes() {
 _agy_text_segs() {
     local s=$1 seg k rc=1
     local -a ws
-    s=${s//[()\`]/ }
-    s=${s//[;&|]/$'\n'}
+    s=$(printf '%s' "$s" | LC_ALL=C tr '()`' ' ' | LC_ALL=C tr ';&|' '\n')
     while IFS= read -r seg || [ -n "$seg" ]; do
         ws=()
         read -ra ws <<< "$seg"
@@ -4552,6 +4551,12 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         local w="$1" glob="$2" rd="${3:-0}" dir leaf n sd seen=0
         [ "$variant_dest" = 0 ] || return 0
         case "$w" in
+            */*) dir=${w%/*}; leaf=${w##*/}; [ -n "$dir" ] || dir=/ ;;
+            *) dir=.; leaf=$w ;;
+        esac
+        _settings_leaf_candidates "$leaf" "$glob"
+        [ -n "$_SLC" ] || return 0
+        case "$w" in
             *$'\n'*) ;;
             *)
                 if [ "$_NC_ON" = 1 ]; then shopt -u nocasematch; fi
@@ -4561,12 +4566,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 _CV_SEEN="$_CV_SEEN$w|$glob|$rd"$'\n'
                 ;;
         esac
-        case "$w" in
-            */*) dir=${w%/*}; leaf=${w##*/}; [ -n "$dir" ] || dir=/ ;;
-            *) dir=.; leaf=$w ;;
-        esac
-        _settings_leaf_candidates "$leaf" "$glob"
-        [ -n "$_SLC" ] || return 0
         _dc_name_fold "$dir"
         _exp_home "$_DCF"
         dir=$_EH
