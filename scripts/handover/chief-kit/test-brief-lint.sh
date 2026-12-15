@@ -34,7 +34,8 @@ unset CLAUDE_GLM_CONFIG_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
 WORKER="$HERE/headed-arm-worker.sh"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/brief-lint.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
+tmp_root="${TMPDIR:-/tmp}"
+tmp="$(mktemp -d "${tmp_root%/}/brief-lint.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; }

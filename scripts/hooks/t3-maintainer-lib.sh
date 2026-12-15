@@ -18,7 +18,7 @@ t3m_is_maintainer_id() {
 }
 
 t3m_id_wellformed() {
-    [[ "$1" =~ ^[A-Za-z0-9:%-]{1,512}$ ]]
+    [[ "$1" =~ ^[A-Za-z0-9:%-]+$ ]] && [ "${#1}" -le 512 ]
 }
 
 _t3m_py_src='

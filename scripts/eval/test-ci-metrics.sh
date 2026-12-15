@@ -237,6 +237,8 @@ eq "merged-PR fetch: the cap-warning run exits 0" "$rc" "0"
 has "merged-PR fetch: 1000 results warns the window is truncated" "$O" "WARN merged PRs search returned 1000 results"
 
 mkdir -p "$TMP/nosleep"; printf '#!/bin/sh\nexit 0\n' > "$TMP/nosleep/sleep"; chmod +x "$TMP/nosleep/sleep"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nPATH=${PATH#"%s":}\nexec timeout "$@"\n' "$TMP/nosleep" > "$TMP/nosleep/timeout"; chmod +x "$TMP/nosleep/timeout"
 echo 'not json' > "$TMP/prs-bad.json"
 rc=0
 O=$(PATH="$TMP/nosleep:$TMP/bin:$PATH" GH_LOG="$TMP/gh-prs.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" GH_PRS="$TMP/prs-bad.json" \

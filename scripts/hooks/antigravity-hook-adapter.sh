@@ -148,7 +148,9 @@ run_node_launcher() {
     local run_node="$PRIMARY_ROOT/scripts/lib/run-node.sh"
     [ -f "$launcher" ] && [ -r "$launcher" ] || return 127
     if [ -f "$run_node" ] && [ -r "$run_node" ]; then
-        command -p sh "$run_node" "$launcher" "$@"
+        local std_sh
+        std_sh="$(command -p -v sh)" || std_sh=/bin/sh
+        "$std_sh" "$run_node" "$launcher" "$@"
         return $?
     fi
     command -v node >/dev/null 2>&1 || return 127
