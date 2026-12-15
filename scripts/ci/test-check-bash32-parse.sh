@@ -213,6 +213,14 @@ EOF
     printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$t/nl/$(printf 'a\nb.sh')" || exit 1
     git -C "$t/nl" add -A || exit 1
     row "G9 a syntax error in a newline-named file is a FAIL, not a refusal" 1 "checked=1 bad=1" "$t/nl" --bash "$bash32"
+
+    repo "$t/sub"
+    mkdir -p "$t/sub/sub" || exit 1
+    echo ':' >"$t/sub/ok.sh"
+    printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$t/sub/sub/bad.sh"
+    git -C "$t/sub" add ok.sh sub/bad.sh || exit 1
+    row "G10 a failing script in a subdirectory is swept" 1 "FAIL sub/bad.sh: " "$t/sub" --bash "$bash32"
+    last "G10 count" "checked=2 bad=1"
 fi
 
 if [ "$fails" -ne 0 ]; then
