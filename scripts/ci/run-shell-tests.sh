@@ -2907,8 +2907,8 @@ _suite_attempts() {
   watch_pid=$!
   set +m
   exec 9>&-
-  [ -z "${_lane_live:-}" ] || printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
-    "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live"
+  [ -z "${_lane_live:-}" ] || { printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
+    "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }
 
   wait "$suite_pid" 2>/dev/null
 
@@ -2930,7 +2930,7 @@ _suite_attempts() {
   suite_tmp=''
   if [ -n "${_lane_live:-}" ]; then
     if [ "$capped" -eq 0 ]; then
-      printf 'suite_pid=%s watch_pid= suite_tmp= log=\n' "$suite_pid" > "$_lane_live"
+      printf 'suite_pid=%s watch_pid= suite_tmp= log=\n' "$suite_pid" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"
     else
       rm -f "$_lane_live"
     fi

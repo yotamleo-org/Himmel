@@ -491,7 +491,7 @@ fi
 
 echo "== P17: a SIGKILLed lane worker leaves no suite, watchdog or temp path behind =="
 if sb=$(mk_sandbox); then
-  mkdir -p "$sb/tmp"
+  mkdir -p "$sb/tmp" "$sb/disk"
   sed "s|@SB@|$sb|g" <<'SHEOF' > "$sb/scripts/test-a-orphan.sh"
 #!/usr/bin/env bash
 printf '%s\n' "$TMPDIR" > "@SB@/suite-tmp.path"
@@ -504,7 +504,7 @@ exit 0
 SHEOF
   chmod +x "$sb/scripts/test-a-orphan.sh"
   cap=$((40000 + RANDOM % 20000))
-  out=$(TMPDIR="$sb/tmp" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  out=$(TMPDIR="$sb/tmp" HIMMEL_TMP_ROOT="$sb/disk" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
   sleep 1
   orphan=$(cat "$sb/orphan.pid" 2>/dev/null); stmp=$(cat "$sb/suite-tmp.path" 2>/dev/null)
   leaks=""
@@ -512,8 +512,9 @@ SHEOF
   ! pgrep -f "sleep $cap\$" >/dev/null 2>&1 || leaks="$leaks watchdog-sleep"
   [ -n "$stmp" ] && [ ! -e "$stmp" ] || leaks="$leaks suite-tmp(${stmp:-none})"
   for _f in "$sb"/tmp/tmp.*; do [ ! -e "$_f" ] || leaks="$leaks attempt-log(${_f##*/})"; done
+  for _f in "$sb"/disk/*; do [ ! -e "$_f" ] || leaks="$leaks disk-tmp(${_f##*/})"; done
   if [ "$rc" -eq 2 ] && [ -z "$leaks" ]; then
-    pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root and attempt log are gone"
+    pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root, lane directory and attempt log are gone"
   else
     fail "P17: expected rc 2 and nothing left behind, got rc=$rc leaks:${leaks:- none}; out: $out"
   fi
