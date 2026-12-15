@@ -674,6 +674,52 @@ exit 1`);
   assert.match(r.stdout, /ACME-9002\tVERIFY-LOCAL\t.*4242/);
 });
 
+const twoFiles = (dir) => stub(dir, 'jira-files', `
+printf '\\x1ebatch\\n'
+for k in "\${@:2}"; do
+  f=scripts/lanes/example.sh; [ "$k" = ACME-9002 ] && f=scripts/lanes/other.sh
+  b="$k\\tTask\\tTo Do\\tt\\n\\nEdit $f.\\n"
+  printf '\\x1e%s %s\\n' "$k" "$(printf "$b" | wc -c)"
+  printf "$b"
+done`);
+
+test('CLI: a truncated key search blocks its ticket but its PRs still reach a later ticket that names their file', () => {
+  const { dir, bucket } = setup();
+  const filler = Array.from({ length: 29 }, (_, i) => ({ number: 3000 + i, title: 'x', body: '', mergedAt: '2000-01-01T00:00:00Z', files: [] }));
+  const page = JSON.stringify([...filler, { number: 4243, title: 'fix: y', body: '', mergedAt: '2099-01-01T00:00:00Z', files: [{ path: 'scripts/lanes/other.sh' }] }]);
+  const gh = stub(dir, 'gh-trunc', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-9001 in:title'; then echo '${page}'; exit 0; fi
+if [ "$1 $2" = "pr list" ]; then echo '[]'; exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, 'fix(x): [ACME-9001] a (#1)');
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-9001', 'ACME-9002'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: twoFiles(dir), CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ACME-9001\tBLOCKED\t.*ACME-9001/);
+  assert.match(r.stdout, /ACME-9002\tVERIFY-LOCAL\t.*4243/);
+});
+
+test('CLI: two searches that return the same PR number keep what each saw, so the later ticket still finds its citation', () => {
+  const { dir, bucket } = setup();
+  const gh = stub(dir, 'gh-collide', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-9001 in:title'; then
+  echo '[{"number":4244,"title":"fix: z (ACME-9001)","body":"","mergedAt":"2099-01-01T00:00:00Z","files":[]}]'; exit 0
+fi
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-9002 in:title'; then
+  echo '[{"number":4244,"title":"fix: z (ACME-9001)","body":"also ACME-9002","mergedAt":"2099-01-02T00:00:00Z","files":[]}]'; exit 0
+fi
+if [ "$1 $2" = "pr list" ]; then echo '[]'; exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, 'fix(x): [ACME-9001] a (#1)', 'fix(x): [ACME-9002] b (#2)');
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-9001', 'ACME-9002'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: twoFiles(dir), CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ACME-9001\tVERIFY-LOCAL\t.*4244/);
+  assert.match(r.stdout, /ACME-9002\tVERIFY-LOCAL\t.*4244/);
+});
+
 test('CLI: an empty local answer from a shallow or stale main ref is unknown, so the key is still searched on GitHub', () => {
   const { dir, bucket, jira } = setup();
   const log = join(dir, 'gh.log');

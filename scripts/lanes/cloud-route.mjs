@@ -146,6 +146,22 @@ export function fixedBy(t, files, ctx) {
   return out;
 }
 
+const joinText = (a, b) => (b && !(a ?? '').includes(b) ? (a ? `${a}\n${b}` : b) : a);
+const pathOf = (f) => (typeof f === 'string' ? f : f?.path);
+
+function absorb(ctx, prs) {
+  ctx.merged ??= [];
+  for (const pr of prs) {
+    const prev = ctx.merged.find((m) => m.number === pr.number);
+    if (!prev) { ctx.merged.push({ ...pr }); continue; }
+    const have = new Set((prev.files ?? []).map(pathOf));
+    prev.files = [...(prev.files ?? []), ...(pr.files ?? []).filter((f) => !have.has(pathOf(f)))];
+    prev.title = joinText(prev.title, pr.title);
+    prev.body = joinText(prev.body, pr.body);
+    if (Date.parse(pr.mergedAt ?? '') > Date.parse(prev.mergedAt ?? '')) prev.mergedAt = pr.mergedAt;
+  }
+}
+
 export function classifyTicket(t, ctx) {
   const text = `${t.title}\n${t.description}`;
   const named = t.files?.length ? t.files : [...extractFiles(text), ...bareNames(text, ctx.tree ?? [])];
@@ -184,9 +200,8 @@ export function classifyTicket(t, ctx) {
   const more = ctx.mergedFor ? ctx.mergedFor(t.key) : { prs: [] };
   if (more.failed) return v('BLOCKED', `merged-PR search for ${t.key} failed (gh failed) — cannot prove the ticket is not already fixed`);
   if (more.deferred) return v('BLOCKED', `merged-PR search for ${t.key} deferred (this run spent its ${searchBudget()} live searches; the answer is cached for the next run) — cannot prove the ticket is not already fixed`);
+  absorb(ctx, more.prs);
   if (ctx.mergedTruncated?.has(t.key) || more.truncated) return v('BLOCKED', `merged-PR list unavailable for ${t.key} (${MERGED_PAGE} merged PRs match it, so the search may be truncated) — cannot prove the ticket is not already fixed`);
-  ctx.merged ??= [];
-  for (const pr of more.prs) if (!ctx.merged.some((m) => m.number === pr.number)) ctx.merged.push(pr);
   const fixed = fixedBy(t, files, ctx);
   if (fixed.length) return { ...v('VERIFY-LOCAL', `may already be fixed on main — ${fixed.map((f) => `PR ${f.number} (${f.why}, merged ${String(f.mergedAt).slice(0, 10)})`).join('; ')}; verify locally before any cloud session`), prs: fixed.map((f) => f.number) };
   return v('CLOUD-OK', `${files.length} file(s), ${asks} ask(s), no hook, trust path or run-time need${shared.size ? '' : ', none held'}`);
