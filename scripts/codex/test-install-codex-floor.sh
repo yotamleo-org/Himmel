@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+; the live rows need Linux bwrap >= 0.11.
 # billed-exempt: the real codex runs only inside bwrap --unshare-net with a dummy key, so no request can leave
+# Promise: the Codex floor installer stops being non-clobbering, or the floor stops holding danger-full-access, approval never or hooks-off on the real codex binary
 set -u
 umask 022
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
