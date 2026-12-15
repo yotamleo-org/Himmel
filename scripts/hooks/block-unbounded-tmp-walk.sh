@@ -19,14 +19,19 @@ cmd=${fields#*$'\n'}
 [ "$tool" = "Bash" ] || exit 0
 if [ "${#cmd}" -le 4096 ]; then
     norm=${cmd//$'\\\n'/}
+    normc=${norm//\\?/ }
+    normc=${normc//[\"\'$]/ }
     normb=${norm//[\"\'\\$]/ }
     norm=${norm//[\"\'\\$]/}
 else
     stx=$'\002'
     norm=$(printf '%s' "$cmd" | tr '\n' "$stx" | sed "s/\\\\${stx}//g" | tr "$stx" '\n' | tr -d "\"'\\\\\$" 2>/dev/null) || norm=$cmd  # swallow-ok: on a pipeline failure the raw text still prefilters on the literal name
     normb=$(printf '%s' "$cmd" | tr '\n' "$stx" | sed "s/\\\\${stx}//g" | tr "$stx" '\n' | tr "\"'\\\\\$" '    ' 2>/dev/null) || normb=$cmd  # swallow-ok: on a pipeline failure the raw text still prefilters on the literal name
+    normc=$(printf '%s' "$cmd" | tr '\n' "$stx" | sed "s/\\\\${stx}//g" | sed 's/\\./ /g' | tr "$stx" '\n' | tr "\"'\$" '   ' 2>/dev/null) || normc=$cmd  # swallow-ok: on a pipeline failure the raw text still prefilters on the literal name
 fi
 case $cmd$norm$cwd in *himmel_tmp*) ;; *) exit 0 ;; esac
+forcep=0
+case $cmd in *\$\{*) case $cmd in *env*) forcep=1 ;; esac ;; esac
 
 SEP=$'\001'
 G6=$'\006'
@@ -879,21 +884,54 @@ dir_op() {
 SW=()
 NT=()
 nsw=0
+SWV=0
 split_env_s() {
-    local s=$1 n=${#1} i=0 c w='' has=0 q=''
+    local s=$1 n=${#1} i=0 c w='' has=0 q='' name val rest
     SW=()
     nsw=0
+    SWV=0
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
+        if [ "$q" != "'" ] && [ "$c" = '$' ] && [ "${s:i+1:1}" = '{' ]; then
+            rest=${s:i+2}
+            name=${rest%%\}*}
+            if [[ $rest == *\}* ]] && [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+                if [ -n "${!name+x}" ]; then
+                    val=${!name}
+                    w+=$val
+                else
+                    SWV=1
+                fi
+                has=1
+                i=$((i + ${#name} + 3))
+                continue
+            fi
+        fi
         case $q in
             "'")
-                if [ "$c" = "'" ]; then q=''; else w+=$c; fi
+                if [ "$c" = "'" ]; then
+                    q=''
+                elif [ "$c" = "$BS" ] && { [ "${s:i+1:1}" = "$BS" ] || [ "${s:i+1:1}" = "'" ]; }; then
+                    i=$((i + 1))
+                    w+=${s:i:1}
+                else
+                    w+=$c
+                fi
                 ;;
             '"')
                 if [ "$c" = "$BS" ]; then
                     i=$((i + 1))
                     c=${s:i:1}
-                    if [ "$c" = _ ]; then w+=' '; else w+=$c; fi
+                    case $c in
+                        c) i=$n ;;
+                        n) w+=$'\n' ;;
+                        r) w+=$'\r' ;;
+                        t) w+=$'\t' ;;
+                        f) w+=$'\f' ;;
+                        v) w+=$'\v' ;;
+                        _) w+=' ' ;;
+                        *) w+=$c ;;
+                    esac
                 elif [ "$c" = '"' ]; then
                     q=''
                 else
@@ -913,17 +951,26 @@ split_env_s() {
                     "$BS")
                         i=$((i + 1))
                         c=${s:i:1}
-                        if [ "$c" = _ ]; then
-                            if [ -n "$w" ] || [ "$has" = 1 ]; then
-                                SW[nsw]=$w
-                                nsw=$((nsw + 1))
-                            fi
-                            w=''
-                            has=0
-                        else
-                            w+=$c
-                            has=1
-                        fi
+                        case $c in
+                            c) i=$n ;;
+                            n) w+=$'\n' has=1 ;;
+                            r) w+=$'\r' has=1 ;;
+                            t) w+=$'\t' has=1 ;;
+                            f) w+=$'\f' has=1 ;;
+                            v) w+=$'\v' has=1 ;;
+                            _)
+                                if [ -n "$w" ] || [ "$has" = 1 ]; then
+                                    SW[nsw]=$w
+                                    nsw=$((nsw + 1))
+                                fi
+                                w=''
+                                has=0
+                                ;;
+                            *)
+                                w+=$c
+                                has=1
+                                ;;
+                        esac
                         ;;
                     [[:space:]])
                         if [ -n "$w" ] || [ "$has" = 1 ]; then
@@ -1127,6 +1174,7 @@ check_text() {
                             i=$nw
                         else
                             split_env_s "$sv"
+                            if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]]; }; then deny "an env -S that expands a variable the guard cannot read"; fi
                             nwn=0
                             for ((k = 0; k < nsw; k++)); do
                                 NT[nwn]=${SW[k]}
@@ -1322,12 +1370,12 @@ if [ -n "$cwd" ]; then
     lvl0=$LV
 fi
 if [ "${#cmd}" -gt 32768 ]; then
-    scan=$norm$NL$normb
+    scan=$norm$NL$normb$NL$normc
     if [ "$lvl0" -ge 1 ] || [[ $norm =~ $ROOT_RE ]]; then
         if [[ $scan =~ $WALKER_RE ]] || [[ $scan =~ $TOOL_RE ]] || { [[ $scan =~ $LS_RE ]] && [[ $scan =~ $RECUR_RE ]]; }; then deny "an oversized command (over 32768 bytes) that names the root beside a walk tool"; fi
     fi
     exit 0
 fi
-[[ $norm =~ $PARSE_RE ]] || [[ $normb =~ $PARSE_RE ]] || [[ $norm =~ $WALKER_RE ]] || exit 0
+[ "$forcep" = 1 ] || [[ $norm =~ $PARSE_RE ]] || [[ $normb =~ $PARSE_RE ]] || [[ $normc =~ $PARSE_RE ]] || [[ $norm =~ $WALKER_RE ]] || exit 0
 check_text "$cmd" 0 "$lvl0" ""
 exit 0
