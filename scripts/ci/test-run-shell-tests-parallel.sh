@@ -491,7 +491,10 @@ fi
 
 echo "== P17: a SIGKILLed lane worker leaves no suite, watchdog or temp path behind =="
 if sb=$(mk_sandbox); then
-  mkdir -p "$sb/tmp" "$sb/disk"
+  mkdir -p "$sb/tmp"
+  # shellcheck disable=SC1090  # the lib path is computed from this file
+  . "$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+  p17_disk=$(himmel_tmp_mkdir p17disk) || { fail "P17: no disk-backed temp root"; p17_disk=""; }
   sed "s|@SB@|$sb|g" <<'SHEOF' > "$sb/scripts/test-a-orphan.sh"
 #!/usr/bin/env bash
 printf '%s\n' "$TMPDIR" > "@SB@/suite-tmp.path"
@@ -504,7 +507,7 @@ exit 0
 SHEOF
   chmod +x "$sb/scripts/test-a-orphan.sh"
   cap=$((40000 + RANDOM % 20000))
-  out=$(TMPDIR="$sb/tmp" HIMMEL_TMP_ROOT="$sb/disk" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  out=$(TMPDIR="$sb/tmp" HIMMEL_TMP_ROOT="$p17_disk" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
   sleep 1
   orphan=$(cat "$sb/orphan.pid" 2>/dev/null); stmp=$(cat "$sb/suite-tmp.path" 2>/dev/null)
   leaks=""
@@ -512,7 +515,11 @@ SHEOF
   ! pgrep -f "sleep $cap\$" >/dev/null 2>&1 || leaks="$leaks watchdog-sleep"
   [ -n "$stmp" ] && [ ! -e "$stmp" ] || leaks="$leaks suite-tmp(${stmp:-none})"
   for _f in "$sb"/tmp/tmp.*; do [ ! -e "$_f" ] || leaks="$leaks attempt-log(${_f##*/})"; done
-  for _f in "$sb"/disk/*; do [ ! -e "$_f" ] || leaks="$leaks disk-tmp(${_f##*/})"; done
+  if [ -n "$p17_disk" ]; then
+    for _f in "$p17_disk"/*; do [ ! -e "$_f" ] || leaks="$leaks disk-tmp(${_f##*/})"; done
+  else
+    leaks="$leaks disk-root-missing"
+  fi
   if [ "$rc" -eq 2 ] && [ -z "$leaks" ]; then
     pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root, lane directory and attempt log are gone"
   else
@@ -520,7 +527,7 @@ SHEOF
   fi
   [ -z "$orphan" ] || kill "$orphan" 2>/dev/null
   pkill -f "sleep $cap\$" 2>/dev/null
-  rm -rf "$sb" "${stmp:-/nonexistent}"
+  rm -rf "$sb" "${stmp:-/nonexistent}" "${p17_disk:-/nonexistent}"
 else
   fail "P17: mktemp failed"
 fi

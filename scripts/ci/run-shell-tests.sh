@@ -2907,8 +2907,13 @@ _suite_attempts() {
   watch_pid=$!
   set +m
   exec 9>&-
-  [ -z "${_lane_live:-}" ] || { printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
-    "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }
+  if [ -n "${_lane_live:-}" ]; then
+    if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
+      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live"; then
+      _lane_worker_stop
+      exit 2
+    fi
+  fi
 
   wait "$suite_pid" 2>/dev/null
 
@@ -2930,7 +2935,11 @@ _suite_attempts() {
   suite_tmp=''
   if [ -n "${_lane_live:-}" ]; then
     if [ "$capped" -eq 0 ]; then
-      printf 'suite_pid=%s watch_pid= suite_tmp= log=\n' "$suite_pid" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"
+      if ! { printf 'suite_pid=%s watch_pid= suite_tmp= log=\n' "$suite_pid" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }; then
+        rm -f "$_lane_live.tmp"
+        _lane_worker_stop
+        exit 2
+      fi
     else
       rm -f "$_lane_live"
     fi
@@ -3204,6 +3213,7 @@ _lane_reap() {
       ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''; . "${lane_out[_i]}/live"; _lane_worker_stop )
     fi
     rm -rf "${lane_out[_i]}"
+    lane_out[_i]=""
     echo "run-shell-tests.sh: a parallel suite worker ended without a result — refusing to run more suites" >&2
     _lanes_stop
     exit 2
@@ -3217,6 +3227,7 @@ _lane_reap() {
   witness_warn=$((witness_warn + _w_witness_warn))
   _suite_account
   rm -rf "${lane_out[_i]}"
+  lane_out[_i]=""
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m"
 }
 _lane_wait_n=0
@@ -3266,10 +3277,14 @@ _lanes_stop() {
     [ -z "${lane_pid[_i]:-}" ] || kill -TERM "${lane_pid[_i]}" 2>/dev/null
   done
   for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    wait "${lane_pid[_i]}" 2>/dev/null
-    rm -rf "${lane_out[_i]}"
-    lane_pid[_i]=""
+    if [ -n "${lane_pid[_i]:-}" ]; then
+      wait "${lane_pid[_i]}" 2>/dev/null
+      lane_pid[_i]=""
+    fi
+    if [ -n "${lane_out[_i]:-}" ]; then
+      rm -rf "${lane_out[_i]}"
+      lane_out[_i]=""
+    fi
   done
 }
 
