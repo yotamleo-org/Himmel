@@ -50,11 +50,11 @@ jq -e '
   and (.models | type == "array" and length > 0)
   and ([.models[].job_type] | length == (unique | length))
   and all(.models[];
-    (.job_type | type == "string" and length > 0)
+    (.job_type | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._/-]*$"))
     and (.display_name | type == "string" and length > 0)
     and (.type | type == "string" and length > 0)
     and (.family | type == "string" and length > 0)
-    and (.guide_ref | type == "string" and startswith("references/"))
+    and (.guide_ref | type == "string" and startswith("references/") and (startswith("/") | not) and (contains("\u0000") | not) and (split("/") | all(. != "" and . != "." and . != "..")))
     and (.levels | type == "object")
   )
 ' "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
@@ -65,13 +65,26 @@ if [ "$catalog_ver" != "$plugin_ver" ]; then
   err "plugin_version mismatch: catalog=$catalog_ver plugin.json=$plugin_ver"
 fi
 
+refs_root="$(cd "$SKILL_DIR/references" && pwd -P)" || { echo "missing references dir: $SKILL_DIR/references" >&2; exit 2; }
 while IFS=$'\t' read -r jt ref; do
+  case "$ref" in
+    references/*) ;;
+    *) err "$jt: invalid guide_ref $ref"; continue ;;
+  esac
+  case "/$ref/" in
+    */../*|*/./*|*//*) err "$jt: invalid guide_ref $ref"; continue ;;
+  esac
   ref_path="$SKILL_DIR/$ref"
-  if [ ! -f "$ref_path" ]; then
+  if [ ! -f "$ref_path" ] || [ -L "$ref_path" ]; then
     err "$jt: missing guide_ref $ref"
     continue
   fi
-  if ! grep -Fq "$jt" "$ref_path" && ! grep -Fq "$jt" "$SKILL_DIR/SKILL.md"; then
+  ref_dir="$(cd "$(dirname "$ref_path")" 2>/dev/null && pwd -P)" || ref_dir=""
+  case "$ref_dir" in
+    "$refs_root"|"$refs_root"/*) ;;
+    *) err "$jt: invalid guide_ref $ref"; continue ;;
+  esac
+  if ! grep -Fq -e "$jt" -- "$ref_path" && ! grep -Fq -e "$jt" -- "$SKILL_DIR/SKILL.md"; then
     err "$jt: not mentioned in $ref or SKILL.md"
   fi
 done < <(jq -r '.models[] | [.job_type, .guide_ref] | @tsv' "$CATALOG")

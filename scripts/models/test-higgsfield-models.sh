@@ -64,10 +64,14 @@ expect() {
 }
 
 jq '.models[0].guide_ref = "references/absent.md"' "$CATALOG" > "$T/bad-ref.json"
+jq '.models[0].guide_ref = "references/../SKILL.md"' "$CATALOG" > "$T/bad-escape.json"
 jq '.models[0].job_type = "zz_unmentioned"' "$CATALOG" > "$T/bad-mention.json"
+jq '.models[0].job_type = "--help"' "$CATALOG" > "$T/bad-flag-jt.json"
 jq 'del(.synced_at)' "$CATALOG" > "$T/bad-schema.json"
 expect "missing guide_ref fails" 1 'missing guide_ref' --catalog "$T/bad-ref.json"
+expect "escaping guide_ref fails" 1 'invalid guide_ref' --catalog "$T/bad-escape.json"
 expect "unmentioned job_type fails" 1 'zz_unmentioned: not mentioned' --catalog "$T/bad-mention.json"
+expect "flag-shaped job_type fails" 1 '--help: not mentioned' --catalog "$T/bad-flag-jt.json"
 expect "schema violation fails" 1 'catalog schema check failed' --catalog "$T/bad-schema.json"
 expect "unknown option exits 2" 2 'unknown option' --nope
 expect "--live-json without a path exits 2" 2 'missing path after --live-json' --live-json
