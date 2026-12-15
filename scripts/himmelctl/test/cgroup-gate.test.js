@@ -467,6 +467,26 @@ test('the_gates_need_their_readings_in_95_percent_of_the_window_not_in_one_row',
   assert.match(swap.out, /^FAIL app-t3code\.slice has a swap reading in only \d+ of \d+ rows/);
 });
 
+test('a_values_file_without_min_coverage_fails_every_coverage_gate_closed_instead_of_passing_on_NaN', () => {
+  const values = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json'), 'utf8'));
+  for (const bad of [undefined, 'high', null]) {
+    const v = JSON.parse(JSON.stringify(values));
+    if (bad === undefined) delete v.class_values.gate.min_coverage; else v.class_values.gate.min_coverage = bad;
+    for (const [name, o] of [['2-ui', { hours: 25 }], ['2-cron', { hours: 7 * 24 + 1 }], ['3', {}]]) {
+      const h = home();
+      const now = Date.now();
+      const file = path.join(h.dir, 'values.json');
+      fs.writeFileSync(file, JSON.stringify(v));
+      h.env.HIMMEL_CGROUP_VALUES = file;
+      write(h.samples, rows2(now, o));
+      write(h.events, []);
+      const r = ctl(h, ['gate', '--stage', name]);
+      assert.equal(r.code, 1, `${name} ${bad}: ${r.all}`);
+      assert.match(r.out, /^FAIL .* need min_coverage, which the values file lacks or holds as a non-number/, `${name} ${bad}`);
+    }
+  }
+});
+
 test('an_abort_row_stops_gate_2_ui_and_gate_3_with_the_rollback_of_their_stage', () => {
   const ev = (n) => [{ ts: iso(n - HOUR), cause: 'abort', unit: 'cronie.service', reason: 'cronie.service is failed' }];
   const ui = gate2('2-ui', { hours: 25, events: ev });

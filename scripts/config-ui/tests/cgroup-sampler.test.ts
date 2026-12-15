@@ -512,10 +512,12 @@ test("fleetAnswers asks /api/agui/fleet with the UI token: ok, not ok, refused a
 
 test("fleetAnswers does not follow a redirect with the token and reports not ok", async () => {
   const seen: string[] = [];
+  const asked: string[] = [];
   const other = Bun.serve({ port: 0, fetch: (req) => { seen.push(`other ${req.headers.get("x-himmel-token")}`); return new Response("{}"); } });
-  const first = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${other.port}/leak` } }) });
+  const first = Bun.serve({ port: 0, fetch: (req) => { asked.push(`${new URL(req.url).pathname} ${req.headers.get("x-himmel-token")}`); return new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${other.port}/leak` } }); } });
   try {
     expect(await fleetAnswers(fleetHome("t0k", first.port as number).env)).toBe(false);
+    expect(asked).toEqual(["/api/agui/fleet t0k"]);
     expect(seen).toEqual([]);
   } finally {
     first.stop(true);

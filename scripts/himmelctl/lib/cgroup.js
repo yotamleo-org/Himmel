@@ -208,7 +208,8 @@ function plan(stage, opts) {
       const gives = (t) => t.kind === 'dropin' && t.units.some((u) => s.units.includes(u)) && String(t.dropin.content).split('\n').includes(`${prop}=${want}`);
       const j = all.slice(0, i).findIndex(gives);
       if (j >= 0) {
-        steps[j].rollback[0] = `${steps[i].files.map((f) => `test ! -e ${f}`).join(' && ')} && ${steps[j].rollback[0]}`;
+        const standing = steps[i].files.map((f) => `test ! -e ${f}`).join(' && ');
+        steps[j].rollback[0] = `{ ${standing} || { echo 'REFUSED: the ${s.op} fence files still stand, run the ${s.op} rollback first and stop here' >&2; false; }; } && ${steps[j].rollback[0]}`;
         continue;
       }
       const later = all.slice(i + 1).find(gives);
@@ -570,6 +571,7 @@ function groupValues(rows, unit, key) {
 
 function thin(count, rows, values) {
   const need = values.class_values.gate.min_coverage;
+  if (!Number.isFinite(need)) return `${count} of ${rows.length} rows, need min_coverage, which the values file lacks or holds as a non-number`;
   return count < need * rows.length ? `${count} of ${rows.length} rows, need ${need * 100}%` : null;
 }
 

@@ -85,8 +85,20 @@ test('the_printed_rollback_removes_the_fence_before_the_policy_and_each_block_en
 test('the_policy_rollback_refuses_while_a_fence_file_stands_so_it_never_runs_alone_first', () => {
   const p = cgroup.plan('2', { profile: 'station' });
   const policy = p.steps.find((s) => s.op === 'OP-10').rollback[0];
-  assert.equal(policy, 'test ! -e /etc/systemd/system.control/cronie.service.d/50-MemoryHigh.conf && test ! -e /etc/systemd/system.control/cronie.service.d/50-MemoryMax.conf && test ! -e /etc/systemd/system.control/cronie.service.d/50-MemorySwapMax.conf && sudo rm -f /etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf');
+  assert.equal(policy, "{ test ! -e /etc/systemd/system.control/cronie.service.d/50-MemoryHigh.conf && test ! -e /etc/systemd/system.control/cronie.service.d/50-MemoryMax.conf && test ! -e /etc/systemd/system.control/cronie.service.d/50-MemorySwapMax.conf || { echo 'REFUSED: the OP-7 fence files still stand, run the OP-7 rollback first and stop here' >&2; false; }; } && sudo rm -f /etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf");
   assert.doesNotMatch(p.steps.find((s) => s.op === 'OP-7').rollback[0], /test ! -e/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-guard-'));
+  fs.mkdirSync(path.join(dir, 'cronie.service.d'));
+  fs.writeFileSync(path.join(dir, 'cronie.service.d', '50-MemoryHigh.conf'), '');
+  const local = policy.replaceAll('/etc/systemd/system.control', dir).replace('sudo rm -f', 'echo removed');
+  const standing = spawnSync('sh', ['-c', local], { encoding: 'utf8' });
+  assert.equal(standing.status, 1);
+  assert.equal(standing.stdout, '');
+  assert.match(standing.stderr, /^REFUSED: the OP-7 fence files still stand, run the OP-7 rollback first and stop here\n$/);
+  fs.rmSync(path.join(dir, 'cronie.service.d', '50-MemoryHigh.conf'));
+  const clear = spawnSync('sh', ['-c', local], { encoding: 'utf8' });
+  assert.equal(clear.status, 0);
+  assert.match(clear.stdout, /^removed /);
   const h = home();
   record(h, '2');
   passingRows(h, Date.now());
