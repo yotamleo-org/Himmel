@@ -629,12 +629,20 @@ check "RED36c: a server of a pre-existing qmd (no create in the ledger) survives
 kill "$srv36c" 2>/dev/null
 unset srv36c out36c rc36c
 
-case "$(cd -P -- "$SUITE_TMP" && pwd)/" in
-  "$(cd -P -- "$REAL_HOME" && pwd)"/*) echo "skip - RED36d: real_home_check (a) refuses a symlinked HOME inside the real home, and the suite scratch dir is inside it" ;;
-  *)
 new_case red36d
 ln -s "$CASE_DIR" "$SUITE_TMP/home36d"
 export HOME="$SUITE_TMP/home36d"
+_red36d_refused() (
+  cd "$CASE_DIR/cwd" || exit 2
+  HIMMEL_USER_SETTINGS="$CASE_SETTINGS" TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" \
+    BRIDGE_ROOT="$HOME/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
+  export HIMMEL_USER_SETTINGS TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMELCTL_CACHE_DIR HIMMEL_PROVENANCE_DIR
+  . "$repo_root/scripts/uninstall.sh" --source-only >/dev/null 2>&1
+  ! real_home_check >/dev/null 2>&1
+)
+if _red36d_refused; then
+  echo "skip - RED36d: real_home_check refuses a symlinked HOME that resolves inside the real home, and this run's scratch dir is inside it"
+else
 CASE_QMD_FORK_DIR="$HOME/.himmel/qmd-fork"
 _red36_seed "$CASE_QMD_FORK_DIR" red36d
 srv36d=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
@@ -643,9 +651,9 @@ out36d=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-ho
 check "RED36d: a HOME reached through a symlink: --purge-state exit status" "$rc36d" "0"
 check "RED36d: the server is stopped" "$(_red36_alive "$srv36d")" "gone"
 check "RED36d: the default fork path is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+[ "$rc36d" -eq 0 ] || printf '%s\n' "$out36d" | head -8 | sed 's/^/  RED36d out: /'
 kill "$srv36d" 2>/dev/null
 unset srv36d out36d rc36d
-    ;;
-esac
+fi
 
 uninstall_prov_finish
