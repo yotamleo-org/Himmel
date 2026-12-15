@@ -561,13 +561,24 @@ awk '
     }
     return c
   }
+  function unword(w, i, n, ch, q, out) {
+    q = ""; n = length(w)
+    for (i = 1; i <= n; i++) {
+      ch = substr(w, i, 1)
+      if (q == "" && ch == "\\") { i++; ch = substr(w, i, 1) }
+      else if (q == "" && (ch == "\"" || ch == "\047")) { q = ch; continue }
+      else if (q != "" && ch == q) { q = ""; continue }
+      else if (q == "\"" && ch == "\\" && substr(w, i + 1, 1) ~ /[$"\\`]/) { i++; ch = substr(w, i, 1) }
+      out = out (ch ~ /[[:space:]]/ ? "\001" : ch)
+    }
+    return out
+  }
   function operands(c, w) {
     while (match(c, /(^|[;&|{(![:space:]])(source|\.)[[:space:]]+/)) {
       c = substr(c, RSTART + RLENGTH)
-      if (!match(c, /^([^[:space:];&|<>"\047]|"[^"]*"|\047[^\047]*\047)+/)) continue
-      w = substr(c, 1, RLENGTH)
-      gsub(/[[:space:]]/, "\001", w); gsub(/["\047]/, "", w)
-      ref(w)
+      sub(/^--[[:space:]]+/, "", c)
+      if (!match(c, /^(\\.|[^[:space:];&|<>"\047\\]|"(\\.|[^"\\])*"|\047[^\047]*\047)+/)) continue
+      ref(unword(substr(c, 1, RLENGTH)))
     }
   }
   FILENAME == ARGV[1] { isf[$0] = 1; k = split($0, q, "/"); byname[q[k]] = byname[q[k]] "\n" $0; next }

@@ -815,6 +815,10 @@ sreset; sh_file scripts/zzs/ln.sh '. scripts/zzs/alias/linked.sh'; commit_case r
 BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh scripts/zzs/other/linked.sh zzsx/scripts/zzs/alias/linked.sh
 sreset; sh_file scripts/zzs/sp.sh '. "scripts/zzs/my dir/spaced.sh"'; commit_case quoted_space
 BASE=$SBASE verdict_exact quoted_space scripts/zzs/sp.sh "scripts/zzs/my dir/spaced.sh"
+sreset; sh_file scripts/zzs/es.sh '. scripts/zzs/my\ dir/spaced.sh'; commit_case escaped_space_operand
+BASE=$SBASE verdict_exact escaped_space_operand scripts/zzs/es.sh "scripts/zzs/my dir/spaced.sh"
+sreset; sh_file scripts/zzs/eo.sh 'source -- scripts/zzs/cs/lib.sh'; commit_case end_of_options_operand
+BASE=$SBASE verdict_exact end_of_options_operand scripts/zzs/eo.sh scripts/zzs/cs/lib.sh
 sreset; sh_file scripts/zzs/hs.sh '. "scripts/zzs/my #dir/hashed.sh"'; commit_case quoted_hash
 BASE=$SBASE verdict_exact quoted_hash scripts/zzs/hs.sh "scripts/zzs/my #dir/hashed.sh"
 sreset; sh_file scripts/zzs/qh.sh '. "scripts/zzs/lib#.sh"'; commit_case quoted_hash_filename
