@@ -1,0 +1,387 @@
+#!/usr/bin/env bash
+# Promise: check26.sh judges a runtime PR by re-running its driver through the anchor's record.sh, never decides from a worker file, and logs a would-fail and an unreadable control as separate ledger verdicts.
+# Layer: shell CLI over a fixture git repo and a stub anchor whose record.sh replays scripted side results; the real required.sh and record.sh --print-header run.
+# Nearest test: scripts/verify/test-paths.sh covers only the gate-mode and paths.tsv data.
+# shellcheck disable=SC2015,SC2034
+set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (check26.sh refuses other platforms)" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+CHECK="$ROOT/scripts/verify/check26.sh"
+P=0 FAILN=0
+pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
+bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
+check() { [ "$2" = "$3" ] && pass "$1" || bad "$1 (got: $2 | want: $3)"; }
+has() { case "$2" in *"$3"*) pass "$1" ;; *) bad "$1 (missing: $3 | in: $2)" ;; esac; }
+lacks() { case "$2" in *"$3"*) bad "$1 (found: $3 | in: $2)" ;; *) pass "$1" ;; esac; }
+
+[ -f "$CHECK" ] || { echo "FAIL - scripts/verify/check26.sh does not exist" >&2; exit 1; }
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+SUITE="$(himmel_tmp_mkdir test-check26)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
+SUITE="$(cd "$SUITE" && pwd -P)"
+trap 'chmod -R u+rwX "$SUITE" 2>/dev/null; rm -rf "$SUITE"' EXIT
+export TMPDIR="$SUITE" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+REPO="$SUITE/repo"
+git init -q "$REPO"
+cd "$REPO" || exit 1
+put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-x}" > "$1"; }
+put scripts/x/run.sh "echo run"
+put scripts/x/old.sh "echo old"
+put scripts/x/keep.sh "echo keep"
+put data/a.json '{"a":1}'
+put docs/a.md "doc"
+git add -A && git commit -q -m "chore: base"
+C0=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$C0"
+GD="$REPO/.git"
+LEDGER="$GD/verify/check26.jsonl"
+
+A="$SUITE/anchor"
+mkdir -p "$A/scripts/evidence" "$A/scripts/verify" "$SUITE/stub"
+cp "$ROOT/scripts/evidence/required.sh" "$A/scripts/evidence/required.sh"
+cp "$ROOT/scripts/verify/paths.tsv" "$A/scripts/verify/paths.tsv"
+cat > "$A/scripts/evidence/record.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --print-header ] || exec bash "$REAL_RECORD" --print-header "$2"
+printf '%s\n' "$0" >> "$STUB_LOG"
+side="" out=""
+while [ $# -gt 0 ]; do
+    case "$1" in --side) side="$2"; shift 2 ;; --out) out="$2"; shift 2 ;; *) shift ;; esac
+done
+name=$(basename "$(dirname "$out")")
+rc=0 refuse="" transcript="" opened="" nap=0
+case "$side" in before) transcript="EVIDENCE-CLAIM fails: setup" ;; mutant) transcript="EVIDENCE-CLAIM fails: mutant" ;; *) transcript="EVIDENCE-CLAIM holds" ;; esac
+[ ! -f "$STUB_DIR/$name" ] || . "$STUB_DIR/$name"
+[ "$nap" -eq 0 ] || sleep "$nap"
+[ -z "$refuse" ] || { printf 'EVIDENCE-REFUSED %s\n' "$refuse" >&2; exit 2; }
+mkdir -p "$out"
+printf '%s\n' "$transcript" > "$out/transcript.txt"
+for f in $opened; do printf '%s\n' "$f"; done > "$out/opened.txt"
+printf '{"mode":"verify"}\n' > "$out/side.json"
+exit "$rc"
+STUB
+export REAL_RECORD="$ROOT/scripts/evidence/record.sh" STUB_DIR="$SUITE/stub" STUB_LOG="$SUITE/stub.log"
+mode_file() { if [ "${1:-}" = none ]; then rm -f "$A/scripts/verify/gate-mode"; else printf '%s' "$1" > "$A/scripts/verify/gate-mode"; fi; }
+side() { printf '%s\n' "${@:2}" > "$STUB_DIR/$1"; }
+reset_sides() { rm -f "$STUB_DIR"/*; : > "$STUB_LOG"; rm -rf "$GD/verify"; }
+
+HEAD="" TITLE="fix(x): [TEST-9001] thing" KEYS="TEST-9001"
+drv() {
+    local n="$1" cls="$2" extra="${3:-}"
+    mkdir -p scripts/evidence/drivers/test
+    { echo '#!/usr/bin/env bash'; [ -z "$cls" ] || echo "# verify: $cls"; [ -z "$extra" ] || echo "# mutate: $extra"; echo ': driver'; } > "scripts/evidence/drivers/test/$n.sh"
+}
+pr_begin() { git checkout -q --detach "$C0"; git clean -fdq; }
+pr_end() { git add -A; git commit -q -m "feat: pr"; HEAD=$(git rev-parse HEAD); git diff --name-status -M "$C0" "$HEAD" > "$SUITE/names"; }
+OUT="" RC=0
+run() {
+    OUT="$(bash "$CHECK" --pr 7 --head "$HEAD" --base "${BASE:-$C0}" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" "$@" 2>&1)"; RC=$?
+}
+last_row() { tail -n 1 "$LEDGER" 2>/dev/null; }
+row_field() { last_row | jq -r ".$1"; }
+fix_sides() {
+    side before "opened='scripts/x/run.sh'"
+    side after1 "opened='scripts/x/run.sh'"
+    side after2 "opened='scripts/x/run.sh'"
+}
+
+mode_file ""
+reset_sides
+pr_begin; put docs/b.md "more"; pr_end
+run
+check "26a: docs-only passes as not required" "$OUT" "[PASS] 26. not required (no runtime file)"
+check "26a: and exits 0" "$RC" "0"
+check "26a: one ledger row, not-required" "$(row_field verdict)" "not-required"
+check "26a: no side ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+
+pr_begin; put .github/workflows/x.yml "on: push"; put scripts/x/test-run.sh "t"; put scripts/README.md "r"; drv 9001 fix; pr_end
+run
+has "26b: workflow, test, README and a driver are not runtime" "$OUT" "[PASS] 26. not required (no runtime file)"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; pr_end
+mode_file ""
+run
+check "26c: a runtime PR with no driver FAILs in enforce" "$OUT" "[FAIL] 26. no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"
+check "26c: and exits 1" "$RC" "1"
+check "26c: the ledger row is fail" "$(row_field verdict)" "fail"
+mode_file "observe
+"
+run
+check "26d: the same PR in observe is a WARN" "$OUT" "[WARN] 26. no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key (observe: would fail)"
+check "26d: observe exits 0" "$RC" "0"
+check "26d: the ledger row is would-fail" "$(row_field verdict)" "would-fail"
+check "26d: the ledger row names the mode" "$(row_field mode)" "observe"
+
+for variant in "Observe
+" "observe " "" "observe
+observe
+" "observe
+extra
+"; do
+    mode_file "$variant"
+    run
+    case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: gate-mode $(printf '%s' "$variant" | od -An -c | tr -s ' ' | head -c 40) enforces" ;; *) bad "26x: variant did not enforce: $OUT" ;; esac
+done
+mode_file none
+run
+case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: a missing gate-mode enforces" ;; *) bad "26x: missing gate-mode: $OUT" ;; esac
+mode_file "observe"
+run
+case "$OUT" in "[WARN] 26. no driver"*) pass "26x: observe without a trailing newline observes" ;; *) bad "26x: bare observe: $OUT" ;; esac
+
+mode_file ""
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 ""; pr_end
+run
+has "26e: a driver with no verify line FAILs naming it" "$OUT" "driver has no '# verify:' line in its header"
+pr_begin; put scripts/x/run.sh "echo changed"; mkdir -p scripts/evidence/drivers/test; printf '#!/usr/bin/env bash\necho hi\n# verify: fix\n' > scripts/evidence/drivers/test/9001.sh; pr_end
+run
+has "26e: a verify line after the header is header-invalid" "$OUT" "header-invalid verify"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+fix_sides
+run
+has "26f: a fix PR with a good re-run passes" "$OUT" "[PASS] 26. verified: fix TEST-9001 (before fails, after holds x2)"
+check "26f: exits 0" "$RC" "0"
+check "26f: the ledger row is pass with the class" "$(row_field verdict)/$(row_field class)" "pass/fix"
+check "26f: three sides ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "3"
+check "26aa: the anchor's record.sh ran, not the head's" "$(sort -u "$STUB_LOG")" "$A/scripts/evidence/record.sh"
+check "26f: a receipt exists per side" "$(find "$GD/verify/$HEAD" -type f | wc -l | tr -d ' ')" "6"
+
+side before "opened='scripts/x/keep.sh'"
+run
+has "26g: a fix whose Before never opened the changed file FAILs" "$OUT" "base never reached the changed code"
+fix_sides
+side after2 "transcript='EVIDENCE-CLAIM holds extra'" "opened='scripts/x/run.sh'"
+run
+has "26i: differing After transcripts FAIL" "$OUT" "nondeterministic: the two After transcripts differ"
+fix_sides
+side after1 "transcript='EVIDENCE-CLAIM holds at $HEAD'" "opened='scripts/x/run.sh'"
+side after2 "transcript='EVIDENCE-CLAIM holds at $HEAD'" "opened='scripts/x/run.sh'"
+run
+has "26j: a transcript naming the head FAILs" "$OUT" "observable names a commit"
+fix_sides
+side after1 "opened='scripts/x/keep.sh'"
+side after2 "opened='scripts/x/keep.sh'"
+run
+has "26f2: an After run that opened no changed file FAILs" "$OUT" "the After run opened none of the changed runtime files"
+
+reset_sides
+pr_begin; put scripts/x/new.sh "echo new"; drv 9001 feature; pr_end
+TITLE="feat(x): [TEST-9001] thing"
+side before "opened=''"
+side after1 "opened='scripts/x/new.sh'"
+side after2 "opened='scripts/x/new.sh'"
+run
+has "26h: a feature PR passes" "$OUT" "[PASS] 26. verified: feature TEST-9001"
+side after1 "opened='scripts/x/keep.sh'"
+side after2 "opened='scripts/x/keep.sh'"
+run
+has "26k: an added .sh the After run never opened FAILs" "$OUT" "added file scripts/x/new.sh was never opened"
+TITLE="fix(x): [TEST-9001] thing"
+run
+has "26ab: a feature driver on a fix( title FAILs" "$OUT" "class feature does not fit title type fix"
+TITLE="chore(x): [TEST-9001] thing"
+run
+has "26ao: a feature driver on a chore( title FAILs" "$OUT" "class feature does not fit title type chore"
+TITLE="feat!: [TEST-9001] thing"
+side after1 "opened='scripts/x/new.sh'"
+side after2 "opened='scripts/x/new.sh'"
+run
+has "26aw: a feat! title takes a feature driver" "$OUT" "[PASS] 26. verified: feature"
+TITLE='Revert "feat: x"'
+run
+has "26aw: a Revert title is type revert and rejects feature" "$OUT" "class feature does not fit title type revert"
+TITLE="fix(x): [TEST-9001] thing"
+
+reset_sides
+pr_begin; put data/a.json '{"a":2}'; put data/b.json '{}'; drv 9001 data; pr_end
+side after1 "opened='data/a.json data/b.json'"
+side after2 "opened='data/a.json data/b.json'"
+run
+has "26bk: a data PR whose After opens the changed data passes" "$OUT" "[PASS] 26. verified: data TEST-9001 (after holds x2)"
+check "26bk: data runs After twice only" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "2"
+run
+side after1 "opened='scripts/x/keep.sh'"
+side after2 "opened='scripts/x/keep.sh'"
+run
+has "26bk: a data PR whose After never opens the data FAILs" "$OUT" "was never opened by the After run"
+pr_begin; put data/a.json '{"a":3}'; put scripts/x/run.sh "echo c"; drv 9001 data; pr_end
+run
+has "26bk: data with a .sh runtime file FAILs" "$OUT" "data needs data files only"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo moved"; drv 9001 refactor "scripts/x/run.sh:1"; pr_end
+TITLE="refactor(x): [TEST-9001] thing"
+side before "transcript='EVIDENCE-CLAIM holds'" "opened='scripts/x/run.sh'"
+side after1 "opened='scripts/x/run.sh'"
+side after2 "opened='scripts/x/run.sh'"
+side mutant "opened='scripts/x/run.sh'"
+run
+has "26l: a refactor with a failing mutant passes" "$OUT" "[PASS] 26. verified: refactor TEST-9001 (before holds, after holds x2, mutant fails)"
+check "26l: four sides ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "4"
+side mutant "rc=1" "opened='scripts/x/run.sh'"
+run
+has "26m: a mutant that holds FAILs" "$OUT" "mutant did not fail"
+side before "transcript='EVIDENCE-CLAIM holds'" "opened='scripts/x/run.sh'"
+side after2 "transcript='EVIDENCE-CLAIM holds again'" "opened='scripts/x/run.sh'"
+side mutant "opened='scripts/x/run.sh'"
+run
+has "26l2: refactor Before and After must be identical" "$OUT" "nondeterministic"
+pr_begin; put scripts/x/run.sh "echo moved"; drv 9001 refactor "scripts/x/keep.sh:1"; pr_end
+run
+has "26n: a mutate target outside the changed files is mutate-invalid" "$OUT" "mutate-invalid (scripts/x/keep.sh is not a changed runtime file)"
+pr_begin; put scripts/x/run.sh "echo moved"; drv 9001 refactor ""; pr_end
+run
+has "26n2: a refactor with no mutate line FAILs" "$OUT" "refactor needs a '# mutate: <path>:<line>' header line"
+pr_begin; git rm -q scripts/x/old.sh; drv 9001 refactor; pr_end
+side before "transcript='EVIDENCE-CLAIM holds'" "opened='scripts/x/old.sh'"
+side after1 "opened=''"
+side after2 "opened=''"
+rm -f "$STUB_DIR/mutant"
+: > "$STUB_LOG"
+run
+has "26aj: a deletions-only refactor needs no mutant" "$OUT" "[PASS] 26. verified: refactor TEST-9001 (before holds, after holds x2)"
+check "26aj: three sides ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "3"
+TITLE="fix(x): [TEST-9001] thing"
+
+reset_sides
+pr_begin; git rm -q scripts/x/old.sh; drv 9001 fix; pr_end
+side before "opened='scripts/x/old.sh'"
+side after1 "opened=''"
+side after2 "opened=''"
+run
+has "26ai: a deletion-only fix whose Before opened the deleted file passes" "$OUT" "[PASS] 26. verified: fix"
+side before "opened='scripts/x/keep.sh'"
+run
+has "26ai: and FAILs when Before never opened it" "$OUT" "base never reached the deleted code"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+fix_sides
+mode_file "observe
+"
+side after1 "rc=1" "opened='scripts/x/run.sh'"
+run
+has "26z: control would-fail: a failed After claim in observe is a WARN" "$OUT" "[WARN] 26. TEST-9001: after1 claim mismatch (observe: would fail)"
+check "26z: control would-fail: ledger verdict" "$(row_field verdict)" "would-fail"
+fix_sides
+side before "refuse=timeout"
+run
+has "26z: control unreadable: a refused side in observe is a WARN naming the word" "$OUT" "[WARN] 26. unread timeout (observe: would fail)"
+check "26z: control unreadable: ledger verdict is unread, never would-fail" "$(row_field verdict)" "unread"
+check "26ar: the two controls are separate rows" "$(jq -r '.verdict' "$LEDGER" | tr '\n' ' ')" "would-fail unread "
+check "26ar: neither control changed the exit code" "$RC" "0"
+side before "refuse=no-claim"
+run
+has "26bf: no-claim is unread" "$OUT" "unread no-claim"
+side before "refuse=sandbox-exploded"
+run
+has "26ar: an unlisted word is unknown-<word>" "$OUT" "unread unknown-sandbox-exploded"
+mode_file ""
+run
+has "26z: the same refusal is a FAIL in enforce" "$OUT" "[FAIL] 26. unread unknown-sandbox-exploded"
+check "26z: enforce unread exits 1" "$RC" "1"
+check "26z: enforce unread is still logged as unread" "$(row_field verdict)" "unread"
+side before "refuse=no-sandbox-available"
+run
+has "26ag: record.sh's own sandbox refusal is unread no-sandbox-available" "$OUT" "unread no-sandbox-available"
+
+reset_sides
+fix_sides
+mkdir -p "$SUITE/unamebin"
+printf '#!/bin/sh\necho Darwin\n' > "$SUITE/unamebin/uname"; chmod +x "$SUITE/unamebin/uname"
+OUT="$(PATH="$SUITE/unamebin:$PATH" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
+has "26ag: a non-Linux host is unread platform" "$OUT" "unread platform"
+check "26ag: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+run --cross-repo 1
+has "26ak: a head in another repository is unread fork-pr" "$OUT" "unread fork-pr"
+check "26ak: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+BASE="" run
+BASE=""
+OUT="$(bash "$CHECK" --pr 7 --head "$HEAD" --base "" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
+has "26af: an unread merge base is unread merge-base" "$OUT" "unread merge-base"
+run --dep-pr 1
+has "26b2: a dependency-only PR passes by path class" "$OUT" "[PASS] 26. not required (dependency-only PR)"
+
+mode_file ""
+reset_sides
+run --deadline-at "$(( $(date +%s) + 40 ))"
+has "26ae: a deadline with under 20 s per side is unread budget" "$OUT" "unread budget"
+check "26ae: and no side started" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+fix_sides
+mode_file "observe
+"
+run --deadline-at "$(( $(date +%s) + 120 ))"
+has "26ae: a deadline with room runs the sides" "$OUT" "[PASS] 26. verified: fix"
+
+reset_sides
+pr_begin; put scripts/verify/gate-mode "enforce"; pr_end
+run
+has "26al: a PR changing only gate-mode passes by path class" "$OUT" "[PASS] 26. gate mode change (trust review owns it)"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; put marketplace/plugins/p/skills/s/SKILL.md "steer"; pr_end
+run
+has "26ay: a steering file is a runtime file and needs a driver" "$OUT" "no driver"
+
+reset_sides
+pr_begin; put pkg/lib/code.sh "echo c"; put pkg/package.json "{}"; put somewhere/thing.sh "echo t"; drv 9001 fix; pr_end
+fix_sides
+side before "opened='pkg/lib/code.sh somewhere/thing.sh'"
+side after1 "opened='pkg/lib/code.sh somewhere/thing.sh'"
+side after2 "opened='pkg/lib/code.sh somewhere/thing.sh'"
+run
+check "26bh: unmatched names the runtime files no class row matched" "$(row_field 'unmatched | sort | join(",")')" "pkg/lib/code.sh,pkg/package.json,somewhere/thing.sh"
+check "26bh: pkg_dirs names the nearest package directory" "$(row_field 'pkg_dirs | join(",")')" "pkg"
+
+reset_sides
+pr_begin; put scripts/config-ui/public/app.js "ui"; drv 9001 fix; pr_end
+fix_sides
+run
+has "26p: a UI path is unread in this slice, never a silent pass" "$OUT" "unread ui-not-judged"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 macos-only; pr_end
+run
+has "26w: a waiver class is unread in this slice, never a pass" "$OUT" "unread waiver-not-judged macos-only"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+side before "nap=30"
+side after1 "nap=30"
+side after2 "nap=30"
+mode_file "observe
+"
+bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" > "$SUITE/term.out" 2>&1 &
+cpid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(wc -l < "$STUB_LOG" | tr -d ' ')" -ge 3 ] && break; sleep 0.3; done
+kill -TERM "$cpid" 2>/dev/null
+wait "$cpid" 2>/dev/null
+sleep 0.5
+left=$(pgrep -f "sleep 30" | wc -l | tr -d ' ')
+check "26be: TERM leaves no side process alive" "$left" "0"
+check "26be: and removes the scratch dir" "$(find "$SUITE" -maxdepth 1 -name 'check26.*' | wc -l | tr -d ' ')" "0"
+
+reset_sides
+git checkout -q --detach "$C0"; git clean -fdq
+put scripts/x/run.sh "echo changed"; put scripts/x/new.sh "n"; git add -A; git commit -q -m "feat: one"
+ORIG=$(git rev-parse HEAD)
+git revert --no-edit "$ORIG" >/dev/null
+git update-ref refs/remotes/origin/main "$ORIG"
+REVERT_HEAD=$(git rev-parse HEAD)
+git diff --name-status -M "$ORIG" "$REVERT_HEAD" > "$SUITE/names"
+HEAD="$REVERT_HEAD"
+BASE="$ORIG" run
+BASE=""
+has "26y: a single-commit revert of a main commit passes by path class" "$OUT" "[PASS] 26. not required (revert of a main commit)"
+git update-ref refs/remotes/origin/main "$C0"
+
+[ "$(git -C "$ROOT" diff origin/main -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
+
+printf '%s passed, %s failed\n' "$P" "$FAILN"
+[ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]

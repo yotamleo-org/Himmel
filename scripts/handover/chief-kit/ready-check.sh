@@ -289,6 +289,7 @@
 set -u
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RC_START=$(date +%s)
 
 ledger_grep() {
     local f="$1" p q; local -a pargs=()
@@ -419,14 +420,15 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
             [ "${#rcd_sha}" -eq 40 ] || rcd_sha=""
             [ -n "$rcd_pr" ] && [ -n "$rcd_sha" ] || { rcd_pr=""; rcd_sha=""; }
         fi
-        rcd_rc=0
+        rcd_rc=0; rcd_at=""
+        [ -z "$_TIMEOUT_BIN" ] || rcd_at=$(( $(date +%s) + rcd_s ))
         rcd_buf=""; rcd_err=""
         if [ -n "$_TIMEOUT_BIN" ]; then
             rcd_buf=$(mktemp "${TMPDIR:-/tmp}/ready-check-out.XXXXXX" 2>/dev/null) || rcd_buf=""  # swallow-ok: no buffer runs the child unbuffered below
             rcd_err=$(mktemp "${TMPDIR:-/tmp}/ready-check-err.XXXXXX" 2>/dev/null) || rcd_err=""  # swallow-ok: no buffer runs the child unbuffered below
         fi
         if [ -n "$_TIMEOUT_BIN" ] && [ -n "$rcd_buf" ] && [ -n "$rcd_err" ]; then
-            _READY_CHECK_ARMED=1 TMPDIR="$rcd_tmpdir" _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" \
+            _READY_CHECK_ARMED=1 _RCD_DEADLINE_AT="$rcd_at" TMPDIR="$rcd_tmpdir" _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" \
                 _rcd_child "$_TIMEOUT_BIN" -k 5 "$rcd_s" bash "$SELF_DIR/${0##*/}" "$@" >"$rcd_buf" 2>"$rcd_err" || rcd_rc=$?
             if [ "$rcd_rc" -ne 0 ] && _rcd_report "$rcd_ref" "$rcd_pr" "$rcd_sha"; then
                 rm -f "$rcd_ref" "$rcd_buf" "$rcd_err"
@@ -443,7 +445,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
         fi
         rm -f "$rcd_buf" "$rcd_err"
         if [ -n "$_TIMEOUT_BIN" ]; then
-            _READY_CHECK_ARMED=1 TMPDIR="$rcd_tmpdir" _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" \
+            _READY_CHECK_ARMED=1 _RCD_DEADLINE_AT="$rcd_at" TMPDIR="$rcd_tmpdir" _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" \
                 _rcd_child "$_TIMEOUT_BIN" -k 5 "$rcd_s" bash "$SELF_DIR/${0##*/}" "$@" || rcd_rc=$?
         else
             _READY_CHECK_ARMED=1 _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" _rcd_child bash "$SELF_DIR/${0##*/}" "$@" || rcd_rc=$?
@@ -1849,6 +1851,69 @@ pr_merge_base() {
     [ -z "$pr_mb_err" ]
 }
 
+pr_ns_rows=""
+pr_ns_done=0
+pr_name_status() {
+    pr_merge_base || return 1
+    if [ "$pr_ns_done" -eq 0 ]; then
+        pr_ns_done=1
+        pr_ns_rows=$(git -c core.quotepath=off diff --name-status -M "$pr_mb"..."$SHA" 2>/dev/null) || pr_ns_done=2  # swallow-ok: rc recorded, callers FAIL on it
+    fi
+    [ "$pr_ns_done" -eq 1 ]
+}
+
+if [ "$ONLY7" -eq 0 ]; then
+    if [ "${READY_CHECK_LIVE_VERIFY:-0}" != 1 ]; then
+        echo "NOTE 26. not re-run (status read)"
+    else
+        c26_helper="$(anchor_primary)/scripts/verify/check26.sh"
+        c26_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
+        c26_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || c26_title=""  # swallow-ok: an unread title leaves no keys, so check 26 reports no driver
+        c26_cross=$(printf '%s' "$snapshot" | jq -r 'if .[0].isCrossRepository == true then 1 else 0 end' 2>/dev/null) || c26_cross=0  # swallow-ok: an unread flag is not a fork, and the fork rule only narrows
+        c26_keys=$(
+            # shellcheck source=/dev/null
+            . "$c26_lib/ticket-status.sh" 2>/dev/null || exit 0
+            ticket_keys_from_title "$c26_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++' | paste -sd' ' -
+        ) || c26_keys=""
+        c26_dep=0
+        ! dep_pr_generated || c26_dep=1
+        c26_at="${_RCD_DEADLINE_AT:-}"
+        case "$c26_at" in ''|*[!0-9]*) c26_at="" ;; esac
+        if [ -z "$c26_at" ] && [ -z "${_RCD_DEADLINE_AT:-}" ]; then
+            case "${READY_CHECK_DEADLINE:-150}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + ${READY_CHECK_DEADLINE:-150} )) ;; esac
+        fi
+        c26_names=$(mktemp "${TMPDIR:-/tmp}/ready-check-c26.XXXXXX") || c26_names=""  # prim-ok: ready-check sources no prim.sh
+        c26_base=""
+        if [ -n "$c26_names" ] && pr_name_status; then
+            c26_base="$pr_mb"
+            printf '%s\n' "$pr_ns_rows" > "$c26_names"
+        fi
+        if [ ! -f "$c26_helper" ]; then
+            echo "NOTE 26. check26.sh is not on the anchor yet; nothing was re-run"
+        elif [ -z "$c26_names" ]; then
+            echo "[FAIL] 26. unread scratch-unavailable"
+            mark_fail
+        else
+            c26_gm=$(bash "$c26_helper" --print-mode --anchor "$(anchor_primary)" 2>/dev/null) || c26_gm=enforce  # swallow-ok: a failed mode read counts as enforce
+            c26_rc=0
+            c26_out=$(bash "$c26_helper" --pr "$PR" --head "$SHA" --base "$c26_base" --title "$c26_title" --keys "$c26_keys" \
+                --names "$c26_names" --anchor "$(anchor_primary)" ${c26_at:+--deadline-at "$c26_at"} --cross-repo "$c26_cross" --dep-pr "$c26_dep" 2>&1 </dev/null) || c26_rc=$?
+            printf '%s\n' "$c26_out"
+            if [ "$c26_rc" -eq 1 ]; then
+                mark_fail
+            elif [ "$c26_rc" -ne 0 ]; then
+                if [ "$c26_gm" = observe ]; then
+                    echo "[WARN] 26. unread helper-exit-$c26_rc (observe: would fail)"
+                else
+                    echo "[FAIL] 26. unread helper-exit-$c26_rc"
+                    mark_fail
+                fi
+            fi
+        fi
+        [ -z "$c26_names" ] || rm -f "$c26_names"
+    fi
+fi
+
 # shellcheck disable=SC2016  # python program text
 C7B_READER='import json, os, subprocess, sys
 sys.path.insert(0, sys.argv[1])
@@ -2912,11 +2977,12 @@ check_modified_wiring() {
         mark_fail
         return 0
     fi
-    if ! rows=$(git -c core.quotepath=off diff --name-status -M "$pr_mb"..."$SHA" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs item 17b
+    if ! pr_name_status; then
         echo "[FAIL] 17b. modified-script wiring not checked (cannot read the diff against the merge-base)"
         mark_fail
         return 0
     fi
+    rows=$pr_ns_rows
     while IFS=$'\t' read -r st a b; do
         case "$st" in M) new="$a"; old="$a" ;; R*) new="$b"; old="$a" ;; *) continue ;; esac
         case "$new" in scripts/*.sh|scripts/*.py|scripts/*.mjs|scripts/*.js|scripts/*.ts) ;; *) continue ;; esac

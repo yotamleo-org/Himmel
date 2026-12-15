@@ -194,6 +194,11 @@ want_has 2 "" "(p) comments JSON that is not an array exits 2"
 runq bash "$REQ" match --comments "$W/missing.json" --head "$H"
 want_has 2 "" "(p) a missing comments file exits 2"
 
+runq bash "$REQ" runtime scripts/README.md CLAUDE.md docs/a.md .github/x.yml scripts/evidence/drivers/himmel/1.sh scripts/x/run.sh scripts/x/test-run.sh notes.txt marketplace/plugins/p/skills/s/SKILL.md
+want 0 "$(printf 'CLAUDE.md\nscripts/x/run.sh\nmarketplace/plugins/p/skills/s/SKILL.md')" "(R-v12) runtime prints steering files and code, never docs, .github, drivers or tests"
+runq bash "$REQ" runtime
+want 0 "" "(R-v12) runtime with no path prints nothing"
+
 runq bash "$REQ" frobnicate
 want_has 2 "usage" "an unknown verb exits 2"
 runq bash "$REQ" match --comments "$W/comments.json" --head not-a-sha

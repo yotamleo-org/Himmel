@@ -1,47 +1,87 @@
 #!/usr/bin/env bash
-# evidence: the live-verification gate ships in observe mode and its path list puts sample paths in the right classes.
-# not-shown: check 26 reading these files (a later slice) and the trust rows' effect on merge routing (test-pr-plan.sh, CI)
-set -u
+# verify: feature
+# evidence: check 26 re-runs a PR's driver through the anchor's record.sh and, in observe mode, logs a passing run, a would-fail control and an unreadable control as three separate ledger verdicts without failing the run.
+# not-shown: the real sandboxed record.sh run, the ready-check wiring (test-ready-check-live.sh), and the UI, waiver and T2 steps
+set -uo pipefail
 
-MODE="scripts/verify/gate-mode"
-TSV="scripts/verify/paths.tsv"
-TAB=$(printf '\t')
+ROOT="$PWD"
+CHECK="$ROOT/scripts/verify/check26.sh"
+fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 
-if [ ! -f "$MODE" ] || [ ! -f "$TSV" ]; then
-    echo "1. $MODE and $TSV are absent at this ref"
-    echo "EVIDENCE-CLAIM fails: no gate-mode or paths.tsv"
-    exit 1
+if [ ! -f "$CHECK" ]; then
+    echo "1. scripts/verify/check26.sh is absent at this ref"
+    fail "no check26.sh"
 fi
 
-echo "1. $MODE"
-cat "$MODE"
+w="$(mktemp -d "${TMPDIR:?}/ev-12618.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
-echo "2. bash scripts/verify/test-paths.sh"
-bash scripts/verify/test-paths.sh
-suite_rc=$?
-echo "   exit $suite_rc"
+git init -q "$w/r" || fail "git init"
+cd "$w/r" || fail "cd"
+mkdir -p scripts/x
+echo "echo run" > scripts/x/run.sh
+git add -A
+git commit -q -m base || fail "base commit"
+base=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$base"
+echo "echo changed" > scripts/x/run.sh
+mkdir -p scripts/evidence/drivers/test
+printf '#!/usr/bin/env bash\n# verify: fix\necho driver\n' > scripts/evidence/drivers/test/9001.sh
+git add -A
+git commit -q -m head || fail "head commit"
+head=$(git rev-parse HEAD)
+git diff --name-status -M "$base" "$head" > "$w/names"
 
-classes() {
-    while IFS="$TAB" read -r class ere; do
-        [ "$class" = ui-deps ] && continue
-        printf '%s\n' "$1" | grep -qE -- "$ere" && echo "$class"
-    done < "$TSV" | sort -u | paste -sd' ' -
+mkdir -p "$w/a/scripts/evidence" "$w/a/scripts/verify"
+cp "$ROOT/scripts/evidence/required.sh" "$w/a/scripts/evidence/required.sh"
+cp "$ROOT/scripts/verify/paths.tsv" "$w/a/scripts/verify/paths.tsv"
+printf 'observe\n' > "$w/a/scripts/verify/gate-mode"
+cat > "$w/a/scripts/evidence/record.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --print-header ] || exec bash "$REAL_RECORD" --print-header "$2"
+side="" out=""
+while [ $# -gt 0 ]; do
+    case "$1" in --side) side="$2"; shift 2 ;; --out) out="$2"; shift 2 ;; *) shift ;; esac
+done
+scn=$(cat "$SCENARIO")
+[ "$scn" != refuse ] || { echo "EVIDENCE-REFUSED timeout" >&2; exit 2; }
+mkdir -p "$out"
+echo scripts/x/run.sh > "$out/opened.txt"
+echo '{}' > "$out/side.json"
+case "$side" in
+    before) echo "EVIDENCE-CLAIM fails: absent" > "$out/transcript.txt" ;;
+    *) echo "EVIDENCE-CLAIM holds" > "$out/transcript.txt"; [ "$scn" != fail ] || exit 1 ;;
+esac
+exit 0
+STUB
+export REAL_RECORD="$ROOT/scripts/evidence/record.sh" SCENARIO="$w/scenario"
+
+ledger="$w/r/.git/verify/check26.jsonl"
+go() {
+    echo "$1" > "$SCENARIO"
+    bash "$CHECK" --pr 7 --head "$head" --base "$base" --title "fix(x): [TEST-9001] thing" --keys TEST-9001 \
+        --names "$w/names" --anchor "$w/a" > "$w/out" 2>&1
+    echo $? > "$w/rc"
 }
 
-echo "3. classes from $TSV"
-vm=$(classes scripts/vm/x.sh)
-ui=$(classes scripts/config-ui/public/x.js)
-echo "   scripts/vm/x.sh -> $vm"
-echo "   scripts/config-ui/public/x.js -> $ui"
+go pass;   rc1=$(cat "$w/rc"); line1=$(cut -c1-9 "$w/out")
+go fail;   rc2=$(cat "$w/rc"); line2=$(cut -c1-9 "$w/out")
+go refuse; rc3=$(cat "$w/rc"); line3=$(cut -c1-9 "$w/out")
+
+echo "2. passing run: exit $rc1, line $line1"
+echo "3. would-fail control (After claim mismatch): exit $rc2, line $line2"
+echo "4. unreadable control (record.sh refuses): exit $rc3, line $line3"
+verdicts=$(jq -r .verdict "$ledger" | paste -sd' ' -)
+echo "5. ledger verdicts: $verdicts"
 
 bad=""
-[ "$suite_rc" -eq 0 ] || bad="$bad test-paths-failed"
-[ "$vm" = "t3 vm-only" ] || bad="$bad vm-class"
-[ "$ui" = "ui" ] || bad="$bad ui-class"
+[ "$rc1$rc2$rc3" = 000 ] || bad="$bad exit-codes"
+[ "$line1|$line2|$line3" = "[PASS] 26|[WARN] 26|[WARN] 26" ] || bad="$bad lines"
+[ "$verdicts" = "pass would-fail unread" ] || bad="$bad verdicts"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-echo "EVIDENCE-CLAIM fails:$bad"
-exit 1
+fail "$bad"

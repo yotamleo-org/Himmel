@@ -91,8 +91,13 @@ if (verb === 'decide') {
     const hit = data.flat().find(satisfies);
     if (hit) out(`evidence: ok ${hit.html_url}`, 0);
     out(`evidence: FAIL no trusted before/after evidence for head ${head.slice(0, 12)}`, 1);
+} else if (verb === 'runtime') {
+    const isRuntime = (p) => !exempt(p) && !/^\.github\//.test(p) && !/^scripts\/evidence\/drivers\//.test(p)
+        && (!/\.(md|txt)$/.test(p) || STEERS.some((r) => r.test(p)));
+    for (const p of rest) if (isRuntime(p)) process.stdout.write(`${p}\n`);
+    process.exit(0);
 } else {
-    die('usage: required.sh decide --proof <file> --changed <file> | match --comments <json file> --head <40 hex>');
+    die('usage: required.sh decide --proof <file> --changed <file> | match --comments <json file> --head <40 hex> | runtime <path>...');
 }
 JS_END
 
