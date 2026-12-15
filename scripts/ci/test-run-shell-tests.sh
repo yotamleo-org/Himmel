@@ -2237,6 +2237,27 @@ SHEOF
     fail "39f2: rc=$rc39f2 out: $out39f2"
   fi
   rm -rf "$sb35/home/binddir/sub"
+  mkdir -p "$sb35/home/binddir/sub"
+  mv "$sb35/tree/.env" "$sb35/real.env"
+  ln -s "$sb35/real.env" "$sb35/tree/.env"
+  ln "$sb35/real.env" "$sb35/home/binddir/sub/hl"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/binddir/sub/hl"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f3=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/binddir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f3=$?
+  if [ "$rc39f3" -eq 0 ] && grepq "$out39f3" -F '[PASS]'; then
+    pass "39f3: a hardlink of the file a symlinked checkout .env points at is skipped"
+  else
+    fail "39f3: rc=$rc39f3 out: $out39f3"
+  fi
+  rm -rf "$sb35/home/binddir/sub" "$sb35/tree/.env"
+  mv "$sb35/real.env" "$sb35/tree/.env"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
   { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then

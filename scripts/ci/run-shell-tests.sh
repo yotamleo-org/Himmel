@@ -2374,13 +2374,25 @@ _sbx_no_submount() {
     }
   ' /proc/self/mountinfo
 }
+_sbx_real_file() {
+  local f="$1" l n=0 d
+  while [ -L "$f" ] && [ "$n" -lt 40 ]; do
+    l=$(readlink -- "$f") || return 1
+    case "$l" in /*) f="$l" ;; *) f="${f%/*}/$l" ;; esac
+    n=$((n + 1))
+  done
+  [ ! -L "$f" ] || return 1
+  d=$(CDPATH='' cd -P -- "${f%/*}" && pwd -P) || return 1
+  printf '%s/%s\n' "${d%/}" "${f##*/}"
+}
 _sbx_dir_hardlinks_file() {
-  local dir="$1" target="$2" nlink hit
+  local dir="$1" target="$2" real nlink hit
   [ -f "$target" ] || return 1
-  nlink=$(stat -c '%h' -- "$target") || return 0  # gnu-ok: only the Linux bwrap sandbox calls this
+  real=$(_sbx_real_file "$target") || return 0
+  nlink=$(stat -L -c '%h' -- "$real") || return 0  # gnu-ok: only the Linux bwrap sandbox calls this
   case "$nlink" in ''|*[!0-9]*) return 0 ;; esac
   [ "$nlink" -gt 1 ] || return 1
-  hit=$(find -P "$dir" -samefile "$target" -print -quit) || return 0
+  hit=$(find -P "$dir" -samefile "$real" -print -quit) || return 0
   [ -n "$hit" ]
 }
 _sandbox_setup() {
@@ -2390,7 +2402,7 @@ _sandbox_setup() {
     --tmpfs /tmp --tmpfs /run)
   _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"
-  _common=$(git rev-parse --path-format=absolute --git-common-dir) || _common=""
+  _common="${_wt_common:-}"
   _primary=""
   case "$_common/" in "$REPO_ROOT"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
   for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
@@ -2422,7 +2434,7 @@ _sandbox_setup() {
     "$REPO_ROOT"/*|/) ;;
     *)
       _sbx_base+=(--ro-bind "$_primary" "$_primary")
-      [ ! -f "$_primary/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$_primary/.env")
+      [ ! -f "$_primary/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$(_sbx_real_file "$_primary/.env")")
       _sbx_base+=(--bind "$_common" "$_common")
       ;;
   esac
@@ -2433,7 +2445,7 @@ _sandbox_setup() {
   _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
   _d="$scan_resolved/"
   [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
-  [ ! -f "$REPO_ROOT/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$REPO_ROOT/.env")
+  [ ! -f "$REPO_ROOT/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$(_sbx_real_file "$REPO_ROOT/.env")")
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
     --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
