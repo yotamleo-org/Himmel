@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-_here_dir="$(dirname -- "${BASH_SOURCE[0]}"; printf x)"
+_here_dir="$(dirname -- "${BASH_SOURCE[0]}" && printf x)" || exit 2
 _here_dir="${_here_dir%x}"
 _here_dir="${_here_dir%$'\n'}"
-HERE="$(cd -- "$_here_dir" && pwd -P; printf x)" || exit 2
+HERE="$(cd -- "$_here_dir" && pwd -P && printf x)" || exit 2
 HERE="${HERE%x}"
 HERE="${HERE%$'\n'}"
-REPO_ROOT="$(cd -- "$HERE/../.." && pwd -P; printf x)" || exit 2
+REPO_ROOT="$(cd -- "$HERE/../.." && pwd -P && printf x)" || exit 2
 REPO_ROOT="${REPO_ROOT%x}"
 REPO_ROOT="${REPO_ROOT%$'\n'}"
 CATALOG="${HIGGSFIELD_MODELS_CATALOG:-$REPO_ROOT/scripts/models/higgsfield-models.json}"
 PLUGIN_DIR="$REPO_ROOT/marketplace/plugins/higgsfield-prompting"
-SKILL_DIR="$PLUGIN_DIR/skills/higgsfield-prompting"
 LIVE=0
 LIVE_JSON=""
 
@@ -71,19 +70,6 @@ jq -e '
     and (.levels | type == "object")
   )
 ' < "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
-
-catalog_ver="$(jq -r '.plugin_version' < "$CATALOG" 2>/dev/null || true)"
-plugin_manifest="$PLUGIN_DIR/.claude-plugin/plugin.json"
-[ -f "$plugin_manifest" ] && [ ! -L "$plugin_manifest" ] || { echo "missing plugin manifest: $plugin_manifest" >&2; exit 2; }
-plugin_ver="$(jq -r '.version' < "$plugin_manifest")" || { echo "failed to read plugin manifest: $plugin_manifest" >&2; exit 2; }
-if [ "$catalog_ver" != "$plugin_ver" ]; then
-  err "plugin_version mismatch: catalog=$catalog_ver plugin.json=$plugin_ver"
-fi
-
-if [ ! -d "$SKILL_DIR/references" ] || [ -L "$SKILL_DIR/references" ]; then
-  echo "invalid references dir: $SKILL_DIR/references" >&2
-  exit 2
-fi
 
 py_rc=0
 python3 -I - "$CATALOG" "$REPO_ROOT" <<'PY' || py_rc=$?
@@ -211,6 +197,14 @@ if [ "$py_rc" -eq 2 ]; then
   exit 2
 elif [ "$py_rc" -ne 0 ]; then
   fails=$((fails + 1))
+fi
+
+catalog_ver="$(jq -r '.plugin_version' < "$CATALOG" 2>/dev/null || true)"
+plugin_manifest="$PLUGIN_DIR/.claude-plugin/plugin.json"
+[ -f "$plugin_manifest" ] && [ ! -L "$plugin_manifest" ] || { echo "missing plugin manifest: $plugin_manifest" >&2; exit 2; }
+plugin_ver="$(jq -r '.version' < "$plugin_manifest")" || { echo "failed to read plugin manifest: $plugin_manifest" >&2; exit 2; }
+if [ "$catalog_ver" != "$plugin_ver" ]; then
+  err "plugin_version mismatch: catalog=$catalog_ver plugin.json=$plugin_ver"
 fi
 
 if [ "$LIVE" -eq 1 ]; then
