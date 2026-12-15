@@ -25,7 +25,6 @@ import { fileURLToPath } from 'node:url';
 const w = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 fs.appendFileSync(`${w}/ingest.calls`, 'x');
 const calls = fs.readFileSync(`${w}/ingest.calls`, 'utf8').length;
-fs.appendFileSync(`${w}/ingest.seen`, fs.readdirSync(`${w}/db/spool`).filter((f) => f.endsWith('.obs')).map((f) => `${f}\n`).join(''));
 if (calls === 1) {
   const stat = fs.readFileSync('/proc/self/stat', 'utf8').split(') ')[1].split(' ');
   fs.writeFileSync(`${w}/ingest.pgrp`, stat[2]);
@@ -34,7 +33,7 @@ if (calls === 1) {
   await new Promise((r) => setTimeout(r, 3500));
 }
 if (calls >= 4) {
-  for (const f of fs.readdirSync(`${w}/db/spool`)) if (f.endsWith('.obs')) fs.rmSync(`${w}/db/spool/${f}`, { recursive: true, force: true });
+  for (const f of fs.readdirSync(`${w}/db/spool`)) if (f.endsWith('.obs')) { fs.appendFileSync(`${w}/ingest.consumed`, `${f}\n`); fs.rmSync(`${w}/db/spool/${f}`, { recursive: true, force: true }); }
   fs.writeFileSync(`${w}/ingest.done`, '1');
 }
 JS
@@ -115,7 +114,7 @@ echo "# systemd-run hangs past the caller bound: the staged observation is alrea
 mkdir -p "$W/hang"
 printf '#!/bin/sh\nprintf entered >>"%s"\nsleep 30\n' "$W/hang.entered" >"$W/hang/systemd-run"
 chmod 700 "$W/hang/systemd-run"
-rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.env" "$W/ingest.done" "$W/ingest.calls" "$W/ingest.seen" "$W/caller.pgrp" "$W/hang.entered"
+rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.env" "$W/ingest.done" "$W/ingest.calls" "$W/ingest.consumed" "$W/caller.pgrp" "$W/hang.entered"
 rm -rf "$W/db/spool"/*
 mono="$(cut -d' ' -f1 /proc/uptime)"
 t0="$(date +%s%N)"
@@ -135,7 +134,7 @@ staged_name="${obs[0]##*/}"
 if [ -e "$W/ingest.calls" ]; then bad "hang: ingest ran although the launcher never returned"; else ok "hang: no ingest ran, so no ingest run was left open"; fi
 tick_shaped_observe test shim
 if wait_done; then ok "hang: the next observer's drain finished"; else bad "hang: the next observer's drain never finished"; fi
-if [ -n "$staged_name" ] && grep -qxF -- "$staged_name" "$W/ingest.seen" 2>/dev/null; then ok "hang: the ingest was handed the very entry the killed observer staged ($staged_name)"; else bad "hang: the ingest never saw the staged entry $staged_name"; fi
+if [ -n "$staged_name" ] && grep -qxF -- "$staged_name" "$W/ingest.consumed" 2>/dev/null; then ok "hang: the ingest consumed the very entry the killed observer staged ($staged_name)"; else bad "hang: the ingest never consumed the staged entry $staged_name"; fi
 shopt -s nullglob
 left=("$W/db/spool"/*.obs "$W/db/spool"/*.tmp "$W/db/spool"/*.drop)
 shopt -u nullglob
