@@ -22,7 +22,7 @@ SEP=$'\001'
 NL=$'\n'
 BS=$'\\'
 ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:];&|<>]|\$)"
-WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[[:space:]]*[:=][[:space:]]*[Tt]rue|File::Find|Find\.find|walkdir|readdirSync[^)]*recursive'
+WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[^[:alnum:]_=:]{0,2}[[:space:]]*[:=][[:space:]]*(true|True|TRUE|1)([^[:alnum:]_]|$)|File::Find|Find\.find|walkdir'
 MAXD=8
 TOOL_RE='(^|[^[:alnum:]_.-])(find|gfind|grep|egrep|fgrep|zgrep|rgrep|rg|ag|ack|fd|fdfind|tree|du|python[0-9.]*|node|nodejs|deno|bun|perl|ruby|php)([^[:alnum:]_.-]|$)'
 LS_RE='(^|[^[:alnum:]_.-])ls([^[:alnum:]_.-]|$)'
@@ -32,6 +32,7 @@ DOT_RE='^(\.|\./+\.?|\./*\*+|\*+)$'
 SEGS=''
 SUBS=''
 RS=$'\002'
+ORM=$'\003'
 SE=0
 subst_end() {
     local s=$1 j=$2 n=${#1} d=1 q='' c wd='' cst='' cmds=1 term pe=-1
@@ -133,8 +134,36 @@ bt_end() {
     [ "$k" -lt "$n" ] || k=$((n - 1))
     SE=$k
 }
+HS=''
+heredoc_subs() {
+    local b=$1 p=0 rest pre pos
+    HS=''
+    while :; do
+        rest=${b:p}
+        case $rest in *"\$("*) ;; *) break ;; esac
+        pre=${rest%%"\$("*}
+        pos=$((p + ${#pre}))
+        p=$((pos + 2))
+        [ "${b:pos-1:1}" != "$BS" ] || [ "$pos" = 0 ] || continue
+        subst_end "$b" "$p"
+        HS+=${b:pos+2:SE-pos-2}$SEP
+        p=$((SE + 1))
+    done
+    p=0
+    while :; do
+        rest=${b:p}
+        case $rest in *'`'*) ;; *) break ;; esac
+        pre=${rest%%'`'*}
+        pos=$((p + ${#pre}))
+        p=$((pos + 1))
+        [ "${b:pos-1:1}" != "$BS" ] || [ "$pos" = 0 ] || continue
+        bt_end "$b" "$pos"
+        HS+=${b:pos+1:SE-pos-1}$SEP
+        p=$((SE + 1))
+    done
+}
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1
+    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb
     SEGS=''
     SUBS=''
     while [ "$i" -lt "$n" ]; do
@@ -212,19 +241,23 @@ split_segments() {
                         [ "${s:j:1}" != '-' ] || j=$((j + 1))
                         while [ "${s:j:1}" = ' ' ]; do j=$((j + 1)); done
                         rest=${s:j}
+                        hq=U
                         case $rest in
-                            "'"*) w=${rest#\'} tag=${w%%\'*} ;;
-                            '"'*) w=${rest#\"} tag=${w%%\"*} ;;
-                            *) tag=${rest%%[[:space:];&|<>()]*} ;;
+                            "'"*) w=${rest#\'} tag=${w%%\'*} hq=Q ;;
+                            '"'*) w=${rest#\"} tag=${w%%\"*} hq=Q ;;
+                            *)
+                                tag=${rest%%[[:space:];&|<>()]*}
+                                if [[ $tag == "$BS"* ]]; then tag=${tag#"$BS"} hq=Q; fi
+                                ;;
                         esac
-                        [ -z "$tag" ] || pend+=$tag$SEP
+                        [ -z "$tag" ] || pend+=$hq$tag$SEP
                     fi
                     ;;
                 '(')
                     SEGS+=$cur$SEP
                     SUBS+=$cursubs$RS
                     cursubs=''
-                    if [[ $cur =~ ^([[:space:]]*(if|elif|then|else|do|while|until|!|\{|time([[:space:]]+-p)?)([[:space:]]|$))*[[:space:]]*$ ]]; then
+                    if [[ ${cur#"$ORM"} =~ ^([[:space:]]*(if|elif|then|else|do|while|until|!|\{|time([[:space:]]+-p)?)([[:space:]]|$))*[[:space:]]*$ ]]; then
                         subst_end "$s" $((i + 1))
                         SEGS+=$SEP
                         SUBS+=${s:i+1:SE-i-1}$SEP$RS
@@ -233,10 +266,17 @@ split_segments() {
                     cur=''
                     ;;
                 ';' | '&' | '|' | ')')
-                    SEGS+=$cur$SEP
+                    if [ "$c" = '|' ] && [ "${s:i+1:1}" = '|' ]; then
+                        [[ $cur == "$ORM"* ]] || cur=$ORM$cur
+                        SEGS+=$cur$SEP
+                        cur=$ORM
+                        i=$((i + 1))
+                    else
+                        SEGS+=$cur$SEP
+                        cur=''
+                    fi
                     SUBS+=$cursubs$RS
                     cursubs=''
-                    cur=''
                     ;;
                 "$NL")
                     cur+=$c
@@ -244,6 +284,9 @@ split_segments() {
                     while [ -n "$pend" ]; do
                         tag=${pend%%"$SEP"*}
                         pend=${pend#*"$SEP"}
+                        hq=${tag:0:1}
+                        tag=${tag:1}
+                        hb=''
                         while [ "$i" -lt "$n" ]; do
                             rest=${s:i}
                             line=${rest%%"$NL"*}
@@ -251,7 +294,12 @@ split_segments() {
                             cur+=$line$NL
                             line=${line#"${line%%[!$'\t']*}"}
                             [ "$line" != "$tag" ] || break
+                            hb+=$line$NL
                         done
+                        if [ "$hq" = U ]; then
+                            heredoc_subs "$hb"
+                            cursubs+=$HS
+                        fi
                     done
                     SEGS+=$cur$SEP
                     SUBS+=$cursubs$RS
@@ -331,6 +379,14 @@ tokenize() {
                         ;;
                     [[:space:]])
                         if [ -n "$w" ] || [ "$has" = 1 ]; then
+                            TW[nw]=$w
+                            nw=$((nw + 1))
+                        fi
+                        w=''
+                        has=0
+                        ;;
+                    '<' | '>')
+                        if [ "$has" = 1 ] || [[ $w == *[![:digit:]]* ]]; then
                             TW[nw]=$w
                             nw=$((nw + 1))
                         fi
@@ -449,13 +505,13 @@ has_opt() {
 }
 
 opt_depth_ok() {
-    local k name
+    local k name last=''
     for ((k = 0; k < non; k++)); do
         for name in "$@"; do
-            if [ "${ON[k]}" = "$name" ] && [[ ${OV[k]} =~ ^[012]$ ]]; then return 0; fi
+            if [ "${ON[k]}" = "$name" ]; then last=${OV[k]}; fi
         done
     done
-    return 1
+    [[ $last =~ ^[012]$ ]]
 }
 
 paths_hit() {
@@ -590,11 +646,12 @@ dir_index() {
 }
 
 dir_op() {
-    local cw=$1 j=$2 k='' nflag=0 idx='' nx=0 len m rot w
+    local cw=$1 j=$2 k='' nflag=0 idx='' nx=0 len m rot w dash=0 oin=$in_root ostk=$stk
     for ((; j < nw; j++)); do
         w=${TW[j]}
         case $w in
             -n) nflag=1 ;;
+            -) dash=1 ;;
             -*)
                 if [ "$cw" != cd ] && [[ $w =~ ^[-+][0-9]+$ ]]; then idx=$w; fi
                 ;;
@@ -605,6 +662,7 @@ dir_op() {
         esac
     done
     if [ -n "$k" ] && is_root_word "$k"; then nx=1; fi
+    if [ "$cw" = cd ] && [ "$dash" = 1 ] && [ -z "$k" ]; then nx=$pin; fi
     len=${#stk}
     case $cw in
         cd) stk=$nx${stk:1} ;;
@@ -637,10 +695,15 @@ dir_op() {
             ;;
     esac
     in_root=${stk:0:1}
+    pin=$oin
+    if [ "$cond" = 1 ] && [ "$oin" = 1 ] && [ "$in_root" = 0 ]; then
+        stk=$ostk
+        in_root=1
+    fi
 }
 
 check_text() {
-    local text=$1 depth=$2 in_root=$3 stk=$3$4 segs subs seg sub segsubs i cw body j w k
+    local text=$1 depth=$2 in_root=$3 stk=$3$4 pin=${5:-0} cond=0 segs subs seg sub segsubs i cw body j w k wrap=''
     if [ "$depth" -ge "$MAXD" ]; then
         if [ "$in_root" = 1 ] || [[ $text =~ $ROOT_RE ]]; then
             if [[ $text =~ $WALKER_RE ]] || [[ $text =~ $TOOL_RE ]] || { [[ $text =~ $LS_RE ]] && [[ $text =~ $RECUR_RE ]]; }; then deny "a walk nested past $MAXD levels"; fi
@@ -655,17 +718,37 @@ check_text() {
         if [ "$seg" != "$segs" ]; then segs=${segs#*"$SEP"}; else segs=''; fi
         segsubs=${subs%%"$RS"*}
         if [ "$segsubs" != "$subs" ]; then subs=${subs#*"$RS"}; else subs=''; fi
+        cond=0
+        if [[ $seg == "$ORM"* ]]; then
+            cond=1
+            seg=${seg#"$ORM"}
+        fi
         while [ -n "$segsubs" ]; do
             sub=${segsubs%%"$SEP"*}
             segsubs=${segsubs#*"$SEP"}
-            if [ "$depth" -lt "$MAXD" ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "${stk:1}"; fi
+            if [ "$depth" -lt "$MAXD" ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "${stk:1}" "$pin"; fi
         done
         tokenize "$seg"
         i=0
         cw=''
+        wrap=''
         while [ "$i" -lt "$nw" ]; do
             case ${TW[i]} in
-                [A-Za-z_]*=* | sudo | env | nice | nohup | exec | command | builtin | time | timeout | stdbuf | ionice | setsid | xargs | watch | -* | [0-9]* | '!' | '{' | do | then | else | elif | if | while | until) i=$((i + 1)) ;;
+                if | elif | while | until | then | else | do)
+                    cond=1
+                    i=$((i + 1))
+                    ;;
+                [A-Za-z_]*=* | '!' | '{' | [0-9]*) i=$((i + 1)) ;;
+                sudo | env | nice | nohup | exec | command | builtin | time | timeout | stdbuf | ionice | setsid | xargs | watch)
+                    wrap=${TW[i]}
+                    i=$((i + 1))
+                    ;;
+                -*)
+                    case $wrap:${TW[i]} in
+                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:-u | env:--unset | env:-C | env:--chdir | env:-S | env:--split-string) i=$((i + 2)) ;;
+                        *) i=$((i + 1)) ;;
+                    esac
+                    ;;
                 *)
                     cw=${TW[i]##*/}
                     break
@@ -721,7 +804,7 @@ check_text() {
                     ;;
                 python | python[0-9]* | node | nodejs | deno | bun | perl | ruby | php)
                     body=${seg//next(os.walk(/}
-                    if [[ $seg =~ $ROOT_RE ]] && [[ $body =~ $WALKER_RE ]]; then deny "a $cw directory walker (os.walk / rglob / glob '**')"; fi
+                    if { [ "$in_root" = 1 ] || [[ $seg =~ $ROOT_RE ]]; } && [[ $body =~ $WALKER_RE ]]; then deny "a $cw directory walker (os.walk / rglob / glob '**')"; fi
                     ;;
                 bash | sh | zsh | dash | ksh)
                     if [ "$depth" -lt "$MAXD" ]; then
@@ -745,14 +828,14 @@ check_text() {
                             esac
                             j=$((j + 1))
                         done
-                        if [ "$k" = 1 ] && [ "$j" -lt "$nw" ]; then check_text "${TW[j]}" $((depth + 1)) "$in_root" ""; fi
+                        if [ "$k" = 1 ] && [ "$j" -lt "$nw" ]; then check_text "${TW[j]}" $((depth + 1)) "$in_root" "" "$pin"; fi
                     fi
                     ;;
                 eval)
                     if [ "$depth" -lt "$MAXD" ]; then
                         body=''
                         for ((j = i; j < nw; j++)); do body+=${TW[j]}' '; done
-                        check_text "$body" $((depth + 1)) "$in_root" "${stk:1}"
+                        check_text "$body" $((depth + 1)) "$in_root" "${stk:1}" "$pin"
                     fi
                     ;;
             esac

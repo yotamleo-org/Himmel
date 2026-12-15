@@ -371,6 +371,45 @@ nest='ls -R ~/himmel_tmp>/dev/null'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 deny "the recursion cap reads a root followed by a redirect" "$nest"
 deny "a negated case clause keeps command position" "cd ~/himmel_tmp && ( ! case a in a) cd /tmp;; esac>/dev/null ); find ."
+deny "an attached redirect does not hide the root" "find ~/himmel_tmp>/dev/null"
+deny "an fd redirect does not hide the root" "find ~/himmel_tmp 2>/dev/null"
+deny "1> after -maxdepth is a redirect, so -maxdepth has no value" "find ~/himmel_tmp -maxdepth 1>/dev/null"
+allow "a spaced redirect after -maxdepth is a bounded probe" "find ~/himmel_tmp -maxdepth 1 >/dev/null"
+allow "an attached stderr redirect after -maxdepth is a bounded probe" "find ~/himmel_tmp -maxdepth 1 2>/dev/null"
+allow "a bounded find with 2>&1" "find ~/himmel_tmp -maxdepth 2 2>&1"
+
+deny "a conditional cd keeps the root" "cd ~/himmel_tmp && if cd /tmp/cache; then :; fi && find ."
+deny "an or-list cd keeps the root" "cd ~/himmel_tmp && cd /tmp/cache || true; find ."
+deny "a cd in a then branch keeps the root" "cd ~/himmel_tmp; if true; then cd /tmp; fi; find ."
+deny "a conditional cd into the root may have run" "cd /tmp && if cd ~/himmel_tmp; then :; fi; find ."
+allow "an and-list cd leaves the root" "cd ~/himmel_tmp && cd /tmp/cache && find ."
+
+deny "cd - returns to the root" "cd ~/himmel_tmp && cd /tmp && cd - && find ."
+allow "cd - returns to the directory outside the root" "cd /tmp && cd ~/himmel_tmp && cd - && find ."
+
+deny "an interpreter walk of . inside the root" "cd ~/himmel_tmp && python3 -c 'import os; list(os.walk(\".\"))'"
+allow "an interpreter walk of . outside the root" "cd /tmp && python3 -c 'import os; list(os.walk(\".\"))'"
+
+deny "an unquoted heredoc runs its substitution" "cat <<EOF"$'\n'"${ds}(find ~/himmel_tmp -type f)"$'\n'"EOF"
+deny "an unquoted dash heredoc runs its substitution" "cat <<-EOF"$'\n'$'\t'"${ds}(find ~/himmel_tmp -type f)"$'\n'$'\t'"EOF"
+deny "an unquoted heredoc runs its backtick" "cat <<EOF"$'\n'"\`find ~/himmel_tmp -type f\`"$'\n'"EOF"
+allow "a single-quoted heredoc is text" "cat <<'EOF'"$'\n'"${ds}(find ~/himmel_tmp -type f)"$'\n'"EOF"
+allow "a backslash heredoc is text" "cat <<\\EOF"$'\n'"${ds}(find ~/himmel_tmp -type f)"$'\n'"EOF"
+allow "an unquoted heredoc with a bounded substitution" "cat <<EOF"$'\n'"${ds}(find ~/himmel_tmp -maxdepth 1)"$'\n'"EOF"
+
+deny "rg last --max-depth wins" "rg --max-depth 1 --max-depth 10 foo ~/himmel_tmp"
+allow "rg last --max-depth bounds it" "rg --max-depth 10 --max-depth 1 foo ~/himmel_tmp"
+deny "fd last -d wins" "fd -d 1 -d 9 . ~/himmel_tmp"
+deny "tree last -L wins" "tree -L 1 -L 9 ~/himmel_tmp"
+
+deny "timeout --signal takes a value" "timeout --signal INT 30s find ~/himmel_tmp -type f"
+deny "timeout -s and -k take values" "timeout -s KILL -k 5 30s find ~/himmel_tmp -type f"
+deny "env -u and -C take values" "env -u FOO -C /tmp find ~/himmel_tmp -type f"
+allow "a bounded find behind timeout --signal" "timeout --signal INT 30s find ~/himmel_tmp -maxdepth 1"
+
+allow "readdirSync with recursive false lists one level" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive:false})\""
+deny "readdirSync with recursive true walks" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive:true})\""
+deny "readdirSync with recursive 1 walks" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive: 1})\""
 allow "dirs -p leaves the stack alone" "cd /tmp && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /tmp && find ."
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
