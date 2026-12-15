@@ -17,13 +17,13 @@ command -v node >/dev/null 2>&1 || fail "node required"
 command -v jq >/dev/null 2>&1 || fail "jq required"
 [ -n "$_SHA256_CMD" ] || fail "sha256sum or shasum required"
 
-work_raw=$(fixture_mktemp_dir) || fail "mktemp failed"
-trap 'rm -rf "$work_raw"' EXIT
-work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
-
 for v in $(compgen -e | grep -E '^(CLAUDECODE$|CLAUDE_CODE_)'); do unset "$v"; done
 unset CLAUDE_CONFIG_DIR CLAUDE_USER_SETTINGS HIMMELCTL_CACHE_DIR HIMMELCTL_REPO_ROOT HIMMEL_REPO \
   LUNA_VAULT_PATH HANDOVER_DIR HANDOVER_REGISTRY WORKSPACE_TRUST_CONFIG GIT_DIR ARMAUTOMERGE CR_PROFILE
+
+work_raw=$(fixture_mktemp_dir) || fail "mktemp failed"
+trap 'rm -rf "$work_raw"' EXIT
+work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 
 export HOME="$work/home"
 mkdir -p "$HOME/.claude/himmel" "$work/bin" || fail "cannot create the sandbox"
