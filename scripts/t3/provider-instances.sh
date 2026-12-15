@@ -314,7 +314,7 @@ NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$CODEX_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "codex merge failed"
-NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson claude "$CLAUDE_PURPOSES" --argjson agy "$AGY_PURPOSES" \
+NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson cl_purp "$CLAUDE_PURPOSES" --argjson agy "$AGY_PURPOSES" \
     --argjson codex "$CODEX_PURPOSES" --arg denied "$DENIED_ID" '
   def relabel($h; $p; $prefix; $purpose; $unnamed):
     ($prefix + $p) as $id
@@ -322,7 +322,7 @@ NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson claude "$CLAUDE_PU
     | if $purpose != "" and (($name == null and $unnamed)
           or (($name | type) == "string" and ($name == "\($h) (\($p))" or (($name | startswith("\($h) (\($p) — ")) and ($name | endswith(")"))))))
       then .providerInstances[$id].displayName = "\($h) (\($p) — \($purpose))" else . end;
-  reduce ($gen | keys_unsorted[]) as $p (.; relabel("Claude"; $p; "claudeAgent_"; $claude[$p] // ""; true))
+  reduce ($gen | keys_unsorted[]) as $p (.; relabel("Claude"; $p; "claudeAgent_"; $cl_purp[$p] // ""; true))
   | reduce ($agy | keys_unsorted[] | select("antigravity_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Antigravity"; $p; "antigravity_"; $agy[$p]; false))
   | reduce ($codex | keys_unsorted[] | select("codex_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Codex"; $p; "codex_"; $codex[$p]; false))')" \
     || die 2 "display name merge failed"

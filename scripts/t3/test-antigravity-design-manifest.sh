@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REGISTRY="$HERE/antigravity-profiles.json"
