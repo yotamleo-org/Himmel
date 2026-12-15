@@ -113,7 +113,7 @@ run() {
   CODEX_BIN="$STUB" CODEX_STUB_STATE="$s" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" "$@"
 }
 
-DEFAULT_SET="himmel-ops handover obsidian-triage"
+DEFAULT_SET="himmel-ops handover obsidian-triage lean-skills"
 
 echo "== scenario A: fresh machine (no himmel marketplace, no plugins) =="
 S="$TMP/A"; mk_state "$S"
@@ -121,7 +121,7 @@ printf 'openai-bundled\n' > "$S/marketplaces.txt"
 printf 'browser@openai-bundled\tinstalled, enabled\n' > "$S/plugins.txt"
 run "$S" >/dev/null
 assert_log_has  "$S/calls.log" "marketplace add"           "registers himmel marketplace when absent"
-assert_count    "$S/calls.log" "plugin add"              "3" "adds all 3 default plugins"
+assert_count    "$S/calls.log" "plugin add"              "4" "adds all 4 default plugins"
 for p in $DEFAULT_SET; do assert_log_has "$S/calls.log" "plugin add $p@himmel" "adds $p"; done
 assert_log_lacks "$S/calls.log" "plugin add telegram-himmel@himmel" "fresh install skips Telegram"
 
@@ -139,7 +139,8 @@ S="$TMP/C"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 { printf 'himmel-ops@himmel\tnot installed\n';
   printf 'handover@himmel\tinstalled, enabled\n';
-  printf 'obsidian-triage@himmel\tinstalled, enabled\n'; } > "$S/plugins.txt"
+  printf 'obsidian-triage@himmel\tinstalled, enabled\n';
+  printf 'lean-skills@himmel\tinstalled, enabled\n'; } > "$S/plugins.txt"
 run "$S" >/dev/null
 assert_count    "$S/calls.log" "plugin add" "1" "adds exactly the one missing plugin"
 assert_log_has  "$S/calls.log" "plugin add himmel-ops@himmel" "adds the not-installed himmel-ops"
@@ -306,8 +307,8 @@ FIX="$TMP/fixrepo"
 mkdir -p "$FIX/scripts/codex" "$FIX/marketplace/.claude-plugin"
 cp "${INSTALLER_UNDER_TEST:-$INSTALLER}" "$FIX/scripts/codex/install-himmel-codex.sh"
 cp "$SCRIPT_DIR/himmel-plugin-set.conf" "$FIX/scripts/codex/himmel-plugin-set.conf"
-printf '%s\n' '{"name":"himmel","plugins":[{"name":"himmel-ops","source":"./plugins/himmel-ops"},{"name":"handover","source":"./plugins/handover"},{"name":"obsidian-triage","source":"./plugins/obsidian-triage"},{"name":"remote-one","source":{"source":"url","url":"https://example.invalid/r.git"}}]}' > "$FIX/marketplace/.claude-plugin/marketplace.json"
-for p in himmel-ops handover obsidian-triage; do
+printf '%s\n' '{"name":"himmel","plugins":[{"name":"himmel-ops","source":"./plugins/himmel-ops"},{"name":"handover","source":"./plugins/handover"},{"name":"obsidian-triage","source":"./plugins/obsidian-triage"},{"name":"lean-skills","source":"./plugins/lean-skills"},{"name":"remote-one","source":{"source":"url","url":"https://example.invalid/r.git"}}]}' > "$FIX/marketplace/.claude-plugin/marketplace.json"
+for p in himmel-ops handover obsidian-triage lean-skills; do
   mkdir -p "$FIX/marketplace/plugins/$p/.claude-plugin"
   printf '{"name":"%s","version":"2.0.0"}\n' "$p" > "$FIX/marketplace/plugins/$p/.claude-plugin/plugin.json"
 done

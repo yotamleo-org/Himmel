@@ -287,7 +287,7 @@
   "t3RoleLimits": {
     "chief": 450000,
     "coordinator": 300000,
-    "design": 1000000,
+    "design": 200000,
     "claude_worker": 400000,
     "claude_standard": 200000,
     "codex_worker": 250000,
@@ -298,6 +298,7 @@
   "profiles": {
     "operator": null,
     "user": {
+      "purpose": "Interactive operator full toolkit",
       "artifact": true,
       "_comment": "lean-skills@himmel replaces superpowers@claude-plugins-official + mattpocock-skills@claude-plugins-official (restated here for audit-clarity though base already carries it). plannotator-effective-html@himmel moved OUT to the new design profile -- its 6 skills cost ~630 tok every session for 1 invocation in 1628 transcripts, so design/UI work now opts in via --profile design instead of every session paying for it. The vault-note plugin was removed from the catalog and every profile; obsidian-triage covers its used pieces.",
       "enable": [
@@ -312,8 +313,10 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design": {
+      "purpose": "UI/UX & visual frontend only — NOT Minerva software specs",
+      "uiProfile": true,
       "artifact": true,
-      "_comment": "plannotator-effective-html@himmel is deliberately NOT in the always-on `user` tier -- its 6 skills (design-artifact, html, html-diagram, html-plan, html-prototype, html-wireframe) cost ~630 tok of session-start listing every session, and across 1628 local transcripts it was invoked exactly once. Design/UI work opts in via this profile instead. The profile now enables the full design pack (plannotator-effective-html, frontend-design, ui-ux-pro-max, impeccable) - it shipped with plannotator only and its test pinned exactly that, so a design worker ran with almost no design tooling. design workers also launch on the 1m context (headed-arm-worker.sh, operator ruling 2026-10-01). PR2b: the core is 7 members (adds taste-skill-core, shadcn-mcp, context7; ui-ux-pro-max is now the pinned himmel entry). The kit add-ons after this profile (design-motion ... design-trial) each stack on base ONLY, never on this core: until profile composition lands, a design worker adds one with `--profile design --add-plugins <ids>`. Root-skill repos (animejs, ai-image-prompts, design-dna, anydesign: `skills: [\"./\"]`, install shape UNPROVEN) live only in add-ons so an unproven shape cannot break `--profile design`.",
+      "_comment": "plannotator-effective-html@himmel is deliberately NOT in the always-on `user` tier -- its 6 skills (design-artifact, html, html-diagram, html-plan, html-prototype, html-wireframe) cost ~630 tok of session-start listing every session, and across 1628 local transcripts it was invoked exactly once. Design/UI work opts in via this profile instead. The profile now enables the full design pack (plannotator-effective-html, frontend-design, ui-ux-pro-max, impeccable) - it shipped with plannotator only and its test pinned exactly that, so a design worker ran with almost no design tooling. design launches standard/200000 like every other profile (operator ruling 2026-12-14, superseding the 2026-10-01 1m ruling). PR2b: the core is 7 members (adds taste-skill-core, shadcn-mcp, context7; ui-ux-pro-max is now the pinned himmel entry). The kit add-ons after this profile (design-motion ... design-trial) each stack on base ONLY, never on this core: until profile composition lands, a design worker adds one with `--profile design --add-plugins <ids>`. Root-skill repos (animejs, ai-image-prompts, design-dna, anydesign: `skills: [\"./\"]`, install shape UNPROVEN) live only in add-ons so an unproven shape cannot break `--profile design`.",
       "enable": [
         "domain-modeling@himmel",
         "plannotator-effective-html@himmel",
@@ -328,11 +331,13 @@
         "context7@claude-plugins-official"
       ],
       "contextBudget": 50000,
-      "contextMode": "1m",
-      "autocompact": 1000000,
+      "contextMode": "standard",
+      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. No existing profile-specific measurement; see docs/internals/lane-calibration.md."
     },
     "design-motion": {
+      "purpose": "UI motion & animation add-on (GSAP, Lottie, Emil) — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -349,6 +354,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-3d": {
+      "purpose": "Three.js & React Three Fiber 3D add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -360,6 +367,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-imagegen": {
+      "purpose": "Higgsfield & AI image/video generation add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands. higgsfield-skills@himmel loads the Higgsfield image and video skills (they run the higgsfield CLI through Bash; the operator installs the CLI and signs in once); it rides this add-on, not the core, because generation is this add-on's role and the CLI sends prompts and files off the machine.",
       "enable": [
@@ -373,6 +382,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-a11y": {
+      "purpose": "Platform accessibility & UI polish add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -384,6 +395,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-diagram": {
+      "purpose": "Visual diagramming add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -396,6 +409,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-slides": {
+      "purpose": "HTML slide deck add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -407,6 +422,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-reference": {
+      "purpose": "UI reference & taste exploration add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -424,6 +441,8 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-trial": {
+      "purpose": "Experimental UI hallmark trial add-on — NOT Minerva specs",
+      "uiProfile": true,
       "artifact": true,
       "_comment": "PR2b design kit add-on. Stacks on base only, not on the design core; launch as `--profile design --add-plugins <these ids>` until profile composition lands.",
       "enable": [
@@ -435,6 +454,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "code": {
+      "purpose": "Interactive coding kit add-on",
       "nativeDrop": ["lean-skills@himmel"],
       "_comment": "opt-in code kit (resource-map): language servers (typescript-lsp, pyright-lsp: the server binary must exist on the machine) plus code-simplifier, ~0.2k listing in all. Stacks on base only. Compose per task with `--profile worker-impl,code`. The CLIs of this kit (ast-grep, shfmt, bats) are not plugins: scripts/machine-setup/install-code-kit-clis.sh. No other profile enables these.",
       "enable": [
@@ -447,6 +467,7 @@
       "autocompact": 200000
     },
     "code-ui": {
+      "purpose": "Playwright browser MCP add-on",
       "nativeDrop": ["lean-skills@himmel"],
       "_comment": "opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. Compose with `--profile lane-impl,code-ui` for browser-driven e2e.",
       "enable": [
@@ -457,6 +478,7 @@
       "autocompact": 200000
     },
     "lane-impl": {
+      "purpose": "Dispatched lane implementation worker",
       "gateAllow": true,
       "enable": [],
       "contextBudget": 45000,
@@ -465,6 +487,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "worker-impl": {
+      "purpose": "Code builds, bugfixes & test suites",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -487,6 +510,7 @@
       "_comment_share": "(chief ruling 2026-11-02): sonnetContextShare sets where the context guard denies: the hook rounds share percent of the ceiling up to a whole percent of the 1M window. Signed spec O-v1.1.3-1451 sets the share to 70 of the 400000 ceiling, a deny at 280000 tokens, as a starting value that leaves room for a commit, push and CHECKPOINT before the compaction near 368000; the trial measures the real fire points. In compact mode a pushed CHECKPOINT bullet unlocks it and the session carries on to the ceiling."
     },
     "maintainer-hooks": {
+      "purpose": "maintainer-hooks, operator only",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -505,6 +529,7 @@
       "sonnetContextShare": 70
     },
     "worker-eval": {
+      "purpose": "Evaluation & benchmark runs",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -523,6 +548,7 @@
       "sonnetContextShare": 70
     },
     "worker-docs": {
+      "purpose": "Minerva software specs, implementation plans & docs",
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
@@ -537,6 +563,7 @@
       "opusContextShare": 70
     },
     "worker-bus": {
+      "purpose": "Himmel-bus integration builds",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -553,6 +580,7 @@
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=7, median first-request size 52557, range 49808-63723, rounded up to 53000. Was 35000."
     },
     "worker-vm": {
+      "purpose": "Test-VM & infrastructure verification builds",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -569,6 +597,7 @@
       "opusContextShare": 70
     },
     "worker-e2e": {
+      "purpose": "Headless browser & E2E verification builds",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -588,6 +617,7 @@
       "opusContextShare": 70
     },
     "lane-review": {
+      "purpose": "Code review & critic worker",
       "gateAllow": true,
       "enable": [],
       "disallowedTools": [
@@ -601,6 +631,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "auditor": {
+      "purpose": "Read-only codebase, security & graphify auditor",
       "_comment": "the read-only audit and research session (the auditor agent, .claude/agents/auditor.md; routing-table rows H3 research and H5 audit). Reads through qmd (mcpServers qmd, whose luna collection is the vault read), graphify (the plugin enabled here; its CLI runs through Bash), Jira read (the Jira plugin CLI through Bash) and the native WebSearch and WebFetch. disallowedTools removes Write, Edit and NotebookEdit like lane-review. Deliberately no gateAllow: an auditor ships nothing, so a gate-shaped call takes the ordinary classifier path.",
       "enable": [
         "graphify@himmel"
@@ -619,6 +650,7 @@
       "_comment_contextBudget": "2026-12-08: new profile, n=0 attributable merged workers; contextBudget set to the lane-review figure and kept under n<3."
     },
     "lane-content": {
+      "purpose": "Vault & content lane worker",
       "gateAllow": true,
       "enable": [
         "obsidian-triage@himmel"
@@ -629,6 +661,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "telegram": {
+      "purpose": "Telegram bridge session",
       "gateAllow": false,
       "_comment": "Wired ONLY at the bridge dispatch (scripts/telegram/poller.ts's makeRunFn/runOnce, the sole per-message cold `claude` spawn) — the entry-point inventory found two other Telegram-adjacent spawn sites and both are out of scope: auto-action.ts's dispatchAutoAction spawns no claude at all (it shells out to fixed scripts), and hermes is its own interpreter, dormant, with no plugin-profile seam to wire. enable is obsidian-triage (the actual Telegram workload — clip/harvest/archive/triage/media-enrich commands). claude-obsidian was DROPPED: the bridge's vault-filing prompt (run.ts) named only a vault-local skill or the vault-note plugin, and 147 bridge transcripts show 0 claude-obsidian skill calls and 0 obsidian-vault MCP calls (only obsidian-triage:luna-ingest/telegram-clip ran), while its skill listing costs ~1.6k first-turn tokens; telegram-himmel@himmel is deliberately EXCLUDED even though it is the bridge's own plugin — its .mcp.json defines an MCP server also named telegram (gated by HIMMEL_MCP_TELEGRAM/TELEGRAM_OWN_POLLER) that launches a second poller-adjacent process, which would be self-referential/recursive inside the very session the live poller spawned. luna-correlate@himmel is excluded as unrelated (health-factor correlation, not content work). mcpServers names only qmd — of every plugin in this profile's enable+base+floor union, qmd is the sole one that bundles an MCP server this profile's own plugin set actually needs (of the other marketplace plugins that bundle one, luna-correlate and telegram-himmel are excluded above); --strict-mcp-config then strips every USER-level server (graphify/obsidian-vault/context7/etc.) the bridge never touches. MEASURED (profile-context-probe.mjs): baseline (no --settings, today's live bridge) = 33440-33493 first-turn tokens across runs; telegram profile measured=32541 against contextBudget=45000 (delta -952) — the injected lean set is already BELOW the unleaned baseline, so the win here is deny-by-default correctness (no ambient full ~/.claude leak into an unattended bridge run) rather than a token reduction. The vault-note plugin that had been added here was REMOVED: 0 skill calls in 457 bridge runs over 30 days for ~2.4k-3.5k tokens per spawn; its validate-ai-first write hook now ships in obsidian-triage, and run.ts's filing prompt names obsidian-triage.",
       "enable": [
@@ -642,6 +675,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "bare": {
+      "purpose": "Minimal floor-only Claude session",
       "enable": [],
       "contextBudget": 45000,
       "contextMode": "standard",
@@ -649,6 +683,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "chief-relay": {
+      "purpose": "Headed chief bus relay",
       "gateAllow": true,
       "_comment": "Sonnet relay of a split chief. No plugins, no MCP servers. drop removes every non-floor id registry.base now carries (lean-skills@himmel as of the lean-skills change -- a relay has no business brainstorming/TDD-ing, it only forwards) so this profile resolves to floor-only, same shape as bare but with gateAllow. Its write-deny hook (guard-relay-writes.sh) keys off HIMMEL_CONSOLE_RELAY, not this profile.",
       "enable": [],
@@ -660,6 +695,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "t3-relay": {
+      "purpose": "T3 thread bus relay",
       "_comment": "The on-demand T3 relay (operator decision 1219): a T3 thread on the claudeAgent_t3-relay provider instance that scripts/t3/provider-instances.sh generates from this entry. Allow-list: the floor plugins and the himmel-bus MCP server (its send and read tools via mcpAllow) and nothing else; T3 serves its own t3-code tools to every thread. drop removes lean-skills, the one non-floor id registry.base carries. No gateAllow (a relay has no gate-shaped calls), no keepalive, no background waits: docs/internals/t3-relay.md. Launched through scripts/t3/relay-launch.sh.",
       "enable": [],
       "drop": ["lean-skills@himmel"],
@@ -670,6 +706,7 @@
       "autocompact": 200000
     },
     "console-judge": {
+      "purpose": "Read-only PR judge & trust reviewer",
       "_comment": "Design §3.2: a judge session, launched via headed-arm-worker.sh --judge (\"the judge is a worker\"). drop removes the non-floor id chief-relay drops above (lean-skills@himmel) -- a judge reads and writes a verdict, it does not implement or ship. Deliberately no gateAllow, unlike chief-relay: a judge's few gate-shaped calls (inbox-send.sh, queue-lock.sh, write-verdicts.sh) take the ordinary classifier path rather than being pre-approved wholesale -- its custody rule is \"transport is the disk\" (a verdict file), not a permission grant, so this name does NOT belong in plugin-profiles.mjs's WORKER_SESSION_PROFILES set (:29, its only reader) and that file is not touched for this profile. mcpServers names only qmd, same reasoning as worker-impl/telegram above: the one MCP tool a judge's evidence-gathering actually needs; graphify/obsidian-vault/context7 are USER-level servers a judge never touches.",
       "enable": [],
       "drop": ["lean-skills@himmel"],
@@ -680,6 +717,7 @@
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=13, median first-request size 54431, range 54424-54436, rounded up to 55000. Was 35000 (n=0 attributable merged workers, kept under n<3)."
     },
     "release-manager": {
+      "purpose": "Jira release manager",
       "_comment": "the release-manager session (headed-arm-worker.sh --profile release-manager). Judge-shaped: drops the implement/review plugins; no gateAllow; jira writes fenced by guard-rm-writes.sh. mcpServers qmd only.",
       "enable": [],
       "drop": ["lean-skills@himmel"],
@@ -689,6 +727,7 @@
       "autocompact": 200000
     },
     "readiness": {
+      "purpose": "Restricted readiness probe",
       "_comment": "the readiness role: floor plugins only and exactly two MCP tool grants, mcp__readiness__inspect and mcp__readiness__act, with every native tool denied. The registry holds NO server definition: the strict MCP config is generated per launch attempt (it binds a private adapter configuration) and worker-claude-launcher.sh refuses a launch whose config is not exactly that one server. mcpServers is therefore the empty list (a strict, empty fallback). Never composed (non-additive), never widened (no gateAllow, chiefAllow, vmLaunch, enable, denyTools or overlay); plugin-profiles.mjs validateReadinessSpec enforces each.",
       "readiness": true,
       "enable": [],
@@ -699,6 +738,7 @@
       "autocompact": 200000
     },
     "chief": {
+      "purpose": "Fleet workflow chief",
       "_comment": "a chief session (chief.sh new/next arm, and a resume of a chief doc). Floor (handover, himmel-ops, qmd) only. gateAllow stays false: the worker-shaped gateAllow rules are for workers, and a chief runs under the operator's own permission config. Not a worker profile, so it is not in plugin-profiles.mjs WORKER_SESSION_PROFILES.",
       "_comment_lean": "(operator ruling 10-31 LE): the chief launches lean. lean-skills is dropped (0 chief invocations in 231 sessions) and i-have-adhd is in no base, so the chief takes himmel's own 1 KB docs/handover/chief-adhd-brief.md, which headed-arm.sh and chief.sh append with --append-system-prompt-file. denyTools removes the schemas a chief never calls; Artifact is opt-in, and the board stays local. AskUserQuestion and Cron* stay: the chief never calls AskUserQuestion (chief-template.md), and it waits on Cron. Design: the chief lean-profile design spec (specs/design, 2026-10-31).",
       "enable": [],
@@ -715,6 +755,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "signer": {
+      "purpose": "Slim spec signer",
       "_comment": "a slim signer session (headed-arm.sh --role signer): signs one spec. Floor plugins only, no MCP server, no gateAllow and no chiefAllow. Edit and Agent are in TOOL_TRIM_PROTECTED, so headed-arm.sh passes --disallowedTools Edit Agent on the argv itself. Not a worker profile.",
       "enable": [],
       "drop": ["lean-skills@himmel"],

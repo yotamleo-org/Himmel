@@ -17,11 +17,12 @@ bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; if [ -n "${2:-}" ]; then pr
 
 mkfix() {
     local d="$TMP/$1"
-    mkdir -p "$d/docs/setup" "$d/scripts/lanes" "$d/scripts/lib" "$d/scripts/t3" "$d/.claude" "$d/marketplace/plugins/himmel-ops" || return 1
+    mkdir -p "$d/docs/setup" "$d/scripts/lanes" "$d/scripts/lib" "$d/scripts/t3" "$d/scripts/codex" "$d/.claude" "$d/marketplace/plugins/himmel-ops" || return 1
     cp -R "$ROOT/docs/setup/profiles" "$d/docs/setup/" || return 1
     cp "$ROOT"/scripts/lanes/*.mjs "$ROOT"/scripts/lanes/*.json "$d/scripts/lanes/" || return 1
     cp "$ROOT"/scripts/lib/*.mjs "$d/scripts/lib/" || return 1
     cp "$ROOT/scripts/t3/antigravity-profiles.json" "$d/scripts/t3/" || return 1
+    cp "$ROOT/scripts/codex/codex-profiles.json" "$d/scripts/codex/" || return 1
     cp -R "$ROOT/.claude/agents" "$d/.claude/" || return 1
     cp -R "$ROOT/marketplace/plugins/himmel-ops/agents" "$d/marketplace/plugins/himmel-ops/" || return 1
     bash "$GEN" --root "$d" >/dev/null 2>&1 || return 1
@@ -63,6 +64,14 @@ E
 }
 mut_install() {
     printf '{"pluginSet": "lean", "lanes": ["codex"], "profile": "zz-test"}\n' >"$1/docs/setup/profiles/zz-test.install-profile.json"
+}
+mut_codex() {
+    python3 - "$1/scripts/codex/codex-profiles.json" <<'E'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["profiles"]["design"]["purpose"] = "zz-test purpose"
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+E
 }
 mut_agy() {
     python3 - "$1/scripts/t3/antigravity-profiles.json" <<'E'
@@ -119,6 +128,22 @@ relay_row=$(grep -F '| chief-relay | launch |' "$PAGE")
 grep -qF -- '--strict-mcp-config' <<<"$relay_row" && ok "chief-relay (empty mcpServers) prints --strict-mcp-config" || bad "chief-relay (empty mcpServers) prints no --strict-mcp-config"
 grep -qF '<maintainer grant: no direct launch line' "$PAGE" && ok "maintainer-hooks carries the non-relaunch marker" || bad "no non-relaunch marker"
 grep -F '| maintainer-hooks | launch |' "$PAGE" | grep 'claude --settings' >/dev/null && bad "maintainer-hooks has a relaunch command" || ok "maintainer-hooks has no relaunch command"
+
+red_green t3-codex "codex registry" mut_codex
+grep -qxF '## T3 provider instances and profile purposes' "$PAGE" && ok "T3 instance section" || bad "no T3 instance section"
+grep -qxF '| T3 instance | harness | profile | UI-only | purpose |' "$PAGE" && ok "T3 instance header" || bad "no 5-column header"
+purpose_in() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["profiles"][sys.argv[2]]["purpose"])' "$ROOT/$1" "$2"; }
+t3_row() { grep -qxF "| \`$1\` | $2 | $3 | $4 | $5 |" "$PAGE" && ok "T3 row $1" || bad "T3 row $1 missing or wrong" "$(grep -F "| \`$1\` |" "$PAGE")"; }
+L=scripts/lanes/plugin-profiles.json A=scripts/t3/antigravity-profiles.json C=scripts/codex/codex-profiles.json
+t3_row claudeAgent Claude - no "Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>)"
+t3_row codex Codex - no "Built-in plain Codex default (code builds, Minerva specs/plans, critics & research)"
+t3_row antigravity Antigravity - no "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)"
+t3_row claudeAgent_worker-docs Claude worker-docs no "$(purpose_in $L worker-docs)"
+t3_row claudeAgent_design Claude design yes "$(purpose_in $L design)"
+t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"
+t3_row antigravity_design Antigravity design yes "$(purpose_in $A design)"
+t3_row codex_design Codex design yes "$(purpose_in $C design)"
+t3_row codex_creative Codex creative yes "$(purpose_in $C creative)"
 
 bash "$GEN" --check >/dev/null 2>&1 && ok "live repo: --check GREEN" || bad "live repo: docs/profiles-catalog.md is stale; run scripts/docs/gen-profiles-catalog.sh"
 

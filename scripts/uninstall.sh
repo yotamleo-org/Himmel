@@ -466,7 +466,7 @@ target_has_symlinked_component_below_home() {
 protected_path() {
   local _target="$1" _t_resolved _t_lexical _p _p_resolved _prefix _p_prefix
   local _lex_prefix _p_lex_prefix
-  local _allowed=0 _suffix
+  local _allowed=0 _suffix _cand
   _t_resolved=$(canonicalize_target "$_target") || return 0
   [ -n "$_t_resolved" ] || return 0
   _t_lexical=$(normalize_lexical "$_target") || _t_lexical=""
@@ -490,6 +490,17 @@ protected_path() {
         _allowed=1
         break
       fi
+    done
+  fi
+  if [ "$_allowed" -eq 0 ]; then
+    for _suffix in "${_allowed_suffixes[@]}"; do
+      _cand="$HOME/$_suffix"
+      [ "$_t_resolved" = "$(canonicalize_target "$_cand" 2>/dev/null)" ] || continue
+      case "$_t_lexical" in "$HOME"/*) target_has_symlinked_component_below_home "$_t_lexical" && continue ;; esac
+      target_has_symlinked_component_below_home "$_cand" && continue
+      _allowed=1
+      _target="$_cand"
+      break
     done
   fi
   if [ "$_allowed" -eq 1 ]; then
@@ -2954,6 +2965,62 @@ EOF
   fi
 }
 
+qmd_fork_server_pids() {
+  local pid args exe rest ps_out dir js
+  ps_out="$(ps axwwo pid=,args= 2>/dev/null)" || return 0
+  while read -r pid args; do
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    [ "$pid" -ne "$$" ] && [ "$pid" -ne "$PPID" ] || continue
+    exe="${args%% *}"
+    case "${exe##*/}" in bun|node) ;; *) continue ;; esac
+    for dir in "$@"; do
+      js="$dir/dist/cli/qmd.js"
+      case " $args " in *" $js "*) ;; *) continue ;; esac
+      rest="${args#*"$js"} "
+      case "$rest" in *" mcp --http "*) echo "$pid"; break ;; esac
+    done
+  done <<EOF
+$ps_out
+EOF
+}
+
+qmd_stop_server() {
+  local u="$1" recorded fork pids pid waited spelled
+  recorded="$(printf '%s' "$u" | jq -r '.path // empty')"
+  [ -n "$recorded" ] || return 0
+  recorded="$(dirname -- "$recorded")"
+  fork="$(_qmd_canonical_dir "$recorded" 2>/dev/null)" || fork="$recorded"
+  spelled="$(_qmd_fork_dir)"
+  [ "$(_qmd_canonical_dir "$spelled" 2>/dev/null)" = "$fork" ] || spelled="$recorded"
+  pids="$(qmd_fork_server_pids "$recorded" "$fork" "$spelled")"
+  if [ -z "$pids" ]; then
+    echo "  qmd server: none running from $fork"
+    return 0
+  fi
+  for pid in $pids; do
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY: stop qmd server pid $pid ($fork)"
+      continue
+    fi
+    kill -TERM "$pid" 2>/dev/null || true
+    waited=0
+    while [ "$waited" -lt 10 ] && kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null && grep -qx "$pid" <<<"$(qmd_fork_server_pids "$recorded" "$fork" "$spelled")"; then
+      kill -KILL "$pid" 2>/dev/null || true
+      sleep 1
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "  WARN: qmd server pid $pid is still running" >&2
+      fail_step "qmd server stop: pid $pid"
+    else
+      echo "  stopped: qmd server pid $pid ($fork)"
+    fi
+  done
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3041,6 +3108,7 @@ EOF
     case "$_qkind" in
       file)
         if printf '%s' "$_u" | jq -e '(.ops // []) | index("create")' >/dev/null 2>&1; then
+          [ "$HALTED" -eq 0 ] && qmd_stop_server "$_u"
           [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_fork_checkout "$_u"
         else
           _qmd_stub_unit="$_u"
