@@ -12,7 +12,7 @@ TABLE="$HERE/thread-context-table.sh"
 mkdir -p "$work/home/.codex" "$work/t3/userdata" "$work/handover" "$work/bin" "$work/himmel" "$work/other" || exit 1
 export HOME="$work/home" XDG_STATE_HOME="$work/state" T3CODE_HOME="$work/t3" HANDOVER_DIR="$work/handover"
 export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
-unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES COMPACT_THREAD_TABLE
+unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES COMPACT_THREAD_TABLE HIMMEL_CONFIG_DIR
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/calls.log"\n' "$work" > "$work/bin/t3" || exit 1
 chmod +x "$work/bin/t3" || exit 1
 export PATH="$work/bin:$PATH" T3_SEND_BIN="$work/bin/t3"

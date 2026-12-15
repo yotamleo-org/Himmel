@@ -6,7 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
 work="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}/thread-context-table.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
-unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES HIMMEL_CONFIG_DIR
+unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES
+export HIMMEL_CONFIG_DIR="$work/cfg"
 mkdir "$T3_SEND_PROJECT" || exit 1
 sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
 CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);

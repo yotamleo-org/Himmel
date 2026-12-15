@@ -23,9 +23,9 @@ and from the deterministic tools, not from your own reasoning. So:
   matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`),
   and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
   ruling rule binds cleanly.
-- A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan, a critic
-  or a build goes to a worker instance (`claudeAgent_worker-docs`, `claudeAgent_worker-impl`,
-  `antigravity_worker`, plain `codex`).
+- A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan goes to
+  `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`; a build goes to
+  `claudeAgent_worker-impl`, which has no planning skills on the native lane.
 - Every worker brief also says: "When this brief authorizes implementation and the plan is clear, proceed
   through the agreed checks; state reversible assumptions, continue independent work if blocked, and pause only
   at a required authorization (including a fresh GO), a material ambiguity or the stated stop." and "Follow the
