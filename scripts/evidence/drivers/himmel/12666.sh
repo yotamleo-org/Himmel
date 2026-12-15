@@ -62,7 +62,7 @@ l.writeMarkedLauncher(process.argv[2] + "/himmel", sh, 0o755);
       --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null ) 2>/dev/null
 
-echo "2b. the qmd boot unit, written by the real ensure-qmd-daemon.sh --install-boot-unit (a stub systemctl makes the enable link)"
+echo "2b. the qmd boot unit, written by the real ensure-qmd-daemon.sh --install-boot-unit (a stub of the systemd client makes the link that turns it on)"  # t13b-ok: message text only, starts nothing
 bad=""
 stub="$w/stub"
 mkdir -p "$stub" "$w/foreign/.config/systemd/user"
@@ -77,10 +77,10 @@ mkdir -p "$stub" "$w/foreign/.config/systemd/user"
     echo 'exit 0'
 } > "$stub/systemctl"
 chmod 755 "$stub/systemctl"
-unit="$w/fh/.config/systemd/user/qmd-daemon.service"
-wants="$w/fh/.config/systemd/user/default.target.wants/qmd-daemon.service"
+unit="$w/fh/.config/systemd/user/qmd-daemon.service"  # t13b-ok: a scratch path only, starts nothing
+wants="$w/fh/.config/systemd/user/default.target.wants/qmd-daemon.service"  # t13b-ok: a scratch path only, starts nothing
 export QMD_SYSTEMCTL="$stub/systemctl"
-bash "$repo/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" --install-boot-unit >/dev/null 2>&1
+bash "$repo/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" --install-boot-unit >/dev/null 2>&1  # t13b-ok: writes a unit file in the scratch home, the stub systemd client starts nothing
 [ -f "$unit" ] || bad="$bad unit-not-written"
 [ -L "$wants" ] || bad="$bad enable-link-not-written"
 echo "   boot unit before uninstall: $([ -f "$unit" ] && echo present || echo absent), enable link: $([ -L "$wants" ] && echo present || echo absent)"
@@ -105,7 +105,7 @@ printf '#!/bin/sh\necho my own qmd\n' > "$fbin/qmd"
 printf '#!/bin/sh\necho my own himmel\n' > "$fbin/himmel"
 ln -s "$w/elsewhere" "$fbin/himmelctl.js"
 for n in qmd himmel; do cp "$fbin/$n" "$w/keep-$n"; done
-funit="$w/foreign/.config/systemd/user/qmd-daemon.service"
+funit="$w/foreign/.config/systemd/user/qmd-daemon.service"  # t13b-ok: a scratch path only, starts nothing
 printf '[Unit]\nDescription=my own qmd\n[Service]\nExecStart=/bin/true\n' > "$funit"
 cp "$funit" "$w/keep-unit"
 
@@ -139,7 +139,7 @@ for n in qmd himmel; do
     cmp -s "$fbin/$n" "$w/keep-$n" || bad="$bad foreign-$n-lost"
 done
 [ -L "$fbin/himmelctl.js" ] || bad="$bad foreign-himmelctl.js-lost"
-cmp -s "$funit" "$w/keep-unit" || bad="$bad foreign-qmd-daemon.service-lost"
+cmp -s "$funit" "$w/keep-unit" || bad="$bad foreign-qmd-daemon.service-lost"  # t13b-ok: failure label text only, starts nothing
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

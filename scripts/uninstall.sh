@@ -2834,7 +2834,7 @@ for _shim in himmelctl himmelctl.js himmel; do
 done
 remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
-  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'
+  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
   _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
   [[ "$_line" =~ $_re ]] || return 1
@@ -2866,8 +2866,9 @@ remove_qmd_boot_unit() {
     if [ "$DRY_RUN" -eq 0 ]; then
       { [ ! -L "$_w" ] || [ "$_w" -ef "$_u" ]; } || echo "  kept: $_w — not the enable link of $_u, or reached through a symlink"
       echo "  removed: $_u"
-      command -v "$_sc" >/dev/null 2>&1 && ! "$_sc" --user daemon-reload \
-        && echo "  WARN: systemd user manager reload failed — run: systemctl --user daemon-reload" >&2
+      if command -v "$_sc" >/dev/null 2>&1 && ! "$_sc" --user daemon-reload; then  # t13b-ok: reloads unit files only, starts nothing
+        echo "  WARN: systemd user manager reload failed — run: systemctl --user daemon-reload" >&2  # t13b-ok: message text only, starts nothing
+      fi
     fi
   else
     echo "  ERROR: failed to remove $_u — residue remains; remove it manually." >&2

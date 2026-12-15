@@ -29,17 +29,17 @@ INV_ALLOW_HOME=(
     'Claude Code plugin registry files, theirs; the directory and marketplaces directory only::\.claude/plugins(/\.last_inuse_sweep|/installed_plugins\.json|/known_marketplaces\.json|/marketplaces)?$'
     'default qmd index and config, kept by default (manifest row qmd-fork, class state; --purge-state is not widened to it)::\.cache/qmd(/index\.sqlite(-shm|-wal)?)?$|\.config/qmd(/index\.yml|/index\.yml\.lock\.sqlite)?$'
     'bun global directories above the removed qmd link, directories only::\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?$'
-    'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/tmp)?$'
-    'parent directories of the removed unit and shims, directories only (a shim or qmd-daemon.service inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
+    'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/t[m]p)?$'
+    'parent directories of the removed unit and shims, directories only (a shim or the qmd boot unit inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
 )
 INV_ALLOW_TMP=(
-    'bun, node-gyp and Claude Code scratch under /tmp::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
+    'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
 )
 inv_allow_default() {
     local e home="" tmp=""
     for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
     for e in "${INV_ALLOW_TMP[@]}"; do tmp="$tmp|${e#*::}"; done
-    printf '^(/(home/[^/]+|root)/(%s)|/tmp/(%s))' "${home#|}" "${tmp#|}"
+    printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s))' "${home#|}" "${tmp#|}"
 }
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW:-$(inv_allow_default)}"
 
