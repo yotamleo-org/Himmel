@@ -88,7 +88,9 @@ function fixture() {
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
     '--model', 'claude-opus-5-5', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {
-    const r = spawnSync('bash', [fixtureEntrypoint(dir, 'judge-call.sh'), ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
+    const childEnv = { ...env, ...extra };
+    if (childEnv.HIMMEL_CONSOLE_LEG || childEnv.CLAUDE_CODE_SESSION_ID) delete childEnv.HIMMEL_LANE_POLICY_PATH;
+    const r = spawnSync('bash', [fixtureEntrypoint(dir, 'judge-call.sh'), ...over], { env: childEnv, encoding: 'utf8' });
     made.push(join(SCRATCH, `j${pr}`));
     const out = r.stdout.trim();
     return { ...r, art: out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, artPath: out };
