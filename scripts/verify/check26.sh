@@ -47,7 +47,7 @@ trap 'cleanup; exit 143' TERM INT HUP
 unmatched="" pkg_dirs="" klass="" reason="" verdict=""
 json_list() { printf '%s\n' "$1" | awk 'NF' | jq -R . | jq -cs .; }
 write_row() {
-    local wall_ms row
+    local wall_ms row lg
     case "$pr" in ''|*[!0-9]*) return 0 ;; esac
     [ -n "$gitdir" ] || return 0
     wall_ms=$(( ($(date +%s) - start) * 1000 ))
@@ -56,7 +56,12 @@ write_row() {
         --arg verdict "$verdict" --arg class "$klass" --arg reason "$reason" --argjson wall "$wall_ms" \
         --argjson unmatched "$(json_list "$unmatched")" --argjson pkg "$(json_list "$pkg_dirs")" \
         '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0  # swallow-ok: an unbuildable row never changes the verdict
-    printf '%s\n' "$row" >> "${ledger:-$gitdir/verify/check26.jsonl}" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
+    lg="${ledger:-$gitdir/verify/check26.jsonl}"
+    if command -v flock >/dev/null 2>&1; then
+        ( flock -w 5 9; printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one append
+    else
+        printf '%s\n' "$row" >> "$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
+    fi
 }
 
 finish() {
