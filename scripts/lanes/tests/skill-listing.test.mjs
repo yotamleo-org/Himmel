@@ -223,7 +223,7 @@ test('skillListingSettings: no window passed defaults to 200k', () => {
 
 const uiWindow = (uiProfile) => ({ ...registry, profiles: { ...registry.profiles, user: { enable: ['lean-skills@himmel'], contextMode: 'standard', contextBudget: 55000, ...(uiProfile ? { uiProfile } : {}) } } });
 
-test('resolveProfile: a standard uiProfile sizes the fraction against 1_000_000, a non-UI one does not', () => {
+test('resolveProfile: a standard uiProfile sizes the fraction against the 1_000_000 model window, which autocompact 200000 does not shrink', () => {
   const r = resolveProfile(uiWindow(true), 'user', { skillEntries: bigEntries });
   assert.ok(r.skillListingBudgetFraction > 0.01 && r.skillListingBudgetFraction < 0.02, String(r.skillListingBudgetFraction));
   assert.throws(() => resolveProfile(uiWindow(false), 'user', { skillEntries: bigEntries }), /exceeds the 0\.05 sanity cap/);
