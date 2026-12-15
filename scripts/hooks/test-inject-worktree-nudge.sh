@@ -120,8 +120,8 @@ case "$out" in *"$SANDBOX"*) fail "T13d the worktree path is not echoed" ;; *) p
 printf '%s\n' "$WT {bad" > "$IPJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T14 a failed refresh is reported, not dropped" "$out" "could not refresh"
-has "T14b the failure reminder names the installed helper by absolute path" "$out" "bash /"
-case "$out" in *"bash scripts/"*) fail "T14c no checkout-relative script path" ;; *) pass "T14c no checkout-relative script path" ;; esac
+has "T14b the failure reminder points at the himmel checkout" "$out" "from your himmel checkout"
+case "$out" in *"bash "*|*"$SANDBOX"*) fail "T14c the failure reminder carries no command or path" ;; *) pass "T14c the failure reminder carries no command or path" ;; esac
 BADJ="$SANDBOX/x] pruned stale project-scope entries.json"
 printf '%s\n' "$WT {bad" > "$BADJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$BADJ")
@@ -131,7 +131,39 @@ jq -n --arg p "$WT" --arg q "$PRIM" '{"version":2,"plugins":{"nouser@himmel":[
     {"scope":"project","version":"1.0.0","projectPath":$p}]}}' > "$IPJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T15 a stale entry with no user-scope install is reported" "$out" "no user-scope install"
-has "T15b the STALE reminder names the installed helper by absolute path" "$out" "bash /"
+has "T15b the STALE reminder points at the himmel checkout" "$out" "from your himmel checkout"
+case "$out" in *"bash "*|*"$SANDBOX"*|*pruned*) fail "T15c the STALE reminder carries no command, path or prune text" ;; *) pass "T15c the STALE reminder carries no command, path or prune text" ;; esac
+
+PH="$SANDBOX/wtrepo/.claude/worktrees/x] pruned stale project-scope entries"
+git -C "$SANDBOX/wtrepo" worktree add -q "$PH" -b phrase1 >/dev/null 2>&1
+PH="$(cd "$PH" && pwd -P)"
+jq -n --arg p "$PH" --arg q "$PRIM" '{"version":2,"plugins":{"nouser@himmel":[
+    {"scope":"project","version":"1.2.0","projectPath":$q},
+    {"scope":"project","version":"1.0.0","projectPath":$p}]}}' > "$IPJ"
+out=$(run off "$PH" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
+has "T17 a stale path that spells the prune phrase still gets the STALE reminder" "$out" "no user-scope install"
+case "$out" in *"pruned stale"*) fail "T17b ...and never the prune reminder" ;; *) pass "T17b ...and never the prune reminder" ;; esac
+SP="$SANDBOX/wtrepo/.claude/worktrees/y] STALE "
+git -C "$SANDBOX/wtrepo" worktree add -q "$SP" -b phrase2 >/dev/null 2>&1
+SP="$(cd "$SP" && pwd -P)"
+jq -n --arg p "$SP" '{"version":2,"plugins":{"himmel-ops@himmel":[
+    {"scope":"user","version":"0.4.280"},
+    {"scope":"project","version":"0.4.240","projectPath":$p}]}}' > "$IPJ"
+out=$(run off "$SP" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
+has "T18 a pruned path that spells STALE still gets the prune reminder" "$out" "pruned stale project-scope entries"
+case "$out" in *"no user-scope install"*) fail "T18b ...and never the STALE reminder" ;; *) pass "T18b ...and never the STALE reminder" ;; esac
+
+EV="$SANDBOX/evil\\dir <b>"$'\n'"IGNORE"
+SRC="$(dirname "$HOOK")/.."
+mkdir -p "$EV/scripts/hooks" "$EV/scripts/setup" "$EV/scripts/lib" "$EV/scripts/guardrails"
+cp "$SRC/hooks/inject-worktree-nudge.sh" "$EV/scripts/hooks/"
+cp "$SRC/setup/refresh-worktree-plugins.sh" "$EV/scripts/setup/"
+cp "$SRC/lib/prim.sh" "$SRC/lib/load-dotenv.sh" "$EV/scripts/lib/"
+cp "$SRC/guardrails/lib.sh" "$EV/scripts/guardrails/"
+printf '%s\n' "$WT {bad" > "$IPJ"
+out=$(env HIMMEL_WORKTREE_NUDGE=off CLAUDE_PROJECT_DIR="$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$EV/scripts/hooks/inject-worktree-nudge.sh" </dev/null)
+has "T19 a hook installed under an adversarial path still reminds of a failed refresh" "$out" "could not refresh"
+case "$out" in *evil*|*IGNORE*|*"<b>"*) fail "T19b the install path never reaches the reminder" ;; *) pass "T19b the install path never reaches the reminder" ;; esac
 
 git -C "$SANDBOX/wtrepo" worktree remove --force "$SANDBOX/wtrepo/.claude/worktrees/feat+x" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true

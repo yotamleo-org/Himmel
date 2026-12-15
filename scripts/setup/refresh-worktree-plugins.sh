@@ -3,7 +3,7 @@ set -uo pipefail
 
 usage() {
     cat <<'EOF'
-refresh-worktree-plugins.sh [--path <dir>] [--check]
+refresh-worktree-plugins.sh [--path <dir>] [--check] [--status-only]
 
 Resume-time clean-up for a linked worktree (its .git is a file). Looks only at the
 @himmel project/local entries of installed_plugins.json recorded for <dir> (default $PWD):
@@ -12,7 +12,8 @@ Resume-time clean-up for a linked worktree (its .git is a file). Looks only at t
   - behind only the primary checkout's project entry (no user-scope install): reported
     STALE with the update command, never edited;
   - current or newer: left alone.
---check reports and writes nothing. Silent when there is nothing to do. Never calls
+--check reports and writes nothing. --status-only prints only the token PRUNED and/or
+STALE (no path, plugin id or backup name) and nothing for --check. Silent when there is nothing to do. Never calls
 claude. A path with no entry exits before jq runs. Dotted-number versions compare
 numerically; any other differing pair counts as behind.
 Test seam: HIMMEL_INSTALLED_PLUGINS_JSON (default
@@ -22,9 +23,11 @@ EOF
 
 ROOT=""
 CHECK=0
+STATUS=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) CHECK=1 ;;
+        --status-only) STATUS=1 ;;
         --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }; ROOT="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "refresh-worktree-plugins: unknown argument '$1'" >&2; exit 2 ;;
@@ -131,20 +134,28 @@ prune_locked() {
             else . end)' -- "$IPJSON")" && [ -n "$new_json" ] || return 1
     [ "$(cksum < "$IPJSON")" = "$sum0" ] || return 1
     printf '%s\n' "$new_json" | atomic_write "$IPJSON" || return 1
+    if [ "$STATUS" -eq 1 ]; then echo PRUNED; return 0; fi
     printf '[refresh-worktree-plugins] pruned stale project-scope entries for %s (the user-scope install applies from the next session): %s (backup %s)\n' "$ROOT" "$ids" "$bak"
 }
 
 rows="$(detect)" || { echo "refresh-worktree-plugins: cannot read the plugins in $IPJSON" >&2; exit 1; }
 [ -n "$rows" ] || exit 0
 
+stale_said=0
 while IFS=$'\t' read -r id sc v rv rs; do
     [ "$rs" = primary ] || continue
+    if [ "$STATUS" -eq 1 ]; then
+        [ "$stale_said" -eq 1 ] || echo STALE
+        stale_said=1
+        continue
+    fi
     printf '[refresh-worktree-plugins] STALE %s %s is behind %s (no user-scope install); run in %s: claude plugin update %s --scope %s\n' "$id" "$v" "$rv" "$ROOT" "$id" "$sc"
 done <<< "$rows"
 
 ids="$(pruned_ids "$rows")"
 [ -n "$ids" ] || exit 0
 if [ "$CHECK" -eq 1 ]; then
+    [ "$STATUS" -eq 1 ] && exit 0
     printf '[refresh-worktree-plugins] would prune stale project-scope entries for %s: %s\n' "$ROOT" "$ids"
     exit 0
 fi

@@ -249,5 +249,20 @@ check "record changed during the prune: exit 1" "$rc" 1
 check "record changed during the prune: nothing written over it" "$(left "$T/wt-race")" 1
 case "$out" in *"the record was not replaced"*) _pass "record changed during the prune: says the record was not replaced" ;; *) _fail "record changed during the prune: says the record was not replaced" "$out" ;; esac
 
+entries_json "$T/wt-race" project
+out="$(bash "$REFRESH" --status-only --path "$T/wt-race")"
+check "--status-only prune: stdout is the single token PRUNED" "$out" "PRUNED"
+check "--status-only prune: the entry is gone" "$(left "$T/wt-race")" 0
+entries_json "$T/wt-race" project
+out="$(bash "$REFRESH" --status-only --check --path "$T/wt-race")"
+check "--status-only --check: silent and nothing written" "$out:$(left "$T/wt-race")" ":1"
+out="$(bash "$REFRESH" --status-only --path "$T/wt-race")"
+check "--status-only on a current worktree: silent" "$(bash "$REFRESH" --status-only --path "$T/wt-race")" ""
+jq -n --arg p "$T/wt-local" --arg q "$PRIMARY" '{"version":2,"plugins":{"nouser@himmel":[
+    {"scope":"project","version":"1.2.0","projectPath":$q},
+    {"scope":"project","version":"1.0.0","projectPath":$p}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+out="$(bash "$REFRESH" --status-only --path "$T/wt-local")"
+check "--status-only stale: stdout is the single token STALE" "$out" "STALE"
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
