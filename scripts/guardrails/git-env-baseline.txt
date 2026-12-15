@@ -98,7 +98,6 @@ SHELL:scripts/hooks/guard-pr-check-literal.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh
 SHELL:scripts/hooks/inject-where-are-we.sh
-SHELL:scripts/hooks/inject-worktree-nudge.sh
 SHELL:scripts/hooks/install-cr-pre-push-legacy.sh
 SHELL:scripts/hooks/install-main-ref-transaction.sh
 SHELL:scripts/hooks/jira-nudge-on-end.sh
