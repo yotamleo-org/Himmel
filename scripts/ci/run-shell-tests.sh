@@ -2860,6 +2860,7 @@ _suite_attempts() {
   log=$(mktemp)
   rcfile="$log.rc"
   survfile="$log.survivors"
+  [ -z "${_lane_live:-}" ] || survfile="${_lane_live%/*}/survivors.$_attempt"
   start=$((SECONDS - _prior_secs))
 
   : > "$rcfile"
@@ -3144,7 +3145,8 @@ _lane_worker_stop() {
   done
   for _g in ${watch_pid:-} ${suite_pid:-}; do kill -KILL -"$_g" 2>/dev/null; done
   [ -z "${suite_tmp:-}" ] || rm -rf "$suite_tmp" 2>/dev/null
-  [ -z "${log:-}" ] || rm -f "$log" "$log.rc" "$log.survivors"
+  [ -z "${log:-}" ] || rm -f "$log" "$log.rc"
+  [ -z "${survfile:-}" ] || rm -f "$survfile"
 }
 _lane_launch() {
   local _i="$1"
