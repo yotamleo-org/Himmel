@@ -37,7 +37,7 @@ cd "$w/repo" || fail "setup: cd"
 git commit -q --allow-empty -m seed || fail "setup: seed"
 git checkout -q -b topic || fail "setup: branch"
 export HIMMEL_REPO="$w/anchor"
-la="$HIMMEL_REPO/scripts/cr/ledger-append.sh"
+la="$w/anchor/scripts/cr/ledger-append.sh"
 for i in 1 2 3 4; do
     printf '%s\n' "$i" > a.sh
     { git add a.sh && git commit -q -m "change $i"; } || fail "setup: commit"
@@ -65,7 +65,7 @@ trap 'rm -rf "$w" "$jev"' EXIT
 verdict() {
     printf 'ruling\n%s\n' "$2" > "$jev/$1.md"
     env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SESSION_ID=judge-sess \
-        bash "$HIMMEL_REPO/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$h" --branch topic --base main \
+        bash "$w/anchor/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$h" --branch topic --base main \
         --evidence-file "$jev/$1.md" --model claude-opus-5-5 --effort high >"$w/out" 2>&1 ||
         fail "setup: write-verdict $(tail -n 1 "$w/out")"
 }
