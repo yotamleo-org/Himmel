@@ -1055,7 +1055,7 @@ test('a symlinked key file is refused without following the symlink', () => with
   assert.match(rBadUtf8.stderr, /refused: --append-system-prompt-file is not valid UTF-8/);
 }));
 
-test('Google roster requires enforce_budget true and cap_usd at or under 75.000000', async () => {
+test('Google roster requires top-level enforce_budget true', async () => {
   await withFixture({ enforceBudget: false }, async (f) => {
     const r = await f.run(args());
     assert.equal(r.code, 2);
@@ -1068,17 +1068,7 @@ test('Google roster requires enforce_budget true and cap_usd at or under 75.0000
     assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
     assert.equal(f.requests.length, 0);
   });
-  await withFixture({ cap: '75.000001', enforceBudget: true }, async (f) => {
-    const r = await f.run(args());
-    assert.equal(r.code, 2);
-    assert.match(r.stderr, /refused: roster: cap_usd must be at most 75\.000000/);
-    assert.equal(f.requests.length, 0);
-  });
-  await withFixture({ cap: '75.000000', enforceBudget: true }, async (f) => {
-    const r = await f.run(args());
-    assert.equal(r.code, 0, r.stderr);
-  });
-  await withFixture({ enforceBudget: false }, async (f) => {
+  await withFixture({ enforceBudget: null }, async (f) => {
     const cfgPath = join(f.dir, 'config.json');
     const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
     cfg.accounts.A.enforce_budget = true;
@@ -1089,6 +1079,22 @@ test('Google roster requires enforce_budget true and cap_usd at or under 75.0000
     assert.equal(f.requests.length, 0);
   });
 });
+
+for (const cap of ['0', '0.000000', '-1', 'invalid']) {
+  test(`Google roster refuses cap_usd ${cap} before sending a request`, () => withFixture({ cap }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2, r.stderr);
+    assert.equal(f.requests.length, 0);
+  }));
+}
+
+for (const cap of ['75.000000', '125.000000']) {
+  test(`Google roster accepts cap_usd ${cap}`, () => withFixture({ cap, enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(f.requests.length, 1);
+  }));
+}
 
 test('batch: reserves as batch kind with intent, persists provider batch name on create, and blocks duplicate unsettled intent', async () => {
   let midJob = null;
