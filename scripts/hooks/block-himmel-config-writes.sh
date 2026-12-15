@@ -123,6 +123,9 @@ STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "statio
 STATION_PROFILES=$(hook_resolve_m "${STATION_CONF%/*}/profiles") || deny "station profile directory could not be resolved (fail-closed)"
 STATION_DIR_R=$(hook_resolve_m "$STATION_DIR") || deny "station directory could not be resolved (fail-closed)"
 
+POLICY_HOME=$(unset HOME; printf '%s' ~)
+case "$POLICY_HOME" in /*) ;; *) deny "cannot determine the lane policy home (fail-closed)" ;; esac
+ACCOUNT_POLICY=$(hook_resolve_m "$POLICY_HOME/.himmel/state/lane-policy.json") || deny "cannot resolve the account lane policy (fail-closed)"
 POLICY_RAW="${HIMMEL_LANE_POLICY_PATH:-${HOME:-/nonexistent}/.himmel/state/lane-policy.json}"
 POLICY_CFG=$(hook_resolve_m "$POLICY_RAW") || deny "the lane policy path could not be resolved (fail-closed)"
 ROLES_RAW="" ROLES_CFG=""
@@ -153,6 +156,7 @@ fold_to "$STATION_CONF"; F_STATION_CONF="$FOLDED"
 fold_to "$STATION_LOCAL"; F_STATION_LOCAL="$FOLDED"
 fold_to "$STATION_PROFILES"; F_STATION_PROFILES="$FOLDED"
 fold_to "$STATION_DIR_R"; F_STATION_DIR_R="$FOLDED"
+fold_to "$ACCOUNT_POLICY"; F_ACCOUNT_POLICY="$FOLDED"
 fold_to "$POLICY_CFG"; F_POLICY_CFG="$FOLDED"
 fold_to "$ROLES_CFG"; F_ROLES_CFG="$FOLDED"
 
@@ -190,7 +194,7 @@ roles_path() {
 station_path() {
     fold_to "$1"
     case "$FOLDED" in
-        */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG") return 0 ;;
+        */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG"|"$F_ACCOUNT_POLICY") return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac
@@ -205,7 +209,7 @@ names_guarded_file() {
                 *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*|*lane-policy*) return 0 ;;
             esac ;;
     esac
-    case "$text" in *"$POLICY_CFG"*|*"$POLICY_RAW"*) return 0 ;; esac
+    case "$text" in *"$ACCOUNT_POLICY"*|*"$POLICY_CFG"*|*"$POLICY_RAW"*) return 0 ;; esac
     if [ -n "$ROLES_CFG" ]; then
         case "$text" in *"$ROLES_CFG"*|*"$ROLES_RAW"*) return 0 ;; esac
     fi

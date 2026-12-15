@@ -78,16 +78,21 @@ function mergePolicy(registry, policy) {
 }
 
 export function applyLanePolicy(registry) {
-  const station = userInfo().homedir;
-  const override = process.env.HIMMEL_LANE_POLICY_PATH;
-  const path = override || join(station, '.himmel', 'state', 'lane-policy.json');
+  let path = 'account home';
   try {
+    const station = userInfo().homedir;
+    const override = process.env.HIMMEL_LANE_POLICY_PATH;
+    path = override || join(station, '.himmel', 'state', 'lane-policy.json');
     if (override) {
-      const guard = fileURLToPath(new URL('./policy.sh', import.meta.url));
-      const home = process.env.HIMMEL_POLICY_FOLLOWS_HOME === '1' &&
-        execFileSync('bash', [guard, 'test-home'], { encoding: 'utf8' });
-      if (!home || realpathSync(home) === station) {
+      const home = process.env.HOME;
+      const account = lstatSync(station, { throwIfNoEntry: false }) ? realpathSync(station) : station;
+      if (!home || realpathSync(home) === account || process.env.HIMMEL_POLICY_FOLLOWS_HOME !== '1') {
         throw new LanePolicyError('lane-policy test overrides require a guarded, isolated HOME');
+      }
+      const guard = fileURLToPath(new URL('./policy.sh', import.meta.url));
+      const bash = process.platform === 'win32' ? 'bash' : '/bin/bash';
+      if (!execFileSync(bash, [guard, 'test-home'], { encoding: 'utf8' })) {
+        throw new LanePolicyError('lane-policy test home refused');
       }
     }
     const stat = lstatSync(path, { throwIfNoEntry: false });

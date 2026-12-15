@@ -292,6 +292,14 @@ bash_case "custom policy tee" block "echo '{}' | tee $HIMMEL_LANE_POLICY_PATH"
 bash_case "custom policy read" allow "cat $HIMMEL_LANE_POLICY_PATH"
 unset HIMMEL_LANE_POLICY_PATH
 
+mkdir -p "$T/account/.himmel" "$T/storage" "$T/hooks"
+ln -s "$T/storage" "$T/account/.himmel/state"
+ln -s "$HOOKS/lib" "$T/hooks/lib"
+# shellcheck disable=SC2016 # HOME is expanded by the fixture hook.
+sed 's|^POLICY_HOME=.*|POLICY_HOME="${HOME%/*}/account"|' "$HOOK" > "$T/hooks/guard.sh"
+HOOK="$T/hooks/guard.sh" file_case "account policy via resolved state directory" block Write "$T/storage/lane-policy.json"
+HOOK="$T/hooks/guard.sh" file_case "account state sibling" allow Write "$T/storage/notes.json"
+
 echo "== API role map =="
 ROLES="$HOME/.himmel/state/api-credit/roles.json"
 mkdir -p "$HOME/.himmel/state/api-credit"

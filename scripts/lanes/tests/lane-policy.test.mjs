@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { effectiveJudgeClass, loadLanesRegistry, resolveJudgeTier } from '../../lib/judge-calibration.mjs';
 import { decide, loadTable } from '../route.mjs';
@@ -94,7 +94,13 @@ test('the station home refuses policy substitution', () => {
   delete process.env.HIMMEL_POLICY_FOLLOWS_HOME;
   try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally { process.env.HIMMEL_POLICY_FOLLOWS_HOME = '1'; }
   fixtureHome(userInfo().homedir);
-  try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally { fixtureHome(dir); }
+  const path = process.env.PATH;
+  writeFileSync(join(dir, 'bash'), '#!/bin/sh\nprintf "%s" "$HIMMEL_LANE_POLICY_PATH"\n', { mode: 0o700 });
+  process.env.PATH = dir + delimiter + path;
+  try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally {
+    process.env.PATH = path;
+    fixtureHome(dir);
+  }
 });
 
 test('API-only roles and Claude order apply across lanes', () => {
