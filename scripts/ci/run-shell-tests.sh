@@ -2853,22 +2853,25 @@ if [ -n "${FAIL_LOG_DIR:-}" ] && [ "${RST_SENTINEL_DIR:-}" != "$FAIL_LOG_DIR" ];
 fi
 _lane_retire_live() {
   [ -n "${_lane_live:-}" ] || return 0
-  [ ! -e "$_lane_live.$_attempt.3" ] || return 0
+  [ "${_lane_retired_attempt:-}" != "$_attempt" ] || return 0
   if : > "$_lane_live.$_attempt.3"; then
+    _lane_retired_attempt="$_attempt"
     return 0
   fi
-  if [ ! -e "$_lane_live.$_attempt.1" ] || : > "$_lane_live.$_attempt.1"; then
-    rm -f "$_lane_live.$_attempt.1"
+  _r1_gone=0
+  if rm -f "$_lane_live.$_attempt.1" 2>/dev/null || : > "$_lane_live.$_attempt.1" 2>/dev/null; then
+    _r1_gone=1
   fi
-  if [ ! -s "$_lane_live.$_attempt.1" ]; then
-    [ ! -e "$_lane_live.$_attempt.2" ] || : > "$_lane_live.$_attempt.2"
-    rm -f "$_lane_live.$_attempt.2"
+  if [ "$_r1_gone" -eq 1 ]; then
+    : > "$_lane_live.$_attempt.2" 2>/dev/null || true
+    rm -f "$_lane_live.$_attempt.2" 2>/dev/null || true
   fi
-  rm -f "$_lane_live.$_attempt.3"
+  rm -f "$_lane_live.$_attempt.3" 2>/dev/null || true
   exit 2
 }
 _suite_attempts() {
   _attempt=1
+  _lane_retired_attempt=""
   first_rc=""
   first_log=""
   _prior_secs=0
@@ -3225,9 +3228,13 @@ _lane_launch() {
   lane_pid[_i]=$!
 }
 _lane_recover_live() {
-  local _f="" _k _grc
+  local _f="" _k _grc _entries _nl=$'\n'
+  _entries=$(LC_ALL=C command ls -1A -- "$1" 2>/dev/null) || return 0  # swallow-ok: an unreadable lane directory fails closed, nothing is recovered
   for _k in 2.3 2.2 2.1 1.3 1.2 1.1; do
-    [ -e "$1/live.$_k" ] || continue
+    case "$_nl$_entries$_nl" in
+      *"${_nl}live.${_k}${_nl}"*) ;;
+      *) continue ;;
+    esac
     case "$_k" in *.3) return 0 ;; esac
     _grc=0
     grep -qxF '_live_complete=1' "$1/live.$_k" 2>/dev/null || _grc=$?

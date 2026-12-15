@@ -489,6 +489,38 @@ else
   fail "P16: mktemp failed"
 fi
 
+echo "== P16b: lane recovery stops at a tombstone or an unreadable newer record, never falling back to a stale one =="
+if sb=$(mk_sandbox); then
+  cat > "$sb/recover-harness.sh" <<'SHEOF'
+#!/usr/bin/env bash
+_lane_worker_stop() { echo "STOP:$suite_pid"; }
+eval "$(sed -n '/^_lane_recover_live() {/,/^}/p' "$1")"
+base="$2"
+mk() { d="$base/$1"; mkdir -p "$d"; }
+mk pos; printf 'suite_pid=111\n_live_complete=1\n' > "$d/live.1.1"
+echo "POS $(_lane_recover_live "$2/pos")"
+mk tomb; printf 'suite_pid=222\n_live_complete=1\n' > "$d/live.1.1"; : > "$d/live.1.3"
+echo "TOMB $(_lane_recover_live "$2/tomb")"
+mk unread; printf 'suite_pid=333\n_live_complete=1\n' > "$d/live.1.1"; printf 'suite_pid=444\n_live_complete=1\n' > "$d/live.1.2"; chmod 000 "$d/live.1.2"
+echo "UNREAD $(_lane_recover_live "$2/unread")"
+chmod 644 "$d/live.1.2"
+mk nodir
+echo "MISSING $(_lane_recover_live "$2/nodir-absent")"
+SHEOF
+  out=$(bash "$sb/recover-harness.sh" "$RUNNER" "$sb" 2>&1)
+  if [ "$(id -u)" -eq 0 ]; then
+    pass "P16b: skipped as root (chmod 000 stays readable)"
+  elif grepq "$out" -x 'POS STOP:111' && grepq "$out" -x 'TOMB ' && grepq "$out" -x 'UNREAD ' && grepq "$out" -x 'MISSING ' \
+     && ! grepq "$out" -F 'command not found'; then
+    pass "P16b: recovery sources only the newest readable complete record, and stops at a tombstone or unreadable record"
+  else
+    fail "P16b: unexpected recovery output: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P16b: mktemp failed"
+fi
+
 echo "== P17: a SIGKILLed lane worker leaves no suite, watchdog or temp path behind =="
 if sb=$(mk_sandbox); then
   mkdir -p "$sb/tmp"
