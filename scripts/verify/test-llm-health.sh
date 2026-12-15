@@ -9,7 +9,7 @@ cat >"$WORK/health.test.mjs" <<'EOF'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,11 +34,19 @@ const cli = (args, env) => new Promise((done) => {
   child.on('close', (code) => done({ code, stdout, stderr, report: stdout ? JSON.parse(stdout) : null }));
 });
 
-const sse = (model) => {
+const sse = (model, { text, read } = {}) => {
   const ev = (type, o) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`;
+  const block = read
+    ? ev('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu_canary', name: 'Read', input: {} } })
+      + ev('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: '{"file_path":' } })
+      + ev('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: `${JSON.stringify(read)}}` } }) + ev('content_block_stop', { index: 0 })
+    : text === undefined ? ''
+      : ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+        + ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text } }) + ev('content_block_stop', { index: 0 });
   return ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 100, output_tokens: 2 } } })
-    + ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } }) + ev('message_stop', {});
+    + block + ev('message_delta', { delta: { stop_reason: read ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 2 } }) + ev('message_stop', {});
 };
+const STREAM = { 'content-type': 'text/event-stream' };
 
 // One loopback server plays all four providers and the OpenRouter balance probe.
 async function providers(fault = {}) {
@@ -56,7 +64,10 @@ async function providers(fault = {}) {
       hits.push(provider);
       bodies.push(raw);
       if (fault[provider]) return fault[provider](send, res);
-      if (provider === 'openrouter') return send(200, sse(ROUTER_MODEL), { 'content-type': 'text/event-stream' });
+      if (provider === 'openrouter') {
+        const answered = body.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result'));
+        return send(200, answered ? sse(ROUTER_MODEL, { text: fault.finalText ?? 'ok' }) : sse(ROUTER_MODEL, { read: /Read tool once on (\S+) /.exec(raw)[1] }), STREAM);
+      }
       if (provider === 'anthropic') return send(200, sse('claude-haiku-5-5'), { 'content-type': 'text/event-stream', 'request-id': 'req_1' });
       const nonce = /health-[0-9a-f]{12}/.exec(raw)?.[0] ?? 'none';
       if (provider === 'openai') return send(200, { id: 'resp_1', model: body.model, status: 'completed', service_tier: 'default',
@@ -70,26 +81,47 @@ async function providers(fault = {}) {
 }
 
 const ROUTER_STUB = `#!/usr/bin/env node
-const prompt = require('node:fs').readFileSync(0, 'utf8');
+const fs = require('node:fs');
+const prompt = fs.readFileSync(0, 'utf8');
 const canary = /Read tool once on (\\S+) /.exec(prompt)[1];
+if (process.env.STUB_RECORD) {
+  const args = process.argv.slice(2);
+  const at = args.indexOf('--settings');
+  fs.writeFileSync(process.env.STUB_RECORD, JSON.stringify({ args, canary, guard: at < 0 ? null : fs.readFileSync(args[at + 1], 'utf8') }));
+}
+const turn = (sse) => {
+  const t = { id: null, json: '', text: '' };
+  for (const line of sse.split('\\n')) {
+    if (!line.startsWith('data:')) continue;
+    const e = JSON.parse(line.slice(5));
+    if (e.type === 'content_block_start' && e.content_block.type === 'tool_use') t.id = e.content_block.id;
+    if (e.type === 'content_block_delta') t.json += e.delta.partial_json ?? '', t.text += e.delta.text ?? '';
+  }
+  return t;
+};
 (async () => {
-  const send = async (more = []) => {
+  const post = async (messages) => {
     const res = await fetch(process.env.ANTHROPIC_BASE_URL + '/v1/messages?beta=true', { method: 'POST',
       headers: { authorization: 'Bearer ' + process.env.ANTHROPIC_AUTH_TOKEN },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL, max_tokens: 192, messages: [{ role: 'user', content: 'x' }, ...more], tools: [{ name: 'Read', input_schema: {} }], stream: true }) });
-    await res.text();
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL, max_tokens: 192, messages, tools: [{ name: 'Read', input_schema: {} }], stream: true }) });
+    const text = await res.text();
     if (res.status !== 200) process.exit(1);
+    return turn(text);
   };
-  await send();
-  const other = process.env.STUB_FOREIGN;
-  const found = process.env.STUB_FOUND;
-  const result = found ? { content: 'File does not exist. ' + found } : { is_error: true, content: 'File does not exist.' };
-  await send([{ role: 'assistant', content: [{ type: 'tool_use', id: 't0', name: 'Read', input: { file_path: other ?? canary } }] },
-    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', ...result }] }]);
+  const user = { role: 'user', content: prompt };
+  const first = await post([user]);
+  let last = first;
+  if (first.id) {
+    const other = process.env.STUB_FOREIGN;
+    const found = process.env.STUB_FOUND;
+    const result = found ? { content: 'File does not exist. ' + found } : { is_error: true, content: 'File does not exist.' };
+    last = await post([user, { role: 'assistant', content: [{ type: 'tool_use', id: first.id, name: 'Read', input: { file_path: other ?? JSON.parse(first.json).file_path } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: first.id, ...result }] }]);
+  } else last = await post([user]);
   const emit = (o) => console.log(JSON.stringify(o));
-  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: canary } }] } });
-  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'File does not exist.' }] } });
-  emit({ type: 'result', subtype: 'success', is_error: false, result: 'ok' });
+  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: first.id ?? 't1', name: 'Read', input: { file_path: canary } }] } });
+  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: first.id ?? 't1', is_error: true, content: 'File does not exist.' }] } });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: last.text });
 })();
 `;
 
@@ -301,6 +333,50 @@ test('a ledger that cannot be closed after money was sent is reported as a FAIL,
   } finally { releaseDirLock(lock); }
 }));
 
+const textOnly = (text) => (send) => send(200, sse(ROUTER_MODEL, { text }), STREAM);
+
+test('a relay exchange with no tool call and a spoofed child transcript is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, w.env);
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[0].status, 'FAIL');
+  assert.match(r.report.routes[0].reason, /never requested the canary Read through the relay/);
+  assert.equal(r.report.routes[2].status, 'NOT_RUN');
+}, { openrouter: textOnly('ok') }));
+
+test('a final answer other than ok is a FAIL, as is a tool result the relay never carried', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, w.env);
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[0].reason, 'final answer is not ok');
+  assert.deepEqual(w.up.hits, ['openrouter', 'openrouter']);
+}, { finalText: 'Sure, the file does not exist' }));
+
+test('a canary Read is allowed to one path before it runs, and the hook refuses every other', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const record = join(w.dir, 'launch.json');
+  const r = await cli(LIVE, { ...w.env, STUB_RECORD: record });
+  assert.equal(r.code, 0, r.stderr);
+  const { args, canary, guard } = JSON.parse(readFileSync(record, 'utf8'));
+  assert.equal(args[args.indexOf('--allowedTools') + 1], `Read(/${canary})`);
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read');
+  assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+  const hooks = JSON.parse(guard).hooks.PreToolUse;
+  assert.equal(hooks.length, 1);
+  assert.equal(hooks[0].matcher, 'Read');
+  const hook = (path, tool = 'Read') => spawnSync('sh', ['-c', hooks[0].hooks[0].command], { input: JSON.stringify({ tool_name: tool, tool_input: { file_path: path } }), encoding: 'utf8' });
+  assert.equal(hook(canary).status, 0);
+  const link = join(w.dir, 'repo-link');
+  symlinkSync(REPO, link);
+  for (const other of [join(REPO, 'README.md'), '/etc/passwd', 'README.md', `${canary}/../README.md`, `${canary}x`, join(link, canary.split('/').at(-1)), '']) {
+    const denied = hook(other);
+    assert.equal(denied.status, 2, `${other}: ${denied.stderr}`);
+    assert.match(denied.stderr, /llm-health: a Read outside the canary/);
+  }
+  assert.equal(hook(canary, 'Bash').status, 2);
+  assert.equal(spawnSync('sh', ['-c', hooks[0].hooks[0].command], { input: 'not json', encoding: 'utf8' }).status, 2);
+  const here = join(w.dir, 'canary-here');
+  writeFileSync(here, 'x');
+  assert.match(H.readGuard(JSON.stringify({ tool_name: 'Read', tool_input: { file_path: here } }), here), /canary exists/);
+}));
+
 test('a right charge with a wrong answer is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {
   const r = await cli(LIVE, w.env);
   assert.equal(r.code, 1, r.stderr);
@@ -327,14 +403,14 @@ test('whatever a canary Read returned, only a fixed diagnostic is forwarded', ()
   const r = await cli(LIVE, { ...w.env, STUB_FOUND: 'CONTENT-OF-A-CREATED-OR-REDIRECTED-FILE' });
   assert.equal(r.code, 0, r.stderr);
   const second = JSON.parse(w.up.bodies[1]).messages.at(-1).content[0];
-  assert.deepEqual(second, { type: 'tool_result', tool_use_id: 't0', content: 'File does not exist.', is_error: true });
+  assert.deepEqual(second, { type: 'tool_result', tool_use_id: 'toolu_canary', content: 'File does not exist.', is_error: true });
   assert.doesNotMatch(w.up.bodies.join(''), /CONTENT-OF-A-CREATED/);
 }));
 
 test('a described tool call, another tool, another file or a turn-limit result is not proof', () => {
   const use = (name, file) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name, input: { file_path: file } }] } });
   const back = (is_error, content) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error, content }] } });
-  const end = (subtype, is_error) => ({ type: 'result', subtype, is_error });
+  const end = (subtype, is_error, result = 'ok') => ({ type: 'result', subtype, is_error, result });
   const good = [use('Read', '/c'), back(true, 'File does not exist.'), end('success', false)];
   const of = (events) => H.toolFault(events.map((e) => JSON.stringify(e)).join('\n'), '/c');
   assert.equal(of(good), null);
@@ -344,6 +420,8 @@ test('a described tool call, another tool, another file or a turn-limit result i
   assert.match(of([good[0], back(true, 'Permission denied'), good[2]]), /missing-file/);
   assert.match(of([good[0], back(false, 'does not exist'), good[2]]), /missing-file/);
   assert.match(of([good[0], good[1], end('error_max_turns', true)]), /completed/);
+  assert.match(of([good[0], good[1], end('success', false, 'Read it for you')]), /not ok/);
+  assert.equal(of([good[0], good[1], end('success', false, ' OK. ')]), null);
 });
 EOF
 export REPO WORK

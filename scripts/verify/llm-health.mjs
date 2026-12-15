@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { configuredAccount } from '../lib/api-credit-state.mjs';
 import * as B from './llm-health-budget.mjs';
 
@@ -23,6 +23,7 @@ const RUN_TIMEOUT_S = 150;
 const KILL_GRACE_MS = 5000;
 const MAX_CHILD_OUTPUT = 4_000_000;
 const MAX_REQUEST_BYTES = 200_000;
+const MAX_RESPONSE_BYTES = 1_000_000;
 const MISSING_FILE = 'File does not exist.';
 const PROXY_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
 const LIVE_REFUSED_ENV = ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_USE_ENV_PROXY', ...PROXY_ENV,
@@ -161,7 +162,64 @@ export function toolFault(stdout, canary) {
   const result = blocks('user').find((b) => b.type === 'tool_result' && b.tool_use_id === calls[0].id);
   if (!result?.is_error || !/does not exist/i.test(JSON.stringify(result.content))) return 'no missing-file tool result';
   const final = events.find((e) => e?.type === 'result');
-  return final && final.is_error === false && final.subtype === 'success' ? null : 'no completed response';
+  if (!(final && final.is_error === false && final.subtype === 'success')) return 'no completed response';
+  return OK.test(String(final.result ?? '').trim()) ? null : 'final answer is not ok';
+}
+
+const OK = /^ok\.?$/i;
+
+export function readTurn(text) {
+  const blocks = new Map();
+  try {
+    if (/^\s*\{/.test(text)) {
+      const j = JSON.parse(text);
+      const list = Array.isArray(j.content) ? j.content : [];
+      return { tools: list.filter((b) => b?.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input })),
+        text: list.filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')).join('') };
+    }
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('data:')) continue;
+      const e = JSON.parse(line.slice(5));
+      if (e.type === 'content_block_start') blocks.set(e.index, { type: e.content_block?.type, id: e.content_block?.id, name: e.content_block?.name, json: '', text: '' });
+      else if (e.type === 'content_block_delta' && blocks.has(e.index)) {
+        const b = blocks.get(e.index);
+        if (e.delta?.type === 'input_json_delta') b.json += e.delta.partial_json ?? '';
+        else if (e.delta?.type === 'text_delta') b.text += e.delta.text ?? '';
+      }
+    }
+  } catch { return { tools: [{ id: null, name: null, input: null }], text: '' }; }
+  const all = [...blocks.values()];
+  const input = (b) => { try { return JSON.parse(b.json || '{}'); } catch { return null; } };
+  return { tools: all.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: input(b) })),
+    text: all.filter((b) => b.type === 'text').map((b) => b.text).join('') };
+}
+
+export function relayFault(seen, canary) {
+  const calls = seen.turns.flatMap((t) => t.tools);
+  const [call] = calls;
+  if (calls.length !== 1 || call.name !== 'Read' || call.input?.file_path !== canary || typeof call.id !== 'string' || !call.id) return 'the provider never requested the canary Read through the relay';
+  if (!seen.answered.has(call.id)) return 'no tool result for the canary Read went through the relay';
+  const last = seen.turns.at(-1);
+  return last.tools.length === 0 && OK.test(last.text.trim()) ? null : 'final answer is not ok';
+}
+
+export function readGuard(input, canary) {
+  let call;
+  try { call = JSON.parse(input); } catch { return 'unreadable hook input'; }
+  if (call?.tool_name !== 'Read' || call.tool_input?.file_path !== canary) return 'a Read outside the canary';
+  try {
+    if (realpathSync(dirname(canary)) !== dirname(canary)) return 'the canary directory is a link';
+    lstatSync(canary);
+    return 'the canary exists';
+  } catch (e) { return e?.code === 'ENOENT' ? null : 'the canary path cannot be resolved'; }
+}
+
+const shell = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+export function canarySettings(canary) {
+  const code = `let s="";process.stdin.on("data",c=>{s+=c}).on("end",()=>{import(${JSON.stringify(pathToFileURL(SELF).href)}).then((m)=>{const r=m.readGuard(s,process.argv[1]);if(r)process.stderr.write("llm-health: "+r+"\\n");process.exit(r?2:0)}).catch(()=>process.exit(2))})`;
+  const command = `${shell(process.execPath)} --input-type=module -e ${shell(code)} ${shell(canary)}`;
+  return { hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command }] }] } };
 }
 
 export function onlyCanary(body, canary) {
@@ -179,6 +237,15 @@ function withFixedResults(body) {
   return body;
 }
 
+function noteResults(body, seen) {
+  const asked = new Set(seen.turns.flatMap((t) => t.tools.map((c) => c.id)));
+  for (const m of Array.isArray(body?.messages) ? body.messages : []) {
+    for (const b of Array.isArray(m?.content) ? m.content : []) {
+      if (b?.type === 'tool_result' && asked.has(b.tool_use_id)) seen.answered.add(b.tool_use_id);
+    }
+  }
+}
+
 function canaryGate(relayPort, canary, seen) {
   return createServer((req, res) => {
     const chunks = [];
@@ -188,7 +255,10 @@ function canaryGate(relayPort, canary, seen) {
       let payload = null;
       try {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (size <= MAX_REQUEST_BYTES && onlyCanary(body, canary)) payload = Buffer.from(JSON.stringify(withFixedResults(body)));
+        if (size <= MAX_REQUEST_BYTES && onlyCanary(body, canary)) {
+          noteResults(body, seen);
+          payload = Buffer.from(JSON.stringify(withFixedResults(body)));
+        }
       } catch { }
       if (!payload) {
         seen.foreign = true;
@@ -198,6 +268,10 @@ function canaryGate(relayPort, canary, seen) {
       const headers = { ...req.headers, 'content-length': payload.length };
       delete headers['transfer-encoding'];
       const up = request({ host: '127.0.0.1', port: relayPort, method: req.method, path: req.url, headers, agent: false }, (r) => {
+        const got = [];
+        let kept = 0;
+        r.on('data', (c) => { kept += c.length; if (kept <= MAX_RESPONSE_BYTES) got.push(c); });
+        r.on('end', () => { if (r.statusCode === 200 && kept <= MAX_RESPONSE_BYTES) seen.turns.push(readTurn(Buffer.concat(got).toString('utf8'))); });
         res.writeHead(r.statusCode, r.headers);
         r.pipe(res);
       });
@@ -216,7 +290,7 @@ async function openrouterLeg(route, ctx) {
   const abort = new AbortController();
   const relay = B.createRelay({ probe, key, capability: key, job: `${ctx.run}.openrouter`, upstream, signal: abort.signal });
   const canary = join(realpathSync(REPO), `llm-health-canary-${randomBytes(6).toString('hex')}`);
-  const seen = { foreign: false };
+  const seen = { foreign: false, turns: [], answered: new Set() };
   const gate = canaryGate(await listen(relay.server), canary, seen);
   const gatePort = await listen(gate);
   const env = {
@@ -227,17 +301,21 @@ async function openrouterLeg(route, ctx) {
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(B.LINES.openrouter.maxOutput), CLAUDE_CODE_MAX_RETRIES: '0', DISABLE_PROMPT_CACHING: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
   };
+  const scratch = mkdtempSync(join(tmpdir(), 'llm-health-'));
+  const guard = join(scratch, 'guard.json');
+  writeFileSync(guard, JSON.stringify(canarySettings(canary)), { mode: 0o600 });
   try {
     const out = await launch(ctx.state, ['bash', 'scripts/claude-openrouter', '-p', '--output-format', 'stream-json', '--verbose',
-      '--permission-mode', 'dontAsk', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--max-turns', '2',
-      '--max-budget-usd', route.budget], env,
+      '--permission-mode', 'dontAsk', '--tools', 'Read', '--allowedTools', `Read(/${canary})`, '--settings', guard, '--setting-sources', '',
+      '--strict-mcp-config', '--max-turns', '2', '--max-budget-usd', route.budget], env,
     { stdin: `Call the Read tool once on ${canary} and then reply with exactly ok.`, timeoutMs: ctx.legMs() });
     if (seen.foreign) return { out, fault: 'a tool call outside the canary' };
     if (out.timedOut) return { out, fault: 'timeout' };
     if (out.code !== 0) return { out, fault: `exit ${out.code}` };
     if (relay.state.results.length !== B.LINES.openrouter.sends || !relay.state.results.every((r) => r.ok)) return { out, fault: 'unverified send' };
-    return { out, fault: toolFault(out.stdout, canary) };
+    return { out, fault: relayFault(seen, canary) ?? toolFault(out.stdout, canary) };
   } finally {
+    rmSync(scratch, { recursive: true, force: true });
     abort.abort();
     for (const server of [gate, relay.server]) {
       server.closeAllConnections();

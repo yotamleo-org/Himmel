@@ -38,8 +38,13 @@ const server = createServer((req, res) => {
     if (req.url === '/api/v1/messages') {
       hits.push('openrouter');
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      return res.end(event('message_start', { message: { id: 'msg-fixture', model: router, usage: { input_tokens: 100, output_tokens: 2 } } })
-        + event('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } }) + event('message_stop', {}));
+      const answered = JSON.parse(raw).messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result'));
+      const block = answered
+        ? event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) + event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'ok' } })
+        : event('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu-fixture', name: 'Read', input: {} } })
+          + event('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: /Read tool once on (\S+) /.exec(raw)[1] }) } });
+      return res.end(event('message_start', { message: { id: 'msg-fixture', model: router, usage: { input_tokens: 100, output_tokens: 2 } } }) + block + event('content_block_stop', { index: 0 })
+        + event('message_delta', { delta: { stop_reason: answered ? 'end_turn' : 'tool_use' }, usage: { output_tokens: 2 } }) + event('message_stop', {}));
     }
     hits.push('openai');
     const text = /health-[0-9a-f]{12}/.exec(raw)?.[0] ?? 'none';
@@ -59,21 +64,35 @@ writeFileSync(join(roster, 'config.json'), JSON.stringify({ version: 1, ledger_p
   accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', cap_usd: '1.00' } } }));
 writeFileSync(join(roster, 'key-A.env'), `${['OPENAI', 'API', 'KEY'].join('_')}=${key}\n`, { mode: 0o600 });
 writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
-const canary = /Read tool once on (\\S+) /.exec(require('node:fs').readFileSync(0, 'utf8'))[1];
+const prompt = require('node:fs').readFileSync(0, 'utf8');
+const canary = /Read tool once on (\\S+) /.exec(prompt)[1];
+const turn = (sse) => {
+  const t = { id: null, json: '', text: '' };
+  for (const line of sse.split('\\n')) {
+    if (!line.startsWith('data:')) continue;
+    const e = JSON.parse(line.slice(5));
+    if (e.type === 'content_block_start' && e.content_block.type === 'tool_use') t.id = e.content_block.id;
+    if (e.type === 'content_block_delta') { t.json += e.delta.partial_json ?? ''; t.text += e.delta.text ?? ''; }
+  }
+  return t;
+};
 (async () => {
   const seen = process.env;
-  const url = seen.ANTHROPIC_BASE_URL + '/v1/messages';
-  const headers = { authorization: 'Bearer ' + seen.ANTHROPIC_AUTH_TOKEN };
-  const ask = { model: seen.ANTHROPIC_MODEL, max_tokens: 192, messages: [{ role: 'user', content: 'x' }], stream: true };
-  for (let i = 0; i < 2; i++) {
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(ask) });
-    await res.text();
+  const post = async (messages) => {
+    const res = await fetch(seen.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { authorization: 'Bearer ' + seen.ANTHROPIC_AUTH_TOKEN },
+      body: JSON.stringify({ model: seen.ANTHROPIC_MODEL, max_tokens: 192, messages, tools: [{ name: 'Read', input_schema: {} }], stream: true }) });
+    const text = await res.text();
     if (res.status !== 200) process.exit(1);
-  }
+    return turn(text);
+  };
+  const user = { role: 'user', content: prompt };
+  const call = await post([user]);
+  const last = await post([user, { role: 'assistant', content: [{ type: 'tool_use', id: call.id, name: 'Read', input: JSON.parse(call.json) }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'File does not exist.' }] }]);
   const emit = (o) => console.log(JSON.stringify(o));
-  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: canary } }] } });
-  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'File does not exist.' }] } });
-  emit({ type: 'result', subtype: 'success', is_error: false });
+  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: call.id, name: 'Read', input: { file_path: canary } }] } });
+  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'File does not exist.' }] } });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: last.text });
 })();
 `, { mode: 0o700 });
 
