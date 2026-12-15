@@ -53,6 +53,15 @@ notcontains "26d observe: and no 26 FAIL row" "$out" "[FAIL] 26."
 check "26d observe: the ledger row is would-fail" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "would-fail "
 check "26d observe: the ledger row carries the PR and head" "$(jq -r '"\(.pr) \(.head)"' "$C26_LEDGER")" "$PR $SHA"
 
+rm -f "$C26_LEDGER"
+C26_TMP_SAVE="$TMPDIR"
+export TMPDIR="$tmp/no-such-dir"
+rc=0; out="$(run)" || rc=$?
+export TMPDIR="$C26_TMP_SAVE"
+contains "26bt observe: no scratch directory is a WARN, not a blocked GO" "$out" "[WARN] 26. unread usage (--names needs a file) (observe: would fail)"
+notcontains "26bt observe: and no FAIL row" "$out" "[FAIL] 26."
+check "26bt observe: the ledger row is unread" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "unread "
+
 rm -f "$C26_LEDGER" "$C26_ANCHOR/scripts/verify/gate-mode"
 rc=0; out="$(run)" || rc=$?
 contains "26c enforce: a missing gate-mode FAILs the same PR" "$out" "[FAIL] 26. no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"

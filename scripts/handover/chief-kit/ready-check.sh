@@ -1886,15 +1886,13 @@ if [ "$ONLY7" -eq 0 ]; then
         c26_names=""
         [ -z "$c26_dir" ] || c26_names="$c26_dir/names"
         c26_base=""
-        if [ -n "$c26_names" ] && pr_name_status; then
+        if [ -n "$c26_names" ] && pr_name_status && printf '%s\n' "$pr_ns_rows" > "$c26_names" 2>/dev/null; then  # swallow-ok: a failed write leaves no names file, which the helper reports as unread
             c26_base="$pr_mb"
-            printf '%s\n' "$pr_ns_rows" > "$c26_names"
+        else
+            c26_names=""
         fi
         if [ ! -f "$c26_helper" ]; then
             echo "NOTE 26. check26.sh is not on the anchor yet; nothing was re-run"
-        elif [ -z "$c26_names" ]; then
-            echo "[FAIL] 26. unread scratch-unavailable"
-            mark_fail
         else
             c26_gm=$(bash "$c26_helper" --print-mode --anchor "$(anchor_primary)" 2>/dev/null) || c26_gm=enforce  # swallow-ok: a failed mode read counts as enforce
             c26_rc=0

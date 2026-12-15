@@ -6,17 +6,17 @@ set -u
 pr="" head="" base="" title="" keys="" names="" anchor="" gitdir="" deadline_at="" cross=0 dep=0 print_mode=0 usage_err=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --pr) pr="${2:-}"; shift 2 ;;
-        --head) head="${2:-}"; shift 2 ;;
-        --base) base="${2:-}"; shift 2 ;;
-        --title) title="${2:-}"; shift 2 ;;
-        --keys) keys="${2:-}"; shift 2 ;;
-        --names) names="${2:-}"; shift 2 ;;
-        --anchor) anchor="${2:-}"; shift 2 ;;
-        --git-dir) gitdir="${2:-}"; shift 2 ;;
-        --deadline-at) deadline_at="${2:-}"; shift 2 ;;
-        --cross-repo) cross="${2:-0}"; shift 2 ;;
-        --dep-pr) dep="${2:-0}"; shift 2 ;;
+        --pr) pr="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --head) head="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --base) base="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --title) title="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --keys) keys="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --names) names="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --anchor) anchor="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --git-dir) gitdir="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --deadline-at) deadline_at="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --cross-repo) cross="${2:-0}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --dep-pr) dep="${2:-0}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --print-mode) print_mode=1; shift ;;
         *) usage_err="unknown argument $1"; shift ;;
     esac
@@ -56,7 +56,7 @@ write_row() {
         --arg verdict "$verdict" --arg class "$klass" --arg reason "$reason" --argjson wall "$wall_ms" \
         --argjson unmatched "$(json_list "$unmatched")" --argjson pkg "$(json_list "$pkg_dirs")" \
         '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' \
-        >> "$ledger" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
+        >> "${ledger:-$gitdir/verify/check26.jsonl}" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
 }
 
 finish() {
@@ -76,6 +76,7 @@ finish() {
 }
 
 [ "$print_mode" -eq 0 ] || { echo "$mode"; exit 0; }
+[ -n "$gitdir" ] || gitdir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gitdir=""
 [ -z "$usage_err" ] || finish unread "" "usage ($usage_err)"
 case "$pr" in ''|*[!0-9]*) finish unread "" "usage (--pr needs digits)" ;; esac
 [[ $head =~ ^[0-9a-f]{40}$ ]] || finish unread "" "usage (--head needs 40 hex)"
@@ -92,7 +93,7 @@ present="" deleted="" added="" modified="" allpaths=""
 while IFS=$'\t' read -r st a b; do
     case "$st" in
         A) present="$present$a$NL"; added="$added$a$NL"; allpaths="$allpaths$a$NL" ;;
-        M) present="$present$a$NL"; modified="$modified$a$NL"; allpaths="$allpaths$a$NL" ;;
+        M|T) present="$present$a$NL"; modified="$modified$a$NL"; allpaths="$allpaths$a$NL" ;;
         D) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;;
         R*|C*) present="$present$b$NL"; added="$added$b$NL"; allpaths="$allpaths$b$NL"
             case "$st" in R*) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;; esac ;;
@@ -154,7 +155,9 @@ if [ "$n_commits" = 1 ]; then
     if [ -n "$rv" ] && git merge-base --is-ancestor "$rv" refs/remotes/origin/main 2>/dev/null; then
         pid_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
         pid_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
-        [ -z "$pid_pr" ] || [ "$pid_pr" != "$pid_rv" ] || finish not-required "revert" "not required (revert of a main commit)"
+        txt_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')
+        txt_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')
+        [ -z "$pid_pr" ] || [ "$pid_pr" != "$pid_rv" ] || [ "$txt_pr" != "$txt_rv" ] || finish not-required "revert" "not required (revert of a main commit)"
     fi
 fi
 [ "$runtime_all" != "scripts/verify/gate-mode" ] || finish not-required "" "gate mode change (trust review owns it)"
@@ -273,13 +276,13 @@ while IFS=' ' read -r key dpath; do
         fi
     fi
 
+    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 15 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh
     if [ -n "$deadline_at" ]; then
         ts=$(( deadline_at - $(date +%s) - K - R - T ))
         [ "$ts" -le 60 ] || ts=60
         if [ "$ts" -lt 20 ]; then note_unread "budget"; continue; fi
         EVIDENCE_TIMEOUT_S=$ts
     fi
-    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh
 
     pgids=""
     case "$cls" in
@@ -344,6 +347,9 @@ EOF
     fi
     if [ -z "$why" ] && [ "$cls" = fix ] && [ -n "$runtime_modified" ]; then
         any_in_opened "$runtime_modified" "$b" || why="base never reached the changed code"
+    fi
+    if [ -z "$why" ] && [ "$cls" = data ] && [ -z "$runtime_present" ]; then
+        why="a deletions-only data PR leaves the After run nothing to read"
     fi
     if [ -z "$why" ] && [ "$cls" = data ]; then
         while IFS= read -r p; do

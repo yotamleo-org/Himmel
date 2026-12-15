@@ -381,6 +381,43 @@ BASE=""
 has "26y: a single-commit revert of a main commit passes by path class" "$OUT" "[PASS] 26. not required (revert of a main commit)"
 git update-ref refs/remotes/origin/main "$C0"
 
+reset_sides
+mode_file ""
+git checkout -q --detach "$C0"; git clean -fdq
+put scripts/x/ws.sh "  echo a"; git add -A; git commit -q -m "chore: ws base"
+WSB=$(git rev-parse HEAD)
+put scripts/x/ws.sh "  echo b"; git add -A; git commit -q -m "feat: ws"
+WSO=$(git rev-parse HEAD)
+git revert --no-edit --no-commit "$WSO" >/dev/null
+put scripts/x/ws.sh "echo a"
+git add -A; git commit -q -m "Revert ws" -m "This reverts commit $WSO."
+WSR=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$WSO"
+git diff --name-status -M "$WSO" "$WSR" > "$SUITE/names"
+HEAD="$WSR"
+BASE="$WSO" run
+BASE=""
+lacks "26bo: a revert that also changes whitespace is not exempt" "$OUT" "revert of a main commit"
+git update-ref refs/remotes/origin/main "$C0"
+
+reset_sides
+pr_begin; put scripts/x/run.sh "echo changed"; pr_end
+printf 'T\tscripts/x/run.sh\n' > "$SUITE/names"
+run
+has "26bp: a type-change runtime row is judged, not dropped" "$OUT" "[FAIL] 26. no driver"
+
+pr_begin; git rm -q data/a.json; drv 9001 data; pr_end
+side after1 "opened='scripts/x/keep.sh'"
+side after2 "opened='scripts/x/keep.sh'"
+run
+has "26bq: a deletions-only data PR FAILs" "$OUT" "deletions-only data PR"
+
+OUT="$(timeout 10 bash "$CHECK" --pr 7 --anchor "$A" --git-dir "$GD" --head 2>&1)"; RC=$?
+check "26br: a trailing option without a value ends instead of looping" "$([ "$RC" -ne 124 ] && echo ended)" "ended"
+OUT="$(timeout 10 bash "$CHECK" --pr 7 --head nothex --names "$SUITE/names" --anchor "$A" --git-dir "$GD" 2>&1)"; RC=$?
+has "26bs: a bad head with an explicit git dir reports usage" "$OUT" "usage (--head needs 40 hex)"
+lacks "26bs: and hits no unbound variable" "$OUT" "unbound"
+
 [ "$(git -C "$ROOT" diff origin/main -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
