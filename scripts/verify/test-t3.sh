@@ -188,6 +188,78 @@ printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalle
 check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: a broken allowlist regex is a setup failure" inlib 'INV_ALLOW="("; inv_offenders "$1" >/dev/null 2>&1; [ $? -eq 4 ]' "$INV"
 check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+{
+    printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n'
+    for p in .claude.json .claude.json.lock .claude/backups/.claude.json.backup.1 .claude/plugins/installed_plugins.json .claude/plugins/known_marketplaces.json .npm/_update-notifier-last-checked .cache/qmd/index.sqlite .config/qmd/index.yml .himmel/session-runs.jsonl .himmel/state/doctor-cadence/last.tsv .himmel/stop-queue/queue.jsonl; do
+        printf 'f\t644\t1\t/home/h/%s\t\n' "$p"
+    done
+    for p in .config/systemd/user .local/bin .bun/install/global/node_modules/@tobilu; do printf 'd\t755\t0\t/home/h/%s\t\n' "$p"; done
+} >"$INV/inv-uninstalled/home.meta"
+printf 'd\t755\t0\t/tmp/bunx-1000-node-gyp@latest\t\nd\t755\t0\t/tmp/claude-1000\t\n' >"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: the kept and non-himmel host files are allowed by default" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+for bad in .local/bin/himmelctl .local/bin/himmel .local/bin/himmelctl.js .local/bin/qmd .config/systemd/user/qmd-daemon.service .config/systemd/user/default.target.wants/qmd-daemon.service .himmel/qmd-fork .himmel/provenance.jsonl .claude/himmel/state.json .himmel/state/qmd-daemon.env; do
+    printf 'f\t644\t1\t/home/h/%s\t\n' "$bad" >>"$INV/inv-uninstalled/home.meta"
+    check "inventory verdict: a leftover $bad still fails by default" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "/home/h/$bad"
+done
+printf 'd\t755\t0\t/tmp/himmel-leftover\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+TP="/t""mp"
+check "inventory verdict: a leftover temp path of himmel's is an offender, bun and Claude scratch is not" inlib 'o="$(inv_offenders "$1")"; grep -q -F "$2" <<<"$o" && ! grep -q -E "bunx|claude-1000" <<<"$o"' "$INV" "$TP/himmel-leftover"
+printf 'd\t755\t0\t/tmp/claude-1000/himmel-leftover\t\nd\t755\t0\t/tmp/bunx-1000-node-gyp@latest/himmel-leftover\t\nd\t755\t0\t/tmp/bunx-1000-node-gyp@latest/node_modules/abbrev\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a himmel leftover under the claude-1000 scratch dir is an offender" inlib 'grep -q -F "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/claude-1000/himmel-leftover"
+check "inventory verdict: a himmel leftover directly under the bunx node-gyp dir is an offender" inlib 'grep -q -F "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/bunx-1000-node-gyp@latest/himmel-leftover"
+printf 'f\t644\t1\t/tmp/bunx-1000-node-gyp@latest/bun.lock.himmel-leftover\t\nf\t644\t1\t/tmp/bunx-1000-node-gyp@latest/package.json.himmel-leftover\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a himmel file named like bun.lock with a suffix is an offender" inlib 'grep -q -F bun.lock.himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: a himmel file named like package.json with a suffix is an offender" inlib 'grep -q -F package.json.himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: the bunx node_modules tree stays allowed" inlib 'o="$(inv_offenders "$1")" && ! grep -q -F node_modules <<<"$o"' "$INV"
+check "inventory verdict: an allowlist that reads as a grep option does not hide offenders" inlib 'INV_ALLOW="-e.*"; o="$(inv_offenders "$1")"; grep -q -F "$2" <<<"$o"' "$INV" "$TP/himmel-leftover"
+
+printf 'd\t755\t0\t%s/himmel'"'"'s-residue\t\n' "$TP" >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a temp path with an apostrophe is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/himmel's-residue"
+
+INV3="$TMP/inv3"
+mk_inv3() {
+    rm -rf "$INV3"
+    mkdir -p "$INV3/inv-vanilla" "$INV3/inv-uninstalled"
+    local d
+    for d in vanilla uninstalled; do
+        printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n' >"$INV3/inv-$d/home.meta"
+        printf 'abc  /home/h/.profile\n' >"$INV3/inv-$d/home.sha"
+        : >"$INV3/inv-$d/etc.sha"
+        : >"$INV3/inv-$d/sys.meta"
+        : >"$INV3/inv-$d/tmp.meta"
+    done
+}
+mk_inv3
+printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a directory at a directory-only allowlisted path is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+check "inventory verdict: a strict HIMMEL_T3_INV_ALLOW override reports that directory too" env HIMMEL_T3_INV_ALLOW='^$' bash -c '. "$1"; grep -q -F -- "$3" <<<"$(inv_offenders "$2")"' _ "$LIFE" "$INV3" "/home/h/.local/bin"
+check "inventory verdict: an empty HIMMEL_T3_INV_ALLOW override reports that directory too" env HIMMEL_T3_INV_ALLOW='' bash -c '. "$1"; grep -q -F -- "$3" <<<"$(inv_offenders "$2")"' _ "$LIFE" "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a regular file at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'l\t777\t1\t/home/h/.local/bin\t/elsewhere\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a symlink at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-vanilla/home.meta"
+printf 'l\t777\t1\t/home/h/.local/bin\t/elsewhere\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a directory-only allowlisted path replaced by a symlink is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.local/bin himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file with a space in its name keeps the whole name and is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin himmel-residue"
+mk_inv3
+for d in vanilla uninstalled; do printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-$d/home.meta"; done
+printf 'd\t755\t0\t/home/h/.local/bin: himmel-residue\t\n' >>"$INV3/inv-vanilla/home.meta"
+printf 'd\t700\t0\t/home/h/.local/bin: himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a changed path that extends an allowed directory's name after a colon is an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin: himmel-residue"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file name holding a Unicode line separator stays one offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue'
+mk_inv3
+printf '\\abc  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-vanilla/home.sha"
+printf '\\def  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-uninstalled/home.sha"
+check "inventory verdict: a changed file whose name ends in a carriage return stays an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\r'
+check "inventory verdict: an unparseable invdiff line is a setup failure, not a clean pass" bash -c 'printf "%s\n" "== tmp.meta: added=[broken removed=[] meta-changed=[]" | python3 -I "$1/t3-inv-offenders.py" "$2" "" "" >/dev/null 2>&1; [ $? -eq 4 ]' _ "$HERE" "$INV3"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
 check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"
