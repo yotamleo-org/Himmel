@@ -11,6 +11,8 @@
 # so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
+case "${TMPDIR:-}" in ?*/) TMPDIR="${TMPDIR%/}" ;; esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$REPO_ROOT/scripts/himmel-doctor.sh"
 [ -f "$DOC" ] || { echo "FAIL: $DOC not found"; exit 1; }

@@ -42,6 +42,20 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
 
+## Display names
+
+An instance this script writes is named `<harness> (<profile> — <purpose>)`, for example
+`Claude (design — <the design purpose>)`; the three examples below show the bare form.
+The purposes come from each registry through `plugin-profiles.mjs --purposes`,
+`antigravity-profiles.sh --purposes` and `codex-profiles.sh --purposes`. A profile with no
+purpose (`operator`) keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
+nothing is written (rc 2).
+
+A later run refreshes a display name, on an existing entry too, when it still has the
+script's shape (`<harness> (<profile>)`, or `<harness> (<profile> — …)`). A name you changed
+to anything else is kept. This refresh is an exception to every "only edit" and "never
+edited" statement below.
+
 ## Antigravity profile instances
 
 One `providerInstances.antigravity_<profile>` entry per profile that

@@ -3,10 +3,12 @@
 # Promise: thread-context-table.sh keeps its legacy outputs byte for byte, adds uncached budget keys, and its read-only audit modes print no titles.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
-work="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}/thread-context-table.XXXXXX")" || exit 1
+tmp_root="${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}"
+work="$(mktemp -d "${tmp_root%/}/thread-context-table.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
 unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES
+export HIMMEL_CONFIG_DIR="$work/cfg"
 mkdir "$T3_SEND_PROJECT" || exit 1
 sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
 CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
@@ -103,7 +105,7 @@ if [[ "$rows" != $'ACME-1\tt3\t3\tcodex/fixture\tcodex_worker\t285000\t250000\t0
 fi
 
 mkdir "$work/no-flock" || exit 1
-for tool in bash python3 sqlite3 dirname sh cat rm; do
+for tool in bash python3 sqlite3 dirname sh cat rm node; do
     bin=$(command -v "$tool") || exit 1
     ln -s "$bin" "$work/no-flock/$tool" || exit 1
 done
@@ -346,6 +348,9 @@ if kind == "ext":
     ctxthread("cudes", "ACME-56 design", "cursor", "antigravity_design", ctx=150000)
     ctxthread("cl1", "ACME-57 claude worker", "claudeAgent", "claudeAgent_worker-docs", used=300000)
     ctxthread("cl0", "ACME-58 claude none", "claudeAgent", "claudeAgent")
+    for tid, driver, inst in (("agdes", "antigravity", "antigravity_design"), ("agcre", "antigravity", "antigravity_creative"),
+                              ("cldes", "claudeAgent", "claudeAgent_design"), ("cxdes", "codex", "codex_design"), ("cxcre", "codex", "codex_creative")):
+        ctxthread(tid, "ACME-66 " + tid, driver, inst)
     ctxthread("cx0", "ACME-59 codex none", "codex", "codex")
     ctxthread("ag0", "ACME-60 antigravity none", "antigravity", "antigravity")
     pid = mk("m1", "pm", "ACME-61 m1", "codex")
@@ -665,15 +670,20 @@ sqlite3 "$work/ext.db" "UPDATE projection_projects SET workspace_root = CAST(X'$
 golden_table=$(cat <<'GOLD'
 ticket	thread_id	provider_thread_id	driver	instance_id	model	role	used_tokens	limit	threshold	turns	reread_tokens	settled
 ACME-60	ag0	p_ag0	antigravity	antigravity	unknown	antigravity_worker	0	250000	-	0	0	False
+ACME-66	agcre	p_agcre	antigravity	antigravity_creative	unknown	antigravity_worker	0	250000	-	0	0	False
+ACME-66	agdes	p_agdes	antigravity	antigravity_design	unknown	antigravity_worker	0	250000	-	0	0	False
 ACME-58	cl0	p_cl0	claudeAgent	claudeAgent	unknown	claude_standard	0	200000	-	0	0	False
 ACME-57	cl1	p_cl1	claudeAgent	claudeAgent_worker-docs	unknown	claude_worker	300000	400000	-	1	0	False
+ACME-66	cldes	p_cldes	claudeAgent	claudeAgent_design	unknown	claude_standard	0	200000	-	0	0	False
 ACME-64	cp	cp1	codex	codex	unknown	codex_worker	0	250000	-	0	0	False
 ACME-50	cu0	p_cu0	cursor	cursor	unknown	default	0	200000	-	0	0	False
 ACME-51	cu190	p_cu190	cursor	cursor	unknown	default	190000	200000	-	0	0	False
 ACME-52	cu210	p_cu210	cursor	cursor	unknown	default	210000	200000	-	0	0	False
 ACME-55	cuchief	p_cuchief	cursor	cursor	unknown	chief	210000	450000	-	0	0	False
-ACME-56	cudes	p_cudes	cursor	antigravity_design	unknown	design	150000	1000000	-	0	0	False
+ACME-56	cudes	p_cudes	cursor	antigravity_design	unknown	default	150000	200000	-	0	0	False
 ACME-59	cx0	p_cx0	codex	codex	unknown	codex_worker	0	250000	-	0	0	False
+ACME-66	cxcre	p_cxcre	codex	codex_creative	unknown	codex_worker	0	250000	-	0	0	False
+ACME-66	cxdes	p_cxdes	codex	codex_design	unknown	codex_worker	0	250000	-	0	0	False
 ACME-53	gk170	p_gk170	grok	grok	unknown	grok_worker	170000	180000	-	1	0	False
 ACME-54	gk190	p_gk190	grok	grok	unknown	grok_worker	190000	180000	-	1	0	False
 ACME-61	m1	p_m1	codex	codex	unknown	codex_worker	0	250000	-	2	0	False
@@ -683,7 +693,7 @@ ACME-65	q	q1	codex	codex_worker	unknown	codex_worker	0	250000	-	0	0	False
 GOLD
 )
 golden_counts=$(cat <<'GOLD'
-{"total": 16, "byProvider": {"antigravity": 1, "claudeAgent": 2, "codex": 6, "cursor": 5, "grok": 2}, "byRole": {"antigravity_worker": 1, "claude_standard": 1, "claude_worker": 1, "codex_worker": 6, "default": 3, "chief": 1, "design": 1, "grok_worker": 2}, "byProviderRole": {"antigravity": {"antigravity_worker": 1}, "claudeAgent": {"claude_standard": 1, "claude_worker": 1}, "codex": {"codex_worker": 6}, "cursor": {"default": 3, "chief": 1, "design": 1}, "grok": {"grok_worker": 2}}}
+{"total": 21, "byProvider": {"antigravity": 3, "claudeAgent": 3, "codex": 8, "cursor": 5, "grok": 2}, "byRole": {"antigravity_worker": 3, "claude_standard": 2, "claude_worker": 1, "codex_worker": 8, "default": 4, "chief": 1, "grok_worker": 2}, "byProviderRole": {"antigravity": {"antigravity_worker": 3}, "claudeAgent": {"claude_standard": 2, "claude_worker": 1}, "codex": {"codex_worker": 8}, "cursor": {"default": 4, "chief": 1}, "grok": {"grok_worker": 2}}}
 GOLD
 )
 golden_over=$(cat <<'GOLD'
@@ -692,7 +702,7 @@ ACME-54	gk190	p_gk190	grok/unknown	grok_worker	190000	180000	0
 GOLD
 )
 golden_json=$(cat <<'GOLD'
-[{"thread_id":"ag0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_ag0","driver":"antigravity","instance_id":"antigravity","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-60","role":"antigravity_worker","limit":250000},{"thread_id":"cl0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cl0","driver":"claudeAgent","instance_id":"claudeAgent","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-58","role":"claude_standard","limit":200000},{"thread_id":"cl1","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cl1","driver":"claudeAgent","instance_id":"claudeAgent_worker-docs","settled":false,"used_tokens":300000,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-57","role":"claude_worker","limit":400000},{"thread_id":"cp","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"cp1","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-64","role":"codex_worker","limit":250000},{"thread_id":"cu0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cu0","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-50","role":"default","limit":200000},{"thread_id":"cu190","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cu190","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":190000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-51","role":"default","limit":200000},{"thread_id":"cu210","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cu210","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":210000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-52","role":"default","limit":200000},{"thread_id":"cuchief","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cuchief","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":210000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-55","role":"chief","limit":450000},{"thread_id":"cudes","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cudes","driver":"cursor","instance_id":"antigravity_design","settled":false,"used_tokens":150000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-56","role":"design","limit":1000000},{"thread_id":"cx0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cx0","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-59","role":"codex_worker","limit":250000},{"thread_id":"gk170","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_gk170","driver":"grok","instance_id":"grok","settled":false,"used_tokens":170000,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-53","role":"grok_worker","limit":180000},{"thread_id":"gk190","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_gk190","driver":"grok","instance_id":"grok","settled":false,"used_tokens":190000,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-54","role":"grok_worker","limit":180000},{"thread_id":"m1","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_m1","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":2,"reread_tokens":0,"ticket":"ACME-61","role":"codex_worker","limit":250000},{"thread_id":"m2","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_m2","driver":"codex","instance_id":"codex","settled":false,"used_tokens":120000,"threshold":null,"model":"unknown","turns":2,"reread_tokens":0,"ticket":"ACME-62","role":"codex_worker","limit":250000},{"thread_id":"m3","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_m3","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-63","role":"codex_worker","limit":250000},{"thread_id":"q","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"q1","driver":"codex","instance_id":"codex_worker","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-65","role":"codex_worker","limit":250000}]
+[{"thread_id":"ag0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_ag0","driver":"antigravity","instance_id":"antigravity","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-60","role":"antigravity_worker","limit":250000},{"thread_id":"agcre","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_agcre","driver":"antigravity","instance_id":"antigravity_creative","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-66","role":"antigravity_worker","limit":250000},{"thread_id":"agdes","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_agdes","driver":"antigravity","instance_id":"antigravity_design","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-66","role":"antigravity_worker","limit":250000},{"thread_id":"cl0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cl0","driver":"claudeAgent","instance_id":"claudeAgent","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-58","role":"claude_standard","limit":200000},{"thread_id":"cl1","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cl1","driver":"claudeAgent","instance_id":"claudeAgent_worker-docs","settled":false,"used_tokens":300000,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-57","role":"claude_worker","limit":400000},{"thread_id":"cldes","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cldes","driver":"claudeAgent","instance_id":"claudeAgent_design","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-66","role":"claude_standard","limit":200000},{"thread_id":"cp","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"cp1","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-64","role":"codex_worker","limit":250000},{"thread_id":"cu0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cu0","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-50","role":"default","limit":200000},{"thread_id":"cu190","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cu190","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":190000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-51","role":"default","limit":200000},{"thread_id":"cu210","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cu210","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":210000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-52","role":"default","limit":200000},{"thread_id":"cuchief","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cuchief","driver":"cursor","instance_id":"cursor","settled":false,"used_tokens":210000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-55","role":"chief","limit":450000},{"thread_id":"cudes","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cudes","driver":"cursor","instance_id":"antigravity_design","settled":false,"used_tokens":150000,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-56","role":"default","limit":200000},{"thread_id":"cx0","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cx0","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-59","role":"codex_worker","limit":250000},{"thread_id":"cxcre","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cxcre","driver":"codex","instance_id":"codex_creative","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-66","role":"codex_worker","limit":250000},{"thread_id":"cxdes","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_cxdes","driver":"codex","instance_id":"codex_design","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-66","role":"codex_worker","limit":250000},{"thread_id":"gk170","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_gk170","driver":"grok","instance_id":"grok","settled":false,"used_tokens":170000,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-53","role":"grok_worker","limit":180000},{"thread_id":"gk190","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_gk190","driver":"grok","instance_id":"grok","settled":false,"used_tokens":190000,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-54","role":"grok_worker","limit":180000},{"thread_id":"m1","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_m1","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":2,"reread_tokens":0,"ticket":"ACME-61","role":"codex_worker","limit":250000},{"thread_id":"m2","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_m2","driver":"codex","instance_id":"codex","settled":false,"used_tokens":120000,"threshold":null,"model":"unknown","turns":2,"reread_tokens":0,"ticket":"ACME-62","role":"codex_worker","limit":250000},{"thread_id":"m3","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"p_m3","driver":"codex","instance_id":"codex","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":1,"reread_tokens":0,"ticket":"ACME-63","role":"codex_worker","limit":250000},{"thread_id":"q","updated_at":"2026-12-01T00:00:00.000Z","provider_thread_id":"q1","driver":"codex","instance_id":"codex_worker","settled":false,"used_tokens":0,"threshold":null,"model":"unknown","turns":0,"reread_tokens":0,"ticket":"ACME-65","role":"codex_worker","limit":250000}]
 GOLD
 )
 same TC0b-table "$(on ext --table)" "$golden_table"
@@ -705,9 +715,29 @@ R='def r(i): .[] | select(.thread_id == i);'
 check TC1 jq -e "$R"'(r("cu0") | .budget_role == "grok_worker" and .budget_limit == 180000 and .role == "default" and .limit == 200000)
     and (r("cu210") | .budget_role == "grok_worker" and .role == "default")
     and (r("cuchief") | .budget_role == "chief" and .budget_limit == 450000)
-    and (r("cudes") | .budget_role == "design")
+    and (r("cudes") | .budget_role == "grok_worker" and .budget_limit == 180000 and .role == "default")
     and (r("gk190") | .budget_role == "grok_worker" and .role == "grok_worker")
     and (r("cl1") | .budget_role == .role and .role == "claude_worker" and .budget_limit == 400000)' "$work/ext.json"
+check TC1-ui jq -e "$R"'([r("agdes", "agcre", "cldes", "cxdes", "cxcre") | [.role, .limit]]
+    == [["antigravity_worker",250000],["antigravity_worker",250000],["claude_standard",200000],["codex_worker",250000],["codex_worker",250000]])' "$work/ext.json"
+
+cldes() { HIMMEL_CONFIG_DIR="$1" on ext --json 2> "$1/err" | jq -c '.[] | select(.thread_id == "cldes") | [.role, .limit, .budget_limit]'; }
+local_cfg() { mkdir -p "$work/$1" && printf '%s\n' "$2" > "$work/$1/plugin-profiles.local.json" || exit 1; }
+local_cfg local-raise '{"profiles":{"design":{"contextMode":"1m","autocompact":1000000}},"t3RoleLimits":{"design":900000}}'
+same TC1-raise "$(cldes "$work/local-raise")" '["claude_standard",1000000,1000000]'
+check TC1-deprecation grep -q 't3RoleLimits.design in plugin-profiles.local.json is deprecated' "$work/local-raise/err"
+local_cfg local-1m '{"profiles":{"design":{"contextMode":"1m"}}}'
+same TC1-raise-1m "$(cldes "$work/local-1m")" '["claude_standard",1000000,1000000]'
+local_cfg local-lower '{"t3RoleLimits":{"claude_standard":150000}}'
+same TC1-lower "$(cldes "$work/local-lower")" '["claude_standard",150000,150000]'
+local_cfg local-bad '{bad'
+for body in '{bad' '{"t3RoleLimits":{"claude_standard":0}}'; do
+    local_cfg local-bad "$body"
+    HIMMEL_CONFIG_DIR="$work/local-bad" on ext --json > /dev/null 2> "$work/local-bad/err"
+    same "TC1-invalid rc $body" "$?" 2
+    check "TC1-invalid says why $body" grep -q 'thread-context-table: .*local override' "$work/local-bad/err"
+done
+
 check TC2 jq -e "$R"'(r("m1") | .context_known == false and .used_tokens == 0 and .instance == "codex")
     and (r("m2") | .context_known == true and .used_tokens == 120000)
     and (r("m3") | .context_known == true and .used_tokens == 0)
@@ -747,7 +777,7 @@ WRAP
 chmod +x "$work/sqlite-wrap.sh"
 T3_CTX_SQLITE3="$work/sqlite-wrap.sh" on ext --doc "$T3_SEND_PROJECT/chief.md" --manifest "$fx/q.fleet.json" --json > "$work/doc.json"
 check TC4b-first jq -e '.[0] | .provider_thread_id == "q1" and .compactions == 3 and .instance == "codex_worker"' "$work/doc.json"
-same TC4b-calls "$(wc -l < "$work/wrap.calls")" 1
+same TC4b-calls "$(wc -l < "$work/wrap.calls" | tr -d " ")" 1
 on ext --doc "$T3_SEND_PROJECT/chief.md" --manifest "$fx/q.fleet.json" --json > "$work/doc.json"
 check TC4b-next jq -e '.[0] | .provider_thread_id == "q2" and .compactions == 1 and .context_known == true' "$work/doc.json"
 on ext --json > "$work/ext.json"
