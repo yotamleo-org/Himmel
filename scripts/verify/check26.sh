@@ -118,7 +118,7 @@ class_match() {
     [ -f "$tsv" ] || return 1
     while IFS=$'\t' read -r c ere; do
         [ "$c" = "$want" ] || continue
-        printf '%s\n' "$path" | grep -qE -- "$ere" && return 0
+        grep -qE -- "$ere" <<<"$path" && return 0
     done < "$tsv"
     return 1
 }
@@ -268,7 +268,7 @@ while IFS=' ' read -r key dpath; do
             [ -z "$mut" ] || { note_fail "$key: header-invalid mutate (a deletions-only PR has nothing to mutate)"; continue; }
         else
             [ -n "$mut" ] || { note_fail "$key: refactor needs a '# mutate: <path>:<line>' header line"; continue; }
-            printf '%s\n' "$runtime_present" | grep -qxF -- "${mut%:*}" || { note_fail "$key: mutate-invalid (${mut%:*} is not a changed runtime file)"; continue; }
+            grep -qxF -- "${mut%:*}" <<<"$runtime_present" || { note_fail "$key: mutate-invalid (${mut%:*} is not a changed runtime file)"; continue; }
             need_mutant=1
         fi
     fi

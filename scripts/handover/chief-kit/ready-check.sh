@@ -1880,7 +1880,7 @@ if [ "$ONLY7" -eq 0 ]; then
         c26_at="${_RCD_DEADLINE_AT:-}"
         case "$c26_at" in ''|*[!0-9]*) c26_at="" ;; esac
         if [ -z "$c26_at" ] && [ -z "${_RCD_DEADLINE_AT:-}" ]; then
-            case "${READY_CHECK_DEADLINE:-150}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + ${READY_CHECK_DEADLINE:-150} )) ;; esac
+            case "${READY_CHECK_DEADLINE:-150}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + 10#${READY_CHECK_DEADLINE:-150} )) ;; esac
         fi
         c26_dir=$(mktemp -d "${TMPDIR:?}/ready-check-c26.XXXXXX" 2>/dev/null) || c26_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
         c26_names=""

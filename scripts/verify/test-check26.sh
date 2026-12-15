@@ -365,7 +365,7 @@ wait "$cpid" 2>/dev/null
 sleep 0.5
 left=$(pgrep -f "sleep 30" | wc -l | tr -d ' ')
 check "26be: TERM leaves no side process alive" "$left" "0"
-check "26be: and removes the scratch dir" "$(find "$SUITE" -maxdepth 1 -name 'check26.*' | wc -l | tr -d ' ')" "0"
+check "26be: and removes the scratch dir" "$(find "$SUITE" -maxdepth 1 -name 'check26.*' | wc -l | tr -d ' ')" "0"  # gnu-ok: BSD find has -maxdepth
 
 reset_sides
 git checkout -q --detach "$C0"; git clean -fdq
