@@ -50,7 +50,7 @@ inv_allow_dirs_default() {
     printf '^(/(home/[^/]+|root)/(%s))' "${home#|}"
 }
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW:-$(inv_allow_default)}"
-INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS:-$(inv_allow_dirs_default)}"
+INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW:-}" ] || inv_allow_dirs_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
@@ -466,10 +466,6 @@ inventory_run() {
 
 inv_offenders() {
     local out rows
-    if [ -n "$INV_ALLOW" ]; then
-        grep -q -E -- "$INV_ALLOW" </dev/null 2>/dev/null
-        [ $? -le 1 ] || { say "invalid HIMMEL_T3_INV_ALLOW regex"; return 4; }
-    fi
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
     rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
     local _rc=0
