@@ -28,6 +28,10 @@ tmp3="$tmp/dash"; mkdir "$tmp3" && cp "$tmp/cr.txt" "$tmp3/--version"
 (cd "$tmp3" && bash "$SCRIPT" --session-dir "$tmp3" --input --version --branch codex/spike >/dev/null)
 check "$(wc -l < "$tmp3/gate-report.jsonl" | tr -d ' ')" "2"
 
+mkdir -- "$tmp/--sess"
+for _ in 1 2; do (cd "$tmp" && bash "$SCRIPT" --session-dir --sess --input cr.txt --branch codex/spike >/dev/null); done
+check "$(wc -l < "$tmp/--sess/gate-report.jsonl" | tr -d ' ')" "2"
+
 tmp2="$(mktemp -d -t test-emit-gate-fail.XXXXXX)" || exit 1; printf '{}' > "$tmp2/meta.json"
 bash "$SCRIPT" --session-dir "$tmp2" --input "$tmp/cr.txt" --branch feat/x >/dev/null
 [ -f "$tmp2/gate-report.jsonl" ] && { echo "FAIL: claude lane should emit nothing"; fail=1; }

@@ -75,12 +75,12 @@ while IFS= read -r line; do
     const fs=require("fs"),[rp,f]=process.argv.slice(1);
     const hit=fs.readFileSync(rp,"utf8").split("\n").filter(Boolean)
       .some(l=>{try{return JSON.parse(l).finding===f}catch{return false}});
-    process.exit(hit?0:1);' "$REPORT" "$line"; then continue; fi
+    process.exit(hit?0:1);' -- "$REPORT" "$line"; then continue; fi
   node -e '
     const fs=require("fs");const [rp,b,pr,f]=process.argv.slice(1);
     fs.appendFileSync(rp, JSON.stringify({
       ts:new Date().toISOString(), branch:b||null,
       pr: pr?Number(pr):null, rubric:"CR", finding:f}) + "\n");
-  ' "$REPORT" "$BRANCH" "$PR_NUMBER" "$line"
+  ' -- "$REPORT" "$BRANCH" "$PR_NUMBER" "$line"
 done <<< "$blocking"
 echo "emit-gate-fail: wrote blocking findings to $REPORT"
