@@ -2866,7 +2866,6 @@ _suite_attempts() {
   : > "$rcfile"
   if ! exec 9>"$survfile"; then
     echo "run-shell-tests.sh: cannot open survivor file: $survfile" >&2
-    [ -z "${suite_tmp:-}" ] || rm -rf "$suite_tmp"
     rm -f "$log" "$log.rc" "$survfile"
     exit 2
   fi
