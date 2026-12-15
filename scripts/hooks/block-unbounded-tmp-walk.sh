@@ -47,11 +47,24 @@ subst_end() {
                     j=$SE
                 fi
                 ;;
+            A)
+                if [ "$c" = "$BS" ]; then
+                    j=$((j + 1))
+                elif [ "$c" = "'" ]; then
+                    q=''
+                fi
+                ;;
             *)
                 case $c in
                     "$BS") j=$((j + 1)) ;;
                     "'") q="'" ;;
                     '"') q='"' ;;
+                    '$')
+                        if [ "${s:j+1:1}" = "'" ]; then
+                            q=A
+                            j=$((j + 1))
+                        fi
+                        ;;
                     '(') d=$((d + 1)) ;;
                     ')')
                         d=$((d - 1))
@@ -251,7 +264,9 @@ tokenize() {
 
 in_root=0
 is_root_word() {
-    local w=$1 w2=$1 last
+    local w=$1 w2 last
+    if [[ $w =~ ^\.[./]*$ ]] && [[ $w != *..* ]]; then w=.; fi
+    w2=$w
     while [ -n "$w2" ]; do
         last=${w2##*/}
         if [ -z "$last" ] || [ "$last" = . ] || [[ $last == \** ]]; then
@@ -370,6 +385,25 @@ paths_hit() {
     return 1
 }
 
+strip_fd_exec() {
+    local j=$1 m=$1
+    while [ "$j" -lt "$nw" ]; do
+        case ${TW[j]} in
+            -x | -X | --exec | --exec-batch)
+                j=$((j + 1))
+                while [ "$j" -lt "$nw" ] && [ "${TW[j]}" != ';' ]; do j=$((j + 1)); done
+                j=$((j + 1))
+                ;;
+            *)
+                TW[m]=${TW[j]}
+                m=$((m + 1))
+                j=$((j + 1))
+                ;;
+        esac
+    done
+    nw=$m
+}
+
 find_check() {
     local j=$1 w maxd=-1 v hit=0 npaths=0
     while [ "$j" -lt "$nw" ]; do
@@ -437,9 +471,7 @@ deny() {
 }
 
 check_text() {
-    local text=$1 depth=$2 in_root=$3 segs subs seg sub segsubs i cw body j w k nx top dn=0
-    local -a ds
-    ds=()
+    local text=$1 depth=$2 in_root=$3 ds=$4 segs subs seg sub segsubs i cw body j w k nx top nflag
     split_segments "$text"
     segs=$SEGS
     subs=$SUBS
@@ -451,7 +483,7 @@ check_text() {
         while [ -n "$segsubs" ]; do
             sub=${segsubs%%"$SEP"*}
             segsubs=${segsubs#*"$SEP"}
-            if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root"; fi
+            if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "$ds"; fi
         done
         tokenize "$seg"
         i=0
@@ -470,8 +502,10 @@ check_text() {
             case $cw in
                 cd | pushd)
                     k=''
+                    nflag=0
                     for ((j = i; j < nw; j++)); do
                         case ${TW[j]} in
+                            -n) nflag=1 ;;
                             -*) ;;
                             *)
                                 k=${TW[j]}
@@ -482,13 +516,14 @@ check_text() {
                     nx=0
                     if [ -n "$k" ] && is_root_word "$k"; then nx=1; fi
                     if [ "$cw" = pushd ]; then
-                        if [ -n "$k" ]; then
-                            ds[dn]=$in_root
-                            dn=$((dn + 1))
+                        if [ -n "$k" ] && [ "$nflag" = 1 ]; then
+                            ds=$ds$nx
+                        elif [ -n "$k" ]; then
+                            ds=$ds$in_root
                             in_root=$nx
-                        elif [ "$dn" -gt 0 ]; then
-                            top=${ds[dn - 1]}
-                            ds[dn - 1]=$in_root
+                        elif [ -n "$ds" ] && [ "$nflag" = 0 ]; then
+                            top=${ds: -1}
+                            ds=${ds%?}$in_root
                             in_root=$top
                         fi
                     else
@@ -496,11 +531,14 @@ check_text() {
                     fi
                     ;;
                 popd)
-                    if [ "$dn" -gt 0 ]; then
-                        dn=$((dn - 1))
-                        in_root=${ds[dn]}
-                    else
-                        in_root=0
+                    nflag=0
+                    for ((j = i; j < nw; j++)); do
+                        [ "${TW[j]}" != -n ] || nflag=1
+                    done
+                    if [ -n "$ds" ]; then
+                        top=${ds: -1}
+                        ds=${ds%?}
+                        [ "$nflag" = 1 ] || in_root=$top
                     fi
                     ;;
                 find | gfind) find_check "$i" ;;
@@ -529,6 +567,7 @@ check_text() {
                     if paths_hit "$k"; then deny "ack (it has no depth bound)"; fi
                     ;;
                 fd | fdfind)
+                    strip_fd_exec "$i"
                     parse_args dEetSxXcjo 'max-depth maxdepth min-depth exact-depth extension exclude type size exec exec-batch color threads changed-within changed-before newer older owner base-directory search-path ignore-file' "$i"
                     if paths_hit 1 && ! opt_depth_ok -d --max-depth --maxdepth --exact-depth; then deny "$cw without -d 1|2"; fi
                     ;;
@@ -550,12 +589,16 @@ check_text() {
                         while [ "$j" -lt "$nw" ]; do
                             w=${TW[j]}
                             case $w in
-                                -o | +o | -O | +O | --rcfile | --init-file) j=$((j + 1)) ;;
-                                -c | -[!-]*c*)
-                                    if [ "$((j + 1))" -lt "$nw" ]; then check_text "${TW[j + 1]}" $((depth + 1)) "$in_root"; fi
-                                    break
+                                --rcfile | --init-file) j=$((j + 1)) ;;
+                                --*) ;;
+                                [-+][a-zA-Z]*)
+                                    k=${w//[!oO]/}
+                                    j=$((j + ${#k}))
+                                    if [[ $w == -*c* ]]; then
+                                        if [ "$((j + 1))" -lt "$nw" ]; then check_text "${TW[j + 1]}" $((depth + 1)) "$in_root" ""; fi
+                                        break
+                                    fi
                                     ;;
-                                -* | +*) ;;
                                 *) break ;;
                             esac
                             j=$((j + 1))
@@ -566,7 +609,7 @@ check_text() {
                     if [ "$depth" -lt 2 ]; then
                         body=''
                         for ((j = i; j < nw; j++)); do body+=${TW[j]}' '; done
-                        check_text "$body" $((depth + 1)) "$in_root"
+                        check_text "$body" $((depth + 1)) "$in_root" "$ds"
                     fi
                     ;;
             esac
@@ -595,5 +638,5 @@ if { [ -r "$gee_lib" ] && . "$gee_lib"; } 2>/dev/null; then
     guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$cmd" || exit 2
 fi
 
-check_text "$cmd" 0 0
+check_text "$cmd" 0 0 ""
 exit 0

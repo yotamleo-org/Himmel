@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the PreToolUse guard refuses os.walk, find without -maxdepth and grep -r over the himmel_tmp root with the probe-first steer, and passes ls, ls -la, find -maxdepth 1 and a one-ticket-directory read
 # not-shown: a live Claude Code session dispatching the wired chain, and a real multi-gigabyte himmel_tmp tree; the guard reads command text only, so no directory is walked
-# mutate: scripts/hooks/block-unbounded-tmp-walk.sh:436
+# mutate: scripts/hooks/block-unbounded-tmp-walk.sh:470
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

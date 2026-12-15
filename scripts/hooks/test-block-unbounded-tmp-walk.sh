@@ -172,7 +172,7 @@ allow "cd to a ticket directory then find ." "cd ~/himmel_tmp/ticket-a && find .
 allow "cd to the root then away then find ." "cd ~/himmel_tmp && cd /tmp && find . -type f"
 allow "cd to the root then bounded find ." "cd ~/himmel_tmp && find . -maxdepth 1"
 allow "cd to the root then ls" "cd ~/himmel_tmp && ls"
-allow "cd to the root then popd then find ." "cd ~/himmel_tmp && popd && find . -type f"
+deny "cd to the root then popd with an empty stack then find ." "cd ~/himmel_tmp && popd && find . -type f"
 allow "cd elsewhere then find . with the root only mentioned" "cd /tmp && find . -type f -name himmel_tmp"
 
 allow "a default expansion holding a date next to the root" "echo \"\${label:-\$(date)}\" ~/himmel_tmp"
@@ -192,7 +192,7 @@ deny "cd root, pushd away, bare pushd swaps back, find ." "cd ~/himmel_tmp && pu
 allow "cd root, pushd away, find . in the other directory" "cd ~/himmel_tmp && pushd /tmp && find . -type f"
 allow "cd elsewhere, pushd a ticket directory, popd, find ." "cd /tmp && pushd ~/himmel_tmp/ticket-a && popd && find . -type f"
 allow "pushd the root then popd back to where it started" "pushd ~/himmel_tmp && popd && find . -type f"
-allow "popd with an empty stack clears the root flag" "cd ~/himmel_tmp && popd && find . -type f"
+deny "popd with an empty stack leaves the root flag" "cd ~/himmel_tmp; popd; find . -type f"
 
 deny "cd root then cd . stays in the root" "cd ~/himmel_tmp && cd . && find . -type f"
 deny "cd root then cd ./ stays in the root" "cd ~/himmel_tmp && cd ./ && ls -R"
@@ -236,6 +236,42 @@ allow "bash -o pipefail -c on a bounded command" "bash -o pipefail -c 'ls ~/himm
 
 allow "ack -g takes the file-name pattern" "ack -g himmel_tmp scripts/"
 deny "ack -g pattern then the root" "ack -g foo ~/himmel_tmp"
+
+deny "a substitution inherits the directory stack: popd with an empty stack stays in the root" "cd ~/himmel_tmp && pushd /tmp && x=\"\$(popd && popd && find .)\""
+deny "a substitution inherits the directory stack and popd returns to the root" "cd ~/himmel_tmp && pushd /tmp && x=\"\$(popd && find .)\""
+allow "a substitution inherits the stack and popd leaves the root" "cd /tmp && pushd ~/himmel_tmp && x=\"\$(popd && find . -type f)\""
+allow "a substitution does not change the parent directory flag" "cd ~/himmel_tmp && pushd /tmp && x=\"\$(popd)\" && find . -type f"
+deny "popd with an empty stack in the root then find ." "cd ~/himmel_tmp && popd; find ."
+allow "popd with an empty stack elsewhere then find ." "cd /tmp && popd; find . -type f"
+
+deny "pushd -n leaves the directory unchanged" "cd ~/himmel_tmp && pushd -n /tmp && find ."
+allow "pushd -n of the root leaves the directory elsewhere" "cd /tmp && pushd -n ~/himmel_tmp && find . -type f"
+deny "pushd -n then popd comes back to the pushed root" "cd /tmp && pushd -n ~/himmel_tmp && popd && find . -type f"
+allow "popd -n drops the entry without changing directory" "cd ~/himmel_tmp && pushd /tmp && popd -n && find . -type f"
+deny "popd -n keeps the root after pushing it" "cd /tmp && pushd ~/himmel_tmp && popd -n && find . -type f"
+
+deny "cd ././ stays in the root" "cd ~/himmel_tmp && cd ././ && find ."
+deny "cd .///./. stays in the root" "cd ~/himmel_tmp && cd .///./. && find ."
+deny "find ././ in the root" "cd ~/himmel_tmp && find ././ -type f"
+allow "cd ././.. leaves the root" "cd ~/himmel_tmp && cd ././.. && find . -type f"
+allow "cd / is not the current directory" "cd ~/himmel_tmp && cd / && find . -type f"
+
+deny "an ANSI-C quoted ) inside a substitution" "echo \"\$(grep -r \$'isn\\'t)' ~/himmel_tmp)\""
+allow "an ANSI-C quoted ) in a substitution on a repo path" "echo \"\$(grep -rn \$'isn\\'t)' scripts/)\""
+
+deny "fd -x arguments are not a depth bound" "fd --base-directory ~/himmel_tmp . -x echo -d 1"
+deny "fd -X arguments are not a depth bound" "fd --base-directory ~/himmel_tmp . -X echo --max-depth 1"
+deny "fd --exec arguments are not a depth bound" "fd --base-directory ~/himmel_tmp . --exec echo -d 1"
+deny "fd --exec-batch arguments are not a depth bound" "fd --base-directory ~/himmel_tmp . --exec-batch echo -d 1"
+allow "fd -d before -x is a depth bound" "fd -d 1 --base-directory ~/himmel_tmp . -x echo"
+allow "fd -d after the -x terminator is a depth bound" "fd --base-directory ~/himmel_tmp . -x echo \\; -d 1"
+
+deny "a clustered -euo with its option name then -c" "bash -euo pipefail -c 'find ~/himmel_tmp -type f'"
+deny "a clustered -ec" "bash -ec 'find ~/himmel_tmp -type f'"
+deny "a clustered -eo then -c" "bash -eo pipefail -c 'find ~/himmel_tmp -type f'"
+deny "a clustered +eo then -c" "sh +eo pipefail -c 'find ~/himmel_tmp -type f'"
+allow "a clustered -euo then -c on a bounded command" "bash -euo pipefail -c 'ls ~/himmel_tmp'"
+allow "a clustered -ec on a bounded command" "bash -ec 'find ~/himmel_tmp -maxdepth 1'"
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
