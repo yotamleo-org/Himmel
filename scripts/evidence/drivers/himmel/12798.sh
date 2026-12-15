@@ -11,8 +11,9 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR LUNA_VAULT LUNA_VAULT_
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY
 tree="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12798.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
-scratch="/tmp/claude-$(id -u)"
-[ -d "$scratch" ] || mkdir -m 700 "$scratch" || fail "no judge scratch root"
+. "$tree/scripts/lib/himmel-tmp.sh" || fail "no scratch library"
+scratch="$(himmel_judge_scratch_root)" || scratch="$(himmel_judge_scratch_legacy_root)" || fail "no judge scratch root"
+[ -d "$scratch" ] || (umask 077 && mkdir -p "$scratch") || fail "no judge scratch root"
 evd="$(mktemp -d "$scratch/ev-12798.XXXXXX")" || fail "no evidence directory" # prim-ok: the writer requires this root
 trap 'rm -rf "$w" "$evd"' EXIT
 own="$w/own"

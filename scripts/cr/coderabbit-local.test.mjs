@@ -323,7 +323,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-5', provider = 'claudeAg
   tool('bash', [script('cr/set-impl-family.sh'), '--model', 'gpt-6.2-sol', '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
   const route = JSON.parse(tool('node', [script('lanes/route.mjs'), 'ask', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', head, '--no-lanes', '--record'])).route_id;
   tool('bash', [script('handover/launch-record.sh'), 'w1', 'bare', lane, 'judge', 't3:judge-1', judge, route, 'high', '--provider', provider, '--head', head, '--branch', 'feat']);
-  const scratch = `/tmp/claude-${process.getuid()}`;
+  const scratch = tool('bash', ['-c', `. "${script('lib/himmel-tmp.sh')}" && { himmel_judge_scratch_root || himmel_judge_scratch_legacy_root; }`]).trim();
   mkdirSync(scratch, { recursive: true, mode: 0o700 });
   const evidenceDir = mkdtempSync(join(scratch, 'crl-ev-'));
   roots.push(evidenceDir);
