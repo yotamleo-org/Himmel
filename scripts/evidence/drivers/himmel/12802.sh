@@ -12,7 +12,7 @@ hook="$PWD/scripts/hooks/inject-worktree-nudge.sh"
 w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
 git init -q "$w/primary" || { echo "setup: no repo"; exit 2; }
-git -C "$w/primary" -c user.email=fixture@example.invalid -c user.name=FixtureUser commit -q --allow-empty -m init || { echo "setup: no commit"; exit 2; }
+git -C "$w/primary" -c user.email=fixture -c user.name=FixtureUser commit -q --allow-empty -m init || { echo "setup: no commit"; exit 2; }
 git -C "$w/primary" worktree add -q "$w/stale" -b stale || { echo "setup: no worktree"; exit 2; }
 git -C "$w/primary" worktree add -q "$w/current" -b current || { echo "setup: no worktree"; exit 2; }
 primary="$(cd "$w/primary" && pwd -P)" || { echo "setup: no primary"; exit 2; }
