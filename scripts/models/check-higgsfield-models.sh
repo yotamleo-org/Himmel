@@ -4,6 +4,10 @@ set -uo pipefail
 _here_dir="$(dirname -- "${BASH_SOURCE[0]}" && printf x)" || exit 2
 _here_dir="${_here_dir%x}"
 _here_dir="${_here_dir%$'\n'}"
+case "$_here_dir" in
+  /*|./*|../*) ;;
+  *) _here_dir="./$_here_dir" ;;
+esac
 HERE="$(CDPATH='' cd -P -- "$_here_dir" >/dev/null && pwd -P && printf x)" || exit 2
 HERE="${HERE%x}"
 HERE="${HERE%$'\n'}"

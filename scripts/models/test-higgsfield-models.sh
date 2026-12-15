@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+_here_dir="$(dirname -- "${BASH_SOURCE[0]}" && printf x)" || exit 2
+_here_dir="${_here_dir%x}"
+_here_dir="${_here_dir%$'\n'}"
+case "$_here_dir" in
+  /*|./*|../*) ;;
+  *) _here_dir="./$_here_dir" ;;
+esac
+HERE="$(CDPATH='' cd -P -- "$_here_dir" >/dev/null && pwd -P && printf x)" || exit 2
+HERE="${HERE%x}"
+HERE="${HERE%$'\n'}"
 CHECK="$HERE/check-higgsfield-models.sh"
 CATALOG="$HERE/higgsfield-models.json"
 PASS=0
@@ -135,7 +144,7 @@ fi
 cp "$CATALOG" "$T/-cat.json"
 cp "$T/live-match.json" "$T/-live.json"
 dash_rc=0
-dash_out="$(cd "$T" && bash "$CHECK" --catalog -cat.json --live-json -live.json 2>&1)" || dash_rc=$?
+dash_out="$(CDPATH='' cd -P -- "$T" >/dev/null && bash "$CHECK" --catalog -cat.json --live-json -live.json 2>&1)" || dash_rc=$?
 if [ "$dash_rc" -eq 0 ] && grep -q -e '^OK higgsfield-models' <<< "$dash_out"; then
   ok "dash-prefixed catalog and live-json paths succeed"
 else
@@ -161,11 +170,20 @@ expect "directory passed as --live-json exits 2" 2 'missing live json' --live-js
 mkdir -p "$T/cdpath-decoy/sym-models"
 ln -s "$HERE" "$T/sym-models"
 cdp_rc=0
-cdp_out="$(cd "$T" && CDPATH="$T/cdpath-decoy:." bash sym-models/check-higgsfield-models.sh 2>&1)" || cdp_rc=$?
+cdp_out="$(CDPATH='' cd -P -- "$T" >/dev/null && CDPATH="$T/cdpath-decoy:." bash sym-models/check-higgsfield-models.sh 2>&1)" || cdp_rc=$?
 if [ "$cdp_rc" -eq 0 ] && grep -q -e '^OK higgsfield-models' <<< "$cdp_out"; then
   ok "CDPATH and symlinked invocation path resolve physically"
 else
   bad "CDPATH and symlinked invocation path resolve physically (rc=$cdp_rc): $cdp_out"
+fi
+
+ln -s "$HERE" "$T/-"
+dashdir_rc=0
+dashdir_out="$(CDPATH='' cd -P -- "$T" >/dev/null && OLDPWD=/ bash -- -/check-higgsfield-models.sh 2>&1)" || dashdir_rc=$?
+if [ "$dashdir_rc" -eq 0 ] && grep -q -e '^OK higgsfield-models' <<< "$dashdir_out"; then
+  ok "dash-named directory invocation ignores OLDPWD"
+else
+  bad "dash-named directory invocation ignores OLDPWD (rc=$dashdir_rc): $dashdir_out"
 fi
 expect "unknown option exits 2" 2 'unknown option' --nope
 expect "--live-json without a path exits 2" 2 'missing path after --live-json' --live-json
