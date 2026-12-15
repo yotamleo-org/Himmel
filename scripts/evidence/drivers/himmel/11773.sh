@@ -33,7 +33,7 @@ echo "== temp path lint on the three intentional lines"
 lint || fail "the lint rejected $(grep -c 'literal tmp path' "$w/lint.out") intentional line(s)"
 
 echo "== temp path lint on a host temp path in the same files"
-printf 'echo %s/leak\n' "$t" >> "$gen" || fail "no control write"
+printf '  [{name: "CLAUDE_CODE_TMPDIR", value: "%s/claude"}]\n' "$t" >> "$gen" || fail "no control write"
 { g add scripts && g commit -qm leak; } || fail "no control commit"
 lint
 rc=$?
