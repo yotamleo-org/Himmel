@@ -11,7 +11,7 @@ pids=()
 # shellcheck disable=SC2329 # the EXIT trap invokes cleanup
 cleanup() { [ "${#pids[@]}" -eq 0 ] || kill "${pids[@]}" 2>/dev/null; rm -rf "$w"; }
 trap cleanup EXIT
-unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR HIMMEL_USER_SETTINGS HIMMELCTL_CACHE_DIR
+unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR HIMMEL_USER_SETTINGS HIMMELCTL_CACHE_DIR TELEGRAM_CHANNEL_DIR BRIDGE_ROOT PIPELINE_BAT_DIR QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR HIMMEL_OBSERVABILITY_CONFIG
 
 [ -f "$tree/scripts/lib/qmd-bin.sh" ] || { echo "EVIDENCE-CLAIM fails: run this driver from the repository root"; exit 1; }
 # shellcheck disable=SC1091
