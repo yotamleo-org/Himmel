@@ -2857,7 +2857,11 @@ _suite_attempts() {
   first_log=""
   _prior_secs=0
   while :; do
-  log=$(mktemp)
+  suite_tmp='' log='' survfile=''
+  if ! log=$(mktemp) || [ -z "$log" ]; then
+    echo "run-shell-tests.sh: cannot allocate attempt log" >&2
+    exit 2
+  fi
   rcfile="$log.rc"
   survfile="$log.survivors"
   [ -z "${_lane_live:-}" ] || survfile="${_lane_live%/*}/survivors.$_attempt"
@@ -2920,6 +2924,7 @@ _suite_attempts() {
   [ "$capped" -eq 1 ] || [ ! -s "$survfile" ] || _survivors=$(cat "$survfile")
   rm -f "$survfile"
   [ -n "$suite_tmp" ] && rm -rf "$suite_tmp" 2>/dev/null
+  suite_tmp=''
 
   live_fail=0
   _live_pgid="$suite_pid"
@@ -3157,7 +3162,7 @@ _lane_worker_stop() {
 _lane_launch() {
   local _i="$1"
   lane_out[_i]=$(himmel_tmp_mkdir run) || { echo "run-shell-tests.sh: no run dir under the disk temp root for a parallel lane" >&2; _lanes_stop; exit 2; }
-  ( suite_pid='' watch_pid=''
+  ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''
     trap '_lane_worker_stop; exit 143' TERM
     live_root="${lane_root[_i]}"
     _lane_live="${lane_out[_i]}/live"
