@@ -1545,6 +1545,7 @@ function verifyHelper(table, flags, deps) {
   }
   for (const key of ['ticket', 'leg', 'pr', 'repo', 'session', 'role', 'provider']) if (present(flags[key])) ask[key] = flags[key];
   if (present(flags['exclude-family'])) ask.exclude_family = flags['exclude-family'];
+  if (present(flags['require-cross-family'])) ask.require_cross_family = flags['require-cross-family'];
   if (flags.files) ask.files = flags.files.split(',').filter(Boolean);
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;

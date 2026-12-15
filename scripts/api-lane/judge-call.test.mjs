@@ -14,7 +14,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
-import { effectiveJudgeClass, loadLanesRegistry } from '../lib/judge-calibration.mjs';
+import { effectiveJudgeClass } from '../lib/judge-calibration.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -74,6 +74,7 @@ function fixture() {
   mkdirSync(root);
   const pr = nextPr++;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser', HANDOVER_DIR: root,
+    HIMMEL_LANE_POLICY_PATH: join(dir, 'lane-policy.json'),
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
@@ -507,7 +508,7 @@ test('an unreadable supported-model list fails closed with exit 2 before any cal
   assert.equal(f.called(), false);
 });
 
-const registry = loadLanesRegistry();
+const registry = JSON.parse(readFileSync(join(HERE, '../lanes/lanes.json'), 'utf8'));
 const judgeEligible = (lane, entry) => !(entry.denied_kinds ?? []).includes('judge')
   && (!entry.allowed_kinds || entry.allowed_kinds.includes('judge'))
   && (entry.efforts ?? []).some((e) => effectiveJudgeClass(lane === 'codex-t3' ? 'codex' : 'antigravity', entry.id, e, registry));

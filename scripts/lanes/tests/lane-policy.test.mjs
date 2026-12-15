@@ -1,9 +1,11 @@
 // Promise: operator policy changes eligible routes without weakening pins, class floors or provenance.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { effectiveJudgeClass, loadLanesRegistry, resolveJudgeTier } from '../../lib/judge-calibration.mjs';
 import { collect, decide, loadTable } from '../route.mjs';
@@ -123,6 +125,25 @@ test('paid OpenAI and Gemini seats require api when chains are overridden', () =
     assert.notEqual(decide(table, { lanes }, { ...ask, api: true }).model, seat.model);
     assert.equal(effectiveJudgeClass(seat.provider, seat.model, 'high'), null);
   }
+});
+
+test('verify --helper honors an explicit cross-family requirement over operator fallback', () => {
+  const denied = { denied_kinds: ['judge'] };
+  write({ models: { 'gpt-6.3-astra': denied, 'gpt-6.2-sol': denied, 'grok-4.7': denied },
+    judge_fallback: { allow_same_family_fallback: true } });
+  const route = fileURLToPath(new URL('../route.mjs', import.meta.url));
+  const verify = strict => {
+    const r = spawnSync(process.execPath, [route, 'verify', '--helper', '--route-line', 'ROUTE: judge first trust abc1234',
+      '--exclude-family', 'anthropic', '--require-cross-family', strict, '--model', 'claude-opus-5-5', '--effort', 'high'],
+    { encoding: 'utf8', env: { ...process.env, HIMMEL_ROUTE_LEDGER: join(dir, 'ledger.jsonl') } });
+    assert.equal(r.status, strict === 'true' ? 1 : 0, r.stderr + r.stdout);
+    return JSON.parse(r.stdout);
+  };
+  assert.equal(verify('false').route.same_family_fallback, true);
+  const strict = verify('true');
+  assert.equal(strict.ok, false);
+  assert.ok(strict.route.refusal);
+  assert.equal(strict.route.same_family_fallback, undefined);
 });
 
 test('paid judge transport survives only unrelated provider cooldowns', () => {
