@@ -95,6 +95,7 @@ path_gone() {
 
 one_line() {
     local r sz LC_ALL=C
+    # read-sink-ok: only a worktree's own .git or admin gitdir file is read here, parsed as one line and never executed
     { r="$(cat -- "$1" 2>/dev/null && printf x)" || return 1; } 2>/dev/null
     r="${r%x}"
     sz="$(wc -c < "$1" 2>/dev/null)" || return 1
@@ -120,7 +121,8 @@ is_linked_worktree() {
     case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
     [ -f "$g/gitdir" ] && [ ! -L "$g/gitdir" ] && [ -f "$g/commondir" ] || return 1
     bl="$(one_line "$g/gitdir")" || return 1
-    case "$bl" in /*/.git) ;; *) return 1 ;; esac
+    case "$bl" in /*) ;; *) bl="$g/$bl" ;; esac
+    case "$bl" in */.git) ;; *) return 1 ;; esac
     [ "$bl" -ef "$d/.git" ] && [ "$(CDPATH='' cd -P -- "${bl%/.git}" 2>/dev/null && pwd -P)" = "$d" ]
 }
 

@@ -334,7 +334,7 @@ ln -s "$T/sepgit/admin" "$T/sepgit/worktrees/alias" || exit 2
 printf 'gitdir: %s\n' "$T/sepgit/worktrees/alias" > "$T/sepgit/aliaswork/.git"
 for d in "$PRIMW/.git/worktrees/wt-1" "$PRIMW/.git/worktrees/wt-2" "$T/lonely/.git/worktrees/x" "$T/bare.git/worktrees/x"; do printf '../..\n' > "$d/commondir"; done
 mkdir -p "$PRIMW/.git/worktrees/rel" "$PRIMW/.git/worktrees/mism" "$T/wts/copy" "$T/wts/mism" "$T/wts/symg" "$T/elsewhere" || exit 2
-printf '%s\n' "$T/wts/rel/.git" > "$PRIMW/.git/worktrees/rel/gitdir"
+printf '../../../../wts/rel/.git\n' > "$PRIMW/.git/worktrees/rel/gitdir"
 printf '%s\n' "$T/elsewhere/.git" > "$PRIMW/.git/worktrees/mism/gitdir"
 for d in "$PRIMW/.git/worktrees/rel" "$PRIMW/.git/worktrees/mism"; do printf '../..\n' > "$d/commondir"; done
 printf 'gitdir: ../../primw/.git/worktrees/rel\n' > "$T/wts/rel/.git"
@@ -361,6 +361,7 @@ jq -n --arg w1 "$T/wts/wt-1" --arg w2 "$T/wts/wt-2" --arg lone "$T/wts/lone" --a
   "c@himmel":[{scope:"project",projectPath:$prim,installPath:"x"},{scope:"project",projectPath:$w2,installPath:"x"}],
   "d@himmel":[{scope:"local",projectPath:$prim,installPath:"x"},{scope:"project",projectPath:$w1,installPath:"x"}]}}' > "$T/ipw.json"
 sumw="$(cksum < "$T/ipw.json")"
+gitfile_sum="$(cksum < "$T/wts/wt-1/.git")"
 out="$(HIMMEL_CLAUDE_BIN="$T/no-such-claude" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees 2>&1)"; rc=$?
 NAME="--prune-worktrees dry run counts a user-covered worktree entry and a gone path, leaves the file alone"
 if [ "$rc" -eq 0 ] && [[ "$out" == *"a@himmel"*"prunable 5 of 16"* && "$out" != *"c@himmel"* && "$out" != *"d@himmel"* && "$out" == *"redundant-worktree"* ]] && [ "$(cksum < "$T/ipw.json")" = "$sumw" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
@@ -380,7 +381,7 @@ if [ "$rc" -eq 0 ] \
 NAME="--prune-worktrees --apply leaves a backup, never touches a worktree's .git file, and a rerun finds nothing"
 baksw=("$T"/ipw.json.bak-*)
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees --apply 2>&1)"; rc=$?
-if [ "${#baksw[@]}" = 1 ] && [ "$(cksum < "${baksw[0]}")" = "$sumw" ] && [ -f "$T/wts/wt-1/.git" ] && [ "$rc" -eq 0 ] && [[ "$out" == *"nothing to prune"* ]]; then _pass "$NAME"; else _fail "$NAME" "baks=${#baksw[@]} rc=$rc out=[$out]"; fi
+if [ "${#baksw[@]}" = 1 ] && [ "$(cksum < "${baksw[0]}")" = "$sumw" ] && [ "$(cksum < "$T/wts/wt-1/.git")" = "$gitfile_sum" ] && [ "$rc" -eq 0 ] && [[ "$out" == *"nothing to prune"* ]]; then _pass "$NAME"; else _fail "$NAME" "baks=${#baksw[@]} rc=$rc out=[$out]"; fi
 
 NAME="--prune-worktrees with a plugin id is refused"
 bash "$DEDUPE" --prune-worktrees --plugin a@himmel >/dev/null 2>&1; rc=$?
