@@ -12,7 +12,7 @@ cli="scripts/verify/llm-health.mjs"
 w="$(mktemp -d "${TMPDIR:?}/ev-12747.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone under the recorder's private TMPDIR
 trap 'rm -rf "$w"' EXIT
 
-[ -e .git ] || { git init -q && git -c user.name=evidence -c user.email=evidence@localhost commit -q --allow-empty -m evidence; } >/dev/null 2>&1 || setup "no git head in the archive tree"
+[ -e .git ] || { git init -q && git -c user.name=evidence -c user.email=evidence commit -q --allow-empty -m evidence; } >/dev/null 2>&1 || setup "no git head in the archive tree"
 
 cat >"$w/run.mjs" <<'JS'
 import { spawn } from 'node:child_process';
