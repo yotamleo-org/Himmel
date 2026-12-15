@@ -302,6 +302,7 @@ async function live(o, env) {
   const deadline = Date.now() + RUN_TIMEOUT_S * 1000;
   const ctx = { env, dir, run, head, state, legMs: () => Math.max(1, Math.min(legS * 1000, deadline - Date.now())) };
   let halted = false;
+  let closeFault = null;
   try {
     for (const route of routes) {
       if (route.status !== 'ELIGIBLE') continue;
@@ -310,17 +311,17 @@ async function live(o, env) {
       halted = route.status !== 'PASS';
     }
   } finally {
-    B.close(dir, { run }, now());
+    try { B.close(dir, { run }, now()); } catch (e) { closeFault = `run left open: ${e instanceof B.BudgetRefusal ? e.message : 'internal error'}`; }
   }
-  const pass = !state.stopped && routes.every((r) => r.status === 'PASS' || r.status === 'UNCONFIGURED');
-  return { mode: test ? 'live-loopback' : 'live', verdict: pass ? 'PASS' : 'FAIL', run, head, limit_micro: o.maxMicro, routes };
+  const pass = !closeFault && !state.stopped && routes.every((r) => r.status === 'PASS' || r.status === 'UNCONFIGURED');
+  return { mode: test ? 'live-loopback' : 'live', verdict: pass ? 'PASS' : 'FAIL', run, head, limit_micro: o.maxMicro, routes, ...(closeFault && { close_fault: closeFault }) };
 }
 
 function summary(report) {
   const lines = report.routes.map((r) => `${r.provider.padEnd(10)} ${r.status.padEnd(12)} ${r.model}`
     + `${r.requests === undefined ? ` worst ${r.worst_case_micro} micro-USD` : ` requests ${r.requests} cost ${r.cost_micro ?? 'unknown'} micro-USD`}`
     + `${r.reason ? ` - ${r.reason}` : ''}`);
-  return `llm-health ${report.mode}: ${report.verdict}\n${lines.join('\n')}\n`;
+  return `llm-health ${report.mode}: ${report.verdict}\n${lines.join('\n')}\n${report.close_fault ? `${report.close_fault}\n` : ''}`;
 }
 
 async function main(argv) {

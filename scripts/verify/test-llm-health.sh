@@ -66,7 +66,7 @@ async function providers(fault = {}) {
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { hits, bodies, url: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+  return { hits, bodies, fault, url: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
 }
 
 const ROUTER_STUB = `#!/usr/bin/env node
@@ -282,6 +282,24 @@ for (const [name, fault, why] of [
     assert.equal(r.report.routes[2].cost_micro, null);
   }, { openai: fault }));
 }
+
+test('a ledger that cannot be closed after money was sent is reported as a FAIL, never as a pre-spend refusal', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const lock = join(w.env.HIMMEL_PROBE_BUDGET_DIR, 'lock');
+  const { acquireDirLock, releaseDirLock } = await import(pathToFileURL(join(REPO, 'scripts/lib/dir-lock.mjs')));
+  w.up.fault.openai = (send) => {
+    acquireDirLock(lock, { waitMs: 5000, crashAfterS: 60 });
+    send(200, { id: 'resp_1', model: 'gpt-5.4-nano', status: 'completed', service_tier: 'default',
+      output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }], usage: { input_tokens: 1, output_tokens: 1 } });
+  };
+  try {
+    const r = await cli(LIVE, w.env);
+    assert.equal(r.code, 1, r.stderr);
+    assert.doesNotMatch(r.stderr, /refused/);
+    assert.equal(r.report.verdict, 'FAIL');
+    assert.equal(r.report.routes[2].requests, 1);
+    assert.match(r.report.close_fault, /run left open: budget: accounting is locked/);
+  } finally { releaseDirLock(lock); }
+}));
 
 test('a right charge with a wrong answer is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {
   const r = await cli(LIVE, w.env);
