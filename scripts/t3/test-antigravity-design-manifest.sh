@@ -86,7 +86,7 @@ if [ "$ACTIVE" -le "$WORKSPACE_SKILLS" ]; then ok "checkout lists $ACTIVE worksp
 for s in minerva:himmel-ops effort-assess:himmel-ops ticket-standard:himmel-ops grilling:lean-skills brainstorming:lean-skills writing-plans:lean-skills; do
     md="$ROOT/marketplace/plugins/${s#*:}/skills/${s%:*}/SKILL.md"
     expect_eq "worker Minerva skill ${s%:*} exists, is model-invocable and not excluded" \
-        "$([ -f "$md" ] && ! sed -n '2,/^---$/p' "$md" | grep -q '^disable-model-invocation: *true' && jq -e --arg n "${s%:*}" '.exclude | index($n) | not' "$ROOT/.agents/skills.json" >/dev/null && echo ok)" ok
+        "$([ -f "$md" ] && ! grep -q '^disable-model-invocation: *true' <<< "$(sed -n '2,/^---$/p' "$md")" &&jq -e --arg n "${s%:*}" '.exclude | index($n) | not' "$ROOT/.agents/skills.json" >/dev/null && echo ok)" ok
 done
 WORKER_N="$(jq -r '.profiles.worker.skillAllow | length' "$REGISTRY")"
 WORST=$((AGY_BUILTINS + WORKSPACE_SKILLS + SPARE + WORKER_N))
