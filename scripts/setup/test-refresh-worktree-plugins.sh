@@ -65,15 +65,17 @@ EOF
 
 versions() { jq -r --arg p "$2" --arg id "$3" '.plugins[$id][] | select(.projectPath == $p) | .scope + ":" + .version' "$1" | paste -sd, -; }
 baks() { find "$T" -maxdepth 1 -name 'installed_plugins.json.bak-*'; }
-now_ms() { node -e 'console.log(Date.now())'; }
 under_100ms() {
-    local label="$1" dir="$2" a b s e v ms
-    a="$(now_ms)"; b="$(now_ms)"; s="$(now_ms)"; bash "$REFRESH" --path "$dir"; e="$(now_ms)"
-    for v in "$a" "$b" "$s" "$e"; do
-        case "$v" in ''|*[!0-9]*) _fail "$label: under 100ms" "clock gave '$v'"; return ;; esac
-    done
-    ms=$(( e - s - (b - a) ))
-    [ "$ms" -ge 0 ] || ms=0
+    local label="$1" dir="$2" ms
+    ms="$(node -e '
+        const { spawnSync } = require("node:child_process");
+        const { performance } = require("node:perf_hooks");
+        const t0 = performance.now();
+        const r = spawnSync("bash", [process.argv[1], "--path", process.argv[2]], { stdio: "ignore" });
+        if (r.status !== 0) process.exit(r.status || 1);
+        console.log(Math.round(performance.now() - t0));
+    ' "$REFRESH" "$dir")" || { _fail "$label: under 100ms" "refresh failed"; return; }
+    case "$ms" in ''|*[!0-9]*) _fail "$label: under 100ms" "clock gave '$ms'"; return ;; esac
     if [ "$ms" -lt 100 ]; then _pass "$label: under 100ms (${ms}ms)"; else _fail "$label: under 100ms" "took ${ms}ms"; fi
 }
 
