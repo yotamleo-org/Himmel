@@ -12,7 +12,7 @@ TABLE="$HERE/thread-context-table.sh"
 mkdir -p "$work/home/.codex" "$work/t3/userdata" "$work/handover" "$work/bin" "$work/himmel" "$work/other" || exit 1
 export HOME="$work/home" XDG_STATE_HOME="$work/state" T3CODE_HOME="$work/t3" HANDOVER_DIR="$work/handover"
 export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
-unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES COMPACT_THREAD_TABLE
+unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES COMPACT_THREAD_TABLE HIMMEL_CONFIG_DIR
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/calls.log"\n' "$work" > "$work/bin/t3" || exit 1
 chmod +x "$work/bin/t3" || exit 1
 export PATH="$work/bin:$PATH" T3_SEND_BIN="$work/bin/t3"
@@ -141,11 +141,13 @@ has 'CT3 r3 wakes under the doc-name key' 'WAKE t3-ctx ACME-21 r3 pth=r3-p1 k=3 
 ! grep -Eq $'\tr3\t' <<< "$legacy" || bad 'CT3 r3 is not listed by --over-limit (no title ticket)'
 
 eq 'CT4 ask row' 'DECISION a1 pth=a1-p1 k=3 instance=codex_worker none reason=not-eligible' "$(status a1)"
-for id in s1 ar1 dup chf crd dsg dfl cch dg; do
+for id in s1 ar1 dup chf crd dfl cch; do
     case "$(status "$id")" in "DECISION $id pth=$id-p1 k=3 instance="*' none reason=not-eligible') ;; *) bad "CT4 $id is not-eligible: $(status "$id")" ;; esac
     lacks "CT4 $id never appears in a scan" " $id pth=" "$out"
 done
 lacks 'CT4 the ask thread is not in a scan' ' a1 pth=' "$out"
+has 'CT4 an Antigravity design thread is eligible' "$(line ACME-42 dsg 3 'handover reason=third-compaction' antigravity_worker antigravity 250000)" "$out"
+has 'CT4 a grok design thread is eligible' "$(line ACME-45 dg 3 'handover reason=third-compaction' grok_worker grok 180000)" "$out"
 
 rf="$(records_file)"
 has 'CT5 records hold the unmeasured generation' 'c1 c1-p1 0 unmeasured' "$(cat "$rf")"

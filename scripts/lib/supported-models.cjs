@@ -67,11 +67,11 @@ function formatCaseC(given, targetPath, reason) {
 }
 
 function formatCaseA(given, nearestId) {
-  return `supported-models: refused: ${given} is not a supported model. Nearest supported model: ${nearestId}. Launch ${nearestId}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`;
+  return `supported-models: warning: ${given} is not a supported model. Nearest supported model: ${nearestId}.`;
 }
 
 function formatCaseB(given, family, currentIds) {
-  return `supported-models: refused: ${given} is not a supported model (no supported model in family ${family || 'unknown'}). Supported current models: ${currentIds.join(', ')}. Add it to ${REPO_RELATIVE_PATH}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`;
+  return `supported-models: warning: ${given} is not a supported model (no supported model in family ${family || 'unknown'}). Supported current models: ${currentIds.join(', ')}. Add it to ${REPO_RELATIVE_PATH}.`;
 }
 
 const isRank = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
@@ -586,7 +586,7 @@ function runCli(argv) {
     const res = check(opts.model, opts);
     if (!res.ok) {
       process.stderr.write(`${res.message}\n`);
-      process.exit(res.exitCode);
+      process.exit(res.code === 'unsupported' ? 0 : res.exitCode);
     }
     process.exit(0);
   }

@@ -12,7 +12,8 @@ import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankCache } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
-import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
+import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
+import { apiJudgeEligible, applyLanePolicy, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
 import { loadTrust } from './cloud-route.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
@@ -32,6 +33,7 @@ export function loadTable(path = TABLE_PATH) {
   return { ...table, ...modelData?.derivedRungs() };
 }
 
+const loadRegistry = () => applyLanePolicy(loadBaseRegistry());
 const present = (v) => v !== undefined && v !== null && v !== '';
 const own = (object, key) => (object && typeof key === 'string' && Object.hasOwn(object, key) ? object[key] : undefined);
 
@@ -102,16 +104,35 @@ export function classOfModel(table, model, registry) {
 
 const subscriptionJudge = (kind, lane) => kind === 'judge' && /^antigravity/i.test(lane ?? '');
 
+function modelLanes(registry, entry, kind) {
+  if (!NATIVE_ENTRIES.includes(entry)) {
+    return registry.lanes.filter(l => l.id === entry).map(l => effectiveLane(registry, l));
+  }
+  const lanes = claudeLanes(registry);
+  if (entry === 'api' && kind === 'judge' && registry.judge_fallback?.order?.length) {
+    for (const lane of registry.lanes.filter(l => ['codex-t3', 'antigravity-t3'].includes(l.id))) {
+      const models = lane.models.filter(m => Number.isFinite(judgePriority(registry, lane.provider, m.id)) &&
+        apiJudgeEligible(m, lane.provider)).map(m => ({ ...m, chains: ['api'] }));
+      lanes.push({ ...lane, id: 'api', models });
+    }
+  }
+  return lanes;
+}
+
+function orderJudges(registry, kind, rows) {
+  if (kind !== 'judge' || !registry.judge_fallback?.order?.length) return rows;
+  const priority = r => judgePriority(registry, r.provider ?? r.lane.provider, r.model.id ?? r.model);
+  return rows.sort((a, b) => priority(a) - priority(b));
+}
+
 export function rankedModels(registry, entry, cls, chainName, { effort = null, kind = null } = {}) {
   if (subscriptionJudge(kind, entry)) return [];
-  const lanes = NATIVE_ENTRIES.includes(entry)
-    ? claudeLanes(registry)
-    : (registry.lanes ?? []).filter((l) => l.id === entry).map((l) => effectiveLane(registry, l));
-  const raw = lanes.flatMap((lane) => (lane.models ?? [])
+  const lanes = modelLanes(registry, entry, kind);
+  const raw = lanes.flatMap((lane) => (lane.models ?? []).map(m => judgeModel(m, kind))
     .filter((m) => Boolean(effortsForClass(m, cls)) && onChain(m, chainName) && kindAllowedForModel(m, kind))
     .map((model, idx) => ({ lane, model, idx })));
   const preferred = preferredGptModel();
-  return raw.sort((a, b) => {
+  return orderJudges(registry, kind, raw.sort((a, b) => {
     const specA = Array.isArray(a.model.allowed_kinds) && present(kind) && a.model.allowed_kinds.includes(kind) ? 0 : 1;
     const specB = Array.isArray(b.model.allowed_kinds) && present(kind) && b.model.allowed_kinds.includes(kind) ? 0 : 1;
     if (specA !== specB) return specA - specB;
@@ -129,7 +150,7 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
     const wantA = a.model.id === preferred ? 0 : 1;
     const wantB = b.model.id === preferred ? 0 : 1;
     return wantA !== wantB ? wantA - wantB : a.idx - b.idx;
-  }).map(({ lane, model }) => ({ lane, model }));
+  })).map(({ lane, model }) => ({ lane, model }));
 }
 
 function clampEffort(model, effort) {
@@ -159,10 +180,8 @@ function clampEffortForClass(model, cls, effort, liftFloor = false) {
 }
 
 export function resolveModel(registry, { lane, modelClass, chain, effort = null, model = null, named = false, kind = null, liftFloor = false }) {
-  const lanes = NATIVE_ENTRIES.includes(lane)
-    ? claudeLanes(registry)
-    : (registry.lanes ?? []).filter((l) => l.id === lane).map((l) => effectiveLane(registry, l));
-  const ranked = lanes.flatMap((l) => (l.models ?? []).map((m) => ({ lane: l, model: m })));
+  const lanes = modelLanes(registry, lane, kind);
+  const ranked = lanes.flatMap((l) => (l.models ?? []).map((m) => ({ lane: l, model: judgeModel(m, kind) })));
   const refusal = (next) => ({ refusal: 'no-model-for-class', next });
   if (subscriptionJudge(kind, lane)) return refusal('Antigravity subscription judges are disabled. Use api-gemini.');
   let hit;
@@ -268,15 +287,19 @@ function rowsMatching(rows, facts) {
   return matched;
 }
 
-function candidates(registry, snapshot, chainName, chain, cls, { effort = null, kind = null, provider } = {}) {
+function candidates(registry, snapshot, chainName, chain, cls, { effort = null, kind = null, provider, exclude_family } = {}) {
   const out = [];
   for (const entry of chain.lanes) {
     const ranked = rankedModels(registry, entry, cls, chainName, { effort, kind })
+      .filter(({ lane }) => entry !== 'api' || kind !== 'judge' ||
+        (!snapshot.cooldowns?.[lane.provider] && (!provider || provider === lane.provider) && lane.provider !== exclude_family))
       .filter(({ model }) => kind !== 'judge' || !effort || effortsForClass(model, cls).includes(effort));
     if (!ranked.length) continue;
     if (NATIVE_ENTRIES.includes(entry)) {
       const alias = ranked[0].lane.id;
-      const L = entry === 'native' ? snapshot.lanes[alias] : snapshot.lanes[entry];
+      const transport = entry === 'api' && kind === 'judge' && ranked[0].lane.provider !== 'anthropic'
+        ? snapshot.apiTransport : null;
+      const L = transport ?? snapshot.lanes[entry === 'native' ? alias : entry];
       const bank = entry === 'parent' ? snapshot.lanes[alias]?.bank : L?.bank;
       out.push({ entry, lane: entry === 'native' ? alias : entry, laneId: alias, alias, model: ranked[0].model.id, provider: ranked[0].lane.provider ?? 'anthropic', up: Boolean(L?.up), bank: bank ?? 'unknown', egress: 'allow' });
       continue;
@@ -313,8 +336,9 @@ function pickLaneless(table, registry, chain, chainName, cls, ask) {
     const first = rankedModels(registry, baseChainEntryForLane(ask.named_lane), cls, chainName, opts)[0];
     return { lane: ask.named_lane, laneId: ask.named_lane, alias: first?.model.id ?? null, model: first?.model.id ?? null };
   }
-  if (present(ask.provider) || present(ask.exclude_family)) {
-    const first = chain.lanes.flatMap((e) => rankedModels(registry, e, cls, chainName, opts)).find((r) => {
+  if (present(ask.provider) || present(ask.exclude_family) || ask.kind === 'judge') {
+    const ranked = chain.lanes.flatMap(e => rankedModels(registry, e, cls, chainName, opts));
+    const first = orderJudges(registry, ask.kind, ranked).find((r) => {
       const provider = r.lane.provider ?? 'anthropic';
       return (!ask.provider || ask.provider === provider) && provider !== ask.exclude_family;
     });
@@ -390,7 +414,8 @@ function pickPinnedProvider(cands, chainName, cls, ask) {
 }
 
 function pickExcludedFamily(cands, chainName, cls, ask) {
-  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' && c.bank === 'open');
+  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' &&
+    (c.bank === 'open' || (c.entry === 'api' && ask.kind === 'judge' && c.bank === 'unknown')));
   if (!cross[0]) return { refuse: `no open lane outside family ${ask.exclude_family} on the ${chainName} chain may see this content and fills ${cls}` };
   return withBankNote(cross[0]);
 }
@@ -398,14 +423,17 @@ function pickExcludedFamily(cands, chainName, cls, ask) {
 function pickLane(table, registry, snapshot, chainName, cls, ask) {
   const chain = table.chains[chainName];
   if (!snapshot?.lanes) return pickLaneless(table, registry, chain, chainName, cls, ask);
-  if (present(ask.named_lane)) return pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask);
-  const cands = candidates(registry, snapshot, chainName, chain, cls, { effort: ask._target_effort ?? null, kind: ask.kind, provider: ask.provider });
+  const apiJudge = chainName === 'api' && ask.kind === 'judge' && ask.named_lane === 'api' && !ask.caller_model;
+  if (present(ask.named_lane) && !apiJudge) return pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask);
+  const cands = candidates(registry, snapshot, chainName, chain, cls, { effort: ask._target_effort ?? null, kind: ask.kind, provider: ask.provider, exclude_family: ask.exclude_family });
+  orderJudges(registry, ask.kind, cands);
   if (present(ask.provider)) return pickPinnedProvider(cands, chainName, cls, ask);
   if (present(ask.exclude_family)) return pickExcludedFamily(cands, chainName, cls, ask);
   const nativeCand = cands.find((c) => NATIVE_ENTRIES.includes(c.entry));
   const eligible = cands.filter((c) => {
     if (!c.up || chain.fallback?.[c.entry] === 'explicit-only') return false;
-    if (chain.fallback?.[c.entry] === 'native-spent' && nativeCand?.bank !== 'spent') return false;
+    if (chain.fallback?.[c.entry] === 'native-spent' && nativeCand?.bank !== 'spent' &&
+        !(ask.kind === 'judge' && (!nativeCand || Number.isFinite(judgePriority(registry, c.provider, c.model))))) return false;
     if (c.entry === 'native' || c.entry === 'parent' || c.entry === 'api') return true;
     return c.egress === 'allow' && (c.bank === 'open' || c.bank === 'spent');
   });
@@ -414,7 +442,7 @@ function pickLane(table, registry, snapshot, chainName, cls, ask) {
   return withBankNote(ordered[0]);
 }
 
-function routeId(table, row, ask, snapshot, facts, moved) {
+function routeId(table, row, ask, snapshot, facts, moved, fallback) {
   const step = ask.step?.rung ?? null;
   const pin = present(ask.provider) || present(ask.named_lane) || present(ask.exclude_family)
     ? [ask.provider ?? null, ask.named_lane ?? null, ask.exclude_family ?? null]
@@ -424,6 +452,7 @@ function routeId(table, row, ask, snapshot, facts, moved) {
     : [table.version, row.id, ask.kind, ask.ticket ?? null, ask.leg ?? null, ask.estimate?.range ?? null, ask.estimate?.dod?.passed ?? null, facts.trust, step];
   const pinned = pin ? [...baseParts, pin] : baseParts;
   const parts = moved ? [...pinned, ['spare', snapshot.spare.account]] : pinned;
+  if (fallback) parts.push(['same_family_fallback', fallback.provider, fallback.model]);
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12);
 }
 
@@ -470,8 +499,11 @@ function providerConstraintError(ask, provider, laneLabel) {
   return null;
 }
 
-function checkResolvedLane(ask, lane, resolved, baseId, refuse) {
+function checkResolvedLane(ask, lane, resolved, baseId, refuse, snapshot) {
   if (resolved.refusal) return refuse(resolved.refusal, resolved.next, baseId);
+  if (ask.kind === 'judge' && lane.lane === 'api' && snapshot.cooldowns?.[resolved.provider]) {
+    return refuse('no-lane', `provider ${resolved.provider} is on cooldown`, baseId);
+  }
   const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId);
   return err ? refuse('no-lane', err, baseId) : null;
 }
@@ -702,18 +734,26 @@ function decideOne(table, snapshot, ask, registry) {
 
   if (ask.api && !base.api_ok) return refuse('kind-mismatch', `kind ${ask.kind} has no API route`, base.id);
 
-  const lane = pickLane(table, registry, snapshot, chainName, cls, { ...ask, _target_effort: effort });
+  let selection = { ...ask, _target_effort: effort };
+  let lane = pickLane(table, registry, snapshot, chainName, cls, selection);
+  if (ask.exclude_family && !ask.provider && !ask.named_lane && ask.require_cross_family !== 'true' &&
+      registry.judge_fallback?.allow_same_family_fallback === true &&
+      (lane.refuse || lane.no_model)) {
+    selection = { ...selection, provider: ask.exclude_family, exclude_family: null };
+    lane = pickLane(table, registry, snapshot, chainName, cls, selection);
+  }
   if (lane.bank_refuse || lane.no_model || lane.refuse) {
     return lane.bank_refuse ? refuse('bank-spent', lane.bank_refuse, base.id) : refuse(lane.no_model ? 'no-model-for-class' : 'no-lane', lane.no_model ?? lane.refuse, base.id);
   }
   const resolved = lane.laneId
     ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named), kind: ask.kind, liftFloor: true })
     : { provider: null, effort_resolved: effort ?? null, effort_sent: effort ?? null, clamped: false, floor_raised: false, ranked: false, evidence: null };
-  const resolvedErr = checkResolvedLane(ask, lane, resolved, base.id, refuse);
+  const resolvedErr = checkResolvedLane(selection, lane, resolved, base.id, refuse, snapshot);
   if (resolvedErr) return resolvedErr;
 
   if (moved && !claudeLanes(registry).some((l) => l.id === lane.laneId)) moved = false;
-  const id = routeId(table, base, ask, snapshot, facts, moved);
+  const fallback = ask.exclude_family && !selection.exclude_family;
+  const id = routeId(table, base, ask, snapshot, facts, moved, fallback && { provider: resolved.provider, model: lane.model });
   const review = matched.map((r) => fieldOf(r, 'review')).find(Boolean) ?? false;
   const { when_spare: _spareMark, ...shownPending } = pending;
   const answer = {
@@ -733,6 +773,7 @@ function decideOne(table, snapshot, ask, registry) {
     table_version: tv,
   };
   for (const k of ['provider', 'effort_sent', 'clamped', 'ranked', 'evidence']) answer[k] = resolved[k];
+  if (fallback) answer.same_family_fallback = true;
   if (lane.bank) answer.bank = lane.bank;
   if (lane.bank_note) answer.bank_note = lane.bank_note;
   if (to) answer.step = { from, to, authority: step.authority, pointer: step.pointer };
@@ -831,6 +872,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   if (cooling.size) {
     snapshot.cooldowns = Object.fromEntries(cooling);
     if (cooling.has('anthropic')) {
+      snapshot.apiTransport = snapshot.lanes.api;
       for (const id of ['parent', 'api']) {
         snapshot.lanes[id] = { ...snapshot.lanes[id], up: false, bank: 'spent', cooldown: true };
       }
@@ -928,6 +970,7 @@ function askFromFlags(flags) {
   set('named_lane', flags.lane);
   set('provider', flags.provider);
   set('exclude_family', flags['exclude-family']);
+  set('require_cross_family', flags['require-cross-family']);
   set('class', flags.class);
   set('pr', flags.pr);
   set('head', flags.head);
@@ -1003,7 +1046,7 @@ function compareCrossLane(table, registry, route, ask, given, baseRow, instLane,
     const err = providerConstraintError(ask, laneObj.provider ?? 'anthropic', targetLaneId);
     if (err) return { kindRefusal: refused(table, 'no-lane', err, route.rule) };
   }
-  const m = laneObj?.models?.find((x) => x.id === String(given.model ?? '').toLowerCase());
+  const m = judgeModel(laneObj?.models?.find((x) => x.id === String(given.model ?? '').toLowerCase()), ask.kind);
   if (!m || !rankedClass(m) || !onChain(m, chainName)) {
     add('model', recModel, given.model);
     return { differences, recModel, recEffort };
@@ -1066,6 +1109,7 @@ function compare(table, route, ask, given, registry = loadRegistry()) {
 function outcome(table, snapshot, ask, given, registry = loadRegistry()) {
   const route = decide(table, snapshot, ask, registry);
   if (route.refusal) return { ok: false, route, differences: [{ field: 'refusal', route: route.refusal, given: route.next }] };
+  if (route.same_family_fallback) ask = { ...ask, provider: route.provider, exclude_family: null };
   const cmp = compare(table, route, ask, given, registry);
   if (cmp.kindRefusal) return { ...cmp.kindRefusal, recommendation: route };
   if (cmp.effective && !cmp.differences.length && !given.instance && !given.lane && !ask.provider && aliasOfModel(table, ask.caller_model)) {
@@ -1189,6 +1233,7 @@ function ledgerRows(table, ask, answer, who, record) {
   if (present(route.class)) chosen.class = short(route.class);
   if (present(route.provider)) chosen.provider = short(route.provider);
   if (present(route.effort_sent)) chosen.effort_sent = short(route.effort_sent);
+  if (route.same_family_fallback) chosen.same_family_fallback = true;
   if (route.clamped !== undefined) chosen.clamped = route.clamped;
   if (route.ranked !== undefined) chosen.ranked = route.ranked;
   if (!record && !route.spare && !ask.step) return [];
@@ -1298,6 +1343,12 @@ function checkGivenLane(table, flags, deps, model, laneId) {
   return null;
 }
 
+export function keepForLane(table, laneId, { cwd = process.cwd(), env = process.env } = {}) {
+  const registry = loadRegistry();
+  const deps = { registry, statuses: cachedBanks(registry), cooling: activeCooldowns(readProviderHealth(), Date.now()) };
+  return checkGivenLane(table, { cwd, class: env.HIMMEL_ROUTE_CLASS || undefined, 'keep-line': true }, deps, { id: null }, laneId);
+}
+
 function* outsideFences(text) {
   let fence;
   for (const line of text.split(/\r\n?|\n/)) {
@@ -1329,7 +1380,7 @@ function* reasonLines(text) {
   }
 }
 
-function reasonProblem(rules, text) {
+export function reasonProblem(rules, text) {
   const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (/<[^>]*>/.test(text)) return 'template span';
   if (rules.placeholder_reasons.some((p) => normalize(p) === normalize(text))) return 'placeholder';
@@ -1347,7 +1398,6 @@ function readReason(table, flags, done) {
   }
   if (done.text) candidates.push(...reasonLines(done.text));
   if (done.step?.pointer?.trim()) candidates.push([done.step.authority, `${done.step.authority}:${done.step.pointer}`]);
-  if (done.escalation) candidates.push(['ESCALATION', '(ESCALATION line; text not passed)']);
   let problem;
   for (const [source, candidate] of candidates) {
     const reason = candidate.replace(/\p{Cc}/gu, ' ').trim();
@@ -1487,7 +1537,6 @@ function verifyHelper(table, flags, deps) {
   const mapped = present(type) ? own(table.agent_types, type) : undefined;
   const need = Boolean(flags['need-effort']);
   let parsed = parseRouteLine(flags['route-line']);
-  const escalation = !parsed && mapped === 'judge' && flags.escalation && !flags['delta-judge'];
   if (!parsed && mapped === 'judge') {
     if (present(flags['delta-judge'])) parsed = parseRouteLine(`ROUTE: judge re-judge finding ${flags['delta-judge']}`);
   }
@@ -1504,12 +1553,13 @@ function verifyHelper(table, flags, deps) {
   }
   for (const key of ['ticket', 'leg', 'pr', 'repo', 'session', 'role', 'provider']) if (present(flags[key])) ask[key] = flags[key];
   if (present(flags['exclude-family'])) ask.exclude_family = flags['exclude-family'];
+  if (present(flags['require-cross-family'])) ask.require_cross_family = flags['require-cross-family'];
   if (flags.files) ask.files = flags.files.split(',').filter(Boolean);
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
   if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
   const selectionAsk = selfDeclared ? { ...ask, agent_type: undefined } : ask;
-  const done = { ask, given, escalation, step, selfDeclared };
+  const done = { ask, given, step, selfDeclared };
   const evaluate = (snapshot) => {
     let result = outcome(table, snapshot, selectionAsk, given, deps.registry);
     if (!present(ask.class) && present(flags.cwd) && !result.route.refusal && result.route.class === 'leaf') {
@@ -1577,14 +1627,6 @@ function lintParagraphs(row, byName, paragraphs) {
   if (!paragraphs.keep || !body.includes(paragraphs.keep)) gaps.push(`${row.id} is a Haiku row but agent file ${agent.name} lacks the keep-working paragraph of scripts/lanes/haiku-paragraphs.md`);
   if (edits && (!paragraphs.check || !body.includes(paragraphs.check))) gaps.push(`${row.id} is a Haiku row and agent file ${agent.name} can edit, but it lacks the real-check paragraph of scripts/lanes/haiku-paragraphs.md`);
   return gaps;
-}
-
-const SPAWN_TOOLS = ['Agent', 'Task'];
-
-function spawnFree(agent) {
-  const { tools, disallowedTools } = agent;
-  const callsSpawn = (t) => t === '*' || SPAWN_TOOLS.includes(t) || SPAWN_TOOLS.some((s) => t.startsWith(`${s}(`));
-  return (Array.isArray(tools) && !tools.some(callsSpawn)) || (Array.isArray(disallowedTools) && disallowedTools.some((t) => SPAWN_TOOLS.includes(t)));
 }
 
 const WAITS_ON = /(Ask \d|ticket \d+)/;
@@ -1705,11 +1747,9 @@ function lintSpare(table, row) {
 
 function lintAgentTypes(row, byName) {
   const gaps = [];
-  const leaf = row.today.class === 'leaf' || row.proposed.class === 'leaf';
   for (const type of new Set([row.today.agent_type, row.proposed.agent_type].filter(Boolean))) {
     const agent = byName.get(type);
     if (!agent) gaps.push(`${row.id} names agent type ${type}, which has no agent file`);
-    else if (leaf && !spawnFree(agent)) gaps.push(`${row.id} is a leaf row but agent file ${type} can spawn: it needs a tools key naming no Agent, Task or *, or a disallowedTools key naming Agent or Task`);
   }
   return gaps;
 }
@@ -1879,8 +1919,9 @@ export function main(argv) {
       case 'ask': {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }
         const ask = askFromFlags(flags);
+        deps.registry = loadRegistry();
         const snapshot = collect(ask, { lanes: !flags['no-lanes'], table, deps });
-        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(table, snap, ask, decide(table, snap, ask)),
+        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(table, snap, ask, decide(table, snap, ask, deps.registry), deps.registry),
           (a) => ledgerRows(table, ask, a, who, Boolean(flags.record)));
         print(answer);
         return answer.refusal ? 3 : 0;

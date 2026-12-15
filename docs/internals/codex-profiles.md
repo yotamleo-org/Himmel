@@ -4,6 +4,11 @@ A Codex thread in T3 Code can start on `codex_design` or `codex_creative`: the s
 diagram, slide and video skills as the Antigravity design and creative profiles
 (`docs/internals/t3-antigravity-profiles.md`), plus a GPT prompting guide in place of the Gemini one.
 
+Both profiles are UI and media profiles (`uiProfile: true`). Each carries a `purpose` string in
+`scripts/codex/codex-profiles.json`, printed by `codex-profiles.sh --purposes` and shown in the T3
+instance name. A Minerva spec or plan goes to plain `codex`, whose default plugin set
+(`scripts/codex/himmel-plugin-set.conf`) includes `lean-skills` for it.
+
 ## Why a home per profile
 
 Codex enables a plugin only from `config.toml`. On codex-cli 0.177.1 a launch argument such as

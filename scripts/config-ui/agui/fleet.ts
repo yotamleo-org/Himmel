@@ -22,6 +22,7 @@
 // per from→to pair and a row's bus counts what is waiting on it (busOf). Read-only: no store is created.
 //
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -73,6 +74,7 @@ export type ProcessOrphan = { pid: number; owner: string; startedAt: number; kin
 export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
   provider: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; pullRequests: number; backgroundTasks: number; pids: number[];
+  sharedPids?: number[];
 };
 export type Usage = {
   calls: number; input: number; output: number; cacheRead: number; cacheCreate: number; costEq: number | null;
@@ -296,7 +298,6 @@ function countRole(r: CountRow, profiles: Set<string>, chiefTitles: Set<string>)
   if (!profiles.has(profile)) profile = "";
   if (/-(chief|console)$/i.test(title) || chiefTitles.has(title) || profile === "chief") return "chief";
   if (/(^|[^a-z0-9])coordinator([^a-z0-9]|$)/i.test(title)) return "coordinator";
-  if (instance === "antigravity_design" || profile === "design") return "design";
   if (r.driver === "claudeAgent") return !r.model.startsWith("claude-haiku-") && WORKER_PROFILES.has(profile) ? "claude_worker" : "claude_standard";
   return (r.driver && Object.hasOwn(DRIVER_ROLE, r.driver) ? DRIVER_ROLE[r.driver] : null) ?? "default";
 }
@@ -329,7 +330,20 @@ function countsOf(db: Database, scope: string | null, env: Record<string, string
 }
 
 const STORE_TTL_MS = 4_000, STORE_BUSY_MS = 3_000, STORE_KEEP = 4;
-type StoreRead = { rows: LineageRow[]; counts: T3Counts | null };
+export type ProviderLinks = { bound: { instance: string; thread: string }[]; natives: { native: string; thread: string }[] };
+const BOUND_QUERY = `SELECT s.provider_instance_id AS instance, b.thread_id AS thread FROM orchestration_v2_projection_provider_sessions s
+  JOIN orchestration_v2_projection_provider_session_bindings b ON b.provider_session_id = s.provider_session_id
+  WHERE s.status <> 'stopped' AND s.provider_instance_id IS NOT NULL AND b.thread_id IS NOT NULL`;
+const NATIVE_QUERY = `SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS native,
+    CASE WHEN p.thread_id LIKE 'thread:subagent:%' THEN COALESCE(up.thread_id, p.thread_id) ELSE p.thread_id END AS thread
+  FROM orchestration_v2_projection_provider_threads p
+  LEFT JOIN orchestration_v2_projection_provider_threads up ON up.provider_thread_id = json_extract(p.payload_json, '$.forkedFrom.providerThreadId')
+  WHERE p.driver = 'codex' AND p.thread_id IS NOT NULL`;
+function linksOf(db: Database): ProviderLinks {
+  const all = <T>(sql: string): T[] => { try { return db.query(sql).all() as T[]; } catch { return []; } };
+  return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY) };
+}
+type StoreRead = { rows: LineageRow[]; counts: T3Counts | null; links: ProviderLinks };
 type Store = { db: Database; ino: number; at: number; version: number | null; read: StoreRead | null; reads: number };
 const stores = new Map<string, Store>();
 function dropStore(file: string) {
@@ -374,7 +388,7 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
       const version = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
       if (!s.read || version !== s.version) {
         const scope = projectScope(db, projectOf(opts));
-        s.read = { rows: db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[], counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")) };
+        s.read = { rows: db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[], counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")), links: linksOf(db) };
         s.version = version;
         s.reads++;
       }
@@ -414,10 +428,15 @@ function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, r
   } catch { return null; }
 }
 
+const pidsOf = (owned: OwnedPid[]) => {
+  const shared = owned.filter((o) => o.shared).map((o) => o.pid);
+  return { pids: owned.map((o) => o.pid), ...(shared.length ? { sharedPids: shared } : {}) };
+};
+
 function t3ThreadsOfTree(tree: T3Tree, read: T3Read | null): T3Thread[] {
   return tree.nodes.map((n) => ({
     threadId: n.threadId, title: n.title, state: n.state, waitingOn: null, provider: n.instance, model: n.model, createdAt: n.createdAt, updatedAt: n.updatedAt,
-    pullRequests: n.prs.length, backgroundTasks: 0, pids: (read?.owned ?? []).filter((o) => o.thread === n.threadId).map((o) => o.pid),
+    pullRequests: n.prs.length, backgroundTasks: 0, ...pidsOf((read?.owned ?? []).filter((o) => o.thread === n.threadId)),
   }));
 }
 
@@ -430,7 +449,7 @@ export type OwnedDeps = {
   proc: string; userdata: string; appSlice: string;
 };
 export type OwnedThread = { id: string; worktree: string | null };
-export type OwnedPid = { pid: number; thread: string | null };
+export type OwnedPid = { pid: number; thread: string | null; shared?: boolean };
 export const runCmd = (cmd: string, args: string[]) => new Promise<string | null>((ok) => {
   execFile(cmd, args, { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => ok(err && (err.killed || err.signal || typeof err.code === "string") ? null : stdout || (err ? null : "")));
 });
@@ -492,13 +511,14 @@ async function registryOf(deps: OwnedDeps): Promise<RegistryFile[]> {
   return out;
 }
 
-async function cgroupScopes(deps: OwnedDeps): Promise<number[][]> {
-  const scopes: number[][] = [];
+type AgentScope = { name: string; members: number[] };
+async function cgroupScopes(deps: OwnedDeps): Promise<AgentScope[]> {
+  const scopes: AgentScope[] = [];
   const walk = async (dir: string, agents: boolean, depth: number): Promise<void> => {
     for (const n of await deps.fs.list(dir).catch(() => [] as string[])) {
-      if (agents && /^t3code-(?:claude|acp)-[^/]+\.scope$/.test(n)) {
+      if (agents && /^t3code-(?:claude|acp|codex)-[^/]+\.scope$/.test(n)) {
         const raw = await deps.fs.read(join(dir, n, "cgroup.procs")).catch(() => "");
-        scopes.push(raw.split("\n").flatMap((l) => (/^\d+$/.test(l.trim()) ? [Number(l.trim())] : [])));
+        scopes.push({ name: n, members: raw.split("\n").flatMap((l) => (/^\d+$/.test(l.trim()) ? [Number(l.trim())] : [])) });
       } else if (depth < 4 && /^app-t3code[^/]*\.slice$/.test(n)) await walk(join(dir, n), agents || n.startsWith("app-t3code-agents"), depth + 1);
     }
   };
@@ -507,7 +527,20 @@ async function cgroupScopes(deps: OwnedDeps): Promise<number[][]> {
 }
 
 type Proc = { ppid: number; start: string; cmd: string[] };
-export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[]): Promise<OwnedPid[]> {
+const LOADED_THREAD = /\/thread-writer-locks\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/;
+async function loadedNatives(deps: OwnedDeps, pids: number[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const pid of pids) {
+    const dir = join(deps.proc, String(pid), "fd");
+    await mapLimit(await deps.fs.list(dir).catch(() => [] as string[]), 32, async (fd) => {
+      const id = LOADED_THREAD.exec(await deps.fs.link(join(dir, fd)).catch(() => ""))?.[1];
+      if (id) out.add(id);
+    });
+  }
+  return out;
+}
+
+export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: ProviderLinks = { bound: [], natives: [] }): Promise<OwnedPid[]> {
   const linux = deps.platform !== "darwin";
   const reg = await registryOf(deps);
   const bare = threads.filter((t) => !t.worktree);
@@ -550,7 +583,7 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[]): Promis
 
   const scopes = linux ? await cgroupScopes(deps) : [];
   const owned = new Map<number, number>();
-  scopes.forEach((members, i) => { for (const pid of members) owned.set(pid, i); });
+  scopes.forEach(({ members }, i) => { for (const pid of members) owned.set(pid, i); });
   const outside = [...roots].filter((pid) => !owned.has(pid));
   for (const pid of outside) owned.set(pid, -1);
   if (outside.length) {
@@ -606,9 +639,33 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[]): Promis
     const t = own.get(pid);
     if (scope >= 0 && t) byScope.set(scope, (byScope.get(scope) ?? new Set()).add(t));
   }
-  return [...owned.keys()].sort((a, b) => a - b).map((pid) => {
-    const siblings = byScope.get(owned.get(pid)!);
-    return { pid, thread: own.get(pid) ?? (siblings?.size === 1 ? [...siblings][0] : null) };
+  const instanceOf = new Map(links.bound.map((b) => [createHash("sha256").update(b.instance).digest("hex"), b.instance]));
+  const acpInstance = await Promise.all(scopes.map(async ({ name, members }) => {
+    if (!name.startsWith("t3code-acp-")) return null;
+    for (const pid of members) {
+      const argv = await argvOf(pid), at = argv.indexOf("--gemini-dir");
+      const found = at < 0 ? undefined : instanceOf.get(basename(argv[at + 1] ?? ""));
+      if (found) return found;
+    }
+    return null;
+  }));
+  const threadOfNative = new Map(links.natives.map((n) => [n.native, n.thread]));
+  const listed = new Set(threads.map((t) => t.id));
+  const linked = await Promise.all(scopes.map(async ({ name, members }, i): Promise<Set<string> | null> => {
+    const tagged = members.flatMap((pid) => tags.get(pid) ?? []);
+    if (name.startsWith("t3code-codex-")) return new Set([...tagged, ...[...await loadedNatives(deps, members)].map((id) => threadOfNative.get(id) ?? `native:${id}`)]);
+    const instance = acpInstance[i];
+    if (!instance || acpInstance.filter((x) => x === instance).length !== 1) return null;
+    return new Set([...tagged, ...links.bound.filter((b) => b.instance === instance).map((b) => b.thread)]);
+  }));
+  return [...owned.keys()].sort((a, b) => a - b).flatMap((pid): OwnedPid[] => {
+    const scope = owned.get(pid)!, set = linked[scope];
+    if (set) {
+      const mine = [...set].filter((t) => listed.has(t));
+      return mine.length ? mine.map((thread) => ({ pid, thread, ...(set.size > 1 ? { shared: true } : {}) })) : [{ pid, thread: null }];
+    }
+    const siblings = byScope.get(scope);
+    return [{ pid, thread: own.get(pid) ?? (siblings?.size === 1 ? [...siblings][0] : null) }];
   });
 }
 
@@ -621,7 +678,7 @@ async function ownedOf(opts: { env: Record<string, string | undefined> } & Owned
   const key = `${deps.userdata}\0${deps.platform}\0${deps.proc}\0${deps.appSlice}`, hit = ownedCache.get(key);
   if (hit && hit.rows === store && Date.now() - hit.at < ttl) return { threads: [], owned: hit.value };
   let value: OwnedPid[] = hit?.value ?? [];
-  try { value = await ownedPids(deps, store.rows.map((r) => ({ id: r.id, worktree: r.worktree || null }))); } catch { }
+  try { value = await ownedPids(deps, store.rows.map((r) => ({ id: r.id, worktree: r.worktree || null })), store.links); } catch { }
   ownedCache.set(key, { at: Date.now(), rows: store, value });
   return { threads: [], owned: value };
 }

@@ -2365,7 +2365,9 @@ function probeBridgePollerCountPosix(ctx) {
   if (!pollerPath) {
     return { actual: 'degraded', detail: 'poller-count check needs ctx.repoRoot to anchor pgrep -f, none provided' };
   }
-  const fallback = posixVerifiedPgrepMatches(pollerPath, procRoot, env, thisCheckoutAnchor, ctx.repoRoot);
+  const platform = ctx.platform || process.platform;
+  const fallbackPattern = platform === 'darwin' ? POLLER_SWEEP_PATTERN : pollerPath;
+  const fallback = posixVerifiedPgrepMatches(fallbackPattern, procRoot, env, thisCheckoutAnchor, ctx.repoRoot);
   if (fallback.error) {
     return { actual: 'degraded', detail: `pgrep poller-count query failed: ${fallback.error.message}` };
   }

@@ -29,6 +29,7 @@ LAUNCH = "scripts/lanes/plugin-profiles.json"
 RESOLVER = "scripts/lanes/plugin-profiles.mjs"
 ROUTES = "scripts/lanes/routing-table.json"
 AGY = "scripts/t3/antigravity-profiles.json"
+CODEX = "scripts/codex/codex-profiles.json"
 KINDS = ["install", "launch", "agent", "route", "antigravity"]
 CLI = "claude"
 MARKER = ("<maintainer grant: no direct launch line; operator uses profile-settings.sh {n} "
@@ -166,6 +167,7 @@ for name, p in (agy.get("profiles") or {}).items():
                          launch=f"bash scripts/t3/antigravity-profiles.sh --apply --profile {name}", source=AGY))
 
 entries.sort(key=lambda e: (KINDS.index(e["kind"]), e["name"]))
+codex = load(CODEX) or {}
 
 if problems:
     for p in problems:
@@ -218,6 +220,19 @@ lines.append(f"- {join('`' + n + '`' for n in both)} appear in both `{LAUNCH}` a
 agy_only = sorted(e["name"] for e in entries if e["kind"] == "antigravity" and not by("launch", e["name"]))
 lines.append(f"- Antigravity-only (not in `{LAUNCH}`): {join('`' + n + '`' for n in agy_only)}"
              + (" — `creative` exists only in `scripts/t3/antigravity-profiles.json`." if "creative" in agy_only else "."))
+lines += ["", "## T3 provider instances and profile purposes", "",
+          f"Built-in rows are literals in the generator; the rest read `purpose` and `uiProfile` from `{LAUNCH}`, `{AGY}` and `{CODEX}`.",
+          "UI-only instances are for UI/UX and visual or creative work, not for Minerva specs, plans, critics or judges.", "",
+          "| T3 instance | harness | profile | UI-only | purpose |", "|---|---|---|---|---|"]
+t3_rows = [("claudeAgent", "Claude", "-", False, "Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>)"),
+           ("codex", "Codex", "-", False, "Built-in plain Codex default (code builds, Minerva specs/plans, critics & research)"),
+           ("antigravity", "Antigravity", "-", False, "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)")]
+for prefix, harness, registry in (("claudeAgent_", "Claude", launch), ("antigravity_", "Antigravity", agy), ("codex_", "Codex", codex)):
+    for name, p in sorted((registry.get("profiles") or {}).items()):
+        p = p or {}
+        t3_rows.append((prefix + name, harness, name, p.get("uiProfile") is True, p.get("purpose") or "-"))
+for ident, harness, name, ui, purpose in t3_rows:
+    lines.append(f"| `{ident}` | {harness} | {cell(name)} | {'yes' if ui else 'no'} | {cell(purpose)} |")
 text = "\n".join(lines) + "\n"
 
 target = os.path.join(root, PAGE)

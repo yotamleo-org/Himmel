@@ -2693,7 +2693,6 @@ _crontab_schedule() {
     [ -n "$CHANNELS" ] && q_channels="--channels $(printf '%q' "$CHANNELS") "
     [ -n "$SESSION_NAME" ] && q_name="-n $(printf '%q' "$SESSION_NAME") "
     [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
-    [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
     q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
     [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
     q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
@@ -2946,7 +2945,6 @@ schedule_arm() {
                 [ -n "$CHANNELS" ] && q_channels="--channels $(printf '%q' "$CHANNELS") "
                 [ -n "$SESSION_NAME" ] && q_name="-n $(printf '%q' "$SESSION_NAME") "
                 [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
-                [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
                 q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
                 [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
                 q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2

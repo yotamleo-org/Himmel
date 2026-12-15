@@ -49,8 +49,8 @@ t3_value() {
     case "$1:$2:$capped" in
         t3code-claude-c1a1.scope:MemoryLow:*) echo 3221225472 ;;
         *:MemoryLow:*) echo 0 ;;
-        t3code-claude-b2b2.scope:MemoryHigh:1) echo 6442450944 ;;
-        t3code-claude-b2b2.scope:MemoryMax:1) echo 8589934592 ;;
+        t3code-claude-b2b2.scope:MemoryHigh:1) echo 12884901888 ;;
+        t3code-claude-b2b2.scope:MemoryMax:1) echo 17179869184 ;;
         t3code-claude-b2b2.scope:MemorySwapMax:1) echo 2147483648 ;;
         *) echo infinity ;;
     esac

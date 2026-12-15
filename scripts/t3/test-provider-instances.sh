@@ -46,6 +46,7 @@ case "$1" in
   --instance)
     [ -z "${CSTUB_INST_RC:-}" ] || exit "$CSTUB_INST_RC"
     printf '{"homePath":"/h/.himmel/codex-profiles/%s","launchArgs":"-c x=1"}\n' "$2"; exit 0 ;;
+  --purposes) [ -n "${CSTUB_PURPOSES_RC:-}" ] && exit "$CSTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${CSTUB_PURPOSES:-$e}"; exit 0 ;;
 esac
 exit 2
 STUB
@@ -527,6 +528,7 @@ cat > "$T/agy-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   --list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; echo "${STUB_PROFILE:-design}"; exit 0 ;;
+  --purposes) [ -n "${ASTUB_PURPOSES_RC:-}" ] && exit "$ASTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${ASTUB_PURPOSES:-$e}"; exit 0 ;;
   --check)
     printf '%s' "${T3CODE_HOME-unset}" > "${STUB_HOME_FILE:?}"
     printf 'ran\n' >> "${STUB_HOME_FILE}.runs"
@@ -972,6 +974,52 @@ expect_ok "OS-agy its stderr diagnostic is shown" grep -q agy-why <<<"$out"
 fresh_as
 agy_run_with "--only antigravity_design" STUB_RC=3 >/dev/null; rc=$?
 expect_eq "OS-agy the named profile itself errors: rc 2" "$rc" 2
+
+name_of() { jq -r --arg id "$2" '.providerInstances[$id].displayName // "none"' "$1"; }
+purpose_of() { (cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --purposes) | jq -r --arg p "$1" '.[$p]'; }
+real_names() { env T3_PI_PROFILES=design,worker-docs,operator T3_PI_EMPTY_OK=operator T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash "$GEN" --apply --settings-file "$AS" 2>&1; }
+AP='{"design":"agy purpose"}'
+CP_MAP='{"design":"codex purpose"}'
+fresh_as
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+expect_eq "P7 fresh apply with purposes: rc 0" "$rc" 0
+expect_eq "P7 claude design label" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
+expect_eq "P7 claude worker-docs label" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
+expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" claudeAgent_operator)" "Claude (operator)"
+expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
+expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
+
+STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"homePath":"/mine"}}}}'
+fresh_as "$STALE"
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+expect_eq "P7 refresh of stale labels: rc 0" "$rc" 0
+expect_eq "P7 a stale purpose label is refreshed" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
+expect_eq "P7 a bare claude label is refreshed" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
+expect_eq "P7 a bare antigravity label is refreshed" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
+expect_eq "P7 a bare codex label is refreshed" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
+expect_eq "P7 the refresh keeps the codex config" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+cp "$AS" "$T/p7.after1"
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null
+expect_ok "P7 a second apply is byte-identical" cmp -s "$AS" "$T/p7.after1"
+real_names CSTUB_LIST=design STUB_RC=0 >/dev/null; rc=$?
+expect_eq "P7 an empty purpose map: rc 0" "$rc" 0
+expect_eq "P7 an empty codex map never downgrades a label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
+expect_eq "P7 an empty antigravity map never downgrades a label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
+
+KEPT='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"My Custom Design","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"mine","enabled":true},"codex_design":{"driver":"codex","enabled":true}}}'
+fresh_as "$KEPT"
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null
+expect_eq "P7 a custom claude name is kept" "$(name_of "$AS" claudeAgent_design)" "My Custom Design"
+expect_eq "P7 a custom antigravity name is kept" "$(name_of "$AS" antigravity_design)" "mine"
+expect_eq "P7 an omitted codex name stays omitted" "$(name_of "$AS" codex_design)" "none"
+
+for bad in CSTUB_PURPOSES_RC=2 ASTUB_PURPOSES_RC=2 CSTUB_PURPOSES=nope 'ASTUB_PURPOSES=[1]'; do
+    fresh_as "$STALE"; cp "$AS" "$T/p7.orig"
+    out="$(real_names CSTUB_LIST=design STUB_RC=0 "$bad")"; rc=$?
+    expect_eq "P7 $bad: rc 2" "$rc" 2
+    expect_ok "P7 $bad: settings byte-identical" cmp -s "$AS" "$T/p7.orig"
+    expect_ok "P7 $bad: says nothing was written" grep -q -- '--purposes failed; nothing written' <<<"$out"
+done
 
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"

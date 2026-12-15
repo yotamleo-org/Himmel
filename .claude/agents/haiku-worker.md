@@ -1,6 +1,6 @@
 ---
 name: haiku-worker
-description: Haiku leaf for bulk or mechanical work; it cannot spawn subagents.
+description: Haiku helper for bulk or mechanical work; this agent type carries no Agent tool.
 model: haiku
 effort: medium
 disallowedTools: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task

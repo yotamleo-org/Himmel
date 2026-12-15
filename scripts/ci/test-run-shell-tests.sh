@@ -2069,4 +2069,16 @@ fi
 rm -rf "$sb26"
 fi
 
+live="$SUITE_LOCK_SANDBOX/caller-live.jsonl"
+: > "$live"
+# shellcheck disable=SC2016
+iso=$(env HIMMEL_CGROUP_EVENTS_LEDGER="$live" HIMMEL_BATCH_SCOPE='' bash -c '. "$1"
+  printf "%s\n%s\n%s\n" "$HIMMEL_CGROUP_EVENTS_LEDGER" "$SUITE_LOCK_SANDBOX" "$HIMMEL_BATCH_SCOPE"' _ "$RST_FIXTURE_DIR/run-shell-tests-fixture.sh" 2>&1)
+{ read -r iso_ledger; read -r iso_box; read -r iso_scope; } <<< "$iso"
+if [ -n "$iso_box" ] && [ "$iso_ledger" = "$iso_box/cgroup-events.jsonl" ] && [ "$iso_scope" = 1 ] && [ ! -s "$live" ]; then
+  pass "fixture redirects the cgroup ledger into its sandbox"
+else
+  fail "fixture leaves the caller's cgroup ledger or batch scope in place: $iso"
+fi
+
 rst_tally

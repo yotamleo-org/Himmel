@@ -51,11 +51,20 @@ Optional registry fields per profile:
 | `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `higgsfield-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides`, `ui-styling` of `ui-ux-pro-max` and `higgsfield-marketplace-cards` are dropped to stay at 22 |
 | `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting`, `higgsfield-prompting` |
 | `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
+| `worker` | `antigravity_worker` | Himmel-always | builds, Minerva specs and plans, critics | 16 `skillAllow` names, among them `minerva`, `effort-assess`, `ticket-standard`, `grilling`, `brainstorming`, `writing-plans` |
+
+Each profile also carries a `purpose` string (and `uiProfile: true` on `design` and `creative`), printed by
+`antigravity-profiles.sh --purposes` and shown in the T3 instance name.
+
+`agy` lists at most 56 skills per thread. In the himmel checkout `.agents/skills.json` excludes 20 of the 39
+workspace skills, so 19 are listed, and `worker` lists 34 skills in all (28 before the Minerva names were
+added). The manifest test bounds the worst case at 50. After a merge, run `antigravity-profiles.sh --apply`
+from the primary checkout to put the new skills in the live home.
 
 Scope is whether the himmel workflow guards run (the hook adapter's `detect_workspace()`). The
 global security and privacy floor (the read fence, `block-read-secrets`) runs on every thread either way.
 
-- **Himmel-always** (`chief`, and `worker`, which has no row above): the workflow guards run in any
+- **Himmel-always** (`chief` and `worker`): the workflow guards run in any
   folder, scratch included.
 - **Workspace** (bare `antigravity`, `design`, `creative`): the workflow guards run only when the folder is
   inside himmel or luna, a worktree of himmel, or a repo that wires the himmel hooks.

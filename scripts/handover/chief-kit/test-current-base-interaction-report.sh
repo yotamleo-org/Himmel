@@ -417,7 +417,7 @@ sr_mog() {
   rl "$((t + 4))" merge-on-green "m$p" "$p" "$h" outcome - merged - "uncertain@$((t + 2))" "$h"
   sr_gh "$p" "$((t + 3))" "$h"; SRCUR=$((t + 6))
 }
-sr_pad() { local i; for i in $(seq 1 "$1"); do sr_eval sweep "p$i" "$((9000 + i))" "$(hh $((9000 + i)))" call; done; }
+sr_pad() { local i; for ((i = 1; i <= $1; i++)); do sr_eval sweep "p$i" "$((9000 + i))" "$(hh $((9000 + i)))" call; done; }
 base_fx_build() { local i; sr_reset; for i in $(seq 1 "$1"); do sr_sweep "$((100 + i))"; done; sr_pad "$(( $2 - $1 ))"; }
 base_fx() {
   local c="$TOP/fx-$1-$2" v
