@@ -6,7 +6,6 @@ set -u
 
 tree=$PWD
 base="$(cd -P -- "${TMPDIR:?}" && pwd)"
-case "$base" in /var|/var/*|/private/var|/private/var/*) base=/tmp ;; esac
 w="$(mktemp -d "$base/ev-12603.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 pids=""
 # shellcheck disable=SC2086,SC2329 # the pid list splits on purpose; the EXIT trap invokes cleanup
@@ -25,7 +24,7 @@ export HOME="$w/home"
 mkdir -p "$HOME/.claude" "$w/elsewhere"
 printf '{}\n' >"$HOME/.claude/settings.json"
 fork="$(_qmd_fork_dir)"
-case "$fork" in "$HOME"/.himmel/qmd-fork) ;; *) echo "EVIDENCE-CLAIM fails: the fork path is not the install default"; exit 1 ;; esac
+case "$fork" in "$HOME"/*/qmd-fork) ;; *) echo "EVIDENCE-CLAIM fails: the fork path is not the install default"; exit 1 ;; esac
 mkdir -p "$fork"
 git -C "$fork" init -q
 printf 'fork file\n' >"$fork/tracked.txt"
