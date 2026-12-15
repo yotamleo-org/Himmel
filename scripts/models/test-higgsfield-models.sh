@@ -65,14 +65,38 @@ expect() {
 
 jq '.models[0].guide_ref = "references/absent.md"' "$CATALOG" > "$T/bad-ref.json"
 jq '.models[0].guide_ref = "references/../SKILL.md"' "$CATALOG" > "$T/bad-escape.json"
+jq '.models[0].guide_ref = "references/seedance.md\t"' "$CATALOG" > "$T/bad-tab-ref.json"
+jq '.models[0].guide_ref = "references/a\\b.md"' "$CATALOG" > "$T/bad-bs-ref.json"
 jq '.models[0].job_type = "zz_unmentioned"' "$CATALOG" > "$T/bad-mention.json"
 jq '.models[0].job_type = "--help"' "$CATALOG" > "$T/bad-flag-jt.json"
+jq '.models[0].job_type = "--help\nseedance_2_0"' "$CATALOG" > "$T/bad-multiline-jt.json"
 jq 'del(.synced_at)' "$CATALOG" > "$T/bad-schema.json"
 expect "missing guide_ref fails" 1 'missing guide_ref' --catalog "$T/bad-ref.json"
 expect "escaping guide_ref fails" 1 'invalid guide_ref' --catalog "$T/bad-escape.json"
+expect "tab guide_ref fails" 1 'catalog schema check failed' --catalog "$T/bad-tab-ref.json"
+expect "backslash guide_ref fails" 1 'catalog schema check failed' --catalog "$T/bad-bs-ref.json"
 expect "unmentioned job_type fails" 1 'zz_unmentioned: not mentioned' --catalog "$T/bad-mention.json"
 expect "flag-shaped job_type fails" 1 '--help: not mentioned' --catalog "$T/bad-flag-jt.json"
+expect "multiline job_type fails" 1 'catalog schema check failed' --catalog "$T/bad-multiline-jt.json"
 expect "schema violation fails" 1 'catalog schema check failed' --catalog "$T/bad-schema.json"
+
+mkdir -p "$T/sym-repo/scripts/models" \
+  "$T/sym-repo/marketplace/plugins/higgsfield-prompting/.claude-plugin" \
+  "$T/sym-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting" \
+  "$T/outside-refs"
+cp "$CHECK" "$T/sym-repo/scripts/models/check-higgsfield-models.sh"
+cp "$HERE/../../marketplace/plugins/higgsfield-prompting/.claude-plugin/plugin.json" \
+  "$T/sym-repo/marketplace/plugins/higgsfield-prompting/.claude-plugin/plugin.json"
+cp "$HERE/../../marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/SKILL.md" \
+  "$T/sym-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/SKILL.md"
+ln -s "$T/outside-refs" "$T/sym-repo/marketplace/plugins/higgsfield-prompting/skills/higgsfield-prompting/references"
+sym_rc=0
+sym_out="$(bash "$T/sym-repo/scripts/models/check-higgsfield-models.sh" --catalog "$CATALOG" 2>&1)" || sym_rc=$?
+if [ "$sym_rc" -eq 2 ] && grep -q -e 'invalid references dir' <<< "$sym_out"; then
+  ok "symlinked references root exits 2"
+else
+  bad "symlinked references root exits 2 (rc=$sym_rc): $sym_out"
+fi
 expect "unknown option exits 2" 2 'unknown option' --nope
 expect "--live-json without a path exits 2" 2 'missing path after --live-json' --live-json
 expect "--catalog without a path exits 2" 2 'missing path after --catalog' --catalog

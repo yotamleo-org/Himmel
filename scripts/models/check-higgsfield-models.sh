@@ -36,6 +36,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 command -v jq >/dev/null 2>&1 || { echo "jq is required" >&2; exit 2; }
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 2; }
 [ -f "$CATALOG" ] || { echo "missing catalog: $CATALOG" >&2; exit 2; }
 
 fails=0
@@ -43,18 +44,18 @@ err() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
 
 jq -e '
   .version == 1
-  and (.synced_at | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-  and (.cli_version | type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+"))
-  and (.plugin_version | type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+"))
+  and (.synced_at | type == "string" and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z"))
+  and (.cli_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+"))
+  and (.plugin_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+"))
   and (.tracked_types | type == "array" and length > 0)
   and (.models | type == "array" and length > 0)
   and ([.models[].job_type] | length == (unique | length))
   and all(.models[];
-    (.job_type | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._/-]*$"))
+    (.job_type | type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._/-]*\\z"))
     and (.display_name | type == "string" and length > 0)
     and (.type | type == "string" and length > 0)
     and (.family | type == "string" and length > 0)
-    and (.guide_ref | type == "string" and startswith("references/") and (startswith("/") | not) and (contains("\u0000") | not) and (split("/") | all(. != "" and . != "." and . != "..")))
+    and (.guide_ref | type == "string" and test("\\Areferences/[A-Za-z0-9._/-]+\\z") and (split("/") | all(. != "" and . != "." and . != "..")))
     and (.levels | type == "object")
   )
 ' "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
@@ -65,29 +66,85 @@ if [ "$catalog_ver" != "$plugin_ver" ]; then
   err "plugin_version mismatch: catalog=$catalog_ver plugin.json=$plugin_ver"
 fi
 
-refs_root="$(cd "$SKILL_DIR/references" && pwd -P)" || { echo "missing references dir: $SKILL_DIR/references" >&2; exit 2; }
-while IFS=$'\t' read -r jt ref; do
-  case "$ref" in
-    references/*) ;;
-    *) err "$jt: invalid guide_ref $ref"; continue ;;
-  esac
-  case "/$ref/" in
-    */../*|*/./*|*//*) err "$jt: invalid guide_ref $ref"; continue ;;
-  esac
-  ref_path="$SKILL_DIR/$ref"
-  if [ ! -f "$ref_path" ] || [ -L "$ref_path" ]; then
-    err "$jt: missing guide_ref $ref"
-    continue
-  fi
-  ref_dir="$(cd "$(dirname "$ref_path")" 2>/dev/null && pwd -P)" || ref_dir=""
-  case "$ref_dir" in
-    "$refs_root"|"$refs_root"/*) ;;
-    *) err "$jt: invalid guide_ref $ref"; continue ;;
-  esac
-  if ! grep -Fq -e "$jt" -- "$ref_path" && ! grep -Fq -e "$jt" -- "$SKILL_DIR/SKILL.md"; then
-    err "$jt: not mentioned in $ref or SKILL.md"
-  fi
-done < <(jq -r '.models[] | [.job_type, .guide_ref] | @tsv' "$CATALOG")
+if [ ! -d "$SKILL_DIR/references" ] || [ -L "$SKILL_DIR/references" ]; then
+  echo "invalid references dir: $SKILL_DIR/references" >&2
+  exit 2
+fi
+
+if ! python3 -I - "$CATALOG" "$SKILL_DIR" <<'PY'
+import json, os, re, sys
+
+catalog_path, skill_dir = sys.argv[1], sys.argv[2]
+refs_dir = os.path.join(skill_dir, "references")
+if os.path.islink(refs_dir) or not os.path.isdir(refs_dir):
+    print(f"invalid references dir: {refs_dir}", file=sys.stderr)
+    sys.exit(2)
+refs_root = os.path.realpath(refs_dir)
+skill_md = os.path.join(skill_dir, "SKILL.md")
+skill_text = ""
+if os.path.isfile(skill_md):
+    with open(skill_md, encoding="utf-8") as sfh:
+        skill_text = sfh.read()
+ref_re = re.compile(r"\Areferences/[A-Za-z0-9._/-]+\Z")
+
+try:
+    with open(catalog_path, encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception as exc:
+    print(f"FAIL: unreadable catalog {catalog_path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+models = data.get("models") if isinstance(data, dict) else None
+if not isinstance(models, list):
+    sys.exit(1)
+
+bad = 0
+for entry in models:
+    if not isinstance(entry, dict):
+        bad += 1
+        continue
+    jt = entry.get("job_type")
+    ref = entry.get("guide_ref")
+    if not isinstance(jt, str) or not isinstance(ref, str):
+        print(f"FAIL: {jt!r}: invalid guide_ref {ref!r}", file=sys.stderr)
+        bad += 1
+        continue
+    parts = ref.split("/")
+    if not ref_re.fullmatch(ref) or any(p in ("", ".", "..") for p in parts):
+        print(f"FAIL: {jt}: invalid guide_ref {ref}", file=sys.stderr)
+        bad += 1
+        continue
+    cur = skill_dir
+    escaped = False
+    for p in parts:
+        cur = os.path.join(cur, p)
+        if os.path.islink(cur):
+            escaped = True
+            break
+    if escaped:
+        print(f"FAIL: {jt}: invalid guide_ref {ref}", file=sys.stderr)
+        bad += 1
+        continue
+    if not os.path.isfile(cur):
+        print(f"FAIL: {jt}: missing guide_ref {ref}", file=sys.stderr)
+        bad += 1
+        continue
+    resolved = os.path.realpath(cur)
+    if os.path.commonpath([refs_root, resolved]) != refs_root or resolved == refs_root:
+        print(f"FAIL: {jt}: invalid guide_ref {ref}", file=sys.stderr)
+        bad += 1
+        continue
+    with open(resolved, encoding="utf-8") as rfh:
+        ref_text = rfh.read()
+    if jt not in ref_text and jt not in skill_text:
+        print(f"FAIL: {jt}: not mentioned in {ref} or SKILL.md", file=sys.stderr)
+        bad += 1
+
+sys.exit(1 if bad else 0)
+PY
+then
+  fails=$((fails + 1))
+fi
 
 if [ "$LIVE" -eq 1 ]; then
   if [ -n "$LIVE_JSON" ]; then
