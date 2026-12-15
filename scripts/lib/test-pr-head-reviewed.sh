@@ -92,7 +92,9 @@ verdict() {
 refused() { if reviewed 2>/dev/null; then echo "FAIL published: $1"; exit 1; fi; }
 
 refused "no judge GO"
-{ cat "$ledger"; printf '{"kind":"judge-go","branch":"topic","head":"%s","status":"ok","source":"judge:fake/judge"}\n' "$tip"; } > "$ledger.forged" && mv "$ledger.forged" "$ledger"
+if ! { { cat "$ledger"; printf '{"kind":"judge-go","branch":"topic","head":"%s","status":"ok","source":"judge:fake/judge"}\n' "$tip"; } > "$ledger.forged" && mv "$ledger.forged" "$ledger"; }; then
+    echo "FAIL forged ledger row was not written"; exit 1
+fi
 refused "raw ledger row without a signed verdict"
 verdict other-head "$reviewed_at" topic "repeat-ruling: cut drop it"
 refused "judge GO for another head"
