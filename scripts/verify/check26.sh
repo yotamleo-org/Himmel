@@ -57,11 +57,8 @@ write_row() {
         --argjson unmatched "$(json_list "$unmatched")" --argjson pkg "$(json_list "$pkg_dirs")" \
         '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0  # swallow-ok: an unbuildable row never changes the verdict
     lg="${ledger:-$gitdir/verify/check26.jsonl}"
-    if command -v flock >/dev/null 2>&1; then
-        ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one append
-    else
-        printf '%s\n' "$row" >> "$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
-    fi
+    command -v flock >/dev/null 2>&1 || return 0
+    ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one append
 }
 
 finish() {
@@ -91,11 +88,12 @@ case "$pr" in ''|*[!0-9]*) finish unread "" "usage (--pr needs digits)" ;; esac
 [ -n "$gitdir" ] || finish unread "" "usage (cannot resolve the git directory)"
 ledger="$gitdir/verify/check26.jsonl"
 [ "$(uname -s)" = Linux ] || finish unread "" "platform"
+command -v flock >/dev/null 2>&1 || finish unread "" "no-flock"
 [ "$cross" != 1 ] || finish unread "" "fork-pr"
 [[ $base =~ ^[0-9a-f]{40}$ ]] || finish unread "" "merge-base"
 { [ -f "$record" ] && [ -f "$required" ]; } || finish unread "" "toolchain-missing"
 
-present="" deleted="" added="" modified="" allpaths="" driverchg="" ns_bad=""
+present="" deleted="" added="" modified="" allpaths="" driverchg="" ns_bad="" st=""
 while IFS= read -r -d '' st; do
     b=""
     case "$st" in
@@ -114,6 +112,7 @@ while IFS= read -r -d '' st; do
             case "$st" in R*) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;; esac ;;
     esac
 done < "$names"
+[ -n "$ns_bad" ] || [ -z "$st" ] || ns_bad="truncated"
 [ -z "$ns_bad" ] || finish unread "" "names-$ns_bad"
 runtime_of() {
     local p; local -a args=()
@@ -261,21 +260,23 @@ EOF
 
 lock_ledger() {
     local lk="${ledger:-$gitdir/verify/check26.jsonl}"
+    command -v flock >/dev/null 2>&1 || return 1
     mkdir -p "$gitdir/verify" 2>/dev/null || return 0  # swallow-ok: an unwritable receipt store never changes the verdict
-    if command -v flock >/dev/null 2>&1; then
-        ( flock -w 30 9 && "$@" ) 9>>"$lk" 2>/dev/null  # swallow-ok: an unwritable receipt store never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one receipt set
-    else
-        "$@"
-    fi
+    ( flock -w 30 9 && "$@" ) 9>>"$lk" 2>/dev/null  # swallow-ok: an unwritable receipt store never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one receipt set
 }
 store_receipts() {
-    local s e rd="$gitdir/verify/$head" src
+    local s e rd="$gitdir/verify/$head" src tmp
     mkdir -p "$rd" 2>/dev/null || return 0  # swallow-ok: receipts are a record, no check reads them
     for s in $sides; do
         for e in json:side.json txt:opened.txt; do
             src="$dwork/$s/out/${e#*:}"
             [ -f "$src" ] || continue
-            cp "$src" "$rd/.$key-$s.${e%%:*}.tmp" 2>/dev/null && mv "$rd/.$key-$s.${e%%:*}.tmp" "$rd/$key-$s.${e%%:*}" 2>/dev/null  # swallow-ok: receipts are a record, no check reads them
+            tmp=$(mktemp "$rd/.receipt.XXXXXX" 2>/dev/null) || continue  # prim-ok: the helper sources no prim.sh  # swallow-ok: receipts are a record, no check reads them
+            if cp "$src" "$tmp" 2>/dev/null && mv "$tmp" "$rd/$key-$s.${e%%:*}" 2>/dev/null; then  # swallow-ok: receipts are a record, no check reads them
+                :
+            else
+                rm -f -- "$tmp"
+            fi
         done
     done
 }

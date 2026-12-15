@@ -539,6 +539,30 @@ run
 has "26cd: a path with a newline is unread, not misread" "$OUT" "unread names-newline-in-path"
 TITLE="fix(x): [TEST-9001] thing"
 
+reset_sides
+mode_file ""
+printf 'M' > "$SUITE/names"
+run
+has "26ce: a bare status with no NUL is truncated, not an empty diff" "$OUT" "unread names-truncated"
+printf 'A\0scripts/x/new.sh\0M' > "$SUITE/names"
+run
+has "26ce: a valid record followed by a bare status is truncated" "$OUT" "unread names-truncated"
+printf 'A\0scripts/x/new.sh' > "$SUITE/names"
+run
+has "26ce: a path with no closing NUL is truncated" "$OUT" "unread names-truncated"
+
+reset_sides
+mkdir -p "$SUITE/noflock"
+ln -s /usr/bin/* "$SUITE/noflock/" 2>/dev/null  # swallow-ok: a duplicate name in the farm is harmless
+rm -f "$SUITE/noflock/flock"
+pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+fix_sides
+OUT="$(PATH="$SUITE/noflock" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
+has "26cf: no flock fails closed as unread" "$OUT" "[FAIL] 26. unread no-flock"
+check "26cf: and exits 1 in enforce" "$RC" "1"
+check "26cf: no side ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+check "26cf: nothing was written without the lock" "$([ -e "$LEDGER" ] || [ -d "$GD/verify/$HEAD" ] && echo written || echo none)" "none"
+
 FROZEN_MB=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) || FROZEN_MB=""
 [ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" HEAD -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && git -C "$ROOT" diff --quiet "$FROZEN_MB" -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
 
