@@ -998,6 +998,18 @@ split_env_s() {
     fi
 }
 
+sw_dyn_cmd() {
+    local k w
+    for ((k = 0; k < nsw; k++)); do
+        w=${SW[k]}
+        case $w in -*) continue ;; esac
+        [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && continue
+        case ${w##*/} in *\$\{* | sh | bash | zsh | dash | ksh | eval | exec | command) return 0 ;; esac
+        return 1
+    done
+    return 1
+}
+
 GI=0
 group_iso() {
     local r=$1 g d=$3 pm w1
@@ -1177,7 +1189,7 @@ check_text() {
                             i=$nw
                         else
                             split_env_s "$sv"
-                            if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]] || [[ ${SW[*]} =~ $PARSE_RE ]]; }; then deny "an env -S that expands a variable the guard cannot read"; fi
+                            if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]] || [[ ${SW[*]} =~ $PARSE_RE ]] || sw_dyn_cmd; }; then deny "an env -S that expands a variable the guard cannot read"; fi
                             if [ "$SWBAD" = 1 ]; then
                                 i=$nw
                                 break
