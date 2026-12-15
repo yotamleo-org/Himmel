@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/hooks/block-unbounded-tmp-walk.sh: unbounded himmel_tmp root walks are denied, bounded probes and subdirectory reads pass.
-# Usage: bash scripts/hooks/test-block-unbounded-tmp-walk.sh
+# Promise: a walk of the himmel_tmp root that the guard misses would let an unbounded scan reach the tree again. Usage: bash scripts/hooks/test-block-unbounded-tmp-walk.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,7 +70,7 @@ deny "ls -R on the root" "ls -R ~/himmel_tmp"
 deny "ls -laR on the root" "ls -laR ~/himmel_tmp"
 deny "fd on the root" "fd . ~/himmel_tmp"
 deny "tree on the root" "tree ~/himmel_tmp"
-deny "walk after a cd chain" "cd /tmp && find ~/himmel_tmp -type f"
+deny "walk after a cd chain" "cd /srv && find ~/himmel_tmp -type f"
 
 allow "ls of the root" "ls ~/himmel_tmp"
 allow "ls -la of the root" "ls -la ~/himmel_tmp"
@@ -171,11 +171,11 @@ deny "cd to the root then ls -R" "cd ~/himmel_tmp && ls -R"
 deny "pushd to the root then find ." "pushd ~/himmel_tmp && find . -name x"
 deny "cd to the root then find *" "cd ~/himmel_tmp && find * -type f"
 allow "cd to a ticket directory then find ." "cd ~/himmel_tmp/ticket-a && find . -type f"
-allow "cd to the root then away then find ." "cd ~/himmel_tmp && cd /tmp && find . -type f"
+allow "cd to the root then away then find ." "cd ~/himmel_tmp && cd /srv && find . -type f"
 allow "cd to the root then bounded find ." "cd ~/himmel_tmp && find . -maxdepth 1"
 allow "cd to the root then ls" "cd ~/himmel_tmp && ls"
 deny "cd to the root then popd with an empty stack then find ." "cd ~/himmel_tmp && popd && find . -type f"
-allow "cd elsewhere then find . with the root only mentioned" "cd /tmp && find . -type f -name himmel_tmp"
+allow "cd elsewhere then find . with the root only mentioned" "cd /srv && find . -type f -name himmel_tmp"
 
 allow "a default expansion holding a date next to the root" "echo \"\${label:-\$(date)}\" ~/himmel_tmp"
 allow "a default expansion next to a root listing" "ls \"\${dir:-\$HOME}/himmel_tmp\""
@@ -185,14 +185,14 @@ deny "an unquoted default expansion holding a walk" "echo \${label:-\$(find ~/hi
 deny "cd to the root then a double-quoted substitution walking ." "cd ~/himmel_tmp && count=\"\$(find . -type f | wc -l)\""
 deny "cd to the root then a substitution inside an argument" "cd ~/himmel_tmp && echo \"n: \$(grep -r TODO .)\""
 allow "cd to a ticket directory then a substitution walking ." "cd ~/himmel_tmp/ticket-a && count=\"\$(find . -type f | wc -l)\""
-allow "cd elsewhere then a substitution walking ." "cd /tmp && x=\"\$(find . -type f)\""
+allow "cd elsewhere then a substitution walking ." "cd /srv && x=\"\$(find . -type f)\""
 deny "a cd to the root inside a substitution then a walk" "x=\"\$(cd ~/himmel_tmp && find . -type f)\""
 
-deny "cd root, pushd away, popd back, find ." "cd ~/himmel_tmp && pushd /tmp && popd && find . -type f"
-deny "cd root, two pushd and two popd, find ." "cd ~/himmel_tmp && pushd /tmp && pushd ~/himmel_tmp && popd && popd && find . -type f"
-deny "cd root, pushd away, bare pushd swaps back, find ." "cd ~/himmel_tmp && pushd /tmp && pushd && find . -type f"
-allow "cd root, pushd away, find . in the other directory" "cd ~/himmel_tmp && pushd /tmp && find . -type f"
-allow "cd elsewhere, pushd a ticket directory, popd, find ." "cd /tmp && pushd ~/himmel_tmp/ticket-a && popd && find . -type f"
+deny "cd root, pushd away, popd back, find ." "cd ~/himmel_tmp && pushd /srv && popd && find . -type f"
+deny "cd root, two pushd and two popd, find ." "cd ~/himmel_tmp && pushd /srv && pushd ~/himmel_tmp && popd && popd && find . -type f"
+deny "cd root, pushd away, bare pushd swaps back, find ." "cd ~/himmel_tmp && pushd /srv && pushd && find . -type f"
+allow "cd root, pushd away, find . in the other directory" "cd ~/himmel_tmp && pushd /srv && find . -type f"
+allow "cd elsewhere, pushd a ticket directory, popd, find ." "cd /srv && pushd ~/himmel_tmp/ticket-a && popd && find . -type f"
 allow "pushd the root then popd back to where it started" "pushd ~/himmel_tmp && popd && find . -type f"
 deny "popd with an empty stack leaves the root flag" "cd ~/himmel_tmp; popd; find . -type f"
 
@@ -239,18 +239,18 @@ allow "bash -o pipefail -c on a bounded command" "bash -o pipefail -c 'ls ~/himm
 allow "ack -g takes the file-name pattern" "ack -g himmel_tmp scripts/"
 deny "ack -g pattern then the root" "ack -g foo ~/himmel_tmp"
 
-deny "a substitution inherits the directory stack: popd with an empty stack stays in the root" "cd ~/himmel_tmp && pushd /tmp && x=\"\$(popd && popd && find .)\""
-deny "a substitution inherits the directory stack and popd returns to the root" "cd ~/himmel_tmp && pushd /tmp && x=\"\$(popd && find .)\""
-allow "a substitution inherits the stack and popd leaves the root" "cd /tmp && pushd ~/himmel_tmp && x=\"\$(popd && find . -type f)\""
-allow "a substitution does not change the parent directory flag" "cd ~/himmel_tmp && pushd /tmp && x=\"\$(popd)\" && find . -type f"
+deny "a substitution inherits the directory stack: popd with an empty stack stays in the root" "cd ~/himmel_tmp && pushd /srv && x=\"\$(popd && popd && find .)\""
+deny "a substitution inherits the directory stack and popd returns to the root" "cd ~/himmel_tmp && pushd /srv && x=\"\$(popd && find .)\""
+allow "a substitution inherits the stack and popd leaves the root" "cd /srv && pushd ~/himmel_tmp && x=\"\$(popd && find . -type f)\""
+allow "a substitution does not change the parent directory flag" "cd ~/himmel_tmp && pushd /srv && x=\"\$(popd)\" && find . -type f"
 deny "popd with an empty stack in the root then find ." "cd ~/himmel_tmp && popd; find ."
-allow "popd with an empty stack elsewhere then find ." "cd /tmp && popd; find . -type f"
+allow "popd with an empty stack elsewhere then find ." "cd /srv && popd; find . -type f"
 
-deny "pushd -n leaves the directory unchanged" "cd ~/himmel_tmp && pushd -n /tmp && find ."
-allow "pushd -n of the root leaves the directory elsewhere" "cd /tmp && pushd -n ~/himmel_tmp && find . -type f"
-deny "pushd -n then popd comes back to the pushed root" "cd /tmp && pushd -n ~/himmel_tmp && popd && find . -type f"
-allow "popd -n drops the entry without changing directory" "cd ~/himmel_tmp && pushd /tmp && popd -n && find . -type f"
-deny "popd -n keeps the root after pushing it" "cd /tmp && pushd ~/himmel_tmp && popd -n && find . -type f"
+deny "pushd -n leaves the directory unchanged" "cd ~/himmel_tmp && pushd -n /srv && find ."
+allow "pushd -n of the root leaves the directory elsewhere" "cd /srv && pushd -n ~/himmel_tmp && find . -type f"
+deny "pushd -n then popd comes back to the pushed root" "cd /srv && pushd -n ~/himmel_tmp && popd && find . -type f"
+allow "popd -n drops the entry without changing directory" "cd ~/himmel_tmp && pushd /srv && popd -n && find . -type f"
+deny "popd -n keeps the root after pushing it" "cd /srv && pushd ~/himmel_tmp && popd -n && find . -type f"
 
 deny "cd ././ stays in the root" "cd ~/himmel_tmp && cd ././ && find ."
 deny "cd .///./. stays in the root" "cd ~/himmel_tmp && cd .///./. && find ."
@@ -275,24 +275,24 @@ deny "a clustered +eo then -c" "sh +eo pipefail -c 'find ~/himmel_tmp -type f'"
 allow "a clustered -euo then -c on a bounded command" "bash -euo pipefail -c 'ls ~/himmel_tmp'"
 allow "a clustered -ec on a bounded command" "bash -ec 'find ~/himmel_tmp -maxdepth 1'"
 
-deny "an unquoted substitution's popd does not change the parent stack" "cd /tmp && pushd ~/himmel_tmp && x=\$(popd) && find ."
-deny "a backtick substitution's popd does not change the parent stack" "cd /tmp && pushd ~/himmel_tmp && x=\`popd\` && find ."
-deny "a cd inside an unquoted substitution does not leave the parent root" "cd ~/himmel_tmp && x=\$(cd /tmp) && find ."
-allow "a cd to the root inside an unquoted substitution does not enter it" "cd /tmp && x=\$(cd ~/himmel_tmp) && find . -type f"
+deny "an unquoted substitution's popd does not change the parent stack" "cd /srv && pushd ~/himmel_tmp && x=\$(popd) && find ."
+deny "a backtick substitution's popd does not change the parent stack" "cd /srv && pushd ~/himmel_tmp && x=\`popd\` && find ."
+deny "a cd inside an unquoted substitution does not leave the parent root" "cd ~/himmel_tmp && x=\$(cd /srv) && find ."
+allow "a cd to the root inside an unquoted substitution does not enter it" "cd /srv && x=\$(cd ~/himmel_tmp) && find . -type f"
 deny "an unquoted substitution holding a walk" "n=\$(find ~/himmel_tmp -type f | wc -l)"
 deny "a backtick substitution holding a walk" "n=\`find ~/himmel_tmp -type f\`"
 allow "an unquoted substitution holding a bounded listing" "echo \$(ls ~/himmel_tmp | wc -l)"
 
-deny "popd -n +2 then popd returns to the root" "cd /tmp && pushd ~/himmel_tmp && pushd / && popd -n +2 && popd && find ."
-deny "pushd +1 rotates the root to the front" "cd ~/himmel_tmp && pushd /tmp && pushd +1 && find ."
-deny "pushd -0 rotates the last entry to the front" "cd ~/himmel_tmp && pushd /tmp && pushd -0 && find ."
-allow "pushd -n +1 keeps the current directory" "cd ~/himmel_tmp && pushd /tmp && pushd -n +1 && find . -type f"
-allow "popd +0 leaves the root for the next entry" "cd /tmp && pushd ~/himmel_tmp && popd +0 && find . -type f"
-allow "popd +1 removes the root entry and stays elsewhere" "cd ~/himmel_tmp && pushd /tmp && popd +1 && find . -type f"
-deny "popd +2 removes the last entry then popd returns to the root" "cd /tmp && pushd ~/himmel_tmp && pushd / && popd +2 && popd && find ."
+deny "popd -n +2 then popd returns to the root" "cd /srv && pushd ~/himmel_tmp && pushd / && popd -n +2 && popd && find ."
+deny "pushd +1 rotates the root to the front" "cd ~/himmel_tmp && pushd /srv && pushd +1 && find ."
+deny "pushd -0 rotates the last entry to the front" "cd ~/himmel_tmp && pushd /srv && pushd -0 && find ."
+allow "pushd -n +1 keeps the current directory" "cd ~/himmel_tmp && pushd /srv && pushd -n +1 && find . -type f"
+allow "popd +0 leaves the root for the next entry" "cd /srv && pushd ~/himmel_tmp && popd +0 && find . -type f"
+allow "popd +1 removes the root entry and stays elsewhere" "cd ~/himmel_tmp && pushd /srv && popd +1 && find . -type f"
+deny "popd +2 removes the last entry then popd returns to the root" "cd /srv && pushd ~/himmel_tmp && pushd / && popd +2 && popd && find ."
 deny "popd with an out-of-range index changes nothing" "cd ~/himmel_tmp && popd +5 && find ."
 deny "pushd with an out-of-range index changes nothing" "cd ~/himmel_tmp && pushd +3 && find ."
-deny "pushd with no argument swaps the top two" "cd /tmp && pushd ~/himmel_tmp && pushd / && pushd && find ."
+deny "pushd with no argument swaps the top two" "cd /srv && pushd ~/himmel_tmp && pushd / && pushd && find ."
 
 deny "fd -Hx clustered exec arguments are not a depth bound" "fd --base-directory ~/himmel_tmp . -Hx echo -d 1"
 deny "fd -HX clustered exec arguments are not a depth bound" "fd --base-directory ~/himmel_tmp . -HX echo --max-depth 1"
@@ -311,11 +311,11 @@ deny "bash -ec - ends options so the next word is the command" "bash -ec - 'find
 allow "bash -ec - then a bounded command" "bash -ec - 'ls ~/himmel_tmp'"
 
 sub='x=$'
-deny "a case pattern paren inside a substitution does not close it" "cd ~/himmel_tmp && $sub(case a in a) :;; esac; cd /tmp) && find ."
-deny "a case pattern with a leading paren inside a substitution" "cd ~/himmel_tmp && $sub(case a in (a) :;; esac; cd /tmp) && find ."
-deny "a nested case inside a substitution" "cd ~/himmel_tmp && $sub(case a in a) case b in b) :;; esac;; esac; cd /tmp) && find ."
-allow "a cd after a closed case substitution is real" "cd ~/himmel_tmp && $sub(case a in a) :;; esac) && cd /tmp && find ."
-allow "the word case as an argument is not a case clause" "cd ~/himmel_tmp && x=\$(echo case) && cd /tmp && find ."
+deny "a case pattern paren inside a substitution does not close it" "cd ~/himmel_tmp && $sub(case a in a) :;; esac; cd /srv) && find ."
+deny "a case pattern with a leading paren inside a substitution" "cd ~/himmel_tmp && $sub(case a in (a) :;; esac; cd /srv) && find ."
+deny "a nested case inside a substitution" "cd ~/himmel_tmp && $sub(case a in a) case b in b) :;; esac;; esac; cd /srv) && find ."
+allow "a cd after a closed case substitution is real" "cd ~/himmel_tmp && $sub(case a in a) :;; esac) && cd /srv && find ."
+allow "the word case as an argument is not a case clause" "cd ~/himmel_tmp && x=\$(echo case) && cd /srv && find ."
 
 deny "a substitution three levels down" "bash -c 'x=\$(echo \$(find ~/himmel_tmp))'"
 nest='find ~/himmel_tmp'
@@ -325,8 +325,8 @@ nest='ls ~/himmel_tmp'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 allow "a bounded probe nested past the recursion cap" "$nest"
 
-deny "dirs -c drops the saved stack" "cd /tmp && pushd ~/himmel_tmp && dirs -c && pushd / && pushd -0 && find ."
-deny "dirs -cp in a cluster drops the saved stack" "cd /tmp && pushd ~/himmel_tmp && dirs -cp && pushd / && pushd -0 && find ."
+deny "dirs -c drops the saved stack" "cd /srv && pushd ~/himmel_tmp && dirs -c && pushd / && pushd -0 && find ."
+deny "dirs -cp in a cluster drops the saved stack" "cd /srv && pushd ~/himmel_tmp && dirs -cp && pushd / && pushd -0 && find ."
 ds='$'
 deny "esac as an argument does not close a case clause" "find ${ds}(case a in a) echo esac;; b) :;; esac) ~/himmel_tmp"
 deny "case=ok is an assignment, not a case clause" "find ${ds}(case=ok) ~/himmel_tmp"
@@ -336,7 +336,7 @@ allow "a bounded find after a case substitution" "find ${ds}(case a in a) :;; es
 nest='find .'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 deny "the recursion cap keeps the inherited root" "cd ~/himmel_tmp && $nest"
-allow "the recursion cap with no root in play" "cd /tmp && $nest"
+allow "the recursion cap with no root in play" "cd /srv && $nest"
 nest='ls -R ~/himmel_tmp'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 deny "the recursion cap denies a recursive ls" "$nest"
@@ -347,30 +347,30 @@ nest='ls -la ~/himmel_tmp'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 allow "the recursion cap passes a plain ls" "$nest"
 
-deny "a subshell group leaves the parent stack unchanged" "cd ~/himmel_tmp && pushd /tmp && (dirs -c) && popd && find ."
-deny "a subshell cd does not leave the root" "cd ~/himmel_tmp && (cd /tmp) && find ."
-allow "a subshell cd into the root does not move the parent" "cd /tmp && (cd ~/himmel_tmp) && find ."
+deny "a subshell group leaves the parent stack unchanged" "cd ~/himmel_tmp && pushd /srv && (dirs -c) && popd && find ."
+deny "a subshell cd does not leave the root" "cd ~/himmel_tmp && (cd /srv) && find ."
+allow "a subshell cd into the root does not move the parent" "cd /srv && (cd ~/himmel_tmp) && find ."
 deny "a subshell inherits the parent root" "cd ~/himmel_tmp && (find .)"
-deny "a subshell after if leaves the parent root" "cd ~/himmel_tmp && if (cd /tmp); then find .; fi"
-deny "a subshell after while leaves the parent root" "cd ~/himmel_tmp && while (cd /tmp); do find .; done"
-deny "a subshell after a bang leaves the parent root" "cd ~/himmel_tmp && ! (cd /tmp) && find ."
-allow "a subshell after if does not move the parent into the root" "cd /tmp && if (cd ~/himmel_tmp); then find .; fi"
-deny "a paren in a comment does not close a substitution" "cd ~/himmel_tmp && ${ds}(echo a # 1) inspect"$'\n'" cd /tmp) && find ."
-deny "a paren in a comment does not close a subshell" "cd ~/himmel_tmp && (echo a # 1) inspect"$'\n'" cd /tmp) && find ."
-allow "a hash inside a word is not a comment" "cd ~/himmel_tmp && ${ds}(echo a#b; cd /tmp) && find . -maxdepth 1"
+deny "a subshell after if leaves the parent root" "cd ~/himmel_tmp && if (cd /srv); then find .; fi"
+deny "a subshell after while leaves the parent root" "cd ~/himmel_tmp && while (cd /srv); do find .; done"
+deny "a subshell after a bang leaves the parent root" "cd ~/himmel_tmp && ! (cd /srv) && find ."
+allow "a subshell after if does not move the parent into the root" "cd /srv && if (cd ~/himmel_tmp); then find .; fi"
+deny "a paren in a comment does not close a substitution" "cd ~/himmel_tmp && ${ds}(echo a # 1) inspect"$'\n'" cd /srv) && find ."
+deny "a paren in a comment does not close a subshell" "cd ~/himmel_tmp && (echo a # 1) inspect"$'\n'" cd /srv) && find ."
+allow "a hash inside a word is not a comment" "cd ~/himmel_tmp && ${ds}(echo a#b; cd /srv) && find . -maxdepth 1"
 nest='ls -R ~/himmel_tmp; echo done'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 deny "the recursion cap reads a root followed by a semicolon" "$nest"
 deny "esac then a redirect closes the case clause" "find ${ds}(case a in a) :;; esac>/dev/null) ~/himmel_tmp"
 deny "a case clause ending in a redirect inside a subshell" "(case a in a) :;; esac>/dev/null) && find ~/himmel_tmp"
-deny "a subshell after time leaves the parent root" "cd ~/himmel_tmp && if time (cd /tmp); then find .; fi"
-deny "a subshell after time -p leaves the parent root" "cd ~/himmel_tmp && if time -p (cd /tmp); then find .; fi"
-deny "an escaped blank before a hash is not a comment" "cd ~/himmel_tmp && (echo a\\ #b; cd /tmp) && find ."
-allow "an unescaped blank before a hash is a comment" "cd /tmp && (echo a #b) && find ."
+deny "a subshell after time leaves the parent root" "cd ~/himmel_tmp && if time (cd /srv); then find .; fi"
+deny "a subshell after time -p leaves the parent root" "cd ~/himmel_tmp && if time -p (cd /srv); then find .; fi"
+deny "an escaped blank before a hash is not a comment" "cd ~/himmel_tmp && (echo a\\ #b; cd /srv) && find ."
+allow "an unescaped blank before a hash is a comment" "cd /srv && (echo a #b) && find ."
 nest='ls -R ~/himmel_tmp>/dev/null'
 for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 deny "the recursion cap reads a root followed by a redirect" "$nest"
-deny "a negated case clause keeps command position" "cd ~/himmel_tmp && ( ! case a in a) cd /tmp;; esac>/dev/null ); find ."
+deny "a negated case clause keeps command position" "cd ~/himmel_tmp && ( ! case a in a) cd /srv;; esac>/dev/null ); find ."
 deny "an attached redirect does not hide the root" "find ~/himmel_tmp>/dev/null"
 deny "an fd redirect does not hide the root" "find ~/himmel_tmp 2>/dev/null"
 deny "1> after -maxdepth is a redirect, so -maxdepth has no value" "find ~/himmel_tmp -maxdepth 1>/dev/null"
@@ -378,17 +378,17 @@ allow "a spaced redirect after -maxdepth is a bounded probe" "find ~/himmel_tmp 
 allow "an attached stderr redirect after -maxdepth is a bounded probe" "find ~/himmel_tmp -maxdepth 1 2>/dev/null"
 allow "a bounded find with 2>&1" "find ~/himmel_tmp -maxdepth 2 2>&1"
 
-deny "a conditional cd keeps the root" "cd ~/himmel_tmp && if cd /tmp/cache; then :; fi && find ."
-deny "an or-list cd keeps the root" "cd ~/himmel_tmp && cd /tmp/cache || true; find ."
-deny "a cd in a then branch keeps the root" "cd ~/himmel_tmp; if true; then cd /tmp; fi; find ."
-deny "a conditional cd into the root may have run" "cd /tmp && if cd ~/himmel_tmp; then :; fi; find ."
-allow "an and-list cd leaves the root" "cd ~/himmel_tmp && cd /tmp/cache && find ."
+deny "a conditional cd keeps the root" "cd ~/himmel_tmp && if cd /srv/cache; then :; fi && find ."
+deny "an or-list cd keeps the root" "cd ~/himmel_tmp && cd /srv/cache || true; find ."
+deny "a cd in a then branch keeps the root" "cd ~/himmel_tmp; if true; then cd /srv; fi; find ."
+deny "a conditional cd into the root may have run" "cd /srv && if cd ~/himmel_tmp; then :; fi; find ."
+allow "an and-list cd leaves the root" "cd ~/himmel_tmp && cd /srv/cache && find ."
 
-deny "cd - returns to the root" "cd ~/himmel_tmp && cd /tmp && cd - && find ."
-allow "cd - returns to the directory outside the root" "cd /tmp && cd ~/himmel_tmp && cd - && find ."
+deny "cd - returns to the root" "cd ~/himmel_tmp && cd /srv && cd - && find ."
+allow "cd - returns to the directory outside the root" "cd /srv && cd ~/himmel_tmp && cd - && find ."
 
 deny "an interpreter walk of . inside the root" "cd ~/himmel_tmp && python3 -c 'import os; list(os.walk(\".\"))'"
-allow "an interpreter walk of . outside the root" "cd /tmp && python3 -c 'import os; list(os.walk(\".\"))'"
+allow "an interpreter walk of . outside the root" "cd /srv && python3 -c 'import os; list(os.walk(\".\"))'"
 
 deny "an unquoted heredoc runs its substitution" "cat <<EOF"$'\n'"${ds}(find ~/himmel_tmp -type f)"$'\n'"EOF"
 deny "an unquoted dash heredoc runs its substitution" "cat <<-EOF"$'\n'$'\t'"${ds}(find ~/himmel_tmp -type f)"$'\n'$'\t'"EOF"
@@ -404,13 +404,13 @@ deny "tree last -L wins" "tree -L 1 -L 9 ~/himmel_tmp"
 
 deny "timeout --signal takes a value" "timeout --signal INT 30s find ~/himmel_tmp -type f"
 deny "timeout -s and -k take values" "timeout -s KILL -k 5 30s find ~/himmel_tmp -type f"
-deny "env -u and -C take values" "env -u FOO -C /tmp find ~/himmel_tmp -type f"
+deny "env -u and -C take values" "env -u FOO -C /srv find ~/himmel_tmp -type f"
 allow "a bounded find behind timeout --signal" "timeout --signal INT 30s find ~/himmel_tmp -maxdepth 1"
 
 allow "readdirSync with recursive false lists one level" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive:false})\""
 deny "readdirSync with recursive true walks" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive:true})\""
 deny "readdirSync with recursive 1 walks" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive: 1})\""
-allow "dirs -p leaves the stack alone" "cd /tmp && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /tmp && find ."
+allow "dirs -p leaves the stack alone" "cd /srv && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /srv && find ."
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
