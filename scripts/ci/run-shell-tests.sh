@@ -2925,6 +2925,7 @@ _suite_attempts() {
   rm -f "$survfile"
   [ -n "$suite_tmp" ] && rm -rf "$suite_tmp" 2>/dev/null
   suite_tmp=''
+  [ -z "${_lane_live:-}" ] || rm -f "$_lane_live"
 
   live_fail=0
   _live_pgid="$suite_pid"
@@ -3189,7 +3190,7 @@ _lane_reap() {
   cat "${lane_out[_i]}/err" >&2
   if ! grep -qxF '_res_complete=1' "$_res" 2>/dev/null; then
     if [ -s "${lane_out[_i]}/live" ]; then
-      ( . "${lane_out[_i]}/live"; _lane_worker_stop )
+      ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''; . "${lane_out[_i]}/live"; _lane_worker_stop )
     fi
     rm -rf "${lane_out[_i]}"
     echo "run-shell-tests.sh: a parallel suite worker ended without a result — refusing to run more suites" >&2
