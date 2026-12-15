@@ -21,7 +21,7 @@ console.log("claude_panel_rows=" + c.panel.filter((r) => r.slug === "claude").le
 ' "$crit")"
 echo "1. scripts/cr/critics.json as shipped"
 printf '%s\n' "$shipped" | sed 's/^/   /'
-if ! printf '%s\n' "$shipped" | grep -qx 'claude_panel_rows=0'; then
+if ! grep -qx 'claude_panel_rows=0' <<<"$shipped"; then
     echo "EVIDENCE-CLAIM fails: critics.json has a standing claude panel row"
     exit 1
 fi
