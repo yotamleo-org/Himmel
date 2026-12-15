@@ -1074,8 +1074,15 @@ for rel in targets:
                             break
                         nxt = words[index + 1] if index + 1 < len(words) else None
                         if word.literal is None:
+                            inspected = [word]
                             if "=" not in flag and nxt is not None and not leading_literal(nxt).startswith("-"):
+                                inspected.append(nxt)
                                 index += 1
+                            for operand in inspected:
+                                try:
+                                    check_api(rel, source, operand.start, "".join(part[1] for part in operand.parts if part[0] == "lit"))
+                                except ParseError:
+                                    pass
                             index += 1
                             continue
                         attached = re.match(r"^--(?:eval|print)=(.*)$", flag, re.S) or re.match(r"^-[ep](.*[^A-Za-z0-9].*)$", flag, re.S)

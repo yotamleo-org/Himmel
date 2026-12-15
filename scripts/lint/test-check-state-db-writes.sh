@@ -807,6 +807,18 @@ for spelling in "node \"--\${opt}\" -e \"require('../telemetry/db.mjs')\"" "node
     if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%% -e*} reaches the eval flag"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
 done
 
+echo "== I3: judge j12553s6f classifier gap =="
+for spelling in "node \"--\${opt}\" \"require('../telemetry/db.mjs')\"" "node \"--\${opt}=require('../telemetry/db.mjs')\"" "node \"--\${opt}\" worker -e \"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} payload is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+mkroot
+put scripts/other/e.sh "node \"--\${opt}\" worker app.mjs"
+lint
+want "I2 a dynamic option with a benign operand passes (CONTROL)" 0
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot
