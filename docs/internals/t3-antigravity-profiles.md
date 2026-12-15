@@ -124,7 +124,7 @@ role; `chief-relay` and the other denied roles still are.
   `guard-t3-thread-tools.sh` refuses `antigravity_chief` and `antigravity_chief_*` on every thread tool.
 - **Skills.** The profile resolves the plugin set of the `chief` entry in `scripts/lanes/plugin-profiles.json`,
   keeps the eight names in its `skillAllow`, and adds `gemini-prompting` via `localSkills` (9 skills total;
-  `antigravity_worker` resolves 10 operational skills plus `gemini-prompting`, 11 total). `chief` and `check-ci`
+  `antigravity_worker` resolves its 16 `skillAllow` skills plus `gemini-prompting`, 17 total). `chief` and `check-ci`
   are slash commands, not skills, so they are not in the list.
 - **`catalogMcpServers`.** A profile may name servers from the `mcpCatalog` of
   `scripts/lanes/plugin-profiles.json`. Each name must be a catalog entry; the only placeholder allowed in its
