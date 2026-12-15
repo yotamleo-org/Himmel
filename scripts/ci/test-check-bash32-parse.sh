@@ -145,6 +145,15 @@ printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$re
 chmod +x "$t/shim/git" || exit 1
 PATH="$t/shim:$PATH" row "U8 a failed ls-files is refused" 2 "cannot list tracked files (rc=1)" "$t/empty" --bash "$t/stub-smart"
 
+repo "$t/ut"
+echo ':' >"$t/ut/ok.sh"
+echo ':' >"$t/ut/bad.sh"
+git -C "$t/ut" add ok.sh bad.sh || exit 1
+mkdir -p "$t/shim2" || exit 1
+printf '#!/bin/sh\ncase "$1" in ls-files) printf "ok.sh\\000bad.sh"; exit 0 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim2/git"
+chmod +x "$t/shim2/git" || exit 1
+PATH="$t/shim2:$PATH" row "U12 an unterminated final record in the file list is refused" 2 "unterminated entry in tracked file list" "$t/ut" --bash "$t/stub-smart"
+
 if [ -z "$bash32" ]; then
     echo "SKIP real-bash-3.2 rows: no bash 3.2 found"
 else
@@ -199,6 +208,11 @@ EOF
     echo ':' >"$t/n/syntax error.sh"
     git -C "$t/n" add "syntax error.sh" && rm "$t/n/syntax error.sh" || exit 1
     row "G8 a missing file named like a syntax error is refused" 2 "cannot read tracked file syntax error.sh" "$t/n" --bash "$bash32"
+
+    repo "$t/nl"
+    printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$t/nl/$(printf 'a\nb.sh')" || exit 1
+    git -C "$t/nl" add -A || exit 1
+    row "G9 a syntax error in a newline-named file is a FAIL, not a refusal" 1 "checked=1 bad=1" "$t/nl" --bash "$bash32"
 fi
 
 if [ "$fails" -ne 0 ]; then

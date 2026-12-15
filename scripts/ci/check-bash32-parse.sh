@@ -11,7 +11,13 @@ BASH32_URL=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
 refuse() { echo "check-bash32-parse: $1" >&2; exit 2; }
 usage() { refuse "usage: check-bash32-parse.sh --bash <path> | --build <dir>"; }
 
-lib="$(CDPATH='' cd "$(dirname "$0")/../lib" && pwd)" || refuse "cannot find scripts/lib"
+case "$0" in
+    */*) self_dir=${0%/*} ;;
+    *) self_dir=. ;;
+esac
+lib="$(CDPATH='' cd -- "$self_dir/../lib" && pwd && printf x)" || refuse "cannot find scripts/lib"
+lib=${lib%x}
+lib=${lib%$'\n'}
 # shellcheck source=../lib/prim.sh
 . "$lib/prim.sh" || refuse "cannot load scripts/lib/prim.sh"
 # shellcheck source=../lib/sha256-bin.sh
@@ -28,8 +34,10 @@ trap 'rm -rf "$work"' EXIT
 
 build() {
     local dir="$1" tarball got
-    mkdir -p "$dir" || refuse "cannot make $dir"
-    dir="$(CDPATH='' cd "$dir" && pwd)" || refuse "cannot enter $1"
+    mkdir -p -- "$dir" || refuse "cannot make $dir"
+    dir="$(CDPATH='' cd -- "$dir" && pwd && printf x)" || refuse "cannot enter $1"
+    dir=${dir%x}
+    dir=${dir%$'\n'}
     tarball="$dir/bash-3.2.57.tar.gz"
     if [ ! -f "$tarball" ]; then
         curl -fsSL --retry 3 -o "$work/fetched" "$BASH32_URL" || refuse "cannot fetch $BASH32_URL"
@@ -75,11 +83,13 @@ parse() {
     err="$(LC_ALL=C "$bash32" -n -- "$1" </dev/null 2>&1 >/dev/null)"
     rc=$?
     is_syntax=0
-    local first="${err%%$'\n'*}"
-    first="${first#"$1: "}"
-    case "$first" in
-        'line '[0-9]*': '*'syntax error'* | 'line '[0-9]*': '*'unexpected EOF'*) [ "$rc" -eq 2 ] && is_syntax=1 ;;
-    esac
+    local rest="${err#"$1: "}" first
+    if [ "$rest" != "$err" ]; then
+        first="${rest%%$'\n'*}"
+        case "$first" in
+            'line '[0-9]*': '*'syntax error'* | 'line '[0-9]*': '*'unexpected EOF'*) [ "$rc" -eq 2 ] && is_syntax=1 ;;
+        esac
+    fi
 }
 
 printf '%s\n' 'x=$(case a in (a) echo y;; esac)' >"$work/valid.sh" || refuse "cannot write the valid control"
@@ -109,6 +119,7 @@ expected=$((expected + 0))
 
 checked=0
 bad=0
+file=""
 while IFS= read -r -d '' file; do
     checked=$((checked + 1))
     [ -f "./$file" ] && [ -r "./$file" ] || refuse "cannot read tracked file $file"
@@ -118,6 +129,7 @@ while IFS= read -r -d '' file; do
     bad=$((bad + 1))
     echo "FAIL $file: ${err%%$'\n'*}"
 done <"$work/files"
+[ -z "$file" ] || refuse "unterminated entry in tracked file list"
 [ "$checked" -eq "$expected" ] || refuse "swept $checked of $expected tracked files"
 
 echo "checked=$checked bad=$bad"
