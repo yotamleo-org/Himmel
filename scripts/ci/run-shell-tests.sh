@@ -2864,7 +2864,7 @@ _suite_attempts() {
   start=$((SECONDS - _prior_secs))
 
   : > "$rcfile"
-  : > "$survfile"
+  exec 9>"$survfile"
   _sbx=()
   suite_timeout=$(_suite_timeout_for "$suite")
   suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
@@ -2882,7 +2882,7 @@ _suite_attempts() {
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
-    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null 9>"$survfile"; printf '%s\n' "$?" > "$rcfile"; } &
+    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -2892,9 +2892,10 @@ _suite_attempts() {
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) &
+    fi ) 9>&- &
   watch_pid=$!
   set +m
+  exec 9>&-
   [ -z "${_lane_live:-}" ] || printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
     "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live"
 
@@ -3146,6 +3147,7 @@ _lane_worker_stop() {
   for _g in ${watch_pid:-} ${suite_pid:-}; do kill -KILL -"$_g" 2>/dev/null; done
   [ -z "${suite_tmp:-}" ] || rm -rf "$suite_tmp" 2>/dev/null
   [ -z "${log:-}" ] || rm -f "$log" "$log.rc"
+  exec 9>&-
   [ -z "${survfile:-}" ] || rm -f "$survfile"
 }
 _lane_launch() {
