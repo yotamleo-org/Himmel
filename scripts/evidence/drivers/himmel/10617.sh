@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the bypass-launchd suite's first section (a billed request launches only on the operator's go code) passes when the scratch home sits behind a symlink, as macOS /tmp does.
+# evidence: the bypass-launchd suite's first section (a billed request launches only on the operator's go code) passes when the scratch home sits behind a symlink, as a macOS temp dir does.
 # not-shown: the rest of the suite (about 40 minutes), a real macOS runner, and the BSD-like shim section.
 # mutate: scripts/station-ops/test-bypass-launchd.sh:25
 set -u
