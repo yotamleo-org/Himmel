@@ -110,6 +110,31 @@ else
   echo "skip - the teardown case needs a systemd user manager, and this host has none"
 fi
 
+echo "# systemd-run hangs past the caller bound: the staged observation is already durable and the next observer drains it"
+mkdir -p "$W/hang"
+printf '#!/bin/sh\nsleep 30\n' >"$W/hang/systemd-run"
+chmod 700 "$W/hang/systemd-run"
+rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.env" "$W/ingest.done" "$W/ingest.calls" "$W/caller.pgrp"
+rm -rf "$W/db/spool"/*
+mono="$(cut -d' ' -f1 /proc/uptime)"
+t0="$(date +%s%N)"
+# shellcheck disable=SC2016
+env -u INVOCATION_ID INVOCATION_ID=test PATH="$W/hang:$PATH" HOME="$W/home" HIMMEL_TMP_ROOT="$base" HIMMEL_STATE_DB_DIR="$W/db" GH_REPO=o/n JIRA_PROJECT_KEY=HIM TICKET_STATUS_STATE_DIR="$W/tsdir" HIMMEL_JIRA_MIRROR="$W/mirror" \
+  timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$TREE" "$W" "$mono" </dev/null >/dev/null 2>&1
+t1="$(date +%s%N)"
+if [ $(((t1 - t0) / 1000000)) -le 3500 ]; then ok "hang: the caller was released within 3.5 s"; else bad "hang: the caller took $(((t1 - t0) / 1000000)) ms"; fi
+shopt -s nullglob
+obs=("$W/db/spool"/*.obs); tmps=("$W/db/spool"/*.tmp)
+shopt -u nullglob
+if [ "${#obs[@]}" -eq 1 ] && [ "${#tmps[@]}" -eq 0 ]; then ok "hang: the observation sits in the spool as one finished entry, no half-written one"; else bad "hang: spool holds ${#obs[@]} entries and ${#tmps[@]} partial ones"; fi
+if [ -e "$W/ingest.calls" ]; then bad "hang: ingest ran although the launcher never returned"; else ok "hang: no ingest ran, so no ingest run was left open"; fi
+tick_shaped_observe test shim
+if wait_done; then ok "hang: the next observer's drain consumed the entry the killed one left"; else bad "hang: the next observer's drain never finished"; fi
+shopt -s nullglob
+left=("$W/db/spool"/*.obs "$W/db/spool"/*.tmp "$W/db/spool"/*.drop)
+shopt -u nullglob
+if [ "${#left[@]}" -eq 0 ]; then ok "hang: nothing is left in the spool and nothing was dropped"; else bad "hang: ${#left[@]} spool entries remain"; fi
+
 echo "# no unit"
 tick_shaped_observe ""
 rc=$?

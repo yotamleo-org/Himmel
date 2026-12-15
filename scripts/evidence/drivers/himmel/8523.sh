@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: a changed st_dev with the same inode no longer breaks the status-log cursor while a replaced file still does, a retired scope no longer counts in shadow-status departures, and a transaction reports its lock, body and commit time.
-# not-shown: a real btrfs reboot (st_dev is changed through the fstat hook), the live station database and the 7 clean day soak
+# evidence: a changed st_dev with the same inode no longer breaks the status-log cursor while a replaced file still does, a retired scope no longer counts in shadow-status departures, a transaction reports its lock, body and commit time, and one classify run of 12 tickets makes at most its search budget of GitHub searches, none for a ticket that stops at an earlier gate, holding the rest back as BLOCKED until the next runs have cached them.
+# not-shown: a real btrfs reboot (st_dev is changed through the fstat hook), the live station database, the 7 clean day soak, the live Jira and GitHub reads (stand-in commands answer) and the 2 s observe.sh bound, which test-state-observe-foreground.sh covers
 # not-shown: the tick-pool-stale HOME isolation and the listings moved ahead of the write transaction, each checked by its own suite
 set -u
 
@@ -76,4 +76,85 @@ EOF
 
 env -u HIMMEL_STATE_NOW -u HIMMEL_STATE_MONO \
     HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/db" TICKET_STATUS_STATE_DIR="$w/state" HIMMEL_JIRA_MIRROR="$w/mirror" \
-    node --no-warnings "$w/run.mjs" "$src" "$w"
+    node --no-warnings "$w/run.mjs" "$src" "$w" > "$w/state.out"
+state_rc=$?
+state_bad="$(sed -n 's/^EVIDENCE-CLAIM fails: //p' "$w/state.out")"
+grep -v '^EVIDENCE-CLAIM' "$w/state.out" | sed '${/^$/d;}'
+
+mkdir -m 700 "$w/cr" "$w/cr/scripts" "$w/cr/scripts/lanes" "$w/cr/scripts/ci" "$w/cache" "$w/bin" || fail "setup: classify directories"
+for f in cloud-route.mjs git-clean.mjs cloud-capabilities.json; do cp "$src/scripts/lanes/$f" "$w/cr/scripts/lanes/$f" || fail "setup: $f"; done
+cp "$src/scripts/ci/ci-trust-paths.txt" "$w/cr/scripts/ci/" || fail "setup: trust paths"
+: > "$w/cr/scripts/lanes/example.sh"
+keys=()
+for i in 0 1 2 3 4 5 6 7 8 9 10 11; do keys+=("ACME-$((9100 + i))"); done
+git -C "$w/cr" init -q -b main 2> /dev/null || fail "setup: git init"
+git -C "$w/cr" add scripts 2> /dev/null
+for k in "${keys[@]}"; do
+    git -C "$w/cr" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "fix(x): [$k] a slice" 2> /dev/null || fail "setup: commit $k"
+done
+shebang='#!/usr/bin/env bash'
+{
+    printf '%s\n' "$shebang"
+    cat <<'EOF'
+printf '\036batch\n'
+for k in "${@:2}"; do
+    n="${k#ACME-}"
+    case "$n" in
+        910[0-7]) t='Edit scripts/lanes/example.sh.' ;;
+        9108 | 9109) t='Edit scripts/hooks/x.sh.' ;;
+        *) t='No file named here.' ;;
+    esac
+    b="$k"$'\t'"Task"$'\t'"To Do"$'\t'"t $k"$'\n\n'"$t"$'\n'
+    printf '\036%s %s\n' "$k" "${#b}"
+    printf '%s' "$b"
+done
+EOF
+} > "$w/bin/jira"
+{
+    printf '%s\n' "$shebang"
+    cat <<'EOF'
+printf '%s\n' "$*" >> "$GH_LOG"
+printf '[]\n'
+EOF
+} > "$w/bin/gh"
+chmod 700 "$w/bin/jira" "$w/bin/gh"
+classify() {
+    env CLOUD_ROUTE_JIRA_CMD="$w/bin/jira" CLOUD_ROUTE_GH_CMD="$w/bin/gh" GH_LOG="$w/gh.log" CLOUD_ROUTE_GIT_DIR="$w/cr" CLOUD_ROUTE_MAIN_REF=main \
+        CLOUD_ROUTE_CACHE_DIR="$w/cache" CLOUD_ROUTE_SEARCH_TTL=600 CLOUD_ROUTE_SEARCH_BUDGET=3 HOME="$w/home" \
+        node "$w/cr/scripts/lanes/cloud-route.mjs" --classify-only --bucket "$w/bucket" --chief AD "${keys[@]}" 2> "$w/classify.err"
+}
+tab="$(printf '\t')"
+searches() { grep -c 'in:title,body' "$w/gh.log" 2> /dev/null || true; }
+
+: > "$w/gh.log"
+classify > "$w/run1.out"
+n1="$(searches)"
+echo "5. one run of 12 tickets, a budget of 3 searches: $n1 GitHub searches (want 3 or fewer)"
+cr_bad=""
+[ "$n1" -le 3 ] || cr_bad="$cr_bad classify-searches-every-ticket"
+
+wasted="$(grep -cE 'ACME-(9108|9109|911[01]) in:title' "$w/gh.log" 2> /dev/null || true)"
+echo "6. searches spent on the 4 tickets that stop at the hook or no-file gate: $wasted (want 0)"
+[ "$wasted" -eq 0 ] || cr_bad="$cr_bad searches-spent-before-the-gate"
+
+deferred="$(grep -cE "^ACME-91[0-9][0-9]$tab"'BLOCKED'"$tab"'merged-PR search for [^ ]+ deferred' "$w/run1.out" 2> /dev/null || true)"
+echo "7. tickets past the budget held back as BLOCKED, never CLOUD-OK on an unsearched list: $deferred (want 5)"
+[ "$deferred" -eq 5 ] || cr_bad="$cr_bad past-budget-not-blocked"
+
+: > "$w/gh.log"
+classify > "$w/run2.out"
+classify > "$w/run3.out"
+classify > "$w/run4.out"
+n234="$(searches)"
+ok_final="$(grep -cE "^ACME-91[0-9][0-9]$tab"'CLOUD-OK' "$w/run4.out" 2> /dev/null || true)"
+echo "8. three more runs: $n234 further searches (want 5), then $ok_final of 8 file-naming tickets CLOUD-OK (want 8)"
+[ "$n234" -eq 5 ] && [ "$ok_final" -eq 8 ] || cr_bad="$cr_bad budget-never-settles"
+
+echo ''
+all_bad="$(printf '%s %s' "$state_bad" "$cr_bad" | tr -s ' ' | sed 's/^ //;s/ $//')"
+if [ "$state_rc" -ne 0 ] && [ -z "$state_bad" ]; then all_bad="state-checks-crashed $all_bad"; fi
+if [ -n "$all_bad" ]; then
+    echo "EVIDENCE-CLAIM fails: $all_bad"
+    exit 1
+fi
+echo 'EVIDENCE-CLAIM holds'

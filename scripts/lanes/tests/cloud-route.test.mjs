@@ -543,14 +543,84 @@ exit 1`);
     encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, ...env },
   });
   const searched = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('in:title,body')).map((l) => l.match(/ACME-\d+/)[0]);
-  const g = mainRepo(dir, 'fix(x): [ACME-9002] a slice (#1)');
+  const g = mainRepo(dir, 'fix(x): [ACME-9001] a slice (#1)', 'fix(x): [ACME-9002] a slice (#2)');
   assert.equal(run({ CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main' }).status, 0);
-  assert.deepEqual(searched(), ['ACME-9002'], 'only the key a commit names is searched');
+  assert.deepEqual(searched(), ['ACME-9001'], 'only a key a commit names, and that reaches the merged-PR gate, is searched');
   const slugs = new Set(readFileSync(log, 'utf8').split('\n').flatMap((l) => l.match(/(?:--repo |repos\/)[\w-]+\/\w+/g) ?? []));
   assert.deepEqual([...slugs].sort(), ['--repo yotamleo-org/Himmel']);
   writeFileSync(log, '');
+  assert.equal(run({ CLOUD_ROUTE_GIT_DIR: mainRepo(mkdtempSync(join(dir, 'g2-')), 'fix(x): [ACME-9002] a slice (#2)'), CLOUD_ROUTE_MAIN_REF: 'main' }).status, 0);
+  assert.deepEqual(searched(), [], 'a commit naming only a ticket that stops at an earlier gate searches nothing');
+  writeFileSync(log, '');
   assert.equal(run({ CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'no-such-ref' }).status, 0);
-  assert.deepEqual(searched(), ['ACME-9001', 'ACME-9002', 'ACME-9003']);
+  assert.deepEqual(searched(), ['ACME-9001'], 'an unreadable ref cannot clear a key, so the one that reaches the gate is searched');
+});
+
+test('CLI: a ticket that stops at an earlier gate never costs a GitHub search, and one run spends at most CLOUD_ROUTE_SEARCH_BUDGET live searches', () => {
+  const { dir, bucket } = setup();
+  const keys = Array.from({ length: 12 }, (_, i) => `ACME-${9100 + i}`);
+  const jira = stub(dir, 'jira-batch', `
+printf '\\x1ebatch\\n'
+for k in "\${@:2}"; do
+  case "$k" in
+    ACME-9100|ACME-9101|ACME-9102|ACME-9103|ACME-9104|ACME-9105|ACME-9106|ACME-9107) t='Edit scripts/lanes/example.sh.' ;;
+    ACME-9108|ACME-9109) t='Edit scripts/hooks/x.sh.' ;;
+    *) t='No file named here.' ;;
+  esac
+  b="$k\\tTask\\tTo Do\\tt $k\\n\\n$t\\n"
+  printf '\\x1e%s %s\\n' "$k" "$(printf "$b" | wc -c)"
+  printf "$b"
+done`);
+  const log = join(dir, 'gh-budget.log');
+  const gh = stub(dir, 'gh-budget', `
+printf '%s\\n' "$*" >> '${log}'
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- '--state merged'; then echo '[]'; exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, ...keys.map((k, i) => `fix(x): [${k}] a slice (#${i + 1})`));
+  const run = (budget) => spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', ...keys], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache'), CLOUD_ROUTE_SEARCH_TTL: '600', CLOUD_ROUTE_SEARCH_BUDGET: budget },
+  });
+  const searched = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('in:title,body')).map((l) => l.match(/ACME-\d+/)[0]);
+  const rows = (r) => Object.fromEntries(r.stdout.split('\n').filter((l) => /^ACME-\d+\t/.test(l)).map((l) => l.split('\t')));
+  const first = run('3');
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(searched(), ['ACME-9100', 'ACME-9101', 'ACME-9102'], 'the budget caps live searches; the hook and no-file tickets are never searched');
+  const r1 = rows(first);
+  assert.equal(r1['ACME-9100'], 'CLOUD-OK');
+  assert.equal(r1['ACME-9103'], 'BLOCKED', 'a ticket past the budget is deferred, never CLOUD-OK on an unsearched list');
+  assert.equal(r1['ACME-9108'], 'HOOK-BYPASS');
+  assert.equal(r1['ACME-9110'], 'LOCAL-NATIVE');
+  assert.match(first.stdout, /ACME-9103\tBLOCKED\tmerged-PR search for ACME-9103 deferred/);
+  const second = run('3');
+  assert.deepEqual(searched().slice(3), ['ACME-9103', 'ACME-9104', 'ACME-9105'], 'the next run reads the cached three and searches the next three');
+  assert.equal(rows(second)['ACME-9100'], 'CLOUD-OK');
+  run('3'); run('3');
+  assert.equal(searched().length, 8, 'eight tickets reach the gate: eight searches in all, then none');
+  const settled = run('3');
+  assert.equal(searched().length, 8);
+  assert.equal(rows(settled)['ACME-9107'], 'CLOUD-OK');
+});
+
+test('CLI: a failed per-key search blocks only that key, not the rest of the run', () => {
+  const { dir, bucket } = setup();
+  const jira = stub(dir, 'jira-two', `
+printf '\\x1ebatch\\n'
+for k in "\${@:2}"; do
+  b="$k\\tTask\\tTo Do\\tt\\n\\nEdit scripts/lanes/example.sh.\\n"
+  printf '\\x1e%s %s\\n' "$k" "$(printf "$b" | wc -c)"
+  printf "$b"
+done`);
+  const gh = stub(dir, 'gh-one-bad', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-9001 in:title'; then echo boom >&2; exit 1; fi
+if [ "$1 $2" = "pr list" ]; then echo '[]'; exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, 'fix(x): [ACME-9001] a (#1)', 'fix(x): [ACME-9002] b (#2)');
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-9001', 'ACME-9002'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ACME-9001\tBLOCKED\tmerged-PR search for ACME-9001 failed/);
+  assert.match(r.stdout, /ACME-9002\tCLOUD-OK/);
 });
 
 test('CLI: an empty local answer from a shallow or stale main ref is unknown, so the key is still searched on GitHub', () => {

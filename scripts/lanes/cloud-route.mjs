@@ -181,8 +181,12 @@ export function classifyTicket(t, ctx) {
   const lost = ctx.tree ? unresolved(files, ctx.tree) : [];
   if (lost.length) return v('LOCAL-NATIVE', `cannot resolve ${lost.join(', ')} at the base — no such file or directory, so the hook, trust and held checks cannot be trusted (pass files)`);
   if (ctx.mergedUnknown) return v('BLOCKED', 'merged-PR list unavailable (gh failed) — cannot prove the ticket is not already fixed');
-  if (ctx.mergedTruncated?.has(t.key)) return v('BLOCKED', `merged-PR list unavailable for ${t.key} (${MERGED_PAGE} merged PRs match it, so the search may be truncated) — cannot prove the ticket is not already fixed`);
-  const fixed = fixedBy(t, files, ctx);
+  const more = ctx.mergedFor ? ctx.mergedFor(t.key) : { prs: [] };
+  if (more.failed) return v('BLOCKED', `merged-PR search for ${t.key} failed (gh failed) — cannot prove the ticket is not already fixed`);
+  if (more.deferred) return v('BLOCKED', `merged-PR search for ${t.key} deferred (this run spent its ${searchBudget()} live searches; the answer is cached for the next run) — cannot prove the ticket is not already fixed`);
+  if (ctx.mergedTruncated?.has(t.key) || more.truncated) return v('BLOCKED', `merged-PR list unavailable for ${t.key} (${MERGED_PAGE} merged PRs match it, so the search may be truncated) — cannot prove the ticket is not already fixed`);
+  const seen = more.prs.length ? [...new Map([...(ctx.merged ?? []), ...more.prs].map((pr) => [pr.number, pr])).values()] : ctx.merged;
+  const fixed = fixedBy(t, files, { ...ctx, merged: seen });
   if (fixed.length) return { ...v('VERIFY-LOCAL', `may already be fixed on main — ${fixed.map((f) => `PR ${f.number} (${f.why}, merged ${String(f.mergedAt).slice(0, 10)})`).join('; ')}; verify locally before any cloud session`), prs: fixed.map((f) => f.number) };
   return v('CLOUD-OK', `${files.length} file(s), ${asks} ask(s), no hook, trust path or run-time need${shared.size ? '' : ', none held'}`);
 }
@@ -347,7 +351,11 @@ function citedOnMain(key) {
 
 const searchTtlMs = () => {
   const s = process.env.CLOUD_ROUTE_SEARCH_TTL;
-  return /^\d+$/.test(s ?? '') ? Number(s) * 1000 : 3600e3;
+  return /^\d+$/.test(s ?? '') ? Number(s) * 1000 : 6 * 3600e3;
+};
+const searchBudget = () => {
+  const s = process.env.CLOUD_ROUTE_SEARCH_BUDGET;
+  return /^\d+$/.test(s ?? '') ? Number(s) : 30;
 };
 const PLAIN_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 const searchCacheFile = (key) => !PLAIN_KEY.test(key) ? null : join(process.env.CLOUD_ROUTE_CACHE_DIR || join(homedir(), '.himmel', 'state', 'cloud-route-search'), `${REPO_SLUG.replace('/', '_')}__${key}.json`);
@@ -372,25 +380,37 @@ function writeSearchCache(key, hits) {
     renameSync(tmp, f);
   } catch { return; }
 }
-function mergedPrs(keys) {
+function ghMerged() {
   const readHelper = join(REPO, 'scripts', 'lib', 'gh-read.sh');
   const gh = process.env.CLOUD_ROUTE_GH_CMD || (existsSync(readHelper) ? readHelper : 'gh');
-  const run = (extra) => JSON.parse(execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }) || '[]');
+  return (extra) => JSON.parse(execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }) || '[]');
+}
+function mergedWindow(run) {
   const since = new Date(Date.now() - STALE_DAYS * 86400e3).toISOString().slice(0, 10);
-  const all = new Map();
-  const truncated = new Set();
-  for (const pr of run(['--limit', '200', '--search', `merged:>=${since}`])) all.set(pr.number, pr);
-  for (const k of keys) {
-    if (citedOnMain(k) === false) continue;
-    let hits = readSearchCache(k);
-    if (hits === null) {
-      hits = run(['--limit', String(MERGED_PAGE), '--search', `${k} in:title,body`]);
-      writeSearchCache(k, hits);
+  return run(['--limit', '200', '--search', `merged:>=${since}`]);
+}
+function keySearch(run) {
+  const memo = new Map();
+  let live = 0;
+  return (k) => {
+    if (memo.has(k)) return memo.get(k);
+    let r;
+    if (citedOnMain(k) === false) r = { prs: [] };
+    else {
+      let hits = readSearchCache(k);
+      if (hits === null && live >= searchBudget()) r = { prs: [], deferred: true };
+      else {
+        if (hits === null) {
+          live++;
+          try { hits = run(['--limit', String(MERGED_PAGE), '--search', `${k} in:title,body`]); } catch (e) { process.stderr.write(`cloud-route: gh search for ${k} failed — ${e.message.split('\n')[0]}\n`); }
+          if (hits) writeSearchCache(k, hits);
+        }
+        r = hits ? { prs: hits, truncated: hits.length >= MERGED_PAGE } : { prs: [], failed: true };
+      }
     }
-    if (hits.length >= MERGED_PAGE) truncated.add(k);
-    for (const pr of hits) all.set(pr.number, pr);
-  }
-  return { prs: [...all.values()], truncated };
+    memo.set(k, r);
+    return r;
+  };
 }
 
 function main(argv) {
@@ -416,12 +436,12 @@ function main(argv) {
   const held = opt.held ? readFileSync(opt.held, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((file) => ({ file, why: 'chief held list' })) : [];
   let merged = [];
   let mergedUnknown = false;
-  let mergedTruncated = new Set();
-  try { ({ prs: merged, truncated: mergedTruncated } = mergedPrs(keys)); } catch (e) { mergedUnknown = true; process.stderr.write(`cloud-route: gh failed, merged PRs unknown — ${e.message.split('\n')[0]}\n`); }
+  const run = ghMerged();
+  try { merged = mergedWindow(run); } catch (e) { mergedUnknown = true; process.stderr.write(`cloud-route: gh failed, merged PRs unknown — ${e.message.split('\n')[0]}\n`); }
   let tree = [];
   let treeUnknown = false;
   try { tree = baseTree(); } catch (e) { treeUnknown = true; process.stderr.write(`cloud-route: git failed, file tree unknown — ${e.message.split('\n')[0]}\n`); }
-  const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
+  const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedFor: keySearch(run), tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
   const pending = [];
