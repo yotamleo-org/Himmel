@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+usage() {
+    cat <<'EOF'
+refresh-worktree-plugins.sh [--path <dir>] [--check]
+
+Resume-time clean-up for a linked worktree (its .git is a file). Looks only at the
+@himmel project/local entries of installed_plugins.json recorded for <dir> (default $PWD):
+  - behind the plugin's user-scope version: pruned (lock, timestamped backup, atomic
+    write), so the session falls through to the current user-scope install;
+  - behind only the primary checkout's project entry (no user-scope install): reported
+    STALE with the update command, never edited;
+  - current or newer: left alone.
+--check reports and writes nothing. Silent when there is nothing to do. Never calls
+claude. A path with no entry exits before jq runs. Dotted-number versions compare
+numerically; any other differing pair counts as behind.
+Test seam: HIMMEL_INSTALLED_PLUGINS_JSON (default
+${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
+EOF
+}
+
+ROOT=""
+CHECK=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check) CHECK=1 ;;
+        --path) [ $# -ge 2 ] || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }; ROOT="$2"; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "refresh-worktree-plugins: unknown argument '$1'" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+[ -n "$ROOT" ] || ROOT="$PWD"
+ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || exit 0
+[ -f "$ROOT/.git" ] || exit 0
+IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+[ -f "$IPJSON" ] || exit 0
+grep -qF -- "$ROOT" "$IPJSON" 2>/dev/null || exit 0
+
+command -v jq >/dev/null 2>&1 || { echo "refresh-worktree-plugins: jq is required" >&2; exit 1; }
+# shellcheck source=../lib/prim.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || { echo "refresh-worktree-plugins: cannot load scripts/lib/prim.sh" >&2; exit 1; }
+
+PRIMARY=""
+common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && PRIMARY="$(dirname "$common")"
+
+# shellcheck disable=SC2016
+JQ_DEFS='
+def isnum: type == "string" and test("^[0-9]+(\\.[0-9]+)*$");
+def behind($v; $r): if ($v | isnum) and ($r | isnum)
+    then ($v | split(".") | map(tonumber)) < ($r | split(".") | map(tonumber))
+    else $v != $r end;
+def refof($arr):
+    ($arr | map(select(.scope == "user")) | first // null) as $u
+    | ($arr | map(select(.scope == "project" and .projectPath == $primary)) | first // null) as $p
+    | if $u then {v: $u.version, s: "user"} elif $p then {v: $p.version, s: "primary"} else null end;
+def stale($e; $r): $r != null and ($e.scope == "project" or $e.scope == "local")
+    and $e.projectPath == $root and behind($e.version; $r.v);
+'
+
+detect() {
+    jq -r --arg root "$ROOT" --arg primary "$PRIMARY" "$JQ_DEFS"'
+        .plugins | to_entries[] | select(.key | endswith("@himmel")) | .key as $id
+        | refof(.value) as $r | .value[] | select(stale(.; $r))
+        | [$id, .version, $r.v, $r.s] | @tsv' "$IPJSON"
+}
+
+pruned_ids() {
+    printf '%s\n' "$1" | awk -F'\t' '$4 == "user" {printf "%s%s", (n++ ? ", " : ""), $1}'
+}
+
+prune_locked() {
+    local rows ids new_json bak
+    rows="$(detect)" || return 1
+    ids="$(pruned_ids "$rows")"
+    [ -n "$ids" ] || return 0
+    bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
+    cp -p "$IPJSON" "$bak" || return 1
+    new_json="$(jq --arg root "$ROOT" --arg primary "$PRIMARY" "$JQ_DEFS"'
+        .plugins |= with_entries(
+            if (.key | endswith("@himmel")) then
+                refof(.value) as $r
+                | if ($r != null and $r.s == "user") then .value |= map(select(stale(.; $r) | not)) else . end
+            else . end)' "$IPJSON")" && [ -n "$new_json" ] || return 1
+    printf '%s\n' "$new_json" | atomic_write "$IPJSON" || return 1
+    printf '[refresh-worktree-plugins] pruned stale project-scope entries for %s (the user-scope install now applies): %s (backup %s)\n' "$ROOT" "$ids" "$bak"
+}
+
+rows="$(detect)" || { echo "refresh-worktree-plugins: cannot read the plugins in $IPJSON" >&2; exit 1; }
+[ -n "$rows" ] || exit 0
+
+while IFS=$'\t' read -r id v rv rs; do
+    [ "$rs" = primary ] || continue
+    printf '[refresh-worktree-plugins] STALE %s %s is behind %s (no user-scope install); run in %s: claude plugin update %s --scope project\n' "$id" "$v" "$rv" "$ROOT" "$id"
+done <<< "$rows"
+
+ids="$(pruned_ids "$rows")"
+[ -n "$ids" ] || exit 0
+if [ "$CHECK" -eq 1 ]; then
+    printf '[refresh-worktree-plugins] would prune stale project-scope entries for %s: %s\n' "$ROOT" "$ids"
+    exit 0
+fi
+with_lock "$IPJSON.lock" prune_locked || { echo "refresh-worktree-plugins: could not prune $IPJSON; nothing was written" >&2; exit 1; }
