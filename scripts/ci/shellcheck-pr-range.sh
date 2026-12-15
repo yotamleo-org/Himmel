@@ -499,9 +499,9 @@ sort -u "$list" | awk '
       nm = substr(w, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(w, RSTART - 1, 1) : ""
       w = substr(w, RSTART + RLENGTH)
       if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
-      sub(/^(\.\.?\/)+/, "", nm); sub(/^\/+/, "", nm)
+      sub(/^(\.?\.?\/)+/, "", nm)
       k = split(nm, q, "/"); base = q[k]
-      if (k == 1 && ((d base) in isf)) { add(f, d base); continue }
+      if (k == 1 && pre != "$" && pre != "}" && ((d base) in isf)) { add(f, d base); continue }
       m = split(byname[base], t, "\n")
       for (j = 2; j <= m; j++) if (k == 1 || t[j] == nm || substr(t[j], length(t[j]) - length(nm)) == "/" nm) add(f, t[j])
     }

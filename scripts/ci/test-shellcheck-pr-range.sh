@@ -707,6 +707,8 @@ reset; w scripts/zzu/lib/shared.sh '#!/usr/bin/env bash
 ZZU_D=1
 '; w scripts/zzu/lib/other.sh '#!/usr/bin/env bash
 ZZU_O=1
+'; w scripts/zzu/lib/twin.sh '#!/usr/bin/env bash
+ZZU_T=1
 '; w scripts/zzu/b1.sh '#!/usr/bin/env bash
 . scripts/zzu/lib/shared.sh
 . scripts/zzu/lib/other.sh
@@ -727,6 +729,18 @@ git checkout -q -f "$UBASE" && git clean -fdxq
 w zzu-notes.md 'notes
 '; commit_case changed_doc
 BASE=$UBASE verdict_exact changed_doc zzu-notes.md
+git checkout -q -f "$UBASE" && git clean -fdxq
+w scripts/zzu/sub/up.sh '#!/usr/bin/env bash
+. "${ZZU_DIR}/../lib/other.sh"
+'; commit_case var_parent
+BASE=$UBASE verdict_exact var_parent scripts/zzu/sub/up.sh scripts/zzu/lib/other.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+w scripts/zzu/sub/twin.sh '#!/usr/bin/env bash
+ZZU_S=1
+'; w scripts/zzu/sub/user.sh '#!/usr/bin/env bash
+. "$ZZU_LIB/twin.sh"
+'; commit_case var_sibling
+BASE=$UBASE verdict_exact var_sibling scripts/zzu/sub/user.sh scripts/zzu/sub/twin.sh scripts/zzu/lib/twin.sh
 
 pre=$(git commit-tree "$(git rev-parse "$BASE^{tree}")" -m pre)
 if git show "$pre:scripts/ci/shellcheck-pr-range.sh" >/dev/null 2>&1; then
