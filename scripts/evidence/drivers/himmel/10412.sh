@@ -4,12 +4,12 @@
 # not-shown: the other tick fields, which this driver runs with their probes switched off
 set -u
 
-TICK=scripts/handover/chief-kit/tick.sh
+TICK="scripts/handover/chief-kit/tick.sh"
 [ -f "$TICK" ] || { echo "EVIDENCE-CLAIM fails: $TICK is absent at this commit"; exit 1; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-10412.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/.himmel" "$w/handover" "$w/state"
+mkdir -p "$w/h" "$w/handover" "$w/state"
 
 row_start() { printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"%s","fired_at":"%s","host":null,"lane":"claude","model":null,"task_name":"%s","log_path":null,"pid":1}\n' "$1" "$2" "$3"; }
 row_end() { printf '{"v":1,"ev":"end","flow":"armed-resume","run_id":"%s","ended_at":"%s","exit_code":%s,"outcome":"%s","items_processed":null,"note":"x"}\n' "$1" "$2" "$3" "$4"; }
@@ -18,9 +18,9 @@ fired="$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)" # gnu-ok: the chief kit 
 {
     row_start ok-1 "$fired" handover-resume-fine; row_end ok-1 "$fired" 0 complete
     row_start bad-1 "$fired" handover-resume-refused; row_end bad-1 "$fired" 24 error
-} > "$w/home/.himmel/flow-runs.jsonl"
+} > "$w/ledger.jsonl"
 
-export HOME="$w/home" HIMMEL_FLOW_RUNS_LEDGER="$w/home/.himmel/flow-runs.jsonl"
+export HOME="$w/h" HIMMEL_FLOW_RUNS_LEDGER="$w/ledger.jsonl"
 export TRACKER=none FORGE=none HANDOVER_DIR="$w/handover" TICK_STATE_DIR="$w/state" TICK_TMPDIR="$w" REPO="$PWD"
 
 echo "1. a ledger with one armed-resume job that exited 0 and one that exited 24, two hours ago"
