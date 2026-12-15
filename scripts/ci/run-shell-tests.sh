@@ -2864,7 +2864,12 @@ _suite_attempts() {
   start=$((SECONDS - _prior_secs))
 
   : > "$rcfile"
-  exec 9>"$survfile"
+  if ! exec 9>"$survfile"; then
+    echo "run-shell-tests.sh: cannot open survivor file: $survfile" >&2
+    [ -z "${suite_tmp:-}" ] || rm -rf "$suite_tmp"
+    rm -f "$log" "$log.rc" "$survfile"
+    exit 2
+  fi
   _sbx=()
   suite_timeout=$(_suite_timeout_for "$suite")
   suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
