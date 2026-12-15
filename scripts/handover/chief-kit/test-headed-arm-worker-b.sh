@@ -849,7 +849,7 @@ haw_consult_env
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile design,design-motion PROJ-4014-list "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
 check "41a dry-run --profile design,design-motion: exit 0" "$rc" "0"
 contains "41a dry-run reports the composed list" "$out" "profile=design,design-motion "
-contains "41a a design member keeps the 1m context ruling" "$out" " 1m"$'\n'
+contains "41a design,design-motion resolves standard context" "$out" " standard"$'\n'
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile design,operator PROJ-4014-list "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "41a a non-additive member in a list refuses (exit 2)" "$rc" "2"
 contains "41a refusal names the cause" "$out" "cannot be composed"

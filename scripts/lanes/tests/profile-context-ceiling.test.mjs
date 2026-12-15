@@ -101,7 +101,7 @@ test('the shipped registry sets 400k per profile (O-v1.1.3-1451): impl and eval 
   assert.deepEqual(ctx('worker-impl'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, sonnetContextGuard: 'compact', sonnetContextShare: 70, ...OPUS('compact'), ...OFF });
   assert.deepEqual(ctx('worker-eval'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, sonnetContextGuard: 'compact', sonnetContextShare: 70, ...OPUS('compact'), ...OFF });
   assert.deepEqual(ctx('worker-docs'), { contextMode: 'standard', autocompact: 200000, ...OPUS('compact'), ...OFF });
-  assert.deepEqual(ctx('design'), { contextMode: '1m', autocompact: 1000000 });
+  assert.deepEqual(ctx('design'), { contextMode: 'standard', autocompact: 200000 });
 });
 test('a profile with no ceiling above 200000 carries no off-switch block', () => {
   assert.equal(PP.contextForProfile(PP.loadRegistry(), 'worker-docs,lane-review').defaultsOff !== undefined, true);

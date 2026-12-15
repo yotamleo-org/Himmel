@@ -421,6 +421,19 @@ expect_ok "worker is slim and only inherits worker-impl" jq -e '.profiles.worker
 bash "$GEN" --list --apply >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list with another mode exits 2" "$rc" 2
 
+expect_eq "worker carries the 6 Minerva planning skills among exactly 16" "$(jq -c '.profiles.worker.skillAllow as $s | [($s | length), (["minerva","effort-assess","ticket-standard","grilling","brainstorming","writing-plans"] - $s)]' "$REAL_REGISTRY")" '[16,[]]'
+expect_ok "every shipped profile has a purpose; uiProfile is design and creative only" jq -e '(.profiles | all(.[]; .purpose | type == "string" and length > 0)) and ([.profiles | to_entries[] | select(.value.uiProfile == true) | .key] == ["design","creative"])' "$REAL_REGISTRY"
+out="$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --purposes 2>"$T/err-p1")"; rc=$?
+expect_eq "P1 --purposes exits 0" "$rc" 0
+expect_eq "P1 --purposes maps every shipped profile to its purpose" "$(printf '%s' "$out" | jq -cS .)" "$(jq -cS '.profiles | map_values(.purpose)' "$REAL_REGISTRY")"
+env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --purposes --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 --purposes takes no --profile" "$rc" 2
+for bad_field in '"purpose":""' '"purpose":"   "' '"purpose":"a|b"' '"uiProfile":"yes"'; do
+    printf '{"profiles":{"design":{%s}}}\n' "$bad_field" > "$T/bad-purpose.json"
+    env T3_AP_REGISTRY="$T/bad-purpose.json" bash "$GEN" --purposes >/dev/null 2>&1; rc=$?
+    expect_eq "P1 --purposes refuses $bad_field" "$rc" 2
+done
+
 BARE_HEX="ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
 TOK_REL="antigravity-acp/antigravity-oauth-token"
 bare_tok() { printf '%s/userdata/providers/antigravity/%s/%s' "$T3CODE_HOME" "$BARE_HEX" "$TOK_REL"; }
