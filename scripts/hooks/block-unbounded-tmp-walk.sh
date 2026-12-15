@@ -176,7 +176,7 @@ heredoc_subs() {
     done
 }
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb prevpipe=0 iso nxt pc newprev
+    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb prevpipe=0 iso nxt pc newprev didx att cnt t
     SEGS=''
     SUBS=''
     while [ "$i" -lt "$n" ]; do
@@ -263,7 +263,8 @@ split_segments() {
                                 if [[ $tag == "$BS"* ]]; then tag=${tag#"$BS"} hq=Q; fi
                                 ;;
                         esac
-                        [ -z "$tag" ] || pend+=$hq$tag$SEP
+                        t=${SEGS//[!$SEP]/}
+                        [ -z "$tag" ] || pend+=$hq${#t}$G7$tag$SEP
                     fi
                     ;;
                 '(')
@@ -321,21 +322,28 @@ split_segments() {
                 "$NL")
                     cur+=$c
                     i=$((i + 1))
+                    t=${SEGS//[!$SEP]/}
+                    cnt=${#t}
                     while [ -n "$pend" ]; do
                         tag=${pend%%"$SEP"*}
                         pend=${pend#*"$SEP"}
                         hq=${tag:0:1}
                         tag=${tag:1}
+                        didx=${tag%%"$G7"*}
+                        tag=${tag#*"$G7"}
                         hb=''
+                        att=$NL
                         while [ "$i" -lt "$n" ]; do
                             rest=${s:i}
                             line=${rest%%"$NL"*}
                             i=$((i + ${#line} + 1))
                             cur+=$line$NL
+                            att+=$line$NL
                             line=${line#"${line%%[!$'\t']*}"}
                             [ "$line" != "$tag" ] || break
                             hb+=$line$NL
                         done
+                        if [ "$didx" -lt "$cnt" ]; then seg_append "$didx" "$att"; fi
                         if [ "$hq" = U ]; then
                             heredoc_subs "$hb"
                             cursubs+=$HS
@@ -356,6 +364,16 @@ split_segments() {
     push_seg "$prevpipe" "$prevpipe"
     SEGS=${SEGS%"$SEP"}
     SUBS+=$cursubs
+}
+seg_append() {
+    local k=$1 add=$2 head='' rest=$SEGS m=0 one
+    while [ "$m" -lt "$k" ]; do
+        head+=${rest%%"$SEP"*}$SEP
+        rest=${rest#*"$SEP"}
+        m=$((m + 1))
+    done
+    one=${rest%%"$SEP"*}
+    SEGS=$head$one$add${rest#"$one"}
 }
 push_seg() {
     local pf=''
@@ -436,13 +454,25 @@ tokenize() {
                         if [ "$c" = "$NL" ] && [ "$NLI" -lt 0 ]; then
                             NLI=$nw
                             NLP=$i
+                            i=$n
                         fi
                         ;;
                     '<' | '>')
-                        if [ "$w" != '&' ] && { [ "$has" = 1 ] || [[ $w == *[![:digit:]]* ]]; }; then emit_word; fi
+                        if [ "$has" = 1 ] || [[ $w == *[![:digit:]]* ]]; then emit_word; fi
                         w=''
                         has=0
                         redir=1
+                        if [ "${s:i+1:1}" = '&' ]; then i=$((i + 1)); fi
+                        ;;
+                    '&')
+                        if [ "${s:i+1:1}" = '>' ]; then
+                            if [ -n "$w" ] || [ "$has" = 1 ]; then emit_word; fi
+                            w=''
+                            has=0
+                            redir=1
+                        else
+                            w+=$c
+                        fi
                         ;;
                     *) w+=$c ;;
                 esac
@@ -823,7 +853,7 @@ dir_op() {
 
 GI=0
 group_iso() {
-    local r=$1 g d=$3 pm
+    local r=$1 g d=$3 pm w1
     GI=0
     if [ "$2" = 1 ]; then
         GI=1
@@ -837,22 +867,36 @@ group_iso() {
         [[ $g != "$PM"* ]] || pm=1
         g=${g#"$PM"}
         g=${g#"$PIN"}
-        g=${g#"${g%%[![:space:]]*}"}
-        case $g in
-            '{' | '{'[[:space:]]*) d=$((d + 1)) ;;
-            '}' | '}'[[:space:]]*)
-                d=$((d - 1))
-                if [ "$d" -lt "$4" ]; then
-                    GI=$pm
-                    return 0
-                fi
-                ;;
-        esac
+        while :; do
+            g=${g#"${g%%[![:space:]]*}"}
+            w1=${g%%[[:space:]]*}
+            case $w1 in
+                if | elif | then | else | do | while | until | '!' | time)
+                    g=${g#"$w1"}
+                    continue
+                    ;;
+            esac
+            case $g in
+                '{' | '{'[[:space:]]*)
+                    d=$((d + 1))
+                    g=${g#\{}
+                    ;;
+                '}' | '}'[[:space:]]*)
+                    d=$((d - 1))
+                    if [ "$d" -lt "$4" ]; then
+                        GI=$pm
+                        return 0
+                    fi
+                    g=${g#\}}
+                    ;;
+                *) break ;;
+            esac
+        done
     done
 }
 
 check_text() {
-    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
+    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
     set_lvl
     if [ "$depth" -ge "$MAXD" ]; then
         if [ "$in_root" = 1 ] || [[ $text =~ $ROOT_RE ]]; then
@@ -916,7 +960,32 @@ check_text() {
                     ;;
                 -*)
                     case $wrap:${TW[i]} in
-                        env:-C | env:--chdir | sudo:-D | sudo:--chdir)
+                        env:-[!-]*)
+                            cl=${TW[i]#-}
+                            i=$((i + 1))
+                            while [ -n "$cl" ]; do
+                                ch=${cl:0:1}
+                                cl=${cl:1}
+                                case $ch in
+                                    C)
+                                        if [ -n "$cl" ]; then
+                                            walk_level "$wlv" "$cl"
+                                        else
+                                            walk_level "$wlv" "${TW[i]:-}"
+                                            i=$((i + 1))
+                                        fi
+                                        wlv=$LV
+                                        wl=1
+                                        cl=''
+                                        ;;
+                                    u | S | a)
+                                        [ -n "$cl" ] || i=$((i + 1))
+                                        cl=''
+                                        ;;
+                                esac
+                            done
+                            ;;
+                        env:--chdir | sudo:-D | sudo:--chdir)
                             walk_level "$wlv" "${TW[i + 1]:-}"
                             wlv=$LV
                             wl=1
@@ -928,13 +997,7 @@ check_text() {
                             wl=1
                             i=$((i + 1))
                             ;;
-                        env:-C?*)
-                            walk_level "$wlv" "${TW[i]#-C}"
-                            wlv=$LV
-                            wl=1
-                            i=$((i + 1))
-                            ;;
-                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:-u | env:--unset | env:-S | env:--split-string | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval) i=$((i + 2)) ;;
+                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--unset | env:--split-string | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval) i=$((i + 2)) ;;
                         *) i=$((i + 1)) ;;
                     esac
                     ;;
@@ -1068,7 +1131,7 @@ check_text() {
                 in_root=$sin
             fi
         fi
-        if [ "$iso" = 1 ]; then
+        if [ "$iso" = 1 ] && { [ "$gopen" = 0 ] || [ "$fed" = 0 ]; }; then
             stk=$ssv
             pin=$spin
             set_lvl

@@ -565,6 +565,40 @@ deny "a piped ack --nofilter searches the root" "cd ~/himmel_tmp && printf x | a
 deny "an ack --nofilter with no pipe searches the root" "cd ~/himmel_tmp && ack --nofilter needle"
 allow "a piped ack searches its stdin" "cd ~/himmel_tmp && printf x | ack needle"
 
+deny "an adjacent ${amp}> keeps the dot a path" "cd ~/himmel_tmp && find .${amp}>/dev/null"
+deny "an adjacent ${amp}>> keeps the dot a path" "cd ~/himmel_tmp && find .${amp}>>out"
+deny "an adjacent ${amp}> after a root path" "find ~/himmel_tmp${amp}>/dev/null"
+allow "an adjacent ${amp}> outside the root" "cd /srv && find .${amp}>/dev/null"
+allow "a bounded find with an adjacent ${amp}>" "cd ~/himmel_tmp && find . -maxdepth 1 ${amp}>/dev/null"
+deny "a spaced 2>& 1 consumes the 1" "cd ~/himmel_tmp && find 2>& 1"
+deny "a spaced <& 0 consumes the 0" "cd ~/himmel_tmp && find <& 0"
+deny "a spaced >& file consumes the file" "cd ~/himmel_tmp && find >& out"
+allow "a spaced 2>& 1 beside a ticket path" "cd ~/himmel_tmp && find ticket-a 2>& 1"
+
+PAYLOAD_CWD=$root_cwd/a deny "a pipe-fed group keeps its cd .. for the find inside" "printf x | { cd ..; find .; }"
+allow "a pipe-fed group keeps its cd into a ticket directory" "cd ~/himmel_tmp && printf x | { cd a; find .; }"
+deny "a pipe-fed group is restored where it closes" "cd ~/himmel_tmp && printf x | { cd /srv; cat; }; find ."
+allow "a pipe-fed group that enters the root does not leak out" "cd /srv && printf x | { cd ~/himmel_tmp; cat; }; find ."
+
+deny "two braces in one segment are both counted" "cd ~/himmel_tmp && { cd /; { { :; }; }; } | cat; find ."
+deny "braces opened and closed in one segment each count" "cd ~/himmel_tmp && { { :; } ; cd /; } | cat; find ."
+allow "two braces in one segment with a piped group entering the root" "cd /srv && { cd ~/himmel_tmp; { { :; }; }; } | cat; find ."
+
+deny "a heredoc whose pipeline continues belongs to its bash -s" "bash -s -- ticket <<'EOF' | cat"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a heredoc fed to bash with a pipe after it" "bash <<EOF | cat"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a heredoc fed to bash -s with a pipe after it" "bash -s <<EOF | cat"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "a bounded find in a heredoc fed to bash with a pipe after it" "bash -s -- ticket <<'EOF' | cat"$'\n'"find ~/himmel_tmp -maxdepth 1"$'\n'"EOF"
+allow "a heredoc fed to cat then to bash -c reads only the -c text" "cat <<EOF | bash -c true"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "heredoc body words are not arguments of the tool" "cd /srv && grep -r x <<EOF"$'\n'"$HOME/himmel_tmp"$'\n'"EOF"
+
+deny "a clustered env -iC takes the directory word" "env -iC ~/himmel_tmp find ."
+PAYLOAD_CWD=$root_cwd deny "a clustered env -iC . keeps the root" "env -iC . /usr/bin/find ."
+deny "a clustered env -iC with an inline directory" "env -iC/home/o/himmel_tmp find ."
+deny "an env -iu value is skipped before -C" "env -iu X -C ~/himmel_tmp find ."
+deny "an env -u value is skipped before -C" "env -u X -C ~/himmel_tmp find ."
+allow "a clustered env -iC leaves the root" "cd ~/himmel_tmp && env -iC /srv find ."
+allow "a clustered env -iC outside the root" "env -iC /srv find ."
+
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
     echo "ok   deny text: the steer names ls, ls -la, stat and find -maxdepth, and no du -sh"; pass=$((pass + 1))
