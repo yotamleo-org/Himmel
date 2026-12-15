@@ -316,9 +316,184 @@ test('status_lists_capped_workers_and_protected_chiefs_and_prints_an_abort_with_
   assert.match(r.out, /^# rollback OP-3/m);
 });
 
-test('a_gate_that_does_not_exist_yet_is_a_usage_error', () => {
+test('a_gate_that_does_not_exist_is_a_usage_error', () => {
   const h = home();
-  assert.equal(ctl(h, ['gate', '--stage', '2-ui']).code, 2);
+  assert.equal(ctl(h, ['gate', '--stage', '2-nope']).code, 2);
+});
+
+const M = 1024 ** 2;
+const DAY = 24 * HOUR;
+function rows2(now, o = {}) {
+  const rows = [];
+  for (let t = now - (o.hours || 49) * HOUR, i = 0; t <= now; t += 10 * 60000, i++) {
+    if (o.hole && t > o.hole[0] && t < o.hole[1]) continue;
+    const r = { ts: iso(t), boot_id: o.boot ? o.boot(t) : 'b', psi: {}, groups: {} };
+    r.groups['himmel-ui.service'] = { cgroup_id: 1, current: 30 * M, peak: 40 * M };
+    r.groups['cronie.service'] = { cgroup_id: o.cron ? o.cron(t) : 10, current: 5 * M, peak: 20 * M };
+    r.groups['app-t3code.slice'] = { cgroup_id: 3, current: 10 * G, swap: G };
+    r.groups['t3code-c.scope'] = { class: 'chief', cgroup_id: 4, current: G, oom_kill: 0, high: 0, max: 0 };
+    if (o.edit) o.edit(r, i, t);
+    rows.push(r);
+  }
+  return rows;
+}
+function gate2(name, o = {}) {
+  const h = home();
+  const now = Date.now();
+  write(h.samples, rows2(now, o));
+  write(h.events, o.events ? o.events(now) : []);
+  return Object.assign(ctl(h, ['gate', '--stage', name]), { h, now });
+}
+
+test('gate_2_ui_passes_on_24h_of_rows_under_900M_and_prints_the_peak_on_one_line', () => {
+  const r = gate2('2-ui', { hours: 25 });
+  assert.equal(r.code, 0, r.all);
+  assert.equal(r.out.trim().split('\n').length, 1);
+  assert.match(r.out, new RegExp(`^PASS rows=\\d+ ui_peak=${40 * M}\n$`));
+});
+
+test('gate_2_ui_fails_on_a_peak_over_900M_a_gap_and_missing_data', () => {
+  const over = gate2('2-ui', { hours: 25, edit: (r, i) => { if (i === 50) r.groups['himmel-ui.service'].peak = 900 * M + 1; } });
+  assert.equal(over.code, 1, over.all);
+  assert.match(over.out, new RegExp(`^FAIL himmel-ui\\.service peak ${900 * M + 1} is above ${900 * M}`));
+  const at900 = gate2('2-ui', { hours: 25, edit: (r, i) => { if (i === 50) r.groups['himmel-ui.service'].peak = 900 * M; } });
+  assert.equal(at900.code, 0, at900.all);
+  const gap = gate2('2-ui', { hours: 25, hole: [Date.now() - 5 * HOUR, Date.now() - 5 * HOUR + 20 * 60000 + 1] });
+  assert.equal(gap.code, 1, gap.all);
+  assert.match(gap.out, /^FAIL gap of \d+ min/);
+  assert.match(gate2('2-ui', { hours: 12 }).out, /^FAIL gap of \d+ min/);
+  assert.match(gate2('2-ui', { hours: 25, edit: (r) => { delete r.groups['himmel-ui.service']; } }).out, /^FAIL himmel-ui\.service never sampled/);
+  assert.match(gate2('2-ui', { hours: 25, edit: (r) => { r.groups['himmel-ui.service'].peak = null; } }).out, /^FAIL himmel-ui\.service has no windowed peak/);
+});
+
+test('gate_2_ui_ignores_a_peak_from_before_its_24h_window', () => {
+  const r = gate2('2-ui', { hours: 30, edit: (r2, i) => { if (i < 20) r2.groups['himmel-ui.service'].peak = 5 * G; } });
+  assert.equal(r.code, 0, r.all);
+});
+
+test('gate_2_cron_passes_on_7_days_in_one_cgroup_id_under_3G_and_prints_id_and_peak', () => {
+  const r = gate2('2-cron', { hours: 7 * 24 + 1 });
+  assert.equal(r.code, 0, r.all);
+  assert.match(r.out, new RegExp(`^PASS rows=\\d+ cronie_peak=${20 * M} cgroup_id=10\n$`));
+});
+
+test('gate_2_cron_restarts_its_7_days_on_a_changed_cgroup_id_or_boot', () => {
+  const now = Date.now();
+  const changed = gate2('2-cron', { hours: 7 * 24 + 1, cron: (t) => (t > now - 3 * DAY ? 11 : 10) });
+  assert.equal(changed.code, 1, changed.all);
+  assert.match(changed.out, /^FAIL cronie\.service cgroup id changed at \d{4}-\d\d-\d\dT[\d:.]+Z, the 7 days restart from it/);
+  const rebooted = gate2('2-cron', { hours: 7 * 24 + 1, boot: (t) => (t > now - 3 * DAY ? 'b2' : 'b') });
+  assert.equal(rebooted.code, 1, rebooted.all);
+  assert.match(rebooted.out, /^FAIL cronie\.service cgroup id changed at/);
+  const old = gate2('2-cron', { hours: 7 * 24 + 1, cron: (t) => (t > now - 7 * DAY - 30 * 60000 ? 10 : 9) });
+  assert.equal(old.code, 0, old.all);
+});
+
+test('gate_2_cron_fails_on_a_peak_at_3G_and_names_the_measured_fence', () => {
+  const r = gate2('2-cron', { hours: 7 * 24 + 1, edit: (row, i) => { if (i === 300) row.groups['cronie.service'].peak = 3 * G + 1; } });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, new RegExp(`^FAIL cronie\\.service peak ${3 * G + 1} is above ${3 * G}; the fence would be MemoryHigh=${5 * G + 1} MemoryMax=${7 * G + 1}`));
+  assert.equal(gate2('2-cron', { hours: 7 * 24 + 1, edit: (row, i) => { if (i === 300) row.groups['cronie.service'].peak = 3 * G; } }).code, 0);
+});
+
+test('gate_2_cron_fails_on_a_gap_under_7_days_of_rows_and_missing_data', () => {
+  assert.match(gate2('2-cron', { hours: 3 * 24 }).out, /^FAIL gap of \d+ min/);
+  const gap = gate2('2-cron', { hours: 7 * 24 + 1, hole: [Date.now() - 2 * DAY, Date.now() - 2 * DAY + 20 * 60000 + 1] });
+  assert.match(gap.out, /^FAIL gap of \d+ min/);
+  assert.match(gate2('2-cron', { hours: 7 * 24 + 1, edit: (r) => { delete r.groups['cronie.service']; } }).out, /^FAIL cronie\.service never sampled/);
+});
+
+test('gate_3_passes_on_48h_of_rows_and_prints_the_p99s', () => {
+  const r = gate2('3');
+  assert.equal(r.code, 0, r.all);
+  assert.match(r.out, new RegExp(`^PASS rows=\\d+ p99=${10 * G} swap_p99=${G}\n$`));
+});
+
+test('gate_3_fails_on_a_chief_high_or_max_delta_a_chief_kill_row_and_a_20_minute_gap', () => {
+  const grew = (counter) => gate2('3', { edit: (r, i) => { if (i > 100) r.groups['t3code-c.scope'][counter] = 1; } });
+  for (const c of ['high', 'max']) {
+    const r = grew(c);
+    assert.equal(r.code, 1, r.all);
+    assert.match(r.out, new RegExp(`^FAIL t3code-c\\.scope ${c} rose at `));
+  }
+  const oom = gate2('3', { events: (n) => [{ ts: iso(n - HOUR), cause: 'cgroup-oom', unit: 't3code-c.scope', class: 'chief' }] });
+  assert.equal(oom.code, 1, oom.all);
+  assert.match(oom.out, /^FAIL cgroup-oom for chief t3code-c\.scope/);
+  const worker = gate2('3', { events: (n) => [{ ts: iso(n - HOUR), cause: 'cgroup-oom', unit: 't3code-w.scope', class: 'worker' }] });
+  assert.equal(worker.code, 0, 'a worker kill is not a chief kill');
+  const gap = gate2('3', { hole: [Date.now() - 10 * HOUR, Date.now() - 10 * HOUR + 20 * 60000 + 1] });
+  assert.equal(gap.code, 1, gap.all);
+  assert.match(gap.out, /^FAIL gap of \d+ min/);
+});
+
+test('gate_3_fails_on_a_p99_of_28_GiB_and_ignores_a_single_spike', () => {
+  const big = (n) => (r, i) => { if (i >= 100 && i < 100 + n) r.groups['app-t3code.slice'].current = 29 * G; };
+  const bad = gate2('3', { edit: big(5) });
+  assert.equal(bad.code, 1, bad.all);
+  assert.match(bad.out, new RegExp(`^FAIL app-t3code\\.slice p99 memory\\.current ${29 * G} is not under ${28 * G}`));
+  assert.equal(gate2('3', { edit: big(1) }).code, 0, 'one row is under the 99th percentile');
+  const exact = gate2('3', { edit: (r) => { r.groups['app-t3code.slice'].current = 28 * G; } });
+  assert.equal(exact.code, 1, 'a p99 at 28 GiB fails');
+});
+
+test('gate_3_fails_on_a_swap_p99_of_4_GiB_and_names_the_measured_swap_cap', () => {
+  const r = gate2('3', { edit: (row) => { row.groups['app-t3code.slice'].swap = 5 * G; } });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, new RegExp(`^FAIL app-t3code\\.slice p99 swap ${5 * G} is not under ${4 * G}; MemorySwapMax would be ${7 * G}`));
+});
+
+test('gate_3_fails_when_no_row_holds_the_slice_or_a_chief', () => {
+  assert.match(gate2('3', { edit: (r) => { delete r.groups['app-t3code.slice']; } }).out, /^FAIL app-t3code\.slice never sampled/);
+  assert.match(gate2('3', { edit: (r) => { delete r.groups['t3code-c.scope']; } }).out, /^FAIL no sample holds a chief scope/);
+});
+
+test('an_abort_row_stops_gate_2_ui_and_gate_3_with_the_rollback_of_their_stage', () => {
+  const ev = (n) => [{ ts: iso(n - HOUR), cause: 'abort', unit: 'cronie.service', reason: 'cronie.service is failed' }];
+  const ui = gate2('2-ui', { hours: 25, events: ev });
+  assert.equal(ui.code, 3, ui.all);
+  assert.match(ui.out.split('\n')[0], /^ABORT cronie\.service is failed/);
+  assert.match(ui.out, /^# rollback OP-7/m);
+  const t3 = gate2('3', { events: ev });
+  assert.equal(t3.code, 3, t3.all);
+  assert.match(t3.out, /^# rollback OP-8/m);
+});
+
+test('print_refuses_OP_6_before_2_ui_OP_10_and_OP_7_before_2_cron_and_OP_8_before_gate_3', () => {
+  const h = home();
+  const now = Date.now();
+  cgroup.writeRecord({ stage: '2', shapeSha: cgroup.shapeSha('2', cgroup.loadValues()), vm: 'himmel-ar-1', systemdVersion: '262', forwardOk: true, rollbackOk: true, leftoverFiles: [] }, { env: h.env });
+  cgroup.writeRecord({ stage: '3', shapeSha: cgroup.shapeSha('3', cgroup.loadValues()), vm: 'himmel-ar-1', systemdVersion: '262', forwardOk: true, rollbackOk: true, leftoverFiles: [] }, { env: h.env });
+  const none = ctl(h, ['print', '--stage', '2']);
+  assert.equal(none.code, 0, none.all);
+  assert.match(none.out, /^# OP-6 REFUSED: gate --stage 2-ui: FAIL no sample rows$/m);
+  assert.match(none.out, /^# OP-10 REFUSED: gate --stage 2-cron: FAIL no sample rows$/m);
+  assert.match(none.out, /^# OP-7 REFUSED: gate --stage 2-cron: FAIL no sample rows$/m);
+  assert.match(none.out, /^# OP-5 \(no sudo\)$/m);
+  assert.doesNotMatch(none.out, /set-property himmel-ui|OOMPolicy=continue\\n|set-property cronie/);
+  assert.match(none.out, /^# rollback OP-7$/m);
+  for (const [stage, step, why] of [['2', 'OP-6', '2-ui'], ['2', 'OP-10', '2-cron'], ['2', 'OP-7', '2-cron'], ['3', 'OP-8', '3']]) {
+    const one = ctl(h, ['print', '--stage', stage, '--step', step]);
+    assert.equal(one.code, 1, one.all);
+    assert.match(one.err, new RegExp(`^REFUSED: gate --stage ${why}: FAIL`));
+  }
+  const t3 = ctl(h, ['print', '--stage', '3']);
+  assert.match(t3.out, /^# OP-8 REFUSED: gate --stage 3: FAIL no sample rows$/m);
+  write(h.samples, rows2(now, { hours: 7 * 24 + 1 }));
+  assert.equal(ctl(h, ['print', '--stage', '2', '--step', 'OP-6']).code, 0);
+  assert.equal(ctl(h, ['print', '--stage', '2', '--step', 'OP-7']).code, 0);
+  assert.equal(ctl(h, ['print', '--stage', '3', '--step', 'OP-8']).code, 0);
+});
+
+test('the_printed_gated_steps_run_their_gate_first_on_the_station_and_not_in_a_rehearsal', () => {
+  const station = cgroup.plan('2', { profile: 'station' });
+  const fwd = (p, op) => p.steps.find((s) => s.op === op).forward.join(' && ');
+  assert.match(fwd(station, 'OP-6'), /test ! -e \S+ && .*himmelctl cgroup gate --stage 2-ui && .*himmelctl cgroup precheck --stage 2 himmel-ui\.service && systemctl --user set-property himmel-ui\.service/);
+  assert.match(fwd(station, 'OP-10'), /himmelctl cgroup gate --stage 2-cron && .*install -D/);
+  assert.match(fwd(station, 'OP-7'), /himmelctl cgroup gate --stage 2-cron && .*cgroup precheck --stage 2 cronie\.service && sudo systemctl set-property cronie\.service/);
+  const vm = cgroup.plan('2', { profile: 'vm', uid: 1000, root: '/r' });
+  assert.doesNotMatch(fwd(vm, 'OP-7'), /cgroup gate/);
+  assert.match(fwd(vm, 'OP-7'), /node \/r\/scripts\/himmelctl\/bin\.js cgroup precheck --stage 2 --profile vm cronie\.service && sudo systemctl set-property cronie\.service/);
+  assert.equal(vm.needs_tree, true);
 });
 
 test('print_refuses_OP_2e_while_gate_1a_is_not_PASS_and_keeps_its_rollback', () => {

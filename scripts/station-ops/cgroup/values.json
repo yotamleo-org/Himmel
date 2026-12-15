@@ -50,7 +50,14 @@
       "cap_headroom_bytes": 3221225472,
       "slots": 6,
       "psi_full_avg10": 10,
-      "psi_samples": 3
+      "psi_samples": 3,
+      "ui_window_s": 86400,
+      "ui_peak_bytes": 943718400,
+      "cron_window_s": 604800,
+      "cron_peak_bytes": 3221225472,
+      "fence_headroom_bytes": 2147483648,
+      "ceiling_p99_bytes": 30064771072,
+      "ceiling_swap_p99_bytes": 4294967296
     }
   },
   "profiles": {
@@ -403,7 +410,8 @@
           "changes": [
             "OOMPolicy",
             "DropInPaths"
-          ]
+          ],
+          "gate": "2-cron"
         },
         {
           "op": "OP-7",
@@ -411,13 +419,24 @@
           "scope": "system",
           "units": [
             "cronie.service"
-          ]
+          ],
+          "gate": "2-cron",
+          "precheck": [
+            "cronie.service"
+          ],
+          "needs": {
+            "OOMPolicy": "continue"
+          }
         },
         {
           "op": "OP-6",
           "kind": "set-property",
           "scope": "user",
           "units": [
+            "himmel-ui.service"
+          ],
+          "gate": "2-ui",
+          "precheck": [
             "himmel-ui.service"
           ]
         }
@@ -430,6 +449,10 @@
           "kind": "set-property",
           "scope": "user",
           "units": [
+            "app-t3code.slice"
+          ],
+          "gate": "3",
+          "precheck": [
             "app-t3code.slice"
           ]
         }

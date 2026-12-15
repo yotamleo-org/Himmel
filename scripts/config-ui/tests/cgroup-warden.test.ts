@@ -267,6 +267,81 @@ describe("cgroup warden", () => {
     expect(propsOf(b, "t3code-codex-sh.scope")).toEqual({});
   });
 
+  const CHROME = ["app-com.google.Chrome-1234.scope", "app-com.google.Chrome-5678.scope"];
+  const NOT_CHROME = ["app-google\\x2dchrome@abc.service", "app-com.google.Chrome-9.service", "app-org.kde.konsole-1.scope"];
+
+  function desktop(b: ReturnType<typeof box>, units: string[], flag: boolean) {
+    const app = join(b.o.cgroupRoot!, "app.slice");
+    const dirs: Record<string, string> = {};
+    const add = (names: string[]) => {
+      for (const u of names) {
+        dirs[u] = join(app, u);
+        mkdirSync(dirs[u], { recursive: true });
+        writeFileSync(join(dirs[u], "memory.low"), "0\n");
+      }
+    };
+    add(units);
+    if (flag) writeFileSync(join(b.dir, ".himmel", "state", "cgroup-warden.desktop-on"), "");
+    const desk: string[][] = [];
+    b.o.systemctl = (args) => {
+      const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
+      if (!dirs[unit]) return true;
+      desk.push(args);
+      for (const p of props) if (p.startsWith("MemoryLow=")) writeFileSync(join(dirs[unit], "memory.low"), `${p.split("=")[1]}\n`);
+      return true;
+    };
+    return { desk, add, low: (u: string) => readFileSync(join(dirs[u], "memory.low"), "utf8").trim() };
+  }
+
+  test("with the desktop flag a Chrome scope gets MemoryLow=4G on the next pass, and a scope started later too", async () => {
+    const b = box();
+    const d = desktop(b, [...CHROME.slice(0, 1), ...NOT_CHROME], true);
+    await tick(b.o);
+    expect(d.low(CHROME[0])).toBe(`${4 * G}`);
+    expect(d.desk).toEqual([["--user", "set-property", "--runtime", CHROME[0], `MemoryLow=${4 * G}`]]);
+    d.add([CHROME[1]]);
+    await tick(b.o);
+    expect(d.low(CHROME[1])).toBe(`${4 * G}`);
+    expect(d.desk.length).toBe(2);
+    for (const u of NOT_CHROME) expect(d.low(u)).toBe("0");
+  });
+
+  test("a protected Chrome scope is left alone on later passes, and the touched row lets reset --class desktop undo it", async () => {
+    const b = box();
+    const d = desktop(b, CHROME, true);
+    await tick(b.o);
+    await tick(b.o);
+    expect(d.desk.length).toBe(2);
+    const touched = readFileSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.class === "desktop");
+    expect(touched.map((r) => r.unit).sort()).toEqual(CHROME);
+    expect(touched[0]).toMatchObject({ dir: join(b.o.cgroupRoot!, "app.slice", touched[0].unit), props: [`MemoryLow=${4 * G}`], oom_adj: false });
+  });
+
+  test("without the desktop flag the warden sets nothing on Chrome", async () => {
+    const b = box();
+    const d = desktop(b, CHROME, false);
+    await tick(b.o);
+    expect(d.desk).toEqual([]);
+    expect(d.low(CHROME[0])).toBe("0");
+    expect(existsSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"))).toBe(true);
+    expect(readFileSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"), "utf8")).not.toContain('"desktop"');
+  });
+
+  test("Chrome is protected while the fleet API is down, and observe mode does not stop it", async () => {
+    const b = box({ observe: true });
+    const d = desktop(b, CHROME.slice(0, 1), true);
+    await tick({ ...b.o, fleet: async () => null });
+    expect(d.low(CHROME[0])).toBe(`${4 * G}`);
+  });
+
+  test("a Chrome scope whose memory.low cannot be read is still protected", async () => {
+    const b = box();
+    const d = desktop(b, CHROME.slice(0, 1), true);
+    rmSync(join(b.o.cgroupRoot!, "app.slice", CHROME[0], "memory.low"));
+    await tick(b.o);
+    expect(d.desk.length).toBe(1);
+  });
+
   test("with no armed unit file the warden does nothing", async () => {
     const dir = mkdtempSync(join(tmpdir(), "warden-"));
     expect(await main({ env: { HOME: dir }, once: true })).toBe(0);
