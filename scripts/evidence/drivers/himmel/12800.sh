@@ -97,7 +97,7 @@ if [ -z "$bad" ]; then
 fi
 for f in "$w"/check-*.out; do
     echo "-- ${f##*/}"
-    cat "$f"
+    head -n 5 "$f" | sed -E 's/[0-9A-Za-z_.\/-]{16,}/<long>/g' | cut -c1-160
 done
 echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
