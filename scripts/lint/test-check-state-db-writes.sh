@@ -191,6 +191,7 @@ CK=scripts/handover/chief-kit
 GO=$CK/go.sh
 READ='import { readStoreCoverage } from "../../../telemetry/read.mjs";'
 gates() {
+    local g
     mkroot
     for g in "$CK/ready-check.sh" "$GO" scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
         put "$g" 'echo gate'
@@ -301,7 +302,7 @@ put "$CK/lib/a.sh" "# node scripts/telemetry/read.mjs
 echo 'node scripts/telemetry/nope.mjs'"
 put "$CK/lib/z.sh" 'echo ok'
 lint
-if has "TELEMETRY-GATE-UNCLASSIFIED"; then fail "I3 comments and quoted data are not edges -> $OUT"; else pass "I3 comments and quoted data are not edges"; fi
+if [ "$RC" -ne 1 ] || has "TELEMETRY-GATE-UNCLASSIFIED"; then fail "I3 comments and quoted data are not edges -> $OUT"; else pass "I3 comments and quoted data are not edges"; fi
 
 echo "== I3: indirect spellings =="
 gates
@@ -406,10 +407,9 @@ EOF'; do
 done
 gates
 put "$GO" 'bash < lib/x <<EOF
-echo ok
+eval "$cmd"
 EOF'
-lint
-want "I3 a heredoc that wins stdin is scanned" 0
+unclassified_at "I3 a heredoc that wins stdin is scanned" "$GO:2"
 
 gates
 put "$GO" "$HERE_LINE
@@ -475,10 +475,9 @@ unclassified_at "I3 two files an import could mean are ambiguous" "$CK/lib/b.mjs
 gates
 put "$GO" 'node lib/b.mjs'
 put "$CK/lib/b.mjs" 'import "./d";'
-put "$CK/lib/d.ts" 'export const x = 1;'
+put "$CK/lib/d.ts" "$READ"
 put "$CK/lib/d.json" '{}'
-lint
-want "I3 an import takes the code file over its data sibling" 0
+closure_refuses "I3 an import takes the code file over its data sibling" "$CK/lib/d.ts:1"
 gates
 put "$GO" 'node lib/b.mjs'
 put "$CK/lib/b.mjs" 'require("./d");'
@@ -600,6 +599,37 @@ mkdir -p "$R/scripts/lint"
 printf 'consumer\tscripts/other/drv.sh\ttest\n' > "$R/scripts/lint/telemetry-lint-allow.tsv"
 lint
 want "I2 a consumer row permits it" 0
+
+echo "== I3: CodeRabbit round 9 =="
+for spelling in "bash -c \$'true\\nbash lib/b.sh'" "bash -c \$'\\x62ash lib/b.sh'" "bash -c \$'\\142ash\\u0020lib/b.sh'"; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.sh" 'node lib/c.mjs'
+    put "$CK/lib/c.mjs" "$READ"
+    closure_refuses "I3 ${spelling} ANSI-C quoting is decoded" "$CK/lib/c.mjs:1"
+done
+for spelling in '../tele\x6detry/db.mjs' '../tele\u006detry/db.mjs' '../tele\u{6d}etry/db.mjs' '../tele\metry/db.mjs'; do
+    apirefused "the escaped specifier $spelling" "const d = require('$spelling');"
+done
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'import "../../.././telemetry/read.mjs";'
+closure_refuses "I3 a resolved path under scripts/telemetry/ is refused" "scripts/telemetry/read.mjs resolves"
+gates
+put "$CK/ready-check.sh" "$HERE_LINE
+. \"\$HERE/../../shared/h.sh\""
+put scripts/lib/go-gate.sh "$HERE_LINE
+. \"\$HERE/../shared/h.sh\""
+put scripts/shared/h.sh 'bash sub.sh'
+put "$CK/sub.sh" 'echo ok'
+put scripts/lib/sub.sh 'node ../telemetry/read.mjs'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-ISOLATION scripts/lib/sub.sh:1"; then pass "I3 a shared helper is rescanned for a second caller"; else fail "I3 shared helper -> rc=$RC: $OUT"; fi
+put scripts/lib/sub.sh 'echo ok'
+put scripts/shared/h.sh 'bash sub.sh
+cd /elsewhere'
+lint
+if has "TELEMETRY-GATE-UNCLASSIFIED scripts/shared/h.sh:1"; then fail "I3 a rescan does not apply a later cd to an earlier line -> $OUT"; else pass "I3 a rescan does not apply a later cd to an earlier line"; fi
 
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"

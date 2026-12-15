@@ -171,6 +171,7 @@ PYTHON
 telemetry_closure() {
     python3 - "$root" "$1" 3<<<"$targets" <<'PYTHON'
 import ast
+import functools
 import hashlib
 import os
 import re
@@ -253,6 +254,32 @@ class Command:
         self.heredocs = []
         self.stdin = None
         self.scope = ()
+
+
+ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+ESCAPE_RE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c(.)|(.))", re.S)
+
+
+def code_point(number):
+    return chr(number) if number <= 0x10FFFF else "?"
+
+
+def ansi_c(body):
+    """The text bash makes of the inside of `$'...'`."""
+    def decode(m):
+        hex2, braced, hex4, hex8, octal, control, other = m.groups()
+        if octal:
+            return chr(int(octal, 8) & 0xFF)
+        if braced:
+            return m[0]
+        if hex2 or hex4 or hex8:
+            return code_point(int(hex2 or hex4 or hex8, 16))
+        if control:
+            return chr(ord(control) & 0x1F)
+        return ANSI_C.get(other, "\\" + other)
+
+    # A NUL ends the string.
+    return ESCAPE_RE.sub(decode, body).split("\0")[0]
 
 
 class Shell:
@@ -469,7 +496,7 @@ class Shell:
                 j += 2 if self.s[j] == "\\" else 1
             if j >= self.n:
                 raise ParseError("unterminated $'")
-            w.parts.append(("lit", self.s[self.i + 2 : j]))
+            w.parts.append(("lit", ansi_c(self.s[self.i + 2 : j])))
             self.i = j + 1
         else:
             m = re.compile(r"[A-Za-z_]\w*|[0-9@*#?$!-]").match(self.s, self.i + 1)
@@ -654,6 +681,34 @@ class Shell:
                 self.i = m.end()
 
 
+JS_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\n": "", "\r": "", "\u2028": "", "\u2029": ""}
+
+
+def js_unescape(m):
+    hex2, braced, hex4, hex8, octal, control, other = m.groups()
+    if octal:
+        return chr(int(octal, 8))
+    if hex2 and len(hex2) == 2:
+        return chr(int(hex2, 16))
+    if braced or (hex4 and len(hex4) == 4):
+        return code_point(int(braced or hex4, 16))
+    if m[0].startswith("\\U"):
+        return m[0][1:]
+    if control:
+        return "c" + control
+    return m[0][1:] if other is None else JS_ESCAPES.get(other, other)
+
+
+def js_string(source, i):
+    """Decode the escape at source[i]; return (text, next index)."""
+    if source.startswith("\\\r\n", i):
+        return "", i + 3
+    m = ESCAPE_RE.match(source, i)
+    if not m:
+        return "", i + 1
+    return js_unescape(m), m.end()
+
+
 def js_tokens(source):
     """Return (tokens, comment_spans); token = (kind, value, offset)."""
     tokens, comments = [], []
@@ -666,8 +721,8 @@ def js_tokens(source):
         while i < n:
             c = source[i]
             if c == "\\":
-                value.append(source[i + 1 : i + 2])
-                i += 2
+                text, i = js_string(source, i)
+                value.append(text)
                 continue
             if c == "`":
                 return i + 1, "".join(value), False
@@ -696,8 +751,8 @@ def js_tokens(source):
             j, value = i + 1, []
             while j < n and source[j] != c:
                 if source[j] == "\\":
-                    value.append(source[j + 1 : j + 2])
-                    j += 2
+                    text, j = js_string(source, j)
+                    value.append(text)
                     continue
                 if source[j] == "\n":
                     raise ParseError("unterminated string")
@@ -876,6 +931,7 @@ def check_api(rel, source, offset_base, text):
                     report("TELEMETRY-READ-API %s:%d %s names %s of %s" % (rel, line, form, name, module))
 
 
+@functools.lru_cache(maxsize=None)
 def shell_parse(source):
     parser = Shell(source)
     parser.parse(None)
@@ -887,7 +943,8 @@ for rel in targets:
         continue
     try:
         source = read(rel)
-        if "telemetry" not in source:
+        plain = ESCAPE_RE.sub(js_unescape, source)
+        if "telemetry" not in source and "telemetry" not in plain:
             continue
         if rel.endswith(JS_EXT):
             check_api(rel, source, 0, source)
@@ -976,18 +1033,26 @@ SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
 
 class Closure:
     def __init__(self):
-        self.seen = set()
+        self.dirs = {}
         self.queue = []
+        self.entered = set()
         self.chains = {}
         self.defaults = {}
         self.moved = set()
         self.scope = ()
         self.traps = []
 
-    def add(self, rel, chain):
-        if rel not in self.seen:
-            self.seen.add(rel)
-            self.chains[rel] = chain + [rel]
+    def add(self, rel, parent=None):
+        """Queue `rel`, again whenever a caller brings a directory its paths were not tried in."""
+        dirs = {os.path.dirname(rel)} | self.dirs.get(parent, set())
+        if rel in self.dirs and dirs <= self.dirs[rel]:
+            return
+        self.dirs.setdefault(rel, set()).update(dirs)
+        self.chains[rel] = self.chains.get(parent, []) + [rel]
+        real = os.path.relpath(os.path.realpath(os.path.join(root, rel)), os.path.realpath(root))
+        if real.startswith("scripts/telemetry/"):
+            report("TELEMETRY-GATE-ISOLATION %s resolves under scripts/telemetry/ (chain %s)" % (rel, " -> ".join(self.chains[rel])))
+        if rel not in self.queue:
             self.queue.append(rel)
 
     def fail(self, rel, line, what):
@@ -1001,7 +1066,7 @@ class Closure:
         if (rel, text) in edges:
             for target in edges[(rel, text)]:
                 if exists(target):
-                    self.add(target, self.chains[rel])
+                    self.add(target, rel)
                 else:
                     self.fail(rel, line, "row target %s is missing or untracked: %s" % (target, text))
             return edges[(rel, text)]
@@ -1009,7 +1074,7 @@ class Closure:
         return []
 
     def search_dirs(self, rel):
-        return [os.path.dirname(caller) for caller in reversed(self.chains[rel])] + [""]
+        return sorted(self.dirs[rel] - {""}) + [""]
 
     def edge(self, rel, line, text, path, suffixes=("",)):
         dirs = self.search_dirs(rel)
@@ -1018,7 +1083,7 @@ class Closure:
         found = [os.path.normpath(os.path.join(d, path + suffix)) for d in dirs for suffix in suffixes]
         found = [candidate for candidate in found if exists(candidate)]
         for candidate in found:
-            self.add(candidate, self.chains[rel])
+            self.add(candidate, rel)
         if not found:
             return self.exception(rel, line, text, "missing or untracked target")
         return found
@@ -1261,9 +1326,10 @@ class Closure:
 
     def enter_moved(self, rel):
         """A file sourced after a `cd` starts in that directory; scan it again if already done."""
-        if (rel, ()) not in self.moved:
+        if rel not in self.entered:
+            self.entered.add(rel)
             self.moved.add((rel, ()))
-            if rel in self.seen and rel not in self.queue:
+            if rel in self.dirs and rel not in self.queue:
                 self.queue.append(rel)
 
     def has_moved(self, rel):
@@ -1426,9 +1492,9 @@ class Closure:
                     packages = [os.path.join(d, *parts[:i], "__init__.py") for i in range(1, len(parts) + 1)]
                     for candidate in [os.path.join(d, *parts) + ".py"] + packages:
                         if exists(os.path.normpath(candidate)):
-                            self.add(os.path.normpath(candidate), self.chains[rel])
+                            self.add(os.path.normpath(candidate), rel)
                 for candidate in ["/".join(parts) + ".py", "/".join(parts) + "/__init__.py"]:
-                    if here and exists(candidate) and candidate not in self.seen:
+                    if here and exists(candidate) and candidate not in self.dirs:
                         self.fail(rel, line or node.lineno, "import resolves to a tracked file outside the search path: %s" % name)
 
     def javascript(self, rel, source, line=None):
@@ -1467,7 +1533,7 @@ class Closure:
                 if not found or form == "require()":
                     found += [c for c in (stem + ".json", stem + ".node", stem + "/index.json", stem + "/index.node") if on_disk(c)]
             if len(found) == 1 and exists(found[0]):
-                self.add(found[0], self.chains[rel])
+                self.add(found[0], rel)
             else:
                 why = "ambiguous import target" if len(found) > 1 else "missing or untracked target"
                 self.exception(rel, at, "%s %s" % (form, spec), why)
@@ -1476,11 +1542,15 @@ class Closure:
     def run(self):
         for gate in ROOTS:
             if exists(gate):
-                self.add(gate, [])
+                self.add(gate)
             else:
                 report("TELEMETRY-GATE-UNCLASSIFIED %s missing gate root" % gate)
         while self.queue:
             rel = self.queue.pop(0)
+            # A rescan must not see the directory changes of the previous pass.
+            self.moved = {m for m in self.moved if m[0] != rel}
+            if rel in self.entered:
+                self.moved.add((rel, ()))
             try:
                 source = read(rel)
                 if rel.endswith(JS_EXT):
