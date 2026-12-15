@@ -757,6 +757,29 @@ put scripts/other/use.mjs "const { readStoreCoverage = {}, uiReadsTelemetry: ui 
 lint
 want "I2 allowlisted names with nested defaults pass (CONTROL)" 0
 
+echo "== I3: judge j12553s6c classifier gaps =="
+for spelling in 'env -C"$DIR" node lib/b.mjs' 'env --chdir="$DIR" node lib/b.mjs' 'env -iC"$DIR" node lib/b.mjs'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.mjs" "$READ"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 ${spelling} fails closed on the unresolved directory"; else fail "I3 ${spelling} -> rc=$RC: $OUT"; fi
+done
+apirefused "a computed destructuring key" "const { readStoreCoverage = {}, ['privateHelper']: hidden = {} } = await import('../telemetry/read.mjs');"
+apirefused "a rest binding that captures every other export" "const { readStoreCoverage = {}, ...uiReadsTelemetry } = await import('../telemetry/read.mjs');"
+mkroot
+put scripts/other/e.sh "node app.mjs --eval=\"import('../telemetry/db.mjs')\""
+lint
+want "I2 an application argument after the script is not node's eval flag (CONTROL)" 0
+mkroot
+put scripts/other/e.sh "node --require ./pre.js --eval=\"import('../telemetry/db.mjs')\""
+lint
+want "I2 an eval flag after a value-taking option still reports" 1
+mkroot
+put scripts/other/e.sh "node -- --eval=\"import('../telemetry/db.mjs')\""
+lint
+want "I2 an argument after -- is not node's eval flag (CONTROL)" 0
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

@@ -876,9 +876,11 @@ def js_imports(tokens):
         end = group_end(k)
         k += 1
         while k < end:
-            while punct(k, "."):
-                k += 1
-            if kind(k) in ("id", "str"):
+            if punct(k, "."):
+                names.append("...")
+            elif punct(k, "["):
+                names.append("[computed]")
+            elif kind(k) in ("id", "str"):
                 name = val(k)
                 if name == "type" and kind(k + 1) == "id":
                     k += 1
@@ -970,6 +972,9 @@ def telemetry_specifier(rel, spec):
     return m[1] if m else None
 
 
+INLINE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--input-type", "--env-file", "--preload", "--cwd")
+
+
 def check_api(rel, source, offset_base, text):
     tokens, _ = js_tokens(text)
     for form, spec, names, off in js_imports(tokens):
@@ -1015,14 +1020,26 @@ for rel in targets:
                 if any((w.literal or "").rsplit("/", 1)[-1] in ("node", "bun") for w in command.words):
                     for body, _, offset in command.heredocs:
                         check_api(rel, source, offset, body)
-                    for index, word in enumerate(command.words):
-                        flag = word.literal or ""
-                        nxt = command.words[index + 1] if index + 1 < len(command.words) else None
+                    runner = next(i for i, w in enumerate(command.words) if (w.literal or "").rsplit("/", 1)[-1] in ("node", "bun"))
+                    words, index = command.words, runner + 1
+                    while index < len(words):
+                        word = words[index]
+                        flag = word.literal if word.literal is not None else ""
+                        if word.literal is None and not word.raw.startswith("-"):
+                            break
+                        if flag in ("--", "-") or (word.literal is not None and not flag.startswith("-")):
+                            break
+                        nxt = words[index + 1] if index + 1 < len(words) else None
                         attached = re.match(r"^--(?:eval|print)=(.*)$", flag, re.S) or re.match(r"^-[ep](.*[^A-Za-z0-9].*)$", flag, re.S)
                         if attached:
                             check_api(rel, source, word.start, attached[1])
-                        elif nxt is not None and nxt.literal is not None and re.match(r"^(?:--eval|--print|-[A-Za-z]*[ep])$", flag):
-                            check_api(rel, source, nxt.start, nxt.literal)
+                        elif re.match(r"^(?:--eval|--print|-[A-Za-z]*[ep])$", flag):
+                            if nxt is not None and nxt.literal is not None:
+                                check_api(rel, source, nxt.start, nxt.literal)
+                            index += 1
+                        elif flag in INLINE_VALUE_FLAGS:
+                            index += 1
+                        index += 1
     except (ParseError, UnicodeDecodeError, OSError) as error:
         report("TELEMETRY-READ-API %s unparseable: %s" % (rel, error))
 
@@ -1082,6 +1099,17 @@ def squash(text):
             stack.pop()
         k += step
     return "".join(out).strip().replace("\n", "␤").replace("\t", "\\t")
+
+
+def leading_literal(word):
+    if word.literal is not None:
+        return word.literal
+    lead = ""
+    for part in word.parts:
+        if part[0] != "lit":
+            break
+        lead += part[1]
+    return lead
 
 
 INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
@@ -1339,15 +1367,21 @@ class Closure:
                 rest = words[1:]
                 if name == "command" and rest and (rest[0].literal or "").startswith(("-v", "-V")):
                     return
-                while rest and ((rest[0].literal or "").startswith("-") or re.match(r"^[A-Za-z_]\w*=", rest[0].raw)):
+                def dashed(w):
+                    return w.literal.startswith("-") if w.literal is not None else name == "env" and leading_literal(w).startswith("-")
+
+                while rest and (dashed(rest[0]) or re.match(r"^[A-Za-z_]\w*=", rest[0].raw)):
                     options(rest[0])
                     takes = rest[0].literal in ("-u", "-k", "-s", "-n", "-I", "-a", "-C", "-P", "-L", "-d")
                     if name == "env":
-                        flag = rest[0].literal
-                        short = re.match(r"^-[i0v]*C(.*)$", flag or "", re.S)
-                        long_ = re.match(r"^--c(?:h(?:d(?:i(?:r)?)?)?)?(?:=(.*))?$", flag or "", re.S)
+                        flag = leading_literal(rest[0])
+                        short = re.match(r"^-[i0v]*C(.*)$", flag, re.S)
+                        long_ = re.match(r"^--c(?:h(?:d(?:i(?:r)?)?)?)?(?:=(.*))?$", flag, re.S)
                         match = short or long_
-                        if match and match[1]:
+                        if match and rest[0].literal is None:
+                            self.chdir = UNKNOWN_DIR
+                            takes = False
+                        elif match and match[1]:
                             attached = Word(rest[0].start)
                             attached.parts, attached.raw, attached.end = [("lit", match[1])], match[1], rest[0].end
                             self.set_chdir(rel, attached, anchors)
