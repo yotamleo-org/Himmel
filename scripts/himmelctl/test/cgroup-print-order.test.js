@@ -82,6 +82,17 @@ test('the_printed_rollback_removes_the_fence_before_the_policy_and_each_block_en
   assert.match(ten, /sudo rm -f \/etc\/systemd\/system\/cronie\.service\.d\/50-himmel-oompolicy\.conf/);
 });
 
+test('the_policy_rollback_refuses_while_a_fence_file_stands_so_it_never_runs_alone_first', () => {
+  const p = cgroup.plan('2', { profile: 'station' });
+  const policy = p.steps.find((s) => s.op === 'OP-10').rollback[0];
+  assert.equal(policy, 'test ! -e /etc/systemd/system.control/cronie.service.d/50-MemoryHigh.conf && test ! -e /etc/systemd/system.control/cronie.service.d/50-MemoryMax.conf && test ! -e /etc/systemd/system.control/cronie.service.d/50-MemorySwapMax.conf && sudo rm -f /etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf');
+  assert.doesNotMatch(p.steps.find((s) => s.op === 'OP-7').rollback[0], /test ! -e/);
+  const h = home();
+  record(h, '2');
+  passingRows(h, Date.now());
+  assert.match(ctl(h, ['print', '--stage', '2', '--step', 'OP-10']).out, /test ! -e \/etc\/systemd\/system\.control\/cronie\.service\.d\/50-MemoryHigh\.conf && .* && sudo rm -f \/etc\/systemd\/system\/cronie\.service\.d\/50-himmel-oompolicy\.conf/);
+});
+
 test('OP_7_printed_alone_still_asks_the_precheck_and_names_no_fence_without_it', () => {
   const h = home();
   record(h, '2');

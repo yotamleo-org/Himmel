@@ -57,7 +57,8 @@
       "cron_peak_bytes": 3221225472,
       "fence_headroom_bytes": 2147483648,
       "ceiling_p99_bytes": 30064771072,
-      "ceiling_swap_p99_bytes": 4294967296
+      "ceiling_swap_p99_bytes": 4294967296,
+      "min_coverage": 0.95
     }
   },
   "profiles": {

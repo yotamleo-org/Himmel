@@ -206,7 +206,11 @@ function plan(stage, opts) {
   template.steps.forEach((s, i, all) => {
     for (const [prop, want] of Object.entries(s.needs || {})) {
       const gives = (t) => t.kind === 'dropin' && t.units.some((u) => s.units.includes(u)) && String(t.dropin.content).split('\n').includes(`${prop}=${want}`);
-      if (all.slice(0, i).some(gives)) continue;
+      const j = all.slice(0, i).findIndex(gives);
+      if (j >= 0) {
+        steps[j].rollback[0] = `${steps[i].files.map((f) => `test ! -e ${f}`).join(' && ')} && ${steps[j].rollback[0]}`;
+        continue;
+      }
       const later = all.slice(i + 1).find(gives);
       throw new Error(`${s.op} needs ${prop}=${want} on ${s.units.join(' ')} from an earlier dropin step, ${later ? `but ${later.op} comes after it` : 'and the template has none'}`);
     }
@@ -564,6 +568,11 @@ function groupValues(rows, unit, key) {
   return rows.map((r) => r.groups && r.groups[unit] && r.groups[unit][key]).filter((v) => typeof v === 'number');
 }
 
+function thin(count, rows, values) {
+  const need = values.class_values.gate.min_coverage;
+  return count < need * rows.length ? `${count} of ${rows.length} rows, need ${need * 100}%` : null;
+}
+
 function p99(sorted) {
   return sorted[Math.ceil(sorted.length * 0.99) - 1];
 }
@@ -573,6 +582,8 @@ function gateUi({ rows, values }) {
   if (!rows.some((r) => r.groups && r.groups['himmel-ui.service'])) return { code: 1, stdout: 'FAIL himmel-ui.service never sampled\n', stderr: '' };
   const peaks = groupValues(rows, 'himmel-ui.service', 'peak');
   if (!peaks.length) return { code: 1, stdout: 'FAIL himmel-ui.service has no windowed peak (the per-fd peak reset needs kernel 6.12)\n', stderr: '' };
+  const short = thin(peaks.length, rows, values);
+  if (short) return { code: 1, stdout: `FAIL himmel-ui.service has a windowed peak in only ${short}\n`, stderr: '' };
   const peak = Math.max(...peaks);
   if (peak > limit) return { code: 1, stdout: `FAIL himmel-ui.service peak ${peak} is above ${limit}\n`, stderr: '' };
   return { code: 0, stdout: `PASS rows=${rows.length} ui_peak=${peak}\n`, stderr: '' };
@@ -583,6 +594,8 @@ function gateCron({ rows, values }) {
   const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
   const seen = rows.filter((r) => r.groups && r.groups['cronie.service']);
   if (!seen.length) return fail('cronie.service never sampled');
+  const short = thin(seen.length, rows, values);
+  if (short) return fail(`cronie.service sampled in only ${short}`);
   let changed = null;
   for (let i = 1; i < seen.length; i++) {
     if (seen[i].boot_id !== seen[i - 1].boot_id || seen[i].groups['cronie.service'].cgroup_id !== seen[i - 1].groups['cronie.service'].cgroup_id) changed = seen[i].ts;
@@ -590,6 +603,8 @@ function gateCron({ rows, values }) {
   if (changed) return fail(`cronie.service cgroup id changed at ${changed}, the 7 days restart from it`);
   const peaks = groupValues(rows, 'cronie.service', 'peak');
   if (!peaks.length) return fail('cronie.service has no memory.peak reading');
+  const thinPeaks = thin(peaks.length, rows, values);
+  if (thinPeaks) return fail(`cronie.service has a memory.peak reading in only ${thinPeaks}`);
   const peak = Math.max(...peaks);
   if (peak > cfg.cron_peak_bytes) return fail(`cronie.service peak ${peak} is above ${cfg.cron_peak_bytes}; the fence would be MemoryHigh=${peak + cfg.fence_headroom_bytes} MemoryMax=${peak + 2 * cfg.fence_headroom_bytes}`);
   return { code: 0, stdout: `PASS rows=${rows.length} cronie_peak=${peak} cgroup_id=${seen[0].groups['cronie.service'].cgroup_id}\n`, stderr: '' };
@@ -614,10 +629,14 @@ function gateCeiling({ rows, events, values }) {
   if (!rows.some((r) => r.groups && r.groups['app-t3code.slice'])) return fail('app-t3code.slice never sampled');
   const current = groupValues(rows, 'app-t3code.slice', 'current').sort((a, b) => a - b);
   if (!current.length) return fail('app-t3code.slice has no memory.current reading');
+  const thinCurrent = thin(current.length, rows, values);
+  if (thinCurrent) return fail(`app-t3code.slice has a memory.current reading in only ${thinCurrent}`);
   const top = p99(current);
   if (top >= cfg.ceiling_p99_bytes) return fail(`app-t3code.slice p99 memory.current ${top} is not under ${cfg.ceiling_p99_bytes}`);
   const swap = groupValues(rows, 'app-t3code.slice', 'swap').sort((a, b) => a - b);
   if (!swap.length) return fail('app-t3code.slice has no swap reading');
+  const thinSwap = thin(swap.length, rows, values);
+  if (thinSwap) return fail(`app-t3code.slice has a swap reading in only ${thinSwap}`);
   const swapTop = p99(swap);
   if (swapTop >= cfg.ceiling_swap_p99_bytes) return fail(`app-t3code.slice p99 swap ${swapTop} is not under ${cfg.ceiling_swap_p99_bytes}; MemorySwapMax would be ${swapTop + cfg.fence_headroom_bytes}`);
   return { code: 0, stdout: `PASS rows=${rows.length} p99=${top} swap_p99=${swapTop}\n`, stderr: '' };

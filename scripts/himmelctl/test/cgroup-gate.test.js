@@ -447,6 +447,26 @@ test('gate_3_fails_when_no_row_holds_the_slice_or_a_chief', () => {
   assert.match(gate2('3', { edit: (r) => { delete r.groups['t3code-c.scope']; } }).out, /^FAIL no sample holds a chief scope/);
 });
 
+test('the_gates_need_their_readings_in_95_percent_of_the_window_not_in_one_row', () => {
+  const only = (unit, keep) => (r, i) => { if (i !== keep) delete r.groups[unit]; };
+  const ui = gate2('2-ui', { hours: 25, edit: only('himmel-ui.service', 60) });
+  assert.equal(ui.code, 1, ui.all);
+  assert.match(ui.out, /^FAIL himmel-ui\.service has a windowed peak in only 1 of \d+ rows, need 95%/);
+  const nulls = gate2('2-ui', { hours: 25, edit: (r, i) => { if (i % 4 === 0) r.groups['himmel-ui.service'].peak = null; } });
+  assert.match(nulls.out, /^FAIL himmel-ui\.service has a windowed peak in only \d+ of \d+ rows/);
+  assert.equal(gate2('2-ui', { hours: 25, edit: (r, i) => { if (i === 60) r.groups['himmel-ui.service'].peak = null; } }).code, 0, 'one missed reading is within 95%');
+  const cron = gate2('2-cron', { hours: 7 * 24 + 1, edit: only('cronie.service', 700) });
+  assert.equal(cron.code, 1, cron.all);
+  assert.match(cron.out, /^FAIL cronie\.service sampled in only 1 of \d+ rows, need 95%/);
+  const cronPeaks = gate2('2-cron', { hours: 7 * 24 + 1, edit: (r, i) => { if (i % 3 === 0) r.groups['cronie.service'].peak = null; } });
+  assert.match(cronPeaks.out, /^FAIL cronie\.service has a memory\.peak reading in only \d+ of \d+ rows/);
+  const t3 = gate2('3', { edit: only('app-t3code.slice', 100) });
+  assert.equal(t3.code, 1, t3.all);
+  assert.match(t3.out, /^FAIL app-t3code\.slice has a memory\.current reading in only 1 of \d+ rows/);
+  const swap = gate2('3', { edit: (r, i) => { if (i % 3 === 0) r.groups['app-t3code.slice'].swap = null; } });
+  assert.match(swap.out, /^FAIL app-t3code\.slice has a swap reading in only \d+ of \d+ rows/);
+});
+
 test('an_abort_row_stops_gate_2_ui_and_gate_3_with_the_rollback_of_their_stage', () => {
   const ev = (n) => [{ ts: iso(n - HOUR), cause: 'abort', unit: 'cronie.service', reason: 'cronie.service is failed' }];
   const ui = gate2('2-ui', { hours: 25, events: ev });

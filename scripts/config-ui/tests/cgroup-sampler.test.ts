@@ -424,6 +424,17 @@ test("abort signal d needs the cap, an unbroken silence of known answers and one
   expect(fleetHits([0, 1, 2, 3, 4, 5].map((m) => fl(m, false, { capped: m < 5 })))).toEqual([0, 0, 0, 0, 0, 0]);
 });
 
+test("abort signal d counts the silence from the moment the cap held, not from uncapped history", () => {
+  const r = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((m) => fl(m, false, { capped: m >= 3 }));
+  expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+});
+
+test("abort signal d fires once on a long outage read through the bounded 12 row history", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ ...fl(0, false), ts: new Date(Date.parse(T0) + i * 50_000).toISOString() }));
+  const hits = rows.map((cur, i) => abortSignals(rows.slice(Math.max(0, i - 12), i), cur, [], []).length);
+  expect(hits.reduce((a, b) => a + b, 0)).toBe(1);
+});
+
 test("windowPeak resets memory.peak on its own descriptor and reads it back on the next call", () => {
   const dir = mkdtempSync(join(tmpdir(), "peak-"));
   const file = join(dir, "memory.peak");
@@ -497,6 +508,19 @@ test("fleetAnswers asks /api/agui/fleet with the UI token: ok, not ok, refused a
     server.stop(true);
   }
   expect(await fleetAnswers(fleetHome("t0k", port).env)).toBe(false);
+});
+
+test("fleetAnswers does not follow a redirect with the token and reports not ok", async () => {
+  const seen: string[] = [];
+  const other = Bun.serve({ port: 0, fetch: (req) => { seen.push(`other ${req.headers.get("x-himmel-token")}`); return new Response("{}"); } });
+  const first = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${other.port}/leak` } }) });
+  try {
+    expect(await fleetAnswers(fleetHome("t0k", first.port as number).env)).toBe(false);
+    expect(seen).toEqual([]);
+  } finally {
+    first.stop(true);
+    other.stop(true);
+  }
 });
 
 test("a ledger row stamped in the same second as the last sample is still read", () => {

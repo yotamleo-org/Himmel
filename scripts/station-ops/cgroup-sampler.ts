@@ -203,7 +203,7 @@ function fleetSilent(history: Row[], cur: Row): boolean {
   if (cur.groups[UI_UNIT]?.capped !== true || cur.fleet_ok !== false) return false;
   const rows = history.concat([cur]);
   let first = rows.length - 1;
-  while (first > 0 && rows[first - 1].fleet_ok === false && rows[first - 1].boot_id === cur.boot_id && Date.parse(rows[first].ts) - Date.parse(rows[first - 1].ts) <= RUN_GAP_MS) first--;
+  while (first > 0 && rows[first - 1].fleet_ok === false && rows[first - 1].groups[UI_UNIT]?.capped === true && rows[first - 1].boot_id === cur.boot_id && Date.parse(rows[first].ts) - Date.parse(rows[first - 1].ts) <= RUN_GAP_MS) first--;
   const span = (to: Row) => Date.parse(to.ts) - Date.parse(rows[first].ts);
   return span(cur) >= FLEET_SILENT_MS && span(rows[rows.length - 2]) < FLEET_SILENT_MS;
 }
@@ -350,7 +350,7 @@ function readJournal(unit: string, since: string): string | null {
 
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
-  const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, FLEET_SILENT_MS / INTERVAL_MS + 1));
+  const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2));
   const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak);
   row.fleet_ok = o.fleet ?? null;
   const events = signalEvents(eventsFile(o.env));
@@ -374,7 +374,7 @@ export async function fleetAnswers(env: Env, doFetch: typeof fetch = fetch): Pro
   try { unit = readFileSync(join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", UI_UNIT), "utf8"); } catch {}
   const port = Number(/--service --port (\d+)/.exec(unit)?.[1] ?? DEFAULT_PORT);
   try {
-    return (await doFetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000) })).ok;
+    return (await doFetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000), redirect: "error" })).ok;
   } catch {
     return false;
   }

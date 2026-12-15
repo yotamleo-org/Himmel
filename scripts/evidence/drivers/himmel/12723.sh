@@ -48,8 +48,9 @@ for (let t = Date.now() - 25 * 3600000, i = 0; t <= Date.now(); t += 600000, i++
 require("fs").writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 ' "$w/samples.jsonl" 41943040
 out="$(ctl gate --stage 2-ui 2>&1)"
-echo "   small peak: ${out:-no output}"
-case "$out" in "PASS rows="*) ;; *) bad="$bad gate-2-ui-no-pass" ;; esac
+rc=$?
+echo "   small peak: exit $rc, ${out:-no output}"
+case "$out" in "PASS rows="*) [ "$rc" = 0 ] || bad="$bad gate-2-ui-pass-exit" ;; *) bad="$bad gate-2-ui-no-pass" ;; esac
 node -e '
 const fs = require("fs");
 const rows = fs.readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse);
@@ -57,8 +58,9 @@ rows[50].groups["himmel-ui.service"].peak = 943718401;
 fs.writeFileSync(process.argv[1], rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 ' "$w/samples.jsonl"
 out="$(ctl gate --stage 2-ui 2>&1)"
-echo "   a peak of 900M and a byte: ${out:-no output}"
-case "$out" in "FAIL himmel-ui.service peak 943718401 is above 943718400") ;; *) bad="$bad gate-2-ui-no-fail" ;; esac
+rc=$?
+echo "   a peak of 900M and a byte: exit $rc, ${out:-no output}"
+case "$out" in "FAIL himmel-ui.service peak 943718401 is above 943718400") [ "$rc" = 1 ] || bad="$bad gate-2-ui-fail-exit" ;; *) bad="$bad gate-2-ui-no-fail" ;; esac
 
 cat >"$w/probe.ts" <<'TS'
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
