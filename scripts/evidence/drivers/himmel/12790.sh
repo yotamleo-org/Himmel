@@ -10,7 +10,7 @@ repo="$PWD"
 pp=scripts/lanes/plugin-profiles.mjs
 w="$(mktemp -d "${TMPDIR:?}/ev-profiles.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/.himmel" "$w/t3/userdata" || fail "no scratch home"
+mkdir -p "$w/home" "$w/cfg" "$w/t3/userdata" || fail "no scratch home"
 
 echo "1. purposes of the design profile, per registry"
 p_claude="$(node "$pp" --purposes 2>/dev/null | jq -r '.design // empty')"
@@ -66,10 +66,10 @@ echo "   names: $n, missing from the Minerva set: ${missing:-none}"
 [ "$n" = 16 ] && [ -z "$missing" ] || bad="$bad worker-skills"
 
 echo "4. design context and T3 effective limits"
-ctx="$(HIMMEL_CONFIG_DIR="$w/home/.himmel" node "$pp" design --context 2>/dev/null | jq -c '{contextMode, autocompact}')"
+ctx="$(HIMMEL_CONFIG_DIR="$w/cfg" node "$pp" design --context 2>/dev/null | jq -c '{contextMode, autocompact}')"
 echo "   design --context: ${ctx:-none}"
 [ "$ctx" = '{"contextMode":"standard","autocompact":200000}' ] || bad="$bad design-context"
-lim="$(HIMMEL_CONFIG_DIR="$w/home/.himmel" node "$pp" --t3-effective-limits 2>/dev/null | jq -c '[.t3RoleLimits.design, .profiles.design.autocompact]' 2>/dev/null)"
+lim="$(HIMMEL_CONFIG_DIR="$w/cfg" node "$pp" --t3-effective-limits 2>/dev/null | jq -c '[.t3RoleLimits.design, .profiles.design.autocompact]' 2>/dev/null)"
 echo "   --t3-effective-limits [t3RoleLimits.design, profiles.design.autocompact]: ${lim:-none}"
 [ "$lim" = '[200000,200000]' ] || bad="$bad effective-limits"
 
