@@ -30,7 +30,7 @@ stub stub-smart <<'EOF'
 for f in "$@"; do :; done
 [ -f "$f" ] || exit 127
 grep -qF 'case a in a)' "$f" || exit 0
-echo "$f: syntax error near unexpected token" >&2
+echo "$f: line 1: syntax error near unexpected token" >&2
 exit 2
 EOF
 

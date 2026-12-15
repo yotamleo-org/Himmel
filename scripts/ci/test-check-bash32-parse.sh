@@ -19,6 +19,9 @@ is32() {
 bash32=""
 if [ "${1:-}" = --bash ]; then
     bash32="${2:-}"
+    case "$bash32" in
+        */*) case "$bash32" in /*) ;; *) bash32="$PWD/$bash32" ;; esac ;;
+    esac
     is32 "$bash32" || { echo "FAIL --bash '$bash32' is not a bash 3.2"; exit 1; }
 elif is32 /bin/bash; then
     bash32=/bin/bash
@@ -73,12 +76,20 @@ stub stub-127 <<'EOF'
 [ "$1" = -c ] && { echo 3.2; exit 0; }
 exit 127
 EOF
+stub stub-synname <<'EOF'
+[ "$1" = -c ] && { echo 3.2; exit 0; }
+for f in "$@"; do :; done
+case "$f" in *'syntax error.sh') echo "$f: parser unavailable" >&2; exit 127 ;; esac
+grep -qF 'case a in a)' "$f" || exit 0
+echo "$f: line 1: syntax error near unexpected token" >&2
+exit 2
+EOF
 stub stub-smart <<'EOF'
 [ "$1" = -c ] && { echo 3.2; exit 0; }
 for f in "$@"; do :; done
 [ -f "$f" ] || exit 127
 grep -qF 'case a in a)' "$f" || exit 0
-echo "$f: syntax error near unexpected token" >&2
+echo "$f: line 1: syntax error near unexpected token" >&2
 exit 2
 EOF
 
@@ -116,13 +127,18 @@ stub stub-dot <<'EOF'
 for f in "$@"; do :; done
 case "$f" in /* | ./*) ;; *) exit 127 ;; esac
 grep -qF 'case a in a)' "$f" || exit 0
-echo "$f: syntax error near unexpected token" >&2
+echo "$f: line 1: syntax error near unexpected token" >&2
 exit 2
 EOF
 repo "$t/dot"
 echo ':' >"$t/dot/ok.sh"
 git -C "$t/dot" add ok.sh || exit 1
 row "U10 a tracked path is never looked up on PATH" 0 "checked=1 bad=0" "$t/dot" --bash "$t/stub-dot"
+
+repo "$t/sn"
+echo ':' >"$t/sn/syntax error.sh"
+git -C "$t/sn" add "syntax error.sh" || exit 1
+row "U11 a parser dying on a file named like a syntax error is refused" 2 "parser failed on syntax error.sh (rc=127)" "$t/sn" --bash "$t/stub-synname"
 
 real_git="$(command -v git)" || exit 1
 printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim/git"

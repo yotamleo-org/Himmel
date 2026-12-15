@@ -74,6 +74,12 @@ rc=$?
 parse() {
     err="$(LC_ALL=C "$bash32" -n -- "$1" </dev/null 2>&1 >/dev/null)"
     rc=$?
+    is_syntax=0
+    local first="${err%%$'\n'*}"
+    first="${first#"$1: "}"
+    case "$first" in
+        'line '[0-9]*': '*'syntax error'* | 'line '[0-9]*': '*'unexpected EOF'*) [ "$rc" -eq 2 ] && is_syntax=1 ;;
+    esac
 }
 
 printf '%s\n' 'x=$(case a in (a) echo y;; esac)' >"$work/valid.sh" || refuse "cannot write the valid control"
@@ -82,20 +88,24 @@ parse "$work/valid.sh"
 [ "$rc" -eq 0 ] || refuse "bash at $bash32 rejected the valid control (rc=$rc)"
 parse "$work/red.sh"
 [ "$rc" -ne 0 ] || refuse "bash at $bash32 accepted the RED control"
-case "$err" in
-    *'syntax error'*) ;;
-    *) refuse "bash at $bash32 failed the RED control without a syntax error (rc=$rc)" ;;
-esac
+[ "$is_syntax" -eq 1 ] || refuse "bash at $bash32 failed the RED control without a syntax error (rc=$rc)"
 echo "self-check: bash 3.2 at $bash32; valid control ok; RED control rejected"
 
-top="$(git rev-parse --show-toplevel)"
+top="$(git rev-parse --show-toplevel && printf x)"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
+top=${top%x}
+top=${top%$'\n'}
 cd "$top" || refuse "cannot enter $top"
 unset GIT_LITERAL_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_GLOB_PATHSPECS GIT_ICASE_PATHSPECS
 git ls-files -z -- '*.sh' >"$work/files"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
+
+[ -r "$work/files" ] || refuse "cannot read the tracked file list"
+tr -cd '\0' <"$work/files" >"$work/nuls" || refuse "cannot count tracked files"
+expected="$(wc -c <"$work/nuls")" || refuse "cannot count tracked files"
+expected=$((expected + 0))
 
 checked=0
 bad=0
@@ -104,13 +114,11 @@ while IFS= read -r -d '' file; do
     [ -f "./$file" ] && [ -r "./$file" ] || refuse "cannot read tracked file $file"
     parse "./$file"
     [ "$rc" -eq 0 ] && continue
-    case "$err" in
-        *'syntax error'* | *'unexpected EOF'*) ;;
-        *) refuse "parser failed on $file (rc=$rc)" ;;
-    esac
+    [ "$is_syntax" -eq 1 ] || refuse "parser failed on $file (rc=$rc)"
     bad=$((bad + 1))
     echo "FAIL $file: ${err%%$'\n'*}"
 done <"$work/files"
+[ "$checked" -eq "$expected" ] || refuse "swept $checked of $expected tracked files"
 
 echo "checked=$checked bad=$bad"
 [ "$bad" -eq 0 ]
