@@ -302,6 +302,9 @@ for ambient in profile resolver both stale; do
   not_contains "ambient profile inputs ($ambient): no profile 1m ceiling" "$out" "--autocompact 600000"
 done
 
+cat > "$tmp/ab-1m-resolver.mjs" <<'EOF'
+process.stdout.write('{"contextMode":"1m","autocompact":1000000}\n');
+EOF
 ab_run() {
   local mode="$1" ctx="$2" val="$3" tag="$4" prof="${5:-worker-impl}" model="${6:-claude-sonnet-5}" sonnet="${7:-}" opus="${8:-}" pidx
   case "$mode" in
@@ -309,7 +312,7 @@ ab_run() {
     stale)  pidx='export HEADED_ARM_CONTEXT_PID=1' ;;
     *)      pidx=':' ;;
   esac
-  env -u CHIEF_CONTEXT HEADED_ARM_CONTEXT_PROFILE="$prof" HEADED_ARM_WORKER_PROFILES="$HERE/../lanes/plugin-profiles.mjs" \
+  env -u CHIEF_CONTEXT HEADED_ARM_CONTEXT_PROFILE="$prof" HEADED_ARM_WORKER_PROFILES="${AB_PROFILES:-$HERE/../lanes/plugin-profiles.mjs}" \
     HEADED_ARM_AB_AUTOCOMPACT="$val" HEADED_ARM_SONNET_AUTOCOMPACT="$sonnet" HEADED_ARM_OPUS_AUTOCOMPACT="$opus" KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
     bash -c "$pidx"'; exec bash "$@"' _ "$SCRIPT" --dry-run "PROJ-5193-$tag-worker" some/doc.md /tmp/nosig 99999999999 "$tmp/ab-$tag.log" "$model" "$ctx" 2>&1
 }
@@ -340,7 +343,7 @@ for bad in 850001 199999 400000.5 abc; do
   check "Sonnet ceiling marker ($bad): refused exit 2" "$rc" "2"
   not_contains "Sonnet ceiling marker ($bad): no launch argv" "$out" "--autocompact $bad"
 done
-rc=0; out="$(ab_run paired 1m "" sonnet1m design claude-sonnet-5 850000)" || rc=$?
+rc=0; out="$(AB_PROFILES="$tmp/ab-1m-resolver.mjs" ab_run paired 1m "" sonnet1m design claude-sonnet-5 850000)" || rc=$?
 check "Sonnet ceiling marker (1m context): refused exit 2" "$rc" "2"
 contains "Sonnet ceiling marker (1m context): refused by the marker's own check" "$out" "refusing HEADED_ARM_SONNET_AUTOCOMPACT=850000"
 rc=0; out="$(ab_run paired standard "" sonnetchief chief claude-sonnet-5 850000)" || rc=$?
@@ -359,7 +362,7 @@ for bad in 850001 199999 850000.5 abc; do
   check "Opus ceiling marker ($bad): refused exit 2" "$rc" "2"
   not_contains "Opus ceiling marker ($bad): no launch argv" "$out" "--autocompact $bad"
 done
-rc=0; out="$(ab_run paired 1m "" opus1m design claude-opus-5-5 "" 850000)" || rc=$?
+rc=0; out="$(AB_PROFILES="$tmp/ab-1m-resolver.mjs" ab_run paired 1m "" opus1m design claude-opus-5-5 "" 850000)" || rc=$?
 check "Opus ceiling marker (1m context): refused exit 2" "$rc" "2"
 contains "Opus ceiling marker (1m context): refused by the marker's own check" "$out" "refusing HEADED_ARM_OPUS_AUTOCOMPACT=850000"
 rc=0; out="$(ab_run paired standard "" opuschief chief claude-opus-5-5 "" 850000)" || rc=$?

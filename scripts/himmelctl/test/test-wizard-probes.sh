@@ -4827,7 +4827,7 @@ run_bh_darwin() {
   local pathVal
   pathVal="$stubDir:$(scrub_path "$PATH" systemctl pgrep ps lsof)"
   PATH="$pathVal" BH_STUB_LOG="$(winpath "$bh_darwin_log")" \
-    BH_PGREP_N="${BH_PGREP_N:-0}" BH_LSOF_MODE="${BH_LSOF_MODE:-ok}" BH_LSOF_CWD="${BH_LSOF_CWD:-$repo_root}" \
+    BH_PGREP_N="${BH_PGREP_N:-0}" BH_POLLER_RUNNING="${BH_POLLER_RUNNING:-0}" BH_LSOF_MODE="${BH_LSOF_MODE:-ok}" BH_LSOF_CWD="${BH_LSOF_CWD:-$repo_root}" \
     "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
@@ -4887,6 +4887,42 @@ if bh_darwin_log_has "pgrep -f"; then
   echo "ok: bridge-health (darwin) — no /proc, lsof exits nonzero: bare-token candidate excluded fail-safe without throwing"
 else
   echo "SKIP: bridge-health (darwin) case (iv): no evidence in the stub log that pgrep actually spawned on this host"
+fi
+
+bh_darwin_stub_real="$work/bh-darwin-stub-real"
+build_hermetic_bin "$bh_darwin_stub_real" cat
+cp "$bh_darwin_stub/bun" "$bh_darwin_stub_real/bun"
+cp "$bh_darwin_stub/ps" "$bh_darwin_stub_real/ps"
+cp "$bh_darwin_stub/lsof" "$bh_darwin_stub_real/lsof"
+cat > "$bh_darwin_stub_real/pgrep" <<'STUB'
+#!/usr/bin/env bash
+: "${BH_STUB_LOG:?}"
+echo "pgrep $*" >> "$BH_STUB_LOG"
+[ "${BH_POLLER_RUNNING:-0}" = "1" ] || exit 1
+pat="${2:?}"
+if [[ "bun poller.ts" =~ $pat ]]; then echo 9201; exit 0; fi
+exit 1
+STUB
+chmod +x "$bh_darwin_stub_real/pgrep"
+
+rm -f "$bh_darwin_log"
+outBHdarwinV=$(BH_POLLER_RUNNING=1 BH_LSOF_MODE=ok BH_LSOF_CWD="$repo_root/scripts/telegram" run_bh_darwin "$bh_darwin_stub_real")
+if bh_darwin_log_has "pgrep -f"; then
+  echo "$outBHdarwinV" | jq -e '.actual == "present"' >/dev/null \
+    || fail "bridge-health (darwin): a running LaunchAgent 'bun poller.ts' (cwd scripts/telegram) must read present (got: $outBHdarwinV)"
+  echo "ok: bridge-health (darwin) — running cwd-relative 'bun poller.ts' LaunchAgent poller reads present"
+else
+  echo "SKIP: bridge-health (darwin) case (v): no evidence in the stub log that pgrep actually spawned on this host"
+fi
+
+rm -f "$bh_darwin_log"
+outBHdarwinVI=$(BH_POLLER_RUNNING=0 run_bh_darwin "$bh_darwin_stub_real")
+if bh_darwin_log_has "pgrep -f"; then
+  echo "$outBHdarwinVI" | jq -e '.actual == "absent"' >/dev/null \
+    || fail "bridge-health (darwin): a stopped poller must still read absent (negative control) (got: $outBHdarwinVI)"
+  echo "ok: bridge-health (darwin) — stopped poller reads absent (negative control)"
+else
+  echo "SKIP: bridge-health (darwin) case (vi): no evidence in the stub log that pgrep actually spawned on this host"
 fi
 
 bp_cfg_enabled="$work/bp-config-enabled.json"

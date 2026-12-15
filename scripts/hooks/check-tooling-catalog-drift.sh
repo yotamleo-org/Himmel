@@ -69,7 +69,7 @@ if profiles in tracked or profiles in deleted or "docs/profiles-catalog.md" in t
         "docs/profiles-catalog.md", "docs/setup/profiles/*.install-profile.json",
         "scripts/lanes/plugin-profiles.json", "scripts/lanes/plugin-profiles.mjs",
         "scripts/lib/is-main.mjs", "scripts/lanes/routing-table.json",
-        "scripts/t3/antigravity-profiles.json", ".claude/agents/*.md",
+        "scripts/t3/antigravity-profiles.json", "scripts/codex/codex-profiles.json", ".claude/agents/*.md",
         "marketplace/plugins/*/agents/*.md",
     ])
 

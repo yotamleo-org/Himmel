@@ -8,6 +8,7 @@ mkdir -p "$parent" || exit 1
 work="$(mktemp -d "$parent/chief-wait-t3-ctx.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/home" || exit 1
+unset HIMMEL_CONFIG_DIR
 export HOME="$work/home" WORK="$work" HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$work"
 export CHIEF_WAIT_TICK="$work/tick" CHIEF_WAIT_USAGE="$work/bank"
 export CHIEF_WAIT_T3_CTX="$work/ctx" CHIEF_WAIT_T3_CTX_TIMEOUT=1
