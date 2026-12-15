@@ -2853,12 +2853,18 @@ if [ -n "${FAIL_LOG_DIR:-}" ] && [ "${RST_SENTINEL_DIR:-}" != "$FAIL_LOG_DIR" ];
 fi
 _lane_retire_live() {
   [ -n "${_lane_live:-}" ] || return 0
-  if printf '_live_complete=1\n' > "$_lane_live.$_attempt.3"; then
+  [ ! -e "$_lane_live.$_attempt.3" ] || return 0
+  if : > "$_lane_live.$_attempt.3"; then
     return 0
   fi
-  [ ! -e "$_lane_live.$_attempt.1" ] || : > "$_lane_live.$_attempt.1"
-  [ ! -e "$_lane_live.$_attempt.2" ] || : > "$_lane_live.$_attempt.2"
-  rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2" "$_lane_live.$_attempt.3"
+  if [ ! -e "$_lane_live.$_attempt.1" ] || : > "$_lane_live.$_attempt.1"; then
+    rm -f "$_lane_live.$_attempt.1"
+  fi
+  if [ ! -s "$_lane_live.$_attempt.1" ]; then
+    [ ! -e "$_lane_live.$_attempt.2" ] || : > "$_lane_live.$_attempt.2"
+    rm -f "$_lane_live.$_attempt.2"
+  fi
+  rm -f "$_lane_live.$_attempt.3"
   exit 2
 }
 _suite_attempts() {
@@ -2967,7 +2973,7 @@ _suite_attempts() {
   [ "$capped" -eq 0 ] || _live_pgid=""
   _live_check "$_live_pgid"
   _live_rc=$?
-  _lane_retire_live
+  [ "$capped" -ne 0 ] || _lane_retire_live
   suite_pid='' watch_pid=''
   if [ -n "$_survivors" ]; then
     live_msgs="${live_msgs}${_survivors}
@@ -3219,13 +3225,14 @@ _lane_launch() {
   lane_pid[_i]=$!
 }
 _lane_recover_live() {
-  local _f="" _k
+  local _f="" _k _grc
   for _k in 2.3 2.2 2.1 1.3 1.2 1.1; do
-    if grep -qxF '_live_complete=1' "$1/live.$_k" 2>/dev/null; then
-      case "$_k" in *.3) return 0 ;; esac
-      _f="$1/live.$_k"
-      break
-    fi
+    [ -e "$1/live.$_k" ] || continue
+    case "$_k" in *.3) return 0 ;; esac
+    _grc=0
+    grep -qxF '_live_complete=1' "$1/live.$_k" 2>/dev/null || _grc=$?
+    [ "$_grc" -ne 0 ] || { _f="$1/live.$_k"; break; }
+    [ "$_grc" -eq 1 ] || return 0
   done
   [ -n "$_f" ] || return 0
   # shellcheck disable=SC1090  # written by _suite_attempts above
