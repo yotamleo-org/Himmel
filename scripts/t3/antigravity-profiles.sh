@@ -68,11 +68,11 @@ MODE=""
 SELECTED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--list|--flag-on|--smoke|--resolve)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --resolve, --flag-on"
+        --dry-run|--apply|--check|--list|--purposes|--flag-on|--smoke|--resolve)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --purposes, --smoke, --resolve, --flag-on"
             MODE="${1#--}"; shift ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --purposes | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
@@ -100,6 +100,15 @@ denied_role="$(jq -r --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]
     .profiles | to_entries[] | .key as $k | (.key, (.value.fromProfiles // [])[])
     | select(test($re; "i") and (. == "chief" and $k == "chief" | not))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
 [ -z "$denied_role" ] || die 2 "malformed registry: denied role $denied_role"
+jq -e '.profiles | all(.[];
+    ((has("purpose") | not) or (.purpose | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0) and length <= 140 and (test("[\u0000-\u001f\u007f|]") | not)))
+    and ((has("uiProfile") | not) or (.uiProfile | type == "boolean")))' "$REGISTRY" >/dev/null 2>&1 \
+    || die 2 "malformed registry purpose or uiProfile: $REGISTRY"
+if [ "$MODE" = purposes ]; then
+    [ -z "$SELECTED" ] || die 2 "--purposes takes no --profile"
+    jq -c '[.profiles | to_entries[] | select(.value.purpose != null) | {key: .key, value: .value.purpose}] | from_entries' "$REGISTRY" || die 2 "cannot list profile purposes"
+    exit 0
+fi
 if [ "$MODE" = list ]; then
     [ -z "$SELECTED" ] || die 2 "--list takes no --profile"
     names="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list registry profiles"

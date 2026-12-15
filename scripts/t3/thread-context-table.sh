@@ -164,6 +164,15 @@ def print_failed(rows):
         print(*fields, sep="\t")
 
 
+def load_effective_limits(registry_path):
+    done = subprocess.run(["node", str(registry_path.with_suffix(".mjs")), "--t3-effective-limits"], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ValueError(done.stderr.strip() or f"plugin-profiles --t3-effective-limits exited {done.returncode}")
+    if done.stderr:
+        sys.stderr.write(done.stderr)
+    return json.loads(done.stdout)
+
+
 def role_for(row, profiles, chief_titles, owned):
     title = row["title"].strip()
     instance = row["instance_id"] or ""
@@ -175,8 +184,6 @@ def role_for(row, profiles, chief_titles, owned):
         return "chief"
     if re.search(r"(^|[^a-z0-9])coordinator([^a-z0-9]|$)", title, re.I):
         return "coordinator"
-    if instance == "antigravity_design" or profile == "design":
-        return "design"
     if driver == "claudeAgent":
         if not row["model"].startswith("claude-haiku-") and (
             profile in WORKER_PROFILES or (instance == "claudeAgent" and row["thread_id"] in owned)
@@ -307,11 +314,15 @@ def render(rows, args, registry, owned):
         row.pop("application_turn_revision", None)
         role = role_for(row, registry["profiles"], chief_titles, owned)
         match = TICKET.search(row.pop("title"))
-        row.update(ticket=match[0] if match else None, role=role, limit=registry["t3RoleLimits"][role],
-                   settled=bool(row["settled"]))
+        pspec = None
+        if row["driver"] == "claudeAgent" and role == "claude_standard":
+            pspec = registry["profiles"].get((row["instance_id"] or "").removeprefix("claudeAgent_"))
+        local = pspec["autocompact"] if isinstance(pspec, dict) and pspec.get("localContextOverride") is True else None
+        row.update(ticket=match[0] if match else None, role=role,
+                   limit=local if local is not None else registry["t3RoleLimits"][role], settled=bool(row["settled"]))
         if args.json:
             brole = budget_role_of(role, row["driver"])
-            row.update(budget_role=brole, budget_limit=registry["t3RoleLimits"][brole],
+            row.update(budget_role=brole, budget_limit=local if local is not None else registry["t3RoleLimits"][brole],
                        instance=row.pop("x_instance"), context_known=bool(row.pop("x_known")),
                        compactions=row.pop("x_compactions"), executed_runs=row.pop("x_runs"))
     if args.over_limit:
@@ -1014,7 +1025,7 @@ def main():
     if mode:
         if not shutil.which(sqlite) or not db.is_file():
             return 3
-        registry = json.loads(Path(sys.argv[1]).read_text())
+        registry = load_effective_limits(Path(sys.argv[1]))
         return {"window": lambda: run_window(args, registry), "inventory": lambda: run_inventory(args),
                 "coverage": lambda: run_coverage(args), "routing": lambda: run_routing(args)}[mode]()
     if args.failed and (not args.doc or args.over_limit or args.table or args.json or args.counts):
@@ -1038,7 +1049,7 @@ def main():
         return 0
     if not shutil.which(sqlite) or not db.is_file():
         return 3
-    registry = json.loads(Path(sys.argv[1]).read_text())
+    registry = load_effective_limits(Path(sys.argv[1]))
     owned = fleet_ids(args.doc, args.manifest) if args.doc else set()
     scope = project_scope(project)
     if args.failed:

@@ -339,8 +339,8 @@ done
 
 rc=0; out="$(WORKER_SESSION_CONTEXT='' bash "$SCRIPT" --dry-run --profile design PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run --profile design: exit 0" "$rc" "0"
-contains "dry-run --profile design: names the profile source" "$out" "context=1m (profile design contextMode 1m)"
-ends_with "dry-run --profile design: context=1m" "$out" "1m"
+not_contains "dry-run --profile design: no 1m context" "$out" "context=1m"
+ends_with "dry-run --profile design: context standard" "$out" "standard"
 rc=0; out="$(WORKER_SESSION_CONTEXT='' bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run --profile worker-impl: exit 0" "$rc" "0"
 ends_with "dry-run --profile worker-impl: stays standard" "$out" "standard"
@@ -352,7 +352,8 @@ rule_doc="$tmp/rule-brief-design.md"
 fx_brief '# fixture brief' '> profile: design' > "$rule_doc"
 rc=0; out="$(WORKER_SESSION_PROFILE='' WORKER_SESSION_CONTEXT='' bash "$SCRIPT" --dry-run PROJ-9999-leg "$rule_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "brief profile: design line selects design: exit 0" "$rc" "0"
-contains "brief profile: design line names the profile source" "$out" "context=1m (profile design contextMode 1m)"
+not_contains "brief profile: design line has no 1m context" "$out" "context=1m"
+ends_with "brief profile: design line resolves standard" "$out" "standard"
 rc=0; out="$(WORKER_SESSION_PROFILE='' WORKER_SESSION_CONTEXT='' bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$rule_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "explicit --profile overrides the brief line: exit 0" "$rc" "0"
 not_contains "explicit --profile worker-impl overrides the brief's design" "$out" "context=1m"

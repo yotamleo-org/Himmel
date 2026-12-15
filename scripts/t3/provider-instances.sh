@@ -107,6 +107,16 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || die 2 "mktemp failed"
 trap 'rm -rf "$WORK"' EXIT
 
+purposes() {
+    local label="$1" out; shift
+    if ! out="$("$@" 2>"$WORK/purposes.err")" || ! printf '%s' "$out" | jq -e 'type == "object" and all(.[]; type == "string")' >/dev/null 2>&1; then
+        cat "$WORK/purposes.err" >&2
+        die 2 "$label --purposes failed; nothing written"
+    fi
+    printf '%s' "$out"
+}
+CLAUDE_PURPOSES="$(purposes plugin-profiles.mjs node "$HERE/../lanes/plugin-profiles.mjs" --purposes)" || exit 2
+
 AGY_SCRIPT="${T3_PI_AGY_PROFILES:-$HERE/antigravity-profiles.sh}"
 AGY_ADD='{}'
 if ! AGY_LIST="$(bash "$AGY_SCRIPT" --list 2>"$WORK/agy.err")"; then
@@ -150,6 +160,8 @@ for p in $AGY_LIST; do
         die 2 "antigravity_$p: the check ended rc=$agy_rc with neither OK nor NOT OK; nothing written"
     fi
 done
+AGY_PURPOSES='{}'
+[ -z "$AGY_LIST" ] || AGY_PURPOSES="$(purposes "$AGY_SCRIPT" bash "$AGY_SCRIPT" --purposes)" || exit 2
 CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
@@ -157,6 +169,8 @@ if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
 fi
+CODEX_PURPOSES='{}'
+[ -z "$CODEX_LIST" ] || CODEX_PURPOSES="$(purposes "$CODEX_SCRIPT" bash "$CODEX_SCRIPT" --purposes)" || exit 2
 for p in $CODEX_LIST; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad Codex profile name '$p'" ;; esac
     if grep -Eqi "$DENIED_ROLE" <<<"$p"; then
@@ -300,6 +314,18 @@ NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$CODEX_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "codex merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson cl_purp "$CLAUDE_PURPOSES" --argjson agy "$AGY_PURPOSES" \
+    --argjson codex "$CODEX_PURPOSES" --arg denied "$DENIED_ID" '
+  def relabel($h; $p; $prefix; $purpose; $unnamed):
+    ($prefix + $p) as $id
+    | (.providerInstances[$id] | if type == "object" then .displayName else false end) as $name
+    | if $purpose != "" and (($name == null and $unnamed)
+          or (($name | type) == "string" and ($name == "\($h) (\($p))" or (($name | startswith("\($h) (\($p) — ")) and ($name | endswith(")"))))))
+      then .providerInstances[$id].displayName = "\($h) (\($p) — \($purpose))" else . end;
+  reduce ($gen | keys_unsorted[]) as $p (.; relabel("Claude"; $p; "claudeAgent_"; $cl_purp[$p] // ""; true))
+  | reduce ($agy | keys_unsorted[] | select("antigravity_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Antigravity"; $p; "antigravity_"; $agy[$p]; false))
+  | reduce ($codex | keys_unsorted[] | select("codex_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Codex"; $p; "codex_"; $codex[$p]; false))')" \
+    || die 2 "display name merge failed"
 NEW="$(printf '%s' "$NEW" | jq '
   reduce ((.providerInstances // {}) | to_entries[]
       | select((.value | type) == "object" and .value.driver == "antigravity" and .key != "antigravity_chief" and ((.value.environment // []) | length == 0)) | .key) as $id (.;

@@ -492,7 +492,13 @@ pasted into the brief. Detail:
   (`87`, a deny at 740000 tokens), so launch Opus workers **without**
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
-  `contextMode` `1m` (`design`) runs at `1m`. `WORKER_SESSION_CONTEXT=1m` alone is
+  `contextMode` `1m` runs at `1m`; no committed profile
+  declares it, and `design` is `standard` / `200000`.
+  Pick the profile by the work: `design` and `creative` (marked UI-only in
+  [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
+  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
+  (`worker-impl` lacks the `lean-skills` planning skills on the native lane); a build or a critic runs on a
+  worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well, and then resolves
   `auto` with no profile guard, so it drops the Sonnet or Opus ceiling
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).

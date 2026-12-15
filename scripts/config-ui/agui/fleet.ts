@@ -298,7 +298,6 @@ function countRole(r: CountRow, profiles: Set<string>, chiefTitles: Set<string>)
   if (!profiles.has(profile)) profile = "";
   if (/-(chief|console)$/i.test(title) || chiefTitles.has(title) || profile === "chief") return "chief";
   if (/(^|[^a-z0-9])coordinator([^a-z0-9]|$)/i.test(title)) return "coordinator";
-  if (instance === "antigravity_design" || profile === "design") return "design";
   if (r.driver === "claudeAgent") return !r.model.startsWith("claude-haiku-") && WORKER_PROFILES.has(profile) ? "claude_worker" : "claude_standard";
   return (r.driver && Object.hasOwn(DRIVER_ROLE, r.driver) ? DRIVER_ROLE[r.driver] : null) ?? "default";
 }
