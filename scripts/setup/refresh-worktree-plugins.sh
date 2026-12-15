@@ -35,33 +35,45 @@ done
 physdir() {
     local d="$1" out
     case "$d" in /*|./*|../*) ;; *) d="./$d" ;; esac
+    [ -d "$d" ] || return 1
     out="$(CDPATH='' cd -P -- "$d" >/dev/null && pwd -P && printf x)" || return 1
     out="${out%x}"
-    printf '%s' "${out%$'\n'}"
+    PHYS_OUT="${out%$'\n'}"
 }
 
 is_linked_worktree() {
-    local g
+    local g back
     [ -f "$ROOT/.git" ] || return 1
     g="$(sed -n 's/^gitdir: //p' "$ROOT/.git" | head -n 1)"
     [ -n "$g" ] || return 1
     case "$g" in /*) ;; *) g="$ROOT/$g" ;; esac
-    g="$(physdir "$g")" || return 1
+    physdir "$g" || return 1
+    g="$PHYS_OUT"
     case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
     case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
-    [ -f "$g/gitdir" ] && [ -f "$g/commondir" ]
+    [ -f "$g/gitdir" ] && [ -f "$g/commondir" ] || return 1
+    IFS= read -r back < "$g/gitdir" || [ -n "$back" ] || return 1
+    back="${back%$'\r'}"
+    [ -n "$back" ] || return 1
+    case "$back" in /*) ;; *) back="$g/$back" ;; esac
+    [ "$back" -ef "$ROOT/.git" ]
+}
+
+json_plain() {
+    local LC_ALL=C
+    case "$1" in *[!\ -~]*|*[\"\\]*) return 1 ;; esac
 }
 
 [ -n "$ROOT" ] || ROOT="$PWD"
-ROOT="$(physdir "$ROOT")" || exit 0
+physdir "$ROOT" || exit 0
+ROOT="$PHYS_OUT"
 is_linked_worktree || exit 0
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
 case "$IPJSON" in /*|./*|../*) ;; *) IPJSON="./$IPJSON" ;; esac
 [ -f "$IPJSON" ] || exit 0
-case "$ROOT" in
-    *[\"\\]*) ;;
-    *) grep -qF -- "$ROOT" "$IPJSON" || exit 0 ;;
-esac
+if json_plain "$ROOT"; then
+    grep -qF -- "$ROOT" "$IPJSON" || exit 0
+fi
 
 command -v jq >/dev/null 2>&1 || { echo "refresh-worktree-plugins: jq is required" >&2; exit 1; }
 # shellcheck source=../lib/prim.sh

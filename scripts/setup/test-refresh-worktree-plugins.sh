@@ -194,5 +194,27 @@ jq -n --arg p "$T/wt-local" --arg q "$PRIMARY" '{"version":2,"plugins":{"nouser@
 out="$(bash "$REFRESH" --path "$T/wt-local")"
 case "$out" in *"claude plugin update nouser@himmel --scope local"*) _pass "local-scope entry: update command names scope local" ;; *) _fail "local-scope entry: update command names scope local" "$out" ;; esac
 
+mkdir "$T/copied"
+cp "$T/wt-stale/.git" "$T/copied/.git"
+entries_json "$T/copied" project
+out="$(bash "$REFRESH" --path "$T/copied")"; rc=$?
+check "copied .git file without a backlink: entry kept" "$rc:$out:$(left "$T/copied")" "0::1"
+
+tabname="$T/wt"$'\t'"tab"
+git -C "$PRIMARY" worktree add -q "$tabname" -b tabbed
+entries_json "$tabname" project
+bash "$REFRESH" --path "$tabname" >/dev/null
+check "worktree path with a tab needs JSON escaping: pruned" "$(left "$tabname")" 0
+
+git -C "$PRIMARY" worktree add -q "$T/wt-nl" -b nl1
+nlname="$T/wt-nl"$'\n'
+git -C "$PRIMARY" worktree add -q "$nlname" -b nl2
+entries_json "$T/wt-nl" project
+bash "$REFRESH" --path "$nlname" >/dev/null
+check "path ending in a newline does not prune its sibling" "$(left "$T/wt-nl")" 1
+
+err="$(bash "$REFRESH" --path "$T/does-not-exist" 2>&1)"; rc=$?
+check "nonexistent --path: silent exit 0" "$rc:$err" "0:"
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
