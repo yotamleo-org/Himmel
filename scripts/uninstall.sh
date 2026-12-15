@@ -2834,7 +2834,7 @@ for _shim in himmelctl himmelctl.js himmel; do
 done
 remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
-  local _line _re='^ExecStart=/usr/bin/env bash "/[^"\\]+/ensure-qmd-daemon\.sh"$'
+  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
   _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
   [[ "$_line" =~ $_re ]] || return 1
