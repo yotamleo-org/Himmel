@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: plugin-refresh makes two claude calls however many linked-worktree entries the registry holds, and the dedupe prune clears the dead and redundant worktree entries.
-# mutate: scripts/himmel-update.sh:3246
+# mutate: scripts/himmel-update.sh:3249
 # not-shown: live ~/.claude registry, real claude CLI behavior and the chief's live apply
 set -uo pipefail
 
@@ -8,7 +8,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-11767.XXXXXX")" || exit 2 # prim-ok: isolated dri
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" CLAUDE_CONFIG_DIR="$w/claude-state"
 export HIMMEL_UPDATE_CLAUDE_BIN="$w/claude"
-unset CLAUDE_USER_SETTINGS
+unset CLAUDE_USER_SETTINGS HIMMEL_INSTALLED_PLUGINS_JSON
 repo="$w/repo"
 mkdir -p "$HOME" "$repo/scripts" "$repo/marketplace/.claude-plugin" "$repo/marketplace/plugins/sample/.claude-plugin" || exit 2
 cp scripts/himmel-update.sh "$repo/scripts/" || exit 2

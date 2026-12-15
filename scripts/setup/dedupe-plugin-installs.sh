@@ -97,11 +97,13 @@ worktree_primary() {
     local g
     [ -f "$1/.git" ] || return 1
     g="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1)"
+    case "$g" in /*) ;; *) g="$(cd "$1" 2>/dev/null && cd "$g" 2>/dev/null && pwd -P)" || return 1 ;; esac
     case "$g" in /*/.git/worktrees/*) printf '%s\n' "${g%/.git/worktrees/*}" ;; *) return 1 ;; esac
 }
 
 if [ "$PRUNE_GONE" -eq 1 ]; then
-    WORD=gone; [ "$PRUNE_WT" -eq 0 ] || WORD=prunable
+    WORD=gone; KIND=gone-path; KEEP=live-path
+    [ "$PRUNE_WT" -eq 0 ] || { WORD=prunable; KIND="gone-path or redundant-worktree"; KEEP="plain live-path"; }
     if [ -n "$LIST_FILE" ] && [ "$LIST_FILE" -ef "$IPJSON" ]; then echo "dedupe-plugin-installs: --list-file is the plugin record itself" >&2; exit 2; fi
     if [ ! -f "$IPJSON" ]; then echo "dedupe-plugin-installs: no $IPJSON: nothing to prune"; exit 0; fi
     sum0="$(cksum < "$IPJSON")"
@@ -113,7 +115,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
     user_ids=""; keys=""
     if [ "$PRUNE_WT" -eq 1 ]; then
         user_ids="$(jq -r '.plugins | to_entries[] | select(any(.value[]; .scope == "user")) | .key' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
-        keys="$(printf '%s\n' "$all_tsv" | awk -F'\t' 'NF {print $1 "\t" $3}')"
+        keys="$(printf '%s\n' "$all_tsv" | awk -F'\t' '$2 == "project" {print $1 "\t" $3}')"
         user_ids=$'\n'"$user_ids"$'\n'; keys=$'\n'"$keys"$'\n'
     fi
     gone_tsv=""
@@ -140,7 +142,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
     done <<< "$(printf '%s\n' "$all_tsv" | cut -f1 | sort -u)"
     if [ "$gone_n" -eq 0 ]; then echo "nothing to prune: no project/local entry is $WORD ($total_n checked)"; exit 0; fi
     if [ "$APPLY" -eq 0 ]; then
-        echo "dry-run: would prune $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, live-path and primary-checkout entries stay)"
+        echo "dry-run: would prune $gone_n $KIND entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, $KEEP and primary-checkout entries stay)"
         exit 0
     fi
     gone_file="$(mktemp "$IPJSON.gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
@@ -156,7 +158,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
                 . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
        && [ -n "$new_json" ] && [ "$(cksum < "$IPJSON")" = "$sum0" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
         rm -f "$gone_file"
-        echo "applied: pruned $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
+        echo "applied: pruned $gone_n $KIND entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
         exit 0
     fi
     rm -f "$gone_file"

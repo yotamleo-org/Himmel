@@ -3234,17 +3234,19 @@ refresh_drifted_plugin_caches() {
     done <<EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
-    local scope ppath prow wt_skipped=0
+    local scope ppath prow has_user wt_skipped=0
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
         prow="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | select(.scope != "user") | "\(.version // "")|\(.scope)|\(.projectPath // "")"' "$installed" 2>/dev/null)" || prow=""
+        has_user=0
+        jq -e --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1 && has_user=1
         while IFS='|' read -r have scope ppath; do
             [ -n "$have" ] && [ "$have" != "$want" ] || continue
             case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
-            if [ -f "$ppath/.git" ]; then wt_skipped=$((wt_skipped + 1)); continue; fi
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
+            if [ "$has_user" -eq 1 ] && [ -f "$ppath/.git" ] && grep -q '/worktrees/' "$ppath/.git" 2>/dev/null; then wt_skipped=$((wt_skipped + 1)); continue; fi
             n=$((n + 1))
             _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
         done <<EOF
@@ -3254,7 +3256,7 @@ EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF
     [ "$wt_skipped" -eq 0 ] || echo "    skipped $wt_skipped behind project entr$([ "$wt_skipped" -eq 1 ] && echo y || echo ies) of linked worktrees (they use the primary checkout and user-scope installs); prune them: bash scripts/setup/dedupe-plugin-installs.sh --prune-worktrees --apply"
-    [ "$n" -gt 0 ] || echo "    every @himmel plugin is current and its cache matches the checkout."
+    [ "$n" -gt 0 ] || [ "$wt_skipped" -gt 0 ] || echo "    every @himmel plugin is current and its cache matches the checkout."
     return 0
 }
 
