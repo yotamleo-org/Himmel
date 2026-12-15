@@ -2348,6 +2348,9 @@ _sandbox_setup() {
     --tmpfs /tmp --tmpfs /run)
   _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"
+  _common=$(git rev-parse --path-format=absolute --git-common-dir) || _common=""
+  _primary=""
+  case "$_common/" in "$REPO_ROOT"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
   for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
     "$HOME/.local/share/claude" "$HOME/.local/share/uv" "$HOME/.bun/bin" \
     "$HOME/.bun/install/global" "${_path[@]}"; do
@@ -2356,15 +2359,16 @@ _sandbox_setup() {
     case "/$_d/" in */./*|*/../*) continue ;; esac
     [ -d "$_d" ] || continue
     _r=$(cd -P -- "$_d" && pwd -P) || continue
+    [ "$_r" != "/" ] || continue
     case "$HOME/" in "$_r"/*) continue ;; esac
     case "$_sbx_pw/" in "$_r"/*) continue ;; esac
+    case "$REPO_ROOT/" in "$_r"/*) continue ;; esac
+    [ -z "$_primary" ] || case "$_primary/" in "$_r"/*) continue ;; esac
     _sbx_base+=(--ro-bind "$_r" "$_d")
   done
-  _common=$(git rev-parse --path-format=absolute --git-common-dir) || _common=""
   case "$_common/" in
     "$REPO_ROOT"/*|/) ;;
     *)
-      _primary="${_common%/.git}"
       _sbx_base+=(--ro-bind "$_primary" "$_primary")
       [ ! -f "$_primary/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$_primary/.env")
       _sbx_base+=(--bind "$_common" "$_common")

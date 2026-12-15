@@ -2173,6 +2173,34 @@ SHEOF
   else
     fail "39c: rc=$rc39c out: $out39c"
   fi
+  mkdir -p "$sb35/suites39d"
+  echo hostsecret > "$sb35/home/secret"
+  ln -s / "$sb35/home/rootlink"
+  cat > "$sb35/suites39d/test-root.sh" <<SHEOF
+#!/usr/bin/env bash
+[ -e "\$HOME/rootlink$sb35/home/secret" ] && { echo "saw the host HOME via the PATH root alias"; exit 1; }
+exit 0
+SHEOF
+  out39d=$(HOME="$sb35/home" PATH="$sb35/home/rootlink:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/suites39d" 2>&1); rc39d=$?
+  if [ "$rc39d" -eq 0 ] && grepq "$out39d" -F '[PASS]'; then
+    pass "39d: a PATH entry resolving to / is skipped and keeps the host HOME hidden"
+  else
+    fail "39d: rc=$rc39d out: $out39d"
+  fi
+  ln -s "$sb35/tree" "$sb35/home/treelink"
+  cat > "$sb35/tree/suites/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -s "$HOME/treelink/.env" ] && { echo "saw the checkout .env via the PATH alias"; exit 1; }
+exit 0
+SHEOF
+  out39e=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/treelink:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/tree/suites" 2>&1); rc39e=$?
+  if [ "$rc39e" -eq 0 ] && grepq "$out39e" -F '[PASS]'; then
+    pass "39e: a PATH entry resolving to the checkout root is skipped and cannot alias the .env"
+  else
+    fail "39e: rc=$rc39e out: $out39e"
+  fi
   rm -rf "$sb35"
 fi
 
