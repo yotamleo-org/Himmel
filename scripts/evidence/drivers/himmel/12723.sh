@@ -78,7 +78,7 @@ const run = async (label: string) => {
     env: { HOME: w, HIMMEL_CGROUP_STATE_DIR: join(w, "state") }, cgroupRoot: join(w, "cg"), fleet: async () => null, journal: () => [], setOomAdj: () => {},
     systemctl: (args: string[]) => (calls.push(args.slice(args.indexOf("--runtime") + 1).join(" ")), true),
   });
-  console.log(`   ${label}: ${calls.length ? calls.map((c) => c.slice(c.indexOf(" ") + 1)).join("; ") : "untouched"}`);
+  console.log(`   ${label}: ${calls.length ? calls.map((c) => c.slice(c.indexOf(" ") + 1)).join("; ") + " bytes" : "untouched"}`);
   return calls;
 };
 const without = await run("no desktop flag");
