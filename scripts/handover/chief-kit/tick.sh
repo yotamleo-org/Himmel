@@ -456,7 +456,8 @@ not reach Telegram, and how long ago. A delivered alert removes the marker. Foll
 
 armed-refused=<job>@<fired>[,...][,+<n>] appears only while the flow-run ledger
 (HIMMEL_FLOW_RUNS_LEDGER, default ~/.himmel/flow-runs.jsonl) holds an armed-resume run
-that ended with exit 24 within the last TICK_ARMREFUSED_HOURS (default 24): a scheduled
+that ended with exit 24 within the last TICK_ARMREFUSED_HOURS (default 24; only the
+newest 5000 ledger lines are read, so a very busy ledger can push an older refusal out): a scheduled
 resume whose fire-time check refused to start the worker (its doc moved into a fleet
 family after the arm), so no resume is armed any more. <job> is the arm's task name,
 <fired> the fire time (UTC, minutes); exit-0 and other rows are never listed. Three jobs
@@ -4551,8 +4552,8 @@ if command -v jq >/dev/null 2>&1 && . "$HERE/../../lib/flow-run-ledger-path.sh" 
         # shellcheck disable=SC2016  # a jq program: $s and $st are jq variables
         armref_jq='(map(select(.ev == "start" and (.run_id | type) == "string")) | map({key: .run_id, value: .}) | from_entries) as $s
             | map(select(.ev == "end" and .exit_code == 24 and (.run_id | type) == "string"))
-            | map(($s[.run_id] // {}) as $st | {at: ($st.fired_at // .ended_at // ""), job: (($st.task_name // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
-            | map(select(.at >= $cut)) | sort_by(.at) | .[] | "\(.at) \(.job)"'
+            | map(($s[.run_id] // {}) as $st | {at: ($st.fired_at // .ended_at // ""), end: (.ended_at // ""), job: (($st.task_name // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
+            | map(select(.end >= $cut)) | sort_by(.at) | .[] | "\(.at) \(.job)"'
         armref_rows="$(tail -n 5000 "$armref_ledger" 2>/dev/null | jq -R -c 'fromjson? | select(type == "object" and .flow == "armed-resume")' 2>/dev/null | jq -s -r --arg cut "$armref_cut" "$armref_jq" 2>/dev/null)" || armref_rows=""  # swallow-ok: an unreadable ledger leaves no field
         armref_n=0
         while read -r armref_at armref_job; do

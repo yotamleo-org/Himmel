@@ -20,7 +20,7 @@ fired="$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)" # gnu-ok: the chief kit 
     row_start bad-1 "$fired" handover-resume-refused; row_end bad-1 "$fired" 24 error
 } > "$w/ledger.jsonl"
 
-export HOME="$w/h" HIMMEL_FLOW_RUNS_LEDGER="$w/ledger.jsonl"
+export HOME="$w/h" HIMMEL_FLOW_RUNS_LEDGER="$w/ledger.jsonl" TICK_ARMREFUSED_HOURS=24
 export TRACKER=none FORGE=none HANDOVER_DIR="$w/handover" TICK_STATE_DIR="$w/state" TICK_TMPDIR="$w" REPO="$PWD"
 
 echo "1. a ledger with one armed-resume job that exited 0 and one that exited 24, two hours ago"
