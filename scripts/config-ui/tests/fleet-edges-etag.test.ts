@@ -1,6 +1,4 @@
 // Promise: an idle fleet tab re-downloads the whole fleet body whenever a bus edge changes, because the edges share the rows' ETag
-// The bus edges are their own ETagged resource (GET /api/agui/fleet-edges), so a busy station's bus churn
-// no longer invalidates the slow-changing fleet rows (GET /api/agui/fleet). An idle fleet tab polls the rows and gets 304.
 import { test, expect, afterEach } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
