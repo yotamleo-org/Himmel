@@ -94,9 +94,14 @@ path_gone() {
 }
 
 one_line() {
-    local r
-    r="$(cat -- "$1" 2>/dev/null && printf x)" || return 1
-    r="${r%x}"; r="${r%$'\n'}"; r="${r%$'\r'}"
+    local r sz LC_ALL=C
+    { r="$(cat -- "$1" 2>/dev/null && printf x)" || return 1; } 2>/dev/null
+    r="${r%x}"
+    sz="$(wc -c < "$1" 2>/dev/null)" || return 1
+    sz="${sz//[[:space:]]/}"
+    case "$sz" in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#r}" -eq "$sz" ] || return 1
+    r="${r%$'\n'}"; r="${r%$'\r'}"
     case "$r" in *$'\n'*) return 1 ;; esac
     printf '%s' "$r"
 }
