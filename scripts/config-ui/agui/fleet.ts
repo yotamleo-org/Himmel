@@ -81,6 +81,10 @@ export type Usage = {
   resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
 };
 export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Tree: T3Tree | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
+export type FleetRows = Omit<Fleet, "edges">;
+export function splitFleet({ edges, ...rows }: Fleet): { rows: FleetRows; edges: BusEdge[] } {
+  return { rows, edges };
+}
 type CensusRow = { pid: string; name: string; model: string; doc: string; status: string; autocompact?: string; startedAt?: number | null };
 type Census = { census: Fleet["census"]; sessions: CensusRow[]; cloudRoutes?: string[]; manifests?: string[]; consoleDocs?: string[] };
 
