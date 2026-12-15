@@ -899,6 +899,7 @@ split_env_s() {
             name=${rest%%\}*}
             if [[ $rest == *\}* ]] && [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
                 SWV=1
+                w+="\${$name}"
                 has=1
                 i=$((i + ${#name} + 3))
                 continue
@@ -1176,7 +1177,7 @@ check_text() {
                             i=$nw
                         else
                             split_env_s "$sv"
-                            if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]]; }; then deny "an env -S that expands a variable the guard cannot read"; fi
+                            if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]] || [[ ${SW[*]} =~ $PARSE_RE ]]; }; then deny "an env -S that expands a variable the guard cannot read"; fi
                             if [ "$SWBAD" = 1 ]; then
                                 i=$nw
                                 break

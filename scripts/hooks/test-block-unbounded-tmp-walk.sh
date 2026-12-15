@@ -669,6 +669,10 @@ PAYLOAD_CWD=$root_cwd deny "env -S never expands a hook-local variable name" "en
 PAYLOAD_CWD=$root_cwd deny "env -S a hook-local variable name is unset in the environment" "env -S 'echo fi${ds}{i}nd'"
 i=find PAYLOAD_CWD=$root_cwd deny "env -S an exported variable that shadows a parser local is never expanded" "env -S '${ds}{i} .'"
 TWV=$'true\n' PAYLOAD_CWD=$root_cwd deny "env -S an exported value with a trailing newline is never expanded" "env -S 'bash -c \"${ds}{TWV}find .\"'"
+PAYLOAD_CWD=$root_cwd/t1 deny "env -S a find with an unresolved variable operand from a ticket directory" "env -S 'find ${ds}{TARGET}'"
+PAYLOAD_CWD=$root_cwd/t1 deny "env -S a grep -r with an unresolved variable operand from a ticket directory" "env -S 'grep -r x ${ds}{TARGET}'"
+PAYLOAD_CWD=/srv deny "env -S a find with an unresolved variable operand beside a root mention" "echo himmel_tmp; env -S 'find ${ds}{TARGET}'"
+PAYLOAD_CWD=$root_cwd/t1 allow "env -S an echo with an unresolved variable operand from a ticket directory" "env -S 'echo ${ds}{TARGET}'"
 PAYLOAD_CWD=$root_cwd allow "env -S double-quoted backslash-c is a GNU error, nothing runs" "env -S '\"find\\c\"' ."
 deny "env -S with a double-quoted escaped space keeps one word" "env -S 'find \"/home/o/himmel_tmp\" -type f'"
 
