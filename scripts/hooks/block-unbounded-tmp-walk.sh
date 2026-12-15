@@ -10,24 +10,35 @@ input=""
 IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF on every input; empty input is allowed below
 [ -n "$input" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-unbounded-tmp-walk.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-fields=$(jq -r '(.tool_name // "") + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: a workflow guard allows a call it cannot parse
+fields=$(jq -r '(.tool_name // "") + "\n" + ((.cwd // "") | tostring | gsub("\n"; " ")) + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: a workflow guard allows a call it cannot parse
 tool=${fields%%$'\n'*}
+fields=${fields#*$'\n'}
+cwd=${fields%%$'\n'*}
 cmd=${fields#*$'\n'}
 
 [ "$tool" = "Bash" ] || exit 0
-case $cmd in *himmel_tmp*) ;; *) exit 0 ;; esac
-[ "${#cmd}" -le 32768 ] || exit 0
+if [ "${#cmd}" -le 4096 ]; then
+    norm=${cmd//$'\\\n'/}
+    norm=${norm//[\"\'\\$]/}
+else
+    stx=$'\002'
+    norm=$(printf '%s' "$cmd" | tr '\n' "$stx" | sed "s/\\\\${stx}//g" | tr "$stx" '\n' | tr -d "\"'\\\\\$" 2>/dev/null) || norm=$cmd  # swallow-ok: on a pipeline failure the raw text still prefilters on the literal name
+fi
+case $cmd$norm$cwd in *himmel_tmp*) ;; *) exit 0 ;; esac
 
 SEP=$'\001'
+PM=$'\004'
+PIN=$'\005'
 NL=$'\n'
 BS=$'\\'
 ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:];&|<>]|\$)"
 WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[^[:alnum:]_=:]{0,2}[[:space:]]*[:=][[:space:]]*(true|True|TRUE|1)([^[:alnum:]_]|$)|File::Find|Find\.find|walkdir'
 MAXD=8
 TOOL_RE='(^|[^[:alnum:]_.-])(find|gfind|grep|egrep|fgrep|zgrep|rgrep|rg|ag|ack|fd|fdfind|tree|du|python[0-9.]*|node|nodejs|deno|bun|perl|ruby|php)([^[:alnum:]_.-]|$)'
+REL_WALK_RE="os\\.walk\\([[:space:]]*[\"']([A-Za-z0-9_][A-Za-z0-9_./-]*)[\"']"
+PARSE_RE='(^|[^[:alnum:]_.-])(find|gfind|grep|egrep|fgrep|zgrep|rgrep|rg|ag|ack|fd|fdfind|tree|ls)([^[:alnum:]_.-]|$)'
 LS_RE='(^|[^[:alnum:]_.-])ls([^[:alnum:]_.-]|$)'
 RECUR_RE='[[:space:]](-[a-zA-Z0-9]*R[a-zA-Z0-9]*|--recursive)([^[:alnum:]]|$)'
-DOT_RE='^(\.|\./+\.?|\./*\*+|\*+)$'
 
 SEGS=''
 SUBS=''
@@ -163,7 +174,7 @@ heredoc_subs() {
     done
 }
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb
+    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb prevpipe=0 iso nxt pc newprev
     SEGS=''
     SUBS=''
     while [ "$i" -lt "$n" ]; do
@@ -254,7 +265,8 @@ split_segments() {
                     fi
                     ;;
                 '(')
-                    SEGS+=$cur$SEP
+                    push_seg "$prevpipe" "$prevpipe"
+                    prevpipe=0
                     SUBS+=$cursubs$RS
                     cursubs=''
                     if [[ ${cur#"$ORM"} =~ ^([[:space:]]*(if|elif|then|else|do|while|until|!|\{|time([[:space:]]+-p)?)([[:space:]]|$))*[[:space:]]*$ ]]; then
@@ -266,15 +278,36 @@ split_segments() {
                     cur=''
                     ;;
                 ';' | '&' | '|' | ')')
-                    if [ "$c" = '|' ] && [ "${s:i+1:1}" = '|' ]; then
+                    nxt=${s:i+1:1}
+                    pc=''
+                    [ "$i" -eq 0 ] || pc=${s:i-1:1}
+                    iso=$prevpipe
+                    newprev=0
+                    case $c in
+                        '|')
+                            if [ "$nxt" != '|' ]; then
+                                iso=1
+                                newprev=1
+                            fi
+                            ;;
+                        '&')
+                            if [ "$pc" = '|' ]; then
+                                newprev=$prevpipe
+                            elif [ "$nxt" != '&' ] && [ "$nxt" != '>' ] && [ "$pc" != '&' ] && [ "$pc" != '>' ] && [ "$pc" != '<' ]; then
+                                iso=1
+                            fi
+                            ;;
+                    esac
+                    if [ "$c" = '|' ] && [ "$nxt" = '|' ]; then
                         [[ $cur == "$ORM"* ]] || cur=$ORM$cur
-                        SEGS+=$cur$SEP
+                        push_seg "$iso" "$prevpipe"
                         cur=$ORM
                         i=$((i + 1))
                     else
-                        SEGS+=$cur$SEP
+                        push_seg "$iso" "$prevpipe"
                         cur=''
                     fi
+                    prevpipe=$newprev
                     SUBS+=$cursubs$RS
                     cursubs=''
                     ;;
@@ -301,7 +334,8 @@ split_segments() {
                             cursubs+=$HS
                         fi
                     done
-                    SEGS+=$cur$SEP
+                    push_seg "$prevpipe" "$prevpipe"
+                    [[ $cur != *[![:space:]]* ]] || prevpipe=0
                     SUBS+=$cursubs$RS
                     cursubs=''
                     cur=''
@@ -312,16 +346,27 @@ split_segments() {
         fi
         i=$((i + 1))
     done
-    SEGS+=$cur
+    push_seg "$prevpipe" "$prevpipe"
+    SEGS=${SEGS%"$SEP"}
     SUBS+=$cursubs
+}
+push_seg() {
+    local pf=''
+    [ "$1" = 0 ] || pf=$PM
+    [ "$2" = 0 ] || pf+=$PIN
+    if [[ $cur == "$ORM"* ]]; then SEGS+=$ORM$pf${cur#"$ORM"}$SEP; else SEGS+=$pf$cur$SEP; fi
 }
 
 TW=()
 nw=0
+NLI=-1
+NLP=-1
 tokenize() {
-    local s=$1 n=${#1} i=0 c w='' has=0 q=''
+    local s=$1 n=${#1} i=0 c w='' has=0 q='' redir=0
     TW=()
     nw=0
+    NLI=-1
+    NLP=-1
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
         case $q in
@@ -378,20 +423,19 @@ tokenize() {
                         i=$((i + 1))
                         ;;
                     [[:space:]])
-                        if [ -n "$w" ] || [ "$has" = 1 ]; then
-                            TW[nw]=$w
-                            nw=$((nw + 1))
-                        fi
+                        if [ -n "$w" ] || [ "$has" = 1 ]; then emit_word; fi
                         w=''
                         has=0
+                        if [ "$c" = "$NL" ] && [ "$NLI" -lt 0 ]; then
+                            NLI=$nw
+                            NLP=$i
+                        fi
                         ;;
                     '<' | '>')
-                        if [ "$has" = 1 ] || [[ $w == *[![:digit:]]* ]]; then
-                            TW[nw]=$w
-                            nw=$((nw + 1))
-                        fi
+                        if [ "$has" = 1 ] || [[ $w == *[![:digit:]]* ]]; then emit_word; fi
                         w=''
                         has=0
+                        redir=1
                         ;;
                     *) w+=$c ;;
                 esac
@@ -399,16 +443,64 @@ tokenize() {
         esac
         i=$((i + 1))
     done
-    if [ -n "$w" ] || [ "$has" = 1 ]; then
+    if [ -n "$w" ] || [ "$has" = 1 ]; then emit_word; fi
+}
+emit_word() {
+    if [ "$redir" = 1 ]; then
+        redir=0
+    else
         TW[nw]=$w
         nw=$((nw + 1))
     fi
 }
 
 in_root=0
+lvl=0
+LV=0
+stdin_ok=0
+walk_level() {
+    local cur=$1 w=$2 rest comp pre
+    LV=$cur
+    [ -n "$w" ] || return 0
+    case /$w/ in
+        */himmel_tmp/*)
+            pre=${w%%himmel_tmp*}
+            if [ -z "$pre" ] || [ "${pre: -1}" = / ]; then
+                LV=1
+                rest=${w#*himmel_tmp}
+            else
+                LV=0
+                return 0
+            fi
+            ;;
+        *)
+            case $w in
+                /* | '~'* | '$'*)
+                    LV=0
+                    return 0
+                    ;;
+            esac
+            [ "$cur" -ge 1 ] || return 0
+            rest=$w
+            ;;
+    esac
+    while [ -n "$rest" ]; do
+        comp=${rest%%/*}
+        if [[ $rest == */* ]]; then rest=${rest#*/}; else rest=''; fi
+        case $comp in
+            '' | .) ;;
+            ..) [ "$LV" -le 0 ] || LV=$((LV - 1)) ;;
+            *) [ "$LV" -ge 9 ] || LV=$((LV + 1)) ;;
+        esac
+    done
+}
+set_lvl() {
+    lvl=${stk:0:1}
+    in_root=0
+    [ "$lvl" != 1 ] || in_root=1
+}
 is_root_word() {
     local w=$1 w2 last
-    if [[ $w =~ ^\.[./]*$ ]] && [[ $w != *..* ]]; then w=.; fi
     w2=$w
     while [ -n "$w2" ]; do
         last=${w2##*/}
@@ -418,14 +510,12 @@ is_root_word() {
             break
         fi
     done
-    case $w2 in
-        himmel_tmp) return 0 ;;
-        */himmel_tmp)
-            [[ ${w2%himmel_tmp} != *himmel_tmp* ]] && return 0
-            ;;
-    esac
-    [ "$in_root" = 1 ] && [[ $w =~ $DOT_RE ]] && return 0
-    return 1
+    [ -n "$w" ] || return 1
+    if [ -z "$w2" ]; then
+        case $w in /* | '~'* | '$'*) return 1 ;; esac
+    fi
+    walk_level "$lvl" "$w2"
+    [ "$LV" = 1 ]
 }
 
 PO=()
@@ -524,7 +614,7 @@ paths_hit() {
             --search-path | --base-directory) ! is_root_word "${OV[k]}" || return 0 ;;
         esac
     done
-    [ "$npo" -le "$skip" ] && [ "$in_root" = 1 ] && return 0
+    [ "$npo" -le "$skip" ] && [ "$in_root" = 1 ] && [ "$stdin_ok" != 1 ] && return 0
     return 1
 }
 
@@ -646,7 +736,7 @@ dir_index() {
 }
 
 dir_op() {
-    local cw=$1 j=$2 k='' nflag=0 idx='' nx=0 len m rot w dash=0 oin=$in_root ostk=$stk
+    local cw=$1 j=$2 k='' nflag=0 idx='' nx=0 len m rot w dash=0 olv=$lvl ostk=$stk
     for ((; j < nw; j++)); do
         w=${TW[j]}
         case $w in
@@ -661,7 +751,10 @@ dir_op() {
             *) [ -n "$k" ] || k=$w ;;
         esac
     done
-    if [ -n "$k" ] && is_root_word "$k"; then nx=1; fi
+    if [ -n "$k" ]; then
+        walk_level "$lvl" "$k"
+        nx=$LV
+    fi
     if [ "$cw" = cd ] && [ "$dash" = 1 ] && [ -z "$k" ]; then nx=$pin; fi
     len=${#stk}
     case $cw in
@@ -694,16 +787,17 @@ dir_op() {
             fi
             ;;
     esac
-    in_root=${stk:0:1}
-    pin=$oin
-    if [ "$cond" = 1 ] && [ "$oin" = 1 ] && [ "$in_root" = 0 ]; then
+    set_lvl
+    pin=$olv
+    if [ "$cond" = 1 ] && [ "$olv" -ge 1 ] && [ "$lvl" != 1 ]; then
         stk=$ostk
-        in_root=1
+        set_lvl
     fi
 }
 
 check_text() {
-    local text=$1 depth=$2 in_root=$3 stk=$3$4 pin=${5:-0} cond=0 segs subs seg sub segsubs i cw body j w k wrap=''
+    local text=$1 depth=$2 stk=$3$4 pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl lim segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
+    set_lvl
     if [ "$depth" -ge "$MAXD" ]; then
         if [ "$in_root" = 1 ] || [[ $text =~ $ROOT_RE ]]; then
             if [[ $text =~ $WALKER_RE ]] || [[ $text =~ $TOOL_RE ]] || { [[ $text =~ $LS_RE ]] && [[ $text =~ $RECUR_RE ]]; }; then deny "a walk nested past $MAXD levels"; fi
@@ -723,15 +817,29 @@ check_text() {
             cond=1
             seg=${seg#"$ORM"}
         fi
+        iso=0
+        fed=0
+        if [[ $seg == "$PM"* ]]; then
+            iso=1
+            seg=${seg#"$PM"}
+            ssv=$stk
+            spin=$pin
+        fi
+        if [[ $seg == "$PIN"* ]]; then
+            fed=1
+            seg=${seg#"$PIN"}
+        fi
         while [ -n "$segsubs" ]; do
             sub=${segsubs%%"$SEP"*}
             segsubs=${segsubs#*"$SEP"}
-            if [ "$depth" -lt "$MAXD" ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "${stk:1}" "$pin"; fi
+            if [ "$depth" -lt "$MAXD" ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "${stk:0:1}" "${stk:1}" "$pin"; fi
         done
         tokenize "$seg"
         i=0
         cw=''
         wrap=''
+        wl=''
+        stdin_ok=0
         while [ "$i" -lt "$nw" ]; do
             case ${TW[i]} in
                 if | elif | while | until | then | else | do)
@@ -745,7 +853,19 @@ check_text() {
                     ;;
                 -*)
                     case $wrap:${TW[i]} in
-                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:-u | env:--unset | env:-C | env:--chdir | env:-S | env:--split-string) i=$((i + 2)) ;;
+                        env:-C | env:--chdir | sudo:-D | sudo:--chdir)
+                            wl=${TW[i + 1]:-}
+                            i=$((i + 2))
+                            ;;
+                        env:--chdir=* | sudo:--chdir=*)
+                            wl=${TW[i]#*=}
+                            i=$((i + 1))
+                            ;;
+                        env:-C?*)
+                            wl=${TW[i]#-C}
+                            i=$((i + 1))
+                            ;;
+                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:-u | env:--unset | env:-S | env:--split-string | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-i | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-e | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:-l | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval) i=$((i + 2)) ;;
                         *) i=$((i + 1)) ;;
                     esac
                     ;;
@@ -757,6 +877,14 @@ check_text() {
         done
         if [ -n "$cw" ]; then
             i=$((i + 1))
+            slvl=$lvl
+            sin=$in_root
+            if [ -n "$wl" ]; then
+                walk_level "$lvl" "$wl"
+                lvl=$LV
+                in_root=0
+                [ "$lvl" != 1 ] || in_root=1
+            fi
             case $cw in
                 cd | pushd | popd) dir_op "$cw" "$i" ;;
                 dirs)
@@ -775,18 +903,24 @@ check_text() {
                     parse_args ABCEefgjMmrTtd 'after-context before-context context encoding regexp file glob iglob type type-not type-add max-count max-depth max-filesize threads max-columns replace sort sortr pre pre-glob ignore-file path-separator colors color context-separator field-context-separator field-match-separator engine dfa-size-limit regex-size-limit' "$i"
                     k=1
                     ! has_opt -e -f --regexp --file --files || k=0
+                    stdin_ok=$fed
+                    ! has_opt --files || stdin_ok=0
                     if paths_hit "$k" && ! opt_depth_ok --max-depth; then deny "rg without --max-depth 1|2"; fi
                     ;;
                 ag)
                     parse_args ABCGgmp 'depth ignore ignore-dir file-search-regex after before context max-count path-to-ignore pager workers width' "$i"
                     k=1
                     ! has_opt -g || k=0
+                    stdin_ok=$fed
+                    ! has_opt -g -l -L || stdin_ok=0
                     if paths_hit "$k" && ! opt_depth_ok --depth; then deny "ag without --depth 1|2"; fi
                     ;;
                 ack)
                     parse_args ABCmg 'after-context before-context context max-count type ignore-dir noignore-dir ignore-file output pager' "$i"
                     k=1
                     ! has_opt -f -g || k=0
+                    stdin_ok=$fed
+                    ! has_opt -f -g || stdin_ok=0
                     if paths_hit "$k"; then deny "ack (it has no depth bound)"; fi
                     ;;
                 fd | fdfind)
@@ -804,13 +938,16 @@ check_text() {
                     ;;
                 python | python[0-9]* | node | nodejs | deno | bun | perl | ruby | php)
                     body=${seg//next(os.walk(/}
+                    while [[ $body =~ $REL_WALK_RE ]] && [[ ${BASH_REMATCH[1]} != *..* && ${BASH_REMATCH[1]} != *himmel_tmp* ]]; do body=${body/"${BASH_REMATCH[0]}"/}; done
                     if { [ "$in_root" = 1 ] || [[ $seg =~ $ROOT_RE ]]; } && [[ $body =~ $WALKER_RE ]]; then deny "a $cw directory walker (os.walk / rglob / glob '**')"; fi
                     ;;
                 bash | sh | zsh | dash | ksh)
                     if [ "$depth" -lt "$MAXD" ]; then
                         j=$i
                         k=0
-                        while [ "$j" -lt "$nw" ]; do
+                        lim=$nw
+                        [ "$NLI" -lt 0 ] || lim=$NLI
+                        while [ "$j" -lt "$lim" ]; do
                             w=${TW[j]}
                             case $w in
                                 --rcfile | --init-file) j=$((j + 1)) ;;
@@ -828,17 +965,30 @@ check_text() {
                             esac
                             j=$((j + 1))
                         done
-                        if [ "$k" = 1 ] && [ "$j" -lt "$nw" ]; then check_text "${TW[j]}" $((depth + 1)) "$in_root" "" "$pin"; fi
+                        if [ "$k" = 1 ] && [ "$j" -lt "$lim" ]; then
+                            check_text "${TW[j]}" $((depth + 1)) "$lvl" "" "$pin"
+                        elif [ "$k" = 0 ] && [ "$j" -ge "$lim" ] && [ "$NLI" -ge 0 ]; then
+                            check_text "${seg:NLP+1}" $((depth + 1)) "$lvl" "" "$pin"
+                        fi
                     fi
                     ;;
                 eval)
                     if [ "$depth" -lt "$MAXD" ]; then
                         body=''
                         for ((j = i; j < nw; j++)); do body+=${TW[j]}' '; done
-                        check_text "$body" $((depth + 1)) "$in_root" "${stk:1}" "$pin"
+                        check_text "$body" $((depth + 1)) "${stk:0:1}" "${stk:1}" "$pin"
                     fi
                     ;;
             esac
+            if [ -n "$wl" ]; then
+                lvl=$slvl
+                in_root=$sin
+            fi
+        fi
+        if [ "$iso" = 1 ]; then
+            stk=$ssv
+            pin=$spin
+            set_lvl
         fi
         [ -n "$segs" ] || break
     done
@@ -864,5 +1014,17 @@ if { [ -r "$gee_lib" ] && . "$gee_lib"; } 2>/dev/null; then
     guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$cmd" || exit 2
 fi
 
-check_text "$cmd" 0 0 ""
+lvl0=0
+if [ -n "$cwd" ]; then
+    walk_level 0 "$cwd"
+    lvl0=$LV
+fi
+if [ "${#cmd}" -gt 32768 ]; then
+    if [ "$lvl0" = 1 ] || [[ $norm =~ $ROOT_RE ]]; then
+        if [[ $norm =~ $WALKER_RE ]] || [[ $norm =~ $TOOL_RE ]] || { [[ $norm =~ $LS_RE ]] && [[ $norm =~ $RECUR_RE ]]; }; then deny "an oversized command (over 32768 bytes) that names the root beside a walk tool"; fi
+    fi
+    exit 0
+fi
+[[ $norm =~ $PARSE_RE ]] || [[ $norm =~ $WALKER_RE ]] || exit 0
+check_text "$cmd" 0 "$lvl0" ""
 exit 0

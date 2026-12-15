@@ -18,7 +18,7 @@ run_hook() {
     rc=$?
 }
 
-bash_payload() { jq -nc --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}'; }
+bash_payload() { jq -nc --arg c "$1" --arg w "${PAYLOAD_CWD:-}" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + (if $w == "" then {} else {cwd: $w} end)'; }
 
 deny() {
     run_hook "$(bash_payload "$2")"
@@ -411,6 +411,97 @@ allow "readdirSync with recursive false lists one level" "node -e \"require('fs'
 deny "readdirSync with recursive true walks" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive:true})\""
 deny "readdirSync with recursive 1 walks" "node -e \"require('fs').readdirSync(process.env.HOME+'/himmel_tmp',{recursive: 1})\""
 allow "dirs -p leaves the stack alone" "cd /srv && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /srv && find ."
+
+root_cwd=/home/o/himmel_tmp
+PAYLOAD_CWD=$root_cwd deny "a pathless find from a Bash call whose cwd is the root" "find ."
+PAYLOAD_CWD=$root_cwd deny "a pathless find with no root text at all" "find -type f"
+PAYLOAD_CWD=$root_cwd deny "a grep -r with no path from a root cwd" "grep -r TODO"
+PAYLOAD_CWD=$root_cwd allow "a bounded find from a root cwd" "find . -maxdepth 1"
+PAYLOAD_CWD=$root_cwd allow "ls from a root cwd" "ls"
+PAYLOAD_CWD=$root_cwd allow "a find of a subdirectory from a root cwd" "find ticket-a -type f"
+PAYLOAD_CWD=$root_cwd/ticket-a allow "a find from a ticket directory cwd" "find . -type f"
+PAYLOAD_CWD=$root_cwd/ticket-a deny "a find of .. from a ticket directory cwd" "find .. -type f"
+PAYLOAD_CWD=/srv allow "a find from a cwd outside the root" "find . -type f"
+PAYLOAD_CWD=$root_cwd deny "cd .. back into the root from a root cwd child" "cd ticket-a && cd .. && find ."
+deny "a quote-split root name" "find \"\$HOME\"/himmel_\"tmp\" -type f"
+deny "a backslash-split root name" "find ~/himmel_\\tmp -type f"
+deny "a single-quote-split root name" "grep -r TODO ~/himmel_'tmp'"
+allow "a bounded find of a quote-split root name" "find \"\$HOME\"/himmel_\"tmp\" -maxdepth 1"
+allow "a quote-split name that is not the root" "find \"\$HOME\"/himmel_\"tmp2\" -type f"
+pad=$(head -c 40000 /dev/zero | tr '\0' x)
+deny "an oversized command with a walk behind a long comment" "# $pad"$'\n'"find ~/himmel_tmp -type f"
+deny "an oversized command with a walk before a long comment" "find ~/himmel_tmp -type f # $pad"
+deny "an oversized command with a continuation inside the tool name" "fi\\"$'\n'"nd ~/himmel_tmp -type f # $pad"
+allow "an oversized command that names the root with no walk tool" "echo ~/himmel_tmp # $pad"
+allow "an oversized command with a tool and no root" "find /srv -type f # $pad"
+deny "an oversized command naming the root beside a bounded find is refused too" "find ~/himmel_tmp -maxdepth 1 # $pad"
+
+deny "a redirect target is not a find path" "cd ~/himmel_tmp && find >out"
+deny "an fd redirect target is not a find path" "cd ~/himmel_tmp && find 2>/dev/null"
+deny "an append redirect target is not a find path" "cd ~/himmel_tmp && find >>out -type f"
+deny "an input redirect target is not a find path" "cd ~/himmel_tmp && find <in"
+deny "a spaced redirect target is not a find path" "cd ~/himmel_tmp && find > out"
+allow "a find path beside a redirect stays the path" "cd ~/himmel_tmp && find ticket-a >out"
+allow "a bounded find with a redirect" "find ~/himmel_tmp -maxdepth 1 >out"
+
+deny "a cd inside a pipeline does not leave the root" "cd ~/himmel_tmp && cd /srv | cat; find ."
+deny "a cd in the background does not leave the root" "cd ~/himmel_tmp && cd /srv & find ."
+allow "a cd into the root inside a pipeline does not enter it" "cd /srv && cd ~/himmel_tmp | cat; find ."
+allow "a cd then a find in the same list still leaves the root" "cd ~/himmel_tmp && cd /srv && cat x | wc -l; find ."
+deny "a find stage of a pipeline still sees the root" "cd ~/himmel_tmp && cat x | find ."
+
+deny "cd .. out of a ticket directory restores the root" "cd ~/himmel_tmp/ticket-a && cd .. && find ."
+deny "cd ../ restores the root" "cd ~/himmel_tmp/ticket-a/ && cd ../ && find ."
+deny "two cd .. from a nested directory restore the root" "cd ~/himmel_tmp/a/b && cd ../.. && find ."
+deny "a relative cd chain returns to the root" "cd ~/himmel_tmp && cd a && cd b && cd ../.. && find ."
+deny "find .. from a ticket directory reads the root" "cd ~/himmel_tmp/ticket-a && find .."
+deny "a find path that climbs back to the root" "cd ~/himmel_tmp && find ticket-a/.. -type f"
+allow "one cd .. from a nested directory stays below the root" "cd ~/himmel_tmp/a/b && cd .. && find ."
+allow "cd .. from the root leaves it" "cd ~/himmel_tmp && cd .. && find ."
+allow "a find of . inside a ticket directory" "cd ~/himmel_tmp/ticket-a && find ."
+
+deny "a heredoc fed to bash is shell input" "bash <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a quoted heredoc fed to sh is shell input" "sh <<'EOF'"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a heredoc piped into bash is shell input" "cat <<EOF | bash"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a heredoc fed to bash -s is shell input" "bash -s <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a heredoc fed to zsh keeps the directory" "cd ~/himmel_tmp && zsh <<EOF"$'\n'"find ."$'\n'"EOF"
+allow "a heredoc fed to cat is text" "cat <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "a heredoc fed to a script file is not shell input" "bash run.sh <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "a bounded find in a heredoc fed to bash" "bash <<EOF"$'\n'"find ~/himmel_tmp -maxdepth 1"$'\n'"EOF"
+
+deny "env -C sets the directory of the wrapped command" "env -C ~/himmel_tmp find ."
+deny "env --chdir sets the directory of the wrapped command" "env --chdir ~/himmel_tmp find . -type f"
+deny "env --chdir= sets the directory of the wrapped command" "env --chdir=~/himmel_tmp find ."
+deny "env -C with a joined directory" "env -C/home/o/himmel_tmp find ."
+allow "env -C leaves the root for the wrapped command" "cd ~/himmel_tmp && env -C /srv find ."
+allow "env -C leaves the shell directory alone for a later command" "cd /srv && env -C ~/himmel_tmp true; find ."
+deny "env -C to a subdirectory then a find .. reads the root" "env -C ~/himmel_tmp/ticket-a find .."
+deny "the shell directory survives an env -C elsewhere" "cd ~/himmel_tmp && env -C /srv true; find ."
+
+deny "stdbuf -o takes a value" "stdbuf -o L find ~/himmel_tmp -type f"
+deny "stdbuf --output takes a value" "stdbuf --output L find ~/himmel_tmp -type f"
+deny "nice -n takes a value" "nice -n x find ~/himmel_tmp -type f"
+deny "ionice -c takes a value" "ionice -c best-effort -n 7 find ~/himmel_tmp -type f"
+deny "timeout -k and -s take values" "timeout -k 5 -s KILL 30 find ~/himmel_tmp -type f"
+deny "sudo -u takes a value" "sudo -u root find ~/himmel_tmp -type f"
+deny "xargs -I takes a value" "xargs -I X find ~/himmel_tmp -type f"
+allow "a bounded find behind stdbuf -o" "stdbuf -o L find ~/himmel_tmp -maxdepth 1"
+
+allow "os.walk of a plain subdirectory from the root" "cd ~/himmel_tmp && python3 -c 'import os; list(os.walk(\"ticket-a\"))'"
+allow "os.walk of a nested subdirectory from the root" "cd ~/himmel_tmp && python3 -c \"import os; list(os.walk('ticket-a/logs'))\""
+deny "os.walk of the parent from the root" "cd ~/himmel_tmp && python3 -c 'import os; list(os.walk(\"..\"))'"
+deny "os.walk climbing back to the root" "cd ~/himmel_tmp && python3 -c 'import os; list(os.walk(\"ticket-a/..\"))'"
+deny "os.walk of a variable from the root" "cd ~/himmel_tmp && python3 -c 'import os; d=\".\"; list(os.walk(d))'"
+deny "os.walk of a subdirectory beside an os.walk of the root" "cd ~/himmel_tmp && python3 -c 'import os; list(os.walk(\"a\")); list(os.walk(\".\"))'"
+deny "os.walk of the himmel_tmp name" "cd ~ && python3 -c 'import os; list(os.walk(\"himmel_tmp\"))'"
+
+allow "a piped rg searches its stdin" "cd ~/himmel_tmp && cat x | rg foo"
+allow "a piped rg with a pattern option searches its stdin" "cd ~/himmel_tmp && cat x | rg -e foo"
+deny "an rg with no pipe searches the root" "cd ~/himmel_tmp && rg foo"
+deny "the first stage of a pipe has no piped input" "cd ~/himmel_tmp && rg foo | head"
+deny "a piped rg --files still lists the root" "cd ~/himmel_tmp && cat x | rg --files"
+deny "a piped grep -r still searches the root" "cd ~/himmel_tmp && cat x | grep -r foo"
+deny "a piped rg with a root path still searches the root" "cat x | rg foo ~/himmel_tmp"
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
