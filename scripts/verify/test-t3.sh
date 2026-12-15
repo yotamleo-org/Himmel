@@ -213,6 +213,40 @@ check "inventory verdict: a himmel file named like package.json with a suffix is
 check "inventory verdict: the bunx node_modules tree stays allowed" inlib 'o="$(inv_offenders "$1")" && ! grep -q -F node_modules <<<"$o"' "$INV"
 check "inventory verdict: an allowlist that reads as a grep option does not hide offenders" inlib 'INV_ALLOW="-e.*"; o="$(inv_offenders "$1")"; grep -q -F "$2" <<<"$o"' "$INV" "$TP/himmel-leftover"
 
+printf 'd\t755\t0\t%s/himmel'"'"'s-residue\t\n' "$TP" >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a temp path with an apostrophe is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/himmel's-residue"
+
+INV3="$TMP/inv3"
+mk_inv3() {
+    rm -rf "$INV3"
+    mkdir -p "$INV3/inv-vanilla" "$INV3/inv-uninstalled"
+    local d
+    for d in vanilla uninstalled; do
+        printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n' >"$INV3/inv-$d/home.meta"
+        printf 'abc  /home/h/.profile\n' >"$INV3/inv-$d/home.sha"
+        : >"$INV3/inv-$d/etc.sha"
+        : >"$INV3/inv-$d/sys.meta"
+        : >"$INV3/inv-$d/tmp.meta"
+    done
+}
+mk_inv3
+printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a directory at a directory-only allowlisted path is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a regular file at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'l\t777\t1\t/home/h/.local/bin\t/elsewhere\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a symlink at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-vanilla/home.meta"
+printf 'l\t777\t1\t/home/h/.local/bin\t/elsewhere\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a directory-only allowlisted path replaced by a symlink is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.local/bin himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file with a space in its name keeps the whole name and is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin himmel-residue"
+check "inventory verdict: an unparseable invdiff line is a setup failure, not a clean pass" bash -c 'printf "%s\n" "== tmp.meta: added=[broken removed=[] meta-changed=[]" | python3 -I "$1/t3-inv-offenders.py" "$2" "" "" >/dev/null 2>&1; [ $? -eq 4 ]' _ "$HERE" "$INV3"
+
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
 check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"
 check "dry run names the inventory verdict" grep -q "uninstalled == vanilla" <<<"$DRY"

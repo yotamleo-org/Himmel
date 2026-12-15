@@ -26,11 +26,14 @@ INV_ALLOW_HOME=(
     'npm update-check stamp, npm writes it::\.npm/_update-notifier-last-checked$'
     'Claude Code config and lock, theirs::\.claude\.json[^/]*$'
     'Claude Code config backups, theirs::\.claude/backups(/|$)'
-    'Claude Code plugin registry files, theirs; the directory and marketplaces directory only::\.claude/plugins(/\.last_inuse_sweep|/installed_plugins\.json|/known_marketplaces\.json|/marketplaces)?$'
+    'Claude Code plugin registry files, theirs::\.claude/plugins(/\.last_inuse_sweep|/installed_plugins\.json|/known_marketplaces\.json)$'
     'default qmd index and config, kept by default (manifest row qmd-fork, class state; --purge-state is not widened to it)::\.cache/qmd(/index\.sqlite(-shm|-wal)?)?$|\.config/qmd(/index\.yml|/index\.yml\.lock\.sqlite)?$'
-    'bun global directories above the removed qmd link, directories only::\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?$'
     'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/t[m]p)?$'
-    'parent directories of the removed unit and shims, directories only (a shim or the qmd boot unit inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
+)
+INV_ALLOW_HOME_DIRS=(
+    'Claude Code plugin directory and marketplaces directory, theirs::\.claude/plugins(/marketplaces)?$'
+    'bun global directories above the removed qmd link::\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?$'
+    'parent directories of the removed unit and shims (a shim or the qmd boot unit inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
 )
 INV_ALLOW_TMP=(
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
@@ -41,7 +44,13 @@ inv_allow_default() {
     for e in "${INV_ALLOW_TMP[@]}"; do tmp="$tmp|${e#*::}"; done
     printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s))' "${home#|}" "${tmp#|}"
 }
+inv_allow_dirs_default() {
+    local e home=""
+    for e in "${INV_ALLOW_HOME_DIRS[@]}"; do home="$home|${e#*::}"; done
+    printf '^(/(home/[^/]+|root)/(%s))' "${home#|}"
+}
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW:-$(inv_allow_default)}"
+INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS:-$(inv_allow_dirs_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
@@ -462,20 +471,7 @@ inv_offenders() {
         [ $? -le 1 ] || { say "invalid HIMMEL_T3_INV_ALLOW regex"; return 4; }
     fi
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
-    rows="$(printf '%s\n' "$out" | awk '
-        /^== (ADDED|REMOVED)/ {sec="ar"; next}
-        /^== CONTENT-CHANGED/ {sec="c"; next}
-        /^== META-CHANGED/ {sec="m"; next}
-        /^== \/etc/ {sec=""; if ($0 !~ /added=\[\] removed=\[\] changed=\[\]/) print $0; next}
-        /^== tmp\.meta/ {sec=""; n=split($0, q, sprintf("%c", 39)); for (i=2; i<=n; i+=2) if (q[i] ~ /^\//) print q[i]; next}
-        /^== sys\.meta/ {sec=""; if ($0 !~ /added=\[\] removed=\[\] meta-changed=\[\]/) print $0; next}
-        /^###/ {next}
-        sec=="ar" && NF>=3 {print $3; next}
-        (sec=="c" || sec=="m") && NF>=1 {sub(/:$/, "", $1); print $1}')" || { say "inventory row filter failed"; return 4; }
-    if [ -n "$INV_ALLOW" ]; then
-        rows="$(grep -v -E -- "$INV_ALLOW" <<<"$rows")"
-        [ $? -le 1 ] || { say "inventory allowlist filter failed"; return 4; }
-    fi
+    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
     local _rc=0
     grep . <<<"$rows" || _rc=$?
     [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }
