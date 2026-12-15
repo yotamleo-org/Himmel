@@ -485,17 +485,18 @@ test("fleetAnswers asks /api/agui/fleet with the UI token: ok, not ok, refused a
   const seen: Array<string | null> = [];
   let status = 200;
   const server = Bun.serve({ port: 0, fetch: (req) => { seen.push(`${new URL(req.url).pathname} ${req.headers.get("x-himmel-token")}`); return new Response("{}", { status }); } });
+  const port = server.port as number;
   try {
-    const h = fleetHome("t0k", server.port);
+    const h = fleetHome("t0k", port);
     expect(await fleetAnswers(h.env)).toBe(true);
     expect(seen).toEqual(["/api/agui/fleet t0k"]);
     status = 500;
     expect(await fleetAnswers(h.env)).toBe(false);
-    expect(await fleetAnswers(fleetHome(null, server.port).env)).toBeNull();
+    expect(await fleetAnswers(fleetHome(null, port).env)).toBeNull();
   } finally {
     server.stop(true);
   }
-  expect(await fleetAnswers(fleetHome("t0k", server.port).env)).toBe(false);
+  expect(await fleetAnswers(fleetHome("t0k", port).env)).toBe(false);
 });
 
 test("a ledger row stamped in the same second as the last sample is still read", () => {
