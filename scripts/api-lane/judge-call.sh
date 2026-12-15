@@ -14,9 +14,8 @@
 #        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
 #        A judge call reaches the subscription only with the station's operator grant, with or without a chain.
 # Providers: --model names the family. The current opus or sonnet id of the supported-model list, or the alias, runs
-#        through claude-api.sh with Read, Glob and Grep; any other id exits 2. gemini-4-carbon runs through gemini-api.mjs (and a gpt model through
-#        openai-api.mjs) only while scripts/lanes/lanes.json ranks it as a judge; gpt-6.2-sol is not ranked, so it is
-#        refused with exit 2. One question, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
+#        through claude-api.sh with Read, Glob and Grep. The merged lane registry ranks Gemini and OpenAI
+#        judges by model and effort. One question, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
 #        HIMMEL_GEMINI_ACCOUNT, key file beside its roster), the same artifact, signed verdict and write-verdict.sh
 #        record. The ceilings rows are withheld from a non-Claude judge. A refused or failed call there never runs on
 #        the subscription, whatever HIMMEL_API_FALLBACK or HIMMEL_API_CHAIN says.
@@ -73,28 +72,27 @@ case "$PR" in
 esac
 case "$HEAD" in *[!0-9a-f]*|'') usage "--head must be the full 40-char lowercase hex sha" ;; esac
 [ "${#HEAD}" -eq 40 ] || usage "--head must be the full 40-char lowercase hex sha"
+PRE=""
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
 
 case "$PROVIDER:$MODEL" in
   anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet)
     GATE="$(bash "$REPO/scripts/api-lane/model-gate.sh" "$MODEL" 2>&1)" || usage "${GATE:-cannot verify --model $MODEL: model-gate.sh failed}" ;;
-  openai:gpt-6.2-sol|gemini:gemini-4-carbon)
-    LANES_PROVIDER=codex
-    [ "$PROVIDER" = openai ] || LANES_PROVIDER=antigravity
-    node --input-type=module -e '
-      const [, lane, model, effort, calibration] = process.argv;
-      const { providerModelEntry, effectiveJudgeClass } = await import(calibration);
-      const entry = providerModelEntry(lane, model)?.entry;
-      const kinds = (k) => (Array.isArray(entry?.[k]) ? entry[k] : null);
-      const ranked = entry && !(kinds("denied_kinds") ?? []).includes("judge") &&
-        (!kinds("allowed_kinds") || kinds("allowed_kinds").includes("judge")) &&
-        (effort ? [effort] : entry.efforts ?? []).some((e) => effectiveJudgeClass(lane, model, e));
-      process.exit(ranked ? 0 : 1);
-    ' "$LANES_PROVIDER" "$MODEL" "$EFFORT" "$REPO/scripts/lib/judge-calibration.mjs" ||
-      usage "--model $MODEL is not a judgment-tier model: scripts/lanes/lanes.json does not rank it as a judge"
-    ;;
-  *) usage "--model must be a judgment-tier model (opus or sonnet, or gpt-6.2-sol or gemini-4-carbon when lanes.json ranks it as a judge), got '$MODEL'" ;;
+  openai:*|gemini:*) ;;
+  *) usage "--model must be a judgment-tier model (opus or sonnet, or a calibrated OpenAI or Gemini model), got '$MODEL'" ;;
 esac
+node --input-type=module -e '
+  const [, provider, id, effort, calibration] = process.argv;
+  const { providerModelEntry, effectiveJudgeClass, loadLanesRegistry } = await import(calibration);
+  const registry = loadLanesRegistry();
+  const model = provider === "anthropic"
+    ? registry.lanes.find(l => l.id === id.replace(/^claude-/, "").split("-")[0])?.models[0].id : id;
+  const entry = providerModelEntry(provider, model, registry)?.entry;
+  const ranked = entry && (effort ? [effort] : entry.efforts ?? [])
+    .some(e => effectiveJudgeClass(provider, model, e, registry));
+  process.exit(ranked ? 0 : 1);
+' "$PROVIDER" "$MODEL" "$EFFORT" "$REPO/scripts/lib/judge-calibration.mjs" ||
+  usage "--model $MODEL is not a judgment-tier model at this effort under the active lane policy"
 case "$MODEL" in *[!A-Za-z0-9._:/@-]*) usage "--model has characters outside [A-Za-z0-9._:/@-]" ;; esac
 case "$BUDGET" in ''|*[!0-9.]*|*.*.*|.*|*.) usage "--max-budget-usd must be a decimal number" ;; esac
 awk -v b="$BUDGET" -v c="$BUDGET_CEILING" 'BEGIN { exit !(b + 0 > 0 && b + 0 <= c + 0) }' ||
@@ -167,6 +165,7 @@ if [ -n "$ROUTE_ID" ]; then
   trap 'rmdir "$CLAIM" 2>/dev/null' EXIT
   PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
     "$EFFORT" "$BRANCH" "$QID" "$WRITER" "${PR:--}" ${LANE:+"$LANE"} 2>&1)" || usage "$PRE"
+  case "$PRE" in ""|same_family_fallback=true) ;; *) usage "unexpected judge preflight response" ;; esac
 elif [ "$PROVIDER" != anthropic ]; then
   echo "judge-call: no --route-id: go.sh will refuse this $PROVIDER verdict as merge trust" >&2
 fi
@@ -363,11 +362,12 @@ write_artifact() {
     "job_id=$JOB" "verdict_path=$VPATH" --excerpt "$EVID" || usage "cannot write the artifact"
   node -e '
     const fs = require("node:fs");
-    const [, file, branch, base, question_sha256, lane, origin] = process.argv;
+    const [, file, branch, base, question_sha256, lane, origin, preflight] = process.argv;
     const art = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (preflight === "same_family_fallback=true") art.same_family_fallback = true;
     Object.assign(art, { origin: origin || null, branch: branch || null, base: base || null, question_sha256, lane_status: lane || null });
     fs.writeFileSync(file, JSON.stringify(art, null, 2) + "\n");
-  ' "$ART" "$BRANCH" "$BASE" "$QSHA" "$LSTATUS" "${ORIGIN:-}" || usage "cannot complete the artifact"
+  ' "$ART" "$BRANCH" "$BASE" "$QSHA" "$LSTATUS" "${ORIGIN:-}" "${PRE:-}" || usage "cannot complete the artifact"
 }
 write_artifact
 
