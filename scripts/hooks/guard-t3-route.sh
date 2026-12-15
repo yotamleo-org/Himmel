@@ -201,11 +201,13 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
 [ -n "$launches" ] || exit 0
 
 kind_known() {
-    local err rc=0
+    local rc
     command -v node >/dev/null 2>&1 || return 2
-    err=$(node "$route_js" explain "$1" 2>&1 >/dev/null </dev/null) || rc=$?  # swallow-ok: the exit code and the router's own words decide below
+    run_bounded 100 node "$route_js" explain "$1" </dev/null || return 2
+    rc=$bounded_rc
     [ "$rc" = 0 ] && return 0
-    case "$rc:$err" in 1:"route: no row for "*) return 1 ;; esac
+    case "$rc:$bounded_err" in 1:"route: no row for "*) return 1 ;; esac
+    case "$rc" in 124 | 137 | 143) return 3 ;; esac
     return 2
 }
 
@@ -359,6 +361,10 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
         gap_code="role-mismatch"
     elif [ "$unranked" = 1 ]; then
         kind_known "$kind" || known=$?
+        if [ "$known" = 3 ]; then
+            keep_unchecked "the router did not answer within 10 s"
+            continue
+        fi
         if [ "$known" = 1 ]; then
             gap="states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> ($routes_hint lists the kinds)."
             gap_code="unknown-kind"
@@ -406,16 +412,16 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
             ;;
     esac
     case "$route_rc" in
-        143|137) why="the router did not answer within 10 s" ;;
+        124|137|143) why="the router did not answer within 10 s" ;;
         *) why="the router exited $route_rc with no answer" ;;
     esac
-    if ! printf '%s' "$json" | jq -e 'type == "object"' >/dev/null 2>&1; then
-        if [ -n "$keep_line" ]; then
-            warn "route check could not run ($why); allowed"
-            record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router exit $route_rc"
-        else
-            keep_unchecked "$why"
-        fi
+    case "$keep_line" in
+        'keep: pass' | 'keep: refuse '*) ;;
+        *) keep_unchecked "$why"; continue ;;
+    esac
+    if [ -z "$json" ] || ! printf '%s' "$json" | jq -e 'type == "object"' >/dev/null 2>&1; then
+        warn "route check could not run ($why); allowed"
+        record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router exit $route_rc"
         continue
     fi
     printf '%s\n' "$bounded_err" | grep '^route-deviation: ' >&2

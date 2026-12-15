@@ -373,6 +373,9 @@ if (process.argv[2] === 'record') process.exit(0);
 if (mode === 'hang') hang();
 else if (mode === 'pass-hang') { writeSync(1, 'keep: pass\n'); hang(); }
 else if (mode === 'refuse-hang') { writeSync(1, 'keep: refuse egress stub\n'); hang(); }
+else if (mode === 'obj-hang') { writeSync(1, '{"ok":true}\n'); hang(); }
+else if (mode === 'obj-nokeep') writeSync(1, '{"ok":true}\n');
+else if (mode === 'explain-hang' && process.argv[2] === 'explain') hang();
 else if (mode === 'refuse') { writeSync(1, 'keep: refuse egress stub\n{"ok":false}\n'); process.exitCode = 3; }
 EOF
 stub() {
@@ -391,6 +394,21 @@ mkdir -p "$TMP/salus-fx" && touch "$TMP/salus-fx/.salus"
 stub "a router hung before keep: denies from a salus session too" 2 "keep-unchecked" hang HIMMEL_ROUTE_CLASS=salus
 stub "a router hung after keep: pass allows" 0 "could not run" pass-hang HIMMEL_ROUTE_CLASS=adopter-repo
 stub "a keep: refuse line read before a hang is still a deny" 2 "a reason does not lift it" refuse-hang HIMMEL_ROUTE_CLASS=adopter-repo
+stub "a router timeout with an object and no keep: line denies a codex launch" 2 "keep-unchecked" obj-hang HIMMEL_ROUTE_CLASS=adopter-repo
+stub "an object answer with no keep: line denies a codex launch" 2 "keep-unchecked" obj-nokeep HIMMEL_ROUTE_CLASS=adopter-repo
+stub "an empty exit-0 answer with no keep: line denies a codex launch" 2 "keep-unchecked" empty HIMMEL_ROUTE_CLASS=adopter-repo
+grok_explain_hang() {
+    thread grok grok-custom '' "$(msg research)" >"$TMP/payload.json"
+    env STUB_ARGS="$TMP/stub-args" STUB_MODE=explain-hang HIMMEL_ROUTE_CLASS=adopter-repo bash "$STUB/scripts/hooks/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
+}
+t0=$SECONDS
+grok_explain_hang
+rc=$?
+if [ "$rc" = 2 ] && grep -qF keep-unchecked "$ERR" && [ $((SECONDS - t0)) -lt 30 ]; then
+    pass "a kind_known explain that hangs is bounded and denies a non-Claude launch keep-unchecked"
+else
+    fail "a kind_known explain that hangs is bounded and denies a non-Claude launch keep-unchecked (rc $rc, $((SECONDS - t0)) s; stderr: $(head -c 300 "$ERR"))"
+fi
 stub "a keep: refuse answer is a deny" 2 "a reason does not lift it" refuse
 expect "the guard passes --keep-line" grep -qF -- "--keep-line" "$TMP/stub-args"
 stub "ROUTE_GUARD_OK=1 skips KEEP too" 0 "ROUTE_GUARD_OK=1" refuse ROUTE_GUARD_OK=1
