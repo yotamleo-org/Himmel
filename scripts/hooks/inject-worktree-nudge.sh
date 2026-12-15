@@ -40,6 +40,11 @@ trap 'exit 0' ERR
 
 if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
+_wn_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd -P)/git-clean.sh"
+# shellcheck source=../lib/git-clean.sh
+if ! { [ -r "$_wn_lib" ] && . "$_wn_lib"; } 2>/dev/null; then exit 0; fi
+git_env_scrub
+
 _wn_anchor="${CLAUDE_PROJECT_DIR:-.}"
 if _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null && printf x)"; then
     _wn_root="${_wn_root%x}"; _wn_root="${_wn_root%$'\n'}"

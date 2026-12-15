@@ -101,6 +101,9 @@ mkipj
 run off "$PRIM" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null
 case "$(paths)" in *"$WT"*"$PRIM"*) pass "T11 primary checkout resume prunes nothing" ;; *) fail "T11 primary checkout resume prunes nothing" ;; esac
 mkipj
+run off "$PRIM" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" GIT_DIR="$WT/.git" GIT_WORK_TREE="$WT" >/dev/null
+case "$(paths)" in *"$WT"*"$PRIM"*) pass "T11b GIT_DIR and GIT_WORK_TREE in the environment do not redirect the hook to another worktree" ;; *) fail "T11b GIT_DIR and GIT_WORK_TREE in the environment do not redirect the hook to another worktree" ;; esac
+mkipj
 run 1 "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null; is0 "T12 prune path exits 0" "$?"
 printf '%s\n' '{"version":2,"plugins":' > "$IPJ"
 run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null; is0 "T12b unreadable record still exits 0" "$?"
@@ -179,7 +182,7 @@ SRC="$(dirname "$HOOK")/.."
 mkdir -p "$EV/scripts/hooks" "$EV/scripts/setup" "$EV/scripts/lib" "$EV/scripts/guardrails"
 cp "$SRC/hooks/inject-worktree-nudge.sh" "$EV/scripts/hooks/"
 cp "$SRC/setup/refresh-worktree-plugins.sh" "$EV/scripts/setup/"
-cp "$SRC/lib/prim.sh" "$SRC/lib/load-dotenv.sh" "$EV/scripts/lib/"
+cp "$SRC/lib/prim.sh" "$SRC/lib/load-dotenv.sh" "$SRC/lib/git-clean.sh" "$EV/scripts/lib/"
 cp "$SRC/guardrails/lib.sh" "$EV/scripts/guardrails/"
 printf '%s\n' "$WT {bad" > "$IPJ"
 out=$(env HIMMEL_WORKTREE_NUDGE=off CLAUDE_PROJECT_DIR="$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$EV/scripts/hooks/inject-worktree-nudge.sh" </dev/null)
