@@ -49,8 +49,8 @@ inv_allow_dirs_default() {
     for e in "${INV_ALLOW_HOME_DIRS[@]}"; do home="$home|${e#*::}"; done
     printf '^(/(home/[^/]+|root)/(%s))' "${home#|}"
 }
-INV_ALLOW="${HIMMEL_T3_INV_ALLOW:-$(inv_allow_default)}"
-INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW:-}" ] || inv_allow_dirs_default)}"
+INV_ALLOW="${HIMMEL_T3_INV_ALLOW-$(inv_allow_default)}"
+INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_dirs_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
