@@ -396,6 +396,18 @@ expect "the guard passes --keep-line" grep -qF -- "--keep-line" "$TMP/stub-args"
 stub "ROUTE_GUARD_OK=1 skips KEEP too" 0 "ROUTE_GUARD_OK=1" refuse ROUTE_GUARD_OK=1
 expect "the override records --bypass" grep -q '^record --bypass' "$TMP/stub-args"
 if grep -q '^verify' "$TMP/stub-args"; then fail "the override calls no verify"; else pass "the override calls no verify"; fi
+claude_hung() {
+    thread "$1" claude-sonnet-5-5 high "$(msg build)" effort >"$TMP/payload.json"
+    env STUB_ARGS="$TMP/stub-args" STUB_MODE=hang HIMMEL_ROUTE_CLASS=adopter-repo bash "$STUB/scripts/hooks/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
+}
+expect "a hung router allows a thread on a Claude instance" claude_hung claudeAgent
+claude_hung ''
+rc=$?
+if [ "$rc" = 2 ] && grep -qF keep-unchecked "$ERR"; then
+    pass "a hung router denies a Claude model whose provider is not resolved to claude"
+else
+    fail "a hung router denies a Claude model whose provider is not resolved to claude (rc $rc)"
+fi
 
 echo "---"
 echo "passed $PASSED, failed $FAILED"
