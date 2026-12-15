@@ -205,11 +205,13 @@ silent TX4 "$out"
 echo "TEST: TX4 a finding whose location or tag is in backticks is still read"
 TICKED="$TMP_ROOT/ticked.txt"
 # shellcheck disable=SC2016  # the backticks are literal fixture text
-for shape in '`src/c.ts:3`: NIT:' '- `src/c.ts`:3: NIT:' '`src/c.ts`: NIT:' 'src/c.ts:3: `NIT`:'; do
+for shape in '`src/c.ts:3`: NIT:' '- `src/c.ts`:3: NIT:' '`src/c.ts`: NIT:' 'src/c.ts:3: `NIT`:' '`src/c.ts:3:` NIT:' '`src/c.ts:3: NIT`:'; do
     : >"$LEDGER"
     printf '%s\n' "$shape $S tidy this. do it." >"$TICKED"
     out=$(run TST "" github --pr 1 --input "$TICKED"); rc=$?
     assert_eq "TX4 '$shape' → exit 4" "4" "$rc"
+    assert_contains "TX4 '$shape' names the clean file" "$out" "unmatched src/c.ts"
+    case "$out" in *'`'*) fail "TX4 '$shape' anchor carries no backtick" "$(printf '%s' "$out" | grep unmatched)" ;; esac
     silent "TX4 '$shape'" "$out"
 done
 
