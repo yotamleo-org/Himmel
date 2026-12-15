@@ -106,6 +106,15 @@ printf 'repeat-ruling: cut hand-added\n' >> "$unruled"
 refused "tampered judge GO"
 verdict ruled "$tip" topic "repeat-ruling: cut drop it"
 reviewed || { echo "FAIL signed repeat-stop judge GO did not publish"; exit 1; }
+anchor_rr="$HIMMEL_REPO/scripts/cr/review-round.sh"
+mv "$anchor_rr" "$tmp/review-round.sh.held"
+refused "judge GO with the HIMMEL_REPO review-round.sh anchor missing"
+mkdir -p scripts/cr
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/cr/review-round.sh
+refused "judge GO verified by a review-round.sh shadow in the reviewed worktree"
+rm -r scripts
+mv "$tmp/review-round.sh.held" "$anchor_rr"
+reviewed || { echo "FAIL anchor restore did not publish"; exit 1; }
 rm .git/certificate
 refused "judge GO without a prepublish certificate"
 touch .git/certificate
