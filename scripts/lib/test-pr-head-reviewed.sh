@@ -38,8 +38,12 @@ unset CLAUDECODE GH_TOKEN GITHUB_TOKEN CREDENTIALS_DIRECTORY HIMMEL_CONSOLE_LEG 
 mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$tmp/bin" "$tmp/real/scripts/"{cr,lib,guardrails,lint,handover/chief-kit}
 printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$HOME/.config/himmel/go-hmac.key"
 chmod 600 "$HOME/.config/himmel/go-hmac.key"
-find "$root/scripts/cr" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$tmp/real/scripts/cr/" \;
-find "$root/scripts/lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$tmp/real/scripts/lib/" \;
+for d in cr lib; do
+    for f in "$root/scripts/$d/"*; do
+        case ${f##*/} in test-*) continue ;; esac
+        [ -f "$f" ] && cp "$f" "$tmp/real/scripts/$d/"
+    done
+done
 cp "$root/scripts/guardrails/lib.sh" "$tmp/real/scripts/guardrails/"
 cp "$root/scripts/lint/"{check-history-comments.sh,ticket-refs.awk,ticket-ref-allow.tsv} "$tmp/real/scripts/lint/"
 cp "$root/scripts/handover/chief-kit/"{write-verdict.sh,delta-class.sh} "$tmp/real/scripts/handover/chief-kit/"
