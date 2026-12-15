@@ -2294,8 +2294,15 @@ case "$SUITE_SANDBOX" in
     ;;
 esac
 _home_bad=0
-case "${HOME:-}" in ''|/) _home_bad=1 ;; esac
-case "${HOME:-}/" in "$(pwd -P)"/*|"$REPO_ROOT"/*|"$scan_resolved"/*) _home_bad=1 ;; esac
+_home_real=$(cd "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
+_root_real=$(cd "$REPO_ROOT" && pwd -P) || _root_real="$REPO_ROOT"
+_prim=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _prim=""  # swallow-ok: a scan tree that is not a repo has no primary checkout
+_prim="${_prim%/.git}"
+[ -n "$_prim" ] || _prim="$_root_real"
+for _h in "${HOME:-}" "$_home_real"; do
+  case "$_h" in ''|/) _home_bad=1 ;; esac
+  case "$_h/" in "$_root_real"/*|"$REPO_ROOT"/*|"$_prim"/*|"$scan_resolved"/*) _home_bad=1 ;; esac
+done
 if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
   if [ "$SUITE_SANDBOX" = bwrap ]; then
     echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but HOME cannot be made private (empty, /, or inside the checkout or scan root) — refusing" >&2

@@ -2129,6 +2129,12 @@ SHEOF
   else
     fail "38a: expected rc 2; rc=$rc38 out: $out38"
   fi
+  out38c=$(HOME="$sb35/home/../scripts" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc38c=$?
+  if [ "$rc38c" -eq 2 ] && grepq "$out38c" -F 'cannot be made private'; then
+    pass "38c: a HOME that only resolves into the scan root is refused too"
+  else
+    fail "38c: expected rc 2; rc=$rc38c out: $out38c"
+  fi
   mkdir -p "$sb35/tree/scripts" "$sb35/tree-sibling"
   cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/tree/scripts/"
   cp "$sb35/scripts/test-hostly.sh" "$sb35/tree-sibling/test-hostly.sh"
