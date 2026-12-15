@@ -35,7 +35,7 @@ for (let i = 0; i < 300; i++) await send(`peer-${i}`, `peer-${i + 1}`);
 
 const token = "e".repeat(64);
 const env = { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, XDG_STATE_HOME: state, HIMMEL_FLEET_BUS_WAIT_MS: "5000",
-  CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off" };
+  CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js") };
 const s = startServer({ onIdle: () => {}, port: 0, token, root, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 0, env });
 const get = (path: string, etag?: string) => fetch(`http://127.0.0.1:${s.port}${path}`, { headers: { "X-Himmel-Token": token, ...(etag ? { "If-None-Match": etag } : {}) } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
