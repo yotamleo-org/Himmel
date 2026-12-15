@@ -70,6 +70,23 @@ expect_eq "creative pins the remotion skills at a full sha" "$(jq -r '[.profiles
 expect_eq "creative does not pin ffmpeg-skill (its static scan said CRITICAL / DO_NOT_INSTALL, above the ticket's LOW bar)" "$(jq -r '[.profiles.creative.pinnedSkills[].repo | select(test("ffmpeg-skill"))] | length' "$REGISTRY")" 0
 expect_eq "creative does not pin watch (its static scan said DO_NOT_INSTALL: it uploads video and reads API keys)" "$(jq -r '[.profiles.creative.pinnedSkills[].repo | select(test("claude-video"))] | length' "$REGISTRY")" 0
 expect_eq "the guide states the Higgsfield codec rule" "$(grep -c 'grok_video_v15\|libx264 -pix_fmt yuv420p' "$HERE/agy-skills/skills/gemini-prompting/SKILL.md")" 2
+for P in worker chief; do
+    count_profile "$P"
+    if [ "$TOTAL" -le "$CEILING" ]; then ok "$P resolves $TOTAL skills (<= $CEILING)"; else bad "$P resolves $TOTAL skills (> $CEILING)"; fi
+    expect_eq "$P loads the gemini-prompting guide" "$(jq -r --arg p "$P" '[.profiles[$p].localSkills[]?.include[]] | index("gemini-prompting") != null' "$REGISTRY")" true
+done
+for ref in gemini-4 antigravity-image-generator; do
+    if [ -s "$HERE/agy-skills/skills/gemini-prompting/references/$ref.md" ] && grep -Fq "(references/$ref.md)" "$HERE/agy-skills/skills/gemini-prompting/SKILL.md"; then
+        ok "gemini-prompting links references/$ref.md"
+    else
+        bad "gemini-prompting missing or unlinked references/$ref.md"
+    fi
+done
+if node "$HERE/../lanes/skill-cost.mjs" --max-desc 120 --model-max-desc 250 "$HERE/agy-skills/skills/gemini-prompting/SKILL.md" >/dev/null 2>&1; then
+    ok "gemini-prompting description passes skill-cost lint (<= 250 chars with when clause)"
+else
+    bad "gemini-prompting description failed skill-cost lint"
+fi
 
 expect_eq "design declares context7 on the anonymous https endpoint" "$(jq -r '.profiles.design.mcpServers.context7.serverUrl // ""' "$REGISTRY")" "https://mcp.context7.com/mcp"
 expect_eq "context7 uses agy's serverUrl key only" "$(jq -c '.profiles.design.mcpServers.context7 | keys' "$REGISTRY")" '["serverUrl"]'
