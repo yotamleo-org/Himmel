@@ -19,6 +19,7 @@ printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
     "$$" "${HOSTNAME:-$(hostname)}" "$(date +%s)" >"$w/lock/owner" || fail "held lock"
 
 unset HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_LOCK_HELD SUITE_LOCK_WAIT HIMMEL_TEST_FIXTURE
+export SUITE_LOCK=1
 export HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" HIMMEL_TMP_ROOT="${HOME:?}/himmel_tmp"
 export HIMMEL_RUNTIME_PREFLIGHT=0 HIMMEL_BATCH_SCOPE=1 SUITE_ROTATE=0
 bad=""
@@ -28,7 +29,9 @@ out="$(HOME="$w/userhome" SUITE_LOCK_DIR="$w/lock" SUITE_SLOTS=2 SUITE_SANDBOX=b
     bash "$src/scripts/ci/run-shell-tests.sh" --scan-repo-of-script "$w/scripts" 2>&1)"; rc=$?
 case "$out" in
     *'REFUSED: another run'*) echo "run: refused behind the held lock"; bad="$bad queued-behind-full-run" ;;
-    *'[PASS]'*) echo "run: completed past the held lock" ;;
+    *'[PASS]'*)
+        if [ "$rc" -eq 0 ]; then echo "run: completed past the held lock"
+        else echo "run: a PASS line but the runner failed"; bad="$bad runner-nonzero-exit"; fi ;;
     *'[FAIL]'*) echo "run: completed, suite saw the host HOME"; bad="$bad host-home-visible" ;;
     *) printf '%s\n' "$out"; bad="$bad runner-did-not-run" ;;
 esac
