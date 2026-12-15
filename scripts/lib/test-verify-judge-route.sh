@@ -27,7 +27,8 @@ bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
-export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
+export HOME="$TMP/home"
+unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
@@ -257,9 +258,13 @@ printf 'headed-arm-worker: lane=native model=opus role=worker session_id=%s bran
 refused "16. an author session that wrote the record" "author session"
 printf 'headed-arm-worker: lane=native model=gemini-4-neon role=worker branch=feat/codex-work\n' > "$LOGS/author.log"
 refused "17. a later same-family author" "matches author family"
+export -n CLAUDE_CODE_SESSION_ID
+export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
 echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
 refused "17b. opt-in cannot bless an unmarked artifact" "same_family_fallback"
 rm "$HIMMEL_LANE_POLICY_PATH"
+unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
+export CLAUDE_CODE_SESSION_ID
 rm -f "$LOGS/author.log"
 
 other_arg() {
@@ -285,8 +290,11 @@ out="$(trust routed "$SHA" 201)"; rc=$?
 check "21. a routed verdict whose record is gone is refused" "$rc" 2
 
 echo "== API same-family fallback requires signed provenance and current consent =="
+saved_sid="$CLAUDE_CODE_SESSION_ID"
+unset CLAUDE_CODE_SESSION_ID
+export T3_THREAD_ID=api-fallback-test HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
 echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
-out="$(cd "$FX" && node "$VERIFY" --api-preflight "$OTHER" "$SHA_GEMINI" gemini gemini-4-carbon high feat/gemini-work fallback "$CLAUDE_CODE_SESSION_ID" 202)"
+out="$(cd "$FX" && node "$VERIFY" --api-preflight "$OTHER" "$SHA_GEMINI" gemini gemini-4-carbon high feat/gemini-work fallback "t3:$T3_THREAD_ID" 202)"
 check "an unmarked route cannot authorize a same-family API call" "$?" 2
 has "preflight names missing provenance" "$out" "same_family_fallback provenance"
 echo '{"models":{"anthropic/claude-opus-5-5":{"denied_kinds":["judge"]}},"judge_fallback":{"order":[{"provider":"gemini","model":"gemini-4-carbon"}],"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
@@ -295,7 +303,7 @@ out="$(judge fallback 202 "$SHA_GEMINI" feat/gemini-work "$OTHER")"; rc=$?
 check "same-family API preflight admits opt-in" "$rc" 0
 check "signed artifact marks the fallback" "$(jq -r '.same_family_fallback == true' "$LOGS/judge-call-fallback.json")" true
 verify_fallback() {
-    (cd "$FX" && node "$VERIFY" "$OTHER" "$SHA_GEMINI" "$CLAUDE_CODE_SESSION_ID" --branch feat/gemini-work \
+    (cd "$FX" && node "$VERIFY" "$OTHER" "$SHA_GEMINI" "t3:$T3_THREAD_ID" --branch feat/gemini-work \
         --model gemini-4-carbon --provider gemini --effort high --pr 202 --repo "$NWO" "$@")
 }
 out="$(verify_fallback)"; check "marked API fallback verifies" "$?" 0
@@ -306,6 +314,8 @@ echo '{' > "$HIMMEL_LANE_POLICY_PATH"
 out="$(verify_fallback)"; check "malformed policy fails closed" "$?" 2
 has "clear policy error" "$out" "lane-policy"
 rm "$HIMMEL_LANE_POLICY_PATH"
+unset T3_THREAD_ID HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
+export CLAUDE_CODE_SESSION_ID="$saved_sid"
 
 echo "== a NO-GO from the API judge backs no GO =="
 printf 'VETO-FIXTURE: rule.\n' > "$TMP/q.md"
