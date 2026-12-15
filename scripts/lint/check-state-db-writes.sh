@@ -133,9 +133,12 @@ def blank(match, strings):
         return text
     return re.sub(r"[^\n]", " ", text)
 
-lexeme = r"""(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|/\*.*?\*/|//[^\n]*"""
+lexeme = r"""(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"""
+# `//` and `/*` are JavaScript comments only; a shell has `${a//b/c}` and `dir/*`.
 if rel.endswith((".py", ".sh", ".bash")):
     lexeme += r"|(?<![^\s;])\#[^\n]*"
+else:
+    lexeme += r"|/\*.*?\*/|//[^\n]*"
 uncommented = re.sub(lexeme, lambda m: blank(m, False), source)
 code = uncommented if rel.endswith((".sh", ".bash")) else re.sub(lexeme, lambda m: blank(m, True), source)
 
@@ -984,19 +987,13 @@ def exists(rel):
 
 
 def squash(text):
-    """Collapse whitespace between words; one-line quoted whitespace is part of the operand.
+    """Collapse whitespace between words; a quoted operand keeps its own, newlines included.
 
-    A quoted run that spans lines is inline code, and collapses like the rest.
+    A gate-edge row is one tab-separated line, so a newline that is not a continuation is written as U+2424.
     """
     out, stack, k = [], [], 0
-
-    def pop():
-        _, at, opened = stack.pop()
-        if "\n" in text[opened : k + 1]:
-            out[at:] = [" ".join("".join(out[at:]).split())]
-
     while k < len(text):
-        c, pair, top = text[k], text[k : k + 2], stack[-1][0] if stack else ""
+        c, pair, top = text[k], text[k : k + 2], stack[-1] if stack else ""
         step, closing = 1, False
         if top in ("'", "$'") and c != "\\":
             closing = c == "'"
@@ -1005,26 +1002,27 @@ def squash(text):
         elif c == '"' and top == '"':
             closing = True
         elif c == '"' and top not in ("'", "$'"):
-            stack.append((c, len(out), k))
+            stack.append(c)
         elif pair == "$(" or (c == "(" and top == "("):
-            stack.append(("(", len(out), k))
+            stack.append("(")
             step = 2 if c == "$" else 1
         elif c == ")" and top == "(":
             closing = True
         elif top not in ('"', "'", "$'") and (c == "'" or pair == "$'"):
-            stack.append(("$'" if c == "$" else "'", len(out), k))
+            stack.append("$'" if c == "$" else "'")
             step = 2 if c == "$" else 1
         elif c.isspace() and top not in ('"', "'", "$'"):
-            if out and not out[-1].endswith(" "):
+            if c == "\n" and text[k - 1 : k] != "\\":
+                out.append("␤")
+            elif out and not out[-1].endswith(" "):
                 out.append(" ")
             k += 1
             continue
         out.append(text[k : k + step])
         if closing:
-            pop()
+            stack.pop()
         k += step
-    # A gate-edge row is one tab-separated line.
-    return "".join(out).strip().replace("\n", " ").replace("\t", "\\t")
+    return "".join(out).strip().replace("\n", "␤").replace("\t", "\\t")
 
 
 INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}

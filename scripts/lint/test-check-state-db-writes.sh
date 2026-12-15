@@ -25,8 +25,9 @@ trap 'rm -rf "$T"' EXIT
 export TMPDIR="$T"
 
 N=0
-mkroot() { N=$((N + 1)); R="$T/r$N"; mkdir -p "$R/scripts/other" "$R/scripts/state" "$R/marketplace"; }
-put() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
+die() { echo "cannot set up the fixture: $1" >&2; exit 1; }
+mkroot() { N=$((N + 1)); R="$T/r$N"; mkdir -p "$R/scripts/other" "$R/scripts/state" "$R/marketplace" || die "$R"; }
+put() { { mkdir -p "$(dirname "$R/$1")" && printf '%s\n' "$2" > "$R/$1"; } || die "$R/$1"; }
 lint() { OUT="$(bash "$LINT" --root "$R" "$@" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 want() {
@@ -264,6 +265,7 @@ gates
 put "$GO" 'echo "unterminated'
 lint
 want "I3 an unparseable file fails" 1
+if has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 parse failure:"; then pass "I3 the parse failure names go.sh"; else fail "I3 parse failure not named: $OUT"; fi
 
 row() {
     mkdir -p "$R/scripts/lint"
@@ -546,6 +548,21 @@ put "$CK/lib/c.py" 'import importlib
 importlib.import_module(name)'
 unclassified_at "I3 a non-literal import_module is unclassified" "$CK/lib/c.py:2"
 
+echo "== I3: CodeRabbit round 10 =="
+gates
+put "$GO" 'eval "a
+b"'
+row 'eval "a b"' -
+unclassified_at "I3 a newline quoted in an operand changes the edge" "$GO:1"
+row 'eval "a␤b"' -
+lint
+want "I3 a quoted newline is written as U+2424 in the row" 0
+mkroot
+put scripts/other/sub.sh 'x=${text//a/b}; program='\''import { openTelemetryWriter } from "../telemetry/db.mjs"; openTelemetryWriter()'\''
+node -e "$program"'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-DB-WRITE scripts/other/sub.sh:1"; then pass "I2 a shell // substitution does not hide a later writer program"; else fail "I2 shell // substitution -> rc=$RC: $OUT"; fi
+
 echo "== I2: read-API imports =="
 mkroot
 put scripts/other/bracket.sh 'program='\''const db = await import("../telemetry/db.mjs"); db["openTelemetryWriter"]'\''
@@ -629,7 +646,7 @@ put scripts/lib/sub.sh 'echo ok'
 put scripts/shared/h.sh 'bash sub.sh
 cd /elsewhere'
 lint
-if has "TELEMETRY-GATE-UNCLASSIFIED scripts/shared/h.sh:1"; then fail "I3 a rescan does not apply a later cd to an earlier line -> $OUT"; else pass "I3 a rescan does not apply a later cd to an earlier line"; fi
+if [ "$RC" -ne 0 ] || has "TELEMETRY-GATE-UNCLASSIFIED scripts/shared/h.sh:1"; then fail "I3 a rescan does not apply a later cd to an earlier line -> $OUT"; else pass "I3 a rescan does not apply a later cd to an earlier line"; fi
 
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"

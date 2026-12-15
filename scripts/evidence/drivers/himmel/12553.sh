@@ -307,7 +307,7 @@ if bash scripts/lint/check-state-db-writes.sh --root "$w" > "$w/lint.out" 2>&1; 
     fail "a gate that reaches telemetry through source and node passes the lint"
 fi
 cat "$w/lint.out"
-grep -q '^TELEMETRY-GATE-ISOLATION scripts/handover/chief-kit/lib/b.mjs:1 .*chief-kit/go.sh -> ' "$w/lint.out" ||
+grep -q '^TELEMETRY-GATE-ISOLATION scripts/telemetry/read.mjs resolves under scripts/telemetry/ (chain .*chief-kit/go.sh -> .*chief-kit/lib/a.sh -> .*chief-kit/lib/b.mjs -> scripts/telemetry/read.mjs)' "$w/lint.out" ||
     fail "the lint did not name the telemetry import reached from the gate"
 
 w="$proof_root/registry"

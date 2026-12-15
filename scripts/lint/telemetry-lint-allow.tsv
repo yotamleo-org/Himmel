@@ -47,8 +47,8 @@ gate-edge	scripts/cr/review-round.sh	. "$lib/handover-path.sh"	scripts/lib/hando
 gate-edge	scripts/cr/review-round.sh	bash "$lib"	scripts/lib/shared-branch-lock.sh	unresolved word
 gate-edge	scripts/cr/review-round.sh	bash "$lock_lib"	scripts/lib/shared-branch-lock.sh	unresolved word
 gate-edge	scripts/cr/review-round.sh	node "$primary_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
-gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"' const atHead = findingRows.filter((o) => resolvesToHead(o.head)); // On ... sha256:2d9fde4acdcb1139	-	non-literal inline code
-gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"' const findings = new Map(), origSeverities = new Map(); const pending = ... sha256:904676423d52df1a	-	non-literal inline code
+gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const atHead = findingRows.filter((o) => resolvesToHead(o.head));␤// On ... sha256:813ace445ff1f307	-	non-literal inline code
+gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const findings = new Map(), origSeverities = new Map();␤const pending = ... sha256:07acf11857462a45	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	node -e "$pending_list_js"	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	require(e.AMEND_AUTH).filterLines(lines)) {	scripts/cr/ledger-amend-auth.js	non-literal require()
 gate-edge	scripts/cr/review-round.sh	require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");	scripts/lib/model-family.cjs	non-literal require()
