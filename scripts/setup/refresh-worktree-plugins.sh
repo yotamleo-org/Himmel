@@ -44,19 +44,27 @@ physdir() {
 is_linked_worktree() {
     local g back
     [ -f "$ROOT/.git" ] || return 1
-    g="$(sed -n 's/^gitdir: //p' "$ROOT/.git" | head -n 1)"
-    [ -n "$g" ] || return 1
+    g="$(cat -- "$ROOT/.git" && printf x)" || return 1
+    g="${g%x}"
+    g="${g%$'\n'}"
+    g="${g%$'\r'}"
+    case "$g" in 'gitdir: '?*) ;; *) return 1 ;; esac
+    g="${g#gitdir: }"
     case "$g" in /*) ;; *) g="$ROOT/$g" ;; esac
     physdir "$g" || return 1
     g="$PHYS_OUT"
     case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
     case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
     [ -f "$g/gitdir" ] && [ -f "$g/commondir" ] || return 1
-    IFS= read -r back < "$g/gitdir" || [ -n "$back" ] || return 1
+    back="$(cat -- "$g/gitdir" && printf x)" || return 1
+    back="${back%x}"
+    back="${back%$'\n'}"
     back="${back%$'\r'}"
-    [ -n "$back" ] || return 1
+    case "$back" in */.git) ;; *) return 1 ;; esac
+    back="${back%/.git}"
     case "$back" in /*) ;; *) back="$g/$back" ;; esac
-    [ "$back" -ef "$ROOT/.git" ]
+    physdir "$back" || return 1
+    [ "$PHYS_OUT" = "$ROOT" ] && [ "$PHYS_OUT" -ef "$ROOT" ]
 }
 
 json_plain() {

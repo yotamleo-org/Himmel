@@ -209,9 +209,22 @@ check "worktree path with a tab needs JSON escaping: pruned" "$(left "$tabname")
 git -C "$PRIMARY" worktree add -q "$T/wt-nl" -b nl1
 nlname="$T/wt-nl"$'\n'
 git -C "$PRIMARY" worktree add -q "$nlname" -b nl2
-entries_json "$T/wt-nl" project
+jq -n --arg a "$T/wt-nl" --arg b "$nlname" '{"version":2,"plugins":{"himmel-ops@himmel":[
+    {"scope":"user","version":"0.4.280"},
+    {"scope":"project","version":"0.4.240","projectPath":$a},
+    {"scope":"project","version":"0.4.240","projectPath":$b}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
 bash "$REFRESH" --path "$nlname" >/dev/null
-check "path ending in a newline does not prune its sibling" "$(left "$T/wt-nl")" 1
+check "path ending in a newline: sibling kept" "$(left "$T/wt-nl")" 1
+check "path ending in a newline: its own entry pruned" "$(left "$nlname")" 0
+
+mkdir "$T/linked-sym" "$T/linked-hard"
+ln -s "$T/wt-stale/.git" "$T/linked-sym/.git"
+ln "$T/wt-stale/.git" "$T/linked-hard/.git"
+for d in linked-sym linked-hard; do
+    entries_json "$T/$d" project
+    out="$(bash "$REFRESH" --path "$T/$d")"; rc=$?
+    check "$d: a link to a registered .git file is not a worktree: entry kept" "$rc:$out:$(left "$T/$d")" "0::1"
+done
 
 err="$(bash "$REFRESH" --path "$T/does-not-exist" 2>&1)"; rc=$?
 check "nonexistent --path: silent exit 0" "$rc:$err" "0:"
