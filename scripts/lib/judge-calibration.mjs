@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,10 +78,17 @@ function mergePolicy(registry, policy) {
 }
 
 export function applyLanePolicy(registry) {
-  const path = process.env.HIMMEL_LANE_POLICY_PATH || join(homedir(), '.himmel', 'state', 'lane-policy.json');
+  const station = userInfo().homedir;
+  const override = process.env.HIMMEL_LANE_POLICY_PATH;
+  const path = override || join(station, '.himmel', 'state', 'lane-policy.json');
   try {
-    if (process.env.HIMMEL_LANE_POLICY_PATH && realpathSync(homedir()) === userInfo().homedir) {
-      throw new LanePolicyError('lane-policy test overrides require an isolated HOME');
+    if (override) {
+      const guard = fileURLToPath(new URL('./policy.sh', import.meta.url));
+      const home = process.env.HIMMEL_POLICY_FOLLOWS_HOME === '1' &&
+        execFileSync('bash', [guard, 'test-home'], { encoding: 'utf8' });
+      if (!home || realpathSync(home) === station) {
+        throw new LanePolicyError('lane-policy test overrides require a guarded, isolated HOME');
+      }
     }
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) return registry;

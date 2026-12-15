@@ -234,8 +234,9 @@ Models awaiting qualification are listed below. An unranked model is eligible on
 #### Operator lane policy
 
 Only the operator edits `~/.himmel/state/lane-policy.json`. The config guard permits
-reads and blocks agent writes. Tests with an isolated `HOME` can set
-`HIMMEL_LANE_POLICY_PATH` to a fixture. The station home refuses this override.
+reads and blocks agent writes. Production uses the OS account’s home directory.
+Tests can point `HIMMEL_LANE_POLICY_PATH` to a fixture only with an isolated
+`HOME` and the guarded `HIMMEL_POLICY_FOLLOWS_HOME=1` setting.
 An absent file keeps the registry defaults. An unreadable or invalid file stops routing
 and verification. Decision 2102 supersedes 1942 for OpenAI judges. Astra 6.3 qualifies
 as `deep` at `high` and `top` at `xhigh`. Sol 6.2 qualifies as `deep` at either effort.

@@ -27,7 +27,7 @@ bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
-export HOME="$TMP/home" HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
+export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
@@ -288,6 +288,7 @@ echo "== API same-family fallback requires signed provenance and current consent
 echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
 out="$(cd "$FX" && node "$VERIFY" --api-preflight "$OTHER" "$SHA_GEMINI" gemini gemini-4-carbon high feat/gemini-work fallback "$CLAUDE_CODE_SESSION_ID" 202)"
 check "an unmarked route cannot authorize a same-family API call" "$?" 2
+has "preflight names missing provenance" "$out" "same_family_fallback provenance"
 echo '{"models":{"anthropic/claude-opus-5-5":{"denied_kinds":["judge"]}},"judge_fallback":{"order":[{"provider":"gemini","model":"gemini-4-carbon"}],"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
 OTHER="$(node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$SHA_GEMINI" --api --no-lanes --record --exclude-family google-antigravity | jq -er .route_id)"
 out="$(judge fallback 202 "$SHA_GEMINI" feat/gemini-work "$OTHER")"; rc=$?

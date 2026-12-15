@@ -2,7 +2,7 @@
 # evidence: Astra passes the judge model gate, operator denials reroute to Sol, same-family preflight requires opt-in and marks the result, and the guard blocks policy writes.
 # not-shown: Live provider calls, signing and T3 transcripts.
 # billed-exempt: the judge bridge stops at an invalid budget before any request
-# mutate: scripts/lib/judge-calibration.mjs:60
+# mutate: scripts/lib/judge-calibration.mjs:61
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
@@ -16,7 +16,7 @@ mkdir -p "$w/.config/himmel" "$w/cache/launch-logs" "$w/disk"
 openssl rand -hex 32 > "$w/.config/himmel/go-hmac.key"
 chmod 600 "$w/.config/himmel/go-hmac.key"
 policy=$w/lane-policy.json
-export HIMMEL_LANE_POLICY_PATH=$policy
+export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH=$policy
 git init -qb feat/example "$HIMMEL_REPO"
 cd "$HIMMEL_REPO" || exit 2
 git -c user.name=test -c user.email=test@example.test commit --allow-empty -qm example

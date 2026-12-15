@@ -10,7 +10,12 @@ import { decide, loadTable } from '../route.mjs';
 
 const dir = makeTmpDir('lane-policy-');
 const policy = join(dir, 'policy.json');
-process.env.HOME = dir;
+function fixtureHome(path) {
+  process.env.HOME = path;
+  if (process.platform === 'win32') process.env.USERPROFILE = path;
+}
+fixtureHome(dir);
+process.env.HIMMEL_POLICY_FOLLOWS_HOME = '1';
 process.env.HIMMEL_LANE_POLICY_PATH = policy;
 const write = value => writeFileSync(policy, JSON.stringify(value));
 const table = loadTable();
@@ -86,8 +91,10 @@ test('a same-family fallback is last, opt-in and explicit', () => {
 
 test('the station home refuses policy substitution', () => {
   write({ judge_fallback: { allow_same_family_fallback: true } });
-  process.env.HOME = userInfo().homedir;
-  try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally { process.env.HOME = dir; }
+  delete process.env.HIMMEL_POLICY_FOLLOWS_HOME;
+  try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally { process.env.HIMMEL_POLICY_FOLLOWS_HOME = '1'; }
+  fixtureHome(userInfo().homedir);
+  try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally { fixtureHome(dir); }
 });
 
 test('API-only roles and Claude order apply across lanes', () => {
@@ -98,4 +105,16 @@ test('API-only roles and Claude order apply across lanes', () => {
   write({ models: { 'anthropic/claude-sonnet-5-5': { judge_effort_classes: { high: 'deep' } } },
     judge_fallback: { order: [{ provider: 'anthropic', model: opus }] } });
   assert.equal(resolveJudgeTier('claude', 'mid').model, opus);
+});
+
+test('paid OpenAI and Gemini seats require api when chains are overridden', () => {
+  for (const seat of [sol, carbon]) {
+    const policyFor = chains => ({ models: { [seat.model]: { chains } }, judge_fallback: { order: [seat] } });
+    write(policyFor(['api']));
+    assert.equal(decide(table, { lanes }, { ...ask, api: true }).model, seat.model);
+    assert.equal(effectiveJudgeClass(seat.provider, seat.model, 'high'), 'deep');
+    write(policyFor(['helper']));
+    assert.notEqual(decide(table, { lanes }, { ...ask, api: true }).model, seat.model);
+    assert.equal(effectiveJudgeClass(seat.provider, seat.model, 'high'), null);
+  }
 });
