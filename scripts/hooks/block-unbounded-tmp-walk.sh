@@ -19,10 +19,12 @@ cmd=${fields#*$'\n'}
 [ "$tool" = "Bash" ] || exit 0
 if [ "${#cmd}" -le 4096 ]; then
     norm=${cmd//$'\\\n'/}
+    normb=${norm//[\"\'\\$]/ }
     norm=${norm//[\"\'\\$]/}
 else
     stx=$'\002'
     norm=$(printf '%s' "$cmd" | tr '\n' "$stx" | sed "s/\\\\${stx}//g" | tr "$stx" '\n' | tr -d "\"'\\\\\$" 2>/dev/null) || norm=$cmd  # swallow-ok: on a pipeline failure the raw text still prefilters on the literal name
+    normb=$(printf '%s' "$cmd" | tr '\n' "$stx" | sed "s/\\\\${stx}//g" | tr "$stx" '\n' | tr "\"'\\\\\$" '    ' 2>/dev/null) || normb=$cmd  # swallow-ok: on a pipeline failure the raw text still prefilters on the literal name
 fi
 case $cmd$norm$cwd in *himmel_tmp*) ;; *) exit 0 ;; esac
 
@@ -176,7 +178,7 @@ heredoc_subs() {
     done
 }
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb prevpipe=0 iso nxt pc newprev didx att cnt t
+    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1 hq hb prevpipe=0 iso nxt pc newprev didx att cnt t nk reach
     SEGS=''
     SUBS=''
     while [ "$i" -lt "$n" ]; do
@@ -268,7 +270,7 @@ split_segments() {
                     fi
                     ;;
                 '(')
-                    push_seg "$prevpipe" "$prevpipe"
+                    push_seg 0 "$prevpipe"
                     prevpipe=0
                     SUBS+=$cursubs$RS
                     cursubs=''
@@ -289,7 +291,7 @@ split_segments() {
                         i=$((i + 1))
                         continue
                     fi
-                    iso=$prevpipe
+                    iso=0
                     newprev=0
                     case $c in
                         '|')
@@ -332,18 +334,30 @@ split_segments() {
                         didx=${tag%%"$G7"*}
                         tag=${tag#*"$G7"}
                         hb=''
-                        att=$NL
                         while [ "$i" -lt "$n" ]; do
                             rest=${s:i}
                             line=${rest%%"$NL"*}
                             i=$((i + ${#line} + 1))
-                            cur+=$line$NL
-                            att+=$line$NL
                             line=${line#"${line%%[!$'\t']*}"}
                             [ "$line" != "$tag" ] || break
                             hb+=$line$NL
                         done
-                        if [ "$didx" -lt "$cnt" ]; then seg_append "$didx" "$att"; fi
+                        att=$NL$hb
+                        reach=1
+                        if [ "$didx" -lt "$cnt" ]; then
+                            seg_append "$didx" "$att"
+                            nk=$didx
+                            while [ "$nk" -lt "$cnt" ]; do
+                                nk=$((nk + 1))
+                                if [ "$nk" -lt "$cnt" ]; then
+                                    seg_has_pin "$nk" || { reach=0; break; }
+                                    seg_append "$nk" "$att"
+                                else
+                                    [ "$prevpipe" = 1 ] || reach=0
+                                fi
+                            done
+                        fi
+                        if [ "$reach" = 1 ]; then cur+=$hb; fi
                         if [ "$hq" = U ]; then
                             heredoc_subs "$hb"
                             cursubs+=$HS
@@ -361,9 +375,20 @@ split_segments() {
         fi
         i=$((i + 1))
     done
-    push_seg "$prevpipe" "$prevpipe"
+    push_seg 0 "$prevpipe"
     SEGS=${SEGS%"$SEP"}
     SUBS+=$cursubs
+}
+seg_has_pin() {
+    local k=$1 rest=$SEGS m=0 one
+    while [ "$m" -lt "$k" ]; do
+        rest=${rest#*"$SEP"}
+        m=$((m + 1))
+    done
+    one=${rest%%"$SEP"*}
+    one=${one#"$ORM"}
+    one=${one#"$PM"}
+    [[ $one == "$PIN"* ]]
 }
 seg_append() {
     local k=$1 add=$2 head='' rest=$SEGS m=0 one
@@ -881,7 +906,7 @@ group_iso() {
                     d=$((d + 1))
                     g=${g#\{}
                     ;;
-                '}' | '}'[[:space:]]*)
+                '}' | '}'[[:space:]\<\>\&0-9]*)
                     d=$((d - 1))
                     if [ "$d" -lt "$4" ]; then
                         GI=$pm
@@ -896,7 +921,7 @@ group_iso() {
 }
 
 check_text() {
-    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
+    local text=$1 depth=$2 stk="$3 $4" pin=${5:-0} cond=0 iso fed ssv spin slvl sin wl wlv lim sflag g sec cl ch gf hs sv q gopen gclose gst='' gsave='' sn segs subs seg sub segsubs i cw body j w k wrap='' lvl in_root
     set_lvl
     if [ "$depth" -ge "$MAXD" ]; then
         if [ "$in_root" = 1 ] || [[ $text =~ $ROOT_RE ]]; then
@@ -922,13 +947,13 @@ check_text() {
         if [[ $seg == "$PM"* ]]; then
             iso=1
             seg=${seg#"$PM"}
-            ssv=$stk
-            spin=$pin
         fi
         if [[ $seg == "$PIN"* ]]; then
             fed=1
             seg=${seg#"$PIN"}
         fi
+        ssv=$stk
+        spin=$pin
         while [ -n "$segsubs" ]; do
             sub=${segsubs%%"$SEP"*}
             segsubs=${segsubs#*"$SEP"}
@@ -939,6 +964,7 @@ check_text() {
         cw=''
         wrap=''
         wl=''
+        hs=0
         wlv=$lvl
         gopen=0
         gclose=0
@@ -978,12 +1004,32 @@ check_text() {
                                         wl=1
                                         cl=''
                                         ;;
-                                    u | S | a)
+                                    S)
+                                        if [ -n "$cl" ]; then
+                                            sv=$cl
+                                        else
+                                            sv=${TW[i]:-}
+                                            i=$((i + 1))
+                                        fi
+                                        hs=1
+                                        cl=''
+                                        ;;
+                                    u | a)
                                         [ -n "$cl" ] || i=$((i + 1))
                                         cl=''
                                         ;;
                                 esac
                             done
+                            ;;
+                        env:--split-string)
+                            sv=${TW[i + 1]:-}
+                            hs=1
+                            i=$((i + 2))
+                            ;;
+                        env:--split-string=*)
+                            sv=${TW[i]#*=}
+                            hs=1
+                            i=$((i + 1))
                             ;;
                         env:--chdir | sudo:-D | sudo:--chdir)
                             walk_level "$wlv" "${TW[i + 1]:-}"
@@ -997,9 +1043,19 @@ check_text() {
                             wl=1
                             i=$((i + 1))
                             ;;
-                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--unset | env:--split-string | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval) i=$((i + 2)) ;;
+                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--unset | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval) i=$((i + 2)) ;;
                         *) i=$((i + 1)) ;;
                     esac
+                    if [ "$hs" = 1 ]; then
+                        hs=0
+                        body=''
+                        for ((j = i; j < nw; j++)); do
+                            printf -v q ' %q' "${TW[j]}"
+                            body+=$q
+                        done
+                        check_text "env $sv$body" $((depth + 1)) "$wlv" "" "$pin"
+                        i=$nw
+                    fi
                     ;;
                 *)
                     cw=${TW[i]##*/}
@@ -1009,7 +1065,9 @@ check_text() {
         done
         j=1
         while [ "$j" -le "$gopen" ]; do
-            group_iso "$segs" "$fed" "$gopen" "$j"
+            gf=0
+            [ "$j" != 1 ] || gf=$fed
+            group_iso "$segs" "$gf" "$gopen" "$j"
             if [ "$GI" = 1 ]; then
                 gsave+=$stk$G7$pin$G6
                 gst+=I
@@ -1029,7 +1087,7 @@ check_text() {
             fi
             case $cw in
                 cd | pushd | popd) dir_op "$cw" "$i" ;;
-                '}') gclose=1 ;;
+                '}' | '}'[0-9]) gclose=1 ;;
                 dirs)
                     for ((j = i; j < nw; j++)); do
                         if [[ ${TW[j]} == -*c* && ${TW[j]} != --* ]]; then stk=${stk%% *}' '; fi
@@ -1131,7 +1189,7 @@ check_text() {
                 in_root=$sin
             fi
         fi
-        if [ "$iso" = 1 ] && { [ "$gopen" = 0 ] || [ "$fed" = 0 ]; }; then
+        if [ "$iso" = 1 ] || { [ "$fed" = 1 ] && [ "$gopen" = 0 ]; }; then
             stk=$ssv
             pin=$spin
             set_lvl
@@ -1177,11 +1235,12 @@ if [ -n "$cwd" ]; then
     lvl0=$LV
 fi
 if [ "${#cmd}" -gt 32768 ]; then
+    scan=$norm$NL$normb
     if [ "$lvl0" -ge 1 ] || [[ $norm =~ $ROOT_RE ]]; then
-        if [[ $norm =~ $WALKER_RE ]] || [[ $norm =~ $TOOL_RE ]] || { [[ $norm =~ $LS_RE ]] && [[ $norm =~ $RECUR_RE ]]; }; then deny "an oversized command (over 32768 bytes) that names the root beside a walk tool"; fi
+        if [[ $scan =~ $WALKER_RE ]] || [[ $scan =~ $TOOL_RE ]] || { [[ $scan =~ $LS_RE ]] && [[ $scan =~ $RECUR_RE ]]; }; then deny "an oversized command (over 32768 bytes) that names the root beside a walk tool"; fi
     fi
     exit 0
 fi
-[[ $norm =~ $PARSE_RE ]] || [[ $norm =~ $WALKER_RE ]] || exit 0
+[[ $norm =~ $PARSE_RE ]] || [[ $normb =~ $PARSE_RE ]] || [[ $norm =~ $WALKER_RE ]] || exit 0
 check_text "$cmd" 0 "$lvl0" ""
 exit 0

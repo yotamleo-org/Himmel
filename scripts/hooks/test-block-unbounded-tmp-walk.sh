@@ -599,6 +599,41 @@ deny "an env -u value is skipped before -C" "env -u X -C ~/himmel_tmp find ."
 allow "a clustered env -iC leaves the root" "cd ~/himmel_tmp && env -iC /srv find ."
 allow "a clustered env -iC outside the root" "env -iC /srv find ."
 
+deny "a cd left of an inner pipe in a pipe-fed group does not persist" "cd ~/himmel_tmp && printf x | { cd / | cat; find .; }"
+deny "a cd left of an inner pipe in a piped group does not persist" "cd ~/himmel_tmp && { cd / | cat; find .; } | cat"
+allow "a cd that is only pipe-fed persists inside its group" "cd ~/himmel_tmp && printf x | { cd a; find .; }"
+deny "a cd left of an inner pipe into a ticket directory does not enter it" "cd ~/himmel_tmp && printf x | { cd a | cat; find .; }; true"
+
+PAYLOAD_CWD=$root_cwd/a deny "a nested group inside a pipe-fed group keeps its cd" "printf x | { { cd ..; }; find .; }"
+PAYLOAD_CWD=$root_cwd/a deny "a doubly nested group inside a pipe-fed group keeps its cd" "printf x | { { { cd ..; }; }; find .; }"
+allow "a nested group inside a pipe-fed group enters a ticket directory" "cd ~/himmel_tmp && printf x | { { cd a; }; find .; }"
+deny "a pipe-fed group is still restored at its own close" "cd ~/himmel_tmp && printf x | { { cd /srv; }; true; }; find ."
+
+deny "a closing brace with a redirect before a pipe" "cd ~/himmel_tmp && { cd /; }>/dev/null | cat; find ."
+deny "a closing brace with an fd redirect before a pipe" "cd ~/himmel_tmp && { cd /; }2>&1 | cat; find ."
+deny "a closing brace with a redirect before a background &" "cd ~/himmel_tmp && { cd /; }>/dev/null & find ."
+allow "a closing brace with a redirect outside any pipe leaves the root" "cd ~/himmel_tmp && { cd /srv; }>/dev/null && find ."
+
+allow "a heredoc delimiter is not shell input" "bash -s <<'find .' | cat"$'\n'":"$'\n'"find ."
+PAYLOAD_CWD=$root_cwd allow "a heredoc delimiter is not shell input from a root cwd" "bash -s <<'find .' | cat"$'\n'":"$'\n'"find ."
+PAYLOAD_CWD=$root_cwd allow "a heredoc delimiter is not shell input when unpipelined" "bash <<'find .'"$'\n'":"$'\n'"find ."
+PAYLOAD_CWD=$root_cwd deny "a heredoc body before the delimiter is still shell input" "bash -s <<'EOF' | cat"$'\n'"find ."$'\n'"EOF"
+
+deny "a heredoc reaches the middle bash of a pipeline" "cat <<'EOF' | bash -s | cat"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "a heredoc reaches the middle sh behind two stages" "cat <<'EOF' | cat | sh | head"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "a heredoc stops at a stage that is not piped" "cat <<'EOF'; bash -c true | cat"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "a bounded heredoc body reaches the middle bash" "cat <<'EOF' | bash -s | cat"$'\n'"find ~/himmel_tmp -maxdepth 1"$'\n'"EOF"
+
+PAYLOAD_CWD=$root_cwd deny "env -iS reads its string as the command" "env -iS /usr/bin/find ."
+PAYLOAD_CWD=$root_cwd deny "env -S with an attached string composes -C" "env -S\"-C . find .\""
+PAYLOAD_CWD=$root_cwd deny "env --split-string= composes -C" "env --split-string=\"-C . /usr/bin/find .\""
+PAYLOAD_CWD=$root_cwd deny "env --split-string with a separate string" "env --split-string '-C . find .'"
+deny "env -S names the root in its string" "env -S\"find ~/himmel_tmp -type f\""
+deny "env -iS then more words" "env -iS \"find\" ~/himmel_tmp -type f"
+PAYLOAD_CWD=$root_cwd allow "env -S that changes out of the root" "env -S\"-C /srv find .\""
+PAYLOAD_CWD=$root_cwd allow "env --split-string= that changes out of the root" "env --split-string=\"-C /srv find .\""
+allow "env -S with a bounded find" "env -S\"find ~/himmel_tmp -maxdepth 1\""
+
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
     echo "ok   deny text: the steer names ls, ls -la, stat and find -maxdepth, and no du -sh"; pass=$((pass + 1))
