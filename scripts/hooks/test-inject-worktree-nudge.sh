@@ -182,7 +182,7 @@ SRC="$(dirname "$HOOK")/.."
 mkdir -p "$EV/scripts/hooks" "$EV/scripts/setup" "$EV/scripts/lib" "$EV/scripts/guardrails"
 cp "$SRC/hooks/inject-worktree-nudge.sh" "$EV/scripts/hooks/"
 cp "$SRC/setup/refresh-worktree-plugins.sh" "$EV/scripts/setup/"
-cp "$SRC/lib/prim.sh" "$SRC/lib/load-dotenv.sh" "$SRC/lib/git-clean.sh" "$EV/scripts/lib/"
+cp "$SRC/lib/prim.sh" "$SRC/lib/load-dotenv.sh" "$EV/scripts/lib/"
 cp "$SRC/guardrails/lib.sh" "$EV/scripts/guardrails/"
 printf '%s\n' "$WT {bad" > "$IPJ"
 out=$(env HIMMEL_WORKTREE_NUDGE=off CLAUDE_PROJECT_DIR="$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$EV/scripts/hooks/inject-worktree-nudge.sh" </dev/null)
