@@ -742,6 +742,52 @@ ZZU_S=1
 '; commit_case var_sibling
 BASE=$UBASE verdict_exact var_sibling scripts/zzu/sub/user.sh scripts/zzu/sub/twin.sh scripts/zzu/lib/twin.sh
 
+reset; git checkout -q -f "$UBASE"
+sh_file() { w "$1" "#!/usr/bin/env bash
+$2
+"; }
+sh_file scripts/zzs/del/lib.lock 'ZZS_D=1'
+chmod +x scripts/zzs/del/lib.lock
+sh_file scripts/zzs/del/a.sh '. scripts/zzs/del/lib.lock'
+sh_file scripts/zzs/pipe/lib.sh 'ZZS_P=1'
+sh_file scripts/zzs/pipe/a.sh '. scripts/zzs/pipe/lib.sh'
+sh_file scripts/zzs/cs/lib.sh 'ZZS_C=1'
+sh_file zzsroot.sh 'ZZS_R=1'
+sh_file scripts/zzs/rel/zzsroot.sh 'ZZS_R=2'
+sh_file scripts/zzs/up/up.sh 'ZZS_U=1'
+sh_file scripts/zzs/up/sub/keep.sh ':'
+sh_file scripts/zzs/real/linked.sh 'ZZS_L=1'
+ln -s real scripts/zzs/alias
+sh_file "scripts/zzs/my dir/spaced.sh" 'ZZS_S=1'
+git add -A && git commit -q -m zzs_base || bad "zzs_base: commit failed"
+SBASE=$(git rev-parse HEAD)
+sreset() { BASE=$SBASE reset; }
+
+git rm -q scripts/zzs/del/lib.lock; commit_case del_shebang
+BASE=$SBASE verdict_exact del_shebang scripts/zzs/del/a.sh
+printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict del_show_fails ALL
+rm -f "$T/shim/git"
+
+sreset; printf '# touched\n' >> scripts/zzs/pipe/lib.sh; commit_case index_stage
+for tool in cut sort; do
+  printf '#!/bin/sh\nexit 2\n' > "$T/shim/$tool"; chmod +x "$T/shim/$tool"
+  PATH="$T/shim:$PATH" BASE=$SBASE verdict "index_stage_$tool" ALL
+  rm -f "$T/shim/$tool"
+done
+
+sreset; sh_file scripts/zzs/cs/a.sh 'out=$(. scripts/zzs/cs/lib.sh && true)'; commit_case cmdsub_forward
+BASE=$SBASE verdict_exact cmdsub_forward scripts/zzs/cs/a.sh scripts/zzs/cs/lib.sh
+
+sreset; sh_file scripts/zzs/rel/a.sh '. ./zzsroot.sh'; commit_case rel_ambiguous
+BASE=$SBASE verdict_exact rel_ambiguous scripts/zzs/rel/a.sh scripts/zzs/rel/zzsroot.sh zzsroot.sh
+sreset; sh_file scripts/zzs/dd.sh '. scripts/zzs/up/sub/../up.sh'; commit_case rel_dotdot
+BASE=$SBASE verdict_exact rel_dotdot scripts/zzs/dd.sh scripts/zzs/up/up.sh
+sreset; sh_file scripts/zzs/ln.sh '. scripts/zzs/alias/linked.sh'; commit_case rel_symlink_dir
+BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh
+sreset; sh_file scripts/zzs/sp.sh '. "scripts/zzs/my dir/spaced.sh"'; commit_case quoted_space
+BASE=$SBASE verdict_exact quoted_space scripts/zzs/sp.sh "scripts/zzs/my dir/spaced.sh"
+
 pre=$(git commit-tree "$(git rev-parse "$BASE^{tree}")" -m pre)
 if git show "$pre:scripts/ci/shellcheck-pr-range.sh" >/dev/null 2>&1; then
   bad "script-absent-at-base: git show unexpectedly succeeded"

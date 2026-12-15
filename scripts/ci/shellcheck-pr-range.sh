@@ -365,7 +365,7 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse -q --verify 'HEA
   rng='HEAD^1...HEAD^2'
 fi
 git diff -z --no-renames --name-only --diff-filter=ACMRTD "$rng" > "$dz" || run_all "git diff failed"
-changed=$(tr '\0' '\n' < "$dz")
+changed=$(tr '\0' '\n' < "$dz") || run_all "changed list read failed"
 [ "$(tr -d '\0' < "$dz" | wc -c)" -eq "$(tr -d '\0\n' < "$dz" | wc -c)" ] || run_all "newline in a changed path"
 [ -n "$changed" ] || { echo "shellcheck-pr-range: no changed files" >&2; [ "$dry" = 1 ] && echo "FILES"; exit 0; }
 
@@ -393,11 +393,11 @@ scripts/ci/shellcheck-pr-range.sh
 esac
 
 git diff -z -M --name-status --diff-filter=R "$rng" > "$dz" || run_all "git diff -M failed"
-olddirs=$(tr '\0' '\n' < "$dz" | awk 'NR % 3 == 2 { o = $0 } NR % 3 == 0 { od = o; nd = $0; sub(/[^\/]*$/, "", od); sub(/[^\/]*$/, "", nd); if (od != "" && od != nd) print od }' | sort -u)
+olddirs=$(set -o pipefail; tr '\0' '\n' < "$dz" | awk 'NR % 3 == 2 { o = $0 } NR % 3 == 0 { od = o; nd = $0; sub(/[^\/]*$/, "", od); sub(/[^\/]*$/, "", nd); if (od != "" && od != nd) print od }' | sort -u) || run_all "renamed directory list failed"
 
 tracked=$(git ls-files) || run_all "git ls-files failed"
 list=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") ||run_all "mktemp failed"
-trap 'rm -f "$dz" "$list" "$list.n" "$list.g" "$list.s"' EXIT
+trap 'rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
 # every source/. line and `# shellcheck source=` directive in the tree, grepped ONCE: the
 case "$tracked" in *:*) run_all "a tracked path contains a colon" ;; esac
 git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$list.g" 2>/dev/null || [ "$?" -eq 1 ] || run_all "git grep failed"
@@ -416,15 +416,27 @@ is_shell() {
     *.md | *.markdown | *.txt | *.rst | *.json | *.jsonc | *.yml | *.yaml | *.toml | *.xml | *.html | *.htm | *.css | *.svg | *.png | *.jpg | *.jpeg | *.gif | *.ico | *.pdf | *.lock | *.tsv | *.csv | *.js | *.mjs | *.cjs | *.jsx | *.ts | *.tsx | *.py | *.rb | *.sql | *.gql | *.graphql) ;;
     *) return 0 ;;
   esac
-  local first=
-  # read-sink-ok: $1 is a path from the PR's own git diff or tracked tree, read for its first line only and never echoed
-  IFS= read -r first 2> /dev/null < "$1"
+  local first='' src=$1 mb
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+    mb=$(git merge-base "${rng%%...*}" "${rng##*...}") || run_all "merge base lookup failed"
+    git show "$mb:$1" > "$dz.b" 2> /dev/null || run_all "base content of deleted $1 unreadable"
+    src=$dz.b
+  fi
+  # read-sink-ok: $src is a path from the PR's own git diff or tracked tree (or its base copy), read for its first line only and never echoed
+  IFS= read -r first 2> /dev/null < "$src"
   case "$first" in '#!'*sh* | '#!'*cbsd*) return 0 ;; esac
   return 1
 }
 # consumers of $1: a source/. line or a `# shellcheck source=` directive naming it
 consumers() { ( set -o pipefail; N="$1" awk '{ c = $0; sub(/^[^:]*:[0-9]+:/, "", c); if (index(c, ENVIRON["N"])) { sub(/:.*/, ""); print } }' "$list.g" | sort -u > "$list.n" ); }
-cut -d: -f1 "$list.g" | sort -u | while IFS= read -r p; do is_shell "$p" && printf '%s\n' "$p"; done > "$list.n"
+cut -d: -f1 "$list.g" > "$list.s" || run_all "source file list failed"
+sort -u "$list.s" > "$list.n" || run_all "source file sort failed"
+: > "$list.s" || run_all "source file list failed"
+while IFS= read -r p; do
+  is_shell "$p" || continue
+  printf '%s\n' "$p" >> "$list.s" || run_all "source file list failed"
+done < "$list.n"
+mv "$list.s" "$list.n" || run_all "source file list failed"
 awk -F: 'FILENAME == ARGV[1] { sh[$0] = 1; next } ($1 in sh)' "$list.n" "$list.g" > "$list.s" || run_all "source line filter failed"
 mv "$list.s" "$list.g" || run_all "source line filter failed"
 
@@ -433,7 +445,7 @@ while IFS= read -r d; do
   [ -n "$d" ] || continue
   consumers "$d"
   rc=$?
-  [ "$rc" -le 1 ] || run_all "git grep failed on $d"
+  [ "$rc" -eq 0 ] || run_all "consumer lookup failed on $d"
   cat "$list.n" >> "$list"
 done <<EOF
 $olddirs
@@ -444,7 +456,7 @@ while IFS= read -r f; do
   b=$(basename "$f")
   consumers "$b"
   rc=$?
-  [ "$rc" -le 1 ] || run_all "git grep failed on $f"
+  [ "$rc" -eq 0 ] || run_all "consumer lookup failed on $f"
   cat "$list.n" >> "$list"
   [ -f "$f" ] || continue
   # a source line under a `# shellcheck source=<x>.sh` directive is static: the directive names its
@@ -476,8 +488,9 @@ i=0
 while :; do
   i=$((i + 1))
   [ "$i" -le 20 ] || run_all "neighbour closure did not converge"
-  cur=$(sort -u "$list")
-  todo=$(printf '%s\n' "$cur" | grep -vxF -e "$done_set" -e '' || true)
+  cur=$(sort -u "$list") || run_all "neighbour sort failed"
+  todo=$(printf '%s\n' "$cur" | grep -vxF -e "$done_set" -e '')
+  [ "$?" -le 1 ] || run_all "neighbour filter failed"
   [ -n "$todo" ] || break
   done_set=$cur
   while IFS= read -r f; do
@@ -485,25 +498,55 @@ while :; do
     is_shell "$f" || continue
     consumers "$(basename "$f")"
     rc=$?
-    [ "$rc" -le 1 ] || run_all "git grep failed on $f"
+    [ "$rc" -eq 0 ] || run_all "consumer lookup failed on $f"
     cat "$list.n" >> "$list"
   done <<EOF
 $todo
 EOF
 done
 printf '%s\n' "$tracked" > "$list.n" || run_all "tracked list write failed"
-sort -u "$list" | awk '
+sort -u "$list" > "$list.q" || run_all "forward closure sort failed"
+awk '
   function add(a, b) { dep[a] = dep[a] "\n" b }
-  function ref(w, nm, pre, k, q, base, m, t, j) {
-    while (match(w, /[A-Za-z0-9_.\/+-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
+  function norm(p, s, o, k, i, n2, out) {
+    k = split(p, s, "/")
+    for (i = 1; i <= k; i++) {
+      if (s[i] == "..") { if (n2) n2--; continue }
+      if (s[i] != "" && s[i] != ".") o[++n2] = s[i]
+    }
+    for (i = 1; i <= n2; i++) out = out (i > 1 ? "/" : "") o[i]
+    return out
+  }
+  function ref(w, nm, pre, k, q, base, m, t, j, lit, link, seg, part, sib, hit) {
+    while (match(w, /[A-Za-z0-9_.\/+\001-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
       nm = substr(w, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(w, RSTART - 1, 1) : ""
       w = substr(w, RSTART + RLENGTH)
       if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
-      sub(/^(\.?\.?\/)+/, "", nm)
-      k = split(nm, q, "/"); base = q[k]
-      if (k == 1 && pre != "$" && pre != "}" && ((d base) in isf)) { add(f, d base); continue }
+      gsub(/\001/, " ", nm)
+      lit = (pre != "$" && pre != "}")
+      seg = split(nm, q, "/"); part = ""; link = 0
+      for (j = 1; j < seg; j++) {
+        part = part q[j]
+        if ((norm(part) in isf) || (norm(d part) in isf)) link = 1
+        part = part "/"
+      }
+      sib = norm(d nm); nm = norm(nm)
+      k = split(nm, q, "/"); base = q[k]; hit = 0
+      if (lit && (sib in isf)) { add(f, sib); hit = 1 }
+      if (k == 1 && lit && (base in isf)) { add(f, base); hit = 1 }
+      if (k == 1 && hit && !link) continue
       m = split(byname[base], t, "\n")
-      for (j = 2; j <= m; j++) if (k == 1 || t[j] == nm || substr(t[j], length(t[j]) - length(nm)) == "/" nm) add(f, t[j])
+      for (j = 2; j <= m; j++) if (k == 1 || t[j] == nm || substr(t[j], length(t[j]) - length(nm)) == "/" nm) { add(f, t[j]); hit = 1 }
+      if (!hit || link) for (j = 2; j <= m; j++) add(f, t[j])
+    }
+  }
+  function operands(c, w) {
+    while (match(c, /(^|[;&|{(![:space:]])(source|\.)[[:space:]]+/)) {
+      c = substr(c, RSTART + RLENGTH)
+      if (!match(c, /^([^[:space:];&|<>"\047]|"[^"]*"|\047[^\047]*\047)+/)) continue
+      w = substr(c, 1, RLENGTH)
+      gsub(/[[:space:]]/, "\001", w); gsub(/["\047]/, "", w)
+      ref(w)
     }
   }
   FILENAME == ARGV[1] { isf[$0] = 1; k = split($0, q, "/"); byname[q[k]] = byname[q[k]] "\n" $0; next }
@@ -518,10 +561,10 @@ sort -u "$list" | awk '
     d = f; sub(/[^\/]*$/, "", d)
     if (directive) { ref(c); next }
     sub(/[[:space:]]#.*$/, "", c)
-    while (sub(/\$\([^()]*\)/, "$X", c)) { }
-    while (match(c, /(^|[;&|{(![:space:]])(source|\.)[[:space:]]+/)) {
-      c = substr(c, RSTART + RLENGTH)
-      w = c; sub(/[[:space:];&|<>].*$/, "", w); ref(w)
+    operands(c)
+    if (sub(/\$\([^()]*\)/, "$X", c)) {
+      while (sub(/\$\([^()]*\)/, "$X", c)) { }
+      operands(c)
     }
     next
   }
@@ -531,12 +574,13 @@ sort -u "$list" | awk '
       m = split(dep[queue[h]], t, "\n")
       for (j = 2; j <= m; j++) if (!(t[j] in seen)) { seen[t[j]] = 1; queue[++n] = t[j]; print t[j] }
     }
-  }' "$list.n" "$list.g" - > "$list.s" || run_all "forward closure failed"
+  }' "$list.n" "$list.g" "$list.q" > "$list.s" || run_all "forward closure failed"
 cat "$list.s" >> "$list" || run_all "forward closure failed"
-rm -f "$list.n" "$list.s"
+rm -f "$list.n" "$list.s" "$list.q"
 
 grep -q '^"' "$list" && run_all "path needing quotes in the neighbour set"
-files=$(sort -u "$list" | while IFS= read -r p; do [ -f "$p" ] && printf '%s\n' "$p"; done)
+sort -u "$list" > "$list.q" || run_all "neighbour sort failed"
+files=$(while IFS= read -r p; do if [ -f "$p" ]; then printf '%s\n' "$p"; fi; done < "$list.q") || run_all "neighbour list failed"
 [ -n "$files" ] || { echo "shellcheck-pr-range: nothing lintable (only deletions)" >&2; [ "$dry" = 1 ] && echo "FILES"; exit 0; }
 
 if [ "$dry" = 1 ]; then echo "shellcheck-pr-range: selection took $((SECONDS - t_sel))s" >&2; echo "FILES"; printf '%s\n' "$files"; exit 0; fi
