@@ -70,20 +70,20 @@ verdict() {
         fail "setup: write-verdict $(tail -n 1 "$w/out")"
 }
 check() {
-    bash -c '. "$1/scripts/lib/pr-head-reviewed.sh" && pr_head_reviewed "$PWD" "$PWD/.git" "$2"' _ "$src" "$h" >"$w/out" 2>&1
+    bash -c '. "$1/scripts/lib/pr-head-reviewed.sh" && pr_head_reviewed "$PWD" "$PWD/.git" "$2"' _ "$src" "$h" >"$w/check-$1.out" 2>&1
     rc=$?
     echo "   exit $rc"
 }
 
 echo "== signed judge GO without a repeat-ruling"
 verdict unruled "no ruling line"
-check
+check unruled
 unruled_rc=$rc
 
 echo
 echo "== signed judge GO with a repeat-ruling, no critic row at this head"
 verdict ruled "repeat-ruling: cut drop the retry layer"
-check
+check ruled
 ruled_rc=$rc
 
 bad=""
@@ -95,5 +95,9 @@ if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
+for f in "$w"/check-*.out; do
+    echo "-- ${f##*/}"
+    cat "$f"
+done
 echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
