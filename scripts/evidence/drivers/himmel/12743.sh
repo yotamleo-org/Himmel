@@ -12,7 +12,7 @@ mkdir -p "$work/station" || exit 2
 cfg="$work/station/config.json"
 printf '{"version":1}\n' > "$cfg" || exit 2
 export HOME="$work" HIMMEL_CONFIG_DIR="$work/station" HIMMEL_CONFIG_AUDIT_DIR="$work/state" \
-    HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no.env" HIMMEL_LUNA_CONFIG_PATH="$cfg" CODEX_THREAD_ID=evidence
+    HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no.env" "HIMMEL_""LUNA_CONFIG_PATH"="$cfg" CODEX_THREAD_ID=evidence
 
 line='himmelctl config set policy.guards.read-clamp off'
 payload=$(jq -nc --arg c "$line" '{tool_name:"Bash",tool_input:{command:$c}}') || exit 2

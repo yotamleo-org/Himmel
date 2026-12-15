@@ -67,6 +67,8 @@ chain() {
     entry "$end" sh 1 sh
 }
 chain 10; eq "control: a short chain is admitted" ok "$(under "$FX")"
+chain 10; entry 1010 sh 0 sh; eq "a chain whose top parent lies outside the pid namespace is admitted" ok "$(under "$FX")"
+chain 10; entry 1010 claude 0 claude; has "and a harness at that top still refuses" "pid 1010 (claude)" "$(under "$FX")"
 chain 65; has "a chain over 64 hops refuses" "cannot walk" "$(under "$FX")"
 
 has "requireTty refuses a pipe" "not a terminal" "$(under "$CLEAN" '{"requireTty":true}' </dev/null)"

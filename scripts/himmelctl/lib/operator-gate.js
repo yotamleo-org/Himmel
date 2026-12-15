@@ -65,7 +65,8 @@ function ancestorReasons(start, lookup) {
   try {
     let pid = start();
     for (let hops = 0; ; hops += 1) {
-      if (pid < 1) throw new Error('the chain ends before pid 1');
+      if (pid === 0) break;
+      if (pid < 0) throw new Error('the chain ends before pid 1');
       if (hops >= MAX_HOPS) throw new Error(`more than ${MAX_HOPS} hops`);
       const proc = lookup(pid);
       const name = harnessName(proc);
