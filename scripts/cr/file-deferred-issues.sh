@@ -120,7 +120,7 @@ done
 if [ "$INPUT" = "-" ]; then
     INPUT_CONTENT=$(cat)
 elif [ -f "$INPUT" ] && [ -r "$INPUT" ]; then
-    INPUT_CONTENT=$(cat "$INPUT")
+    INPUT_CONTENT=$(cat -- "$INPUT")
 else
     echo "ERR file-deferred-issues: --input file not readable: $INPUT" >&2
     exit 1
@@ -181,8 +181,8 @@ for (const a of rows) {
   amends.set(k, Object.assign({}, amends.get(k), a.set));
 }
 const findings = rows
-  .filter((r) => r.kind === "finding" && ((r.branch || "") === "" || r.branch === e.BRANCH))
-  .map((r) => Object.assign({}, r, amends.get(key("", r.head, r)), r.branch ? amends.get(key(r.branch, r.head, r)) : {}));
+  .filter((r) => r.kind === "finding" && r.branch === e.BRANCH)
+  .map((r) => Object.assign({}, r, amends.get(key(r.branch, r.head, r))));
 const matches = (item, r) => {
   if (normalizeFileAnchor(r.file) !== item.anchor) return false;
   if (!r.text) return false;

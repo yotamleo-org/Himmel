@@ -231,6 +231,27 @@ out=$(run TST "" github --import --dry-run --input "$NIT" --head "$HEAD_SHA"); r
 assert_eq "TX6 → exit 1" "1" "$rc"
 assert_eq "TX6 writes no row" "0" "$(rows)"
 
+echo "TEST: TX7 a row or amend with no branch never stands for this branch's finding"
+UNSCOPED="$TMP_ROOT/unscoped.txt"
+printf '%s\n' "src/c.ts:3: NIT: $S tidy this. do it." >"$UNSCOPED"
+printf '%s\n' '{"kind":"finding","head":"'"$HEAD_SHA"'","finding_id":"u1","file":"src/c.ts","line":"3","text":"'"$S"' tidy this. do it.","verdict":"fixed"}' >"$LEDGER"
+out=$(run TST "" github --pr 1 --input "$UNSCOPED"); rc=$?
+assert_eq "TX7 unscoped fixed row → exit 4" "4" "$rc"
+out=$(run TST "" github --import --input "$UNSCOPED" --head "$HEAD_SHA"); rc=$?
+assert_eq "TX7 import still records the branch's row" "0 1" "$rc $(grep -c '"branch":"feat/tst-5-fixture"' "$LEDGER")"
+id=$(sed -n 's/.*"finding_id":"\(rt-[0-9a-f]*\)".*/\1/p' "$LEDGER" | head -n 1)
+printf '%s\n' '{"kind":"amend","branch":"","target_head":"'"$HEAD_SHA"'","finding_id":"'"$id"'","set":{"verdict":"fixed"}}' >>"$LEDGER"
+out=$(HOME="$TMP_ROOT/nohome" run TST "" github --pr 1 --input "$UNSCOPED"); rc=$?
+assert_eq "TX7 unscoped amend → exit 4" "4" "$rc"
+
+echo "TEST: TX8 a dash-prefixed input name is read as a file, not a cat option"
+printf '%s\n' "src/c.ts:3: NIT: $S tidy this. do it." >"$REPO/--version"
+: >"$LEDGER"
+out=$(run TST "" github --pr 1 --input --version); rc=$?
+rm -f "$REPO/--version"
+assert_eq "TX8 → exit 4" "4" "$rc"
+assert_contains "TX8 reads the finding" "$out" "1 of 1 review findings"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

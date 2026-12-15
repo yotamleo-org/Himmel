@@ -54,7 +54,7 @@ fi
 if [ "$INPUT" = "-" ]; then
     INPUT_CONTENT=$(cat)
 elif [ -f "$INPUT" ] && [ -r "$INPUT" ]; then
-    INPUT_CONTENT=$(cat "$INPUT")
+    INPUT_CONTENT=$(cat -- "$INPUT")
 else
     echo "ERR emit-gate-fail: --input file not readable: $INPUT" >&2
     exit 1
