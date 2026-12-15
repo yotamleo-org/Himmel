@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Promise: check-bash32-parse.sh never passes a parser or a sweep it cannot prove, and names every file bash 3.2 rejects.
+# Usage: test-check-bash32-parse.sh [--bash <bash 3.2>]; without one it tries /bin/bash, then ~/.local/opt/bash-3.2.57.
+# Stub rows always run; the real-parser rows are skipped when no bash 3.2 exists. bash 3.2-safe.
+# shellcheck disable=SC2016 # single-quoted text is fixture source, expanded later
+set -u
+
+here="$(CDPATH='' cd "$(dirname "$0")" && pwd)" || exit 1
+root="$(CDPATH='' cd "$here/../.." && pwd)" || exit 1
+gate="$here/check-bash32-parse.sh"
+# shellcheck source=../lib/prim.sh
+. "$root/scripts/lib/prim.sh" || exit 1
+
+is32() {
+    [ -x "$1" ] || return 1
+    [ "$("$1" -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"' 2>/dev/null)" = 3.2 ]
+}
+
+bash32=""
+if [ "${1:-}" = --bash ]; then
+    bash32="${2:-}"
+    is32 "$bash32" || { echo "FAIL --bash '$bash32' is not a bash 3.2"; exit 1; }
+elif is32 /bin/bash; then
+    bash32=/bin/bash
+elif is32 "${HOME:-}/.local/opt/bash-3.2.57/bash"; then
+    bash32="$HOME/.local/opt/bash-3.2.57/bash"
+fi
+
+t="$(tmpdir)" || exit 1
+trap 'rm -rf "$t"' EXIT
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
+fails=0
+fail() {
+    echo "FAIL $1"
+    fails=$((fails + 1))
+}
+row() {
+    local name="$1" want="$2" text="$3" dir="$4" rc
+    shift 4
+    out="$(cd "$dir" && bash "$gate" "$@" 2>&1)"
+    rc=$?
+    if [ "$rc" = "$want" ] && printf '%s\n' "$out" | grep -qF -- "$text"; then
+        echo "ok   $name"
+    else
+        fail "$name (rc=$rc, wanted $want with '$text')"
+        printf '%s\n' "$out"
+    fi
+}
+last() {
+    if [ "$(printf '%s\n' "$out" | tail -n 1)" = "$2" ]; then
+        echo "ok   $1"
+    else
+        fail "$1 (last line is not '$2')"
+    fi
+}
+repo() {
+    mkdir -p "$1" && git -C "$1" init -q || exit 1
+}
+stub() {
+    { echo '#!/bin/sh'; cat; } >"$t/$1" && chmod +x "$t/$1" || exit 1
+}
+
+stub stub5 <<'EOF'
+[ "$1" = -c ] && { echo 5.3; exit 0; }
+exit 0
+EOF
+stub stub-accept <<'EOF'
+[ "$1" = -c ] && echo 3.2
+exit 0
+EOF
+stub stub-127 <<'EOF'
+[ "$1" = -c ] && { echo 3.2; exit 0; }
+exit 127
+EOF
+stub stub-smart <<'EOF'
+[ "$1" = -c ] && { echo 3.2; exit 0; }
+for f in "$@"; do :; done
+[ -f "$f" ] || exit 127
+grep -qF 'case a in a)' "$f" || exit 0
+echo "$f: syntax error near unexpected token" >&2
+exit 2
+EOF
+
+repo "$t/empty"
+mkdir -p "$t/plain" "$t/garbage" "$t/shim" || exit 1
+
+row "U1 no arguments is a usage refusal" 2 usage "$t/empty"
+row "U2 a bash 5 parser is refused" 2 "not bash 3.2: 5.3" "$t/empty" --bash "$t/stub5"
+row "U3 an accept-all parser is refused" 2 "accepted the RED control" "$t/empty" --bash "$t/stub-accept"
+
+echo garbage >"$t/garbage/bash-3.2.57.tar.gz"
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/curl-ran" >"$t/shim/curl"
+chmod +x "$t/shim/curl" || exit 1
+PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" "$t/empty" --build "$t/garbage"
+[ ! -e "$t/curl-ran" ] || fail "U4 a tarball already there was fetched again"
+rm -f "$t/shim/curl"
+
+row "U5 a broken parser is refused" 2 "rejected the valid control (rc=127)" "$t/empty" --bash "$t/stub-127"
+GIT_CEILING_DIRECTORIES="$t" row "U6 outside a git repo is refused" 2 "cannot list tracked files" "$t/plain" --bash "$t/stub-smart"
+row "U7 an empty repo is a clean sweep" 0 "checked=0 bad=0" "$t/empty" --bash "$t/stub-smart"
+last "U7 last line" "checked=0 bad=0"
+
+real_git="$(command -v git)" || exit 1
+printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim/git"
+chmod +x "$t/shim/git" || exit 1
+PATH="$t/shim:$PATH" row "U8 a failed ls-files is refused" 2 "cannot list tracked files (rc=1)" "$t/empty" --bash "$t/stub-smart"
+
+if [ -z "$bash32" ]; then
+    echo "SKIP real-bash-3.2 rows: no bash 3.2 found"
+else
+    repo "$t/g"
+    cat >"$t/g/ok.sh" <<'EOF'
+x=$(case a in (a) echo y;; esac)
+body() { cat <<'IN'
+it's `fine`
+IN
+}
+y=$(body)
+EOF
+    git -C "$t/g" add ok.sh || exit 1
+    row "G1 both fixed shapes parse" 0 "self-check: bash 3.2 at" "$t/g" --bash "$bash32"
+    last "G1 count" "checked=1 bad=0"
+
+    printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$t/g/red.sh"
+    row "G4 an untracked file is out of scope" 0 "checked=1 bad=0" "$t/g" --bash "$bash32"
+    git -C "$t/g" add red.sh || exit 1
+    row "G2 a bare case pattern fails" 1 "FAIL red.sh: " "$t/g" --bash "$bash32"
+    last "G2 count" "checked=2 bad=1"
+
+    cat >"$t/g/hd.sh" <<'EOF'
+x=$(cat <<'IN'
+`
+IN
+)
+EOF
+    git -C "$t/g" add hd.sh || exit 1
+    row "G3 a backtick heredoc in a substitution fails" 1 "FAIL hd.sh: " "$t/g" --bash "$bash32"
+    last "G3 count" "checked=3 bad=2"
+    if [ "$(printf '%s\n' "$out" | grep '^FAIL ' | cut -d: -f1 | tr '\n' ' ')" = "FAIL hd.sh FAIL red.sh " ]; then
+        echo "ok   G3 FAIL lines are in path order"
+    else
+        fail "G3 FAIL lines are not in path order"
+    fi
+
+    row "G5 every tracked .sh of this checkout parses" 0 " bad=0" "$root" --bash "$bash32"
+
+    repo "$t/m"
+    echo ':' >"$t/m/missing.sh"
+    git -C "$t/m" add missing.sh && rm "$t/m/missing.sh" || exit 1
+    row "G6 an unreadable tracked file is refused" 2 "parser failed on missing.sh" "$t/m" --bash "$bash32"
+fi
+
+if [ "$fails" -ne 0 ]; then
+    echo "$fails failed"
+    exit 1
+fi
+echo "all passed"

@@ -1,73 +1,70 @@
 #!/usr/bin/env bash
-# evidence: the four bash-3.2-unparseable sites (critic-seal, test-ready-check-b, two docs suites) now use a parse-only form, each file passes bash -n, and the two hoisted heredoc values hash to the base bytes.
-# not-shown: the real bash 3.2 parse (no bash 3.2 exists in the sandbox; station run and macOS run prove it)
-# not-shown: the four suites' results before and after
+# Promise: a CI bash 3.2 parse gate that can pass without proving its parser or finishing its sweep would let macOS breakage land.
+# evidence: check-bash32-parse.sh exits 2 for every parser or sweep it cannot prove, and names a tracked unparseable file with exit 1.
+# not-shown: the real bash 3.2 parse and the two workflow steps (the sandbox has no bash 3.2; the suite, ci.yml and macos-cadence prove them)
+# shellcheck disable=SC2016 # single-quoted text is fixture source, expanded later
 set -u
 
-kit=scripts/handover/chief-kit
-docs=scripts/docs
-seal=$kit/critic-seal.sh
-ready=$kit/test-ready-check-b.sh
-helpers=$docs/test-plugin-skill-helpers.sh
-catalog=$docs/test-tooling-catalog.sh
-for f in "$seal" "$ready" "$helpers" "$catalog"; do
-    [ -f "$f" ] || { echo "EVIDENCE-CLAIM fails: $f is absent at this commit"; exit 1; }
-done
+gate=$PWD/scripts/ci/check-bash32-parse.sh
+[ -f "$gate" ] || { echo "EVIDENCE-CLAIM fails: the parse gate is absent at this commit"; exit 1; }
+# shellcheck source=../../../lib/prim.sh
+. scripts/lib/prim.sh || { echo "EVIDENCE-CLAIM fails: cannot load prim.sh"; exit 1; }
+d=$(tmpdir) || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
+trap 'rm -rf "$d"' EXIT
+
+stub() { { echo '#!/bin/sh'; cat; } >"$d/$1" && chmod +x "$d/$1"; }
+stub stub-accept <<'EOF'
+[ "$1" = -c ] && echo 3.2
+exit 0
+EOF
+stub stub-127 <<'EOF'
+[ "$1" = -c ] && { echo 3.2; exit 0; }
+exit 127
+EOF
+stub stub-smart <<'EOF'
+[ "$1" = -c ] && { echo 3.2; exit 0; }
+for f in "$@"; do :; done
+[ -f "$f" ] || exit 127
+grep -qF 'case a in a)' "$f" || exit 0
+echo "$f: syntax error near unexpected token" >&2
+exit 2
+EOF
+
+mkdir "$d/plain" "$d/empty" "$d/gone" "$d/red" "$d/garbage" "$d/shim"
+for r in empty gone red; do git -C "$d/$r" init -q; done
+echo ':' >"$d/gone/missing.sh"
+git -C "$d/gone" add missing.sh && rm "$d/gone/missing.sh"
+echo ':' >"$d/red/ok.sh"
+printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$d/red/red.sh"
+git -C "$d/red" add ok.sh red.sh
+echo garbage >"$d/garbage/bash-3.2.57.tar.gz"
+printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$d/shim/git"
+chmod +x "$d/shim/git"
 
 bad=""
-expect() {
-    local got
-    got=$(grep -F -c -- "$4" "$2")
-    echo "$1: $got line(s), wanted $3"
-    [ "$got" = "$3" ] || bad="$bad $1"
-}
-
-IFS= read -r f2_old <<'EOF'
-case "$text" in *[!\ -~$'\t']*)
-EOF
-IFS= read -r f2_new <<'EOF'
-case "$text" in (*[!\ -~$'\t']*)
-EOF
-expect F2-old-form "$seal" 0 "$f2_old"
-expect F2-leading-paren "$seal" 1 "$f2_new"
-
-# shellcheck disable=SC2016
-{
-    expect F3-old-form "$ready" 0 'case "$mode" in no)'
-    expect F3-leading-paren "$ready" 1 'case "$mode" in (no) RUN_FLAGS="--contract no" ;; (yes) RUN_FLAGS="--contract yes" ;; (only7) RUN_MODE=only7 ;; esac'
-    expect F4-old-S_POS "$helpers" 0 "S_POS=\$(cat <<'EOF'"
-    expect F4-old-V_PR "$helpers" 0 "V_PR=\$(cat <<'EOF'"
-    expect F4-new-S_POS "$helpers" 1 'S_POS=$(s_pos_text)'
-    expect F4-new-V_PR "$helpers" 1 'V_PR=$(v_pr_text)'
-    expect F5-old-form "$catalog" 0 "out=\$(python3 -I - \"\$SEEDPAGE\" \"\$ROOT\" <<'PY'"
-    expect F5-function "$catalog" 1 'sources_check() {'
-    expect F5-call "$catalog" 1 'out=$(sources_check "$SEEDPAGE" "$ROOT")'
-}
-
-for f in "$seal" "$ready" "$helpers" "$catalog"; do
-    if /bin/bash -n "$f"; then
-        echo "bash -n $f: ok"
+run() {
+    local name=$1 want=$2 text=$3 dir=$4 out rc
+    shift 4
+    out=$(cd "$d/$dir" && GIT_CEILING_DIRECTORIES=$d /bin/bash "$gate" "$@" 2>&1)
+    rc=$?
+    if [ "$rc" = "$want" ] && printf '%s\n' "$out" | grep -qF -- "$text"; then
+        echo "$name: exit $rc, '$text'"
     else
-        echo "bash -n $f: parse error"
-        bad="$bad parse"
+        echo "$name: exit $rc, wanted $want with '$text'"
+        bad="$bad $name"
     fi
-done
+}
 
-S_POS=""
-V_PR=""
-eval "$(sed -n '/^s_pos_text()/,/^}/p; /^v_pr_text()/,/^}/p' "$helpers")"
-if command -v s_pos_text >/dev/null && command -v v_pr_text >/dev/null; then
-    S_POS=$(s_pos_text)
-    V_PR=$(v_pr_text)
-fi
-got=$(printf '%s|' "$S_POS" "$V_PR" | sha256sum)
-got=${got%% *}
-if [ "$got" = ef502d01923f2a5ec261b288f6321a5d57c9de8f7c3641e4ac4eb1f5d19a025f ]; then
-    echo "F4 values: same bytes as the base"
-else
-    echo "F4 values: differ from the base"
-    bad="$bad F4-values"
-fi
+run bash5 2 "not bash 3.2" empty --bash /bin/bash
+run accept-all 2 "accepted the RED control" empty --bash "$d/stub-accept"
+run broken-127 2 "rejected the valid control" empty --bash "$d/stub-127"
+run tampered-tarball 2 "sha256 mismatch" empty --build "$d/garbage"
+run not-a-repo 2 "cannot list tracked files" plain --bash "$d/stub-smart"
+PATH="$d/shim:$PATH" run failed-ls-files 2 "cannot list tracked files" empty --bash "$d/stub-smart"
+run empty-repo 0 "checked=0 bad=0" empty --bash "$d/stub-smart"
+run unreadable-file 2 "parser failed on missing.sh" gone --bash "$d/stub-smart"
+run red-file 1 "FAIL red.sh" red --bash "$d/stub-smart"
+run red-count 1 "checked=2 bad=1" red --bash "$d/stub-smart"
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"

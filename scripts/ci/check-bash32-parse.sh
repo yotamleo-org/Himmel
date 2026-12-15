@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# check-bash32-parse.sh --bash <bash 3.2> | --build <dir>: `bash -n` every tracked *.sh of the cwd's git top level.
+# Exit 0 all parse; 1 one does not; 2 refused (usage, build, self-check, enumeration, non-syntax parser failure).
+# bash 3.2-safe; --build fetches and verifies the pinned source and leaves <dir>/bash.
+# shellcheck disable=SC2016 # single-quoted text is fixture source, expanded later
+set -u
+
+BASH32_SHA256=3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4
+BASH32_URL=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+
+refuse() { echo "check-bash32-parse: $1" >&2; exit 2; }
+usage() { refuse "usage: check-bash32-parse.sh --bash <path> | --build <dir>"; }
+
+lib="$(CDPATH='' cd "$(dirname "$0")/../lib" && pwd)" || refuse "cannot find scripts/lib"
+# shellcheck source=../lib/prim.sh
+. "$lib/prim.sh" || refuse "cannot load scripts/lib/prim.sh"
+# shellcheck source=../lib/sha256-bin.sh
+. "$lib/sha256-bin.sh" || refuse "cannot load scripts/lib/sha256-bin.sh"
+
+[ "$#" -eq 2 ] && [ -n "$2" ] || usage
+case "$1" in
+    --bash | --build) ;;
+    *) usage ;;
+esac
+
+work="$(tmpdir)" || refuse "cannot make a temp dir"
+trap 'rm -rf "$work"' EXIT
+
+build() {
+    local dir="$1" tarball got
+    mkdir -p "$dir" || refuse "cannot make $dir"
+    dir="$(CDPATH='' cd "$dir" && pwd)" || refuse "cannot enter $1"
+    tarball="$dir/bash-3.2.57.tar.gz"
+    rm -f "$dir/bash" || refuse "cannot remove a stale $dir/bash"
+    if [ ! -f "$tarball" ]; then
+        curl -fsSL --retry 3 -o "$work/fetched" "$BASH32_URL" || refuse "cannot fetch $BASH32_URL"
+        mv "$work/fetched" "$tarball" || refuse "cannot store $tarball"
+    fi
+    got="$(sha256_hex "$tarball")" || refuse "cannot hash $tarball"
+    [ "$got" = "$BASH32_SHA256" ] || refuse "sha256 mismatch for $tarball"
+    tar -xzf "$tarball" -C "$work" || refuse "cannot unpack $tarball"
+    if ! (
+        cd "$work/bash-3.2.57" || exit 1
+        ./configure --without-bash-malloc CC="gcc -O1 -std=gnu89 -Wno-implicit-function-declaration -Wno-implicit-int -Wno-incompatible-pointer-types -Wno-int-conversion" &&
+            make bash
+    ) >"$work/build.log" 2>&1; then
+        tail -n 40 "$work/build.log" >&2
+        refuse "building bash 3.2.57 failed"
+    fi
+    cp "$work/bash-3.2.57/bash" "$dir/bash" || refuse "the build produced no bash"
+    bash32="$dir/bash"
+}
+
+if [ "$1" = --build ]; then
+    build "$2"
+else
+    bash32="$2"
+    case "$bash32" in
+        /*) ;;
+        */*) bash32="$PWD/$bash32" ;;
+    esac
+fi
+
+# swallow-ok: a parser that cannot run the probe is refused on the next two lines
+version="$("$bash32" -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"' </dev/null 2>/dev/null)"
+rc=$?
+[ "$rc" -eq 0 ] || refuse "not bash 3.2: rc=$rc"
+[ "$version" = 3.2 ] || refuse "not bash 3.2: $version"
+
+parse() {
+    err="$(LC_ALL=C "$bash32" -n -- "$1" </dev/null 2>&1 >/dev/null)"
+    rc=$?
+}
+
+printf '%s\n' 'x=$(case a in (a) echo y;; esac)' >"$work/valid.sh" || refuse "cannot write the valid control"
+printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$work/red.sh" || refuse "cannot write the RED control"
+parse "$work/valid.sh"
+[ "$rc" -eq 0 ] || refuse "bash at $bash32 rejected the valid control (rc=$rc)"
+parse "$work/red.sh"
+[ "$rc" -ne 0 ] || refuse "bash at $bash32 accepted the RED control"
+case "$err" in
+    *'syntax error'*) ;;
+    *) refuse "bash at $bash32 failed the RED control without a syntax error (rc=$rc)" ;;
+esac
+echo "self-check: bash 3.2 at $bash32; valid control ok; RED control rejected"
+
+top="$(git rev-parse --show-toplevel)"
+rc=$?
+[ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
+cd "$top" || refuse "cannot enter $top"
+git ls-files -z '*.sh' >"$work/files"
+rc=$?
+[ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
+
+checked=0
+bad=0
+while IFS= read -r -d '' file; do
+    checked=$((checked + 1))
+    parse "$file"
+    [ "$rc" -eq 0 ] && continue
+    case "$err" in
+        *'syntax error'* | *'unexpected EOF'*) ;;
+        *) refuse "parser failed on $file (rc=$rc)" ;;
+    esac
+    bad=$((bad + 1))
+    echo "FAIL $file: ${err%%$'\n'*}"
+done <"$work/files"
+
+echo "checked=$checked bad=$bad"
+[ "$bad" -eq 0 ]
