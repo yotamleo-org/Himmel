@@ -29,7 +29,7 @@ g() { env -i PATH="/usr/bin:/bin" HOME="$w/home" git -C "$r" "$@"; }
 lint() { (cd "$r" && env -i PATH="/usr/bin:/bin" HOME="$w/home" TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 > "$w/lint.out" 2>&1); }
 
 echo "== temp path lint on the two sandbox mount lines"
-lint || { cat "$w/lint.out"; fail "the sandbox mount lines are rejected"; }
+lint || fail "the lint rejected $(grep -c 'literal tmp path' "$w/lint.out") sandbox mount line(s)"
 
 echo "== temp path lint on a host temp path in the same file"
 printf 'echo %s/leak\n' "$t" >> "$r/scripts/ci/run-shell-tests.sh" || fail "no control write"
