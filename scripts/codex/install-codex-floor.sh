@@ -60,4 +60,4 @@ if ! python3 -c 'import os,sys; os.link(sys.argv[1], sys.argv[2])' "$TMP" "$TARG
   fail_write
 fi
 echo "CHANGED: installed $TARGET"
-echo "Restart any running Codex (and its app-server daemon) so it reloads the policy."
+echo "Restart any running Codex (and its app-server) so it reloads the policy."
