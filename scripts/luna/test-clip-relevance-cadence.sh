@@ -113,7 +113,7 @@ check "the weekly runbook is the prompt" 'grep -q -- "/clip-relevance-weekly" "$
 check "repo search is the Grep tool: no Bash git grep, whose -O flag runs a command" 'grep -q -- "--tools Read,Grep,Write,Bash" "$REAL_PF" && ! grep -q "Bash(git" "$REAL_PF"'
 check "the Jira key is baked, since cron has none" 'grep -q "JIRA_PROJECT_KEY=HIMMEL" "$REAL_PF"'
 check "the runner's --allowedTools is exactly the expected eight entries: Jira list and get only, writes allowed by an Edit rule on the note folder (Write(path) rules match nothing), no bare Edit, Write or Bash(node ...)" \
-    '[ "$(allowed_in_runner "$REAL_PF")" = "$ALLOWED_EXPECT" ] && [ "$(allowed_in_runner "$REAL_PF" | wc -l)" = 8 ]'
+    '[ "$(allowed_in_runner "$REAL_PF")" = "$ALLOWED_EXPECT" ] && [ "$(allowed_in_runner "$REAL_PF" | wc -l | tr -d " ")" = 8 ]'
 check "the runner's --tools is exactly Read,Grep,Write,Bash" '[ "$(sed -n "s/.*--tools \([^ ]*\) --allowedTools.*/\1/p" "$REAL_PF")" = "Read,Grep,Write,Bash" ]'
 check "the runner hands the result to finish" 'grep -q "clip-relevance-cadence.sh.* finish " "$REAL_PF"'
 LUNA_VAULT_PATH=/data/luna bash "$CAD" arm --force >/dev/null 2>&1
@@ -194,7 +194,7 @@ printf 'PROCEED\n' >"$TMP/verdict"; rm -f "$TMP/send.log" "$TMP/alerts.log"
 export ANTHROPIC_API_KEY=sk-test-sentinel ANTHROPIC_AUTH_TOKEN=tok-test-sentinel
 bash "$RUNNER" >"$TMP/fire-ok.out" 2>&1; rc=$?
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
-check "PROCEED runs claude once, rc 0" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/claude.calls")" = 1 ]'
+check "PROCEED runs claude once, rc 0" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/claude.calls" | tr -d " ")" = 1 ]'
 check "PROCEED writes no skip alert row" '[ "$(skip_rows)" = 0 ]'
 cp "$TMP/runner/clip-relevance-cadence.log" "$TMP/fire-ok.log.keep"
 printf 'SKIPPED-BANK\n' >"$TMP/verdict"; bash "$RUNNER" >/dev/null 2>&1
@@ -232,7 +232,7 @@ check "claude is told the note path it must write, and the primary checkout whos
 rm -f "$TMP/send.log"
 bash "$RUNNER" >"$TMP/fire-third.out" 2>&1
 check "a third run writes 2026-11-20-3.md and leaves the first two alone" \
-    '[ -s "$TMP/notes/2026-11-20-3.md" ] && [ "$(cksum "$TMP/notes/2026-11-20.md")" = "$first_sum" ] && [ "$(ls "$TMP/notes" | wc -l)" = 3 ] && grep -q "^Note: specs/audits/clip-relevance/2026-11-20-3.md$" "$TMP/send.log"'
+    '[ -s "$TMP/notes/2026-11-20-3.md" ] && [ "$(cksum "$TMP/notes/2026-11-20.md")" = "$first_sum" ] && [ "$(ls "$TMP/notes" | wc -l | tr -d " ")" = 3 ] && grep -q "^Note: specs/audits/clip-relevance/2026-11-20-3.md$" "$TMP/send.log"'
 rm -f "$TMP/notes/2026-11-20-2.md" "$TMP/notes/2026-11-20-3.md"
 dups=0; bad_rep=""
 for rep in $(seq 1 20); do

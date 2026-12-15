@@ -434,7 +434,7 @@ if command -v python3 >/dev/null 2>&1; then
     contains 're-rendering after the change reads tracker=ok again' "$(t3933)" ' tracker=ok'
     printf '%s\t%s\t%s\t%s\n' $KP-2 v1.0.1 bugs 1 >> "$t3933_plan/stage3/placement.tsv"
     contains 'a plan file change reads tracker=STALE' "$(t3933)" ' tracker=STALE:'
-    head -n -1 "$t3933_plan/stage3/placement.tsv" > "$t3933_plan/stage3/placement.tmp" && mv "$t3933_plan/stage3/placement.tmp" "$t3933_plan/stage3/placement.tsv"
+    sed '$d' "$t3933_plan/stage3/placement.tsv" > "$t3933_plan/stage3/placement.tmp" && mv "$t3933_plan/stage3/placement.tmp" "$t3933_plan/stage3/placement.tsv"
     t3933_render
     touch -d '5 hours ago' "$t3933_out.published" || exit 1  # gnu-ok: chief kit is Linux-only
     touch -d '2 hours ago' "$t3933_out" || exit 1  # gnu-ok: chief kit is Linux-only
