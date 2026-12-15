@@ -2913,8 +2913,8 @@ _suite_attempts() {
   exec 9>&-
   if [ -n "${_lane_live:-}" ]; then
     if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
-      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.1"; then
-      rm -f "$_lane_live.1"
+      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.$_attempt.1"; then
+      rm -f "$_lane_live.$_attempt.1"
       _lane_worker_stop
       exit 2
     fi
@@ -2932,6 +2932,7 @@ _suite_attempts() {
     timed_out=$((timed_out + 1))
   fi
   wait "$watch_pid" 2>/dev/null
+  watch_pid=''
   rm -f "$rcfile"
   _survivors=""
   [ "$capped" -eq 1 ] || [ ! -s "$survfile" ] || _survivors=$(cat "$survfile")
@@ -2940,13 +2941,15 @@ _suite_attempts() {
   suite_tmp=''
   if [ -n "${_lane_live:-}" ]; then
     if [ "$capped" -eq 0 ]; then
-      if ! printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.2"; then
-        rm -f "$_lane_live.2"
+      if ! printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.$_attempt.2"; then
         _lane_worker_stop
+        rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2"
         exit 2
       fi
     else
-      rm -f "$_lane_live.1" "$_lane_live.2"
+      if ! rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2" || [ -e "$_lane_live.$_attempt.1" ] || [ -e "$_lane_live.$_attempt.2" ]; then
+        exit 2
+      fi
     fi
   fi
 
@@ -2955,7 +2958,11 @@ _suite_attempts() {
   [ "$capped" -eq 0 ] || _live_pgid=""
   _live_check "$_live_pgid"
   _live_rc=$?
-  [ -z "${_lane_live:-}" ] || rm -f "$_lane_live.1" "$_lane_live.2"
+  if [ -n "${_lane_live:-}" ]; then
+    if ! rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2" || [ -e "$_lane_live.$_attempt.1" ] || [ -e "$_lane_live.$_attempt.2" ]; then
+      exit 2
+    fi
+  fi
   suite_pid='' watch_pid=''
   if [ -n "$_survivors" ]; then
     live_msgs="${live_msgs}${_survivors}
@@ -3207,12 +3214,13 @@ _lane_launch() {
   lane_pid[_i]=$!
 }
 _lane_recover_live() {
-  local _f=""
-  if grep -qxF '_live_complete=1' "$1/live.2" 2>/dev/null; then
-    _f="$1/live.2"
-  elif grep -qxF '_live_complete=1' "$1/live.1" 2>/dev/null; then
-    _f="$1/live.1"
-  fi
+  local _f="" _k
+  for _k in 2.2 2.1 1.2 1.1; do
+    if grep -qxF '_live_complete=1' "$1/live.$_k" 2>/dev/null; then
+      _f="$1/live.$_k"
+      break
+    fi
+  done
   [ -n "$_f" ] || return 0
   # shellcheck disable=SC1090  # written by _suite_attempts above
   ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''; . "$_f"; _lane_worker_stop )
