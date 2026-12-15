@@ -499,6 +499,7 @@ base="$2"
 mk() { d="$base/$1"; mkdir -p "$d"; }
 mk pos; printf 'suite_pid=111\n_live_complete=1\n' > "$d/live.1.1"
 echo "POS $(_lane_recover_live "$2/pos")"
+echo "POSENV $(QUOTING_STYLE=c CLICOLOR_FORCE=1 LS_COLORS='di=01;31:fi=01;32' _lane_recover_live "$2/pos")"
 mk tomb; printf 'suite_pid=222\n_live_complete=1\n' > "$d/live.1.1"; : > "$d/live.1.3"
 echo "TOMB $(_lane_recover_live "$2/tomb")"
 mk unread; printf 'suite_pid=333\n_live_complete=1\n' > "$d/live.1.1"; printf 'suite_pid=444\n_live_complete=1\n' > "$d/live.1.2"; chmod 000 "$d/live.1.2"
@@ -510,7 +511,7 @@ SHEOF
   out=$(bash "$sb/recover-harness.sh" "$RUNNER" "$sb" 2>&1)
   if [ "$(id -u)" -eq 0 ]; then
     pass "P16b: skipped as root (chmod 000 stays readable)"
-  elif grepq "$out" -x 'POS STOP:111' && grepq "$out" -x 'TOMB ' && grepq "$out" -x 'UNREAD ' && grepq "$out" -x 'MISSING ' \
+  elif grepq "$out" -x 'POS STOP:111' && grepq "$out" -x 'POSENV STOP:111' && grepq "$out" -x 'TOMB ' && grepq "$out" -x 'UNREAD ' && grepq "$out" -x 'MISSING ' \
      && ! grepq "$out" -F 'command not found'; then
     pass "P16b: recovery sources only the newest readable complete record, and stops at a tombstone or unreadable record"
   else

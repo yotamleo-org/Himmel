@@ -3229,7 +3229,7 @@ _lane_launch() {
 }
 _lane_recover_live() {
   local _f="" _k _grc _entries _nl=$'\n'
-  _entries=$(LC_ALL=C command ls -1A -- "$1" 2>/dev/null) || return 0  # swallow-ok: an unreadable lane directory fails closed, nothing is recovered
+  _entries=$(env -u CLICOLOR -u CLICOLOR_FORCE -u LS_COLORS QUOTING_STYLE=literal LC_ALL=C ls -1A -- "$1" 2>/dev/null) || return 0 # swallow-ok: an unreadable lane directory fails closed, nothing is recovered
   for _k in 2.3 2.2 2.1 1.3 1.2 1.1; do
     case "$_nl$_entries$_nl" in
       *"${_nl}live.${_k}${_nl}"*) ;;
