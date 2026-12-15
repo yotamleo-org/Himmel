@@ -27,8 +27,48 @@ DOT_RE='^(\.|\./+\.?|\./*\*+|\*+)$'
 
 SEGS=''
 SUBS=''
+RS=$'\002'
+SE=0
+subst_end() {
+    local s=$1 j=$2 n=${#1} d=1 q='' c
+    while [ "$j" -lt "$n" ]; do
+        c=${s:j:1}
+        case $q in
+            "'")
+                [ "$c" != "'" ] || q=''
+                ;;
+            '"')
+                if [ "$c" = "$BS" ]; then
+                    j=$((j + 1))
+                elif [ "$c" = '"' ]; then
+                    q=''
+                elif [ "$c" = '$' ] && [ "${s:j+1:1}" = '(' ]; then
+                    subst_end "$s" $((j + 2))
+                    j=$SE
+                fi
+                ;;
+            *)
+                case $c in
+                    "$BS") j=$((j + 1)) ;;
+                    "'") q="'" ;;
+                    '"') q='"' ;;
+                    '(') d=$((d + 1)) ;;
+                    ')')
+                        d=$((d - 1))
+                        if [ "$d" -le 0 ]; then
+                            SE=$j
+                            return
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+        j=$((j + 1))
+    done
+    SE=$((n - 1))
+}
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' pend='' tag line rest j k d w pe=-1
+    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j k w pe=-1
     SEGS=''
     SUBS=''
     while [ "$i" -lt "$n" ]; do
@@ -51,24 +91,17 @@ split_segments() {
                 cur+=$c${s:i+1:1}
                 i=$((i + 1))
             elif [ "$c" = '$' ] && [ "${s:i+1:1}" = '(' ]; then
-                d=1
-                j=$((i + 2))
-                while [ "$j" -lt "$n" ] && [ "$d" -gt 0 ]; do
-                    case ${s:j:1} in
-                        '(') d=$((d + 1)) ;;
-                        ')') d=$((d - 1)) ;;
-                    esac
-                    j=$((j + 1))
-                done
-                SUBS+=${s:i+2:j-i-3}$SEP
-                cur+=$c
+                subst_end "$s" $((i + 2))
+                cursubs+=${s:i+2:SE-i-2}$SEP
+                cur+=${s:i:SE-i+1}
+                i=$SE
             elif [ "$c" = '`' ]; then
                 k=$((i + 1))
                 while [ "$k" -lt "$n" ] && [ "${s:k:1}" != '`' ]; do
                     if [ "${s:k:1}" = "$BS" ]; then k=$((k + 1)); fi
                     k=$((k + 1))
                 done
-                SUBS+=${s:i+1:k-i-1}$SEP
+                cursubs+=${s:i+1:k-i-1}$SEP
                 cur+=${s:i:k-i+1}
                 i=$k
             else
@@ -116,6 +149,8 @@ split_segments() {
                     ;;
                 ';' | '&' | '|' | '(' | ')' | '`')
                     SEGS+=$cur$SEP
+                    SUBS+=$cursubs$RS
+                    cursubs=''
                     cur=''
                     ;;
                 "$NL")
@@ -134,6 +169,8 @@ split_segments() {
                         done
                     done
                     SEGS+=$cur$SEP
+                    SUBS+=$cursubs$RS
+                    cursubs=''
                     cur=''
                     continue
                     ;;
@@ -143,6 +180,7 @@ split_segments() {
         i=$((i + 1))
     done
     SEGS+=$cur
+    SUBS+=$cursubs
 }
 
 TW=()
@@ -167,6 +205,10 @@ tokenize() {
                 if [ "$c" = "$BS" ]; then
                     w+=${s:i+1:1}
                     i=$((i + 1))
+                elif [ "$c" = '$' ] && [ "${s:i+1:1}" = '(' ]; then
+                    subst_end "$s" $((i + 2))
+                    w+=${s:i:SE-i+1}
+                    i=$SE
                 elif [ "$c" = '"' ]; then q=''; else w+=$c; fi
                 ;;
             *)
@@ -320,7 +362,9 @@ paths_hit() {
         ! is_root_word "${PO[k]}" || return 0
     done
     for ((k = 0; k < non; k++)); do
-        [ "${ON[k]}" != --search-path ] || ! is_root_word "${OV[k]}" || return 0
+        case ${ON[k]} in
+            --search-path | --base-directory) ! is_root_word "${OV[k]}" || return 0 ;;
+        esac
     done
     [ "$npo" -le "$skip" ] && [ "$in_root" = 1 ] && return 0
     return 1
@@ -332,6 +376,10 @@ find_check() {
         case ${TW[j]} in
             -H | -L | -P | -O*) j=$((j + 1)) ;;
             -D) j=$((j + 2)) ;;
+            --)
+                j=$((j + 1))
+                break
+                ;;
             *) break ;;
         esac
     done
@@ -359,7 +407,11 @@ find_check() {
                 fi
                 ;;
             -exec | -execdir | -ok | -okdir)
-                while [ "$j" -lt "$nw" ] && [ "${TW[j]}" != ';' ] && [ "${TW[j]}" != '+' ]; do j=$((j + 1)); done
+                v=''
+                while [ "$j" -lt "$nw" ] && [ "${TW[j]}" != ';' ] && { [ "${TW[j]}" != '+' ] || [ "$v" != '{}' ]; }; do
+                    v=${TW[j]}
+                    j=$((j + 1))
+                done
                 j=$((j + 1))
                 ;;
             -fprintf) j=$((j + 2)) ;;
@@ -385,18 +437,22 @@ deny() {
 }
 
 check_text() {
-    local text=$1 depth=$2 in_root=$3 segs subs seg sub i cw body j w k
+    local text=$1 depth=$2 in_root=$3 segs subs seg sub segsubs i cw body j w k nx top dn=0
+    local -a ds
+    ds=()
     split_segments "$text"
     segs=$SEGS
     subs=$SUBS
-    while [ -n "$subs" ]; do
-        sub=${subs%%"$SEP"*}
-        subs=${subs#*"$SEP"}
-        if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root"; fi
-    done
     while :; do
         seg=${segs%%"$SEP"*}
         if [ "$seg" != "$segs" ]; then segs=${segs#*"$SEP"}; else segs=''; fi
+        segsubs=${subs%%"$RS"*}
+        if [ "$segsubs" != "$subs" ]; then subs=${subs#*"$RS"}; else subs=''; fi
+        while [ -n "$segsubs" ]; do
+            sub=${segsubs%%"$SEP"*}
+            segsubs=${segsubs#*"$SEP"}
+            if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root"; fi
+        done
         tokenize "$seg"
         i=0
         cw=''
@@ -423,13 +479,33 @@ check_text() {
                                 ;;
                         esac
                     done
-                    in_root=0
-                    if [ -n "$k" ] && is_root_word "$k"; then in_root=1; fi
+                    nx=0
+                    if [ -n "$k" ] && is_root_word "$k"; then nx=1; fi
+                    if [ "$cw" = pushd ]; then
+                        if [ -n "$k" ]; then
+                            ds[dn]=$in_root
+                            dn=$((dn + 1))
+                            in_root=$nx
+                        elif [ "$dn" -gt 0 ]; then
+                            top=${ds[dn - 1]}
+                            ds[dn - 1]=$in_root
+                            in_root=$top
+                        fi
+                    else
+                        in_root=$nx
+                    fi
                     ;;
-                popd) in_root=0 ;;
+                popd)
+                    if [ "$dn" -gt 0 ]; then
+                        dn=$((dn - 1))
+                        in_root=${ds[dn]}
+                    else
+                        in_root=0
+                    fi
+                    ;;
                 find | gfind) find_check "$i" ;;
                 grep | egrep | fgrep | zgrep | rgrep)
-                    parse_args efmABCdD 'regexp file max-count after-context before-context context directories devices include exclude exclude-dir exclude-from label binary-files color colour group-separator' "$i"
+                    parse_args efmABCdD 'regexp file max-count after-context before-context context directories devices include exclude exclude-dir exclude-from label binary-files group-separator' "$i"
                     k=1
                     ! has_opt -e -f --regexp --file || k=0
                     if { [ "$cw" = rgrep ] || has_opt -r -R --recursive --dereference-recursive || opt_value_is recurse -d --directories; } && paths_hit "$k"; then deny "a recursive $cw"; fi
@@ -447,7 +523,7 @@ check_text() {
                     if paths_hit "$k" && ! opt_depth_ok --depth; then deny "ag without --depth 1|2"; fi
                     ;;
                 ack)
-                    parse_args ABCm 'after-context before-context context max-count type ignore-dir noignore-dir ignore-file output pager' "$i"
+                    parse_args ABCmg 'after-context before-context context max-count type ignore-dir noignore-dir ignore-file output pager' "$i"
                     k=1
                     ! has_opt -f -g || k=0
                     if paths_hit "$k"; then deny "ack (it has no depth bound)"; fi
@@ -461,7 +537,7 @@ check_text() {
                     if paths_hit 0 && ! opt_depth_ok -L; then deny "tree without -L 1|2"; fi
                     ;;
                 ls)
-                    parse_args IwT 'ignore width tabsize time sort format color indicator-style quoting-style block-size time-style hide' "$i"
+                    parse_args IwT 'ignore width tabsize time sort format indicator-style quoting-style block-size time-style hide' "$i"
                     if has_opt -R --recursive && paths_hit 0; then deny "ls -R"; fi
                     ;;
                 python | python[0-9]* | node | nodejs | deno | bun | perl | ruby | php)
@@ -470,16 +546,19 @@ check_text() {
                     ;;
                 bash | sh | zsh | dash | ksh)
                     if [ "$depth" -lt 2 ]; then
-                        for ((j = i; j < nw; j++)); do
+                        j=$i
+                        while [ "$j" -lt "$nw" ]; do
                             w=${TW[j]}
                             case $w in
+                                -o | +o | -O | +O | --rcfile | --init-file) j=$((j + 1)) ;;
                                 -c | -[!-]*c*)
                                     if [ "$((j + 1))" -lt "$nw" ]; then check_text "${TW[j + 1]}" $((depth + 1)) "$in_root"; fi
                                     break
                                     ;;
-                                -*) ;;
+                                -* | +*) ;;
                                 *) break ;;
                             esac
+                            j=$((j + 1))
                         done
                     fi
                     ;;

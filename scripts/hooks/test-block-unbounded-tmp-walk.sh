@@ -180,6 +180,63 @@ allow "a default expansion next to a root listing" "ls \"\${dir:-\$HOME}/himmel_
 deny "a default expansion holding a walk" "echo \"\${label:-\$(find ~/himmel_tmp -type f)}\""
 deny "an unquoted default expansion holding a walk" "echo \${label:-\$(find ~/himmel_tmp -type f)}"
 
+deny "cd to the root then a double-quoted substitution walking ." "cd ~/himmel_tmp && count=\"\$(find . -type f | wc -l)\""
+deny "cd to the root then a substitution inside an argument" "cd ~/himmel_tmp && echo \"n: \$(grep -r TODO .)\""
+allow "cd to a ticket directory then a substitution walking ." "cd ~/himmel_tmp/ticket-a && count=\"\$(find . -type f | wc -l)\""
+allow "cd elsewhere then a substitution walking ." "cd /tmp && x=\"\$(find . -type f)\""
+deny "a cd to the root inside a substitution then a walk" "x=\"\$(cd ~/himmel_tmp && find . -type f)\""
+
+deny "cd root, pushd away, popd back, find ." "cd ~/himmel_tmp && pushd /tmp && popd && find . -type f"
+deny "cd root, two pushd and two popd, find ." "cd ~/himmel_tmp && pushd /tmp && pushd ~/himmel_tmp && popd && popd && find . -type f"
+deny "cd root, pushd away, bare pushd swaps back, find ." "cd ~/himmel_tmp && pushd /tmp && pushd && find . -type f"
+allow "cd root, pushd away, find . in the other directory" "cd ~/himmel_tmp && pushd /tmp && find . -type f"
+allow "cd elsewhere, pushd a ticket directory, popd, find ." "cd /tmp && pushd ~/himmel_tmp/ticket-a && popd && find . -type f"
+allow "pushd the root then popd back to where it started" "pushd ~/himmel_tmp && popd && find . -type f"
+allow "popd with an empty stack clears the root flag" "cd ~/himmel_tmp && popd && find . -type f"
+
+deny "cd root then cd . stays in the root" "cd ~/himmel_tmp && cd . && find . -type f"
+deny "cd root then cd ./ stays in the root" "cd ~/himmel_tmp && cd ./ && ls -R"
+allow "cd root then cd .. leaves the root" "cd ~/himmel_tmp && cd .. && find . -type f"
+allow "cd root then cd into a ticket directory leaves the root" "cd ~/himmel_tmp && cd ticket-a && find . -type f"
+
+deny "a quoted ) inside a double-quoted substitution" "echo \"\$(grep -r ')' ~/himmel_tmp)\""
+deny "a double-quoted ) inside a double-quoted substitution" "echo \"\$(grep -r \"x)\" ~/himmel_tmp)\""
+deny "a nested double-quoted substitution then a walk" "echo \"\$(echo \"\$(echo a)\" \$(find ~/himmel_tmp -type f))\""
+allow "a quoted ) in a substitution that searches a repo path" "echo \"\$(grep -rn ')' scripts/)\""
+
+deny "grep -r --color with a bare optional argument" "grep -r --color TODO ~/himmel_tmp"
+deny "grep -r --colour with a bare optional argument" "grep -r --colour TODO ~/himmel_tmp"
+deny "ls -R --color with a bare optional argument" "ls -R --color ~/himmel_tmp"
+deny "ls -R --classify" "ls -R --classify ~/himmel_tmp"
+deny "ls -R --hyperlink" "ls -R --hyperlink ~/himmel_tmp"
+allow "grep -r --color=always on a repo path" "grep -rn --color=always TODO scripts/"
+allow "ls -R --color=never on a repo path" "ls -R --color=never scripts/"
+
+deny "find -- then the root" "find -- ~/himmel_tmp -type f"
+deny "find -H -- then the root" "find -H -- ~/himmel_tmp -type f"
+allow "find -- then a ticket directory" "find -- ~/himmel_tmp/ticket-a -type f"
+allow "find -- then the root with a bound" "find -- ~/himmel_tmp -maxdepth 1"
+
+deny "find -exec holding a literal + before -maxdepth" "find ~/himmel_tmp -exec echo + -maxdepth 1 {} \\;"
+allow "find -exec {} + then a real -maxdepth" "find ~/himmel_tmp -exec stat {} + -maxdepth 1"
+allow "find -maxdepth then -exec {} +" "find ~/himmel_tmp -maxdepth 1 -exec stat {} +"
+
+deny "fd --base-directory the root" "fd --base-directory ~/himmel_tmp ."
+deny "fd --base-directory= the root" "fd --base-directory=~/himmel_tmp ."
+allow "fd --base-directory a ticket directory" "fd --base-directory ~/himmel_tmp/ticket-a ."
+allow "fd -d 1 --base-directory the root" "fd -d 1 --base-directory ~/himmel_tmp ."
+
+deny "bash -o pipefail -c" "bash -o pipefail -c 'find ~/himmel_tmp -type f'"
+deny "bash +o history -c" "bash +o history -c 'find ~/himmel_tmp -type f'"
+deny "bash -O extglob -c" "bash -O extglob -c 'find ~/himmel_tmp -type f'"
+deny "bash --norc -c" "bash --norc -c 'find ~/himmel_tmp -type f'"
+deny "bash --rcfile FILE -c" "bash --rcfile /dev/null -c 'find ~/himmel_tmp -type f'"
+deny "sh -e -u -c" "sh -e -u -c 'find ~/himmel_tmp -type f'"
+allow "bash -o pipefail -c on a bounded command" "bash -o pipefail -c 'ls ~/himmel_tmp'"
+
+allow "ack -g takes the file-name pattern" "ack -g himmel_tmp scripts/"
+deny "ack -g pattern then the root" "ack -g foo ~/himmel_tmp"
+
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
     echo "ok   deny text: the steer names ls, ls -la, stat and find -maxdepth, and no du -sh"; pass=$((pass + 1))
