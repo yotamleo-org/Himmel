@@ -2352,16 +2352,15 @@ _sbx_is_same_or_ancestor() {
     a="${a%/*}"; [ -n "$a" ] || a="/"
   done
 }
-_sbx_has_submount() {
-  local p="$1"
+_sbx_no_submount() {
   [ -r /proc/self/mountinfo ] || return 1
-  awk -v p="$p" '
+  _SBX_P="$1" awk '
+    BEGIN { p = ENVIRON["_SBX_P"] "/" }
     {
       mp = $5
       gsub(/\\040/, " ", mp); gsub(/\\011/, "\t", mp); gsub(/\\012/, "\n", mp); gsub(/\\134/, "\\", mp)
-      if (index(mp, p "/") == 1) { found = 1; exit }
+      if (index(mp, p) == 1) exit 1
     }
-    END { exit !found }
   ' /proc/self/mountinfo
 }
 _sandbox_setup() {
@@ -2394,7 +2393,7 @@ _sandbox_setup() {
     [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
     [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
     [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
-    ! _sbx_has_submount "$_r" || continue
+    _sbx_no_submount "$_r" || continue
     _sbx_base+=(--ro-bind "$_r" "$_d")
   done
   case "$_common/" in

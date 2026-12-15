@@ -2220,24 +2220,31 @@ SHEOF
   fi
   rm -f "$sb35/home/binddir/.env"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
-  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_has_submount() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
-  mkdir -p "$sb35/home/bindparent/nested"
-  cat > "$sb35/bindcheck.sh" <<'SHEOF'
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  if ! unshare -rm true >/dev/null 2>&1; then
+    echo "  [SKIP] 39g: no unprivileged mount namespace here"
+  else
+    mkdir -p "$sb35/home/bindparent/nested"
+    cat > "$sb35/bindcheck.sh" <<'SHEOF'
 . "$1/helper.sh"
 mount --bind "$1/tree" "$1/home/bindtree" || exit 9
 mount --bind "$1/tree" "$1/home/bindparent/nested" || exit 9
+mkdir -p "$1/home/dir\\tname/nested"
+mount --bind "$1/tree" "$1/home/dir\\tname/nested" || exit 9
 _sbx_is_same_or_ancestor "$1/home/bindtree" "$1/tree/scripts/ci" || exit 11
 _sbx_is_same_or_ancestor "$1/home/bindtree" "$1/other" && exit 12
-_sbx_has_submount "$1/home/bindparent" || exit 13
-_sbx_has_submount "$1/other" && exit 13
+_sbx_no_submount "$1/home/bindparent" && exit 13
+_sbx_no_submount "$1/home/dir\\tname" && exit 14
+_sbx_no_submount "$1/other" || exit 15
 exit 0
 SHEOF
-  unshare -rm bash "$sb35/bindcheck.sh" "$sb35" >/dev/null 2>&1; rc39g=$?
-  case "$rc39g" in
-    0) pass "39g: a bind-mount alias of an ancestor is recognized, an unrelated dir is not, and a nested submount is detected" ;;
-    11|12|13) fail "39g: assertion failed, rc=$rc39g" ;;
-    *) echo "  [SKIP] 39g: no unprivileged mount namespace here (rc=$rc39g)" ;;
-  esac
+    unshare -rm bash "$sb35/bindcheck.sh" "$sb35" >/dev/null 2>&1; rc39g=$?
+    case "$rc39g" in
+      0) pass "39g: a bind-mount alias of an ancestor is recognized, an unrelated dir is not, and nested submounts (incl. a backslash-t dir name) are detected" ;;
+      9) echo "  [SKIP] 39g: mount --bind denied here" ;;
+      *) fail "39g: assertion failed, rc=$rc39g" ;;
+    esac
+  fi
   mkdir -p "$sb35/real/alice"
   ln -s "$sb35/real/alice" "$sb35/hlink"
   cat > "$sb35/anc.sh" <<'SHEOF'
