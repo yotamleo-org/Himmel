@@ -2332,7 +2332,7 @@ suite_slots=1
 [ -z "${SUITE_SLOTS:-}" ] || suite_slots=$(_suite_num SUITE_SLOTS "$SUITE_SLOTS" 1)
 
 # shellcheck disable=SC2016  # expands inside the sandbox
-_SBX_REAP='"$@"; rc=$?
+_SBX_REAP='"$@" 9>&-; rc=$?
 IFS= read -r l </proc/$$/stat; set -- ${l##*) }; pg=$3; n=0
 while :; do
   left=""
@@ -2348,7 +2348,7 @@ while :; do
 done
 for p in $left; do
   printf "process survived the suite: pid %s (%s)\n" "$p" "$(tr "\0" " " </proc/$p/cmdline | cut -c1-120)"
-done >"$TMPDIR/.survivors"
+done >&9
 exit "$rc"'
 
 _sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
@@ -2859,9 +2859,11 @@ _suite_attempts() {
   while :; do
   log=$(mktemp)
   rcfile="$log.rc"
+  survfile="$log.survivors"
   start=$((SECONDS - _prior_secs))
 
   : > "$rcfile"
+  : > "$survfile"
   _sbx=()
   suite_timeout=$(_suite_timeout_for "$suite")
   suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
@@ -2879,7 +2881,7 @@ _suite_attempts() {
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
-    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
+    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null 9>"$survfile"; printf '%s\n' "$?" > "$rcfile"; } &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -2909,7 +2911,8 @@ _suite_attempts() {
   wait "$watch_pid" 2>/dev/null
   rm -f "$rcfile"
   _survivors=""
-  [ "$capped" -eq 1 ] || [ ! -s "$suite_tmp/.survivors" ] || _survivors=$(cat "$suite_tmp/.survivors")
+  [ "$capped" -eq 1 ] || [ ! -s "$survfile" ] || _survivors=$(cat "$survfile")
+  rm -f "$survfile"
   [ -n "$suite_tmp" ] && rm -rf "$suite_tmp" 2>/dev/null
 
   live_fail=0

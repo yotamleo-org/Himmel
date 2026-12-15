@@ -2396,6 +2396,21 @@ SHEOF
   else
     fail "39i: bwrap rc=$rc39i out: $out39i; auto rc=$rc39ia out: $out39ia"
   fi
+  mkdir -p "$sb35/suites39j"
+  cat > "$sb35/suites39j/test-attack.sh" <<SHEOF
+#!/usr/bin/env bash
+ln -sf "$sb35/tree/.env" "\$TMPDIR/.survivors"
+exit 0
+SHEOF
+  printf '#!/usr/bin/env bash\nsleep 5 &\nexit 0\n' > "$sb35/suites39j/test-survivor.sh"
+  out39j=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39j" 2>&1)
+  if ! grepq "$out39j" -F envsecret && grepq "$out39j" -F 'process survived the suite'; then
+    pass "39j: a suite-planted survivor symlink never leaks a host file, and a real survivor is still reported"
+  else
+    fail "39j: out: $out39j"
+  fi
   rm -rf "$sb35"
 fi
 
