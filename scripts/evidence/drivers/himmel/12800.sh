@@ -15,8 +15,8 @@ unset DBUS_SESSION_BUS_ADDRESS CR_LEDGER HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 git config --global user.name t
 git config --global user.email t
 git config --global init.defaultBranch main
-printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
-chmod 600 "$HOME/.config/himmel/go-hmac.key"
+printf '%064d\n' 1 > "$w/fh/.config/himmel/go-hmac.key"
+chmod 600 "$w/fh/.config/himmel/go-hmac.key"
 export HANDOVER_DIR="$w/handover" USER_SLUG=tuser HIMMEL_SECRETS_KEYRING=off
 
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/gh"
