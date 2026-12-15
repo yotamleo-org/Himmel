@@ -13,7 +13,7 @@ import { launchContext, Refusal } from './scripts/api-lane/gemini-api.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'roster-'));
 const config = join(dir, 'config.json');
-writeFileSync(join(dir, 'key-A.env'), 'GEMINI_API_KEY=AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY0000000\n', { mode: 0o600 });
+writeFileSync(join(dir, 'key-A.env'), 'GEMINI_API_KEY=dummy\n', { mode: 0o600 });
 const env = { HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config };
 for (const [cap_usd, enforce_budget, expected] of [['125.000000', true, true], ['0', true, false], ['125.000000', false, false]]) {
   writeFileSync(config, JSON.stringify({ version: 1, ledger_path: join(dir, 'ledger.json'), enforce_budget,
