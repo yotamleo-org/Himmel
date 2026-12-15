@@ -171,7 +171,18 @@ EOF
     repo "$t/m"
     echo ':' >"$t/m/missing.sh"
     git -C "$t/m" add missing.sh && rm "$t/m/missing.sh" || exit 1
-    row "G6 an unreadable tracked file is refused" 2 "parser failed on missing.sh" "$t/m" --bash "$bash32"
+    row "G6 an unreadable tracked file is refused" 2 "cannot read tracked file missing.sh" "$t/m" --bash "$bash32"
+
+    repo "$t/p"
+    printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$t/p/red.sh"
+    git -C "$t/p" add red.sh || exit 1
+    GIT_LITERAL_PATHSPECS=1 row "G7 an inherited literal-pathspec env still lists every .sh" 1 "FAIL red.sh: " "$t/p" --bash "$bash32"
+    last "G7 count" "checked=1 bad=1"
+
+    repo "$t/n"
+    echo ':' >"$t/n/syntax error.sh"
+    git -C "$t/n" add "syntax error.sh" && rm "$t/n/syntax error.sh" || exit 1
+    row "G8 a missing file named like a syntax error is refused" 2 "cannot read tracked file syntax error.sh" "$t/n" --bash "$bash32"
 fi
 
 if [ "$fails" -ne 0 ]; then

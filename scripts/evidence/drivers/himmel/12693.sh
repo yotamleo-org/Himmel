@@ -34,8 +34,10 @@ echo "$f: syntax error near unexpected token" >&2
 exit 2
 EOF
 
-mkdir "$d/plain" "$d/empty" "$d/gone" "$d/red" "$d/garbage" "$d/shim"
-for r in empty gone red; do git -C "$d/$r" init -q; done
+mkdir "$d/plain" "$d/empty" "$d/gone" "$d/red" "$d/garbage" "$d/shim" "$d/synerr"
+for r in empty gone red synerr; do git -C "$d/$r" init -q; done
+echo ':' >"$d/synerr/syntax error.sh"
+git -C "$d/synerr" add "syntax error.sh" && rm "$d/synerr/syntax error.sh"
 echo ':' >"$d/gone/missing.sh"
 git -C "$d/gone" add missing.sh && rm "$d/gone/missing.sh"
 echo ':' >"$d/red/ok.sh"
@@ -66,7 +68,9 @@ run tampered-tarball 2 "sha256 mismatch" empty --build "$d/garbage"
 run not-a-repo 2 "cannot list tracked files" plain --bash "$d/stub-smart"
 PATH="$d/shim:$PATH" run failed-ls-files 2 "cannot list tracked files" empty --bash "$d/stub-smart"
 run empty-repo 0 "checked=0 bad=0" empty --bash "$d/stub-smart"
-run unreadable-file 2 "parser failed on missing.sh" gone --bash "$d/stub-smart"
+run unreadable-file 2 "cannot read tracked file missing.sh" gone --bash "$d/stub-smart"
+run syntax-named-missing-file 2 "cannot read tracked file syntax error.sh" synerr --bash "$d/stub-smart"
+GIT_LITERAL_PATHSPECS=1 run literal-pathspec-env 1 "checked=2 bad=1" red --bash "$d/stub-smart"
 run red-file 1 "FAIL red.sh" red --bash "$d/stub-smart"
 run red-count 1 "checked=2 bad=1" red --bash "$d/stub-smart"
 

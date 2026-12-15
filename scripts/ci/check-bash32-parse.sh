@@ -92,7 +92,8 @@ top="$(git rev-parse --show-toplevel)"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 cd "$top" || refuse "cannot enter $top"
-git ls-files -z '*.sh' >"$work/files"
+unset GIT_LITERAL_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_GLOB_PATHSPECS GIT_ICASE_PATHSPECS
+git ls-files -z -- '*.sh' >"$work/files"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 
@@ -100,6 +101,7 @@ checked=0
 bad=0
 while IFS= read -r -d '' file; do
     checked=$((checked + 1))
+    [ -f "./$file" ] && [ -r "./$file" ] || refuse "cannot read tracked file $file"
     parse "./$file"
     [ "$rc" -eq 0 ] && continue
     case "$err" in
