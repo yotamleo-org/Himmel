@@ -149,7 +149,7 @@ run_node_launcher() {
     [ -f "$launcher" ] && [ -r "$launcher" ] || return 127
     if [ -f "$run_node" ] && [ -r "$run_node" ]; then
         local std_sh
-        std_sh="$(command -p -v sh)" || std_sh=/bin/sh
+        std_sh="$(unset -f sh; command -p -v sh)" || std_sh=/bin/sh
         "$std_sh" "$run_node" "$launcher" "$@"
         return $?
     fi
