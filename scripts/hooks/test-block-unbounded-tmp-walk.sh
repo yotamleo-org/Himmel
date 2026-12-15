@@ -305,6 +305,27 @@ deny "bash -c -e then the command" "bash -c -e 'find ~/himmel_tmp'"
 deny "bash -ec -o pipefail -- then the command" "bash -ec -o pipefail -- 'find ~/himmel_tmp'"
 deny "bash -euoc pipefail -- then the command" "bash -euoc pipefail -- 'find ~/himmel_tmp'"
 allow "bash -ec -- then a bounded command" "bash -ec -- 'ls ~/himmel_tmp'"
+deny "bash -ec - ends options so the next word is the command" "bash -ec - 'find ~/himmel_tmp'"
+allow "bash -ec - then a bounded command" "bash -ec - 'ls ~/himmel_tmp'"
+
+sub='x=$'
+deny "a case pattern paren inside a substitution does not close it" "cd ~/himmel_tmp && $sub(case a in a) :;; esac; cd /tmp) && find ."
+deny "a case pattern with a leading paren inside a substitution" "cd ~/himmel_tmp && $sub(case a in (a) :;; esac; cd /tmp) && find ."
+deny "a nested case inside a substitution" "cd ~/himmel_tmp && $sub(case a in a) case b in b) :;; esac;; esac; cd /tmp) && find ."
+allow "a cd after a closed case substitution is real" "cd ~/himmel_tmp && $sub(case a in a) :;; esac) && cd /tmp && find ."
+allow "the word case as an argument is not a case clause" "cd ~/himmel_tmp && x=\$(echo case) && cd /tmp && find ."
+
+deny "a substitution three levels down" "bash -c 'x=\$(echo \$(find ~/himmel_tmp))'"
+nest='find ~/himmel_tmp'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+deny "a walk nested past the recursion cap is flat-checked" "$nest"
+nest='ls ~/himmel_tmp'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+allow "a bounded probe nested past the recursion cap" "$nest"
+
+deny "dirs -c drops the saved stack" "cd /tmp && pushd ~/himmel_tmp && dirs -c && pushd / && pushd -0 && find ."
+deny "dirs -cp in a cluster drops the saved stack" "cd /tmp && pushd ~/himmel_tmp && dirs -cp && pushd / && pushd -0 && find ."
+allow "dirs -p leaves the stack alone" "cd /tmp && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /tmp && find ."
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then

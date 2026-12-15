@@ -23,6 +23,8 @@ NL=$'\n'
 BS=$'\\'
 ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:]]|\$)"
 WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[[:space:]]*[:=][[:space:]]*[Tt]rue|File::Find|Find\.find|walkdir|readdirSync[^)]*recursive'
+MAXD=8
+TOOL_RE='(^|[^[:alnum:]_.-])(find|gfind|grep|egrep|fgrep|zgrep|rgrep|rg|ag|ack|fd|fdfind|tree|du|python[0-9.]*|node|nodejs|deno|bun|perl|ruby|php)([^[:alnum:]_.-]|$)'
 DOT_RE='^(\.|\./+\.?|\./*\*+|\*+)$'
 
 SEGS=''
@@ -30,7 +32,7 @@ SUBS=''
 RS=$'\002'
 SE=0
 subst_end() {
-    local s=$1 j=$2 n=${#1} d=1 q='' c
+    local s=$1 j=$2 n=${#1} d=1 q='' c wd='' cst='' cmds=1
     while [ "$j" -lt "$n" ]; do
         c=${s:j:1}
         case $q in
@@ -55,25 +57,49 @@ subst_end() {
                 fi
                 ;;
             *)
-                case $c in
-                    "$BS") j=$((j + 1)) ;;
-                    "'") q="'" ;;
-                    '"') q='"' ;;
-                    '$')
-                        if [ "${s:j+1:1}" = "'" ]; then
-                            q=A
-                            j=$((j + 1))
+                if [[ $c == [[:alnum:]_] ]]; then
+                    wd+=$c
+                else
+                    if [ -n "$wd" ]; then
+                        if [ "$cmds" = 1 ] && [ "$wd" = case ]; then
+                            cst+=,$d
+                        elif [ "$wd" = "esac" ] && [ -n "$cst" ]; then
+                            cst=${cst%,*}
                         fi
-                        ;;
-                    '(') d=$((d + 1)) ;;
-                    ')')
-                        d=$((d - 1))
-                        if [ "$d" -le 0 ]; then
-                            SE=$j
-                            return
-                        fi
-                        ;;
-                esac
+                        case $wd in then | do | else | elif | if | while | until | time) ;; *) cmds=0 ;; esac
+                        wd=''
+                    fi
+                    case $c in
+                        ';' | '&' | '|' | "$NL" | '{') cmds=1 ;;
+                        [[:space:]]) ;;
+                        *) cmds=0 ;;
+                    esac
+                    case $c in
+                        "$BS") j=$((j + 1)) ;;
+                        "'") q="'" ;;
+                        '"') q='"' ;;
+                        '$')
+                            if [ "${s:j+1:1}" = "'" ]; then
+                                q=A
+                                j=$((j + 1))
+                            fi
+                            ;;
+                        '(')
+                            d=$((d + 1))
+                            cmds=1
+                            ;;
+                        ')')
+                            if [ -z "$cst" ] || [ "$d" != "${cst##*,}" ]; then
+                                d=$((d - 1))
+                                if [ "$d" -le 0 ]; then
+                                    SE=$j
+                                    return
+                                fi
+                            fi
+                            cmds=1
+                            ;;
+                    esac
+                fi
                 ;;
         esac
         j=$((j + 1))
@@ -585,6 +611,10 @@ dir_op() {
 
 check_text() {
     local text=$1 depth=$2 in_root=$3 stk=$3$4 segs subs seg sub segsubs i cw body j w k
+    if [ "$depth" -ge "$MAXD" ]; then
+        if [[ $text =~ $ROOT_RE ]] && { [[ $text =~ $WALKER_RE ]] || [[ $text =~ $TOOL_RE ]]; }; then deny "a walk nested past $MAXD levels"; fi
+        return
+    fi
     split_segments "$text"
     segs=$SEGS
     subs=$SUBS
@@ -596,7 +626,7 @@ check_text() {
         while [ -n "$segsubs" ]; do
             sub=${segsubs%%"$SEP"*}
             segsubs=${segsubs#*"$SEP"}
-            if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "${stk:1}"; fi
+            if [ "$depth" -lt "$MAXD" ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "${stk:1}"; fi
         done
         tokenize "$seg"
         i=0
@@ -614,6 +644,11 @@ check_text() {
             i=$((i + 1))
             case $cw in
                 cd | pushd | popd) dir_op "$cw" "$i" ;;
+                dirs)
+                    for ((j = i; j < nw; j++)); do
+                        if [[ ${TW[j]} == -*c* && ${TW[j]} != --* ]]; then stk=${stk:0:1}; fi
+                    done
+                    ;;
                 find | gfind) find_check "$i" ;;
                 grep | egrep | fgrep | zgrep | rgrep)
                     parse_args efmABCdD 'regexp file max-count after-context before-context context directories devices include exclude exclude-dir exclude-from label binary-files group-separator' "$i"
@@ -657,14 +692,14 @@ check_text() {
                     if [[ $seg =~ $ROOT_RE ]] && [[ $body =~ $WALKER_RE ]]; then deny "a $cw directory walker (os.walk / rglob / glob '**')"; fi
                     ;;
                 bash | sh | zsh | dash | ksh)
-                    if [ "$depth" -lt 2 ]; then
+                    if [ "$depth" -lt "$MAXD" ]; then
                         j=$i
                         k=0
                         while [ "$j" -lt "$nw" ]; do
                             w=${TW[j]}
                             case $w in
                                 --rcfile | --init-file) j=$((j + 1)) ;;
-                                --)
+                                -- | -)
                                     j=$((j + 1))
                                     break
                                     ;;
@@ -682,7 +717,7 @@ check_text() {
                     fi
                     ;;
                 eval)
-                    if [ "$depth" -lt 2 ]; then
+                    if [ "$depth" -lt "$MAXD" ]; then
                         body=''
                         for ((j = i; j < nw; j++)); do body+=${TW[j]}' '; done
                         check_text "$body" $((depth + 1)) "$in_root" "${stk:1}"
