@@ -398,6 +398,23 @@ HEAD="$WSR"
 BASE="$WSO" run
 BASE=""
 lacks "26bo: a revert that also changes whitespace is not exempt" "$OUT" "revert of a main commit"
+has "26bo: and is judged on its merits" "$OUT" "[FAIL] 26. no driver"
+git update-ref refs/remotes/origin/main "$C0"
+
+git checkout -q --detach "$C0"; git clean -fdq
+put scripts/x/nl.sh "a"; git add -A; git commit -q -m "chore: nl base"
+put scripts/x/nl.sh "b"; git add -A; git commit -q -m "feat: nl"
+NLO=$(git rev-parse HEAD)
+git revert --no-edit --no-commit "$NLO" >/dev/null
+printf 'a' > scripts/x/nl.sh
+git add -A; git commit -q -m "Revert nl" -m "This reverts commit $NLO."
+NLR=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$NLO"
+git diff --name-status -M "$NLO" "$NLR" > "$SUITE/names"
+HEAD="$NLR"
+BASE="$NLO" run
+BASE=""
+lacks "26bo2: a revert that drops the final newline is not exempt" "$OUT" "revert of a main commit"
 git update-ref refs/remotes/origin/main "$C0"
 
 reset_sides

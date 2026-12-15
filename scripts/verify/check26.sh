@@ -155,8 +155,8 @@ if [ "$n_commits" = 1 ]; then
     if [ -n "$rv" ] && git merge-base --is-ancestor "$rv" refs/remotes/origin/main 2>/dev/null; then
         pid_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
         pid_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
-        txt_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')
-        txt_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')
+        txt_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | grep -E '^[-+\\]' | grep -vE '^(\+\+\+|---) ')
+        txt_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | grep -E '^[-+\\]' | grep -vE '^(\+\+\+|---) ')
         [ -z "$pid_pr" ] || [ "$pid_pr" != "$pid_rv" ] || [ "$txt_pr" != "$txt_rv" ] || finish not-required "revert" "not required (revert of a main commit)"
     fi
 fi
@@ -276,13 +276,13 @@ while IFS=' ' read -r key dpath; do
         fi
     fi
 
-    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 15 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh  # gnu-ok: the helper refuses non-Linux platforms
     if [ -n "$deadline_at" ]; then
         ts=$(( deadline_at - $(date +%s) - K - R - T ))
         [ "$ts" -le 60 ] || ts=60
         if [ "$ts" -lt 20 ]; then note_unread "budget"; continue; fi
         EVIDENCE_TIMEOUT_S=$ts
     fi
+    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 10 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh  # gnu-ok: the helper refuses non-Linux platforms
 
     pgids=""
     case "$cls" in
