@@ -2342,13 +2342,27 @@ exit "$rc"'
 
 _sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
 _sbx_is_same_or_ancestor() {
-  local cand="$1" a="$2"
-  [ -n "$a" ] || return 1
+  local cand="$1" a
+  [ -n "$2" ] && [ -d "$2" ] || return 1
+  a=$(CDPATH='' cd -P -- "$2" && pwd -P) || return 1
+  case "$a" in /*) ;; *) return 1 ;; esac
   while :; do
     [ "$cand" -ef "$a" ] && return 0
     [ "$a" = "/" ] && return 1
     a="${a%/*}"; [ -n "$a" ] || a="/"
   done
+}
+_sbx_has_submount() {
+  local p="$1"
+  [ -r /proc/self/mountinfo ] || return 1
+  awk -v p="$p" '
+    {
+      mp = $5
+      gsub(/\\040/, " ", mp); gsub(/\\011/, "\t", mp); gsub(/\\012/, "\n", mp); gsub(/\\134/, "\\", mp)
+      if (index(mp, p "/") == 1) { found = 1; exit }
+    }
+    END { exit !found }
+  ' /proc/self/mountinfo
 }
 _sandbox_setup() {
   local _d _r _common _primary _path
@@ -2380,6 +2394,7 @@ _sandbox_setup() {
     [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
     [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
     [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
+    ! _sbx_has_submount "$_r" || continue
     _sbx_base+=(--ro-bind "$_r" "$_d")
   done
   case "$_common/" in

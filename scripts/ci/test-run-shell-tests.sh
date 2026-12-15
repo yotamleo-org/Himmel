@@ -2220,21 +2220,40 @@ SHEOF
   fi
   rm -f "$sb35/home/binddir/.env"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
-  sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER" > "$sb35/helper.sh"
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_has_submount() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  mkdir -p "$sb35/home/bindparent/nested"
   cat > "$sb35/bindcheck.sh" <<'SHEOF'
 . "$1/helper.sh"
 mount --bind "$1/tree" "$1/home/bindtree" || exit 9
-_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/tree/scripts/ci" || exit 1
-_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/other" && exit 2
+mount --bind "$1/tree" "$1/home/bindparent/nested" || exit 9
+_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/tree/scripts/ci" || exit 11
+_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/other" && exit 12
+_sbx_has_submount "$1/home/bindparent" || exit 13
+_sbx_has_submount "$1/other" && exit 13
 exit 0
 SHEOF
   unshare -rm bash "$sb35/bindcheck.sh" "$sb35" >/dev/null 2>&1; rc39g=$?
-  if [ "$rc39g" -eq 0 ]; then
-    pass "39g: a bind-mount alias of an ancestor of the checkout is recognized, an unrelated dir is not"
-  elif [ "$rc39g" -eq 9 ]; then
-    echo "  [SKIP] 39g: no unprivileged mount namespace here (rc=$rc39g)"
+  case "$rc39g" in
+    0) pass "39g: a bind-mount alias of an ancestor is recognized, an unrelated dir is not, and a nested submount is detected" ;;
+    11|12|13) fail "39g: assertion failed, rc=$rc39g" ;;
+    *) echo "  [SKIP] 39g: no unprivileged mount namespace here (rc=$rc39g)" ;;
+  esac
+  mkdir -p "$sb35/real/alice"
+  ln -s "$sb35/real/alice" "$sb35/hlink"
+  cat > "$sb35/anc.sh" <<'SHEOF'
+. "$1/helper.sh"
+cd "$1" || exit 9
+_sbx_is_same_or_ancestor "$1/other" home && exit 21
+_sbx_is_same_or_ancestor "$1/other" nonexistent-rel && exit 22
+_sbx_is_same_or_ancestor "$1/real" "$1/hlink" || exit 23
+_sbx_is_same_or_ancestor "$1/real/alice" "$1/hlink" || exit 24
+exit 0
+SHEOF
+  timeout 10 bash "$sb35/anc.sh" "$sb35" >/dev/null 2>&1; rc39h=$?
+  if [ "$rc39h" -eq 0 ]; then
+    pass "39h: a relative arg terminates with 1 and a symlinked HOME resolves to its physical ancestors"
   else
-    fail "39g: rc=$rc39g"
+    fail "39h: rc=$rc39h (124 = hang)"
   fi
   rm -rf "$sb35"
 fi
