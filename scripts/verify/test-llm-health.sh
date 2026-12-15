@@ -119,8 +119,9 @@ const turn = (sse) => {
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: first.id, ...result }] }]);
   } else last = await post([user]);
   const emit = (o) => console.log(JSON.stringify(o));
-  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: first.id ?? 't1', name: 'Read', input: { file_path: canary } }] } });
-  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: first.id ?? 't1', is_error: true, content: 'File does not exist.' }] } });
+  const childId = process.env.STUB_CHILD_ID ?? first.id ?? 't1';
+  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: childId, name: 'Read', input: { file_path: canary } }] } });
+  emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: childId, is_error: true, content: 'File does not exist.' }] } });
   emit({ type: 'result', subtype: 'success', is_error: false, result: last.text });
 })();
 `;
@@ -377,6 +378,58 @@ test('a canary Read is allowed to one path before it runs, and the hook refuses 
   assert.match(H.readGuard(JSON.stringify({ tool_name: 'Read', tool_input: { file_path: here } }), here), /canary exists/);
 }));
 
+test('a child transcript whose tool call is not the one the provider requested is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {
+  const r = await cli(LIVE, { ...w.env, STUB_CHILD_ID: 'toolu_made_up' });
+  assert.equal(r.code, 1, r.stderr);
+  assert.match(r.report.routes[0].reason, /not the one the provider requested/);
+  assert.equal(r.report.routes[2].status, 'NOT_RUN');
+}));
+
+test('a result turn the upstream failed is never recorded as answered', async () => {
+  const canary = join(WORK, 'canary-gate');
+  let n = 0;
+  const relay = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const i = n++;
+      if (i === 1) { res.writeHead(500, { 'content-type': 'application/json' }); return res.end('{}'); }
+      res.writeHead(200, STREAM);
+      res.end(i === 0 ? sse(ROUTER_MODEL, { read: canary }) : sse(ROUTER_MODEL, { text: 'ok' }));
+    });
+  });
+  const port = (server) => new Promise((done) => server.listen(0, '127.0.0.1', () => done(server.address().port)));
+  const seen = { foreign: false, turns: [], badResult: false };
+  const servers = [relay];
+  const user = { role: 'user', content: 'x' };
+  const history = [user, { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_canary', name: 'Read', input: { file_path: canary } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_canary', is_error: true, content: 'File does not exist.' }] }];
+  try {
+    const gate = H.canaryGate(await port(relay), canary, seen);
+    servers.push(gate);
+    const gatePort = await port(gate);
+    const post = async (messages) => { const res = await fetch(`http://127.0.0.1:${gatePort}/v1/messages`, { method: 'POST', body: JSON.stringify({ messages }) }); await res.text(); return res.status; };
+    assert.equal(await post([user]), 200);
+    assert.equal(await post(history), 500);
+    assert.equal(seen.turns.length, 1);
+    assert.match(H.relayFault(seen, canary), /did not answer/);
+    assert.equal(await post(history), 200);
+    assert.deepEqual(seen.turns.map((t) => t.answers), [[], ['toolu_canary']]);
+    assert.equal(H.relayFault(seen, canary), null);
+  } finally { for (const s of servers) { s.closeAllConnections(); s.close(); } }
+});
+
+test('the hook refuses a canary whose directory is missing, dangling or a link, and allows only a missing leaf in a real directory', () => {
+  const read = (file_path) => JSON.stringify({ tool_name: 'Read', tool_input: { file_path } });
+  const dir = mkdtempSync(join(WORK, 'guard-'));
+  symlinkSync(join(dir, 'nowhere'), join(dir, 'dangling'));
+  symlinkSync(dir, join(dir, 'link'));
+  writeFileSync(join(dir, 'present'), 'x');
+  for (const [canary, why] of [[join(dir, 'gone', 'c'), /directory cannot be resolved/], [join(dir, 'dangling', 'c'), /directory cannot be resolved/],
+    [join(dir, 'link', 'c'), /directory is a link/], [join(dir, 'present'), /canary exists/]]) assert.match(H.readGuard(read(canary), canary), why);
+  const free = join(dir, 'free');
+  assert.equal(H.readGuard(read(free), free), null);
+});
+
 test('a right charge with a wrong answer is a FAIL', () => withWorld(['openrouter', 'openai'], async (w) => {
   const r = await cli(LIVE, w.env);
   assert.equal(r.code, 1, r.stderr);
@@ -399,9 +452,11 @@ test('a Read of any other file never leaves the machine', () => withWorld(['open
   assert.equal(r.report.routes[2].status, 'NOT_RUN');
 }));
 
-test('whatever a canary Read returned, only a fixed diagnostic is forwarded', () => withWorld(['openrouter', 'openai'], async (w) => {
+test('a canary Read that returned a file is forwarded as a fixed diagnostic and fails the leg', () => withWorld(['openrouter', 'openai'], async (w) => {
   const r = await cli(LIVE, { ...w.env, STUB_FOUND: 'CONTENT-OF-A-CREATED-OR-REDIRECTED-FILE' });
-  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.report.routes[0].reason, 'the canary Read returned a file instead of failing');
+  assert.equal(r.report.routes[2].status, 'NOT_RUN');
   const second = JSON.parse(w.up.bodies[1]).messages.at(-1).content[0];
   assert.deepEqual(second, { type: 'tool_result', tool_use_id: 'toolu_canary', content: 'File does not exist.', is_error: true });
   assert.doesNotMatch(w.up.bodies.join(''), /CONTENT-OF-A-CREATED/);
@@ -412,7 +467,7 @@ test('a described tool call, another tool, another file or a turn-limit result i
   const back = (is_error, content) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error, content }] } });
   const end = (subtype, is_error, result = 'ok') => ({ type: 'result', subtype, is_error, result });
   const good = [use('Read', '/c'), back(true, 'File does not exist.'), end('success', false)];
-  const of = (events) => H.toolFault(events.map((e) => JSON.stringify(e)).join('\n'), '/c');
+  const of = (events, id = 't') => H.toolFault(events.map((e) => JSON.stringify(e)).join('\n'), '/c', id);
   assert.equal(of(good), null);
   assert.match(of([{ type: 'assistant', message: { content: [{ type: 'text', text: 'Read(/c) failed: does not exist' }] } }, end('success', false)]), /no Read/);
   assert.match(of([use('Bash', '/c'), good[1], good[2]]), /no Read/);
@@ -421,6 +476,7 @@ test('a described tool call, another tool, another file or a turn-limit result i
   assert.match(of([good[0], back(false, 'does not exist'), good[2]]), /missing-file/);
   assert.match(of([good[0], good[1], end('error_max_turns', true)]), /completed/);
   assert.match(of([good[0], good[1], end('success', false, 'Read it for you')]), /not ok/);
+  assert.match(of(good, 'toolu_other'), /not the one the provider requested/);
   assert.equal(of([good[0], good[1], end('success', false, ' OK. ')]), null);
 });
 EOF

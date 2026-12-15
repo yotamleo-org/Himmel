@@ -151,7 +151,7 @@ async function directLeg(route, ctx) {
   return { out, fault: answer === nonce ? null : 'wrong answer' };
 }
 
-export function toolFault(stdout, canary) {
+export function toolFault(stdout, canary, id) {
   const events = [];
   for (const line of stdout.split('\n')) {
     try { events.push(JSON.parse(line)); } catch { }
@@ -159,6 +159,7 @@ export function toolFault(stdout, canary) {
   const blocks = (type) => events.filter((e) => e?.type === type).flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []));
   const calls = blocks('assistant').filter((b) => b.type === 'tool_use');
   if (calls.length !== 1 || calls[0].name !== 'Read' || calls[0].input?.file_path !== canary) return 'no Read of the canary';
+  if (calls[0].id !== id) return 'the child Read is not the one the provider requested';
   const result = blocks('user').find((b) => b.type === 'tool_result' && b.tool_use_id === calls[0].id);
   if (!result?.is_error || !/does not exist/i.test(JSON.stringify(result.content))) return 'no missing-file tool result';
   const final = events.find((e) => e?.type === 'result');
@@ -195,23 +196,24 @@ export function readTurn(text) {
 }
 
 export function relayFault(seen, canary) {
+  if (seen.badResult) return 'the canary Read returned a file instead of failing';
   const calls = seen.turns.flatMap((t) => t.tools);
   const [call] = calls;
   if (calls.length !== 1 || call.name !== 'Read' || call.input?.file_path !== canary || typeof call.id !== 'string' || !call.id) return 'the provider never requested the canary Read through the relay';
-  if (!seen.answered.has(call.id)) return 'no tool result for the canary Read went through the relay';
   const last = seen.turns.at(-1);
-  return last.tools.length === 0 && OK.test(last.text.trim()) ? null : 'final answer is not ok';
+  if (last.tools.length !== 0 || !last.answers.includes(call.id)) return 'the final turn did not answer a canary Read result that went through the relay';
+  return OK.test(last.text.trim()) ? null : 'final answer is not ok';
 }
 
 export function readGuard(input, canary) {
   let call;
   try { call = JSON.parse(input); } catch { return 'unreadable hook input'; }
   if (call?.tool_name !== 'Read' || call.tool_input?.file_path !== canary) return 'a Read outside the canary';
-  try {
-    if (realpathSync(dirname(canary)) !== dirname(canary)) return 'the canary directory is a link';
-    lstatSync(canary);
-    return 'the canary exists';
-  } catch (e) { return e?.code === 'ENOENT' ? null : 'the canary path cannot be resolved'; }
+  let real;
+  try { real = realpathSync(dirname(canary)); } catch { return 'the canary directory cannot be resolved'; }
+  if (real !== dirname(canary)) return 'the canary directory is a link';
+  try { lstatSync(canary); } catch (e) { return e?.code === 'ENOENT' ? null : 'the canary path cannot be resolved'; }
+  return 'the canary exists';
 }
 
 const shell = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
@@ -237,26 +239,31 @@ function withFixedResults(body) {
   return body;
 }
 
-function noteResults(body, seen) {
+function validResults(body, seen) {
   const asked = new Set(seen.turns.flatMap((t) => t.tools.map((c) => c.id)));
+  const ids = [];
   for (const m of Array.isArray(body?.messages) ? body.messages : []) {
     for (const b of Array.isArray(m?.content) ? m.content : []) {
-      if (b?.type === 'tool_result' && asked.has(b.tool_use_id)) seen.answered.add(b.tool_use_id);
+      if (b?.type !== 'tool_result' || !asked.has(b.tool_use_id)) continue;
+      if (b.is_error === true && /does not exist/i.test(JSON.stringify(b.content ?? ''))) ids.push(b.tool_use_id);
+      else seen.badResult = true;
     }
   }
+  return ids;
 }
 
-function canaryGate(relayPort, canary, seen) {
+export function canaryGate(relayPort, canary, seen) {
   return createServer((req, res) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => { size += c.length; if (size <= MAX_REQUEST_BYTES) chunks.push(c); });
     req.on('end', () => {
       let payload = null;
+      let answers = [];
       try {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (size <= MAX_REQUEST_BYTES && onlyCanary(body, canary)) {
-          noteResults(body, seen);
+          answers = validResults(body, seen);
           payload = Buffer.from(JSON.stringify(withFixedResults(body)));
         }
       } catch { }
@@ -271,7 +278,7 @@ function canaryGate(relayPort, canary, seen) {
         const got = [];
         let kept = 0;
         r.on('data', (c) => { kept += c.length; if (kept <= MAX_RESPONSE_BYTES) got.push(c); });
-        r.on('end', () => { if (r.statusCode === 200 && kept <= MAX_RESPONSE_BYTES) seen.turns.push(readTurn(Buffer.concat(got).toString('utf8'))); });
+        r.on('end', () => { if (r.statusCode === 200 && kept <= MAX_RESPONSE_BYTES) seen.turns.push({ ...readTurn(Buffer.concat(got).toString('utf8')), answers }); });
         res.writeHead(r.statusCode, r.headers);
         r.pipe(res);
       });
@@ -290,7 +297,7 @@ async function openrouterLeg(route, ctx) {
   const abort = new AbortController();
   const relay = B.createRelay({ probe, key, capability: key, job: `${ctx.run}.openrouter`, upstream, signal: abort.signal });
   const canary = join(realpathSync(REPO), `llm-health-canary-${randomBytes(6).toString('hex')}`);
-  const seen = { foreign: false, turns: [], answered: new Set() };
+  const seen = { foreign: false, turns: [], badResult: false };
   const gate = canaryGate(await listen(relay.server), canary, seen);
   const gatePort = await listen(gate);
   const env = {
@@ -313,7 +320,7 @@ async function openrouterLeg(route, ctx) {
     if (out.timedOut) return { out, fault: 'timeout' };
     if (out.code !== 0) return { out, fault: `exit ${out.code}` };
     if (relay.state.results.length !== B.LINES.openrouter.sends || !relay.state.results.every((r) => r.ok)) return { out, fault: 'unverified send' };
-    return { out, fault: relayFault(seen, canary) ?? toolFault(out.stdout, canary) };
+    return { out, fault: relayFault(seen, canary) ?? toolFault(out.stdout, canary, seen.turns.flatMap((t) => t.tools)[0].id) };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
     abort.abort();
