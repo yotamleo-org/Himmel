@@ -542,7 +542,7 @@
       "hooks": [
         "scripts/hooks/guard-subagent-model.sh"
       ],
-      "bypasses": "Skips the two model denies of the \"guard subagent model\" guard (no model named; a Haiku child on a spawning type), not its route check (scripts/hooks/guard-subagent-model.sh).",
+      "bypasses": "Skips the unnamed-model deny of the \"guard subagent model\" guard, not its route check (scripts/hooks/guard-subagent-model.sh).",
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {

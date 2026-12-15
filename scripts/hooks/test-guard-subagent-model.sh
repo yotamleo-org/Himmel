@@ -38,7 +38,7 @@ assert_rc() {
 
 assert_contains() {
     local label="$1" needle="$2" haystack="$3"
-    if grepq "$haystack" -F "$needle"; then
+    if grepq "$haystack" -F -- "$needle"; then
         echo "ok   $label"
         pass=$((pass + 1))
     else
@@ -135,6 +135,25 @@ RC1H=$(run_hook null-model "$NULL_MODEL")
 assert_rc "explicit null model is DENIED like an omitted one (rc=2)" 2 "$RC1H"
 
 echo ""
+echo "=== a reason above the 128 KiB argv limit still reaches the router ==="
+
+big_payload() {
+    local i=0
+    { printf 'ROUTE: research\n'
+      while [ "$i" -lt 200 ]; do printf 'REASON: %s %01000d\n' "$1" 0; i=$((i + 1)); done
+    } | jq -Rsc '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{subagent_type:"general-purpose",description:"d",prompt:.,model:"fable"}}'
+}
+
+rm -f "$TMP/ledger.jsonl"
+RCB1=$(run_hook big-bad-reason "$(big_payload '<why>')")
+assert_rc "an oversized invalid reason is DENIED, not fallen open (rc=2)" 2 "$RCB1"
+
+rm -f "$TMP/ledger.jsonl"
+RCB2=$(run_hook big-good-reason "$(big_payload 'the review spans two provider implementations')")
+assert_rc "an oversized valid reason allows (rc=0)" 0 "$RCB2"
+assert_contains "the router judged the oversized reason" '"event":"deviation"' "$(cat "$TMP/ledger.jsonl" 2>/dev/null)"
+
+echo ""
 echo "=== explicit JSON null counts as no model (trips, not fail-open) ==="
 
 RC1I=$(run_hook gp-model-null "$(payload_model_null general-purpose)")
@@ -187,161 +206,22 @@ RC4D=$(run_hook fork-with-model "$(payload fork opus)")
 assert_rc "fork with an explicit model is allowed (rc=0)" 0 "$RC4D"
 
 echo ""
-echo "=== haiku is a leaf (a Haiku child on a type that keeps the Agent tool) ==="
-
-RC20=$(run_hook gp-haiku "$(payload general-purpose haiku)")
-assert_rc "general-purpose + haiku is DENIED (rc=2)" 2 "$RC20"
-assert_contains "haiku deny points at haiku-worker" "haiku-worker" "$(cat "$TMP/err-gp-haiku")"
-assert_contains "haiku deny names the shape" "general-purpose/haiku" "$(cat "$TMP/err-gp-haiku")"
-assert_contains "haiku deny emits a structured deny decision" '"permissionDecision":"deny"' "$(cat "$TMP/out-gp-haiku")"
-
-RC21=$(run_hook gp-haiku-full-id "$(payload general-purpose claude-haiku-5-5)")
-assert_rc "general-purpose + claude-haiku-5-5 is DENIED (rc=2)" 2 "$RC21"
-
-RC22=$(run_hook claude-haiku "$(payload claude haiku)")
-assert_rc "claude + haiku is DENIED (rc=2)" 2 "$RC22"
-
-RC23=$(run_hook untyped-haiku "$(payload_no_subagent_field haiku)")
-assert_rc "no subagent_type + haiku is DENIED (rc=2)" 2 "$RC23"
-assert_contains "untyped haiku deny names the no-type shape" "<no-subagent_type>/haiku" "$(cat "$TMP/err-untyped-haiku")"
-
-RC24=$(run_hook empty-type-haiku "$(payload '' claude-haiku-5-5)")
-assert_rc "empty subagent_type + claude-haiku-5-5 is DENIED (rc=2)" 2 "$RC24"
-
-RC25=$(run_hook null-type-haiku "$(payload_subagent_null haiku)")
-assert_rc "subagent_type null + haiku is DENIED (rc=2)" 2 "$RC25"
-
+echo "=== G2: Haiku is not a leaf (decision 2074) ==="
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 mkdir -p "$TMP/empty-home"
 REPO_DEFS=(CLAUDE_PROJECT_DIR="$REPO_ROOT" HOME="$TMP/empty-home")
-for def in haiku-worker edit-runner; do
-    have=1; [ -f "$REPO_ROOT/.claude/agents/$def.md" ] && have=0
-    assert_rc "the repository defines $def" 0 "$have"
+X=$'ROUTE: extract\nx'
+for case_name in gp:general-purpose claude:claude; do
+    n="${case_name%%:*}"; t="${case_name#*:}"
+    RC=$(run_hook "g2-$n" "$(payload "$t" haiku "$X")" HIMMEL_ROUTE_CLASS=himmel-code)
+    assert_rc "a $t call on haiku is allowed" 0 "$RC"
 done
-
-RC26=$(run_hook haiku-worker "$(payload haiku-worker haiku)" "${REPO_DEFS[@]}")
-assert_rc "haiku-worker + haiku is allowed (rc=0)" 0 "$RC26"
-assert_empty "haiku-worker + haiku: no output" "$(combined_output haiku-worker)"
-
-RC27=$(run_hook edit-runner-haiku "$(payload edit-runner haiku)" "${REPO_DEFS[@]}")
-assert_rc "edit-runner (no Agent tool) + haiku is allowed (rc=0)" 0 "$RC27"
-assert_empty "edit-runner + haiku: no output" "$(combined_output edit-runner-haiku)"
-
-RC28=$(run_hook fork-haiku "$(payload fork haiku)")
-assert_rc "fork + haiku is allowed (fork ignores model) (rc=0)" 0 "$RC28"
-
-RC29=$(run_hook gp-sonnet-leaf "$(payload general-purpose sonnet $'ROUTE: research\nx')")
-assert_rc "general-purpose + sonnet stays allowed (rc=0)" 0 "$RC29"
-
-RC30=$(run_hook gp-haiku-override "$(payload general-purpose haiku $'ROUTE: extract\nx')" SUBAGENT_MODEL_OK=1)
-assert_rc "SUBAGENT_MODEL_OK=1 lets general-purpose + haiku through (rc=0)" 0 "$RC30"
-
-PROJ="$TMP/proj"; UHOME="$TMP/uhome"
-mkdir -p "$PROJ/.claude/agents" "$UHOME/.claude/agents"
-printf -- '---\nname: inherits-all\nmodel: haiku\n---\nbody\n' > "$PROJ/.claude/agents/inherits-all.md"
-printf -- '---\nname: lists-agent\ntools: Read, Agent\n---\nbody\n' > "$PROJ/.claude/agents/lists-agent.md"
-printf -- '---\nname: no-agent\ntools: Read, Bash\n---\nbody\n' > "$PROJ/.claude/agents/no-agent.md"
-printf -- '---\nname: drops-agent\ndisallowedTools: Agent\n---\nbody\n' > "$PROJ/.claude/agents/drops-agent.md"
-printf -- '---\nname: user-inherits\n---\nbody\n' > "$UHOME/.claude/agents/user-inherits.md"
-DEFS=(CLAUDE_PROJECT_DIR="$PROJ" HOME="$UHOME")
-
-RC31=$(run_hook def-inherits "$(payload inherits-all haiku)" "${DEFS[@]}")
-assert_rc "project agent with no tools line (inherits Agent) + haiku is DENIED (rc=2)" 2 "$RC31"
-assert_contains "inherited-Agent deny names the type" "inherits-all/haiku" "$(cat "$TMP/err-def-inherits")"
-RC32=$(run_hook def-lists "$(payload lists-agent haiku)" "${DEFS[@]}")
-assert_rc "project agent whose tools list Agent + haiku is DENIED (rc=2)" 2 "$RC32"
-RC33=$(run_hook def-user "$(payload user-inherits claude-haiku-5-5)" "${DEFS[@]}")
-assert_rc "user-scope agent with no tools line + haiku is DENIED (rc=2)" 2 "$RC33"
-RC34=$(run_hook def-no-agent "$(payload no-agent haiku)" "${DEFS[@]}")
-assert_rc "project agent whose tools omit Agent + haiku is allowed (rc=0)" 0 "$RC34"
-RC35=$(run_hook def-drops "$(payload drops-agent haiku)" "${DEFS[@]}")
-assert_rc "project agent with disallowedTools Agent + haiku is allowed (rc=0)" 0 "$RC35"
-RC36=$(run_hook def-unknown "$(payload some-plugin:agent haiku)" "${DEFS[@]}")
-assert_rc "a type with no readable definition + haiku is allowed (rc=0)" 0 "$RC36"
-RC37=$(run_hook def-inherits-sonnet "$(payload inherits-all sonnet)" "${DEFS[@]}")
-assert_rc "project agent that inherits Agent + sonnet stays allowed (rc=0)" 0 "$RC37"
-
-printf -- '---\nname: yaml-list\ntools:\n  - Read\n  - Agent\n---\nbody\n' > "$PROJ/.claude/agents/yaml-list.md"
-printf -- '---\nname: quoted\ntools: "Read, Agent"\n---\nbody\n' > "$PROJ/.claude/agents/quoted.md"
-printf -- '---\nname: comment-drop\ndisallowedTools: Bash # Agent stays enabled\n---\nbody\n' > "$PROJ/.claude/agents/comment-drop.md"
-printf -- '---\nname: renamed\n---\nbody\n' > "$PROJ/.claude/agents/file-stem.md"
-printf -- '---\nname: yaml-drop\ndisallowedTools:\n  - Agent\n---\nbody\n' > "$PROJ/.claude/agents/yaml-drop.md"
-RC38=$(run_hook def-yaml-list "$(payload yaml-list haiku)" "${DEFS[@]}")
-assert_rc "project agent listing Agent as a YAML list item + haiku is DENIED (rc=2)" 2 "$RC38"
-RC39=$(run_hook def-quoted "$(payload quoted haiku)" "${DEFS[@]}")
-assert_rc "project agent with a quoted tools value naming Agent + haiku is DENIED (rc=2)" 2 "$RC39"
-RC40=$(run_hook def-comment "$(payload comment-drop haiku)" "${DEFS[@]}")
-assert_rc "a comment naming Agent on disallowedTools does not drop it: + haiku is DENIED (rc=2)" 2 "$RC40"
-RC41=$(run_hook def-renamed "$(payload renamed haiku)" "${DEFS[@]}")
-assert_rc "an agent found by its name: field, not its file name, + haiku is DENIED (rc=2)" 2 "$RC41"
-RC42=$(run_hook def-yaml-drop "$(payload yaml-drop haiku)" "${DEFS[@]}")
-assert_rc "project agent dropping Agent as a YAML list item + haiku is allowed (rc=0)" 0 "$RC42"
-
-printf -- '---\nname: hyphen-drop\ndisallowedTools: mcp__example__run-Agent\n---\nbody\n' > "$PROJ/.claude/agents/hyphen-drop.md"
-printf -- '---\nname: col1-list\ntools:\n- Read\n- Agent\n---\nbody\n' > "$PROJ/.claude/agents/col1-list.md"
-printf -- '---\nname: tab-sep\ntools:\tRead,\tAgent\n---\nbody\n' > "$PROJ/.claude/agents/tab-sep.md"
-RC43=$(run_hook def-hyphen "$(payload hyphen-drop haiku)" "${DEFS[@]}")
-assert_rc "a disallowed tool whose name merely ends in -Agent does not drop Agent: + haiku is DENIED (rc=2)" 2 "$RC43"
-RC44=$(run_hook def-col1 "$(payload col1-list haiku)" "${DEFS[@]}")
-assert_rc "project agent listing Agent as an unindented YAML list item + haiku is DENIED (rc=2)" 2 "$RC44"
-RC45=$(run_hook def-tab "$(payload tab-sep haiku)" "${DEFS[@]}")
-assert_rc "project agent with tab-separated tools naming Agent + haiku is DENIED (rc=2)" 2 "$RC45"
-
-printf -- '---\nname: wrapped-flow\ntools: [Read,\n  Agent]\n---\nbody\n' > "$PROJ/.claude/agents/wrapped-flow.md"
-printf -- '---\nname: wrapped-plain\ntools: Read,\n  Agent\n---\nbody\n' > "$PROJ/.claude/agents/wrapped-plain.md"
-printf -- '---\nname: block-scalar\ntools: >-\n  Read, Agent\n---\nbody\n' > "$PROJ/.claude/agents/block-scalar.md"
-printf -- '---\nname: comment-between\ntools:\n  - Read\n# a note\n  - Agent\n---\nbody\n' > "$PROJ/.claude/agents/comment-between.md"
-printf -- '---\nname: dash-key\ndisallowedTools: Bash\n-notes:\n  - Agent\n---\nbody\n' > "$PROJ/.claude/agents/dash-key.md"
-RC46=$(run_hook def-wrapped-flow "$(payload wrapped-flow haiku)" "${DEFS[@]}")
-assert_rc "a flow sequence wrapped over two lines naming Agent + haiku is DENIED (rc=2)" 2 "$RC46"
-RC47=$(run_hook def-wrapped-plain "$(payload wrapped-plain haiku)" "${DEFS[@]}")
-assert_rc "a plain scalar wrapped over two lines naming Agent + haiku is DENIED (rc=2)" 2 "$RC47"
-RC48=$(run_hook def-block-scalar "$(payload block-scalar haiku)" "${DEFS[@]}")
-assert_rc "a folded block scalar naming Agent + haiku is DENIED (rc=2)" 2 "$RC48"
-RC49=$(run_hook def-comment-between "$(payload comment-between haiku)" "${DEFS[@]}")
-assert_rc "a column-1 comment between tools items does not end the list: + haiku is DENIED (rc=2)" 2 "$RC49"
-RC50=$(run_hook def-dash-key "$(payload dash-key haiku)" "${DEFS[@]}")
-assert_rc "an Agent item under a later -notes: key does not drop Agent: + haiku is DENIED (rc=2)" 2 "$RC50"
-
-mkdir -p "$PROJ/.claude/agents/review/deep"
-printf -- '---\nname: star-tools\ntools: "*"\n---\nbody\n' > "$PROJ/.claude/agents/star-tools.md"
-printf -- "---\nname: star-list\ntools: ['*']\n---\nbody\n" > "$PROJ/.claude/agents/star-list.md"
-printf -- '---\nname: nested-inherits\n---\nbody\n' > "$PROJ/.claude/agents/review/deep/nested.md"
-printf -- '---\nname: nested-safe\ntools: Read\n---\nbody\n' > "$PROJ/.claude/agents/review/safe.md"
-printf -- '---\nname: hash-quoted\ntools: "Read, Bash(echo #1), Agent"\n---\nbody\n' > "$PROJ/.claude/agents/hash-quoted.md"
-RC51=$(run_hook def-star "$(payload star-tools haiku)" "${DEFS[@]}")
-assert_rc "tools \"*\" grants every tool, Agent included: + haiku is DENIED (rc=2)" 2 "$RC51"
-RC52=$(run_hook def-star-list "$(payload star-list haiku)" "${DEFS[@]}")
-assert_rc "tools ['*'] grants every tool, Agent included: + haiku is DENIED (rc=2)" 2 "$RC52"
-RC53=$(run_hook def-nested "$(payload nested-inherits haiku)" "${DEFS[@]}")
-assert_rc "a definition in a subfolder of .claude/agents that keeps Agent + haiku is DENIED (rc=2)" 2 "$RC53"
-RC54=$(run_hook def-nested-safe "$(payload nested-safe haiku)" "${DEFS[@]}")
-assert_rc "a definition in a subfolder whose tools omit Agent + haiku is allowed (rc=0)" 0 "$RC54"
-RC55=$(run_hook def-hash-quoted "$(payload hash-quoted haiku)" "${DEFS[@]}")
-assert_rc "a # inside a quoted tools value is not a comment: + haiku is DENIED (rc=2)" 2 "$RC55"
-
-mkdir -p "$TMP/linked"
-printf -- '---\nname: linked-def\n---\nbody\n' > "$TMP/linked/real.md"
-ln -s "$TMP/linked/real.md" "$PROJ/.claude/agents/linked.md"
-printf -- "---\nname: apostrophe\ndisallowedTools: Bash(echo can't) # Agent stays enabled\n---\nbody\n" > "$PROJ/.claude/agents/apostrophe.md"
-printf -- '---\nname: star-spec\ndisallowedTools: Bash(git * --help)\n---\nbody\n' > "$PROJ/.claude/agents/star-spec.md"
-RC56=$(run_hook def-symlink "$(payload linked-def haiku)" "${DEFS[@]}")
-assert_rc "a symlinked definition that keeps Agent + haiku is DENIED (rc=2)" 2 "$RC56"
-RC57=$(run_hook def-apostrophe "$(payload apostrophe haiku)" "${DEFS[@]}")
-assert_rc "an apostrophe inside an unquoted value does not hide a comment: + haiku is DENIED (rc=2)" 2 "$RC57"
-RC58=$(run_hook def-star-spec "$(payload star-spec haiku)" "${DEFS[@]}")
-assert_rc "a * inside a Bash(...) specifier does not drop Agent: + haiku is DENIED (rc=2)" 2 "$RC58"
-printf -- '---\nname: star-wrapped\ndisallowedTools: >-\n  Bash(git\n  * --help)\n---\nbody\n' > "$PROJ/.claude/agents/star-wrapped.md"
-RC59=$(run_hook def-star-wrapped "$(payload star-wrapped haiku)" "${DEFS[@]}")
-assert_rc "a * from a specifier wrapped over lines does not drop Agent: + haiku is DENIED (rc=2)" 2 "$RC59"
-printf -- '---\nname: agent-wrapped\ndisallowedTools: >-\n  Bash(echo\n  Agent\n  )\n---\nbody\n' > "$PROJ/.claude/agents/agent-wrapped.md"
-RC60=$(run_hook def-agent-wrapped "$(payload agent-wrapped haiku)" "${DEFS[@]}")
-assert_rc "an Agent word inside a specifier wrapped over lines does not drop Agent: + haiku is DENIED (rc=2)" 2 "$RC60"
-printf -- '---\nname: drop-list\ndisallowedTools:\n  - Bash\n  - Agent\n---\nbody\n' > "$PROJ/.claude/agents/drop-list.md"
-RC61=$(run_hook def-drop-list "$(payload drop-list haiku)" "${DEFS[@]}")
-assert_rc "a disallowedTools list naming Agent drops it: + haiku is allowed (rc=0)" 0 "$RC61"
-RC62=$(run_hook gp-haiku-dated "$(payload general-purpose claude-3-5-haiku-20241022)")
-assert_rc "general-purpose + a dated id claude-3-5-haiku-20241022 is DENIED (rc=2)" 2 "$RC62"
+RC=$(run_hook g2-untyped "$(payload_no_subagent_field claude-haiku-5-5 "$X")" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_rc "an untyped call on claude-haiku-5-5 is allowed" 0 "$RC"
+mkdir -p "$TMP/proj/.claude/agents"
+printf -- '---\nname: inherits-all\nmodel: haiku\n---\nbody\n' > "$TMP/proj/.claude/agents/inherits-all.md"
+RC=$(run_hook g2-inherits "$(payload inherits-all haiku)" CLAUDE_PROJECT_DIR="$TMP/proj" HOME="$TMP/empty-home")
+assert_rc "a project agent that keeps the Agent tool runs on haiku" 0 "$RC"
 
 echo ""
 echo "=== escape hatch ==="
@@ -416,7 +296,7 @@ assert_rc "named agent with a sonnet pin and an empty model is allowed (rc=0)" 0
 RC42=$(run_hook pin-haiku-leaf "$(payload_no_model_field pin-haiku-leaf)" "${PIN_DEFS[@]}")
 assert_rc "named agent with a haiku pin and Agent disallowed is allowed (rc=0)" 0 "$RC42"
 RC43=$(run_hook pin-haiku-spawn "$(payload_no_model_field pin-haiku-spawn)" "${PIN_DEFS[@]}")
-assert_rc "control: a haiku pin that keeps the Agent tool is DENIED (rc=2)" 2 "$RC43"
+assert_rc "a haiku pin that keeps the Agent tool is allowed with no model (rc=0)" 0 "$RC43"
 RC44=$(run_hook pin-opus "$(payload_no_model_field pin-opus)" "${PIN_DEFS[@]}")
 assert_rc "control: an opus pin is DENIED (rc=2)" 2 "$RC44"
 RC45=$(run_hook pin-inherit "$(payload_no_model_field pin-inherit)" "${PIN_DEFS[@]}")
@@ -466,7 +346,7 @@ assert_rc "a ROUTE line on the second line does not count" 2 "$RC"
 RC=$(run_hook rt-tier-line "$(payload_full '' opus medium $'x\nTIER: one verdict-grade call, needs Opus')")
 assert_rc "an untyped Opus call with a TIER line and no ROUTE line is DENIED" 2 "$RC"
 RC=$(run_hook rt-gp-markers "$(payload_full general-purpose sonnet medium $'x\nESCALATION: one hard call needs taste\nDELTA-JUDGE: 0123abcd')")
-assert_rc "ESCALATION and DELTA-JUDGE lines do not route a general-purpose call" 2 "$RC"
+assert_rc "an ESCALATION line is a reason: a general-purpose call with no ROUTE line is allowed" 0 "$RC"
 RC=$(run_hook rt-implement "$(payload_full '' sonnet medium "$(RP implement)")")
 assert_rc "an untyped call opening ROUTE: implement on sonnet at medium is allowed" 0 "$RC"
 RC=$(run_hook rt-review "$(payload_full '' sonnet high "$(RP review)")")
@@ -514,7 +394,7 @@ HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nESC
 RC=$(run_hook rt-hard "$(payload_full '' fable high "$HC")")
 assert_rc "a ROUTE: hard-call call on fable passes" 0 "$RC"
 RC=$(run_hook rt-hard-no "$(payload_full '' fable high $'x\nESCALATION: one hard call, needs taste')")
-assert_rc "the same fable call with no ROUTE line is DENIED" 2 "$RC"
+assert_rc "the same fable call with only an ESCALATION reason is allowed" 0 "$RC"
 
 echo "--- the effort field"
 RC=$(run_hook rt-noeff "$(payload_full '' sonnet '' "$(RP research)")" "${EF[@]}")
@@ -544,15 +424,15 @@ all_err="$(cat "$TMP"/err-rt-*)"
 for phrase in "cheaper Claude tier" "cheaper tier" "pick a tier"; do
     case "$all_err" in *"$phrase"*) echo "FAIL a route deny text contains '$phrase'"; fail=$((fail + 1)) ;; *) echo "ok   no route deny text contains '$phrase'"; pass=$((pass + 1)) ;; esac
 done
-RC=$(run_hook rt-step "$(payload_full '' opus medium "$(RP research)")" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
-assert_contains "with ticket and leg set the off-route deny offers the step form" "ROUTE: research +1 evidence:" "$(errof rt-step)"
+RC=$(run_hook rt-step "$(payload_full '' opus medium "$(RP research)")")
+assert_contains "the off-route deny offers the step form" "ROUTE: research +1 evidence:" "$(errof rt-step)"
 RC=$(run_hook rt-nostep "$(payload_full '' opus medium "$(RP research)")")
-case "$(errof rt-nostep)" in *"+1"*) echo "FAIL the step form is offered with no ticket and leg"; fail=$((fail + 1)) ;; *) echo "ok   no step form without ticket and leg"; pass=$((pass + 1)) ;; esac
-RC=$(run_hook rt-step-judge "$(payload_full judge sonnet high x)" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
-RC2=$(run_hook rt-step-hard "$(payload_full '' opus high "$HC")" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1 HIMMEL_ROUTE_LEDGER="$TMP/led-step-hard.jsonl")
+assert_contains "with no HIMMEL_ROUTE_* variable the step form is still offered" "ROUTE: research +1 evidence:" "$(errof rt-nostep)"
+RC=$(run_hook rt-step-judge "$(payload_full judge sonnet high x)")
+RC2=$(run_hook rt-step-hard "$(payload_full '' opus high "$HC")" HIMMEL_ROUTE_LEDGER="$TMP/led-step-hard.jsonl")
 assert_rc "a hard-call with legacy reason is allowed" 0 "$RC2"
-assert_rc "the legacy reason is logged" "deviation tier-line:operator-ruling: one hard call, needs taste" "$(jq -r '.event + " " + .reason' "$TMP/led-step-hard.jsonl")"
-RC2=$(run_hook rt-step-hard-bare "$(payload_full '' opus high 'ROUTE: hard-call')" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
+assert_rc "the legacy reason is logged" "deviation one hard call, needs taste" "$(jq -r '.event + " " + .reason' "$TMP/led-step-hard.jsonl")"
+RC2=$(run_hook rt-step-hard-bare "$(payload_full '' opus high 'ROUTE: hard-call')")
 case "$(errof rt-step-judge)$(errof rt-step-hard-bare)" in *"+1"*) echo "FAIL a judge or hard-call deny offers the step form"; fail=$((fail + 1)) ;; *) echo "ok   a judge or hard-call deny offers no step form"; pass=$((pass + 1)) ;; esac
 assert_rc "the judge off-route call is DENIED" 2 "$RC"
 assert_rc "the hard-call off-route call is DENIED" 2 "$RC2"
@@ -642,8 +522,7 @@ RC=$(run_hook rp-cw "$(payload_full closure-writer sonnet '' x)" "${EF[@]}" "${R
 assert_rc "a closure-writer call with no effort is allowed from its file's pin" 0 "$RC"
 
 RC=$(run_hook hk-spawner "$(payload_full ticket-auditor haiku medium x)" CLAUDE_PROJECT_DIR="$TMP/spawner" HOME="$TMP/spawner")
-assert_rc "a ticket-auditor definition that keeps the Agent tool is DENIED the Haiku row" 2 "$RC"
-assert_contains "the spawn-tool deny says a Haiku child never spawns" "never spawns" "$(errof hk-spawner)"
+assert_rc "a ticket-auditor definition that keeps the Agent tool runs the Haiku row" 0 "$RC"
 
 echo "--- the router cannot run, or hangs"
 make_repo() {
@@ -713,26 +592,109 @@ assert_rc "with a 50,000-row ledger the hook allows the call" 0 "$RC"
 assert_rc "the hook answers in under 3 s" 1 "$([ $((t1 - t0)) -lt 3 ] && echo 1 || echo 0)"
 assert_rc "the bank probe stub never runs" 0 "$([ -e "$TMP/bun-ran" ] && echo 1 || echo 0)"
 
-echo "--- the hook and route.mjs find the same agent file"
-FF="$TMP/ff"; mkdir -p "$FF/proj/.claude/agents/sub" "$FF/home/.claude/agents"
-printf -- '---\nname: deep-agent\neffort: medium\n---\nbody\n' > "$FF/proj/.claude/agents/sub/deep-agent.md"
-printf -- '---\nname: renamed-agent\neffort: medium\n---\nbody\n' > "$FF/proj/.claude/agents/file-name.md"
-printf -- '---\neffort: medium\n---\nbody\n' > "$FF/home/.claude/agents/homey.md"
-for t in deep-agent renamed-agent homey; do
-    RC=$(run_hook ff-$t "$(payload_full "$t" haiku medium x)" CLAUDE_PROJECT_DIR="$FF/proj" HOME="$FF/home")
-    router_rc=0
-    env CLAUDE_PROJECT_DIR="$FF/proj" HOME="$FF/home" HIMMEL_ROUTE_LEDGER="$TMP/led-ff.jsonl" node "$REPO_ROOT/scripts/lanes/route.mjs" verify --helper --agent-type "$t" --route-line 'ROUTE: draft' --model sonnet --need-effort >/dev/null 2>&1 || router_rc=$?
-    assert_rc "the hook (a Haiku deny names the file's type) and route.mjs (a pin) both find $t" "2 0" "$RC $router_rc"
+echo "--- G1, G3, G6, G7: the reason line"
+WHY='REASON: the second provider path needs a stronger reader'
+CODE=(HIMMEL_ROUTE_CLASS=himmel-code)
+RC=$(run_hook g1-yes "$(payload_full '' fable medium "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}" HIMMEL_ROUTE_LEDGER="$TMP/g1.jsonl")
+assert_rc "G1: an off-route fable call with a REASON line is allowed" 0 "$RC"
+assert_contains "G1: the deviation is printed" "route-deviation:" "$(errof g1-yes)"
+RC=$(run_hook g1-no "$(payload_full '' fable medium "$(RP research)")" "${CODE[@]}")
+assert_rc "G1: the same call without the REASON line is DENIED" 2 "$RC"
+assert_contains "G1: the deny names REASON:" "REASON:" "$(errof g1-no)"
+RC=$(run_hook g1-fence "$(payload_full '' fable medium "ROUTE: research"$'\n```\n'"$WHY"$'\n```')" "${CODE[@]}")
+assert_rc "G1: a REASON line inside a code fence does not count" 2 "$RC"
+RC=$(run_hook g1-weak "$(payload_full '' fable medium $'ROUTE: research\nREASON: x x x x x x')" "${CODE[@]}")
+assert_rc "G1: a junk reason does not count" 2 "$RC"
+assert_contains "G1: the deny says why the reason did not count" "distinct words" "$(errof g1-weak)"
+
+RC=$(run_hook g3-yes "$(payload_full '' claude-opus-5-6 medium "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}")
+assert_rc "G3: an unregistered Claude id with a reason is allowed" 0 "$RC"
+assert_contains "G3: it is warned as unregistered-model" "unregistered-model" "$(errof g3-yes)"
+for p in "ROUTE: research"$'\n'"$WHY" "$(RP research)"; do
+    RC=$(run_hook g3-gem "$(payload_full '' gemini-9-zircon medium "$p")" "${CODE[@]}")
+    assert_rc "G3: a non-Claude model is DENIED in process, with or without a reason" 2 "$RC"
+    assert_contains "G3: the deny says unrunnable-in-process" "unrunnable-in-process" "$(errof g3-gem)"
+    assert_contains "G3: the deny points to a T3 thread" "T3 thread" "$(errof g3-gem)"
+    case "$(errof g3-gem)" in *"not supported"*) echo "FAIL G3: the deny says not supported"; fail=$((fail + 1)) ;; *) echo "ok   G3: the deny never says not supported"; pass=$((pass + 1)) ;; esac
 done
+
+RC=$(run_hook g6-yes "$(payload_full '' '' '' "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}")
+assert_rc "G6: no model with a reason is allowed" 0 "$RC"
+RC=$(run_hook g6-adopter "$(payload_full '' '' '' "ROUTE: research"$'\n'"$WHY")" HIMMEL_ROUTE_CLASS=adopter-repo)
+assert_rc "G6: it inherits the caller's Claude lane, so no egress check applies" 0 "$RC"
+RC=$(run_hook g6-no "$(payload_full '' '' '' "$(RP research)")" "${CODE[@]}")
+assert_rc "G6: no model and no reason is DENIED" 2 "$RC"
+RC=$(run_hook g6-weak "$(payload_full '' '' '' $'ROUTE: research\nREASON: x x x x x x')" "${CODE[@]}")
+assert_rc "G6: no model and a junk reason is DENIED" 2 "$RC"
+assert_contains "G6: that deny asks for a model" "explicit model" "$(errof g6-weak)"
+
+RC=$(run_hook g7 "$(payload_full '' fable medium $'ROUTE: research\nESCALATION: the verdict turns on a new ruling')" "${CODE[@]}" HIMMEL_ROUTE_LEDGER="$TMP/g7.jsonl")
+assert_rc "G7: an ESCALATION line alone allows" 0 "$RC"
+assert_rc "G7: the row carries reason_source ESCALATION and the line's text" "ESCALATION the verdict turns on a new ruling" "$(jq -r '.reason_source + " " + .reason' "$TMP/g7.jsonl")"
+
+echo "--- G9a, G9b: the guard's exit table"
+make_repo "$TMP/r-stub"
+cp -R "$REPO_ROOT/scripts/guardrails/." "$TMP/r-stub/scripts/guardrails/"
+cp -R "$REPO_ROOT/scripts/lib/." "$TMP/r-stub/scripts/lib/"
+cat > "$TMP/r-stub/scripts/lanes/route.mjs" <<'EOF'
+import { appendFileSync, writeSync } from 'node:fs';
+const mode = process.env.STUB_MODE;
+appendFileSync(process.env.STUB_LOG, process.argv.slice(2).join(' ').replace(/\n/g, ' ') + '\n');
+const hang = () => setInterval(() => {}, 1000);
+if (process.argv[2] === 'record') process.exit(0);
+if (mode === 'refuse-hang') { writeSync(1, 'keep: refuse egress the lane may not see this content\n'); hang(); }
+else if (mode === 'pass-hang') { writeSync(1, 'keep: pass\n'); hang(); }
+else if (mode === 'hang') hang();
+else if (mode === 'refuse') { writeSync(1, 'keep: refuse bank-spent the bank is spent\n{"ok":false,"route":{"refusal":"bank-spent","next":"spent"}}\n'); process.exitCode = 3; }
+else writeSync(1, 'keep: pass\n{"ok":true}\n');
+EOF
+stub() {
+    local name="$1" mode="$2" json="$3"; shift 3
+    rm -f "$TMP/stub-$name.log"
+    run_copy "$name" "$TMP/r-stub" "$json" STUB_MODE="$mode" STUB_LOG="$TMP/stub-$name.log" "$@"
+}
+SON="$(payload_full '' sonnet medium "$(RP research)")"
+GEM="$(payload_full '' gemini-9-zircon medium "$(RP research)")"
+RC=$(stub s-ok ok "$(payload_full '' '' '' "ROUTE: research"$'\n'"$WHY")" HIMMEL_ROUTE_CLASS=adopter-repo)
+assert_rc "G9a: a no-model call with a router answer and no reason field is DENIED" 2 "$RC"
+assert_contains "G9a: a no-model call is sent with --inherit-claude" "--inherit-claude" "$(cat "$TMP/stub-s-ok.log")"
+assert_contains "G9a: the guard passes --keep-line" "--keep-line" "$(cat "$TMP/stub-s-ok.log")"
+RC=$(stub s-model ok "$SON" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_rc "G9a: keep: pass with exit 0 allows" 0 "$RC"
+case "$(cat "$TMP/stub-s-model.log")" in *--inherit-claude*|*--escalation*) echo "FAIL G9a: a named-model call sends --inherit-claude or --escalation"; fail=$((fail + 1)) ;; *) echo "ok   G9a: a named-model call sends neither flag"; pass=$((pass + 1)) ;; esac
+RC=$(stub s-exit3 refuse "$SON" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_rc "G9a: a KEEP refusal (exit 3) is DENIED" 2 "$RC"
+assert_contains "G9a: the deny says a reason does not lift it" "does not lift" "$(errof s-exit3)"
+RC=$(stub s-ovr refuse "$SON" ROUTE_GUARD_OK=1)
+assert_rc "G9a: ROUTE_GUARD_OK=1 allows a call the router would refuse" 0 "$RC"
+case "$(cat "$TMP/stub-s-ovr.log")" in "record --bypass"*) echo "ok   G9a: the override records a bypass and makes no verify call"; pass=$((pass + 1)) ;; *) echo "FAIL G9a: the override did not only record"; fail=$((fail + 1)) ;; esac
+RC=$(stub s-rh refuse-hang "$SON" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_rc "G9b: keep: refuse then a hang is DENIED" 2 "$RC"
+RC=$(stub s-ph pass-hang "$GEM" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_contains "G9b: keep: pass then a hang leaves an unchecked row" "toolu_test sess-test" "$(unchecked_row s-ph)"
+RC=$(stub s-h hang "$GEM" HIMMEL_ROUTE_CLASS=adopter-repo)
+assert_rc "G9b: a hang before keep: for a non-Claude model in adopter-repo is DENIED" 2 "$RC"
+assert_contains "G9b: the deny reads keep-unchecked" "keep-unchecked" "$(errof s-h)"
+mkdir -p "$TMP/salus-tree"; printf 'salus\n' > "$TMP/salus-tree/.himmel-class"
+RC=$(stub s-salus hang "$(payload_full '' gemini-9-zircon medium "$(RP research)" "$TMP/salus-tree")" HIMMEL_ROUTE_CLASS=)
+assert_contains "G9b: the same hang in a salus cwd is keep-unchecked" "keep-unchecked" "$(errof s-salus)"
+RC=$(stub s-claude hang "$SON" HIMMEL_ROUTE_CLASS=adopter-repo)
+assert_rc "G9b: the same hang for a Claude model is allowed" 0 "$RC"
+assert_contains "G9b: with an unchecked row" "toolu_test sess-test" "$(unchecked_row s-claude)"
+RC=$(stub s-code hang "$GEM" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_contains "G9b: in himmel-code the hang leaves an unchecked row" "toolu_test sess-test" "$(unchecked_row s-code)"
+assert_contains "G9b: and the call is then only unrunnable" "unrunnable-in-process" "$(errof s-code)"
+rm -f "$TMP/r-stub/scripts/guardrails/egress-matrix.json"
+RC=$(stub s-nomatrix hang "$GEM" HIMMEL_ROUTE_CLASS=himmel-code)
+assert_contains "G9b: with the matrix unreadable the same hang is keep-unchecked" "keep-unchecked" "$(errof s-nomatrix)"
 
 echo "--- the two hooks read the same marker lines"
 AGENT_GUARD="$SCRIPT_DIR/guard-agent-model.sh"
 marker_case() {
-    local label="$1" which="$2" want="$3" prompt="$4" got_a got_s out
+    local label="$1" which="$2" want="$3" prompt="$4" got_a got_s
     rm -f "$TMP/led-mk.jsonl"
     if [ "$which" = E ]; then
-        out=$(printf '%s' "$(payload_full judge fable high "$prompt")" | bash "$AGENT_GUARD" 2>&1)
-        case "$out" in *"without an escalation marker"*) got_a=0 ;; *) got_a=1 ;; esac
+        if printf '%s' "$(payload_full judge fable high "$prompt")" | bash "$AGENT_GUARD" >/dev/null 2>&1; then got_a=1; else got_a=0; fi
         run_hook mk-e "$(payload_full judge opus high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl" >/dev/null
         if jq -e '.reason_source == "ESCALATION"' "$TMP/led-mk.jsonl" >/dev/null 2>&1; then got_s=1; else got_s=0; fi
     else
@@ -746,7 +708,7 @@ marker_case "a plain ESCALATION line" E 1 $'x\nESCALATION: one hard call needs t
 marker_case "an indented ESCALATION line" E 1 $'x\n   ESCALATION: indented reason here'
 marker_case "an ESCALATION line with a carriage return" E 1 $'x\nESCALATION: carriage return reason\r'
 marker_case "an ESCALATION mid-sentence" E 0 $'see ESCALATION: mid sentence'
-marker_case "an ESCALATION with an empty reason" E 1 $'x\nESCALATION:'
+marker_case "an ESCALATION with an empty reason" E 0 $'x\nESCALATION:'
 marker_case "a plain DELTA-JUDGE line" D 1 $'x\nDELTA-JUDGE: 0123abcd'
 marker_case "an indented DELTA-JUDGE line" D 1 $'x\n  DELTA-JUDGE: 0123abcd'
 marker_case "a DELTA-JUDGE line with a carriage return" D 0 $'x\nDELTA-JUDGE: 0123abcd\r'

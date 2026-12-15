@@ -1792,8 +1792,9 @@ EOF
   fi
   if command -v crontab >/dev/null 2>&1; then
     _cron_err=$(mktemp)
-    _cron_out=$(LC_ALL=C crontab -l 2>"$_cron_err")
+    _cron_snap=$(LC_ALL=C crontab -l 2>"$_cron_err"; _r=$?; printf x; exit "$_r")
     _cron_rc=$?
+    _cron_out=$(printf '%s' "${_cron_snap%x}")
     if [ "$_cron_rc" -eq 0 ]; then
       _cron_hit=""
       while IFS= read -r _m; do
@@ -1829,25 +1830,36 @@ EOF
           done <<EOF
 $_cron_hit
 EOF
-        elif printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
-          case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
-          [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
-          while IFS= read -r _m; do
-            [ -n "$_m" ] || continue
-            echo "  removed cron job: $_m"
-            ledger_job_outcome "$_m" removed ours
-          done <<EOF
-$_cron_hit
-EOF
         else
-          echo "  WARN: failed to rewrite crontab — HIMMEL-Resume-* and recorded lines may remain." >&2
-          fail_step "[3/8] scheduled jobs: could not rewrite crontab"
-          while IFS= read -r _m; do
-            [ -n "$_m" ] || continue
-            ledger_job_outcome "$_m" failed step-failed
-          done <<EOF
+          _cron_changed=0
+          _cron_now=$(LC_ALL=C crontab -l 2>/dev/null; _r=$?; printf x; exit "$_r") || _cron_changed=1
+          [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
+          if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
+            case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+            [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
+            while IFS= read -r _m; do
+              [ -n "$_m" ] || continue
+              echo "  removed cron job: $_m"
+              ledger_job_outcome "$_m" removed ours
+            done <<EOF
 $_cron_hit
 EOF
+          else
+            if [ "$_cron_changed" -eq 1 ]; then
+              echo "  WARN: your crontab changed (or could not be re-read) while uninstall ran — not rewritten, so the edit is kept." >&2
+              echo "  HIMMEL-Resume-* and recorded lines were not stripped; re-run uninstall." >&2
+              fail_step "[3/8] scheduled jobs: crontab changed during uninstall"
+            else
+              echo "  WARN: failed to rewrite crontab — HIMMEL-Resume-* and recorded lines may remain." >&2
+              fail_step "[3/8] scheduled jobs: could not rewrite crontab"
+            fi
+            while IFS= read -r _m; do
+              [ -n "$_m" ] || continue
+              ledger_job_outcome "$_m" failed step-failed
+            done <<EOF
+$_cron_hit
+EOF
+          fi
         fi
       fi
     elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then

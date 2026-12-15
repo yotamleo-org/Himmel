@@ -121,7 +121,7 @@ if [ -f "$doc" ]; then
 fi
 origin_slug() {
     local s
-    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#; T; s#\.git$##; p')  # swallow-ok: no origin means no slug, so the rerun is held
+    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE '/^(git@github\.com:|https?:\/\/([^@\/]+@)?github\.com\/|ssh:\/\/([^@\/]+@)?github\.com\/)/{s#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#;s#\.git$##;p;}')  # swallow-ok: no origin means no slug, so the rerun is held
     case "$s" in ''|*[!A-Za-z0-9_./-]*|/*|*/|*/*/*) return 0 ;; */*) printf '%s' "$s" ;; esac
 }
 pr_pin=$(origin_slug "$proj_repo")
@@ -540,7 +540,7 @@ if [ -n "$dispo" ]; then
             done <<< "$t3_rows"
         fi
         dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
-            case "$t3_live" in *" $key "*) continue ;; esac
+            case "$t3_live" in (*" $key "*) continue ;; esac
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue

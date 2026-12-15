@@ -397,7 +397,7 @@ olddirs=$(tr '\0' '\n' < "$dz" | awk 'NR % 3 == 2 { o = $0 } NR % 3 == 0 { od = 
 
 tracked=$(git ls-files) || run_all "git ls-files failed"
 list=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") ||run_all "mktemp failed"
-trap 'rm -f "$dz" "$list" "$list.n" "$list.g"' EXIT
+trap 'rm -f "$dz" "$list" "$list.n" "$list.g" "$list.s"' EXIT
 # every source/. line and `# shellcheck source=` directive in the tree, grepped ONCE: the
 case "$tracked" in *:*) run_all "a tracked path contains a colon" ;; esac
 git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$list.g" 2>/dev/null || [ "$?" -eq 1 ] || run_all "git grep failed"
@@ -417,13 +417,16 @@ is_shell() {
     *) return 0 ;;
   esac
   local first=
-  # read-sink-ok: $1 is a path from the PR's own git diff, read for its first line only and never echoed
-  IFS= read -r first < "$1"
+  # read-sink-ok: $1 is a path from the PR's own git diff or tracked tree, read for its first line only and never echoed
+  IFS= read -r first 2> /dev/null < "$1"
   case "$first" in '#!'*sh* | '#!'*cbsd*) return 0 ;; esac
   return 1
 }
 # consumers of $1: a source/. line or a `# shellcheck source=` directive naming it
 consumers() { ( set -o pipefail; N="$1" awk '{ c = $0; sub(/^[^:]*:[0-9]+:/, "", c); if (index(c, ENVIRON["N"])) { sub(/:.*/, ""); print } }' "$list.g" | sort -u > "$list.n" ); }
+cut -d: -f1 "$list.g" | sort -u | while IFS= read -r p; do is_shell "$p" && printf '%s\n' "$p"; done > "$list.n"
+awk -F: 'FILENAME == ARGV[1] { sh[$0] = 1; next } ($1 in sh)' "$list.n" "$list.g" > "$list.s" || run_all "source line filter failed"
+mv "$list.s" "$list.g" || run_all "source line filter failed"
 
 printf '%s\n' "$changed" > "$list"
 while IFS= read -r d; do
@@ -437,18 +440,13 @@ $olddirs
 EOF
 while IFS= read -r f; do
   [ -n "$f" ] || continue
+  is_shell "$f" || continue
   b=$(basename "$f")
   consumers "$b"
   rc=$?
   [ "$rc" -le 1 ] || run_all "git grep failed on $f"
   cat "$list.n" >> "$list"
   [ -f "$f" ] || continue
-  is_shell "$f" || continue
-  # directive targets: `# shellcheck source=<path>` names a file shellcheck follows
-  grep -E -e "^[[:space:]]*#[[:space:]]*${dir_re}" "$f" 2>/dev/null | sed 's/.*source=//; s/[[:space:]].*$//' | grep -v '^/dev/null$' | while IFS= read -r d; do
-    d=${d##*/}
-    [ -n "$d" ] && printf '%s\n' "$tracked" | awk -v n="$d" '{ k=split($0,p,"/"); if (p[k]==n) print }'
-  done >> "$list"
   # a source line under a `# shellcheck source=<x>.sh` directive is static: the directive names its
   # `# shellcheck disable=`, do not break the cover, a blank or code line does
   mark=$(printf '\001')
@@ -470,10 +468,6 @@ while IFS= read -r f; do
   fi
   [ -n "$lines" ] || continue
   printf '%s\n' "$lines" | grep -qE '(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*)[A-Za-z0-9_.+-]*\.(sh|bash)' && run_all "variable-glued source name in $f"
-  names=$(printf '%s\n' "$lines" | grep -oE '[A-Za-z0-9_.+-]+\.(sh|bash)')
-  printf '%s\n' "$names" | while IFS= read -r n; do
-    printf '%s\n' "$tracked" | awk -v n="$n" '{ k=split($0,p,"/"); if (p[k]==n) print }'
-  done >> "$list"
 done <<EOF
 $changed
 EOF
@@ -488,6 +482,7 @@ while :; do
   done_set=$cur
   while IFS= read -r f; do
     [ -n "$f" ] || continue
+    is_shell "$f" || continue
     consumers "$(basename "$f")"
     rc=$?
     [ "$rc" -le 1 ] || run_all "git grep failed on $f"
@@ -496,7 +491,49 @@ while :; do
 $todo
 EOF
 done
-rm -f "$list.n"
+printf '%s\n' "$tracked" > "$list.n" || run_all "tracked list write failed"
+sort -u "$list" | awk '
+  function add(a, b) { dep[a] = dep[a] "\n" b }
+  function ref(w, nm, pre, k, q, base, m, t, j) {
+    while (match(w, /[A-Za-z0-9_.\/+-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
+      nm = substr(w, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(w, RSTART - 1, 1) : ""
+      w = substr(w, RSTART + RLENGTH)
+      if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
+      sub(/^(\.?\.?\/)+/, "", nm)
+      k = split(nm, q, "/"); base = q[k]
+      if (k == 1 && pre != "$" && pre != "}" && ((d base) in isf)) { add(f, d base); continue }
+      m = split(byname[base], t, "\n")
+      for (j = 2; j <= m; j++) if (k == 1 || t[j] == nm || substr(t[j], length(t[j]) - length(nm)) == "/" nm) add(f, t[j])
+    }
+  }
+  FILENAME == ARGV[1] { isf[$0] = 1; k = split($0, q, "/"); byname[q[k]] = byname[q[k]] "\n" $0; next }
+  FILENAME == ARGV[2] {
+    i = index($0, ":"); f = substr($0, 1, i - 1); c = substr($0, i + 1); sub(/^[0-9]+:/, "", c)
+    directive = (c ~ /^[[:space:]]*#/)
+    if (directive) {
+      if (!sub(/^[[:space:]]*#[[:space:]]*shellcheck[[:space:]].*source=/, "", c)) next
+      sub(/[[:space:]].*$/, "", c)
+      if (c !~ /\.(sh|bash)$/) { sub(/.*\//, "", c); m = split(byname[c], t, "\n"); for (j = 2; j <= m; j++) add(f, t[j]); next }
+    }
+    d = f; sub(/[^\/]*$/, "", d)
+    if (directive) { ref(c); next }
+    sub(/[[:space:]]#.*$/, "", c)
+    while (sub(/\$\([^()]*\)/, "$X", c)) { }
+    while (match(c, /(^|[;&|{(![:space:]])(source|\.)[[:space:]]+/)) {
+      c = substr(c, RSTART + RLENGTH)
+      w = c; sub(/[[:space:];&|<>].*$/, "", w); ref(w)
+    }
+    next
+  }
+  { queue[++n] = $0; seen[$0] = 1 }
+  END {
+    for (h = 1; h <= n; h++) {
+      m = split(dep[queue[h]], t, "\n")
+      for (j = 2; j <= m; j++) if (!(t[j] in seen)) { seen[t[j]] = 1; queue[++n] = t[j]; print t[j] }
+    }
+  }' "$list.n" "$list.g" - > "$list.s" || run_all "forward closure failed"
+cat "$list.s" >> "$list" || run_all "forward closure failed"
+rm -f "$list.n" "$list.s"
 
 grep -q '^"' "$list" && run_all "path needing quotes in the neighbour set"
 files=$(sort -u "$list" | while IFS= read -r p; do [ -f "$p" ] && printf '%s\n' "$p"; done)

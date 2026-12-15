@@ -33,17 +33,15 @@ Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
 Delegate only what is independent and sizeable; never spawn a subagent to verify your own
 work (reviewing a diff you did not author is independent review). Brief every child fully:
 a fresh child inherits no conversation. **Every dispatch names an explicit model**, and its effort where the
-Agent tool offers one, except a `fork`, which names neither; an untyped helper's prompt opens
-`ROUTE: <kind>` (decision 1618); raise *effort* before tier.
-A specified edit list ending in a machine check names haiku at medium effort. Inline
-implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-Escalate, not top-down: an Opus parent spawns a Fable child for the one hard call, its prompt
-opening `ROUTE: hard-call <authority>` and carrying `ESCALATION: <reason>`; work above your tier is returned.
-A helper whose model or effort differs from its `ROUTE:` line is denied. [enforced: guard-subagent-model]
+Agent tool offers one, except a `fork`, which names neither. A helper prompt
+opens `ROUTE: <kind>`; `scripts/lanes/route.mjs` recommends a model and effort for it (decision 2074).
+Any model may summon any model, any family, any tier: a call off the recommendation carries a line
+`REASON: <why>`, logged for review. A helper off its recommendation with no reason is denied. [enforced: guard-subagent-model]
 A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model and its effort option per `scripts/lanes/route.mjs` (decision 1618); a launch without them is refused. [enforced: guard-t3-route]
-For quota-based lane selection, see `docs/internals/lane-calibration.md`.
-haiku is a leaf and never spawns. [enforced: guard-subagent-model] Single-writer (many
-readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
+Raising effort on one model is not a tier change. A reason never lifts a budget cap or an egress block. Inline
+implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
+Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent.
+Single-writer (many readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never
 widens permissions (`docs/internals/retask-channel.md`).
 

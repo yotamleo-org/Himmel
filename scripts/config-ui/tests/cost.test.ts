@@ -136,6 +136,18 @@ test("cost: usage-read hands over the latest row per day, session and phase, and
   expect(readPhaseCostRows({ HIMMEL_USAGE_STORE: join(dir, "absent"), PATH: process.env.PATH })).toEqual([]);
 });
 
+test("cost: a usage store that cannot be read is a failure, never an empty list", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-unreadable-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const read = () => readPhaseCostRows({ HIMMEL_USAGE_STORE: dir, PATH: process.env.PATH });
+  const hot = join(dir, "records.jsonl");
+  writeFileSync(hot, JSON.stringify(row({ session: "w1", phase: "build" })) + "\n");
+  writeFileSync(`${hot}.g00000001-00000000-0000-0000-0000-000000000000.jsonl.zst`, "not an archive");
+  expect(read).toThrow("usage store unreadable");
+  rmSync(hot);
+  expect(read).toThrow("usage store unreadable");
+});
+
 test("cost: no store says the usage store has not been built yet and names the command, never 'no data yet'", () => {
   const dir = mkdtempSync(join(tmpdir(), "cost-nostore-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

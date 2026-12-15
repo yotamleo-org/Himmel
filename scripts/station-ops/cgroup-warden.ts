@@ -81,12 +81,13 @@ export function readChiefs(env: Env): Set<string> | null {
   }
 }
 
-function classify(scope: Scope, nodes: Map<string, Node>, threadOf: Map<number, string>, chiefs: Set<string>): Info {
+function classify(scope: Scope, nodes: Map<string, Node>, threadOf: Map<number, string[]>, sharedPids: Set<number>, chiefs: Set<string>): Info {
   const threads = [...new Set(scope.pids.flatMap((p) => threadOf.get(p) ?? []))];
+  const shared = threads.length > 1 || scope.pids.some((p) => sharedPids.has(p));
   const of = (cls: Class, id?: string): Info => ({ cls, threadId: id, ticket: (id && nodes.get(id)?.ticket) || undefined });
   const chief = threads.find((id) => chiefs.has(id) || ["chief", "sub-chief"].includes(nodes.get(id)?.role ?? ""));
   if (chief) return of("chief", chief);
-  if (threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return { ...of("unknown"), shared: threads.length > 1 };
+  if (shared || threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return { ...of("unknown"), shared };
   const node = nodes.get(threads[0]);
   return of(node && ["builder", "judge"].includes(node.role) && node.parent ? "worker" : "unknown", threads[0]);
 }
@@ -195,7 +196,7 @@ function recordOoms(o: Options, state: State, infos: Map<string, Info>, now: num
 
 export async function tick(o: Options): Promise<void> {
   const state = (o.state ??= {});
-  const fleet = (await o.fleet()) as { t3Tree?: { nodes?: Node[] } | null; t3Threads?: { threadId: string; pids: number[] }[] | null } | null;
+  const fleet = (await o.fleet()) as { t3Tree?: { nodes?: Node[] } | null; t3Threads?: { threadId: string; pids: number[]; sharedPids?: number[] }[] | null } | null;
   const chiefs = readChiefs(o.env);
   const nodeList = fleet?.t3Tree?.nodes;
   const threadList = fleet?.t3Threads;
@@ -206,8 +207,10 @@ export async function tick(o: Options): Promise<void> {
   const infos = new Map<string, Info>(scopes.map((s) => [s.unit, { cls: known[s.unit] ?? "unknown" }]));
   if (usable) {
     const nodes = new Map(nodeList.map((n) => [n.threadId, n]));
-    const threadOf = new Map(threadList.flatMap((t) => (t.pids ?? []).map((p) => [p, t.threadId] as const)));
-    for (const s of scopes) infos.set(s.unit, classify(s, nodes, threadOf, chiefs));
+    const threadOf = new Map<number, string[]>();
+    for (const t of threadList) for (const p of t.pids ?? []) threadOf.set(p, [...(threadOf.get(p) ?? []), t.threadId]);
+    const sharedPids = new Set(threadList.flatMap((t) => t.sharedPids ?? []));
+    for (const s of scopes) infos.set(s.unit, classify(s, nodes, threadOf, sharedPids, chiefs));
   }
   const last = (state.last ??= new Map());
   for (const [unit, info] of infos) if (info.threadId || info.shared) last.set(unit, info);
@@ -229,7 +232,7 @@ export async function tick(o: Options): Promise<void> {
       protect(o, s.unit, s.dir, grants[s.home].low, undo ? s : null);
     } else if (info.cls === "worker" && !observe) {
       capWorker(o, s, info);
-    } else if (info.shared && capped.has(s.dir) && read(join(s.dir, "memory.max")) !== "max") {
+    } else if ((info.shared || (info.cls === "unknown" && s.unit.startsWith("t3code-codex-"))) && capped.has(s.dir) && read(join(s.dir, "memory.max")) !== "max") {
       uncapShared(o, s);
     }
   }

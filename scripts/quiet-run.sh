@@ -263,17 +263,23 @@ reap() {
     exit "$code"
 }
 
+QR_WRAP=()
+if [ "$LABEL" = "suite" ] && [ -z "${HIMMEL_BATCH_SCOPE:-}" ] \
+    && bash "$_csg_dir/lib/cgroup-run.sh" --armed 2>/dev/null; then
+    QR_WRAP=(bash "$_csg_dir/lib/cgroup-run.sh" --kind suite --)
+fi
+
 START=$(date +%s)
 RC=0
 if [ -t 0 ]; then
-    "$@" >>"$LOG" 2>&1 || RC=$?
+    ${QR_WRAP[@]+"${QR_WRAP[@]}"} "$@" >>"$LOG" 2>&1 || RC=$?
 else
     CHILD=""
     trap 'reap TERM 143' TERM
     trap 'reap INT 130' INT
     trap 'reap HUP 129' HUP
     set -m
-    "$@" >>"$LOG" 2>&1 &
+    ${QR_WRAP[@]+"${QR_WRAP[@]}"} "$@" >>"$LOG" 2>&1 &
     CHILD=$!
     wait "$CHILD" || RC=$?
 fi
