@@ -183,7 +183,8 @@ jobs:
         run: |
           rc=0
           bash scripts/ci/check-bash32-parse.sh --bash /bin/bash || rc=$?
-          if [ "$rc" != 0 ] && [ -f macos-failed/failed.txt ]; then
+          if [ "$rc" != 0 ]; then
+            mkdir -p macos-failed
             echo scripts/ci/check-bash32-parse.sh >> macos-failed/failed.txt
           fi
           exit "$rc"
