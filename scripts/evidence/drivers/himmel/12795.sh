@@ -2,7 +2,7 @@
 # evidence: Astra passes the judge model gate, operator denials reroute to Sol, same-family preflight requires opt-in and marks the result, and the guard blocks policy writes.
 # not-shown: Live provider calls, signing and T3 transcripts.
 # billed-exempt: the judge bridge stops at an invalid budget before any request
-# mutate: scripts/lib/judge-calibration.mjs:59
+# mutate: scripts/lib/judge-calibration.mjs:60
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
@@ -39,7 +39,11 @@ preflight() {
 rc=0
 out=$(preflight) || rc=$?
 [[ $rc == 2 && $out == *"matches author family"* ]] || fail "same-family default"
-echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$policy"
+echo '{"models":{"anthropic/claude-opus-5-5":{"denied_kinds":["judge"]}},"judge_fallback":{"order":[{"provider":"openai","model":"gpt-6.3-astra"}],"allow_same_family_fallback":true}}' > "$policy"
+rc=0
+out=$(preflight) || rc=$?
+[[ $rc == 2 && $out == *"provenance"* ]] || fail "unmarked route was accepted"
+id=$(node "$root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --api --record --exclude-family openai-codex | jq -er .route_id) || fail "no fallback route"
 [[ $(preflight) == same_family_fallback=true ]] || fail "unmarked or refused opt-in"
 echo '{"models":{"gpt-6.3-astra":{"denied_kinds":["judge"]}}}' > "$policy"
 route | jq -e '.model=="gpt-6.2-sol"' || fail "operator denial did not select Sol"

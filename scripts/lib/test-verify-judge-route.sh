@@ -286,6 +286,10 @@ check "21. a routed verdict whose record is gone is refused" "$rc" 2
 
 echo "== API same-family fallback requires signed provenance and current consent =="
 echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
+out="$(cd "$FX" && node "$VERIFY" --api-preflight "$OTHER" "$SHA_GEMINI" gemini gemini-4-carbon high feat/gemini-work fallback "$CLAUDE_CODE_SESSION_ID" 202)"
+check "an unmarked route cannot authorize a same-family API call" "$?" 2
+echo '{"models":{"anthropic/claude-opus-5-5":{"denied_kinds":["judge"]}},"judge_fallback":{"order":[{"provider":"gemini","model":"gemini-4-carbon"}],"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
+OTHER="$(node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$SHA_GEMINI" --api --no-lanes --record --exclude-family google-antigravity | jq -er .route_id)"
 out="$(judge fallback 202 "$SHA_GEMINI" feat/gemini-work "$OTHER")"; rc=$?
 check "same-family API preflight admits opt-in" "$rc" 0
 check "signed artifact marks the fallback" "$(jq -r '.same_family_fallback == true' "$LOGS/judge-call-fallback.json")" true

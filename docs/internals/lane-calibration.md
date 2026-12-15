@@ -234,7 +234,8 @@ Models awaiting qualification are listed below. An unranked model is eligible on
 #### Operator lane policy
 
 Only the operator edits `~/.himmel/state/lane-policy.json`. The config guard permits
-reads and blocks agent writes. Tests can point `HIMMEL_LANE_POLICY_PATH` at a fixture.
+reads and blocks agent writes. Tests with an isolated `HOME` can set
+`HIMMEL_LANE_POLICY_PATH` to a fixture. The station home refuses this override.
 An absent file keeps the registry defaults. An unreadable or invalid file stops routing
 and verification. Decision 2102 supersedes 1942 for OpenAI judges. Astra 6.3 qualifies
 as `deep` at `high` and `top` at `xhigh`. Sol 6.2 qualifies as `deep` at either effort.
@@ -263,10 +264,12 @@ names for `chains`, `allowed_kinds` and `denied_kinds`. A denial wins. Map suppo
 efforts to classes in `judge_effort_classes`. An empty map disables judging.
 
 As in critic review, `order` tries eligible models in sequence, then keeps the usual
-order for the rest. Use `--api` for Gemini. Antigravity subscription judging stays
+order for the rest. For a paid Gemini or OpenAI route, list the model in
+`order` and use `--api`. If replacing `chains`, include `api` for paid judging
+and `helper` for T3. Antigravity subscription judging stays
 disabled. When `--exclude-family` leaves no eligible alternative, only an explicit
-`true` allows a same-family fallback. The T3 route row or signed API call artifact
-must carry `same_family_fallback: true`. Verification rechecks current policy and
+`true` allows a same-family fallback. The recorded route must name the judge model
+and carry `same_family_fallback: true`. The signed API artifact must also carry it. Verification rechecks current policy and
 always refuses the author's own session. `--require-cross-family true` overrides
 the opt-in.
 

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { effectiveJudgeClass, loadLanesRegistry, resolveJudgeTier } from '../../lib/judge-calibration.mjs';
@@ -9,6 +10,7 @@ import { decide, loadTable } from '../route.mjs';
 
 const dir = makeTmpDir('lane-policy-');
 const policy = join(dir, 'policy.json');
+process.env.HOME = dir;
 process.env.HIMMEL_LANE_POLICY_PATH = policy;
 const write = value => writeFileSync(policy, JSON.stringify(value));
 const table = loadTable();
@@ -80,4 +82,20 @@ test('a same-family fallback is last, opt-in and explicit', () => {
   assert.equal(decide(table, only, { ...excluded, require_cross_family: 'true' }).refusal, 'no-lane');
   assert.equal(decide(table, { lanes }, excluded).provider, 'openai-codex');
   assert.equal(decide(table, { lanes }, excluded).same_family_fallback, undefined);
+});
+
+test('the station home refuses policy substitution', () => {
+  write({ judge_fallback: { allow_same_family_fallback: true } });
+  process.env.HOME = userInfo().homedir;
+  try { assert.throws(() => loadLanesRegistry(), /isolated HOME/); } finally { process.env.HOME = dir; }
+});
+
+test('API-only roles and Claude order apply across lanes', () => {
+  const opus = 'claude-opus-5-5';
+  write({ models: { ['anthropic/' + opus]: { chains: ['api'] } } });
+  assert.equal(effectiveJudgeClass('anthropic', opus, 'high'), 'deep');
+  assert.equal(effectiveJudgeClass('claude', opus, 'high'), null);
+  write({ models: { 'anthropic/claude-sonnet-5-5': { judge_effort_classes: { high: 'deep' } } },
+    judge_fallback: { order: [{ provider: 'anthropic', model: opus }] } });
+  assert.equal(resolveJudgeTier('claude', 'mid').model, opus);
 });

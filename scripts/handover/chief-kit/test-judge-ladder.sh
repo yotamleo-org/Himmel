@@ -16,7 +16,7 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3')" ;; esac; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/judge-ladder-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
-export HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
+export HOME="$WORK" HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
 export JUDGE_LADDER_STATE="$WORK/state"
 export JUDGE_LADDER_NOW=1000000
 export JUDGE_LADDER_FABLE_CAP=1 JUDGE_LADDER_OPUS_CAP=2 JUDGE_LADDER_SONNET_CAP=3

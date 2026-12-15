@@ -351,7 +351,7 @@ function verifyNative(table, registry, rank, required, asks, route, writer, opts
   }
 }
 
-function checkJudgeFamily(registry, opts, authorInfo, family, marked) {
+function checkJudgeFamily(registry, opts, authorInfo, family, asks, model, artifact) {
   const same = authorInfo.families.has(family);
   if (same && opts['require-cross-family'] === 'true') {
     throw new RouteRefusal('strict cross-family verification requires a different judge family');
@@ -359,8 +359,9 @@ function checkJudgeFamily(registry, opts, authorInfo, family, marked) {
   if (same && registry.judge_fallback?.allow_same_family_fallback !== true) {
     throw new RouteRefusal(`judge family ${family} matches author family`);
   }
-  if (marked !== undefined && marked !== same) {
-    throw new RouteRefusal('same_family_fallback provenance does not match the judge family');
+  if (asks.some(row => (row.same_family_fallback ?? false) !== same || (same && row.model !== model)) ||
+      (artifact && (artifact.same_family_fallback ?? false) !== same)) {
+    throw new RouteRefusal('same_family_fallback provenance does not match the judge family and model');
   }
   return same;
 }
@@ -416,10 +417,7 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   if (!judgeFamily) {
     throw new RouteRefusal(`T3 judge model ${thread.model} has no recognized model family`);
   }
-  for (const row of asks) {
-    const same = checkJudgeFamily(registry, opts, authorInfo, judgeFamily, row.same_family_fallback ?? false);
-    if (same && row.model !== thread.model) throw new RouteRefusal('same_family_fallback provenance names another model');
-  }
+  checkJudgeFamily(registry, opts, authorInfo, judgeFamily, asks, thread.model);
   const effClass = effectiveJudgeClass(thread.providerInstanceId, thread.model, effectiveEffort, registry);
   const effective = rank(effClass);
   if (effective < 0) {
@@ -472,7 +470,7 @@ function parseApiRecord(line) {
   return record;
 }
 
-function checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session }, opts = {}, artifact) {
+function checkApiJudge(table, registry, rank, required, deep, asks, { provider, model, effort, branch, session }, opts = {}, artifact) {
   if (!Object.hasOwn(API_LANES, provider)) throw new RouteRefusal(`unknown API judge provider ${provider}`);
   const authorInfo = collectBranchAuthors(branch);
   if (authorInfo.sessions.has(session) || authorInfo.sessions.has(session.replace(/^t3:/, ''))) {
@@ -480,7 +478,7 @@ function checkApiJudge(table, registry, rank, required, deep, { provider, model,
   }
   const judgeFamily = modelFamily.familyOf(model);
   if (!judgeFamily) throw new RouteRefusal(`API judge model ${model} has no recognized model family`);
-  const same = checkJudgeFamily(registry, opts, authorInfo, judgeFamily, artifact && (artifact.same_family_fallback ?? false));
+  const same = checkJudgeFamily(registry, opts, authorInfo, judgeFamily, asks, model, artifact);
   const effClass = effectiveJudgeClass(provider, model, effort, registry);
   const effective = rank(effClass);
   if (effective < 0) throw new RouteRefusal(`API judge ${provider}/${model} (${effort}) is unranked or unratified`);
@@ -582,7 +580,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
   if (v2) verifyApiScope(record, opts, verdict);
   if (record.verdict !== 'GO') throw new RouteRefusal('the API judge ruled NO-GO on this route, so it backs no GO');
   checkApiAsks(asks);
-  checkApiJudge(table, registry, rank, required, deep,
+  checkApiJudge(table, registry, rank, required, deep, asks,
     { provider: record.provider, model: record.model, effort: record.asked_effort, branch: record.branch, session: writer }, opts, artifact);
 }
 
@@ -601,7 +599,7 @@ function apiPreflight(argv) {
     throw new RouteRefusal('the route already holds another launch record');
   }
   checkApiAsks(asks);
-  if (checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session })) {
+  if (checkApiJudge(table, registry, rank, required, deep, asks, { provider, model, effort, branch, session })) {
     process.stdout.write('same_family_fallback=true\n');
   }
 }

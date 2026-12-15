@@ -1,5 +1,5 @@
-import { lstatSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,7 @@ const TIER_TO_CLASS = new Map([
 
 const DEFAULT_EFFORT_ORDER = ['high', 'xhigh', 'medium', 'low'];
 
+const explicitChains = new WeakSet();
 const PROVIDERS = new Map([['openai', 'openai-codex'], ['gemini', 'google-antigravity']]);
 export class LanePolicyError extends Error {}
 
@@ -57,6 +58,7 @@ function mergePolicy(registry, policy) {
         }
       }
       Object.assign(entry, patch);
+      if (patch.chains) explicitChains.add(entry);
     }
   }
   const { order = [], allow_same_family_fallback: allow = false } = fallback;
@@ -77,6 +79,9 @@ function mergePolicy(registry, policy) {
 export function applyLanePolicy(registry) {
   const path = process.env.HIMMEL_LANE_POLICY_PATH || join(homedir(), '.himmel', 'state', 'lane-policy.json');
   try {
+    if (process.env.HIMMEL_LANE_POLICY_PATH && realpathSync(homedir()) === userInfo().homedir) {
+      throw new LanePolicyError('lane-policy test overrides require an isolated HOME');
+    }
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) return registry;
     if (!stat.isFile()) throw new LanePolicyError('lane-policy must be a regular file');
@@ -134,11 +139,18 @@ export function judgeModel(entry, kind) {
   return { ...entry, model_class: Object.keys(class_efforts)[0] ?? 'none', class_efforts };
 }
 
+export function apiJudgeEligible(entry, provider) {
+  return entry.chains?.includes('api') || (provider !== 'anthropic' &&
+    !explicitChains.has(entry) && entry.chains?.includes('helper'));
+}
+
 export function effectiveJudgeClass(provider, model, effort, registry) {
   const found = providerModelEntry(provider, model, registry);
   if (!found) return null;
   const { entry } = found;
-  if (!entry.chains?.includes('helper') || entry.denied_kinds?.includes('judge') ||
+  const api = provider === 'anthropic' || PROVIDERS.has(provider);
+  const onChain = api ? apiJudgeEligible(entry, provider) : entry.chains?.includes('helper');
+  if (!onChain || entry.denied_kinds?.includes('judge') ||
       (entry.allowed_kinds && !entry.allowed_kinds.includes('judge'))) return null;
   if (Array.isArray(entry.efforts) && (!effort || !entry.efforts.includes(effort))) {
     return null;
@@ -160,13 +172,12 @@ export function resolveJudgeTier(provider, tier, registry) {
   if (!laneIds) return null;
   const reg = registry || loadLanesRegistry();
   const lanes = laneIds.map(id => reg.lanes.find(lane => lane.id === id)).filter(Boolean);
-  for (const lane of lanes) {
-    const priority = entry => judgePriority(reg, lane.provider, entry.id);
-    for (const entry of [...(lane.models ?? [])].sort((a, b) => priority(a) - priority(b))) {
-      const efforts = entry.judge_effort_classes ? Object.keys(entry.judge_effort_classes) : DEFAULT_EFFORT_ORDER;
-      const effort = efforts.find(e => effectiveJudgeClass(provider, entry.id, e, reg) === targetClass);
-      if (effort) return { model: entry.id, effort, modelClass: targetClass };
-    }
+  const models = lanes.flatMap(lane => (lane.models ?? []).map(entry =>
+    ({ entry, priority: judgePriority(reg, lane.provider, entry.id) })));
+  for (const { entry } of models.sort((a, b) => a.priority - b.priority)) {
+    const efforts = entry.judge_effort_classes ? Object.keys(entry.judge_effort_classes) : DEFAULT_EFFORT_ORDER;
+    const effort = efforts.find(e => effectiveJudgeClass(provider, entry.id, e, reg) === targetClass);
+    if (effort) return { model: entry.id, effort, modelClass: targetClass };
   }
   return null;
 }

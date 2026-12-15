@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankCache } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
-import { applyLanePolicy, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
+import { apiJudgeEligible, applyLanePolicy, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
 import { loadTrust } from './cloud-route.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
@@ -112,7 +112,7 @@ function modelLanes(registry, entry, kind) {
   if (entry === 'api' && kind === 'judge' && registry.judge_fallback?.order?.length) {
     for (const lane of registry.lanes.filter(l => ['codex-t3', 'antigravity-t3'].includes(l.id))) {
       const models = lane.models.filter(m => Number.isFinite(judgePriority(registry, lane.provider, m.id)) &&
-        m.chains?.includes('helper')).map(m => ({ ...m, chains: ['api'] }));
+        apiJudgeEligible(m, lane.provider)).map(m => ({ ...m, chains: ['api'] }));
       lanes.push({ ...lane, id: 'api', models });
     }
   }
