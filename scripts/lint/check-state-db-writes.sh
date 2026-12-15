@@ -997,21 +997,21 @@ INLINE_VALUE_FLAGS = (
     "--test-rerun-failures", "--test-global-setup", "--test-coverage-branches", "--test-coverage-functions",
     "--test-coverage-lines", "--test-coverage-include", "--test-coverage-exclude", "--dns-result-order",
     "--openssl-config", "--icu-data-dir", "--tls-cipher-list", "--tls-keylog",
-    "--use-openssl-ca", "--v8-pool-size", "--inspect-publish-uid", "--secure-heap",
-    "--secure-heap-min", "--max-http-header-size", "--max-old-space-size-percentage", "--network-family-autoselection-attempt-timeout",
-    "--allow-fs-read", "--allow-fs-write", "--disable-proto", "--disable-warning",
-    "--unhandled-rejections", "--use-largepages", "--localstorage-file", "--process-timeout",
-    "--snapshot-blob", "--run", "--build-sea", "--build-snapshot-config",
-    "--experimental-sea-config", "--experimental-package-map", "--experimental-test-tag-filter", "--bench-isolation",
-    "--bench-name-pattern", "--bench-reporter", "--bench-reporter-destination", "--bench-samples",
-    "--bench-warmup", "--vfs-load", "-F", "--filter",
-    "--shell", "--elide-lines", "--preload", "-c",
-    "--config", "-d", "--define", "--drop",
-    "--feature", "-l", "--cwd", "--port",
-    "--install", "--fetch-preconnect", "--console-depth", "--user-agent",
-    "--cron-title", "--cron-period", "--main-fields", "--extension-order",
-    "--tsconfig-override", "--jsx-factory", "--jsx-fragment", "--jsx-import-source",
-    "--jsx-runtime",
+    "--v8-pool-size", "--inspect-publish-uid", "--secure-heap", "--secure-heap-min",
+    "--max-http-header-size", "--max-old-space-size-percentage", "--network-family-autoselection-attempt-timeout", "--allow-fs-read",
+    "--allow-fs-write", "--disable-proto", "--disable-warning", "--unhandled-rejections",
+    "--use-largepages", "--localstorage-file", "--process-timeout", "--snapshot-blob",
+    "--run", "--build-sea", "--build-snapshot-config", "--experimental-sea-config",
+    "--experimental-package-map", "--experimental-test-tag-filter", "--bench-isolation", "--bench-name-pattern",
+    "--bench-reporter", "--bench-reporter-destination", "--bench-samples", "--bench-warmup",
+    "--vfs-load", "-F", "--filter", "--shell",
+    "--elide-lines", "--preload", "-c", "--config",
+    "-d", "--define", "--drop", "--feature",
+    "-l", "--cwd", "--port", "--install",
+    "--fetch-preconnect", "--console-depth", "--user-agent", "--cron-title",
+    "--cron-period", "--main-fields", "--extension-order", "--tsconfig-override",
+    "--jsx-factory", "--jsx-fragment", "--jsx-import-source", "--jsx-runtime",
+    "--config-file", "--report-dir", "--test-isolation",
 )
 
 
@@ -1065,9 +1065,12 @@ for rel in targets:
                     while index < len(words):
                         word = words[index]
                         flag = leading_literal(word)
+                        if flag.startswith("--"):
+                            name, equals, value = flag.partition("=")
+                            flag = name.replace("_", "-") + equals + value
                         if word.literal is None and not flag.startswith("-"):
                             break
-                        if flag in ("--", "-") or (word.literal is not None and not flag.startswith("-")):
+                        if word.literal is not None and (flag in ("--", "-") or not flag.startswith("-")):
                             break
                         nxt = words[index + 1] if index + 1 < len(words) else None
                         if word.literal is None:

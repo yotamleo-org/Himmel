@@ -799,6 +799,14 @@ put scripts/other/e.sh "node \"--conditions=\$COND\" -e \"require('../telemetry/
 lint
 if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after a quoted dynamic option reports"; else fail "I2 quoted dynamic option -> rc=$RC: $OUT"; fi
 
+echo "== I3: judge j12553s6e classifier gaps =="
+for spelling in "node \"--\${opt}\" -e \"require('../telemetry/db.mjs')\"" "node --use-openssl-ca -e \"require('../telemetry/db.mjs')\"" "node --input_type commonjs -e \"require('../telemetry/db.mjs')\"" "node --max_old_space_size=4096 --eval=\"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%% -e*} reaches the eval flag"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot
