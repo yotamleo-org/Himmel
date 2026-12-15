@@ -4,14 +4,13 @@ set -uo pipefail
 _here_dir="$(dirname -- "${BASH_SOURCE[0]}" && printf x)" || exit 2
 _here_dir="${_here_dir%x}"
 _here_dir="${_here_dir%$'\n'}"
-HERE="$(cd -- "$_here_dir" && pwd -P && printf x)" || exit 2
+HERE="$(CDPATH='' cd -P -- "$_here_dir" >/dev/null && pwd -P && printf x)" || exit 2
 HERE="${HERE%x}"
 HERE="${HERE%$'\n'}"
-REPO_ROOT="$(cd -- "$HERE/../.." && pwd -P && printf x)" || exit 2
+REPO_ROOT="$(CDPATH='' cd -P -- "$HERE/../.." >/dev/null && pwd -P && printf x)" || exit 2
 REPO_ROOT="${REPO_ROOT%x}"
 REPO_ROOT="${REPO_ROOT%$'\n'}"
 CATALOG="${HIGGSFIELD_MODELS_CATALOG:-$REPO_ROOT/scripts/models/higgsfield-models.json}"
-PLUGIN_DIR="$REPO_ROOT/marketplace/plugins/higgsfield-prompting"
 LIVE=0
 LIVE_JSON=""
 
@@ -72,7 +71,7 @@ jq -e '
 ' < "$CATALOG" >/dev/null || err "catalog schema check failed: $CATALOG"
 
 py_rc=0
-python3 -I - "$CATALOG" "$REPO_ROOT" <<'PY' || py_rc=$?
+plugin_ver="$(python3 -I - "$CATALOG" "$REPO_ROOT" <<'PY'
 import json, os, re, sys
 
 catalog_path, repo_root_arg = sys.argv[1], sys.argv[2]
@@ -104,12 +103,23 @@ plugin_dir, _ = walk_contained(
     ("marketplace", "plugins", "higgsfield-prompting"),
     "skill dir",
 )
-walk_contained(
+_, plugin_manifest_real = walk_contained(
     plugin_dir,
     (".claude-plugin", "plugin.json"),
     "plugin manifest",
     expect_file=True,
 )
+try:
+    with open(plugin_manifest_real, encoding="utf-8") as pfh:
+        manifest = json.load(pfh)
+except Exception as exc:
+    print(f"failed to read plugin manifest: {plugin_manifest_real}: {exc}", file=sys.stderr)
+    sys.exit(2)
+plugin_ver = manifest.get("version") if isinstance(manifest, dict) else None
+if not isinstance(plugin_ver, str) or not plugin_ver:
+    print(f"failed to read plugin manifest: {plugin_manifest_real}", file=sys.stderr)
+    sys.exit(2)
+
 skill_dir, skill_root = walk_contained(
     plugin_dir,
     ("skills", "higgsfield-prompting"),
@@ -145,11 +155,19 @@ except Exception as exc:
     print(f"FAIL: unreadable catalog {catalog_path}: {exc}", file=sys.stderr)
     sys.exit(1)
 
-models = data.get("models") if isinstance(data, dict) else None
-if not isinstance(models, list):
+if not isinstance(data, dict):
     sys.exit(1)
 
 bad = 0
+catalog_ver = data.get("plugin_version")
+if catalog_ver != plugin_ver:
+    print(f"FAIL: plugin_version mismatch: catalog={catalog_ver} plugin.json={plugin_ver}", file=sys.stderr)
+    bad += 1
+
+models = data.get("models")
+if not isinstance(models, list):
+    sys.exit(1)
+
 for entry in models:
     if not isinstance(entry, dict):
         bad += 1
@@ -191,20 +209,15 @@ for entry in models:
         print(f"FAIL: {jt}: not mentioned in {ref} or SKILL.md", file=sys.stderr)
         bad += 1
 
-sys.exit(1 if bad else 0)
+if bad:
+    sys.exit(1)
+print(plugin_ver)
 PY
+)" || py_rc=$?
 if [ "$py_rc" -eq 2 ]; then
   exit 2
 elif [ "$py_rc" -ne 0 ]; then
   fails=$((fails + 1))
-fi
-
-catalog_ver="$(jq -r '.plugin_version' < "$CATALOG" 2>/dev/null || true)"
-plugin_manifest="$PLUGIN_DIR/.claude-plugin/plugin.json"
-[ -f "$plugin_manifest" ] && [ ! -L "$plugin_manifest" ] || { echo "missing plugin manifest: $plugin_manifest" >&2; exit 2; }
-plugin_ver="$(jq -r '.version' < "$plugin_manifest")" || { echo "failed to read plugin manifest: $plugin_manifest" >&2; exit 2; }
-if [ "$catalog_ver" != "$plugin_ver" ]; then
-  err "plugin_version mismatch: catalog=$catalog_ver plugin.json=$plugin_ver"
 fi
 
 if [ "$LIVE" -eq 1 ]; then

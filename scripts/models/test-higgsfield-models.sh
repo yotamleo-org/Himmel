@@ -144,13 +144,28 @@ fi
 
 cp "$T/live-match.json" "$T/unreadable.json"
 chmod 000 "$T/unreadable.json"
-unr_rc=0
-unr_out="$(bash "$CHECK" --live-json "$T/unreadable.json" 2>&1)" || unr_rc=$?
+if [ ! -r "$T/unreadable.json" ]; then
+  unr_rc=0
+  unr_out="$(bash "$CHECK" --live-json "$T/unreadable.json" 2>&1)" || unr_rc=$?
+  if [ "$unr_rc" -eq 2 ] && grep -q -E 'unreadable live json|failed to read live json' <<< "$unr_out"; then
+    ok "unreadable live-json exits 2 cleanly"
+  else
+    bad "unreadable live-json exits 2 cleanly (rc=$unr_rc): $unr_out"
+  fi
+fi
 chmod 644 "$T/unreadable.json"
-if [ "$unr_rc" -eq 2 ] && grep -q -E 'unreadable live json|failed to read live json' <<< "$unr_out"; then
-  ok "unreadable live-json exits 2 cleanly"
+
+mkdir -p "$T/live-dir"
+expect "directory passed as --live-json exits 2" 2 'missing live json' --live-json "$T/live-dir"
+
+mkdir -p "$T/cdpath-decoy/sym-models"
+ln -s "$HERE" "$T/sym-models"
+cdp_rc=0
+cdp_out="$(cd "$T" && CDPATH="$T/cdpath-decoy:." bash sym-models/check-higgsfield-models.sh 2>&1)" || cdp_rc=$?
+if [ "$cdp_rc" -eq 0 ] && grep -q -e '^OK higgsfield-models' <<< "$cdp_out"; then
+  ok "CDPATH and symlinked invocation path resolve physically"
 else
-  bad "unreadable live-json exits 2 cleanly (rc=$unr_rc): $unr_out"
+  bad "CDPATH and symlinked invocation path resolve physically (rc=$cdp_rc): $cdp_out"
 fi
 expect "unknown option exits 2" 2 'unknown option' --nope
 expect "--live-json without a path exits 2" 2 'missing path after --live-json' --live-json
