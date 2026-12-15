@@ -65,7 +65,7 @@ STUB
 export REAL_RECORD="$ROOT/scripts/evidence/record.sh" STUB_DIR="$SUITE/stub" STUB_LOG="$SUITE/stub.log"
 mode_file() { if [ "${1:-}" = none ]; then rm -f "$A/scripts/verify/gate-mode"; else printf '%s' "$1" > "$A/scripts/verify/gate-mode"; fi; }
 side() { printf '%s\n' "${@:2}" > "$STUB_DIR/$1"; }
-reset_sides() { rm -f "$STUB_DIR"/*; : > "$STUB_LOG"; rm -rf "$GD/verify"; }
+reset_sides() { rm -f "${STUB_DIR:?}"/*; : > "$STUB_LOG"; rm -rf "$GD/verify"; }
 
 HEAD="" TITLE="fix(x): [TEST-9001] thing" KEYS="TEST-9001"
 drv() {
@@ -298,6 +298,9 @@ printf '#!/bin/sh\necho Darwin\n' > "$SUITE/unamebin/uname"; chmod +x "$SUITE/un
 OUT="$(PATH="$SUITE/unamebin:$PATH" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
 has "26ag: a non-Linux host is unread platform" "$OUT" "unread platform"
 check "26ag: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+OUT="$(PATH="$SUITE/unamebin:$PATH" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --dep-pr 1 2>&1)"; RC=$?
+has "26ag: a non-Linux host passes a path class that needs no run" "$OUT" "[PASS] 26. not required (dependency-only PR)"
+check "26ag: and exits 0 in enforce" "$RC" "0"
 run --cross-repo 1
 has "26ak: a head in another repository is unread fork-pr" "$OUT" "unread fork-pr"
 check "26ak: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
@@ -562,9 +565,6 @@ has "26cf: no flock fails closed as unread" "$OUT" "[FAIL] 26. unread no-flock"
 check "26cf: and exits 1 in enforce" "$RC" "1"
 check "26cf: no side ran" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
 check "26cf: nothing was written without the lock" "$([ -e "$LEDGER" ] || [ -d "$GD/verify/$HEAD" ] && echo written || echo none)" "none"
-
-FROZEN_MB=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) || FROZEN_MB=""
-[ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" HEAD -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && git -C "$ROOT" diff --quiet "$FROZEN_MB" -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]

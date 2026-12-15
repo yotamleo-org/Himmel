@@ -87,8 +87,6 @@ case "$pr" in ''|*[!0-9]*) finish unread "" "usage (--pr needs digits)" ;; esac
 [ -n "$gitdir" ] || gitdir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gitdir=""
 [ -n "$gitdir" ] || finish unread "" "usage (cannot resolve the git directory)"
 ledger="$gitdir/verify/check26.jsonl"
-[ "$(uname -s)" = Linux ] || finish unread "" "platform"
-command -v flock >/dev/null 2>&1 || finish unread "" "no-flock"
 [ "$cross" != 1 ] || finish unread "" "fork-pr"
 [[ $base =~ ^[0-9a-f]{40}$ ]] || finish unread "" "merge-base"
 { [ -f "$record" ] && [ -f "$required" ]; } || finish unread "" "toolchain-missing"
@@ -178,6 +176,8 @@ if [ "$n_commits" = 1 ]; then
     fi
 fi
 [ "$runtime_all" != "scripts/verify/gate-mode" ] || finish not-required "" "gate mode change (trust review owns it)"
+[ "$(uname -s)" = Linux ] || finish unread "" "platform"
+command -v flock >/dev/null 2>&1 || finish unread "" "no-flock"
 
 scratch=$(mktemp -d "${TMPDIR:?}/check26.XXXXXX" 2>/dev/null) || finish unread "" "scratch-unavailable"  # prim-ok: the helper sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
 ttype=$(printf '%s' "$title" | sed -E 's/^[[:space:]]+//')
