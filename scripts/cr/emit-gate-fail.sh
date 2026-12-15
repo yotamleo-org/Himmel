@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # emit-gate-fail — D6 blocking-fail corpus emission (WS7, spec D6).
 #
-# Appends the blocking (CRITICAL|HIGH|IMPORTANT) CR fails of a cheap-lane branch
-# to the session gate report. Other severities are not emitted.
-#
 # Cheap-lane only (spec D6): a branch that classifies `claude` via lane_classify
 # emits nothing (Claude-lane blocking fails are fixed in place, not corpus'd).
 #
