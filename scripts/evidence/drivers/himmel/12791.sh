@@ -17,25 +17,25 @@ trap 'rm -rf "$w"' EXIT
 bad=""
 
 echo "1. design-imagegen add-on entry"
-wired="$(jq '[.. | strings | select(. == "higgsfield-prompting@himmel")] | length' scripts/lanes/plugin-profiles.json)"
-echo "   references to higgsfield-prompting@himmel in plugin-profiles.json: ${wired:-none}"
+wired="$(jq '[.profiles["design-imagegen"].enable[] | select(. == "higgsfield-prompting@himmel")] | length' scripts/lanes/plugin-profiles.json)"
+echo "   references to higgsfield-prompting@himmel in design-imagegen.enable: ${wired:-none}"
 [ "${wired:-0}" -gt 0 ] || bad="$bad plugin-not-wired"
 
 echo "2. the check on the shipped catalog"
-out="$(bash "$check" 2>&1)"
+out="$(bash "$check" --catalog "$catalog" 2>&1)"
 rc=$?
 printf '   %s\n' "$out"
 echo "   exit code: $rc"
 [ "$rc" -eq 0 ] || bad="$bad shipped-catalog-exit-$rc"
 
 echo "3. the check against a live list that has one more model"
-jq '[.models[] | {job_type, display_name, type}] + [{"job_type":"seedance_3_0","display_name":"Seedance 3.0","type":"video"}]' "$catalog" > "$w/live.json"
-out="$(bash "$check" --live-json "$w/live.json" 2>&1)"
+jq '[.models[] | {job_type, display_name, type}] + [{"job_type":"zz_evidence_model","display_name":"Evidence model","type":"video"}]' "$catalog" > "$w/live.json"
+out="$(bash "$check" --catalog "$catalog" --live-json "$w/live.json" 2>&1)"
 rc=$?
 echo "   drift line: $(printf '%s\n' "$out" | grep -m1 NEW_MODEL | tr '\t' ' ')"
 echo "   exit code: $rc"
 [ "$rc" -eq 1 ] || bad="$bad drift-exit-$rc-not-1"
-case "$out" in *NEW_MODEL*seedance_3_0*) ;; *) bad="$bad new-model-not-named" ;; esac
+printf '%s\n' "$out" | grep -q "^NEW_MODEL[[:space:]]video[[:space:]]zz_evidence_model[[:space:]]" || bad="$bad new-model-not-named"
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"
