@@ -17,7 +17,7 @@ git config --global user.email t
 git config --global init.defaultBranch main
 printf '%064d\n' 1 > "$w/fh/.config/himmel/go-hmac.key"
 chmod 600 "$w/fh/.config/himmel/go-hmac.key"
-export HANDOVER_DIR="$w/handover" USER_SLUG=tuser HIMMEL_SECRETS_KEYRING=off
+export HANDOVER_DIR="$w/handover" USER_SLUG=tuser
 
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/gh"
 chmod +x "$w/bin/gh"
