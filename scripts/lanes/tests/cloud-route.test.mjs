@@ -650,6 +650,30 @@ exit 1`);
   assert.match(r.stdout, /ACME-9002\tCLOUD-OK/);
 });
 
+test('CLI: a merged PR one ticket key search found counts for a later ticket that names its file', () => {
+  const { dir, bucket } = setup();
+  const jira = stub(dir, 'jira-share', `
+printf '\\x1ebatch\\n'
+for k in "\${@:2}"; do
+  b="$k\\tTask\\tTo Do\\tt\\n\\nEdit scripts/lanes/example.sh.\\n"
+  printf '\\x1e%s %s\\n' "$k" "$(printf "$b" | wc -c)"
+  printf "$b"
+done`);
+  const gh = stub(dir, 'gh-share', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- 'ACME-9001 in:title'; then
+  echo '[{"number":4242,"title":"fix: x (ACME-9001)","body":"","mergedAt":"2099-01-01T00:00:00Z","files":[{"path":"scripts/lanes/example.sh"}]}]'; exit 0
+fi
+if [ "$1 $2" = "pr list" ]; then echo '[]'; exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, 'fix(x): [ACME-9001] a (#1)');
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-9001', 'ACME-9002'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ACME-9001\tVERIFY-LOCAL\t.*4242/);
+  assert.match(r.stdout, /ACME-9002\tVERIFY-LOCAL\t.*4242/);
+});
+
 test('CLI: an empty local answer from a shallow or stale main ref is unknown, so the key is still searched on GitHub', () => {
   const { dir, bucket, jira } = setup();
   const log = join(dir, 'gh.log');

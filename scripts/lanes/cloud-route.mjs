@@ -185,8 +185,9 @@ export function classifyTicket(t, ctx) {
   if (more.failed) return v('BLOCKED', `merged-PR search for ${t.key} failed (gh failed) — cannot prove the ticket is not already fixed`);
   if (more.deferred) return v('BLOCKED', `merged-PR search for ${t.key} deferred (this run spent its ${searchBudget()} live searches; the answer is cached for the next run) — cannot prove the ticket is not already fixed`);
   if (ctx.mergedTruncated?.has(t.key) || more.truncated) return v('BLOCKED', `merged-PR list unavailable for ${t.key} (${MERGED_PAGE} merged PRs match it, so the search may be truncated) — cannot prove the ticket is not already fixed`);
-  const seen = more.prs.length ? [...new Map([...(ctx.merged ?? []), ...more.prs].map((pr) => [pr.number, pr])).values()] : ctx.merged;
-  const fixed = fixedBy(t, files, { ...ctx, merged: seen });
+  ctx.merged ??= [];
+  for (const pr of more.prs) if (!ctx.merged.some((m) => m.number === pr.number)) ctx.merged.push(pr);
+  const fixed = fixedBy(t, files, ctx);
   if (fixed.length) return { ...v('VERIFY-LOCAL', `may already be fixed on main — ${fixed.map((f) => `PR ${f.number} (${f.why}, merged ${String(f.mergedAt).slice(0, 10)})`).join('; ')}; verify locally before any cloud session`), prs: fixed.map((f) => f.number) };
   return v('CLOUD-OK', `${files.length} file(s), ${asks} ask(s), no hook, trust path or run-time need${shared.size ? '' : ', none held'}`);
 }
