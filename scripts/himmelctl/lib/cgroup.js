@@ -571,7 +571,7 @@ function groupValues(rows, unit, key) {
 
 function thin(count, rows, values) {
   const need = values.class_values.gate.min_coverage;
-  if (!(need > 0 && need <= 1)) return `${count} of ${rows.length} rows, need min_coverage, a fraction above 0 and up to 1, which the values file lacks or holds otherwise`;
+  if (!(typeof need === 'number' && need > 0 && need <= 1)) return `${count} of ${rows.length} rows, need min_coverage, a fraction above 0 and up to 1, which the values file lacks or holds otherwise`;
   return count < need * rows.length ? `${count} of ${rows.length} rows, need ${need * 100}%` : null;
 }
 

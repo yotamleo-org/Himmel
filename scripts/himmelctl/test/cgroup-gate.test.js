@@ -467,9 +467,9 @@ test('the_gates_need_their_readings_in_95_percent_of_the_window_not_in_one_row',
   assert.match(swap.out, /^FAIL app-t3code\.slice has a swap reading in only \d+ of \d+ rows/);
 });
 
-test('a_values_file_without_min_coverage_fails_every_coverage_gate_closed_instead_of_passing_on_NaN', () => {
+test('a_values_file_with_a_missing_or_invalid_min_coverage_fails_every_coverage_gate_closed', () => {
   const values = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json'), 'utf8'));
-  for (const bad of [undefined, 'high', null, 0, -0.95, 1.5]) {
+  for (const bad of [undefined, 'high', '0.01', null, 0, -0.95, 1.5]) {
     const v = JSON.parse(JSON.stringify(values));
     if (bad === undefined) delete v.class_values.gate.min_coverage; else v.class_values.gate.min_coverage = bad;
     for (const [name, o] of [['2-ui', { hours: 25 }], ['2-cron', { hours: 7 * 24 + 1 }], ['3', {}]]) {
