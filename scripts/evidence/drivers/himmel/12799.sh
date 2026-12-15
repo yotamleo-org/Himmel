@@ -54,27 +54,27 @@ echo "1. changed non-comment TSV row (allow.tsv:4)"
 run_case "allow.tsv:4"
 line4="$(sed -n '4p' "$w/run/work/allow.tsv")"
 line2="$(sed -n '2p' "$w/run/work/allow.tsv")"
-echo "   rc=$CASE_RC out=${CASE_OUT:-ok} line4=[$line4] line2=[$line2]"
+echo "   rc: $CASE_RC | out: (${CASE_OUT:-ok}) | line4: [$line4] | line2: [$line2]"
 if [ "$CASE_RC" -eq 0 ] && [ -z "$line4" ] && [ "$line2" = "$(printf 'keep\trow')" ]; then
-    echo "   accepted and blanked the targeted TSV row"
+    echo "   accepted and blanked the targeted TSV row!"
 else
     bad="$bad tsv-row-not-accepted"
 fi
 
 echo "2. TSV comment line inside hunk (allow.tsv:3)"
 run_case "allow.tsv:3"
-echo "   rc=$CASE_RC out=$CASE_OUT"
+echo "   rc: $CASE_RC | out: ($CASE_OUT)"
 if [ "$CASE_RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED mutate-invalid' <<<"$CASE_OUT"; then
-    echo "   refused TSV comment line as mutate-invalid"
+    echo "   refused TSV comment line!"
 else
     bad="$bad tsv-comment-not-refused"
 fi
 
 echo "3. unknown extension inside hunk (notes.cfg:2)"
 run_case "notes.cfg:2"
-echo "   rc=$CASE_RC out=$CASE_OUT"
+echo "   rc: $CASE_RC | out: ($CASE_OUT)"
 if [ "$CASE_RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED mutate-invalid' <<<"$CASE_OUT"; then
-    echo "   refused unknown extension as mutate-invalid"
+    echo "   refused unknown extension!"
 else
     bad="$bad unknown-ext-not-refused"
 fi
