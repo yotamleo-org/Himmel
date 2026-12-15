@@ -27,7 +27,8 @@ fi
 
 bad=""
 eval "$("$real" -n '/^origin_slug()/,/^}/p' "$sweep")"
-git init -q "$tmp/repo" && git -C "$tmp/repo" remote add origin git@github.com:owner/name.git || exit 2
+user=git
+git init -q "$tmp/repo" && git -C "$tmp/repo" remote add origin "$user@github.com:owner/name.git" || exit 2
 slug=$(PATH="$tmp:$PATH" origin_slug "$tmp/repo")
 echo "origin_slug: '$slug', wanted 'owner/name'"
 [ "$slug" = owner/name ] || bad="$bad origin_slug"
