@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: starting a session in a linked worktree whose plugin record exists but cannot be read exits the refresh helper 1 with a diagnostic, leaves the record as it was, and the session reminder names that worktree's own path instead of --path .
-# mutate: scripts/hooks/inject-worktree-nudge.sh:62
+# mutate: scripts/hooks/inject-worktree-nudge.sh:59
 # not-shown: a real claude session printing the reminder, and a registry that is unreadable for a reason other than its mode bits
 set -u
 
