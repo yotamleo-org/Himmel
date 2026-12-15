@@ -505,6 +505,8 @@ guard34() { ( . "$SUITE_TMP/guard.sh"; if suspicious_rm_path "$1"; then echo sus
 mkdir -p "$CASE_DIR/.himmel/qmd-fork" "$CASE_DIR/.himmel/other-fork" "$CASE_DIR/elsewhere"
 check "RED34a: a plain ~/.himmel/qmd-fork is not suspicious" "$(guard34 "$CASE_DIR/.himmel/qmd-fork")" "ok"
 check "RED34a: another directory beside it is still suspicious" "$(guard34 "$CASE_DIR/.himmel/other-fork")" "suspicious"
+ln -s .himmel "$CASE_DIR/viadir"
+check "RED34a: ~/.himmel/qmd-fork reached through a symlinked directory is suspicious" "$(guard34 "$CASE_DIR/viadir/qmd-fork")" "suspicious"
 rmdir "$CASE_DIR/.himmel/qmd-fork"; ln -s "$CASE_DIR/elsewhere" "$CASE_DIR/.himmel/qmd-fork"
 check "RED34a: a symlinked ~/.himmel/qmd-fork is suspicious" "$(guard34 "$CASE_DIR/.himmel/qmd-fork")" "suspicious"
 

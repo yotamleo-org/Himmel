@@ -496,6 +496,7 @@ protected_path() {
     for _suffix in "${_allowed_suffixes[@]}"; do
       _cand="$HOME/$_suffix"
       [ "$_t_resolved" = "$(canonicalize_target "$_cand" 2>/dev/null)" ] || continue
+      case "$_t_lexical" in "$HOME"/*) target_has_symlinked_component_below_home "$_t_lexical" && continue ;; esac
       target_has_symlinked_component_below_home "$_cand" && continue
       _allowed=1
       _target="$_cand"
