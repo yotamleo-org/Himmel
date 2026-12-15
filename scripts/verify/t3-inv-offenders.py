@@ -26,7 +26,7 @@ except re.error as e:
 def meta(label, name):
     d = {}
     try:
-        with open("%s/inv-%s/%s" % (base, label, name), errors="replace") as fh:
+        with open("%s/inv-%s/%s" % (base, label, name), errors="replace", newline="\n") as fh:
             for line in fh:
                 f = line.rstrip("\n").split("\t")
                 if len(f) >= 4:
@@ -74,9 +74,7 @@ def lists(line, head, names):
 
 
 sec = ""
-for line in sys.stdin.read().split("\n"):
-    if line.endswith("\r"):
-        line = line[:-1]
+for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
     if line == "" or (sec == "" and line.startswith("###")):
         continue
     if line.startswith("== "):

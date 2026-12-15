@@ -253,6 +253,10 @@ check "inventory verdict: a changed path that extends an allowed directory's nam
 mk_inv3
 printf 'f\t644\t1\t/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: a file name holding a Unicode line separator stays one offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue'
+mk_inv3
+printf '\\abc  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-vanilla/home.sha"
+printf '\\def  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-uninstalled/home.sha"
+check "inventory verdict: a changed file whose name ends in a carriage return stays an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\r'
 check "inventory verdict: an unparseable invdiff line is a setup failure, not a clean pass" bash -c 'printf "%s\n" "== tmp.meta: added=[broken removed=[] meta-changed=[]" | python3 -I "$1/t3-inv-offenders.py" "$2" "" "" >/dev/null 2>&1; [ $? -eq 4 ]' _ "$HERE" "$INV3"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
