@@ -21,6 +21,7 @@ mkdir -p "${CLAUDE_CONFIG_DIR}/plugins" "$primary/.git/worktrees" "$w/wts" || ex
 for i in $(seq 1 30); do
     mkdir -p "$w/wts/t3-$i" "$primary/.git/worktrees/t3-$i" || exit 2
     printf '%s\n' "$w/wts/t3-$i/.git" > "$primary/.git/worktrees/t3-$i/gitdir" || exit 2
+    printf '../..\n' > "$primary/.git/worktrees/t3-$i/commondir" || exit 2
     printf 'gitdir: %s\n' "$primary/.git/worktrees/t3-$i" > "$w/wts/t3-$i/.git" || exit 2
 done
 registry="${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"
