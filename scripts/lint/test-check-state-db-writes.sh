@@ -831,6 +831,18 @@ for spelling in "node --print -e \"require('../telemetry/db.mjs')\"" "node -p --
     if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
 done
 
+echo "== I3: judge j12553s6i classifier gap =="
+for spelling in "node --print --title worker -e \"require('../telemetry/db.mjs')\"" "node -p --title worker -e \"require('../telemetry/db.mjs')\"" "node -p \"-require('../telemetry/db.mjs')\"" "node --print -r ./pre.js --eval=\"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+mkroot
+put scripts/other/e.sh 'node --print "console.log(1)" app.mjs'
+lint
+want "I2 --print with a plain body and a script passes (CONTROL)" 0
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot

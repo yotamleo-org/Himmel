@@ -1092,10 +1092,14 @@ for rel in targets:
                         elif re.match(r"^(?:--eval|--print|-[A-Za-z]*[ep])$", flag):
                             following = leading_literal(nxt) if nxt is not None else ""
                             printing = flag == "--print" or re.match(r"^-[A-Za-z]*p$", flag)
-                            modifier = re.match(r"^(?:--eval(?:=.*)?|-e.*)$", following, re.S) if printing else following in ("-p", "--print")
-                            if not modifier:
-                                if nxt is not None and nxt.literal is not None:
+                            modifier = following.startswith("-") if printing else following in ("-p", "--print")
+                            if nxt is not None and nxt.literal is not None:
+                                try:
                                     check_api(rel, source, nxt.start, nxt.literal)
+                                except ParseError:
+                                    if not modifier:
+                                        raise
+                            if not modifier:
                                 index += 1
                         elif flag in INLINE_VALUE_FLAGS:
                             index += 1
