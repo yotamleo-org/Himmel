@@ -2375,20 +2375,26 @@ _sbx_no_submount() {
   ' /proc/self/mountinfo
 }
 _sbx_real_file() {
-  local f="$1" l n=0 d
+  local f="$1" l n=0 d parent
+  _SBX_REAL_OUT=""
   while [ -L "$f" ] && [ "$n" -lt 40 ]; do
-    l=$(readlink -- "$f") || return 1
+    l=$(readlink -- "$f" && printf x) || return 1
+    l="${l%x}"; l="${l%$'\n'}"
     case "$l" in /*) f="$l" ;; *) f="${f%/*}/$l" ;; esac
     n=$((n + 1))
   done
   [ ! -L "$f" ] || return 1
-  d=$(CDPATH='' cd -P -- "${f%/*}" && pwd -P) || return 1
-  printf '%s/%s\n' "${d%/}" "${f##*/}"
+  parent="${f%/*}"; parent="${parent:-/}"
+  d=$(CDPATH='' cd -P -- "$parent" && pwd -P && printf x) || return 1
+  d="${d%x}"; d="${d%$'\n'}"
+  _SBX_REAL_OUT="${d%/}/${f##*/}"
+  [ "$_SBX_REAL_OUT" -ef "$1" ] || { _SBX_REAL_OUT=""; return 1; }
 }
 _sbx_dir_hardlinks_file() {
   local dir="$1" target="$2" real nlink hit
   [ -f "$target" ] || return 1
-  real=$(_sbx_real_file "$target") || return 0
+  _sbx_real_file "$target" || return 0
+  real="$_SBX_REAL_OUT"
   nlink=$(stat -L -c '%h' -- "$real") || return 0  # gnu-ok: only the Linux bwrap sandbox calls this
   case "$nlink" in ''|*[!0-9]*) return 0 ;; esac
   [ "$nlink" -gt 1 ] || return 1
@@ -2396,7 +2402,7 @@ _sbx_dir_hardlinks_file() {
   [ -n "$hit" ]
 }
 _sandbox_setup() {
-  local _d _r _common _primary _path
+  local _d _r _common _primary _path _repo_env="" _prim_env=""
   _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
   _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
     --tmpfs /tmp --tmpfs /run)
@@ -2405,6 +2411,14 @@ _sandbox_setup() {
   _common="${_wt_common:-}"
   _primary=""
   case "$_common/" in "$REPO_ROOT"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
+  if [ -f "$REPO_ROOT/.env" ]; then
+    _sbx_real_file "$REPO_ROOT/.env" || { echo "run-shell-tests.sh: cannot resolve $REPO_ROOT/.env to mask it — refusing" >&2; exit 2; }
+    _repo_env="$_SBX_REAL_OUT"
+  fi
+  if [ -n "$_primary" ] && [ -f "$_primary/.env" ]; then
+    _sbx_real_file "$_primary/.env" || { echo "run-shell-tests.sh: cannot resolve $_primary/.env to mask it — refusing" >&2; exit 2; }
+    _prim_env="$_SBX_REAL_OUT"
+  fi
   for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
     "$HOME/.local/share/claude" "$HOME/.local/share/uv" "$HOME/.bun/bin" \
     "$HOME/.bun/install/global" "${_path[@]}"; do
@@ -2423,6 +2437,8 @@ _sandbox_setup() {
     ! _sbx_is_same_or_ancestor "$_r" "$_sbx_pw" || continue
     ! _sbx_is_same_or_ancestor "$_r" "$REPO_ROOT" || continue
     [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
+    [ -z "$_repo_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_repo_env%/*}" || continue
+    [ -z "$_prim_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_prim_env%/*}" || continue
     [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
     [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
     ! _sbx_dir_hardlinks_file "$_r" "$REPO_ROOT/.env" || continue
@@ -2434,7 +2450,7 @@ _sandbox_setup() {
     "$REPO_ROOT"/*|/) ;;
     *)
       _sbx_base+=(--ro-bind "$_primary" "$_primary")
-      [ ! -f "$_primary/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$(_sbx_real_file "$_primary/.env")")
+      [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
       _sbx_base+=(--bind "$_common" "$_common")
       ;;
   esac
@@ -2445,7 +2461,7 @@ _sandbox_setup() {
   _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
   _d="$scan_resolved/"
   [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
-  [ ! -f "$REPO_ROOT/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$(_sbx_real_file "$REPO_ROOT/.env")")
+  [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
     --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")

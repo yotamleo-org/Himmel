@@ -2258,8 +2258,29 @@ SHEOF
   fi
   rm -rf "$sb35/home/binddir/sub" "$sb35/tree/.env"
   mv "$sb35/real.env" "$sb35/tree/.env"
+  mkdir -p "$sb35/tree/tools"
+  mv "$sb35/tree/.env" "$sb35/tree/tools/real.env"
+  ln -s tools/real.env "$sb35/tree/.env"
+  ln -s "$sb35/tree/tools" "$sb35/home/tooldir"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/tooldir/real.env"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f4=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/tooldir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f4=$?
+  if [ "$rc39f4" -eq 0 ] && grepq "$out39f4" -F '[PASS]'; then
+    pass "39f4: a PATH dir that is the directory a symlinked checkout .env resolves into is skipped"
+  else
+    fail "39f4: rc=$rc39f4 out: $out39f4"
+  fi
+  rm -f "$sb35/home/tooldir" "$sb35/tree/.env"
+  mv "$sb35/tree/tools/real.env" "$sb35/tree/.env"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
-  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then
     echo "  [SKIP] 39g: no unprivileged mount namespace here"
   else
@@ -2308,6 +2329,25 @@ SHEOF
     pass "39h: a relative arg terminates with 1 and a symlinked HOME resolves to its physical ancestors"
   else
     fail "39h: rc=$rc39h (124 = hang)"
+  fi
+  mkdir -p "$sb35/nl"
+  printf x > "$sb35/nl/"$'target\n'
+  ln -s $'target\n' "$sb35/nl/lnk"
+  ln -s missing "$sb35/nl/dangling"
+  cat > "$sb35/real.sh" <<'SHEOF'
+. "$1/helper.sh"
+_sbx_real_file "$1/nl/lnk" || exit 31
+[ "${_SBX_REAL_OUT##*/}" = $'target\n' ] || exit 32
+[ "$_SBX_REAL_OUT" -ef "$1/nl/lnk" ] || exit 33
+_sbx_real_file "$1/nl/dangling" && exit 34
+[ -z "$_SBX_REAL_OUT" ] || exit 35
+exit 0
+SHEOF
+  timeout 10 bash "$sb35/real.sh" "$sb35" >/dev/null 2>&1; rc39f5=$?
+  if [ "$rc39f5" -eq 0 ]; then
+    pass "39f5: _sbx_real_file keeps a trailing newline in a link target and refuses a dangling link"
+  else
+    fail "39f5: rc=$rc39f5"
   fi
   mkdir -p "$sb35/primary39i" "$sb35/gitshim" "$sb35/suites39i"
   git -C "$sb35/primary39i" init -q
