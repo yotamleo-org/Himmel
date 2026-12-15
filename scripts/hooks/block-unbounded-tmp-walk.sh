@@ -885,19 +885,20 @@ SW=()
 NT=()
 nsw=0
 SWV=0
+SWBAD=0
 split_env_s() {
     local s=$1 n=${#1} i=0 c w='' has=0 q='' name val rest
     SW=()
     nsw=0
     SWV=0
+    SWBAD=0
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
         if [ "$q" != "'" ] && [ "$c" = '$' ] && [ "${s:i+1:1}" = '{' ]; then
             rest=${s:i+2}
             name=${rest%%\}*}
             if [[ $rest == *\}* ]] && [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-                if [ -n "${!name+x}" ]; then
-                    val=${!name}
+                if val=$(printenv -- "$name" 2>/dev/null); then # swallow-ok: unset is the signal, it sets SWV and fails closed
                     w+=$val
                 else
                     SWV=1
@@ -923,7 +924,12 @@ split_env_s() {
                     i=$((i + 1))
                     c=${s:i:1}
                     case $c in
-                        c) i=$n ;;
+                        c)
+                            SW=()
+                            nsw=0
+                            SWBAD=1
+                            return
+                            ;;
                         n) w+=$'\n' ;;
                         r) w+=$'\r' ;;
                         t) w+=$'\t' ;;
@@ -1175,6 +1181,10 @@ check_text() {
                         else
                             split_env_s "$sv"
                             if [ "$SWV" = 1 ] && { [ "$wlv" = 1 ] || [[ $seg =~ $ROOT_RE ]]; }; then deny "an env -S that expands a variable the guard cannot read"; fi
+                            if [ "$SWBAD" = 1 ]; then
+                                i=$nw
+                                break
+                            fi
                             nwn=0
                             for ((k = 0; k < nsw; k++)); do
                                 NT[nwn]=${SW[k]}
