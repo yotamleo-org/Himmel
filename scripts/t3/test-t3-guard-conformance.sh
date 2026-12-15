@@ -297,7 +297,7 @@ CODEX_LUNA_LAUNCH='{"title":"Work","message":"ROUTE: research","modelSelection":
 CODEX_MCP_PAYLOAD="$(jq -cn --argjson a "$CODEX_LUNA_LAUNCH" --arg d "$TMP" '{hook_event_name:"PreToolUse",model:"gpt-6-luna",permission_mode:"default",session_id:"cx-1",turn_id:"t-1",transcript_path:null,tool_use_id:"tu-1",tool_name:"mcp__t3_code__t3_thread_launch",tool_input:$a,cwd:$d}')"
 CODEX_MCP_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' "$REPO/.codex/hooks.json")"
 CODEX_MCP_OUT="$(cd "$REPO" && printf '%s' "$CODEX_MCP_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_MCP_CHAIN" 2>"$TMP/codex-leaf.err")"; CODEX_MCP_RC=$?
-if [ "$CODEX_MCP_RC" = 0 ] && ! grep -qF '"permissionDecision":"deny"' <<<"$CODEX_MCP_OUT"; then
+if [ -n "$CODEX_MCP_CHAIN" ] && [ "$CODEX_MCP_RC" = 0 ] && ! grep -qF '"permissionDecision":"deny"' <<<"$CODEX_MCP_OUT"; then
     ok "codex: gpt-6-luna pre-tool-use model may use T3 launch via wired .codex/hooks.json"
 else
     bad "codex: gpt-6-luna T3 launch denied ($CODEX_MCP_OUT)"
@@ -305,7 +305,7 @@ fi
 CODEX_SPAWN_PAYLOAD="$(jq -cn --arg d "$TMP" '{hook_event_name:"PreToolUse",model:"gpt-6-luna",permission_mode:"default",session_id:"cx-2",turn_id:"t-1",transcript_path:null,tool_use_id:"tu-2",tool_name:"spawn_agent",tool_input:{message:"subtask"},cwd:$d}')"
 CODEX_SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json")"
 CODEX_SPAWN_OUT="$(cd "$REPO" && printf '%s' "$CODEX_SPAWN_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_SPAWN_CHAIN" 2>"$TMP/codex-spawn.err")"; CODEX_SPAWN_RC=$?
-if [ "$CODEX_SPAWN_RC" = 0 ] && ! grep -qF '"permissionDecision":"deny"' <<<"$CODEX_SPAWN_OUT"; then
+if [ -n "$CODEX_SPAWN_CHAIN" ] && [ "$CODEX_SPAWN_RC" = 0 ] && ! grep -qF '"permissionDecision":"deny"' <<<"$CODEX_SPAWN_OUT"; then
     ok "codex: gpt-6-luna pre-tool-use model may use spawn_agent via wired .codex/hooks.json"
 else
     bad "codex: gpt-6-luna spawn_agent denied ($CODEX_SPAWN_OUT)"
