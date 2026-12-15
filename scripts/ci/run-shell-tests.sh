@@ -2282,7 +2282,7 @@ case "$SUITE_SANDBOX" in
     elif [ "${GITHUB_ACTIONS:-}" = true ]; then sandbox_why="CI runner"
     elif [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then sandbox_why="inside a test fixture"
     elif [ "$witness_on" -eq 1 ]; then sandbox_why="home-canary run: its witness must see HOME writes"
-    elif [ "${scan_resolved#"$(pwd -P)"}" = "$scan_resolved" ]; then sandbox_why="scan root outside this runner's tree"
+    elif _s="$scan_resolved/"; [ "${_s#"$(pwd -P)"/}" = "$_s" ]; then sandbox_why="scan root outside this runner's tree"
     elif [ "$list_only" -eq 1 ] && [ "$classify" -eq 0 ]; then sandbox_why="--list"
     elif ! _sandbox_probe; then sandbox_why="bwrap missing or cannot create a namespace"
     else sandbox_active=1
@@ -2293,10 +2293,15 @@ case "$SUITE_SANDBOX" in
     exit 2
     ;;
 esac
-if [ "$sandbox_active" -eq 1 ]; then
-  if [ -z "${HOME:-}" ] || [ "$HOME" = / ] || [ "$HOME" = "$(pwd -P)" ]; then
-    sandbox_active=0 sandbox_why="HOME cannot be made private"
+_home_bad=0
+case "${HOME:-}" in ''|/) _home_bad=1 ;; esac
+case "${HOME:-}/" in "$(pwd -P)"/*|"$REPO_ROOT"/*|"$scan_resolved"/*) _home_bad=1 ;; esac
+if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
+  if [ "$SUITE_SANDBOX" = bwrap ]; then
+    echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but HOME cannot be made private (empty, /, or inside the checkout or scan root) — refusing" >&2
+    exit 2
   fi
+  sandbox_active=0 sandbox_why="HOME cannot be made private"
 fi
 
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
@@ -2353,7 +2358,8 @@ _sandbox_setup() {
     [ -z "$_d" ] || _sbx_base+=(--ro-bind-try "$_d" "$_d")
   done
   _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
-  [ "${scan_resolved#"$REPO_ROOT"}" != "$scan_resolved" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
+  _d="$scan_resolved/"
+  [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
     --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")

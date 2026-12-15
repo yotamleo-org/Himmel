@@ -2121,6 +2121,24 @@ SHEOF
   else
     fail "36: rc=$rc36 out: $out36"
   fi
+
+  echo "== Case 38: a HOME that cannot be private is refused when forced; a sibling prefix is outside =="
+  out38=$(HOME="$sb35/scripts" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc38=$?
+  if [ "$rc38" -eq 2 ] && grepq "$out38" -F 'cannot be made private'; then
+    pass "38a: forced bwrap with HOME inside the scan root -> rc 2"
+  else
+    fail "38a: expected rc 2; rc=$rc38 out: $out38"
+  fi
+  mkdir -p "$sb35/tree/scripts" "$sb35/tree-sibling"
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/tree/scripts/"
+  cp "$sb35/scripts/test-hostly.sh" "$sb35/tree-sibling/test-hostly.sh"
+  out38b=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" --classify "$sb35/tree-sibling" 2>&1); rc38b=$?
+  if [ "$rc38b" -eq 0 ] && grepq "$out38b" -F 'scan root outside'; then
+    pass "38b: a sibling sharing the tree's name prefix is outside it"
+  else
+    fail "38b: rc=$rc38b out: $out38b"
+  fi
   rm -rf "$sb35"
 fi
 
