@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# test-guard-t3-route.sh — the T3 route check (guard-t3-route.sh): an off-route
-# or no-model T3 launch is refused (invariant I1), the routed launch passes, the
-# check never rewrites a call and allows when it cannot run (I8), the bypass is
-# recorded, and a delegate_task role is cross-checked with the stated kind.
-# Every row runs against a temporary route ledger.
+# test-guard-t3-route.sh — guard-t3-route.sh: off-route or incomplete launches need a REASON:, any caller may
+# launch, KEEP is never lifted, a call is never rewritten, the bypass is recorded. Temporary route ledger.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +11,7 @@ export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 unset ROUTE_GUARD_OK HIMMEL_USAGE_STORE HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS 2>/dev/null || true
+export HIMMEL_ROUTE_CLASS=himmel-code
 
 FAILED=0 PASSED=0
 pass() { PASSED=$((PASSED + 1)); echo "PASS $1"; }
@@ -101,7 +99,7 @@ run "antigravity routed: design on gemini-4-neon at high passes" 0 - "$(launch '
 run "antigravity floor: design on gemini-4-neon at medium is refused" 2 "effort medium" "$(launch 'ROUTE: design' gemini-4-neon medium antigravity thought_level)"
 run "antigravity bounded: gemini-4-hydrogen on build is refused" 2 "excluded from kind build" "$(launch 'ROUTE: build' gemini-4-hydrogen high antigravity thought_level)"
 run "antigravity leaf: gemini-4-hydrogen on extract at medium passes" 0 - "$(launch 'ROUTE: extract' gemini-4-hydrogen medium antigravity thought_level)"
-run "antigravity orchestrator: gemini-pro-orchestrator-argon is refused" 2 "ineligible for routed roles" "$(launch 'ROUTE: design' gemini-pro-orchestrator-argon high antigravity thought_level)"
+run "antigravity orchestrator: gemini-pro-orchestrator-argon is refused" 2 "gemini-4-neon" "$(launch 'ROUTE: design' gemini-pro-orchestrator-argon high antigravity thought_level)"
 run "antigravity retired: gemini-4-argon is refused" 2 "gemini-4-neon" "$(launch 'ROUTE: design' gemini-4-argon high antigravity thought_level)"
 run "unranked external harness: grok with known ROUTE passes" 0 - "$(launch 'ROUTE: research' grok-custom '' grok)"
 run "unranked external harness: grok with unknown ROUTE is refused" 2 "which the routing table does not have" "$(launch 'ROUTE: nonsense' grok-custom '' grok)"
@@ -151,13 +149,11 @@ run "CR4: HIMMEL_ROUTE_TRUST=yes refuses leaf Hydrogen on extract" 2 "leaf" \
 run "CR4: HIMMEL_ROUTE_CLASS=salus refuses leaf Luna on extract" 2 "leaf" \
     "$(launch 'ROUTE: extract' gpt-6-luna medium codex reasoningEffort)" HIMMEL_ROUTE_CLASS=salus
 mkdir -p "$TMP/vault-fx/.obsidian" "$TMP/vault-fx/notes"
-run "CR4: payload cwd under .obsidian vault refuses leaf Hydrogen on extract" 2 "leaf" \
-    '{"cwd":"'"$TMP"'/vault-fx/notes","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: extract","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR4: a cwd under an .obsidian vault refuses leaf Hydrogen on extract without a reason" 2 "vault or PHI session" \
+    '{"cwd":"'"$TMP"'/vault-fx/notes","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: extract","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"medium"}]}}}' HIMMEL_ROUTE_CLASS=
 STEP_EV="$TMP/failed-check.log"
 printf 'ticket: PROJ-77\nleg: N1\nFAIL check\n' >"$STEP_EV"
-run "CR4: +1 step-up succeeds when HIMMEL_ROUTE_TICKET and HIMMEL_ROUTE_LEG are forwarded" 0 - \
-    "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)" HIMMEL_ROUTE_TICKET=PROJ-77 HIMMEL_ROUTE_LEG=N1
-run "CR4: +1 step-up uses its pointer as a reason without ticket and leg" 0 - \
+run "CR4: +1 step-up uses its pointer as a reason, with no HIMMEL_ROUTE_* variable" 0 - \
     "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)"
 
 AGY_TP_LEAF="$TMP/agy-leaf.jsonl"
@@ -166,7 +162,7 @@ AGY_TP_STD="$TMP/agy-std.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey repo</USER_REQUEST>"}\n' >"$AGY_TP_STD"
 AGY_TP_STEP="$TMP/agy-step.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: extract +1 evidence:/x\\nstepped</USER_REQUEST>"}\n' >"$AGY_TP_STEP"
-run "CR6: medium Hydrogen on leaf ROUTE ticket-audit in transcript_path is refused" 2 "leaf helpers never delegate" \
+run "CR6: medium Hydrogen on leaf ROUTE ticket-audit in transcript_path may launch" 0 - \
     '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_LEAF"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 run "CR6: medium Hydrogen on standard ROUTE research in transcript_path passes" 0 - \
     '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_STD"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
@@ -176,24 +172,24 @@ run "CR6: medium Hydrogen with no ROUTE in transcript_path is not inferred as le
     '{"caller_model":"gemini-4-hydrogen-tiered-medium","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 AGY_TP_PREAMBLE="$TMP/agy-preamble.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:abc\\" sent this message, not the user.]\\n\\nAct as the implementation sub-agent for this task.\\n\\nROUTE: extract\\nextract items</user_request>\\n</USER_REQUEST>"}\n' >"$AGY_TP_PREAMBLE"
-run "CR6: medium Hydrogen with [T3 Code: ...] sender preamble before leaf ROUTE extract is refused" 2 "leaf helpers never delegate" \
+run "CR6: medium Hydrogen with [T3 Code: ...] sender preamble before leaf ROUTE extract may launch" 0 - \
     '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_PREAMBLE"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 mkdir -p "$TMP/agy-logs"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>long\\n<truncated 4096 bytes>\\ntail</USER_REQUEST>","truncated_fields":["content"]}\n{"step_index":4,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:01:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nlater message</USER_REQUEST>"}\n' >"$TMP/agy-logs/transcript.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>long</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:abc\\" sent this message, not the user.]\\n\\nROUTE: extract\\nfull prompt</user_request>\\n</USER_REQUEST>"}\n' >"$TMP/agy-logs/transcript_full.jsonl"
-run "CR6: medium Hydrogen recovers leaf ROUTE extract from sibling transcript_full.jsonl when transcript.jsonl is middle-truncated" 2 "leaf helpers never delegate" \
+run "CR6: medium Hydrogen with a truncated transcript may launch" 0 - \
     '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$TMP/agy-logs/transcript.jsonl"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 CX_TP_LUNA="$TMP/cx-luna.jsonl"
 printf '{"timestamp":"2026-12-03T00:00:00Z","type":"session_meta","payload":{"id":"cx-1"}}\n{"timestamp":"2026-12-03T00:00:01Z","type":"turn_context","payload":{"turn_id":"t1","model":"gpt-6-luna","effort":"medium"}}\n' >"$CX_TP_LUNA"
-run "CR6: Codex turn_context gpt-6-luna in transcript_path is refused on T3 launch" 2 "leaf helpers never delegate" \
+run "CR6: a Luna caller may launch a T3 thread" 0 - \
     '{"transcript_path":"'"$CX_TP_LUNA"'","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}'
-run "CR6: Codex pre-tool-use top-level model gpt-6-luna is refused on spawn_agent" 2 "leaf helpers never delegate" \
+run "CR6: a Luna caller may spawn_agent" 0 - \
     '{"model":"gpt-6-luna","tool_name":"spawn_agent","tool_input":{"message":"do subtask"}}'
 run "CR6: Codex pre-tool-use top-level model gpt-6.2-sol passes on spawn_agent" 0 - \
     '{"model":"gpt-6.2-sol","tool_name":"spawn_agent","tool_input":{"message":"do subtask"}}'
 CL_TP_HAIKU="$TMP/cl-haiku.jsonl"
 printf '{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5-20251001","content":[{"type":"text","text":"hi"}]}}\n' >"$CL_TP_HAIKU"
-run "CR6: Claude assistant model claude-haiku-5-5 in transcript_path is refused on Agent" 2 "leaf helpers never delegate" \
+run "CR6: a Haiku caller may use Agent" 0 - \
     '{"transcript_path":"'"$CL_TP_HAIKU"'","tool_name":"Agent","tool_input":{"prompt":"ROUTE: research\nx","model":"sonnet"}}'
 run "a chief-shaped kind the table does not have is refused, not exempted" 2 "unknown-kind" "$(launch 'ROUTE: chief-anything' claude-fable-5-2 high)"
 run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
@@ -207,9 +203,9 @@ run "1802: a chief thread on the bare antigravity instance is refused" 2 "chief-
 run "1802: a chief thread on antigravity_worker is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity_worker thought_level)"
 run "antigravity_chief takes no implement thread" 2 "chief-only-instance" "$(launch 'ROUTE: implement' gemini-4-hydrogen medium antigravity_chief thought_level)"
 run "1802: a chief thread on claude-sonnet-5-5 is refused" 2 "opus" "$(launch 'ROUTE: chief' claude-sonnet-5-5 high)"
-run "leaf caller: HIMMEL_SESSION_CLASS=leaf is refused from delegating" 2 "leaf helpers never delegate" \
+run "a HIMMEL_SESSION_CLASS=leaf caller may launch" 0 - \
     "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)" HIMMEL_SESSION_CLASS=leaf
-run "leaf caller: Antigravity gemini-4-hydrogen-tiered-low caller is refused" 2 "leaf helpers never delegate" \
+run "an Antigravity gemini-4-hydrogen-tiered-low caller may launch" 0 - \
     '{"caller_model":"gemini-4-hydrogen-tiered-low","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 run "standard caller: Antigravity gemini-4-hydrogen-tiered-high caller passes" 0 - \
     '{"caller_model":"gemini-4-hydrogen-tiered-high","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
@@ -269,12 +265,14 @@ else
 fi
 printf '%s' "$(launch 'ROUTE: build' gpt-6.2-sol high codex reasoningEffort)" >"$TMP/payload.json"
 : >"$HIMMEL_ROUTE_LEDGER"
-if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -qF "could not run" "$ERR"; then
-    pass "I8: with no router a codex launch is allowed, not refused as an unknown kind"
+bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
+rc=$?
+if [ "$rc" = 2 ] && grep -qF "keep-unchecked" "$ERR"; then
+    pass "I8: with no router and no egress matrix a codex launch is denied keep-unchecked"
 else
-    fail "I8: with no router a codex launch is allowed, not refused as an unknown kind (stderr: $(head -c 300 "$ERR"))"
+    fail "I8: with no router and no egress matrix a codex launch is denied keep-unchecked (rc $rc; stderr: $(head -c 300 "$ERR"))"
 fi
-expect "I8: and its row says unchecked" [ "$(rows '.event == "t3-launch" and .outcome == "unchecked"')" = 1 ]
+expect "keep-unchecked: its row says refused" [ "$(rows '.event == "t3-launch" and .outcome == "refused" and .reason == "keep-unchecked"')" = 1 ]
 run "I8: an unparseable payload is allowed" 0 - '{"tool_name":"'$T't3_thread_launch","tool_input":{'
 run "I8: another T3 tool is not checked" 0 - '{"tool_name":"'$T't3_thread_send","tool_input":{"message":"hi"}}'
 run "I8: a non-T3 tool is not checked" 0 - '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
@@ -283,6 +281,121 @@ mkdir -p "$NOJQ"
 ln -sf "$(command -v bash)" "$NOJQ/bash"
 ln -sf "$(command -v cat)" "$NOJQ/cat"
 run "I8: with no jq the launch is allowed" 0 - "$(launch 'ROUTE: build' claude-opus-5-5 high)" PATH="$NOJQ"
+
+WHY='the diff touches the CR scorer and needs the deeper model'
+thread() {
+    jq -cn --arg i "$1" --arg m "$2" --arg e "$3" --arg msg "$4" --arg knob "${5:-reasoningEffort}" \
+        '{session_id:"sess-s5",tool_use_id:"toolu_s5",tool_name:"mcp__t3-code__t3_thread_launch",
+          tool_input:{title:"Work",message:$msg,modelSelection:({instanceId:$i,model:$m,options:(if $e == "" then [] else [{id:$knob,value:$e}] end)} | with_entries(select(.value != "")))}}'
+}
+msg() { printf 'ROUTE: %s\nREASON: %s\nbody' "$1" "$WHY"; }
+
+: >"$HIMMEL_ROUTE_LEDGER"
+run "astra at xhigh with a reason is allowed" 0 "route-deviation" "$(thread codex gpt-6.3-astra xhigh "$(msg implement)")"
+run "astra at xhigh without a reason is refused and names REASON:" 2 "add a line REASON: <why>" "$(thread codex gpt-6.3-astra xhigh 'ROUTE: implement')"
+run "a placeholder reason does not count" 2 "was not counted" "$(thread codex gpt-6.3-astra xhigh "$(printf 'ROUTE: implement\nREASON: <why>')")"
+# shellcheck disable=SC2016 # literal fence backticks
+run "a reason quoted inside a fence does not count" 2 "add a line REASON:" "$(thread codex gpt-6.3-astra xhigh "$(printf 'ROUTE: implement\n```\nREASON: %s\n```' "$WHY")")"
+: >"$HIMMEL_ROUTE_LEDGER"
+run "a judge thread on astra with a reason is allowed" 0 - "$(thread codex gpt-6.3-astra xhigh "$(msg judge)")"
+expect "and is logged as a judge deviation" [ "$(rows '.event == "deviation" and .kind == "judge"')" = 1 ]
+run "the same judge thread without a reason is refused" 2 "REASON" "$(thread codex gpt-6.3-astra xhigh 'ROUTE: judge')"
+run "an unregistered Gemini id with a reason is allowed with a warning" 0 "unregistered-model" \
+    "$(thread antigravity gemini-5-krypton high "$(msg implement)" thought_level)"
+run "no ROUTE line with a reason is allowed" 0 - "$(thread codex gpt-6.2-sol high "$(printf 'REASON: %s' "$WHY")")"
+run "no effort with a reason is allowed" 0 - "$(thread claudeAgent claude-sonnet-5-5 '' "$(msg build)" effort)"
+run "no effort without a reason names the knob" 2 '"id":"effort"' "$(thread claudeAgent claude-sonnet-5-5 '' 'ROUTE: build' effort)"
+run "an orchestrator pair with a reason is allowed and warned unpriced" 0 "unpriced" \
+    "$(thread antigravity gemini-pro-orchestrator-argon high "$(msg design)" thought_level)"
+run "a role that does not fit the kind passes with a reason" 0 - \
+    "$(jq -cn --arg t "$(msg build)" '{tool_name:"mcp__t3-code__delegate_task",tool_input:{task:$t,role:"design",target:{providerInstanceId:"claudeAgent",model:"claude-sonnet-5-5",options:{effort:"high"}}}}')"
+run "an unknown kind on an unranked harness passes with a reason" 0 - "$(thread grok grok-custom '' "$(msg nonsense)")"
+run "a no-ROUTE Grok launch with a reason is allowed" 0 - "$(thread grok grok-custom '' "$(printf 'REASON: %s' "$WHY")")"
+: >"$HIMMEL_ROUTE_LEDGER"
+run "no model with a reason is allowed" 0 - "$(thread claudeAgent '' '' "$(msg build)")"
+expect "and is logged as inherit" [ "$(rows '.event == "deviation" and .given.model == "inherit"')" = 1 ]
+run "a model-less Grok launch without a reason is refused" 2 "names no model" "$(thread grok '' '' 'ROUTE: research')"
+
+two=$(jq -cn --arg a "$(msg implement)" '{tool_name:"mcp__t3-code__create_threads",tool_input:{threads:[
+    {title:"a",prompt:$a,target:{providerInstanceId:"codex",model:"gpt-6.3-astra",options:{reasoningEffort:"xhigh"}}},
+    {title:"b",prompt:"ROUTE: implement",target:{providerInstanceId:"codex",model:"gpt-6.3-astra",options:{reasoningEffort:"xhigh"}}}]}}')
+run "create_threads: the off-route thread without a reason is refused" 2 "thread 2" "$two"
+if grep -qF -- "- thread 1" "$ERR"; then fail "create_threads: the reasoned thread is not named"; else pass "create_threads: the reasoned thread is not named"; fi
+
+run "a codex launch with a reason on adopter-repo is refused for egress" 2 "a reason does not lift it" \
+    "$(thread codex gpt-6.3-astra xhigh "$(msg implement)")" HIMMEL_ROUTE_CLASS=adopter-repo
+expect "the deny names egress" grep -qF egress "$ERR"
+run "the same codex launch on salus is allowed (the matrix allows it)" 0 - \
+    "$(thread codex gpt-6.3-astra xhigh "$(msg implement)")" HIMMEL_ROUTE_CLASS=salus
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
+now=$(date +%s)
+printf '{"capturedAt":"%s","limits":[{"usedPercent":99.9,"windowDurationMins":10080,"resetsAt":"%s"}]}\n' \
+    "$(iso "$now")" "$(iso $((now + 86400)))" >"$TMP/codex-spent.json"
+run "a spent codex bank is refused despite a reason" 2 "a reason does not lift it" \
+    "$(thread codex gpt-6.3-astra xhigh "$(msg implement)")" CODEX_USAGE_CACHE="$TMP/codex-spent.json"
+expect "the deny names bank-spent" grep -qF bank-spent "$ERR"
+
+run "a no-model codex instance on adopter-repo is refused for egress" 2 "egress" \
+    "$(thread codex '' '' "$(msg build)")" HIMMEL_ROUTE_CLASS=adopter-repo
+run "a no-model claudeAgent instance on adopter-repo is allowed" 0 - \
+    "$(thread claudeAgent '' '' "$(msg build)")" HIMMEL_ROUTE_CLASS=adopter-repo
+nomodel_launch() {
+    jq -cn --arg t "$1" --arg hint "$2" --arg msg "$(msg build)" \
+        '{tool_name:("mcp__t3-code__" + $t)} + (if $hint == "" then {} else {caller_instance:$hint} end)
+         + {tool_input:(if $t == "delegate_task" then {task:$msg,role:"implementation",target:{}}
+              elif $t == "create_threads" then {threads:[{title:"a",prompt:$msg}]}
+              else {title:"a",message:$msg} end)}'
+}
+for t in t3_thread_launch delegate_task; do
+    run "$t: no model with a claude caller from adopter-repo is allowed" 0 - "$(nomodel_launch "$t" claudeAgent)" HIMMEL_ROUTE_CLASS=adopter-repo
+    run "$t: no model with a codex caller from adopter-repo is refused egress" 2 "egress" "$(nomodel_launch "$t" codex)" HIMMEL_ROUTE_CLASS=adopter-repo
+done
+for t in delegate_task create_threads; do
+    run "$t: no model, instance or caller on adopter-repo is refused egress" 2 "egress" "$(nomodel_launch "$t" '')" HIMMEL_ROUTE_CLASS=adopter-repo
+    run "$t: the same on himmel-code is allowed" 0 - "$(nomodel_launch "$t" '')"
+done
+
+run "hard-call on Fable at its recommended effort needs no reason" 0 - "$(thread claudeAgent claude-fable-5-2 high 'ROUTE: hard-call' effort)"
+run "hard-call off its recommended effort with no reason is refused" 2 "REASON" "$(thread claudeAgent claude-fable-5-2 low 'ROUTE: hard-call' effort)"
+run "a Sonnet caller's judge thread on the Opus pick needs no reason" 0 - \
+    "$(thread claudeAgent claude-opus-5-5 high 'ROUTE: judge' effort | jq -c '. + {caller_model:"claude-sonnet-5-5"}')"
+
+STUB="$TMP/r-stub"
+mkdir -p "$STUB/scripts/hooks" "$STUB/scripts/lanes"
+cp -R "$HERE/../guardrails" "$HERE/../lib" "$STUB/scripts/"
+cp "$HOOK" "$STUB/scripts/hooks/"
+cat >"$STUB/scripts/lanes/route.mjs" <<'EOF'
+import { appendFileSync, writeSync } from 'node:fs';
+appendFileSync(process.env.STUB_ARGS, process.argv.slice(2).join(' ') + '\n');
+const mode = process.env.STUB_MODE;
+const hang = () => setTimeout(() => {}, 60000);
+if (process.argv[2] === 'record') process.exit(0);
+if (mode === 'hang') hang();
+else if (mode === 'pass-hang') { writeSync(1, 'keep: pass\n'); hang(); }
+else if (mode === 'refuse-hang') { writeSync(1, 'keep: refuse egress stub\n'); hang(); }
+else if (mode === 'refuse') { writeSync(1, 'keep: refuse egress stub\n{"ok":false}\n'); process.exitCode = 3; }
+EOF
+stub() {
+    local label="$1" want="$2" needle="$3" mode="$4" rc
+    shift 4
+    : >"$TMP/stub-args"
+    thread codex gpt-6.3-astra xhigh "$(msg implement)" >"$TMP/payload.json"
+    env STUB_ARGS="$TMP/stub-args" STUB_MODE="$mode" "$@" bash "$STUB/scripts/hooks/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
+    rc=$?
+    if [ "$rc" = "$want" ] && { [ "$needle" = - ] || grep -qF -- "$needle" "$ERR"; }; then pass "$label"
+    else fail "$label (rc $rc, wanted $want; stderr: $(head -c 400 "$ERR"))"; fi
+}
+stub "a router hung before keep: denies a codex launch on adopter-repo" 2 "keep-unchecked" hang HIMMEL_ROUTE_CLASS=adopter-repo
+: >"$TMP/payload.json"
+mkdir -p "$TMP/salus-fx" && touch "$TMP/salus-fx/.salus"
+stub "a router hung before keep: denies from a salus session too" 2 "keep-unchecked" hang HIMMEL_ROUTE_CLASS=salus
+stub "a router hung after keep: pass allows" 0 "could not run" pass-hang HIMMEL_ROUTE_CLASS=adopter-repo
+stub "a keep: refuse line read before a hang is still a deny" 2 "a reason does not lift it" refuse-hang HIMMEL_ROUTE_CLASS=adopter-repo
+stub "a keep: refuse answer is a deny" 2 "a reason does not lift it" refuse
+expect "the guard passes --keep-line" grep -qF -- "--keep-line" "$TMP/stub-args"
+stub "ROUTE_GUARD_OK=1 skips KEEP too" 0 "ROUTE_GUARD_OK=1" refuse ROUTE_GUARD_OK=1
+expect "the override records --bypass" grep -q '^record --bypass' "$TMP/stub-args"
+if grep -q '^verify' "$TMP/stub-args"; then fail "the override calls no verify"; else pass "the override calls no verify"; fi
 
 echo "---"
 echo "passed $PASSED, failed $FAILED"

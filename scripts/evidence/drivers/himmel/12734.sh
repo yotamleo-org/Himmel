@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the cache path passes lint, a higher model needs a recorded reason, egress restrictions still apply to frontier picks and deviations, and the helper guard allows any Claude tier.
+# evidence: the cache path passes lint, a higher model needs a recorded reason, egress restrictions still apply to frontier picks and deviations, the helper guard allows any Claude tier, and the T3 guard takes a reason but never one against egress.
 # not-shown: live bank balances, guard changes and any model dispatch
 set -u
 
@@ -85,6 +85,22 @@ echo "== helper guard: Haiku general-purpose on an extract route"
 helper haiku 'ROUTE: extract' > "$w/haiku" || { cat "$w/haiku"; fail "the Haiku helper was denied"; }
 echo "== helper guard: Fable helper with a REASON: line"
 helper fable "$(printf 'ROUTE: research\nREASON: %s' "$why")" > "$w/fable" || { cat "$w/fable"; fail "the reasoned Fable helper was denied"; }
+
+t3() {
+    jq -nc --arg p "$2" '{tool_name:"mcp__t3-code__t3_thread_launch",session_id:"ev-12734",tool_use_id:"toolu_t3",tool_input:{title:"t",message:$p,modelSelection:{instanceId:"codex",model:"gpt-6.3-astra",options:[{id:"reasoningEffort",value:"xhigh"}]}}}' |
+        (cd "$src" && run TMPDIR="$w" HIMMEL_ROUTE_CLASS="$1" bash scripts/hooks/guard-t3-route.sh)
+}
+reasoned="$(printf 'ROUTE: implement\nREASON: %s' "$why")"
+echo "== T3 guard: an off-route Codex thread with a REASON: line"
+t3 himmel-code "$reasoned" > "$w/t3-yes" || { cat "$w/t3-yes"; fail "the reasoned T3 launch was denied"; }
+echo "== the same thread without a reason"
+rc=0
+t3 himmel-code 'ROUTE: implement' > "$w/t3-no" || rc=$?
+{ [ "$rc" = 2 ] && grep -qF 'add a line REASON:' "$w/t3-no"; } || { cat "$w/t3-no"; fail "the unreasoned T3 launch was not refused with the fix"; }
+echo "== the reasoned thread on adopter-repo"
+rc=0
+t3 adopter-repo "$reasoned" > "$w/t3-keep" || rc=$?
+{ [ "$rc" = 2 ] && grep -qF 'a reason does not lift it' "$w/t3-keep"; } || { cat "$w/t3-keep"; fail "a reason lifted the egress block"; }
 
 echo "EVIDENCE-CLAIM holds"
 exit 0

@@ -21,6 +21,7 @@ chmod 700 "$TMP/home/.himmel"
 export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE 2>/dev/null || true
 export T3CODE_HOME="$TMP/home/.t3"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl" HIMMEL_ROUTE_CLASS=himmel-code
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$T3CODE_HOME/userdata/settings.json"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -166,13 +167,24 @@ esac
 SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
 out="$(HOME="$TMP/home" run "$SPAWN_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"spawn_agent","tool_input":{"message":"subtask"}}')"; rc=$?
 case "$out" in
-  *'"permissionDecision":"deny"'*'leaf helpers never delegate'*) ok "R9: wired Agent|spawn_agent chain denies spawn_agent from gpt-6-luna";;
-  *) bad "R9: wired Agent|spawn_agent chain denies spawn_agent from gpt-6-luna (rc=$rc out=$out)";;
+  *permissionDecision*) bad "R9: wired Agent|spawn_agent chain allows spawn_agent from gpt-6-luna (rc=$rc out=$out)";;
+  *) if [ "$rc" -eq 0 ]; then ok "R9: wired Agent|spawn_agent chain allows spawn_agent from gpt-6-luna"; else bad "R9: spawn_agent from gpt-6-luna (rc=$rc)"; fi;;
 esac
 out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}')"
 case "$out" in
-  *'"permissionDecision":"deny"'*'leaf helpers never delegate'*) ok "R9: wired MCP chain denies T3 launch from gpt-6-luna";;
-  *) bad "R9: wired MCP chain denies T3 launch from gpt-6-luna ($out)";;
+  *permissionDecision*) bad "R9: wired MCP chain allows a T3 launch from gpt-6-luna ($out)";;
+  *) ok "R9: wired MCP chain allows a T3 launch from gpt-6-luna";;
+esac
+reasoned='{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: implement\nREASON: the diff touches the CR scorer and needs the deeper model","modelSelection":{"instanceId":"codex","model":"gpt-6.3-astra","options":[{"id":"reasoningEffort","value":"xhigh"}]}}}'
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" "$reasoned")"; rc=$?
+case "$out" in
+  *permissionDecision*) bad "R10: wired MCP chain allows an off-route launch with a REASON ($out)";;
+  *) if [ "$rc" -eq 0 ]; then ok "R10: wired MCP chain allows an off-route launch with a REASON"; else bad "R10: reasoned launch (rc=$rc)"; fi;;
+esac
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" "$(jq -c '.tool_input.message = "ROUTE: implement"' <<<"$reasoned")")"
+case "$out" in
+  *'"permissionDecision":"deny"'*'add a line REASON'*) ok "R10: wired MCP chain denies the same launch without a REASON";;
+  *) bad "R10: wired MCP chain denies the same launch without a REASON ($out)";;
 esac
 out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6.2-sol","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}')"
 case "$out" in

@@ -241,14 +241,11 @@ kf_t3_guard() {
 }
 
 kf_case_k6() {
+  local name="K6 guard-t3-route denies a codex launch on adopter-repo naming egress and 'a reason does not lift it'"
   kf_banks 10 10
   kf_t3_payload gpt-6.1-sol "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
   kf_t3_guard adopter-repo
-  KF_TODAY='denied for egress without the S5 explanation'
-  if [ "$KF_RC" -eq 2 ] && grep -qF 'egress' "$KF_T/guard.out" && grep -qF 'a reason does not lift it' "$KF_T/guard.out"; then return 0; fi
-  if [ "$KF_RC" -eq 2 ] && grep -qF 'egress' "$KF_T/guard.out" && ! grep -qF 'a reason does not lift it' "$KF_T/guard.out"; then return 10; fi
-  KF_DETAIL="expected an egress deny: rc=$KF_RC out=$(head -c 300 "$KF_T/guard.out" | tr '\n' ' ')"
-  return 1
+  if [ "$KF_RC" -eq 2 ] && grep -qF 'egress' "$KF_T/guard.out" && grep -qF 'a reason does not lift it' "$KF_T/guard.out"; then kf_ok "$name"; else kf_bad "$name (rc=$KF_RC out=$(head -c 300 "$KF_T/guard.out" | tr '\n' ' '))"; fi
 }
 
 kf_g1_t3_guard_control() {
@@ -389,7 +386,7 @@ kf_prereq() {
 kf_group1_tagged() {
   kf_case_k4
   kf_case_k5
-  kf_tagged K6 S5 "guard-t3-route denies a codex launch on adopter-repo naming egress and 'a reason does not lift it'" kf_case_k6
+  kf_case_k6
 }
 
 kf_group1() {
