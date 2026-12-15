@@ -45,19 +45,20 @@ _wn_anchor="${CLAUDE_PROJECT_DIR:-}"
 _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$_wn_root" ] || exit 0
 _wn_root="${_wn_root%/}"
-
+_wn_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../setup" && pwd -P)/refresh-worktree-plugins.sh"
 if [ -f "$_wn_root/.git" ]; then
-    if _wn_note="$(bash "$(dirname "${BASH_SOURCE[0]}")/../setup/refresh-worktree-plugins.sh" --path "$_wn_root" 2>&1)"; then :; fi
+    if _wn_note="$(bash "$_wn_helper" --path "$_wn_root" 2>&1)"; then _wn_rc=0; else _wn_rc=1; fi
     _wn_clean=""
-    case "${_wn_note:-}" in
-        *"] pruned stale project-scope entries"*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] pruned stale project-scope entries for this worktree; the user-scope install applies from the next session."$'\n' ;;
-    esac
-    case "${_wn_note:-}" in
-        *"] STALE "*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; run: bash scripts/setup/refresh-worktree-plugins.sh --check --path ."$'\n' ;;
-    esac
-    case $'\n'"${_wn_note:-}" in
-        *$'\nrefresh-worktree-plugins: '*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] could not refresh this worktree's plugin entries; run: bash scripts/setup/refresh-worktree-plugins.sh --path ."$'\n' ;;
-    esac
+    if [ "$_wn_rc" != 0 ]; then
+        _wn_clean="[refresh-worktree-plugins] could not refresh this worktree's plugin entries; from this worktree run: bash $_wn_helper --path ."$'\n'
+    else
+        case "${_wn_note:-}" in
+            *"] pruned stale project-scope entries"*) _wn_clean="[refresh-worktree-plugins] pruned stale project-scope entries for this worktree; the user-scope install applies from the next session."$'\n' ;;
+        esac
+        case "${_wn_note:-}" in
+            *"] STALE "*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; from this worktree run: bash $_wn_helper --check --path ."$'\n' ;;
+        esac
+    fi
     [ -z "$_wn_clean" ] || printf '<system-reminder>\n%s</system-reminder>\n' "$_wn_clean"
 fi
 

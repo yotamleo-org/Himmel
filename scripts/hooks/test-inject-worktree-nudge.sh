@@ -120,6 +120,18 @@ case "$out" in *"$SANDBOX"*) fail "T13d the worktree path is not echoed" ;; *) p
 printf '%s\n' "$WT {bad" > "$IPJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T14 a failed refresh is reported, not dropped" "$out" "could not refresh"
+has "T14b the failure reminder names the installed helper by absolute path" "$out" "bash /"
+case "$out" in *"bash scripts/"*) fail "T14c no checkout-relative script path" ;; *) pass "T14c no checkout-relative script path" ;; esac
+BADJ="$SANDBOX/x] pruned stale project-scope entries.json"
+printf '%s\n' "$WT {bad" > "$BADJ"
+out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$BADJ")
+case "$out" in *"pruned stale"*) fail "T16 an error that echoes a prune phrase is not reported as a prune" ;; *) pass "T16 an error that echoes a prune phrase is not reported as a prune" ;; esac
+jq -n --arg p "$WT" --arg q "$PRIM" '{"version":2,"plugins":{"nouser@himmel":[
+    {"scope":"project","version":"1.2.0","projectPath":$q},
+    {"scope":"project","version":"1.0.0","projectPath":$p}]}}' > "$IPJ"
+out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
+has "T15 a stale entry with no user-scope install is reported" "$out" "no user-scope install"
+has "T15b the STALE reminder names the installed helper by absolute path" "$out" "bash /"
 
 git -C "$SANDBOX/wtrepo" worktree remove --force "$SANDBOX/wtrepo/.claude/worktrees/feat+x" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true
