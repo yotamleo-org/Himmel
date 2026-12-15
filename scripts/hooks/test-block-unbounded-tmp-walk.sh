@@ -667,6 +667,8 @@ PAYLOAD_CWD=/srv allow "env -S with a variable it cannot read outside the root" 
 PAYLOAD_CWD=$root_cwd allow "env -S single-quoted unreadable variable is text" "env -S \"echo '${ds}{NOSUCH_VAR_X}'\""
 PAYLOAD_CWD=$root_cwd deny "env -S never expands a hook-local variable name" "env -S 'fi${ds}{i}nd .'"
 PAYLOAD_CWD=$root_cwd deny "env -S a hook-local variable name is unset in the environment" "env -S 'echo fi${ds}{i}nd'"
+i=find PAYLOAD_CWD=$root_cwd deny "env -S an exported variable that shadows a parser local is never expanded" "env -S '${ds}{i} .'"
+TWV=$'true\n' PAYLOAD_CWD=$root_cwd deny "env -S an exported value with a trailing newline is never expanded" "env -S 'bash -c \"${ds}{TWV}find .\"'"
 PAYLOAD_CWD=$root_cwd allow "env -S double-quoted backslash-c is a GNU error, nothing runs" "env -S '\"find\\c\"' ."
 deny "env -S with a double-quoted escaped space keeps one word" "env -S 'find \"/home/o/himmel_tmp\" -type f'"
 

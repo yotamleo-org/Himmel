@@ -887,7 +887,7 @@ nsw=0
 SWV=0
 SWBAD=0
 split_env_s() {
-    local s=$1 n=${#1} i=0 c w='' has=0 q='' name val rest
+    local s=$1 n=${#1} i=0 c w='' has=0 q='' name rest
     SW=()
     nsw=0
     SWV=0
@@ -898,11 +898,7 @@ split_env_s() {
             rest=${s:i+2}
             name=${rest%%\}*}
             if [[ $rest == *\}* ]] && [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-                if val=$(printenv -- "$name" 2>/dev/null); then # swallow-ok: unset is the signal, it sets SWV and fails closed
-                    w+=$val
-                else
-                    SWV=1
-                fi
+                SWV=1
                 has=1
                 i=$((i + ${#name} + 3))
                 continue
