@@ -116,7 +116,8 @@ pruned_ids() {
 }
 
 prune_locked() {
-    local rows ids new_json bak
+    local rows ids new_json bak sum0
+    sum0="$(cksum < "$IPJSON")" || return 1
     rows="$(detect)" || return 1
     ids="$(pruned_ids "$rows")"
     [ -n "$ids" ] || return 0
@@ -128,8 +129,9 @@ prune_locked() {
                 refof(.value) as $r
                 | if ($r != null and $r.s == "user") then .value |= map(select(stale(.; $r) | not)) else . end
             else . end)' -- "$IPJSON")" && [ -n "$new_json" ] || return 1
+    [ "$(cksum < "$IPJSON")" = "$sum0" ] || return 1
     printf '%s\n' "$new_json" | atomic_write "$IPJSON" || return 1
-    printf '[refresh-worktree-plugins] pruned stale project-scope entries for %s (the user-scope install now applies): %s (backup %s)\n' "$ROOT" "$ids" "$bak"
+    printf '[refresh-worktree-plugins] pruned stale project-scope entries for %s (the user-scope install applies from the next session): %s (backup %s)\n' "$ROOT" "$ids" "$bak"
 }
 
 rows="$(detect)" || { echo "refresh-worktree-plugins: cannot read the plugins in $IPJSON" >&2; exit 1; }

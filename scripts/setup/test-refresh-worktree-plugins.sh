@@ -229,5 +229,25 @@ done
 err="$(bash "$REFRESH" --path "$T/does-not-exist" 2>&1)"; rc=$?
 check "nonexistent --path: silent exit 0" "$rc:$err" "0:"
 
+git -C "$PRIMARY" worktree add -q "$T/wt-race" -b race
+entries_json "$T/wt-race" project
+out="$(bash "$REFRESH" --path "$T/wt-race")"
+case "$out" in *"from the next session"*) _pass "prune notice says the user-scope install applies from the next session" ;; *) _fail "prune notice says the user-scope install applies from the next session" "$out" ;; esac
+
+entries_json "$T/wt-race" project
+mkdir -p "$T/shim"
+REAL_JQ="$(command -v jq)"
+cat > "$T/shim/jq" <<EOF
+#!/usr/bin/env bash
+"$REAL_JQ" "\$@"; rc=\$?
+case "\$*" in *with_entries*) echo " " >> "$HIMMEL_INSTALLED_PLUGINS_JSON" ;; esac
+exit \$rc
+EOF
+chmod +x "$T/shim/jq"
+out="$(PATH="$T/shim:$PATH" bash "$REFRESH" --path "$T/wt-race" 2>&1)"; rc=$?
+check "record changed during the prune: exit 1" "$rc" 1
+check "record changed during the prune: nothing written over it" "$(left "$T/wt-race")" 1
+case "$out" in *"nothing was written"*) _pass "record changed during the prune: says nothing was written" ;; *) _fail "record changed during the prune: says nothing was written" "$out" ;; esac
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -48,7 +48,13 @@ _wn_root="${_wn_root%/}"
 
 if [ -f "$_wn_root/.git" ]; then
     if _wn_note="$(bash "$(dirname "${BASH_SOURCE[0]}")/../setup/refresh-worktree-plugins.sh" --path "$_wn_root" 2>&1)"; then :; fi
-    [ -z "${_wn_note:-}" ] || printf '<system-reminder>\n%s\n</system-reminder>\n' "$_wn_note"
+    _wn_clean=""
+    while IFS= read -r _wn_line; do
+        case "$_wn_line" in
+            "[refresh-worktree-plugins] "*) _wn_clean="$_wn_clean$(printf '%s' "$_wn_line" | tr -d '<>[:cntrl:]')"$'\n' ;;
+        esac
+    done <<< "${_wn_note:-}"
+    [ -z "$_wn_clean" ] || printf '<system-reminder>\n%s</system-reminder>\n' "$_wn_clean"
 fi
 
 if [ -f "$_wn_root/.env" ]; then
