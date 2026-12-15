@@ -557,4 +557,88 @@ check "RED35c: uninstall exit status" "$rc35c" "0"
 check "RED35c: a launcher behind a symlinked bin dir is not followed" "$([ -e "$CASE_DIR/real-bin/himmel" ] && echo present || echo gone)" "present"
 unset out35a rc35a out35b rc35b out35c rc35c BIN35 f35
 
+echo "==== RED36: uninstall stops the qmd server the install started, and only that one ===="
+_red36_proc() {
+  perl -e 'exec {$^X} "bun", "-e", "sleep 1000", @ARGV' "$@" >/dev/null 2>&1 &
+  echo $!
+}
+_red36_plain() {
+  bash "$SUITE_TMP/standin.sh" "$@" >/dev/null 2>&1 &
+  echo $!
+}
+_red36_alive() { kill -0 "$1" 2>/dev/null && echo alive || echo gone; }
+printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' > "$SUITE_TMP/standin.sh"
+_red36_seed() {
+  _red_seed_git_fork "$1"
+  ( prov_begin --writer install.sh -- "seed-$2" >/dev/null
+    prov_record create file "$1/.himmel-build-ok" --pre-absent --post-file "$1/.himmel-build-ok" \
+      --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+}
+
+new_case red36a
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red36_seed "$CASE_QMD_FORK_DIR" red36a
+srv36a=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+srv36a_idx=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" --index other mcp --http --port 18183)
+decoy36a_path=$(_red36_proc "$CASE_DIR/elsewhere/qmd.js" mcp --http --port 18181)
+decoy36a_cmd=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" status)
+decoy36a_exe=$(_red36_plain "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+check "RED36a: stand-in server is running before uninstall" "$(_red36_alive "$srv36a")" "alive"
+out36a=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc36a=$?
+check "RED36a: uninstall exit status" "$rc36a" "0"
+check "RED36a: the fork-path server is stopped" "$(_red36_alive "$srv36a")" "gone"
+check "RED36a: the fork-path server of a named index is stopped" "$(_red36_alive "$srv36a_idx")" "gone"
+check "RED36a: a qmd server from another path survives" "$(_red36_alive "$decoy36a_path")" "alive"
+check "RED36a: a fork-path process that is not an mcp --http server survives" "$(_red36_alive "$decoy36a_cmd")" "alive"
+check "RED36a: a process that is not bun or node but names the fork path and mcp --http survives" "$(_red36_alive "$decoy36a_exe")" "alive"
+check "RED36a: the stop is reported" "$(printf '%s\n' "$out36a" | grep -c 'stopped: qmd server pid')" "2"
+out36a2=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc36a2=$?
+check "RED36a: a second uninstall with no server running exits 0" "$rc36a2" "0"
+kill "$srv36a" "$srv36a_idx" "$decoy36a_path" "$decoy36a_cmd" "$decoy36a_exe" 2>/dev/null
+unset srv36a srv36a_idx decoy36a_path decoy36a_cmd decoy36a_exe out36a out36a2 rc36a rc36a2
+
+new_case red36b
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red36_seed "$CASE_QMD_FORK_DIR" red36b
+srv36b=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+out36b=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36b=$?
+check "RED36b: --purge-state exit status" "$rc36b" "0"
+check "RED36b: the server is stopped" "$(_red36_alive "$srv36b")" "gone"
+check "RED36b: the checkout is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+kill "$srv36b" 2>/dev/null
+unset srv36b out36b rc36b
+
+new_case red36c
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+mkdir -p "$CASE_QMD_FORK_DIR"
+printf 'preexisting\n' > "$CASE_QMD_FORK_DIR/.himmel-build-ok"
+( prov_begin --writer install.sh -- seed-red36c >/dev/null
+  prov_record noop json-key "$CASE_SETTINGS" --unit '/unrelated' --scope user --class code --row user-settings \
+    --writer install.sh --pre-json 'null' --post-json 'null' --field preexisted=true >/dev/null
+  prov_end ok >/dev/null )
+srv36c=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+out36c=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36c=$?
+check "RED36c: uninstall exit status" "$rc36c" "0"
+check "RED36c: a server of a pre-existing qmd (no create in the ledger) survives" "$(_red36_alive "$srv36c")" "alive"
+kill "$srv36c" 2>/dev/null
+unset srv36c out36c rc36c
+
+new_case red36d
+ln -s "$CASE_DIR" "$SUITE_TMP/home36d"
+export HOME="$SUITE_TMP/home36d"
+CASE_QMD_FORK_DIR="$HOME/.himmel/qmd-fork"
+_red36_seed "$CASE_QMD_FORK_DIR" red36d
+srv36d=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+out36d=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36d=$?
+check "RED36d: a HOME reached through a symlink: --purge-state exit status" "$rc36d" "0"
+check "RED36d: the server is stopped" "$(_red36_alive "$srv36d")" "gone"
+check "RED36d: the default fork path is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+kill "$srv36d" 2>/dev/null
+unset srv36d out36d rc36d
+
 uninstall_prov_finish
