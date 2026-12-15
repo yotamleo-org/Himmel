@@ -59,7 +59,7 @@ run() {
     fi
 }
 
-run bash5 2 "not bash 3.2" empty --bash "$d/stub5"
+run bash5 2 "not bash 3.2: 5.3" empty --bash "$d/stub5"
 run accept-all 2 "accepted the RED control" empty --bash "$d/stub-accept"
 run broken-127 2 "rejected the valid control" empty --bash "$d/stub-127"
 run tampered-tarball 2 "sha256 mismatch" empty --build "$d/garbage"
