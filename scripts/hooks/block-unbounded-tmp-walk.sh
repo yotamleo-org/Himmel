@@ -80,8 +80,17 @@ subst_end() {
     done
     SE=$((n - 1))
 }
+bt_end() {
+    local s=$1 k=$(($2 + 1)) n=${#1}
+    while [ "$k" -lt "$n" ] && [ "${s:k:1}" != '`' ]; do
+        if [ "${s:k:1}" = "$BS" ]; then k=$((k + 1)); fi
+        k=$((k + 1))
+    done
+    [ "$k" -lt "$n" ] || k=$((n - 1))
+    SE=$k
+}
 split_segments() {
-    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j k w pe=-1
+    local s=$1 n=${#1} i=0 c q='' cur='' cursubs='' pend='' tag line rest j w pe=-1
     SEGS=''
     SUBS=''
     while [ "$i" -lt "$n" ]; do
@@ -109,14 +118,10 @@ split_segments() {
                 cur+=${s:i:SE-i+1}
                 i=$SE
             elif [ "$c" = '`' ]; then
-                k=$((i + 1))
-                while [ "$k" -lt "$n" ] && [ "${s:k:1}" != '`' ]; do
-                    if [ "${s:k:1}" = "$BS" ]; then k=$((k + 1)); fi
-                    k=$((k + 1))
-                done
-                cursubs+=${s:i+1:k-i-1}$SEP
-                cur+=${s:i:k-i+1}
-                i=$k
+                bt_end "$s" "$i"
+                cursubs+=${s:i+1:SE-i-1}$SEP
+                cur+=${s:i:SE-i+1}
+                i=$SE
             else
                 cur+=$c
                 [ "$c" != '"' ] || q=''
@@ -130,7 +135,18 @@ split_segments() {
                         cur+="'"
                         q=A
                         i=$((i + 1))
+                    elif [ "${s:i+1:1}" = '(' ]; then
+                        subst_end "$s" $((i + 2))
+                        cursubs+=${s:i+2:SE-i-2}$SEP
+                        cur+=${s:i:SE-i+1}
+                        i=$SE
                     fi
+                    ;;
+                '`')
+                    bt_end "$s" "$i"
+                    cursubs+=${s:i+1:SE-i-1}$SEP
+                    cur+=${s:i:SE-i+1}
+                    i=$SE
                     ;;
                 '#')
                     if [ -z "$cur" ] || { [[ ${cur: -1} == [[:space:]] ]] && [ "$pe" != "$i" ]; }; then
@@ -160,7 +176,7 @@ split_segments() {
                         [ -z "$tag" ] || pend+=$tag$SEP
                     fi
                     ;;
-                ';' | '&' | '|' | '(' | ')' | '`')
+                ';' | '&' | '|' | '(' | ')')
                     SEGS+=$cur$SEP
                     SUBS+=$cursubs$RS
                     cursubs=''
@@ -222,6 +238,10 @@ tokenize() {
                     subst_end "$s" $((i + 2))
                     w+=${s:i:SE-i+1}
                     i=$SE
+                elif [ "$c" = '`' ]; then
+                    bt_end "$s" "$i"
+                    w+=${s:i:SE-i+1}
+                    i=$SE
                 elif [ "$c" = '"' ]; then q=''; else w+=$c; fi
                 ;;
             *)
@@ -233,9 +253,20 @@ tokenize() {
                             q=A
                             has=1
                             i=$((i + 1))
+                        elif [ "${s:i+1:1}" = '(' ]; then
+                            subst_end "$s" $((i + 2))
+                            w+=${s:i:SE-i+1}
+                            has=1
+                            i=$SE
                         else
                             w+=$c
                         fi
+                        ;;
+                    '`')
+                        bt_end "$s" "$i"
+                        w+=${s:i:SE-i+1}
+                        has=1
+                        i=$SE
                         ;;
                     "$BS")
                         w+=${s:i+1:1}
@@ -386,13 +417,38 @@ paths_hit() {
 }
 
 strip_fd_exec() {
-    local j=$1 m=$1
+    local j=$1 m=$1 w pre
     while [ "$j" -lt "$nw" ]; do
-        case ${TW[j]} in
+        w=${TW[j]}
+        pre=''
+        if [[ $w == -[!-]* ]]; then
+            pre=${w#-}
+            pre=${pre%%[xX]*}
+            [ "$pre" != "${w#-}" ] || pre=-
+        fi
+        case $w in
+            --)
+                while [ "$j" -lt "$nw" ]; do
+                    TW[m]=${TW[j]}
+                    m=$((m + 1))
+                    j=$((j + 1))
+                done
+                ;;
             -x | -X | --exec | --exec-batch)
                 j=$((j + 1))
                 while [ "$j" -lt "$nw" ] && [ "${TW[j]}" != ';' ]; do j=$((j + 1)); done
                 j=$((j + 1))
+                ;;
+            -[!-]*)
+                if [ "$pre" != - ] && [[ $pre != *[dEetScjo]* ]]; then
+                    j=$((j + 1))
+                    while [ "$j" -lt "$nw" ] && [ "${TW[j]}" != ';' ]; do j=$((j + 1)); done
+                    j=$((j + 1))
+                else
+                    TW[m]=$w
+                    m=$((m + 1))
+                    j=$((j + 1))
+                fi
                 ;;
             *)
                 TW[m]=${TW[j]}
@@ -470,8 +526,65 @@ deny() {
     exit 2
 }
 
+DM=0
+dir_index() {
+    local n=$((10#${1:1}))
+    if [ "${1:0:1}" = + ]; then DM=$n; else DM=$(($2 - 1 - n)); fi
+    [ "$DM" -ge 0 ] && [ "$DM" -lt "$2" ]
+}
+
+dir_op() {
+    local cw=$1 j=$2 k='' nflag=0 idx='' nx=0 len m rot w
+    for ((; j < nw; j++)); do
+        w=${TW[j]}
+        case $w in
+            -n) nflag=1 ;;
+            -*)
+                if [ "$cw" != cd ] && [[ $w =~ ^[-+][0-9]+$ ]]; then idx=$w; fi
+                ;;
+            +[0-9]*)
+                if [ "$cw" != cd ] && [[ $w =~ ^[-+][0-9]+$ ]]; then idx=$w; elif [ -z "$k" ]; then k=$w; fi
+                ;;
+            *) [ -n "$k" ] || k=$w ;;
+        esac
+    done
+    if [ -n "$k" ] && is_root_word "$k"; then nx=1; fi
+    len=${#stk}
+    case $cw in
+        cd) stk=$nx${stk:1} ;;
+        pushd)
+            if [ -n "$idx" ]; then
+                dir_index "$idx" "$len" || return 0
+                m=$DM
+                if [ "$m" -gt 0 ]; then
+                    rot=${stk:m}${stk:0:m}
+                    if [ "$nflag" = 1 ]; then stk=${stk:0:1}${rot:1}; else stk=$rot; fi
+                fi
+            elif [ -n "$k" ]; then
+                if [ "$nflag" = 1 ]; then stk=${stk:0:1}$nx${stk:1}; else stk=$nx$stk; fi
+            elif [ "$nflag" = 0 ] && [ "$len" -ge 2 ]; then
+                stk=${stk:1:1}${stk:0:1}${stk:2}
+            fi
+            ;;
+        popd)
+            [ "$len" -ge 2 ] || return 0
+            m=0
+            if [ -n "$idx" ]; then
+                dir_index "$idx" "$len" || return 0
+                m=$DM
+            fi
+            if [ "$m" = 0 ]; then
+                if [ "$nflag" = 1 ]; then stk=${stk:0:1}${stk:2}; else stk=${stk:1}; fi
+            else
+                stk=${stk:0:m}${stk:m+1}
+            fi
+            ;;
+    esac
+    in_root=${stk:0:1}
+}
+
 check_text() {
-    local text=$1 depth=$2 in_root=$3 ds=$4 segs subs seg sub segsubs i cw body j w k nx top nflag
+    local text=$1 depth=$2 in_root=$3 stk=$3$4 segs subs seg sub segsubs i cw body j w k
     split_segments "$text"
     segs=$SEGS
     subs=$SUBS
@@ -483,7 +596,7 @@ check_text() {
         while [ -n "$segsubs" ]; do
             sub=${segsubs%%"$SEP"*}
             segsubs=${segsubs#*"$SEP"}
-            if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "$ds"; fi
+            if [ "$depth" -lt 2 ] && [ -n "$sub" ]; then check_text "$sub" $((depth + 1)) "$in_root" "${stk:1}"; fi
         done
         tokenize "$seg"
         i=0
@@ -500,47 +613,7 @@ check_text() {
         if [ -n "$cw" ]; then
             i=$((i + 1))
             case $cw in
-                cd | pushd)
-                    k=''
-                    nflag=0
-                    for ((j = i; j < nw; j++)); do
-                        case ${TW[j]} in
-                            -n) nflag=1 ;;
-                            -*) ;;
-                            *)
-                                k=${TW[j]}
-                                break
-                                ;;
-                        esac
-                    done
-                    nx=0
-                    if [ -n "$k" ] && is_root_word "$k"; then nx=1; fi
-                    if [ "$cw" = pushd ]; then
-                        if [ -n "$k" ] && [ "$nflag" = 1 ]; then
-                            ds=$ds$nx
-                        elif [ -n "$k" ]; then
-                            ds=$ds$in_root
-                            in_root=$nx
-                        elif [ -n "$ds" ] && [ "$nflag" = 0 ]; then
-                            top=${ds: -1}
-                            ds=${ds%?}$in_root
-                            in_root=$top
-                        fi
-                    else
-                        in_root=$nx
-                    fi
-                    ;;
-                popd)
-                    nflag=0
-                    for ((j = i; j < nw; j++)); do
-                        [ "${TW[j]}" != -n ] || nflag=1
-                    done
-                    if [ -n "$ds" ]; then
-                        top=${ds: -1}
-                        ds=${ds%?}
-                        [ "$nflag" = 1 ] || in_root=$top
-                    fi
-                    ;;
+                cd | pushd | popd) dir_op "$cw" "$i" ;;
                 find | gfind) find_check "$i" ;;
                 grep | egrep | fgrep | zgrep | rgrep)
                     parse_args efmABCdD 'regexp file max-count after-context before-context context directories devices include exclude exclude-dir exclude-from label binary-files group-separator' "$i"
@@ -586,30 +659,33 @@ check_text() {
                 bash | sh | zsh | dash | ksh)
                     if [ "$depth" -lt 2 ]; then
                         j=$i
+                        k=0
                         while [ "$j" -lt "$nw" ]; do
                             w=${TW[j]}
                             case $w in
                                 --rcfile | --init-file) j=$((j + 1)) ;;
+                                --)
+                                    j=$((j + 1))
+                                    break
+                                    ;;
                                 --*) ;;
                                 [-+][a-zA-Z]*)
-                                    k=${w//[!oO]/}
-                                    j=$((j + ${#k}))
-                                    if [[ $w == -*c* ]]; then
-                                        if [ "$((j + 1))" -lt "$nw" ]; then check_text "${TW[j + 1]}" $((depth + 1)) "$in_root" ""; fi
-                                        break
-                                    fi
+                                    body=${w//[!oO]/}
+                                    j=$((j + ${#body}))
+                                    if [[ $w == -*c* ]]; then k=1; fi
                                     ;;
                                 *) break ;;
                             esac
                             j=$((j + 1))
                         done
+                        if [ "$k" = 1 ] && [ "$j" -lt "$nw" ]; then check_text "${TW[j]}" $((depth + 1)) "$in_root" ""; fi
                     fi
                     ;;
                 eval)
                     if [ "$depth" -lt 2 ]; then
                         body=''
                         for ((j = i; j < nw; j++)); do body+=${TW[j]}' '; done
-                        check_text "$body" $((depth + 1)) "$in_root" "$ds"
+                        check_text "$body" $((depth + 1)) "$in_root" "${stk:1}"
                     fi
                     ;;
             esac
