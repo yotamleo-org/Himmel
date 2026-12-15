@@ -123,8 +123,15 @@ case "$out" in *"$SANDBOX"*) fail "T13d the worktree path is not echoed" ;; *) p
 printf '%s\n' "$WT {bad" > "$IPJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T14 a failed refresh is reported, not dropped" "$out" "could not refresh"
-has "T14b the failure reminder points at the himmel checkout" "$out" "from your himmel checkout"
-case "$out" in *"bash "*|*"$SANDBOX"*) fail "T14c the failure reminder carries no command or path" ;; *) pass "T14c the failure reminder carries no command or path" ;; esac
+WTQ="$(printf '%q' "$WT")"
+has "T14b the failure reminder names the affected linked worktree path" "$out" "--path $WTQ"
+case "$out" in *"--path ."*|*"bash "*) fail "T14c the failure reminder never says --path . or carries a bash command" ;; *) pass "T14c the failure reminder never says --path . or carries a bash command" ;; esac
+if [ "$(id -u)" -ne 0 ]; then
+    printf '%s\n' "$WT" > "$IPJ"; chmod 000 "$IPJ"
+    out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
+    has "T14d an unreadable record gets the failure reminder naming the worktree" "$out" "--path $WTQ"
+    chmod 600 "$IPJ"
+fi
 BADJ="$SANDBOX/x] pruned stale project-scope entries.json"
 printf '%s\n' "$WT {bad" > "$BADJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$BADJ")
@@ -134,8 +141,8 @@ jq -n --arg p "$WT" --arg q "$PRIM" '{"version":2,"plugins":{"nouser@himmel":[
     {"scope":"project","version":"1.0.0","projectPath":$p}]}}' > "$IPJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T15 a stale entry with no user-scope install is reported" "$out" "no user-scope install"
-has "T15b the STALE reminder points at the himmel checkout" "$out" "from your himmel checkout"
-case "$out" in *"bash "*|*"$SANDBOX"*|*pruned*) fail "T15c the STALE reminder carries no command, path or prune text" ;; *) pass "T15c the STALE reminder carries no command, path or prune text" ;; esac
+has "T15b the STALE reminder names the affected linked worktree path" "$out" "--check --path $WTQ"
+case "$out" in *"--path ."*|*"bash "*|*pruned*) fail "T15c the STALE reminder never says --path ., carries bash or prune text" ;; *) pass "T15c the STALE reminder never says --path ., carries bash or prune text" ;; esac
 
 PH="$SANDBOX/wtrepo/.claude/worktrees/x] pruned stale project-scope entries"
 git -C "$SANDBOX/wtrepo" worktree add -q "$PH" -b phrase1 >/dev/null 2>&1

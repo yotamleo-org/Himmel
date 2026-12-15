@@ -145,6 +145,20 @@ rm -f "$HIMMEL_INSTALLED_PLUGINS_JSON"
 out="$(bash "$REFRESH" --path "$T/wt-stale")"; rc=$?
 check "no record: silent exit 0" "$rc:$out" "0:"
 
+if [ "$(id -u)" -ne 0 ]; then
+    fixture
+    chmod 000 "$HIMMEL_INSTALLED_PLUGINS_JSON"
+    out="$(bash "$REFRESH" --path "$T/wt-stale" 2>&1 >/dev/null)"; rc=$?
+    check "unreadable record: exits 1" "$rc" 1
+    case "$out" in *"cannot read"*"$HIMMEL_INSTALLED_PLUGINS_JSON"*) _pass "unreadable record: stderr names the record" ;; *) _fail "unreadable record: stderr names the record" "$out" ;; esac
+    out="$(bash "$REFRESH" --status-only --path "$T/wt-stale" 2>/dev/null)"
+    check "unreadable record: --status-only prints no token" "$out" ""
+    check "unreadable record, primary checkout: still silent exit 0" "$(bash "$REFRESH" --path "$PRIMARY" 2>&1; echo "rc=$?")" "rc=0"
+    chmod 600 "$HIMMEL_INSTALLED_PLUGINS_JSON"
+    check "unreadable record: nothing was backed up" "$(baks | wc -l | tr -d ' ')" 0
+    check "unreadable record: record untouched" "$(versions "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/wt-stale" himmel-ops@himmel)" "project:0.4.240,local:0.4.240"
+fi
+
 out="$(bash "$REFRESH" --bogus 2>&1)"; rc=$?
 check "unknown argument: exit 2" "$rc" 2
 
