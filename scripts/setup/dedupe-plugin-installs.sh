@@ -94,8 +94,9 @@ path_gone() {
 }
 
 is_linked_worktree() {
-    local g
-    [ -f "$1/.git" ] || return 1
+    local g d bl
+    [ -f "$1/.git" ] && [ ! -L "$1/.git" ] || return 1
+    d="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
     g="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1)"
     [ -n "$g" ] || return 1
     case "$g" in
@@ -104,7 +105,10 @@ is_linked_worktree() {
     esac
     case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
     case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
-    [ -f "$g/gitdir" ] && [ -f "$g/commondir" ]
+    [ -f "$g/gitdir" ] && [ -f "$g/commondir" ] || return 1
+    bl="$(head -n 1 "$g/gitdir" 2>/dev/null | tr -d '\r')"
+    case "$bl" in /*/.git) ;; *) return 1 ;; esac
+    [ "$bl" -ef "$d/.git" ] && [ "$(CDPATH='' cd -P -- "${bl%/.git}" 2>/dev/null && pwd -P)" = "$d" ]
 }
 
 if [ "$PRUNE_GONE" -eq 1 ]; then
