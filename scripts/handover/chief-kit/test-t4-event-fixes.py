@@ -406,6 +406,34 @@ class Collector(stream_tests.StreamFixture):
         self.assertEqual(self.collect().stdout.strip(), 'N1 READY 8')
         self.assertEqual(self.path('ready').read_text(), 'N1\t3\n')
 
+    def acknowledge(self, line, bullet):
+        self.path('ready-ack').write_text(f'N1\t{line}\t{self.key(bullet)}\n')
+        self.path('ready').write_text(f'N1\t{line}\n')
+
+    def test_a_stale_cursor_that_names_a_ready_line_of_the_new_map_is_not_an_acknowledgement(self):
+        a, b = '- READY #101 a', '- READY #102 b'
+        tail = a + '\n' + 'x\n' * 5 + b + '\n'
+        self.workers([(''.join(f'prose {i}\n' for i in range(1, 8)) + tail).encode()])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 14')
+        self.acknowledge(8, a)
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 14')
+        (self.root / 'N1.md').write_text(''.join(f'prose {i}\n' for i in range(1, 3)) + a + '\n' + 'x\n' * 4 + b + '\n')
+        blocker = self.path('ready.tmp')
+        blocker.mkdir()
+        self.assertEqual(self.collect_raw().returncode, 2)
+        blocker.rmdir()
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 8')
+
+    def test_an_acknowledgement_of_the_offered_ready_advances_the_cursor(self):
+        a, b = '- READY #101 a', '- READY #102 b'
+        self.workers([(f'# t\n{a}\n{b}\n').encode()])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+        self.acknowledge(2, a)
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+        self.acknowledge(3, b)
+        self.assertEqual(self.collect().stdout, '')
+        self.assertEqual(self.path('ready').read_text(), 'N1\t3\n')
+
     def test_a_relay_acknowledgement_after_the_map_changed_is_still_honoured(self):
         self.workers([b'- READY #101 a\n- READY #102 b\n- READY #103 c\n'])
         self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
@@ -1465,12 +1493,12 @@ class RefusalClassifier(stream_tests.StackedWorker):
 
     def test_a_refusal_behind_a_diagnostic_line_is_paced_like_one_on_the_first_line(self):
         first = self.attempts('ESCALATE wrap-merged-failed rc=4 worker still alive\n')
-        self.assertLessEqual(first, 4)
+        self.assertTrue(1 <= first <= 4, first)
         for name in ('le-N1', 'le-N1.tries', 'r0', 'r0-next', 'relaylog', 'ready', 'ready-docs'):
             self.path(name).unlink(missing_ok=True)
         (self.root / 'events').unlink()
         second = self.attempts('wrap-merged: note: lock probe took 3s\nESCALATE wrap-merged-failed rc=4 worker still alive\n')
-        self.assertLessEqual(second, first + 1, f'{second} attempts behind a diagnostic line, {first} without')
+        self.assertTrue(1 <= second <= first + 1, f'{second} attempts behind a diagnostic line, {first} without')
 
     def test_the_relay_and_the_collector_share_one_classifier(self):
         for text, held in (('ESCALATE wrap-merged-failed rc=4 worker still alive\n', True),

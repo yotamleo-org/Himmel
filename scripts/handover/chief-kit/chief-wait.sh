@@ -3068,6 +3068,7 @@ EOF
     ready_label="${pl[pick]}"; ready_line="${pn[pick]}"; ready_bullet="${pb[pick]}"
 }
 ready_advance() {
+    { awk -F'\t' -v l="$1" '$1 != l' "$ready_file-ack" 2>/dev/null; printf '%s\t%s\t%s\n' "$1" "$2" "$3"; } | atomic_write "$ready_file-ack"
     { awk -F'\t' -v l="$1" '$1 != l' "$ready_file" 2>/dev/null; printf '%s\t%s\n' "$1" "$2"; } | atomic_write "$ready_file"
 }
 
@@ -3229,7 +3230,7 @@ r0_relay() {
         if [ "$marker" = READY ] && [ -n "$ready_off" ] && dry_run_ready_answer "$rc" "$out"; then
             rm -f "$outf.tries"
             printf '%s\n' "$sum" >> "$r0_file"
-            ready_advance "$label" "$ready_line"
+            ready_advance "$label" "$ready_line" "${sum##* }"
             r0_retry_clear "$label" "$marker"
             break
         fi
@@ -3237,7 +3238,7 @@ r0_relay() {
             rm -f "$outf.tries" "$outf.slow"
             r0_retry_clear "$label" "$marker"
             printf '%s\n' "$sum" >> "$r0_file"
-            [ "$marker" != READY ] || { ready_advance "$label" "$ready_line"; marker_note_bullet "$label" "$bullet"; }
+            [ "$marker" != READY ] || { ready_advance "$label" "$ready_line" "${sum##* }"; marker_note_bullet "$label" "$bullet"; }
             r0_handled=1
             r0_fold="$r0_fold $label"
             what="$(printf '%s\n' "$out" | sed -n 's/^HANDLED \([a-z-]*\).*/\1/p' | head -n 1)"
@@ -3276,7 +3277,7 @@ r0_relay() {
         printf '%s\n' "$wake_line"
         printf '%s' "$r0_warning_lines"
         printf '%s\n' "$sum" >> "$r0_file"
-        [ "$marker" != READY ] || { ready_advance "$label" "$ready_line"; marker_note_bullet "$label" "$bullet"; }
+        [ "$marker" != READY ] || { ready_advance "$label" "$ready_line" "${sum##* }"; marker_note_bullet "$label" "$bullet"; }
         return 0
     done <<EOF
 $cands

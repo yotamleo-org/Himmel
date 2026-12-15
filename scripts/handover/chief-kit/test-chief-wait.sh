@@ -1080,7 +1080,7 @@ CHIEF_WAIT_FAIL_WAKE=1 WAIT="$RW" start "$I" "$WORK/rules0.out" --doc "$WORK/rul
 wait_hb "$I" || fail "(10370-rules0) no baseline heartbeat"
 check "(10370-rules0) control: a readable table keeps the waiter sampling" "running" "$(kill -0 "$WPID" 2>/dev/null && echo running || echo exited)"
 stop_waiter "$WPID"
-chmod 000 "$RF/scripts/handover/chief-kit/wake-rules.tsv"
+chmod 000 "$RF/scripts/handover/chief-kit/wake-rules.tsv" || fail "(10370-rules1) the rule table could not be made unreadable"
 if [ -r "$RF/scripts/handover/chief-kit/wake-rules.tsv" ]; then
     pass "(10370-rules1) skipped: this user reads a mode-000 file"
 else

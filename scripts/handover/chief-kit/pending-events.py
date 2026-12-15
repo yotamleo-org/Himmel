@@ -169,6 +169,13 @@ def candidates(fleet, inbox, last):
         for line in ready.read_text().splitlines():
             label, cursor = line.split('\t')
             cursors[label] = int(cursor)
+    acks = {}
+    ack_path = Path(inbox + '.wait.ready-ack')
+    if ack_path.exists():
+        for line in ack_path.read_text().splitlines():
+            fields = line.split('\t')
+            if len(fields) == 3 and fields[1].isdigit():
+                acks[fields[0]] = (int(fields[1]), fields[2])
     handled_path = Path(inbox + '.wait.r0')
     handled = set(handled_path.read_text().splitlines()) if handled_path.exists() else set()
     observed_path = Path(inbox + '.wait.ready-docs')
@@ -180,10 +187,14 @@ def candidates(fleet, inbox, last):
     keys = {}
     for worker in workers:
         label, doc = worker['label'], Path(worker['doc'])
-        mine = observed.get(label, {}).get('cursor')
+        record = observed.get(label, {})
+        mine = record.get('cursor')
         if label in cursors and type(mine) is int and cursors[label] != mine:
-            known = {n for n, _ in observed[label].get('ready', [])}
-            if not (cursors[label] > mine and cursors[label] in known):
+            n = cursors[label]
+            ack = acks.get(label)
+            genuine = (n > mine and any(line == n for line, _ in record.get('ready', []))
+                       and (ack is None or ack == (n, record.get('read', {}).get('sums', {}).get(str(n)))))
+            if not genuine:
                 cursors[label] = mine
         at = time.time_ns()
         stamp = stamp_of(doc)

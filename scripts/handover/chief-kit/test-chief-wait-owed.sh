@@ -32,7 +32,8 @@ run_waiter() {
     bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
     local wp=$! n=0
     while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
-    if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; return 1; fi
+    RW_ALIVE=0
+    if kill -0 "$wp" 2>/dev/null; then RW_ALIVE=1; kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; return 1; fi
     wait "$wp" 2>/dev/null
 }
 
@@ -40,7 +41,7 @@ quiet() {
     local rc
     rm -f "$inbox.wait"
     run_waiter "$2" "$3"; rc=$?
-    if [ "$rc" -eq 1 ] && grep -q 'key=[0-9a-f]' "$inbox.wait" 2>/dev/null; then pass "$1"; else fail "$1 (waiter rc=$rc, heartbeat: $(cat "$inbox.wait" 2>/dev/null))"; fi
+    if [ "$rc" -eq 1 ] && [ "$RW_ALIVE" = 1 ] && grep -q 'key=[0-9a-f]' "$inbox.wait" 2>/dev/null; then pass "$1"; else fail "$1 (waiter rc=$rc alive=$RW_ALIVE, heartbeat: $(cat "$inbox.wait" 2>/dev/null))"; fi
 }
 
 reset
@@ -122,6 +123,7 @@ sed -i '/^ACTION owed-notify=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is
 reset
 printf 'ACTION owed-notify=owe-x11-8b\n' >> "$STUB/tick.line"
 run_waiter "$WORK/u4.out" 60 > /dev/null
+[ -e "$inbox.wait.notify" ] || fail '(10370-u5) setup: the first sight left no marker'
 sed -i '/^ACTION owed-notify=/d' "$STUB/tick.line" # gnu-ok: the chief waiter is Linux-only
 run_waiter "$WORK/u5.out" 30 > /dev/null
 if [ -e "$inbox.wait.notify" ]; then fail '(10370-u5) control: a settled read left the marker'; else pass '(10370-u5) control: an empty owed read still clears the marker'; fi
