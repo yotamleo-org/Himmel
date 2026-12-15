@@ -2145,6 +2145,34 @@ SHEOF
   else
     fail "38b: rc=$rc38b out: $out38b"
   fi
+
+  echo "== Case 39: a PATH entry never re-binds the host HOME; the checkout .env stays masked =="
+  out39=$(HOME="$sb35/home" PATH="$sb35/home/:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc39=$?
+  if [ "$rc39" -eq 0 ] && [ ! -e "$sb35/home/pollution" ]; then
+    pass "39a: a PATH entry spelled HOME/ keeps the host HOME hidden"
+  else
+    fail "39a: rc=$rc39 pollution=$([ -e "$sb35/home/pollution" ] && echo yes || echo no); out: $out39"
+  fi
+  out39b=$(HOME="$sb35/home" PATH="$sb35/home/.:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc39b=$?
+  if [ "$rc39b" -eq 0 ] && [ ! -e "$sb35/home/pollution" ]; then
+    pass "39b: a PATH entry spelled HOME/. keeps the host HOME hidden"
+  else
+    fail "39b: rc=$rc39b out: $out39b"
+  fi
+  mkdir -p "$sb35/tree/suites"
+  echo envsecret > "$sb35/tree/.env"
+  cat > "$sb35/tree/suites/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -s "$(dirname "$0")/../.env" ] && { echo "saw the checkout .env"; exit 1; }
+exit 0
+SHEOF
+  out39c=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/tree/suites" 2>&1); rc39c=$?
+  if [ "$rc39c" -eq 0 ] && grepq "$out39c" -F '[PASS]'; then
+    pass "39c: the checkout .env is masked inside the sandbox"
+  else
+    fail "39c: rc=$rc39c out: $out39c"
+  fi
   rm -rf "$sb35"
 fi
 

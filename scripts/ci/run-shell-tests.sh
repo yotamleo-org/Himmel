@@ -1103,7 +1103,10 @@ _suite_lock_held_by_parent() {
   local _held="${HIMMEL_SUITE_LOCK_HELD:-}" _base="${suite_lock_base:-$SUITE_LOCK_DIR}"
   [ -n "$_held" ] || return 1
   [ "$_held" = "$SUITE_LOCK_DIR" ] && return 0
-  case "$_held" in "$_base"|"$_base".fast|"$_base".[0-9]*) return 0 ;; esac
+  case "$_held" in "$_base"|"$_base".fast) return 0 ;; esac
+  case "$_held" in "$_base".*)
+    case "${_held#"$_base".}" in ''|*[!0-9]*) ;; *) return 0 ;; esac ;;
+  esac
   return 1
 }
 
@@ -2337,18 +2340,25 @@ for p in $left; do
 done >"$TMPDIR/.survivors"
 exit "$rc"'
 
-_sbx_head=() _sbx_base=() _sbx_pw=""
+_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
 _sandbox_setup() {
-  local _d _common _primary _path
+  local _d _r _common _primary _path
   _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
   _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
     --tmpfs /tmp --tmpfs /run)
-  _sbx_base=()
+  _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"
   for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
     "$HOME/.local/share/claude" "$HOME/.local/share/uv" "$HOME/.bun/bin" \
     "$HOME/.bun/install/global" "${_path[@]}"; do
-    case "$_d" in "$HOME"/*|"$_sbx_pw"/*) [ -d "$_d" ] && _sbx_base+=(--ro-bind "$_d" "$_d") ;; esac
+    while [ "${_d%/}" != "$_d" ]; do _d="${_d%/}"; done
+    case "$_d" in "$HOME"/*|"$_sbx_pw"/*) ;; *) continue ;; esac
+    case "/$_d/" in */./*|*/../*) continue ;; esac
+    [ -d "$_d" ] || continue
+    _r=$(cd -P -- "$_d" && pwd -P) || continue
+    case "$HOME/" in "$_r"/*) continue ;; esac
+    case "$_sbx_pw/" in "$_r"/*) continue ;; esac
+    _sbx_base+=(--ro-bind "$_r" "$_d")
   done
   _common=$(git rev-parse --path-format=absolute --git-common-dir) || _common=""
   case "$_common/" in
@@ -2356,7 +2366,7 @@ _sandbox_setup() {
     *)
       _primary="${_common%/.git}"
       _sbx_base+=(--ro-bind "$_primary" "$_primary")
-      [ ! -f "$_primary/.env" ] || _sbx_base+=(--ro-bind /dev/null "$_primary/.env")
+      [ ! -f "$_primary/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$_primary/.env")
       _sbx_base+=(--bind "$_common" "$_common")
       ;;
   esac
@@ -2367,6 +2377,7 @@ _sandbox_setup() {
   _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
   _d="$scan_resolved/"
   [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
+  [ ! -f "$REPO_ROOT/.env" ] || _sbx_mask+=(--ro-bind /dev/null "$REPO_ROOT/.env")
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
     --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
@@ -2377,7 +2388,8 @@ _sandbox_argv() {
   _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" /var/tmp)
   [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
   _sbx+=(--bind "$_tmp/.home" "$HOME" "${_sbx_base[@]}"
-    --bind "$_tmp" "$_tmp" --bind "$_live" "$_live" bash -c "$_SBX_REAP" sbx)
+    --bind "$_tmp" "$_tmp" --bind "$_live" "$_live"
+    ${_sbx_mask[@]+"${_sbx_mask[@]}"} bash -c "$_SBX_REAP" sbx)
 }
 
 parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.txt}"

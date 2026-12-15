@@ -1103,6 +1103,24 @@ else
   fail "foreign-lock pass-through leaked: expected rc 2 got $rc3b; output: $out3b"
 fi
 
+echo "== Case 3c: only a digits-only slot suffix counts as an inherited parent lock =="
+out3c=$(HIMMEL_SUITE_LOCK_HELD="$lock3b.2-other" SUITE_LOCK_DIR="$lock3b" \
+  bash "$RUNNER" "$sb3b" 2>&1)
+rc3c=$?
+if [ "$rc3c" -eq 2 ]; then
+  pass "inherited lock '<base>.2-other' -> still refused (rc 2)"
+else
+  fail "malformed slot suffix accepted: expected rc 2 got $rc3c; output: $out3c"
+fi
+out3d=$(HIMMEL_SUITE_LOCK_HELD="$lock3b.2" SUITE_LOCK_DIR="$lock3b" \
+  bash "$RUNNER" "$sb3b" 2>&1)
+rc3d=$?
+if [ "$rc3d" -eq 0 ]; then
+  pass "inherited lock '<base>.2' -> proceeds (rc 0)"
+else
+  fail "numeric slot suffix refused: expected rc 0 got $rc3d; output: $out3d"
+fi
+
 echo "== Case 4: SUITE_LOCK=0 bypasses a held lock =="
 sb4=$(new_sandbox)
 cat > "$sb4/test-pass.sh" <<'SHEOF'
