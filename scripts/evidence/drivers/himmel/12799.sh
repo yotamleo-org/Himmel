@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the temp-path lint accepts the two private sandbox mount lines in run-shell-tests.sh and still rejects any other host temp path there!
 # not-shown: the sandboxed test runner itself, which a later change to the ticket adds
+# mutate: scripts/lint/no-tmp-literal-allow.tsv:56
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
