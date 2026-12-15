@@ -2906,6 +2906,10 @@ _suite_attempts() {
   if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _suite_direct_reason "$suite_key" >/dev/null; then
     _sandbox_argv "$suite_tmp" "$live_root" || suite_tmp=''
   fi
+  _lane_term_pending=0
+  if [ -n "${_lane_live:-}" ]; then
+    trap '_lane_term_pending=1' TERM
+  fi
   set -m
   { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
     export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
@@ -2937,6 +2941,11 @@ _suite_attempts() {
       rm -f "$_lane_live.$_attempt.1"
       _lane_worker_stop
       exit 2
+    fi
+    trap '_lane_worker_stop; exit 143' TERM
+    if [ "$_lane_term_pending" -ne 0 ]; then
+      _lane_worker_stop
+      exit 143
     fi
   fi
 

@@ -565,6 +565,26 @@ else
   fail "P17: mktemp failed"
 fi
 
+echo "== P23: a lane defers TERM from before the suite launch until its live record is published =="
+p23_body=$(sed -n '/^_suite_attempts() {/,/^}/p' "$RUNNER")
+p23_ln() { grep -nF -- "$1" <<<"$p23_body" | sed -n "${2:-1}p" | cut -d: -f1; }
+p23_defer=$(p23_ln "trap '_lane_term_pending=1' TERM")
+p23_suite=$(p23_ln 'suite_pid=$!')
+p23_watch=$(p23_ln 'watch_pid=$!')
+p23_publish=$(p23_ln "> \"\$_lane_live.\$_attempt.1\"")
+p23_restore=$(p23_ln "trap '_lane_worker_stop; exit 143' TERM")
+p23_honor=$(p23_ln "\"\$_lane_term_pending\" -ne 0")
+p23_wait=$(p23_ln "wait \"\$suite_pid\"")
+p23_prev=0; p23_ok=1
+for _n in "$p23_defer" "$p23_suite" "$p23_watch" "$p23_publish" "$p23_restore" "$p23_honor" "$p23_wait"; do
+  if [ -n "$_n" ] && [ "$_n" -gt "$p23_prev" ]; then p23_prev=$_n; else p23_ok=0; fi
+done
+if [ "$p23_ok" -eq 1 ]; then
+  pass "P23: TERM is deferred before the suite launch and honored only after both pids are set and the record is published"
+else
+  fail "P23: expected defer < suite_pid < watch_pid < publish < restore < honor < wait, got ${p23_defer:-?} ${p23_suite:-?} ${p23_watch:-?} ${p23_publish:-?} ${p23_restore:-?} ${p23_honor:-?} ${p23_wait:-?}"
+fi
+
 echo "== P18: the bash 3.2 polling fallback still reaps and drains =="
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a.sh 15
