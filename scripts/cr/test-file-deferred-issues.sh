@@ -210,7 +210,9 @@ for shape in '`src/c.ts:3`: NIT:' '- `src/c.ts`:3: NIT:' '`src/c.ts`: NIT:' 'src
     printf '%s\n' "$shape $S tidy this. do it." >"$TICKED"
     out=$(run TST "" github --pr 1 --input "$TICKED"); rc=$?
     assert_eq "TX4 '$shape' → exit 4" "4" "$rc"
-    assert_contains "TX4 '$shape' names the clean file" "$out" "unmatched src/c.ts"
+    want="src/c.ts"
+    case "$shape" in *:3*) want="src/c.ts:3" ;; esac
+    assert_contains "TX4 '$shape' names the clean location" "$out" "unmatched $want rt-"
     case "$out" in *'`'*) fail "TX4 '$shape' anchor carries no backtick" "$(printf '%s' "$out" | grep unmatched)" ;; esac
     silent "TX4 '$shape'" "$out"
 done
