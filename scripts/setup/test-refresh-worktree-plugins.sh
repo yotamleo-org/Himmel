@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REFRESH="$SCRIPT_DIR/refresh-worktree-plugins.sh"
@@ -64,7 +65,17 @@ EOF
 
 versions() { jq -r --arg p "$2" --arg id "$3" '.plugins[$id][] | select(.projectPath == $p) | .scope + ":" + .version' "$1" | paste -sd, -; }
 baks() { find "$T" -maxdepth 1 -name 'installed_plugins.json.bak-*'; }
-now_ms() { date +%s%N | cut -c1-13; }
+now_ms() { node -e 'console.log(Date.now())'; }
+under_100ms() {
+    local label="$1" dir="$2" a b s e v ms
+    a="$(now_ms)"; b="$(now_ms)"; s="$(now_ms)"; bash "$REFRESH" --path "$dir"; e="$(now_ms)"
+    for v in "$a" "$b" "$s" "$e"; do
+        case "$v" in ''|*[!0-9]*) _fail "$label: under 100ms" "clock gave '$v'"; return ;; esac
+    done
+    ms=$(( e - s - (b - a) ))
+    [ "$ms" -ge 0 ] || ms=0
+    if [ "$ms" -lt 100 ]; then _pass "$label: under 100ms (${ms}ms)"; else _fail "$label: under 100ms" "took ${ms}ms"; fi
+}
 
 fixture
 before="$(cksum < "$HIMMEL_INSTALLED_PLUGINS_JSON")"
@@ -73,10 +84,8 @@ check "current worktree: exit 0" "$rc" 0
 check "current worktree: silent" "$out" ""
 check "current worktree: record untouched" "$(cksum < "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$before"
 
-s="$(now_ms)"; bash "$REFRESH" --path "$T/wt-current"; e="$(now_ms)"
-if [ $((e - s)) -lt 100 ]; then _pass "current worktree: under 100ms ($((e - s))ms)"; else _fail "current worktree: under 100ms" "took $((e - s))ms"; fi
-s="$(now_ms)"; bash "$REFRESH" --path "$T/wt-none"; e="$(now_ms)"
-if [ $((e - s)) -lt 100 ]; then _pass "worktree with no entry: under 100ms ($((e - s))ms)"; else _fail "worktree with no entry: under 100ms" "took $((e - s))ms"; fi
+under_100ms "current worktree" "$T/wt-current"
+under_100ms "worktree with no entry" "$T/wt-none"
 check "no-op runs never call claude" "$(cat "$T/claude.log" 2>/dev/null)" ""
 
 out="$(bash "$REFRESH" --path "$T/wt-ahead")"
