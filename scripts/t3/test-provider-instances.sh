@@ -5,9 +5,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 GEN="$HERE/provider-instances.sh"
 # shellcheck source=scripts/lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh" || exit 1
-TBASE="${TMPDIR:-/tmp}"
-if himmel_tmp_ram "$TBASE"; then TBASE="$(himmel_tmp_home_root)" && mkdir -p "$TBASE" || exit 1; fi
-T="$(mktemp -d "${TBASE%/}/t3pi.XXXXXX")" || exit 1
+T="$(himmel_tmp_mkdir t3pi)" || exit 1
 trap 'rm -rf "$T"' EXIT
 export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
