@@ -339,18 +339,18 @@ jq -n --arg w1 "$T/wts/wt-1" --arg w2 "$T/wts/wt-2" --arg lone "$T/wts/lone" --a
 sumw="$(cksum < "$T/ipw.json")"
 out="$(HIMMEL_CLAUDE_BIN="$T/no-such-claude" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees 2>&1)"; rc=$?
 NAME="--prune-worktrees dry run counts a user-covered worktree entry and a gone path, leaves the file alone"
-if [ "$rc" -eq 0 ] && [[ "$out" == *"a@himmel"*"prunable 5 of 9"* && "$out" == *"c@himmel"*"prunable 1 of 2"* && "$out" != *"d@himmel"* && "$out" == *"redundant-worktree"* ]] && [ "$(cksum < "$T/ipw.json")" = "$sumw" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+if [ "$rc" -eq 0 ] && [[ "$out" == *"a@himmel"*"prunable 5 of 9"* && "$out" != *"c@himmel"* && "$out" != *"d@himmel"* && "$out" == *"redundant-worktree"* ]] && [ "$(cksum < "$T/ipw.json")" = "$sumw" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
 
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-gone 2>&1)"
 NAME="plain --prune-gone still counts only the gone path, not the live worktree entries"
 if [[ "$out" == *"a@himmel"*"gone 1 of 9"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
 
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees --apply 2>&1)"; rc=$?
-NAME="--prune-worktrees --apply drops linked-worktree and gone entries, keeps user, primary, plain-project and uncovered-worktree entries"
+NAME="--prune-worktrees --apply drops linked-worktree and gone entries, keeps user, primary, plain-project, submodule and every worktree entry of a plugin with no user-scope install"
 if [ "$rc" -eq 0 ] \
    && [ "$(jq -r '[.plugins["a@himmel"][] | .projectPath // "user"] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "plainproj,primw,user,wts/subm,wts/vend" ] \
    && [ "$(jq -r '[.plugins["b@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "wts/lone,wts/wt-1" ] \
-   && [ "$(jq -r '[.plugins["c@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | join(",")' "$T/ipw.json")" = "primw" ] \
+   && [ "$(jq -r '[.plugins["c@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "primw,wts/wt-2" ] \
    && [ "$(jq -r '[.plugins["d@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "primw,wts/wt-1" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ipw.json")]"; fi
 
 NAME="--prune-worktrees --apply leaves a backup, never touches a worktree's .git file, and a rerun finds nothing"

@@ -48,7 +48,7 @@ while [ $# -gt 0 ]; do
         --prune-worktrees) PRUNE_GONE=1; PRUNE_WT=1 ;;
         --list-file) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --list-file needs a path" >&2; exit 2; }; LIST_FILE="$2"; shift ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; PLUGIN_GIVEN=1; shift ;;
-        -h|--help) sed -n '2,34p' "$0"; echo "  dedupe-plugin-installs.sh --prune-worktrees [--list-file <path>] [--apply]: --prune-gone plus the project/local entries of a linked worktree whose plugin keeps a user-scope or primary-checkout install"; exit 0 ;;
+        -h|--help) sed -n '2,34p' "$0"; echo "  dedupe-plugin-installs.sh --prune-worktrees [--list-file <path>] [--apply]: --prune-gone plus the project/local entries of a linked worktree whose plugin keeps a user-scope install"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
@@ -93,16 +93,12 @@ path_gone() {
     return 0
 }
 
-worktree_primary() {
+is_linked_worktree() {
     local g
     [ -f "$1/.git" ] || return 1
     g="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1)"
-    case "$g" in /*) ;; *) g="$(cd "$1" 2>/dev/null && cd "$g" 2>/dev/null && pwd -P)" || return 1 ;; esac
-    [ -f "$g/gitdir" ] || return 1
-    case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
-    case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
-    g="${g%/worktrees/*}"
-    printf '%s\n' "${g%/.git}"
+    case "$g" in /*) ;; *) g="$1/$g" ;; esac
+    [ -f "$g/gitdir" ]
 }
 
 if [ "$PRUNE_GONE" -eq 1 ]; then
@@ -116,11 +112,10 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         | .plugins | to_entries[] | .key as $id | .value[]
         | select((.scope == "project" or .scope == "local") and ((.projectPath // "") != ""))
         | [$id, .scope, .projectPath] | @tsv' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
-    user_ids=""; keys=""
+    user_ids=""
     if [ "$PRUNE_WT" -eq 1 ]; then
         user_ids="$(jq -r '.plugins | to_entries[] | select(any(.value[]; .scope == "user")) | .key' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
-        keys="$(printf '%s\n' "$all_tsv" | awk -F'\t' '$2 == "project" {print $1 "\t" $3}')"
-        user_ids=$'\n'"$user_ids"$'\n'; keys=$'\n'"$keys"$'\n'
+        user_ids=$'\n'"$user_ids"$'\n'
     fi
     gone_tsv=""
     while IFS=$'\t' read -r id scope ppath; do
@@ -129,8 +124,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         case "$ppath" in /*) ;; *) continue ;; esac
         if path_gone "$ppath"; then
             gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
-        elif [ "$PRUNE_WT" -eq 1 ] && prim="$(worktree_primary "$ppath")" \
-             && { [[ "$user_ids" == *$'\n'"$id"$'\n'* ]] || [[ "$keys" == *$'\n'"$id"$'\t'"$prim"$'\n'* ]]; }; then
+        elif [ "$PRUNE_WT" -eq 1 ] && [[ "$user_ids" == *$'\n'"$id"$'\n'* ]] && is_linked_worktree "$ppath"; then
             gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
         fi
     done <<< "$all_tsv"
