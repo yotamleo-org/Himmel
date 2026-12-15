@@ -170,10 +170,10 @@ case "$out" in
   *permissionDecision*) bad "R9: wired Agent|spawn_agent chain allows spawn_agent from gpt-6-luna (rc=$rc out=$out)";;
   *) if [ "$rc" -eq 0 ]; then ok "R9: wired Agent|spawn_agent chain allows spawn_agent from gpt-6-luna"; else bad "R9: spawn_agent from gpt-6-luna (rc=$rc)"; fi;;
 esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}')"
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}')"; rc=$?
 case "$out" in
   *permissionDecision*) bad "R9: wired MCP chain allows a T3 launch from gpt-6-luna ($out)";;
-  *) ok "R9: wired MCP chain allows a T3 launch from gpt-6-luna";;
+  *) if [ "$rc" -eq 0 ]; then ok "R9: wired MCP chain allows a T3 launch from gpt-6-luna"; else bad "R9: T3 launch from gpt-6-luna (rc=$rc)"; fi;;
 esac
 reasoned='{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: implement\nREASON: the diff touches the CR scorer and needs the deeper model","modelSelection":{"instanceId":"codex","model":"gpt-6.3-astra","options":[{"id":"reasoningEffort","value":"xhigh"}]}}}'
 out="$(HOME="$TMP/home" run "$MCP_CHAIN" "$reasoned")"; rc=$?
