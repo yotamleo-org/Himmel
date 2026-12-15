@@ -361,6 +361,14 @@ for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
 deny "the recursion cap reads a root followed by a semicolon" "$nest"
 deny "esac then a redirect closes the case clause" "find ${ds}(case a in a) :;; esac>/dev/null) ~/himmel_tmp"
 deny "a case clause ending in a redirect inside a subshell" "(case a in a) :;; esac>/dev/null) && find ~/himmel_tmp"
+deny "a subshell after time leaves the parent root" "cd ~/himmel_tmp && if time (cd /tmp); then find .; fi"
+deny "a subshell after time -p leaves the parent root" "cd ~/himmel_tmp && if time -p (cd /tmp); then find .; fi"
+deny "an escaped blank before a hash is not a comment" "cd ~/himmel_tmp && (echo a\\ #b; cd /tmp) && find ."
+allow "an unescaped blank before a hash is a comment" "cd /tmp && (echo a #b) && find ."
+nest='ls -R ~/himmel_tmp>/dev/null'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+deny "the recursion cap reads a root followed by a redirect" "$nest"
+deny "a negated case clause keeps command position" "cd ~/himmel_tmp && ( ! case a in a) cd /tmp;; esac>/dev/null ); find ."
 allow "dirs -p leaves the stack alone" "cd /tmp && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /tmp && find ."
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"

@@ -21,7 +21,7 @@ case $cmd in *himmel_tmp*) ;; *) exit 0 ;; esac
 SEP=$'\001'
 NL=$'\n'
 BS=$'\\'
-ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:];&|]|\$)"
+ROOT_RE="(^|[^[:alnum:]_=!-])himmel_tmp(/+(\\.|\\*[^[:space:]\"')]*)?)*([\"')[:space:];&|<>]|\$)"
 WALKER_RE='os\.walk|rglob\(|walk\(|glob\([^)]*\*\*|recursive[[:space:]]*[:=][[:space:]]*[Tt]rue|File::Find|Find\.find|walkdir|readdirSync[^)]*recursive'
 MAXD=8
 TOOL_RE='(^|[^[:alnum:]_.-])(find|gfind|grep|egrep|fgrep|zgrep|rgrep|rg|ag|ack|fd|fdfind|tree|du|python[0-9.]*|node|nodejs|deno|bun|perl|ruby|php)([^[:alnum:]_.-]|$)'
@@ -34,7 +34,7 @@ SUBS=''
 RS=$'\002'
 SE=0
 subst_end() {
-    local s=$1 j=$2 n=${#1} d=1 q='' c wd='' cst='' cmds=1 term
+    local s=$1 j=$2 n=${#1} d=1 q='' c wd='' cst='' cmds=1 term pe=-1
     while [ "$j" -lt "$n" ]; do
         c=${s:j:1}
         case $q in
@@ -76,16 +76,21 @@ subst_end() {
                     fi
                     case $c in
                         ';' | '&' | '|' | "$NL" | '{') cmds=1 ;;
-                        [[:space:]]) ;;
+                        [[:space:]] | '!') ;;
                         *) cmds=0 ;;
                     esac
                     case $c in
-                        "$BS") j=$((j + 1)) ;;
+                        "$BS")
+                            pe=$((j + 2))
+                            j=$((j + 1))
+                            ;;
                         '#')
                             case ${s:j-1:1} in
                                 [[:space:]] | ';' | '|' | '&' | '(')
-                                    while [ "$j" -lt "$n" ] && [ "${s:j:1}" != "$NL" ]; do j=$((j + 1)); done
-                                    continue
+                                    if [ "$pe" != "$j" ]; then
+                                        while [ "$j" -lt "$n" ] && [ "${s:j:1}" != "$NL" ]; do j=$((j + 1)); done
+                                        continue
+                                    fi
                                     ;;
                             esac
                             ;;
@@ -219,7 +224,7 @@ split_segments() {
                     SEGS+=$cur$SEP
                     SUBS+=$cursubs$RS
                     cursubs=''
-                    if [[ $cur =~ ^([[:space:]]*(if|elif|then|else|do|while|until|!|\{)([[:space:]]|$))*[[:space:]]*$ ]]; then
+                    if [[ $cur =~ ^([[:space:]]*(if|elif|then|else|do|while|until|!|\{|time([[:space:]]+-p)?)([[:space:]]|$))*[[:space:]]*$ ]]; then
                         subst_end "$s" $((i + 1))
                         SEGS+=$SEP
                         SUBS+=${s:i+1:SE-i-1}$SEP$RS
