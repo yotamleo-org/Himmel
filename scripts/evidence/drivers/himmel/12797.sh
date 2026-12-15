@@ -9,8 +9,7 @@ sel="$PWD/scripts/ci/shellcheck-pr-range.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-range.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w"
-export GIT_CONFIG_GLOBAL=/dev/null
-export GIT_CONFIG_SYSTEM=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
 unset GITHUB_EVENT_NAME
 git init -q "$w/repo" || fail "no fixture repository"
 cd "$w/repo" || fail "no fixture repository"
