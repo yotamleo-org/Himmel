@@ -90,8 +90,7 @@ export function applyLanePolicy(registry) {
         throw new LanePolicyError('lane-policy test overrides require a guarded, isolated HOME');
       }
       const guard = fileURLToPath(new URL('./policy.sh', import.meta.url));
-      const bash = process.platform === 'win32' ? 'bash' : '/bin/bash';
-      if (!execFileSync(bash, [guard, 'test-home'], { encoding: 'utf8' })) {
+      if (!execFileSync('/bin/bash', [guard, 'test-home'], { encoding: 'utf8' })) {
         throw new LanePolicyError('lane-policy test home refused');
       }
     }
