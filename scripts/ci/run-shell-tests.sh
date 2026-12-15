@@ -2878,7 +2878,11 @@ _suite_attempts() {
   fi
   _sbx=()
   suite_timeout=$(_suite_timeout_for "$suite")
-  suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  if [ -n "${_lane_live:-}" ]; then
+    suite_tmp=$(mktemp -d "${_lane_live%/*}/stmp.XXXXXX") || suite_tmp='' # prim-ok: the lane's temp root sits inside its own lane_out, which sits on the validated disk temp root
+  else
+    suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  fi
   [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
   if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _suite_direct_reason "$suite_key" >/dev/null; then
     _sandbox_argv "$suite_tmp" "$live_root" || suite_tmp=''
@@ -2908,8 +2912,9 @@ _suite_attempts() {
   set +m
   exec 9>&-
   if [ -n "${_lane_live:-}" ]; then
-    if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
-      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live"; then
+    if ! { printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
+      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }; then
+      rm -f "$_lane_live" "$_lane_live.tmp"
       _lane_worker_stop
       exit 2
     fi
@@ -2935,8 +2940,8 @@ _suite_attempts() {
   suite_tmp=''
   if [ -n "${_lane_live:-}" ]; then
     if [ "$capped" -eq 0 ]; then
-      if ! { printf 'suite_pid=%s watch_pid= suite_tmp= log=\n' "$suite_pid" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }; then
-        rm -f "$_lane_live.tmp"
+      if ! { printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }; then
+        rm -f "$_lane_live" "$_lane_live.tmp"
         _lane_worker_stop
         exit 2
       fi
@@ -3201,6 +3206,17 @@ _lane_launch() {
     } > "${lane_out[_i]}/res" ) > "${lane_out[_i]}/out" 2> "${lane_out[_i]}/err" &
   lane_pid[_i]=$!
 }
+_lane_recover_live() {
+  local _f=""
+  if grep -qxF '_live_complete=1' "$1/live" 2>/dev/null; then
+    _f="$1/live"
+  elif grep -qxF '_live_complete=1' "$1/live.tmp" 2>/dev/null; then
+    _f="$1/live.tmp"
+  fi
+  [ -n "$_f" ] || return 0
+  # shellcheck disable=SC1090  # written by _suite_attempts above
+  ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''; . "$_f"; _lane_worker_stop )
+}
 _lane_reap() {
   local _i="$1" _res="${lane_out[$1]}/res"
   local _s="$suite" _r="$relpath" _k="$suite_key" _m="${mf_rel:-}"
@@ -3209,9 +3225,7 @@ _lane_reap() {
   cat "${lane_out[_i]}/out"
   cat "${lane_out[_i]}/err" >&2
   if ! grep -qxF '_res_complete=1' "$_res" 2>/dev/null; then
-    if [ -s "${lane_out[_i]}/live" ]; then
-      ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''; . "${lane_out[_i]}/live"; _lane_worker_stop )
-    fi
+    _lane_recover_live "${lane_out[_i]}"
     rm -rf "${lane_out[_i]}"
     lane_out[_i]=""
     echo "run-shell-tests.sh: a parallel suite worker ended without a result — refusing to run more suites" >&2
@@ -3282,6 +3296,7 @@ _lanes_stop() {
       lane_pid[_i]=""
     fi
     if [ -n "${lane_out[_i]:-}" ]; then
+      grep -qxF '_res_complete=1' "${lane_out[_i]}/res" 2>/dev/null || _lane_recover_live "${lane_out[_i]}"
       rm -rf "${lane_out[_i]}"
       lane_out[_i]=""
     fi

@@ -425,8 +425,8 @@ if sb=$(mk_sandbox); then
   cat > "$sb/bin/mktemp" <<'SHEOF'
 #!/usr/bin/env bash
 args=("$@")
-case "${args[0]:-}" in -d) is_dir=1 ;; *) is_dir=0 ;; esac
-# Only the lane's own per-suite temp root call: a lane sits one process deeper than the main shell.
+case "${args[0]:-} ${args[1]:-}" in "-d "*/stmp.*) is_dir=1 ;; *) is_dir=0 ;; esac
+# Only the lane's own per-suite temp root call, the stmp.* dir it makes inside its lane directory.
 if [ ! -e "$P15_FIRED" ] && [ "$is_dir" -eq 1 ]; then
   p=$PPID; chain=""
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
@@ -438,7 +438,7 @@ if [ ! -e "$P15_FIRED" ] && [ "$is_dir" -eq 1 ]; then
   done
   # chain: the runner's processes, nearest first; the last is the main shell, the one before it a lane.
   set -- $chain
-  if [ "$#" -ge 4 ]; then
+  if [ "$#" -ge 2 ]; then
     : > "$P15_FIRED"
     eval "lane=\${$(($# - 1))}"
     kill -TERM "$lane"
