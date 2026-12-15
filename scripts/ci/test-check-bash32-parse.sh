@@ -95,7 +95,7 @@ printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/curl-ran" >"$t/shim/curl"
 chmod +x "$t/shim/curl" || exit 1
 PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" "$t/empty" --build "$t/garbage"
 [ ! -e "$t/curl-ran" ] || fail "U4 a tarball already there was fetched again"
-[ -e "$t/garbage/bash" ] || fail "U4 a failed rebuild removed the previous bash"
+[ "$(cat "$t/garbage/bash")" = keep ] || fail "U4 a failed rebuild removed the previous bash"
 rm -f "$t/shim/curl"
 
 row "U5 a broken parser is refused" 2 "rejected the valid control (rc=127)" "$t/empty" --bash "$t/stub-127"
@@ -106,6 +106,10 @@ last "U7 last line" "checked=0 bad=0"
 mkdir -p "$t/bin" "$t/dot" || exit 1
 cp "$t/stub-smart" "$t/bin/b32stub" || exit 1
 PATH="$t/bin:$PATH" row "U9 a bare parser name is pinned to its path" 0 "bash 3.2 at $t/bin/b32stub" "$t/empty" --bash b32stub
+
+mkdir -p "$t/empty/bin" || exit 1
+cp "$t/stub-smart" "$t/empty/bin/b32rel" || exit 1
+PATH="bin:$PATH" row "U9b a relative PATH hit is made absolute" 0 "bash 3.2 at $t/empty/bin/b32rel" "$t/empty" --bash b32rel
 
 stub stub-dot <<'EOF'
 [ "$1" = -c ] && { echo 3.2; exit 0; }

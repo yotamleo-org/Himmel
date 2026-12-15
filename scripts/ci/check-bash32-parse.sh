@@ -56,9 +56,12 @@ if [ "$1" = --build ]; then
 else
     bash32="$2"
     case "$bash32" in
-        /*) ;;
-        */*) bash32="$PWD/$bash32" ;;
+        */*) ;;
         *) bash32="$(command -v -- "$bash32")" || refuse "cannot find $2" ;;
+    esac
+    case "$bash32" in
+        /*) ;;
+        *) bash32="$PWD/$bash32" ;;
     esac
 fi
 
