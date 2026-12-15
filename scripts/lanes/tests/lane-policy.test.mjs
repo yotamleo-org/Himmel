@@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { effectiveJudgeClass, loadLanesRegistry, resolveJudgeTier } from '../../lib/judge-calibration.mjs';
-import { decide, loadTable } from '../route.mjs';
+import { collect, decide, loadTable } from '../route.mjs';
 
 const dir = makeTmpDir('lane-policy-');
 const policy = join(dir, 'policy.json');
@@ -123,4 +123,43 @@ test('paid OpenAI and Gemini seats require api when chains are overridden', () =
     assert.notEqual(decide(table, { lanes }, { ...ask, api: true }).model, seat.model);
     assert.equal(effectiveJudgeClass(seat.provider, seat.model, 'high'), null);
   }
+});
+
+test('paid judge transport survives only unrelated provider cooldowns', () => {
+  write({ judge_fallback: { order: [carbon, sol] } });
+  const api = { ...ask, api: true, class: 'himmel-code' };
+  const cooled = { cooldown_until: '2026-12-08T12:30:00Z' };
+  const snapshot = (apiUp, health = {}) => collect(api, { table, deps: {
+    apiUp, statuses: new Map(), ctx: { env: {}, pathHas: () => false, installed: {} },
+    now: Date.parse('2026-12-08T12:00:00Z'), providerHealth: { anthropic: cooled, ...health },
+  } });
+  const paid = snapshot(true);
+  assert.equal(decide(table, paid, api).model, carbon.model);
+  for (const [provider, seat] of [['google-antigravity', carbon], ['openai-codex', sol]]) {
+    const pinned = { ...api, provider };
+    assert.equal(decide(table, paid, pinned).model, seat.model);
+    assert.equal(decide(table, paid, { ...pinned, named_lane: 'api' }).model, seat.model);
+    assert.ok(decide(table, snapshot(false), pinned).refusal);
+    assert.ok(decide(table, snapshot(true, { [provider]: cooled }), pinned).refusal);
+  }
+  assert.ok(decide(table, paid, { ...api, provider: 'anthropic' }).refusal);
+  assert.equal(decide(table, snapshot(true, { 'google-antigravity': cooled }), api).model, sol.model);
+});
+
+test('recorded fallback has a stable ID distinct from cross-family and other model selections', () => {
+  const request = { ...ask, head: 'abcdef1', exclude_family: 'openai-codex' };
+  const only = { lanes: { 'codex-t3': open } };
+  const cross = decide(table, { lanes }, request);
+  const prefer = model => write({ judge_fallback: { order: [{ provider: 'openai', model }], allow_same_family_fallback: true } });
+  prefer(sol.model);
+  const fallback = decide(table, only, request);
+  assert.equal(fallback.same_family_fallback, true);
+  assert.equal(fallback.model, sol.model);
+  assert.equal(decide(table, only, request).route_id, fallback.route_id);
+  assert.equal(decide(table, { lanes }, request).route_id, cross.route_id);
+  assert.notEqual(fallback.route_id, cross.route_id);
+  prefer('gpt-6.3-astra');
+  const astra = decide(table, only, request);
+  assert.equal(astra.model, 'gpt-6.3-astra');
+  assert.notEqual(astra.route_id, fallback.route_id);
 });

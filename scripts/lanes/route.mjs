@@ -297,7 +297,9 @@ function candidates(registry, snapshot, chainName, chain, cls, { effort = null, 
     if (!ranked.length) continue;
     if (NATIVE_ENTRIES.includes(entry)) {
       const alias = ranked[0].lane.id;
-      const L = entry === 'native' ? snapshot.lanes[alias] : snapshot.lanes[entry];
+      const transport = entry === 'api' && kind === 'judge' && ranked[0].lane.provider !== 'anthropic'
+        ? snapshot.apiTransport : null;
+      const L = transport ?? snapshot.lanes[entry === 'native' ? alias : entry];
       const bank = entry === 'parent' ? snapshot.lanes[alias]?.bank : L?.bank;
       out.push({ entry, lane: entry === 'native' ? alias : entry, laneId: alias, alias, model: ranked[0].model.id, provider: ranked[0].lane.provider ?? 'anthropic', up: Boolean(L?.up), bank: bank ?? 'unknown', egress: 'allow' });
       continue;
@@ -420,7 +422,8 @@ function pickExcludedFamily(cands, chainName, cls, ask) {
 function pickLane(table, registry, snapshot, chainName, cls, ask) {
   const chain = table.chains[chainName];
   if (!snapshot?.lanes) return pickLaneless(table, registry, chain, chainName, cls, ask);
-  if (present(ask.named_lane)) return pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask);
+  const apiJudge = chainName === 'api' && ask.kind === 'judge' && ask.named_lane === 'api' && !ask.caller_model;
+  if (present(ask.named_lane) && !apiJudge) return pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask);
   const cands = candidates(registry, snapshot, chainName, chain, cls, { effort: ask._target_effort ?? null, kind: ask.kind, provider: ask.provider, exclude_family: ask.exclude_family });
   orderJudges(registry, ask.kind, cands);
   if (present(ask.provider)) return pickPinnedProvider(cands, chainName, cls, ask);
@@ -438,7 +441,7 @@ function pickLane(table, registry, snapshot, chainName, cls, ask) {
   return withBankNote(ordered[0]);
 }
 
-function routeId(table, row, ask, snapshot, facts, moved) {
+function routeId(table, row, ask, snapshot, facts, moved, fallback) {
   const step = ask.step?.rung ?? null;
   const pin = present(ask.provider) || present(ask.named_lane) || present(ask.exclude_family)
     ? [ask.provider ?? null, ask.named_lane ?? null, ask.exclude_family ?? null]
@@ -448,6 +451,7 @@ function routeId(table, row, ask, snapshot, facts, moved) {
     : [table.version, row.id, ask.kind, ask.ticket ?? null, ask.leg ?? null, ask.estimate?.range ?? null, ask.estimate?.dod?.passed ?? null, facts.trust, step];
   const pinned = pin ? [...baseParts, pin] : baseParts;
   const parts = moved ? [...pinned, ['spare', snapshot.spare.account]] : pinned;
+  if (fallback) parts.push(['same_family_fallback', fallback.provider, fallback.model]);
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12);
 }
 
@@ -744,7 +748,8 @@ function decideOne(table, snapshot, ask, registry) {
   if (resolvedErr) return resolvedErr;
 
   if (moved && !claudeLanes(registry).some((l) => l.id === lane.laneId)) moved = false;
-  const id = routeId(table, base, ask, snapshot, facts, moved);
+  const fallback = ask.exclude_family && !selection.exclude_family;
+  const id = routeId(table, base, ask, snapshot, facts, moved, fallback && { provider: resolved.provider, model: lane.model });
   const review = matched.map((r) => fieldOf(r, 'review')).find(Boolean) ?? false;
   const { when_spare: _spareMark, ...shownPending } = pending;
   const answer = {
@@ -764,7 +769,7 @@ function decideOne(table, snapshot, ask, registry) {
     table_version: tv,
   };
   for (const k of ['provider', 'effort_sent', 'clamped', 'ranked', 'evidence']) answer[k] = resolved[k];
-  if (ask.exclude_family && !selection.exclude_family) answer.same_family_fallback = true;
+  if (fallback) answer.same_family_fallback = true;
   if (lane.bank) answer.bank = lane.bank;
   if (lane.bank_note) answer.bank_note = lane.bank_note;
   if (to) answer.step = { from, to, authority: step.authority, pointer: step.pointer };
@@ -863,6 +868,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   if (cooling.size) {
     snapshot.cooldowns = Object.fromEntries(cooling);
     if (cooling.has('anthropic')) {
+      snapshot.apiTransport = snapshot.lanes.api;
       for (const id of ['parent', 'api']) {
         snapshot.lanes[id] = { ...snapshot.lanes[id], up: false, bank: 'spent', cooldown: true };
       }

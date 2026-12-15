@@ -283,7 +283,9 @@ const QUIET = { WORKER_SESSION_JIRA_STATUS: '0' };
 const LEDGER = join(makeTmpDir('route-cli-ledger-'), 'route-ledger.jsonl');
 function routeCli(args, env = {}, table = []) {
   const run = (extra, ledger) => spawnSync(process.execPath, [ROUTE, ...table, ...args, ...extra], {
-    encoding: 'utf8', cwd: REPO, env: { ...process.env, ...env, HIMMEL_ROUTE_LEDGER: ledger }, timeout: 30000,
+    encoding: 'utf8', cwd: REPO, timeout: 30000,
+    env: { ...process.env, HOME: bankHome, ...env, HIMMEL_ROUTE_LEDGER: ledger,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_LANE_POLICY_PATH: join(bankHome, 'lane-policy.json') },
   });
   const result = run([], env.HIMMEL_ROUTE_LEDGER ?? LEDGER);
   if (args[0] === 'verify' && result.status === 1 && out(result).no_reason) {
