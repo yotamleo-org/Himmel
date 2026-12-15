@@ -325,6 +325,30 @@ allow "a bounded probe nested past the recursion cap" "$nest"
 
 deny "dirs -c drops the saved stack" "cd /tmp && pushd ~/himmel_tmp && dirs -c && pushd / && pushd -0 && find ."
 deny "dirs -cp in a cluster drops the saved stack" "cd /tmp && pushd ~/himmel_tmp && dirs -cp && pushd / && pushd -0 && find ."
+ds='$'
+deny "esac as an argument does not close a case clause" "find ${ds}(case a in a) echo esac;; b) :;; esac) ~/himmel_tmp"
+deny "case=ok is an assignment, not a case clause" "find ${ds}(case=ok) ~/himmel_tmp"
+allow "case=ok does not swallow a later -maxdepth" "find ~/himmel_tmp ${ds}(case=ok) -maxdepth 1"
+allow "a bounded find after a case substitution" "find ${ds}(case a in a) :;; esac) ~/himmel_tmp -maxdepth 1"
+
+nest='find .'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+deny "the recursion cap keeps the inherited root" "cd ~/himmel_tmp && $nest"
+allow "the recursion cap with no root in play" "cd /tmp && $nest"
+nest='ls -R ~/himmel_tmp'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+deny "the recursion cap denies a recursive ls" "$nest"
+nest='ls --recursive ~/himmel_tmp'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+deny "the recursion cap denies ls --recursive" "$nest"
+nest='ls -la ~/himmel_tmp'
+for _ in 1 2 3 4 5 6 7 8 9; do nest="echo \$($nest)"; done
+allow "the recursion cap passes a plain ls" "$nest"
+
+deny "a subshell group leaves the parent stack unchanged" "cd ~/himmel_tmp && pushd /tmp && (dirs -c) && popd && find ."
+deny "a subshell cd does not leave the root" "cd ~/himmel_tmp && (cd /tmp) && find ."
+allow "a subshell cd into the root does not move the parent" "cd /tmp && (cd ~/himmel_tmp) && find ."
+deny "a subshell inherits the parent root" "cd ~/himmel_tmp && (find .)"
 allow "dirs -p leaves the stack alone" "cd /tmp && pushd ~/himmel_tmp && dirs -p && pushd / && popd && cd /tmp && find ."
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
