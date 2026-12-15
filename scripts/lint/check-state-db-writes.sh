@@ -1075,7 +1075,8 @@ for rel in targets:
                         nxt = words[index + 1] if index + 1 < len(words) else None
                         if word.literal is None:
                             inspected = [word]
-                            if "=" not in flag and nxt is not None and not leading_literal(nxt).startswith("-"):
+                            attached_value = any(part[0] == "lit" and "=" in part[1] for part in word.parts)
+                            if not attached_value and nxt is not None and not leading_literal(nxt).startswith("-"):
                                 inspected.append(nxt)
                                 index += 1
                             for operand in inspected:
@@ -1089,9 +1090,13 @@ for rel in targets:
                         if attached:
                             check_api(rel, source, word.start, attached[1])
                         elif re.match(r"^(?:--eval|--print|-[A-Za-z]*[ep])$", flag):
-                            if nxt is not None and nxt.literal is not None:
-                                check_api(rel, source, nxt.start, nxt.literal)
-                            index += 1
+                            following = leading_literal(nxt) if nxt is not None else ""
+                            printing = flag == "--print" or re.match(r"^-[A-Za-z]*p$", flag)
+                            modifier = re.match(r"^(?:--eval(?:=.*)?|-e.*)$", following, re.S) if printing else following in ("-p", "--print")
+                            if not modifier:
+                                if nxt is not None and nxt.literal is not None:
+                                    check_api(rel, source, nxt.start, nxt.literal)
+                                index += 1
                         elif flag in INLINE_VALUE_FLAGS:
                             index += 1
                         index += 1

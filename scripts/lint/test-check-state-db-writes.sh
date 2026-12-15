@@ -819,6 +819,18 @@ put scripts/other/e.sh "node \"--\${opt}\" worker app.mjs"
 lint
 want "I2 a dynamic option with a benign operand passes (CONTROL)" 0
 
+echo "== I3: judge j12553s6h classifier gaps =="
+mkroot
+put scripts/other/e.sh "node \"--\${opt}=worker\" app.mjs --eval=\"require('../telemetry/db.mjs')\""
+lint
+want "I2 an application argument after a dynamic option with an attached value passes (CONTROL)" 0
+for spelling in "node --print -e \"require('../telemetry/db.mjs')\"" "node -p --eval=\"require('../telemetry/db.mjs')\"" "node -p -e \"require('../telemetry/db.mjs')\"" "node --print --eval \"require('../telemetry/db.mjs')\"" "node -e -p \"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot
