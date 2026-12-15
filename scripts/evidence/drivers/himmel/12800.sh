@@ -7,7 +7,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-12800.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+# shellcheck disable=SC1091
+. "$src/scripts/lib/prim.sh" || fail "setup: prim.sh"
+w="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/fh/.config/himmel" "$w/bin" "$w/handover" "$w/anchor/scripts/cr"
 export HOME="$w/fh" GIT_CONFIG_GLOBAL="$w/fh/.gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -57,8 +59,6 @@ touch .git/certificate
 export HIMMEL_TMP_ROOT="$w/tmp-root"
 jroot="$(himmel_judge_scratch_root)" || fail "setup: judge scratch root"
 { mkdir -p "$jroot" && chmod 700 "$jroot"; } || fail "setup: judge scratch dir"
-# shellcheck disable=SC1091
-. "$src/scripts/lib/prim.sh" || fail "setup: prim.sh"
 jev="$(TMPDIR="$jroot" tmpdir)" || fail "setup: judge evidence dir"
 trap 'rm -rf "$w" "$jev"' EXIT
 
