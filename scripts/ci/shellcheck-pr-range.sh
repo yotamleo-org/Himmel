@@ -417,10 +417,13 @@ is_shell() {
     *) return 0 ;;
   esac
   local first='' src=$1 mb
-  if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+  if [ ! -f "$1" ]; then
     mb=$(git merge-base "${rng%%...*}" "${rng##*...}") || run_all "merge base lookup failed"
-    git show "$mb:$1" > "$dz.b" 2> /dev/null || run_all "base content of deleted $1 unreadable"
-    src=$dz.b
+    if git show "$mb:$1" > "$dz.b" 2> /dev/null; then
+      src=$dz.b
+    elif [ ! -e "$1" ] && [ ! -L "$1" ]; then
+      run_all "base content of deleted $1 unreadable"
+    fi
   fi
   # read-sink-ok: $src is a path from the PR's own git diff or tracked tree (or its base copy), read for its first line only and never echoed
   IFS= read -r first 2> /dev/null < "$src"
@@ -440,13 +443,13 @@ mv "$list.s" "$list.n" || run_all "source file list failed"
 awk -F: 'FILENAME == ARGV[1] { sh[$0] = 1; next } ($1 in sh)' "$list.n" "$list.g" > "$list.s" || run_all "source line filter failed"
 mv "$list.s" "$list.g" || run_all "source line filter failed"
 
-printf '%s\n' "$changed" > "$list"
+printf '%s\n' "$changed" > "$list" || run_all "neighbour list write failed"
 while IFS= read -r d; do
   [ -n "$d" ] || continue
   consumers "$d"
   rc=$?
   [ "$rc" -eq 0 ] || run_all "consumer lookup failed on $d"
-  cat "$list.n" >> "$list"
+  cat "$list.n" >> "$list" || run_all "neighbour list write failed"
 done <<EOF
 $olddirs
 EOF
@@ -457,7 +460,7 @@ while IFS= read -r f; do
   consumers "$b"
   rc=$?
   [ "$rc" -eq 0 ] || run_all "consumer lookup failed on $f"
-  cat "$list.n" >> "$list"
+  cat "$list.n" >> "$list" || run_all "neighbour list write failed"
   [ -f "$f" ] || continue
   # a source line under a `# shellcheck source=<x>.sh` directive is static: the directive names its
   # `# shellcheck disable=`, do not break the cover, a blank or code line does
@@ -499,7 +502,7 @@ while :; do
     consumers "$(basename "$f")"
     rc=$?
     [ "$rc" -eq 0 ] || run_all "consumer lookup failed on $f"
-    cat "$list.n" >> "$list"
+    cat "$list.n" >> "$list" || run_all "neighbour list write failed"
   done <<EOF
 $todo
 EOF
@@ -518,7 +521,7 @@ awk '
     return out
   }
   function ref(w, nm, pre, k, q, base, m, t, j, lit, link, seg, part, sib, hit) {
-    while (match(w, /[A-Za-z0-9_.\/+\001-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
+    while (match(w, /[A-Za-z0-9_.\/+#\001-]*[A-Za-z0-9_+-]\.(sh|bash)/)) {
       nm = substr(w, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(w, RSTART - 1, 1) : ""
       w = substr(w, RSTART + RLENGTH)
       if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
@@ -540,6 +543,20 @@ awk '
       if (!hit || link) for (j = 2; j <= m; j++) add(f, t[j])
     }
   }
+  function uncomment(c, i, n, ch, q, prev) {
+    q = ""; prev = " "; n = length(c)
+    for (i = 1; i <= n; i++) {
+      ch = substr(c, i, 1)
+      if (q == "") {
+        if (ch == "\\") { i++; prev = "x"; continue }
+        if (ch == "\"" || ch == "\047") q = ch
+        else if (ch == "#" && prev ~ /[[:space:]]/) return substr(c, 1, i - 1)
+      } else if (ch == q) q = ""
+      else if (q == "\"" && ch == "\\") i++
+      prev = ch
+    }
+    return c
+  }
   function operands(c, w) {
     while (match(c, /(^|[;&|{(![:space:]])(source|\.)[[:space:]]+/)) {
       c = substr(c, RSTART + RLENGTH)
@@ -560,7 +577,7 @@ awk '
     }
     d = f; sub(/[^\/]*$/, "", d)
     if (directive) { ref(c); next }
-    sub(/[[:space:]]#.*$/, "", c)
+    c = uncomment(c)
     operands(c)
     if (sub(/\$\([^()]*\)/, "$X", c)) {
       while (sub(/\$\([^()]*\)/, "$X", c)) { }

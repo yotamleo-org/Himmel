@@ -55,12 +55,20 @@ put cs/lib.sh 'X=1'
 put root.sh 'X=1'
 put rel/root.sh 'X=2'
 put "my dir/spaced.sh" 'X=1'
+put "my #dir/hashed.sh" 'X=1'
 commit edge-base
 base=$(git rev-parse HEAD)
 
 git rm -q del/lib.lock || fail "fixture delete"
 commit delete-shell
 check "3. a deleted shell file without a shell extension still selects its caller" del/a.sh
+
+git reset -q --hard "$base" || fail "fixture reset"
+git rm -q del/lib.lock || fail "fixture delete"
+mkdir -p del/lib.lock || fail "fixture directory"
+printf 'plain\n' > del/lib.lock/keep.txt || fail "fixture file"
+commit replaced-by-directory
+check "3b. a deleted shell file replaced by a directory still selects its caller" del/a.sh del/lib.lock/keep.txt
 
 git reset -q --hard "$base" || fail "fixture reset"
 put cs/a.sh "out=\$(. cs/lib.sh && true)"
@@ -76,6 +84,11 @@ git reset -q --hard "$base" || fail "fixture reset"
 put sp.sh '. "my dir/spaced.sh"'
 commit spaced
 check "6. a quoted source path with a space" sp.sh "my dir/spaced.sh"
+
+git reset -q --hard "$base" || fail "fixture reset"
+put hs.sh '. "my #dir/hashed.sh"'
+commit hashed
+check "6b. a quoted source path holding a hash is not cut as a comment" hs.sh "my #dir/hashed.sh"
 
 git reset -q --hard "$base" || fail "fixture reset"
 echo '# touched' >> cs/lib.sh

@@ -757,8 +757,11 @@ sh_file scripts/zzs/rel/zzsroot.sh 'ZZS_R=2'
 sh_file scripts/zzs/up/up.sh 'ZZS_U=1'
 sh_file scripts/zzs/up/sub/keep.sh ':'
 sh_file scripts/zzs/real/linked.sh 'ZZS_L=1'
+sh_file scripts/zzs/other/linked.sh 'ZZS_L=2'
 ln -s real scripts/zzs/alias
 sh_file "scripts/zzs/my dir/spaced.sh" 'ZZS_S=1'
+sh_file "scripts/zzs/my #dir/hashed.sh" 'ZZS_H=1'
+sh_file scripts/zzs/other/hashed.sh 'ZZS_H=2'
 git add -A && git commit -q -m zzs_base || bad "zzs_base: commit failed"
 SBASE=$(git rev-parse HEAD)
 sreset() { BASE=$SBASE reset; }
@@ -769,12 +772,17 @@ printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' 
 PATH="$T/shim:$PATH" BASE=$SBASE verdict del_show_fails ALL
 rm -f "$T/shim/git"
 
+sreset; git rm -q scripts/zzs/del/lib.lock; w scripts/zzs/del/lib.lock/keep.txt 'plain
+'; commit_case del_replaced_by_dir
+BASE=$SBASE verdict_exact del_replaced_by_dir scripts/zzs/del/a.sh scripts/zzs/del/lib.lock/keep.txt
+
 sreset; printf '# touched\n' >> scripts/zzs/pipe/lib.sh; commit_case index_stage
-for tool in cut sort; do
-  printf '#!/bin/sh\nexit 2\n' > "$T/shim/$tool"; chmod +x "$T/shim/$tool"
-  PATH="$T/shim:$PATH" BASE=$SBASE verdict "index_stage_$tool" ALL
-  rm -f "$T/shim/$tool"
-done
+printf '#!/bin/sh\nexit 2\n' > "$T/shim/cut"; chmod +x "$T/shim/cut"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict index_stage_cut ALL
+rm -f "$T/shim/cut"
+printf '#!/bin/sh\ncase " $* " in *.s" "*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v sort)" > "$T/shim/sort"; chmod +x "$T/shim/sort"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict index_stage_sort_only_source_index ALL
+rm -f "$T/shim/sort"
 
 sreset; sh_file scripts/zzs/cs/a.sh 'out=$(. scripts/zzs/cs/lib.sh && true)'; commit_case cmdsub_forward
 BASE=$SBASE verdict_exact cmdsub_forward scripts/zzs/cs/a.sh scripts/zzs/cs/lib.sh
@@ -784,9 +792,13 @@ BASE=$SBASE verdict_exact rel_ambiguous scripts/zzs/rel/a.sh scripts/zzs/rel/zzs
 sreset; sh_file scripts/zzs/dd.sh '. scripts/zzs/up/sub/../up.sh'; commit_case rel_dotdot
 BASE=$SBASE verdict_exact rel_dotdot scripts/zzs/dd.sh scripts/zzs/up/up.sh
 sreset; sh_file scripts/zzs/ln.sh '. scripts/zzs/alias/linked.sh'; commit_case rel_symlink_dir
-BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh
+BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh scripts/zzs/other/linked.sh
 sreset; sh_file scripts/zzs/sp.sh '. "scripts/zzs/my dir/spaced.sh"'; commit_case quoted_space
 BASE=$SBASE verdict_exact quoted_space scripts/zzs/sp.sh "scripts/zzs/my dir/spaced.sh"
+sreset; sh_file scripts/zzs/hs.sh '. "scripts/zzs/my #dir/hashed.sh"'; commit_case quoted_hash
+BASE=$SBASE verdict_exact quoted_hash scripts/zzs/hs.sh "scripts/zzs/my #dir/hashed.sh"
+sreset; sh_file scripts/zzs/hc.sh '. scripts/zzs/other/hashed.sh # trailing comment'; commit_case unquoted_comment
+BASE=$SBASE verdict_exact unquoted_comment scripts/zzs/hc.sh scripts/zzs/other/hashed.sh
 
 pre=$(git commit-tree "$(git rev-parse "$BASE^{tree}")" -m pre)
 if git show "$pre:scripts/ci/shellcheck-pr-range.sh" >/dev/null 2>&1; then
