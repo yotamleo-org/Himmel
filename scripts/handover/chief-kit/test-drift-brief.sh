@@ -139,6 +139,13 @@ plain="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo
 plain_diff="$(sed -E -e 's/D-D1-[0-9a-f]{8}/D-D1-TOKEN/g' -e "s#$WT#/wt#g" -e "s#$gold_primary#__PRIMARY__#g" \
     -e 's# -R [A-Za-z0-9._-]+/[A-Za-z0-9._-]+##g' "$plain" | diff "$HERE/fixtures/drift-brief-plain.golden" - 2>&1)"
 same 'B4: a plain drift brief equals the golden' "$plain_diff" ''
+brief_contract="$(grep '^> 2\. Deliverables' "$plain" 2>/dev/null)"
+contains 'FK: a conflicting fork is a fork-rebase step in the same PR' "$brief_contract" 'fork-rebase step'
+contains 'FK: the fork result is CURRENT, REBASED or HELD with the hold reason' "$brief_contract" 'CURRENT, REBASED in this fix, HELD with'
+case "$brief_contract" in
+    *'conflicting fork'*'deferred'*) fail 'FK: the brief still defers a conflicting fork' ;;
+    *) pass 'FK: the brief never defers a conflicting fork' ;;
+esac
 
 ROW_STATION='| cli-proxy-api | carried tool | 8.1.0 | v8.1.7 | station tool: VM-first upgrade |'
 mk_pr() {
