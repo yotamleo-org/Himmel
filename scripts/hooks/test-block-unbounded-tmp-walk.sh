@@ -6,13 +6,15 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="${HOOK:-$SCRIPT_DIR/block-unbounded-tmp-walk.sh}"
 BASH_ABS=$(command -v bash)
+# shellcheck source=../lib/timeout-bin.sh
+. "$SCRIPT_DIR/../lib/timeout-bin.sh" 2>/dev/null
 command -v jq >/dev/null 2>&1 || { echo "FATAL: the suite needs jq to build payloads" >&2; exit 1; }
 
 pass=0
 fail=0
 
 run_hook() {
-    out=$(printf '%s' "$1" | timeout 5 "$BASH_ABS" "$HOOK" 2>&1)
+    out=$(printf '%s' "$1" | ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 5} "$BASH_ABS" "$HOOK" 2>&1)
     rc=$?
 }
 
