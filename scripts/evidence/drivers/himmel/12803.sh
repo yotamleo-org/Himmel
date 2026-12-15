@@ -45,6 +45,7 @@ case "$err" in *"cannot read"*) ;; *) fail "the helper printed no diagnostic" ;;
 [ "$after" = "$before" ] || fail "the record changed"
 [ "$baks" = 0 ] || fail "a backup was written"
 case "$out" in *"could not refresh"*) ;; *) fail "the session printed no recovery reminder" ;; esac
+case "$linked" in *[!A-Za-z0-9._/+@:=,-]*) echo "setup: scratch path has characters the reminder does not repeat"; exit 2 ;; esac
 case "$out" in *"--path $linked"*) ;; *) fail "the reminder does not name the linked worktree path" ;; esac
 case "$out" in *"--path ."*) fail "the reminder still says --path ." ;; esac
 echo "EVIDENCE-CLAIM holds"

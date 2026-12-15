@@ -155,6 +155,13 @@ if [ "$(id -u)" -ne 0 ]; then
     check "unreadable record: --status-only prints no token" "$out" ""
     check "unreadable record, primary checkout: still silent exit 0" "$(bash "$REFRESH" --path "$PRIMARY" 2>&1; echo "rc=$?")" "rc=0"
     chmod 600 "$HIMMEL_INSTALLED_PLUGINS_JSON"
+    mkdir "$T/noaccess"; fixture; cp "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/noaccess/ipj.json"; chmod 000 "$T/noaccess"
+    out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/noaccess/ipj.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+    chmod 700 "$T/noaccess"
+    check "record in a directory the user cannot search: exits 1" "$rc" 1
+    case "$out" in *"cannot read"*) _pass "record in a directory the user cannot search: says so" ;; *) _fail "record in a directory the user cannot search: says so" "$out" ;; esac
+    out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/missing-dir/ipj.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+    check "record whose directory does not exist: silent exit 0" "$rc:$out" "0:"
     check "unreadable record: nothing was backed up" "$(baks | wc -l | tr -d ' ')" 0
     check "unreadable record: record untouched" "$(versions "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/wt-stale" himmel-ops@himmel)" "project:0.4.240,local:0.4.240"
 fi

@@ -123,15 +123,15 @@ case "$out" in *"$SANDBOX"*) fail "T13d the worktree path is not echoed" ;; *) p
 printf '%s\n' "$WT {bad" > "$IPJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T14 a failed refresh is reported, not dropped" "$out" "could not refresh"
-WTQ="$(printf '%q' "$WT")"
+WTQ="$WT"
 has "T14b the failure reminder names the affected linked worktree path" "$out" "--path $WTQ"
 case "$out" in *"--path ."*|*"bash "*) fail "T14c the failure reminder never says --path . or carries a bash command" ;; *) pass "T14c the failure reminder never says --path . or carries a bash command" ;; esac
-if [ "$(id -u)" -ne 0 ]; then
-    printf '%s\n' "$WT" > "$IPJ"; chmod 000 "$IPJ"
+mkipj; chmod 000 "$IPJ"
+if [ ! -r "$IPJ" ]; then
     out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
-    has "T14d an unreadable record gets the failure reminder naming the worktree" "$out" "--path $WTQ"
-    chmod 600 "$IPJ"
+    has "T14d an unreadable (valid) record gets the failure reminder naming the worktree" "$out" "--path $WTQ"
 fi
+chmod 600 "$IPJ"
 BADJ="$SANDBOX/x] pruned stale project-scope entries.json"
 printf '%s\n' "$WT {bad" > "$BADJ"
 out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$BADJ")
@@ -153,6 +153,8 @@ jq -n --arg p "$PH" --arg q "$PRIM" '{"version":2,"plugins":{"nouser@himmel":[
 out=$(run off "$PH" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
 has "T17 a stale path that spells the prune phrase still gets the STALE reminder" "$out" "no user-scope install"
 case "$out" in *"pruned stale"*) fail "T17b ...and never the prune reminder" ;; *) pass "T17b ...and never the prune reminder" ;; esac
+case "$out" in *"x]"*|*"worktrees/"*) fail "T17c an unusual path is never repeated in the reminder" ;; *) pass "T17c an unusual path is never repeated in the reminder" ;; esac
+has "T17d ...a placeholder stands in for it" "$out" "its name has unusual characters"
 SP="$SANDBOX/wtrepo/.claude/worktrees/y] STALE "
 git -C "$SANDBOX/wtrepo" worktree add -q "$SP" -b phrase2 >/dev/null 2>&1
 SP="$(cd "$SP" && pwd -P)"

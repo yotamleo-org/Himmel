@@ -54,15 +54,18 @@ _wn_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../setup" && pwd -P)/refresh-wo
 if [ -f "$_wn_root/.git" ]; then
     if _wn_note="$(bash "$_wn_helper" --status-only --path "$_wn_root" 2>&1)"; then _wn_rc=0; else _wn_rc=1; fi
     _wn_clean=""
-    _wn_q="$(printf '%q' "$_wn_root")"
+    case "$_wn_root" in
+        *[!A-Za-z0-9._/+@:=,-]*) _wn_q="<this worktree's directory; its name has unusual characters, so it is not repeated here>" ;;
+        *) _wn_q="$_wn_root" ;;
+    esac
     if [ "$_wn_rc" != 0 ]; then
-        _wn_clean="[refresh-worktree-plugins] could not refresh this worktree's plugin entries; run refresh-worktree-plugins.sh --path $_wn_q (this linked worktree's own path; a relative path run from another checkout does nothing)."$'\n'
+        _wn_clean="[refresh-worktree-plugins] could not refresh this worktree's plugin entries; run refresh-worktree-plugins.sh --path $_wn_q (the path of this linked worktree; another path targets another worktree)."$'\n'
     else
         case $'\n'"${_wn_note:-}"$'\n' in
             *$'\nPRUNED\n'*) _wn_clean="[refresh-worktree-plugins] pruned stale project-scope entries for this worktree; the user-scope install applies from the next session."$'\n' ;;
         esac
         case $'\n'"${_wn_note:-}"$'\n' in
-            *$'\nSTALE\n'*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; run refresh-worktree-plugins.sh --check --path $_wn_q (this linked worktree's own path; a relative path run from another checkout does nothing)."$'\n' ;;
+            *$'\nSTALE\n'*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; run refresh-worktree-plugins.sh --check --path $_wn_q (the path of this linked worktree; another path targets another worktree)."$'\n' ;;
         esac
     fi
     [ -z "$_wn_clean" ] || printf '<system-reminder>\n%s</system-reminder>\n' "$_wn_clean"
