@@ -16,8 +16,8 @@ if ! command -v node >/dev/null 2>&1; then
     printf 'SKIP - test-board.sh (node not installed)\n'
     exit 0
 fi
-_td="${TMPDIR:-/tmp}"
-W="$(mktemp -d "${_td%/}/board-test.XXXXXX")" || exit 1
+W="$(mktemp -d "${TMPDIR:-/tmp}/board-test.XXXXXX")" || exit 1
+W="$(cd "$W" && pwd)" || exit 1
 trap 'rm -rf "$W"' EXIT
 # shellcheck disable=SC1091
 { . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$W"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
