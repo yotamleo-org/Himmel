@@ -2313,6 +2313,17 @@ if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
   fi
   sandbox_active=0 sandbox_why="HOME cannot be made private"
 fi
+if [ "$sandbox_active" -eq 1 ] && [ -f "$REPO_ROOT/.git" ]; then
+  _wt_common=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir) || _wt_common=""
+  case "$_wt_common" in /?*) ;; *) _wt_common="" ;; esac
+  if [ -z "$_wt_common" ]; then
+    if [ "$SUITE_SANDBOX" = bwrap ]; then
+      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but this linked worktree's primary checkout cannot be discovered, so its .env cannot be masked — refusing" >&2
+      exit 2
+    fi
+    sandbox_active=0 sandbox_why="linked worktree's primary checkout cannot be discovered"
+  fi
+fi
 
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
@@ -2363,6 +2374,15 @@ _sbx_no_submount() {
     }
   ' /proc/self/mountinfo
 }
+_sbx_dir_hardlinks_file() {
+  local dir="$1" target="$2" nlink hit
+  [ -f "$target" ] || return 1
+  nlink=$(stat -c '%h' -- "$target") || return 0  # gnu-ok: only the Linux bwrap sandbox calls this
+  case "$nlink" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$nlink" -gt 1 ] || return 1
+  hit=$(find -P "$dir" -samefile "$target" -print -quit) || return 0
+  [ -n "$hit" ]
+}
 _sandbox_setup() {
   local _d _r _common _primary _path
   _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
@@ -2393,6 +2413,8 @@ _sandbox_setup() {
     [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
     [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
     [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
+    ! _sbx_dir_hardlinks_file "$_r" "$REPO_ROOT/.env" || continue
+    [ -z "$_primary" ] || ! _sbx_dir_hardlinks_file "$_r" "$_primary/.env" || continue
     _sbx_no_submount "$_r" || continue
     _sbx_base+=(--ro-bind "$_r" "$_d")
   done

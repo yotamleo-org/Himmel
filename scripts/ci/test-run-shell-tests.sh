@@ -2219,6 +2219,24 @@ SHEOF
     fail "39f: rc=$rc39f out: $out39f"
   fi
   rm -f "$sb35/home/binddir/.env"
+  mkdir -p "$sb35/home/binddir/sub"
+  ln "$sb35/tree/.env" "$sb35/home/binddir/sub/copied-env"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/binddir/sub/copied-env"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f2=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/binddir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f2=$?
+  if [ "$rc39f2" -eq 0 ] && grepq "$out39f2" -F '[PASS]'; then
+    pass "39f2: a PATH dir holding a differently named descendant hardlink of the checkout .env is skipped"
+  else
+    fail "39f2: rc=$rc39f2 out: $out39f2"
+  fi
+  rm -rf "$sb35/home/binddir/sub"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
   { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then
@@ -2227,7 +2245,15 @@ SHEOF
     mkdir -p "$sb35/home/bindparent/nested"
     cat > "$sb35/bindcheck.sh" <<'SHEOF'
 . "$1/helper.sh"
-mount --bind "$1/tree" "$1/home/bindtree" || exit 9
+command -v mount >/dev/null || exit 10
+mkdir -p "$1/probe-src" "$1/probe-dst" || exit 10
+perr=$(mount --bind "$1/probe-src" "$1/probe-dst" 2>&1) || {
+  case "$perr" in
+    *"not permitted"*|*"ermission denied"*|*EPERM*|*EACCES*|*"must be superuser"*) exit 9 ;;
+  esac
+  exit 10
+}
+mount --bind "$1/tree" "$1/home/bindtree" || exit 10
 mount --bind "$1/tree" "$1/home/bindparent/nested" || exit 10
 mkdir -p "$1/home/dir\\tname/nested" || exit 10
 mount --bind "$1/tree" "$1/home/dir\\tname/nested" || exit 10
@@ -2261,6 +2287,28 @@ SHEOF
     pass "39h: a relative arg terminates with 1 and a symlinked HOME resolves to its physical ancestors"
   else
     fail "39h: rc=$rc39h (124 = hang)"
+  fi
+  mkdir -p "$sb35/primary39i" "$sb35/gitshim" "$sb35/suites39i"
+  git -C "$sb35/primary39i" init -q
+  git -C "$sb35/primary39i" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  git -C "$sb35/primary39i" worktree add -q "$sb35/linked39i"
+  mkdir -p "$sb35/linked39i/scripts"
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/linked39i/scripts/"
+  # shellcheck disable=SC2016  # the shim body expands when it runs
+  printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != --git-common-dir ] || exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$sb35/gitshim/git"
+  chmod +x "$sb35/gitshim/git"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/suites39i/test-ok.sh"
+  out39i=$(cd "$sb35/linked39i" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/gitshim:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/linked39i/scripts/ci/run-shell-tests.sh" "$sb35/suites39i" 2>&1); rc39i=$?
+  out39ia=$(cd "$sb35/linked39i" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/gitshim:$PATH" SUITE_SANDBOX=auto HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/linked39i/scripts/ci/run-shell-tests.sh" "$sb35/suites39i" 2>&1); rc39ia=$?
+  if [ "$rc39i" -eq 2 ] && grepq "$out39i" -F 'primary checkout cannot be discovered' \
+    && [ "$rc39ia" -eq 0 ] && ! grepq "$out39ia" -F 'sandbox: bwrap'; then
+    pass "39i: a linked worktree whose primary cannot be found is refused under bwrap and runs unsandboxed under auto"
+  else
+    fail "39i: bwrap rc=$rc39i out: $out39i; auto rc=$rc39ia out: $out39ia"
   fi
   rm -rf "$sb35"
 fi
