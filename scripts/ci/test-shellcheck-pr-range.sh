@@ -760,6 +760,7 @@ sh_file scripts/zzs/real/linked.sh 'ZZS_L=1'
 sh_file scripts/zzs/other/linked.sh 'ZZS_L=2'
 ln -s real scripts/zzs/alias
 sh_file "scripts/zzs/my dir/spaced.sh" 'ZZS_S=1'
+sh_file "scripts/zzs/lib .sh" 'ZZS_W=1'
 sh_file "scripts/zzs/my #dir/hashed.sh" 'ZZS_H=1'
 sh_file scripts/zzs/other/hashed.sh 'ZZS_H=2'
 sh_file "scripts/zzs/lib#.sh" 'ZZS_Q=1'
@@ -819,6 +820,10 @@ sreset; sh_file scripts/zzs/es.sh '. scripts/zzs/my\ dir/spaced.sh'; commit_case
 BASE=$SBASE verdict_exact escaped_space_operand scripts/zzs/es.sh "scripts/zzs/my dir/spaced.sh"
 sreset; sh_file scripts/zzs/eo.sh 'source -- scripts/zzs/cs/lib.sh'; commit_case end_of_options_operand
 BASE=$SBASE verdict_exact end_of_options_operand scripts/zzs/eo.sh scripts/zzs/cs/lib.sh
+sreset; sh_file scripts/zzs/ws.sh '. scripts/zzs/lib\ .sh'; commit_case space_before_ext_operand
+BASE=$SBASE verdict_exact space_before_ext_operand scripts/zzs/ws.sh "scripts/zzs/lib .sh"
+sreset; sh_file scripts/zzs/qe.sh 'source "--" scripts/zzs/cs/lib.sh'; commit_case quoted_end_of_options_operand
+BASE=$SBASE verdict_exact quoted_end_of_options_operand scripts/zzs/qe.sh scripts/zzs/cs/lib.sh
 sreset; sh_file scripts/zzs/hs.sh '. "scripts/zzs/my #dir/hashed.sh"'; commit_case quoted_hash
 BASE=$SBASE verdict_exact quoted_hash scripts/zzs/hs.sh "scripts/zzs/my #dir/hashed.sh"
 sreset; sh_file scripts/zzs/qh.sh '. "scripts/zzs/lib#.sh"'; commit_case quoted_hash_filename

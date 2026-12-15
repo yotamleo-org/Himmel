@@ -525,7 +525,7 @@ awk '
     return out
   }
   function ref(w, nm, pre, k, q, base, m, t, j, lit, link, seg, part, sib, hit) {
-    while (match(w, /[A-Za-z0-9_.\/+#\001-]*[A-Za-z0-9_+#-]\.(sh|bash)/)) {
+    while (match(w, /[A-Za-z0-9_.\/+#\001-]*[A-Za-z0-9_+#\001-]\.(sh|bash)/)) {
       nm = substr(w, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(w, RSTART - 1, 1) : ""
       w = substr(w, RSTART + RLENGTH)
       if (pre == "$") sub(/^[A-Za-z_][A-Za-z0-9_]*\//, "", nm)
@@ -573,12 +573,20 @@ awk '
     }
     return out
   }
-  function operands(c, w) {
+  function operands(c, w, n) {
     while (match(c, /(^|[;&|{(![:space:]])(source|\.)[[:space:]]+/)) {
       c = substr(c, RSTART + RLENGTH)
-      sub(/^--[[:space:]]+/, "", c)
-      if (!match(c, /^(\\.|[^[:space:];&|<>"\047\\]|"(\\.|[^"\\])*"|\047[^\047]*\047)+/)) continue
-      ref(unword(substr(c, 1, RLENGTH)))
+      for (n = 0; n < 2; n++) {
+        if (!match(c, /^(\\.|[^[:space:];&|<>"\047\\]|"(\\.|[^"\\])*"|\047[^\047]*\047)+/)) break
+        w = unword(substr(c, 1, RLENGTH))
+        if (n == 0 && w == "--") {
+          c = substr(c, RLENGTH + 1)
+          if (!match(c, /^[[:space:]]+/)) break
+          c = substr(c, RLENGTH + 1)
+          continue
+        }
+        ref(w); break
+      }
     }
   }
   FILENAME == ARGV[1] { isf[$0] = 1; k = split($0, q, "/"); byname[q[k]] = byname[q[k]] "\n" $0; next }
