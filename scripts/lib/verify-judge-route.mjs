@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { aliasOfModel, classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
-import { effectiveJudgeClass, loadLanesRegistry } from './judge-calibration.mjs';
+import { effectiveJudgeClass, LanePolicyError, loadLanesRegistry } from './judge-calibration.mjs';
 
 const require = createRequire(import.meta.url);
 const modelFamily = require('./model-family.cjs');
@@ -22,7 +22,6 @@ const T3_LANES = new Set([
 ]);
 const SHA40 = /^[0-9a-f]{40}$/;
 const API_LANES = { anthropic: 'api-claude', openai: 'api-openai', gemini: 'api-gemini' };
-const API_CALIBRATION = { anthropic: 'claude', openai: 'codex', gemini: 'antigravity' };
 const API_RECORD_KEYS = ['lane', 'role', 'session_id', 'route_id', 'model', 'asked_effort', 'provider',
   'head', 'branch', 'pr', 'qid', 'verdict', 'verdict_sha256', 'artifact_sha256'];
 const API_RECORD_V2_KEYS = [...API_RECORD_KEYS.slice(0, 7), 'repo', 'scope', 'pr', 'head', 'branch', 'base',
@@ -352,6 +351,20 @@ function verifyNative(table, registry, rank, required, asks, route, writer, opts
   }
 }
 
+function checkJudgeFamily(registry, opts, authorInfo, family, marked) {
+  const same = authorInfo.families.has(family);
+  if (same && opts['require-cross-family'] === 'true') {
+    throw new RouteRefusal('strict cross-family verification requires a different judge family');
+  }
+  if (same && registry.judge_fallback?.allow_same_family_fallback !== true) {
+    throw new RouteRefusal(`judge family ${family} matches author family`);
+  }
+  if (marked !== undefined && marked !== same) {
+    throw new RouteRefusal('same_family_fallback provenance does not match the judge family');
+  }
+  return same;
+}
+
 function verifyT3(table, registry, rank, required, deep, asks, route, head, writer, threadId, opts) {
   const launches = t3JudgeLaunches(route, head, opts.branch, opts.pr);
   if (launches.size === 0) {
@@ -403,9 +416,9 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   if (!judgeFamily) {
     throw new RouteRefusal(`T3 judge model ${thread.model} has no recognized model family`);
   }
-  if (authorInfo.families.has(judgeFamily)) {
-    if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a different judge family');
-    throw new RouteRefusal(`judge family ${judgeFamily} matches author family; no verified bank exception is available`);
+  for (const row of asks) {
+    const same = checkJudgeFamily(registry, opts, authorInfo, judgeFamily, row.same_family_fallback ?? false);
+    if (same && row.model !== thread.model) throw new RouteRefusal('same_family_fallback provenance names another model');
   }
   const effClass = effectiveJudgeClass(thread.providerInstanceId, thread.model, effectiveEffort, registry);
   const effective = rank(effClass);
@@ -459,7 +472,7 @@ function parseApiRecord(line) {
   return record;
 }
 
-function checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session }) {
+function checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session }, opts = {}, artifact) {
   if (!Object.hasOwn(API_LANES, provider)) throw new RouteRefusal(`unknown API judge provider ${provider}`);
   const authorInfo = collectBranchAuthors(branch);
   if (authorInfo.sessions.has(session) || authorInfo.sessions.has(session.replace(/^t3:/, ''))) {
@@ -467,8 +480,8 @@ function checkApiJudge(table, registry, rank, required, deep, { provider, model,
   }
   const judgeFamily = modelFamily.familyOf(model);
   if (!judgeFamily) throw new RouteRefusal(`API judge model ${model} has no recognized model family`);
-  if (authorInfo.families.has(judgeFamily)) throw new RouteRefusal(`judge family ${judgeFamily} matches author family`);
-  const effClass = effectiveJudgeClass(API_CALIBRATION[provider], model, effort, registry);
+  const same = checkJudgeFamily(registry, opts, authorInfo, judgeFamily, artifact && (artifact.same_family_fallback ?? false));
+  const effClass = effectiveJudgeClass(provider, model, effort, registry);
   const effective = rank(effClass);
   if (effective < 0) throw new RouteRefusal(`API judge ${provider}/${model} (${effort}) is unranked or unratified`);
   if (effective < required) {
@@ -477,6 +490,7 @@ function checkApiJudge(table, registry, rank, required, deep, { provider, model,
   if (!(required >= deep ? DEEP_EFFORTS : STANDARD_EFFORTS).has(effort)) {
     throw new RouteRefusal(`review effort ${effort} is below the effort ${table.classes[required]} judge routes require`);
   }
+  return same;
 }
 
 function checkApiAsks(asks) {
@@ -569,7 +583,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
   if (record.verdict !== 'GO') throw new RouteRefusal('the API judge ruled NO-GO on this route, so it backs no GO');
   checkApiAsks(asks);
   checkApiJudge(table, registry, rank, required, deep,
-    { provider: record.provider, model: record.model, effort: record.asked_effort, branch: record.branch, session: writer });
+    { provider: record.provider, model: record.model, effort: record.asked_effort, branch: record.branch, session: writer }, opts, artifact);
 }
 
 function apiPreflight(argv) {
@@ -587,7 +601,9 @@ function apiPreflight(argv) {
     throw new RouteRefusal('the route already holds another launch record');
   }
   checkApiAsks(asks);
-  checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session });
+  if (checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session })) {
+    process.stdout.write('same_family_fallback=true\n');
+  }
 }
 
 function routeRequirement(route, head) {
@@ -640,7 +656,7 @@ try {
   else if (argv[0] === '--api-preflight') apiPreflight(argv);
   else verify(argv);
 } catch (error) {
-  const reason = error instanceof RouteRefusal ? error.message : 'the route ledger, launch record or transcript could not be read';
+  const reason = error instanceof RouteRefusal || error instanceof LanePolicyError ? error.message : 'the route ledger, launch record or transcript could not be read';
   process.stdout.write(`judge route refused: ${reason}.\n`);
   process.exitCode = 2;
 }

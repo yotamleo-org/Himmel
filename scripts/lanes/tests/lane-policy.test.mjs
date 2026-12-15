@@ -1,0 +1,83 @@
+// Promise: operator policy changes eligible routes without weakening pins, class floors or provenance.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { effectiveJudgeClass, loadLanesRegistry, resolveJudgeTier } from '../../lib/judge-calibration.mjs';
+import { decide, loadTable } from '../route.mjs';
+
+const dir = makeTmpDir('lane-policy-');
+const policy = join(dir, 'policy.json');
+process.env.HIMMEL_LANE_POLICY_PATH = policy;
+const write = value => writeFileSync(policy, JSON.stringify(value));
+const table = loadTable();
+const ask = { kind: 'judge', phase: 'first', delta_class: 'trust' };
+const sol = { provider: 'openai', model: 'gpt-6.2-sol' };
+const carbon = { provider: 'gemini', model: 'gemini-4-carbon' };
+const open = { up: true, bank: 'open', egress: 'allow' };
+const lanes = { parent: open, sonnet: open, opus: open, api: open, 'codex-t3': open, 'antigravity-t3': open };
+
+test('only an absent policy is ignored', () => {
+  assert.deepEqual(loadLanesRegistry(), JSON.parse(readFileSync(new URL('../lanes.json', import.meta.url))));
+  mkdirSync(policy);
+  try { assert.throws(() => loadLanesRegistry(), /lane-policy/); } finally { rmSync(policy, { recursive: true }); }
+  symlinkSync(join(dir, 'missing'), policy);
+  try { assert.throws(() => loadLanesRegistry(), /lane-policy/); } finally { rmSync(policy); }
+  writeFileSync(policy, '{');
+  assert.throws(() => decide(table, {}, ask), /lane-policy/);
+});
+
+test('reject unknown keys, providers, models, roles, efforts, classes and malformed fallback', () => {
+  const model = override => ({ models: { [sol.model]: override } });
+  for (const bad of [null, [], { other: {} }, { models: null }, { models: { typo: {} } },
+    model({ model_class: 'top' }), model({ chains: ['unknown'] }), model({ allowed_kinds: 'judge' }),
+    model({ denied_kinds: ['typo'] }), model({ judge_effort_classes: { max: 'top' } }),
+    model({ judge_effort_classes: { high: 'bogus' } }), { judge_fallback: { allow_same_family_fallback: 'true' } },
+    ...[null, [sol, sol], ['gemini'], [{ ...sol, provider: 'gemini' }], [{ ...sol, typo: true }]]
+      .map(order => ({ judge_fallback: { order } }))]) {
+    write(bad);
+    assert.throws(() => loadLanesRegistry(), /lane-policy/, JSON.stringify(bad));
+  }
+});
+
+test('model fields replace defaults for both ordinary and judge routes', () => {
+  write({ models: {
+    'openai/gpt-6.3-astra': { chains: ['helper'], denied_kinds: ['judge'] },
+    [sol.model]: { allowed_kinds: ['judge'], judge_effort_classes: { high: 'standard' } },
+  } });
+  assert.equal(effectiveJudgeClass('codex', 'gpt-6.3-astra', 'high'), null);
+  assert.equal(effectiveJudgeClass('codex', sol.model, 'xhigh'), null);
+  assert.equal(resolveJudgeTier('codex', 'mid'), null);
+  assert.equal(decide(table, { lanes }, { ...ask, provider: 'openai-codex' }).refusal, 'no-model-for-class');
+  assert.equal(decide(table, { lanes }, { kind: 'build', provider: 'openai-codex' }).refusal, 'no-model-for-class');
+});
+
+test('ordered judges respect the transport, provider pins, egress, bank and role', () => {
+  write({ judge_fallback: { order: [carbon, sol] } });
+  assert.equal(resolveJudgeTier('codex', 'mid').model, sol.model);
+  for (const snapshot of [{ lanes }, {}]) {
+    assert.equal(decide(table, snapshot, ask).model, sol.model);
+    assert.equal(decide(table, snapshot, { ...ask, api: true }).model, carbon.model);
+    assert.equal(decide(table, snapshot, { ...ask, api: true, exclude_family: 'google-antigravity' }).model, sol.model);
+    assert.equal(decide(table, snapshot, { ...ask, api: true, provider: 'openai-codex' }).model, sol.model);
+    assert.equal(decide(table, snapshot, { ...ask, provider: 'anthropic' }).provider, 'anthropic');
+    assert.equal(decide(table, snapshot, { kind: 'build' }).provider, 'anthropic');
+  }
+  assert.equal(decide(table, { lanes, cooldowns: { 'google-antigravity': true } }, { ...ask, api: true }).model, sol.model);
+  for (const override of [{ up: false }, { bank: 'spent' }, { egress: 'deny' }]) {
+    assert.equal(decide(table, { lanes: { ...lanes, 'codex-t3': { ...open, ...override } } }, ask).provider, 'anthropic');
+  }
+});
+
+test('a same-family fallback is last, opt-in and explicit', () => {
+  const excluded = { ...ask, exclude_family: 'anthropic' };
+  const only = { lanes: { parent: open, opus: open } };
+  write({});
+  assert.equal(decide(table, only, excluded).refusal, 'no-lane');
+  write({ judge_fallback: { allow_same_family_fallback: true } });
+  assert.equal(decide(table, only, excluded).same_family_fallback, true);
+  assert.equal(decide(table, only, { ...excluded, require_cross_family: 'true' }).refusal, 'no-lane');
+  assert.equal(decide(table, { lanes }, excluded).provider, 'openai-codex');
+  assert.equal(decide(table, { lanes }, excluded).same_family_fallback, undefined);
+});

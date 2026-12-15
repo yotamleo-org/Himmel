@@ -512,10 +512,12 @@ const judgeEligible = (lane, entry) => !(entry.denied_kinds ?? []).includes('jud
   && (!entry.allowed_kinds || entry.allowed_kinds.includes('judge'))
   && (entry.efforts ?? []).some((e) => effectiveJudgeClass(lane === 'codex-t3' ? 'codex' : 'antigravity', entry.id, e, registry));
 
-test('gpt-6.2-sol is refused as a judge before any call, whatever the OpenAI account setup', () => {
+test('an operator-denied OpenAI judge is refused before any call', () => {
   const f = fixture();
   const args = f.args.map((a, i) => (f.args[i - 1] === '--model' ? 'gpt-6.2-sol' : a));
-  const r = f.run(args, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_API_FALLBACK: 'on' });
+  const policy = join(f.dir, 'policy.json');
+  writeFileSync(policy, JSON.stringify({ models: { 'openai/gpt-6.2-sol': { denied_kinds: ['judge'] } } }));
+  const r = f.run(args, { HIMMEL_LANE_POLICY_PATH: policy, HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_API_FALLBACK: 'on' });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /judgment-tier model/);
   assert.equal(f.called(), false);
@@ -525,9 +527,10 @@ test('gpt-6.2-sol is refused as a judge before any call, whatever the OpenAI acc
 test('the bridge admits a non-Claude judge model only when lanes.json ranks it as a judge', () => {
   const f = fixture();
   const bad = f.args.map((a, i) => (f.args[i - 1] === '--max-budget-usd' ? 'abc' : a));
-  const admitted = (model) => {
-    const r = f.run(bad.map((a, i) => (bad[i - 1] === '--model' ? model : a)));
+  const admitted = (model, env) => {
+    const r = f.run(bad.map((a, i) => (bad[i - 1] === '--model' ? model : a)), env);
     assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+    assert.match(r.stderr, /judgment-tier model|--max-budget-usd must be a decimal/);
     return !/judgment-tier model/.test(r.stderr);
   };
   let checked = 0;
@@ -539,7 +542,13 @@ test('the bridge admits a non-Claude judge model only when lanes.json ranks it a
   }
   assert.ok(checked >= 10, `only ${checked} models checked`);
   assert.equal(admitted('gemini-4-carbon'), true);
-  assert.equal(admitted('gpt-6.2-sol'), false);
+  assert.equal(admitted('gemini-4-neon'), true);
+  assert.equal(admitted('gpt-6.2-sol'), true);
+  assert.equal(admitted('gpt-6.3-astra'), true);
+  assert.equal(admitted('gpt-6.2-astra'), false);
+  const policy = join(f.dir, 'policy.json');
+  writeFileSync(policy, JSON.stringify({ models: { 'gpt-6.2-astra': { judge_effort_classes: { high: 'deep' } } } }));
+  assert.equal(admitted('gpt-6.2-astra', { HIMMEL_LANE_POLICY_PATH: policy }), true);
   assert.equal(f.called(), false);
 });
 
@@ -547,9 +556,15 @@ const GEM_KEY = 'AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY0000000';
 const gemAnswer = (text) => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
   usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 },
   modelVersion: 'gemini-4-carbon', responseId: 'resp_1' });
+const OPENAI_KEY = 'sk-test-dummy-00000000000000000000';
 const PROVIDERS = [
   { kind: 'gemini', model: 'gemini-4-carbon', key: GEM_KEY, cost: '0.013240', other: 'AIzaSyOTHERotherOTHERother1234567', answer: gemAnswer, path: '/v1beta/models/gemini-4-carbon:generateContent',
     prompt: (body) => body.contents[0].parts[0].text, bearer: (h) => h['x-goog-api-key'] === GEM_KEY },
+  { kind: 'openai', model: 'gpt-6.3-astra', key: OPENAI_KEY, cost: '0.028000', other: 'sk-test-other-00000000000000000000',
+    path: '/v1/responses', prompt: body => body.input, bearer: h => h.authorization === `Bearer ${OPENAI_KEY}`,
+    answer: text => ({ id: 'resp_test', model: 'gpt-6.3-astra', status: 'completed',
+      output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+      usage: { input_tokens: 1000, output_tokens: 500 } }) },
 ];
 
 async function providerFixture(spec, { cap = '1.000000', responder, hold = false } = {}) {
@@ -563,7 +578,7 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledgerPath, ...(spec.kind === 'gemini' ? { enforce_budget: true } : {}),
     accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
   const keyFile = join(sub, 'key-A.env');
-  writeFileSync(keyFile, `GEMINI_API_KEY=${spec.key}\n`);
+  writeFileSync(keyFile, `${spec.kind.toUpperCase()}_API_KEY=${spec.key}\n`);
   chmodSync(keyFile, 0o600);
   const git = (...args) => gitClean(['-c', 'commit.gpgsign=false', ...args], { cwd: f.dir, encoding: 'utf8' }).trim();
   git('init', '-q');
@@ -585,7 +600,9 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   const env = { ...f.env, ANTHROPIC_API_KEY: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '' };
-  Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
+  if (spec.kind === 'openai') {
+    Object.assign(env, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` });
+  } else Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
   const args = f.args.map((a) => (a === 'claude-opus-5-5' ? spec.model : a));
   const run = (over = args, extra = {}) => new Promise((resolve) => {
     const child = spawn('bash', [BRIDGE, ...over], { cwd: f.dir, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });

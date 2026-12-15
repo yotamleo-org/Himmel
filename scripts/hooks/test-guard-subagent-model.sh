@@ -649,7 +649,7 @@ echo "--- the router cannot run, or hangs"
 make_repo() {
     mkdir -p "$1/scripts/hooks" "$1/scripts/guardrails" "$1/scripts/lib" "$1/scripts/models"
     cp "$HOOK" "$1/scripts/hooks/"
-    cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$1/scripts/lib/"
+    cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$REPO_ROOT/scripts/lib/judge-calibration.mjs" "$1/scripts/lib/"
     cp "$REPO_ROOT/scripts/models/supported-models.json" "$1/scripts/models/"
     cp "$REPO_ROOT"/scripts/hooks/*.js "$1/scripts/hooks/"
     [ ! -d "$REPO_ROOT/scripts/hooks/lib" ] || cp -R "$REPO_ROOT/scripts/hooks/lib" "$1/scripts/hooks/lib"

@@ -21,7 +21,7 @@ bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
-export HOME="$TMP/home"
+export HOME="$TMP/home" HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
@@ -154,7 +154,11 @@ mk_thread "judge-codex-1" "codex" "gpt-6.2-sol"
 bash "$LAUNCH_RECORD" j2 bare codex-t3 judge "t3:judge-codex-1" gpt-6.2-sol "$R2" high --provider codex --head "$SHA_GEMINI" --branch feat/gemini-work --pr 102
 write_t3_verdict j2 GO "$SHA_GEMINI" 102 feat/gemini-work "judge-codex-1" codex gpt-6.2-sol high "$R2"
 out="$(check_trust j2 "$SHA_GEMINI" 102 2>&1)"; rc=$?
-check "2. Gemini author + Codex gpt-6.2-sol high T3 judge GO is refused (rc 2)" "$rc" 2
+check "2. Gemini author + Codex gpt-6.2-sol high T3 judge GO verifies" "$rc" 0
+echo '{"models":{"gpt-6.2-sol":{"denied_kinds":["judge"]}}}' > "$HIMMEL_LANE_POLICY_PATH"
+out="$(check_trust j2 "$SHA_GEMINI" 102 2>&1)"; rc=$?
+rm "$HIMMEL_LANE_POLICY_PATH"
+check "2. operator-denied Codex judge is refused" "$rc" 2
 has "2. refusal names unranked or unratified" "$out" "unranked or unratified"
 
 mk_thread "judge-gem-3" "antigravity" "gemini-4-carbon"
@@ -193,7 +197,22 @@ out="$(HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" check_trust j6 "$SHA
 check "7b. same-family distinct thread stays refused without verified bank authority" "$rc" 2
 out="$(cd "$FX" && HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" node "$REPO/scripts/lib/verify-judge-route.mjs" "$R6" "$SHA_CODEX" t3:judge-codex-same --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
 check "7c. an explicitly cross-family route requires a different family" "$rc" 2
+echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
+out="$(check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "7d. enabling fallback cannot bless an unmarked route" "$rc" 2
+has "7d. missing fallback evidence" "$out" "same_family_fallback"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"
+echo '{"models":{"claude-opus-5-5":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
+fallback="$(node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$SHA_CODEX" --no-lanes --record --exclude-family openai-codex | jq -er .route_id)"
+bash "$LAUNCH_RECORD" j7 bare codex-t3 judge t3:judge-codex-same gpt-6.2-sol "$fallback" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+verify_fallback() {
+    (cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$fallback" "$SHA_CODEX" t3:judge-codex-same --branch feat/codex-work --pr 101 "$@")
+}
+out="$(verify_fallback)"; check "7e. marked fallback verifies" "$?" 0
+out="$(verify_fallback --require-cross-family true)"; check "7f. strict verification overrides opt-in" "$?" 2
+rm "$HIMMEL_LANE_POLICY_PATH"
+out="$(verify_fallback)"; check "7g. removing opt-in invalidates fallback" "$?" 2
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j7.log"
 
 R8="$(mk_route "$SHA_NOPROV")"
 mk_thread "judge-gem-8" "antigravity" "gemini-4-neon"
@@ -235,7 +254,7 @@ bash "$LAUNCH_RECORD" j12 bare antigravity-t3 judge "t3:judge-hydrogen" gemini-4
 write_t3_verdict j12 GO "$SHA_CODEX" 101 feat/codex-work "judge-hydrogen" antigravity gemini-4-hydrogen high "$R12"
 out="$(check_trust j12 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "12. below-class gemini-4-hydrogen on trust route is refused (rc 2)" "$rc" 2
-has "12. refusal names below required class" "$out" "below the required deep"
+has "12. Hydrogen is explicitly denied the judge role" "$out" "unranked or unratified"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j12.log"
 
 R13="$(mk_route "$SHA_CODEX")"
@@ -390,12 +409,10 @@ has "DJ6. refusal names the deep floor" "$out" "below the required deep"
 
 ask_row aaaaaaaaaaa2 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q1
 out="$(dj_verify aaaaaaaaaaa2 "$SHA_GEMINI" dj-codex-g codex gpt-6.2-sol high codex-t3 feat/gemini-work 102)"; rc=$?
-check "DJ1c. Codex verdict without the option is refused" "$rc" 2
-has "DJ1c. refusal names unranked or unratified" "$out" "unranked or unratified"
+check "DJ1c. Codex high meets the deep floor without the option" "$rc" 0
 ask_row aaaaaaaaaaa3 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q1
 out="$(dj_verify aaaaaaaaaaa3 "$SHA_GEMINI" dj-codex-g2 codex gpt-6.2-sol high codex-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
-check "DJ1d. the Codex verdict with --delta-verified still refused" "$rc" 2
-has "DJ1d. refusal names unranked or unratified" "$out" "unranked or unratified"
+check "DJ1d. Codex high also meets the verified delta floor" "$rc" 0
 
 ask_row aaaaaaaaaaa4 standard re-judge finding "$SHA_CODEX" "$DJ_J" dj-q2
 out="$(dj_verify aaaaaaaaaaa4 "$SHA_CODEX" dj-sonnet-c claudeAgent claude-sonnet-5-5 high claude-t3 feat/codex-work 101 --delta-verified "$DJ_J")"; rc=$?

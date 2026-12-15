@@ -101,6 +101,7 @@ deny() {
             echo "    .himmel/project.conf sets that repo's settings and gate policy, so"
             echo "    changing them is operator-only. himmel.conf, himmel.conf.local and"
             echo "    station profiles also choose credential destinations (JIRA_BASE_URL)."
+            echo "    Only the operator edits state/lane-policy.json at their own prompt."
             echo "    The API role map (state/api-credit/roles.json) picks which paid account"
             echo "    serves a role; the operator maps roles in the config UI or with"
             echo "    node scripts/lib/api-roles.mjs write at their own prompt."
@@ -122,6 +123,8 @@ STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "statio
 STATION_PROFILES=$(hook_resolve_m "${STATION_CONF%/*}/profiles") || deny "station profile directory could not be resolved (fail-closed)"
 STATION_DIR_R=$(hook_resolve_m "$STATION_DIR") || deny "station directory could not be resolved (fail-closed)"
 
+POLICY_RAW="${HIMMEL_LANE_POLICY_PATH:-${HOME:-/nonexistent}/.himmel/state/lane-policy.json}"
+POLICY_CFG=$(hook_resolve_m "$POLICY_RAW") || deny "the lane policy path could not be resolved (fail-closed)"
 ROLES_RAW="" ROLES_CFG=""
 if [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ]; then
     case "$HIMMEL_API_CREDIT_CONFIG" in */*) ROLES_RAW="${HIMMEL_API_CREDIT_CONFIG%/*}/roles.json" ;; *) ROLES_RAW="roles.json" ;; esac
@@ -150,6 +153,7 @@ fold_to "$STATION_CONF"; F_STATION_CONF="$FOLDED"
 fold_to "$STATION_LOCAL"; F_STATION_LOCAL="$FOLDED"
 fold_to "$STATION_PROFILES"; F_STATION_PROFILES="$FOLDED"
 fold_to "$STATION_DIR_R"; F_STATION_DIR_R="$FOLDED"
+fold_to "$POLICY_CFG"; F_POLICY_CFG="$FOLDED"
 fold_to "$ROLES_CFG"; F_ROLES_CFG="$FOLDED"
 
 lexnorm() {
@@ -186,6 +190,7 @@ roles_path() {
 station_path() {
     fold_to "$1"
     case "$FOLDED" in
+        */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG") return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac
@@ -197,9 +202,10 @@ names_guarded_file() {
     case "$text" in
         *.himmel*)
             case "$text" in
-                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*) return 0 ;;
+                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*|*lane-policy*) return 0 ;;
             esac ;;
     esac
+    case "$text" in *"$POLICY_CFG"*|*"$POLICY_RAW"*) return 0 ;; esac
     if [ -n "$ROLES_CFG" ]; then
         case "$text" in *"$ROLES_CFG"*|*"$ROLES_RAW"*) return 0 ;; esac
     fi
@@ -525,6 +531,9 @@ elif [[ "$lcv" =~ (^|[^a-z0-9_])_ca_restore([^a-z0-9_]|$) ]]; then
     _verb=restore
 fi
 [ -z "$_verb" ] || deny "a session runs the config $_verb verb. Only the operator restores (from Telegram: /config restore <id> <code>) or accepts a config change at their own prompt; read-only: config-audit.sh list"
+if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_lane_policy_path[+]?= ]]; then
+    deny "only the operator selects the lane policy file"
+fi
 if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
     deny "a session runs api-roles.mjs write. Only the operator maps API roles (the config UI, or node scripts/lib/api-roles.mjs write at their own prompt); read-only: api-roles.mjs check"
 fi
