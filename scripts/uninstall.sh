@@ -2834,11 +2834,14 @@ for _shim in himmelctl himmelctl.js himmel; do
 done
 remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
+  local _line _re='^ExecStart=/usr/bin/env bash "/[^"\\]+/ensure-qmd-daemon\.sh"$'
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  [ "$(grep -c '^[[:space:]]*Description[[:space:]]*=' "$1" 2>/dev/null)" = 1 ] || return 1
-  grep -qx 'Description=Himmel qmd search server (starts before the chief and workers)' "$1" 2>/dev/null || return 1
-  [ "$(grep -c '^[[:space:]]*ExecStart[[:space:]]*=' "$1" 2>/dev/null)" = 1 ] || return 1
-  grep -Eqx 'ExecStart=/usr/bin/env bash "/[^"]*/ensure-qmd-daemon\.sh"' "$1" 2>/dev/null
+  _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
+  [[ "$_line" =~ $_re ]] || return 1
+  printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' \
+    'Before=himmel-recover.service' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120' \
+    'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target' \
+    | cmp -s - "$1"
 }
 qmd_boot_link_is_ours() {
   [ -L "$1" ] || return 1

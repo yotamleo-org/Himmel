@@ -666,7 +666,7 @@ unset probe36d
 echo "==== RED37: --purge-state removes the qmd boot unit himmel wrote (and its enable link), nothing else ===="
 _red37_seed() {
   U37="$CASE_DIR/.config/systemd/user"; mkdir -p "$U37/default.target.wants"
-  printf '[Unit]\nDescription=Himmel qmd search server (starts before the chief and workers)\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env bash "/gone/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"\n\n[Install]\nWantedBy=default.target\n' > "$U37/qmd-daemon.service"
+  printf '[Unit]\nDescription=Himmel qmd search server (starts before the chief and workers)\nBefore=himmel-recover.service\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nTimeoutStartSec=120\nEnvironment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\nExecStart=/usr/bin/env bash "/gone/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"\n\n[Install]\nWantedBy=default.target\n' > "$U37/qmd-daemon.service"
   ln -s "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
   cp "$U37/qmd-daemon.service" "$U37/qmd-daemon-named.service"
   SC37="$CASE_DIR/systemctl-calls.log"; : > "$SC37"
@@ -743,6 +743,20 @@ cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g2-keep"
 out37g2=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g2=$?
 check "RED37g2: a unit with a second ExecStart spelled with spaces around = survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g2-keep")"
 
+new_case red37g3
+_red37_seed
+printf 'ExecStart\\\n= /bin/true\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g3-keep"
+out37g3=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g3=$?
+check "RED37g3: a unit with a backslash-continued ExecStart survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g3-keep")"
+
+new_case red37i
+_red37_seed
+printf 'Environment=QMD_EXTRA=1\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37i-keep"
+out37i=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37i=$?
+check "RED37i: a unit with any extra line survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37i-keep")"
+
 new_case red37h
 _red37_seed
 rm -f "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
@@ -750,6 +764,6 @@ ln -s "$CASE_DIR/no-such-unit" "$U37/qmd-daemon.service"
 out37h=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37h=$?
 check "RED37h: uninstall exit status" "$rc37h" "0"
 check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
-unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37h rc37h
+unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37g3 rc37g3 out37i rc37i out37h rc37h
 
 uninstall_prov_finish
