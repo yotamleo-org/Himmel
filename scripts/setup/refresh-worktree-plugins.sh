@@ -25,19 +25,43 @@ CHECK=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) CHECK=1 ;;
-        --path) [ $# -ge 2 ] || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }; ROOT="$2"; shift ;;
+        --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }; ROOT="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "refresh-worktree-plugins: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
 done
 
+physdir() {
+    local d="$1" out
+    case "$d" in /*|./*|../*) ;; *) d="./$d" ;; esac
+    out="$(CDPATH='' cd -P -- "$d" >/dev/null && pwd -P && printf x)" || return 1
+    out="${out%x}"
+    printf '%s' "${out%$'\n'}"
+}
+
+is_linked_worktree() {
+    local g
+    [ -f "$ROOT/.git" ] || return 1
+    g="$(sed -n 's/^gitdir: //p' "$ROOT/.git" | head -n 1)"
+    [ -n "$g" ] || return 1
+    case "$g" in /*) ;; *) g="$ROOT/$g" ;; esac
+    g="$(physdir "$g")" || return 1
+    case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
+    case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
+    [ -f "$g/gitdir" ] && [ -f "$g/commondir" ]
+}
+
 [ -n "$ROOT" ] || ROOT="$PWD"
-ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || exit 0
-[ -f "$ROOT/.git" ] || exit 0
+ROOT="$(physdir "$ROOT")" || exit 0
+is_linked_worktree || exit 0
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+case "$IPJSON" in /*|./*|../*) ;; *) IPJSON="./$IPJSON" ;; esac
 [ -f "$IPJSON" ] || exit 0
-grep -qF -- "$ROOT" "$IPJSON" 2>/dev/null || exit 0
+case "$ROOT" in
+    *[\"\\]*) ;;
+    *) grep -qF -- "$ROOT" "$IPJSON" || exit 0 ;;
+esac
 
 command -v jq >/dev/null 2>&1 || { echo "refresh-worktree-plugins: jq is required" >&2; exit 1; }
 # shellcheck source=../lib/prim.sh
@@ -64,11 +88,11 @@ detect() {
     jq -r --arg root "$ROOT" --arg primary "$PRIMARY" "$JQ_DEFS"'
         .plugins | to_entries[] | select(.key | endswith("@himmel")) | .key as $id
         | refof(.value) as $r | .value[] | select(stale(.; $r))
-        | [$id, .version, $r.v, $r.s] | @tsv' "$IPJSON"
+        | [$id, .scope, .version, $r.v, $r.s] | @tsv' -- "$IPJSON"
 }
 
 pruned_ids() {
-    printf '%s\n' "$1" | awk -F'\t' '$4 == "user" {printf "%s%s", (n++ ? ", " : ""), $1}'
+    printf '%s\n' "$1" | awk -F'\t' '$5 == "user" {printf "%s%s", (n++ ? ", " : ""), $1}'
 }
 
 prune_locked() {
@@ -77,13 +101,13 @@ prune_locked() {
     ids="$(pruned_ids "$rows")"
     [ -n "$ids" ] || return 0
     bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
-    cp -p "$IPJSON" "$bak" || return 1
+    cp -p -- "$IPJSON" "$bak" || return 1
     new_json="$(jq --arg root "$ROOT" --arg primary "$PRIMARY" "$JQ_DEFS"'
         .plugins |= with_entries(
             if (.key | endswith("@himmel")) then
                 refof(.value) as $r
                 | if ($r != null and $r.s == "user") then .value |= map(select(stale(.; $r) | not)) else . end
-            else . end)' "$IPJSON")" && [ -n "$new_json" ] || return 1
+            else . end)' -- "$IPJSON")" && [ -n "$new_json" ] || return 1
     printf '%s\n' "$new_json" | atomic_write "$IPJSON" || return 1
     printf '[refresh-worktree-plugins] pruned stale project-scope entries for %s (the user-scope install now applies): %s (backup %s)\n' "$ROOT" "$ids" "$bak"
 }
@@ -91,9 +115,9 @@ prune_locked() {
 rows="$(detect)" || { echo "refresh-worktree-plugins: cannot read the plugins in $IPJSON" >&2; exit 1; }
 [ -n "$rows" ] || exit 0
 
-while IFS=$'\t' read -r id v rv rs; do
+while IFS=$'\t' read -r id sc v rv rs; do
     [ "$rs" = primary ] || continue
-    printf '[refresh-worktree-plugins] STALE %s %s is behind %s (no user-scope install); run in %s: claude plugin update %s --scope project\n' "$id" "$v" "$rv" "$ROOT" "$id"
+    printf '[refresh-worktree-plugins] STALE %s %s is behind %s (no user-scope install); run in %s: claude plugin update %s --scope %s\n' "$id" "$v" "$rv" "$ROOT" "$id" "$sc"
 done <<< "$rows"
 
 ids="$(pruned_ids "$rows")"

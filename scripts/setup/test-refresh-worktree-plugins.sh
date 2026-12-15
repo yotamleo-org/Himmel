@@ -137,5 +137,62 @@ check "no record: silent exit 0" "$rc:$out" "0:"
 out="$(bash "$REFRESH" --bogus 2>&1)"; rc=$?
 check "unknown argument: exit 2" "$rc" 2
 
+entries_json() {
+    jq -n --arg p "$1" --arg u "$2" '{"version":2,"plugins":{"himmel-ops@himmel":[
+        {"scope":"user","version":"0.4.280"},
+        {"scope":$u,"version":"0.4.240","projectPath":$p}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+}
+left() { jq -r --arg p "$1" '[.plugins["himmel-ops@himmel"][] | select(.projectPath == $p)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON"; }
+
+mkdir -p "$PRIMARY/.git/modules/sub" "$T/sub"
+echo "gitdir: $PRIMARY/.git/modules/sub" > "$T/sub/.git"
+git init -q --separate-git-dir "$T/sep.git" "$T/sepwt"
+for d in sub sepwt; do
+    entries_json "$T/$d" project
+    out="$(bash "$REFRESH" --path "$T/$d")"; rc=$?
+    check "$d is not a linked worktree: entry kept" "$rc:$out:$(left "$T/$d")" "0::1"
+done
+
+git -C "$PRIMARY" worktree add -q "$T/wt-rel" -b rel
+echo "gitdir: ../primary/.git/worktrees/wt-rel" > "$T/wt-rel/.git"
+entries_json "$T/wt-rel" project
+bash "$REFRESH" --path "$T/wt-rel" >/dev/null
+check "relative gitdir worktree: pruned" "$(left "$T/wt-rel")" 0
+
+entries_json "$T/wt-stale" project
+out="$(bash "$REFRESH" --path "" 2>&1)"; rc=$?
+check "empty --path: exit 2" "$rc" 2
+
+mkdir -p "$T/dash" "$T/empty"
+git -C "$PRIMARY" worktree add -q "$T/dash/-P" -b dashp
+entries_json "$T/dash/-P" project
+(cd "$T/dash" && bash "$REFRESH" --path -P >/dev/null)
+check "--path -P is a directory, not a cd option: pruned" "$(left "$T/dash/-P")" 0
+
+entries_json "$T/wt-stale" project
+out="$(cd "$T/empty" && CDPATH="$T" bash "$REFRESH" --path wt-stale)"; rc=$?
+check "CDPATH does not resolve a relative --path: silent, entry kept" "$rc:$out:$(left "$T/wt-stale")" "0::1"
+
+mkdir -p "$T/ipj"
+git -C "$PRIMARY" worktree add -q "$T/wt-ipj" -b ipj
+entries_json "$T/wt-ipj" project
+cp "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/ipj/-dash.json"
+(cd "$T/ipj" && HIMMEL_INSTALLED_PLUGINS_JSON=-dash.json bash "$REFRESH" --path "$T/wt-ipj" >/dev/null)
+check "record named -dash.json: pruned" "$(jq -r --arg p "$T/wt-ipj" '[.plugins["himmel-ops@himmel"][] | select(.projectPath == $p)] | length' "$T/ipj/-dash.json")" 0
+
+for name in 'wt"q' 'wt\b'; do
+    git -C "$PRIMARY" worktree add -q "$T/$name" -b "br$RANDOM"
+    entries_json "$T/$name" project
+    bash "$REFRESH" --path "$T/$name" >/dev/null
+    check "worktree path $name needs JSON escaping: pruned" "$(left "$T/$name")" 0
+done
+
+git -C "$PRIMARY" worktree add -q "$T/wt-local" -b localscope
+jq -n --arg p "$T/wt-local" --arg q "$PRIMARY" '{"version":2,"plugins":{"nouser@himmel":[
+    {"scope":"project","version":"1.2.0","projectPath":$q},
+    {"scope":"local","version":"1.0.0","projectPath":$p}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+out="$(bash "$REFRESH" --path "$T/wt-local")"
+case "$out" in *"claude plugin update nouser@himmel --scope local"*) _pass "local-scope entry: update command names scope local" ;; *) _fail "local-scope entry: update command names scope local" "$out" ;; esac
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
