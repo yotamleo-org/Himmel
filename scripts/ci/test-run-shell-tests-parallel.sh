@@ -468,7 +468,7 @@ lane_out=() lane_pid=()
 suite=s relpath=r suite_key=k mf_rel=m
 _suite_account() { echo ACCOUNTED; }
 _lanes_stop() { echo STOPPED; }
-eval "$(sed -n '/^_lane_reap() {/,/^}/p' "$1")"
+eval "$(sed -n '/^_lane_recover_live() {/,/^}/p;/^_lane_reap() {/,/^}/p' "$1")"
 d=$(mktemp -d "$2/lane.XXXXXX")
 printf 'rc=0\ncapped=0\n' > "$d/res"
 : > "$d/out"; : > "$d/err"
@@ -479,7 +479,7 @@ echo "REAPED-AS-RESULT"
 SHEOF
   out=$(bash "$sb/reap-harness.sh" "$RUNNER" "$sb" 2>&1); rc=$?
   if [ "$rc" -eq 2 ] && grepq "$out" -F 'a parallel suite worker ended without a result — refusing to run more suites' \
-     && grepq "$out" -F STOPPED && ! grepq "$out" -F ACCOUNTED; then
+     && grepq "$out" -F STOPPED && ! grepq "$out" -F ACCOUNTED && ! grepq "$out" -F 'command not found'; then
     pass "P16: a partial result file stopped the run with rc 2 and was not accounted"
   else
     fail "P16: expected rc 2, the without-a-result refusal, STOPPED and no ACCOUNTED for a result file with no completion marker, got rc=$rc; out: $out"

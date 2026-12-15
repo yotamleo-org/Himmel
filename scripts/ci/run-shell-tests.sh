@@ -2912,9 +2912,9 @@ _suite_attempts() {
   set +m
   exec 9>&-
   if [ -n "${_lane_live:-}" ]; then
-    if ! { printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
-      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }; then
-      rm -f "$_lane_live" "$_lane_live.tmp"
+    if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
+      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.1"; then
+      rm -f "$_lane_live.1"
       _lane_worker_stop
       exit 2
     fi
@@ -2940,13 +2940,13 @@ _suite_attempts() {
   suite_tmp=''
   if [ -n "${_lane_live:-}" ]; then
     if [ "$capped" -eq 0 ]; then
-      if ! { printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.tmp" && mv -f "$_lane_live.tmp" "$_lane_live"; }; then
-        rm -f "$_lane_live" "$_lane_live.tmp"
+      if ! printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.2"; then
+        rm -f "$_lane_live.2"
         _lane_worker_stop
         exit 2
       fi
     else
-      rm -f "$_lane_live"
+      rm -f "$_lane_live.1" "$_lane_live.2"
     fi
   fi
 
@@ -2955,7 +2955,7 @@ _suite_attempts() {
   [ "$capped" -eq 0 ] || _live_pgid=""
   _live_check "$_live_pgid"
   _live_rc=$?
-  [ -z "${_lane_live:-}" ] || rm -f "$_lane_live"
+  [ -z "${_lane_live:-}" ] || rm -f "$_lane_live.1" "$_lane_live.2"
   suite_pid='' watch_pid=''
   if [ -n "$_survivors" ]; then
     live_msgs="${live_msgs}${_survivors}
@@ -3208,10 +3208,10 @@ _lane_launch() {
 }
 _lane_recover_live() {
   local _f=""
-  if grep -qxF '_live_complete=1' "$1/live" 2>/dev/null; then
-    _f="$1/live"
-  elif grep -qxF '_live_complete=1' "$1/live.tmp" 2>/dev/null; then
-    _f="$1/live.tmp"
+  if grep -qxF '_live_complete=1' "$1/live.2" 2>/dev/null; then
+    _f="$1/live.2"
+  elif grep -qxF '_live_complete=1' "$1/live.1" 2>/dev/null; then
+    _f="$1/live.1"
   fi
   [ -n "$_f" ] || return 0
   # shellcheck disable=SC1090  # written by _suite_attempts above
