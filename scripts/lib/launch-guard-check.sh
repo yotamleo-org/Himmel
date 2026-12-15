@@ -131,7 +131,7 @@ himmel_ref_verdict() {
       ok=0
     fi
   fi
-  rm -rf "$work"
+  rm -rf -- "$work"
   [ "$ok" = 0 ] || refuse "himmel hook chain at $ref differs from main"
   echo "guarded: project $dir at $ref"
   exit 0
