@@ -58,7 +58,7 @@ write_row() {
         '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0  # swallow-ok: an unbuildable row never changes the verdict
     lg="${ledger:-$gitdir/verify/check26.jsonl}"
     if command -v flock >/dev/null 2>&1; then
-        ( flock -w 5 9; printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one append
+        ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one append
     else
         printf '%s\n' "$row" >> "$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
     fi
@@ -162,7 +162,7 @@ if [ "$n_commits" = 1 ]; then
         rv_dir=$(mktemp -d "${TMPDIR:?}/check26-rv.XXXXXX" 2>/dev/null) || rv_dir=""  # prim-ok: the helper sources no prim.sh  # swallow-ok: no scratch skips the exemption and the PR is judged on its merits
         rv_tree=""
         if [ -n "$rv_dir" ]; then
-            rv_tree=$(GIT_INDEX_FILE="$rv_dir/idx" git read-tree "$base" 2>/dev/null && git diff --binary --src-prefix=a/ --dst-prefix=b/ "$rv^" "$rv" 2>/dev/null | GIT_INDEX_FILE="$rv_dir/idx" git apply -R --cached 2>/dev/null && GIT_INDEX_FILE="$rv_dir/idx" git write-tree 2>/dev/null) || rv_tree=""  # swallow-ok: a failed reverse apply means no exemption
+            rv_tree=$(GIT_INDEX_FILE="$rv_dir/idx" git read-tree "$base" 2>/dev/null && git diff --binary --no-textconv --src-prefix=a/ --dst-prefix=b/ "$rv^" "$rv" 2>/dev/null | GIT_INDEX_FILE="$rv_dir/idx" git apply -R --cached 2>/dev/null && GIT_INDEX_FILE="$rv_dir/idx" git write-tree 2>/dev/null) || rv_tree=""  # swallow-ok: a failed reverse apply means no exemption
             rm -rf -- "$rv_dir"
         fi
         [ -z "$rv_tree" ] || [ "$rv_tree" != "$(git rev-parse "$head^{tree}" 2>/dev/null)" ] || finish not-required "revert" "not required (revert of a main commit)"

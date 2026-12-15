@@ -494,7 +494,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 FROZEN_MB=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) || FROZEN_MB=""
-[ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
+[ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" HEAD -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && git -C "$ROOT" diff --quiet "$FROZEN_MB" -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]
