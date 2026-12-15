@@ -164,7 +164,7 @@ for (const raw of fs.readFileSync(0, "utf8").split(/\r?\n/)) {
     continue;
   }
   const line = raw.replace(/^\s*[-*]\s+/, "").replace(/^`+/, "").replace(/`+$/, "");
-  const m = /^([^\s:]+)(?::([0-9]+))?:\s*(?:NIT|LOW|SUGGESTION|IMPROVEMENT|DEFERRED)\s*:\s*(.*)$/.exec(line);
+  const m = /^([^\s:`]+)`*(?::([0-9]+))?`*:\s*`*(?:NIT|LOW|SUGGESTION|IMPROVEMENT|DEFERRED)`*\s*:\s*(.*)$/.exec(line);
   if (m) add(m[1], m[2] || "", m[3]);
 }
 

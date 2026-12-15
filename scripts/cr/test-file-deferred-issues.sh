@@ -156,7 +156,8 @@ assert_eq "textless reused id → exit 4" "4" "$rc"
 silent "textless reused id" "$out"
 
 echo "TEST: a tag the panel adds to its printed line does not unmatch the ledger row"
-seed_matched
+seed_matched; rc=$?
+assert_eq "tagged: fixture ledger seeded" "0" "$rc"
 TAGGED="$TMP_ROOT/tagged.txt"
 printf '%s\n' "## Suggestions (1 found)" "- [codex-2]: $S parser stores raw values [prefilter-demoted] [scripts/foo.py:308]" >"$TAGGED"
 out=$(run TST "" github --pr 1 --input "$TAGGED"); rc=$?
@@ -187,7 +188,8 @@ out=$(run TST "" github --pr 1 --input "$NIT"); rc=$?
 assert_eq "open imported row → exit 4" "4" "$rc"
 id=$(sed -n 's/.*"finding_id":"\(rt-[0-9a-f]*\)".*/\1/p' "$LEDGER")
 CR_LEDGER="$LEDGER" bash "$SCRIPT_DIR/ledger-append.sh" amend --branch feat/tst-5-fixture --head "$HEAD_SHA" --id "$id" \
-    --set verdict=disproved --set reason_code=wrong --set class=unattributed --reason fixture >/dev/null 2>&1
+    --set verdict=disproved --set reason_code=wrong --set class=unattributed --reason fixture >/dev/null 2>&1; rc=$?
+assert_eq "imported row amended" "0" "$rc"
 out=$(run TST "" github --pr 1 --input "$NIT"); rc=$?
 assert_eq "final imported row → exit 0" "0" "$rc"
 assert_contains "one duplicated line counts once" "$out" "ledger: 1 lines, nothing filed"
@@ -199,6 +201,17 @@ printf '%s\n' "src/c.ts:3: DEFERRED: $S the guard is bypassed by a trailing slas
 out=$(run "" local local-git --pr 1 --input "$ESC"); rc=$?
 assert_eq "TX4 → exit 4" "4" "$rc"
 silent TX4 "$out"
+
+echo "TEST: TX4 a finding whose location or tag is in backticks is still read"
+TICKED="$TMP_ROOT/ticked.txt"
+# shellcheck disable=SC2016  # the backticks are literal fixture text
+for shape in '`src/c.ts:3`: NIT:' '- `src/c.ts`:3: NIT:' '`src/c.ts`: NIT:' 'src/c.ts:3: `NIT`:'; do
+    : >"$LEDGER"
+    printf '%s\n' "$shape $S tidy this. do it." >"$TICKED"
+    out=$(run TST "" github --pr 1 --input "$TICKED"); rc=$?
+    assert_eq "TX4 '$shape' → exit 4" "4" "$rc"
+    silent "TX4 '$shape'" "$out"
+done
 
 echo "TEST: TX5 a CRLF review file is read like an LF one"
 : >"$LEDGER"
