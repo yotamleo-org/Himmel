@@ -34,7 +34,7 @@ echo "3. the adapter runs run-node.sh through the shell it resolves with command
 adapter="$PWD/scripts/hooks/antigravity-hook-adapter.sh"
 afn="$(sed -n '/^run_node_launcher() {$/,/^}$/p' "$adapter")"
 [ -n "$afn" ] || fail "run_node_launcher not found"
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-12718.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-12718.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/scripts/hooks" "$w/scripts/lib"
 : > "$w/scripts/hooks/run-hook-with-bash.js"
