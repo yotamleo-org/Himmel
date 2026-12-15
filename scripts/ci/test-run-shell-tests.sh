@@ -2279,6 +2279,25 @@ SHEOF
   fi
   rm -f "$sb35/home/tooldir" "$sb35/tree/.env"
   mv "$sb35/tree/tools/real.env" "$sb35/tree/.env"
+  mkdir -p "$sb35/nlp/tools" "$sb35/nlp/"$'tools\n'
+  echo clean > "$sb35/nlp/tools/clean"
+  ln "$sb35/tree/.env" "$sb35/nlp/"$'tools\n'/env
+  ln -s "$sb35/nlp/"$'tools\n' "$sb35/home/nllink"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -s "$HOME/nllink/env" ] && { echo "saw the checkout .env via the newline-named PATH dir"; exit 1; }
+[ -e "$HOME/nllink/clean" ] && { echo "bound the sibling dir the newline was stripped to"; exit 1; }
+exit 0
+SHEOF
+  out39f6=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/nllink:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f6=$?
+  if [ "$rc39f6" -eq 0 ] && grepq "$out39f6" -F '[PASS]'; then
+    pass "39f6: a PATH symlink to a newline-named dir is resolved exactly, never to its newline-stripped sibling"
+  else
+    fail "39f6: rc=$rc39f6 out: $out39f6"
+  fi
+  rm -f "$sb35/home/nllink"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
   { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then

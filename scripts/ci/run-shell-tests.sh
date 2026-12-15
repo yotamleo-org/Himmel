@@ -2422,7 +2422,9 @@ _sandbox_setup() {
     case "$_d" in "$HOME"/*|"$_sbx_pw"/*) ;; *) continue ;; esac
     case "/$_d/" in */./*|*/../*) continue ;; esac
     [ -d "$_d" ] || continue
-    _r=$(cd -P -- "$_d" && pwd -P) || continue
+    _r=$(CDPATH='' cd -P -- "$_d" && pwd -P && printf x) || continue
+    _r="${_r%x}"; _r="${_r%$'\n'}"
+    [ "$_r" -ef "$_d" ] || continue
     [ "$_r" != "/" ] || continue
     [ ! "$_r" -ef / ] || continue
     case "$HOME/" in "$_r"/*) continue ;; esac
