@@ -556,7 +556,7 @@ himmel_config_dir() {
 }
 
 config_dir_operand() {
-    local o="$1" mode="${2:-dest}" f r
+    local o="$1" mode="${2:-dest}" f r home_r
     while :; do
         case "$o" in
             ?*/.|?*/\*) o="${o%/?}" ;;
@@ -575,9 +575,13 @@ config_dir_operand() {
     [ "$f" = "$F_STATION_DIR_R" ] && return 0
     [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
     [ "$f" = "$F_STATION_PROFILES" ] && return 0
-    if [ "$mode" = remove ]; then
-        case "$F_POLICY_CFG" in "${f%/}"/*) return 0 ;; esac
-        case "$F_ACCOUNT_POLICY" in "${f%/}"/*) return 0 ;; esac
+    if [ "$mode" = remove ] && [ "$f" != / ]; then
+        home_r=$(hook_resolve_m "${HOME:-/nonexistent}") || deny "the home directory could not be resolved (fail-closed)"
+        fold_to "$home_r"
+        if [ "$f" != "$FOLDED" ]; then
+            case "$F_POLICY_CFG" in "${f%/}"/*) return 0 ;; esac
+            case "$F_ACCOUNT_POLICY" in "${f%/}"/*) return 0 ;; esac
+        fi
     fi
     return 1
 }
