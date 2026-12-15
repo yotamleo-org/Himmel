@@ -9,13 +9,14 @@ fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 root=$PWD
 w=$(mktemp -d "${TMPDIR:?}/lane-policy.XXXXXX") || exit 2 # prim-ok: isolated recorder scratch repository
 trap 'rm -rf "$w"' EXIT
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_LANE_POLICY_PATH
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export HOME=$w HIMMEL_TMP_ROOT=$w/disk HIMMELCTL_CACHE_DIR=$w/cache HIMMEL_ROUTE_LEDGER=$w/routes
 export HIMMEL_REPO=$w/himmel CR_LEDGER=$w/himmel/.git/cr-critic-scores.jsonl
-mkdir -p "$w/.himmel/state" "$w/.config/himmel" "$w/cache/launch-logs" "$w/disk"
+mkdir -p "$w/.config/himmel" "$w/cache/launch-logs" "$w/disk"
 openssl rand -hex 32 > "$w/.config/himmel/go-hmac.key"
 chmod 600 "$w/.config/himmel/go-hmac.key"
-policy=$w/.himmel/state/lane-policy.json
+policy=$w/lane-policy.json
+export HIMMEL_LANE_POLICY_PATH=$policy
 git init -qb feat/example "$HIMMEL_REPO"
 cd "$HIMMEL_REPO" || exit 2
 git -c user.name=test -c user.email=test@example.test commit --allow-empty -qm example
