@@ -34,6 +34,7 @@ run() {
     if [ "$got" = "$expect" ]; then ok "$label"; else bad "$label - expected $expect got $got"; fi
 }
 bash_case() { run "$1" "$2" "$(jq -nc --arg c "$3" '{tool_name:"Bash",tool_input:{command:$c}}')"; }
+bash_cwd_case() { run "$1" "$2" "$(jq -nc --arg d "$3" --arg c "$4" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"; }
 file_case() { run "$1" "$2" "$(jq -nc --arg t "$3" --arg p "$4" '{tool_name:$t,tool_input:{file_path:$p}}')"; }
 
 CFG="$HOME/.himmel/config.json"
@@ -301,6 +302,31 @@ for shell in bash sh; do
     bash_case "$shell list policy directory" allow "$shell -c 'ls ~/.himmel/state'"
 done
 bash_case "wrapped move policy directory" block "timeout 5 mv ~/.himmel/state $T/backup"
+bash_case "wrapped remove policy directory" block "timeout 5 rm -rf ~/.himmel/state"
+bash_case "wrapped signal remove policy directory" block "timeout -s KILL 5 rm -rf ~/.himmel/state"
+bash_case "sudo remove policy directory" block "sudo rm -rf ~/.himmel/state"
+bash_case "sudo user remove policy directory" block "sudo -u root rm -rf ~/.himmel/state"
+bash_case "env move policy directory" block "env FOO=1 mv ~/.himmel/state $T/backup"
+bash_case "eval remove policy directory" block "eval 'rm -rf ~/.himmel/state'"
+bash_case "move policy directory with -t" block "mv -t $T/backup ~/.himmel/state"
+bash_case "move policy directory into home" block "mv ~/.himmel/state ~/"
+bash_case "move config directory" block "mv ~/.himmel $T/backup"
+bash_case "move onto config directory with -t" block "mv -t ~/.himmel/ notes.txt"
+bash_case "move lone policy directory operand" block "mv ~/.himmel/state"
+bash_case "remove home directory" block "rm -rf ~"
+bash_case "remove config directory" block "rm -rf ~/.himmel"
+bash_case "copy into home directory" allow "cp notes.txt ~/"
+bash_case "move into home directory" allow "mv notes.txt ~/"
+bash_case "move into home directory with -t" allow "mv -t ~/ notes.txt"
+bash_case "rsync into home directory" allow "rsync -a src/ ~/"
+bash_case "symlink into home directory" allow "ln -s /opt/tool ~/"
+bash_cwd_case "copy into home via dot" allow "$HOME" "cp /srv/a.txt ."
+bash_cwd_case "install into home via dot" allow "$HOME" "install -m 755 tool ."
+bash_case "grep install in policy directory" allow "grep -rn install ~/.himmel/state"
+bash_case "grep rm in policy directory" allow "grep -rn rm ~/.himmel/state"
+bash_case "rg mv in policy directory" allow "rg -n mv ~/.himmel/state"
+bash_case "piped grep install in policy directory" allow "cat ~/.himmel/state/a.json | grep install ~/.himmel/state"
+bash_case "shell grep rm in policy directory" allow "bash -c 'grep -rn rm ~/.himmel/state'"
 bash_case "list policy directory" allow "ls ~/.himmel/state"
 bash_case "write policy sibling" allow "echo '{}' > ~/.himmel/state/other.json"
 file_case "unrelated lane policy" allow Write "$T/other/lane-policy.json"

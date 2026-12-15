@@ -556,7 +556,7 @@ himmel_config_dir() {
 }
 
 config_dir_operand() {
-    local o="$1" f r
+    local o="$1" mode="${2:-dest}" f r
     while :; do
         case "$o" in
             ?*/.|?*/\*) o="${o%/?}" ;;
@@ -570,16 +570,23 @@ config_dir_operand() {
     r=$(hook_resolve_m "$o") || deny "a destination ($o) could not be resolved (fail-closed)"
     fold_to "$r"; f="$FOLDED"
     himmel_config_dir "$f" && return 0
-    case "$F_POLICY_CFG" in "$f"/*) return 0 ;; esac
-    case "$F_ACCOUNT_POLICY" in "$f"/*) return 0 ;; esac
+    [ "$f" = "${F_POLICY_CFG%/*}" ] && return 0
+    [ "$f" = "${F_ACCOUNT_POLICY%/*}" ] && return 0
     [ "$f" = "$F_STATION_DIR_R" ] && return 0
     [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
     [ "$f" = "$F_STATION_PROFILES" ] && return 0
+    if [ "$mode" = remove ]; then
+        case "$F_POLICY_CFG" in "${f%/}"/*) return 0 ;; esac
+        case "$F_ACCOUNT_POLICY" in "${f%/}"/*) return 0 ;; esac
+    fi
     return 1
 }
 
 config_dir_mutation() {
-    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
+    local re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+    local -a mv_args
+    mv_args=()
     DEST_VERB=""
     case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*) ;; *) return 1 ;; esac
     t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
@@ -587,11 +594,31 @@ config_dir_mutation() {
     for w in $t ";"; do
         if [ "$w" = ";" ]; then
             case "$seg_verb" in
-                cp|mv|rsync|install|ln)
+                cp|rsync|install|ln)
                     o="${tdir:-$last}"
-                    if [ -n "$o" ] && config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                    if [ -n "$o" ] && config_dir_operand "$o" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                mv)
+                    if [ -n "$tdir" ]; then
+                        if config_dir_operand "$tdir" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                        mv_i=0
+                        while [ "$mv_i" -lt "${#mv_args[@]}" ]; do
+                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            mv_i=$((mv_i + 1))
+                        done
+                    elif [ "${#mv_args[@]}" -eq 1 ]; then
+                        if config_dir_operand "${mv_args[0]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    elif [ "${#mv_args[@]}" -gt 1 ]; then
+                        mv_n=$((${#mv_args[@]} - 1))
+                        mv_i=0
+                        while [ "$mv_i" -lt "$mv_n" ]; do
+                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            mv_i=$((mv_i + 1))
+                        done
+                        if config_dir_operand "${mv_args[$mv_n]}" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    fi ;;
             esac
-            seg_verb="" last="" tdir="" expect_t=0 skip_next=0
+            seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0
+            mv_args=()
             continue
         fi
         if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
@@ -600,24 +627,65 @@ config_dir_mutation() {
         operand_clean "$w"; o="$OPERAND"
         [ -n "$o" ] || continue
         if [ -z "$seg_verb" ]; then
-            case "${o##*/}" in
-                cp|mv|rsync|install|ln|rm|rmdir|unlink) seg_verb="${o##*/}" ;;
+            case "$o" in
+                *=*) continue ;;
+                -*)
+                    case "$wrap_cmd:$o" in
+                        sudo:-u|sudo:-g|sudo:-C|sudo:-h|sudo:-p|sudo:-r|sudo:-t|sudo:-T|sudo:-U|\
+                        env:-u|env:-C|env:-S|\
+                        nice:-n|\
+                        ionice:-c|ionice:-n|ionice:-p|\
+                        stdbuf:-i|stdbuf:-o|stdbuf:-e|\
+                        timeout:-k|timeout:-s|timeout:--kill-after|timeout:--signal|\
+                        sh:-o)
+                            skip_next=1 ;;
+                        taskset:-c|taskset:--cpu-list)
+                            skip_next=1; wrap_pos=0 ;;
+                        taskset:-c?*|taskset:--cpu-list=*)
+                            wrap_pos=0 ;;
+                    esac
+                    continue ;;
             esac
+            if [ "$wrap_pos" -gt 0 ]; then
+                wrap_pos=$((wrap_pos - 1))
+                [ "$wrap_pos" = 0 ] && wrap_cmd=""
+                continue
+            fi
+            case "${o##*/}" in
+                if|then|else|elif|while|until|do|\!|\{)
+                    wrap_cmd=""; continue ;;
+                sudo|env|command|nohup|time|exec|nice|ionice|stdbuf|setsid)
+                    wrap_cmd="${o##*/}"; continue ;;
+                timeout|chrt|taskset)
+                    wrap_cmd="${o##*/}"; wrap_pos=1; continue ;;
+                bash|sh|zsh|dash|ksh|eval)
+                    wrap_cmd="sh"; continue ;;
+            esac
+            seg_verb="${o##*/}"
+            wrap_cmd=""
             continue
         fi
         if [ "$expect_t" = 1 ]; then tdir="$o"; expect_t=0; continue; fi
-        if [ "$seg_verb" != rsync ]; then
-            case "$w" in
-                -t|--target-directory) expect_t=1; continue ;;
-                --target-directory=*) tdir="$o"; continue ;;
-                -t?*) tdir="${o#-t}"; continue ;;
-                -[!-]*t) expect_t=1; continue ;;
+        if [ "$end_opts" = 0 ]; then
+            if [ "$seg_verb" != rsync ]; then
+                case "${w//[\"\']/}" in
+                    --target-directory=*) tdir="$o"; continue ;;
+                esac
+                case "$o" in
+                    -t|--target-directory) expect_t=1; continue ;;
+                    -t?*) operand_clean "${o#-t}"; tdir="$OPERAND"; continue ;;
+                    -[!-]*t) expect_t=1; continue ;;
+                esac
+            fi
+            case "$o" in
+                --) end_opts=1; continue ;;
+                -*) continue ;;
             esac
         fi
-        case "$w" in -*) continue ;; esac
         case "$seg_verb" in
-            mv|rm|rmdir|unlink)
-                if config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+            mv) mv_args[${#mv_args[@]}]="$o" ;;
+            rm|rmdir|unlink)
+                if config_dir_operand "$o" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
         esac
         last="$o"
     done
