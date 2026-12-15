@@ -18,7 +18,7 @@ catalog="$PWD/scripts/models/higgsfield-models.json"
 
 echo "1. design-imagegen add-on entry"
 wired="$(jq '[.profiles["design-imagegen"].enable[] | select(. == "higgsfield-prompting@himmel")] | length' scripts/lanes/plugin-profiles.json)"
-echo "   references to higgsfield-prompting@himmel in design-imagegen.enable: ${wired:-none}"
+echo "   references to higgsfield-prompting in the design-imagegen enable list: ${wired:-none}"
 [ "${wired:-0}" -gt 0 ] || bad="$bad plugin-not-wired"
 
 echo "2. the check on the shipped catalog"
