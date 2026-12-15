@@ -422,7 +422,7 @@ is_shell() {
     if git show "$mb:$1" > "$dz.b" 2> /dev/null; then
       src=$dz.b
     else
-      base_entry=$(git --literal-pathspecs ls-tree --name-only "$mb" -- "$1" 2> /dev/null) || run_all "base lookup of $1 failed"
+      base_entry=$(git --literal-pathspecs ls-tree --full-tree --name-only "$mb" -- "$1" 2> /dev/null) || run_all "base lookup of $1 failed"
       if [ -n "$base_entry" ] || { [ ! -e "$1" ] && [ ! -L "$1" ]; }; then
         run_all "base content of deleted $1 unreadable"
       fi

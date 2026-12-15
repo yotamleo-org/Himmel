@@ -785,6 +785,17 @@ printf '#!/bin/sh\ncase " $* " in *" show "* | *" ls-tree "* | *" cat-file "*) e
 PATH="$T/shim:$PATH" BASE=$SBASE verdict del_replaced_by_dir_show_and_probe_fail ALL
 rm -f "$T/shim/git"
 
+sreset; sh_file zzfl.lock 'ZZS_F=1'; w zzfsub/other.txt 'plain
+'; commit_case fulltree_base
+FBASE=$(git rev-parse HEAD)
+git rm -q zzfl.lock; w zzfl.lock/keep.sh '#!/usr/bin/env bash
+'; w zzfsub/zzfl.lock/keep.sh '#!/usr/bin/env bash
+'; commit_case fulltree_replaced
+printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+ft_out=$(cd zzfsub && PATH="$T/shim:$PATH" bash "$SPR" --dry-run "$FBASE" 2>/dev/null)
+ft_first=${ft_out%%$'\n'*}; [ "${ft_first%% *}" = ALL ] && ok "fulltree_subdir_show_fails -> ALL" || bad "fulltree_subdir_show_fails: want ALL, got: $(printf '%s' "$ft_out" | head -3 | tr '\n' '|')"
+rm -f "$T/shim/git"
+
 sreset; printf '# touched\n' >> scripts/zzs/pipe/lib.sh; commit_case index_stage
 printf '#!/bin/sh\nexit 2\n' > "$T/shim/cut"; chmod +x "$T/shim/cut"
 PATH="$T/shim:$PATH" BASE=$SBASE verdict index_stage_cut ALL
