@@ -90,7 +90,7 @@ for i in 0 1 2 3 4 5 6 7 8 9 10 11; do keys+=("ACME-$((9100 + i))"); done
 git -C "$w/cr" init -q -b main 2> /dev/null || fail "setup: git init"
 git -C "$w/cr" add scripts 2> /dev/null
 for k in "${keys[@]}"; do
-    git -C "$w/cr" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "fix(x): [$k] a slice" 2> /dev/null || fail "setup: commit $k"
+    git -C "$w/cr" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "fix(x): [$k] a slice" 2> /dev/null || fail "setup: commit $k"
 done
 shebang='#!/usr/bin/env bash'
 {
