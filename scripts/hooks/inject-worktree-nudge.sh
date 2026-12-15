@@ -40,8 +40,7 @@ trap 'exit 0' ERR
 
 if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
-_wn_anchor="${CLAUDE_PROJECT_DIR:-}"
-[ -n "$_wn_anchor" ] || _wn_anchor="$(pwd)"
+_wn_anchor="${CLAUDE_PROJECT_DIR:-.}"
 if _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null && printf x)"; then
     _wn_root="${_wn_root%x}"; _wn_root="${_wn_root%$'\n'}"
 else

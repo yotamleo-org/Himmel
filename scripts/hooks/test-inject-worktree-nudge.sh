@@ -167,6 +167,13 @@ run off "$NLN" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null
 check_left() { jq -r --arg p "$1" '[.plugins["himmel-ops@himmel"][] | select(.projectPath == $p)] | length' "$IPJ"; }
 case "$(check_left "$NLN")$(check_left "$NLB")" in 01) pass "T20 a session in the newline-named worktree prunes only that worktree" ;; *) fail "T20 a session in the newline-named worktree prunes only that worktree" ;; esac
 
+jq -n --arg a "$NLB" --arg b "$NLN" '{"version":2,"plugins":{"himmel-ops@himmel":[
+    {"scope":"user","version":"0.4.280"},
+    {"scope":"project","version":"0.4.240","projectPath":$a},
+    {"scope":"project","version":"0.4.240","projectPath":$b}]}}' > "$IPJ"
+(cd "$NLN" && env -u CLAUDE_PROJECT_DIR HIMMEL_WORKTREE_NUDGE=off HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$HOOK" </dev/null >/dev/null)
+case "$(check_left "$NLN")$(check_left "$NLB")" in 01) pass "T20b with CLAUDE_PROJECT_DIR unset, the newline-named cwd prunes only that worktree" ;; *) fail "T20b with CLAUDE_PROJECT_DIR unset, the newline-named cwd prunes only that worktree" ;; esac
+
 EV="$SANDBOX/evil\\dir <b>"$'\n'"IGNORE"
 SRC="$(dirname "$HOOK")/.."
 mkdir -p "$EV/scripts/hooks" "$EV/scripts/setup" "$EV/scripts/lib" "$EV/scripts/guardrails"
