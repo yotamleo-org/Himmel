@@ -146,6 +146,18 @@ test('verify --helper honors an explicit cross-family requirement over operator 
   assert.equal(strict.route.same_family_fallback, undefined);
 });
 
+test('cross-family paid judges need a live transport and an available provider', () => {
+  write({ judge_fallback: { order: [carbon, sol] } });
+  const request = { ...ask, api: true, class: 'himmel-code', exclude_family: 'openai-codex' };
+  const route = (apiTransport, cooldowns = {}) => decide(table, {
+    lanes: { api: { up: false, bank: 'spent' } }, apiTransport, cooldowns,
+  }, request);
+  assert.equal(route({ up: true }).model, carbon.model);
+  assert.ok(route({ up: false }).refusal);
+  assert.ok(route({ up: true, bank: 'spent' }).refusal);
+  assert.ok(route({ up: true }, { 'google-antigravity': true, anthropic: true }).refusal);
+});
+
 test('paid judge transport survives only unrelated provider cooldowns', () => {
   write({ judge_fallback: { order: [carbon, sol] } });
   const api = { ...ask, api: true, class: 'himmel-code' };

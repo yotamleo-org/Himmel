@@ -414,7 +414,8 @@ function pickPinnedProvider(cands, chainName, cls, ask) {
 }
 
 function pickExcludedFamily(cands, chainName, cls, ask) {
-  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' && c.bank === 'open');
+  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' &&
+    (c.bank === 'open' || (c.entry === 'api' && ask.kind === 'judge' && c.bank === 'unknown')));
   if (!cross[0]) return { refuse: `no open lane outside family ${ask.exclude_family} on the ${chainName} chain may see this content and fills ${cls}` };
   return withBankNote(cross[0]);
 }

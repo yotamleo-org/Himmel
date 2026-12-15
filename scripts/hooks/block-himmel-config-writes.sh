@@ -555,27 +555,29 @@ config_dir_operand() {
         esac
     done
     fold_to "$o"; f="$FOLDED"
-    case "$f" in .himmel|*/.himmel) return 0 ;; esac
+    case "$f" in .himmel|*/.himmel|.himmel/state|*/.himmel/state) return 0 ;; esac
     case "$o" in /*) ;; *) o="$cmd_cwd/$o" ;; esac
     r=$(hook_resolve_m "$o") || deny "a destination ($o) could not be resolved (fail-closed)"
     fold_to "$r"; f="$FOLDED"
-    case "$f" in */.himmel) return 0 ;; esac
+    case "$f" in */.himmel|*/.himmel/state) return 0 ;; esac
+    case "$F_POLICY_CFG" in "$f"/*) return 0 ;; esac
+    case "$F_ACCOUNT_POLICY" in "$f"/*) return 0 ;; esac
     [ "$f" = "$F_STATION_DIR_R" ] && return 0
     [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
     [ "$f" = "$F_STATION_PROFILES" ] && return 0
     return 1
 }
 
-config_dir_destination() {
+config_dir_mutation() {
     local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
     DEST_VERB=""
-    case "$cmd" in *cp*|*mv*|*rsync*|*install*) ;; *) return 1 ;; esac
+    case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*) ;; *) return 1 ;; esac
     t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
     set -f
     for w in $t ";"; do
         if [ "$w" = ";" ]; then
             case "$seg_verb" in
-                cp|mv|rsync|install)
+                cp|mv|rsync|install|ln)
                     o="${tdir:-$last}"
                     if [ -n "$o" ] && config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
             esac
@@ -604,14 +606,18 @@ config_dir_destination() {
             esac
         fi
         case "$w" in -*) continue ;; esac
+        case "$seg_verb" in
+            mv|rm|rmdir|unlink)
+                if config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+        esac
         last="$o"
     done
     set +f
     return 1
 }
 
-if config_dir_destination; then
-    deny "$DEST_VERB onto a config directory replaces the files in it without naming one (the operator's ~/.himmel holds config.json and the station config): copy single named files with the file tools, or ask the operator to do it at their own prompt"
+if config_dir_mutation; then
+    deny "$DEST_VERB can replace or remove a config directory containing protected files: copy single named files with the file tools, or ask the operator to do it at their own prompt"
 fi
 
 if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc"; then

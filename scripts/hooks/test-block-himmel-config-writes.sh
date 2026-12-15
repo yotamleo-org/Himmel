@@ -285,11 +285,19 @@ bash_case "substitute lane policy" block "HIMMEL_LANE_POLICY_PATH=$T/other node 
 bash_case "redirect lane policy" block "echo '{}' > $POLICY"
 bash_case "read lane policy" allow "cat $POLICY"
 bash_case "query lane policy" allow "jq . $POLICY"
+bash_case "move policy directory" block "mv ~/.himmel/state $T/backup"
+bash_case "remove policy directory" block "rm -rf ~/.himmel/state"
+bash_case "copy onto policy directory" block "cp -r $T/payload/. ~/.himmel/state/"
+bash_case "link over policy directory" block "ln -sfn $T/storage ~/.himmel/state"
+bash_case "list policy directory" allow "ls ~/.himmel/state"
+bash_case "write policy sibling" allow "echo '{}' > ~/.himmel/state/other.json"
 file_case "unrelated lane policy" allow Write "$T/other/lane-policy.json"
 export HIMMEL_LANE_POLICY_PATH="$T/custom-policy.json"
 file_case "custom policy write" block Write "$HIMMEL_LANE_POLICY_PATH"
 bash_case "custom policy tee" block "echo '{}' | tee $HIMMEL_LANE_POLICY_PATH"
 bash_case "custom policy read" allow "cat $HIMMEL_LANE_POLICY_PATH"
+export HIMMEL_LANE_POLICY_PATH="$T/custom/nested/policy.json"
+bash_case "move custom policy ancestor" block "mv $T/custom $T/backup"
 unset HIMMEL_LANE_POLICY_PATH
 
 mkdir -p "$T/account/.himmel" "$T/storage" "$T/hooks"
@@ -298,6 +306,7 @@ ln -s "$HOOKS/lib" "$T/hooks/lib"
 # shellcheck disable=SC2016 # HOME is expanded by the fixture hook.
 sed 's|^POLICY_HOME=.*|POLICY_HOME="${HOME%/*}/account"|' "$HOOK" > "$T/hooks/guard.sh"
 HOOK="$T/hooks/guard.sh" file_case "account policy via resolved state directory" block Write "$T/storage/lane-policy.json"
+HOOK="$T/hooks/guard.sh" bash_case "remove resolved account policy directory" block "rm -rf $T/storage"
 HOOK="$T/hooks/guard.sh" file_case "account state sibling" allow Write "$T/storage/notes.json"
 
 echo "== API role map =="
