@@ -2858,7 +2858,10 @@ _suite_attempts() {
   _prior_secs=0
   while :; do
   suite_tmp='' log='' survfile=''
-  if ! log=$(mktemp) || [ -z "$log" ]; then
+  if [ -n "${_lane_live:-}" ]; then
+    log="${_lane_live%/*}/attempt.$_attempt.log"
+    : > "$log" || { echo "run-shell-tests.sh: cannot allocate attempt log" >&2; exit 2; }
+  elif ! log=$(mktemp) || [ -z "$log" ]; then
     echo "run-shell-tests.sh: cannot allocate attempt log" >&2
     exit 2
   fi
@@ -2925,13 +2928,21 @@ _suite_attempts() {
   rm -f "$survfile"
   [ -n "$suite_tmp" ] && rm -rf "$suite_tmp" 2>/dev/null
   suite_tmp=''
-  [ -z "${_lane_live:-}" ] || rm -f "$_lane_live"
+  if [ -n "${_lane_live:-}" ]; then
+    if [ "$capped" -eq 0 ]; then
+      printf 'suite_pid=%s watch_pid= suite_tmp= log=\n' "$suite_pid" > "$_lane_live"
+    else
+      rm -f "$_lane_live"
+    fi
+  fi
 
   live_fail=0
   _live_pgid="$suite_pid"
   [ "$capped" -eq 0 ] || _live_pgid=""
   _live_check "$_live_pgid"
   _live_rc=$?
+  [ -z "${_lane_live:-}" ] || rm -f "$_lane_live"
+  suite_pid='' watch_pid=''
   if [ -n "$_survivors" ]; then
     live_msgs="${live_msgs}${_survivors}
 "
@@ -3200,12 +3211,12 @@ _lane_reap() {
   _w_timed_out=0 _w_witness_watched=0 _w_witness_hard=0 _w_witness_warn=0
   # shellcheck disable=SC1090  # written by _lane_launch above
   . "$_res"
-  rm -rf "${lane_out[_i]}"
   timed_out=$((timed_out + _w_timed_out))
   witness_watched=$((witness_watched + _w_witness_watched))
   witness_hard=$((witness_hard + _w_witness_hard))
   witness_warn=$((witness_warn + _w_witness_warn))
   _suite_account
+  rm -rf "${lane_out[_i]}"
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m"
 }
 _lane_wait_n=0

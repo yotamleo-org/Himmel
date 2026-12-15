@@ -425,9 +425,9 @@ if sb=$(mk_sandbox); then
   cat > "$sb/bin/mktemp" <<'SHEOF'
 #!/usr/bin/env bash
 args=("$@")
-# Only the lane's own attempt-log call: no arguments, and a lane's stderr is a
-# file where the main shell's is a pipe.
-if [ ! -e "$P15_FIRED" ] && [ "${#args[@]}" -eq 0 ] && [ -f /dev/stderr ]; then
+case "${args[0]:-}" in -d) is_dir=1 ;; *) is_dir=0 ;; esac
+# Only the lane's own per-suite temp root call: a lane sits one process deeper than the main shell.
+if [ ! -e "$P15_FIRED" ] && [ "$is_dir" -eq 1 ]; then
   p=$PPID; chain=""
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
     case "$(ps -o args= -p "$p" 2>/dev/null)" in
@@ -438,7 +438,7 @@ if [ ! -e "$P15_FIRED" ] && [ "${#args[@]}" -eq 0 ] && [ -f /dev/stderr ]; then
   done
   # chain: the runner's processes, nearest first; the last is the main shell, the one before it a lane.
   set -- $chain
-  if [ "$#" -ge 2 ]; then
+  if [ "$#" -ge 4 ]; then
     : > "$P15_FIRED"
     eval "lane=\${$(($# - 1))}"
     kill -TERM "$lane"
