@@ -127,14 +127,16 @@ def expression(start):
 def report(offset, form):
     print(f"{label} {rel}:{source.count(chr(10), 0, offset)+1} {form}")
 
+def is_bracketed_writer_access(match):
+    return (match[0][1:-1] in ("openTelemetryWriter", "backupTelemetryHistory")
+            and re.search(r"(?:[\w$)\]]|\?\.)\s*\[\s*$", match.string[: match.start()])
+            and re.match(r"\s*\]", match.string[match.end() :]))
+
 def blank(match, strings):
     text = match[0]
     if not strings and text[0] in "\"'`":
         return text
-    # A writer name quoted inside bracket access is a call, not prose.
-    if (text[1:-1] in ("openTelemetryWriter", "backupTelemetryHistory")
-            and re.search(r"(?:[\w$)\]]|\?\.)\s*\[\s*$", match.string[: match.start()])
-            and re.match(r"\s*\]", match.string[match.end() :])):
+    if is_bracketed_writer_access(match):
         return text
     return re.sub(r"[^\n]", " ", text)
 
@@ -272,7 +274,6 @@ def code_point(number):
 
 
 def ansi_c(body):
-    """The text bash makes of the inside of `$'...'`."""
     def decode(m):
         hex2, braced, hex4, hex8, octal, control, other = m.groups()
         if octal:
@@ -1101,8 +1102,7 @@ class Closure:
             return self.exception(rel, line, text, "missing or untracked target")
         return found
 
-    def default_command(self, rel, word):
-        """`${V:-gh}`, inline or assigned, runs its literal default."""
+    def literal_default_of(self, rel, word):
         if len(word.parts) == 2 and word.parts[0] == ("lit", ""):
             part = word.parts[1]
         elif len(word.parts) == 1:
@@ -1263,8 +1263,8 @@ class Closure:
         name = first.literal
         if name in ("cd", "pushd"):
             self.moved.add((rel, self.scope))
-        if name is None and self.default_command(rel, first):
-            name = self.default_command(rel, first)
+        if name is None and self.literal_default_of(rel, first):
+            name = self.literal_default_of(rel, first)
             literal = Word(first.start)
             literal.end, literal.raw, literal.parts = first.end, first.raw, [("lit", name)]
             words = [literal] + words[1:]
@@ -1302,7 +1302,6 @@ class Closure:
                         self.file_edge(rel, line(first), source[words[k].start : target.end], target, anchors, bind)
 
     def changes_directory(self, rel, dirs, seen):
-        """A sourced file runs in its caller's shell, so its `cd` moves the caller."""
         if rel in seen or not exists(rel):
             return False
         seen.add(rel)
