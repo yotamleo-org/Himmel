@@ -2228,9 +2228,9 @@ SHEOF
     cat > "$sb35/bindcheck.sh" <<'SHEOF'
 . "$1/helper.sh"
 mount --bind "$1/tree" "$1/home/bindtree" || exit 9
-mount --bind "$1/tree" "$1/home/bindparent/nested" || exit 9
-mkdir -p "$1/home/dir\\tname/nested"
-mount --bind "$1/tree" "$1/home/dir\\tname/nested" || exit 9
+mount --bind "$1/tree" "$1/home/bindparent/nested" || exit 10
+mkdir -p "$1/home/dir\\tname/nested" || exit 10
+mount --bind "$1/tree" "$1/home/dir\\tname/nested" || exit 10
 _sbx_is_same_or_ancestor "$1/home/bindtree" "$1/tree/scripts/ci" || exit 11
 _sbx_is_same_or_ancestor "$1/home/bindtree" "$1/other" && exit 12
 _sbx_no_submount "$1/home/bindparent" && exit 13
