@@ -503,6 +503,68 @@ deny "a piped rg --files still lists the root" "cd ~/himmel_tmp && cat x | rg --
 deny "a piped grep -r still searches the root" "cd ~/himmel_tmp && cat x | grep -r foo"
 deny "a piped rg with a root path still searches the root" "cat x | rg foo ~/himmel_tmp"
 
+PAYLOAD_CWD=$root_cwd/ticket-a deny "an oversized find .. from a ticket directory cwd" "find .. # $pad"
+PAYLOAD_CWD=$root_cwd/ticket-a deny "an oversized grep -r from a ticket directory cwd" "grep -r x ../ # $pad"
+PAYLOAD_CWD=$root_cwd deny "an oversized find from a root cwd" "find . # $pad"
+PAYLOAD_CWD=$root_cwd/ticket-a allow "an oversized command with no walk tool from a ticket cwd" "echo hi # $pad"
+PAYLOAD_CWD=/srv allow "an oversized find from a cwd outside the root" "find .. # $pad"
+
+deny "an interpreter walk of a quote-split root argument" "python3 -c 'import os,sys; print(list(os.walk(sys.argv[1])))' ~/himmel_\"tmp\""
+deny "an interpreter walk of a backslash-split root argument" "python3 -c 'import os,sys; print(list(os.walk(sys.argv[1])))' ~/himmel_\\tmp"
+allow "an interpreter walk of a quote-split ticket directory" "python3 -c 'import os,sys; print(list(os.walk(sys.argv[1])))' ~/himmel_\"tmp\"/ticket-a"
+
+deny "an fd dup keeps the find path in one segment" "find 2>&1 ~/himmel_tmp -type f"
+deny "a >&2 dup keeps the find path in one segment" "find >&2 ~/himmel_tmp -type f"
+deny "a <&0 dup keeps the find path in one segment" "find <&0 ~/himmel_tmp -type f"
+deny "a &> redirect target is not a find path" "cd ~/himmel_tmp && find &>out"
+amp='&'
+deny "an ${amp}>> redirect target is not a find path" "cd ~/himmel_tmp && find ${amp}>>out"
+deny "a >& file target is not a find path" "cd ~/himmel_tmp && find >&out"
+allow "a bounded find with an fd dup" "find ~/himmel_tmp -maxdepth 1 2>&1"
+allow "a find of a ticket directory with an fd dup" "find ~/himmel_tmp/ticket-a -type f 2>&1"
+allow "a find outside the root with an fd dup" "cd /srv && find . 2>&1 >/dev/null"
+deny "a background command still splits after an fd dup" "cd ~/himmel_tmp && true 2>&1 & find ."
+
+deny "a brace group that feeds a pipe keeps the root" "cd ~/himmel_tmp && { cd /; printf x; } | cat; find ."
+deny "a nested brace group that feeds a pipe keeps the root" "cd ~/himmel_tmp && { { cd /; }; printf x; } | cat; find ."
+deny "a brace group run in the background keeps the root" "cd ~/himmel_tmp && { cd /; } & find ."
+deny "a brace group fed by a pipe keeps the root" "cd ~/himmel_tmp && cat x | { cd /; cat; }; find ."
+allow "a brace group in the shell leaves the root" "cd ~/himmel_tmp && { cd /srv; } && find ."
+allow "a brace group in the shell keeps a cd out of the root" "cd /srv && { cd /srv/cache; } && find ."
+allow "a piped brace group does not enter the root" "cd /srv && { cd ~/himmel_tmp; } | cat; find ."
+
+d11=a/b/c/d/e/f/g/h/i/j/k
+up10=../../../../../../../../../..
+deny "eleven levels down and eleven cd .. back is the root" "cd ~/himmel_tmp/$d11 && cd $up10/.. && find ."
+allow "eleven levels down and ten cd .. back is below the root" "cd ~/himmel_tmp/$d11 && cd $up10 && find ."
+deny "a find path eleven levels up reaches the root" "cd ~/himmel_tmp/$d11 && find $up10/.. -type f"
+deny "pushd to a deep directory and cd .. back to the root" "pushd ~/himmel_tmp/$d11 && cd $up10/.. && find ."
+deny "popd restores a multi-digit entry below the root" "cd /srv && pushd ~/himmel_tmp/$d11 && pushd /srv && popd && cd $up10/.. && find ."
+allow "popd back to a deep entry stays below the root" "cd /srv && pushd ~/himmel_tmp/$d11 && pushd /srv && popd && find ."
+
+deny "bash -s with positional arguments reads its script from stdin" "bash -s -- ticket <<'EOF'"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "bash -s with a positional argument and no dashes" "bash -s ticket <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+deny "sh -s with a positional argument" "sh -s x <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+allow "a bounded find in a bash -s heredoc" "bash -s -- ticket <<'EOF'"$'\n'"find ~/himmel_tmp -maxdepth 1"$'\n'"EOF"
+allow "a script operand without -s is not shell input" "bash run.sh ticket <<EOF"$'\n'"find ~/himmel_tmp -type f"$'\n'"EOF"
+
+deny "env -C composes with a second env -C ." "env -C ~/himmel_tmp env -C . find ."
+deny "env -C composes with a second env -C .." "env -C ~/himmel_tmp/ticket-a env -C .. find ."
+deny "env --chdir composes with env -C" "env --chdir=~/himmel_tmp env -C ./ find ."
+allow "env -C composes into a subdirectory" "env -C ~/himmel_tmp env -C ticket-a find ."
+allow "env -C composes out of the root" "env -C ~/himmel_tmp env -C /srv find ."
+
+deny "xargs -l with no value does not consume the command" "cd ~/himmel_tmp && printf x | xargs -l find"
+deny "xargs -i with no value does not consume the command" "xargs -i find ~/himmel_tmp -type f"
+deny "xargs -e with no value does not consume the command" "xargs -e find ~/himmel_tmp -type f"
+deny "xargs -L takes a value" "xargs -L 1 find ~/himmel_tmp -type f"
+deny "xargs -I takes a value beside -l" "xargs -l -I X find ~/himmel_tmp -type f"
+allow "a bounded find behind xargs -l" "xargs -l find ~/himmel_tmp -maxdepth 1"
+
+deny "a piped ack --nofilter searches the root" "cd ~/himmel_tmp && printf x | ack --nofilter needle"
+deny "an ack --nofilter with no pipe searches the root" "cd ~/himmel_tmp && ack --nofilter needle"
+allow "a piped ack searches its stdin" "cd ~/himmel_tmp && printf x | ack needle"
+
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
     echo "ok   deny text: the steer names ls, ls -la, stat and find -maxdepth, and no du -sh"; pass=$((pass + 1))
