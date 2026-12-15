@@ -16,6 +16,7 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3')" ;; esac; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/judge-ladder-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+export HOME="$WORK" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
 export JUDGE_LADDER_STATE="$WORK/state"
 export JUDGE_LADDER_NOW=1000000
 export JUDGE_LADDER_FABLE_CAP=1 JUDGE_LADDER_OPUS_CAP=2 JUDGE_LADDER_SONNET_CAP=3
@@ -89,12 +90,12 @@ run convene seatAlias cheap --delta finding >/dev/null; [ "$?" = 0 ] && pass "ch
 out="$(run resolve claudeAgent cheap)"; [ "$?" = 0 ] && [ "$out" = "claude-sonnet-5-5 high" ] && pass "resolve claudeAgent cheap" || fail "resolve claudeAgent cheap ($out)"
 out="$(run resolve claudeAgent_console-judge mid)"; [ "$?" = 0 ] && [ "$out" = "claude-opus-5-5 high" ] && pass "resolve claudeAgent_* mid" || fail "resolve claudeAgent_* mid ($out)"
 out="$(run resolve claudeAgent top)"; [ "$?" = 0 ] && [ "$out" = "claude-fable-5-2 high" ] && pass "resolve claudeAgent top" || fail "resolve claudeAgent top ($out)"
-for tier in cheap mid top; do
-  run resolve codex "$tier" >/dev/null; [ "$?" = 2 ] && pass "resolve codex $tier is refused (rc 2)" || fail "resolve codex $tier not refused"
-done
+run resolve codex cheap >/dev/null; [ "$?" = 2 ] && pass "unranked codex cheap refused" || fail "codex cheap not refused"
+out="$(run resolve codex mid)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.3-astra high" ] && pass "resolve codex mid" || fail "resolve codex mid ($out)"
+out="$(run resolve codex top)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.3-astra xhigh" ] && pass "resolve codex top" || fail "resolve codex top ($out)"
 out="$(cd "$HERE/../../.." && node --input-type=module -e "import { effectiveJudgeClass } from './scripts/lib/judge-calibration.mjs'; console.log(String(effectiveJudgeClass('codex','gpt-6.2-sol','high')));" 2>&1)"
-[ "$out" = "null" ] && pass "effectiveJudgeClass(codex, gpt-6.2-sol, high) is null" || fail "effectiveJudgeClass(codex, gpt-6.2-sol, high) = [$out]"
-out="$(run resolve antigravity cheap)"; [ "$?" = 0 ] && [ "$out" = "gemini-4-hydrogen high" ] && pass "resolve antigravity cheap" || fail "resolve antigravity cheap ($out)"
+[ "$out" = "deep" ] && pass "effectiveJudgeClass(codex, gpt-6.2-sol, high) is deep" || fail "effectiveJudgeClass(codex, gpt-6.2-sol, high) = [$out]"
+run resolve antigravity cheap >/dev/null; [ "$?" = 2 ] && pass "judge-denied Hydrogen refused" || fail "judge-denied Hydrogen admitted"
 out="$(run resolve antigravity_creative mid)"; [ "$?" = 0 ] && [ "$out" = "gemini-4-neon high" ] && pass "resolve antigravity_* mid" || fail "resolve antigravity_* mid ($out)"
 run resolve antigravity top >/dev/null; [ "$?" = 2 ] && pass "unranked antigravity top is refused (rc 2)" || fail "antigravity top not refused"
 for unranked in cursor grok acpRegistry_github_copilot; do
