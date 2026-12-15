@@ -3,6 +3,7 @@
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
 KP=HIMMEL
 set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (check26.sh refuses other platforms)" >&2; exit 2; }
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 

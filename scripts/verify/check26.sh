@@ -47,16 +47,16 @@ trap 'cleanup; exit 143' TERM INT HUP
 unmatched="" pkg_dirs="" klass="" reason="" verdict=""
 json_list() { printf '%s\n' "$1" | awk 'NF' | jq -R . | jq -cs .; }
 write_row() {
-    local wall_ms
+    local wall_ms row
     case "$pr" in ''|*[!0-9]*) return 0 ;; esac
     [ -n "$gitdir" ] || return 0
     wall_ms=$(( ($(date +%s) - start) * 1000 ))
     mkdir -p "$gitdir/verify" 2>/dev/null || return 0  # swallow-ok: an unwritable ledger never changes the verdict
-    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson pr "$pr" --arg head "$head" --arg mode "$mode" \
+    row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson pr "$pr" --arg head "$head" --arg mode "$mode" \
         --arg verdict "$verdict" --arg class "$klass" --arg reason "$reason" --argjson wall "$wall_ms" \
         --argjson unmatched "$(json_list "$unmatched")" --argjson pkg "$(json_list "$pkg_dirs")" \
-        '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' \
-        >> "${ledger:-$gitdir/verify/check26.jsonl}" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
+        '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0  # swallow-ok: an unbuildable row never changes the verdict
+    printf '%s\n' "$row" >> "${ledger:-$gitdir/verify/check26.jsonl}" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict
 }
 
 finish() {
@@ -80,7 +80,7 @@ finish() {
 [ -z "$usage_err" ] || finish unread "" "usage ($usage_err)"
 case "$pr" in ''|*[!0-9]*) finish unread "" "usage (--pr needs digits)" ;; esac
 [[ $head =~ ^[0-9a-f]{40}$ ]] || finish unread "" "usage (--head needs 40 hex)"
-[ -n "$names" ] && [ -f "$names" ] || finish unread "" "usage (--names needs a file)"
+[ -n "$names" ] && [ -f "$names" ] && [ -r "$names" ] || finish unread "" "usage (--names needs a file)"
 [ -n "$gitdir" ] || gitdir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gitdir=""
 [ -n "$gitdir" ] || finish unread "" "usage (cannot resolve the git directory)"
 ledger="$gitdir/verify/check26.jsonl"
@@ -96,6 +96,7 @@ while IFS=$'\t' read -r st a b; do
         M|T) present="$present$a$NL"; modified="$modified$a$NL"; allpaths="$allpaths$a$NL" ;;
         D) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;;
         R*|C*) present="$present$b$NL"; added="$added$b$NL"; allpaths="$allpaths$b$NL"
+            case "$st" in R100) ;; R*) modified="$modified$a$NL" ;; esac
             case "$st" in R*) deleted="$deleted$a$NL"; allpaths="$allpaths$a$NL" ;; esac ;;
     esac
 done < "$names"
@@ -153,11 +154,13 @@ n_commits=$(git rev-list --no-merges "$base..$head" 2>/dev/null | wc -l | tr -d 
 if [ "$n_commits" = 1 ]; then
     rv=$(git log -1 --format=%B "$head" 2>/dev/null | sed -n 's/^This reverts commit \([0-9a-f]\{40\}\).*/\1/p' | head -n 1)
     if [ -n "$rv" ] && git merge-base --is-ancestor "$rv" refs/remotes/origin/main 2>/dev/null; then
-        pid_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
-        pid_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
-        txt_pr=$(git diff -U0 "$base" "$head" 2>/dev/null | grep -E '^[-+\\]' | grep -vE '^(\+\+\+|---) ')
-        txt_rv=$(git diff -U0 "$rv" "$rv^" 2>/dev/null | grep -E '^[-+\\]' | grep -vE '^(\+\+\+|---) ')
-        [ -z "$pid_pr" ] || [ "$pid_pr" != "$pid_rv" ] || [ "$txt_pr" != "$txt_rv" ] || finish not-required "revert" "not required (revert of a main commit)"
+        rv_dir=$(mktemp -d "${TMPDIR:?}/check26-rv.XXXXXX" 2>/dev/null) || rv_dir=""  # prim-ok: the helper sources no prim.sh  # swallow-ok: no scratch skips the exemption and the PR is judged on its merits
+        rv_tree=""
+        if [ -n "$rv_dir" ]; then
+            rv_tree=$(GIT_INDEX_FILE="$rv_dir/idx" git read-tree "$base" 2>/dev/null && git diff "$rv^" "$rv" 2>/dev/null | GIT_INDEX_FILE="$rv_dir/idx" git apply -R --cached 2>/dev/null && GIT_INDEX_FILE="$rv_dir/idx" git write-tree 2>/dev/null) || rv_tree=""  # swallow-ok: a failed reverse apply means no exemption
+            rm -rf -- "$rv_dir"
+        fi
+        [ -z "$rv_tree" ] || [ "$rv_tree" != "$(git rev-parse "$head^{tree}" 2>/dev/null)" ] || finish not-required "revert" "not required (revert of a main commit)"
     fi
 fi
 [ "$runtime_all" != "scripts/verify/gate-mode" ] || finish not-required "" "gate mode change (trust review owns it)"

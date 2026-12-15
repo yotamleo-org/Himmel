@@ -435,7 +435,50 @@ OUT="$(timeout 10 bash "$CHECK" --pr 7 --head nothex --names "$SUITE/names" --an
 has "26bs: a bad head with an explicit git dir reports usage" "$OUT" "usage (--head needs 40 hex)"
 lacks "26bs: and hits no unbound variable" "$OUT" "unbound"
 
-[ "$(git -C "$ROOT" diff origin/main -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
+reset_sides
+git checkout -q --detach "$C0"; git clean -fdq
+put scripts/x/hs.sh "$(printf '[a]\nx=1\n[b]\nx=2')"; git add -A; git commit -q -m "chore: hs base"
+put scripts/x/hs.sh "$(printf '[a]\nx=2\n[b]\nx=2')"; git add -A; git commit -q -m "feat: hs"
+HSO=$(git rev-parse HEAD)
+put scripts/x/hs.sh "$(printf '[a]\nx=2\n[b]\nx=1')"; git add -A; git commit -q -m "Revert hs" -m "This reverts commit $HSO."
+HSR=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$HSO"
+git diff --name-status -M "$HSO" "$HSR" > "$SUITE/names"
+HEAD="$HSR"
+BASE="$HSO" run
+BASE=""
+lacks "26bu: a revert applied to the wrong section is not exempt" "$OUT" "revert of a main commit"
+git update-ref refs/remotes/origin/main "$C0"
+
+reset_sides
+git checkout -q --detach "$C0"; git clean -fdq
+put scripts/x/rn.sh "$(printf 'l1\nl2\nl3\nl4\nl5\nl6')"; git add -A; git commit -q -m "chore: rn base"
+RNB=$(git rev-parse HEAD)
+git mv scripts/x/rn.sh scripts/x/rn2.sh
+printf 'l7\n' >> scripts/x/rn2.sh
+drv 9001 fix
+git add -A; git commit -q -m "fix: rename and edit"
+HEAD=$(git rev-parse HEAD)
+git diff --name-status -M "$RNB" "$HEAD" > "$SUITE/names"
+side before "opened='scripts/x/rn2.sh'"
+side after1 "opened='scripts/x/rn2.sh'"
+side after2 "opened='scripts/x/rn2.sh'"
+BASE="$RNB" run
+has "26bv: a renamed and edited fix whose Before never opened the old path FAILs" "$OUT" "base never reached the changed code"
+side before "opened='scripts/x/rn.sh'"
+BASE="$RNB" run
+BASE=""
+has "26bv: and passes when Before opened the old path" "$OUT" "[PASS] 26. verified: fix"
+
+if [ "$(id -u)" -ne 0 ]; then
+    chmod 000 "$SUITE/names"
+    OUT="$(bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --names "$SUITE/names" --anchor "$A" --git-dir "$GD" 2>&1)"; RC=$?
+    chmod 644 "$SUITE/names"
+    has "26bw: an unreadable names file is unread, not not-required" "$OUT" "usage (--names needs a file)"
+fi
+
+FROZEN_MB=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) || FROZEN_MB=""
+[ -n "$FROZEN_MB" ] && git -C "$ROOT" diff --quiet "$FROZEN_MB" HEAD -- scripts/lib/pr_remainder.py scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/proof_wake.py scripts/proof/run.sh && pass "frozen: the owed grammar, owe.sh, proof_wake.py and proof/run.sh are untouched" || bad "frozen files changed"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]
