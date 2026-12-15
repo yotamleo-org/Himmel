@@ -9,8 +9,8 @@ src="$PWD"
 [ -f "$src/scripts/ci/run-shell-tests.sh" ] || fail "runner missing from the checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-12799.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, under its own TMPDIR
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/scripts" "$w/home" "$w/lock" || fail "fixture folders"
-echo host-secret >"$w/home/canary"
+mkdir -p "$w/scripts" "$w/userhome" "$w/lock" || fail "fixture folders"
+echo host-secret >"$w/userhome/canary"
 cat >"$w/scripts/test-home.sh" <<'EOF'
 [ -e "$HOME/canary" ] && exit 1
 : >"$HOME/pollution"
@@ -24,7 +24,7 @@ export HIMMEL_RUNTIME_PREFLIGHT=0 HIMMEL_BATCH_SCOPE=1 SUITE_ROTATE=0
 bad=""
 
 echo "== one small suite, general lock held, a canary in the host HOME"
-out="$(HOME="$w/home" SUITE_LOCK_DIR="$w/lock" SUITE_SLOTS=2 SUITE_SANDBOX=bwrap \
+out="$(HOME="$w/userhome" SUITE_LOCK_DIR="$w/lock" SUITE_SLOTS=2 SUITE_SANDBOX=bwrap \
     bash "$src/scripts/ci/run-shell-tests.sh" --scan-repo-of-script "$w/scripts" 2>&1)"; rc=$?
 case "$out" in
     *'REFUSED: another run'*) echo "run: refused behind the held lock"; bad="$bad queued-behind-full-run" ;;
@@ -33,7 +33,7 @@ case "$out" in
     *) printf '%s\n' "$out"; bad="$bad runner-did-not-run" ;;
 esac
 echo "exit $rc"
-if [ -e "$w/home/pollution" ]; then
+if [ -e "$w/userhome/pollution" ]; then
     echo "host HOME after the run: polluted"
     bad="$bad host-home-written"
 else
