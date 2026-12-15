@@ -33,7 +33,7 @@ INV_ALLOW_HOME=(
     'parent directories of the removed unit and shims, directories only (a shim or qmd-daemon.service inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
 )
 INV_ALLOW_TMP=(
-    'bun, node-gyp and Claude Code scratch under /tmp::bunx-[0-9]+-node-gyp@latest(/bun\.lock|/package\.json|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
+    'bun, node-gyp and Claude Code scratch under /tmp::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
 )
 inv_allow_default() {
     local e home="" tmp=""
@@ -476,7 +476,9 @@ inv_offenders() {
         rows="$(grep -v -E -- "$INV_ALLOW" <<<"$rows")"
         [ $? -le 1 ] || { say "inventory allowlist filter failed"; return 4; }
     fi
-    grep . <<<"$rows" || true
+    local _rc=0
+    grep . <<<"$rows" || _rc=$?
+    [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }
 }
 
 mac_leftovers() {

@@ -716,7 +716,7 @@ ln -s "$CASE_DIR/other.service" "$U37/default.target.wants/qmd-daemon.service"
 out37e=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37e=$?
 check "RED37e: uninstall exit status" "$rc37e" "0"
 check "RED37e: an enable link that points at another file is left alone" "$(readlink "$U37/default.target.wants/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/other.service"
-check "RED37e: the himmel unit itself is still removed" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37e: the himmel unit itself is still removed" "$([ -e "$U37/qmd-daemon.service" ] || [ -L "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
 
 new_case red37f
 _red37_seed
@@ -736,6 +736,13 @@ cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g-keep"
 out37g=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g=$?
 check "RED37g: a unit with a second ExecStart survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g-keep")"
 
+new_case red37g2
+_red37_seed
+printf 'ExecStart = /bin/true\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g2-keep"
+out37g2=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g2=$?
+check "RED37g2: a unit with a second ExecStart spelled with spaces around = survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g2-keep")"
+
 new_case red37h
 _red37_seed
 rm -f "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
@@ -743,6 +750,6 @@ ln -s "$CASE_DIR/no-such-unit" "$U37/qmd-daemon.service"
 out37h=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37h=$?
 check "RED37h: uninstall exit status" "$rc37h" "0"
 check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
-unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37h rc37h
+unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37h rc37h
 
 uninstall_prov_finish

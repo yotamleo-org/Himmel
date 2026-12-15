@@ -206,6 +206,9 @@ check "inventory verdict: a leftover /tmp path of himmel's is an offender, bun a
 printf 'd\t755\t0\t/tmp/claude-1000/himmel-leftover\t\nd\t755\t0\t/tmp/bunx-1000-node-gyp@latest/himmel-leftover\t\nd\t755\t0\t/tmp/bunx-1000-node-gyp@latest/node_modules/abbrev\t\n' >>"$INV/inv-uninstalled/tmp.meta"
 check "inventory verdict: a himmel leftover under /tmp/claude-1000 is an offender" inlib 'grep -q -F /tmp/claude-1000/himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: a himmel leftover directly under the bunx node-gyp dir is an offender" inlib 'grep -q -F /tmp/bunx-1000-node-gyp@latest/himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
+printf 'f\t644\t1\t/tmp/bunx-1000-node-gyp@latest/bun.lock.himmel-leftover\t\nf\t644\t1\t/tmp/bunx-1000-node-gyp@latest/package.json.himmel-leftover\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a himmel file named like bun.lock with a suffix is an offender" inlib 'grep -q -F bun.lock.himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: a himmel file named like package.json with a suffix is an offender" inlib 'grep -q -F package.json.himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: the bunx node_modules tree stays allowed" inlib '! grep -q -F node_modules <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: an allowlist that reads as a grep option does not hide offenders" inlib 'INV_ALLOW="-e.*"; o="$(inv_offenders "$1")"; grep -q -F /tmp/himmel-leftover <<<"$o"' "$INV"
 

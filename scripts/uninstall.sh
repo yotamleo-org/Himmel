@@ -2835,9 +2835,9 @@ done
 remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  [ "$(grep -c '^Description=' "$1" 2>/dev/null)" = 1 ] || return 1
+  [ "$(grep -c '^[[:space:]]*Description[[:space:]]*=' "$1" 2>/dev/null)" = 1 ] || return 1
   grep -qx 'Description=Himmel qmd search server (starts before the chief and workers)' "$1" 2>/dev/null || return 1
-  [ "$(grep -c '^ExecStart=' "$1" 2>/dev/null)" = 1 ] || return 1
+  [ "$(grep -c '^[[:space:]]*ExecStart[[:space:]]*=' "$1" 2>/dev/null)" = 1 ] || return 1
   grep -Eqx 'ExecStart=/usr/bin/env bash "/[^"]*/ensure-qmd-daemon\.sh"' "$1" 2>/dev/null
 }
 qmd_boot_link_is_ours() {
