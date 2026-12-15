@@ -2851,6 +2851,16 @@ if [ -n "${FAIL_LOG_DIR:-}" ] && [ "${RST_SENTINEL_DIR:-}" != "$FAIL_LOG_DIR" ];
   export RST_SENTINEL_DIR="$FAIL_LOG_DIR"
   rm -f "$FAIL_LOG_DIR/.run-complete"
 fi
+_lane_retire_live() {
+  [ -n "${_lane_live:-}" ] || return 0
+  if printf '_live_complete=1\n' > "$_lane_live.$_attempt.3"; then
+    return 0
+  fi
+  [ ! -e "$_lane_live.$_attempt.1" ] || : > "$_lane_live.$_attempt.1"
+  [ ! -e "$_lane_live.$_attempt.2" ] || : > "$_lane_live.$_attempt.2"
+  rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2" "$_lane_live.$_attempt.3"
+  exit 2
+}
 _suite_attempts() {
   _attempt=1
   first_rc=""
@@ -2914,6 +2924,7 @@ _suite_attempts() {
   if [ -n "${_lane_live:-}" ]; then
     if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
       "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.$_attempt.1"; then
+      : > "$_lane_live.$_attempt.1" 2>/dev/null
       rm -f "$_lane_live.$_attempt.1"
       _lane_worker_stop
       exit 2
@@ -2943,13 +2954,11 @@ _suite_attempts() {
     if [ "$capped" -eq 0 ]; then
       if ! printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.$_attempt.2"; then
         _lane_worker_stop
-        rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2"
+        _lane_retire_live
         exit 2
       fi
     else
-      if ! rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2" || [ -e "$_lane_live.$_attempt.1" ] || [ -e "$_lane_live.$_attempt.2" ]; then
-        exit 2
-      fi
+      _lane_retire_live
     fi
   fi
 
@@ -2958,11 +2967,7 @@ _suite_attempts() {
   [ "$capped" -eq 0 ] || _live_pgid=""
   _live_check "$_live_pgid"
   _live_rc=$?
-  if [ -n "${_lane_live:-}" ]; then
-    if ! rm -f "$_lane_live.$_attempt.1" "$_lane_live.$_attempt.2" || [ -e "$_lane_live.$_attempt.1" ] || [ -e "$_lane_live.$_attempt.2" ]; then
-      exit 2
-    fi
-  fi
+  _lane_retire_live
   suite_pid='' watch_pid=''
   if [ -n "$_survivors" ]; then
     live_msgs="${live_msgs}${_survivors}
@@ -3215,8 +3220,9 @@ _lane_launch() {
 }
 _lane_recover_live() {
   local _f="" _k
-  for _k in 2.2 2.1 1.2 1.1; do
+  for _k in 2.3 2.2 2.1 1.3 1.2 1.1; do
     if grep -qxF '_live_complete=1' "$1/live.$_k" 2>/dev/null; then
+      case "$_k" in *.3) return 0 ;; esac
       _f="$1/live.$_k"
       break
     fi
