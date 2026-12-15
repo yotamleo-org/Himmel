@@ -4,11 +4,11 @@
 // session's own usage), derived (a counted total split by the last-tool rule), unpriced (a call's model has no price row).
 // A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { StringDecoder } from "node:string_decoder";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
 import { readPhaseCostTelemetry, uiReadsTelemetry } from "../telemetry/read.mjs";
@@ -39,14 +39,24 @@ const KEY_RE = /\[?\b[A-Z][A-Z0-9]*-\d+\b[^\s,\]]*\]?/g;
 const plain = (s: string) => s.replace(KEY_RE, "").replace(/\s+/g, " ").trim();
 const modelLabel = (m: string) => m.split(",").map(plain).filter(Boolean).join(", ") || "unknown model";
 
+function hasStore(env: Env): boolean {
+  const file = storeFile(env);
+  if (existsSync(file)) return true;
+  try { return readdirSync(dirname(file)).some((n) => n.startsWith(`${basename(file)}.`)); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e; }
+}
+
 export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
   let out: string;
   try {
     out = execFileSync("bash", [READ, "--phase-cost", ...(day ? ["--day", day] : [])], {
       env: { PATH: env.PATH, HOME: env.HOME, HIMMEL_USAGE_STORE: env.HIMMEL_USAGE_STORE },
-      encoding: "utf8", timeout: 65_000, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8", timeout: 65_000, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
     });
-  } catch { return []; }
+  } catch (e) {
+    if (!hasStore(env)) return [];
+    throw new Error(`usage store unreadable: ${String((e as { stderr?: string }).stderr || (e as Error).message).trim()}`);
+  }
   const rows: PhaseCostRow[] = [];
   for (const line of out.split("\n")) {
     let r;

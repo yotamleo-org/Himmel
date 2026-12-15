@@ -1,7 +1,9 @@
 // Passive Prometheus exporter over local flow/quota ledgers.
 // Pure reader: no ledger writes, no process control, no enforcement.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
+import { existsSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { homedir, hostname } from "node:os";
 import type { FlowRunEnd, FlowRunRow, FlowRunStart } from "../telegram/flow-run-ledger";
 import {
@@ -1327,14 +1329,62 @@ function evalRegressed(spec: EvalSpec | null, base: number | null, cand: number 
   return (hi ? base - cand : cand - base) > width + EPS;
 }
 
-function evalRunsMetrics(path: string, thresholdsPath: string, nowMs: number): { lines: string[]; comments: string[] } {
-  if (!existsSync(path)) return { lines: [], comments: [] };
+function canonical(path: string): string {
+  let at = path;
+  for (let hop = 0; hop < 40; hop++) {
+    try { return realpathSync(at); } catch { try { at = resolve(dirname(at), readlinkSync(at)); } catch { break; } }
+  }
+  return at;
+}
+
+function hasArchives(path: string): boolean {
+  const real = canonical(path);
+  if (existsSync(real + ".journal.json")) return true;
+  const manifest = real + ".manifest.json";
+  if (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, "utf8")).generation > 0)) return true;
+  const prefix = basename(real) + ".";
+  try {
+    return readdirSync(dirname(real)).some((n) => n.startsWith(prefix) && n.endsWith(".jsonl.zst"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+async function archivedEvalRuns(path: string, env: Record<string, string | undefined>): Promise<string> {
+  const registry = env.HIMMEL_LEDGER_REGISTRY || join(import.meta.dir, "ledgers.json");
+  const args = [join(import.meta.dir, "compact-ledgers.mjs"), "--registry", registry, "--id", "eval-runs", "--read"];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const out = await promisify(execFile)("node", args, {
+        env: { ...env, HIMMEL_EVAL_RUNS_LEDGER: resolve(path) } as NodeJS.ProcessEnv,
+        encoding: "utf8", maxBuffer: 512 * 1024 * 1024, timeout: 60_000,
+      });
+      return out.stdout;
+    } catch (e) {
+      const stderr = String((e as { stderr?: string }).stderr || (e as Error).message);
+      if (attempt >= 20 || !stderr.includes("ledger lock busy")) throw new Error(`archived eval-runs unreadable: ${stderr}`);
+      await Bun.sleep(250);
+    }
+  }
+}
+
+async function evalRunsMetrics(path: string, thresholdsPath: string, nowMs: number, env: Record<string, string | undefined>): Promise<{ lines: string[]; comments: string[] }> {
   let text: string;
   try {
-    text = readFileSync(path, "utf8");
+    let hot: string | null = null;
+    if (!hasArchives(path)) {
+      if (!existsSync(path)) return { lines: [], comments: [] };
+      hot = readFileSync(path, "utf8");
+    }
+    text = hot !== null && !hasArchives(path) ? hot : await archivedEvalRuns(path, env);
   } catch (e) {
     const message = e instanceof Error && e.message ? e.message : "eval ledger read failed";
-    return { lines: [], comments: [`# himmel_eval_* omitted: ${message.replace(/\s+/g, " ").trim()}`] };
+    const failed: string[] = [];
+    addFamily(failed, "himmel_eval_ledger_read_error", "1 when the eval-runs ledger or one of its archive generations could not be read; every himmel_eval_* metric is then absent, not zero.", "gauge", [
+      sample("himmel_eval_ledger_read_error", {}, 1),
+    ]);
+    return { lines: failed, comments: [`# himmel_eval_* omitted: ${message.replace(/\s+/g, " ").trim()}`] };
   }
   const byEval = new Map<string, EvalRunRow[]>();
   let skipped = 0;
@@ -1478,7 +1528,7 @@ export async function renderMetrics(options: RenderMetricsOptions = {}): Promise
   lines.push(...quota.comments);
   lines.push(...quota.lines);
 
-  const evalRuns = evalRunsMetrics(evalRunsPath, options.evalThresholdsPath ?? defaultEvalThresholdsPath(env), nowMs);
+  const evalRuns = await evalRunsMetrics(evalRunsPath, options.evalThresholdsPath ?? defaultEvalThresholdsPath(env), nowMs, env);
   lines.push(...evalRuns.comments);
   lines.push(...evalRuns.lines);
 
