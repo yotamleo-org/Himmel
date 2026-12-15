@@ -124,7 +124,7 @@ himmel_ref_verdict() {
   git -C "$top" cat-file -e "$ref:scripts/hooks/wire-hook-bash.mjs" 2>/dev/null || refuse "not a himmel tree: $dir at $ref"
   added=()
   while IFS= read -r name; do added+=("$name"); done < <(hooks_added_by_branch "$ref")
-  work="$(mktemp -d "${TMPDIR:-/tmp}/launch-guard-ref.XXXXXX")" || refuse "mktemp failed" # prim-ok: removed two lines below on every path
+  work="$(mktemp -d -t launch-guard-ref.XXXXXX)" || refuse "mktemp failed" # prim-ok: removed two lines below on every path
   if git -C "$top" show "$ref:.claude/settings.json" >"$work/settings.json" 2>/dev/null; then
     if node "$HERE/launch-guard-p.mjs" "$anchor" "$work/settings.json" ${added[@]+"${added[@]}"} >/dev/null 2>&1 \
        || settings_on_main_history "$work/settings.json" "$ref"; then

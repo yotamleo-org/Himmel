@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016
+# SC2031: anchor is never reassigned here; -x sees the CLI block of a lib sourced in a subshell.
+# shellcheck disable=SC2015,SC2016,SC2031
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel) || exit 1
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 . "$repo_root/scripts/lib/canon-path.sh"
 . "$repo_root/scripts/lib/sha256-bin.sh"
+. "$repo_root/scripts/lib/fixture-tempdir.sh"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 ok() { echo "ok: $1"; }
@@ -15,7 +17,7 @@ command -v node >/dev/null 2>&1 || fail "node required"
 command -v jq >/dev/null 2>&1 || fail "jq required"
 [ -n "$_SHA256_CMD" ] || fail "sha256sum or shasum required"
 
-work_raw=$(mktemp -d "${TMPDIR:-/tmp}/migrate-scopes.XXXXXX") || fail "mktemp failed" # prim-ok: the EXIT trap below removes it
+work_raw=$(fixture_mktemp_dir) || fail "mktemp failed"
 trap 'rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 
