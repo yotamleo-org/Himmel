@@ -98,7 +98,7 @@ fi
 for f in "$w"/check-*.out; do
     name=${f##*/}
     echo "output of the ${name%.out} check:"
-    head -n 5 "$f" | sed -E 's/[0-9A-Za-z_.\/-]{16,}/<long>/g' | cut -c1-160
+    cat "$f"
 done
 echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
