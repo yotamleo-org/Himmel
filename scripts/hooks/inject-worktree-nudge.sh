@@ -46,6 +46,11 @@ _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$_wn_root" ] || exit 0
 _wn_root="${_wn_root%/}"
 
+if [ -f "$_wn_root/.git" ]; then
+    if _wn_note="$(bash "$(dirname "${BASH_SOURCE[0]}")/../setup/refresh-worktree-plugins.sh" --path "$_wn_root" 2>&1)"; then :; fi
+    [ -z "${_wn_note:-}" ] || printf '<system-reminder>\n%s\n</system-reminder>\n' "$_wn_note"
+fi
+
 if [ -f "$_wn_root/.env" ]; then
     # shellcheck source=/dev/null
     . "$(dirname "${BASH_SOURCE[0]}")/../lib/load-dotenv.sh"

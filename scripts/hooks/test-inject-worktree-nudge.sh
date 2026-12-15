@@ -80,6 +80,31 @@ empty "T8 single-writer marker silent" "$(run 1 "$SANDBOX/swrepo")"
 run 1 "$SANDBOX/mainrepo" >/dev/null 2>&1; is0 "T9 emit path exits 0" "$?"
 run 1 "$SANDBOX/plain" >/dev/null 2>&1; is0 "T9b silent path exits 0" "$?"
 
+WT="$(cd "$SANDBOX/wtrepo/.claude/worktrees/feat+x" && pwd -P)"
+PRIM="$(cd "$SANDBOX/wtrepo" && pwd -P)"
+IPJ="$SANDBOX/installed_plugins.json"
+mkipj() {
+    cat > "$IPJ" <<JSON
+{"version":2,"plugins":{"himmel-ops@himmel":[
+ {"scope":"user","version":"0.4.280"},
+ {"scope":"project","version":"0.4.240","projectPath":"$WT"},
+ {"scope":"project","version":"0.4.240","projectPath":"$PRIM"}]}}
+JSON
+}
+paths() { jq -r '.plugins["himmel-ops@himmel"][] | (.projectPath // "user")' "$IPJ" | tr '\n' ' '; }
+mkipj
+out=$(run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ")
+case "$(paths)" in *"$WT"*) fail "T10 linked worktree resume prunes its stale entry" ;; *) pass "T10 linked worktree resume prunes its stale entry" ;; esac
+case "$(paths)" in *"$PRIM"*) pass "T10b primary checkout entry left alone" ;; *) fail "T10b primary checkout entry left alone" ;; esac
+has "T10c prune notice reaches the session" "$out" "pruned stale project-scope entries"
+mkipj
+run off "$PRIM" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null
+case "$(paths)" in *"$WT"*"$PRIM"*) pass "T11 primary checkout resume prunes nothing" ;; *) fail "T11 primary checkout resume prunes nothing" ;; esac
+mkipj
+run 1 "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null; is0 "T12 prune path exits 0" "$?"
+printf '%s\n' '{"version":2,"plugins":' > "$IPJ"
+run off "$WT" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" >/dev/null; is0 "T12b unreadable record still exits 0" "$?"
+
 git -C "$SANDBOX/wtrepo" worktree remove --force "$SANDBOX/wtrepo/.claude/worktrees/feat+x" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true
 
