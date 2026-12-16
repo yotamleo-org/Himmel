@@ -152,7 +152,7 @@ check "a readonly GIT_DIR does not prune another repo" test -d "$tmp/D/r/.git/wo
 check "a readonly GIT_DIR does not stop pruning the named repo" absent "$tmp/C/r/.git/worktrees/ro-w"
 plant ro-cdpath-wt "$tmp/scratch/gone/.git"
 (readonly CDPATH="$tmp" && worktree_prune_under "$repo" "$tmp/scratch")
-check "a readonly CDPATH fails closed" test -d "$admin/ro-cdpath-wt"
+check "a readonly CDPATH does not reach the helper" absent "$admin/ro-cdpath-wt"
 
 plant_cd() {
     for side in C D; do
@@ -171,9 +171,32 @@ check "readonly caller names do not redirect the prune" test -d "$tmp/D/r/.git/w
 check "readonly caller names do not stop pruning the named repo" absent "$tmp/C/r/.git/worktrees/name-w"
 plant_cd prefixed-w
 (readonly _wps_repo="$tmp/D/r" && worktree_prune_under "$tmp/C/r" "$tmp/scratch")
-rc=$?
 check "a readonly internal name does not redirect the prune" test -d "$tmp/D/r/.git/worktrees/prefixed-w"
-check "a readonly internal name fails closed" test "$rc" -ne 0
+check "a readonly internal name does not reach the helper" absent "$tmp/C/r/.git/worktrees/prefixed-w"
+
+low="$tmp"
+while [[ "$low" =~ [[:upper:]] ]]; do low="${low%/*}"; done
+low="$low/wps-inherit-$$"
+mkdir "$low" || exit 1
+trap 'rm -rf "$tmp" "$low"' EXIT
+mkdir -p "$low/Scratch/live" "$low/scratch"
+: > "$low/Scratch/live/.git"
+plant inherit-wt "$low/Scratch/live/.git"
+(
+    shopt -s localvar_inherit 2>/dev/null
+    for name in gd _wps_gd base _wps_base; do
+        declare -l "$name=seed"
+    done
+    worktree_prune_under "$repo" "$low/scratch"
+)
+check "inherited variable attributes do not fold the case of a sibling" test -d "$admin/inherit-wt"
+
+plant nopath-wt "$tmp/scratch/gone/.git"
+(unset PATH && worktree_prune_under "$repo" "$tmp/scratch")
+check "an unset caller PATH does not stop the prune" absent "$admin/nopath-wt"
+plant ropath-wt "$tmp/scratch/gone/.git"
+(readonly PATH && worktree_prune_under "$repo" "$tmp/scratch")
+check "a readonly caller PATH does not stop the prune" absent "$admin/ropath-wt"
 
 other_repo() {
     git init -q "$1" && mkdir -p "$2/worktrees/$3" && printf '%s\n' "$tmp/scratch/gone/.git" > "$2/worktrees/$3/gitdir"
