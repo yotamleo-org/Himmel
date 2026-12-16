@@ -128,7 +128,7 @@ prior_nogos() (
     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
     head=$(printf '%s\n' "$snap" | go_verdict_line /dev/stdin | sed -nE 's/^\*\*NO-GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')
     [ -n "$head" ] || continue
-    printf '%s\n' "$snap" | go_header_lines /dev/stdin | grep -qxF -- "$want" || continue
+    grep -qxF -- "$want" <<< "$(printf '%s\n' "$snap" | go_header_lines /dev/stdin)" || continue
     found=$(printf '%s\n' "$snap" | grep -E '^([-*]|[0-9]+\.)? ?finding:') || continue
     name=${f##*/} qdir=${f%/*}
     go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "${qdir##*/}" "${name%.md}" || continue
