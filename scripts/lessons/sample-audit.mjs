@@ -1,12 +1,6 @@
 // scripts/lessons/sample-audit.mjs — sample-audit
 // precision gate for lesson provenance records (docs/internals/lesson-provenance.md).
 //
-// Three verbs:
-//   sample  <files...> [--n N] [--seed S] [--include-audited] [--allow-small] [--out FILE]
-//   apply   --verdicts <worksheet.jsonl> [--audited-at ISO] [--auditor NAME]
-//   gate    --verdicts <worksheet.jsonl> [--threshold 0.90] [--allow-small]
-//
-// Runbook: docs/internals/lesson-audit.md. Node stdlib only, no deps.
 import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname, join, extname, basename } from 'node:path';
 import {
