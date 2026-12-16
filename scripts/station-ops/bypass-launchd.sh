@@ -445,7 +445,7 @@ check_secret_sync() {
     case $rc in
         0) ;;
         4) REASON="secret-sync: the .env is tracked by git, the resolver does not serve it"; return 1 ;;
-        7) REASON="secret-sync: a script it runs differs from the commit the daemon started on"; return 1 ;;
+        7) REASON="secret-sync: a script it runs differs from the commit the queue started on"; return 1 ;;
         *) REASON="secret-sync: $ss_name has no value in the .env"; return 1 ;;
     esac
     case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
