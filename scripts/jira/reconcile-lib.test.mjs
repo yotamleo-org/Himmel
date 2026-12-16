@@ -235,7 +235,7 @@ describe('findMatches', () => {
 
   it('demotes a cross-reference (bare mention inside a commit bracketed for a different ticket) to body-only', () => {
     const commits = [
-      commit('fix: [ACME-1887] roll the CLIProxyAPI pin + port the unmerged ACME-1833 lane figures', {
+      commit('fix: [ACME-1887] roll the claude-hud pin + port the unmerged ACME-1833 lane figures', {
         sha: 'ccc',
         date: '2026-08-17',
       }),
@@ -246,7 +246,7 @@ describe('findMatches', () => {
   });
 
   it('keeps a bracketed-tag match as a full subject match', () => {
-    const commits = [commit('fix: [ACME-1887] roll the CLIProxyAPI pin', { sha: 'ddd' })];
+    const commits = [commit('fix: [ACME-1887] roll the claude-hud pin', { sha: 'ddd' })];
     const { subjectCommits } = findMatches(commits, 'ACME-1887');
     expect(subjectCommits.map((c) => c.sha)).toEqual(['ddd']);
   });

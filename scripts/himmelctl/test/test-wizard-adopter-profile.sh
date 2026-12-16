@@ -1133,7 +1133,7 @@ for _combo in none codex hermes both; do
     }
     const merged = m.mergeLocalOverlay(base, local);
     const ctx = {
-      env: { ZAI_API_KEY: "k", CLIPROXY_API_KEY: "k", OPENROUTER_API_KEY: "k", CR_PROFILE: "paid" },
+      env: { ZAI_API_KEY: "k", OPENROUTER_API_KEY: "k", CR_PROFILE: "paid" },
       pathHas: () => true,
       installed: { hermes: true },
     };

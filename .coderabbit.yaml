@@ -140,8 +140,8 @@ reviews:
     # items). An enumerated prefix list was written first and REJECTED: it is
     # the same drift trap this ticket exists to kill. That draft listed only the
     # type/slug vocabulary (feat|fix|chore|docs|refactor|test) and ALREADY
-    # missed glm/ -- live on origin right now -- plus the claudex/ and
-    # handover/ prefixes the offload lanes and handover system mint. A
+    # missed glm/ -- live on origin right now -- plus the handover/
+    # prefix the handover system mints. A
     # hand-maintained list rots the moment a new lane appears, and its failure
     # mode is invisible: those PRs just quietly stop being reviewed. A catch-all
     # cannot drift. (This also moots the anchoring bug CR caught in that draft:

@@ -114,7 +114,7 @@ test('CODEX_USAGE_CACHE_TTL_SECONDS widens the freshness window', () => {
 
 function cli(args, extraEnv) {
   const base = { ...process.env };
-  for (const key of ['CODEX_USAGE_PROBE_CMD', 'CODEX_USAGE_CACHE', 'CODEX_USAGE_CACHE_TTL_SECONDS', 'LANE_FUNDED_MAX_PCT', 'CLAUDEX_USAGE_REFUSE_PCT']) delete base[key];
+  for (const key of ['CODEX_USAGE_PROBE_CMD', 'CODEX_USAGE_CACHE', 'CODEX_USAGE_CACHE_TTL_SECONDS', 'LANE_FUNDED_MAX_PCT']) delete base[key];
   const run = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...base, ...extraEnv } });
   return { rc: run.status, out: run.stdout, err: run.stderr };
 }
@@ -144,6 +144,6 @@ test('--lane-of prints nothing for an unknown instance and for none', () => {
 });
 
 test('--threshold prints the one funded threshold and honors LANE_FUNDED_MAX_PCT', () => {
-  assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '', CLAUDEX_USAGE_REFUSE_PCT: '' }).out.trim(), '90');
+  assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '' }).out.trim(), '90');
   assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '96' }).out.trim(), '96');
 });

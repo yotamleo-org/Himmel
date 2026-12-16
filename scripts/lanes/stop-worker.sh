@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/lanes/stop-worker.sh -- the sanctioned STOP chokepoint for in-flight
 # lane workers. Symmetric with the spawn chokepoints
-# (scripts/telegram/spawn-common.ts, spawn-claudex.ts): those mint a worker and
+# (scripts/telegram/spawn-common.ts): those mint a worker and
 # publish its liveness metadata; this one resolves that metadata back to a
 # process and stops it.
 #
 # WHY THIS EXISTS: a dispatched worker could not be stopped. `taskkill` is
 # hard-blocked by scripts/hooks/block-destructive-commands.sh (correctly -- the
-# general no-process-termination rule must stay), spawn-claudex has no in-band
+# general no-process-termination rule must stay), a spawner has no in-band
 # halt channel, and no stop helper existed anywhere. A chief (or any
 # dispatching parent) that discovered a dispatch was redundant had to let it
 # burn its full 45-minute timebox. The house model is a dispatching parent -> N
@@ -81,7 +81,7 @@ usage: stop-worker.sh [--list] [--dry-run] <session-id|branch>
   --dry-run   resolve + checkpoint, report what WOULD be signalled, signal nothing
 
 Resolves <session-id|branch> through the lane session registry under the
-canonical and legacy claudex session roots (historical: no lane writes them any more).
+canonical and legacy session roots (historical: no lane writes them any more).
 A raw pid is NOT accepted -- that is the point. Unlike the other BRIDGE_ROOT
 readers in this repo, a plain BRIDGE_ROOT env is IGNORED here:
 this is the sanctioned kill chokepoint, so its registry root must not be
@@ -122,9 +122,9 @@ else
     BRIDGE_ROOT_DIR="$HOME/.claude/handover/bridge"
 fi
 if [ -n "${STOP_WORKER_BRIDGE_ROOT_OVERRIDE:-}" ]; then
-    CLAUDEX_ROOTS=("$BRIDGE_ROOT_DIR/claudex-sessions")
+    SESSION_ROOTS=("$BRIDGE_ROOT_DIR/claudex-sessions")
 else
-    CLAUDEX_ROOTS=("$HOME/.himmel/bridge/claudex-sessions" "$HOME/.claude/handover/bridge/claudex-sessions")
+    SESSION_ROOTS=("$HOME/.himmel/bridge/claudex-sessions" "$HOME/.claude/handover/bridge/claudex-sessions")
 fi
 
 meta_field() {
@@ -140,7 +140,7 @@ try {
 
 each_session_meta() {
     local root d
-    for root in "${CLAUDEX_ROOTS[@]}"; do
+    for root in "${SESSION_ROOTS[@]}"; do
         [ -d "$root" ] || continue
         for d in "$root"/*/; do
             [ -d "$d" ] || continue

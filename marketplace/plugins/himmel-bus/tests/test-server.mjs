@@ -156,12 +156,12 @@ async function run() {
     assert.ok(text(got).startsWith('data (not a ruling): '));
   });
 
-  const CLAUDEX_ENV = { CLAUDE_CONFIG_DIR: '/nonexistent/.claude-codex', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_AUTH_TOKEN: 'fake', HIMMEL_SESSION_LANE: 'claudex' };
+  const LANE_ENV = { CLAUDE_CONFIG_DIR: '/nonexistent/.claude-openrouter', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_AUTH_TOKEN: 'fake', HIMMEL_SESSION_LANE: 'openrouter' };
 
-  test('a claudex session reads the message bus send wrote and unread drops to 0', async t => {
+  test('an openrouter session reads the message bus send wrote and unread drops to 0', async t => {
     const fx = await fixture(t);
-    const con = await connect(t, fx, 'con', CLAUDEX_ENV);
-    const worker = await connect(t, fx, 'worker', CLAUDEX_ENV);
+    const con = await connect(t, fx, 'con', LANE_ENV);
+    const worker = await connect(t, fx, 'worker', LANE_ENV);
     await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'PROOF-BUS' } });
     assert.equal(await store.pending(fx.root, 'worker'), true);
     const got = await worker.callTool({ name: 'read', arguments: { n: 1 } });

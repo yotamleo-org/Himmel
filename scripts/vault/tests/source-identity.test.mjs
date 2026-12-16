@@ -30,13 +30,13 @@ describe("parseGithubSource", () => {
 describe("groupNotesByRepo — key on owner/repo, not note path", () => {
   test("two notes at different paths pointing at the same repo land in one group", () => {
     const notes = [
-      { path: "30-Resources/Tech/router-for-me-cliproxyapi.md", owner: "router-for-me", repo: "CLIProxyAPI" },
-      { path: "30-Resources/Tech/CLIProxyAPI.md", owner: "router-for-me", repo: "CLIProxyAPI" },
+      { path: "30-Resources/Tech/acme-org-proxykit.md", owner: "acme-org", repo: "ProxyKit" },
+      { path: "30-Resources/Tech/ProxyKit.md", owner: "acme-org", repo: "ProxyKit" },
       { path: "Clippings/_done/other.md", owner: "someone", repo: "other-repo" },
     ];
     const grouped = groupNotesByRepo(notes);
     expect(grouped.size).toBe(2);
-    expect(grouped.get("router-for-me/cliproxyapi").length).toBe(2);
+    expect(grouped.get("acme-org/proxykit").length).toBe(2);
     expect(grouped.get("someone/other-repo").length).toBe(1);
   });
 
