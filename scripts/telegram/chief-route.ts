@@ -2441,6 +2441,8 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
   const files = await closureFiles(specs, scope.key, true, scope.preimage);
   const rounds = rows.filter(r => r.row === "round");
   const referenced = new Set(rounds.map(r => String(r.verdict_path)));
+  const current = rounds.filter(r => (Number(r.epoch) || 0) === rows.checked.epoch);
+  const claimed = new Set(current.map(r => String(r.verdict_path)));
   const isReturn = (path: string) => CRITIC_NAME.test(basename(path)) || CRITIC_FILE.test(basename(path));
   const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path) && !referenced.has(path)));
   for (const path of files) {
@@ -2448,7 +2450,7 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
     const read = pinnedRead(path);
     if (!("bytes" in read)) continue;
     const tracked = Object.hasOwn(scope.preimage, path);
-    if (rounds.some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+    if ((tracked || claimed.has(path) ? current : rounds).some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
   const later = rows.filter((r, at) => r.row === "round" && at >= opened);
   const newest = new Map<string, string>();
@@ -2468,7 +2470,7 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
   for (const path of stale) {
     if (!kept.has(path)) throw new Error(`closure-pack: ${path} is missing, is not a regular file, or changed after the newest seal made while the scope was live, and has no later snapshot to restore; chief ruling required`);
   }
-  for (const row of rounds) {
+  for (const row of [...current, ...rounds]) {
     const path = String(row.verdict_path);
     if (!closureSourceDirs(specs, scope.key).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
     throw new Error(`closure-pack: ${path} does not match its ledger row (${row.critic} round ${row.round} epoch ${Number(row.epoch) || 0}, return sha ${row.return_sha}) and has no pre-image; chief ruling required`);

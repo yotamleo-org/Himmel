@@ -11987,6 +11987,35 @@ test("S1h-X01-3: closure-pack binds a re-saved return to the current epoch's rou
   expect(pack.err).toBe(""); expect(pack.code).toBe(0);
 });
 
+test("S1h-X01-3: closure-pack --restore does not keep a return only an earlier epoch re-saved", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a.md`);
+  writeFileSync(a, front(CAP_KEY, "# A\n")); writeFileSync(plan, "# A plan\n");
+  const v = `${a}.critic-spec-r5.md`; const read = `READ-SHA256 ${sha(readFileSync(a, "utf8"))} ${a}`;
+  const saved = (mark: string) => ret("SPEC FINDINGS 1", read, `READ-SHA256 ${mark.repeat(64)} elsewhere.md`, "- **M1** (major) still open");
+  const save = async (mark: string) => {
+    writeFileSync(v, saved(mark));
+    expect((await seal(v, a, sha(readFileSync(a, "utf8")))).code).toBe(0);
+  };
+  const sealAll = async () => {
+    for (const n of [1, 2, 3, 4]) {
+      expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a], "SPEC CLEAN")).err).toBe("");
+      expect((await sealOn(`${a}.critic-plan-r${n}.md`, [plan], "PLAN CLEAN")).err).toBe("");
+    }
+    await save("d");
+    expect((await sealOn(`${a}.critic-plan-r5.md`, [plan], "PLAN CLEAN")).err).toBe("");
+  };
+  await sealAll(); await save("e");
+  const resaved = readFileSync(v, "utf8");
+  decide(t.specs, 1500, OP(1500)); expect((await resetVerb(t.specs, 1500)).err).toBe("");
+  await sealAll();
+  const sealed = readFileSync(v, "utf8");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  writeFileSync(v, resaved);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(v, "utf8")).toBe(sealed);
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });
