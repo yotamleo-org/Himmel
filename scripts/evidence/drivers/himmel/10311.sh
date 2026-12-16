@@ -28,6 +28,7 @@ expect tst-no-touch-d "$tst" 0 'touch -d'
 # shellcheck disable=SC2016  # literal source text, not an expansion
 expect sgm-uses-portable-mtime "$sgm" 1 'mtime() { portable_mtime "$1"; }'
 expect sgm-sources-timeout "$sgm" 1 'scripts/lib/portable-timeout.sh" || exit 2'
+expect sgm-sources-time "$sgm" 1 'scripts/lib/portable-time.sh" || exit 2'
 expect runner-unskipped "$runner" 0 'scripts/handover/chief-kit/test-silent-go-merge.sh'
 
 for f in "$sgm" "$tst" "$lib"; do

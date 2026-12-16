@@ -25,5 +25,9 @@ within "touch_ago 0 on two files, one new (a)" "$(portable_mtime "$WORK/a")" "$n
 within "touch_ago 0 on two files, one new (b)" "$(portable_mtime "$WORK/b")" "$now" 5
 check "mtime of a missing file is 0" "0" "$(portable_mtime "$WORK/none")"
 portable_touch_ago x "$WORK/a" 2>/dev/null; check "non-numeric minutes is refused (rc 2)" "2" "$?"
+(cd "$WORK" && portable_touch_ago 30 -dash.txt) 2>/dev/null; check "touch_ago takes a leading-hyphen name" "0" "$?"
+within "mtime reads a leading-hyphen name" "$(cd "$WORK" && portable_mtime -dash.txt 2>/dev/null)" $(( now - 1800 )) 5
+mkdir "$WORK/pct" && : > "$WORK/pct/%m"
+check "mtime of a missing file beside a file named %m is 0" "0" "$(cd "$WORK/pct" && portable_mtime none)"
 
 if [ "$fails" -eq 0 ]; then echo "test-portable-time: all passed"; else echo "test-portable-time: $fails failed"; exit 1; fi
