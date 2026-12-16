@@ -14,7 +14,7 @@ trap 'rm -rf "$w"' EXIT
 cat > "$w/check.ts" <<'EOF'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const src = process.argv[2];
 const TOKEN = "t".repeat(64);
@@ -27,7 +27,7 @@ async function serverSide() {
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project");
   for (const d of [home, root, project]) mkdirSync(d);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root, projectRoot: project,
-    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(src, "scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home } });
+    env: { PATH: dirname(process.execPath), CONFIG_UI_HIMMELCTL: join(src, "scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home } });
   const post = (body: unknown) => fetch(`http://127.0.0.1:${s.port}/api/setup/secret`, {
     method: "POST", headers: { "content-type": "application/json", origin: `http://127.0.0.1:${s.port}`, "x-himmel-token": TOKEN }, body: JSON.stringify(body) });
   const value = "ev-" + crypto.randomUUID();
