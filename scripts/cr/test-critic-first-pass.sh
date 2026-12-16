@@ -1460,7 +1460,7 @@ if [ -n "${STUB_SEQ:-}" ]; then
     rc="$(sed -n "${n}p" "$STUB_SEQ" | cut -d' ' -f1)"
     out="$(sed -n "${n}p" "$STUB_SEQ" | cut -d' ' -f2)"
 fi
-[ -z "${STUB_ERR:-}" ] || cat "$STUB_ERR" >&2
+[ -z "${STUB_ERR:-}" ] || cat "$STUB_ERR" >&2  # read-sink-ok: test stub replays a fixture file
 [ -z "${STUB_SLEEP:-}" ] || sleep "$STUB_SLEEP"
 [ -z "$out" ] || cat "$out"
 exit "$rc"
@@ -1562,7 +1562,7 @@ CX_DIFF="$DIFF
 echo_prompt="$(printf '%s' "$CX_DIFF" | CRITICS_JSON="$CX_REG" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex --print-prompt 2>/dev/null)"
 f5() {
     printf '%s\n' 'dispatch-codex-exec.sh: review sandbox probe ok' 'dispatch-codex-exec.sh: note' \
-        "OpenAI Codex v${1:-0.175.0}" '--------' 'workdir: /tmp/cfp-codex.k429zz/ws.1' 'model: gpt-6.2-sol' 'provider: openai' \
+        "OpenAI Codex v${1:-0.175.0}" '--------' 'workdir: /scratch/cfp-codex.k429zz/ws.1' 'model: gpt-6.2-sol' 'provider: openai' \
         'approval: never' "sandbox: ${2:-read-only}" 'reasoning effort: high' 'reasoning summaries: auto' \
         'session id: 0197a429-4011-7503-a429-000000000429' '--------' 'user' "$echo_prompt" 'ERROR: stream disconnected'
 }
@@ -1578,7 +1578,7 @@ check "T12 pre-banner: the probe line only" "$(has "$CX/err" 'review sandbox pro
 check "T12 the five allowlisted summary keys are forwarded, no tail on success" \
     "$(grep -cE '^(model|provider|approval|sandbox|reasoning effort): ' "$CX/err"):$(n_of "$CX/err" 'critic-first-pass.sh: codex:')" "5:0"
 
-f5 0.429.1 'himmel-review /tmp/cfp-codex.k429zz/ws.1' > "$CX/f5b.err"
+f5 0.429.1 'himmel-review /scratch/cfp-codex.k429zz/ws.1' > "$CX/f5b.err"
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/f5b.err" --
 check "T39 a sandbox value with a path and a versioned banner carry no digits through" \
     "$(n_of "$CX/err" '^sandbox:'):$(n_of "$CX/err" '429'):$(cls "$CX/err")" "0:0:generic-rc-1"
