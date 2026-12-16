@@ -21,7 +21,8 @@ export function parseFundedMaxPct(raw, fallback = DEFAULT_FUNDED_MAX_PCT) {
 }
 
 export function resolveFundedMaxPct(env) {
-  return parseFundedMaxPct(env.LANE_FUNDED_MAX_PCT, DEFAULT_FUNDED_MAX_PCT);
+  const alias = parseFundedMaxPct(env.CLAUDEX_USAGE_REFUSE_PCT, DEFAULT_FUNDED_MAX_PCT);
+  return parseFundedMaxPct(env.LANE_FUNDED_MAX_PCT, alias);
 }
 
 export const OTHER_BANK_FUNDED_MAX_PCT = 99;
