@@ -2,7 +2,6 @@
 # evidence: On the next macOS acquire the T3 harness deletes Tart checkpoint clones whose owning pid is dead and leaves a live pid's clone and every non-checkpoint VM alone.
 # not-shown: a real Tart host, which needs the Apple-silicon VM pool that the fake tart command stands in for
 # mutate: scripts/verify/t3-lifecycle-vm.sh:214
-# tools: jq
 set -uo pipefail
 umask 077
 
