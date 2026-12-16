@@ -1132,6 +1132,9 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
   const earlierExtensions: LedgerRow[] = [];
   const spend = (r: LedgerRow) => { spent.numbers.add(String(r.decision)); if (isText(r.decision_path)) spent.paths.add(r.decision_path); if (isText(r.decision_sha)) spent.shas.add(r.decision_sha); };
   const openers: Opener[] = [];
+  const consumeReset = (d: string, r: LedgerRow, q: { path: string; sha: string } | { error: string } | null) => {
+    for (const v of [d, r.decision_path, r.decision_sha, q && !("error" in q) ? q.path : null, q && !("error" in q) ? q.sha : null]) if (isText(v)) usedReset.add(v);
+  };
   const opensRound = (round: number, kinds: Kind[]) => openers.some(o => o.epoch === epoch && o.round === round && o.kinds.some(k => kinds.includes(k)));
   const restores: (Restore & { epoch: number })[] = []; const capBlocked = new Set<string>();
   const state = (): ReplayState => ({ openers: openers.filter(o => o.epoch === epoch), capBlocked: (k, cap) => capBlocked.has(`${k}:${cap}`), openBlocking: () => blocking.spec.length + blocking.plan.length > 0 });
@@ -1192,7 +1195,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
     } else if (r.row === "reset") {
       const d = String(r.decision); const q = sawReset ? null : await quoteRule(specs, key, d, String(r.quote), usedReset.has(d), roundTs, reader);
       const holds = resetHolds(q, d, r, at);
-      sawReset = true; usedReset.add(d); if (q && !("error" in q)) { usedReset.add(q.path); usedReset.add(q.sha); } spend(r);
+      sawReset = true; consumeReset(d, r, q); spend(r);
       if (holds) { epoch++; blocking.spec = []; blocking.plan = []; latest.spec = []; latest.plan = []; maxRound.spec = 0; maxRound.plan = 0; capBlocked.clear(); classOf.clear(); ruled.clear(); }
       else reject(r);
     } else if (r.row === "critical" && r.restore === true) {

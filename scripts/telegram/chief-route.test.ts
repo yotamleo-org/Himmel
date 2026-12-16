@@ -11915,6 +11915,18 @@ test("S1h-spent: a decision a reset row consumed does not record a restore", asy
   expect(await status(t.specs)).toMatchObject({ invalid: ["reset 1096", "critical 1096"], restore_owed: [] });
 });
 
+test("S1h-spent: a second reset row consumes the path and digest it carries, so a differently numbered critical or restore on the same bytes is refused", async () => {
+  const t = await restoreTree([[], [REV("R1", 1097)]]); decide(t.specs, 1097, RULING_FILE, true);
+  const reset = (d: string, path: string, digest: string) => `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: d, quote: RULING, decision_path: path, decision_sha: digest })}\n`;
+  const first = decisionOf(t.specs); const alias = decisionOf(t.specs, 1097); const from = roundAt(t.specs, "spec", 2);
+  appendFileSync(s1Ledger(t.specs), reset("1096", first, sha(readFileSync(first, "utf8"))));
+  appendFileSync(s1Ledger(t.specs), reset("9999", alias, sha(readFileSync(alias, "utf8"))));
+  appendFileSync(s1Ledger(t.specs), restoreRow(t.specs, from, { decision: "1097" }));
+  const ruling = JSON.parse(restoreRow(t.specs, from, { decision: "1097" })); delete ruling.restore; delete ruling.critic; ruling.opens = 0;
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify(ruling)}\n`);
+  expect(await status(t.specs)).toMatchObject({ invalid: ["reset 1096", "reset 9999", "critical 1097", "critical 1097"], restore_owed: [] });
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });
