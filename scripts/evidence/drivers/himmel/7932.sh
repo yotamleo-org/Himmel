@@ -37,9 +37,10 @@ console.log('written');
 if (store.storePaths(ctx).some((p) => fs.existsSync(p))) console.log('RECREATED');
 const legacy = store.storePaths(ctx)[1];
 fs.mkdirSync(path.dirname(legacy), { recursive: true });
-fs.writeFileSync(legacy, 'CR_PROFILE="h7932-open\nJIRA_API_TOKEN=h7932-tail\n');
+fs.writeFileSync(legacy, 'CR_PROFILE="qzOPEN\nJIRA_API_TOKEN=qzTAIL\n');
 fs.writeFileSync(path.join(w, 'original'), fs.readFileSync(legacy));
 fs.writeFileSync(path.join(w, 'legacy-path'), legacy);
+fs.writeFileSync(path.join(w, 'quoted-path'), legacy.replace(/'/g, "'\\''"));
 NODE
 ) || fail "the fixture run crashed"
 
@@ -59,18 +60,17 @@ try { adopter.applyBehaviourConfig({}, { conf, envFile }); console.log("NOT-REFU
 catch (e) { console.log(e.message); }
 ' "$PWD/scripts/himmelctl/lib/adopter-profile.js" "$conf" "$legacy" 2>&1) || fail 'the refusal probe crashed'
 case $probe in *NOT-REFUSED*) fail 'an unclosed legacy quote was not refused' ;; esac
-case $probe in *h7932-open*|*h7932-tail*) fail 'the refusal output carried a value' ;; esac
-quoted=$(printf '%s' "$legacy" | sed "s/'/'\\\\''/g")
+case $probe in *qzOPEN*|*qzTAIL*) fail 'the refusal output carried a value' ;; esac
+quoted=$(cat "$w/quoted-path")
 for need in 'unclosed quote at CR_PROFILE (line 1)' \
     "Next: run \`vi +1 '$quoted'\`" \
-    'fix the quoting at line 1 or delete the whole assignment with its continuation lines' \
-    '(keep a secret in the keyring or a one-line .env value)' \
-    "re-run \`himmelctl install\`"; do
+    'fix the quoting at line 1 or delete the whole assignment with its continuation lines (keep a secret in the ' \
+    " value), then re-run \`himmelctl install\`."; do
     case $probe in *"$need"*) ;; *) fail 'no exact recovery guidance' ;; esac
 done
 cmp -s "$legacy" "$w/original" || fail 'the original bytes changed on refusal'
 [ -r "$conf" ] && [ -r "$local" ] || fail 'a config file is missing or unreadable'
-grep -q -e h7932-open -e h7932-tail "$conf" "$local"
+grep -q -e qzOPEN -e qzTAIL "$conf" "$local"
 case $? in
     1) ;;
     0) fail 'a secret continuation reached config' ;;
