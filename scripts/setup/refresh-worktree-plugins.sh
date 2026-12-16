@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
         --status-only) STATUS=1 ;;
         --path)
             { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }
-            case "$2" in --check|--status-only|--path|-h|--help) echo "refresh-worktree-plugins: --path needs a directory, not the option '$2'" >&2; exit 2 ;; esac
+            case "$2" in -*) echo "refresh-worktree-plugins: --path needs a directory, not the option '$2' (spell a directory starting with - as ./<dir>)" >&2; exit 2 ;; esac
             ROOT="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "refresh-worktree-plugins: unknown argument '$1'" >&2; exit 2 ;;
@@ -94,6 +94,10 @@ if [ ! -f "$IPJSON" ]; then
     fi
     ancestor="${IPJSON%/*}"; [ -n "$ancestor" ] || ancestor=/
     while [ ! -d "$ancestor" ]; do
+        if [ -e "$ancestor" ] || [ -L "$ancestor" ]; then
+            echo "refresh-worktree-plugins: $ancestor, on the path to $IPJSON, is not a directory (or is a looping or dangling link); no entry was checked or changed" >&2
+            exit 1
+        fi
         case "$ancestor" in /|.|..) break ;; esac
         next="${ancestor%/*}"; [ "$next" != "$ancestor" ] || next=.
         ancestor="$next"

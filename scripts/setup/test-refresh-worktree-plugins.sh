@@ -207,6 +207,19 @@ out="$(cd "$T/optdir" && bash "$REFRESH" --path --status-only 2>&1)"; rc=$?
 check "--path --status-only: exit 2" "$rc" 2
 out="$(bash "$REFRESH" --path 2>&1)"; rc=$?
 check "--path with no value: exit 2" "$rc" 2
+git -C "$PRIMARY" worktree add -q "$T/optdir/--chek" -b optchek
+entries_json "$T/optdir/--chek" project
+out="$(cd "$T/optdir" && bash "$REFRESH" --path --chek 2>&1)"; rc=$?
+check "--path --chek (a mistyped option): exit 2, never taken as a path" "$rc" 2
+check "--path --chek: the entry was not pruned" "$(left "$T/optdir/--chek")" 1
+fixture
+ln -s "$T/ipj-loopdir" "$T/ipj-loopdir"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-loopdir/installed_plugins.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record under a looping directory symlink: exits 1" "$rc" 1
+case "$out" in *"not a directory"*) _pass "record under a looping directory symlink: says so" ;; *) _fail "record under a looping directory symlink: says so" "$out" ;; esac
+: > "$T/ipj-notdir"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-notdir/installed_plugins.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record under a regular file used as a directory: exits 1" "$rc" 1
 
 
 mkdir -p "$PRIMARY/.git/modules/sub" "$T/sub"
@@ -231,8 +244,10 @@ check "empty --path: exit 2" "$rc" 2
 mkdir -p "$T/dash" "$T/empty"
 git -C "$PRIMARY" worktree add -q "$T/dash/-P" -b dashp
 entries_json "$T/dash/-P" project
-(cd "$T/dash" && bash "$REFRESH" --path -P >/dev/null)
-check "--path -P is a directory, not a cd option: pruned" "$(left "$T/dash/-P")" 0
+(cd "$T/dash" && bash "$REFRESH" --path -P >/dev/null 2>&1); rc=$?
+check "--path -P is an option-like value: exit 2, entry kept" "$rc:$(left "$T/dash/-P")" "2:1"
+(cd "$T/dash" && bash "$REFRESH" --path ./-P >/dev/null)
+check "--path ./-P is a directory, not a cd option: pruned" "$(left "$T/dash/-P")" 0
 
 entries_json "$T/wt-stale" project
 out="$(cd "$T/empty" && CDPATH="$T" bash "$REFRESH" --path wt-stale)"; rc=$?
