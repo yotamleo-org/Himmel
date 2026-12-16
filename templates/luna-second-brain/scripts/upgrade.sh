@@ -240,13 +240,10 @@ is_take_requested() {
 }
 
 past_template_copy() {
-    local rel="$1" dst="$2" snap blob cur old found=0 n=0
+    local rel="$1" dst="$2" snap blob old found=0
     [ -f "$dst" ] && snap="$(snapshot_sha "$rel")" || return 1
     blob="$(git -C "$TEMPLATE_DIR" hash-object --no-filters "$dst" 2>/dev/null)" && [ -n "$blob" ] || return 1
-    cur="$(git -C "$TEMPLATE_DIR" hash-object --no-filters "$TEMPLATE_DIR/$rel" 2>/dev/null)"
     while read -r old; do
-        n=$((n+1))
-        [ "$n" = 1 ] && [ "$old" = "$cur" ] && continue
         [ "$old" = "$blob" ] && found=1
         if [ "sha256:$(git -C "$TEMPLATE_DIR" cat-file blob "$old" 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$snap" ]; then
             [ "$found" = 1 ]

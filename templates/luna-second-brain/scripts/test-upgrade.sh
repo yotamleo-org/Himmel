@@ -1748,8 +1748,8 @@ printf '# template doc b\n' > "$T/docs/guide.md"; t84_git commit -qam b
 cp "$T/docs/guide.md" "$V/docs/guide.md"
 cp "$TMP/t84-a.md" "$T/docs/guide.md"; ver "$T" 1.1.0; t84_git commit -qam revert
 run_upgrade --yes >/dev/null 2>&1; rc=$?
-assert_eq "T84 a release that reverts to the last installed content upgrade rc" "0" "$rc"
-assert_eq "T84 the partial-upgrade copy is refreshed" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+assert_eq "T84 with the template back at the installed content, a different copy needs a reconcile" "3" "$rc"
+assert_eq "T84 a possible deliberate roll back is left alone" "$(sha_of_str '# template doc b')" "$(sha_of "$V/docs/guide.md")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi
