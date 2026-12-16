@@ -20,6 +20,10 @@ case "$verb" in
         IFS= read -r val || true
         [ -z "${KSTUB_STORE_SLEEP:-}" ] || sleep "$KSTUB_STORE_SLEEP"
         [ -n "${KSTUB_DROP_STORE:-}" ] && exit 0
+        # As libsecret: a store replaces the item with the same attributes.
+        if [ -f "$KSTUB_STORE" ]; then
+            KSTUB_ATTRS="${q# }" awk -F'\t' '$1 != ENVIRON["KSTUB_ATTRS"]' "$KSTUB_STORE" >"$KSTUB_STORE.new" && mv "$KSTUB_STORE.new" "$KSTUB_STORE"
+        fi
         printf '%s\t%s\n' "${q# }" "$val" >>"$KSTUB_STORE"; exit 0 ;;
     lookup)
         [ -z "${KSTUB_LOOKUP_FAIL:-}" ] || exit 1
