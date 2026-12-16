@@ -18,7 +18,8 @@ echo 'judged thread verdict-named' >"$w/handover/u/repo/verdicts/q/v.md"
 cat >"$w/bin/gh" <<'EOF'
 #!/bin/sh
 case "$*" in
-    *--repo*) echo '[]' ;;
+    *--repo*down*) exit 1 ;;
+    *--repo*) echo '[{"number":2,"body":"work in thread repo-named"}]' ;;
     search*) echo '[]' ;;
     *) echo '[{"number":1,"body":"work in thread pr-named"}]' ;;
 esac
@@ -35,7 +36,8 @@ if (argv.includes('--help')) console.log(argv[1] === 'list' ? '--all-projects --
 else if (argv[1] === 'list') console.log(JSON.stringify(threads));
 else if (argv[1] === 'show') {
   const found = threads.find((t) => argv.includes(t.threadId));
-  const tree = found.threadId === 'no-repo' ? null : `${__dirname}/../../../checkout`;
+  const name = found.threadId === 'repo-down' ? 'down' : 'checkout';
+  const tree = found.threadId === 'no-repo' ? null : `${__dirname}/../../../${name}`;
   console.log(JSON.stringify({ thread: { ...found, worktreePath: tree } }));
 }
 else if (argv[1] === 'delete') fs.writeFileSync(file, JSON.stringify(threads.filter((t) => t.threadId !== argv.at(-1))));
@@ -44,12 +46,14 @@ chmod +x "$HOME/.t3/bin/t3" "$w/bin/gh"
 export PATH="$w/bin:$PATH"
 git init -q "$w/checkout" || fail "no scratch checkout"
 git -C "$w/checkout" remote add origin https://github.com/other/proj.git || fail "no scratch remote"
+git init -q "$w/down" || fail "no second checkout"
+git -C "$w/down" remote add origin https://github.com/other/down.git || fail "no second remote"
 
 node - "$HOME/.t3/bin/threads.json" <<'EOF'
 const one = (threadId, parentThreadId = 'top') => ({ threadId, parentThreadId, relationshipToParent: parentThreadId && 'subagent', settled: true,
   settledAt: '2026-01-01T00:00:00Z', openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed' });
 require('fs').writeFileSync(process.argv[2], JSON.stringify([one('top', null), one('idle-leaf'), one('chief-named'), one('verdict-named'),
-  one('pr-named'), one('forked'), one('the-fork', 'forked'), one('no-repo')].map((t) => (t.threadId === 'the-fork' ? { ...t, settled: false, settledAt: null } : t))));
+  one('pr-named'), one('forked'), one('the-fork', 'forked'), one('no-repo'), one('repo-down'), one('repo-named')].map((t) => (t.threadId === 'the-fork' ? { ...t, settled: false, settledAt: null } : t))));
 EOF
 
 cat >"$w/compact.js" <<'EOF'
@@ -91,7 +95,9 @@ echo "   exit $refused_rc"
 
 bad=""
 [ "$plan_rc" -eq 0 ] && [ "$ids" = idle-leaf ] || bad="$bad plan-wrong"
-[ "$apply_rc" -eq 0 ] && [ "$after" = "top chief-named verdict-named pr-named forked the-fork no-repo" ] || bad="$bad apply-wrong"
+[ "$apply_rc" -eq 0 ] && [ "$after" = "top chief-named verdict-named pr-named forked the-fork no-repo repo-down repo-named" ] || bad="$bad apply-wrong"
+case "$planned" in *"left out: repo-down (unverified-repo-prs)"*) ;; *) bad="$bad failed-query-not-kept" ;; esac
+case "$planned" in *"left out: repo-named (named by an open PR body in its repository)"*) ;; *) bad="$bad repo-pr-not-kept" ;; esac
 case "$planned" in *"left out: no-repo (unverified-repo-prs)"*) ;; *) bad="$bad unverified-repo-kept-silent" ;; esac
 case "$refused_rc:$refused" in 1:*"needs t3 thread list"*) ;; *) bad="$bad no-u4-not-refused" ;; esac
 

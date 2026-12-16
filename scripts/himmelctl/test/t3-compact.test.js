@@ -710,6 +710,7 @@ for (const [name, seed] of [
     f.put('threads.json', [root(), thread('leaf', { worktreePath: path.join(f.worktree, 'sub') })]);
   }],
   ['an open PR in its repository names it', (f) => f.setRepoPrs([{ number: 3, body: 'thread leaf' }])],
+  ['its repository list has a pull request without a body', (f) => f.setRepoPrs([{ number: 3 }])],
 ]) {
   test(`plan leaves out, and apply skips, a thread when ${name}`, async (t) => {
     const planned = u4Fixture(t);
@@ -726,3 +727,39 @@ for (const [name, seed] of [
     assert.match(f.report().skipped[0].reason, /unverified-repo-prs|named by an open PR|show output changed/);
   });
 }
+
+for (const blank of ['', '   ']) {
+  test(`plan leaves out, and apply skips, a thread whose worktree path is ${JSON.stringify(blank)}, even from inside a checkout`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    f.put('threads.json', [root(), thread('leaf', { worktreePath: blank })]);
+    const cwd = process.cwd();
+    t.after(() => process.chdir(cwd));
+    process.chdir(f.worktree);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
+for (const [name, set] of [['the current repository', 'setPrs'], ['the search', 'setSearch']]) {
+  test(`plan refuses when ${name} lists a pull request without a body`, async (t) => {
+    const f = u4Fixture(t);
+    f[set]([{ number: 1, body: null }]);
+    assert.equal(await f.run(['plan']), 1, f.text());
+    assert.throws(() => f.planFile());
+  });
+}
+
+test('apply checks the repository and the planned output against one show snapshot', async (t) => {
+  const f = u4Fixture(t);
+  assert.equal(await f.run(['plan']), 0, f.text());
+  const shows = () => f.threadCalls().filter((c) => c.startsWith('t3 thread show ')).length;
+  const before = shows();
+  assert.equal(await f.apply(), 0, f.text());
+  assert.equal(shows() - before, 1);
+  assert.deepEqual(f.deletes(), ['leaf']);
+});

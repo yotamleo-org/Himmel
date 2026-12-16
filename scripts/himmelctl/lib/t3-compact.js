@@ -289,10 +289,12 @@ function handoverFiles(root) {
 function openPrs(cli, query) {
   const found = JSON.parse(cli.call('gh', [...query, '--state', 'open', '--limit', String(PR_LIMIT), '--json', 'number,body'], REPO));
   if (!Array.isArray(found) || found.length >= PR_LIMIT) throw new Error(`gh ${query.join(' ')} did not return all open pull requests (limit ${PR_LIMIT})`);
+  if (found.some((pr) => typeof pr?.body !== 'string')) throw new Error(`gh ${query.join(' ')} returned a pull request without a body`);
   return found;
 }
 
 function repoPrReason(cli, worktree, id, seen = new Map()) {
+  if (typeof worktree !== 'string' || !worktree.trim()) return 'unverified-repo-prs';
   try {
     const top = cli.call('git', ['-C', worktree, 'rev-parse', '--show-toplevel']).trim();
     if (fs.realpathSync(top) !== fs.realpathSync(worktree)) return 'unverified-repo-prs';
@@ -425,7 +427,10 @@ async function apply(argv, deps) {
       else if (named) reason = `named by ${named.source}`;
       else if (!ingest.covered.has(id)) reason = 'not covered by the telemetry ingest';
       else if (!isLeaf(item, items, clock())) reason = 'no longer passes the leaf rule';
-      else reason = repoPrReason(cli, cli.show(id).worktreePath, id) || (cli.show(id).sha !== entry.showSha256 ? 'show output changed since the plan' : null);
+      else {
+        const shown = cli.show(id);
+        reason = repoPrReason(cli, shown.worktreePath, id) || (shown.sha !== entry.showSha256 ? 'show output changed since the plan' : null);
+      }
       if (reason) {
         report.skipped.push({ threadId: id, reason });
         continue;
