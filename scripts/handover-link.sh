@@ -2,21 +2,6 @@
 # /handover-link backend.
 #
 # Reports the currently resolved handover root + mode. The point is to
-# give the operator a single command that answers "where is Claude
-# reading and writing handover state right now?", before either of us
-# trusts the answer.
-#
-# Verbs:
-#   status (default) — print the resolved root, mode (A inline / B
-#                      external), and whether the dir is git-tracked.
-#   doctor           — same as status but exits non-zero on any
-#                      misconfiguration (HANDOVER_DIR set but missing,
-#                      mode B but $HANDOVER_DIR is inside repo, etc.).
-#
-# Future verbs (not in scope for this PR — separate ticket):
-#   migrate <dest>   — move handovers/<owner>/ to <dest> + persist
-#                      HANDOVER_DIR.
-#   init <path>      — bootstrap a fresh external state repo.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -223,6 +223,26 @@ rc=$?
 grepq "$(cat "$h6c/.himmel/himmel.conf")" '^TICKET_ID_PATTERN=\^ABC-\[0-9\]+\$$' || fail "case6b: the valid pattern must be written"
 echo "ok: case6b a saved profile with an uncompilable pattern is refused; a valid one is written"
 
+h6d="$work/h6d"; mkdir -p "$h6d"
+out=$(run_apply "$h6d" '{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"--foo"}')
+rc=$?
+[ "$rc" -eq 0 ] || fail "case6d: a valid pattern that starts with a dash must be accepted (rc=$rc): $out"
+echo "ok: case6d a pattern that starts with a dash is read as a pattern, not as a grep option"
+
+out=$(node -e '
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const fn = src.match(/^function commitRulesPatternCompiles[\s\S]*?^}/m)[0];
+const run = (r) => new Function("spawnSync", fn + "; return commitRulesPatternCompiles;")(() => r)("x");
+console.log([
+  { status: 0 }, { status: 1 }, { status: 2 },
+  { status: null, error: new Error("ENOENT") },
+  { status: null, error: new Error("ETIMEDOUT"), signal: "SIGTERM" },
+  { status: null, signal: "SIGKILL" },
+].map(run).join(" "));
+' "$repo_root/scripts/himmelctl/bin.js" 2>&1)
+[ "$out" = "true true false false false false" ] || fail "case6e: only grep status 0 or 1 may accept a pattern: $out"
+echo "ok: case6e a grep that cannot run, times out or is killed refuses the pattern"
+
 h7="$work/h7"; mkdir -p "$h7"
 out=$(run_wizard "$h7" <<INPUT
 starter

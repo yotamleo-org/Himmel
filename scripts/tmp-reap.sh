@@ -2,27 +2,6 @@
 # scripts/tmp-reap.sh - preserve-then-reap for the /tmp tmpfs.
 #
 #   tmp-reap.sh            dry-run (default): print the KEEP / REAP list with sizes
-#   tmp-reap.sh --apply [--max-reap N]   archive what is worth keeping, then reap at most N dirs (rest = remaining)
-#
-# Scanned (TMP_REAP_TMP_ROOT, default /tmp; judge dirs also under the disk temp root below):
-#   <root>/claude-<uid>/<project>/<session-uuid>   per-session scratch
-#   <root>/claude-<uid>/j<NNNN>[a-z]               judge dirs
-#   <root>/<fixture family>.*                      leaked test fixtures and tool scratch (dirs or files), unused for 2 h
-# and the disk temp root (HIMMEL_TMP_ROOT, default ~/himmel_tmp; scripts/lib/himmel-tmp.sh):
-#   run.*, quiet-run-*.log, chief-route.*|-*, poller.*|-*, codex-shim.*, trace-lint.*, HIMMEL-* (no git worktree), session.*/<entry>   unused for 2 h
-#   session.*                                      whole, idle 14 d (empty: 2 h), no at/cron job names it; session.t3-*: entries only
-# Overrides (tests use them and never touch the real paths): HIMMEL_TMP_ROOT, TMP_REAP_TMP_ROOT, TMP_REAP_ARCHIVE_ROOT
-#   (default ~/.himmel/eval/archive), TMP_REAP_SESSIONS_DIR (~/.claude/sessions), TMP_REAP_PROC (/proc), TMP_REAP_UID, TMP_REAP_CRONTAB /
-#   TMP_REAP_ATQ / TMP_REAP_AT, TMP_REAP_STATUS_FILE (~/.himmel/state/tmp-reap-last.json), TMP_REAP_T3_BIN (~/.t3/bin/t3),
-#   TMP_REAP_REPO (git repo whose worktrees are kept), TMP_REAP_PLATFORM (uname -s; Darwin reads ps eww + lsof, not /proc).
-#
-# Preserve first: a whitelist copy (self-eval corpora and per-PR verdicts, under
-# 5 MB, never a checkout dir) into <archive>/<YYYY-MM>/<kind>/<id>/ plus one
-# MANIFEST.jsonl row per file. A session/judge dir whose preserve pass wrote no
-# manifest row is never reaped. Never guess: when unsure, keep. Delete order: fixtures, judge dirs, dead-session scratch by size.
-# A live process's TMPDIR= / HIMMEL_*_DIR= keeps the dir it names; a t3-* judge dir is kept while its T3 thread is unsettled.
-# An unscoped --apply writes the status file atomically: reaped / kept / remaining counts and the last run times.
-#
 # shellcheck disable=SC2086  # word-splitting a /proc line and a jq row into positionals is the point
 set -u
 
@@ -71,7 +50,7 @@ SESSION_AGE=3600
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
-FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-*"
+FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-* cgroup-sampler-* cgroup-order-* cgroup-host-* cgroup-reset-* telegram-bus-* legacy-conf-* session-status-* ts-d5d.* status-drift-state.*"
 DISK_AGE_MIN=120
 DISK_SESSION_IDLE_MIN=20160
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi

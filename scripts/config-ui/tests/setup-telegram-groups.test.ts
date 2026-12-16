@@ -1,30 +1,45 @@
 // Promise: Setup page saves only the chosen Telegram group id and refuses malformed ids.
 // the Setup page's Telegram groups: one row per routing group read from telegram.chats in ~/.himmel/config.json, a save
 // that writes only that group's id back, and a malformed id refused before anything is written.
-import { test, expect, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
 // @ts-ignore plain browser ES module, no types
 import { renderSetup } from "../public/setup.js";
 
 const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
-afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
+const SEAMS = ["HIMMELCTL_OPERATOR_PROC", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_PROVENANCE_DIR", "HIMMEL_CONFIG_AUDIT_ENV_FILE"] as const;
+let saved: Record<string, string | undefined> = {};
+beforeEach(() => {
+  saved = Object.fromEntries(SEAMS.map((k) => [k, process.env[k]]));
+  process.env.HIMMELCTL_OPERATOR_PROC = OPERATOR_CLEAN;
+  process.env.HIMMEL_POLICY_FOLLOWS_HOME = "1";
+});
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!();
+  for (const k of SEAMS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+});
 
 function boot(config?: unknown) {
   const dir = mkdtempSync(join(tmpdir(), "setup-telegram-"));
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project");
   for (const d of [home, root, project, join(home, ".himmel")]) mkdirSync(d);
   const file = join(home, ".himmel", "config.json");
+  process.env.HIMMEL_PROVENANCE_DIR = join(dir, "prov");
+  process.env.HIMMEL_CONFIG_AUDIT_ENV_FILE = join(dir, "no.env");
+  const login = sessionStub(dir);
   if (config !== undefined) writeFileSync(file, typeof config === "string" ? config : JSON.stringify(config));
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root, projectRoot: project,
-    env: { PATH: process.env.PATH, CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_SECRETS_KEYRING: "off" } });
+    env: { CONFIG_UI_IDLE_MS: "60000", HOME: home, ...login.env } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${s.port}`;
-  const post = async (body: unknown) => {
-    const r = await fetch(`${base}/api/setup/telegram-group`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify(body) });
+  const post = async (body: unknown, session = true) => {
+    const cookie = session ? await login.cookie(base) : "";
+    const r = await fetch(`${base}/api/setup/telegram-group`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN, cookie }, body: JSON.stringify(body) });
     return { status: r.status, j: (await r.json()) as Record<string, any> };
   };
   const setup = async () => (await (await fetch(`${base}/api/setup`, { headers: { "x-himmel-token": TOKEN } })).json()) as Record<string, any>;
@@ -96,4 +111,28 @@ test("the Setup page renders a row and a save form per group", () => {
   expect(html).toContain("<h3>Telegram groups</h3>");
   expect(html).toContain('value="-100123"');
   expect(html).toContain("its lines go to your DM");
+});
+
+test("a token-only save is 403, names the config set line and writes nothing", async () => {
+  const h = boot(CFG);
+  const before = readFileSync(h.file, "utf8");
+  const r = await h.post({ group: "errors", id: "-100123" }, false);
+  expect(r.status).toBe(403);
+  expect(r.j.error).toContain("himmelctl config set telegram.chats.errors.id");
+  expect(readFileSync(h.file, "utf8")).toBe(before);
+});
+
+test("--set-login under an agent marker exits non-zero and stores no login", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "set-login-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const login = sessionStub(dir);
+  writeFileSync(join(dir, "keyring.tsv"), "");
+  const env: Record<string, string> = { ...login.env, HOME: home, CLAUDECODE: "1" };
+  const p = Bun.spawn(["bun", join(import.meta.dir, "..", "server.ts"), "--set-login", "u"], { env, stdin: new Blob(["password-123\npassword-123\n"]), stderr: "pipe", stdout: "pipe" });
+  expect(await p.exited).not.toBe(0);
+  expect(await new Response(p.stderr).text()).toContain("operator-only");
+  expect(readFileSync(join(dir, "keyring.tsv"), "utf8")).toBe("");
+  expect(existsSync(join(home, ".himmel", "state", "ui-login"))).toBe(false);
 });

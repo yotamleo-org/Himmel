@@ -2397,7 +2397,6 @@ unwire_user_files() {
   local _hud_legacy_unit _hud_legacy_backup _hud_legacy_args
   [ "$DRY_RUN" -eq 1 ] && _dry=1
   for _ix in "$_ix_ucm" "$_ix_uam" "$_ix_ugm" "$_ix_hud" "$_ix_trust"; do
-    # A failure on one file halts the step: never edit the next file after it.
     [ "$HALTED" -eq 0 ] || return 0
     _p="$(m_path "$_ix")"
     case "$_ix" in
@@ -2522,12 +2521,6 @@ EOF
         fi
         continue
       fi
-      # No install record for this block (an install from before S2d, a
-      # Windows install, a ledger-less box): Q5 -- strip it ONLY when
-      # its text is byte-identical to the block the current himmel would write;
-      # anything else may hold the operator's own edits, so it is kept and
-      # reported. A block the scanner refuses (torn, duplicated ...) is kept and
-      # reported the same way, exit 0, like the recorded path's block-malformed.
       if [ -f "$_p" ]; then
         _ext_rc=0
         _ext_text="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --extract "$_p" 2>/dev/null)" || _ext_rc=$?

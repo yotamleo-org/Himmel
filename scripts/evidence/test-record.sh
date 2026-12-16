@@ -502,6 +502,8 @@ seed() {
     printf 'echo moved-one\necho moved-two\n' > "$FIX/old-name.sh"
     printf 'plain\ntext\n' > "$FIX/notes.cfg"
     printf '# header\nkeep\trow\n' > "$FIX/allow.tsv"
+    printf '{\n  "keep": 1\n}\n' > "$FIX/conf.json"
+    printf '{\n  "keep": 1\n}\n' > "$FIX/nan.json"
     fg add -A && fg commit -q -m seed
     BASE_SHA="$(fg rev-parse HEAD)"
 }
@@ -620,9 +622,11 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     printf 'if True:\n    print("x")\nelse:\n    print("y")\nif True:\n    print("x")\nelse:  # why\n    print("y")\ntry:\n    print("x")\nexcept ValueError:\n    print("y")\nfinally:\n    print("z")\ntry:\n    print("x")\nexcept:\n    print("y")\nfinally:\n    print("z")\n' > "$FIX/branch.py"
     printf '#app { display: none; }\n' > "$FIX/ids.css"
     printf '# header\nkeep\trow\n# new comment\nadded-tsv\trow\ndo\t#tag\n' > "$FIX/allow.tsv"
+    printf '{\n  "keep": 1,\n  "list": [\n    1\n  ],\n  "added": "json-row",\n  "last": 2\n}\n' > "$FIX/conf.json"
+    printf '{\n  "keep": NaN,\n  "added": 1,\n  "last": 2\n}\n' > "$FIX/nan.json"
     fg mv old-name.sh new-name.sh
-    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv)"
-case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv) $(cat conf.json)"
+case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
     mut() { outd "$1"; vrec mutant fails --base "$BASE_SHA" --mutate "$2"; }
     mut_ok() { if [ "$RC" -eq 0 ] && grep -q '"side": "mutant"' "$OUTD/side.json"; then pass "$1"; else bad "$1 (rc=$RC; got: $ROUT)"; fi; }
     mut m1 mod.sh:2; mut_ok "(R-v4) a line in a new-side hunk is blanked and the mutant fails"
@@ -637,6 +641,9 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*) echo "EVIDENC
     mut x3 lib.sh:1; vrefused "(R-v4) an unchanged file is mutate-invalid" mutate-invalid
     mut x4 notes.cfg:2; vrefused "(R-v4) a file type with no mutation rule is mutate-invalid" mutate-invalid
     mut x5 ../mod.sh:2; vrefused "(R-v4) a path outside the tree is mutate-invalid" mutate-invalid
+    mkdir -p "$SUITE/awkfail"
+    printf '#!/usr/bin/env bash\ncase "$*" in *testdata*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$SUITE/awkfail/awk"; chmod +x "$SUITE/awkfail/awk"
+    PATH="$SUITE/awkfail:$PATH" mut x18 mod.sh:2; vrefused "(R-v4) a failed runtime-file awk never widens the hunk rule" mutate-invalid
     mut x6 added.sh:4; vrefused "(R-v4) a bare fi is mutate-invalid" mutate-invalid
     mut x10 branch.py:3; vrefused "(R-v4) a bare Python else is mutate-invalid" mutate-invalid
     mut x11 branch.py:7; vrefused "(R-v4) a Python else with a trailing comment is mutate-invalid" mutate-invalid
@@ -646,6 +653,10 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*) echo "EVIDENC
     mut m6 allow.tsv:4; mut_ok "(R-v13) a changed non-comment .tsv row is blanked and the mutant fails"
     mut m7 allow.tsv:5; mut_ok "(R-v13) a .tsv row with inline # data is not stripped as a comment"
     mut x14 allow.tsv:3; vrefused "(R-v4) a # comment line in a .tsv file is mutate-invalid" mutate-invalid
+    mut m8 conf.json:6; mut_ok "(R-v13) a changed .json property line is blanked and the mutant fails"
+    mut x15 conf.json:7; vrefused "(R-v4) a line whose blanking breaks JSON is mutate-invalid" mutate-invalid
+    mut x16 conf.json:5; vrefused "(R-v4) a structural .json line is mutate-invalid" mutate-invalid
+    mut x17 nan.json:3; vrefused "(R-v4) a .json file left holding NaN is mutate-invalid" mutate-invalid
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"

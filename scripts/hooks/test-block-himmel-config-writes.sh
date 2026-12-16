@@ -874,6 +874,154 @@ echo "== malformed payloads =="
 run "malformed JSON naming the config -> block" block "{not json $CFG"
 run "malformed JSON naming nothing -> allow" allow "{not json"
 
+echo "== himmelctl config writes =="
+A() { bash_case "$1 -> block" block "$2"; }
+B() { bash_case "$1 -> allow" allow "$2"; }
+# shellcheck disable=SC2016,SC2088
+{
+A "a set a guard" 'himmelctl config set policy.guards.read-clamp off'
+A "b reset through bin.js" 'node scripts/himmelctl/bin.js config reset features.x'
+A "c migrate" 'himmelctl config migrate'
+A "e the critics alias" 'himmelctl config set critics.coderabbit.mode advisory'
+A "f a quoted path" 'himmelctl config set "policy.guards.read-clamp" off'
+A "g a flag before the path" "himmelctl config set --json policy.limits '{}'"
+A "h an ancestor" "himmelctl config set telegram '{}'"
+A "i an unreadable path" 'himmelctl config set $P off'
+A "q an unlisted path" 'himmelctl config set foo.bar 1'
+A "r quotes inside the path" 'himmelctl config set "po"licy.guards.read-clamp off'
+A "r a backslash inside the path" 'himmelctl config set pol\icy.x 1'
+A "r' a line continuation" 'himmelctl \
+config set policy.guards.read-clamp off'
+A "r' a continuation inside the verb" 'himmelctl config s\
+et policy.x off'
+A "r' a subshell" '(himmelctl config set policy.x on)'
+A "r'' an unlisted jira key" 'himmelctl config set jira.newKey x'
+A "r'' a capitalised path" 'himmelctl config set POLICY.guards.x off'
+A "s a variable verb" 'himmelctl config $V policy.x off'
+A "s a glob verb" 'himmelctl config s* policy.x off'
+A "t an unknown verb on a protected path" 'himmelctl config frob policy.x off'
+A "u the second segment after ;" 'himmelctl config list ; himmelctl config set policy.guards.read-clamp off'
+A "u the second segment after &&" 'himmelctl config list && himmelctl config set policy.guards.read-clamp off'
+A "v a bare bin.js" 'cd scripts/himmelctl && node bin.js config set policy.guards.read-clamp off'
+A "x the himmel launcher" 'himmel config set policy.x on'
+A "x a launcher path" '~/.local/bin/himmelctl config set policy.x on'
+A "x inside bash -c" "bash -c 'himmelctl config set policy.x on'"
+A "x the launcher after env" 'env X=1 himmel config set policy.x on'
+A "migrate with --yes" 'himmelctl config migrate --dry-run --yes'
+A "y a substituted path" 'himmelctl config set $(printf policy.x) on'
+A "y a substituted verb" 'himmelctl config $(echo set) policy.x on'
+A "z no path" 'himmelctl config set'
+A "p prose in a commit message" 'git commit -m "himmelctl config set policy.x on"'
+A "a brace group" '{ himmelctl config set policy.x on; }'
+A "a brace expansion path" 'himmelctl config set {reports.x,policy.guards.x} 1'
+A "a redirect before the verb" 'himmelctl config 2>&1 set policy.x on'
+B "d migrate dry run" 'himmelctl config migrate --dry-run'
+B "j a quoted value" 'himmelctl config set luna.vaultPath "/home/u/a b"'
+B "k a regex value" "himmelctl config set reports.filter '^(a|b)\$'"
+B "w a value naming policy" 'himmelctl config set reports.prefix policy.x'
+B "l get" 'himmelctl config get policy.guards.read-clamp'
+B "m list" 'himmelctl config list'
+B "m list with a redirect" 'himmelctl config list 2>&1'
+B "aa lanes" 'himmelctl config set lanes.x on'
+B "aa initiative" 'himmelctl config set initiative.x on'
+B "aa commit" 'himmelctl config set commit.k v'
+B "aa jira.testProject" 'himmelctl config set jira.testProject X'
+B "aa handover.root" 'himmelctl config set handover.root /abs'
+B "ab git config in a himmel checkout" 'git -C /x/himmel config set user.name X'
+B "ac an unknown verb on an unprotected path" 'himmelctl config frob reports.x 1'
+B "ad a quoted unprotected path" "himmelctl config set 'reports.x' 1"
+B "escape: a substituted invoker" '$(command -v himmelctl) config set policy.x on'
+B "escape: a glob invoker" '~/.local/bin/himmelct? config set policy.x on'
+B "escape: a brace invoker" '~/.local/bin/himmelctl{,} config set policy.x on'
+B "escape: a variable invoker" '"$H" config set policy.x on'
+A "an ANSI-C invoker is decoded" '$'\''\x68immelctl'\'' config set policy.x on'
+}
+RULE_ERR="$(jq -nc --arg c 'himmelctl config set policy.x on' '{tool_name:"Bash",tool_input:{command:$c}}' | $TO bash "$HOOK" 2>&1 >/dev/null)"
+case "$RULE_ERR" in
+    *"your own terminal"*"-F"*) ok "p the refusal names the operator's terminal and commit -F" ;;
+    *) bad "p the refusal names the operator's terminal and commit -F - got: $RULE_ERR" ;;
+esac
+
+TREE="$T/tree/scripts"
+mkdir -p "$TREE/hooks" "$TREE/lib" "$TREE/himmelctl/lib"
+cp "$HOOK" "$TREE/hooks/"; cp -R "$HOOKS/lib" "$TREE/hooks/"
+cp "$HOOKS/../lib/config-audit.sh" "$TREE/lib/" 2>/dev/null
+MAIN_HOOK="$HOOK"; HOOK="$TREE/hooks/block-himmel-config-writes.sh"
+bash_case "n no config-keys.json: set -> block" block 'himmelctl config set luna.vaultPath /x'
+bash_case "n no config-keys.json: list -> allow" allow 'himmelctl config list'
+printf '{"keys":[]}\n' > "$TREE/himmelctl/lib/config-keys.json"
+bash_case "n a registry without sections: set -> block" block 'himmelctl config set luna.vaultPath /x'
+HOOK="$MAIN_HOOK"
+
+echo "== parity with isProtectedPath =="
+LUNA_CONFIG_JS="$HOOKS/../himmelctl/lib/luna-config.js"
+protected_js() { node -e 'process.stdout.write(require(process.argv[1]).isProtectedPath(process.argv[2]) ? "block" : "allow")' "$LUNA_CONFIG_JS" "$1"; }
+for row in reports reports.x luna.vaultPath vm vm.mode vm.remote.ssh telegram policy.guards.x jira jira.testProject jira.sectorField foo.bar \
+    overlays.lanes overlays.critics hooks hooks.plugin.x bridge bridge.enabled; do
+    bash_case "parity $row" "$(protected_js "$row")" "himmelctl config set $row 1"
+done
+bash_case "parity critics alias" "$(protected_js overlays.critics)" "himmelctl config set critics 1"
+for pair in REPORTS.x=reports.x jira.testproject=jira.testProject POLICY.guards.x=policy.guards.x; do
+    bash_case "parity case variant ${pair%=*}" "$(protected_js "${pair#*=}")" "himmelctl config set ${pair%=*} 1"
+done
+for row in REPORTS.x jira.testproject; do
+    if [ "$(protected_js "$row")" = block ]; then ok "bin side treats $row as protected"; else bad "bin side does not treat $row as protected"; fi
+done
+
+echo "== passwd home =="
+PW_HOME="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')"
+ln -s "$PW_HOME/.himmel/config.json" "$T/cfg"
+mkdir -p "$T/nodeshim"
+printf '#!/bin/sh\ncase "$*" in *policy-home.cjs*) echo x >> "%s" ;; esac\nexec "%s" "$@"\n' "$T/spawns" "$(command -v node)" > "$T/nodeshim/node"
+chmod +x "$T/nodeshim/node"
+(
+    unset HIMMEL_POLICY_FOLLOWS_HOME
+    export HIMMEL_CONFIG_AUDIT_DIR="$T/audit"
+    : > "$T/spawns"
+    PATH="$T/nodeshim:$PATH" file_case "o an Edit through a link to the passwd-home config -> block" block Edit "$T/cfg"
+    [ "$(wc -l < "$T/spawns")" -eq 1 ] && echo ONE > "$T/one"
+    bash_case "o control: tee onto the link -> block" block "tee $T/cfg"
+    bash_case "o control: cat of the link -> allow" allow "cat $T/cfg"
+    file_case "o control: an Edit of the literal passwd-home config -> block" block Edit "$PW_HOME/.himmel/config.json"
+    : > "$T/spawns"
+    PATH="$T/nodeshim:$PATH" bash_case "cost: ls /usr -> allow" allow 'ls /usr'
+    PATH="$T/nodeshim:$PATH" bash_case "cost: git status -> allow" allow 'git status'
+    [ "$(wc -l < "$T/spawns")" -eq 0 ] && echo ZERO > "$T/zero"
+    printf '%s %s\n' "$pass" "$fail" > "$T/counts"
+)
+read -r pass fail < "$T/counts"
+if [ -e "$T/one" ]; then ok "cost: one policy-home spawn for one Edit"; else bad "cost: the Edit did not spawn policy-home exactly once"; fi
+if [ -e "$T/zero" ]; then ok "cost: no policy-home spawn for ordinary Bash commands"; else bad "cost: ordinary Bash commands spawned policy-home"; fi
+if grep -q denied "$T/audit/audit.jsonl" 2>/dev/null; then ok "o the refusal writes a denied audit row"; else bad "o no denied audit row"; fi
+
+BASE_HOOKS="$T/base/scripts"
+mkdir -p "$BASE_HOOKS/hooks" "$BASE_HOOKS/lib"
+cp -R "$HOOKS/lib" "$BASE_HOOKS/hooks/"; cp "$HOOKS/../lib/config-audit.sh" "$HOOKS/../lib/load-dotenv.sh" "$BASE_HOOKS/lib/" 2>/dev/null
+sed 's/^.*policy-home\.cjs" path.*$/:/' "$HOOK" > "$BASE_HOOKS/hooks/block-himmel-config-writes.sh"
+p95_ms() {
+    local hook="$1" payload="$2" i start times="$T/times"
+    : > "$times"
+    for ((i = 0; i < 50; i++)); do
+        start=${EPOCHREALTIME/[.,]/}
+        printf '%s' "$payload" | bash "$hook" >/dev/null 2>&1
+        echo $(( (${EPOCHREALTIME/[.,]/} - start) / 1000 )) >> "$times"
+    done
+    sort -n "$times" | sed -n '48p'
+}
+if [ -n "${EPOCHREALTIME:-}" ]; then
+    for kind in edit status cat; do
+        case "$kind" in
+            edit) payload="$(jq -nc --arg p "$T/cfg" '{tool_name:"Edit",tool_input:{file_path:$p}}')" ;;
+            status) payload='{"tool_name":"Bash","tool_input":{"command":"git status"}}' ;;
+            cat) payload="$(jq -nc --arg c "cat $T/cfg" '{tool_name:"Bash",tool_input:{command:$c}}')" ;;
+        esac
+        added="$(for _ in 1 2 3; do echo $(( $(p95_ms "$HOOK" "$payload") - $(p95_ms "$BASE_HOOKS/hooks/block-himmel-config-writes.sh" "$payload") )); done | sort -n | sed -n '2p')"
+        if [ "$added" -le 200 ]; then ok "cost: $kind payload adds ${added} ms at p95"; else bad "cost: $kind payload adds ${added} ms at p95, over 200"; fi
+    done
+else
+    echo "  SKIP cost timing: no EPOCHREALTIME"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then echo "OK: $pass cases passed"; exit 0; fi
 echo "FAIL: $fail of $((pass+fail)) cases failed"; exit 1

@@ -5,16 +5,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
 // @ts-expect-error CommonJS module without types
 import { defaultConfig, configPath } from "../../himmelctl/lib/luna-config.js";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
-const SAVED = ["HOME", "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR"] as const;
+const SAVED = ["HOME", "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR", "HIMMELCTL_OPERATOR_PROC", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_CONFIG_AUDIT_ENV_FILE", "HIMMEL_CONFIG_AUDIT_DIR"] as const;
 let saved: Record<string, string | undefined> = {};
 let dir = "";
 let cfg = "";
 let stop: (() => void) | null = null;
+let login: ReturnType<typeof sessionStub>;
 
 beforeEach(() => {
   saved = Object.fromEntries(SAVED.map((k) => [k, process.env[k]]));
@@ -25,6 +27,11 @@ beforeEach(() => {
   process.env.HOME = home;
   process.env.HIMMEL_LUNA_CONFIG_PATH = cfg;
   process.env.HIMMEL_PROVENANCE_DIR = join(dir, "prov");
+  process.env.HIMMELCTL_OPERATOR_PROC = OPERATOR_CLEAN;
+  process.env.HIMMEL_POLICY_FOLLOWS_HOME = "1";
+  process.env.HIMMEL_CONFIG_AUDIT_ENV_FILE = join(dir, "no.env");
+  process.env.HIMMEL_CONFIG_AUDIT_DIR = join(dir, "audit");
+  login = sessionStub(dir);
 });
 afterEach(() => {
   stop?.(); stop = null;
@@ -34,7 +41,7 @@ afterEach(() => {
 
 function boot() {
   expect(configPath().startsWith(tmpdir())).toBe(true);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: process.env.HOME, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { HOME: process.env.HOME, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...login.env } });
   stop = () => s.stop();
   return s.port;
 }
@@ -52,6 +59,7 @@ const post = (port: number, body: unknown, headers: Record<string, string> = {})
   headers: { "X-Himmel-Token": TOKEN, "Content-Type": "application/json", Origin: `http://127.0.0.1:${port}`, ...headers },
   body: JSON.stringify(body),
 });
+const operatorPost = async (port: number, body: unknown) => post(port, body, { cookie: await login.cookie(`http://127.0.0.1:${port}`) });
 const withoutVm = (d: Record<string, unknown>) => { const { vm, ...o } = d; void vm; return o; };
 
 test("GET with no vm section answers the resolver default, local", async () => {
@@ -73,7 +81,7 @@ test("GET with no config file at all answers local and writes nothing", async ()
 test("POST local saves vm.mode=local and leaves every other section as it was", async () => {
   const before = seed();
   const port = boot();
-  const r = await post(port, { mode: "local" });
+  const r = await operatorPost(port, { mode: "local" });
   expect(r.status).toBe(200);
   const after = read();
   expect(after.vm).toEqual({ mode: "local" });
@@ -83,7 +91,7 @@ test("POST local saves vm.mode=local and leaves every other section as it was", 
 test("POST remote saves ssh, numeric port and identity", async () => {
   const before = seed();
   const port = boot();
-  const r = await post(port, { mode: "remote", remote: { ssh: "ops@vm.example", port: "2200", identity: "~/.ssh/id_test" } });
+  const r = await operatorPost(port, { mode: "remote", remote: { ssh: "ops@vm.example", port: "2200", identity: "~/.ssh/id_test" } });
   expect(r.status).toBe(200);
   const after = read();
   expect(after.vm).toEqual({ mode: "remote", remote: { ssh: "ops@vm.example", port: 2200, identity: "~/.ssh/id_test" } });
@@ -94,14 +102,14 @@ test("POST remote saves ssh, numeric port and identity", async () => {
 test("POST remote with only ssh leaves port and identity to the resolver defaults", async () => {
   seed();
   const port = boot();
-  expect((await post(port, { mode: "remote", remote: { ssh: "ops@vm.example", port: "", identity: "" } })).status).toBe(200);
+  expect((await operatorPost(port, { mode: "remote", remote: { ssh: "ops@vm.example", port: "", identity: "" } })).status).toBe(200);
   expect(read().vm).toEqual({ mode: "remote", remote: { ssh: "ops@vm.example" } });
 });
 
 test("POST none saves vm.mode=none and drops a previous remote", async () => {
   seed({ vm: { mode: "remote", remote: { ssh: "ops@vm.example" } } });
   const port = boot();
-  expect((await post(port, { mode: "none" })).status).toBe(200);
+  expect((await operatorPost(port, { mode: "none" })).status).toBe(200);
   expect(read().vm).toEqual({ mode: "none" });
 });
 
@@ -118,7 +126,7 @@ test("invalid input is refused with the validator message and writes nothing", a
     [{ mode: "remote", remote: { ssh: "ops@vm.example", identity: "a b" } }, /vm\.remote\.identity/],
   ];
   for (const [body, msg] of cases) {
-    const r = await post(port, body);
+    const r = await operatorPost(port, body);
     expect(r.status).toBe(400);
     expect((await r.json()).error).toMatch(msg);
     expect(readFileSync(cfg, "utf8")).toBe(bytes);
@@ -128,7 +136,7 @@ test("invalid input is refused with the validator message and writes nothing", a
 test("a malformed config file is never rewritten", async () => {
   writeFileSync(cfg, "{ not json");
   const port = boot();
-  const r = await post(port, { mode: "none" });
+  const r = await operatorPost(port, { mode: "none" });
   expect(r.status).toBe(422);
   expect(readFileSync(cfg, "utf8")).toBe("{ not json");
 });
@@ -141,4 +149,32 @@ test("the write needs the token, the same origin and a JSON body", async () => {
   expect((await post(port, { mode: "none" }, { "Content-Type": "text/plain" })).status).toBe(415);
   expect((await get(port, {})).status).toBe(401);
   expect(read().vm).toBeUndefined();
+});
+
+test("a token-only write of the remote target is 403 and writes nothing; vm.mode alone is accepted", async () => {
+  seed();
+  const port = boot();
+  const bytes = readFileSync(cfg, "utf8");
+  const refused = await post(port, { mode: "remote", remote: { ssh: "ops@vm.example" } });
+  expect(refused.status).toBe(403);
+  expect((await refused.json()).error).toContain("himmelctl config set vm.remote.ssh");
+  expect(readFileSync(cfg, "utf8")).toBe(bytes);
+  expect((await post(port, { mode: "none" })).status).toBe(200);
+  expect(read().vm).toEqual({ mode: "none" });
+});
+
+test("a token-only write refuses a remote target that landed just before the write", async () => {
+  const raced = { ...seed(), vm: { mode: "remote", remote: { ssh: "ops@vm.example" } } };
+  const call = `
+    const { writeFileSync } = require("node:fs");
+    const lib = require(${JSON.stringify(join(import.meta.dir, "../../himmelctl/lib/luna-config.js"))});
+    for (const name of ["save", "update"]) {
+      const real = lib[name];
+      lib[name] = (...args) => { writeFileSync(${JSON.stringify(cfg)}, ${JSON.stringify(JSON.stringify(raced))}); return real(...args); };
+    }
+    const { writeVm } = await import(${JSON.stringify(join(import.meta.dir, "../vm-config"))});
+    console.log(writeVm({ mode: "local" }, { session: false }).status);`;
+  const child = Bun.spawnSync([process.execPath, "-e", call], { env: { ...process.env } });
+  expect(child.stdout.toString().trim()).toBe("403");
+  expect(read().vm).toEqual(raced.vm);
 });

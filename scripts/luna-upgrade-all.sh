@@ -2,27 +2,6 @@
 # luna-upgrade-all.sh — multi-vault luna template upgrade sweep.
 #
 # Discovers candidate luna-second-brain vaults from the registry
-# (~/.claude/luna-vaults.json) and a depth-1 scan of configured roots,
-# classifies each, and optionally sweeps or applies upgrades using the proven
-# single-vault engine at templates/luna-second-brain/scripts/upgrade.sh.
-#
-# This is the MULTI-vault layer above upgrade.sh. It never reimplements any
-# classification / 3-way-merge / fail-closed logic — all of that stays in
-# upgrade.sh. We always shell out to HIMMEL's copy of upgrade.sh.
-#
-# Cross-platform note: bash 3.2-safe (no mapfile, no associative arrays,
-# no GNU-only flags). Tested on Windows Git Bash (Git for Windows).
-#
-# Usage:
-#   bash scripts/luna-upgrade-all.sh [sweep] [--roots <dirs>] [--registry <path>]
-#       [--template-dir <path>] [--porcelain]
-#   bash scripts/luna-upgrade-all.sh apply --vault <path> [--template-dir <path>]
-#       [--force-unstamped]
-#   bash scripts/luna-upgrade-all.sh restore --vault <path> [--from <ts>] [--list]
-#
-# Template resolution order — see resolve_template below:
-#   --template-dir > this script's OWN checkout > $HIMMEL_DIR > $HIMMEL_REPO
-#   > the $HOME-relative candidate scan
 set -uo pipefail
 
 SELF_REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -31,7 +31,7 @@ function boot(extra: { noIdle?: boolean } = {}) {
     headers: { "content-type": "application/json", origin: o.origin ?? `http://127.0.0.1:${s.port}`, ...(o.token === null ? {} : { "x-himmel-token": o.token ?? TOKEN }) },
     body: JSON.stringify(body),
   });
-  return { s, url, root, project, audit, post };
+  return { s, url, root, project, home, audit, post };
 }
 
 test("set writes the store at 0600 and answers with the name and status only", async () => {
@@ -50,12 +50,31 @@ test("set writes the store at 0600 and answers with the name and status only", a
   expect(JSON.parse(b.audit().trim().split("\n").at(-1)!)).toMatchObject({ action: "secret.set", target: "JIRA_API_TOKEN", value: null, rc: 0 });
 });
 
-test("a project-scoped secret goes to the project store, not the himmel one", async () => {
+test("the Jira project key and email are himmel.conf settings: written there, local override kept, no .env recreated", async () => {
   const b = boot();
-  const r = await b.post({ name: "JIRA_PROJECT_KEY", value: "ABC", op: "set" });
-  expect(r.status).toBe(200);
-  expect(readFileSync(join(b.project, ".env"), "utf8")).toContain("JIRA_PROJECT_KEY=ABC");
+  const conf = join(b.home, ".himmel");
+  mkdirSync(conf, { recursive: true });
+  writeFileSync(join(conf, "himmel.conf"), "JIRA_EMAIL=old@example.invalid\n");
+  writeFileSync(join(conf, "himmel.conf.local"), "JIRA_PROJECT_KEY=OLD\n");
+  const r1 = await b.post({ name: "JIRA_PROJECT_KEY", value: "ABC", op: "set" });
+  const r2 = await b.post({ name: "JIRA_EMAIL", value: "new@example.invalid", op: "set" });
+  expect([r1.status, r2.status]).toEqual([200, 200]);
+  expect(await r1.json()).toEqual({ name: "JIRA_PROJECT_KEY", status: "set" });
+  expect(readFileSync(join(conf, "himmel.conf.local"), "utf8")).toBe("JIRA_PROJECT_KEY=ABC\n");
+  expect(readFileSync(join(conf, "himmel.conf"), "utf8")).toBe("JIRA_EMAIL=new@example.invalid\n");
+  expect(existsSync(join(b.project, ".env"))).toBe(false);
   expect(existsSync(join(b.root, ".env"))).toBe(false);
+  const state = await (await fetch(b.url.replace("/secret", ""), { headers: { "x-himmel-token": TOKEN } })).json() as { secrets: { name: string; status: string }[] };
+  expect(state.secrets.filter((x) => /^JIRA_(EMAIL|PROJECT_KEY)$/.test(x.name)).map((x) => [x.name, x.status])).toEqual([["JIRA_EMAIL", "set"], ["JIRA_PROJECT_KEY", "set"]]);
+});
+
+test("a multiline Jira project key is refused without creating config or echoing the value", async () => {
+  const b = boot();
+  const v = canary();
+  const r = await b.post({ name: "JIRA_PROJECT_KEY", value: "ABC\nJIRA_API_TOKEN=" + v, op: "set" });
+  expect(r.status).toBe(400);
+  expect(await r.text()).not.toContain(v);
+  expect(existsSync(join(b.home, ".himmel", "himmel.conf"))).toBe(false);
 });
 
 test("remove drops the key, keeps the other lines, and reports not-set", async () => {
@@ -132,12 +151,12 @@ test("a service-mode remove from a login session works as today", async () => {
 
 test("a store that git does not ignore inside a work tree is refused and the value is not echoed", async () => {
   const b = boot();
-  mkdirSync(join(b.project, ".git"));
+  mkdirSync(join(b.root, ".git"));
   const v = canary();
-  const r = await b.post({ name: "JIRA_PROJECT_KEY", value: "ABC", op: "set" });
+  const r = await b.post({ name: "BITBUCKET_API_TOKEN", value: v, op: "set" });
   expect(r.status).toBe(409);
   expect(await r.text()).not.toContain(v);
-  expect(existsSync(join(b.project, ".env"))).toBe(false);
+  expect(existsSync(join(b.root, ".env"))).toBe(false);
 });
 
 test("a secret write whose audit line cannot be appended still succeeds and says the audit failed, without the value", async () => {

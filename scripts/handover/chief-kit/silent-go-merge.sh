@@ -68,6 +68,10 @@ done
 . "$REPO/scripts/lib/handover-path.sh" || exit 2
 # shellcheck source=../../lib/go-gate.sh
 . "$REPO/scripts/lib/go-gate.sh" || exit 2
+# shellcheck source=../../lib/portable-timeout.sh
+. "$REPO/scripts/lib/portable-timeout.sh" || exit 2
+# shellcheck source=../../lib/portable-time.sh
+. "$REPO/scripts/lib/portable-time.sh" || exit 2
 # shellcheck source=../../lib/git-clean.sh
 . "$REPO/scripts/lib/git-clean.sh" || exit 2
 git_env_scrub
@@ -82,11 +86,11 @@ case "$merge_tmo" in ''|*[!0-9]*) merge_tmo=900 ;; esac
 
 alert() {
     if [ -n "${CHIEF_WAIT_PAGE_CMD:-}" ]; then
-        timeout -k 2 45 "$CHIEF_WAIT_PAGE_CMD" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only kit
+        timeout -k 2 45 "$CHIEF_WAIT_PAGE_CMD" "$1" </dev/null >/dev/null 2>&1
     else
         # shellcheck disable=SC2016  # $1/$2 expand in the child bash
         send='. "$1" && chat="$(_mba_operator_chat)" && [ -n "$chat" ] && _mba_send "$chat" "$2" silent-go-merge'
-        timeout -k 2 45 bash -c "$send" _ "$REPO/scripts/lib/merge-block-alert.sh" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only kit
+        timeout -k 2 45 bash -c "$send" _ "$REPO/scripts/lib/merge-block-alert.sh" "$1" </dev/null >/dev/null 2>&1
     fi
     bash "$HERE/append-results.sh" "$doc" "$1" >/dev/null 2>&1 || true  # swallow-ok: the page and stdout line still carry it
     printf '%s\n' "$1"
@@ -95,7 +99,7 @@ once() {
     grep -qxF -- "$1" "$state" 2>/dev/null && return 1  # swallow-ok: no state file yet reads as unseen
     printf '%s\n' "$1" >> "$state"
 }
-mtime() { stat -c %Y "$1" 2>/dev/null || echo 0; }  # gnu-ok: Linux-only kit  # swallow-ok: both files were just tested to exist; 0 only lengthens silence of a vanished file, and merge-on-green re-verifies the GO
+mtime() { portable_mtime "$1"; }
 alive() {
     local stem="${1##*/}" table
     stem="${stem%.md}"; stem="${stem%-RESUME}"
@@ -115,7 +119,7 @@ lock_held() {
         [ -f "$ql" ] || ql="$HERE_REAL/../queue-lock.sh"
     fi
     [ -f "$ql" ] || return 0
-    out="$(timeout -k 2 15 bash "$ql" status "$1" </dev/null 2>&1)" || rc=$?  # gnu-ok: Linux-only kit
+    out="$(timeout -k 2 15 bash "$ql" status "$1" </dev/null 2>&1)" || rc=$?
     if [ "$rc" -eq 0 ] && [ "$out" = free ]; then return 1; fi
     if [ "$rc" -eq 12 ] && [[ ${out##*$'\n'} =~ $stale_dead_re ]]; then return 1; fi
     return 0
@@ -188,7 +192,7 @@ while IFS=$'\t' read -r label wdoc; do
         once "$label $pr $head alive" && { alert "$id reason=alive: silent ${silent}m after its GO but its process is alive, not merged"; acted=1; }
         continue
     fi
-    rc_out="$(timeout -k 5 150 bash "${CHIEF_SILENT_GO_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1)"; rcc=$?  # gnu-ok: Linux-only kit
+    rc_out="$(timeout -k 5 150 bash "${CHIEF_SILENT_GO_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1)"; rcc=$?
     if [ "$rcc" -ne 0 ]; then
         once "$label $pr $head ready-check" && { alert "$id reason=ready-check: ready-check rc=$rcc at the GO head, not merged"; acted=1; }
         continue

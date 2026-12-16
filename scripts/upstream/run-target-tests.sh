@@ -2,33 +2,6 @@
 # scripts/upstream/run-target-tests.sh — run an upstream target's tests under a
 # throwaway HERMES_HOME.
 #
-# /upstream-file builds and tests inside a clone of the target (hermes-agent at
-# least). A test run there inherits this shell's live HERMES_HOME (e.g.
-# ~/.hermes) and can write live runtime state into it — a stale
-# gateway_state.json from a pytest run once read as a "detached" gateway and
-# misled a migration diagnosis. This wrapper is the isolation, so it does not
-# depend on the invoker remembering prose.
-#
-# Usage: run-target-tests.sh [--cwd <dir>] [--] <test-cmd> [args...]
-#
-#   1. Creates HERMES_HOME=$(mktemp -d) and removes it on exit (also on
-#      INT/TERM).
-#   2. Scrubs EVERY inherited HERMES_* variable before setting the fresh
-#      HERMES_HOME — the hermes source honours dozens (HERMES_PROFILE,
-#      HERMES_KANBAN_DB, HERMES_MANAGED_DIR, HERMES_SESSION_*, ...), and any of
-#      them can steer state back at the live install. Prefix-scrub, not a
-#      hand-kept list, so a variable added upstream is covered unasked.
-#   3. REFUSES (rc=2, loud) if the sandbox would equal or sit inside the
-#      caller's live home — HERMES_HOME as inherited, or the platform default
-#      $HOME/.hermes — e.g. TMPDIR pointed into it. The check runs before the
-#      target starts, and the half-made sandbox is removed.
-#
-# HOME is deliberately NOT redirected: hermes' own conftest documents that
-# redirecting it breaks the target's subprocesses. A caller that must
-# also shield credentials outside HERMES_* still passes its own `env -u`.
-#
-# Exit status: the target's own, 2 on usage error or refusal, 143/130 when
-# TERMed/INTed mid-run.
 set -uo pipefail
 
 usage() {

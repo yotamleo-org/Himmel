@@ -2,22 +2,6 @@
 # probe-check-ci-escalate.sh — the escalation-only fast lane over
 # scripts/test-check-ci.sh.
 #
-# WHY THIS EXISTS. test-check-ci.sh runs ~110 cases and takes ~51 minutes on
-# Git-Bash (every case spawns dozens of stub processes), so nobody iterates on
-# the escalation path against it. This SPLICES that suite instead of forking
-# it: the real gh stub, the real run/assert helpers and the real ledger
-# fixtures are extracted verbatim from the suite file, and only the --escalate
-# cases are appended. There is no second copy of any fixture to drift, and a
-# case edited in the suite is the case this runs.
-#
-# NOT a replacement for the suite — it proves nothing about the ~90 cases it
-# skips. The full suite is still what CI runs.
-#
-# The name deliberately does NOT start with `test-`: run-shell-tests.sh
-# discovers `**/test-*.sh`, and a discovered probe would re-run these cases a
-# second time in every full pass.
-#
-# Usage: bash scripts/probe-check-ci-escalate.sh [case-number ...]
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
