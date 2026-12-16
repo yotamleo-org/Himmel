@@ -67,7 +67,7 @@ cat > "$H/body.md" <<'MD'
 <summary>Current and other rows (1)</summary>
 
 ```
-  otherfork: CURRENT  (fork tracks acme/otherfork @ v3.0.1; pin v3.0.1)
+  otherfork: CURRENT  (fork tracks acme/otherfork at v3.0.1; pin v3.0.1)
 ```
 
 </details>
