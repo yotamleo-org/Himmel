@@ -843,8 +843,9 @@ no standing claude row. The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
 out (quota), or when no non-Claude critic answered for a lasting reason, and it
 sends a loud alert to Telegram and the chief every time. The Claude API lane is
-used only in the eval. The overlay changes any of it per machine, field by field.
-This `critics.local.json` makes CodeRabbit a hard reviewer:
+used only in the eval. The overlay changes the panel rows per machine, field by
+field. A `claude_floor` in the overlay replaces the whole floor object, so it must
+carry its full configuration. This `critics.local.json` makes CodeRabbit a hard reviewer:
 
 ```json
 { "panel": [
