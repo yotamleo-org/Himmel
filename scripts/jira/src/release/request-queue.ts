@@ -4,7 +4,7 @@ import { appendChain, readChain, writeSigned, type Chain } from './ledger.js';
 import { scopeOk, terminalOf } from './reducer.js';
 import { asksOperator, type TicketFacts } from './operator-work.js';
 import type { IssueSnap, Lease, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
-import { BLOCKER_PULL_DECISION, decisionWords, isRepair, operatorDecision, pending, withdrawLocked } from './operator-acts.js';
+import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, pending, stranded, withdrawLocked } from './operator-acts.js';
 import { type Ctx, f, latestRequests, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, seq, ts, vName } from './engine-core.js';
 
 const sameMove = (a: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>, b: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>): boolean =>
@@ -18,7 +18,7 @@ function requestLocked(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | '
   const placement = ((o.evidence ?? {}) as Record<string, unknown>).chief_placement;
   if (placement !== undefined) {
     const waiting = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-      .find((r) => r.key === o.key && (r.state === 'open' || r.state.startsWith('claimed:')));
+      .find((r) => r.key === o.key && (r.state === 'open' || r.state.startsWith('claimed:') || stranded(l, r)));
     if (waiting?.state.startsWith('claimed:')) throw new Error(`release request: ${waiting.req} on ${o.key} is claimed; ask again after the run`);
     if (waiting && !sameMove(waiting, o)) {
       throw new Error(`release request: ${waiting.req} on ${o.key} waits for ${waiting.verb} ${waiting.from_v ?? 'backlog'} to ${waiting.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
@@ -345,12 +345,7 @@ export function refusedAsks(l: Loaded, issues: Map<string, IssueSnap> | null): R
 }
 
 export function voidedRequests(l: Loaded): RequestRow[] {
-  const last = new Map<string, RulingRow>();
-  for (const r of l.rulings.verified) last.set(r.id, r);
-  return [...latestOrEmpty(l.requests).values()].filter((q) => {
-    const id = /^ruled:(.+)$/.exec(q.state)?.[1];
-    return id !== undefined && last.get(id)?.phase === 'void' && !isRepair(q);
-  });
+  return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(l, q));
 }
 
 export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {

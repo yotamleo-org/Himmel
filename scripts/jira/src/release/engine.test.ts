@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, releaseForProject, request, requestWithWords, rule, state, takeover,
-  pull, rmRun,
+  pull, rmRun, withdraw,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
 import { declsFor, leaveGate, type Leave } from './leave.js';
@@ -531,6 +531,30 @@ describe('release engine', () => {
         expect(got.request.req).toBe(q.req);
         expect((got.request.evidence as { operator?: string }).operator).toBe(got.operator.id);
         expect(state(ctx()).requests.open).toEqual([q.req]);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('can be withdrawn like any open request, which the state lists it as', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+        withdraw(ctx(), { req: q.req, reason: 'cancelled before the run' });
+        expect(requestState(q.req)).toMatch(/^withdrawn:/);
+        expect(state(ctx()).requests.open).toEqual([]);
+        expect(await rmRun(ctx(), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('is the waiting request a chief placement for the same move lands on, and another move is refused beside it', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        const placed = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: { chief_placement: { reason: 'pull it in' } }, from: 'console' });
+        expect(placed.req).toBe(q.req);
+        expect(placed.evidence).toMatchObject({ chief_placement: { reason: 'pull it in' } });
+        expect(() => request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v2', why: 'w', evidence: { chief_placement: { reason: 'elsewhere' } }, from: 'console' }))
+          .toThrow(/waits for INTAKE/);
       });
 
       it('is not reopened while its ruling is applied or receipted', async () => {
