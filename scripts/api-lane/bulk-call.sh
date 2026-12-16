@@ -64,12 +64,12 @@ kill_tree() {
 }
 
 request_cancel() {
-  local req="$1/cancel.req"
+  local req="$1/cancel.$2"
   [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ ! -L "$req" ] || return 1
   mkdir "$req" 2>/dev/null || { [ -d "$req" ] && [ ! -L "$req" ]; }
 }
 
-cancel_requested() { [ -d "$WORK/cancel.req" ] && [ ! -L "$WORK/cancel.req" ]; }
+cancel_requested() { [ -d "$WORK/cancel.$RID" ] && [ ! -L "$WORK/cancel.$RID" ]; }
 
 [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && [ -z "${HIMMEL_CONSOLE_RELAY:-}" ] ||
   { echo "bulk-call: refusing - a chief worker or relay does not launch or cancel API calls on its own authority; ask your chief" >&2; exit 4; }
@@ -79,13 +79,16 @@ if [ "${1:-}" = "--cancel" ]; then
   seg_ok "$2" || usage "task id must be a path segment"
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
+  RID=""
+  [ ! -f "$ROOT/bulk-$2/run.id" ] || [ -L "$ROOT/bulk-$2/run.id" ] || RID="$(cat "$ROOT/bulk-$2/run.id" 2>/dev/null)"
   rc=0; himmel_flock -n 9 || rc=$?
   case "$rc" in
     0) echo "bulk-call: no running task $2" >&2; exit 3 ;;
     1) ;;
     *) echo "bulk-call: cannot probe lock for task $2 (rc=$rc)" >&2; exit 3 ;;
   esac
-  request_cancel "$ROOT/bulk-$2" || { echo "bulk-call: cannot request cancel of task $2" >&2; exit 3; }
+  seg_ok "$RID" || { echo "bulk-call: task $2 has no run id yet" >&2; exit 3; }
+  request_cancel "$ROOT/bulk-$2" "$RID" || { echo "bulk-call: cannot request cancel of task $2" >&2; exit 3; }
   echo "bulk-call: cancel sent to task $2"
   exit 0
 fi
@@ -149,6 +152,8 @@ himmel_flock -n 9 || usage "task $TASK is already running"
 rm -rf "$WORK"
 mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
 chmod 700 "$WORK"
+RID="$$-$(date +%s)-$RANDOM"
+(set -C; printf '%s\n' "$RID" >"$WORK/run.id") || usage "cannot write the run id in $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" PARSED="$WORK/parsed.json" SITES="$WORK/sites.json"
 ART="$WORK/bulk-$TASK.json"
 JOB="bulk-$TASK-$(date +%s)-$$"
@@ -201,6 +206,7 @@ esac
 [ "$KIND" != batch ] || LAUNCHER=gemini-batch.mjs
 (
   cd "$WORK/cwd" || exit 2
+  ! cancel_requested || exit 0
   if [ "$PROVIDER" = anthropic ]; then
     qmd_bounded "$TIMEOUT" env HIMMEL_API_TOOLS="$BULK_TOOLS" HIMMEL_API_KIND=bulk HIMMEL_API_JOB_ID="$JOB" \
       bash "$REPO/scripts/api-lane/claude-api.sh" -p "$PROMPT" --model "$MODEL" --permission-mode dontAsk \
@@ -281,6 +287,8 @@ if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -
     [ "$RC" -ne 0 ] || { STATUS=ERROR REASON="result parser failed"; }
   fi
 fi
+
+! cancel_requested || STATUS=CANCELLED REASON="cancelled by the dispatcher; the call's result is discarded"
 
 node "$REPO/scripts/api-lane/bulk-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "task_id=$TASK" \
   "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" ||

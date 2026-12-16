@@ -40,23 +40,26 @@ alive="$(kill -0 "$run" 2>/dev/null && echo yes || echo no)"
 status="$(grep -o '"status": *"[A-Z]*"' "$root/bulk-$id/bulk-$id.json" 2>/dev/null)"
 echo "   cancel exit $rc, call still running: $alive, artifact $status"
 echo "   pid-file process alive: $(kill -0 "$other" 2>/dev/null && echo yes || echo no)"
+[ "$alive" = yes ] || run=""
 [ "$rc" = 0 ] && [ "$alive" = no ] && [[ $status == *CANCELLED* ]] || bad="$bad call-not-cancelled"
 kill -0 "$other" 2>/dev/null || bad="$bad pid-file-process-signalled"
 echo "== a FIFO, then a symlink, already at the request path"
 id=ev7252b
 mkdir -p "$root/bulk-$id"
+echo run-1 > "$root/bulk-$id/run.id"
 bash -c 'exec 9>"$1"; "$2" -n 9 || exit 1; : > "$3"; exec sleep 60' _ "$root/bulk-$id.lock" "$fb" "$w/held" & holder=$!; disown "$holder"
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$w/held" ] && break; sleep 1; done
 [ -e "$w/held" ] || { echo "setup: the holder never took the lock"; exit 2; }
 for kind in fifo symlink; do
-  if [ "$kind" = fifo ]; then mkfifo "$root/bulk-$id/cancel.req"; else ln -s "$w" "$root/bulk-$id/cancel.req"; fi || { echo "setup: cannot plant the $kind"; exit 2; }
+  if [ "$kind" = fifo ]; then mkfifo "$root/bulk-$id/cancel.run-1"; else ln -s "$w" "$root/bulk-$id/cancel.run-1"; fi || { echo "setup: cannot plant the $kind"; exit 2; }
   bash "$bc" --cancel "$id" > "$w/cancel.out" 2>&1 & third=$!
   for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$third" 2>/dev/null || break; sleep 1; done
   if kill -0 "$third" 2>/dev/null; then kill "$third"; rc=blocked; else wait "$third"; rc=$?; fi
   show < "$w/cancel.out"
   echo "   $kind: exit $rc"
-  [ "$rc" = 3 ] || bad="$bad $kind-not-refused"
-  rm -f "$root/bulk-$id/cancel.req"
+  [ "$rc" = 3 ] && grep -q 'cannot request cancel' "$w/cancel.out" || bad="$bad $kind-not-refused"
+  third=""
+  rm -f "$root/bulk-$id/cancel.run-1"
 done
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"; exit 1

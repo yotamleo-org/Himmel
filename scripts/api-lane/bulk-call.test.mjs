@@ -367,56 +367,108 @@ test('--cancel never signals a reused pid: a stale pid file with a free lock is 
   assert.ok(alive, 'the unrelated process was signalled');
 });
 
+const seen = (dir, path) => new Promise((r) => {
+  const w = watch(dir, () => { if (existsSync(path)) { w.close(); r(); } });
+  if (existsSync(path)) { w.close(); r(); }
+});
+
 test('--cancel stops the real lock holder and never signals the pid in the pid file, even one with the lock file open', async () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');
-  const child = spawn('bash', [BRIDGE,...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   const closed = new Promise((res) => child.on('close', (code) => res(code)));
-  let watcher;
-  await Promise.race([closed, new Promise((r) => {
-    watcher = watch(f.dir, () => { if (existsSync(f.p.log)) r(); });
-    if (existsSync(f.p.log)) r();
-  })]);
-  watcher.close();
-  assert.ok(existsSync(f.p.log), 'the call never started');
-  const bystander = spawn('bash', ['-c', 'exec 9<"$1"; echo up; exec cat', '_', join(SCRATCH, `bulk-${f.id}.lock`)], { stdio: ['pipe', 'pipe', 'ignore'] });
-  await new Promise((r) => bystander.stdout.once('data', r));
-  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
-  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
-  assert.equal(c.status, 0, c.stderr);
-  assert.equal(await closed, 3);
-  assert.equal(f.read(out.trim()).status, 'CANCELLED');
-  const survived = await new Promise((r) => {
-    bystander.once('exit', () => r(false));
-    bystander.stdout.once('data', () => r(true));
-    bystander.stdin.on('error', () => {});
-    bystander.stdin.write('ping\n');
-  });
-  bystander.kill('SIGKILL');
-  assert.ok(survived, 'the process named by the pid file was signalled');
+  let bystander;
+  try {
+    await Promise.race([closed, seen(f.dir, f.p.log)]);
+    assert.ok(existsSync(f.p.log), 'the call never started');
+    await Promise.race([closed, seen(join(SCRATCH, `bulk-${f.id}`), join(SCRATCH, `bulk-${f.id}`, 'pid'))]);
+    bystander = spawn('bash', ['-c', 'exec 9<"$1"; echo up; exec cat', '_', join(SCRATCH, `bulk-${f.id}.lock`)], { stdio: ['pipe', 'pipe', 'ignore'] });
+    await new Promise((r) => bystander.stdout.once('data', r));
+    writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
+    const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    assert.equal(await closed, 3);
+    assert.equal(f.read(out.trim()).status, 'CANCELLED');
+    const survived = await new Promise((r) => {
+      bystander.once('exit', () => r(false));
+      bystander.stdout.once('data', () => r(true));
+      bystander.stdin.on('error', () => {});
+      bystander.stdin.write('ping\n');
+    });
+    assert.ok(survived, 'the process named by the pid file was signalled');
+  } finally {
+    bystander?.kill('SIGKILL');
+    rmSync(f.p.hold, { force: true });
+    child.kill('SIGTERM');
+  }
 });
 
 test('--cancel refuses a FIFO, a file or a symlink already at the cancel request path, without blocking', async () => {
   const f = fixture();
   const holder = spawn(FLOCK, [join(SCRATCH, `bulk-${f.id}.lock`), 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
-  await new Promise((r) => holder.stdout.once('data', r));
-  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
-  const req = join(SCRATCH, `bulk-${f.id}`, 'cancel.req');
-  const plant = {
-    fifo: () => assert.equal(spawnSync('mkfifo', [req]).status, 0),
-    file: () => writeFileSync(req, ''),
-    'symlink to a directory': () => symlinkSync(f.dir, req),
-  };
-  for (const [kind, make] of Object.entries(plant)) {
-    make();
-    const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8', timeout: 20000 });
-    assert.equal(c.status, 3, `${kind}: ${c.stderr}`);
-    assert.match(c.stderr, /cannot request cancel/, kind);
-    rmSync(req);
+  try {
+    await new Promise((r, fail) => {
+      holder.stdout.once('data', r);
+      holder.once('close', () => fail(new Error('the lock holder exited before holding the lock')));
+    });
+    mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
+    writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'run.id'), 'run-1\n');
+    const req = join(SCRATCH, `bulk-${f.id}`, 'cancel.run-1');
+    const plant = {
+      fifo: () => assert.equal(spawnSync('mkfifo', [req]).status, 0),
+      file: () => writeFileSync(req, ''),
+      'symlink to a directory': () => symlinkSync(f.dir, req),
+    };
+    for (const [kind, make] of Object.entries(plant)) {
+      make();
+      const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8', timeout: 20000 });
+      assert.equal(c.status, 3, `${kind}: ${c.stderr}`);
+      assert.match(c.stderr, /cannot request cancel/, kind);
+      rmSync(req);
+    }
+  } finally {
+    try { process.kill(-holder.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
   }
-  process.kill(-holder.pid, 'SIGKILL');
+});
+
+test('--cancel aimed at one run never cancels a same-id run that starts between the lock probe and the request', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'retry-flock');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  writeFileSync(join(work, 'run.id'), 'run-1\n');
+  writeFileSync(join(bin, 'flock'), `#!/bin/sh\necho run-2 > '${join(work, 'run.id')}'\nexit 1\n`, { mode: 0o700 });
+  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
+  assert.equal(c.status, 0, c.stderr);
+  assert.equal(existsSync(join(work, 'cancel.run-1')), true);
+  assert.equal(existsSync(join(work, 'cancel.run-2')), false);
+});
+
+test('a cancel that lands before dispatch never starts the call', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'early-bin');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cat'), `#!/bin/bash\n[ "$1" != '${f.p.cls}' ] || mkdir "${work}/cancel.$(/bin/cat '${work}/run.id')"\nexec /bin/cat "$@"\n`, { mode: 0o700 });
+  const r = f.run(f.args, { PATH: `${bin}:${f.env.PATH}` });
+  assert.equal(r.art?.status, 'CANCELLED', r.stderr);
+  assert.ok(!f.called(), 'the call was started');
+});
+
+test('a cancel that lands while the result is parsed publishes CANCELLED and no sites', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'parse-bin');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\n[[ " $* " != *"bulk-result.mjs parse "* ]] || mkdir "${work}/cancel.$(cat '${work}/run.id')"\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = f.run(f.args, { PATH: `${bin}:${f.env.PATH}` });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'CANCELLED');
+  assert.deepEqual(r.art.sites, []);
 });
 
 test('--cancel refuses when the lock probe itself fails, and leaves no cancel request', () => {
@@ -425,12 +477,13 @@ test('--cancel refuses when the lock probe itself fails, and leaves no cancel re
   mkdirSync(bin);
   mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
   writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'run.id'), 'run-1\n');
   for (const rc of [2, 127]) {
     writeFileSync(join(bin, 'flock'), `#!/bin/sh\nexit ${rc}\n`, { mode: 0o700 });
     const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
     assert.equal(c.status, 3, c.stderr);
     assert.match(c.stderr, new RegExp(`cannot probe lock for task .*rc=${rc}`));
-    assert.equal(existsSync(join(SCRATCH, `bulk-${f.id}`, 'cancel.req')), false);
+    assert.equal(existsSync(join(SCRATCH, `bulk-${f.id}`, 'cancel.run-1')), false);
   }
 });
 
