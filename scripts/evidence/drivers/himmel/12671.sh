@@ -31,6 +31,7 @@ tail=" 8 || fail 9 'cannot take exact-head GO lock'"
 [ "$code" = "himmel_flock$tail" ] || [ "$code" = "flock$tail" ] || fail 'the exact-head GO lock line is not the expected one' # prim-ok: compares the lock line, takes no lock
 want="{ [ -n \"\${HIMMEL_FLOCK_BIN:-}\" ] && declare -F himmel_flock >/dev/null 2>&1; } || fail 9 'cannot take exact-head GO lock'" # prim-ok: the expected backend guard line, takes no lock
 guard="$(grep -xF "$want" "$ago")" # prim-ok: reads the backend guard line, takes no lock
+[ -n "$guard" ] || [ "$code" = "flock$tail" ] || fail 'the backend guard line is gone' # prim-ok: compares the lock line, takes no lock
 
 {
     cat <<'EOS'
