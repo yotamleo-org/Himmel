@@ -20,6 +20,7 @@ export type Options = { env: Env; probes?: Probes; notify?: (argv: string[]) => 
 
 const SOURCE = "sampler";
 const UI_UNIT = "himmel-ui.service";
+const CRON_HISTORY_ROWS = 30;
 const FLEET_SILENT_MS = 5 * 60_000;
 const DEFAULT_PORT = 47391;
 const INTERVAL_MS = 60_000;
@@ -190,20 +191,31 @@ export function abortSignals(history: Row[], cur: Row, events: Event[], recent: 
   }
   if (run === need) add({ unit: "station", class: "unknown", reason: `PSI memory full avg10 above ${limit}% for ${need} samples` });
   const crond = cur.cron as Cron | null | undefined;
+  const sameBoot = history.filter((r) => r.boot_id === cur.boot_id);
+  const lastKnown = <T,>(pick: (c: Cron | null | undefined) => T | null | undefined): T | null => {
+    for (let i = sameBoot.length - 1; i >= 0; i--) {
+      const v = pick(sameBoot[i].cron as Cron | null | undefined);
+      if (v !== null && v !== undefined) return v;
+    }
+    return null;
+  };
   if (crond?.oom_policy === "continue") {
-    const was = (prev?.cron as Cron | null | undefined)?.restarts;
+    const was = lastKnown((c) => c?.restarts);
     if (crond.state !== "active") add({ unit: "cronie.service", class: "unknown", reason: `cronie.service is ${crond.state}` });
-    else if (prev?.boot_id === cur.boot_id && typeof was === "number" && typeof crond.restarts === "number" && crond.restarts > was) add({ unit: "cronie.service", class: "unknown", reason: `cronie.service NRestarts rose from ${was} to ${crond.restarts}` });
+    else if (was !== null && typeof crond.restarts === "number" && crond.restarts > was) add({ unit: "cronie.service", class: "unknown", reason: `cronie.service NRestarts rose from ${was} to ${crond.restarts}` });
+  } else if ((crond == null || crond.oom_policy === null) && lastKnown((c) => c?.oom_policy) === "continue") {
+    add({ unit: "cronie.service", class: "unknown", reason: "cronie.service OOMPolicy is unreadable while the fence is on" });
   }
   if (fleetSilent(history, cur)) add({ unit: UI_UNIT, class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" });
   return [...out.values()];
 }
 
 function fleetSilent(history: Row[], cur: Row): boolean {
-  if (cur.groups[UI_UNIT]?.capped !== true || cur.fleet_ok !== false) return false;
+  const unanswered = (r: Row) => r.fleet_ok === false || r.fleet_ok === null;
+  if (cur.groups[UI_UNIT]?.capped !== true || !unanswered(cur)) return false;
   const rows = history.concat([cur]);
   let first = rows.length - 1;
-  while (first > 0 && rows[first - 1].fleet_ok === false && rows[first - 1].groups[UI_UNIT]?.capped === true && rows[first - 1].boot_id === cur.boot_id && Date.parse(rows[first].ts) - Date.parse(rows[first - 1].ts) <= RUN_GAP_MS) first--;
+  while (first > 0 && unanswered(rows[first - 1]) && rows[first - 1].groups[UI_UNIT]?.capped === true && rows[first - 1].boot_id === cur.boot_id && Date.parse(rows[first].ts) - Date.parse(rows[first - 1].ts) <= RUN_GAP_MS) first--;
   const span = (to: Row) => Date.parse(to.ts) - Date.parse(rows[first].ts);
   return span(cur) >= FLEET_SILENT_MS && span(rows[rows.length - 2]) < FLEET_SILENT_MS;
 }
@@ -350,7 +362,7 @@ function readJournal(unit: string, since: string): string | null {
 
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
-  const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2));
+  const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
   const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak);
   row.fleet_ok = o.fleet ?? null;
   const events = signalEvents(eventsFile(o.env));

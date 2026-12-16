@@ -400,6 +400,26 @@ test("abort signal b stays quiet before OP-10, without a baseline, across a rebo
   expect(abortSignals([withCron(T0, cron("active", 0, "continue"))], withCron(T1, cron("active", 1, "continue")), [], [{ ts: "2026-12-13T10:00:30Z", cause: "abort", unit: "cronie.service" }])).toEqual([]);
 });
 
+test("abort signal b compares against the last known restart count across an unreadable probe", () => {
+  const cont = (t: string, n: number | null) => withCron(t, cron("active", n, "continue"));
+  const hist = [cont(T0, 0), withCron("2026-12-13T10:00:30Z", null)];
+  expect(abortSignals(hist, cont(T1, 1), [], [])).toEqual([{ unit: "cronie.service", class: "unknown", reason: "cronie.service NRestarts rose from 0 to 1" }]);
+  const unreadableCount = [cont(T0, 0), cont("2026-12-13T10:00:30Z", null)];
+  expect(abortSignals(unreadableCount, cont(T1, 1), [], [])).toHaveLength(1);
+  expect(abortSignals([cont(T0, 0), withCron("2026-12-13T10:00:30Z", null)], cont(T1, 0), [], [])).toEqual([]);
+  expect(abortSignals([withCron("2026-12-13T09:59:00Z", cron("active", 0, "continue"), "b0"), withCron(T0, null)], cont(T1, 1), [], [])).toEqual([]);
+});
+
+test("abort signal b fails closed when OOMPolicy goes missing after the fence was on", () => {
+  const on = withCron(T0, cron("active", 0, "continue"));
+  const reason = "cronie.service OOMPolicy is unreadable while the fence is on";
+  expect(abortSignals([on], withCron(T1, null), [], [])).toEqual([{ unit: "cronie.service", class: "unknown", reason }]);
+  expect(abortSignals([on], withCron(T1, cron("active", 0, null)), [], [])).toEqual([{ unit: "cronie.service", class: "unknown", reason }]);
+  expect(abortSignals([on, withCron("2026-12-13T10:00:30Z", null)], withCron(T1, null), [], [])).toHaveLength(1);
+  expect(abortSignals([withCron(T0, cron("active", 0, "stop"))], withCron(T1, null), [], [])).toEqual([]);
+  expect(abortSignals([withCron(T0, cron("active", 0, "continue"), "b0")], withCron(T1, null), [], [])).toEqual([]);
+});
+
 const fl = (min: number, ok: boolean | null, o: { capped?: boolean; boot?: string } = {}) => ({
   ts: new Date(Date.parse(T0) + min * 60_000).toISOString(),
   boot_id: o.boot ?? "b",
@@ -415,10 +435,18 @@ test("abort signal d: five minutes without a fleet answer once himmel-ui is capp
   expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" }]);
 });
 
+test("abort signal d treats an unreadable fleet answer as silence, so a missing UI token still aborts after 5 minutes", () => {
+  const r = [0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, null));
+  expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
+  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" }]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, m === 3 ? true : null)))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, null, { capped: false })))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
 test("abort signal d needs the cap, an unbroken silence of known answers and one boot", () => {
   expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, false, { capped: false })))).toEqual([0, 0, 0, 0, 0, 0, 0]);
   expect(fleetHits([0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, m === 3 ? true : false)))).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
-  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, m === 3 ? null : false)))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, m === 3 ? null : false)))).toEqual([0, 0, 0, 0, 0, 1, 0]);
   expect(fleetHits([0, 1, 2, 3, 4, 5].map((m) => fl(m, false, { boot: m < 3 ? "b0" : "b" })))).toEqual([0, 0, 0, 0, 0, 0]);
   expect(fleetHits([0, 1, 2, 3, 4, 9].map((m) => fl(m, false)))).toEqual([0, 0, 0, 0, 0, 0]);
   expect(fleetHits([0, 1, 2, 3, 4, 5].map((m) => fl(m, false, { capped: m < 5 })))).toEqual([0, 0, 0, 0, 0, 0]);
@@ -482,6 +510,17 @@ linux("tick records fleet_ok and the windowed peak, and a silent fleet behind a 
   expect(sent[0][2]).toContain("himmelctl cgroup status");
   tick({ ...o, fleet: null });
   expect(lines(h.samples).pop().fleet_ok).toBeNull();
+});
+
+linux("tick aborts a capped UI whose fleet probe stays unreadable, the way a missing token does", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  group(f, `${ROOT}/app.slice/himmel-ui.service`, 2, { "memory.max": "2684354560" });
+  let t = Date.parse(T0);
+  const o = { env: h.env, probes: probes(f, () => t), notify: () => {}, journal: () => "", peak: () => 1, fleet: null as boolean | null };
+  for (let i = 0; i < 8; i++, t += 60_000) tick(o);
+  expect(lines(h.events).filter((r) => r.cause === "abort").map((r) => r.unit)).toEqual(["himmel-ui.service"]);
 });
 
 function fleetHome(token: string | null, port: number) {
