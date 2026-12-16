@@ -114,6 +114,12 @@
         "verification-before-completion", "receiving-code-review", "requesting-code-review",
         "minerva", "effort-assess", "ticket-standard", "grilling", "brainstorming", "writing-plans"
       ],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": ["gemini-prompting"]
+        }
+      ],
       "mcpServers": {}
     },
     "chief": {
@@ -122,6 +128,12 @@
       "skillAllow": [
         "handover", "pr-check", "stuck-playbook", "qmd",
         "ticket-standard", "effort-assess", "minerva", "release-manager"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": ["gemini-prompting"]
+        }
       ],
       "catalogMcpServers": ["himmel-bus"],
       "mcpServers": {}

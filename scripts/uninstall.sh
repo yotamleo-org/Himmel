@@ -300,6 +300,7 @@ _ix_graph_choices_graphs=$(m_index graph-choices-graphs) || exit 2
 _ix_obs=$(m_index observability-registry) || exit 2
 _ix_shims=$(m_index himmelctl-shims) || exit 2
 _ix_qmdw=$(m_index qmd-wrapper) || exit 2
+_ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
@@ -2832,6 +2833,49 @@ for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 remove_command_shim "$_ix_qmdw" qmd qmd
+qmd_boot_unit_is_ours() {
+  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
+  [[ "$_line" =~ $_re ]] || return 1
+  printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' \
+    'Before=himmel-recover.service' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120' \
+    'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target' \
+    | cmp -s - "$1"
+}
+qmd_boot_link_is_ours() {
+  [ -L "$1" ] || return 1
+  target_has_symlinked_component_below_home "${1%/*}" && return 1
+  [ "$1" -ef "$2" ]
+}
+remove_qmd_boot_unit() {
+  local _u _w _name _sc
+  _u="$(m_path "$_ix_qmdunit")"; _name="${_u##*/}"
+  _w="${_u%/*}/default.target.wants/$_name"; _sc="${QMD_SYSTEMCTL:-systemctl}"
+  if [ "$HALTED" -eq 1 ]; then
+    STEPS_INCOMPLETE+=("[8/8] qmd boot unit: skipped — halted after an earlier failure")
+  elif ! class_removes "$_ix_qmdunit"; then
+    echo "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
+  elif [ ! -e "$_u" ] && [ ! -L "$_u" ]; then
+    echo "  absent, skipping: $_u"
+  elif target_has_symlinked_component_below_home "$_u"; then
+    echo "  kept: $_u — a path component under HOME is a symlink; himmel will not remove through it"
+  elif ! qmd_boot_unit_is_ours "$_u"; then
+    echo "  kept: $_u — not himmel's (no himmel qmd unit marker)"
+  elif { ! qmd_boot_link_is_ours "$_w" "$_u" || guarded run rm -f -- "$_w"; } && guarded run rm -f -- "$_u"; then
+    if [ "$DRY_RUN" -eq 0 ]; then
+      { [ ! -L "$_w" ] || [ "$_w" -ef "$_u" ]; } || echo "  kept: $_w — not the enable link of $_u, or reached through a symlink"
+      echo "  removed: $_u"
+      if command -v "$_sc" >/dev/null 2>&1 && ! "$_sc" --user daemon-reload; then  # t13b-ok: reloads unit files only, starts nothing
+        echo "  WARN: systemd user manager reload failed — run: systemctl --user daemon-reload" >&2  # t13b-ok: message text only, starts nothing
+      fi
+    fi
+  else
+    echo "  ERROR: failed to remove $_u — residue remains; remove it manually." >&2
+    fail_step "[8/8] qmd boot unit: $_u could not be removed"
+  fi
+}
+remove_qmd_boot_unit
 for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   _cf="$(m_path "$_ix")"
   if [ "$HALTED" -eq 1 ]; then

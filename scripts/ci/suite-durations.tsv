@@ -1435,7 +1435,6 @@ scripts/ci/test-run-shell-tests-cap-alert.sh	109
 scripts/ci/test-timing-daily.sh	11
 scripts/cr/test-base-history-gate.sh	0
 scripts/cr/test-clear-review-marker-tip-rows.sh	32
-scripts/cr/test-note-polish.sh	2
 scripts/docs/test-check-old-terms.sh	5
 scripts/docs/test-check-version-timing-words.sh	1
 scripts/graphify/test-graph-choices-pass.sh	47
