@@ -52,8 +52,15 @@ const sliceMissing = (r) => {
   const k = r.keep;
   if (!(k && typeof k.metric === "string" && k.metric && CMPS[k.cmp] && Number.isFinite(k.threshold) && Number.isFinite(k.window_days))) miss.push("a keep line");
   if (!(typeof r.baseline === "string" && r.baseline)) miss.push("a baseline");
+  if (revertUnreadable(r)) miss.push("a readable revert line");
   return miss.join(" and ");
 };
+const revertUnreadable = (r) => {
+  const c = r.revert;
+  if (r.dropped === true || r.kind === "measurement" || c === undefined || c === null) return false;
+  return !(typeof c.metric === "string" && c.metric && CMPS[c.cmp] && Number.isFinite(c.threshold));
+};
+const rowRegistered = (r) => sliceComplete(r) && !revertUnreadable(r);
 
 function loadSlices(file, explicit) {
   if (!fs.existsSync(file)) {
@@ -80,11 +87,11 @@ if (e.CHECK_SLICES) {
     for (const k of keys) {
       const r = byKey.get(k);
       if (!r) bad.push(k + ": no row in the slice file");
-      else if (!sliceComplete(r)) bad.push(k + ": its row lacks " + sliceMissing(r));
+      else if (!rowRegistered(r)) bad.push(k + ": its row lacks " + sliceMissing(r));
     }
   } else {
     for (const t of sf.tickets) if (!byKey.has(t)) bad.push(t + ": no row in the slice file");
-    for (const r of sf.slices) if (!sliceComplete(r)) bad.push(r.ticket + ": its row lacks " + sliceMissing(r));
+    for (const r of sf.slices) if (!rowRegistered(r)) bad.push(r.ticket + ": its row lacks " + sliceMissing(r));
   }
   if (bad.length) {
     for (const b of bad) console.error("cr-round-metrics: check-slices: " + b);
@@ -532,7 +539,7 @@ function evalSlices() {
   } else if (e.RESULTS_EXPLICIT) fail("cannot read --results " + resFile + ": ENOENT");
   else results = null;
   const clause = (c, r) => {
-    if (!c) return null;
+    if (c === undefined || c === null) return null;
     const t = !Number.isFinite(c.threshold) ? null : !c.relative ? c.threshold : Number.isFinite(c.baseline_value) ? c.threshold * c.baseline_value : null;
     return { metric: c.metric, cmp: c.cmp, threshold: t, window_days: c.window_days };
   };
@@ -543,7 +550,7 @@ function evalSlices() {
     if (r.dropped === true) return Object.assign(o, { verdict: "dropped" });
     if (r.kind === "measurement") return Object.assign(o, { verdict: "measurement" });
     const keep = clause(r.keep, r);
-    if (!keep || !sliceComplete(r)) return Object.assign(o, { verdict: "open", metric: keep ? keep.metric : null, value: null });
+    if (!keep || !sliceComplete(r)) return Object.assign(o, { verdict: "open", metric: (keep && keep.metric) || null, value: null });
     o.metric = keep.metric; o.cmp = keep.cmp; o.threshold = keep.threshold;
     if (!Number.isFinite(merged)) return Object.assign(o, { verdict: "open", value: null });
     const sliceReport = (to) => Object.assign({}, compute(merged, to, ledgerView(to, merged)).report, { coderabbit: crSection(merged, to) });

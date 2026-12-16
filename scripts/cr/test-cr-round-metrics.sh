@@ -484,13 +484,26 @@ with_revert '{"metric":"constructor.length","cmp":"<","threshold":0.5,"window_da
 check "revert_guard: an inherited property is not a metric" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
 enabler() {
   printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"%s","cmp":">=","threshold":2,"window_days":0}%s}]}\n' "$1" "$2" > "$tmp/enabler.json"
-  json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/enabler.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+  json="$(CR_LEDGER="${3:-$SL}" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/enabler.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
   printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})'
 }
 check "enabler_guard: only the row-count metric is counted from result rows" "$(enabler eval.a1_clean_flagged_delta '')" "open|metric eval.a1_clean_flagged_delta is not computed by this script"
 check "enabler_guard: an unreadable revert line is never keep" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"eval.a2_defects_lost","cmp":">","threshold":0}')" "open|revert guard eval.a2_defects_lost cannot be evaluated"
 check "enabler_guard: a met revert line reverts" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":"<","threshold":100}')" "revert|none"
 check "enabler_guard: an evaluable revert line that is not met leaves keep" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":">","threshold":100}')" "keep|none"
+check "falsy_revert: an empty revert line on an enabler is never keep" "$(enabler testset_baseline_rows_ok ',"revert":""')" "open|revert guard with no metric cannot be evaluated"
+with_revert '""'
+cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl" >/dev/null
+check "falsy_revert: an empty revert line on a slice is never keep" "$(printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})')" "open|revert guard with no metric cannot be evaluated"
+for falsy in '""' false 0; do
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":">=","threshold":2,"window_days":0},"revert":%s}]}\n' "$falsy" > "$tmp/cs.json"
+  check "falsy_revert: check-slices refuses a revert line of $falsy" "$(cs)" "1"
+done
+check "falsy_revert: the refusal names the revert line" "$(grep -c 'a readable revert line' "$tmp/cs.out")" "1"
+sed 's/"revert":0/"revert":null/' "$tmp/cs.json" > "$tmp/cs-null.json"
+check "falsy_revert: a null revert line is an absent one" "$(cs --slices "$tmp/cs-null.json")" "0"
+check "enabler_window: the revert line is read over its own window_days" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"cap_hit_rate","cmp":">","threshold":0.5,"window_days":14}' "$tmp/late-finding.jsonl")" "keep|none"
+check "enabler_window: without window_days the revert line is read up to now" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"cap_hit_rate","cmp":">","threshold":0.5}' "$tmp/late-finding.jsonl")" "revert|none"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
