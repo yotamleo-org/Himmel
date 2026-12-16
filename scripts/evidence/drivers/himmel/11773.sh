@@ -62,5 +62,5 @@ echo "   test leftovers cgroup-order/status-drift-state: $left"
 echo "   exit $rc: unused gh-read file $unused, held file $held, tmp.* $other, empty session $empty, session.t3 $t3dir"
 [ "$rc" = 0 ] || { sed "s|$work|<work>|g" "$work/reap.out"; fail "tmp-reap exited $rc"; }
 [ "$unused $held $other $empty $t3dir" = "removed kept kept removed kept" ] || fail "the reaper left or removed the wrong entries"
-[ "$left" = "removed/removed" ] || fail "the reaper left unused test leftovers in /tmp"
+[ "$left" = "removed/removed" ] || fail "the reaper left unused test leftovers behind"
 echo "EVIDENCE-CLAIM holds"
