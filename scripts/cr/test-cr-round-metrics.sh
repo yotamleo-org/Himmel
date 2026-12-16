@@ -523,15 +523,26 @@ done
 printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":[">="],"threshold":2,"window_days":0}}]}\n' > "$tmp/enabler.json"
 json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/enabler.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
 check "cmp_type: an array comparator on a keep line is never keep" "$(slice_verdict T-1)" "open"
+sed 's/"disproved"/"fixed"/' "$tmp/inline.jsonl" > "$tmp/inline-fixed.jsonl"
 ordinary() {
   printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"branches","cmp":">=","threshold":1,"window_days":%s},"revert":{"metric":"cap_hit_rate","cmp":">","threshold":0.5,"window_days":%s}}]}\n' "$1" "$2" > "$tmp/ordinary.json"
-  json="$(CR_LEDGER="$tmp/late-finding.jsonl" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/ordinary.json" | grep -m1 '^{')"
+  json="$(CR_LEDGER="${4:-$tmp/late-finding.jsonl}" bash "$CM" --now "${3:-2026-11-20T00:00:00Z}" --known "$KN" --slices "$tmp/ordinary.json" | grep -m1 '^{')"
   slice_verdict T-1
 }
 check "slice_window: a revert window shorter than keep's is honored" "$(ordinary 19 14)" "keep"
 check "slice_window: a revert window longer than keep's is honored" "$(ordinary 14 19)" "revert"
 check "slice_window: a revert window equal to keep's reads the same span" "$(ordinary 19 19)" "revert"
 check "slice_window: a revert window of zero reads up to now" "$(ordinary 14 0)" "revert"
+check "revert_window_hold: keep is held while a longer revert window runs" "$(ordinary 14 19 2026-10-15T12:00:00Z)" "open"
+check "revert_window_hold: a met revert line does not wait for its window" "$(ordinary 14 19 2026-10-18T00:00:00Z)" "revert"
+check "revert_window_hold: keep is issued once both windows have closed" "$(ordinary 14 19 2026-11-20T00:00:00Z "$tmp/inline-fixed.jsonl")" "keep"
+check "revert_window_hold: an enabler is held while its revert window runs" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":">","threshold":100,"window_days":30}')" "open|none"
+check "negative_keep_window: a slice with a negative keep window stays open" "$(ordinary -1 14)" "open"
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":">=","threshold":2,"window_days":-1}}]}\n' > "$tmp/cs.json"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/cs.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+check "negative_keep_window: an enabler with a negative keep window stays open" "$(slice_verdict T-1)" "open"
+check "negative_keep_window: check-slices refuses it" "$(cs)" "1"
+check "negative_keep_window: the refusal names the keep line" "$(grep -c 'a keep line' "$tmp/cs.out")" "1"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
