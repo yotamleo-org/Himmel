@@ -1865,10 +1865,10 @@ cat > "$c76_t/claude-stub" <<'EOF'
 ATL=atlassian@claude-plugins-official
 {
     printf '[{"id":"%s","scope":"user"},{"id":"kept@himmel","scope":"user"}' "$ATL"
-    for i in $(seq 1 "${C76_GONE:-0}"); do printf ',{"id":"%s","scope":"local","projectPath":"%s/gone/%s"}' "$ATL" "$C76_ROOT" "$i"; done
+    for ((i = 1; i <= ${C76_GONE:-0}; i++)); do printf ',{"id":"%s","scope":"local","projectPath":"%s/gone/%s"}' "$ATL" "$C76_ROOT" "$i"; done
     [ -z "${C76_NUM:-}" ] || printf ',{"id":"num@himmel","scope":"project","projectPath":5}'
-    for i in $(seq 1 "${C76_LIVE:-0}"); do printf ',{"id":"kept@himmel","scope":"project","projectPath":"%s/live-%s"}' "$C76_ROOT" "$i"; done
-    for i in $(seq 1 "${C76_STRAY:-0}"); do printf ',{"id":"%s","scope":"project","projectPath":"%s/stray"}' "$ATL" "$C76_ROOT"; done
+    for ((i = 1; i <= ${C76_LIVE:-0}; i++)); do printf ',{"id":"kept@himmel","scope":"project","projectPath":"%s/live-%s"}' "$C76_ROOT" "$i"; done
+    for ((i = 1; i <= ${C76_STRAY:-0}; i++)); do printf ',{"id":"%s","scope":"project","projectPath":"%s/stray"}' "$ATL" "$C76_ROOT"; done
     printf ']\n'
 }
 EOF
