@@ -429,14 +429,16 @@ forge_keychain_locked() {
     local os="${DOCTOR_UNAME:-}" to="" st
     [ -n "$os" ] || os="$(uname -s 2>/dev/null)"
     [ "$os" = Darwin ] || return 1
+    [ "${DOCTOR_KEYCHAIN_STATE:-}" = unlocked ] && return 1
+    if [ "${DOCTOR_KEYCHAIN_STATE:-}" != locked ]; then
+        [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || return 1
+        command -v security >/dev/null 2>&1 || return 1
+        security show-keychain-info "${HOME:-}/Library/Keychains/login.keychain-db" >/dev/null 2>&1 && return 1
+    fi
     command -v timeout >/dev/null 2>&1 && to="timeout 20"
     st="$($to "${HIMMEL_DOCTOR_GH:-gh}" auth status 2>&1)"
     case "$st" in *"not logged into any"*) return 1 ;; esac
-    [ "${DOCTOR_KEYCHAIN_STATE:-}" = locked ] && return 0
-    [ "${DOCTOR_KEYCHAIN_STATE:-}" = unlocked ] && return 1
-    [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || return 1
-    command -v security >/dev/null 2>&1 || return 1
-    ! security show-keychain-info "${HOME:-}/Library/Keychains/login.keychain-db" >/dev/null 2>&1
+    return 0
 }
 
 check_c9() {
@@ -3830,7 +3832,7 @@ check_c42_sweep_health() {
         esac
         case "$line" in
             "SWEEP-ERROR (forge)"*)
-                if forge_keychain_locked; then
+                if [ "$kc_noted" = 1 ] || forge_keychain_locked; then
                     [ "$kc_noted" = 1 ] || emit INFO C42-sweep-health "unverified: Keychain locked in this session (PR listing needs gh's token)" "for unattended runs set GH_TOKEN — see docs/setup/new-machine.md macOS section"
                     kc_noted=1
                     continue
