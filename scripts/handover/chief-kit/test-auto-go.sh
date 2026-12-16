@@ -1382,17 +1382,20 @@ rm -f "$NOFL/flock" "$NOFL"/perl* # prim-ok: hides the lock backends from PATH, 
 NOFLPATH="$tmp/bin:$tmp/ready-bin:$NOFL"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/decoy"; chmod +x "$tmp/decoy"
 check    "no flock backend: setup hides flock and perl" "$(PATH="$NOFLPATH"; type -P flock perl)" "" # prim-ok: asserts the backends are hidden, takes no lock
+NOLOCK="ESCALATE auto-go 9 cannot take exact-head GO lock"
+cp "$tmp/decoy" "$NOFL/himmel_flock"
 gofresh; PATH="$NOFLPATH" run --dry-run 77 "$SHA"
 check    "no flock backend, dry run: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
-cp "$tmp/decoy" "$NOFL/himmel_flock"
 gofresh; PATH="$NOFLPATH" run 77 "$SHA"
 esc      "no flock backend, decoy himmel_flock on PATH" 9
+contains "no flock backend, decoy himmel_flock on PATH: the lock refusal" "$OUT" "$NOLOCK"
 rm -f "$NOFL/himmel_flock"
 gofresh
 # shellcheck disable=SC2329
 himmel_flock() { return 0; }; export -f himmel_flock
 PATH="$NOFLPATH" run 77 "$SHA"; unset -f himmel_flock
 esc      "no flock backend, inherited himmel_flock function" 9
+contains "no flock backend, inherited himmel_flock function: the lock refusal" "$OUT" "$NOLOCK"
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi
 echo "test-auto-go.sh: $fails row(s) failed: $failrows" >&2
