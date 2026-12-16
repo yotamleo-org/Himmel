@@ -915,6 +915,12 @@ fr_cut="$(date -u -d 2026-01-01T00:00:00Z +%s)"  # gnu-ok: chief kit is Linux-on
   fr_start jq "2026-01-01T00:00:01.500Z" "jqq"; fr_end jq "2026-01-01T00:00:02Z" 24 error; } > "$W/fr-direct.jsonl"
 fr_want="$(printf '%s\n' '2026-01-01T00:00:00Z jx' '2026-01-01T00:00:01Z jp' '2026-01-01T00:00:01.500Z jqq')"
 same 'a fractional end at the cutoff second is kept, and a whole second sorts before a later fraction of it' "$(jq -s -r --argjson cut "$fr_cut" "$fr_jq" "$W/fr-direct.jsonl" 2>&1)" "$fr_want"
+{ fr_start ns "2026-01-01T00:00:00.000000001Z" "ns"; fr_end ns "2026-01-01T00:00:00.000000001Z" 24 error
+  fr_start np "2025-12-31T23:59:59.999999999Z" "np"; fr_end np "2025-12-31T23:59:59.999999999Z" 24 error
+  fr_start nz "2026-01-01T00:00:00Z" "nz"; fr_end nz "2026-01-01T00:00:00Z" 24 error
+  fr_start nk "2026-01-01T00:00:00.000Z" "nk"; fr_end nk "2026-01-01T00:00:00.000Z" 24 error; } > "$W/fr-direct2.jsonl"
+fr_want2="$(printf '%s\n' '2026-01-01T00:00:00.000Z nk' '2026-01-01T00:00:00Z nz' '2026-01-01T00:00:00.000000001Z ns')"
+same 'a nanosecond before the cutoff second is dropped, and a whole second sorts before a nanosecond past it, with no float rounding' "$(jq -s -r --argjson cut "$fr_cut" "$fr_jq" "$W/fr-direct2.jsonl" 2>&1)" "$fr_want2"
 rm -f "$fr_ledger"
 
 mkdir -p "$W/qbin" "$W/noenv"

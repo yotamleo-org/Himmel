@@ -4554,13 +4554,13 @@ if command -v jq >/dev/null 2>&1 && . "$HERE/../../lib/flow-run-ledger-path.sh" 
                 | . as $s | sub("\\.[0-9]+Z$"; "Z") as $w
                 | (try ($w | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime) catch null) as $e
                 | select($e != null and ($e | strftime("%Y-%m-%dT%H:%M:%SZ")) == $w)
-                | (($s | capture("\\.(?<f>[0-9]+)Z\\z") | .f) // "") as $f
-                | {s: $s, e: ($e + (if $f == "" then 0 else ("0." + $f | tonumber) end))};
+                | (($s | capture("\\.(?<f>[0-9]+)Z\\z") | .f | sub("0+$"; "")) // "") as $f
+                | {s: $s, e: $e, f: $f};
             (map(select(.ev == "start" and (.run_id | type) == "string")) | map({key: .run_id, value: .}) | from_entries) as $s
             | map(select(.ev == "end" and .exit_code == 24 and (.run_id | type) == "string"))
             | map(($s[.run_id] // {}) as $st | (.ended_at | ts) as $en | (($st.fired_at | ts) // $en) as $at
-                | {at: $at.s, ae: $at.e, end: $en.e, job: ((($st.task_name | strings | select(length > 0)) // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
-            | map(select(.end >= $cut)) | sort_by(.ae, .at) | .[] | "\(.at) \(.job)"'
+                | {at: $at.s, ae: $at.e, af: $at.f, end: $en.e, job: ((($st.task_name | strings | select(length > 0)) // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
+            | map(select(.end >= $cut)) | sort_by(.ae, .af, .at) | .[] | "\(.at) \(.job)"'
         armref_rows="$(tail -n 5000 "$armref_ledger" 2>/dev/null | jq -R -c 'fromjson? | select(type == "object" and .flow == "armed-resume")' 2>/dev/null | jq -s -r --argjson cut "$armref_cut" "$armref_jq" 2>/dev/null)" || armref_rows=""  # swallow-ok: an unreadable ledger leaves no field
         armref_n=0
         while read -r armref_at armref_job; do
