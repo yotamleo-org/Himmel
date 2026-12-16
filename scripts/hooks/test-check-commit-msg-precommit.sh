@@ -215,12 +215,16 @@ build_repo legacy-example
 expect_committed "seed commit passes with a comment-bearing .env" "chore: [${KEY_PFX}-2461] seed"
 expect_committed "a correct message COMMITS with a comment-bearing .env (2461+2462 coupling)" \
     "chore: [${KEY_PFX}-2461] coupled"
+expect_rejected "a conventional message with no ticket is REJECTED with a comment-bearing .env" \
+    "feat(ci): missing ticket" "no ticket reference matched: ${KEY_PFX}-"
 
 echo "== real pre-commit commit-msg path, minimal .env =="
 build_repo plain
 expect_committed "seed commit passes with a comment-free .env" "chore: [${KEY_PFX}-2461] seed"
 expect_rejected "a non-conventional message is REJECTED with a comment-free .env" \
     "zzzz totally invalid message" "COMMIT REJECTED"
+expect_rejected "a conventional message with no ticket is REJECTED with a comment-free .env" \
+    "feat(ci): missing ticket" "no ticket reference matched: ${KEY_PFX}-"
 
 echo "== a trailer no gate accepts is refused through the real wiring =="
 build_repo plain

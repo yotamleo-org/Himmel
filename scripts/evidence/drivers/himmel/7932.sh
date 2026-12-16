@@ -40,8 +40,16 @@ fs.mkdirSync(path.dirname(legacy), { recursive: true });
 fs.writeFileSync(legacy, 'CR_PROFILE="open\nJIRA_API_TOKEN=tail-x\n');
 fs.writeFileSync(path.join(w, 'original'), fs.readFileSync(legacy));
 fs.writeFileSync(path.join(w, 'legacy-path'), legacy);
-try { adopter.applyBehaviourConfig({}, { conf, envFile: legacy, log: () => {} }); console.log('NOT-REFUSED'); }
-catch (e) { console.log('refused: ' + e.message.replace(/tail-x|open/g, 'LEAK')); }
+let emitted = '';
+const take = (...parts) => { emitted += parts.join(' ') + '\n'; return true; };
+const real = [console.log, console.error, console.warn, process.stdout.write, process.stderr.write];
+console.log = console.error = console.warn = process.stdout.write = process.stderr.write = take;
+let refusal = null;
+try { adopter.applyBehaviourConfig({}, { conf, envFile: legacy, log: take }); }
+catch (e) { refusal = e.message; }
+finally { [console.log, console.error, console.warn, process.stdout.write, process.stderr.write] = real; }
+if (/open|tail-x/.test(emitted + (refusal || ''))) console.log('LEAK');
+console.log(refusal === null ? 'NOT-REFUSED' : 'refused: ' + refusal.replace(/open|tail-x/g, 'REDACTED'));
 NODE
 ) || fail "the fixture run crashed"
 
@@ -58,6 +66,12 @@ case $out in *NOT-REFUSED*) fail 'an unclosed legacy quote was not refused' ;; e
 case $out in *LEAK*) fail 'the recovery text carried a value' ;; esac
 case $out in *'unclosed quote at CR_PROFILE (line 1)'*'himmelctl install'*) ;; *) fail 'no exact recovery guidance' ;; esac
 cmp -s "$legacy" "$w/original" || fail 'the original bytes changed on refusal'
-! grep -q 'tail-x' "$conf" "$local" || fail 'a secret continuation reached config'
+[ -r "$conf" ] && [ -r "$local" ] || fail 'a config file is missing or unreadable'
+grep -q -e open -e tail-x "$conf" "$local"
+case $? in
+    1) ;;
+    0) fail 'a secret continuation reached config' ;;
+    *) fail 'the config files could not be searched' ;;
+esac
 echo 'Setup wrote JIRA_EMAIL to the config and JIRA_PROJECT_KEY to the local override, both seen by the canonical reader; an unclosed legacy quote was refused with an exact next command, the legacy bytes unchanged, no continuation copied.'
 echo 'EVIDENCE-CLAIM holds'
