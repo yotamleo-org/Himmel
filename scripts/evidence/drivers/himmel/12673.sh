@@ -26,7 +26,7 @@ const run = () => bridgeEnvelope({ spawn: { session: "__chat__", chat: 12345, ro
   himmelDir: p("himmel"), primary: p("primary"), releaseRoot: p("handovers/r"), hostNs: p("host/host-ns"), jiraHost: "jira.invalid", releaseKeyDir: p("keys") } } as any);
 try { run(); } catch (e) { console.log("FRESH-ERR " + String((e as Error).message).slice(0, 160)); process.exit(0); }
 const st = lstatSync(p("bridge/outgoing"));
-console.log(`FRESH-OK dir=${st.isDirectory()} mode=${(st.mode & 0o777).toString(8)}`);
+console.log(`FRESH-OK ${st.isDirectory() ? "dir" : "other"} ${(st.mode & 0o777).toString(8)}`);
 rmSync(p("bridge/outgoing"), { recursive: true });
 mkdirSync(p("elsewhere"));
 symlinkSync(p("elsewhere"), p("bridge/outgoing"));
@@ -35,7 +35,7 @@ console.log("LINK-INTACT " + lstatSync(p("bridge/outgoing")).isSymbolicLink());
 TS
 out="$(EV_W="$w" bun "$probe" 2>&1)" || fail "probe crashed: $(head -c 300 <<<"$out")"
 echo "$out"
-grep -q '^FRESH-OK dir=true mode=700$' <<<"$out" || fail "a fresh bridge root did not get outgoing 0700"
+grep -q '^FRESH-OK dir 700$' <<<"$out" || fail "a fresh bridge root did not get outgoing 0700"
 grep -q '^LINK-REFUSED$' <<<"$out" || fail "a symlinked outgoing was not refused"
 grep -q '^LINK-INTACT true$' <<<"$out" || fail "the outgoing symlink was replaced"
 echo "EVIDENCE-CLAIM holds"
