@@ -16,14 +16,15 @@ export HIMMEL_TMP_ROOT="$disk"
 mkdir -p "$box/suites" "$box/home" || fail "setup: mkdir"
 cat > "$box/suites/test-sid.sh" <<'SHEOF'
 #!/usr/bin/env bash
-[ -n "${PROBE_HOST_PIDNS:-}" ] && [ "$(readlink /proc/self/ns/pid)" != "$PROBE_HOST_PIDNS" ] || { echo "probe is not in a new pid namespace"; exit 1; }
+inner=$(readlink /proc/self/ns/pid) || { echo "inner pid ns unreadable"; exit 1; }
+[ -n "$PROBE_HOST_PIDNS" ] && [ -n "$inner" ] && [ "$inner" != "$PROBE_HOST_PIDNS" ] || { echo "pid ns not isolated (host=$PROBE_HOST_PIDNS inner=$inner)"; exit 1; }
 sid=$(ps -o sid= -p "$$" | tr -d '[:space:]')
 echo "session id inside the sandbox: ${sid:-empty}"
 [ "${sid:-0}" -gt 0 ]
 SHEOF
 
 out=$(PROBE_HOST_PIDNS="$(readlink /proc/self/ns/pid)" SUITE_DIRECT='' HOME="$box/home" SUITE_SANDBOX=bwrap SUITE_LOCK=0 HIMMEL_RUNTIME_PREFLIGHT=0 bash "$src/scripts/ci/run-shell-tests.sh" "$box/suites" 2>&1); rc=$?
-grep -E 'session id inside|not in a new pid namespace|^\[(PASS|FAIL)\]|refusing' <<< "$out"
-grep -qE 'session id inside the sandbox:|not in a new pid namespace|^\[PASS\]' <<< "$out" || fail "setup: the probe suite did not run (rc=$rc)"
+grep -E 'session id inside|inner pid ns unreadable|pid ns not isolated|^\[(PASS|FAIL)\]|refusing' <<< "$out"
+grep -qE 'session id inside the sandbox:|inner pid ns unreadable|pid ns not isolated|^\[PASS\]' <<< "$out" || fail "setup: the probe suite did not run (rc=$rc)"
 [ "$rc" -eq 0 ] || fail "the probe was not isolated in its pid namespace with a session id of its own"
 echo "EVIDENCE-CLAIM holds"

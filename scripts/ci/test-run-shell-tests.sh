@@ -2126,7 +2126,8 @@ SHEOF
   mkdir -p "$sb35/suites36b"
   cat > "$sb35/suites36b/test-sid.sh" <<'SHEOF'
 #!/usr/bin/env bash
-[ -n "${PROBE_HOST_PIDNS:-}" ] && [ "$(readlink /proc/self/ns/pid)" != "$PROBE_HOST_PIDNS" ] || { echo "probe is not in a new pid namespace"; exit 1; }
+inner=$(readlink /proc/self/ns/pid) || { echo "inner pid ns unreadable"; exit 1; }
+[ -n "$PROBE_HOST_PIDNS" ] && [ -n "$inner" ] && [ "$inner" != "$PROBE_HOST_PIDNS" ] || { echo "pid ns not isolated (host=$PROBE_HOST_PIDNS inner=$inner)"; exit 1; }
 sid=$(ps -o sid= -p "$$" | tr -d '[:space:]')
 [ "${sid:-0}" -gt 0 ] || { echo "session id is ${sid:-empty}"; exit 1; }
 SHEOF
