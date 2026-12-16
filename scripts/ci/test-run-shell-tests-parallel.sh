@@ -425,9 +425,9 @@ if sb=$(mk_sandbox); then
   cat > "$sb/bin/mktemp" <<'SHEOF'
 #!/usr/bin/env bash
 args=("$@")
-# Only the lane's own attempt-log call: no arguments, and a lane's stderr is a
-# file where the main shell's is a pipe.
-if [ ! -e "$P15_FIRED" ] && [ "${#args[@]}" -eq 0 ] && [ -f /dev/stderr ]; then
+case "${args[0]:-} ${args[1]:-}" in "-d "*/stmp.*) is_dir=1 ;; *) is_dir=0 ;; esac
+# Only the lane's own per-suite temp root call, the stmp.* dir it makes inside its lane directory.
+if [ ! -e "$P15_FIRED" ] && [ "$is_dir" -eq 1 ]; then
   p=$PPID; chain=""
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
     case "$(ps -o args= -p "$p" 2>/dev/null)" in
@@ -468,7 +468,7 @@ lane_out=() lane_pid=()
 suite=s relpath=r suite_key=k mf_rel=m
 _suite_account() { echo ACCOUNTED; }
 _lanes_stop() { echo STOPPED; }
-eval "$(sed -n '/^_lane_reap() {/,/^}/p' "$1")"
+eval "$(sed -n '/^_lane_recover_live() {/,/^}/p;/^_lane_reap() {/,/^}/p' "$1")"
 d=$(mktemp -d "$2/lane.XXXXXX")
 printf 'rc=0\ncapped=0\n' > "$d/res"
 : > "$d/out"; : > "$d/err"
@@ -479,7 +479,7 @@ echo "REAPED-AS-RESULT"
 SHEOF
   out=$(bash "$sb/reap-harness.sh" "$RUNNER" "$sb" 2>&1); rc=$?
   if [ "$rc" -eq 2 ] && grepq "$out" -F 'a parallel suite worker ended without a result — refusing to run more suites' \
-     && grepq "$out" -F STOPPED && ! grepq "$out" -F ACCOUNTED; then
+     && grepq "$out" -F STOPPED && ! grepq "$out" -F ACCOUNTED && ! grepq "$out" -F 'command not found'; then
     pass "P16: a partial result file stopped the run with rc 2 and was not accounted"
   else
     fail "P16: expected rc 2, the without-a-result refusal, STOPPED and no ACCOUNTED for a result file with no completion marker, got rc=$rc; out: $out"
@@ -489,9 +489,45 @@ else
   fail "P16: mktemp failed"
 fi
 
+echo "== P16b: lane recovery stops at a tombstone or an unreadable newer record, never falling back to a stale one =="
+if sb=$(mk_sandbox); then
+  cat > "$sb/recover-harness.sh" <<'SHEOF'
+#!/usr/bin/env bash
+_lane_worker_stop() { echo "STOP:$suite_pid"; }
+eval "$(sed -n '/^_lane_recover_live() {/,/^}/p' "$1")"
+base="$2"
+mk() { d="$base/$1"; mkdir -p "$d"; }
+mk pos; printf 'suite_pid=111\n_live_complete=1\n' > "$d/live.1.1"
+echo "POS $(_lane_recover_live "$2/pos")"
+echo "POSENV $(QUOTING_STYLE=c CLICOLOR_FORCE=1 LS_COLORS='di=01;31:fi=01;32' _lane_recover_live "$2/pos")"
+mk tomb; printf 'suite_pid=222\n_live_complete=1\n' > "$d/live.1.1"; : > "$d/live.1.3"
+echo "TOMB $(_lane_recover_live "$2/tomb")"
+mk unread; printf 'suite_pid=333\n_live_complete=1\n' > "$d/live.1.1"; printf 'suite_pid=444\n_live_complete=1\n' > "$d/live.1.2"; chmod 000 "$d/live.1.2"
+echo "UNREAD $(_lane_recover_live "$2/unread")"
+chmod 644 "$d/live.1.2"
+mk nodir
+echo "MISSING $(_lane_recover_live "$2/nodir-absent")"
+SHEOF
+  out=$(bash "$sb/recover-harness.sh" "$RUNNER" "$sb" 2>&1)
+  if [ "$(id -u)" -eq 0 ]; then
+    pass "P16b: skipped as root (chmod 000 stays readable)"
+  elif grepq "$out" -x 'POS STOP:111' && grepq "$out" -x 'POSENV STOP:111' && grepq "$out" -x 'TOMB ' && grepq "$out" -x 'UNREAD ' && grepq "$out" -x 'MISSING ' \
+     && ! grepq "$out" -F 'command not found'; then
+    pass "P16b: recovery sources only the newest readable complete record, and stops at a tombstone or unreadable record"
+  else
+    fail "P16b: unexpected recovery output: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P16b: mktemp failed"
+fi
+
 echo "== P17: a SIGKILLed lane worker leaves no suite, watchdog or temp path behind =="
 if sb=$(mk_sandbox); then
   mkdir -p "$sb/tmp"
+  # shellcheck disable=SC1090  # the lib path is computed from this file
+  . "$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+  p17_disk=$(himmel_tmp_mkdir p17disk) || { fail "P17: no disk-backed temp root"; p17_disk=""; }
   sed "s|@SB@|$sb|g" <<'SHEOF' > "$sb/scripts/test-a-orphan.sh"
 #!/usr/bin/env bash
 printf '%s\n' "$TMPDIR" > "@SB@/suite-tmp.path"
@@ -504,7 +540,7 @@ exit 0
 SHEOF
   chmod +x "$sb/scripts/test-a-orphan.sh"
   cap=$((40000 + RANDOM % 20000))
-  out=$(TMPDIR="$sb/tmp" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  out=$(TMPDIR="$sb/tmp" HIMMEL_TMP_ROOT="$p17_disk" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
   sleep 1
   orphan=$(cat "$sb/orphan.pid" 2>/dev/null); stmp=$(cat "$sb/suite-tmp.path" 2>/dev/null)
   leaks=""
@@ -512,16 +548,41 @@ SHEOF
   ! pgrep -f "sleep $cap\$" >/dev/null 2>&1 || leaks="$leaks watchdog-sleep"
   [ -n "$stmp" ] && [ ! -e "$stmp" ] || leaks="$leaks suite-tmp(${stmp:-none})"
   for _f in "$sb"/tmp/tmp.*; do [ ! -e "$_f" ] || leaks="$leaks attempt-log(${_f##*/})"; done
+  if [ -n "$p17_disk" ]; then
+    for _f in "$p17_disk"/*; do [ ! -e "$_f" ] || leaks="$leaks disk-tmp(${_f##*/})"; done
+  else
+    leaks="$leaks disk-root-missing"
+  fi
   if [ "$rc" -eq 2 ] && [ -z "$leaks" ]; then
-    pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root and attempt log are gone"
+    pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root, lane directory and attempt log are gone"
   else
     fail "P17: expected rc 2 and nothing left behind, got rc=$rc leaks:${leaks:- none}; out: $out"
   fi
   [ -z "$orphan" ] || kill "$orphan" 2>/dev/null
   pkill -f "sleep $cap\$" 2>/dev/null
-  rm -rf "$sb" "${stmp:-/nonexistent}"
+  rm -rf "$sb" "${stmp:-/nonexistent}" "${p17_disk:-/nonexistent}"
 else
   fail "P17: mktemp failed"
+fi
+
+echo "== P23: a lane defers TERM from before the suite launch until its live record is published =="
+p23_body=$(sed -n '/^_suite_attempts() {/,/^}/p' "$RUNNER")
+p23_ln() { grep -nF -- "$1" <<<"$p23_body" | sed -n "${2:-1}p" | cut -d: -f1; }
+p23_defer=$(p23_ln "trap '_lane_term_pending=1' TERM")
+p23_suite=$(p23_ln 'suite_pid=$!')
+p23_watch=$(p23_ln 'watch_pid=$!')
+p23_publish=$(p23_ln "> \"\$_lane_live.\$_attempt.1\"")
+p23_restore=$(p23_ln "trap '_lane_worker_stop; exit 143' TERM")
+p23_honor=$(p23_ln "\"\$_lane_term_pending\" -ne 0")
+p23_wait=$(p23_ln "wait \"\$suite_pid\"")
+p23_prev=0; p23_ok=1
+for _n in "$p23_defer" "$p23_suite" "$p23_watch" "$p23_publish" "$p23_restore" "$p23_honor" "$p23_wait"; do
+  if [ -n "$_n" ] && [ "$_n" -gt "$p23_prev" ]; then p23_prev=$_n; else p23_ok=0; fi
+done
+if [ "$p23_ok" -eq 1 ]; then
+  pass "P23: TERM is deferred before the suite launch and honored only after both pids are set and the record is published"
+else
+  fail "P23: expected defer < suite_pid < watch_pid < publish < restore < honor < wait, got ${p23_defer:-?} ${p23_suite:-?} ${p23_watch:-?} ${p23_publish:-?} ${p23_restore:-?} ${p23_honor:-?} ${p23_wait:-?}"
 fi
 
 echo "== P18: the bash 3.2 polling fallback still reaps and drains =="
