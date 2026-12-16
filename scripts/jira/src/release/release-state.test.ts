@@ -12,6 +12,7 @@ import { doorJudge } from './door.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as pinned from './pinned.js';
 import * as ledger from './ledger.js';
+import { FENCE_MARKERS } from './fence-ancestry.js';
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 const sourceFixture = vi.hoisted(() => ({ primary: null as string | null }));
@@ -427,6 +428,29 @@ describe('a ruled-away operator ask wakes the chief', () => {
       expect(ask('K-8').req).not.toBe(eight.q.req);
     });
 
+    it('a mirror that shows the key Done ends the refusal for the identical ask as it does for the listing', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-6', fixVersions: [] }]);
+      const six = await refuseAsk('K-6');
+      expect(state(ctx()).refused_asks.map((a) => a.key)).toEqual(['K-6']);
+      expect(ask('K-6').req).toBe(six.q.req);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-6', fixVersions: [], status: 'Done', category: 'Done' }], '2026-10-21T12:00:00.000Z');
+      expect(state(ctx()).refused_asks).toEqual([]);
+      const before = reqCount();
+      expect(ask('K-6').req).not.toBe(six.q.req);
+      expect(reqCount()).toBe(before + 1);
+    });
+
+    it('a mirror that cannot be read keeps the identical ask on the refused request', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-6', fixVersions: [] }]);
+      const six = await refuseAsk('K-6');
+      rmSync(join(root, 'mirror'), { recursive: true });
+      const before = reqCount();
+      expect(ask('K-6').req).toBe(six.q.req);
+      expect(reqCount()).toBe(before);
+    });
+
     it('U3: a later ask that was withdrawn leaves the standing refusal listed; a live later ask still ends it', async () => {
       await setup();
       mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-6', fixVersions: [] }, { key: 'K-8', fixVersions: [] }, { key: 'K-9', fixVersions: [] }]);
@@ -538,6 +562,19 @@ describe('a ruled-away operator ask wakes the chief', () => {
       expect(conflictsOf()).toEqual(['P-2>C-1:claimed']);
     });
 
+    it('a ruling on an older ask of a key leaves the newer open ask the one the conflict names', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'P-2', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: ['v2'] }]);
+      const q1 = request(at(), { verb: 'INTAKE', key: 'C-1', from_v: null, to_v: 'v1', why: 'w1', evidence: { follow_up_of: 'P-1', remainder: true }, from: 'console' });
+      claim(at(rmEnv));
+      const q2 = request(at(), { verb: 'INTAKE', key: 'C-1', from_v: 'v2', to_v: 'v1', why: 'w2', evidence: { follow_up_of: 'P-2', remainder: true }, from: 'console' });
+      expect(q2.req).not.toBe(q1.req);
+      expect(conflictsOf()).toEqual(['P-2>C-1:open']);
+      rule(at(rmEnv), { req: q1.req, outcome: 'BACKLOG', op: { kind: 'none', from_v: null, to_v: null }, sector: 'Planning & tracking', ground: 'defer', reason: 'no record', supersedes: [], authority: { kind: 'rm', ref: null } });
+      expect(state(ctx()).requests.open).toEqual([q2.req]);
+      expect(conflictsOf()).toEqual(['P-2>C-1:open']);
+    });
+
     it('A3: a later request that drops the relation, or names another parent, leaves no obsolete conflict', async () => {
       await setup();
       mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'P-2', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
@@ -646,6 +683,28 @@ describe('a ruled-away operator ask wakes the chief', () => {
         expect(got.request.evidence).toEqual({ ...REL, operator: got.operator.id });
         expect(conflictsOf()).toEqual(['P-1>C-1:open']);
         expect(openRows()).toEqual([got.request.req]);
+      });
+
+      it('a required parent filed by a second caller before the withdraw is the one the refile carries', async () => {
+        await setup();
+        decisionFile();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'P-2', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+        request(at(), row(REL));
+        let fences = 0;
+        let fired = false;
+        const env = new Proxy({}, {
+          get: (_t, p) => {
+            if (p === FENCE_MARKERS[0] && (fences += 1) === 3 && !fired) {
+              fired = true;
+              request(at(), row({ follow_up_of: 'P-2', remainder: true }));
+            }
+            return undefined;
+          },
+        }) as Record<string, string | undefined>;
+        const got = requestWithWords({ ...at(), env }, row({}), { decision: '9', words: WORDS });
+        expect(fired).toBe(true);
+        expect(got.request.evidence).toEqual({ follow_up_of: 'P-2', remainder: true, operator: got.operator.id });
+        expect(conflictsOf()).toEqual(['P-2>C-1:open']);
       });
 
       it('the relation survives a second re-ask and a plain repeat', async () => {

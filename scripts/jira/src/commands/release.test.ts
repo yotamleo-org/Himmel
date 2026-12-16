@@ -42,6 +42,7 @@ vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
 import * as engineMod from '../release/engine.js';
 import { defaultRoot } from './mirror.js';
@@ -930,6 +931,15 @@ describe('RM apply names its writer', () => {
     await liveJira.setFixVersion('ACME-1', 'add', 'v1');
     const put = vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT');
     expect(put?.[3]).toBe('rm-apply');
+  });
+
+  it('RM apply names the release and the ruling in the writer when the engine binds the write', async () => {
+    vi.mocked(request).mockImplementation((async (method: string) =>
+      method === 'GET' ? { fields: { fixVersions: [{ name: 'v1' }] } } : {}) as never);
+    await liveJira.setFixVersion('ACME-1', 'add', 'v1', undefined, { release: 'R1', ruling: 'R-R1-0001' });
+    const put = vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT');
+    expect(put?.[3]).toBe('rm-apply@R1/R-R1-0001');
+    expect(mechanismOf(put?.[3] as string, {})).toBe('rm-apply');
   });
 
   it('RM apply passes the ruling\'s record on to the client', async () => {

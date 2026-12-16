@@ -4,42 +4,75 @@ import { appendChain, readChain, writeSigned, type Chain } from './ledger.js';
 import { scopeOk, terminalOf } from './reducer.js';
 import { asksOperator, type TicketFacts } from './operator-work.js';
 import type { IssueSnap, Lease, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
-import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, pending, withdraw } from './operator-acts.js';
+import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, pending, stranded, withdrawLocked } from './operator-acts.js';
 import { type Ctx, f, latestRequests, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, seq, ts, vName } from './engine-core.js';
 
 const sameMove = (a: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>, b: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>): boolean =>
   a.verb === b.verb && a.from_v === b.from_v && a.to_v === b.to_v;
 
-export function request(ctx: Ctx, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+const refuseRm = (ctx: Ctx): void => {
   if (ctx.env.HIMMEL_RELEASE_MANAGER === '1') throw new Error('release request: the chief writes requests; the RM claims them');
-  return locked(ctx, (l) => {
-    const placement = ((o.evidence ?? {}) as Record<string, unknown>).chief_placement;
-    if (placement !== undefined) {
-      const waiting = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-        .find((r) => r.key === o.key && (r.state === 'open' || r.state.startsWith('claimed:')));
-      if (waiting?.state.startsWith('claimed:')) throw new Error(`release request: ${waiting.req} on ${o.key} is claimed; ask again after the run`);
-      if (waiting && !sameMove(waiting, o)) {
-        throw new Error(`release request: ${waiting.req} on ${o.key} waits for ${waiting.verb} ${waiting.from_v ?? 'backlog'} to ${waiting.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
-      }
-      if (waiting) {
-        const { prev: _p, mac: _m, ...rest } = waiting;
-        return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, evidence: { ...((waiting.evidence ?? {}) as Record<string, unknown>), chief_placement: placement } });
-      }
+};
+
+function activeFor(ctx: Ctx, l: Loaded, o: Pick<RequestRow, 'key' | 'verb' | 'from_v' | 'to_v'>): RequestRow[] {
+  const active = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
+    .filter((r) => r.key === o.key && (pending(r) || stranded(l, r)));
+  const claimed = active.find((r) => r.state.startsWith('claimed:'));
+  if (claimed) throw new Error(`release request: ${claimed.req} on ${o.key} is claimed; ask again after the run`);
+  const other = active.find((r) => !sameMove(r, o));
+  if (other) {
+    throw new Error(`release request: ${other.req} on ${o.key} waits for ${other.verb} ${other.from_v ?? 'backlog'} to ${other.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
+  }
+  return active;
+}
+
+function put<T extends { evidence?: unknown }>(ctx: Ctx, k: Buffer, row: T): RequestRow {
+  refuseContradiction({ evidence: row.evidence });
+  return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), k, row);
+}
+
+function refuseContradiction(o: Pick<RequestRow, 'evidence'>): void {
+  const inOp = citedOperator(o as RequestRow);
+  const inRec = pointerOf(o);
+  if (inOp !== undefined && inRec !== undefined && inOp !== inRec) {
+    throw new Error(`release request: the citation names ${String(inOp)} but the record pointer names ${String(inRec)}; one ask names one operator`);
+  }
+}
+
+function requestLocked(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+  refuseContradiction(o);
+  const placement = ((o.evidence ?? {}) as Record<string, unknown>).chief_placement;
+  if (placement !== undefined) {
+    const [waiting] = activeFor(ctx, l, o);
+    if (waiting) {
+      const have = (waiting.evidence ?? {}) as Record<string, unknown>;
+      const { prev: _p, mac: _m, ...rest } = waiting;
+      const placed = canon(have.chief_placement) === canon(placement) ? waiting
+        : put(ctx, l.k, { ...rest, evidence: { ...have, chief_placement: placement } });
+      return withRelation(ctx, l.k, placed, o, true);
     }
-    return fileRequest(ctx, l, o);
-  });
+  }
+  return fileRequest(ctx, l, o);
+}
+
+export function request(ctx: Ctx, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+  refuseRm(ctx);
+  return locked(ctx, (l) => requestLocked(ctx, l, o));
 }
 
 export function fileRequest(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
-  const latest = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k));
+  refuseContradiction(o);
+  const chain = readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k);
+  const latest = latestRequests(chain);
   const pullAgain = (r: RequestRow) => isPullRequest(r) && isPullRequest(o as RequestRow);
-  const dup = [...latest.values()].find((r) => (pending(r) || pullAgain(r)) && r.key === o.key && r.verb === o.verb
+  const voided = new Set(voidedRequests({ ...l, requests: chain }).map((q) => q.req));
+  const dup = [...latest.values()].find((r) => (pending(r) || voided.has(r.req) || pullAgain(r)) && r.key === o.key && r.verb === o.verb
     && r.from_v === o.from_v && r.to_v === o.to_v);
-  if (dup) return pending(dup) ? withRelation(ctx, l.k, dup, o) : dup;
-  const same = unchangedRefusal(l, o);
+  if (dup) return pending(dup) || voided.has(dup.req) ? withRelation(ctx, l.k, dup, o, voided.has(dup.req)) : dup;
+  const same = unchangedRefusal(ctx, l, o);
   if (same) return same;
   const req = seq(`Q-${ctx.release}`, latest.keys());
-  return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...o, req, ts: ts(ctx), state: 'open' });
+  return put(ctx, l.k, { ...o, req, ts: ts(ctx), state: 'open' });
 }
 
 const RELATION = ['follow_up_of', 'remainder'] as const;
@@ -50,19 +83,29 @@ const relationOf = (r: { evidence?: unknown }): string => canon(Object.fromEntri
 
 export const pointerOf = (r: { evidence?: unknown }): unknown => ((r.evidence ?? {}) as Record<string, unknown>).operator_record;
 
-function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 'req' | 'ts' | 'state'>, uncitedOk = false): RequestRow {
   const want = relationOf(o);
   const relation = want !== '{}' && want !== relationOf(dup);
-  const pointer = pointerOf(o) !== undefined && pointerOf(o) !== pointerOf(dup);
-  if (!relation && !pointer) return dup;
+  const inOp = citedOperator(o as RequestRow);
+  const inRec = pointerOf(o);
+  let op = citedOperator(dup);
+  let rec = pointerOf(dup);
+  if (inRec !== undefined) rec = inRec;
+  if (inOp !== undefined && inOp !== op && (op !== undefined || uncitedOk)) {
+    op = inOp;
+    if (inRec === undefined && rec !== inOp) rec = undefined;
+  } else if (inOp === undefined && inRec !== undefined && op !== undefined) op = inRec;
+  if (!relation && op === citedOperator(dup) && rec === pointerOf(dup)) return dup;
   const { prev: _p, mac: _m, ...rest } = dup;
   const evidence = { ...((dup.evidence ?? {}) as Record<string, unknown>) };
   if (relation) {
     for (const key of RELATION) delete evidence[key];
     Object.assign(evidence, JSON.parse(want));
   }
-  if (pointer) evidence.operator_record = pointerOf(o);
-  return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), k, { ...rest, evidence });
+  if (op !== undefined) evidence.operator = op;
+  if (rec === undefined) delete evidence.operator_record;
+  else evidence.operator_record = rec;
+  return put(ctx, k, { ...rest, evidence });
 }
 
 export function requiredParentOf(history: RequestRow[]): Record<string, string> {
@@ -95,15 +138,21 @@ const citedOperator = (r: RequestRow): unknown => (r.evidence as { operator?: un
 export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 'state'>, o: { decision: string; words: string; pointer?: boolean }): {
   operator: OperatorRow; withdrawn: RequestRow | null; request: RequestRow;
 } {
+  refuseRm(ctx);
   const operator = recordRequestDecision(ctx, { decision: o.decision, words: o.words, key: row.key, verb: row.verb, from_v: row.from_v, to_v: row.to_v });
-  const dup = locked(ctx, (l) => [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-    .find((r) => pending(r) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v));
-  const withdrawn = dup && citedOperator(dup) === undefined
-    ? withdraw(ctx, { req: dup.req, reason: `refiled citing the operator's words (${operator.id})`, by: operator.id })
-    : null;
-  const carried = withdrawn && dup && relationOf(row) === '{}' ? JSON.parse(relationOf(dup)) as Record<string, unknown> : {};
-  const evidence = { ...carried, ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id, ...(o.pointer ? { operator_record: operator.id } : {}) };
-  return { operator, withdrawn, request: request(ctx, { ...row, why: `${row.why} (operator words: ${operator.id})`, evidence }) };
+  operatorFence(ctx);
+  return locked(ctx, (l) => {
+    if (((row.evidence ?? {}) as Record<string, unknown>).chief_placement !== undefined) activeFor(ctx, l, row);
+    const dup = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
+      .find((r) => (pending(r) || stranded(l, r)) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v);
+    const withdrawn = dup && citedOperator(dup) === undefined
+      ? withdrawLocked(ctx, l, { req: dup.req, reason: `refiled citing the operator's words (${operator.id})`, by: operator.id })
+      : null;
+    const carried = withdrawn && dup && relationOf(row) === '{}' ? JSON.parse(relationOf(dup)) as Record<string, unknown> : {};
+    const { operator_record: _given, ...given } = (row.evidence ?? {}) as Record<string, unknown>;
+    const evidence = { ...carried, ...given, operator: operator.id, ...(o.pointer ? { operator_record: operator.id } : {}) };
+    return { operator, withdrawn, request: requestLocked(ctx, l, { ...row, why: `${row.why} (operator words: ${operator.id})`, evidence }) };
+  });
 }
 
 function chainFaultOf(l: Loaded): string | undefined {
@@ -144,7 +193,7 @@ export function requestOnRecord(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | '
     const operator = coveringDecision(l, row);
     if (!operator) return undefined;
     const evidence = { ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id };
-    return { operator, request: fileRequest(ctx, l, { ...row, evidence }) };
+    return { operator, request: requestLocked(ctx, l, { ...row, evidence }) };
   });
 }
 
@@ -215,11 +264,15 @@ export function pull(ctx: Ctx, o: { max?: number; dryRun?: boolean } = {}): Pull
   return out;
 }
 
-export function rmFence(ctx: Ctx, l: Loaded): Lease {
-  if (ctx.env.HIMMEL_RELEASE_MANAGER !== '1') throw new Error('release: only the release-manager session (HIMMEL_RELEASE_MANAGER=1) may do this');
+function boundToThisRelease(ctx: Ctx): void {
   if (ctx.env.HIMMEL_RM_RELEASE && ctx.env.HIMMEL_RM_RELEASE !== ctx.release) {
     throw new Error(`release: this session is bound to ${ctx.env.HIMMEL_RM_RELEASE}, not ${ctx.release}`);
   }
+}
+
+export function rmFence(ctx: Ctx, l: Loaded): Lease {
+  if (ctx.env.HIMMEL_RELEASE_MANAGER !== '1') throw new Error('release: only the release-manager session (HIMMEL_RELEASE_MANAGER=1) may do this');
+  boundToThisRelease(ctx);
   const lease = readLease(ctx, l.k);
   if (!lease.owner_doc || lease.released) throw new Error(`release ${ctx.release}: no lease owner; run release lease acquire first`);
   if (ctx.env.HIMMEL_RM_DOC !== lease.owner_doc) {
@@ -242,6 +295,7 @@ export function ownerGone(lease: RunLease): boolean {
 
 export function leaseAcquire(ctx: Ctx, o: { expectEpoch: number; doc: string; session: string; pid?: number; reclaim?: boolean }): RunLease {
   if (ctx.env.HIMMEL_RELEASE_MANAGER !== '1') throw new Error('release lease: only the release-manager session (HIMMEL_RELEASE_MANAGER=1) holds the lease');
+  boundToThisRelease(ctx);
   if (!isAbsolute(o.doc) || ctx.env.HIMMEL_RM_DOC !== o.doc) throw new Error('release lease acquire: --doc must be this session\'s absolute HIMMEL_RM_DOC');
   return locked(ctx, (l) => {
     const cur: RunLease = readLease(ctx, l.k);
@@ -272,7 +326,7 @@ export function leaseRelease(ctx: Ctx): Lease {
 /** asks_operator is null when the mirror cannot say: it is unreadable, or does not hold the key. */
 export interface RefusedAsk { key: string; ruling: string; req: string; reason: string; ground: string; remedy: string; asks_operator: boolean | null }
 
-function requiredParent(q: RequestRow | undefined): string | null {
+export function requiredParent(q: RequestRow | undefined): string | null {
   const ev = (q?.evidence ?? {}) as { follow_up_of?: unknown; remainder?: unknown };
   return ev.remainder === true && typeof ev.follow_up_of === 'string' ? ev.follow_up_of : null;
 }
@@ -286,12 +340,13 @@ function remedyOf(release: string, q: RequestRow, ruling: string, asksOperator: 
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
-function unchangedRefusal(l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow | undefined {
+function unchangedRefusal(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow | undefined {
   const a = refusedAsks(l, null).find((x) => x.key === o.key);
   const first = a ? l.requests.verified.find((x) => x.req === a.req) : undefined;
   const now = first ? latestRequests(l.requests).get(first.req) : undefined;
-  if (!first || !now || first.verb !== o.verb || first.from_v !== o.from_v || first.to_v !== o.to_v || first.why !== o.why || canon(now.evidence ?? {}) !== canon(o.evidence ?? {})) return undefined;
-  return now;
+  if (!a || !first || !now || first.verb !== o.verb || first.from_v !== o.from_v || first.to_v !== o.to_v || first.why !== o.why || canon(now.evidence ?? {}) !== canon(o.evidence ?? {})) return undefined;
+  const issues = readMirror(ctx.mirrorRoot).issues;
+  return issues && !refusedAsks(l, issues).some((x) => x.req === a.req) ? undefined : now;
 }
 
 export const factsOf = (i: IssueSnap | undefined): TicketFacts | null =>
@@ -327,6 +382,10 @@ export function refusedAsks(l: Loaded, issues: Map<string, IssueSnap> | null): R
     out.push({ key, ruling: r.id, req: r.req, reason: r.reason, ground: r.ground, remedy: remedyOf(l.decl.release, q, r.id, asks, requiredParent(now.get(r.req))), asks_operator: asks });
   }
   return out.sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
+}
+
+export function voidedRequests(l: Loaded): RequestRow[] {
+  return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(l, q));
 }
 
 export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {

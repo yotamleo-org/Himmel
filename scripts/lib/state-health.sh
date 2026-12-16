@@ -20,7 +20,7 @@ _sh_registry_rows() {
 
 _sh_num() {
     local v
-    v="$(sed -n "s/.*\"$2\":\\(-\\{0,1\\}[0-9]\\{1,15\\}\\)\\([^0-9]\\|\$\\).*/\\1/p" "$1" 2>/dev/null | head -n 1)"
+    v="$(sed -nE "s/.*\"$2\":(-?[0-9]{1,15})([^0-9]|\$).*/\\1/p" "$1" 2>/dev/null | head -n 1)"
     [ -n "$v" ] || return 0
     case "$v" in -*) printf '%s\n' "-$((10#${v#-}))" ;; *) printf '%s\n' "$((10#$v))" ;; esac
 }
