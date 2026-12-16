@@ -2,28 +2,6 @@
 # Live hook-wiring e2e under mock-anthropic.
 #
 # MOCK-BACKED: the model is scripts/testing/mock-anthropic. This proves that a
-# REGISTERED project hook (the clone's own .claude/settings.json) fires inside a
-# real claude turn and that its deny is HONOURED: the denied tool never executes.
-# CI proves hook scripts in isolation; this proves the wiring (shipped
-# bus hooks unwired for exactly this gap).
-# mock-backed — fake key, loopback-only netns, zero spend; the claude launch is fakekey-claude.sh
-#
-# The deny case scripts a Bash call `touch <sentinel>; git stash drop` which
-# block-git-stash.sh refuses. `--allowedTools` names both command shapes, which removes
-# the permission prompt as an alternative reason the tool did not run, so the
-# sentinel's absence can only come from the hook (D2 proves the allow rule works). Asserts are on files and the request log, never the rc:
-#   D1 the deny sentinel is ABSENT, and the control sentinel is PRESENT (D2)
-#   D3 the tool_result in the request log carries the hook's deny text
-#   D4 the turn still ended with the scripted final text
-#   B  the base URL the claude process saw points at the mock (loopback), the key is fake
-# RED control (R1): the same deny run in a clone whose settings.json has NO hooks
-# stanza must execute the command: sentinel PRESENT, no deny text. That is the
-# "hook stanza removed" failure the positive cases must be able to see.
-#
-# Not in the per-PR shell-unit shards (needs the pinned `claude` CLI and unshare -rn).
-#
-# Usage: bash scripts/testing/test-mock-hook-live-turn.sh
-# Exit: 0 all passed, 1 a case failed, 77 a prerequisite is missing (named).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
