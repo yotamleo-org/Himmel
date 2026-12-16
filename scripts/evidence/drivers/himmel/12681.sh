@@ -29,7 +29,8 @@ has '"pick the LOWER" does not apply' || bad="$bad exception-not-tied-to-tie-bre
 
 echo "2. the filing line"
 printf '%s\n' "$prompt" | grep -F 'Filtering happens in a LATER pass' | sed 's/^/> /'
-has 'recorded fix or drop decision in the review ledger' || bad="$bad no-ledger-wording"
+filing="$(printf '%s\n' "$prompt" | grep -F 'Filtering happens in a LATER pass')"
+case "$filing" in *'recorded fix or drop decision in the review ledger'*) ;; *) bad="$bad no-ledger-wording-on-filing-line" ;; esac
 has 'auto-filed as deferred issues' && bad="$bad stale-auto-filed-text"
 
 if [ -n "$bad" ]; then
