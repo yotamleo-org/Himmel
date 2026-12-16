@@ -2,7 +2,9 @@
 
 worktree_prune_under() {
     [ "$#" -ge 2 ] && [ -n "${1-}" ] && [ -n "${2-}" ] || return 0
-    /usr/bin/env -i PATH="${PATH:-/usr/bin:/bin}" LC_ALL=C "${BASH:-/bin/bash}" --noprofile --norc -s -- "$1" "$2" <<'__WPS_EOF__'
+    set -- "$1" "$2" /bin/bash
+    case "${BASH:-}" in /*) [ -x "$BASH" ] && set -- "$1" "$2" "$BASH" ;; esac
+    /usr/bin/env -i PATH="${PATH:-/usr/bin:/bin}" LC_ALL=C "$3" --noprofile --norc -s -- "$1" "$2" <<'__WPS_EOF__'
 left="$PATH:" PATH=""
 while [ -n "$left" ]; do
     dir="${left%%:*}" left="${left#*:}"
@@ -62,6 +64,7 @@ for admin in "$common"/worktrees/*; do
     case "$gd" in /*) ;; *) gd="$admin/$gd" ;; esac
     [ "${gd: -5}" = /.git ] || continue
     orig_gd="$gd"
+    [ "${#orig_gd}" -lt 1024 ] || continue
     gd="$(canon "$gd")" || continue
     gd="${gd%$'\n'x}"
     [ "${gd: -5}" = /.git ] || continue

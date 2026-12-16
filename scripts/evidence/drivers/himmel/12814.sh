@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The cleanup of test-install-cr-gate.sh and the fast-local base removal of impacted-suites.sh each remove their own scratch worktree and leave alone a sibling worktree whose host path is not visible.
 # not-shown: the other four callers of the helper (they need tools or a full checkout) and a real bwrap; a gitdir naming a nonexistent path stands in for an unmounted sibling
-# mutate: scripts/lib/worktree-prune-scoped.sh:68
+# mutate: scripts/lib/worktree-prune-scoped.sh:71
 set -u
 unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES GIT_NAMESPACE GIT_SUPER_PREFIX 2>/dev/null || { echo "EVIDENCE-CLAIM fails: readonly git environment"; exit 1; }
 

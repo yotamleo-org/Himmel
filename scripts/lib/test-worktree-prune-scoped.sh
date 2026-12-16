@@ -274,13 +274,25 @@ check "a path with a component too long to test is preserved" test -d "$hij/.git
 for tool in git bash env wc; do
     printf '#!/bin/sh\necho hit >> "%s"\nexit 1\n' "$tmp/hijacked" > "$hij/$tool" && chmod +x "$hij/$tool" || exit 1
 done
+caller_path="$PATH"
 for lead in .: : ../hij:; do
     mkdir -p "$hij/.git/worktrees/path-w" && printf '%s\n' "$tmp/scratch/gone/.git" > "$hij/.git/worktrees/path-w/gitdir" || exit 1
     rm -f "$tmp/hijacked"
-    (cd "$hij" && PATH="$lead$PATH" && worktree_prune_under "$hij" "$tmp/scratch")
+    (cd "$hij" && PATH="$lead$caller_path" && worktree_prune_under "$hij" "$tmp/scratch")
     check "a '$lead' PATH entry cannot run a program from the repo" absent "$tmp/hijacked"
     check "a '$lead' PATH entry does not stop the prune" absent "$hij/.git/worktrees/path-w"
 done
+
+mkdir -p "$hij/.git/worktrees/bash-w" && printf '%s\n' "$tmp/scratch/gone/.git" > "$hij/.git/worktrees/bash-w/gitdir" || exit 1
+rm -f "$tmp/hijacked"
+(cd "$hij" && BASH=bash && PATH=".:$caller_path" && worktree_prune_under "$hij" "$tmp/scratch")
+check "a relative BASH cannot run a program from the cwd" absent "$tmp/hijacked"
+check "a relative BASH does not stop the prune" absent "$hij/.git/worktrees/bash-w"
+
+mkdir -p "$hij/.git/worktrees/slashes-w" &&
+    printf '%s/scratch%sgone/.git\n' "$tmp" "$(printf '%01100d' 0 | tr 0 /)" > "$hij/.git/worktrees/slashes-w/gitdir" || exit 1
+worktree_prune_under "$hij" "$tmp/scratch"
+check "an over-long raw path with redundant slashes is preserved" test -d "$hij/.git/worktrees/slashes-w"
 
 plant moved-wt "$tmp/scratch/gone/.git"
 mv "$admin" "$tmp/real-worktrees"
