@@ -19,7 +19,7 @@ git init -q "$w/vault" && git init -q "$w/primary" || exit 2
 cat > "$probe" <<'TS'
 import { bridgeEnvelope } from "./scripts/telegram/run";
 import { lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
-process.umask(0o022);
+process.umask(0o000);
 const w = process.env.EV_W!;
 const p = (s: string) => `${w}/${s}`;
 const run = () => bridgeEnvelope({ spawn: { session: "__chat__", chat: 12345, routed: false, releaseWrite: true }, cwd: p("vault"), seams: {
