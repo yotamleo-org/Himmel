@@ -982,7 +982,8 @@ Three Opus-only fields take the same path for the **native lane on an Opus 5.5 m
 sets 400000 and share 70, a deny at 280000 tokens (`worker-context-guard.md`), with the
 compaction guard (operator decisions 843 and 844). The wrapper hands the value over in
 `HEADED_ARM_OPUS_AUTOCOMPACT`. Another lane, an older Opus, the bare `opus` alias, Fable,
-and the `lane-*`, `design-*`, chief and judge profiles keep today's values.
+and the `lane-*`, chief and judge profiles keep today's values. The `design` and
+`design-*` profiles also set 400000 for Opus 5.5 and Sonnet 5.5, with no share and no guard.
 `WORKER_SESSION_CONTEXT=1m` drops the ceiling and guard together, so launch Opus workers
 without it. A requested A/B arm skips the Opus fields and runs at its own ceiling. An
 `arm-resume.sh --tier worker` Opus successor still runs at 200000.
@@ -1162,7 +1163,7 @@ measured** — do not assume a `standard` worker makes its children compact earl
 | lane | default mode | override |
 |---|---|---|
 | chief launch (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker launch | profile default (`design`: `standard` / 200000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
+| headed worker / worker launch | profile default (`design` and `design-*` on a native Opus 5.5 or Sonnet 5.5: `standard` / 400000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
 | subagent of either | inherits the parent | none — set it on the parent's launch |
 
 Given that, the chief-side mitigation is a lean parent (the

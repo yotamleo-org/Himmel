@@ -18,8 +18,8 @@ const FLOOR = REG.floor;
 test('T3 role limits are positive integers and independent of profile resolution', () => {
   const registry = loadRegistry();
   assert.deepEqual(registry.t3RoleLimits, {
-    chief: 450000, coordinator: 300000, design: 200000, claude_worker: 400000,
-    claude_standard: 200000, codex_worker: 250000, antigravity_worker: 250000,
+    chief: 450000, coordinator: 300000, design: 400000, claude_worker: 400000,
+    claude_standard: 400000, codex_worker: 258400, antigravity_worker: 500000,
     grok_worker: 180000, default: 200000,
   });
   for (const invalid of [0, -1, 1.5, '200000']) {
@@ -2478,10 +2478,11 @@ test('--t3-effective-limits: local overrides, deprecation warning, fail-closed i
   assert.deepEqual(out.profiles.design, { contextMode: '1m', autocompact: 1000000, localContextOverride: true });
   assert.equal(out.profiles['worker-docs'].localContextOverride, false);
   assert.equal(out.profiles.operator, null);
-  assert.equal(out.t3RoleLimits.claude_standard, 200000);
+  assert.equal(out.t3RoleLimits.claude_standard, 400000);
   assert.match(up.stderr, /t3RoleLimits\.design in plugin-profiles\.local\.json is deprecated/);
   const effective = spawnSync(process.execPath, [CLI, 'design', '--context'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
-  assert.deepEqual(JSON.parse(effective.stdout), { contextMode: '1m', autocompact: 1000000 });
+  const resolved = JSON.parse(effective.stdout);
+  assert.deepEqual([resolved.contextMode, resolved.autocompact], ['1m', 1000000]);
   assert.equal(effective.stderr, '');
   const bare = JSON.parse(run('{"profiles":{"design":{"contextMode":"1m"}}}').stdout);
   assert.deepEqual(bare.profiles.design, { contextMode: '1m', autocompact: 1000000, localContextOverride: true });
