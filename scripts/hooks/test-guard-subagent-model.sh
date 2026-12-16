@@ -514,7 +514,7 @@ for t in himmel-ops:comment-review ticket-auditor edit-runner haiku-worker; do
 done
 RC=$(run_hook rp-haiku "$(payload_full ticket-auditor haiku medium "$(RP research)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
 assert_rc "a leaf type opening ROUTE: research on haiku stays DENIED" 2 "$RC"
-RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus high "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-otherkind.jsonl")
+RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus medium "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-otherkind.jsonl")
 assert_rc "rp-otherkind matches the stated route" 0 "$RC"
 assert_rc "rp-otherkind records the self-declared kind" "self-declared" "$(jq -r '.warnings[] | select(. == "self-declared")' "$TMP/rp-otherkind.jsonl")"
 RC=$(run_hook rp-notleaf "$(payload_full brief-drafter sonnet medium "$(RP research)")" "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-notleaf.jsonl")
