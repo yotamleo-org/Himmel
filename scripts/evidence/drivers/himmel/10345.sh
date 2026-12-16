@@ -12,7 +12,7 @@ trap 'chmod -R u+w "$w" 2>/dev/null; rm -rf "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
 
 cat > "$w/check.ts" <<'TS'
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -49,9 +49,22 @@ function world(name: string, release = "R1") {
   mkdirSync(root, { recursive: true });
   const jira = new Jira();
   let tick = 0;
+  const proc = join(root, "proc");
+  const uid = process.getuid?.() ?? 0;
+  for (const [pid, ppid, u] of [[300, 200, uid], [200, 1, uid], [1, 0, 0]] as const) {
+    mkdirSync(join(proc, String(pid), "ns"), { recursive: true });
+    writeFileSync(join(proc, String(pid), "status"), `Name:\tx\nPPid:\t${ppid}\nUid:\t${u}\t${u}\t${u}\t${u}\nNSpid:\t${pid}\n`);
+    if (pid !== 1) writeFileSync(join(proc, String(pid), "environ"), "PATH=/usr/bin\0");
+  }
+  writeFileSync(join(proc, "300", "cmdline"), "bun\0check.ts\0");
+  symlinkSync("pid:[4026531836]", join(proc, "300", "ns", "pid"));
+  symlinkSync("user:[4026531837]", join(proc, "300", "ns", "user"));
+  symlinkSync("300", join(proc, "self"));
+  writeFileSync(join(proc, "host-ns"), "pid:[4026531836] user:[4026531837]\n");
   const ctx = (env: Record<string, string> = {}, rel = release) => ({
     release: rel, dir: join(root, "release", rel), keyPath: join(root, "keys", `${rel}.key`), env, jira,
     now: () => new Date(Date.parse("2026-10-21T10:00:00.000Z") + (tick += 60_000)), mirrorRoot: join(root, "mirror"),
+    procRoot: proc, hostNsPath: join(proc, "host-ns"),
   });
   const mirror = (issues: Array<{ key: string; versions: string[]; status?: string }>, lastSync = "2026-10-21T09:00:00.000Z") => {
     const dir = join(root, "mirror");
