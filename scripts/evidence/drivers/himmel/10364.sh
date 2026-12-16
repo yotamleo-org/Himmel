@@ -7,8 +7,6 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-
 want=18
 echo "capped-signing rows: the S1h group of the chief-route suite ($want rows)"
 out="$(bun test scripts/telegram/chief-route.test.ts -t 'S1h-' 2>&1)"
