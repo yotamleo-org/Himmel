@@ -158,3 +158,18 @@ test("a store that git does not ignore inside a work tree is refused and the val
   expect(await r.text()).not.toContain(v);
   expect(existsSync(join(b.root, ".env"))).toBe(false);
 });
+
+test("a secret write whose audit line cannot be appended still succeeds and says the audit failed, without the value", async () => {
+  const b = boot();
+  const v = canary();
+  mkdirSync(join(b.root, "..", "home", ".himmel", "state", "config-ui", "actions.jsonl"), { recursive: true });
+  const set = await b.post({ name: "JIRA_API_TOKEN", value: v, op: "set" });
+  const text = await set.text();
+  expect(set.status).toBe(200);
+  expect(JSON.parse(text)).toEqual({ name: "JIRA_API_TOKEN", status: "set", audit: "failed" });
+  expect(text).not.toContain(v);
+  expect(readFileSync(join(b.root, ".env"), "utf8")).toContain(`JIRA_API_TOKEN=${v}`);
+  const rm = await b.post({ name: "JIRA_API_TOKEN", op: "remove" });
+  expect(rm.status).toBe(200);
+  expect(await rm.json()).toEqual({ name: "JIRA_API_TOKEN", status: "not-set", audit: "failed" });
+});

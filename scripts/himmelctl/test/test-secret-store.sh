@@ -494,6 +494,8 @@ function withKeyring(opts, fn) {
   for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN']) delete process.env[k];
   Object.assign(process.env, { PATH: kbin + ':' + process.env.PATH, DBUS_SESSION_BUS_ADDRESS: 'unix:path=' + path.join(kdir, 'bus'), KSTUB_STORE: kstore, KSTUB_LOG: klog, HIMMEL_CONFIG_DIR: path.join(kdir, 'conf'), KSTUB_LOCKED: opts.locked ? 'true' : 'false' });
   for (const k of ['KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL']) { if (opts[k]) process.env[k] = '1'; else delete process.env[k]; }
+  // The stub is secret-tool and busctl; Darwin asks the real login Keychain instead, so there it stays off.
+  if (process.platform === 'darwin') process.env.HIMMEL_SECRETS_KEYRING = 'off';
   try { return fn(); } finally { for (const n of names) { if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]; } }
 }
 const held = (name) => fs.readFileSync(kstore, 'utf8').split('\n').filter((l) => l.startsWith('service=himmel key=' + name + ' '));
@@ -574,6 +576,39 @@ row('S0-R8 unlocked: a non-secret name (BITBUCKET_EMAIL) still goes to .env', ()
   ctx.gitCheckIgnore = () => true;
   withKeyring({}, () => { store.write('BITBUCKET_EMAIL', 'a@example.com', ctx); eq(held('BITBUCKET_EMAIL').length, 0); });
   ok(fs.readFileSync(envOf(ctx), 'utf8').includes('BITBUCKET_EMAIL=a@example.com'), 'the .env holds it');
+});
+
+// ── detect asks the resolver before the .env file, the order the resolver serves ──
+// CREDENTIALS_DIRECTORY is a resolver layer ahead of .env on every platform, so these rows run on Darwin too
+// (no keyring, no Keychain touched).
+function served(ctx, name, value) {
+  const cred = path.join(path.dirname(ctx.home), 'cred'); fs.mkdirSync(cred, { recursive: true });
+  fs.writeFileSync(path.join(cred, name), value, { mode: 0o600 });
+  ctx.env = { ...ctx.env, CREDENTIALS_DIRECTORY: cred };
+}
+row('resolver order: a name the resolver serves and a different .env line holds is detected from the resolver, not the store', () => {
+  const ctx = mk(); const kv = fake(), ev = fake();
+  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + ev + '\n');
+  served(ctx, 'JIRA_API_TOKEN', kv);
+  const d = store.detect('JIRA_API_TOKEN', ctx); eq(d.status, 'set'); eq(d.source, 'keyring');
+  ok(!JSON.stringify(d).includes(kv) && !JSON.stringify(d).includes(ev), 'the result carries no value');
+});
+row('resolver order: a placeholder .env line does not hide a value the resolver serves', () => {
+  const ctx = mk();
+  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=changeme\n');
+  served(ctx, 'JIRA_API_TOKEN', fake());
+  const d = store.detect('JIRA_API_TOKEN', ctx); eq(d.status, 'set'); eq(d.source, 'keyring');
+});
+row('resolver order: negative control: a name only in .env still reports store', () => {
+  const ctx = mk();
+  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + fake() + '\n');
+  const d = store.detect('JIRA_API_TOKEN', ctx); eq(d.status, 'set'); eq(d.source, 'store');
+});
+row('resolver order: negative control: a non-keyring entry keeps its store source even when a credential file shares the name', () => {
+  const ctx = mk();
+  fs.writeFileSync(envOf(ctx), 'JIRA_EMAIL=a@example.com\n');
+  served(ctx, 'JIRA_EMAIL', 'b@example.com');
+  eq(store.detect('JIRA_EMAIL', ctx).source, 'store');
 });
 
 console.log(fails ? fails + ' failure(s)' : 'all rows passed');

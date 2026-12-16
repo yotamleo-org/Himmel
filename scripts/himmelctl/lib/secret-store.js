@@ -109,13 +109,13 @@ function fileDetect(name, ctx) {
   const live = (ctx.env || {})[name];
   if (usable(live)) return { status: 'set', source: 'live-env' };
   const e = entryOf(name);
+  if (keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) return { status: 'set', source: 'keyring' };
   const file = e && storeFile(legacyStore(e), ctx);
   let v = '';
   if (file) {
     v = configNames.has(name) ? behaviourConfig.readConfigVar(name, file, ctx).value : readEnvKey(file, name);
     if (usable(v)) return { status: 'set', source: 'store' };
   }
-  if (keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) return { status: 'set', source: 'keyring' };
   if (file && v !== '') return { status: 'placeholder', source: 'store' };
   if (mcpHas(name, ctx)) return { status: 'set', source: 'mcp-store' };
   return { status: 'not-set', source: null };

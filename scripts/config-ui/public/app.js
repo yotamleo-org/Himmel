@@ -594,7 +594,8 @@ async function saveSecret(name, op, input) {
   const { ok, status, j } = await post("/api/setup/secret", body);
   const needsLogin = (status === 401 && (!token || sawSession)) || (status === 403 && /^service mode: log in/.test(j.error || ""));
   if (needsLogin) session = false;
-  setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? (op === "set" ? NEEDS_LOGIN : NEEDS_LOGIN_REMOVE) : (j.error || "failed");
+  const done = op === "set" ? "saved" : "removed";
+  setupMsgs[name] = ok ? (j.audit === "failed" ? `${done}, but the audit log write failed: this change is not recorded in actions.jsonl` : done) : needsLogin ? (op === "set" ? NEEDS_LOGIN : NEEDS_LOGIN_REMOVE) : (j.error || "failed");
   const s = ok && setup && setup.secrets && setup.secrets.find((x) => x.name === name);
   if (s) s.status = j.status;
   paint();

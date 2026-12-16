@@ -568,11 +568,13 @@ check '(W2) the pool-unresolved wake lists the c and d rows' 2 "$(grep -c "^# re
 check '(W2) it is the pool-unresolved wake' 1 "$(grep -c '^WAKE pool-unresolved ' "$WORK/w2-unres.out")"
 printf '# dropped from v1: 3 of 3 To Do (listed 3)\n# disposition '"$KP"'-8001 listed LOCAL\n# disposition '"$KP"'-8002 listed LOCAL\n# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
 I="$(new_inbox w3-record)"
-w3_arm() { NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH=1800007200 timeout "$2" bash "$WAIT" "$I" --doc "$W1/chief-u.md" --workers N1.md > "$WORK/$1.out" 2> /dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
+w3_arm() { NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH="${W3_EPOCH:-1800007200}" timeout "$2" bash "$WAIT" "$I" --doc "$W1/chief-u.md" --workers N1.md > "$WORK/$1.out" 2> /dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
 w3_arm w3-first 8
 check '(W3) the first sample with the record wakes once' "0:1" "$rc:$(grep -c '^WAKE ' "$WORK/w3-first.out")"
 w3_arm w3-second 5
 check '(W3) the same pool sampled again with the record does not wake (rc 124)' "124:0" "$rc:$(grep -c '^WAKE ' "$WORK/w3-second.out")"
+W3_EPOCH=1800010800 w3_arm w3-detail 5
+check '(W3) a held row whose displayed age moved, in the same pool, does not wake (rc 124)' "124:0" "$rc:$(grep -c '^WAKE ' "$WORK/w3-detail.out")"
 rm -f "$W1/rel/v1/readiness.jsonl"
 I="$(new_inbox w3-norecord)"
 w3_arm w3-norec 8
