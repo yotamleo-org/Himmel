@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the review scorecard reads a three-branch ledger to hand-computed C1, C2, C3, severity, class and critic numbers, and --check-slices refuses a PR title whose ticket has no complete slice row.
 # not-shown: the real ledger, the CodeRabbit history bundle, the escapes and Jira reads, and macOS.
-# mutate: scripts/cr/known-findings.sh:263
+# mutate: scripts/cr/known-findings.sh:258
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
