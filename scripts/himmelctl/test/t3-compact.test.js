@@ -506,6 +506,25 @@ for (const [name, seed] of [
     fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
     fs.symlinkSync('.locks', path.join(f.handover, '.a-link'));
   }],
+  ['a GO lock path that exists only through a symlink cycle', (f) => {
+    fs.rmdirSync(path.join(f.handover, '.locks', 'go'));
+    fs.symlinkSync('.', path.join(f.handover, '.locks', 'go'));
+    fs.writeFileSync(path.join(f.handover, '.locks', 'lease.json'), '{"threadId":"leaf"}');
+  }],
+  ['a verdict path that exists only through a symlink cycle', (f) => {
+    const dir = path.join(f.handover, 'u', 'd');
+    fs.mkdirSync(dir);
+    fs.symlinkSync('.', path.join(dir, 'verdicts'));
+    fs.writeFileSync(path.join(dir, 'v.md'), 'leaf');
+  }],
+  ['an open PR body while GH_REPO names another repository', (f) => {
+    f.deps.env.GH_REPO = 'other/repo';
+    sh(path.join(f.dir, 'bin', 'gh'), `if [ -z "$GH_REPO" ] && [ "$1" = pr ]; then echo '[{"number":1,"body":"leaf"}]'; else echo '[]'; fi`);
+  }],
+  ['an open PR body while GIT_DIR points elsewhere', (f) => {
+    f.deps.env.GIT_DIR = path.join(f.dir, 'other.git');
+    sh(path.join(f.dir, 'bin', 'gh'), `if [ -z "$GIT_DIR" ] && [ "$1" = pr ]; then echo '[{"number":1,"body":"leaf"}]'; else echo '[]'; fi`);
+  }],
   ['a fleet manifest', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'x.fleet.json'), '{"t":"leaf"}')],
   ['a GO lock', (f) => fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf')],
   ['a verdict file', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf')],
