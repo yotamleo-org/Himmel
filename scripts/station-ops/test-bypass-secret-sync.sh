@@ -16,7 +16,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 TMP="$(mktemp -d -t bypass-secret-sync-test.XXXXXX)" || { echo "FAIL: mktemp"; exit 1; }
 TMP="$(CDPATH='' cd -- "$TMP" && pwd -P)"
 tmp=$TMP
-RUNS="$(mktemp -d /tmp/bypass-secret-sync-run.XXXXXX)" || { echo "FAIL: mktemp"; rm -rf "$TMP"; exit 1; }
+RUNS="$(env -u TMPDIR -u TEMP -u TMP python3 -I -c 'import tempfile; print(tempfile.mkdtemp(prefix="bypass-secret-sync-run."))')" || { echo "FAIL: mktemp"; rm -rf "$TMP"; exit 1; }
 DPID=""
 cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$TMP" "$RUNS"; }
 trap cleanup EXIT
