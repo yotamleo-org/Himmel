@@ -1964,6 +1964,9 @@ idle_slots_wake() {
     [ -r "$idle_file" ] || return 1
     case "$cap_val" in UNDERFILLED:*) ;; *) return 1 ;; esac
     [ "$(sed -n 6p "$idle_file")" != woken ] || return 1
+    if [ "$(wc -l < "$idle_file")" -ne 5 ] || ! awk 'END { exit !(NR == 5) }' "$idle_file"; then
+        rm -f "$idle_file"; return 1
+    fi
     at="$(sed -n 1p "$idle_file")"
     case "$at" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
     cap="${cap_val#UNDERFILLED:}"
