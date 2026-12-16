@@ -443,6 +443,27 @@ ss_pinned() {
         i=$((i + 1))
     done
 }
+ss_read() {
+    python3 -I - "$1" <<'PY'
+import os, stat, subprocess, sys
+path = sys.argv[1]
+try:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    held = os.fstat(fd)
+    if not stat.S_ISREG(held.st_mode):
+        sys.exit(3)
+    git = ["git", "-C", os.path.dirname(path), "ls-files", "--error-unmatch", "--", os.path.basename(path)]
+    if subprocess.run(git, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 1:
+        sys.exit(4)
+    now = os.lstat(path)
+    if (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
+        sys.exit(3)
+    with os.fdopen(fd, "rb") as handle:
+        sys.stdout.buffer.write(handle.read())
+except OSError:
+    sys.exit(3)
+PY
+}
 ss_sync() {
     (
         set +x +v
@@ -450,11 +471,8 @@ ss_sync() {
         # shellcheck source=scripts/lib/load-dotenv.sh
         . "$SS_LIB/load-dotenv.sh" >/dev/null 2>&1 || exit 3
         ss_root=$(_load_dotenv_primary_for "$REPO" 2>/dev/null) || exit 3
-        ss_file="$ss_root/.env"
-        [ -f "$ss_file" ] && [ ! -L "$ss_file" ] || exit 3
-        ss_rc=0; _load_dotenv_tracked "$ss_file" || ss_rc=$?
-        [ "$ss_rc" -eq 1 ] || exit 4
-        ss_line=$(_load_dotenv_extract "$ss_file" "$2" 2>/dev/null)
+        ss_body=$(ss_read "$ss_root/.env" 2>/dev/null) || exit $?
+        ss_line=$(printf '%s\n' "$ss_body" | _load_dotenv_extract - "$2" 2>/dev/null)
         ss_val=$(_load_dotenv_trim "${ss_line#*=}")
         [ -n "$ss_line" ] && [ -n "$ss_val" ] || exit 3
         [ "$1" = run ] || exit 0

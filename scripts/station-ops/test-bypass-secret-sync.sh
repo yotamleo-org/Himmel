@@ -233,6 +233,35 @@ assert_eq "G refused" "yes" "$([ -f "$Q/g1.req.refused" ] && echo yes || echo no
 assert_eq "G no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
 assert_eq "G the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
 
+echo "== a .env swapped between its check and its read"
+for kind in link file; do
+    setup "swap-$kind"
+    kr_seed "$NAME" "$STALE"
+    mkdir -p "$D/shim"
+    printf '%s=%s\n' "$NAME" fixture_swapped_val > "$D/other"
+    if [ "$kind" = link ]; then swap="ln -sfn '$D/other' '$FIX/.env'"; else swap="mv -f '$D/other' '$FIX/.env'"; fi
+    printf '#!/bin/sh\ncase " $* " in *" ls-files --error-unmatch "*) %s; exit 1 ;; esac\nexec "%s" "$@"\n' "$swap" "$(command -v git)" > "$D/shim/git"
+    chmod +x "$D/shim/git"
+    TRACE=("PATH=$D/shim:$PATH")
+    start
+    req "$NAME" w1
+    for _ in $(seq 100); do [ -f "$Q/w1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+    stop
+    TRACE=()
+    assert_eq "E $kind: refused" "yes" "$([ -f "$Q/w1.req.refused" ] && echo yes || echo no)"
+    assert_eq "E $kind: no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
+    assert_eq "E $kind: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+    rm -f "$FIX/.env"
+done
+sed -n '/^ss_read() {$/,/^}$/p' "$REPO_ROOT/$DAEMON_REL" > "$TMP/ss_read.sh"
+env_read() { ( . "$TMP/ss_read.sh"; ss_read "$1" ) 2>/dev/null; echo " rc=$?"; }
+printf 'A=1\n' > "$FIX/plain.env"
+ln -s "$FIX/plain.env" "$FIX/linked.env"
+assert_eq "E a regular file is read" "A=1
+ rc=0" "$(env_read "$FIX/plain.env")"
+assert_eq "E a link is not opened" " rc=3" "$(env_read "$FIX/linked.env")"
+rm -f "$FIX/plain.env" "$FIX/linked.env"
+
 echo "== shell tracing never reaches a value"
 for mode in flag shellopts; do
     setup "trace-$mode"
