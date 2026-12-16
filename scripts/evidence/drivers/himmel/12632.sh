@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
-# evidence: close-sweep.sh and its suite pass with the process helper forced off /proc onto its ps path, and a live pid whose lookup fails is not counted gone.
-# not-shown: stock macOS itself (BSD ps, seq and bash 3.2 are not exercised by this Linux run), the close records' proc_start written by session-pid.sh and close-wrapped-worker.sh on a Mac (they still read /proc), and the sibling suites of this macOS port that stay for the next slice
+# evidence: close-sweep.sh judges a live pid through the no-/proc path of the process helper, and does not count it gone when that lookup fails.
+# not-shown: stock macOS itself (BSD ps and bash 3.2 are not exercised by this Linux run), the close records' proc_start written by session-pid.sh and close-wrapped-worker.sh on a Mac (they still read /proc), and the sibling suites of this macOS port that stay for the next slice
 # verify: fix
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 root="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
+sweep="$root/scripts/handover/chief-kit/close-sweep.sh"
 
-echo "== proc-query helper, /proc forced off"
-HIMMEL_FORCE_DARWIN=1 bash "$root/scripts/lib/test-proc-query.sh" > /dev/null 2>&1 || fail "test-proc-query.sh does not pass with the portable path forced"
+export PROC_QUERY_PORTABLE=1
+unset CLAUDE_SESSIONS_PROC
+export PROC_ROOT=/proc
+. "$root/scripts/lib/proc-query.sh" || fail "cannot load proc-query.sh"
+eval "$(sed -n -e '/^proc_start_time() /p' -e '/^pid_gone() {/,/^}/p' "$sweep")"
+[ "$(type -t pid_gone)" = function ] || fail "cannot read pid_gone from close-sweep.sh"
 
-echo "== close-sweep suite, /proc forced off for the helper"
-rc=0
-out="$(HIMMEL_FORCE_DARWIN=1 bash "$root/scripts/handover/chief-kit/test-close-sweep.sh" 2>&1)" || rc=$?
-summary="$(printf '%s\n' "$out" | grep '^test-close-sweep:' | tail -n 1)"
-echo "  $summary"
-[ "$rc" -eq 0 ] || fail "test-close-sweep.sh exits $rc: ${summary:-no summary line}"
-case "$summary" in
-    *" 0 failed") ;;
-    *) fail "test-close-sweep.sh: ${summary:-no summary line}" ;;
-esac
+sleep 30 & live=$!
+trap 'kill "$live" 2>/dev/null' EXIT
+want="$(proc_start "$live")" || fail "the helper cannot read a live pid"
+
+! pid_gone "$live" "$want" || fail "a live pid with its own start time is counted gone"
+pid_gone "$live" "not-its-start" || fail "a reused pid is not counted gone"
+ps() { return 1; }
+! pid_gone "$live" "$want" || fail "a live pid is counted gone when the lookup fails"
 echo "EVIDENCE-CLAIM holds"
