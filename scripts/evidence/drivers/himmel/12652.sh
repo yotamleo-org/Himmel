@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: guardrail-block.mjs status --json prints its JSON when the script is reached through a symlinked path, as under macOS where the temp directory is behind /var -> /private/var, instead of printing nothing and exiting 0.
+# evidence: the guard status command guardrail-block.mjs status --json prints its JSON when the script is reached through a symlinked path, as under macOS where the temp directory is behind /var -> /private/var, instead of printing nothing and exiting 0.
 # not-shown: the full wizard probe run on a real Mac, where the same symlinked temp path made the guardrail status probe read degraded with unparseable output.
 # mutate: scripts/hooks/guardrail-block.mjs:990
 set -uo pipefail
