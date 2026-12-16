@@ -30,7 +30,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --check) CHECK=1 ;;
         --status-only) STATUS=1 ;;
-        --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }; ROOT="$2"; shift ;;
+        --path)
+            { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }
+            case "$2" in --check|--status-only|--path|-h|--help) echo "refresh-worktree-plugins: --path needs a directory, not the option '$2'" >&2; exit 2 ;; esac
+            ROOT="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "refresh-worktree-plugins: unknown argument '$1'" >&2; exit 2 ;;
     esac
@@ -85,9 +88,17 @@ IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plu
 case "$IPJSON" in /*|./*|../*) ;; *) IPJSON="./$IPJSON" ;; esac
 unreadable() { echo "refresh-worktree-plugins: cannot read $IPJSON; no entry was checked or changed (fix its permissions, then rerun with --path for this worktree)" >&2; exit 1; }
 if [ ! -f "$IPJSON" ]; then
-    if [ ! -e "$IPJSON" ]; then
-        case "$(export LC_ALL=C; { : < "$IPJSON"; } 2>&1)" in *": Permission denied") unreadable ;; esac
+    if [ -e "$IPJSON" ] || [ -L "$IPJSON" ]; then
+        echo "refresh-worktree-plugins: $IPJSON is not a regular file; no entry was checked or changed" >&2
+        exit 1
     fi
+    ancestor="${IPJSON%/*}"; [ -n "$ancestor" ] || ancestor=/
+    while [ ! -d "$ancestor" ]; do
+        case "$ancestor" in /|.|..) break ;; esac
+        next="${ancestor%/*}"; [ "$next" != "$ancestor" ] || next=.
+        ancestor="$next"
+    done
+    [ -d "$ancestor" ] && [ ! -x "$ancestor" ] && unreadable
     exit 0
 fi
 [ -r "$IPJSON" ] || unreadable

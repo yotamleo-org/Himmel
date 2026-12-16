@@ -169,11 +169,24 @@ if [ "$(id -u)" -ne 0 ]; then
             exec 9<>"$T/ipj.fifo"; exec 9>&-
             kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null
             _fail "record that is a FIFO: returns without blocking" "still running after 2s"
-        else wait "$fp"; check "record that is a FIFO: returns without blocking, exit 0" "$?" 0; fi
+        else wait "$fp"; check "record that is a FIFO: returns without blocking, exit 1" "$?" 1; fi
     fi
     check "unreadable record: nothing was backed up" "$(baks | wc -l | tr -d ' ')" 0
     check "unreadable record: record untouched" "$(versions "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/wt-stale" himmel-ops@himmel)" "project:0.4.240,local:0.4.240"
 fi
+
+fixture
+mkdir "$T/ipj-dir"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-dir" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record that is a directory: exits 1" "$rc" 1
+case "$out" in *"not a regular file"*) _pass "record that is a directory: says it is not a regular file" ;; *) _fail "record that is a directory: says it is not a regular file" "$out" ;; esac
+ln -s "$T/ipj-loop" "$T/ipj-loop"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-loop" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record that is a symlink loop: exits 1" "$rc" 1
+ln -s "$T/ipj-missing-target" "$T/ipj-dangling"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-dangling" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record that is a dangling symlink: exits 1" "$rc" 1
+
 
 out="$(bash "$REFRESH" --bogus 2>&1)"; rc=$?
 check "unknown argument: exit 2" "$rc" 2
@@ -184,6 +197,17 @@ entries_json() {
         {"scope":$u,"version":"0.4.240","projectPath":$p}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
 }
 left() { jq -r --arg p "$1" '[.plugins["himmel-ops@himmel"][] | select(.projectPath == $p)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON"; }
+mkdir -p "$T/optdir"
+git -C "$PRIMARY" worktree add -q "$T/optdir/--check" -b optcheck
+entries_json "$T/optdir/--check" project
+out="$(cd "$T/optdir" && bash "$REFRESH" --path --check 2>&1)"; rc=$?
+check "--path --check: exit 2, never taken as a path" "$rc" 2
+check "--path --check: the entry was not pruned" "$(left "$T/optdir/--check")" 1
+out="$(cd "$T/optdir" && bash "$REFRESH" --path --status-only 2>&1)"; rc=$?
+check "--path --status-only: exit 2" "$rc" 2
+out="$(bash "$REFRESH" --path 2>&1)"; rc=$?
+check "--path with no value: exit 2" "$rc" 2
+
 
 mkdir -p "$PRIMARY/.git/modules/sub" "$T/sub"
 echo "gitdir: $PRIMARY/.git/modules/sub" > "$T/sub/.git"

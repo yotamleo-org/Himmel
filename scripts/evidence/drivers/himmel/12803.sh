@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: starting a session in a linked worktree whose plugin record exists but cannot be read exits the refresh helper 1 with a diagnostic, leaves the record as it was, and the session reminder names that worktree's own path instead of --path .
-# mutate: scripts/hooks/inject-worktree-nudge.sh:59
+# mutate: scripts/hooks/inject-worktree-nudge.sh:63
 # not-shown: a real claude session printing the reminder, and a registry that is unreadable for a reason other than its mode bits
 set -u
 
@@ -45,8 +45,8 @@ case "$err" in *"cannot read"*) ;; *) fail "the helper printed no diagnostic" ;;
 [ "$after" = "$before" ] || fail "the record changed"
 [ "$baks" = 0 ] || fail "a backup was written"
 case "$out" in *"could not refresh"*) ;; *) fail "the session printed no recovery reminder" ;; esac
-case "$linked" in *[!A-Za-z0-9._/+@:=,-]*) echo "setup: scratch path has characters the reminder does not repeat"; exit 2 ;; esac
-case "$out" in *"--path $linked"*) ;; *) fail "the reminder does not name the linked worktree path" ;; esac
+case "$linked" in *[![:print:]]*|*"'"*|*"<"*|*">"*) echo "setup: scratch path has characters the reminder does not repeat"; exit 2 ;; esac
+case "$out" in *"--path '$linked'"*) ;; *) fail "the reminder does not name the linked worktree path" ;; esac
 case "$out" in *"--path ."*) fail "the reminder still says --path ." ;; esac
 echo "EVIDENCE-CLAIM holds"
 exit 0
