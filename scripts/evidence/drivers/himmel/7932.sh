@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Setup writes the Jira email and project key to the behaviour config (a local override wins, no legacy entry is recreated) and the canonical reader sees both; an unclosed legacy quote is refused with an exact next command, the original bytes intact and nothing copied to config.
 # not-shown: the browser Setup page itself and the full install wizard run, which the config-ui setup tests and test-wizard-himmel-conf.sh cover
-# mutate: scripts/himmelctl/lib/secret-store.js:164
+# mutate: scripts/himmelctl/lib/secret-store.js:22
 set -uo pipefail
 umask 077
 
@@ -55,3 +55,4 @@ case $out in *'unclosed quote at CR_PROFILE (line 1)'*'himmelctl install'*) ;; *
 [ "$(cat "$legacy")" = $'CR_PROFILE="open\nJIRA_API_TOKEN=tail-x' ] || fail 'the original bytes changed on refusal'
 ! grep -q 'tail-x' "$conf" "$local" || fail 'a secret continuation reached config'
 echo 'Setup wrote JIRA_EMAIL to the config and JIRA_PROJECT_KEY to the local override, both seen by the canonical reader; an unclosed legacy quote was refused with an exact next command, the legacy bytes unchanged, no continuation copied.'
+echo 'EVIDENCE-CLAIM holds'
