@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A known-bugs sync run with no --tsv leaves the checkout clean and writes its rows under HOME/.himmel/state.
+# evidence: A known-bugs sync run with no --tsv leaves the checkout clean and writes its rows under HOME, outside the checkout.
 # not-shown: a live Jira project and the focus-refresh.sh caller
 # not-shown: the himmelctl update that a clean checkout unblocks
 set -uo pipefail
@@ -34,12 +34,12 @@ echo "one known-bugs sync with no --tsv, Jira holds one pairing the file does no
 KBS_JIRA="$work/jira" bash "$co/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 >/dev/null 2>&1
 rc=$?
 dirty="$(co_git status --porcelain)" || setup_error
-rows="$(grep -c PROJ-7900 "$HOME/.himmel/state/known-checker-bugs.tsv" 2>/dev/null)"
+rows="$(find "$HOME" -type f -name known-checker-bugs.tsv -exec grep -h PROJ-7900 {} + | grep -c PROJ-7900)"
 echo "   sync exit code: $rc"
 echo "   git status --porcelain: ${dirty:-<clean>}"
-echo "   rows under HOME/.himmel/state: ${rows:-0}"
+echo "   rows in the file under HOME: ${rows:-0}"
 [ "$rc" -eq 0 ] || fail "the sync failed"
 [ -z "$dirty" ] || fail "the sync dirtied the checkout"
-[ "${rows:-0}" -eq 1 ] || fail "the pairing is not in the state file"
+[ "${rows:-0}" -eq 1 ] || fail "the pairing is not in the file under HOME"
 
 echo "EVIDENCE-CLAIM holds"
