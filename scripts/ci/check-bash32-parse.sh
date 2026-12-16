@@ -53,6 +53,7 @@ trap '"$rm_bin" -rf "$work"' EXIT
 
 build() {
     local dir="$1" tarball got
+    case ":$PATH:" in *::* | *:[^/]*) refuse "--build requires absolute PATH entries" ;; esac
     mkdir -p -- "$dir" || refuse "cannot make $dir"
     dir="$(CDPATH='' cd -- "$dir" && pwd && printf x)" || refuse "cannot enter $1"
     dir=${dir%x}

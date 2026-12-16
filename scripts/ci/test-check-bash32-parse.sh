@@ -107,6 +107,10 @@ chmod +x "$t/shim/curl" || exit 1
 PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" "$t/empty" --build "$t/garbage"
 [ ! -e "$t/curl-ran" ] || fail "U4 a tarball already there was fetched again"
 [ "$(cat "$t/garbage/bash")" = keep ] || fail "U4 a failed rebuild removed the previous bash"
+rm -f "$t/curl-ran"
+PATH="../../bin:$t/shim:$PATH" row "U19a --build refuses a relative PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
+PATH=":$t/shim:$PATH" row "U19b --build refuses an empty PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
+[ ! -e "$t/curl-ran" ] && [ ! -e "$t/u19" ] || fail "U19 a refused --build fetched or made its directory"
 rm -f "$t/shim/curl"
 
 row "U5 a broken parser is refused" 2 "rejected the valid control (rc=127)" "$t/empty" --bash "$t/stub-127"
