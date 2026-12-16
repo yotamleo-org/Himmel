@@ -42,7 +42,7 @@ wait_for() {
     return 1
 }
 
-bash "$w/take.sh" "$lockfile" "$w/free" 2>&1; rc=$?
+(cd "$w" && exec bash take.sh "$lockfile" "$w/free") 2>&1; rc=$?
 echo "3. take the GO lock, no other holder -> exit $rc"
 [ "$rc" -eq 0 ] && [ -e "$w/free" ] || fail 'the GO lock could not be taken'
 
