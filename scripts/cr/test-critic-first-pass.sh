@@ -1513,6 +1513,9 @@ check "T7 rc 1 then a review is retried and exits 0" "$cx_rc:$(calls)" "0:2"
 cx CRITIC_MEMBER_BUDGET_SECS=240 --
 t8="$(cat "$L.env" 2>/dev/null)"
 check "T8 the attempt timeout is the member budget left minus 15" "$([ "${t8:-0}" -ge 220 ] && [ "${t8:-0}" -le 225 ] && echo in || echo "out:$t8")" "in"
+cx CRITIC_MEMBER_BUDGET_SECS=090 --
+t8z="$(cat "$L.env" 2>/dev/null)"
+check "T8 a zero-padded budget is read as decimal" "$cx_rc:$([ "${t8z:-0}" -ge 70 ] && [ "${t8z:-0}" -le 75 ] && echo in || echo "out:$t8z")" "0:in"
 cx --
 check "T8 with no budget the timeout is 200" "$(cat "$L.env" 2>/dev/null)" "200"
 cx CFP_CODEX_TIMEOUT_SECS=90 --
@@ -1579,6 +1582,11 @@ f5 0.429.1 'himmel-review /tmp/cfp-codex.k429zz/ws.1' > "$CX/f5b.err"
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/f5b.err" --
 check "T39 a sandbox value with a path and a versioned banner carry no digits through" \
     "$(n_of "$CX/err" '^sandbox:'):$(n_of "$CX/err" '429'):$(cls "$CX/err")" "0:0:generic-rc-1"
+
+{ f5; printf '%s\n' '+# weekly usage limit reached: HTTP 429 quota exceeded'; } > "$CX/requote.err"
+cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/requote.err" --
+check "T11 a prompt line repeated after the echo is dropped from the tail" \
+    "$(n_of "$CX/err" 'quota exceeded'):$(has "$CX/err" 'codex: ERROR: stream disconnected'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 
 { printf '%s\n' "dispatch-codex-exec.sh: WARN codex-variant model 'gpt-6.2-codex' may return 400 on ChatGPT auth"; cat "$CX/f5.err"; } > "$CX/warn.err"
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/warn.err" --

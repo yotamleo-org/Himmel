@@ -1072,7 +1072,7 @@ _cfp_codex_relay() {
                     echo_left > 0 { echo_left--; next }
                     n >= 2 && !seen && $0 == "user" { seen = 1; echo_left = skip; next }
                     /^--------$/ { n++; next }
-                    seen && NF' | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
+                    seen && NF' | grep -vxF -f "$pf" | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
             fi
         fi
     } | grep -vxF -f "$pf" | _cfp_codex_scrub >&2
@@ -1223,7 +1223,7 @@ while [ "$_attempt" -lt 3 ]; do
     if [ "$_cfp_path" = codex-cli ]; then
         case "${CRITIC_MEMBER_BUDGET_SECS:-}" in
             ''|*[!0-9]*|0) _cx_left="${CFP_CODEX_TIMEOUT_SECS:-200}" ;;
-            *) _cx_left=$(( CRITIC_MEMBER_BUDGET_SECS - (SECONDS - _cx_t0) - 15 ))
+            *) _cx_left=$(( 10#$CRITIC_MEMBER_BUDGET_SECS - (SECONDS - _cx_t0) - 15 ))
                if [ "$_cx_left" -lt 30 ]; then
                    [ "$_attempt" -eq 0 ] || break
                    echo "critic-first-pass.sh: codex budget: ${_cx_left}s left, no attempt" >&2
