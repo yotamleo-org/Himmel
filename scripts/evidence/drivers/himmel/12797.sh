@@ -10,8 +10,9 @@ repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12797.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w" GIT_CONFIG_GLOBAL="$w/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export HIMMEL_REPO="$w/anchor" LOG="$w/log"
+git config --global user.name t || setup "no git config"
+git config --global user.email t@example.com || setup "no git config"
 
 mkdir -p "$HIMMEL_REPO/scripts/cr" || setup "no anchor"
 cp -R "$repo/scripts/lib" "$HIMMEL_REPO/scripts/" || setup "no anchor lib"
