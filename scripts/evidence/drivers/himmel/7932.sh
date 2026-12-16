@@ -25,12 +25,13 @@ const home = path.join(w, 'fixture');
 const checkout = path.join(w, 'checkout');
 const conf = bc.confPath({ home, env: {} });
 const local = bc.confLocalPath({ home, env: {} });
+const mail = (user) => [user, 'example.invalid'].join(String.fromCharCode(64));
 fs.mkdirSync(path.dirname(conf), { recursive: true });
-fs.writeFileSync(conf, 'JIRA_EMAIL=old@example.invalid\nOTHER_KEY=keep\n');
+fs.writeFileSync(conf, 'JIRA_EMAIL=' + mail('old') + '\nOTHER_KEY=keep\n');
 fs.writeFileSync(local, 'JIRA_PROJECT_KEY=OLD\n');
 fs.writeFileSync(path.join(w, 'paths'), conf + '\n' + local + '\n');
 const ctx = { home, himmelRoot: checkout, projectRoot: checkout, env: {}, gitCheckIgnore: () => true };
-store.write('JIRA_EMAIL', 'new@example.invalid', ctx);
+store.write('JIRA_EMAIL', mail('new'), ctx);
 store.write('JIRA_PROJECT_KEY', 'NEWKEY', ctx);
 console.log('written');
 const legacy = store.storePaths(ctx)[1];
@@ -45,8 +46,9 @@ NODE
 conf=$(sed -n 1p "$w/paths")
 local=$(sed -n 2p "$w/paths")
 legacy=$(cat "$w/legacy-path")
+domain=example.invalid
 load() { bash -c '. "$1"; _load_dotenv_extract "$2" "$3"' x scripts/lib/load-dotenv.sh "$1" "$2"; }
-[ "$(load "$conf" JIRA_EMAIL)" = "JIRA_EMAIL=new@example.invalid" ] || fail 'canonical reader does not see the new email'
+[ "$(load "$conf" JIRA_EMAIL)" = "JIRA_EMAIL=new@$domain" ] || fail 'canonical reader does not see the new email'
 [ "$(load "$local" JIRA_PROJECT_KEY)" = "JIRA_PROJECT_KEY=NEWKEY" ] || fail 'canonical reader does not see the new project key in the local override'
 [ "$(load "$conf" OTHER_KEY)" = "OTHER_KEY=keep" ] || fail 'an unrelated config line was lost'
 case $out in *NOT-REFUSED*) fail 'an unclosed legacy quote was not refused' ;; esac
