@@ -37,6 +37,8 @@ const USAGE = `usage: himmelctl cgroup <print|capture|check> --stage <1a|1b|2|3>
                                        1a-enforce counts a cgroup-oom row as reviewed when it holds "reviewed":"runaway"
   precheck --stage <n> <unit>          refuse (exit 1) when live usage is too close to the limit the stage would set,
                                        or when its cron fence would stand without OOMPolicy=continue
+  precheck --host                      refuse (exit 1) when ManagedOOMMemoryPressure=kill has no running systemd-oomd,
+                                       or a worker scope runs at negative nice; status prints the same as WARN lines
   harness-only verbs: plan --stage <n> --profile <vm|station> [--uid <n>]; record --stage <n> ...
   --show-from <file> reads systemctl show text from a file`;
 
@@ -858,6 +860,44 @@ function readText(f) {
   }
 }
 
+const OOMD_UNITS = { user: ['himmel.slice', 'himmel-batch.slice', 'app.slice'], system: ['-.slice', 'user.slice', 'systemd-oomd.service'] };
+
+function procNice(pid, procRoot) {
+  const stat = readText(path.join(procRoot, String(pid), 'stat'));
+  const n = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[16]);
+  return Number.isInteger(n) ? n : undefined;
+}
+
+function hostWarnings(o) {
+  const env = o.env || process.env;
+  const warns = [];
+  let live = {};
+  try {
+    for (const scope of ['user', 'system']) {
+      live = Object.assign(live, readUnits({ scope, units: OOMD_UNITS[scope], props: ['ManagedOOMMemoryPressure', 'ActiveState'], showFrom: o.showFrom }));
+    }
+  } catch (err) {
+    warns.push(`systemd state is unreadable (${String(err.message).split('\n')[0]})`);
+  }
+  const kill = Object.keys(live).filter((u) => live[u].ManagedOOMMemoryPressure === 'kill');
+  const oomd = live['systemd-oomd.service'];
+  if (kill.length && oomd && oomd.ActiveState !== 'active') {
+    warns.push(`ManagedOOMMemoryPressure=kill is set on ${kill.join(' ')} but systemd-oomd.service is ${oomd.ActiveState || 'unreadable'}, so nothing enforces it; operator runs: sudo systemctl enable --now systemd-oomd.service`);
+  }
+  const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
+  const uid = process.getuid();
+  const root = env.HIMMEL_CGROUP_ROOT || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service`;
+  const agents = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice');
+  const classes = readClasses(env);
+  for (const home of readDir(agents).filter((n) => n.startsWith('app-t3code-agents-'))) {
+    for (const unit of readDir(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n) && classes[n] === 'worker')) {
+      const neg = readText(path.join(agents, home, unit, 'cgroup.procs')).split('\n').filter(Boolean).map((pid) => procNice(pid, procRoot)).filter((n) => n !== undefined && n < 0);
+      if (neg.length) warns.push(`worker ${unit} runs at nice ${Math.min(...neg)}, which outranks the desktop; operator runs: bash scripts/station-ops/cgroup-units.sh nice-recipe, then renice the worker to 10`);
+    }
+  }
+  return warns;
+}
+
 function status(o) {
   const env = o.env || process.env;
   const uid = process.getuid();
@@ -879,7 +919,8 @@ function status(o) {
       }
     }
   }
-  const stdout = `${Object.entries(groups).map(([name, rows]) => [`${name}: ${rows.length}`, ...rows.map((r) => `  ${r}`)].join('\n')).join('\n')}\n`;
+  const warned = hostWarnings({ env }).map((w) => `WARN ${w}\n`).join('');
+  const stdout = `${Object.entries(groups).map(([name, rows]) => [`${name}: ${rows.length}`, ...rows.map((r) => `  ${r}`)].join('\n')).join('\n')}\n${warned}`;
   const values = loadValues(undefined, env);
   const stage = newestStage(env);
   const since = clearedAt(stage, values, env);
@@ -899,7 +940,7 @@ function parseKeyValues(file) {
 
 const VALUE_FLAGS = ['--stage', '--step', '--class', '--show-from', '--profile', '--uid', '--vm', '--shape-sha', '--systemd-version',
   '--forward-ok', '--rollback-ok', '--leftover-file', '--probe-file', '--root'];
-const BOOL_FLAGS = ['--rollback', '--clear', '--help', '-h'];
+const BOOL_FLAGS = ['--rollback', '--clear', '--host', '--help', '-h'];
 
 function parseFlags(argv, takesUnit) {
   const f = {};
@@ -975,6 +1016,10 @@ function run(argv, env) {
       process.stderr.write(`REFUSED: ${err.message}\n`);
       return 1;
     }
+  }
+  if (verb === 'precheck' && f['--host']) {
+    const warns = hostWarnings({ env: e, showFrom: f['--show-from'] });
+    return emit(warns.length ? { code: 1, stdout: '', stderr: `${warns.map((w) => `REFUSED: ${w}`).join('\n')}\n` } : { code: 0, stdout: 'PASS\n', stderr: '' });
   }
   if (!stage) {
     process.stderr.write(`himmelctl cgroup ${verb}: --stage is required\n`);

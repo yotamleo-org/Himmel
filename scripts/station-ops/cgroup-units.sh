@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # standalone-cli: operator — install or remove the Himmel cgroup slice and service units in the user manager
-# Usage: cgroup-units.sh arm [--enforce] | disarm | Exit: 0 done; 1 refused or a step failed; 2 usage. arm writes the observe form (--enforce adds the batch slice memory lines); nothing is enabled or started.
+# Usage: cgroup-units.sh arm [--enforce] | disarm | nice-recipe | Exit: 0 done; 1 refused or a step failed; 2 usage. arm writes the observe form (--enforce adds the batch slice memory lines); nothing is enabled or started.
 set -uo pipefail
 
 CU_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -14,7 +14,7 @@ CU_UNITS="himmel.slice himmel-batch.slice himmel-cgroup-sampler.service himmel-c
 
 cu_say() { printf 'cgroup-units: %s\n' "$*" >&2; }
 cu_die() { cu_say "$*"; exit 1; }
-cu_usage() { cu_say "usage: cgroup-units.sh arm [--enforce] | disarm"; exit 2; }
+cu_usage() { cu_say "usage: cgroup-units.sh arm [--enforce] | disarm | nice-recipe"; exit 2; }
 
 cu_ours() {
   local first=""
@@ -117,9 +117,22 @@ cu_disarm() {
   return "$rc"
 }
 
+cu_nice_recipe() {
+  cat <<'RECIPE'
+# Operator recipe: workers run at nice 10 so they never outrank KWin, Plasma or Chrome.
+# systemd ignores Nice= in a slice or scope unit, so the nice goes through ananicy-cpp. Nothing here is applied for you.
+# 1. Write /etc/ananicy.d/99-himmel-workers.rules with this content (kwin_wayland and plasmashell get no rule and are never downgraded):
+{ "name": "claude", "type": "Himmel-worker", "nice": 10 }
+{ "name": "codex", "type": "Himmel-worker", "nice": 10 }
+# 2. Then run: sudo systemctl restart ananicy-cpp.service
+# 3. Check: bash scripts/himmelctl/bin.js cgroup precheck --host
+RECIPE
+}
+
 main() {
   local verb="${1:-}" enforce=0
   case "$verb" in
+    nice-recipe) [ "$#" -eq 1 ] || cu_usage; cu_nice_recipe; return 0 ;;
     arm)
       if [ "$#" -eq 2 ] && [ "$2" = --enforce ]; then enforce=1; elif [ "$#" -ne 1 ]; then cu_usage; fi
       ;;
