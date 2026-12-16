@@ -2,43 +2,6 @@
 # unlanded-work.sh — find local branches ahead of main that never became a PR
 #
 # /clean only prunes a worktree whose branch already has a MERGED PR — a
-# branch that was squash-merged under a DIFFERENT head (a squash rewrites the
-# patch-id), or one that was simply never pushed as a PR at all, is invisible
-# to it by design. This script is the missing "which local branch is ahead of
-# main with no PR?" scan. Read-only, advisory: it never touches a worktree,
-# never deletes a branch, never pushes.
-#
-#   bash scripts/unlanded-work.sh [--tsv] [--age-hours N] [--no-forge]
-#                                  [--class CLASS] [--base REF] [--health]
-#                                  [-h|--help]
-#
-# CLASS is one of ACTIVE | LANDED-ELSEWHERE | STALE | SUPERSEDED | FIXTURE |
-# UNLANDED-LIVE. SUPERSEDED = the branch tip IS the head of a CLOSED (unmerged)
-# PR, so the work was opened as a PR and ruled on; FIXTURE = a lane-quality
-# lq- backup branch (a test fixture, never meant to land). Neither is ever AGED,
-# and only UNLANDED-LIVE feeds the doctor's C23 and the morning report.
-#
-# FAIL-LOUD INVARIANT: when a signal is unavailable or ambiguous, a branch
-# must land in the LOUDER class — UNLANDED-LIVE > STALE > LANDED-ELSEWHERE —
-# never the quieter one. A forge outage must never turn UNLANDED-LIVE into
-# LANDED-ELSEWHERE: the forge-based rules (1/2) are only ever additive
-# (evidence for ACTIVE/LANDED-ELSEWHERE), so skipping them on outage just
-# falls through to the git-based rules (3-6), which never yield a quieter
-# verdict than the git evidence supports. Likewise rule 4 deliberately
-# requires BOTH "key on main" AND "delta no longer applies" — key-on-main
-# alone is not sufficient, so a ticket with an earlier PARTIAL PR still
-# surfaces its unlanded remainder as UNLANDED-LIVE (annotated "partial: ...").
-#
-# --health prints ONLY alarm lines — empty output = healthy:
-#   LOST-COMMITS <branch> pr#<n> ahead=<k>   a local or remote branch whose PR is
-#       MERGED but whose tip carries <k> commits that are in neither the merged
-#       head nor main (a post-merge push that never landed)
-#   SWEEP-ERROR <branch> <cause>             this scan could not classify or
-#       check a branch (no merge base, git failure, PR listing unavailable...)
-# and exits 1 when any line was printed. Before scanning it fetches the merged PR
-# heads it lacks by sha (objects only, no ref written; #2453).
-#
-# Otherwise always exits 0 (advisory/read-only). Exit 2 only on a usage error.
 set -uo pipefail
 
 BASE="origin/main"

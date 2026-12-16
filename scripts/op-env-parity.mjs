@@ -2,28 +2,6 @@
 // op-env-parity — compare himmel/.env KEY NAMES against the variable names of a
 // 1Password Environment, and report drift (keys present in one but not the other).
 //
-// KEYS ONLY. This tool never reads, prints, compares, or otherwise handles secret
-// VALUES. From .env it captures only the token left of the first `=`; the
-// Environment side is supplied as a list of variable NAMES.
-//
-// Why the Environment names come from a file/stdin rather than a live read:
-// 1Password Environments are exposed only through the desktop app and the
-// `onepassword` MCP server (a Labs experiment) — the `op` CLI has no
-// environments-variable reader. So a Claude session dumps the Environment's
-// variable names via the MCP `list_variables` tool (names only) into a manifest,
-// and this checker diffs .env against that manifest. Refresh the manifest the
-// same way when it drifts.
-//
-// Usage:
-//   node scripts/op-env-parity.mjs --list-env-keys [--env <path>]
-//       Print the .env key names (one per line, sorted). Names only.
-//
-//   node scripts/op-env-parity.mjs --op-keys <path|-> [--env <path>]
-//       Compare .env keys against the Environment key list (JSON array of
-//       strings, or newline-separated names; `-` reads stdin). Prints a drift
-//       report and exits non-zero if there is any drift.
-//
-// Exit codes: 0 = in sync / list mode, 1 = drift found, 2 = usage/IO error.
 
 import { readFileSync } from 'node:fs';
 

@@ -2,64 +2,6 @@
 # worktree.sh — create and prune himmel worktrees.
 #
 # Usage:
-#   ./scripts/worktree.sh new <branch-name> [flags]
-#   ./scripts/worktree.sh prune [flags]
-#   ./scripts/worktree.sh pr-cache
-#
-# pr-cache: walks origin's PR list once and prints it as a --pr-cache file
-# (`# nwo=`, `# scope=all`, rows, `# complete rows=<n>`); exit 1 and nothing on
-# stdout when the walk or the repo-name lookup fails.
-#
-# prune: removes any non-primary worktree whose branch tip exactly matches the
-# recorded head of a merged PR, and any idle detached HEAD worktree that is
-# clean and not held (its tip pinned to wip/detached-<sha12> first when no ref
-# reaches it), and any clean worktree whose branch has no PR and whose tip is
-# already on main once it is older than CLEAN_SUPERSEDED_MIN_AGE_SECS (default
-# 86400; age = newest mtime of its gitdir HEAD / logs/HEAD) with no live process,
-# queue lock or RESUME brief holding it: worktree removed without --force, branch
-# deleted with `branch -d`. After pruning, every kept worktree is accounted for and
-# origin's unmerged remote branches are classified.
-#
-# new: creates the worktree via scripts/_new-worktree.sh. `new` prunes FIRST,
-# then creates (the default clean-garden.sh always had); pass --no-prune to
-# create only. A bare `worktree.sh <branch>` (no subcommand) is the older
-# create-only form and also skips the prune.
-#
-# resume <branch>: the branch already exists (a RESUME row).
-# It fetches it and recreates the worktree at a tip it can account for (a worktree
-# already registered for it at the standard path is handed back untouched once the
-# same refusal checks pass), never prunes other worktrees, and never makes a branch
-# from the default branch. `resume --check
-# <branch>` writes nothing and prints local|origin|both|none|unknown.
-# Both go through scripts/_new-worktree.sh --resume.
-#
-# scripts/clean-garden.sh is a deprecated forwarder to these two verbs.
-#
-# Safety:
-#   - Never prunes the primary worktree.
-#   - Never prunes a worktree with uncommitted changes; warns and skips.
-#   - --dry-run shows the plan without touching anything.
-#
-# Flags:
-#   --no-prune           (new) Skip the prune phase; just create.
-#   --no-install         Forwarded to _new-worktree.sh.
-#   --no-fetch           (new) Forwarded to _new-worktree.sh: branch from the
-#                        origin ref already fetched.
-#   --dry-run            Show what would happen, do nothing.
-#   --only <path|branch> (prune) Prune exactly one worktree.
-#   --pr-cache <file>    (prune --only) Read the PR list from <file> instead of
-#                        walking GitHub. Exits 2 and prunes nothing unless the
-#                        file is whole, for this repo and covers the target.
-#   --health            (prune) Read-only sweep monitor: print only alarm
-#                        lines — LOST-COMMITS / SWEEP-ERROR (from unlanded-work.sh)
-#                        and STUCK (a worktree/branch prior sweeps skipped for N
-#                        sweeps or >24h) — empty output = healthy; exit 0/1.
-#   --orphans            (prune) Read-only leftover monitor: print an ORPHAN line
-#                        per worktree that backs no open PR and is not held,
-#                        and a CEILING line once the live count reaches the
-#                        alarm — empty output = healthy; exit 0/1.
-#   --verbose, -v       Stream subprocess output.
-#   -h, --help           Print usage.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

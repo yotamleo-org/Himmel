@@ -2,36 +2,6 @@
 # Create a himmel-convention worktree + branch in one shot.
 #
 # INTERNAL HELPER — invoked only by scripts/worktree.sh. Do not call directly;
-# use `/worktree <branch>` instead. (Renamed from `new-worktree.sh` in #39
-# after `/clean_garden` superseded the standalone `/new-worktree` command.)
-#
-# Usage (internal):
-#   ./scripts/_new-worktree.sh <branch-name> [--no-install] [--no-fetch] [--verbose]
-#     --no-fetch: branch from the origin/<default> ref already fetched (a caller
-#     creating many worktrees fetches once; concurrent fetches race on its lock)
-#   ./scripts/_new-worktree.sh <branch-name> --resume [--check] [--no-install] [--verbose]
-#     the branch already exists (a RESUME row): fetch it and attach a worktree at a
-#     tip this script can account for. A worktree already registered for the
-#     branch at the standard path is handed back untouched (no fast-forward).
-#     Never branches from the default branch. --check writes nothing and prints
-#     local|origin|both|none|unknown. Reached through `worktree.sh resume`.
-#   ./scripts/_new-worktree.sh --check-name <branch-name>
-#     validate the branch name only (the type list below and git's ref rules),
-#     create nothing; exit 0 when worktree.sh would accept it.
-#
-# Branch naming: type/slug (feat/foo, chore/bar, fix/baz, docs/qux).
-# Worktree path is derived by replacing `/` with `+`:
-#   feat/foo  → .claude/worktrees/feat+foo
-#
-# Quiet-mode default: prints a single OK/ERR line with the worktree path and the
-# log file. Pass --verbose to stream everything to the terminal too.
-#
-# Side effects (new):
-#   1. git fetch origin <default> (refresh refs only — does not modify local
-#      default branch; <default> = main OR master, resolved)
-#   2. git worktree add <path> -b <branch> origin/<default>
-#   3. Unless --no-install: npm install --omit=dev in scripts/jira/ so the
-#      pre-push license-check hook can validate without per-push setup.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
