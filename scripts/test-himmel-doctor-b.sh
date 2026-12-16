@@ -2848,8 +2848,10 @@ c42_stub() {
       for l in "$@"; do printf 'echo %s\n' "'$l'"; done
       printf 'exit %s\n' "$rc"; } > "$c42_t/stub.sh"
 }
+printf '%s\n' '#!/bin/sh' 'echo "${C42_GH_OUT:-X Failed to log in to github.com account u (keyring): the token is invalid}"; exit 1' > "$c42_t/gh"
+chmod +x "$c42_t/gh"
 c42_run() {
-    PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c42_t/claude" HOME="$c42_t" DOCTOR_SWEEP_HEALTH_SCRIPT="${1:-$c42_t/stub.sh}" \
+    PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c42_t/claude" HOME="$c42_t" HIMMEL_DOCTOR_GH="$c42_t/gh" DOCTOR_UNAME="${DOCTOR_UNAME:-Darwin}" DOCTOR_SWEEP_HEALTH_SCRIPT="${1:-$c42_t/stub.sh}" \
         bash "$DOC" --only C42 --no-color 2>&1
 }
 
@@ -2889,6 +2891,10 @@ if grepq "$out" 'WARN C42-sweep-health' && ! grepq "$out" -F 'Keychain locked'; 
 else
     fail "C42 unlocked -> $(printf '%s' "$out" | grep -A1 C42)"
 fi
+out="$(DOCTOR_KEYCHAIN_STATE=locked C42_GH_OUT='You are not logged into any GitHub hosts. To log in, run: gh auth login' c42_run)"
+if grepq "$out" 'WARN C42-sweep-health' && ! grepq "$out" -F 'Keychain locked'; then pass "C42 gh logged out everywhere -> WARN"; else fail "C42 logged out -> $(printf '%s' "$out" | grep -A1 C42)"; fi
+out="$(DOCTOR_UNAME=Linux DOCTOR_KEYCHAIN_STATE=locked c42_run)"
+if grepq "$out" 'WARN C42-sweep-health' && ! grepq "$out" -F 'Keychain locked'; then pass "C42 non-Darwin -> WARN unchanged"; else fail "C42 non-Darwin -> $(printf '%s' "$out" | grep -A1 C42)"; fi
 c42_stub 1 'LOST-COMMITS fix/x pr#12 ahead=3'
 out="$(DOCTOR_KEYCHAIN_STATE=locked c42_run)"
 if grepq "$out" 'WARN C42-sweep-health'; then pass "C42 locked keychain never hides a real alarm"; else fail "C42 real alarm hidden -> $out"; fi
