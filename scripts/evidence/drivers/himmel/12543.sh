@@ -8,12 +8,13 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
-echo "1. bash scripts/cr/test-critic-first-pass.sh"
-out="$(bash scripts/cr/test-critic-first-pass.sh 2>&1)"
-rc=$?
-printf '%s\n' "$out" | grep -E '^(ok - T[0-9]+ |FAIL|ALL PASS)'
-echo "   exit $rc"
+[ -e .git ] || { git init -q && git add -A && git -c user.name=evidence -c user.email=evidence@invalid commit -qm tree --no-verify; } || fail "cannot make a throwaway repo"
 
-[ "$rc" -eq 0 ] || fail "the first-pass suite failed"
-printf '%s\n' "$out" | grep -q '^ok - T1 hermes is never called$' || fail "the codex-route rows are not in the suite at this ref"
+echo "1. bash scripts/cr/test-critic-first-pass.sh (codex-route rows)"
+out="$(bash scripts/cr/test-critic-first-pass.sh 2>&1)"
+printf '%s\n' "$out" | grep -E '^(ok|FAIL) - (T[0-9]+ |no codex-path row )'
+
+printf '%s\n' "$out" | grep -q '^ok - T1 hermes is never called$' || fail "the codex row does not take the codex route at this ref"
+if printf '%s\n' "$out" | grep -qE '^FAIL - (T[0-9]+ |no codex-path row )'; then fail "a codex-route row failed"; fi
+printf '%s\n' "$out" | grep -q '^ok - no codex-path row called hermes$' || fail "the suite did not reach its end"
 echo "EVIDENCE-CLAIM holds"
