@@ -3,6 +3,7 @@
 # not-shown: the other four callers of the helper (they need tools or a full checkout) and a real bwrap; a gitdir naming a nonexistent path stands in for an unmounted sibling
 # mutate: scripts/lib/worktree-prune-scoped.sh:58
 set -u
+unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES GIT_NAMESPACE GIT_SUPER_PREFIX 2>/dev/null || { echo "EVIDENCE-CLAIM fails: readonly git environment"; exit 1; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-prune.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT

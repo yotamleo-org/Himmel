@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: a cleanup never deletes the admin entry of a worktree outside its own scratch base.
 set -uo pipefail
+unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES GIT_NAMESPACE GIT_SUPER_PREFIX 2>/dev/null || exit 1
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$LIB_DIR/../.." && pwd)"
@@ -141,6 +142,17 @@ done
 (export GIT_DIR="$tmp/D/r/.git" GIT_COMMON_DIR="$tmp/D/r/.git" && worktree_prune_under "$tmp/C/r" "$tmp/scratch")
 check "an inherited GIT_DIR does not prune another repo" test -d "$tmp/D/r/.git/worktrees/env-w"
 check "an inherited GIT_DIR does not stop pruning the named repo" absent "$tmp/C/r/.git/worktrees/env-w"
+
+for side in C D; do
+    mkdir -p "$tmp/$side/r/.git/worktrees/ro-w" &&
+        printf '%s\n' "$tmp/scratch/gone/.git" > "$tmp/$side/r/.git/worktrees/ro-w/gitdir" || exit 1
+done
+(readonly GIT_DIR="$tmp/D/r/.git" && export GIT_DIR && worktree_prune_under "$tmp/C/r" "$tmp/scratch")
+check "a readonly GIT_DIR does not prune another repo" test -d "$tmp/D/r/.git/worktrees/ro-w"
+check "a readonly GIT_DIR does not stop pruning the named repo" absent "$tmp/C/r/.git/worktrees/ro-w"
+plant ro-cdpath-wt "$tmp/scratch/gone/.git"
+(readonly CDPATH="$tmp" && worktree_prune_under "$repo" "$tmp/scratch")
+check "a readonly CDPATH fails closed" test -d "$admin/ro-cdpath-wt"
 
 other_repo() {
     git init -q "$1" && mkdir -p "$2/worktrees/$3" && printf '%s\n' "$tmp/scratch/gone/.git" > "$2/worktrees/$3/gitdir"

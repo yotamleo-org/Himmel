@@ -35,11 +35,11 @@ worktree_prune_under() {
     base="$(_wps_canon "${base%/}")" || return 0
     base="${base%$'\n'x}"
     [ -n "$base" ] || return 0
-    gdir="$(unset CDPATH GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES GIT_NAMESPACE GIT_SUPER_PREFIX; cd -P -- "$repo" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null || exit 1; printf x)" || return 0
+    gdir="$(unset CDPATH 2>/dev/null || exit 1; cd -P -- "$repo" 2>/dev/null && env -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_OBJECT_DIRECTORY -u GIT_DIR -u GIT_WORK_TREE -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_INDEX_FILE -u GIT_NO_REPLACE_OBJECTS -u GIT_REPLACE_REF_BASE -u GIT_PREFIX -u GIT_SHALLOW_FILE -u GIT_COMMON_DIR -u GIT_CEILING_DIRECTORIES -u GIT_NAMESPACE -u GIT_SUPER_PREFIX git rev-parse --git-common-dir 2>/dev/null || exit 1; printf x)" || return 0
     gdir="${gdir%$'\n'x}"
     case "$gdir" in *$'\n'*) return 1 ;; esac
     case "$gdir" in /*) ;; *) gdir="./$gdir" ;; esac
-    common="$(unset CDPATH; cd -P -- "$repo" 2>/dev/null && cd -P -- "$gdir" 2>/dev/null && pwd -P || exit 1; printf x)" || return 0
+    common="$(unset CDPATH 2>/dev/null || exit 1; cd -P -- "$repo" 2>/dev/null && cd -P -- "$gdir" 2>/dev/null && pwd -P || exit 1; printf x)" || return 0
     common="${common%$'\n'x}"
     case "$common" in *$'\n'*) return 1 ;; esac
     [ -d "$common/worktrees" ] && [ ! -L "$common/worktrees" ] || return 0
