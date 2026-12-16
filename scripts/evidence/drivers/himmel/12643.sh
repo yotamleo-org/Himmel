@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12643.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/bin" "$w/health" "$w/home/st"
+mkdir -p "$w/bin" "$w/health" "$w/hm/st"
 
 real_sed="$(command -v sed)" || fail "no sed on PATH"
 cat > "$w/bin/sed" <<EOF
@@ -23,9 +23,9 @@ EOF
 chmod +x "$w/bin/sed"
 export PATH="$w/bin:$PATH"
 
-echo '{}' > "$w/home/st/fresh.json"
+echo '{}' > "$w/hm/st/fresh.json"
 printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\n' > "$w/reg.tsv"
-export HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HOME="$w/home"
+export HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HOME="$w/hm"
 
 # shellcheck disable=SC1091
 . "$src/scripts/lib/state-health.sh" || fail "state-health.sh did not load"
