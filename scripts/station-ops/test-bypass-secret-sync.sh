@@ -52,6 +52,7 @@ case $verb in
         exit 44 ;;
     -i)
         IFS= read -r line
+        [ -z "${KSTUB_DROP_STORE:-}" ] || exit 0
         svc=$(printf '%s' "$line" | sed -n 's/.* -s "\([^"]*\)".*/\1/p')
         acct=$(printf '%s' "$line" | sed -n 's/.* -a "\([^"]*\)".*/\1/p')
         hex=$(printf '%s' "$line" | sed -n 's/.* -X \([0-9a-f]*\) .*/\1/p')
@@ -160,6 +161,21 @@ stop
 assert_eq "N2 refused: the keyring keeps the stale copy" "0" "$(kr_is "$NAME" "$STALE")"
 assert_contains "N2 the reply says held" "held $NAME" "$(cat "$D/sent")"
 assert_eq "N2 no value in any output" "0" "$(leaks)"
+
+echo "== a write that cannot be verified"
+setup unverified
+kr_seed "$NAME" "$STALE"
+export KSTUB_DROP_STORE=1
+start
+unset KSTUB_DROP_STORE
+req "$NAME" s3
+wait_for "$D/sent" " → sync " || fail "V1 the ask was sent" "$(cat "$D/sent" 2>/dev/null)"
+code=$(ask_code)
+reply "$OPERATOR" "$OPERATOR" "go $code"
+wait_for "$D/sent" "held $NAME" || fail "V2 the reply says held" "$(cat "$D/sent" 2>/dev/null)"
+stop
+assert_contains "V2 the reply does not claim nothing was stored" "written but not verified" "$(cat "$D/sent")"
+assert_eq "V2 no value in any output" "0" "$(leaks)"
 
 echo "== bad requests"
 setup bad

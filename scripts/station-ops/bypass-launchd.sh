@@ -390,7 +390,7 @@ ss_sync() {
         [ -n "$ss_line" ] && [ -n "$ss_val" ] || exit 3
         [ "$1" = run ] || exit 0
         printf '%s' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" put --stdin "$2" >/dev/null 2>&1 || exit 5
-        printf '%s\n' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" same-value "$2" >/dev/null 2>&1 || exit 5
+        printf '%s\n' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" same-value "$2" >/dev/null 2>&1 || exit 6
         exit 0
     )
 }
@@ -1134,7 +1134,8 @@ after_secret_sync_go() {
         send bypass-result "bypass secret-sync $base: stored $ss_name"
     else
         mv "$req.pending" "$req.failed"; log "SYNC-FAILED $base name=$ss_name rc=$rc"
-        send bypass-failed "bypass secret-sync $base: held $ss_name (not stored, rc $rc); check himmel-secrets status $ss_name from your shell."
+        why="not stored"; [ "$rc" -ne 6 ] || why="written but not verified"
+        send bypass-failed "bypass secret-sync $base: held $ss_name ($why, rc $rc); check himmel-secrets status $ss_name from your shell."
     fi
     return 0
 }
