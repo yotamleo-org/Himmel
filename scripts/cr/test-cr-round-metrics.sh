@@ -455,6 +455,12 @@ check "window_cutoff: a finding after the window end does not count against the 
 cp "$tmp/late.jsonl" "$tmp/undated-amend.jsonl"
 echo '{"kind":"amend","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/undated-amend.jsonl"
 check "window_cutoff: an undated amendment cannot lift a revert" "$(late_slice "$tmp/undated-amend.jsonl")" "revert"
+cp "$tmp/late.jsonl" "$tmp/early-amend.jsonl"
+echo '{"kind":"amend","ts":"2026-09-30T00:00:00Z","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/early-amend.jsonl"
+check "window_cutoff: an amendment before the window start cannot overwrite a later verdict" "$(late_slice "$tmp/early-amend.jsonl")" "revert"
+cp "$tmp/late.jsonl" "$tmp/older-amend.jsonl"
+echo '{"kind":"amend","ts":"2026-10-02T12:00:00Z","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/older-amend.jsonl"
+check "window_cutoff: an older amendment appended later cannot overwrite a newer verdict" "$(late_slice "$tmp/older-amend.jsonl")" "revert"
 with_revert '{"metric":"constructor.length","cmp":"<","threshold":0.5,"window_days":14}'
 check "revert_guard: an inherited property is not a metric" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"

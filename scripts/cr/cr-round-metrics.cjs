@@ -157,12 +157,13 @@ function ownerClasses(rows) {
     if (c && c !== "unclassified") { rows[i].cls = c; rows[i].owned = true; }
   });
 }
-function ledgerView(upTo, bounded) {
+function ledgerView(upTo, from) {
+const at = (r) => Date.parse(r.ts);
 const amends = new Map();
-for (const r of records) {
+const amendSource = from === undefined ? records : records.filter((r) => at(r) >= from && at(r) <= upTo).sort((x, y) => at(x) - at(y));
+for (const r of amendSource) {
   if (r.kind !== "amend" || !r.set || typeof r.set !== "object") continue;
-  const at = Date.parse(r.ts);
-  if (Number.isFinite(at) ? at > upTo : bounded) continue;
+  if (at(r) > upTo) continue;
   const k = [r.target_head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
   amends.set(k, Object.assign({}, amends.get(k) || {}, r.set));
 }
@@ -551,7 +552,7 @@ function evalSlices() {
     }
     const end = merged + keep.window_days * DAY;
     const to = Math.min(end, now);
-    const rep = Object.assign({}, compute(merged, to, ledgerView(to, true)).report, { coderabbit: crSection(merged, to) });
+    const rep = Object.assign({}, compute(merged, to, ledgerView(to, merged)).report, { coderabbit: crSection(merged, to) });
     const value = getPath(rep, keep.metric);
     const revert = clause(r.revert, r);
     const revertValue = revert ? getPath(rep, revert.metric) : null;
