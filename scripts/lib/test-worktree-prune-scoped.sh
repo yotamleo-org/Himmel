@@ -134,6 +134,14 @@ done
 check "a relative repo survives a retargeted cwd symlink" test -d "$tmp/D/r/.git/worktrees/w"
 check "a relative repo resolves against the physical cwd" absent "$tmp/C/r/.git/worktrees/w"
 
+for side in C D; do
+    mkdir -p "$tmp/$side/r/.git/worktrees/env-w" &&
+        printf '%s\n' "$tmp/scratch/gone/.git" > "$tmp/$side/r/.git/worktrees/env-w/gitdir" || exit 1
+done
+(export GIT_DIR="$tmp/D/r/.git" GIT_COMMON_DIR="$tmp/D/r/.git" && worktree_prune_under "$tmp/C/r" "$tmp/scratch")
+check "an inherited GIT_DIR does not prune another repo" test -d "$tmp/D/r/.git/worktrees/env-w"
+check "an inherited GIT_DIR does not stop pruning the named repo" absent "$tmp/C/r/.git/worktrees/env-w"
+
 other_repo() {
     git init -q "$1" && mkdir -p "$2/worktrees/$3" && printf '%s\n' "$tmp/scratch/gone/.git" > "$2/worktrees/$3/gitdir"
 }

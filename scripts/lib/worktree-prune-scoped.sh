@@ -35,7 +35,7 @@ worktree_prune_under() {
     base="$(_wps_canon "${base%/}")" || return 0
     base="${base%$'\n'x}"
     [ -n "$base" ] || return 0
-    gdir="$(unset CDPATH; cd -P -- "$repo" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null || exit 1; printf x)" || return 0
+    gdir="$(unset CDPATH GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES GIT_NAMESPACE GIT_SUPER_PREFIX; cd -P -- "$repo" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null || exit 1; printf x)" || return 0
     gdir="${gdir%$'\n'x}"
     case "$gdir" in *$'\n'*) return 1 ;; esac
     case "$gdir" in /*) ;; *) gdir="./$gdir" ;; esac
