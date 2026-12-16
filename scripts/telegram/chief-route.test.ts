@@ -11881,6 +11881,31 @@ test.each([0, null, undefined, Date.UTC(2026, 10, 24)])("S1h-reset: a reset row 
   expect(await status(t.specs)).toMatchObject({ epoch: 0, invalid: ["reset 906"] });
 });
 
+test("S1h-epoch: a round row stamped for a later epoch before the reset does not count once the reset lands", async () => {
+  const t = await m2Tree(); expect((await overrideOf(t.specs, "M2")).err).toBe("");
+  const r = ledgerRows(t.specs, CAP_KEY).filter((x) => x.row === "round" && x.critic === "spec" && x.round === 6).at(-1);
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ ...r, ts: Date.now(), epoch: 1, round: 6, mode: "closure", return_sha: sha("a future round"), findings: [], unrated_ids: [] })}\n`);
+  decide(t.specs, 1500, OP(1500)); expect((await resetVerb(t.specs, 1500)).err).toBe("");
+  expect(await status(t.specs)).toMatchObject({ epoch: 1, spec: 0, latest: { spec: null }, next: "full" });
+});
+
+test("S1h-class: a critical row naming no known finding and no class is refused", async () => {
+  const t = await roundTree(MAJOR, []); decide(t.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
+  const path = join(t.specs, "decisions", "verbatim-decision-906-operator.txt");
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "critical", epoch: 0, opens: 0, id: "NOPE", return_sha: "3".repeat(64), decision: "906", quote: SPEND, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) })}\n`);
+  expect((await status(t.specs)).invalid).toEqual(["critical 906"]);
+});
+
+test("S1h-spent: a decision a reset row consumed does not rule an ordinary critical finding", async () => {
+  const t = await roundTree(["- **O1** (major; operator-critical: spend-grant) the spec grants a spend"], []);
+  decide(t.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
+  const path = join(t.specs, "decisions", "verbatim-decision-906-operator.txt"); const d = sha(readFileSync(path, "utf8"));
+  const spec5 = ledgerRows(t.specs, CAP_KEY).findLast((x) => x.row === "round" && x.critic === "spec");
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "906", quote: SPEND, decision_path: path, decision_sha: d })}\n`);
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "critical", epoch: 0, opens: 0, id: "O1", class: "spend-grant", return_sha: spec5.return_sha, decision: "906", quote: SPEND, decision_path: path, decision_sha: d })}\n`);
+  expect(await status(t.specs)).toMatchObject({ invalid: ["reset 906", "critical 906"], critical_open: [{ id: "O1", class: "spend-grant" }] });
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });
