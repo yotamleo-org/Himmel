@@ -262,6 +262,23 @@ assert_eq "E a regular file is read" "A=1
 assert_eq "E a link is not opened" " rc=3" "$(env_read "$FIX/linked.env")"
 rm -f "$FIX/plain.env" "$FIX/linked.env"
 
+echo "== a .env tracked under another letter case"
+for kind in plain literal; do
+    setup "icase-$kind"
+    kr_seed "$NAME" "$STALE"
+    g -C "$FIX" update-index --add --cacheinfo "100644,$(printf 'x\n' | g -C "$FIX" hash-object -w --stdin),.ENV"
+    [ "$kind" = plain ] || TRACE=("GIT_LITERAL_PATHSPECS=1")
+    start
+    req "$NAME" i1
+    for _ in $(seq 100); do [ -f "$Q/i1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+    stop
+    TRACE=()
+    assert_eq "I $kind: refused" "yes" "$([ -f "$Q/i1.req.refused" ] && echo yes || echo no)"
+    assert_eq "I $kind: no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
+    assert_eq "I $kind: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+    g -C "$FIX" update-index --force-remove .ENV
+done
+
 echo "== shell tracing never reaches a value"
 for mode in flag shellopts; do
     setup "trace-$mode"

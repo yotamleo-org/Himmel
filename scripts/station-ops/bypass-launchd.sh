@@ -452,8 +452,9 @@ try:
     held = os.fstat(fd)
     if not stat.S_ISREG(held.st_mode):
         sys.exit(3)
-    git = ["git", "-C", os.path.dirname(path), "ls-files", "--error-unmatch", "--", os.path.basename(path)]
-    if subprocess.run(git, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 1:
+    git = ["git", "-C", os.path.dirname(path), "ls-files", "--error-unmatch", "--", ":(icase)" + os.path.basename(path)]
+    env = {k: v for k, v in os.environ.items() if k != "GIT_LITERAL_PATHSPECS"}
+    if subprocess.run(git, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 1:
         sys.exit(4)
     now = os.lstat(path)
     if (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
