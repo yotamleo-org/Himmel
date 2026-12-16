@@ -193,6 +193,7 @@ gate "$CHILD" refs/heads/graph-data
 rm -f "$SHALLOW"
 gate_refuses "a shallow boundary does not make a commit with a parent parentless"
 mkdir -p "$WT.nogrep" && printf '#!/bin/sh\nexit 2\n' > "$WT.nogrep/grep" && chmod +x "$WT.nogrep/grep"
+check_eq "the failing grep stub is first on PATH" "$WT.nogrep/grep" "$(PATH="$WT.nogrep:$PATH" command -v grep)"
 PATH="$WT.nogrep:$PATH" gate "$CHILD" refs/heads/graph-data
 rm -rf "$WT.nogrep"
 gate_refuses "a parent check that cannot run does not count as parentless"
