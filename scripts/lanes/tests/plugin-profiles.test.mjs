@@ -1845,11 +1845,11 @@ test('_comment_vmLaunchAllow documents the claudex lane and auto mode', () => {
   assert.match(REG._comment_vmLaunchAllow, /--lane claudex/);
   assert.match(REG._comment_vmLaunchAllow, /--permission-mode auto/);
 });
-test('the Test VMs trust entry names himmel-claudex and the bus is the last trusted script', () => {
+test('the Test VMs trust entry names ubuntu_new and the bus is the last trusted script', () => {
   const env = resolveProfile(REG, 'worker-impl', { anchor: ANCHOR, installed: [] }).autoMode.environment;
   const vms = env.filter((e) => e.startsWith('Test VMs:'));
   assert.equal(vms.length, 1);
-  assert.match(vms[0], /himmel-claudex/);
+  assert.match(vms[0], /ubuntu_new/);
   assert.ok(vms[0].includes(`through ${ANCHOR}/scripts/vm/guest-exec.sh, ${ANCHOR}/scripts/vm/vm-lock.sh or ${ANCHOR}/scripts/lib/vmsdk.py`), 'guestExec, vmLock and vmsdk still resolve to their scripts');
   const tooling = env.filter((e) => e.startsWith('Trusted repo tooling:'));
   assert.equal(tooling.length, 1);

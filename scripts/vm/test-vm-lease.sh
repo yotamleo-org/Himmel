@@ -285,11 +285,11 @@ PEER_GOLDEN=$(sed -n 's/^ *GOLDEN = "\(.*\)"$/\1/p' "$REPO_ROOT/scripts/lib/vmsd
 CI_CLONE=$(sed -n 's/^ *name="\(himmel-ci-\)\$i"$/\1/p' "$REPO_ROOT/scripts/handover/chief-kit/vm-runner.sh" | head -n 1)
 new_case
 got=""
-for n in ubuntu_new himmel-claudex himmel-gui-1 himmel-matrix-cred himmel-ar-1 himmel-ar-3 "${CI_CLONE}1" himmel-x personal-vm "${PEER_PREFIX}7" "$PEER_GOLDEN" teststation; do
+for n in ubuntu_new himmel-gui-1 himmel-matrix-cred himmel-ar-1 himmel-ar-3 "${CI_CLONE}1" himmel-x personal-vm "${PEER_PREFIX}7" "$PEER_GOLDEN" teststation; do
     got="$got $n=$(lease scope "$n" 2>&1)"
 done
 check "T20 scope for every fixture name" \
-    " ubuntu_new=save himmel-claudex=save himmel-gui-1=save himmel-matrix-cred=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out ${PEER_PREFIX}7=out $PEER_GOLDEN=out teststation=out" "$got"
+    " ubuntu_new=save himmel-gui-1=save himmel-matrix-cred=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out ${PEER_PREFIX}7=out $PEER_GOLDEN=out teststation=out" "$got"
 cp "$W/vms.json.orig" "$T/scripts/lib/vms.json"
 
 new_case; vm_up himmel-x 90
