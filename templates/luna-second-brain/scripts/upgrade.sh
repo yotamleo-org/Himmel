@@ -390,6 +390,7 @@ own_root_claude() {
 }
 
 classify() {
+    if [[ "$1" == CLAUDE.local.md || "$1" == scripts/*.local || "$1" == scripts/*.local.* ]]; then echo skip; return; fi
     case "$1" in
         _CLAUDE.md)                                   echo threeway ;;
         AGENTS.md|CLAUDE.md)                          echo overwrite ;;
@@ -400,7 +401,6 @@ classify() {
         .feed-clip-feeds)                             echo skipexists ;;
         .obsidian/PLUGINS-SETUP.md)                   echo overwrite ;;
         .obsidian/app.json|.obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
-        CLAUDE.local.md|scripts/*.local|scripts/*.local.*) echo skip ;;
         scripts/*)                                    echo overwrite ;;
         docs/*)                                       echo overwrite ;;
         .pre-commit-config.yaml)                      echo overwrite ;;
