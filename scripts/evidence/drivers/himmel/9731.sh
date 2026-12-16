@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: An operator go code makes the bypass daemon copy one named .env key into the keyring: a stale keyring copy then matches the rotated .env, output names only the key, no value reaches stdout, stderr, the log or any argv; no go code or a bad or missing key name stores nothing.
+# evidence: An operator go code makes the bypass daemon copy one named key from the repo env file into the OS secret store: a stale stored copy then matches the rotated value, output names only the key, no value reaches stdout, stderr, the log or any argv; no go code or a bad or missing key name stores nothing.
 # not-shown: the real macOS login Keychain and a real Telegram go reply, which need the operator's station
 # mutate: scripts/station-ops/bypass-launchd.sh:392
 set -u
