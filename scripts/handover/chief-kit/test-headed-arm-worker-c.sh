@@ -838,7 +838,7 @@ wt50="$adopter50/.claude/worktrees/fix+adopter-50"
 given_scopes "$adopter50"
 fdoc50="$tmp/c50-fold-doc.md"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$wt50" > "$fdoc50"
-rc=0; out50f="$(env -u UNGUARDED_LAUNCH_OK bash "$SCRIPT" --dry-run --no-profile PROJ-9026-N3-fold "$fdoc50" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+rc=0; out50f="$(env -u UNGUARDED_LAUNCH_OK bash "$SCRIPT" --dry-run --no-profile PROJ-9026-N3-fold "$fdoc50" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
 check "guard_worker_folded_worktree_checked: exit 18" "$rc" "18"
 contains "guard_worker_folded_worktree_checked: the folded worktree is the folder judged" "$out50f" "$wt50 does not load the himmel guard hooks"
 contains "guard_worker_folded_worktree_checked: the refusal reason is the check's" "$out50f" "does not load the himmel guard hooks (adopted chain differs: re-run adopt)."
@@ -1255,7 +1255,7 @@ dry53() {
   doc53 "$1"
   shift
   rc53=0
-  out53="$(env "$@" bash "$SCRIPT" --dry-run --no-profile PROJ-53-worker "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
+  out53="$(env "$@" bash "$SCRIPT" --dry-run --no-profile PROJ-53-worker "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
 }
 dry53u() {
   dry53 "$1" -u UNGUARDED_LAUNCH_OK
@@ -1329,7 +1329,7 @@ for var53 in WORKER_SESSION_REPO HEADED_ARM_REPO; do
 done
 rc53=0
 doc53 "$t3gone53" '> **Tier:** opus — design: fixture'
-out53="$(bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
+out53="$(bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
 refused53 d 'judge'
 doc53 "$t3live53"
 real53 "$tmp53/c53e" PROJ-53-e "$override53"
@@ -1350,7 +1350,7 @@ done
 consult53() {
   doc53 "$1"
   rc53=0
-  out53="$(bash "$script53" --dry-run --consult --profile design-motion --chief PROJ-4014-chief PROJ-53-consult "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" 2>&1)" || rc53=$?
+  out53="$(bash "$script53" --dry-run --consult --profile design-motion --chief PROJ-4014-chief PROJ-53-consult "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" 2>&1)" || rc53=$?
 }
 consult53 "$feat53"
 check "53h consult on a live worktree exits 0" "$rc53" 0

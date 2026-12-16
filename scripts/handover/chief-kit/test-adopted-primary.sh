@@ -5,7 +5,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/adopted-primary.sh"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/adopted-primary-test.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+tmp="$(mktemp -d -t adopted-primary-test.XXXXXX)" || { echo "FAIL: mktemp" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 fails=0

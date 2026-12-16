@@ -86,20 +86,20 @@ if grepq "$js" 'Summary:'; then fail "--json -> Summary line leaked to stdout"; 
 rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-issue.XXXXXX")" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; make_gh "$t/gh" create
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; make_gh "$t/gh" create
 out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'CREATE me/repo'; then pass "file-issue -> created"; else fail "file-issue -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue dedup (existing open issue) -> skip create =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-issue.XXXXXX")" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; make_gh "$t/gh" exists
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; make_gh "$t/gh" exists
 out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'already exists' && ! grepq "$out" 'CREATE'; then pass "dedup -> skipped"; else fail "dedup -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh ABSENT -> graceful, no crash =="
 if PATH="$NOGH" bash -c 'git --version >/dev/null 2>&1 && jq --version >/dev/null 2>&1 && ! command -v gh >/dev/null 2>&1' 2>/dev/null; then
-    t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-issue.XXXXXX")" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"
+    t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"
     out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
     if grepq "$out" 'gh not found' && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then pass "gh-absent -> graceful (rc=$rc)"; else fail "gh-absent -> rc=$rc; $(printf '%s' "$out" | tail -3)"; fi
     rm -rf "$t"
@@ -108,7 +108,7 @@ else
 fi
 
 echo "== C2: shadowed claude-obsidian marketplace -> WARN =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-issue.XXXXXX")" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; write_settings "$t/claude" "$WRAPPER"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --no-color 2>&1)"
 if grepq "$out" 'WARN C2-obsidian'; then pass "C2 -> WARN (shadow)"; else fail "C2 -> $(printf '%s' "$out" | grep C2)"; fi
 rm -rf "$t"

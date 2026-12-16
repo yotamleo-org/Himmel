@@ -24,18 +24,17 @@ run() {
 }
 
 bad=""
-echo "1. listed"
-jq -n --arg p "$p" '{schemaVersion: 1, targets: {}, given: {($p): {}}}' > "$w/u/.claude/himmel/state.json"
-said=$(run) || bad="$bad listed-refused"
-printf '%s\n' "$said"
-[ "$said" = "guarded: project <scratch>/project" ] || bad="$bad listed-text"
-
-echo "2. unlisted"
-echo '{}' > "$w/u/.claude/himmel/state.json"
+echo "1. unlisted"
 said=$(run) && bad="$bad unlisted-passed"
 printf '%s\n' "$said"
 [ "$said" = "not a given scope: <scratch>/project (run himmelctl migrate-scopes --adopt <scratch>/project, or adopt it at project scope)" ] \
     || bad="$bad unlisted-text"
+
+echo "2. listed"
+HOME="$w/u" node scripts/himmelctl/lib/state.js add-target "$p" >/dev/null || bad="$bad add-target"
+said=$(run) || bad="$bad listed-refused"
+printf '%s\n' "$said"
+[ "$said" = "guarded: project <scratch>/project" ] || bad="$bad listed-text"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
