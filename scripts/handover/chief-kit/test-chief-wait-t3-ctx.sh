@@ -262,8 +262,8 @@ INSERT INTO orchestration_v2_projection_turn_items VALUES ('o3-c1','o3',NULL,'o3
 SQL
 sqlite3 "$T3_CTX_DB" "INSERT INTO projection_projects (project_id, workspace_root) VALUES ('project', '$T3_SEND_PROJECT')" || exit 1
 printf '%s\n' '{"workers":[{"doc":"ACME-30-o3.md","label":"o3","lane":"t3","t3_thread":"o3"}]}' > "$work/selected.fleet.json" || exit 1
-REAL_LEGACY="WAKE t3-ctx ACME-30 o3 pth=o3-p1 model=codex/fixture role=codex_worker used=260000 limit=250000 reread=0"
-REAL_ADV='WAKE t3-ctx ACME-30 o3 pth=o3-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=250000'
+REAL_LEGACY="WAKE t3-ctx ACME-30 o3 pth=o3-p1 model=codex/fixture role=codex_worker used=260000 limit=258400 reread=0"
+REAL_ADV='WAKE t3-ctx ACME-30 o3 pth=o3-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400'
 (
     CTX_BIN="$REPO_ROOT/scripts/t3/thread-context-table.sh" COMPACT_BIN="$REPO_ROOT/scripts/t3/compact-thread.sh" CTX_TMO=4 COMPACT_TMO=4
     sample_rc 1000 8
