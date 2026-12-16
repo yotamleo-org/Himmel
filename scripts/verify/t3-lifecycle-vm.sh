@@ -193,17 +193,24 @@ purge_checkpoints() {
     for c in $(vm_snapshots "$VM" | grep '^t3-run-' | tac); do vbox snapshot "$VM" delete "$c" >/dev/null 2>&1 || say "could not delete old checkpoint $c on $VM"; done
 }
 
-pid_alive() { kill -0 "$1" 2>/dev/null || [ -n "$(ps -p "$1" -o pid= 2>/dev/null)" ]; }
+pid_alive() {
+    local out rc
+    kill -0 "$1" 2>/dev/null && return 0
+    out="$(ps -p "$1" -o pid= 2>&1)"
+    rc=$?
+    [ "$rc" != 1 ] || [ -n "$out" ]
+}
 
 tart_prune_checkpoints() {
-    local out n pid re='^t3-run-[0-9a-f]{12}-(fresh|upgrade)-([0-9]+)-(installed|upgraded)$'
+    local out names n pid re='^t3-run-[0-9a-f]{12}-(fresh|upgrade)-([0-9]+)-(installed|upgraded)$'
     out="$(tart_bin list --format json 2>/dev/null)" || return 0
+    names="$(jq -r '.[] | select(.State == "stopped") | .Name' <<<"$out" 2>/dev/null)" || return 0
     while IFS= read -r n; do
         [[ $n =~ $re ]] || continue
         pid="${BASH_REMATCH[2]}"
         pid_alive "$pid" && continue
         tart_bin delete "$n" >/dev/null 2>&1 || say "could not delete stale checkpoint clone $n"
-    done < <(jq -r '.[].Name' <<<"$out" 2>/dev/null)
+    done <<<"$names"
 }
 
 be_acquire() {

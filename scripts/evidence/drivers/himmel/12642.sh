@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: On the next macOS acquire the T3 harness deletes Tart checkpoint clones whose owning pid is dead and leaves a live pid's clone and every non-checkpoint VM alone.
+# evidence: On the next macOS acquire the T3 harness deletes stopped Tart checkpoint clones whose owning pid is confirmed dead and leaves a running clone, a live or unprobeable pid's clone and every non-checkpoint VM alone.
 # not-shown: a real Tart host, which needs the Apple-silicon VM pool that the fake tart command stands in for
-# mutate: scripts/verify/t3-lifecycle-vm.sh:214
+# mutate: scripts/verify/t3-lifecycle-vm.sh:221
 set -uo pipefail
 umask 077
 
@@ -23,15 +23,27 @@ chmod +x "$w/tart"
 true &
 dead=$!
 wait "$dead"
+true &
+unsure=$!
+wait "$unsure"
+mkdir "$w/psbin" || { echo "setup: no stub directory"; exit 2; }
+cat >"$w/psbin/ps" <<'EOF'
+#!/usr/bin/env bash
+if [ "$2" = "$UNSURE_PID" ]; then echo "ps: cannot read the process table" >&2; exit 1; fi
+exec /bin/ps "$@"
+EOF
+chmod +x "$w/psbin/ps"
 sleep 60 &
 live=$!
 dead_ck="t3-run-000000000000-fresh-$dead-installed"
 live_ck="t3-run-000000000000-fresh-$live-installed"
-printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"}]\n' "$dead_ck" "$live_ck" >"$w/list.json"
+running_ck="t3-run-000000000000-upgrade-$dead-installed"
+unsure_ck="t3-run-000000000000-fresh-$unsure-installed"
+printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"},{"Name":"%s","State":"running"},{"Name":"%s","State":"stopped"}]\n' "$dead_ck" "$live_ck" "$running_ck" "$unsure_ck" >"$w/list.json"
 : >"$w/deleted"
 
-echo "== macOS acquire with a dead-pid clone, a live-pid clone and two unrelated VMs"
-HIMMEL_VERIFY_HOME="$w/verify" HIMMEL_TART_BIN="$w/tart" FIXTURE="$w/list.json" DELETED="$w/deleted" \
+echo "== macOS acquire with dead-pid, live-pid, running and unprobeable clones and two unrelated VMs"
+PATH="$w/psbin:$PATH" UNSURE_PID="$unsure" HIMMEL_VERIFY_HOME="$w/verify" HIMMEL_TART_BIN="$w/tart" FIXTURE="$w/list.json" DELETED="$w/deleted" \
     bash -c '. "$1" && be_acquire macos-tart' _ "$lib" >/dev/null 2>&1
 acquire_rc=$?
 kill "$live" 2>/dev/null
@@ -42,5 +54,7 @@ echo "deleted:"
 sed 's/^/  /' "$w/deleted"
 grep -qx "$dead_ck" "$w/deleted" || fail "the dead-pid checkpoint clone $dead_ck was not deleted"
 ! grep -qx "$live_ck" "$w/deleted" || fail "the live-pid checkpoint clone was deleted"
+! grep -qx "$running_ck" "$w/deleted" || fail "the running checkpoint clone was deleted"
+! grep -qx "$unsure_ck" "$w/deleted" || fail "a clone whose pid probe was inconclusive was deleted"
 [ "$(wc -l <"$w/deleted" | tr -d ' ')" = 1 ] || fail "something besides the dead-pid clone was deleted"
 echo "EVIDENCE-CLAIM holds"
