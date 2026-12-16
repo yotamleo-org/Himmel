@@ -820,7 +820,7 @@ check "9649 direction budget: after 30 more rulings the earlier shortened lines 
 check "9649 direction budget: a line cut again still starts with its earlier reading" "$(grep -cF -- "$(printf '%s' "$first49" | cut -c1-70)" "$d49")" "1"
 check "9649 direction budget: the second succession in budget prints no overrun warning" "$(printf '%s\n' "$out49" | grep -c 'over its .*-byte budget')" "0"
 check "9649 direction budget: a companion holds the full original of the first ruling" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB (BINDING, carry to every successor; decision 901)' | sed 's/^[1-9][0-9]*$/held/')" "held"
-check "9649 direction budget: a line cut again adds no second copy of a ruling whose full text a companion holds" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB, decision 901')" "0"
+check "9649 direction budget: a line cut again keeps its text from before the cut in a companion" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB, decision 901' | sed 's/^[1-9][0-9]*$/held/')" "held"
 mk91 f49 "(46) other ruling" "-" "$(dirm49 1 200)"; run91 f49
 check "9649 direction budget: 200 rulings pass" "$rc91" "0"
 check "9649 direction budget: an index held over its budget by the per-ruling floor prints the overrun, with its size" "$(printf '%s\n' "$out91" | grep -c 'Current direction index is [0-9]* bytes for 200 rulings, over its 12000-byte budget')" "1"
