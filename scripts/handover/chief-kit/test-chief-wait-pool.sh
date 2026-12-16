@@ -1635,6 +1635,13 @@ I="$(new_inbox idle5)"
 idle_arm "$I" "$WORK/idle5.md" 8 "$WORK/idle5a.out"
 CHIEF_WAIT_IDLE_SLOT_MIN=10 idle_arm "$I" "$WORK/idle5.md" 4 "$WORK/idle5b.out"
 check "(10033) negative: inside the grace window the idle wake is held" "124:" "$rc:$(cat "$WORK/idle5b.out")"
+idle_doc "$WORK/idle6.md"
+I="$(new_inbox idle6)"
+idle_arm "$I" "$WORK/idle6.md" 8 "$WORK/idle6a.out"
+sed 's/ capacity=[^ ]*/ capacity=UNDERFILLED:6/' "$STUB/tick.line.idle" > "$STUB/tick.line"
+idle_arm "$I" "$WORK/idle6.md" 4 "$WORK/idle6b.out"
+check "(10033) negative: fewer idle slots than at the wake (a partial launch) leaves it silent" "124:" "$rc:$(cat "$WORK/idle6b.out")"
+cp "$STUB/tick.line.idle" "$STUB/tick.line"
 unset CHIEF_WAIT_IDLE_SLOT_MIN CHIEF_WAIT_DISPATCH_LOG
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 

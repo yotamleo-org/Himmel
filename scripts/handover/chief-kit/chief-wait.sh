@@ -1960,19 +1960,22 @@ idle_record() {
     esac
 }
 idle_slots_wake() {
-    local at min cap n
+    local at min cap was n
     [ -r "$idle_file" ] || return 1
     case "$cap_val" in UNDERFILLED:*) ;; *) return 1 ;; esac
     [ "$(sed -n 6p "$idle_file")" != woken ] || return 1
     at="$(sed -n 1p "$idle_file")"
+    case "$at" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
     min="${CHIEF_WAIT_IDLE_SLOT_MIN:-10}"
-    case "$at$min" in *[!0-9]*|'') rm -f "$idle_file"; return 1 ;; esac
+    case "$min" in ''|*[!0-9]*) min=10 ;; esac
     [ $(( $(date +%s) - 10#$at )) -ge $(( 10#$min * 60 )) ] || return 1
-    if [ "$(idle_disp_sig)" != "$(sed -n 4p "$idle_file")" ] || [ "$(idle_drafter_n)" -gt "$(sed -n 5p "$idle_file")" ]; then
+    cap="${cap_val#UNDERFILLED:}"
+    was="$(sed -n 2p "$idle_file")"; was="${was#UNDERFILLED:}"
+    case "$cap$was" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
+    if [ "$(idle_disp_sig)" != "$(sed -n 4p "$idle_file")" ] || [ "$(idle_drafter_n)" -gt "$(sed -n 5p "$idle_file")" ] || [ "$((10#$cap))" -lt "$((10#$was))" ]; then
         rm -f "$idle_file"; return 1
     fi
     n="$(sed -n 3p "$idle_file")"
-    cap="${cap_val#UNDERFILLED:}"
     printf 'woken\n' >> "$idle_file"
     printf 'WAKE idle-slots capacity=%s dispatchable=%s since=%sm\nrefused: %s slots idle while %s startable rows were listed and no launch, drafter run or pool-disposition followed; launch them, run the drafter, or write a pool-disposition: line per key\n%s\n' \
         "$cap_val" "$n" "$(( ($(date +%s) - 10#$at) / 60 ))" "$cap" "$n" "$(tick_emit)"

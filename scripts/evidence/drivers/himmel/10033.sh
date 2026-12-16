@@ -63,6 +63,10 @@ esac
 echo "== the same sequence, with a pool-disposition written after the first wake"
 i2="$(inbox_for disposed)"
 arm "$i2" "$w/b1.out" 10
+case "$(head -n1 "$w/b1.out")" in
+    'WAKE underfilled '*'dispatchable=1 '*) ;;
+    *) bad="$bad disposition-case-unarmed" ;;
+esac
 printf 'pool-disposition: DEMO-9002 question operator decision 268\n' >> "$doc"
 rc=0
 arm "$i2" "$w/b2.out" 4 || rc=$?
