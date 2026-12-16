@@ -3,7 +3,7 @@
 # not-shown: a real publish to the hosted graph-data branch, which needs the operator's station and remote write access
 # mutate: scripts/graphify/test-publish-graph-channel.sh:178
 set -u
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

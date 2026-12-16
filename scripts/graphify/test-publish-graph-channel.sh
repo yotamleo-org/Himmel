@@ -197,15 +197,20 @@ check_eq "the failing grep stub is first on PATH" "$WT.nogrep/grep" "$(PATH="$WT
 PATH="$WT.nogrep:$PATH" gate "$CHILD" refs/heads/graph-data
 rm -rf "$WT.nogrep"
 gate_refuses "a parent check that cannot run does not count as parentless"
-SPOOFED="$(gitq -C "$WT" commit-tree "HEAD^{tree}" -p HEAD -m spoofed)"
-git -C "$WT" replace "${SPOOFED:?}" "$ORPH4"
-check_lacks "the replacement hides the parent" "parent " "$(git -C "$WT" cat-file commit "$SPOOFED")"
-gate "$SPOOFED" refs/heads/graph-data
-git -C "$WT" replace -d "$SPOOFED" >/dev/null
+git -C "$WT" replace "$CHILD" "$ORPH4"
+check_lacks "the replacement hides the parent" "parent " "$(git -C "$WT" cat-file commit "$CHILD")"
+gate "$CHILD" refs/heads/graph-data
+git -C "$WT" replace -d "$CHILD" >/dev/null
 gate_refuses "a replacement object does not make a tip parentless"
 MAIN_SHA="$(git -C "$WT" rev-parse refs/remotes/origin/main)"
 BEYOND="$(gitq -C "$WT" commit-tree "$MAIN_SHA^{tree}" -p "$MAIN_SHA" -m beyond)"
 git -C "$WT" update-ref refs/remotes/origin/main "${BEYOND:?}"
+git -C "$WT" replace "$BEYOND" "$ORPH4"
+MB_RC=0; git -C "$WT" merge-base origin/main "$SEED_SHA" >/dev/null 2>&1 || MB_RC=$?
+check_eq "the replacement hides the shared root" 1 "$MB_RC"
+gate "$SEED_SHA" refs/heads/graph-data
+git -C "$WT" replace -d "$BEYOND" >/dev/null
+gate_refuses "a replacement object does not make shared history unrelated"
 printf '%s\n' "$BEYOND" > "$SHALLOW"
 MB_RC=0; git -C "$WT" merge-base origin/main "$SEED_SHA" >/dev/null 2>&1 || MB_RC=$?
 check_eq "the shallow boundary hides the shared root" 1 "$MB_RC"
