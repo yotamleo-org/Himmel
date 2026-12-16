@@ -25,6 +25,7 @@ inventory() {
 mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
 cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$HIMMEL_REPO/scripts/lib/cgroup-run.sh"
 inventory "$root/.github/workflows/ci.yml" || fail "range gate inventory drift"
 echo 'run: bash scripts/new.sh --range main' > "$tmp/drift"
 if inventory "$tmp/drift"; then fail "unlisted gate accepted"; fi
@@ -108,6 +109,7 @@ for gate in check-test-ratchet check-host-file-read-sinks check-unchecked-mktemp
 has 'pr-check-collect.sh" --prepublish'
 has "pr-check-finish.sh\" --prepublish --head $(git rev-parse HEAD) --verdicts <file> --suites <file>"
 has 'INFO ready --only 7 5'
+if [ "$(grep -c '^cgroup ' "$LOG")" != 1 ] || ! grep -q '^cgroup --kind suite -- bash .*/ci/shellcheck-pr-range\.sh ' "$LOG"; then fail "range lint not run under cgroup-run: $(cat "$LOG")"; fi
 
 git checkout -q main
 for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do

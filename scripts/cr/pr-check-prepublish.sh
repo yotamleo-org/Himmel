@@ -92,7 +92,9 @@ gate() (
         base) set -- "$mb" ;;
         *) exit 2 ;;
     esac
-    bash "$dir/$path" "$@"
+    local -a wrap=()
+    if [ "$path" = ci/shellcheck-pr-range.sh ]; then wrap=(bash "$anchor/lib/cgroup-run.sh" --kind suite --); fi
+    ${wrap[@]+"${wrap[@]}"} bash "$dir/$path" "$@"
 )
 ranges() {
     local src path form deps bad=0

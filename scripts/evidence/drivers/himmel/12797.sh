@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the PR lint selector no longer pulls every caller of an unchanged lib a changed script sources, and still pulls every caller of a changed lib together with what those callers source.
-# not-shown: the shellcheck run itself and its memory use (the selection is what this driver reads, with --dry-run)
-# not-shown: macOS
+# evidence: the PR lint selector does not select the files that source data.sh when a new a.sh is added, and still selects every caller of a changed lib together with what those callers source.
+# not-shown: the shellcheck run itself and its memory use (the selection is what this driver reads, with --dry-run), the cgroup wrapper in prepublish, macOS
+# mutate: scripts/ci/shellcheck-pr-range.sh:442
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -100,6 +100,15 @@ echo "7. a failing source index stage lints everything"
 out=$(PATH="$w/shim:$PATH" bash "$sel" --dry-run "$base" 2>/dev/null) || fail "the selector exited non-zero"
 echo "   verdict: $out"
 case "$out" in "ALL "*) ;; *) bad="$bad [index stage]" ;; esac
+
+git reset -q --hard "$base" || fail "fixture reset"
+put lib/data.sh 'X=1'
+put reader.sh '. lib/data.sh'
+commit suffix-base
+base=$(git rev-parse HEAD)
+put a.sh '. lib/shared.sh'
+commit suffix-name
+check "8. a new name that ends other file names selects only itself and its lib" a.sh lib/shared.sh
 
 [ -z "$bad" ] || fail "wrong selection in$bad"
 echo "EVIDENCE-CLAIM holds"

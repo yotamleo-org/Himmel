@@ -435,7 +435,13 @@ is_shell() {
   return 1
 }
 # consumers of $1: a source/. line or a `# shellcheck source=` directive naming it
-consumers() { ( set -o pipefail; N="$1" awk '{ c = $0; sub(/^[^:]*:[0-9]+:/, "", c); if (index(c, ENVIRON["N"])) { sub(/:.*/, ""); print } }' "$list.g" | sort -u > "$list.n" ); }
+consumers() { ( set -o pipefail; N="$1" awk 'BEGIN { n = ENVIRON["N"]; dir = (n ~ /\/$/) }
+  { c = $0; sub(/^[^:]*:[0-9]+:/, "", c); prev = ""
+    while ((i = index(c, n))) {
+      pre = (i > 1) ? substr(c, i - 1, 1) : prev; post = substr(c, i + length(n), 1)
+      if (pre !~ /[A-Za-z0-9_.+-]/ && (dir || post !~ /[A-Za-z0-9_+-]/)) { sub(/:.*/, ""); print; next }
+      prev = substr(c, i, 1); c = substr(c, i + 1)
+    } }' "$list.g" | sort -u > "$list.n" ); }
 cut -d: -f1 "$list.g" > "$list.s" || run_all "source file list failed"
 sort -u "$list.s" > "$list.n" || run_all "source file sort failed"
 : > "$list.s" || run_all "source file list failed"
