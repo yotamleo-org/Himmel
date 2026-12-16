@@ -9,11 +9,10 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 root="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
 sweep="$root/scripts/handover/chief-kit/close-sweep.sh"
 
-PROC_QUERY_PORTABLE=1
-export PROC_QUERY_PORTABLE
 unset CLAUDE_SESSIONS_PROC
 export PROC_ROOT=/proc
 . "$root/scripts/lib/proc-query.sh" || fail "cannot load proc-query.sh"
+proc_has_procfs() { return 1; }
 eval "$(sed -n -e '/^proc_start_time() /p' -e '/^pid_gone() {/,/^}/p' "$sweep")"
 [ "$(type -t pid_gone)" = function ] || fail "cannot read pid_gone from close-sweep.sh"
 
