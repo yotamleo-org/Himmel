@@ -20,6 +20,6 @@ SHEOF
 
 out=$(HOME="$box/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$src/scripts/ci/run-shell-tests.sh" "$box/suites" 2>&1); rc=$?
 grep -E 'session id inside|^\[(PASS|FAIL)\]|refusing' <<< "$out"
-grep -q 'session id inside the sandbox:' <<< "$out" || grep -q '^\[PASS\]' <<< "$out" || fail "setup: the probe suite did not run (rc=$rc)"
+grep -qE 'session id inside the sandbox:|^\[PASS\]' <<< "$out" || fail "setup: the probe suite did not run (rc=$rc)"
 [ "$rc" -eq 0 ] || fail "the sandboxed suite reads no session id of its own"
 echo "EVIDENCE-CLAIM holds"
