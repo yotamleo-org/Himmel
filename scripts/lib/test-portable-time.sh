@@ -12,8 +12,7 @@ within() {
     if [ "$d" -le "$4" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want ~$3 got $2)"; fails=$((fails + 1)); fi
 }
 
-_tmp="${TMPDIR:-/tmp}"; _tmp="${_tmp%/}"
-WORK="$(mktemp -d "$_tmp/portable-time-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d -t portable-time-test.XXXXXX)" ||{ echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 now="$(date +%s)"

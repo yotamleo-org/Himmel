@@ -4,11 +4,11 @@
 # not-shown: the remaining chief-kit scripts (chief-wait.sh, tick.sh, ...) which stay Linux-only until slice 2
 set -u
 
-kit=scripts/handover/chief-kit
-sgm=$kit/silent-go-merge.sh
-tst=$kit/test-silent-go-merge.sh
-lib=scripts/lib/portable-time.sh
-runner=scripts/ci/run-shell-tests.sh
+kit="scripts/handover/chief-kit"
+sgm="$kit/silent-go-merge.sh"
+tst="$kit/test-silent-go-merge.sh"
+lib="scripts/lib/portable-time.sh"
+runner="scripts/ci/run-shell-tests.sh"
 for f in "$sgm" "$tst" "$lib" "$runner"; do
     [ -f "$f" ] || { echo "EVIDENCE-CLAIM fails: $f is absent at this commit"; exit 1; }
 done

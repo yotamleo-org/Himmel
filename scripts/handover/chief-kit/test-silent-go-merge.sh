@@ -4,12 +4,6 @@
 # through merge-on-green.sh --go, once, with one operator alert and one chief-doc
 # bullet; every negative path merges nothing.
 #
-# Sandboxed fleet: a temp HANDOVER_DIR, a fake READY worker doc whose session
-# takes no turns (an old mtime, no process carrying its stem), a GO file for its
-# PR, and a temp git checkout whose scripts/handover/merge-on-green.sh is a stub
-# recording its argv. ready-check, the process table and the page sender are
-# seams. bash 3.2-safe.
-#
 # SILENT_GO_MERGE overrides the script under test.
 # Run: bash scripts/handover/chief-kit/test-silent-go-merge.sh
 # shellcheck disable=SC2016  # the stubs' bodies are single-quoted on purpose: they expand when the stub runs
@@ -28,9 +22,9 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
-_tmp="${TMPDIR:-/tmp}"; _tmp="${_tmp%/}"  # macOS TMPDIR ends in a slash; the script under test prints the canonical single-slash form
-WORK="$(mktemp -d "$_tmp/silent-go-merge-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/silent-go-merge-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+WORK="$(cd "$WORK" && pwd)" || exit 1
 
 STUB="$WORK/stub"
 mkdir -p "$STUB"

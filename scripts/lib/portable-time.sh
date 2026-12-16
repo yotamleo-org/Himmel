@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/portable-time.sh — SOURCED. File-time helpers that run on GNU and BSD userlands.
-#
-#   portable_mtime FILE            print FILE's mtime as epoch seconds (0 when unreadable)
-#   portable_touch_ago MIN FILE... set each FILE's mtime to MIN minutes ago (creates a missing file)
-#
-# GNU `stat -c %Y` / `touch -d '2 hours ago'` do not exist on stock macOS (BSD `stat -f %m`,
-# `touch -t`). Both helpers try the GNU form first, then the BSD form.
 
 portable_mtime() {
     stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0  # gnu-ok: GNU -c paired with BSD -f on this line  # swallow-ok: an unreadable file reads as epoch 0 (oldest)
