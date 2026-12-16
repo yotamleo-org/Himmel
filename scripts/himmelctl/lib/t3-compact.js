@@ -1,15 +1,25 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 const { shellQuote } = require('./helpers.js');
+const { resolveBash } = require('../../hooks/run-hook-with-bash.js');
 
 const UNITS = ['himmel-ui.service', 'himmel-mcp-measurements.service', 'himmel-telemetry-ingest.timer', 'himmel-telemetry-ingest.service'];
 const SIDECARS = ['-wal', '-shm'];
 const U4 = 'needs t3 thread list --include-subagents --all-projects and t3 thread delete';
+const REPO = path.resolve(__dirname, '..', '..', '..');
+const FIELDS = ['threadId', 'parentThreadId', 'relationshipToParent', 'settled', 'settledAt', 'openPullRequestCount', 'pendingBackgroundTasks', 'status'];
+const SETTLED_MS = 14 * 24 * 3600 * 1000;
+const PLAN_MS = 3600 * 1000;
+const APPLY_CAP = 50;
+const PR_LIMIT = 1000;
+const RESIDUAL = 'a side chat that is not a listed thread is not visible to the CLI; merged or closed PR bodies, vault documents and Jira comments are not searched; a delete cannot be undone, and a change between the last re-read and the delete is not fenced';
 
 function fileId(file) {
   const s = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
@@ -205,12 +215,210 @@ async function vacuum(deps) {
   }
 }
 
-async function run(argv, deps = {}) {
-  if (argv[0] === 'vacuum' && argv.length === 1) return vacuum(deps);
-  if (argv[0] === 'plan' || argv[0] === 'apply') {
-    console.error(`himmelctl t3-compact ${argv[0]}: ${U4}`);
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+function t3Cli(deps) {
+  const env = deps.env || process.env;
+  const base = path.resolve(env.T3CODE_HOME || path.join(env.HOME || os.homedir(), '.t3'));
+  const call = (cmd, args, cwd) => {
+    const r = spawnSync(cmd, args, { env, cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    if (r.error || r.status !== 0) throw new Error(`${path.basename(cmd)} ${args.join(' ')} failed: ${r.error ? r.error.message : `${r.stderr}`.trim()}`);
+    return r.stdout;
+  };
+  const t3 = (...args) => call(path.join(base, 'bin', 't3'), args);
+  const thread = (verb, ...args) => t3('thread', verb, '--base-dir', base, ...args);
+  return {
+    env,
+    base,
+    call,
+    hasU4() {
+      try {
+        const list = t3('thread', 'list', '--help');
+        return list.includes('--all-projects') && list.includes('--include-subagents') && /\bdelete\b/.test(t3('thread', '--help'));
+      } catch {
+        return false;
+      }
+    },
+    list() {
+      const items = JSON.parse(thread('list', '--all-projects', '--include-subagents', '--json'));
+      if (!Array.isArray(items)) throw new Error('thread list did not print an array');
+      for (const item of items) {
+        const missing = FIELDS.filter((f) => !item || !(f in item));
+        if (missing.length) throw new Error(`thread list item ${item && item.threadId} is missing ${missing.join(', ')}`);
+      }
+      return items;
+    },
+    show: (id) => sha256(thread('show', id, '--json')),
+    remove: (id) => thread('delete', id),
+  };
+}
+
+function isLeaf(item, items, now) {
+  return Boolean(item.parentThreadId)
+    && items.some((t) => t.threadId === item.parentThreadId)
+    && !items.some((t) => t.parentThreadId === item.threadId)
+    && item.settled === true
+    && now - Date.parse(item.settledAt) >= SETTLED_MS
+    && item.openPullRequestCount === 0
+    && Array.isArray(item.pendingBackgroundTasks) && item.pendingBackgroundTasks.length === 0;
+}
+
+function handoverFiles(root) {
+  const seen = new Set();
+  const found = { fleet: [], locks: [], verdicts: [] };
+  const walk = (dir) => {
+    const real = fs.realpathSync(dir);
+    if (seen.has(real)) return;
+    seen.add(real);
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const at = path.join(dir, entry.name);
+      const kind = entry.isSymbolicLink() ? fs.statSync(at, { throwIfNoEntry: false }) : entry;
+      if (!kind || entry.name === '.git') continue;
+      if (kind.isDirectory()) walk(at);
+      else if (entry.name.endsWith('.fleet.json')) found.fleet.push(at);
+      else if (at.includes(`${path.sep}.locks${path.sep}go${path.sep}`)) found.locks.push(at);
+      else if (path.relative(root, at).split(path.sep).includes('verdicts')) found.verdicts.push(at);
+    }
+  };
+  walk(root);
+  return found;
+}
+
+function references(deps, cli) {
+  const read = (files) => files.map((f) => `${path.basename(f)}\n${fs.readFileSync(f, 'utf8')}`).join('\n');
+  const cp = cli.env.CP_STATE_DIR || path.join(cli.env.HOME || os.homedir(), '.himmel', 'state', 'cp');
+  const prs = JSON.parse(cli.call('gh', ['pr', 'list', '--state', 'open', '--limit', String(PR_LIMIT), '--json', 'number,body'], REPO));
+  if (!Array.isArray(prs) || prs.length >= PR_LIMIT) throw new Error(`gh pr list did not return all open pull requests (limit ${PR_LIMIT})`);
+  const root = deps.handoverRoot || cli.call(resolveBash(), ['-c', '. "$1/scripts/lib/handover-path.sh" && . "$1/scripts/lib/go-gate.sh" && go_resolve_root "$1"', '_', REPO]).trim();
+  if (!root) throw new Error('the handover root did not resolve');
+  const found = handoverFiles(root);
+  return [
+    { source: `chief-target.json in ${cp}`, text: read([path.join(cp, 'chief-target.json')]) },
+    { source: `open PR bodies (${prs.length})`, text: prs.map((p) => p.body || '').join('\n') },
+    { source: `*.fleet.json manifests under ${root} (${found.fleet.length})`, text: read(found.fleet) },
+    { source: `GO locks (${found.locks.length})`, text: read(found.locks) },
+    { source: `verdict files (${found.verdicts.length})`, text: read(found.verdicts) },
+  ];
+}
+
+async function readIngest(env) {
+  const reader = await import(pathToFileURL(path.join(REPO, 'scripts', 'telemetry', 'read.mjs')).href);
+  const coverage = reader.readStoreCoverage(env, undefined, { sources: ['t3'] });
+  if (coverage.state !== 'ok') return { live: false, reason: coverage.t3?.reason || coverage.reason || coverage.state, covered: new Set() };
+  const db = reader.openTelemetryReader(env);
+  try {
+    return { live: true, covered: new Set(db.prepare('SELECT thread_id FROM t3_thread_attrs').all().map((r) => r.thread_id)) };
+  } finally {
+    db.close();
+  }
+}
+
+const planSha = ({ sha256: _, ...body }) => sha256(JSON.stringify(body));
+
+async function plan(deps) {
+  const say = deps.out || console.log;
+  const cli = t3Cli(deps);
+  if (!cli.hasU4()) {
+    say(`himmelctl t3-compact plan: ${U4}`);
     return 1;
   }
+  try {
+    const now = deps.now ? deps.now() : Date.now();
+    const items = cli.list();
+    const refs = references(deps, cli);
+    const ingest = await (deps.ingest || readIngest)(cli.env);
+    const sources = [...refs.map((r) => r.source), `telemetry ingest coverage (${ingest.live ? `${ingest.covered.size} threads` : `not live: ${ingest.reason}`})`];
+    const threads = items
+      .filter((t) => isLeaf(t, items, now))
+      .filter((t) => !refs.some((r) => r.text.includes(t.threadId)) && (!ingest.live || ingest.covered.has(t.threadId)))
+      .map((t) => ({ threadId: t.threadId, settledAt: t.settledAt, showSha256: cli.show(t.threadId) }));
+    const body = { v: 1, created: new Date(now).toISOString(), base: cli.base, applicable: ingest.live, residual: RESIDUAL, sources, threads };
+    body.sha256 = planSha(body);
+    const dir = path.join(cli.env.HOME || os.homedir(), '.himmel', 'state', 't3-compact');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, `plan-${body.created.replace(/[:.]/g, '-')}.json`);
+    fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    say(`${threads.length} of ${items.length} threads are deletable leaves`);
+    say(`sources checked:\n${sources.map((s) => `  ${s}`).join('\n')}`);
+    say(`not covered: ${RESIDUAL}`);
+    if (!ingest.live) say('NOT APPLICABLE: the telemetry ingest is not live; apply refuses this plan');
+    say(`plan: ${file}\nsha256: ${body.sha256}`);
+    return 0;
+  } catch (e) {
+    say(`t3-compact plan FAILED, no plan written: ${e.message}`);
+    return 1;
+  }
+}
+
+async function apply(argv, deps) {
+  const say = deps.out || console.log;
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 2) flags[argv[i]] = argv[i + 1];
+  const file = flags['--plan'];
+  const confirm = flags['--confirm'];
+  if (argv.length !== 4 || !file || !confirm) {
+    console.error('usage: himmelctl t3-compact apply --plan <file> --confirm <sha>');
+    return 2;
+  }
+  const cli = t3Cli(deps);
+  if (!cli.hasU4()) {
+    say(`himmelctl t3-compact apply: ${U4}`);
+    return 1;
+  }
+  const clock = deps.now || Date.now;
+  let body;
+  let refs;
+  try {
+    body = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (planSha(body) !== confirm || body.sha256 !== confirm) throw new Error('--confirm does not match the sha256 of the plan');
+    const age = clock() - Date.parse(body.created);
+    if (!(age >= 0 && age <= PLAN_MS)) throw new Error('the plan is older than 1 h; run plan again');
+    if (body.applicable !== true) throw new Error('the plan is marked not applicable');
+    if (body.base !== cli.base) throw new Error(`the plan is for ${body.base}, not ${cli.base}`);
+    refs = references(deps, cli);
+  } catch (e) {
+    say(`t3-compact apply refused, nothing deleted: ${e.message}`);
+    return 1;
+  }
+
+  const report = { deleted: [], skipped: [], pending: [], halted_reason: null };
+  let id = null;
+  try {
+    for (const entry of body.threads) {
+      if (report.deleted.length + report.pending.length >= APPLY_CAP) break;
+      id = entry.threadId;
+      const items = cli.list();
+      const item = items.find((t) => t.threadId === id);
+      const named = refs.find((r) => r.text.includes(id));
+      let reason = null;
+      if (!item) reason = 'not listed any more';
+      else if (named) reason = `named by ${named.source}`;
+      else if (!isLeaf(item, items, clock())) reason = 'no longer passes the leaf rule';
+      else if (cli.show(id) !== entry.showSha256) reason = 'show output changed since the plan';
+      if (reason) {
+        report.skipped.push({ threadId: id, reason });
+        continue;
+      }
+      cli.remove(id);
+      const until = Date.now() + (deps.pendingMs ?? 60000);
+      let listed = cli.list().some((t) => t.threadId === id);
+      while (listed && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        listed = cli.list().some((t) => t.threadId === id);
+      }
+      report[listed ? 'pending' : 'deleted'].push(id);
+    }
+  } catch (e) {
+    report.halted_reason = `at ${id}: ${e.message}`;
+  }
+  say(JSON.stringify(report));
+  return report.halted_reason ? 1 : 0;
+}
+
+async function run(argv, deps = {}) {
+  if (argv[0] === 'vacuum' && argv.length === 1) return vacuum(deps);
+  if (argv[0] === 'plan' && argv.length === 1) return plan(deps);
+  if (argv[0] === 'apply') return apply(argv.slice(1), deps);
   console.error('usage: himmelctl t3-compact <vacuum|plan|apply>');
   return 2;
 }

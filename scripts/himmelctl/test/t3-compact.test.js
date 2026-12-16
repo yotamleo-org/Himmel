@@ -95,12 +95,13 @@ test('a vacuum runs no sqlite3 argv but the read-only quick_check', async (t) =>
   for (const line of seen) assert.match(line, /^-readonly\|[^|]+statev2\.sqlite\|PRAGMA quick_check;\|$/);
 });
 
-test('plan and apply exit 1 with the U4 message', () => {
+test('plan and apply exit 1 with the U4 message on a CLI without U4', async (t) => {
+  const f = u4Fixture(t, { u4: false });
   for (const argv of [['plan'], ['apply', '--plan', 'x.json', '--confirm', 'abc']]) {
-    const r = spawnSync(process.execPath, [BIN, 't3-compact', ...argv], { encoding: 'utf8' });
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /needs t3 thread list --include-subagents --all-projects and t3 thread delete/);
+    assert.equal(await f.run(argv), 1, f.text());
+    assert.match(f.text(), /needs t3 thread list --include-subagents --all-projects and t3 thread delete/);
   }
+  assert.equal(f.threadCalls().every((c) => c.endsWith('--help')), true);
 });
 
 test('an unknown verb is a usage error', async (t) => {
@@ -387,4 +388,208 @@ test('macOS refuses', async (t) => {
   assert.equal(await f.run(), 1);
   assert.match(f.text(), /Linux only/);
   assert.deepEqual(f.calls(), []);
+});
+
+const NOW = Date.parse('2026-12-16T00:00:00Z');
+const OLD = '2026-11-01T00:00:00Z';
+const thread = (id, over = {}) => ({
+  threadId: id, parentThreadId: 'parent', relationshipToParent: 'subagent', settled: true, settledAt: OLD,
+  openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed', ...over,
+});
+const root = () => thread('parent', { parentThreadId: null, relationshipToParent: null });
+const U4_T3 = `#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+const dir = __dirname;
+const argv = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, 'calls.log'), 't3 ' + argv.join(' ') + '\\n');
+const read = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+const cfg = read('config.json');
+const threads = read('threads.json');
+if (argv.includes('--help')) {
+  if (argv[1] === 'list') console.log(cfg.u4 ? '--all-projects --include-subagents --json' : '--project --json');
+  else console.log(cfg.u4 ? 'list show delete' : 'list show');
+} else if (argv[1] === 'list') console.log(JSON.stringify(threads));
+else if (argv[1] === 'show') {
+  const id = argv[argv.length - 2];
+  console.log(JSON.stringify({ thread: threads.find((t) => t.threadId === id), messages: cfg.messages[id] || [] }));
+} else if (argv[1] === 'delete') {
+  const id = argv[argv.length - 1];
+  if (cfg.failDelete === id) { console.error('boom'); process.exit(1); }
+  if (cfg.keep !== id) fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify(threads.filter((t) => t.threadId !== id)));
+}
+`;
+
+function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
+  const f = fixture(t);
+  const bin = path.join(f.base, 'bin');
+  fs.writeFileSync(path.join(bin, 't3'), U4_T3, { mode: 0o755 });
+  const put = (n, v) => fs.writeFileSync(path.join(bin, n), JSON.stringify(v));
+  const get = (n) => JSON.parse(fs.readFileSync(path.join(bin, n), 'utf8'));
+  put('config.json', { u4, messages: {} });
+  put('threads.json', threads);
+  const cp = path.join(f.home, '.himmel', 'state', 'cp');
+  const handover = path.join(f.dir, 'handover');
+  fs.mkdirSync(cp, { recursive: true });
+  fs.mkdirSync(path.join(handover, 'u', 'repo', 'verdicts', 'q'), { recursive: true });
+  fs.mkdirSync(path.join(handover, '.locks', 'go'), { recursive: true });
+  fs.writeFileSync(path.join(cp, 'chief-target.json'), '{"chiefs":{}}');
+  sh(path.join(f.dir, 'bin', 'gh'), `cat "${path.join(f.dir, 'prs.json')}"`);
+  const setPrs = (v) => fs.writeFileSync(path.join(f.dir, 'prs.json'), JSON.stringify(v));
+  setPrs([]);
+  let covered = null;
+  Object.assign(f.deps, {
+    now: () => NOW,
+    handoverRoot: handover,
+    ingest: async () => ({ live: true, covered: new Set(covered || get('threads.json').map((x) => x.threadId)) }),
+    pendingMs: 0,
+  });
+  const planDir = path.join(f.home, '.himmel', 'state', 't3-compact');
+  const planFile = () => path.join(planDir, fs.readdirSync(planDir).find((n) => n.startsWith('plan-')));
+  const plan = () => JSON.parse(fs.readFileSync(planFile(), 'utf8'));
+  const threadCalls = () => {
+    const log = path.join(bin, 'calls.log');
+    return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+  };
+  return Object.assign(f, {
+    put, get, cp, handover, setPrs, planFile, plan, threadCalls,
+    cover: (ids) => { covered = ids; },
+    ids: () => plan().threads.map((x) => x.threadId),
+    apply: (over = {}) => f.run(['apply', '--plan', over.plan || planFile(), '--confirm', over.sha || plan().sha256]),
+    deletes: () => threadCalls().filter((c) => c.startsWith('t3 thread delete ')).map((c) => c.split(' ').pop()),
+    report: () => JSON.parse(f.text().split('\n').filter((l) => l.startsWith('{"deleted"')).pop()),
+  });
+}
+
+test('plan keeps only long-settled childless leaves and reads both U4 list flags', async (t) => {
+  const f = u4Fixture(t, { threads: [
+    root(),
+    thread('top', { parentThreadId: null, relationshipToParent: null }),
+    thread('leaf'),
+    thread('has-fork'), thread('fork-child', { parentThreadId: 'has-fork', relationshipToParent: 'fork', settled: false, settledAt: null }),
+    thread('has-sub'), thread('sub-child', { parentThreadId: 'has-sub', settled: false, settledAt: null }),
+    thread('orphan', { parentThreadId: 'gone' }),
+    thread('unsettled', { settled: false, settledAt: null }),
+    thread('fresh', { settledAt: '2026-12-10T00:00:00Z' }),
+    thread('open-pr', { openPullRequestCount: 1 }),
+    thread('background', { pendingBackgroundTasks: [{}] }),
+  ] });
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.deepEqual(f.ids(), ['leaf']);
+  assert.equal(f.threadCalls().some((c) => /thread list .*--all-projects --include-subagents --json/.test(c)), true);
+  assert.equal(f.plan().applicable, true);
+  assert.match(f.text(), new RegExp(f.plan().sha256));
+  for (const source of ['chief-target.json', 'open PR bodies', 'fleet.json', 'GO locks', 'verdict files', 'ingest']) assert.match(f.text(), new RegExp(source));
+  assert.deepEqual(f.deletes(), []);
+});
+
+for (const [name, seed] of [
+  ['chief-target.json', (f) => fs.writeFileSync(path.join(f.cp, 'chief-target.json'), '{"threadId":"leaf"}')],
+  ['an open PR body', (f) => f.setPrs([{ number: 1, body: 'thread leaf' }])],
+  ['a fleet manifest', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'x.fleet.json'), '{"t":"leaf"}')],
+  ['a GO lock', (f) => fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf')],
+  ['a verdict file', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf')],
+  ['an ingest that has not covered it', (f) => f.cover(['parent'])],
+]) {
+  test(`plan excludes a thread named by ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    seed(f);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
+for (const [name, seed] of [
+  ['chief-target.json is missing', (f) => fs.rmSync(path.join(f.cp, 'chief-target.json'))],
+  ['gh fails', (f) => sh(path.join(f.dir, 'bin', 'gh'), 'exit 1')],
+  ['the handover root is missing', (f) => { f.deps.handoverRoot = path.join(f.dir, 'nope'); }],
+  ['a list item lacks a field', (f) => f.put('threads.json', [{ threadId: 'leaf' }])],
+]) {
+  test(`plan refuses and writes nothing when ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    seed(f);
+    assert.equal(await f.run(['plan']), 1, f.text());
+    assert.throws(() => f.planFile());
+  });
+}
+
+test('a plan made without a live ingest is not applicable and apply refuses it', async (t) => {
+  const f = u4Fixture(t);
+  delete f.deps.ingest;
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.equal(f.plan().applicable, false);
+  assert.match(f.text(), /NOT APPLICABLE/);
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.deletes(), []);
+});
+
+test('apply deletes through the CLI and reads completion from the list', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), ['leaf']);
+  assert.deepEqual(f.report(), { deleted: ['leaf'], skipped: [], pending: [], halted_reason: null });
+});
+
+test('apply refuses a wrong sha, an edited plan and a plan older than 1 h', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  assert.equal(await f.apply({ sha: 'abc' }), 1);
+  const edited = f.plan();
+  edited.threads.push({ threadId: 'parent' });
+  const other = path.join(f.dir, 'edited.json');
+  fs.writeFileSync(other, JSON.stringify(edited));
+  assert.equal(await f.apply({ plan: other }), 1);
+  f.deps.now = () => NOW + 3600001;
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.deletes(), []);
+});
+
+for (const [name, change, why] of [
+  ['its show output changed by a PR link only', (f) => f.put('threads.json', f.get('threads.json').map((x) => (x.threadId === 'leaf' ? { ...x, pullRequests: ['#1'] } : x))), /changed/],
+  ['it gained a message', (f) => f.put('config.json', { u4: true, messages: { leaf: ['hi'] } }), /changed/],
+  ['it gained a child', (f) => f.put('threads.json', [...f.get('threads.json'), thread('new', { parentThreadId: 'leaf' })]), /leaf rule/],
+  ['it left the list', (f) => f.put('threads.json', [root()]), /not listed/],
+  ['an open PR now names it', (f) => f.setPrs([{ number: 2, body: 'leaf' }]), /named by/],
+]) {
+  test(`apply skips a thread when ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    await f.run(['plan']);
+    change(f);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.match(f.report().skipped[0].reason, why);
+  });
+}
+
+const leaves = (n) => [root(), ...Array.from({ length: n }, (_, i) => thread(`leaf-${i}`))];
+
+test('apply stops at 50 deletes', async (t) => {
+  const f = u4Fixture(t, { threads: leaves(52) });
+  await f.run(['plan']);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.equal(f.deletes().length, 50);
+  assert.equal(f.report().deleted.length, 50);
+});
+
+test('apply halts at the first failed delete and at a bad list', async (t) => {
+  const f = u4Fixture(t, { threads: leaves(3) });
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, failDelete: 'leaf-1' });
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.report().deleted, ['leaf-0']);
+  assert.match(f.report().halted_reason, /leaf-1/);
+  assert.deepEqual(f.deletes(), ['leaf-0', 'leaf-1']);
+  f.put('threads.json', [{ threadId: 'leaf-2' }]);
+  assert.equal(await f.apply(), 1);
+  assert.match(f.report().halted_reason, /missing/);
+  assert.deepEqual(f.deletes(), ['leaf-0', 'leaf-1']);
+});
+
+test('a thread still listed after delete is pending, not deleted', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, keep: 'leaf' });
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.report(), { deleted: [], skipped: [], pending: ['leaf'], halted_reason: null });
 });
