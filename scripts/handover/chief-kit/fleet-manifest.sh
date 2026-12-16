@@ -123,7 +123,7 @@ fleet_metadata() (
                 [ "$(printf '%s\n' "$control" | jq -r .target)" = "$target" ] || { echo 'fleet-manifest: conflicting target' >&2; exit 1; }
                 family=$(printf '%s\n' "$control" | jq -r .family) || exit 1
             else
-                family=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr 'A-F' 'a-f') || exit 1  # macOS has no procfs
+                family=$({ [ -r /proc/sys/kernel/random/uuid ] && cat /proc/sys/kernel/random/uuid; } || uuidgen | tr 'A-F' 'a-f') || exit 1
                 control=$(jq -nc --arg f "$family" --arg t "$now" --argjson n "$target" \
                     '{schema:1,family:$f,mode:"paused",generation:1,target:$n,updated:$t,reason:"initialized"}') || exit 1
                 printf '%s\n' "$control" | atomic_write "$anchor" || { echo 'fleet-manifest: cannot write anchor' >&2; exit 1; }
