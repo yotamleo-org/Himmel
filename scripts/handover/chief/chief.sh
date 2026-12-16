@@ -1809,7 +1809,7 @@ def cut(t, cap):
     s = max(t.rfind(". "), t.rfind("; "))
     t = t[:s + 1] if s >= cap // 2 else (t.rsplit(" ", 1)[0] if " " in t else t)
     return t.rstrip(",;: ") + " …"
-out, changed, k, used = [], 0, 0, 0
+out, changed, k, used, archive = [], 0, 0, 0, []
 for ln, head, reading in rows:
     if head is None:
         if not NOTE.match(ln): out.append(ln)
@@ -1817,7 +1817,9 @@ for ln, head, reading in rows:
     cap = base * 2 if k < 40 else base
     k += 1
     line = head + cut(reading, cap) if head else cut(reading, max(cap * 2, 100))
-    if line != ln: changed += 1
+    if line != ln:
+        changed += 1
+        if DONE.match(ln): archive.append([ln])
     used += len(line.encode()) + 1
     out.append(line)
 if used > budget:
@@ -1838,6 +1840,8 @@ for ln in src:
 full = list(prior)
 for u in units:
     if not u[0].strip() or u[0].startswith(">") or NOTE.match(u[0]) or DONE.match(u[0]): continue
+    if u not in full: full.append(u)
+for u in archive:
     if u not in full: full.append(u)
 parts, cur, size = [], [], 160
 for u in full:

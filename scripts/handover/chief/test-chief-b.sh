@@ -812,7 +812,7 @@ c49="$root/tester/b49/DEMO-nextleg-${today}C-chief.md"
 check "9649 direction budget: 30 rulings carry an index of at most 12000 bytes" "$([ "$(idx49 "$c49")" -le 12000 ] && echo yes || echo no)" "yes"
 check "9649 direction budget: an index within its budget prints no overrun warning" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
 first49="$(grep -m1 '^OPERATOR 11-05 AB, decision 901' "$c49" | cut -c1-90)"
-more49 "$c49" "$(dirm49 31 60)"
+more49 "$c49" "$(dirm49 31 60)" || check "9649 direction budget: 30 more rulings were added to the first successor doc" no yes
 out49="$(chief next --bucket b49 --doc "$c49" 2>&1)"; rc49=$?
 d49="$root/tester/b49/DEMO-nextleg-${today}D-chief.md"
 check "9649 direction budget: the second succession passes" "$rc49" "0"
@@ -822,6 +822,11 @@ check "9649 direction budget: the second succession in budget prints no overrun 
 mk91 f49 "(46) other ruling" "-" "$(dirm49 1 200)"; run91 f49
 check "9649 direction budget: 200 rulings pass" "$rc91" "0"
 check "9649 direction budget: an index held over its budget by the per-ruling floor prints the overrun, with its size" "$(printf '%s\n' "$out91" | grep -c 'Current direction index is [0-9]* bytes for 200 rulings, over its 12000-byte budget')" "1"
+long49="OPERATOR 11-05 AB, decision 5 (carry): $w49"
+mk91 h49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; comp92 h49; run91 h49
+check "9649 direction budget: a shortened-looking line with no full text in any companion passes" "$rc91" "0"
+check "9649 direction budget: that line is cut in the successor" "$(grep -cF -- "$long49" "$root/tester/h49/DEMO-nextleg-${today}C-chief.md")" "0"
+check "9649 direction budget: its text from before the cut is in a companion file" "$(cat "$root"/tester/h49/specs/decisions/chief-direction-"${today}"-p*.md | grep -cxF -- "$long49")" "1"
 xrun92() { rc92x=0; out92x="$(chief next --bucket "$2" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc92x=$?; doc92x="$root/tester/$2/DEMO-nextleg-${today}C-chief.md"; }
 xptr92() { grep -m 1 '^Full original text' "$doc92x" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'; }
 xmiss92() { local n=0 r; for r in $(xptr92); do [ -r "$root/tester/$1/$r" ] || n=$((n + 1)); done; echo "$n"; }
