@@ -52,7 +52,7 @@ require(lib).run(argv, { ingest: async () => ({ live: true, covered: ids() }) })
 EOF
 compact() { node "$w/compact.js" "$src/scripts/himmelctl/lib/t3-compact.js" "$@" 2>&1; }
 left() { node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).map((t) => t.threadId).join(" "))' "$HOME/.t3/bin/threads.json"; }
-show() { sed -e "s#$w#<w>#g"; }
+show() { sed -e "s#$w#<w>#g" -e "s#plan-[0-9TZ-]*[.]json#plan-<time>.json#g"; }
 
 echo "== 1. plan"
 planned="$(compact plan)"
