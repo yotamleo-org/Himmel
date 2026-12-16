@@ -383,6 +383,29 @@ test('--cancel signals only the process that holds the task lock, not a pid the 
   assert.ok(alive, 'the pid named by the pid file was signalled');
 });
 
+test('--cancel refuses a pid that has the task lock file open on fd 9 but does not hold the lock', async () => {
+  const f = fixture();
+  const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+  const holder = spawn(FLOCK, [lock, 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  await new Promise((r) => holder.stdout.once('data', r));
+  const bystander = spawn('bash', ['-c', 'exec 9<"$1"; echo open; exec cat', '_', lock], { stdio: ['pipe', 'pipe', 'ignore'] });
+  await new Promise((r) => bystander.stdout.once('data', r));
+  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
+  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
+  const survived = await new Promise((r) => {
+    bystander.once('exit', () => r(false));
+    bystander.stdout.once('data', () => r(true));
+    bystander.stdin.on('error', () => {});
+    bystander.stdin.write('ping\n');
+  });
+  bystander.kill('SIGKILL');
+  process.kill(-holder.pid, 'SIGKILL');
+  assert.equal(c.status, 3, c.stderr);
+  assert.match(c.stderr, /not the lock holder/);
+  assert.ok(survived, 'a process that only has the lock file open was signalled');
+});
+
 test('trusted dispatch: a console worker or relay cannot cancel a running call either', async () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');

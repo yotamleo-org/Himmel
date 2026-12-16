@@ -66,11 +66,12 @@ kill_tree() {
 lock_holder() {
   local want got
   if [ -d "/proc/$1/fd" ]; then
-    [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$2" ]
+    [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$2" ] || return 1
+    grep -Eq '^lock:.* FLOCK +ADVISORY +WRITE ' "/proc/$1/fdinfo/9" 2>/dev/null
   else
     want="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
-    got="$(PATH="$PATH:/usr/sbin" lsof -a -p "$1" -d 9 -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
-    [ -n "$got" ] && [ "$got" = "$want" ]
+    got="$(PATH="$PATH:/usr/sbin" lsof -a -p "$1" -d 9 -Fln 2>/dev/null)"
+    grep -qx 'lW' <<<"$got" && [ "$(sed -n 's/^n//p' <<<"$got" | head -n 1)" = "$want" ]
   fi
 }
 
