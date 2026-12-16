@@ -84,7 +84,7 @@ DAEMON_REL=scripts/station-ops/bypass-launchd.sh
 FIX="$TMP/fixture"
 mkdir -p "$FIX/scripts/station-ops" "$FIX/scripts/himmelctl/lib" "$FIX/scripts/lanes"
 cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$FIX/scripts/lanes/routing-table.json"
-ln -s "$REPO_ROOT/scripts/lib" "$FIX/scripts/lib"
+cp -R "$REPO_ROOT/scripts/lib" "$FIX/scripts/lib"
 ln -s "$REPO_ROOT/scripts/handover" "$FIX/scripts/handover"
 cp "$REPO_ROOT/$DAEMON_REL" "$FIX/$DAEMON_REL"
 cp "$REPO_ROOT/scripts/himmelctl/lib/bypass-flags.json" "$FIX/scripts/himmelctl/lib/bypass-flags.json"
@@ -99,10 +99,11 @@ setup() {
     : > "$D/bridge/inbound.jsonl"
     printf '%s=%s\nOTHER_FIXTURE_KEY=fixture_other_val\n' "$NAME" "$ROTATED" > "$FIX/.env"
 }
+TRACE=() TRACE_FLAG=()
 start() {
-    env -u CLAUDECODE BYPASSD_TEST_DIR="$D" BYPASSD_SEND="$tmp/send" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+    env -u CLAUDECODE ${TRACE[@]+"${TRACE[@]}"} BYPASSD_TEST_DIR="$D" BYPASSD_SEND="$tmp/send" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         HOME="$FHOME" BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
-        bash "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
+        bash ${TRACE_FLAG[@]+"${TRACE_FLAG[@]}"} "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
     DPID=$!
 }
 stop() { touch "$Q/stop"; wait "$DPID" 2>/dev/null; DPID=""; }
@@ -212,6 +213,109 @@ for kind in symlink tracked; do
     assert_eq "S $kind: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
     [ "$kind" = symlink ] || g -C "$FIX" rm -q --cached .env
     rm -f "$FIX/.env"
+done
+
+echo "== shell tracing never reaches a value"
+for mode in flag shellopts; do
+    setup "trace-$mode"
+    kr_seed "$NAME" "$STALE"
+    if [ "$mode" = flag ]; then TRACE_FLAG=(-x -v); else TRACE=(SHELLOPTS=xtrace:verbose); fi
+    start
+    TRACE=() TRACE_FLAG=()
+    req "$NAME" t1
+    wait_for "$D/sent" " → sync " || fail "X1 $mode: the ask was sent"
+    code=$(ask_code)
+    reply "$OPERATOR" "$OPERATOR" "go $code"
+    wait_for "$D/sent" "stored $NAME" || fail "X2 $mode: the reply says stored"
+    stop
+    assert_eq "X2 $mode: the daemon stored the key" "0" "$(kr_is "$NAME" "$ROTATED")"
+    assert_eq "X3 $mode: no value in output or trace" "0" "$(leaks)"
+done
+setup trace-check
+: > "$Q/daemon.log"; : > "$D/sent"
+req "$NAME" t2
+env -u CLAUDECODE HOME="$FHOME" BYPASSD_TEST_DIR="$D" TELEGRAM_ACCESS_PATH="$D/access.json" \
+    bash -x -v "$SUT" --check --bucket "$B" --request "$Q/t2.req" > "$D/daemon.out" 2>&1
+assert_eq "X4 --check under tracing still accepts" "yes" "$(grep -qx accepted "$D/daemon.out" && echo yes || echo no)"
+assert_eq "X4 --check: no value in output or trace" "0" "$(leaks)"
+
+echo "== the pending request is tampered with after the ask"
+REAL_DATE=$(command -v date)
+DBIN="$TMP/datebin"; mkdir -p "$DBIN"
+cat > "$DBIN/date" <<STUB
+#!/usr/bin/env bash
+if [ -e "\${TAMPER_FLAG:-/nonexistent}" ] && [ "\$*" = "-u +%FT%TZ" ]; then
+    how=\$(cat "\$TAMPER_FLAG"); rm -f "\$TAMPER_FLAG"
+    rm -f "\$TAMPER_PENDING"
+    [ "\$how" != symlink ] || ln -s "\$TAMPER_TARGET" "\$TAMPER_PENDING"
+fi
+exec "$REAL_DATE" "\$@"
+STUB
+chmod +x "$DBIN/date"
+for how in edit remove link race-remove race-symlink; do
+    setup "pending-$how"
+    kr_seed "$NAME" "$STALE"
+    printf 'untouched\n' > "$D/target"
+    TRACE=(TAMPER_FLAG="$D/flag" TAMPER_PENDING="$Q/p1.req.pending" TAMPER_TARGET="$D/target" PATH="$DBIN:$PATH")
+    start
+    TRACE=()
+    req "$NAME" p1
+    wait_for "$D/sent" " → sync " || fail "P $how: the ask was sent"
+    code=$(ask_code)
+    case $how in
+        edit) printf 'kind=secret-sync\nname=OTHER_FIXTURE_KEY\nchief=HIMMEL-nextleg-chief\nrecommend=go\n' > "$Q/p1.req.pending" ;;
+        remove) rm -f "$Q/p1.req.pending" ;;
+        link) cp "$Q/p1.req.pending" "$D/target"; rm -f "$Q/p1.req.pending"; ln -s "$D/target" "$Q/p1.req.pending" ;;
+        race-*) printf '%s' "${how#race-}" > "$D/flag" ;;
+    esac
+    cp "$D/target" "$D/target.before"
+    reply "$OPERATOR" "$OPERATOR" "go $code"
+    wait_for "$D/sent" "held $NAME" || fail "P $how: the reply says held" "$(cat "$D/sent" 2>/dev/null)"
+    stop
+    assert_eq "P $how: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+    assert_eq "P $how: the other key was not stored" "1" "$(kr_is OTHER_FIXTURE_KEY fixture_other_val)"
+    assert_eq "P $how: the link target is unchanged" "yes" "$(cmp -s "$D/target" "$D/target.before" && echo yes || echo no)"
+    assert_eq "P $how: the request is not done" "no" "$([ -e "$Q/p1.req.done" ] && echo yes || echo no)"
+done
+
+echo "== the digest tool fails"
+setup nodigest
+kr_seed "$NAME" "$STALE"
+mkdir -p "$D/shabin"; printf '#!/bin/sh\nexit 1\n' > "$D/shabin/sha256sum"; cp "$D/shabin/sha256sum" "$D/shabin/shasum"
+chmod +x "$D/shabin/sha256sum" "$D/shabin/shasum"
+TRACE=(PATH="$D/shabin:$PATH")
+start
+TRACE=()
+req "$NAME" h1
+for _ in $(seq 100); do [ -f "$Q/h1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+stop
+assert_eq "H refused when the request cannot be hashed" "yes" "$([ -f "$Q/h1.req.refused" ] && echo yes || echo no)"
+assert_eq "H no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
+
+echo "== a changed secret dependency is not run"
+for dep in load-dotenv.sh himmel-secrets test-run-guard himmel-tmp.sh; do
+    f="$FIX/scripts/lib/$dep"
+    cp -p "$f" "$TMP/dep.orig"
+    tamper() { { head -n 1 "$TMP/dep.orig"; echo ": > '$D/ran'"; tail -n +2 "$TMP/dep.orig"; } > "$f"; }
+    setup "dep-start-$dep"
+    tamper
+    start
+    wait_for "$D/daemon.out" "uncommitted changes" || fail "D $dep: start is refused" "$(cat "$D/daemon.out")"
+    assert_contains "D $dep: start names the file" "scripts/lib/$dep has uncommitted changes" "$(cat "$D/daemon.out")"
+    stop
+    cp -p "$TMP/dep.orig" "$f"
+    setup "dep-live-$dep"
+    kr_seed "$NAME" "$STALE"
+    start
+    wait_for "$Q/daemon.log" "start pid=" || fail "D $dep: started"
+    tamper
+    req "$NAME" d1
+    for _ in $(seq 100); do [ -f "$Q/d1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+    stop
+    cp -p "$TMP/dep.orig" "$f"
+    assert_eq "D $dep: a change while running is refused" "yes" "$([ -f "$Q/d1.req.refused" ] && echo yes || echo no)"
+    assert_eq "D $dep: the changed file never ran" "no" "$([ -e "$D/ran" ] && echo yes || echo no)"
+    assert_eq "D $dep: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
 done
 
 echo "== bad requests"

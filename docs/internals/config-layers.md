@@ -298,7 +298,9 @@ and checks it with `same-value`. The value goes through a pipe only, never an
 argument, message, log or file. The ask, the log and the reply name just the
 key: `stored <NAME>` or `held <NAME>`. A name that is not a plain env
 identifier, a key missing from `.env`, a git-tracked `.env` or a `no` reply is
-refused and the keyring is unchanged.
+refused and the keyring is unchanged. So is a request when a script the sync runs
+(`load-dotenv.sh`, `himmel-secrets`, `test-run-guard`, `himmel-tmp.sh`) differs
+from the commit the daemon started on.
 
 Details: check C75 (`C75-keyring`, `C75-secrets`) in `scripts/himmel-doctor.sh`.
 

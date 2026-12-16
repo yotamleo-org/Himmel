@@ -39,6 +39,8 @@
 # 2 a start check failed.
 # Exit 0 stopped or expired; 3 already running (the only code the unit does not restart); 2 refused to start; 1 any other failure.
 set -uo pipefail
+set +x +v
+unset BASH_XTRACEFD BASH_ENV
 
 die() { echo "bypass-launchd: $*" >&2; exit 2; }
 SERVICE='' MANAGED='' PW_HOME=''
@@ -143,8 +145,9 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 [ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
 LIB_REL=scripts/hooks/t3-maintainer-lib.sh
+SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh)
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
-for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL"; do
+for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}"; do
     gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || die "$p has uncommitted changes in $REPO: commit or restore it, then start again"
 done
 HEAD_SHA=$(gitd rev-parse HEAD 2>/dev/null) || die "cannot read HEAD of $REPO"
@@ -152,6 +155,8 @@ L_SELF=$(gitd rev-parse --verify -q "$HEAD_SHA:$SELF_REL" 2>/dev/null) || die "c
 L_TIERS=$(gitd rev-parse --verify -q "$HEAD_SHA:$TIER_REL" 2>/dev/null) || die "cannot read $TIER_REL at HEAD"
 L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 L_LIB=$(gitd rev-parse --verify -q "$HEAD_SHA:$LIB_REL" 2>/dev/null) || L_LIB=''
+L_SS=()
+for p in "${SS_RELS[@]}"; do L_SS+=("$(gitd rev-parse --verify -q "$HEAD_SHA:$p" 2>/dev/null)"); done
 LOADED="${L_SELF:0:12}/${L_TIERS:0:12}/${L_REG:0:12}/${L_LIB:0:12}"
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
@@ -223,7 +228,15 @@ send() {
     heartbeat
     return 0
 }
-sha256_text() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d" " -f1; }
+sha256_text() {
+    local h
+    if command -v sha256sum >/dev/null 2>&1; then h=$(printf '%s' "$1" | sha256sum 2>/dev/null) || return 1
+    else h=$(printf '%s' "$1" | shasum -a 256 2>/dev/null) || return 1; fi
+    h=${h%% *}
+    [[ "$h" =~ ^[0-9a-f]{64}$ ]] || return 1
+    printf '%s' "$h"
+}
+req_unchanged() { local h; h=$(sha256_text "$REQ_TEXT") && [ "$h" = "$1" ]; }
 field() { printf '%s\n' "$REQ_TEXT" | sed -n "s/^$1=//p" | head -n 1; }
 req_load() {
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -377,8 +390,17 @@ check_route_step() {
     return 1
 }
 
+ss_pinned() {
+    local i=0 p
+    for p in "${SS_RELS[@]}"; do
+        [ -n "${L_SS[$i]}" ] && [ -f "$REPO/$p" ] && [ "$(gitd hash-object -- "$REPO/$p" 2>/dev/null)" = "${L_SS[$i]}" ] || return 1
+        i=$((i + 1))
+    done
+}
 ss_sync() {
     (
+        set +x +v
+        ss_pinned || exit 7
         # shellcheck source=scripts/lib/load-dotenv.sh
         . "$REPO/scripts/lib/load-dotenv.sh" >/dev/null 2>&1 || exit 3
         ss_root=$(_load_dotenv_primary_for "$REPO" 2>/dev/null) || exit 3
@@ -406,6 +428,7 @@ check_secret_sync() {
     case $rc in
         0) ;;
         4) REASON="secret-sync: the .env is tracked by git, the resolver does not serve it"; return 1 ;;
+        7) REASON="secret-sync: a script it runs differs from the commit the daemon started on"; return 1 ;;
         *) REASON="secret-sync: $ss_name has no value in the .env"; return 1 ;;
     esac
     case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
@@ -765,6 +788,11 @@ stale_now() {
     [ "$t" = "$L_TIERS" ] || c+="${c:+, }bypass-flag-tiers.tsv"
     [ "$r" = "$L_REG" ] || c+="${c:+, }bypass-flags.json"
     [ "$l" = "$L_LIB" ] || c+="${c:+, }t3-maintainer-lib.sh"
+    local i=0 p
+    for p in "${SS_RELS[@]}"; do
+        [ "$(gitd rev-parse --verify -q "$h:$p" 2>/dev/null)" = "${L_SS[$i]}" ] || c+="${c:+, }${p##*/}"
+        i=$((i + 1))
+    done
     [ -n "$c" ] || return 1
     STALE_CAUSE="$c changed"
 }
@@ -1030,7 +1058,7 @@ t3_go_prologue() {
         send bypass-refusal "bypass $request_kind $base: your go was not used, bypass-launchd runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again."
         t3_cleanup "$base"; hold; return 3
     fi
-    if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
+    if ! req_load "$req.pending" || ! req_unchanged "$rsha"; then
         t3_after_refuse "$req" "the request changed since the ask"; return 1
     fi
     return 0
@@ -1107,6 +1135,13 @@ after_t3_send_go() {
     return 0
 }
 
+req_grant() {
+    local f=$1 tmp
+    tmp=$(mktemp "$f.XXXXXX") || return 1
+    printf '%s%s' "$REQ_TEXT" "$2" >"$tmp" && [ -f "$f" ] && [ ! -L "$f" ] && mv -f -- "$tmp" "$f" && return 0
+    rm -f -- "$tmp"; return 1
+}
+
 after_secret_sync_go() {
     local req=$1 code=$2 rsha=$3 rc
     if ! live; then
@@ -1118,7 +1153,7 @@ after_secret_sync_go() {
         send bypass-refusal "bypass secret-sync $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         hold; return 3
     fi
-    if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
+    if ! req_load "$req.pending" || ! req_unchanged "$rsha"; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (the request changed since the ask)"
         send bypass-refusal "bypass secret-sync $base: held $ss_name, the request changed since the ask. Nothing ran."; return 0
     fi
@@ -1126,7 +1161,7 @@ after_secret_sync_go() {
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
         send bypass-refusal "bypass secret-sync $base: held $ss_name, $REASON. Nothing ran."; return 0
     fi
-    printf 'granted_at=%s\ngo=%s\n' "$(date -u +%FT%TZ)" "$code" >>"$req.pending" || {
+    req_grant "$req.pending" "granted_at=$(date -u +%FT%TZ)"$'\n'"go=$code"$'\n' || {
         mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
         send bypass-failed "bypass secret-sync $base: held $ss_name, your go was not recorded (the request file cannot be written). Nothing ran."
         return 0
@@ -1219,7 +1254,7 @@ while :; do
             mv "$req.pending" "$req.expired"; log "REFUSED after go $name (the go expired)"
             send bypass-refusal "bypass launch $name: your go expired after 6 h. Nothing ran."; continue
         fi
-        if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
+        if ! req_load "$req.pending" || ! req_unchanged "$rsha"; then
             mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
             send bypass-refusal "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
         fi
@@ -1257,14 +1292,14 @@ Expires 6 h"
             log "ASK $base peer-untaint session=$ut_sid class=$UT_CLASS files=${#UT_ENTRIES[@]} pairs=$UT_NPAIRS ticket=$ticket chief=$chief"
             send bypass-ask "$(untaint_ask_text)"
         elif [ "$request_kind" = secret-sync ]; then
-            rsha=$(sha256_text "$REQ_TEXT")
+            rsha=$(sha256_text "$REQ_TEXT") || { refuse "$req" "cannot hash the request"; continue; }
             mv "$req" "$req.pending" || continue
             log "ASK $base kind=secret-sync name=$ss_name chief=$chief"
             send bypass-ask "go $code → sync $ss_name from .env into the keyring · no $code → refuse
 $word
 Expires 6 h"
         elif [ "$request_kind" = t3-maintainer-launch ] || [ "$request_kind" = t3-maintainer-send ]; then
-            rsha=$(sha256_text "$REQ_TEXT")
+            rsha=$(sha256_text "$REQ_TEXT") || { refuse "$req" "cannot hash the request"; continue; }
             if [ "$request_kind" = t3-maintainer-launch ]; then src=$brief tcopy="$W/t3m-$base.brief"; ask_bsha=$bsha
             else src=$message tcopy="$W/t3m-$base.msg"; ask_wt=$s_wt ask_branch=$s_branch; fi
             (umask 077; mkdir -p "$W" && cp -- "$src" "$tcopy") 2>/dev/null || { refuse "$req" "cannot copy the file"; continue; }
@@ -1292,7 +1327,7 @@ $word$tags
 Expires 6 h"
             fi
         else
-            rsha=$(sha256_text "$REQ_TEXT")
+            rsha=$(sha256_text "$REQ_TEXT") || { refuse "$req" "cannot hash the request"; continue; }
             sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
             mv "$req" "$req.pending"
             log "ASK $base model=$model chief=$chief flags=$flags effort=${effort:-default} decision=${decision:-none} sha=${sha:0:12}${brake:+ brake=off}"
