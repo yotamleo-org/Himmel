@@ -11,7 +11,6 @@ w="$(mktemp -d "${TMPDIR:?}/ev-11713.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 root="$PWD"
 mkdir -p "$w/bin" "$w/cwd" "$w/cache" "$w/emptyroot"
-: > "$w/emptyroot/.env"
 
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -48,7 +47,7 @@ chmod +x "$w/bin/gh"
 run() {
     rm -rf "$w/cache"; mkdir -p "$w/cache"
     ( cd "$w/cwd" && PATH="$w/bin:$PATH" GHC_ROWS="$w/rows" CHECK_CI_CACHE_DIR="$w/cache" \
-        GH_READ_ENV_ROOT="$w/emptyroot" HIMMEL_SECRETS_KEYRING=off HOME="$w" \
+        GH_READ_ENV_ROOT="$w/emptyroot" HOME="$w" \
         CHECK_CI_SLEEP_CMD=true CHECK_CI_SETTLE=0 CR_APP=0 CR_PROFILE=none GH_BUDGET_PREFLIGHT=0 \
         CHECK_CI_WATCH_INTERVAL=1 GH_BUDGET_JITTER_MAX=0 \
         bash "$root/scripts/check-ci.sh" 42 --max-wait 60 >"$w/out" 2>"$w/err" )

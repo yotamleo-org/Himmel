@@ -12,13 +12,6 @@
 #                             unreadable)
 #
 # A name matches only when the whole context equals a line of the file.
-#
-# Also non-gating: every check run of the macos-cadence workflow, under any
-# trigger (dispatched, scheduled or PR). Its jobs are named
-# "macos-cadence / <job>", so the match is the exact prefix NGC_WORKFLOW_PREFIX
-# (HIMMEL-11713). The cadence is advisory; branch protection never requires it.
-#
-#   ngc_workflow_rows         stdin rows, only those of that workflow
 
 _NGC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _NGC_FILE="$_NGC_DIR/non-gating-contexts.txt"
