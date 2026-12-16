@@ -327,7 +327,7 @@ check "json-key remove control: parent not created by install is kept" "$(jq -c 
 prov_read_cleanup
 
 reset
-printf '%s' '{"projects":{"/p":{"hasTrustDialogAccepted":true,"allowedTools":[]}}}' > "$C1"
+printf '%s' '{"projects":{"/p":{"hasTrustDialogAccepted":true,"allowedTools":["Bash"]}}}' > "$C1"
 prov_begin --iid P3 --writer t
 prov_record create json-key "$C1" --unit /projects/~1p/hasTrustDialogAccepted --pre-absent --post-json true \
     --field parent_created=true --scope user --class code --row workspace-trust
@@ -335,7 +335,31 @@ prov_end ok
 prov_read_load
 u=$(u_for --path "$C1")
 prov_read_apply "$u" remove
-check "json-key remove control: non-empty created parent is kept" "$(jq -c . "$C1")" '{"projects":{"/p":{"allowedTools":[]}}}'
+check "json-key remove control: created parent holding a value the user set is kept" "$(jq -c . "$C1")" '{"projects":{"/p":{"allowedTools":["Bash"]}}}'
+prov_read_cleanup
+
+reset
+printf '%s' '{"projects":{"/other":{"x":1},"/p":{"hasTrustDialogAccepted":true,"allowedTools":[],"mcpServers":{},"projectOnboardingSeenCount":0,"hasClaudeMdExternalIncludesApproved":false}}}' > "$C1"
+prov_begin --iid P4 --writer t
+prov_record create json-key "$C1" --unit /projects/~1p/hasTrustDialogAccepted --pre-absent --post-json true \
+    --field parent_created=true --scope user --class code --row workspace-trust
+prov_end ok
+prov_read_load
+u=$(u_for --path "$C1")
+prov_read_apply "$u" remove
+check "json-key remove + parent_created: created parent left holding only empty defaults is dropped" "$(jq -c . "$C1")" '{"projects":{"/other":{"x":1}}}'
+prov_read_cleanup
+
+reset
+printf '%s' '{"projects":{"/p":{"hasTrustDialogAccepted":true,"allowedTools":[]}}}' > "$C1"
+prov_begin --iid P5 --writer t
+prov_record create json-key "$C1" --unit /projects/~1p/hasTrustDialogAccepted --pre-absent --post-json true \
+    --field parent_created=false --scope user --class code --row workspace-trust
+prov_end ok
+prov_read_load
+u=$(u_for --path "$C1")
+prov_read_apply "$u" remove
+check "json-key remove control: a parent that pre-existed is kept even when only defaults remain" "$(jq -c . "$C1")" '{"projects":{"/p":{"allowedTools":[]}}}'
 prov_read_cleanup
 
 reset

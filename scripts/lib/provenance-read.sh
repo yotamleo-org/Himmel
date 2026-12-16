@@ -563,7 +563,7 @@ prov_read_apply() {
                 pcreated=$(printf '%s' "$u" | jq '.fields.parent_created == true')
                 jq --argjson p "$patharr" --argjson pc "$pcreated" '
                     delpaths([$p])
-                    | if ($pc and ($p|length) > 1 and ((getpath($p[:-1]) // null) == {})) then delpaths([$p[:-1]]) else . end
+                    | if ($pc and ($p|length) > 1 and ((getpath($p[:-1]) // null) | type == "object" and all(.[]; . == null or . == false or . == 0 or . == "" or . == [] or . == {}))) then delpaths([$p[:-1]]) else . end
                 ' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
             else
                 local backup val eff_sha
