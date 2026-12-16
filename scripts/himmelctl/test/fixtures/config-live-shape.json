@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "luna": {
+    "vaultPath": "/fixture/luna",
+    "cadence": {
+      "enabled": false,
+      "schedules": {
+        "fetchHealth": { "time": "01:30" },
+        "harvest": { "time": "02:00" },
+        "synthesize": { "time": "03:00" },
+        "health": { "time": "04:00", "day": "SUN" }
+      },
+      "models": { "harvest": "placeholder", "synthesize": "placeholder", "health": "placeholder" }
+    },
+    "phi": { "declared": false }
+  },
+  "bridge": {
+    "enabled": false,
+    "envPath": "/fixture/env",
+    "whisper": { "cli": null, "model": "placeholder.bin", "modelPath": "/fixture/model.bin" }
+  },
+  "vm": { "mode": "remote", "remote": { "ssh": "user@host", "port": 22, "identity": "/fixture/id" } },
+  "jira": { "sectorField": "customfield_00000" },
+  "reports": { "report_day": "local", "shift_idle_min": 60, "shift_cuts": ["08:00", "20:00"], "shift_min_run_h": 4 },
+  "overlays": { "lanes": {}, "critics": {} },
+  "policy": {
+    "HIMMEL_FLEET_CAP": "4",
+    "peer_taint_scope": ["himmel"],
+    "guards": { "read-clamp": "warn" },
+    "limits": { "fleetCap": 4, "subagentCaps": { "spawnDepth": 1 } },
+    "workflowGuards": { "subagent_park": true }
+  },
+  "features": {},
+  "t3": {
+    "instance_allowlist": ["placeholder"],
+    "instance_narrow": ["placeholder"],
+    "relay_instances": ["placeholder"],
+    "maintainer_hooks_require_telegram": false
+  },
+  "egress": { "google_private_corpora_ok": false, "firecrawl_base_url": "https://firecrawl.example.invalid" },
+  "graphify": {
+    "salus_ollama_cloud_ok": false,
+    "semantic_api_ok": false,
+    "choices": { "version": 1, "corpora": [], "primary": "none" }
+  },
+  "telegram": { "default_chief": "placeholder", "chats": { "general": { "id": "-1" } }, "bridgeEgress": { "-1001": true } },
+  "api_lane": { "judge_subscription_fallback_ok": false },
+  "models": { "gpt": "placeholder" },
+  "lane_grants": { "codex": ["net-read"] },
+  "lane_grants_origin": "github.com/OWNER/NAME",
+  "lane_grants_hosts": { "codex": { "allow": ["example.invalid"] } }
+}

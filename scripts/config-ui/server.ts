@@ -53,6 +53,7 @@ import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
+import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import { accountCreate, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
@@ -955,7 +956,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
       if (path === "/api/review-gate") { const g = writeGate(env, b as Record<string, unknown>); return json(redactOut(g.body), g.status); }
       if (path === "/api/api-roles") { const r = await saveRoles(b as Record<string, unknown>, env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices") { const g = await writeGraph(b as Record<string, unknown>, env); return json(redactOut(g.body), g.status); }
+      if (path === "/api/graph-choices") { const g = await writeGraph(b as Record<string, unknown>, env, { session }); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap") {
         const lock = acquireLock(lockPath);
         if ("busy" in lock) return json({ error: lock.busy }, 409);
@@ -965,10 +966,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return json(redactOut(c.body), c.status);
       }
       if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>); return json(redactOut(v.body), v.status); }
+      if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>, { session }); return json(redactOut(v.body), v.status); }
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
-      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, serviceMode: !!opts.noIdle, session }));
+      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
       if (path === "/api/board/drift-refresh") return driftRefreshRoute();
@@ -1060,6 +1061,11 @@ async function readPassword(): Promise<string> {
 
 if (import.meta.main && process.argv.includes("--set-login")) {
   const user = process.argv[process.argv.indexOf("--set-login") + 1] ?? "";
+  const gate = operatorGate.check({ requireTty: true });
+  if (!gate.ok) {
+    console.error(`himmelctl: ui: setting a login is operator-only: ${gate.reasons.join("; ")}`);
+    process.exit(1);
+  }
   try {
     writeLogin(loginPath(process.env), user, await readPassword());
     console.error(`himmelctl: ui: login set for ${user}`);

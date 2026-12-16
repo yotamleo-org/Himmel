@@ -10,11 +10,6 @@
 # denial. There is deliberately NO env bypass - a bypass an agent can request is
 # the thing this hook exists to remove.
 #
-# WIRING: listed in EXPECTED_SCRIPT_ORDER in wire-hook-bash.mjs
-# (Bash chain and Edit|Write chain, right after block-bank-lift-writes.sh) and
-# wired in .claude/settings.json and .codex/hooks.json. `node
-# scripts/hooks/wire-hook-bash.mjs --check` proves the three agree.
-#
 # DENIES
 #   Bash - the command text names the config file (`.himmel` and `config.json`
 #     both present, in any quoting/spelling that keeps the two literals) unless
@@ -76,7 +71,6 @@
 # scanned as raw text and denied when it names the file; otherwise allowed
 # (failing closed on every unparseable call would lock a session out of every
 # tool for a hook bug; scripts/hooks/CLAUDE.md fail-open-vs-closed rule).
-#
 #
 # Hook I/O: JSON on stdin; exit 0 = allow, exit 2 = block (stderr shown).
 # Platform guard: bash 3.2-safe (no mapfile, no associative arrays).
@@ -221,6 +215,27 @@ names_guarded_file() {
 
 CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
 
+PASSWD_CFG="" PASSWD_DONE=0
+passwd_cfg_lookup() {
+    [ "$PASSWD_DONE" = 0 ] || return 0
+    PASSWD_DONE=1
+    local raw
+    raw=$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path 2>/dev/null) || raw="" # swallow-ok: an empty result leaves the $HOME comparison, which already ran
+    [ -n "$raw" ] || return 0
+    raw=$(hook_resolve_m "$raw" 2>/dev/null) || return 0 # swallow-ok: as above; the textual .himmel/config.json rules still deny
+    fold_to "$raw"; PASSWD_CFG="$FOLDED"
+}
+is_passwd_cfg() {
+    case "$1" in */.himmel/config.json) ;; *) return 1 ;; esac
+    passwd_cfg_lookup
+    [ -n "$PASSWD_CFG" ] && [ "$1" = "$PASSWD_CFG" ]
+}
+deny_passwd_cfg() {
+    ATTEMPT=edit ATTEMPT_FILE="$PASSWD_CFG"
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    deny "$1"
+}
+
 operand_clean() {
     local w="${1//[\"\']/}" re='^[0-9]*[<>(]+(.*)$'
     if [[ "$w" =~ $re ]]; then w="${BASH_REMATCH[1]}"; fi
@@ -341,6 +356,7 @@ check_one() {
     if [ -n "$fr" ] && [ "$fr" = "$FOLDED" ]; then
         deny "$t target $p resolves to ~/.himmel/config.json"
     fi
+    is_passwd_cfg "$fr" && deny_passwd_cfg "$t target $p resolves to the passwd-home config.json"
     case "$fr" in */.himmel/project.conf) deny "$t target $p resolves to a project file ($r)" ;; esac
     case "$fr" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "$t target $p resolves to an outside-review store ($r)" ;; esac
     deny_station_env "$t" "$p" "$r"
@@ -482,6 +498,7 @@ EOF
                 roles_path "$r" && deny "an apply_patch target resolves to the API role map ($r)"
                 fold_to "$r"; f_r="$FOLDED"
                 [ "$f_r" = "$f_cfg_res" ] && deny "an apply_patch target resolves to ~/.himmel/config.json"
+                is_passwd_cfg "$f_r" && deny_passwd_cfg "an apply_patch target resolves to the passwd-home config.json"
                 case "$f_r" in */.himmel/project.conf) deny "an apply_patch target resolves to a project file ($r)" ;; esac
                 case "$f_r" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "an apply_patch target resolves to an outside-review store ($r)" ;; esac
                 deny_station_env apply_patch "$r" "$r"
@@ -517,7 +534,12 @@ while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7
     lcv=${lcv/"\\$_e"/"$_ch"}
     [ "${#lcv}" -lt "$_n" ] || deny "the command carries an escape (\\$_e) the guard cannot decode"
 done
+_bsnl=$'\\\n'
+_joined="${lcv//"$_bsnl"/}"
+_decoded="$lcv"
 lcv=$(printf '%s' "$lcv" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
+cfg_text="$lcv"
+[ "$_joined" = "$_decoded" ] || cfg_text=$(printf '%s' "$_joined" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
 _ckw='(config-audit|config_audit|config-restore|_ca_(js|node|restore))'
 if [[ "$lc" =~ $_ckw ]] || [[ "$lcv" =~ $_ckw ]]; then
     _plain="the config audit or restore helper is named with shell expansion; spell it plainly (a \$NAME/ path prefix is fine), e.g. bash \"\$HIMMEL_REPO/scripts/lib/config-audit.sh\" list"
@@ -541,6 +563,100 @@ fi
 if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
     deny "a session runs api-roles.mjs write. Only the operator maps API roles (the config UI, or node scripts/lib/api-roles.mjs write at their own prompt); read-only: api-roles.mjs check"
 fi
+
+deny_cli() {
+    ATTEMPT=config-cli ATTEMPT_FILE="$STATION_DIR/config.json"
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    REMEDY="    Run it in your own terminal, not through a session or a ! prefix.
+    himmelctl config list and get stay allowed. Text that only mentions such a
+    command is passed from a file (a commit -F or --body-file)."
+    deny "$1"
+}
+
+OPEN_PATHS="" OPEN_LOADED=0
+open_paths_load() {
+    [ "$OPEN_LOADED" = 0 ] || return 0
+    OPEN_LOADED=1
+    OPEN_PATHS=$(jq -r 'if (.sections | type) == "array" and (.sections | length) > 0 then .sections[] | select(.protected == false) | .path | ascii_downcase else error("no sections") end' \
+        "${BASH_SOURCE[0]%/*}/../himmelctl/lib/config-keys.json" 2>/dev/null) || OPEN_PATHS=""
+}
+config_path_open() {
+    local path="$1" entry
+    case "$path" in critics|critics.*) path="overlays.$path" ;; esac
+    for entry in $OPEN_PATHS; do
+        case "$path" in "$entry"|"$entry".*) return 0 ;; esac
+    done
+    return 1
+}
+
+check_config_segment() {
+    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0
+    case "$seg" in *$'\001'*) seg_cut=1; seg="${seg//$'\001'/}" ;; esac
+    for w in $seg; do
+        if [ "$seen" = 0 ]; then
+            if [ "$first" = 1 ]; then
+                while :; do case "$w" in "("*|"{"*) w="${w#?}" ;; *) break ;; esac; done
+                [ -n "$w" ] || continue
+                first=0
+            fi
+            if [ "$invoker" = 1 ]; then
+                [ "$w" != config ] || seen=1
+                continue
+            fi
+            base="${w##*/}"
+            case "$base" in
+                himmelctl|himmelctl.js|bin.js|standalone.js) invoker=1 ;;
+                himmel) [ "$position" = 0 ] || invoker=1 ;;
+            esac
+            case "$w" in
+                exec|command|env) position=1 ;;
+                -c) case "${previous##*/}" in bash|sh) position=1 ;; *) position=0 ;; esac ;;
+                *=*) ;;
+                -*) ;;
+                *) position=0 ;;
+            esac
+            case "$w" in -*) ;; *) previous="$w" ;; esac
+            continue
+        fi
+        case "$w" in
+            --dry-run) dry=1 ;;
+            --yes) yes=1 ;;
+            -*) ;;
+            *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"; fi ;;
+        esac
+    done
+    [ "$seen" = 1 ] || return 0
+    case "$verb" in list|get) return 0 ;; esac
+    open_paths_load
+    [ -n "$OPEN_PATHS" ] || deny_cli "config-keys.json has no readable sections, so only himmelctl config list and get are allowed (fail-closed)"
+    case "$verb" in
+        "") [ "$seg_cut" = 0 ] || deny_cli "a himmelctl config verb built by a command substitution"; return 0 ;;
+        migrate) { [ "$dry" = 1 ] && [ "$yes" = 0 ]; } || deny_cli "himmelctl config migrate without --dry-run alone"; return 0 ;;
+        *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config verb that the guard cannot read" ;;
+        set|reset) [ -n "$path" ] || deny_cli "himmelctl config $verb with no readable path" ;;
+    esac
+    [ -n "$path" ] || return 0
+    case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
+    config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
+}
+
+check_config_cli() {
+    # shellcheck disable=SC2016
+    local t="$cfg_text" seg redirect nl=$'\n' cut=$'\001\n' sub='$(' tick='`'
+    case "$t" in *config*) ;; *) return 0 ;; esac
+    for redirect in '>&' '&>' '>|'; do t="${t//"$redirect"/>}"; done
+    t="${t//"$sub"/$cut}"
+    t="${t//"$tick"/$cut}"
+    t="${t//[;&|)]/$nl}"
+    set -f
+    while IFS= read -r seg; do
+        check_config_segment "$seg"
+    done <<EOF
+$t
+EOF
+    set +f
+}
+check_config_cli
 
 cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
 [ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
