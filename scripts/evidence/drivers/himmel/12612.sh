@@ -14,7 +14,7 @@ mkdir -p "$w/h/claude"
 { git init -q "$w/r" && git -C "$w/r" remote add origin https://github.com/example/Repo.git; } || fail "no scratch repository"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/bin/sh' 'case "$*" in' \
-  '  "auth status"*) echo "${GH_OUT:-X Failed to log in to github.com account u (keyring): the token is invalid}"; exit 1 ;;' \
+  '  "auth status"*) echo "${GH_OUT:-X Failed to log in to github.com account u: the token is invalid}"; exit 1 ;;' \
   '  *branches/main/protection*) echo "gh: HTTP 401 Bad credentials" >&2; exit 1 ;;' 'esac' 'exit 1' > "$w/gh"
 chmod +x "$w/gh"
 
