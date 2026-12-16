@@ -544,8 +544,9 @@ check "P3: artifact-mode prompt carries none of the gate markers" "$(markers_in 
 check "FP1: gate asks for (3) impact" "$(grepq "$pp_gpt" -F '(3) impact: who is affected and how often' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'do NOT withhold'" "$(grepq "$pp_gpt" -F 'do NOT withhold' && echo yes || echo no)" "yes"
-check "AC6: diff prompt exempts a change that misses its claimed behaviour from 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER — downgrade, do not drop. EXCEPTION: a change that does not deliver the behaviour it claims is at least Important' && grepq "$pp_gpt" -F '"pick the LOWER" does not apply' && echo yes || echo no)" "yes"
-check "AC6: artifact prompt exempts a change that misses its claimed behaviour from 'pick the LOWER'" "$(grepq "$pp_art" -F 'pick the LOWER — downgrade, do not drop. EXCEPTION: a change that does not deliver the behaviour it claims is at least Important' && grepq "$pp_art" -F '"pick the LOWER" does not apply' && echo yes || echo no)" "yes"
+AC6_RULE='- When uncertain between two severities, pick the LOWER — downgrade, do not drop. EXCEPTION: a change that does not deliver the behaviour it claims is at least Important, and "pick the LOWER" does not apply to it (nor to security, data-loss or a removed or weakened guard).'
+check "AC6: diff prompt carries the whole tie-break line, exemption included" "$(grepq "$pp_gpt" -Fx -- "$AC6_RULE" && echo yes || echo no)" "yes"
+check "AC6: artifact prompt carries the whole tie-break line, exemption included" "$(grepq "$pp_art" -Fx -- "$AC6_RULE" && echo yes || echo no)" "yes"
 stale_rc=0; grepq "$pp_gpt$pp_art" -F 'auto-filed as deferred issues' || stale_rc=$?
 check "AC6: both prompts name the review ledger and neither says Suggestions are auto-filed as deferred issues" "$(grepq "$pp_gpt" -F 'recorded fix or drop decision in the review ledger' && grepq "$pp_art" -F 'recorded fix or drop decision in the review ledger' && [ "$stale_rc" = 1 ] && echo yes || echo no)" "yes"
 check "P5: gate names removed or weakened guard" "$(grepq "$pp_gpt" -F 'removed or weakened guard' && echo yes || echo no)" "yes"
