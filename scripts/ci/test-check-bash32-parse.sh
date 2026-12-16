@@ -129,6 +129,20 @@ GIT_INDEX_FILE=nonexistent row "U13 an inherited index env does not empty the sw
 cp "$t/stub-smart" "$t/one/shopt" || exit 1
 row "U14 a builtin name is never turned into a local file" 2 "cannot find shopt" "$t/one" --bash shopt
 
+repo "$t/gb"
+mkdir -p "$t/gb/s/bin" "$t/gb/bin" || exit 1
+echo ':' >"$t/gb/ok.sh"
+git -C "$t/gb" add ok.sh || exit 1
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" >"$t/gb/s/bin/git"
+printf '#!/bin/sh\nexit 1\n' >"$t/gb/bin/git"
+chmod +x "$t/gb/s/bin/git" "$t/gb/bin/git" || exit 1
+PATH="bin:$PATH" row "U15 a relative PATH entry cannot switch git across the cd to the root" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
+
+mkdir -p "$t/nlbin" || exit 1
+cp "$t/stub-smart" "$t/nlbin/b32nl" || exit 1
+cp "$t/stub5" "$t/nlbin/b32nl"$'\n' || exit 1
+PATH="$t/nlbin:$PATH" row "U16 a trailing newline in a parser name never selects the newline-free sibling" 2 "not bash 3.2: 5.3" "$t/one" --bash $'b32nl\n'
+
 stub stub-dot <<'EOF'
 [ "$1" = -c ] && { echo 3.2; exit 0; }
 for f in "$@"; do :; done

@@ -69,7 +69,9 @@ else
     case "$bash32" in
         */*) ;;
         *)
-            bash32="$(type -P -- "$bash32")" || refuse "cannot find $2"
+            bash32="$(type -P -- "$bash32" && printf x)" || refuse "cannot find $2"
+            bash32=${bash32%x}
+            bash32=${bash32%$'\n'}
             case "$bash32" in
                 */*) ;;
                 *) refuse "cannot find $2" ;;
@@ -111,14 +113,19 @@ parse "$work/red.sh"
 [ "$is_syntax" -eq 1 ] || refuse "bash at $bash32 failed the RED control without a syntax error (rc=$rc)"
 echo "self-check: bash 3.2 at $bash32; valid control ok; RED control rejected"
 
-top="$(git rev-parse --show-toplevel && printf x)"
+git_bin="$(type -P git && printf x)" || refuse "cannot find git"
+git_bin=${git_bin%x}
+git_bin=${git_bin%$'\n'}
+case "$git_bin" in /*) ;; *) git_bin="$PWD/$git_bin" ;; esac
+[ -f "$git_bin" ] && [ -x "$git_bin" ] || refuse "cannot find git"
+top="$("$git_bin" rev-parse --show-toplevel && printf x)"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 top=${top%x}
 top=${top%$'\n'}
 cd "$top" || refuse "cannot enter $top"
 unset GIT_LITERAL_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_GLOB_PATHSPECS GIT_ICASE_PATHSPECS
-git ls-files -z -- '*.sh' >"$work/files"
+"$git_bin" ls-files -z -- '*.sh' >"$work/files"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 
