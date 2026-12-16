@@ -1739,5 +1739,17 @@ assert_eq "T83 the rolled-back file is left alone" "$t83_mine" "$(sha_of "$V/doc
 run_upgrade --yes --take docs/./guide.md >/dev/null 2>&1; rc=$?
 assert_eq "T83 --take with a non-canonical path is a usage error" "2" "$rc"
 
+T="$TMP/t84-repo/templates/x"; V="$TMP/t84-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+t84_git() { git -C "$TMP/t84-repo" -c user.email=t@t -c user.name=t "$@"; }
+t84_git init -q; t84_git add -A; t84_git commit -qm a
+cp "$T/docs/guide.md" "$TMP/t84-a.md"
+run_upgrade --yes >/dev/null 2>&1
+printf '# template doc b\n' > "$T/docs/guide.md"; t84_git commit -qam b
+cp "$T/docs/guide.md" "$V/docs/guide.md"
+cp "$TMP/t84-a.md" "$T/docs/guide.md"; ver "$T" 1.1.0; t84_git commit -qam revert
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T84 a release that reverts to the last installed content upgrade rc" "0" "$rc"
+assert_eq "T84 the partial-upgrade copy is refreshed" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi
