@@ -819,6 +819,7 @@ check "9649 direction budget: the second succession passes" "$rc49" "0"
 check "9649 direction budget: after 30 more rulings the earlier shortened lines are cut again and the index holds 12000 bytes" "$([ "$rc49" -eq 0 ] && [ "$(idx49 "$d49")" -le 12000 ] && echo yes || echo no)" "yes"
 check "9649 direction budget: a line cut again still starts with its earlier reading" "$(grep -cF -- "$(printf '%s' "$first49" | cut -c1-70)" "$d49")" "1"
 check "9649 direction budget: the second succession in budget prints no overrun warning" "$(printf '%s\n' "$out49" | grep -c 'over its .*-byte budget')" "0"
+check "9649 direction budget: a companion holds the full original of the first ruling" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB (BINDING, carry to every successor; decision 901)' | sed 's/^[1-9][0-9]*$/held/')" "held"
 check "9649 direction budget: a line cut again adds no second copy of a ruling whose full text a companion holds" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB, decision 901')" "0"
 mk91 f49 "(46) other ruling" "-" "$(dirm49 1 200)"; run91 f49
 check "9649 direction budget: 200 rulings pass" "$rc91" "0"
@@ -828,6 +829,9 @@ mk91 h49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"
 check "9649 direction budget: a shortened-looking line with no full text in any companion passes" "$rc91" "0"
 check "9649 direction budget: that line is cut in the successor" "$(grep -cF -- "$long49" "$root/tester/h49/DEMO-nextleg-${today}C-chief.md")" "0"
 check "9649 direction budget: its text from before the cut is in a companion file" "$(cat "$root"/tester/h49/specs/decisions/chief-direction-"${today}"-p*.md | grep -cxF -- "$long49")" "1"
+mk91 i49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/i49/specs/decisions"
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/i49/$rel92"; run91 i49
+check "9649 direction budget: a line whose wording another ruling's companion text shares keeps its own text in a companion" "$(cat "$root"/tester/i49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long49")" "1"
 xrun92() { rc92x=0; out92x="$(chief next --bucket "$2" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc92x=$?; doc92x="$root/tester/$2/DEMO-nextleg-${today}C-chief.md"; }
 xptr92() { grep -m 1 '^Full original text' "$doc92x" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'; }
 xmiss92() { local n=0 r; for r in $(xptr92); do [ -r "$root/tester/$1/$r" ] || n=$((n + 1)); done; echo "$n"; }

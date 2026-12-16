@@ -1841,11 +1841,15 @@ full = list(prior)
 for u in units:
     if not u[0].strip() or u[0].startswith(">") or NOTE.match(u[0]) or DONE.match(u[0]): continue
     if u not in full: full.append(u)
-blob = "\n".join("\n".join(u) for u in prior)
 for u in archive:
-    held = u[0][DONE.match(u[0]).end():]
+    dm = DONE.match(u[0])
+    held = u[0][dm.end():]
     if held.endswith(" …"): held = held[:-2]
-    if u not in full and not (held and held in blob): full.append(u)
+    who = re.split(r"[,(:]", dm.group(0))[0].strip()
+    dn = re.search(r"decisions? ([\d, ]+)", dm.group(0))
+    nums = re.findall(r"\d+", dn.group(1)) if dn else []
+    same = any(p[0].startswith(who) and set(nums) <= set(re.findall(r"\d+", p[0])) and held in "\n".join(p) for p in prior)
+    if u not in full and not (held and same): full.append(u)
 parts, cur, size = [], [], 160
 for u in full:
     need = sum(len(x.encode()) + 1 for x in u) + 1
