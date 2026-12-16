@@ -16,7 +16,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir "$w/bin"
 cat > "$w/bin/ps" <<'STUB'
 #!/usr/bin/env bash
-cat "$PS_FIXTURE"
+cat "$PS_FIXTURE" # read-sink-ok: hermetic ps stub, the driver sets PS_FIXTURE to its own scratch file
 STUB
 chmod +x "$w/bin/ps"
 
