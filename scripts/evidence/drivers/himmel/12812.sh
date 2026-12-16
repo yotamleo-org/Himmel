@@ -16,13 +16,13 @@ trap 'rm -rf -- "$base"' EXIT
 base="$(cd "$base" && pwd -P)" || setup_error tmpdir
 evd="$base/tmp/claude-$(id -u)"
 { mkdir -p "$evd" && chmod 700 "$evd"; } || setup_error evidence-dir
-mkdir -p "$base/root" "$base/home/.config/himmel" "$base/tmp" || setup_error dirs
-printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$base/home/.config/himmel/go-hmac.key"
+mkdir -p "$base/root" "$base/h/.config/himmel" "$base/tmp" || setup_error dirs
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$base/h/.config/himmel/go-hmac.key"
 
 run() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT \
         -u HIMMEL_API_LANE -u HIMMEL_API_CHAIN -u HIMMEL_API_FALLBACK -u ANTHROPIC_API_KEY -u HIMMEL_REPO \
-        HOME="$base/home" HANDOVER_DIR="$base/root" USER_SLUG=tuser HIMMEL_TMP_ROOT="$base/tmp" \
+        HOME="$base/h" HANDOVER_DIR="$base/root" USER_SLUG=tuser HIMMEL_TMP_ROOT="$base/tmp" \
         CLAUDE_CODE_SESSION_ID=ev-12812 HIMMEL_CEILINGS_LEDGER="$base/no-ledger.tsv" \
         bash "$repo/$1" "${@:2}"
 }
