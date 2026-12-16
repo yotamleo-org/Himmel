@@ -827,6 +827,9 @@ check "9649 direction budget: an index held over its budget by the per-ruling fl
 mk91 g49 "(46) other ruling" "-" "$(dirm49 1 150)"; run91 g49
 check "9649 direction budget: 150 rulings that fit once the first 40 get less than double the floor print no overrun" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
 check "9649 direction budget: 150 rulings hold 12000 bytes" "$([ "$(idx49 "$root/tester/g49/DEMO-nextleg-${today}C-chief.md")" -le 12000 ] && echo yes || echo no)" "yes"
+path49="OPERATOR 11-05 AB (BINDING, carry to every successor; decision 777): Never run scripts/evidence/drivers/himmel/9649.sh and keep every other word of this ruling in view as well"
+mk91 k49 "(46) other ruling" "-" "$(dirm49 1 50)"$'\n\n'"$path49"$'\n\n'"$(dirm49 51 150)"; run91 k49
+check "9649 direction budget: a reading with a long path after a short prefix is cut inside the path, not back to the prefix" "$(grep -c '^OPERATOR 11-05 AB, decision 777: Never run scripts/' "$root/tester/k49/DEMO-nextleg-${today}C-chief.md")" "1"
 long49="OPERATOR 11-05 AB, decision 5 (carry): $w49"
 mk91 h49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; comp92 h49; run91 h49
 check "9649 direction budget: a shortened-looking line with no full text in any companion passes" "$rc91" "0"

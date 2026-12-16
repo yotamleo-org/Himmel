@@ -1809,7 +1809,8 @@ def cut(t, cap):
     if len(t.encode()) <= cap: return t
     t = t.encode()[:cap].decode("utf-8", "ignore")
     s = max(t.rfind(". "), t.rfind("; "))
-    t = t[:s + 1] if s >= cap // 2 else (t.rsplit(" ", 1)[0] if " " in t else t)
+    sp = t.rsplit(" ", 1)[0] if " " in t else ""
+    t = t[:s + 1] if s >= cap // 2 else (sp if len(sp.encode()) >= cap // 2 else t)
     return t.rstrip(",;: ") + " …"
 out, changed, k, used, archive = [], 0, 0, 0, []
 for ln, head, reading in rows:
@@ -1825,7 +1826,7 @@ for ln, head, reading in rows:
     used += len(line.encode()) + 1
     out.append(line)
 if used > budget:
-    sys.stderr.write("warning: the Current direction index is %d bytes for %d rulings, over its %d-byte budget (CHIEF_DIRECTION_BUDGET_BYTES): each ruling keeps a head and a reading of at least 40 bytes, so it cannot be cut further; the full text is in the companion files\n" % (used, k, budget))
+    sys.stderr.write("warning: the Current direction index is %d bytes for %d rulings, over its %d-byte budget (CHIEF_DIRECTION_BUDGET_BYTES): each ruling keeps a head and a reading cut to a cap of at least 40 bytes, so it cannot be cut further; the full text is in the companion files\n" % (used, k, budget))
 if not changed: sys.exit(1)
 prior = []
 for ln in src:
