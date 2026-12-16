@@ -1,4 +1,4 @@
-// GET /api/agui/fleet — bus edges and the per-row bus counts, built from the himmel-bus collector (busEvents).
+// GET /api/agui/fleet and /api/agui/fleet-edges — bus edges and the per-row bus counts, built from the himmel-bus collector (busEvents).
 import { test, expect, afterEach } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +32,8 @@ async function boot(seed: boolean) {
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return { ...s, root, dir };
 }
-const fleet = async (port: number) => (await fetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } })).json();
+const read = async (port: number, path: string) => (await fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Himmel-Token": TOKEN } })).json();
+const fleet = async (port: number) => ({ ...(await read(port, "/api/agui/fleet")), ...(await read(port, "/api/agui/fleet-edges")) });
 
 test("edges count each from→to pair; rows carry unacked, undelivered and unbound", async () => {
   const { port } = await boot(true);

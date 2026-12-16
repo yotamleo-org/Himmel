@@ -1,10 +1,11 @@
 // Shared read-only rollup for the Tool health page and chief board.
 // Denominators live in eval-runs metadata; class/recovery rows come from worker-failures.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readlinkSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { estimateProfileListing } from './profile-listing.mjs';
 import { chainLogPaths, memberOfGuardClass, readDenyRows, rollupChain } from './chain-incidents.mjs';
 import { t3Evals } from './t3-tool-health.mjs';
@@ -16,9 +17,42 @@ const rate = (n, d) => d !== null && d > 0 ? n / d : null;
 const dayOf = (t) => Number.isFinite(t) && Math.abs(t) <= 8640000000000000 ? new Date(t).toISOString().slice(0, 10) : null;
 export const UNKNOWN_TOOL = '(unknown)';
 const inferredTool = (cls) => cls.startsWith('error/') ? cls.slice(6).split(':')[0] : cls.startsWith('suite/') ? 'Bash' : cls.startsWith('denied/') ? UNKNOWN_TOOL : null;
+const parseRows = (text) => text.split('\n').flatMap((l) => { try { const r = JSON.parse(l); return r && typeof r === 'object' ? [r] : []; } catch { return []; } });
 function readRows(path) {
-  try { return readFileSync(path, 'utf8').split('\n').flatMap((l) => { try { const r = JSON.parse(l); return r && typeof r === 'object' ? [r] : []; } catch { return []; } }); }
+  try { return parseRows(readFileSync(path, 'utf8')); }
   catch { return []; }
+}
+const observability = (name) => fileURLToPath(new URL(`../../observability/${name}`, import.meta.url));
+function canonical(path) {
+  let at = path;
+  for (let hop = 0; hop < 40; hop++) {
+    try { return realpathSync(at); } catch { try { at = resolve(dirname(at), readlinkSync(at)); } catch { break; } }
+  }
+  return at;
+}
+function hasArchives(path) {
+  const real = canonical(path);
+  const prefix = `${basename(real)}.`;
+  const manifest = `${real}.manifest.json`;
+  return (existsSync(manifest) && (existsSync(real) || JSON.parse(readFileSync(manifest, 'utf8')).generation > 0))
+    || existsSync(`${real}.journal.json`)
+    || (existsSync(dirname(real)) && readdirSync(dirname(real)).some((n) => n.startsWith(prefix) && n.endsWith('.jsonl.zst')));
+}
+function readEvalRows(path, env) {
+  try {
+    if (!hasArchives(path)) {
+      const rows = readRows(path);
+      if (!hasArchives(path)) return { rows };
+    }
+    const args = [observability('compact-ledgers.mjs'), '--registry', env.HIMMEL_LEDGER_REGISTRY || observability('ledgers.json'), '--id', 'eval-runs', '--read'];
+    for (let attempt = 0; ; attempt++) {
+      const out = spawnSync('node', args, { env: { ...env, HIMMEL_EVAL_RUNS_LEDGER: resolve(path) }, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 60_000 });
+      if (out.status === 0) return { rows: parseRows(out.stdout) };
+      const why = String(out.stderr || out.error?.message || '').trim();
+      if (attempt >= 20 || !why.includes('ledger lock busy')) return { error: `eval-runs archive unreadable: ${why}` };
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  } catch (e) { return { error: `eval-runs archive unreadable: ${e.message}` }; }
 }
 const strOrNull = (v) => v === null || typeof v === 'string';
 export const LAUNCH_OUTCOMES = ['attempt-started', 'refused', 'launched', 'already-running', 'indeterminate', 'postlaunch-error'];
@@ -74,7 +108,9 @@ export function readToolHealth(env = process.env, query = new URLSearchParams(),
     : estimateListing ? estimateProfileListing({ configDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude') }) : {};
   const viaStore = uiReadsTelemetry(env);
   const snap = viaStore ? readToolHealthTelemetry(env, undefined, { now }) : null;
-  const evals = snap ? snap.legs?.rows ?? [] : readRows(env.HIMMEL_EVAL_RUNS_LEDGER || join(home, '.himmel', 'eval-runs.jsonl'));
+  const legacy = snap ? null : readEvalRows(env.HIMMEL_EVAL_RUNS_LEDGER || join(home, '.himmel', 'eval-runs.jsonl'), env);
+  if (legacy?.error) return { ...rollupToolHealth([], [], query, now), state: 'incomplete', reason: legacy.error };
+  const evals = snap ? snap.legs?.rows ?? [] : legacy.rows;
   if (snap && t3 !== undefined) t3 = snap.t3;
   const merged = Array.isArray(t3) ? t3Evals(t3, new Set(evals.flatMap((r) => r?.eval === 'leg-trajectory' && typeof r.run_id === 'string' && Array.isArray(r.meta?.tool_health) && r.meta.tool_health.length ? [r.run_id] : []))) : null;
   const rollup = rollupToolHealth(merged ? [...evals, ...merged.evals] : evals,

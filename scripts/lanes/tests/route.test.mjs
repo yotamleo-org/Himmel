@@ -283,7 +283,9 @@ const QUIET = { WORKER_SESSION_JIRA_STATUS: '0' };
 const LEDGER = join(makeTmpDir('route-cli-ledger-'), 'route-ledger.jsonl');
 function routeCli(args, env = {}, table = []) {
   const run = (extra, ledger) => spawnSync(process.execPath, [ROUTE, ...table, ...args, ...extra], {
-    encoding: 'utf8', cwd: REPO, env: { ...process.env, ...env, HIMMEL_ROUTE_LEDGER: ledger }, timeout: 30000,
+    encoding: 'utf8', cwd: REPO, timeout: 30000,
+    env: { ...process.env, HOME: bankHome, ...env, HIMMEL_ROUTE_LEDGER: ledger,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_LANE_POLICY_PATH: join(bankHome, 'lane-policy.json') },
   });
   const result = run([], env.HIMMEL_ROUTE_LEDGER ?? LEDGER);
   if (args[0] === 'verify' && result.status === 1 && out(result).no_reason) {
@@ -897,7 +899,7 @@ const lintOf = (mutate, inputs = INPUTS) => {
   mutate(t);
   return lintTable(t, inputs);
 };
-const fixtureAgent = (file) => ({ file, ...frontmatter(join(HERE, 'fixtures/route/lint', file)) });
+const fixtureAgent = () => ({ file: 'fixture.md', name: 'fixture', description: 'A leaf helper fixture.', model: 'haiku', effort: 'medium', disallowedTools: ['Agent'] });
 
 test('table lint: every agent pin equals its row base value, and the real table lints clean', () => {
   assert.deepEqual(lintTable(REAL, INPUTS), []);
@@ -959,7 +961,7 @@ test('table lint (I7): the real files carry the paragraphs, and removing one is 
     assert.equal(a.body, lines.slice(lines.indexOf('---', 1) + 1).join('\n'), `${a.name}: the body is exactly what follows the frontmatter`);
   }
   assert.equal(stripFrontmatter('---\n---\nbody\n---\nmore\n'), 'body\n---\nmore\n', 'an empty block does not swallow the body up to a later rule');
-  const inherits = (fixture, body) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent('disallowed-agent.md'), name: 'fixture', ...fixture, body }] });
+  const inherits = (fixture, body) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(), ...fixture, body }] });
   assert.match(inherits({}, PARAGRAPHS.keep)[0], /fixture.*real-check paragraph/, 'an omitted tools key inherits the editing tools');
   assert.deepEqual(inherits({ disallowedTools: ['Agent', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] }, PARAGRAPHS.keep), [], 'a helper whose editing tools are all removed needs no real-check paragraph');
   assert.deepEqual(inherits({ tools: ['Read', 'Edit'], disallowedTools: ['Agent', 'Edit'] }, PARAGRAPHS.keep), [], 'a listed tool that is also disallowed is not an editing tool');
@@ -994,43 +996,8 @@ test('table lint: a changed field naming no ruling is reported', () => {
   assert.match(lintOf((t) => { rowOf(t, 'H6').ruling.class = 'because I said so'; })[0], /H6.*class.*decision number/);
 });
 
-test('table lint: a leaf row whose agent file can spawn is reported; a file that disallows the Agent tool passes', () => {
-  const withAgent = (file) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(file), name: 'fixture', body: `${INPUTS.paragraphs.keep} ${INPUTS.paragraphs.check}` }] });
-  assert.match(withAgent('no-tools.md')[0], /H2.*fixture.*spawn/);
-  assert.match(withAgent('tools-task.md')[0], /H2.*fixture.*spawn/);
-  assert.deepEqual(withAgent('disallowed-agent.md'), []);
+test('table lint: a row naming an agent type with no agent file is reported', () => {
   assert.match(lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'missing-file'; rowOf(t, 'H2').today.agent_type = 'missing-file'; })[0], /H2.*missing-file.*no agent file/);
-});
-
-const GUARD = join(REPO, 'scripts', 'hooks', 'guard-subagent-model.sh');
-const guardOnHaiku = (type, { project = REPO } = {}) => {
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: project, HOME: makeTmpDir('route-i5-home-'), ROUTE_GUARD_OK: '1', HIMMEL_ROUTE_LEDGER: join(makeTmpDir('route-i5-ledger-'), 'ledger.jsonl') };
-  delete env.SUBAGENT_MODEL_OK;
-  const input = JSON.stringify({ tool_name: 'Agent', tool_input: { model: 'haiku', subagent_type: type, prompt: 'read the page' } });
-  return spawnSync(BASH_BIN, [GUARD], { input, encoding: 'utf8', env, timeout: 30000 }).status;
-};
-const lintSaysSpawns = (file) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(file), name: 'fixture', body: `${INPUTS.paragraphs.keep} ${INPUTS.paragraphs.check}` }] }).some((g) => /fixture.*spawn/.test(g));
-
-test('I5: the leaf type of every Haiku helper row is allowed on Haiku by guard-subagent-model.sh, as the table lint says', () => {
-  const leaves = REAL.rows.filter((r) => r.family === 'helper' && r.proposed.class === 'leaf');
-  assert.deepEqual(leaves.map((r) => r.id).sort(), ['H1', 'H10', 'H11', 'H2']);
-  assert.deepEqual(lintTable(REAL, INPUTS).filter((g) => /spawn/.test(g)), []);
-  for (const row of leaves) {
-    const type = route({ kind: row.kinds[0] }).agent_type;
-    assert.ok(type, `${row.id} names no agent type, so a Haiku call on it could land on a type that spawns`);
-    assert.equal(guardOnHaiku(type), 0, `${row.id}: a Haiku call on ${type} is refused`);
-  }
-});
-
-test('I5: a Haiku call on a type that can spawn is refused by the guard exactly where the table lint reports it', () => {
-  for (const [file, spawns] of [['no-tools.md', true], ['tools-task.md', true], ['disallowed-agent.md', false]]) {
-    const project = makeTmpDir('route-i5-project-');
-    mkdirSync(join(project, '.claude', 'agents'), { recursive: true });
-    cpSync(join(HERE, 'fixtures/route/lint', file), join(project, '.claude', 'agents', file));
-    const type = fixtureAgent(file).name;
-    assert.equal(lintSaysSpawns(file), spawns, `${file}: lint`);
-    assert.equal(guardOnHaiku(type, { project }), spawns ? 2 : 0, `${file}: guard`);
-  }
 });
 
 test('table lint: reason rules have exactly two typed keys', () => {
@@ -1252,7 +1219,7 @@ function repoCopy(fenceBody) {
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-  cpSync(join(REPO, 'scripts', 'lib', 'supported-models.cjs'), join(dir, 'scripts', 'lib', 'supported-models.cjs'));
+  for (const f of ['supported-models.cjs', 'judge-calibration.mjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
@@ -1479,17 +1446,17 @@ test('an ask row of verify --helper carries need_effort, true with the flag and 
   assert.deepEqual(asks.map((r) => r.asked.need_effort), [false, true]);
 });
 
-test('--delta-judge on a judge-ro call routes J2; --escalation on a judge call records the legacy reason; both on general-purpose are ignored; console-judge is unmapped', () => {
+test('--delta-judge on a judge-ro call routes J2; a bare --escalation is no reason; both flags on general-purpose are ignored; console-judge is unmapped', () => {
   const dir = makeTmpDir('route-judge-');
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
   const delta = helperCli(['--agent-type', 'judge-ro', '--delta-judge', 'abc1234', '--model', 'sonnet', '--effort', 'high'], env);
   assert.equal(delta.status, 0, delta.stdout + delta.stderr);
   assert.equal(out(delta).route.rule, 'J2');
   const before = rowsOf(dir).length;
-  const escalation = helperCli(['--agent-type', 'judge', '--escalation', '--model', 'opus', '--effort', 'high'], env);
-  assert.equal(escalation.status, 0);
-  assert.equal(out(escalation).route.rule, 'J1');
-  assert.equal(rowsOf(dir).at(-1).reason_source, 'ESCALATION');
+  const escalation = helperCli(['--agent-type', 'judge', '--escalation', '--model', 'fable', '--effort', 'high'], env);
+  assert.equal(escalation.status, 1);
+  assert.equal(out(escalation).no_reason, true);
+  assert.equal(rowsOf(dir).at(-1).refusal, 'no-reason');
   assert.equal(rowsOf(dir).length, before + 1);
   const ignored = helperCli(['--agent-type', 'general-purpose', '--delta-judge', 'abc1234', '--escalation', '--model', 'sonnet', '--effort', 'high'], env);
   assert.equal(ignored.status, 1);
@@ -1602,9 +1569,9 @@ test('judge family constraints hold without lane discovery and conflicting pins 
   assert.equal(judge().provider, 'anthropic');
   const excluded = judge('--exclude-family', 'anthropic');
   assert.ok(excluded.model);
-  assert.equal(excluded.provider, 'grok-harness');
+  assert.equal(excluded.provider, 'openai-codex');
   assert.equal(judge('--provider', 'anthropic', '--exclude-family', 'anthropic').refusal, 'kind-mismatch');
-  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').refusal, 'no-model-for-class');
+  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').provider, 'openai-codex');
   assert.equal(judge('--provider', 'google-antigravity', '--exclude-family', 'anthropic').refusal, 'no-model-for-class');
   const nativeOnly = { ...REGISTRY, lanes: REGISTRY.lanes.filter(lane => lane.class === 'claude-tier') };
   const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
@@ -1694,7 +1661,7 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   assert.equal(excludedJudgeBad.route.refusal, 'no-reason');
 
   const excludedJudgeCodex = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
-  assert.equal(excludedJudgeCodex.ok, false);
+  assert.equal(excludedJudgeCodex.ok, true);
 
   const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
   assert.equal(excludedJudgeAgy.ok, false);

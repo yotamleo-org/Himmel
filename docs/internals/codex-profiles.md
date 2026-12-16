@@ -4,6 +4,11 @@ A Codex thread in T3 Code can start on `codex_design` or `codex_creative`: the s
 diagram, slide and video skills as the Antigravity design and creative profiles
 (`docs/internals/t3-antigravity-profiles.md`), plus a GPT prompting guide in place of the Gemini one.
 
+Both profiles are UI and media profiles (`uiProfile: true`). Each carries a `purpose` string in
+`scripts/codex/codex-profiles.json`, printed by `codex-profiles.sh --purposes` and shown in the T3
+instance name. A Minerva spec or plan goes to plain `codex`, whose default plugin set
+(`scripts/codex/himmel-plugin-set.conf`) includes `lean-skills` for it.
+
 ## Why a home per profile
 
 Codex enables a plugin only from `config.toml`. On codex-cli 0.177.1 a launch argument such as
@@ -46,7 +51,7 @@ minus `dropSkills`, plus `localSkills`. `scripts/codex/codex-profiles.json` hold
 |---|---|
 | `fromAgy` | the Antigravity profile whose skills to carry |
 | `dropSkills` | names to leave out: `gemini-prompting`. The Higgsfield skills (`higgsfield-generate`, `higgsfield-faceless-video`) are kept: the Higgsfield command line account and model listing work from Codex |
-| `requireSkills` | names every profile must carry: `gpt-prompting`, the two Higgsfield skills, and `cook` on `creative`. A name the Antigravity profile does not resolve stops `--apply`, `--check` and `--smoke` with rc 2; a name missing from the home makes `--check` print `NOT OK`; a name `codex debug prompt-input` does not list fails `--smoke` |
+| `requireSkills` | names every profile must carry: `gpt-prompting`, `higgsfield-generate`, `higgsfield-faceless-video`, `higgsfield-prompting`, and `cook` on `creative`. A name the Antigravity profile does not resolve stops `--apply`, `--check` and `--smoke` with rc 2; a name missing from the home makes `--check` print `NOT OK`; a name `codex debug prompt-input` does not list fails `--smoke` |
 | `localSkills` | `{path, include}` skills from this repo; `scripts/codex/profile-skills/skills/gpt-prompting` |
 | `mcpServers` | servers passed in `launchArgs`: `{url}` or `{command, args}`; names are bare TOML keys, values carry no `'`, newline or backslash |
 

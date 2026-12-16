@@ -72,7 +72,8 @@ render the page, say so instead of claiming it looks right.
 
 - A thread lists the skills its profile carries and the ones in the base Codex home; do not
   rely on one that is not listed.
-- The profile carries `higgsfield-generate` and `higgsfield-faceless-video`; the Higgsfield
+- The profile carries `higgsfield-generate`, `higgsfield-faceless-video` and `higgsfield-prompting`;
+  read `higgsfield-prompting` for general and per-model prompt guides before generating. The Higgsfield
   command line and the Higgsfield app tools both work from Codex. Use the skill that fits the brief.
 - Linux Chromium cannot decode HEVC. For a clip a web page plays straight from its URL,
   generate H.264, or transcode first:

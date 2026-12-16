@@ -135,22 +135,25 @@ export function loadRegistry(path = REGISTRY) {
 
 const LOCAL_PROFILE_KEYS = new Set([
   'autocompact', 'sonnetAutocompact', 'opusAutocompact', 'sonnetContextShare', 'opusContextShare',
-  'sonnetContextGuard', 'opusContextGuard',
+  'sonnetContextGuard', 'opusContextGuard', 'contextMode',
 ]);
 export function localOverridePath(env = process.env) {
   return join(env.HIMMEL_CONFIG_DIR || join(homedir(), '.himmel'), 'plugin-profiles.local.json');
 }
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverridePath() } = {}) {
+export function loadEffectiveRegistry(opts) {
+  return loadOverlay(opts).registry;
+}
+function loadOverlay({ path = REGISTRY, localPath = localOverridePath() } = {}) {
   const registry = loadRegistry(path);
   const fail = (msg) => { throw new Error(`plugin-profiles: local override ${localPath}: ${msg}`); };
   if (constants.O_NOFOLLOW === undefined) {
-    if (lstatSync(localPath, { throwIfNoEntry: false }) === undefined) return registry;
+    if (lstatSync(localPath, { throwIfNoEntry: false }) === undefined) return { registry, local: null };
     fail('cannot be opened without following links on this platform; refusing it');
   }
   let fd;
   try { fd = openSync(localPath, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)); } catch (e) {
-    if (e?.code === 'ENOENT') return registry;
+    if (e?.code === 'ENOENT') return { registry, local: null };
     if (e?.code === 'ELOOP') fail('is a symlink; refusing it');
     throw new Error(`plugin-profiles: cannot open local override ${localPath}: ${e?.message ?? e}`);
   }
@@ -187,7 +190,22 @@ export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverri
   }
   const errors = validateRegistry(merged, { requireT3RoleLimits: true });
   if (errors.length) fail(`out-of-bounds value:\n  - ${errors.join('\n  - ')}`);
-  return merged;
+  return { registry: merged, local };
+}
+
+export function t3EffectiveLimits(opts) {
+  const { registry, local } = loadOverlay(opts);
+  const profiles = Object.fromEntries(Object.entries(registry.profiles).map(([name, spec]) => {
+    if (spec === null) return [name, null];
+    const set = local?.profiles?.[name] ?? {};
+    const localContextOverride = Object.hasOwn(set, 'autocompact') || Object.hasOwn(set, 'contextMode');
+    const autocompact = !Object.hasOwn(set, 'autocompact') && set.contextMode === '1m' ? 1000000 : spec.autocompact ?? 200000;
+    return [name, { contextMode: spec.contextMode ?? 'standard', autocompact, localContextOverride }];
+  }));
+  const warnings = Object.hasOwn(local?.t3RoleLimits ?? {}, 'design')
+    ? ['plugin-profiles: warning: t3RoleLimits.design in plugin-profiles.local.json is deprecated and unused; set profiles.<name>.autocompact or t3RoleLimits.{claude_standard,antigravity_worker,codex_worker} instead']
+    : [];
+  return { limits: { t3RoleLimits: registry.t3RoleLimits, profiles }, warnings };
 }
 
 export function parseAddPlugins(csv) {
@@ -322,6 +340,15 @@ function validateModelContext(errors, name, spec) {
   }
 }
 
+function validatePickerSpec(errors, name, spec) {
+  if (spec.purpose !== undefined && !(typeof spec.purpose === 'string' && spec.purpose.trim().length > 0 && spec.purpose.length <= 140 && !/[\x00-\x1f\x7f|]/.test(spec.purpose))) {
+    errors.push(`profile "${name}" purpose must be a non-empty string of at most 140 characters with no control character or "|"`);
+  }
+  if (spec.uiProfile !== undefined && (typeof spec.uiProfile !== 'boolean' || name === 'bare' || name === READINESS_PROFILE)) {
+    errors.push(`profile "${name}" uiProfile must be a boolean, and is not allowed on bare or ${READINESS_PROFILE}`);
+  }
+}
+
 function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
   if (spec === null) {
     if (name !== 'operator') errors.push(`profile "${name}" must be { enable: [...] } — only "operator" may be null (the never-injected sentinel)`);
@@ -338,6 +365,7 @@ function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
   }
   if (spec.env !== undefined) errors.push(`profile "${name}" must not declare env: a settings env comes only from the resolver's maintainer table`);
   validateReadinessSpec(errors, name, spec);
+  validatePickerSpec(errors, name, spec);
   validateToolTrim(errors, name, spec);
   if (spec.artifact !== undefined && typeof spec.artifact !== 'boolean') errors.push(`profile "${name}" artifact must be a boolean`);
   if (spec.gateAllow !== undefined && typeof spec.gateAllow !== 'boolean') {
@@ -684,7 +712,7 @@ function listingSettings(registry, names, enabledPlugins, opts) {
   if (!opts.skillEntries) return {};
   const enabledIds = Object.entries(enabledPlugins).filter(([, on]) => on).map(([id]) => id);
   if (!listingLib) throw new Error('plugin-profiles: opts.skillEntries needs `await loadListingLib()` first');
-  const window = names.some((n) => registry.profiles[n]?.contextMode === '1m') ? 1_000_000 : undefined;
+  const window = names.some((n) => registry.profiles[n]?.contextMode === '1m' || registry.profiles[n]?.uiProfile === true) ? 1_000_000 : undefined;
   return listingLib.skillListingSettings({ entries: opts.skillEntries, window, configDir: opts.configDir, cwd: opts.cwd, enabledIds, requiredIds: [...new Set(names.flatMap((n) => listingLib.requiredIdsFor(n)))], hiddenSkills: [...new Set(names.flatMap((n) => listingLib.hiddenSkillsFor(n)))] });
 }
 
@@ -890,6 +918,21 @@ if (isMain(import.meta.url)) {
       for (const name of Object.keys(loadRegistry().profiles ?? {})) process.stdout.write(name + '\n');
       process.exit(0);
     }
+    if (argv[0] === '--purposes') {
+      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
+      const reg = loadRegistry();
+      if (!isPlainObject(reg) || !isPlainObject(reg.profiles)) die(2, 'plugin-profiles: registry has no profiles object');
+      const map = Object.entries(reg.profiles).filter(([, v]) => typeof v?.purpose === 'string' && v.purpose.trim().length > 0).map(([k, v]) => [k, v.purpose]);
+      process.stdout.write(JSON.stringify(Object.fromEntries(map)) + '\n');
+      process.exit(0);
+    }
+    if (argv[0] === '--t3-effective-limits') {
+      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
+      const { limits, warnings } = t3EffectiveLimits();
+      for (const w of warnings) process.stderr.write(w + '\n');
+      process.stdout.write(JSON.stringify(limits) + '\n');
+      process.exit(0);
+    }
     if (argv[0] === '--t3-role-limits') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
       process.stdout.write(JSON.stringify(loadEffectiveRegistry().t3RoleLimits) + '\n');
@@ -903,7 +946,7 @@ if (isMain(import.meta.url)) {
       process.exit(0);
     }
     const name = argv[0];
-    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits');
+    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits | --t3-effective-limits | --purposes');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);
       process.stdout.write(JSON.stringify(contextForProfile(loadEffectiveRegistry(), name)) + '\n');

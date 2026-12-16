@@ -96,7 +96,7 @@ test('a reason lifts converted labels, with the old label preserved in the deny 
     [helper('nonexistent', 'sonnet', 'medium'), 'unknown-kind', 'unknown-kind'],
     [['--helper', '--model', 'sonnet'], 'no-route', 'no-route'],
     [['--helper', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--need-effort'], 'no-effort'],
-    [helper('judge', astra, 'high'), 'kind-mismatch'],
+    [helper('judge', 'gemini-4-hydrogen', 'high'), 'kind-mismatch'],
     [helper('research', 'sonnet', 'medium', '--instance', 'new-instance'), 'no-lane', 'unregistered-instance'],
     [helper('research', 'sonnet', 'medium', '--provider', 'new-provider'), 'unknown-provider', 'unknown-provider'],
     [helper('research', 'sonnet', 'medium', '--exclude-family', 'anthropic'), 'kind-mismatch', 'unknown-provider'],
@@ -151,7 +151,7 @@ test('10a unknown provider follows the matrix and the real fence walkup', () => 
 
 test('10d–e bare judge escalation, explicit inherit and named instance', () => {
   const judge = ['--helper', '--agent-type', 'judge', '--escalation', '--model', 'fable'];
-  assert.equal(verify(judge, 'deviation').row.reason_source, 'ESCALATION');
+  verify(judge, 'no-reason');
   verify(['--helper', '--escalation', '--model', 'fable'], 'no-reason');
   const args = ['--helper', '--route-line', 'ROUTE: implement', '--class', 'adopter-repo', reason];
   verify(['--keep-line', ...args], 'egress');

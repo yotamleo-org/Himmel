@@ -95,6 +95,7 @@ deny() {
             echo "    .himmel/project.conf sets that repo's settings and gate policy, so"
             echo "    changing them is operator-only. himmel.conf, himmel.conf.local and"
             echo "    station profiles also choose credential destinations (JIRA_BASE_URL)."
+            echo "    Only the operator edits state/lane-policy.json at their own prompt."
             echo "    The API role map (state/api-credit/roles.json) picks which paid account"
             echo "    serves a role; the operator maps roles in the config UI or with"
             echo "    node scripts/lib/api-roles.mjs write at their own prompt."
@@ -116,6 +117,11 @@ STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "statio
 STATION_PROFILES=$(hook_resolve_m "${STATION_CONF%/*}/profiles") || deny "station profile directory could not be resolved (fail-closed)"
 STATION_DIR_R=$(hook_resolve_m "$STATION_DIR") || deny "station directory could not be resolved (fail-closed)"
 
+POLICY_HOME=$(unset HOME; printf '%s' ~)
+case "$POLICY_HOME" in /*) ;; *) deny "cannot determine the lane policy home (fail-closed)" ;; esac
+ACCOUNT_POLICY=$(hook_resolve_m "$POLICY_HOME/.himmel/state/lane-policy.json") || deny "cannot resolve the account lane policy (fail-closed)"
+POLICY_RAW="${HIMMEL_LANE_POLICY_PATH:-${HOME:-/nonexistent}/.himmel/state/lane-policy.json}"
+POLICY_CFG=$(hook_resolve_m "$POLICY_RAW") || deny "the lane policy path could not be resolved (fail-closed)"
 ROLES_RAW="" ROLES_CFG=""
 if [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ]; then
     case "$HIMMEL_API_CREDIT_CONFIG" in */*) ROLES_RAW="${HIMMEL_API_CREDIT_CONFIG%/*}/roles.json" ;; *) ROLES_RAW="roles.json" ;; esac
@@ -144,6 +150,8 @@ fold_to "$STATION_CONF"; F_STATION_CONF="$FOLDED"
 fold_to "$STATION_LOCAL"; F_STATION_LOCAL="$FOLDED"
 fold_to "$STATION_PROFILES"; F_STATION_PROFILES="$FOLDED"
 fold_to "$STATION_DIR_R"; F_STATION_DIR_R="$FOLDED"
+fold_to "$ACCOUNT_POLICY"; F_ACCOUNT_POLICY="$FOLDED"
+fold_to "$POLICY_CFG"; F_POLICY_CFG="$FOLDED"
 fold_to "$ROLES_CFG"; F_ROLES_CFG="$FOLDED"
 
 lexnorm() {
@@ -180,6 +188,7 @@ roles_path() {
 station_path() {
     fold_to "$1"
     case "$FOLDED" in
+        */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG"|"$F_ACCOUNT_POLICY") return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac
@@ -191,9 +200,10 @@ names_guarded_file() {
     case "$text" in
         *.himmel*)
             case "$text" in
-                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*) return 0 ;;
+                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*|*lane-policy*) return 0 ;;
             esac ;;
     esac
+    case "$text" in *"$ACCOUNT_POLICY"*|*"$POLICY_CFG"*|*"$POLICY_RAW"*) return 0 ;; esac
     if [ -n "$ROLES_CFG" ]; then
         case "$text" in *"$ROLES_CFG"*|*"$ROLES_RAW"*) return 0 ;; esac
     fi
@@ -547,6 +557,9 @@ elif [[ "$lcv" =~ (^|[^a-z0-9_])_ca_restore([^a-z0-9_]|$) ]]; then
     _verb=restore
 fi
 [ -z "$_verb" ] || deny "a session runs the config $_verb verb. Only the operator restores (from Telegram: /config restore <id> <code>) or accepts a config change at their own prompt; read-only: config-audit.sh list"
+if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_lane_policy_path[+]?= ]]; then
+    deny "only the operator selects the lane policy file"
+fi
 if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
     deny "a session runs api-roles.mjs write. Only the operator maps API roles (the config UI, or node scripts/lib/api-roles.mjs write at their own prompt); read-only: api-roles.mjs check"
 fi
@@ -648,8 +661,18 @@ check_config_cli
 cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
 [ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
 
+himmel_config_dir() {
+    case "$1" in .himmel|*/.himmel) return 0 ;; esac
+    case "${1%/*}" in
+        .himmel|*/.himmel)
+            # shellcheck disable=SC2053 # The final component is intentionally a glob.
+            [[ state == ${1##*/} ]] && return 0 ;;
+    esac
+    return 1
+}
+
 config_dir_operand() {
-    local o="$1" f r
+    local o="$1" mode="${2:-dest}" f r home_r
     while :; do
         case "$o" in
             ?*/.|?*/\*) o="${o%/?}" ;;
@@ -658,31 +681,64 @@ config_dir_operand() {
         esac
     done
     fold_to "$o"; f="$FOLDED"
-    case "$f" in .himmel|*/.himmel) return 0 ;; esac
+    himmel_config_dir "$f" && return 0
     case "$o" in /*) ;; *) o="$cmd_cwd/$o" ;; esac
     r=$(hook_resolve_m "$o") || deny "a destination ($o) could not be resolved (fail-closed)"
     fold_to "$r"; f="$FOLDED"
-    case "$f" in */.himmel) return 0 ;; esac
+    himmel_config_dir "$f" && return 0
+    [ "$f" = "${F_POLICY_CFG%/*}" ] && return 0
+    [ "$f" = "${F_ACCOUNT_POLICY%/*}" ] && return 0
     [ "$f" = "$F_STATION_DIR_R" ] && return 0
     [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
     [ "$f" = "$F_STATION_PROFILES" ] && return 0
+    if [ "$mode" = remove ] && [ "$f" != / ]; then
+        home_r=$(hook_resolve_m "${HOME:-/nonexistent}") || deny "the home directory could not be resolved (fail-closed)"
+        fold_to "$home_r"
+        if [ "$f" != "$FOLDED" ]; then
+            case "$F_POLICY_CFG" in "${f%/}"/*) return 0 ;; esac
+            case "$F_ACCOUNT_POLICY" in "${f%/}"/*) return 0 ;; esac
+        fi
+    fi
     return 1
 }
 
-config_dir_destination() {
-    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+config_dir_mutation() {
+    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
+    local re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+    local -a mv_args
+    mv_args=()
     DEST_VERB=""
-    case "$cmd" in *cp*|*mv*|*rsync*|*install*) ;; *) return 1 ;; esac
+    case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*) ;; *) return 1 ;; esac
     t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
     set -f
     for w in $t ";"; do
         if [ "$w" = ";" ]; then
             case "$seg_verb" in
-                cp|mv|rsync|install)
+                cp|rsync|install|ln)
                     o="${tdir:-$last}"
-                    if [ -n "$o" ] && config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                    if [ -n "$o" ] && config_dir_operand "$o" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                mv)
+                    if [ -n "$tdir" ]; then
+                        if config_dir_operand "$tdir" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                        mv_i=0
+                        while [ "$mv_i" -lt "${#mv_args[@]}" ]; do
+                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            mv_i=$((mv_i + 1))
+                        done
+                    elif [ "${#mv_args[@]}" -eq 1 ]; then
+                        if config_dir_operand "${mv_args[0]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    elif [ "${#mv_args[@]}" -gt 1 ]; then
+                        mv_n=$((${#mv_args[@]} - 1))
+                        mv_i=0
+                        while [ "$mv_i" -lt "$mv_n" ]; do
+                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            mv_i=$((mv_i + 1))
+                        done
+                        if config_dir_operand "${mv_args[$mv_n]}" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    fi ;;
             esac
-            seg_verb="" last="" tdir="" expect_t=0 skip_next=0
+            seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0
+            mv_args=()
             continue
         fi
         if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
@@ -692,29 +748,73 @@ config_dir_destination() {
         [ -n "$o" ] || continue
         if [ -z "$seg_verb" ]; then
             case "$o" in
-                *=*|-*|sudo|env|command|nohup|time|exec|nice|if|then|else|elif|while|until|do|\!|\{) continue ;;
+                *=*) continue ;;
+                -*)
+                    case "$wrap_cmd:$o" in
+                        sudo:-u|sudo:-g|sudo:-C|sudo:-h|sudo:-p|sudo:-r|sudo:-t|sudo:-T|sudo:-U|\
+                        env:-u|env:-C|env:-S|\
+                        nice:-n|\
+                        ionice:-c|ionice:-n|ionice:-p|\
+                        stdbuf:-i|stdbuf:-o|stdbuf:-e|\
+                        timeout:-k|timeout:-s|timeout:--kill-after|timeout:--signal|\
+                        sh:-o)
+                            skip_next=1 ;;
+                        taskset:-c|taskset:--cpu-list)
+                            skip_next=1; wrap_pos=0 ;;
+                        taskset:-c?*|taskset:--cpu-list=*)
+                            wrap_pos=0 ;;
+                    esac
+                    continue ;;
+            esac
+            if [ "$wrap_pos" -gt 0 ]; then
+                wrap_pos=$((wrap_pos - 1))
+                [ "$wrap_pos" = 0 ] && wrap_cmd=""
+                continue
+            fi
+            case "${o##*/}" in
+                if|then|else|elif|while|until|do|\!|\{)
+                    wrap_cmd=""; continue ;;
+                sudo|env|command|nohup|time|exec|nice|ionice|stdbuf|setsid)
+                    wrap_cmd="${o##*/}"; continue ;;
+                timeout|chrt|taskset)
+                    wrap_cmd="${o##*/}"; wrap_pos=1; continue ;;
+                bash|sh|zsh|dash|ksh|eval)
+                    wrap_cmd="sh"; continue ;;
             esac
             seg_verb="${o##*/}"
+            wrap_cmd=""
             continue
         fi
         if [ "$expect_t" = 1 ]; then tdir="$o"; expect_t=0; continue; fi
-        if [ "$seg_verb" != rsync ]; then
-            case "$w" in
-                -t|--target-directory) expect_t=1; continue ;;
-                --target-directory=*) tdir="$o"; continue ;;
-                -t?*) tdir="${o#-t}"; continue ;;
-                -[!-]*t) expect_t=1; continue ;;
+        if [ "$end_opts" = 0 ]; then
+            if [ "$seg_verb" != rsync ]; then
+                case "${w//[\"\']/}" in
+                    --target-directory=*) tdir="$o"; continue ;;
+                esac
+                case "$o" in
+                    -t|--target-directory) expect_t=1; continue ;;
+                    -t?*) operand_clean "${o#-t}"; tdir="$OPERAND"; continue ;;
+                    -[!-]*t) expect_t=1; continue ;;
+                esac
+            fi
+            case "$o" in
+                --) end_opts=1; continue ;;
+                -*) continue ;;
             esac
         fi
-        case "$w" in -*) continue ;; esac
+        case "$seg_verb" in
+            mv) mv_args[${#mv_args[@]}]="$o" ;;
+            rm|rmdir|unlink)
+                if config_dir_operand "$o" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+        esac
         last="$o"
     done
     set +f
     return 1
 }
 
-if config_dir_destination; then
-    deny "$DEST_VERB onto a config directory replaces the files in it without naming one (the operator's ~/.himmel holds config.json and the station config): copy single named files with the file tools, or ask the operator to do it at their own prompt"
+if config_dir_mutation; then
+    deny "$DEST_VERB can replace or remove a config directory containing protected files: copy single named files with the file tools, or ask the operator to do it at their own prompt"
 fi
 
 if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc"; then

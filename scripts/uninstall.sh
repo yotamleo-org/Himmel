@@ -300,6 +300,7 @@ _ix_graph_choices_graphs=$(m_index graph-choices-graphs) || exit 2
 _ix_obs=$(m_index observability-registry) || exit 2
 _ix_shims=$(m_index himmelctl-shims) || exit 2
 _ix_qmdw=$(m_index qmd-wrapper) || exit 2
+_ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
@@ -466,7 +467,7 @@ target_has_symlinked_component_below_home() {
 protected_path() {
   local _target="$1" _t_resolved _t_lexical _p _p_resolved _prefix _p_prefix
   local _lex_prefix _p_lex_prefix
-  local _allowed=0 _suffix
+  local _allowed=0 _suffix _cand
   _t_resolved=$(canonicalize_target "$_target") || return 0
   [ -n "$_t_resolved" ] || return 0
   _t_lexical=$(normalize_lexical "$_target") || _t_lexical=""
@@ -490,6 +491,17 @@ protected_path() {
         _allowed=1
         break
       fi
+    done
+  fi
+  if [ "$_allowed" -eq 0 ]; then
+    for _suffix in "${_allowed_suffixes[@]}"; do
+      _cand="$HOME/$_suffix"
+      [ "$_t_resolved" = "$(canonicalize_target "$_cand" 2>/dev/null)" ] || continue
+      case "$_t_lexical" in "$HOME"/*) target_has_symlinked_component_below_home "$_t_lexical" && continue ;; esac
+      target_has_symlinked_component_below_home "$_cand" && continue
+      _allowed=1
+      _target="$_cand"
+      break
     done
   fi
   if [ "$_allowed" -eq 1 ]; then
@@ -1792,8 +1804,9 @@ EOF
   fi
   if command -v crontab >/dev/null 2>&1; then
     _cron_err=$(mktemp)
-    _cron_out=$(LC_ALL=C crontab -l 2>"$_cron_err")
+    _cron_snap=$(LC_ALL=C crontab -l 2>"$_cron_err"; _r=$?; printf x; exit "$_r")
     _cron_rc=$?
+    _cron_out=$(printf '%s' "${_cron_snap%x}")
     if [ "$_cron_rc" -eq 0 ]; then
       _cron_hit=""
       while IFS= read -r _m; do
@@ -1829,25 +1842,36 @@ EOF
           done <<EOF
 $_cron_hit
 EOF
-        elif printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
-          case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
-          [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
-          while IFS= read -r _m; do
-            [ -n "$_m" ] || continue
-            echo "  removed cron job: $_m"
-            ledger_job_outcome "$_m" removed ours
-          done <<EOF
-$_cron_hit
-EOF
         else
-          echo "  WARN: failed to rewrite crontab — HIMMEL-Resume-* and recorded lines may remain." >&2
-          fail_step "[3/8] scheduled jobs: could not rewrite crontab"
-          while IFS= read -r _m; do
-            [ -n "$_m" ] || continue
-            ledger_job_outcome "$_m" failed step-failed
-          done <<EOF
+          _cron_changed=0
+          _cron_now=$(LC_ALL=C crontab -l 2>/dev/null; _r=$?; printf x; exit "$_r") || _cron_changed=1
+          [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
+          if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
+            case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+            [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
+            while IFS= read -r _m; do
+              [ -n "$_m" ] || continue
+              echo "  removed cron job: $_m"
+              ledger_job_outcome "$_m" removed ours
+            done <<EOF
 $_cron_hit
 EOF
+          else
+            if [ "$_cron_changed" -eq 1 ]; then
+              echo "  WARN: your crontab changed (or could not be re-read) while uninstall ran — not rewritten, so the edit is kept." >&2
+              echo "  HIMMEL-Resume-* and recorded lines were not stripped; re-run uninstall." >&2
+              fail_step "[3/8] scheduled jobs: crontab changed during uninstall"
+            else
+              echo "  WARN: failed to rewrite crontab — HIMMEL-Resume-* and recorded lines may remain." >&2
+              fail_step "[3/8] scheduled jobs: could not rewrite crontab"
+            fi
+            while IFS= read -r _m; do
+              [ -n "$_m" ] || continue
+              ledger_job_outcome "$_m" failed step-failed
+            done <<EOF
+$_cron_hit
+EOF
+          fi
         fi
       fi
     elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then
@@ -2809,6 +2833,49 @@ for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 remove_command_shim "$_ix_qmdw" qmd qmd
+qmd_boot_unit_is_ours() {
+  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
+  [[ "$_line" =~ $_re ]] || return 1
+  printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' \
+    'Before=himmel-recover.service' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120' \
+    'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target' \
+    | cmp -s - "$1"
+}
+qmd_boot_link_is_ours() {
+  [ -L "$1" ] || return 1
+  target_has_symlinked_component_below_home "${1%/*}" && return 1
+  [ "$1" -ef "$2" ]
+}
+remove_qmd_boot_unit() {
+  local _u _w _name _sc
+  _u="$(m_path "$_ix_qmdunit")"; _name="${_u##*/}"
+  _w="${_u%/*}/default.target.wants/$_name"; _sc="${QMD_SYSTEMCTL:-systemctl}"
+  if [ "$HALTED" -eq 1 ]; then
+    STEPS_INCOMPLETE+=("[8/8] qmd boot unit: skipped — halted after an earlier failure")
+  elif ! class_removes "$_ix_qmdunit"; then
+    echo "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
+  elif [ ! -e "$_u" ] && [ ! -L "$_u" ]; then
+    echo "  absent, skipping: $_u"
+  elif target_has_symlinked_component_below_home "$_u"; then
+    echo "  kept: $_u — a path component under HOME is a symlink; himmel will not remove through it"
+  elif ! qmd_boot_unit_is_ours "$_u"; then
+    echo "  kept: $_u — not himmel's (no himmel qmd unit marker)"
+  elif { ! qmd_boot_link_is_ours "$_w" "$_u" || guarded run rm -f -- "$_w"; } && guarded run rm -f -- "$_u"; then
+    if [ "$DRY_RUN" -eq 0 ]; then
+      { [ ! -L "$_w" ] || [ "$_w" -ef "$_u" ]; } || echo "  kept: $_w — not the enable link of $_u, or reached through a symlink"
+      echo "  removed: $_u"
+      if command -v "$_sc" >/dev/null 2>&1 && ! "$_sc" --user daemon-reload; then  # t13b-ok: reloads unit files only, starts nothing
+        echo "  WARN: systemd user manager reload failed — run: systemctl --user daemon-reload" >&2  # t13b-ok: message text only, starts nothing
+      fi
+    fi
+  else
+    echo "  ERROR: failed to remove $_u — residue remains; remove it manually." >&2
+    fail_step "[8/8] qmd boot unit: $_u could not be removed"
+  fi
+}
+remove_qmd_boot_unit
 for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   _cf="$(m_path "$_ix")"
   if [ "$HALTED" -eq 1 ]; then
@@ -2942,6 +3009,62 @@ EOF
   fi
 }
 
+qmd_fork_server_pids() {
+  local pid args exe rest ps_out dir js
+  ps_out="$(ps axwwo pid=,args= 2>/dev/null)" || return 0
+  while read -r pid args; do
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    [ "$pid" -ne "$$" ] && [ "$pid" -ne "$PPID" ] || continue
+    exe="${args%% *}"
+    case "${exe##*/}" in bun|node) ;; *) continue ;; esac
+    for dir in "$@"; do
+      js="$dir/dist/cli/qmd.js"
+      case " $args " in *" $js "*) ;; *) continue ;; esac
+      rest="${args#*"$js"} "
+      case "$rest" in *" mcp --http "*) echo "$pid"; break ;; esac
+    done
+  done <<EOF
+$ps_out
+EOF
+}
+
+qmd_stop_server() {
+  local u="$1" recorded fork pids pid waited spelled
+  recorded="$(printf '%s' "$u" | jq -r '.path // empty')"
+  [ -n "$recorded" ] || return 0
+  recorded="$(dirname -- "$recorded")"
+  fork="$(_qmd_canonical_dir "$recorded" 2>/dev/null)" || fork="$recorded"
+  spelled="$(_qmd_fork_dir)"
+  [ "$(_qmd_canonical_dir "$spelled" 2>/dev/null)" = "$fork" ] || spelled="$recorded"
+  pids="$(qmd_fork_server_pids "$recorded" "$fork" "$spelled")"
+  if [ -z "$pids" ]; then
+    echo "  qmd server: none running from $fork"
+    return 0
+  fi
+  for pid in $pids; do
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY: stop qmd server pid $pid ($fork)"
+      continue
+    fi
+    kill -TERM "$pid" 2>/dev/null || true
+    waited=0
+    while [ "$waited" -lt 10 ] && kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null && grep -qx "$pid" <<<"$(qmd_fork_server_pids "$recorded" "$fork" "$spelled")"; then
+      kill -KILL "$pid" 2>/dev/null || true
+      sleep 1
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "  WARN: qmd server pid $pid is still running" >&2
+      fail_step "qmd server stop: pid $pid"
+    else
+      echo "  stopped: qmd server pid $pid ($fork)"
+    fi
+  done
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3029,6 +3152,7 @@ EOF
     case "$_qkind" in
       file)
         if printf '%s' "$_u" | jq -e '(.ops // []) | index("create")' >/dev/null 2>&1; then
+          [ "$HALTED" -eq 0 ] && qmd_stop_server "$_u"
           [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_fork_checkout "$_u"
         else
           _qmd_stub_unit="$_u"

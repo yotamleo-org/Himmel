@@ -3,13 +3,19 @@
   "deniedRoles": ["signer", "maintainer-hooks", "chief-relay", "t3-relay", "release-manager", "operator", "user", "console-judge"],
   "profiles": {
     "design": {
+      "purpose": "UI/UX, web, brand & visual design only — NOT Minerva specs",
+      "uiProfile": true,
       "fromProfiles": ["design", "design-imagegen", "design-diagram", "design-slides"],
-      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
-      "excludeSkills": ["banner-design", "brand", "slides", "ui-styling"],
+      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel", "higgsfield-prompting@himmel"],
+      "excludeSkills": ["banner-design", "brand", "slides", "ui-styling", "higgsfield-marketplace-cards"],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
           "include": ["gemini-prompting"]
+        },
+        {
+          "path": "marketplace/plugins/higgsfield-prompting/skills",
+          "include": ["higgsfield-prompting"]
         }
       ],
       "mcpServers": {
@@ -38,11 +44,13 @@
       ]
     },
     "creative": {
+      "purpose": "Art director: 3D, motion, Remotion video & slides — NOT Minerva specs",
+      "uiProfile": true,
       "fromProfiles": ["design", "design-imagegen", "design-motion", "design-3d", "design-diagram", "design-slides"],
-      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
+      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel", "higgsfield-prompting@himmel"],
       "skillAllow": [
         "taste-skill", "impeccable", "frontend-design", "unslop",
-        "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-video-explainer",
+        "higgsfield-generate", "higgsfield-faceless-video",
         "motion-lexicon", "motion-design", "emil-design-eng", "gsap-core", "gsap-timeline",
         "threejs-fundamentals", "threejs-react-three-fiber", "threejs-animation",
         "diagram-design", "frontend-slides", "cook"
@@ -51,6 +59,10 @@
         {
           "path": "scripts/t3/agy-skills/skills",
           "include": ["gemini-prompting"]
+        },
+        {
+          "path": "marketplace/plugins/higgsfield-prompting/skills",
+          "include": ["higgsfield-prompting"]
         }
       ],
       "mcpServers": {
@@ -94,19 +106,34 @@
       ]
     },
     "worker": {
+      "purpose": "Code builds, Minerva software specs/plans, critics & research",
       "fromProfiles": ["worker-impl"],
       "skillAllow": [
         "handover", "pr-check", "stuck-playbook", "qmd",
         "executing-plans", "test-driven-development", "systematic-debugging",
-        "verification-before-completion", "receiving-code-review", "requesting-code-review"
+        "verification-before-completion", "receiving-code-review", "requesting-code-review",
+        "minerva", "effort-assess", "ticket-standard", "grilling", "brainstorming", "writing-plans"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": ["gemini-prompting"]
+        }
       ],
       "mcpServers": {}
     },
     "chief": {
+      "purpose": "Fleet workflow chief (operator-started only)",
       "fromProfiles": ["chief"],
       "skillAllow": [
         "handover", "pr-check", "stuck-playbook", "qmd",
         "ticket-standard", "effort-assess", "minerva", "release-manager"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": ["gemini-prompting"]
+        }
       ],
       "catalogMcpServers": ["himmel-bus"],
       "mcpServers": {}

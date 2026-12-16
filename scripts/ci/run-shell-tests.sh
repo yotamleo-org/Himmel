@@ -1099,10 +1099,38 @@ _suite_lock_orphan_reap() {
   return 1
 }
 
+_suite_lock_held_by_parent() {
+  local _held="${HIMMEL_SUITE_LOCK_HELD:-}" _base="${suite_lock_base:-$SUITE_LOCK_DIR}"
+  [ -n "$_held" ] || return 1
+  [ "$_held" = "$SUITE_LOCK_DIR" ] && return 0
+  case "$_held" in "$_base"|"$_base".fast) return 0 ;; esac
+  case "$_held" in "$_base".*)
+    case "${_held#"$_base".}" in ''|*[!0-9]*) ;; *) return 0 ;; esac ;;
+  esac
+  return 1
+}
+
 suite_lock_acquire() {
+  [ "${suite_slots:-1}" -gt 1 ] || { _suite_lock_acquire_slot; return; }
+  local _i _quiet="$suite_lock_quiet" _base="$SUITE_LOCK_DIR" _permanent=1
+  suite_lock_quiet=1
+  for (( _i = 1; _i <= suite_slots; _i++ )); do
+    SUITE_LOCK_DIR="$_base"
+    [ "$_i" -eq 1 ] || SUITE_LOCK_DIR="$_base.$_i"
+    if _suite_lock_acquire_slot; then suite_lock_quiet="$_quiet"; return 0; fi
+    [ "$suite_lock_permanent" -eq 1 ] || _permanent=0
+  done
+  SUITE_LOCK_DIR="$_base"
+  suite_lock_quiet="$_quiet"
+  if [ "$_quiet" -eq 0 ]; then _suite_lock_acquire_slot && return 0; fi
+  suite_lock_permanent="$_permanent"
+  return 1
+}
+
+_suite_lock_acquire_slot() {
   suite_lock_permanent=0
   [ "$SUITE_LOCK" = "0" ] && return 0
-  [ "${HIMMEL_SUITE_LOCK_HELD:-}" = "$SUITE_LOCK_DIR" ] && return 0
+  _suite_lock_held_by_parent && return 0
 
   if [ -L "$SUITE_LOCK_DIR" ]; then
     {
@@ -1327,7 +1355,7 @@ _suite_lock_report_wait() {
 
 suite_lock_acquire_waiting() {
   if [ "$SUITE_LOCK_WAIT" -le 0 ]; then
-    if [ "$SUITE_LOCK" = "0" ] || [ "${HIMMEL_SUITE_LOCK_HELD:-}" = "$SUITE_LOCK_DIR" ]; then
+    if [ "$SUITE_LOCK" = "0" ] || _suite_lock_held_by_parent; then
       suite_lock_acquire && return 0
       return 2
     fi
@@ -1353,7 +1381,7 @@ suite_lock_acquire_waiting() {
     return 2
   fi
 
-  if [ "$SUITE_LOCK" = "0" ] || [ "${HIMMEL_SUITE_LOCK_HELD:-}" = "$SUITE_LOCK_DIR" ]; then
+  if [ "$SUITE_LOCK" = "0" ] || _suite_lock_held_by_parent; then
     suite_lock_acquire && return 0
     return 2
   fi
@@ -1433,6 +1461,7 @@ suite_lock_release() {
 }
 
 list_only=0
+classify=0
 scan_repo_of_script=0
 scan=""
 shard_spec=""
@@ -1449,6 +1478,11 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --list)
       list_only=1
+      shift
+      ;;
+    --classify)
+      list_only=1
+      classify=1
       shift
       ;;
     --skip-extra)
@@ -1874,13 +1908,6 @@ if [ "$list_only" -eq 0 ]; then
   runtime_preflight "run-shell-tests.sh" || exit 1
 fi
 
-if [ "$list_only" -eq 0 ]; then
-  suite_lock_acquire_waiting
-  lock_rc=$?
-  [ "$lock_rc" -eq 0 ] || exit "$lock_rc"
-  scan_root_abort_if_vanished
-fi
-
 pass=0 fail=0 skip=0 ran=0
 stop_on_fail="${SUITE_STOP_ON_FAIL:-}"
 unset SUITE_STOP_ON_FAIL
@@ -2223,6 +2250,230 @@ ${_key#"$tier_repo_root"/}
   return 1
 }
 
+SUITE_DIRECT_DEFAULT="
+*/scripts/lib/test-afk-sudo.sh  checks real root ownership and file groups, which a user namespace does not map
+"
+SUITE_DIRECT="${SUITE_DIRECT-$SUITE_DIRECT_DEFAULT}"
+_suite_direct_reason() {
+  local _glob _reason
+  while read -r _glob _reason; do
+    [ -n "$_glob" ] || continue
+    # shellcheck disable=SC2254  # the list entries are patterns
+    case "/$1" in $_glob) printf '%s' "$_reason"; return 0 ;; esac
+  done <<< "$SUITE_DIRECT"
+  return 1
+}
+
+_sandbox_probe() {
+  command -v bwrap >/dev/null 2>&1 \
+    && bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
+}
+
+SUITE_SANDBOX="${SUITE_SANDBOX:-auto}"
+sandbox_active=0 sandbox_why=""
+case "$SUITE_SANDBOX" in
+  off) sandbox_why="SUITE_SANDBOX=off" ;;
+  bwrap)
+    if ! _sandbox_probe; then
+      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but bwrap is missing or cannot create a namespace here — refusing" >&2
+      exit 2
+    fi
+    sandbox_active=1
+    ;;
+  auto)
+    if [ "$(uname -s)" != Linux ]; then sandbox_why="not Linux"
+    elif [ "${GITHUB_ACTIONS:-}" = true ]; then sandbox_why="CI runner"
+    elif [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then sandbox_why="inside a test fixture"
+    elif [ "$witness_on" -eq 1 ]; then sandbox_why="home-canary run: its witness must see HOME writes"
+    elif _s="$scan_resolved/"; [ "${_s#"$(pwd -P)"/}" = "$_s" ]; then sandbox_why="scan root outside this runner's tree"
+    elif [ "$list_only" -eq 1 ] && [ "$classify" -eq 0 ]; then sandbox_why="--list"
+    elif ! _sandbox_probe; then sandbox_why="bwrap missing or cannot create a namespace"
+    else sandbox_active=1
+    fi
+    ;;
+  *)
+    printf 'ERROR: SUITE_SANDBOX="%s" is invalid — must be auto, bwrap, or off.\n' "$SUITE_SANDBOX" >&2
+    exit 2
+    ;;
+esac
+_home_bad=0
+_home_real=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
+_root_real=$(cd -P "$REPO_ROOT" && pwd -P) || _root_real="$REPO_ROOT"
+_prim=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _prim=""  # swallow-ok: a scan tree that is not a repo has no primary checkout
+_prim="${_prim%/.git}"
+[ -n "$_prim" ] || _prim="$_root_real"
+for _h in "${HOME:-}" "$_home_real"; do
+  case "$_h" in ''|/) _home_bad=1 ;; esac
+  case "$_h/" in "$_root_real"/*|"$REPO_ROOT"/*|"$_prim"/*|"$scan_resolved"/*) _home_bad=1 ;; esac
+done
+if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
+  if [ "$SUITE_SANDBOX" = bwrap ]; then
+    echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but HOME cannot be made private (empty, /, or inside the checkout or scan root) — refusing" >&2
+    exit 2
+  fi
+  sandbox_active=0 sandbox_why="HOME cannot be made private"
+fi
+if [ "$sandbox_active" -eq 1 ] && [ -f "$REPO_ROOT/.git" ]; then
+  _wt_common=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir) || _wt_common=""
+  case "$_wt_common" in /?*) ;; *) _wt_common="" ;; esac
+  if [ -z "$_wt_common" ]; then
+    if [ "$SUITE_SANDBOX" = bwrap ]; then
+      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but this linked worktree's primary checkout cannot be discovered, so its .env cannot be masked — refusing" >&2
+      exit 2
+    fi
+    sandbox_active=0 sandbox_why="linked worktree's primary checkout cannot be discovered"
+  fi
+fi
+
+_ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
+case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
+suite_slots=1
+[ "$sandbox_active" -eq 0 ] || [ "$_ncpu" -lt 16 ] || suite_slots=2
+[ -z "${SUITE_SLOTS:-}" ] || suite_slots=$(_suite_num SUITE_SLOTS "$SUITE_SLOTS" 1)
+
+# shellcheck disable=SC2016  # expands inside the sandbox
+_SBX_REAP='"$@" 9>&-; rc=$?
+IFS= read -r l </proc/$$/stat; set -- ${l##*) }; pg=$3; n=0
+while :; do
+  left=""
+  for s in /proc/[0-9]*/stat; do
+    p=${s#/proc/}; p=${p%/stat}
+    [ "$p" != 1 ] && [ "$p" != "$$" ] || continue
+    IFS= read -r l <"$s" 2>/dev/null || continue
+    set -- ${l##*) }
+    [ "$3" != "$pg" ] || [ "$1" = Z ] || left="$left $p"
+  done
+  [ -n "$left" ] && [ "$n" -lt 5 ] || break
+  sleep 0.2; n=$((n + 1))
+done
+for p in $left; do
+  printf "process survived the suite: pid %s (%s)\n" "$p" "$(tr "\0" " " </proc/$p/cmdline | cut -c1-120)"
+done >&9
+exit "$rc"'
+
+_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
+_sbx_is_same_or_ancestor() {
+  local cand="$1" a
+  [ -n "$2" ] && [ -d "$2" ] || return 1
+  a=$(CDPATH='' cd -P -- "$2" && pwd -P && printf x) || return 1
+  a="${a%x}"; a="${a%$'\n'}"
+  case "$a" in /*) ;; *) return 1 ;; esac
+  while :; do
+    [ "$cand" -ef "$a" ] && return 0
+    [ "$a" = "/" ] && return 1
+    a="${a%/*}"; [ -n "$a" ] || a="/"
+  done
+}
+_sbx_no_submount() {
+  [ -r /proc/self/mountinfo ] || return 1
+  _SBX_P="$1" awk '
+    BEGIN { p = ENVIRON["_SBX_P"] "/" }
+    {
+      mp = $5
+      gsub(/\\040/, " ", mp); gsub(/\\011/, "\t", mp); gsub(/\\012/, "\n", mp); gsub(/\\134/, "\\", mp)
+      if (index(mp, p) == 1) exit 1
+    }
+  ' /proc/self/mountinfo
+}
+_sbx_real_file() {
+  local f="$1" l n=0 d parent
+  _SBX_REAL_OUT=""
+  while [ -L "$f" ] && [ "$n" -lt 40 ]; do
+    l=$(readlink -- "$f" && printf x) || return 1
+    l="${l%x}"; l="${l%$'\n'}"
+    case "$l" in /*) f="$l" ;; *) f="${f%/*}/$l" ;; esac
+    n=$((n + 1))
+  done
+  [ ! -L "$f" ] || return 1
+  parent="${f%/*}"; parent="${parent:-/}"
+  d=$(CDPATH='' cd -P -- "$parent" && pwd -P && printf x) || return 1
+  d="${d%x}"; d="${d%$'\n'}"
+  _SBX_REAL_OUT="${d%/}/${f##*/}"
+  [ "$_SBX_REAL_OUT" -ef "$1" ] || { _SBX_REAL_OUT=""; return 1; }
+}
+_sbx_dir_contains_inode() {
+  local dir="$1" real="$2" hit
+  [ -n "$real" ] || return 1
+  hit=$(find -P "$dir" -samefile "$real" -print -quit) || return 0
+  [ -n "$hit" ]
+}
+_sandbox_setup() {
+  local _d _r _common _primary _path _repo_env="" _prim_env=""
+  _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
+  _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
+    --tmpfs /tmp --tmpfs /run)
+  _sbx_base=() _sbx_mask=()
+  IFS=: read -ra _path <<< "$PATH"
+  _common="${_wt_common:-}"
+  _primary=""
+  case "$_common/" in "$REPO_ROOT"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
+  if [ -f "$REPO_ROOT/.env" ]; then
+    _sbx_real_file "$REPO_ROOT/.env" || { echo "run-shell-tests.sh: cannot resolve $REPO_ROOT/.env to mask it — refusing" >&2; exit 2; }
+    _repo_env="$_SBX_REAL_OUT"
+  fi
+  if [ -n "$_primary" ] && [ -f "$_primary/.env" ]; then
+    _sbx_real_file "$_primary/.env" || { echo "run-shell-tests.sh: cannot resolve $_primary/.env to mask it — refusing" >&2; exit 2; }
+    _prim_env="$_SBX_REAL_OUT"
+  fi
+  for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
+    "$HOME/.local/share/claude" "$HOME/.local/share/uv" "$HOME/.bun/bin" \
+    "$HOME/.bun/install/global" "${_path[@]}"; do
+    while [ "${_d%/}" != "$_d" ]; do _d="${_d%/}"; done
+    case "$_d" in "$HOME"/*|"$_sbx_pw"/*) ;; *) continue ;; esac
+    case "/$_d/" in */./*|*/../*) continue ;; esac
+    [ -d "$_d" ] || continue
+    _r=$(CDPATH='' cd -P -- "$_d" && pwd -P && printf x) || continue
+    _r="${_r%x}"; _r="${_r%$'\n'}"
+    [ "$_r" -ef "$_d" ] || continue
+    [ "$_r" != "/" ] || continue
+    [ ! "$_r" -ef / ] || continue
+    case "$HOME/" in "$_r"/*) continue ;; esac
+    case "$_sbx_pw/" in "$_r"/*) continue ;; esac
+    case "$REPO_ROOT/" in "$_r"/*) continue ;; esac
+    [ -z "$_primary" ] || case "$_primary/" in "$_r"/*) continue ;; esac
+    ! _sbx_is_same_or_ancestor "$_r" "$HOME" || continue
+    ! _sbx_is_same_or_ancestor "$_r" "$_sbx_pw" || continue
+    ! _sbx_is_same_or_ancestor "$_r" "$REPO_ROOT" || continue
+    [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
+    [ -z "$_repo_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_repo_env%/*}" || continue
+    [ -z "$_prim_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_prim_env%/*}" || continue
+    [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
+    [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
+    ! _sbx_dir_contains_inode "$_r" "$_repo_env" || continue
+    ! _sbx_dir_contains_inode "$_r" "$_prim_env" || continue
+    _sbx_no_submount "$_r" || continue
+    _sbx_base+=(--ro-bind "$_r" "$_d")
+  done
+  case "$_common/" in
+    "$REPO_ROOT"/*|/) ;;
+    *)
+      _sbx_base+=(--ro-bind "$_primary" "$_primary")
+      [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
+      _sbx_base+=(--bind "$_common" "$_common")
+      ;;
+  esac
+  for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"} \
+    /run/systemd/resolve /run/NetworkManager /run/resolvconf; do
+    [ -z "$_d" ] || _sbx_base+=(--ro-bind-try "$_d" "$_d")
+  done
+  _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
+  _d="$scan_resolved/"
+  [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
+  [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
+  _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
+    --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
+    --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
+}
+_sandbox_argv() {
+  local _tmp="$1" _live="$2"
+  mkdir -p "$_tmp/.home" "$_tmp/.pwhome" "$_tmp/.vartmp" || return 1
+  _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" /var/tmp)
+  [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
+  _sbx+=(--bind "$_tmp/.home" "$HOME" "${_sbx_base[@]}"
+    --bind "$_tmp" "$_tmp" --bind "$_live" "$_live"
+    ${_sbx_mask[@]+"${_sbx_mask[@]}"} bash -c "$_SBX_REAP" sbx)
+}
+
 parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.txt}"
 parallel_deny=""
 _parallel_deny_load() {
@@ -2539,6 +2790,9 @@ elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && 
   suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
   suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
   [ "$suite_jobs" -le 4 ] || suite_jobs=4
+elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
+  suite_jobs=2
+  [ "$_ncpu" -lt 16 ] || suite_jobs=4
 else
   suite_jobs=1
 fi
@@ -2597,31 +2851,76 @@ if [ -n "${FAIL_LOG_DIR:-}" ] && [ "${RST_SENTINEL_DIR:-}" != "$FAIL_LOG_DIR" ];
   export RST_SENTINEL_DIR="$FAIL_LOG_DIR"
   rm -f "$FAIL_LOG_DIR/.run-complete"
 fi
+_lane_retire_live() {
+  [ -n "${_lane_live:-}" ] || return 0
+  [ "${_lane_retired_attempt:-}" != "$_attempt" ] || return 0
+  if : > "$_lane_live.$_attempt.3"; then
+    _lane_retired_attempt="$_attempt"
+    return 0
+  fi
+  _r1_gone=0
+  if rm -f "$_lane_live.$_attempt.1" 2>/dev/null || : > "$_lane_live.$_attempt.1" 2>/dev/null; then
+    _r1_gone=1
+  fi
+  if [ "$_r1_gone" -eq 1 ]; then
+    : > "$_lane_live.$_attempt.2" 2>/dev/null || true
+    rm -f "$_lane_live.$_attempt.2" 2>/dev/null || true
+  fi
+  rm -f "$_lane_live.$_attempt.3" 2>/dev/null || true
+  exit 2
+}
 _suite_attempts() {
   _attempt=1
+  _lane_retired_attempt=""
   first_rc=""
   first_log=""
   _prior_secs=0
   while :; do
-  log=$(mktemp)
+  suite_tmp='' log='' survfile=''
+  if [ -n "${_lane_live:-}" ]; then
+    log="${_lane_live%/*}/attempt.$_attempt.log"
+    : > "$log" || { echo "run-shell-tests.sh: cannot allocate attempt log" >&2; exit 2; }
+  elif ! log=$(mktemp) || [ -z "$log" ]; then
+    echo "run-shell-tests.sh: cannot allocate attempt log" >&2
+    exit 2
+  fi
   rcfile="$log.rc"
+  survfile="$log.survivors"
+  [ -z "${_lane_live:-}" ] || survfile="${_lane_live%/*}/survivors.$_attempt"
   start=$((SECONDS - _prior_secs))
 
   : > "$rcfile"
+  if ! exec 9>"$survfile"; then
+    echo "run-shell-tests.sh: cannot open survivor file: $survfile" >&2
+    rm -f "$log" "$log.rc" "$survfile"
+    exit 2
+  fi
+  _sbx=()
   suite_timeout=$(_suite_timeout_for "$suite")
-  suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  if [ -n "${_lane_live:-}" ]; then
+    suite_tmp=$(mktemp -d "${_lane_live%/*}/stmp.XXXXXX") || suite_tmp='' # prim-ok: the lane's temp root sits inside its own lane_out, which sits on the validated disk temp root
+  else
+    suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  fi
   [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
+  if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _suite_direct_reason "$suite_key" >/dev/null; then
+    _sandbox_argv "$suite_tmp" "$live_root" || suite_tmp=''
+  fi
+  _lane_term_pending=0
+  if [ -n "${_lane_live:-}" ]; then
+    trap '_lane_term_pending=1' TERM
+  fi
   set -m
   { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
     export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     export HIMMEL_TEST_FIXTURE=1
-    unset SUITE_JOBS
+    unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX SUITE_DIRECT
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
-    bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
+    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -2631,11 +2930,24 @@ _suite_attempts() {
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) &
+    fi ) 9>&- &
   watch_pid=$!
   set +m
-  [ -z "${_lane_live:-}" ] || printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n' \
-    "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live"
+  exec 9>&-
+  if [ -n "${_lane_live:-}" ]; then
+    if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
+      "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.$_attempt.1"; then
+      : > "$_lane_live.$_attempt.1" 2>/dev/null
+      rm -f "$_lane_live.$_attempt.1"
+      _lane_worker_stop
+      exit 2
+    fi
+    trap '_lane_worker_stop; exit 143' TERM
+    if [ "$_lane_term_pending" -ne 0 ]; then
+      _lane_worker_stop
+      exit 143
+    fi
+  fi
 
   wait "$suite_pid" 2>/dev/null
 
@@ -2649,14 +2961,37 @@ _suite_attempts() {
     timed_out=$((timed_out + 1))
   fi
   wait "$watch_pid" 2>/dev/null
+  watch_pid=''
   rm -f "$rcfile"
+  _survivors=""
+  [ "$capped" -eq 1 ] || [ ! -s "$survfile" ] || _survivors=$(cat "$survfile")
+  rm -f "$survfile"
   [ -n "$suite_tmp" ] && rm -rf "$suite_tmp" 2>/dev/null
+  suite_tmp=''
+  if [ -n "${_lane_live:-}" ]; then
+    if [ "$capped" -eq 0 ]; then
+      if ! printf 'suite_pid=%s watch_pid= suite_tmp= log=\n_live_complete=1\n' "$suite_pid" > "$_lane_live.$_attempt.2"; then
+        _lane_worker_stop
+        _lane_retire_live
+        exit 2
+      fi
+    else
+      _lane_retire_live
+    fi
+  fi
 
   live_fail=0
   _live_pgid="$suite_pid"
   [ "$capped" -eq 0 ] || _live_pgid=""
   _live_check "$_live_pgid"
   _live_rc=$?
+  [ "$capped" -ne 0 ] || _lane_retire_live
+  suite_pid='' watch_pid=''
+  if [ -n "$_survivors" ]; then
+    live_msgs="${live_msgs}${_survivors}
+"
+    [ "$_live_rc" -ne 0 ] || _live_rc=1
+  fi
   if [ "$_live_rc" -ne 0 ]; then
     if [ -n "$live_msgs" ]; then
       _live_tag="WARN "
@@ -2859,7 +3194,7 @@ ${suite_key#"$manifest_root"/}
     fi
   fi
   rm -f "$log"
-  [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc"
+  [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc" "$first_log.survivors"
   [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
 }
 
@@ -2877,11 +3212,13 @@ _lane_worker_stop() {
   for _g in ${watch_pid:-} ${suite_pid:-}; do kill -KILL -"$_g" 2>/dev/null; done
   [ -z "${suite_tmp:-}" ] || rm -rf "$suite_tmp" 2>/dev/null
   [ -z "${log:-}" ] || rm -f "$log" "$log.rc"
+  exec 9>&-
+  [ -z "${survfile:-}" ] || rm -f "$survfile"
 }
 _lane_launch() {
   local _i="$1"
   lane_out[_i]=$(himmel_tmp_mkdir run) || { echo "run-shell-tests.sh: no run dir under the disk temp root for a parallel lane" >&2; _lanes_stop; exit 2; }
-  ( suite_pid='' watch_pid=''
+  ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''
     trap '_lane_worker_stop; exit 143' TERM
     live_root="${lane_root[_i]}"
     _lane_live="${lane_out[_i]}/live"
@@ -2899,6 +3236,24 @@ _lane_launch() {
     } > "${lane_out[_i]}/res" ) > "${lane_out[_i]}/out" 2> "${lane_out[_i]}/err" &
   lane_pid[_i]=$!
 }
+_lane_recover_live() {
+  local _f="" _k _grc _entries _nl=$'\n'
+  _entries=$(env -u CLICOLOR -u CLICOLOR_FORCE -u LS_COLORS QUOTING_STYLE=literal LC_ALL=C ls -1A -- "$1" 2>/dev/null) || return 0 # swallow-ok: an unreadable lane directory fails closed, nothing is recovered
+  for _k in 2.3 2.2 2.1 1.3 1.2 1.1; do
+    case "$_nl$_entries$_nl" in
+      *"${_nl}live.${_k}${_nl}"*) ;;
+      *) continue ;;
+    esac
+    case "$_k" in *.3) return 0 ;; esac
+    _grc=0
+    grep -qxF '_live_complete=1' "$1/live.$_k" 2>/dev/null || _grc=$?
+    [ "$_grc" -ne 0 ] || { _f="$1/live.$_k"; break; }
+    [ "$_grc" -eq 1 ] || return 0
+  done
+  [ -n "$_f" ] || return 0
+  # shellcheck disable=SC1090  # written by _suite_attempts above
+  ( suite_pid='' watch_pid='' suite_tmp='' log='' survfile=''; . "$_f"; _lane_worker_stop )
+}
 _lane_reap() {
   local _i="$1" _res="${lane_out[$1]}/res"
   local _s="$suite" _r="$relpath" _k="$suite_key" _m="${mf_rel:-}"
@@ -2907,10 +3262,9 @@ _lane_reap() {
   cat "${lane_out[_i]}/out"
   cat "${lane_out[_i]}/err" >&2
   if ! grep -qxF '_res_complete=1' "$_res" 2>/dev/null; then
-    if [ -s "${lane_out[_i]}/live" ]; then
-      ( . "${lane_out[_i]}/live"; _lane_worker_stop )
-    fi
+    _lane_recover_live "${lane_out[_i]}"
     rm -rf "${lane_out[_i]}"
+    lane_out[_i]=""
     echo "run-shell-tests.sh: a parallel suite worker ended without a result — refusing to run more suites" >&2
     _lanes_stop
     exit 2
@@ -2918,12 +3272,13 @@ _lane_reap() {
   _w_timed_out=0 _w_witness_watched=0 _w_witness_hard=0 _w_witness_warn=0
   # shellcheck disable=SC1090  # written by _lane_launch above
   . "$_res"
-  rm -rf "${lane_out[_i]}"
   timed_out=$((timed_out + _w_timed_out))
   witness_watched=$((witness_watched + _w_witness_watched))
   witness_hard=$((witness_hard + _w_witness_hard))
   witness_warn=$((witness_warn + _w_witness_warn))
   _suite_account
+  rm -rf "${lane_out[_i]}"
+  lane_out[_i]=""
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m"
 }
 _lane_wait_n=0
@@ -2973,10 +3328,15 @@ _lanes_stop() {
     [ -z "${lane_pid[_i]:-}" ] || kill -TERM "${lane_pid[_i]}" 2>/dev/null
   done
   for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    wait "${lane_pid[_i]}" 2>/dev/null
-    rm -rf "${lane_out[_i]}"
-    lane_pid[_i]=""
+    if [ -n "${lane_pid[_i]:-}" ]; then
+      wait "${lane_pid[_i]}" 2>/dev/null
+      lane_pid[_i]=""
+    fi
+    if [ -n "${lane_out[_i]:-}" ]; then
+      grep -qxF '_res_complete=1' "${lane_out[_i]}/res" 2>/dev/null || _lane_recover_live "${lane_out[_i]}"
+      rm -rf "${lane_out[_i]}"
+      lane_out[_i]=""
+    fi
   done
 }
 
@@ -3002,6 +3362,21 @@ if [ "$list_only" -eq 0 ]; then
     fi
     slot_run_index=$((slot_run_index + 1))
   done 4< "$suites_file"
+  suite_lock_base="$SUITE_LOCK_DIR"
+  if [ "$suite_slots" -gt 1 ] && [ "$slot_suite_count" -le 5 ]; then
+    SUITE_LOCK_DIR="$SUITE_LOCK_DIR.fast"
+    suite_slots=1
+  fi
+  _lock_from=$SECONDS
+  suite_lock_acquire_waiting
+  lock_rc=$?
+  [ "$lock_rc" -eq 0 ] || exit "$lock_rc"
+  run_start=$((run_start + SECONDS - _lock_from))
+  scan_root_abort_if_vanished
+  if [ "$sandbox_active" -eq 1 ]; then
+    _sandbox_setup
+    printf 'sandbox: bwrap (per suite; --classify lists the direct-host ones)\n'
+  fi
   # shellcheck source=../lib/suite-semaphore.sh
   # shellcheck disable=SC1091
   . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
@@ -3012,6 +3387,7 @@ if [ "$list_only" -eq 0 ]; then
   scan_root_abort_if_vanished
 fi
 
+n_bwrap=0 n_direct=0
 while IFS= read -r suite <&3; do
   [ -n "$suite" ] || continue
 
@@ -3045,7 +3421,18 @@ while IFS= read -r suite <&3; do
   fi
 
   if [ "$list_only" -eq 1 ]; then
-    printf '[RUN ] %s\n' "$suite"
+    if [ "$classify" -eq 0 ]; then
+      printf '[RUN ] %s\n' "$suite"
+    elif [ "$sandbox_active" -eq 0 ]; then
+      n_direct=$((n_direct + 1))
+      printf '[DIRECT] %s — sandbox off: %s\n' "$suite" "$sandbox_why"
+    elif _direct_why=$(_suite_direct_reason "$suite_key"); then
+      n_direct=$((n_direct + 1))
+      printf '[DIRECT] %s — %s\n' "$suite" "$_direct_why"
+    else
+      n_bwrap=$((n_bwrap + 1))
+      printf '[BWRAP ] %s\n' "$suite"
+    fi
     continue
   fi
 
@@ -3108,6 +3495,7 @@ echo
 echo '== Summary =='
 _witness_summary
 if [ "$list_only" -eq 1 ]; then
+  [ "$classify" -eq 0 ] || printf ' bwrap: %s\n direct: %s\n' "$n_bwrap" "$n_direct"
   echo "(--list: nothing executed)"
   exit 0
 fi

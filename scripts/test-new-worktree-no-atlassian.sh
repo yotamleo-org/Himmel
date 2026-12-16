@@ -52,7 +52,15 @@ new_wt() {
     printf '%s\n' "$REPO/.claude/worktrees/${1//\//+}"
 }
 
-WT1="$(new_wt fix/nwna-one)"
+mkdir -p "$TMPBASE/stubbin" "$HOME/.claude/plugins"
+printf '#!/bin/sh\necho "$@" >> "%s/claude-calls.log"\n' "$TMPBASE" > "$TMPBASE/stubbin/claude"
+chmod +x "$TMPBASE/stubbin/claude"
+printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"x","version":"1.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+sum_ip="$(cksum < "$HOME/.claude/plugins/installed_plugins.json")"
+: > "$TMPBASE/claude-calls.log"
+WT1="$(PATH="$TMPBASE/stubbin:$PATH" new_wt fix/nwna-one)"
+NAME="creating a worktree runs no claude plugin command and adds no plugin install record"
+if [ -x "$TMPBASE/stubbin/claude" ] && [ -f "$TMPBASE/claude-calls.log" ] && [ ! -s "$TMPBASE/claude-calls.log" ] && [ "$(cksum < "$HOME/.claude/plugins/installed_plugins.json")" = "$sum_ip" ]; then _pass "$NAME"; else _fail "$NAME" "calls=[$(cat "$TMPBASE/claude-calls.log")]"; fi
 NAME="a new worktree's settings.local.json sets $ATL false"
 got="$(jq -r --arg a "$ATL" '.enabledPlugins[$a] | tostring' "$WT1/.claude/settings.local.json" 2>/dev/null || echo '(missing)')"
 if [ "$got" = "false" ]; then _pass "$NAME"; else _fail "$NAME" "got=[$got]"; fi

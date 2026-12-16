@@ -359,10 +359,12 @@ test("a keyring locked at the first read and unlocked later is read again once t
 
 test("only the keyring switch and the runtime directory are exempt: another prefixed name's value is still masked", async () => {
   const k = stubKeyring(dir);
-  const port = boot({ env: { ...keyringEnv(k, `${VISIBLE} ${KEYRING_ONLY} off`), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_SECRETS_TOKEN: KEYRING_ONLY } });
+  const RUNTIME_DIR = "/run/user/q7x2q7x2";
+  const port = boot({ env: { ...keyringEnv(k, `${VISIBLE} ${KEYRING_ONLY} off ${RUNTIME_DIR}`), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_SECRETS_RUNTIME_DIR: RUNTIME_DIR, HIMMEL_SECRETS_TOKEN: KEYRING_ONLY } });
   const pt = await (await preview(port)).text();
   expect(pt).toContain(VISIBLE);
   expect(pt).toContain(" off");
+  expect(pt).toContain(RUNTIME_DIR);
   expect(pt).not.toContain(KEYRING_ONLY);
 });
 

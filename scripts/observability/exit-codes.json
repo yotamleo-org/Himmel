@@ -68,12 +68,11 @@
     "scripts/cr/file-deferred-issues.sh": {
       "table": true,
       "codes": {
-        "0": { "class": "result", "meaning": "completed (including all-duplicates, dry-run, issues-disabled degrade)" },
+        "0": { "class": "result", "meaning": "completed (every finding is in the ledger, or --import recorded them)" },
         "1": { "class": "error", "meaning": "usage or input error" },
         "2": { "class": "error", "meaning": "required tool missing or environment unusable" },
-        "3": { "class": "error", "meaning": "issue creation failed for at least one finding" },
-        "4": { "class": "error", "meaning": "a dedupe check failed (fail-closed, nothing filed)" },
-        "5": { "class": "error", "meaning": "tracker=jira polish: the polish note could not be recorded on the PR ticket (note-polish.sh failed, or a detached HEAD); nothing filed" }
+        "3": { "class": "error", "meaning": "--import could not write a ledger row" },
+        "4": { "class": "refusal", "meaning": "a finding has no ledger row with a final verdict" }
       }
     },
     "scripts/ci/tmp-sweep.sh": {

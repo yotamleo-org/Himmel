@@ -4,9 +4,8 @@
 #
 # Subcommands: check | list | nearest | path | resolve
 #
-# Caller-first off switch: launch callers check SUPPORTED_MODEL_OK=1 before
-# invoking this wrapper so recovery works even if the reader or list is absent.
-# This wrapper and the CJS reader never read SUPPORTED_MODEL_OK.
+# `check` warns on an unlisted model and exits 0; it refuses (exit 2) only when
+# the list itself cannot be read.
 set -uo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) _sm_dir="${BASH_SOURCE[0]%/*}" ;; *) _sm_dir=. ;; esac

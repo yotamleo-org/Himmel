@@ -130,7 +130,7 @@ check "(j) exit 4" "$RC" 4
 echo "== (k) passes at H, fails at B and T: env =="
 fx_new; fx_put scripts/x/test-k.sh $'#!/usr/bin/env bash\necho a\necho b\necho c\necho d\necho e\necho f\necho g\n'; fx_seal
 fx_co pr1; fx_append scripts/x/test-k.sh '# h tail'; fx_pr 1
-fx_main; sed -i.bak '2i exit 1' "$SEED/scripts/x/test-k.sh"; rm -f "$SEED/scripts/x/test-k.sh.bak"; fx_push_main "main breaks test-k"
+fx_main; { sed -n 1p "$SEED/scripts/x/test-k.sh"; echo 'exit 1'; sed -n '2,$p' "$SEED/scripts/x/test-k.sh"; } > "$SEED/scripts/x/test-k.sh.new" && cat "$SEED/scripts/x/test-k.sh.new" > "$SEED/scripts/x/test-k.sh"; rm -f "$SEED/scripts/x/test-k.sh.new"; fx_push_main "main breaks test-k"
 hx prove 1 "$H"
 check "(k) env" "$(sv scripts/x/test-k.sh status)" env
 check "(k) head passed" "$(sv scripts/x/test-k.sh ctl_head)" pass

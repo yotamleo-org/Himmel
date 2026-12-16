@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the cache path passes lint, a higher model needs a recorded reason, and egress restrictions still apply to frontier picks and deviations.
+# evidence: the cache path passes lint, a higher model needs a recorded reason, egress restrictions still apply to frontier picks and deviations, and the helper guard allows any Claude tier.
 # not-shown: live bank balances, guard changes and any model dispatch
 set -u
 
@@ -76,6 +76,15 @@ run node -e '
   if (rows.length !== 3 || a.refusal !== "no-reason" || b.event !== "deviation" || b.reason !== process.argv[2] ||
       b.direction !== "up" || c.refusal !== "egress") process.exit(1);
 ' "$w/ledger.jsonl" "$why" || fail "wrong ledger events"
+
+helper() {
+    jq -nc --arg m "$1" --arg p "$2" '{tool_name:"Agent",session_id:"ev-12734",tool_use_id:"toolu_ev",tool_input:{subagent_type:"general-purpose",description:"d",prompt:$p,model:$m}}' |
+        (cd "$src" && run bash scripts/hooks/guard-subagent-model.sh)
+}
+echo "== helper guard: Haiku general-purpose on an extract route"
+helper haiku 'ROUTE: extract' > "$w/haiku" || { cat "$w/haiku"; fail "the Haiku helper was denied"; }
+echo "== helper guard: Fable helper with a REASON: line"
+helper fable "$(printf 'ROUTE: research\nREASON: %s' "$why")" > "$w/fable" || { cat "$w/fable"; fail "the reasoned Fable helper was denied"; }
 
 echo "EVIDENCE-CLAIM holds"
 exit 0
