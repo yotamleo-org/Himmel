@@ -450,13 +450,13 @@ jg_stub_mktemp() {
     # shellcheck disable=SC2016  # the single-quoted lines are the STUB's source, not this shell's
     {
         echo '#!/usr/bin/env bash'
-        printf 'real=%s\nmode=%s\nlog=%s\n' "$real" "$1" "$jg_home/mktemp.log"
+        printf 'real=%q\nmode=%s\nlog=%q\n' "$real" "$1" "$jg_home/mktemp.log"
         echo 'case " $* " in *" -t clear-cr-marker-jg.XXXXXX "*)'
-        echo '    [ "$mode" = fail ] && exit 1'
+        echo '    [ "$mode" = fail ] && { echo "mktemp: forced failure" >&2; exit 1; }'
         echo '    case "$TMPDIR" in /*) d=$TMPDIR ;; *) d=./$TMPDIR ;; esac'
         echo '    f=$("$real" "$d/clear-cr-marker-jg.XXXXXX") || exit $?'
         echo '    f=${f#./}'
-        echo '    printf "%s\n" "$f" >> "$log"; printf "%s\n" "$f"; exit 0 ;;'
+        printf '%s\n' '    printf "%s\n" "$f" >> "$log"; printf "%s\n" "$f"; exit 0 ;;'
         echo 'esac'
         echo 'exec "$real" "$@"'
     } > "$tmp/bin/mktemp"

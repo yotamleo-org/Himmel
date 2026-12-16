@@ -18,7 +18,7 @@ mkdir -p "$w/bin" "$w/sys" || exit 2
 # shellcheck disable=SC2016  # the single-quoted lines are the STUB's source, not this shell's
 {
     echo '#!/usr/bin/env bash'
-    printf 'real=%s\nsys=%s\n' "$real" "$w/sys"
+    printf 'real=%q\nsys=%q\n' "$real" "$w/sys"
     echo 'if [ "${1:-}" = -t ] && [ $# -eq 2 ]; then exec "$real" "$sys/$2"; fi'
     echo 'exec "$real" "$@"'
 } > "$w/bin/mktemp"
