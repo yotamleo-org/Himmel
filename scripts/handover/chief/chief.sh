@@ -1841,8 +1841,11 @@ full = list(prior)
 for u in units:
     if not u[0].strip() or u[0].startswith(">") or NOTE.match(u[0]) or DONE.match(u[0]): continue
     if u not in full: full.append(u)
+blob = "\n".join("\n".join(u) for u in prior)
 for u in archive:
-    if u not in full: full.append(u)
+    held = u[0][DONE.match(u[0]).end():]
+    if held.endswith(" …"): held = held[:-2]
+    if u not in full and not (held and held in blob): full.append(u)
 parts, cur, size = [], [], 160
 for u in full:
     need = sum(len(x.encode()) + 1 for x in u) + 1
