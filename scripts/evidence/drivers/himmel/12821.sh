@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmelctl update's provider-instances step refreshes a stale installed codex_design and codex_creative home itself, and its dry run leaves both untouched.
 # not-shown: a real codex-profiles.sh refresh and a real T3 Code settings file, which the stub script and fixture stand in for
-# mutate: scripts/t3/provider-instances.sh:198
+# mutate: scripts/t3/provider-instances.sh:200
 set -uo pipefail
 umask 077
 
