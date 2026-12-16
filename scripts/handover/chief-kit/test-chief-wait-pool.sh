@@ -1586,5 +1586,57 @@ CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHI
 check "12097 fill-order-header control: the stale-gh line 2 is still read with a record doc" "0:WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=2 prs=none keys=${KP}-9301,${KP}-9303" "$rc:$(sed -n 1p "$FW/stale.out")"
 rm -f "$STUB/pool.paused"
 
+printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
+printf '# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
+idle_doc() { printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\n\n## Results\n' > "$1"; }
+idle_arm() { timeout "$3" bash "$WAIT" "$1" --doc "$2" --workers N1.md > "$4" 2>/dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
+export CHIEF_WAIT_DISPATCH_LOG="$WORK/idle-dispatch.jsonl"
+: > "$CHIEF_WAIT_DISPATCH_LOG"
+export CHIEF_WAIT_IDLE_SLOT_MIN=0
+
+idle_doc "$WORK/idle1.md"
+I="$(new_inbox idle1)"
+idle_arm "$I" "$WORK/idle1.md" 8 "$WORK/idle1a.out"
+check "(10033) control: the underfilled wake lists the dispatchable work" "WAKE underfilled capacity=UNDERFILLED:7 pool=1/0/1/0 dispatchable=1 keys=${KP}-9001" "$(head -n1 "$WORK/idle1a.out")"
+idle_arm "$I" "$WORK/idle1.md" 8 "$WORK/idle1b.out"
+check "(10033) no launch, drafter run or disposition after the wake wakes the chief again (rc 0)" "0" "$rc"
+check "(10033) the second wake names the idle slots, the listed count and the age" "WAKE idle-slots capacity=UNDERFILLED:7 dispatchable=1 since=0m" "$(head -n1 "$WORK/idle1b.out")"
+check "(10033) the second wake carries a refusal-style line" "1" "$(sed -n 2p "$WORK/idle1b.out" | grep -c '^refused: 7 slots idle')"
+check "(10033) the exit reason is wake-idle-slots" "1" "$(grep -c 'exit=wake-idle-slots$' "$I.wait")"
+idle_arm "$I" "$WORK/idle1.md" 4 "$WORK/idle1c.out"
+check "(10033) the idle wake is once per recorded wake (rc 124, silent)" "124:" "$rc:$(cat "$WORK/idle1c.out")"
+
+idle_doc "$WORK/idle2.md"
+I="$(new_inbox idle2)"
+idle_arm "$I" "$WORK/idle2.md" 8 "$WORK/idle2a.out"
+printf 'pool-disposition: %s-9002 question operator decision 268\n' "$KP" >> "$WORK/idle2.md"
+idle_arm "$I" "$WORK/idle2.md" 4 "$WORK/idle2b.out"
+check "(10033) negative: a pool-disposition written after the wake leaves it silent" "124:" "$rc:$(cat "$WORK/idle2b.out")"
+
+idle_doc "$WORK/idle3.md"
+I="$(new_inbox idle3)"
+idle_arm "$I" "$WORK/idle3.md" 8 "$WORK/idle3a.out"
+printf '{"ts":"2026-12-16T00:00:00Z","override":"brief-drafter-dispatch","session":"","subagent_type":"brief-drafter"}\n' >> "$CHIEF_WAIT_DISPATCH_LOG"
+idle_arm "$I" "$WORK/idle3.md" 4 "$WORK/idle3b.out"
+check "(10033) negative: a brief-drafter run after the wake leaves it silent" "124:" "$rc:$(cat "$WORK/idle3b.out")"
+
+idle_doc "$WORK/idle4.md"
+I="$(new_inbox idle4)"
+idle_arm "$I" "$WORK/idle4.md" 8 "$WORK/idle4a.out"
+cp "$STUB/tick.line" "$STUB/tick.line.idle"
+sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line.idle" > "$STUB/tick.line"
+idle_arm "$I" "$WORK/idle4.md" 4 "$WORK/idle4b.out"
+check "(10033) negative: a launch (capacity back to ok) after the wake leaves it silent" "124:" "$rc:$(cat "$WORK/idle4b.out")"
+cp "$STUB/tick.line.idle" "$STUB/tick.line"
+check "(10033) the launch also clears the record" "absent" "$([ -e "$I.wait.idle" ] && echo present || echo absent)"
+
+idle_doc "$WORK/idle5.md"
+I="$(new_inbox idle5)"
+idle_arm "$I" "$WORK/idle5.md" 8 "$WORK/idle5a.out"
+CHIEF_WAIT_IDLE_SLOT_MIN=10 idle_arm "$I" "$WORK/idle5.md" 4 "$WORK/idle5b.out"
+check "(10033) negative: inside the grace window the idle wake is held" "124:" "$rc:$(cat "$WORK/idle5b.out")"
+unset CHIEF_WAIT_IDLE_SLOT_MIN CHIEF_WAIT_DISPATCH_LOG
+rm -f "$STUB/pool.rows" "$STUB/dispositions"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

@@ -1937,7 +1937,45 @@ underfill_wake() {
         printf '%s\n' "$sum" > "$pool_sig_file" 2>/dev/null
     fi
     if ride_enabled && [ -n "$pool_unresolved" ] && [ -f "$housekeeping_file" ]; then ride_buffer_set "$ride_kind_awk" -v k=pool-unresolved && ride_since_fix; fi
+    idle_record "$blk"
     pool_block_print "$blk"
+}
+idle_file="$inbox.wait.idle"
+idle_disp_sig() {
+    [ -n "$console_doc" ] && [ -r "$console_doc" ] || return 0
+    grep -F 'pool-disposition:' "$console_doc" 2>/dev/null | cksum  # swallow-ok: a doc with no such line checksums the empty stream
+}
+idle_drafter_n() {
+    local n
+    n="$(grep -cF '"override":"brief-drafter-dispatch"' "${CHIEF_WAIT_DISPATCH_LOG:-${CHIEF_DISPATCH_LOG:-${HOME:-}/.claude/chief-dispatch-guard/overrides.jsonl}}" 2>/dev/null)"  # swallow-ok: no log reads zero runs
+    printf '%s\n' "${n:-0}"
+}
+idle_record() {
+    local n
+    case "$cap_val" in UNDERFILLED:*) ;; *) return 0 ;; esac
+    n="$(printf '%s\n' "$1" | sed -n '1s/.* dispatchable=\([0-9][0-9]*\).*/\1/p')"
+    case "$n" in
+        ''|0) rm -f "$idle_file" ;;
+        *) printf '%s\n%s\n%s\n%s\n%s\n' "$(date +%s)" "$cap_val" "$n" "$(idle_disp_sig)" "$(idle_drafter_n)" > "$idle_file" 2>/dev/null ;;  # swallow-ok: no record means no follow-up wake, the first wake already went out
+    esac
+}
+idle_slots_wake() {
+    local at min cap n
+    [ -r "$idle_file" ] || return 1
+    case "$cap_val" in UNDERFILLED:*) ;; *) return 1 ;; esac
+    [ "$(sed -n 6p "$idle_file")" != woken ] || return 1
+    at="$(sed -n 1p "$idle_file")"
+    min="${CHIEF_WAIT_IDLE_SLOT_MIN:-10}"
+    case "$at$min" in *[!0-9]*|'') rm -f "$idle_file"; return 1 ;; esac
+    [ $(( $(date +%s) - 10#$at )) -ge $(( 10#$min * 60 )) ] || return 1
+    if [ "$(idle_disp_sig)" != "$(sed -n 4p "$idle_file")" ] || [ "$(idle_drafter_n)" -gt "$(sed -n 5p "$idle_file")" ]; then
+        rm -f "$idle_file"; return 1
+    fi
+    n="$(sed -n 3p "$idle_file")"
+    cap="${cap_val#UNDERFILLED:}"
+    printf 'woken\n' >> "$idle_file"
+    printf 'WAKE idle-slots capacity=%s dispatchable=%s since=%sm\nrefused: %s slots idle while %s startable rows were listed and no launch, drafter run or pool-disposition followed; launch them, run the drafter, or write a pool-disposition: line per key\n%s\n' \
+        "$cap_val" "$n" "$(( ($(date +%s) - 10#$at) / 60 ))" "$cap" "$n" "$(tick_emit)"
 }
 pool_shown_file="$inbox.wait.pool-shown"; pool_block_file="$inbox.wait.pool-block"
 pool_block_print() {
@@ -4699,12 +4737,14 @@ while :; do
                         if underfill_wake; then exit_reason='wake-pool'; exit 0; fi
                     fi
                     if ghpaused_wake; then exit_reason='wake-pool-ghpaused'; exit 0; fi
+                    if idle_slots_wake; then exit_reason='wake-idle-slots'; exit 0; fi
                     if resume_stale_out="$(resume_stale_wake)"; then
                         printf 'WAKE resume-stale %s\n%s\n' "$resume_stale_out" "$(tick_emit)"
                         exit_reason='wake-resume-stale'; exit 0
                     fi ;;
                 *)
                     rm -f "$underfill_file"
+                    [ "$cap_val" = unknown ] || rm -f "$idle_file"
                     if pool_watch_wake; then exit_reason='wake-pool-unresolved'; exit 0; fi ;;
             esac
             case "$cap_val" in UNDERFILLED:*) rm -f "$inbox.wait.pool" ;; esac
