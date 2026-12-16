@@ -195,5 +195,189 @@ const i=l.inspect();
 console.log(JSON.stringify({existed:i.existed,filled:i.filled.length,unknown:i.unknown.length}));" "$lunacfg" 2>&1)
 check "u absent file: inspect() reports nothing to migrate" "$outU" '{"existed":false,"filled":0,"unknown":0}'
 
+fx="$here/fixtures"
+live="$fx/config-live-shape.json"
+inv="$fx/config-inventory-paths.json"
+check "I6 a: no inventory path holds an integer segment" \
+    "$(jq '[.[][] | select(test("^-?[0-9]+$"))] | length' "$inv")" "0"
+check "I6 a: every inventory path survives into the live-shape fixture" "$(jq -r --slurpfile inv "$inv" '
+    . as $doc
+    | def has_path($p): if ($p | length) == 0 then true
+        elif type != "object" then false
+        elif $p[0] == "<key>" then any(.[]; has_path($p[1:]))
+        elif has($p[0]) then .[$p[0]] | has_path($p[1:])
+        else false end;
+      [$inv[0][] | . as $p | select($doc | has_path($p) | not) | join(".")] | join(" ")' "$live")" ""
+
+inspect_js() {
+    HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -e "
+const i = require(process.argv[1]).inspect();
+console.log($2);" "${3:-$lunacfg}" 2>&1
+}
+check "I6 a: the live-shape fixture loads with no unknown key" "$(inspect_js "$live" 'i.unknown.join(" ")')" ""
+check "I6 a: and with nothing invalid" "$(inspect_js "$live" 'JSON.stringify(i.invalid)')" "[]"
+
+scratch="$work/scratch/scripts/himmelctl/lib"
+mkdir -p "$scratch"
+cp "$repo/scripts/himmelctl/lib/luna-config.js" "$repo/scripts/himmelctl/lib/provenance.js" \
+    "$repo/scripts/himmelctl/lib/config-keys.json" "$scratch/"
+protected_js='const l = require(process.argv[1]); console.log(process.argv.slice(2).filter((p) => !l.isProtectedPath(p)).join(" "))'
+check "a' control: reports.x is unprotected" \
+    "$("$node_bin" -e "$protected_js" "$scratch/luna-config.js" reports.x 2>&1)" "reports.x"
+jq '.sections |= map(select(.path != "reports"))' "$repo/scripts/himmelctl/lib/config-keys.json" > "$scratch/config-keys.json"
+check "a' with the reports entry gone, reports.x is protected" \
+    "$("$node_bin" -e "$protected_js" "$scratch/luna-config.js" reports.x 2>&1)" ""
+mk_json="$work/jira.json"
+printf '{"version":1,"jira":{"sectorField":"f"}}\n' > "$mk_json"
+check "a' control: the typed jira node knows sectorField" \
+    "$(inspect_js "$mk_json" 'i.unknown.join(" ")' "$scratch/luna-config.js")" ""
+"$node_bin" -e '
+const fs = require("fs"); const f = process.argv[1];
+const s = fs.readFileSync(f, "utf8"); const t = s.replace("sectorField: STRING", "");
+if (s === t) throw new Error("typed node not found"); fs.writeFileSync(f, t);' "$scratch/luna-config.js" 2>/dev/null
+check "a' with that typed node removed, the path reads as unknown" \
+    "$(inspect_js "$mk_json" 'i.unknown.join(" ")' "$scratch/luna-config.js")" "jira.sectorField"
+
+cat > "$work/counter.cjs" <<'JS'
+const cp = require('node:child_process');
+let n = 0;
+for (const name of ['spawnSync', 'execFileSync']) {
+  const real = cp[name];
+  cp[name] = (...args) => { if (JSON.stringify(args.slice(0, 2)).includes('policy.mjs')) n += 1; return real(...args); };
+}
+process.on('exit', () => process.stdout.write(`spawns=${n}\n`));
+JS
+spawns() {
+    HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -r "$work/counter.cjs" -e 'require(process.argv[1]).inspect()' "$lunacfg" 2>&1
+}
+check "a'' one inspect() of the live shape spawns policy.mjs once" "$(spawns "$live")" "spawns=1"
+check "a'' a file with no policy or features block spawns it never" "$(spawns "$mk_json")" "spawns=0"
+
+bad="$work/bad.json"
+printf '{"version":1,"policy":{"guards":{"block-read-secrets":"off"},"lower":1},"bridge":{"whisper":{"modelPath":7}},"reports":{"shift_cuts":["20:00","08:00"]},"lane_grants":{"codex":"net-read"}}\n' > "$bad"
+check "b a hard guard set to off is listed as invalid, without a throw" \
+    "$(inspect_js "$bad" 'i.invalid.map((e) => e.path).sort().join(" ")')" \
+    "bridge.whisper.modelPath lane_grants.codex policy.guards.block-read-secrets reports.shift_cuts"
+check "b an unlisted lower-case policy key is unknown, not invalid" "$(inspect_js "$bad" 'i.unknown.join(" ")')" "policy.lower"
+
+check "c protected paths" "$("$node_bin" -e "$protected_js" "$lunacfg" \
+    jira.newKey telegram vm.remote.host foo.bar policy.guards.read-clamp bridge.whisper.cli 2>&1)" ""
+open_paths="luna.vaultPath reports.x vm.mode bridge.enabled lanes.x initiative.x commit.x hooks.plugin.x handover.root himmel.repo tracker.teamMode jira.testProject"
+read -r -a open_list <<< "$open_paths"
+check "c agent-settable paths" "$("$node_bin" -e "$protected_js" "$lunacfg" "${open_list[@]}" 2>&1)" "$open_paths"
+
+check "d the defaults hold no modelPath and no firecrawl_base_url" "$("$node_bin" -e '
+const s = JSON.stringify(require(process.argv[1]).defaultConfig());
+console.log(["modelPath", "firecrawl_base_url"].filter((k) => s.includes(k)).join(" "))' "$lunacfg" 2>&1)" ""
+
+marked="$work/marked"
+cp -R "$HIMMELCTL_OPERATOR_PROC" "$marked"
+printf '{"CLAUDECODE":"1"}\n' > "$marked/environ.json"
+txn="$work/txn"; mkdir -p "$txn"
+cfg() { mkdir -p "$txn/$1"; printf '%s\n' "$2" > "$txn/$1/config.json"; printf '%s' "$txn/$1/config.json"; }
+js() {
+    HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -e "
+const l = require(process.argv[1]);
+try { $2 } catch (e) { console.log('refused: ' + e.message); }" "${3:-$lunacfg}" 2>&1
+}
+has() { case "$3" in *"$2"*) check "$1" yes yes ;; *) check "$1 (no '$2' in: $3)" no yes ;; esac; }
+lacks() { case "$3" in *"$2"*) check "$1 ('$2' in: $3)" no yes ;; *) check "$1" yes yes ;; esac; }
+
+f=$(cfg e '{"version":1}'); b=$(sha "$f")
+out=$(js "$f" "l.update((d) => { d.policy = { guards: { 'block-read-secrets': 'off' } }; });")
+has "e a hard guard set to off is refused by the allowed modes" "not in allowedModes" "$out"
+lacks "e and not by the operator gate" "operator-only" "$out"
+check "e and the file is unchanged" "$(sha "$f")" "$b"
+
+f=$(cfg f '{"version":1,"policy":{"guards":{"nope":"off"}}}')
+out=$(js "$f" "l.update((d) => { d.luna = { vaultPath: '/v' }; }); console.log('wrote');")
+has "f an untouched invalid entry lets another write through" "wrote" "$out"
+check "f with one WARN line" "$(nlines "$out" 'WARN')" "1"
+[ "$(nlines "$out" 'WARN')" = 1 ] || echo "note: $out"
+check "f the write landed" "$(jq -r '.luna.vaultPath' "$f")" "/v"
+has "f writing the invalid entry is refused" "unknown guard id" \
+    "$(js "$f" "l.update((d) => { d.policy.guards.nope = 'warn'; });")"
+check "f two changed registry leaves spawn policy.mjs once" \
+    "$(HIMMEL_LUNA_CONFIG_PATH="$f" "$node_bin" -r "$work/counter.cjs" -e '
+require(process.argv[1]).update((d) => { d.policy.guards["read-clamp"] = "warn"; d.policy.limits = { fleetCap: 3 }; });' "$lunacfg" 2>/dev/null)" "spawns=1"
+
+tree="$work/flagtree/scripts"
+mkdir -p "$tree/himmelctl" "$tree/guardrails"
+cp -R "$repo/scripts/lib" "$tree/lib"
+cp -R "$repo/scripts/himmelctl/lib" "$tree/himmelctl/lib"
+cp "$repo/scripts/guardrails/guards.json" "$tree/guardrails/"
+printf 'fixture_switch\toff\trollout\t2026-12-31\toperator\tfixture row\n' >> "$tree/lib/flags.tsv"
+echo 'gitdir: /nonexistent' > "$work/flagtree/.git"
+f=$(cfg g '{"version":1,"features":{}}')
+out=$(js "$f" "l.update((d) => { d.features = { fixture_switch: true }; }); console.log('wrote');" "$tree/himmelctl/lib/luna-config.js")
+check "g an operator-scope feature is accepted" "$out" "wrote"
+has "g control: an unregistered feature is refused" "operator-scope" \
+    "$(js "$f" "l.update((d) => { d.features.other = true; });" "$tree/himmelctl/lib/luna-config.js")"
+
+f=$(cfg h '{"version":1,"telegram":{"bridgeEgress":{"-1001":true}},"jira":{"sectorField":"a"}}'); b=$(sha "$f")
+out=$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "const d = l.load(); d.telegram.bridgeEgress['-1001'] = false; l.save(d);")
+has "h save() of a protected leaf names the marker" "env marker CLAUDECODE" "$out"
+has "h replacing the whole telegram object is refused" "operator-only" \
+    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "l.update((d) => { d.telegram = {}; });")"
+has "h a jira object with an unlisted key is refused" "jira.extra" \
+    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "l.update((d) => { d.jira = { sectorField: 'a', extra: 1 }; });")"
+check "h and nothing was written" "$(sha "$f")" "$b"
+
+f="$work/first3/config.json"
+check "i a protected first write in an empty station directory succeeds for an operator" \
+    "$(js "$f" "l.update((d) => { d.policy = { limits: { fleetCap: 2 } }; }); console.log('wrote');")" "wrote"
+f="$work/first/config.json"
+check "i a first write of the defaults succeeds inside a session" \
+    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "l.save(l.defaultConfig()); console.log('wrote');")" "wrote"
+check "i and writes the filled document" "$(jq -r '.bridge.whisper.model' "$f")" "ggml-small.bin"
+f="$work/first2/config.json"
+has "i the same with a whisper program changed is refused" "bridge.whisper.cli" \
+    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "const d = l.defaultConfig(); d.bridge.whisper.cli = '/x'; l.save(d);")"
+check "i and no file appears" "$([ -e "$f" ] && echo yes || echo no)" "no"
+
+mkdir -p "$txn/j"; f="$txn/j/config.json"
+"$node_bin" -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, zeta: "keep",
+  telegram: { bridgeEgress: { "-100123": true, name: "n", "-5": false, 42: true } }, luna: { vaultPath: "/old" } }, null, 2) + "\n");' "$f"
+sed 's|"/old"|"/new"|' "$f" > "$txn/j.want"
+js "$f" "l.load(); l.update((d) => { d.luna.vaultPath = '/new'; });" >/dev/null
+check "j every untouched key keeps its bytes and order, and no default is added" "$(sha "$f")" "$(sha "$txn/j.want")"
+
+f=$(cfg k '{"version":1,"luna":{"vaultPath":"/old"}}')
+js "$f" "const d = l.load(); l.update((x) => { x.reports = { report_day: 'utc' }; }); d.luna.vaultPath = '/a'; l.save(d);" >/dev/null
+check "k a stale save keeps the other writer's key" "$(jq -c '[.reports.report_day, .luna.vaultPath]' "$f")" '["utc","/a"]'
+check "k and writes no default it did not change" "$(jq -r 'has("bridge")' "$f")" "false"
+
+f=$(cfg l '{"version":1,"big":9007199254740993}'); b=$(sha "$f")
+has "l an integer beyond 2^53 refuses the update" "2^53" "$(js "$f" "l.update((d) => { d.luna = { vaultPath: '/v' }; });")"
+check "l and the file is unchanged" "$(sha "$f")" "$b"
+
+if [ "$(id -u)" != 0 ]; then
+    mkdir -p "$txn/m"; f="$txn/m/config.json"; printf '{"version":1}\n' > "$f"
+    js "$f" "l.update((d) => { d.luna = { vaultPath: '/seed' }; });" >/dev/null
+    out=$(js "$f" "
+const fs = require('fs'); const real = fs.renameSync;
+fs.renameSync = (a, b) => { real(a, b); if (b === process.env.HIMMEL_LUNA_CONFIG_PATH) fs.chmodSync(require('path').join(require('path').dirname(b), 'state/config-audit/audit.jsonl'), 0o444); };
+const r = l.update((d) => { d.policy = { limits: { fleetCap: 2 } }; }); console.log(r.audited + ' ' + (r.backupId ? 'id' : 'no-id'));")
+    has "m a failed audit row returns audited:false with a backup id" "false id" "$out"
+    has "m and says the write is committed but unaudited" "committed but unaudited" "$out"
+    check "m and the value is on disk" "$(jq -r '.policy.limits.fleetCap' "$f")" "2"
+else
+    echo "SKIP - m: running as root"
+fi
+
+mkdir -p "$txn/real/.himmel"; f="$txn/real/.himmel/config.json"; printf '{"version":1}\n' > "$f"; b=$(sha "$f")
+out=$(env -i PATH="$PATH" HOME="$txn/real" HIMMEL_CONFIG_AUDIT_DIR="$txn/real/state" HIMMEL_CONFIG_DIR="$txn/real/.himmel" \
+    HIMMEL_CONFIG_AUDIT_ENV_FILE="$txn/real/no.env" CLAUDECODE=1 HIMMEL_LUNA_CONFIG_PATH="$f" "$node_bin" -e '
+const l = require(process.argv[1]);
+try { const d = l.load(); d.telegram = { chats: { general: {} } }; l.save(d); console.log("wrote"); }
+catch (e) { console.log(e.message); }' "$lunacfg" 2>&1)
+has "m' the real environment's marker refuses with the seam unset" "env marker CLAUDECODE" "$out"
+check "m' and the bytes are unchanged" "$(sha "$f")" "$b"
+
+# shellcheck disable=SC2016
+table_paths=$(sed -n '/^### config\.json sections/,/^#/p' "$repo/docs/configuration.md" | grep '^| `' | sed 's/^| `\([^`]*\)`.*/\1/' | sort)
+registry_paths=$(jq -r '.sections[].path' "$repo/scripts/himmelctl/lib/config-keys.json" | sort)
+check "the configuration.md table has one row per sections entry and no other" "$table_paths" "$registry_paths"
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

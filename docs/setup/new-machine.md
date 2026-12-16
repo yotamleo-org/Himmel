@@ -108,7 +108,7 @@ git config --global user.email "you@example.com"
 
 Without it, your first commit either stops with `Author identity unknown` or uses a made-up `user@host.local` address.
 
-**macOS over SSH or cron: `gh` cannot read its login.** `gh` keeps its login in the macOS Keychain. The Keychain is locked outside the desktop session. Over SSH, `gh auth status` says the token is invalid, even though the login is fine. `himmel-doctor` then shows one note, "Keychain locked, forge checks skipped", instead of a warning.
+**macOS over SSH or cron: `gh` cannot read its login.** `gh` keeps its login in the macOS Keychain. The Keychain is locked outside the desktop session. Over SSH, `gh auth status` says the token is invalid, even though the login is fine. `himmel-doctor` then shows one note, "unverified: Keychain locked in this session", instead of a warning.
 
 - Do your logins (`gh auth login`, `claude`) in the desktop session, not over SSH.
 - To run doctor's forge checks, run doctor in the desktop session.

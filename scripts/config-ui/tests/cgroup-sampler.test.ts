@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { expect, test, afterAll } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,14 @@ import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
 import { abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
+
+const scratchDirs: string[] = [];
+afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
+const scratch = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+};
 
 const FIX = join(import.meta.dir, "fixtures", "cgroup-samples");
 const rows = (name: string) => readFileSync(join(FIX, name), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -119,7 +127,7 @@ const mode = (p: string) => statSync(p).mode & 0o777;
 const linux = test.skipIf(!Bun.which("flock"));
 
 function home(armed = true) {
-  const dir = mkdtempSync(join(tmpdir(), "cgroup-sampler-"));
+  const dir = scratch("cgroup-sampler-");
   const env: Record<string, string> = { HOME: dir };
   if (armed) {
     mkdirSync(join(dir, ".config", "systemd", "user"), { recursive: true });
@@ -464,7 +472,7 @@ test("abort signal d fires once on a long outage read through the bounded 12 row
 });
 
 test("windowPeak resets memory.peak on its own descriptor and reads it back on the next call", () => {
-  const dir = mkdtempSync(join(tmpdir(), "peak-"));
+  const dir = scratch("peak-");
   const file = join(dir, "memory.peak");
   writeFileSync(file, "999999\n");
   expect(windowPeak(dir, 5)).toBeNull();

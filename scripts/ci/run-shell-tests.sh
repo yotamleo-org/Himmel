@@ -454,6 +454,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh
 scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/handover/chief-kit/test-chief-wait-pool.sh
+scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
 scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chain-graph.sh  # prim-ok: skip-list reason text, no file is written here
@@ -474,7 +475,6 @@ scripts/handover/chief-kit/test-tick-parked.sh
 scripts/handover/chief-kit/test-tick-pool-stale.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-silent-go-merge.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
@@ -3102,6 +3102,8 @@ ${suite_key#"$manifest_root"/}
   _mf_rc=$rc
   [ "$_cap_alert" -eq 0 ] || _mf_rc=0
   manifest_add "ran $_mf_rc ${mf_rel:-}"
+
+  { [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ]; } && [ -n "${FAIL_LOG_DIR:-}" ] && [ -n "$relpath" ] && rm -f "$FAIL_LOG_DIR/$(printf '%s' "$relpath" | sed 's/_/_u/g; s#/#_s#g').log"
 
   if [ "$_quar" -eq 1 ]; then
     quarantined=$((quarantined + 1))

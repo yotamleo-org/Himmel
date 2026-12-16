@@ -272,6 +272,47 @@ mkdir -p "$tmp/a b"; mkrepo "$tmp/a b/repo"; register "$tmp/a b/repo"
 ln -s "$tmp/a b/repo" "$tmp/link"
 run "$tmp/link"; expect "spaces_and_symlink" 0 "guarded: user-layer $tmp/a b/repo"
 
+verdict() {
+  OUT="$(/usr/bin/env HOME="$HOME" HANDOVER_REGISTRY="$REG" CLAUDE_CONFIG_DIR="$CFG" HIMMEL_REPO="$1" \
+    "$BASH_BIN" "$CHECK" --himmel-tree-verdict "${@:2}" 2>/dev/null)"
+  RC=$?
+}
+verdict "$W" "$W"; expect "verdict_anchor_tree_passes" 0 "guarded: project $W"
+verdict "$W" "$tmp/adopter"; expect "verdict_refuses_non_himmel_without_layer_u" 1 "not a himmel tree: $tmp/adopter"
+verdict "$W" "$tmp/pmain" --ref main; expect "verdict_ref_passes" 0 "guarded: project $tmp/pmain at main"
+verdict "$W" "$tmp/rmain" --ref main; expect "verdict_ref_partial_chain_refused" 1 "himmel hook chain at main differs from main"
+verdict "$W" "$tmp/adopter" --ref main; expect "verdict_ref_refuses_non_himmel" 1 "not a himmel tree: $tmp/adopter at main"
+verdict "$tmp/hmo" "$tmp/add-hook-ceiling" --ref add-hook-ceiling
+expect "verdict_ref_branch_adds_hook_passes" 0 "guarded: project $tmp/add-hook-ceiling at add-hook-ceiling"
+verdict "$W" "$tmp/adopter" --bogus x; expect "verdict_usage" 2 ""
+verdict "$W" "$tmp/pmain" --ref :0; expect "verdict_ref_index_spelling_refused" 1 "cannot resolve ref to a commit: :0"
+verdict "$W" "$tmp/pmain" --ref --output=x; expect "verdict_ref_option_like_refused" 1 "cannot resolve ref to a commit: --output=x"
+verdict "$W" "$tmp/pmain" --ref HEAD:.claude/settings.json; expect "verdict_ref_blob_spelling_refused" 1 "cannot resolve ref to a commit: HEAD:.claude/settings.json"
+mkdir -p "$tmp/stree/sub^{commit}/scripts/hooks" "$tmp/stree/sub^{commit}/.claude"
+printf '%s\n' 'process.exit(0)' > "$tmp/stree/sub^{commit}/scripts/hooks/wire-hook-bash.mjs"
+cp "$GOOD" "$tmp/stree/sub^{commit}/.claude/settings.json"
+git -C "$tmp/stree" init -q -b main && git -C "$tmp/stree" add -A && git -C "$tmp/stree" commit -q -m init || fail "fixture: stree"
+verdict "$W" "$tmp/stree" --ref HEAD:sub; expect "verdict_ref_subtree_named_like_peel_refused" 1 "cannot resolve ref to a commit: HEAD:sub"
+verdict "$tmp/hm" "$tmp/add-hook-noexec" --ref HEAD
+expect "verdict_ref_head_reads_commit_tree_not_disk_exec_bit" 0 "guarded: project $tmp/add-hook-noexec at HEAD"
+addhook_wt add-hook-mode644
+git -C "$tmp/add-hook-mode644" update-index --chmod=-x scripts/hooks/new-guard.sh \
+  && git -C "$tmp/add-hook-mode644" commit -q -m "commit the hook non-executable" \
+  && chmod 755 "$tmp/add-hook-mode644/scripts/hooks/new-guard.sh" || fail "fixture: add-hook-mode644"
+verdict "$tmp/hm" "$tmp/add-hook-mode644" --ref HEAD
+expect "verdict_ref_head_commit_tree_not_executable_refused" 1 "himmel hook chain at HEAD differs from main"
+mkhimmel "$tmp/nlsib" "$GOOD"
+mkdir "$tmp/nlsib"$'\n' && ln -s "$tmp/nlsib"$'\n' "$tmp/nllink" || fail "fixture: nlsib"
+mkdir -p "$tmp/dtree/scripts/hooks/wire-hook-bash.mjs" "$tmp/dtree/.claude"
+: > "$tmp/dtree/scripts/hooks/wire-hook-bash.mjs/inside"
+cp "$GOOD" "$tmp/dtree/.claude/settings.json"
+git -C "$tmp/dtree" init -q -b main && git -C "$tmp/dtree" add -A && git -C "$tmp/dtree" commit -q -m init || fail "fixture: dtree"
+verdict "$W" "$tmp/dtree" --ref HEAD; expect "verdict_ref_directory_at_wiring_path_refused" 1 "not a himmel tree: $tmp/dtree at HEAD"
+run "$tmp/nlsib"; expect "newline_sibling_itself_passes" 0 "guarded: project $tmp/nlsib"
+run "$tmp/nlsib"$'\n'; expect "newline_trailing_path_does_not_alias_sibling" 2 ""
+run "$tmp/nllink"; expect "symlink_to_newline_dir_does_not_alias_sibling" 2 ""
+verdict "$W" "$tmp/nlsib"$'\n' --ref main; expect "verdict_newline_path_refused" 2 ""
+
 callers_ok=1
 for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \
          scripts/handover/arm-resume.sh scripts/handover/chief/chief.sh; do

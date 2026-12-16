@@ -172,7 +172,7 @@
     "subagentCaps.maxConcurrent": {"type": "integer", "default": 20, "zeroDisables": false},
     "usageCapThreshold": {"type": "integer", "default": 90, "zeroDisables": false, "max": 100},
     "readClampLines": {"type": "integer", "default": 2000, "zeroDisables": false},
-    "criticTimeout": {"type": "integer", "default": 240, "zeroDisables": false},
+    "criticTimeout": {"type": "integer", "default": 240, "zeroDisables": false, "direction": "higher"},
     "afk.limit": {"type": "integer", "default": 5, "zeroDisables": false}
   }
 }

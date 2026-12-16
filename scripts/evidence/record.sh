@@ -368,7 +368,7 @@ cols="${size%x*}" rows="${size#*x}"
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
 apply_mutant() {
-    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat
+    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat has_runtime=""
     [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
@@ -379,18 +379,22 @@ apply_mutant() {
         A|R) ;;
         M)
             numstat="$(git -C "$ROOT" -c core.quotePath=false diff --numstat -M "$base" "$ref" 2>/dev/null)" || refuse "mutate-invalid"
-            if awk -F'\t' '
+            has_runtime="$(awk -F'\t' '
                 $3 !~ /^(scripts\/evidence\/drivers\/|\.github\/)|\.(md|txt)$|(^|\/)(test-[^\/]*\.sh|test_[^\/]*\.py)$|(^|\/)(tests?|fixtures|testdata)\/|\.test\.[A-Za-z0-9]+$/ && $1 != "0" { f = 1 }
-                END { exit f ? 0 : 1 }' <<<"$numstat"; then
-                git -C "$ROOT" diff -U0 --no-ext-diff --no-textconv "$base" "$ref" -- ":(literal)$path" | awk -v n="$line" '
-                    /^@@ / { split($3, r, ","); s = substr(r[1], 2) + 0; c = (r[2] == "" ? 1 : r[2] + 0); if (n + 0 >= s && n + 0 < s + c) f = 1 }
-                    END { exit f ? 0 : 1 }' || refuse "mutate-invalid"
-            fi ;;
+                END { print f ? "yes" : "no" }' <<<"$numstat")" || refuse "mutate-invalid"
+            case "$has_runtime" in
+                yes)
+                    git -C "$ROOT" diff -U0 --no-ext-diff --no-textconv "$base" "$ref" -- ":(literal)$path" | awk -v n="$line" '
+                        /^@@ / { split($3, r, ","); s = substr(r[1], 2) + 0; c = (r[2] == "" ? 1 : r[2] + 0); if (n + 0 >= s && n + 0 < s + c) f = 1 }
+                        END { exit f ? 0 : 1 }' || refuse "mutate-invalid" ;;
+                no) ;;
+                *) refuse "mutate-invalid" ;;
+            esac ;;
         *) refuse "mutate-invalid" ;;
     esac
     body="$(awk -v n="$line" 'NR == n + 0 { print; f = 1 } END { exit f ? 0 : 1 }' "$run/work/$path")" || refuse "mutate-invalid"
     body="${body//[[:space:]]/}"
-    case "$path" in *.sh|*.py) body="${body%%#*}" ;; *.tsv) case "$body" in \#*) body="" ;; esac ;; esac
+    case "$path" in *.sh|*.py) body="${body%%#*}" ;; *.tsv) case "$body" in \#*) body="" ;; esac ;; *.json) case "$body" in '['|']'|'},'|'],') body="" ;; esac ;; esac
     case "$body" in ''|'fi'|'done'|'esac'|'then'|'else'|'else:'|'finally:'|'except:'|'do'|'{'|'}'|'('|')'|';;') refuse "mutate-invalid" ;; esac
     { awk -v n="$line" 'NR == n + 0 { print ""; next } { print }' "$run/work/$path" > "$run/scratch/mutant" \
         && cat "$run/scratch/mutant" > "$run/work/$path"; } || refuse "scratch-unavailable"
@@ -403,6 +407,7 @@ apply_mutant() {
             "$TIMEOUT" --kill-after=5 60 "$BWRAP" "${bwrap_args[@]}" --ro-bind "$run/work" /run/work --ro-bind "$bun" /run/tools/bin/bun \
                 --chdir /run/work --unshare-net --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
                 --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1 ;;
+        *.json) python3 -I -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"), parse_constant=sys.exit)' "$run/work/$path" >/dev/null 2>&1 ;;
         *.css|*.html|*.tsv) true ;;
         *) false ;;
     esac || refuse "mutate-invalid"

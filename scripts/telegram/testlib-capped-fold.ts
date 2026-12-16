@@ -60,19 +60,23 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
     if (!abs.startsWith(scratch + '/')) throw new Error('fixture read must be inside the scratch root');
     return abs;
   };
-  const write = async (path: string, text: string) => {
-    let ancestor = dirname(path);
+  const contained = async (path: string) => {
+    let ancestor = path;
     while (!await lstat(ancestor).then(() => true, error => {
       if (error.code === 'ENOENT') return false;
       throw error;
     })) ancestor = dirname(ancestor);
     const existing = await realpath(ancestor);
     if (existing !== scratch && !existing.startsWith(scratch + '/')) throw new Error('fixture read must be inside the scratch root');
+  };
+  const write = async (path: string, text: string) => {
+    await contained(dirname(path));
     await mkdir(dirname(path), { recursive: true });
     const parent = await realpath(dirname(path));
     if (!parent.startsWith(scratch + '/')) throw new Error('fixture read must be inside the scratch root');
     await writeFile(path, text, { flag: 'wx' });
   };
+  await contained(ledgerDirOf(specsRoot));
   if (await stat(join(ledgerDirOf(specsRoot), 'manifest.json')).then(() => true, () => false)) await roundSeed(specsRoot);
   await write(spec, request.specText); await write(plan, request.planText);
   const extras = new Map<string, string>();

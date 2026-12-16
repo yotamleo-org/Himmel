@@ -520,6 +520,15 @@ that goes green on a re-run still leaves its row. Item 19 writes the same rows, 
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
 
+`check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
+`macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
+verdict, so a red macOS run never holds a merge branch protection allows. They print under a
+`not gating` heading before the verdict line. The match is the exact prefix
+`macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
+required Linux check still fails the gate. The `CHECK_CI_CACHE=0` legacy path follows
+`gh pr checks --watch` and applies no non-gating list, so it still counts these runs. Other non-gating contexts stay the exact names in
+`scripts/lib/non-gating-contexts.txt`. Proof: Check 25 driver `drivers/himmel/11713.sh`.
+
 Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`
 provenance is the launch line's `lane=` with its `branch=` and `repo=`; ready-check
 item 22 reads both. See §1 enforcement-honesty.
