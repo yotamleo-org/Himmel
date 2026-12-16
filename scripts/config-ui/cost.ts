@@ -393,7 +393,8 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     if (r.pin_drift === "over" || r.pin_drift === "under" || r.pin_drift === "none") g.line.pinned++;
     else if (r.pin_tier) g.line.pinUnknown++;
     if (r.drift === "unknown") g.line.unknown++;
-    if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
+    const pin = baseline && r.ask_source !== "pin" && r.pin_tier ? ` (pin ${plain(r.pin_tier)})` : "";
+    if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}${pin}`);
     g.effective.push(`${plain(r.effective_model) || "unknown"}/${r.effective_effort || "unknown"}`);
   }
   const lines = [...groups.values()].map((g) => {
