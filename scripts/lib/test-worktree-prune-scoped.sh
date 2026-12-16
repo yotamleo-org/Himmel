@@ -154,6 +154,27 @@ plant ro-cdpath-wt "$tmp/scratch/gone/.git"
 (readonly CDPATH="$tmp" && worktree_prune_under "$repo" "$tmp/scratch")
 check "a readonly CDPATH fails closed" test -d "$admin/ro-cdpath-wt"
 
+plant_cd() {
+    for side in C D; do
+        mkdir -p "$tmp/$side/r/.git/worktrees/$1" &&
+            printf '%s\n' "$tmp/scratch/gone/.git" > "$tmp/$side/r/.git/worktrees/$1/gitdir" || exit 1
+    done
+}
+plant_cd name-w
+(
+    for name in repo base common admin gd gdir raw nonul rest tail seg; do
+        readonly "$name=$tmp/D/r"
+    done
+    worktree_prune_under "$tmp/C/r" "$tmp/scratch"
+)
+check "readonly caller names do not redirect the prune" test -d "$tmp/D/r/.git/worktrees/name-w"
+check "readonly caller names do not stop pruning the named repo" absent "$tmp/C/r/.git/worktrees/name-w"
+plant_cd prefixed-w
+(readonly _wps_repo="$tmp/D/r" && worktree_prune_under "$tmp/C/r" "$tmp/scratch")
+rc=$?
+check "a readonly internal name does not redirect the prune" test -d "$tmp/D/r/.git/worktrees/prefixed-w"
+check "a readonly internal name fails closed" test "$rc" -ne 0
+
 other_repo() {
     git init -q "$1" && mkdir -p "$2/worktrees/$3" && printf '%s\n' "$tmp/scratch/gone/.git" > "$2/worktrees/$3/gitdir"
 }
