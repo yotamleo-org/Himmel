@@ -6,7 +6,8 @@ umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-root="$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)" || fail "no repo root"
+root="${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}"
+[ -f "$root/scripts/ci/run-shell-tests.sh" ] || fail "no repo root"
 w="$(mktemp -d "${TMPDIR:?}/ev-10680.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
