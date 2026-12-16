@@ -754,6 +754,19 @@ for (const [name, set] of [['the current repository', 'setPrs'], ['the search', 
   });
 }
 
+test('a remote URL with a space is kept whole and leaves the thread unverified, never read as team/project', async (t) => {
+  const f = u4Fixture(t);
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.equal(spawnSync('git', ['-C', f.worktree, 'remote', 'set-url', 'origin', 'team/project archive']).status, 0);
+  sh(path.join(f.dir, 'bin', 'gh'), `if [ "$3" = --repo ] && [ "$4" != team/project ]; then exit 1; fi; echo '[]'`);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), []);
+  assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+  fs.rmSync(f.planFile());
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.deepEqual(f.ids(), []);
+});
+
 test('apply checks the repository and the planned output against one show snapshot', async (t) => {
   const f = u4Fixture(t);
   assert.equal(await f.run(['plan']), 0, f.text());

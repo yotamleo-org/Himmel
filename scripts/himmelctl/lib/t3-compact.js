@@ -298,8 +298,8 @@ function repoPrReason(cli, worktree, id, seen = new Map()) {
   try {
     const top = cli.call('git', ['-C', worktree, 'rev-parse', '--show-toplevel']).trim();
     if (fs.realpathSync(top) !== fs.realpathSync(worktree)) return 'unverified-repo-prs';
-    const urls = new Set(cli.call('git', ['-C', worktree, 'remote', '-v']).split('\n').map((line) => line.split(/\s+/)[1]).filter(Boolean));
-    if (!urls.size) return 'unverified-repo-prs';
+    const urls = new Set(cli.call('git', ['-C', worktree, 'remote', '-v']).split('\n').filter(Boolean).map((line) => line.slice(line.indexOf('\t') + 1).replace(/ \((fetch|push)\)( \[[^\]]*\])?$/, '')));
+    if (!urls.size || [...urls].some((url) => /\s/.test(url))) return 'unverified-repo-prs';
     for (const url of urls) {
       if (!seen.has(url)) seen.set(url, openPrs(cli, ['pr', 'list', '--repo', url]));
       if (seen.get(url).some((p) => (p.body || '').includes(id))) return 'named by an open PR body in its repository';
