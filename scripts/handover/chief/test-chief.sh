@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2154,SC2034
 # scripts/handover/chief/test-chief.sh — RED/GREEN suite for chief.sh
 #

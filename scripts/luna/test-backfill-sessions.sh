@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-backfill-sessions.sh — Smoke tests for scripts/luna/backfill-sessions.sh.
 #
 # Usage: bash scripts/luna/test-backfill-sessions.sh

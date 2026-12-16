@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/lib/test-go-gate.sh -- fixture test for scripts/lib/go-gate.sh's
 # chief_worker() predicate.
 #

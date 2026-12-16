@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke / invariant tests for scripts/handover/arm-resume.sh
 #
 # Covers cwd resolution (--cwd flag, resume_cwd frontmatter, legacy
@@ -3411,7 +3412,7 @@ fi
 : > "$DB_1879"; rm -f "$DBD_1879"/job-*
 for _n in 2 3; do
     _run=$(HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_7757" bash "$FR_LIB" \
-        --append-start "armed-resume" "" "testhost" "claude" "" "$TASK_7757" "" 775$_n)
+        --append-start "armed-resume" "" "testhost" "claude" "" "$TASK_7757" "" 775"$_n")
     HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_7757" bash "$FR_LIB" \
         --append-end "armed-resume" "$_run" "" 0 "complete" "" "limit hit again" >/dev/null
 done
@@ -3455,7 +3456,7 @@ assert_rc "7757 window: first limit arm on a fresh handover (rc=0)" 0 "$rc"
 TASK_7757B=$(printf '%s\n' "$out" | sed -n 's/^ *Task name: //p' | head -1 | tr -d '\r')
 for _n in 1 2 3; do
     _run=$(HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_7757B" bash "$FR_LIB" \
-        --append-start "armed-resume" "" "testhost" "claude" "" "$TASK_7757B" "" 7758$_n)
+        --append-start "armed-resume" "" "testhost" "claude" "" "$TASK_7757B" "" 7758"$_n")
     HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_7757B" bash "$FR_LIB" \
         --append-end "armed-resume" "$_run" "" 0 "complete" "" "limit hit again" >/dev/null
 done

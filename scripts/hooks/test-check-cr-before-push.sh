@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/hooks/check-cr-before-push.sh.
 #
 # The operator decision: pre-push CR is NOT exempted on
@@ -97,7 +98,7 @@ echo "TEST: handover/with state-only diff (markdown) -> no marker"
 git -C "$REPO" checkout -q -b handover/ACME-142-state-only
 mkdir -p "$REPO/handovers/$SLUG"
 echo "state" > "$REPO/handovers/$SLUG/state.md"
-git -C "$REPO" -c user.email=t@test.com -c user.name=test add handovers/$SLUG/state.md
+git -C "$REPO" -c user.email=t@test.com -c user.name=test add handovers/"$SLUG"/state.md
 git -C "$REPO" -c user.email=t@test.com -c user.name=test commit -q -m "handover: state"
 
 out=$(run_hook)
@@ -397,7 +398,7 @@ git -C "$REPO" checkout -q -b feat/mixed-docs-handover
 mkdir -p "$REPO/docs" "$REPO/handovers/$SLUG"
 echo "# m" > "$REPO/docs/mixed.md"
 echo "state2" > "$REPO/handovers/$SLUG/state2.md"
-git -C "$REPO" -c user.email=t@test.com -c user.name=test add docs/mixed.md handovers/$SLUG/state2.md
+git -C "$REPO" -c user.email=t@test.com -c user.name=test add docs/mixed.md handovers/"$SLUG"/state2.md
 git -C "$REPO" -c user.email=t@test.com -c user.name=test commit -q -m "docs+handover"
 
 out=$(run_hook)

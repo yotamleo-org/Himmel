@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2016,SC2059  # A && B || C is intentional in the ok/bad reporting lines, as in test-headed-arm-worker.sh; section 15's hook commands are literal text
 # scripts/handover/chief-kit/test-brief-lint.sh - suite for brief-lint.sh
 # the arming-time check that a worker or judge brief carries a
@@ -240,14 +241,14 @@ printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$tmp/cg-mirror/.cursor.json"
 cg_ticket() {
     printf -- '---\nkey: "%s"\nstatus: "To Do"\ntype: "%s"\npriority: "%s"\nlabels: []\n---\n# %s: t\n' "$1" "$2" "$3" "$1" > "$tmp/cg-mirror/$1.md"
 }
-cg_ticket $KP-9411 Task Medium
-cg_ticket $KP-9412 Task Medium
-cg_ticket $KP-9413 Task Medium
-cg_ticket $KP-9414 Bug Medium
-cg_ticket $KP-9640 Task Medium
+cg_ticket "$KP"-9411 Task Medium
+cg_ticket "$KP"-9412 Task Medium
+cg_ticket "$KP"-9413 Task Medium
+cg_ticket "$KP"-9414 Bug Medium
+cg_ticket "$KP"-9640 Task Medium
 printf -- '---\nkey: "'"$KP"'-9415"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9415: t\n' > "$tmp/cg-mirror/$KP-9415.md"
 printf -- '---\nkey: "'"$KP"'-9416"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# '"$KP"'-9416: t\n\nEdit scripts/handover/chief-kit/go.sh to change the GO path.\n' > "$tmp/cg-mirror/$KP-9416.md"
-cg_ticket $KP-9417 Task Medium
+cg_ticket "$KP"-9417 Task Medium
 printf -- '---\nkey: "'"$KP"'-9418"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9418: t\n\nWrite the design in docs/x.md only.\n' > "$tmp/cg-mirror/$KP-9418.md"
 printf '/state/specs/spec.md O-R1-9413\n' > "$tmp/cg-signed/$KP-9413"
 cat > "$tmp/cg-stub/index.js" <<'STUBEOF'
@@ -640,22 +641,22 @@ rl_doc "$RL/n1e/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; LN1E="$RL/n1e/log"
 rl_run "$RL_KIT" "$LN1E" "$RL/n1e/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1e a doc of another worker that only carries the predecessor token in its slug is no predecessor, no gh read" 3 0 "$LN1E" 'no spec-review record'
 rl_doc "$RL/n1f/${KP}-9640-N1-x-2026-11-26.md" 1
-rl_doc "$RL/n1f/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 ${KP}-9411; LN1F="$RL/n1f/log"
+rl_doc "$RL/n1f/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 "${KP}"-9411; LN1F="$RL/n1f/log"
 rl_run "$RL_KIT" "$LN1F" "$RL/n1f/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1f a RESUME doc naming a key its predecessor does not name is refused, no gh read" 3 0 "$LN1F" 'no spec-review record'
-rl_doc "$RL/n1g/${KP}-9640-N1-x-2026-11-26.md" 1 ${KP}-94110
-rl_doc "$RL/n1g/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 ${KP}-9411; LN1G="$RL/n1g/log"
+rl_doc "$RL/n1g/${KP}-9640-N1-x-2026-11-26.md" 1 "${KP}"-94110
+rl_doc "$RL/n1g/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 "${KP}"-9411; LN1G="$RL/n1g/log"
 rl_run "$RL_KIT" "$LN1G" "$RL/n1g/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1g a predecessor naming only a longer key (a key it merely contains) does not cover the RESUME doc's key, no gh read" 3 0 "$LN1G" 'no spec-review record'
-rl_doc "$RL/n1h/${KP}-9640-N1-x-2026-11-26.md" 1 '' ${KP}-9640suffix || exit 1
+rl_doc "$RL/n1h/${KP}-9640-N1-x-2026-11-26.md" 1 '' "${KP}"-9640suffix || exit 1
 rl_doc "$RL/n1h/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; LN1H="$RL/n1h/log"
 rl_run "$RL_KIT" "$LN1H" "$RL/n1h/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1h a predecessor naming the key only as a prefix of a longer word does not cover the RESUME doc's key, no gh read" 3 0 "$LN1H" 'no spec-review record'
-rl_doc "$RL/n1i/${KP}-9640-N1-x-2026-11-26.md" 1 '' ${KP}-9640é || exit 1
+rl_doc "$RL/n1i/${KP}-9640-N1-x-2026-11-26.md" 1 '' "${KP}"-9640é || exit 1
 rl_doc "$RL/n1i/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; LN1I="$RL/n1i/log"
 LC_ALL=C rl_run "$RL_KIT" "$LN1I" "$RL/n1i/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1i a predecessor naming the key followed by a non-ASCII letter is refused under the C locale too, no gh read" 3 0 "$LN1I" 'no spec-review record'
-rl_doc "$RL/r4b/${KP}-9640-N1-x-2026-11-26.md" 1 '' ${KP}-9640—fix || exit 1
+rl_doc "$RL/r4b/${KP}-9640-N1-x-2026-11-26.md" 1 '' "${KP}"-9640—fix || exit 1
 rl_doc "$RL/r4b/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; L4B="$RL/r4b/log"
 LC_ALL=C rl_run "$RL_KIT" "$L4B" "$RL/r4b/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "R4b a predecessor naming the key directly before an em dash covers the RESUME doc's key" 0 1 "$L4B" 'relaunch-exempt'
@@ -767,7 +768,7 @@ rc=0; out="$(BRIEF_LINT_GH="$RL_GH" STUB_LOG="$LL" STUB_MODE=ok STUB_JSON="$RL_O
 { grep -Fq 'bypass=' <<< "$out" && grep -Fq 'relaunch-exempt' <<< "$out"; } && ok "L the launcher shows the relaunch-exempt line" || bad "L launcher output (rc=$rc): $out"
 rm -f "$NEEDS/${KP}-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
 SPECLINE="$tmp/cg-specline"; mkdir -p "$SPECLINE"
-cg_ticket $KP-9477 Task Medium
+cg_ticket "$KP"-9477 Task Medium
 mk sl_core '# '"$KP"'-9477 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 SL_CORE='core brief '"$KP"'-9477 is core (scripts/handover/chief-kit/next-dispatchable.sh)'
 sl_run() {
@@ -816,7 +817,7 @@ RES0='## Results (newest at the bottom)'
 for k in 9421 9422 9423 9424 9425 9426 9427 9428 9429 9430 9431 9432 9433 9434 9435 9436 9437 9438 9439; do cg_ticket "HIMMEL-$k" Task Medium; done
 cg_ticket ZZZ-1 Task Medium
 mk bk_out '# '"$KP"'-9421 — a later-version build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9421 'OUTSIDE '"$KP"'-9421 v1.1.4 current=v1.1.3 open=57'
+bk_set "$KP"-9421 'OUTSIDE '"$KP"'-9421 v1.1.4 current=v1.1.3 open=57'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r1 a v1.1.4 ticket with v1.1.3 open is refused (exit 3)" || bad "8r1 outside key rc=$rc want 3: $err"
 { grep -Fq ''"$KP"'-9421' <<< "$err" && grep -Fq 'v1.1.4' <<< "$err" && grep -Fq 'v1.1.3' <<< "$err" && grep -Fq '57 open' <<< "$err"; } \
@@ -827,17 +828,17 @@ grep -Fq 'the door places it' <<< "$err" && ok "8r3a S4: a next-version ticket i
 ! grep -Fq 'VERSION_GATE_OK' <<< "$err" && ok "8r3b the refusal names no off switch (decision 855)" || bad "8r3b refusal names VERSION_GATE_OK: $err"
 rc=0; err="$(VERSION_GATE_OK=1 bash "$LINT" "$tmp/bk_out.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 3 ] && [ ! -e "$tmp/version-gate.jsonl" ]; } && ok "8r4 VERSION_GATE_OK=1 passes nothing and logs no row (decision 855)" || bad "8r4 VERSION_GATE_OK rc=$rc want 3, row written=$([ -e "$tmp/version-gate.jsonl" ] && echo yes || echo no): $err"
-bk_set $KP-9421 'OUTSIDE '"$KP"'-9421 none current=v1.1.3 open=57'
+bk_set "$KP"-9421 'OUTSIDE '"$KP"'-9421 none current=v1.1.3 open=57'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r5 a versionless ticket is refused" || bad "8r5 versionless rc=$rc want 3: $err"
-bk_set $KP-9421 'IN '"$KP"'-9421 current=v1.1.3 via=mirror'
+bk_set "$KP"-9421 'IN '"$KP"'-9421 current=v1.1.3 via=mirror'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 0 ] && ok "8r6 a ticket in the current version passes" || bad "8r6 IN rc=$rc want 0: $err"
 mk bk_filed '# '"$KP"'-9439 — a ticket create filed into current by the rules' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9439 'IN '"$KP"'-9439 current=v1.1.3 via=mirror'
+bk_set "$KP"-9439 'IN '"$KP"'-9439 current=v1.1.3 via=mirror'
 bk_lint bash "$LINT" "$tmp/bk_filed.md"
 [ "$rc" -eq 0 ] && ok "8r6b a key create filed into v1.1.3 with no ruling passes the bucket check (R19, guard)" || bad "8r6b filed key rc=$rc want 0: $err"
-bk_set $KP-9421 'OUTSIDE '"$KP"'-9421 v1.1.4 current=v1.1.3 open=0'
+bk_set "$KP"-9421 'OUTSIDE '"$KP"'-9421 v1.1.4 current=v1.1.3 open=0'
 bk_lint bash "$LINT" --core-only "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r7 --core-only cannot skip the bucket rule on an outside key" || bad "8r7 --core-only outside rc=$rc want 3: $err"
 bk_lint bash "$LINT" --judge "$tmp/bk_out.md"
@@ -848,16 +849,16 @@ bk_lint bash "$LINT" --judge "$tmp/bk_judge.md"
 bk_lint bash "$LINT" --skip-bucket "$tmp/bk_out.md"
 { [ "$rc" -eq 0 ] && [ "$(bk_calls)" -eq 0 ]; } && ok "8r8c --skip-bucket (the generator's flag) skips the rule and asks nothing" || bad "8r8c --skip-bucket rc=$rc calls=$(bk_calls): $err"
 mk bk_none '# '"$KP"'-9422 — an adopter build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9422 'NONE '"$KP"'-9422 /m/ADOPT'
+bk_set "$KP"-9422 'NONE '"$KP"'-9422 /m/ADOPT'
 bk_lint bash "$LINT" "$tmp/bk_none.md"
 { [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9422 bypass=' <<< "$err"; } && ok "8r9 NONE passes and prints a bypass= line with the key" || bad "8r9 NONE rc=$rc: $err"
 mk bk_appr '# '"$KP"'-9423 — an approved build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9423 'APPROVED '"$KP"'-9423 decision=901 record=O-R1-ov-901'
+bk_set "$KP"-9423 'APPROVED '"$KP"'-9423 decision=901 record=O-R1-ov-901'
 bk_lint bash "$LINT" "$tmp/bk_appr.md"
 { [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9423 bypass=' <<< "$err" && grep -Fq 'decision=901' <<< "$err"; } && ok "8r10 APPROVED passes and prints a bypass= line with the decision" || bad "8r10 APPROVED rc=$rc: $err"
 mk bk_done '# '"$KP"'-9424 — a closed ticket' "$PA" '> **Contract:** y' "$RES0"
 mk bk_done_ran '# '"$KP"'-9424 — a closed ticket' "$PA" '> **Contract:** y' "$RES0" '- 10:00 LIVE — started'
-bk_set $KP-9424 'DONE '"$KP"'-9424'
+bk_set "$KP"-9424 'DONE '"$KP"'-9424'
 bk_lint bash "$LINT" "$tmp/bk_done.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'new ticket' <<< "$err" && grep -Fq 'reopen' <<< "$err"; } && ok "8r11 a Done ticket on a new doc is refused, naming a new ticket or a reopen" || bad "8r11 DONE new doc rc=$rc: $err"
 bk_lint bash "$LINT" "$tmp/bk_done_ran.md"
@@ -865,34 +866,34 @@ bk_lint bash "$LINT" "$tmp/bk_done_ran.md"
 bk_lint bash "$LINT" --core-only "$tmp/bk_done_ran.md"
 { [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9424 bypass=' <<< "$err"; } && ok "8r13 --core-only: the run doc passes too, on a shell that loaded no worker-identity.sh" || bad "8r13 DONE run doc --core-only rc=$rc: $err"
 mk bk_fail '# '"$KP"'-9425 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9425 'FAILED '"$KP"'-9425 no readable mirror at /m/HIMMEL'
+bk_set "$KP"-9425 'FAILED '"$KP"'-9425 no readable mirror at /m/HIMMEL'
 bk_lint bash "$LINT" "$tmp/bk_fail.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'FAILED' <<< "$err" && grep -Fq ''"$KP"'-9425' <<< "$err" && grep -Fq 'no readable mirror' <<< "$err"; } && ok "8r14 FAILED refuses by name, with the verdict's reason" || bad "8r14 FAILED rc=$rc: $err"
 mk bk_exit1 '# '"$KP"'-9426 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9426 EXIT1
+bk_set "$KP"-9426 EXIT1
 bk_lint bash "$LINT" "$tmp/bk_exit1.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'bucket-check' <<< "$err" && grep -Fq 'exited 1' <<< "$err"; } && ok "8r15 a CLI exiting 1 refuses by name" || bad "8r15 CLI exit 1 rc=$rc: $err"
 mk bk_sleep '# '"$KP"'-9427 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9427 SLEEP
+bk_set "$KP"-9427 SLEEP
 bk_lint BRIEF_LINT_VERDICT_TIMEOUT=1 bash "$LINT" "$tmp/bk_sleep.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'bucket-check' <<< "$err" && grep -Fq 'timed out' <<< "$err"; } && ok "8r16 a CLI sleeping past BRIEF_LINT_VERDICT_TIMEOUT refuses by name" || bad "8r16 sleeping CLI rc=$rc: $err"
 mk bk_noline '# '"$KP"'-9428 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9428 NOLINE
+bk_set "$KP"-9428 NOLINE
 bk_lint bash "$LINT" "$tmp/bk_noline.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'no parseable' <<< "$err" && grep -Fq ''"$KP"'-9428' <<< "$err"; } && ok "8r17 a CLI printing no verdict line refuses, naming the key" || bad "8r17 no verdict line rc=$rc: $err"
-bk_set $KP-9428 'MAYBE '"$KP"'-9428 current=v1.1.3'
+bk_set "$KP"-9428 'MAYBE '"$KP"'-9428 current=v1.1.3'
 bk_lint bash "$LINT" "$tmp/bk_noline.md"
 [ "$rc" -eq 3 ] && ok "8r17b a verdict word the lint does not know is no answer" || bad "8r17b unknown verdict rc=$rc: $err"
 bk_lint BRIEF_LINT_JIRA_CLI="$tmp/no-dist/index.js" bash "$LINT" "$tmp/bk_noline.md"
 [ "$rc" -eq 3 ] && ok "8r18 no built CLI refuses (the core rule says so first)" || bad "8r18 no CLI rc=$rc: $err"
-bk_set $KP-9428 'IN '"$KP"'-9428 current=v1.1.3 via=mirror'
+bk_set "$KP"-9428 'IN '"$KP"'-9428 current=v1.1.3 via=mirror'
 bk_lint BRIEF_LINT_VERDICT_TIMEOUT=abc bash "$LINT" "$tmp/bk_noline.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'BRIEF_LINT_VERDICT_TIMEOUT' <<< "$err"; } && ok "8r19 a non-numeric BRIEF_LINT_VERDICT_TIMEOUT refuses by name" || bad "8r19 bad timeout rc=$rc: $err"
 bk_lint BRIEF_LINT_VERDICT_TIMEOUT=9999 bash "$LINT" "$tmp/bk_noline.md"
 [ "$rc" -eq 0 ] && ok "8r20 a BRIEF_LINT_VERDICT_TIMEOUT above 120 is clamped, not refused" || bad "8r20 clamp rc=$rc: $err"
 mkdir -p "$tmp/bkd"
 printf -- '---\ndescription: Check the lint on a test brief\nresume_cwd: %s\n---\n# a title with no key\n%s\n> **Contract:** y\n%s\n' "$CW_HIM" "$PA" "$RES0" > "$tmp/bkd/$KP-9429-x.md"
-bk_set $KP-9429 'OUTSIDE '"$KP"'-9429 v1.1.4 current=v1.1.3 open=3'
+bk_set "$KP"-9429 'OUTSIDE '"$KP"'-9429 v1.1.4 current=v1.1.3 open=3'
 bk_lint bash "$LINT" "$tmp/bkd/$KP-9429-x.md"
 { [ "$rc" -eq 3 ] && grep -Fq ''"$KP"'-9429' <<< "$err"; } && ok "8r21 a keyless title on a keyed doc name is asked, and refused for an outside key" || bad "8r21 doc-name key rc=$rc: $err"
 bk_lint bash "$LINT" --core-only "$tmp/bkd/$KP-9429-x.md"
@@ -901,7 +902,7 @@ mk bk_gpt '# '"$KP"'-9432 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y
 bk_lint bash "$LINT" "$tmp/bk_gpt.md"
 { [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9432' "$BKLOG" && ! grep -Fq 'GPT-6' "$BKLOG"; } && ok "8x2 the bucket rule asks for the real key only" || bad "8x2 rc=$rc: $(cat "$BKLOG") $err"  # read-sink-ok: BKLOG is this suite's own scratch log under its mktemp dir
 mk bk_pair '# '"$KP"'-9430 + '"$KP"'-9431 — a pair' "$PA" '> **Contract:** y' "$RES0"
-bk_set $KP-9431 'OUTSIDE '"$KP"'-9431 v1.1.4 current=v1.1.3 open=2'
+bk_set "$KP"-9431 'OUTSIDE '"$KP"'-9431 v1.1.4 current=v1.1.3 open=2'
 bk_lint bash "$LINT" "$tmp/bk_pair.md"
 { [ "$rc" -eq 3 ] && grep -Fq ''"$KP"'-9431' <<< "$err" && ! grep -Fq ''"$KP"'-9430 is' <<< "$err"; } && ok "8r22 a two-key title: the second, outside key is refused by name and the first is not" || bad "8r22 pair rc=$rc: $err"
 bk_lint bash "$LINT" "$tmp/tmpl_ok.md"

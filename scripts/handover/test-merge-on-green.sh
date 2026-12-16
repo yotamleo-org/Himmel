@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Tests for handover/merge-on-green.sh — the armed-chain auto-merge
 # chokepoint. The wrapper has NO env seams for `gh`/`check-ci` (gate integrity):
 # so each case runs a COPY of the script in a temp tree

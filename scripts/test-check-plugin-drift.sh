@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/check-plugin-drift.sh.
 # Structural checks (no network needed) + one end-to-end run (uses network iff
 # gh is available; the script itself fail-opens when it isn't).
