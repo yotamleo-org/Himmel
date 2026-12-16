@@ -758,7 +758,9 @@ ZZV_D=1
 '; w scripts/zzv/dflt.sh '#!/usr/bin/env bash
 . "./${ZZV_LIB:-lib.sh}"
 '; w scripts/zzv/arr.sh '#!/usr/bin/env bash
-. "./${ZZV_LIBS[0]:-lib.sh}"
+. "./${ZZV_LIBS[${ZZV_I}]:-lib.sh}"
+'; w scripts/zzv/key.sh '#!/usr/bin/env bash
+. "${ZZV_LIBS[compat-lib.sh]}"
 '; w scripts/zzv/local.sh '#!/usr/bin/env bash
 . scripts/zzv/a.sh.local
 '; git add -A && git commit -q -m zzv_base || bad "zzv_base: commit failed"
