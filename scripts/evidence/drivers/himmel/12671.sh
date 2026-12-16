@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with no flock program on PATH, the exact-head GO lock line of auto-go.sh still takes its lock, refuses a second contender while it is held, and frees it when the holder exits.
 # not-shown: a real macOS host, and the whole GO act past the lock
-# mutate: scripts/handover/chief-kit/auto-go.sh:645
+# mutate: scripts/handover/chief-kit/auto-go.sh:644
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

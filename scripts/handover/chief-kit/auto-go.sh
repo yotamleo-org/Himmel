@@ -144,7 +144,6 @@ git_env_scrub || { echo "auto-go: cannot scrub the git environment - refusing" >
 # shellcheck source=../../lib/flock.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/flock.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/flock.sh - refusing" >&2; exit 2; }
-declare -F himmel_flock >/dev/null 2>&1 || { echo "auto-go: no flock program or perl on PATH - refusing" >&2; exit 2; }
 JQ_W='def W: .workers;'
 ANCHOR="${AUTO_GO_ANCHOR:-$(cd "$HERE/../../.." && pwd)}"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
