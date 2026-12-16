@@ -13,7 +13,7 @@ export HOME="$w/home" HANDOVER_DIR="$w/handover"
 unset T3CODE_HOME
 export CP_STATE_DIR="$w/cp"
 mkdir -p "$HOME/.t3/bin" "$CP_STATE_DIR" "$w/handover/u/repo/verdicts/q" "$w/bin"
-echo '{"chiefs":{"c":{"threadId":"chief-named"}}}' >"$CP_STATE_DIR/chief-target.json"
+echo '{"chiefs":{"c":{"threadId":"chief-named"}}}' >"$w/cp/chief-target.json"
 echo 'judged thread verdict-named' >"$w/handover/u/repo/verdicts/q/v.md"
 cat >"$w/bin/gh" <<'EOF'
 #!/bin/sh
