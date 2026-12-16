@@ -2449,7 +2449,6 @@ _sandbox_setup() {
     *)
       _sbx_base+=(--ro-bind "$_primary" "$_primary")
       [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
-      _sbx_base+=(--bind "$_common" "$_common")
       ;;
   esac
   for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"} \
@@ -2459,6 +2458,15 @@ _sandbox_setup() {
   _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
   _d="$scan_resolved/"
   [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
+  _d="$_common"
+  [ -n "$_d" ] || [ ! -d "$REPO_ROOT/.git" ] || _d="$REPO_ROOT/.git"
+  if [ -n "$_d" ]; then
+    if "${_sbx_head[@]}" --overlay-src "$_d" --tmp-overlay "$_d" true >/dev/null 2>&1; then
+      _sbx_base+=(--overlay-src "$_d" --tmp-overlay "$_d")
+    else
+      _sbx_base+=(--ro-bind "$_d" "$_d")
+    fi
+  fi
   [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME

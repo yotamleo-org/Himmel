@@ -6,7 +6,7 @@
 // Usage: drift-summary.mjs --json [--drift <focus-drift.txt>] [--known <tsv>] [--mirror-dir <dir>]
 //                          [--now <epoch>] [--stale-after <seconds>]
 //   --drift       default $HIMMEL_FOCUS_DRIFT; a missing file reports file.exists=false
-//   --known       the known-checker-bugs TSV (env DRIFT_SUMMARY_KNOWN, else the one beside this script):
+//   --known       the known-checker-bugs TSV (env DRIFT_SUMMARY_KNOWN, else $HOME/.himmel/state/known-checker-bugs.tsv):
 //                 checker<TAB>class<TAB>key<TAB>edited-at, `#` lines skipped; class may be `unset`
 //   --mirror-dir  the Jira mirror holding <checker>.md (default $HOME/.himmel/state/jira-mirror/<project>)
 //   --stale-after seconds a saved run stays fresh (default 10800)
@@ -58,7 +58,7 @@ for (let i = 0; i < argv.length; i += 1) {
 if (!opt.json) usage();
 
 const driftFile = opt.drift || process.env.HIMMEL_FOCUS_DRIFT || '';
-const knownFile = opt.known || process.env.DRIFT_SUMMARY_KNOWN || path.join(HERE, 'known-checker-bugs.tsv');
+const knownFile = opt.known || process.env.DRIFT_SUMMARY_KNOWN || path.join(os.homedir(), '.himmel/state/known-checker-bugs.tsv');
 const projectMirrorDir = () => {
   try {
     return execFileSync('bash', ['-c', '. "$1/jira-project.sh" && jira_mirror_dir', 'drift-summary', path.join(HERE, '../../lib')],
