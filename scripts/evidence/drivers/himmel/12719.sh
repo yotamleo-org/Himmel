@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: With the portable process queries forced, a new fleet control anchor takes its family id from uuidgen, lowercased, through the shared proc_uuid helper.
 # not-shown: the macOS jq 1.7.1 parse fix in thread-slots.sh, which needs Apple jq, and a host with no procfs, where main already falls back to uuidgen (this moves that fallback to the shared helper)
-
 # mutate: scripts/handover/chief-kit/fleet-manifest.sh:128
 set -uo pipefail
 umask 077
