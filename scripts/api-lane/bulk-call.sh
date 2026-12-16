@@ -64,15 +64,15 @@ kill_tree() {
 }
 
 lock_holder() {
-  local want got
-  if [ -d "/proc/$1/fd" ]; then
-    [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$2" ] || return 1
-    grep -Eq '^lock:.* FLOCK +ADVISORY +WRITE ' "/proc/$1/fdinfo/9" 2>/dev/null
-  else
-    want="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
-    got="$(PATH="$PATH:/usr/sbin" lsof -a -p "$1" -d 9 -Fln 2>/dev/null)"
-    grep -qx 'lW' <<<"$got" && [ "$(sed -n 's/^n//p' <<<"$got" | head -n 1)" = "$want" ]
-  fi
+  [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$2" ] || return 1
+  grep -Eq '^lock:.* FLOCK +ADVISORY +WRITE ' "/proc/$1/fdinfo/9" 2>/dev/null
+}
+
+has_procfs() { [ -d "/proc/$$/fd" ]; }
+
+request_cancel() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ ! -L "$1/cancel" ] || return 1
+  [ -f "$1/cancel" ] || (set -C; : >"$1/cancel") 2>/dev/null
 }
 
 [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && [ -z "${HIMMEL_CONSOLE_RELAY:-}" ] ||
@@ -86,8 +86,12 @@ if [ "${1:-}" = "--cancel" ]; then
   if himmel_flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   P="$(cat "$ROOT/bulk-$2/pid" 2>/dev/null)"
   case "$P" in ''|*[!0-9]*) echo "bulk-call: task $2 has no pid yet" >&2; exit 3 ;; esac
-  lock_holder "$P" "$ROOT/bulk-$2.lock" || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
-  kill -TERM "$P" || { echo "bulk-call: cannot signal task $2" >&2; exit 3; }
+  if has_procfs; then
+    lock_holder "$P" "$ROOT/bulk-$2.lock" || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
+    kill -TERM "$P" || { echo "bulk-call: cannot signal task $2" >&2; exit 3; }
+  else
+    request_cancel "$ROOT/bulk-$2" || { echo "bulk-call: cannot request cancel of task $2" >&2; exit 3; }
+  fi
   echo "bulk-call: cancel sent to task $2"
   exit 0
 fi
@@ -219,8 +223,15 @@ esac
 ) &
 CALL=$!
 echo "$$" > "$WORK/pid"
+if ! has_procfs; then
+  while kill -0 "$CALL" 2>/dev/null; do
+    [ ! -f "$WORK/cancel" ] || { CANCELLED=1; kill_tree "$CALL"; break; }
+    sleep 0.2
+  done
+fi
 wait "$CALL" || RC=$?
 [ "$CANCELLED" -eq 0 ] || wait "$CALL" 2>/dev/null
+has_procfs || [ ! -f "$WORK/cancel" ] || CANCELLED=1
 
 if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
   BCOST="$(sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" | tail -n 1)"
