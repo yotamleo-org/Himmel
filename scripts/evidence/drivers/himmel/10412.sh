@@ -23,6 +23,8 @@ fired="$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)" # gnu-ok: the chief kit 
 export HOME="$w/h" HIMMEL_FLOW_RUNS_LEDGER="$w/ledger.jsonl"
 export TICK_ARMREFUSED_HOURS=24 TRACKER=none FORGE=none HANDOVER_DIR="$w/handover" TICK_STATE_DIR="$w/state" TICK_TMPDIR="$w" REPO="$PWD"
 
+mkdir -p "$w/bin" && printf '#!/bin/sh\nexit 1\n' > "$w/bin/crontab" && chmod +x "$w/bin/crontab" && export PATH="$w/bin:$PATH"
+
 echo "1. a ledger with one armed-resume job that exited 0 and one that exited 24, two hours ago"
 out="$(bash "$TICK" --workers '' 2>&1)"
 line="$(printf '%s\n' "$out" | grep -E '^TICK ' | head -n 1)"
