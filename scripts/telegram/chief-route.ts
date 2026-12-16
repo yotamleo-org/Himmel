@@ -1031,7 +1031,7 @@ const sealEpoch = (rows: LedgerRow[], at: number): number => {
   const here = (rows as Partial<Rows>).checked?.rowEpoch[at] ?? 0; const stamp = rows[at].epoch;
   return stamp === undefined || stamp === here ? here : -1;
 };
-const sealsOfReturn = (rows: LedgerRow[], sum: string) => rows.filter((r, at) => r.row === "seal" && r.return_sha === sum && sealEpoch(rows, at) === epochNow(rows));
+const sealsOfReturn = (rows: LedgerRow[], sum: unknown, epoch = epochNow(rows)) => rows.filter((r, at) => r.row === "seal" && r.return_sha === sum && sealEpoch(rows, at) === epoch);
 
 const findingKey = (id: unknown, returnSha: unknown) => `${id}|${returnSha}`;
 function closureOf(rows: Rows, id: unknown, returnSha: unknown): "operator" | Restore["state"] | "open" {
@@ -1152,11 +1152,11 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
   const flagUnopened = (r: LedgerRow) => { if (roundNeedsRecord(state(), r.critic as Kind, Number(r.round)) && !claimed.has(claim(String(r.critic), Number(r.round)))) invalid.push(`${r.critic} round ${r.round}`); };
   const checkedNow = (): Checked => ({ epoch, override: override && override.epoch === epoch ? override.row : null, criticals: criticals.filter(c => c.epoch === epoch).map(c => c.row), extensions: extensions.filter(e => e.epoch === epoch).map(e => e.row), openers: openers.filter(o => o.epoch === epoch),
     restores: restores.filter(x => x.epoch === epoch).map(({ epoch: _, ...x }) => x), invalid, rowEpoch });
-  const openCriticalsBefore = (at: number) => criticalOpenOf(Object.assign(rows.slice(0, at), { checked: checkedNow() })).length > 0;
+  const resetBlockedBefore = (at: number) => { const before = Object.assign(rows.slice(0, at), { checked: checkedNow() }); return criticalOpenOf(before).length > 0 || owedOf(before).length > 0; };
   const resetHolds = (q: Awaited<ReturnType<typeof quoteRule>> | null, d: string, r: LedgerRow, at: number) => {
     if (!q || "error" in q) return false;
     const fresh = !spent.numbers.has(d) && !spent.paths.has(q.path) && !spent.shas.has(q.sha);
-    return fresh && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && (GRANDFATHERED_RESETS.has(`${key.replace(/^HIMMEL-/, "")} ${q.sha}`) || !openCriticalsBefore(at));
+    return fresh && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && (GRANDFATHERED_RESETS.has(`${key.replace(/^HIMMEL-/, "")} ${q.sha}`) || !resetBlockedBefore(at));
   };
   const restoreOf = (k: string) => restores.find(x => x.epoch === epoch && findingKey(x.row.id, x.row.return_sha) === k);
   const replayRestore = async (r: LedgerRow) => {
@@ -1390,7 +1390,7 @@ export function roundBefore(rows: LedgerRow[], kind: Kind, r: number, epoch = ep
   const seeds = seededReturns(rows, kind, epoch);
   const returns: { return_sha: string }[] = row ? [row as { return_sha: string }] : Number(seedOf(rows)?.[kind]) === r - 1 ? seeds : [];
   const own = row ? [sealedFileOf(row, false)] : seeds.flatMap(s => s.seals.map(x => sealedFileOf(x, true)));
-  const later = rows.filter(x => x.row === "seal" && returns.some(y => y.return_sha === x.return_sha)).map(x => sealedFileOf(x, false));
+  const later = returns.flatMap(y => sealsOfReturn(rows, y.return_sha, epoch)).map(x => sealedFileOf(x, false));
   return { returns, sealed: distinctFiles([...own, ...later]) };
 }
 export const closureMarker = (key: string, kind: Kind, r: number, returnSha: string) => `CLOSURE-CHECK ${key} ${kind} r${r - 1} ${returnSha.slice(0, 12)}`;
@@ -1502,14 +1502,14 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
 const SHA_FIRST = /^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/;
 const PATH_FIRST = /^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/;
 const coreSha = (text: string) => returnSha(text.split("\n").map(l => SHA_FIRST.test(l) ? l.replace(SHA_FIRST, `$1${"0".repeat(64)}$2`) : l.replace(PATH_FIRST, `$1${"0".repeat(64)}`)).join("\n"));
-const resavedOf = (rows: Rows, round: { return_sha?: unknown }) => rows.filter(r => r.row === "seal" && r.return_sha === round.return_sha && typeof r.resaved_sha === "string").map(r => String(r.resaved_sha));
-const returnMatches = (rows: Rows, round: { return_sha?: unknown }, text: string) => { const h = returnSha(text); return h === round.return_sha || resavedOf(rows, round).includes(h); };
+const resavedOf = (rows: Rows, round: { return_sha?: unknown; epoch?: unknown }) => sealsOfReturn(rows, round.return_sha, Number(round.epoch) || 0).filter(r => typeof r.resaved_sha === "string").map(r => String(r.resaved_sha));
+const returnMatches = (rows: Rows, round: { return_sha?: unknown; epoch?: unknown }, text: string) => { const h = returnSha(text); return h === round.return_sha || resavedOf(rows, round).includes(h); };
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function priorRound(t: SealTarget, rows: Rows, pageSha: string): Promise<LedgerRow | undefined> {
   const sum = returnSha(t.text); const core = coreSha(t.text);
   const same = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.return_sha === sum);
   if (same) return same;
-  const resealed = (r: LedgerRow) => [r, ...rows.filter(x => x.row === "seal" && x.return_sha === r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
+  const resealed = (r: LedgerRow) => [r, ...sealsOfReturn(rows, r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
   const last = rows.filter(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v).at(-1);
   return last && !resealed(last) ? last : undefined;
 }
@@ -2130,6 +2130,8 @@ export async function roundReset(specs: string, key: string, o: { decision: stri
     if (rows.some(r => r.row === "reset")) throw new Error(`round-reset: ${key} already used its one reset`);
     const open = criticalOpenOf(rows);
     if (open.length) throw new Error(`round-reset: ${key} has open operator-critical findings: ${open.map(o => `${o.id} (${o.class})`).join(", ")}; the operator rules on them first (round-critical)`);
+    const owed = owedOf(rows)[0];
+    if (owed) throw new Error(`round-reset: ${key} has a restore check owed: ${owed.row.id} (decision ${owed.row.decision}) in ${owed.kind} round ${owed.row.opens}; that round answers it first`);
     const q = await quoteRule(specs, key, o.decision, o.quote, false, latestRoundTs(rows));
     if ("error" in q) throw new Error(`round-reset: ${q.error}`);
     if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-reset: decision ${o.decision} was already used by a round-extension`);
@@ -2163,7 +2165,7 @@ async function reclassRecord(specs: string, key: string, o: { round: string; why
   if (x.baseline === "inferred" || !prev.length) throw new Error(`${name} has an inferred baseline or a round ${n - 1} that sealed no file; nothing to re-class`);
   const text = await readFile(String(x.verdict_path), "utf8");
   if (!returnMatches(rows, x, text)) throw new Error(`${name}'s return changed since it was sealed`);
-  const own = distinctFiles([sealedFileOf(x, false), ...raw.filter(y => y.row === "seal" && y.return_sha === x.return_sha).map(y => sealedFileOf(y, false))]);
+  const own = distinctFiles([sealedFileOf(x, false), ...sealsOfReturn(rows, x.return_sha).map(y => sealedFileOf(y, false))]);
   for (const list of [prev, own]) {
     const twice = list.find((s, i) => list.findIndex(y => y.read_path === s.read_path) !== i);
     if (twice) throw new Error(`${name} sealed ${twice.read_path} at more than one sha`);

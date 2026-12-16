@@ -11927,6 +11927,29 @@ test("S1h-spent: a second reset row consumes the path and digest it carries, so 
   expect(await status(t.specs)).toMatchObject({ invalid: ["reset 1096", "reset 9999", "critical 1097", "critical 1097"], restore_owed: [] });
 });
 
+test("S1h-X01-3: a supplemental seal of an earlier epoch is not reused when its return repeats after a reset", async () => {
+  const { roundBefore } = await import("./chief-route");
+  const round = { row: "round", critic: "spec", round: 1, epoch: 1, return_sha: "a".repeat(64), read_path: "/own", read_sha: "1" };
+  const seal = (read_path: string, epoch?: number) => ({ row: "seal", return_sha: round.return_sha, read_path, read_sha: "2", ...(epoch === undefined ? {} : { epoch }) });
+  const rows = Object.assign([seal("/old-stamped", 0), seal("/old-unstamped"), round, seal("/new", 1)], { checked: { epoch: 1, rowEpoch: [0, 0, 1, 1] } });
+  expect(roundBefore(rows, "spec", 2).sealed.map((s) => s.read_path)).toEqual(["/own", "/new"]);
+});
+
+test("S1h-reset: round-reset refuses while a restore check is owed, and writes nothing", async () => {
+  const t = await restoreTree(); expect((await restore(t.specs)).err).toBe("");
+  decide(t.specs, 1500, OP(1500)); const before = readFileSync(s1Ledger(t.specs), "utf8");
+  const refused = await resetVerb(t.specs, 1500);
+  expect(refused.err).toContain(`round-reset: ${CAP_KEY} has a restore check owed: R1 (decision 1096) in spec round 3`);
+  expect(readFileSync(s1Ledger(t.specs), "utf8")).toBe(before);
+});
+
+test("S1h-reset: the replay rejects a reset row recorded while a restore check is owed", async () => {
+  const t = await restoreTree(); expect((await restore(t.specs)).err).toBe("");
+  const path = decide(t.specs, 1500, OP(1500));
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "1500", quote: SPEND, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) })}\n`);
+  expect(await status(t.specs)).toMatchObject({ epoch: 0, invalid: ["reset 1500"], restore_owed: [{ id: "R1" }] });
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });
