@@ -79,14 +79,24 @@ test('host_precheck_never_flags_a_desktop_process_outside_the_worker_scopes', ()
   const b = box();
   const show = showFile(b, { kill: false, oomd: 'active' });
   worker(b, 't3code-w.scope', 10);
-  for (const comm of ['kwin_wayland', 'plasmashell']) {
-    const proc = path.join(b.dir, 'proc', comm);
+  for (const [pid, comm] of [['77', 'kwin_wayland'], ['78', 'plasmashell']]) {
+    const proc = path.join(b.dir, 'proc', pid);
     fs.mkdirSync(proc, { recursive: true });
-    fs.writeFileSync(path.join(proc, 'stat'), `77 (${comm}) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 -4 1 0 1 1 1\n`);
+    fs.writeFileSync(path.join(proc, 'stat'), `${pid} (${comm}) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 -4 1 0 1 1 1\n`);
   }
   const r = ctl(b, ['precheck', '--host', '--show-from', show]);
   assert.equal(r.code, 0, r.all);
   assert.doesNotMatch(r.all, /kwin_wayland|plasmashell/);
+});
+
+test('host_precheck_refuses_kill_when_the_capture_has_no_oomd_record_and_refuses_a_stage', () => {
+  const b = box();
+  const f = path.join(b.dir, 'partial.txt');
+  fs.writeFileSync(f, 'Id=himmel-batch.slice\nManagedOOMMemoryPressure=kill\n');
+  const r = ctl(b, ['precheck', '--host', '--show-from', f]);
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.err, /systemd-oomd\.service is unreadable/);
+  assert.equal(ctl(b, ['precheck', '--host', '--stage', '1a', 'himmel-batch.slice']).code, 2);
 });
 
 test('status_prints_a_warn_line_for_a_negative_nice_worker', () => {

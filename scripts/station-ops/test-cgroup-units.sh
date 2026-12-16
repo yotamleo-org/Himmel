@@ -270,6 +270,7 @@ units nice-recipe
 chk nice "exit" 0 "$RC"
 has nice "worker rule is nice 10" "$D/out" '{ "name": "claude", "type": "Himmel-worker", "nice": 10 }'
 has nice "ananicy file is named" "$D/out" '# 1. Write /etc/ananicy.d/99-himmel-workers.rules with this content (kwin_wayland and plasmashell get no rule and are never downgraded):'
+has nice "the check runs under node" "$D/out" '# 4. Check the host: node scripts/himmelctl/bin.js cgroup precheck --host'
 hasnt nice "kwin_wayland gets no rule" "$D/out" '"name": "kwin_wayland"'
 hasnt nice "plasmashell gets no rule" "$D/out" '"name": "plasmashell"'
 hasnt nice "no negative nice is rendered" "$D/out" '"nice": -'

@@ -125,7 +125,9 @@ cu_nice_recipe() {
 { "name": "claude", "type": "Himmel-worker", "nice": 10 }
 { "name": "codex", "type": "Himmel-worker", "nice": 10 }
 # 2. Then run: sudo systemctl restart ananicy-cpp.service
-# 3. Check: bash scripts/himmelctl/bin.js cgroup precheck --host
+# Caveat: ananicy matches by process name, so an interactive claude or codex session outside a worker scope is reniced too; drop a rule you do not want.
+# 3. Check the rule took: ps -o ni=,comm= -C claude   (expect 10)
+# 4. Check the host: node scripts/himmelctl/bin.js cgroup precheck --host
 RECIPE
 }
 

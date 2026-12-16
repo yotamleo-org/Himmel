@@ -881,8 +881,8 @@ function hostWarnings(o) {
   }
   const kill = Object.keys(live).filter((u) => live[u].ManagedOOMMemoryPressure === 'kill');
   const oomd = live['systemd-oomd.service'];
-  if (kill.length && oomd && oomd.ActiveState !== 'active') {
-    warns.push(`ManagedOOMMemoryPressure=kill is set on ${kill.join(' ')} but systemd-oomd.service is ${oomd.ActiveState || 'unreadable'}, so nothing enforces it; operator runs: sudo systemctl enable --now systemd-oomd.service`);
+  if (kill.length && (!oomd || oomd.ActiveState !== 'active')) {
+    warns.push(`ManagedOOMMemoryPressure=kill is set on ${kill.join(' ')} but systemd-oomd.service is ${(oomd && oomd.ActiveState) || 'unreadable'}, so nothing enforces it; operator runs: sudo systemctl enable --now systemd-oomd.service`);
   }
   const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
   const uid = process.getuid();
@@ -1018,6 +1018,10 @@ function run(argv, env) {
     }
   }
   if (verb === 'precheck' && f['--host']) {
+    if (stage || f.unit) {
+      process.stderr.write(`himmelctl cgroup precheck: --host takes no --stage or unit\n${USAGE}\n`);
+      return 2;
+    }
     const warns = hostWarnings({ env: e, showFrom: f['--show-from'] });
     return emit(warns.length ? { code: 1, stdout: '', stderr: `${warns.map((w) => `REFUSED: ${w}`).join('\n')}\n` } : { code: 0, stdout: 'PASS\n', stderr: '' });
   }
