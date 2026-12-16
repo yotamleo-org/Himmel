@@ -49,6 +49,12 @@
       "  [\"portability\",         /bash 3\\.2|macos|bsd|\\bgnu\\b|busybox|portab|powershell|\\.ps1|windows|crlf/i],"
     ]
   },
+  "scripts/cr/cr-round-metrics.cjs": {
+    "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
+    "lines": [
+      "  [\"portability\", /bash 3\\.2|macos|bsd|\\bgnu\\b|busybox|portab|powershell|\\.ps1|windows|crlf/i],"
+    ]
+  },
   "scripts/cr/known-findings.json": {
     "reason": "comment that is still true (history or detector scope)",
     "lines": [
