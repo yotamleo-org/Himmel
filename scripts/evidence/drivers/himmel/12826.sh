@@ -2,6 +2,7 @@
 # evidence: the fleet runtime no longer offers the retired claudex lane, and a live lane still parses
 # verify: fix
 # mutate: scripts/lib/fleet_runtime.py:1280
+# not-shown: a real worker launch; only the argparse choices refusal is driven (https://docs.python.org/3/library/argparse.html#choices)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
