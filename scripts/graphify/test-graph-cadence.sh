@@ -1410,6 +1410,18 @@ for kind in dangling reused nogit; do
     assert_eq "[$kind] nothing is left aside" "" "$(find "$(dirname "$HWT")" -maxdepth 1 -name '*.broken.*')"
 done
 
+echo "TEST: a missing worktree registered behind a symlinked home is recreated"
+SREPO="$TMP_ROOT/heal-link-primary"; SHOME="$TMP_ROOT/heal-link-home"; SLEDGER="$TMP_ROOT/heal-link-ledger"
+mkdir -p "$TMP_ROOT/heal-link-real" "$SLEDGER"; ln -s "$TMP_ROOT/heal-link-real" "$SHOME"
+seed_repo "$SREPO" "$TMP_ROOT/heal-link-origin.git" 3
+SWT="$SHOME/.claude/graph-cadence/$(corpus_slug_of "$SREPO")"
+mkdir -p "$(dirname "$SWT")"
+git -C "$SREPO" worktree add -q -b graph-cadence-work "$SWT" origin/main
+rm -rf "$SWT"
+rc=0; out=$(HOME="$SHOME" GRAPH_CADENCE_HIMMEL_ROOT="$SREPO" GRAPH_CADENCE_LEDGER_ROOT="$SLEDGER" \
+    GRAPH_CADENCE_AST_UPDATE="$AST_REC" AST_REC_LOG="$AST_REC_LOG" run_gc --threshold 1 2>&1) || rc=$?
+assert_eq "symlinked missing worktree run rc=0" "0" "$rc"
+
 echo "TEST: usage errors exit 1"
 rc=0; out=$(GRAPH_CADENCE_HIMMEL_ROOT="$TMP_ROOT" run_gc --threshold not-a-number 2>&1) || rc=$?
 assert_eq "non-numeric --threshold rc=1" "1" "$rc"

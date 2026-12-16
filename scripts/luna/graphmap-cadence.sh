@@ -903,7 +903,7 @@ cmd_status() {
 
 cmd_converge() {
     cron_read
-    local pair name runner failed=0
+    local pair name runner rc last failed=0
     for pair in "$TASK_AST_LUNA|$CRON_RUNNER_AST_LUNA" "$TASK_AST_HIMMEL|$CRON_RUNNER_AST_HIMMEL" \
         "$TASK_PUBLISH_HIMMEL|$CRON_RUNNER_PUBLISH_HIMMEL"; do
         name="${pair%%|*}"
@@ -918,7 +918,11 @@ cmd_converge() {
             echo "DRY graphmap-cadence: would run $runner"
         else
             echo "graphmap-cadence: converge runs $name"
-            "$runner" || { echo "ERR graphmap-cadence: $name failed; see its run log in $BAT_DIR" >&2; failed=1; }
+            rc=0
+            "$runner" || rc=$?
+            last=$(tail -n 1 "${runner%.sh}.log" 2>/dev/null || true)
+            case "$last" in '[exit rc=0]') ;; '[exit rc='*) rc=1 ;; esac
+            [ "$rc" -eq 0 ] || { echo "ERR graphmap-cadence: $name failed; see its run log in $BAT_DIR" >&2; failed=1; }
         fi
     done
     [ "$failed" -eq 0 ] || exit 5

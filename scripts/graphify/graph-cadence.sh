@@ -865,7 +865,8 @@ if [ -d "$WORKTREE_DIR" ] && [ ! -d "$WORKTREE_DIR/.git" ] && ! _worktree_health
     _wt_force=(-f)
 fi
 if [ ! -f "$WORKTREE_DIR/.git" ] && [ ! -d "$WORKTREE_DIR/.git" ]; then
-    if [ ! -e "$WORKTREE_DIR" ] && git -C "$HIMMEL_ROOT" worktree list --porcelain 2>/dev/null | grep -qxF "worktree $WORKTREE_DIR"; then
+    _wt_phys="$(cd "$(dirname "$WORKTREE_DIR")" 2>/dev/null && pwd -P)/$(basename "$WORKTREE_DIR")"
+    if [ ! -e "$WORKTREE_DIR" ] && git -C "$HIMMEL_ROOT" worktree list --porcelain 2>/dev/null | grep -qxF -e "worktree $WORKTREE_DIR" -e "worktree $_wt_phys"; then
         _wt_force=(-f)
     fi
     if git -C "$HIMMEL_ROOT" show-ref --verify --quiet refs/heads/graph-cadence-work; then

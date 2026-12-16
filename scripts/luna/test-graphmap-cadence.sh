@@ -2219,12 +2219,16 @@ assert_contains "converge --dry-run lists the publish runner" "would run $CV/bat
 if [ ! -e "$CV/ran" ]; then pass "converge --dry-run runs nothing"; else fail "dry-run ran a runner"; fi
 rc=0; out=$(run_cv 2>&1) || rc=$?
 assert_rc "converge exits 0" 0 "$rc"
-assert_contains "converge runs exactly the armed free runners" "ast-himmel publish-himmel" "$(tr '\n' ' ' < "$CV/ran")"
+if [ "$(tr '\n' ' ' < "$CV/ran")" = "ast-himmel publish-himmel " ]; then pass "converge runs exactly the armed free runners"; else fail "converge ran a different set" "$(cat "$CV/ran")"; fi
 assert_not_contains "converge skips an unarmed row and the semantic row" "luna" "$(cat "$CV/ran")"
 rm -f "$CV/ran"; cv_runner publish-himmel '# HIMMEL_API_LANE=on'
 rc=0; out=$(run_cv 2>&1) || rc=$?
 assert_rc "converge with a billed publish runner exits 0" 0 "$rc"
 assert_not_contains "converge never runs a billed runner" "publish" "$(cat "$CV/ran")"
+cv_runner publish-himmel "echo '[exit rc=3]' > \"$CV/bat/graphmap-publish-himmel.log\""
+rc=0; out=$(run_cv 2>&1) || rc=$?
+assert_rc "a runner that logs a failed payload but exits 0 -> rc 5" 5 "$rc"
+rm -f "$CV/bat/graphmap-publish-himmel.log"; cv_runner publish-himmel
 cv_runner ast-himmel 'exit 3'
 rc=0; out=$(run_cv 2>&1) || rc=$?
 assert_rc "a failing runner -> rc 5" 5 "$rc"
