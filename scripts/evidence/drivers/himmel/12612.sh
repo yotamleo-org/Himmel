@@ -10,7 +10,7 @@ src="$PWD"
 [ -f "$src/scripts/himmel-doctor.sh" ] || fail "the doctor is not in this checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-12612.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/claude"
+mkdir -p "$w/h/claude"
 { git init -q "$w/r" && git -C "$w/r" remote add origin https://github.com/example/Repo.git; } || fail "no scratch repository"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/bin/sh' 'case "$*" in' \
@@ -19,7 +19,7 @@ printf '%s\n' '#!/bin/sh' 'case "$*" in' \
 chmod +x "$w/gh"
 
 run() {
-    env -u CI CLAUDE_DIR="$w/home/claude" HOME="$w/home" HIMMEL_DOCTOR_GH="$w/gh" DOCTOR_KEYCHAIN_STATE=locked "$@" \
+    env -u CI CLAUDE_DIR="$w/h/claude" HOME="$w/h" HIMMEL_DOCTOR_GH="$w/gh" DOCTOR_KEYCHAIN_STATE=locked "$@" \
         bash "$src/scripts/himmel-doctor.sh" --no-color --root "$w/r" --only C65 2>&1 | grep 'C65-branch-protection' | cut -c1-150 | sed 's/^/   /'
 }
 
