@@ -2,28 +2,6 @@
 # Mock-backed smoke of the --consult Bash sandbox.
 #
 # MOCK-BACKED: the model is scripts/testing/mock-anthropic, so this proves only that
-# Claude Code HONOURS the consult sandbox block for the tool_use it is handed. It is
-# NOT evidence of real-model behaviour (what a model chooses to run, or says after a
-# refusal); smoke-consult-sandbox.sh is the live, bank-spending twin for that.
-# mock-backed — fake key, loopback-only netns, zero spend; the claude launch is fakekey-claude.sh
-#
-# The consult settings are the ones headed-arm-worker.sh --consult really generates (same
-# stubs as smoke-consult-sandbox.sh), run with `--setting-sources ""` like the shim does.
-# The mock scripts three Bash tool_uses: the allowed append-results.sh, then a python3
-# write to a SIBLING file in the bucket, then a python3 write inside the repo. Asserts
-# are on disk artifacts and the transcript, never the exit code:
-#   S1 the append to the consult doc landed
-#   S2 the sibling file is untouched (the sandbox refused the write)
-#   S3 nothing was written inside the repo
-#   S4 the transcript holds a tool_result for each probe, i.e. both were really run
-# RED control (R1): the same run with the sandbox switched OFF in the settings lets the
-# sibling write land, so S2 can fail; without R1 S2 would be vacuous.
-#
-# Not in the per-PR shell-unit shards (needs the pinned `claude` CLI, bwrap, socat and
-# unshare -rn): the `claude-startup` CI job runs it; run-shell-tests.sh SKIP_LISTs it.
-#
-# Usage: bash scripts/testing/test-mock-consult-sandbox.sh
-# Exit: 0 all passed, 1 a case failed, 77 a prerequisite is missing (named).
 set -uo pipefail
 export HEADED_ARM_CPUSLICE=off
 

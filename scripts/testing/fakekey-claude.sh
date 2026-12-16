@@ -2,36 +2,7 @@
 # launch-profile-ok-file: startup tests run claude under a fake key with no model turn; a role profile would change the config under test
 # fakekey-claude.sh — credential-free headless claude runner for startup-only tests
 # Source it, then call:
-#
-#   fakekey_run <outdir> <claude args...>
-#
-# A run is "startup-only": Claude loads its config, plugins, hooks and MCP
-# servers, then its first /v1/messages call is refused and the session ends in
-# about a second. No model turn happens, so a run costs nothing and needs no
-# login. What it leaves for assertions (verify by these, never by rc):
-#   <outdir>/cfg/debug/*.txt   the --debug log (it is NOT on stderr)
-#   <outdir>/out.json          the stdout envelope
-#   <outdir>/err.txt           stderr
-#   <outdir>/rc                the exit code
-#
-# Isolation (every item is checked by test-fakekey-claude-startup.sh):
-#   * env -i: no operator variable reaches claude (no real key, token or
-#     config dir); HOME and CLAUDE_CONFIG_DIR are scratch dirs under <outdir>.
-#   * ANTHROPIC_API_KEY is a fake; ANTHROPIC_BASE_URL must be loopback or the
-#     run is refused (return 2).
-#   * a network namespace (unshare -rn) with only loopback up, so nothing can
-#     reach a real host even if a code path ignores the base URL. If unshare
-#     or ip is missing the run is REFUSED (return 3), never run unsandboxed;
-#     FAKEKEY_SANDBOX=0 is the one explicit opt-out, used only by the RED
-#     control that proves the sandbox matters.
-#   * CLAUDE_CODE_MAX_RETRIES=0 + API_TIMEOUT_MS cap the doomed API call;
-#     `timeout` bounds the whole run.
-#
-# Knobs (env, all optional): FAKEKEY_TIMEOUT_S (30), FAKEKEY_BASE_URL
 # (http://127.0.0.1:9), FAKEKEY_NONESSENTIAL (1 sets
-# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC; 0 is the RED control that lets
-# [Bootstrap] fire), FAKEKEY_SANDBOX (1), FAKEKEY_EXTRA_ENV (space-separated
-# NAME=value pairs passed through env -i, for a fixture's own variables).
 
 FAKEKEY_KEY="sk-ant-fake-000000000000"
 

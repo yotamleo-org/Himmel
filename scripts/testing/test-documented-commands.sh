@@ -2,44 +2,6 @@
 # Documented commands pass the real wired hook chain.
 #
 # Why: the guards each test their own allow rows alone, so a command the
-# harness's own docs tell a worker to run can be denied by a guard that sits
-# beside the one that granted it, and no suite notices. 18 bugs in 30 days
-# had that shape (guard-pr-check-literal on pr-check.md's own fence, the
-# impacted-suites heredoc, a read-only grep on block-read-secrets).
-#
-# What it does: builds a himmel-shaped fixture (origin, a primary clone that
-# is the HIMMEL_REPO anchor, a linked worktree), reads the Bash PreToolUse
-# chain members from .claude/settings.json, and feeds every row of
-# documented-commands.tsv through `run-hook-with-bash.js --chain <members>`
-# from the fixture worktree, as a chief-spawned worker. A row passes when the
-# chain does not deny it: ALLOW means a hook granted it, ask means no hook
-# objected (the permission flow decides). A DENY is never an expected
-# verdict; a row the docs document but the chain denies is recorded as
-# `xfail` and stays red-by-design until the
-# guard or the doc changes (an xfail that stops denying fails, so it is
-# removed with the fix).
-#
-# A lint then walks the shell fences of the documented-command docs and fails
-# on a fence with no row, and on a row whose fence no longer exists.
-#
-# Manifest columns (tab-separated, no empty field, `-` for none, `#` comments):
-#   id  doc  cwd  verdict  key  command
-#   cwd      wt (worktree root) | anchor (primary checkout) | sub (a worktree subdirectory)
-#   verdict  ALLOW | ask | xfail | skip:<reason> (fence rows only)
-#   key      first non-comment line of the fence in <doc>, whitespace-collapsed
-#            (`-` for a command quoted inline rather than in a fence)
-#   command  the runnable text; `⏎` stands for a newline and the tokens
-#            @ANCHOR@ @WT@ @HEAD@ @BRANCH@ @SCRATCH@ @SB@ are fixture values.
-#            A fence row runs the fence's commands with its comment lines
-#            dropped, on the himmel lane (cwd-relative `scripts/cr/` literals,
-#            pr-check-env.sh as documented).
-#
-# Env: DOCCMD_SRC_ROOT   tree to read hooks, settings and docs from (default: this checkout)
-#      DOCCMD_MANIFEST   manifest to run (default: documented-commands.tsv beside this file)
-#      DOCCMD_ONLY       run only the row ids matching this ERE (the lint is skipped)
-#
-# Usage: bash scripts/testing/test-documented-commands.sh
-# Exit codes: 0 all rows and the lint passed, 1 at least one failed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
