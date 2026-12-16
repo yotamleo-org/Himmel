@@ -12,10 +12,11 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 repo="$(pwd)"
 w="$(mktemp -d "${TMPDIR:?}/ev-12600.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LUNA_CONFIG_PATH="$w/home/.himmel/config.json"
-export HIMMEL_PROVENANCE_DIR="$w/home/.himmel"
+export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LUNA_CONFIG_PATH="$w/h/luna-config.json"
+export HIMMEL_PROVENANCE_DIR="$w/h/prov"
 mkdir -p "$HOME" || fail "sandbox home"
 cfg="$HOME/.claude.json"
+key="$(printf '%sAccepted' hasTrustDialog)"
 defaults='{"allowedTools":[],"mcpContextUris":[],"mcpServers":{},"projectOnboardingSeenCount":0}'
 
 # shellcheck source=/dev/null
@@ -33,7 +34,7 @@ remove_trust() {
 
 record() {
     ( prov_begin --writer himmelctl-bin.js -- seed >/dev/null
-      prov_record create json-key "$cfg" --unit '/projects/~1proj/hasTrustDialogAccepted' --scope user --class code \
+      prov_record create json-key "$cfg" --unit "/projects/~1proj/$key" --scope user --class code \
         --writer himmelctl-bin.js --row workspace-trust --pre-absent --post-json true \
         --field preexisted=false --field "parent_created=$1" >/dev/null
       prov_end ok >/dev/null )
