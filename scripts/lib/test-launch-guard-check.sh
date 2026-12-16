@@ -285,6 +285,22 @@ verdict "$W" "$tmp/adopter" --ref main; expect "verdict_ref_refuses_non_himmel" 
 verdict "$tmp/hmo" "$tmp/add-hook-ceiling" --ref add-hook-ceiling
 expect "verdict_ref_branch_adds_hook_passes" 0 "guarded: project $tmp/add-hook-ceiling at add-hook-ceiling"
 verdict "$W" "$tmp/adopter" --bogus x; expect "verdict_usage" 2 ""
+verdict "$W" "$tmp/pmain" --ref :0; expect "verdict_ref_index_spelling_refused" 1 "cannot resolve ref to a commit: :0"
+verdict "$W" "$tmp/pmain" --ref --output=x; expect "verdict_ref_option_like_refused" 1 "cannot resolve ref to a commit: --output=x"
+verdict "$W" "$tmp/pmain" --ref HEAD:.claude/settings.json; expect "verdict_ref_blob_spelling_refused" 1 "cannot resolve ref to a commit: HEAD:.claude/settings.json"
+verdict "$tmp/hm" "$tmp/add-hook-noexec" --ref HEAD
+expect "verdict_ref_head_reads_commit_tree_not_disk_exec_bit" 0 "guarded: project $tmp/add-hook-noexec at HEAD"
+addhook_wt add-hook-mode644
+git -C "$tmp/add-hook-mode644" update-index --chmod=-x scripts/hooks/new-guard.sh \
+  && git -C "$tmp/add-hook-mode644" commit -q -m "commit the hook non-executable" \
+  && chmod 755 "$tmp/add-hook-mode644/scripts/hooks/new-guard.sh" || fail "fixture: add-hook-mode644"
+verdict "$tmp/hm" "$tmp/add-hook-mode644" --ref HEAD
+expect "verdict_ref_head_commit_tree_not_executable_refused" 1 "himmel hook chain at HEAD differs from main"
+mkhimmel "$tmp/nlsib" "$GOOD"; mkdir "$tmp/nlsib"$'\n'; ln -s "$tmp/nlsib"$'\n' "$tmp/nllink"
+run "$tmp/nlsib"; expect "newline_sibling_itself_passes" 0 "guarded: project $tmp/nlsib"
+run "$tmp/nlsib"$'\n'; expect "newline_trailing_path_does_not_alias_sibling" 2 ""
+run "$tmp/nllink"; expect "symlink_to_newline_dir_does_not_alias_sibling" 2 ""
+verdict "$W" "$tmp/nlsib"$'\n' --ref main; expect "verdict_newline_path_refused" 2 ""
 
 callers_ok=1
 for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \

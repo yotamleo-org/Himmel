@@ -24,9 +24,9 @@ bad=""
 echo "1. --remove"
 run --remove --yes || bad="$bad remove-failed"
 jq -c . "$w/u/.claude/settings.json"
-jq -e '.theme == "dark" and .enabledPlugins == {"other@market": true} and ((.["env"] // {}) | has("HIMMEL_REPO") | not)' \
+jq -s -e 'length == 1 and (.[0] | .theme == "dark" and .enabledPlugins == {"other@market": true} and ((.["env"] // {}) | has("HIMMEL_REPO") | not))' \
     "$w/u/.claude/settings.json" >/dev/null 2>&1 || bad="$bad user-entries-left"
-jq -e '.targets.user.items["station-env-keys"] | .enabled == false and (.overrides.migratedOff | type) == "string"' \
+jq -s -e 'length == 1 and (.[0].targets.user.items["station-env-keys"] | .enabled == false and (.overrides.migratedOff | type) == "string")' \
     "$w/u/.claude/himmel/state.json" >/dev/null 2>&1 || bad="$bad not-marked-off"
 
 echo "2. --undo"
