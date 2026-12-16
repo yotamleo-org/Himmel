@@ -261,7 +261,7 @@ chmod +x "$CX_STUB"
 export CX_ROOT
 cxrun() {
     RC=0
-    OUT="$(cd "$CLONE" && T3_PI_CODEX_PROFILES="$CX_STUB" bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && CODEX_HOME='' T3_PI_CODEX_PROFILES="$CX_STUB" bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
 fresh_count() { find "$CX_ROOT" -name fresh | wc -l | tr -d ' '; }
 rm -rf "$HOME/.t3" "$CX_ROOT"

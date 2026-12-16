@@ -1001,7 +1001,7 @@ expect_ok "CX8 and the file is untouched" cmp -s "$AS" "$T/cx.orig"
 
 CR="$T/cx-homes"; CL="$T/cx-calls"
 stale_homes() { rm -rf "$CR" "$CL"; mkdir -p "$CR/design" "$CR/creative"; fresh_as; }
-stale_run() { codex_run CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" "$@"; }
+stale_run() { codex_run CODEX_HOME= CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" "$@"; }
 applies() { grep -c '^--apply' "$CL" 2>/dev/null | tr -d ' '; }
 stale_homes
 out="$(stale_run)"; rc=$?
