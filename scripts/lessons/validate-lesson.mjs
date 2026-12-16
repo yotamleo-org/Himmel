@@ -1,17 +1,6 @@
 // scripts/lessons/validate-lesson.mjs — validate lesson
 // provenance records against the schema in docs/internals/lesson-provenance.md.
 //
-// Input: a file path — .md (validates the `lesson:` block in YAML frontmatter,
-// if present; a file with no lesson block passes as "not a lesson") or .jsonl
-// (one record per line, blank lines skipped). `-` reads JSONL from stdin.
-//
-// Two modes (rule 4): `--capture` = strict capture-time — ANY `audit` block
-// fails (the capture path never writes audit; writers validate with this).
-// Default = at-rest — an `audit` block passes iff well-formed (audited_at
-// ISO-8601, verdict in {confirmed,refuted,stale}, auditor non-empty); the
-// deliverable-2 auditor and at-rest sweeps validate without the flag.
-//
-// Node stdlib only, no deps. Exit 1 if ANY record is invalid, else 0.
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 

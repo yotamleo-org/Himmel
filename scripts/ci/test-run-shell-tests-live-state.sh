@@ -602,4 +602,28 @@ else
   fail "L20: expected rc=0 and the zero-count line; rc=$rc20 out: ${out20:0:1500}"
 fi
 
+echo "== L21: a PASS with a live-state WARN leaves no log in FAIL_LOG_DIR; a FAIL keeps its log =="
+mkdir -p "$sb/root21/scripts/cloud" "$sb/fl21"
+printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root21/scripts/cloud/test-x-leaks.sh"
+printf '#!/usr/bin/env bash\necho "not ok boom"\nexit 1\n' > "$sb/root21/scripts/cloud/test-z-fails.sh"
+chmod +x "$sb/root21/scripts/cloud/test-x-leaks.sh" "$sb/root21/scripts/cloud/test-z-fails.sh"
+printf 'stale\n[LIVE-STATE] scheduler call: crontab -l\n' > "$sb/fl21/scripts_scloud_stest-x-leaks.sh.log"
+out21=$(PATH="$sb/realbin:$PATH" FAIL_LOG_DIR="$sb/fl21" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE -u SUITE_LIVE_HARD bash "$RUNNER" "$sb/root21" 2>&1)
+rc21=$?
+if [ "$rc21" -eq 1 ] && grepq "$out21" -E '\[PASS\] .*test-x-leaks\.sh' && grepq "$out21" -E '\[FAIL\] .*test-z-fails\.sh'; then
+  pass "L21: the soft-leak suite PASSes and the failing suite FAILs"
+else
+  fail "L21: expected rc=1, a PASS for test-x-leaks.sh and a FAIL for test-z-fails.sh; rc=$rc21 out: ${out21:0:1800}"
+fi
+if [ ! -e "$sb/fl21/scripts_scloud_stest-x-leaks.sh.log" ]; then
+  pass "L21: the passing suite has no log in FAIL_LOG_DIR"
+else
+  fail "L21: stale log of a passing suite survives in FAIL_LOG_DIR: $(find "$sb/fl21" -type f | tr '\n' ' ')"
+fi
+if grep -q '^not ok boom$' "$sb/fl21/scripts_scloud_stest-z-fails.sh.log" 2>/dev/null && [ -f "$sb/fl21/.run-complete" ]; then
+  pass "L21: the failing suite keeps its log and the run is complete"
+else
+  fail "L21: the failing suite's log or .run-complete is missing: $(find "$sb/fl21" -type f | tr '\n' ' ')"
+fi
+
 rst_tally

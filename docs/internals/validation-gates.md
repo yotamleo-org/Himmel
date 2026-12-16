@@ -240,14 +240,14 @@ machine-findable line stored with the run artifacts. The emit-gate-fail script c
 `<session-dir>/gate-report.jsonl`, but no review step calls it yet. A lane-rubric FAIL is the lane NO-GO record
 (`write-verdict.sh … --lane`, §1).
 
-This is the ONE added emission this page places: today `file-deferred-issues.sh`
-captures ONLY deferred low-severity findings; blocking Critical/High/Important
+This is the ONE added emission this page places: today the CR ledger
+records ONLY low-severity findings (`file-deferred-issues.sh` files nothing); blocking Critical/High/Important
 automated review fails are NOT persisted (they block the marker and get fixed in place), so
 the corpus was missing the failures that matter. Nothing reads these records
 yet: this page places only the emission points, and the lessons loop
 ([lesson-audit.md](lesson-audit.md)) samples lesson files, not this corpus.
 No new storage system (YAGNI) — session
-dirs + issues are the corpus v1, with the one added write above.
+dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
@@ -519,6 +519,15 @@ extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the
 that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
+
+`check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
+`macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
+verdict, so a red macOS run never holds a merge branch protection allows. They print under a
+`not gating` heading before the verdict line. The match is the exact prefix
+`macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
+required Linux check still fails the gate. The `CHECK_CI_CACHE=0` legacy path follows
+`gh pr checks --watch` and applies no non-gating list, so it still counts these runs. Other non-gating contexts stay the exact names in
+`scripts/lib/non-gating-contexts.txt`. Proof: Check 25 driver `drivers/himmel/11713.sh`.
 
 Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`
 provenance is the launch line's `lane=` with its `branch=` and `repo=`; ready-check

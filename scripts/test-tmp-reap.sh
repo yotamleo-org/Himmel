@@ -82,7 +82,7 @@ reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP
 build_tree
 ( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
 HOLD_PID=$!; D_PIDS="$D_PIDS $HOLD_PID"
-i=0; while [ "$i" -lt 50 ] && ! ls -l "/proc/$HOLD_PID/fd" 2>/dev/null | grep -q notes.md; do sleep 0.1; i=$((i+1)); done
+i=0; while [ "$i" -lt 50 ] && ! grep -q notes.md <<<"$(ls -l "/proc/$HOLD_PID/fd" 2>/dev/null)"; do sleep 0.1; i=$((i+1)); done
 
 echo "== 1. dry-run changes nothing =="
 before="$(find "$ROOT" | sort)"
@@ -297,7 +297,7 @@ mkdir -p "$T/onebatch"
 printf '#!/bin/sh\nexec %s -n 1 "$@"\n' "$(command -v xargs)" > "$T/onebatch/xargs"; chmod +x "$T/onebatch/xargs"
 want=0; for n in old a b c; do want=$((want + $(du -sk "$ROOT/mog-run.$n" | cut -f1))); done
 out="$(PATH="$T/onebatch:$PATH" reap)"
-contains "17. reported fixture size is the sum of all batches" "$out" "REAP fixture  mog-run.*: 4 dir(s), ${want}K;"
+contains "17. reported fixture size is the sum of all batches" "$out" "REAP fixture  mog-run.*: 4 entr(ies), ${want}K;"
 
 echo "== 12. scoped to one worker: --judge / --session =="
 build_tree
@@ -729,6 +729,101 @@ out="$(reap --max-reap 99999999999999999999)"; rc=$?
 check "23. an oversized --max-reap rc 2" "$rc" 2
 out="$(reap --max-reap 08)"; rc=$?
 check "23. a zero-led --max-reap is decimal, not octal (rc 0)" "$rc" 0
+
+echo "== 24. /tmp tool families: dirs and loose files, the 2 h rule, holders =="
+fresh_disk
+FAMS_D="arm-resume-cache.a himmel-inject-initiative-a cgroup-gate-a cgroup-check-1b-a cgroup-print-a cgroup-precheck-a reply-chat-a warden-a bridge-persist-a prim.a t4-recheck-a"
+for n in $FAMS_D; do mkdir -p "$ROOT/$n"; printf 'x\n' > "$ROOT/$n/f"; old "$ROOT/$n/f" "$ROOT/$n"; done
+for n in gh-read.old gh-read.held gh-read.glued gh-read.env gh-read.90m tmp.keep; do printf 'x\n' > "$ROOT/$n"; old "$ROOT/$n"; done
+printf 'x\n' > "$ROOT/gh-read.new"; touch -d '90 minutes ago' "$ROOT/gh-read.90m"
+mkdir -p "$ROOT/warden-busy"; printf 'x\n' > "$ROOT/warden-busy/f"; old "$ROOT/warden-busy"
+mkdir -p "$ROOT/warden-cwd"; old "$ROOT/warden-cwd"
+printf 'x\n' > "$T/outside"; ln -s "$T/outside" "$ROOT/gh-read.link"; touch -h -t "$OLD" "$ROOT/gh-read.link"
+( exec 3< "$ROOT/gh-read.held"; exec sleep 3600 ) & H1=$!
+bash -c 'sleep 3600; :' _ "--out=$ROOT/gh-read.glued" & H2=$!
+( cd "$ROOT/warden-cwd" && exec sleep 3600 ) & H3=$!
+D_PIDS="$D_PIDS $H1 $H2 $H3"
+i=0; while [ "$i" -lt 50 ]; do
+    case "$(ls -l "/proc/$H1/fd" 2>/dev/null)|$(tr '\0' ' ' < "/proc/$H2/cmdline" 2>/dev/null)|$(readlink "/proc/$H3/cwd" 2>/dev/null)" in *gh-read.held*"|"*"--out=$ROOT/gh-read.glued"*"|$ROOT/warden-cwd") break ;; esac
+    sleep 0.1; i=$((i+1))
+done
+envproc "$ROOT/gh-read.env" TMPDIR="$ROOT/gh-read.env"
+before="$(find "$ROOT" | sort)"
+out="$(dreap)"
+check "24. dry-run leaves /tmp identical" "$(find "$ROOT" | sort)" "$before"
+contains "24. dry-run counts only the unused loose file" "$out" "REAP fixture  gh-read.*: 1 entr(ies),"
+contains "24. ... and keeps the held, young and under-2 h ones" "$out" "5 kept (dry-run)"
+out="$(dreap --apply)"; rc=$?
+check "24. apply rc 0" "$rc" 0
+for n in $FAMS_D gh-read.old; do absent "24. unused $n reaped" "$ROOT/$n"; done
+exists "24. a loose file held open is kept" "$ROOT/gh-read.held"
+exists "24. a loose file named inside a process argument is kept" "$ROOT/gh-read.glued"
+exists "24. a loose file a process's TMPDIR= names is kept" "$ROOT/gh-read.env"
+exists "24. a loose file used 90 minutes ago is kept" "$ROOT/gh-read.90m"
+exists "24. a new loose file is kept" "$ROOT/gh-read.new"
+exists "24. an old dir with a fresh file inside is kept" "$ROOT/warden-busy/f"
+exists "24. a dir that is a process's cwd is kept" "$ROOT/warden-cwd"
+exists "24. tmp.* is not himmel's" "$ROOT/tmp.keep"
+exists "24. a symlink is never reaped" "$ROOT/gh-read.link"
+for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
+
+mkdir -p "$T/cwdv"; printf 'x\n' > "$T/cwdv/victim"; old "$T/cwdv/victim"
+printf 'x\n' > "$ROOT/gh-read.sp victim"; old "$ROOT/gh-read.sp victim"
+( cd "$T/cwdv" && dreap --apply >/dev/null ); check "24. apply with a spaced name rc 0" "$?" 0
+exists "24. a name with a space never reaches into the cwd" "$T/cwdv/victim"
+absent "24. ... and the spaced file itself is reaped" "$ROOT/gh-read.sp victim"
+
+fresh_disk; mkdir -p "$DK/session.stuck"; touch -d '3 hours ago' "$DK/session.stuck"
+mkdir -p "$T/rmdir-bin"; printf '#!/bin/sh\nexit 1\n' > "$T/rmdir-bin/rmdir"; chmod +x "$T/rmdir-bin/rmdir"
+out="$(PATH="$T/rmdir-bin:$PATH" dreap --apply)"; rc=$?
+check "25. a failed rmdir of an empty session dir exits non-zero" "$rc" 1
+contains "25. ... and is reported as a failure" "$out" "SKIP temp-root $DK/session.stuck (rmdir failed)"
+
+echo "== 25. empty session.* after 2 h; session.t3-* stays =="
+fresh_disk session.used
+mkdir -p "$DK/session.empty" "$DK/session.young" "$DK/session.held" "$DK/session.t3-codex" "$DK/session.t3-claudeAgent/stale"
+printf 'x\n' > "$DK/session.t3-claudeAgent/stale/f"
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
+touch -d '90 minutes ago' "$DK/session.young"
+touch -d '3 hours ago' "$DK/session.empty"
+envproc "$DK/session.held" TMPDIR="$DK/session.held"
+mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '3 hours ago' "$DK/session.recent/f" "$DK/session.recent"
+out="$(dreap)"
+contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
+check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
+dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
+absent "25. unused empty session dir reaped" "$DK/session.empty"
+exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
+exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
+exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session.recent"
+exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
+absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
+exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
+old "$DK/session.t3-claudeAgent"; dreap --apply >/dev/null
+exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"
+for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
+
+echo "== 26. JS test and status-drift families: dry-run changes nothing, --apply keeps held and young =="
+build_tree
+NEW="cgroup-sampler- cgroup-order- cgroup-host- cgroup-reset- telegram-bus- legacy-conf- session-status- ts-d5d. status-drift-state."
+for n in $NEW; do
+    mkdir -p "$ROOT/${n}old" "$ROOT/${n}young"; printf 'x\n' > "$ROOT/${n}old/f"; old "$ROOT/${n}old/f" "$ROOT/${n}old"
+done
+printf 'x\n' > "$ROOT/status-drift-state.held"; old "$ROOT/status-drift-state.held"
+( exec 3< "$ROOT/status-drift-state.held"; exec sleep 3600 ) &
+HOLD26=$!; D_PIDS="$D_PIDS $HOLD26"
+i=0; while [ "$i" -lt 50 ] && [ "$(readlink "/proc/$HOLD26/fd/3" 2>/dev/null)" != "$ROOT/status-drift-state.held" ]; do sleep 0.1; i=$((i+1)); done
+before="$(find "$ROOT" | sort)"
+TMP_REAP_PROC=/proc reap >/dev/null
+check "26. dry-run leaves the tree identical" "$before" "$(find "$ROOT" | sort)"
+out="$(reap --apply)"; rc=$?
+check "26. apply rc 0" "$rc" 0
+for n in $NEW; do
+    absent "26. old ${n}* reaped" "$ROOT/${n}old"
+    exists "26. young ${n}* kept" "$ROOT/${n}young"
+done
+exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
+kill "$HOLD26" 2>/dev/null
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

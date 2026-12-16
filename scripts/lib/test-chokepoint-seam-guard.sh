@@ -376,6 +376,11 @@ assert_eq "policy only follows HOME through the launch seam" "HIMMEL_POLICY_FOLL
 assert_eq "policy refuses a per-call HOME opt-in on the anchor" "96" \
     "$(gate "$Q1" scripts/lib/policy.sh "HIMMEL_REPO=$GA" HIMMEL_POLICY_FOLLOWS_HOME=1)"
 
+assert_eq "the config seam gate refuses a per-call HOME opt-in on the anchor" "96" \
+    "$(gate "$Q1" scripts/lib/config-seam-gate.sh "HIMMEL_REPO=$GA" HIMMEL_POLICY_FOLLOWS_HOME=1)"
+assert_eq "the config seam gate registers both seams" "HIMMEL_POLICY_FOLLOWS_HOME HIMMELCTL_OPERATOR_PROC" \
+    "$(_csg_registry_seams "$REGISTRY" scripts/lib/config-seam-gate.sh)"
+
 KEYS=$(jq -r 'keys[]' "$REGISTRY")
 for key in $KEYS; do
     f="$REPO/$key"

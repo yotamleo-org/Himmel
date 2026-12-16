@@ -266,7 +266,7 @@ seed_lock_is_stale`,1);
   test('helper: tolerates '+kind+' seed entry with a diagnostic',()=>{
    const f=mirrorSetup(),p=path.join(f.home,'.claude','hooks',kind);
    if(kind==='fifo')assert.strictEqual(cp.spawnSync('mkfifo',[p]).status,0);
-   if(kind==='socket')assert.strictEqual(cp.spawnSync(process.execPath,['-e','require("net").createServer().listen(process.argv[1],()=>process.exit(0))',p]).status,0);
+   if(kind==='socket')assert.strictEqual(cp.spawnSync(process.execPath,['-e','process.chdir(require("path").dirname(process.argv[1]));require("net").createServer().listen(require("path").basename(process.argv[1]),()=>process.exit(0))',p]).status,0);
    if(kind==='cycle')fs.symlinkSync('.',p,'dir');
    if(kind==='unreadable') {
     fs.writeFileSync(p,'private');

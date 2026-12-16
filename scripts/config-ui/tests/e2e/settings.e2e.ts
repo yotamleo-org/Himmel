@@ -4,11 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { boot, type Harness, type TrackerKind } from "./fixtures";
+import { randomBytes, scryptSync } from "node:crypto";
+import { stubKeyring } from "../keyring-stub";
+
+const OPERATOR_CLEAN = join(__dirname, "../../../himmelctl/test/fixtures/operator-proc-clean");
+function sessionStub(dir: string) {
+  const password = "pw-" + randomBytes(12).toString("hex"), salt = randomBytes(16).toString("hex");
+  const keyring = stubKeyring(dir);
+  keyring.put("HIMMEL_UI_LOGIN", JSON.stringify({ user: "operator", salt, hash: scryptSync(password, salt, 64).toString("hex") }));
+  const cookie = async (base: string) => {
+    const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ user: "operator", password }) });
+    return (r.headers.get("set-cookie") ?? "").split(";")[0];
+  };
+  return { env: keyring.env, cookie };
+}
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
-const GRAPH_SEAMS = ["HIMMEL_CONFIG_AUDIT_ENV_FILE", "HIMMEL_CONFIG_ALERT_CMD", "HIMMEL_TEST_FIXTURE", "HIMMEL_API_CREDIT_CONFIG", "GRAPH_CHOICES_CRONTAB", "CADENCE_ALERT_DEDUPE_DIR"];
+const GRAPH_SEAMS = ["PATH", "KSTUB_STORE", "DBUS_SESSION_BUS_ADDRESS", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMELCTL_OPERATOR_PROC", "HIMMEL_CONFIG_AUDIT_DIR", "HIMMEL_CONFIG_AUDIT_ENV_FILE", "HIMMEL_CONFIG_ALERT_CMD", "HIMMEL_TEST_FIXTURE", "HIMMEL_API_CREDIT_CONFIG", "GRAPH_CHOICES_CRONTAB", "CADENCE_ALERT_DEDUPE_DIR"];
 let graphUndo: (() => void) | null = null;
 test.afterEach(() => { graphUndo?.(); graphUndo = null; });
 function graphSeams() {
@@ -16,12 +30,20 @@ function graphSeams() {
   writeFileSync(join(dir, "fixture.env"), "ANTHROPIC_API_KEY=sk-ant-api03-PLANTED\n");
   writeFileSync(join(dir, "stub.sh"), "#!/bin/sh\nexit 1\n");
   chmodSync(join(dir, "stub.sh"), 0o755);
-  Object.assign(process.env, { HIMMEL_CONFIG_AUDIT_ENV_FILE: join(dir, "fixture.env"), HIMMEL_CONFIG_ALERT_CMD: join(dir, "stub.sh"), HIMMEL_TEST_FIXTURE: "1",
+  const login = sessionStub(dir);
+  Object.assign(process.env, login.env, { HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMELCTL_OPERATOR_PROC: OPERATOR_CLEAN, HIMMEL_CONFIG_AUDIT_DIR: join(dir, "audit"),
+    HIMMEL_CONFIG_AUDIT_ENV_FILE: join(dir, "fixture.env"), HIMMEL_CONFIG_ALERT_CMD: join(dir, "stub.sh"), HIMMEL_TEST_FIXTURE: "1",
     HIMMEL_API_CREDIT_CONFIG: join(dir, "no-roster.json"), GRAPH_CHOICES_CRONTAB: join(dir, "stub.sh"), CADENCE_ALERT_DEDUPE_DIR: join(dir, "dedupe") });
   graphUndo = () => {
     for (const k of GRAPH_SEAMS) { if (kept[k] === undefined) delete process.env[k]; else process.env[k] = kept[k]; }
     rmSync(dir, { recursive: true, force: true });
   };
+  return login;
+}
+async function signIn(page: Page, login: ReturnType<typeof graphSeams>) {
+  const base = new URL(h.url).origin;
+  const [name, ...value] = (await login.cookie(base)).split("=");
+  await page.context().addCookies([{ name, value: value.join("="), url: base }]);
 }
 async function graphCard(page: Page) {
   await page.locator('button.tile[data-tile="scope"]').click();
@@ -168,8 +190,9 @@ for (const [tracker, shown] of [["none", true], ["local", false], ["jira", true]
 }
 
 test("J3. the Code graph card: the sentence first, a refused repo, then a save that a reload keeps (proof shots with E2E_SHOTS)", async ({ page }) => {
-  graphSeams();
+  const login = graphSeams();
   await open(page);
+  await signIn(page, login);
   const card = await graphCard(page);
   await expect(card.locator("p.why")).toContainText("Without a graph choice", SETUP_WAIT);
   await expect(card).toContainText("no API account is set up here");

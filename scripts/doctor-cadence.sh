@@ -2,43 +2,6 @@
 # doctor-cadence.sh — run himmel-doctor daily and tell the operator when it
 # finds something new.
 #
-# WHY: himmel-doctor flagged the missing pre-commit/commit-msg hooks (C16) for
-# nine days and nobody saw it, because nothing ran the doctor on a
-# schedule. This is the visibility half; repair is `himmel-update`'s drift pass.
-# A run does more than look: it prunes the holds registers with
-# `holds.py gc` before the doctor reads them (holds_maintenance below: holds-gc.log
-# holds the run's passes and ends with its summary, which `status` shows;
-# holds-gc.next names the register to serve first), it calls `worktree.sh prune` and
-# scripts/proof/run.sh. Nothing else here
-# fixes anything.
-#
-#   doctor-cadence.sh run                  one pass (what cron fires)
-#   doctor-cadence.sh arm [--time HH:MM] [--force] [--dry-run]
-#   doctor-cadence.sh status
-#   doctor-cadence.sh disarm [--dry-run]
-#
-# `run` executes scripts/himmel-doctor.sh from the PRIMARY checkout (resolved
-# via git-common-dir: a worktree run gives false C16 reds), then keeps the
-# result under ~/.himmel/state/doctor-cadence/:
-#   last.tsv     "<SEV> <id>" per FAIL/WARN of the latest run (any full
-#                primary doctor run writes it, with counts, via doctor_state_publish)
-#   alerted.tsv  the findings this script last alerted on (what its next
-#                run diffs against; an ad-hoc doctor run never moves it)
-#   counts       "fail=<n> warn=<n>" — read by the statusline segment
-# An alert goes out (through scripts/luna/cadence-alert.sh, the existing
-# Telegram path) when a FAIL or a WARN is absent from the previous run. The
-# first-ever run is a baseline: only FAILs alert, so arming does not DM the
-# operator every standing WARN. A doctor that prints no Summary line (crashed)
-# alerts and leaves the state alone.
-#
-# The diff baseline advances only after the sender reports a delivered alert; a
-# failed send leaves it, so the next run alerts on the same findings again.
-#
-#
-# Seams (tests): HIMMEL_DOCTOR_STATE_DIR, DOCTORCAD_CRONTAB, DOCTORCAD_RUNNER_DIR.
-# Bounds: DOCTORCAD_HOLDS_GC_PASSES (gc passes per register, 12), DOCTORCAD_HOLDS_GC_BUDGET (seconds for all registers, 120),
-# DOCTORCAD_WORKTREE_PRUNE_BUDGET (seconds for the worktree prune, 240); DOCTORCAD_WORKTREE_PRUNE=off skips it.
-# Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-Doctor"

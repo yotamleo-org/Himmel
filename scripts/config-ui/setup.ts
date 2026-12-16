@@ -22,7 +22,8 @@ export type SetupOpts = { env: Env; home: string; himmelRoot: string; projectRoo
 export type SecretResult = { status: number; body: Record<string, unknown>; audit: { action: string; target: string; ok: boolean } | null };
 
 type Entry = { name: string; collect: string; feature?: string; required?: string };
-const entries = manifest.secrets as Entry[];
+const settings = store.CONFIG_SETTINGS as Entry[];
+const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
 
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
@@ -45,8 +46,8 @@ const gitCheckIgnore = (file: string): boolean => {
 const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
 
 function secretState(name: string, ctx: ReturnType<typeof ctxOf>) {
-  const status = store.detect(name, ctx).status;
-  return { status, stored: status === "set" };
+  const { status, source } = store.detect(name, ctx);
+  return { status, source: source ?? null, stored: status === "set" };
 }
 
 const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });

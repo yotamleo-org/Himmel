@@ -1,4 +1,4 @@
-import { journalPath, readVersionWrites, type VersionWriteRow } from './version-writes.js';
+import { journalPath, readVersionWrites, type VersionWriteRow, type WriteBinding } from './version-writes.js';
 import { appendChain, readChain, withLockAsync } from './ledger.js';
 import { SECTOR_OPT_OUT, sectorField } from '../commands/sector.js';
 import { appendAdmission, assertAdmissionsWritable, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
@@ -6,7 +6,7 @@ import { baselineId, effectOn, recordOf, scopeOk, terminalOf } from './reducer.j
 import type { Leave } from './leave.js';
 import type { Authority, Declaration, EventRow, IssueSnap, Op, OperatorRow, PlacementClass, RequestRow, RulingRow, Verb } from './types.js';
 import { appendWithdrawal, isRepair, ISSUE_KEY, placementOf } from './operator-acts.js';
-import { pointerOf, rmFence } from './request-queue.js';
+import { pointerOf, rmFence, voidedRequests } from './request-queue.js';
 import { FILER_GATES, ownProject, readinessLabel, runReadiness } from '../readiness.js';
 import { type Ctx, f, type JiraPort, latestRequests, type Loaded, loadOrThrow, locked, readMirror, reduceLoaded, seq, ts, vName } from './engine-core.js';
 
@@ -35,12 +35,13 @@ export function claim(ctx: Ctx, onlyKeys?: string[]): RequestRow[] {
     const lease = rmFence(ctx, l);
     const latest = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k));
     const mine = `claimed:${lease.epoch}`;
+    const voided = new Set(voidedRequests(l).map((q) => q.req));
     const out: RequestRow[] = [];
     for (const r of latest.values()) {
       if (onlyKeys && !onlyKeys.includes(r.key)) continue;
       const claimedEpoch = /^claimed:(\d+)$/.exec(r.state)?.[1];
       if (r.state === mine) out.push(r);
-      else if (r.state === 'open' || (claimedEpoch !== undefined && Number(claimedEpoch) < lease.epoch)) {
+      else if (r.state === 'open' || voided.has(r.req) || (claimedEpoch !== undefined && Number(claimedEpoch) < lease.epoch)) {
         const { prev: _p, mac: _m, ...rest } = r;
         out.push(appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, ts: ts(ctx), state: mine }));
       }
@@ -255,28 +256,28 @@ export function untouched(op: Op, cur: string[]): boolean {
 
 const sameSet = (a: string[], b: string[]): boolean => [...a].sort().join('\n') === [...b].sort().join('\n');
 
-export function boundRemoval(env: Record<string, string | undefined>, r: RulingRow, cur: string[]): VersionWriteRow | null {
+export function boundRemoval(env: Record<string, string | undefined>, release: string, r: RulingRow, cur: string[]): VersionWriteRow | null {
   const from = r.op.from_v;
   const to = r.op.to_v;
   if (r.op.kind !== 'move' || !from || !to) return null;
   try {
     const path = journalPath(env);
     if (!path) return null;
-    return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.from.includes(from) && !w.to.includes(from)
+    return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.release === release && w.ruling === r.id && w.from.includes(from) && !w.to.includes(from)
       && !w.to.includes(to) && w.ts >= r.ts && sameSet(w.to, cur)).sort((a, b) => a.ts.localeCompare(b.ts)).at(-1) ?? null;
   } catch {
     return null;
   }
 }
 
-export function boundAdd(env: Record<string, string | undefined>, r: RulingRow, cur: string[]): VersionWriteRow | null {
+export function boundAdd(env: Record<string, string | undefined>, release: string, r: RulingRow, cur: string[]): VersionWriteRow | null {
   const from = r.op.from_v;
   const to = r.op.to_v;
   if (r.op.kind !== 'move' || !from || !to) return null;
   try {
     const path = journalPath(env);
     if (!path) return null;
-    return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && !w.from.includes(to) && w.to.includes(to)
+    return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.release === release && w.ruling === r.id && !w.from.includes(to) && w.to.includes(to)
       && w.from.includes(from) && w.to.includes(from) && w.ts >= r.ts && sameSet(w.to, cur)).sort((a, b) => a.ts.localeCompare(b.ts)).at(-1) ?? null;
   } catch {
     return null;
@@ -285,10 +286,12 @@ export function boundAdd(env: Record<string, string | undefined>, r: RulingRow, 
 
 export const holdsBoth = (r: RulingRow, cur: string[]): boolean => r.op.from_v !== null && r.op.to_v !== null && cur.includes(r.op.from_v) && cur.includes(r.op.to_v);
 
+const bindingOf = (ctx: Ctx, r: RulingRow): WriteBinding => ({ release: ctx.release, ruling: r.id });
+
 const leaveOf = (r: RulingRow): Leave | undefined => (r.authority.kind === 'operator' && r.authority.ref ? { by: r.authority.ref, op: r.op } : undefined);
 
 async function ownedHalf(ctx: Ctx, r: RulingRow, cur: string[]): Promise<boolean> {
-  const row = holdsBoth(r, cur) ? boundAdd(ctx.env, r, cur) : boundRemoval(ctx.env, r, cur);
+  const row = holdsBoth(r, cur) ? boundAdd(ctx.env, ctx.release, r, cur) : boundRemoval(ctx.env, ctx.release, r, cur);
   if (!row || typeof ctx.jira.newestFixVersionEntry !== 'function') return false;
   try {
     return (await ctx.jira.newestFixVersionEntry(r.key)).id === row.entry;
@@ -371,8 +374,8 @@ async function finishHalf(ctx: Ctx, l: Loaded, epoch: number, last: RulingRow, c
       : `release apply: ${id} is partly applied in Jira and nothing proves its first write was this ruling's own, so nothing was written: ${observedOf(last, cur, 'Jira')}; ${repairOf(ctx.release, last, true, cur)}`);
   }
   assertAdmissionsWritable();
-  if (holdsBoth(last, cur)) await ctx.jira.setFixVersion(last.key, 'remove', last.op.from_v as string, leaveOf(last));
-  else await ctx.jira.setFixVersion(last.key, 'add', last.op.to_v as string);
+  if (holdsBoth(last, cur)) await ctx.jira.setFixVersion(last.key, 'remove', last.op.from_v as string, leaveOf(last), bindingOf(ctx, last));
+  else await ctx.jira.setFixVersion(last.key, 'add', last.op.to_v as string, undefined, bindingOf(ctx, last));
   if (!landed(last.op, await ctx.jira.fixVersions(last.key))) {
     event('mismatch');
     throw new Error(`release apply: ${id} readback does not match ${last.op.kind} ${vName(last.op.from_v)}→${vName(last.op.to_v)}`);
@@ -445,8 +448,8 @@ export async function apply(ctx: Ctx, id: string): Promise<Applied> {
           return { phase: 'void', line: `VOID ${id} (${k} Fix Version entry moved since ${last.req} was filed; ${last.req} withdrawn)` };
         }
       }
-      if ((op.kind === 'add' || op.kind === 'move') && op.to_v && !cur.includes(op.to_v)) await ctx.jira.setFixVersion(k, 'add', op.to_v);
-      if ((op.kind === 'remove' || op.kind === 'move') && op.from_v && cur.includes(op.from_v)) await ctx.jira.setFixVersion(k, 'remove', op.from_v, leaveOf(last));
+      if ((op.kind === 'add' || op.kind === 'move') && op.to_v && !cur.includes(op.to_v)) await ctx.jira.setFixVersion(k, 'add', op.to_v, undefined, bindingOf(ctx, last));
+      if ((op.kind === 'remove' || op.kind === 'move') && op.from_v && cur.includes(op.from_v)) await ctx.jira.setFixVersion(k, 'remove', op.from_v, leaveOf(last), bindingOf(ctx, last));
       if (!landed(op, await ctx.jira.fixVersions(k))) {
         event('mismatch');
         throw new Error(`release apply: ${id} readback does not match ${op.kind} ${vName(op.from_v)}→${vName(op.to_v)}`);

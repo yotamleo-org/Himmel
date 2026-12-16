@@ -2,49 +2,6 @@
 # Hermetic marketplace-source guard: every plugin id that
 # install-plugins.sh actually INSTALLS on a fresh machine —
 # enabledPlugins entries with value === true (the ALWAYS tier) UNION every
-# onDemandPlugins key (the ON-DEMAND tier: installed but left disabled, e.g.
-# codex@openai-codex) — except the claude-plugins-official marketplace
-# (Anthropic's own, exempt), must
-# resolve to a marketplace whose extraKnownMarketplaces source is "url"
-# (explicit HTTPS git clone) or "directory" (a local vendored path — e.g.
-# himmel's own marketplace) — never "github" (owner/repo shorthand, which
-# clones over SSH and fails host-key verification on a fresh guest with no
-# github.com in ~/.ssh/known_hosts and no SSH key).
-# This is exactly the class of regression introduced by adding
-# plannotator-effective-html@effective-html — a github-shorthand marketplace
-# source — to the ALWAYS-installed tier. The fix was
-# vendoring the plugin as plannotator-effective-html@himmel, a url-sourced
-# per-plugin pin inside the himmel marketplace; this guard stops the class
-# from recurring for any future plugin.
-#
-# A "directory" top-level source (himmel's own vendored marketplace) is not
-# exempt either: its OWN marketplace/.claude-plugin/marketplace.json is
-# opened and the same hermetic predicate (directory/url-https pass,
-# github/ssh/anything-else fail) is applied to every plugin entry there,
-# transitively — a plugin entry that is itself a "directory" source recurses
-# into ITS marketplace.json up to DEPTH_CAP levels, with a per-branch
-# ancestor set so a self-referential directory fails loud instead of looping.
-#
-# Fail-closed on detected drift; skips (exit 0) only when jq is unavailable
-# or the template is MISSING (fresh clone / CI without it — a legitimate
-# skip). An input that EXISTS but is unreadable is not a skip: it would
-# otherwise read as empty and report a false PASS, so that case fails closed
-# (exit 1) with a named diagnostic. Input path is env-overridable for testing.
-#
-# Exit codes:
-#   0  all enabledPlugins entries (and, for directory-sourced marketplaces,
-#      every nested plugin entry up to DEPTH_CAP) resolve to a hermetic
-#      (url-https or directory) source; or jq/the template is legitimately
-#      absent (skip).
-#   1  a top-level or nested plugin source is non-hermetic (github/ssh/
-#      non-https url/unregistered), a directory-sourced marketplace.json is
-#      missing/unreadable/unparsable, the depth cap is exceeded, or a
-#      self-referential directory source is detected. Also: the template
-#      exists but is unreadable; a plugins[] entry that is not a JSON
-#      object; or the per-plugin jq extraction itself failing for any
-#      reason — all fail closed, never read as an empty/passing result.
-#
-# Platform guard: pure jq + POSIX shell, bash 3.2+.
 set -euo pipefail
 
 TEMPLATE_JSON="${HIMMEL_SETTINGS_TEMPLATE:-docs/setup/settings-template.json}"

@@ -1,43 +1,50 @@
 #!/usr/bin/env bash
-# evidence: the temp-path lint accepts the two private sandbox mount lines in run-shell-tests.sh and still rejects any other host temp path there!
-# not-shown: the sandboxed test runner itself, which a later change to the ticket adds; the record.sh TSV mutation cases, which test-record.sh proves
-# mutate: scripts/lint/no-tmp-literal-allow.tsv:56
+# evidence: run-shell-tests.sh runs a suite in its own bwrap sandbox that hides the host HOME, and a small run takes a fast-lane slot past a held machine lock
+# not-shown: parallel speedup, the two general slots, a real full-suite run, macOS
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-12799.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+[ -f "$src/scripts/ci/run-shell-tests.sh" ] || fail "runner missing from the checkout"
+w="$(mktemp -d "${TMPDIR:?}/ev-12799.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, under its own TMPDIR
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" || fail "no scratch home"
+mkdir -p "$w/scripts" "$w/userhome" "$w/lock" || fail "fixture folders"
+echo host-secret >"$w/userhome/canary"
+cat >"$w/scripts/test-home.sh" <<'EOF'
+[ -e "$HOME/canary" ] && exit 1
+: >"$HOME/pollution"
+EOF
+printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
+    "$$" "${HOSTNAME:-$(hostname)}" "$(date +%s)" >"$w/lock/owner" || fail "held lock"
 
-t="/""tmp"
-v="/var/""tmp"
-r="$w/lint-repo"
-mkdir -p "$r/scripts/lint" "$r/scripts/ci" || fail "no lint repo"
-cp "$src/scripts/lint/check-no-tmp-literal.sh" "$src/scripts/lint/no-tmp-literal-allow.tsv" "$r/scripts/lint/" || fail "no lint copy"
-g() { env -i PATH="/usr/bin:/bin" HOME="$w/home" git -C "$r" "$@"; }
-{ g init -q && g config user.name fixture && g config user.email fixture && g add scripts && g commit -qm base; } || fail "no base commit"
+unset HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_LOCK_HELD SUITE_LOCK_WAIT HIMMEL_TEST_FIXTURE
+export SUITE_LOCK=1
+export HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" HIMMEL_TMP_ROOT="${HOME:?}/himmel_tmp"
+export HIMMEL_RUNTIME_PREFLIGHT=0 HIMMEL_BATCH_SCOPE=1 SUITE_ROTATE=0
+bad=""
 
-{
-    printf '%s\n' '#!/usr/bin/env bash'
-    printf '    --tmpfs %s --tmpfs /run)\n' "$t"
-    # shellcheck disable=SC2016 # the fixture line must keep its literal dollar signs
-    printf '  _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" %s)\n' "$v"
-} > "$r/scripts/ci/run-shell-tests.sh" || fail "no fixture write"
-{ g add scripts && g commit -qm added; } || fail "no added commit"
+echo "== one small suite, general lock held, a canary in the host HOME"
+out="$(HOME="$w/userhome" SUITE_LOCK_DIR="$w/lock" SUITE_SLOTS=2 SUITE_SANDBOX=bwrap \
+    bash "$src/scripts/ci/run-shell-tests.sh" --scan-repo-of-script "$w/scripts" 2>&1)"; rc=$?
+case "$out" in
+    *'REFUSED: another run'*) echo "run: refused behind the held lock"; bad="$bad queued-behind-full-run" ;;
+    *'[PASS]'*)
+        if [ "$rc" -eq 0 ]; then echo "run: completed past the held lock"
+        else echo "run: a PASS line but the runner failed"; bad="$bad runner-nonzero-exit"; fi ;;
+    *'[FAIL]'*) echo "run: completed, suite saw the host HOME"; bad="$bad host-home-visible" ;;
+    *) printf '%s\n' "$out"; bad="$bad runner-did-not-run" ;;
+esac
+echo "exit $rc"
+if [ -e "$w/userhome/pollution" ]; then
+    echo "host HOME after the run: polluted"
+    bad="$bad host-home-written"
+else
+    echo "host HOME after the run: untouched"
+fi
 
-lint() { (cd "$r" && env -i PATH="/usr/bin:/bin" HOME="$w/home" TMPDIR="$w" bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 > "$w/lint.out" 2>&1); }
-
-echo "== temp path lint on the two sandbox mount lines"
-lint || fail "the lint rejected $(grep -c 'literal tmp path' "$w/lint.out") sandbox mount line(s)"
-
-echo "== temp path lint on a host temp path in the same file"
-printf 'echo %s/leak\n' "$t" >> "$r/scripts/ci/run-shell-tests.sh" || fail "no control write"
-{ g add scripts && g commit -qm leak; } || fail "no control commit"
-lint
-rc=$?
-[ "$rc" -eq 1 ] || fail "a host temp path in the file was not rejected (exit $rc)"
-
-echo "EVIDENCE-CLAIM holds"
-exit 0
+if [ -z "$bad" ]; then
+    echo "EVIDENCE-CLAIM holds"
+    exit 0
+fi
+fail "$bad"

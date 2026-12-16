@@ -185,6 +185,89 @@ rc=$?
 ! grep -q '[^[:space:]]' "$h4/.himmel/himmel.conf" || fail "case4: declined commit-rule consent must not write any keys"
 echo "ok: case4 declining commit-rule consent leaves the new config file empty"
 
+h6="$work/h6"; mkdir -p "$h6"
+out=$(run_wizard "$h6" --dry-run <<INPUT
+starter
+project
+none
+inline
+
+no
+none
+no
+
+jira
+yes
+[
+^ABC-[0-9]+$
+yes
+INPUT
+)
+rc=$?
+[ "$rc" -eq 0 ] || fail "case6: dry-run should succeed after a bad pattern is re-asked (rc=$rc): $out"
+grepq "$out" 'the commit gate (grep -E) accepts' || fail "case6: a pattern the gate cannot compile must be refused with a reason: $out"
+grepq "$out" 'would write .*TICKET_ID_PATTERN=\^ABC-\[0-9\]+\$' || fail "case6: the re-asked valid pattern must be the one written: $out"
+grepq "$out" 'TICKET_ID_PATTERN=\[,' && fail "case6: the broken pattern must never reach the would-write line: $out"
+echo "ok: case6 an interactive ticket pattern the commit gate cannot compile is re-asked"
+
+h6b="$work/h6b"; mkdir -p "$h6b"
+out=$(run_apply "$h6b" '{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"["}')
+rc=$?
+[ "$rc" -ne 0 ] || fail "case6b: a saved profile with ticketIdPattern '[' must be refused by loadProfile: $out"
+grepq "$out" "commitRules.ticketIdPattern" || fail "case6b: the refusal must name the field: $out"
+[ ! -e "$h6b/.himmel/himmel.conf" ] || ! grep -q 'TICKET_ID_PATTERN' "$h6b/.himmel/himmel.conf" || fail "case6b: the broken pattern must not reach himmel.conf"
+h6c="$work/h6c"; mkdir -p "$h6c"
+out=$(run_apply "$h6c" '{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"^ABC-[0-9]+$"}')
+rc=$?
+[ "$rc" -eq 0 ] || fail "case6b: a valid saved pattern must still be accepted (rc=$rc): $out"
+grepq "$(cat "$h6c/.himmel/himmel.conf")" '^TICKET_ID_PATTERN=\^ABC-\[0-9\]+\$$' || fail "case6b: the valid pattern must be written"
+echo "ok: case6b a saved profile with an uncompilable pattern is refused; a valid one is written"
+
+h6d="$work/h6d"; mkdir -p "$h6d"
+out=$(run_apply "$h6d" '{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"--foo"}')
+rc=$?
+[ "$rc" -eq 0 ] || fail "case6d: a valid pattern that starts with a dash must be accepted (rc=$rc): $out"
+echo "ok: case6d a pattern that starts with a dash is read as a pattern, not as a grep option"
+
+out=$(node -e '
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const fn = src.match(/^function commitRulesPatternCompiles[\s\S]*?^}/m)[0];
+const run = (r) => new Function("spawnSync", fn + "; return commitRulesPatternCompiles;")(() => r)("x");
+console.log([
+  { status: 0 }, { status: 1 }, { status: 2 },
+  { status: null, error: new Error("ENOENT") },
+  { status: null, error: new Error("ETIMEDOUT"), signal: "SIGTERM" },
+  { status: null, signal: "SIGKILL" },
+].map(run).join(" "));
+' "$repo_root/scripts/himmelctl/bin.js" 2>&1)
+[ "$out" = "true true false false false false" ] || fail "case6e: only grep status 0 or 1 may accept a pattern: $out"
+echo "ok: case6e a grep that cannot run, times out or is killed refuses the pattern"
+
+h7="$work/h7"; mkdir -p "$h7"
+out=$(run_wizard "$h7" <<INPUT
+starter
+project
+none
+inline
+
+no
+none
+no
+
+jira
+yes
+^ABC-[0-9]+$
+no
+INPUT
+)
+rc=$?
+[ "$rc" -eq 0 ] || fail "case7: install should succeed when the commit-rule consent is declined (rc=$rc): $out"
+grepq "$out" 'would write\|wrote TRACKER' && fail "case7: a declined consent must not report writing commit rules: $out"
+if [ -f "$h7/.himmel/himmel.conf" ]; then
+  ! grep -q '[^[:space:]]' "$h7/.himmel/himmel.conf" || fail "case7: declined consent must leave himmel.conf without keys: $(cat "$h7/.himmel/himmel.conf")"
+fi
+echo "ok: case7 answering no at the interactive commit-rules consent writes no keys"
+
 h5="$work/h5"; mkdir -p "$h5"
 out=$(run_wizard "$h5" --dry-run </dev/null)
 rc=$?

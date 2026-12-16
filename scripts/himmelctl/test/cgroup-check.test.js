@@ -8,10 +8,18 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const cgroup = require('../lib/cgroup.js');
+
+const scratchDirs = [];
+process.on('exit', () => scratchDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+function scratch(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+}
 const BIN = path.join(__dirname, '..', 'bin.js');
 
 function home() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-check-'));
+  const dir = scratch('cgroup-check-');
   const env = Object.assign({}, process.env, {
     HOME: dir,
     HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state'),
@@ -157,10 +165,10 @@ test('live_reader_calls_systemctl_user_for_a_user_step_and_plain_systemctl_for_a
   const r = spawnSync(process.execPath, [BIN, 'cgroup', 'capture', '--stage', '1a', '--step', 'OP-1'], { env: h.env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const calls = fs.readFileSync(path.join(h.dir, 'calls.log'), 'utf8');
-  assert.match(calls, /^show user\.slice user-1000\.slice user@1000\.service -p Id -p MemoryLow -p MainPID -p NRestarts$/m);
+  assert.match(calls, /^show -p Id -p MemoryLow -p MainPID -p NRestarts -- user\.slice user-1000\.slice user@1000\.service$/m);
   assert.doesNotMatch(calls, /--user/);
   const u = spawnSync(process.execPath, [BIN, 'cgroup', 'capture', '--stage', '1a', '--step', 'OP-2'], { env: h.env, encoding: 'utf8' });
-  assert.match(fs.readFileSync(path.join(h.dir, 'calls.log'), 'utf8'), /^--user show app\.slice /m, u.stderr);
+  assert.match(fs.readFileSync(path.join(h.dir, 'calls.log'), 'utf8'), /^--user show .* -- app\.slice\b/m, u.stderr);
 });
 
 test('parseShow_reads_blocks_by_Id', () => {
@@ -205,7 +213,7 @@ const block = (unit, cls, high, max, swap, low) => `Id=${unit}\nMemoryHigh=${hig
 const worker = (unit, capped = true) => (capped ? block(unit, 'worker', 12 * G, 16 * G, 2 * G, 0) : block(unit, 'worker', 'infinity', 'infinity', 'infinity', 0));
 const chief = (unit, low = 3 * G) => block(unit, 'chief', 'infinity', 'infinity', 'infinity', low);
 
-function op3e(shows, rollback = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-check-1b-'))) {
+function op3e(shows, rollback = false, dir = scratch('cgroup-check-1b-')) {
   const file = path.join(dir, 'show.txt');
   fs.writeFileSync(file, shows.join('\n'));
   const o = { env: { HOME: dir, HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state') }, showFrom: file, rollback };

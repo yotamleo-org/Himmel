@@ -2,30 +2,6 @@
 # retitle.sh — compute the himmel-canonical session name for Claude Code's
 # built-in /rename, inferred from the current git branch.
 #
-# WHY a "print for paste" helper and not an auto-setter: the agent cannot set
-# the session name from inside a running session. It is set only by the user-
-# typed built-in /rename (mid-session) or the -n/--name launch flag, and a slash
-# command is a prompt handed to Claude, not a programmatic command bus, so Claude
-# cannot invoke /rename itself. (The Bash tool also captures stdout, so an OSC
-# title escape printed from a tool call never reaches the terminal.) So this
-# INFERS the ticket-anchored "<TICKET[/TICKET...]> <name>" that the native
-# auto-generate never produces, and PRINTS a ready-to-paste /rename line.
-# Lean-invoke; no hook (operator runs /retitle on demand).
-#
-# Usage: retitle.sh [TICKET-ID ...]
-#   No args: infers a single ticket from the current branch. Extra args are
-#   additional ticket IDs (a session spanning tickets); joined with '/'.
-#
-# Inference source: the current git branch (override seam RETITLE_BRANCH for
-# tests). himmel conventions are <type>/<ticket>-<slug> and handover/<TICKET>-<slug>.
-#
-# Exit codes (keyed on the final composed ticket part):
-#   0  printed a /rename line WITH a ticket part (branch inference or args)
-#   1  usage error (an explicit ticket arg failed validation)
-#   2  no usable branch (not a git repo / detached HEAD) AND no ticket args
-#   3  degraded: printed a /rename line with a name half only (no ticket part)
-#
-# bash 3.2-safe; shellcheck-clean; read-only (no network, no git writes).
 set -uo pipefail
 
 _validate_key() {

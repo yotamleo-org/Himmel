@@ -1,26 +1,6 @@
 // scripts/observability/session-run-ledger.ts
 // Session/subagent lifecycle ledger — the substrate the war-room
 // folds for "what is running right now, as a session".
-//
-// SIBLING, NOT REPLACEMENT. `flow-runs.jsonl` tracks the five
-// pipeline-cadence workers; `spawn-glm.ts`/`spawn-claudex.ts` already keep a
-// per-session `meta.json` for DISPATCHED lane workers. Neither covers the
-// operator's own interactive/foreground Claude Code sessions and the Task-tool
-// subagents fanned out inside them — that population is what this ledger is
-// for, and the two others are deliberately left alone.
-//
-// Shape discipline is copied from `scripts/telegram/flow-run-ledger.ts`: a
-// small FIXED field list in a FIXED order, hand-serialized, so two writers
-// (and a future bash twin) produce byte-identical rows and a consumer can
-// diff/dedupe them textually. Rotation at 10MB, `mkdir -p` on demand, single
-// O_APPEND write, never blocking the hook it rides on.
-//
-// THE RECORD THAT NEVER GETS WRITTEN IS THE IMPORTANT ONE. SessionEnd is a
-// graceful-exit hook: a crash, an OOM, a SIGKILL, or a wedged session the
-// operator eventually closes the window on emits `session_start` and NO
-// `session_end`, ever. Liveness is therefore NOT decided here — it is decided
-// by the reader (flow-exporter.ts), from transcript mtime. See that file's
-// `foldSessionLedger`.
 import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";

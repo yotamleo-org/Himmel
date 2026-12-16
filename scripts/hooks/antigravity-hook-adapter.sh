@@ -1266,14 +1266,13 @@ case "$RAW_TOOL" in
     invoke_subagent)
         # shellcheck disable=SC2016
         SUB_META="$(printf '%s' "$INPUT" | jq -r '
-            (.modelName // "" | ascii_downcase) as $cm
-            | .toolCall.args as $a
+            .toolCall.args as $a
             | if ($a | type) != "object" then error("shape") else . end
             | ($a.TypeName | if . == "research" or . == "image-generator" then . else "other" end) as $t
             | ($a.Workspace | if . == null or . == "" then "default" elif type == "string" and IN("share", "branch", "inherit") then . else "unknown" end) as $w
-            | @sh "SUB_TYPE=\($t) SUB_WS=\($w) SUB_CALLER=\($cm)"
+            | @sh "SUB_TYPE=\($t) SUB_WS=\($w)"
         ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
-        SUB_TYPE="" SUB_WS="" SUB_CALLER=""
+        SUB_TYPE="" SUB_WS=""
         eval "$SUB_META"
         if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
             PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
@@ -1302,11 +1301,6 @@ case "$RAW_TOOL" in
             done <<<"$SUB_WSP"
         fi
         if agy_orch_on; then
-            case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
-                leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
-                    emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"
-                    ;;
-            esac
             [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
             case "$SUB_TYPE:$SUB_WS" in
                 research:*|image-generator:*|other:branch) ;;

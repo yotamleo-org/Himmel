@@ -101,6 +101,29 @@ function hasDeliberateOverride(entry) {
     && !Array.isArray(entry.overrides) && Object.keys(entry.overrides).length > 0);
 }
 
+function isMigratedOff(entry) {
+  return Boolean(entry && entry.overrides && typeof entry.overrides === 'object' && entry.overrides.migratedOff);
+}
+
+function hasMigratedOff(target) {
+  return Boolean(target && target.items && Object.values(target.items).some(isMigratedOff));
+}
+
+function carryMigratedOff(state, fromEntry, toKey) {
+  for (const [id, item] of Object.entries((fromEntry && fromEntry.items) || {})) {
+    if (!isMigratedOff(item)) continue;
+    if (!state.targets[toKey]) state.targets[toKey] = { items: {} };
+    const kept = state.targets[toKey].items[id];
+    const overrides = { ...item.overrides, ...((kept && kept.overrides) || {}), migratedOff: item.overrides.migratedOff };
+    state.targets[toKey].items[id] = { enabled: false, overrides };
+  }
+}
+
+function restoreTarget(state, key, entry) {
+  if (entry === null) delete state.targets[key];
+  else state.targets[key] = entry;
+}
+
 function migrateTargetItems(target, manifest, cachedAnswers) {
   const scope = cachedAnswers.scope;
   let changed = false;
@@ -134,7 +157,7 @@ function reconcileTarget(state, manifest, cachedAnswers, { profile, scope }) {
     const overrides = (rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides))
       ? rawOverrides
       : {};
-    items[item.id] = { enabled, overrides };
+    items[item.id] = { enabled: isMigratedOff(existingItem) ? false : enabled, overrides };
   }
   const lastEnsured = (existing && typeof existing.lastEnsured === 'string') ? existing.lastEnsured : null;
   const entry = { profile, scope, items, lastEnsured, profileSource: 'explicit' };
@@ -256,6 +279,7 @@ function deleteTarget(key) {
   return withStateLock(() => {
     const state = load();
     if (!state.targets || !Object.prototype.hasOwnProperty.call(state.targets, key)) return false;
+    if (key === 'user' && hasMigratedOff(state.targets[key])) return false;
     delete state.targets[key];
     writeState(state);
     return true;
@@ -360,7 +384,7 @@ function cli(argv) {
 module.exports = {
   load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedDesired, additiveReconcile, dropRetiredItems,
-  addTarget, removeTarget, listTargets, deleteTarget, userRecords,
+  addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff, carryMigratedOff, restoreTarget,
 };
 
 if (require.main === module) {

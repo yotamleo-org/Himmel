@@ -635,7 +635,7 @@ RC_ARGS=(--observe)
 [ "$CONTRACT_SET" -eq 0 ] || RC_ARGS+=(--contract "$CONTRACT")
 READY_OUT="" READY_RC=0
 if [ "$FORK_SET" -eq 0 ]; then
-    READY_OUT=$(cd "$GATE_DIR" && bash "$HERE/ready-check.sh" "${RC_ARGS[@]}" "$PR" "$SHA" 2>&1) || READY_RC=$?
+    READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=1 bash "$HERE/ready-check.sh" "${RC_ARGS[@]}" "$PR" "$SHA" 2>&1) || READY_RC=$?
     case "$READY_RC" in
         0) ;;
         1)

@@ -2,27 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # 07-settings-overlay-hooks.sh — probe 3e.
 #
-# Question: does a `--settings <overlay.json>` on a headless `claude` `-p`
-# session STRIP the project's .claude/settings.json hooks, MERGE with them,
-# or leave them INTACT? Hook inheritance for profile workers is currently
-# UNDESIGNED (architecture doc §4): strip = a guardrail bypass for writer
-# roles, inherit-all = an interactive-shaped hook could hang a headless
-# worker. This probe measures the actual behavior once so the P2b profile's
-# hook-inheritance field can be designed against fact, not assumption.
-#
-# Method: a scratch project dir carries a PreToolUse hook (matcher: Bash)
-# that appends a breadcrumb line to an absolute-path file. Run claude in
-# -p mode TWICE with an identical Bash-triggering prompt: once with no --settings
-# flag (control/baseline), once with a minimal `--settings {}` overlay
-# (treatment). Compare breadcrumb presence after each run — the artifact,
-# not the JSON envelope, is the verdict (this repo's standing rule).
-#
-# Same-shape as the P0 harness on feat/claude-p-probes
-# (scripts/probes/claude-p/common.sh there): haiku, no /tmp (rc=127 trap;
-# this repo requires probe state under scripts/, gitignored via tmp/) and a
-# fixed short timeout.
-#
-# ONE measured pass. Do not loop or retry this probe — record what happened.
 # billed-opt-in: HIMMEL_BILLED_OK
 set -uo pipefail
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }

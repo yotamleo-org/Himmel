@@ -43,7 +43,7 @@ moves it, for tests and non-default installs.
 | The same optional block for Codex | `~/.codex/AGENTS.md` | user | himmel | Stripped the same way | `user-agents-md` |
 | The same optional block for Gemini CLI or Antigravity | `~/.gemini/GEMINI.md` | user | himmel | Strip the recorded managed block; keep files with no install record | `user-gemini-md` |
 | The status-line config | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's | `hud-config` |
-| A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own; an entry you had before is kept | `workspace-trust` |
+| A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own, with the entry itself when install created it and nothing but these Claude Code defaults remains in it (an empty `allowedTools`, `mcpContextUris`, `mcpServers`, `enabledMcpjsonServers` or `disabledMcpjsonServers`, `projectOnboardingSeenCount` at 0, either `hasClaudeMdExternalIncludes…` flag at false), so any other key or value keeps the entry; an entry you had before is kept | `workspace-trust` |
 | The `himmelctl` and `himmel` commands on your PATH, small launchers install writes | `~/.local/bin/himmelctl`, `~/.local/bin/himmelctl.js`, `~/.local/bin/himmel` | user | himmel | Removed while each still carries himmel's marker; a file or link of the same name that is not himmel's is left alone | `himmelctl-shims` |
 | The installer's cache: your install answers, update-check stamps and launch records | `~/.claude/himmel/` | user | himmel | Removed | `himmelctl-cache` |
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
@@ -55,6 +55,7 @@ moves it, for tests and non-default installs.
 |---|---|---|---|---|---|
 | The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes what this install created | `qmd-fork` |
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
+| The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
 With `bun`, the starter install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own

@@ -1,10 +1,18 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, test, afterAll } from "bun:test";
 import { buildRunArgs, DEFAULT_MODEL, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, withSessionId, writeLaunchRecord } from "./run";
 import { spawn, spawnSync } from "bun";
 import { loadProfiles, type Profile } from "./profiles";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+const scratchDirs: string[] = [];
+afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
+const scratch = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+};
 
 beforeEach(() => { delete process.env.TELEGRAM_CLAUDE_MODEL; });
 
@@ -494,7 +502,7 @@ test("profiles: an unprofiled chat keeps today's tools; general adds web back; f
 });
 
 const legacyConf = (value: unknown, raw?: string) => {
-  const d = mkdtempSync(join(tmpdir(), "legacy-conf-"));
+  const d = scratch("legacy-conf-");
   writeFileSync(join(d, "config.json"), raw ?? JSON.stringify(value === undefined ? { telegram: {} } : { telegram: { bridgeLegacyChats: value } }));
   return d;
 };
@@ -544,7 +552,7 @@ test("T19 (d): a malformed key or config falls back to the envelope, logs loudly
   expect(broken.logged.join("\n")).toContain("telegram.bridgeLegacyChats");
   const absent = withErrLog(() => isLegacyBridgeChat(7, legacyConf(undefined)));
   expect(absent).toEqual({ out: false, logged: [] });
-  const noFile = withErrLog(() => isLegacyBridgeChat(7, mkdtempSync(join(tmpdir(), "legacy-none-"))));
+  const noFile = withErrLog(() => isLegacyBridgeChat(7, scratch("legacy-none-")));
   expect(noFile).toEqual({ out: false, logged: [] });
 });
 
@@ -869,4 +877,27 @@ test("run-prompt.md carries the operator-update sentences buildPrompt emits", ()
   expect(line).toBeDefined();
   const sentences = line!.slice(line!.indexOf("When a \"operator\":true line asks to file"));
   expect(doc).toContain(sentences);
+});
+
+test("a fresh bridge root without outgoing/ gets it created 0700 and the envelope builds", () => {
+  const f = envelopeFixture();
+  try {
+    rmSync(f.p("bridge/outgoing"), { recursive: true });
+    const { cmd } = buildRunArgs("p", "bypassPermissions", undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams });
+    expect(envOf(cmd).sandbox.filesystem.allowWrite).toContain(join(realpathSync(f.t), "bridge/outgoing"));
+    const st = lstatSync(f.p("bridge/outgoing"));
+    expect(st.isDirectory()).toBe(true);
+    expect(st.mode & 0o777).toBe(0o700);
+  } finally { f.cleanup(); }
+});
+
+test("an outgoing symlink is refused, never followed or replaced", () => {
+  const f = envelopeFixture();
+  try {
+    rmSync(f.p("bridge/outgoing"), { recursive: true });
+    mkdirSync(f.p("elsewhere"));
+    symlinkSync(f.p("elsewhere"), f.p("bridge/outgoing"));
+    expect(() => buildRunArgs("p", "bypassPermissions", undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).toThrow(/symlink/);
+    expect(lstatSync(f.p("bridge/outgoing")).isSymbolicLink()).toBe(true);
+  } finally { f.cleanup(); }
 });

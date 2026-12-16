@@ -986,7 +986,8 @@ function run(argv = process.argv.slice(2)) {
   process.stdout.write(`${command === 'project' ? 'remove' : command}: ${result.wrote ? `updated ${file}` : 'no changes'}\n`);
 }
 
-const invoked = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const realOrSelf = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const invoked = process.argv[1] && realOrSelf(process.argv[1]) === realOrSelf(fileURLToPath(import.meta.url));
 if (invoked) {
   try {
     run();

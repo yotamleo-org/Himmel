@@ -2,28 +2,6 @@
 # Mock-backed print-mode claude worker of scripts/codex/hook-smoke-demo.sh.
 #
 # MOCK-BACKED: the model is scripts/testing/mock-anthropic, so this proves only that a
-# REAL claude session starts in a throwaway clone of this checkout, runs the scripted
-# tool calls and stops with the project hook chain firing and ZERO hook failures. It is
-# NOT evidence of real-model behaviour; hook-smoke-demo.sh is the live, bank-spending twin.
-# mock-backed — fake key, loopback-only netns, zero spend; the claude launch is fakekey-claude.sh
-#
-# A hook that stops running fails OPEN and nothing in the transcript says so, which is why
-# the smoke asserts a positive: the hook chain's own debug lines for the tool calls, not
-# only the absence of a banner. Asserts are on the request log, the debug log and the
-# stdout envelope, never the exit code alone:
-#   P1 the run ended cleanly with the scripted final text (session started and stopped)
-#   P2 request log: the Bash tool_result carries the clone's HEAD sha, and the Read
-#      tool_result carries the runner-written token (the tools really ran)
-#   P3 zero hook-failure banners in stdout, stderr and the --debug log
-#   P4 positive control: the debug log shows PreToolUse hooks executing for the tool calls
-# RED control (R1): the same run in a clone whose block-destructive-commands.sh hook was
-# replaced with `exit 1` (a hook that fails): the banner assertion (P3) must fire.
-#
-# Not in the per-PR shell-unit shards (needs the pinned `claude` CLI and unshare -rn): the
-# `claude-startup` CI job runs it; run-shell-tests.sh SKIP_LISTs it.
-#
-# Usage: bash scripts/testing/test-mock-hook-smoke.sh
-# Exit: 0 all passed, 1 a case failed, 77 a prerequisite is missing (named).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

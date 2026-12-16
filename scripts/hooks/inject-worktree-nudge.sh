@@ -40,11 +40,47 @@ trap 'exit 0' ERR
 
 if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
-_wn_anchor="${CLAUDE_PROJECT_DIR:-}"
-[ -n "$_wn_anchor" ] || _wn_anchor="$(pwd)"
-_wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null || true)"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+
+_wn_anchor="${CLAUDE_PROJECT_DIR:-.}"
+if _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null && printf x)"; then
+    _wn_root="${_wn_root%x}"; _wn_root="${_wn_root%$'\n'}"
+else
+    exit 0
+fi
 [ -n "$_wn_root" ] || exit 0
 _wn_root="${_wn_root%/}"
+_wn_helper="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]}")/../setup" && pwd -P)/refresh-worktree-plugins.sh"
+
+_wn_format_root() {
+    local LC_ALL=C _sq="'" _esc
+    _esc="'\\''"
+    case "$_wn_root" in
+        *[![:print:]]*|*"<"*|*">"*)
+            _wn_arg="--path followed by the absolute directory of this worktree (its name has control or markup characters, so it is not repeated here)"
+            _wn_disp="(path withheld: its name has control or markup characters)" ;;
+        *)
+            _wn_disp="'${_wn_root//$_sq/$_esc}'"
+            _wn_arg="--path $_wn_disp" ;;
+    esac
+}
+_wn_format_root
+
+if [ -f "$_wn_root/.git" ]; then
+    if _wn_note="$(bash "$_wn_helper" --status-only --path "$_wn_root" 2>&1)"; then _wn_rc=0; else _wn_rc=1; fi
+    _wn_clean=""
+    if [ "$_wn_rc" != 0 ]; then
+        _wn_clean="[refresh-worktree-plugins] could not refresh this worktree's plugin entries; run refresh-worktree-plugins.sh $_wn_arg (the path of this linked worktree; another path targets another worktree)."$'\n'
+    else
+        case $'\n'"${_wn_note:-}"$'\n' in
+            *$'\nPRUNED\n'*) _wn_clean="[refresh-worktree-plugins] pruned stale project-scope entries for this worktree; the user-scope install applies from the next session."$'\n' ;;
+        esac
+        case $'\n'"${_wn_note:-}"$'\n' in
+            *$'\nSTALE\n'*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; run refresh-worktree-plugins.sh --check $_wn_arg (the path of this linked worktree; another path targets another worktree)."$'\n' ;;
+        esac
+    fi
+    [ -z "$_wn_clean" ] || printf '<system-reminder>\n%s</system-reminder>\n' "$_wn_clean"
+fi
 
 if [ -f "$_wn_root/.env" ]; then
     # shellcheck source=/dev/null
@@ -79,5 +115,5 @@ else
     exit 0
 fi
 
-printf '<system-reminder>\n[worktree-nudge] advisory (gh#230): the launched checkout %s is %s, where block-edit-on-main will REFUSE the first Edit/Write. Plan feature work in a worktree BEFORE editing, not after the block:\n    /worktree feat/<scope>          # create an isolated worktree\n    /clean_garden feat/<scope>      # prune merged worktrees + create in one shot\nExempt: edits under handovers/, single-writer repos, or an emergency hotfix relaunched with EDIT_ON_MAIN_OK=1. Advisory only, not a blocker.\n</system-reminder>\n' "$_wn_root" "$_wn_frame"
+printf '<system-reminder>\n[worktree-nudge] advisory (gh#230): the launched checkout %s is %s, where block-edit-on-main will REFUSE the first Edit/Write. Plan feature work in a worktree BEFORE editing, not after the block:\n    /worktree feat/<scope>          # create an isolated worktree\n    /clean_garden feat/<scope>      # prune merged worktrees + create in one shot\nExempt: edits under handovers/, single-writer repos, or an emergency hotfix relaunched with EDIT_ON_MAIN_OK=1. Advisory only, not a blocker.\n</system-reminder>\n' "$_wn_disp" "$_wn_frame"
 exit 0

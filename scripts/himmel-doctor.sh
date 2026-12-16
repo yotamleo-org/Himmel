@@ -426,12 +426,19 @@ install_answer() {
 }
 
 forge_keychain_locked() {
-    [ "${DOCTOR_KEYCHAIN_STATE:-}" = locked ] && return 0
+    local os="${DOCTOR_UNAME:-}" to="" st
+    [ -n "$os" ] || os="$(uname -s 2>/dev/null)"
+    [ "$os" = Darwin ] || return 1
     [ "${DOCTOR_KEYCHAIN_STATE:-}" = unlocked ] && return 1
-    [ "$(uname -s 2>/dev/null)" = Darwin ] || return 1
-    [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || return 1
-    command -v security >/dev/null 2>&1 || return 1
-    ! security show-keychain-info "${HOME:-}/Library/Keychains/login.keychain-db" >/dev/null 2>&1
+    if [ "${DOCTOR_KEYCHAIN_STATE:-}" != locked ]; then
+        [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || return 1
+        command -v security >/dev/null 2>&1 || return 1
+        security show-keychain-info "${HOME:-}/Library/Keychains/login.keychain-db" >/dev/null 2>&1 && return 1
+    fi
+    command -v timeout >/dev/null 2>&1 && to="timeout 20"
+    st="$($to "${HIMMEL_DOCTOR_GH:-gh}" auth status 2>&1)"
+    case "$st" in *"not logged into any"*) return 1 ;; esac
+    return 0
 }
 
 check_c9() {
@@ -3825,8 +3832,8 @@ check_c42_sweep_health() {
         esac
         case "$line" in
             "SWEEP-ERROR (forge)"*)
-                if forge_keychain_locked; then
-                    [ "$kc_noted" = 1 ] || emit INFO C42-sweep-health "Keychain locked, forge checks skipped (PR listing needs gh's token)" "for unattended runs set GH_TOKEN — see docs/setup/new-machine.md macOS section"
+                if [ "$kc_noted" = 1 ] || forge_keychain_locked; then
+                    [ "$kc_noted" = 1 ] || emit INFO C42-sweep-health "unverified: Keychain locked in this session (PR listing needs gh's token)" "for unattended runs set GH_TOKEN — see docs/setup/new-machine.md macOS section"
                     kc_noted=1
                     continue
                 fi ;;
@@ -4700,7 +4707,7 @@ check_c65_git_gates() {
             *"Upgrade to GitHub Pro"*) emit INFO C65-branch-protection "$nwo is a private repo on a plan without branch protection (HTTP 403) — nothing to check"; return ;;
             *"Branch not protected"*|*"HTTP 404"*) ;;
             *) if forge_keychain_locked; then
-                   emit INFO C65-branch-protection "Keychain locked, forge checks skipped (gh cannot read its token outside the desktop session)" "for unattended runs set GH_TOKEN (gh token file or env) — see docs/setup/new-machine.md macOS section"
+                   emit INFO C65-branch-protection "unverified: Keychain locked in this session (gh cannot read its token outside the desktop session)" "for unattended runs set GH_TOKEN (gh token file or env) — see docs/setup/new-machine.md macOS section"
                else
                    emit WARN C65-branch-protection "could not read branch protection on $nwo main (UNVERIFIED): $(printf '%s' "$out" | head -1 | cut -c1-120)" "gh auth status"
                fi

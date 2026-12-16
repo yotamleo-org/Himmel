@@ -441,6 +441,38 @@ jg_out_has() {
     esac
 }
 
+jg_stub_mktemp() {
+    local real; real=$(command -v mktemp)
+    rm -f "$jg_home/mktemp.log"
+    # shellcheck disable=SC2016  # the single-quoted lines are the STUB's source, not this shell's
+    {
+        echo '#!/usr/bin/env bash'
+        printf 'real=%q\nmode=%s\nlog=%q\n' "$real" "$1" "$jg_home/mktemp.log"
+        echo 'case " $* " in *" -t clear-cr-marker-jg.XXXXXX "*)'
+        echo '    [ "$mode" = fail ] && { echo "mktemp: forced failure" >&2; exit 1; }'
+        echo '    case "$TMPDIR" in /*) d=$TMPDIR ;; *) d=./$TMPDIR ;; esac'
+        echo '    f=$("$real" "$d/clear-cr-marker-jg.XXXXXX") || exit $?'
+        echo '    f=${f#./}'
+        printf '%s\n' '    printf "%s\n" "$f" >> "$log"; printf "%s\n" "$f"; exit 0 ;;'
+        echo 'esac'
+        echo 'exec "$real" "$@"'
+    } > "$tmp/bin/mktemp"
+    chmod +x "$tmp/bin/mktemp"
+}
+jg_capture_in() {
+    local got; got=$(sed -n 1p "$jg_home/mktemp.log" 2>/dev/null)
+    case "$got" in
+        "$2"/clear-cr-marker-jg.*) pass ;;
+        *) fail "$1 (capture landed at: ${got:-nowhere})" ;;
+    esac
+}
+jg_dir_empty() {
+    local listing
+    if ! listing=$(ls -A "$2" 2>/dev/null); then fail "$1 (the folder could not be listed: $2)"
+    elif [ -z "$listing" ]; then pass
+    else fail "$1 (left: $listing)"; fi
+}
+
 jg_case
 jg_hand
 if [ "$jg_rc" -eq 0 ] && [ "$jg_out" = "j8/judge" ] && grep -qF "\"kind\":\"judge-go\"" "$tmp/.git/cr-critic-scores.jsonl"; then pass; else
@@ -448,11 +480,13 @@ if [ "$jg_rc" -eq 0 ] && [ "$jg_out" = "j8/judge" ] && grep -qF "\"kind\":\"judg
 fi
 
 jg_open_thread
+jg_stub_mktemp record
 jg_clear 14 "8b a thread opened after the hand run accepted -> exit 14"
 jg_out_has "8b stderr names the open thread count" "1 unresolved review thread(s)"
 jg_out_has "8b stderr names the thread" "f.txt:3 by coderabbitai"
 jg_audit_has "8b the audit line names the verb's refusal" "sha=$B rc=8 reason=review-round: 1 unresolved review thread(s)"
-if [ -z "$(ls -A "$jg_home/tmp")" ]; then pass; else fail "8b the clear must leave no temp file (left: $(ls -A "$jg_home/tmp"))"; fi
+jg_capture_in "8b the capture landed in the fixture folder" "$jg_home/tmp"
+jg_dir_empty "8b the clear must leave no temp file" "$jg_home/tmp"
 
 JG_THREADS=$(jg_threads "$(jg_thread true f.txt)")
 jg_clear 0 "8c the same GO clears once the thread is resolved -> exit 0"
@@ -505,7 +539,7 @@ case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-findings must print no st
 jg_clear 0 "8g --check-sweeps runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
 case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-sweeps must print no stand-in line (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
 if [ -z "$(jg_refused_audit)" ]; then pass; else fail "8g a read mode must write no JUDGE-GO-NOT-TAKEN line"; fi
-JG_TMPDIR="$jg_home/no-such-dir"
+jg_stub_mktemp fail
 jg_clear 0 "8g --check-sweeps with no temp dir runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
 case "$LAST_CLEAR_OUT" in *mktemp*) fail "8g a read mode must print no temp-file error (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
 rm -rf "$tmp"
@@ -541,7 +575,7 @@ rm -rf "$tmp"
 
 jg_case
 jg_open_thread
-JG_TMPDIR="$jg_home/no-such-dir"
+jg_stub_mktemp fail
 jg_clear 14 "8k no temp file to capture into -> exit 14"
 jg_audit_has "8k the audit line says the reason was not captured" "rc=8 reason=not captured"
 rm -rf "$tmp"
@@ -550,9 +584,11 @@ jg_case
 jg_open_thread
 mkdir "$tmp/-scratch"
 JG_TMPDIR="-scratch"
+jg_stub_mktemp record
 jg_clear 14 "8n a temp dir whose name starts with a dash -> exit 14"
 jg_audit_has "8n the audit line still names the verb's refusal" "rc=8 reason=review-round: 1 unresolved review thread(s)"
-if [ -z "$(ls -A "$tmp/-scratch")" ]; then pass; else fail "8n the clear must leave no temp file (left: $(ls -A "$tmp/-scratch"))"; fi
+jg_capture_in "8n the capture landed in the dash-named folder" "-scratch"
+jg_dir_empty "8n the clear must leave no temp file" "$tmp/-scratch"
 rm -rf "$tmp"
 
 jg_case

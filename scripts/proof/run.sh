@@ -2,32 +2,6 @@
 # run.sh — run the merged check script of every ticket with an open proof
 # obligation and record the result. Called by himmel-update.sh at the end of a
 # successful update and by doctor-cadence.sh once a day. It starts no Claude
-# session and makes no paid call. The check shape: docs/internals/proof-checks.md.
-#
-#   run.sh        (no arguments)
-#
-# A proof obligation is an open owed row with a ticket key: kind proof with no
-# action, or kind step with actor proof. A check is scripts/proof/checks/<project>/<number>.sh
-# (the key's project in lower case, then its number) as committed at the primary checkout's HEAD, read from git and never from the
-# worktree, run only when that HEAD is on origin/main and only with `# needs: station`.
-#
-#   exit 0  PASS: every obligation of the ticket is closed through owe.sh; the
-#           first carries the PROOF PASS line (owe.sh writes one for each further
-#           kind-proof row).
-#   exit 1  FAIL: the PROOF FAIL line goes on the ticket, the rows stay open and
-#           one chief step row is added, once per key, row and check content.
-#   other   not yet: nothing, until the expires date is past; then one chief step
-#           row, once per key and check content. A timeout is one of these.
-#
-# Files, under ${HIMMEL_PROOF_STATE_DIR:-~/.himmel/state/proof}: runs/ holds the
-# output of each check (<KEY>-<row>-<day>-<blob8>-PASS|FAIL|expired.log, the reported
-# evidence, and <KEY>-latest.log); run.lock serializes runs. Check output goes nowhere else.
-# Env: HIMMEL_BUCKET_DIR (default <handover root>/<user slug>/<primary name>),
-# PROOF_CHECK_TIMEOUT (seconds per check, 60), OWE_NOW_EPOCH (the clock).
-# A check's environment is PATH, HOME, LANG, TMPDIR and PROOF_BUCKET only.
-#
-# Exit 0, or 1 when a result could not be recorded (the row stays open).
-# Platform: bash 3.2+, jq, python3 and GNU timeout; without timeout no check runs.
 set -uo pipefail
 umask 077
 

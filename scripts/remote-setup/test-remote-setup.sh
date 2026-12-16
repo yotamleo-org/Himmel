@@ -195,9 +195,9 @@ run_sut() {
         if [ "$(uname)" = Darwin ]; then
             rm -f "$T/noecho"
             (cd "$cwd" && { i=0; while [ ! -e "$T/noecho" ] && [ "$i" -lt $((RUN_CAP * 100)) ]; do /bin/sleep 0.01; i=$((i + 1)); done; cat "$stdin"; } \
-                | perl -e 'alarm shift; exec @ARGV or exit 127' "$RUN_CAP" script -q /dev/null /bin/sh -c 'stty -echo && : > "$0" && exec "$@"' "$T/noecho" "${envs[@]}" > "$T/out.raw" 2> "$T/err") # read-sink-ok: the suite's own stdin file
+                | perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV or exit 127' "$RUN_CAP" script -q /dev/null /bin/sh -c 'stty -echo && : > "$0" && exec "$@"' "$T/noecho" "${envs[@]}" > "$T/out.raw" 2> "$T/err") # read-sink-ok: the suite's own stdin file
         else
-            (cd "$cwd" && perl -e 'alarm shift; exec @ARGV or exit 127' "$RUN_CAP" script -qec "$(printf '%q ' "${envs[@]}")" /dev/null -E never < "$stdin" > "$T/out.raw" 2> "$T/err") # read-sink-ok: the suite's own stdin file
+            (cd "$cwd" && perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV or exit 127' "$RUN_CAP" script -qec "$(printf '%q ' "${envs[@]}")" /dev/null -E never < "$stdin" > "$T/out.raw" 2> "$T/err") # read-sink-ok: the suite's own stdin file
         fi
     else
         (cd "$cwd" && "${envs[@]}" < "$stdin" > "$T/out.raw" 2> "$T/err") # read-sink-ok: the suite's own stdin file

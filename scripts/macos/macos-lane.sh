@@ -2,19 +2,6 @@
 # macos-lane.sh — Chief-owned local macOS test lane over
 # sickcodes/docker-osx (SSH-only; needs a one-time interactive macOS install, so NOT usable
 # unattended). Plan + cost + EULA note:
-# docs/internals/macos-local-lane.md.
-#
-# Subcommands: start | wait-ssh | sync-worktree <dir> | run-suites <suite>...
-#              | fetch-results <dest> | stop | plan
-#
-# SAFETY: refuses to run unless HIMMEL_MACOS_LANE_OK=1 is set in the
-# launching shell. Never reads or writes the real HOME or handover state:
-# ssh runs with -F /dev/null and a lane-private key + known_hosts, all state
-# lives under HIMMEL_MACOS_LANE_DIR. Every external call is bounded by
-# `timeout`. DOCKER / SSH / RSYNC / TIMEOUT_BIN are overridable so the dry-run
-# test (test-macos-lane.sh) can stub them.
-#
-# Bash 3.2-safe on purpose (no mapfile, no assoc arrays).
 set -uo pipefail
 
 if [ "${HIMMEL_MACOS_LANE_OK:-}" != "1" ]; then

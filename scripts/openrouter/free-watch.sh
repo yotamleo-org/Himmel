@@ -2,34 +2,6 @@
 # free-watch.sh - OpenRouter free-tier watcher.
 #
 # Operator policy (2026-07-09, twice-confirmed): the $20 top-up is NEVER spent;
-# it only unlocks the 1000 free-req/day tier. Panels/fallbacks pin ':free'
-# model ids EXCLUSIVELY. The risk this watcher covers is free-model CHURN
-# (delisting, provider/uptime changes), not the daily cap.
-#
-# Lean-invoke (no hook, no daemon): run it on demand. It
-#   1. fetches the public catalog (GET /api/v1/models, no auth) and keeps the
-#      ':free' subset,
-#   2. parses the OpenRouter pins out of the CR registry (overlay
-#      critics.local.json wins over shipped critics.json),
-#   3. snapshots the ':free' subset to the state dir and diffs vs the previous
-#      run (new / delisted free models),
-#   4. checks every pin - non-free policy violation, delisted pin, deranked
-#      endpoints (any status < 0; all-deranked vs partial), uptime drop,
-#   5. prints SUGGEST lines for better code-capable ':free' candidates.
-# It never edits any registry file - suggestions only. Suggested ids are
-# structurally ':free'-only (non-free ids are filtered before any suggestion).
-#
-# Usage: free-watch.sh [--catalog-file f] [--endpoints-dir d] [--state-dir d]
-#                      [--registry f] [--no-probe]
-#   --catalog-file f   read the catalog JSON from f instead of the network
-#   --endpoints-dir d  read per-model endpoint JSON fixtures from d instead of
-#                      the network (filename: model id with / and : -> _)
-#   --state-dir d      snapshot dir (default $HOME/.himmel)
-#   --registry f       registry to read pins from (default: overlay > shipped)
-#   --no-probe         skip only the per-pin endpoints probe (policy +
-#                      delisted-pin checks and the catalog diff still run)
-# Env: OPENROUTER_UPTIME_MIN  uptime-drop threshold percent (default 90)
-# Exit: 0 = ran (flags/suggestions are advisory); 1 = fetch/parse/dep error.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

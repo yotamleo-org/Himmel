@@ -2,40 +2,6 @@
 # probe-check-ci-forks.sh -- gh-fork profiling probe for
 # scripts/test-check-ci.sh.
 # Renamed off the test-*.sh pattern: it is a measurement tool
-# that always exits 0, not an assertion suite, so it must not be collected by
-# run-shell-tests.sh's `find ... -name 'test-*.sh'` discovery.
-#
-# WHY THIS EXISTS: test-check-ci.sh runs ~110 cases / 244 assertions in
-# ~624s fresh (~5.7s/case, vs ~1.3s/case on comparable suites). The suspected
-# driver is the NUMBER of gh-stub subprocess forks inside check-ci.sh's own
-# retry/poll/pagination loops, not fixture setup (already amortized across 3
-# shared ledger repos). This probe MEASURES that per case; it does not fix
-# anything (no optimization here -- that is a follow-up ticket, evidence-led).
-#
-# HOW: an instrumented COPY of the suite is built at runtime (the suite file
-# itself is never modified). The suite's own run() already truncates
-# $STUBDIR/args.log at the top of every case and the gh stub already appends
-# one line per invocation to it (`echo "$*" >> "$GH_STUB_ARGS"`) -- so the
-# probe does not need its own gh-stub counter, it just reads what the suite
-# already produces. Two exact, unique anchor lines inside run() get one
-# appended line each via sed:
-#   - right after run() resets its per-case state (`: > "$STUBDIR/claims"`):
-#     start a nanosecond timer.
-#   - right after the case's own `RC=$?`: stop the timer, snapshot
-#     args.log's line count (= gh forks for THIS case, since it was just
-#     reset), and append both plus a copy of args.log's lines (case-tagged)
-#     to two probe log files.
-# A separate static pass over the UNMODIFIED suite source maps each case
-# (in source/call order, same order run() is invoked at runtime) to its
-# nearest preceding "# <id> — " case-label comment, so the runtime log can be
-# joined back to case ids without teaching the instrumentation about labels.
-#
-# Exit: 0 on a completed run (measurement tool, not an assertion suite -- the
-# suite's own PASS/FAIL is echoed but does not fail this probe); 1 on a setup
-# error (missing suite, anchor lines not found -- suite edited out from under
-# this probe).
-#
-# Usage: bash scripts/probe-check-ci-forks.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

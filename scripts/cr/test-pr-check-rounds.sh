@@ -45,7 +45,6 @@ cp "$HERE/anchor-handoff.sh" "$fx/scripts/cr/anchor-handoff.sh"
 cp "$HERE/base-resolver.sh" "$fx/scripts/cr/base-resolver.sh"
 cp "$HERE/review-round.sh" "$fx/scripts/cr/review-round.sh"
 cp "$HERE/../lib/version-bump-only.sh" "$fx/scripts/lib/version-bump-only.sh"
-cp "$HERE/note-polish.sh" "$fx/scripts/cr/note-polish.sh"
 cp "$HERE/ledger-append.sh" "$fx/scripts/cr/ledger-append.sh"
 cp "$HERE/write-verdicts.sh" "$fx/scripts/cr/write-verdicts.sh"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
@@ -752,30 +751,10 @@ i9_delta() {
 }
 
 rl1_flags=()
-i9_gh_log="$tmp/9511-gh.log"
-: > "$i9_gh_log"
-i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' JIRA_PROJECT_KEY=HIMMEL "$i9_pr" GH_CALL_LOG="$i9_gh_log"
-assert_eq "$rl1_rc" 0 "9511 I1 a noted polish row exits 0 ($rl1_out)"
-assert_eq "$(i9_calls comment "$rl1_log")" 1 "9511 I1 a noted polish row has a polish-noted comment on the PR ticket"
-assert_has "$(cat "$rl1_log")" '["comment","ACME-123","--comment-file"' "9511 I1 the note goes on the PR title's ticket"
-assert_has "$(cat "$rl1_log.comment" 2>/dev/null)" "polish-noted: feat/rl1 $rl1_head" "9511 I1 the note's line 1 names the branch and head"
-assert_has "$(cat "$rl1_log.comment" 2>/dev/null)" '- critic-1 docs/guide/x.md:1 [sug, class default]: - [critic-1]: a 9511 finding' "9511 I1 the note names critic-1"
-assert_has "$(cat "$i9_gh_log")" 'read pr list --head feat/rl1 --state open --json title -q .[].title' "9511 I1 the note's PR lookup rides the read token"
+i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' JIRA_PROJECT_KEY=HIMMEL "$i9_pr"
+assert_eq "$rl1_rc" 0 "9511 I1 a polish row exits 0 ($rl1_out)"
+assert_eq "$(wc -c < "$rl1_log" | tr -d ' ')" 0 "12681 I1 a polish row makes no tracker call"
 assert_has "$rl1_ledger" "$i9_note_reason" "9511 I1 the row is still noted in the ledger"
-
-printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$rl1_repo/.env"
-i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' "$i9_pr"
-rm -f "$rl1_repo/.env"
-assert_eq "$rl1_rc" 0 "9511 I1 the key only in .env exits 0 ($rl1_out)"
-assert_has "$(cat "$rl1_log")" '["comment","ACME-123","--comment-file"' "9511 I1 the key only in .env still posts the note"
-
-rl1_flags=(--fu-override decision-762)
-i9_run feat/rl1 2 "$(i9_f critic-8 imp)"$'\n'"$(i9_a critic-8 '"pre_existing":true')"$'\n'"$(i9_a critic-8 '"fu_class":"hardening","fu_why":"no-check"')"$'\n'"$(i9_f critic-1 sug)"$'\n' \
-    JIRA_PROJECT_KEY=HIMMEL "$i9_pr" RECOVERY_JIRA_COMMENT_FAIL=1
-assert_eq "$rl1_rc" 6 "9511 I1 a failed note in a mixed hardening and polish run exits 6 ($rl1_out)"
-assert_eq "$(i9_calls create "$rl1_log")" 0 "9511 I1 a failed note in a mixed hardening and polish run files nothing"
-assert_eq "$(i9_amends "$rl1_ledger")" 2 "9511 I1 a failed note in a mixed hardening and polish run amends nothing"
-assert_eq "$(rl1_marker)" kept "9511 I1 a failed note keeps the marker"
 
 rl1_flags=()
 i9_run feat/rl1 1 "$(i9_f critic-6 imp)"$'\n'"$(i9_a critic-6 '"severity":"sug"')"$'\n' JIRA_PROJECT_KEY=HIMMEL "$i9_pr"

@@ -14,7 +14,13 @@ const MCP_REL = ['.config', 'himmel', 'mcp-secrets'];
 class SecretStoreError extends Error {}
 const refuse = (msg) => { throw new SecretStoreError(msg); };
 
-const entryOf = (name) => manifest.secrets.find((s) => s.name === name);
+const CONFIG_SETTINGS = [
+  { name: 'JIRA_EMAIL', obtain: 'The Atlassian account email the JIRA_API_TOKEN was created under.', feature: 'core', required: 'optional', collect: 'file', validate: 'email', store: 'himmel-conf', legacy: 'himmel-env' },
+  { name: 'JIRA_PROJECT_KEY', obtain: 'The key prefix of your Jira project: the capital letters before the dash in an issue key.', feature: 'core', required: 'optional', collect: 'file', validate: 'project-key', store: 'himmel-conf', legacy: 'project-env' },
+];
+const entryOf = (name) => manifest.secrets.find((s) => s.name === name) || CONFIG_SETTINGS.find((s) => s.name === name);
+const confSetting = (name) => name === 'JIRA_BASE_URL' || CONFIG_SETTINGS.some((s) => s.name === name);
+const legacyStore = (e) => (e.store === 'himmel-conf' ? e.legacy : e.store);
 
 const RULES = {
   'https-host': (v) => { try { const u = new URL(v); return u.protocol === 'https:' && u.hostname.length > 0; } catch { return false; } },
@@ -103,13 +109,13 @@ function fileDetect(name, ctx) {
   const live = (ctx.env || {})[name];
   if (usable(live)) return { status: 'set', source: 'live-env' };
   const e = entryOf(name);
-  const file = e && storeFile(e.store, ctx);
+  if (keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) return { status: 'set', source: 'keyring' };
+  const file = e && storeFile(legacyStore(e), ctx);
   let v = '';
   if (file) {
     v = configNames.has(name) ? behaviourConfig.readConfigVar(name, file, ctx).value : readEnvKey(file, name);
     if (usable(v)) return { status: 'set', source: 'store' };
   }
-  if (keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) return { status: 'set', source: 'keyring' };
   if (file && v !== '') return { status: 'placeholder', source: 'store' };
   if (mcpHas(name, ctx)) return { status: 'set', source: 'mcp-store' };
   return { status: 'not-set', source: null };
@@ -149,13 +155,13 @@ function inWorkTree(dir) {
 
 function fileWrite(name, value, ctx) {
   const e = entryOf(name);
-  const file = e && storeFile(e.store, ctx);
+  const file = e && storeFile(legacyStore(e), ctx);
   if (!file) refuse('secret has no writable file store (card entry)');
   if (value === null && keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) {
     refuse('the OS keyring still holds this token and himmel-secrets cannot delete it yet; remove the item from the keyring, then retry');
   }
   if (value !== null && keyringStored(e) && putKeyring(name, value, ctx)) return { ok: true, path: 'the OS keyring (himmel-secrets)', tightened: false };
-  if (name === 'JIRA_BASE_URL') {
+  if (confSetting(name)) {
     const target = behaviourConfig.readConfigVar(name, undefined, ctx).file;
     const files = value === null ? behaviourConfig.layersSetting(name, file, ctx) : [target];
     const saved = [];
@@ -273,4 +279,4 @@ function probePlan(name, values) {
   return { via: null, host: '', needsConsent: false };
 }
 
-module.exports = { detect, write, remove, validate, probePlan, registerBackend, storePaths, mcpDir, SecretStoreError, PLACEHOLDER };
+module.exports = { CONFIG_SETTINGS, detect, write, remove, validate, probePlan, registerBackend, storePaths, mcpDir, SecretStoreError, PLACEHOLDER };

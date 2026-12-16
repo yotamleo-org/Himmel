@@ -231,8 +231,8 @@ test("a value only the keyring holds is masked in the census", async () => {
   cleanups.push(() => rmSync(kdir, { recursive: true, force: true }));
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(kdir);
-  k.put("JIRA_API_TOKEN", kr);
-  const s = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "" });
+  k.put("FIRECRAWL_API_KEY", kr);
+  const s = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" });
   s.append(FLEET.console, { type: "assistant", message: { id: "m-k", role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_k", name: "Bash", input: { command: `echo ${kr}` } }] } });
   const raw = await (await fleet(s.port)).text();
   expect(raw).toContain("Bash");

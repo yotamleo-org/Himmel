@@ -82,7 +82,7 @@ TRAIL="$ROOT/docs/adoption-trail.html"
 TRAIL_DATA="$ROOT/site/src/trail/levels.json"
 KEYS_JOURNEY='short|intro'
 KEYS_LOOPS='tab|title|blurb|l|t|d'
-TRAIL_STALE='\.ps1|WSL|Git Bash|Windows|GLM|superpowers|the eight'
+TRAIL_STALE='\.ps1([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(WSL|Git Bash|Windows|GLM|superpowers|the eight)([^[:alnum:]_]|$)'
 
 guide_steps() {
   python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); print(" ".join(m.group(1) for m in re.finditer(r"\{ id: \x27([a-z]+)\x27[^\n]*?kind: \x27ask\x27", t)))' "$1"
@@ -120,7 +120,7 @@ PY
 }
 
 trail_stale() {
-  strip_comments "$1" | grep -o -E -- "$TRAIL_STALE"
+  strip_comments "$1" | grep -o -E -- "$TRAIL_STALE" | sed -E 's/^[^[:alnum:].]+//; s/[^[:alnum:]]+$//'
 }
 
 guide_step_texts() {
@@ -296,6 +296,12 @@ if [ -n "$(trail_stale "$tmp/trail.html")" ]; then
   ok "control: a stale claim is reported in a trail fixture"
 else
   bad "control: the trail check accepted a stale claim"
+fi
+printf '<p>WSLg, Windowsill, GLMs and superpowersuit are other words; the eighth too.</p>\n' > "$tmp/trail.html"
+if [ -z "$(trail_stale "$tmp/trail.html")" ]; then
+  ok "control: a longer word that merely contains a stale term is not reported"
+else
+  bad "control: the trail check reported a longer word as a stale claim" "$(trail_stale "$tmp/trail.html" | tr '\n' ' ')"
 fi
 for f in "$TRAIL" "$TRAIL_DATA"; do
   rel="${f#"$ROOT"/}"

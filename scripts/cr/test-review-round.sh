@@ -1077,7 +1077,6 @@ assert_eq "$left" "0" "$row: no review-round-start directory is left after the s
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/"{project-mode,ticket-status,required-checks,prim,status-marker}.sh "$fx/scripts/lib/" || exit 1
-cp "$HERE/note-polish.sh" "$fx/scripts/cr/" || exit 1
 mkdir -p "$fx/scripts/ci" "$fx/scripts/jira/dist" "$tmp/defer-bin"
 cp "$HERE/../ci/ci-trust-paths-core.txt" "$fx/scripts/ci/" || exit 1
 cat > "$tmp/defer-bin/gh" <<'STUB'
@@ -1093,6 +1092,7 @@ esac
 STUB
 cat > "$fx/scripts/jira/dist/index.js" <<'STUB'
 const fs = require("fs");
+fs.appendFileSync(process.env.JIRA_LOG + ".calls", process.argv.slice(2).join(" ") + "\n");
 if (process.argv[2] !== "comment" || process.argv[3] !== "ACME-11392") process.exit(1);
 fs.appendFileSync(process.env.JIRA_LOG, fs.readFileSync(process.argv[5]));
 STUB
@@ -1134,9 +1134,8 @@ for id in r1-sug-a r1-sug-b r1-nit; do
     assert_has "$amend" '"verdict":"deferred","fu_class":"polish"' "11392 replay defers $id as polish at R1"
     assert_has "$amend" '"reason_code":"polish"' "11392 replay records the polish reason code for $id"
     assert_lacks "$amend" 'deferred_to' "11392 replay gives $id no ticket"
-    assert_has "$(cat "$tmp/jira-notes")" "- $id " "11392 replay notes $id on the PR ticket"
 done
-assert_has "$(cat "$tmp/jira-notes")" "polish-noted: rr-earlier $head_a" "11392 replay notes at the resolved finding head"
+assert_eq "$(cat "$tmp/jira-notes.calls" 2>/dev/null)" "" "NP1 a polish defer makes no tracker call"
 assert_eq "$(grep -c '"kind":"amend".*"branch":"other-branch"' "$ledger")" 1 "11392 replay writes no foreign amend"
 assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" "" "11392 replay clears the marker"
 before="$(cksum < "$ledger")"

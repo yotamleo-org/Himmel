@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Operator policy. The project may raise a guard's mode or lower a ceiling.
 // Only the legacy workflow shim accepts booleans from the behaviour directory.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
-import { userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { policyConfigPath } from './policy-home.cjs';
 
 const self = fileURLToPath(import.meta.url);
 const lib = dirname(self);
@@ -73,12 +73,8 @@ function registry() {
 }
 
 function config() {
-  let home = userInfo().homedir;
-  if (process.env.HIMMEL_POLICY_FOLLOWS_HOME === '1') {
-    home = execFileSync('bash', [join(lib, 'policy.sh'), 'test-home'], { encoding: 'utf8' });
-  }
-  if (!home) throw new Error('missing policy home');
-  const raw = readFile(join(home, '.himmel'), 'config.json');
+  const file = policyConfigPath();
+  const raw = readFile(dirname(file), basename(file));
   const doc = raw === undefined ? {} : JSON.parse(raw);
   if (!record(doc) || (doc.policy != null && !record(doc.policy))) throw new Error('invalid policy');
   return doc;
@@ -108,68 +104,185 @@ function projectValue(text, key) {
 function resolveGuard(guard, policy, legacyEnabled, text) {
   const legacy = guard.legacyKey && policy.workflowGuards?.[guard.legacyKey];
   const optIn = legacy === true || (legacy == null && guard.legacyKey && legacyEnabled);
-  const mode = policy.guards?.[guard.id] ?? (optIn ? 'enforce' : guard.defaultMode);
-  if (!modes.includes(mode) || !guard.allowedModes.includes(mode)) return 'enforce';
+  const set = policy.guards?.[guard.id];
+  const value = set ?? (optIn ? 'enforce' : guard.defaultMode);
+  if (!modes.includes(value) || !guard.allowedModes.includes(value)) return { value: 'enforce', layer: 'error' };
   const project = projectValue(text, 'policy.guards.' + guard.id);
-  return modes.indexOf(project) > modes.indexOf(mode) && guard.allowedModes.includes(project) ? project : mode;
+  if (modes.indexOf(project) > modes.indexOf(value) && guard.allowedModes.includes(project)) {
+    return { value: project, layer: 'project.conf' };
+  }
+  if (set != null) return { value, layer: 'config.json:policy.guards' };
+  if (optIn) return { value, layer: legacy === true ? 'config.json:workflowGuards' : 'behaviour-dir' };
+  return { value, layer: 'registry-default' };
 }
 
-export function guardMode(id, legacyEnabled = false) {
+function guardLayered(id, legacyEnabled) {
   try {
     const { guards } = registry();
     const matches = guards.filter(g => g.id === id || (g.legacyKey && g.legacyKey === id));
-    if (!matches.length || matches.some(g => g.tier !== 'workflow')) return 'enforce';
+    if (!matches.length) return { value: 'enforce', layer: 'error' };
+    if (matches.some(g => g.tier !== 'workflow')) return { value: 'enforce', layer: 'registry-default' };
     const policy = config().policy ?? {};
     const text = projectConfig();
-    const levels = matches.map(g => modes.indexOf(resolveGuard(g, policy, legacyEnabled, text)));
-    return modes[Math.max(...levels)];
+    return matches.map(g => resolveGuard(g, policy, legacyEnabled, text))
+      .reduce((a, b) => (modes.indexOf(b.value) > modes.indexOf(a.value) ? b : a));
   } catch {
-    return 'enforce';
+    return { value: 'enforce', layer: 'error' };
   }
 }
 
-export function policyLimit(name) {
+export function guardMode(id, legacyEnabled = false) {
+  return guardLayered(id, legacyEnabled).value;
+}
+
+function limitValid(spec, n) {
+  return Number.isSafeInteger(n) && (n > 0 || (n === 0 && spec.zeroDisables))
+    && n <= (spec.max ?? Number.MAX_SAFE_INTEGER);
+}
+
+function limitLayered(name) {
   const { limits } = registry();
   if (!Object.hasOwn(limits, name)) throw new Error('unknown policy limit');
   const spec = limits[name];
-  const valid = n => Number.isSafeInteger(n) && (n > 0 || (n === 0 && spec.zeroDisables))
-    && n <= (spec.max ?? Number.MAX_SAFE_INTEGER);
-  if (spec.type !== 'integer' || !valid(spec.default)) throw new Error('invalid policy limit schema');
+  const direction = spec.direction ?? 'lower';
+  if (spec.type !== 'integer' || !limitValid(spec, spec.default) || !['lower', 'higher'].includes(direction)) {
+    throw new Error('invalid policy limit schema');
+  }
   const n = name.split('.').reduce((value, part) => value?.[part], config().policy?.limits);
-  const ceiling = valid(n) ? n : spec.default;
+  const operator = limitValid(spec, n);
+  const ceiling = operator ? n : spec.default;
   const raw = projectValue(projectConfig(), 'policy.limits.' + name);
   const project = Number(raw);
-  if (/^[0-9]+$/.test(raw) && valid(project) && project > 0 && (!ceiling || project < ceiling)) return project;
-  return ceiling;
+  const stricter = direction === 'higher' ? project > ceiling : !ceiling || project < ceiling;
+  if (/^[0-9]+$/.test(raw) && limitValid(spec, project) && project > 0 && stricter) {
+    return { value: project, layer: 'project.conf' };
+  }
+  return { value: ceiling, layer: operator ? 'config.json:policy.limits' : 'registry-default' };
+}
+
+export function policyLimit(name) {
+  return limitLayered(name).value;
+}
+
+function operatorRow(name) {
+  const rows = readFile(lib, 'flags.tsv')?.split('\n') ?? [];
+  return rows.map(row => row.split('\t')).find(cols => cols.length === 6 && cols[0] === name && cols[4] === 'operator');
+}
+
+function featureLayered(name, fallback) {
+  try {
+    const features = config().features;
+    if (features != null && !record(features)) return { value: false, layer: 'error' };
+    if (features && Object.hasOwn(features, name)) return { value: features[name] === true, layer: 'config.json:features' };
+    if (fallback !== undefined) return { value: fallback, layer: 'fallback' };
+    return { value: operatorRow(name)?.[1] === 'on', layer: 'registry-default' };
+  } catch {
+    return { value: false, layer: 'error' };
+  }
 }
 
 export function policyFeature(name, fallback) {
-  try {
-    const features = config().features;
-    if (features != null && !record(features)) return false;
-    if (features && Object.hasOwn(features, name)) return features[name] === true;
-    if (fallback !== undefined) return fallback;
-    const rows = readFile(lib, 'flags.tsv')?.split('\n') ?? [];
-    return rows.some(row => {
-      const cols = row.split('\t');
-      return cols.length === 6 && cols[0] === name && cols[4] === 'operator' && cols[1] === 'on';
-    });
-  } catch {
-    return false;
+  return featureLayered(name, fallback).value;
+}
+
+export function explain(kind, key) {
+  switch (kind) {
+    case 'guard': return guardLayered(key, false);
+    case 'limit': return limitLayered(key);
+    case 'feature': return featureLayered(key);
+    default: throw new Error('expected guard, limit or feature');
+  }
+}
+
+export function limitName(path) {
+  const rest = path.replace(/^policy\.limits\./, '');
+  return Object.keys(registry().limits)
+    .filter(name => rest === name || rest.startsWith(name + '.'))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+export function validate(kind, key, value) {
+  const no = reason => ({ ok: false, reason });
+  const yes = { ok: true, reason: '' };
+  const data = registry();
+  switch (kind) {
+    case 'guard': {
+      const guard = data.guards.find(g => g.id === key);
+      if (!guard) return no('unknown guard id');
+      return guard.allowedModes.includes(value) ? yes : no('not in allowedModes [' + guard.allowedModes.join(', ') + ']');
+    }
+    case 'limit': {
+      if (!Object.hasOwn(data.limits, key)) return no('unknown policy limit');
+      const spec = data.limits[key];
+      if (limitValid(spec, value)) return yes;
+      return no('must be an integer ' + (spec.zeroDisables ? '>= 0' : '> 0') + (spec.max ? ' and <= ' + spec.max : ''));
+    }
+    case 'feature':
+      if (typeof value !== 'boolean') return no('must be a boolean');
+      return operatorRow(key) ? yes : no('not an operator-scope row of scripts/lib/flags.tsv');
+    case 'workflowGuard':
+      if (!data.guards.some(g => g.tier === 'workflow' && g.legacyKey === key)) return no('not a registered workflow guard key');
+      return typeof value === 'boolean' ? yes : no('must be a boolean');
+    default:
+      throw new Error('expected guard, limit, feature or workflowGuard');
+  }
+}
+
+function validateAll(doc) {
+  const rows = [];
+  const row = (kind, key, value) => rows.push({ kind, key, ...validate(kind, key, value) });
+  const block = (kind, value, walk) => {
+    if (value === undefined || value === null) return;
+    if (!record(value)) rows.push({ kind, key: '', ok: false, reason: 'must be an object' });
+    else walk(value);
+  };
+  const each = kind => value => { for (const [k, v] of Object.entries(value)) row(kind, k, v); };
+  const policy = doc.policy ?? {};
+  block('guard', policy.guards, each('guard'));
+  block('limit', policy.limits, value => {
+    const { limits } = registry();
+    const walk = (node, prefix) => {
+      for (const [k, v] of Object.entries(node)) {
+        const name = prefix + k;
+        if (k.includes('.')) rows.push({ kind: 'limit', key: name, ok: false, reason: 'a dotted key is never read; nest it' });
+        else if (!Object.hasOwn(limits, name) && record(v)) walk(v, name + '.');
+        else row('limit', name, v);
+      }
+    };
+    walk(value, '');
+  });
+  block('workflowGuard', policy.workflowGuards, each('workflowGuard'));
+  block('feature', doc.features, each('feature'));
+  return rows;
+}
+
+function main([action, key, value, json]) {
+  if (action === 'validate-all') {
+    console.log(JSON.stringify(validateAll(JSON.parse(readFileSync(0, 'utf8')))));
+    return;
+  }
+  if (!key) throw new Error('expected a policy key');
+  switch (action) {
+    case 'guard': console.log(guardMode(key)); break;
+    case 'legacy': console.log(guardMode(key, value === '1')); break;
+    case 'limit': console.log(policyLimit(key)); break;
+    case 'feature': console.log(policyFeature(key, value === undefined ? undefined : value === 'on')); break;
+    case 'explain': console.log(JSON.stringify(explain(key, value))); break;
+    case 'validate': {
+      const result = validate(key, value, JSON.parse(json));
+      if (!result.ok) {
+        console.log(result.reason);
+        process.exitCode = 1;
+      }
+      break;
+    }
+    default: throw new Error('expected guard, limit, feature, explain, validate or validate-all');
   }
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === self) {
-  const [, , action, key, value] = process.argv;
   try {
-    if (!key) throw new Error('expected a policy key');
-    switch (action) {
-      case 'guard': console.log(guardMode(key)); break;
-      case 'legacy': console.log(guardMode(key, value === '1')); break;
-      case 'limit': console.log(policyLimit(key)); break;
-      case 'feature': console.log(policyFeature(key, value === undefined ? undefined : value === 'on')); break;
-      default: throw new Error('expected guard, limit or feature');
-    }
+    main(process.argv.slice(2));
   } catch (error) {
     console.error('policy:', error.message);
     process.exitCode = 2;
