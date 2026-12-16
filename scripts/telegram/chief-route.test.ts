@@ -11906,6 +11906,15 @@ test("S1h-spent: a decision a reset row consumed does not rule an ordinary criti
   expect(await status(t.specs)).toMatchObject({ invalid: ["reset 906", "critical 906"], critical_open: [{ id: "O1", class: "spend-grant" }] });
 });
 
+test("S1h-spent: a decision a reset row consumed does not record a restore", async () => {
+  const ok = await restoreTree(); appendFileSync(s1Ledger(ok.specs), restoreRow(ok.specs, roundAt(ok.specs, "spec", 2)));
+  expect(await status(ok.specs), "control: the restore row alone holds").toMatchObject({ invalid: [], restore_owed: [{ id: "R1" }] });
+  const t = await restoreTree(); const path = decisionOf(t.specs);
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "1096", quote: RULING, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) })}\n`);
+  appendFileSync(s1Ledger(t.specs), restoreRow(t.specs, roundAt(t.specs, "spec", 2)));
+  expect(await status(t.specs)).toMatchObject({ invalid: ["reset 1096", "critical 1096"], restore_owed: [] });
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });

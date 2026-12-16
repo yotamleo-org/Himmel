@@ -1160,7 +1160,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
     const d = String(r.decision); const k = findingKey(r.id, r.return_sha); const info = classOf.get(k); const critic = r.critic as Kind;
     const q = await quoteRule(specs, key, d, String(r.quote), false, roundTs, reader, "restore");
     const ok = !!info && Number(r.epoch) === epoch && info.cls === "reverses-ruling" && r.class === info.cls && critic === info.kind && info.rulings.includes(d)
-      && !("error" in q) && q.path === r.decision_path && q.sha === r.decision_sha && Number(r.opens) === maxRound[critic] + 1 && !roundNeedsRecord(state(), critic, Number(r.opens))
+      && !("error" in q) && !usedReset.has(d) && !usedReset.has(q.path) && !usedReset.has(q.sha) && q.path === r.decision_path && q.sha === r.decision_sha && Number(r.opens) === maxRound[critic] + 1 && !roundNeedsRecord(state(), critic, Number(r.opens))
       && !restoreOf(k) && !ruled.has(k);
     return ok ? info : null;
   };
