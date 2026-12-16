@@ -14,9 +14,9 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12808.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 
 start="$(grep -n '^assert_rc "11953-17 ' "$t" | cut -d: -f1)"
-[ -n "$start" ] && [ "$(printf '%s\n' "$start" | wc -l)" = 1 ] || fail "case 11953-17 is missing or repeated"
+[ -n "$start" ] && [ "$(printf '%s\n' "$start" | wc -l)" -eq 1 ] || fail "case 11953-17 is missing or repeated"
 sed -n "$((start - 1)),$((start + 1))p" "$t" > "$w/case.sh"
-[ "$(wc -l < "$w/case.sh")" = 3 ] || fail "the case is not three lines"
+[ "$(wc -l < "$w/case.sh")" -eq 3 ] || fail "the case is not three lines"
 echo "== case 11953-17 found at line $start"
 
 name=settings
