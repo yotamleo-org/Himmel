@@ -855,7 +855,7 @@ test('two NO-GOs on a file raise no alert; three stop the next call softly, befo
 test('a chief continuation note lets the repeating branch call on; the judge sees the repeat, not the note', () => {
   const f = fixture();
   seedNogos(f, 3);
-  const r = f.run(withHead(f, HEADS[3], 'n3', '--repeat-note', 'cut the flag parser is going away'), { STUB_OUT: result(go(HEADS[3])) });
+  const r = f.run(withHead(f, HEADS[3], 'n3', '--repeat-note', 'cut the flag parser is going away'), { STUB_OUT: result(go(HEADS[3], 'repeat-ruling: cut drop the flag parser')) });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.art.status, 'RECORDED');
   const seen = readFileSync(f.p.env, 'utf8');
@@ -921,4 +921,27 @@ test('three NO-GOs on one extensionless file raise the alert', () => {
   const r = f.run(withHead(f, HEADS[3], 'n3'));
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /file:Makefile \(3 heads\)/);
+});
+
+test('a GO on a repeating branch without a valid repeat-ruling: line is UNRECORDED', () => {
+  const f = fixture();
+  seedNogos(f, 3);
+  const args = withHead(f, HEADS[3], 'n3', '--repeat-note', 'cut the flag parser is going away');
+  for (const line of ['all sound', 'repeat-ruling: continue as is', 'repeat-ruling: cut', '- repeat-ruling: cut drop the flag parser']) {
+    const r = f.run(args, { STUB_OUT: result(go(HEADS[3], line)) });
+    assert.equal(r.art.status, 'UNRECORDED', `${line}: ${r.stderr}`);
+    assert.match(r.art.reason, /needs its own line repeat-ruling/);
+  }
+});
+
+test('./ and // spellings of one path count as the same file', () => {
+  const f = fixture();
+  for (const [i, path] of ['scripts/x.sh', './scripts/x.sh', 'scripts//./x.sh'].entries()) {
+    const body = `class: other\nclass-reason: build\nfinding: ${path}:3 the parser drops it`;
+    const r = f.run(withHead(f, HEADS[i], `n${i}`), { STUB_OUT: nogo(HEADS[i], body) });
+    assert.equal(r.art.status, 'RECORDED', r.stderr + r.art?.reason);
+  }
+  const stopped = f.run(withHead(f, HEADS[3], 'n3'));
+  assert.equal(stopped.status, 2, stopped.stderr);
+  assert.match(stopped.stderr, /file:scripts\/x\.sh \(3 heads\)/);
 });

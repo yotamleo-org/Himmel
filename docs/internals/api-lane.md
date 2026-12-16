@@ -488,7 +488,8 @@ simplify, cut, defer or continue, then run the same command with `--repeat-note 
 
 A question may carry a `threat-model:` block and `accepted-residual:` lines. A gap they place out of
 scope is reported as `residual:`, not as a `finding:`. A GO's `repeat-ruling:` is the judge's own:
-`write-verdict.sh --question-file` refuses one copied from the question.
+`write-verdict.sh --question-file` refuses one copied from the question. On a repeating branch the
+bridge records a GO only with its own line `repeat-ruling: (simplify|cut|defer) <why>`.
 
 ## Reading a commit during an API review
 

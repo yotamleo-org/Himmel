@@ -24,7 +24,7 @@ cp -R scripts/{lib,lanes,models,cr,api-lane,handover,guardrails,hooks,ledger,cho
 git -C "$repo" init -q -b main || setup_error init
 git -C "$repo" remote add origin https://example.org/Example/Himmel.git || setup_error remote
 git -C "$repo" add -A >/dev/null || setup_error add
-git -C "$repo" -c user.name=test -c user.email=t@localhost -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm base || setup_error commit
+git -C "$repo" -c user.name=test -c user.email=test -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm base || setup_error commit
 cd "$repo" || setup_error cd
 
 run() {
