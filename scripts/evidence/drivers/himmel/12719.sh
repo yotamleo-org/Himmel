@@ -30,6 +30,8 @@ plan Linux
 linux="$record"
 echo "  ($(printf '%s' "$linux" | sed 's|scripts/handover/chief-kit/test-||; s|\.sh||' | cut -c1-110))"
 
+case "$darwin" in *$'\n'*) fail "the Darwin plan lists the suite more than once" ;; esac
+case "$linux" in *$'\n'*) fail "the Linux plan lists the suite more than once" ;; esac
 case "$darwin" in "[SKIP] $suite "*procfs*) ;; *) fail "the Darwin plan does not skip the suite for procfs" ;; esac
 [ "$linux" = "[RUN ] $suite" ] || fail "the Linux plan does not list the suite as runnable"
 echo "EVIDENCE-CLAIM holds"
