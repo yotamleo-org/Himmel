@@ -48,7 +48,9 @@ what `graph-publish.sh` actually creates.
 
 A worktree this script owns (its `.owner` marker) whose `.git` gitfile is
 missing, dangling or re-registered elsewhere is moved aside and recreated on the
-next run, and its `graphify-out/` is copied back. It never runs a global
+next run. Its untracked `graphify-out/` files are copied back (tracked ones come
+from `HEAD`), and the replaced directory is kept beside it as
+`<worktree>.broken.*` for you to remove. It never runs a global
 `git worktree prune`.
 
 ## Schedule / inspect / remove

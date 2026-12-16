@@ -1407,8 +1407,22 @@ for kind in dangling reused nogit; do
     assert_eq "[$kind] untracked graphify-out file survives" "keep-me" "$(cat "$HWT/graphify-out/keep.txt" 2>/dev/null)"
     if git -C "$HWT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then pass "[$kind] the worktree is healthy again"; else fail "[$kind] the worktree is still broken" "$out"; fi
     assert_contains "[$kind] an unrelated missing worktree stays registered (no global prune)" "heal-$kind-bystander" "$(git -C "$HREPO" worktree list)"
-    assert_eq "[$kind] nothing is left aside" "" "$(find "$(dirname "$HWT")" -maxdepth 1 -name '*.broken.*')"
+    kept=("$HWT".broken.*)
+    assert_eq "[$kind] the replaced directory is kept, not deleted" "keep-me" "$(cat "${kept[0]}/graphify-out/keep.txt" 2>/dev/null)"
 done
+
+echo "TEST: a directory that only looks like a leftover is never touched"
+mkdir -p "$HWT.broken.manual"; echo mine > "$HWT.broken.manual/file"
+rc=0; out=$(HOME="$HHOME" GRAPH_CADENCE_HIMMEL_ROOT="$HREPO" GRAPH_CADENCE_LEDGER_ROOT="$HLEDGER" \
+    GRAPH_CADENCE_AST_UPDATE="$AST_REC" AST_REC_LOG="$AST_REC_LOG" run_gc --threshold 1 2>&1) || rc=$?
+assert_eq "an unmarked .broken directory survives a run" "mine" "$(cat "$HWT.broken.manual/file" 2>/dev/null)"
+
+echo "TEST: a graph-cadence-work checkout elsewhere is not checked out twice"
+rm -rf "$HWT"
+git -C "$HREPO" worktree add -q -f "$TMP_ROOT/heal-relocated" graph-cadence-work
+rc=0; out=$(HOME="$HHOME" GRAPH_CADENCE_HIMMEL_ROOT="$HREPO" GRAPH_CADENCE_LEDGER_ROOT="$HLEDGER" \
+    GRAPH_CADENCE_AST_UPDATE="$AST_REC" AST_REC_LOG="$AST_REC_LOG" run_gc --threshold 0 2>&1) || rc=$?
+assert_contains "the second checkout is refused" "refusing to check it out a second time" "$out"
 
 echo "TEST: a missing worktree registered behind a symlinked home is recreated"
 SREPO="$TMP_ROOT/heal-link-primary"; SHOME="$TMP_ROOT/heal-link-home"; SLEDGER="$TMP_ROOT/heal-link-ledger"

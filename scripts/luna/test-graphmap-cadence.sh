@@ -2212,6 +2212,7 @@ printf '#!/bin/sh\n[ "$1" = -l ] && exec cat "%s/crontab"\nexit 64\n' "$CV" > "$
 printf '1 * * * * x # HIMMEL-GraphMapAst-Himmel\n2 * * * * x # HIMMEL-GraphPublish-Himmel\n' > "$CV/crontab"
 cv_runner() { printf '#!/bin/sh\necho %s >> "%s/ran"\n%s\n' "$1" "$CV" "${2:-}" > "$CV/bat/graphmap-$1.sh"; chmod +x "$CV/bat/graphmap-$1.sh"; }
 cv_runner ast-himmel; cv_runner publish-himmel; cv_runner ast-luna; cv_runner himmel
+printf '# 3 * * * * x # HIMMEL-GraphMapAst-Luna\n4 * * * * x # HIMMEL-GraphMap-Himmel\n' >> "$CV/crontab"
 run_cv() { env OSTYPE=linux-gnu GRAPHMAP_CRONTAB="$CV/crontab-fake" GRAPHMAP_BAT_DIR="$CV/bat" "$REAL_BASH" "$SCRIPT" converge "$@"; }
 rc=0; out=$(run_cv --dry-run 2>&1) || rc=$?
 assert_rc "converge --dry-run exits 0" 0 "$rc"

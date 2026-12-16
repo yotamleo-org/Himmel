@@ -265,7 +265,8 @@ Subcommands:
            task in the scope being armed already exists; --force replaces.
   status   Show which cadence tasks are armed (+ next run time).
   converge Run every armed free runner (AST, publish) once, now; never a billed
-           one. Used by \`himmelctl ensure\`. --dry-run lists them.
+           one. Used by himmelctl ensure. --dry-run lists them.
+           Exit 5: an armed runner is missing or failed.
   disarm   Remove every cadence task (idempotent; rc=0 if nothing was armed).
            With --luna-only: remove only the Luna rows and runners and unregister
            only the Luna names from the observability registry (so doctor C24 stops
@@ -908,7 +909,7 @@ cmd_converge() {
         "$TASK_PUBLISH_HIMMEL|$CRON_RUNNER_PUBLISH_HIMMEL"; do
         name="${pair%%|*}"
         runner="${pair#*|}"
-        grep -qE "# ${name}\$" <<< "$CRON_TAB" || continue
+        grep -qE "^[[:space:]]*[^#[:space:]].*# ${name}\$" <<< "$CRON_TAB" || continue
         if [ ! -x "$runner" ]; then
             echo "ERR graphmap-cadence: $name is armed but its runner is missing: $runner (re-arm with: graphmap-cadence.sh arm --force)" >&2
             failed=1
