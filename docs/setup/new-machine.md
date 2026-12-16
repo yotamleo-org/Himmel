@@ -1692,6 +1692,8 @@ The steps for each scope are in the marketplace README: [remove, or move between
 
 Every Claude Code session is auto-captured to the Luna vault as a structured note under `sessions/YYYY/MM/YYYY-MM-DD-HHMM-<repo>-<branch>.md` via a `SessionEnd` hook. Full schema + opt-out in [`docs/luna/end-session-wiki.md`](../luna/end-session-wiki.md).
 
+A session under 60 s writes no note; the threshold is `min_duration_seconds` (default `60`) in the repo's `.claude/end-session-wiki.json`, which the install does not create, so set it there to change it.
+
 A vault install wires this hook for you: `adopt.sh --profile all` or `luna`, and the wizard's existing-vault step. The per-repo tiers of `/end-session-wiki-setup` write only `.claude/end-session-wiki.json`, so for those, and for a machine installed before the install wired it, add the block to `~/.claude/settings.json` yourself (back the file up first):
 
 ```json
