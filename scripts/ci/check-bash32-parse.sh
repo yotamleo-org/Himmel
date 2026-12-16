@@ -11,6 +11,29 @@ BASH32_URL=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
 refuse() { echo "check-bash32-parse: $1" >&2; exit 2; }
 usage() { refuse "usage: check-bash32-parse.sh --bash <path> | --build <dir>"; }
 
+rest="$PATH:"
+abs_path=""
+while [ -n "$rest" ]; do
+    entry=${rest%%:*}
+    rest=${rest#*:}
+    case "$entry" in
+        /*) ;;
+        *)
+            case "$PWD" in *:*) refuse "cannot make a relative PATH entry absolute under $PWD" ;; esac
+            case "$entry" in '' | .) entry=$PWD ;; *) entry=$PWD/$entry ;; esac
+            ;;
+    esac
+    abs_path="$abs_path:$entry"
+done
+PATH=${abs_path#:}
+
+pin() {
+    pinned="$(type -P "$1" && printf x)" || refuse "cannot find $1"
+    pinned=${pinned%x}
+    pinned=${pinned%$'\n'}
+    [ -f "$pinned" ] && [ -x "$pinned" ] || refuse "cannot find $1"
+}
+
 case "$0" in
     */*) self_dir=${0%/*} ;;
     *) self_dir=. ;;
@@ -32,8 +55,17 @@ case "$1" in
     *) usage ;;
 esac
 
+pin git
+git_bin=$pinned
+pin tr
+tr_bin=$pinned
+pin wc
+wc_bin=$pinned
+pin rm
+rm_bin=$pinned
+
 work="$(tmpdir)" || refuse "cannot make a temp dir"
-trap 'rm -rf "$work"' EXIT
+trap '"$rm_bin" -rf "$work"' EXIT
 
 build() {
     local dir="$1" tarball got
@@ -57,7 +89,7 @@ build() {
         tail -n 40 "$work/build.log" >&2
         refuse "building bash 3.2.57 failed"
     fi
-    rm -f "$dir/bash" || refuse "cannot remove a stale $dir/bash"
+    "$rm_bin" -f "$dir/bash" ||refuse "cannot remove a stale $dir/bash"
     cp "$work/bash-3.2.57/bash" "$dir/bash" || refuse "the build produced no bash"
     bash32="$dir/bash"
 }
@@ -113,11 +145,6 @@ parse "$work/red.sh"
 [ "$is_syntax" -eq 1 ] || refuse "bash at $bash32 failed the RED control without a syntax error (rc=$rc)"
 echo "self-check: bash 3.2 at $bash32; valid control ok; RED control rejected"
 
-git_bin="$(type -P git && printf x)" || refuse "cannot find git"
-git_bin=${git_bin%x}
-git_bin=${git_bin%$'\n'}
-case "$git_bin" in /*) ;; *) git_bin="$PWD/$git_bin" ;; esac
-[ -f "$git_bin" ] && [ -x "$git_bin" ] || refuse "cannot find git"
 top="$("$git_bin" rev-parse --show-toplevel && printf x)"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
@@ -130,8 +157,8 @@ rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 
 [ -r "$work/files" ] || refuse "cannot read the tracked file list"
-tr -cd '\0' <"$work/files" >"$work/nuls" || refuse "cannot count tracked files"
-expected="$(wc -c <"$work/nuls")" || refuse "cannot count tracked files"
+"$tr_bin" -cd '\0' <"$work/files" >"$work/nuls" || refuse "cannot count tracked files"
+expected="$("$wc_bin" -c <"$work/nuls")" || refuse "cannot count tracked files"
 expected=$((expected + 0))
 
 checked=0

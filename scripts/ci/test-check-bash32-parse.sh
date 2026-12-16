@@ -138,6 +138,15 @@ printf '#!/bin/sh\nexit 1\n' >"$t/gb/bin/git"
 chmod +x "$t/gb/s/bin/git" "$t/gb/bin/git" || exit 1
 PATH="bin:$PATH" row "U15 a relative PATH entry cannot switch git across the cd to the root" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
 
+for u in tr wc rm; do
+    printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/$u-ran" >"$t/gb/bin/$u"
+    chmod +x "$t/gb/bin/$u" || exit 1
+done
+PATH="bin:$PATH" row "U17 a relative PATH entry cannot switch tr, wc or rm across the cd to the root" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
+for u in tr wc rm; do
+    [ ! -e "$t/$u-ran" ] || fail "U17 the repository's bin/$u ran"
+done
+
 mkdir -p "$t/nlbin" || exit 1
 cp "$t/stub-smart" "$t/nlbin/b32nl" || exit 1
 cp "$t/stub5" "$t/nlbin/b32nl"$'\n' || exit 1
