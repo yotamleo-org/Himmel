@@ -217,6 +217,9 @@ has "brief 1 hands every other impacted suite --check accepts on to CI as SUITE 
 lacks "brief 1 no longer lists suites as SKIP CI-gated per decision 101" "$B1" "SKIP CI-gated per decision 101"
 has "brief 1 points at the one statement of the rule" "$B1" "scripts/cr/pr-check-ref/33-step3-impacted.md"
 has "brief 1 routes VM-only checks through the VM queue" "$B1" "VM queue"
+has "R12 a worker brief's step 1 is the worker-start.sh command" "$B1" "/scripts/handover/worker-start.sh"
+has "R12 ... with the launch line's two words" "$B1" "effort=<level> model=<id>"
+lacks "R12 ... and never tells the worker to write the release token itself" "$B1" "release token in your LIVE bullet"
 has "brief 1 forbids run-shell-tests.sh full or sharded locally" "$B1" "never run run-shell-tests.sh full or sharded locally"
 has "brief 1 limits local runs to the RED rows, changed suites and refused suites" "$B1" "Run locally the RED rows of the item you build, the suites you changed or added, and every suite \`--check\` refuses \`= CI\` for"
 
@@ -2302,6 +2305,15 @@ PC="$(pf_contract "$PB")"
 has "P1 the Contract fetches and fast-forwards" "$PC" 'git merge --ff-only origin/main'
 has "P1 the Contract records main= and station=" "$PC" 'main=<'
 has "P1 the Contract records station=" "$PC" 'station=<'
+has "R12 the proof Contract's step 1 is the worker-start.sh command" "$PC" '/scripts/handover/worker-start.sh'
+has "R12 the proof Contract keeps a step 1b" "$PC" '> 1b. '
+lacks "R12 no proof brief tells the worker to write the release token itself" "$PBT" 'release token in your LIVE bullet'
+for f11997 in "$HERE/fixtures/drift-brief-plain.golden" "$HERE/../../../docs/handover/worker-brief-template.md"; do
+    t11997="$(cat "$f11997")"
+    has "R12 ${f11997##*/} names worker-start.sh" "$t11997" 'worker-start.sh'
+    lacks "R12 ${f11997##*/} orders no hand-typed lock" "$t11997" 'queue-lock.sh acquire'
+    lacks "R12 ${f11997##*/} never tells the worker to write the release token itself" "$t11997" 'release token into your LIVE bullet'
+done
 # shellcheck disable=SC2016  # the backticks are literal text in the brief
 has "P1 the Contract allows VERDICT CLOSE only when every row is MET" "$PC" '`VERDICT CLOSE` only when every row is MET'
 has "P1 the Contract makes a guard denial OWED" "$PC" 'a guard denial, tool error, usage error or skipped row is OWED'
@@ -2558,8 +2570,11 @@ m = re.search(r'<!-- proof-contract-start -->\n(.*?)\n<!-- proof-contract-end --
 if not m:
     print('no proof-contract markers in the template'); sys.exit(1)
 text = m.group(1)
-for slot, val in (('{doc}', shlex.quote(doc)), ('{keys}', keys), ('{extra}', extra), ('{envline}', envline)):
-    if slot not in text:
+cmd = re.search(r'`(bash \S*/scripts/handover/worker-start\.sh %s [0-9a-f]{7,40} effort=<level> model=<id>)`' % re.escape(shlex.quote(doc)), open(brief).read())
+if not cmd:
+    print('the rendered brief has no worker-start.sh command for its own doc and base'); sys.exit(1)
+for slot, val in (('{start}', cmd.group(1)), ('{doc}', shlex.quote(doc)), ('{keys}', keys), ('{extra}', extra), ('{envline}', envline)):
+    if slot not in text and slot != '{doc}':
         print('slot %s missing from the template section' % slot); sys.exit(1)
     text = text.replace(slot, val)
 out, on = [], False

@@ -2847,6 +2847,19 @@ contains "55 R3 the composed preface says to search with Grep/Glob when the tool
   "when your tools list them, else \`git grep\`/\`git ls-files\`"
 not_contains "55 R3 the composed preface no longer bans Grep/Glob" "$prefacecontent55" "no Grep/Glob"
 not_contains "55 R4 the composed preface no longer says to probe context fill" "$prefacecontent55" "Probe context fill"
+contains "58 R8 the composed preface starts a worker with worker-start.sh" "$prefacecontent55" \
+  "/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>"
+not_contains "58 R8 the composed preface no longer orders a startup command to run alone" "$prefacecontent55" "Run alone"
+repo58="$(CDPATH='' cd -- "$HERE/../../.." && pwd -P)"
+for cmd58 in "bash scripts/handover/worker-start.sh" "bash $repo58/scripts/handover/worker-start.sh"; do
+  json58="$(jq -cn --arg c "$cmd58 $tmp/h58/N1-doc.md 0123abc effort=high model=claude-sonnet-5-5" --arg d "$repo58" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+  for hook58 in auto-approve-safe-bash block-read-secrets; do
+    rc58=0
+    out58="$(printf '%s' "$json58" | bash "$repo58/scripts/hooks/$hook58.sh" 2>/dev/null)" || rc58=$?
+    check "58 R15 $hook58 exits 0 on ${cmd58#bash }" "$rc58" "0"
+    check "58 R15 ... and neither denies nor asks" "$(printf '%s' "$out58" | grep -c -E '"(deny|ask)"')" "0"
+  done
+done
 
 pfdocs56="$HERE/../../../docs/handover"
 pf56() {
