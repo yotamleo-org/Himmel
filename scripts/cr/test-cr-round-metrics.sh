@@ -194,4 +194,174 @@ check "split default launches absent: cost null" "$(q critic_split.critic.cost_u
 CR_LEDGER="$tmp/split.jsonl" bash "$CM" --now 2026-10-09T00:00:00Z --known "$K" --critic-split --launches "$tmp/nolaunch.jsonl" > "$tmp/l.out" 2>&1
 check "missing --launches exits 2" "$?" "2"
 
+_PK='HIMMEL-'
+FX="$HERE/testdata/cr-round-metrics"; SL="$FX/scorecard-ledger.jsonl"; KN="$FX/known.json"
+printf '{"tickets":[],"slices":[]}\n' > "$tmp/no-slices.json"
+sc() { CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" "$@"; }
+json="$(sc | grep -m1 '^{')"
+
+check "one_round_rate_fixture: 1 of 5 branches passes in one round" "$(q one_round_rate)" "0.2"
+check "one_round_rate_fixture: the all view is the headline" "$(q views.all.one_round_rate)" "0.2"
+check "cap_hit_rate_fixture: 2 of 5 branches pass the cap" "$(q cap_hit_rate)" "0.4"
+check "cap_hit_rate_fixture: the all view" "$(q views.all.cap_hit_rate)" "0.4"
+check "round_quality_fixture: 8 of 10 judged rounds end fixed or agreed" "$(q round_quality.rate)" "0.8"
+check "round_quality_fixture: good rounds" "$(q round_quality.good)" "8"
+check "round_quality_fixture: judged rounds" "$(q round_quality.judged)" "10"
+check "no_cr_only_view: C1 without CodeRabbit-only rounds" "$(q views.no_cr_only.one_round_rate)" "0.6"
+check "no_cr_only_view: C2 without CodeRabbit-only rounds" "$(q views.no_cr_only.cap_hit_rate)" "0.2"
+check "no_cr_only_view: CodeRabbit-only rounds counted" "$(q cr_only_rounds)" "4"
+check "severity_casefold: Important and Critical fold to imp and crit" "$(q findings.by_severity)" '{"crit":2,"imp":10,"sug":2}'
+check "severity_casefold: the total still holds" "$(q findings.total)" "14"
+check "gating_disproved_by_critic_fixture: codex" "$(q gating_disproved_by_critic.codex)" '{"gating":7,"graded":7,"disproved":1,"share":0.143}'
+check "gating_disproved_by_critic_fixture: coderabbit" "$(q gating_disproved_by_critic.coderabbit)" '{"gating":5,"graded":4,"disproved":1,"share":0.25}'
+check "unclassified_share_fixture: 2 of 14 findings no class claims" "$(q unclassified_share)" "0.143"
+check "classes: the owner's classes take the findings" "$(q findings.by_class)" '{"quote-class":9,"timeout-class":3,"other":2}'
+check "repeat_rate_by_class_fixture: quote-class" "$(q repeat_rate_by_class.quote-class)" '{"findings":9,"repeats":8,"rate":0.889}'
+check "repeat_rate_by_class_fixture: timeout-class" "$(q repeat_rate_by_class.timeout-class)" '{"findings":3,"repeats":1,"rate":0.333}'
+check "repeat_rate_by_class_fixture: unclassified is not a class" "$(q repeat_rate_by_class.other)" "undef"
+check "repeat_rate_by_class_fixture: overall repeats" "$(q repeat.vs_earlier_prs.count)" "9"
+check "b2_by_class_fixture: rounds caused by a repeat of the class" "$(q b2_by_class)" '{"quote-class":7}'
+check "b2_by_class_fixture: total" "$(q b2_total)" "7"
+check "later_reviewer_catches_fixture: catch events" "$(q later_reviewer_catches.total)" "3"
+check "later_reviewer_catches_fixture: the denominator is the real findings" "$(q later_reviewer_catches.real_findings)" "10"
+check "later_reviewer_catches_fixture: codex missed 3, caught 0" "$(q later_reviewer_catches.by_reviewer.codex)" '{"missed":3,"caught":0}'
+check "later_reviewer_catches_fixture: coderabbit missed 0, caught 3" "$(q later_reviewer_catches.by_reviewer.coderabbit)" '{"missed":0,"caught":3}'
+check "late_cr_finding_rounds_fixture: round 2+ rounds with a CodeRabbit gating finding" "$(q late_cr_finding_rounds)" "5"
+check "ledger rows before the window stay out" "$(q branches)" "5"
+
+lr="$tmp/later.jsonl"
+{
+  echo '{"kind":"avail","ts":"2026-10-02T00:00:00Z","branch":"fix/l","head":"l1","model":"codex","status":"ok","artifact":"diff","perspective":"off"}'
+  echo '{"kind":"finding","ts":"2026-10-02T01:00:00Z","branch":"fix/l","head":"l2","model":"coderabbit","finding_id":"l-1","severity":"imp","file":"scripts/y.sh","line":7,"verdict":"fixed","artifact":"diff","perspective":"off","round":2,"text":"a later catch"}'
+} > "$lr"
+json="$(CR_LEDGER="$lr" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
+check "later_reviewer_catches_fixture: an ok avail row alone counts as having seen the head" "$(q later_reviewer_catches.by_reviewer.codex)" '{"missed":1,"caught":0}'
+{
+  cat "$lr"
+  echo '{"kind":"finding","ts":"2026-10-02T00:30:00Z","branch":"fix/l","head":"l1","model":"codex","finding_id":"l-0","severity":"imp","file":"scripts/y.sh","line":7,"verdict":"fixed","artifact":"diff","perspective":"off","round":1,"text":"the same line first"}'
+} > "$tmp/later2.jsonl"
+json="$(CR_LEDGER="$tmp/later2.jsonl" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
+check "later_reviewer_catches_fixture: a reviewer that flagged the same line missed nothing" "$(q later_reviewer_catches.by_reviewer.codex.missed)" "0"
+
+json="$(sc --since 2026-10-03T00:00:00Z | grep -m1 '^{')"
+check "since_filter: only branches first seen at or after --since" "$(q branches)" "3"
+check "since_filter: their findings" "$(q findings.total)" "11"
+check "since_filter: the report names the start" "$(q since)" "2026-10-03T00:00:00.000Z"
+
+json="$(sc --split-at 2026-10-03T00:00:00Z,2026-10-05T00:00:00Z | grep -m1 '^{')"
+check "split_at_windows: three windows" "$(q splits | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')" "3"
+check "split_at_windows: first window branches" "$(q splits.0.branches)" "2"
+check "split_at_windows: first window C1" "$(q splits.0.one_round_rate)" "0.5"
+check "split_at_windows: second window branches" "$(q splits.1.branches)" "2"
+check "split_at_windows: second window C2" "$(q splits.1.cap_hit_rate)" "0.5"
+check "split_at_windows: third window starts at the last cut" "$(q splits.2.from)" "2026-10-05T00:00:00.000Z"
+check "split_at_windows: third window branches" "$(q splits.2.branches)" "1"
+check "split_at_windows: a cut inside the window keeps the window's own start" "$(q splits.0.from)" "2026-09-20T00:00:00.000Z"
+
+pb="$(sc --per-branch)"
+check "per_branch_fixture: one JSON line per branch" "$(printf '%s\n' "$pb" | grep -c '^{')" "5"
+check "per_branch_fixture: fix/a" "$(printf '%s\n' "$pb" | sed -n 1p)" '{"branch":"fix/a","rounds":1,"findings":1,"gating_by_critic":{"codex":1},"cr_only_rounds":0}'
+check "per_branch_fixture: fix/c has a mixed round that is not CodeRabbit-only" "$(printf '%s\n' "$pb" | sed -n 3p)" '{"branch":"fix/c","rounds":4,"findings":5,"gating_by_critic":{"coderabbit":1,"codex":3},"cr_only_rounds":0}'
+check "per_branch_fixture: fix/d" "$(printf '%s\n' "$pb" | sed -n 4p)" '{"branch":"fix/d","rounds":2,"findings":2,"gating_by_critic":{"coderabbit":1},"cr_only_rounds":1}'
+check "per_branch_fixture: fix/e" "$(printf '%s\n' "$pb" | sed -n 5p)" '{"branch":"fix/e","rounds":4,"findings":4,"gating_by_critic":{"coderabbit":3,"codex":1},"cr_only_rounds":3}'
+
+json="$(CR_LEDGER="$FX/panel-ledger.jsonl" bash "$CM" --now 2026-11-10T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
+check "panel_secs_per_head_fixture: heads after the 20:38Z cut" "$(q panel_secs_per_head.heads)" "3"
+check "panel_secs_per_head_fixture: p50" "$(q panel_secs_per_head.p50)" "30"
+check "panel_secs_per_head_fixture: p70" "$(q panel_secs_per_head.p70)" "50"
+json="$(sc | grep -m1 '^{')"
+check "panel_secs_per_head_fixture: no attempts reads null, never zero" "$(q panel_secs_per_head.p50)" "null"
+
+mkdir -p "$tmp/mirror"
+cat > "$tmp/prs.json" <<'EOF'
+[{"number":1,"title":"feat(cr): add x","body":"","mergedAt":"2026-10-02T00:00:00Z","headRefName":"fix/a","headRefOid":"a1","mergeCommit":{"oid":"1111111111111111111111111111111111111111"}},
+ {"number":2,"title":"Revert \"feat(cr): add x\" (#1)","body":"","mergedAt":"2026-10-03T00:00:00Z","headRefName":"revert-1","headRefOid":"r1","mergeCommit":{"oid":"2222222222222222222222222222222222222222"}},
+ {"number":3,"title":"feat: other","body":"","mergedAt":"2026-10-04T00:00:00Z","headRefName":"fix/o","headRefOid":"o1","mergeCommit":{"oid":"3333333333333333333333333333333333333333"}}]
+EOF
+json="$(sc --escapes-prs "$tmp/prs.json" --escapes-mirror "$tmp/mirror" | grep -m1 '^{')"
+check "escapes_sure_fixture: a reverted PR is one sure escape" "$(q escapes_sure)" "1"
+json="$(sc | grep -m1 '^{')"
+check "escapes_sure_fixture: no PR list reads null, never zero" "$(q escapes_sure)" "null"
+
+cat > "$tmp/slices.json" <<'EOF'
+{"tickets":["T-1","T-2","T-3","T-4","T-5","T-6","T-7","T-8","T-9"],
+ "slices":[
+  {"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"views.all.one_round_rate","cmp":">=","threshold":0.2,"window_days":14}},
+  {"ticket":"T-2","task":"b","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"round_quality.rate","cmp":">=","threshold":0.95,"window_days":14}},
+  {"ticket":"T-3","task":"c","kind":"slice","merged_at":"2026-10-10T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"round_quality.rate","cmp":">=","threshold":0.95,"window_days":30}},
+  {"ticket":"T-4","task":"d","kind":"measurement"},
+  {"ticket":"T-5","task":"e","kind":"slice","dropped":true},
+  {"ticket":"T-6","task":"f","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":">=","threshold":2,"window_days":0}},
+  {"ticket":"T-7","task":"g","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"views.all.cap_hit_rate","cmp":"<=","threshold":0.5,"relative":true,"baseline_value":0.6,"window_days":14}},
+  {"ticket":"T-8","task":"h","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"views.all.cap_hit_rate","cmp":"<=","threshold":0.5,"relative":true,"window_days":14}}
+ ]}
+EOF
+printf '{"status":"ok","scored_at":"2026-10-02T00:00:00Z"}\n{"status":"ok","scored_at":"2026-10-03T00:00:00Z"}\n{"status":"ok","scored_at":"2026-09-01T00:00:00Z"}\n{"status":"error","scored_at":"2026-10-04T00:00:00Z"}\n' > "$tmp/results2.jsonl"
+printf '{"status":"ok","scored_at":"2026-10-02T00:00:00Z"}\n{"status":"error","scored_at":"2026-10-03T00:00:00Z"}\n' > "$tmp/results1.jsonl"
+slice_verdict() { printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices.find(x=>x.ticket===process.argv[1]);console.log(o?o.verdict:"missing")})' "$1"; }
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/slices.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+check "slice_verdict_keep_revert_open: threshold met after the window is keep" "$(slice_verdict T-1)" "keep"
+check "slice_verdict_keep_revert_open: threshold missed after the window is revert" "$(slice_verdict T-2)" "revert"
+check "slice_verdict_keep_revert_open: a window still running is open" "$(slice_verdict T-3)" "open"
+check "slice_verdict_keep_revert_open: a measurement row is measurement" "$(slice_verdict T-4)" "measurement"
+check "slice_verdict_keep_revert_open: a dropped row is dropped" "$(slice_verdict T-5)" "dropped"
+check "slice_verdict_keep_revert_open: a relative threshold uses the baseline value" "$(slice_verdict T-7)" "revert"
+check "slice_verdict_keep_revert_open: a relative threshold with no baseline value stays open" "$(slice_verdict T-8)" "open"
+check "slice_verdict_keep_revert_open: the measured value is printed" "$(printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).slices.find(x=>x.ticket==="T-2").value))')" "0.8"
+check "enabler_kept_on_baseline_rows: 2 ok rows after the merge keep the enabler" "$(slice_verdict T-6)" "keep"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/slices.json" --results "$tmp/results1.jsonl" | grep -m1 '^{')"
+check "enabler_kept_on_baseline_rows: 1 ok row leaves it open" "$(slice_verdict T-6)" "open"
+
+cs() { bash "$CM" --check-slices --slices "$tmp/cs.json" "$@" > "$tmp/cs.out" 2>&1; echo $?; }
+cat > "$tmp/cs.json" <<'EOF'
+{"tickets":["T-1","T-2","T-3","T-4"],
+ "slices":[
+  {"ticket":"T-1","task":"a","kind":"slice","merged_at":null,"baseline":"SCORECARD-BASELINE","keep":{"metric":"round_quality.rate","cmp":">=","threshold":0.9,"window_days":14}},
+  {"ticket":"T-2","task":"b","kind":"slice","merged_at":null,"baseline":"SCORECARD-BASELINE"},
+  {"ticket":"T-3","task":"c","kind":"slice","merged_at":null,"keep":{"metric":"round_quality.rate","cmp":">=","threshold":0.9,"window_days":14}},
+  {"ticket":"T-5","task":"d","kind":"measurement"}
+ ]}
+EOF
+check "unregistered_merged_slice_fails: a ticket in the list with no row fails the title" "$(cs --pr-title 'feat(cr): [T-4] one more slice')" "1"
+check "unregistered_merged_slice_fails: the refusal names the key" "$(grep -c 'T-4' "$tmp/cs.out")" "1"
+check "unregistered_merged_slice_fails: a title with a complete row passes" "$(cs --pr-title 'feat(cr): [T-1] a slice')" "0"
+check "unregistered_merged_slice_fails: a key outside the list passes" "$(cs --pr-title 'fix: [OTHER-5] unrelated')" "0"
+check "unregistered_merged_slice_fails: a title with no key passes" "$(cs --pr-title 'chore: no key at all')" "0"
+check "slice_without_keep_line_refused: a slice row with no keep fails its title" "$(cs --pr-title 'feat(cr): [T-2] no keep line')" "1"
+check "slice_without_baseline_refused: a slice row with no baseline fails its title" "$(cs --pr-title 'feat(cr): [T-3] no baseline')" "1"
+check "check-slices: a title may carry more than one key" "$(cs --pr-title 'feat(cr): [T-1] [T-4] two keys')" "1"
+check "check-slices: with no title the whole file is checked and an incomplete row fails" "$(cs)" "1"
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"measurement"}]}\n' > "$tmp/cs.json"
+check "check-slices: with no title a complete file passes" "$(cs)" "0"
+check "check-slices: a measurement row needs neither keep nor baseline" "$(cs --pr-title 'feat: [T-1] measured')" "0"
+printf '{"project":"EV","tickets":[5,6],"slices":[{"ticket":5,"task":"a","kind":"measurement"}]}\n' > "$tmp/cs.json"
+check "check-slices: a ticket number is read under the file's project key and refuses a title with no row" "$(cs --pr-title 'feat: [EV-6] numbered')" "1"
+check "check-slices: a ticket number with a row passes its title" "$(cs --pr-title 'feat: [EV-5] numbered')" "0"
+check "check-slices: the shipped slice file is complete" "$(bash "$CM" --check-slices >/dev/null 2>&1; echo $?)" "0"
+check "check-slices: the shipped file registers this scorecard's own ticket" "$(bash "$CM" --check-slices --pr-title "feat(cr): [${_PK}9041] one review scorecard" >/dev/null 2>&1; echo $?)" "0"
+printf '{oops' > "$tmp/cs.json"
+check "check-slices: an unparsable slice file fails" "$(cs --pr-title 'feat: [T-1] x')" "2"
+check "check-slices: needs no ledger" "$(cd "$tmp" && env -u CR_LEDGER GIT_CEILING_DIRECTORIES="$tmp/.." bash "$CM" --check-slices --slices "$tmp/no-slices.json" --pr-title 'feat: [X-1] y' >/dev/null 2>&1; echo $?)" "0"
+
+mkdir -p "$tmp/cr"
+cat > "$tmp/cr/bundle.jsonl" <<'EOF'
+{"pr":10,"runs":[{"id":1,"head_sha":"h10","created_at":"2026-11-01T10:00:00Z","conclusion":"success","jobs":[]}],"statuses":{"h10":[{"state":"success","description":"Review completed","created_at":"2026-11-01T10:12:00Z"}]},"reviews":[{"commit_id":"h10","actionable":3}],"rate_limits":[]}
+{"pr":11,"runs":[{"id":2,"head_sha":"h11","created_at":"2026-11-01T10:00:00Z","conclusion":"success","jobs":[]}],"statuses":{},"reviews":[],"rate_limits":["2026-11-01T10:05:00Z"]}
+{"pr":12,"runs":[{"id":3,"head_sha":"h12","created_at":"2026-11-01T10:00:00Z","conclusion":"success","jobs":[]}],"statuses":{"h12":[{"state":"success","description":"Review completed","created_at":"2026-11-01T10:30:00Z"}]},"reviews":[],"rate_limits":[]}
+{"pr":13,"runs":[{"id":4,"head_sha":"h13","created_at":"2026-11-01T10:00:00Z","conclusion":"success","jobs":[]}],"statuses":{"h13":[{"state":"success","description":"Review skipped","created_at":"2026-11-01T10:01:00Z"}]},"reviews":[],"rate_limits":[]}
+EOF
+printf '10\tscripts/ci/core-x.sh\n10\tdocs/a.md\n11\tscripts/ci/core-y.sh\n12\tscripts/lib/trusted.sh\n13\tdocs/readme.md\n' > "$tmp/cr/pr-files.tsv"
+printf '^scripts/ci/core-[xy][.]sh$\n' > "$tmp/cr/core-paths.txt"
+printf '# a comment\n^scripts/lib/trusted[.]sh$\n' > "$tmp/cr/trust-paths.txt"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" --pr-files "$tmp/cr/pr-files.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" | grep -m1 '^{')"
+check "rate_limited_from_bundle: one head read as rate limited" "$(q coderabbit.rate_limited)" "1"
+check "rate_limited_from_bundle: the head states are the bundle's" "$(q coderabbit.heads)" '{"total":4,"flagged":1,"clean":1,"skipped":1,"rate_limited":1,"absent":0}'
+check "rate_limited_from_bundle: latency p50, p70, p90" "$(q coderabbit.latency_min)" '{"n":2,"p50":12,"p70":30,"p90":30}'
+check "reviewed_share_by_tier_fixture: Deep" "$(q coderabbit.reviewed_share_by_tier.deep)" '{"prs":2,"reviewed":1,"share":0.5,"unreviewed_share":0.5}'
+check "reviewed_share_by_tier_fixture: Standard" "$(q coderabbit.reviewed_share_by_tier.standard)" '{"prs":1,"reviewed":1,"share":1,"unreviewed_share":0}'
+check "reviewed_share_by_tier_fixture: Light" "$(q coderabbit.reviewed_share_by_tier.light)" '{"prs":1,"reviewed":0,"share":0,"unreviewed_share":1}'
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" | grep -m1 '^{')"
+check "reviewed_share_by_tier_fixture: no PR file list means no tiers, never a guess" "$(q coderabbit.reviewed_share_by_tier)" "null"
+check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
+
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

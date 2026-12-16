@@ -258,7 +258,10 @@ if (MODE === "classify") {
     const c = classes.find((k) => attributed(k, r, true));
     lines.push(`${r.finding_id ?? ""}\t${c ? c.id : "unclassified"}`);
   }
-  if (lines.length) console.log(lines.join("\n"));
+  const buf = Buffer.from(lines.length ? lines.join("\n") + "\n" : "");
+  for (let off = 0; off < buf.length;) {
+    try { off += fs.writeSync(1, buf, off); } catch (e) { if (e.code !== "EAGAIN") throw e; }
+  }
   process.exit(0);
 }
 

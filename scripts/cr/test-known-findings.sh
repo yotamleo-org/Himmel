@@ -295,6 +295,8 @@ lad_spread="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" CR_LEDGER="$tmp/promo-led
 check "classify_matches_ladder: the classified count equals the ladder's recurrences" "$cl_spread" "$lad_spread"
 KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify < /dev/null > "$tmp/cl-empty.out" 2>&1; check "classify: empty input exits 0" "$?" "0"
 check "classify: empty input prints nothing" "$(wc -c < "$tmp/cl-empty.out" | tr -d ' ')" "0"
+awk 'BEGIN { for (i = 1; i <= 20000; i++) printf "{\"kind\":\"finding\",\"finding_id\":\"big-%d\",\"file\":\"spread/a.sh\",\"text\":\"a needle here\"}\n", i }' > "$tmp/cl-big.jsonl"
+check "classify: a large input prints one line per row, none lost to a closed pipe" "$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify < "$tmp/cl-big.jsonl" | wc -l | tr -d ' ')" "20000"
 printf 'not json\n' | KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify >/dev/null 2>&1; check "classify: a non-JSON line exits 2, not a silent skip" "$?" "2"
 
 KNOWN_FINDINGS_FILE="$HERE/testdata/known-findings-prompt/classes.json" bash "$SCRIPT" --prompt > "$tmp/prompt-frozen.txt" 2>&1

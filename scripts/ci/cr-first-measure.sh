@@ -8,7 +8,7 @@
 #   pr=<n> runs=R superseded=S cr_superseded=C cr_superseded_jobs=J cr_superseded_min=M
 #   cr-first: prs=P runs=R superseded=S cr_superseded=C
 #   cr-first: heads=H flagged=F clean=K skipped=K rate_limited=L absent=A
-#   cr-first: review_latency_min n=N median=X p90=Y
+#   cr-first: review_latency_min n=N median=X p90=Y p70=Z
 #   cr-first: cr_superseded_jobs=J cr_superseded_min=M superseded_jobs=J superseded_min=M total_jobs=J total_min=M jobs_per_pr=X
 #
 # superseded    = a later run on this PR is at a different head.
@@ -88,7 +88,7 @@ map(
   ($prs[] | "pr=\(.pr) runs=\(.rows | length) superseded=\([.rows[] | select(.superseded)] | length) cr_superseded=\([.rows[] | select(.cr)] | length) cr_superseded_jobs=\([.rows[] | select(.cr) | .jobs] | add // 0) cr_superseded_min=\([.rows[] | select(.cr) | .mins] | add // 0 | fmt)"),
   "cr-first: prs=\($prs | length) runs=\($all | length) superseded=\([$all[] | select(.superseded)] | length) cr_superseded=\([$all[] | select(.cr)] | length)",
   "cr-first: heads=\($heads | length)" + ([["flagged","clean","skipped","rate_limited","absent"][] as $s | " \($s)=\([$heads[] | select(.state == $s)] | length)"] | add),
-  "cr-first: review_latency_min n=\($lat | length) median=\($lat | pct(0.5)) p90=\($lat | pct(0.9))",
+  "cr-first: review_latency_min n=\($lat | length) median=\($lat | pct(0.5)) p90=\($lat | pct(0.9)) p70=\($lat | pct(0.7))",
   (burn(.cr) as $c | burn(.superseded) as $s | burn(true) as $t
    | "cr-first: cr_superseded_jobs=\($c.j) cr_superseded_min=\($c.m | fmt) superseded_jobs=\($s.j) superseded_min=\($s.m | fmt) total_jobs=\($t.j) total_min=\($t.m | fmt) jobs_per_pr=\(if ($prs | length) > 0 then $t.j / ($prs | length) | fmt else "n/a" end)")
 '

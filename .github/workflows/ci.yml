@@ -293,6 +293,13 @@ jobs:
           else
             bash scripts/ci/check-commit-range.sh
           fi
+      - id: review-slice-registered
+        name: A review-system slice PR has a complete row in review-slices.json
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        timeout-minutes: 5
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash scripts/cr/cr-round-metrics.sh --check-slices --pr-title "$PR_TITLE"
       - id: commit-lint__platforms
         name: Branch carries Platforms tested on shell/script diffs
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
