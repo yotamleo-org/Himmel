@@ -2,13 +2,21 @@
 
 worktree_prune_under() {
     [ "$#" -ge 2 ] && [ -n "${1-}" ] && [ -n "${2-}" ] || return 0
-    /usr/bin/env -i PATH="${PATH:-/usr/bin:/bin}" LC_ALL=C bash --noprofile --norc -s -- "$1" "$2" <<'__WPS_EOF__'
+    /usr/bin/env -i PATH="${PATH:-/usr/bin:/bin}" LC_ALL=C "${BASH:-/bin/bash}" --noprofile --norc -s -- "$1" "$2" <<'__WPS_EOF__'
+left="$PATH:" PATH=""
+while [ -n "$left" ]; do
+    dir="${left%%:*}" left="${left#*:}"
+    case "$dir" in /*) PATH="${PATH:+$PATH:}$dir" ;; esac
+done
+[ -n "$PATH" ] || PATH=/usr/bin:/bin
+export PATH
 canon() (
     rest="${1#/}/" tail=""
     cd -P -- / || exit 1
     while [ -n "$rest" ]; do
         seg="${rest%%/*}" rest="${rest#*/}"
         [ -n "$seg" ] || continue
+        [ "${#seg}" -le 255 ] || exit 1
         if [ -n "$tail" ]; then
             case "$seg" in .|..) exit 1 ;; esac
             tail="$tail/$seg"

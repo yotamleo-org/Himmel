@@ -265,6 +265,23 @@ worktree_prune_under "$repo" "$tmp/scratch"
 check "a gitdir holding a NUL byte is preserved" test -d "$admin/nul-wt"
 check "a gitdir with an extra trailing newline is preserved" test -d "$admin/blank-wt"
 
+hij="$tmp/hij"
+other_repo "$hij" "$hij/.git" component-wt || exit 1
+printf '%s\n' "$tmp/scratch/$(printf '%0256d' 0)/.git" > "$hij/.git/worktrees/component-wt/gitdir"
+worktree_prune_under "$hij" "$tmp/scratch"
+check "a path with a component too long to test is preserved" test -d "$hij/.git/worktrees/component-wt"
+
+for tool in git bash env wc; do
+    printf '#!/bin/sh\necho hit >> "%s"\nexit 1\n' "$tmp/hijacked" > "$hij/$tool" && chmod +x "$hij/$tool" || exit 1
+done
+for lead in .: : ../hij:; do
+    mkdir -p "$hij/.git/worktrees/path-w" && printf '%s\n' "$tmp/scratch/gone/.git" > "$hij/.git/worktrees/path-w/gitdir" || exit 1
+    rm -f "$tmp/hijacked"
+    (cd "$hij" && PATH="$lead$PATH" && worktree_prune_under "$hij" "$tmp/scratch")
+    check "a '$lead' PATH entry cannot run a program from the repo" absent "$tmp/hijacked"
+    check "a '$lead' PATH entry does not stop the prune" absent "$hij/.git/worktrees/path-w"
+done
+
 plant moved-wt "$tmp/scratch/gone/.git"
 mv "$admin" "$tmp/real-worktrees"
 ln -s "$tmp/real-worktrees" "$admin"
