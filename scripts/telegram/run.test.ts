@@ -1,10 +1,18 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, test, afterAll } from "bun:test";
 import { buildRunArgs, DEFAULT_MODEL, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, withSessionId, writeLaunchRecord } from "./run";
 import { spawn, spawnSync } from "bun";
 import { loadProfiles, type Profile } from "./profiles";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+const scratchDirs: string[] = [];
+afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
+const scratch = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+};
 
 beforeEach(() => { delete process.env.TELEGRAM_CLAUDE_MODEL; });
 
@@ -494,7 +502,7 @@ test("profiles: an unprofiled chat keeps today's tools; general adds web back; f
 });
 
 const legacyConf = (value: unknown, raw?: string) => {
-  const d = mkdtempSync(join(tmpdir(), "legacy-conf-"));
+  const d = scratch("legacy-conf-");
   writeFileSync(join(d, "config.json"), raw ?? JSON.stringify(value === undefined ? { telegram: {} } : { telegram: { bridgeLegacyChats: value } }));
   return d;
 };
@@ -544,7 +552,7 @@ test("T19 (d): a malformed key or config falls back to the envelope, logs loudly
   expect(broken.logged.join("\n")).toContain("telegram.bridgeLegacyChats");
   const absent = withErrLog(() => isLegacyBridgeChat(7, legacyConf(undefined)));
   expect(absent).toEqual({ out: false, logged: [] });
-  const noFile = withErrLog(() => isLegacyBridgeChat(7, mkdtempSync(join(tmpdir(), "legacy-none-"))));
+  const noFile = withErrLog(() => isLegacyBridgeChat(7, scratch("legacy-none-")));
   expect(noFile).toEqual({ out: false, logged: [] });
 });
 

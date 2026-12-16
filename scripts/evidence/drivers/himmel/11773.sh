@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: T3 instances get a disk TMPDIR, and tmp-reap removes unused /tmp scratch files and empty session dirs while keeping held ones and session.t3-*.
+# evidence: T3 instances get a disk TMPDIR, and tmp-reap removes unused /tmp scratch files, test leftovers (cgroup-*, status-drift-state) and empty session dirs while keeping held ones and session.t3-*.
 # not-shown: a live T3 server reading these settings, the real T3 settings file, the real /tmp, the cron install, and macOS.
-# mutate: scripts/t3/provider-instances.sh:415
+# mutate: scripts/tmp-reap.sh:53
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -35,6 +35,7 @@ want="$want TMPDIR=<work>/disk/session.t3-$id"
 
 echo "2. tmp-reap --apply over a scratch /tmp and temp root"
 for f in gh-read.unused gh-read.held tmp.other; do printf 'x\n' >"$work/tmp/$f"; touch -t 200001010000 "$work/tmp/$f"; done
+for f in cgroup-order-unused status-drift-state.unused; do printf 'x\n' >"$work/tmp/$f"; touch -t 200001010000 "$work/tmp/$f"; done
 mkdir -p "$work/disk/session.empty"
 touch -d '3 hours ago' "$work/disk/session.empty"
 touch -t 200001010000 "$t3dirp"
@@ -56,7 +57,10 @@ held="$(state "$work/tmp/gh-read.held")"
 other="$(state "$work/tmp/tmp.other")"
 empty="$(state "$work/disk/session.empty")"
 t3dir="$(state "$t3dirp")"
+left="$(state "$work/tmp/cgroup-order-unused")/$(state "$work/tmp/status-drift-state.unused")"
+echo "   test leftovers cgroup-order/status-drift-state: $left"
 echo "   exit $rc: unused gh-read file $unused, held file $held, tmp.* $other, empty session $empty, session.t3 $t3dir"
 [ "$rc" = 0 ] || { sed "s|$work|<work>|g" "$work/reap.out"; fail "tmp-reap exited $rc"; }
 [ "$unused $held $other $empty $t3dir" = "removed kept kept removed kept" ] || fail "the reaper left or removed the wrong entries"
+[ "$left" = "removed/removed" ] || fail "the reaper left unused test leftovers in /tmp"
 echo "EVIDENCE-CLAIM holds"

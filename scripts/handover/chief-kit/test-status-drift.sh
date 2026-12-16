@@ -2848,5 +2848,9 @@ check "DV14b the awk program that reads statusCategory starts once, as it does f
 check "DV14b the jq and python3 starts do not grow with the candidates" "$(dv_cnt jq.all)/$(dv_cnt python3.all)" "$small_jq/$small_py"
 check "DV14b the gh and Jira stub calls do not grow with the candidates" "$(grep -c . "$STUB_LOG")" "$small_stub"
 
+dv_clean; dv_many_owed 1 1; mkdir -p "$tmp/leak"
+TMPDIR="$tmp/leak" dv_drift
+check "DV15 a run with a proof pass leaves nothing in TMPDIR" "$(find "$tmp/leak" -mindepth 1 -maxdepth 1 | sed 's#.*/##; s/\.[A-Za-z0-9]*$//' | sort | tr '\n' ' ')" ""
+
 echo "---"
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }

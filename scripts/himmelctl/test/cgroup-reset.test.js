@@ -7,11 +7,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const scratchDirs = [];
+process.on('exit', () => scratchDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+function scratch(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+}
+
 const BIN = path.join(__dirname, '..', 'bin.js');
 const DEFAULTS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
 
 function box() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-reset-'));
+  const dir = scratch('cgroup-reset-');
   const calls = path.join(dir, 'calls');
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
