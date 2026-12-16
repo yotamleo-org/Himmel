@@ -28,6 +28,8 @@ trap 'rm -rf "$tmp"' EXIT
 while IFS= read -r v; do unset "$v"; done <<< "$(git rev-parse --local-env-vars)"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
+( . "$CI_DIR/../lib/himmel-tmp.sh" && himmel_tmp_root >/dev/null ) || export HIMMEL_TMP_ROOT="$tmp/himmel_tmp"
+
 home="$tmp/home"
 repo="$tmp/repo"
 sibling="$home/.t3/sibling-wt"
