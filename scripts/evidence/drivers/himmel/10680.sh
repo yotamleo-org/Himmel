@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A suite that printed [PASS] with a live-state WARN is absent from the macOS failed-suite list even when an earlier run left its log in FAIL_LOG_DIR, while a suite that printed [FAIL] stays listed.
 # not-shown: a real macos-cadence run on the self-hosted runner, and the breakage record the workflow uploads
+# mutate: scripts/ci/run-shell-tests.sh:3105
 set -uo pipefail
 umask 077
 
@@ -21,12 +22,13 @@ printf '#!/usr/bin/env bash\necho "0 3 * * * fake-job"\n' > "$w/realbin/crontab"
 chmod +x "$w/realbin/crontab"
 
 echo "== an earlier run left the passing suite's log behind"
-printf 'old failure\n[LIVE-STATE] scheduler call: crontab -l\n' > "$logs/scripts_sci_stest-macos-breakage.sh.log"
+printf 'old failure\n[LIVE-STATE] scheduler call: crontab -l\n' > "$logs/scripts_sci_stest-macos-breakage.sh.log" || fail "cannot seed stale log"
 
 echo "== run: the first suite passes with a live-state WARN, the second fails"
 out="$(cd "$w" && PATH="$w/realbin:$PATH" FAIL_LOG_DIR="$logs" SUITE_TIMEOUT=60 SUITE_JOBS=1 SUITE_LIVE_HARD="" \
     HIMMEL_TMP_ROOT="$w/tmp-root" env -u SUITE_TIER_MODE bash "$root/scripts/ci/run-shell-tests.sh" "$sb" 2>&1)"
 grep -E '^\[(PASS|FAIL|LIVE-STATE)' <<< "${out//$w/W}" | sed 's/^/  /' || tail -15 <<< "${out//$w/W}"
+grep -qE '^\[LIVE-STATE\].*test-macos-breakage\.sh' <<< "$out" || fail "missing live-state warning"
 grep -qE '^\[PASS\] .*test-macos-breakage\.sh' <<< "$out" || fail "the leaking suite did not print [PASS]"
 grep -qE '^\[FAIL\] .*test-run-shell-tests\.sh' <<< "$out" || fail "the failing suite did not print [FAIL]"
 
