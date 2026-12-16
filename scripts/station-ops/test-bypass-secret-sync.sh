@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a secret-sync stores one named key only on the go code and never prints its value.
 set -uo pipefail
 unset HIMMEL_WORKER_SESSION_TABS HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY KSTUB_DROP_STORE
 
@@ -13,7 +14,7 @@ assert_contains() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1" "$3" ;; esac;
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/bypass-secret-sync-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+TMP="$(mktemp -d -t bypass-secret-sync-test.XXXXXX)" || { echo "FAIL: mktemp"; exit 1; }
 TMP="$(CDPATH='' cd -- "$TMP" && pwd -P)"
 tmp=$TMP
 DPID=""
