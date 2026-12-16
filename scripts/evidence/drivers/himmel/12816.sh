@@ -13,8 +13,8 @@ repo=$(mktemp -d "${TMPDIR:?}/judge-go.XXXXXX") || setup_error # prim-ok: isolat
 trap 'rm -rf "$repo"' EXIT
 cd "$repo" || setup_error
 export HOME="$repo"
-export GIT_CONFIG_GLOBAL=/dev/null
-export GIT_CONFIG_SYSTEM=/dev/null
+unset XDG_CONFIG_HOME
+export GIT_CONFIG_NOSYSTEM=1
 git init -qb main || setup_error
 git config user.email evidence || setup_error
 git config user.name evidence || setup_error
