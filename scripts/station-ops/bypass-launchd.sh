@@ -1212,7 +1212,8 @@ if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
 orig = b"".join(iter(lambda: os.read(fd, 65536), b""))
 if hashlib.sha256(orig).hexdigest() != want:
     sys.exit(1)
-out = grant.encode()
+add = (b"" if orig.endswith(b"\n") else b"\n") + grant.encode()
+out = add
 while out:
     out = out[os.write(fd, out):]
 os.fsync(fd)
@@ -1220,7 +1221,7 @@ lst = os.lstat(path)
 if not stat.S_ISREG(lst.st_mode) or (lst.st_dev, lst.st_ino, lst.st_nlink) != (st.st_dev, st.st_ino, 1):
     sys.exit(1)
 os.lseek(fd, 0, os.SEEK_SET)
-if b"".join(iter(lambda: os.read(fd, 65536), b"")) != orig + grant.encode():
+if b"".join(iter(lambda: os.read(fd, 65536), b"")) != orig + add:
     sys.exit(1)
 PY
 }

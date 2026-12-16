@@ -404,6 +404,24 @@ assert_eq "W hard link: alias unchanged" "yes" "$(cmp -s "$G/alias" "$G/good" &&
 assert_eq "W the checked file: written" "0" "$(grant "$G/good" "$want")"
 assert_eq "W the checked file: grant appended" "kind=secret-sync granted_at=x" "$(tr '\n' ' ' < "$G/good" | sed 's/ $//')"
 
+printf 'kind=secret-sync' > "$G/bare"
+bare=$( { sha256sum "$G/bare" 2>/dev/null || shasum -a 256 "$G/bare"; } | cut -d' ' -f1)
+assert_eq "W no final newline: written" "0" "$(grant "$G/bare" "$bare")"
+assert_eq "W no final newline: grant on its own line" "kind=secret-sync
+granted_at=x" "$(cat "$G/bare")"
+
+echo "== a request with no final newline"
+setup bare
+kr_seed "$NAME" "$STALE"
+start
+printf 'kind=secret-sync\nname=%s\nchief=HIMMEL-nextleg-chief\nrecommend=go' "$NAME" > "$Q/b1.req"
+wait_for "$D/sent" " → sync " || fail "L1 the ask was sent" "$(cat "$D/sent" 2>/dev/null)"
+reply "$OPERATOR" "$OPERATOR" "go $(ask_code)"
+wait_for "$D/sent" "stored $NAME" || fail "L2 the reply says stored" "$(cat "$D/sent" 2>/dev/null)"
+stop
+assert_eq "L3 the last request line is intact" "1" "$(grep -c '^recommend=go$' "$Q/b1.req.done")"
+assert_eq "L3 the grant starts its own line" "1" "$(grep -c '^granted_at=' "$Q/b1.req.done")"
+
 echo "== a dependency swapped under the pin check"
 REAL_GIT=$(command -v git)
 GBIN="$TMP/gitbin"; mkdir -p "$GBIN"
