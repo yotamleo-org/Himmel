@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: uninstall removes the whole project trust entry the install created, and keeps one that was there before install
+# evidence: uninstall removes an install-created trust entry only when known empty defaults remain, keeping unknown keys and earlier entries
 # verify: fix
-# mutate: scripts/lib/provenance-read.sh:566
+# mutate: scripts/lib/provenance-read.sh:571
 set -u
 # not-shown: a real Claude Code session filling the entry with its defaults (https://docs.anthropic.com/en/docs/claude-code/overview); the defaults are written by hand
 
@@ -54,5 +54,26 @@ remove_trust
 [ "$(jq -c '.projects."/proj" | has("allowedTools")' "$cfg")" = "true" ] || fail "an entry that pre-existed install was removed"
 [ "$(jq -c '.projects."/proj" | has("hasTrustDialogAccepted")' "$cfg")" = "false" ] || fail "the trust key was left"
 echo "pre-existing entry: kept, minus the trust key"
+rm -rf "$HIMMEL_PROVENANCE_DIR"
+mine='{"mineF":false,"mine0":0,"mineS":"","mineA":[],"mineO":{}}'
+jq -n --argjson d "$defaults" --argjson m "$mine" '{projects: {"/proj": ({hasTrustDialogAccepted: true} + $d + $m)}}' > "$cfg"
+record true
+remove_trust
+[ "$(jq -S -c '.projects."/proj"' "$cfg")" = "$(jq -n -S -c --argjson d "$defaults" --argjson m "$mine" '$d + $m')" ] \
+    || fail "unknown keys at empty values did not survive: $(jq -c '.projects' "$cfg")"
+echo "unknown keys at empty values: kept, minus the trust key"
+
+rm -rf "$HIMMEL_PROVENANCE_DIR"
+jq -n '{projects: {"/proj": {mine: true, allowedTools: []}}}' > "$cfg"
+( prov_begin --writer himmelctl-bin.js -- seed >/dev/null
+  prov_record create json-key "$cfg" --unit '/projects/~1proj/mine' --scope user --class code \
+    --writer himmelctl-bin.js --row other-row --pre-absent --post-json true --field parent_created=true >/dev/null
+  prov_end ok >/dev/null )
+prov_read_load || fail "ledger did not load"
+u="$(prov_read_units --path "$cfg" --row other-row --kind json-key | head -n1)"
+[ -n "$u" ] || fail "no other-row unit in the ledger"
+prov_read_apply "$u" remove || fail "apply remove failed"
+[ "$(jq -c '.projects."/proj"' "$cfg")" = '{"allowedTools":[]}' ] || fail "a non-trust removal swept the parent"
+echo "non-trust removal: parent kept"
 echo "EVIDENCE-CLAIM holds"
 exit 0

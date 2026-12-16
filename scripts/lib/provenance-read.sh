@@ -559,11 +559,16 @@ prov_read_apply() {
             patharr=$(_provread_ptr_path "$ptr") || return 1
             if [ ! -f "$path" ] || ! jq -e . "$path" >/dev/null 2>&1; then _provread_err "$path is not valid JSON -- refusing to modify"; return 1; fi
             if [ "$action" = "remove" ]; then
-                local pcreated
+                local pcreated row
                 pcreated=$(printf '%s' "$u" | jq '.fields.parent_created == true')
-                jq --argjson p "$patharr" --argjson pc "$pcreated" '
-                    delpaths([$p])
-                    | if ($pc and ($p|length) > 1 and ((getpath($p[:-1]) // null) | type == "object" and all(.[]; . == null or . == false or . == 0 or . == "" or . == [] or . == {}))) then delpaths([$p[:-1]]) else . end
+                row=$(printf '%s' "$u" | jq -r '.row // ""')
+                jq --argjson p "$patharr" --argjson pc "$pcreated" --arg row "$row" '
+                    {allowedTools: [], mcpContextUris: [], mcpServers: {}, enabledMcpjsonServers: [],
+                     disabledMcpjsonServers: [], projectOnboardingSeenCount: 0,
+                     hasClaudeMdExternalIncludesApproved: false, hasClaudeMdExternalIncludesWarningShown: false} as $claude_trust_defaults
+                    | ($row == "workspace-trust" and ($p|length) == 3 and $p[0] == "projects") as $trust
+                    | delpaths([$p])
+                    | if ($pc and ($p|length) > 1 and ((getpath($p[:-1]) // null) | type == "object" and (. == {} or ($trust and (to_entries | all(.[]; . as $e | ($claude_trust_defaults | has($e.key)) and $claude_trust_defaults[$e.key] == $e.value)))))) then delpaths([$p[:-1]]) else . end
                 ' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
             else
                 local backup val eff_sha

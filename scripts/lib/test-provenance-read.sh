@@ -362,6 +362,47 @@ prov_read_apply "$u" remove
 check "json-key remove control: a parent that pre-existed is kept even when only defaults remain" "$(jq -c . "$C1")" '{"projects":{"/p":{"allowedTools":[]}}}'
 prov_read_cleanup
 
+n=0
+for v in false 0 '""' '[]' '{}' null; do
+    n=$((n + 1))
+    reset
+    printf '{"projects":{"/p":{"hasTrustDialogAccepted":true,"allowedTools":[],"customFeatureEnabled":%s}}}' "$v" > "$C1"
+    prov_begin --iid "P6-$n" --writer t
+    prov_record create json-key "$C1" --unit /projects/~1p/hasTrustDialogAccepted --pre-absent --post-json true \
+        --field parent_created=true --scope user --class code --row workspace-trust
+    prov_end ok
+    prov_read_load
+    u=$(u_for --path "$C1")
+    prov_read_apply "$u" remove
+    check "json-key remove: an unknown key set to $v keeps the created parent" "$(jq -c . "$C1")" \
+        "$(jq -c -n --argjson v "$v" '{projects: {"/p": {allowedTools: [], customFeatureEnabled: $v}}}')"
+    prov_read_cleanup
+done
+
+reset
+printf '%s' '{"projects":{"/p":{"hasTrustDialogAccepted":true,"projectOnboardingSeenCount":false}}}' > "$C1"
+prov_begin --iid P7 --writer t
+prov_record create json-key "$C1" --unit /projects/~1p/hasTrustDialogAccepted --pre-absent --post-json true \
+    --field parent_created=true --scope user --class code --row workspace-trust
+prov_end ok
+prov_read_load
+u=$(u_for --path "$C1")
+prov_read_apply "$u" remove
+check "json-key remove: a known key holding another empty value keeps the created parent" "$(jq -c . "$C1")" '{"projects":{"/p":{"projectOnboardingSeenCount":false}}}'
+prov_read_cleanup
+
+reset
+printf '%s' '{"projects":{"/p":{"mine":true,"allowedTools":[]}}}' > "$C1"
+prov_begin --iid P8 --writer t
+prov_record create json-key "$C1" --unit /projects/~1p/mine --pre-absent --post-json true \
+    --field parent_created=true --scope user --class code --row other-row
+prov_end ok
+prov_read_load
+u=$(u_for --path "$C1")
+prov_read_apply "$u" remove
+check "json-key remove: a non-workspace-trust unit does not sweep a parent holding empty keys" "$(jq -c . "$C1")" '{"projects":{"/p":{"allowedTools":[]}}}'
+prov_read_cleanup
+
 reset
 S2="$w/settings2.json"
 printf '{}\n' > "$S2"
