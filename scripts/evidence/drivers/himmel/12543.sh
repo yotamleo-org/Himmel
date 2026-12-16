@@ -19,7 +19,7 @@ echo "   exit $rc"
 other="$(printf '%s\n' "$out" | grep '^FAIL - ' | grep -v '^FAIL - I6 Test: ')"
 [ -z "$other" ] || fail "a suite row other than the base-history rows failed"
 if [ "$rc" -ne 0 ]; then
-    printf '%s\n' "$out" | grep -q '^FAIL - I6 Test: this clone holds the base commit ' || fail "the suite exited $rc and its base commit is present"
+    printf '%s\n' "$out" | grep -q '^FAIL - I6 Test: this clone holds the base commit ' || fail "the suite exited $rc without the expected missing-history row"
     history_rows="$(printf '%s\n' "$out" | grep -c '^FAIL - I6 Test: ')"
     [ "$(printf '%s\n' "$out" | tail -n 1)" = "$history_rows FAILED" ] || fail "the suite exited $rc before its summary"
 fi

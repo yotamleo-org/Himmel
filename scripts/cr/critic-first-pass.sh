@@ -1029,8 +1029,9 @@ _cfp_gemini_invoke() {
 }
 
 _cfp_codex_pem() {
-    awk '
+    awk -v perline="${1:-0}" '
         {
+            if (perline) inkey = 0
             line = $0; out = ""; hit = 0
             while (1) {
                 if (inkey) {
@@ -1047,7 +1048,7 @@ _cfp_codex_pem() {
 }
 
 _cfp_codex_scrub() {
-    _cfp_codex_pem | sed -E \
+    _cfp_codex_pem "${1:-0}" | sed -E \
         -e 's/[0-9]{8,10}:[A-Za-z0-9_-]{35}/[REDACTED]/g' \
         -e 's/(Bearer|bearer) [A-Za-z0-9._-]{16,}/\1 [REDACTED]/g' \
         -e 's/sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}/[REDACTED]/g' \
@@ -1089,7 +1090,7 @@ _cfp_codex_relay() {
                     echo_left > 0 { echo_left--; next }
                     n >= 2 && !seen && $0 == "user" { seen = 1; echo_left = skip; next }
                     /^--------$/ { n++; next }
-                    seen && NF' | _cfp_codex_pem | grep -vxF -f "$pf" | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
+                    seen && NF' | _cfp_codex_scrub | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
             fi
         fi
     } | grep -vxF -f "$pf" | _cfp_codex_scrub >&2
@@ -1123,7 +1124,7 @@ _cfp_codex_invoke() {
 }
 
 _cfp_codex_tail() {
-    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | grep -vxF -f "$pf" | tr '\n' ' ' | tail -c 2000)" >&2
+    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") | tr '\n' ' ' | tail -c 2000)" >&2
 }
 
 _cfp_invoke() {

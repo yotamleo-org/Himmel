@@ -1693,6 +1693,18 @@ for shape in full cut; do
 done
 check "T51 text after a closed PEM block is kept" \
     "$(printf '%s\n' "$pem_begin" x "$pem_end" after-key > "$CX/pem-after"; cx STUB_RC=1 STUB_OUT="$CX/pem-after" --; has "$CX/err" 'after-key')" "yes"
+quote="+# weekly usage limit reached: HTTP 429 $pem_begin quota exceeded"
+CX_DIFF="$DIFF
+$quote"
+echo_prompt="$(printf '%s' "$CX_DIFF" | CRITICS_JSON="$CX_REG" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex --print-prompt 2>/dev/null)"
+printf '%s\n' 'Error: API call failed' "$quote" > "$CX/pem-quote"
+cx STUB_RC=1 STUB_OUT="$CX/pem-quote" --
+check "T52 an echoed prompt line with a PEM header stays out of the stdout tail" \
+    "$(grep -cE 'weekly|429' "$CX/err"):$(cls "$CX/err")" "0:generic-rc-1"
+{ f5; printf '%s\n' "$quote"; } > "$CX/pem-quote.err"
+cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/pem-quote.err" --
+check "T52 an echoed prompt line with a PEM header stays out of the stderr tail" \
+    "$(grep -cE 'weekly|429' "$CX/err"):$(cls "$CX/err")" "0:generic-rc-1"
 CX_DIFF=""
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
