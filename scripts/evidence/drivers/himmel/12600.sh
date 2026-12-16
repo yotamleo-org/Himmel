@@ -12,7 +12,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 repo="$(pwd)"
 w="$(mktemp -d "${TMPDIR:?}/ev-12600.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LUNA_CONFIG_PATH="$w/h/luna-config.json"
+export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_PROVENANCE_DIR="$w/h/prov"
 mkdir -p "$HOME" || fail "sandbox home"
 cfg="$HOME/.claude.json"
