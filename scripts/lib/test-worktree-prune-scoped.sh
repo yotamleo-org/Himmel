@@ -20,7 +20,7 @@ check() {
 # shellcheck disable=SC2329
 absent() { [ ! -e "$1" ]; }
 # shellcheck disable=SC2329
-no_global_prune() { ! grep -Eq '^[^#]*git( -C [^ ]+)? worktree prune' "$1"; }
+no_global_prune() { [ -r "$1" ] && ! grep -Eq '^[^#]*git( -C [^ ]+)? worktree prune' "$1"; }
 
 tmp=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -57,8 +57,18 @@ git -C "$repo" worktree add -q --detach "$tmp/scratch/cdpath-wt" || exit 1
 rm -rf "$tmp/scratch/cdpath-wt"
 (cd "$repo" && CDPATH=".:$tmp" && worktree_prune_under . "$tmp/scratch")
 check "an exported CDPATH does not stop the prune" absent "$admin/cdpath-wt"
+git -C "$repo" worktree add -q --detach "$tmp/scratch/kept-wt" || exit 1
+rm -rf "$tmp/scratch/kept-wt"
 worktree_prune_under "$repo" ""
-check "empty base removes nothing" test -d "$admin/sibling-wt"
+check "empty base removes nothing" test -d "$admin/kept-wt"
+mkdir -p "$admin/newline-wt" "$tmp/scratch/line
+two"
+printf '%s\n' "$tmp/scratch/line
+two/.git" > "$admin/newline-wt/gitdir"
+: > "$tmp/scratch/line
+two/.git"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "a live worktree with a newline in its path survives" test -d "$admin/newline-wt"
 
 for f in scripts/cr/test-install-cr-gate.sh scripts/himmelctl/test/test-wizard-uninstall-converge.sh \
          scripts/cr/impacted-suites.sh scripts/graphify/graph-cadence.sh scripts/eval/review-panel/run.sh \

@@ -6,7 +6,7 @@ set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
 # shellcheck source=lib/worktree-prune-scoped.sh
-. "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh"
+. "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh" || exit 2
 export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
 trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 
