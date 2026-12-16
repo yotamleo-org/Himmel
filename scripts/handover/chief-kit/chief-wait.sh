@@ -1386,7 +1386,7 @@ tick_log_add() {
 }
 
 sample() {
-    local f v raw bank rc owed_n t0 t1 extract key_fields
+    local f v raw bank rc owed_n t0 t1 extract
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
     stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
@@ -1415,9 +1415,9 @@ sample() {
         tick_render "$tick_line"
     fi
     cap_val="$(field capacity "$tick_line")"
-    key_fields="$(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv")" || { fail_step=rules-unreadable; tick_state=fail; key=""; return; }
+    [ -r "$HERE/wake-rules.tsv" ] || { fail_step=rules-unreadable; tick_state=fail; key=""; return; }
     # shellcheck disable=SC2013  # table field names are single words, never paths or free text
-    for f in $key_fields; do
+    for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
         v="$(field "$f" "$tick_line")"
         extract="$(awk -F'\t' -v f="$f" '$1 == f {print $2}' "$HERE/wake-rules.tsv")"
         if [ -z "$v" ]; then
