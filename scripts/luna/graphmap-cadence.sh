@@ -908,7 +908,7 @@ cmd_converge() {
         "$TASK_PUBLISH_HIMMEL|$CRON_RUNNER_PUBLISH_HIMMEL"; do
         name="${pair%%|*}"
         runner="${pair#*|}"
-        printf '%s\n' "$CRON_TAB" | grep -qE "# ${name}\$" || continue
+        grep -qE "# ${name}\$" <<< "$CRON_TAB" || continue
         if [ ! -x "$runner" ]; then
             echo "ERR graphmap-cadence: $name is armed but its runner is missing: $runner (re-arm with: graphmap-cadence.sh arm --force)" >&2
             failed=1
