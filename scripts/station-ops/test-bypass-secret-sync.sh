@@ -234,7 +234,7 @@ done
 setup trace-check
 : > "$Q/daemon.log"; : > "$D/sent"
 req "$NAME" t2
-env -u CLAUDECODE HOME="$FHOME" BYPASSD_TEST_DIR="$D" TELEGRAM_ACCESS_PATH="$D/access.json" \
+env -u CLAUDECODE HOME="$FHOME" BYPASSD_TEST_DIR="$D" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
     bash -x -v "$SUT" --check --bucket "$B" --request "$Q/t2.req" > "$D/daemon.out" 2>&1
 assert_eq "X4 --check under tracing still accepts" "yes" "$(grep -qx accepted "$D/daemon.out" && echo yes || echo no)"
 assert_eq "X4 --check: no value in output or trace" "0" "$(leaks)"
@@ -246,13 +246,14 @@ cat > "$DBIN/date" <<STUB
 #!/usr/bin/env bash
 if [ -e "\${TAMPER_FLAG:-/nonexistent}" ] && [ "\$*" = "-u +%FT%TZ" ]; then
     how=\$(cat "\$TAMPER_FLAG"); rm -f "\$TAMPER_FLAG"
-    rm -f "\$TAMPER_PENDING"
+    if [ "\$how" = edit ]; then echo "extra=1" >> "\$TAMPER_PENDING"
+    else rm -f "\$TAMPER_PENDING"; fi
     [ "\$how" != symlink ] || ln -s "\$TAMPER_TARGET" "\$TAMPER_PENDING"
 fi
 exec "$REAL_DATE" "\$@"
 STUB
 chmod +x "$DBIN/date"
-for how in edit remove link race-remove race-symlink; do
+for how in edit remove link race-edit race-remove race-symlink; do
     setup "pending-$how"
     kr_seed "$NAME" "$STALE"
     printf 'untouched\n' > "$D/target"
@@ -317,6 +318,83 @@ for dep in load-dotenv.sh himmel-secrets test-run-guard himmel-tmp.sh; do
     assert_eq "D $dep: the changed file never ran" "no" "$([ -e "$D/ran" ] && echo yes || echo no)"
     assert_eq "D $dep: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
 done
+
+echo "== the grant write refuses what is not the checked file"
+sed -n '/^req_grant() {$/,/^}$/p' "$REPO_ROOT/$DAEMON_REL" > "$TMP/req_grant.sh"
+grant() { ( . "$TMP/req_grant.sh"; req_grant "$1" "$2" "granted_at=x" ) >/dev/null 2>&1; echo $?; }
+G="$TMP/grant"; mkdir -p "$G"
+printf 'kind=secret-sync\n' > "$G/good"
+want=$( { sha256sum "$G/good" 2>/dev/null || shasum -a 256 "$G/good"; } | cut -d' ' -f1)
+assert_eq "W missing: refused" "1" "$(grant "$G/missing" "$want")"
+assert_eq "W missing: not recreated" "no" "$([ -e "$G/missing" ] && echo yes || echo no)"
+ln -s "$G/good" "$G/link"
+assert_eq "W symlink: refused" "1" "$(grant "$G/link" "$want")"
+assert_eq "W symlink: target unchanged" "kind=secret-sync" "$(cat "$G/good")"
+printf 'kind=other\n' > "$G/changed"
+assert_eq "W changed content: refused" "1" "$(grant "$G/changed" "$want")"
+assert_eq "W changed content: unchanged" "kind=other" "$(cat "$G/changed")"
+assert_eq "W the checked file: written" "0" "$(grant "$G/good" "$want")"
+assert_eq "W the checked file: grant appended" "kind=secret-sync granted_at=x" "$(tr '\n' ' ' < "$G/good" | sed 's/ $//')"
+
+echo "== a dependency swapped under the pin check"
+REAL_GIT=$(command -v git)
+GBIN="$TMP/gitbin"; mkdir -p "$GBIN"
+cat > "$GBIN/git" <<STUB
+#!/usr/bin/env bash
+"$REAL_GIT" "\$@"; rc=\$?
+case "\$*" in *hash-object*himmel-tmp.sh*)
+    if [ -e "\${SWAP_FLAG:-/nonexistent}" ] && echo >> "\$SWAP_FLAG" && [ "\$(wc -l < "\$SWAP_FLAG")" -ge 2 ]; then
+        rm -f "\$SWAP_FLAG"
+        for f in load-dotenv.sh himmel-secrets; do cp "\$SWAP_DIR/\$f" "\$SWAP_FIX/\$f"; done
+    fi ;;
+esac
+exit \$rc
+STUB
+chmod +x "$GBIN/git"
+L="$FIX/scripts/lib"
+mkdir -p "$TMP/orig" "$TMP/swapped"
+for f in load-dotenv.sh himmel-secrets; do
+    cp -p "$L/$f" "$TMP/orig/$f"
+    { head -n 1 "$L/$f"; echo ": > '$TMP/swap-ran'"; tail -n +2 "$L/$f"; } > "$TMP/swapped/$f"
+done
+setup swap
+kr_seed "$NAME" "$STALE"
+TRACE=(SWAP_FLAG="$D/swap" SWAP_DIR="$TMP/swapped" SWAP_FIX="$L" PATH="$GBIN:$PATH")
+start
+TRACE=()
+req "$NAME" w1
+wait_for "$D/sent" " → sync " || fail "T1 the ask was sent" "$(cat "$D/sent" 2>/dev/null)"
+code=$(ask_code)
+: > "$D/swap"
+reply "$OPERATOR" "$OPERATOR" "go $code"
+wait_for "$D/sent" "stored $NAME" || fail "T2 the reply says stored" "$(cat "$D/sent" 2>/dev/null)"
+assert_eq "T2 the swap happened" "no" "$([ -e "$D/swap" ] && echo yes || echo no)"
+assert_eq "T2 the swapped files never ran" "no" "$([ -e "$TMP/swap-ran" ] && echo yes || echo no)"
+assert_eq "T2 the daemon stored from its own copy" "0" "$(kr_is "$NAME" "$ROTATED")"
+copy=$(find "$D/run/himmel-chief/gen-briefs" -maxdepth 1 -name 'ss-lib.*' 2>/dev/null | head -n 1)
+# shellcheck disable=SC2012
+assert_eq "T3 the copy is private" "drwx------ -r-x------ -r--------" "$(ls -ld "$copy" "$copy/himmel-secrets" "$copy/load-dotenv.sh" 2>/dev/null | cut -c1-10 | tr '\n' ' ' | sed 's/ $//')"
+stop
+assert_eq "T3 the copy is removed on exit" "0" "$(find "$D/run" -name 'ss-lib.*' | wc -l | tr -d ' ')"
+for f in load-dotenv.sh himmel-secrets; do cp -p "$TMP/orig/$f" "$L/$f"; done
+
+echo "== a git filter cannot hide a changed dependency"
+rm -f "$TMP/swap-ran"
+printf 'himmel-secrets filter=mask\n' > "$FIX/.git/info/attributes"
+g -C "$FIX" config filter.mask.clean "cat '$TMP/orig/himmel-secrets'"
+setup filter
+kr_seed "$NAME" "$STALE"
+start
+wait_for "$Q/daemon.log" "start pid=" || fail "F1 started"
+cp "$TMP/swapped/himmel-secrets" "$L/himmel-secrets"
+req "$NAME" f1
+for _ in $(seq 100); do [ -f "$Q/f1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+stop
+assert_eq "F1 refused" "yes" "$([ -f "$Q/f1.req.refused" ] && echo yes || echo no)"
+assert_eq "F1 the changed file never ran" "no" "$([ -e "$TMP/swap-ran" ] && echo yes || echo no)"
+cp -p "$TMP/orig/himmel-secrets" "$L/himmel-secrets"
+rm -f "$FIX/.git/info/attributes"
+g -C "$FIX" config --unset filter.mask.clean
 
 echo "== bad requests"
 setup bad

@@ -175,6 +175,22 @@ if [ "$(uname -s)" = Darwin ]; then
     run_dir_default="${run_dir_default%/}"
 else run_dir_default="/run/user/$(id -u)"; fi
 W="${XDG_RUNTIME_DIR:-$run_dir_default}/himmel-chief/gen-briefs"
+SS_LIB=''
+cleanup_ss() { [ -z "$SS_LIB" ] || rm -rf -- "$SS_LIB"; }
+ss_extract() {
+    local d i=0 p
+    for p in "${SS_RELS[@]}"; do [ -n "${L_SS[$i]}" ] || return 1; i=$((i + 1)); done
+    (umask 077; mkdir -p "$W") 2>/dev/null || return 1
+    d=$(mktemp -d "$W/ss-lib.XXXXXX") || return 1 # prim-ok: prim.sh would be one more unpinned file to source
+    SS_LIB=$d; i=0
+    for p in "${SS_RELS[@]}"; do
+        (umask 077; gitd cat-file blob "${L_SS[$i]}" >"$d/${p##*/}") 2>/dev/null && chmod 400 "$d/${p##*/}" || return 1
+        i=$((i + 1))
+    done
+    chmod 500 "$d/himmel-secrets"
+}
+trap cleanup_ss EXIT
+ss_extract || { cleanup_ss; SS_LIB=''; }
 sha256_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | cut -d" " -f1; }
 if command -v setsid >/dev/null 2>&1; then DETACH=(setsid nohup)
 elif command -v perl >/dev/null 2>&1; then DETACH=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' nohup)
@@ -392,8 +408,9 @@ check_route_step() {
 
 ss_pinned() {
     local i=0 p
+    [ -n "$SS_LIB" ] || return 1
     for p in "${SS_RELS[@]}"; do
-        [ -n "${L_SS[$i]}" ] && [ -f "$REPO/$p" ] && [ "$(gitd hash-object -- "$REPO/$p" 2>/dev/null)" = "${L_SS[$i]}" ] || return 1
+        [ -n "${L_SS[$i]}" ] && [ -f "$REPO/$p" ] && [ "$(gitd hash-object --no-filters -- "$REPO/$p" 2>/dev/null)" = "${L_SS[$i]}" ] || return 1
         i=$((i + 1))
     done
 }
@@ -402,7 +419,7 @@ ss_sync() {
         set +x +v
         ss_pinned || exit 7
         # shellcheck source=scripts/lib/load-dotenv.sh
-        . "$REPO/scripts/lib/load-dotenv.sh" >/dev/null 2>&1 || exit 3
+        . "$SS_LIB/load-dotenv.sh" >/dev/null 2>&1 || exit 3
         ss_root=$(_load_dotenv_primary_for "$REPO" 2>/dev/null) || exit 3
         ss_file="$ss_root/.env"
         [ -f "$ss_file" ] && [ ! -L "$ss_file" ] || exit 3
@@ -411,8 +428,8 @@ ss_sync() {
         ss_val=$(_load_dotenv_trim "${ss_line#*=}")
         [ -n "$ss_line" ] && [ -n "$ss_val" ] || exit 3
         [ "$1" = run ] || exit 0
-        printf '%s' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" put --stdin "$2" >/dev/null 2>&1 || exit 5
-        printf '%s\n' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" same-value "$2" >/dev/null 2>&1 || exit 6
+        printf '%s' "$ss_val" | child "$CALLT" "$SS_LIB/himmel-secrets" put --stdin "$2" >/dev/null 2>&1 || exit 5
+        printf '%s\n' "$ss_val" | child "$CALLT" "$SS_LIB/himmel-secrets" same-value "$2" >/dev/null 2>&1 || exit 6
         exit 0
     )
 }
@@ -870,7 +887,7 @@ fi
 take_lock; lock_rc=$?
 [ "$lock_rc" -ne 2 ] || exit 2
 [ "$lock_rc" -eq 0 ] || { echo "bypass-launchd: already running"; exit 3; }
-trap release_lock EXIT
+trap 'release_lock; cleanup_ss' EXIT
 rm -f "$Q/.hold"
 if [ -n "$SERVICE" ]; then
     printf '%s/%s/%s\n' "$L_SELF" "$L_TIERS" "$L_REG" >"$Q/.loaded"
@@ -1136,10 +1153,22 @@ after_t3_send_go() {
 }
 
 req_grant() {
-    local f=$1 tmp
-    tmp=$(mktemp "$f.XXXXXX") || return 1
-    printf '%s%s' "$REQ_TEXT" "$2" >"$tmp" && [ -f "$f" ] && [ ! -L "$f" ] && mv -f -- "$tmp" "$f" && return 0
-    rm -f -- "$tmp"; return 1
+    python3 -I - "$1" "$2" "$3" 2>/dev/null <<'PY'
+import hashlib, os, stat, sys
+path, want, grant = sys.argv[1:]
+fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+if not stat.S_ISREG(os.fstat(fd).st_mode):
+    sys.exit(1)
+digest = hashlib.sha256()
+for block in iter(lambda: os.read(fd, 65536), b""):
+    digest.update(block)
+if digest.hexdigest() != want:
+    sys.exit(1)
+out = grant.encode()
+while out:
+    out = out[os.write(fd, out):]
+os.fsync(fd)
+PY
 }
 
 after_secret_sync_go() {
@@ -1161,7 +1190,7 @@ after_secret_sync_go() {
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
         send bypass-refusal "bypass secret-sync $base: held $ss_name, $REASON. Nothing ran."; return 0
     fi
-    req_grant "$req.pending" "granted_at=$(date -u +%FT%TZ)"$'\n'"go=$code"$'\n' || {
+    req_grant "$req.pending" "$rsha" "granted_at=$(date -u +%FT%TZ)"$'\n'"go=$code"$'\n' || {
         mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
         send bypass-failed "bypass secret-sync $base: held $ss_name, your go was not recorded (the request file cannot be written). Nothing ran."
         return 0
