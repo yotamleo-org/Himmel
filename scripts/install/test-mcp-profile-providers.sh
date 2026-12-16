@@ -110,17 +110,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/himmel-mcp-profile-providers-test.XXXXXX") || 
 [ -n "$work" ] || fail "mktemp -d produced an empty path"
 trap 'rm -rf "$work"' EXIT
 
-winpath() {
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
-    *) printf '%s' "$1" ;;
-  esac
-}
-
 badManifest="$work/manifest-bad-install.json"
 jq '(.items[] | select(.id == "qmd-index") | .install) |= (. + {"bogus": true})' \
   "$manifest_path" > "$badManifest"
-outC=$(MANIFEST_PATH="$(winpath "$badManifest")" "$node_bin" "$(winpath "$lint")" 2>&1) && \
+outC=$(MANIFEST_PATH="$badManifest" "$node_bin" "$lint" 2>&1) && \
   fail "case c: manifest-lint should have REJECTED a qmd-index install descriptor with an unknown 'bogus' field, but it exited 0: $outC"
 outC_match=$(printf '%s' "$outC" | grep -E "unexpected field" || true)
 [ -n "$outC_match" ] \
@@ -181,13 +174,13 @@ if (failures.length) {
 console.log('OK: every profile member is provided by PLUGIN_SERVERS or OPERATOR_PROVIDED');
 JS
 
-outInv=$("$node_bin" "$(winpath "$checker")" "$(winpath "$profiles_path")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) \
+outInv=$("$node_bin" "$checker" "$profiles_path" "$manifest_path" "$pluginServerKeysCsv" 2>&1) \
   || fail "provider invariant: the real profiles.json should satisfy it, got: $outInv"
 echo "ok: case invariant — every real profiles.json member resolves to PLUGIN_SERVERS or OPERATOR_PROVIDED"
 
 redProfiles="$work/profiles-red.json"
 jq '.profiles.minimal += ["definitely-unprovided-server-xyz"]' "$profiles_path" > "$redProfiles"
-outRed=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redProfiles")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) && \
+outRed=$("$node_bin" "$checker" "$redProfiles" "$manifest_path" "$pluginServerKeysCsv" 2>&1) && \
   fail "RED control: an unprovided, non-allow-listed profile member should have FAILED the checker, but it exited 0: $outRed"
 redMatch=$(printf '%s' "$outRed" | grep -F "definitely-unprovided-server-xyz" || true)
 [ -n "$redMatch" ] \
@@ -196,7 +189,7 @@ echo "ok: RED control — an unprovided, non-allow-listed profile member fails t
 
 redEmptyProfiles="$work/profiles-red-empty.json"
 jq '.profiles.minimal = []' "$profiles_path" > "$redEmptyProfiles"
-outRedEmpty=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redEmptyProfiles")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) && \
+outRedEmpty=$("$node_bin" "$checker" "$redEmptyProfiles" "$manifest_path" "$pluginServerKeysCsv" 2>&1) && \
   fail "RED control #2: an empty profile should have FAILED the checker, but it exited 0: $outRedEmpty"
 redEmptyMatch=$(printf '%s' "$outRedEmpty" | grep -F "minimal: has no members" || true)
 [ -n "$redEmptyMatch" ] \
@@ -205,7 +198,7 @@ echo "ok: RED control #2 — an empty profile fails the checker, naming it: $out
 
 redGraphifyProfiles="$work/profiles-red-graphify.json"
 jq '.profiles.minimal = ["graphify"]' "$profiles_path" > "$redGraphifyProfiles"
-outRedGraphify=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redGraphifyProfiles")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) && \
+outRedGraphify=$("$node_bin" "$checker" "$redGraphifyProfiles" "$manifest_path" "$pluginServerKeysCsv" 2>&1) && \
   fail "RED control #3: minimal:[\"graphify\"] (the reverted ruling) should have FAILED the checker, but it exited 0: $outRedGraphify"
 redGraphifyMatch=$(printf '%s' "$outRedGraphify" | grep -F '"graphify" has no provider' || true)
 [ -n "$redGraphifyMatch" ] \
@@ -217,7 +210,7 @@ jq '.items += [{"id":"fake-config-mcp","probe":{"type":"mcp-registered","server"
   "$manifest_path" > "$redInstallManifest"
 redInstallProfiles="$work/profiles-red-config-install.json"
 jq '.profiles.minimal += ["fake-config-mcp"]' "$profiles_path" > "$redInstallProfiles"
-outRedInstall=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redInstallProfiles")" "$(winpath "$redInstallManifest")" "$pluginServerKeysCsv" 2>&1) && \
+outRedInstall=$("$node_bin" "$checker" "$redInstallProfiles" "$redInstallManifest" "$pluginServerKeysCsv" 2>&1) && \
   fail "RED control #4: an mcp-registered item with a non-provisioning install descriptor should have FAILED the checker, but it exited 0: $outRedInstall"
 redInstallMatch=$(printf '%s' "$outRedInstall" | grep -F '"fake-config-mcp" has no provider' || true)
 [ -n "$redInstallMatch" ] \

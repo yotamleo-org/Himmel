@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
@@ -1501,14 +1502,14 @@ check "a plain amend does not say rekeyed" "$(grep -c rekeyed "$tmp/amend-plain.
 check "the usage text names the rekey verb" "$(bash "$LA" bogus 2>&1 | grep -c 'rekey')" "1"
 
 LB="$tmp/label-head.jsonl"; : > "$LB"
-CR_LEDGER="$LB" bash "$LA" finding --branch b --head $KP-10772-spec-r1 --model codex --id r1-codex-1 --severity high --file f --line 3 --verdict agreed --artifact spec 2>"$tmp/label.err"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head "$KP"-10772-spec-r1 --model codex --id r1-codex-1 --severity high --file f --line 3 --verdict agreed --artifact spec 2>"$tmp/label.err"
 check "a label head reads back whole from the stored row" "$(jq -r '.head' "$LB")" "$KP-10772-spec-r1"
 check "a label head is named whole in the finding confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-1 at \([^ ]*\) .*/\1/p' "$tmp/label.err")" "$KP-10772-spec-r1"
-CR_LEDGER="$LB" bash "$LA" avail --branch b --head $KP-11543-spec-r5 --model codex --status ok --artifact spec
-CR_LEDGER="$LB" bash "$LA" avail --branch b --head $KP-11543-spec-r5 --model codex --status ok --artifact spec 2>"$tmp/label-dup.err"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head "$KP"-11543-spec-r5 --model codex --status ok --artifact spec
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head "$KP"-11543-spec-r5 --model codex --status ok --artifact spec 2>"$tmp/label-dup.err"
 check "a label head avail dedup exits 0" "$?" "0"
 check "a label head is named whole in the avail dedup note" "$(sed -n 's/.* at head \([^ ]*\) already exists.*/\1/p' "$tmp/label-dup.err")" "$KP-11543-spec-r5"
-CR_LEDGER="$LB" bash "$LA" avail --branch b --head $KP-11543-spec-r5 --model codex --status unavailable --reason later-failure --artifact spec 2>"$tmp/label-down.err"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head "$KP"-11543-spec-r5 --model codex --status unavailable --reason later-failure --artifact spec 2>"$tmp/label-down.err"
 check "a label head avail downgrade exits 0" "$?" "0"
 check "a label head is named whole in the avail downgrade note" "$(sed -n 's/.* at head \([^ ]*\) would DOWNGRADE.*/\1/p' "$tmp/label-down.err")" "$KP-11543-spec-r5"
 SHA40="0123456789abcdef0123456789abcdef01234567"

@@ -137,9 +137,8 @@ write_guardrail_settings() {
     local claude_dir="$1" node_path="$2" bash_path wrapper
     mkdir -p "$claude_dir"
     bash_path="$(command -v bash)"
-    if command -v cygpath >/dev/null 2>&1; then bash_path="$(cygpath -m "$bash_path")"; fi
     wrapper="$REPO_ROOT/scripts/hooks/guardrail-skip-in-himmel.js"
-    MSYS_NO_PATHCONV=1 jq -n \
+    jq -n \
         --arg c1 "GUARDRAIL_BASH=\"$bash_path\" \"$node_path\" \"$wrapper\" \"$REPO_ROOT/scripts/hooks/auto-approve-safe-bash.sh\"" \
         --arg c2 "GUARDRAIL_BASH=\"$bash_path\" \"$node_path\" \"$wrapper\" \"$REPO_ROOT/scripts/hooks/block-edit-on-main.sh\"" \
         --arg c3 "GUARDRAIL_BASH=\"$bash_path\" \"$node_path\" \"$wrapper\" \"$REPO_ROOT/scripts/hooks/block-read-secrets.sh\"" \

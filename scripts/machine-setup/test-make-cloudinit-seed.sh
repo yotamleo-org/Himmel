@@ -468,11 +468,6 @@ else
     echo "PASS --dry-run wrote no ISO file"
 fi
 
-case "$(uname -s 2>/dev/null || echo unknown)" in
-  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
-    echo "SKIP T-open-private: POSIX mode bits are advisory on Windows (NTFS ACLs govern)"
-    ;;
-  *)
     OPEN_PRIVATE_OK=$(python3 -c "
 import importlib.util, os, stat, tempfile
 spec = importlib.util.spec_from_file_location('seed', '$SCRIPT')
@@ -490,14 +485,7 @@ print('open-private-ok')
 " 2>&1)
     assert_contains "_open_private() fchmods a pre-existing 0644 file to 0600" \
         "$OPEN_PRIVATE_OK" "open-private-ok"
-    ;;
-esac
 
-case "$(uname -s 2>/dev/null || echo unknown)" in
-  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
-    echo "SKIP T-open-private-symlink: O_NOFOLLOW does not exist on Windows"
-    ;;
-  *)
     OPEN_PRIVATE_SYMLINK_OK=$(python3 -c "
 import importlib.util, os, stat, tempfile
 spec = importlib.util.spec_from_file_location('seed', '$SCRIPT')
@@ -524,14 +512,7 @@ print('open-private-symlink-ok')
 " 2>&1)
     assert_contains "_open_private() refuses a pre-existing symlink and leaves its target untouched" \
         "$OPEN_PRIVATE_SYMLINK_OK" "open-private-symlink-ok"
-    ;;
-esac
 
-case "$(uname -s 2>/dev/null || echo unknown)" in
-  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
-    echo "SKIP T-iso-perms: POSIX mode bits are advisory on Windows (NTFS ACLs govern)"
-    ;;
-  *)
     if python3 -c 'import pycdlib' >/dev/null 2>&1; then
         ISO_OUT="$TMP/iso-perms-test/cidata.iso"
         mkdir -p "$(dirname "$ISO_OUT")"
@@ -562,8 +543,6 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
     else
         echo "SKIP pycdlib not installed — cannot exercise the real ISO-write path"
     fi
-    ;;
-esac
 
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP S0-R6/S0-R2: the resolver skips the keyring on Darwin"

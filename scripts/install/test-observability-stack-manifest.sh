@@ -56,14 +56,7 @@ cfg_on="$work/config-on.json"
 printf '{"version":1,"observability":{"enabled":true}}\n' > "$cfg_on"
 export HIMMEL_LUNA_CONFIG_PATH="$cfg_off"
 
-winpath() {
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
-    *) printf '%s' "$1" ;;
-  esac
-}
-
-outA=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$(winpath "$lint")" 2>&1) \
+outA=$(MANIFEST_PATH="$manifest_path" "$node_bin" "$lint" 2>&1) \
   || fail "case a: manifest.json should lint clean (got): $outA"
 echo "ok: case a — manifest.json lints clean"
 
@@ -80,7 +73,7 @@ echo "ok: case b — manifest.json has an observability-stack item probing obser
 badManifest="$work/manifest-bad-probe.json"
 jq '(.items[] | select(.id == "observability-stack") | .probe) |= (. + {"bogus": true})' \
   "$manifest_path" > "$badManifest"
-outC=$(MANIFEST_PATH="$(winpath "$badManifest")" "$node_bin" "$(winpath "$lint")" 2>&1) && \
+outC=$(MANIFEST_PATH="$badManifest" "$node_bin" "$lint" 2>&1) && \
   fail "case c: manifest-lint should have REJECTED an observability-stack probe with an unknown 'bogus' field, but it exited 0: $outC"
 outC_match=$(printf '%s' "$outC" | grep -E "unexpected field" || true)
 [ -n "$outC_match" ] \
@@ -92,7 +85,7 @@ const { runProbe } = require(process.argv[1]);
 const item = { probe: { type: 'observability-stack' } };
 const ctx = { repoRoot: process.cwd(), targetPath: process.cwd(), scope: 'user', env: process.env, platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
-" "$(winpath "$probes_lib")")
+" "$probes_lib")
 [ "$(echo "$outE" | jq -r '.actual')" = "absent" ] \
   || fail "case e: posix not opted in must probe 'absent', got: $outE"
 [ "$(echo "$outE" | jq -r '.cleanAbsence')" = "true" ] \
@@ -108,7 +101,7 @@ const { statusReport } = require(process.argv[1]);
 const manifest = { items: [{ id: 'observability-stack', kind: 'scheduler', scopes: ['user'], profiles: ['core','all'], deps: [], probe: { type: 'observability-stack' } }] };
 const report = statusReport({ manifest, scope: 'user', targetPath: process.cwd(), answers: {}, state: { targets: {} } });
 console.log(JSON.stringify(report.items.find((r) => r.id === 'observability-stack')));
-" "$(winpath "$status_report_lib")"
+" "$status_report_lib"
 }
 
 outG=$(status_report_probe)
@@ -128,7 +121,7 @@ const { statusReport } = require(process.argv[3]);
 const manifest = { items: [{ id: 'observability-stack', kind: 'scheduler', scopes: ['user'], profiles: ['core','all'], deps: [], probe: { type: 'observability-stack' } }] };
 const report = statusReport({ manifest, scope: 'user', targetPath: process.cwd(), answers: {}, state: { targets: {} } });
 console.log(JSON.stringify(report.items.find((r) => r.id === 'observability-stack')));
-" "$(winpath "$probes_lib")" "$1" "$(winpath "$status_report_lib")"
+" "$probes_lib" "$1" "$status_report_lib"
 }
 outH_posix=$(status_report_degraded_stub linux)
 [ "$(echo "$outH_posix" | jq -r '.severity')" = "degraded" ] \
@@ -140,7 +133,7 @@ const ie = require(process.argv[1]);
 const item = { id: 'observability-stack', deps: [], install: { type: 'observability', target: 'stack' } };
 const ctx = { repoRoot: process.cwd(), scope: 'user', profile: 'core', targetPath: process.cwd(), platform: 'linux', env: process.env };
 console.log(JSON.stringify(ie.planInstall([item], ctx)[0]));
-" "$(winpath "$install_engine_lib")")
+" "$install_engine_lib")
 
 posixUnrunnable=$(echo "$outJ" | jq -r '.unrunnable // empty')
 [ -n "$posixUnrunnable" ] \
@@ -156,7 +149,7 @@ const ie = require(process.argv[1]);
 const item = { id: 'observability-stack', deps: [], install: { type: 'observability', target: 'stack' } };
 const ctx = { repoRoot: process.cwd(), scope: 'user', profile: 'core', targetPath: process.cwd(), platform: 'linux', env: process.env };
 console.log(JSON.stringify(ie.planInstall([item], ctx)[0]));
-" "$(winpath "$install_engine_lib")")
+" "$install_engine_lib")
 [ "$(echo "$outJ2" | jq -r '.cmd')" = "bash" ] \
   || fail "case j: posix opted in must plan a bash cmd, got: $outJ2"
 argsJ2=$(echo "$outJ2" | jq -r '.args | join(" ")')
@@ -178,7 +171,7 @@ k_probe() {
   env "$@" HIMMEL_LUNA_CONFIG_PATH="$cfg_on" PATH="$fbin:$PATH" HOME="$work" "$node_bin" -e "
 const { runProbe } = require(process.argv[1]);
 console.log(JSON.stringify(runProbe({ probe: { type: 'observability-stack' } }, { repoRoot: process.argv[2], targetPath: process.cwd(), scope: 'user', env: process.env, platform: 'linux' })));
-" "$(winpath "$probes_lib")" "$(winpath "$fake")"
+" "$probes_lib" "$fake"
 }
 [ "$(k_probe X=1 | jq -r '.actual')" = "present" ] || fail "case k: registered + healthy + cadence armed must probe present"
 mutating_re='systemctl --user (enable|start|restart|daemon-reload|disable)|launchctl (bootstrap|enable|bootout|kickstart)'

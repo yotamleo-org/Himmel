@@ -31,9 +31,6 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 TMP_ROOT=$(mktemp -d)
 TMP_ROOT=$(canon_path "$TMP_ROOT")
 TMP_ROOT_UNIX="$TMP_ROOT"
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 cd "$TMP_ROOT_UNIX" || exit 1
 
 make_repo() { frg_make_repo "$TMP_ROOT" "$1"; }

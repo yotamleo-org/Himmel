@@ -14,7 +14,6 @@ const dir = makeTmpDir('lane-policy-');
 const policy = join(dir, 'policy.json');
 function fixtureHome(path) {
   process.env.HOME = path;
-  if (process.platform === 'win32') process.env.USERPROFILE = path;
 }
 fixtureHome(dir);
 process.env.HIMMEL_POLICY_FOLLOWS_HOME = '1';

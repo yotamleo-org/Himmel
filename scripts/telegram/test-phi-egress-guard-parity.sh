@@ -104,7 +104,6 @@ check() {
 }
 
 WS="$(mktemp -d)"
-if command -v cygpath >/dev/null 2>&1; then WS="$(cygpath -m "$WS")"; fi
 trap 'rm -rf "$WS" "$_extracted_path_under_any"' EXIT
 
 CFG="$WS/cfg"; mkdir -p "$CFG"
