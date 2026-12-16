@@ -191,6 +191,10 @@ STUB
     mkdir -p "$W/killed/seen.work" && : > "$W/killed/seen.work/keep"
     TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1
     if [ -f "$W/killed/seen.work/keep" ]; then pass 'a file the probe did not write is left alone'; else fail 'the probe removed a file it did not write'; fi
+    rm -rf "$W/killed/seen.work"
+    mkdir -p "$W/other/dl-keep" && ln -s "$W/other" "$W/killed/seen.work"
+    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1
+    if [ -d "$W/other/dl-keep" ] && [ ! -L "$W/killed/seen.work" ]; then pass 'a linked work folder is unlinked, never followed'; else fail 'the probe followed a linked work folder'; fi
 else
     pass 'the killed-probe row skipped: no timeout binary to bound it'
 fi
