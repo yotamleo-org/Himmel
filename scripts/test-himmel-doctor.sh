@@ -5,6 +5,8 @@ KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
+# shellcheck source=lib/worktree-prune-scoped.sh
+. "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh"
 export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
 trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 
@@ -53,7 +55,7 @@ if git -C "$REPO_ROOT" worktree add -q --detach "$WTD" HEAD 2>/dev/null; then
     if [ -n "$want" ] && [ "$(cat "$t/wtstate/counts" 2>/dev/null)" = "$want" ] && cmp -s "$t/full/last.tsv" "$t/wtstate/last.tsv"; then pass "a worktree run publishes the same counts and last.tsv as the primary run"; else fail "worktree run state differs from the primary run: '$(cat "$t/wtstate/counts" 2>/dev/null)' vs '$want'"; fi
     root_out="$(cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/rootstate" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color --root "$WTD" 2>&1)"
     if grepq "$root_out" 'Summary:' && [ ! -e "$t/rootstate/counts" ] && [ ! -e "$t/rootstate/last.tsv" ]; then pass "a --root run completes its report and publishes no counts and no last.tsv"; else fail "a --root run: no Summary or wrote state"; fi
-    git -C "$REPO_ROOT" worktree remove --force "$WTD" >/dev/null 2>&1; git -C "$REPO_ROOT" worktree prune
+    git -C "$REPO_ROOT" worktree remove --force "$WTD" >/dev/null 2>&1; worktree_prune_under "$REPO_ROOT" "$WTD"
 else fail "could not create the worktree fixture"; fi
 rm -rf "$t"
 

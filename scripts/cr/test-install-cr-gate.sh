@@ -17,6 +17,9 @@ REPO_ROOT="$SCRIPT_DIR/../.."
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/canon-path.sh"
+# shellcheck source=scripts/lib/worktree-prune-scoped.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/worktree-prune-scoped.sh"
 
 PASS=0
 FAIL=0
@@ -24,7 +27,7 @@ SKIP=0
 TMP_ROOT=""
 cleanup() {
     [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ] && rm -rf "$TMP_ROOT" 2>/dev/null || true
-    git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
+    worktree_prune_under "$REPO_ROOT" "$TMP_ROOT"
 }
 trap cleanup EXIT
 
