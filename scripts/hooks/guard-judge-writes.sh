@@ -43,9 +43,9 @@
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
 #       - claude-<uid>/ under the disk temp root or the legacy scratch root (judge-dir.sh's j<PR> scratch),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
-#         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
-#         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports
-#         both). An unset or malformed binding allows nothing under the root.
+#         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/, the one file $HIMMEL_CONSOLE_JUDGE_DOC
+#         and its "-judge-<qid>b-" successor (exported by headed-arm-worker.sh
+#         --judge). An unset or malformed binding allows nothing under the root.
 #     With HANDOVER_DIR unset only the cache and /tmp scratch are allowed.
 #     A symlink that does not resolve is denied, never judged by its own path.
 #
@@ -308,6 +308,15 @@ case "$tool" in
                     if [ -n "$own_doc" ] && [ "$resolved" = "$own_doc" ]; then
                         case "${resolved##*/}" in
                             *-judge-*.md) exit 0 ;;
+                        esac
+                    fi
+                    if [ -n "$own_doc" ] && [ -n "$own_qid" ]; then
+                        own_base=${own_doc##*/}
+                        case "$own_base" in
+                            *-judge-"$own_qid"-*.md)
+                                succ_base="${own_base%%-judge-"$own_qid"-*}-judge-${own_qid}b-${own_base#*-judge-"$own_qid"-}"
+                                [ "$resolved" != "${own_doc%/*}/$succ_base" ] || exit 0
+                                ;;
                         esac
                     fi
                     ;;
