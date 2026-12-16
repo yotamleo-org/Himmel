@@ -21,22 +21,22 @@ echo "== case 11953-17 found at line $start"
 
 name=settings
 want_c='c="gh api graphql -f {q=1,-Fb=@$FAKEHOME/.claude/'$name'.json}"'
-export EXPECT_ARGS="3|/primary|gh api graphql -f {q=1,-Fb=@/fake/.claude/$name.json}|HOME=/fake"
+export EXPECT_ARGS="BRCOF_OK|3|/primary|gh api graphql -f {q=1,-Fb=@/fake/.claude/$name.json}|HOME=/fake"
 want_call='    "$(bash_rc_of "$PRIMARY" "$c" HOME="$FAKEHOME")"'
 [ "$(sed -n 1p "$w/case.sh")" = "$want_c" ] || fail "the command string is not assigned in full before the assert"
-sed -n 2p "$w/case.sh" | grep -Eq '^assert_rc "11953-17 .*" 2 \\$' || fail "the assert does not expect rc 2"
+sed -n 2p "$w/case.sh" | grep -Eq '^assert_rc "11953-17 a brace word after -f that expands to a -F file read stays judged and denies" 2 \\$' || fail "the assert does not expect rc 2"
 [ "$(sed -n 3p "$w/case.sh")" = "$want_call" ] || fail "the assert does not pass the variable to the hook helper"
 
 cat > "$w/head.sh" <<'EOF'
 FAKEHOME=/fake PRIMARY=/primary
 assert_rc() {
-    if [ "$2" = 2 ] && [ "$3" = "$EXPECT_ARGS" ]; then
+    if [ "$#" -eq 3 ] && [ "$2" = 2 ] && [ "$3" = "$EXPECT_ARGS" ]; then
         echo "assert_rc got: exact"
     else
         echo "assert_rc got: expected=$2 actual=$3"
     fi
 }
-bash_rc_of() { echo "$#|$1|$2|$3"; }
+bash_rc_of() { echo "BRCOF_OK|$#|$1|$2|$3"; }
 EOF
 cat "$w/head.sh" "$w/case.sh" > "$w/run.sh"
 
@@ -48,7 +48,8 @@ done
 
 echo "== the helper must receive the exact command as one word, and the assert must expect rc 2"
 for s in $shells; do
-    got="$("$s" "$w/run.sh" | sed -n 's/^assert_rc got: //p')"
+    "$s" "$w/run.sh" > "$w/out" || fail "the synthetic script exited non-zero under bash $("$s" -c 'echo "$BASH_VERSION"')"
+    got="$(sed -n 's/^assert_rc got: //p' "$w/out")"
     echo "   $("$s" -c 'echo "bash $BASH_VERSION"'): $got"
     [ "$got" = exact ] || fail "the helper call differs under bash $("$s" -c 'echo "$BASH_VERSION"')"
 done
