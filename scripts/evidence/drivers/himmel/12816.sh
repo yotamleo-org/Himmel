@@ -12,7 +12,9 @@ tree=$(pwd -P)
 repo=$(mktemp -d "${TMPDIR:?}/judge-go.XXXXXX") || setup_error # prim-ok: isolated evidence sandbox
 trap 'rm -rf "$repo"' EXIT
 cd "$repo" || setup_error
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HOME="$repo"
+export HOME="$repo"
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_SYSTEM=/dev/null
 git init -qb main || setup_error
 git config user.email evidence || setup_error
 git config user.name evidence || setup_error
@@ -38,8 +40,8 @@ git commit -qm test-only-fix || setup_error
 tip=$(git rev-parse HEAD) || setup_error
 mkdir -p .git/cr-review-rounds || setup_error
 printf '%s\n' "$reviewed" > .git/cr-review-rounds/topic.head || setup_error
-printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$reviewed" > .git/cr-critic-scores.jsonl
-printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"r1","severity":"imp","verdict":"fixed"}\n' "$reviewed" >> .git/cr-critic-scores.jsonl
+printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$reviewed" > .git/cr-critic-scores.jsonl || setup_error
+printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"r1","severity":"imp","verdict":"fixed"}\n' "$reviewed" >> .git/cr-critic-scores.jsonl || setup_error
 
 gate() {
     rc=0
