@@ -22,8 +22,8 @@ bad=""
 has() { printf '%s\n' "$prompt" | grep -qF -- "$1"; }
 
 echo "1. the tie-break line"
-printf '%s\n' "$prompt" | grep -F 'pick the LOWER' | sed 's/^/> /'
-has 'pick the LOWER' || bad="$bad pick-the-lower-gone"
+printf '%s\n' "$prompt" | grep -F 'When uncertain between two severities' | sed 's/^/> /'
+has 'When uncertain between two severities, pick the LOWER — downgrade, do not drop.' || bad="$bad pick-the-lower-rule-gone"
 has 'does not deliver the behaviour it claims is at least Important' || bad="$bad no-acceptance-exception"
 has '"pick the LOWER" does not apply' || bad="$bad exception-not-tied-to-tie-break"
 
