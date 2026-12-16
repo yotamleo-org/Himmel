@@ -448,7 +448,7 @@ if [ "$STATUS" = RECORDED ] && [ -n "$ROUTE_ID" ] && ! record_provenance; then
   write_artifact
 fi
 if [ "$STATUS" = RECORDED ] && [ "${CAUSE:-}" = thin-question ] && [ -n "$PR" ]; then
-  echo "judge-call: thin-question NO-GO. Re-ask at the same head, no new commit: add the missing material and pass a new --qid with --supersedes $QID/$NAME:$(go_record_sha256 < "$VPATH")" >&2
+  echo "judge-call: thin-question NO-GO. Re-ask at the same head, no new commit: add the missing material and pass a new --qid with --supersedes $QID/$(basename "$VPATH" .md):$(go_record_sha256 < "$VPATH")" >&2
 fi
 printf '%s\n' "$ART"
 [ "$STATUS" = RECORDED ] || exit 3

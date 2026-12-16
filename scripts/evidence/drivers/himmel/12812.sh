@@ -9,15 +9,22 @@ set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup_error() { echo "fixture setup failed: $1" >&2; exit 2; }
 
-repo="$(pwd -P)"
-. scripts/lib/prim.sh || setup_error prim
-base="$(tmpdir)" || setup_error tmpdir
+base="$(mktemp -d "$HOME/ev12812.XXXXXX")" || setup_error tmpdir # prim-ok: the sandbox provides a private disk-backed HOME
 trap 'rm -rf -- "$base"' EXIT
 base="$(cd "$base" && pwd -P)" || setup_error tmpdir
 evd="$base/tmp/claude-$(id -u)"
 { mkdir -p "$evd" && chmod 700 "$evd"; } || setup_error evidence-dir
 mkdir -p "$base/root" "$base/h/.config/himmel" "$base/tmp" || setup_error dirs
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$base/h/.config/himmel/go-hmac.key"
+
+repo="$base/fixture"
+mkdir -p "$repo/scripts" || setup_error fixture
+cp -R scripts/{lib,lanes,models,cr,api-lane,handover,guardrails,hooks,ledger,chokepoints.json,judge-dir.sh} "$repo/scripts/" || setup_error copy
+git -C "$repo" init -q -b main || setup_error init
+git -C "$repo" remote add origin https://example.org/Example/Himmel.git || setup_error remote
+git -C "$repo" add -A >/dev/null || setup_error add
+git -C "$repo" -c user.name=test -c user.email=t@localhost -c core.hooksPath=/dev/null commit -qm base || setup_error commit
+cd "$repo" || setup_error cd
 
 run() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT \
@@ -31,7 +38,7 @@ writer=scripts/handover/chief-kit/write-verdict.sh
 printf 'class: shell-parsing\nfinding: scripts/x.sh:3 the parser drops it\n' > "$evd/nogo.md"
 for n in 1 2 3; do
     head="$(printf "$n%.0s" {1..40})"
-    run "$writer" "n$n" NO-GO "$head" --pr 501 --model claude-opus-5-5 --effort high --evidence-file "$evd/nogo.md" >/dev/null 2>&1 ||
+    run "$writer" "n$n" NO-GO "$head" --pr 501 --model claude-opus-5-5 --effort high --evidence-file "$evd/nogo.md" >/dev/null ||
         setup_error "NO-GO $n"
 done
 echo "three signed NO-GOs on scripts/x.sh are recorded for PR 501"
