@@ -263,7 +263,7 @@ cxrun() {
     RC=0
     OUT="$(cd "$CLONE" && CODEX_HOME='' T3_PI_CODEX_PROFILES="$CX_STUB" bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
-fresh_count() { find "$CX_ROOT" -name fresh | wc -l | tr -d ' '; }
+fresh_count() { local f n=0; for f in "$CX_ROOT"/*/fresh; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 rm -rf "$HOME/.t3" "$CX_ROOT"
 seed "$T3S"
 mkdir -p "$CX_ROOT/design" "$CX_ROOT/creative"
