@@ -79,7 +79,12 @@ if [ "${1:-}" = "--cancel" ]; then
   seg_ok "$2" || usage "task id must be a path segment"
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
-  if himmel_flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
+  rc=0; himmel_flock -n 9 || rc=$?
+  case "$rc" in
+    0) echo "bulk-call: no running task $2" >&2; exit 3 ;;
+    1) ;;
+    *) echo "bulk-call: cannot probe lock for task $2 (rc=$rc)" >&2; exit 3 ;;
+  esac
   request_cancel "$ROOT/bulk-$2" || { echo "bulk-call: cannot request cancel of task $2" >&2; exit 3; }
   echo "bulk-call: cancel sent to task $2"
   exit 0

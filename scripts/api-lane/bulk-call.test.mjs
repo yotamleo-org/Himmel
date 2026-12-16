@@ -419,6 +419,21 @@ test('--cancel refuses a FIFO, a file or a symlink already at the cancel request
   process.kill(-holder.pid, 'SIGKILL');
 });
 
+test('--cancel refuses when the lock probe itself fails, and leaves no cancel request', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'broken-flock');
+  mkdirSync(bin);
+  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  for (const rc of [2, 127]) {
+    writeFileSync(join(bin, 'flock'), `#!/bin/sh\nexit ${rc}\n`, { mode: 0o700 });
+    const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
+    assert.equal(c.status, 3, c.stderr);
+    assert.match(c.stderr, new RegExp(`cannot probe lock for task .*rc=${rc}`));
+    assert.equal(existsSync(join(SCRATCH, `bulk-${f.id}`, 'cancel.req')), false);
+  }
+});
+
 test('trusted dispatch: a console worker or relay cannot cancel a running call either', async () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');
