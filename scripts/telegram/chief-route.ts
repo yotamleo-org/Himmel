@@ -830,11 +830,15 @@ const readBytes = (path: string, reader?: RoundReader): Promise<Buffer> => reade
 
 async function readLedger(specs: string, key: string, reader?: RoundReader): Promise<LedgerRow[] | null> {
   const path = join(ledgerDirOf(specs), ledgerEntryNames(key).file);
-  if (await lstat(path).then(s => s.isSymbolicLink(), () => false)) throw new Error(`${key} ledger cannot be read (it is a symbolic link); restore it from the state repo history`);
+  const refuseLink = async () => {
+    if (await lstat(path).then(s => s.isSymbolicLink(), () => false)) throw new Error(`${key} ledger cannot be read (it is a symbolic link); restore it from the state repo history`);
+  };
+  if (!reader) await refuseLink();
   const text = await readBytes(path, reader).then(b => b.toString("utf8")).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw new Error(`${key} ledger cannot be read (${e.message}); restore it from the state repo history`);
   });
+  if (reader) await refuseLink();
   if (text === null) return null;
   return text.split("\n").flatMap((line, i) => {
     if (line === "") return [];

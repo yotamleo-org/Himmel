@@ -7345,7 +7345,7 @@ test("P1 invalid ledger metadata outside the latest row: four faults, each accep
     c.refuses(`metadata/${fault}/after`, f.args, { "seal-epoch": "capped-fold: invalid ledger epoch", mode: "capped-fold: invalid round epoch/order/mode",
       "late-seed": "capped-fold: seed must be the first ledger record", "full-closure-class": "capped-fold: ledger findings do not agree or are blocking" }[fault]!);
   }
-  expect(c.ids).toHaveLength(7); expect(c.bad).toEqual([]);
+  expect(c.ids).toHaveLength(8); expect(c.bad).toEqual([]);
 }, S1B);
 
 test("P1 evidence roles are pinned by use: a page named like a return is an artifact pin", async () => {
