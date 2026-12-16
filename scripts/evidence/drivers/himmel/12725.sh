@@ -14,7 +14,13 @@ unset T3CODE_HOME CP_STATE_DIR
 mkdir -p "$HOME/.t3/bin" "$HOME/.himmel/state/cp" "$w/handover/u/repo/verdicts/q" "$w/bin"
 echo '{"chiefs":{"c":{"threadId":"chief-named"}}}' >"$HOME/.himmel/state/cp/chief-target.json"
 echo 'judged thread verdict-named' >"$w/handover/u/repo/verdicts/q/v.md"
-printf '#!/bin/sh\necho %s\n' "'[{\"number\":1,\"body\":\"work in thread pr-named\"}]'" >"$w/bin/gh"
+cat >"$w/bin/gh" <<'EOF'
+#!/bin/sh
+case "$1" in
+    search) echo '[]' ;;
+    *) echo '[{"number":1,"body":"work in thread pr-named"}]' ;;
+esac
+EOF
 
 cat >"$HOME/.t3/bin/t3" <<'EOF'
 #!/usr/bin/env node
@@ -23,7 +29,7 @@ const argv = process.argv.slice(2);
 const file = `${__dirname}/threads.json`;
 const u4 = !fs.existsSync(`${__dirname}/no-u4`);
 const threads = JSON.parse(fs.readFileSync(file, 'utf8'));
-if (argv.includes('--help')) console.log(!u4 ? 'list show' : argv[1] === 'list' ? '--all-projects --include-subagents' : 'list show delete');
+if (argv.includes('--help')) console.log(argv[1] === 'list' ? '--all-projects --include-subagents' : u4 ? 'list show delete' : 'list show');
 else if (argv[1] === 'list') console.log(JSON.stringify(threads));
 else if (argv[1] === 'show') console.log(JSON.stringify(threads.find((t) => argv.includes(t.threadId))));
 else if (argv[1] === 'delete') fs.writeFileSync(file, JSON.stringify(threads.filter((t) => t.threadId !== argv.at(-1))));

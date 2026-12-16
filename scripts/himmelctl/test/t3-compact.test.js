@@ -409,7 +409,10 @@ const threads = read('threads.json');
 if (argv.includes('--help')) {
   if (argv[1] === 'list') console.log(cfg.u4 ? '--all-projects --include-subagents --json' : '--project --json');
   else console.log(cfg.u4 ? 'list show delete' : 'list show');
-} else if (argv[1] === 'list') console.log(JSON.stringify(threads));
+} else if (argv[1] === 'list') {
+  if (cfg.failListAfterDelete && fs.existsSync(path.join(dir, 'deleted'))) process.exit(1);
+  console.log(JSON.stringify(threads));
+}
 else if (argv[1] === 'show') {
   const id = argv[argv.length - 2];
   console.log(JSON.stringify({ thread: threads.find((t) => t.threadId === id), messages: cfg.messages[id] || [] }));
@@ -417,6 +420,8 @@ else if (argv[1] === 'show') {
   const id = argv[argv.length - 1];
   if (cfg.failDelete === id) { console.error('boom'); process.exit(1); }
   if (cfg.keep !== id) fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify(threads.filter((t) => t.threadId !== id)));
+  fs.writeFileSync(path.join(dir, 'deleted'), id);
+  if (cfg.lockOnDelete) fs.writeFileSync(cfg.lockOnDelete, cfg.lockText);
 }
 `;
 
@@ -434,9 +439,11 @@ function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
   fs.mkdirSync(path.join(handover, 'u', 'repo', 'verdicts', 'q'), { recursive: true });
   fs.mkdirSync(path.join(handover, '.locks', 'go'), { recursive: true });
   fs.writeFileSync(path.join(cp, 'chief-target.json'), '{"chiefs":{}}');
-  sh(path.join(f.dir, 'bin', 'gh'), `cat "${path.join(f.dir, 'prs.json')}"`);
+  sh(path.join(f.dir, 'bin', 'gh'), `case "$1" in search) cat "${path.join(f.dir, 'search.json')}" ;; *) cat "${path.join(f.dir, 'prs.json')}" ;; esac`);
   const setPrs = (v) => fs.writeFileSync(path.join(f.dir, 'prs.json'), JSON.stringify(v));
+  const setSearch = (v) => fs.writeFileSync(path.join(f.dir, 'search.json'), JSON.stringify(v));
   setPrs([]);
+  setSearch([]);
   let covered = null;
   Object.assign(f.deps, {
     now: () => NOW,
@@ -452,7 +459,7 @@ function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
     return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
   };
   return Object.assign(f, {
-    put, get, cp, handover, setPrs, planFile, plan, threadCalls,
+    put, get, cp, handover, setPrs, setSearch,planFile, plan, threadCalls,
     cover: (ids) => { covered = ids; },
     ids: () => plan().threads.map((x) => x.threadId),
     apply: (over = {}) => f.run(['apply', '--plan', over.plan || planFile(), '--confirm', over.sha || plan().sha256]),
@@ -486,6 +493,11 @@ test('plan keeps only long-settled childless leaves and reads both U4 list flags
 for (const [name, seed] of [
   ['chief-target.json', (f) => fs.writeFileSync(path.join(f.cp, 'chief-target.json'), '{"threadId":"leaf"}')],
   ['an open PR body', (f) => f.setPrs([{ number: 1, body: 'thread leaf' }])],
+  ['an open PR body in another repository', (f) => f.setSearch([{ number: 9, body: 'thread leaf' }])],
+  ['a verdict file also reachable through an earlier symlink', (f) => {
+    fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf');
+    fs.symlinkSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q'), path.join(f.handover, 'a-link'));
+  }],
   ['a fleet manifest', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'x.fleet.json'), '{"t":"leaf"}')],
   ['a GO lock', (f) => fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf')],
   ['a verdict file', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf')],
@@ -584,6 +596,36 @@ test('apply halts at the first failed delete and at a bad list', async (t) => {
   assert.equal(await f.apply(), 1);
   assert.match(f.report().halted_reason, /missing/);
   assert.deepEqual(f.deletes(), ['leaf-0', 'leaf-1']);
+});
+
+test('apply re-reads the exclusion sources before each delete', async (t) => {
+  const f = u4Fixture(t, { threads: leaves(2) });
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, lockOnDelete: path.join(f.handover, '.locks', 'go', '2.def'), lockText: 'leaf-1' });
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), ['leaf-0']);
+  assert.match(f.report().skipped[0].reason, /named by GO locks/);
+});
+
+test('apply asks the ingest again and does not trust the plan', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  f.cover(['parent']);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.match(f.report().skipped[0].reason, /ingest/);
+  f.deps.ingest = async () => ({ live: false, reason: 'no-store', covered: new Set() });
+  assert.equal(await f.apply(), 1);
+  assert.match(f.report().halted_reason, /ingest is not live/);
+  assert.deepEqual(f.deletes(), []);
+});
+
+test('a delete whose verification list fails is reported as pending', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, failListAfterDelete: true });
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.report().pending, ['leaf']);
+  assert.deepEqual(f.report().deleted, []);
 });
 
 test('a thread still listed after delete is pending, not deleted', async (t) => {

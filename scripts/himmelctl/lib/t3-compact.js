@@ -267,9 +267,10 @@ function handoverFiles(root) {
   const seen = new Set();
   const found = { fleet: [], locks: [], verdicts: [] };
   const walk = (dir) => {
-    const real = fs.realpathSync(dir);
-    if (seen.has(real)) return;
-    seen.add(real);
+    const parts = path.relative(root, dir).split(path.sep);
+    const visit = `${parts.includes('verdicts')} ${parts.includes('.locks')} ${fs.realpathSync(dir)}`;
+    if (seen.has(visit)) return;
+    seen.add(visit);
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const at = path.join(dir, entry.name);
       const kind = entry.isSymbolicLink() ? fs.statSync(at, { throwIfNoEntry: false }) : entry;
@@ -287,8 +288,11 @@ function handoverFiles(root) {
 function references(deps, cli) {
   const read = (files) => files.map((f) => `${path.basename(f)}\n${fs.readFileSync(f, 'utf8')}`).join('\n');
   const cp = cli.env.CP_STATE_DIR || path.join(cli.env.HOME || os.homedir(), '.himmel', 'state', 'cp');
-  const prs = JSON.parse(cli.call('gh', ['pr', 'list', '--state', 'open', '--limit', String(PR_LIMIT), '--json', 'number,body'], REPO));
-  if (!Array.isArray(prs) || prs.length >= PR_LIMIT) throw new Error(`gh pr list did not return all open pull requests (limit ${PR_LIMIT})`);
+  const prs = [['pr', 'list'], ['search', 'prs', '--involves=@me']].flatMap((query) => {
+    const found = JSON.parse(cli.call('gh', [...query, '--state', 'open', '--limit', String(PR_LIMIT), '--json', 'number,body'], REPO));
+    if (!Array.isArray(found) || found.length >= PR_LIMIT) throw new Error(`gh ${query.join(' ')} did not return all open pull requests (limit ${PR_LIMIT})`);
+    return found;
+  });
   const root = deps.handoverRoot || cli.call(resolveBash(), ['-c', '. "$1/scripts/lib/handover-path.sh" && . "$1/scripts/lib/go-gate.sh" && go_resolve_root "$1"', '_', REPO]).trim();
   if (!root) throw new Error('the handover root did not resolve');
   const found = handoverFiles(root);
@@ -367,7 +371,6 @@ async function apply(argv, deps) {
   }
   const clock = deps.now || Date.now;
   let body;
-  let refs;
   try {
     body = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (planSha(body) !== confirm || body.sha256 !== confirm) throw new Error('--confirm does not match the sha256 of the plan');
@@ -375,7 +378,6 @@ async function apply(argv, deps) {
     if (!(age >= 0 && age <= PLAN_MS)) throw new Error('the plan is older than 1 h; run plan again');
     if (body.applicable !== true) throw new Error('the plan is marked not applicable');
     if (body.base !== cli.base) throw new Error(`the plan is for ${body.base}, not ${cli.base}`);
-    refs = references(deps, cli);
   } catch (e) {
     say(`t3-compact apply refused, nothing deleted: ${e.message}`);
     return 1;
@@ -387,12 +389,15 @@ async function apply(argv, deps) {
     for (const entry of body.threads) {
       if (report.deleted.length + report.pending.length >= APPLY_CAP) break;
       id = entry.threadId;
+      const named = references(deps, cli).find((r) => r.text.includes(id));
+      const ingest = await (deps.ingest || readIngest)(cli.env);
+      if (!ingest.live) throw new Error(`the telemetry ingest is not live: ${ingest.reason}`);
       const items = cli.list();
       const item = items.find((t) => t.threadId === id);
-      const named = refs.find((r) => r.text.includes(id));
       let reason = null;
       if (!item) reason = 'not listed any more';
       else if (named) reason = `named by ${named.source}`;
+      else if (!ingest.covered.has(id)) reason = 'not covered by the telemetry ingest';
       else if (!isLeaf(item, items, clock())) reason = 'no longer passes the leaf rule';
       else if (cli.show(id) !== entry.showSha256) reason = 'show output changed since the plan';
       if (reason) {
@@ -400,13 +405,14 @@ async function apply(argv, deps) {
         continue;
       }
       cli.remove(id);
+      report.pending.push(id);
       const until = Date.now() + (deps.pendingMs ?? 60000);
       let listed = cli.list().some((t) => t.threadId === id);
       while (listed && Date.now() < until) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         listed = cli.list().some((t) => t.threadId === id);
       }
-      report[listed ? 'pending' : 'deleted'].push(id);
+      if (!listed) report.deleted.push(report.pending.pop());
     }
   } catch (e) {
     report.halted_reason = `at ${id}: ${e.message}`;
