@@ -39,8 +39,8 @@ including 51-75.** Do NOT withhold a finding because it is low-impact or
 because you are unsure it will be acted on.
 
 Filtering happens in a SEPARATE, later pass, not here: `/pr-check` gates the
-merge on Critical + Important only, and auto-files the rest as deferred issues
-(`scripts/cr/file-deferred-issues.sh`). A finding you suppress is not "filtered"
+merge on Critical + Important only, and records the rest in the CR ledger for a
+verdict. A finding you suppress is not "filtered"
 — it is destroyed before the pass that would have triaged it.
 
 This is deliberate. A confidence floor in the reviewer prompt
