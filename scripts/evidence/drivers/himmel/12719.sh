@@ -20,10 +20,10 @@ plan() {
 
 echo "plan on a Darwin host"
 darwin="$(plan Darwin)"
-echo "  $(printf '%s' "$darwin" | cut -c1-110)"
+echo "  ($(printf '%s' "$darwin" | sed 's|scripts/handover/chief-kit/test-||; s|\.sh||' | cut -c1-110))"
 echo "plan on a Linux host"
 linux="$(plan Linux)"
-echo "  $(printf '%s' "$linux" | cut -c1-110)"
+echo "  ($(printf '%s' "$linux" | sed 's|scripts/handover/chief-kit/test-||; s|\.sh||' | cut -c1-110))"
 
 case "$darwin" in "[SKIP] $suite"*) ;; *) fail "the Darwin plan does not skip the suite" ;; esac
 case "$darwin" in *procfs*) ;; *) fail "the Darwin skip names no procfs reason" ;; esac
