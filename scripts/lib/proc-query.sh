@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-proc_has_procfs() { [ "${PROC_QUERY_PORTABLE:-0}" != 1 ] && [ -d /proc/self ]; }
+proc_has_procfs() { [ "${PROC_QUERY_PORTABLE:-0}" != 1 ] && [ "${HIMMEL_FORCE_DARWIN:-0}" != 1 ] && [ -d /proc/self ]; }
 
 _proc_pid() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
 

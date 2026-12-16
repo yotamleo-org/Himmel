@@ -23,7 +23,7 @@
 # HIMMEL_INSTALLED_PLUGINS_JSON (the file the plugin entries are dropped from, default
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json).
 #
-# Platform guard: Linux bash 3.2+ (flock, /proc; git 2.38+ for the merged proof).
+# Platform guard: bash 3.2+ (flock or its perl fallback, /proc or ps/lsof via lib/proc-query.sh; git 2.38+ for the merged proof).
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,6 +71,8 @@ esac
 . "$HERE/worker-transcripts.sh" || { echo "close-sweep: cannot load worker-transcripts.sh" >&2; exit 1; }
 # shellcheck source=../../lib/flock.sh
 . "$HERE/../../lib/flock.sh" || exit 2
+# shellcheck source=../../lib/proc-query.sh
+. "$HERE/../../lib/proc-query.sh" || exit 2
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "close-sweep: cannot load git-clean.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/prim.sh
@@ -132,10 +134,16 @@ proc_start_time() { sed -E 's/^.*\) //' "$1" | awk '{print $20}'; }
 pid_gone() {
     local cur
     case "$1" in ''|0|null|*[!0-9]*) return 0 ;; esac
-    [ -d "$PROC_ROOT/$1" ] || return 0
-    [ -n "$2" ] && [ -r "$PROC_ROOT/$1/stat" ] || return 1
-    cur=$(proc_start_time "$PROC_ROOT/$1/stat")
-    [ -n "$cur" ] && [ "$cur" != "$2" ]
+    if [ -n "${CLAUDE_SESSIONS_PROC:-}" ]; then
+        [ -d "$PROC_ROOT/$1" ] || return 0
+        [ -n "$2" ] && [ -r "$PROC_ROOT/$1/stat" ] || return 1
+        cur=$(proc_start_time "$PROC_ROOT/$1/stat")
+        [ -n "$cur" ] && [ "$cur" != "$2" ]
+        return
+    fi
+    cur=$(proc_start "$1") || return 0
+    [ -n "$2" ] || return 1
+    [ "$cur" != "$2" ]
 }
 
 capture_slot() {
