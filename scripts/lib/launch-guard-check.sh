@@ -128,7 +128,7 @@ himmel_ref_verdict() {
   case "$sha" in *[!0-9a-f]*) refuse "cannot resolve ref to a commit: $ref" ;; esac
   [ "${#sha}" = 40 ] || refuse "cannot resolve ref to a commit: $ref"
   [ "$(git -C "$top" cat-file -t "$sha" 2>/dev/null)" = commit ] || refuse "cannot resolve ref to a commit: $ref"
-  git -C "$top" cat-file -e "$sha:scripts/hooks/wire-hook-bash.mjs" 2>/dev/null || refuse "not a himmel tree: $dir at $ref"
+  [ "$(git -C "$top" cat-file -t "$sha:scripts/hooks/wire-hook-bash.mjs" 2>/dev/null)" = blob ] || refuse "not a himmel tree: $dir at $ref"
   added=()
   while IFS= read -r name; do added+=("$name"); done < <(hooks_added_by_branch "$sha" tree)
   work="$(mktemp -d -t launch-guard-ref.XXXXXX)" || refuse "mktemp failed" # prim-ok: removed below on every path

@@ -98,13 +98,22 @@ got=$(node -e '
 [ "$got" = '{"enabled":false,"overrides":{"migratedOff":"t","consent":"project","mine":1}}' ] || fail "j: the project's own overrides were replaced: $got"
 ok "j: scope set keeps an existing target's own overrides when it carries the marker"
 
+ran="$work/statusline-unwire.ran"
+printf '#!/usr/bin/env bash\n: > "%s"\n' "$ran" > "$anchor/scripts/lib/unwire-statusline.sh" || fail "i: cannot stub the statusline unwire"
+
+reset_station
+write_conf
+run_ctl migrate-scopes --remove --yes
+[ -e "$ran" ] || fail "i: control: a himmel statusLine did not reach the statusline unwire: rc=$rc $out"
+rm -f "$ran"
+
 reset_station
 jq -n '{ theme: "dark", statusLine: { type: "command", command: "mine.sh" } }' > "$user_file" || fail "i: cannot write the fixture"
 printf '{}\n' > "$claude_json"
 before_user=$(sha "$user_file")
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "i: --remove exited $rc: $out"
-grep -q 'statusLine (if present)' <<< "$out" && fail "i: a statusLine unwire ran: $out"
+[ ! -e "$ran" ] || fail "i: a statusLine unwire ran: $out"
 [ "$(sha "$user_file")" = "$before_user" ] || fail "i: the hand-set statusLine changed: $(cat "$user_file")"
 ok "i: a recorded wiring-statusline with no himmel statusLine leaves a hand-set one byte-identical"
 

@@ -31,8 +31,10 @@ function displayPath(p) {
   return String(p).split(path.sep).join('/');
 }
 
+const SHELL_BARE = /^[A-Za-z0-9._/@:+-]+$/;
 function shellQuote(a) {
-  return /\s/.test(a) ? `'${String(a).replace(/'/g, "'\\''")}'` : a;
+  const s = String(a);
+  return SHELL_BARE.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
 }
 
 const SHELL_SAFE_PATH = /^[A-Za-z0-9_@%+=:,./-]+$/;
