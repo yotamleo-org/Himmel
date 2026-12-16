@@ -204,7 +204,7 @@ pid_alive() {
 tart_prune_checkpoints() {
     local out names n pid re='^t3-run-[0-9a-f]{12}-(fresh|upgrade)-([0-9]+)-(installed|upgraded)$'
     out="$(tart_bin list --format json 2>/dev/null)" || return 0
-    names="$(jq -r '.[] | select(.State == "stopped") | .Name' <<<"$out" 2>/dev/null)" || return 0
+    names="$(jq -r '.[] | select(.State == "stopped" and (.Name | type == "string") and (.Name | test("\\At3-run-[0-9a-f]{12}-(fresh|upgrade)-([0-9]+)-(installed|upgraded)\\z"))) | .Name' <<<"$out" 2>/dev/null)" || return 0
     while IFS= read -r n; do
         [[ $n =~ $re ]] || continue
         pid="${BASH_REMATCH[2]}"

@@ -162,8 +162,10 @@ DEAD_UP="t3-run-$SHA-upgrade-$DEADPID-upgraded"
 LIVE_CK="t3-run-$SHA-fresh-$LIVEPID-installed"
 RUN_CK="t3-run-$SHA-upgrade-$DEADPID-installed"
 UNSURE_CK="t3-run-$SHA-fresh-$UNSUREPID-installed"
-printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"},{"Name":"t3-run-notmine-%s","State":"stopped"},{"Name":"himmel-t3-%s","State":"stopped"},{"Name":"%s","State":"running"},{"Name":"%s","State":"stopped"}]\n' \
-    "$DEAD_CK" "$DEAD_UP" "$LIVE_CK" "$DEADPID" "$DEADPID" "$RUN_CK" "$UNSURE_CK" >"$TMP/prune.json"
+SMUGGLED_CK="t3-run-111111111111-fresh-$DEADPID-installed"
+TRAILING_CK="t3-run-111111111111-upgrade-$DEADPID-upgraded"
+printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"},{"Name":"t3-run-notmine-%s","State":"stopped"},{"Name":"himmel-t3-%s","State":"stopped"},{"Name":"%s","State":"running"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"}]\n' \
+    "$DEAD_CK" "$DEAD_UP" "$LIVE_CK" "$DEADPID" "$DEADPID" "$RUN_CK" "$UNSURE_CK" "unrelated\n$SMUGGLED_CK" "$TRAILING_CK\n" >"$TMP/prune.json"
 : >"$TMP/deleted.txt"
 PATH="$TMP/psbin:$PATH" UNSURE_PID="$UNSUREPID" HIMMEL_TART_BIN="$TMP/bin/tart-prune" TART_FIXTURE="$TMP/prune.json" TART_DELETED="$TMP/deleted.txt" inlib 'be_acquire macos-tart' >/dev/null 2>&1
 ACQRC=$?
@@ -173,6 +175,8 @@ check "macOS acquire deletes a dead-pid upgrade checkpoint clone" grep -qx "$DEA
 check "macOS acquire keeps a live-pid checkpoint clone" refuses grep -qx "$LIVE_CK" "$TMP/deleted.txt"
 check "macOS acquire keeps a running checkpoint clone whose pid is dead" refuses grep -qx "$RUN_CK" "$TMP/deleted.txt"
 check "macOS acquire keeps a clone when the pid probe is inconclusive" refuses grep -qx "$UNSURE_CK" "$TMP/deleted.txt"
+check "macOS acquire ignores a checkpoint name after a newline in a VM name" refuses grep -qx "$SMUGGLED_CK" "$TMP/deleted.txt"
+check "macOS acquire ignores a VM name with a trailing newline" refuses grep -qx "$TRAILING_CK" "$TMP/deleted.txt"
 check "macOS acquire never deletes non-checkpoint Tart VMs" test "$(wc -l <"$TMP/deleted.txt" | tr -d ' ')" = 2
 kill "$LIVEPID" 2>/dev/null
 wait "$LIVEPID" 2>/dev/null
