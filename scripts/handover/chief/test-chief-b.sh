@@ -830,8 +830,14 @@ check "9649 direction budget: a shortened-looking line with no full text in any 
 check "9649 direction budget: that line is cut in the successor" "$(grep -cF -- "$long49" "$root/tester/h49/DEMO-nextleg-${today}C-chief.md")" "0"
 check "9649 direction budget: its text from before the cut is in a companion file" "$(cat "$root"/tester/h49/specs/decisions/chief-direction-"${today}"-p*.md | grep -cxF -- "$long49")" "1"
 mk91 i49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/i49/specs/decisions"
-printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/i49/$rel92"; run91 i49
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/i49/$rel92" || check "9649 direction budget: the earlier companion was written" no yes
+run91 i49
 check "9649 direction budget: a line whose wording another ruling's companion text shares keeps its own text in a companion" "$(cat "$root"/tester/i49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long49")" "1"
+long11="OPERATOR 11-05 AB, decision 11 (carry): $w49"
+mk91 j49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long11"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/j49/specs/decisions"
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/j49/$rel92" || check "9649 direction budget: the earlier companion was written" no yes
+run91 j49
+check "9649 direction budget: a decision number equal to the month of an earlier ruling's date is not taken as that ruling" "$(cat "$root"/tester/j49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long11")" "1"
 xrun92() { rc92x=0; out92x="$(chief next --bucket "$2" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc92x=$?; doc92x="$root/tester/$2/DEMO-nextleg-${today}C-chief.md"; }
 xptr92() { grep -m 1 '^Full original text' "$doc92x" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'; }
 xmiss92() { local n=0 r; for r in $(xptr92); do [ -r "$root/tester/$1/$r" ] || n=$((n + 1)); done; echo "$n"; }
