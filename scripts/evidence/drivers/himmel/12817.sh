@@ -32,7 +32,7 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the gate refused the parentless graph-data commit"
 
 cd "$src" || fail "no checkout"
-echo "2. bash scripts/graphify/test-publish-graph-channel.sh"
+echo "2. the publish suite"
 out="$(bash scripts/graphify/test-publish-graph-channel.sh 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^(comment-gates-push|  FAIL|  PASS: a (parentless|tip that|ceiling|ticket|new code|clean)|passed:)'
