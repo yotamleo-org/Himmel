@@ -21,7 +21,8 @@ exec "$real_sed" "\$@"
 EOF
 chmod +x "$w/bin/sed" || fail "cannot install the BSD sed shim"
 export PATH="$w/bin:$PATH"
-[ -z "$(printf 'a\n' | sed 's/a\|b/X/')" ] || fail "the BSD sed shim is not the sed on PATH"
+probe="$(printf 'a\n' | sed 's/a\|b/X/')" || fail "the sed probe failed"
+[ -z "$probe" ] || fail "the BSD sed shim is not the sed on PATH"
 
 echo '{}' > "$w/hm/st/fresh.json"
 printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\n' > "$w/reg.tsv"
