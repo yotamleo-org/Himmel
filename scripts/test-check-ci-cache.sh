@@ -474,6 +474,10 @@ run_ci "$CASE_DIR/n5" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n5.rc")" -eq 0 ]; then pass "13e only macos-cadence checks red -> rc 0"; else fail "13e macos-cadence red" "rc=$(cat "$CASE_DIR/n5.rc") err=$(cat "$CASE_DIR/n5.err")"; fi
 if grep -q 'not gating' "$CASE_DIR/n5.err" && grep -qF 'macos-cadence / shell (macos-latest, 1) [fail]' "$CASE_DIR/n5.err" && grep -qF 'macos-cadence / summary [fail]' "$CASE_DIR/n5.err"; then pass "13f the macos-cadence checks are listed under 'not gating'"; else fail "13f not-gating list" "err=$(cat "$CASE_DIR/n5.err")"; fi
 new_case
+printf 'fail\tmacos-cadence / summary\npass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/n8" 42 --threads-only
+if [ "$(cat "$CASE_DIR/n8.rc")" -eq 0 ] && grep -qF 'macos-cadence / summary [fail]' "$CASE_DIR/n8.err"; then pass "13i --threads-only lists the macos-cadence checks too"; else fail "13i threads-only report" "rc=$(cat "$CASE_DIR/n8.rc") err=$(cat "$CASE_DIR/n8.err")"; fi
+new_case
 printf 'fail\tmacos-cadence / summary\nfail\tlint\npass\tunit-tests\n' > "$CASE_DIR/rows"
 run_ci "$CASE_DIR/n6" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n6.rc")" -eq 1 ]; then pass "13g a red required Linux check beside a red macos-cadence one still fails -> rc 1"; else fail "13g linux red control" "rc=$(cat "$CASE_DIR/n6.rc") err=$(cat "$CASE_DIR/n6.err")"; fi
