@@ -11,7 +11,7 @@ diff_in='diff --git a/foo.sh b/foo.sh
 index 0000000..1111111 100644
 --- a/foo.sh
 +++ b/foo.sh
-@@ -1,2 +1,3 @@
+@@ -1,1 +1,3 @@
  line
 +echo changed
 +another line'
@@ -29,6 +29,7 @@ has '"pick the LOWER" does not apply' || bad="$bad exception-not-tied-to-tie-bre
 
 echo "2. the filing line"
 printf '%s\n' "$prompt" | grep -F 'Filtering happens in a LATER pass' | sed 's/^/> /'
+has 'recorded fix or drop decision in the review ledger' || bad="$bad no-ledger-wording"
 has 'auto-filed as deferred issues' && bad="$bad stale-auto-filed-text"
 
 if [ -n "$bad" ]; then
