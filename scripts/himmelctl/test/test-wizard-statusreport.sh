@@ -1204,4 +1204,10 @@ echo "$outQ2" | jq -e '.items[] | select(.id=="graphify") | .severity == "red"' 
 echo "ok: case q2 — a chosen hermes lane / vault keeps its absent dependency red"
 
 
+sr="$repo_root/scripts/himmelctl/lib/status-report.js"
+grep -q 'JIRA_EMAIL, JIRA_PROJECT_KEY in ~/.himmel/himmel.conf' "$sr" || fail "7932: status report must point JIRA_EMAIL/JIRA_PROJECT_KEY at ~/.himmel/himmel.conf"
+! grep -q 'JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY to <himmel>/.env' "$sr" || fail "7932: stale .env instruction for the migrated Jira settings"
+! grep -Eq '^JIRA_(EMAIL|PROJECT_KEY)=' "$repo_root/scripts/../.env.example" || fail "7932: the generated example still carries TOOL-LOADED Jira email/project entries"
+echo "ok: 7932 — status report and generated example point the migrated Jira settings at himmel.conf"
+
 echo "PASS"
