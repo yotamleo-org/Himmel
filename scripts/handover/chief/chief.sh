@@ -1724,7 +1724,7 @@ rulings_report_paragraph() {
 
 compress_direction() {
     python3 -I -c '
-import glob, os, re, sys
+import glob, hashlib, os, re, sys
 bucket, budget, partmax, today = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 HEAD = re.compile(r"^((?:OPERATOR|CHIEF)[^(]*?) \(([^()]*(?:\{[^{}]*\}[^()]*)*)\)[.:]?\s*(.*)$")
 DONE = re.compile(r"^(?:(?:OPERATOR|CHIEF)(?:[^:(]|(?<=\d):(?=\d))*(?:, decisions? \d[\d, ]*)?(?: \((?:carry|standing|not marked binding)\))?: |Full original text)")
@@ -1803,8 +1803,13 @@ short = [r for r in rows if r[1] is not None]
 n = len(short)
 fixed = sum(len(r[1].encode()) for r in short) + sum(len(r[0].encode()) for r in rows if r[1] is None and r[0].strip() and not r[0].startswith(">") and not NOTE.match(r[0])) + 5 * n
 top = min(n, 40)
-base = max(40, (budget - fixed) // max(n + top, 1))
-top_cap = max(40, min(base * 2, (budget - fixed - 40 * (n - top)) // max(top, 1)))
+def room(head, cap, least):
+    return cap if head else max(cap * 2, least)
+def spent(base, top_cap, least):
+    return fixed + sum(room(r[1], top_cap if i < 40 else base, least) for i, r in enumerate(short))
+least = 0 if spent(40, 40, 100) > budget >= spent(40, 40, 0) else 100
+base = next((b for b in range((budget - fixed) // max(n + top, 1), 40, -1) if spent(b, 2 * b, least) <= budget), 40)
+top_cap = next((t for t in range(2 * base, 40, -1) if spent(base, t, least) <= budget), 40)
 def cut(t, cap):
     if len(t.encode()) <= cap: return t
     t = t.encode()[:cap].decode("utf-8", "ignore")
@@ -1812,23 +1817,44 @@ def cut(t, cap):
     sp = t.rsplit(" ", 1)[0] if " " in t else ""
     t = t[:s + 1] if s >= cap // 2 else (sp if len(sp.encode()) >= cap // 2 else t)
     return t.rstrip(",;: ") + " …"
-out, changed, k, used, archive = [], 0, 0, 0, []
+out, changed, k, used = [], 0, 0, 0
 for ln, head, reading in rows:
     if head is None:
         if not NOTE.match(ln): out.append(ln)
         continue
     cap = top_cap if k < 40 else base
     k += 1
-    line = head + cut(reading, cap) if head else cut(reading, max(cap * 2, 100))
+    line = head + cut(reading, room(head, cap, least))
     if line != ln:
         changed += 1
-        if DONE.match(ln): archive.append([ln])
     used += len(line.encode()) + 1
     out.append(line)
 if used > budget:
-    sys.stderr.write("warning: the Current direction index is %d bytes for %d rulings, over its %d-byte budget (CHIEF_DIRECTION_BUDGET_BYTES): each ruling keeps a head and a reading cut to a cap of at least 40 bytes, so it cannot be cut further; the full text is in the companion files\n" % (used, k, budget))
+    sys.stderr.write("warning: the Current direction index is %d bytes for %d rulings, over its %d-byte budget (CHIEF_DIRECTION_BUDGET_BYTES): each ruling keeps a head and a reading cut to a cap of at least 40 bytes (a line with no head, 100), so it cannot be cut further; the full text is in the companion files\n" % (used, k, budget))
 if not changed: sys.exit(1)
-prior = []
+def split(u):
+    if sum(len(x.encode()) + 1 for x in u) + 161 <= partmax: return [u]
+    most, groups = max(partmax - 320, 4), []
+    for x in u:
+        b, mid = x.encode(), False
+        while b:
+            k = min(len(b), most)
+            while k < len(b) and b[k] & 0xC0 == 0x80: k -= 1
+            if mid or not groups or groups[-1][1] + k + 1 > most:
+                groups.append([mid, 0, []])
+            groups[-1][1] += k + 1
+            groups[-1][2].append(b[:k].decode())
+            b, mid = b[k:], True
+    tag = hashlib.sha1("\n".join(u).encode()).hexdigest()[:12]
+    pieces = []
+    for i, (mid, _, lines) in enumerate(groups, 1):
+        mark = "[piece %d of %d of ruling %s, split at the size bound%s]" % (i, len(groups), tag, "; first line continues the piece before it, no break" if mid else "")
+        pieces.append(lines + [mark] if i == 1 else [mark] + lines)
+    return pieces
+full = []
+def keep(u):
+    for p in split(u):
+        if p not in full: full.append(p)
 for ln in src:
     if NOTE.match(ln):
         for rel in re.findall(r"specs/decisions/chief-direction-[A-Za-z0-9._-]+\.md", ln):
@@ -1839,13 +1865,9 @@ for ln in src:
                 sys.exit(2)
             for blk in "\n".join(body).split("\n\n"):
                 us = [b for b in blk.split("\n") if b.strip() and not b.startswith("# Current direction, full text")]
-                if us and us not in prior: prior.append(us)
-full = list(prior)
+                if us: keep(us)
 for u in units:
-    if not u[0].strip() or u[0].startswith(">") or NOTE.match(u[0]) or DONE.match(u[0]): continue
-    if u not in full: full.append(u)
-for u in archive:
-    if u not in full: full.append(u)
+    if u[0].strip() and not u[0].startswith(">") and not NOTE.match(u[0]): keep(u)
 parts, cur, size = [], [], 160
 for u in full:
     need = sum(len(x.encode()) + 1 for x in u) + 1

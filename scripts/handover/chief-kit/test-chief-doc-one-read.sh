@@ -482,6 +482,94 @@ out5="$(chief next --bucket tqlike --doc "$doc4" 2>&1)"; rc5=$?
 check "tqlike fifth succession (a direction past 100 KB): next succeeds, the pointer line is found (no SIGPIPE refusal)" "$rc5" "0"
 [ "$rc5" -eq 0 ] || printf '%s\n' "$out5" | tail -n 5 | sed 's/^/    next said: /'
 
+cat > "$tmp/setdir.py" <<'PY'
+import sys
+doc, kind, expected = sys.argv[1:4]
+def long(tag, num, size=600):
+    return "OPERATOR 11-05 %s (BINDING, decision %d): %s" % (tag, num, "x" * size)
+keep = False
+if kind == "share":
+    units = [long("AB", 901 + i) for i in range(39)] + ["Context " + "y" * 800]
+elif kind == "headless":
+    units = ["Context %d %s" % (i, "y" * 300) for i in range(130)]
+elif kind == "short":
+    units = [long("AB", 901), "OPERATOR 11-05 AB: Keep the release paused."]
+elif kind == "huge":
+    one = long("AB", 901, 0) + " ".join("wérd—%d" % i for i in range(9000))
+    many = "\n".join([long("CD", 902, 20)] + ["step %d: %s" % (i, "zé" * 100) for i in range(220)])
+    units = [one, many]
+elif kind == "more":
+    units, keep = [long("EF", 950)], True
+lines = open(doc, encoding="utf-8").read().split("\n")
+cur = lines.index("## Current direction")
+nxt = next(i for i in range(cur + 1, len(lines)) if lines[i].startswith("## "))
+head = lines[cur + 1:nxt] if keep else [l for l in lines[cur + 1:nxt] if l.startswith(">")]
+lines[cur + 1:nxt] = head + ["", "\n\n".join(units), ""]
+open(doc, "w", encoding="utf-8").write("\n".join(lines))
+open(expected, "w", encoding="utf-8").write("\n\n".join(units))
+PY
+
+cat > "$tmp/join.py" <<'PY'
+import os, re, sys
+doc, bucket, expected = sys.argv[1:4]
+MARK = re.compile(r"^\[piece (\d+) of (\d+) of ruling ([0-9a-f]{12}), split at the size bound(; first line continues the piece before it, no break)?\]$")
+note = next(l for l in open(doc, encoding="utf-8").read().split("\n") if l.startswith("Full original text"))
+units, open_ = [], {}
+for rel in re.search(r"under the bucket \(([^)]*)\)", note).group(1).split():
+    for blk in open(os.path.join(bucket, rel), encoding="utf-8").read()[:-1].split("\n\n")[1:]:
+        lines = blk.split("\n")
+        marks = [m for m in map(MARK.match, lines) if m]
+        if not marks: units.append(blk); continue
+        k, total, tag, joined = marks[0].groups()
+        body = "\n".join(l for l in lines if not MARK.match(l))
+        if k == "1": open_[tag] = body
+        else: open_[tag] += ("" if joined else "\n") + body
+        if k == total: units.append(open_.pop(tag))
+for want in open(expected, encoding="utf-8").read().split("\n\n"):
+    n = units.count(want)
+    if n != 1: print("%d copies after joining the pieces: %s" % (n, want[:60])); sys.exit(1)
+PY
+
+succeed() {
+    local b="$1" from="$2" out rc=0
+    out="$(CHIEF_DIRECTION_SPILL_BYTES=1 chief next --bucket "$b" --doc "$from" 2>&1)" || rc=$?
+    printf '%s\n' "$out" > "$tmp/$b.out"
+    check "$b: next succeeds" "$rc" "0"
+    [ "$rc" -eq 0 ] || printf '%s\n' "$out" | tail -n 5 | sed 's/^/    next said: /'
+    next_doc="$(printf '%s\n' "$out" | sed -n 's/^doc: //p')"
+}
+direction_case() {
+    chief new --bucket "$1" >/dev/null 2>&1
+    first_doc="$root/tester/$1/DEMO-nextleg-${today}A-chief.md"
+    python3 -I "$tmp/setdir.py" "$first_doc" "$2" "$tmp/$1.expected" || check "$1: the direction was written" failed ok
+    succeed "$1" "$first_doc"
+}
+index_bytes() { dir_lines "$1" | grep -v '^Full original text' | wc -c | tr -d ' '; }
+held_copies() { companion_files "$1" | while read -r f; do cat "$root/tester/$2/$f"; done | grep -cxF -- "$3"; }
+oversized() { companion_files "$1" | while read -r f; do [ "$(wc -c < "$root/tester/$2/$f")" -le "$BOUND_BYTES" ] || echo "$f"; done | wc -l | tr -d ' '; }
+joined() { python3 -I "$tmp/join.py" "$1" "$root/tester/$2" "$tmp/$3.expected" >"$tmp/join.out" 2>&1 && echo whole || head -n 1 "$tmp/join.out"; }
+
+for kind in share headless; do
+    direction_case "$kind" "$kind"
+    check "$kind: the index holds the 12,000-byte budget" "$([ -f "$next_doc" ] && [ "$(index_bytes "$next_doc")" -le 12000 ] && echo under || echo "over:$(index_bytes "$next_doc")")" under
+    check "$kind: no overrun is printed" "$(grep -c 'over its .*-byte budget' "$tmp/$kind.out")" "0"
+done
+
+short_line='OPERATOR 11-05 AB: Keep the release paused.'
+direction_case short short
+check "short: a new short ruling whose line is not re-cut is in a companion file" "$(held_copies "$next_doc" short "$short_line")" "1"
+python3 -I "$tmp/setdir.py" "$next_doc" more "$tmp/short-more.expected" || check "short: a ruling was added" failed ok
+succeed short "$next_doc"
+check "short: a second succession keeps one copy of the short ruling" "$(held_copies "$next_doc" short "$short_line")" "1"
+
+direction_case huge huge
+check "huge: no companion file is over the Read bound" "$(oversized "$next_doc" huge)" "0"
+check "huge: the split rulings join back byte for byte" "$(joined "$next_doc" huge huge)" "whole"
+python3 -I "$tmp/setdir.py" "$next_doc" more "$tmp/huge-more.expected" || check "huge: a ruling was added" failed ok
+succeed huge "$next_doc"
+check "huge: after a second succession no companion file is over the Read bound" "$(oversized "$next_doc" huge)" "0"
+check "huge: after a second succession the split rulings still join back byte for byte" "$(joined "$next_doc" huge huge)" "whole"
+
 chief new --bucket empty >/dev/null 2>&1
 emptydoc="$root/tester/empty/DEMO-nextleg-${today}A-chief.md"
 awk '$0 == "## Current direction" { print; print ""; print "none"; skip = 1; next } skip && /^## / { skip = 0 } skip { next } { print }' "$emptydoc" > "$emptydoc.new" && mv "$emptydoc.new" "$emptydoc"
