@@ -270,6 +270,16 @@ case "$(DOC_READ_BUDGET_BYTES=500 budget_tick)" in *'ACTION doc-over-read-limit=
 check '20b. a whole doc over DOC_READ_BUDGET_BYTES is flagged although its Live state is small' flagged "$r"
 case "$(LIVESTATE_BUDGET_BYTES=100000 DOC_READ_BUDGET_BYTES=100000 budget_tick)" in *'doc-over-read-limit'*) r=flagged ;; *) r=silent ;; esac
 check '20b. a whole doc under the budget is not flagged' silent "$r"
+doc_pad() { printf '# c\n\n## Live state\n\nworkers: none\nqueue: none\nlast GO: none\nacked: none\n\n## Current direction\n\n'; head -c "$(( $1 - 100 ))" /dev/zero | tr '\0' 'x'; printf '\n\n## Results\n'; }
+doc_pad 48001 > "$budget_doc"; sz9649="$(wc -c < "$budget_doc" | tr -d ' ')"
+case "$(LIVESTATE_BUDGET_BYTES=100000 budget_tick)" in *"ACTION doc-over-read-limit=$sz9649/48000:"*) r=flagged ;; *) r=silent ;; esac
+check '20c. 9649: with no override a doc over 48000 bytes (a VH-sized successor) is flagged with its size and the 48000 bound' flagged "$r"
+doc_pad 47900 > "$budget_doc"
+case "$(LIVESTATE_BUDGET_BYTES=100000 budget_tick)" in *'doc-over-read-limit'*) r=flagged ;; *) r=silent ;; esac
+check '20c. 9649: with no override a doc under 48000 bytes is not flagged' silent "$r"
+doc_pad 77019 > "$budget_doc"
+case "$(LIVESTATE_BUDGET_BYTES=100000 budget_tick)" in *'doc-over-read-limit='*'/48000: the whole doc will not read in one Read'*) r=flagged ;; *) r=silent ;; esac
+check '20c. 9649: the 77019-byte VG successor doc size is flagged with the read-limit reason' flagged "$r"
 
 wk="$HANDOVER_DIR/b/HIMMEL-nextleg-M1A-chief.md"
 wm="${wk%.md}.fleet.json"

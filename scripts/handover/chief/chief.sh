@@ -1777,8 +1777,11 @@ for ui, u in enumerate(units):
     ln = u[0]
     cont = " / ".join(x.strip() for x in u[1:])
     whole = "\n".join(u)
-    if not ln.strip() or ln.startswith(">") or DONE.match(ln) or ui in index:
+    if not ln.strip() or ln.startswith(">") or NOTE.match(ln) or ui in index:
         rows.append((ln, None, ln)); continue
+    dm = DONE.match(ln)
+    if dm:
+        rows.append((ln, ln[:dm.end()], ln[dm.end():])); continue
     m = HEAD.match(ln) if ln.startswith(("OPERATOR ", "CHIEF ")) else None
     if m:
         par = m.group(2)
@@ -1798,7 +1801,7 @@ for ui, u in enumerate(units):
         rows.append((whole, "", ln + (" / " + cont if cont else "")))
 short = [r for r in rows if r[1] is not None]
 n = len(short)
-fixed = sum(len(r[1].encode()) for r in short) + sum(len(r[0].encode()) for r in rows if r[1] is None and r[0].strip() and not r[0].startswith(">") and not NOTE.match(r[0]))
+fixed = sum(len(r[1].encode()) for r in short) + sum(len(r[0].encode()) for r in rows if r[1] is None and r[0].strip() and not r[0].startswith(">") and not NOTE.match(r[0])) + 5 * n
 base = max(40, (budget - fixed) // max(n + min(n, 40), 1))
 def cut(t, cap):
     if len(t.encode()) <= cap: return t
@@ -1806,7 +1809,7 @@ def cut(t, cap):
     s = max(t.rfind(". "), t.rfind("; "))
     t = t[:s + 1] if s >= cap // 2 else (t.rsplit(" ", 1)[0] if " " in t else t)
     return t.rstrip(",;: ") + " …"
-out, changed, k = [], 0, 0
+out, changed, k, used = [], 0, 0, 0
 for ln, head, reading in rows:
     if head is None:
         if not NOTE.match(ln): out.append(ln)
@@ -1815,7 +1818,10 @@ for ln, head, reading in rows:
     k += 1
     line = head + cut(reading, cap) if head else cut(reading, max(cap * 2, 100))
     if line != ln: changed += 1
+    used += len(line.encode()) + 1
     out.append(line)
+if used > budget:
+    sys.stderr.write("warning: the Current direction index is %d bytes for %d rulings, over its %d-byte budget (CHIEF_DIRECTION_BUDGET_BYTES): each ruling keeps a head and a reading of at least 40 bytes, so it cannot be cut further; the full text is in the companion files\n" % (used, k, budget))
 if not changed: sys.exit(1)
 prior = []
 for ln in src:
