@@ -2445,14 +2445,14 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
   const claimed = new Set(current.map(r => String(r.verdict_path)));
   const isReturn = (path: string) => CRITIC_NAME.test(basename(path)) || CRITIC_FILE.test(basename(path));
   const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path) && !referenced.has(path)));
+  const later = rows.filter((r, at) => r.row === "round" && at >= opened);
   for (const path of files) {
     if ((!isReturn(path) && !referenced.has(path)) || !(await lstat(path)).isFile()) continue;
     const read = pinnedRead(path);
     if (!("bytes" in read)) continue;
     const tracked = Object.hasOwn(scope.preimage, path);
-    if ((tracked || claimed.has(path) ? current : rounds).some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+    if ((tracked || claimed.has(path) ? current : referenced.has(path) ? rounds : [...current, ...later]).some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
-  const later = rows.filter((r, at) => r.row === "round" && at >= opened);
   const newest = new Map<string, string>();
   for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) newest.set(s.read_path, s.read_sha);
   const stale = new Set<string>();

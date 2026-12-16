@@ -11987,7 +11987,7 @@ test("S1h-X01-3: closure-pack binds a re-saved return to the current epoch's rou
   expect(pack.err).toBe(""); expect(pack.code).toBe(0);
 });
 
-test("S1h-X01-3: closure-pack --restore does not keep a return only an earlier epoch re-saved", async () => {
+const epochResaveTree = async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a.md`);
   writeFileSync(a, front(CAP_KEY, "# A\n")); writeFileSync(plan, "# A plan\n");
@@ -12011,9 +12011,22 @@ test("S1h-X01-3: closure-pack --restore does not keep a return only an earlier e
   await sealAll();
   const sealed = readFileSync(v, "utf8");
   expect((await s2Pack(t, "--writer")).err).toBe("");
+  return { t, a, v, resaved, sealed };
+};
+
+test("S1h-X01-3: closure-pack --restore does not keep a return only an earlier epoch re-saved", async () => {
+  const { t, v, resaved, sealed } = await epochResaveTree();
   writeFileSync(v, resaved);
   expect((await s2Pack(t, "--restore")).err).toBe("");
   expect(readFileSync(v, "utf8")).toBe(sealed);
+});
+
+test("S1h-X01-3: closure-pack --restore removes a new critic file that copies an earlier epoch's return", async () => {
+  const { t, a, resaved } = await epochResaveTree();
+  const copy = `${a}.critic-spec-r7.md`;
+  writeFileSync(copy, resaved);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(existsSync(copy)).toBe(false);
 });
 
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {

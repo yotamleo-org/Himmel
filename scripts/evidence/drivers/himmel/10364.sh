@@ -7,7 +7,7 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-want=36
+want=37
 echo "capped-signing rows: the S1h group of the chief-route suite ($want rows)"
 out="$(bun test scripts/telegram/chief-route.test.ts -t 'S1h-' 2>&1)"
 rc=$?
