@@ -220,8 +220,9 @@ const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 function t3Cli(deps) {
   const env = deps.env || process.env;
   const base = path.resolve(env.T3CODE_HOME || path.join(env.HOME || os.homedir(), '.t3'));
+  const childEnv = Object.fromEntries(Object.entries(env).filter(([k]) => k !== 'GH_REPO' && !k.startsWith('GIT_')));
   const call = (cmd, args, cwd) => {
-    const r = spawnSync(cmd, args, { env: { ...env, GH_REPO: undefined, GIT_DIR: undefined }, cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    const r = spawnSync(cmd, args, { env: childEnv, cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
     if (r.error || r.status !== 0) throw new Error(`${path.basename(cmd)} ${args.join(' ')} failed: ${r.error ? r.error.message : `${r.stderr}`.trim()}`);
     return r.stdout;
   };
@@ -266,15 +267,13 @@ function isLeaf(item, items, now) {
 function handoverFiles(root) {
   const found = { fleet: [], locks: [], verdicts: [] };
   const walk = (dir, above) => {
-    const inGo = `${dir}${path.sep}`.includes(`${path.sep}.locks${path.sep}go${path.sep}`);
-    const inVerdicts = path.relative(root, dir).split(path.sep).includes('verdicts');
-    const here = `${fs.realpathSync(dir)}\0${inGo}\0${inVerdicts}`;
-    if (above.includes(here)) return;
+    const real = fs.realpathSync(dir);
+    if (above.includes(real)) throw new Error(`symlink cycle in the handover root at ${dir} -> ${real}`);
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const at = path.join(dir, entry.name);
       const kind = entry.isSymbolicLink() ? fs.statSync(at, { throwIfNoEntry: false }) : entry;
       if (!kind || entry.name === '.git') continue;
-      if (kind.isDirectory()) walk(at, [...above, here]);
+      if (kind.isDirectory()) walk(at, [...above, real]);
       else if (entry.name.endsWith('.fleet.json')) found.fleet.push(at);
       else if (at.includes(`${path.sep}.locks${path.sep}go${path.sep}`)) found.locks.push(at);
       else if (path.relative(root, at).split(path.sep).includes('verdicts')) found.verdicts.push(at);

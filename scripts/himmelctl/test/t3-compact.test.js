@@ -506,16 +506,19 @@ for (const [name, seed] of [
     fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
     fs.symlinkSync('.locks', path.join(f.handover, '.a-link'));
   }],
-  ['a GO lock path that exists only through a symlink cycle', (f) => {
-    fs.rmdirSync(path.join(f.handover, '.locks', 'go'));
-    fs.symlinkSync('.', path.join(f.handover, '.locks', 'go'));
-    fs.writeFileSync(path.join(f.handover, '.locks', 'lease.json'), '{"threadId":"leaf"}');
+  ['a verdict file reachable only through a symlink to a directory outside the root', (f) => {
+    const out = path.join(f.dir, 'outside', 'verdicts');
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'v.md'), 'leaf');
+    fs.symlinkSync(path.dirname(out), path.join(f.handover, 'u', 'linked'));
   }],
-  ['a verdict path that exists only through a symlink cycle', (f) => {
-    const dir = path.join(f.handover, 'u', 'd');
-    fs.mkdirSync(dir);
-    fs.symlinkSync('.', path.join(dir, 'verdicts'));
-    fs.writeFileSync(path.join(dir, 'v.md'), 'leaf');
+  ['a fleet manifest that is a symlink to a file', (f) => {
+    fs.writeFileSync(path.join(f.dir, 'manifest'), '{"t":"leaf"}');
+    fs.symlinkSync(path.join(f.dir, 'manifest'), path.join(f.handover, 'u', 'x.fleet.json'));
+  }],
+  ['an open PR body while GIT_COMMON_DIR and other GIT_* overrides are inherited', (f) => {
+    Object.assign(f.deps.env, { GIT_COMMON_DIR: '/some/other/repo/.git', GIT_WORK_TREE: '/some/other/repo', GIT_CONFIG_COUNT: '1', GIT_CONFIG_GLOBAL: '/some/other/config' });
+    sh(path.join(f.dir, 'bin', 'gh'), `if [ -z "$GIT_COMMON_DIR$GIT_WORK_TREE$GIT_CONFIG_COUNT$GIT_CONFIG_GLOBAL" ] && [ "$1" = pr ]; then echo '[{"number":1,"body":"leaf"}]'; else echo '[]'; fi`);
   }],
   ['an open PR body while GH_REPO names another repository', (f) => {
     f.deps.env.GH_REPO = 'other/repo';
@@ -539,7 +542,34 @@ for (const [name, seed] of [
 }
 
 for (const [name, seed] of [
-  ['chief-target.json is missing', (f) => fs.rmSync(path.join(f.cp, 'chief-target.json'))],
+  ['.locks -> .', (f) => {
+    fs.rmSync(path.join(f.handover, '.locks'), { recursive: true });
+    fs.symlinkSync('.', path.join(f.handover, '.locks'));
+    fs.mkdirSync(path.join(f.handover, 'go'));
+    fs.writeFileSync(path.join(f.handover, 'go', 'lease.json'), '{"threadId":"leaf"}');
+  }],
+  ['.locks/go -> .', (f) => {
+    fs.rmdirSync(path.join(f.handover, '.locks', 'go'));
+    fs.symlinkSync('.', path.join(f.handover, '.locks', 'go'));
+  }],
+  ['verdicts -> .', (f) => fs.symlinkSync('.', path.join(f.handover, 'u', 'verdicts'))],
+  ['a link back to an ancestor directory', (f) => fs.symlinkSync('..', path.join(f.handover, 'u', 'repo', 'up'))],
+]) {
+  test(`plan and apply refuse a handover symlink cycle: ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    seed(f);
+    assert.equal(await f.apply(), 1, f.text());
+    assert.match(f.text(), /symlink cycle/);
+    assert.deepEqual(f.deletes(), []);
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 1, f.text());
+    assert.throws(() => f.planFile());
+  });
+}
+
+for (const [name, seed] of [
+  ['chief-target.json is missing',(f) => fs.rmSync(path.join(f.cp, 'chief-target.json'))],
   ['gh fails', (f) => sh(path.join(f.dir, 'bin', 'gh'), 'exit 1')],
   ['the handover root is missing', (f) => { f.deps.handoverRoot = path.join(f.dir, 'nope'); }],
   ['a list item lacks a field', (f) => f.put('threads.json', [{ threadId: 'leaf' }])],
