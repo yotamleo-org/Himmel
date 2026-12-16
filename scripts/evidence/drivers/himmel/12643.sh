@@ -19,7 +19,7 @@ for a in "\$@"; do case "\$a" in -*[Er]*) ere=1 ;; esac; done
 if [ "\$ere" = 0 ]; then for a in "\$@"; do case "\$a" in *'\\|'*) exit 0 ;; esac; done; fi
 exec "$real_sed" "\$@"
 EOF
-chmod +x "$w/bin/sed"
+chmod +x "$w/bin/sed" || fail "cannot install the BSD sed shim"
 export PATH="$w/bin:$PATH"
 
 echo '{}' > "$w/hm/st/fresh.json"
