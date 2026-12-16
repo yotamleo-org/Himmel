@@ -464,6 +464,7 @@ jq -n '{projects: {"/proj": {allowedTools: [], mcpServers: {}}}}' > "$CFG19F"
     --writer himmelctl-bin.js --row workspace-trust --pre-absent --post-json 'true' --field preexisted=false --field parent_created=false >/dev/null
   prov_end ok >/dev/null )
 jq '.projects."/proj".hasTrustDialogAccepted = true' "$CFG19F" > "$CFG19F.t" && mv "$CFG19F.t" "$CFG19F"
+check "RED19f: precondition, the trust key is set" "$(jq -c '.projects."/proj".hasTrustDialogAccepted' "$CFG19F")" "true"
 run_uninstall_fx --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null; check "RED19f: uninstall exit status" "$?" "0"
 check "RED19f: a project entry that existed before install is kept, minus the trust key" \
   "$(jq -c '.projects."/proj"' "$CFG19F")" '{"allowedTools":[],"mcpServers":{}}'
