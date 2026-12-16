@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: An agent session cannot relax a guard through himmelctl config (the command hook denies it and the writer refuses it), while an unprotected setting still writes.
-# not-shown: The operator's own terminal, where the guard change is accepted.
-# not-shown: The config UI, the env migrator and a live harness dispatching the hook.
+# not-shown: The operator's own terminal, where the guard change is accepted; the config UI, the env migrator and a live harness dispatching the hook.
+# mutate: scripts/hooks/block-himmel-config-writes.sh:640
 set -uo pipefail
 umask 077
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
