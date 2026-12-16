@@ -1107,6 +1107,10 @@ check_text() {
                     wrap=${TW[i]}
                     i=$((i + 1))
                     ;;
+                */sudo | */env | */nice | */nohup | */time | */timeout | */stdbuf | */ionice | */setsid | */xargs | */watch)
+                    wrap=${TW[i]##*/}
+                    i=$((i + 1))
+                    ;;
                 -*)
                     case $wrap:${TW[i]} in
                         env:-[!-]*)
@@ -1248,7 +1252,7 @@ check_text() {
                     ! has_opt -e -f --regexp --file --files || k=0
                     stdin_ok=$fed
                     ! has_opt --files || stdin_ok=0
-                    if paths_hit "$k" && ! opt_depth_ok --max-depth; then deny "rg without --max-depth 1|2"; fi
+                    if paths_hit "$k" && ! opt_depth_ok -d --max-depth; then deny "rg without --max-depth 1|2"; fi
                     ;;
                 ag)
                     parse_args ABCGgmp 'depth ignore ignore-dir file-search-regex after before context max-count path-to-ignore pager workers width' "$i"

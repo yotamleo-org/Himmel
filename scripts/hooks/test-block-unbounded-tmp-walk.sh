@@ -128,7 +128,6 @@ deny "grep -r -e pattern then the root" "grep -rn -e himmel_tmp ~/himmel_tmp"
 deny "grep -r pattern then the bare relative root" "grep -rn TODO himmel_tmp/"
 
 deny "rg -L is symlink following, not a depth" "rg -L TODO ~/himmel_tmp"
-deny "rg -d is not the rg depth option here" "rg -d 2 TODO ~/himmel_tmp"
 allow "rg --max-depth 1" "rg --max-depth 1 TODO ~/himmel_tmp"
 allow "rg --max-depth=2" "rg --max-depth=2 TODO ~/himmel_tmp"
 deny "fd -L is symlink following, not a depth" "fd -L . ~/himmel_tmp"
@@ -687,6 +686,13 @@ PAYLOAD_CWD=/srv deny "env -S a find with an unresolved variable operand beside 
 PAYLOAD_CWD=$root_cwd/t1 deny "env -S an echo with an unresolved variable operand from a ticket directory fails closed" "env -S 'echo ${ds}{TARGET}'"
 PAYLOAD_CWD=$root_cwd allow "env -S double-quoted backslash-c is a GNU error, nothing runs" "env -S '\"find\\c\"' ."
 deny "env -S with a double-quoted escaped space keeps one word" "env -S 'find \"/home/o/himmel_tmp\" -type f'"
+
+allow "rg -d 2 bounds it" "rg -d 2 TODO ~/himmel_tmp"
+allow "rg -d1 attached bounds it" "rg -d1 TODO ~/himmel_tmp"
+deny "rg -d with a deep bound" "rg -d 5 TODO ~/himmel_tmp"
+deny "find behind a path-qualified timeout" "/usr/bin/timeout 30 find ~/himmel_tmp -type f"
+deny "find behind a path-qualified nice with an option value" "/usr/bin/nice -n 5 find ~/himmel_tmp -type f"
+allow "a bounded find behind a path-qualified timeout" "/usr/bin/timeout 30 find ~/himmel_tmp -maxdepth 1"
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
