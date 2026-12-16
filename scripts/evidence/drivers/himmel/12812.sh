@@ -17,13 +17,14 @@ evd="$base/tmp/claude-$(id -u)"
 mkdir -p "$base/root" "$base/h/.config/himmel" "$base/tmp" || setup_error dirs
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$base/h/.config/himmel/go-hmac.key"
 
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 repo="$base/fixture"
 mkdir -p "$repo/scripts" || setup_error fixture
 cp -R scripts/{lib,lanes,models,cr,api-lane,handover,guardrails,hooks,ledger,chokepoints.json,judge-dir.sh} "$repo/scripts/" || setup_error copy
 git -C "$repo" init -q -b main || setup_error init
 git -C "$repo" remote add origin https://example.org/Example/Himmel.git || setup_error remote
 git -C "$repo" add -A >/dev/null || setup_error add
-git -C "$repo" -c user.name=test -c user.email=t@localhost -c core.hooksPath=/dev/null commit -qm base || setup_error commit
+git -C "$repo" -c user.name=test -c user.email=t@localhost -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm base || setup_error commit
 cd "$repo" || setup_error cd
 
 run() {
