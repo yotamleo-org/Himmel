@@ -25,7 +25,7 @@ cat > "$w/bsd.txt" <<'FIX'
  5000     1    05:00:00 /Users/u/.local/bin/claude --model claude-sonnet-5-5
  5001  5000    05:00:00 caffeinate -i -w 5000
  5003  5000    04:59:50 /bin/zsh -c source /Users/u/.claude/shell-snapshots/snapshot-zsh-1-a.sh && eval 'bash scripts/handover/wrap-subtree-check.sh'
- 5004  5003       00:00 bash scripts/handover/wrap-subtree-check.sh
+ 5004  5003       00:00 bash check.sh
 FIX
 
 run() { PATH="$w/bin:$PATH" PS_FIXTURE="$w/bsd.txt" WRAP_SUBTREE_SELF=5004 bash "$sut" 5000 2>&1; }
