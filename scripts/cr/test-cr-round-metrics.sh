@@ -552,6 +552,15 @@ short='{"metric":"b2_total","cmp":">","threshold":100,"window_days":7}'
 check "keep_deadline: an enabler waits for its own keep window past a shorter revert window" "$(fortnight enabler testset_baseline_rows_ok 2 "$short" 2026-10-10T00:00:00Z)" "open|none"
 check "keep_deadline: an enabler with no revert line waits for its keep window" "$(fortnight enabler testset_baseline_rows_ok 2 null 2026-10-10T00:00:00Z)" "open|none"
 check "keep_deadline: an enabler is kept once its keep window has closed" "$(fortnight enabler testset_baseline_rows_ok 2 "$short" 2026-10-20T00:00:00Z)" "keep|none"
+counted() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":">=","threshold":2,"window_days":%s}}]}\n' "$1" > "$tmp/counted.json"
+  printf '{"status":"ok","scored_at":"%s"}\n{"status":"ok","scored_at":"%s"}\n' "$2" "$3" > "$tmp/counted.jsonl"
+  json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/counted.json" --results "$tmp/counted.jsonl" | grep -m1 '^{')"
+  slice_verdict T-1
+}
+check "enabler_count: rows scored after the keep window are not counted" "$(counted 14 2026-10-16T00:00:00Z 2026-10-17T00:00:00Z)" "open"
+check "enabler_count: a row scored at the window end is counted" "$(counted 14 2026-10-02T00:00:00Z 2026-10-15T00:00:00Z)" "keep"
+check "enabler_count: a zero keep window counts up to now" "$(counted 0 2026-10-16T00:00:00Z 2026-10-17T00:00:00Z)" "keep"
 check "blind_guard: a missed keep line cannot revert past an unreadable revert line" "$(fortnight slice branches 5 '""' 2026-11-20T00:00:00Z)" "open|revert guard with no metric cannot be evaluated"
 check "blind_guard: a missed keep line still reverts past a readable revert line" "$(fortnight slice branches 5 "$short" 2026-11-20T00:00:00Z)" "revert|none"
 bounds() {

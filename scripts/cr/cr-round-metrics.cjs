@@ -575,7 +575,8 @@ function evalSlices() {
     if (r.kind === "enabler") {
       const counted = keep.metric === "testset_baseline_rows_ok";
       if (!counted) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
-      const n = !counted || results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged && Date.parse(x.scored_at) <= now).length;
+      const keepTo = keep.window_days > 0 ? Math.min(merged + keep.window_days * DAY, now) : now;
+      const n = !counted || results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged && Date.parse(x.scored_at) <= keepTo).length;
       const revert = clause(r.revert, r);
       const revertValue = revertValueOf(revert);
       const blind = isBlind(revert, revertValue);
