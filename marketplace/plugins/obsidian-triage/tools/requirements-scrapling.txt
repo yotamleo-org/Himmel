@@ -633,8 +633,8 @@ pyee==14.0.0 ; python_full_version >= '3.12' \
     --hash=sha256:76dd0f4314ecd27f02dc73589dea7fd3853f9b6176d8ef9b122860657e3602de
     # via patchright
 scrapling==0.5.3 \
-    --hash=sha256:b5a6b5fb98d8c61e60af69ebc7d420dbffcd7c5ea94f2a81491333f57c6a6bda \
-    --hash=sha256:fb5af283fe0ec89b261e5097cd7a762829ff123f6295f245041d5eb43d1c73cd
+    --hash=sha256:44ad1b0b80ace60623b7d175f48d6ff34df8c2bb964a76cede9dc6b5275aae9e \
+    --hash=sha256:55f5b152a364a767fea16d53499cb3e951d6fa44559f9182b11904ab2ac5cffb
     # via -r requirements-scrapling.in
 soupsieve==4.1.4 \
     --hash=sha256:03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef \
