@@ -197,6 +197,22 @@ check_eq "the failing grep stub is first on PATH" "$WT.nogrep/grep" "$(PATH="$WT
 PATH="$WT.nogrep:$PATH" gate "$CHILD" refs/heads/graph-data
 rm -rf "$WT.nogrep"
 gate_refuses "a parent check that cannot run does not count as parentless"
+SPOOFED="$(gitq -C "$WT" commit-tree "HEAD^{tree}" -p HEAD -m spoofed)"
+git -C "$WT" replace "${SPOOFED:?}" "$ORPH4"
+check_lacks "the replacement hides the parent" "parent " "$(git -C "$WT" cat-file commit "$SPOOFED")"
+gate "$SPOOFED" refs/heads/graph-data
+git -C "$WT" replace -d "$SPOOFED" >/dev/null
+gate_refuses "a replacement object does not make a tip parentless"
+MAIN_SHA="$(git -C "$WT" rev-parse refs/remotes/origin/main)"
+BEYOND="$(gitq -C "$WT" commit-tree "$MAIN_SHA^{tree}" -p "$MAIN_SHA" -m beyond)"
+git -C "$WT" update-ref refs/remotes/origin/main "${BEYOND:?}"
+printf '%s\n' "$BEYOND" > "$SHALLOW"
+MB_RC=0; git -C "$WT" merge-base origin/main "$SEED_SHA" >/dev/null 2>&1 || MB_RC=$?
+check_eq "the shallow boundary hides the shared root" 1 "$MB_RC"
+gate "$SEED_SHA" refs/heads/graph-data
+rm -f "$SHALLOW"
+git -C "$WT" update-ref refs/remotes/origin/main "$MAIN_SHA"
+gate_refuses "a shallow repository does not make shared history unrelated"
 gate 0000000000000000000000000000000000000001 refs/heads/graph-data
 gate_refuses "a tip that is not a commit is refused"
 WORK_TIP="$(git -C "$WT" rev-parse HEAD)"

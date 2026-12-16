@@ -453,10 +453,11 @@ repos:
         entry: >-
           bash -c 'tip="${PRE_COMMIT_TO_REF:-HEAD}";
           if [ "${PRE_COMMIT_REMOTE_BRANCH:-}" = refs/heads/graph-data ] &&
-          git rev-parse --verify -q "${tip}^{commit}" >/dev/null &&
-          obj=$(git cat-file commit "$tip") && hdr=$(sed "/^$/q" <<< "$obj") && [ -n "$hdr" ] &&
+          [ "$(git --no-replace-objects rev-parse --is-shallow-repository)" = false ] &&
+          git --no-replace-objects rev-parse --verify -q "${tip}^{commit}" >/dev/null &&
+          obj=$(git --no-replace-objects cat-file commit "$tip") && hdr=$(sed "/^$/q" <<< "$obj") && [ -n "$hdr" ] &&
           { grep -q "^parent " <<< "$hdr"; [ $? = 1 ]; }; then
-          mb_rc=0; git merge-base origin/main "$tip" >/dev/null 2>&1 || mb_rc=$?;
+          mb_rc=0; git --no-replace-objects merge-base origin/main "$tip" >/dev/null 2>&1 || mb_rc=$?;
           [ "$mb_rc" != 1 ] || exit 0;
           fi;
           base=$(git merge-base origin/main "$tip") &&

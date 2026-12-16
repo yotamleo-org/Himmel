@@ -3,6 +3,7 @@
 # not-shown: a real publish to the hosted graph-data branch, which needs the operator's station and remote write access
 # mutate: scripts/graphify/test-publish-graph-channel.sh:178
 set -u
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -35,7 +36,7 @@ cd "$src" || fail "no checkout"
 echo "2. the publish suite"
 out="$(bash scripts/graphify/test-publish-graph-channel.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(comment-gates-push|  FAIL|  PASS: a (parentless|parent check|tip that|ceiling|ticket|new code|clean|shallow)|  PASS: unrelated history|  PASS: the shallow|passed:)'
+printf '%s\n' "$out" | grep -E '^(comment-gates-push|  FAIL|  PASS: a (parentless|parent check|tip that|ceiling|ticket|new code|clean|shallow|replacement)|  PASS: unrelated history|  PASS: the shallow|passed:)'
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the publish suite failed"
 grep -q '^  PASS: a parentless tip bound for graph-data passes$' <<< "$out" || fail "the gate rows did not run"
