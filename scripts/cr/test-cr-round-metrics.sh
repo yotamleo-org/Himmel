@@ -504,6 +504,34 @@ sed 's/"revert":0/"revert":null/' "$tmp/cs.json" > "$tmp/cs-null.json"
 check "falsy_revert: a null revert line is an absent one" "$(cs --slices "$tmp/cs-null.json")" "0"
 check "enabler_window: the revert line is read over its own window_days" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"cap_hit_rate","cmp":">","threshold":0.5,"window_days":14}' "$tmp/late-finding.jsonl")" "keep|none"
 check "enabler_window: without window_days the revert line is read up to now" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"cap_hit_rate","cmp":">","threshold":0.5}' "$tmp/late-finding.jsonl")" "revert|none"
+unread="open|revert guard b2_total cannot be evaluated"
+check "cmp_type: an array comparator on a revert line is never keep" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":[">"],"threshold":100}')" "$unread"
+for window in '"14d"' -1 true; do
+  check "window_type: a revert window_days of $window is never keep" "$(enabler testset_baseline_rows_ok ",\"revert\":{\"metric\":\"b2_total\",\"cmp\":\">\",\"threshold\":100,\"window_days\":$window}")" "$unread"
+done
+check "window_type: a malformed revert window cannot revert either" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":"<","threshold":100,"window_days":"14d"}')" "$unread"
+row() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":%s,"threshold":2,"window_days":0},"revert":{"metric":"b2_total","cmp":%s,"threshold":1,"window_days":%s}}]}\n' "$1" "$2" "$3" > "$tmp/cs.json"
+  cs
+}
+check "cmp_type: check-slices takes a well-formed row" "$(row '">="' '">"' 14)" "0"
+check "cmp_type: check-slices refuses an array comparator on a keep line" "$(row '[">="]' '">"' 14)" "1"
+check "cmp_type: check-slices refuses an array comparator on a revert line" "$(row '">="' '[">"]' 14)" "1"
+for window in '"14d"' -1 true '{}'; do
+  check "window_type: check-slices refuses a revert window_days of $window" "$(row '">="' '">"' "$window")" "1"
+done
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"testset_baseline_rows_ok","cmp":[">="],"threshold":2,"window_days":0}}]}\n' > "$tmp/enabler.json"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/enabler.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+check "cmp_type: an array comparator on a keep line is never keep" "$(slice_verdict T-1)" "open"
+ordinary() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"branches","cmp":">=","threshold":1,"window_days":%s},"revert":{"metric":"cap_hit_rate","cmp":">","threshold":0.5,"window_days":%s}}]}\n' "$1" "$2" > "$tmp/ordinary.json"
+  json="$(CR_LEDGER="$tmp/late-finding.jsonl" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/ordinary.json" | grep -m1 '^{')"
+  slice_verdict T-1
+}
+check "slice_window: a revert window shorter than keep's is honored" "$(ordinary 19 14)" "keep"
+check "slice_window: a revert window longer than keep's is honored" "$(ordinary 14 19)" "revert"
+check "slice_window: a revert window equal to keep's reads the same span" "$(ordinary 19 19)" "revert"
+check "slice_window: a revert window of zero reads up to now" "$(ordinary 14 0)" "revert"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

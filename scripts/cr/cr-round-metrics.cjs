@@ -11,6 +11,8 @@ const PANEL_CUTOFF = Date.parse("2026-11-03T20:38:00Z");
 const REAL = new Set(["agreed", "confirmed", "fixed"]);
 const GOOD = new Set(["agreed", "confirmed", "fixed"]);
 const CMPS = Object.assign(Object.create(null), { ">=": (a, b) => a >= b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, "<": (a, b) => a < b });
+const cmpOk = (c) => typeof c === "string" && !!CMPS[c];
+const windowOk = (w) => w === undefined || w === null || (Number.isFinite(w) && w >= 0);
 
 const fail = (msg, code) => { console.error("cr-round-metrics.sh: " + msg); process.exit(code === undefined ? 2 : code); };
 const rate = (n, d) => (d ? Math.round(n * 1000 / d) / 1000 : null);
@@ -43,14 +45,14 @@ const sliceComplete = (r) => {
   if (r.dropped === true || r.kind === "measurement") return true;
   if (r.kind !== "slice" && r.kind !== "enabler") return false;
   const k = r.keep;
-  return !!(k && typeof k.metric === "string" && k.metric && CMPS[k.cmp] && Number.isFinite(k.threshold)
+  return !!(k && typeof k.metric === "string" && k.metric && cmpOk(k.cmp) && Number.isFinite(k.threshold)
     && Number.isFinite(k.window_days) && typeof r.baseline === "string" && r.baseline);
 };
 const sliceMissing = (r) => {
   if (r.kind !== "slice" && r.kind !== "enabler") return "a kind of slice, enabler or measurement";
   const miss = [];
   const k = r.keep;
-  if (!(k && typeof k.metric === "string" && k.metric && CMPS[k.cmp] && Number.isFinite(k.threshold) && Number.isFinite(k.window_days))) miss.push("a keep line");
+  if (!(k && typeof k.metric === "string" && k.metric && cmpOk(k.cmp) && Number.isFinite(k.threshold) && Number.isFinite(k.window_days))) miss.push("a keep line");
   if (!(typeof r.baseline === "string" && r.baseline)) miss.push("a baseline");
   if (revertUnreadable(r)) miss.push("a readable revert line");
   return miss.join(" and ");
@@ -58,7 +60,7 @@ const sliceMissing = (r) => {
 const revertUnreadable = (r) => {
   const c = r.revert;
   if (r.dropped === true || r.kind === "measurement" || c === undefined || c === null) return false;
-  return !(typeof c.metric === "string" && c.metric && CMPS[c.cmp] && Number.isFinite(c.threshold));
+  return !(typeof c.metric === "string" && c.metric && cmpOk(c.cmp) && Number.isFinite(c.threshold) && windowOk(c.window_days));
 };
 const rowRegistered = (r) => sliceComplete(r) && !revertUnreadable(r);
 
@@ -543,7 +545,7 @@ function evalSlices() {
     const t = !Number.isFinite(c.threshold) ? null : !c.relative ? c.threshold : Number.isFinite(c.baseline_value) ? c.threshold * c.baseline_value : null;
     return { metric: c.metric, cmp: c.cmp, threshold: t, window_days: c.window_days };
   };
-  const met = (c, value) => value !== null && c.threshold !== null && !!CMPS[c.cmp] && CMPS[c.cmp](value, c.threshold);
+  const met = (c, value) => value !== null && c.threshold !== null && cmpOk(c.cmp) && CMPS[c.cmp](value, c.threshold);
   return sf.slices.map((r) => {
     const o = { ticket: r.ticket, task: r.task === undefined ? null : r.task, kind: r.kind, baseline: r.baseline === undefined ? null : r.baseline };
     const merged = Date.parse(r.merged_at);
@@ -554,8 +556,14 @@ function evalSlices() {
     o.metric = keep.metric; o.cmp = keep.cmp; o.threshold = keep.threshold;
     if (!Number.isFinite(merged)) return Object.assign(o, { verdict: "open", value: null });
     const sliceReport = (to) => Object.assign({}, compute(merged, to, ledgerView(to, merged)).report, { coderabbit: crSection(merged, to) });
+    const revertValueOf = (revert, rep, span) => {
+      if (!revert || !windowOk(revert.window_days)) return null;
+      const w = revert.window_days;
+      if (rep && (w === undefined || w === null || (w > 0 && w === span))) return getPath(rep, revert.metric);
+      return getPath(sliceReport(w > 0 ? Math.min(merged + w * DAY, now) : now), revert.metric);
+    };
     const isBlind = (revert, v) => {
-      const blind = !!revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && v !== null);
+      const blind = !!revert && !(cmpOk(revert.cmp) && Number.isFinite(revert.threshold) && v !== null);
       if (blind) o.unresolvable = (o.unresolvable ? o.unresolvable + "; " : "") + "revert guard " + (revert.metric || "with no metric") + " cannot be evaluated";
       return blind;
     };
@@ -564,7 +572,7 @@ function evalSlices() {
       if (!counted) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
       const n = !counted || results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged && Date.parse(x.scored_at) <= now).length;
       const revert = clause(r.revert, r);
-      const revertValue = revert ? getPath(sliceReport(revert.window_days > 0 ? Math.min(merged + revert.window_days * DAY, now) : now), revert.metric) : null;
+      const revertValue = revertValueOf(revert);
       const blind = isBlind(revert, revertValue);
       if (revert && met(revert, revertValue)) return Object.assign(o, { value: n, verdict: "revert" });
       return Object.assign(o, { value: n, verdict: !blind && met(keep, n) ? "keep" : "open" });
@@ -574,7 +582,7 @@ function evalSlices() {
     const rep = sliceReport(to);
     const value = getPath(rep, keep.metric);
     const revert = clause(r.revert, r);
-    const revertValue = revert ? getPath(rep, revert.metric) : null;
+    const revertValue = revertValueOf(revert, rep, keep.window_days);
     Object.assign(o, { value, window_end: iso(end), escapes_sure: escapesSure(merged, to) });
     if (!hasPath(rep, keep.metric)) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
     const blind = isBlind(revert, revertValue);
