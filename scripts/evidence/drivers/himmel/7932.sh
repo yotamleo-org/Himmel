@@ -40,16 +40,6 @@ fs.mkdirSync(path.dirname(legacy), { recursive: true });
 fs.writeFileSync(legacy, 'CR_PROFILE="open\nJIRA_API_TOKEN=tail-x\n');
 fs.writeFileSync(path.join(w, 'original'), fs.readFileSync(legacy));
 fs.writeFileSync(path.join(w, 'legacy-path'), legacy);
-let emitted = '';
-const take = (...parts) => { emitted += parts.join(' ') + '\n'; return true; };
-const real = [console.log, console.error, console.warn, process.stdout.write, process.stderr.write];
-console.log = console.error = console.warn = process.stdout.write = process.stderr.write = take;
-let refusal = null;
-try { adopter.applyBehaviourConfig({}, { conf, envFile: legacy, log: take }); }
-catch (e) { refusal = e.message; }
-finally { [console.log, console.error, console.warn, process.stdout.write, process.stderr.write] = real; }
-if (/open|tail-x/.test(emitted + (refusal || ''))) console.log('LEAK');
-console.log(refusal === null ? 'NOT-REFUSED' : 'refused: ' + refusal.replace(/open|tail-x/g, 'REDACTED'));
 NODE
 ) || fail "the fixture run crashed"
 
@@ -62,9 +52,20 @@ load() { bash -c '. "$1"; _load_dotenv_extract "$2" "$3"' x scripts/lib/load-dot
 [ "$(load "$local" JIRA_PROJECT_KEY)" = "JIRA_PROJECT_KEY=NEWKEY" ] || fail 'canonical reader does not see the new project key in the local override'
 [ "$(load "$conf" OTHER_KEY)" = "OTHER_KEY=keep" ] || fail 'an unrelated config line was lost'
 case $out in *RECREATED*) fail 'Setup recreated a legacy entry' ;; esac
-case $out in *NOT-REFUSED*) fail 'an unclosed legacy quote was not refused' ;; esac
-case $out in *LEAK*) fail 'the recovery text carried a value' ;; esac
-case $out in *'unclosed quote at CR_PROFILE (line 1)'*'himmelctl install'*) ;; *) fail 'no exact recovery guidance' ;; esac
+probe=$(EDITOR='vi' node -e '
+const [lib, conf, envFile] = process.argv.slice(1);
+const adopter = require(lib);
+try { adopter.applyBehaviourConfig({}, { conf, envFile }); console.log("NOT-REFUSED"); }
+catch (e) { console.log(e.message); }
+' "$PWD/scripts/himmelctl/lib/adopter-profile.js" "$conf" "$legacy" 2>&1) || fail 'the refusal probe crashed'
+case $probe in *NOT-REFUSED*) fail 'an unclosed legacy quote was not refused' ;; esac
+case $probe in *open*|*tail-x*) fail 'the refusal output carried a value' ;; esac
+for need in 'unclosed quote at CR_PROFILE (line 1)' \
+    "Next: run \`vi +1 '$legacy'\`" \
+    'fix the quoting at line 1 or delete the whole assignment with its continuation lines' \
+    "re-run \`himmelctl install\`"; do
+    case $probe in *"$need"*) ;; *) fail 'no exact recovery guidance' ;; esac
+done
 cmp -s "$legacy" "$w/original" || fail 'the original bytes changed on refusal'
 [ -r "$conf" ] && [ -r "$local" ] || fail 'a config file is missing or unreadable'
 grep -q -e open -e tail-x "$conf" "$local"
