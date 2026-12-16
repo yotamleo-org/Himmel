@@ -109,12 +109,12 @@ for m in claude-fable-5-1 anthropic/claude-fable-5.1; do
   expect_silent "$m on openrouter silent"
 
   run_sh check --model "$m" --lane native
-  expect_rc "$m on native refuses" 3
+  expect_rc "$m on native warns" 0
   expect_contains "$m on native names nearest claude-fable-5-2" "Nearest supported model: claude-fable-5-2."
-  expect_contains "$m on native names SUPPORTED_MODEL_OK=1" "SUPPORTED_MODEL_OK=1"
+  expect_contains "$m on native says warning" "supported-models: warning:"
 
   run_sh check --model "$m"
-  expect_rc "$m with no lane refuses" 3
+  expect_rc "$m with no lane warns" 0
   expect_contains "$m with no lane names claude-fable-5-2" "Nearest supported model: claude-fable-5-2."
 done
 
@@ -136,9 +136,9 @@ for pair in \
   given="${pair%%=*}"
   want="${pair#*=}"
   run_sh check --model "$given"
-  expect_rc "unlisted $given refuses exit 3" 3
+  expect_rc "unlisted $given warns, exit 0 (G12)" 0
   expect_eq "Case A exact wording for $given" \
-    "supported-models: refused: $given is not a supported model. Nearest supported model: $want. Launch $want, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway."
+    "supported-models: warning: $given is not a supported model. Nearest supported model: $want."
   run_sh nearest --model "$given"
   expect_rc "nearest $given exits 0" 0
   expect_eq "nearest $given returns $want" "$want"
@@ -210,14 +210,16 @@ expect_eq "canonical constructor id not shadowed by Object.prototype" "construct
 
 echo "== Case B: unknown family =="
 run_sh check --model mistral-9
-expect_rc "Case B unknown family exits 3" 3
+expect_rc "Case B unknown family warns, exit 0" 0
 expect_contains "Case B names family mistral" "(no supported model in family mistral)"
 expect_contains "Case B lists current models" "Supported current models:"
 expect_contains "Case B points at list" "Add it to scripts/models/supported-models.json"
-expect_contains "Case B names SUPPORTED_MODEL_OK=1" "SUPPORTED_MODEL_OK=1"
+run_cjs check --model gemini-9-zircon
+expect_rc "G12: an unknown gemini id exits 0" 0
+expect_contains "G12: with a warning" "supported-models: warning: gemini-9-zircon"
 
 run_sh check --model 12345
-expect_rc "Case B numeric-only exits 3" 3
+expect_rc "Case B numeric-only warns, exit 0" 0
 expect_contains "Case B numeric-only uses unknown" "(no supported model in family unknown)"
 
 echo "== Case C: missing, malformed, empty list fail closed (exit 2) =="
@@ -238,8 +240,8 @@ expect_contains "empty list reason" "$tmp/empty.json lists no models. Fix the li
 
 echo "== I3: reader NEVER reads SUPPORTED_MODEL_OK =="
 out="$(SUPPORTED_MODEL_OK=1 bash "$SH_READER" check --model gpt-5.6-sol 2>&1)"; rc=$?
-expect_rc "reader ignores SUPPORTED_MODEL_OK=1" 3
-expect_contains "reader still emits refusal" "supported-models: refused: gpt-5.6-sol"
+expect_rc "reader ignores SUPPORTED_MODEL_OK=1" 0
+expect_contains "reader still emits its warning" "supported-models: warning: gpt-5.6-sol"
 
 echo "== list filters =="
 run_sh list --current --family gpt

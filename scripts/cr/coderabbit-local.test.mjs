@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
 import { allHimmelOrigins, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
@@ -148,6 +148,28 @@ test('the real classifier allows this checkout', { skip: !isHimmelOrigin(HERE_OR
   assert.equal(classifyCheckout(HERE_ROOT), 'himmel-code');
 });
 
+test('a linked himmel worktree outside the primary tree is himmel code', async () => {
+  const top = mkdtempSync(join(tmpdir(), 'cr-linked-'));
+  roots.push(top);
+  const primary = join(top, 'primary');
+  const linked = join(top, 'linked');
+  for (const dir of ['guardrails', 'lib', 'lanes', 'cr']) {
+    cpSync(join(HERE_ROOT, 'scripts', dir), join(primary, 'scripts', dir), { recursive: true });
+  }
+  sh(primary, 'init', '-q', '-b', 'main');
+  sh(primary, 'remote', 'add', 'origin', 'https://github.com/yotamleo-org/Himmel.git');
+  sh(primary, 'add', '.');
+  sh(primary, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+  sh(primary, 'worktree', 'add', '-q', linked);
+  const copy = await import(pathToFileURL(join(primary, 'scripts', 'cr', 'coderabbit-local.mjs')).href);
+  assert.equal(copy.classifyCheckout(linked), 'himmel-code');
+  writeFileSync(join(linked, '.salus'), '');
+  assert.equal(copy.classifyCheckout(linked), 'salus');
+  rmSync(join(linked, '.salus'));
+  sh(primary, 'remote', 'set-url', 'origin', 'https://github.com/someone/else.git');
+  assert.equal(copy.classifyCheckout(linked), '');
+});
+
 test('a changed file under a nested salus marker is refused', () => {
   const f = fixture();
   mkdirSync(join(f.repo, 'sub'));
@@ -231,7 +253,7 @@ test('the summary line says PASS, FAIL or NOT REVIEWED and names blocking findin
   const clean = fixture();
   assert.match(summary(run(clean.opts)), /^coderabbit-local: PASS/);
   const dirty = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
-  assert.match(summary(run(dirty.opts)), /^coderabbit-local: FAIL.*\n {2}major a\.txt:1 t$/);
+  assert.match(summary(run(dirty.opts)), /^coderabbit-local: FAIL.*\n {2}major a\.txt:1 t\n {2}no disposition: .+$/s);
   const empty = fixture({ usage: USAGE(0) });
   assert.match(summary(run(empty.opts)), /^coderabbit-local: NOT REVIEWED \(quota-exhausted\)/);
 });
@@ -259,6 +281,133 @@ test('the installed CLI without credentials is refused before any review', noCli
     Object.assign(process.env, saved);
   }
 });
+
+function judged({ answer = 'GO', judge = 'claude-opus-5-5', provider = 'claudeAgent', lane = 'claude-t3' } = {}) {
+  const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
+  const { top, repo } = f;
+  const overrides = {
+    HOME: join(top, 'home'),
+    HANDOVER_DIR: join(top, 'handover'),
+    HIMMELCTL_CACHE_DIR: join(top, 'cache'),
+    HIMMEL_TMP_ROOT: join(top, 'disktmp'),
+    HIMMEL_ROUTE_LEDGER: join(top, 'route-ledger.jsonl'),
+    CR_LEDGER: join(repo, '.git', 'cr-critic-scores.jsonl'),
+    HIMMEL_REPO: repo,
+    USER_SLUG: 'tuser',
+    T3_SEND_BIN: join(top, 't3'),
+  };
+  const unset = ['CLAUDE_CODE_SESSION_ID', 'HIMMEL_CONSOLE_LEG', 'HIMMEL_CONSOLE_JUDGE', 'HIMMEL_CONSOLE_JUDGE_QID', 'HIMMEL_CONSOLE_JUDGE_NOVERDICT', 'HIMMEL_CONSOLE_RELAY', 'HIMMEL_OPEN_FAMILIES'];
+  const keys = [...unset, ...Object.keys(overrides)];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  for (const key of unset) delete process.env[key];
+  Object.assign(process.env, overrides);
+  const restore = () => {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  };
+  for (const dir of [join(overrides.HOME, '.config', 'himmel'), overrides.HANDOVER_DIR, overrides.HIMMELCTL_CACHE_DIR, overrides.HIMMEL_TMP_ROOT]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(overrides.HOME, '.config', 'himmel', 'go-hmac.key'), `${'0123456789abcdef'.repeat(4)}\n`, { mode: 0o600 });
+  const tool = (cmd, args) => {
+    const r = spawnSync(cmd, args, { cwd: repo, encoding: 'utf8', env: gitCleanEnv() });
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}${r.stdout}`);
+    return r.stdout.trim();
+  };
+  const script = (path) => join(HERE_ROOT, 'scripts', path);
+  sh(repo, 'remote', 'add', 'origin', HERE_ORIGIN.trim());
+  sh(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  const head = sh(repo, 'rev-parse', 'HEAD');
+  writeFileSync(overrides.T3_SEND_BIN, `#!/usr/bin/env bash\nprintf '{"thread":{"threadId":"judge-1","providerInstanceId":"${provider}","model":"${judge}","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}\\n'\n`);
+  chmodSync(overrides.T3_SEND_BIN, 0o755);
+  tool('bash', [script('cr/set-impl-family.sh'), '--model', 'gpt-6.2-sol', '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
+  const route = JSON.parse(tool('node', [script('lanes/route.mjs'), 'ask', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', head, '--no-lanes', '--record'])).route_id;
+  tool('bash', [script('handover/launch-record.sh'), 'w1', 'bare', lane, 'judge', 't3:judge-1', judge, route, 'high', '--provider', provider, '--head', head, '--branch', 'feat']);
+  const scratch = tool('bash', ['-c', `. "${script('lib/himmel-tmp.sh')}" && { himmel_judge_scratch_root || himmel_judge_scratch_legacy_root; }`]).trim();
+  mkdirSync(scratch, { recursive: true, mode: 0o700 });
+  const evidenceDir = mkdtempSync(join(scratch, 'crl-ev-'));
+  roots.push(evidenceDir);
+  const evidence = join(evidenceDir, 'ev.md');
+  writeFileSync(evidence, answer === 'GO' ? 'adjudicated\n' : 'class: other\nclass-reason: veto\n\nadjudicated\n');
+  const record = tool('bash', [script('handover/chief-kit/write-verdict.sh'), 'q1', answer, head, '--branch', 'feat', '--evidence-file', evidence, '--model', judge, '--effort', 'high', '--provider', provider, '--thread-id', 'judge-1', '--route-id', route]);
+  return { ...f, head, restore, record };
+}
+
+function withVerdict(options, check) {
+  const f = judged(options);
+  try {
+    check(f);
+  } finally {
+    f.restore();
+  }
+}
+
+function refused(f, why) {
+  const out = run(f.opts);
+  assert.equal(out.blocking, true);
+  assert.equal(out.disposition, undefined);
+  assert.match(out.dispositionRefused, why);
+  assert.match(summary(out), /^coderabbit-local: FAIL/);
+}
+
+test('an unadjudicated major finding stays blocking', () => withVerdict({}, (f) => {
+  rmSync(f.record);
+  refused(f, /no signed judge GO/);
+}));
+
+test('a signed cross-family judge GO at the exact head and branch waives the findings and prints them', () => withVerdict({}, (f) => {
+  const out = run(f.opts);
+  assert.deepEqual(out.disposition, { by: 'judge:q1/judge', head: f.head, branch: 'feat' }, out.dispositionRefused);
+  assert.match(summary(out), /^coderabbit-local: DISPOSITIONED .*judge:q1\/judge.*\n {2}major a\.txt:1 t$/);
+  const cached = run(f.opts);
+  assert.equal(cached.cached, true);
+  assert.equal(cached.disposition.by, 'judge:q1/judge');
+  rmSync(f.record);
+  refused(f, /no signed judge GO/);
+}));
+
+test('a GO for an earlier head does not cover a new commit', () => withVerdict({}, (f) => {
+  sh(f.repo, 'commit', '-q', '--allow-empty', '-m', 'more');
+  refused(f, /no signed judge GO/);
+}));
+
+test('a GO bound to another branch is refused', () => withVerdict({}, (f) => {
+  sh(f.repo, 'checkout', '-qb', 'other');
+  refused(f, /not bound to branch other/);
+}));
+
+test('a detached checkout is refused', () => withVerdict({}, (f) => {
+  sh(f.repo, 'checkout', '-q', '--detach');
+  refused(f, /detached HEAD/);
+}));
+
+test('an unsigned, forged or edited record is refused', () => withVerdict({}, (f) => {
+  const signed = readFileSync(f.record, 'utf8');
+  for (const text of [signed.replace(/^mac: .*\n/m, ''), signed.replace(/^mac: .*$/m, `mac: ${'0'.repeat(64)}`), signed.replace('adjudicated', 'rewritten')]) {
+    writeFileSync(f.record, text);
+    refused(f, /no valid mac/);
+  }
+}));
+
+test('a corrupt record is refused', () => withVerdict({}, (f) => {
+  writeFileSync(f.record, `${readFileSync(f.record, 'utf8')}\0`);
+  refused(f, /cannot read .* whole/);
+}));
+
+test('a NO-GO naming the head vetoes a signed GO', () => withVerdict({}, (f) => {
+  const other = join(dirname(dirname(f.record)), 'q2');
+  mkdirSync(other);
+  writeFileSync(join(other, 'judge.md'), `## Verdict\n\n**NO-GO** for head \`${f.head}\`.\n`);
+  refused(f, /q2\/judge\.md rules NO-GO/);
+}));
+
+test('a signed NO-GO is not a disposition', () => withVerdict({ answer: 'NO-GO' }, (f) => {
+  refused(f, /rules NO-GO/);
+}));
+
+test('a judge of the author family is refused', () => withVerdict({ judge: 'gpt-6.2-sol', provider: 'codex', lane: 'codex-t3' }, (f) => {
+  refused(f, /matches author family|different judge family/);
+}));
 
 test('only the Himmel origin counts as himmel', () => {
   const own = 'https://github.com/yotamleo-org/Himmel';

@@ -355,8 +355,8 @@ rm -rf "$H/skills/a1"
 out="$(T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "12 a required skill missing from the home: check rc 1" "$rc" 1
 expect_ok "12 and names it" grep -q "skill a1 missing" <<<"$out"
-jq -e '.profiles.creative.requireSkills == ["cook","gpt-prompting","higgsfield-generate","higgsfield-faceless-video"] and (.profiles.design.requireSkills | index("higgsfield-generate") != null and index("higgsfield-faceless-video") != null and index("gpt-prompting") != null)' "$HERE/codex-profiles.json" >/dev/null 2>&1
-expect_eq "12 the shipped registry requires cook, the two Higgsfield skills and gpt-prompting" "$?" 0
+jq -e '.profiles.creative.requireSkills == ["cook","gpt-prompting","higgsfield-generate","higgsfield-faceless-video","higgsfield-prompting"] and (.profiles.design.requireSkills | index("higgsfield-generate") != null and index("higgsfield-faceless-video") != null and index("higgsfield-prompting") != null and index("gpt-prompting") != null)' "$HERE/codex-profiles.json" >/dev/null 2>&1
+expect_eq "12 the shipped registry requires cook, the Higgsfield skills (including higgsfield-prompting) and gpt-prompting" "$?" 0
 jq -e '[.profiles[].dropSkills[]] | all(.[]; startswith("higgsfield") | not)' "$HERE/codex-profiles.json" >/dev/null 2>&1
 expect_eq "12 the shipped registry drops no Higgsfield skill" "$?" 0
 
@@ -367,6 +367,16 @@ expect_ok "13 the copy drops the .git directory" test ! -e "$H/skills/taste-skil
 expect_ok "13 and keeps the skill" test -f "$H/skills/taste-skill/SKILL.md"
 bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "13 check is OK" "$?" 0
 rm -rf "$T/plug/c/skills/taste-skill/.git"
+
+expect_ok "14 every shipped profile has a purpose and is uiProfile" jq -e '.profiles | all(.[]; (.purpose | type == "string" and length > 0) and .uiProfile == true)' "$HERE/codex-profiles.json"
+out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; rc=$?
+expect_eq "14 --purposes exits 0" "$rc" 0
+expect_eq "14 --purposes maps every shipped profile to its purpose" "$(printf '%s' "$out" | jq -cS .)" "$(jq -cS '.profiles | map_values(.purpose)' "$HERE/codex-profiles.json")"
+for bad_field in '.purpose = ""' '.purpose = "a|b"' '.uiProfile = "yes"'; do
+    jq ".profiles.design |= ($bad_field)" "$HERE/codex-profiles.json" > "$T/reg-purpose.json"
+    T3_CP_REGISTRY="$T/reg-purpose.json" bash "$CP" --purposes >/dev/null 2>&1
+    expect_eq "14 --purposes refuses $bad_field" "$?" 2
+done
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

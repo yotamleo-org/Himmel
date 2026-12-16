@@ -621,9 +621,9 @@ The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY
 without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned
 by the caller. `GEMINI_API_KEY` and `GOOGLE_API_KEY` in the environment are never used. The key travels only in the
 `x-goog-api-key` header, never in a URL, and a provider error line is redacted before it is shown. The launcher
-requires the Google roster to set `"enforce_budget": true` and `cap_usd` at or under `"75.000000"` (under the AI
-Studio project spend cap; a Cloud billing budget only alerts, so the spend cap and the enforced roster cap are the
-hard stops).
+requires `"enforce_budget": true` on the Google roster and enforces the positive `cap_usd` the operator sets
+(for example, `"75.000000"` initially). Set it at or below the AI Studio project spend cap. A Cloud billing
+budget only sends alerts.
 
 `maxOutputTokens` (which thinking tokens count toward) is set to what the budget buys at the output rate, at
 most 65536. The call settles at the priced usage: cached input (implicit caching, `cachedContentTokenCount`) at the

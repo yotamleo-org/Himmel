@@ -40,11 +40,32 @@ trap 'exit 0' ERR
 
 if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
-_wn_anchor="${CLAUDE_PROJECT_DIR:-}"
-[ -n "$_wn_anchor" ] || _wn_anchor="$(pwd)"
-_wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null || true)"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+
+_wn_anchor="${CLAUDE_PROJECT_DIR:-.}"
+if _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null && printf x)"; then
+    _wn_root="${_wn_root%x}"; _wn_root="${_wn_root%$'\n'}"
+else
+    exit 0
+fi
 [ -n "$_wn_root" ] || exit 0
 _wn_root="${_wn_root%/}"
+_wn_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../setup" && pwd -P)/refresh-worktree-plugins.sh"
+if [ -f "$_wn_root/.git" ]; then
+    if _wn_note="$(bash "$_wn_helper" --status-only --path "$_wn_root" 2>&1)"; then _wn_rc=0; else _wn_rc=1; fi
+    _wn_clean=""
+    if [ "$_wn_rc" != 0 ]; then
+        _wn_clean="[refresh-worktree-plugins] could not refresh this worktree's plugin entries; run refresh-worktree-plugins.sh --path . from your himmel checkout."$'\n'
+    else
+        case $'\n'"${_wn_note:-}"$'\n' in
+            *$'\nPRUNED\n'*) _wn_clean="[refresh-worktree-plugins] pruned stale project-scope entries for this worktree; the user-scope install applies from the next session."$'\n' ;;
+        esac
+        case $'\n'"${_wn_note:-}"$'\n' in
+            *$'\nSTALE\n'*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; run refresh-worktree-plugins.sh --check --path . from your himmel checkout."$'\n' ;;
+        esac
+    fi
+    [ -z "$_wn_clean" ] || printf '<system-reminder>\n%s</system-reminder>\n' "$_wn_clean"
+fi
 
 if [ -f "$_wn_root/.env" ]; then
     # shellcheck source=/dev/null

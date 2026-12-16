@@ -81,7 +81,7 @@ const propsOf = (b: ReturnType<typeof box>, unit: string) => {
 const CAPPED = ["t3code-claude-b1.scope", "t3code-claude-j1.scope", "t3code-claude-big.scope"];
 const CHIEFS = ["t3code-claude-c1.scope", "t3code-claude-s1.scope", "t3code-claude-r1.scope"];
 const UNTOUCHED = ["t3code-claude-o1.scope", "t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"];
-const WORKER = { MemoryHigh: `${6 * G}`, MemoryMax: `${8 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
+const WORKER = { MemoryHigh: `${12 * G}`, MemoryMax: `${16 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
 
 describe("cgroup warden", () => {
   test("observe mode applies no caps, protects chiefs and writes classes.json", async () => {
@@ -109,10 +109,10 @@ describe("cgroup warden", () => {
   });
 
   test("a cap is never set below usage + 1G or swap + 512M, and the raise is ledgered", async () => {
-    const b = box({ usage: { "t3code-claude-big.scope": [7 * G, 2 * G], "t3code-claude-b1.scope": [5 * G, 0] } });
+    const b = box({ usage: { "t3code-claude-big.scope": [13 * G, 2 * G], "t3code-claude-b1.scope": [5 * G, 0] } });
     await tick(b.o);
-    expect(propsOf(b, "t3code-claude-big.scope")).toEqual({ MemoryHigh: `${8 * G}`, MemoryMax: `${10 * G}`, MemorySwapMax: `${2 * G + 512 * M}`, CPUWeight: "30" });
-    expect(propsOf(b, "t3code-claude-b1.scope").MemoryHigh).toBe(`${6 * G}`);
+    expect(propsOf(b, "t3code-claude-big.scope")).toEqual({ MemoryHigh: `${14 * G}`, MemoryMax: `${18 * G}`, MemorySwapMax: `${2 * G + 512 * M}`, CPUWeight: "30" });
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryHigh).toBe(`${12 * G}`);
     expect(b.rows("cgroup-events.jsonl").map((r) => [r.unit, r.cause, r.threadId])).toEqual([["t3code-claude-big.scope", "late-classified", "fx-big"]]);
   });
 
@@ -230,6 +230,41 @@ describe("cgroup warden", () => {
     await tick(o);
     const row = b.rows("cgroup-events.jsonl").find((r) => r.cause === "cgroup-oom");
     expect([row.class, row.threadId, row.ticket]).toEqual(["unknown", undefined, undefined]);
+  });
+
+  test("an ACP scope holding the chief is protected in observe mode, a shared non-chief one is left alone", async () => {
+    const b = box({ observe: true, homes: { aa: ["t3code-acp-1.scope"] } });
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-registry", pids: [2001] }] }) });
+    expect(propsOf(b, "t3code-acp-1.scope")).toEqual({ MemoryLow: `${3 * G}` });
+    const s = box({ homes: { aa: ["t3code-acp-1.scope"] } });
+    await tick({ ...s.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-shared-a", pids: [2001], sharedPids: [2001] }, { threadId: "fx-shared-b", pids: [2001], sharedPids: [2001] }] }) });
+    expect(propsOf(s, "t3code-acp-1.scope")).toEqual({});
+  });
+
+  test("a Codex scope of one builder is capped, and uncapped once it serves another thread", async () => {
+    const b = box({ homes: { aa: ["t3code-codex-sh.scope"] } });
+    const run = (t3Threads: unknown[]) => tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads }) });
+    const one = { threadId: "fx-builder", pids: [1801, 1802] };
+    await run([one]);
+    expect(propsOf(b, "t3code-codex-sh.scope")).toEqual(WORKER);
+    await run([{ ...one, sharedPids: [1801, 1802] }]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+    await run([one]);
+    writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
+    b.calls.length = 0;
+    await run([{ threadId: "fx-operator", pids: [1801, 1802] }]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+    await run([one]);
+    writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
+    b.calls.length = 0;
+    await run([]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+  });
+
+  test("a Codex app-server shared by two listed threads under the same pid stays uncapped", async () => {
+    const b = box({ homes: { aa: ["t3code-codex-sh.scope"] } });
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-builder", pids: [1801] }, { threadId: "fx-judge", pids: [1801] }] }) });
+    expect(propsOf(b, "t3code-codex-sh.scope")).toEqual({});
   });
 
   test("with no armed unit file the warden does nothing", async () => {

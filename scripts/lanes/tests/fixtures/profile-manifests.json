@@ -60,6 +60,7 @@
     "enabled": [
       "ai-image-prompts@himmel",
       "handover@himmel",
+      "higgsfield-prompting@himmel",
       "higgsfield-skills@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",

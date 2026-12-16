@@ -18,7 +18,7 @@ const FLOOR = REG.floor;
 test('T3 role limits are positive integers and independent of profile resolution', () => {
   const registry = loadRegistry();
   assert.deepEqual(registry.t3RoleLimits, {
-    chief: 450000, coordinator: 300000, design: 1000000, claude_worker: 400000,
+    chief: 450000, coordinator: 300000, design: 200000, claude_worker: 400000,
     claude_standard: 200000, codex_worker: 250000, antigravity_worker: 250000,
     grok_worker: 180000, default: 200000,
   });
@@ -613,7 +613,7 @@ const DESIGN_ADDONS = {
   'design-motion': ['emilkowalski-skills@himmel', 'animejs-skills@himmel', 'gsap-skills@himmel',
     'lottie-motion-design@himmel', 'motion-lexicon@himmel', 'playground@claude-plugins-official'],
   'design-3d': ['threejs-skills@himmel'],
-  'design-imagegen': ['taste-skill-core@himmel', 'ai-image-prompts@himmel', 'higgsfield-skills@himmel'],
+  'design-imagegen': ['taste-skill-core@himmel', 'ai-image-prompts@himmel', 'higgsfield-skills@himmel', 'higgsfield-prompting@himmel'],
   'design-a11y': ['platform-design-skills@himmel'],
   'design-diagram': ['diagram-design@himmel', 'builder-visual@himmel'],
   'design-slides': ['frontend-slides@himmel'],
@@ -1873,7 +1873,7 @@ test('worker family drops i-have-adhd, keeps the floor, and keeps lean-skills on
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);
     assert.equal(p['lean-skills@himmel'], name === 'worker-docs', `${name}: lean-skills on native only where spec workers launch`);
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'claudex' }).enabledPlugins['lean-skills@himmel'], true, `${name}: claudex keeps lean-skills`);
-    assert.deepEqual(ROLE_REQUIRES[name], ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
+    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-docs' ? ['himmel-ops@himmel', 'lean-skills@himmel'] : ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
   }
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
   for (const id of ['i-have-adhd@himmel', 'lean-skills@himmel']) assert.equal(chief[id], false, `chief drops ${id}`);
@@ -2299,7 +2299,7 @@ test('a hand-written env is refused on every profile entry, the maintainer one i
 test('maintainer-hooks keeps the worker-impl fields: only env differs', () => {
   const fields = (spec) => Object.fromEntries(Object.entries(spec).filter(([k]) => !k.startsWith('_comment')));
   assert.ok(Object.hasOwn(REG.profiles, 'maintainer-hooks'), 'maintainer-hooks entry exists');
-  assert.deepEqual(fields(REG.profiles['maintainer-hooks']), fields(REG.profiles['worker-impl']));
+  assert.deepEqual(fields(REG.profiles['maintainer-hooks']), { ...fields(REG.profiles['worker-impl']), purpose: 'maintainer-hooks, operator only' });
   for (const lane of ['native', 'claudex']) {
     const { env: _env, ...got } = resolveProfile(REG, 'maintainer-hooks', { installed: [], lane });
     assert.deepEqual(got, resolveProfile(REG, 'worker-impl', { installed: [], lane }), `${lane}: plugins, permissions and drops match`);
@@ -2420,4 +2420,75 @@ test('local override: the CLI --t3-role-limits prints the effective per-role lim
   assert.equal(out.status, 0, out.stderr);
   assert.equal(JSON.parse(out.stdout).claude_worker, 300000);
   assert.equal(JSON.parse(out.stdout).chief, 450000);
+});
+
+test('every committed profile carries a purpose; uiProfile marks exactly the design* profiles', () => {
+  for (const [name, spec] of Object.entries(REG.profiles)) {
+    if (spec === null) continue;
+    assert.ok(typeof spec.purpose === 'string' && spec.purpose.trim().length > 0, `${name} purpose`);
+    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-'), `${name} uiProfile`);
+  }
+  assert.deepEqual(validateRegistry(REG), []);
+});
+
+test('validateRegistry: purpose and uiProfile shapes', () => {
+  const reg = (extra, name = 'x') => ({ ...MINI, profiles: { ...MINI.profiles, [name]: { enable: [], contextBudget: 1000, ...extra } } });
+  assert.deepEqual(validateRegistry(reg({})), validateRegistry(MINI));
+  for (const purpose of ['', '   ', 'a'.repeat(141), 'a\tb', 'a|b', 7]) {
+    assert.ok(validateRegistry(reg({ purpose })).some((e) => e.includes('purpose')), JSON.stringify(purpose));
+  }
+  assert.ok(validateRegistry(reg({ uiProfile: 'yes' })).some((e) => e.includes('uiProfile')));
+  assert.ok(validateRegistry(reg({ uiProfile: true }, 'bare')).some((e) => e.includes('uiProfile')));
+  const ready = structuredClone(loadRegistry());
+  ready.profiles.readiness.uiProfile = false;
+  assert.ok(validateRegistry(ready).some((e) => e.includes('uiProfile')));
+});
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
+
+test('--purposes prints the committed map, tolerates an unvalidated clone, refuses extra args and bad files', (t) => {
+  const real = spawnSync(process.execPath, [CLI, '--purposes'], { encoding: 'utf8' });
+  assert.equal(real.status, 0, real.stderr);
+  assert.deepEqual(JSON.parse(real.stdout), Object.fromEntries(Object.entries(REG.profiles).filter(([, s]) => s).map(([n, s]) => [n, s.purpose])));
+  assert.equal(spawnSync(process.execPath, [CLI, '--purposes', 'x'], { encoding: 'utf8' }).status, 2);
+  const dir = makeTmpDir('purposes-');
+  cpSync(dirname(CLI), join(dir, 'lanes'), { recursive: true });
+  cpSync(join(dirname(CLI), '..', 'lib'), join(dir, 'lib'), { recursive: true });
+  const run = (body) => {
+    writeFileSync(join(dir, 'lanes', 'plugin-profiles.json'), body);
+    return spawnSync(process.execPath, [join(dir, 'lanes', 'plugin-profiles.mjs'), '--purposes'], { encoding: 'utf8' });
+  };
+  const clone = run('{"profiles":{"alpha":{},"beta":{}}}');
+  assert.equal(clone.status, 0, clone.stderr);
+  assert.deepEqual(JSON.parse(clone.stdout), {});
+  assert.equal(run('{nope').status, 2);
+  assert.equal(run('{}').status, 2);
+});
+
+test('--t3-effective-limits: local overrides, deprecation warning, fail-closed invalid files', () => {
+  const dir = makeTmpDir('t3limits-');
+  const run = (body) => {
+    writeFileSync(join(dir, 'plugin-profiles.local.json'), body);
+    return spawnSync(process.execPath, [CLI, '--t3-effective-limits'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
+  };
+  const local = '{"profiles":{"design":{"contextMode":"1m","autocompact":1000000}},"t3RoleLimits":{"design":900000}}';
+  const up = run(local);
+  assert.equal(up.status, 0, up.stderr);
+  const out = JSON.parse(up.stdout);
+  assert.deepEqual(out.profiles.design, { contextMode: '1m', autocompact: 1000000, localContextOverride: true });
+  assert.equal(out.profiles['worker-docs'].localContextOverride, false);
+  assert.equal(out.profiles.operator, null);
+  assert.equal(out.t3RoleLimits.claude_standard, 200000);
+  assert.match(up.stderr, /t3RoleLimits\.design in plugin-profiles\.local\.json is deprecated/);
+  const effective = spawnSync(process.execPath, [CLI, 'design', '--context'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
+  assert.deepEqual(JSON.parse(effective.stdout), { contextMode: '1m', autocompact: 1000000 });
+  assert.equal(effective.stderr, '');
+  const bare = JSON.parse(run('{"profiles":{"design":{"contextMode":"1m"}}}').stdout);
+  assert.deepEqual(bare.profiles.design, { contextMode: '1m', autocompact: 1000000, localContextOverride: true });
+  for (const body of ['{bad', '{"t3RoleLimits":{"claude_standard":0}}']) {
+    const r = run(body);
+    assert.equal(r.status, 2, body);
+    assert.match(r.stderr, /plugin-profiles: local override /, body);
+  }
+  assert.equal(spawnSync(process.execPath, [CLI, '--t3-effective-limits', 'x'], { encoding: 'utf8' }).status, 2);
 });

@@ -2069,4 +2069,375 @@ fi
 rm -rf "$sb26"
 fi
 
+live="$SUITE_LOCK_SANDBOX/caller-live.jsonl"
+: > "$live"
+# shellcheck disable=SC2016
+iso=$(env HIMMEL_CGROUP_EVENTS_LEDGER="$live" HIMMEL_BATCH_SCOPE='' bash -c '. "$1"
+  printf "%s\n%s\n%s\n" "$HIMMEL_CGROUP_EVENTS_LEDGER" "$SUITE_LOCK_SANDBOX" "$HIMMEL_BATCH_SCOPE"' _ "$RST_FIXTURE_DIR/run-shell-tests-fixture.sh" 2>&1)
+{ read -r iso_ledger; read -r iso_box; read -r iso_scope; } <<< "$iso"
+if [ -n "$iso_box" ] && [ "$iso_ledger" = "$iso_box/cgroup-events.jsonl" ] && [ "$iso_scope" = 1 ] && [ ! -s "$live" ]; then
+  pass "fixture redirects the cgroup ledger into its sandbox"
+else
+  fail "fixture leaves the caller's cgroup ledger or batch scope in place: $iso"
+fi
+
+echo "== Case 35: bwrap sandbox hides the host HOME and keeps suite writes out of it =="
+if command -v bwrap >/dev/null 2>&1 && bwrap --die-with-parent --ro-bind / / --dev /dev true >/dev/null 2>&1; then
+  sb35=$(tmpdir) || { fail "35: mktemp failed"; sb35=""; }
+else
+  printf '  SKIP  35-36: bwrap cannot create a namespace here\n'
+  sb35=""
+fi
+if [ -n "$sb35" ]; then
+  mkdir -p "$sb35/scripts" "$sb35/home"
+  echo secret > "$sb35/home/canary"
+  cat > "$sb35/scripts/test-home.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -e "$HOME/canary" ] && { echo "saw the host canary"; exit 1; }
+: > "$HOME/pollution"
+: > "$TMPDIR/scratch"
+SHEOF
+  out35=$(HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc35=$?
+  if [ "$rc35" -eq 0 ] && [ ! -e "$sb35/home/pollution" ] && [ -f "$sb35/home/canary" ]; then
+    pass "35a: sandboxed suite neither reads nor writes the host HOME"
+  else
+    fail "35a: rc=$rc35 pollution=$([ -e "$sb35/home/pollution" ] && echo yes || echo no); out: $out35"
+  fi
+  out35b=$(HOME="$sb35/home" SUITE_SANDBOX=off HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc35b=$?
+  if [ "$rc35b" -eq 1 ] && grepq "$out35b" -F 'saw the host canary'; then
+    pass "35b: control: without the sandbox the same suite sees the canary"
+  else
+    fail "35b: expected rc 1 with the canary seen; rc=$rc35b out: $out35b"
+  fi
+
+  echo "== Case 36: --classify names bwrap vs direct-host, with the reason =="
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/scripts/test-hostly.sh"
+  out36=$(SUITE_SANDBOX=bwrap SUITE_DIRECT='*/test-hostly.sh needs the host thing' bash "$RUNNER" --classify "$sb35/scripts" 2>&1); rc36=$?
+  if [ "$rc36" -eq 0 ] \
+     && grepq "$out36" -E '^\[BWRAP \] .*test-home\.sh$' \
+     && grepq "$out36" -E '^\[DIRECT\] .*test-hostly\.sh — needs the host thing$' \
+     && grepq "$out36" -F ' bwrap: 1' && grepq "$out36" -F ' direct: 1'; then
+    pass "36: --classify splits the two lanes and runs nothing"
+  else
+    fail "36: rc=$rc36 out: $out36"
+  fi
+
+  echo "== Case 38: a HOME that cannot be private is refused when forced; a sibling prefix is outside =="
+  out38=$(HOME="$sb35/scripts" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc38=$?
+  if [ "$rc38" -eq 2 ] && grepq "$out38" -F 'cannot be made private'; then
+    pass "38a: forced bwrap with HOME inside the scan root -> rc 2"
+  else
+    fail "38a: expected rc 2; rc=$rc38 out: $out38"
+  fi
+  out38c=$(HOME="$sb35/home/../scripts" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc38c=$?
+  if [ "$rc38c" -eq 2 ] && grepq "$out38c" -F 'cannot be made private'; then
+    pass "38c: a HOME that only resolves into the scan root is refused too"
+  else
+    fail "38c: expected rc 2; rc=$rc38c out: $out38c"
+  fi
+  mkdir -p "$sb35/tree/scripts" "$sb35/tree-sibling"
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/tree/scripts/"
+  cp "$sb35/scripts/test-hostly.sh" "$sb35/tree-sibling/test-hostly.sh"
+  out38b=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" --classify "$sb35/tree-sibling" 2>&1); rc38b=$?
+  if [ "$rc38b" -eq 0 ] && grepq "$out38b" -F 'scan root outside'; then
+    pass "38b: a sibling sharing the tree's name prefix is outside it"
+  else
+    fail "38b: rc=$rc38b out: $out38b"
+  fi
+
+  echo "== Case 39: a PATH entry never re-binds the host HOME; the checkout .env stays masked =="
+  out39=$(HOME="$sb35/home" PATH="$sb35/home/:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc39=$?
+  if [ "$rc39" -eq 0 ] && [ ! -e "$sb35/home/pollution" ]; then
+    pass "39a: a PATH entry spelled HOME/ keeps the host HOME hidden"
+  else
+    fail "39a: rc=$rc39 pollution=$([ -e "$sb35/home/pollution" ] && echo yes || echo no); out: $out39"
+  fi
+  out39b=$(HOME="$sb35/home" PATH="$sb35/home/.:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc39b=$?
+  if [ "$rc39b" -eq 0 ] && [ ! -e "$sb35/home/pollution" ]; then
+    pass "39b: a PATH entry spelled HOME/. keeps the host HOME hidden"
+  else
+    fail "39b: rc=$rc39b out: $out39b"
+  fi
+  mkdir -p "$sb35/tree/suites"
+  echo envsecret > "$sb35/tree/.env"
+  cat > "$sb35/tree/suites/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -s "$(dirname "$0")/../.env" ] && { echo "saw the checkout .env"; exit 1; }
+exit 0
+SHEOF
+  out39c=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/tree/suites" 2>&1); rc39c=$?
+  if [ "$rc39c" -eq 0 ] && grepq "$out39c" -F '[PASS]'; then
+    pass "39c: the checkout .env is masked inside the sandbox"
+  else
+    fail "39c: rc=$rc39c out: $out39c"
+  fi
+  mkdir -p "$sb35/suites39d"
+  echo hostsecret > "$sb35/home/secret"
+  ln -s / "$sb35/home/rootlink"
+  cat > "$sb35/suites39d/test-root.sh" <<SHEOF
+#!/usr/bin/env bash
+[ -e "\$HOME/rootlink$sb35/home/secret" ] && { echo "saw the host HOME via the PATH root alias"; exit 1; }
+exit 0
+SHEOF
+  out39d=$(HOME="$sb35/home" PATH="$sb35/home/rootlink:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/suites39d" 2>&1); rc39d=$?
+  if [ "$rc39d" -eq 0 ] && grepq "$out39d" -F '[PASS]'; then
+    pass "39d: a PATH entry resolving to / is skipped and keeps the host HOME hidden"
+  else
+    fail "39d: rc=$rc39d out: $out39d"
+  fi
+  ln -s "$sb35/tree" "$sb35/home/treelink"
+  cat > "$sb35/tree/suites/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -s "$HOME/treelink/.env" ] && { echo "saw the checkout .env via the PATH alias"; exit 1; }
+exit 0
+SHEOF
+  out39e=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/treelink:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/tree/suites" 2>&1); rc39e=$?
+  if [ "$rc39e" -eq 0 ] && grepq "$out39e" -F '[PASS]'; then
+    pass "39e: a PATH entry resolving to the checkout root is skipped and cannot alias the .env"
+  else
+    fail "39e: rc=$rc39e out: $out39e"
+  fi
+  mkdir -p "$sb35/home/binddir" "$sb35/suites39f"
+  ln "$sb35/tree/.env" "$sb35/home/binddir/.env"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/binddir/.env"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/binddir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f=$?
+  if [ "$rc39f" -eq 0 ] && grepq "$out39f" -F '[PASS]'; then
+    pass "39f: a PATH dir hardlinking the checkout .env is skipped"
+  else
+    fail "39f: rc=$rc39f out: $out39f"
+  fi
+  rm -f "$sb35/home/binddir/.env"
+  mkdir -p "$sb35/home/binddir/sub"
+  ln "$sb35/tree/.env" "$sb35/home/binddir/sub/copied-env"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/binddir/sub/copied-env"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f2=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/binddir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f2=$?
+  if [ "$rc39f2" -eq 0 ] && grepq "$out39f2" -F '[PASS]'; then
+    pass "39f2: a PATH dir holding a differently named descendant hardlink of the checkout .env is skipped"
+  else
+    fail "39f2: rc=$rc39f2 out: $out39f2"
+  fi
+  rm -rf "$sb35/home/binddir/sub"
+  mkdir -p "$sb35/home/binddir/sub"
+  mv "$sb35/tree/.env" "$sb35/real.env"
+  ln -s "$sb35/real.env" "$sb35/tree/.env"
+  ln "$sb35/real.env" "$sb35/home/binddir/sub/hl"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/binddir/sub/hl"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f3=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/binddir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f3=$?
+  if [ "$rc39f3" -eq 0 ] && grepq "$out39f3" -F '[PASS]'; then
+    pass "39f3: a hardlink of the file a symlinked checkout .env points at is skipped"
+  else
+    fail "39f3: rc=$rc39f3 out: $out39f3"
+  fi
+  rm -rf "$sb35/home/binddir/sub" "$sb35/tree/.env"
+  mv "$sb35/real.env" "$sb35/tree/.env"
+  mkdir -p "$sb35/tree/tools"
+  mv "$sb35/tree/.env" "$sb35/tree/tools/real.env"
+  ln -s tools/real.env "$sb35/tree/.env"
+  ln -s "$sb35/tree/tools" "$sb35/home/tooldir"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for f in "$HOME/tooldir/real.env"; do
+  [ -s "$f" ] && { echo "saw the checkout .env via $f"; exit 1; }
+done
+exit 0
+SHEOF
+  out39f4=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/tooldir:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f4=$?
+  if [ "$rc39f4" -eq 0 ] && grepq "$out39f4" -F '[PASS]'; then
+    pass "39f4: a PATH dir that is the directory a symlinked checkout .env resolves into is skipped"
+  else
+    fail "39f4: rc=$rc39f4 out: $out39f4"
+  fi
+  rm -f "$sb35/home/tooldir" "$sb35/tree/.env"
+  mv "$sb35/tree/tools/real.env" "$sb35/tree/.env"
+  mkdir -p "$sb35/nlp/tools" "$sb35/nlp/"$'tools\n'
+  echo clean > "$sb35/nlp/tools/clean"
+  ln "$sb35/tree/.env" "$sb35/nlp/"$'tools\n'/env
+  ln -s "$sb35/nlp/"$'tools\n' "$sb35/home/nllink"
+  cat > "$sb35/suites39f/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+[ -s "$HOME/nllink/env" ] && { echo "saw the checkout .env via the newline-named PATH dir"; exit 1; }
+[ -e "$HOME/nllink/clean" ] && { echo "bound the sibling dir the newline was stripped to"; exit 1; }
+exit 0
+SHEOF
+  out39f6=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/home/nllink:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39f" 2>&1); rc39f6=$?
+  if [ "$rc39f6" -eq 0 ] && grepq "$out39f6" -F '[PASS]'; then
+    pass "39f6: a PATH symlink to a newline-named dir is resolved exactly, never to its newline-stripped sibling"
+  else
+    fail "39f6: rc=$rc39f6 out: $out39f6"
+  fi
+  rm -f "$sb35/home/nllink"
+  mkdir -p "$sb35/home/bindtree" "$sb35/other"
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  if ! unshare -rm true >/dev/null 2>&1; then
+    echo "  [SKIP] 39g: no unprivileged mount namespace here"
+  else
+    mkdir -p "$sb35/home/bindparent/nested"
+    cat > "$sb35/bindcheck.sh" <<'SHEOF'
+. "$1/helper.sh"
+command -v mount >/dev/null || exit 10
+mkdir -p "$1/probe-src" "$1/probe-dst" || exit 10
+perr=$(mount --bind "$1/probe-src" "$1/probe-dst" 2>&1) || {
+  case "$perr" in
+    *"not permitted"*|*"ermission denied"*|*EPERM*|*EACCES*|*"must be superuser"*) exit 9 ;;
+  esac
+  exit 10
+}
+mount --bind "$1/tree" "$1/home/bindtree" || exit 10
+mount --bind "$1/tree" "$1/home/bindparent/nested" || exit 10
+mkdir -p "$1/home/dir\\tname/nested" || exit 10
+mount --bind "$1/tree" "$1/home/dir\\tname/nested" || exit 10
+_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/tree/scripts/ci" || exit 11
+_sbx_is_same_or_ancestor "$1/home/bindtree" "$1/other" && exit 12
+_sbx_no_submount "$1/home/bindparent" && exit 13
+_sbx_no_submount "$1/home/dir\\tname" && exit 14
+_sbx_no_submount "$1/other" || exit 15
+exit 0
+SHEOF
+    unshare -rm bash "$sb35/bindcheck.sh" "$sb35" >/dev/null 2>&1; rc39g=$?
+    case "$rc39g" in
+      0) pass "39g: a bind-mount alias of an ancestor is recognized, an unrelated dir is not, and nested submounts (incl. a backslash-t dir name) are detected" ;;
+      9) echo "  [SKIP] 39g: mount --bind denied here" ;;
+      *) fail "39g: assertion failed, rc=$rc39g" ;;
+    esac
+  fi
+  mkdir -p "$sb35/real/alice"
+  ln -s "$sb35/real/alice" "$sb35/hlink"
+  cat > "$sb35/anc.sh" <<'SHEOF'
+. "$1/helper.sh"
+cd "$1" || exit 9
+_sbx_is_same_or_ancestor "$1/other" home && exit 21
+_sbx_is_same_or_ancestor "$1/other" nonexistent-rel && exit 22
+_sbx_is_same_or_ancestor "$1/real" "$1/hlink" || exit 23
+_sbx_is_same_or_ancestor "$1/real/alice" "$1/hlink" || exit 24
+exit 0
+SHEOF
+  timeout 10 bash "$sb35/anc.sh" "$sb35" >/dev/null 2>&1; rc39h=$?
+  if [ "$rc39h" -eq 0 ]; then
+    pass "39h: a relative arg terminates with 1 and a symlinked HOME resolves to its physical ancestors"
+  else
+    fail "39h: rc=$rc39h (124 = hang)"
+  fi
+  mkdir -p "$sb35/nl"
+  printf x > "$sb35/nl/"$'target\n'
+  ln -s $'target\n' "$sb35/nl/lnk"
+  ln -s missing "$sb35/nl/dangling"
+  mkdir -p "$sb35/nl/"$'dir\n' "$sb35/inode"
+  echo x > "$sb35/inode/f"
+  cat > "$sb35/real.sh" <<'SHEOF'
+. "$1/helper.sh"
+_sbx_is_same_or_ancestor "$1/nl/"$'dir\n' "$1/nl/"$'dir\n' || exit 36
+_sbx_dir_contains_inode "$1/inode" "$1/inode/f" || exit 37
+_sbx_dir_contains_inode "$1/nl" "$1/inode/f" && exit 38
+_sbx_dir_contains_inode "$1/inode" "" && exit 39
+_sbx_real_file "$1/nl/lnk" || exit 31
+[ "${_SBX_REAL_OUT##*/}" = $'target\n' ] || exit 32
+[ "$_SBX_REAL_OUT" -ef "$1/nl/lnk" ] || exit 33
+_sbx_real_file "$1/nl/dangling" && exit 34
+[ -z "$_SBX_REAL_OUT" ] || exit 35
+exit 0
+SHEOF
+  timeout 10 bash "$sb35/real.sh" "$sb35" >/dev/null 2>&1; rc39f5=$?
+  if [ "$rc39f5" -eq 0 ]; then
+    pass "39f5: _sbx_real_file keeps a trailing newline in a link target and refuses a dangling link"
+  else
+    fail "39f5: rc=$rc39f5"
+  fi
+  mkdir -p "$sb35/primary39i" "$sb35/gitshim" "$sb35/suites39i"
+  git -C "$sb35/primary39i" init -q
+  git -C "$sb35/primary39i" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  git -C "$sb35/primary39i" worktree add -q "$sb35/linked39i"
+  mkdir -p "$sb35/linked39i/scripts"
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/linked39i/scripts/"
+  # shellcheck disable=SC2016  # the shim body expands when it runs
+  printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != --git-common-dir ] || exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$sb35/gitshim/git"
+  chmod +x "$sb35/gitshim/git"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/suites39i/test-ok.sh"
+  out39i=$(cd "$sb35/linked39i" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/gitshim:$PATH" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/linked39i/scripts/ci/run-shell-tests.sh" "$sb35/suites39i" 2>&1); rc39i=$?
+  out39ia=$(cd "$sb35/linked39i" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" PATH="$sb35/gitshim:$PATH" SUITE_SANDBOX=auto HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/linked39i/scripts/ci/run-shell-tests.sh" "$sb35/suites39i" 2>&1); rc39ia=$?
+  if [ "$rc39i" -eq 2 ] && grepq "$out39i" -F 'primary checkout cannot be discovered' \
+    && [ "$rc39ia" -eq 0 ] && ! grepq "$out39ia" -F 'sandbox: bwrap'; then
+    pass "39i: a linked worktree whose primary cannot be found is refused under bwrap and runs unsandboxed under auto"
+  else
+    fail "39i: bwrap rc=$rc39i out: $out39i; auto rc=$rc39ia out: $out39ia"
+  fi
+  mkdir -p "$sb35/suites39j"
+  cat > "$sb35/suites39j/test-attack.sh" <<SHEOF
+#!/usr/bin/env bash
+ln -sf "$sb35/tree/.env" "\$TMPDIR/.survivors"
+exit 0
+SHEOF
+  printf '#!/usr/bin/env bash\nsleep 5 &\nexit 0\n' > "$sb35/suites39j/test-survivor.sh"
+  out39j=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 \
+    bash "$sb35/tree/scripts/ci/run-shell-tests.sh" "$sb35/suites39j" 2>&1)
+  if ! grepq "$out39j" -F envsecret && grepq "$out39j" -F 'process survived the suite'; then
+    pass "39j: a suite-planted survivor symlink never leaks a host file, and a real survivor is still reported"
+  else
+    fail "39j: out: $out39j"
+  fi
+  rm -rf "$sb35"
+fi
+
+echo "== Case 37: an unusable bwrap falls back under auto and is refused when forced =="
+sb37=$(tmpdir) || { fail "37: mktemp failed"; sb37=""; }
+if [ -n "$sb37" ]; then
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$sb37/bwrap"
+  chmod +x "$sb37/bwrap"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb37/test-a.sh"
+  out37=$(cd "$RST_FIXTURE_DIR/../.." && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+    PATH="$sb37:$PATH" bash "$RUNNER" --classify scripts/ci 2>&1); rc37=$?
+  if [ "$rc37" -eq 0 ] && grepq "$out37" -F 'sandbox off: ' && ! grepq "$out37" -F '[BWRAP ]'; then
+    if [ "$(uname -s)" != Linux ] || grepq "$out37" -F 'sandbox off: bwrap missing or cannot create a namespace'; then
+      pass "37a: auto with a failing bwrap runs every suite direct and says why"
+    else
+      fail "37a: wrong fallback reason; out: $out37"
+    fi
+  else
+    fail "37a: rc=$rc37 out: $out37"
+  fi
+  out37b=$(SUITE_SANDBOX=bwrap PATH="$sb37:$PATH" bash "$RUNNER" "$sb37" 2>&1); rc37b=$?
+  if [ "$rc37b" -eq 2 ] && grepq "$out37b" -F 'refusing'; then
+    pass "37b: SUITE_SANDBOX=bwrap with a failing bwrap -> rc 2"
+  else
+    fail "37b: expected rc 2; rc=$rc37b out: $out37b"
+  fi
+  rm -rf "$sb37"
+fi
+
 rst_tally

@@ -7,7 +7,9 @@ is the fallback). Two sources, NO cookie for either:
 
 - metadata + description: the watch page via Scrapling's stealth fetcher
   (ytInitialPlayerResponse);
-- transcript: yt-dlp subtitles (json3, manual or auto captions). The page's own
+- transcript: yt-dlp subtitles (json3, manual or auto captions), the
+  original-language track and the English one in separate runs, so a refused
+  (HTTP 429) translated track leaves the original one. The page's own
   timedtext URLs are PO-token gated and come back empty outside the player, so
   the transcript never comes from the page.
 
@@ -37,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -46,7 +49,7 @@ VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 PLAYER_KEY = "ytInitialPlayerResponse = "
 LOGIN_HOSTS = ("consent.youtube.com", "accounts.google.com")
 SUB_PREFERENCE = (".en.json3", ".en-orig.json3")
-SUB_LANGS = "en.*,en,.*-orig"
+SUB_LANG_RUNS = (".*-orig", "en.*,en")
 
 
 def _batch_module():
@@ -186,19 +189,27 @@ def fetch_transcript(video_id):
     if not ytdlp:
         return None, "yt_dlp_missing", None
     with tempfile.TemporaryDirectory(prefix="yt-subs-") as d:
-        cmd = [ytdlp, "--no-config", "--skip-download", "--no-playlist",
-               "--write-subs", "--write-auto-subs", "--sub-langs", SUB_LANGS,
-               "--sub-format", "json3", "-o", str(Path(d) / "%(id)s.%(ext)s"),
-               "--", f"https://www.youtube.com/watch?v={video_id}"]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=YTDLP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return None, "yt_dlp_timeout", None
-        except OSError:
-            return None, "yt_dlp_missing", None
+        error = None
+        deadline = time.monotonic() + YTDLP_TIMEOUT
+        for langs in SUB_LANG_RUNS:
+            cmd = [ytdlp, "--no-config", "--skip-download", "--no-playlist",
+                   "--write-subs", "--write-auto-subs", "--sub-langs", langs,
+                   "--sub-format", "json3", "-o", str(Path(d) / "%(id)s.%(ext)s"),
+                   "--", f"https://www.youtube.com/watch?v={video_id}"]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True,
+                                      timeout=max(1, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                error = "yt_dlp_timeout"
+                continue
+            except OSError:
+                error = "yt_dlp_missing"
+                break
+            if proc.returncode != 0:
+                error = "yt_dlp_error"
         subs = _pick_subs(Path(d), video_id)
         if subs is None:
-            return None, "transcript_empty" if proc.returncode == 0 else "yt_dlp_error", None
+            return None, error or "transcript_empty", None
         return (*_segments(subs.read_text(encoding="utf-8")), _sub_lang(subs, video_id))
 
 

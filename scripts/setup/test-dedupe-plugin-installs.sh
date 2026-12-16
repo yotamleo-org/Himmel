@@ -319,6 +319,74 @@ HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone --apply 
 NAME="--prune-gone --apply removes the gone backslash path, keeps the live one and exits 0"
 if [ "$rc8" -eq 0 ] && [ "$(jq -r '[.plugins["bs@himmel"][].projectPath] | join(",")' "$T/ip8.json")" = "$T/bs\\live" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip8.json")]"; fi
 
+PRIMW="$T/primw"; mkdir -p "$PRIMW/.git/worktrees/wt-1" "$PRIMW/.git/worktrees/wt-2" "$T/wts/wt-1" "$T/wts/wt-2" "$T/plainproj" "$T/lonely/.git/worktrees/x" "$T/wts/lone" "$T/wts/rel" "$T/wts/subm" "$T/wts/bare" "$T/wts/vend" "$PRIMW/.git/modules/worktrees/vendor" "$T/bare.git/worktrees/x" || exit 2
+printf '%s\n' "$T/wts/wt-1/.git" > "$PRIMW/.git/worktrees/wt-1/gitdir"
+printf '%s\n' "$T/wts/wt-2/.git" > "$PRIMW/.git/worktrees/wt-2/gitdir"
+printf '%s\n' "$T/wts/lone/.git" > "$T/lonely/.git/worktrees/x/gitdir"
+printf '%s\n' "$T/wts/bare/.git" > "$T/bare.git/worktrees/x/gitdir"
+printf 'gitdir: %s\n' "$PRIMW/.git/modules/worktrees/vendor" > "$T/wts/vend/.git"
+mkdir -p "$T/sepgit/work" "$T/sepgit/admin" || exit 2
+printf 'gitdir: ../admin\n' > "$T/sepgit/work/.git"
+printf '%s\n' "$T/sepgit/work/.git" > "$T/sepgit/admin/gitdir"
+printf '../..\n' > "$T/sepgit/admin/commondir"
+mkdir -p "$T/sepgit/worktrees" "$T/sepgit/aliaswork" || exit 2
+ln -s "$T/sepgit/admin" "$T/sepgit/worktrees/alias" || exit 2
+printf 'gitdir: %s\n' "$T/sepgit/worktrees/alias" > "$T/sepgit/aliaswork/.git"
+for d in "$PRIMW/.git/worktrees/wt-1" "$PRIMW/.git/worktrees/wt-2" "$T/lonely/.git/worktrees/x" "$T/bare.git/worktrees/x"; do printf '../..\n' > "$d/commondir"; done
+mkdir -p "$PRIMW/.git/worktrees/rel" "$PRIMW/.git/worktrees/mism" "$T/wts/copy" "$T/wts/mism" "$T/wts/symg" "$T/elsewhere" || exit 2
+printf '../../../../wts/rel/.git\n' > "$PRIMW/.git/worktrees/rel/gitdir"
+printf '%s\n' "$T/elsewhere/.git" > "$PRIMW/.git/worktrees/mism/gitdir"
+for d in "$PRIMW/.git/worktrees/rel" "$PRIMW/.git/worktrees/mism"; do printf '../..\n' > "$d/commondir"; done
+printf 'gitdir: ../../primw/.git/worktrees/rel\n' > "$T/wts/rel/.git"
+printf 'gitdir: %s\n' "$PRIMW/.git/worktrees/wt-1" > "$T/wts/copy/.git"
+printf 'gitdir: %s\n' "$PRIMW/.git/worktrees/mism" > "$T/wts/mism/.git"
+printf 'gitdir: %s\n' "$PRIMW/.git/worktrees/wt-1" > "$T/wts/wt-1/.git"
+ln -s "$T/wts/wt-1/.git" "$T/wts/symg/.git" || exit 2
+mkdir -p "$PRIMW/.git/worktrees/garb" "$T/wts/garb" || exit 2
+printf '%s\n' "$T/wts/garb/.git" > "$PRIMW/.git/worktrees/garb/gitdir"
+printf '../..\n' > "$PRIMW/.git/worktrees/garb/commondir"
+printf 'not a gitfile line\ngitdir: %s\n' "$PRIMW/.git/worktrees/garb" > "$T/wts/garb/.git"
+mkdir -p "$PRIMW/.git/worktrees/nul" "$T/wts/nul" || exit 2
+printf '%s\n' "$T/wts/nul/.git" > "$PRIMW/.git/worktrees/nul/gitdir"
+printf '../..\n' > "$PRIMW/.git/worktrees/nul/commondir"
+printf 'gitdi\0r: %s\n' "$PRIMW/.git/worktrees/nul" > "$T/wts/nul/.git" 2>/dev/null
+printf 'gitdir: %s\n' "$PRIMW/.git/worktrees/wt-1/modules/sub" > "$T/wts/subm/.git"
+printf 'gitdir: %s\n' "$T/bare.git/worktrees/x" > "$T/wts/bare/.git"
+printf 'gitdir: %s\n' "$PRIMW/.git/worktrees/wt-1" > "$T/wts/wt-1/.git"
+printf 'gitdir: %s\n' "$PRIMW/.git/worktrees/wt-2" > "$T/wts/wt-2/.git"
+printf 'gitdir: %s\n' "$T/lonely/.git/worktrees/x" > "$T/wts/lone/.git"
+jq -n --arg w1 "$T/wts/wt-1" --arg w2 "$T/wts/wt-2" --arg lone "$T/wts/lone" --arg prim "$PRIMW" --arg plain "$T/plainproj" --arg gone "$T/gone/w" --arg rel "$T/wts/rel" --arg subm "$T/wts/subm" --arg bare "$T/wts/bare" --arg vend "$T/wts/vend" --arg sep "$T/sepgit/work" --arg alias "$T/sepgit/aliaswork" --arg copy "$T/wts/copy" --arg mism "$T/wts/mism" --arg symg "$T/wts/symg" --arg garb "$T/wts/garb" --arg nul "$T/wts/nul" '{version:2,plugins:{
+  "a@himmel":[{scope:"user",installPath:"x"},{scope:"project",projectPath:$prim,installPath:"x"},{scope:"project",projectPath:$w1,installPath:"x"},{scope:"project",projectPath:$w2,installPath:"x"},{scope:"project",projectPath:$plain,installPath:"x"},{scope:"project",projectPath:$gone,installPath:"x"},{scope:"project",projectPath:$rel,installPath:"x"},{scope:"project",projectPath:$subm,installPath:"x"},{scope:"project",projectPath:$bare,installPath:"x"},{scope:"project",projectPath:$vend,installPath:"x"},{scope:"project",projectPath:$sep,installPath:"x"},{scope:"project",projectPath:$alias,installPath:"x"},{scope:"project",projectPath:$copy,installPath:"x"},{scope:"project",projectPath:$mism,installPath:"x"},{scope:"project",projectPath:$symg,installPath:"x"},{scope:"project",projectPath:$garb,installPath:"x"},{scope:"project",projectPath:$nul,installPath:"x"}],
+  "b@himmel":[{scope:"project",projectPath:$w1,installPath:"x"},{scope:"project",projectPath:$lone,installPath:"x"}],
+  "c@himmel":[{scope:"project",projectPath:$prim,installPath:"x"},{scope:"project",projectPath:$w2,installPath:"x"}],
+  "d@himmel":[{scope:"local",projectPath:$prim,installPath:"x"},{scope:"project",projectPath:$w1,installPath:"x"}]}}' > "$T/ipw.json"
+sumw="$(cksum < "$T/ipw.json")"
+gitfile_sum="$(cksum < "$T/wts/wt-1/.git")"
+out="$(HIMMEL_CLAUDE_BIN="$T/no-such-claude" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees 2>&1)"; rc=$?
+NAME="--prune-worktrees dry run counts a user-covered worktree entry and a gone path, leaves the file alone"
+if [ "$rc" -eq 0 ] && [[ "$out" == *"a@himmel"*"prunable 5 of 16"* && "$out" != *"c@himmel"* && "$out" != *"d@himmel"* && "$out" == *"redundant-worktree"* ]] && [ "$(cksum < "$T/ipw.json")" = "$sumw" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-gone 2>&1)"
+NAME="plain --prune-gone still counts only the gone path, not the live worktree entries"
+if [[ "$out" == *"a@himmel"*"gone 1 of 16"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees --apply 2>&1)"; rc=$?
+NAME="--prune-worktrees --apply drops linked-worktree and gone entries, keeps user, primary, plain-project, submodule and every worktree entry of a plugin with no user-scope install"
+if [ "$rc" -eq 0 ] \
+   && [ "$(jq -r '[.plugins["a@himmel"][] | .projectPath // "user"] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "plainproj,primw,sepgit/aliaswork,sepgit/work,user,wts/copy,wts/garb,wts/mism,wts/nul,wts/subm,wts/symg,wts/vend" ] \
+   && [ "$(jq -r '[.plugins["b@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "wts/lone,wts/wt-1" ] \
+   && [ "$(jq -r '[.plugins["c@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "primw,wts/wt-2" ] \
+   && [ "$(jq -r '[.plugins["d@himmel"][] | .projectPath] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ipw.json")" = "primw,wts/wt-1" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ipw.json")]"; fi
+
+NAME="--prune-worktrees --apply leaves a backup, never touches a worktree's .git file, and a rerun finds nothing"
+baksw=("$T"/ipw.json.bak-*)
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees --apply 2>&1)"; rc=$?
+if [ "${#baksw[@]}" = 1 ] && [ "$(cksum < "${baksw[0]}")" = "$sumw" ] && [ "$(cksum < "$T/wts/wt-1/.git")" = "$gitfile_sum" ] && [ "$rc" -eq 0 ] && [[ "$out" == *"nothing to prune"* ]]; then _pass "$NAME"; else _fail "$NAME" "baks=${#baksw[@]} rc=$rc out=[$out]"; fi
+
+NAME="--prune-worktrees with a plugin id is refused"
+bash "$DEDUPE" --prune-worktrees --plugin a@himmel >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc"; fi
+
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash
 case "$1 $2" in

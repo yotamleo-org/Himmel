@@ -271,12 +271,16 @@ test('multi-lane role-capability bar: standalone lanes, kind bounds, hooks leaf 
   assert.equal(crossJudge.effort, 'high');
 });
 
-test('gpt-6.2-sol holds no judge seat at any effort, while gemini-4-carbon still does', async () => {
+test('Decision 2102 calibrates both Codex judges by effort and leaves unratified models out', async () => {
   const { effectiveJudgeClass } = await import('../../lib/judge-calibration.mjs');
-  const sol = laneOf(REG, 'codex-t3').models.find((m) => m.id === 'gpt-6.2-sol');
-  for (const effort of sol.efforts) assert.equal(effectiveJudgeClass('codex', 'gpt-6.2-sol', effort, REG), null, `effort ${effort}`);
-  assert.ok(['low', 'medium', 'high', 'xhigh'].some((e) => effectiveJudgeClass('antigravity', 'gemini-4-carbon', e, REG)));
-  const snap = snapshotOf(REG);
-  assert.equal(decide(REAL, snap, { kind: 'judge', phase: 'first', named_lane: 'codex-t3' }, REG).refusal, 'no-model-for-class');
-  assert.equal(decide(REAL, snap, { kind: 'judge', phase: 'first', named_lane: 'codex-t3', model: 'gpt-6.2-sol', named: true }, REG).refusal, 'no-model-for-class');
+  for (const [model, classes] of [
+    ['gpt-6.3-astra', [null, 'deep', 'top', null]],
+    ['gpt-6.2-sol', [null, 'deep', 'deep', null]],
+    ['gpt-6.2-astra', [null, null, null, null]],
+  ]) {
+    assert.deepEqual(['medium', 'high', 'xhigh', 'max'].map(e => effectiveJudgeClass('codex', model, e, REG)), classes);
+  }
+  assert.equal(effectiveJudgeClass('antigravity', 'gemini-4-carbon', 'high', REG), 'deep');
+  const judge = decide(REAL, snapshotOf(REG), { kind: 'judge', phase: 'first', named_lane: 'codex-t3' }, REG);
+  assert.deepEqual([judge.model, judge.effort], ['gpt-6.3-astra', 'high']);
 });

@@ -16,7 +16,7 @@
 //        a regular file opened without following symlinks, mode 600, owned by the caller). GEMINI_API_KEY and
 //        GOOGLE_API_KEY in the environment are never used. The key travels only in the x-goog-api-key header: never
 //        in a URL, a log, a command line or a file.
-//        The roster must set enforce_budget true and cap_usd at or under 75.000000 (the AI Studio spend cap).
+//        The roster must set enforce_budget true and a positive cap_usd (e.g. "75.000000" initially).
 //        Both launchers check --corpus and --purpose and the full outbound payload against scripts/guardrails/egress-matrix.json
 //        before reading the key or reserving credit.
 // The spend is bounded before the request: maxOutputTokens (thinking tokens count toward it) is derived from the
@@ -44,7 +44,6 @@ const { phiListPaths } = require('../guardrails/phi-list-paths.cjs');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const MAX_PROMPT = 8 * 1024 * 1024;
-const MAX_GOOGLE_CAP = 75000000n;
 const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
 // A non-streaming gemini-4 request stops here with CONTINUATION: https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference
@@ -612,8 +611,7 @@ export function launchContext(env, model) {
     const roster = configuredAccount(base);
     if (roster.verdict) refuse(`roster: ${roster.reason}`);
     if (roster.enforce_budget !== true) refuse('roster: enforce_budget must be true for the Google lane');
-    const capMicro = parseBudget(roster.cap_usd);
-    if (capMicro > MAX_GOOGLE_CAP) refuse('roster: cap_usd must be at most 75.000000 for the Google lane');
+    parseBudget(roster.cap_usd);
     const stateDir = dirname(roster.ledger_path);
     const ledgerEnv = { ...base, HIMMEL_API_CREDIT_SNAPSHOT: join(stateDir, 'snapshot.json') };
     return { ledgerEnv, key: readKey(stateDir, letter), price: priceOf(model) };

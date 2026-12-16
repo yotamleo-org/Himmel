@@ -701,6 +701,136 @@ out=$(PATH="$T/shim:$PATH" bash "$SPR" --dry-run "$BASE" 2>/dev/null)
 case "$out" in ALL*) ok "consumers_rc: a failing neighbour lookup selects ALL" ;; *) bad "consumers_rc: failing lookup gave: ${out%%$'\n'*}" ;; esac
 rm -f "$T/shim/awk"
 
+reset; w scripts/zzu/lib/shared.sh '#!/usr/bin/env bash
+. scripts/zzu/lib/deeper.sh
+'; w scripts/zzu/lib/deeper.sh '#!/usr/bin/env bash
+ZZU_D=1
+'; w scripts/zzu/lib/other.sh '#!/usr/bin/env bash
+ZZU_O=1
+'; w scripts/zzu/lib/twin.sh '#!/usr/bin/env bash
+ZZU_T=1
+'; w scripts/zzu/b1.sh '#!/usr/bin/env bash
+. scripts/zzu/lib/shared.sh
+. scripts/zzu/lib/other.sh
+'; w scripts/zzu/b2.sh '#!/usr/bin/env bash
+. scripts/zzu/lib/shared.sh
+'; w docs/zzu.md 'the source of truth is zzu-notes.md
+'; w scripts/zzu/prose.sh '#!/usr/bin/env bash
+echo "open source . see zzu-notes.md"
+'; git add -A && git commit -q -m zzu_base; UBASE=$(git rev-parse HEAD)
+w scripts/zzu/new.sh '#!/usr/bin/env bash
+. "$HERE/lib/shared.sh"
+'; commit_case unchanged_lib
+BASE=$UBASE verdict_exact unchanged_lib scripts/zzu/new.sh scripts/zzu/lib/shared.sh scripts/zzu/lib/deeper.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+printf '# touched\n' >> scripts/zzu/lib/shared.sh; commit_case changed_lib
+BASE=$UBASE verdict_exact changed_lib scripts/zzu/lib/shared.sh scripts/zzu/lib/deeper.sh scripts/zzu/b1.sh scripts/zzu/b2.sh scripts/zzu/lib/other.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+w zzu-notes.md 'notes
+'; commit_case changed_doc
+BASE=$UBASE verdict_exact changed_doc zzu-notes.md
+git checkout -q -f "$UBASE" && git clean -fdxq
+w scripts/zzu/sub/up.sh '#!/usr/bin/env bash
+. "${ZZU_DIR}/../lib/other.sh"
+'; commit_case var_parent
+BASE=$UBASE verdict_exact var_parent scripts/zzu/sub/up.sh scripts/zzu/lib/other.sh
+git checkout -q -f "$UBASE" && git clean -fdxq
+w scripts/zzu/sub/twin.sh '#!/usr/bin/env bash
+ZZU_S=1
+'; w scripts/zzu/sub/user.sh '#!/usr/bin/env bash
+. "$ZZU_LIB/twin.sh"
+'; commit_case var_sibling
+BASE=$UBASE verdict_exact var_sibling scripts/zzu/sub/user.sh scripts/zzu/sub/twin.sh scripts/zzu/lib/twin.sh
+
+reset; git checkout -q -f "$UBASE"
+sh_file() { w "$1" "#!/usr/bin/env bash
+$2
+"; }
+sh_file scripts/zzs/del/lib.lock 'ZZS_D=1'
+chmod +x scripts/zzs/del/lib.lock
+sh_file scripts/zzs/del/a.sh '. scripts/zzs/del/lib.lock'
+sh_file scripts/zzs/pipe/lib.sh 'ZZS_P=1'
+sh_file scripts/zzs/pipe/a.sh '. scripts/zzs/pipe/lib.sh'
+sh_file scripts/zzs/cs/lib.sh 'ZZS_C=1'
+sh_file zzsroot.sh 'ZZS_R=1'
+sh_file scripts/zzs/rel/zzsroot.sh 'ZZS_R=2'
+sh_file scripts/zzs/up/up.sh 'ZZS_U=1'
+sh_file scripts/zzs/up/sub/keep.sh ':'
+sh_file scripts/zzs/real/linked.sh 'ZZS_L=1'
+sh_file scripts/zzs/other/linked.sh 'ZZS_L=2'
+ln -s real scripts/zzs/alias
+sh_file "scripts/zzs/my dir/spaced.sh" 'ZZS_S=1'
+sh_file "scripts/zzs/lib .sh" 'ZZS_W=1'
+sh_file "scripts/zzs/my #dir/hashed.sh" 'ZZS_H=1'
+sh_file scripts/zzs/other/hashed.sh 'ZZS_H=2'
+sh_file "scripts/zzs/lib#.sh" 'ZZS_Q=1'
+sh_file scripts/zzs/other/lib#.sh 'ZZS_Q=2'
+sh_file zzsx/scripts/zzs/alias/linked.sh 'ZZS_L=3'
+git add -A && git commit -q -m zzs_base || bad "zzs_base: commit failed"
+SBASE=$(git rev-parse HEAD)
+sreset() { BASE=$SBASE reset; }
+
+git rm -q scripts/zzs/del/lib.lock; commit_case del_shebang
+BASE=$SBASE verdict_exact del_shebang scripts/zzs/del/a.sh
+printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict del_show_fails ALL
+rm -f "$T/shim/git"
+
+sreset; git rm -q scripts/zzs/del/lib.lock; w scripts/zzs/del/lib.lock/keep.txt 'plain
+'; commit_case del_replaced_by_dir
+BASE=$SBASE verdict_exact del_replaced_by_dir scripts/zzs/del/a.sh scripts/zzs/del/lib.lock/keep.txt
+printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict del_replaced_by_dir_show_fails ALL
+rm -f "$T/shim/git"
+printf '#!/bin/sh\ncase " $* " in *" show "* | *" ls-tree "* | *" cat-file "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict del_replaced_by_dir_show_and_probe_fail ALL
+rm -f "$T/shim/git"
+
+sreset; sh_file zzfl.lock 'ZZS_F=1'; w zzfsub/other.txt 'plain
+'; commit_case fulltree_base
+FBASE=$(git rev-parse HEAD)
+git rm -q zzfl.lock; w zzfl.lock/keep.sh '#!/usr/bin/env bash
+'; w zzfsub/zzfl.lock/keep.sh '#!/usr/bin/env bash
+'; commit_case fulltree_replaced
+printf '#!/bin/sh\ncase " $* " in *" show "*) exit 128 ;; esac\nexec %s "$@"\n' "$RGIT" > "$T/shim/git"; chmod +x "$T/shim/git"
+ft_out=$(cd zzfsub && PATH="$T/shim:$PATH" bash "$SPR" --dry-run "$FBASE" 2>/dev/null)
+ft_first=${ft_out%%$'\n'*}; [ "${ft_first%% *}" = ALL ] && ok "fulltree_subdir_show_fails -> ALL" || bad "fulltree_subdir_show_fails: want ALL, got: $(printf '%s' "$ft_out" | head -3 | tr '\n' '|')"
+rm -f "$T/shim/git"
+
+sreset; printf '# touched\n' >> scripts/zzs/pipe/lib.sh; commit_case index_stage
+printf '#!/bin/sh\nexit 2\n' > "$T/shim/cut"; chmod +x "$T/shim/cut"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict index_stage_cut ALL
+rm -f "$T/shim/cut"
+printf '#!/bin/sh\ncase " $* " in *.s" "*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v sort)" > "$T/shim/sort"; chmod +x "$T/shim/sort"
+PATH="$T/shim:$PATH" BASE=$SBASE verdict index_stage_sort_only_source_index ALL
+rm -f "$T/shim/sort"
+
+sreset; sh_file scripts/zzs/cs/a.sh 'out=$(. scripts/zzs/cs/lib.sh && true)'; commit_case cmdsub_forward
+BASE=$SBASE verdict_exact cmdsub_forward scripts/zzs/cs/a.sh scripts/zzs/cs/lib.sh
+
+sreset; sh_file scripts/zzs/rel/a.sh '. ./zzsroot.sh'; commit_case rel_ambiguous
+BASE=$SBASE verdict_exact rel_ambiguous scripts/zzs/rel/a.sh scripts/zzs/rel/zzsroot.sh zzsroot.sh
+sreset; sh_file scripts/zzs/dd.sh '. scripts/zzs/up/sub/../up.sh'; commit_case rel_dotdot
+BASE=$SBASE verdict_exact rel_dotdot scripts/zzs/dd.sh scripts/zzs/up/up.sh
+sreset; sh_file scripts/zzs/ln.sh '. scripts/zzs/alias/linked.sh'; commit_case rel_symlink_dir
+BASE=$SBASE verdict_exact rel_symlink_dir scripts/zzs/ln.sh scripts/zzs/real/linked.sh scripts/zzs/other/linked.sh zzsx/scripts/zzs/alias/linked.sh
+sreset; sh_file scripts/zzs/sp.sh '. "scripts/zzs/my dir/spaced.sh"'; commit_case quoted_space
+BASE=$SBASE verdict_exact quoted_space scripts/zzs/sp.sh "scripts/zzs/my dir/spaced.sh"
+sreset; sh_file scripts/zzs/es.sh '. scripts/zzs/my\ dir/spaced.sh'; commit_case escaped_space_operand
+BASE=$SBASE verdict_exact escaped_space_operand scripts/zzs/es.sh "scripts/zzs/my dir/spaced.sh"
+sreset; sh_file scripts/zzs/eo.sh 'source -- scripts/zzs/cs/lib.sh'; commit_case end_of_options_operand
+BASE=$SBASE verdict_exact end_of_options_operand scripts/zzs/eo.sh scripts/zzs/cs/lib.sh
+sreset; sh_file scripts/zzs/ws.sh '. scripts/zzs/lib\ .sh'; commit_case space_before_ext_operand
+BASE=$SBASE verdict_exact space_before_ext_operand scripts/zzs/ws.sh "scripts/zzs/lib .sh"
+sreset; sh_file scripts/zzs/qe.sh 'source "--" scripts/zzs/cs/lib.sh'; commit_case quoted_end_of_options_operand
+BASE=$SBASE verdict_exact quoted_end_of_options_operand scripts/zzs/qe.sh scripts/zzs/cs/lib.sh
+sreset; sh_file scripts/zzs/hs.sh '. "scripts/zzs/my #dir/hashed.sh"'; commit_case quoted_hash
+BASE=$SBASE verdict_exact quoted_hash scripts/zzs/hs.sh "scripts/zzs/my #dir/hashed.sh"
+sreset; sh_file scripts/zzs/qh.sh '. "scripts/zzs/lib#.sh"'; commit_case quoted_hash_filename
+BASE=$SBASE verdict_exact quoted_hash_filename scripts/zzs/qh.sh "scripts/zzs/lib#.sh"
+sreset; sh_file scripts/zzs/hc.sh '. scripts/zzs/other/hashed.sh # trailing comment'; commit_case unquoted_comment
+BASE=$SBASE verdict_exact unquoted_comment scripts/zzs/hc.sh scripts/zzs/other/hashed.sh
+
 pre=$(git commit-tree "$(git rev-parse "$BASE^{tree}")" -m pre)
 if git show "$pre:scripts/ci/shellcheck-pr-range.sh" >/dev/null 2>&1; then
   bad "script-absent-at-base: git show unexpectedly succeeded"

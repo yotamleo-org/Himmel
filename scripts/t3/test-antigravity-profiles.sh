@@ -421,6 +421,19 @@ expect_ok "worker is slim and only inherits worker-impl" jq -e '.profiles.worker
 bash "$GEN" --list --apply >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list with another mode exits 2" "$rc" 2
 
+expect_eq "worker carries the 6 Minerva planning skills among exactly 16" "$(jq -c '.profiles.worker.skillAllow as $s | [($s | length), (["minerva","effort-assess","ticket-standard","grilling","brainstorming","writing-plans"] - $s)]' "$REAL_REGISTRY")" '[16,[]]'
+expect_ok "every shipped profile has a purpose; uiProfile is design and creative only" jq -e '(.profiles | all(.[]; .purpose | type == "string" and length > 0)) and ([.profiles | to_entries[] | select(.value.uiProfile == true) | .key] == ["design","creative"])' "$REAL_REGISTRY"
+out="$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --purposes 2>"$T/err-p1")"; rc=$?
+expect_eq "P1 --purposes exits 0" "$rc" 0
+expect_eq "P1 --purposes maps every shipped profile to its purpose" "$(printf '%s' "$out" | jq -cS .)" "$(jq -cS '.profiles | map_values(.purpose)' "$REAL_REGISTRY")"
+env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --purposes --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 --purposes takes no --profile" "$rc" 2
+for bad_field in '"purpose":""' '"purpose":"   "' '"purpose":"a|b"' '"uiProfile":"yes"'; do
+    printf '{"profiles":{"design":{%s}}}\n' "$bad_field" > "$T/bad-purpose.json"
+    env T3_AP_REGISTRY="$T/bad-purpose.json" bash "$GEN" --purposes >/dev/null 2>&1; rc=$?
+    expect_eq "P1 --purposes refuses $bad_field" "$rc" 2
+done
+
 BARE_HEX="ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
 TOK_REL="antigravity-acp/antigravity-oauth-token"
 bare_tok() { printf '%s/userdata/providers/antigravity/%s/%s' "$T3CODE_HOME" "$BARE_HEX" "$TOK_REL"; }
@@ -945,6 +958,7 @@ else
 fi
 
 CHIEF_SKILLS="effort-assess,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
+CHIEF_RESOLVED="effort-assess,gemini-prompting,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
 for sk in $(printf '%s' "$CHIEF_SKILLS" | tr ',' ' '); do mkskill "$T/plug/h/skills/$sk"; done
 jq --arg r "$T/plug" '.plugins["h@mp"] = [{scope:"user",installPath:($r+"/h"),version:"1"}]' "$P/installed_plugins.json" > "$T/installed-chief.json" && cp "$T/installed-chief.json" "$P/installed_plugins.json"
 jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:$real[0].mcpCatalog}' > "$T/pp-chief.json"
@@ -992,14 +1006,21 @@ fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
 chief_env bash "$GEN" --apply --profile chief >/dev/null 2>"$T/chief-err"; rc=$?
 expect_eq "chief-skills: apply exits 0" "$rc" 0
-expect_eq "chief-skills: the home carries exactly the eight chief skills" "$(names_of "$chief_home/config/skills.json")" "$CHIEF_SKILLS"
+expect_eq "chief-skills: the home carries the eight chief skills plus local gemini-prompting" "$(names_of "$chief_home/config/skills.json")" "$CHIEF_RESOLVED"
+expect_eq "chief-skills: gemini-prompting resolves from the repo localSkills directory" "$(entry_of "$chief_home/config/skills.json" "$(cd "$HERE/../.." && pwd -P)/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
 jq '.profiles.chief.skillAllow -= ["qmd"]' "$T/chief-registry.json" > "$T/chief-registry-drop.json"
 fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
 CHIEF_REG="$T/chief-registry-drop.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-skills mutation: the drop apply exits 0" "$?" 0
 dropped="$(names_of "$chief_home/config/skills.json")"
 # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
-[ "$dropped" != "$CHIEF_SKILLS" ] && ok "chief-skills mutation: a registry that drops one skill is caught by the exact-list row" || bad "chief-skills mutation: dropping qmd did not change the resolved set"
+[ "$dropped" != "$CHIEF_RESOLVED" ] && ok "chief-skills mutation: a registry that drops one skill is caught by the exact-list row" || bad "chief-skills mutation: dropping qmd did not change the resolved set"
+jq '.profiles.chief.skillAllow += ["gemini-prompting"]' "$T/chief-registry.json" > "$T/chief-registry-dup.json"
+mkskill "$T/plug/h/skills/gemini-prompting"
+fresh
+CHIEF_REG="$T/chief-registry-dup.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; rc=$?
+expect_eq "chief-skills duplicate: plugin+local duplicate name is refused (rc 2)" "$rc" 2
+rm -rf "$T/plug/h/skills/gemini-prompting"
 fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
 chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-mcp: the apply exits 0" "$?" 0
@@ -1033,6 +1054,8 @@ for variant in shipped base-equiv; do
     (cd "$T3CODE_HOME" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum < "$f")"; done) > "$T/others-$variant.sum"
 done
 expect_eq "others-unchanged: the worker home is byte-identical with and without the chief profile in the registry" "$(cksum < "$T/others-shipped.sum")" "$(cksum < "$T/others-base-equiv.sum")"
+expect_eq "shipped worker resolves 17 skills (16 operational plus local gemini-prompting)" "$(jq '[.entries[].include_only[]] | length' "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json")" 17
+expect_eq "shipped worker loads gemini-prompting from the repo localSkills directory" "$(entry_of "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json" "$REPO_PHYS/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
 # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
 [ -s "$T/others-shipped.sum" ] && ok "others-unchanged: the worker home was written" || bad "others-unchanged: the worker apply wrote nothing"
 write_installed

@@ -27,7 +27,7 @@
 # Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
 # gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
 # CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
-# entry the operator set is kept, and an environment that is not a list is left alone.
+# entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp. <settings file>.tmproot keeps every root used, so a moved root or a restored backup carries those entries along.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
 # Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
 # T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
@@ -107,6 +107,16 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || die 2 "mktemp failed"
 trap 'rm -rf "$WORK"' EXIT
 
+purposes() {
+    local label="$1" out; shift
+    if ! out="$("$@" 2>"$WORK/purposes.err")" || ! printf '%s' "$out" | jq -e 'type == "object" and all(.[]; type == "string")' >/dev/null 2>&1; then
+        cat "$WORK/purposes.err" >&2
+        die 2 "$label --purposes failed; nothing written"
+    fi
+    printf '%s' "$out"
+}
+CLAUDE_PURPOSES="$(purposes plugin-profiles.mjs node "$HERE/../lanes/plugin-profiles.mjs" --purposes)" || exit 2
+
 AGY_SCRIPT="${T3_PI_AGY_PROFILES:-$HERE/antigravity-profiles.sh}"
 AGY_ADD='{}'
 if ! AGY_LIST="$(bash "$AGY_SCRIPT" --list 2>"$WORK/agy.err")"; then
@@ -150,6 +160,8 @@ for p in $AGY_LIST; do
         die 2 "antigravity_$p: the check ended rc=$agy_rc with neither OK nor NOT OK; nothing written"
     fi
 done
+AGY_PURPOSES='{}'
+[ -z "$AGY_LIST" ] || AGY_PURPOSES="$(purposes "$AGY_SCRIPT" bash "$AGY_SCRIPT" --purposes)" || exit 2
 CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
@@ -157,6 +169,8 @@ if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
 fi
+CODEX_PURPOSES='{}'
+[ -z "$CODEX_LIST" ] || CODEX_PURPOSES="$(purposes "$CODEX_SCRIPT" bash "$CODEX_SCRIPT" --purposes)" || exit 2
 for p in $CODEX_LIST; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad Codex profile name '$p'" ;; esac
     if grep -Eqi "$DENIED_ROLE" <<<"$p"; then
@@ -186,8 +200,13 @@ for p in $CODEX_LIST; do
     fi
 done
 if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
-    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map({name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
-    echo "provider-instances: antigravity_chief exists and is not edited (its environment is not the chief pair)" >&2
+    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
+    echo "provider-instances: antigravity_chief exists and gets no chief pair (its environment is not that pair)" >&2
+fi
+
+TMP_PAST='[]'
+if [ -f "$FILE.tmproot" ] && [ ! -L "$FILE.tmproot" ]; then
+    TMP_PAST="$(jq -R -s -c 'split("\n") | map(select(startswith("/")))' "$FILE.tmproot")" || die 2 "cannot read $FILE.tmproot"
 fi
 
 # shellcheck disable=SC2016
@@ -198,7 +217,9 @@ BYPASS_JQ='def agy_env_bad($id):
           and (.name | type == "string") and (.value | type == "string")
           and ((has("sensitive") | not) or (.sensitive | type == "boolean"))) | not) then "environment"
     elif ([.[].name] | length) != ([.[].name] | unique | length) then "environment"
-    elif (map({name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
+    elif (all(.[]; .name != "TMPDIR" or (.value as $v | any(($root, $past[]); . as $r | $r != "" and any(($id, ($id | rtrimstr("_relay"))); $v == ($r + "/session.t3-" + .))))) | not) then "environment"
+    elif $id == "antigravity_chief" and length == 1 and .[0].name == "TMPDIR" then empty
+    elif (map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
     else "environment" end;
   [ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
@@ -213,7 +234,7 @@ BYPASS_JQ='def agy_env_bad($id):
             , ($v | keys[] | select(. == "launchArgs" or . == "env"))
             , ($v | select(has("environment")) | if $v.driver == "antigravity" then ($v.environment | agy_env_bad($id)) else "environment" end) ) ) )
   | "\($id): \(.)" ] | .[]'
-BAD_INPUT="$(jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
+BAD_INPUT="$(jq -r --arg root "" --argjson past '[]' --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
 case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
@@ -232,6 +253,14 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
     die 2 "cannot write $DENY_FILE"
 fi
 DENY_ARGS="--settings $DENY_FILE"
+
+TMP_BASE=""
+# shellcheck source=scripts/lib/himmel-tmp.sh
+if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
+else
+    TMP_BASE=""
+    echo "provider-instances: warning: no usable disk temp root (HIMMEL_TMP_ROOT); no instance gets a TMPDIR" >&2
+fi
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
@@ -300,6 +329,18 @@ NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$CODEX_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "codex merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson cl_purp "$CLAUDE_PURPOSES" --argjson agy "$AGY_PURPOSES" \
+    --argjson codex "$CODEX_PURPOSES" --arg denied "$DENIED_ID" '
+  def relabel($h; $p; $prefix; $purpose; $unnamed):
+    ($prefix + $p) as $id
+    | (.providerInstances[$id] | if type == "object" then .displayName else false end) as $name
+    | if $purpose != "" and (($name == null and $unnamed)
+          or (($name | type) == "string" and ($name == "\($h) (\($p))" or (($name | startswith("\($h) (\($p) — ")) and ($name | endswith(")"))))))
+      then .providerInstances[$id].displayName = "\($h) (\($p) — \($purpose))" else . end;
+  reduce ($gen | keys_unsorted[]) as $p (.; relabel("Claude"; $p; "claudeAgent_"; $cl_purp[$p] // ""; true))
+  | reduce ($agy | keys_unsorted[] | select("antigravity_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Antigravity"; $p; "antigravity_"; $agy[$p]; false))
+  | reduce ($codex | keys_unsorted[] | select("codex_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Codex"; $p; "codex_"; $codex[$p]; false))')" \
+    || die 2 "display name merge failed"
 NEW="$(printf '%s' "$NEW" | jq '
   reduce ((.providerInstances // {}) | to_entries[]
       | select((.value | type) == "object" and .value.driver == "antigravity" and .key != "antigravity_chief" and ((.value.environment // []) | length == 0)) | .key) as $id (.;
@@ -357,6 +398,26 @@ BACKSTOP_JQ='
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
+TMPDIR_JQ='
+  def made($r): $r != "" and startswith($r + "/session.t3-") and (ltrimstr($r + "/session.t3-") | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not));
+  if $root == "" then . else
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and (.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not))) | .key) as $id (.;
+    ($root + "/session.t3-" + $id) as $dir
+    | .providerInstances[$id] |= (
+        (if has("environment") and .environment != null then .environment else [] end) as $env
+        | if ($env | type) != "array" then .
+          else ([$env[] | objects | .name]) as $have
+          | (.driver == "claudeAgent") as $claude
+          | .environment = (
+              ($env | map(if type == "object" and .name == "TMPDIR" and ((.value | type) == "string")
+                             and (.value as $in | any(($root, $past[]); . as $r | $in | made($r))) then .value = $dir else . end))
+              + (if ($have | index("TMPDIR")) then [] else [{name: "TMPDIR", value: $dir}] end)
+              + (if $claude and (($have | index("CLAUDE_CODE_TMPDIR")) | not) then [{name: "CLAUDE_CODE_TMPDIR", value: "/tmp"}] else [] end))
+          end))
+  end'
+NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" --argjson past "$TMP_PAST" "$TMPDIR_JQ")" || die 2 "temp dir merge failed"
+# shellcheck disable=SC2016
 MAINT_JQ='def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
     or (((.value | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0);'
 if [ "$MAINT" = 1 ]; then
@@ -368,6 +429,7 @@ if [ "$MAINT" = 1 ]; then
             | .enabled = (if .enabled == false then false else true end)
             | .config = (((.config // {}) + {launchArgs: $a}) | .usageLimits //= false))})')" || die 2 "maintainer entry merge failed"
     NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" || die 2 "maintainer backstop merge failed"
+    NEW="$(printf '%s' "$NEW" | jq --arg root "$TMP_BASE" --argjson past "$TMP_PAST" "$TMPDIR_JQ")" || die 2 "maintainer temp dir merge failed"
 else
     NEW="$(printf '%s' "$NEW" | jq --slurpfile orig "$FILE" "$MAINT_JQ"'
       reduce (($orig[0].providerInstances // {}) | to_entries[] | select(ismaint)) as $e (.; .providerInstances[$e.key] = $e.value)')" \
@@ -393,7 +455,7 @@ if [ -n "$ONLY" ]; then
     esac
 fi
 
-BAD="$(printf '%s' "$NEW" | jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
+BAD="$(printf '%s' "$NEW" | jq -r --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then
     echo "provider-instances: REFUSED - an instance environment names a himmel guard bypass flag:" >&2
     printf '%s\n' "$BAD" >&2
@@ -437,6 +499,19 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
+if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
+    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
+        | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
+        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
+    while IFS= read -r tdir; do
+        [ -n "$tdir" ] || continue
+        [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"
+        { (umask 077 && mkdir -p "$tdir") && chmod 700 "$tdir"; } || die 2 "cannot create $tdir (settings not written)"
+    done <<EOF
+$TDIRS
+EOF
+fi
+
 if [ "$MODE" = apply ] && { ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; }; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -459,5 +534,9 @@ if [ "$MODE" = apply ] && { ! cmp -s "$WORK/before.json" "$WORK/after.json" || [
         i=$((i + 1))
     done
     echo "provider-instances: applied; backup at $BAK" >&2
+fi
+if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
+    { [ ! -L "$FILE.tmproot" ] && printf '%s\n' "$TMP_BASE" >> "$FILE.tmproot"; } \
+        || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
 exit 0

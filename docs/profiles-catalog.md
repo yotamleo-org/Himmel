@@ -31,7 +31,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | design-3d | launch | - | - | enable: threejs-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-3d)"` |
 | design-a11y | launch | - | - | enable: platform-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-a11y)"` |
 | design-diagram | launch | - | - | enable: diagram-design@himmel, builder-visual@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-diagram)"` |
-| design-imagegen | launch | - | - | enable: taste-skill-core@himmel, ai-image-prompts@himmel, higgsfield-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-imagegen)"` |
+| design-imagegen | launch | - | - | enable: taste-skill-core@himmel, ai-image-prompts@himmel, higgsfield-skills@himmel, higgsfield-prompting@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-imagegen)"` |
 | design-motion | launch | - | - | enable: emilkowalski-skills@himmel, animejs-skills@himmel, gsap-skills@himmel, lottie-motion-design@himmel, motion-lexicon@himmel, playground@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-motion)"` |
 | design-reference | launch | - | - | enable: taste-skill-core@himmel, design-dna@himmel, anydesign@himmel, popular-web-designs@himmel, design-md@himmel, hermes-artifact-design@himmel, anthropic-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-reference)"` |
 | design-slides | launch | - | - | enable: frontend-slides@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-slides)"` |
@@ -110,3 +110,53 @@ Overlaps found in the sources above. Nothing is pruned or changed here; a later 
 - `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds Write.
 - `design`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
 - Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `creative`, `worker` — `creative` exists only in `scripts/t3/antigravity-profiles.json`.
+
+## T3 provider instances and profile purposes
+
+Built-in rows are literals in the generator; the rest read `purpose` and `uiProfile` from `scripts/lanes/plugin-profiles.json`, `scripts/t3/antigravity-profiles.json` and `scripts/codex/codex-profiles.json`.
+UI-only instances are for UI/UX and visual or creative work, not for Minerva specs, plans, critics or judges.
+
+| T3 instance | harness | profile | UI-only | purpose |
+|---|---|---|---|---|
+| `claudeAgent` | Claude | - | no | Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>) |
+| `codex` | Codex | - | no | Built-in plain Codex default (code builds, Minerva specs/plans, critics & research) |
+| `antigravity` | Antigravity | - | no | Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics) |
+| `claudeAgent_auditor` | Claude | auditor | no | Read-only codebase, security & graphify auditor |
+| `claudeAgent_bare` | Claude | bare | no | Minimal floor-only Claude session |
+| `claudeAgent_chief` | Claude | chief | no | Fleet workflow chief |
+| `claudeAgent_chief-relay` | Claude | chief-relay | no | Headed chief bus relay |
+| `claudeAgent_code` | Claude | code | no | Interactive coding kit add-on |
+| `claudeAgent_code-ui` | Claude | code-ui | no | Playwright browser MCP add-on |
+| `claudeAgent_console-judge` | Claude | console-judge | no | Read-only PR judge & trust reviewer |
+| `claudeAgent_design` | Claude | design | yes | UI/UX & visual frontend only — NOT Minerva software specs |
+| `claudeAgent_design-3d` | Claude | design-3d | yes | Three.js & React Three Fiber 3D add-on — NOT Minerva specs |
+| `claudeAgent_design-a11y` | Claude | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
+| `claudeAgent_design-diagram` | Claude | design-diagram | yes | Visual diagramming add-on — NOT Minerva specs |
+| `claudeAgent_design-imagegen` | Claude | design-imagegen | yes | Higgsfield & AI image/video generation add-on — NOT Minerva specs |
+| `claudeAgent_design-motion` | Claude | design-motion | yes | UI motion & animation add-on (GSAP, Lottie, Emil) — NOT Minerva specs |
+| `claudeAgent_design-reference` | Claude | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
+| `claudeAgent_design-slides` | Claude | design-slides | yes | HTML slide deck add-on — NOT Minerva specs |
+| `claudeAgent_design-trial` | Claude | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `claudeAgent_lane-content` | Claude | lane-content | no | Vault & content lane worker |
+| `claudeAgent_lane-impl` | Claude | lane-impl | no | Dispatched lane implementation worker |
+| `claudeAgent_lane-review` | Claude | lane-review | no | Code review & critic worker |
+| `claudeAgent_maintainer-hooks` | Claude | maintainer-hooks | no | maintainer-hooks, operator only |
+| `claudeAgent_operator` | Claude | operator | no | - |
+| `claudeAgent_readiness` | Claude | readiness | no | Restricted readiness probe |
+| `claudeAgent_release-manager` | Claude | release-manager | no | Jira release manager |
+| `claudeAgent_signer` | Claude | signer | no | Slim spec signer |
+| `claudeAgent_t3-relay` | Claude | t3-relay | no | T3 thread bus relay |
+| `claudeAgent_telegram` | Claude | telegram | no | Telegram bridge session |
+| `claudeAgent_user` | Claude | user | no | Interactive operator full toolkit |
+| `claudeAgent_worker-bus` | Claude | worker-bus | no | Himmel-bus integration builds |
+| `claudeAgent_worker-docs` | Claude | worker-docs | no | Minerva software specs, implementation plans & docs |
+| `claudeAgent_worker-e2e` | Claude | worker-e2e | no | Headless browser & E2E verification builds |
+| `claudeAgent_worker-eval` | Claude | worker-eval | no | Evaluation & benchmark runs |
+| `claudeAgent_worker-impl` | Claude | worker-impl | no | Code builds, bugfixes & test suites |
+| `claudeAgent_worker-vm` | Claude | worker-vm | no | Test-VM & infrastructure verification builds |
+| `antigravity_chief` | Antigravity | chief | no | Fleet workflow chief (operator-started only) |
+| `antigravity_creative` | Antigravity | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs |
+| `antigravity_design` | Antigravity | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs |
+| `antigravity_worker` | Antigravity | worker | no | Code builds, Minerva software specs/plans, critics & research |
+| `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
+| `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |

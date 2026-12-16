@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CLI: coderabbit-local.mjs [--base <ref>]; exit 0 pass, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
+// CLI: coderabbit-local.mjs [--base <ref>]; exit 0 pass or judge-dispositioned, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -50,11 +50,11 @@ export function classifyCheckout(root) {
   const r = spawnSync('bash', [FENCE, '--classify-walkup', root], { env, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
   if (r.status !== 0) return '';
   const corpus = r.stdout.trim();
-  if (corpus !== 'himmel-code') return corpus;
+  if (corpus !== '' && corpus !== 'himmel-code') return corpus;
   const own = gitCommonDir(HERE);
   if (own === null || own !== gitCommonDir(root)) return '';
   const urls = git(root, ['config', '--get-all', 'remote.origin.url'])?.trim().split('\n') ?? [];
-  return allHimmelOrigins(urls) ? corpus : '';
+  return allHimmelOrigins(urls) ? 'himmel-code' : '';
 }
 
 function salusBelow(root, files) {
@@ -221,7 +221,66 @@ function quotaRefusal(cli, root) {
   return null;
 }
 
-export function run({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now() } = {}) {
+const DISPOSITION = String.raw`
+anchor=$1 checkout=$2 head=$3 branch=$4
+refuse() { printf '%s\n' "$1" >&2; exit 1; }
+. "$anchor/scripts/lib/handover-path.sh" && . "$anchor/scripts/lib/go-gate.sh" || refuse 'cannot load the verdict libraries'
+root="$(go_resolve_root "$anchor")" && [ -n "$root" ] || refuse 'cannot resolve the handover root'
+scope="$(go_verdict_scope "$anchor" "")" && [ -n "$scope" ] || refuse 'cannot resolve the verdict scope'
+IFS=/ read -r user bucket <<< "$scope"
+dir="$root"
+for seg in "$user" "$bucket" verdicts; do
+    dir="$dir/$seg"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || refuse 'no signed judge GO names this head (no verdict directory)'
+done
+files="$(grep -rlF --include='*.md' -e "$head" "$dir")" || [ $? -eq 1 ] || refuse 'cannot read the verdict directory'
+hit='' why='no signed judge GO names this head'
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    rel="$(printf '%s' "$f" | sed "s|^$dir/||")"
+    go_verdict_snapshot "$f" || refuse "cannot read $rel whole"
+    snap=$GO_VERDICT_SNAP
+    line="$(printf '%s' "$snap" | go_verdict_line /dev/stdin)"
+    word=''
+    for w in GO NO-GO; do
+        want="**$w** for head "$'\x60'"$head"$'\x60'
+        if [ "$line" = "$want" ] || [ "$line" = "$want." ]; then word=$w; fi
+    done
+    [ "$word" != NO-GO ] || refuse "$rel rules NO-GO for this head"
+    [ "$word" = GO ] || continue
+    IFS=/ read -r qid name extra <<< "$rel"
+    name="$(basename "$name" .md)"
+    [ -z "$extra" ] && [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$dir/$qid" ] || continue
+    case "$qid" in go-pr-*|lane-pr*|dsk[0-9]*) continue ;; esac
+    go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name" || { why="$qid/$name carries no valid mac"; continue; }
+    if grep -qE '^delta-(scope|from): ' <<< "$snap"; then continue; fi
+    [ "$(printf '%s' "$snap" | go_header_lines /dev/stdin | sed -n 's/^branch: //p')" = "$branch" ] \
+        || { why="$qid/$name is not bound to branch $branch"; continue; }
+    route="$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" cross-family "$checkout")" \
+        || { why="$qid/$name: $route"; continue; }
+    hit="$qid/$name"
+done <<< "$files"
+[ -n "$hit" ] || refuse "$why"
+printf '%s\n' "$hit"
+`;
+
+export function judgeDisposition(root, head, anchor = join(HERE, '..', '..')) {
+  const branch = git(root, ['symbolic-ref', '-q', '--short', 'HEAD'])?.trim();
+  if (!branch) return { refused: 'detached HEAD' };
+  const r = spawnSync('bash', ['-c', DISPOSITION, 'disposition', anchor, root, head, branch], { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
+  if (r.status !== 0) return { refused: r.stderr?.trim() || 'disposition check failed' };
+  return { by: `judge:${r.stdout.trim()}`, head, branch };
+}
+
+export function run(options = {}) {
+  const out = review(options);
+  if (!(out.outcome === 'completed' && out.blocking)) return out;
+  const root = git(options.cwd ?? process.cwd(), ['rev-parse', '--show-toplevel']).trim();
+  const found = judgeDisposition(root, out.head);
+  return found.by ? { ...out, disposition: found } : { ...out, dispositionRefused: found.refused };
+}
+
+function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now() } = {}) {
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   if (top === null) return result('unavailable', 'not-a-checkout');
   const root = top.trim();
@@ -277,7 +336,11 @@ export function summary(out) {
   if (out.outcome !== 'completed') return `coderabbit-local: NOT REVIEWED (${out.reason})`;
   const blocking = out.findings.filter((f) => BLOCKING.has(f.severity));
   if (!blocking.length) return `coderabbit-local: PASS (${out.findings.length} non-blocking finding(s))`;
-  return [`coderabbit-local: FAIL (${blocking.length} critical/major finding(s))`, ...blocking.map((f) => `  ${f.severity} ${f.fileName}:${f.startLine ?? '?'} ${f.title ?? f.comment}`)].join('\n');
+  const verdict = out.disposition
+    ? `coderabbit-local: DISPOSITIONED (${blocking.length} critical/major finding(s) waived by ${out.disposition.by} at ${out.disposition.head} on ${out.disposition.branch})`
+    : `coderabbit-local: FAIL (${blocking.length} critical/major finding(s))`;
+  const why = out.dispositionRefused ? [`  no disposition: ${out.dispositionRefused}`] : [];
+  return [verdict, ...blocking.map((f) => `  ${f.severity} ${f.fileName}:${f.startLine ?? '?'} ${f.title ?? f.comment}`), ...why].join('\n');
 }
 
 function main(argv) {
@@ -293,7 +356,7 @@ function main(argv) {
   }
   process.stdout.write(`${JSON.stringify(out)}\n`);
   process.stderr.write(`${summary(out)}\n`);
-  process.exitCode = out.outcome === 'completed' && out.blocking ? 2 : EXIT[out.outcome];
+  process.exitCode = out.outcome === 'completed' && out.blocking && !out.disposition ? 2 : EXIT[out.outcome];
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main(process.argv.slice(2));

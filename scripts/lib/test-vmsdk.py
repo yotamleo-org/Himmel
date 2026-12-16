@@ -3410,5 +3410,14 @@ class TestTartVM(unittest.TestCase):
         self.assertNotIn("cirruslabs", hint)
 
 
+class TestVboxPowerOffAborted(unittest.TestCase):
+    def test_an_aborted_vm_is_already_off(self):
+        import vbox as _vbox
+        with mock.patch.object(_vbox, "state", return_value="aborted"), \
+             mock.patch.object(_vbox, "_run", return_value=(1, "not currently running")) as run:
+            _vbox.power_off("vm", graceful=False)
+        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

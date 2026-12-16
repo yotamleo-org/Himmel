@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -62,7 +62,7 @@ echo 'broken' > "$body"
 run() {
     local expect=$1 rc=0
     shift
-    out=$(bash "$tool" "$@" 2>&1) || rc=$?
+    out=$(trap - ERR; "$BASH" "$tool" "$@" 2>&1) || rc=$?
     [ "$expect" = "$rc" ] || fail "$* expected $expect got $rc: $out"
 }
 check() { local rc=$1; shift; run "$rc" check --title-file "$title" --body-file "$body" "$@"; }
@@ -114,30 +114,54 @@ for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.
     echo 'echo gate >> "$LOG"; exit "${GATE:-0}"' > "$f"
 done
 mkdir -p scripts/sample
-for suite in extra mapped; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
+for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
 echo "runner $*" >> "$LOG"
-case "$*" in
-    *--impacted*) names=mapped ;;
-    *) names="extra mapped" ;;
-esac
-for n in $names; do
-    s=scripts/sample/test-$n.sh
+echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
+echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
+broke=0
+while IFS= read -r s; do
+    n=${s##*/test-}
+    n=${n%.sh}
     case "$*" in *"--skip-extra $s"*) continue ;; esac
+    if [ -n "${SKIPPED:-}" ]; then echo "[SKIP] $s — $SKIPPED"; continue; fi
     echo "ran $s" >> "$LOG"
-    if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then exit 1; fi
+    if [ "$n" = mapped ] && [ -n "${RED:-}" ]; then echo "[FAIL] $s (rc=1, 1s)"; exit 1; fi
+    if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then broke=1; continue; fi
     echo "[PASS] $s (1s)"
-done
+done < "${!#}"
+if [ -n "${SKIPPED:-}" ]; then echo 'ERROR: no suites ran under scan root "." (all discovered suites were skipped) — refusing to report green.'; exit 1; fi
+exit "$broke"
 RUN
 cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
+    --run) exit 2 ;;
+    --runner) exit "${MAPPED:-2}" ;;
+    --plan)
+        if [ -n "${UNIT:-}" ]; then echo 'LOCAL scripts/unit/local.test.mjs (CI has no runner for it)'; fi
+        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
+        if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-extra.sh (changed)'; fi
+        if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
+        if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
+        echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
+    --fast-local)
+        echo "$*" >> "$LOG"
+        mkdir -p .git/fast-local
+        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv" || exit 1
+        exit "${FAST_RC:-0}" ;;
     --check)
         echo "$*" >> "$LOG"
+        echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
+        cp "$4" "$LOG.verdicts"
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
-            grep -Fxq 'SUITE scripts/sample/test-mapped.sh = PASS' "$4" || exit 1
+            grep -Eq '^SUITE scripts/sample/test-mapped\.sh = (PASS|SKIP .+)$' "$4" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi ;;
+    *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
+        if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-extra.sh; fi
+        if [ -n "${REMOTE:-}" ]; then echo scripts/sample/test-remote.sh; fi
+        if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi
+        if [ -n "${UNIT:-}" ]; then echo scripts/unit/local.test.mjs; fi ;;
 esac
 LIST
 echo 'echo "evidence: ${DECIDE:-not required (test)}"' > "$HIMMEL_REPO/scripts/evidence/required.sh"
@@ -150,10 +174,17 @@ cp "$root"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$HIMMEL_RE
 mirror=$HOME/.himmel/state/jira-mirror/$JIRA_PROJECT_KEY/$JIRA_PROJECT_KEY-1.md
 mkdir -p "$(dirname "$mirror")"
 printf '## Proof\nRun the test.\n' > "$mirror"
+mkdir -p scripts/unit
+cat > scripts/unit/local.test.mjs <<'UNIT'
+import { appendFileSync } from 'node:fs';
+import { test } from 'node:test';
+test('local', () => { appendFileSync(process.env.LOG, 'ran unit\n'); if (process.env.UNIT_RED) throw new Error('red'); });
+UNIT
 commit fixture
 git push -q origin main
 git checkout -q -B topic
 echo work > scripts/sample/code
+echo 'exit 8' >> scripts/sample/test-extra.sh
 commit work
 BROKEN=1 check 1
 has 'FAIL suites:'
@@ -162,6 +193,9 @@ has 'SKIP evidence evidence: not required'
 check 0
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
+grep -q '^wait=1800$' "$LOG" || fail "the runner does not queue for the suite lock"
+grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
+if grep -q '^ran .*test-sibling' "$LOG"; then fail "an unplanned sibling suite ran locally"; fi
 : > "$LOG"
 echo change > unrelated
 commit unrelated
@@ -178,6 +212,10 @@ grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"
 echo 'process.exit(1)' > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
 check 1
 has 'FAIL coderabbit:'
+echo 'process.exit(4)' > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
+check 0
+has 'SKIP coderabbit unavailable'
+grep -Fxq 'step coderabbit skip' "$cert"
 rm "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
 echo none > "$title"
 check 1
@@ -206,6 +244,44 @@ DECIDE=required MUTANT=1 check 1 --mutate scripts/sample/code:1
 has 'FAIL evidence: mutant'
 for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; done
 
+verdict() { grep -Fxq "SUITE scripts/sample/test-$1.sh = $2" "$LOG.verdicts" || fail "verdict $1 $2: $(cat "$LOG.verdicts")"; }
+echo skip >> scripts/sample/code
+commit skipped
+rm -f "$LOG.verdicts"
+RED=1 check 1
+has 'FAIL suites:'
+[ ! -e "$cert" ] || fail "failing suite wrote a certificate"
+[ -f "$LOG.verdicts" ] || fail "the failing run never reached the check"
+if grep -q 'test-mapped' "$LOG.verdicts"; then fail "failing suite got a verdict"; fi
+SKIPPED='not in --only-list x' check 1
+has 'FAIL suites:'
+[ ! -e "$cert" ] || fail "narrowing skip wrote a certificate"
+: > "$LOG"
+SKIPPED='needs a VM' check 0
+verdict mapped 'SKIP needs a VM'
+grep -q '^seam=unset$' "$LOG" || fail "check forced a local run"
+REMOTE=1 check 0
+verdict remote CI
+if grep -q '^ran .*test-remote' "$LOG"; then fail "CI suite ran locally"; fi
+FAST=pass check 0
+verdict fast PASS
+grep -q '^--fast-local ' "$LOG" || fail "fast-local not run"
+FAST=skip check 0
+verdict fast CI
+rm -f "$LOG.verdicts"
+FAST=pass FAST_RC=2 check 1
+[ -f "$LOG.verdicts" ] || fail "the failed fast-local run never reached the check"
+if grep -q 'test-fast' "$LOG.verdicts"; then fail "a failed fast-local run gave a verdict"; fi
+UNIT=1 UNIT_RED=1 check 1
+has 'FAIL suites:'
+: > "$LOG"
+UNIT=1 MAPPED=0 check 1
+if grep -q '^ran unit' "$LOG"; then fail "a mapped runner failure fell back to the local table"; fi
+: > "$LOG"
+UNIT=1 check 0
+grep -q '^ran unit' "$LOG" || fail "the local-only suite did not run"
+grep -Fxq 'SUITE scripts/unit/local.test.mjs = PASS' "$LOG.verdicts" || fail "no local-only verdict"
+
 run 3 active
 has inactive
 git checkout -q main
@@ -233,7 +309,7 @@ for change in one multi; do
     done
     [ "$(find "$cert" -prune -perm 0600 -print)" = "$cert" ] || fail permissions
     grep -Fxq "head $tip" "$cert"
-    grep -Fxq 'step suites 0 2' "$cert"
+    grep -Fxq 'step suites 0 1' "$cert"
     verify 0
     REVIEW=14 check 1
     has 'FAIL review:'

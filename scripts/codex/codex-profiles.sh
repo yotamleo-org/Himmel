@@ -24,15 +24,15 @@ MODE=""
 SELECTED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--smoke|--list)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --smoke, --list, --instance"
+        --dry-run|--apply|--check|--smoke|--list|--purposes)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --smoke, --list, --purposes, --instance"
             MODE="${1#--}"; shift ;;
         --instance)
             [ -z "$MODE" ] || [ "$MODE" = instance ] || die 2 "only one of --dry-run, --apply, --check, --smoke, --list, --instance"
             [ $# -ge 2 ] || die 2 "--instance needs a profile name"
             MODE=instance; SELECTED="$SELECTED $2"; shift 2 ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --instance <p>] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --purposes | --instance <p>] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
@@ -46,6 +46,8 @@ jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(
         (.key | test("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")) and (.key | test("^(relay|.*_relay)$") | not) and (.key | test($re; "i") | not)
         and (.value | type == "object")
         and (.value.fromAgy | type == "string" and test("^[A-Za-z0-9._-]+$"))
+        and ((.value | has("purpose") | not) or (.value.purpose | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0) and length <= 140 and (test("[\u0000-\u001f\u007f|]") | not)))
+        and ((.value | has("uiProfile") | not) or (.value.uiProfile | type == "boolean"))
         and ((.value.dropSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
         and ((.value.requireSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
         and ((.value.localSkills // []) | type == "array" and all(.[]; type == "object" and (.path | type == "string")
@@ -61,6 +63,12 @@ ALL="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list r
 if [ "$MODE" = list ]; then
     [ -z "$SELECTED" ] || die 2 "--list takes no --profile"
     printf '%s\n' "$ALL"
+    exit 0
+fi
+
+if [ "$MODE" = purposes ]; then
+    [ -z "$SELECTED" ] || die 2 "--purposes takes no --profile"
+    jq -c '[.profiles | to_entries[] | select(.value.purpose != null) | {key: .key, value: .value.purpose}] | from_entries' "$REGISTRY" || die 2 "cannot list profile purposes"
     exit 0
 fi
 

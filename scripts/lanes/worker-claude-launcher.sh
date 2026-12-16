@@ -26,9 +26,8 @@
 #     that silently runs full-fat is undetectable from the outside and
 #     corrupts the very measurement this ticket exists to make.
 #  3. NO PROFILE, NO CHANGE. With neither variable set this is a transparent
-#     `exec claude "$@"` - byte-identical argv to today, except that a Haiku
-#     `--model` gets `--disallowedTools Agent` in front (a Haiku session is
-#     a leaf). Every launch also exports the subagent caps
+#     `exec claude "$@"` - byte-identical argv to today. Every launch also
+#     exports the subagent caps
 #     (scripts/lib/subagent-caps.sh); env only, no argv change.
 #  4. It never widens anything. `--settings` here can only DISABLE plugins
 #     (the resolver emits a complete enabledPlugins map, deny-by-default), and
@@ -254,10 +253,6 @@ if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
     esac
 fi
 PRE=()
-if [ "$_readiness" = 0 ]; then
-    subagent_caps_haiku_args "$@"
-    PRE+=(${SUBAGENT_CAPS_HAIKU_ARGS[@]+"${SUBAGENT_CAPS_HAIKU_ARGS[@]}"})
-fi
 
 if [ -n "${WORKER_SESSION_PROFILE_SETTINGS:-}" ]; then
     if [ ! -f "$WORKER_SESSION_PROFILE_SETTINGS" ]; then
