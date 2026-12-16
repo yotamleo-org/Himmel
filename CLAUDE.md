@@ -37,7 +37,7 @@ Agent tool offers one, except a `fork`, which names neither. A helper prompt
 opens `ROUTE: <kind>`; `scripts/lanes/route.mjs` recommends a model and effort for it (decision 2074).
 Any model may summon any model, any family, any tier: a call off the recommendation carries a line
 `REASON: <why>`, logged for review. A helper off its recommendation with no reason is denied. [enforced: guard-subagent-model]
-A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model and its effort option per `scripts/lanes/route.mjs` (decision 1618); a launch without them is refused. [enforced: guard-t3-route]
+A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model and its effort option per `scripts/lanes/route.mjs` (decision 1618); a launch without them, or off the recommendation, passes only with a line `REASON: <why>`. [enforced: guard-t3-route]
 Raising effort on one model is not a tier change. A reason never lifts a budget cap or an egress block. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
 Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent.

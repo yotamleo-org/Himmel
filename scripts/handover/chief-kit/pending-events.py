@@ -125,9 +125,26 @@ def retry_after(inbox, label, key):
 
 def refused(text):
     """A refusal that only means "not yet": lock held, tail not WRAPPED, subtree or subagent alive. Not a
-    pr-state refusal, and not the wrap's own log or board step, which run after the window is closed."""
-    return (re.search(r'^ESCALATE .*?-failed rc=[3467] ', text) is not None and 'step pr-state' not in text
+    pr-state refusal, and not the wrap's own log or board step, which run after the window is closed.
+    The relay asks this same function (`pending-events.py --refused`, the text on stdin) whether to retry on
+    the ladder, wherever in the handler's output the refusal stands."""
+    return (re.search(r'-failed rc=[3467] ', text) is not None and 'step pr-state' not in text
             and 'wrap-merged: step log failed' not in text and 'wrap-merged: step board failed' not in text)
+
+
+def anchor(handled, events):
+    """The line of the last handled READY in `events`, matching the handled digests in order, each at its
+    first place after the one before, so a later bullet that repeats a handled one is not mistaken for it.
+    None when a handled digest is gone."""
+    pos, line = 0, None
+    for digest in handled:
+        while pos < len(events) and events[pos][1] != digest:
+            pos += 1
+        if pos == len(events):
+            return None
+        line = events[pos][0]
+        pos += 1
+    return line
 
 
 def write_if_changed(path, text):
@@ -143,12 +160,22 @@ def write_if_changed(path, text):
 
 def candidates(fleet, inbox, last):
     data = json.loads(Path(fleet).read_text())
+    workers = data.get('workers', data.get('legs')) if isinstance(data, dict) else None
+    if not isinstance(workers, list):
+        raise ValueError('manifest has no workers or legs array')
     cursors = {}
     ready = Path(inbox + '.wait.ready')
     if ready.exists():
         for line in ready.read_text().splitlines():
             label, cursor = line.split('\t')
             cursors[label] = int(cursor)
+    acks = {}
+    ack_path = Path(inbox + '.wait.ready-ack')
+    if ack_path.exists():
+        for line in ack_path.read_text().splitlines():
+            fields = line.split('\t')
+            if len(fields) == 3 and fields[1].isdigit():
+                acks[fields[0]] = (int(fields[1]), fields[2])
     handled_path = Path(inbox + '.wait.r0')
     handled = set(handled_path.read_text().splitlines()) if handled_path.exists() else set()
     observed_path = Path(inbox + '.wait.ready-docs')
@@ -158,8 +185,17 @@ def candidates(fleet, inbox, last):
     bound = doc_bound()
     summaries = {}
     keys = {}
-    for worker in data.get('workers', data.get('legs', [])):
+    for worker in workers:
         label, doc = worker['label'], Path(worker['doc'])
+        record = observed.get(label, {})
+        mine = record.get('cursor')
+        if label in cursors and type(mine) is int and cursors[label] != mine:
+            n = cursors[label]
+            ack = acks.get(label)
+            genuine = (n > mine and any(line == n for line, _ in record.get('ready', []))
+                       and (ack is None or ack == (n, record.get('read', {}).get('sums', {}).get(str(n)))))
+            if not genuine:
+                cursors[label] = mine
         at = time.time_ns()
         stamp = stamp_of(doc)
         cached = observed.get(label, {}).get('read')
@@ -186,8 +222,9 @@ def candidates(fleet, inbox, last):
         cursor = cursors.get(label, 0)
         old_events = previous.get('ready', ready_events)
         handled_ready = [digest for n, digest in old_events if n <= cursor]
-        last_handled = next((n for n, digest in reversed(ready_events)
-                             if handled_ready and digest == handled_ready[-1]), None)
+        last_handled = anchor(handled_ready, ready_events) if handled_ready else None
+        if handled_ready and last_handled is None:
+            last_handled = next((n for n, digest in reversed(ready_events) if digest == handled_ready[-1]), None)
         replaced = bool(handled_ready) and last_handled is None
         first = label not in cursors or replaced
         if label in cursors and not replaced:
@@ -234,6 +271,11 @@ def candidates(fleet, inbox, last):
             keys[label] = summary['sums'][str(n)]
     for label, summary in summaries.items():
         current[label]['read'] = summary
+    for label, record in current.items():
+        if label in cursors:
+            record['cursor'] = cursors[label]
+        else:
+            record.pop('cursor', None)
     write_if_changed(observed_path, json.dumps(current))
     write_if_changed(ready, ''.join(f'{label}\t{cursor}\n' for label, cursor in cursors.items() if label in current))
     pivot = next((i + 1 for i, event in enumerate(events) if event[0] == last), 0)
@@ -242,10 +284,12 @@ def candidates(fleet, inbox, last):
         if output.exists() and 0 <= time.time() - output.stat().st_mtime < retry_after(inbox, label, keys[label]):
             if refused(output.read_text()):
                 continue
-        print(label, marker, n)
+        print(label, marker, n, keys[label])
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--refused']:
+        sys.exit(0 if refused(sys.stdin.read()) else 1)
     try:
         candidates(*sys.argv[1:])
     except (OSError, ValueError, KeyError, TypeError) as exc:

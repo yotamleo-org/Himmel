@@ -1,4 +1,4 @@
-// nav.test.ts and slow.test.ts run app.js with its import lines stripped, against hand-written stubs. A name app.js imports
+// nav.test.ts, slow.test.ts and setup-save-unsaved.test.ts run app.js with its import lines stripped, against hand-written stubs. A name app.js imports
 // that those stubs lack is a free global: the first route that calls it throws, or hangs the row. Each harness
 // keeps one APP_IMPORT_STUBS block; this reads app.js's imports and fails, naming each import a block lacks.
 import { test, expect } from "bun:test";
@@ -40,7 +40,7 @@ test("the parser reads aliases and several import lines, and a missing name is r
   expect(stubbedNames("no block here")).toBeNull();
 });
 
-for (const file of ["nav.test.ts", "slow.test.ts"]) {
+for (const file of ["nav.test.ts", "slow.test.ts", "setup-save-unsaved.test.ts"]) {
   test(`${file} stubs every name app.js imports`, () => {
     const harness = read(file);
     expect(stubbedNames(harness), `${file} has no APP_IMPORT_STUBS block`).not.toBeNull();

@@ -508,14 +508,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = write(); } finally { lock.release(); }
+    let auditFailed = false;
     if (r.audit) {
       try {
         appendAudit(auditPath, { time: new Date(now()).toISOString(), action: r.audit.action, target: r.audit.target, value: null, argv: [], rc: r.audit.ok ? 0 : 1,
           before: null, after: null, ...(r.audit.ok ? {} : { outcome: "error" as const }) });
-      } catch { }
+      } catch { auditFailed = true; }
     }
     if (r.status === 200) { feedRun = null; feedLast = null; feedEpoch++; invalidateLiterals(); }
-    return json(r.body, r.status);
+    return json(auditFailed ? { ...r.body, audit: "failed" } : r.body, r.status);
   }
 
   async function loginRoute(req: Request, path: string, origin: string): Promise<Response> {

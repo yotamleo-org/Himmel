@@ -961,7 +961,7 @@ const PROFILE_PRESETS = {
 
 const PROFILE_HELP = {
   starter: 'guardrails, git gates and worktrees for this project',
-  luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/secrets/bridge questions)',
+  luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets',
   operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked, each lane line saying what it needs, e.g. "codex — requires the codex CLI + its own login; skip if you don\'t have it")',
   custom: 'walk every question from scratch, no seeding',
 };
@@ -992,8 +992,8 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKER_HELP = {
-  jira: 'commits name a ticket like ABC-123; the Jira secrets are offered later',
-  local: 'commits name a ticket from your local ticket files; no Jira secrets asked',
+  jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets',
+  local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered',
   none: 'no ticket tracker; a commit needs no ticket ID',
 };
 
@@ -1015,8 +1015,13 @@ function commitRulesEntries(cr) {
   return entries;
 }
 
+function commitRulesPatternCompiles(p) {
+  const r = spawnSync('grep', ['-Eq', p], { input: '\n', stdio: ['pipe', 'ignore', 'ignore'], timeout: 10000 });
+  return r.error ? true : r.status !== 2;
+}
+
 function commitRulesPatternOk(p) {
-  return typeof p === 'string' && p.trim() !== '' && !/[\r\n\0]/.test(p);
+  return typeof p === 'string' && p.trim() !== '' && !/[\r\n\0]/.test(p) && commitRulesPatternCompiles(p);
 }
 
 function previewCommitRules(answers) {
@@ -1059,7 +1064,7 @@ async function askCommitRules(ask) {
       const p = await askPath(ask, "? ticket ID pattern (regex; blank = the commit gate's own default)\n> ", '');
       if (p === '') break;
       if (commitRulesPatternOk(p)) { cr.ticketIdPattern = p; break; }
-      console.error('  ! the pattern must be a single line; try again, or leave it blank for the default');
+      console.error("  ! the pattern must be one line and a regex the commit gate (grep -E) accepts; try again, or leave it blank for the default");
     }
   }
   const kv = commitRulesEntries(cr).map(([k, v]) => `${k}=${v}`).join(', ');
@@ -1766,7 +1771,7 @@ function loadProfile(p, persist = false) {
       profileError(p, `field 'commitRules.ticketIdRequired' must be a boolean (got ${JSON.stringify(cr.ticketIdRequired)})`);
     }
     if (cr.ticketIdPattern !== undefined && !commitRulesPatternOk(cr.ticketIdPattern)) {
-      profileError(p, "field 'commitRules.ticketIdPattern' must be a non-blank single line");
+      profileError(p, "field 'commitRules.ticketIdPattern' must be a non-blank single line that the commit gate (grep -E) accepts");
     }
   }
   if (!Array.isArray(obj.lanes)) {
