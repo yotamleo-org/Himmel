@@ -10,9 +10,10 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12725.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" HANDOVER_DIR="$w/handover"
-unset T3CODE_HOME CP_STATE_DIR
-mkdir -p "$HOME/.t3/bin" "$HOME/.himmel/state/cp" "$w/handover/u/repo/verdicts/q" "$w/bin"
-echo '{"chiefs":{"c":{"threadId":"chief-named"}}}' >"$HOME/.himmel/state/cp/chief-target.json"
+unset T3CODE_HOME
+export CP_STATE_DIR="$w/cp"
+mkdir -p "$HOME/.t3/bin" "$CP_STATE_DIR" "$w/handover/u/repo/verdicts/q" "$w/bin"
+echo '{"chiefs":{"c":{"threadId":"chief-named"}}}' >"$CP_STATE_DIR/chief-target.json"
 echo 'judged thread verdict-named' >"$w/handover/u/repo/verdicts/q/v.md"
 cat >"$w/bin/gh" <<'EOF'
 #!/bin/sh
