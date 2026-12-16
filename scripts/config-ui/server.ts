@@ -26,7 +26,7 @@ import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readFleet, splitFleet, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
@@ -703,13 +703,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   type Served = { from: unknown; redaction: string; body: string; etag: string };
   const fleetServed = new Map<string, Served>();
-  async function fleetRoute(req: Request): Promise<Response> {
+  async function fleetRoute(req: Request, part: "rows" | "edges"): Promise<Response> {
     const url = new URL(req.url);
     const { fleet } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
-    let hit = fleetServed.get(url.search);
-    if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
-      const body = maskLiterals(JSON.stringify(fleet));
-      hit = remember(fleetServed, url.search, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+    const from = part === "rows" ? fleet : fleet.edges, key = `${part}\0${url.search}`;
+    let hit = fleetServed.get(key);
+    if (!hit || hit.from !== from || hit.redaction !== redaction()) {
+      const split = splitFleet(fleet);
+      const body = maskLiterals(JSON.stringify(part === "rows" ? split.rows : { edges: split.edges }));
+      hit = remember(fleetServed, key, { from, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
     }
     const { etag, body } = hit;
     return cached(req, etag, () => body);
@@ -896,9 +898,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mirror = Object.fromEntries(["HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY"].filter((k) => benv[k]).map((k) => [k, benv[k]]));
         return json(redactOut(await readBoardExtras({ ...handover, ...mirror }, undefined, new URL(req.url).searchParams.get("v") || undefined)));
       }
-      if (path === "/api/agui/fleet") {
+      if (path === "/api/agui/fleet" || path === "/api/agui/fleet-edges") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return fleetRoute(req);
+        return fleetRoute(req, path === "/api/agui/fleet" ? "rows" : "edges");
       }
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

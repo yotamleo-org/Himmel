@@ -10,7 +10,13 @@
 
    Rule of thumb: **every path that completes a review records exactly one availability row for the reviewer that did it.** If a path can reach step 5 with zero `avail … ok` rows at this HEAD, the chokepoint refuses (exit 14) and the lane is unshippable — that is the bug this list exists to prevent.
 
-   Only the per-finding VERDICT loop below is a no-op when the step-3.0 panel's stdout is empty (there are no cross-model findings to adjudicate) — the availability records above still run.
+   Only the per-finding VERDICT loop below is a no-op when the step-3.0 panel's stdout is empty and the import below reports `0 new, 0 already recorded` (there is nothing to adjudicate) — the availability records above still run.
+
+   **Import text findings before you adjudicate.** A review-toolkit or other text finding has no ledger row until this step writes it (the critic panel's own rows already exist and are not duplicated). With the Write tool, put what you saw at step 3.0/2.5 (the panel block and, when it ran, the `/pr-review-toolkit:review-pr` markdown) in one scratch file, then import it:
+   ```bash
+   bash "<himmel_dir>/scripts/cr/file-deferred-issues.sh" --import --branch '<branch>' --head <head> --input '<review-tmpfile>'
+   ```
+   Each new finding is one row (model `review-toolkit`, id `rt-<hex>`, empty verdict); adjudicate it like any other row. A replay writes nothing, and a non-zero exit is a failed append (do NOT clear).
 
    **The producers already wrote these rows — you only record the VERDICT.** `critic-panel.sh` has always self-written every panel
    finding through `ledger-append.sh --batch-file`. So by the time

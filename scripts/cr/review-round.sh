@@ -84,19 +84,16 @@
 # of unseen-failure|no-check|vacuous-check|no-recovery|silent-rot.
 # Decisions 746, 762: a polish Suggestion/nit files no ticket. With no
 # --defer-to, defer amends its row verdict=deferred, fu_class=polish with no
-# deferred_to, and the marker still clears. The record of that note depends on
-# the tracker (project-mode.sh, after the .env is loaded): on a Jira repo it is a
-# polish-noted comment on the PR's own ticket, posted by note-polish.sh before
-# anything is commented, filed or amended (no PR ticket, or a failed comment,
-# exits 6 with nothing written; an unresolvable tracker exits 6 too); on a local
-# or none repo it is the note in the PR body. A Suggestion keeps its ledger class:
-# escape blocks (exit 4) and hardening takes the hardening road on a Jira repo.
+# deferred_to, and the marker still clears; defer makes no tracker call for it. An
+# unresolvable tracker setting exits 6.
+# A Suggestion keeps its ledger class: escape blocks (exit 4) and hardening takes
+# the hardening road on a Jira repo.
 # A finding raised Critical or Important and amended lower is routed by the
-# severity it was raised with, so defer never notes it as polish (exit 4). A
+# severity it was raised with, so defer never drops it as polish (exit 4). A
 # hardening finding is filed only with --fu-override <judge verdict id|decision-N>;
 # without one defer exits 6 naming the flag. A pre-existing Important classed polish
-# cannot be noted: reclassify it or supply --defer-to <plain ticket>.
-# Defer also notes unadjudicated polish Suggestions/nits from ancestor
+# cannot be dropped: reclassify it or supply --defer-to <plain ticket>.
+# Defer also drops unadjudicated polish Suggestions/nits from ancestor
 # rounds on this branch. It exits 4 if unresolved earlier findings remain
 # without eligible work, and propagates the final clearance result after writing.
 # A Suggestions-only round below the cap closes early on a change that touches
@@ -3965,35 +3962,6 @@ if [ "$pending_count" -gt 0 ]; then
         resolved_primary="$(cd "$himmel_common/.." 2>/dev/null && pwd)" || resolved_primary=""
         [ -n "$resolved_primary" ] && primary_root="$resolved_primary"
     fi
-fi
-noted_heads=""
-if [ "$tracker_jira" -eq 1 ]; then
-    noted_heads="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write([...new Set(JSON.parse(s).pending.filter(f=>f.noted).map(f=>f.note_head))].join("\n")))')" || exit 5
-fi
-if [ -n "$noted_heads" ]; then
-    noted_list="$(mktemp -t cr-noted-list.XXXXXX)" || exit 5
-    while IFS= read -r noted_head; do
-        if ! printf '%s' "$analysis" | NOTE_HEAD="$noted_head" node -e '
-let s="";
-process.stdin.on("data",d=>s+=d).on("end",()=>{
-  for (const f of JSON.parse(s).pending) {
-    if (f.noted && f.note_head === process.env.NOTE_HEAD) process.stdout.write(JSON.stringify(f)+"\n");
-  }
-})' > "$noted_list"; then
-            rm -f "$noted_list"
-            exit 5
-        fi
-        note_rc=0
-        JIRA_CMD="node $primary_root/scripts/jira/dist/index.js" bash "$SCRIPT_DIR/note-polish.sh" \
-            --branch "$branch" --head "$noted_head" --list-file "$noted_list" || note_rc=$?
-        if [ "$note_rc" -ne 0 ]; then
-            rm -f "$noted_list"
-            echo "review-round: could not record the polish finding(s) noted with no ticket on the PR ticket; marker remains pending" >&2
-            echo "review-round: put the PR's ticket key in its title as [KEY-n] (or in the branch name), then rerun the same command" >&2
-            exit 6
-        fi
-    done <<< "$noted_heads"
-    rm -f "$noted_list"
 fi
 if [ "$batch_reused" -eq 1 ] && [ "$ticketed_count" -gt 0 ]; then
     batch_comment="$(mktemp -t cr-batch-comment.XXXXXX)" || exit 5
