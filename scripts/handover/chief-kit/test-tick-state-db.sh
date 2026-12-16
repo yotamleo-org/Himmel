@@ -317,15 +317,28 @@ BLK4
     sed -n '/^    compact_field dev /,+1p' "$SUT" > "$SCR/tk8-dev-compact"
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
         1ee23a7be6e3f5d3649af8d1a53a1918d3287ad9f230b25a99ee3e0061af3331
+    same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
+}
+TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
+tk8_armref_sum() {
+    sed -n '/^armed-refused=<job>@<fired>/,/^$/p' "$1" > "$2-help"
+    sed -n '/^armref_tail=""$/,/^stall_tail=""$/{/^stall_tail=""$/!p;}' "$1" > "$2-scan"
+    sed -n '/^    \[ -z "\$armref_lines" \]/p' "$1" > "$2-verbose"
+    sed -n '/^    \[ -z "\$alertfail_tail" \] || printf/{N;p;}' "$1" > "$2-after-alert"
+    sed -n '/\$alertfail_tail\$armref_tail\$slotage_tail/p' "$1" > "$2-compact"
+    cat "$2"-{help,scan,verbose,after-alert,compact} | sha256sum | cut -d' ' -f1
+}
+tk8_armref_caught() {
+    if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' "$2") | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' "$2") | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
             body = h; sub(/^[^\n]*\n/, "", body)
             bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
-            if (rem == blk[5] || rem == blk[6] || rem == blk[7]) { h = ""; return }
+            for (k = 5; k <= 10; k++) if (rem == blk[k]) { h = ""; return }
             for (k = 1; k <= 4; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
             n = split(rem, a, "\n"); left = 0
             for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
@@ -340,6 +353,7 @@ tk8_diff() {
         BEGIN {
             load(b1, 1); load(b2, 2); load(b3, 3); load(b4, 4)
             load(dir "/tk8-dev-scan", 5); load(dir "/tk8-dev-verbose", 6); load(dir "/tk8-dev-compact", 7)
+            load(dir "/tk8-armref-help", 8); load(dir "/tk8-armref-scan", 9); load(dir "/tk8-armref-verbose", 10)
         }
         /^@@/ { flush(); h = $0; next }
         h != "" { h = h ORS $0 }
@@ -379,6 +393,12 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit inside the close-tracks header paragraph is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-hd.sh" | grep -c '^@@')" 3
         sed 's/pr list --limit 200 --json number/pr list --limit 100 --json number/' "$SUT" > "$SCR/tk8-mut-pr.sh"
         same 'TK8 another edit on the open-PR read line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pr.sh" | grep -c '^@@')" 3
+        sed 's/^armref_lines=""$/armref_lines="x"/' "$SUT" > "$SCR/tk8-mut-ar.sh"
+        same 'TK8 an edit inside the armed-refused block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-ar.sh" | grep -c '^@@')" 3
+        sed 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' "$SUT" > "$SCR/tk8-mut-tok.sh"
+        ok 'TK8 a compact line without the armed-refused field moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-tok.sh")"
+        awk 'index($0, "[ -z \"$armref_lines\" ] ||") == 5 { moved = $0; next } { print } index($0, "$alertfail_tail$armref_tail$slotage_tail") { print moved }' "$SUT" > "$SCR/tk8-mut-mv.sh"
+        ok 'TK8 a moved armed-refused verbose line moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-mv.sh")"
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
     else

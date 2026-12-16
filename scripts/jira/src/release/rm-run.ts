@@ -6,7 +6,7 @@ import { judgeOperatorRows } from './judge-input.js';
 import { currentFrozen } from './filing-rules.js';
 import type { Authority, IssueSnap, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
 import { BLOCKER_PULL_DECISION, DELIVERED_DECISION, isRepair } from './operator-acts.js';
-import { fileRequest, isPullRequest, leaseAcquire, leaseRelease, ownerGone, requiredParentOf, rmFence, type RunLease } from './request-queue.js';
+import { fileRequest, isPullRequest, leaseAcquire, leaseRelease, ownerGone, requiredParentOf, rmFence, type RunLease, voidedRequests } from './request-queue.js';
 import { apply, claim, type DoorJiraPort, mergeEvidenceFor, rule } from './rule-apply.js';
 import { type Ctx, f, latestRequests, type Loaded, loadOrThrow, locked, readLease, readMirror, reduceLoaded, ts } from './engine-core.js';
 
@@ -344,7 +344,7 @@ function queueRequest(ctx: Ctx, q: RequestRow, queue: QueuedRequest): string {
 export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promise<string[]> {
   const l = loadOrThrow(ctx);
   const pending = [...latestRequests(l.requests).values()].filter((r) => r.state === 'open' || r.state.startsWith('claimed:'));
-  if (!pending.length && !unfinishedRulings(l.rulings).length) return [`RM-RUN ${ctx.release}: nothing pending`];
+  if (!pending.length && !voidedRequests(l).length && !unfinishedRulings(l.rulings).length) return [`RM-RUN ${ctx.release}: nothing pending`];
 
   const doc = o.doc ?? join(ctx.dir, 'rm-runs', `run-${ts(ctx).replace(/[:.]/g, '-')}.md`);
   const rctx: Ctx = { ...ctx, env: { ...ctx.env, HIMMEL_RELEASE_MANAGER: '1', HIMMEL_RM_DOC: doc, HIMMEL_RM_RELEASE: ctx.release } };

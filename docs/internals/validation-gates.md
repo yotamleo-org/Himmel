@@ -240,14 +240,14 @@ machine-findable line stored with the run artifacts. The emit-gate-fail script c
 `<session-dir>/gate-report.jsonl`, but no review step calls it yet. A lane-rubric FAIL is the lane NO-GO record
 (`write-verdict.sh … --lane`, §1).
 
-This is the ONE added emission this page places: today `file-deferred-issues.sh`
-captures ONLY deferred low-severity findings; blocking Critical/High/Important
+This is the ONE added emission this page places: today the CR ledger
+records ONLY low-severity findings (`file-deferred-issues.sh` files nothing); blocking Critical/High/Important
 automated review fails are NOT persisted (they block the marker and get fixed in place), so
 the corpus was missing the failures that matter. Nothing reads these records
 yet: this page places only the emission points, and the lessons loop
 ([lesson-audit.md](lesson-audit.md)) samples lesson files, not this corpus.
 No new storage system (YAGNI) — session
-dirs + issues are the corpus v1, with the one added write above.
+dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 

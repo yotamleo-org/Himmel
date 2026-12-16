@@ -45,8 +45,8 @@ const gitCheckIgnore = (file: string): boolean => {
 const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
 
 function secretState(name: string, ctx: ReturnType<typeof ctxOf>) {
-  const status = store.detect(name, ctx).status;
-  return { status, stored: status === "set" };
+  const { status, source } = store.detect(name, ctx);
+  return { status, source: source ?? null, stored: status === "set" };
 }
 
 const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });

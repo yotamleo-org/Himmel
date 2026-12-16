@@ -8,12 +8,13 @@ import { readAdmissions, type Admission } from '../commands/admissions-ledger.js
 import { reduce, type ReleaseState } from './reducer.js';
 import { sealRowPins } from './pin-seal.js';
 import type { SignerState } from './signer.js';
+import type { WriteBinding } from './version-writes.js';
 import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
 
 export interface JiraPort {
   fixVersions(key: string): Promise<string[]>;
   newestFixVersionEntry(key: string): Promise<{ id: string; ts: string }>;
-  setFixVersion(key: string, op: 'add' | 'remove', version: string, leave?: { by: string; op?: Op }): Promise<void>;
+  setFixVersion(key: string, op: 'add' | 'remove', version: string, leave?: { by: string; op?: Op }, bound?: WriteBinding): Promise<void>;
   findComment(key: string, marker: string): Promise<string | null>;
   addComment(key: string, markdown: string): Promise<string>;
   labels(key: string): Promise<string[]>;

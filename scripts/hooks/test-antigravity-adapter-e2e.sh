@@ -32,6 +32,7 @@ export HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity"
 export HIMMEL_PRIMARY_BASELINE_DIR="$TMP/baseline"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$REPO"
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
+export HIMMEL_ROUTE_CLASS=himmel-code
 hex_of() {
     local sum=""
     if command -v sha256sum >/dev/null 2>&1; then
@@ -693,22 +694,24 @@ assert_pass "t3_thread_launch with a routed Claude model and effort passes the s
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}}')"
 assert_pass "delegate_task with a routed Antigravity model and thought_level passes the shared chain" \
     "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-route" "ineligible for routed roles" \
+assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-route" "gemini-4-neon" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-pro-orchestrator-argon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch with Hydrogen on build is refused by guard-t3-route" "excluded from kind build" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "t3_thread_launch from a gemini-4-hydrogen-tiered-low leaf caller is refused" "leaf helpers never delegate" \
+assert_pass "t3_thread_launch from a gemini-4-hydrogen-tiered-low caller passes" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-low"')"
-assert_deny "invoke_subagent from a gemini-4-hydrogen-low leaf caller is refused" "leaf helpers never delegate" \
+assert_pass "invoke_subagent from a gemini-4-hydrogen-low caller passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-low"')"
-assert_deny "invoke_subagent from bare gemini-4-hydrogen with HIMMEL_SESSION_EFFORT=low is refused" "leaf helpers never delegate" \
+assert_pass "invoke_subagent from bare gemini-4-hydrogen with HIMMEL_SESSION_EFFORT=low passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen"')" HIMMEL_SESSION_EFFORT=low
 AGY_MED_LEAF_TP="$TMP/agy-med-leaf.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: edit-list\\napply edits</USER_REQUEST>"}\n' >"$AGY_MED_LEAF_TP"
 AGY_MED_STD_TP="$TMP/agy-med-std.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_MED_STD_TP"
-assert_deny "invoke_subagent from medium Hydrogen on leaf ROUTE edit-list is refused" "leaf helpers never delegate" \
+assert_pass "invoke_subagent from medium Hydrogen on leaf ROUTE edit-list passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_LEAF_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_pass "invoke_subagent from a HIMMEL_SESSION_CLASS=leaf caller passes" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}')" HIMMEL_SESSION_CLASS=leaf
 assert_pass "invoke_subagent from medium Hydrogen on standard ROUTE research passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
 assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses third-party claude-opus-5-5" "gemini-4-neon" \

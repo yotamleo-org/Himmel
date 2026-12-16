@@ -265,4 +265,18 @@ units arm --enforce
 chk reloadfail "exit" 1 "$RC"
 present reloadfail "observe file stays" "$OBS"
 
+mk_box nice
+units nice-recipe
+chk nice "exit" 0 "$RC"
+has nice "worker rule is nice 10" "$D/out" '{ "name": "claude", "type": "Himmel-worker", "nice": 10 }'
+has nice "ananicy file is named" "$D/out" '# 1. Write /etc/ananicy.d/99-himmel-workers.rules with this content (kwin_wayland and plasmashell get no rule and are never downgraded):'
+has nice "the check runs under node" "$D/out" '# 4. Check the host: node scripts/himmelctl/bin.js cgroup precheck --host'
+hasnt nice "kwin_wayland gets no rule" "$D/out" '"name": "kwin_wayland"'
+hasnt nice "plasmashell gets no rule" "$D/out" '"name": "plasmashell"'
+hasnt nice "no negative nice is rendered" "$D/out" '"nice": -'
+absent nice "systemctl is never called" "$D/systemctl.calls"
+absent nice "nothing is written" "$UD/himmel-batch.slice"
+units nice-recipe extra
+chk nice "an extra argument is a usage error" 2 "$RC"
+
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAILED: $fails"; exit 1; fi

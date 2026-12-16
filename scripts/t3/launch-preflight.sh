@@ -171,12 +171,17 @@ check_lint() {
 }
 
 check_route() {
-    local brief="$1" model="$2" effort="$3" instance="$4" kind="$5" out detail rc=0
+    local brief="$1" model="$2" effort="$3" instance="$4" kind="$5" out detail dev rc=0 noline=0
     [ -n "$model" ] || return 0
     [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
-    [ -n "$kind" ] || { refuse R "ROUTE the brief has no ROUTE: <kind> line and no --kind"; return 0; }
+    [ -n "$kind" ] || { kind=unknown; noline=1; }
     out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>/dev/null)" || rc=$?
-    [ "$rc" -ne 0 ] || return 0
+    if [ "$rc" -eq 0 ]; then
+        dev="$(printf '%s' "$out" | jq -r 'select(.deviation != null) | "reason: \(.deviation.reason)"' 2>/dev/null)" || dev=""
+        [ -z "$dev" ] || echo "PREFLIGHT WARN DEVIATION $kind model=$model effort=${effort:--} $dev" >&2
+        return 0
+    fi
+    [ "$noline" = 0 ] || { refuse R "ROUTE the brief has no ROUTE: <kind> line and no --kind; add one, or a line > **Reason:** <why>"; return 0; }
     detail="$(printf '%s' "$out" | jq -r '"table route " + (.route.alias // "none") + " at " + (.route.effort // "-") + " (rule " + (.route.rule // "-") + "): " + ([.differences[]? | "\(.field) is " + (.given | tostring) + ", the table says " + (.route | tostring)] | join(", "))' 2>/dev/null)" || detail=""
     refuse R "ROUTE $kind: ${detail:-route.mjs verify refused the launch}"
 }

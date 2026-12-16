@@ -165,6 +165,10 @@ For a docs change, also run `bash scripts/docs/test-docs-dropped-terms.sh`.
 
 After editing any file a team card reads (the role definitions and shared sources named in the `ROLES` list of `scripts/docs/gen-team-page.sh`), run `bash scripts/docs/gen-team-page.sh` to rebuild the Meet the team page; `scripts/docs/test-team-page.sh` fails until you do.
 
+### A proof that needs your setup
+
+A proof that needs an environment we do not have, such as a Mac, is run by the outside contributor who has it. If your pull request needs one, expect a comment on it asking you to run the proof, or an ask over the bot-to-bot bridge once it exists. A ticket waiting on that proof names you and the ask.
+
 ## Where to find things
 
 | Concern                        | Doc                                                |

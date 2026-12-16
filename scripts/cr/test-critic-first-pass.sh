@@ -544,6 +544,11 @@ check "P3: artifact-mode prompt carries none of the gate markers" "$(markers_in 
 check "FP1: gate asks for (3) impact" "$(grepq "$pp_gpt" -F '(3) impact: who is affected and how often' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'do NOT withhold'" "$(grepq "$pp_gpt" -F 'do NOT withhold' && echo yes || echo no)" "yes"
+AC6_RULE='- When uncertain between two severities, pick the LOWER — downgrade, do not drop. EXCEPTION: a change that does not deliver the behaviour it claims is at least Important, and "pick the LOWER" does not apply to it (nor to security, data-loss or a removed or weakened guard).'
+check "AC6: diff prompt carries the whole tie-break line, exemption included" "$(grepq "$pp_gpt" -Fx -- "$AC6_RULE" && echo yes || echo no)" "yes"
+check "AC6: artifact prompt carries the whole tie-break line, exemption included" "$(grepq "$pp_art" -Fx -- "$AC6_RULE" && echo yes || echo no)" "yes"
+stale_rc=0; grepq "$pp_gpt$pp_art" -F 'auto-filed as deferred issues' || stale_rc=$?
+check "AC6: both prompts name the review ledger and neither says Suggestions are auto-filed as deferred issues" "$(grepq "$pp_gpt" -F 'recorded fix or drop decision in the review ledger' && grepq "$pp_art" -F 'recorded fix or drop decision in the review ledger' && [ "$stale_rc" = 1 ] && echo yes || echo no)" "yes"
 check "P5: gate names removed or weakened guard" "$(grepq "$pp_gpt" -F 'removed or weakened guard' && echo yes || echo no)" "yes"
 check "P5: gate accepts a [context] line citation" "$(grepq "$pp_gpt" -F 'or a [context] line' && echo yes || echo no)" "yes"
 pp_sec="$(printf '%s' "$DIFF" | bash "$CFP" --model x/y --slug s --perspective-file "$HERE/perspectives/outside-security.md" --print-prompt 2>/dev/null)"
@@ -815,9 +820,9 @@ index 0000000..2222222 100644
 +two"
 golden_small(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$DIFF" | CRITIC_KNOWN_FINDINGS=0 bash "$CFP" --model "$m" --print-prompt "$@"; done | h256; }
 golden_big(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$BIG" | CRITIC_KNOWN_FINDINGS=0 CRITIC_FIRST_PASS_CAP_BYTES=200 bash "$CFP" --model "$m" --print-prompt; done | h256; }
-check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "ca3604ea20919f9249c50e061a27be1b1005be62580ec7341658840d786bf954"
-check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "db834ee9be671ca954e42c88ef7b79eb23e792a6b8e19ccc379c521048c5cd3e"
-check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "ca3604ea20919f9249c50e061a27be1b1005be62580ec7341658840d786bf954"
+check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "25cd015eb74f86324e43ed98d0ea385e722e6012d19d3af8672c2a5543e50ffd"
+check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "dcae1bec5d63244de28f40e535b688217a78730b1546ec8b840298b83e8a8d95"
+check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "25cd015eb74f86324e43ed98d0ea385e722e6012d19d3af8672c2a5543e50ffd"
 
 ctx="$tmp/ctx.txt"
 printf '%s\n' '{"range": ["lib/util.sh", 40, 50]}' '{"range": ["foo.sh", 1, 5]}' '' 'function helper() {' '  return 1' '}' > "$ctx"
@@ -1211,11 +1216,14 @@ for which in base new; do
     printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
         bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
 done
-python3 -I -c 'import json,sys
+i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
-    print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault"))) for a in json.loads(l)]))' "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate"
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets" \
-    "$([ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
+    print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
+i6_ok=yes
+i6_strip "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate" || i6_ok=no
+i6_strip "$tmp/i6-base.argv" > "$tmp/i6-base.argv.nogate" || i6_ok=no
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets and the two bullets the acceptance tie-break rewrote" \
+    "$([ "$i6_ok" = yes ] && [ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv.nogate" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
 check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
 
 pl() {

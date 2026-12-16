@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, releaseForProject, request, requestWithWords, rule, state, takeover,
-  pull, rmRun,
+  apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, recordRequestDecision, releaseForProject, request, requestOnRecord, requestWithWords, rule, state, takeover,
+  pull, rmRun, withdraw,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
 import { declsFor, leaveGate, type Leave } from './leave.js';
@@ -71,7 +71,7 @@ vi.mock('node:child_process', async (orig) => {
 });
 import type { EventRow, IssueSnap, OperatorRow, RequestRow, RulingRow } from './types.js';
 import { appendAdmission, readAdmissions } from '../commands/admissions-ledger.js';
-import { breakStaleLock, loadKey, readChain, withLockAsync } from './ledger.js';
+import { appendChain, breakStaleLock, loadKey, readChain, withLockAsync } from './ledger.js';
 
 class FakeJira implements JiraPort {
   fv = new Map<string, string[]>();
@@ -371,7 +371,7 @@ describe('release engine', () => {
     const journalFile = () => join(root, 'version-writes.jsonl');
     const withJournal = (c: Ctx): Ctx => ({ ...c, env: { ...c.env, HIMMEL_VERSION_WRITES: journalFile() } });
     const journal = (row: Record<string, unknown>) => writeFileSync(journalFile(), `${JSON.stringify(row)}\n`, { flag: 'a' });
-    const rmWrite = (extra: Record<string, unknown> = {}) => ({ ts: '2026-10-21T10:00:01.000Z', key: 'K-2', from: ['v1'], to: [], mechanism: 'rm-apply', entry: '5001', ...extra });
+    const rmWrite = (extra: Record<string, unknown> = {}) => ({ ts: '2026-10-21T10:00:01.000Z', key: 'K-2', from: ['v1'], to: [], mechanism: 'rm-apply', entry: '5001', release: 'R1', ruling: 'R-R1-0001', ...extra });
 
     const decide = (at: string, keys: string[], op: string, from_v: string | null, to_v: string | null) =>
       operatorDecision({ ...ctx(), now: () => new Date(at) }, { decision: '151', keys, op, from_v, to_v, verbatim: 'x' });
@@ -453,6 +453,270 @@ describe('release engine', () => {
       expect(jira.fv.get('K-2')).toEqual([]);
       expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
       expect(state(ctx()).unfinished_rulings[0]).toMatchObject({ status: 'blocked', owner: 'chief' });
+    });
+
+    it('a second release removing the same key from the same version does not stand in for this ruling\'s own removal', async () => {
+      const { r } = await interrupted();
+      jira.fv.set('K-2', ['v1']);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v1'] }]);
+      const c2 = (env: Record<string, string> = {}): Ctx => ({ ...ctx(env), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key'), now: () => new Date('2026-10-21T10:00:02.000Z') });
+      const rm2 = { ...rmEnv, HIMMEL_RM_RELEASE: 'R2' };
+      declare(c2(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R2 = v1 + v2', mode: 'observe' });
+      leaseAcquire(c2(rm2), { expectEpoch: 0, doc: DOC, session: 'rm-2' });
+      const q2 = request(c2(), { verb: 'INTAKE', key: 'K-2', from_v: 'v1', to_v: null, why: 'w', evidence: {}, from: 'console' });
+      claim(c2(rm2));
+      const r2 = rule(c2(rm2), { req: q2.req, outcome: 'BACKLOG', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer', reason: 'R2 sends it back', supersedes: [], authority: { kind: 'rm', ref: null } });
+      await apply(c2(rm2), r2.id);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      jira.entries.set('K-2', '5002');
+      journal(rmWrite({ ts: '2026-10-21T10:00:02.000Z', entry: '5002', release: 'R2', ruling: r2.id }));
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+      const writes = jira.writes;
+      expect(state(withJournal(ctx())).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
+      const lines = await rmRun(withJournal(ctx()), noJudge);
+      expect(lines.join('\n')).toMatch(new RegExp(`PENDING ${r.id}: .*partly applied`));
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+    });
+
+    describe('a request left ruled by a fault between its ruling\'s void and its reopen', () => {
+      const hold: Judge = async ({ requests }) => requests.map((q) => ({ req: q.req, outcome: 'HOLD', reason: 'wait' }));
+      const requestState = (req: string) => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.filter((x) => x.req === req).at(-1)?.state;
+
+      async function ruledNeverLanded() {
+        await setup();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+        const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+        claim(ctx(rmEnv));
+        const r = admit(q.req);
+        leaseRelease(ctx(rmEnv));
+        return { q, r };
+      }
+
+      it.skipIf(RUNS_AS_ROOT)('is open work on the next run, which hands it to the judge instead of saying nothing is pending', async () => {
+        const { q, r } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        expect(requestState(q.req)).toBe(`ruled:${r.id}`);
+        expect(readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified.at(-1)).toMatchObject({ id: r.id, phase: 'void' });
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+        const lines = await rmRun(ctx(), hold);
+        expect(lines).not.toContain('RM-RUN R1: nothing pending');
+        expect(lines.join('\n')).toContain(`HELD ${q.req}`);
+        expect(jira.writes).toBe(0);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('is the request an identical ask returns, and files no second one', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        expect(request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' }).req).toBe(q.req);
+        expect(rows()).toBe(before);
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+      });
+
+      const WORDS = 'Approved the correction of this placement.';
+      const strand = async () => {
+        const got = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+        writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-synthetic.txt'), `Synthetic words for this scratch fixture, not the operator's:\n\n"${WORDS}"\n`);
+        return got;
+      };
+      const ask = (evidence: Record<string, unknown> = {}, to_v = 'v1') => ({ verb: 'INTAKE' as const, key: 'K-2', from_v: null, to_v, why: 'w', evidence, from: 'console' as const });
+
+      it.skipIf(RUNS_AS_ROOT)('is withdrawn and refiled citing the operator\'s words an identical ask carries, so the retried ruling has them', async () => {
+        const { q } = await strand();
+        const got = requestWithWords(ctx(), ask(), { decision: '9', words: WORDS });
+        expect(got.withdrawn?.req).toBe(q.req);
+        expect((got.request.evidence as { operator?: string }).operator).toBe(got.operator.id);
+        expect(state(ctx()).requests.open).toEqual([got.request.req]);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('keeps the operator\'s citation when a chief placement lands on it, and a repeated placement appends no row', async () => {
+        const { q } = await strand();
+        const placement = { reason: 'pull it in' };
+        const got = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '9', words: WORDS });
+        expect(got.withdrawn?.req).toBe(q.req);
+        expect(got.request.evidence).toMatchObject({ operator: got.operator.id, chief_placement: placement });
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        const again = request(ctx(), ask({ chief_placement: placement }));
+        expect(again.req).toBe(got.request.req);
+        expect(rows()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('is not withdrawn by a placement with words that a claimed request for the key then refuses', async () => {
+        const { q } = await strand();
+        const other = request(ctx(), ask({}, 'v2'));
+        const { prev: _p, mac: _m, ...rest } = other;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
+        expect(() => requestWithWords(ctx(), ask({ chief_placement: { reason: 'x' } }), { decision: '9', words: WORDS })).toThrow(/is claimed/);
+        expect(requestState(q.req)).toMatch(/^ruled:/);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('never ends with one operator in the citation and another in the record pointer', async () => {
+        await strand();
+        const placement = { reason: 'pull it in' };
+        const first = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '9', words: WORDS, pointer: true });
+        const words = 'Approved it again, in other words.';
+        writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-10-synthetic.txt'), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        const second = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '10', words, pointer: true });
+        expect(second.operator.id).not.toBe(first.operator.id);
+        expect(second.request.req).toBe(first.request.req);
+        expect(second.request.evidence).toMatchObject({ operator: second.operator.id, operator_record: second.operator.id });
+      });
+
+      const other = (n: string, words: string) => {
+        writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${n}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        return { decision: n, words };
+      };
+
+      it.skipIf(RUNS_AS_ROOT)('cites the newer operator when only the citation changes, and drops a record pointer that names the older one', async () => {
+        await strand();
+        const placement = { reason: 'pull it in' };
+        const first = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '9', words: WORDS, pointer: true });
+        const second = requestWithWords(ctx(), ask({ chief_placement: placement }), other('10', 'Approved it again, in other words.'));
+        expect(second.request.req).toBe(first.request.req);
+        const evidence = second.request.evidence as { operator?: string; operator_record?: string };
+        expect(evidence.operator).toBe(second.operator.id);
+        expect(evidence.operator_record).toBeUndefined();
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('moves the citation with a changed record pointer that arrives without a citation', async () => {
+        await strand();
+        const first = requestWithWords(ctx(), ask(), { decision: '9', words: WORDS, pointer: true });
+        const moved = request(ctx(), ask({ operator_record: 'O-R1-9999' }));
+        expect(moved.req).toBe(first.request.req);
+        expect(moved.evidence).toMatchObject({ operator: 'O-R1-9999', operator_record: 'O-R1-9999' });
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('refuses an ask whose citation and record pointer name different operators, filing nothing and changing nothing', async () => {
+        await strand();
+        const first = requestWithWords(ctx(), ask(), { decision: '9', words: WORDS, pointer: true });
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        const clash = ask({ operator: 'O-R1-1111', operator_record: 'O-R1-2222' });
+        expect(() => request(ctx(), clash)).toThrow(/one ask names one operator/);
+        expect(() => request(ctx(), ask({ ...clash.evidence, chief_placement: { reason: 'x' } }))).toThrow(/one ask names one operator/);
+        expect(() => request(ctx(), { ...clash, key: 'K-9' })).toThrow(/one ask names one operator/);
+        expect(rows()).toBe(before);
+        expect(first.request.evidence).toMatchObject({ operator: first.operator.id, operator_record: first.operator.id });
+      });
+
+      it('writes no row from an existing request whose citation and record pointer already disagree', async () => {
+        await setup();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+        const q = request(ctx(), ask());
+        const { prev: _p, mac: _m, ...rest } = q;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, evidence: { operator: 'O-R1-1111', operator_record: 'O-R1-2222' } });
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        expect(() => request(ctx(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/one ask names one operator/);
+        expect(() => request(ctx(), ask({ follow_up_of: 'K-1', remainder: true }))).toThrow(/one ask names one operator/);
+        expect(rows()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('drops a record pointer the caller supplies unless the pointer option asks for one', async () => {
+        await strand();
+        const got = requestWithWords(ctx(), ask({ operator_record: 'O-R1-9999' }), { decision: '9', words: WORDS });
+        const evidence = got.request.evidence as { operator?: string; operator_record?: string };
+        expect(evidence.operator).toBe(got.operator.id);
+        expect(evidence.operator_record).toBeUndefined();
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('is refused for the release manager before anything is withdrawn', async () => {
+        const { q } = await strand();
+        expect(() => requestWithWords(ctx(rmEnv), ask(), { decision: '9', words: WORDS })).toThrow(/the chief writes requests/);
+        expect(requestState(q.req)).toMatch(/^ruled:/);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('does not let an earlier open request for the key hide a claimed request for the same key', async () => {
+        await strand();
+        const other = request(ctx(), ask({}, 'v2'));
+        const { prev: _p, mac: _m, ...rest } = other;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
+        expect(() => request(ctx(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/is claimed/);
+      });
+
+      const later = (env: Record<string, string> = consoleEnv): Ctx => ({ ...ctx(env), now: () => new Date(ctx(env).now().getTime() + 3_600_000) });
+      const onRecord = (n: string, to_v: string) => {
+        const words = `Approved the placement on ${to_v}, entry ${n}.`;
+        writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${n}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        recordRequestDecision(later(), { decision: n, words, key: 'K-2', verb: 'INTAKE', from_v: null, to_v });
+      };
+      const rowCount = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+
+      it.skipIf(RUNS_AS_ROOT)('requestOnRecord refuses a chief placement beside a request waiting for another move, and writes no row', async () => {
+        await strand();
+        onRecord('10', 'v2');
+        const before = rowCount();
+        expect(() => requestOnRecord(later(), ask({ chief_placement: { reason: 'elsewhere' } }, 'v2'))).toThrow(/waits for INTAKE/);
+        expect(rowCount()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('requestOnRecord refuses a chief placement on a key whose request is claimed, and writes no row', async () => {
+        await strand();
+        const other = request(ctx(), ask({}, 'v2'));
+        const { prev: _p, mac: _m, ...rest } = other;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
+        onRecord('10', 'v1');
+        const before = rowCount();
+        expect(() => requestOnRecord(later(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/is claimed/);
+        expect(rowCount()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('requestOnRecord is refused for the release manager, and writes no row', async () => {
+        await strand();
+        onRecord('10', 'v1');
+        const before = rowCount();
+        expect(() => requestOnRecord(later(rmEnv), ask())).toThrow();
+        expect(rowCount()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('can be withdrawn like any open request, which the state lists it as', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+        withdraw(ctx(), { req: q.req, reason: 'cancelled before the run' });
+        expect(requestState(q.req)).toMatch(/^withdrawn:/);
+        expect(state(ctx()).requests.open).toEqual([]);
+        expect(await rmRun(ctx(), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('is the waiting request a chief placement for the same move lands on, and another move is refused beside it', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        const placed = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: { chief_placement: { reason: 'pull it in' } }, from: 'console' });
+        expect(placed.req).toBe(q.req);
+        expect(placed.evidence).toMatchObject({ chief_placement: { reason: 'pull it in' } });
+        expect(() => request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v2', why: 'w', evidence: { chief_placement: { reason: 'elsewhere' } }, from: 'console' }))
+          .toThrow(/waits for INTAKE/);
+      });
+
+      it('is not reopened while its ruling is applied or receipted', async () => {
+        await setup();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+        const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+        claim(ctx(rmEnv));
+        const r = admit(q.req);
+        await apply(ctx(rmEnv), r.id);
+        leaseRelease(ctx(rmEnv));
+        expect(requestState(q.req)).toBe(`ruled:${r.id}`);
+        expect(state(ctx()).requests.open).toEqual([]);
+        expect(await rmRun(ctx(), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+        expect(requestState(q.req)).toBe(`ruled:${r.id}`);
+      });
     });
 
     it('U5: repeated rm-runs on an unchanged blocked move record the mismatch once; the lease still advances and the later replay is not suppressed', async () => {
@@ -598,6 +862,9 @@ describe('release engine', () => {
       ['a later Fix Version entry by someone else (known only live: state reads replay until a run refuses it)', () => { jira.entries.set('K-2', '5002'); journal(rmWrite()); }, 'replay'],
       ['a journal row from before the ruling', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ ts: '2026-10-21T09:00:00.000Z' })); }],
       ['a hand write in the journal, not the RM\'s', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ mechanism: 'hand' })); }],
+      ['a journal row of another release', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ release: 'R2' })); }],
+      ['a journal row of another ruling of this release', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ ruling: 'R-R1-0099' })); }],
+      ['a journal row that names no release and no ruling', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ release: undefined, ruling: undefined })); }],
       ['a journal row for another key', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ key: 'K-9' })); }],
       ['a journal row whose resulting set is not the one Jira shows', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ to: ['v3'] })); }],
       ['no journal at all (a lost response never reached the hook)', () => { jira.entries.set('K-2', '5001'); }],
@@ -1071,6 +1338,15 @@ describe('release engine', () => {
       .toThrow(/held by \/abs\/rm-doc.md/);
     takeover(ctx(), { epoch: 1, doc: '/abs/b.md' });
     expect(leaseAcquire(ctx({ ...rmEnv, HIMMEL_RM_DOC: '/abs/b.md' }), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' }).epoch).toBe(2);
+  });
+
+  it('refuses a lease acquire from a session bound to another release, and writes no lease', () => {
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
+    const leaseFile = join(ctx().dir, 'lease.json');
+    const before = existsSync(leaseFile) ? readFileSync(leaseFile, 'utf8') : null;
+    expect(() => leaseAcquire(ctx({ ...rmEnv, HIMMEL_RM_RELEASE: 'R2' }), { expectEpoch: 0, doc: DOC, session: 'rm-2' })).toThrow(/bound to R2, not R1/);
+    expect(existsSync(leaseFile) ? readFileSync(leaseFile, 'utf8') : null).toBe(before);
+    expect(leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' }).epoch).toBe(1);
   });
 
   it('a successor voids an old-epoch intent Jira never saw and reopens its request', async () => {
@@ -1609,7 +1885,7 @@ describe('nothing leaves a version (S2)', () => {
   it('an intent interrupted after the add reads as replay for the release manager, and the replay finishes with the remove (P2)', async () => {
     const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
     expect([...(checked.fv.get('K-4') ?? [])].sort()).toEqual(['v1', 'v2']);
-    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002' });
+    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002', release: 'R1', ruling: 'R-R1-0001' });
     checked.entries.set('K-4', '5002');
     expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'replay', owner: 'release-manager', next: 'jira release rm-run R1' }]);
     expect(state(withJournal(ctx())).unfinished_rulings.filter((u) => u.status === 'blocked')).toEqual([]);
@@ -1618,6 +1894,19 @@ describe('nothing leaves a version (S2)', () => {
     expect(checked.order.at(-1)).toBe('remove v2');
     mirror([{ key: 'K-4', fixVersions: ['v1'] }]);
     expect(state(withJournal(ctx())).unfinished_rulings).toEqual([]);
+  });
+
+  it.each([
+    ['another release', { release: 'R2' }],
+    ['another ruling', { ruling: 'R-R1-0099' }],
+    ['no identity', { release: undefined, ruling: undefined }],
+  ])('an add in the journal that belongs to %s does not read as this ruling\'s own add', async (_name, other) => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002', release: 'R1', ruling: 'R-R1-0001', ...other });
+    checked.entries.set('K-4', '5002');
+    expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'blocked', owner: 'chief' }]);
+    await rmRun(withJournal(ctx()), noJudge);
+    expect([...(checked.fv.get('K-4') ?? [])].sort()).toEqual(['v1', 'v2']);
   });
 
   it('the repair route of a door ruling holding both ends: VOID and the one --chief-reason request, which the door then finishes add-first (P1, X2, T5)', async () => {

@@ -207,7 +207,10 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. For
+No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
+project install copies the resume and storage-setup scripts, so run
+`/handover-setup` to choose where cross-session notes live; until you do, there
+is no handover root. For
 real-repo adoption, `--scope user`, Linux checksummed release tarballs, `.env`
 variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 [`docs/getting-started.md`](docs/getting-started.md),
