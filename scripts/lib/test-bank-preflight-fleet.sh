@@ -1028,5 +1028,18 @@ PROC_QUERY_PORTABLE=1 PATH="$W/uu-bin:$PATH" bash "$FRT" control init "$W/uu/chi
 check "F-uuid control init exits 0" 0 "$?"
 check "F-uuid control init takes its family from uuidgen when procfs is unusable, lowercased" 00000000-0000-4000-8000-00000000abcd "$(jq -r '.family // empty' "$W/uu/fleet-control.json" 2>/dev/null)"
 
+mkdir -p "$W/uf-bin" "$W/uf"
+cat > "$W/uf-bin/cat" <<EOF
+#!/bin/sh
+[ "\$1" = /proc/sys/kernel/random/uuid ] && { echo partial; exit 1; }
+exec $(command -v cat) "\$@"
+EOF
+printf '#!/bin/sh\nexit 127\n' > "$W/uf-bin/uuidgen"
+chmod +x "$W/uf-bin/cat" "$W/uf-bin/uuidgen"
+PATH="$W/uf-bin:$PATH" bash "$FRT" control init "$W/uf/chief.fleet.json" --target 5 >/dev/null 2>&1
+rc=$?
+check "F-uuid-fail control init fails when the uuid read fails and uuidgen is unavailable" 1 "$rc"
+check "F-uuid-fail no anchor is written from a partial read" absent "$([ -e "$W/uf/fleet-control.json" ] && echo present || echo absent)"
+
 echo "--- $PASS passed, $FAIL failed ---"
 [ "$FAIL" -eq 0 ]

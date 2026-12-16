@@ -67,7 +67,7 @@ proc_cwd() {
 
 proc_uuid() {
     local u=""
-    if proc_has_procfs; then u=$(cat /proc/sys/kernel/random/uuid 2>/dev/null); fi
+    if proc_has_procfs; then u=$(cat /proc/sys/kernel/random/uuid 2>/dev/null) || u=""; fi
     [ -n "$u" ] || u=$(uuidgen 2>/dev/null) || return 1
     [ -n "$u" ] && printf '%s\n' "$u" | tr 'A-F' 'a-f'
 }
