@@ -140,7 +140,7 @@ plain_diff="$(sed -E -e 's/D-D1-[0-9a-f]{8}/D-D1-TOKEN/g' -e "s#$WT#/wt#g" -e "s
     -e 's# -R [A-Za-z0-9._-]+/[A-Za-z0-9._-]+##g' "$plain" | diff "$HERE/fixtures/drift-brief-plain.golden" - 2>&1)"
 same 'B4: a plain drift brief equals the golden' "$plain_diff" ''
 brief_contract="$(grep '^> 2\. Deliverables' "$plain" 2>/dev/null)"
-contains 'FK: a conflicting fork is a fork-rebase step in the same PR' "$brief_contract" 'fork-rebase step'
+contains 'FK: a conflicting fork is a fork-rebase step in the same PR' "$brief_contract" 'a conflicting sync is a fork-rebase step done in this same PR'
 contains 'FK: the fork result is CURRENT, REBASED or HELD with the hold reason' "$brief_contract" 'CURRENT, REBASED in this fix, HELD with'
 case "$brief_contract" in
     *'conflicting fork'*'deferred'*) fail 'FK: the brief still defers a conflicting fork' ;;
