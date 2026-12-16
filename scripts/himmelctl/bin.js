@@ -1016,8 +1016,8 @@ function commitRulesEntries(cr) {
 }
 
 function commitRulesPatternCompiles(p) {
-  const r = spawnSync('grep', ['-Eq', p], { stdio: 'ignore', timeout: 10000 });
-  return r.status !== 2;
+  const r = spawnSync('grep', ['-Eq', '-e', p], { stdio: 'ignore', timeout: 10000 });
+  return !r.error && (r.status === 0 || r.status === 1);
 }
 
 function commitRulesPatternOk(p) {
