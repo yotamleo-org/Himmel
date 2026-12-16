@@ -78,6 +78,29 @@ printf '%s\n' "$tmp/scratch/job
 worktree_prune_under "$repo" "$tmp/scratch"
 check "a trailing newline in the directory name is not stripped into a sibling" test -d "$admin/trailing-wt"
 
+plant() {
+    mkdir -p "$admin/$1" && printf '%s\n' "$2" > "$admin/$1/gitdir"
+}
+mkdir -p "$tmp/external/subdir"
+ln -s "$tmp/external/subdir" "$tmp/scratch/out-link"
+ln -s "$tmp/nonexistent/sibling" "$tmp/scratch/dangling-link"
+plant dotdot-wt "$tmp/scratch/missing/../../sibling/.git"
+plant linkdots-wt "$tmp/scratch/out-link/../.git"
+plant dangling-wt "$tmp/scratch/dangling-link/.git"
+plant real-wt "$tmp/scratch/gone/.git"
+mv "$admin/real-wt" "$tmp/real-admin"
+ln -s "$tmp/real-admin" "$admin/real-wt"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "'..' after a missing directory does not escape the base" test -d "$admin/dotdot-wt"
+check "'..' after a symlink resolves physically" test -d "$admin/linkdots-wt"
+check "a dangling symlink under the base is not containment" test -d "$admin/dangling-wt"
+check "a symlinked admin entry survives" test -L "$admin/real-wt"
+plant moved-wt "$tmp/scratch/gone/.git"
+mv "$admin" "$tmp/real-worktrees"
+ln -s "$tmp/real-worktrees" "$admin"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "a symlinked worktrees directory is left alone" test -d "$admin/moved-wt"
+
 for f in scripts/cr/test-install-cr-gate.sh scripts/himmelctl/test/test-wizard-uninstall-converge.sh \
          scripts/cr/impacted-suites.sh scripts/graphify/graph-cadence.sh scripts/eval/review-panel/run.sh \
          scripts/test-himmel-doctor.sh; do

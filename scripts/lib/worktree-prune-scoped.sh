@@ -1,15 +1,24 @@
 # shellcheck shell=bash
 
-_wps_canon() {
-    local p="$1" tail="" phys
-    while [ ! -d "$p" ]; do
-        tail="/${p##*/}$tail"
-        p="${p%/*}"
-        [ -n "$p" ] || p=/
+_wps_canon() (
+    rest="${1#/}/" tail=""
+    cd -P / || exit 1
+    while [ -n "$rest" ]; do
+        seg="${rest%%/*}" rest="${rest#*/}"
+        [ -n "$seg" ] || continue
+        if [ -n "$tail" ]; then
+            case "$seg" in .|..) exit 1 ;; esac
+            tail="$tail/$seg"
+        elif [ -d "$seg" ]; then
+            CDPATH='' cd -P -- "./$seg" 2>/dev/null || exit 1
+        elif [ -L "$seg" ]; then
+            exit 1
+        else
+            tail="/$seg"
+        fi
     done
-    phys="$(cd "$p" 2>/dev/null && pwd -P)" || return 1
-    printf '%s%s\n' "${phys%/}" "$tail"
-}
+    printf '%s%s\n' "${PWD%/}" "$tail"
+)
 
 worktree_prune_under() {
     local repo="$1" base="$2" common admin gd
@@ -18,13 +27,14 @@ worktree_prune_under() {
     base="$(_wps_canon "${base%/}")" || return 0
     [ -n "$base" ] || return 0
     common="$(unset CDPATH; cd "$repo" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+    [ -d "$common/worktrees" ] && [ ! -L "$common/worktrees" ] || return 0
     for admin in "$common"/worktrees/*; do
-        [ -f "$admin/gitdir" ] && [ ! -e "$admin/locked" ] || continue
+        [ -d "$admin" ] && [ ! -L "$admin" ] && [ -f "$admin/gitdir" ] && [ ! -L "$admin/gitdir" ] && [ ! -e "$admin/locked" ] || continue
         gd="$(cat "$admin/gitdir" 2>/dev/null)" && [ -n "$gd" ] && [ "${gd#*$'\n'}" = "$gd" ] || continue
         case "$gd" in /*) ;; *) gd="$admin/$gd" ;; esac
         gd="$(_wps_canon "$gd")" || continue
         case "$gd" in "$base"/*) ;; *) continue ;; esac
-        [ -e "$gd" ] || rm -rf -- "$admin"
+        [ -e "$gd" ] || [ -L "$gd" ] || rm -rf -- "$admin"
     done
     return 0
 }
