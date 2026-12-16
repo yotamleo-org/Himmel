@@ -8,7 +8,7 @@ set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 [ -f "$src/scripts/config-ui/server.ts" ] && [ -f "$src/scripts/config-ui/public/app.js" ] || fail "the config UI is not in this checkout"
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-6888.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
+w="$(mktemp -d "${TMPDIR:?}/ev-6888.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, under its own TMPDIR
 trap 'rm -rf "$w"' EXIT
 
 cat > "$w/check.ts" <<'EOF'

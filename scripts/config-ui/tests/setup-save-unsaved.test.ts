@@ -1,3 +1,4 @@
+// Promise: saving one Setup secret wipes what was typed into the other secret fields, or reads plain saved when its audit line was not written
 // The Setup page's secret save: it keeps what the operator typed into the other secret fields, and it says so when the
 // audit line for the save could not be written. app.js runs with its imports stripped, against hand-written stubs.
 import { test, expect, afterEach } from "bun:test";
