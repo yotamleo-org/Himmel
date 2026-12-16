@@ -3,8 +3,11 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 GEN="$HERE/provider-instances.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir t3pi)" || exit 1
 trap 'rm -rf "$T"' EXIT
+export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
 PASS=0; FAIL=0
@@ -140,6 +143,55 @@ E2="$T/env2.json"
 printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":false,"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E2"
 expect_ok "an instance whose environment is not a list: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E2"
 expect_eq "an environment that is not a list is left alone" "$(jq -c '.providerInstances.claudeAgent_alpha.environment' "$E2")" false
+
+TD="$HIMMEL_TMP_ROOT"
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
+for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgent mine; do
+    expect_eq "instance $id gets its own disk TMPDIR" "$(env_of "$S" "$id" TMPDIR)" "$TD/session.t3-$id"
+    expect_eq "instance $id TMPDIR exists, mode 700" "$(mode_of "$TD/session.t3-$id")" 700
+done
+expect_eq "a Claude instance keeps its own tmp at /tmp" "$(env_of "$S" claudeAgent_alpha CLAUDE_CODE_TMPDIR)" /tmp
+expect_eq "the built-in Claude instance too" "$(env_of "$S" claudeAgent CLAUDE_CODE_TMPDIR)" /tmp
+expect_eq "a non-Claude instance gets no CLAUDE_CODE_TMPDIR" "$(env_of "$S" mine CLAUDE_CODE_TMPDIR)" none
+TF="$T/tmpenv.json"
+printf '%s' '{"providerInstances":{"own":{"driver":"claudeAgent","environment":[{"name":"TMPDIR","value":"/srv/own"},{"name":"CLAUDE_CODE_TMPDIR","value":"/srv/cc"}]},"moved":{"driver":"codex","environment":[{"name":"TMPDIR","value":"'"$TD"'/session.t3-other"}]},"foreign":{"driver":"codex","environment":[{"name":"TMPDIR","value":"/mnt/fast/session.t3-foreign"}]},"x/../../esc":{"driver":"codex","environment":[{"name":"TMPDIR","value":"'"$TD"'/session.t3-x/../../esc"}]}}}' > "$TF"
+cp "$TF" "$T/tmpenv.orig"
+rm -rf "$TD"
+expect_ok "temp dirs: dry-run" env T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$TF"
+expect_fail "temp dirs: dry-run makes none" test -e "$TD"
+expect_ok "temp dirs: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$TF"
+expect_eq "an operator TMPDIR is kept" "$(env_of "$TF" own TMPDIR)" /srv/own
+expect_eq "an operator CLAUDE_CODE_TMPDIR is kept" "$(env_of "$TF" own CLAUDE_CODE_TMPDIR)" /srv/cc
+expect_eq "a generated TMPDIR value follows the instance id and root" "$(env_of "$TF" moved TMPDIR)" "$TD/session.t3-moved"
+expect_eq "an operator TMPDIR off the temp root is kept, whatever its suffix" "$(env_of "$TF" foreign TMPDIR)" /mnt/fast/session.t3-foreign
+expect_fail "an id with a slash makes no dir outside the temp root" test -e "$T/esc"
+rmdir "$TD/session.t3-moved"
+expect_ok "temp dirs: a no-change apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$TF"
+expect_ok "a no-change apply remakes a missing temp dir" test -d "$TD/session.t3-moved"
+MV="$T/moved.json"
+printf '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true},"mine":{"driver":"codex"}}}' > "$MV"
+move_run() { env HIMMEL_TMP_ROOT="$1" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MV" >/dev/null 2>&1; }
+move_run "$T/root-a"; rc1=$?
+move_run "$T/root-b"; rc2=$?
+expect_eq "a moved temp root applies" "$rc1|$rc2" "0|0"
+for id in antigravity_design mine; do
+    expect_eq "a moved temp root carries the $id TMPDIR along" "$(env_of "$MV" "$id" TMPDIR)" "$T/root-b/session.t3-$id"
+done
+cp "$MV" "$T/moved.b"
+move_run "$T/root-a"; printf '%s' "$(cat "$T/moved.b")" > "$MV"; move_run "$T/root-c"; rc=$?
+expect_eq "a restored older file still follows a later move" "$rc|$(env_of "$MV" antigravity_design TMPDIR)" "0|$T/root-c/session.t3-antigravity_design"
+printf '{"providerInstances":{"mine":{"driver":"codex","environment":[{"name":"TMPDIR","value":"%s/session.t3-shared cache"}]}}}' "$T/root-c" > "$MV"
+move_run "$T/root-c"
+expect_eq "a path that is no instance id stays the operator's" "$(env_of "$MV" mine TMPDIR)" "$T/root-c/session.t3-shared cache"
+cp "$T/moved.b" "$MV"; rm -rf "$T/root-b"
+move_run /dev/shm/t3pi; rc=$?
+expect_eq "an unusable root leaves the entries as they were" "$(env_of "$MV" mine TMPDIR)" "$T/root-b/session.t3-mine"
+expect_eq "a temp root that became unusable does not block the apply" "$rc" 0
+printf '{"providerInstances":{}}' > "$T/ramroot.json"
+ram_out="$(env HIMMEL_TMP_ROOT=/dev/shm/t3pi T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$T/ramroot.json" 2>&1)"; rc=$?
+expect_eq "a RAM temp root: rc 0" "$rc" 0
+expect_eq "a RAM temp root: no TMPDIR entry" "$(env_of "$T/ramroot.json" claudeAgent_alpha TMPDIR)" none
+expect_ok "a RAM temp root: one line names it" grep -q 'no usable disk temp root' <<<"$ram_out"
 
 L1="$T/limits1.json"
 cat > "$L1" <<'JSON'
@@ -325,7 +377,8 @@ expect_eq "antigravity copy is enabled and named" "$(jq -r '.providerInstances.a
 set_cfg '{"t3":{"relay_instances":["codex"]}}'
 R="$T/codex.json"; printf '{"providerInstances":{}}' > "$R"
 env T3_PI_BUILTIN_RELAY=1 T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R" >/dev/null 2>&1
-expect_eq "codex gate on: driver-only entry" "$(jq -c '.providerInstances.codex_relay' "$R")" '{"driver":"codex","enabled":true,"displayName":"codex + chief relay"}'
+expect_eq "codex gate on: driver-only entry" "$(jq -c '.providerInstances.codex_relay | del(.environment)' "$R")" '{"driver":"codex","enabled":true,"displayName":"codex + chief relay"}'
+expect_eq "a relay copy gets its own TMPDIR" "$(env_of "$R" codex_relay TMPDIR)" "$TD/session.t3-codex_relay"
 R="$T/codex2.json"; printf '{"providerInstances":{}}' > "$R"
 out="$(env T3_PI_BUILTIN_RELAY=0 T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R" 2>&1)"; rc=$?
 expect_eq "codex gate off: rc 0" "$rc" 0
@@ -389,7 +442,7 @@ expect_ok "P3 the settings file exists" test -f "$MH_SP"
 expect_ok "P3 the mcp file exists" test -f "$MH_MP"
 expect_eq "P3 the settings file holds the resolver's maintainer settings" "$(cat "$MH_SP" 2>/dev/null)" "$MH_S"
 expect_eq "P3 entry shape" "$(jq -c --arg id "$MID" '.providerInstances[$id] | {driver, displayName, enabled, usageLimits: .config.usageLimits}' "$MP")" '{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"usageLimits":false}'
-expect_eq "P3 the entry carries no environment grant, only the two helper backstops" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[].name] | sort' "$MP")" '["CLAUDE_CODE_SUBAGENT_EFFORT","CLAUDE_CODE_SUBAGENT_MODEL"]'
+expect_eq "P3 the entry carries no environment grant, only the two helper backstops" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[].name] | sort' "$MP")" '["CLAUDE_CODE_SUBAGENT_EFFORT","CLAUDE_CODE_SUBAGENT_MODEL","CLAUDE_CODE_TMPDIR","TMPDIR"]'
 expect_eq "P3 the entry is not in the narrow list" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
 cp "$MP" "$T/mh-p3.after1"
 mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1; rc=$?
@@ -555,7 +608,7 @@ agy_run() { env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash 
 fresh_as
 out="$(agy_run STUB_RC=0)"; rc=$?
 expect_eq "R1 an ok home is registered: rc 0" "$rc" 0
-expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]}'
+expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"},{"name":"TMPDIR","value":"'"$TD"'/session.t3-antigravity_design"}]}'
 expect_eq "R1 the check ran under the settings file's T3 home, not the ambient one" "$(cat "$T/stub.home" 2>/dev/null)" "$T/t3"
 expect_eq "R1 the Claude entries are still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$AS")" true
 
@@ -769,7 +822,8 @@ expect_ok "unsafe input file is byte-identical" cmp -s "$AS" "$T/as.orig"
 
 CHIEF_ENV_SET="ARMAUTOMERGE=1,HIMMEL_CONSOLE=1"
 LEG_ENV_SET="HIMMEL_CONSOLE_LEG=1"
-env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
+env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name != "TMPDIR") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
+no_tmp() { jq -S -c --arg id "$2" '.providerInstances[$id] | if has("environment") then .environment |= map(select(.name != "TMPDIR")) | if .environment == [] then del(.environment) else . end else . end' "$1"; }
 # shellcheck disable=SC2086  # the word split is the point
 agy_run_with() { local extra="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash "$GEN" --apply $extra --settings-file "$AS" 2>&1; }
 ALL_AGY='{"providerInstances":{"antigravity":{"driver":"antigravity","displayName":"Antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"antigravity_worker":{"driver":"antigravity","displayName":"Antigravity (worker)","enabled":true},"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
@@ -813,8 +867,8 @@ fresh_as "$NORM"
 cp "$AS" "$T/norm.before"
 out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
 expect_eq "normalised-accepted: T3's shape and order pass, rc 0" "$rc" 0
-expect_eq "normalised-accepted: the chief entry is not edited" "$(jq -S -c '.providerInstances.antigravity_chief' "$AS")" "$(jq -S -c '.providerInstances.antigravity_chief' "$T/norm.before")"
-expect_eq "normalised-accepted: the LEG entry with sensitive true is not edited" "$(jq -S -c '.providerInstances.antigravity_design' "$AS")" "$(jq -S -c '.providerInstances.antigravity_design' "$T/norm.before")"
+expect_eq "normalised-accepted: the chief entry is not edited" "$(no_tmp "$AS" antigravity_chief)" "$(no_tmp "$T/norm.before" antigravity_chief)"
+expect_eq "normalised-accepted: the LEG entry with sensitive true is not edited" "$(no_tmp "$AS" antigravity_design)" "$(no_tmp "$T/norm.before" antigravity_design)"
 cp "$AS" "$T/norm.after1"
 out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
 expect_eq "normalised-accepted: a later run exits 0" "$rc" 0
@@ -840,6 +894,13 @@ agy_refused "HIMMEL_CONSOLE_LEG=1 on a codex instance" '{"providerInstances":{"c
 agy_refused "an extra key other than sensitive" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1","extra":true}]}}}'
 agy_refused "a duplicate name" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"','"$LEG_PAIR"']}}}'
 agy_refused "config.environment on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","config":{"environment":['"$LEG_PAIR"']}}}}'
+agy_refused "a TMPDIR off the instance's own dir" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp"}]}}}'
+agy_refused "a TMPDIR off the temp root with the right suffix" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp/session.t3-antigravity_design"}]}}}'
+fresh_as '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true}}}'
+agy_run >/dev/null; rc1=$?
+agy_run >/dev/null; rc2=$?
+expect_eq "an antigravity entry with no environment applies twice" "$rc1|$rc2|$(env_set "$AS" antigravity_design)" "0|0|$LEG_ENV_SET"
+expect_eq "and carries its own TMPDIR" "$(env_of "$AS" antigravity_design TMPDIR)" "$TD/session.t3-antigravity_design"
 agy_refused "env on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","env":{"HIMMEL_CONSOLE_LEG":"1"}}}}'
 agy_refused "launchArgs on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","launchArgs":"--x"}}}'
 agy_refused "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]}}}'
@@ -850,8 +911,8 @@ fresh_as '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","dis
 cp "$AS" "$T/kept.before"
 out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
 expect_eq "agy-chief-existing-kept: rc 0" "$rc" 0
-expect_eq "agy-chief-existing-kept: the existing chief entry is not edited" "$(jq -S -c '.providerInstances.antigravity_chief' "$AS")" "$(jq -S -c '.providerInstances.antigravity_chief' "$T/kept.before")"
-expect_eq "agy-chief-existing-kept: one line names it" "$(grep -c 'antigravity_chief' <<<"$out" | tr -d ' ')" 1
+expect_eq "agy-chief-existing-kept: the existing chief entry gains only its TMPDIR" "$(no_tmp "$AS" antigravity_chief)" "$(no_tmp "$T/kept.before" antigravity_chief)"
+expect_eq "agy-chief-existing-kept: one line names it" "$(grep -c 'provider-instances: antigravity_chief' <<<"$out" | tr -d ' ')" 1
 
 fresh_as "$ALL_AGY"
 agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null

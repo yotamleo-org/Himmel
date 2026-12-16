@@ -33,6 +33,40 @@ short. A CLI or T3 session may expose different telemetry.
 
 [Google Cloud cache overview](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/context-cache/context-cache-overview) · [Worked multi-model example](https://medium.com/google-cloud/a-practical-guide-to-prompt-caching-in-gemini-4-6c9137118052)
 
+## Prompting styles by model
+
+Match prompt granularity to the Gemini 4 tier instead of reusing one template across all three:
+
+- **Gemini 4 Carbon (`gemini-4-carbon`) — architectural goals and invariants.** Carbon spends
+  deep thinking budget exploring hypotheses and checking edge cases before answering. Avoid
+  step-by-step procedural hand-holding; state the systemic goal, hard invariants, security
+  boundaries, and verifiable acceptance checks. Best for async, high-complexity audits,
+  long-horizon refactors, and escalation when Neon at `high` or `xhigh` gets stuck.
+  > *Worked brief:* "Audit `scripts/hooks/guard-t3-route.sh` for bypasses against our lane policy in `scripts/lanes/routing-table.json`. Invariant: no child launch may downgrade class or bypass effort floors. Return concrete exploit inputs, line citations, and minimal patches with a failing test for each."
+- **Gemini 4 Neon (`gemini-4-neon`) — modular decomposition and orchestration.** Neon balances
+  reasoning depth and throughput, making it ideal for multi-file coding, heavy multimodal/data
+  synthesis, and orchestrator-worker slicing. Break large jobs into logical modules with explicit
+  interfaces and acceptance criteria. Keep `high` by default; step down to `low` or `medium` on
+  rigid extraction pipelines to avoid overthinking; use `xhigh` for deep multi-file engineering.
+  > *Worked brief:* "Break the profile wiring in `scripts/t3/antigravity-profiles.json` and `antigravity-profiles.sh` into (1) schema validation, (2) completeness check, and (3) regression fixtures. Keep worker/chief error wording unchanged and verify with `test-antigravity-profiles.sh`."
+- **Gemini 4 Hydrogen (`gemini-4-hydrogen`) — tight, explicit bounded tasks.** Hydrogen optimizes
+  for speed and low token spend on routine edits, parallel subagents, and targeted extractions.
+  Give exact file paths, the concrete symptom or target symbol, the expected change, and a strict
+  output shape. Scale down to `low` or `medium` for straightforward tasks.
+  > *Worked brief:* "In `scripts/t3/antigravity-profiles.sh:780`, update `$wanted` to union `.skillAllow` and `[.localSkills[]?.include[]]`. Change no other line. Run `test-antigravity-profiles.sh` and quote the pass/fail line."
+
+## Multimodal files, sampling and context limits
+
+- **Native document and media inputs:** Gemini 4 reads PDF, audio, video, and Office/OpenDocument
+  files (`.docx`, `.pptx`, `.xlsx`, `.odt`, `.odp`, `.ods`) directly when passed via `read_file`
+  or host multimodal inputs; avoid lossy text pre-conversion unless downstream tools require plain
+  text.
+- **Sampling parameters:** Do not set `temperature`, `top_p`, or `top_k`; omit them so the model's
+  reasoning defaults stay intact. Do not pass `minimal` thinking level (rejected).
+- **Context windows:** Hosted Gemini 4 models support a 1M unified context window (input +
+  thinking + output), whereas Neon in Antigravity runs with up to a 512K window. Give today's date
+  for time-sensitive tasks (Neon's knowledge cutoff is March 2026).
+
 ## Examples for further reading
 
 PrompTessor publishes separate worked prompts for [Carbon](https://promptessor.com/blog/gemini-4-carbon-prompting-guide), [Neon](https://promptessor.com/blog/gemini-4-neon-prompting-guide), [Hydrogen](https://promptessor.com/blog/gemini-4-hydrogen-prompting-guide) and [3.8 Flash](https://promptessor.com/blog/gemini-3-8-flash-prompting-guide).

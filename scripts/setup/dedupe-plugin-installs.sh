@@ -38,21 +38,23 @@ set -uo pipefail
 PLUGIN='atlassian@claude-plugins-official'
 APPLY=0
 PRUNE_GONE=0
+PRUNE_WT=0
 LIST_FILE=""
 PLUGIN_GIVEN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
         --prune-gone) PRUNE_GONE=1 ;;
+        --prune-worktrees) PRUNE_GONE=1; PRUNE_WT=1 ;;
         --list-file) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --list-file needs a path" >&2; exit 2; }; LIST_FILE="$2"; shift ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; PLUGIN_GIVEN=1; shift ;;
-        -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,34p' "$0"; echo "  dedupe-plugin-installs.sh --prune-worktrees [--list-file <path>] [--apply]: --prune-gone plus the project/local entries of a linked worktree whose plugin keeps a user-scope install"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
 done
-if [ "$PRUNE_GONE" -eq 1 ] && [ "$PLUGIN_GIVEN" -eq 1 ]; then echo "dedupe-plugin-installs: --prune-gone covers every plugin; drop --plugin" >&2; exit 2; fi
-if [ "$PRUNE_GONE" -eq 0 ] && [ -n "$LIST_FILE" ]; then echo "dedupe-plugin-installs: --list-file belongs to --prune-gone" >&2; exit 2; fi
+if [ "$PRUNE_GONE" -eq 1 ] && [ "$PLUGIN_GIVEN" -eq 1 ]; then echo "dedupe-plugin-installs: --prune-gone and --prune-worktrees cover every plugin; drop --plugin" >&2; exit 2; fi
+if [ "$PRUNE_GONE" -eq 0 ] && [ -n "$LIST_FILE" ]; then echo "dedupe-plugin-installs: --list-file belongs to --prune-gone and --prune-worktrees" >&2; exit 2; fi
 
 command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required" >&2; exit 2; }
 # shellcheck source=../lib/prim.sh
@@ -91,7 +93,42 @@ path_gone() {
     return 0
 }
 
+one_line() {
+    local r sz LC_ALL=C
+    # read-sink-ok: only a worktree's own .git or admin gitdir file is read here, parsed as one line and never executed
+    { r="$(cat -- "$1" 2>/dev/null && printf x)" || return 1; } 2>/dev/null
+    r="${r%x}"
+    sz="$(wc -c < "$1" 2>/dev/null)" || return 1
+    sz="${sz//[[:space:]]/}"
+    case "$sz" in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#r}" -eq "$sz" ] || return 1
+    r="${r%$'\n'}"; r="${r%$'\r'}"
+    case "$r" in *$'\n'*) return 1 ;; esac
+    printf '%s' "$r"
+}
+
+is_linked_worktree() {
+    local g d bl raw
+    [ -f "$1/.git" ] && [ ! -L "$1/.git" ] || return 1
+    d="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+    raw="$(one_line "$1/.git")" || return 1
+    case "$raw" in 'gitdir: '?*) g="${raw#gitdir: }" ;; *) return 1 ;; esac
+    case "$g" in
+        /*) g="$(CDPATH='' cd -P -- "$g" 2>/dev/null && pwd -P)" || return 1 ;;
+        *) g="$(CDPATH='' cd -P -- "$1" 2>/dev/null && CDPATH='' cd -P -- "$g" 2>/dev/null && pwd -P)" || return 1 ;;
+    esac
+    case "$g" in /*/worktrees/*) ;; *) return 1 ;; esac
+    case "${g##*/worktrees/}" in ''|*/*) return 1 ;; esac
+    [ -f "$g/gitdir" ] && [ ! -L "$g/gitdir" ] && [ -f "$g/commondir" ] || return 1
+    bl="$(one_line "$g/gitdir")" || return 1
+    case "$bl" in /*) ;; *) bl="$g/$bl" ;; esac
+    case "$bl" in */.git) ;; *) return 1 ;; esac
+    [ "$bl" -ef "$d/.git" ] && [ "$(CDPATH='' cd -P -- "${bl%/.git}" 2>/dev/null && pwd -P)" = "$d" ]
+}
+
 if [ "$PRUNE_GONE" -eq 1 ]; then
+    WORD=gone; KIND=gone-path; KEEP=live-path
+    [ "$PRUNE_WT" -eq 0 ] || { WORD=prunable; KIND="gone-path or redundant-worktree"; KEEP="plain live-path"; }
     if [ -n "$LIST_FILE" ] && [ "$LIST_FILE" -ef "$IPJSON" ]; then echo "dedupe-plugin-installs: --list-file is the plugin record itself" >&2; exit 2; fi
     if [ ! -f "$IPJSON" ]; then echo "dedupe-plugin-installs: no $IPJSON: nothing to prune"; exit 0; fi
     sum0="$(cksum < "$IPJSON")"
@@ -100,12 +137,21 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         | .plugins | to_entries[] | .key as $id | .value[]
         | select((.scope == "project" or .scope == "local") and ((.projectPath // "") != ""))
         | [$id, .scope, .projectPath] | @tsv' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
+    user_ids=""
+    if [ "$PRUNE_WT" -eq 1 ]; then
+        user_ids="$(jq -r '.plugins | to_entries[] | select(any(.value[]; .scope == "user")) | .key' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
+        user_ids=$'\n'"$user_ids"$'\n'
+    fi
     gone_tsv=""
     while IFS=$'\t' read -r id scope ppath; do
         [ -n "$id" ] || continue
         ppath="${ppath//\\\\/\\}"
         case "$ppath" in /*) ;; *) continue ;; esac
-        path_gone "$ppath" && gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+        if path_gone "$ppath"; then
+            gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+        elif [ "$PRUNE_WT" -eq 1 ] && [[ "$user_ids" == *$'\n'"$id"$'\n'* ]] && is_linked_worktree "$ppath"; then
+            gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+        fi
     done <<< "$all_tsv"
     [ -z "$LIST_FILE" ] || printf '%s' "$gone_tsv" > "$LIST_FILE" || { echo "dedupe-plugin-installs: cannot write $LIST_FILE" >&2; exit 1; }
     total_n=0
@@ -115,11 +161,11 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         m="$(printf '%s\n' "$all_tsv" | awk -F'\t' -v id="$id" '$1 == id' | wc -l | tr -d ' ')"
         g="$(printf '%s' "$gone_tsv" | awk -F'\t' -v id="$id" '$1 == id' | wc -l | tr -d ' ')"
         total_n=$((total_n + m)); gone_n=$((gone_n + g))
-        [ "$g" -eq 0 ] || printf '%-40s gone %s of %s project/local entries\n' "$id" "$g" "$m"
+        [ "$g" -eq 0 ] || printf '%-40s %s %s of %s project/local entries\n' "$id" "$WORD" "$g" "$m"
     done <<< "$(printf '%s\n' "$all_tsv" | cut -f1 | sort -u)"
-    if [ "$gone_n" -eq 0 ]; then echo "nothing to prune: no project/local entry has a gone path ($total_n checked)"; exit 0; fi
+    if [ "$gone_n" -eq 0 ]; then echo "nothing to prune: no project/local entry is $WORD ($total_n checked)"; exit 0; fi
     if [ "$APPLY" -eq 0 ]; then
-        echo "dry-run: would prune $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, live-path and primary-checkout entries stay)"
+        echo "dry-run: would prune $gone_n $KIND entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, $KEEP and primary-checkout entries stay)"
         exit 0
     fi
     gone_file="$(mktemp "$IPJSON.gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
@@ -135,7 +181,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
                 . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
        && [ -n "$new_json" ] && [ "$(cksum < "$IPJSON")" = "$sum0" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
         rm -f "$gone_file"
-        echo "applied: pruned $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
+        echo "applied: pruned $gone_n $KIND entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
         exit 0
     fi
     rm -f "$gone_file"

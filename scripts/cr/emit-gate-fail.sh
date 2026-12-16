@@ -1,24 +1,12 @@
 #!/usr/bin/env bash
 # emit-gate-fail — D6 blocking-fail corpus emission (WS7, spec D6).
 #
-# Today file-deferred-issues.sh files ONLY the deferred tier (NIT/LOW/…);
-# blocking CRITICAL/HIGH/IMPORTANT CR fails are NOT persisted (they block the
-# marker and get fixed in place). WS7 places ONE added emission: blocking CR
-# fails on a CHEAP-LANE branch are appended to the SAME session-dir gate-report
-# path as lane fails, so WS10's self-improvement corpus includes the failures
-# that matter. No new storage system (YAGNI) — session dirs are the corpus v1.
-#
-# The blocking tier (CRITICAL|HIGH|IMPORTANT) is its own set — NOT the complement
-# of file-deferred-issues's deferred set. MEDIUM sits in neither and is captured
-# by neither filer (unchanged from today).
-#
 # Cheap-lane only (spec D6): a branch that classifies `claude` via lane_classify
 # emits nothing (Claude-lane blocking fails are fixed in place, not corpus'd).
 #
 # Report contract (spec D2): each emitted line preserves file:line + severity
 # verbatim from the CR output.
 #
-# bash 3.2-safe; reuses file-deferred-issues.sh's line grammar verbatim.
 # Exit codes: 0 — completed (incl. nothing-to-do); 1 — usage/scan error.
 set -euo pipefail
 
@@ -66,7 +54,7 @@ fi
 if [ "$INPUT" = "-" ]; then
     INPUT_CONTENT=$(cat)
 elif [ -f "$INPUT" ] && [ -r "$INPUT" ]; then
-    INPUT_CONTENT=$(cat "$INPUT")
+    INPUT_CONTENT=$(cat -- "$INPUT")
 else
     echo "ERR emit-gate-fail: --input file not readable: $INPUT" >&2
     exit 1
@@ -87,12 +75,12 @@ while IFS= read -r line; do
     const fs=require("fs"),[rp,f]=process.argv.slice(1);
     const hit=fs.readFileSync(rp,"utf8").split("\n").filter(Boolean)
       .some(l=>{try{return JSON.parse(l).finding===f}catch{return false}});
-    process.exit(hit?0:1);' "$REPORT" "$line"; then continue; fi
+    process.exit(hit?0:1);' -- "$REPORT" "$line"; then continue; fi
   node -e '
     const fs=require("fs");const [rp,b,pr,f]=process.argv.slice(1);
     fs.appendFileSync(rp, JSON.stringify({
       ts:new Date().toISOString(), branch:b||null,
       pr: pr?Number(pr):null, rubric:"CR", finding:f}) + "\n");
-  ' "$REPORT" "$BRANCH" "$PR_NUMBER" "$line"
+  ' -- "$REPORT" "$BRANCH" "$PR_NUMBER" "$line"
 done <<< "$blocking"
 echo "emit-gate-fail: wrote blocking findings to $REPORT"
