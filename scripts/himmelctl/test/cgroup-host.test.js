@@ -22,15 +22,33 @@ function box() {
   return { dir, env };
 }
 
-function showFile(b, { kill, oomd }) {
+const SLICES = ['himmel.slice', 'himmel-batch.slice', 'app.slice', '-.slice', 'user.slice'];
+
+function showText({ kill, oomd }) {
+  const blocks = SLICES.map((u) => `Id=${u}\nManagedOOMMemoryPressure=${kill && u === 'himmel-batch.slice' ? 'kill' : 'auto'}`);
+  return `${blocks.concat(`Id=systemd-oomd.service\nActiveState=${oomd}`).join('\n\n')}\n`;
+}
+
+function showFile(b, o) {
   const f = path.join(b.dir, 'show.txt');
-  const blocks = [`Id=himmel-batch.slice\nManagedOOMMemoryPressure=${kill ? 'kill' : 'auto'}`, `Id=systemd-oomd.service\nActiveState=${oomd}`];
-  fs.writeFileSync(f, `${blocks.join('\n\n')}\n`);
+  fs.writeFileSync(f, showText(o));
   return f;
 }
 
+function stubSystemctl(b) {
+  const bin = path.join(b.dir, 'bin');
+  const calls = path.join(b.dir, 'calls.log');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(b.dir, 'live.txt'), showText({ kill: false, oomd: 'active' }));
+  fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/sh\nprintf '%s\\n' "$*" >>'${calls}'\ncat '${path.join(b.dir, 'live.txt')}'\n`, { mode: 0o755 });
+  b.env.PATH = `${bin}:${process.env.PATH}`;
+  return () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '');
+}
+
+const scopeDir = (b, unit) => path.join(b.dir, 'cg', 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice', 'app-t3code-agents-aa.slice', unit);
+
 function worker(b, unit, nice) {
-  const scope = path.join(b.dir, 'cg', 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice', 'app-t3code-agents-aa.slice', unit);
+  const scope = scopeDir(b, unit);
   fs.mkdirSync(scope, { recursive: true });
   fs.writeFileSync(path.join(scope, 'cgroup.procs'), '4242\n');
   fs.writeFileSync(path.join(scope, 'memory.max'), '8589934592\n');
@@ -97,6 +115,65 @@ test('host_precheck_refuses_kill_when_the_capture_has_no_oomd_record_and_refuses
   assert.equal(r.code, 1, r.all);
   assert.match(r.err, /systemd-oomd\.service is unreadable/);
   assert.equal(ctl(b, ['precheck', '--host', '--stage', '1a', 'himmel-batch.slice']).code, 2);
+});
+
+test('host_precheck_ends_systemctl_options_before_the_dash_slice', () => {
+  const b = box();
+  const calls = stubSystemctl(b);
+  assert.equal(ctl(b, ['precheck', '--host']).code, 0);
+  assert.match(calls(), /^show (-p \S+ )+-- -\.slice user\.slice systemd-oomd\.service$/m);
+});
+
+test('host_precheck_refuses_what_it_cannot_inspect_and_skips_a_vanished_process', () => {
+  const broken = {
+    procs: (b, scope) => { fs.rmSync(path.join(scope, 'cgroup.procs')); fs.mkdirSync(path.join(scope, 'cgroup.procs')); },
+    stat_unreadable: (b) => { fs.rmSync(path.join(b.dir, 'proc', '4242', 'stat')); fs.mkdirSync(path.join(b.dir, 'proc', '4242', 'stat')); },
+    stat_malformed: (b) => fs.writeFileSync(path.join(b.dir, 'proc', '4242', 'stat'), '4242 (bun) S\n'),
+    classes: (b) => fs.writeFileSync(path.join(b.dir, 'state', 'cgroup-warden', 'classes.json'), '{'),
+    directory: (b) => { const d = path.dirname(scopeDir(b, 'x')); fs.rmSync(d, { recursive: true }); fs.writeFileSync(d, ''); },
+  };
+  for (const [name, breakIt] of Object.entries(broken)) {
+    const b = box();
+    worker(b, 't3code-w.scope', 10);
+    breakIt(b, scopeDir(b, 't3code-w.scope'));
+    const r = ctl(b, ['precheck', '--host', '--show-from', showFile(b, { kill: false, oomd: 'active' })]);
+    assert.equal(r.code, 1, `${name}: ${r.all}`);
+    assert.match(r.err, /^REFUSED: cannot inspect /m, name);
+  }
+  const b = box();
+  worker(b, 't3code-w.scope', 10);
+  fs.rmSync(path.join(b.dir, 'proc', '4242'), { recursive: true });
+  assert.equal(ctl(b, ['precheck', '--host', '--show-from', showFile(b, { kill: false, oomd: 'active' })]).code, 0);
+});
+
+test('host_precheck_refuses_an_empty_or_incomplete_capture', () => {
+  const b = box();
+  const f = path.join(b.dir, 'capture.txt');
+  const complete = showText({ kill: false, oomd: 'active' });
+  for (const [name, text] of Object.entries({
+    empty: '',
+    garbage: 'not a capture\n',
+    oomd_only: 'Id=systemd-oomd.service\nActiveState=active\n',
+    no_state: complete.replace('ActiveState=active', 'ActiveState='),
+    one_slice_missing: complete.replace('Id=-.slice', 'Id=other.slice'),
+  })) {
+    fs.writeFileSync(f, text);
+    const r = ctl(b, ['precheck', '--host', '--show-from', f]);
+    assert.equal(r.code, 1, `${name}: ${r.all}`);
+    assert.match(r.err, /^REFUSED: systemd state is incomplete/m, name);
+  }
+});
+
+test('host_flag_is_refused_on_reset_before_anything_is_touched', () => {
+  const b = box();
+  const calls = stubSystemctl(b);
+  const dir = scopeDir(b, 't3code-w.scope');
+  fs.mkdirSync(dir, { recursive: true });
+  const state = path.join(b.dir, 'state', 'cgroup-warden');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'touched.jsonl'), `${JSON.stringify({ unit: 't3code-w.scope', dir, class: 'worker' })}\n`);
+  for (const verb of ['reset', 'status']) assert.equal(ctl(b, [verb, '--host']).code, 2, verb);
+  assert.equal(calls(), '');
 });
 
 test('status_prints_a_warn_line_for_a_negative_nice_worker', () => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: himmelctl cgroup precheck --host refuses ManagedOOMMemoryPressure=kill while systemd-oomd.service is inactive and names the operator enable command, passes once oomd is active, and cgroup-units.sh nice-recipe prints a nice 10 ananicy rule that leaves kwin_wayland and plasmashell alone.
-# mutate: scripts/himmelctl/lib/cgroup.js:882
+# mutate: scripts/himmelctl/lib/cgroup.js:934
 # not-shown: a real systemd-oomd, a real negative-nice worker scope, the live ananicy-cpp daemon and the host's /etc/ananicy.d
 set -u
 
@@ -13,8 +13,12 @@ trap 'rm -rf "$w"' EXIT
 bad=""
 ctl() { HOME="$w" HIMMEL_CGROUP_STATE_DIR="$w/state" HIMMEL_CGROUP_ROOT="$w/cg" node "$repo/scripts/himmelctl/bin.js" cgroup "$@"; }
 
-printf 'Id=himmel-batch.slice\nManagedOOMMemoryPressure=kill\n\nId=systemd-oomd.service\nActiveState=inactive\n' >"$w/off.txt"
-printf 'Id=himmel-batch.slice\nManagedOOMMemoryPressure=kill\n\nId=systemd-oomd.service\nActiveState=active\n' >"$w/on.txt"
+capture() {
+    printf 'Id=%s\nManagedOOMMemoryPressure=auto\n\n' himmel.slice app.slice -.slice user.slice
+    printf 'Id=himmel-batch.slice\nManagedOOMMemoryPressure=kill\n\nId=systemd-oomd.service\nActiveState=%s\n' "$1"
+}
+capture inactive >"$w/off.txt"
+capture active >"$w/on.txt"
 
 echo "== precheck --host while oomd is inactive and a slice asks for kill"
 out="$(ctl precheck --host --show-from "$w/off.txt" 2>&1)"

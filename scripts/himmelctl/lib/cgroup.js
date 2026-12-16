@@ -266,7 +266,7 @@ function readUnits(o) {
   if (o.showFrom) {
     text = fs.readFileSync(o.showFrom, 'utf8');
   } else {
-    const args = (o.scope === 'user' ? ['--user'] : []).concat(['show'], o.units, ...['Id'].concat(o.props).map((p) => ['-p', p]));
+    const args = (o.scope === 'user' ? ['--user'] : []).concat(['show'], ...['Id'].concat(o.props).map((p) => ['-p', p]), ['--'], o.units);
     const r = spawnSync('systemctl', args, { encoding: 'utf8' });
     if (r.error || r.status !== 0) throw new Error(`systemctl ${args.join(' ')} failed: ${r.error ? r.error.message : r.stderr}`);
     text = r.stdout;
@@ -862,10 +862,58 @@ function readText(f) {
 
 const OOMD_UNITS = { user: ['himmel.slice', 'himmel-batch.slice', 'app.slice'], system: ['-.slice', 'user.slice', 'systemd-oomd.service'] };
 
+const gone = (err) => err.code === 'ENOENT' || err.code === 'ESRCH';
+
 function procNice(pid, procRoot) {
-  const stat = readText(path.join(procRoot, String(pid), 'stat'));
-  const n = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[16]);
-  return Number.isInteger(n) ? n : undefined;
+  if (!/^\d+$/.test(pid)) throw new Error(`malformed pid ${pid}`);
+  let stat;
+  try {
+    stat = fs.readFileSync(path.join(procRoot, pid, 'stat'), 'utf8');
+  } catch (err) {
+    if (gone(err)) return undefined;
+    throw err;
+  }
+  const nice = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[16];
+  if (!stat.includes(')') || !/^-?\d+$/.test(nice)) throw new Error(`malformed stat line for pid ${pid}`);
+  return Number(nice);
+}
+
+function workerWarnings(env) {
+  const warns = [];
+  const cannot = (what, err) => warns.push(`cannot inspect ${what} (${String(err.message).split('\n')[0]}), so a negative-nice worker would go unseen`);
+  const list = (dir) => {
+    try {
+      return fs.readdirSync(dir);
+    } catch (err) {
+      if (!gone(err)) cannot(dir, err);
+      return [];
+    }
+  };
+  let classes = {};
+  try {
+    classes = JSON.parse(fs.readFileSync(path.join(stateDir(env), 'cgroup-warden', 'classes.json'), 'utf8'));
+    if (!classes || typeof classes !== 'object' || Array.isArray(classes)) throw new Error('not an object');
+  } catch (err) {
+    classes = {};
+    if (err.code !== 'ENOENT') cannot('the worker classification', err);
+  }
+  const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
+  const uid = process.getuid();
+  const root = env.HIMMEL_CGROUP_ROOT || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service`;
+  const agents = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice');
+  for (const home of list(agents).filter((n) => n.startsWith('app-t3code-agents-'))) {
+    for (const unit of list(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n) && classes[n] === 'worker')) {
+      const dir = path.join(agents, home, unit);
+      try {
+        const pids = fs.readFileSync(path.join(dir, 'cgroup.procs'), 'utf8').split('\n').filter(Boolean);
+        const neg = pids.map((pid) => procNice(pid, procRoot)).filter((n) => n !== undefined && n < 0);
+        if (neg.length) warns.push(`worker ${unit} runs at nice ${Math.min(...neg)}, which outranks the desktop; operator runs: bash scripts/station-ops/cgroup-units.sh nice-recipe, then renice the worker to 10`);
+      } catch (err) {
+        if (fs.existsSync(dir)) cannot(`worker ${unit}`, err);
+      }
+    }
+  }
+  return warns;
 }
 
 function hostWarnings(o) {
@@ -876,6 +924,10 @@ function hostWarnings(o) {
     for (const scope of ['user', 'system']) {
       live = Object.assign(live, readUnits({ scope, units: OOMD_UNITS[scope], props: ['ManagedOOMMemoryPressure', 'ActiveState'], showFrom: o.showFrom }));
     }
+    const slices = OOMD_UNITS.user.concat(OOMD_UNITS.system).filter((u) => u.endsWith('.slice'));
+    const missing = slices.filter((u) => !(live[u] && live[u].ManagedOOMMemoryPressure));
+    if (!(live['systemd-oomd.service'] && live['systemd-oomd.service'].ActiveState)) missing.push('systemd-oomd.service');
+    if (missing.length) warns.push(`systemd state is incomplete: no observation for ${missing.join(' ')}`);
   } catch (err) {
     warns.push(`systemd state is unreadable (${String(err.message).split('\n')[0]})`);
   }
@@ -884,18 +936,7 @@ function hostWarnings(o) {
   if (kill.length && (!oomd || oomd.ActiveState !== 'active')) {
     warns.push(`ManagedOOMMemoryPressure=kill is set on ${kill.join(' ')} but systemd-oomd.service is ${(oomd && oomd.ActiveState) || 'unreadable'}, so nothing enforces it; operator runs: sudo systemctl enable --now systemd-oomd.service`); // t13b-ok: printed for the operator to run, never executed here
   }
-  const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
-  const uid = process.getuid();
-  const root = env.HIMMEL_CGROUP_ROOT || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service`;
-  const agents = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice');
-  const classes = readClasses(env);
-  for (const home of readDir(agents).filter((n) => n.startsWith('app-t3code-agents-'))) {
-    for (const unit of readDir(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n) && classes[n] === 'worker')) {
-      const neg = readText(path.join(agents, home, unit, 'cgroup.procs')).split('\n').filter(Boolean).map((pid) => procNice(pid, procRoot)).filter((n) => n !== undefined && n < 0);
-      if (neg.length) warns.push(`worker ${unit} runs at nice ${Math.min(...neg)}, which outranks the desktop; operator runs: bash scripts/station-ops/cgroup-units.sh nice-recipe, then renice the worker to 10`);
-    }
-  }
-  return warns;
+  return warns.concat(workerWarnings(env));
 }
 
 function status(o) {
@@ -1009,6 +1050,10 @@ function run(argv, env) {
     return 2;
   }
   const stage = f['--stage'];
+  if (f['--host'] && verb !== 'precheck') {
+    process.stderr.write(`himmelctl cgroup ${verb}: --host belongs to precheck\n${USAGE}\n`);
+    return 2;
+  }
   if (verb === 'reset' || verb === 'status') {
     try {
       return emit(verb === 'reset' ? reset({ env: e, cls: f['--class'] }) : status({ env: e }));
