@@ -25,7 +25,7 @@ printf 'old failure\n[LIVE-STATE] scheduler call: crontab -l\n' > "$logs/scripts
 echo "== run: the first suite passes with a live-state WARN, the second fails"
 out="$(cd "$w" && PATH="$w/realbin:$PATH" FAIL_LOG_DIR="$logs" SUITE_TIMEOUT=60 SUITE_JOBS=1 SUITE_LIVE_HARD="" \
     HIMMEL_TMP_ROOT="$w/tmp-root" env -u SUITE_TIER_MODE bash "$root/scripts/ci/run-shell-tests.sh" "$sb" 2>&1)"
-grep -E '^\[(PASS|FAIL|LIVE-STATE)' <<< "${out//$w/W}" | sed 's/^/  /'
+grep -E '^\[(PASS|FAIL|LIVE-STATE)' <<< "${out//$w/W}" | sed 's/^/  /' || tail -15 <<< "${out//$w/W}"
 grep -qE '^\[PASS\] .*test-macos-breakage\.sh' <<< "$out" || fail "the leaking suite did not print [PASS]"
 grep -qE '^\[FAIL\] .*test-run-shell-tests\.sh' <<< "$out" || fail "the failing suite did not print [FAIL]"
 
