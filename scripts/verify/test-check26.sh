@@ -362,9 +362,9 @@ has "26w: a waiver class is unread in this slice, never a pass" "$OUT" "unread w
 
 reset_sides
 pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
-side before "nap=30"
-side after1 "nap=30"
-side after2 "nap=30"
+side before "nap=3917"
+side after1 "nap=3917"
+side after2 "nap=3917"
 mode_file "observe
 "
 bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" > "$SUITE/term.out" 2>&1 &
@@ -373,7 +373,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(wc -l < "$STUB_LOG" | tr -d ' ')" -ge 3 ]
 kill -TERM "$cpid" 2>/dev/null
 wait "$cpid" 2>/dev/null
 sleep 0.5
-left=$(pgrep -x -f "sleep 30" | wc -l | tr -d ' ')
+left=$(pgrep -x -f "sleep 3917" | wc -l | tr -d ' ')
 check "26be: TERM leaves no side process alive" "$left" "0"
 check "26be: and removes the scratch dir" "$(find "$SUITE" -maxdepth 1 -name 'check26.*' | wc -l | tr -d ' ')" "0"  # gnu-ok: BSD find has -maxdepth
 
