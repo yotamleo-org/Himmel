@@ -890,6 +890,7 @@ test('the prompt carries the threat-model and accepted-residual rubric', () => {
   const seen = readFileSync(f.p.env, 'utf8');
   assert.match(seen, /`threat-model:` block/);
   assert.match(seen, /accepted-residual:/);
+  assert.match(seen, /never excuse a defect the change introduces/);
   assert.match(seen, /residual: <gap> no-ticket: <why>/);
 });
 
@@ -912,4 +913,12 @@ test('a thin-question NO-GO names how to re-ask at the same head, and that re-as
   const r = f.run(withHead(f, HEAD, 'again', '--supersedes', entry), { STUB_OUT: result(go(HEAD, `q${f.pr} asked for the diff; read it now.`)) });
   assert.equal(r.art.status, 'RECORDED', r.stderr + r.art?.reason);
   assert.match(readFileSync(f.p.env, 'utf8'), /This call supersedes earlier NO-GOs/);
+});
+
+test('three NO-GOs on one extensionless file raise the alert', () => {
+  const f = fixture();
+  seedNogos(f, 3, 'class: other\nclass-reason: build\nfinding: Makefile:3 the target is gone');
+  const r = f.run(withHead(f, HEADS[3], 'n3'));
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /file:Makefile \(3 heads\)/);
 });
