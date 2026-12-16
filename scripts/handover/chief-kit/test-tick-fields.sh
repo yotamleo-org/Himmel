@@ -889,6 +889,14 @@ fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
 contains 'verbose names the job, the fire time and the reason' "$fr_verbose" "armed-refused: handover-resume-bad fired $fr_t1 exit 24 (refused at fire time, nothing started)"
 contains 'verbose prefixes every row, not just the first' "$fr_verbose" "armed-refused: handover-resume-bad2 fired $fr_t3 exit 24 (refused at fire time, nothing started)"
 not_contains 'verbose never lists the exit-0 job' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" 'handover-resume-ok'
+{ fr_start gd "$fr_t1" "handover-resume-ok24"; fr_end gd "$fr_t1" 24 error
+  printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"ar-num","fired_at":"%s","task_name":42}\n' "$fr_t1"; fr_end ar-num "$fr_t1" 24 error
+  fr_start ar-nd "$fr_t1" "handover-resume-badts"; fr_end ar-nd "not-a-date" 24 error
+  printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"ar-inj","fired_at":"%s\\nfake-job","task_name":"handover-resume-inject"}\n' "$fr_t1"; fr_end ar-inj "$fr_t3" 24 error; } > "$fr_ledger"
+same 'a numeric task_name falls back to the run id, an unparsable ended_at is dropped and a fired_at with an embedded newline falls back to the end time' "$(armref_of)" "handover-resume-ok24@${fr_t1:0:16}Z,ar-num@${fr_t1:0:16}Z,handover-resume-inject@${fr_t3:0:16}Z"
+fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
+not_contains 'verbose lists nothing for the unparsable ended_at row' "$fr_verbose" 'handover-resume-badts'
+not_contains 'a newline in fired_at injects no extra row' "$fr_verbose" 'fake-job'
 rm -f "$fr_ledger"
 
 mkdir -p "$W/qbin" "$W/noenv"
