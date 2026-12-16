@@ -503,6 +503,7 @@ seed() {
     printf 'plain\ntext\n' > "$FIX/notes.cfg"
     printf '# header\nkeep\trow\n' > "$FIX/allow.tsv"
     printf '{\n  "keep": 1\n}\n' > "$FIX/conf.json"
+    printf '{\n  "keep": 1\n}\n' > "$FIX/nan.json"
     fg add -A && fg commit -q -m seed
     BASE_SHA="$(fg rev-parse HEAD)"
 }
@@ -622,6 +623,7 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     printf '#app { display: none; }\n' > "$FIX/ids.css"
     printf '# header\nkeep\trow\n# new comment\nadded-tsv\trow\ndo\t#tag\n' > "$FIX/allow.tsv"
     printf '{\n  "keep": 1,\n  "list": [\n    1\n  ],\n  "added": "json-row",\n  "last": 2\n}\n' > "$FIX/conf.json"
+    printf '{\n  "keep": NaN,\n  "added": 1,\n  "last": 2\n}\n' > "$FIX/nan.json"
     fg mv old-name.sh new-name.sh
     set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv) $(cat conf.json)"
 case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
@@ -651,6 +653,7 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*) echo
     mut m8 conf.json:6; mut_ok "(R-v13) a changed .json property line is blanked and the mutant fails"
     mut x15 conf.json:7; vrefused "(R-v4) a line whose blanking breaks JSON is mutate-invalid" mutate-invalid
     mut x16 conf.json:5; vrefused "(R-v4) a structural .json line is mutate-invalid" mutate-invalid
+    mut x17 nan.json:3; vrefused "(R-v4) a .json file left holding NaN is mutate-invalid" mutate-invalid
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
