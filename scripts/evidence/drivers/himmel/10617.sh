@@ -34,6 +34,7 @@ mkdir -p "$work/bsd" || fail "no shim directory"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\nu=; v=; out=\nwhile [ $# -gt 0 ]; do case $1 in -d) echo "date: illegal option -- d" >&2; exit 1 ;; -u) u=-u ;; -v*) v=${1#-v} ;; +*) out=$1 ;; esac; shift; done\n[ -n "$v" ] || exec %s $u ${out:+"$out"}\nn=${v#+}; n=${n%%[dD]}\n%s -u -v+0d +%%s >/dev/null 2>&1 && exec %s $u -v"+${n}d" ${out:+"$out"}\nexec %s $u -d "$n days" ${out:+"$out"}\n' "$real_date" "$real_date" "$real_date" "$real_date" >"$work/bsd/date"
 chmod +x "$work/bsd/date"
+[ "$(PATH="$work/bsd:$PATH" command -v date)" = "$work/bsd/date" ] || fail "the date shim is not the date the suite row resolves"
 line="$(sed -n '420p' "$suite")"
 # shellcheck disable=SC2016
 expr="$(printf '%s\n' "$line" | sed -n 's/.*--until "\(\$(date [^)]*)\)".*/\1/p')"
