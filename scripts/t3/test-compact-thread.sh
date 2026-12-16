@@ -119,20 +119,20 @@ scan
 eq 'CT1 scan exits 0' 0 "$rc"
 has 'CT1 cursor worker unmeasured' "$L_C1" "$out"
 has 'CT1 claudeAgent unmeasured' "$(line ACME-13 cl1 0 unmeasured claude_worker claudeAgent 400000)" "$out"
-has 'CT1 codex unmeasured' "$(line ACME-14 cx1 0 unmeasured codex_worker codex 250000)" "$out"
-has 'CT1 antigravity unmeasured' "$(line ACME-15 ag1 0 unmeasured antigravity_worker antigravity 250000)" "$out"
-has 'CT1 m1 (earlier reading, latest turn without one) unmeasured' "$(line ACME-16 m1 0 unmeasured codex_worker codex 250000)" "$out"
+has 'CT1 codex unmeasured' "$(line ACME-14 cx1 0 unmeasured codex_worker codex 258400)" "$out"
+has 'CT1 antigravity unmeasured' "$(line ACME-15 ag1 0 unmeasured antigravity_worker antigravity 500000)" "$out"
+has 'CT1 m1 (earlier reading, latest turn without one) unmeasured' "$(line ACME-16 m1 0 unmeasured codex_worker codex 258400)" "$out"
 eq 'CT1 no executed run: none' "DECISION n1 pth=n1-p1 k=0 instance=cursor none" "$(status n1)"
 eq 'CT1 legacy grok under its limit: none' "DECISION g1 pth=g1-p1 k=0 instance=grok none" "$(status g1)"
 lacks 'CT1 n1 and g1 are never woken' ' n1 pth=' "$out"
 lacks 'CT1 g1 is never woken' ' g1 pth=' "$out"
 
-EXPECT_T3C='WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=250000'
+EXPECT_T3C='WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400'
 has 'CT2 codex k=3 under its limit (third-compaction)' "$EXPECT_T3C" "$out"
 has 'CT2 claudeAgent k=3 with no reading is R2, not R3' 'WAKE t3-ctx ACME-20 t3cl pth=t3cl-p1 k=3 action=handover reason=third-compaction budget_role=claude_worker driver=claudeAgent limit=400000' "$out"
 lacks 'CT2 k=2 under the limit gives no wake' ' k2 pth=' "$out"
 
-has 'CT3 OR-A codex worker o3' 'WAKE t3-ctx ACME-30 o3 pth=o3-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=250000' "$out"
+has 'CT3 OR-A codex worker o3' 'WAKE t3-ctx ACME-30 o3 pth=o3-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400' "$out"
 legacy="$(bash "$TABLE" --doc "$doc" --over-limit)"
 grep -Eq $'\to3\t' <<< "$legacy" || bad 'CT3 --over-limit also lists o3'
 grep -Eq $'\to2\t' <<< "$legacy" || bad 'CT3 control: --over-limit lists o2'
@@ -146,7 +146,7 @@ for id in s1 ar1 dup chf crd dfl cch; do
     lacks "CT4 $id never appears in a scan" " $id pth=" "$out"
 done
 lacks 'CT4 the ask thread is not in a scan' ' a1 pth=' "$out"
-has 'CT4 an Antigravity design thread is eligible' "$(line ACME-42 dsg 3 'handover reason=third-compaction' antigravity_worker antigravity 250000)" "$out"
+has 'CT4 an Antigravity design thread is eligible' "$(line ACME-42 dsg 3 'handover reason=third-compaction' antigravity_worker antigravity 500000)" "$out"
 has 'CT4 a grok design thread is eligible' "$(line ACME-45 dg 3 'handover reason=third-compaction' grok_worker grok 180000)" "$out"
 
 rf="$(records_file)"
@@ -158,7 +158,7 @@ scan
 eq 'CT5 a rotation wakes again' 'WAKE t3-ctx ACME-12 c1 pth=c1-p2 k=0 action=unmeasured budget_role=grok_worker driver=cursor limit=180000' "$out"
 set_k t3c 4
 scan
-has 'CT5 k 3 to 4 wakes' 'WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=4 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=250000' "$out"
+has 'CT5 k 3 to 4 wakes' 'WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=4 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400' "$out"
 set_k t3c 3
 scan
 has 'CT5 k 4 to 3 wakes' "$EXPECT_T3C" "$out"

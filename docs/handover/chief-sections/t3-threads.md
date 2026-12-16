@@ -59,8 +59,8 @@ A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` o
 on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
-A UI thread is woken for compaction at its harness's ordinary limit: 200000 on Claude
-(`claude_standard`), 250000 on Codex and Antigravity. There is no separate `design` role.
+A UI thread is woken for compaction at its harness's ordinary limit: 400000 on Claude
+(`claude_standard`), 258400 on Codex and 500000 on Antigravity. There is no separate `design` role.
 
 ### A T3 worker's context wake: compact in place, or hand over
 
