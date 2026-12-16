@@ -141,6 +141,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../../lib/git-clean.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/git-clean.sh - refusing (the git environment must be scrubbed first)" >&2; exit 1; }
 declare -F git_env_scrub >/dev/null 2>&1 || { echo "auto-go: scripts/lib/git-clean.sh defines no git_env_scrub - refusing" >&2; exit 1; }
 git_env_scrub || { echo "auto-go: cannot scrub the git environment - refusing" >&2; exit 1; }
+# shellcheck source=../../lib/flock.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/flock.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/flock.sh - refusing" >&2; exit 2; }
+declare -F himmel_flock >/dev/null 2>&1 || { echo "auto-go: no flock program or perl on PATH - refusing" >&2; exit 2; }
 JQ_W='def W: .workers;'
 ANCHOR="${AUTO_GO_ANCHOR:-$(cd "$HERE/../../.." && pwd)}"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
@@ -638,7 +642,7 @@ fi
 
 mkdir -p "$ROOT/$SCOPE" || fail 9 'cannot open exact-head GO lock'
 exec 8>>"$ROOT/$SCOPE/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
-flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
+himmel_flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
 if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
     prior=$(jq -cs --argjson pr "$PR" --arg head "$SHA" --arg worker "$WORKER" --arg file "$ROOT/.locks/go/$PR.$SHA" \
         '[.[] | select(.outcome == "go" and .pr == $pr and .head == $head and .worker == $worker and .go_file == $file)] | last // {}' "$AUDIT") || fail 9 'cannot reconcile existing GO audit'
