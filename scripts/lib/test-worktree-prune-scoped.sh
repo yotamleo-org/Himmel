@@ -95,6 +95,27 @@ check "'..' after a missing directory does not escape the base" test -d "$admin/
 check "'..' after a symlink resolves physically" test -d "$admin/linkdots-wt"
 check "a dangling symlink under the base is not containment" test -d "$admin/dangling-wt"
 check "a symlinked admin entry survives" test -L "$admin/real-wt"
+
+mkdir -p "$tmp/job" "$tmp/job
+"
+ln -s "$tmp/job
+" "$tmp/job-link"
+plant scope-wt "$tmp/job/gone/.git"
+worktree_prune_under "$repo" "$tmp/job
+"
+rc=$?
+check "a trailing newline in the scope does not prune under the stripped path" test -d "$admin/scope-wt"
+check "a newline in the scope is refused" test "$rc" -ne 0
+plant scope-link-wt "$tmp/job/gone/.git"
+worktree_prune_under "$repo" "$tmp/job-link"
+check "a scope resolving to a newline directory does not prune under the stripped path" test -d "$admin/scope-link-wt"
+plant case-wt "$tmp/Scratch/missing/.git"
+(shopt -s nocasematch; . "$LIB_DIR/worktree-prune-scoped.sh"; worktree_prune_under "$repo" "$tmp/scratch")
+check "nocasematch does not make a differently-cased sibling match" test -d "$admin/case-wt"
+plant malformed-wt "$tmp/scratch/nonexistent-not-a-gitfile"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "a gitdir not ending in /.git is preserved" test -d "$admin/malformed-wt"
+
 plant moved-wt "$tmp/scratch/gone/.git"
 mv "$admin" "$tmp/real-worktrees"
 ln -s "$tmp/real-worktrees" "$admin"
