@@ -12048,6 +12048,7 @@ test("S1h-spent: round-critical refuses a decision a reset consumed, by its numb
   }
   decide(t.specs, 1601, OP(1601));
   expect((await critical(true, t.specs, "O1", 1601, SPEND)).err, "control: a fresh decision rules it").toBe("");
+  expect(rowsOf(t.specs, "critical")).toHaveLength(1);
   expect(await status(t.specs)).toMatchObject({ invalid: [] });
 });
 
