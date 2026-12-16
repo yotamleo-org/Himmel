@@ -10,6 +10,7 @@ bin="$w/bin"; mkdir -p "$bin"
 for t in bash cat dirname basename readlink perl lsof sed head sleep pgrep ps awk tr wc mkdir chmod rm date stat id uname mktemp grep kill env df mount cut sort find ls mv cp touch printf node; do
   p="$(command -v "$t" 2>/dev/null)" && [ -x "$p" ] && ln -s "$p" "$bin/$t"
 done
+holder="" other=""
 trap 'kill "$holder" "$other" 2>/dev/null; rm -rf "$w"' EXIT
 export PATH="$bin" HIMMEL_TMP_ROOT="$w"
 [ -z "$(command -v flock)" ] || { echo "setup: flock is still on the PATH"; exit 2; }
@@ -23,14 +24,16 @@ id=ev7252
 mkdir -p "$root/bulk-$id"
 bash -c 'exec 9>"$1"; "$2" -n 9 || exit 1; echo $$ > "$3"; exec sleep 60' _ "$root/bulk-$id.lock" "$fb" "$root/bulk-$id/pid" &
 holder=$!; disown "$holder"
-sleep 1
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$root/bulk-$id/pid" ] && break; sleep 1; done
+[ -s "$root/bulk-$id/pid" ] || { echo "setup: the holder never took the lock"; exit 2; }
 bad=""
 echo "== a pid-file pid that is NOT the lock holder"
 sleep 60 & other=$!; disown "$other"
 echo "$other" > "$root/bulk-$id/pid"
-bash "$bc" --cancel "$id" 2>&1 | sed "s|$w|<scratch>|g;s/^/   /"; rc=${PIPESTATUS[0]}
+out="$(bash "$bc" --cancel "$id" 2>&1)"; rc=$?
+printf '%s\n' "$out" | sed "s|$w|<scratch>|g;s/^/   /"
 echo "   exit $rc, bystander alive: $(kill -0 "$other" 2>/dev/null && echo yes || echo no)"
-[ "$rc" = 3 ] && kill -0 "$other" 2>/dev/null || bad="$bad bystander-signalled-or-wrong-exit"
+[ "$rc" = 3 ] && [[ $out == *"not the lock holder"* ]] && kill -0 "$other" 2>/dev/null || bad="$bad bystander-signalled-or-wrong-exit"
 echo "== the real holder"
 echo "$holder" > "$root/bulk-$id/pid"
 bash "$bc" --cancel "$id" 2>&1 | sed "s|$w|<scratch>|g;s/^/   /"; rc=${PIPESTATUS[0]}

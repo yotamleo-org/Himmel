@@ -70,7 +70,7 @@ lock_holder() {
     [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$2" ]
   else
     want="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
-    got="$(lsof -a -p "$1" -d 9 -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
+    got="$(PATH="$PATH:/usr/sbin" lsof -a -p "$1" -d 9 -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
     [ -n "$got" ] && [ "$got" = "$want" ]
   fi
 }
