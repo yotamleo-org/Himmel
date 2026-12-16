@@ -19,5 +19,5 @@ PROC_QUERY_PORTABLE=1 PATH="$w/bin:$PATH" bash scripts/handover/chief-kit/fleet-
     || fail "control init failed: $(head -c 300 "$w/err")"
 fam=$(jq -r '.family // empty' "$w/m/fleet-control.json" 2>/dev/null)
 [ "$fam" = 00000000-0000-4000-8000-00000000abcd ] || fail "family was not the lowercased uuidgen value"
-echo 'control init on a host without procfs took the family id from uuidgen, lowercased.'
+echo 'no procfs: control init took the family id from uuidgen: ok'
 echo 'EVIDENCE-CLAIM holds'
