@@ -25,7 +25,8 @@ echo "1. probe killed during the artifact download"
 run timeout -s KILL 2 bash "$probe" >/dev/null 2>&1
 rc=$?
 left="$(ls -A "$work/tmp")"
-echo "   exit $rc, temp folder: ${left:+has leftovers}${left:-empty}"
+if [ -z "$left" ]; then state=empty; else state="has leftovers"; fi
+echo "   exit $rc, temp folder: $state"
 [ "$rc" = 137 ] || fail "the probe was not killed at its bound"
 [ -z "$left" ] || fail "the killed probe left scratch in the temp folder"
 
@@ -34,7 +35,8 @@ echo "2. next full run"
 out="$(run bash "$probe" 2>/dev/null)"
 extra="$(find "$work/state" -mindepth 1 ! -name seen ! -name seen.lock)"
 echo "   $out"
-echo "   extra files beside the seen file: ${extra:+some}${extra:-none}"
+if [ -z "$extra" ]; then state=none; else state=some; fi
+echo "   extra files beside the seen file: $state"
 case "$out" in "red-main run 900 unknown: no failing-suite list"*) ;; *) fail "the full run did not report the red run" ;; esac
 [ -z "$extra" ] || fail "scratch was left beside the seen file"
 [ -z "$(ls -A "$work/tmp")" ] || fail "the full run left scratch in the temp folder"
