@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { isTicketKey } from "./router";
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +46,11 @@ const CWD_DENIES = [".claude", ".mcp.json", "CLAUDE.md", "_CLAUDE.md"];
 function canonRoot(path: string, what: string): string {
   if (lstatSync(path).isSymbolicLink()) throw new Error(`bridge envelope: the ${what} ${path} is a symlink; the sandbox binds the resolved path, so a symlinked root is refused`);
   return realpathSync(path);
+}
+function ensureOutgoing(bridgeRoot: string): string {
+  const path = join(bridgeRoot, "outgoing");
+  try { mkdirSync(path, { mode: 0o700 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+  return path;
 }
 function canonPath(path: string): string {
   try { return realpathSync(path); } catch { return join(realpathSync(dirname(path)), basename(path)); }
@@ -226,7 +231,7 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
   const primary = canonRoot(o.primary ?? primaryCheckout(), "primary checkout");
   const bRoot = canonRoot(o.bridgeRoot ?? defaultRoot(), "bridge root");
   const own = canonRoot(sessionDirOf(bRoot, sp.session), "session folder");
-  const outgoing = canonRoot(join(bRoot, "outgoing"), "outgoing folder");
+  const outgoing = canonRoot(ensureOutgoing(bRoot), "outgoing folder");
   const himmelDir = canonMaybe(o.himmelDir ?? join(home, ".himmel"));
   const vault = !sp.routed && cwd !== primary ? cwd : null;
   const vaultGit = vault ? gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], vault) : null;
