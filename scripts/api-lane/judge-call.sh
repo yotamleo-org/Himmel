@@ -384,7 +384,7 @@ if { [ "$RC" -eq 0 ] && [ -z "$STATUS" ]; } || { [ "$STATUS" = ERROR ] && [ "$RC
   elif [ "$RC" -eq 0 ]; then STATUS=ERROR
   fi
   if [ "$STATUS" = VERDICT ] && [ "$VERDICT" = GO ] && [ -n "$REPEATED" ] &&
-      ! tr -d '\r' < "$EVID" | grep -E '^repeat-ruling: (simplify|cut|defer) +[^ ]' >/dev/null; then
+      ! tr -d '\r' < "$EVID" | grep -E '^repeat-ruling: (simplify|cut|defer)[[:space:]]+[^[:space:]]' >/dev/null; then
     STATUS=UNRECORDED REASON="the branch is repeating; a GO needs its own line repeat-ruling: (simplify|cut|defer) <why>"
   fi
   if [ "$STATUS" = VERDICT ]; then

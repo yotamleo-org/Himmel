@@ -927,7 +927,7 @@ test('a GO on a repeating branch without a valid repeat-ruling: line is UNRECORD
   const f = fixture();
   seedNogos(f, 3);
   const args = withHead(f, HEADS[3], 'n3', '--repeat-note', 'cut the flag parser is going away');
-  for (const line of ['all sound', 'repeat-ruling: continue as is', 'repeat-ruling: cut', '- repeat-ruling: cut drop the flag parser']) {
+  for (const line of ['all sound', 'repeat-ruling: continue as is', 'repeat-ruling: cut', 'repeat-ruling: cut \t\nseen','- repeat-ruling: cut drop the flag parser']) {
     const r = f.run(args, { STUB_OUT: result(go(HEADS[3], line)) });
     assert.equal(r.art.status, 'UNRECORDED', `${line}: ${r.stderr}`);
     assert.match(r.art.reason, /needs its own line repeat-ruling/);
