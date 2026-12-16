@@ -12,13 +12,13 @@ refuse() {
     [ "$rc" = "$expected" ] && [[ $out == *"$reason"* ]] || fail "expected $expected ($reason), got $rc: $out"
     echo "refused ($rc): $reason"
 }
-unset HIMMEL_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY T3_THREAD_ID
+unset HIMMEL_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID T3_THREAD_ID
 w=$(mktemp -d "$HOME/branch-review.XXXXXX") || fail "scratch directory" # prim-ok: the sandbox provides a private disk-backed HOME
 trap 'rm -rf "$w"' EXIT
 export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH=$w/lane-policy.json
 export HOME=$w TMPDIR=$w HIMMEL_TMP_ROOT=$w/disk HANDOVER_DIR=$w/records HIMMELCTL_CACHE_DIR=$w/cache
 export PATH="$w/bin:$PATH" USER_SLUG=tester HIMMEL_ROUTE_LEDGER=$w/routes CR_LEDGER=$w/réview/himmel/.git/cr-critic-scores.jsonl
-export CLAUDE_CODE_SESSION_ID=11111111-2222-3333-4444-555555555555
+export T3_THREAD_ID=11111111-2222-3333-4444-555555555555
 logs=$w/cache/launch-logs
 mkdir -p "$logs" "$w/bin" "$w/disk" "$w/records" "$w/.config/himmel" "$w/réview/himmel/scripts/"{api-lane,handover/chief-kit}
 openssl rand -hex 32 > "$w/.config/himmel/go-hmac.key"
@@ -126,7 +126,7 @@ for f in "$logs/judge-call-good.json" "$logs/judge-question-good.txt" "$src"; do
 done
 echo 'role=worker branch=feat/review model=claude-opus-5-5' > "$logs/author.log"
 refuse 6 'matches author family' bind_trust
-echo "role=worker branch=feat/review session_id=$CLAUDE_CODE_SESSION_ID" > "$logs/author.log"
+echo "role=worker branch=feat/review session_id=$T3_THREAD_ID" > "$logs/author.log"
 refuse 6 'written by an author session' bind_trust
 rm "$logs/author.log"
 cp "$w/routes" "$w/save"
