@@ -120,7 +120,7 @@ const CLASSES = [
   ["fail-open", /fail[- ]open|fails open|fail[- ]closed|fails closed|swallow(s|ed)? (the )?(error|failure)|on parse error|unparsable|malformed .* (allow|pass)/i],
   ["timeout", /\btime-?outs?\b|\bhangs?\b|\bhung\b|unbounded (wait|loop|retry)|no (deadline|bound)/i],
   ["quoting-tokenization", /unquoted|quoting|quote[sd]? |word[- ]split|tokeni[sz]|glob(bing)?|\beval\b|shell[- ]inject|splits? on (space|whitespace)|IFS/i],
-  ["portability", /bash 3\.2|macos|bsd|\bgnu\b|busybox|portab|powershell|\.ps1|windows|crlf/i],
+  ["portability", /bash 3\.2|macos|bsd|\bgnu\b|busybox|portab|crlf/i],
   ["docs-drift", /\bdocs?\b.*(stale|out of date|drift|disagree)|stale (doc|comment|reference)|readme|comment (says|claims)/i],
   ["race-lock", /\brace\b|toctou|concurren|\batomic(ally)?\b|\bflock\b|lock (contention|file race)/i],
 ];
