@@ -82,14 +82,14 @@ async function pageSide() {
   const msg = () => (g.__msgs as () => Record<string, string>)().JIRA_EMAIL;
 
   reply = { name: "JIRA_EMAIL", status: "set" };
-  live[0].value = "me@example.com"; live[1].value = "typed-not-saved-yet"; live[2].value = "PROJ";
+  live[0].value = "typed-and-saved"; live[1].value = "typed-not-saved-yet"; live[2].value = "PROJ";
   await save("JIRA_EMAIL");
   check("saving one secret clears only that field", live[0].value === "");
   check("the other typed fields are kept", live[1].value === "typed-not-saved-yet" && live[2].value === "PROJ");
   check("a clean save reads plain saved", msg() === "saved");
 
   reply = { name: "JIRA_EMAIL", status: "set", audit: "failed" };
-  live[0].value = "me@example.com";
+  live[0].value = "typed-and-saved";
   await save("JIRA_EMAIL");
   check("a save with a failed audit write still reads saved", /^saved\b/.test(msg() ?? ""));
   check("and names the audit failure on the row", /audit/i.test(msg() ?? "") && /fail/i.test(msg() ?? ""));
