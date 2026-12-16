@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: bulk-call.sh --cancel finds the task-lock holder without flock on the PATH and without /proc (lsof stands in), signals only that holder, and refuses a pid that merely sits in the pid file.
-# not-shown: the real API call and a Linux /proc host (the same driver takes the /proc branch there); the full bulk-call suite covers the call paths
+# not-shown: the real API call and the /proc branch of a Linux host (the driver runs a copy of the tree with /proc/ renamed, so every host takes the no-procfs path); the full bulk-call suite covers both
 # mutate: scripts/api-lane/bulk-call.sh:73
 set -u
 repo="$PWD"
@@ -14,6 +14,10 @@ trap 'kill "$holder" "$other" 2>/dev/null; rm -rf "$w"' EXIT
 export PATH="$bin" HIMMEL_TMP_ROOT="$w"
 [ -z "$(command -v flock)" ] || { echo "setup: flock is still on the PATH"; exit 2; }
 fb="$repo/scripts/lib/flock-fallback/flock"
+tree="$w/tree"
+{ mkdir -p "$tree" && cp -R "$repo/scripts" "$tree/"; } || { echo "setup: cannot copy scripts/"; exit 2; }
+bc="$tree/scripts/api-lane/bulk-call.sh"
+sed 's#/proc/#/noproc/#g' "$repo/scripts/api-lane/bulk-call.sh" > "$bc" || { echo "setup: cannot hide /proc"; exit 2; }
 root="$(cd "$w" && pwd -P)/claude-$(id -u)"; mkdir -p "$root"; chmod 700 "$root"
 id=ev7252
 mkdir -p "$root/bulk-$id"
@@ -24,12 +28,12 @@ bad=""
 echo "== a pid-file pid that is NOT the lock holder"
 sleep 60 & other=$!; disown "$other"
 echo "$other" > "$root/bulk-$id/pid"
-bash "$repo/scripts/api-lane/bulk-call.sh" --cancel "$id" 2>&1 | sed 's/^/   /'; rc=${PIPESTATUS[0]}
+bash "$bc" --cancel "$id" 2>&1 | sed 's/^/   /'; rc=${PIPESTATUS[0]}
 echo "   exit $rc, bystander alive: $(kill -0 "$other" 2>/dev/null && echo yes || echo no)"
 [ "$rc" = 3 ] && kill -0 "$other" 2>/dev/null || bad="$bad bystander-signalled-or-wrong-exit"
 echo "== the real holder"
 echo "$holder" > "$root/bulk-$id/pid"
-bash "$repo/scripts/api-lane/bulk-call.sh" --cancel "$id" 2>&1 | sed 's/^/   /'; rc=${PIPESTATUS[0]}
+bash "$bc" --cancel "$id" 2>&1 | sed 's/^/   /'; rc=${PIPESTATUS[0]}
 sleep 1
 echo "   exit $rc, holder alive: $(kill -0 "$holder" 2>/dev/null && echo yes || echo no)"
 [ "$rc" = 0 ] && ! kill -0 "$holder" 2>/dev/null || bad="$bad holder-not-cancelled"
