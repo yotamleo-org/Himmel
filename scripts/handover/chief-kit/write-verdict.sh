@@ -578,7 +578,7 @@ if [ "$ANSWER" = GO ]; then
                     echo "write-verdict: the repeat-ruling: '$ruled' is copied from the question file; choose simplify, cut or defer and say why in your own words - nothing was written" >&2
                     exit 2 ;;
             esac
-        done < <(grep '^repeat-ruling:' "$EVIDENCE")
+        done < <(tr -d '\r' < "$EVIDENCE" | grep '^repeat-ruling:')
     fi
     misplaced=$(tr -d '\r' < "$EVIDENCE" | awk '/^## / { past = 1; next } past && /^(- )?[^[:space:]]+@[^[:space:]]+ follow-up:[^[:space:]]+ attest:/ { print; exit }')
     if [ -n "$misplaced" ]; then
