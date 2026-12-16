@@ -4,7 +4,7 @@ import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
 import type { EventRow, IssueSnap, Lease, OperatorRow, RequestRow, RulingRow } from './types.js';
-import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks } from './request-queue.js';
+import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks, requiredParent, voidedRequests } from './request-queue.js';
 import { boundAdd, boundRemoval, holdsBoth, keyNewestDecision, landed, newerElsewhere, observedOf, reached, repairOf, routeOf, untouched, type VoidRow } from './rule-apply.js';
 import { admissionsOrNull, type Ctx, f, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
 
@@ -170,8 +170,9 @@ export function state(ctx: Ctx): StateOut {
   let oldestOpen: string | null = null;
   const pendingKeys = new Set<string>();
   if (l.requests.bad.length) s.integrity.push(...l.requests.bad.map((b) => `requests.jsonl ${b}`));
+  const voided = new Set(voidedRequests(l).map((q) => q.req));
   for (const r of latestOrEmpty(l.requests).values()) {
-    if (r.state === 'open') {
+    if (r.state === 'open' || voided.has(r.req)) {
       open.push(r.req);
       pendingKeys.add(r.key);
       if (oldestOpen === null || r.ts < oldestOpen) oldestOpen = r.ts;
@@ -208,14 +209,13 @@ function remainderConflicts(l: Loaded, issues: Map<string, IssueSnap> | null, re
   const rulingOf = new Map<string, RulingRow>();
   for (const r of l.rulings.verified) rulingOf.set(r.req, r);
   const newest = new Map<string, RequestRow>();
-  for (const q of [...latestOrEmpty(l.requests).values()].sort((a, b) => a.ts.localeCompare(b.ts))) {
+  for (const q of latestOrEmpty(l.requests).values()) {
     if (q.verb === 'INTAKE' && q.to_v === current && !q.state.startsWith('withdrawn:')) newest.set(q.key, q);
   }
   const out: RemainderConflict[] = [];
   for (const q of newest.values()) {
-    const ev = (q.evidence ?? {}) as { follow_up_of?: unknown; remainder?: unknown };
-    if (ev.remainder !== true || typeof ev.follow_up_of !== 'string') continue;
-    const parentKey = ev.follow_up_of;
+    const parentKey = requiredParent(q);
+    if (parentKey === null) continue;
     const parent = issues?.get(parentKey);
     const child = issues?.get(q.key);
     if (issues && parent && (terminalOf(parent) !== null || !parent.fixVersions.includes(current))) continue;
@@ -268,7 +268,7 @@ function unfinishedOf(rulings: Chain<RulingRow>, events: EventRow[], operator: O
     const refused = events.some((e) => e.kind === 'ruled' && e.ruling === r.id && e.readback === 'mismatch');
     const newer = newerElsewhere(operator, r);
     const both = holdsBoth(r, snap.fixVersions);
-    if (!refused && !newer && (both ? boundAdd : boundRemoval)(ctx.env, r, snap.fixVersions)) return replay;
+    if (!refused && !newer && (both ? boundAdd : boundRemoval)(ctx.env, ctx.release, r, snap.fixVersions)) return replay;
     const route = routeOf(ctx.release, r, snap.fixVersions, newer, declared);
     const next = route?.void ? (route.repair?.line ?? `${route.why}; the replay voids it and writes nothing`) : route ? route.why : repairOf(ctx.release, r, false, snap.fixVersions);
     return { ...base, status: 'blocked', owner: 'chief', next, observed: observedOf(r, snap.fixVersions, 'mirror') };

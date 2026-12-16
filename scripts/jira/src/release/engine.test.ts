@@ -371,7 +371,7 @@ describe('release engine', () => {
     const journalFile = () => join(root, 'version-writes.jsonl');
     const withJournal = (c: Ctx): Ctx => ({ ...c, env: { ...c.env, HIMMEL_VERSION_WRITES: journalFile() } });
     const journal = (row: Record<string, unknown>) => writeFileSync(journalFile(), `${JSON.stringify(row)}\n`, { flag: 'a' });
-    const rmWrite = (extra: Record<string, unknown> = {}) => ({ ts: '2026-10-21T10:00:01.000Z', key: 'K-2', from: ['v1'], to: [], mechanism: 'rm-apply', entry: '5001', ...extra });
+    const rmWrite = (extra: Record<string, unknown> = {}) => ({ ts: '2026-10-21T10:00:01.000Z', key: 'K-2', from: ['v1'], to: [], mechanism: 'rm-apply', entry: '5001', release: 'R1', ruling: 'R-R1-0001', ...extra });
 
     const decide = (at: string, keys: string[], op: string, from_v: string | null, to_v: string | null) =>
       operatorDecision({ ...ctx(), now: () => new Date(at) }, { decision: '151', keys, op, from_v, to_v, verbatim: 'x' });
@@ -453,6 +453,73 @@ describe('release engine', () => {
       expect(jira.fv.get('K-2')).toEqual([]);
       expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
       expect(state(ctx()).unfinished_rulings[0]).toMatchObject({ status: 'blocked', owner: 'chief' });
+    });
+
+    it('a second release removing the same key from the same version does not stand in for this ruling\'s own removal', async () => {
+      const { r } = await interrupted();
+      jira.fv.set('K-2', ['v1']);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v1'] }]);
+      const c2 = (env: Record<string, string> = {}): Ctx => ({ ...ctx(env), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key'), now: () => new Date('2026-10-21T10:00:02.000Z') });
+      const rm2 = { ...rmEnv, HIMMEL_RM_RELEASE: 'R2' };
+      declare(c2(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R2 = v1 + v2', mode: 'observe' });
+      leaseAcquire(c2(rm2), { expectEpoch: 0, doc: DOC, session: 'rm-2' });
+      const q2 = request(c2(), { verb: 'INTAKE', key: 'K-2', from_v: 'v1', to_v: null, why: 'w', evidence: {}, from: 'console' });
+      claim(c2(rm2));
+      const r2 = rule(c2(rm2), { req: q2.req, outcome: 'BACKLOG', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer', reason: 'R2 sends it back', supersedes: [], authority: { kind: 'rm', ref: null } });
+      await apply(c2(rm2), r2.id);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      jira.entries.set('K-2', '5002');
+      journal(rmWrite({ ts: '2026-10-21T10:00:02.000Z', entry: '5002', release: 'R2', ruling: r2.id }));
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+      const writes = jira.writes;
+      expect(state(withJournal(ctx())).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
+      const lines = await rmRun(withJournal(ctx()), noJudge);
+      expect(lines.join('\n')).toMatch(new RegExp(`PENDING ${r.id}: .*partly applied`));
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+    });
+
+    describe('a request left ruled by a fault between its ruling\'s void and its reopen', () => {
+      const hold: Judge = async ({ requests }) => requests.map((q) => ({ req: q.req, outcome: 'HOLD', reason: 'wait' }));
+      const requestState = (req: string) => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.filter((x) => x.req === req).at(-1)?.state;
+
+      async function ruledNeverLanded() {
+        await setup();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+        const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+        claim(ctx(rmEnv));
+        const r = admit(q.req);
+        leaseRelease(ctx(rmEnv));
+        return { q, r };
+      }
+
+      it.skipIf(RUNS_AS_ROOT)('is open work on the next run, which hands it to the judge instead of saying nothing is pending', async () => {
+        const { q, r } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        expect(requestState(q.req)).toBe(`ruled:${r.id}`);
+        expect(readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified.at(-1)).toMatchObject({ id: r.id, phase: 'void' });
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+        const lines = await rmRun(ctx(), hold);
+        expect(lines).not.toContain('RM-RUN R1: nothing pending');
+        expect(lines.join('\n')).toContain(`HELD ${q.req}`);
+        expect(jira.writes).toBe(0);
+      });
+
+      it('is not reopened while its ruling is applied or receipted', async () => {
+        await setup();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+        const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+        claim(ctx(rmEnv));
+        const r = admit(q.req);
+        await apply(ctx(rmEnv), r.id);
+        leaseRelease(ctx(rmEnv));
+        expect(requestState(q.req)).toBe(`ruled:${r.id}`);
+        expect(state(ctx()).requests.open).toEqual([]);
+        expect(await rmRun(ctx(), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+        expect(requestState(q.req)).toBe(`ruled:${r.id}`);
+      });
     });
 
     it('U5: repeated rm-runs on an unchanged blocked move record the mismatch once; the lease still advances and the later replay is not suppressed', async () => {
@@ -598,6 +665,9 @@ describe('release engine', () => {
       ['a later Fix Version entry by someone else (known only live: state reads replay until a run refuses it)', () => { jira.entries.set('K-2', '5002'); journal(rmWrite()); }, 'replay'],
       ['a journal row from before the ruling', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ ts: '2026-10-21T09:00:00.000Z' })); }],
       ['a hand write in the journal, not the RM\'s', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ mechanism: 'hand' })); }],
+      ['a journal row of another release', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ release: 'R2' })); }],
+      ['a journal row of another ruling of this release', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ ruling: 'R-R1-0099' })); }],
+      ['a journal row that names no release and no ruling', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ release: undefined, ruling: undefined })); }],
       ['a journal row for another key', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ key: 'K-9' })); }],
       ['a journal row whose resulting set is not the one Jira shows', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ to: ['v3'] })); }],
       ['no journal at all (a lost response never reached the hook)', () => { jira.entries.set('K-2', '5001'); }],
@@ -1609,7 +1679,7 @@ describe('nothing leaves a version (S2)', () => {
   it('an intent interrupted after the add reads as replay for the release manager, and the replay finishes with the remove (P2)', async () => {
     const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
     expect([...(checked.fv.get('K-4') ?? [])].sort()).toEqual(['v1', 'v2']);
-    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002' });
+    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002', release: 'R1', ruling: 'R-R1-0001' });
     checked.entries.set('K-4', '5002');
     expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'replay', owner: 'release-manager', next: 'jira release rm-run R1' }]);
     expect(state(withJournal(ctx())).unfinished_rulings.filter((u) => u.status === 'blocked')).toEqual([]);
@@ -1618,6 +1688,19 @@ describe('nothing leaves a version (S2)', () => {
     expect(checked.order.at(-1)).toBe('remove v2');
     mirror([{ key: 'K-4', fixVersions: ['v1'] }]);
     expect(state(withJournal(ctx())).unfinished_rulings).toEqual([]);
+  });
+
+  it.each([
+    ['another release', { release: 'R2' }],
+    ['another ruling', { ruling: 'R-R1-0099' }],
+    ['no identity', { release: undefined, ruling: undefined }],
+  ])('an add in the journal that belongs to %s does not read as this ruling\'s own add', async (_name, other) => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002', release: 'R1', ruling: 'R-R1-0001', ...other });
+    checked.entries.set('K-4', '5002');
+    expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'blocked', owner: 'chief' }]);
+    await rmRun(withJournal(ctx()), noJudge);
+    expect([...(checked.fv.get('K-4') ?? [])].sort()).toEqual(['v1', 'v2']);
   });
 
   it('the repair route of a door ruling holding both ends: VOID and the one --chief-reason request, which the door then finishes add-first (P1, X2, T5)', async () => {

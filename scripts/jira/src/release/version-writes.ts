@@ -4,7 +4,10 @@ import { underTmp } from '../commands/admissions-ledger.js';
 import { releaseRoot } from './paths.js';
 import { isTestProject } from '../live-test-guard.js';
 
-export interface VersionWriteRow { ts: string; key: string; from: string[]; to: string[]; mechanism: string; entry: string }
+export interface VersionWriteRow { ts: string; key: string; from: string[]; to: string[]; mechanism: string; entry: string; release?: string; ruling?: string }
+
+/** The release and ruling a machine write is made for; the journal row carries both. */
+export interface WriteBinding { release: string; ruling: string }
 
 export interface WriterRow { site: string; mechanism: string; machine: boolean }
 
@@ -47,6 +50,7 @@ export interface PreRead {
   key: string | null;
   set: string[];
   entry: bigint | null;
+  binding?: WriteBinding;
 }
 
 interface ChangelogItem { field: string; fromString?: string | null; toString?: string | null }
@@ -89,8 +93,18 @@ export function journalPath(env: Record<string, string | undefined> = process.en
 
 /** An explicit machine writer wins over the variable; a hand path reads the variable; unset is hand. */
 export function mechanismOf(writer: string | undefined, env: Record<string, string | undefined> = process.env): string {
-  if (writer && writer !== 'hand') return writer;
+  if (writer && writer !== 'hand') return writer.split('@')[0];
   return env.HIMMEL_VERSION_WRITER?.trim() || 'hand';
+}
+
+/** A writer name that also names the release and ruling the write is for: `<mechanism>@<release>/<ruling>`. */
+export const boundWriter = (mechanism: string, b: WriteBinding): string => `${mechanism}@${b.release}/${b.ruling}`;
+
+function bindingOf(writer: string | undefined): WriteBinding | undefined {
+  const at = writer?.indexOf('@') ?? -1;
+  const slash = writer?.lastIndexOf('/') ?? -1;
+  if (!writer || at < 1 || slash <= at + 1 || slash === writer.length - 1) return undefined;
+  return { release: writer.slice(at + 1, slash), ruling: writer.slice(slash + 1) };
 }
 
 /** The Fix Version entries of a key, newest first. With `after`, only entries newer than it; without, the first page back that holds one. */
@@ -175,7 +189,8 @@ export async function preRead(request: WriteRequest, env: Record<string, string 
   if (scope.key === null) return { journal, mechanism, key: null, set: [], entry: null };
   const set = before ?? await setOf(request.get, scope.key);
   const newest = await newestFixVersionEntry(request.get, scope.key);
-  return { journal, mechanism, key: scope.key, set, entry: newest.id === 'create' ? null : BigInt(newest.id) };
+  const binding = bindingOf(request.writer);
+  return { journal, mechanism, key: scope.key, set, entry: newest.id === 'create' ? null : BigInt(newest.id), ...(binding ? { binding } : {}) };
 }
 
 function append(path: string, row: VersionWriteRow): void {
@@ -212,7 +227,7 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
   const wantAdded = asked.filter((x) => !pre.set.includes(x));
   const wantRemoved = pre.set.filter((x) => !asked.includes(x));
   if (!same(added.sort(), wantAdded.sort()) || !same(removed.sort(), wantRemoved.sort())) return;
-  append(pre.journal, { ts, key: pre.key, from: pre.set, to: after, mechanism: pre.mechanism, entry: String(fresh[0].id) });
+  append(pre.journal, { ts, key: pre.key, from: pre.set, to: after, mechanism: pre.mechanism, entry: String(fresh[0].id), ...pre.binding });
 }
 
 const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
