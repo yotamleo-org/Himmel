@@ -627,7 +627,7 @@ case "$verb" in
         elif [ "${STUB_REQ_CHECKS_RED:-0}" = "1" ]; then
             checks=$(jq -nc --arg t "$now_iso" '[{name:"codeowner-review-gate",bucket:"fail",completedAt:$t}]')
         elif [ "${STUB_REQ_CHECKS_ZERO_TIME:-0}" = "1" ]; then
-            checks=$(jq -nc --arg z "$zero_iso" '[{name:"codeowner-review-gate",bucket:"pass",completedAt:$z}]')
+            checks=$(jq -nc --arg z "${STUB_REQ_CHECKS_ZERO_VALUE:-$zero_iso}" '[{name:"codeowner-review-gate",bucket:"pass",completedAt:$z}]')
         elif [ -n "${STUB_REQ_CHECKS_BEFORE_GATE:-}" ]; then
             gate_at=$(cat "$(dirname "$0")/../scripts/check-ci.at" 2>/dev/null || date -u +%s)
             before_iso=$(jq -nr --argjson t "$((gate_at - STUB_REQ_CHECKS_BEFORE_GATE))" '$t | todate')
