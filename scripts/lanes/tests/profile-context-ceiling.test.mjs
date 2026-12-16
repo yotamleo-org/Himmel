@@ -101,7 +101,7 @@ test('the shipped registry sets 400k per profile (O-v1.1.3-1451): impl and eval 
   assert.deepEqual(ctx('worker-impl'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, sonnetContextGuard: 'compact', sonnetContextShare: 70, ...OPUS('compact'), ...OFF });
   assert.deepEqual(ctx('worker-eval'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, sonnetContextGuard: 'compact', sonnetContextShare: 70, ...OPUS('compact'), ...OFF });
   assert.deepEqual(ctx('worker-docs'), { contextMode: 'standard', autocompact: 200000, ...OPUS('compact'), ...OFF });
-  assert.deepEqual(ctx('design'), { contextMode: 'standard', autocompact: 200000 });
+  assert.deepEqual(ctx('design'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, opusAutocompact: 400000, ...OFF });
 });
 test('a profile with no ceiling above 200000 carries no off-switch block', () => {
   assert.equal(PP.contextForProfile(PP.loadRegistry(), 'worker-docs,lane-review').defaultsOff !== undefined, true);
@@ -114,9 +114,16 @@ for (const [field, value] of [['opusAutocompact', 850001], ['sonnetAutocompact',
     assert.ok(PP.validateRegistry(r).some((e) => e.includes(`contextDefaultsOff.${field}`)));
   });
 }
-test('decision 751: every worker profile carries the Opus numbers, and no other profile does', () => {
+test('decision 751: every worker profile carries the Opus numbers; design profiles carry the bare ceilings', () => {
   const real = PP.loadRegistry();
-  const carrying = Object.entries(real.profiles).filter(([, spec]) => spec?.opusAutocompact !== undefined).map(([name]) => name).sort();
+  const all = Object.entries(real.profiles).filter(([, spec]) => spec?.opusAutocompact !== undefined).map(([name]) => name).sort();
+  const design = Object.keys(real.profiles).filter((name) => /^design(-|$)/.test(name));
+  assert.ok(design.length > 1);
+  for (const name of design) {
+    assert.equal(real.profiles[name].opusAutocompact, 400000, name);
+    assert.equal(real.profiles[name].sonnetAutocompact, 400000, name);
+  }
+  const carrying = all.filter((name) => !design.includes(name));
   assert.deepEqual(carrying, ['maintainer-hooks', 'worker-bus','worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
   for (const name of carrying) {
     assert.equal(real.profiles[name].opusAutocompact, 400000, name);
