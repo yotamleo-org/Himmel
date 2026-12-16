@@ -761,6 +761,10 @@ ZZV_D=1
 . "./${ZZV_LIBS[${ZZV_I}]:-lib.sh}"
 '; w scripts/zzv/key.sh '#!/usr/bin/env bash
 . "${ZZV_LIBS[compat-lib.sh]}"
+'; w scripts/zzv/other-dflt.sh '#!/usr/bin/env bash
+. "./${ZZV_LIBS[${ZZV_I}]:-compat-lib.sh}"
+'; w scripts/zzv/suffix-dflt.sh '#!/usr/bin/env bash
+. "${ZZV_LIB:-lib.sh${ZZV_SUF:-}}"
 '; w scripts/zzv/local.sh '#!/usr/bin/env bash
 . scripts/zzv/a.sh.local
 '; git add -A && git commit -q -m zzv_base || bad "zzv_base: commit failed"
@@ -771,7 +775,7 @@ w scripts/zzv/a.sh '#!/usr/bin/env bash
 BASE=$VBASE verdict_exact added_name_is_suffix scripts/zzv/a.sh scripts/zzv/lib.sh
 git checkout -q -f "$VBASE" && git clean -fdxq
 printf '# touched\n' >> scripts/zzv/lib.sh; commit_case changed_lib_all_consumers
-BASE=$VBASE verdict_exact changed_lib_all_consumers scripts/zzv/lib.sh scripts/zzv/xx-a.sh scripts/zzv/user-xx.sh scripts/zzv/brace.sh scripts/zzv/dflt.sh scripts/zzv/arr.sh
+BASE=$VBASE verdict_exact changed_lib_all_consumers scripts/zzv/lib.sh scripts/zzv/xx-a.sh scripts/zzv/user-xx.sh scripts/zzv/brace.sh scripts/zzv/dflt.sh scripts/zzv/arr.sh scripts/zzv/suffix-dflt.sh
 
 reset; git checkout -q -f "$UBASE"
 sh_file() { w "$1" "#!/usr/bin/env bash
