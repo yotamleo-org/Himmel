@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// billed-opt-in: --billed
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
