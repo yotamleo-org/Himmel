@@ -1705,6 +1705,18 @@ check "T52 an echoed prompt line with a PEM header stays out of the stdout tail"
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/pem-quote.err" --
 check "T52 an echoed prompt line with a PEM header stays out of the stderr tail" \
     "$(grep -cE 'weekly|429' "$CX/err"):$(cls "$CX/err")" "0:generic-rc-1"
+block="$(printf '%s\n' "+$pem_begin" '+MIIsyntheticBODY' "+$pem_end past 5 hours")"
+CX_DIFF="$DIFF
+$block"
+echo_prompt="$(printf '%s' "$CX_DIFF" | CRITICS_JSON="$CX_REG" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex --print-prompt 2>/dev/null)"
+printf '%s\n' "$block" 'Error: API call failed' > "$CX/pem-block"
+cx STUB_RC=1 STUB_OUT="$CX/pem-block" --
+check "T53 an echoed multi-line PEM fixture leaves no text in the stdout tail, the error stays" \
+    "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'Error: API call failed'):$(cls "$CX/err")" "0:yes:generic-rc-1"
+{ f5; printf '%s\n' "$block" 'ERROR: after the block'; } > "$CX/pem-block.err"
+cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/pem-block.err" --
+check "T53 an echoed multi-line PEM fixture leaves no text in the stderr tail, the error stays" \
+    "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the block'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 CX_DIFF=""
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"

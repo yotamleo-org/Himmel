@@ -1031,7 +1031,7 @@ _cfp_gemini_invoke() {
 _cfp_codex_pem() {
     awk -v perline="${1:-0}" '
         {
-            if (perline) inkey = 0
+            if (perline) inkey = (perline == 2)
             line = $0; out = ""; hit = 0
             while (1) {
                 if (inkey) {
@@ -1090,7 +1090,7 @@ _cfp_codex_relay() {
                     echo_left > 0 { echo_left--; next }
                     n >= 2 && !seen && $0 == "user" { seen = 1; echo_left = skip; next }
                     /^--------$/ { n++; next }
-                    seen && NF' | _cfp_codex_scrub | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
+                    seen && NF' | _cfp_codex_scrub | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") -f <(_cfp_codex_scrub 2 < "$pf") | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
             fi
         fi
     } | grep -vxF -f "$pf" | _cfp_codex_scrub >&2
@@ -1124,7 +1124,7 @@ _cfp_codex_invoke() {
 }
 
 _cfp_codex_tail() {
-    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") | tr '\n' ' ' | tail -c 2000)" >&2
+    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") -f <(_cfp_codex_scrub 2 < "$pf") | tr '\n' ' ' | tail -c 2000)" >&2
 }
 
 _cfp_invoke() {
