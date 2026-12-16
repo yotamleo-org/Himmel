@@ -68,20 +68,28 @@ const relationOf = (r: { evidence?: unknown }): string => canon(Object.fromEntri
 
 export const pointerOf = (r: { evidence?: unknown }): unknown => ((r.evidence ?? {}) as Record<string, unknown>).operator_record;
 
-function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 'req' | 'ts' | 'state'>, stranded = false): RequestRow {
+function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 'req' | 'ts' | 'state'>, uncitedOk = false): RequestRow {
   const want = relationOf(o);
   const relation = want !== '{}' && want !== relationOf(dup);
-  const pointer = pointerOf(o) !== undefined && pointerOf(o) !== pointerOf(dup);
-  const cite = citedOperator(o as RequestRow) !== undefined && (pointer || (stranded && citedOperator(dup) === undefined));
-  if (!relation && !pointer && !cite) return dup;
+  const inOp = citedOperator(o as RequestRow);
+  const inRec = pointerOf(o);
+  let op = citedOperator(dup);
+  let rec = pointerOf(dup);
+  if (inRec !== undefined) rec = inRec;
+  if (inOp !== undefined && inOp !== op && (op !== undefined || uncitedOk)) {
+    op = inOp;
+    if (inRec === undefined && rec !== inOp) rec = undefined;
+  } else if (inOp === undefined && inRec !== undefined && op !== undefined) op = inRec;
+  if (!relation && op === citedOperator(dup) && rec === pointerOf(dup)) return dup;
   const { prev: _p, mac: _m, ...rest } = dup;
   const evidence = { ...((dup.evidence ?? {}) as Record<string, unknown>) };
   if (relation) {
     for (const key of RELATION) delete evidence[key];
     Object.assign(evidence, JSON.parse(want));
   }
-  if (pointer) evidence.operator_record = pointerOf(o);
-  if (cite) evidence.operator = citedOperator(o as RequestRow);
+  if (op !== undefined) evidence.operator = op;
+  if (rec === undefined) delete evidence.operator_record;
+  else evidence.operator_record = rec;
   return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), k, { ...rest, evidence });
 }
 
@@ -115,6 +123,7 @@ const citedOperator = (r: RequestRow): unknown => (r.evidence as { operator?: un
 export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 'state'>, o: { decision: string; words: string; pointer?: boolean }): {
   operator: OperatorRow; withdrawn: RequestRow | null; request: RequestRow;
 } {
+  refuseRm(ctx);
   const operator = recordRequestDecision(ctx, { decision: o.decision, words: o.words, key: row.key, verb: row.verb, from_v: row.from_v, to_v: row.to_v });
   operatorFence(ctx);
   return locked(ctx, (l) => {
@@ -126,7 +135,6 @@ export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 
       : null;
     const carried = withdrawn && dup && relationOf(row) === '{}' ? JSON.parse(relationOf(dup)) as Record<string, unknown> : {};
     const evidence = { ...carried, ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id, ...(o.pointer ? { operator_record: operator.id } : {}) };
-    refuseRm(ctx);
     return { operator, withdrawn, request: requestLocked(ctx, l, { ...row, why: `${row.why} (operator words: ${operator.id})`, evidence }) };
   });
 }

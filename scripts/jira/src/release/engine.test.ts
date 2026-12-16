@@ -573,6 +573,36 @@ describe('release engine', () => {
         expect(second.request.evidence).toMatchObject({ operator: second.operator.id, operator_record: second.operator.id });
       });
 
+      const other = (n: string, words: string) => {
+        writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${n}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        return { decision: n, words };
+      };
+
+      it.skipIf(RUNS_AS_ROOT)('cites the newer operator when only the citation changes, and drops a record pointer that names the older one', async () => {
+        await strand();
+        const placement = { reason: 'pull it in' };
+        const first = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '9', words: WORDS, pointer: true });
+        const second = requestWithWords(ctx(), ask({ chief_placement: placement }), other('10', 'Approved it again, in other words.'));
+        expect(second.request.req).toBe(first.request.req);
+        const evidence = second.request.evidence as { operator?: string; operator_record?: string };
+        expect(evidence.operator).toBe(second.operator.id);
+        expect(evidence.operator_record).toBeUndefined();
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('moves the citation with a changed record pointer that arrives without a citation', async () => {
+        await strand();
+        const first = requestWithWords(ctx(), ask(), { decision: '9', words: WORDS, pointer: true });
+        const moved = request(ctx(), ask({ operator_record: 'O-R1-9999' }));
+        expect(moved.req).toBe(first.request.req);
+        expect(moved.evidence).toMatchObject({ operator: 'O-R1-9999', operator_record: 'O-R1-9999' });
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('is refused for the release manager before anything is withdrawn', async () => {
+        const { q } = await strand();
+        expect(() => requestWithWords(ctx(rmEnv), ask(), { decision: '9', words: WORDS })).toThrow(/the chief writes requests/);
+        expect(requestState(q.req)).toMatch(/^ruled:/);
+      });
+
       it.skipIf(RUNS_AS_ROOT)('does not let an earlier open request for the key hide a claimed request for the same key', async () => {
         await strand();
         const other = request(ctx(), ask({}, 'v2'));
