@@ -3,10 +3,6 @@
 #
 # The runner is a deterministic two-step (`qmd update` then `qmd embed`) plus a
 # completeness assert (a second `qmd embed` that must report the all-clear).
-# Everything here is exercised against a FAKE qmd, so the suite is hermetic:
-# it needs no real qmd, no index, no network (mirrors the fixture discipline in
-# test-graphmap-cadence.sh).
-#
 # The fake records every invocation to a call log, which is what lets us assert
 # ORDER (update before embed) and COUNT (dry-run invokes nothing; the happy path
 # embeds twice — once for real, once to verify).
