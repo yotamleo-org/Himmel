@@ -12,7 +12,7 @@ const REAL = new Set(["agreed", "confirmed", "fixed"]);
 const GOOD = new Set(["agreed", "confirmed", "fixed"]);
 const CMPS = Object.assign(Object.create(null), { ">=": (a, b) => a >= b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, "<": (a, b) => a < b });
 const cmpOk = (c) => typeof c === "string" && !!CMPS[c];
-const windowOk = (w) => w === undefined || w === null || (Number.isFinite(w) && w >= 0);
+const windowOk = (w) => w === undefined || w === null || (Number.isFinite(w) && w >= 0 && w <= 36500);
 
 const fail = (msg, code) => { console.error("cr-round-metrics.sh: " + msg); process.exit(code === undefined ? 2 : code); };
 const rate = (n, d) => (d ? Math.round(n * 1000 / d) / 1000 : null);
@@ -543,9 +543,9 @@ function evalSlices() {
   const clause = (c, r) => {
     if (c === undefined || c === null) return null;
     const t = !Number.isFinite(c.threshold) ? null : !c.relative ? c.threshold : Number.isFinite(c.baseline_value) ? c.threshold * c.baseline_value : null;
-    return { metric: c.metric, cmp: c.cmp, threshold: t, window_days: c.window_days };
+    return { metric: c.metric, cmp: c.cmp, threshold: Number.isFinite(t) ? t : null, window_days: c.window_days };
   };
-  const met = (c, value) => value !== null && c.threshold !== null && cmpOk(c.cmp) && CMPS[c.cmp](value, c.threshold);
+  const met = (c, value) => value !== null && Number.isFinite(c.threshold) && cmpOk(c.cmp) && CMPS[c.cmp](value, c.threshold);
   return sf.slices.map((r) => {
     const o = { ticket: r.ticket, task: r.task === undefined ? null : r.task, kind: r.kind, baseline: r.baseline === undefined ? null : r.baseline };
     const merged = Date.parse(r.merged_at);

@@ -554,6 +554,21 @@ check "keep_deadline: an enabler with no revert line waits for its keep window" 
 check "keep_deadline: an enabler is kept once its keep window has closed" "$(fortnight enabler testset_baseline_rows_ok 2 "$short" 2026-10-20T00:00:00Z)" "keep|none"
 check "blind_guard: a missed keep line cannot revert past an unreadable revert line" "$(fortnight slice branches 5 '""' 2026-11-20T00:00:00Z)" "open|revert guard with no metric cannot be evaluated"
 check "blind_guard: a missed keep line still reverts past a readable revert line" "$(fortnight slice branches 5 "$short" 2026-11-20T00:00:00Z)" "revert|none"
+bounds() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":%s,"revert":%s}]}\n' "$1" "$2" > "$tmp/cs.json"
+  CR_LEDGER="$tmp/late-finding.jsonl" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/cs.json" 2>/dev/null | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(!s)return console.log("no report");const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})'
+}
+plain='{"metric":"branches","cmp":">=","threshold":1,"window_days":14}'
+overflow='{"metric":"branches","cmp":"<","threshold":1e308,"relative":true,"baseline_value":2,"window_days":14}'
+ages='{"metric":"branches","cmp":">=","threshold":1,"window_days":100000000}'
+check "finite_threshold: an overflowed revert threshold is never met" "$(bounds "$plain" "$overflow")" "open|revert guard branches cannot be evaluated"
+check "finite_threshold: an overflowed keep threshold is never keep" "$(bounds "$overflow" null)" "open|none"
+check "window_bound: a keep window past the date range stays open" "$(bounds "$ages" null)" "open|none"
+check "window_bound: check-slices refuses that keep window" "$(cs)" "1"
+check "window_bound: a revert window past the date range is unreadable" "$(bounds "$plain" "$ages")" "open|revert guard branches cannot be evaluated"
+check "window_bound: check-slices refuses that revert window" "$(cs)" "1"
+bounds "$plain" '{"metric":"branches","cmp":"<","threshold":1,"window_days":36500}' >/dev/null
+check "window_bound: a hundred-year window is still accepted" "$(cs)" "0"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
