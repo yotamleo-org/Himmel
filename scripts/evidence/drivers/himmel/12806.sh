@@ -7,7 +7,8 @@ set -u
 repo="$PWD"
 [ -f "$repo/scripts/himmelctl/bin.js" ] || { echo "setup: no himmelctl"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "setup: no node"; exit 2; }
-w="$(mktemp -d "${TMPDIR:?}/ev-12806.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+. "$repo/scripts/lib/prim.sh"
+w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
 bad=""
 ctl() { HOME="$w" HIMMEL_CGROUP_STATE_DIR="$w/state" HIMMEL_CGROUP_ROOT="$w/cg" node "$repo/scripts/himmelctl/bin.js" cgroup "$@"; }
