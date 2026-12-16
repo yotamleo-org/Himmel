@@ -179,21 +179,19 @@ SS_LIB=''
 cleanup_ss() { [ -z "$SS_LIB" ] || rm -rf -- "$SS_LIB"; }
 ss_private() {
     python3 -I - "$1" 2>/dev/null <<'PY'
-import os, stat, sys
-path, uid, leaf = sys.argv[1], os.getuid(), True
-while True:
+import os, pathlib, stat, sys
+leaf, uid = pathlib.Path(sys.argv[1]), os.getuid()
+roots = (0, os.lstat("/").st_uid)
+for path in [leaf, *leaf.parents]:
     st = os.lstat(path)
     mode = st.st_mode
     if not stat.S_ISDIR(mode):
         sys.exit(1)
-    if leaf:
+    if path == leaf:
         if st.st_uid != uid or mode & 0o777 != 0o700:
             sys.exit(1)
-    elif st.st_uid not in (0, uid) or (mode & 0o022 and not (st.st_uid == 0 and mode & 0o1000)):
+    elif st.st_uid not in (*roots, uid) or (mode & 0o022 and not (st.st_uid in roots and mode & 0o1000)):
         sys.exit(1)
-    if path == "/":
-        break
-    path, leaf = os.path.dirname(path), False
 PY
 }
 ss_extract() {
