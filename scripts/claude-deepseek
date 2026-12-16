@@ -2,7 +2,6 @@
 # claude-deepseek — isolated DeepSeek inference lane.
 # bash 3.2-safe. Exit 2: missing dependency/key; 3: egress; 4: seed; 5: balance.
 # Station opt-in is process-environment ONLY; .env supplies only the API key.
-# No --force bypass: neither opt-in nor a permissive matrix overrides PHI/vaults.
 # shellcheck disable=SC1091
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,16 +21,11 @@ command -v node >/dev/null 2>&1 || { echo 'claude-deepseek: node required; faili
 RESEED=0
 # shellcheck disable=SC2034 # RESEED is consumed by the sourced mirror-seed library.
 if [ "${1-}" = --reseed ]; then RESEED=1; shift; fi
-# --seed-only seeds the lane config dir (settings.json, mirror, sentinel,
-# fingerprint) and exits 0 before the balance probe and the launch; the pilot jail seeds
-# a row's config outside the lane, then binds the policy files read-only.
 SEED_ONLY=0
 if [ "${1-}" = --seed-only ]; then SEED_ONLY=1; shift; fi
 # shellcheck disable=SC2034 # RESEED is consumed by the sourced mirror-seed library.
 if [ "$SEED_ONLY" -eq 1 ] && [ "$RESEED" -eq 0 ] && [ "${1-}" = --reseed ]; then RESEED=1; shift; fi
 
-# Authorize explicit provider inference cells, preserving first-match denial,
-# including wildcard hard rows. Only the approved literal condition is known.
 node -e '
 const fs=require("fs"), path=require("path");
 const fail=s=>{console.error("claude-deepseek: REFUSED - "+s);process.exit(3);};
@@ -80,9 +74,7 @@ try {
 } catch(_) {fail("cannot verify egress policy or workspace");}
 ' "${CLAUDE_DEEPSEEK_EGRESS_MATRIX:-$HERE/guardrails/egress-matrix.json}" "$REPO_ROOT" || exit 3
 
-# GET /user/balance is account metadata only. Key travels on stdin, not argv.
-# Unknown/non-USD balances refuse; no guessed FX conversion or fail-open probe.
-if [ "$SEED_ONLY" -ne 1 ]; then # --seed-only never probes the balance (no network, no key use)
+if [ "$SEED_ONLY" -ne 1 ]; then
 command -v curl >/dev/null 2>&1 || { echo 'claude-deepseek: balance UNKNOWN (curl missing); refusing.' >&2; exit 5; }
 case "$DEEPSEEK_API_KEY" in *$'\n'*|*$'\r'*|*\"*|*\\*) echo 'claude-deepseek: invalid API key format.' >&2; exit 2 ;; esac
 balance_raw="$(printf 'header = "Authorization: Bearer %s"\n' "$DEEPSEEK_API_KEY" | curl -fsS --max-time 10 --noproxy '*' -K - https://api.deepseek.com/user/balance 2>/dev/null)" || balance_raw=''
@@ -152,11 +144,9 @@ try {
 }catch(e){console.error("claude-deepseek: onboarding seed failed: "+e.message);process.exit(4);}
 ' "$CONFIG_DIR/.claude.json" "$(dirname "$common")" || seed_fail 'onboarding and primary trust'
 }
-# DeepSeek always serializes onboarding/trust, even when the mirror is fresh.
 seed_with_lock
 [ "$SEED_ONLY" -ne 1 ] || exit 0
 command -v claude >/dev/null 2>&1 || { echo 'claude-deepseek: claude missing from PATH.' >&2; exit 2; }
-# Route the recognized alias to Flash, never the provider opus/V4 Pro alias.
 CONTEXT_WINDOW=786432
 export ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
 export ANTHROPIC_AUTH_TOKEN="$DEEPSEEK_API_KEY"
@@ -172,14 +162,8 @@ export CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
 export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$CONTEXT_WINDOW"
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$CONTEXT_WINDOW"
 export CLAUDE_CODE_EFFORT_LEVEL=max
-# The gateway lacks safeguard results; remove this once it passes them through.
 export CLAUDE_CODE_AUTO_MODE_SERVER=0
 export CLAUDE_CONFIG_DIR="$CONFIG_DIR"
-# Launching session's identity: a deepseek session started from another Claude
-# session's Bash tool inherits that session's job dir and messaging socket/token.
-# Claude watches the job dir's state.json and adopts its name, and the socket
-# pair routes this session's messages as the launcher's, so this session would
-# show up under the launcher's name. Clear all three so it registers its own.
 unset CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN 2>/dev/null || true
 echo "claude-deepseek: lane=deepseek model=$ANTHROPIC_MODEL labels=$ANTHROPIC_DEFAULT_OPUS_MODEL_NAME/$ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME balance=$balance USD (start snapshot; session cost is balance delta)" >&2
 exec claude "$@"
