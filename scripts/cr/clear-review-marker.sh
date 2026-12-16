@@ -544,7 +544,10 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     fi
     _jg_rc=1
     _jg_hit=""
-    if [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
+    allow_carried_judge_go=0
+    [ "$review_head" = "$tip" ] || allow_carried_judge_go=1
+    if { [ "$review_head" = "$tip" ] || [ "$allow_carried_judge_go" -eq 1 ]; } \
+        && [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null; then
         if [ "$assume_go" -eq 1 ]; then
             _jg_hit="assumed-go"
