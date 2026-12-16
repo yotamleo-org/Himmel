@@ -474,7 +474,6 @@ scripts/handover/chief-kit/test-tick-parked.sh
 scripts/handover/chief-kit/test-tick-pool-stale.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-silent-go-merge.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
