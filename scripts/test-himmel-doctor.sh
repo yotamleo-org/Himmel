@@ -99,7 +99,7 @@ rm -rf "$t"
 
 echo "== --file-issue with gh ABSENT -> graceful, no crash =="
 if PATH="$NOGH" bash -c 'git --version >/dev/null 2>&1 && jq --version >/dev/null 2>&1 && ! command -v gh >/dev/null 2>&1' 2>/dev/null; then
-    t="$(mktemp -d)" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"
+    t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-issue.XXXXXX")" || exit 1; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"
     out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
     if grepq "$out" 'gh not found' && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then pass "gh-absent -> graceful (rc=$rc)"; else fail "gh-absent -> rc=$rc; $(printf '%s' "$out" | tail -3)"; fi
     rm -rf "$t"
