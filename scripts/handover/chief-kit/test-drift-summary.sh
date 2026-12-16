@@ -336,7 +336,6 @@ mkdir -p "$CO/scripts/handover/chief-kit" "$SH"
 cp -R "$HERE/../../lib" "$CO/scripts/lib"
 cp "$SYNC" "$CO/scripts/handover/chief-kit/known-bugs-sync.sh"
 cp "$SUM" "$CO/scripts/handover/chief-kit/drift-summary.mjs"
-# shellcheck disable=SC2015
 [ ! -f "$HERE/known-checker-bugs.tsv" ] || cp "$HERE/known-checker-bugs.tsv" "$CO/scripts/handover/chief-kit/"
 co_git() { git -C "$CO" -c user.name=t -c user.email=t@example.invalid "$@"; }
 co_git init -q && co_git add -A && co_git commit -qm fixture || fail 'the fixture checkout is created'
