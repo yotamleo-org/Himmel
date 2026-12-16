@@ -6,7 +6,6 @@ import { isTestProject } from '../live-test-guard.js';
 
 export interface VersionWriteRow { ts: string; key: string; from: string[]; to: string[]; mechanism: string; entry: string; release?: string; ruling?: string }
 
-/** The release and ruling a machine write is made for; the journal row carries both. */
 export interface WriteBinding { release: string; ruling: string }
 
 export interface WriterRow { site: string; mechanism: string; machine: boolean }
@@ -97,7 +96,6 @@ export function mechanismOf(writer: string | undefined, env: Record<string, stri
   return env.HIMMEL_VERSION_WRITER?.trim() || 'hand';
 }
 
-/** A writer name that also names the release and ruling the write is for: `<mechanism>@<release>/<ruling>`. */
 export const boundWriter = (mechanism: string, b: WriteBinding): string => `${mechanism}@${b.release}/${b.ruling}`;
 
 function bindingOf(writer: string | undefined): WriteBinding | undefined {

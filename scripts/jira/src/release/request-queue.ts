@@ -344,7 +344,6 @@ export function refusedAsks(l: Loaded, issues: Map<string, IssueSnap> | null): R
   return out.sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
 }
 
-/** Requests still `ruled:<id>` whose ruling's latest row is void: the reopen that follows a void did not land, so they are open work. */
 export function voidedRequests(l: Loaded): RequestRow[] {
   const last = new Map<string, RulingRow>();
   for (const r of l.rulings.verified) last.set(r.id, r);
