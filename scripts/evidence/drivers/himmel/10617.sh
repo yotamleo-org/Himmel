@@ -33,8 +33,11 @@ real_date="$(command -v date)"
 mkdir -p "$work/bsd" || fail "no shim directory"
 cat >"$work/bsd/date" <<'SHIM'
 #!/bin/sh
-[ "$*" = "-u -v+30d +%F" ] || { echo "date: illegal option -- d" >&2; exit 1; }
-"$REAL_DATE" -u -d '+30 days' +%F 2>/dev/null || exec "$REAL_DATE" -u -v+30d +%F
+if [ "$#" -eq 3 ] && [ "$1" = -u ] && [ "$2" = -v+30d ] && [ "$3" = +%F ]; then
+    "$REAL_DATE" -u -d '+30 days' +%F 2>/dev/null || exec "$REAL_DATE" -u -v+30d +%F
+else
+    echo "date: illegal option -- d" >&2; exit 1
+fi
 SHIM
 chmod +x "$work/bsd/date"
 line="$(sed -n '420p' "$suite")"
