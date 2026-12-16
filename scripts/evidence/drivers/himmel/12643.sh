@@ -21,7 +21,8 @@ exec "$real_sed" "\$@"
 EOF
 chmod +x "$w/bin/sed" || fail "cannot install the BSD sed shim"
 export PATH="$w/bin:$PATH"
-probe="$(printf 'a\n' | sed 's/a\|b/X/')" || fail "the sed probe failed"
+# shellcheck disable=SC2001 # the probe must run the PATH sed, not a bash substitution
+probe="$(sed 's/a\|b/X/' <<< a)" || fail "the sed probe failed"
 [ -z "$probe" ] || fail "the BSD sed shim is not the sed on PATH"
 
 echo '{}' > "$w/hm/st/fresh.json"
