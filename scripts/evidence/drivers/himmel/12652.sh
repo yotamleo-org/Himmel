@@ -20,7 +20,7 @@ direct=$(run "$PWD")
 linked=$(run "$T/link")
 echo "direct path: $(printf '%s' "$direct" | head -c 80)"
 echo "symlinked path: $(printf '%s' "${linked:-(nothing)}" | head -c 80)"
-printf '%s' "$direct" | jq -e '.hooks | type == "array"' >/dev/null || fail "the direct path printed no status JSON: $(head -c 200 "$T/err")"
+printf '%s' "$direct" | jq -e '.hooks | type == "array"' >/dev/null || fail "the direct path printed no status JSON"
 printf '%s' "$linked" | jq -e '.hooks | type == "array"' >/dev/null || fail "the symlinked path printed no status JSON"
 
 echo 'EVIDENCE-CLAIM holds'
