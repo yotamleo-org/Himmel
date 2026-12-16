@@ -17,11 +17,12 @@ parse() { python3 -I "$repo/scripts/lib/fleet_runtime.py" unlaunched --doc "$w/b
 
 out="$(parse claudex)"
 rc=$?
-[ "$rc" = 2 ] || fail "the parser took --lane claudex (rc=$rc): $out"
-case "$out" in *"invalid choice: 'claudex'"*) ;; *) fail "refused for another reason: $out" ;; esac
+echo "$out"
+[ "$rc" = 2 ] || fail "the parser took --lane claudex (rc=$rc)"
+case "$out" in *"invalid choice: 'claudex'"*) ;; *) fail "the parser refused for another reason" ;; esac
 echo "retired lane: refused"
 
-out="$(parse deepseek)" || fail "the live deepseek lane was refused: $out"
+parse deepseek || fail "the live deepseek lane was refused"
 echo "live lane: accepted"
 echo "EVIDENCE-CLAIM holds"
 exit 0
