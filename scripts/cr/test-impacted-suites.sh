@@ -3544,7 +3544,7 @@ fi
 rm -rf -- "$FLH/mutex"
 echo "== fast-local slot count =="
 fls_slots() {
-    (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c '. <(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d"); fl_fast_local_slots' _ "$IS")
+    (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c 'eval "$(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d")"; fl_fast_local_slots' _ "$IS")
 }
 mkdir -p "$FLH/nproc-bin"
 for fls_cpus in 1 8 15 16 32 64; do

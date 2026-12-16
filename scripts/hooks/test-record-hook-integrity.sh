@@ -764,8 +764,8 @@ else
 fi
 
 PH="$(new_fixture rowH main)"
-mkdir -p "$PH/scripts/lib" "$PH/scripts/guardrails"
-policy_data="scripts/guardrails/guards.json scripts/lib/policy.mjs scripts/lib/flags.tsv"
+mkdir -p "$PH/scripts/lib" "$PH/scripts/guardrails" "$PH/scripts/himmelctl/lib"
+policy_data="scripts/guardrails/guards.json scripts/lib/policy.mjs scripts/lib/flags.tsv scripts/lib/policy-home.cjs scripts/himmelctl/lib/config-keys.json"
 for rel in $policy_data; do printf '{}\n' > "$PH/$rel"; done
 mkdir -p "$PH/scripts/harnesses/fixtures" "$PH/scripts/himmelctl/lib"
 printf '{"name":"claude"}\n' > "$PH/scripts/harnesses/claude.json"

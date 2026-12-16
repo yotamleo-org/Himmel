@@ -797,6 +797,53 @@ check "9502 bound: a direction just above the old 40,000-byte part bound is one 
 mk91 big92b "(46) other ruling" "-" "$(dirn92 "$new92")"; run91 big92b
 check "9502 bound: a direction just above the new 48,000-byte part bound is two companions" "$(parts92 big92b)" "2"
 check "9502 bound: no companion is over 48,000 bytes" "$(find "$root/tester/big92b/specs/decisions" -name 'chief-direction-*-p*.md' -size +"$new92"c | wc -l | tr -d ' ')" "0"
+w49="$(printf 'ruling text %.0s' $(seq 1 50))"
+dirm49() { local i; for i in $(seq "$1" "$2"); do printf 'OPERATOR 11-05 AB (BINDING, carry to every successor; decision %d): %s\n\n' "$((900 + i))" "$w49"; done; }
+idx49() { LC_ALL=C awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && /^OPERATOR / { n += length($0) + 1 } END { print n + 0 }' "$1"; }
+more49() { python3 -I -c 'import sys
+p, add = sys.argv[1], sys.argv[2]
+L = open(p, encoding="utf-8").read().split("\n")
+c = L.index("## Current direction")
+n = next(i for i in range(c + 1, len(L)) if L[i].startswith("## "))
+L[n:n] = [add, ""]
+open(p, "w", encoding="utf-8").write("\n".join(L))' "$1" "$2"; }
+mk91 b49 "(46) other ruling" "-" "$(dirm49 1 30)"; run91 b49
+c49="$root/tester/b49/DEMO-nextleg-${today}C-chief.md"
+check "9649 direction budget: 30 rulings carry an index of at most 12000 bytes" "$([ "$(idx49 "$c49")" -le 12000 ] && echo yes || echo no)" "yes"
+check "9649 direction budget: an index within its budget prints no overrun warning" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
+first49="$(grep -m1 '^OPERATOR 11-05 AB, decision 901' "$c49" | cut -c1-90)"
+more49 "$c49" "$(dirm49 31 60)" || check "9649 direction budget: 30 more rulings were added to the first successor doc" no yes
+out49="$(chief next --bucket b49 --doc "$c49" 2>&1)"; rc49=$?
+d49="$root/tester/b49/DEMO-nextleg-${today}D-chief.md"
+check "9649 direction budget: the second succession passes" "$rc49" "0"
+check "9649 direction budget: after 30 more rulings the earlier shortened lines are cut again and the index holds 12000 bytes" "$([ "$rc49" -eq 0 ] && [ "$(idx49 "$d49")" -le 12000 ] && echo yes || echo no)" "yes"
+check "9649 direction budget: a line cut again still starts with its earlier reading" "$(grep -cF -- "$(printf '%s' "$first49" | cut -c1-70)" "$d49")" "1"
+check "9649 direction budget: the second succession in budget prints no overrun warning" "$(printf '%s\n' "$out49" | grep -c 'over its .*-byte budget')" "0"
+check "9649 direction budget: a companion holds the full original of the first ruling" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB (BINDING, carry to every successor; decision 901)' | sed 's/^[1-9][0-9]*$/held/')" "held"
+check "9649 direction budget: a line cut again keeps its text from before the cut in a companion" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB, decision 901' | sed 's/^[1-9][0-9]*$/held/')" "held"
+mk91 f49 "(46) other ruling" "-" "$(dirm49 1 200)"; run91 f49
+check "9649 direction budget: 200 rulings pass" "$rc91" "0"
+check "9649 direction budget: an index held over its budget by the per-ruling floor prints the overrun, with its size" "$(printf '%s\n' "$out91" | grep -c 'Current direction index is [0-9]* bytes for 200 rulings, over its 12000-byte budget')" "1"
+mk91 g49 "(46) other ruling" "-" "$(dirm49 1 150)"; run91 g49
+check "9649 direction budget: 150 rulings that fit once the first 40 get less than double the floor print no overrun" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
+check "9649 direction budget: 150 rulings hold 12000 bytes" "$([ "$(idx49 "$root/tester/g49/DEMO-nextleg-${today}C-chief.md")" -le 12000 ] && echo yes || echo no)" "yes"
+path49="OPERATOR 11-05 AB (BINDING, carry to every successor; decision 777): Never run scripts/evidence/drivers/himmel/9649.sh and keep every other word of this ruling in view as well"
+mk91 k49 "(46) other ruling" "-" "$(dirm49 1 50)"$'\n\n'"$path49"$'\n\n'"$(dirm49 51 150)"; run91 k49
+check "9649 direction budget: a reading with a long path after a short prefix is cut inside the path, not back to the prefix" "$(grep -c '^OPERATOR 11-05 AB, decision 777: Never run scripts/' "$root/tester/k49/DEMO-nextleg-${today}C-chief.md")" "1"
+long49="OPERATOR 11-05 AB, decision 5 (carry): $w49"
+mk91 h49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; comp92 h49; run91 h49
+check "9649 direction budget: a shortened-looking line with no full text in any companion passes" "$rc91" "0"
+check "9649 direction budget: that line is cut in the successor" "$(grep -cF -- "$long49" "$root/tester/h49/DEMO-nextleg-${today}C-chief.md")" "0"
+check "9649 direction budget: its text from before the cut is in a companion file" "$(cat "$root"/tester/h49/specs/decisions/chief-direction-"${today}"-p*.md | grep -cxF -- "$long49")" "1"
+mk91 i49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/i49/specs/decisions"
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/i49/$rel92" || check "9649 direction budget: the earlier companion was written" no yes
+run91 i49
+check "9649 direction budget: a line whose wording another ruling's companion text shares keeps its own text in a companion" "$(cat "$root"/tester/i49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long49")" "1"
+long11="OPERATOR 11-05 AB, decision 11 (carry): $w49"
+mk91 j49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long11"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/j49/specs/decisions"
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/j49/$rel92" || check "9649 direction budget: the earlier companion was written" no yes
+run91 j49
+check "9649 direction budget: a decision number equal to the month of an earlier ruling's date is not taken as that ruling" "$(cat "$root"/tester/j49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long11")" "1"
 xrun92() { rc92x=0; out92x="$(chief next --bucket "$2" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc92x=$?; doc92x="$root/tester/$2/DEMO-nextleg-${today}C-chief.md"; }
 xptr92() { grep -m 1 '^Full original text' "$doc92x" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'; }
 xmiss92() { local n=0 r; for r in $(xptr92); do [ -r "$root/tester/$1/$r" ] || n=$((n + 1)); done; echo "$n"; }

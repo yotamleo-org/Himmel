@@ -915,6 +915,10 @@ STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_ZERO_TIME=1 restart_run 18 "11523-se
 assert_audit_has "11523-settled-zero-time: the probe saw no restart" "RESTART-PROBE result=none"
 assert_restart_row none "11523-settled-zero-time"
 
+STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_ZERO_TIME=1 STUB_REQ_CHECKS_ZERO_VALUE=0001-01-01Tgarbage restart_run 18 "11523-probe-bad-zero-time: a timestamp that only starts like the zero time is unreadable"
+assert_audit_has "11523-probe-bad-zero-time: audited" "RESTART-PROBE result=unreadable"
+assert_restart_row unreadable "11523-probe-bad-zero-time"
+
 STUB_MERGE_POLICY_REFUSED_TIMES=2 STUB_REQ_CHECKS_PENDING_TIMES=1 restart_run 18 "11523-retry-refused: a refused retry exits 18 with one DM"
 assert_gh_count 2 '^pr merge ' "11523-retry-refused: two merge calls"
 assert_alerts 1 "11523-retry-refused: one DM"

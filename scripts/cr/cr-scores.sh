@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/cr-scores.sh — per-critic scorecard: quality view, advice and pooled history
-# Usage: cr-scores.sh [--since ISO] [--until ISO] [--json] [--window N] [--artifact kind] [--perspective on|off]
+# Usage: cr-scores.sh [--since ISO] [--until ISO] [--json] [--gating] [--window N] [--artifact kind] [--perspective on|off]
 #        cr-scores.sh --by-branch [<branch>]
 # Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl).
 #
@@ -42,6 +42,7 @@ BRANCH_FILTER=""
 SINCE=""
 UNTIL=""
 JSON=0
+GATING=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,6 +50,7 @@ while [ $# -gt 0 ]; do
     --since) [ $# -ge 2 ] || { echo "cr-scores.sh: --since requires an ISO-8601 time" >&2; exit 2; }; SINCE="$2"; shift 2;;
     --until) [ $# -ge 2 ] || { echo "cr-scores.sh: --until requires an ISO-8601 time" >&2; exit 2; }; UNTIL="$2"; shift 2;;
     --json) JSON=1; shift;;
+    --gating) GATING=1; shift;;
     --suggestion-touch) TOUCH=1; shift;;
     --artifact) [ $# -ge 2 ] || { echo "cr-scores.sh: --artifact requires an argument" >&2; exit 2; }; FILTER_ARTIFACT="$2"; shift 2;;
     --perspective) [ $# -ge 2 ] || { echo "cr-scores.sh: --perspective requires an argument" >&2; exit 2; }; FILTER_PERSPECTIVE="$2"; shift 2;;
@@ -106,6 +108,7 @@ crl="$(dirname "${BASH_SOURCE[0]}")/../eval/cr-ledger/cr_ledger_eval.py"
 crl_args=(--summary --ledger "$ledger" --agreement-below "$CR_SCORES_DROP_BELOW")
 [ -n "$SINCE" ] && crl_args+=(--since "$SINCE")
 [ -n "$UNTIL" ] && crl_args+=(--until "$UNTIL")
+[ "$GATING" = 1 ] && crl_args+=(--gating)
 [ -n "$FILTER_ARTIFACT" ] && crl_args+=(--artifact "$FILTER_ARTIFACT")
 [ -n "$FILTER_PERSPECTIVE" ] && crl_args+=(--perspective "$FILTER_PERSPECTIVE")
 

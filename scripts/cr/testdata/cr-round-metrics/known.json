@@ -1,0 +1,30 @@
+{
+ "classes": [
+  {
+   "id": "quote-class",
+   "kind": "fix",
+   "rung": "advisory",
+   "title": "t",
+   "source": "s",
+   "globs": [
+    "scripts/**"
+   ],
+   "match": "unquoted|quoting",
+   "canonical": "c",
+   "prompt": false
+  },
+  {
+   "id": "timeout-class",
+   "kind": "fix",
+   "rung": "advisory",
+   "title": "t",
+   "source": "s",
+   "globs": [
+    "scripts/**"
+   ],
+   "match": "timeout|hangs",
+   "canonical": "c",
+   "prompt": false
+  }
+ ]
+}

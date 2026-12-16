@@ -149,3 +149,97 @@ for (const script of [...EXPECTED_SCRIPT_ORDER, ...EXPECTED_HOOKS.map(h => h.scr
 for (const id of ['agy-native-orchestration', 'agy-manage-task-input', 'agy-git-containment', 't3-non-fresh-bound-interval']) assert.ok(ids.has(id), id);
 JS
 echo "PASS registry covers both wirers and the runner"
+
+export HOME="$tmp/v-home"
+vcfg="$HOME/.himmel/config.json"
+mkdir -p "$HOME/.himmel" "$tmp/v-repo/.himmel" || exit 1
+git -C "$tmp/v-repo" init -q || exit 1
+cd "$tmp/v-repo" || exit 1
+node --input-type=module - "$lib" "$vcfg" "$tmp/v-repo/.himmel/project.conf" <<'JS' || exit 1
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { writeFileSync, rmSync } from 'node:fs';
+import { userInfo } from 'node:os';
+const [lib, cfg, project] = process.argv.slice(2);
+const { guardMode, policyLimit, policyFeature, explain, limitName } = await import(lib + '/policy.mjs');
+const cli = (...args) => spawnSync(process.execPath, [lib + '/policy.mjs', ...args], { encoding: 'utf8' });
+
+const docs = [
+  {},
+  { policy: { guards: { 'require-quiet-run': 'off', 'block-read-secrets': 'off', 'guard-chief-dispatch': 'warn' } } },
+  { policy: { guards: { 'require-quiet-run': 'bad' }, workflowGuards: { chief_dispatch: true }, limits: { fleetCap: 9, worktreeCeiling: 0, subagentCaps: { spawnDepth: 1 } } }, features: { dark: true } },
+  { policy: { limits: { fleetCap: 1.5 } }, features: { dark: 'true' } },
+];
+const guards = ['require-quiet-run', 'block-read-secrets', 'guard-chief-dispatch', 'chief_dispatch', 'subagent_park', 'unknown'];
+for (const doc of docs) {
+  writeFileSync(cfg, JSON.stringify(doc));
+  for (const conf of ['', 'policy.guards.require-quiet-run=enforce\npolicy.limits.fleetCap=2\n']) {
+    writeFileSync(project, conf);
+    for (const id of guards) assert.equal(explain('guard', id).value, guardMode(id), id);
+    for (const n of ['fleetCap', 'worktreeCeiling', 'subagentCaps.spawnDepth', 'criticTimeout']) assert.equal(explain('limit', n).value, policyLimit(n), n);
+    for (const n of ['dark', 'nope']) assert.equal(explain('feature', n).value, policyFeature(n), n);
+  }
+}
+writeFileSync(cfg, JSON.stringify({ policy: { guards: { 'require-quiet-run': 'off' }, limits: { fleetCap: 9 } }, features: { dark: true } }));
+writeFileSync(project, '');
+assert.equal(explain('guard', 'require-quiet-run').layer, 'config.json:policy.guards');
+assert.equal(explain('limit', 'fleetCap').layer, 'config.json:policy.limits');
+assert.equal(explain('limit', 'worktreeCeiling').layer, 'registry-default');
+assert.equal(explain('feature', 'dark').layer, 'config.json:features');
+writeFileSync(project, 'policy.limits.fleetCap=2\n');
+assert.equal(explain('limit', 'fleetCap').layer, 'project.conf');
+assert.deepEqual(JSON.parse(cli('explain', 'limit', 'fleetCap').stdout), { value: 2, layer: 'project.conf' });
+console.log('PASS explain agrees with the evaluator');
+
+const code = (...args) => cli('validate', ...args).status;
+const bad = cli('validate', 'guard', 'block-read-secrets', '"off"');
+assert.equal(bad.status, 1);
+assert.match(bad.stdout + bad.stderr, /allowedModes/);
+assert.equal(code('guard', 'block-read-secrets', '"enforce"'), 0);
+assert.equal(code('guard', 'read-clamp', '"off"'), 0);
+assert.equal(code('guard', 'no-such-id', '"off"'), 1);
+assert.equal(code('workflowGuard', 'subagent_park', 'true'), 0);
+assert.equal(code('workflowGuard', 'subagent_park', '"true"'), 1);
+assert.equal(code('workflowGuard', 'no_such_key', 'true'), 1);
+assert.equal(code('limit', 'subagentCaps.spawnDepth', '0'), 1);
+assert.equal(code('limit', 'usageCapThreshold', '101'), 1);
+assert.equal(code('limit', 'fleetCap', '4'), 0);
+assert.equal(code('limit', 'no.such', '4'), 1);
+assert.equal(limitName('policy.limits.subagentCaps.spawnDepth'), 'subagentCaps.spawnDepth');
+console.log('PASS validate admits only what the evaluator reads');
+
+const block = { policy: { guards: { 'read-clamp': 'off', 'block-read-secrets': 'off' }, limits: { subagentCaps: { spawnDepth: 0 } } } };
+const all = spawnSync(process.execPath, [lib + '/policy.mjs', 'validate-all'], { input: JSON.stringify(block), encoding: 'utf8' });
+assert.equal(all.status, 0, all.stderr);
+const rows = JSON.parse(all.stdout);
+assert.equal(rows.length, 3);
+assert.deepEqual(rows.map(r => r.ok), [['guard', 'read-clamp', '"off"'], ['guard', 'block-read-secrets', '"off"'], ['limit', 'subagentCaps.spawnDepth', '0']].map(a => code(...a) === 0));
+console.log('PASS validate-all matches the single-key calls');
+
+const flat = spawnSync(process.execPath, [lib + '/policy.mjs', 'validate-all'], { input: JSON.stringify({ policy: { limits: { 'subagentCaps.spawnDepth': 3 } } }), encoding: 'utf8' });
+assert.equal(flat.status, 0, flat.stderr);
+assert.deepEqual(JSON.parse(flat.stdout).map(r => [r.key, r.ok]), [['subagentCaps.spawnDepth', false]]);
+console.log('PASS validate-all refuses a dotted limit key the evaluator never reads');
+
+writeFileSync(cfg, JSON.stringify({ policy: { limits: { criticTimeout: 240, fleetCap: 4 } } }));
+for (const [conf, name, want] of [['criticTimeout=300', 'criticTimeout', 300], ['criticTimeout=200', 'criticTimeout', 240], ['fleetCap=2', 'fleetCap', 2], ['fleetCap=8', 'fleetCap', 4]]) {
+  writeFileSync(project, 'policy.limits.' + conf + '\n');
+  assert.equal(policyLimit(name), want, conf);
+}
+rmSync(project);
+console.log('PASS a higher limit tightens upward');
+
+const where = env => execFileSync(process.execPath, [lib + '/policy-home.cjs', 'path'], { env: { ...process.env, ...env }, encoding: 'utf8' });
+assert.equal(where({ HIMMEL_POLICY_FOLLOWS_HOME: '' }), userInfo().homedir + '/.himmel/config.json\n');
+assert.equal(where({ HIMMEL_POLICY_FOLLOWS_HOME: '1' }), process.env.HOME + '/.himmel/config.json\n');
+console.log('PASS the config path follows HOME only through the seam');
+JS
+
+vt="$tmp/vtree/scripts"
+mkdir -p "$vt/lib" "$vt/guardrails" || exit 1
+cp "$lib/policy.mjs" "$lib/policy-home.cjs" "$lib/config-seam-gate.sh" "$lib/chokepoint-seam-guard.sh" "$vt/lib/" || exit 1
+cp "$lib/../guardrails/guards.json" "$vt/guardrails/" || exit 1
+printf 'op_row\ton\tpermanent\t-\toperator\td\nbeh_row\ton\tpermanent\t-\tbehaviour\td\n' > "$vt/lib/flags.tsv"
+node "$vt/lib/policy.mjs" validate feature op_row true || { echo "FAIL an operator row is not admitted"; exit 1; }
+if node "$vt/lib/policy.mjs" validate feature beh_row true >/dev/null 2>&1; then echo "FAIL a behaviour row was admitted"; exit 1; fi
+echo "PASS only an operator-scope flag row is a feature"
