@@ -754,7 +754,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
-        return json(redactOut({ current, projects: list.map((p) => summarize(p, p.name === current, loadFeed(env, list, p.name))) }));
+        return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
       }
       const other = req.method === "GET" && path === "/api/feed" ? new URL(req.url).searchParams.get("project") : null;
       if (other && other !== projectsNow().current) {
@@ -934,7 +934,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(await setupState({ ...setupOpts, ...accountOpts }));
+        const state = await setupState({ ...setupOpts, ...accountOpts });
+        if (state.choices.forge.error) state.choices.forge.error = redactOut(state.choices.forge.error);
+        return json(state);
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }

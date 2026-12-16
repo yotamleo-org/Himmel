@@ -85,3 +85,23 @@ test("the settings GET endpoints never emit a secret held in the server environm
     expect([p, (await r.text()).includes(v)]).toEqual([p, false]);
   }
 });
+
+test("8922: a secret that reaches the forge error text of GET /api/setup is masked", async () => {
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  const b = boot({ FORGE: kr });
+  writeFileSync(b.store, `JIRA_API_TOKEN=${kr}\n`, { mode: 0o600 });
+  const text = await (await b.get("/api/setup")).text();
+  expect(JSON.parse(text).choices.forge.error).toContain("invalid FORGE=");
+  expect(text).not.toContain(kr);
+});
+
+test("8922: the error text of POST /api/setup/secret is constant, so no stored value can reach it", async () => {
+  const b = boot();
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  writeFileSync(b.store, `JIRA_API_TOKEN=${kr}\n`, { mode: 0o600 });
+  const r = await b.post("/api/setup/secret", { name: "JIRA_API_TOKEN", op: "set", value: kr });
+  expect(await r.text()).not.toContain(kr);
+  const bad = await b.post("/api/setup/secret", { name: kr, op: "set", value: kr });
+  expect(bad.status).toBe(400);
+  expect(await bad.text()).not.toContain(kr);
+});

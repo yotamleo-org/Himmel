@@ -156,8 +156,8 @@ test("a keyring-only value in a report is masked in the body served and in the c
   const kdir = mkdtempSync(join(tmpdir(), "cfgui-bg-kr-"));
   dirs.push(kdir);
   const k = stubKeyring(kdir);
-  k.put("JIRA_API_TOKEN", kr);
-  const { port, home } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "", STUB_LEAK: kr }, { feedWaitMs: 5000 });
+  k.put("FIRECRAWL_API_KEY", kr);
+  const { port, home } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", STUB_LEAK: kr }, { feedWaitMs: 5000 });
   const served = JSON.stringify((await untilFeed(port)).j);
   expect(served).toContain("stub-row-one");
   expect(served).not.toContain(kr);
@@ -174,12 +174,12 @@ test("a secret the Setup page stores is masked from the next report, not after t
   const root = join(kdir, "root"), project = join(kdir, "project");
   for (const d of [root, project]) mkdirSync(d);
   const k = stubKeyring(kdir);
-  const { port } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "", HIMMELCTL_SUDO_PASSWORD: "", STUB_LEAK: kr }, { feedWaitMs: 5000, root, projectRoot: project });
+  const { port } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HIMMELCTL_SUDO_PASSWORD: "", STUB_LEAK: kr }, { feedWaitMs: 5000, root, projectRoot: project });
   expect(JSON.stringify((await untilFeed(port)).j)).toContain("stub-row-one");
   k.put("HIMMELCTL_SUDO_PASSWORD", kr);
   const w = await fetch(`http://127.0.0.1:${port}/api/setup/secret`, {
     method: "POST", headers: { ...H, "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
-    body: JSON.stringify({ name: "JIRA_API_TOKEN", value: "e2e-canary-" + "a1b2".repeat(4), op: "set" }),
+    body: JSON.stringify({ name: "BITBUCKET_API_TOKEN", value: "e2e-canary-" + "a1b2".repeat(4), op: "set" }),
   });
   expect(w.status).toBe(200);
   const after = JSON.stringify((await untilFeed(port)).j);
