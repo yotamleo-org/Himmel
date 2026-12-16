@@ -60,3 +60,4 @@
 ^scripts/evidence/drivers/himmel/11773\.sh$	^# (evidence|not-shown):|CLAUDE_CODE_TMPDIR=/tmp"$|a scratch /tmp and temp root	the claim headers, claude's own scratch folder and the step label name the paths
 ^scripts/t3/provider-instances\.sh$	CLAUDE_CODE_TMPDIR=/tmp([^/A-Za-z0-9_-]|$)|CLAUDE_CODE_TMPDIR", value: "/tmp"	claude's own scratch folder stays at /tmp, until its move lands
 ^scripts/t3/test-provider-instances\.sh$	CLAUDE_CODE_TMPDIR\)" /tmp$|/dev/shm/t3pi|"value":"/tmp	the rows that check claude's own scratch folder, a RAM temp root and a foreign TMPDIR
+^scripts/station-ops/test-bypass-secret-sync\.sh$	mktemp -d /tmp/bypass-secret-sync-run\.	the daemon trusts no ancestor below / that another user owns, and the suite sandbox shows /home that way

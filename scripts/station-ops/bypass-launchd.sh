@@ -452,7 +452,8 @@ ss_sync() {
         ss_root=$(_load_dotenv_primary_for "$REPO" 2>/dev/null) || exit 3
         ss_file="$ss_root/.env"
         [ -f "$ss_file" ] && [ ! -L "$ss_file" ] || exit 3
-        if _load_dotenv_tracked "$ss_file"; then exit 4; fi
+        ss_rc=0; _load_dotenv_tracked "$ss_file" || ss_rc=$?
+        [ "$ss_rc" -eq 1 ] || exit 4
         ss_line=$(_load_dotenv_extract "$ss_file" "$2" 2>/dev/null)
         ss_val=$(_load_dotenv_trim "${ss_line#*=}")
         [ -n "$ss_line" ] && [ -n "$ss_val" ] || exit 3
@@ -473,7 +474,7 @@ check_secret_sync() {
     ss_sync check "$ss_name"; rc=$?
     case $rc in
         0) ;;
-        4) REASON="secret-sync: the .env is tracked by git, the resolver does not serve it"; return 1 ;;
+        4) REASON="secret-sync: the .env is tracked by git, or git cannot say"; return 1 ;;
         7) REASON="secret-sync: a script it runs differs from the commit the queue started on"; return 1 ;;
         *) REASON="secret-sync: $ss_name has no value in the .env"; return 1 ;;
     esac

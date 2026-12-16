@@ -16,8 +16,9 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 TMP="$(mktemp -d -t bypass-secret-sync-test.XXXXXX)" || { echo "FAIL: mktemp"; exit 1; }
 TMP="$(CDPATH='' cd -- "$TMP" && pwd -P)"
 tmp=$TMP
+RUNS="$(mktemp -d /tmp/bypass-secret-sync-run.XXXXXX)" || { echo "FAIL: mktemp"; rm -rf "$TMP"; exit 1; }
 DPID=""
-cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$TMP"; }
+cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$TMP" "$RUNS"; }
 trap cleanup EXIT
 
 NAME=FIXTURE_SYNC_KEY
@@ -94,7 +95,8 @@ SUT="$FIX/$DAEMON_REL"
 
 setup() {
     D="$TMP/$1"; B="$D/bucket"; Q="$B/bypass-queue"
-    mkdir -p "$Q" "$D/bridge" "$D/run"
+    mkdir -p "$Q" "$D/bridge" "$RUNS/$1"
+    ln -s "$RUNS/$1" "$D/run"
     printf '{"allowFrom": ["%s"]}\n' "$OPERATOR" > "$D/access.json"
     : > "$D/bridge/inbound.jsonl"
     printf '%s=%s\nOTHER_FIXTURE_KEY=fixture_other_val\n' "$NAME" "$ROTATED" > "$FIX/.env"
@@ -214,6 +216,22 @@ for kind in symlink tracked; do
     [ "$kind" = symlink ] || g -C "$FIX" rm -q --cached .env
     rm -f "$FIX/.env"
 done
+
+echo "== a git that cannot say whether the .env is tracked"
+setup gitfail
+kr_seed "$NAME" "$STALE"
+mkdir -p "$D/shim"
+printf '#!/bin/sh\ncase " $* " in *" ls-files --error-unmatch "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$D/shim/git"
+chmod +x "$D/shim/git"
+TRACE=("PATH=$D/shim:$PATH")
+start
+req "$NAME" g1
+for _ in $(seq 100); do [ -f "$Q/g1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+stop
+TRACE=()
+assert_eq "G refused" "yes" "$([ -f "$Q/g1.req.refused" ] && echo yes || echo no)"
+assert_eq "G no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
+assert_eq "G the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
 
 echo "== shell tracing never reaches a value"
 for mode in flag shellopts; do
@@ -379,7 +397,7 @@ copy=$(find "$D/run/himmel-chief/gen-briefs" -maxdepth 1 -name 'ss-lib.*' 2>/dev
 # shellcheck disable=SC2012
 assert_eq "T3 the copy is private" "drwx------ -r-x------ -r--------" "$(ls -ld "$copy" "$copy/himmel-secrets" "$copy/load-dotenv.sh" 2>/dev/null | cut -c1-10 | tr '\n' ' ' | sed 's/ $//')"
 stop
-assert_eq "T3 the copy is removed on exit" "0" "$(find "$D/run" -name 'ss-lib.*' | wc -l | tr -d ' ')"
+assert_eq "T3 the copy is removed on exit" "0" "$(find "$D/run/" -name 'ss-lib.*' | wc -l | tr -d ' ')"
 for f in load-dotenv.sh himmel-secrets; do cp -p "$TMP/orig/$f" "$L/$f"; done
 
 echo "== a changed private copy is not run"
@@ -423,7 +441,7 @@ chmod 777 "$D/run"
 start
 req "$NAME" a1
 for _ in $(seq 100); do [ -f "$Q/a1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
-assert_eq "A1 no private copy is kept" "0" "$(find "$D/run" -name 'ss-lib.*' | wc -l | tr -d ' ')"
+assert_eq "A1 no private copy is kept" "0" "$(find "$D/run/" -name 'ss-lib.*' | wc -l | tr -d ' ')"
 stop
 chmod 755 "$D/run"
 assert_eq "A2 refused" "yes" "$([ -f "$Q/a1.req.refused" ] && echo yes || echo no)"
