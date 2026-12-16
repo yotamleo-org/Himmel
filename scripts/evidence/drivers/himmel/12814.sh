@@ -14,7 +14,7 @@ fi
 
 fixture() {
     git init -q "$1" &&
-    git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init &&
+    git -C "$1" -c user.name=t -c user.email=nobody -c commit.gpgsign=false commit -q --allow-empty -m init &&
     git -C "$1" worktree add -q --detach "$2" &&
     mkdir -p "$1/.git/worktrees/sibling-wt" &&
     echo /nonexistent/t3-sibling/.git > "$1/.git/worktrees/sibling-wt/gitdir" &&
