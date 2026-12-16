@@ -767,6 +767,21 @@ test('a remote URL with a space is kept whole and leaves the thread unverified, 
   assert.deepEqual(f.ids(), []);
 });
 
+for (const [name, url] of [['an embedded newline', 'team/project\nteam/project'], ['no value', '']]) {
+  test(`a remote URL with ${name} leaves the thread unverified`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.equal(spawnSync('git', ['-C', f.worktree, 'config', 'remote.origin.url', url]).status, 0);
+    sh(path.join(f.dir, 'bin', 'gh'), `echo '[]'`);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
 test('apply checks the repository and the planned output against one show snapshot', async (t) => {
   const f = u4Fixture(t);
   assert.equal(await f.run(['plan']), 0, f.text());

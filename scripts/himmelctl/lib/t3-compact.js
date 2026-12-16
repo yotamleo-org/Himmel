@@ -298,7 +298,12 @@ function repoPrReason(cli, worktree, id, seen = new Map()) {
   try {
     const top = cli.call('git', ['-C', worktree, 'rev-parse', '--show-toplevel']).trim();
     if (fs.realpathSync(top) !== fs.realpathSync(worktree)) return 'unverified-repo-prs';
-    const urls = new Set(cli.call('git', ['-C', worktree, 'remote', '-v']).split('\n').filter(Boolean).map((line) => line.slice(line.indexOf('\t') + 1).replace(/ \((fetch|push)\)( \[[^\]]*\])?$/, '')));
+    const git = (...args) => cli.call('git', ['-C', worktree, ...args]);
+    const configured = git('config', '--null', '--get-regexp', '^remote\\..*\\.(push)?url$').split('\0').filter(Boolean);
+    if (!configured.every((entry) => /^[^\n]+\n\S+$/.test(entry))) return 'unverified-repo-prs';
+    const urls = new Set(git('remote').split('\n').filter(Boolean)
+      .flatMap((name) => [git('remote', 'get-url', '--all', name), git('remote', 'get-url', '--push', '--all', name)])
+      .join('').split('\n').filter(Boolean));
     if (!urls.size || [...urls].some((url) => /\s/.test(url))) return 'unverified-repo-prs';
     for (const url of urls) {
       if (!seen.has(url)) seen.set(url, openPrs(cli, ['pr', 'list', '--repo', url]));
