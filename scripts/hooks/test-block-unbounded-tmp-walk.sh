@@ -701,6 +701,12 @@ deny "find behind a clustered time -ao" "/usr/bin/time -ao out.txt find ~/himmel
 deny "find behind a time -o with an attached value ending in f" "/usr/bin/time -o/x/of find ~/himmel_tmp -type f"
 deny "find behind path-qualified env -i and timeout" "/usr/bin/env -i /usr/bin/timeout 5 find ~/himmel_tmp -type f"
 allow "a bounded find behind a clustered time -ao" "/usr/bin/time -ao out.txt find ~/himmel_tmp -maxdepth 1"
+deny "find behind an abbreviated time --form with a dash value" "/usr/bin/time --form -ao find /home/o/himmel_tmp"
+deny "find behind an abbreviated time --form= value" "/usr/bin/time --form=%e find /home/o/himmel_tmp"
+deny "env --split= abbreviation ending in a wrapper-like path" "env --split='find /home/o/himmel_tmp -path */env'"
+deny "env --split abbreviation with a separate string" "env --split 'find /home/o/himmel_tmp -type f'"
+allow "a bounded find behind an abbreviated time --form" "/usr/bin/time --form -ao find /home/o/himmel_tmp -maxdepth 1"
+allow "a bounded find behind an abbreviated env --split=" "env --split='find /home/o/himmel_tmp -maxdepth 1'"
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then

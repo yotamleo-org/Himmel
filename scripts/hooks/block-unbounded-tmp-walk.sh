@@ -1144,30 +1144,31 @@ check_text() {
                                 esac
                             done
                             ;;
-                        env:--split-string)
-                            sv=${TW[i + 1]:-}
-                            hs=1
-                            i=$((i + 2))
-                            ;;
-                        env:--split-string=*)
+                        env:--s*=*)
                             sv=${TW[i]#*=}
                             hs=1
                             i=$((i + 1))
                             ;;
-                        env:--chdir | sudo:-D | sudo:--chdir)
-                            walk_level "$wlv" "${TW[i + 1]:-}"
-                            wlv=$LV
-                            wl=1
+                        env:--s*)
+                            sv=${TW[i + 1]:-}
+                            hs=1
                             i=$((i + 2))
                             ;;
-                        env:--chdir=* | sudo:--chdir=*)
+                        env:--c*=* | sudo:--chdir=*)
                             walk_level "$wlv" "${TW[i]#*=}"
                             wlv=$LV
                             wl=1
                             i=$((i + 1))
                             ;;
+                        env:--c* | sudo:-D | sudo:--chdir)
+                            walk_level "$wlv" "${TW[i + 1]:-}"
+                            wlv=$LV
+                            wl=1
+                            i=$((i + 2))
+                            ;;
+                        env:--u*=* | env:--a*=* | time:--f*=* | time:--o*=*) i=$((i + 1)) ;;
                         time:-[fo]?* | time:-[!-]*[fo]?*) i=$((i + 1)) ;;
-                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--unset | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval | time:-f | time:-o | time:-[!-]*[fo] | time:--format | time:--output) i=$((i + 2)) ;;
+                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--u* | env:--a* |stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval | time:-f | time:-o | time:-[!-]*[fo] | time:--f* | time:--o*) i=$((i + 2)) ;;
                         *) i=$((i + 1)) ;;
                     esac
                     if [ "$hs" = 1 ]; then
