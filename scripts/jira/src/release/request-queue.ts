@@ -17,15 +17,21 @@ const refuseRm = (ctx: Ctx): void => {
 function requestLocked(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
   const placement = ((o.evidence ?? {}) as Record<string, unknown>).chief_placement;
   if (placement !== undefined) {
-    const waiting = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-      .find((r) => r.key === o.key && (r.state === 'open' || r.state.startsWith('claimed:') || stranded(l, r)));
-    if (waiting?.state.startsWith('claimed:')) throw new Error(`release request: ${waiting.req} on ${o.key} is claimed; ask again after the run`);
-    if (waiting && !sameMove(waiting, o)) {
-      throw new Error(`release request: ${waiting.req} on ${o.key} waits for ${waiting.verb} ${waiting.from_v ?? 'backlog'} to ${waiting.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
+    const active = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
+      .filter((r) => r.key === o.key && (pending(r) || stranded(l, r)));
+    const claimed = active.find((r) => r.state.startsWith('claimed:'));
+    if (claimed) throw new Error(`release request: ${claimed.req} on ${o.key} is claimed; ask again after the run`);
+    const other = active.find((r) => !sameMove(r, o));
+    if (other) {
+      throw new Error(`release request: ${other.req} on ${o.key} waits for ${other.verb} ${other.from_v ?? 'backlog'} to ${other.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
     }
+    const [waiting] = active;
     if (waiting) {
+      const have = (waiting.evidence ?? {}) as Record<string, unknown>;
       const { prev: _p, mac: _m, ...rest } = waiting;
-      return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, evidence: { ...((waiting.evidence ?? {}) as Record<string, unknown>), chief_placement: placement } });
+      const placed = canon(have.chief_placement) === canon(placement) ? waiting
+        : appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, evidence: { ...have, chief_placement: placement } });
+      return withRelation(ctx, l.k, placed, o, true);
     }
   }
   return fileRequest(ctx, l, o);
@@ -109,7 +115,7 @@ export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 
   operatorFence(ctx);
   return locked(ctx, (l) => {
     const dup = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-      .find((r) => pending(r) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v);
+      .find((r) => (pending(r) || stranded(l, r)) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v);
     const withdrawn = dup && citedOperator(dup) === undefined
       ? withdrawLocked(ctx, l, { req: dup.req, reason: `refiled citing the operator's words (${operator.id})`, by: operator.id })
       : null;

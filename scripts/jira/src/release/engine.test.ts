@@ -71,7 +71,7 @@ vi.mock('node:child_process', async (orig) => {
 });
 import type { EventRow, IssueSnap, OperatorRow, RequestRow, RulingRow } from './types.js';
 import { appendAdmission, readAdmissions } from '../commands/admissions-ledger.js';
-import { breakStaleLock, loadKey, readChain, withLockAsync } from './ledger.js';
+import { appendChain, breakStaleLock, loadKey, readChain, withLockAsync } from './ledger.js';
 
 class FakeJira implements JiraPort {
   fv = new Map<string, string[]>();
@@ -519,18 +519,45 @@ describe('release engine', () => {
         expect(state(ctx()).requests.open).toEqual([q.req]);
       });
 
-      it.skipIf(RUNS_AS_ROOT)('takes the operator\'s words an identical ask cites, so the retried ruling carries them', async () => {
-        const { q } = await ruledNeverLanded();
+      const WORDS = 'Approved the correction of this placement.';
+      const strand = async () => {
+        const got = await ruledNeverLanded();
         chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
         await rmRun(ctx(), noJudge).catch(() => undefined);
         chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
-        const words = 'Approved the correction of this placement.';
         mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
-        writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-synthetic.txt'), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
-        const got = requestWithWords(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' }, { decision: '9', words });
-        expect(got.request.req).toBe(q.req);
+        writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-synthetic.txt'), `Synthetic words for this scratch fixture, not the operator's:\n\n"${WORDS}"\n`);
+        return got;
+      };
+      const ask = (evidence: Record<string, unknown> = {}, to_v = 'v1') => ({ verb: 'INTAKE' as const, key: 'K-2', from_v: null, to_v, why: 'w', evidence, from: 'console' as const });
+
+      it.skipIf(RUNS_AS_ROOT)('is withdrawn and refiled citing the operator\'s words an identical ask carries, so the retried ruling has them', async () => {
+        const { q } = await strand();
+        const got = requestWithWords(ctx(), ask(), { decision: '9', words: WORDS });
+        expect(got.withdrawn?.req).toBe(q.req);
         expect((got.request.evidence as { operator?: string }).operator).toBe(got.operator.id);
-        expect(state(ctx()).requests.open).toEqual([q.req]);
+        expect(state(ctx()).requests.open).toEqual([got.request.req]);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('keeps the operator\'s citation when a chief placement lands on it, and a repeated placement appends no row', async () => {
+        const { q } = await strand();
+        const placement = { reason: 'pull it in' };
+        const got = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '9', words: WORDS });
+        expect(got.withdrawn?.req).toBe(q.req);
+        expect(got.request.evidence).toMatchObject({ operator: got.operator.id, chief_placement: placement });
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        const again = request(ctx(), ask({ chief_placement: placement }));
+        expect(again.req).toBe(got.request.req);
+        expect(rows()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('does not let an earlier open request for the key hide a claimed request for the same key', async () => {
+        await strand();
+        const other = request(ctx(), ask({}, 'v2'));
+        const { prev: _p, mac: _m, ...rest } = other;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
+        expect(() => request(ctx(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/is claimed/);
       });
 
       it.skipIf(RUNS_AS_ROOT)('can be withdrawn like any open request, which the state lists it as', async () => {
