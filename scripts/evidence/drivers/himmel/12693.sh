@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Promise: a CI bash 3.2 parse gate that can pass without proving its parser or finishing its sweep would let macOS breakage land.
 # evidence: check-bash32-parse.sh exits 2 for every parser or sweep it cannot prove, and names a tracked unparseable file with exit 1.
-# not-shown: the real bash 3.2 parse and the two workflow steps (the sandbox has no bash 3.2; the suite, ci.yml and macos-cadence prove them)
+# not-shown: the real bash 3.2 parse and the workflow step (the sandbox has no bash 3.2; the suite and ci.yml prove them)
 # shellcheck disable=SC2016 # single-quoted text is fixture source, expanded later
 set -u
 

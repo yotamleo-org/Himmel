@@ -178,16 +178,6 @@ jobs:
             echo "::warning::shard ${{ matrix.shard }}: suites-from-logs exited $rc (3 = no completion sentinel); no failed-suite report uploaded"
             [ "$rc" = 3 ] || exit "$rc"
           fi
-      - name: Every tracked .sh parses under /bin/bash
-        if: ${{ !cancelled() && matrix.shard == 1 }}
-        run: |
-          rc=0
-          bash scripts/ci/check-bash32-parse.sh --bash /bin/bash || rc=$?
-          if [ "$rc" != 0 ]; then
-            mkdir -p macos-failed
-            echo scripts/ci/check-bash32-parse.sh >> macos-failed/failed.txt
-          fi
-          exit "$rc"
       - name: Upload failed-suite list
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
