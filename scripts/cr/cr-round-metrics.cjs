@@ -143,11 +143,26 @@ try {
 }
 
 const SEP = String.fromCharCode(31);
+function ownerClasses(rows) {
+  if (!rows.length || !knownLoaded) return;
+  const input = rows.map((r) => JSON.stringify({ finding_id: r.finding_id, file: r.file, text: r.text })).join("\n") + "\n";
+  const res = cp.spawnSync("bash", [path.join(HERE, "known-findings.sh"), "--classify"], {
+    input, encoding: "utf8", maxBuffer: 1 << 30, env: Object.assign({}, process.env, { KNOWN_FINDINGS_FILE: e.KNOWN }),
+  });
+  if (res.status !== 0) fail("known-findings.sh --classify failed: " + String(res.stderr || res.error || "").trim());
+  const out = String(res.stdout).split("\n").filter(Boolean);
+  if (out.length !== rows.length) fail("known-findings.sh --classify returned " + out.length + " lines for " + rows.length + " findings");
+  out.forEach((l, i) => {
+    const c = l.slice(l.lastIndexOf("\t") + 1);
+    if (c && c !== "unclassified") { rows[i].cls = c; rows[i].owned = true; }
+  });
+}
+function ledgerView(upTo) {
 const amends = new Map();
 for (const r of records) {
   if (r.kind !== "amend" || !r.set || typeof r.set !== "object") continue;
   const at = Date.parse(r.ts);
-  if (Number.isFinite(at) && at > now) continue;
+  if (Number.isFinite(at) && at > upTo) continue;
   const k = [r.target_head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
   amends.set(k, Object.assign({}, amends.get(k) || {}, r.set));
 }
@@ -159,7 +174,7 @@ for (const r of records) {
   const k = [r.head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
   const eff = amends.has(k) ? Object.assign({}, r, amends.get(k)) : r;
   const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > now) continue;
+  if (!Number.isFinite(ts) || ts > upTo) continue;
   let b = branches.get(r.branch);
   if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [] }; branches.set(r.branch, b); }
   if (ts < b.first) b.first = ts;
@@ -178,27 +193,13 @@ for (const r of records) {
 for (const r of records) {
   if (r.kind !== "attempt" || r.status !== "ok" || !r.branch || !r.head) continue;
   const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > now || ts <= PANEL_CUTOFF) continue;
+  if (!Number.isFinite(ts) || ts > upTo || ts <= PANEL_CUTOFF) continue;
   let b = branches.get(r.branch);
   if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [], clean: true }; branches.set(r.branch, b); }
   if (ts < b.first) b.first = ts;
   if (b.clean) b.heads.add(r.head);
 }
 
-function ownerClasses(rows) {
-  if (!rows.length || !knownLoaded) return;
-  const input = rows.map((r) => JSON.stringify({ finding_id: r.finding_id, file: r.file, text: r.text })).join("\n") + "\n";
-  const res = cp.spawnSync("bash", [path.join(HERE, "known-findings.sh"), "--classify"], {
-    input, encoding: "utf8", maxBuffer: 1 << 30, env: Object.assign({}, process.env, { KNOWN_FINDINGS_FILE: e.KNOWN }),
-  });
-  if (res.status !== 0) fail("known-findings.sh --classify failed: " + String(res.stderr || res.error || "").trim());
-  const out = String(res.stdout).split("\n").filter(Boolean);
-  if (out.length !== rows.length) fail("known-findings.sh --classify returned " + out.length + " lines for " + rows.length + " findings");
-  out.forEach((l, i) => {
-    const c = l.slice(l.lastIndexOf("\t") + 1);
-    if (c && c !== "unclassified") { rows[i].cls = c; rows[i].owned = true; }
-  });
-}
 ownerClasses(allRows);
 for (const r of allRows) if (!r.owned) r.cls = keywordClass(r.text);
 
@@ -225,7 +226,7 @@ const availOk = new Map();
 for (const r of records) {
   if (r.kind !== "avail" || r.status !== "ok" || !r.branch || !r.model) continue;
   const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > now) continue;
+  if (!Number.isFinite(ts) || ts > upTo) continue;
   if (!availOk.has(r.branch)) availOk.set(r.branch, []);
   availOk.get(r.branch).push({ model: r.model, ts });
 }
@@ -234,13 +235,16 @@ const heads = new Map();
 for (const r of records) {
   if (r.kind !== "attempt" || !r.branch) continue;
   const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > now) continue;
+  if (!Number.isFinite(ts) || ts > upTo) continue;
   const k = r.branch + SEP + r.head;
   let h = heads.get(k);
   if (!h) { h = { first: ts, secs: 0 }; heads.set(k, h); }
   if (ts < h.first) h.first = ts;
   if (Number.isFinite(Number(r.duration_secs)) && r.duration_secs !== null && r.duration_secs !== "") h.secs += Number(r.duration_secs);
 }
+return { ordered, raisedElsewhereBefore, availOk, heads };
+}
+const whole = ledgerView(now);
 
 const rounds = (b) => b.maxRound || b.heads.size;
 const isCrOnly = (rs) => {
@@ -264,7 +268,8 @@ const sevCmp = (a, b) => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
-function compute(from, to) {
+function compute(from, to, view_ = whole) {
+  const { ordered, raisedElsewhereBefore, availOk, heads } = view_;
   const inWindow = ordered.filter((b) => b.first >= from && b.first <= to);
   const bySev = Object.create(null), byClass = Object.create(null), byVerdict = Object.create(null);
   const classStats = Object.create(null);
@@ -499,6 +504,7 @@ function crSectionIn(dir, lines, to) {
 }
 
 const getPath = (obj, dotted) => {
+  if (typeof dotted !== "string" || !dotted) return null;
   let v = obj;
   for (const k of dotted.split(".")) v = v == null ? v : v[k];
   return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -526,7 +532,7 @@ function evalSlices() {
   else results = null;
   const clause = (c, r) => {
     if (!c) return null;
-    const t = c.relative ? (Number.isFinite(c.baseline_value) ? c.threshold * c.baseline_value : null) : c.threshold;
+    const t = !Number.isFinite(c.threshold) ? null : !c.relative ? c.threshold : Number.isFinite(c.baseline_value) ? c.threshold * c.baseline_value : null;
     return { metric: c.metric, cmp: c.cmp, threshold: t, window_days: c.window_days };
   };
   const met = (c, value) => value !== null && c.threshold !== null && !!CMPS[c.cmp] && CMPS[c.cmp](value, c.threshold);
@@ -545,7 +551,7 @@ function evalSlices() {
     }
     const end = merged + keep.window_days * DAY;
     const to = Math.min(end, now);
-    const rep = Object.assign({}, compute(merged, to).report, { coderabbit: crSection(merged, to) });
+    const rep = Object.assign({}, compute(merged, to, ledgerView(to)).report, { coderabbit: crSection(merged, to) });
     const value = getPath(rep, keep.metric);
     const revert = clause(r.revert, r);
     const revertValue = revert ? getPath(rep, revert.metric) : null;
@@ -555,7 +561,7 @@ function evalSlices() {
     if (now < end || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
     if (!met(keep, value)) return Object.assign(o, { verdict: "revert" });
     if (revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && revertValue !== null)) {
-      return Object.assign(o, { verdict: "open", unresolvable: "revert guard " + revert.metric + " cannot be evaluated" });
+      return Object.assign(o, { verdict: "open", unresolvable: "revert guard " + (revert.metric || "with no metric") + " cannot be evaluated" });
     }
     return Object.assign(o, { verdict: "keep" });
   });

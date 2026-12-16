@@ -432,6 +432,26 @@ cr_review() {
 check "window_cutoff: a review inside the window counts" "$(cr_review '{}' '[{"commit_id":"h10","actionable":3,"submitted_at":"2026-11-08T00:00:00Z"}]')" "keep"
 check "window_cutoff: a review after the window end does not count toward keep" "$(cr_review '{}' '[{"commit_id":"h10","actionable":3,"submitted_at":"2026-11-08T00:00:01Z"}]')" "revert"
 check "window_cutoff: a status after the window end does not count toward keep" "$(cr_review '{"h10":[{"state":"success","description":"Review completed","created_at":"2026-11-09T10:12:00Z"}]}' '[]')" "revert"
+with_revert '{"metric":"b2_total","cmp":"<","threshold":null,"relative":true,"baseline_value":5,"window_days":14}'
+check "revert_guard: a null revert threshold is not zero" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
+with_revert '{"cmp":"<","threshold":1,"window_days":14}'
+check "revert_guard: a revert line with no metric is never keep" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
+late_slice() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"views.all.cap_hit_rate","cmp":"<=","threshold":0.5,"window_days":14},"revert":{"metric":"round_quality.rate","cmp":"<","threshold":0.5,"window_days":14}}]}\n' > "$tmp/late-slice.json"
+  json="$(CR_LEDGER="$1" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/late-slice.json" | grep -m1 '^{')"
+  slice_verdict T-1
+}
+{
+  echo '{"kind":"finding","ts":"2026-10-02T00:00:00Z","branch":"fix/late","head":"l1","finding_id":"c-1","model":"codex","severity":"imp","file":"a.sh","line":1,"text":"x","round":1}'
+  echo '{"kind":"amend","ts":"2026-10-03T00:00:00Z","target_head":"l1","finding_id":"c-1","set":{"verdict":"disproved"}}'
+} > "$tmp/late.jsonl"
+check "window_cutoff: the ledger inside the window decides the slice" "$(late_slice "$tmp/late.jsonl")" "revert"
+cp "$tmp/late.jsonl" "$tmp/late-amend.jsonl"
+echo '{"kind":"amend","ts":"2026-10-16T00:00:00Z","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/late-amend.jsonl"
+check "window_cutoff: an amendment after the window end cannot lift a revert" "$(late_slice "$tmp/late-amend.jsonl")" "revert"
+sed 's/"disproved"/"fixed"/' "$tmp/late.jsonl" > "$tmp/late-finding.jsonl"
+echo '{"kind":"finding","ts":"2026-10-16T00:00:00Z","branch":"fix/late","head":"l4","finding_id":"c-4","model":"codex","severity":"imp","file":"a.sh","line":2,"text":"x","round":4}' >> "$tmp/late-finding.jsonl"
+check "window_cutoff: a finding after the window end does not count against the slice" "$(late_slice "$tmp/late-finding.jsonl")" "keep"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
