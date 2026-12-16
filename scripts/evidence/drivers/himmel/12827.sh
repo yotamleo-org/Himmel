@@ -49,10 +49,12 @@ left=0
 for f in $files; do
     [ -f "$f" ] || { echo "EVIDENCE-CLAIM fails: $f is absent at this ref"; exit 1; }
     total=$((total + 1))
-    if grep -q 'cygpath' "$f"; then
-        left=$((left + 1))
-        echo "   $f"
-    fi
+    grep -q 'cygpath' "$f"
+    case $? in
+        0) left=$((left + 1)); echo "   $f" ;;
+        1) ;;
+        *) echo "EVIDENCE-CLAIM fails: cannot read $f"; exit 1 ;;
+    esac
 done
 echo "   $left of $total files"
 
@@ -64,7 +66,7 @@ echo "   exit $rc"
 
 bad=""
 [ "$left" -eq 0 ] || bad="$bad cygpath-left"
-[ "$rc" -eq 0 ] || bad="$bad parity-guard-suite"
+{ [ "$rc" -eq 0 ] && grep -qx 'ALL PASS' <<<"$out"; } || bad="$bad parity-guard-suite"
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
