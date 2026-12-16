@@ -12,9 +12,10 @@ setup_error() { echo 'Judge policy fixture setup failed' >&2; exit 2; }
 [ -f scripts/evidence/drivers/himmel/12776.sh ] && [ -f scripts/lib/test-verify-judge-route.sh ] || setup_error
 
 account_home="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || setup_error
-[ -n "$account_home" ] && [ ! -e "$account_home/.himmel" ] || setup_error
-mkdir -p "$account_home/.himmel/state" || setup_error
-printf '%s\n' '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$account_home/.himmel/state/lane-policy.json" || setup_error
+policy_rel="$(sed -n "s/.*join(station, '\([^']*\)', '\([^']*\)', '\([^']*\)').*/\1\/\2\/\3/p" scripts/lib/judge-calibration.mjs)"
+[ -n "$account_home" ] && [ -n "$policy_rel" ] && [ ! -e "$account_home/${policy_rel%%/*}" ] || setup_error
+mkdir -p "$account_home/${policy_rel%/*}" || setup_error
+printf '%s\n' '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$account_home/$policy_rel" || setup_error
 
 echo "1. the branch-review judge driver, station policy allows same-family fallback"
 out="$(bash scripts/evidence/drivers/himmel/12776.sh 2>&1)"
