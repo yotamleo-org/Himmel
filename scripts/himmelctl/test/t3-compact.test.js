@@ -459,7 +459,7 @@ function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
     return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
   };
   return Object.assign(f, {
-    put, get, cp, handover, setPrs, setSearch,planFile, plan, threadCalls,
+    put, get, cp, handover, setPrs, setSearch, planFile, plan, threadCalls,
     cover: (ids) => { covered = ids; },
     ids: () => plan().threads.map((x) => x.threadId),
     apply: (over = {}) => f.run(['apply', '--plan', over.plan || planFile(), '--confirm', over.sha || plan().sha256]),
@@ -497,6 +497,10 @@ for (const [name, seed] of [
   ['a verdict file also reachable through an earlier symlink', (f) => {
     fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf');
     fs.symlinkSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q'), path.join(f.handover, 'a-link'));
+  }],
+  ['a GO lock also reachable through a symlink under .locks', (f) => {
+    fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
+    fs.symlinkSync('go', path.join(f.handover, '.locks', 'a-link'));
   }],
   ['a fleet manifest', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'x.fleet.json'), '{"t":"leaf"}')],
   ['a GO lock', (f) => fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf')],
