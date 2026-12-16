@@ -873,9 +873,12 @@ function procNice(pid, procRoot) {
     if (gone(err)) return undefined;
     throw err;
   }
-  const nice = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[16];
-  if (!stat.includes(')') || !/^-?\d+$/.test(nice)) throw new Error(`malformed stat line for pid ${pid}`);
-  return Number(nice);
+  const end = stat.lastIndexOf(') ');
+  const parts = stat.slice(end + 2).split(' ');
+  if (end < 0 || !/^[A-Za-z]$/.test(parts[0]) || parts.length < 17 || !parts.slice(1, 17).every((p) => /^-?\d+$/.test(p))) {
+    throw new Error(`malformed stat line for pid ${pid}`);
+  }
+  return Number(parts[16]);
 }
 
 function workerWarnings(env) {
@@ -890,19 +893,26 @@ function workerWarnings(env) {
     }
   };
   let classes = {};
+  let unclassified = null;
   try {
     classes = JSON.parse(fs.readFileSync(path.join(stateDir(env), 'cgroup-warden', 'classes.json'), 'utf8'));
     if (!classes || typeof classes !== 'object' || Array.isArray(classes)) throw new Error('not an object');
   } catch (err) {
     classes = {};
-    if (err.code !== 'ENOENT') cannot('the worker classification', err);
+    if (err.code === 'ENOENT') unclassified = err;
+    else cannot('the worker classification', err);
   }
   const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
   const uid = process.getuid();
   const root = env.HIMMEL_CGROUP_ROOT || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service`;
   const agents = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice');
   for (const home of list(agents).filter((n) => n.startsWith('app-t3code-agents-'))) {
-    for (const unit of list(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n) && classes[n] === 'worker')) {
+    for (const unit of list(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n))) {
+      if (unclassified) {
+        cannot('the worker classification', unclassified);
+        unclassified = null;
+      }
+      if (classes[unit] !== 'worker') continue;
       const dir = path.join(agents, home, unit);
       try {
         const pids = fs.readFileSync(path.join(dir, 'cgroup.procs'), 'utf8').split('\n').filter(Boolean);
@@ -928,6 +938,8 @@ function hostWarnings(o) {
     const missing = slices.filter((u) => !(live[u] && live[u].ManagedOOMMemoryPressure));
     if (!(live['systemd-oomd.service'] && live['systemd-oomd.service'].ActiveState)) missing.push('systemd-oomd.service');
     if (missing.length) warns.push(`systemd state is incomplete: no observation for ${missing.join(' ')}`);
+    const invalid = slices.filter((u) => !missing.includes(u) && !['auto', 'kill', 'none'].includes(live[u].ManagedOOMMemoryPressure));
+    if (invalid.length) warns.push(`systemd state is invalid: ${invalid.map((u) => `${u} has ManagedOOMMemoryPressure=${JSON.stringify(live[u].ManagedOOMMemoryPressure)}`).join(', ')}`);
   } catch (err) {
     warns.push(`systemd state is unreadable (${String(err.message).split('\n')[0]})`);
   }
@@ -990,7 +1002,7 @@ function parseFlags(argv, takesUnit) {
     if (BOOL_FLAGS.includes(a)) {
       f[a] = true;
     } else if (VALUE_FLAGS.includes(a)) {
-      if (argv[i + 1] === undefined) throw new Error(`${a} needs a value`);
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith('-')) throw new Error(`${a} needs a value`);
       f[a] = argv[++i];
     } else if (takesUnit && f.unit === undefined && !a.startsWith('-')) {
       f.unit = a;

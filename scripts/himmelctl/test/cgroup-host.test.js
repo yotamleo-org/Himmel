@@ -176,6 +176,47 @@ test('host_flag_is_refused_on_reset_before_anything_is_touched', () => {
   assert.equal(calls(), '');
 });
 
+test('host_precheck_refuses_scopes_it_cannot_classify_for_want_of_classes_json', () => {
+  const b = box();
+  worker(b, 't3code-w.scope', -8);
+  fs.rmSync(path.join(b.dir, 'state', 'cgroup-warden', 'classes.json'));
+  const r = ctl(b, ['precheck', '--host', '--show-from', showFile(b, { kill: false, oomd: 'active' })]);
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.err, /^REFUSED: cannot inspect the worker classification/m);
+});
+
+test('host_precheck_refuses_a_stat_line_with_a_shifted_field', () => {
+  const b = box();
+  worker(b, 't3code-w.scope', -8);
+  fs.writeFileSync(path.join(b.dir, 'proc', '4242', 'stat'), '4242 (bun run)  S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 -8 1 0 1 1 1\n');
+  const r = ctl(b, ['precheck', '--host', '--show-from', showFile(b, { kill: false, oomd: 'active' })]);
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.err, /malformed stat line/);
+});
+
+test('host_precheck_refuses_a_pressure_policy_systemd_does_not_have', () => {
+  const b = box();
+  const f = path.join(b.dir, 'capture.txt');
+  for (const bad of ['kil', ' kill ']) {
+    fs.writeFileSync(f, showText({ kill: true, oomd: 'inactive' }).replace('ManagedOOMMemoryPressure=kill', `ManagedOOMMemoryPressure=${bad}`));
+    const r = ctl(b, ['precheck', '--host', '--show-from', f]);
+    assert.equal(r.code, 1, `${bad}: ${r.all}`);
+    assert.match(r.err, /^REFUSED: systemd state is invalid: himmel-batch\.slice/m, bad);
+  }
+});
+
+test('reset_refuses_a_value_flag_that_would_swallow_host', () => {
+  const b = box();
+  const calls = stubSystemctl(b);
+  const dir = scopeDir(b, 't3code-w.scope');
+  fs.mkdirSync(dir, { recursive: true });
+  const state = path.join(b.dir, 'state', 'cgroup-warden');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'touched.jsonl'), `${JSON.stringify({ unit: 't3code-w.scope', dir, class: 'worker' })}\n`);
+  for (const args of [['reset', '--stage', '--host'], ['reset', '--class']]) assert.equal(ctl(b, args).code, 2, args.join(' '));
+  assert.equal(calls(), '');
+});
+
 test('status_prints_a_warn_line_for_a_negative_nice_worker', () => {
   const b = box();
   worker(b, 't3code-w.scope', -8);
