@@ -49,7 +49,9 @@ case "$guard" in *"Linux-only (procps ps)."*) fail "the guard still says Linux-o
 case "$guard" in *macOS*BSD*|*BSD*macOS*|*"macOS /bin/ps"*) ;; *) fail "the guard does not name macOS BSD ps" ;; esac
 
 echo "== suite carries BSD rows"
-res="$(bash "$suite" 2>&1)"; src=$?
+disk="$(mktemp -d "$PWD/.ev-3722.XXXXXX")" || fail "no disk scratch directory" # prim-ok: the sandbox temp dirs are RAM-backed, which the suite's owed rows refuse
+trap 'rm -rf "$w" "$disk"' EXIT
+res="$(HIMMEL_TMP_ROOT="$disk" bash "$suite" 2>&1)"; src=$?
 echo "$res" | tail -1 | sed 's/^/  /'
 [ "$src" = 0 ] || fail "the suite fails"
 [ "$(echo "$res" | grep -c '^ok - bsd-ps fixture')" -ge 5 ] || fail "the suite has no BSD ps rows"
