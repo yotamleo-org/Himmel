@@ -829,10 +829,16 @@ type RoundReader = {
 const readBytes = (path: string, reader?: RoundReader): Promise<Buffer> => reader ? reader.read(path).then(r => r.bytes) : readFile(path);
 
 async function readLedger(specs: string, key: string, reader?: RoundReader): Promise<LedgerRow[] | null> {
-  const text = await readBytes(join(ledgerDirOf(specs), ledgerEntryNames(key).file), reader).then(b => b.toString("utf8")).catch((e: NodeJS.ErrnoException) => {
+  const path = join(ledgerDirOf(specs), ledgerEntryNames(key).file);
+  const refuseLink = async () => {
+    if (await lstat(path).then(s => s.isSymbolicLink(), () => false)) throw new Error(`${key} ledger cannot be read (it is a symbolic link); restore it from the state repo history`);
+  };
+  if (!reader) await refuseLink();
+  const text = await readBytes(path, reader).then(b => b.toString("utf8")).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw new Error(`${key} ledger cannot be read (${e.message}); restore it from the state repo history`);
   });
+  if (reader) await refuseLink();
   if (text === null) return null;
   return text.split("\n").flatMap((line, i) => {
     if (line === "") return [];
@@ -857,7 +863,10 @@ async function readManifest(specs: string, reader?: RoundReader): Promise<{ keys
 async function loadLedger(specs: string, key: string, reader?: RoundReader): Promise<Rows> {
   const manifest = await readManifest(specs, reader);
   const rows = await readLedger(specs, key, reader) ?? [];
-  const snapshots = await stat(join(ledgerDirOf(specs), ledgerEntryNames(key).folder)).then(() => true, (e: NodeJS.ErrnoException) => {
+  const snapshots = await lstat(join(ledgerDirOf(specs), ledgerEntryNames(key).folder)).then(s => {
+    if (s.isSymbolicLink()) throw new Error(`${key}: cannot read its snapshot folder (it is a symbolic link); restore it from the state repo history`);
+    return true;
+  }, (e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return false;
     throw new Error(`${key}: cannot read its snapshot folder (${e.message}); restore it from the state repo history`);
   });
@@ -952,12 +961,12 @@ export type RoundStatus = Omit<RoundState, "next"> & {
 };
 const KINDS = ["spec", "plan"] as const;
 type Restore = { row: LedgerRow; state: "owed" | "held" | "broken"; token: string; kind: Kind; round: number };
-type Checked = { epoch: number; override: LedgerRow | null; criticals: LedgerRow[]; extensions: LedgerRow[]; openers: Opener[]; restores: Restore[]; invalid: string[] };
+type Checked = { epoch: number; override: LedgerRow | null; criticals: LedgerRow[]; extensions: LedgerRow[]; openers: Opener[]; restores: Restore[]; invalid: string[]; rowEpoch: number[] };
 type Rows = LedgerRow[] & { checked: Checked };
 const epochNow = (rows: LedgerRow[]) => (rows as Partial<Rows>).checked?.epoch ?? 0;
 const seedOf = (rows: LedgerRow[]) => rows.find(r => r.row === "seed");
 const seededReturns = (rows: LedgerRow[], kind: Kind, epoch = epochNow(rows)): SeededReturn[] => epoch > 0 ? [] : (seedOf(rows)?.latest?.[kind] as SeededReturn[] | undefined) ?? [];
-const roundRows = (rows: LedgerRow[], kind: Kind, epoch = epochNow(rows)) => rows.filter(r => r.row === "round" && r.critic === kind && (Number(r.epoch) || 0) === epoch);
+const roundRows = (rows: LedgerRow[], kind: Kind, epoch = epochNow(rows)) => rows.filter((r, at) => r.row === "round" && r.critic === kind && (Number(r.epoch) || 0) === epoch && ((rows as Partial<Rows>).checked?.rowEpoch[at] ?? epoch) === epoch);
 const kindRound = (rows: LedgerRow[], kind: Kind) => Math.max(epochNow(rows) > 0 ? 0 : Number(seedOf(rows)?.[kind]) || 0, ...roundRows(rows, kind).map(r => Number(r.round) || 0));
 const latestRow = (rows: LedgerRow[], kind: Kind) => roundRows(rows, kind).reduce<LedgerRow | null>((top, r) => (!top || Number(r.round) >= Number(top.round) ? r : top), null);
 type Returned = { findings?: Finding[]; unrated_ids?: string[]; mode?: string; return_sha?: string };
@@ -998,6 +1007,12 @@ function extensionAim(rounds: Record<Kind, number>, latest: LatestReturns): Exte
   return { round: rounds[kinds[0]] + 1, kinds, lags: rounds[kinds[0]] < Math.max(rounds.spec, rounds.plan) };
 }
 const nextKinds = (maxRound: Record<Kind, number>, n: number): Kind[] => KINDS.filter(kind => maxRound[kind] + 1 === n);
+export const GRANDFATHERED_RESETS = new Set([
+  "10545 f6ad416eed092f307be1af3d97440231aa1a18b4dca08794729955be41c577de",
+  "10756 7f7f9cae3a9182240a268be4817231ad2eec05cbe218f9b8a7da1f88bed1b817",
+  "10913 acb338e5dfe792fe8313e9fa2d5ef9a9e00e1016fbdeeec0c1d2f88925fa1257",
+  "11041 f430ee4149aa3f509c937d7380e18445739b3c61aa22b2d65a5e8f65d45f07e8",
+]);
 function namedKinds(entries: unknown, latest: LatestReturns): Kind[] {
   if (!Array.isArray(entries)) return [];
   return KINDS.filter(kind => entries.some(e => !!e && typeof e === "object" && e.critic === kind && latest[kind].some(l => String(l.return_sha) === String(e.return_sha) && blockingOf(l).some(b => b.id === String(e.id)))));
@@ -1012,6 +1027,11 @@ const citesDecision = (r: LedgerRow) => r.decision !== undefined && ["reset", "c
 const approvalSpentByExtension = (rows: LedgerRow[], decision: string, pin?: { path: string; sha: string }) => rows.some(r => r.row === "extension"
   && (String(r.decision) === decision || (pin && (r.decision_path === pin.path || r.decision_sha === pin.sha))));
 const latestRoundTs = (rows: LedgerRow[]) => Number(rows.filter(r => r.row === "round").at(-1)?.ts) || 0;
+const sealEpoch = (rows: LedgerRow[], at: number): number => {
+  const here = (rows as Partial<Rows>).checked?.rowEpoch[at] ?? 0; const stamp = rows[at].epoch;
+  return stamp === undefined || stamp === here ? here : -1;
+};
+const sealsOfReturn = (rows: LedgerRow[], sum: unknown, epoch = epochNow(rows)) => rows.filter((r, at) => r.row === "seal" && r.return_sha === sum && sealEpoch(rows, at) === epoch);
 
 const findingKey = (id: unknown, returnSha: unknown) => `${id}|${returnSha}`;
 function closureOf(rows: Rows, id: unknown, returnSha: unknown): "operator" | Restore["state"] | "open" {
@@ -1094,6 +1114,14 @@ function spendCriticalUse(spent: Set<string>, r: LedgerRow): boolean {
   return was;
 }
 
+function claimedKinds(r: LedgerRow, maxRound: Record<Kind, number>, round: number): Kind[] {
+  let named: unknown[];
+  if (r.row !== "critical") named = Array.isArray(r.findings) ? r.findings.map((f: { critic?: unknown } | null) => f?.critic) : [];
+  else if (r.closure === true) named = Array.isArray(r.critics) ? r.critics : [];
+  else named = r.restore === true ? [r.critic] : nextKinds(maxRound, round);
+  return KINDS.filter(kind => named.includes(kind));
+}
+
 async function checkRecords(specs: string, key: string, rows: LedgerRow[], reader?: RoundReader): Promise<Checked> {
   let epoch = 0; let roundTs = 0; let sawReset = false; let sawOverride = false;
   const blocking: Record<Kind, string[]> = { spec: [], plan: [] }; const maxRound: Record<Kind, number> = { spec: 0, plan: 0 }; const classOf = new Map<string, { cls: string; rulings: string[]; kind: Kind; round: number }>();
@@ -1104,6 +1132,9 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
   const earlierExtensions: LedgerRow[] = [];
   const spend = (r: LedgerRow) => { spent.numbers.add(String(r.decision)); if (isText(r.decision_path)) spent.paths.add(r.decision_path); if (isText(r.decision_sha)) spent.shas.add(r.decision_sha); };
   const openers: Opener[] = [];
+  const consumeReset = (d: string, r: LedgerRow, q: { path: string; sha: string } | { error: string } | null) => {
+    for (const v of [d, r.decision_path, r.decision_sha, q && !("error" in q) ? q.path : null, q && !("error" in q) ? q.sha : null]) if (isText(v)) usedReset.add(v);
+  };
   const opensRound = (round: number, kinds: Kind[]) => openers.some(o => o.epoch === epoch && o.round === round && o.kinds.some(k => kinds.includes(k)));
   const restores: (Restore & { epoch: number })[] = []; const capBlocked = new Set<string>();
   const state = (): ReplayState => ({ openers: openers.filter(o => o.epoch === epoch), capBlocked: (k, cap) => capBlocked.has(`${k}:${cap}`), openBlocking: () => blocking.spec.length + blocking.plan.length > 0 });
@@ -1112,23 +1143,38 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
     for (const x of r) for (const f of x.findings ?? []) if (f.critical) classOf.set(findingKey(f.id, x.return_sha), { cls: f.critical, rulings: f.rulings ?? [], kind, round });
   };
   const label = (r: LedgerRow) => r.decision === undefined ? r.row : `${r.row} ${r.decision}`;
+  const claimed = new Set<string>(); const rowEpoch: number[] = [];
+  const claim = (kind: string, round: number) => `${epoch}:${kind}:${round}`;
+  const reject = (r: LedgerRow) => {
+    invalid.push(label(r)); const round = Number(r.opens ?? r.round_opened);
+    if (Number.isSafeInteger(round)) for (const kind of claimedKinds(r, maxRound, round)) claimed.add(claim(kind, round));
+  };
+  const flagUnopened = (r: LedgerRow) => { if (roundNeedsRecord(state(), r.critic as Kind, Number(r.round)) && !claimed.has(claim(String(r.critic), Number(r.round)))) invalid.push(`${r.critic} round ${r.round}`); };
+  const checkedNow = (): Checked => ({ epoch, override: override && override.epoch === epoch ? override.row : null, criticals: criticals.filter(c => c.epoch === epoch).map(c => c.row), extensions: extensions.filter(e => e.epoch === epoch).map(e => e.row), openers: openers.filter(o => o.epoch === epoch),
+    restores: restores.filter(x => x.epoch === epoch).map(({ epoch: _, ...x }) => x), invalid, rowEpoch });
+  const rowsBefore = (at: number) => Object.assign(rows.slice(0, at), { checked: checkedNow() });
+  const resetHolds = (q: Awaited<ReturnType<typeof quoteRule>> | null, d: string, r: LedgerRow, at: number) => {
+    if (!q || "error" in q) return false;
+    const fresh = !spent.numbers.has(d) && !spent.paths.has(q.path) && !spent.shas.has(q.sha);
+    return fresh && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && owedOf(rowsBefore(at)).length === 0 && (GRANDFATHERED_RESETS.has(`${key.replace(/^HIMMEL-/, "")} ${q.sha}`) || criticalOpenOf(rowsBefore(at)).length === 0);
+  };
   const restoreOf = (k: string) => restores.find(x => x.epoch === epoch && findingKey(x.row.id, x.row.return_sha) === k);
   const replayRestore = async (r: LedgerRow) => {
     const d = String(r.decision); const k = findingKey(r.id, r.return_sha); const info = classOf.get(k); const critic = r.critic as Kind;
     const q = await quoteRule(specs, key, d, String(r.quote), false, roundTs, reader, "restore");
     const ok = !!info && Number(r.epoch) === epoch && info.cls === "reverses-ruling" && r.class === info.cls && critic === info.kind && info.rulings.includes(d)
-      && !("error" in q) && q.path === r.decision_path && q.sha === r.decision_sha && Number(r.opens) === maxRound[critic] + 1 && !roundNeedsRecord(state(), critic, Number(r.opens))
+      && !("error" in q) && !usedReset.has(d) && !usedReset.has(q.path) && !usedReset.has(q.sha) && q.path === r.decision_path && q.sha === r.decision_sha && Number(r.opens) === maxRound[critic] + 1 && !roundNeedsRecord(state(), critic, Number(r.opens))
       && !restoreOf(k) && !ruled.has(k);
     return ok ? info : null;
   };
   const replayCritical = async (r: LedgerRow) => {
     const d = String(r.decision); const q = await quoteRule(specs, key, d, String(r.quote), spendCriticalUse(usedCritical, r), roundTs, reader); spend(r);
-    const k = findingKey(r.id, r.return_sha); const held = restoreOf(k)?.state === "held";
-    if (!("error" in q) && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && classOf.get(k)?.cls === r.class && !ruled.has(k) && !held && (r.epoch === undefined || Number(r.epoch) === epoch) && [0, Math.max(maxRound.spec, maxRound.plan) + 1].includes(Number(r.opens))) {
+    const k = findingKey(r.id, r.return_sha); const held = restoreOf(k)?.state === "held"; const found = classOf.get(k);
+    if (!("error" in q) && !usedReset.has(d) && !usedReset.has(q.path) && !usedReset.has(q.sha) && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && found !== undefined && found.cls === r.class && !ruled.has(k) && !held && (r.epoch === undefined || Number(r.epoch) === epoch) && [0, Math.max(maxRound.spec, maxRound.plan) + 1].includes(Number(r.opens))) {
       criticals.push({ row: r, epoch }); ruled.add(k);
       if (Number(r.opens) !== 0) openers.push({ row: r, epoch, round: Number(r.opens), kinds: nextKinds(maxRound, Number(r.opens)), needsOpenBlocking: false });
     }
-    else invalid.push(label(r));
+    else reject(r);
   };
   const replayClosure = async (r: LedgerRow) => {
     const d = String(r.decision);
@@ -1138,22 +1184,23 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
     const ok = !("error" in q) && q.path === r.decision_path && q.sha === r.decision_sha && !spent.paths.has(q.path) && !spent.shas.has(q.sha)
       && Number(r.epoch) === epoch && kinds !== null && named;
     spend(r); usedCritical.add(`${d}|closure`);
-    if (ok) { criticals.push({ row: r, epoch }); openers.push({ row: r, epoch, round: Number(r.opens), kinds, needsOpenBlocking: false }); } else invalid.push(label(r));
+    if (ok) { criticals.push({ row: r, epoch }); openers.push({ row: r, epoch, round: Number(r.opens), kinds, needsOpenBlocking: false }); } else reject(r);
   };
-  for (const r of rows) {
+  for (const [at, r] of rows.entries()) {
+    rowEpoch.push(epoch);
     if (r.row === "seed") for (const k of KINDS) take(k, Number(r[k]) || 0, (r.latest?.[k] as Returned[] | undefined) ?? []);
     else if (r.row === "round" && (Number(r.epoch) || 0) === epoch) {
+      flagUnopened(r);
       roundTs = Number(r.ts) || 0; take(r.critic as Kind, Number(r.round) || 0, [r]); settleRestores(restores.filter(x => x.epoch === epoch), r);
     } else if (r.row === "reset") {
       const d = String(r.decision); const q = sawReset ? null : await quoteRule(specs, key, d, String(r.quote), usedReset.has(d), roundTs, reader);
-      const fresh = (a: { path: string; sha: string }) => !spent.numbers.has(d) && !spent.paths.has(a.path) && !spent.shas.has(a.sha);
-      const unspent = !!q && !("error" in q) && fresh(q);
-      sawReset = true; usedReset.add(d); spend(r);
-      if (unspent && q && !("error" in q) && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha) { epoch++; blocking.spec = []; blocking.plan = []; latest.spec = []; latest.plan = []; maxRound.spec = 0; maxRound.plan = 0; capBlocked.clear(); classOf.clear(); ruled.clear(); }
-      else invalid.push(label(r));
+      const holds = resetHolds(q, d, r, at);
+      sawReset = true; consumeReset(d, r, q); spend(r);
+      if (holds) { epoch++; blocking.spec = []; blocking.plan = []; latest.spec = []; latest.plan = []; maxRound.spec = 0; maxRound.plan = 0; capBlocked.clear(); classOf.clear(); ruled.clear(); }
+      else reject(r);
     } else if (r.row === "critical" && r.restore === true) {
       const info = await replayRestore(r);
-      if (info) restores.push({ row: r, epoch, state: "owed", token: restoreToken(r), kind: info.kind, round: info.round }); else invalid.push(label(r));
+      if (info) restores.push({ row: r, epoch, state: "owed", token: restoreToken(r), kind: info.kind, round: info.round }); else reject(r);
     } else if (r.row === "critical" && r.closure === true) { await replayClosure(r);
     } else if (r.row === "critical") { await replayCritical(r);
     } else if (r.row === "override") {
@@ -1165,7 +1212,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
         override = { row: r, epoch };
         const aimed = nextKinds(maxRound, Number(r.round_opened)); const kinds = namedKinds(r.findings, latest).filter(k => aimed.includes(k));
         if (kinds.length) openers.push({ row: r, epoch, round: Number(r.round_opened), kinds, needsOpenBlocking: true });
-      } else invalid.push(label(r));
+      } else reject(r);
     } else if (r.row === "extension") {
       const d = String(r.decision); const writer = Math.max(maxRound.spec, maxRound.plan);
       const q = await quoteRule(specs, key, d, String(r.quote), spent.numbers.has(d), roundTs, reader);
@@ -1176,11 +1223,10 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
         && openFindingsOf(latest).length > 0 && findingsKey(r.findings) === findingsKey(openFindingsOf(latest)) && returnsKey(r.returns) === returnsKey(returnsOf(latest));
       spend(r);
       earlierExtensions.push(r);
-      if (ok) { extensions.push({ row: r, epoch }); openers.push({ row: r, epoch, round: Number(r.round_opened), kinds: named, needsOpenBlocking: true }); } else invalid.push(label(r));
+      if (ok) { extensions.push({ row: r, epoch }); openers.push({ row: r, epoch, round: Number(r.round_opened), kinds: named, needsOpenBlocking: true }); } else reject(r);
     }
   }
-  return { epoch, override: override && override.epoch === epoch ? override.row : null, criticals: criticals.filter(c => c.epoch === epoch).map(c => c.row), extensions: extensions.filter(e => e.epoch === epoch).map(e => e.row), openers: openers.filter(o => o.epoch === epoch),
-    restores: restores.filter(x => x.epoch === epoch).map(({ epoch: _, ...x }) => x), invalid };
+  return checkedNow();
 }
 
 function settleRestores(restores: Restore[], r: LedgerRow): void {
@@ -1344,7 +1390,7 @@ export function roundBefore(rows: LedgerRow[], kind: Kind, r: number, epoch = ep
   const seeds = seededReturns(rows, kind, epoch);
   const returns: { return_sha: string }[] = row ? [row as { return_sha: string }] : Number(seedOf(rows)?.[kind]) === r - 1 ? seeds : [];
   const own = row ? [sealedFileOf(row, false)] : seeds.flatMap(s => s.seals.map(x => sealedFileOf(x, true)));
-  const later = rows.filter(x => x.row === "seal" && returns.some(y => y.return_sha === x.return_sha)).map(x => sealedFileOf(x, false));
+  const later = returns.flatMap(y => sealsOfReturn(rows, y.return_sha, epoch)).map(x => sealedFileOf(x, false));
   return { returns, sealed: distinctFiles([...own, ...later]) };
 }
 export const closureMarker = (key: string, kind: Kind, r: number, returnSha: string) => `CLOSURE-CHECK ${key} ${kind} r${r - 1} ${returnSha.slice(0, 12)}`;
@@ -1456,14 +1502,14 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
 const SHA_FIRST = /^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/;
 const PATH_FIRST = /^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/;
 const coreSha = (text: string) => returnSha(text.split("\n").map(l => SHA_FIRST.test(l) ? l.replace(SHA_FIRST, `$1${"0".repeat(64)}$2`) : l.replace(PATH_FIRST, `$1${"0".repeat(64)}`)).join("\n"));
-const resavedOf = (rows: Rows, round: { return_sha?: unknown }) => rows.filter(r => r.row === "seal" && r.return_sha === round.return_sha && typeof r.resaved_sha === "string").map(r => String(r.resaved_sha));
-const returnMatches = (rows: Rows, round: { return_sha?: unknown }, text: string) => { const h = returnSha(text); return h === round.return_sha || resavedOf(rows, round).includes(h); };
+const resavedOf = (rows: Rows, round: { return_sha?: unknown; epoch?: unknown }) => sealsOfReturn(rows, round.return_sha, Number(round.epoch) || 0).filter(r => typeof r.resaved_sha === "string").map(r => String(r.resaved_sha));
+const returnMatches = (rows: Rows, round: { return_sha?: unknown; epoch?: unknown }, text: string) => { const h = returnSha(text); return h === round.return_sha || resavedOf(rows, round).includes(h); };
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function priorRound(t: SealTarget, rows: Rows, pageSha: string): Promise<LedgerRow | undefined> {
   const sum = returnSha(t.text); const core = coreSha(t.text);
   const same = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.return_sha === sum);
   if (same) return same;
-  const resealed = (r: LedgerRow) => [r, ...rows.filter(x => x.row === "seal" && x.return_sha === r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
+  const resealed = (r: LedgerRow) => [r, ...sealsOfReturn(rows, r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
   const last = rows.filter(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v).at(-1);
   return last && !resealed(last) ? last : undefined;
 }
@@ -1481,6 +1527,8 @@ async function admit(t: SealTarget, rows: Rows, known?: { prior: LedgerRow | und
   if (refusal) throw new Error(refusal);
   const owed = owedOf(rows).filter(x => x.kind === t.kind && Number(x.row.opens) === round);
   const parsed = parseFindings(t.text, t.kind, round); const answers = [...(parsed.restore_holds ?? []), ...(parsed.restore_breaks ?? [])];
+  const ids = parsed.findings.map(f => f.id); const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (repeated !== undefined) throw new Error(`${t.key} ${basename(t.v)} names finding ${repeated} more than once; give each finding its own id`);
   if (!owed.length && answers.length) throw new Error(`${t.key} ${t.kind} round ${round} owes no restore check: its return carries a RESTORE-HOLDS or RESTORE-BREAKS line; give that block to the round it names`);
   if (owed.length) {
     const tags = owed.map(restoreTag);
@@ -1549,7 +1597,7 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
     const file = join(ledgerDirOf(t.specs), ledgerEntryNames(t.key).file);
     if (admitted === null) {
       await snapshotBytes(t.specs, t.key, bytes, readSha);
-      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: String(known.prior?.return_sha ?? sum), ...(known.prior && known.prior.return_sha !== sum ? { resaved_sha: sum } : {}), read_path: t.page, read_sha: readSha })}\n`);
+      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", epoch: rows.checked.epoch, return_sha: String(known.prior?.return_sha ?? sum), ...(known.prior && known.prior.return_sha !== sum ? { resaved_sha: sum } : {}), read_path: t.page, read_sha: readSha })}\n`);
       return;
     }
     if (!seedOf(rows) && !rows.some(r => r.row === "round") && !namesTicket(await readFile(t.governing, "utf8"), t.key)) throw new Error(`${t.governing}: front matter has no tickets: line naming ${t.key}`);
@@ -1635,6 +1683,7 @@ function cappedDeclaredKey(text: string, key: string, frontmatter: boolean): voi
 
 export function cappedHeadDeclared(text: string, keys: readonly string[], frontmatter: boolean): void {
   const wanted = [...keys].sort().join(", ");
+  text = text.replace(/\r\n/g, "\n");
   const head = frontmatter ? text.split(/^## /m)[0] : text;
   const lines = [...head.matchAll(frontmatter ? /^(?:Keys?|- Tickets?):[ \t]*(.*)$/gm : /^Keys?:[ \t]*(.*)$/gm)];
   const names = (value: string) => { try { optionalReturnAgreement(`Keys: ${value}`, { keys }); return true; } catch { return false; } };
@@ -1799,7 +1848,7 @@ export async function cappedReturnEvidence(input: CappedReturnInput, policy: Cap
   const reRaised = findings.find(f => namedAnswersOf(text).some(a => a.open && a.to === f.id));
   if (reRaised) throw new Error(`capped-fold: ${reRaised.id} re-raises a finding its round had to answer (NAMED-OPEN), so it is never carried; it signs only with its ruling line`);
   if (findings.length && (row.round < CRITIC_ROUND_CAP || !capRefusal(key, rows, kind, row.round + 1))) throw new Error("capped-fold: findings have not reached the refused round cap");
-  const recorded = distinctFiles([sealedFileOf(row, false), ...rows.filter(r => r.row === "seal" && r.return_sha === row.return_sha).map(r => sealedFileOf(r, false))]);
+  const recorded = distinctFiles([sealedFileOf(row, false), ...sealsOfReturn(rows, String(row.return_sha)).map(r => sealedFileOf(r, false))]);
   const seals = sealsOf(text); const base = dirname(path);
   const artifactNames = new Set([...seals.map(seal => resolve(base, seal.rel)), spec, plan]);
   const quotes = policy.quotes(text).filter(quote => !policy.closureReads || artifactNames.has(resolve(base, quote.path)));
@@ -1900,7 +1949,7 @@ export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: 
   if (!keys.includes(anchor)) throw new Error(`capped-fold: the anchor ${anchor} is not one of the keys`);
   const reader = cappedReader(specs, anchor);
   const specRead = await reader.read(o.spec); const plan = await reader.canonical(o.plan); const planRead = await reader.read(o.plan);
-  if (spec === plan || cappedPathKeys(plan).some(key => key !== anchor)) throw new Error("capped-fold: expected a distinct plan for this key");
+  if (spec === plan || !cappedPathKeys(plan).includes(anchor) || cappedPathKeys(plan).some(key => key !== anchor)) throw new Error("capped-fold: expected a distinct plan for this key");
   const specText = specRead.bytes.toString("utf8"); const planText = planRead.bytes.toString("utf8"); const declared = declaredTickets(specText);
   if (!declared || declared.length !== keys.length || !keys.every(key => declared.includes(key))) throw new Error(`capped-fold: tickets must declare only ${keys.join(", ")}`);
   cappedHeadDeclared(specText, keys, true); cappedHeadDeclared(planText, keys, true);
@@ -1943,7 +1992,7 @@ async function verifyReturn(abs: string, text: string, opts: { spec?: string; si
   }
   const top = latestRow(rows, kind);
   if ((top && top.return_sha !== rsum) || (row && !top)) throw new Error(`${abs} is not ${key}'s latest ${kind} round (round ${top?.round ?? 0} is ${top?.verdict_path ?? "not sealed yet"})`);
-  for (const r of rows) if (r.row === "seal" && r.return_sha === rsum) sealed.push({ read_path: r.read_path, read_sha: r.read_sha });
+  for (const r of sealsOfReturn(rows, rsum)) sealed.push({ read_path: r.read_path, read_sha: r.read_sha });
   for (const s of sealsOf(text)) {
     const p = await realpath(resolve(dirname(abs), s.rel)).catch(() => resolve(dirname(abs), s.rel));
     if (!sealed.some(x => x.read_path === p && x.read_sha === s.sha)) throw new Error(`${abs}: the CONTENT-SHA256 line for ${p} is not in ${key}'s ledger`);
@@ -1987,6 +2036,7 @@ export async function roundOverride(specs: string, key: string, o: { findings: s
     const q = await quoteRule(specs, key, o.decision, o.quote, rows.some(r => spendsDecision(r) && String(r.decision) === o.decision), latestRoundTs(rows));
     if ("error" in q) throw new Error(`round-override: ${q.error}`);
     if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-override: decision ${o.decision} was already used by a round-extension`);
+    if (rows.some(r => r.row === "reset" && (r.decision_path === q.path || r.decision_sha === q.sha))) throw new Error(`round-override: decision ${o.decision} repeats an approval file a reset already used for ${key}`);
     await appendRow(specs, key, { row: "override", epoch: rows.checked.epoch, round_opened: writer + 1, findings: entries, why: o.why, chief: o.chief, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha });
   });
 }
@@ -2029,6 +2079,8 @@ export async function roundCritical(specs: string, key: string, o: { finding: st
       if (["operator", "held"].includes(closureOf(rows, id, hit.return_sha))) throw new Error(`round-critical: ${id} was already ruled on`);
       out.push({ row: "critical", epoch: rows.checked.epoch, opens: i === 0 ? opens : 0, id, class: hit.f.critical, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha, return_sha: hit.return_sha });
     }
+    const probe = await checkRecords(specs, key, [...rows, ...out as LedgerRow[]]);
+    if (probe.criticals.length !== rows.checked.criticals.length + out.length) throw new Error(`round-critical: the ruling would not validate on read (${probe.invalid.at(-1) ?? "unknown"}); nothing was written`);
     for (const row of out) await appendRow(specs, key, row);
   });
 }
@@ -2079,6 +2131,10 @@ export async function roundReset(specs: string, key: string, o: { decision: stri
   await withLedgerLock(specs, key, async () => {
     const rows = await loadLedger(specs, key);
     if (rows.some(r => r.row === "reset")) throw new Error(`round-reset: ${key} already used its one reset`);
+    const open = criticalOpenOf(rows);
+    if (open.length) throw new Error(`round-reset: ${key} has open operator-critical findings: ${open.map(o => `${o.id} (${o.class})`).join(", ")}; the operator rules on them first (round-critical)`);
+    const owed = owedOf(rows)[0];
+    if (owed) throw new Error(`round-reset: ${key} has a restore check owed: ${owed.row.id} (decision ${owed.row.decision}) in ${owed.kind} round ${owed.row.opens}; that round answers it first`);
     const q = await quoteRule(specs, key, o.decision, o.quote, false, latestRoundTs(rows));
     if ("error" in q) throw new Error(`round-reset: ${q.error}`);
     if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-reset: decision ${o.decision} was already used by a round-extension`);
@@ -2112,7 +2168,7 @@ async function reclassRecord(specs: string, key: string, o: { round: string; why
   if (x.baseline === "inferred" || !prev.length) throw new Error(`${name} has an inferred baseline or a round ${n - 1} that sealed no file; nothing to re-class`);
   const text = await readFile(String(x.verdict_path), "utf8");
   if (!returnMatches(rows, x, text)) throw new Error(`${name}'s return changed since it was sealed`);
-  const own = distinctFiles([sealedFileOf(x, false), ...raw.filter(y => y.row === "seal" && y.return_sha === x.return_sha).map(y => sealedFileOf(y, false))]);
+  const own = distinctFiles([sealedFileOf(x, false), ...sealsOfReturn(rows, x.return_sha).map(y => sealedFileOf(y, false))]);
   for (const list of [prev, own]) {
     const twice = list.find((s, i) => list.findIndex(y => y.read_path === s.read_path) !== i);
     if (twice) throw new Error(`${name} sealed ${twice.read_path} at more than one sha`);
@@ -2166,21 +2222,22 @@ export async function roundExtension(specs: string, key: string, o: { findings: 
 }
 
 const protocolFinding = (line: string): string | null => { const m = FINDING_LINE.exec(line); return m && ["major", "medium", "minor"].includes(m[2].split(";")[0].trim()) ? m[1] : null; };
-export function findingBlock(text: string, id: string): string | null {
+export function findingBlock(text: string, id: string, where?: string): string | null {
   const lines = text.split("\n"); const start = lines.findIndex(l => protocolFinding(l) === id);
   if (start < 0) return null;
+  if (where !== undefined && lines.some((l, i) => i > start && protocolFinding(l) === id)) throw new Error(`closure-pack: ${id} appears more than once in ${where}; no pack is built`);
   const last = lines.findLastIndex(l => l.trim() !== "");
   let end = start + 1;
-  while (end < lines.length && protocolFinding(lines[end]) === null && !ANSWER_LINE.test(lines[end]) && !NAMED_LINE.test(lines[end]) && !/^(?:CONTENT-SHA256|READ(?:-SHA256)?)\s+[0-9a-f]{64}\s+\S/.test(lines[end]) && !(end === last && /^(?:SPEC|PLAN) (?:CLEAN|FINDINGS \d+)$/.test(lines[end].trim()))) end++;
+  while (end < lines.length && protocolFinding(lines[end]) === null && !ANSWER_LINE.test(lines[end]) && !NAMED_LINE.test(lines[end]) && !/^(?:CONTENT-SHA256|READ(?:-SHA256)?)\s+[0-9a-f]{64}\s+\S/.test(lines[end]) && !READ_PATH_FIRST.test(lines[end]) && !(end === last && /^(?:SPEC|PLAN) (?:CLEAN|FINDINGS \d+)$/.test(lines[end].trim()))) end++;
   while (end > start + 1 && lines[end - 1].trim() === "") end--;
   return lines.slice(start, end).join("\n");
 }
 async function sealedBlock(b: { id: string; severity: string; verdict_path: string; return_sha: string }, rows: Rows): Promise<string> {
   if (b.severity === "unrated") return `- **${b.id}** (unrated) [no protocol finding block: ${b.verdict_path} has no finding line for it, so the pack claims no text for it]`;
   const text = await readFile(b.verdict_path, "utf8").catch((e: Error) => { throw new Error(`closure-pack: cannot read ${b.verdict_path} (${e.message}); the block of ${b.id} is unavailable, so no pack is built`); });
-  const sealed = rows.find(r => r.row === "round" && r.return_sha === b.return_sha && r.verdict_path === b.verdict_path) ?? { return_sha: b.return_sha };
+  const sealed = rows.findLast(r => r.row === "round" && r.return_sha === b.return_sha && r.verdict_path === b.verdict_path && (Number(r.epoch) || 0) === rows.checked.epoch) ?? { return_sha: b.return_sha, epoch: rows.checked.epoch };
   if (!returnMatches(rows, sealed, text)) throw new Error(`closure-pack: ${b.verdict_path} changed since it was sealed; the block of ${b.id} is not the sealed one, so no pack is built`);
-  const block = findingBlock(text, b.id);
+  const block = findingBlock(text, b.id, b.verdict_path);
   if (block === null) throw new Error(`closure-pack: ${b.id} has no finding block in ${b.verdict_path}; no pack is built`);
   return block;
 }
@@ -2387,16 +2444,18 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
   const files = await closureFiles(specs, scope.key, true, scope.preimage);
   const rounds = rows.filter(r => r.row === "round");
   const referenced = new Set(rounds.map(r => String(r.verdict_path)));
+  const current = rounds.filter(r => (Number(r.epoch) || 0) === rows.checked.epoch);
+  const claimed = new Set(current.map(r => String(r.verdict_path)));
   const isReturn = (path: string) => CRITIC_NAME.test(basename(path)) || CRITIC_FILE.test(basename(path));
   const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path) && !referenced.has(path)));
+  const later = rows.filter((r, at) => r.row === "round" && at >= opened);
   for (const path of files) {
     if ((!isReturn(path) && !referenced.has(path)) || !(await lstat(path)).isFile()) continue;
     const read = pinnedRead(path);
     if (!("bytes" in read)) continue;
     const tracked = Object.hasOwn(scope.preimage, path);
-    if (rounds.some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+    if ((tracked || claimed.has(path) ? current : referenced.has(path) ? rounds : [...current, ...later]).some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
-  const later = rows.filter((r, at) => r.row === "round" && at >= opened);
   const newest = new Map<string, string>();
   for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) newest.set(s.read_path, s.read_sha);
   const stale = new Set<string>();
@@ -2414,7 +2473,7 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
   for (const path of stale) {
     if (!kept.has(path)) throw new Error(`closure-pack: ${path} is missing, is not a regular file, or changed after the newest seal made while the scope was live, and has no later snapshot to restore; chief ruling required`);
   }
-  for (const row of rounds) {
+  for (const row of [...current, ...rounds]) {
     const path = String(row.verdict_path);
     if (!closureSourceDirs(specs, scope.key).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
     throw new Error(`closure-pack: ${path} does not match its ledger row (${row.critic} round ${row.round} epoch ${Number(row.epoch) || 0}, return sha ${row.return_sha}) and has no pre-image; chief ruling required`);

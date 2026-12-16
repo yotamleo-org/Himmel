@@ -10,7 +10,7 @@ import { refuseTestJiraPost } from '../live-test-guard.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
 import { pinnedSha } from '../release/pinned.js';
-import { newestFixVersionEntry, type Getter } from '../release/version-writes.js';
+import { boundWriter, newestFixVersionEntry, type Getter } from '../release/version-writes.js';
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
 import { bucketGitleaks, goAnswer } from '../release/go-answer.js';
@@ -46,8 +46,8 @@ export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Pr
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
   },
   newestFixVersionEntry: (key) => newestFixVersionEntry(<T>(path: string) => request<T>('GET', path), key),
-  async setFixVersion(key, op, version, leave) {
-    await setFixVersion(key, op, version, 'rm-apply', leave);
+  async setFixVersion(key, op, version, leave, bound) {
+    await setFixVersion(key, op, version, bound ? boundWriter('rm-apply', bound) : 'rm-apply', leave);
     writeJiraBreadcrumb(key);
   },
   async findComment(key, marker) {

@@ -2,30 +2,6 @@
 # Zero-cost full Claude turn against a scripted local API.
 #
 # mock-backed — fake key, loopback-only netns, zero spend; the claude launch itself is in fakekey-claude.sh
-# Drives a REAL headless claude turn through scripts/testing/fakekey-claude.sh with
-# FAKEKEY_MOCK_FIXTURE: the harness starts scripts/testing/mock-anthropic/ INSIDE
-# the loopback-only network namespace and points ANTHROPIC_BASE_URL at it. The
-# fixture scripts a text reply plus a Bash tool_use, then a final text after the
-# tool_result. Asserts from the mock's request log, the transcript JSONL and the
-# --debug log, never from the exit code:
-#   M1 the final scripted text reaches the stdout envelope
-#   M2 request log: the tool_result (with the command's real output) came back in
-#      the SECOND /v1/messages request, and each scripted turn was served once
-#   M3 transcript JSONL: assistant tool_use Bash + user tool_result round trip
-#   M4 no request left the mock's own surface, and the run took no real host
-#   U1-U4 the mock alone (no claude): SSE shape, count_tokens, 404 + log, ephemeral port
-#   N1 the ANTHROPIC_* strip seam in native-auth-pin.sh (loopback-only keep)
-# RED controls: R1 a fixture whose second turn never matches fails M1/M2; R2 the
-# mock refuses to run without the sandbox; R3 the seam does NOT keep a
-# non-loopback base URL.
-#
-# Not in the per-PR shell-unit shards (needs the pinned `claude` CLI and unshare
-# -rn): the `claude-startup` CI job runs it, and run-shell-tests.sh SKIP_LISTs it.
-# It lives beside 4410's suite under scripts/testing/, off the scripts/lib trust path.
-#
-# Usage: bash scripts/testing/test-claude-mock-turn.sh
-# Exit: 0 all passed (a skipped case is named), 1 a case failed, 77 a prerequisite
-# is missing (no node on PATH, or no claude CLI) and nothing else failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -2,12 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # Probe 1: does resuming a session in -p mode and sending
 # "/compact" actually compact? Verify by ARTIFACT: find the session JSONL and look for a
-# `system` message with subtype "compact_boundary" (compact_metadata.pre_tokens,
-# compact_metadata.trigger) — the documented telemetry shape
-# (code.claude.com/docs/en/agent-sdk/slash-commands.md). A success result like
-# "Not enough messages to compact." with NO compact_boundary message is a
-# valid measured negative (insufficient history), not a probe failure — in
-# that case we add one more exchange and retry /compact once.
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

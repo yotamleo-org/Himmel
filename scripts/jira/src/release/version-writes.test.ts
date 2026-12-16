@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { FIX_VERSION_TOKEN, WRITER_TABLE, versionWriteScope, versionWriteSites } from './version-writes.js';
+import { FIX_VERSION_TOKEN, WRITER_TABLE, boundWriter, mechanismOf, preRead, readVersionWrites, recordVersionWrite, versionWriteScope, versionWriteSites, type Getter } from './version-writes.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'repair');
 
@@ -266,5 +266,61 @@ describe('writer table', () => {
       'class-recurrence', 'create-blocker-inherit', 'create-bug-default', 'create-followup', 'create-residual',
       'create-stepdown', 'displace-residual', 'merge-stamp', 'sync-versions', 'transition-stamp',
     ]);
+  });
+});
+
+describe('a ruling-bound writer', () => {
+  const key = 'K-2';
+  async function write(writer: string): Promise<Record<string, unknown>> {
+    const dir = mkdtempSync(join(tmpdir(), 'vws-bound-'));
+    const journal = join(dir, 'version-writes.jsonl');
+    let written = false;
+    const entry = (id: number, from: string | null, to: string | null) => ({ id: String(id), created: 'c', items: [{ field: 'Fix Version', fromString: from, toString: to }] });
+    const get = (async (path: string) => {
+      if (path.includes('fields=fixVersions')) return { fields: { fixVersions: written ? [] : [{ name: 'v1' }] } };
+      return { total: written ? 2 : 1, maxResults: 100, values: written ? [entry(5001, null, 'v1'), entry(5002, 'v1', null)] : [entry(5001, null, 'v1')] };
+    }) as Getter;
+    const body = { update: { fixVersions: [{ remove: { name: 'v1' } }] } };
+    const req = { apiBase: '/rest/api/3', method: 'PUT', path: `/issue/${key}`, body, writer, get };
+    try {
+      const pre = await preRead(req, { HIMMEL_VERSION_WRITES: journal });
+      if (!pre) throw new Error('the hook did not act');
+      written = true;
+      await recordVersionWrite(req, {}, pre);
+      return readVersionWrites(journal)[0] as unknown as Record<string, unknown>;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('journals the release and the ruling beside the rm-apply mechanism', async () => {
+    expect(await write(boundWriter('rm-apply', { release: 'R1', ruling: 'R-R1-0001' }))).toMatchObject({ key, mechanism: 'rm-apply', entry: '5002', release: 'R1', ruling: 'R-R1-0001' });
+  });
+
+  it('journals neither for a writer that names none', async () => {
+    const row = await write('rm-apply');
+    expect(row).toMatchObject({ key, mechanism: 'rm-apply', entry: '5002' });
+    expect(row).not.toHaveProperty('release');
+    expect(row).not.toHaveProperty('ruling');
+  });
+
+  it('reads as the plain mechanism wherever the writer name is compared', () => {
+    expect(mechanismOf(boundWriter('rm-apply', { release: 'R1', ruling: 'R-R1-0001' }), {})).toBe('rm-apply');
+    expect(mechanismOf('rm-apply', {})).toBe('rm-apply');
+  });
+});
+
+describe('the readiness tools exemption', () => {
+  const file = 'scripts/handover/chief-kit/readiness-tools.mjs';
+  const put = "await request('PUT', `/issue/${key}`, { update: { fixVersions: [{ add: { name: v } }] } });";
+
+  it('m19a: a Fix Version write added to the readiness tools is not exempt', () => {
+    const text = readFileSync(join(repoRoot(), file), 'utf8');
+    expect(unclassified({ [file]: text })).toEqual([]);
+    expect(unclassified({ [file]: `${text}\n${put}` })).toEqual([file]);
+  });
+
+  it('m19ctl: the same write in an unlisted file is not exempt either', () => {
+    expect(unclassified({ 'scripts/x/other.mjs': put })).toEqual(['scripts/x/other.mjs']);
   });
 });

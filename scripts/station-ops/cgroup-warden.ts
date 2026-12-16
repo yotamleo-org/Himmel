@@ -5,6 +5,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
+import { CHROME_UNIT } from "../config-ui/station-pressure";
 import { readPrivateFile } from "../config-ui/token-file";
 import { append } from "./cgroup-sampler";
 
@@ -89,7 +90,7 @@ function classify(scope: Scope, nodes: Map<string, Node>, threadOf: Map<number, 
   if (chief) return of("chief", chief);
   if (shared || threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return { ...of("unknown"), shared };
   const node = nodes.get(threads[0]);
-  return of(node && ["builder", "judge"].includes(node.role) && node.parent ? "worker" : "unknown", threads[0]);
+  return of(node && ["builder", "judge"].includes(node.role) ? "worker" : "unknown", threads[0]);
 }
 
 export function homeGrants(chiefs: Record<string, number>): Record<string, { share: number; low: number }> {
@@ -170,6 +171,20 @@ function protect(o: Options, unit: string, dir: string, low: number, undoCap: Sc
   setProps(o, unit, props);
 }
 
+function protectChrome(o: Options) {
+  if (!existsSync(join(stateDir(o.env), "cgroup-warden.desktop-on"))) return;
+  const app = join(o.cgroupRoot ?? userRoot(o.env), "app.slice");
+  const low = cgroup.loadValues().class_values.desktop.chrome_MemoryLow;
+  for (const unit of list(app)) {
+    if (!unit.endsWith(".scope") || !CHROME_UNIT.test(unit)) continue;
+    const dir = join(app, unit);
+    if (bytes(join(dir, "memory.low")) === low) continue;
+    const props = [`MemoryLow=${low}`];
+    touch(o.env, { unit, dir, class: "desktop", props, oom_adj: false });
+    setProps(o, unit, props);
+  }
+}
+
 function cappedByUs(env: Env): Set<string> {
   const out = new Set<string>();
   for (const line of (read(touchedFile(env)) ?? "").split("\n")) {
@@ -215,6 +230,7 @@ export async function tick(o: Options): Promise<void> {
   const last = (state.last ??= new Map());
   for (const [unit, info] of infos) if (info.threadId || info.shared) last.set(unit, info);
   recordOoms(o, state, infos, Date.now());
+  protectChrome(o);
   if (!usable) return;
 
   mkdirSync(wardenDir(o.env), { recursive: true, mode: 0o700 });

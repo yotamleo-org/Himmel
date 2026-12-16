@@ -8,11 +8,19 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const cgroup = require('../lib/cgroup.js');
+
+const scratchDirs = [];
+process.on('exit', () => scratchDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+function scratch(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+}
 const BIN = path.join(__dirname, '..', 'bin.js');
 const VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json');
 
 function home() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-print-'));
+  const dir = scratch('cgroup-print-');
   const env = Object.assign({}, process.env, { HOME: dir, HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state') });
   delete env.HIMMEL_CGROUP_VALUES;
   return { dir, env };
@@ -205,7 +213,7 @@ test('every_forward_block_starts_with_a_guard_that_no_override_file_exists_yet',
   assert.equal(p.steps[0].guard, 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf');
   const two = cgroup.plan('2', {});
   const dropin = two.steps.find((s) => s.kind === 'dropin');
-  assert.match(dropin.forward[0], /^test ! -e \/etc\/systemd\/system\/cronie\.service\.d\/50-himmel-oompolicy\.conf && printf /);
+  assert.match(dropin.forward[0], /^test ! -e \/etc\/systemd\/system\/cronie\.service\.d\/50-himmel-oompolicy\.conf && himmelctl cgroup gate --stage 2-cron && printf /);
 });
 
 test('print_refuses_when_the_station_OP_2e_values_differ_from_what_cgroup_units_writes', () => {

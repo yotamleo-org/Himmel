@@ -4088,8 +4088,9 @@ assert_rc "11953-15 gh pr create -f is the boolean --fill, so a --body-file= aft
     "$(bash_rc_of "$PRIMARY" "gh pr create -f --body-file=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-16 gh pr create -f then -F naming the live settings file stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr create -f -F $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+c="gh api graphql -f {q=1,-Fb=@$FAKEHOME/.claude/settings.json}"
 assert_rc "11953-17 a brace word after -f that expands to a -F file read stays judged and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "gh api graphql -f {q=1,-Fb=@$FAKEHOME/.claude/settings.json}" HOME="$FAKEHOME")"
+    "$(bash_rc_of "$PRIMARY" "$c" HOME="$FAKEHOME")"
 assert_rc "11953-18 a glob word after --body stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
 assert_rc "11953-19 gh pr create --title and --body naming the settings file still allow beside a -f --fill" 0 \

@@ -207,6 +207,15 @@ run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
 check "route without kind refuses" "$rc" 1
 run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high --kind build
 check "route with --kind passes" "$rc" 0
+b="$(brief noroutereason '> **Reason:** the brief needs the deeper model for this diff')"
+sed -i.bak '1d' "$b" && rm -f "$b.bak"
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+check "a reason covers a missing ROUTE line" "$rc" 0
+b="$(brief reasoned '> **Reason:** the brief needs the deeper model for this diff')"
+run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
+check "an off-route brief with a Reason line passes" "$rc" 0
+has "it warns DEVIATION" "PREFLIGHT WARN DEVIATION build" "$out"
+has "and still says OK" "PREFLIGHT OK" "$out"
 
 b="$(brief align '> **Writes:** scripts/hooks/guard-x.sh')"
 run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low

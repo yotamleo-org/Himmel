@@ -22,6 +22,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 scratch="$HOME/himmel_tmp"
 mkdir -p "$scratch"
 tmp="$(mktemp -d "$scratch/bypass-launchd-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+tmp="$(CDPATH='' cd -- "$tmp" && pwd -P)" || { echo "FAIL: resolve tmp"; exit 1; }
 export HIMMEL_ROUTE_LEDGER="$tmp/route-ledger.jsonl"
 DPID=""
 cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$tmp"; }
@@ -416,7 +417,7 @@ setup start
 out=$(CLAUDECODE=1 bash "$SUT" --bucket "$B" --until "$UNTIL" 2>&1); rc=$?
 assert_eq "it refuses to start inside a Claude session" "2" "$rc"
 assert_contains "the refusal says why" "inside a Claude session" "$out"
-out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$(date -u -d '+30 days' +%F)" 2>&1); rc=$?
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$(date -u -d '+30 days' +%F 2>/dev/null || date -u -v+30d +%F)" 2>&1); rc=$?
 assert_eq "an --until more than 7 days ahead is refused" "2 at most 7 days ahead" "$rc ${out##*and }"
 printf '{"allowFrom": []}\n' > "$D/access.json"
 out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$UNTIL" 2>&1); rc=$?
@@ -703,7 +704,7 @@ start_clean() {
         bash "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
     DPID=$!
 }
-wait_count() { local _; for _ in $(seq 100); do [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" -ge "$3" ] && return 0; sleep 0.1; done; return 1; }
+wait_count() { local _ n; for _ in $(seq 100); do n="$(grep -cF -- "$2" "$1" 2>/dev/null)"; [ "${n:-0}" -ge "$3" ] && return 0; sleep 0.1; done; return 1; }
 nth_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → launch · no [A-Z2-9]\{6\} → refuse$/\1/p' "$D/sent" | sed -n "${1}p"; }
 file_req() { printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" "$@" recommend=go > "$Q/$REQ_NAME.req"; }
 
@@ -807,6 +808,19 @@ assert_absent "RED BB9: the route doc no longer lists FLEET_CAP_OK under decisio
 
 echo "== BB10: no seam of the bank preflight is grantable by a go =="
 assert_absent "RED BB10: tier_problems reports no grant or decision seam of usage-preflight.sh" "a seam of usage-preflight.sh" "$(tier_problems)"
+
+echo "== URAND1: go-code generation never reads an endless stdin =="
+gen_dir="$tmp/gen-tr"; mkdir -p "$gen_dir"
+cat > "$gen_dir/tr" <<'STUB'
+#!/bin/bash
+/usr/bin/tr "$@" 2>/dev/null
+cat >/dev/null
+STUB
+chmod +x "$gen_dir/tr"
+# shellcheck disable=SC2016 # the pattern is literal text
+gen_line=$(grep -F 'code=$(' "$REPO_ROOT/scripts/station-ops/bypass-launchd.sh" | grep -F /dev/urandom | head -n 1)
+gen_out=$(PATH="$gen_dir:$PATH" GEN_LINE="$gen_line" timeout 8 /bin/bash -c "trap '' PIPE; eval \"\$GEN_LINE\"; printf '%s' \"\$code\"" 2>/dev/null) # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
+assert_eq "URAND1: go-code generation under ignored SIGPIPE finishes with 6 chars of [A-Z2-9]" ok "$(grep -qE '^[A-Z2-9]{6}$' <<<"$gen_out" && echo ok || echo "got '$gen_out'")"
 
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"

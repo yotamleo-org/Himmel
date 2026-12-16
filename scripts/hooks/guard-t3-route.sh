@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
-# guard-t3-route.sh — PreToolUse hook on the T3 launch tools (t3_thread_launch,
-# create_threads and delegate_task, under the mcp__t3-code__, mcp__t3_code__ and
-# mcp__t3_code_direct__ prefixes) and native subagent tools (Agent, spawn_agent):
-# the T3 route and leaf non-delegation check ("Enforcement and record", item 3,
-# of the router design). It sits beside guard-t3-thread-tools.sh and fails open
-# when the check itself cannot run.
-#
-# Per thread the call starts, it resolves the target provider/instance (from
-# instanceId/providerInstanceId, modelSelection.provider, target.driverKind,
-# T3 settings providerInstances[id].driver, or authoritative caller inheritance),
-# reads the first line of the thread's first message (`ROUTE: <kind>`), the
-# model, and the provider-matched effort option. It refuses:
-#   - any delegation (T3 launch or native Agent/spawn_agent) from a leaf caller
-#     (Haiku, Luna, Hydrogen low, HIMMEL_SESSION_CLASS=leaf, or Hydrogen medium
-#     whose opening session ROUTE names an unstepped leaf kind);
-#   - conflicting instance vs provider/driver fields, non-Grok models on Grok
-#     (Grok runs grok-* only), or Gemini/GPT/Claude models on a foreign provider
-#     (Gemini 4 Carbon and gemini-* run on Antigravity only);
-#   - a launch with no model, an Antigravity orchestrator pair, no ROUTE line,
-#     an unknown kind, a missing effort option, a delegate_task role mismatch,
-#     or a model/effort that fails `route.mjs verify --helper` (forwarding
-#     trusted cwd, class, trust, ticket and leg).
-#
-# Bypass: ROUTE_GUARD_OK=1 in the launching shell allows and records --bypass.
-# Bash 3.2-compatible. Exit codes: 0 allow; 2 deny.
+# guard-t3-route.sh — PreToolUse hook: T3 launch route check (worktree ceiling only on Agent/spawn_agent).
+# A launch off its route or incomplete needs a REASON: line; KEEP, provider feasibility and the ceiling never lift.
+# Bypass: ROUTE_GUARD_OK=1 in the launching shell. Exit codes: 0 allow; 2 deny.
 set -uo pipefail
 
 warn() { echo "guard-t3-route: $*" >&2; }
@@ -49,14 +27,13 @@ esac
 
 repo="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"  # swallow-ok: a missing repo path makes the router missing, which allows with an unchecked row
 route_js="$repo/scripts/lanes/route.mjs"
-routing_table="$repo/scripts/lanes/routing-table.json"
 t3_settings="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/settings.json"
 
-session_id="" tool_use_id="" payload_caller="" payload_effort="" transcript_path="" payload_cwd="" caller_hint=""
+session_id="" tool_use_id="" payload_caller="" transcript_path="" payload_cwd="" caller_hint=""
 # shellcheck disable=SC2016
 meta=$(printf '%s' "$input" | jq -r '
     def s: if type == "string" then gsub("[[:cntrl:]]"; "") else "" end;
-    @sh "session_id=\(.session_id | s) tool_use_id=\(.tool_use_id | s) payload_caller=\((.caller_model // .model) | s) payload_effort=\((if (.effort | type) == "object" then .effort.level else .effort end) | s) transcript_path=\(.transcript_path | s) payload_cwd=\(.cwd | s) caller_hint=\((.caller_instance // .caller_harness // .himmel_lane) | s)"
+    @sh "session_id=\(.session_id | s) tool_use_id=\(.tool_use_id | s) payload_caller=\((.caller_model // .model) | s) transcript_path=\(.transcript_path | s) payload_cwd=\(.cwd | s) caller_hint=\((.caller_instance // .caller_harness // .himmel_lane) | s)"
 ' 2>/dev/null) && eval "$meta"  # swallow-ok: unreadable optional metadata degrades to empty fields
 
 ledger_file() {
@@ -99,140 +76,6 @@ ${denials}Routes: node scripts/lanes/route.mjs routes. $over"
     exit 2
 }
 
-tp_model="" tp_effort="" tp_route="" tp_loaded=0
-load_transcript_facts() {
-    [ "$tp_loaded" = 1 ] && return 0
-    tp_loaded=1
-    [ -n "$transcript_path" ] && [ -f "$transcript_path" ] && [ -r "$transcript_path" ] && [ ! -L "$transcript_path" ] || return 0
-    local parsed full_tp=""
-    case "$transcript_path" in
-        */transcript.jsonl)
-            full_tp="${transcript_path%transcript.jsonl}transcript_full.jsonl"
-            [ -f "$full_tp" ] && [ -r "$full_tp" ] && [ ! -L "$full_tp" ] || full_tp=""
-            ;;
-    esac
-    # shellcheck disable=SC2016
-    parsed=$({
-        # read-sink-ok: bounded read of Antigravity's sibling transcript_full.jsonl to recover USER_INPUT when compact transcript.jsonl middle-truncates it; never executed or sent anywhere
-        [ -z "$full_tp" ] || { head -c 262144 "$full_tp"; printf '\n'; }
-        # read-sink-ok: bounded read of the current session's hook-supplied transcript_path to classify caller model and opening ROUTE kind; never executed or sent anywhere
-        head -c 65536 "$transcript_path"; printf '\n'; tail -c 65536 "$transcript_path"
-    } 2>/dev/null | jq -Rnr '
-        def strip_prompt:
-            gsub("<t3_code_instructions>[\\s\\S]*?</t3_code_instructions>"; "")
-            | if test("<user_request>\\s*") then sub("^[\\s\\S]*?<user_request>\\s*"; "")
-              elif test("<USER_REQUEST>\\s*") then sub("^[\\s\\S]*?<USER_REQUEST>\\s*"; "")
-              else . end
-            | gsub("^(\\s*(\\[T3 Code:[^\\n]*\\]|Act as the [A-Za-z0-9_-]+ sub-agent for this task\\.))+\\s*"; "")
-            | ltrimstr("\n") | ltrimstr("\r") | sub("^\\s+"; "")
-            | (split("\n")[0] // "") | sub("\r$"; "");
-        [inputs | fromjson? | objects] as $rows
-        | (if ($rows | any(.type == "session_meta" and (.payload | type == "object"))) then
-              {
-                model: ([ $rows[] | select(.type == "turn_context") | .payload.model? | strings | select(length > 0) ] | last // ""),
-                effort: ([ $rows[] | select(.type == "turn_context") | .payload.effort? | strings | select(length > 0) ] | last // ""),
-                first_user: ([ $rows[] | select(.type == "response_item") | .payload | objects
-                               | select(.type == "message" and .role == "user" and (.content | type == "array"))
-                               | ([.content[] | objects | select(.type == "input_text") | .text | strings] | join("\n"))
-                               | select((startswith("# AGENTS.md instructions") or startswith("<environment_context>")) | not)
-                               | select(length > 0) ] | first // "")
-              }
-           elif ($rows | any((.step_index | type == "number") and (.created_at | type == "string"))) then
-              ([ $rows[] | select(.type == "USER_INPUT" and (.content | type == "string") and (.content | length > 0)) ]) as $u
-              | {
-                  model: "",
-                  effort: "",
-                  first_user: (if ($u | length) == 0 then ""
-                               else
-                                 ($u | map(.step_index // 0) | min) as $s0
-                                 | ([ $u[] | select((.step_index // 0) == $s0 and (((.truncated_fields // []) | index("content")) == null)) | .content ] | first)
-                                   // ([ $u[] | select((.step_index // 0) == $s0) | .content ] | first)
-                                   // ""
-                               end)
-                }
-           else
-              {
-                model: ([ $rows[] | (if .role == "assistant" then .model elif (.message? | type == "object") and .message.role == "assistant" then (.message.model // .model) else null end) | strings | select(length > 0) ] | last // ""),
-                effort: "",
-                first_user: ([ $rows[] | (if .role == "user" then .content elif (.message? | type == "object") and .message.role == "user" then .message.content else null end)
-                               | if type == "string" then . elif type == "array" then ([.[] | if type == "string" then . elif type == "object" and .type == "text" then (.text // "") else "" end] | join("\n")) else "" end
-                               | select(length > 0) ] | first // "")
-              }
-           end)
-        | @sh "tp_model=\(.model | gsub("[[:cntrl:]]"; "")) tp_effort=\(.effort | gsub("[[:cntrl:]]"; "")) tp_route=\(.first_user | strip_prompt | gsub("[[:cntrl:]]"; " "))"
-    ' 2>/dev/null) || return 0  # swallow-ok: an unreadable transcript falls back to explicit session signals
-    eval "$parsed"
-}
-
-is_leaf_kind() {
-    local k="$1"
-    [ -n "$k" ] || return 1
-    if [ -f "$routing_table" ] && [ -r "$routing_table" ]; then
-        jq -e --arg k "$k" '[.rows[] | select((.proposed.class // .today.class) == "leaf") | .kinds[]] | index($k) != null' "$routing_table" >/dev/null 2>&1
-        return $?
-    fi
-    case "$k" in
-        extract | edit-list | comment-review | ticket-audit | relay) return 0 ;;
-    esac
-    return 1
-}
-
-leaf_caller_label=""
-is_leaf_caller() {
-    local cm_raw cm ce rline rkind
-    case "${HIMMEL_SESSION_CLASS:-}" in
-        leaf) leaf_caller_label="${HIMMEL_SESSION_MODEL:-${payload_caller:-leaf}}"; return 0 ;;
-    esac
-    cm_raw="$payload_caller"
-    ce="$payload_effort"
-    if [ -z "$cm_raw" ]; then
-        load_transcript_facts
-        cm_raw="$tp_model"
-        [ -n "$ce" ] || ce="$tp_effort"
-    fi
-    [ -n "$cm_raw" ] || cm_raw="${HIMMEL_SESSION_MODEL:-${CLAUDE_MODEL:-}}"
-    [ -n "$ce" ] || ce="${HIMMEL_SESSION_EFFORT:-}"
-    cm=$(printf '%s' "$cm_raw" | tr '[:upper:]' '[:lower:]')
-    ce=$(printf '%s' "$ce" | tr '[:upper:]' '[:lower:]')
-    case "$cm" in
-        claude-haiku-* | haiku | haiku[!a-z0-9]* | *[!a-z0-9]haiku | *[!a-z0-9]haiku[!a-z0-9]* | gpt-6-luna* | gemini-4-hydrogen-low | gemini-4-hydrogen-tiered-low)
-            leaf_caller_label="$cm_raw"
-            return 0
-            ;;
-        gemini-4-hydrogen-high | gemini-4-hydrogen-tiered-high | gemini-4-hydrogen-xhigh | gemini-4-hydrogen-tiered-xhigh)
-            return 1
-            ;;
-        gemini-4-hydrogen)
-            if [ "$ce" = "low" ]; then
-                leaf_caller_label="$cm_raw"
-                return 0
-            fi
-            case "$ce" in high | xhigh) return 1 ;; esac
-            ;;
-        gemini-4-hydrogen-medium | gemini-4-hydrogen-tiered-medium) ;;
-        *) return 1 ;;
-    esac
-    if [ -n "${HIMMEL_SESSION_KIND:-}" ]; then
-        rline="ROUTE: $HIMMEL_SESSION_KIND"
-    else
-        load_transcript_facts
-        rline="$tp_route"
-    fi
-    case "$rline" in
-        'ROUTE:'*) ;;
-        *) return 1 ;;
-    esac
-    case " ${rline#ROUTE:} " in
-        *" +1 "*) return 1 ;;
-    esac
-    rkind=$(printf '%s' "${rline#ROUTE:}" | awk '{print $1}')
-    if is_leaf_kind "$rkind"; then
-        leaf_caller_label="${cm_raw:-gemini-4-hydrogen} ($rkind)"
-        return 0
-    fi
-    return 1
-}
-
 denials="" n=0 over='Deliberate override: ROUTE_GUARD_OK=1 in the launching shell.'
 
 creates_worktree() {
@@ -258,23 +101,8 @@ worktree_ceiling_denial() {
 }
 
 if [ "$native_subagent" = 1 ]; then
-    if [ "${ROUTE_GUARD_OK:-0}" != "1" ] && is_leaf_caller; then
-        key="${tool_use_id:-none}:1"
-        denials="- subagent call ($tool): leaf helpers never delegate (caller ${leaf_caller_label:-leaf}). Return the gap to the parent session."$'\n'
-        record_launch refused "$key" "" "" "" "" "" leaf-caller
-        flush_launches
-        emit_deny_and_exit
-    fi
     worktree_ceiling_denial
     exit 0
-fi
-
-if [ "${ROUTE_GUARD_OK:-0}" != "1" ] && is_leaf_caller; then
-    key="${tool_use_id:-none}:1"
-    denials="- thread 1: leaf helpers never delegate (caller ${leaf_caller_label:-leaf}). Return the gap to the parent session."$'\n'
-    record_launch refused "$key" "" "" "" "" "" leaf-caller
-    flush_launches
-    emit_deny_and_exit
 fi
 worktree_ceiling_denial
 
@@ -331,6 +159,11 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
         elif type == "object" then
           (if $key != "" then .[$key] else (.effort // .reasoningEffort // .reasoning_effort // .thought_level) end) // ""
         else "" end;
+    def reason_lines:
+        if type == "string" then
+          [split("\n")[] | select(test("^[ \\t]*(>[ \\t]*)*(```|~~~|REASON:|ESCALATION:|\\*\\*(Reason:|Tier:|Effort exception:)\\*\\*)")) | .[0:1000] | clean]
+          | .[0:200] | join("\u001e")
+        else "" end;
     def builtin_inst:
         ascii_downcase | test("^((codex|antigravity|agy|claude|claudeagent)([_-].+)?)$");
     def one($s_raw; $inst_key; $prov_key; $msg; $role_raw):
@@ -359,7 +192,7 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
         | (if $raw_inst != "" then $raw_inst elif $raw_prov != "" then $raw_prov else $vinst end) as $shown_inst
         | knob($model; $pfam) as $key
         | [($msg | first_line | clean),
-           $model, ($s.options | effort_of($key) | clean), $shown_inst, ($role_raw | clean), $key, $pfam, $vinst, $conflict, $raw_inst, $raw_prov] | join("\u001f");
+           $model, ($s.options | effort_of($key) | clean), $shown_inst, ($role_raw | clean), $key, $pfam, $vinst, $conflict, $raw_inst, $raw_prov, ($msg | reason_lines)] | join("\u001f");
     .tool_name as $t | .tool_input // {}
     | if ($t | endswith("__create_threads")) then (.threads // [] | .[] | select(type == "object") | one(.target; "providerInstanceId"; "driverKind"; .prompt; ""))
       elif ($t | endswith("__delegate_task")) then one(.target; "providerInstanceId"; "driverKind"; .task; .role)
@@ -368,17 +201,58 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
 [ -n "$launches" ] || exit 0
 
 kind_known() {
-    local err rc=0
+    local rc
     command -v node >/dev/null 2>&1 || return 2
-    err=$(node "$route_js" explain "$1" 2>&1 >/dev/null </dev/null) || rc=$?  # swallow-ok: the exit code and the router's own words decide below
+    run_bounded 100 node "$route_js" explain "$1" </dev/null || return 2
+    rc=$bounded_rc
     [ "$rc" = 0 ] && return 0
-    case "$rc:$err" in 1:"route: no row for "*) return 1 ;; esac
+    case "$rc:$bounded_err" in 1:"route: no row for "*) return 1 ;; esac
+    case "$rc" in 124 | 137 | 143) return 3 ;; esac
     return 2
 }
 
+run_bounded() {
+    local limit="$1" outf errf pid dog
+    shift
+    bounded_out=""; bounded_err=""; bounded_rc=1
+    outf=$(mktemp -t guard-t3-route.XXXXXX) || return 1
+    errf=$(mktemp -t guard-t3-route.XXXXXX) || { rm -f "$outf"; return 1; }
+    "$@" <&0 >"$outf" 2>"$errf" &
+    pid=$!
+    ( i=0; while [ "$i" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung child
+    dog=$!
+    wait "$pid" 2>/dev/null; bounded_rc=$?
+    kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"  # swallow-ok: an unreadable answer is read as no answer
+    return 0
+}
+
 run_router() {
-    route_rc=0
-    route_out=$(node "$route_js" "$@" </dev/null 2>/dev/null) || route_rc=$?  # swallow-ok: a failed router is read by its exit code and answer below
+    route_out=""; route_rc=1
+    run_bounded 100 node "$route_js" "$@" || return 1
+    route_out=$bounded_out; route_rc=$bounded_rc
+}
+
+keep_unchecked() {
+    local class verdict
+    if [ "$pfam" != "claude" ]; then
+        class=${HIMMEL_ROUTE_CLASS:-}
+        if [ -z "$class" ] && [ -n "$payload_cwd" ]; then
+            run_bounded 50 bash "$repo/scripts/guardrails/graphify-fence.sh" --classify-walkup "$payload_cwd" \
+                && [ "$bounded_rc" = "0" ] && class=${bounded_out%%$'\n'*}
+        fi
+        verdict=$(jq -r --arg c "$class" 'first(.rules[] | select(.corpus == $c and .provider == "*" and (.purpose == "*" or .purpose == "inference"))) | .verdict' "$repo/scripts/guardrails/egress-matrix.json" 2>/dev/null)  # swallow-ok: an unreadable matrix is no allow, so the launch is denied
+        case "$verdict" in
+            allow|allow+log) ;;
+            *)
+                denials="$denials- $label: DENIED keep-unchecked ($1): the egress check could not run for class ${class:-<none>}, which is not open to every provider; a reason does not lift it. Retry when the router answers."$'\n'
+                record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" keep-unchecked
+                return 0
+                ;;
+        esac
+    fi
+    warn "route check could not run ($1); allowed"
+    record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "$1"
 }
 
 is_claude_model() {
@@ -405,12 +279,13 @@ roles_for_kind() {
     esac
 }
 
-while IFS=$'\037' read -r route_line model effort instance role knob pfam verify_inst conflict raw_inst raw_prov; do
+while IFS=$'\037' read -r route_line model effort instance role knob pfam verify_inst conflict raw_inst raw_prov reason_text; do
     n=$((n + 1))
     key="${tool_use_id:-none}:$n"
     kind=""
     case "$route_line" in 'ROUTE:'*) kind=$(printf '%s' "${route_line#ROUTE:}" | awk '{print $1}') ;; *) route_line="" ;; esac
     label="thread $n${instance:+ on $instance}"
+    reason_text=$(printf '%s' "$reason_text" | tr '\036' '\n')
 
     if [ "${ROUTE_GUARD_OK:-0}" = "1" ]; then
         warn "ROUTE_GUARD_OK=1 — route check skipped by explicit session override ($label)"
@@ -429,20 +304,11 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" provider-mismatch
         continue
     fi
-    if [ -z "$model" ]; then
-        denials="$denials- $label names no model: a hook cannot see the model a thread would inherit. Name modelSelection.model (or target.model) and its effort option, as the route gives them (node scripts/lanes/route.mjs routes)."$'\n'
-        record_launch refused "$key" "$kind" "" "$effort" "$instance" "$role" no-model
-        continue
-    fi
     model_lc=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')
     case "$model_lc" in
-        gemini-pro-orchestrator*)
-            denials="$denials- $label names $model: Antigravity orchestrator pairs have fixed effort and are ineligible for routed roles. Name gemini-4-neon, gemini-4-carbon or gemini-4-hydrogen with its thought_level option."$'\n'
-            record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" orchestrator-pair
-            continue
-            ;;
+        gemini-pro-orchestrator*) warn "$label names $model: an Antigravity orchestrator pair has fixed effort and is unpriced" ;;
     esac
-    if [ "$pfam" = "grok" ]; then
+    if [ -n "$model" ] && [ "$pfam" = "grok" ]; then
         case "$model_lc" in
             grok-*) ;;
             gemini-*)
@@ -478,88 +344,127 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" provider-model-mismatch
         continue
     fi
-    if [ -z "$route_line" ] || [ -z "$kind" ]; then
-        denials="$denials- $label has no route: open the thread's first message with a line ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
-        record_launch refused "$key" "" "$model" "$effort" "$instance" "$role" no-route
-        continue
-    fi
+    gap="" gap_code="" unranked=0 known=0
+    routes_hint='node scripts/lanes/route.mjs routes'
+    if [ -n "$model" ] && ! is_routed_target "$model_lc" "$pfam"; then unranked=1; fi
     roles=$(roles_for_kind "$kind")
     role_ok=1
     case " $roles " in *" $role "*) ;; *) role_ok=0 ;; esac
-    if [ -n "$role" ] && [ -n "$roles" ] && [ "$role_ok" = 0 ]; then
-        denials="$denials- $label states kind $kind with delegate_task role $role: kind $kind takes role $(printf '%s' "$roles" | sed 's/ / or /'). Fix the ROUTE line or the role."$'\n'
-        record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" role-mismatch
-        continue
-    fi
-    if ! is_routed_target "$model_lc" "$pfam"; then
-        known=0
+    if [ -z "$model" ]; then
+        gap="names no model: a hook cannot see the model a thread would inherit. Name modelSelection.model (or target.model) and its effort option, as the route gives them ($routes_hint)."
+        gap_code="no-model"
+    elif [ -z "$route_line" ] || [ -z "$kind" ]; then
+        gap="has no route: open the thread's first message with a line ROUTE: <kind> ($routes_hint lists the kinds)."
+        gap_code="no-route"
+    elif [ -n "$role" ] && [ -n "$roles" ] && [ "$role_ok" = 0 ]; then
+        gap="states kind $kind with delegate_task role $role: kind $kind takes role $(printf '%s' "$roles" | sed 's/ / or /'). Fix the ROUTE line or the role."
+        gap_code="role-mismatch"
+    elif [ "$unranked" = 1 ]; then
         kind_known "$kind" || known=$?
-        case "$known" in
-            0) record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" unranked-harness ;;
-            1)
-                denials="$denials- $label states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
-                record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" unknown-kind ;;
-            *)
-                warn "route check could not tell whether kind $kind is known; allowed"
-                record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "kind not checked" ;;
-        esac
-        continue
+        if [ "$known" = 3 ]; then
+            keep_unchecked "the router did not answer within 10 s"
+            continue
+        fi
+        if [ "$known" = 1 ]; then
+            gap="states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> ($routes_hint lists the kinds)."
+            gap_code="unknown-kind"
+        fi
+    elif [ -z "$effort" ]; then
+        gap="names model $model with no effort: name its effort option ({\"id\":\"$knob\",\"value\":\"<effort>\"}) as the route for kind $kind gives it ($routes_hint)."
+        gap_code="no-effort"
     fi
-    if [ -z "$effort" ]; then
-        denials="$denials- $label names model $model with no effort: name its effort option ({\"id\":\"$knob\",\"value\":\"<effort>\"}) as the route for kind $kind gives it (node scripts/lanes/route.mjs routes)."$'\n'
-        record_launch refused "$key" "$kind" "$model" "" "$instance" "$role" no-effort
-        continue
-    fi
+
     if ! command -v node >/dev/null 2>&1 || [ ! -f "$route_js" ]; then
-        warn "route check could not run (node or router missing); allowed"
-        record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router unavailable"
+        keep_unchecked "router unavailable"
         continue
     fi
-    args=(verify --helper --route-line "$route_line" --model "$model" --effort "$effort" --tool-use-id "$key")
+    args=(verify --helper --keep-line --model "${model:-inherit}" --tool-use-id "$key")
+    [ -z "$route_line" ] || args+=(--route-line "$route_line")
+    if [ -n "$effort" ]; then
+        args+=(--effort "$effort")
+    elif [ -n "$model" ] && [ "$unranked" = 0 ]; then
+        args+=(--need-effort)
+    fi
     [ -z "$verify_inst" ] || args+=(--instance "$verify_inst")
     case "${tool##*__}" in t3_thread_launch | create_threads) args+=(--role t3) ;; esac
     [ -z "$session_id" ] || args+=(--session "$session_id")
-    [ -z "${HIMMEL_ROUTE_TICKET:-}" ] || args+=(--ticket "$HIMMEL_ROUTE_TICKET")
-    [ -z "${HIMMEL_ROUTE_LEG:-}" ] || args+=(--leg "$HIMMEL_ROUTE_LEG")
     [ -z "${HIMMEL_ROUTE_TRUST:-}" ] || args+=(--session-trust "$HIMMEL_ROUTE_TRUST")
     if [ -n "${HIMMEL_ROUTE_CLASS:-}" ]; then
         args+=(--class "$HIMMEL_ROUTE_CLASS")
     elif [ -n "$payload_cwd" ]; then
         args+=(--cwd "$payload_cwd")
     fi
-    run_router "${args[@]}"
-    if ! printf '%s' "$route_out" | jq -e 'type == "object"' >/dev/null 2>&1; then
-        warn "route check could not run (the router exited $route_rc with no JSON answer); allowed"
+    [ -z "$reason_text" ] || args+=(--reason-stdin)
+    run_router "${args[@]}" <<< $'.\n'"$reason_text"
+    keep_line=""; json=$route_out
+    case "$route_out" in
+        'keep: '*)
+            keep_line=${route_out%%$'\n'*}
+            case "$route_out" in *$'\n'*) json=${route_out#*$'\n'} ;; *) json="" ;; esac ;;
+    esac
+    case "$keep_line:$route_rc" in
+        'keep: refuse '*:*|*:3)
+            detail=${keep_line#keep: refuse }
+            [ -n "$detail" ] || detail=$(printf '%s' "$json" | jq -r '.route.refusal + " " + .route.next' 2>/dev/null)  # swallow-ok: the deny stands without its detail
+            denials="$denials- $label: DENIED by a KEEP rule ($detail); a reason does not lift it (budget or egress block)."$'\n'
+            record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" keep
+            continue
+            ;;
+    esac
+    case "$route_rc" in
+        124|137|143) why="the router did not answer within 10 s" ;;
+        *) why="the router exited $route_rc with no answer" ;;
+    esac
+    case "$keep_line" in
+        'keep: pass' | 'keep: refuse '*) ;;
+        *) keep_unchecked "$why"; continue ;;
+    esac
+    if [ -z "$json" ] || ! printf '%s' "$json" | jq -e 'type == "object"' >/dev/null 2>&1; then
+        warn "route check could not run ($why); allowed"
         record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router exit $route_rc"
         continue
     fi
-    if [ "$route_rc" = 0 ]; then
-        record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role"
+    printf '%s\n' "$bounded_err" | grep '^route-deviation: ' >&2
+    if [ "$unranked" = 1 ] && [ -z "$gap" ]; then
+        if [ "$known" = 0 ]; then
+            record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" unranked-harness
+        else
+            warn "route check could not tell whether kind $kind is known; allowed"
+            record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "kind not checked"
+        fi
         continue
     fi
-    if [ "$route_rc" != 1 ] || ! printf '%s' "$route_out" | jq -e '.ok == false' >/dev/null 2>&1; then
-        warn "route check could not run (the router exited $route_rc with no refusal); allowed"
-        record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router exit $route_rc"
+    case "$route_rc" in
+        0)
+            if [ -z "$gap" ] || printf '%s' "$json" | jq -e '(.reason // .deviation.reason) != null' >/dev/null 2>&1; then
+                record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role"
+                continue
+            fi
+            ;;
+        1)
+            if ! printf '%s' "$json" | jq -e '.ok == false' >/dev/null 2>&1; then
+                warn "route check could not run (the router exited 1 with no refusal); allowed"
+                record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router exit 1"
+                continue
+            fi
+            ;;
+        *)
+            warn "route check could not run (the router exited $route_rc); allowed"
+            record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router exit $route_rc"
+            continue
+            ;;
+    esac
+    if [ -n "$gap" ]; then
+        why=$(printf '%s' "$json" | jq -r 'if .reason_error then " The reason given was not counted (\(.reason_error))." else "" end' 2>/dev/null)  # swallow-ok: the deny stands without the detail
+        denials="$denials- $label $gap$why To launch anyway add a line REASON: <why> to the first message."$'\n'
+        record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" "$gap_code"
         continue
     fi
-    base=""
-    if printf '%s' "$route_out" | jq -e '.route.refusal == "no-authority"' >/dev/null 2>&1; then
-        verdict_out=$route_out
-        ask_args=(ask --kind "$kind" --no-lanes)
-        case "$pfam" in
-            codex) ask_args+=(--lane codex-t3) ;;
-            antigravity) ask_args+=(--lane antigravity-t3) ;;
-        esac
-        [ -z "${HIMMEL_ROUTE_TRUST:-}" ] || ask_args+=(--session-trust "$HIMMEL_ROUTE_TRUST")
-        [ -z "${HIMMEL_ROUTE_CLASS:-}" ] || ask_args+=(--class "$HIMMEL_ROUTE_CLASS")
-        run_router "${ask_args[@]}"
-        [ "$route_rc" != 0 ] || base=$(printf '%s' "$route_out" | jq -r '"\(.model // .alias) and the effort option \(.effort)"' 2>/dev/null)  # swallow-ok: with no base route the refusal names the router's own next step only
-        route_out=$verdict_out
-    fi
-    line=$(printf '%s' "$route_out" | jq -r --arg label "$label" --arg base "$base" '
-        if .route.refusal then "- \($label): route refused (\(.route.refusal), rule \(.route.rule)): \(.route.next)."
-            + (if $base == "" then "" else " Launch it on the route with modelSelection.model \($base)." end)
-        else "- \($label) is off its route (rule \(.route.rule), kind \(.kind)): the route is model \(.route.model // .route.alias) at effort \(.route.effort); this launch has \([.differences[] | "\(.field) \(.given)"] | join(", ")). Launch it with modelSelection.model \(.route.model // .route.alias) and the effort option \(.route.effort)."
+    line=$(printf '%s' "$json" | jq -r --arg label "$label" '
+        ((if .reason_error then " The reason given was not counted (\(.reason_error))." else "" end)
+         + " To launch anyway add a line REASON: <why> to the first message.") as $why
+        | if .route.refusal then "- \($label): route refused (\(.route.refusal), rule \(.route.rule)): \(.route.next).\($why)"
+        else "- \($label) is off its route (rule \(.route.rule), kind \(.kind)): the route is model \(.route.model // .route.alias) at effort \(.route.effort); this launch has \([.differences[] | "\(.field) \(.given)"] | join(", ")). Launch it with modelSelection.model \(.route.model // .route.alias) and the effort option \(.route.effort).\($why)"
         end' 2>/dev/null)
     if [ -z "$line" ]; then
         warn "route check could not run (the router answer could not be read); allowed"

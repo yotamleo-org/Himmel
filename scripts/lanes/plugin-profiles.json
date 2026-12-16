@@ -260,6 +260,7 @@
     "diagram-design@himmel",
     "builder-visual@himmel",
     "higgsfield-skills@himmel",
+    "higgsfield-prompting@himmel",
     "frontend-slides@himmel",
     "design-dna@himmel",
     "anydesign@himmel",
@@ -287,11 +288,11 @@
   "t3RoleLimits": {
     "chief": 450000,
     "coordinator": 300000,
-    "design": 200000,
+    "design": 400000,
     "claude_worker": 400000,
-    "claude_standard": 200000,
-    "codex_worker": 250000,
-    "antigravity_worker": 250000,
+    "claude_standard": 400000,
+    "codex_worker": 258400,
+    "antigravity_worker": 500000,
     "grok_worker": 180000,
     "default": 200000
   },
@@ -333,6 +334,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. No existing profile-specific measurement; see docs/internals/lane-calibration.md."
     },
     "design-motion": {
@@ -351,6 +354,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-3d": {
@@ -364,6 +369,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-imagegen": {
@@ -374,11 +381,14 @@
       "enable": [
         "taste-skill-core@himmel",
         "ai-image-prompts@himmel",
-        "higgsfield-skills@himmel"
+        "higgsfield-skills@himmel",
+        "higgsfield-prompting@himmel"
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-a11y": {
@@ -392,6 +402,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-diagram": {
@@ -406,6 +418,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-slides": {
@@ -419,6 +433,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-reference": {
@@ -438,6 +454,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-trial": {
@@ -451,6 +469,8 @@
       "contextBudget": 50000,
       "contextMode": "standard",
       "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "code": {

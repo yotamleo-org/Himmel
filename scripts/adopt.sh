@@ -258,6 +258,8 @@ PORTABLE_FILES=(
   scripts/lib/workflow-guards.sh
   scripts/lib/policy.sh
   scripts/lib/policy.mjs
+  scripts/lib/policy-home.cjs
+  scripts/lib/config-seam-gate.sh
   scripts/guardrails/guards.json
   scripts/lib/flags.tsv
   scripts/lib/worktree-ceiling.sh

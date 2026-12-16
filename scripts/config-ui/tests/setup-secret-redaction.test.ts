@@ -42,6 +42,23 @@ test("GET /api/setup marks each stored secret { stored: true } and never carries
   expect(rows.find((r) => r.name === "TELEGRAM_BOT_TOKEN")!.stored).toBe(false);
 });
 
+test("GET /api/setup carries the source each secret is served from, never the value", async () => {
+  const v = canary();
+  const dir = mkdtempSync(join(tmpdir(), "setup-source-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const cred = join(dir, "cred");
+  mkdirSync(cred);
+  writeFileSync(join(cred, "JIRA_API_TOKEN"), v, { mode: 0o600 });
+  const b = boot({ CREDENTIALS_DIRECTORY: cred });
+  writeFileSync(b.store, "JIRA_API_TOKEN=" + canary() + "\nJIRA_EMAIL=a@example.com\n", { mode: 0o600 });
+  const text = await (await b.get("/api/setup")).text();
+  expect(text).not.toContain(v);
+  const rows = JSON.parse(text).secrets as { name: string; source: unknown }[];
+  expect(rows.find((r) => r.name === "JIRA_API_TOKEN")!.source).toBe("keyring");
+  expect(rows.find((r) => r.name === "JIRA_EMAIL")!.source).toBe("store");
+  expect(rows.find((r) => r.name === "TELEGRAM_BOT_TOKEN")!.source).toBeNull();
+});
+
 test("a redacted sentinel or empty value sent back as a secret leaves the stored value untouched", async () => {
   const b = boot();
   const v = canary();
@@ -84,4 +101,24 @@ test("the settings GET endpoints never emit a secret held in the server environm
     const r = await b.get(p);
     expect([p, (await r.text()).includes(v)]).toEqual([p, false]);
   }
+});
+
+test("8922: a secret that reaches the forge error text of GET /api/setup is masked", async () => {
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  const b = boot({ FORGE: kr });
+  writeFileSync(b.store, `JIRA_API_TOKEN=${kr}\n`, { mode: 0o600 });
+  const text = await (await b.get("/api/setup")).text();
+  expect(JSON.parse(text).choices.forge.error).toContain("invalid FORGE=");
+  expect(text).not.toContain(kr);
+});
+
+test("8922: the error text of POST /api/setup/secret is constant, so no stored value can reach it", async () => {
+  const b = boot();
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  writeFileSync(b.store, `JIRA_API_TOKEN=${kr}\n`, { mode: 0o600 });
+  const r = await b.post("/api/setup/secret", { name: "JIRA_API_TOKEN", op: "set", value: kr });
+  expect(await r.text()).not.toContain(kr);
+  const bad = await b.post("/api/setup/secret", { name: kr, op: "set", value: kr });
+  expect(bad.status).toBe(400);
+  expect(await bad.text()).not.toContain(kr);
 });

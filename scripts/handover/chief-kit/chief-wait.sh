@@ -674,7 +674,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit 0; fi
+if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit $?; fi
 if [ -n "${REPO+x}" ]; then cw_orig_repo="$REPO"; fi
 cw_tick_repo=""; [ -z "${REPO:-}" ] || cw_tick_repo="$(CDPATH='' cd -- "$REPO" 2>/dev/null && pwd)" || cw_tick_repo=""  # swallow-ok: a REPO that names no directory keeps the waiter's own checkout, as before
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -1332,7 +1332,11 @@ record_usage_word_and_detect_recovery() {
 field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
-rule_rewake() { awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' "$HERE/wake-rules.tsv"; }
+rule_rewake() {
+    local minutes
+    minutes="$(awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' "$HERE/wake-rules.tsv" 2>/dev/null)" || minutes=""  # swallow-ok: an unreadable table fails the sample in tick_run; 0 keeps this arithmetic alive until then
+    printf '%s\n' "${minutes:-0}"
+}
 table_wake_read() {
     local root="${HIMMEL_RELEASE_STATE_DIR:-}" anchor hr
     if [ -z "$root" ] && [ -n "${USER_SLUG:-}" ] && [ -n "$(field repair "$tick_line")" ]; then
@@ -1396,6 +1400,7 @@ sample() {
     fi
     tick_line="$(printf '%s\n' "$raw" | grep '^TICK ' | head -n 1)"
     owed_notifications="$(printf '%s\n' "$raw" | sed -n 's/^ACTION owed-notify=//p' | head -n 1)"
+    owed_unknown="$(printf '%s\n' "$raw" | sed -n 's/^ACTION owed-events=unknown.*/1/p' | head -n 1)"
     untracked_lines="$(printf '%s\n' "$raw" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
     if [ -z "$tick_line" ]; then fail_step=no-tick-line; tick_state=fail; return; fi
     bank_word || { fail_step=usage-read; tick_state=fail; return; }
@@ -1410,6 +1415,7 @@ sample() {
         tick_render "$tick_line"
     fi
     cap_val="$(field capacity "$tick_line")"
+    [ -r "$HERE/wake-rules.tsv" ] || { fail_step=rules-unreadable; tick_state=fail; key=""; return; }
     # shellcheck disable=SC2013  # table field names are single words, never paths or free text
     for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
         v="$(field "$f" "$tick_line")"
@@ -1937,7 +1943,54 @@ underfill_wake() {
         printf '%s\n' "$sum" > "$pool_sig_file" 2>/dev/null
     fi
     if ride_enabled && [ -n "$pool_unresolved" ] && [ -f "$housekeeping_file" ]; then ride_buffer_set "$ride_kind_awk" -v k=pool-unresolved && ride_since_fix; fi
+    idle_record "$blk"
     pool_block_print "$blk"
+}
+idle_file="$inbox.wait.idle"
+idle_disp_sig() {
+    [ -n "$console_doc" ] && [ -r "$console_doc" ] || return 0
+    grep -F 'pool-disposition:' "$console_doc" 2>/dev/null | cksum  # swallow-ok: a doc with no such line checksums the empty stream
+}
+idle_drafter_n() {
+    local n
+    n="$(grep -cF '"override":"brief-drafter-dispatch"' "${CHIEF_WAIT_DISPATCH_LOG:-${CHIEF_DISPATCH_LOG:-${HOME:-}/.claude/chief-dispatch-guard/overrides.jsonl}}" 2>/dev/null)"  # swallow-ok: no log reads zero runs
+    printf '%s\n' "${n:-0}"
+}
+idle_record() {
+    local n
+    case "$cap_val" in UNDERFILLED:*) ;; *) return 0 ;; esac
+    n="$(printf '%s\n' "$1" | sed -n '1s/.* dispatchable=\([0-9][0-9]*\).*/\1/p')"
+    case "$n" in
+        ''|0) rm -f "$idle_file" ;;
+        *) printf '%s\n%s\n%s\n%s\n%s\n' "$(date +%s)" "$cap_val" "$n" "$(idle_disp_sig)" "$(idle_drafter_n)" > "$idle_file" 2>/dev/null ;;  # swallow-ok: no record means no follow-up wake, the first wake already went out
+    esac
+}
+idle_slots_wake() {
+    local at min cap was n dwas
+    [ -r "$idle_file" ] || return 1
+    case "$cap_val" in UNDERFILLED:*) ;; *) return 1 ;; esac
+    [ "$(sed -n 6p "$idle_file")" != woken ] || return 1
+    if [ "$(wc -l < "$idle_file")" -ne 5 ] || ! awk 'END { exit !(NR == 5) }' "$idle_file"; then
+        rm -f "$idle_file"; return 1
+    fi
+    at="$(sed -n 1p "$idle_file")"
+    case "$at" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
+    cap="${cap_val#UNDERFILLED:}"
+    was="$(sed -n 2p "$idle_file")"; was="${was#UNDERFILLED:}"
+    case "$cap" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
+    case "$was" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
+    n="$(sed -n 3p "$idle_file")"; dwas="$(sed -n 5p "$idle_file")"
+    case "$n" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
+    case "$dwas" in ''|*[!0-9]*) rm -f "$idle_file"; return 1 ;; esac
+    if [ "$(idle_disp_sig)" != "$(sed -n 4p "$idle_file")" ] || [ "$(idle_drafter_n)" -gt "$((10#$dwas))" ] || [ "$((10#$cap))" -lt "$((10#$was))" ]; then
+        rm -f "$idle_file"; return 1
+    fi
+    min="${CHIEF_WAIT_IDLE_SLOT_MIN:-10}"
+    case "$min" in ''|*[!0-9]*) min=10 ;; esac
+    [ $(( $(date +%s) - 10#$at )) -ge $(( 10#$min * 60 )) ] || return 1
+    { printf 'woken\n' >> "$idle_file"; } 2>/dev/null || return 1
+    printf 'WAKE idle-slots capacity=%s dispatchable=%s since=%sm\nrefused: %s slots idle while %s startable rows were listed and no launch, drafter run or pool-disposition followed; launch them, run the drafter, or write a pool-disposition: line per key\n%s\n' \
+        "$cap_val" "$n" "$(( ($(date +%s) - 10#$at) / 60 ))" "$cap" "$n" "$(tick_emit)"
 }
 pool_shown_file="$inbox.wait.pool-shown"; pool_block_file="$inbox.wait.pool-block"
 pool_block_print() {
@@ -2358,7 +2411,7 @@ owed_file="$inbox.wait.owed"
 notify_file="$inbox.wait.notify"
 notification_wake() {
     if [ -z "$owed_notifications" ]; then
-        rm -f "$notify_file"
+        [ -n "$owed_unknown" ] || rm -f "$notify_file"
         return 1
     fi
     set_wake "$(printf '%s\n' "$owed_notifications" | tr ',' '\n')" "$notify_file" "${CHIEF_WAIT_NOTIFY_REWAKE_MIN:-60}"
@@ -3062,6 +3115,7 @@ EOF
     ready_label="${pl[pick]}"; ready_line="${pn[pick]}"; ready_bullet="${pb[pick]}"
 }
 ready_advance() {
+    { awk -F'\t' -v l="$1" '$1 != l' "$ready_file-ack" 2>/dev/null; printf '%s\t%s\t%s\n' "$1" "$2" "$3"; } | atomic_write "$ready_file-ack"
     { awk -F'\t' -v l="$1" '$1 != l' "$ready_file" 2>/dev/null; printf '%s\t%s\n' "$1" "$2"; } | atomic_write "$ready_file"
 }
 
@@ -3115,7 +3169,7 @@ r0_retry_clear() {
     rm -f "$inbox.wait.r0-next"
 }
 r0_relay() {
-    local cands label marker ldoc bullet sum line stem out rc outf what pr wake_line pending_slow pending_to pending_rc h0 h1 rin ready_first="" ready_picked="" ready_wake_line
+    local cands label marker ldoc bullet sum line stem out rc outf what pr wake_line pending_slow pending_to pending_rc h0 h1 rin ready_first="" ready_picked="" ready_wake_line event_sum=""
     r0_handled=""
     [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 1
     rin="$( { field tails "$tick_line" | tr ',' '\n' | sed -n 's/^\(.*\):WRAPPED$/\1 WRAPPED/p'
@@ -3177,12 +3231,15 @@ r0_relay() {
             r0_warned=1
             continue
         fi
+        event_sum=""
+        case "$event_line" in *" "*) event_sum="${event_line#* }"; event_line="${event_line%% *}" ;; esac
         ldoc="$(jq -r --arg l "$label" "$JQ_W"'W[]? | select(.label == $l) | .doc' "$legs_from" 2>/dev/null | head -n 1)"
         [ -n "$ldoc" ] && [ -f "$ldoc" ] || continue
         if [ "$marker" = READY ]; then
             if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
                 ready_line="$event_line"; ready_bullet="$(sed -n "${event_line}p" "$ldoc")"
                 [[ $ready_bullet =~ $ready_re ]] || continue
+                [ -z "$event_sum" ] || [ "$(printf '%s\n' "$ready_bullet" | cksum | cut -d' ' -f1)" = "$event_sum" ] || continue
                 ready_off=""; auto_go_on || ready_off=1
             fi
             bullet="$ready_bullet"
@@ -3220,7 +3277,7 @@ r0_relay() {
         if [ "$marker" = READY ] && [ -n "$ready_off" ] && dry_run_ready_answer "$rc" "$out"; then
             rm -f "$outf.tries"
             printf '%s\n' "$sum" >> "$r0_file"
-            ready_advance "$label" "$ready_line"
+            ready_advance "$label" "$ready_line" "${sum##* }"
             r0_retry_clear "$label" "$marker"
             break
         fi
@@ -3228,7 +3285,7 @@ r0_relay() {
             rm -f "$outf.tries" "$outf.slow"
             r0_retry_clear "$label" "$marker"
             printf '%s\n' "$sum" >> "$r0_file"
-            [ "$marker" != READY ] || { ready_advance "$label" "$ready_line"; marker_note_bullet "$label" "$bullet"; }
+            [ "$marker" != READY ] || { ready_advance "$label" "$ready_line" "${sum##* }"; marker_note_bullet "$label" "$bullet"; }
             r0_handled=1
             r0_fold="$r0_fold $label"
             what="$(printf '%s\n' "$out" | sed -n 's/^HANDLED \([a-z-]*\).*/\1/p' | head -n 1)"
@@ -3247,17 +3304,14 @@ r0_relay() {
             r0_retry_set "$label" "$marker"
             break
         fi
-        case "$rc:$out" in
-            *"step pr-state"*) ;;
-            *"wrap-merged: step log failed"*|*"wrap-merged: step board failed"*) ;;
-            10:*-failed\ rc=[3467]\ *)
-                r0_retry_set "$label" "$marker"
-                if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] && r0_ladder "$label" "${sum##* }" "$marker" "$out"; then
-                    printf '%s' "$r0_warning_lines"
-                    return 0
-                fi
-                break ;;
-        esac
+        if [ "$rc" -eq 10 ] && printf '%s\n' "$out" | python3 -I "$HERE/pending-events.py" --refused 9>&-; then
+            r0_retry_set "$label" "$marker"
+            if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] && r0_ladder "$label" "${sum##* }" "$marker" "$out"; then
+                printf '%s' "$r0_warning_lines"
+                return 0
+            fi
+            break
+        fi
         rm -f "$outf.tries" "$outf.slow"
         r0_retry_clear "$label" "$marker"
         wake_line="$(printf 'WAKE worker-event %s rc=%s out=%s' "$(printf '%s\n' "$out" | grep -m 1 '[^[:space:]]')" "$rc" "$outf")"
@@ -3270,7 +3324,7 @@ r0_relay() {
         printf '%s\n' "$wake_line"
         printf '%s' "$r0_warning_lines"
         printf '%s\n' "$sum" >> "$r0_file"
-        [ "$marker" != READY ] || { ready_advance "$label" "$ready_line"; marker_note_bullet "$label" "$bullet"; }
+        [ "$marker" != READY ] || { ready_advance "$label" "$ready_line" "${sum##* }"; marker_note_bullet "$label" "$bullet"; }
         return 0
     done <<EOF
 $cands
@@ -4514,7 +4568,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
     next_tick="$(cat "$inbox.wait.next-tick" 2>/dev/null)" || next_tick=0  # swallow-ok: no persisted deadline schedules an immediate full sample
     case "$next_tick" in ''|*[!0-9]*) next_tick=0 ;; esac
 fi
-tick_line=""; tick_out=""; key=""; owed_notifications=""; rm -f "$tick_flag"
+tick_line=""; tick_out=""; key=""; owed_notifications=""; owed_unknown=""; rm -f "$tick_flag"
 heartbeat sampling
 if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
     : >> "$inbox"
@@ -4699,12 +4753,14 @@ while :; do
                         if underfill_wake; then exit_reason='wake-pool'; exit 0; fi
                     fi
                     if ghpaused_wake; then exit_reason='wake-pool-ghpaused'; exit 0; fi
+                    if idle_slots_wake; then exit_reason='wake-idle-slots'; exit 0; fi
                     if resume_stale_out="$(resume_stale_wake)"; then
                         printf 'WAKE resume-stale %s\n%s\n' "$resume_stale_out" "$(tick_emit)"
                         exit_reason='wake-resume-stale'; exit 0
                     fi ;;
                 *)
                     rm -f "$underfill_file"
+                    [ "$cap_val" = unknown ] || rm -f "$idle_file"
                     if pool_watch_wake; then exit_reason='wake-pool-unresolved'; exit 0; fi ;;
             esac
             case "$cap_val" in UNDERFILLED:*) rm -f "$inbox.wait.pool" ;; esac

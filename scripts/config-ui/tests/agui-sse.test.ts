@@ -349,10 +349,10 @@ test("a value only the keyring holds is masked in the stream", async () => {
   const h = home();
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(h);
-  k.put("JIRA_API_TOKEN", kr);
+  k.put("FIRECRAWL_API_KEY", kr);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
   journal(h, "-proj", RUN, body);
-  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "" } });
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" } });
   const text = await (await get(port, RUN)).text();
   expect(text).toContain("List ‹redacted› files.");
   expect(text).not.toContain(kr);
@@ -362,10 +362,10 @@ test("a keyring value holding a quote and a backslash is masked in a tool call's
   const h = home();
   const kr = 'kr"only\\q7x2';
   const k = stubKeyring(h);
-  k.put("JIRA_API_TOKEN", kr);
+  k.put("FIRECRAWL_API_KEY", kr);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
   journal(h, "-proj", RUN, body);
-  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "" } });
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" } });
   const text = await (await get(port, RUN)).text();
   const args = parse(text).find((e) => e.type === "TOOL_CALL_ARGS" && (e as any).toolCallId === "toolu_ls") as any;
   expect(JSON.parse(args.delta).command).toBe("echo ‹redacted›");

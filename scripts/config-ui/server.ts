@@ -26,7 +26,7 @@ import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readFleet, splitFleet, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
@@ -53,6 +53,7 @@ import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
+import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import { accountCreate, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
@@ -507,14 +508,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = write(); } finally { lock.release(); }
+    let auditFailed = false;
     if (r.audit) {
       try {
         appendAudit(auditPath, { time: new Date(now()).toISOString(), action: r.audit.action, target: r.audit.target, value: null, argv: [], rc: r.audit.ok ? 0 : 1,
           before: null, after: null, ...(r.audit.ok ? {} : { outcome: "error" as const }) });
-      } catch { }
+      } catch { auditFailed = true; }
     }
     if (r.status === 200) { feedRun = null; feedLast = null; feedEpoch++; invalidateLiterals(); }
-    return json(r.body, r.status);
+    return json(auditFailed ? { ...r.body, audit: "failed" } : r.body, r.status);
   }
 
   async function loginRoute(req: Request, path: string, origin: string): Promise<Response> {
@@ -703,13 +705,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   type Served = { from: unknown; redaction: string; body: string; etag: string };
   const fleetServed = new Map<string, Served>();
-  async function fleetRoute(req: Request): Promise<Response> {
+  async function fleetRoute(req: Request, part: "rows" | "edges"): Promise<Response> {
     const url = new URL(req.url);
     const { fleet } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
-    let hit = fleetServed.get(url.search);
-    if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
-      const body = maskLiterals(JSON.stringify(fleet));
-      hit = remember(fleetServed, url.search, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+    const from = part === "rows" ? fleet : fleet.edges, key = `${part}\0${url.search}`;
+    let hit = fleetServed.get(key);
+    if (!hit || hit.from !== from || hit.redaction !== redaction()) {
+      const split = splitFleet(fleet);
+      const body = maskLiterals(JSON.stringify(part === "rows" ? split.rows : { edges: split.edges }));
+      hit = remember(fleetServed, key, { from, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
     }
     const { etag, body } = hit;
     return cached(req, etag, () => body);
@@ -752,7 +756,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
-        return json(redactOut({ current, projects: list.map((p) => summarize(p, p.name === current, loadFeed(env, list, p.name))) }));
+        return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
       }
       const other = req.method === "GET" && path === "/api/feed" ? new URL(req.url).searchParams.get("project") : null;
       if (other && other !== projectsNow().current) {
@@ -896,9 +900,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mirror = Object.fromEntries(["HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY"].filter((k) => benv[k]).map((k) => [k, benv[k]]));
         return json(redactOut(await readBoardExtras({ ...handover, ...mirror }, undefined, new URL(req.url).searchParams.get("v") || undefined)));
       }
-      if (path === "/api/agui/fleet") {
+      if (path === "/api/agui/fleet" || path === "/api/agui/fleet-edges") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return fleetRoute(req);
+        return fleetRoute(req, path === "/api/agui/fleet" ? "rows" : "edges");
       }
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -932,7 +936,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(await setupState({ ...setupOpts, ...accountOpts }));
+        const state = await setupState({ ...setupOpts, ...accountOpts });
+        if (state.choices.forge.error) state.choices.forge.error = redactOut(state.choices.forge.error);
+        return json(state);
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
@@ -950,7 +956,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
       if (path === "/api/review-gate") { const g = writeGate(env, b as Record<string, unknown>); return json(redactOut(g.body), g.status); }
       if (path === "/api/api-roles") { const r = await saveRoles(b as Record<string, unknown>, env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices") { const g = await writeGraph(b as Record<string, unknown>, env); return json(redactOut(g.body), g.status); }
+      if (path === "/api/graph-choices") { const g = await writeGraph(b as Record<string, unknown>, env, { session }); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap") {
         const lock = acquireLock(lockPath);
         if ("busy" in lock) return json({ error: lock.busy }, 409);
@@ -960,10 +966,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return json(redactOut(c.body), c.status);
       }
       if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>); return json(redactOut(v.body), v.status); }
+      if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>, { session }); return json(redactOut(v.body), v.status); }
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
-      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, serviceMode: !!opts.noIdle, session }));
+      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
       if (path === "/api/board/drift-refresh") return driftRefreshRoute();
@@ -1055,6 +1061,11 @@ async function readPassword(): Promise<string> {
 
 if (import.meta.main && process.argv.includes("--set-login")) {
   const user = process.argv[process.argv.indexOf("--set-login") + 1] ?? "";
+  const gate = operatorGate.check({ requireTty: true });
+  if (!gate.ok) {
+    console.error(`himmelctl: ui: setting a login is operator-only: ${gate.reasons.join("; ")}`);
+    process.exit(1);
+  }
   try {
     writeLogin(loginPath(process.env), user, await readPassword());
     console.error(`himmelctl: ui: login set for ${user}`);

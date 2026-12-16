@@ -829,30 +829,34 @@ write_policy() {
     local force=$1 key line
     shift
     mkdir -p "$poldir" 2>/dev/null || return 1
+    # shellcheck disable=SC2016
     for key in "$@"; do
         line=$(env_extract "$envfile" "$key")
         printf '%s=%s\n' "$key" "$(_load_dotenv_trim "${line#*=}")"
-    done | node -e '
+    done | HIMMEL_CONFIG_AUDIT_ENV_FILE="$envfile" node -e '
         const fs = require("fs");
-        const file = process.argv[1];
-        const force = process.argv[2] === "1";
-        const doc = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { version: 1 };
-        if (!doc || typeof doc !== "object" || Array.isArray(doc)) process.exit(3);
-        if (doc.policy === undefined || doc.policy === null) doc.policy = {};
-        if (typeof doc.policy !== "object" || Array.isArray(doc.policy)) process.exit(3);
-        for (const line of fs.readFileSync(0, "utf8").split("\n")) {
-            const i = line.indexOf("=");
-            if (i < 1) continue;
-            const key = line.slice(0, i);
-            let v = line.slice(i + 1);
-            if (v.length > 1 && (v[0] === "\"" || v[0] === "\x27") && v.endsWith(v[0])) v = v.slice(1, -1);
-            if (force || doc.policy[key] === undefined || doc.policy[key] === null) doc.policy[key] = v;
+        const [file, forced, lib] = process.argv.slice(1);
+        const lines = fs.readFileSync(0, "utf8").split("\n");
+        const keys = lines.map((line) => line.slice(0, line.indexOf("="))).filter(Boolean);
+        try {
+            require(lib).update((doc) => {
+                if (doc.policy === undefined || doc.policy === null) doc.policy = {};
+                if (typeof doc.policy !== "object" || Array.isArray(doc.policy)) throw new Error("the policy section is not an object");
+                for (const line of lines) {
+                    const i = line.indexOf("=");
+                    if (i < 1) continue;
+                    const key = line.slice(0, i);
+                    let v = line.slice(i + 1);
+                    if (v.length > 1 && (v[0] === "\"" || v[0] === "\x27") && v.endsWith(v[0])) v = v.slice(1, -1);
+                    if (forced === "1" || doc.policy[key] === undefined || doc.policy[key] === null) doc.policy[key] = v;
+                }
+            }, { file, reason: "migrate-env" });
+        } catch (e) {
+            console.error(`migrate-env: ${e.message}`);
+            for (const key of keys) console.error(`migrate-env: to set it yourself: himmelctl config set policy.${key} <its .env value>`);
+            process.exit(3);
         }
-        const tmp = file + ".migrate-env.tmp";
-        fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 });
-        if (fs.existsSync(file)) fs.chmodSync(tmp, fs.statSync(file).mode & 0o777);
-        fs.renameSync(tmp, file);
-    ' "$poldir/config.json" "$force" 2>/dev/null
+    ' "$poldir/config.json" "$force" "$HERE/../himmelctl/lib/luna-config.js"
 }
 set_line() {
     NEWLINE="$3" awk -v k="$2" '{ l = $0; sub(/\r$/, "", l) }

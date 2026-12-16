@@ -469,6 +469,24 @@ run_ci "$CASE_DIR/n4" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n4.rc")" -eq 0 ]; then pass "13d a pending listed context does not block -> rc 0"; else fail "13d listed pending" "rc=$(cat "$CASE_DIR/n4.rc") err=$(cat "$CASE_DIR/n4.err")"; fi
 
 new_case
+printf 'fail\tmacos-cadence / shell (macos-latest, 1)\nfail\tmacos-cadence / summary\npass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/n5" 42 --max-wait 900
+if [ "$(cat "$CASE_DIR/n5.rc")" -eq 0 ]; then pass "13e only macos-cadence checks red -> rc 0"; else fail "13e macos-cadence red" "rc=$(cat "$CASE_DIR/n5.rc") err=$(cat "$CASE_DIR/n5.err")"; fi
+if grep -q 'not gating' "$CASE_DIR/n5.err" && grep -qF 'macos-cadence / shell (macos-latest, 1) [fail]' "$CASE_DIR/n5.err" && grep -qF 'macos-cadence / summary [fail]' "$CASE_DIR/n5.err"; then pass "13f the macos-cadence checks are listed under 'not gating'"; else fail "13f not-gating list" "err=$(cat "$CASE_DIR/n5.err")"; fi
+new_case
+printf 'fail\tmacos-cadence / summary\npass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/n8" 42 --threads-only
+if [ "$(cat "$CASE_DIR/n8.rc")" -eq 0 ] && grep -qF 'macos-cadence / summary [fail]' "$CASE_DIR/n8.err"; then pass "13i --threads-only lists the macos-cadence checks too"; else fail "13i threads-only report" "rc=$(cat "$CASE_DIR/n8.rc") err=$(cat "$CASE_DIR/n8.err")"; fi
+new_case
+printf 'fail\tmacos-cadence / summary\nfail\tlint\npass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/n6" 42 --max-wait 900
+if [ "$(cat "$CASE_DIR/n6.rc")" -eq 1 ]; then pass "13g a red required Linux check beside a red macos-cadence one still fails -> rc 1"; else fail "13g linux red control" "rc=$(cat "$CASE_DIR/n6.rc") err=$(cat "$CASE_DIR/n6.err")"; fi
+new_case
+printf 'fail\tmacos-cadence-lookalike / shell\npass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/n7" 42 --max-wait 900
+if [ "$(cat "$CASE_DIR/n7.rc")" -eq 1 ]; then pass "13h a lookalike workflow name still fails -> rc 1"; else fail "13h lookalike workflow" "rc=$(cat "$CASE_DIR/n7.rc") err=$(cat "$CASE_DIR/n7.err")"; fi
+
+new_case
 : > "$CASE_DIR/main_spent"; : > "$CASE_DIR/toks.log"
 got=$(GH_READ_ENV_ROOT="$ROOT/ghr-root" bash -c '. "$1"; cic_init "" && cic_get 60; echo "rc=$? rows=$(printf "%s" "$CIC_ROWS" | tr "\n\t" ",_")"' _ "$LIB" 2>/dev/null)
 if [ "$got" = "rc=0 rows=pending_unit-tests,pass_lint" ]; then pass "14 main token spent: the snapshot reads through the read token"; else fail "14 spent main" "got [$got] err=[$CIC_ERR]"; fi

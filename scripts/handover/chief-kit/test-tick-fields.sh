@@ -864,6 +864,65 @@ same 'alert-fail= names the cadence and its age' "$(alertfail_of)" 'focus-refres
 contains 'verbose labels the failed alert' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" 'alert-fail: focus-refresh:3h'
 rm -f "$CADENCE_ALERT_SEND_FAILED_MARK"
 
+armref_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* armed-refused=([^ ]*).*/\1/p'; }
+fr_ledger="$HOME/.himmel/flow-runs.jsonl"
+export HIMMEL_FLOW_RUNS_LEDGER="$fr_ledger" TICK_ARMREFUSED_HOURS=24
+mkdir -p "$HOME/.himmel"
+fr_start() { printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"%s","fired_at":"%s","host":null,"lane":"claude","model":null,"task_name":"%s","log_path":null,"pid":1}\n' "$1" "$2" "$3"; }
+fr_end() { printf '{"v":1,"ev":"end","flow":"armed-resume","run_id":"%s","ended_at":"%s","exit_code":%s,"outcome":"%s","items_processed":null,"note":"x"}\n' "$1" "$2" "$3" "$4"; }
+fr_t1="$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
+fr_t3="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
+fr_t2="$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
+rm -f "$fr_ledger"
+same 'armed-refused= is absent with no ledger' "$(armref_of)" ''
+{ fr_start ar-ok "$fr_t1" "handover-resume-ok" ; fr_end ar-ok "$fr_t1" 0 complete; } > "$fr_ledger"
+same 'armed-refused= ignores an exit-0 armed-resume row' "$(armref_of)" ''
+{ fr_start ar-ok "$fr_t1" "handover-resume-ok"; fr_end ar-ok "$fr_t1" 0 complete
+  fr_start ar-bad2 "$fr_t3" "handover-resume-bad2"; fr_end ar-bad2 "$fr_t3" 24 error
+  fr_start ar-bad "$fr_t1" "handover-resume-bad"; fr_end ar-bad "$fr_t1" 24 error
+  fr_start ar-old "$fr_t2" "handover-resume-old"; fr_end ar-old "$fr_t2" 24 error
+  fr_start ar-oth "$fr_t1" "other-flow-job"; fr_end ar-oth "$fr_t1" 24 error | sed 's/"armed-resume"/"qmd-reindex"/'
+  fr_start ar-e1 "$fr_t1" "handover-resume-e1"; fr_end ar-e1 "$fr_t1" 1 error; } > "$fr_ledger"
+fr_want="handover-resume-bad@${fr_t1:0:16}Z,handover-resume-bad2@${fr_t3:0:16}Z"
+same 'armed-refused= lists only the recent exit-24 armed-resume rows, oldest first' "$(armref_of)" "$fr_want"
+fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
+contains 'verbose names the job, the fire time and the reason' "$fr_verbose" "armed-refused: handover-resume-bad fired $fr_t1 exit 24 (refused at fire time, nothing started)"
+contains 'verbose prefixes every row, not just the first' "$fr_verbose" "armed-refused: handover-resume-bad2 fired $fr_t3 exit 24 (refused at fire time, nothing started)"
+not_contains 'verbose never lists the exit-0 job' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" 'handover-resume-ok'
+{ fr_start gd "$fr_t1" "handover-resume-ok24"; fr_end gd "$fr_t1" 24 error
+  printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"ar-num","fired_at":"%s","task_name":42}\n' "$fr_t1"; fr_end ar-num "$fr_t1" 24 error
+  fr_start ar-nd "$fr_t1" "handover-resume-badts"; fr_end ar-nd "not-a-date" 24 error
+  printf '{"v":1,"ev":"start","flow":"armed-resume","run_id":"ar-inj","fired_at":"%s\\nfake-job","task_name":"handover-resume-inject"}\n' "$fr_t1"; fr_end ar-inj "$fr_t3" 24 error; } > "$fr_ledger"
+same 'a numeric task_name falls back to the run id, an unparsable ended_at is dropped and a fired_at with an embedded newline falls back to the end time' "$(armref_of)" "handover-resume-ok24@${fr_t1:0:16}Z,ar-num@${fr_t1:0:16}Z,handover-resume-inject@${fr_t3:0:16}Z"
+fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
+not_contains 'verbose lists nothing for the unparsable ended_at row' "$fr_verbose" 'handover-resume-badts'
+not_contains 'a newline in fired_at injects no extra row' "$fr_verbose" 'fake-job'
+fr_t4="$(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
+{ fr_start gd2 "$fr_t1" "handover-resume-ok24b"; fr_end gd2 "$fr_t1" 24 error
+  fr_start nle "$fr_t1" "handover-resume-nlend"; fr_end nle "${fr_t1}\\n" 24 error
+  fr_start nlf "${fr_t1}\\n" "handover-resume-nlfire"; fr_end nlf "$fr_t3" 24 error
+  fr_start rng "$fr_t1" "handover-resume-badrange"; fr_end rng "9999-99-99T99:99:99Z" 24 error
+  fr_start rgf "2026-02-31T25:00:00Z" "handover-resume-rangefire"; fr_end rgf "$fr_t4" 24 error; } > "$fr_ledger"
+same 'a trailing newline or an out-of-range stamp in ended_at drops the run, and in fired_at falls back to the end time' "$(armref_of)" "handover-resume-ok24b@${fr_t1:0:16}Z,handover-resume-nlfire@${fr_t3:0:16}Z,handover-resume-rangefire@${fr_t4:0:16}Z"
+fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
+not_contains 'verbose lists no trailing-newline ended_at run' "$fr_verbose" 'handover-resume-nlend'
+not_contains 'verbose lists no out-of-range ended_at run' "$fr_verbose" 'handover-resume-badrange'
+fr_q="'"
+fr_jq="$(sed -n "/armref_jq=${fr_q}/,/\\.job)\"${fr_q}\$/p" "$SUT" | sed "1s/.*armref_jq=${fr_q}//; \$s/${fr_q}\$//")"
+fr_cut="$(date -u -d 2026-01-01T00:00:00Z +%s)"  # gnu-ok: chief kit is Linux-only
+{ fr_start jx "2026-01-01T00:00:00Z" "jx"; fr_end jx "2026-01-01T00:00:00.500Z" 24 error
+  fr_start jp "2026-01-01T00:00:01Z" "jp"; fr_end jp "2026-01-01T00:00:01Z" 24 error
+  fr_start jq "2026-01-01T00:00:01.500Z" "jqq"; fr_end jq "2026-01-01T00:00:02Z" 24 error; } > "$W/fr-direct.jsonl"
+fr_want="$(printf '%s\n' '2026-01-01T00:00:00Z jx' '2026-01-01T00:00:01Z jp' '2026-01-01T00:00:01.500Z jqq')"
+same 'a fractional end at the cutoff second is kept, and a whole second sorts before a later fraction of it' "$(jq -s -r --argjson cut "$fr_cut" "$fr_jq" "$W/fr-direct.jsonl" 2>&1)" "$fr_want"
+{ fr_start ns "2026-01-01T00:00:00.000000001Z" "ns"; fr_end ns "2026-01-01T00:00:00.000000001Z" 24 error
+  fr_start np "2025-12-31T23:59:59.999999999Z" "np"; fr_end np "2025-12-31T23:59:59.999999999Z" 24 error
+  fr_start nz "2026-01-01T00:00:00Z" "nz"; fr_end nz "2026-01-01T00:00:00Z" 24 error
+  fr_start nk "2026-01-01T00:00:00.000Z" "nk"; fr_end nk "2026-01-01T00:00:00.000Z" 24 error; } > "$W/fr-direct2.jsonl"
+fr_want2="$(printf '%s\n' '2026-01-01T00:00:00.000Z nk' '2026-01-01T00:00:00Z nz' '2026-01-01T00:00:00.000000001Z ns')"
+same 'a nanosecond before the cutoff second is dropped, and a whole second sorts before a nanosecond past it, with no float rounding' "$(jq -s -r --argjson cut "$fr_cut" "$fr_jq" "$W/fr-direct2.jsonl" 2>&1)" "$fr_want2"
+rm -f "$fr_ledger"
+
 mkdir -p "$W/qbin" "$W/noenv"
 cat > "$W/qbin/gh" <<'STUB'
 #!/usr/bin/env bash

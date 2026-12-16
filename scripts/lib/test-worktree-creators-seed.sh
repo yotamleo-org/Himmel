@@ -19,8 +19,11 @@ no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
 no-session scripts/evidence/drivers/himmel/10113.sh
+no-session scripts/evidence/drivers/himmel/10318.sh
 no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/evidence/drivers/himmel/12779.sh
+no-session scripts/evidence/drivers/himmel/12802.sh
+no-session scripts/evidence/drivers/himmel/12803.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
@@ -34,6 +37,7 @@ text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh
 text-only scripts/hooks/check-worktree-isolation.sh
 fixture scripts/telegram/fixture-repo.ts
+fixture scripts/himmelctl/test/_migrate-scopes-fixture.sh
 '
 
 lint() {

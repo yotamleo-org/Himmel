@@ -1,12 +1,20 @@
-import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { expect, test, afterAll } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { abortSignals, append, collectSample, main, prune, telegramArgv, tick } from "../../station-ops/cgroup-sampler";
+import { abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
+
+const scratchDirs: string[] = [];
+afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
+const scratch = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+};
 
 const FIX = join(import.meta.dir, "fixtures", "cgroup-samples");
 const rows = (name: string) => readFileSync(join(FIX, name), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -119,7 +127,7 @@ const mode = (p: string) => statSync(p).mode & 0o777;
 const linux = test.skipIf(!Bun.which("flock"));
 
 function home(armed = true) {
-  const dir = mkdtempSync(join(tmpdir(), "cgroup-sampler-"));
+  const dir = scratch("cgroup-sampler-");
   const env: Record<string, string> = { HOME: dir };
   if (armed) {
     mkdirSync(join(dir, ".config", "systemd", "user"), { recursive: true });
@@ -362,6 +370,206 @@ test("a watched unit that systemd killed and removed or restarted aborts from th
   expect(abortSignals([prev], restarted, [], [], killed).map((a) => a.unit)).toEqual(["himmel-ui.service"]);
   expect(abortSignals([mk(C, "chief", 0, T0)], { ...mk(W, "worker", 0, T1) }, [], [], killed).map((a) => a.unit)).toEqual([C]);
   expect(abortSignals([prev], restarted, [], [], () => "Stopped himmel-ui.service.")).toEqual([]);
+});
+
+const CRON = ["systemctl", "show", "cronie.service", "-p", "ActiveState", "-p", "NRestarts", "-p", "OOMPolicy"];
+const cron = (state: string, restarts: number | null, policy: string | null) => ({ state, restarts, oom_policy: policy });
+const withCron = (t: string, c: unknown, boot = "b") => ({ ts: t, boot_id: boot, psi: { memory: { full: 0 } }, groups: {}, cron: c });
+
+test("collectSample reads cronie.service state, NRestarts and OOMPolicy through one systemctl show", () => {
+  const f = fake();
+  station(f);
+  const asked: string[][] = [];
+  const base = probes(f, () => Date.parse(T0));
+  const run = (cmd: string, args: string[]) => { asked.push([cmd, ...args]); return "OOMPolicy=continue\nActiveState=active\nNRestarts=2\n"; };
+  expect(collectSample({ ...base, run }, {}, []).cron).toEqual(cron("active", 2, "continue"));
+  expect(asked).toEqual([CRON]);
+  expect(collectSample(base, {}, []).cron).toBeNull();
+  expect(collectSample({ ...base, run: () => "ActiveState=failed\n" }, {}, []).cron).toEqual(cron("failed", null, null));
+});
+
+test("abort signal b: with OP-10 on, crond not active or a rising NRestarts gives one abort", () => {
+  const prev = withCron(T0, cron("active", 0, "continue"));
+  for (const state of ["failed", "inactive", "activating"]) {
+    const out = abortSignals([prev], withCron(T1, cron(state, 0, "continue")), [], []);
+    expect(out).toEqual([{ unit: "cronie.service", class: "unknown", reason: `cronie.service is ${state}` }]);
+  }
+  const rose = abortSignals([prev], withCron(T1, cron("active", 1, "continue")), [], []);
+  expect(rose).toEqual([{ unit: "cronie.service", class: "unknown", reason: "cronie.service NRestarts rose from 0 to 1" }]);
+  expect(abortSignals([prev], withCron(T1, cron("active", 0, "continue")), [], [])).toEqual([]);
+});
+
+test("abort signal b stays quiet before OP-10, without a baseline, across a reboot, on unreadable state and inside the dedup window", () => {
+  const stop = withCron(T0, cron("active", 0, "stop"));
+  expect(abortSignals([stop], withCron(T1, cron("failed", 3, "stop")), [], [])).toEqual([]);
+  expect(abortSignals([withCron(T0, null)], withCron(T1, null), [], [])).toEqual([]);
+  expect(abortSignals([withCron(T0, null)], withCron(T1, cron("active", 5, "continue")), [], [])).toEqual([]);
+  expect(abortSignals([withCron(T0, cron("active", 5, "continue"))], withCron(T1, cron("active", 0, "continue"), "b2"), [], [])).toEqual([]);
+  expect(abortSignals([withCron(T0, cron("active", 0, "continue"))], withCron(T1, cron("active", 1, "continue")), [], [{ ts: "2026-12-13T10:00:30Z", cause: "abort", unit: "cronie.service" }])).toEqual([]);
+});
+
+test("abort signal b compares against the last known restart count across an unreadable probe", () => {
+  const cont = (t: string, n: number | null) => withCron(t, cron("active", n, "continue"));
+  const hist = [cont(T0, 0), withCron("2026-12-13T10:00:30Z", null)];
+  expect(abortSignals(hist, cont(T1, 1), [], [])).toEqual([{ unit: "cronie.service", class: "unknown", reason: "cronie.service NRestarts rose from 0 to 1" }]);
+  const unreadableCount = [cont(T0, 0), cont("2026-12-13T10:00:30Z", null)];
+  expect(abortSignals(unreadableCount, cont(T1, 1), [], [])).toHaveLength(1);
+  expect(abortSignals([cont(T0, 0), withCron("2026-12-13T10:00:30Z", null)], cont(T1, 0), [], [])).toEqual([]);
+  expect(abortSignals([withCron("2026-12-13T09:59:00Z", cron("active", 0, "continue"), "b0"), withCron(T0, null)], cont(T1, 1), [], [])).toEqual([]);
+});
+
+test("abort signal b fails closed when OOMPolicy goes missing after the fence was on", () => {
+  const on = withCron(T0, cron("active", 0, "continue"));
+  const reason = "cronie.service OOMPolicy is unreadable while the fence is on";
+  expect(abortSignals([on], withCron(T1, null), [], [])).toEqual([{ unit: "cronie.service", class: "unknown", reason }]);
+  expect(abortSignals([on], withCron(T1, cron("active", 0, null)), [], [])).toEqual([{ unit: "cronie.service", class: "unknown", reason }]);
+  expect(abortSignals([on, withCron("2026-12-13T10:00:30Z", null)], withCron(T1, null), [], [])).toHaveLength(1);
+  expect(abortSignals([withCron(T0, cron("active", 0, "stop"))], withCron(T1, null), [], [])).toEqual([]);
+  expect(abortSignals([withCron(T0, cron("active", 0, "continue"), "b0")], withCron(T1, null), [], [])).toEqual([]);
+});
+
+const fl = (min: number, ok: boolean | null, o: { capped?: boolean; boot?: string } = {}) => ({
+  ts: new Date(Date.parse(T0) + min * 60_000).toISOString(),
+  boot_id: o.boot ?? "b",
+  psi: { memory: { full: 0 } },
+  groups: { "himmel-ui.service": { capped: o.capped ?? true, cgroup_id: 2 } },
+  fleet_ok: ok,
+});
+const fleetHits = (r: ReturnType<typeof fl>[]) => r.map((cur, i) => abortSignals(r.slice(0, i), cur, [], []).length);
+
+test("abort signal d: five minutes without a fleet answer once himmel-ui is capped gives one abort", () => {
+  const r = [0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, false));
+  expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
+  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" }]);
+});
+
+test("abort signal d treats an unreadable fleet answer as silence, so a missing UI token still aborts after 5 minutes", () => {
+  const r = [0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, null));
+  expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
+  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" }]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, m === 3 ? true : null)))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, null, { capped: false })))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+test("abort signal d needs the cap, an unbroken silence of known answers and one boot", () => {
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, false, { capped: false })))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, m === 3 ? true : false)))).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, m === 3 ? null : false)))).toEqual([0, 0, 0, 0, 0, 1, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5].map((m) => fl(m, false, { boot: m < 3 ? "b0" : "b" })))).toEqual([0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 9].map((m) => fl(m, false)))).toEqual([0, 0, 0, 0, 0, 0]);
+  expect(fleetHits([0, 1, 2, 3, 4, 5].map((m) => fl(m, false, { capped: m < 5 })))).toEqual([0, 0, 0, 0, 0, 0]);
+});
+
+test("abort signal d counts the silence from the moment the cap held, not from uncapped history", () => {
+  const r = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((m) => fl(m, false, { capped: m >= 3 }));
+  expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+});
+
+test("abort signal d fires once on a long outage read through the bounded 12 row history", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ ...fl(0, false), ts: new Date(Date.parse(T0) + i * 50_000).toISOString() }));
+  const hits = rows.map((cur, i) => abortSignals(rows.slice(Math.max(0, i - 12), i), cur, [], []).length);
+  expect(hits.reduce((a, b) => a + b, 0)).toBe(1);
+});
+
+test("windowPeak resets memory.peak on its own descriptor and reads it back on the next call", () => {
+  const dir = scratch("peak-");
+  const file = join(dir, "memory.peak");
+  writeFileSync(file, "999999\n");
+  expect(windowPeak(dir, 5)).toBeNull();
+  expect(readFileSync(file, "utf8").startsWith("0")).toBe(true);
+  writeFileSync(file, "4096\n");
+  expect(windowPeak(dir, 5)).toBe(4096);
+  expect(readFileSync(file, "utf8").startsWith("0")).toBe(true);
+  writeFileSync(file, "8192\n");
+  expect(windowPeak(dir, 6)).toBeNull();
+  writeFileSync(file, "16384\n");
+  expect(windowPeak(dir, 6)).toBe(16384);
+  expect(windowPeak(join(dir, "gone"), 1)).toBeNull();
+  writeFileSync(file, "nonsense\n");
+  expect(windowPeak(dir, 6)).toBeNull();
+});
+
+test("collectSample reports himmel-ui's windowed peak and leaves every other group's peak alone", () => {
+  const f = fake();
+  station(f);
+  const asked: Array<[string, number | null]> = [];
+  const r = collectSample(probes(f, () => Date.parse(T0)), {}, [], (dir, id) => { asked.push([dir, id]); return 777; });
+  expect(asked).toEqual([[`${ROOT}/app.slice/himmel-ui.service`, 2]]);
+  expect(r.groups["himmel-ui.service"].peak).toBe(777);
+  expect(r.groups["cronie.service"].peak).toBe(2000);
+});
+
+linux("tick records fleet_ok and the windowed peak, and a silent fleet behind a capped UI aborts once with a status hint", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  group(f, `${ROOT}/app.slice/himmel-ui.service`, 2, { "memory.max": "2684354560" });
+  let t = Date.parse(T0);
+  const sent: string[][] = [];
+  const o = { env: h.env, probes: probes(f, () => t), notify: (argv: string[]) => { sent.push(argv); }, journal: () => "", peak: () => 321, fleet: false as boolean | null };
+  for (let i = 0; i < 8; i++, t += 60_000) tick(o);
+  const rows = lines(h.samples);
+  expect(rows.length).toBe(8);
+  expect(rows.every((r) => r.fleet_ok === false && r.groups["himmel-ui.service"].peak === 321)).toBe(true);
+  const aborts = lines(h.events).filter((r) => r.cause === "abort");
+  expect(aborts.map((r) => [r.unit, r.reason])).toEqual([["himmel-ui.service", "/api/agui/fleet unanswered for 5 min"]]);
+  expect(sent.length).toBe(1);
+  expect(sent[0][2]).toContain("/api/agui/fleet");
+  expect(sent[0][2]).toContain("himmelctl cgroup status");
+  tick({ ...o, fleet: null });
+  expect(lines(h.samples).pop().fleet_ok).toBeNull();
+});
+
+linux("tick aborts a capped UI whose fleet probe stays unreadable, the way a missing token does", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  group(f, `${ROOT}/app.slice/himmel-ui.service`, 2, { "memory.max": "2684354560" });
+  let t = Date.parse(T0);
+  const o = { env: h.env, probes: probes(f, () => t), notify: () => {}, journal: () => "", peak: () => 1, fleet: null as boolean | null };
+  for (let i = 0; i < 8; i++, t += 60_000) tick(o);
+  expect(lines(h.events).filter((r) => r.cause === "abort").map((r) => r.unit)).toEqual(["himmel-ui.service"]);
+});
+
+function fleetHome(token: string | null, port: number) {
+  const h = home();
+  mkdirSync(join(h.dir, ".himmel", "state"), { recursive: true });
+  if (token !== null) writeFileSync(join(h.dir, ".himmel", "state", "ui-token"), `${token}\n`, { mode: 0o600 });
+  writeFileSync(join(h.dir, ".config", "systemd", "user", "himmel-ui.service"), `[Service]\nExecStart=/usr/bin/node ui --service --port ${port}\n`);
+  return h;
+}
+
+test("fleetAnswers asks /api/agui/fleet with the UI token: ok, not ok, refused and no token", async () => {
+  const seen: Array<string | null> = [];
+  let status = 200;
+  const server = Bun.serve({ port: 0, fetch: (req) => { seen.push(`${new URL(req.url).pathname} ${req.headers.get("x-himmel-token")}`); return new Response("{}", { status }); } });
+  const port = server.port as number;
+  try {
+    const h = fleetHome("t0k", port);
+    expect(await fleetAnswers(h.env)).toBe(true);
+    expect(seen).toEqual(["/api/agui/fleet t0k"]);
+    status = 500;
+    expect(await fleetAnswers(h.env)).toBe(false);
+    expect(await fleetAnswers(fleetHome(null, port).env)).toBeNull();
+  } finally {
+    server.stop(true);
+  }
+  expect(await fleetAnswers(fleetHome("t0k", port).env)).toBe(false);
+});
+
+test("fleetAnswers does not follow a redirect with the token and reports not ok", async () => {
+  const seen: string[] = [];
+  const asked: string[] = [];
+  const other = Bun.serve({ port: 0, fetch: (req) => { seen.push(`other ${req.headers.get("x-himmel-token")}`); return new Response("{}"); } });
+  const first = Bun.serve({ port: 0, fetch: (req) => { asked.push(`${new URL(req.url).pathname} ${req.headers.get("x-himmel-token")}`); return new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${other.port}/leak` } }); } });
+  try {
+    expect(await fleetAnswers(fleetHome("t0k", first.port as number).env)).toBe(false);
+    expect(asked).toEqual(["/api/agui/fleet t0k"]);
+    expect(seen).toEqual([]);
+  } finally {
+    first.stop(true);
+    other.stop(true);
+  }
 });
 
 test("a ledger row stamped in the same second as the last sample is still read", () => {

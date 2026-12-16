@@ -84,7 +84,7 @@ def power_off(vm, graceful=True, wait=60):
     session is discarded instead, which leaves the VM powered off.
     """
     st = state(vm)
-    if st == "poweroff":
+    if st in ("poweroff", "aborted"):
         return
     if st == "saved":
         rc, out = _run("discardstate", vm)
