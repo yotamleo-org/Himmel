@@ -16,8 +16,7 @@ trap 'rm -rf "$w"' EXIT
 start="$(grep -n '^assert_rc "11953-17 ' "$t" | cut -d: -f1)"
 [ -n "$start" ] || fail "case 11953-17 is missing"
 sed -n "$((start - 1)),$((start + 1))p" "$t" > "$w/case.sh"
-echo "== the case as committed"
-cat "$w/case.sh"
+echo "== case 11953-17 found at line $start, $(wc -l < "$w/case.sh") lines"
 
 cat > "$w/run.sh" <<'EOF'
 FAKEHOME=/fake PRIMARY=/primary
