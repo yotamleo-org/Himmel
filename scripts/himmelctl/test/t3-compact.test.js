@@ -554,6 +554,7 @@ for (const [name, seed] of [
   }],
   ['verdicts -> .', (f) => fs.symlinkSync('.', path.join(f.handover, 'u', 'verdicts'))],
   ['a link back to an ancestor directory', (f) => fs.symlinkSync('..', path.join(f.handover, 'u', 'repo', 'up'))],
+  ['.locks/go/.git -> ../..', (f) => fs.symlinkSync('../..', path.join(f.handover, '.locks', 'go', '.git'))],
 ]) {
   test(`plan and apply refuse a handover symlink cycle: ${name}`, async (t) => {
     const f = u4Fixture(t);

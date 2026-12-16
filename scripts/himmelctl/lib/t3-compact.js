@@ -272,7 +272,7 @@ function handoverFiles(root) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const at = path.join(dir, entry.name);
       const kind = entry.isSymbolicLink() ? fs.statSync(at, { throwIfNoEntry: false }) : entry;
-      if (!kind || entry.name === '.git') continue;
+      if (!kind || (entry.name === '.git' && !entry.isSymbolicLink())) continue;
       if (kind.isDirectory()) walk(at, [...above, real]);
       else if (entry.name.endsWith('.fleet.json')) found.fleet.push(at);
       else if (at.includes(`${path.sep}.locks${path.sep}go${path.sep}`)) found.locks.push(at);
