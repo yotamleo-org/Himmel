@@ -111,16 +111,23 @@ rm -f "$t/shim/curl"
 
 row "U5 a broken parser is refused" 2 "rejected the valid control (rc=127)" "$t/empty" --bash "$t/stub-127"
 GIT_CEILING_DIRECTORIES="$t" row "U6 outside a git repo is refused" 2 "cannot list tracked files" "$t/plain" --bash "$t/stub-smart"
-row "U7 an empty repo is a clean sweep" 0 "checked=0 bad=0" "$t/empty" --bash "$t/stub-smart"
-last "U7 last line" "checked=0 bad=0"
+row "U7 an empty sweep is refused" 2 "swept no tracked files" "$t/empty" --bash "$t/stub-smart"
 
 mkdir -p "$t/bin" "$t/dot" || exit 1
 cp "$t/stub-smart" "$t/bin/b32stub" || exit 1
-PATH="$t/bin:$PATH" row "U9 a bare parser name is pinned to its path" 0 "bash 3.2 at $t/bin/b32stub" "$t/empty" --bash b32stub
+repo "$t/one"
+echo ':' >"$t/one/ok.sh"
+git -C "$t/one" add ok.sh || exit 1
+PATH="$t/bin:$PATH" row "U9 a bare parser name is pinned to its path" 0 "bash 3.2 at $t/bin/b32stub" "$t/one" --bash b32stub
 
-mkdir -p "$t/empty/bin" || exit 1
-cp "$t/stub-smart" "$t/empty/bin/b32rel" || exit 1
-PATH="bin:$PATH" row "U9b a relative PATH hit is made absolute" 0 "bash 3.2 at $t/empty/bin/b32rel" "$t/empty" --bash b32rel
+mkdir -p "$t/one/bin" || exit 1
+cp "$t/stub-smart" "$t/one/bin/b32rel" || exit 1
+PATH="bin:$PATH" row "U9b a relative PATH hit is made absolute" 0 "bash 3.2 at $t/one/bin/b32rel" "$t/one" --bash b32rel
+
+GIT_INDEX_FILE=nonexistent row "U13 an inherited index env does not empty the sweep" 0 "checked=1 bad=0" "$t/one" --bash "$t/stub-smart"
+
+cp "$t/stub-smart" "$t/one/shopt" || exit 1
+row "U14 a builtin name is never turned into a local file" 2 "cannot find shopt" "$t/one" --bash shopt
 
 stub stub-dot <<'EOF'
 [ "$1" = -c ] && { echo 3.2; exit 0; }

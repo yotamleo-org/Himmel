@@ -22,6 +22,9 @@ lib=${lib%$'\n'}
 . "$lib/prim.sh" || refuse "cannot load scripts/lib/prim.sh"
 # shellcheck source=../lib/sha256-bin.sh
 . "$lib/sha256-bin.sh" || refuse "cannot load scripts/lib/sha256-bin.sh"
+# shellcheck source=../lib/git-clean.sh
+. "$lib/git-clean.sh" || refuse "cannot load scripts/lib/git-clean.sh"
+git_env_scrub
 
 [ "$#" -eq 2 ] && [ -n "$2" ] || usage
 case "$1" in
@@ -65,12 +68,19 @@ else
     bash32="$2"
     case "$bash32" in
         */*) ;;
-        *) bash32="$(command -v -- "$bash32")" || refuse "cannot find $2" ;;
+        *)
+            bash32="$(type -P -- "$bash32")" || refuse "cannot find $2"
+            case "$bash32" in
+                */*) ;;
+                *) refuse "cannot find $2" ;;
+            esac
+            ;;
     esac
     case "$bash32" in
         /*) ;;
         *) bash32="$PWD/$bash32" ;;
     esac
+    [ -f "$bash32" ] && [ -x "$bash32" ] || refuse "cannot find $2"
 fi
 
 # swallow-ok: a parser that cannot run the probe is refused on the next two lines
@@ -131,6 +141,7 @@ while IFS= read -r -d '' file; do
 done <"$work/files"
 [ -z "$file" ] || refuse "unterminated entry in tracked file list"
 [ "$checked" -eq "$expected" ] || refuse "swept $checked of $expected tracked files"
+[ "$checked" -gt 0 ] || refuse "swept no tracked files"
 
 echo "checked=$checked bad=$bad"
 [ "$bad" -eq 0 ]
