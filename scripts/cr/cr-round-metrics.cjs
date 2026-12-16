@@ -10,7 +10,7 @@ const DAY = 86400000;
 const PANEL_CUTOFF = Date.parse("2026-11-03T20:38:00Z");
 const REAL = new Set(["agreed", "confirmed", "fixed"]);
 const GOOD = new Set(["agreed", "confirmed", "fixed"]);
-const CMPS = { ">=": (a, b) => a >= b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, "<": (a, b) => a < b };
+const CMPS = Object.assign(Object.create(null), { ">=": (a, b) => a >= b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, "<": (a, b) => a < b });
 
 const fail = (msg, code) => { console.error("cr-round-metrics.sh: " + msg); process.exit(code === undefined ? 2 : code); };
 const rate = (n, d) => (d ? Math.round(n * 1000 / d) / 1000 : null);
@@ -195,7 +195,7 @@ function ownerClasses(rows) {
   const out = String(res.stdout).split("\n").filter(Boolean);
   if (out.length !== rows.length) fail("known-findings.sh --classify returned " + out.length + " lines for " + rows.length + " findings");
   out.forEach((l, i) => {
-    const c = l.slice(l.indexOf("\t") + 1);
+    const c = l.slice(l.lastIndexOf("\t") + 1);
     if (c && c !== "unclassified") { rows[i].cls = c; rows[i].owned = true; }
   });
 }

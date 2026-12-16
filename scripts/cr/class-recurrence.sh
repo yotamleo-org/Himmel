@@ -51,13 +51,15 @@ die() { echo "class-recurrence: $*" >&2; exit 2; }
 # shellcheck source=../lib/prim.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/prim.sh" || die "cannot load scripts/lib/prim.sh"
 
+need_value() { case "${2:-}" in ''|--*) die "$1 needs a value" ;; esac; }
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --days)        [ $# -ge 2 ] || die "--days needs a value"; DAYS="$2"; shift 2 ;;
-        --ledger)      [ $# -ge 2 ] || die "--ledger needs a file"; LEDGER="$2"; shift 2 ;;
-        --merged-file) [ $# -ge 2 ] || die "--merged-file needs a file"; MERGED_FILE="$2"; shift 2 ;;
-        --members)     [ $# -ge 2 ] || die "--members needs a file"; MEMBERS_FILE="$2"; shift 2 ;;
-        --epic)        [ $# -ge 2 ] || die "--epic needs a key"; EPIC="$2"; shift 2 ;;
+        --days)        need_value "$1" "${2:-}"; DAYS="$2"; shift 2 ;;
+        --ledger)      need_value "$1" "${2:-}"; LEDGER="$2"; shift 2 ;;
+        --merged-file) need_value "$1" "${2:-}"; MERGED_FILE="$2"; shift 2 ;;
+        --members)     need_value "$1" "${2:-}"; MEMBERS_FILE="$2"; shift 2 ;;
+        --epic)        need_value "$1" "${2:-}"; EPIC="$2"; shift 2 ;;
         --dry-run)     DRY_RUN=1; shift ;;
         -h|--help)     usage; exit 0 ;;
         *)             usage; die "unknown argument: $1" ;;
@@ -134,7 +136,7 @@ if (open.length) {
   const res = require("child_process").spawnSync("bash", [e.CLASSIFY, "--classify"], { input: open.map((r) => JSON.stringify(r.f)).join("\n") + "\n", encoding: "utf8" });
   const out = String(res.stdout || "").split("\n").filter(Boolean);
   if (res.status !== 0 || out.length !== open.length) { console.error("class-recurrence: known-findings.sh --classify failed: " + String(res.stderr || "").trim()); process.exit(1); }
-  out.forEach((l, i) => { const c = l.split("\t")[1]; if (c && c !== "unclassified") open[i].cls = c; });
+  out.forEach((l, i) => { const c = l.slice(l.lastIndexOf("\t") + 1); if (c && c !== "unclassified") open[i].cls = c; });
 }
 for (const { f, cls, deferred } of rows) {
   if (!cls || cls === "unattributed") continue;

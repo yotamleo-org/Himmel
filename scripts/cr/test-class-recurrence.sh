@@ -336,6 +336,17 @@ assert_eq "delegated run exits 0" "0" "$rc"
 assert_contains "class-recurrence fires the class --classify names" "$out" "class delegated-class: prs=5"
 assert_not_contains "an unclassified finding is never counted" "$out" "unclassified"
 
+echo "TEST: a value-taking option refuses a following flag as its value"
+reset
+out=$(run --merged-file "$MERGED" --epic --dry-run); rc=$?
+assert_eq "--epic followed by --dry-run exits 2" "2" "$rc"
+assert_contains "the refusal names the option" "$out" "--epic needs a value"
+assert_eq "nothing was written" "0" "$(count '^\(create\|edit\|comment\|link\|fix-version\) ' "$JLOG")"
+out=$(run --merged-file "$MERGED" --days); rc=$?
+assert_eq "a trailing --days with no value exits 2" "2" "$rc"
+out=$(run --days --dry-run); rc=$?
+assert_eq "--days followed by a flag exits 2" "2" "$rc"
+
 echo
 echo "class-recurrence tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

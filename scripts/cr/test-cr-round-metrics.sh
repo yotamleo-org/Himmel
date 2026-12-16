@@ -375,6 +375,14 @@ check "check-slices: an unparsable slice file fails" "$(cs --pr-title 'feat: [T-
 printf '{"tickets":["X-1"],"slices":[{"ticket":"X-1","task":"a","kind":"measurement"}]}\n' > "$tmp/cs-one.json"
 check "check-slices: needs no ledger" "$(cd "$tmp" && env -u CR_LEDGER GIT_CEILING_DIRECTORIES="$tmp/.." bash "$CM" --check-slices --slices "$tmp/cs-one.json" --pr-title 'feat: [X-1] y' >/dev/null 2>&1; echo $?)" "0"
 check "check-slices: a slice file that lists no tickets fails, so a gutted registry cannot pass every title" "$(cs --slices "$tmp/no-slices.json" --pr-title 'feat: [X-1] y')" "1"
+for cmpname in constructor toString __proto__ hasOwnProperty; do
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","baseline":"SCORECARD-BASELINE","keep":{"metric":"round_quality.rate","cmp":"%s","threshold":0.9,"window_days":14}}]}\n' "$cmpname" > "$tmp/cmp.json"
+  check "check-slices: an inherited property name ($cmpname) is not a comparator" "$(cs --slices "$tmp/cmp.json" --pr-title 'feat: [T-1] x')" "1"
+done
+tabl="$tmp/tab-ledger.jsonl"
+printf '{"kind":"finding","ts":"2026-10-02T00:00:00Z","branch":"fix/tab","head":"t1","model":"codex","finding_id":"t\\tq","severity":"imp","round":1,"file":"scripts/x.sh","line":1,"verdict":"fixed","text":"unquoted var"}\n' > "$tabl"
+json="$(CR_LEDGER="$tabl" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
+check "classify_delimiter_injection: a tab in a finding id cannot change the class" "$(q findings.by_class)" '{"quote-class":1}'
 check "check-slices: a missing slice file fails" "$(cs --slices "$tmp/absent.json" --pr-title 'feat: [X-1] y')" "2"
 
 mkdir -p "$tmp/cr"

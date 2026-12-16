@@ -256,7 +256,7 @@ if (MODE === "classify") {
     try { r = JSON.parse(l); } catch (e) { r = null; }
     if (!r || typeof r !== "object" || Array.isArray(r)) { console.error("known-findings.sh: --classify: a stdin line is not a JSON object"); process.exit(2); }
     const c = classes.find((k) => attributed(k, r, true));
-    lines.push(`${r.finding_id ?? ""}\t${c ? c.id : "unclassified"}`);
+    lines.push(`${String(r.finding_id ?? "").replace(/[\t\r\n]/g, (x) => (x === "\t" ? "\\t" : x === "\r" ? "\\r" : "\\n"))}\t${c ? c.id : "unclassified"}`);
   }
   const buf = Buffer.from(lines.length ? lines.join("\n") + "\n" : "");
   for (let off = 0; off < buf.length;) {

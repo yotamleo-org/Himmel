@@ -298,6 +298,11 @@ check "classify: empty input prints nothing" "$(wc -c < "$tmp/cl-empty.out" | tr
 awk 'BEGIN { for (i = 1; i <= 20000; i++) printf "{\"kind\":\"finding\",\"finding_id\":\"big-%d\",\"file\":\"spread/a.sh\",\"text\":\"a needle here\"}\n", i }' > "$tmp/cl-big.jsonl"
 check "classify: a large input prints one line per row, none lost to a closed pipe" "$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify < "$tmp/cl-big.jsonl" | wc -l | tr -d ' ')" "20000"
 printf 'not json\n' | KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify >/dev/null 2>&1; check "classify: a non-JSON line exits 2, not a silent skip" "$?" "2"
+printf '{"kind":"finding","finding_id":"a\\tb\\nc","file":"spread/a.sh","text":"a needle here"}\n' > "$tmp/cl-delim.jsonl"
+cld="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" bash "$SCRIPT" --classify < "$tmp/cl-delim.jsonl")"
+check "classify_delimiter_injection: an id with a tab and a newline stays one line" "$(printf '%s\n' "$cld" | wc -l | tr -d ' ')" "1"
+check "classify_delimiter_injection: the class is the last tab-separated column" "$(printf '%s\n' "$cld" | awk -F '\t' '{print $NF}')" "spread"
+check "classify_delimiter_injection: the line has exactly one raw tab" "$(printf '%s\n' "$cld" | awk -F '\t' '{print NF}')" "2"
 
 KNOWN_FINDINGS_FILE="$HERE/testdata/known-findings-prompt/classes.json" bash "$SCRIPT" --prompt > "$tmp/prompt-frozen.txt" 2>&1
 check "prompt_bytes_unchanged: --prompt over the frozen class file is byte-identical to the output captured from main" "$(cmp -s "$tmp/prompt-frozen.txt" "$HERE/testdata/known-findings-prompt/expected.txt" && echo same || echo differs)" "same"
