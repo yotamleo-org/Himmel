@@ -1179,7 +1179,7 @@ _worker_phys_path() {
     printf '%s%s\n' "$p" "$tail"
 }
 _worker_given() {
-    case "$(node "$HERE/../../himmelctl/lib/state.js" list-targets --station --for "$1" --json 2>/dev/null)" in # swallow-ok: no readable list is not a given scope
+    case "$(node "$HERE/../../himmelctl/lib/state.js" list-targets --station --for "$1" --json)" in
     '[{'*) return 0 ;;
     esac
     return 1
@@ -1243,7 +1243,7 @@ case "$_worker_rc_claude" in
         fi
         _worker_wt_word=none
         _worker_wt_common="$(git_clean -C "$_worker_wt_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _worker_wt_common="" # swallow-ok: empty is an unverified repo, which gets the old hint
-        _worker_wt_self="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _worker_wt_self="" # swallow-ok: empty leaves the given-scopes check alone to vouch for the repo
+        _worker_wt_self="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir)" || _worker_wt_self=""
         if [ -n "$_worker_wt_common" ] && { [ "$_worker_wt_common" = "$_worker_wt_self" ] \
             || _worker_given "${_worker_wt_common%/.git}"; }; then
             _worker_wt_word="$(cd "$_worker_wt_repo" && bash "$HERE/../../_new-worktree.sh" "$_worker_wt_branch" --resume --check 2>/dev/null)" || _worker_wt_word=unknown  # swallow-ok: a failed check is the word unknown, which the hint says out loud
@@ -1281,9 +1281,9 @@ if [ -z "${WORKER_SESSION_REPO:-}" ] && [ -z "${HEADED_ARM_REPO:-}" ] && [ "$CON
         _worker_rc_common="$(cd -P -- "$_worker_rc_common" 2>/dev/null && pwd -P)" || _worker_rc_common="" # swallow-ok: an unresolvable common dir cannot establish a linked worktree
     fi
     if [ -n "$_worker_rc_git" ] && [ -n "$_worker_rc_common" ] && [ "$_worker_rc_git" != "$_worker_rc_common" ]; then
-        _worker_self_common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _worker_self_common="" # swallow-ok: the given-scopes list can still vouch for the repo
+        _worker_self_common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir)" || _worker_self_common=""
         if [ -n "$_worker_self_common" ]; then
-            _worker_self_common="$(cd -P -- "$_worker_self_common" 2>/dev/null && pwd -P)" || _worker_self_common="" # swallow-ok: the given-scopes list can still vouch for the repo
+            _worker_self_common="$(cd -P -- "$_worker_self_common" && pwd -P)" || _worker_self_common=""
         fi
         if [ "$_worker_rc_common" = "$_worker_self_common" ] \
             || _worker_given "${_worker_rc_common%/.git}"; then

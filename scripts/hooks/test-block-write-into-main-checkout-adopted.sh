@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Unit test for scripts/hooks/block-write-into-main-checkout.sh — an adopted
-# primary's worker worktree: a chief may run `git -C <adopted primary> worktree add -b <new> <primary>/.claude/worktrees/<leaf> [<sha>]`
-# when the primary is a registered himmel adapter (origin nwo in
-# scripts/guardrails/himmel-adapters.json AND realpath in the given-scopes list).
+# primary's worker worktree: a chief may run `git -C <adopted primary> worktree add -b <new> <primary>/.claude/worktrees/<leaf> [<sha>]`.
 # Every other write aimed at that primary, and the same shape aimed at an
 # unregistered repo, a non-adapter repo, or himmel's own primary, stays refused.
 # Platform guard: any POSIX bash 3.2+ (same as the guard). A sibling of

@@ -1,5 +1,5 @@
 // projects.ts — the projects behind the Health page's picker and its all-projects view.
-// The list is the given scopes (`state.js list-targets`); a project's checks come
+// A project's checks come
 // from its own last good doctor feed, cached under ~/.himmel/state/config-ui/feeds/<name>.json by the UI that ran in it.
 // Nothing here runs a doctor: a project nobody opened yet is "not checked", never guessed.
 import { execFile, execFileSync } from "node:child_process";

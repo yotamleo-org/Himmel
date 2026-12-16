@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-launch-guard-check.sh - suite for scripts/lib/launch-guard-check.sh
-# (and launch-guard-p.mjs). Fixtures live under mktemp -d with a fake HOME
-# (so a fake given-scopes list) and CLAUDE_CONFIG_DIR; HIMMEL_REPO is the worktree under test.
+# (and launch-guard-p.mjs).
 # shellcheck disable=SC2015,SC2016  # `A && ok || fail` is the suite's check idiom; node -e bodies are literal
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
