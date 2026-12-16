@@ -13,7 +13,7 @@ mut=$(mktemp "${TMPDIR:-$src}/ev-12823.XXXXXX") || fail "setup: mktemp"
 trap 'rm -f "$mut"' EXIT
 
 echo "== 1. runner as shipped"
-out=$(bash "$suite" 2>&1); rc=$?
+out=$(RUNNER="$runner" bash "$suite" 2>&1); rc=$?
 grep -E '^(ok|FAIL|SKIP) ' <<< "$out"
 if [ "$rc" -ne 0 ] || grep -q '^SKIP git-guard' <<< "$out"; then fail "the guard suite does not pass"; fi
 

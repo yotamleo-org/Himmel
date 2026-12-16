@@ -82,7 +82,7 @@ fi
 
 mkdir -p "$tmp/shim" || exit 1
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != --tmp-overlay ] || exit 1; done\nexec %s "$@"\n' \
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != --tmp-overlay ] || exit 1; done\nexec %q "$@"\n' \
     "$(command -v bwrap)" > "$tmp/shim/bwrap"
 chmod +x "$tmp/shim/bwrap"
 run_suite "$runner_wt" PATH="$tmp/shim:$PATH"
