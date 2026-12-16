@@ -15,7 +15,8 @@ Resume-time clean-up for a linked worktree (its .git is a file). Looks only at t
   - current or newer: left alone.
 --check reports and writes nothing. --status-only prints only the token PRUNED and/or
 STALE (no path, plugin id or backup name) and nothing for --check. Silent when there is nothing to do. Never calls
-claude. A path with no entry exits before jq runs. Dotted-number versions compare
+claude. A path with no entry exits before jq runs. A record that exists but cannot be read
+exits 1 with a stderr diagnostic and changes nothing. Dotted-number versions compare
 numerically; any other differing pair counts as behind.
 Test seam: HIMMEL_INSTALLED_PLUGINS_JSON (default
 ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
@@ -29,7 +30,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --check) CHECK=1 ;;
         --status-only) STATUS=1 ;;
-        --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }; ROOT="$2"; shift ;;
+        --path)
+            { [ $# -ge 2 ] && [ -n "$2" ]; } || { echo "refresh-worktree-plugins: --path needs a directory" >&2; exit 2; }
+            case "$2" in -*) echo "refresh-worktree-plugins: --path needs a directory, not the option '$2' (spell a directory starting with - as ./<dir>)" >&2; exit 2 ;; esac
+            ROOT="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "refresh-worktree-plugins: unknown argument '$1'" >&2; exit 2 ;;
     esac
@@ -82,9 +86,30 @@ ROOT="$PHYS_OUT"
 is_linked_worktree || exit 0
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
 case "$IPJSON" in /*|./*|../*) ;; *) IPJSON="./$IPJSON" ;; esac
-[ -f "$IPJSON" ] || exit 0
+unreadable() { echo "refresh-worktree-plugins: cannot read $IPJSON; no entry was checked or changed (fix its permissions, then rerun with --path for this worktree)" >&2; exit 1; }
+if [ ! -f "$IPJSON" ]; then
+    if [ -e "$IPJSON" ] || [ -L "$IPJSON" ]; then
+        echo "refresh-worktree-plugins: $IPJSON is not a regular file; no entry was checked or changed" >&2
+        exit 1
+    fi
+    ancestor="${IPJSON%/*}"; [ -n "$ancestor" ] || ancestor=/
+    while [ ! -d "$ancestor" ]; do
+        if [ -e "$ancestor" ] || [ -L "$ancestor" ]; then
+            echo "refresh-worktree-plugins: $ancestor, on the path to $IPJSON, is not a directory (or is a looping or dangling link); no entry was checked or changed" >&2
+            exit 1
+        fi
+        case "$ancestor" in /|.|..) break ;; esac
+        next="${ancestor%/*}"; [ "$next" != "$ancestor" ] || next=.
+        ancestor="$next"
+    done
+    [ -d "$ancestor" ] && [ ! -x "$ancestor" ] && unreadable
+    exit 0
+fi
+[ -r "$IPJSON" ] || unreadable
 if json_plain "$ROOT"; then
-    grep -qF -- "$ROOT" "$IPJSON" || exit 0
+    grep -qF -- "$ROOT" "$IPJSON"; grc=$?
+    [ "$grc" -le 1 ] || unreadable
+    [ "$grc" -eq 0 ] || exit 0
 fi
 
 command -v jq >/dev/null 2>&1 || { echo "refresh-worktree-plugins: jq is required" >&2; exit 1; }
