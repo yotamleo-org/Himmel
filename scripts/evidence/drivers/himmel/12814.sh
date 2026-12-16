@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The cleanup of test-install-cr-gate.sh and the fast-local base removal of impacted-suites.sh each remove their own scratch worktree and leave alone a sibling worktree whose host path is not visible.
 # not-shown: the other four callers of the helper (they need tools or a full checkout) and a real bwrap; a gitdir naming a nonexistent path stands in for an unmounted sibling
-# mutate: scripts/lib/worktree-prune-scoped.sh:26
+# mutate: scripts/lib/worktree-prune-scoped.sh:36
 set -u
 
 w="$(mktemp -d "${TMPDIR:?}/ev-prune.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
