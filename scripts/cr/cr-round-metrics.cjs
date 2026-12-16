@@ -81,19 +81,23 @@ function loadSlices(file, explicit) {
 
 if (e.CHECK_SLICES) {
   const sf = loadSlices(e.SLICES_FILE, true);
-  const byKey = new Map(sf.slices.map((r) => [r.ticket, r]));
+  const byKey = new Map();
+  for (const r of sf.slices) byKey.set(r.ticket, (byKey.get(r.ticket) || []).concat(r));
   const bad = [];
+  const judge = (k, rows) => {
+    if (rows.length > 1) bad.push(k + ": duplicate slice row");
+    for (const r of rows) if (!rowRegistered(r)) bad.push(k + ": its row lacks " + sliceMissing(r));
+  };
   if (!sf.tickets.length) bad.push("the slice file lists no tickets");
   if (e.HAS_TITLE) {
     const keys = Array.from(new Set(String(e.PR_TITLE || "").match(/\b[A-Z][A-Z0-9]*-\d+\b/g) || [])).filter((k) => sf.tickets.includes(k));
     for (const k of keys) {
-      const r = byKey.get(k);
-      if (!r) bad.push(k + ": no row in the slice file");
-      else if (!rowRegistered(r)) bad.push(k + ": its row lacks " + sliceMissing(r));
+      if (!byKey.has(k)) bad.push(k + ": no row in the slice file");
+      else judge(k, byKey.get(k));
     }
   } else {
     for (const t of sf.tickets) if (!byKey.has(t)) bad.push(t + ": no row in the slice file");
-    for (const r of sf.slices) if (!rowRegistered(r)) bad.push(r.ticket + ": its row lacks " + sliceMissing(r));
+    for (const [k, rows] of byKey) judge(k, rows);
   }
   if (bad.length) {
     for (const b of bad) console.error("cr-round-metrics: check-slices: " + b);
