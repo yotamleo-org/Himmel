@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: With no GNU timeout or gtimeout on PATH (a stock Mac, whose BSD /usr/bin/timeout has no --version), timeout-bin.sh still resolves a bound: a hung sleep 30 is killed inside its 1s bound with rc 124, fast commands return their own rc 0 and 7 at once, and -k escalates to KILL for a child that traps TERM.
 # not-shown: a real stock macOS 12-15 host and the callers' own flows (review-round, grant-round), which the per-caller suites cover; the PATH here is a stub dir holding only the tools the watchdog needs
-# mutate: scripts/lib/timeout-bin.sh:51
+# mutate: scripts/lib/timeout-bin.sh:44
 set -uo pipefail
 umask 077
 
