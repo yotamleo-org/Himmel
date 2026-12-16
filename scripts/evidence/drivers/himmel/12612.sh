@@ -11,7 +11,7 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12612.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home/claude"
-git init -q "$w/r" && git -C "$w/r" remote add origin https://github.com/example/Repo.git || fail "no scratch repository"
+{ git init -q "$w/r" && git -C "$w/r" remote add origin https://github.com/example/Repo.git; } || fail "no scratch repository"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/bin/sh' 'case "$*" in' \
   '  "auth status"*) echo "${GH_OUT:-X Failed to log in to github.com account u (keyring): the token is invalid}"; exit 1 ;;' \

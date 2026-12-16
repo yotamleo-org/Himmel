@@ -2848,6 +2848,7 @@ c42_stub() {
       for l in "$@"; do printf 'echo %s\n' "'$l'"; done
       printf 'exit %s\n' "$rc"; } > "$c42_t/stub.sh"
 }
+# shellcheck disable=SC2016
 printf '%s\n' '#!/bin/sh' 'echo "${C42_GH_OUT:-X Failed to log in to github.com account u (keyring): the token is invalid}"; exit 1' > "$c42_t/gh"
 chmod +x "$c42_t/gh"
 c42_run() {
