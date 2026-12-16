@@ -44,6 +44,7 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-stop-poll.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 export AFK_STOP_DIR="$TMP_ROOT"
 
 ITEMS_FILE="$TMP_ROOT/items.json"
