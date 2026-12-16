@@ -63,10 +63,10 @@ detected and withheld: the run prints `local edits withheld (not
 overwritten)` and exits 3 (`NEEDS-RECONCILE`). Either upstream the edit to the
 template, keep it on purpose with `--keep <path>` (a later template change to
 that file surfaces it again), or take the template's copy with `--take <path>`
-(`--take-template` for every withheld file). A file that still matches an older
-template version newer than your last upgrade is updated without asking (this
-needs the template's git history). `_CLAUDE.md` is merged three-way
-instead, so your own sections survive an upgrade.
+(`--take-template` for every withheld file). A copy that does not match the
+current template, even an older template version, is withheld the same way.
+`_CLAUDE.md` is merged three-way instead, so your own sections survive an
+upgrade.
 
 Put your own additions in files an upgrade never touches: `CLAUDE.local.md`,
 a `*.local` or `*.local.*` file under `scripts/`, or any file the template does

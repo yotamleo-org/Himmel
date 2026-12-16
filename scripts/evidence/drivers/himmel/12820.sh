@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the Luna vault upgrade installs the template copy of a deleted kept file, takes a withheld file on --take, updates an unmodified older template copy, and leaves local override files alone.
+# evidence: the Luna vault upgrade installs the template copy of a deleted kept file, withholds an older template copy until --take or --take-template takes it, and leaves local override files alone.
 # not-shown: himmel-update and the luna-upgrade skill that call upgrade.sh, a real vault (the fixture is a small template and vault), and bash 3.2
+# mutate: templates/luna-second-brain/scripts/upgrade.sh:846
 set -u
 
 upgrade="$PWD/templates/luna-second-brain/scripts/upgrade.sh"
@@ -61,13 +62,19 @@ ver 1.4.0
 commit v5
 up
 check real-edit-withheld-rc 3 "$rc"
-check stale-copy-updated yes "$(same "$t/docs/stale.md" "$v/docs/stale.md")"
+check stale-copy-withheld "stale v2" "$(cat "$v/docs/stale.md")"
 check override-untouched "my hook" "$(cat "$v/scripts/mine.local.sh")"
 
 echo "== 3. --take the withheld file"
 up --take docs/other.md
-check take-rc 0 "$rc"
+check take-rc 3 "$rc"
 check take-installs-template yes "$(same "$t/docs/other.md" "$v/docs/other.md")"
+
+echo "== 4. --take-template every remaining withheld file"
+up --take-template
+check take-template-rc 0 "$rc"
+check take-template-installs yes "$(same "$t/docs/stale.md" "$v/docs/stale.md")"
+check override-still-untouched "my hook" "$(cat "$v/scripts/mine.local.sh")"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

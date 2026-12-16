@@ -239,20 +239,6 @@ is_take_requested() {
     return 1
 }
 
-past_template_copy() {
-    local rel="$1" dst="$2" snap blob old found=0
-    [ -f "$dst" ] && snap="$(snapshot_sha "$rel")" || return 1
-    blob="$(git -C "$TEMPLATE_DIR" hash-object --no-filters "$dst" 2>/dev/null)" && [ -n "$blob" ] || return 1
-    while read -r old; do
-        [ "$old" = "$blob" ] && found=1
-        if [ "sha256:$(git -C "$TEMPLATE_DIR" cat-file blob "$old" 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$snap" ]; then
-            [ "$found" = 1 ]
-            return
-        fi
-    done < <(git -C "$TEMPLATE_DIR" log --format= --raw --no-abbrev --no-renames -- "./$rel" 2>/dev/null | awk '{print $4}')
-    return 1
-}
-
 is_keep_requested() {
     local want="$1" k
     [ "${#KEEP_LIST[@]}" -gt 0 ] || return 1
@@ -864,9 +850,6 @@ process() {
                     elif [ -e "$dst" ] && is_keep_requested "$rel"; then
                         plan_row KEEP-MINE "$rel" " (kept — not overwritten; decision recorded)"
                         [ "$execute" = 1 ] && record_kept "$rel" "$src_sha"
-                    elif [ -z "$prior_kept" ] && past_template_copy "$rel" "$dst"; then
-                        plan_row WRITE "$rel" " (unmodified older template copy)"; n_write=$((n_write+1))
-                        [ "$execute" = 1 ] && { write_file "$src" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
                     elif own_root_claude "$rel" "$dst"; then
                         plan_row LOCAL-EDIT "$rel" " (your own root CLAUDE.md — NOT overwritten; move its rules to _CLAUDE.md and re-run with --take CLAUDE.md, or keep yours with --keep CLAUDE.md)"
                         n_local_edit=$((n_local_edit+1))

@@ -1720,9 +1720,12 @@ cp "$T/docs/guide.md" "$V/docs/guide.md"
 printf 'my env\n' > "$V/.env.example"
 printf '# template doc v3\n' > "$T/docs/guide.md"; ver "$T" 1.1.0; t82_git commit -qam v3
 run_upgrade --yes >/dev/null 2>&1; rc=$?
-assert_eq "T82 a real edit still needs a reconcile" "3" "$rc"
-assert_eq "T82 a stale but unmodified template copy is refreshed" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+assert_eq "T82 an older template copy and a real edit need a reconcile" "3" "$rc"
+assert_eq "T82 the older template copy is withheld" "$(sha_of_str '# template doc v2')" "$(sha_of "$V/docs/guide.md")"
 assert_eq "T82 the real edit is left alone" "$(sha_of_str 'my env')" "$(sha_of "$V/.env.example")"
+run_upgrade --yes --take-template >/dev/null 2>&1; rc=$?
+assert_eq "T82 --take-template rc" "0" "$rc"
+assert_eq "T82 --take-template resolves the older template copy" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
 
 T="$TMP/t83-repo/templates/x"; V="$TMP/t83-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
 t83_git() { git -C "$TMP/t83-repo" -c user.email=t@t -c user.name=t "$@"; }
