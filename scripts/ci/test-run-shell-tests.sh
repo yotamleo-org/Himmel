@@ -2122,6 +2122,20 @@ SHEOF
     fail "36: rc=$rc36 out: $out36"
   fi
 
+  echo "== Case 36b: a sandboxed suite has a session id of its own namespace =="
+  mkdir -p "$sb35/suites36b"
+  cat > "$sb35/suites36b/test-sid.sh" <<'SHEOF'
+#!/usr/bin/env bash
+sid=$(ps -o sid= -p "$$" | tr -d '[:space:]')
+[ "${sid:-0}" -gt 0 ] || { echo "session id is ${sid:-empty}"; exit 1; }
+SHEOF
+  out36b=$(HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/suites36b" 2>&1); rc36b=$?
+  if [ "$rc36b" -eq 0 ] && grepq "$out36b" -F '[PASS]'; then
+    pass "36b: ps reports a non-zero session id inside the sandbox"
+  else
+    fail "36b: rc=$rc36b out: $out36b"
+  fi
+
   echo "== Case 38: a HOME that cannot be private is refused when forced; a sibling prefix is outside =="
   out38=$(HOME="$sb35/scripts" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/scripts" 2>&1); rc38=$?
   if [ "$rc38" -eq 2 ] && grepq "$out38" -F 'cannot be made private'; then

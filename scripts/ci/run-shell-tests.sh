@@ -2401,6 +2401,7 @@ _sandbox_setup() {
   local _d _r _common _primary _path _repo_env="" _prim_env=""
   _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
   _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
+    --new-session
     --tmpfs /tmp --tmpfs /run)
   _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"
