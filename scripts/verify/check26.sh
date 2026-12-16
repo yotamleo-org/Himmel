@@ -33,15 +33,7 @@ NL=$'\n'
 start=$(date +%s)
 mode=enforce
 gm="$anchor/scripts/verify/gate-mode"
-gm_text=""
-if [ -r "$gm" ]; then
-    if [ "$(tr -d '\000' < "$gm" | wc -c | tr -d ' ')" = "$(wc -c < "$gm" | tr -d ' ')" ]; then
-        gm_text="$(cat "$gm" 2>/dev/null; printf x)"
-    else
-        gm_text="nul"
-    fi
-fi
-case "$gm_text" in "observe${NL}x"|"observex") mode=observe ;; esac
+if cmp -s "$gm" <(printf 'observe') 2>/dev/null || cmp -s "$gm" <(printf 'observe\n') 2>/dev/null; then mode=observe; fi  # swallow-ok: a missing file or cmp leaves enforce
 
 record="$anchor/scripts/evidence/record.sh"
 required="$anchor/scripts/evidence/required.sh"
@@ -88,7 +80,10 @@ finish() {
     esac
 }
 
-[ "$print_mode" -eq 0 ] || { echo "$mode"; exit 0; }
+if [ "$print_mode" -eq 1 ]; then
+    [ -z "$usage_err" ] || { echo "[FAIL] 26. unread usage ($usage_err)" >&2; exit 2; }
+    echo "$mode"; exit 0
+fi
 [ -n "$gitdir" ] || gitdir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gitdir=""
 case "$deadline_at" in *[!0-9]*) usage_err="--deadline-at needs digits" ;; esac
 [ -z "$usage_err" ] || finish unread "" "usage ($usage_err)"

@@ -140,6 +140,24 @@ case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: observe, a newline and a NUL 
 printf 'obs\0erve\n' > "$A/scripts/verify/gate-mode"
 run
 case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: a NUL inside observe enforces" ;; *) bad "26x: NUL inside observe: $OUT" ;; esac
+print_mode_with() { PATH="$1:$PATH" bash "$CHECK" --print-mode --anchor "$A" 2>/dev/null; }
+mkdir -p "$SUITE/badwc" "$SUITE/badcmp" "$SUITE/nocmp"
+printf '#!/bin/sh\nexit 1\n' > "$SUITE/badwc/wc"; chmod +x "$SUITE/badwc/wc"
+printf '#!/bin/sh\nexit 2\n' > "$SUITE/badcmp/cmp"; chmod +x "$SUITE/badcmp/cmp"
+ln -s /usr/bin/* "$SUITE/nocmp/" 2>/dev/null  # swallow-ok: a duplicate name in the farm is harmless
+rm -f "$SUITE/nocmp/cmp"
+printf 'observe\0' > "$A/scripts/verify/gate-mode"
+check "26ck: a failing wc never turns observe plus a NUL byte into observe" "$(print_mode_with "$SUITE/badwc")" "enforce"
+check "26ck: a failing cmp never turns observe plus a NUL byte into observe" "$(print_mode_with "$SUITE/badcmp")" "enforce"
+printf 'observe\n' > "$A/scripts/verify/gate-mode"
+check "26ck: a failing cmp enforces even on a valid observe file" "$(print_mode_with "$SUITE/badcmp")" "enforce"
+check "26ck: a missing cmp enforces even on a valid observe file" "$(PATH="$SUITE/nocmp" bash "$CHECK" --print-mode --anchor "$A" 2>/dev/null)" "enforce"
+check "26ck: with the standard tools observe plus a newline observes" "$(print_mode_with "$SUITE")" "observe"
+OUT="$(bash "$CHECK" --anchor "$A" --cross-repo --print-mode 2>&1)"; RC=$?
+has "26cl: --cross-repo --print-mode is a usage error" "$OUT" "unread usage (--cross-repo needs 0 or 1)"
+check "26cl: and exits non-zero even with an observe gate-mode" "$RC" "2"
+check "26cl: and prints no mode" "$(grep -c -x -e observe -e enforce <<<"$OUT")" "0"
+printf 'observe' > "$A/scripts/verify/gate-mode"
 
 mode_file ""
 reset_sides
