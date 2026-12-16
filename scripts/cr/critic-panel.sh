@@ -58,6 +58,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
 CFP="${CRITIC_FIRST_PASS:-$SCRIPT_DIR/critic-first-pass.sh}"
 INVOKE="${CRITIC_INVOKE:-$SCRIPT_DIR/../hermes/invoke.sh}"
+CODEX_DISPATCH="${CRITIC_CODEX_DISPATCH:-$SCRIPT_DIR/../codex/dispatch-codex-exec.sh}"
 LEDGER_APPEND="${CRITIC_LEDGER_APPEND:-$SCRIPT_DIR/ledger-append.sh}"
 # shellcheck source=scripts/cr/base-resolver.sh
 # shellcheck disable=SC1091
@@ -669,11 +670,11 @@ _pair_loop() {
         _pl_out="$(mktemp -t critic-panel-pair.XXXXXX)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
         _pl_err="$(mktemp -t critic-panel-pair-err.XXXXXX)" || { rm -f "$_pl_out"; echo "critic-panel: mktemp failed" >&2; exit 2; }
         if [ -n "$_pl_persp" ]; then
-            ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
+            CRITIC_MEMBER_BUDGET_SECS="$_pl_secs" ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
                 --dispatch-file "$_pl_rec" --attempt 1 --perspective-file "$SCRIPT_DIR/$_pl_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_pl_out" 2> "$_pl_err"
             _pl_rc=$?
         else
-            ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
+            CRITIC_MEMBER_BUDGET_SECS="$_pl_secs" ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
                 --dispatch-file "$_pl_rec" --attempt 1 ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_pl_out" 2> "$_pl_err"
             _pl_rc=$?
         fi
@@ -746,7 +747,7 @@ _pair_verify() {
             _pv_to=()
             [ -z "$_TIMEOUT_BIN" ] || _pv_to=("$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_pv_secs")
             _pv_out="$PANEL_SPOOL_DIR/vout-${_pv_ver//\//_}.txt"
-            ${_pv_to[@]+"${_pv_to[@]}"} bash "$CFP" --verify-file "$_pv_file" --dispatch-file "$_pv_rec" --attempt 1 \
+            CRITIC_MEMBER_BUDGET_SECS="$_pv_secs" ${_pv_to[@]+"${_pv_to[@]}"} bash "$CFP" --verify-file "$_pv_file" --dispatch-file "$_pv_rec" --attempt 1 \
                 --model "$_pv_model" --provider "$_pv_prov" --slug "$_pv_ver" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < /dev/null > "$_pv_out" 2> "$PANEL_SPOOL_DIR/verr-${_pv_ver//\//_}.txt"
             _pv_rc=$?
@@ -1053,8 +1054,15 @@ if [ "$CHECK_MODE" = "1" ]; then
             echo "row $slug: skipped (paid)"
             continue
         fi
-        "$INVOKE" --model "$model" --provider "$row_provider" --prompt-file "$check_prompt" >/dev/null 2>&1
-        rc=$?
+        if [ "$row_provider" = openai-codex ]; then
+            _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+            CODEX_EXEC_TIMEOUT=120 bash "$CODEX_DISPATCH" --review-scratch "$_ck_ws" --model "$model" "$(cat "$check_prompt")" </dev/null >/dev/null 2>&1
+            rc=$?
+            rm -rf "$_ck_ws"
+        else
+            "$INVOKE" --model "$model" --provider "$row_provider" --prompt-file "$check_prompt" >/dev/null 2>&1
+            rc=$?
+        fi
         if [ "$rc" -eq 0 ]; then
             echo "row $slug: ok"
         else
@@ -1744,25 +1752,25 @@ _run_cfp_member() {
     _rm_to="${_RM_TIMEOUT_SECS:-$CRITIC_TIMEOUT_SECS}"
     if [ -n "$_rm_persp" ]; then
         if [ -n "$_TIMEOUT_BIN" ]; then
-            "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
                 --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
                 --perspective-file "$SCRIPT_DIR/$_rm_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         else
-            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
                 --perspective-file "$SCRIPT_DIR/$_rm_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         fi
     else
         if [ -n "$_TIMEOUT_BIN" ]; then
-            "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
                 --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         else
-            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         fi
@@ -2178,18 +2186,18 @@ if [ "$_FM" = 1 ]; then
         _fm_start="$(date +%s)"
         if [ -n "$perspective" ]; then
             if [ -n "$_TIMEOUT_BIN" ]; then
-                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
                 rc=$?
             else
-                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
                 rc=$?
             fi
         else
             if [ -n "$_TIMEOUT_BIN" ]; then
-                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
                 rc=$?
             else
-                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
                 rc=$?
             fi
         fi
@@ -2266,18 +2274,18 @@ if [ "$CRITIC_PARALLEL" = "0" ]; then
         _seq_start="$(date +%s)"
         if [ -n "$perspective" ]; then
             if [ -n "$_TIMEOUT_BIN" ]; then
-                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             else
-                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             fi
         else
             if [ -n "$_TIMEOUT_BIN" ]; then
-                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             else
-                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             fi
         fi
@@ -2329,18 +2337,18 @@ else
         (
             if [ -n "$perspective" ]; then
                 if [ -n "$_TIMEOUT_BIN" ]; then
-                    "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 else
-                    bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 fi
             else
                 if [ -n "$_TIMEOUT_BIN" ]; then
-                    "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 else
-                    bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 fi
             fi

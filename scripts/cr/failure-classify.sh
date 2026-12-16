@@ -65,6 +65,8 @@ $(cat "$_cf_err" 2>/dev/null)"
     if [ -n "$_cf_broke" ]; then echo critic-broke; return 0; fi
 
     if _cf_has '(^|^critic-first-pass\.sh: raw tail: )Error: Gateway inaccessible: [^ ]'; then echo hermes-gateway-down; return 0; fi
+    if _cf_has '^critic-first-pass\.sh: codex dispatch refused \(rc='; then echo codex-dispatch-refused; return 0; fi
+    if _cf_has '^critic-first-pass\.sh: codex budget: [0-9-]+s left, no attempt$'; then echo panel-deadline; return 0; fi
 
     if is_quota_exhaustion "$_cf_out" "$_cf_err"; then echo quota-5h; return 0; fi
     if _cf_has 'past 5 hours'; then echo quota-5h; return 0; fi
