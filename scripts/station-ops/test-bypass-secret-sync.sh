@@ -191,6 +191,7 @@ wait_for "$D/sent" "held $NAME" || fail "R2 the reply says held" "$(cat "$D/sent
 stop
 assert_contains "R2 the reply names the real reason" "secret-sync: $NAME has no value in the .env" "$(cat "$D/sent")"
 assert_eq "R2 the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+assert_eq "R2 no value in any output" "0" "$(leaks)"
 
 echo "== a .env the daemon does not serve"
 for kind in symlink tracked; do
@@ -198,6 +199,7 @@ for kind in symlink tracked; do
     kr_seed "$NAME" "$STALE"
     if [ "$kind" = symlink ]; then
         mv "$FIX/.env" "$D/real.env"; ln -s "$D/real.env" "$FIX/.env"
+        assert_eq "S symlink: the fixture .env is a link" "yes" "$([ -L "$FIX/.env" ] && [ -f "$FIX/.env" ] && echo yes || echo no)"
     else
         g -C "$FIX" add -f .env && g -C "$FIX" commit -q -m tracked
     fi
