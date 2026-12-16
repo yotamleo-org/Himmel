@@ -558,13 +558,12 @@ function evalSlices() {
     const revertValue = revert ? getPath(rep, revert.metric) : null;
     Object.assign(o, { value, window_end: iso(end), escapes_sure: escapesSure(merged, to) });
     if (!hasPath(rep, keep.metric)) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
+    const blind = !!revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && revertValue !== null);
+    if (blind) o.unresolvable = (o.unresolvable ? o.unresolvable + "; " : "") + "revert guard " + (revert.metric || "with no metric") + " cannot be evaluated";
     if (revert && met(revert, revertValue)) return Object.assign(o, { verdict: "revert" });
     if (now < end || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
     if (!met(keep, value)) return Object.assign(o, { verdict: "revert" });
-    if (revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && revertValue !== null)) {
-      return Object.assign(o, { verdict: "open", unresolvable: "revert guard " + (revert.metric || "with no metric") + " cannot be evaluated" });
-    }
-    return Object.assign(o, { verdict: "keep" });
+    return Object.assign(o, { verdict: blind ? "open" : "keep" });
   });
 }
 

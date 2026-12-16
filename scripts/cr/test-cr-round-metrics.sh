@@ -455,9 +455,28 @@ check "window_cutoff: a finding after the window end does not count against the 
 cp "$tmp/late.jsonl" "$tmp/undated-amend.jsonl"
 echo '{"kind":"amend","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/undated-amend.jsonl"
 check "window_cutoff: an undated amendment cannot lift a revert" "$(late_slice "$tmp/undated-amend.jsonl")" "revert"
-cp "$tmp/late.jsonl" "$tmp/early-amend.jsonl"
-echo '{"kind":"amend","ts":"2026-09-30T00:00:00Z","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/early-amend.jsonl"
-check "window_cutoff: an amendment before the window start cannot overwrite a later verdict" "$(late_slice "$tmp/early-amend.jsonl")" "revert"
+echo '{"kind":"finding","ts":"2026-10-02T00:00:00Z","branch":"fix/late","head":"l1","finding_id":"c-1","model":"codex","severity":"imp","file":"a.sh","line":1,"text":"x","round":1,"verdict":"disproved"}' > "$tmp/inline.jsonl"
+edge() {
+  cp "$tmp/inline.jsonl" "$tmp/edge.jsonl"
+  printf '{"kind":"amend","ts":"%s","target_head":"l1","finding_id":"c-1","set":{"verdict":"%s"}}\n' "$@" >> "$tmp/edge.jsonl"
+  late_slice "$tmp/edge.jsonl"
+}
+check "window_cutoff: an amendment before the window start does not apply" "$(edge 2026-09-30T23:59:59Z fixed)" "revert"
+check "window_cutoff: an amendment exactly at the window start applies" "$(edge 2026-10-01T00:00:00Z fixed)" "keep"
+check "window_cutoff: an amendment exactly at the window end applies" "$(edge 2026-10-15T00:00:00Z fixed)" "keep"
+check "window_cutoff: an amendment one second after the window end does not apply" "$(edge 2026-10-15T00:00:01Z fixed)" "revert"
+check "window_cutoff: equal timestamps keep file order, the later line wins" "$(edge 2026-10-03T00:00:00Z disproved 2026-10-03T00:00:00Z fixed)" "keep"
+check "window_cutoff: equal timestamps keep file order, reversed" "$(edge 2026-10-03T00:00:00Z fixed 2026-10-03T00:00:00Z disproved)" "revert"
+sed 's/"disproved"/"fixed"/' "$tmp/inline.jsonl" > "$tmp/end-finding.jsonl"
+echo '{"kind":"finding","ts":"2026-10-15T00:00:00Z","branch":"fix/late","head":"l4","finding_id":"c-4","model":"codex","severity":"imp","file":"a.sh","line":2,"text":"x","round":4}' >> "$tmp/end-finding.jsonl"
+check "window_cutoff: a finding exactly at the window end counts" "$(late_slice "$tmp/end-finding.jsonl")" "revert"
+running() {
+  sed "s/\"metric\":\"round_quality.rate\",/$1/" "$tmp/late-slice.json" > "$tmp/running-slice.json"
+  json="$(CR_LEDGER="$tmp/inline.jsonl" bash "$CM" --now 2026-10-10T00:00:00Z --known "$KN" --slices "$tmp/running-slice.json" | grep -m1 '^{')"
+  printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})'
+}
+check "revert_guard: a running window names a revert metric it cannot read" "$(running '"metric":"no.such.metric",')" "open|revert guard no.such.metric cannot be evaluated"
+check "revert_guard: a running window names a revert line with no metric" "$(running '')" "open|revert guard with no metric cannot be evaluated"
 cp "$tmp/late.jsonl" "$tmp/older-amend.jsonl"
 echo '{"kind":"amend","ts":"2026-10-02T12:00:00Z","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/older-amend.jsonl"
 check "window_cutoff: an older amendment appended later cannot overwrite a newer verdict" "$(late_slice "$tmp/older-amend.jsonl")" "revert"
