@@ -240,11 +240,17 @@ is_take_requested() {
 }
 
 past_template_copy() {
-    local rel="$1" dst="$2" blob
-    [ -f "$dst" ] || return 1
+    local rel="$1" dst="$2" snap blob old found=0
+    [ -f "$dst" ] && snap="$(snapshot_sha "$rel")" || return 1
     blob="$(git -C "$TEMPLATE_DIR" hash-object --no-filters "$dst" 2>/dev/null)" && [ -n "$blob" ] || return 1
-    git -C "$TEMPLATE_DIR" log --format= --raw --no-abbrev --no-renames -- "./$rel" 2>/dev/null \
-        | awk -v b="$blob" '$4 == b {found=1} END {exit !found}'
+    while read -r old; do
+        [ "$old" = "$blob" ] && found=1
+        if [ "sha256:$(git -C "$TEMPLATE_DIR" cat-file blob "$old" 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$snap" ]; then
+            [ "$found" = 1 ]
+            return
+        fi
+    done < <(git -C "$TEMPLATE_DIR" log --format= --raw --no-abbrev --no-renames -- "./$rel" 2>/dev/null | awk '{print $4}')
+    return 1
 }
 
 is_keep_requested() {
@@ -420,6 +426,7 @@ classify() {
 
 if [ "${#TAKE_LIST[@]}" -gt 0 ]; then
     for _rel in "${TAKE_LIST[@]}"; do
+        case "$_rel" in ./*|*/./*|*//*|*..*) echo "upgrade: --take $_rel: name the file as the plan prints it" >&2; exit 2 ;; esac
         if [ ! -f "$TEMPLATE_DIR/$_rel" ] || [ "$(classify "$_rel")" != overwrite ]; then
             echo "upgrade: --take $_rel: not a file an upgrade overwrites" >&2
             exit 2

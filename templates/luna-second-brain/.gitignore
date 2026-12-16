@@ -103,6 +103,6 @@ handovers/**/verdicts/*/scratch/
 **/station-copy/
 
 # Your own overrides: an upgrade never writes them, git never tracks them.
-CLAUDE.local.md
+/CLAUDE.local.md
 /scripts/**/*.local
 /scripts/**/*.local.*

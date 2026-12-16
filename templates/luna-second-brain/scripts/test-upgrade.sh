@@ -1724,5 +1724,20 @@ assert_eq "T82 a real edit still needs a reconcile" "3" "$rc"
 assert_eq "T82 a stale but unmodified template copy is refreshed" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
 assert_eq "T82 the real edit is left alone" "$(sha_of_str 'my env')" "$(sha_of "$V/.env.example")"
 
+T="$TMP/t83-repo/templates/x"; V="$TMP/t83-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+t83_git() { git -C "$TMP/t83-repo" -c user.email=t@t -c user.name=t "$@"; }
+t83_git init -q; t83_git add -A; t83_git commit -qm v1
+printf '# template doc v2\n' > "$T/docs/guide.md"; t83_git commit -qam v2
+cp "$T/docs/guide.md" "$V/docs/guide.md"
+run_upgrade --yes >/dev/null 2>&1
+t83_git show HEAD~1:templates/x/docs/guide.md > "$V/docs/guide.md"
+t83_mine=$(sha_of "$V/docs/guide.md")
+printf '# template doc v3\n' > "$T/docs/guide.md"; ver "$T" 1.1.0; t83_git commit -qam v3
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T83 a roll back to a version older than the last upgrade needs a reconcile" "3" "$rc"
+assert_eq "T83 the rolled-back file is left alone" "$t83_mine" "$(sha_of "$V/docs/guide.md")"
+run_upgrade --yes --take docs/./guide.md >/dev/null 2>&1; rc=$?
+assert_eq "T83 --take with a non-canonical path is a usage error" "2" "$rc"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi
