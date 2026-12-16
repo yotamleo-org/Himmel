@@ -355,7 +355,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">14</span> Commit rules <small>tracker and ticket IDs</small></summary>
-        <p class="intro">The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is written until you say yes.</p>
+        <p class="intro">The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
 <span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
 <span>  2) local — commits name a ticket from your local ticket files; the secrets walk-through is still offered</span>
@@ -643,7 +643,7 @@
       means: function () { return { see: ['A menu, then for each secret its status and a keep, set or skip choice. A value you set is typed at a masked prompt.'], does: ['The answers file records each status only, never the value. Skip it and add what you use to .env by hand; the .env.example file lists every optional secret. Every integration is optional.'] }; } },
     // source: bin.js askCommitRules(), TRACKER_HELP, TICKET_REQUIRED_HELP, commitRulesPath()
     { id: 'commit', short: 'Commit rules', sub: 'tracker and ticket IDs', kind: 'ask',
-      intro: 'The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is written until you say yes.',
+      intro: 'The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
       term: function () {
         var t = menu('tracker', ['jira', 'local', 'none'], 'jira', help.tracker).concat(answer('jira'));
         t = t.concat(menu('ticket ID required', ['yes', 'no'], 'yes', help.ticketRequired)).concat(answer('yes'));
