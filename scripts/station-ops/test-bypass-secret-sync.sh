@@ -346,7 +346,7 @@ GBIN="$TMP/gitbin"; mkdir -p "$GBIN"
 cat > "$GBIN/git" <<STUB
 #!/usr/bin/env bash
 "$REAL_GIT" "\$@"; rc=\$?
-case "\$*" in *hash-object*himmel-tmp.sh*)
+case "\$*" in *hash-object*ss-lib.*himmel-tmp.sh*)
     if [ -e "\${SWAP_FLAG:-/nonexistent}" ] && echo >> "\$SWAP_FLAG" && [ "\$(wc -l < "\$SWAP_FLAG")" -ge 2 ]; then
         rm -f "\$SWAP_FLAG"
         for f in load-dotenv.sh himmel-secrets; do cp "\$SWAP_DIR/\$f" "\$SWAP_FIX/\$f"; done
@@ -381,6 +381,22 @@ assert_eq "T3 the copy is private" "drwx------ -r-x------ -r--------" "$(ls -ld 
 stop
 assert_eq "T3 the copy is removed on exit" "0" "$(find "$D/run" -name 'ss-lib.*' | wc -l | tr -d ' ')"
 for f in load-dotenv.sh himmel-secrets; do cp -p "$TMP/orig/$f" "$L/$f"; done
+
+echo "== a changed private copy is not run"
+rm -f "$TMP/swap-ran"
+setup copy
+kr_seed "$NAME" "$STALE"
+start
+wait_for "$Q/daemon.log" "start pid=" || fail "C1 started"
+copy=$(find "$D/run/himmel-chief/gen-briefs" -maxdepth 1 -name 'ss-lib.*' 2>/dev/null | head -n 1)
+assert_eq "C1 the private copy exists" "yes" "$([ -f "$copy/load-dotenv.sh" ] && echo yes || echo no)"
+chmod u+w "$copy/load-dotenv.sh" && cat "$TMP/swapped/load-dotenv.sh" > "$copy/load-dotenv.sh"
+req "$NAME" c1
+for _ in $(seq 100); do [ -f "$Q/c1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+stop
+assert_eq "C2 refused" "yes" "$([ -f "$Q/c1.req.refused" ] && echo yes || echo no)"
+assert_eq "C2 the changed copy never ran" "no" "$([ -e "$TMP/swap-ran" ] && echo yes || echo no)"
+assert_eq "C2 the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
 
 echo "== a git filter cannot hide a changed dependency"
 rm -f "$TMP/swap-ran"

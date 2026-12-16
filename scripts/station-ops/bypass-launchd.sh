@@ -407,10 +407,10 @@ check_route_step() {
 }
 
 ss_pinned() {
-    local i=0 p
+    local i=0 p f
     [ -n "$SS_LIB" ] || return 1
     for p in "${SS_RELS[@]}"; do
-        [ -n "${L_SS[$i]}" ] && [ -f "$REPO/$p" ] && [ "$(gitd hash-object --no-filters -- "$REPO/$p" 2>/dev/null)" = "${L_SS[$i]}" ] || return 1
+        for f in "$REPO/$p" "$SS_LIB/${p##*/}"; do [ -n "${L_SS[$i]}" ] && [ -f "$f" ] && [ ! -L "$f" ] && [ "$(gitd hash-object --no-filters -- "$f" 2>/dev/null)" = "${L_SS[$i]}" ] || return 1; done
         i=$((i + 1))
     done
 }
