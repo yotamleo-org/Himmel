@@ -28,12 +28,12 @@ bad=""
 echo "== a pid-file pid that is NOT the lock holder"
 sleep 60 & other=$!; disown "$other"
 echo "$other" > "$root/bulk-$id/pid"
-bash "$bc" --cancel "$id" 2>&1 | sed 's/^/   /'; rc=${PIPESTATUS[0]}
+bash "$bc" --cancel "$id" 2>&1 | sed "s|$w|<scratch>|g;s/^/   /"; rc=${PIPESTATUS[0]}
 echo "   exit $rc, bystander alive: $(kill -0 "$other" 2>/dev/null && echo yes || echo no)"
 [ "$rc" = 3 ] && kill -0 "$other" 2>/dev/null || bad="$bad bystander-signalled-or-wrong-exit"
 echo "== the real holder"
 echo "$holder" > "$root/bulk-$id/pid"
-bash "$bc" --cancel "$id" 2>&1 | sed 's/^/   /'; rc=${PIPESTATUS[0]}
+bash "$bc" --cancel "$id" 2>&1 | sed "s|$w|<scratch>|g;s/^/   /"; rc=${PIPESTATUS[0]}
 sleep 1
 echo "   exit $rc, holder alive: $(kill -0 "$holder" 2>/dev/null && echo yes || echo no)"
 [ "$rc" = 0 ] && ! kill -0 "$holder" 2>/dev/null || bad="$bad holder-not-cancelled"
