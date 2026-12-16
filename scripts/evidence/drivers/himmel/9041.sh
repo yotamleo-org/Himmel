@@ -36,21 +36,22 @@ json="$(grep -m1 '^{' "$work/out.txt")" || fail "the scorecard printed no JSON l
 get() { printf '%s\n' "$json" | jq -c "$1" 2>/dev/null; }
 bad=""
 want() {
-    local got
-    got="$(get "$1")"
-    echo "   $1 = $got"
-    [ "$got" = "$2" ] || bad="$bad [$1 is $got, not $2]"
+    local got shown
+    got="$(get "$2")"
+    shown="${got//,/ }"
+    echo "   $1 = $shown"
+    [ "$got" = "$3" ] || bad="$bad [$1 is $got, not $3]"
 }
-want '.one_round_rate' 0.333
-want '.cap_hit_rate' 0
-want '.views.no_cr_only.one_round_rate' 0.667
-want '.round_quality.rate' 0.6
-want '.findings.by_severity' '{"crit":1,"imp":4}'
-want '.findings.by_class' '{"quote-class":4,"timeout-class":1}'
-want '.unclassified_share' 0
-want '.repeat_rate_by_class["quote-class"].rate' 0.75
-want '.gating_disproved_by_critic.codex.share' 0.25
-want '.gating_disproved_by_critic.coderabbit.share' 1
+want 'C1 one-round rate' '.one_round_rate' 0.333
+want 'C2 cap-hit rate' '.cap_hit_rate' 0
+want 'C1 without CR-only rounds' '.views.no_cr_only.one_round_rate' 0.667
+want 'C3 round quality' '.round_quality.rate' 0.6
+want 'severity counts' '.findings.by_severity' '{"crit":1,"imp":4}'
+want 'class counts' '.findings.by_class' '{"quote-class":4,"timeout-class":1}'
+want 'unclassified share' '.unclassified_share' 0
+want 'quote-class repeat rate' '.repeat_rate_by_class["quote-class"].rate' 0.75
+want 'A3 codex disproved' '.gating_disproved_by_critic.codex.share' 0.25
+want 'A3 coderabbit disproved' '.gating_disproved_by_critic.coderabbit.share' 1
 
 echo "2. --check-slices on a ticket with no slice row, then with one"
 printf '{"tickets":["EV-1"],"slices":[]}\n' >"$work/slices-none.json"
