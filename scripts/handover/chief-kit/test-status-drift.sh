@@ -2850,7 +2850,7 @@ check "DV14b the gh and Jira stub calls do not grow with the candidates" "$(grep
 
 dv_clean; dv_many_owed 1 1; mkdir -p "$tmp/leak"
 TMPDIR="$tmp/leak" dv_drift
-check "DV15 a run with a proof pass leaves nothing in TMPDIR" "$(find "$tmp/leak" -mindepth 1 -maxdepth 1 | sed 's#.*/##; s/\.[A-Za-z0-9]*$//' | sort | tr '\n' ' ')" ""
+check "DV15 a run with a proof pass leaves nothing in TMPDIR" "$(find "$tmp/leak" -mindepth 1 | sed 's#.*/##; s/\.[A-Za-z0-9]*$//' | sort | tr '\n' ' ')" ""
 
 echo "---"
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }
