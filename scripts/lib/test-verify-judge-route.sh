@@ -152,7 +152,8 @@ check "2. a route with no ask row is refused" "$rc" 2
 has "2b. names the judge route" "$out" "no unambiguous judge route"
 out="$(judge bad 201 "$SHA" feat/codex-work "$OTHER")"; rc=$?
 check "3. a route asked for another head is refused" "$rc" 2
-out="$(judge bad 202 "$SHA_GEMINI" feat/gemini-work "$OTHER")"; rc=$?
+out="$(CLAUDE_CODE_SESSION_ID='' T3_THREAD_ID=api-same-family-test HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/policy.json" \
+    judge bad 202 "$SHA_GEMINI" feat/gemini-work "$OTHER")"; rc=$?
 check "4. a same-family author and judge is refused" "$rc" 2
 has "4b. names the author family" "$out" "matches author family"
 ROUTE="$(mk_route "$SHA")"
@@ -257,9 +258,9 @@ rm -f "$LOGS/extra.log"
 printf 'headed-arm-worker: lane=native model=opus role=worker session_id=%s branch=feat/codex-work\n' "$CLAUDE_CODE_SESSION_ID" > "$LOGS/author.log"
 refused "16. an author session that wrote the record" "author session"
 printf 'headed-arm-worker: lane=native model=gemini-4-neon role=worker branch=feat/codex-work\n' > "$LOGS/author.log"
-refused "17. a later same-family author" "matches author family"
 export -n CLAUDE_CODE_SESSION_ID
 export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/policy.json"
+refused "17. a later same-family author" "matches author family"
 echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
 refused "17b. opt-in cannot bless an unmarked artifact" "same_family_fallback"
 rm "$HIMMEL_LANE_POLICY_PATH"
