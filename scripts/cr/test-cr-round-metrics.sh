@@ -242,6 +242,12 @@ check "later_reviewer_catches_fixture: an ok avail row alone counts as having se
 } > "$tmp/later2.jsonl"
 json="$(CR_LEDGER="$tmp/later2.jsonl" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
 check "later_reviewer_catches_fixture: a reviewer that flagged the same line missed nothing" "$(q later_reviewer_catches.by_reviewer.codex.missed)" "0"
+{
+  cat "$lr"
+  echo '{"kind":"finding","ts":"2026-10-02T02:00:00Z","branch":"fix/l","head":"l3","model":"codex","finding_id":"l-9","severity":"imp","file":"scripts/y.sh","line":7,"verdict":"fixed","artifact":"diff","perspective":"off","round":3,"text":"the same line only afterwards"}'
+} > "$tmp/later3.jsonl"
+json="$(CR_LEDGER="$tmp/later3.jsonl" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
+check "later_reviewer_catches_fixture: a flag raised only after the catch does not erase the miss" "$(q later_reviewer_catches.by_reviewer.codex.missed)" "1"
 
 json="$(sc --since 2026-10-03T00:00:00Z | grep -m1 '^{')"
 check "since_filter: only branches first seen at or after --since" "$(q branches)" "3"
@@ -271,6 +277,18 @@ check "panel_secs_per_head_fixture: p50" "$(q panel_secs_per_head.p50)" "30"
 check "panel_secs_per_head_fixture: p70" "$(q panel_secs_per_head.p70)" "50"
 json="$(sc | grep -m1 '^{')"
 check "panel_secs_per_head_fixture: no attempts reads null, never zero" "$(q panel_secs_per_head.p50)" "null"
+
+{
+  echo '{"kind":"attempt","ts":"2026-11-10T10:00:00Z","branch":"fix/clean","head":"c1","model":"codex","status":"ok","artifact":"diff","perspective":"off","attempt":1,"duration_secs":20}'
+  echo '{"kind":"attempt","ts":"2026-11-10T10:00:00Z","branch":"fix/skip","head":"s1","model":"codex","status":"skipped","artifact":"diff","perspective":"off","attempt":1,"duration_secs":0}'
+  echo '{"kind":"attempt","ts":"2026-11-01T10:00:00Z","branch":"fix/old","head":"o1","model":"codex","status":"ok","artifact":"diff","perspective":"off","attempt":1,"duration_secs":20}'
+  echo '{"kind":"attempt","ts":"2026-11-10T11:00:00Z","branch":"fix/flag","head":"f1","model":"codex","status":"ok","artifact":"diff","perspective":"off","attempt":1,"duration_secs":20}'
+  echo '{"kind":"finding","ts":"2026-11-10T11:01:00Z","branch":"fix/flag","head":"f1","model":"codex","finding_id":"f-1","severity":"imp","file":"scripts/z.sh","line":3,"round":1,"text":"a flag"}'
+  echo '{"kind":"finding","ts":"2026-11-10T11:02:00Z","branch":"fix/flag","head":"f2","model":"codex","finding_id":"f-2","severity":"imp","file":"scripts/z.sh","line":4,"round":2,"text":"another flag"}'
+} > "$tmp/cleanfirst.jsonl"
+json="$(CR_LEDGER="$tmp/cleanfirst.jsonl" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{')"
+check "clean_first_review_in_cohort: a branch with an ok attempt and no findings counts as one round" "$(q branches)" "2"
+check "clean_first_review_in_cohort: it is a one-round branch beside a two-round one" "$(q one_round_rate)" "0.5"
 
 mkdir -p "$tmp/mirror"
 cat > "$tmp/prs.json" <<'EOF'
@@ -311,6 +329,11 @@ check "slice_verdict_keep_revert_open: the measured value is printed" "$(printf 
 check "enabler_kept_on_baseline_rows: 2 ok rows after the merge keep the enabler" "$(slice_verdict T-6)" "keep"
 json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/slices.json" --results "$tmp/results1.jsonl" | grep -m1 '^{')"
 check "enabler_kept_on_baseline_rows: 1 ok row leaves it open" "$(slice_verdict T-6)" "open"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-02T12:00:00Z --known "$KN" --slices "$tmp/slices.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+check "enabler_kept_on_baseline_rows: a row scored after --now is not counted" "$(slice_verdict T-6)" "open"
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"eval.a1_clean_flagged_delta","cmp":"<=","threshold":-3,"window_days":14}}]}\n' > "$tmp/unres.json"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/unres.json" | grep -m1 '^{')"
+check "slice_metric_unresolvable: a metric this script does not compute stays open and says so" "$(printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+" "+(o.unresolvable?"flagged":"silent"))})')" "open flagged"
 
 cs() { bash "$CM" --check-slices --slices "$tmp/cs.json" "$@" > "$tmp/cs.out" 2>&1; echo $?; }
 cat > "$tmp/cs.json" <<'EOF'
@@ -341,7 +364,10 @@ check "check-slices: the shipped slice file is complete" "$(bash "$CM" --check-s
 check "check-slices: the shipped file registers this scorecard's own ticket" "$(bash "$CM" --check-slices --pr-title "feat(cr): [${_PK}9041] one review scorecard" >/dev/null 2>&1; echo $?)" "0"
 printf '{oops' > "$tmp/cs.json"
 check "check-slices: an unparsable slice file fails" "$(cs --pr-title 'feat: [T-1] x')" "2"
-check "check-slices: needs no ledger" "$(cd "$tmp" && env -u CR_LEDGER GIT_CEILING_DIRECTORIES="$tmp/.." bash "$CM" --check-slices --slices "$tmp/no-slices.json" --pr-title 'feat: [X-1] y' >/dev/null 2>&1; echo $?)" "0"
+printf '{"tickets":["X-1"],"slices":[{"ticket":"X-1","task":"a","kind":"measurement"}]}\n' > "$tmp/cs-one.json"
+check "check-slices: needs no ledger" "$(cd "$tmp" && env -u CR_LEDGER GIT_CEILING_DIRECTORIES="$tmp/.." bash "$CM" --check-slices --slices "$tmp/cs-one.json" --pr-title 'feat: [X-1] y' >/dev/null 2>&1; echo $?)" "0"
+check "check-slices: a slice file that lists no tickets fails, so a gutted registry cannot pass every title" "$(cs --slices "$tmp/no-slices.json" --pr-title 'feat: [X-1] y')" "1"
+check "check-slices: a missing slice file fails" "$(cs --slices "$tmp/absent.json" --pr-title 'feat: [X-1] y')" "2"
 
 mkdir -p "$tmp/cr"
 cat > "$tmp/cr/bundle.jsonl" <<'EOF'
@@ -362,6 +388,9 @@ check "reviewed_share_by_tier_fixture: Standard" "$(q coderabbit.reviewed_share_
 check "reviewed_share_by_tier_fixture: Light" "$(q coderabbit.reviewed_share_by_tier.light)" '{"prs":1,"reviewed":0,"share":0,"unreviewed_share":1}'
 json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" | grep -m1 '^{')"
 check "reviewed_share_by_tier_fixture: no PR file list means no tiers, never a guess" "$(q coderabbit.reviewed_share_by_tier)" "null"
+sed 's/"pr":10,/"pr":"a\/b",/' "$tmp/cr/bundle.jsonl" > "$tmp/cr/bundle-slash.jsonl"
+printf 'a/b\tscripts/ci/core-x.sh\n' > "$tmp/cr/pr-files-slash.tsv"
+check "reviewed_share_by_tier_fixture: a PR id with a slash cannot steer the scratch file path" "$(bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" --coderabbit-bundle "$tmp/cr/bundle-slash.jsonl" --pr-files "$tmp/cr/pr-files-slash.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" >/dev/null 2>&1; echo $?)" "0"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

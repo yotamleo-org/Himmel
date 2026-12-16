@@ -71,9 +71,10 @@ function loadSlices(file, explicit) {
 }
 
 if (e.CHECK_SLICES) {
-  const sf = loadSlices(e.SLICES_FILE, !!e.SLICES_EXPLICIT);
+  const sf = loadSlices(e.SLICES_FILE, true);
   const byKey = new Map(sf.slices.map((r) => [r.ticket, r]));
   const bad = [];
+  if (!sf.tickets.length) bad.push("the slice file lists no tickets");
   if (e.HAS_TITLE) {
     const keys = Array.from(new Set(String(e.PR_TITLE || "").match(/\b[A-Z][A-Z0-9]*-\d+\b/g) || [])).filter((k) => sf.tickets.includes(k));
     for (const k of keys) {
@@ -173,6 +174,16 @@ for (const r of records) {
   };
   b.rows.push(row);
   allRows.push(row);
+}
+for (const r of records) {
+  if (r.kind !== "attempt" || r.status !== "ok" || !r.branch || !r.head) continue;
+  const ts = Date.parse(r.ts);
+  if (!Number.isFinite(ts) || ts > now || ts <= PANEL_CUTOFF) continue;
+  let b = branches.get(r.branch);
+  if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [], clean: true }; branches.set(r.branch, b); }
+  if (!b.clean) continue;
+  b.heads.add(r.head);
+  if (ts < b.first) b.first = ts;
 }
 
 function ownerClasses(rows) {
@@ -334,7 +345,7 @@ function compute(from, to) {
       let missedBySomeone = false;
       for (const m of seen) {
         const x = ent(m);
-        if (!b.rows.some((o) => o.model === m && o.file === r.file && o.line === r.line)) { x.missed++; missedBySomeone = true; }
+        if (!b.rows.some((o) => o.model === m && o.ts <= r.ts && o.file === r.file && o.line === r.line)) { x.missed++; missedBySomeone = true; }
       }
       if (missedBySomeone) { ent(r.model).caught++; catches++; }
     }
@@ -440,14 +451,14 @@ function crSection() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cr-round-metrics."));
   try {
     const tiers = { deep: { prs: 0, reviewed: 0 }, standard: { prs: 0, reviewed: 0 }, light: { prs: 0, reviewed: 0 } };
-    let without = 0;
+    let without = 0, seq = 0;
     for (const l of fs.readFileSync(e.CR_BUNDLE, "utf8").split("\n").filter(Boolean)) {
       let pr;
       try { pr = JSON.parse(l).pr; } catch (_) { fail("--coderabbit-bundle " + e.CR_BUNDLE + " has a line that is not JSON"); }
       const fl = files.get(String(pr));
       if (!fl) { without++; continue; }
       const tier = fl.some((f) => core.some((re) => re.test(f))) ? "deep" : fl.some((f) => trust.some((re) => re.test(f))) ? "standard" : "light";
-      const one = path.join(dir, "pr-" + pr + ".jsonl");
+      const one = path.join(dir, "pr-" + (seq++) + ".jsonl");
       fs.writeFileSync(one, l + "\n");
       const h = run(one).heads;
       tiers[tier].prs++;
@@ -499,7 +510,7 @@ function evalSlices() {
     o.metric = keep.metric; o.cmp = keep.cmp; o.threshold = keep.threshold;
     if (!Number.isFinite(merged)) return Object.assign(o, { verdict: "open", value: null });
     if (r.kind === "enabler") {
-      const n = results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged).length;
+      const n = results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged && Date.parse(x.scored_at) <= now).length;
       return Object.assign(o, { value: n, verdict: met(keep, n) ? "keep" : "open" });
     }
     const end = merged + keep.window_days * DAY;
@@ -509,6 +520,7 @@ function evalSlices() {
     const revert = clause(r.revert, r);
     const revertValue = revert ? getPath(rep, revert.metric) : null;
     Object.assign(o, { value, window_end: iso(end), escapes_sure: escapesSure(merged, to) });
+    if (!Object.prototype.hasOwnProperty.call(rep, keep.metric.split(".")[0])) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
     if (revert && met(revert, revertValue)) return Object.assign(o, { verdict: "revert" });
     if (now < end || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
     return Object.assign(o, { verdict: met(keep, value) ? "keep" : "revert" });
