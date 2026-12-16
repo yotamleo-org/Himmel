@@ -16,7 +16,7 @@ trap '[ -z "$holder" ] || kill "$holder" 2>/dev/null; rm -rf "$w"' EXIT
 mkdir "$w/bin" || fail 'no scratch directory'
 for f in /usr/bin/* /bin/*; do
     case "${f##*/}" in flock) continue ;; esac
-    [ -e "$w/bin/${f##*/}" ] || ln -s "$f" "$w/bin/${f##*/}" # prim-ok: hides the lock tool from PATH, takes no lock
+    [ -L "$w/bin/${f##*/}" ] || ln -s "$f" "$w/bin/${f##*/}" || fail 'cannot link the tool directory' # prim-ok: hides the lock tool from PATH, takes no lock
 done
 export PATH="$w/bin"
 [ -z "$(type -P flock)" ] || fail 'flock is still on PATH' # prim-ok: asserts the lock tool is hidden, takes no lock
