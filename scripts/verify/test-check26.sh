@@ -131,6 +131,15 @@ case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: a missing gate-mode enforces"
 mode_file "observe"
 run
 case "$OUT" in "[WARN] 26. no driver"*) pass "26x: observe without a trailing newline observes" ;; *) bad "26x: bare observe: $OUT" ;; esac
+printf 'observe\0' > "$A/scripts/verify/gate-mode"
+run
+case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: observe plus a NUL byte enforces" ;; *) bad "26x: NUL after observe: $OUT" ;; esac
+printf 'observe\n\0' > "$A/scripts/verify/gate-mode"
+run
+case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: observe, a newline and a NUL byte enforces" ;; *) bad "26x: newline and NUL after observe: $OUT" ;; esac
+printf 'obs\0erve\n' > "$A/scripts/verify/gate-mode"
+run
+case "$OUT" in "[FAIL] 26. no driver"*) pass "26x: a NUL inside observe enforces" ;; *) bad "26x: NUL inside observe: $OUT" ;; esac
 
 mode_file ""
 reset_sides
@@ -308,6 +317,15 @@ check "26ch: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
 OUT="$(env -u TMPDIR bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
 has "26ci: an unset TMPDIR is unread scratch-unavailable" "$OUT" "[FAIL] 26. unread scratch-unavailable"
 check "26ci: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+for cr_args in "--cross-repo" "--cross-repo 2" "--cross-repo yes" "--cross-repo ''" "--cross-repo --scratch-unavailable"; do
+    eval "run $cr_args"
+    has "26cj: '$cr_args' is a usage error, never a same-repository run" "$OUT" "unread usage (--cross-repo needs 0 or 1)"
+    check "26cj: '$cr_args' ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+done
+run --cross-repo 0
+has "26cj: an explicit 0 is a same-repository run" "$OUT" "[PASS] 26. verified"
+reset_sides
+fix_sides
 run --cross-repo 1
 has "26ak: a head in another repository is unread fork-pr" "$OUT" "unread fork-pr"
 check "26ak: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"

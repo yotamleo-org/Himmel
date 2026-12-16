@@ -15,11 +15,15 @@ while [ $# -gt 0 ]; do
         --anchor) anchor="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --git-dir) gitdir="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --deadline-at) deadline_at="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
-        --cross-repo) cross="${2:-0}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --cross-repo)
+            case "${2:-}" in
+                0|1) cross="$2"; shift 2 ;;
+                *) [ -n "$usage_err" ] || usage_err="--cross-repo needs 0 or 1"; shift ;;
+            esac ;;
         --dep-pr) dep="${2:-0}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --scratch-unavailable) scratch_na=1; shift ;;
         --print-mode) print_mode=1; shift ;;
-        *) usage_err="unknown argument $1"; shift ;;
+        *) [ -n "$usage_err" ] || usage_err="unknown argument $1"; shift ;;
     esac
 done
 [ -n "$anchor" ] || anchor="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -30,7 +34,13 @@ start=$(date +%s)
 mode=enforce
 gm="$anchor/scripts/verify/gate-mode"
 gm_text=""
-[ ! -r "$gm" ] || gm_text="$(cat "$gm" 2>/dev/null; printf x)"
+if [ -r "$gm" ]; then
+    if [ "$(tr -d '\000' < "$gm" | wc -c | tr -d ' ')" = "$(wc -c < "$gm" | tr -d ' ')" ]; then
+        gm_text="$(cat "$gm" 2>/dev/null; printf x)"
+    else
+        gm_text="nul"
+    fi
+fi
 case "$gm_text" in "observe${NL}x"|"observex") mode=observe ;; esac
 
 record="$anchor/scripts/evidence/record.sh"
