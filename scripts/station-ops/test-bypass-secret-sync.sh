@@ -117,8 +117,9 @@ req() { printf 'kind=secret-sync\nname=%s\nchief=HIMMEL-nextleg-chief\nrecommend
 leaks() {
     local f hits=0
     for f in "$D/daemon.out" "$Q/daemon.log" "$D/sent" "$D/kinds" "$KSTUB_LOG"; do
-        [ -f "$f" ] || continue
-        grep -qF -e "$ROTATED" -e "$STALE" "$f" && hits=$((hits + 1))
+        [ "$f" != "$D/kinds" ] || [ -f "$f" ] || continue
+        grep -qF -e "$ROTATED" -e "$STALE" "$f"
+        [ $? -eq 1 ] || hits=$((hits + 1))
     done
     echo "$hits"
 }
@@ -174,8 +175,42 @@ code=$(ask_code)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$D/sent" "held $NAME" || fail "V2 the reply says held" "$(cat "$D/sent" 2>/dev/null)"
 stop
-assert_contains "V2 the reply claims neither stored nor not stored" "storage not confirmed" "$(cat "$D/sent")"
+assert_contains "V2 the reply claims neither stored nor not stored" "bypass secret-sync s3: held $NAME (storage not confirmed, rc 6); check himmel-secrets status $NAME from your shell." "$(cat "$D/sent")"
 assert_eq "V2 no value in any output" "0" "$(leaks)"
+
+echo "== the key leaves the .env between the ask and the go"
+setup gone
+kr_seed "$NAME" "$STALE"
+start
+req "$NAME" s4
+wait_for "$D/sent" " → sync " || fail "R1 the ask was sent" "$(cat "$D/sent" 2>/dev/null)"
+code=$(ask_code)
+: > "$FIX/.env"
+reply "$OPERATOR" "$OPERATOR" "go $code"
+wait_for "$D/sent" "held $NAME" || fail "R2 the reply says held" "$(cat "$D/sent" 2>/dev/null)"
+stop
+assert_contains "R2 the reply names the real reason" "secret-sync: $NAME has no value in the .env" "$(cat "$D/sent")"
+assert_eq "R2 the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+
+echo "== a .env the daemon does not serve"
+for kind in symlink tracked; do
+    setup "$kind"
+    kr_seed "$NAME" "$STALE"
+    if [ "$kind" = symlink ]; then
+        mv "$FIX/.env" "$D/real.env"; ln -s "$D/real.env" "$FIX/.env"
+    else
+        g -C "$FIX" add -f .env && g -C "$FIX" commit -q -m tracked
+    fi
+    start
+    req "$NAME" s5
+    for _ in $(seq 100); do [ -f "$Q/s5.req.refused" ] && break; sleep 0.1; done
+    stop
+    assert_eq "S $kind: refused" "yes" "$([ -f "$Q/s5.req.refused" ] && echo yes || echo no)"
+    assert_eq "S $kind: no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
+    assert_eq "S $kind: the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+    [ "$kind" = symlink ] || g -C "$FIX" rm -q --cached .env
+    rm -f "$FIX/.env"
+done
 
 echo "== bad requests"
 setup bad

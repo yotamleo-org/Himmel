@@ -1118,9 +1118,13 @@ after_secret_sync_go() {
         send bypass-refusal "bypass secret-sync $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         hold; return 3
     fi
-    if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ] || ! check_secret_sync "$req"; then
+    if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (the request changed since the ask)"
         send bypass-refusal "bypass secret-sync $base: held $ss_name, the request changed since the ask. Nothing ran."; return 0
+    fi
+    if ! check_secret_sync "$req"; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
+        send bypass-refusal "bypass secret-sync $base: held $ss_name, $REASON. Nothing ran."; return 0
     fi
     printf 'granted_at=%s\ngo=%s\n' "$(date -u +%FT%TZ)" "$code" >>"$req.pending" || {
         mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
