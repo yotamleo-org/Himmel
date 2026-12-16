@@ -9,7 +9,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -f scripts/handover/chief-kit/fleet-manifest.sh ] || { echo "setup: fleet-manifest.sh absent"; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "setup: jq absent"; exit 2; }
 
-w=$(mktemp -d "${TMPDIR:?}/ev-12719s2.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private fixture dir
+. scripts/lib/prim.sh || { echo "setup: no prim.sh"; exit 2; }
+w=$(tmpdir) || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" "$w/m" || exit 2
 printf '#!/bin/sh\necho 00000000-0000-4000-8000-00000000ABCD\n' > "$w/bin/uuidgen"
