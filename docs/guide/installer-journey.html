@@ -203,7 +203,7 @@
         <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? profile [starter|luna|custom] (default: starter)</span>
 <span>  1) starter (recommended — press Enter) — core harness: hooks, guardrails, worktrees, statusline, jira CLI</span>
-<span>  2) luna — starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/secrets/bridge questions)</span>
+<span>  2) luna — starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets</span>
 <span>  3) custom — walk every question from scratch, no seeding</span>
 <span class="in">&gt; starter</span></pre></div>
         <div class="means">
@@ -355,10 +355,10 @@
       </details>
       <details class="sstep">
         <summary><span class="n">14</span> Commit rules <small>tracker and ticket IDs</small></summary>
-        <p class="intro">The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is written until you say yes.</p>
+        <p class="intro">The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
-<span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are offered later</span>
-<span>  2) local — commits name a ticket from your local ticket files; no Jira secrets asked</span>
+<span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
+<span>  2) local — commits name a ticket from your local ticket files; the secrets walk-through is still offered</span>
 <span>  3) none — no ticket tracker; a commit needs no ticket ID</span>
 <span class="in">&gt; jira</span>
 <span class="q">? ticket ID required [yes|no] (default: yes)</span>
@@ -376,7 +376,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">15</span> Summary <small>nothing is installed before this</small></summary>
-        <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. Now you see the full plan and the exact command it will run, and you confirm once.</p>
+        <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">…your answers, one per line…</span>
 <span>derived: adopt.sh --scope project …</span>
 <span class="q">Proceed? [Y/n]</span>
@@ -495,13 +495,13 @@
 
   // source: scripts/himmelctl/bin.js PROFILE_HELP, SCOPE_HELP, VAULT_HELP, HANDOVER_HELP, ALWAYS_ON_HELP, SECRETS_WALK_HELP, BRIDGE_HELP, VM_HELP, TRACKER_HELP, TICKET_REQUIRED_HELP
   var help = {
-    profile: { starter: 'core harness: hooks, guardrails, worktrees, statusline, jira CLI', luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/secrets/bridge questions)', operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)', custom: 'walk every question from scratch, no seeding' },
+    profile: { starter: 'core harness: hooks, guardrails, worktrees, statusline, jira CLI', luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets', operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)', custom: 'walk every question from scratch, no seeding' },
     scope: { project: "this install's config lives inside this repo's own .claude/ — wire it again separately for another project", user: "this install's config lives at ~/.claude/ — applies once, to every project you open" },
     vault: { none: 'no second brain on this machine; every vault question below is skipped', 'default-template': 'scaffold a fresh vault from templates/luna-second-brain', existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)' },
     handover: { inline: "no-op — handover state stays in this repo's own handovers/ (adopt.sh/setup.sh default)", external: 'persists HANDOVER_DIR to an external state repo you point at next' },
     alwaysOn: { yes: 'print the unattended/scheduled-run hardening checklist (nothing is executed either way)', no: 'print a one-line pointer to the checklist instead' },
     secrets: { run: 'show each secret status, then keep / set / skip it; a typed value goes to the 0600 store, never the answers file', skip: 'skip the walk-through' },
-    tracker: { jira: 'commits name a ticket like ABC-123; the Jira secrets are offered later', local: 'commits name a ticket from your local ticket files; no Jira secrets asked', none: 'no ticket tracker; a commit needs no ticket ID' },
+    tracker: { jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets', local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered', none: 'no ticket tracker; a commit needs no ticket ID' },
     ticketRequired: { yes: 'the commit-msg gate refuses a commit that names no ticket', no: 'a commit may omit the ticket ID' },
     bridge: { off: 'no telegram bridge configured', on: 'configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)' },
     vm: { local: 'the local test VM (ssh localhost:2222) — the default', remote: 'a VM you reach over ssh (asks for user@host, port, identity)', none: 'no VM available — VM-proof steps need an operator ack + rollback point' },
@@ -643,7 +643,7 @@
       means: function () { return { see: ['A menu, then for each secret its status and a keep, set or skip choice. A value you set is typed at a masked prompt.'], does: ['The answers file records each status only, never the value. Skip it and add what you use to .env by hand; the .env.example file lists every optional secret. Every integration is optional.'] }; } },
     // source: bin.js askCommitRules(), TRACKER_HELP, TICKET_REQUIRED_HELP, commitRulesPath()
     { id: 'commit', short: 'Commit rules', sub: 'tracker and ticket IDs', kind: 'ask',
-      intro: 'The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is written until you say yes.',
+      intro: 'The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
       term: function () {
         var t = menu('tracker', ['jira', 'local', 'none'], 'jira', help.tracker).concat(answer('jira'));
         t = t.concat(menu('ticket ID required', ['yes', 'no'], 'yes', help.ticketRequired)).concat(answer('yes'));
@@ -653,7 +653,7 @@
       means: function () { return { see: ['A tracker menu, a yes/no for required ticket IDs (skipped when the tracker is none), an optional pattern, then a typed yes or no before anything is written.'], does: ['Yes agrees to the write: once you confirm the plan, TRACKER, TICKET_ID_REQUIRED and any pattern go to ~/.himmel/himmel.conf as KEY=value lines. No leaves the file untouched.'] }; } },
     // source: bin.js runPlan(): answers summary, "derived:" line, Proceed? [Y/n], --dry-run
     { id: 'summary', short: 'Summary', sub: 'nothing is installed before this', kind: 'info',
-      intro: 'Every answer so far, apart from a secret you chose to set, was only collected. Now you see the full plan and the exact command it will run, and you confirm once.',
+      intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.',
       term: function () {
         return [['d', '…your answers, one per line…'], ['', 'derived: adopt.sh --scope project …'], ['q', 'Proceed? [Y/n]'], ['in', '> '], ['ok', '✓ installed — re-run any time: it converges, it does not duplicate']];
       },

@@ -953,7 +953,7 @@ const PROFILE_PRESETS = {
 
 const PROFILE_HELP = {
   starter: 'guardrails, git gates and worktrees for this project',
-  luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/secrets/bridge questions)',
+  luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets',
   operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked, each lane line saying what it needs, e.g. "codex — requires the codex CLI + its own login; skip if you don\'t have it")',
   custom: 'walk every question from scratch, no seeding',
 };
@@ -984,8 +984,8 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKER_HELP = {
-  jira: 'commits name a ticket like ABC-123; the Jira secrets are offered later',
-  local: 'commits name a ticket from your local ticket files; no Jira secrets asked',
+  jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets',
+  local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered',
   none: 'no ticket tracker; a commit needs no ticket ID',
 };
 
