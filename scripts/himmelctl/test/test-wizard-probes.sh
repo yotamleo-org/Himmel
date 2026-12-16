@@ -3534,6 +3534,13 @@ echo "$outW4b" | jq -e '.actual == "degraded" and (.detail | contains("wrapper l
 [ "$wl_failed" -eq 0 ] || exit 1
 echo "ok: cmd:guardrail_block_status — wrapperLibIntegrity is required, recomputed and named (W1-W4)"
 
+gb_link="$work/gb-symlinked-checkout"
+ln -s "$repo_root" "$gb_link"
+gb_link_out=$(CLAUDE_USER_SETTINGS="$work/gb-no-such-settings.json" "$node_bin" "$gb_link/scripts/hooks/guardrail-block.mjs" status --json 2>/dev/null)
+echo "$gb_link_out" | jq -e '.hooks | type == "array"' >/dev/null \
+  || wl_fail "HIMMEL-12652: guardrail-block.mjs status --json run through a symlinked checkout path must still print its JSON (got: ${gb_link_out:-(empty)})"
+echo "ok: cmd:guardrail_block_status — guardrail-block.mjs status --json prints through a symlinked checkout path (HIMMEL-12652)"
+
 gb_bad_exit_dir="$work/gb-bad-exit"; mkdir -p "$gb_bad_exit_dir/scripts/hooks"
 cat > "$gb_bad_exit_dir/scripts/hooks/guardrail-block.mjs" <<'JS'
 process.stderr.write('boom\n');
