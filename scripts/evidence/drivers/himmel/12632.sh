@@ -2,7 +2,7 @@
 # evidence: close-sweep.sh judges a live pid through the no-/proc path of the process helper, and does not count it gone when that lookup fails.
 # not-shown: stock macOS itself (BSD ps and bash 3.2 are not exercised by this Linux run), the close records' proc_start written by session-pid.sh and close-wrapped-worker.sh on a Mac (they still read /proc), and the sibling suites of this macOS port that stay for the next slice
 # verify: fix
-set -uo pipefail
+set -o pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
