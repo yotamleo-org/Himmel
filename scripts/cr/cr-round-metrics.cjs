@@ -576,7 +576,7 @@ function evalSlices() {
       const revertValue = revertValueOf(revert);
       const blind = isBlind(revert, revertValue);
       if (revert && met(revert, revertValue)) return Object.assign(o, { value: n, verdict: "revert" });
-      return Object.assign(o, { value: n, verdict: !blind && now >= revertEnd(revert) && met(keep, n) ? "keep" : "open" });
+      return Object.assign(o, { value: n, verdict: !blind && now >= Math.max(merged + keep.window_days * DAY, revertEnd(revert)) && met(keep, n) ? "keep" : "open" });
     }
     const end = merged + keep.window_days * DAY;
     const to = Math.min(end, now);
@@ -588,9 +588,8 @@ function evalSlices() {
     if (!hasPath(rep, keep.metric)) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
     const blind = isBlind(revert, revertValue);
     if (revert && met(revert, revertValue)) return Object.assign(o, { verdict: "revert" });
-    if (now < Math.max(end, revertEnd(revert)) || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
-    if (!met(keep, value)) return Object.assign(o, { verdict: "revert" });
-    return Object.assign(o, { verdict: blind ? "open" : "keep" });
+    if (blind || now < Math.max(end, revertEnd(revert)) || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
+    return Object.assign(o, { verdict: met(keep, value) ? "keep" : "revert" });
   });
 }
 

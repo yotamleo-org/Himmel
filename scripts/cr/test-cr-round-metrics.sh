@@ -543,6 +543,17 @@ json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --sl
 check "negative_keep_window: an enabler with a negative keep window stays open" "$(slice_verdict T-1)" "open"
 check "negative_keep_window: check-slices refuses it" "$(cs)" "1"
 check "negative_keep_window: the refusal names the keep line" "$(grep -c 'a keep line' "$tmp/cs.out")" "1"
+fortnight() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"%s","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"%s","cmp":">=","threshold":%s,"window_days":14},"revert":%s}]}\n' "$1" "$2" "$3" "$4" > "$tmp/fortnight.json"
+  json="$(CR_LEDGER="$tmp/late-finding.jsonl" bash "$CM" --now "$5" --known "$KN" --slices "$tmp/fortnight.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+  printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})'
+}
+short='{"metric":"b2_total","cmp":">","threshold":100,"window_days":7}'
+check "keep_deadline: an enabler waits for its own keep window past a shorter revert window" "$(fortnight enabler testset_baseline_rows_ok 2 "$short" 2026-10-10T00:00:00Z)" "open|none"
+check "keep_deadline: an enabler with no revert line waits for its keep window" "$(fortnight enabler testset_baseline_rows_ok 2 null 2026-10-10T00:00:00Z)" "open|none"
+check "keep_deadline: an enabler is kept once its keep window has closed" "$(fortnight enabler testset_baseline_rows_ok 2 "$short" 2026-10-20T00:00:00Z)" "keep|none"
+check "blind_guard: a missed keep line cannot revert past an unreadable revert line" "$(fortnight slice branches 5 '""' 2026-11-20T00:00:00Z)" "open|revert guard with no metric cannot be evaluated"
+check "blind_guard: a missed keep line still reverts past a readable revert line" "$(fortnight slice branches 5 "$short" 2026-11-20T00:00:00Z)" "revert|none"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
