@@ -11,7 +11,8 @@ const DEFAULT_VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup',
 const SERVICE_PROPS = ['MainPID', 'NRestarts'];
 const VERBS = ['print', 'capture', 'check', 'gate', 'precheck', 'plan', 'record', 'reset', 'status'];
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
-const GATES = { '1a': '1a', '1a-enforce': '1a', '1c': '1b' };
+const GATES = { '1a': '1a', '1a-enforce': '1a', '1c': '1b', '2-ui': '2', '2-cron': '2', '3': '3' };
+const GATE_WINDOW = { '2-ui': 'ui_window_s', '2-cron': 'cron_window_s' };
 const WARDEN_UNIT = 'himmel-cgroup-warden.service';
 const WARDEN_PROPS = ['MemoryHigh', 'MemoryMax', 'MemorySwapMax', 'MemoryLow'];
 const WARDEN_FLAG = '"$HOME/.himmel/state/cgroup-warden.observe"';
@@ -31,9 +32,11 @@ const USAGE = `usage: himmelctl cgroup <print|capture|check> --stage <1a|1b|2|3>
                                        --rollback compares with the capture taken before the step
   reset    [--class <name>]            put every unit the warden touched back to its defaults (stop the warden first)
   status                               the warden's capped workers and protected chiefs; ABORT <reason> (exit 3) with the rollback block
-  gate     --stage <1a|1a-enforce|1c>  PASS (exit 0), FAIL <reason> (1) or ABORT <reason> (3) over the sampler history;
+  gate     --stage <1a|1a-enforce|1c|2-ui|2-cron|3>
+                                       PASS (exit 0), FAIL <reason> (1) or ABORT <reason> (3) over the sampler history;
                                        1a-enforce counts a cgroup-oom row as reviewed when it holds "reviewed":"runaway"
-  precheck --stage <n> <unit>          refuse (exit 1) when live usage is too close to the limit the stage would set
+  precheck --stage <n> <unit>          refuse (exit 1) when live usage is too close to the limit the stage would set,
+                                       or when its cron fence would stand without OOMPolicy=continue
   harness-only verbs: plan --stage <n> --profile <vm|station> [--uid <n>]; record --stage <n> ...
   --show-from <file> reads systemctl show text from a file`;
 
@@ -117,6 +120,8 @@ function planStep(step, profile, uid, ctx) {
   const changes = {};
   let files = [];
   let guard = '';
+  const gateCmd = step.gate && !ctx.profileFlag ? [`${ctx.himmelctl} cgroup gate --stage ${step.gate}`] : [];
+  const precheckCmds = (step.precheck || []).map((u) => `${ctx.valuesEnv}${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
   if (step.kind === 'set-property') {
     const sets = [];
     for (const u of units) {
@@ -131,7 +136,7 @@ function planStep(step, profile, uid, ctx) {
       rollback.push(`touch ${OFF_FILE}`);
       abandon.push(`systemctl --user disable --now ${step.service}`, `${unitsSh} disarm`, `rm -f ${OFF_FILE}`, 'test -s "$HOME/.himmel/cgroup-samples.jsonl"');
     }
-    forward.push([guard, ...before, ...sets].join(' && '));
+    forward.push([guard, ...gateCmd, ...precheckCmds, ...before, ...sets].join(' && '));
     for (const u of units) changes[u] = Object.keys(props[u]);
     rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
   } else if (step.kind === 'warden-enable') {
@@ -162,7 +167,7 @@ function planStep(step, profile, uid, ctx) {
     if (!Array.isArray(step.changes) || !step.changes.length) throw new Error(`${step.op}: a dropin step names the properties it changes`);
     guard = `test ! -e ${d.path}`;
     for (const u of units) changes[u] = step.changes;
-    forward.push(`${guard} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+    forward.push([guard, ...gateCmd, ...precheckCmds, `printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`].join(' && '), sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
     rollback.push(`${sudo}rm -f ${d.path}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
@@ -173,7 +178,7 @@ function planStep(step, profile, uid, ctx) {
   const withService = hasService && step.kind !== 'warden-enable';
   let show = `systemctl ${user ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(withService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
   if (step.kind === 'warden-enforce') show = `systemctl --user show '${units.join("' '")}' -p Id${WARDEN_PROPS.map((n) => ` -p ${n}`).join('')}; echo; ${CLASSES_SHELL}`;
-  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', gate: step.gate || null, units, props, changes, guard, forward, rollback, abandon, files, show };
+  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', gate: step.gate || null, needs: step.needs || null, units, props, changes, guard, forward, rollback, abandon, files, show };
 }
 
 function plan(stage, opts) {
@@ -186,7 +191,7 @@ function plan(stage, opts) {
   const uid = o.uid !== undefined && o.uid !== null ? o.uid : profile.uid;
   if (!/^\d+$/.test(String(uid))) throw new Error(`profile ${name} needs --uid`);
   const root = o.root || REPO_ROOT;
-  const needsTree = template.steps.some((s) => Boolean(s.service) || s.kind === 'arm-enforce' || s.kind.startsWith('warden-'));
+  const needsTree = template.steps.some((s) => Boolean(s.service) || Boolean(s.precheck) || s.kind === 'arm-enforce' || s.kind.startsWith('warden-'));
   if (needsTree && /[^A-Za-z0-9/._-]/.test(root)) throw new Error(`the checkout path '${root}' cannot go into a command`);
   const station = name === 'station';
   const ctx = {
@@ -198,6 +203,19 @@ function plan(stage, opts) {
     valuesEnv: station ? '' : `HIMMEL_CGROUP_VALUES="$HOME/himmel_tmp/units-${name}.json" `,
   };
   const steps = template.steps.map((s) => planStep(s, profile, uid, ctx));
+  template.steps.forEach((s, i, all) => {
+    for (const [prop, want] of Object.entries(s.needs || {})) {
+      const gives = (t) => t.kind === 'dropin' && t.units.some((u) => s.units.includes(u)) && String(t.dropin.content).split('\n').includes(`${prop}=${want}`);
+      const j = all.slice(0, i).findIndex(gives);
+      if (j >= 0) {
+        const standing = steps[i].files.map((f) => `test ! -e ${f}`).join(' && ');
+        steps[j].rollback[0] = `{ ${standing} || { echo 'REFUSED: the ${s.op} fence files still stand, run the ${s.op} rollback first and stop here' >&2; false; }; } && ${steps[j].rollback[0]}`;
+        continue;
+      }
+      const later = all.slice(i + 1).find(gives);
+      throw new Error(`${s.op} needs ${prop}=${want} on ${s.units.join(' ')} from an earlier dropin step, ${later ? `but ${later.op} comes after it` : 'and the template has none'}`);
+    }
+  });
   const out = {
     stage,
     profile: name,
@@ -547,6 +565,85 @@ function gate1c({ all, rows, events, values, env, now }) {
   return { code: 0, stdout: `PASS rows=${rows.length} worker_peak=${peak} worker_cap=${cap} oom_kills=${ooms.length}\n`, stderr: '' };
 }
 
+function groupValues(rows, unit, key) {
+  return rows.map((r) => r.groups && r.groups[unit] && r.groups[unit][key]).filter((v) => typeof v === 'number');
+}
+
+function thin(count, rows, values) {
+  const need = values.class_values.gate.min_coverage;
+  if (!(typeof need === 'number' && need > 0 && need <= 1)) return `${count} of ${rows.length} rows, need min_coverage, a fraction above 0 and up to 1, which the values file lacks or holds otherwise`;
+  return count < need * rows.length ? `${count} of ${rows.length} rows, need ${need * 100}%` : null;
+}
+
+function p99(sorted) {
+  return sorted[Math.ceil(sorted.length * 0.99) - 1];
+}
+
+function gateUi({ rows, values }) {
+  const limit = values.class_values.gate.ui_peak_bytes;
+  if (!rows.some((r) => r.groups && r.groups['himmel-ui.service'])) return { code: 1, stdout: 'FAIL himmel-ui.service never sampled\n', stderr: '' };
+  const peaks = groupValues(rows, 'himmel-ui.service', 'peak');
+  if (!peaks.length) return { code: 1, stdout: 'FAIL himmel-ui.service has no windowed peak (the per-fd peak reset needs kernel 6.12)\n', stderr: '' };
+  const short = thin(peaks.length, rows, values);
+  if (short) return { code: 1, stdout: `FAIL himmel-ui.service has a windowed peak in only ${short}\n`, stderr: '' };
+  const peak = Math.max(...peaks);
+  if (peak > limit) return { code: 1, stdout: `FAIL himmel-ui.service peak ${peak} is above ${limit}\n`, stderr: '' };
+  return { code: 0, stdout: `PASS rows=${rows.length} ui_peak=${peak}\n`, stderr: '' };
+}
+
+function gateCron({ rows, values }) {
+  const cfg = values.class_values.gate;
+  const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
+  const seen = rows.filter((r) => r.groups && r.groups['cronie.service']);
+  if (!seen.length) return fail('cronie.service never sampled');
+  const short = thin(seen.length, rows, values);
+  if (short) return fail(`cronie.service sampled in only ${short}`);
+  let changed = null;
+  for (let i = 1; i < seen.length; i++) {
+    if (seen[i].boot_id !== seen[i - 1].boot_id || seen[i].groups['cronie.service'].cgroup_id !== seen[i - 1].groups['cronie.service'].cgroup_id) changed = seen[i].ts;
+  }
+  if (changed) return fail(`cronie.service cgroup id changed at ${changed}, the 7 days restart from it`);
+  const peaks = groupValues(rows, 'cronie.service', 'peak');
+  if (!peaks.length) return fail('cronie.service has no memory.peak reading');
+  const thinPeaks = thin(peaks.length, rows, values);
+  if (thinPeaks) return fail(`cronie.service has a memory.peak reading in only ${thinPeaks}`);
+  const peak = Math.max(...peaks);
+  if (peak > cfg.cron_peak_bytes) return fail(`cronie.service peak ${peak} is above ${cfg.cron_peak_bytes}; the fence would be MemoryHigh=${peak + cfg.fence_headroom_bytes} MemoryMax=${peak + 2 * cfg.fence_headroom_bytes}`);
+  return { code: 0, stdout: `PASS rows=${rows.length} cronie_peak=${peak} cgroup_id=${seen[0].groups['cronie.service'].cgroup_id}\n`, stderr: '' };
+}
+
+function gateCeiling({ rows, events, values }) {
+  const cfg = values.class_values.gate;
+  const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
+  const kill = events.find((e) => e.cause === 'cgroup-oom' && e.class === 'chief');
+  if (kill) return fail(`cgroup-oom for chief ${kill.unit} at ${kill.ts}`);
+  let chiefs = 0;
+  for (let i = 0; i < rows.length; i++) {
+    for (const [unit, g] of Object.entries(rows[i].groups || {})) {
+      if (g.class !== 'chief') continue;
+      chiefs++;
+      for (const counter of ['high', 'max']) {
+        if (groupDelta(rows[i - 1], rows[i], unit, counter) > 0) return fail(`${unit} ${counter} rose at ${rows[i].ts}`);
+      }
+    }
+  }
+  if (!chiefs) return fail('no sample holds a chief scope');
+  if (!rows.some((r) => r.groups && r.groups['app-t3code.slice'])) return fail('app-t3code.slice never sampled');
+  const current = groupValues(rows, 'app-t3code.slice', 'current').sort((a, b) => a - b);
+  if (!current.length) return fail('app-t3code.slice has no memory.current reading');
+  const thinCurrent = thin(current.length, rows, values);
+  if (thinCurrent) return fail(`app-t3code.slice has a memory.current reading in only ${thinCurrent}`);
+  const top = p99(current);
+  if (top >= cfg.ceiling_p99_bytes) return fail(`app-t3code.slice p99 memory.current ${top} is not under ${cfg.ceiling_p99_bytes}`);
+  const swap = groupValues(rows, 'app-t3code.slice', 'swap').sort((a, b) => a - b);
+  if (!swap.length) return fail('app-t3code.slice has no swap reading');
+  const thinSwap = thin(swap.length, rows, values);
+  if (thinSwap) return fail(`app-t3code.slice has a swap reading in only ${thinSwap}`);
+  const swapTop = p99(swap);
+  if (swapTop >= cfg.ceiling_swap_p99_bytes) return fail(`app-t3code.slice p99 swap ${swapTop} is not under ${cfg.ceiling_swap_p99_bytes}; MemorySwapMax would be ${swapTop + cfg.fence_headroom_bytes}`);
+  return { code: 0, stdout: `PASS rows=${rows.length} p99=${top} swap_p99=${swapTop}\n`, stderr: '' };
+}
+
 function gate(name, o) {
   const env = (o && o.env) || process.env;
   const now = o && o.now !== undefined ? o.now : Date.now();
@@ -559,7 +656,7 @@ function gate(name, o) {
   const abort = events.filter((e) => e.cause === 'abort' && Date.parse(e.ts) > since).pop();
   if (abort) return { code: 3, stdout: `ABORT ${abort.reason || abort.unit} at ${abort.ts}\n${abortBlock(stage, values, env)}`, stderr: '' };
   const fail = (why) => ({ code: 1, stdout: `FAIL ${why}\n`, stderr: '' });
-  const start = now - cfg.window_s * 1000;
+  const start = now - (cfg[GATE_WINDOW[name]] || cfg.window_s) * 1000;
   const within = (r) => Date.parse(r.ts) >= start && Date.parse(r.ts) <= now;
   const all = readJsonl(samplesFile(env));
   const rows = all.filter(within);
@@ -567,6 +664,9 @@ function gate(name, o) {
   if (gap) return fail(gap);
   if (name === '1c') return gate1c({ all, rows, events, values, env, now });
   const inWindow = events.filter(within);
+  if (name === '2-ui') return gateUi({ rows, values });
+  if (name === '2-cron') return gateCron({ rows, values });
+  if (name === '3') return gateCeiling({ rows, events: inWindow, values });
   const ooms = inWindow.filter((e) => e.cause === 'cgroup-oom');
   const batchOom = (e) => String(e.unit).startsWith(BATCH_PREFIX);
   let kills = 0;
@@ -610,9 +710,14 @@ function precheck(stage, unit, o) {
   const p = plan(stage, { profile: name, uid: o.uid === undefined ? process.getuid() : o.uid, values });
   const step = p.steps.find((s) => s.props[unit] && (s.props[unit].MemoryHigh || s.props[unit].MemorySwapMax));
   if (!step) return { code: 1, stdout: '', stderr: `REFUSED: stage ${stage} sets no memory limit on ${unit}\n` };
-  const live = readUnits({ scope: step.scope, units: [unit], props: ['MemoryCurrent', 'MemorySwapCurrent'], showFrom: o.showFrom })[unit] || {};
+  const needs = step.needs || {};
+  const live = readUnits({ scope: step.scope, units: [unit], props: ['MemoryCurrent', 'MemorySwapCurrent'].concat(Object.keys(needs)), showFrom: o.showFrom })[unit] || {};
   const margins = values.profiles[name].precheck;
   const fails = [];
+  for (const [prop, want] of Object.entries(needs)) {
+    if (live[prop] === undefined || live[prop] === '') fails.push(`REFUSED: ${unit} ${prop} is unreadable (absent)`);
+    else if (live[prop] !== want) fails.push(`REFUSED: ${unit} ${prop} is ${live[prop]}, the fence needs ${want} (run ${p.steps.find((t) => t.kind === 'dropin' && (t.changes[unit] || []).includes(prop)).op} first)`);
+  }
   for (const [limit, usage] of [['MemoryHigh', 'MemoryCurrent'], ['MemorySwapMax', 'MemorySwapCurrent']]) {
     if (!step.props[unit][limit]) continue;
     const raw = live[usage] === '[not set]' ? '0' : live[usage];
