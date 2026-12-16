@@ -803,5 +803,27 @@ old "$DK/session.t3-claudeAgent"; dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
+echo "== 26. JS test and status-drift families: dry-run changes nothing, --apply keeps held and young =="
+build_tree
+NEW="cgroup-sampler- cgroup-order- cgroup-host- cgroup-reset- telegram-bus- legacy-conf- session-status- ts-d5d. status-drift-state."
+for n in $NEW; do
+    mkdir -p "$ROOT/${n}old" "$ROOT/${n}young"; printf 'x\n' > "$ROOT/${n}old/f"; old "$ROOT/${n}old/f" "$ROOT/${n}old"
+done
+printf 'x\n' > "$ROOT/status-drift-state.held"; old "$ROOT/status-drift-state.held"
+( exec 3< "$ROOT/status-drift-state.held"; exec sleep 3600 ) &
+HOLD26=$!; D_PIDS="$D_PIDS $HOLD26"
+i=0; while [ "$i" -lt 50 ] && [ "$(readlink "/proc/$HOLD26/fd/3" 2>/dev/null)" != "$ROOT/status-drift-state.held" ]; do sleep 0.1; i=$((i+1)); done
+before="$(find "$ROOT" | sort)"
+TMP_REAP_PROC=/proc reap >/dev/null
+check "26. dry-run leaves the tree identical" "$before" "$(find "$ROOT" | sort)"
+out="$(reap --apply)"; rc=$?
+check "26. apply rc 0" "$rc" 0
+for n in $NEW; do
+    absent "26. old ${n}* reaped" "$ROOT/${n}old"
+    exists "26. young ${n}* kept" "$ROOT/${n}young"
+done
+exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
+kill "$HOLD26" 2>/dev/null
+
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

@@ -118,8 +118,9 @@ check "D second save: a ledger backup of the prior section exists" \
 rowsD3_before="$(jq -rs 'length' "$ledD" 2>/dev/null)"
 printf 'not json\n' > "$cfgD"
 outD3=$(run_save 0); rcD3=$?
-check "D corrupt-config save rc" "$rcD3" "0"
-[ "$rcD3" -eq 0 ] || echo "note: save output: $outD3"
+check "D corrupt-config save is refused" "$rcD3" "1"
+[ "$rcD3" -eq 1 ] || echo "note: save output: $outD3"
+check "D corrupt-config save leaves the file as it was" "$(cat "$cfgD")" "not json"
 check "D corrupt-config save records no rows" "$(jq -rs 'length' "$ledD" 2>/dev/null)" "$rowsD3_before"
 
 cloneE="$work/e-clone"; make_clone "$cloneE" 0

@@ -1163,7 +1163,7 @@ while :; do
             tell_chief "$chief" "REFUSED-PREFLIGHT $base $PF_REASON — the operator was not asked; fix the cause and file a new request"
             continue
         fi
-        code=$(LC_ALL=C tr -dc 'A-Z2-9' </dev/urandom | head -c 6)
+        code=$(head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-9' | head -c 6)
         off=$(wc -c 2>/dev/null <"$INBOUND") || off=0; off=${off//[[:space:]]/}
         if [ "$request_kind" = route-step ]; then
             mv "$req" "$req.pending" || continue

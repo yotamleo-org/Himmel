@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { mkdtempSync, existsSync, writeFileSync, readFileSync, truncateSync, symlinkSync, lstatSync, statSync, mkdirSync, chmodSync } from "node:fs";
+import { expect, test, afterAll } from "bun:test";
+import { mkdtempSync, existsSync, writeFileSync, readFileSync, truncateSync, symlinkSync, lstatSync, statSync, mkdirSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sessionDir, ensureSession, readMeta, writeMeta, atomicWrite } from "./bus";
@@ -9,7 +9,7 @@ import { repairCursorBeyondEof } from "./bus";
 import { appendIfExists } from "./bus";
 import { appendOutboxLine } from "./bus";
 
-function root() { return mkdtempSync(join(tmpdir(), "telegram-bus-")); }
+function root() { return scratch("telegram-bus-"); }
 
 test("appendOutboxLine: the first call for a new chat writes meta with chat_id and appends one line", async () => {
   const r = root();
@@ -397,6 +397,14 @@ test("peekNewLines does not advance the cursor; ends are per-record commit offse
 });
 
 import { rotateConsumedLedger, LEDGER_ROTATE_BYTES } from "./bus";
+
+const scratchDirs: string[] = [];
+afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
+const scratch = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+};
 
 test("rotateConsumedLedger rotates to .1 at the threshold only once fully consumed, and resets the cursor", async () => {
   const r = root();

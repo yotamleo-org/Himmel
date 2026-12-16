@@ -1,8 +1,9 @@
 // the Setup page's Telegram groups: the chat id of each routing group, read from and written to telegram.chats in
 // ~/.himmel/config.json (the same place `routes.ts discover` tells the operator to paste into). A chat id is not a secret;
 // no bot token is read, returned or written here.
-import { lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { update } from "../himmelctl/lib/luna-config.js";
 import { ROUTE_GROUPS, readRoutes, type RouteGroup } from "../telegram/routes";
 
 export const GROUP_LABEL: Record<RouteGroup, string> = {
@@ -34,27 +35,32 @@ export function telegramGroups(o: TelegramGroupsOpts) {
 type Result = { status: number; body: Record<string, unknown>; audit: { action: string; target: string; ok: boolean } | null };
 const fail = (status: number, error: string): Result => ({ status, body: { error }, audit: null });
 
-export function telegramGroupWrite(b: Record<string, unknown>, o: TelegramGroupsOpts & { serviceMode: boolean; session?: boolean }): Result {
+export function telegramGroupWrite(b: Record<string, unknown>, o: TelegramGroupsOpts & { session?: boolean }): Result {
   if (typeof b.group !== "string" || !(ROUTE_GROUPS as readonly string[]).includes(b.group)) return fail(400, "not a group this page can set");
   const group = b.group as RouteGroup;
   if (typeof b.id !== "string") return fail(400, "id required");
   const id = b.id.trim();
   if (id !== "" && (!GROUP_ID.test(id) || !Number.isSafeInteger(Number(id)))) return fail(400, BAD_ID);
-  if (o.serviceMode && !o.session) return fail(403, "service mode: log in at /login to save a group, or run `himmelctl ui` for a window that can");
+  if (!o.session) return fail(403, `log in to change telegram.chats, or run: himmelctl config set telegram.chats.${group}.id <group id>`);
   const file = join(dirOf(o), "config.json");
   let doc: unknown = {};
   try { doc = JSON.parse(readFileSync(file, "utf8")); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT" || lstatSync(file, { throwIfNoEntry: false })) return fail(409, "config.json cannot be read as JSON; fix it by hand first"); }
   if (!isObj(doc) || (doc.telegram !== undefined && !isObj(doc.telegram)) || (doc.telegram?.chats !== undefined && !isObj(doc.telegram.chats))) return fail(409, "config.json has a telegram section of an unexpected shape; fix it by hand first");
-  const chats = ((doc.telegram ??= {}).chats ??= {});
-  if (id === "") {
-    if (isObj(chats[group])) { delete chats[group].id; if (!Object.keys(chats[group]).length) delete chats[group]; } else delete chats[group];
-  } else {
-    if (!isObj(chats[group])) chats[group] = { state: DEFAULT_STATE[group] };
-    chats[group].id = Number(id);
-  }
+  const apply = (next: Record<string, any>) => {
+    const chats = ((next.telegram ??= {}).chats ??= {});
+    if (id === "") {
+      if (isObj(chats[group])) { delete chats[group].id; if (!Object.keys(chats[group]).length) delete chats[group]; } else delete chats[group];
+    } else {
+      if (!isObj(chats[group])) chats[group] = { state: DEFAULT_STATE[group] };
+      chats[group].id = Number(id);
+    }
+  };
   const audit = { action: "telegram.group", target: group };
-  try { const tmp = `${file}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 }); renameSync(tmp, file); }
-  catch { return { status: 500, body: { error: "internal error" }, audit: { ...audit, ok: false } }; }
+  try { update(apply, { file, reason: "config-ui telegram.group" }); }
+  catch (e) {
+    const refused = (e as Error).message.includes("operator-only");
+    return { status: refused ? 403 : 500, body: { error: refused ? (e as Error).message : "internal error" }, audit: { ...audit, ok: false } };
+  }
   return { status: 200, body: { group, id }, audit: { ...audit, ok: true } };
 }

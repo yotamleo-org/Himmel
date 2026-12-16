@@ -7,12 +7,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const scratchDirs = [];
+process.on('exit', () => scratchDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+function scratch(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+}
+
 const BIN = path.join(__dirname, '..', 'bin.js');
 const G = 1024 ** 3;
 const M = 1024 ** 2;
 
 function ctl(args) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-precheck-'));
+  const dir = scratch('cgroup-precheck-');
   const env = Object.assign({}, process.env, { HOME: dir });
   delete env.HIMMEL_CGROUP_VALUES;
   const r = spawnSync(process.execPath, [BIN, 'cgroup', 'precheck'].concat(args), { env, encoding: 'utf8' });
@@ -20,7 +28,7 @@ function ctl(args) {
 }
 
 function run(current, swap, args = []) {
-  const show = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-precheck-')), 'show.txt');
+  const show = path.join(scratch('cgroup-precheck-'), 'show.txt');
   fs.writeFileSync(show, `Id=himmel-batch.slice\nMemoryCurrent=${current}\nMemorySwapCurrent=${swap}\n`);
   return ctl(['--stage', '1a', 'himmel-batch.slice', '--show-from', show].concat(args));
 }
@@ -55,7 +63,7 @@ test('precheck_refuses_an_unreadable_usage_and_a_unit_the_stage_does_not_cap', (
 });
 
 function runUnit(stage, unit, text, args = []) {
-  const show = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-precheck-')), 'show.txt');
+  const show = path.join(scratch('cgroup-precheck-'), 'show.txt');
   fs.writeFileSync(show, text);
   return ctl(['--stage', stage, unit, '--show-from', show].concat(args));
 }

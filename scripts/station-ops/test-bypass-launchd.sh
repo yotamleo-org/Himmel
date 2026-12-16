@@ -809,6 +809,19 @@ assert_absent "RED BB9: the route doc no longer lists FLEET_CAP_OK under decisio
 echo "== BB10: no seam of the bank preflight is grantable by a go =="
 assert_absent "RED BB10: tier_problems reports no grant or decision seam of usage-preflight.sh" "a seam of usage-preflight.sh" "$(tier_problems)"
 
+echo "== URAND1: go-code generation never reads an endless stdin =="
+gen_dir="$tmp/gen-tr"; mkdir -p "$gen_dir"
+cat > "$gen_dir/tr" <<'STUB'
+#!/bin/bash
+/usr/bin/tr "$@" 2>/dev/null
+cat >/dev/null
+STUB
+chmod +x "$gen_dir/tr"
+# shellcheck disable=SC2016 # the pattern is literal text
+gen_line=$(grep -F 'code=$(' "$REPO_ROOT/scripts/station-ops/bypass-launchd.sh" | grep -F /dev/urandom | head -n 1)
+gen_out=$(PATH="$gen_dir:$PATH" GEN_LINE="$gen_line" timeout 8 /bin/bash -c "trap '' PIPE; eval \"\$GEN_LINE\"; printf '%s' \"\$code\"" 2>/dev/null) # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
+assert_eq "URAND1: go-code generation under ignored SIGPIPE finishes with 6 chars of [A-Z2-9]" ok "$(grep -qE '^[A-Z2-9]{6}$' <<<"$gen_out" && echo ok || echo "got '$gen_out'")"
+
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"
     echo

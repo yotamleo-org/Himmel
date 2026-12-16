@@ -78,7 +78,7 @@ for r in sh py mjs; do
     [ "$got" = 1 ] && pass "a flag in .env is ignored [$r]" || fail "a flag in .env is ignored [$r] (want rc 1, got '$got')"
 done
 
-mkdir -p "$WORK/real"; cp "$LIB/flags.mjs" "$LIB/policy.mjs" "$LIB/flags.tsv" "$WORK/real/"; ln -s "$WORK/real" "$WORK/link"
+mkdir -p "$WORK/real"; cp "$LIB/flags.mjs" "$LIB/policy.mjs" "$LIB/policy-home.cjs" "$LIB/flags.tsv" "$WORK/real/"; ln -s "$WORK/real" "$WORK/link"
 got="$(HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$CONF" node "$WORK/link/flags.mjs" nope 2>/dev/null; echo $?)"
 [ "$got" = 2 ] && pass "flags.mjs: a symlinked path still runs the CLI" || fail "flags.mjs: a symlinked path (want rc 2, got '$got')"
 

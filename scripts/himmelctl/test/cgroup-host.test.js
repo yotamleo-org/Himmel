@@ -7,11 +7,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const scratchDirs = [];
+process.on('exit', () => scratchDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+function scratch(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+}
+
 const BIN = path.join(__dirname, '..', 'bin.js');
 const OOMD_CMD = 'sudo systemctl enable --now systemd-oomd.service';
 
 function box() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-host-'));
+  const dir = scratch('cgroup-host-');
   const env = Object.assign({}, process.env, {
     HOME: dir,
     HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state'),

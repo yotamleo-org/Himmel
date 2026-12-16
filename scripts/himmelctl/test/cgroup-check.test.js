@@ -8,10 +8,18 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const cgroup = require('../lib/cgroup.js');
+
+const scratchDirs = [];
+process.on('exit', () => scratchDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+function scratch(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+}
 const BIN = path.join(__dirname, '..', 'bin.js');
 
 function home() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-check-'));
+  const dir = scratch('cgroup-check-');
   const env = Object.assign({}, process.env, {
     HOME: dir,
     HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state'),
@@ -205,7 +213,7 @@ const block = (unit, cls, high, max, swap, low) => `Id=${unit}\nMemoryHigh=${hig
 const worker = (unit, capped = true) => (capped ? block(unit, 'worker', 12 * G, 16 * G, 2 * G, 0) : block(unit, 'worker', 'infinity', 'infinity', 'infinity', 0));
 const chief = (unit, low = 3 * G) => block(unit, 'chief', 'infinity', 'infinity', 'infinity', low);
 
-function op3e(shows, rollback = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-check-1b-'))) {
+function op3e(shows, rollback = false, dir = scratch('cgroup-check-1b-')) {
   const file = path.join(dir, 'show.txt');
   fs.writeFileSync(file, shows.join('\n'));
   const o = { env: { HOME: dir, HIMMEL_CGROUP_STATE_DIR: path.join(dir, 'state') }, showFrom: file, rollback };

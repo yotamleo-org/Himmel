@@ -25,7 +25,10 @@ no_canary() {
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-migrate-env.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
+export HIMMEL_CONFIG_AUDIT_ENV_FILE="$TMP/decoy.env"
+printf 'DECOY_SENTINEL=1\n' > "$HIMMEL_CONFIG_AUDIT_ENV_FILE" || exit 1
 export HIMMEL_POLICY_FOLLOWS_HOME=1
+export HIMMELCTL_OPERATOR_PROC="$REPO/scripts/himmelctl/test/fixtures/operator-proc-clean"
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
 mkdir -p "$HOME"
 # shellcheck source=../lib/fixtures/keyring-stub.sh
@@ -95,6 +98,13 @@ cp "$REPO"/scripts/lanes/resolve.mjs "$REPO"/scripts/lanes/probe.mjs "$REPO"/scr
 cp "$REPO/docs/setup/himmel-config.example.json" "$FX/docs/setup/"
 if ! mkdir -p "$FX/scripts/himmelctl/lib" || ! cp "$REPO/scripts/himmelctl/lib/config-keys.json" "$FX/scripts/himmelctl/lib/"; then
     fail "fixture copy of config-keys.json failed"
+fi
+mkdir -p "$FX/scripts/guardrails" || fail "fixture mkdir of scripts/guardrails failed"
+if ! { cp "$REPO/scripts/himmelctl/lib/"{luna-config.js,provenance.js,operator-gate.js,helpers.js,graph-choices.js} "$FX/scripts/himmelctl/lib/" \
+    && cp "$REPO/scripts/lib/"{config-audit.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
+    && cp "$REPO/scripts/guardrails/guards.json" "$FX/scripts/guardrails/" \
+    && cp "$REPO/scripts/chokepoints.json" "$FX/scripts/"; }; then
+    fail "fixture copy of the config writer failed"
 fi
 cp "$REPO/scripts/lib/himmel-secrets" "$REPO/scripts/lib/test-run-guard" "$REPO/scripts/lib/config-audit.sh" "$FX/scripts/lib/"
 fxput "$FX/scripts/himmelctl/lib/secrets-manifest.json" '{\n  "name": "READ_SECRET",\n  "name": "UNREAD_SECRET",\n  "name": "KEEP_ME",\n  "name": "JIRA_API_TOKEN",\n  "name": "BITBUCKET_API_TOKEN"\n}\n'
@@ -738,6 +748,7 @@ lacks "R13 no config-audit copy holds JIRA_API_TOKEN" "JIRA_API_TOKEN" "$cab_all
 lacks "R13 no config-audit copy holds READ_SECRET" "READ_SECRET" "$cab_all"
 lacks "R13 no config-audit copy holds BITBUCKET_API_TOKEN" "BITBUCKET_API_TOKEN" "$cab_all"
 has "R13 a config-audit copy keeps its config line" "HANDOVER_DIR=" "$cab_all"
+lacks "R13 every config-audit copy is of the migrated .env" "DECOY_SENTINEL" "$cab_all"
 for f in $cab; do
     d=$(dirname "$f")
     ok=$(node -e 'const fs=require("fs"),c=require("crypto"),d=process.argv[1];
@@ -1754,6 +1765,28 @@ if [ "$rc" = 0 ] && [ "$(mode_of "$oldb")" = 640 ] && ! grep -q JIRA_API_TOKEN "
 else
     fail "T10059 a normal run: rc=$rc mode=$(mode_of "$oldb") left=$(leftovers)"
 fi
+
+marked="$TMP/marked-proc"
+cp -R "$HIMMELCTL_OPERATOR_PROC" "$marked" || fail "fixture copy of the operator proc tree failed"
+fxput "$marked/environ.json" '{"CODEX_THREAD_ID":"x"}\n'
+fixture_env
+apply_tty y "HIMMELCTL_OPERATOR_PROC=$marked "
+if [ "$rc" != 0 ]; then pass "a harness cannot move a policy key"; else fail "a policy move under a harness marker exited 0"; fi
+has "the refusal names the config set line" "himmelctl config set policy.CR_REQUIRE_CROSS_MODEL" "$out"
+if cmp -s "$TMP/st/.env" "$TMP/st.orig"; then pass "the refused policy move leaves .env untouched"; else fail "the refused policy move changed .env"; fi
+
+fixture_env
+fxput "$HOME/.himmel/config.json" '{"version":1}\n'
+HIMMEL_LUNA_CONFIG_PATH="$HOME/.himmel/config.json" node -e '
+    require(process.argv[1]).update((d) => { d.reports = { report_day: "utc" }; });' \
+    "$REPO/scripts/himmelctl/lib/luna-config.js" > "$TMP/race.out" 2>&1 &
+writer=$!
+apply_tty y
+wait "$writer"; wrc=$?
+if [ "$rc" = 0 ] && [ "$wrc" = 0 ]; then pass "a policy move and a concurrent reports write both succeed"; else fail "race exits: migrate=$rc writer=$wrc"; fi
+# shellcheck disable=SC2016
+both=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(`${d.reports?.report_day} ${d.policy?.CR_REQUIRE_CROSS_MODEL}`)' "$HOME/.himmel/config.json" 2>/dev/null)
+if [ "$both" = "utc 1" ]; then pass "both writers' keys hold"; else fail "after the race config.json holds '$both'"; fi
 
 if [ "$FAILED" -gt 0 ]; then
     echo "test-migrate-env: $FAILED FAILED"

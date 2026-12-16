@@ -193,11 +193,32 @@ purge_checkpoints() {
     for c in $(vm_snapshots "$VM" | grep '^t3-run-' | tac); do vbox snapshot "$VM" delete "$c" >/dev/null 2>&1 || say "could not delete old checkpoint $c on $VM"; done
 }
 
+pid_alive() {
+    local out rc
+    kill -0 "$1" 2>/dev/null && return 0
+    out="$(ps -p "$1" -o pid= 2>&1)"
+    rc=$?
+    [ "$rc" != 1 ] || [ -n "$out" ]
+}
+
+tart_prune_checkpoints() {
+    local out names n pid re='^t3-run-[0-9a-f]{12}-(fresh|upgrade)-([0-9]+)-(installed|upgraded)$'
+    out="$(tart_bin list --format json 2>/dev/null)" || return 0
+    names="$(jq -r '.[] | select(.State == "stopped" and (.Name | type == "string") and (.Name | test("\\At3-run-[0-9a-f]{12}-(fresh|upgrade)-([0-9]+)-(installed|upgraded)\\z"))) | .Name' <<<"$out" 2>/dev/null)" || return 0
+    while IFS= read -r n; do
+        [[ $n =~ $re ]] || continue
+        pid="${BASH_REMATCH[2]}"
+        pid_alive "$pid" && continue
+        tart_bin delete "$n" >/dev/null 2>&1 || say "could not delete stale checkpoint clone $n"
+    done <<<"$names"
+}
+
 be_acquire() {
     local n list
     BE="$1"
     if [ "$BE" = macos-tart ]; then
         tart_slot_take || return 3
+        tart_prune_checkpoints
         tart_guard
         return
     fi
