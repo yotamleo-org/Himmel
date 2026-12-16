@@ -1379,6 +1379,7 @@ check    "12288-R10 the marker did land" "$([ -e "$PDIR/77.$SHA.qw" ] && echo ye
 NOFL="$tmp/noflock"; mkdir -p "$NOFL"
 ln -s /bin/* "$NOFL"/ 2>/dev/null; ln -sf /usr/bin/* "$NOFL"/ 2>/dev/null
 rm -f "$NOFL/flock" "$NOFL"/perl* # prim-ok: hides the lock backends from PATH, takes no lock
+ln -sf "$(command -v node)" "$NOFL/node"
 NOFLPATH="$tmp/bin:$tmp/ready-bin:$NOFL"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/decoy"; chmod +x "$tmp/decoy"
 check    "no flock backend: setup hides flock and perl" "$(PATH="$NOFLPATH"; type -P flock perl)" "" # prim-ok: asserts the backends are hidden, takes no lock
