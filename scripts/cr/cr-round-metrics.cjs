@@ -411,8 +411,34 @@ function escapesSure(from, to) {
   }
 }
 
-function crSection() {
+function bundleLines(from, to) {
+  const keep = [];
+  for (const l of fs.readFileSync(e.CR_BUNDLE, "utf8").split("\n").filter(Boolean)) {
+    let b;
+    try { b = JSON.parse(l); } catch (_) { fail("--coderabbit-bundle " + e.CR_BUNDLE + " has a line that is not JSON"); }
+    if (from !== undefined) {
+      const starts = (b && Array.isArray(b.runs) ? b.runs : []).map((x) => Date.parse(x && x.created_at)).filter(Number.isFinite);
+      if (!starts.length) continue;
+      const at = Math.min.apply(null, starts);
+      if (at < from || at > to) continue;
+    }
+    keep.push({ line: l, pr: b && b.pr });
+  }
+  return keep;
+}
+
+function crSection(from, to) {
   if (!e.CR_BUNDLE) return null;
+  const lines = bundleLines(from, to);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cr-round-metrics."));
+  try {
+    return crSectionIn(dir, lines);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function crSectionIn(dir, lines) {
   const measure = path.join(HERE, "..", "ci", "cr-first-measure.sh");
   const run = (file) => {
     const res = cp.spawnSync("bash", [measure, "--bundle", file], { encoding: "utf8", maxBuffer: 1 << 28 });
@@ -426,7 +452,9 @@ function crSection() {
       latency_min: l ? { n: +l[1], p50: num(l[2]), p70: num(l[4]), p90: num(l[3]) } : { n: 0, p50: null, p70: null, p90: null },
     };
   };
-  const whole = run(e.CR_BUNDLE);
+  const wholeFile = path.join(dir, "whole.jsonl");
+  fs.writeFileSync(wholeFile, lines.map((x) => x.line + "\n").join(""));
+  const whole = run(wholeFile);
   const out = { heads: whole.heads, rate_limited: whole.heads.rate_limited, latency_min: whole.latency_min, reviewed_share_by_tier: null, prs_without_files: 0 };
   if (!e.PR_FILES) return out;
 
@@ -447,32 +475,25 @@ function crSection() {
     if (!files.has(pr)) files.set(pr, []);
     files.get(pr).push(l.slice(i + 1).trim());
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cr-round-metrics."));
-  try {
-    const tiers = { deep: { prs: 0, reviewed: 0 }, standard: { prs: 0, reviewed: 0 }, light: { prs: 0, reviewed: 0 } };
-    let without = 0, seq = 0;
-    for (const l of fs.readFileSync(e.CR_BUNDLE, "utf8").split("\n").filter(Boolean)) {
-      let pr;
-      try { pr = JSON.parse(l).pr; } catch (_) { fail("--coderabbit-bundle " + e.CR_BUNDLE + " has a line that is not JSON"); }
-      const fl = files.get(String(pr));
-      if (!fl) { without++; continue; }
-      const tier = fl.some((f) => core.some((re) => re.test(f))) ? "deep" : fl.some((f) => trust.some((re) => re.test(f))) ? "standard" : "light";
-      const one = path.join(dir, "pr-" + (seq++) + ".jsonl");
-      fs.writeFileSync(one, l + "\n");
-      const h = run(one).heads;
-      tiers[tier].prs++;
-      if (h.flagged + h.clean > 0) tiers[tier].reviewed++;
-    }
-    const res = {};
-    for (const t of Object.keys(tiers)) {
-      const share = rate(tiers[t].reviewed, tiers[t].prs);
-      res[t] = { prs: tiers[t].prs, reviewed: tiers[t].reviewed, share, unreviewed_share: share === null ? null : Math.round((1 - share) * 1000) / 1000 };
-    }
-    out.reviewed_share_by_tier = res;
-    out.prs_without_files = without;
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  const tiers = { deep: { prs: 0, reviewed: 0 }, standard: { prs: 0, reviewed: 0 }, light: { prs: 0, reviewed: 0 } };
+  let without = 0, seq = 0;
+  for (const x of lines) {
+    const fl = files.get(String(x.pr));
+    if (!fl) { without++; continue; }
+    const tier = fl.some((f) => core.some((re) => re.test(f))) ? "deep" : fl.some((f) => trust.some((re) => re.test(f))) ? "standard" : "light";
+    const one = path.join(dir, "pr-" + (seq++) + ".jsonl");
+    fs.writeFileSync(one, x.line + "\n");
+    const h = run(one).heads;
+    tiers[tier].prs++;
+    if (h.flagged + h.clean > 0) tiers[tier].reviewed++;
   }
+  const res = {};
+  for (const t of Object.keys(tiers)) {
+    const share = rate(tiers[t].reviewed, tiers[t].prs);
+    res[t] = { prs: tiers[t].prs, reviewed: tiers[t].reviewed, share, unreviewed_share: share === null ? null : Math.round((1 - share) * 1000) / 1000 };
+  }
+  out.reviewed_share_by_tier = res;
+  out.prs_without_files = without;
   return out;
 }
 
@@ -491,7 +512,7 @@ const hasPath = (obj, dotted) => {
   return true;
 };
 
-function evalSlices(cr) {
+function evalSlices() {
   const sf = loadSlices(e.SLICES_FILE, !!e.SLICES_EXPLICIT);
   if (!sf.slices.length) return [];
   let results = [];
@@ -523,7 +544,7 @@ function evalSlices(cr) {
     }
     const end = merged + keep.window_days * DAY;
     const to = Math.min(end, now);
-    const rep = Object.assign({}, compute(merged, to).report, { coderabbit: cr });
+    const rep = Object.assign({}, compute(merged, to).report, { coderabbit: crSection(merged, to) });
     const value = getPath(rep, keep.metric);
     const revert = clause(r.revert, r);
     const revertValue = revert ? getPath(rep, revert.metric) : null;
@@ -648,15 +669,14 @@ if (e.SPLIT_AT) {
   });
 }
 
-const crPart = crSection();
 const out = Object.assign({
   window_days: e.SINCE_ARG ? null : Number(e.DAYS),
   ledger_lines_skipped: skippedLines,
   since: iso(since),
 }, rep, {
   escapes_sure: escapesSure(since, now),
-  coderabbit: crPart,
-  slices: evalSlices(crPart),
+  coderabbit: crSection(),
+  slices: evalSlices(),
 });
 if (splits) out.splits = splits;
 if (groups) out.groups = groups;

@@ -401,7 +401,10 @@ printf 'a/b\tscripts/ci/core-x.sh\n' > "$tmp/cr/pr-files-slash.tsv"
 check "reviewed_share_by_tier_fixture: a PR id with a slash cannot steer the scratch file path" "$(bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" --coderabbit-bundle "$tmp/cr/bundle-slash.jsonl" --pr-files "$tmp/cr/pr-files-slash.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" >/dev/null 2>&1; echo $?)" "0"
 printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"BASELINE-POST-S5","keep":{"metric":"coderabbit.reviewed_share_by_tier.deep.unreviewed_share","cmp":"<=","threshold":0.6,"relative":true,"baseline_value":1,"window_days":14}}]}\n' > "$tmp/cr-slice.json"
 json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/cr-slice.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" --pr-files "$tmp/cr/pr-files.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" | grep -m1 '^{')"
-check "slice_verdict_keep_revert_open: a CodeRabbit metric is read from the same run's bundle" "$(slice_verdict T-1)" "keep"
+check "slice_verdict_keep_revert_open: bundle reviews outside the slice window do not decide it" "$(slice_verdict T-1)" "open"
+sed 's/2026-10-01T00:00:00Z/2026-10-25T00:00:00Z/' "$tmp/cr-slice.json" > "$tmp/cr-slice2.json"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/cr-slice2.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" --pr-files "$tmp/cr/pr-files.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" | grep -m1 '^{')"
+check "slice_verdict_keep_revert_open: a CodeRabbit metric is read from the bundle reviews inside the window" "$(slice_verdict T-1)" "keep"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
