@@ -21,6 +21,7 @@
 set -uo pipefail
 
 unset SUITE_LOCK_WAIT
+export SUITE_SLOTS=1 SUITE_SANDBOX=off
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -1100,6 +1101,24 @@ if [ "$rc3b" -eq 2 ]; then
   pass "nested run against a foreign held lock -> still refused (rc 2)"
 else
   fail "foreign-lock pass-through leaked: expected rc 2 got $rc3b; output: $out3b"
+fi
+
+echo "== Case 3c: only a digits-only slot suffix counts as an inherited parent lock =="
+out3c=$(HIMMEL_SUITE_LOCK_HELD="$lock3b.2-other" SUITE_LOCK_DIR="$lock3b" \
+  bash "$RUNNER" "$sb3b" 2>&1)
+rc3c=$?
+if [ "$rc3c" -eq 2 ]; then
+  pass "inherited lock '<base>.2-other' -> still refused (rc 2)"
+else
+  fail "malformed slot suffix accepted: expected rc 2 got $rc3c; output: $out3c"
+fi
+out3d=$(HIMMEL_SUITE_LOCK_HELD="$lock3b.2" SUITE_LOCK_DIR="$lock3b" \
+  bash "$RUNNER" "$sb3b" 2>&1)
+rc3d=$?
+if [ "$rc3d" -eq 0 ]; then
+  pass "inherited lock '<base>.2' -> proceeds (rc 0)"
+else
+  fail "numeric slot suffix refused: expected rc 0 got $rc3d; output: $out3d"
 fi
 
 echo "== Case 4: SUITE_LOCK=0 bypasses a held lock =="
@@ -2986,6 +3005,69 @@ fi
 
 kill "$w25_helper_pid" 2>/dev/null
 wait "$w25_helper_pid" 2>/dev/null
+
+echo "== Case S1: a small run takes the fast lane past a held general slot =="
+sbS=$(new_sandbox)
+printf '#!/usr/bin/env bash\nexit 0\n' > "$sbS/test-small.sh"
+lockS="$sbS.lock"
+hold_slot() {
+  mkdir -p "$1"
+  printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' "$$" "$(this_host)" "$(date +%s)" > "$1/owner"
+}
+hold_slot "$lockS"
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS" bash "$RUNNER" "$sbS" 2>&1); rcS=$?
+if [ "$rcS" -eq 0 ]; then
+  pass "S1a: 1-suite run completes while the general slot is held"
+else
+  fail "S1a: expected rc 0 got $rcS; output: $outS"
+fi
+outS=$(SUITE_SLOTS=1 SUITE_LOCK_DIR="$lockS" bash "$RUNNER" "$sbS" 2>&1); rcS=$?
+if [ "$rcS" -eq 2 ]; then
+  pass "S1b: SUITE_SLOTS=1 keeps the single lock, no fast lane"
+else
+  fail "S1b: expected rc 2 got $rcS; output: $outS"
+fi
+hold_slot "$lockS.fast"
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS" bash "$RUNNER" "$sbS" 2>&1); rcS=$?
+if [ "$rcS" -eq 2 ] && grepq "$outS" -F "lock: $lockS.fast"; then
+  pass "S1c: a held fast lane refuses the next small run"
+else
+  fail "S1c: expected rc 2 naming the fast lock; got $rcS; output: $outS"
+fi
+
+echo "== Case S2: SUITE_SLOTS=2 allows two full runs and no third =="
+sbS2=$(new_sandbox)
+for i in 1 2 3 4 5 6; do printf '#!/usr/bin/env bash\nexit 0\n' > "$sbS2/test-$i.sh"; done
+lockS2="$sbS2.lock"
+hold_slot "$lockS2"
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F ' PASS: 6' && [ ! -d "$lockS2.2" ] && [ ! -d "$lockS2.fast" ]; then
+  pass "S2a: the second full run takes slot 2 and releases it"
+else
+  fail "S2a: rc=$rcS slot2=$(ls -d "$lockS2".* 2>/dev/null); output: $outS"
+fi
+hold_slot "$lockS2.2"
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+if [ "$rcS" -eq 2 ] && grepq "$outS" -F 'REFUSED'; then
+  pass "S2b: the third full run is refused"
+else
+  fail "S2b: expected rc 2 got $rcS; output: $outS"
+fi
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" SUITE_LOCK_WAIT=2 SUITE_LOCK_WAIT_INTERVAL=1 bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+if [ "$rcS" -eq 5 ]; then
+  pass "S2c: a queued third run expires with rc 5"
+else
+  fail "S2c: expected rc 5 got $rcS; output: $outS"
+fi
+( sleep 2; rm -rf "$lockS2.2" ) &
+rel_pid=$!
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" SUITE_LOCK_WAIT=30 SUITE_LOCK_WAIT_INTERVAL=1 bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+wait "$rel_pid" 2>/dev/null
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && [ -d "$lockS2" ]; then
+  pass "S2d: a queued run takes whichever slot frees first"
+else
+  fail "S2d: expected rc 0 after a wait, got $rcS; output: $outS"
+fi
 
 if [ -n "${LEAKED_PIDS:-}" ]; then
   printf '  NOTE  leaked pids from failed reaping:%s\n' "$LEAKED_PIDS"

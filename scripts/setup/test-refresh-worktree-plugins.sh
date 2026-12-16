@@ -145,6 +145,49 @@ rm -f "$HIMMEL_INSTALLED_PLUGINS_JSON"
 out="$(bash "$REFRESH" --path "$T/wt-stale")"; rc=$?
 check "no record: silent exit 0" "$rc:$out" "0:"
 
+if [ "$(id -u)" -ne 0 ]; then
+    fixture
+    chmod 000 "$HIMMEL_INSTALLED_PLUGINS_JSON"
+    out="$(bash "$REFRESH" --path "$T/wt-stale" 2>&1 >/dev/null)"; rc=$?
+    check "unreadable record: exits 1" "$rc" 1
+    case "$out" in *"cannot read"*"$HIMMEL_INSTALLED_PLUGINS_JSON"*) _pass "unreadable record: stderr names the record" ;; *) _fail "unreadable record: stderr names the record" "$out" ;; esac
+    out="$(bash "$REFRESH" --status-only --path "$T/wt-stale" 2>/dev/null)"
+    check "unreadable record: --status-only prints no token" "$out" ""
+    check "unreadable record, primary checkout: still silent exit 0" "$(bash "$REFRESH" --path "$PRIMARY" 2>&1; echo "rc=$?")" "rc=0"
+    chmod 600 "$HIMMEL_INSTALLED_PLUGINS_JSON"
+    mkdir "$T/noaccess"; fixture; cp "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/noaccess/ipj.json"; chmod 000 "$T/noaccess"
+    out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/noaccess/ipj.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+    chmod 700 "$T/noaccess"
+    check "record in a directory the user cannot search: exits 1" "$rc" 1
+    case "$out" in *"cannot read"*) _pass "record in a directory the user cannot search: says so" ;; *) _fail "record in a directory the user cannot search: says so" "$out" ;; esac
+    out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/missing-dir/ipj.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+    check "record whose directory does not exist: silent exit 0" "$rc:$out" "0:"
+    if mkfifo "$T/ipj.fifo" 2>/dev/null && [ -p "$T/ipj.fifo" ]; then
+        HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj.fifo" bash "$REFRESH" --path "$T/wt-stale" >/dev/null 2>&1 & fp=$!
+        for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$fp" 2>/dev/null || break; sleep 0.2; done
+        if kill -0 "$fp" 2>/dev/null; then
+            exec 9<>"$T/ipj.fifo"; exec 9>&-
+            kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null
+            _fail "record that is a FIFO: returns without blocking" "still running after 2s"
+        else wait "$fp"; check "record that is a FIFO: returns without blocking, exit 1" "$?" 1; fi
+    fi
+    check "unreadable record: nothing was backed up" "$(baks | wc -l | tr -d ' ')" 0
+    check "unreadable record: record untouched" "$(versions "$HIMMEL_INSTALLED_PLUGINS_JSON" "$T/wt-stale" himmel-ops@himmel)" "project:0.4.240,local:0.4.240"
+fi
+
+fixture
+mkdir "$T/ipj-dir"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-dir" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record that is a directory: exits 1" "$rc" 1
+case "$out" in *"not a regular file"*) _pass "record that is a directory: says it is not a regular file" ;; *) _fail "record that is a directory: says it is not a regular file" "$out" ;; esac
+ln -s "$T/ipj-loop" "$T/ipj-loop"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-loop" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record that is a symlink loop: exits 1" "$rc" 1
+ln -s "$T/ipj-missing-target" "$T/ipj-dangling"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-dangling" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record that is a dangling symlink: exits 1" "$rc" 1
+
+
 out="$(bash "$REFRESH" --bogus 2>&1)"; rc=$?
 check "unknown argument: exit 2" "$rc" 2
 
@@ -154,6 +197,30 @@ entries_json() {
         {"scope":$u,"version":"0.4.240","projectPath":$p}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
 }
 left() { jq -r --arg p "$1" '[.plugins["himmel-ops@himmel"][] | select(.projectPath == $p)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON"; }
+mkdir -p "$T/optdir"
+git -C "$PRIMARY" worktree add -q "$T/optdir/--check" -b optcheck
+entries_json "$T/optdir/--check" project
+out="$(cd "$T/optdir" && bash "$REFRESH" --path --check 2>&1)"; rc=$?
+check "--path --check: exit 2, never taken as a path" "$rc" 2
+check "--path --check: the entry was not pruned" "$(left "$T/optdir/--check")" 1
+out="$(cd "$T/optdir" && bash "$REFRESH" --path --status-only 2>&1)"; rc=$?
+check "--path --status-only: exit 2" "$rc" 2
+out="$(bash "$REFRESH" --path 2>&1)"; rc=$?
+check "--path with no value: exit 2" "$rc" 2
+git -C "$PRIMARY" worktree add -q "$T/optdir/--chek" -b optchek
+entries_json "$T/optdir/--chek" project
+out="$(cd "$T/optdir" && bash "$REFRESH" --path --chek 2>&1)"; rc=$?
+check "--path --chek (a mistyped option): exit 2, never taken as a path" "$rc" 2
+check "--path --chek: the entry was not pruned" "$(left "$T/optdir/--chek")" 1
+fixture
+ln -s "$T/ipj-loopdir" "$T/ipj-loopdir"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-loopdir/installed_plugins.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record under a looping directory symlink: exits 1" "$rc" 1
+case "$out" in *"not a directory"*) _pass "record under a looping directory symlink: says so" ;; *) _fail "record under a looping directory symlink: says so" "$out" ;; esac
+: > "$T/ipj-notdir"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipj-notdir/installed_plugins.json" bash "$REFRESH" --path "$T/wt-stale" 2>&1)"; rc=$?
+check "record under a regular file used as a directory: exits 1" "$rc" 1
+
 
 mkdir -p "$PRIMARY/.git/modules/sub" "$T/sub"
 echo "gitdir: $PRIMARY/.git/modules/sub" > "$T/sub/.git"
@@ -177,8 +244,10 @@ check "empty --path: exit 2" "$rc" 2
 mkdir -p "$T/dash" "$T/empty"
 git -C "$PRIMARY" worktree add -q "$T/dash/-P" -b dashp
 entries_json "$T/dash/-P" project
-(cd "$T/dash" && bash "$REFRESH" --path -P >/dev/null)
-check "--path -P is a directory, not a cd option: pruned" "$(left "$T/dash/-P")" 0
+(cd "$T/dash" && bash "$REFRESH" --path -P >/dev/null 2>&1); rc=$?
+check "--path -P is an option-like value: exit 2, entry kept" "$rc:$(left "$T/dash/-P")" "2:1"
+(cd "$T/dash" && bash "$REFRESH" --path ./-P >/dev/null)
+check "--path ./-P is a directory, not a cd option: pruned" "$(left "$T/dash/-P")" 0
 
 entries_json "$T/wt-stale" project
 out="$(cd "$T/empty" && CDPATH="$T" bash "$REFRESH" --path wt-stale)"; rc=$?

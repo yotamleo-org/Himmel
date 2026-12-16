@@ -111,6 +111,11 @@ For the sources, authors and licences behind the team's tools, see
   Before closing it, check that the plan is in the epic body, the eval
   artifacts are in the state repo (not a session scratchpad), the release
   versions are set, and the chief has been told it is the single writer.
+- **Proofs that need a contributor's setup.** A proof that needs an environment
+  we do not have, such as a Mac, is run by the outside contributor who has it.
+  The chief asks in a comment on their pull request, or over the bot-to-bot
+  bridge once it exists. A ticket waiting on such a proof names the contributor
+  and the ask.
 
 ## Chief vs. `/afk-shift`
 

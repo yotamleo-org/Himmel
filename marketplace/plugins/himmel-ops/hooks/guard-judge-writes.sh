@@ -43,9 +43,9 @@
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
 #       - claude-<uid>/ under the disk temp root or the legacy scratch root (judge-dir.sh's j<PR> scratch),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
-#         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
-#         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports
-#         both). An unset or malformed binding allows nothing under the root.
+#         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/, the one file $HIMMEL_CONSOLE_JUDGE_DOC
+#         and its "-judge-<qid>b-" successor (exported by headed-arm-worker.sh
+#         --judge). An unset or malformed binding allows nothing under the root.
 #     With HANDOVER_DIR unset only the cache and /tmp scratch are allowed.
 #     A symlink that does not resolve is denied, never judged by its own path.
 #
@@ -114,8 +114,14 @@ has_word() {
 
 resolve() {
     local p="$1" parent leaf r
+    case "$p" in *$'\n'*) return 1 ;; esac
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a missing-leaf fallback below needs the raw readlink exit status
-    r=$(readlink -f -- "$p" 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+    if r=$(readlink -f -- "$p" 2>/dev/null && printf x); then
+        r=${r%x}
+        r=${r%$'\n'}
+        case "$r" in *$'\n'*) return 1 ;; esac
+        [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+    fi
     case "$p" in */) return 1 ;; esac
     [ -L "$p" ] && return 1
     leaf="${p##*/}"
@@ -123,7 +129,11 @@ resolve() {
     [ -n "$parent" ] || parent="/"
     [ -d "$parent" ] || return 1
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; the guard must fail closed with no sourced dependency
-    r=$(readlink -f -- "$parent" 2>/dev/null) && [ -n "$r" ] || return 1
+    r=$(readlink -f -- "$parent" 2>/dev/null && printf x) || return 1
+    r=${r%x}
+    r=${r%$'\n'}
+    case "$r" in *$'\n'*) return 1 ;; esac
+    [ -n "$r" ] || return 1
     [ "$r" = "/" ] && r=""
     printf '%s\n' "$r/$leaf"
 }
@@ -235,6 +245,9 @@ case "$tool" in
         path=$(printf '%s' "$input" | jq -r --arg f "$field" '.tool_input[$f] // .tool_input.file_path' 2>/dev/null) \
             || deny "unparseable-payload" "cannot read path"
 
+        path_has_nl=$(printf '%s' "$input" | jq -r --arg f "$field" '(.tool_input[$f] // .tool_input.file_path) | contains("\n")') \
+            || deny "unparseable-payload" "cannot read path"
+        [ "$path_has_nl" = "false" ] || deny "write-outside" "newline in path"
         case "$path" in
             /*) ;;
             *) deny "write-outside" "relative path" ;;
@@ -308,6 +321,15 @@ case "$tool" in
                     if [ -n "$own_doc" ] && [ "$resolved" = "$own_doc" ]; then
                         case "${resolved##*/}" in
                             *-judge-*.md) exit 0 ;;
+                        esac
+                    fi
+                    if [ -n "$own_doc" ] && [ -n "$own_qid" ]; then
+                        own_base=${own_doc##*/}
+                        case "$own_base" in
+                            *-judge-"$own_qid"-*.md)
+                                succ_base="${own_base%%-judge-"$own_qid"-*}-judge-${own_qid}b-${own_base#*-judge-"$own_qid"-}"
+                                [ "$resolved" != "${own_doc%/*}/$succ_base" ] || exit 0
+                                ;;
                         esac
                     fi
                     ;;
