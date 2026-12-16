@@ -183,6 +183,9 @@ gate "$ORPH4" refs/heads/graph-data
 check_eq "a parentless tip bound for graph-data passes" 0 "$GATE_RC"
 gate "$ORPH4" refs/heads/feat/orphan
 gate_refuses "a parentless tip bound for another ref is refused"
+CHILD="$(gitq -C "$WT" commit-tree "$ORPH4^{tree}" -p "$ORPH4" -m child)"
+gate "${CHILD:?}" refs/heads/graph-data
+gate_refuses "unrelated history with a parent is refused for graph-data"
 gate 0000000000000000000000000000000000000001 refs/heads/graph-data
 gate_refuses "a tip that is not a commit is refused"
 WORK_TIP="$(git -C "$WT" rev-parse HEAD)"
