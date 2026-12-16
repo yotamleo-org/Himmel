@@ -582,16 +582,19 @@ function applyBehaviourConfig(values, opts = {}) {
   if (envFile) {
     try { original = fs.readFileSync(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   }
-  const unclosed = [];
-  (original || '').split(/\r?\n/).forEach((line, i) => {
-    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
-    if (!match) return;
+  let unclosed;
+  for (const [i, text] of (original || '').split(/\r?\n/).entries()) {
+    const match = text.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/s);
+    if (!match) continue;
     const value = match[2];
     if ((value[0] === '"' && !/^"(?:[^"\\]|\\.)*"(?:\s*(?:#.*)?)?$/.test(value))
-      || (value[0] === "'" && !/^'[^']*'(?:\s*(?:#.*)?)?$/.test(value))) unclosed.push({ key: match[1], line: i + 1 });
-  });
-  if (unclosed.length) {
-    const [{ key, line }] = unclosed;
+      || (value[0] === "'" && !/^'[^']*'(?:\s*(?:#.*)?)?$/.test(value))) {
+      unclosed = { key: match[1], line: i + 1 };
+      break;
+    }
+  }
+  if (unclosed) {
+    const { key, line } = unclosed;
     const editor = process.env.EDITOR || 'vi';
     const jump = /(^|\/)(vi|vim|nvim|nano|emacs)(\s|$)/.test(editor) ? `+${line} ` : '';
     const err = new Error(`legacy .env has an unclosed quote at ${key} (line ${line}), or text after its closing quote; nothing migrated, the file is unchanged, and no value was printed or copied to config. `

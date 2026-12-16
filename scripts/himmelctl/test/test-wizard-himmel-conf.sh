@@ -234,6 +234,13 @@ async function main() {
     try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { multi = e; }
     assert(multi && multi.recoverable && /CR_PROFILE \(line 1\)/.test(multi.message), 'the opening line is the one named');
     assert(!multi.message.includes('QUJDcontinuation'), 'a continuation line is never named as a key');
+    for (const sep of ['\r', ' ', ' ']) {
+      fs.writeFileSync(envFile, `CR_PROFILE="open${sep}rest\nSensitiveSuffix="\n`);
+      let odd;
+      try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { odd = e; }
+      assert(odd && odd.recoverable && /CR_PROFILE \(line 1\)/.test(odd.message), 'an opening line with an odd separator is still the one named');
+      assert(!odd.message.includes('SensitiveSuffix'), 'its continuation is never named');
+    }
   });
   await test('the real wizard turns an unclosed legacy quote into guidance, not a stack trace, in preview and apply', () => {
     const dir = fixture('wizard-unclosed');
