@@ -23,7 +23,7 @@ bc="$tree/scripts/api-lane/bulk-call.sh"
 printf '#!/usr/bin/env bash\n: > %q\nexec sleep 60\n' "$w/called" > "$tree/scripts/api-lane/claude-api.sh"
 echo 'an unquoted expansion' > "$w/class.md"
 echo "$w/class.md" > "$w/paths.txt"
-show() { sed "s|$w|<scratch>|g;s/^/   /"; }
+show() { local l; while IFS= read -r l || [ -n "$l" ]; do printf '   %s\n' "${l//"$w"/<scratch>}"; done; }
 bad=""
 echo "== a real running call; its pid file names another process that has the lock file open on fd 9"
 id=ev7252

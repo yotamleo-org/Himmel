@@ -3071,6 +3071,16 @@ test('scrub stubs: a tool-free call whose scratch directory falls inside the che
   assert.ok(scrubCwds(f)[0].includes('/checkout/sub/claude-api-cwd.'), scrubCwds(f)[0]);
 });
 
+test('a relative or leading-hyphen TMPDIR falls back to /tmp', () => {
+  for (const TMPDIR of ['-up.', 'rel']) {
+    const f = fixture();
+    const co = scrubCheckout(f);
+    const r = f.run(f.good, { STUB_SCRUB: '1', TMPDIR }, { cwd: co });
+    assert.equal(r.status, 0, `${TMPDIR}: ${r.stderr}`);
+    assert.match(scrubCwds(f)[0], /\/tmp\/claude-api-cwd\./, TMPDIR);
+  }
+});
+
 test('scrub stubs: nothing is removed when git cannot say whether the file is tracked', () => {
   const f = fixture();
   const co = scrubCheckout(f);
