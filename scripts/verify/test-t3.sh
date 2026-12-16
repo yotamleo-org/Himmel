@@ -154,6 +154,8 @@ printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name"
     "$DEAD_CK" "$DEAD_UP" "$LIVE_CK" "$DEADPID" "$DEADPID" >"$TMP/prune.json"
 : >"$TMP/deleted.txt"
 HIMMEL_TART_BIN="$TMP/bin/tart-prune" TART_FIXTURE="$TMP/prune.json" TART_DELETED="$TMP/deleted.txt" inlib 'be_acquire macos-tart' >/dev/null 2>&1
+ACQRC=$?
+check "macOS acquire succeeds after pruning" test "$ACQRC" = 0
 check "macOS acquire deletes a dead-pid checkpoint clone" grep -qx "$DEAD_CK" "$TMP/deleted.txt"
 check "macOS acquire deletes a dead-pid upgrade checkpoint clone" grep -qx "$DEAD_UP" "$TMP/deleted.txt"
 check "macOS acquire keeps a live-pid checkpoint clone" refuses grep -qx "$LIVE_CK" "$TMP/deleted.txt"

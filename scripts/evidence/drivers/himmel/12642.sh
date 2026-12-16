@@ -33,8 +33,10 @@ printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name"
 echo "== macOS acquire with a dead-pid clone, a live-pid clone and two unrelated VMs"
 HIMMEL_VERIFY_HOME="$w/verify" HIMMEL_TART_BIN="$w/tart" FIXTURE="$w/list.json" DELETED="$w/deleted" \
     bash -c '. "$1" && be_acquire macos-tart' _ "$lib" >/dev/null 2>&1
+acquire_rc=$?
 kill "$live" 2>/dev/null
 wait "$live" 2>/dev/null
+[ "$acquire_rc" = 0 ] || fail "the macOS acquire exited $acquire_rc"
 
 echo "deleted:"
 sed 's/^/  /' "$w/deleted"
