@@ -693,6 +693,9 @@ deny "rg -d with a deep bound" "rg -d 5 TODO ~/himmel_tmp"
 deny "find behind a path-qualified timeout" "/usr/bin/timeout 30 find ~/himmel_tmp -type f"
 deny "find behind a path-qualified nice with an option value" "/usr/bin/nice -n 5 find ~/himmel_tmp -type f"
 allow "a bounded find behind a path-qualified timeout" "/usr/bin/timeout 30 find ~/himmel_tmp -maxdepth 1"
+deny "find behind time -f" "/usr/bin/time -f '%e' find ~/himmel_tmp -type f"
+deny "find behind time -o" "/usr/bin/time -o out.txt find ~/himmel_tmp -type f"
+deny "find behind time --format" "/usr/bin/time --format '%e' find ~/himmel_tmp -type f"
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then
