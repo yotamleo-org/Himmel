@@ -164,11 +164,11 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       }
       if (item.id === 'jira-env-keys' && probe.templatePlaceholder) {
         severity = 'n/a';
-        detail = 'not configured (template placeholder) — opt-in (Jira integration: replace the JIRA_BASE_URL placeholder and set JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY to use the Jira CLI)';
+        detail = 'not configured (template placeholder) — opt-in (Jira integration: replace the JIRA_BASE_URL placeholder and set JIRA_EMAIL, JIRA_PROJECT_KEY in ~/.himmel/himmel.conf, and JIRA_API_TOKEN in the keyring or <himmel>/.env, to use the Jira CLI)';
       }
       if (item.id === 'jira-env-keys' && !probe.templatePlaceholder && (probe.cleanAbsence || trackerIsExplicitlyNotJira(targetPath))) {
         severity = 'n/a';
-        detail = `${probe.detail} — opt-in (Jira integration: add JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY to <himmel>/.env to use the Jira CLI)`;
+        detail = `${probe.detail} — opt-in (Jira integration: set JIRA_BASE_URL, JIRA_EMAIL, JIRA_PROJECT_KEY in ~/.himmel/himmel.conf (himmelctl install or the Setup page writes it) and JIRA_API_TOKEN in the keyring or <himmel>/.env to use the Jira CLI)`;
       }
       if (item.id === 'bitbucket-cli-build' && !targetUsesBitbucket(targetPath)) {
         severity = 'n/a';

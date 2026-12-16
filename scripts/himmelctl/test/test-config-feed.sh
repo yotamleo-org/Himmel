@@ -139,8 +139,8 @@ jq -e '[.rows[]|select(.id=="doctor:C3-luna")]|length==1' "$out" >/dev/null || f
 reg_n=$(jq '.flags|length' "$repo_root/scripts/himmelctl/lib/bypass-flags.json" 2>/dev/null || echo 0)
 [ "$reg_n" -gt 0 ] || fail "bypass-flags.json missing or empty"
 [ "$(jq '[.rows[]|select(.source=="flag")]|length' "$out")" -eq "$reg_n" ] || fail "flag rows != registry"
-sec_n=$(jq '.secrets|length' "$repo_root/scripts/himmelctl/lib/secrets-manifest.json")
-[ "$(jq '[.rows[]|select(.source=="secret")]|length' "$out")" -eq "$sec_n" ] || fail "secret rows != manifest"
+sec_n=$(( $(jq ".secrets|length" "$repo_root/scripts/himmelctl/lib/secrets-manifest.json") + $(node -e "console.log(require(process.argv[1]).CONFIG_SETTINGS.length)" "$repo_root/scripts/himmelctl/lib/secret-store.js") ))
+[ "$(jq '[.rows[]|select(.source=="secret")]|length' "$out")" -eq "$sec_n" ] || fail "secret rows != manifest plus himmel.conf settings"
 [ "$(jq '[.rows[]|select(.source=="plugin")]|length' "$out")" -eq 2 ] || fail "plugin rows != 2 optional"
 [ "$(jq '[.rows[]|select(.source=="lane")]|length' "$out")" -eq 2 ] || fail "lane rows != 2"
 [ "$(jq '[.rows[]|select(.source=="initiative")]|length' "$out")" -eq 7 ] || fail "initiative rows != 7"
