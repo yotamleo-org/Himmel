@@ -5,9 +5,7 @@
 # process table is a PATH `ps` stub over a fixture; nothing live is read and
 # nothing is signalled.
 #
-# PLATFORM GUARD: Linux-only (procps `ps`), like the
-# rest of the handover wrap tooling it gates; this Bash 3.2 suite exercises
-# that platform-specific script.
+# PLATFORM GUARD: Linux procps ps and macOS BSD ps, both stubbed by fixtures.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -741,6 +739,27 @@ p7_mode fail
 out="$(p7_run)"; rc=$?
 eq '11532-chief-doc-ready-bullet: a chief doc carrying a READY bullet is exempt before any gh read (rc 0 even with gh failing)' 0 "$rc"
 p7_mode merged
+
+cat > "$W/bsd.txt" <<'FIX'
+    1     0 01-20:20:33 /sbin/launchd
+  101     1 01-20:20:30 /usr/libexec/UserEventAgent (System)
+ 5000     1    05:00:00 /Users/u/.local/bin/claude --output-format stream-json --model claude-sonnet-5-5
+ 5001  5000    05:00:00 caffeinate -i -w 5000
+ 5002  5000    05:00:00 /bin/sh -c read -r _ <&4 || exit 1\012exec 4<&-\012{ trap '' TERM; PATH=/usr/bin:/bin
+ 5003  5000    04:59:50 /bin/zsh -c source /Users/u/.claude/shell-snapshots/snapshot-zsh-1-a.sh && eval 'bash scripts/handover/wrap-subtree-check.sh'
+ 5004  5003       00:00 bash scripts/handover/wrap-subtree-check.sh
+FIX
+bsd_run() { PATH="$W/bin:$PATH" PS_FIXTURE="$W/bsd.txt" WRAP_SUBTREE_SELF=5004 bash "$SUT" "$@"; }
+out="$(bsd_run 5000 2>&1)"; rc=$?
+eq 'bsd-ps fixture: left-padded columns, HH:MM:SS and D-HH:MM:SS etimes parse, caffeinate ignored: rc 0' 0 "$rc"
+contains 'bsd-ps fixture: CLOSABLE with the session caffeinate and the session-start child ignored' "$out" 'CLOSABLE: no non-harness process under claude pid 5000 (2 harness-owned children ignored)'
+out="$(bsd_run 2>&1)"; rc=$?
+contains 'bsd-ps fixture: the session is found by walking up from self' "$out" 'CLOSABLE: no non-harness process under claude pid 5000'
+printf ' 5100  5000 03-04:05:06 sleep 600\n 5101  5000    12:34 sleep 700\n' >> "$W/bsd.txt"
+out="$(bsd_run 5000 2>&1)"; rc=$?
+eq 'bsd-ps fixture: a live worker child is still withheld: rc 1' 1 "$rc"
+contains 'bsd-ps fixture: the D-HH:MM:SS etime is echoed verbatim' "$out" 'pid=5100 ppid=5000 etime=03-04:05:06 cmd=sleep 600'
+contains 'bsd-ps fixture: the MM:SS etime is echoed verbatim' "$out" 'pid=5101 ppid=5000 etime=12:34 cmd=sleep 700'
 
 kill_hits="$(grep -v '^[[:space:]]*#' "$SUT" | grep -E '(^|[[:space:];&|(])(kill|pkill|killall)[[:space:]]')"
 if [ -n "$kill_hits" ]; then
