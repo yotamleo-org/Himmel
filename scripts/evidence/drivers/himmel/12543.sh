@@ -12,9 +12,9 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 echo "1. bash scripts/cr/test-critic-first-pass.sh (codex-route rows)"
 out="$(bash scripts/cr/test-critic-first-pass.sh 2>&1)"
-printf '%s\n' "$out" | grep -E '^(ok|FAIL) - (T[0-9]+ |no codex-path row )'
+printf '%s\n' "$out" | grep -E '^(ok|FAIL) - (T[0-9]+ |no codex-path row |no row outside )'
 
 printf '%s\n' "$out" | grep -q '^ok - T1 hermes is never called$' || fail "the codex row does not take the codex route at this ref"
-if printf '%s\n' "$out" | grep -qE '^FAIL - (T[0-9]+ |no codex-path row )'; then fail "a codex-route row failed"; fi
+if printf '%s\n' "$out" | grep -qE '^FAIL - (T[0-9]+ |no codex-path row |no row outside )'; then fail "a codex-route row failed"; fi
 printf '%s\n' "$out" | grep -q '^ok - no codex-path row called hermes$' || fail "the suite did not reach its end"
 echo "EVIDENCE-CLAIM holds"
