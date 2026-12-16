@@ -4,7 +4,7 @@
 set -uo pipefail
 umask 077
 
-fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+fail() { local m="${1//$'\n'/ }"; echo "EVIDENCE-CLAIM fails: $m"; exit 1; }
 
 src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12643.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
