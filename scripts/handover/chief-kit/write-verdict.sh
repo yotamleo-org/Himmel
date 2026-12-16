@@ -215,7 +215,7 @@ case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3di
 . "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--question-file <path>]
        write-verdict.sh <qid> GO|NO-GO <head> --branch <name> --base <name> [--lane] --evidence-file <path>
        write-verdict.sh lane-pr<n> GO <head> --lane --bind --pr <n> --source-qid <qid>
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
@@ -232,10 +232,11 @@ case "$QID" in
 esac
 shift 3
 BASE="" SOURCE_QID="" LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
-ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION="" VERIFY_ROUTE=0
+ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION="" VERIFY_ROUTE=0 QUESTION=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
+        --question-file) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; QUESTION=$2; shift 2 ;;
         --verify-route) VERIFY_ROUTE=1; shift ;;
         --lane) LANE=1; shift ;;
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
@@ -567,6 +568,18 @@ if grep -Eq '^supersedes:' "$EVIDENCE"; then
     exit 2
 fi
 if [ "$ANSWER" = GO ]; then
+    if [ -n "$QUESTION" ]; then
+        { [ -f "$QUESTION" ] && [ -r "$QUESTION" ]; } || { echo "write-verdict: --question-file '$QUESTION' is not a readable file" >&2; exit 2; }
+        asked=$(tr '\n\r\t*`' '     ' < "$QUESTION" | tr -s ' ')
+        while IFS= read -r ruled; do
+            ruled=$(printf '%s' "$ruled" | tr '\r\t*`' '    ' | tr -s ' ' | sed 's/^repeat-ruling: *//; s/[ .]*$//')
+            case "$asked" in
+                *"${ruled:-repeat-ruling:}"*)
+                    echo "write-verdict: the repeat-ruling: '$ruled' is copied from the question file; choose simplify, cut or defer and say why in your own words - nothing was written" >&2
+                    exit 2 ;;
+            esac
+        done < <(grep '^repeat-ruling:' "$EVIDENCE")
+    fi
     misplaced=$(tr -d '\r' < "$EVIDENCE" | awk '/^## / { past = 1; next } past && /^(- )?[^[:space:]]+@[^[:space:]]+ follow-up:[^[:space:]]+ attest:/ { print; exit }')
     if [ -n "$misplaced" ]; then
         echo "write-verdict: the carry line '$misplaced' sits after the ## Verdict block ends; put it among the first lines of the evidence, above any line that starts with '## '" >&2

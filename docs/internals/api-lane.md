@@ -480,6 +480,16 @@ Recommended, cheapest first:
 
 The measured per-run cost and cache read/write split for C is posted on the account C ticket after the one bounded run.
 
+## Repeat alert and accepted residuals
+
+`judge-call.sh` counts the signed NO-GOs with `finding:` lines for the PR or branch. When one file or
+known class reaches 3 heads it prints `JUDGE-REPEAT-ALERT` and exits 2 before any spend. Choose
+simplify, cut, defer or continue, then run the same command with `--repeat-note "<choice> <why>"`.
+
+A question may carry a `threat-model:` block and `accepted-residual:` lines. A gap they place out of
+scope is reported as `residual:`, not as a `finding:`. A GO's `repeat-ruling:` is the judge's own:
+`write-verdict.sh --question-file` refuses one copied from the question.
+
 ## Reading a commit during an API review
 
 Run `judge-call.sh` from the repository under review. For a ranked Gemini or OpenAI judge, the
