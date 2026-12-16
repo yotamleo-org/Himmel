@@ -31,15 +31,19 @@ passed="$(printf '%s\n' "$out" | sed -n 's/^SLICE passed=\([0-9]*\) failed=\([0-
 echo "2. the 7-day-cap row's far --until date, under a date that rejects -d like BSD date"
 real_date="$(command -v date)"
 mkdir -p "$work/bsd" || fail "no shim directory"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\nu=; v=; out=\nwhile [ $# -gt 0 ]; do case $1 in -d) echo "date: illegal option -- d" >&2; exit 1 ;; -u) u=-u ;; -v*) v=${1#-v} ;; +*) out=$1 ;; esac; shift; done\n[ -n "$v" ] || exec %s $u ${out:+"$out"}\nn=${v#+}; n=${n%%[dD]}\n%s -u -v+0d +%%s >/dev/null 2>&1 && exec %s $u -v"+${n}d" ${out:+"$out"}\nexec %s $u -d "$n days" ${out:+"$out"}\n' "$real_date" "$real_date" "$real_date" "$real_date" >"$work/bsd/date"
+cat >"$work/bsd/date" <<'SHIM'
+#!/bin/sh
+[ "$*" = "-u -v+30d +%F" ] || { echo "date: illegal option -- d" >&2; exit 1; }
+"$REAL_DATE" -u -d '+30 days' +%F 2>/dev/null || exec "$REAL_DATE" -u -v+30d +%F
+SHIM
 chmod +x "$work/bsd/date"
 line="$(sed -n '420p' "$suite")"
 # shellcheck disable=SC2016
 expr="$(printf '%s\n' "$line" | sed -n 's/.*--until "\(\$(date [^)]*)\)".*/\1/p')"
 [ -n "$expr" ] || fail "the far --until date expression is gone from the suite's line 420"
 [ "$(PATH="$work/bsd:$PATH" bash -c 'command -v date')" = "$work/bsd/date" ] || fail "the date shim is not the date the suite row resolves"
-far="$(PATH="$work/bsd:$PATH" bash -c "printf '%s' \"$expr\"" 2>"$work/far.err")"
-[[ $far =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { cat "$work/far.err"; fail "the far --until date did not build under a date without -d (got '$far')"; }
+far="$(PATH="$work/bsd:$PATH" REAL_DATE="$real_date" bash -c "printf '%s' \"$expr\"" 2>"$work/far.err")"
+expected="$("$real_date" -u -d '+30 days' +%F 2>/dev/null || "$real_date" -u -v+30d +%F)"
+[ -n "$expected" ] && [ "$far" = "$expected" ] || { cat "$work/far.err"; fail "the far --until date is not 30 days ahead under a date without -d (got '$far')"; }
 echo "far date built: ok"
 echo "EVIDENCE-CLAIM holds"
