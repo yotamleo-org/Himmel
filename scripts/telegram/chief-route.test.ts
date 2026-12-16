@@ -11866,14 +11866,19 @@ test("S1h-reset: the replay rejects a reset row recorded while an operator-criti
   const row = { v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "906", quote: SPEND, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) };
   appendFileSync(s1Ledger(t.specs), `${JSON.stringify(row)}\n`);
   expect(await status(t.specs)).toMatchObject({ epoch: 0, invalid: ["reset 906"], critical_open: [{ id: "O1", class: "spend-grant" }] });
-  const legacy = await roundTree(["- **O1** (major; operator-critical: spend-grant) the spec grants a spend"], []); decide(legacy.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
-  const legacyPath = join(legacy.specs, "decisions", "verbatim-decision-906-operator.txt");
-  appendFileSync(s1Ledger(legacy.specs), `${JSON.stringify({ ...row, ts: Date.UTC(2026, 10, 24), decision_path: legacyPath, decision_sha: sha(readFileSync(legacyPath, "utf8")) })}\n`);
-  expect(await status(legacy.specs), "control: a reset recorded before the writer refused open findings keeps its epoch").toMatchObject({ epoch: 1, invalid: [] });
   const clean = await roundTree(MAJOR, []); decide(clean.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
   const cleanPath = join(clean.specs, "decisions", "verbatim-decision-906-operator.txt");
   appendFileSync(s1Ledger(clean.specs), `${JSON.stringify({ ...row, decision_path: cleanPath, decision_sha: sha(readFileSync(cleanPath, "utf8")), ts: Date.now() })}\n`);
   expect(await status(clean.specs), "control: no open operator-critical finding").toMatchObject({ epoch: 1, invalid: [] });
+});
+
+test.each([0, null, undefined, Date.UTC(2026, 10, 24)])("S1h-reset: a reset row over an open critical stays refused when its ts is %s", async ts => {
+  const t = await roundTree(["- **O1** (major; operator-critical: spend-grant) the spec grants a spend"], []);
+  decide(t.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
+  const path = join(t.specs, "decisions", "verbatim-decision-906-operator.txt");
+  const row = { v: 1, ts, key: CAP_KEY, row: "reset", epoch: 1, decision: "906", quote: SPEND, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) };
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify(row)}\n`);
+  expect(await status(t.specs)).toMatchObject({ epoch: 0, invalid: ["reset 906"] });
 });
 
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {

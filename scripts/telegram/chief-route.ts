@@ -1007,7 +1007,12 @@ function extensionAim(rounds: Record<Kind, number>, latest: LatestReturns): Exte
   return { round: rounds[kinds[0]] + 1, kinds, lags: rounds[kinds[0]] < Math.max(rounds.spec, rounds.plan) };
 }
 const nextKinds = (maxRound: Record<Kind, number>, n: number): Kind[] => KINDS.filter(kind => maxRound[kind] + 1 === n);
-const RESET_OPEN_CRITICAL_REPLAY_FROM = Date.UTC(2026, 11, 16);
+const GRANDFATHERED_RESETS = new Set([
+  "10545 f6ad416eed092f307be1af3d97440231aa1a18b4dca08794729955be41c577de",
+  "10756 7f7f9cae3a9182240a268be4817231ad2eec05cbe218f9b8a7da1f88bed1b817",
+  "10913 acb338e5dfe792fe8313e9fa2d5ef9a9e00e1016fbdeeec0c1d2f88925fa1257",
+  "11041 f430ee4149aa3f509c937d7380e18445739b3c61aa22b2d65a5e8f65d45f07e8",
+]);
 function namedKinds(entries: unknown, latest: LatestReturns): Kind[] {
   if (!Array.isArray(entries)) return [];
   return KINDS.filter(kind => entries.some(e => !!e && typeof e === "object" && e.critic === kind && latest[kind].some(l => String(l.return_sha) === String(e.return_sha) && blockingOf(l).some(b => b.id === String(e.id)))));
@@ -1148,7 +1153,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
   const resetHolds = (q: Awaited<ReturnType<typeof quoteRule>> | null, d: string, r: LedgerRow, at: number) => {
     if (!q || "error" in q) return false;
     const fresh = !spent.numbers.has(d) && !spent.paths.has(q.path) && !spent.shas.has(q.sha);
-    return fresh && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && (Number(r.ts) < RESET_OPEN_CRITICAL_REPLAY_FROM || !openCriticalsBefore(at));
+    return fresh && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && (GRANDFATHERED_RESETS.has(`${key.replace(/^HIMMEL-/, "")} ${q.sha}`) || !openCriticalsBefore(at));
   };
   const restoreOf = (k: string) => restores.find(x => x.epoch === epoch && findingKey(x.row.id, x.row.return_sha) === k);
   const replayRestore = async (r: LedgerRow) => {
