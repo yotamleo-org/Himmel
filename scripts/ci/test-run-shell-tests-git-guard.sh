@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a sandboxed suite cannot change the host git dir, so a `git worktree
 # prune` inside it never deletes a sibling worktree's admin entry.
-# RUNNER overrides the runner under test (the evidence driver uses it).
 set -uo pipefail
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
