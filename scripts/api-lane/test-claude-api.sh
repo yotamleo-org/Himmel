@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 # API launcher fixtures, dummy secrets and a stub claude only. Also runs the
 # shift-spend readers (shift-spend.test.mjs): vendor-doc response fixtures, no live call.
-# Platform guard: bash + node on local files; Linux verified.
+# Platform guard: bash + node on local files; Linux and macOS verified.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - macOS lacks flock and /proc, which bulk-call.sh needs (the shift-spend readers need neither and still run)"
-  exec node --test "$REPO/scripts/api-lane/shift-spend.test.mjs"
-fi
 PARTS=3
 LOGS="$(mktemp -d -t test-claude-api.XXXXXX)" || exit 1
 trap 'rm -f "$LOGS"/*.log; rmdir "$LOGS"' EXIT

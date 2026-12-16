@@ -23,6 +23,7 @@ mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
 process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
+const FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0 ? 'flock' : join(HERE, '../lib/flock-fallback/flock');
 let nextId = process.pid * 10;
 
 const STUB = `#!/bin/bash
@@ -316,7 +317,7 @@ test('--cancel keeps the settle alive when the call already ended and the TERM l
   const mark = join(f.dir, 'post-call');
   const groupPidFile = join(f.dir, 'group-sentinel.pid');
   mkdirSync(post);
-  writeFileSync(join(post, 'node'), `#!/bin/bash\nif [[ " $* " == *outcome.mjs* ]]; then\n  hold='setTimeout(() => {}, 60000)'\n  "${process.execPath}" -e "$hold" >/dev/null 2>&1 &\n  tree_sentinel=$!\n  ( "${process.execPath}" -e "$hold" >/dev/null 2>&1 & echo $! > "${groupPidFile}" )\n  group_sentinel=$(cat "${groupPidFile}")\n  : > "${mark}"\n  wait $tree_sentinel\n  for _ in $(seq 1200); do\n    st=$(cut -d' ' -f3 /proc/$group_sentinel/stat 2>/dev/null) || break\n    [ -n "$st" ] && [ "$st" != Z ] || break\n    sleep 0.05\n  done\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  writeFileSync(join(post, 'node'), `#!/bin/bash\nif [[ " $* " == *outcome.mjs* ]]; then\n  hold='setTimeout(() => {}, 60000)'\n  "${process.execPath}" -e "$hold" >/dev/null 2>&1 &\n  tree_sentinel=$!\n  ( "${process.execPath}" -e "$hold" >/dev/null 2>&1 & echo $! > "${groupPidFile}" )\n  group_sentinel=$(cat "${groupPidFile}")\n  : > "${mark}"\n  wait $tree_sentinel\n  for _ in $(seq 1200); do\n    st=$(ps -o stat= -p $group_sentinel 2>/dev/null | cut -c1)\n    [ -n "$st" ] && [ "$st" != Z ] || break\n    sleep 0.05\n  done\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const env = { ...f.env, PATH: `${post}:${f.env.PATH}` };
   const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
@@ -369,7 +370,7 @@ test('--cancel never signals a reused pid: a stale pid file with a free lock is 
 test('--cancel signals only the process that holds the task lock, not a pid the pid file merely names', async () => {
   const f = fixture();
   const bystander = spawn('sleep', ['30'], { stdio: 'ignore' });
-  const holder = spawn('flock', [join(SCRATCH, `bulk-${f.id}.lock`), 'sleep', '30'], { stdio: 'ignore', detached: true });
+  const holder = spawn(FLOCK, [join(SCRATCH, `bulk-${f.id}.lock`), 'sleep', '30'], { stdio: 'ignore', detached: true });
   mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
   writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
   await new Promise((r) => setTimeout(r, 500));

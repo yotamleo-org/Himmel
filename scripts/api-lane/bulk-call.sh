@@ -63,6 +63,18 @@ kill_tree() {
   for p in $pids; do kill -KILL "$p" 2>/dev/null; done
 }
 
+# Is pid $1 the process holding $2 open on fd 9? /proc where it exists, lsof where it does not (macOS).
+lock_holder() {
+  local want got
+  if [ -d "/proc/$1/fd" ]; then
+    [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$2" ]
+  else
+    want="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
+    got="$(lsof -a -p "$1" -d 9 -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
+    [ -n "$got" ] && [ "$got" = "$want" ]
+  fi
+}
+
 [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && [ -z "${HIMMEL_CONSOLE_RELAY:-}" ] ||
   { echo "bulk-call: refusing - a chief worker or relay does not launch or cancel API calls on its own authority; ask your chief" >&2; exit 4; }
 
@@ -74,7 +86,7 @@ if [ "${1:-}" = "--cancel" ]; then
   if himmel_flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   P="$(cat "$ROOT/bulk-$2/pid" 2>/dev/null)"
   case "$P" in ''|*[!0-9]*) echo "bulk-call: task $2 has no pid yet" >&2; exit 3 ;; esac
-  [ "$(readlink "/proc/$P/fd/9" 2>/dev/null)" = "$ROOT/bulk-$2.lock" ] || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
+  lock_holder "$P" "$ROOT/bulk-$2.lock" || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
   kill -TERM "$P" || { echo "bulk-call: cannot signal task $2" >&2; exit 3; }
   echo "bulk-call: cancel sent to task $2"
   exit 0
