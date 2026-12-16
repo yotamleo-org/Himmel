@@ -10,7 +10,6 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup_error() { echo 'Judge policy fixture setup failed' >&2; exit 2; }
 
 [ -f scripts/evidence/drivers/himmel/12776.sh ] && [ -f scripts/lib/test-verify-judge-route.sh ] || setup_error
-unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
 
 account_home="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || setup_error
 [ -n "$account_home" ] && [ ! -e "$account_home/.himmel" ] || setup_error
