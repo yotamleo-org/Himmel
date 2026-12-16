@@ -17,7 +17,7 @@ export HOME="$work/home"
 mkdir -p "$co/scripts/handover" "$HOME" || setup_error
 cp -R scripts/lib "$co/scripts/lib" || setup_error
 cp -R scripts/handover/chief-kit "$co/scripts/handover/chief-kit" || setup_error
-co_git() { git -C "$co" -c user.name=t -c user.email=t@example.invalid "$@"; }
+co_git() { git -C "$co" -c user.name=t -c user.email=evidence "$@"; }
 co_git init -q || setup_error
 co_git add -A || setup_error
 co_git commit -qm fixture || setup_error
