@@ -439,7 +439,7 @@ consumers() { ( set -o pipefail; N="$1" awk 'BEGIN { n = ENVIRON["N"]; dir = (n 
   { c = $0; sub(/^[^:]*:[0-9]+:/, "", c); at = 0
     while ((i = index(substr(c, at + 1), n))) {
       at += i; head = substr(c, 1, at - 1); post = substr(c, at + length(n), 1)
-      if ((head !~ /[A-Za-z0-9_.+-]$/ || head ~ /[$][{][A-Za-z0-9_]+:?[-+=]$/) && (dir || post !~ /[A-Za-z0-9_.+-]/)) { sub(/:.*/, ""); print; next }
+      if ((head !~ /[A-Za-z0-9_.+-]$/ || head ~ /[$][{][^}]*:?[-+=]$/) && (dir || post !~ /[A-Za-z0-9_.+-]/)) { sub(/:.*/, ""); print; next }
     } }' "$list.g" | sort -u > "$list.n" ); }
 cut -d: -f1 "$list.g" > "$list.s" || run_all "source file list failed"
 sort -u "$list.s" > "$list.n" || run_all "source file sort failed"
