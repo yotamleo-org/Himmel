@@ -1157,17 +1157,22 @@ req_grant() {
 import hashlib, os, stat, sys
 path, want, grant = sys.argv[1:]
 fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
-if not stat.S_ISREG(os.fstat(fd).st_mode):
+st = os.fstat(fd)
+if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
     sys.exit(1)
-digest = hashlib.sha256()
-for block in iter(lambda: os.read(fd, 65536), b""):
-    digest.update(block)
-if digest.hexdigest() != want:
+orig = b"".join(iter(lambda: os.read(fd, 65536), b""))
+if hashlib.sha256(orig).hexdigest() != want:
     sys.exit(1)
 out = grant.encode()
 while out:
     out = out[os.write(fd, out):]
 os.fsync(fd)
+lst = os.lstat(path)
+if not stat.S_ISREG(lst.st_mode) or (lst.st_dev, lst.st_ino, lst.st_nlink) != (st.st_dev, st.st_ino, 1):
+    sys.exit(1)
+os.lseek(fd, 0, os.SEEK_SET)
+if b"".join(iter(lambda: os.read(fd, 65536), b"")) != orig + grant.encode():
+    sys.exit(1)
 PY
 }
 
