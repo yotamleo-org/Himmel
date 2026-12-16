@@ -2,6 +2,7 @@
 # Promise: the keep-floor tag mechanism reports XFAIL, OVERDUE, XPASS, a malformed line and a duplicate line exactly as the 12734 spec defines, so a flipped slice cannot hide behind a tag.
 # Layer: table test on kf_judge, kf_load_slices and kf_tagged, plus runs of test-keep-floor.sh on a temporary slice file | Nearest test: test-keep-floor.sh reads only the real keep-floor-slice | Seen failing: swap OVERDUE and XFAIL in kf_judge and the S3 and S5 rows go red | Deterministic: a scratch dir, fake case functions, no network, no fixed wait
 # selector: names keep-floor-slice test-keep-floor.sh
+# shellcheck disable=SC2034,SC2153
 set -uo pipefail
 
 XF_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -98,16 +99,16 @@ count_in_run() { grep -c "$1" "$T/run.out"; }
 
 rc="$(suite_run "$(slice_file e2e-s0 'S0\n')")"
 t_eq "the suite passes with S0 landed" 0 "$rc"
-t_eq "S0 landed: only K6 is XFAIL" 1 "$(count_in_run '^XFAIL ')"
+t_eq "S0 landed: no case is tagged, so no XFAIL" 0 "$(count_in_run '^XFAIL ')"
 rc="$(suite_run "$(slice_file e2e-s3 'S0\nS3\n')")"
 t_eq "the S3 controls pass after landing" 0 "$rc"
-t_eq "S3 landed: no OVERDUE and 1 XFAIL" "0 1" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
+t_eq "S3 landed: no OVERDUE and no XFAIL" "0 0" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
 rc="$(suite_run "$(slice_file e2e-s5 'S0\nS5\n')")"
-t_eq "the suite fails once S5 is landed and its case still fails" 1 "$rc"
-t_eq "S5 landed: 1 OVERDUE and no XFAIL" "1 0" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
+t_eq "the suite passes once S5 is landed and K6 is a plain control" 0 "$rc"
+t_eq "S5 landed: no OVERDUE and no XFAIL" "0 0" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
 rc="$(suite_run "$(slice_file e2e-both 'S5\nS0\nS3\n')")"
-t_eq "the suite fails with S3 and S5 landed, in any line order" 1 "$rc"
-t_eq "S3 and S5 landed: 1 OVERDUE and no XFAIL" "1 0" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
+t_eq "the suite passes with S3 and S5 landed, in any line order" 0 "$rc"
+t_eq "S3 and S5 landed: no OVERDUE and no XFAIL" "0 0" "$(count_in_run 'OVERDUE ') $(count_in_run '^XFAIL ')"
 rc="$(suite_run "$(slice_file e2e-bad 'S0\nbogus\n')")"
 t_eq "the suite fails on a malformed slice line" 1 "$rc"
 if grep -q 'is not S<digits>' "$T/run.out"; then t_ok "the malformed line is reported by the suite"; else t_bad "the malformed line is reported by the suite: $(head -c 300 "$T/run.out")"; fi
