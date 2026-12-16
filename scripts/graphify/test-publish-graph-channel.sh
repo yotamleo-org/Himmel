@@ -50,6 +50,12 @@ repos:
       - {id: template-version-push, name: template-version-push, language: system, entry: bash scripts/hooks/check-template-version.sh --pre-push, pass_filenames: false, always_run: true, stages: [pre-push]}
       - {id: security-reviewed, name: security-reviewed, language: system, entry: bash scripts/hooks/check-security-reviewed.sh, pass_filenames: false, always_run: true, stages: [pre-push]}
 YAML
+hook_block() { awk -v id="      - id: $1" '$0 == id { f = 1 } f && /^$/ { exit } f' "$REPO_ROOT/.pre-commit-config.yaml"; }
+for id in no-tmp-literal comment-gates-push test-ratchet-push host-file-read-sinks-push; do
+    block="$(hook_block "$id")"
+    [ -n "$block" ] || { echo "FAIL: no $id entry in .pre-commit-config.yaml"; exit 1; }
+    printf '%s\n' "$block" >> "$PRIMARY/.pre-commit-config.yaml"
+done
 printf '# alpha\n' > "$PRIMARY/alpha.md"
 gitq -C "$PRIMARY" add -A
 gitq -C "$PRIMARY" commit --quiet -m "chore: seed"
@@ -167,6 +173,36 @@ MIX2_OUT="$(BRANCH_NAME_OK=1 git -C "$WT" push origin "$ORPH3:refs/heads/feat/mi
 if [ "$MIX2_RC" -ne 0 ]; then ok "the same mixed push with the other ref first is refused"; else bad "a mixed push (other ref first) got through: $MIX2_OUT"; fi
 check_eq "graph-data did not move (other ref first)" "$GD_TIP" "$(tip)"
 if git -C "$BARE" rev-parse --verify --quiet refs/heads/feat/mixed >/dev/null; then bad "feat/mixed reached the remote (other ref first)"; else ok "feat/mixed is absent from the remote (other ref first)"; fi
+
+echo "comment-gates-push skips only a parentless tip bound for graph-data"
+GATE="$(hook_block comment-gates-push | awk '/^        pass_filenames:/ { f = 0 } f { sub(/^ +/, ""); printf "%s ", $0 } /^        entry: >-$/ { f = 1 }')"
+gate() { GATE_RC=0; GATE_OUT="$(cd "$WT" && PRE_COMMIT_TO_REF="$1" PRE_COMMIT_REMOTE_BRANCH="$2" bash -c "$GATE" 2>&1)" || GATE_RC=$?; }
+gate_refuses() { if [ "$GATE_RC" -ne 0 ]; then ok "$1"; else bad "$1 — rc 0: $GATE_OUT"; fi; }
+ORPH4="$(orphan four)"
+gate "$ORPH4" refs/heads/graph-data
+check_eq "a parentless tip bound for graph-data passes" 0 "$GATE_RC"
+gate "$ORPH4" refs/heads/feat/orphan
+gate_refuses "a parentless tip bound for another ref is refused"
+gate 0000000000000000000000000000000000000001 refs/heads/graph-data
+gate_refuses "a tip that is not a commit is refused"
+WORK_TIP="$(git -C "$WT" rev-parse HEAD)"
+gate "$WORK_TIP" refs/heads/graph-data
+check_eq "a clean branch passes" 0 "$GATE_RC"
+violation() {
+    mkdir -p "$(dirname "$WT/$2")"
+    printf '%s\n' "$3" > "$WT/$2"
+    gitq -C "$WT" add -A
+    gitq -C "$WT" commit --quiet --no-verify -m "test: violation"
+    for ref in refs/heads/feat/work refs/heads/graph-data; do
+        gate "$(git -C "$WT" rev-parse HEAD)" "$ref"
+        gate_refuses "$1 is refused for $ref"
+        check_has "$1 is named by its lint for $ref" "$4" "$GATE_OUT"
+    done
+    gitq -C "$WT" reset --quiet --hard "$WORK_TIP"
+}
+violation "a ceiling marker" note.txt "$(printf 'pony%s: x' tail)" "note.txt:1:"
+violation "a ticket key in a test file" scripts/test-key.sh "key=$(printf 'HIM%s-1' MEL)" "ticket id"
+violation "a new code comment" scripts/remark.sh "$(printf 'x=1\n%s plain remark' '#')" "check-new-comments"
 
 echo "a refusal from the chain is named once, with no guessed cause"
 printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":4}\n' "$SEED_SHA" > "$SRC/graph.json"
