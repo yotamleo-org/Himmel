@@ -673,6 +673,16 @@ check "pid alive: the third sweep moves it to done/ kept-alive" "$(rec_where "$S
 check "pid alive: the digest stub logged exactly one call" "$(lines "$DIGEST_LOG")" "1"
 kill "$LP" 2>/dev/null
 
+echo "ROW: pid lookup fails"
+reset_logs
+S="$W/state-nops"; DD="$W/docs-nops"; mkdir -p "$W/nops"
+printf '#!/bin/sh\nexit 1\n' > "$W/nops/ps"; chmod +x "$W/nops/ps"
+sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+check "pid lookup fails: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
+kill "$LP" 2>/dev/null
+
 echo "ROW: reused pid"
 reset_logs
 build_world n 1 0

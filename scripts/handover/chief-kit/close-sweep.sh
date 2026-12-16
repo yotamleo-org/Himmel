@@ -141,7 +141,7 @@ pid_gone() {
         [ -n "$cur" ] && [ "$cur" != "$2" ]
         return
     fi
-    cur=$(proc_start "$1") || return 0
+    cur=$(proc_start "$1") || { ! kill -0 "$1" 2>/dev/null; return; }
     [ -n "$2" ] || return 1
     [ "$cur" != "$2" ]
 }
