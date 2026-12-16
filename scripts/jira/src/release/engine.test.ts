@@ -507,6 +507,18 @@ describe('release engine', () => {
         expect(jira.writes).toBe(0);
       });
 
+      it.skipIf(RUNS_AS_ROOT)('is the request an identical ask returns, and files no second one', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        expect(request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' }).req).toBe(q.req);
+        expect(rows()).toBe(before);
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+      });
+
       it('is not reopened while its ruling is applied or receipted', async () => {
         await setup();
         mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);

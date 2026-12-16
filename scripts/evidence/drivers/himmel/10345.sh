@@ -12,7 +12,7 @@ trap 'chmod -R u+w "$w" 2>/dev/null; rm -rf "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
 
 cat > "$w/check.ts" <<'TS'
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -119,6 +119,9 @@ const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); c
   chmodSync(file, 0o444);
   await rmRun(s.ctx(), noJudge).catch(() => undefined);
   chmodSync(file, 0o644);
+  const lastOf = (name: string) => JSON.parse(readFileSync(join(s.ctx().dir, name), "utf8").trim().split("\n").at(-1) as string);
+  const stranded = lastOf("requests.jsonl").state.startsWith("ruled:") && lastOf("rulings.jsonl").phase === "void";
+  check("the fault leaves the ruling void and its request still ruled", stranded, [lastOf("rulings.jsonl").phase, lastOf("requests.jsonl").state]);
   const lines = await rmRun(s.ctx(), holdJudge).catch((e: Error) => [`threw ${e.message.slice(0, 60)}`]);
   const asked = lines.some((l: string) => l.startsWith(`HELD ${q.req}`));
   check("the next run after a fault between the void and the reopen takes the request to the judge", asked, lines);

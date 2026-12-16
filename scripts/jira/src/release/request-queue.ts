@@ -37,11 +37,13 @@ export function request(ctx: Ctx, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): 
 }
 
 export function fileRequest(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
-  const latest = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k));
+  const chain = readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k);
+  const latest = latestRequests(chain);
   const pullAgain = (r: RequestRow) => isPullRequest(r) && isPullRequest(o as RequestRow);
-  const dup = [...latest.values()].find((r) => (pending(r) || pullAgain(r)) && r.key === o.key && r.verb === o.verb
+  const voided = new Set(voidedRequests({ ...l, requests: chain }).map((q) => q.req));
+  const dup = [...latest.values()].find((r) => (pending(r) || voided.has(r.req) || pullAgain(r)) && r.key === o.key && r.verb === o.verb
     && r.from_v === o.from_v && r.to_v === o.to_v);
-  if (dup) return pending(dup) ? withRelation(ctx, l.k, dup, o) : dup;
+  if (dup) return pending(dup) || voided.has(dup.req) ? withRelation(ctx, l.k, dup, o) : dup;
   const same = unchangedRefusal(ctx, l, o);
   if (same) return same;
   const req = seq(`Q-${ctx.release}`, latest.keys());
