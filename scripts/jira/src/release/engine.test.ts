@@ -597,6 +597,27 @@ describe('release engine', () => {
         expect(moved.evidence).toMatchObject({ operator: 'O-R1-9999', operator_record: 'O-R1-9999' });
       });
 
+      it.skipIf(RUNS_AS_ROOT)('refuses an ask whose citation and record pointer name different operators, filing nothing and changing nothing', async () => {
+        await strand();
+        const first = requestWithWords(ctx(), ask(), { decision: '9', words: WORDS, pointer: true });
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        const clash = ask({ operator: 'O-R1-1111', operator_record: 'O-R1-2222' });
+        expect(() => request(ctx(), clash)).toThrow(/one ask names one operator/);
+        expect(() => request(ctx(), ask({ ...clash.evidence, chief_placement: { reason: 'x' } }))).toThrow(/one ask names one operator/);
+        expect(() => request(ctx(), { ...clash, key: 'K-9' })).toThrow(/one ask names one operator/);
+        expect(rows()).toBe(before);
+        expect(first.request.evidence).toMatchObject({ operator: first.operator.id, operator_record: first.operator.id });
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('drops a record pointer the caller supplies unless the pointer option asks for one', async () => {
+        await strand();
+        const got = requestWithWords(ctx(), ask({ operator_record: 'O-R1-9999' }), { decision: '9', words: WORDS });
+        const evidence = got.request.evidence as { operator?: string; operator_record?: string };
+        expect(evidence.operator).toBe(got.operator.id);
+        expect(evidence.operator_record).toBeUndefined();
+      });
+
       it.skipIf(RUNS_AS_ROOT)('is refused for the release manager before anything is withdrawn', async () => {
         const { q } = await strand();
         expect(() => requestWithWords(ctx(rmEnv), ask(), { decision: '9', words: WORDS })).toThrow(/the chief writes requests/);

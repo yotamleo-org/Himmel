@@ -26,7 +26,16 @@ function activeFor(ctx: Ctx, l: Loaded, o: Pick<RequestRow, 'key' | 'verb' | 'fr
   return active;
 }
 
+function refuseContradiction(o: Pick<RequestRow, 'evidence'>): void {
+  const inOp = citedOperator(o as RequestRow);
+  const inRec = pointerOf(o);
+  if (inOp !== undefined && inRec !== undefined && inOp !== inRec) {
+    throw new Error(`release request: the citation names ${String(inOp)} but the record pointer names ${String(inRec)}; one ask names one operator`);
+  }
+}
+
 function requestLocked(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+  refuseContradiction(o);
   const placement = ((o.evidence ?? {}) as Record<string, unknown>).chief_placement;
   if (placement !== undefined) {
     const [waiting] = activeFor(ctx, l, o);
@@ -47,6 +56,7 @@ export function request(ctx: Ctx, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): 
 }
 
 export function fileRequest(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+  refuseContradiction(o);
   const chain = readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k);
   const latest = latestRequests(chain);
   const pullAgain = (r: RequestRow) => isPullRequest(r) && isPullRequest(o as RequestRow);
@@ -134,7 +144,8 @@ export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 
       ? withdrawLocked(ctx, l, { req: dup.req, reason: `refiled citing the operator's words (${operator.id})`, by: operator.id })
       : null;
     const carried = withdrawn && dup && relationOf(row) === '{}' ? JSON.parse(relationOf(dup)) as Record<string, unknown> : {};
-    const evidence = { ...carried, ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id, ...(o.pointer ? { operator_record: operator.id } : {}) };
+    const { operator_record: _given, ...given } = (row.evidence ?? {}) as Record<string, unknown>;
+    const evidence = { ...carried, ...given, operator: operator.id, ...(o.pointer ? { operator_record: operator.id } : {}) };
     return { operator, withdrawn, request: requestLocked(ctx, l, { ...row, why: `${row.why} (operator words: ${operator.id})`, evidence }) };
   });
 }
