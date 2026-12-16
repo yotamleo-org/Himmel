@@ -13,21 +13,21 @@ w="$(mktemp -d "${HOME:?}/ev-10380.XXXXXX")" || fail "no scratch directory" # pr
 trap 'rm -rf "$w"' EXIT
 
 root="$w/handovers"
-mkdir -p "$root/u/himmel/verdicts/J1" "$w/home/.cache/himmel/verdicts/J1" || fail "fixture folders"
-own="$root/u/himmel/PROJ-1-judge-J1-2026-10-06.md"
+mkdir -p "$root/u/himmel/verdicts/J1" "$w/judge-home" || fail "fixture folders"
+own="$root/u/himmel/a-judge-J1-x.md"
 
 write_rc() {
     local payload rc
     payload="$(jq -nc --arg p "$1" '{tool_name:"Write", tool_input:{file_path:$p, content:"x"}}')"
-    printf '%s' "$payload" | env HOME="$w/home" HANDOVER_DIR="$root" HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_DOC="$own" HIMMEL_CONSOLE_JUDGE_QID=J1 bash "$hook" >/dev/null 2>&1
+    printf '%s' "$payload" | env HOME="$w/judge-home" HANDOVER_DIR="$root" HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_DOC="$own" HIMMEL_CONSOLE_JUDGE_QID=J1 bash "$hook" >/dev/null 2>&1
     rc=$?
     printf '%s' "$rc"
 }
 
-succ_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-J1b-2026-10-06.md")"
-other_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-X-2026-10-06.md")"
-twice_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-J1bb-2026-10-06.md")"
-nl_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-J1b-2026-10-06.md"$'\n')"
+succ_rc="$(write_rc "$root/u/himmel/a-judge-J1b-x.md")"
+other_rc="$(write_rc "$root/u/himmel/a-judge-X-x.md")"
+twice_rc="$(write_rc "$root/u/himmel/a-judge-J1bb-x.md")"
+nl_rc="$(write_rc "$root/u/himmel/a-judge-J1b-x.md"$'\n')"
 echo "newline-suffixed successor write: rc=$nl_rc (2 = denied)"
 echo "successor brief write: rc=$succ_rc (0 = allowed)"
 echo "another judge doc write: rc=$other_rc (2 = denied)"
