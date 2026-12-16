@@ -198,6 +198,34 @@ plant ropath-wt "$tmp/scratch/gone/.git"
 (readonly PATH && worktree_prune_under "$repo" "$tmp/scratch")
 check "a readonly caller PATH does not stop the prune" absent "$admin/ropath-wt"
 
+git init -q "$tmp/outer" && mkdir -p "$tmp/outer/.git/worktrees/w" "$tmp/outer/nested" "$tmp/outer/hollow/.git" &&
+    printf '%s\n' "$tmp/scratch/gone/.git" > "$tmp/outer/.git/worktrees/w/gitdir" || exit 1
+worktree_prune_under "$tmp/outer/nested" "$tmp/scratch"
+check "a directory without .git does not prune the enclosing repo" test -d "$tmp/outer/.git/worktrees/w"
+worktree_prune_under "$tmp/outer/hollow" "$tmp/scratch"
+check "a directory with an empty .git does not prune the enclosing repo" test -d "$tmp/outer/.git/worktrees/w"
+
+seg=$(printf '%0200d' 0)
+plant long-wt "$tmp/scratch/gone/$seg/$seg/$seg/$seg/$seg/.git"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "a path too long to trust as absent is preserved" test -d "$admin/long-wt"
+
+descend() {
+    for _ in 1 2 3 4 5 6 7 8 9 10 11; do
+        mkdir "$seg" && cd -P -- "./$seg" || return 1
+    done
+}
+chain=""
+for _ in 1 2 3 4 5 6 7 8 9 10 11; do chain="$chain/$seg"; done
+(cd "$tmp/scratch" && descend) || exit 1
+ln -s "$tmp/scratch$chain" "$tmp/scratch/half"
+(cd "$tmp/scratch/half" && descend) || exit 1
+ln -s "$tmp/scratch/half$chain" "$tmp/scratch/deep"
+: > "$tmp/scratch/deep/.git"
+plant deep-wt "$tmp/scratch/deep/.git"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "a live worktree behind a short symlink to a very long path is preserved" test -d "$admin/deep-wt"
+
 other_repo() {
     git init -q "$1" && mkdir -p "$2/worktrees/$3" && printf '%s\n' "$tmp/scratch/gone/.git" > "$2/worktrees/$3/gitdir"
 }

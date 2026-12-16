@@ -36,7 +36,7 @@ fi
 base="$(canon "${base%/}")" || exit 0
 base="${base%$'\n'x}"
 [ -n "$base" ] || exit 0
-gdir="$(cd -P -- "$repo" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null || exit 1; printf x)" || exit 0
+gdir="$(cd -P -- "$repo" 2>/dev/null && [ -e .git ] && git --git-dir=.git rev-parse --git-common-dir 2>/dev/null || exit 1; printf x)" || exit 0
 gdir="${gdir%$'\n'x}"
 case "$gdir" in *$'\n'*) exit 1 ;; esac
 case "$gdir" in /*) ;; *) gdir="./$gdir" ;; esac
@@ -53,10 +53,12 @@ for admin in "$common"/worktrees/*; do
     [ -n "$gd" ] && [ "${gd#*$'\n'}" = "$gd" ] || continue
     case "$gd" in /*) ;; *) gd="$admin/$gd" ;; esac
     [ "${gd: -5}" = /.git ] || continue
+    orig_gd="$gd"
     gd="$(canon "$gd")" || continue
     gd="${gd%$'\n'x}"
     [ "${gd: -5}" = /.git ] || continue
     [ "${gd:0:${#base}+1}" = "$base/" ] || continue
+    [ ! -e "$orig_gd" ] && [ ! -L "$orig_gd" ] && [ "${#gd}" -lt 1024 ] || continue
     [ -e "$gd" ] || [ -L "$gd" ] || rm -rf -- "$admin"
 done
 exit 0
