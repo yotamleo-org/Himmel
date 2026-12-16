@@ -223,7 +223,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/noop.sh"
 mkdir -p "$WORK/consoles"
 I="$WORK/consoles/chief.md"; : > "$I"
 reset yes "- 01:00 LIVE — still going"
-# chief-wait.sh (the waiter under test here) is still Linux-only (HIMMEL-10311 slice 2): its rows run on Linux only.
+# chief-wait.sh (the waiter under test here) is still Linux-only: its rows run on Linux only.
 if [ "$(uname -s)" = Linux ]; then
 ( cd "$CO" && CHIEF_WAIT_SILENT_GO="$STUB/sgm.sh" CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" \
     CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_DISPATCH="$STUB/noop.sh" CHIEF_WAIT_FAIL_WAKE=1000 \
@@ -235,7 +235,7 @@ check "(w1) the helper got the chief doc, the manifest and the state file" \
     "--doc $CD --workers-from $WM --state $I.wait.silentgo" "$(head -n 1 "$STUB/sgm-args" 2>/dev/null)"
 check "(w1) the exit reason is logged" "1" "$(n "$I.wait" "exit=wake-silent-go")"
 else
-    printf 'SKIP: (w1) waiter wake rows: chief-wait.sh is not yet ported off the GNU userland (HIMMEL-10311 slice 2)\n'
+    printf 'SKIP: (w1) waiter wake rows: chief-wait.sh is not yet ported off the GNU userland (slice 2)\n'
 fi
 
 WSTEM="$(basename "$WD" .md)"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-portable-time.sh — portable_mtime / portable_touch_ago on GNU and BSD userlands.
 # Run: bash scripts/lib/test-portable-time.sh
+# Promise: the file-time helpers break silent-go-merge on stock macOS if they stop working on either userland.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./portable-time.sh
