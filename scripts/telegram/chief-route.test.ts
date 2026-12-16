@@ -11839,3 +11839,48 @@ test("S1h-X02-8: a ledger path that links to a pipe with no writer is refused wi
   rmSync(file); expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0); symlinkSync(pipe, file);
   expect(await routeCli("round-status", CAP_KEY, "--specs", t.specs)).toEqual({ code: 1, out: "", err: `${CAP_KEY} ledger cannot be read (it is a symbolic link); restore it from the state repo history\n` });
 });
+
+const s1Forged = (specs: string, over: Record<string, unknown> = {}) => `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "critical", restore: true, critic: "spec", epoch: 0, opens: 7, id: "ZZ", class: "reverses-ruling", decision: "1", quote: "a quote of twenty or more characters", decision_path: join(specs, "decisions", "verbatim-decision-1-none.txt"), decision_sha: "0".repeat(64), return_sha: "1".repeat(64), ...over })}\n`;
+
+test("S1h-claimed: a rejected opener claims its round for the kinds it names in its own epoch only", async () => {
+  for (const named of ["spec", "plan"]) {
+    const t = await roundTree(MAJOR, []);
+    const plan5 = ledgerRows(t.specs, CAP_KEY).findLast((r) => r.row === "round" && r.critic === "plan");
+    appendFileSync(s1Ledger(t.specs), s1Forged(t.specs, { critic: named }));
+    appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ ...plan5, ts: Date.now(), round: 7, mode: "closure", return_sha: "2".repeat(64) })}\n`);
+    expect((await status(t.specs)).invalid, `a rejected opener naming ${named}`).toEqual(named === "plan" ? ["critical 1"] : ["critical 1", "plan round 7"]);
+  }
+  const t = await m2Tree(); expect((await overrideOf(t.specs, "M2")).err).toBe("");
+  appendFileSync(s1Ledger(t.specs), s1Forged(t.specs, { opens: 6 }));
+  decide(t.specs, 1500, OP(1500)); expect((await resetVerb(t.specs, 1500)).err).toBe("");
+  const r = ledgerRows(t.specs, CAP_KEY).filter((x) => x.row === "round" && x.critic === "spec" && x.round === 6).at(-1);
+  const fake = (round: number) => JSON.stringify({ ...r, ts: Date.now(), epoch: 1, round, mode: round > 5 ? "closure" : "full", return_sha: sha(`a spec round ${round}`), findings: [], unrated_ids: [] });
+  appendFileSync(s1Ledger(t.specs), `${[1, 2, 3, 4, 5, 6].map(fake).join("\n")}\n`);
+  expect((await status(t.specs)).invalid, "a rejected opener of the first epoch does not name an unopened round of the next").toEqual(["critical 1", "spec round 6"]);
+});
+
+test("S1h-reset: the replay rejects a reset row recorded while an operator-critical finding is open", async () => {
+  const t = await roundTree(["- **O1** (major; operator-critical: spend-grant) the spec grants a spend"], []);
+  decide(t.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
+  const path = join(t.specs, "decisions", "verbatim-decision-906-operator.txt");
+  const row = { v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "906", quote: SPEND, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) };
+  appendFileSync(s1Ledger(t.specs), `${JSON.stringify(row)}\n`);
+  expect(await status(t.specs)).toMatchObject({ epoch: 0, invalid: ["reset 906"], critical_open: [{ id: "O1", class: "spend-grant" }] });
+  const legacy = await roundTree(["- **O1** (major; operator-critical: spend-grant) the spec grants a spend"], []); decide(legacy.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
+  const legacyPath = join(legacy.specs, "decisions", "verbatim-decision-906-operator.txt");
+  appendFileSync(s1Ledger(legacy.specs), `${JSON.stringify({ ...row, ts: Date.UTC(2026, 10, 24), decision_path: legacyPath, decision_sha: sha(readFileSync(legacyPath, "utf8")) })}\n`);
+  expect(await status(legacy.specs), "control: a reset recorded before the writer refused open findings keeps its epoch").toMatchObject({ epoch: 1, invalid: [] });
+  const clean = await roundTree(MAJOR, []); decide(clean.specs, 906, `${CAP_KEY} operator: ${SPEND}\n`);
+  const cleanPath = join(clean.specs, "decisions", "verbatim-decision-906-operator.txt");
+  appendFileSync(s1Ledger(clean.specs), `${JSON.stringify({ ...row, decision_path: cleanPath, decision_sha: sha(readFileSync(cleanPath, "utf8")), ts: Date.now() })}\n`);
+  expect(await status(clean.specs), "control: no open operator-critical finding").toMatchObject({ epoch: 1, invalid: [] });
+});
+
+test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
+  const { ledgerVerify, returnSha } = await import("./chief-route");
+  const f = await s1Reseal({ skip: true });
+  const planSum = returnSha(readFileSync(f.planReturn, "utf8"));
+  await expect(ledgerVerify(f.planReturn, { spec: f.spec })).rejects.toThrow(`the CONTENT-SHA256 line for ${f.plan} is not in ${cappedKey}'s ledger`);
+  editLedger(f, rows => { for (const r of rows) if (r.row === "seal" && r.return_sha === planSum && r.read_path === f.plan) r.epoch = 1; });
+  await expect(ledgerVerify(f.planReturn, { spec: f.spec })).rejects.toThrow(`the CONTENT-SHA256 line for ${f.plan} is not in ${cappedKey}'s ledger`);
+});

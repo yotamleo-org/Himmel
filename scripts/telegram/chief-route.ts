@@ -961,7 +961,7 @@ export type RoundStatus = Omit<RoundState, "next"> & {
 };
 const KINDS = ["spec", "plan"] as const;
 type Restore = { row: LedgerRow; state: "owed" | "held" | "broken"; token: string; kind: Kind; round: number };
-type Checked = { epoch: number; override: LedgerRow | null; criticals: LedgerRow[]; extensions: LedgerRow[]; openers: Opener[]; restores: Restore[]; invalid: string[] };
+type Checked = { epoch: number; override: LedgerRow | null; criticals: LedgerRow[]; extensions: LedgerRow[]; openers: Opener[]; restores: Restore[]; invalid: string[]; rowEpoch: number[] };
 type Rows = LedgerRow[] & { checked: Checked };
 const epochNow = (rows: LedgerRow[]) => (rows as Partial<Rows>).checked?.epoch ?? 0;
 const seedOf = (rows: LedgerRow[]) => rows.find(r => r.row === "seed");
@@ -1007,6 +1007,7 @@ function extensionAim(rounds: Record<Kind, number>, latest: LatestReturns): Exte
   return { round: rounds[kinds[0]] + 1, kinds, lags: rounds[kinds[0]] < Math.max(rounds.spec, rounds.plan) };
 }
 const nextKinds = (maxRound: Record<Kind, number>, n: number): Kind[] => KINDS.filter(kind => maxRound[kind] + 1 === n);
+const RESET_OPEN_CRITICAL_REPLAY_FROM = Date.UTC(2026, 11, 16);
 function namedKinds(entries: unknown, latest: LatestReturns): Kind[] {
   if (!Array.isArray(entries)) return [];
   return KINDS.filter(kind => entries.some(e => !!e && typeof e === "object" && e.critic === kind && latest[kind].some(l => String(l.return_sha) === String(e.return_sha) && blockingOf(l).some(b => b.id === String(e.id)))));
@@ -1022,9 +1023,8 @@ const approvalSpentByExtension = (rows: LedgerRow[], decision: string, pin?: { p
   && (String(r.decision) === decision || (pin && (r.decision_path === pin.path || r.decision_sha === pin.sha))));
 const latestRoundTs = (rows: LedgerRow[]) => Number(rows.filter(r => r.row === "round").at(-1)?.ts) || 0;
 const sealEpoch = (rows: LedgerRow[], at: number): number => {
-  const stamp = rows[at].epoch;
-  if (stamp === undefined) return rows.slice(0, at).some(r => r.row === "reset") ? 1 : 0;
-  return Number.isSafeInteger(stamp) ? Number(stamp) : -1;
+  const here = (rows as Partial<Rows>).checked?.rowEpoch[at] ?? 0; const stamp = rows[at].epoch;
+  return stamp === undefined || stamp === here ? here : -1;
 };
 const sealsOfReturn = (rows: LedgerRow[], sum: string) => rows.filter((r, at) => r.row === "seal" && r.return_sha === sum && sealEpoch(rows, at) === epochNow(rows));
 
@@ -1109,6 +1109,14 @@ function spendCriticalUse(spent: Set<string>, r: LedgerRow): boolean {
   return was;
 }
 
+function claimedKinds(r: LedgerRow, maxRound: Record<Kind, number>, round: number): Kind[] {
+  let named: unknown[];
+  if (r.row !== "critical") named = Array.isArray(r.findings) ? r.findings.map((f: { critic?: unknown } | null) => f?.critic) : [];
+  else if (r.closure === true) named = Array.isArray(r.critics) ? r.critics : [];
+  else named = r.restore === true ? [r.critic] : nextKinds(maxRound, round);
+  return KINDS.filter(kind => named.includes(kind));
+}
+
 async function checkRecords(specs: string, key: string, rows: LedgerRow[], reader?: RoundReader): Promise<Checked> {
   let epoch = 0; let roundTs = 0; let sawReset = false; let sawOverride = false;
   const blocking: Record<Kind, string[]> = { spec: [], plan: [] }; const maxRound: Record<Kind, number> = { spec: 0, plan: 0 }; const classOf = new Map<string, { cls: string; rulings: string[]; kind: Kind; round: number }>();
@@ -1127,9 +1135,21 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
     for (const x of r) for (const f of x.findings ?? []) if (f.critical) classOf.set(findingKey(f.id, x.return_sha), { cls: f.critical, rulings: f.rulings ?? [], kind, round });
   };
   const label = (r: LedgerRow) => r.decision === undefined ? r.row : `${r.row} ${r.decision}`;
-  const claimed = new Set<number>();
-  const reject = (r: LedgerRow) => { invalid.push(label(r)); claimed.add(Number(r.opens ?? r.round_opened)); };
-  const flagUnopened = (r: LedgerRow) => { if (roundNeedsRecord(state(), r.critic as Kind, Number(r.round)) && !claimed.has(Number(r.round))) invalid.push(`${r.critic} round ${r.round}`); };
+  const claimed = new Set<string>(); const rowEpoch: number[] = [];
+  const claim = (kind: string, round: number) => `${epoch}:${kind}:${round}`;
+  const reject = (r: LedgerRow) => {
+    invalid.push(label(r)); const round = Number(r.opens ?? r.round_opened);
+    if (Number.isSafeInteger(round)) for (const kind of claimedKinds(r, maxRound, round)) claimed.add(claim(kind, round));
+  };
+  const flagUnopened = (r: LedgerRow) => { if (roundNeedsRecord(state(), r.critic as Kind, Number(r.round)) && !claimed.has(claim(String(r.critic), Number(r.round)))) invalid.push(`${r.critic} round ${r.round}`); };
+  const checkedNow = (): Checked => ({ epoch, override: override && override.epoch === epoch ? override.row : null, criticals: criticals.filter(c => c.epoch === epoch).map(c => c.row), extensions: extensions.filter(e => e.epoch === epoch).map(e => e.row), openers: openers.filter(o => o.epoch === epoch),
+    restores: restores.filter(x => x.epoch === epoch).map(({ epoch: _, ...x }) => x), invalid, rowEpoch });
+  const openCriticalsBefore = (at: number) => criticalOpenOf(Object.assign(rows.slice(0, at), { checked: checkedNow() })).length > 0;
+  const resetHolds = (q: Awaited<ReturnType<typeof quoteRule>> | null, d: string, r: LedgerRow, at: number) => {
+    if (!q || "error" in q) return false;
+    const fresh = !spent.numbers.has(d) && !spent.paths.has(q.path) && !spent.shas.has(q.sha);
+    return fresh && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && (Number(r.ts) < RESET_OPEN_CRITICAL_REPLAY_FROM || !openCriticalsBefore(at));
+  };
   const restoreOf = (k: string) => restores.find(x => x.epoch === epoch && findingKey(x.row.id, x.row.return_sha) === k);
   const replayRestore = async (r: LedgerRow) => {
     const d = String(r.decision); const k = findingKey(r.id, r.return_sha); const info = classOf.get(k); const critic = r.critic as Kind;
@@ -1158,17 +1178,17 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
     spend(r); usedCritical.add(`${d}|closure`);
     if (ok) { criticals.push({ row: r, epoch }); openers.push({ row: r, epoch, round: Number(r.opens), kinds, needsOpenBlocking: false }); } else reject(r);
   };
-  for (const r of rows) {
+  for (const [at, r] of rows.entries()) {
+    rowEpoch.push(epoch);
     if (r.row === "seed") for (const k of KINDS) take(k, Number(r[k]) || 0, (r.latest?.[k] as Returned[] | undefined) ?? []);
     else if (r.row === "round" && (Number(r.epoch) || 0) === epoch) {
       flagUnopened(r);
       roundTs = Number(r.ts) || 0; take(r.critic as Kind, Number(r.round) || 0, [r]); settleRestores(restores.filter(x => x.epoch === epoch), r);
     } else if (r.row === "reset") {
       const d = String(r.decision); const q = sawReset ? null : await quoteRule(specs, key, d, String(r.quote), usedReset.has(d), roundTs, reader);
-      const fresh = (a: { path: string; sha: string }) => !spent.numbers.has(d) && !spent.paths.has(a.path) && !spent.shas.has(a.sha);
-      const unspent = !!q && !("error" in q) && fresh(q);
+      const holds = resetHolds(q, d, r, at);
       sawReset = true; usedReset.add(d); spend(r);
-      if (unspent && q && !("error" in q) && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha) { epoch++; blocking.spec = []; blocking.plan = []; latest.spec = []; latest.plan = []; maxRound.spec = 0; maxRound.plan = 0; capBlocked.clear(); classOf.clear(); ruled.clear(); }
+      if (holds) { epoch++; blocking.spec = []; blocking.plan = []; latest.spec = []; latest.plan = []; maxRound.spec = 0; maxRound.plan = 0; capBlocked.clear(); classOf.clear(); ruled.clear(); }
       else reject(r);
     } else if (r.row === "critical" && r.restore === true) {
       const info = await replayRestore(r);
@@ -1198,8 +1218,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
       if (ok) { extensions.push({ row: r, epoch }); openers.push({ row: r, epoch, round: Number(r.round_opened), kinds: named, needsOpenBlocking: true }); } else reject(r);
     }
   }
-  return { epoch, override: override && override.epoch === epoch ? override.row : null, criticals: criticals.filter(c => c.epoch === epoch).map(c => c.row), extensions: extensions.filter(e => e.epoch === epoch).map(e => e.row), openers: openers.filter(o => o.epoch === epoch),
-    restores: restores.filter(x => x.epoch === epoch).map(({ epoch: _, ...x }) => x), invalid };
+  return checkedNow();
 }
 
 function settleRestores(restores: Restore[], r: LedgerRow): void {
