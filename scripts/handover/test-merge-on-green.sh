@@ -627,7 +627,7 @@ case "$verb" in
         elif [ "${STUB_REQ_CHECKS_RED:-0}" = "1" ]; then
             checks=$(jq -nc --arg t "$now_iso" '[{name:"codeowner-review-gate",bucket:"fail",completedAt:$t}]')
         elif [ "${STUB_REQ_CHECKS_ZERO_TIME:-0}" = "1" ]; then
-            checks=$(jq -nc --arg z "$zero_iso" '[{name:"codeowner-review-gate",bucket:"pass",completedAt:$z}]')
+            checks=$(jq -nc --arg z "${STUB_REQ_CHECKS_ZERO_VALUE:-$zero_iso}" '[{name:"codeowner-review-gate",bucket:"pass",completedAt:$z}]')
         elif [ -n "${STUB_REQ_CHECKS_BEFORE_GATE:-}" ]; then
             gate_at=$(cat "$(dirname "$0")/../scripts/check-ci.at" 2>/dev/null || date -u +%s)
             before_iso=$(jq -nr --argjson t "$((gate_at - STUB_REQ_CHECKS_BEFORE_GATE))" '$t | todate')
@@ -933,6 +933,7 @@ mk_marker() {
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 MOG_AGY_DIR="$MOG_SUITE_TMP/agy-chain"; mkdir -p "$MOG_AGY_DIR"
 cp "$(command -v bash)" "$MOG_AGY_DIR/agy"
+[ "$(uname -s)" != Darwin ] || codesign --force --sign - "$MOG_AGY_DIR/agy" >/dev/null 2>&1
 # shellcheck disable=SC2317,SC2329  # _as_agy is invoked indirectly, through MOG_WRAP
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }

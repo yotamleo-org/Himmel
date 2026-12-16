@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# evidence: A fleet control anchor is created on a host with no procfs (stock macOS) by taking its family id from uuidgen, lowercased, instead of failing on the missing /proc uuid file.
-# not-shown: the full bank-preflight fleet suite on stock macOS, which test-bank-preflight-fleet.sh covers
+# evidence: With the portable process queries forced, a new fleet control anchor takes its family id from uuidgen, lowercased, through the shared proc_uuid helper.
+# not-shown: the macOS jq 1.7.1 parse fix in thread-slots.sh, which needs Apple jq, and a host with no procfs, where main already falls back to uuidgen (this moves that fallback to the shared helper)
+
 # mutate: scripts/handover/chief-kit/fleet-manifest.sh:128
 set -uo pipefail
 umask 077
@@ -20,5 +21,5 @@ PROC_QUERY_PORTABLE=1 PATH="$w/bin:$PATH" bash scripts/handover/chief-kit/fleet-
     || fail "control init failed: $(head -c 300 "$w/err")"
 fam=$(jq -r '.family // empty' "$w/m/fleet-control.json" 2>/dev/null)
 [ "$fam" = 00000000-0000-4000-8000-00000000abcd ] || fail "family was not the lowercased uuidgen value"
-echo 'no procfs: control init took the family id from uuidgen: ok'
+echo 'portable path: control init took the family id from uuidgen: ok'
 echo 'EVIDENCE-CLAIM holds'
