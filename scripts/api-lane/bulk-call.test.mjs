@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -367,23 +367,10 @@ test('--cancel never signals a reused pid: a stale pid file with a free lock is 
   assert.ok(alive, 'the unrelated process was signalled');
 });
 
-const PROCFS = existsSync('/proc/self/fd');
-const PID_PATH = { skip: !PROCFS && 'the signalling path needs /proc' };
-
-function noProcBridge() {
-  if (!PROCFS) return BRIDGE;
-  const tree = mkdtempSync(join(T, 'noproc-'));
-  cpSync(join(HERE, '..'), join(tree, 'scripts'), { recursive: true, filter: (s) => !s.includes('node_modules') });
-  const bridge = join(tree, 'scripts/api-lane/bulk-call.sh');
-  writeFileSync(bridge, readFileSync(BRIDGE, 'utf8').replaceAll('/proc/', '/noproc/'));
-  return bridge;
-}
-
-test('--cancel without /proc stops the real lock holder and never signals the pid in the pid file', async () => {
+test('--cancel stops the real lock holder and never signals the pid in the pid file, even one with the lock file open', async () => {
   const f = fixture();
-  const bridge = noProcBridge();
   writeFileSync(f.p.hold, '');
-  const child = spawn('bash', [bridge, ...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bash', [BRIDGE,...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   const closed = new Promise((res) => child.on('close', (code) => res(code)));
@@ -394,10 +381,10 @@ test('--cancel without /proc stops the real lock holder and never signals the pi
   })]);
   watcher.close();
   assert.ok(existsSync(f.p.log), 'the call never started');
-  const bystander = spawn('bash', ['-c', 'echo up; exec cat'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const bystander = spawn('bash', ['-c', 'exec 9<"$1"; echo up; exec cat', '_', join(SCRATCH, `bulk-${f.id}.lock`)], { stdio: ['pipe', 'pipe', 'ignore'] });
   await new Promise((r) => bystander.stdout.once('data', r));
   writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
-  const c = spawnSync('bash', [bridge, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
+  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
   assert.equal(c.status, 0, c.stderr);
   assert.equal(await closed, 3);
   assert.equal(f.read(out.trim()).status, 'CANCELLED');
@@ -411,58 +398,25 @@ test('--cancel without /proc stops the real lock holder and never signals the pi
   assert.ok(survived, 'the process named by the pid file was signalled');
 });
 
-test('--cancel without /proc refuses a symlinked cancel marker', async () => {
+test('--cancel refuses a FIFO, a file or a symlink already at the cancel request path, without blocking', async () => {
   const f = fixture();
-  const bridge = noProcBridge();
   const holder = spawn(FLOCK, [join(SCRATCH, `bulk-${f.id}.lock`), 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
   await new Promise((r) => holder.stdout.once('data', r));
   mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
-  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${holder.pid}\n`);
-  symlinkSync(join(f.dir, 'elsewhere'), join(SCRATCH, `bulk-${f.id}`, 'cancel'));
-  const c = spawnSync('bash', [bridge, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
+  const req = join(SCRATCH, `bulk-${f.id}`, 'cancel.req');
+  const plant = {
+    fifo: () => assert.equal(spawnSync('mkfifo', [req]).status, 0),
+    file: () => writeFileSync(req, ''),
+    'symlink to a directory': () => symlinkSync(f.dir, req),
+  };
+  for (const [kind, make] of Object.entries(plant)) {
+    make();
+    const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8', timeout: 20000 });
+    assert.equal(c.status, 3, `${kind}: ${c.stderr}`);
+    assert.match(c.stderr, /cannot request cancel/, kind);
+    rmSync(req);
+  }
   process.kill(-holder.pid, 'SIGKILL');
-  assert.equal(c.status, 3, c.stderr);
-  assert.match(c.stderr, /cannot request cancel/);
-  assert.equal(existsSync(join(f.dir, 'elsewhere')), false);
-});
-
-test('--cancel signals only the process that holds the task lock, not a pid the pid file merely names', PID_PATH, async () => {
-  const f = fixture();
-  const bystander = spawn('sleep', ['30'], { stdio: 'ignore' });
-  const holder = spawn(FLOCK, [join(SCRATCH, `bulk-${f.id}.lock`), 'sleep', '30'], { stdio: 'ignore', detached: true });
-  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
-  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
-  await new Promise((r) => setTimeout(r, 500));
-  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
-  const alive = spawnSync('kill', ['-0', String(bystander.pid)]).status === 0;
-  bystander.kill('SIGKILL');
-  process.kill(-holder.pid, 'SIGKILL');
-  assert.equal(c.status, 3, c.stderr);
-  assert.match(c.stderr, /not the lock holder/);
-  assert.ok(alive, 'the pid named by the pid file was signalled');
-});
-
-test('--cancel refuses a pid that has the task lock file open on fd 9 but does not hold the lock', PID_PATH, async () => {
-  const f = fixture();
-  const lock = join(SCRATCH, `bulk-${f.id}.lock`);
-  const holder = spawn(FLOCK, [lock, 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
-  await new Promise((r) => holder.stdout.once('data', r));
-  const bystander = spawn('bash', ['-c', 'exec 9<"$1"; echo open; exec cat', '_', lock], { stdio: ['pipe', 'pipe', 'ignore'] });
-  await new Promise((r) => bystander.stdout.once('data', r));
-  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
-  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
-  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
-  const survived = await new Promise((r) => {
-    bystander.once('exit', () => r(false));
-    bystander.stdout.once('data', () => r(true));
-    bystander.stdin.on('error', () => {});
-    bystander.stdin.write('ping\n');
-  });
-  bystander.kill('SIGKILL');
-  process.kill(-holder.pid, 'SIGKILL');
-  assert.equal(c.status, 3, c.stderr);
-  assert.match(c.stderr, /not the lock holder/);
-  assert.ok(survived, 'a process that only has the lock file open was signalled');
 });
 
 test('trusted dispatch: a console worker or relay cannot cancel a running call either', async () => {
