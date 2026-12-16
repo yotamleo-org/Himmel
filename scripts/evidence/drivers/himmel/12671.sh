@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with no flock program on PATH, the exact-head GO lock line of auto-go.sh still takes its lock, refuses a second contender while it is held, and frees it when the holder exits.
 # not-shown: a real macOS host, and the whole GO act past the lock
-# mutate: scripts/handover/chief-kit/auto-go.sh:644
+# mutate: scripts/handover/chief-kit/auto-go.sh:645
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -26,15 +26,23 @@ line="$(grep -E '^(himmel_)?flock 8 \|\| fail 9 ' "$ago")" # prim-ok: reads the 
 [ -n "$line" ] || fail 'the exact-head GO lock line is gone'
 echo "2. lock line: ${line%%;*}"
 
-cat > "$w/take.sh" <<EOF
-HERE="$PWD/scripts/handover/chief-kit"
-. "\$HERE/../../lib/flock.sh" || exit 99
-fail() { echo "auto-go: \$2" >&2; exit "\$1"; }
-exec 8>>"\$1" || exit 98
-$line
-: > "\$2"
-[ -z "\${3:-}" ] || exec sleep 30
-EOF
+code="${line%%  #*}"
+tail=" 8 || fail 9 'cannot take exact-head GO lock'"
+[ "$code" = "himmel_flock$tail" ] || [ "$code" = "flock$tail" ] || fail 'the exact-head GO lock line is not the expected one' # prim-ok: compares the lock line, takes no lock
+
+{
+    cat <<'EOS'
+. "$HERE_ARG/../../lib/flock.sh" || exit 99
+fail() { echo "auto-go: $2" >&2; exit "$1"; }
+exec 8>>"$1" || exit 98
+EOS
+    printf '%s\n' "$code"
+    cat <<'EOS'
+: > "$2"
+[ -z "${3:-}" ] || exec sleep 30
+EOS
+} > "$w/take.sh"
+export HERE_ARG="$PWD/scripts/handover/chief-kit"
 lockfile="$w/go.lock"
 wait_for() {
     local i
