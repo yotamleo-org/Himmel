@@ -621,6 +621,16 @@ _pr_rows_all() {
     pr_checks --json bucket,name --jq '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null
 }
 
+_not_gating_report() {
+    local held
+    [ "$CACHE_ON" -eq 1 ] || return 0
+    _cic_get_bounded "$DECIDE_TTL" || return 0
+    held=$(printf '%s\n' "$CIC_ROWS" | ngc_workflow_rows)
+    [ -n "$held" ] || return 0
+    echo "check-ci: not gating (macos-cadence runs never hold a merge):" >&2
+    printf '%s\n' "$held" | awk -F'\t' '{ print "check-ci:   " $2 " [" $1 "]" }' >&2
+}
+
 pr_rows() {
     local rows
     if [ -z "$EXCEPT_CTX" ]; then _pr_rows_all "$@"; return; fi
@@ -1852,6 +1862,7 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
             exit 2
         fi
     fi
+    _not_gating_report
     echo "check-ci: $thread_summary (PR #$num)$(_cbg_note)"
     exit 0
 fi
@@ -1892,5 +1903,6 @@ if [ "$head1" != "$head0" ]; then
     exit 2
 fi
 
+_not_gating_report
 echo "check-ci: all checks green + $thread_summary (PR #$num @ $head0)$(_cbg_note)"
 exit 0
