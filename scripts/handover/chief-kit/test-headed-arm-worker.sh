@@ -986,7 +986,7 @@ if [ -r /proc/self/environ ]; then
   bo_refused "release manager" "the profile is release-manager, not worker-impl" bo4-rm "$BO_REC" -- --brake-off --rm-release R1 --profile release-manager
   bo_refused "--profile chief" "the profile is chief, not worker-impl" bo4-chief "$BO_REC" -- --brake-off --profile chief
   for bo_f in '' --brake-off; do
-    bo_launch "bo5${bo_f}" "$BO_96" -- "$bo_f"
+    bo_launch "bo5${bo_f}" "$BO_96" -- ${bo_f:+"$bo_f"}
     check "BO5 ${bo_f:-no flag}: a preflight exit 96 refuses the launch with 96" "$bo_rc" 96
     check "BO5 ${bo_f:-no flag}: headed-arm.sh never ran" "$(bo_file target)" ""
     contains "BO5 ${bo_f:-no flag}: the guard's line is in the log" "$(bo_file log)" "usage-preflight.sh: seam(s) CADENCE_USAGE_BURST_CAP differ - refusing"
