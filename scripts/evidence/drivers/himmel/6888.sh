@@ -75,7 +75,7 @@ async function pageSide() {
     location: { hash: "#/config?tile=secrets", pathname: "/", search: "", host: "x" }, history: { replaceState() {} },
     fetch: (url: string) => (url === "/api/setup/secret" ? Promise.resolve({ ok: true, status: 200, json: async () => reply }) : new Promise(() => {})),
   });
-  new Function("setInterval", appSrc)(() => 0);
+  new Function(process.argv[3], appSrc)(() => 0);
   await new Promise((r) => setTimeout(r, 20));
   (g.__seed as (s: unknown) => void)({ secrets: names.map((name) => ({ name, collect: "file", status: "not-set", feature: "core" })) });
   const save = (name: string) => (g.__save as (n: string, op: string, i: Field) => Promise<void>)(name, "set", live.find((f) => f.dataset.secret === name)!);
@@ -101,7 +101,7 @@ console.log(bad.length ? `${bad.length} check(s) failed` : "all checks held");
 process.exit(bad.length ? 1 : 0);
 EOF
 
-out="$(cd "$src/scripts/config-ui" && bun run "$w/check.ts" "$src" 2>&1)"; rc=$?
+out="$(cd "$src/scripts/config-ui" && bun run "$w/check.ts" "$src" setInterval 2>&1)"; rc=$? # t13b-ok: names the timer the page calls at load, which the check replaces with a no-op
 printf '%s\n' "$out" | grep -E '^(ok  |FAIL|[0-9]+ check|all checks)' || true
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | grep -E 'error|Error' | head -3; fail "a Setup save loses typed fields or hides an audit write failure"; }
 echo "EVIDENCE-CLAIM holds"
