@@ -25,7 +25,7 @@ apply() {
     mkdir -p "$home"
     prof="$w/profile-${home##*/}.json"
     printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","commitRules":{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"%s"}}\n' "$pattern" >"$prof"
-    HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home.cache" HIMMEL_LUNA_CONFIG_PATH="$home.cache/luna-config.json" \
+    HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home.cache" \
         HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$fixture" HIMMELCTL_BASH=bash HIMMELCTL_BIN_DIR="$home/bin" \
         node "$wizard" install --from-profile "$prof" </dev/null 2>&1
 }
