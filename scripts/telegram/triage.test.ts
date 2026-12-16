@@ -42,12 +42,7 @@ test("classifyForSpawn spawns a real non-WSL bash against an existing script", a
   const [interpreter, script] = calls[0];
   expect(interpreter).not.toMatch(/system32|windowsapps/i);
   expect(existsSync(script)).toBe(true);
-  if (process.platform === "win32") {
-    expect(interpreter).not.toBe("bash");
-    expect(interpreter).toMatch(/^[A-Za-z]:[\\/]/);
-  } else {
-    expect(interpreter).toBe("bash");
-  }
+  expect(interpreter).toBe("bash");
   expect(resolveBash()).toBe(BASH_BIN);
 });
 
@@ -132,8 +127,6 @@ test("TELEGRAM_TRIAGE_TIMEOUT_MS falls back to the default on garbage / non-posi
 });
 
 test("defaultInvoke reports stdout+argv on a stderr-empty non-zero exit", async () => {
-  if (process.platform === "win32") return;
-
   const stubDir = mkdtempSync(join(tmpdir(), "himmel-triage-stub-"));
   const stubPath = join(stubDir, "stub.sh");
   try {

@@ -1365,9 +1365,6 @@ else
   fail "leader exits during TERM grace -> TERM-ignoring child survived (pid=${child4e:-missing})"
   if [ -n "$child4e" ]; then
     kill -9 "$child4e" 2>/dev/null || true
-    if command -v taskkill >/dev/null 2>&1; then
-      MSYS_NO_PATHCONV=1 taskkill /PID "$child4e" /T /F >/dev/null 2>&1 || true
-    fi
   fi
 fi
 

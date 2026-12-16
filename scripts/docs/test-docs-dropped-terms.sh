@@ -425,8 +425,7 @@ scripts/hermes/test-parity-guard.sh
 scripts/hooks/test-block-bare-qmd-query.sh
 scripts/hooks/test-block-destructive-commands-a.sh
 scripts/hooks/test-block-edit-live-settings.sh
-scripts/handover/test-merge-on-green.sh
-scripts/test-clean-garden-accounting.sh'
+scripts/handover/test-merge-on-green.sh'
 
 pwsh_calls() {
   while IFS= read -r f; do

@@ -55,7 +55,6 @@ summary() {
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/qmd-cadence-test.XXXXXX")
 TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 REAL_BASH="$(command -v bash)"
 
@@ -66,35 +65,17 @@ mkdir -p "$TMP_ROOT/bin"
 printf '#!/bin/sh\nexit 0\n' > "$TMP_ROOT/bin/bash$HERMETIC_EXE_SUFFIX"
 chmod +x "$TMP_ROOT/bin/bash$HERMETIC_EXE_SUFFIX"
 
-case "$(uname -s 2>/dev/null || echo unknown)" in
-  MINGW*|MSYS*|CYGWIN*|Windows_NT*) WANT_EXE_SUFFIX='.exe' ;;
-  *)                                WANT_EXE_SUFFIX='' ;;
-esac
-if [ -f "$TMP_ROOT/bin/bash$WANT_EXE_SUFFIX" ]; then
-    pass "hermetic bash stub is platform-named (bash$WANT_EXE_SUFFIX)"
-else
-    fail "hermetic bash stub is platform-named (bash$WANT_EXE_SUFFIX)" "missing: $TMP_ROOT/bin/bash$WANT_EXE_SUFFIX"
-fi
-if [ -n "$WANT_EXE_SUFFIX" ] && [ -n "$(find "$TMP_ROOT/bin" -maxdepth 1 -name bash -print -quit)" ]; then
-    fail "no extensionless bash stub on Windows" "SE_ERR_NOASSOC hazard: $TMP_ROOT/bin/bash"
-else
-    pass "no extensionless bash stub on Windows"
-fi
-
 QMD_BIN_DIR="$TMP_ROOT/qmd-bin"
 mkdir -p "$QMD_BIN_DIR"
 printf '#!/bin/sh\nexit 0\n' > "$QMD_BIN_DIR/qmd"
 chmod +x "$QMD_BIN_DIR/qmd"
 QMD_BIN_DIR_PATH="$QMD_BIN_DIR"
-if command -v cygpath >/dev/null 2>&1; then
-    QMD_BIN_DIR_PATH=$(cygpath -u "$QMD_BIN_DIR")
-fi
 
 PATH_NOQMD=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do
     [ -n "$_d" ] || continue
-    if [ -x "$_d/qmd" ] || [ -x "$_d/qmd.exe" ] || [ -x "$_d/qmd.cmd" ]; then continue; fi
+    if [ -x "$_d/qmd" ]; then continue; fi
     PATH_NOQMD="${PATH_NOQMD:+$PATH_NOQMD:}$_d"
 done
 IFS=$_oldifs
@@ -751,7 +732,6 @@ printf '#!/bin/sh\necho "error: Module not found \\"/plugins/cache/qmd/dist/cli/
     > "$STUB_DIR/qmd"
 chmod +x "$STUB_DIR/qmd"
 STUB_DIR_PATH="$STUB_DIR"
-if command -v cygpath >/dev/null 2>&1; then STUB_DIR_PATH=$(cygpath -u "$STUB_DIR"); fi
 rc=0; out=$(env OSTYPE=linux-gnu QMD_CADENCE_CRONTAB="$FAKE_CRONTAB" \
     QMD_CADENCE_BAT_DIR="$CRON_DIR" PATH="$STUB_DIR_PATH:$PATH_NOQMD" \
     "$REAL_BASH" "$SCRIPT" arm 2>&1) || rc=$?
@@ -787,7 +767,6 @@ printf 'console.log("stub");\n' > "$BUN_JS_DIR/qmd.js"
 printf '#!/bin/sh\necho "himmel (qmd://himmel/)"\nexit 0\n' > "$TMP_ROOT/bun-bin/bun"
 chmod +x "$TMP_ROOT/bun-bin/bun"
 BUN_BIN_PATH="$TMP_ROOT/bun-bin"
-if command -v cygpath >/dev/null 2>&1; then BUN_BIN_PATH=$(cygpath -u "$TMP_ROOT/bun-bin"); fi
 BUN_EXPECTED="$BUN_BIN_PATH/bun"
 rc=0; out=$(env OSTYPE=linux-gnu QMD_CADENCE_CRONTAB="$FAKE_CRONTAB" \
     QMD_CADENCE_BAT_DIR="$CRON_DIR" BUN_INSTALL="$BUN_ROOT" \

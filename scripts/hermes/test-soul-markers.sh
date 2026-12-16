@@ -4,23 +4,11 @@
 # tags) and none of the open-model markers (a "Context budget:" line or a
 # fenced JSON contract block).
 #
-# Platform guard: the hermes asset layout this script
-# resolves against is exercised under MSYS / Git Bash. On any non-MINGW /
-# non-MSYS shell the script SKIPs (exit 0) so a POSIX-only CI runner does
-# not false-fail; the header comment is the durable "gitbash-only" note.
 # Run with: bash scripts/hermes/test-soul-markers.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREMIUM="$SCRIPT_DIR/assets/himmel-agent.SOUL.md"
-
-case "${MSYSTEM:-}" in
-    MINGW* | MSYS*) : ;;
-    *)
-        echo "SKIP: test-soul-markers.sh is gitbash-only (MSYSTEM=${MSYSTEM:-unset})."
-        exit 0
-        ;;
-esac
 
 [ -f "$PREMIUM" ] || { echo "FAIL: premium SOUL asset absent: $PREMIUM" >&2; exit 1; }
 

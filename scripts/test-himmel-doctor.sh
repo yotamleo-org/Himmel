@@ -119,7 +119,6 @@ rm -rf "$t"
 echo "== C1-guardrail: guardrail block baked to a present node -> OK C1-guardrail =="
 _real_node="$(command -v node 2>/dev/null || true)"
 if [ -n "$_real_node" ]; then
-    if command -v cygpath >/dev/null 2>&1; then _real_node="$(cygpath -m "$_real_node")"; fi
     t="$(mktemp -d)"
     write_guardrail_settings "$t/claude" "$_real_node"
     out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"
@@ -907,17 +906,10 @@ out="$(PATH="$FAKEOLLAMA:$TOOLS_PATH" OLLAMA_NO_CLOUD=1 DOCTOR_WORKTREE_ROOT="$C
 if grepq "$out" 'OK   C14-ollama-no-cloud' && grepq "$out" 'pin is set' && grepq "$out" -F 'local Ollama is unused'; then pass "C14 -> OK (pin set)"; else fail "C14 set -> $(printf '%s' "$out" | grep C14)"; fi
 rm -rf "$t"
 
-winpath() {
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
-        *) printf '%s' "$1" ;;
-    esac
-}
-
 echo "== C16: no himmelctl install profile -> INFO graceful skip, exit 0 =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 EMPTYCACHE="$t/cache-empty"; mkdir -p "$EMPTYCACHE"
-out="$(HIMMELCTL_CACHE_DIR="$(winpath "$EMPTYCACHE")" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+out="$(HIMMELCTL_CACHE_DIR="$EMPTYCACHE" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C16 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'INFO C16-status' && grepq "$out" 'no himmelctl install profile found' && [ "$rc" -eq 0 ]; then
     pass "C16 -> INFO (no profile, graceful skip, rc0)"
@@ -948,7 +940,7 @@ JSON
 {"role":"adopter","tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 
-    out="$(cd "$targetC16" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC16")" \
+    out="$(cd "$targetC16" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheC16" \
         DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
         CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C16 --no-color 2>&1)"
     c16block="$(printf '%s\n' "$out" | awk '
@@ -1401,7 +1393,7 @@ out="$(env -u DOCTOR_HERMES_HOME -u HERMES_HOME -u LOCALAPPDATA \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" -F "no hermes install found ($t/home/.hermes)" && [ "$rc" -eq 0 ]; then
-    pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not a Windows AppData path"
+    pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not an AppData path"
 else
     fail "C21 default-root -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
 fi

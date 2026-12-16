@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROBE="$SCRIPT_DIR/companion-liveness.sh"
 
-command -v node >/dev/null 2>&1 || command -v node.exe >/dev/null 2>&1 || {
+command -v node >/dev/null 2>&1 || {
   echo "FAIL: node required" >&2; exit 1; }
 
 fails=0
@@ -24,17 +24,10 @@ trap 'rm -rf "$TMP"' EXIT
 
 export CODEX_STUCK_THRESHOLD_SECS=60
 
-NOW_ISO="$(node -e 'process.stdout.write(new Date().toISOString())' 2>/dev/null \
-        || node.exe -e 'process.stdout.write(new Date().toISOString())')"
+NOW_ISO="$(node -e 'process.stdout.write(new Date().toISOString())')"
 STALE_ISO='2020-01-01T00:00:00.000Z'
 
-case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
-  msys*|cygwin*|win32*|MINGW*|MSYS*)
-    LIVE_PID="$(MSYS_NO_PATHCONV=1 tasklist /FO CSV /NH 2>/dev/null | sed -n '2p' | sed 's/^"[^"]*","\([0-9]*\)".*/\1/')"
-    [ -n "$LIVE_PID" ] || LIVE_PID=4
-    ;;
-  *) LIVE_PID="$$" ;;
-esac
+LIVE_PID="$$"
 DEAD_PID=999999
 
 make_state() {

@@ -2022,7 +2022,7 @@ SHEOF
 chmod +x "$sb25/scripts/vm/test-vm-clone-lib.sh"
 vmsentinel25="$sb25/scripts/vm/vmclone-ran.sentinel"
 
-for os25 in Linux Darwin MINGW64_NT-10.0; do
+for os25 in Linux Darwin; do
   cat > "$fakebin25/uname" <<SHEOF
 #!/usr/bin/env bash
 echo "$os25"
