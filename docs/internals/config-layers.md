@@ -286,6 +286,26 @@ and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
 (`. scripts/lib/himmel-secrets get KEY`), a gap still open.
 
+The keyring wins over `.env`, so a key rotated in `.env` keeps resolving to
+its old keyring copy (`himmel-secrets status KEY` shows `layer=keyring`), and
+`block-read-secrets.sh` keeps a Claude session from running `put`,
+`import-env` or `same-value` to fix it. The sanctioned fix is the bypass
+daemon's `secret-sync <NAME>` request: a chief writes a
+`kind=secret-sync` request (`name=<NAME>`, `chief=`, `recommend=`) into
+`<bucket>/bypass-queue/`, and on the operator's go code the daemon pipes the
+`.env` value of `<NAME>` into `himmel-secrets put --stdin <NAME>` (user scope)
+and checks it with `same-value`. The value goes through a pipe only, never an
+argument, message, log or file. The ask, the log and the reply name just the
+key: `stored <NAME>` or `held <NAME>`. A name that is not a plain env
+identifier, a key missing from `.env`, a git-tracked `.env` or a `no` reply is
+refused and the keyring is unchanged. So is a request when a script the sync runs
+(`load-dotenv.sh`, `himmel-secrets`, `test-run-guard`, `himmel-tmp.sh`) differs
+from the commit the daemon started on.
+
+This covers a user-scope item only. A project-scope item takes precedence over
+the user-scope one. For `layer=keyring-project`, update or remove the project
+item yourself.
+
 Details: check C75 (`C75-keyring`, `C75-secrets`) in `scripts/himmel-doctor.sh`.
 
 ### Wrapping a unit: `exec --require`
