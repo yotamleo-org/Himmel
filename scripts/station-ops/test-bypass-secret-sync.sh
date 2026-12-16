@@ -430,6 +430,39 @@ assert_eq "A2 refused" "yes" "$([ -f "$Q/a1.req.refused" ] && echo yes || echo n
 assert_eq "A2 no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
 assert_eq "A2 the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
 
+echo "== only an unmapped root on / may be owned by the overflow uid"
+sed -n '/^ss_private() {$/,/^}$/p' "$REPO_ROOT/$DAEMON_REL" | sed -n '/<<.PY.$/,/^PY$/p' | sed '1d;$d' > "$TMP/ss_private.py"
+ancestors() {
+    python3 -I - "$TMP/ss_private.py" "$@" >/dev/null 2>&1 <<'PY'
+import collections, os, pathlib, stat, sys
+code, umap, *spec = sys.argv[1:]
+S = collections.namedtuple("S", "st_uid st_mode")
+tree = {p: S(os.getuid() if u == "me" else int(u), stat.S_IFDIR | int(m, 8)) for p, u, m in (s.split(":") for s in spec)}
+maps = {"unmapped": "      1000          0          1\n", "mapped": "         0          0 4294967295\n"}
+def read_text(self, *args, **kwargs):
+    if umap != "none" and str(self) == "/proc/self/uid_map":
+        return maps[umap]
+    if umap != "none" and str(self) == "/proc/sys/kernel/overflowuid":
+        return "65534\n"
+    raise OSError(str(self))
+os.lstat = lambda path: tree[str(path)]
+pathlib.Path.read_text = read_text
+sys.argv = ["-", "/a/b/leaf"]
+exec(compile(open(code).read(), "ss_private", "exec"), {"__name__": "__main__"})
+PY
+    echo $?
+}
+LEAF=/a/b/leaf:me:700
+assert_eq "UR1 unmapped root owns only /" "0" "$(ancestors unmapped /:65534:555 /a:me:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR2 an overflow-owned ancestor below / is refused" "1" "$(ancestors unmapped /:65534:555 /a:65534:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR3 a sticky overflow-owned ancestor below / is refused" "1" "$(ancestors unmapped /:65534:555 /a:65534:1777 /a/b:me:755 "$LEAF")"
+assert_eq "UR4 an overflow-owned / is refused when uid 0 is mapped" "1" "$(ancestors mapped /:65534:555 /a:me:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR5 a writable overflow-owned / is refused" "1" "$(ancestors unmapped /:65534:1777 /a:me:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR6 another user's / is refused" "1" "$(ancestors mapped /:1234:755 /a:me:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR7 an unreadable uid map trusts no overflow uid" "1" "$(ancestors none /:65534:555 /a:me:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR8 another user's ancestor is refused" "1" "$(ancestors mapped /:0:755 /a:1234:755 /a/b:me:755 "$LEAF")"
+assert_eq "UR9 a real root chain is trusted" "0" "$(ancestors mapped /:0:755 /a:0:1777 /a/b:me:755 "$LEAF")"
+
 echo "== bad requests"
 setup bad
 kr_seed "$NAME" "$STALE"
