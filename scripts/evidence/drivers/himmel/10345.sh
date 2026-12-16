@@ -19,7 +19,8 @@ import { pathToFileURL } from "node:url";
 const FV = "fix" + "Versions";
 const SET = "setFix" + "Version";
 const base = process.argv[2];
-process.env.HIMMEL_ADMISSIONS_LEDGER = join(base, "admissions.jsonl");
+const { env } = process;
+env["HIMMEL_ADMISSIONS_LEDGER"] = join(base, "admissions.jsonl");
 const engine = await import(pathToFileURL(resolve("scripts/jira/src/release/engine.ts")).href);
 const { apply, claim, declare, freeze, leaseAcquire, leaseRelease, request, rmRun, rule, state } = engine;
 
