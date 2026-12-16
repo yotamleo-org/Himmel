@@ -261,7 +261,14 @@ Two things to know once they are placed:
   `JIRA_PROJECT_KEY` (`PROJECT-123`), else himmel's own `#N` enumeration
   (`#123`). That enumeration *is* the ticket system for a repo without Jira,
   not a relaxed fallback, and `/handover new-epic` / `/handover new-task`
-  allocate the next free number for you. To turn the ticket half off entirely,
+  allocate the next free number for you. That number is free only inside the
+  handover root (one count across its epics, tasks and standalones, every
+  bucket): it is not checked against your issue tracker, your commit history
+  or another repo, so a ticket that already exists elsewhere under the same
+  `#N` is not detected. A project install does not copy the scripts that open,
+  merge and flush a handover branch's PR, and only a himmel checkout has been
+  shown running `new-*`; see
+  [Installing himmel on your project](install.md#minimal-config). To turn the ticket half off entirely,
   set `TICKET_ID_REQUIRED=0` in the repo's `.env` or the environment; the
   conventional-shape check stays on either way.
 - **The lockfile gate finds `bun` for itself.** It looks in `PATH`, `$BUN_INSTALL/bin` and
@@ -1694,7 +1701,7 @@ Every Claude Code session is auto-captured to the Luna vault as a structured not
 
 A session under 60 s writes no note; the threshold is `min_duration_seconds` (default `60`) in the repo's `.claude/end-session-wiki.json`, which the install does not create, so set it there to change it.
 
-A vault install wires this hook for you: `adopt.sh --profile all` or `luna`, and the wizard's existing-vault step. The per-repo tiers of `/end-session-wiki-setup` write only `.claude/end-session-wiki.json`, so for those, and for a machine installed before the install wired it, add the block to `~/.claude/settings.json` yourself (back the file up first):
+A vault install wires this hook for you: `adopt.sh --profile all` or `luna` (a vault install, not the way to install himmel into one project, which is [`--scope project` with the default `core` profile](install.md)), and the wizard's existing-vault step. The per-repo tiers of `/end-session-wiki-setup` write only `.claude/end-session-wiki.json`, so for those, and for a machine installed before the install wired it, add the block to `~/.claude/settings.json` yourself (back the file up first):
 
 ```json
 "SessionEnd": [
