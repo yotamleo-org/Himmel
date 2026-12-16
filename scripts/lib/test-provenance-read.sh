@@ -339,8 +339,8 @@ check "json-key remove control: created parent holding a value the user set is k
 prov_read_cleanup
 
 reset
-printf '%s' '{"projects":{"/other":{"x":1},"/p":{"hasTrustDialogAccepted":true,"allowedTools":[],"mcpServers":{},"projectOnboardingSeenCount":0,"hasClaudeMdExternalIncludesApproved":false}}}' > "$C1"
-prov_begin --iid P4 --writer t
+printf '%s' '{"projects":{"/other":{"x":1},"/p":{"hasTrustDialogAccepted":true,"allowedTools":[],"mcpContextUris":[],"mcpServers":{},"enabledMcpjsonServers":[],"disabledMcpjsonServers":[],"projectOnboardingSeenCount":0,"hasClaudeMdExternalIncludesApproved":false,"hasClaudeMdExternalIncludesWarningShown":false}}}' > "$C1"
+prov_begin --iid P4--writer t
 prov_record create json-key "$C1" --unit /projects/~1p/hasTrustDialogAccepted --pre-absent --post-json true \
     --field parent_created=true --scope user --class code --row workspace-trust
 prov_end ok
