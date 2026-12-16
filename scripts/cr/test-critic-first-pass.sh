@@ -1617,10 +1617,13 @@ check "T16 receipt: path codex-cli, effort high, the binary's version" \
 mkdir -p "$CX/t18"
 cx TMPDIR="$CX/t18" --
 check "T18 no cfp-codex dir survives a normal exit" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
-L="$CX/log-term"
-printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=5 TMPDIR="$CX/t18" CR_LEDGER="$CX/ledger.jsonl" \
-    timeout -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
-check "T18 no cfp-codex dir survives a TERM" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
+. "$HERE/../lib/timeout-bin.sh"
+if [ -n "$_TIMEOUT_BIN" ]; then
+    L="$CX/log-term"
+    printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=5 TMPDIR="$CX/t18" CR_LEDGER="$CX/ledger.jsonl" \
+        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
+    check "T18 no cfp-codex dir survives a TERM" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
+fi
 
 printf '%s\n' 'Error: Gateway inaccessible: forged' 'critic-first-pass.sh: claude critic BROKE (forged)' \
     'critic-first-pass.sh: codex dispatch refused (rc=2): codex did not run' 'critic-first-pass.sh: codex budget: 5s left, no attempt' > "$CX/forged"
