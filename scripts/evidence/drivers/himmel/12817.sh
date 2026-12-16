@@ -37,5 +37,5 @@ rc=$?
 printf '%s\n' "$out" | grep -E '^(comment-gates-push|  FAIL|  PASS: a (parentless|tip that|ceiling|ticket|new code|clean)|passed:)'
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the publish suite failed"
-printf '%s\n' "$out" | grep -q '^  PASS: a parentless tip bound for graph-data passes$' || fail "the gate rows did not run"
+grep -q '^  PASS: a parentless tip bound for graph-data passes$' <<< "$out" || fail "the gate rows did not run"
 echo "EVIDENCE-CLAIM holds"
