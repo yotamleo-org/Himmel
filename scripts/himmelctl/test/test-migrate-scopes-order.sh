@@ -224,4 +224,35 @@ want="--scope project --target $work/a1
 [ "$(cat "$HOME/adopt.args")" = "$want" ] || fail "m: adopt ran with: $(cat "$HOME/adopt.args")"
 ok "m: --adopt runs the adopt path for each confirmed project"
 
+fresh
+git init -q "$work/n1" || fail "n: init failed"
+git -C "$work/n1" symbolic-ref HEAD refs/heads/-main || fail "n: cannot name the branch"
+mkdir -p "$work/n1/.claude"
+jq -n --arg a "$anchor" '{ extraKnownMarketplaces: { himmel: { source: { source: "directory", path: ($a + "/marketplace") } } } }' \
+  > "$work/n1/.claude/settings.json"
+git -C "$work/n1" add -A && git -C "$work/n1" commit -q -m "station entry" || fail "n: commit failed"
+printf '{}\n' > "$work/n1/.claude/settings.json"
+register_repo "$work/n1"
+refused "n1: a dash-prefixed default branch is still read" "unlisted project $work/n1"
+rm "$HOME/.claude/handover/registry.json"
+
+default_off() {
+  git -C "$1" checkout -q -b clean || fail "o: cannot branch in $1"
+  git clone -q "$1.git" "$2" || fail "o: clone failed"
+  jq '.disableAllHooks = true' "$2/.claude/settings.json" > "$work/t" && mv "$work/t" "$2/.claude/settings.json"
+  git -C "$2" commit -q -am "hooks off" || fail "o: commit failed"
+  git -C "$2" push -q origin HEAD:main || fail "o: push failed"
+}
+
+fresh
+make_project "$work/o1"
+default_off "$work/o1" "$work/o1-other"
+refused "o1: a default branch with disableAllHooks refuses" "default branch of $work/o1: hooks are disabled"
+
+fresh
+list_project "$anchor"
+write_local "$anchor"
+default_off "$anchor" "$work/o2-other"
+refused "o2: a himmel default branch with disableAllHooks refuses" "default branch of $anchor: hooks are disabled"
+
 echo "PASS: test-migrate-scopes-order.sh"

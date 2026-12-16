@@ -188,11 +188,12 @@ async function defaultBranchProblems(ctx, need, primary, himmel) {
   const ref = repoFacts.defaultBranchRef(primary);
   const where = `${ref}:${SHARED}`;
   const doc = jsonOf(gitOut(primary, ['show', where]), where);
+  const off = doc && doc.disableAllHooks === true ? ['hooks are disabled (disableAllHooks)'] : [];
   if (himmel) {
     const why = himmelTreeVerdict(ctx, primary, ref);
-    return [...(why ? [why] : []), ...missingPlugins(doc, [...new Set([...ctx.floor, ...need.ids])])];
+    return [...off, ...(why ? [why] : []), ...missingPlugins(doc, [...new Set([...ctx.floor, ...need.ids])])];
   }
-  const out = await chainProblems(ctx, doc);
+  const out = [...off, ...await chainProblems(ctx, doc)];
   for (const { name } of chainSpecs(ctx)) {
     const script = `scripts/hooks/${name}.sh`;
     if (!/^100(644|755) /.test(gitOut(primary, ['ls-tree', ref, '--', script]) || '')) out.push(`the committed tree lacks ${script}`);
@@ -256,7 +257,7 @@ function defaultRefOf(dir, warn) {
     } catch (_e2) {
       const head = (gitOut(dir, ['symbolic-ref', '--short', '-q', 'HEAD']) || '').trim();
       const name = ['main', 'master', head].find((n) => n && gitOut(dir, ['rev-parse', '--verify', '-q', `refs/heads/${n}`]) !== null);
-      return name ? [name] : [];
+      return name ? [`refs/heads/${name}`] : [];
     }
   }
 }
