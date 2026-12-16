@@ -1025,6 +1025,7 @@ mkdir -p "$W/uu-bin"
 printf '#!/bin/sh\necho 00000000-0000-4000-8000-00000000ABCD\n' > "$W/uu-bin/uuidgen"; chmod +x "$W/uu-bin/uuidgen"
 mkdir -p "$W/uu"
 PROC_QUERY_PORTABLE=1 PATH="$W/uu-bin:$PATH" bash "$FRT" control init "$W/uu/chief.fleet.json" --target 5 >/dev/null 2>&1
+check "F-uuid control init exits 0" 0 "$?"
 check "F-uuid control init takes its family from uuidgen when procfs is unusable, lowercased" 00000000-0000-4000-8000-00000000abcd "$(jq -r '.family // empty' "$W/uu/fleet-control.json" 2>/dev/null)"
 
 echo "--- $PASS passed, $FAIL failed ---"
