@@ -9,8 +9,9 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 . "$src/scripts/lib/prim.sh" || fail "setup: prim.sh"
 box=$(tmpdir) || fail "setup: tmpdir"
-disk="$src/ev-12829-tmp"
-trap 'rm -r -f "$box" "$disk"' EXIT
+disk=""
+trap 'rm -r -f "$box" ${disk:+"$disk"}' EXIT
+disk=$(TMPDIR="$src" tmpdir) || fail "setup: disk tmpdir"
 export HIMMEL_TMP_ROOT="$disk"
 mkdir -p "$box/suites" "$box/home" || fail "setup: mkdir"
 cat > "$box/suites/test-sid.sh" <<'SHEOF'
