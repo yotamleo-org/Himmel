@@ -416,6 +416,20 @@ cp -p "$TMP/orig/himmel-secrets" "$L/himmel-secrets"
 rm -f "$FIX/.git/info/attributes"
 g -C "$FIX" config --unset filter.mask.clean
 
+echo "== the private copy needs ancestors no other user can write"
+setup ancestor
+kr_seed "$NAME" "$STALE"
+chmod 777 "$D/run"
+start
+req "$NAME" a1
+for _ in $(seq 100); do [ -f "$Q/a1.req.refused" ] && break; grep -q ' → sync ' "$D/sent" 2>/dev/null && break; sleep 0.1; done
+assert_eq "A1 no private copy is kept" "0" "$(find "$D/run" -name 'ss-lib.*' | wc -l | tr -d ' ')"
+stop
+chmod 755 "$D/run"
+assert_eq "A2 refused" "yes" "$([ -f "$Q/a1.req.refused" ] && echo yes || echo no)"
+assert_eq "A2 no ask was sent" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null || true)"
+assert_eq "A2 the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+
 echo "== bad requests"
 setup bad
 kr_seed "$NAME" "$STALE"

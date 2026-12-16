@@ -177,12 +177,33 @@ else run_dir_default="/run/user/$(id -u)"; fi
 W="${XDG_RUNTIME_DIR:-$run_dir_default}/himmel-chief/gen-briefs"
 SS_LIB=''
 cleanup_ss() { [ -z "$SS_LIB" ] || rm -rf -- "$SS_LIB"; }
+ss_private() {
+    python3 -I - "$1" 2>/dev/null <<'PY'
+import os, stat, sys
+path, uid, leaf = sys.argv[1], os.getuid(), True
+while True:
+    st = os.lstat(path)
+    mode = st.st_mode
+    if not stat.S_ISDIR(mode):
+        sys.exit(1)
+    if leaf:
+        if st.st_uid != uid or mode & 0o777 != 0o700:
+            sys.exit(1)
+    elif st.st_uid not in (0, uid) or (mode & 0o022 and not (st.st_uid == 0 and mode & 0o1000)):
+        sys.exit(1)
+    if path == "/":
+        break
+    path, leaf = os.path.dirname(path), False
+PY
+}
 ss_extract() {
     local d i=0 p
     for p in "${SS_RELS[@]}"; do [ -n "${L_SS[$i]}" ] || return 1; i=$((i + 1)); done
     (umask 077; mkdir -p "$W") 2>/dev/null || return 1
     d=$(mktemp -d "$W/ss-lib.XXXXXX") || return 1 # prim-ok: prim.sh would be one more unpinned file to source
     SS_LIB=$d; i=0
+    d=$(CDPATH='' cd -- "$d" && pwd -P) && ss_private "$d" || return 1
+    SS_LIB=$d
     for p in "${SS_RELS[@]}"; do
         (umask 077; gitd cat-file blob "${L_SS[$i]}" >"$d/${p##*/}") 2>/dev/null && chmod 400 "$d/${p##*/}" || return 1
         i=$((i + 1))
