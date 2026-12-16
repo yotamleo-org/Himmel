@@ -26,6 +26,11 @@ function activeFor(ctx: Ctx, l: Loaded, o: Pick<RequestRow, 'key' | 'verb' | 'fr
   return active;
 }
 
+function put<T extends { evidence?: unknown }>(ctx: Ctx, k: Buffer, row: T): RequestRow {
+  refuseContradiction({ evidence: row.evidence });
+  return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), k, row);
+}
+
 function refuseContradiction(o: Pick<RequestRow, 'evidence'>): void {
   const inOp = citedOperator(o as RequestRow);
   const inRec = pointerOf(o);
@@ -43,7 +48,7 @@ function requestLocked(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | '
       const have = (waiting.evidence ?? {}) as Record<string, unknown>;
       const { prev: _p, mac: _m, ...rest } = waiting;
       const placed = canon(have.chief_placement) === canon(placement) ? waiting
-        : appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, evidence: { ...have, chief_placement: placement } });
+        : put(ctx, l.k, { ...rest, evidence: { ...have, chief_placement: placement } });
       return withRelation(ctx, l.k, placed, o, true);
     }
   }
@@ -67,7 +72,7 @@ export function fileRequest(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts
   const same = unchangedRefusal(ctx, l, o);
   if (same) return same;
   const req = seq(`Q-${ctx.release}`, latest.keys());
-  return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...o, req, ts: ts(ctx), state: 'open' });
+  return put(ctx, l.k, { ...o, req, ts: ts(ctx), state: 'open' });
 }
 
 const RELATION = ['follow_up_of', 'remainder'] as const;
@@ -100,7 +105,7 @@ function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 
   if (op !== undefined) evidence.operator = op;
   if (rec === undefined) delete evidence.operator_record;
   else evidence.operator_record = rec;
-  return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), k, { ...rest, evidence });
+  return put(ctx, k, { ...rest, evidence });
 }
 
 export function requiredParentOf(history: RequestRow[]): Record<string, string> {

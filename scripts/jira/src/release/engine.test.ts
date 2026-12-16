@@ -610,6 +610,19 @@ describe('release engine', () => {
         expect(first.request.evidence).toMatchObject({ operator: first.operator.id, operator_record: first.operator.id });
       });
 
+      it('writes no row from an existing request whose citation and record pointer already disagree', async () => {
+        await setup();
+        mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+        const q = request(ctx(), ask());
+        const { prev: _p, mac: _m, ...rest } = q;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, evidence: { operator: 'O-R1-1111', operator_record: 'O-R1-2222' } });
+        const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+        const before = rows();
+        expect(() => request(ctx(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/one ask names one operator/);
+        expect(() => request(ctx(), ask({ follow_up_of: 'K-1', remainder: true }))).toThrow(/one ask names one operator/);
+        expect(rows()).toBe(before);
+      });
+
       it.skipIf(RUNS_AS_ROOT)('drops a record pointer the caller supplies unless the pointer option asks for one', async () => {
         await strand();
         const got = requestWithWords(ctx(), ask({ operator_record: 'O-R1-9999' }), { decision: '9', words: WORDS });
