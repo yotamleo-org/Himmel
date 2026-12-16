@@ -166,9 +166,10 @@ CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
 codex_thread_home() {
-    local h
+    local h r
+    r="$(cd "$1" 2>/dev/null && pwd -P)"
     for h in "${CODEX_HOME:-}" "$(cd "${CODEX_HOME:-/nonexistent}" 2>/dev/null && pwd -P)"; do
-        case "$h/" in "$1"/*|*/userdata/providers/codex/codex_*) return 0 ;; esac
+        case "$h/" in "$1"/*|"${r:-$1}"/*|*/userdata/providers/codex/codex_*) return 0 ;; esac
     done
     return 1
 }
@@ -190,8 +191,9 @@ for p in $CODEX_LIST; do
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
     codex_home=""; codex_refreshed=0
-    if [ "$codex_rc" = 1 ]; then
-        codex_home="$(bash "$CODEX_SCRIPT" --instance "$p" 2>/dev/null | jq -r '.homePath // empty' 2>/dev/null)"
+    if [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
+        codex_home="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/inst.err" | jq -er '.homePath | strings')" \
+            || { cat "$WORK/inst.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
         [ -d "$codex_home" ] || codex_home=""
     fi
     if [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then

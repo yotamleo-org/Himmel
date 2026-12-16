@@ -1039,6 +1039,18 @@ for ch in "$HOME/.t3/userdata/providers/codex/codex_design/shadow" "$CR/design";
     expect_ok "CXR6 it says how to apply" grep -q "codex_design: home is stale, run:" <<<"$out"
 done
 
+stale_homes
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=1 CSTUB_OUT=junk CSTUB_ROOT="$CR" CSTUB_LOG="$CL")"; rc=$?
+expect_eq "CXR7 rc 1 without a NOT OK line: rc 2" "$rc" 2
+expect_eq "CXR7 and no home is refreshed" "$(applies)" 0
+stale_homes
+out="$(stale_run CSTUB_INST_RC=2)"; rc=$?
+expect_eq "CXR8 --instance failing on a stale home: rc 2" "$rc" 2
+expect_ok "CXR8 it names the lookup" grep -q "codex_design: --instance failed" <<<"$out"
+stale_homes; rm -f "$T/cx-link"; ln -s "$CR" "$T/cx-link"
+out="$(stale_run CSTUB_ROOT="$T/cx-link" CODEX_HOME="$(cd "$CR/design" && pwd -P)")"
+expect_eq "CXR9 a symlinked profile root still guards the thread's physical home" "$(applies)" 0
+
 only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver.sh" "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
 pi_keys() { jq -c '.providerInstances | keys' "$AS"; }
 fresh_as
