@@ -582,14 +582,25 @@ function applyBehaviourConfig(values, opts = {}) {
   if (envFile) {
     try { original = fs.readFileSync(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   }
-  for (const line of (original || '').split(/\r?\n/)) {
-    const match = line.match(/^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/);
+  let unclosed;
+  for (const [i, text] of (original || '').split(/\r?\n|\r|\u2028|\u2029/).entries()) {
+    const match = text.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/s);
     if (!match) continue;
-    const value = match[1];
+    const value = match[2];
     if ((value[0] === '"' && !/^"(?:[^"\\]|\\.)*"(?:\s*(?:#.*)?)?$/.test(value))
       || (value[0] === "'" && !/^'[^']*'(?:\s*(?:#.*)?)?$/.test(value))) {
-      throw new Error('legacy .env has a multiline or malformed quoted value; nothing migrated');
+      unclosed = { key: match[1], line: i + 1 };
+      break;
     }
+  }
+  if (unclosed) {
+    const { key, line } = unclosed;
+    const editor = process.env.EDITOR || 'vi';
+    const jump = /(^|\/)(vi|vim|nvim|nano|emacs)(\s|$)/.test(editor) ? `+${line} ` : '';
+    const err = new Error(`legacy .env has an unclosed quote at ${key} (line ${line}), or text after its closing quote; nothing migrated, the file is unchanged, and no value was printed or copied to config. `
+      + `Next: run \`${editor} ${jump}'${envFile.replace(/'/g, "'\\''")}'\`, fix the quoting at line ${line} or delete the whole assignment with its continuation lines (keep a secret in the keyring or a one-line .env value), then re-run \`himmelctl install\`.`);
+    err.recoverable = true;
+    throw err;
   }
   const legacy = envFile ? persistedConfig(envFile, keys) : {};
   validateBehaviourConfig(legacy);
