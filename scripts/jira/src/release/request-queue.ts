@@ -193,7 +193,7 @@ export function requestOnRecord(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | '
     const operator = coveringDecision(l, row);
     if (!operator) return undefined;
     const evidence = { ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id };
-    return { operator, request: fileRequest(ctx, l, { ...row, evidence }) };
+    return { operator, request: requestLocked(ctx, l, { ...row, evidence }) };
   });
 }
 

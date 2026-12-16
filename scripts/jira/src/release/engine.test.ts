@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, releaseForProject, request, requestWithWords, rule, state, takeover,
+  apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, recordRequestDecision, releaseForProject, request, requestOnRecord, requestWithWords, rule, state, takeover,
   pull, rmRun, withdraw,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
@@ -643,6 +643,41 @@ describe('release engine', () => {
         const { prev: _p, mac: _m, ...rest } = other;
         appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
         expect(() => request(ctx(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/is claimed/);
+      });
+
+      const later = (env: Record<string, string> = consoleEnv): Ctx => ({ ...ctx(env), now: () => new Date(ctx(env).now().getTime() + 3_600_000) });
+      const onRecord = (n: string, to_v: string) => {
+        const words = `Approved the placement on ${to_v}, entry ${n}.`;
+        writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${n}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        recordRequestDecision(later(), { decision: n, words, key: 'K-2', verb: 'INTAKE', from_v: null, to_v });
+      };
+      const rowCount = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.length;
+
+      it.skipIf(RUNS_AS_ROOT)('requestOnRecord refuses a chief placement beside a request waiting for another move, and writes no row', async () => {
+        await strand();
+        onRecord('10', 'v2');
+        const before = rowCount();
+        expect(() => requestOnRecord(later(), ask({ chief_placement: { reason: 'elsewhere' } }, 'v2'))).toThrow(/waits for INTAKE/);
+        expect(rowCount()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('requestOnRecord refuses a chief placement on a key whose request is claimed, and writes no row', async () => {
+        await strand();
+        const other = request(ctx(), ask({}, 'v2'));
+        const { prev: _p, mac: _m, ...rest } = other;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
+        onRecord('10', 'v1');
+        const before = rowCount();
+        expect(() => requestOnRecord(later(), ask({ chief_placement: { reason: 'x' } }))).toThrow(/is claimed/);
+        expect(rowCount()).toBe(before);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('requestOnRecord is refused for the release manager, and writes no row', async () => {
+        await strand();
+        onRecord('10', 'v1');
+        const before = rowCount();
+        expect(() => requestOnRecord(later(rmEnv), ask())).toThrow();
+        expect(rowCount()).toBe(before);
       });
 
       it.skipIf(RUNS_AS_ROOT)('can be withdrawn like any open request, which the state lists it as', async () => {
