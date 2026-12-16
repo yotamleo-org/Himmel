@@ -754,6 +754,7 @@ out="$(bsd_run 5000 2>&1)"; rc=$?
 eq 'bsd-ps fixture: left-padded columns, HH:MM:SS and D-HH:MM:SS etimes parse, caffeinate ignored: rc 0' 0 "$rc"
 contains 'bsd-ps fixture: CLOSABLE with the session caffeinate and the session-start child ignored' "$out" 'CLOSABLE: no non-harness process under claude pid 5000 (2 harness-owned children ignored)'
 out="$(bsd_run 2>&1)"; rc=$?
+eq 'bsd-ps fixture: the walked-up session is closable: rc 0' 0 "$rc"
 contains 'bsd-ps fixture: the session is found by walking up from self' "$out" 'CLOSABLE: no non-harness process under claude pid 5000'
 printf ' 5100  5000 03-04:05:06 sleep 600\n 5101  5000    12:34 sleep 700\n' >> "$W/bsd.txt"
 out="$(bsd_run 5000 2>&1)"; rc=$?
