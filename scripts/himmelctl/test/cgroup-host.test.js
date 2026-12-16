@@ -1,4 +1,3 @@
-// Promise: the host precheck never passes a kill policy without a running systemd-oomd or a negative-nice worker, and never flags a desktop process.
 'use strict';
 
 const test = require('node:test');
