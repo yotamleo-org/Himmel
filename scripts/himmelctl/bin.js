@@ -1835,7 +1835,7 @@ function loadProfile(p, persist = false) {
       profileError(p, "field 'secrets' must be an object of secret name to status");
     }
     for (const k of Object.keys(obj.secrets)) {
-      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k)) {
+      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
         profileError(p, `field 'secrets' names an unknown secret '${k}'`);
       }
       if (SECRET_STATUSES.indexOf(obj.secrets[k]) === -1) {
@@ -3319,7 +3319,8 @@ async function runPlan(answers, args, graph) {
       console.error(`himmelctl: adopt.sh --dry-run exited ${dryRunRc}; preview incomplete`);
       return dryRunRc;
     }
-    adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath(), dryRun: true });
+    try { adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath(), dryRun: true }); }
+    catch (e) { if (!e.recoverable) throw e; console.error(`himmelctl: ${e.message}`); return 1; }
     previewHandoverAndPlugins(answers);
     const lunaPreview = previewLunaSections(answers);
     previewCommitRules(answers);
@@ -3345,7 +3346,8 @@ async function runPlan(answers, args, graph) {
 
   provOpen(args);
   provStep = 'behaviour-config';
-  adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath() });
+  try { adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath() }); }
+  catch (e) { if (!e.recoverable) throw e; console.error(`himmelctl: ${e.message}`); return 1; }
   provStep = 'handover';
   if (!applyHandoverStep(answers)) return 1;
 

@@ -437,12 +437,12 @@ function secretPresent(name) {
 function secretRows(ctx) {
   const man = readJson(path.join(__dirname, 'secrets-manifest.json'));
   const active = adopterProfileLib.resolveActiveFeatures(ctx.answers);
-  return ((man && man.secrets) || []).map((s) => {
+  return [...((man && man.secrets) || []), ...require('./secret-store.js').CONFIG_SETTINGS].map((s) => {
     const present = secretPresent(s.name);
     const inScope = active === null || active.has(s.feature);
     return mkRow({
       id: `secret:${s.name}`, source: 'secret', group: featureGroup(s.feature || ''), title: s.name,
-      declared: { where: `scripts/himmelctl/lib/secrets-manifest.json#${s.name}`, desired: s.required, profile: s.feature || '' },
+      declared: { where: s.store === 'himmel-conf' ? `scripts/himmelctl/lib/secret-store.js#CONFIG_SETTINGS.${s.name}` : `scripts/himmelctl/lib/secrets-manifest.json#${s.name}`, desired: s.required, profile: s.feature || '' },
       installed: { state: present ? 'present' : 'absent', detail: present ? 'set' : 'not set' },
       health: present ? 'ok' : s.required === 'required' && inScope ? 'fail' : 'off',
       fix: { remedy: present ? '' : (s.obtain || ''), owner: 'user' },

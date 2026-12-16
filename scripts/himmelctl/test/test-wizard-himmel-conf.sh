@@ -147,8 +147,9 @@ async function main() {
       rows.map(r => `${r.name} ${r.class} ${r.envOnly ? 1 : 0}`).sort());
     const manifest = require(path.join(root, 'scripts/himmelctl/lib/secrets-manifest.json'));
     assert.deepEqual(manifest.secrets.filter(s => rows.some(r => r.name === s.name)).map(s => s.name).sort(),
-      ['FIRECRAWL_BASE_URL', 'JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 'WHISPER_MODEL']);
+      ['FIRECRAWL_BASE_URL', 'JIRA_BASE_URL', 'WHISPER_MODEL']);
     const store = require(path.join(root, 'scripts/himmelctl/lib/secret-store.js'));
+    assert.deepEqual(store.CONFIG_SETTINGS.map(s => s.name).sort(), ['JIRA_EMAIL', 'JIRA_PROJECT_KEY']);
     assert.equal(store.validate('JIRA_EMAIL', 'fixture@example.invalid').ok, true);
     assert.equal(store.validate('JIRA_PROJECT_KEY', 'ABC').ok, true);
   });
@@ -212,6 +213,67 @@ async function main() {
     assert.deepEqual(JSON.parse(read(policy)).policy, JSON.parse(originalPolicy).policy);
     assert.equal(read(envFile), 'JIRA_API_TOKEN=fixture-secret-sentinel\nCR_FLOOR_FALLBACK=claude-only\n');
     for (const value of ['legacy-integration', 'fixture-secret-sentinel']) assert(!(applied.stdout + applied.stderr).includes(value));
+  });
+  await test('an unclosed legacy quote gets an exact recovery command, leaves bytes intact and copies no continuation', () => {
+    const dir = fixture('unclosed-recovery');
+    const envFile = path.join(dir, '.env');
+    const conf = path.join(dir, 'himmel.conf');
+    const original = 'JIRA_EMAIL=a@example.invalid\nCR_PROFILE="unterminated\nJIRA_API_TOKEN=fixture-secret-sentinel\n';
+    fs.writeFileSync(envFile, original);
+    let err;
+    try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { err = e; }
+    assert(err && err.recoverable, 'refusal must be a recoverable, guided error');
+    assert.match(err.message, /CR_PROFILE \(line 2\)/);
+    assert(err.message.includes(`+2 ${envFile}`) && err.message.includes('himmelctl install'), 'exact next command');
+    for (const v of ['unterminated', 'fixture-secret-sentinel', 'a@example.invalid']) assert(!err.message.includes(v), 'no value in guidance');
+    assert.equal(read(envFile), original);
+    assert(!fs.existsSync(conf), 'nothing copied to config');
+  });
+  await test('the real wizard turns an unclosed legacy quote into guidance, not a stack trace, in preview and apply', () => {
+    const dir = fixture('wizard-unclosed');
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'scripts/adopt.sh'), '#!/usr/bin/env bash\nexit 0\n');
+    const envFile = path.join(repo, '.env');
+    const original = 'CR_PROFILE="unterminated\nJIRA_API_TOKEN=fixture-secret-sentinel\n';
+    fs.writeFileSync(envFile, original);
+    const policy = path.join(dir, '.himmel/config.json');
+    fs.mkdirSync(path.dirname(policy), { recursive: true });
+    fs.writeFileSync(policy, '{"policy":{}}\n');
+    const profile = path.join(dir, 'profile.json');
+    fs.writeFileSync(profile, JSON.stringify({ schemaVersion: 2, profile: 'starter', devOverlay: false,
+      scope: 'user', vault: { mode: 'none', path: '' }, handover: { mode: 'inline', path: '' },
+      pluginSet: 'lean', lanes: [], lanesMeaningful: true, alwaysOn: false, secretsWalk: 'skip' }));
+    const env = { ...process.env, HOME: dir, USERPROFILE: dir, HIMMELCTL_REPO_ROOT: repo,
+      HIMMELCTL_INTERACTIVE: '0', HIMMELCTL_UI_HANDOFF: '0', HIMMELCTL_BIN_DIR: path.join(dir, 'bin'),
+      HIMMELCTL_CACHE_DIR: path.join(dir, 'cache'), HIMMEL_LUNA_CONFIG_PATH: policy };
+    for (const extra of [['--dry-run'], []]) {
+      const r = spawnSync(process.execPath, [path.join(root, 'scripts/himmelctl/bin.js'), 'install', '--from-profile', profile, ...extra], { cwd: dir, env, encoding: 'utf8' });
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, /unclosed quote at CR_PROFILE \(line 1\).*himmelctl install/s);
+      assert(!/\n\s+at /.test(r.stderr), 'no stack trace');
+      assert(!(r.stdout + r.stderr).includes('fixture-secret-sentinel'));
+      assert.equal(read(envFile), original);
+      assert(!fs.existsSync(path.join(dir, '.himmel/himmel.conf')));
+    }
+  });
+  await test('Setup flow: wizard writes Jira email and project to himmel.conf, Setup updates them (local override), the canonical reader sees both, no .env entries return', () => {
+    const dir = fixture('setup-flow');
+    const conf = path.join(dir, '.himmel/himmel.conf');
+    const envFile = path.join(dir, 'checkout/.env');
+    fs.mkdirSync(path.dirname(envFile), { recursive: true });
+    fs.writeFileSync(envFile, 'JIRA_API_TOKEN=fixture-secret-sentinel\n');
+    adopter.applyBehaviourConfig({ JIRA_EMAIL: 'first@example.invalid', JIRA_PROJECT_KEY: 'FIRST' }, { conf, envFile, log: () => {} });
+    fs.writeFileSync(conf + '.local', 'JIRA_PROJECT_KEY=LOCAL\n');
+    const store = require(path.join(root, 'scripts/himmelctl/lib/secret-store.js'));
+    const ctx = { home: dir, himmelRoot: path.dirname(envFile), projectRoot: path.dirname(envFile), env: { HIMMEL_SECRETS_KEYRING: 'off' }, gitCheckIgnore: () => true };
+    store.write('JIRA_EMAIL', 'second@example.invalid', ctx);
+    store.write('JIRA_PROJECT_KEY', 'SECOND', ctx);
+    assert.equal(load(conf, 'JIRA_EMAIL'), 'JIRA_EMAIL=second@example.invalid');
+    assert.equal(load(conf + '.local', 'JIRA_PROJECT_KEY'), 'JIRA_PROJECT_KEY=SECOND');
+    assert.equal(load(conf, 'JIRA_PROJECT_KEY'), 'JIRA_PROJECT_KEY=FIRST');
+    assert.equal(read(envFile), 'JIRA_API_TOKEN=fixture-secret-sentinel\n');
+    assert.equal(store.detect('JIRA_PROJECT_KEY', ctx).status, 'set');
   });
   console.log(`PASS: ${passed} himmel.conf wizard cases`);
 }

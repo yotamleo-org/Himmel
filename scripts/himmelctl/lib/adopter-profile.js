@@ -582,14 +582,20 @@ function applyBehaviourConfig(values, opts = {}) {
   if (envFile) {
     try { original = fs.readFileSync(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   }
-  for (const line of (original || '').split(/\r?\n/)) {
-    const match = line.match(/^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/);
-    if (!match) continue;
-    const value = match[1];
+  const unclosed = [];
+  (original || '').split(/\r?\n/).forEach((line, i) => {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!match) return;
+    const value = match[2];
     if ((value[0] === '"' && !/^"(?:[^"\\]|\\.)*"(?:\s*(?:#.*)?)?$/.test(value))
-      || (value[0] === "'" && !/^'[^']*'(?:\s*(?:#.*)?)?$/.test(value))) {
-      throw new Error('legacy .env has a multiline or malformed quoted value; nothing migrated');
-    }
+      || (value[0] === "'" && !/^'[^']*'(?:\s*(?:#.*)?)?$/.test(value))) unclosed.push({ key: match[1], line: i + 1 });
+  });
+  if (unclosed.length) {
+    const where = unclosed.map((u) => `${u.key} (line ${u.line})`).join(', ');
+    const err = new Error(`legacy .env has an unclosed quote at ${where}; nothing migrated, the file is unchanged, and no value was printed or copied to config. `
+      + `Next: run \`${process.env.EDITOR || 'vi'} +${unclosed[0].line} ${envFile}\`, close that quote or delete its continuation lines (keep a secret in the keyring or a one-line .env value), then re-run \`himmelctl install\`.`);
+    err.recoverable = true;
+    throw err;
   }
   const legacy = envFile ? persistedConfig(envFile, keys) : {};
   validateBehaviourConfig(legacy);

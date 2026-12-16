@@ -22,7 +22,8 @@ export type SetupOpts = { env: Env; home: string; himmelRoot: string; projectRoo
 export type SecretResult = { status: number; body: Record<string, unknown>; audit: { action: string; target: string; ok: boolean } | null };
 
 type Entry = { name: string; collect: string; feature?: string; required?: string };
-const entries = manifest.secrets as Entry[];
+const settings = store.CONFIG_SETTINGS as Entry[];
+const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
 
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
