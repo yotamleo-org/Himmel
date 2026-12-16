@@ -4,6 +4,7 @@ worktree_prune_under() {
     [ "$#" -ge 2 ] && [ -n "${1-}" ] && [ -n "${2-}" ] || return 0
     set -- "$1" "$2" /bin/bash
     case "${BASH:-}" in /*) [ -x "$BASH" ] && set -- "$1" "$2" "$BASH" ;; esac
+    [ -x "$3" ] || return 0
     /usr/bin/env -i PATH="${PATH:-/usr/bin:/bin}" LC_ALL=C "$3" --noprofile --norc -s -- "$1" "$2" <<'__WPS_EOF__'
 left="$PATH:" PATH=""
 while [ -n "$left" ]; do
@@ -31,6 +32,8 @@ canon() (
         fi
     done
     case "$PWD$tail" in *$'\n'*) exit 1 ;; esac
+    rest="${PWD#/}$tail/"
+    while [ -n "$rest" ]; do seg="${rest%%/*}" rest="${rest#*/}"; [ "${#seg}" -le 255 ] || exit 1; done
     printf '%s%s\nx' "${PWD%/}" "$tail"
 )
 

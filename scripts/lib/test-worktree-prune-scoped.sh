@@ -294,6 +294,19 @@ mkdir -p "$hij/.git/worktrees/slashes-w" &&
 worktree_prune_under "$hij" "$tmp/scratch"
 check "an over-long raw path with redundant slashes is preserved" test -d "$hij/.git/worktrees/slashes-w"
 
+ln -s "$tmp/scratch/$(printf '%0256d' 0)" "$tmp/scratch/short-to-long"
+mkdir -p "$hij/.git/worktrees/short-w" && printf '%s\n' "$tmp/scratch/short-to-long/.git" > "$hij/.git/worktrees/short-w/gitdir" || exit 1
+worktree_prune_under "$hij" "$tmp/scratch"
+check "a short symlink to an over-long component is preserved" test -d "$hij/.git/worktrees/short-w"
+
+sed 's|/bin/bash|/nonexistent/bash|g' "$LIB_DIR/worktree-prune-scoped.sh" > "$tmp/nobash.sh" || exit 1
+mkdir -p "$hij/.git/worktrees/nobash-w" && printf '%s\n' "$tmp/scratch/gone/.git" > "$hij/.git/worktrees/nobash-w/gitdir" || exit 1
+# shellcheck disable=SC1091
+(. "$tmp/nobash.sh" && BASH=bash && worktree_prune_under "$hij" "$tmp/scratch")
+rc=$?
+check "no usable bash returns success" test "$rc" -eq 0
+check "no usable bash prunes nothing" test -d "$hij/.git/worktrees/nobash-w"
+
 plant moved-wt "$tmp/scratch/gone/.git"
 mv "$admin" "$tmp/real-worktrees"
 ln -s "$tmp/real-worktrees" "$admin"
