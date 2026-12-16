@@ -8,6 +8,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup_error() { echo 'known-bugs fixture setup failed' >&2; exit 2; }
 
 . scripts/lib/prim.sh || setup_error
+. scripts/lib/git-clean.sh || setup_error
+git_env_scrub
 work="$(tmpdir)" || setup_error
 trap 'rm -rf -- "$work"' EXIT
 co="$work/checkout"

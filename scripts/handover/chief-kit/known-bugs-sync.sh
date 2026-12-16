@@ -31,7 +31,7 @@ git_env_scrub
 export LC_ALL=C
 
 usage() { echo "usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]" >&2; exit 2; }
-CHECKER="" TSV="${HOME:-}/.himmel/state/known-checker-bugs.tsv" LOG=""
+CHECKER="" TSV="" LOG=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || usage
     case "$1" in
@@ -43,6 +43,7 @@ while [ "$#" -gt 0 ]; do
     shift 2
 done
 [[ "$CHECKER" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
+[ -n "$TSV" ] || TSV="${HOME:?HOME is unset, pass --tsv}/.himmel/state/known-checker-bugs.tsv"
 command -v jq >/dev/null 2>&1 || { echo "known-bugs-sync: jq not found" >&2; exit 1; }
 
 if [ -n "${KBS_JIRA:-}" ]; then
