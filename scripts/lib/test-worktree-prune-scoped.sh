@@ -116,6 +116,63 @@ plant malformed-wt "$tmp/scratch/nonexistent-not-a-gitfile"
 worktree_prune_under "$repo" "$tmp/scratch"
 check "a gitdir not ending in /.git is preserved" test -d "$admin/malformed-wt"
 
+mkdir -p "$tmp/A" "$tmp/B"
+ln -s "$tmp/A" "$tmp/cwd-link"
+plant retarget-own-wt "$tmp/A/scratch/gone/.git"
+plant retarget-other-wt "$tmp/B/scratch/gone/.git"
+(cd "$tmp/cwd-link" && rm "$tmp/cwd-link" && ln -s "$tmp/B" "$tmp/cwd-link" && worktree_prune_under "$repo" scratch)
+check "a relative scope survives a retargeted cwd symlink" test -d "$admin/retarget-other-wt"
+check "a relative scope resolves against the physical cwd" absent "$admin/retarget-own-wt"
+
+mkdir -p "$tmp/C" "$tmp/D"
+ln -s "$tmp/C" "$tmp/repo-cwd-link"
+for side in C D; do
+    git init -q "$tmp/$side/r" && mkdir -p "$tmp/$side/r/.git/worktrees/w" &&
+        printf '%s\n' "$tmp/scratch/gone/.git" > "$tmp/$side/r/.git/worktrees/w/gitdir" || exit 1
+done
+(cd "$tmp/repo-cwd-link" && rm "$tmp/repo-cwd-link" && ln -s "$tmp/D" "$tmp/repo-cwd-link" && worktree_prune_under r "$tmp/scratch")
+check "a relative repo survives a retargeted cwd symlink" test -d "$tmp/D/r/.git/worktrees/w"
+check "a relative repo resolves against the physical cwd" absent "$tmp/C/r/.git/worktrees/w"
+
+other_repo() {
+    git init -q "$1" && mkdir -p "$2/worktrees/$3" && printf '%s\n' "$tmp/scratch/gone/.git" > "$2/worktrees/$3/gitdir"
+}
+mkdir -p "$tmp/phys/sub"
+ln -s "$tmp/phys/sub" "$tmp/repo-link"
+other_repo "$tmp/phys/prepo" "$tmp/phys/prepo/.git" own-wt || exit 1
+other_repo "$tmp/prepo" "$tmp/prepo/.git" decoy-wt || exit 1
+worktree_prune_under "$tmp/repo-link/../prepo" "$tmp/scratch"
+check "a repo path does not prune the logically resolved repo" test -d "$tmp/prepo/.git/worktrees/decoy-wt"
+check "a repo path resolves physically" absent "$tmp/phys/prepo/.git/worktrees/own-wt"
+
+mkdir -p "$tmp/dash"
+for name in -P -L; do
+    other_repo "$tmp/dash/$name" "$tmp/dash/$name/.git" own-wt || exit 1
+    (cd "$tmp/dash" && HOME="$tmp/dash" && worktree_prune_under "$name" "$tmp/scratch")
+    check "a repo directory named $name is not read as a cd option" absent "$tmp/dash/$name/.git/worktrees/own-wt"
+done
+mkdir -p "$tmp/scratch/-P"
+plant segment-wt "$tmp/scratch/-P/gone/.git"
+worktree_prune_under "$repo" "$tmp/scratch/-P"
+check "a path segment named -P is walked as a directory" absent "$admin/segment-wt"
+
+git init -q "$tmp/nlrepo" || exit 1
+mv "$tmp/nlrepo/.git" "$tmp/nlproj.git
+"
+ln -s "$tmp/nlproj.git
+" "$tmp/nlrepo/.git"
+mkdir -p "$tmp/nlproj.git/worktrees/victim-wt"
+printf '%s\n' "$tmp/scratch/gone/.git" > "$tmp/nlproj.git/worktrees/victim-wt/gitdir"
+worktree_prune_under "$tmp/nlrepo" "$tmp/scratch"
+check "a common dir ending in a newline does not prune the stripped path" test -d "$tmp/nlproj.git/worktrees/victim-wt"
+
+mkdir -p "$admin/nul-wt" "$admin/blank-wt"
+printf '%s/scr\0atch/gone/.git\n' "$tmp" > "$admin/nul-wt/gitdir"
+printf '%s/scratch/gone/.git\n\n' "$tmp" > "$admin/blank-wt/gitdir"
+worktree_prune_under "$repo" "$tmp/scratch"
+check "a gitdir holding a NUL byte is preserved" test -d "$admin/nul-wt"
+check "a gitdir with an extra trailing newline is preserved" test -d "$admin/blank-wt"
+
 plant moved-wt "$tmp/scratch/gone/.git"
 mv "$admin" "$tmp/real-worktrees"
 ln -s "$tmp/real-worktrees" "$admin"
