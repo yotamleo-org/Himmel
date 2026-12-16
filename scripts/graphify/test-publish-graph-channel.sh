@@ -188,9 +188,14 @@ gate "${CHILD:?}" refs/heads/graph-data
 gate_refuses "unrelated history with a parent is refused for graph-data"
 SHALLOW="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)/shallow"
 printf '%s\n' "$CHILD" > "$SHALLOW"
+check_eq "the shallow boundary is in place" true "$(git -C "$WT" rev-parse --is-shallow-repository)"
 gate "$CHILD" refs/heads/graph-data
 rm -f "$SHALLOW"
 gate_refuses "a shallow boundary does not make a commit with a parent parentless"
+mkdir -p "$WT.nogrep" && printf '#!/bin/sh\nexit 2\n' > "$WT.nogrep/grep" && chmod +x "$WT.nogrep/grep"
+PATH="$WT.nogrep:$PATH" gate "$CHILD" refs/heads/graph-data
+rm -rf "$WT.nogrep"
+gate_refuses "a parent check that cannot run does not count as parentless"
 gate 0000000000000000000000000000000000000001 refs/heads/graph-data
 gate_refuses "a tip that is not a commit is refused"
 WORK_TIP="$(git -C "$WT" rev-parse HEAD)"

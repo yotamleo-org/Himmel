@@ -35,7 +35,7 @@ cd "$src" || fail "no checkout"
 echo "2. the publish suite"
 out="$(bash scripts/graphify/test-publish-graph-channel.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(comment-gates-push|  FAIL|  PASS: a (parentless|tip that|ceiling|ticket|new code|clean|shallow)|  PASS: unrelated history|passed:)'
+printf '%s\n' "$out" | grep -E '^(comment-gates-push|  FAIL|  PASS: a (parentless|parent check|tip that|ceiling|ticket|new code|clean|shallow)|  PASS: unrelated history|  PASS: the shallow|passed:)'
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the publish suite failed"
 grep -q '^  PASS: a parentless tip bound for graph-data passes$' <<< "$out" || fail "the gate rows did not run"
