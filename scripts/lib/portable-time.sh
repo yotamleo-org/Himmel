@@ -6,8 +6,6 @@
 #
 # GNU `stat -c %Y` / `touch -d '2 hours ago'` do not exist on stock macOS (BSD `stat -f %m`,
 # `touch -t`). Both helpers try the GNU form first, then the BSD form.
-#
-# bash 3.2-safe; idempotent.
 
 portable_mtime() {
     stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0  # gnu-ok: GNU -c paired with BSD -f on this line  # swallow-ok: an unreadable file reads as epoch 0 (oldest)

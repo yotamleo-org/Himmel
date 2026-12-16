@@ -8,7 +8,7 @@
 # takes no turns (an old mtime, no process carrying its stem), a GO file for its
 # PR, and a temp git checkout whose scripts/handover/merge-on-green.sh is a stub
 # recording its argv. ready-check, the process table and the page sender are
-# seams. bash 3.2-safe; portable to stock macOS (portable_touch_ago / portable-timeout).
+# seams. bash 3.2-safe.
 #
 # SILENT_GO_MERGE overrides the script under test.
 # Run: bash scripts/handover/chief-kit/test-silent-go-merge.sh
@@ -223,7 +223,6 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/noop.sh"
 mkdir -p "$WORK/consoles"
 I="$WORK/consoles/chief.md"; : > "$I"
 reset yes "- 01:00 LIVE — still going"
-# chief-wait.sh (the waiter under test here) is still Linux-only: its rows run on Linux only.
 if [ "$(uname -s)" = Linux ]; then
 ( cd "$CO" && CHIEF_WAIT_SILENT_GO="$STUB/sgm.sh" CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" \
     CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_DISPATCH="$STUB/noop.sh" CHIEF_WAIT_FAIL_WAKE=1000 \

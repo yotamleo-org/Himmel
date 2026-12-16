@@ -99,7 +99,7 @@ once() {
     grep -qxF -- "$1" "$state" 2>/dev/null && return 1  # swallow-ok: no state file yet reads as unseen
     printf '%s\n' "$1" >> "$state"
 }
-mtime() { portable_mtime "$1"; }  # both files were just tested to exist; 0 only lengthens silence of a vanished file, and merge-on-green re-verifies the GO
+mtime() { portable_mtime "$1"; }
 alive() {
     local stem="${1##*/}" table
     stem="${stem%.md}"; stem="${stem%-RESUME}"

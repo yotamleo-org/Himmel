@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# test-portable-time.sh — portable_mtime / portable_touch_ago on GNU and BSD userlands.
-# Run: bash scripts/lib/test-portable-time.sh
 # Promise: the file-time helpers break silent-go-merge on stock macOS if they stop working on either userland.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -9,7 +7,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi; }
-within() { # name actual want tolerance
+within() {
     local d=$(( $2 - $3 )); [ "$d" -lt 0 ] && d=$(( -d ))
     if [ "$d" -le "$4" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want ~$3 got $2)"; fails=$((fails + 1)); fi
 }
