@@ -493,7 +493,7 @@ pasted into the brief. Detail:
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
   `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000`.
+  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.5 or Sonnet 5.5).
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
