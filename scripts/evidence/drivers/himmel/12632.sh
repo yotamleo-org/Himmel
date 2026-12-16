@@ -6,8 +6,7 @@ set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$here/../../../.." && pwd)"
+root="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
 
 echo "== proc-query helper, /proc forced off"
 HIMMEL_FORCE_DARWIN=1 bash "$root/scripts/lib/test-proc-query.sh" > /dev/null 2>&1 || fail "test-proc-query.sh does not pass with the portable path forced"
