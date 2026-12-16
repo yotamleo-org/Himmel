@@ -36,7 +36,7 @@ pkill -P "$pid" 2>/dev/null
 kill "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 
-grep 'write:' "$out"
+grep 'write:' "$out" | cut -d: -f1,2
 nok="$(grep -c '^ok - write:' "$out")"
 nfail="$(grep -c '^FAIL - write:' "$out")"
 echo "write rows: ok=$nok FAIL=$nfail"
