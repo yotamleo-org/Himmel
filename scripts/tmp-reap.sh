@@ -50,7 +50,7 @@ SESSION_AGE=3600
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
-FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-*"
+FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-* cgroup-sampler-* cgroup-order-* cgroup-host-* cgroup-reset-* telegram-bus-* legacy-conf-* session-status-* ts-d5d.* status-drift-state.*"
 DISK_AGE_MIN=120
 DISK_SESSION_IDLE_MIN=20160
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
