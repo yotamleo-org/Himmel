@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a cleanup never deletes the admin entry of a worktree outside its own scratch base.
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
