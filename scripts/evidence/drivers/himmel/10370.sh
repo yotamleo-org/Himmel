@@ -4,7 +4,8 @@
 # not-shown: the waiter running against a live fleet and macOS
 set -u
 
-pe=scripts/handover/chief-kit/pending-events.py
+kit=scripts/handover/chief-kit
+pe=$kit/pending-events.py
 tmp="$(mktemp -d "${TMPDIR:?}/ev-10370.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 
