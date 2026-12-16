@@ -722,6 +722,8 @@ deny "find behind the value option of xargs --max-a 1" "xargs --max-a 1 find /ho
 deny "find behind the value option of xargs --max-c 99" "xargs --max-c 99 find /home/o/himmel_tmp"
 deny "find behind the value option of xargs --max-p 2" "xargs --max-p 2 find /home/o/himmel_tmp"
 deny "find behind the value option of xargs --process VAR" "xargs --process VAR find /home/o/himmel_tmp"
+deny "find behind the value option of xargs --p SLOT" "xargs --p SLOT find /home/o/himmel_tmp"
+allow "a bounded find behind xargs --p SLOT" "xargs --p SLOT find /home/o/himmel_tmp -maxdepth 1"
 deny "find behind the value option of watch --int 2" "watch --int 2 find /home/o/himmel_tmp"
 deny "find behind the value option of watch --eq 3" "watch --eq 3 find /home/o/himmel_tmp"
 deny "find behind the value option of watch --shots dir" "watch --shots dir find /home/o/himmel_tmp"
