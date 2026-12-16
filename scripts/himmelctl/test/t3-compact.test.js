@@ -502,6 +502,10 @@ for (const [name, seed] of [
     fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
     fs.symlinkSync('go', path.join(f.handover, '.locks', 'a-link'));
   }],
+  ['a GO lock under a .locks that an earlier symlink also points to', (f) => {
+    fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
+    fs.symlinkSync('.locks', path.join(f.handover, '.a-link'));
+  }],
   ['a fleet manifest', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'x.fleet.json'), '{"t":"leaf"}')],
   ['a GO lock', (f) => fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf')],
   ['a verdict file', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf')],

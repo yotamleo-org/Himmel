@@ -19,7 +19,7 @@ const SETTLED_MS = 14 * 24 * 3600 * 1000;
 const PLAN_MS = 3600 * 1000;
 const APPLY_CAP = 50;
 const PR_LIMIT = 1000;
-const RESIDUAL = 'a side chat that is not a listed thread is not visible to the CLI; merged or closed PR bodies, vault documents and Jira comments are not searched; an open PR in another repository that does not involve you, or one too new for GitHub search, is seen only if T3 links it to the thread; a delete cannot be undone, and a change between the last re-read and the delete is not fenced';
+const RESIDUAL = 'a side chat that is not a listed thread is not visible to the CLI; merged or closed PR bodies, vault documents and Jira comments are not searched; an open PR in another repository that does not involve you, or is too new for GitHub search, is seen only if T3 links it to the thread; a delete cannot be undone, and a change between the last re-read and the delete is not fenced';
 
 function fileId(file) {
   const s = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
@@ -264,25 +264,21 @@ function isLeaf(item, items, now) {
 }
 
 function handoverFiles(root) {
-  const seen = new Set();
   const found = { fleet: [], locks: [], verdicts: [] };
-  const walk = (dir) => {
-    const verdicts = path.relative(root, dir).split(path.sep).includes('verdicts');
-    const locks = `${dir}${path.sep}`.includes(`${path.sep}.locks${path.sep}go${path.sep}`);
-    const visit = `${verdicts} ${locks} ${fs.realpathSync(dir)}`;
-    if (seen.has(visit)) return;
-    seen.add(visit);
+  const walk = (dir, above) => {
+    const real = fs.realpathSync(dir);
+    if (above.includes(real)) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const at = path.join(dir, entry.name);
       const kind = entry.isSymbolicLink() ? fs.statSync(at, { throwIfNoEntry: false }) : entry;
       if (!kind || entry.name === '.git') continue;
-      if (kind.isDirectory()) walk(at);
+      if (kind.isDirectory()) walk(at, [...above, real]);
       else if (entry.name.endsWith('.fleet.json')) found.fleet.push(at);
       else if (at.includes(`${path.sep}.locks${path.sep}go${path.sep}`)) found.locks.push(at);
       else if (path.relative(root, at).split(path.sep).includes('verdicts')) found.verdicts.push(at);
     }
   };
-  walk(root);
+  walk(root, []);
   return found;
 }
 
