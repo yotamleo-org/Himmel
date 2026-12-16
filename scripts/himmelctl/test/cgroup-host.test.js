@@ -217,6 +217,35 @@ test('reset_refuses_a_value_flag_that_would_swallow_host', () => {
   assert.equal(calls(), '');
 });
 
+test('host_precheck_refuses_a_live_scope_without_a_class_the_warden_writes', () => {
+  const b = box();
+  worker(b, 't3code-w.scope', -8);
+  const classes = path.join(b.dir, 'state', 'cgroup-warden', 'classes.json');
+  const show = showFile(b, { kill: false, oomd: 'active' });
+  for (const text of ['{}', '{"t3code-other.scope":"worker"}', '{"t3code-w.scope":"shared"}']) {
+    fs.writeFileSync(classes, text);
+    const r = ctl(b, ['precheck', '--host', '--show-from', show]);
+    assert.equal(r.code, 1, `${text}: ${r.all}`);
+    assert.match(r.err, /^REFUSED: cannot inspect the worker classification of t3code-w\.scope/m, text);
+  }
+  for (const cls of ['chief', 'unknown']) {
+    fs.writeFileSync(classes, JSON.stringify({ 't3code-w.scope': cls }));
+    assert.equal(ctl(b, ['precheck', '--host', '--show-from', show]).code, 0, cls);
+  }
+});
+
+test('reset_refuses_an_empty_class_before_anything_is_touched', () => {
+  const b = box();
+  const calls = stubSystemctl(b);
+  const dir = scopeDir(b, 't3code-w.scope');
+  fs.mkdirSync(dir, { recursive: true });
+  const state = path.join(b.dir, 'state', 'cgroup-warden');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'touched.jsonl'), `${JSON.stringify({ unit: 't3code-w.scope', dir, class: 'worker' })}\n`);
+  assert.equal(ctl(b, ['reset', '--class', '']).code, 2);
+  assert.equal(calls(), '');
+});
+
 test('status_prints_a_warn_line_for_a_negative_nice_worker', () => {
   const b = box();
   worker(b, 't3code-w.scope', -8);

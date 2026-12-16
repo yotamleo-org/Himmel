@@ -893,14 +893,12 @@ function workerWarnings(env) {
     }
   };
   let classes = {};
-  let unclassified = null;
   try {
     classes = JSON.parse(fs.readFileSync(path.join(stateDir(env), 'cgroup-warden', 'classes.json'), 'utf8'));
     if (!classes || typeof classes !== 'object' || Array.isArray(classes)) throw new Error('not an object');
   } catch (err) {
     classes = {};
-    if (err.code === 'ENOENT') unclassified = err;
-    else cannot('the worker classification', err);
+    if (err.code !== 'ENOENT') cannot('the worker classification', err);
   }
   const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
   const uid = process.getuid();
@@ -908,9 +906,9 @@ function workerWarnings(env) {
   const agents = path.join(root, 'app.slice', 'app-t3code.slice', 'app-t3code-agents.slice');
   for (const home of list(agents).filter((n) => n.startsWith('app-t3code-agents-'))) {
     for (const unit of list(path.join(agents, home)).filter((n) => /^t3code-.*\.scope$/.test(n))) {
-      if (unclassified) {
-        cannot('the worker classification', unclassified);
-        unclassified = null;
+      if (!['chief', 'worker', 'unknown'].includes(classes[unit])) {
+        cannot(`the worker classification of ${unit}`, new Error(`classes.json gives ${JSON.stringify(classes[unit]) || 'no class'}`));
+        continue;
       }
       if (classes[unit] !== 'worker') continue;
       const dir = path.join(agents, home, unit);
@@ -1002,7 +1000,7 @@ function parseFlags(argv, takesUnit) {
     if (BOOL_FLAGS.includes(a)) {
       f[a] = true;
     } else if (VALUE_FLAGS.includes(a)) {
-      if (argv[i + 1] === undefined || argv[i + 1].startsWith('-')) throw new Error(`${a} needs a value`);
+      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new Error(`${a} needs a value`);
       f[a] = argv[++i];
     } else if (takesUnit && f.unit === undefined && !a.startsWith('-')) {
       f.unit = a;
