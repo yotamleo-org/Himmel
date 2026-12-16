@@ -224,7 +224,7 @@ async function main() {
     try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { err = e; }
     assert(err && err.recoverable, 'refusal must be a recoverable, guided error');
     assert.match(err.message, /CR_PROFILE \(line 2\)/);
-    assert(err.message.includes(`+2 ${envFile}`) && err.message.includes('himmelctl install'), 'exact next command');
+    assert(err.message.includes(`+2 '${envFile}'`) && err.message.includes('himmelctl install'), 'exact next command');
     for (const v of ['unterminated', 'fixture-secret-sentinel', 'a@example.invalid']) assert(!err.message.includes(v), 'no value in guidance');
     assert.equal(read(envFile), original);
     assert(!fs.existsSync(conf), 'nothing copied to config');

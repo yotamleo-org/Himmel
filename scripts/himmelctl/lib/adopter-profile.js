@@ -593,7 +593,7 @@ function applyBehaviourConfig(values, opts = {}) {
   if (unclosed.length) {
     const where = unclosed.map((u) => `${u.key} (line ${u.line})`).join(', ');
     const err = new Error(`legacy .env has an unclosed quote at ${where}; nothing migrated, the file is unchanged, and no value was printed or copied to config. `
-      + `Next: run \`${process.env.EDITOR || 'vi'} +${unclosed[0].line} ${envFile}\`, close that quote or delete its continuation lines (keep a secret in the keyring or a one-line .env value), then re-run \`himmelctl install\`.`);
+      + `Next: run \`${process.env.EDITOR || 'vi'} +${unclosed[0].line} '${envFile.replace(/'/g, "'\\''")}'\`, close that quote or delete the whole assignment with its continuation lines (keep a secret in the keyring or a one-line .env value), then re-run \`himmelctl install\`.`);
     err.recoverable = true;
     throw err;
   }
