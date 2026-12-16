@@ -1238,7 +1238,7 @@ test('critic-spec routes by the caller model while its class waits on ticket 118
   assert.equal(at('haiku').refusal, undefined);
 });
 
-test('J3: a first judge with no trust path routes Opus at medium; trust or no class routes J1; a finding re-judge stays J2', () => {
+test('J3: a first judge with no trust path routes Opus at medium; trust routes J0, no class routes J1; a finding re-judge stays J2', () => {
   const j3 = route({ kind: 'judge', phase: 'first', delta_class: 'non-trust' });
   assert.deepEqual([j3.rule, j3.alias, j3.effort, j3.top_rung], ['J3', 'opus', 'medium', 'top:xhigh']);
   const trust = route({ kind: 'judge', phase: 'first', delta_class: 'trust' });

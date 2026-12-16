@@ -93,7 +93,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `git diff origin/main...<sha>` and `git show <sha>:<path>`; never FETCH_HEAD.
 - **Start an ordinary first or trust judge at Opus**: Sonnet is only for the
   re-judge of a later push whose delta classifies `finding` (below). The generator sets the
-  effort too, and the dispatch object always carries it: a judge with no PR runs at medium, and so does
+  effort too, and the dispatch object always carries it: a judge with no PR and no head under review runs at medium, and so does
   an Opus first judge of a PR whose diff from its merge base with origin/main touches
   no path of origin/main's trust list and no file under a hooks/ directory (operator ruling, 2026-11-28).
   A trust-path or hooks judge, a trust delta, a judge whose diff cannot be read, a finding delta and a spec

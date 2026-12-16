@@ -98,7 +98,7 @@
       "pending": {}, "ruling": { "effort": "1777 item 2" } },
     { "id": "H6", "kinds": ["docs"], "family": "helper", "chain": "helper",
       "frontier": { "benchmarks": { "aa-index-5.0.2": 1, "vals-index-2.3": 0.5 }, "band_floor": "standard", "q_floor": 0.97 },
-      "why": "docs: docs writing, a mock-up or an HTML render on Sonnet at medium with one Opus review pass (the effort by decision 1777 item 2)",
+      "why": "docs: docs writing on Sonnet at medium with one Opus review pass (the effort by decision 1777 item 2); a mock-up or an HTML render is an Opus-high exception the dispatcher states, not this row's default",
       "today": { "class": "deep", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
       "proposed": { "class": "standard", "effort": "medium", "review": "opus-pass", "agent_type": null, "top_rung": "deep:high" },
       "pending": {}, "ruling": { "class": "1618 item 3", "effort": "1777 item 2", "review": "1618 item 3" } },
