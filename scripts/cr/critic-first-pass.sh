@@ -1035,10 +1035,10 @@ _cfp_codex_pem() {
             line = $0; out = ""; hit = 0
             while (1) {
                 if (inkey) {
-                    if (!match(line, /-----END [A-Z ]*PRIVATE KEY-----/)) { line = ""; break }
+                    if (!match(line, /-----END [A-Z0-9 _-]*PRIVATE KEY-----/)) { line = ""; break }
                     line = substr(line, RSTART + RLENGTH); inkey = 0; hit = 1
                 } else {
-                    if (!match(line, /-----BEGIN [A-Z ]*PRIVATE KEY-----/)) break
+                    if (!match(line, /-----BEGIN [A-Z0-9 _-]*PRIVATE KEY-----/)) break
                     out = out substr(line, 1, RSTART - 1) "[REDACTED-PEM-PRIVATE-KEY]"
                     line = substr(line, RSTART + RLENGTH); inkey = 1; hit = 1
                 }

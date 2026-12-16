@@ -19,9 +19,15 @@ echo "   exit $rc"
 other="$(printf '%s\n' "$out" | grep '^FAIL - ' | grep -v '^FAIL - I6 Test: ')"
 [ -z "$other" ] || fail "a suite row other than the base-history rows failed"
 if [ "$rc" -ne 0 ]; then
-    printf '%s\n' "$out" | grep -q '^FAIL - I6 Test: this clone holds the base commit ' || fail "the suite exited $rc without the expected missing-history row"
-    history_rows="$(printf '%s\n' "$out" | grep -c '^FAIL - I6 Test: ')"
-    [ "$(printf '%s\n' "$out" | tail -n 1)" = "$history_rows FAILED" ] || fail "the suite exited $rc before its summary"
+    i6="$(printf '%s\n' "$out" | grep '^FAIL - I6 Test: ')"
+    [ "$(printf '%s\n' "$i6" | grep -c .)" -eq 3 ] || fail "the suite exited $rc without exactly the three missing-history rows"
+    for row in \
+        'this clone holds the base commit 4a8c98b5aaee40fa3ae1420146595db3a672d220: got [no] want [yes]' \
+        "with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets and the two bullets the acceptance tie-break rewrote: got [differs:0:] want [same:0:]" \
+        "the review text is the base commit's too: got [differs] want [same]"; do
+        printf '%s\n' "$i6" | grep -qxF "FAIL - I6 Test: $row" || fail "a missing-history row is not the expected one: $row"
+    done
+    [ "$(printf '%s\n' "$out" | tail -n 1)" = "3 FAILED" ] || fail "the suite exited $rc before its summary"
 fi
 
 for row in \

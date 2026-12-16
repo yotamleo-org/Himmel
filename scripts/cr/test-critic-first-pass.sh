@@ -1718,6 +1718,21 @@ cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/pem-block.err" --
 check "T53 an echoed multi-line PEM fixture leaves no text in the stderr tail, the error stays" \
     "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the block'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 CX_DIFF=""
+echo_prompt="$(printf '%s' "$DIFF" | CRITICS_JSON="$CX_REG" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex --print-prompt 2>/dev/null)"
+ed_begin="$(printf '%s %s KEY-----' '-----BEGIN' 'ED25519 PRIVATE')"
+ed_end="$(printf '%s %s KEY-----' '-----END' 'ED25519 PRIVATE')"
+{ echo "$ed_begin"; pem_body; echo "$ed_end"; echo 'after-key'; } > "$CX/ed-full"
+{ echo "$ed_begin"; pem_body; } > "$CX/ed-cut"
+for shape in full cut; do
+    rm -rf "$CX/t54"; mkdir -p "$CX/t54"
+    cx STUB_RC=1 STUB_OUT="$CX/ed-$shape" TMPDIR="$CX/t54" --
+    check "T54 $shape ED25519 key block on stdout: no key body in stderr or the raw log, one marker" \
+        "$(cat "$CX/err" "$CX"/t54/cfp-raw.* | grep -cE 'syntheticBODY|PRIVATE KEY'):$(cat "$CX"/t54/cfp-raw.* | grep -c 'REDACTED-PEM-PRIVATE-KEY')" "0:1"
+    { f5; cat "$CX/ed-$shape"; } > "$CX/ed.err"
+    cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/ed.err" --
+    check "T54 $shape ED25519 key block on stderr: no key body in the relayed tail" \
+        "$(n_of "$CX/err" syntheticBODY):$(n_of "$CX/err" 'PRIVATE KEY'):$(has "$CX/err" 'REDACTED-PEM-PRIVATE-KEY')" "0:0:yes"
+done
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 check "no row outside the codex rows reached the codex path" "$([ -e "$tmp/codex-called" ] && echo called || echo never)" "never"
