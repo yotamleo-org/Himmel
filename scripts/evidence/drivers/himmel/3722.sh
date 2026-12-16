@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: wrap-subtree-check.sh reads macOS BSD ps rows (left-padded columns, MM:SS, HH:MM:SS and DD-HH:MM:SS etimes, caffeinate keep-awake) as CLOSABLE or WITHHELD like procps rows, and its platform guard no longer says Linux-only.
 # not-shown: a run against the live stock macOS /bin/ps on a Mac, and the Linux-only /proc/<pid>/cwd marketplace-refresh exemption, which stays unavailable on macOS
-# tools: bash
 set -uo pipefail
 umask 077
 
