@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Tests for scripts/check-ci.sh.
 #
 # Hermetic: `gh` is a PATH stub whose behavior is driven by GH_STUB_MODE +
@@ -1750,7 +1751,7 @@ if [ "${#DR_BODY}" -eq 12 ]; then pass "11734a the recipe names a 12-hex body di
 
 dr_repo
 KP=HIMMEL
-dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_F" --finding follow-up:$KP-11734 2>&1); dr_rc=$?
+dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_F" --finding follow-up:"$KP"-11734 2>&1); dr_rc=$?
 if [ "$dr_rc" -eq 0 ]; then pass "11734b the chief records the drift disposition"; else fail "11734b the chief records the drift disposition" "rc=$dr_rc: $dr_out"; fi
 dr_check_ci "$DR_REPO"
 assert_rc 0 "11734b the chief's record at the PR head lets the drifted body pass"

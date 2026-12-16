@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/luna/graphmap-cadence.sh.
 #
 # Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->

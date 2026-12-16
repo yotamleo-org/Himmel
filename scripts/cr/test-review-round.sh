@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # review-round.sh promote over a finding row with a blank head, the give-back of a
 # round no external critic answered, and the one-off repair of the 11815 branch.
 # Scratch repo and scratch ledger only; the real ledger is never touched.

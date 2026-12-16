@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-wizard-probes.sh: hermetic tests for the probe-type engine scripts/himmelctl/lib/probes.js against the real scripts/install/manifest.json.
 
 set -euo pipefail

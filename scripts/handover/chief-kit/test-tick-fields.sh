@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-tick-fields.sh — the second half of test-tick.sh: the fails= ... slotage=
 # field rows of the batched chief tick. test-tick.sh ran 490 s against the runner's 600 s cap
 # and every new tick field added rows, so it is split at the fails= section; the two halves share
@@ -253,13 +254,13 @@ vm_mk() {
 }
 printf '#!/bin/sh\nprintf "9999\\tfeat: ['"$KP"'-77] x\\tfeat/'"$kp"'-77-x\\n"\n' > "$W/vm-gh.sh"; chmod +x "$W/vm-gh.sh"
 vm_tick() { NEXT_DISPATCH_MIRROR="$vm_m" VSA_GH_CMD="$W/vm-gh.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null; }
-vm_mk $KP-71 "In Progress" '["v1.0.1"]'
+vm_mk "$KP"-71 "In Progress" '["v1.0.1"]'
 vm_clean="$(vm_tick)"
 contains 'a clean mirror reads vmismatch=0' "$vm_clean" ' vmismatch=0'
-vm_mk $KP-72 "In Progress" '["v1.0.2"]'
+vm_mk "$KP"-72 "In Progress" '["v1.0.2"]'
 vm_one="$(vm_tick)"
 contains 'one started later-version ticket reads vmismatch=1' "$vm_one" ' vmismatch=1'
-vm_mk $KP-77 "In Progress" '["v1.0.2"]'
+vm_mk "$KP"-77 "In Progress" '["v1.0.2"]'
 vm_owned="$(vm_tick)"
 contains 'a later-version ticket held by an open PR is not counted' "$vm_owned" ' vmismatch=1'
 rm -f "$vm_dir/HIMMEL.versions.tsv"
@@ -368,7 +369,7 @@ cp_fifteen="$(cp_tick)"
 cp_is 'the other over-run stays on the residual-cap field' "$(cp_rc "$cp_fifteen")" ' residual-cap=v1.1.5:17'
 not_contains 'a version dropping to exactly 15 open residuals leaves the residual-cap field' "$(cp_rc "$cp_fifteen")" 'v1.1.3:'
 cp_is 'the open count follows the same drop' "$(cp_f "$cp_fifteen" open)" ' open=v1.1.3:20,v1.1.4:19,v1.1.5:17'
-rm -f "$cp_m"/$KP-6[1-9].md "$cp_m"/$KP-7[0-7].md
+rm -f "$cp_m"/"$KP"-6[1-9].md "$cp_m"/"$KP"-7[0-7].md
 cp_none="$(cp_tick)"
 not_contains 'no version past 15 leaves residual-cap= off the line' "$cp_none" 'residual-cap='
 cp_is 'open= stays when no version is past the residual cap' "$(cp_f "$cp_none" open)" ' open=v1.1.3:20,v1.1.4:19'
@@ -518,7 +519,7 @@ cp "$HERE/../../observability/suite-flake-summary.sh" "$W/repo/scripts/observabi
 
 b3361="${KP}-3361-N361-board-2026-09-21-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$b3361.md"
-mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3361-N361-board work
+mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n "$KP"-3361-N361-board work
 mk_pgrep_x "$W/bin-3361" 361
 t3361() { PATH="$W/bin-3361:$PATH" bash "$SUT" --workers "$W/handover/$b3361.md"; }
 v4911="$W/vault4911"
@@ -557,10 +558,10 @@ t5163() {
 cloud_of() { sed -nE 's/.* cloud=([^ ]*).*/\1/p'; }
 contains 'no cloud-sessions.tsv reads cloud=skip' "$(t5163)" ' cloud=skip'
 printf '%s\t%s\t%s\t%s\n' \
-    '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
-    '2026-10-10T15:56:32' $KP-4655 session_01JJVL8oEQVV6M19v4kobvRV 'claude --teleport session_01JJVL8oEQVV6M19v4kobvRV' \
-    '2026-10-10T15:56:43' $KP-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
-    '2026-10-10T15:56:54' $KP-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
+    '2026-10-10T15:56:20' "$KP"-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
+    '2026-10-10T15:56:32' "$KP"-4655 session_01JJVL8oEQVV6M19v4kobvRV 'claude --teleport session_01JJVL8oEQVV6M19v4kobvRV' \
+    '2026-10-10T15:56:43' "$KP"-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
+    '2026-10-10T15:56:54' "$KP"-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
     > "$c5163/cloud-sessions.tsv"
 equals5163="STALL:${KP}-5077,${KP}-4655,${KP}-4686"
 contains 'no-branch + CLOUD-DONE-without-shepherd sessions read cloud=STALL (merged 4657 is not a stall)' "$(t5163 | cloud_of)" "$equals5163"
@@ -578,11 +579,11 @@ printf '%s\n' \
     "process.stdout.write(JSON.stringify(p));" > "$c5163/silent.js"
 printf '%s\n' '#!/bin/sh' "node '$c5163/silent.js'" > "$c5163/gh-silent"
 chmod +x "$c5163/gh-silent"
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' "$KP"-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
 GHSTUB5163=gh-silent
 contains 'an open PR with no CLOUD-DONE and no commit for an hour reads STALL' "$(t5163 | cloud_of)" 'STALL:'"$KP"'-5077'
 contains 'the same PR under a raised quiet threshold is working, not a stall' "$(CLOUD_LIVENESS_PR_MIN=9999 t5163 | cloud_of)" 'ok'
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T18:20:00' $KP-5077 session_relaunch 'claude --teleport session_relaunch' > "$c5163/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' '2026-10-10T18:20:00' "$KP"-5077 session_relaunch 'claude --teleport session_relaunch' > "$c5163/cloud-sessions.tsv"
 contains 'a PR from before the relaunch does not stall the new session' "$(t5163 | cloud_of)" 'ok'
 printf '%s\n' \
     "const a = [];" \
@@ -590,7 +591,7 @@ printf '%s\n' \
     "process.stdout.write(JSON.stringify(a));" > "$c5163/full.js"
 printf '%s\n' '#!/bin/sh' "node '$c5163/full.js'" > "$c5163/gh-full"
 chmod +x "$c5163/gh-full"
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
+printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' "$KP"-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
 contains 'a full gh page newer than the session launch reads cloud=skip' "$(GHSTUB5163=gh-full t5163 | cloud_of)" 'skip'
 
 st6049="$W/stall6049"
@@ -818,20 +819,20 @@ tf_put9342() {
     mkdir -p "$tfh9342/$1/p"
     printf '{"type":"custom-title","customTitle":"%s"}\n%b{"type":"continued-in","sessionId":"s1"}\n' "$2" "${3:-}" > "$tfh9342/$1/p/s1.jsonl"
 }
-tf_put9342 .claude/projects $KP-777-legN81
+tf_put9342 .claude/projects "$KP"-777-legN81
 same 'a continued-in transcript under the worker title reads FORKED' "$(tf_state9342)" 'N81:FORKED'
 rm -rf "$tfh9342"
 mkdir -p "$tfh9342/.claude/projects"
-tf_put9342 .claude-codex/projects $KP-777-legN81
+tf_put9342 .claude-codex/projects "$KP"-777-legN81
 same 'a continued-in transcript outside the fork root is not FORKED' "$(tf_state9342)" 'N81:FREE'
 rm -rf "$tfh9342"
-tf_put9342 .claude/projects $KP-777-legN81-extra
+tf_put9342 .claude/projects "$KP"-777-legN81-extra
 same 'a title that only starts with the worker name is not FORKED' "$(tf_state9342)" 'N81:FREE'
 rm -rf "$tfh9342"
-tf_put9342 .claude/projects x$KP-777-legN81
+tf_put9342 .claude/projects x"$KP"-777-legN81
 same 'a title that only ends with the worker name is not FORKED' "$(tf_state9342)" 'N81:FREE'
 rm -rf "$tfh9342"
-tf_put9342 .claude/projects $KP-777-legN81 '\0\n'
+tf_put9342 .claude/projects "$KP"-777-legN81 '\0\n'
 same 'a transcript with a NUL byte still links its title and reads FORKED' "$(tf_state9342)" 'N81:FORKED'
 rm -rf "$tfh9342"
 
@@ -1268,7 +1269,7 @@ mkdir -p "$un_dir"
 un_tick() { TOKEN='' bash "$SUT" --doc "$un_dir/chief.md" 2>/dev/null; }
 printf '# chief\n\nfocus-version: v9.9.9\nqueue: '"$KP"'-9103 after the merge\n' > "$un_dir/chief.md"
 printf 'status=ok\ngen=1\ndirty=\nstale=4:'"$KP"'-9101,'"$KP"'-9102,'"$KP"'-9103,'"$KP"'-91040\n' > "$un_dir/focus-state"
-bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind step --key $KP-9101 --text 'sign the design' --metadata '{"due":"2099-01-01"}' > /dev/null
+bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind step --key "$KP"-9101 --text 'sign the design' --metadata '{"due":"2099-01-01"}' > /dev/null
 bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind ticket --text 'unrelated row naming '"$KP"'-9104' > /dev/null
 contains '11376 a started ticket with no owed row and no queue entry is named in unowned=' "$(un_tick)" ' unowned=2:'"$KP"'-9102,'"$KP"'-91040'
 printf 'status=ok\ngen=1\ndirty=\nstale=2:'"$KP"'-9101,'"$KP"'-9103\n' > "$un_dir/focus-state"
@@ -1294,7 +1295,7 @@ grep -q "^unowned	whole-retain-unknown	change	0	key	" "$HERE/wake-rules.tsv" && 
 
 wo_doc="${KP}-10572-N5801-wrapped-open-2026-11-26-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$wo_doc.md"
-mkcmdline 5801 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-10572-N5801-wrapped-open-2026-11-26 work
+mkcmdline 5801 claude --model claude-sonnet-5 --autocompact 200000 -n "$KP"-10572-N5801-wrapped-open-2026-11-26 work
 mk_pgrep_x "$W/bin-wo-live" 5801
 mk_pgrep_x "$W/bin-wo-gone"
 wo_live="$(PATH="$W/bin-wo-live:$PATH" bash "$SUT" --workers "$W/handover/$wo_doc.md")"
@@ -1303,7 +1304,7 @@ wo_gone="$(PATH="$W/bin-wo-gone:$PATH" bash "$SUT" --workers "$W/handover/$wo_do
 not_contains 'a WRAPPED worker whose session is gone leaves wrapped-open= absent' "$wo_gone" 'wrapped-open='
 wo_held="${KP}-10572-N61-held-2026-11-26-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$wo_held.md"
-mkcmdline 5802 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-10572-N61-held-2026-11-26 work
+mkcmdline 5802 claude --model claude-sonnet-5 --autocompact 200000 -n "$KP"-10572-N61-held-2026-11-26 work
 mk_pgrep_x "$W/bin-wo-held" 5802
 not_contains 'a live worker that has not wrapped leaves wrapped-open= absent' "$(PATH="$W/bin-wo-held:$PATH" bash "$SUT" --workers "$W/handover/$wo_held.md")" 'wrapped-open='
 

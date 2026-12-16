@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2059
 # test-tracker.sh — Hermetic tests for tracker.py's outside-the-plan
 # sections and the ledger's unplanned count: no "Closed by roadmap" section, park-ns
@@ -61,15 +62,15 @@ write_caps 0.30
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v2/v3 0 0 0 0 0 0 0 > "$plan/stage3/versions.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason \
-    $KP-1 v1.0.1 bugs 1 committed '' 'P1; pinned to v1.0.1 (ruling)' > "$plan/stage3/placement.tsv"
-printf '%s\t%s\t%s\n' key user_impact issue_plain $KP-1 'operators lose the synthetic widget on restart' 'plain text' \
+    "$KP"-1 v1.0.1 bugs 1 committed '' 'P1; pinned to v1.0.1 (ruling)' > "$plan/stage3/placement.tsv"
+printf '%s\t%s\t%s\n' key user_impact issue_plain "$KP"-1 'operators lose the synthetic widget on restart' 'plain text' \
     > "$plan/stage1/C01.explain.tsv"
-printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high $KP-1 3 M L > "$plan/stage2/C01.tsv"
+printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high "$KP"-1 3 M L > "$plan/stage2/C01.tsv"
 printf '%s\t%s\t%s\n' key close_flag close_evidence \
-    $KP-2 park-ns 'parked evidence text' \
-    $KP-3 likely-fixed 'fixed evidence text' > "$plan/stage3/closures.tsv"
-printf '%s\t%s\n' key reason $KP-4 'unplaced reason text' > "$plan/stage3/unplaced.tsv"
-printf '%s\t%s\t%s\n' key theme impact $KP-1 tooling 4 > "$plan/stage1/C01.tsv"
+    "$KP"-2 park-ns 'parked evidence text' \
+    "$KP"-3 likely-fixed 'fixed evidence text' > "$plan/stage3/closures.tsv"
+printf '%s\t%s\n' key reason "$KP"-4 'unplaced reason text' > "$plan/stage3/unplaced.tsv"
+printf '%s\t%s\t%s\n' key theme impact "$KP"-1 tooling 4 > "$plan/stage1/C01.tsv"
 
 mdir="$mir"
 mk() {
@@ -208,10 +209,10 @@ fp_ok() {
 }
 fp1='' fp2='' fp3='' fp4='' fp5='' fp6='' fp7=''
 fp_ok 'base' fp1
-printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high $KP-1 4 M L > "$plan/stage2/C01.tsv"
+printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high "$KP"-1 4 M L > "$plan/stage2/C01.tsv"
 fp_ok 'stage2 edit' fp2
 if [ -n "$fp1" ] && [ "$fp1" != "$fp2" ]; then pass 'a stage2 change moves the fingerprint'; else fail "a stage2 change left the fingerprint at '$fp1'"; fi
-printf '%s\t%s\t%s\n' key user_impact issue_plain $KP-1 'changed impact' 'plain' > "$plan/stage1/C01.explain.tsv"
+printf '%s\t%s\t%s\n' key user_impact issue_plain "$KP"-1 'changed impact' 'plain' > "$plan/stage1/C01.explain.tsv"
 fp_ok 'explain edit' fp3
 if [ "$fp2" != "$fp3" ]; then pass 'an explain change moves the fingerprint'; else fail "an explain change left the fingerprint at '$fp2'"; fi
 
@@ -294,8 +295,8 @@ not_contains 'a released lock clears the live worker' "$(cat "$out")" '"1":["N55
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.2 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.10 0 0 0 0 0 0 0 v1.0.1 0.1 0 0 0 0 0.1 1 v2/v3 0 0 0 0 0 0 0 \
     > "$plan/stage3/versions.tsv"
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort $KP-1 v1.0.1 bugs 1 committed '' \
-    $KP-8 v1.0.1b bugs 1 committed '' > "$plan/stage3/placement.tsv"
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort "$KP"-1 v1.0.1 bugs 1 committed '' \
+    "$KP"-8 v1.0.1b bugs 1 committed '' > "$plan/stage3/placement.tsv"
 mk 8 'To Do' '["v1.0.1b"]' 'planned trail bug'
 mk 11 'To Do' '["v1.0.1b"]' 'trail unplanned'
 write_meta 20 0.6 ',"effort_model":{"p90_cap":0.8},"version_p90_fw":{"v1.0.1":0.7,"v1.0.1b":0.05}'
@@ -315,8 +316,8 @@ contains 'a trail named in the overrides takes only its own' "$(cat "$out")" '},
 printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45}}" > "$plan/tools/stage3/common.py"
 printf '%s\n' '{"main_sha_at_build":"abcdef123456","effort_model":{"p90_cap":0.8,"bank_per_seq":0.009},"notes":["effort S-eq: XS .44 S 1 M 2.2 L 5 XL 11.1; synthetic","load (bank) = median x exp(sigma^2/2) x 0.009 bank per S-eq (the log-normal MEAN)","a version holds < 18 tickets, layer load within cap, total mean load within 0.55 and P90 within the model cap"]}' \
     > "$plan/stage3/meta.json"
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort $KP-1 v1.0.1 bugs 1 committed '' \
-    $KP-8 v1.0.1b bugs 0.49 plan-first XS > "$plan/stage3/placement.tsv"
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort "$KP"-1 v1.0.1 bugs 1 committed '' \
+    "$KP"-8 v1.0.1b bugs 0.49 plan-first XS > "$plan/stage3/placement.tsv"
 render >/dev/null
 html8="$(cat "$out" 2>/dev/null)"
 contains 'model B: a plan-first row loads the placer slice mean, as the placer sums it' "$html8" '"XS","",0.0044]'
@@ -534,9 +535,9 @@ cp -r "$plan" "$bplan"
 mkdir -p "$bmir" "$bh"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v2/v3 0 0 0 0 0 0 0 > "$bplan/stage3/versions.tsv"
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason $KP-100 v1.0.1 features 2.2 committed '' '' \
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason "$KP"-100 v1.0.1 features 2.2 committed '' '' \
     > "$bplan/stage3/placement.tsv"
-printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high $KP-100 3 M M > "$bplan/stage2/C01.tsv"
+printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high "$KP"-100 3 M M > "$bplan/stage2/C01.tsv"
 bmk() {
     {
         printf '%s\n' '---' "key: \"HIMMEL-$1\"" 'updated: "2026-09-30T10:00:00.000+0200"' "statusCategory: \"$2\"" \
@@ -578,12 +579,12 @@ contains 'the cost column says it is not measured' "$bhtml" 'cost: not measured'
 if [ -f "$btsv" ]; then pass 'the benchmark TSV is written beside the page'; else fail 'no benchmark TSV beside the page'; fi
 bcol() { awk -F'\t' -v k="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next}$1==k{print $(h[c])}' "$btsv" 2>/dev/null; }
 contains 'A to B to C rolls up to the first planned ancestor; a worker-filed and a linked ticket join it' \
-    "$(bcol $KP-100 members)" "$KP-101,$KP-102,$KP-103,$KP-108"
-contains 'the bundle counts open and done' "$(bcol $KP-100 bundle_n) $(bcol $KP-100 bundle_open) $(bcol $KP-100 bundle_done)" '4 2 2'
-contains 'the bundle folds into the item total' "$(bcol $KP-100 own_wall_min) $(bcol $KP-100 bundle_wall_min) $(bcol $KP-100 total_wall_min)" '1500 45 1545'
-contains 'the bundle coverage counts its dated workers' "$(bcol $KP-100 bundle_legs) $(bcol $KP-100 bundle_dated)" '2 1'
-contains 'a ratio over partly undated workers is left blank' "$(bcol $KP-100 est_seq) [$(bcol $KP-100 min_per_seq)] [$(bcol $KP-100 ratio)]" '2.2 [] []'
-contains 'the dated span is printed in UTC' "$(bcol $KP-100 first_utc) $(bcol $KP-100 end_utc)" '2026-10-01T20:00Z 2026-10-02T21:00Z'
+    "$(bcol "$KP"-100 members)" "$KP-101,$KP-102,$KP-103,$KP-108"
+contains 'the bundle counts open and done' "$(bcol "$KP"-100 bundle_n) $(bcol "$KP"-100 bundle_open) $(bcol "$KP"-100 bundle_done)" '4 2 2'
+contains 'the bundle folds into the item total' "$(bcol "$KP"-100 own_wall_min) $(bcol "$KP"-100 bundle_wall_min) $(bcol "$KP"-100 total_wall_min)" '1500 45 1545'
+contains 'the bundle coverage counts its dated workers' "$(bcol "$KP"-100 bundle_legs) $(bcol "$KP"-100 bundle_dated)" '2 1'
+contains 'a ratio over partly undated workers is left blank' "$(bcol "$KP"-100 est_seq) [$(bcol "$KP"-100 min_per_seq)] [$(bcol "$KP"-100 ratio)]" '2.2 [] []'
+contains 'the dated span is printed in UTC' "$(bcol "$KP"-100 first_utc) $(bcol "$KP"-100 end_utc)" '2026-10-01T20:00Z 2026-10-02T21:00Z'
 contains 'the operator bundle holds labelled, backfilled and their spawned tickets' \
     "$(bcol operator-directed members)" ''"$KP"'-104,'"$KP"'-105,'"$KP"'-106'
 contains 'the operator bundle carries its actuals' "$(bcol operator-directed bundle_wall_min) $(bcol operator-directed bundle_open)" '20 2'
@@ -598,9 +599,9 @@ if [ -n "$bfp1" ] && [ "$bfp1" != "$bfp2" ]; then pass 'a new OPERATOR filing mo
 mv "$bh/$KP-102-N94-no-date.md" "$bh/$KP-102-N94-now-dated-2026-10-02.md"
 brender >/dev/null
 contains 'the ratio sits beside its raw inputs once every worker is dated' \
-    "$(bcol $KP-100 bundle_legs) $(bcol $KP-100 bundle_dated) $(bcol $KP-100 est_seq) $(bcol $KP-100 min_per_seq) $(bcol $KP-100 ratio)" '2 2 2.2 715.9 1.00'
+    "$(bcol "$KP"-100 bundle_legs) $(bcol "$KP"-100 bundle_dated) $(bcol "$KP"-100 est_seq) $(bcol "$KP"-100 min_per_seq) $(bcol "$KP"-100 ratio)" '2 2 2.2 715.9 1.00'
 
-printf '%s\t%s\t%s\n' key theme impact $KP-10 legacy 2 $KP-11 'Build Tools' 2 > "$plan/stage1/C02.tsv"
+printf '%s\t%s\t%s\n' key theme impact "$KP"-10 legacy 2 "$KP"-11 'Build Tools' 2 > "$plan/stage1/C02.tsv"
 tl() {
     printf '%s\n' '---' "key: \"HIMMEL-$1\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' \
         'fixVersions: []' 'type: "Bug"' "labels: $2" '---' "# HIMMEL-$1: label theme ticket $1" > "$mir/HIMMEL-$1.md"
@@ -740,8 +741,8 @@ cp -r "$plan" "$W/plan4"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.2 0.1 0 0 0 0 0.1 1 > "$W/plan4/stage3/versions.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason \
-    $KP-1 v1.0.1 bugs 1 committed '' 'P1; pinned to v1.0.1 (ruling)' \
-    $KP-90 v1.0.2 bugs 1 committed '' 'P1; pinned to v1.0.2 (ruling)' > "$W/plan4/stage3/placement.tsv"
+    "$KP"-1 v1.0.1 bugs 1 committed '' 'P1; pinned to v1.0.1 (ruling)' \
+    "$KP"-90 v1.0.2 bugs 1 committed '' 'P1; pinned to v1.0.2 (ruling)' > "$W/plan4/stage3/placement.tsv"
 mdir="$cu"
 mk 1 'To Do' '["v1.0.1"]' 'planned bug' 'To Do'
 mk 90 'To Do' '["v1.0.2"]' 'next version bug' 'To Do'
@@ -833,9 +834,9 @@ mkdir -p "$smir"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.1.1 0.1 0 0 0 0 0.1 1 v1.1.3 0.1 0 0 0 0 0.1 1 v1.1.4 0.1 0 0 0 0 0.1 1 > "$splan/stage3/versions.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason \
-    $KP-801 v1.1.3 bugs 1 committed '' 'P1' $KP-802 v1.1.3 bugs 1 committed '' 'P1' \
-    $KP-803 v1.1.3 bugs 1 committed '' 'P1' $KP-804 v1.1.4 bugs 1 committed '' 'P1' \
-    $KP-805 v1.1.1 bugs 1 committed '' 'P1' > "$splan/stage3/placement.tsv"
+    "$KP"-801 v1.1.3 bugs 1 committed '' 'P1' "$KP"-802 v1.1.3 bugs 1 committed '' 'P1' \
+    "$KP"-803 v1.1.3 bugs 1 committed '' 'P1' "$KP"-804 v1.1.4 bugs 1 committed '' 'P1' \
+    "$KP"-805 v1.1.1 bugs 1 committed '' 'P1' > "$splan/stage3/placement.tsv"
 printf '%s\t%s\t%s\n' key close_flag close_evidence > "$splan/stage3/closures.tsv"
 printf '%s\t%s\n' key reason > "$splan/stage3/unplaced.tsv"
 mdir="$smir"
@@ -1595,11 +1596,11 @@ r10628seal "$bkr" "$kr" 1 'SPEC CLEAN'
 r10628seal "$bkr" "$kr" 2 'SPEC FINDINGS 1' "$r10628finding"
 v9611render --owed-dir "$bkr"
 contains 'R10628-tracker: control: the open reverses-ruling finding is under Waiting on you' "$(r10628waiting)" 'r1 (reverses-ruling)'
-o="$(HIMMEL_CONSOLE=1 bun "$ROUTE" round-critical HIMMEL-$kr --finding r1 --decision 1096 --quote "$r10628quote" --restores --specs "$bkr/specs" 2>&1)" \
+o="$(HIMMEL_CONSOLE=1 bun "$ROUTE" round-critical HIMMEL-"$kr" --finding r1 --decision 1096 --quote "$r10628quote" --restores --specs "$bkr/specs" 2>&1)" \
     || fail "R10628-tracker: the restore was refused: $o"
 v9611render --owed-dir "$bkr"
 not_contains 'R10628-tracker: a finding whose restore check is owed is not under Waiting on you' "$(r10628waiting)" 'r1 (reverses-ruling)'
-tok="$(bun "$ROUTE" round-status HIMMEL-$kr --specs "$bkr/specs" | sed -n 's/^RESTORE-CHECK .* token \([0-9a-f]*\)$/\1/p')"
+tok="$(bun "$ROUTE" round-status HIMMEL-"$kr" --specs "$bkr/specs" | sed -n 's/^RESTORE-CHECK .* token \([0-9a-f]*\)$/\1/p')"
 r10628seal "$bkr" "$kr" 3 'SPEC CLEAN' "RESTORE-BREAKS r1 decision 1096 $tok"
 v9611render --owed-dir "$bkr"
 contains 'R10628-tracker: after RESTORE-BREAKS the finding is back under Waiting on you' "$(r10628waiting)" 'r1 (reverses-ruling)'

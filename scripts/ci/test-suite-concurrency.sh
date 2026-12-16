@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/ci/test-suite-concurrency.sh -- regression suite for the
 # run-shell-tests.sh harness guards: the machine-wide concurrency lock, the
 # per-suite cap that must reap descendants, the whole-run budget, and stdin

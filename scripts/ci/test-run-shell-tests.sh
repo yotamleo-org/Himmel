@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # selector: tree-scan
 # scripts/ci/test-run-shell-tests.sh — hermetic test for run-shell-tests.sh.
 #
