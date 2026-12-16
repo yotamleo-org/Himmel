@@ -9,7 +9,8 @@ setup() { echo "setup: $1"; exit 2; }
 repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12797.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w" GIT_CONFIG_GLOBAL="$w/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+export HOME="$w"
+export GIT_CONFIG_NOSYSTEM=1
 export HIMMEL_REPO="$w/anchor" LOG="$w/log"
 git config --global user.name t || setup "no git config"
 git config --global user.email t@example.com || setup "no git config"
