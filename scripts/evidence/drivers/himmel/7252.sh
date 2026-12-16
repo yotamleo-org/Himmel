@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: bulk-call.sh --cancel finds the task-lock holder without flock on the PATH and without /proc (lsof stands in), signals only that holder, and refuses a pid that merely sits in the pid file.
 # not-shown: the real API call and the /proc branch of a Linux host (the driver runs a copy of the tree with /proc/ renamed, so every host takes the no-procfs path); the full bulk-call suite covers both
-# mutate: scripts/api-lane/bulk-call.sh:73
+# mutate: scripts/api-lane/bulk-call.sh:72
 set -u
 repo="$PWD"
 [ -f "$repo/scripts/api-lane/bulk-call.sh" ] || { echo "setup: bulk-call.sh is absent"; exit 2; }

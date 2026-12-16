@@ -63,7 +63,6 @@ kill_tree() {
   for p in $pids; do kill -KILL "$p" 2>/dev/null; done
 }
 
-# Is pid $1 the process holding $2 open on fd 9? /proc where it exists, lsof where it does not (macOS).
 lock_holder() {
   local want got
   if [ -d "/proc/$1/fd" ]; then
