@@ -897,6 +897,24 @@ same 'a numeric task_name falls back to the run id, an unparsable ended_at is dr
 fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
 not_contains 'verbose lists nothing for the unparsable ended_at row' "$fr_verbose" 'handover-resume-badts'
 not_contains 'a newline in fired_at injects no extra row' "$fr_verbose" 'fake-job'
+fr_t4="$(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
+{ fr_start gd2 "$fr_t1" "handover-resume-ok24b"; fr_end gd2 "$fr_t1" 24 error
+  fr_start nle "$fr_t1" "handover-resume-nlend"; fr_end nle "${fr_t1}\\n" 24 error
+  fr_start nlf "${fr_t1}\\n" "handover-resume-nlfire"; fr_end nlf "$fr_t3" 24 error
+  fr_start rng "$fr_t1" "handover-resume-badrange"; fr_end rng "9999-99-99T99:99:99Z" 24 error
+  fr_start rgf "2026-02-31T25:00:00Z" "handover-resume-rangefire"; fr_end rgf "$fr_t4" 24 error; } > "$fr_ledger"
+same 'a trailing newline or an out-of-range stamp in ended_at drops the run, and in fired_at falls back to the end time' "$(armref_of)" "handover-resume-ok24b@${fr_t1:0:16}Z,handover-resume-nlfire@${fr_t3:0:16}Z,handover-resume-rangefire@${fr_t4:0:16}Z"
+fr_verbose="$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)"
+not_contains 'verbose lists no trailing-newline ended_at run' "$fr_verbose" 'handover-resume-nlend'
+not_contains 'verbose lists no out-of-range ended_at run' "$fr_verbose" 'handover-resume-badrange'
+fr_q="'"
+fr_jq="$(sed -n "/armref_jq=${fr_q}/,/\\.job)\"${fr_q}\$/p" "$SUT" | sed "1s/.*armref_jq=${fr_q}//; \$s/${fr_q}\$//")"
+fr_cut="$(date -u -d 2026-01-01T00:00:00Z +%s)"  # gnu-ok: chief kit is Linux-only
+{ fr_start jx "2026-01-01T00:00:00Z" "jx"; fr_end jx "2026-01-01T00:00:00.500Z" 24 error
+  fr_start jp "2026-01-01T00:00:01Z" "jp"; fr_end jp "2026-01-01T00:00:01Z" 24 error
+  fr_start jq "2026-01-01T00:00:01.500Z" "jqq"; fr_end jq "2026-01-01T00:00:02Z" 24 error; } > "$W/fr-direct.jsonl"
+fr_want="$(printf '%s\n' '2026-01-01T00:00:00Z jx' '2026-01-01T00:00:01Z jp' '2026-01-01T00:00:01.500Z jqq')"
+same 'a fractional end at the cutoff second is kept, and a whole second sorts before a later fraction of it' "$(jq -s -r --argjson cut "$fr_cut" "$fr_jq" "$W/fr-direct.jsonl" 2>&1)" "$fr_want"
 rm -f "$fr_ledger"
 
 mkdir -p "$W/qbin" "$W/noenv"

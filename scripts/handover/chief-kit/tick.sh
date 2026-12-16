@@ -4547,15 +4547,21 @@ armref_lines=""
 if command -v jq >/dev/null 2>&1 && . "$HERE/../../lib/flow-run-ledger-path.sh" 2>/dev/null; then
     armref_ledger="$(flow_run_ledger_path 2>/dev/null)" || armref_ledger=""  # swallow-ok: no ledger path means no field
     case "${TICK_ARMREFUSED_HOURS:-24}" in ""|*[!0-9]*) armref_hours=24 ;; *) armref_hours=$((10#${TICK_ARMREFUSED_HOURS:-24})) ;; esac
-    armref_cut="$(date -u -d "$armref_hours hours ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" || armref_cut=""  # gnu-ok: console kit is Linux-only; swallow-ok: no cutoff means no field
+    armref_cut="$(date -u -d "$armref_hours hours ago" +%s 2>/dev/null)" || armref_cut=""  # gnu-ok: console kit is Linux-only; swallow-ok: no cutoff means no field
     if [ -n "$armref_ledger" ] && [ -n "$armref_cut" ] && [ -r "$armref_ledger" ]; then
         # shellcheck disable=SC2016  # a jq program: $s and $st are jq variables
-        armref_jq='def ts: strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"));
+        armref_jq='def ts: strings | select(test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z\\z"))
+                | . as $s | sub("\\.[0-9]+Z$"; "Z") as $w
+                | (try ($w | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime) catch null) as $e
+                | select($e != null and ($e | strftime("%Y-%m-%dT%H:%M:%SZ")) == $w)
+                | (($s | capture("\\.(?<f>[0-9]+)Z\\z") | .f) // "") as $f
+                | {s: $s, e: ($e + (if $f == "" then 0 else ("0." + $f | tonumber) end))};
             (map(select(.ev == "start" and (.run_id | type) == "string")) | map({key: .run_id, value: .}) | from_entries) as $s
             | map(select(.ev == "end" and .exit_code == 24 and (.run_id | type) == "string"))
-            | map(($s[.run_id] // {}) as $st | {at: (($st.fired_at | ts) // (.ended_at | ts)), end: (.ended_at | ts), job: ((($st.task_name | strings | select(length > 0)) // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
-            | map(select(.end >= $cut)) | sort_by(.at) | .[] | "\(.at) \(.job)"'
-        armref_rows="$(tail -n 5000 "$armref_ledger" 2>/dev/null | jq -R -c 'fromjson? | select(type == "object" and .flow == "armed-resume")' 2>/dev/null | jq -s -r --arg cut "$armref_cut" "$armref_jq" 2>/dev/null)" || armref_rows=""  # swallow-ok: an unreadable ledger leaves no field
+            | map(($s[.run_id] // {}) as $st | (.ended_at | ts) as $en | (($st.fired_at | ts) // $en) as $at
+                | {at: $at.s, ae: $at.e, end: $en.e, job: ((($st.task_name | strings | select(length > 0)) // .run_id) | gsub("[^A-Za-z0-9._-]"; "_"))})
+            | map(select(.end >= $cut)) | sort_by(.ae, .at) | .[] | "\(.at) \(.job)"'
+        armref_rows="$(tail -n 5000 "$armref_ledger" 2>/dev/null | jq -R -c 'fromjson? | select(type == "object" and .flow == "armed-resume")' 2>/dev/null | jq -s -r --argjson cut "$armref_cut" "$armref_jq" 2>/dev/null)" || armref_rows=""  # swallow-ok: an unreadable ledger leaves no field
         armref_n=0
         while read -r armref_at armref_job; do
             [ -n "$armref_at" ] || continue
