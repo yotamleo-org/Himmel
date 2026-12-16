@@ -415,7 +415,7 @@ if (argv.includes('--help')) {
 }
 else if (argv[1] === 'show') {
   const id = argv[argv.length - 2];
-  console.log(JSON.stringify({ thread: threads.find((t) => t.threadId === id), messages: cfg.messages[id] || [] }));
+  console.log(JSON.stringify({ thread: { worktreePath: read('worktree.json'), ...threads.find((t) => t.threadId === id) }, messages: cfg.messages[id] || [] }));
 } else if (argv[1] === 'delete') {
   const id = argv[argv.length - 1];
   if (cfg.failDelete === id) { console.error('boom'); process.exit(1); }
@@ -433,13 +433,19 @@ function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
   const get = (n) => JSON.parse(fs.readFileSync(path.join(bin, n), 'utf8'));
   put('config.json', { u4, messages: {} });
   put('threads.json', threads);
+  const worktree = path.join(f.dir, 'worktree');
+  assert.equal(spawnSync('git', ['init', '-q', worktree]).status, 0);
+  assert.equal(spawnSync('git', ['-C', worktree, 'remote', 'add', 'origin', 'https://github.com/other/proj.git']).status, 0);
+  put('worktree.json', worktree);
   const cp = path.join(f.home, '.himmel', 'state', 'cp');
   const handover = path.join(f.dir, 'handover');
   fs.mkdirSync(cp, { recursive: true });
   fs.mkdirSync(path.join(handover, 'u', 'repo', 'verdicts', 'q'), { recursive: true });
   fs.mkdirSync(path.join(handover, '.locks', 'go'), { recursive: true });
   fs.writeFileSync(path.join(cp, 'chief-target.json'), '{"chiefs":{}}');
-  sh(path.join(f.dir, 'bin', 'gh'), `case "$1" in search) cat "${path.join(f.dir, 'search.json')}" ;; *) cat "${path.join(f.dir, 'prs.json')}" ;; esac`);
+  sh(path.join(f.dir, 'bin', 'gh'), `case "$*" in *--repo*github.com/other/proj*) cat "${path.join(f.dir, 'repo.json')}" ;; search*) cat "${path.join(f.dir, 'search.json')}" ;; *) cat "${path.join(f.dir, 'prs.json')}" ;; esac`);
+  const setRepoPrs = (v) => fs.writeFileSync(path.join(f.dir, 'repo.json'), JSON.stringify(v));
+  setRepoPrs([]);
   const setPrs = (v) => fs.writeFileSync(path.join(f.dir, 'prs.json'), JSON.stringify(v));
   const setSearch = (v) => fs.writeFileSync(path.join(f.dir, 'search.json'), JSON.stringify(v));
   setPrs([]);
@@ -459,7 +465,7 @@ function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
     return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
   };
   return Object.assign(f, {
-    put, get, cp, handover, setPrs, setSearch, planFile, plan, threadCalls,
+    put, get, cp, handover, setPrs, setRepoPrs, setSearch, worktree, planFile, plan, threadCalls,
     cover: (ids) => { covered = ids; },
     ids: () => plan().threads.map((x) => x.threadId),
     apply: (over = {}) => f.run(['apply', '--plan', over.plan || planFile(), '--confirm', over.sha || plan().sha256]),
@@ -693,3 +699,30 @@ test('a thread still listed after delete is pending, not deleted', async (t) => 
   assert.equal(await f.apply(), 0, f.text());
   assert.deepEqual(f.report(), { deleted: [], skipped: [], pending: ['leaf'], halted_reason: null });
 });
+
+for (const [name, seed] of [
+  ['its repository list is unavailable', (f) => fs.rmSync(path.join(f.dir, 'repo.json'))],
+  ['it has no worktree path', (f) => f.put('threads.json', [root(), thread('leaf', { worktreePath: null })])],
+  ['its worktree is gone', (f) => fs.rmSync(f.worktree, { recursive: true })],
+  ['its worktree has no remote', (f) => spawnSync('git', ['-C', f.worktree, 'remote', 'remove', 'origin'])],
+  ['its worktree path is only a directory inside a checkout', (f) => {
+    fs.mkdirSync(path.join(f.worktree, 'sub'));
+    f.put('threads.json', [root(), thread('leaf', { worktreePath: path.join(f.worktree, 'sub') })]);
+  }],
+  ['an open PR in its repository names it', (f) => f.setRepoPrs([{ number: 3, body: 'thread leaf' }])],
+]) {
+  test(`plan leaves out, and apply skips, a thread when ${name}`, async (t) => {
+    const planned = u4Fixture(t);
+    seed(planned);
+    assert.equal(await planned.run(['plan']), 0, planned.text());
+    assert.deepEqual(planned.ids(), []);
+    assert.match(planned.text(), /left out: leaf \((unverified-repo-prs|named by an open PR)/);
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), ['leaf']);
+    seed(f);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.match(f.report().skipped[0].reason, /unverified-repo-prs|named by an open PR|show output changed/);
+  });
+}

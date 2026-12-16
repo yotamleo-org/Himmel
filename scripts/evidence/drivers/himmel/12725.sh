@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: himmelctl t3-compact plan lists only a settled childless thread that no exclusion source names, apply with its sha deletes only that thread through the T3 CLI, and a CLI without thread delete is refused.
+# evidence: himmelctl t3-compact plan lists only a settled childless thread that no exclusion source names and whose repository pull requests can be read, apply with its sha deletes only that thread through the T3 CLI, and a CLI without thread delete is refused.
 # not-shown: a real T3 Code build with thread delete, which upstream does not ship yet; the t3 and gh here are stubs
 # not-shown: the live telemetry ingest reader; the driver supplies the covered thread ids
 set -u
@@ -17,8 +17,9 @@ echo '{"chiefs":{"c":{"threadId":"chief-named"}}}' >"$w/cp/chief-target.json"
 echo 'judged thread verdict-named' >"$w/handover/u/repo/verdicts/q/v.md"
 cat >"$w/bin/gh" <<'EOF'
 #!/bin/sh
-case "$1" in
-    search) echo '[]' ;;
+case "$*" in
+    *--repo*) echo '[]' ;;
+    search*) echo '[]' ;;
     *) echo '[{"number":1,"body":"work in thread pr-named"}]' ;;
 esac
 EOF
@@ -32,17 +33,23 @@ const u4 = !fs.existsSync(`${__dirname}/no-u4`);
 const threads = JSON.parse(fs.readFileSync(file, 'utf8'));
 if (argv.includes('--help')) console.log(argv[1] === 'list' ? '--all-projects --include-subagents' : u4 ? 'list show delete' : 'list show');
 else if (argv[1] === 'list') console.log(JSON.stringify(threads));
-else if (argv[1] === 'show') console.log(JSON.stringify(threads.find((t) => argv.includes(t.threadId))));
+else if (argv[1] === 'show') {
+  const found = threads.find((t) => argv.includes(t.threadId));
+  const tree = found.threadId === 'no-repo' ? null : `${__dirname}/../../../checkout`;
+  console.log(JSON.stringify({ thread: { ...found, worktreePath: tree } }));
+}
 else if (argv[1] === 'delete') fs.writeFileSync(file, JSON.stringify(threads.filter((t) => t.threadId !== argv.at(-1))));
 EOF
 chmod +x "$HOME/.t3/bin/t3" "$w/bin/gh"
 export PATH="$w/bin:$PATH"
+git init -q "$w/checkout" || fail "no scratch checkout"
+git -C "$w/checkout" remote add origin https://github.com/other/proj.git || fail "no scratch remote"
 
 node - "$HOME/.t3/bin/threads.json" <<'EOF'
 const one = (threadId, parentThreadId = 'top') => ({ threadId, parentThreadId, relationshipToParent: parentThreadId && 'subagent', settled: true,
   settledAt: '2026-01-01T00:00:00Z', openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed' });
 require('fs').writeFileSync(process.argv[2], JSON.stringify([one('top', null), one('idle-leaf'), one('chief-named'), one('verdict-named'),
-  one('pr-named'), one('forked'), one('the-fork', 'forked')].map((t) => (t.threadId === 'the-fork' ? { ...t, settled: false, settledAt: null } : t))));
+  one('pr-named'), one('forked'), one('the-fork', 'forked'), one('no-repo')].map((t) => (t.threadId === 'the-fork' ? { ...t, settled: false, settledAt: null } : t))));
 EOF
 
 cat >"$w/compact.js" <<'EOF'
@@ -84,7 +91,8 @@ echo "   exit $refused_rc"
 
 bad=""
 [ "$plan_rc" -eq 0 ] && [ "$ids" = idle-leaf ] || bad="$bad plan-wrong"
-[ "$apply_rc" -eq 0 ] && [ "$after" = "top chief-named verdict-named pr-named forked the-fork" ] || bad="$bad apply-wrong"
+[ "$apply_rc" -eq 0 ] && [ "$after" = "top chief-named verdict-named pr-named forked the-fork no-repo" ] || bad="$bad apply-wrong"
+case "$planned" in *"left out: no-repo (unverified-repo-prs)"*) ;; *) bad="$bad unverified-repo-kept-silent" ;; esac
 case "$refused_rc:$refused" in 1:*"needs t3 thread list"*) ;; *) bad="$bad no-u4-not-refused" ;; esac
 
 echo

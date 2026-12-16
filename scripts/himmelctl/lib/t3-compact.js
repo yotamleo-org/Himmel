@@ -19,7 +19,7 @@ const SETTLED_MS = 14 * 24 * 3600 * 1000;
 const PLAN_MS = 3600 * 1000;
 const APPLY_CAP = 50;
 const PR_LIMIT = 1000;
-const RESIDUAL = 'a side chat that is not a listed thread is not visible to the CLI; merged or closed PR bodies, vault documents and Jira comments are not searched; an open PR in another repository that does not involve you, or is too new for GitHub search, is seen only if T3 links it to the thread; a delete cannot be undone, and a change between the last re-read and the delete is not fenced';
+const RESIDUAL = 'a side chat that is not a listed thread is not visible to the CLI; merged or closed PR bodies, vault documents and Jira comments are not searched; an open PR in a repository that is not a remote of the thread worktree is seen only if it involves you (GitHub search can lag) or T3 links it to the thread; a delete cannot be undone, and a change between the last re-read and the delete is not fenced';
 
 function fileId(file) {
   const s = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
@@ -249,7 +249,10 @@ function t3Cli(deps) {
       }
       return items;
     },
-    show: (id) => sha256(thread('show', id, '--json')),
+    show(id) {
+      const out = thread('show', id, '--json');
+      return { sha: sha256(out), worktreePath: JSON.parse(out).thread?.worktreePath };
+    },
     remove: (id) => thread('delete', id),
   };
 }
@@ -283,14 +286,32 @@ function handoverFiles(root) {
   return found;
 }
 
+function openPrs(cli, query) {
+  const found = JSON.parse(cli.call('gh', [...query, '--state', 'open', '--limit', String(PR_LIMIT), '--json', 'number,body'], REPO));
+  if (!Array.isArray(found) || found.length >= PR_LIMIT) throw new Error(`gh ${query.join(' ')} did not return all open pull requests (limit ${PR_LIMIT})`);
+  return found;
+}
+
+function repoPrReason(cli, worktree, id, seen = new Map()) {
+  try {
+    const top = cli.call('git', ['-C', worktree, 'rev-parse', '--show-toplevel']).trim();
+    if (fs.realpathSync(top) !== fs.realpathSync(worktree)) return 'unverified-repo-prs';
+    const urls = new Set(cli.call('git', ['-C', worktree, 'remote', '-v']).split('\n').map((line) => line.split(/\s+/)[1]).filter(Boolean));
+    if (!urls.size) return 'unverified-repo-prs';
+    for (const url of urls) {
+      if (!seen.has(url)) seen.set(url, openPrs(cli, ['pr', 'list', '--repo', url]));
+      if (seen.get(url).some((p) => (p.body || '').includes(id))) return 'named by an open PR body in its repository';
+    }
+    return null;
+  } catch {
+    return 'unverified-repo-prs';
+  }
+}
+
 function references(deps, cli) {
   const read = (files) => files.map((f) => `${path.basename(f)}\n${fs.readFileSync(f, 'utf8')}`).join('\n');
   const cp = cli.env.CP_STATE_DIR || path.join(cli.env.HOME || os.homedir(), '.himmel', 'state', 'cp');
-  const prs = [['pr', 'list'], ['search', 'prs', '--involves=@me']].flatMap((query) => {
-    const found = JSON.parse(cli.call('gh', [...query, '--state', 'open', '--limit', String(PR_LIMIT), '--json', 'number,body'], REPO));
-    if (!Array.isArray(found) || found.length >= PR_LIMIT) throw new Error(`gh ${query.join(' ')} did not return all open pull requests (limit ${PR_LIMIT})`);
-    return found;
-  });
+  const prs = [['pr', 'list'], ['search', 'prs', '--involves=@me']].flatMap((query) => openPrs(cli, query));
   const root = deps.handoverRoot || cli.call(resolveBash(), ['-c', '. "$1/scripts/lib/handover-path.sh" && . "$1/scripts/lib/go-gate.sh" && go_resolve_root "$1"', '_', REPO]).trim();
   if (!root) throw new Error('the handover root did not resolve');
   const found = handoverFiles(root);
@@ -330,10 +351,16 @@ async function plan(deps) {
     const refs = references(deps, cli);
     const ingest = await (deps.ingest || readIngest)(cli.env);
     const sources = [...refs.map((r) => r.source), `telemetry ingest coverage (${ingest.live ? `${ingest.covered.size} threads` : `not live: ${ingest.reason}`})`];
-    const threads = items
-      .filter((t) => isLeaf(t, items, now))
-      .filter((t) => !refs.some((r) => r.text.includes(t.threadId)) && (!ingest.live || ingest.covered.has(t.threadId)))
-      .map((t) => ({ threadId: t.threadId, settledAt: t.settledAt, showSha256: cli.show(t.threadId) }));
+    const seen = new Map();
+    const threads = [];
+    const leftOut = [];
+    for (const t of items) {
+      if (!isLeaf(t, items, now) || refs.some((r) => r.text.includes(t.threadId)) || (ingest.live && !ingest.covered.has(t.threadId))) continue;
+      const shown = cli.show(t.threadId);
+      const reason = repoPrReason(cli, shown.worktreePath, t.threadId, seen);
+      if (reason) leftOut.push(`left out: ${t.threadId} (${reason})`);
+      else threads.push({ threadId: t.threadId, settledAt: t.settledAt, showSha256: shown.sha });
+    }
     const body = { v: 1, created: new Date(now).toISOString(), base: cli.base, applicable: ingest.live, residual: RESIDUAL, sources, threads };
     body.sha256 = planSha(body);
     const dir = path.join(cli.env.HOME || os.homedir(), '.himmel', 'state', 't3-compact');
@@ -342,6 +369,7 @@ async function plan(deps) {
     fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     say(`${threads.length} of ${items.length} threads are deletable leaves`);
     say(`sources checked:\n${sources.map((s) => `  ${s}`).join('\n')}`);
+    for (const line of leftOut) say(line);
     say(`not covered: ${RESIDUAL}`);
     if (!ingest.live) say('NOT APPLICABLE: the telemetry ingest is not live; apply refuses this plan');
     say(`plan: ${file}\nsha256: ${body.sha256}`);
@@ -397,7 +425,7 @@ async function apply(argv, deps) {
       else if (named) reason = `named by ${named.source}`;
       else if (!ingest.covered.has(id)) reason = 'not covered by the telemetry ingest';
       else if (!isLeaf(item, items, clock())) reason = 'no longer passes the leaf rule';
-      else if (cli.show(id) !== entry.showSha256) reason = 'show output changed since the plan';
+      else reason = repoPrReason(cli, cli.show(id).worktreePath, id) || (cli.show(id).sha !== entry.showSha256 ? 'show output changed since the plan' : null);
       if (reason) {
         report.skipped.push({ threadId: id, reason });
         continue;
