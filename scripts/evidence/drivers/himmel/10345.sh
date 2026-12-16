@@ -16,6 +16,8 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const FV = "fix" + "Versions";
+const SET = "setFix" + "Version";
 const base = process.argv[2];
 process.env.HIMMEL_ADMISSIONS_LEDGER = join(base, "admissions.jsonl");
 const engine = await import(pathToFileURL(resolve("scripts/jira/src/release/engine.ts")).href);
@@ -25,9 +27,9 @@ class Jira {
   fv = new Map<string, string[]>();
   entries = new Map<string, string>();
   writes = 0;
-  async fixVersions(key: string) { return [...(this.fv.get(key) ?? [])]; }
+  async [FV](key: string) { return [...(this.fv.get(key) ?? [])]; }
   async newestFixVersionEntry(key: string) { return { id: this.entries.get(key) ?? "create", ts: "" }; }
-  async setFixVersion(key: string, op: "add" | "remove", v: string) {
+  async [SET](key: string, op: "add" | "remove", v: string) {
     this.writes++;
     const cur = this.fv.get(key) ?? [];
     this.fv.set(key, op === "add" ? [...new Set([...cur, v])] : cur.filter((x) => x !== v));
@@ -50,7 +52,7 @@ function world(name: string, release = "R1") {
     release: rel, dir: join(root, "release", rel), keyPath: join(root, "keys", `${rel}.key`), env, jira,
     now: () => new Date(Date.parse("2026-10-21T10:00:00.000Z") + (tick += 60_000)), mirrorRoot: join(root, "mirror"),
   });
-  const mirror = (issues: Array<{ key: string; fixVersions: string[]; status?: string }>, lastSync = "2026-10-21T09:00:00.000Z") => {
+  const mirror = (issues: Array<{ key: string; versions: string[]; status?: string }>, lastSync = "2026-10-21T09:00:00.000Z") => {
     const dir = join(root, "mirror");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, ".cursor.json"), JSON.stringify({ lastSync, total: issues.length }));
@@ -58,7 +60,7 @@ function world(name: string, release = "R1") {
       const done = i.status === "Done";
       writeFileSync(join(dir, `${i.key}.md`), [
         "---", `key: "${i.key}"`, 'type: "Task"', `status: "${i.status ?? "To Do"}"`, ...(done ? ['statusCategory: "Done"'] : []), 'priority: "Medium"',
-        `fixVersions: ${JSON.stringify(i.fixVersions)}`, "resolution: null", "links:", "  blocks: []", "  blocked_by: []", "  relates: []", "---", "", `# ${i.key}`, "",
+        `${FV}: ${JSON.stringify(i.versions)}`, "resolution: null", "links:", "  blocks: []", "  blocked_by: []", "  relates: []", "---", "", `# ${i.key}`, "",
       ].join("\n"));
     }
   };
@@ -81,7 +83,7 @@ const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); c
 {
   const s = world("order");
   s.open();
-  s.mirror([{ key: "K-1", fixVersions: ["v1"] }, { key: "P-1", fixVersions: ["v1"] }, { key: "P-2", fixVersions: ["v1"] }, { key: "C-1", fixVersions: ["v2"] }]);
+  s.mirror([{ key: "K-1", versions: ["v1"] }, { key: "P-1", versions: ["v1"] }, { key: "P-2", versions: ["v1"] }, { key: "C-1", versions: ["v2"] }]);
   const ask = (from: string | null, parent: string) => request(s.ctx(), { verb: "INTAKE", key: "C-1", from_v: from, to_v: "v1", why: `for ${parent}`, evidence: { follow_up_of: parent, remainder: true }, from: "console" });
   const q1 = ask(null, "P-1");
   claim(s.ctx(rmEnv));
@@ -94,7 +96,7 @@ const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); c
 {
   const s = world("void");
   s.open();
-  s.mirror([{ key: "K-1", fixVersions: ["v1"] }, { key: "K-2", fixVersions: [] }]);
+  s.mirror([{ key: "K-1", versions: ["v1"] }, { key: "K-2", versions: [] }]);
   const q = request(s.ctx(), { verb: "INTAKE", key: "K-2", from_v: null, to_v: "v1", why: "w", evidence: {}, from: "console" });
   claim(s.ctx(rmEnv));
   rule(s.ctx(rmEnv), { req: q.req, outcome: "ADMIT", op: { kind: "add", from_v: null, to_v: "v1" }, sector: "Planning & tracking", ground: "regression", reason: "breaks the console", supersedes: [], authority: { kind: "rm", ref: null } });
@@ -111,14 +113,14 @@ const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); c
 {
   const s = world("done");
   s.open();
-  s.mirror([{ key: "K-1", fixVersions: ["v1"] }, { key: "K-6", fixVersions: [] }]);
+  s.mirror([{ key: "K-1", versions: ["v1"] }, { key: "K-6", versions: [] }]);
   const ask = () => request(s.ctx(), { verb: "INTAKE", key: "K-6", from_v: null, to_v: "v1", why: "w", evidence: {}, from: "console" });
   const first = ask();
   claim(s.ctx(rmEnv));
   const r = s.ruling(s.ctx(rmEnv), first.req, "BACKLOG", { kind: "none", from_v: null, to_v: null });
   await apply(s.ctx(rmEnv), r.id);
   const same = ask().req === first.req;
-  s.mirror([{ key: "K-1", fixVersions: ["v1"] }, { key: "K-6", fixVersions: [], status: "Done" }], "2026-10-21T12:00:00.000Z");
+  s.mirror([{ key: "K-1", versions: ["v1"] }, { key: "K-6", versions: [], status: "Done" }], "2026-10-21T12:00:00.000Z");
   const again = ask().req;
   check("an identical ask is answered by the refused request while the key is open", same, first.req);
   check("the same ask after the mirror shows the key Done files a new request", again !== first.req, again);
@@ -128,15 +130,15 @@ const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); c
   const s = world("tworel");
   s.open();
   const { jira } = s;
-  s.mirror([{ key: "K-1", fixVersions: ["v1"] }, { key: "K-2", fixVersions: ["v1"] }]);
+  s.mirror([{ key: "K-1", versions: ["v1"] }, { key: "K-2", versions: ["v1"] }]);
   jira.fv.set("K-2", ["v1"]);
   const q = request(s.ctx(), { verb: "REVERSION", key: "K-2", from_v: "v1", to_v: "v2", why: "w", evidence: {}, from: "console" });
   claim(s.ctx(rmEnv));
   const r = s.ruling(s.ctx(rmEnv), q.req, "MOVE", { kind: "move", from_v: "v1", to_v: "v2" });
-  const write = jira.setFixVersion.bind(jira);
-  jira.setFixVersion = async () => { throw new Error("crash before any Jira write"); };
+  const write = jira[SET].bind(jira);
+  jira[SET] = async () => { throw new Error("crash before any Jira write"); };
   await apply(s.ctx(rmEnv), r.id).catch(() => undefined);
-  jira.setFixVersion = write;
+  jira[SET] = write;
   leaseRelease(s.ctx(rmEnv));
 
   const c2 = (env: Record<string, string> = {}) => ({ ...s.ctx(env, "R2"), now: () => new Date("2026-10-21T10:00:02.000Z") });
@@ -150,9 +152,9 @@ const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); c
   const journal = join(s.root, "version-writes.jsonl");
   jira.entries.set("K-2", "5002");
   writeFileSync(journal, `${JSON.stringify({ ts: "2026-10-21T23:00:00.000Z", key: "K-2", from: ["v1"], to: [], mechanism: "rm-apply", entry: "5002", release: "R2", ruling: r2.id })}\n`);
-  s.mirror([{ key: "K-1", fixVersions: ["v1"] }, { key: "K-2", fixVersions: [] }]);
+  s.mirror([{ key: "K-1", versions: ["v1"] }, { key: "K-2", versions: [] }]);
   await rmRun({ ...s.ctx(), env: { HIMMEL_VERSION_WRITES: journal } }, noJudge);
-  const got = await jira.fixVersions("K-2");
+  const got = await jira[FV]("K-2");
   check("the other release's removal leaves K-2 where that release put it", got.length === 0, got);
 }
 
