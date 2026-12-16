@@ -2,10 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific headless claude config, so a role profile would change the measurement
 # Probe 3b: does a throwaway
 # CLAUDE_CONFIG_DIR holding a skills/ dir give skill discovery with no --bare and
-# no --add-dir? The original seeded the dir with a copy of the operator's
-# .credentials.json to get working auth; that copy is GONE: the run uses a fake
-# key under the harness, which never touches real credentials. Verified by
-# ARTIFACT: the skill is listed in the stream-json init event.
 # shellcheck source=./common.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

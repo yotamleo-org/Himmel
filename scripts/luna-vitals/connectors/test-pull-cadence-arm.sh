@@ -2,18 +2,6 @@
 # scripts/luna-vitals/connectors/test-pull-cadence-arm.sh — hermetic suite for
 # the daily Google Health connector pull cadence's arm/status/disarm
 # subcommands. Distinct from pull-cadence.test.ts, which covers
-# the connector-pull path itself (bun/Bun.spawn, no args) — this covers ONLY
-# the scheduler management this ticket adds.
-#
-# Platform guard: POSIX bash 3.2+ on Linux/macOS. Scheduler access is stubbed;
-# a dropped platform is refused before any scheduler command runs.
-#
-# HIMMEL_OBSERVABILITY_CONFIG is pinned to a per-test scratch file on EVERY
-# invocation — never omit it, or a hand run registers a real task into
-# ~/.himmel/observability.json (the leak this pattern
-# exists to avoid).
-#
-# bash 3.2-safe: no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
