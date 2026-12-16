@@ -1594,11 +1594,11 @@ check "T39 the codex-variant WARN is dropped" "$(n_of "$CX/err" 'WARN codex-vari
 
 jwt="eyJ$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'b%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'c%.0s' 1 2 3 4 5 6 7 8 9 0 1 2)"
 ghp="ghp_$(printf 'Z%.0s' $(seq 1 36))"
-printf '%s\n' '## Critical Issues (1 found)' "- [CRITIC-1]: leaks $jwt and $ghp and -----BEGIN RSA PRIVATE KEY----- and \"refresh_token\": \"xyzzyxyzzy\" [foo.sh:3]" \
+printf '%s\n' '## Critical Issues (1 found)' "- [CRITIC-1]: leaks $jwt and $ghp and -----BEGIN RSA PRIVATE KEY----- MIIinline -----END RSA PRIVATE KEY----- and \"refresh_token\": \"xyzzyxyzzy\" [foo.sh:3]" \
     '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/secret"
 cx STUB_OUT="$CX/secret" --
 check "T13 credential shapes are redacted before parse" \
-    "$cx_rc:$(grep -cE 'eyJ|ghp_|BEGIN RSA|xyzzy' "$CX/out"):$(has "$CX/out" '[REDACTED]')" "0:0:yes"
+    "$cx_rc:$(grep -cE 'eyJ|ghp_|BEGIN RSA|MIIinline|xyzzy' "$CX/out"):$(has "$CX/out" '[REDACTED]')" "0:0:yes"
 
 cx STUB_RC=5 STUB_OUT= --
 check "T14 dispatch rc 5 never exits 5" "$cx_rc:$(calls)" "1:3"
@@ -1676,6 +1676,23 @@ printf '%s\n' 'Error: API call failed' "$quote" > "$CX/upstream"
 cx STUB_OUT="$CX/upstream" --
 check "T50 the upstream-error branch prints the tail only" \
     "$(quiet):$(has "$CX/err" 'raw tail: [codex] Error: API call failed')" "0:0:1:upstream-error:yes"
+pem_begin="$(printf '%s %s KEY-----' '-----BEGIN' 'RSA PRIVATE')"
+pem_end="$(printf '%s %s KEY-----' '-----END' 'RSA PRIVATE')"
+pem_body() { for _i in 1 2 3 4 5 6 7 8; do echo "MIIsyntheticBODY$_i"; done; }
+{ echo 'before-key'; echo "$pem_begin"; pem_body; echo "$pem_end"; echo 'after-key'; } > "$CX/pem-full"
+{ echo 'before-key'; echo "$pem_begin"; pem_body; } > "$CX/pem-cut"
+for shape in full cut; do
+    rm -rf "$CX/t51"; mkdir -p "$CX/t51"
+    cx STUB_RC=1 STUB_OUT="$CX/pem-$shape" TMPDIR="$CX/t51" --
+    check "T51 $shape PEM block on stdout: no key body in stderr or the raw log, one marker" \
+        "$(cat "$CX/err" "$CX"/t51/cfp-raw.* | grep -cE 'syntheticBODY|PRIVATE KEY'):$(cat "$CX"/t51/cfp-raw.* | grep -c 'REDACTED-PEM-PRIVATE-KEY')" "0:1"
+    { f5; cat "$CX/pem-$shape"; } > "$CX/pem.err"
+    cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/pem.err" --
+    check "T51 $shape PEM block on stderr: no key body in the relayed tail" \
+        "$(n_of "$CX/err" syntheticBODY):$(n_of "$CX/err" 'PRIVATE KEY'):$(has "$CX/err" 'REDACTED-PEM-PRIVATE-KEY')" "0:0:yes"
+done
+check "T51 text after a closed PEM block is kept" \
+    "$(printf '%s\n' "$pem_begin" x "$pem_end" after-key > "$CX/pem-after"; cx STUB_RC=1 STUB_OUT="$CX/pem-after" --; has "$CX/err" 'after-key')" "yes"
 CX_DIFF=""
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"

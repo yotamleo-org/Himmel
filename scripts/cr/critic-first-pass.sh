@@ -1028,15 +1028,32 @@ _cfp_gemini_invoke() {
     return "$_gi_rc"
 }
 
+_cfp_codex_pem() {
+    awk '
+        {
+            line = $0; out = ""; hit = 0
+            while (1) {
+                if (inkey) {
+                    if (!match(line, /-----END [A-Z ]*PRIVATE KEY-----/)) { line = ""; break }
+                    line = substr(line, RSTART + RLENGTH); inkey = 0; hit = 1
+                } else {
+                    if (!match(line, /-----BEGIN [A-Z ]*PRIVATE KEY-----/)) break
+                    out = out substr(line, 1, RSTART - 1) "[REDACTED-PEM-PRIVATE-KEY]"
+                    line = substr(line, RSTART + RLENGTH); inkey = 1; hit = 1
+                }
+            }
+            if (!inkey || out != "") { if (!hit || out line != "") print out line }
+        }'
+}
+
 _cfp_codex_scrub() {
-    sed -E \
+    _cfp_codex_pem | sed -E \
         -e 's/[0-9]{8,10}:[A-Za-z0-9_-]{35}/[REDACTED]/g' \
         -e 's/(Bearer|bearer) [A-Za-z0-9._-]{16,}/\1 [REDACTED]/g' \
         -e 's/sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}/[REDACTED]/g' \
         -e 's/AKIA[0-9A-Z]{16}/[REDACTED]/g' \
         -e 's/([Aa][Pp][Ii][_-]?[Kk]ey|[Tt]oken|[Ss]ecret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9._-]{12,}/\1=[REDACTED]/g' \
         -e 's/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/[REDACTED]/g' \
-        -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----/[REDACTED]/g' \
         -e 's/"(access|refresh|id)_token"[[:space:]]*:[[:space:]]*"[^"]*"/"\1_token": "[REDACTED]"/g' \
         -e 's/OPENAI_API_KEY=[^[:space:]]+/OPENAI_API_KEY=[REDACTED]/g' \
         -e 's/gh[pousr]_[A-Za-z0-9]{36,}/[REDACTED]/g' \
@@ -1072,7 +1089,7 @@ _cfp_codex_relay() {
                     echo_left > 0 { echo_left--; next }
                     n >= 2 && !seen && $0 == "user" { seen = 1; echo_left = skip; next }
                     /^--------$/ { n++; next }
-                    seen && NF' | grep -vxF -f "$pf" | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
+                    seen && NF' | _cfp_codex_pem | grep -vxF -f "$pf" | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
             fi
         fi
     } | grep -vxF -f "$pf" | _cfp_codex_scrub >&2

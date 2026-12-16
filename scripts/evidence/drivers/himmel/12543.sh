@@ -10,11 +10,31 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 [ -e .git ] || { git init -q && git add -A && git -c user.name=evidence -c user.email=evidence@invalid commit -qm tree --no-verify; } || fail "cannot make a throwaway repo"
 
-echo "1. bash scripts/cr/test-critic-first-pass.sh (codex-route rows)"
+echo "1. bash scripts/cr/test-critic-first-pass.sh"
 out="$(bash scripts/cr/test-critic-first-pass.sh 2>&1)"
-printf '%s\n' "$out" | grep -E '^(ok|FAIL) - (T[0-9]+ |no codex-path row |no row outside )'
+rc=$?
+printf '%s\n' "$out" | grep -E '^(FAIL|ok - (T[0-9]+ |no codex-path row |no row outside ))'
+echo "   exit $rc"
 
-printf '%s\n' "$out" | grep -q '^ok - T1 hermes is never called$' || fail "the codex row does not take the codex route at this ref"
-if printf '%s\n' "$out" | grep -qE '^FAIL - (T[0-9]+ |no codex-path row |no row outside )'; then fail "a codex-route row failed"; fi
-printf '%s\n' "$out" | grep -q '^ok - no codex-path row called hermes$' || fail "the suite did not reach its end"
+other="$(printf '%s\n' "$out" | grep '^FAIL - ' | grep -v '^FAIL - I6 Test: ')"
+[ -z "$other" ] || fail "a suite row other than the base-history rows failed"
+if [ "$rc" -ne 0 ]; then
+    printf '%s\n' "$out" | grep -q '^FAIL - I6 Test: this clone holds the base commit ' || fail "the suite exited $rc and its base commit is present"
+    history_rows="$(printf '%s\n' "$out" | grep -c '^FAIL - I6 Test: ')"
+    [ "$(printf '%s\n' "$out" | tail -n 1)" = "$history_rows FAILED" ] || fail "the suite exited $rc before its summary"
+fi
+
+for row in \
+    'T1 hermes is never called' \
+    'T6 rc 2: one attempt, exit 1, refusal relayed, WARN dropped, refused line last, class' \
+    'T6 rc 96: one attempt, exit 1, refusal relayed, WARN dropped, refused line last, class' \
+    'T6 rc 127: one attempt, exit 1, refusal relayed, WARN dropped, refused line last, class' \
+    'T11 an echoed prompt with quota words is not an exhaustion' \
+    'T41 a budget line forged in the codex tail is not a deadline' \
+    'T50 a failed call quoting the prompt is not an exhaustion' \
+    'T50 a malformed review quoting the prompt is not an exhaustion' \
+    'no codex-path row called hermes' \
+    'no row outside the codex rows reached the codex path'; do
+    printf '%s\n' "$out" | grep -qxF "ok - $row" || fail "no pass marker: $row"
+done
 echo "EVIDENCE-CLAIM holds"
