@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-hook-set-list.sh -- the hook-set list in wire-pretooluse-hooks.sh is the one
-# source every consumer reads.set -u
+# source every consumer reads.
+set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 wire="$here/wire-pretooluse-hooks.sh"
