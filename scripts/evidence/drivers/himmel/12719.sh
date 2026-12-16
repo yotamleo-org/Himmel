@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 . scripts/lib/prim.sh || { echo "setup: no prim.sh"; exit 2; }
 w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
-suite=scripts/handover/chief-kit/test-chief-wait-stream.sh
+suite="scripts/handover/chief-kit/test-chief-wait-stream.sh"
 
 plan() {
     # shellcheck disable=SC2016  # the stub's $1 and $@ must reach the file unexpanded
