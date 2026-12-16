@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# evidence: the remote-setup suite's Ctrl-C case passes when the suite itself was started with SIGINT ignored (a CI runner or a nohup parent), and fails again once the SIGINT reset in the tty wrapper is taken out
+# not-shown: the other 47 suite cases, which the full test-remote-setup.sh run covers
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+src="$PWD"
+suite="$src/scripts/remote-setup/test-remote-setup.sh"
+[ -f "$suite" ] || fail "setup: no test-remote-setup.sh"
+mut="$src/scripts/remote-setup/.ev-10697-mut.sh"
+trap 'rm -f "$mut"' EXIT
+
+# shellcheck disable=SC2016  # a literal perl snippet
+fix='$SIG{INT} = "DEFAULT"; '
+grep -qF "$fix" "$suite" || fail "the SIGINT reset is not in the tty wrapper"
+
+case_name=bot_sigint_during_onboard_restarts_unit
+run() {
+    bash -c "trap '' INT; exec bash \"\$0\" $case_name" "$1" 2>&1
+}
+
+echo "== 1. suite as shipped, SIGINT ignored on entry"
+run "$suite" | grep -E "^(ok|FAIL): $case_name" | sed 's/ (.*//'
+if ! run "$suite" | grep -q "^ok: $case_name\$"; then fail "$case_name does not pass with SIGINT ignored on entry"; fi
+
+echo
+echo "== 2. same suite with the SIGINT reset removed"
+awk -v f="$fix" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(f)); print }' "$suite" > "$mut" || fail "setup: mutate"
+if grep -qF "$fix" "$mut"; then fail "setup: mutation left the fix in place"; fi
+run "$mut" | grep -E "^(ok|FAIL): $case_name" | sed 's/ (.*//'
+if run "$mut" | grep -q "^ok: $case_name\$"; then fail "$case_name still passes without the SIGINT reset"; fi
+echo
+echo "holds: the case needs the reset"
