@@ -1305,6 +1305,15 @@ describe('release engine', () => {
     expect(leaseAcquire(ctx({ ...rmEnv, HIMMEL_RM_DOC: '/abs/b.md' }), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' }).epoch).toBe(2);
   });
 
+  it('refuses a lease acquire from a session bound to another release, and writes no lease', () => {
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
+    const leaseFile = join(ctx().dir, 'lease.json');
+    const before = existsSync(leaseFile) ? readFileSync(leaseFile, 'utf8') : null;
+    expect(() => leaseAcquire(ctx({ ...rmEnv, HIMMEL_RM_RELEASE: 'R2' }), { expectEpoch: 0, doc: DOC, session: 'rm-2' })).toThrow(/bound to R2, not R1/);
+    expect(existsSync(leaseFile) ? readFileSync(leaseFile, 'utf8') : null).toBe(before);
+    expect(leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' }).epoch).toBe(1);
+  });
+
   it('a successor voids an old-epoch intent Jira never saw and reopens its request', async () => {
     await setup();
     const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });

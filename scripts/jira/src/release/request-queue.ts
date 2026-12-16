@@ -264,11 +264,15 @@ export function pull(ctx: Ctx, o: { max?: number; dryRun?: boolean } = {}): Pull
   return out;
 }
 
-export function rmFence(ctx: Ctx, l: Loaded): Lease {
-  if (ctx.env.HIMMEL_RELEASE_MANAGER !== '1') throw new Error('release: only the release-manager session (HIMMEL_RELEASE_MANAGER=1) may do this');
+function boundToThisRelease(ctx: Ctx): void {
   if (ctx.env.HIMMEL_RM_RELEASE && ctx.env.HIMMEL_RM_RELEASE !== ctx.release) {
     throw new Error(`release: this session is bound to ${ctx.env.HIMMEL_RM_RELEASE}, not ${ctx.release}`);
   }
+}
+
+export function rmFence(ctx: Ctx, l: Loaded): Lease {
+  if (ctx.env.HIMMEL_RELEASE_MANAGER !== '1') throw new Error('release: only the release-manager session (HIMMEL_RELEASE_MANAGER=1) may do this');
+  boundToThisRelease(ctx);
   const lease = readLease(ctx, l.k);
   if (!lease.owner_doc || lease.released) throw new Error(`release ${ctx.release}: no lease owner; run release lease acquire first`);
   if (ctx.env.HIMMEL_RM_DOC !== lease.owner_doc) {
@@ -291,6 +295,7 @@ export function ownerGone(lease: RunLease): boolean {
 
 export function leaseAcquire(ctx: Ctx, o: { expectEpoch: number; doc: string; session: string; pid?: number; reclaim?: boolean }): RunLease {
   if (ctx.env.HIMMEL_RELEASE_MANAGER !== '1') throw new Error('release lease: only the release-manager session (HIMMEL_RELEASE_MANAGER=1) holds the lease');
+  boundToThisRelease(ctx);
   if (!isAbsolute(o.doc) || ctx.env.HIMMEL_RM_DOC !== o.doc) throw new Error('release lease acquire: --doc must be this session\'s absolute HIMMEL_RM_DOC');
   return locked(ctx, (l) => {
     const cur: RunLease = readLease(ctx, l.k);
