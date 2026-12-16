@@ -48,7 +48,7 @@ LOADER="$REPO_ROOT/scripts/lib/load-dotenv.sh"
 MODE_LIB="$REPO_ROOT/scripts/lib/project-mode.sh"
 CONFIG="$REPO_ROOT/.pre-commit-config.yaml"
 ENV_EXAMPLE="$REPO_ROOT/.env.example"
-KEY_PFX=$(sed -n 's/^JIRA_PROJECT_KEY=\([A-Z][A-Z]*\).*/\1/p' "$ENV_EXAMPLE" | sed -n 1p)
+KEY_PFX=HIMMEL
 
 PASS=0
 FAIL=0
@@ -75,6 +75,8 @@ if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$tmp_raw"); e
 : > "$TMP_ROOT/gitconfig-empty"
 export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig-empty"
 export GIT_CONFIG_SYSTEM="$TMP_ROOT/gitconfig-empty"
+export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmel-config"
+unset JIRA_PROJECT_KEY
 
 extract_entry() {
     awk '
@@ -108,8 +110,11 @@ build_repo() {
         printf '    hooks:\n'
         printf '%s\n' "$ENTRY"
     } > "$REPO/.pre-commit-config.yaml"
+    rm -rf "$HIMMEL_CONFIG_DIR"
+    mkdir -p "$HIMMEL_CONFIG_DIR"
     case "$env_source" in
-        example)        cp "$ENV_EXAMPLE" "$REPO/.env" ;;
+        example)        cp "$ENV_EXAMPLE" "$REPO/.env"
+                        printf 'JIRA_PROJECT_KEY=%s\n' "$KEY_PFX" > "$HIMMEL_CONFIG_DIR/himmel.conf" ;;
         legacy-example) printf 'JIRA_PROJECT_KEY=HIMMEL                            # default project for jira ops\n' > "$REPO/.env" ;;
         plain)          printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$REPO/.env" ;;
         *) echo "FAIL: unknown env source $env_source" >&2; exit 1 ;;
