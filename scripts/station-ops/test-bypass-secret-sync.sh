@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+set -uo pipefail
+unset HIMMEL_WORKER_SESSION_TABS HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OPERATOR=4242
+PASS=0
+FAIL=0
+pass() { printf '  PASS  %s\n' "$1"; PASS=$((PASS+1)); }
+fail() { printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        got: %s\n' "$2"; FAIL=$((FAIL+1)); }
+assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "$3"; fi; }
+assert_contains() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1" "$3" ;; esac; }
+
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/bypass-secret-sync-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+TMP="$(CDPATH='' cd -- "$TMP" && pwd -P)"
+tmp=$TMP
+DPID=""
+cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$TMP"; }
+trap cleanup EXIT
+
+NAME=FIXTURE_SYNC_KEY
+STALE=fixture_stale_val
+ROTATED=fixture_rotated_val
+FHOME="$TMP/home"
+mkdir -p "$FHOME"
+
+if [ "$(uname -s)" = Darwin ]; then
+    KBIN="$TMP/kbin"; mkdir -p "$KBIN" "$FHOME/Library/Keychains"
+    : > "$FHOME/Library/Keychains/login.keychain-db"
+    export KSTUB_STORE="$TMP/keyring.tsv" KSTUB_LOG="$TMP/keyring.log"
+    : > "$KSTUB_STORE"; : > "$KSTUB_LOG"
+    cat > "$KBIN/security" <<'STUB'
+#!/usr/bin/env bash
+printf 'security %s\n' "$*" >> "$KSTUB_LOG"
+verb=${1:-}
+case $verb in
+    show-keychain-info) exit 0 ;;
+    find-generic-password)
+        svc="" acct="" want=""
+        shift
+        while [ $# -gt 0 ]; do
+            case $1 in -s) svc=$2; shift ;; -a) acct=$2; shift ;; -w) want=1 ;; esac
+            shift
+        done
+        while IFS=$'\t' read -r s a v; do
+            [ "$s" = "$svc" ] && [ "$a" = "$acct" ] || continue
+            [ -z "$want" ] || printf '%s\n' "$v"
+            exit 0
+        done < "$KSTUB_STORE"
+        exit 44 ;;
+    -i)
+        IFS= read -r line
+        svc=$(printf '%s' "$line" | sed -n 's/.* -s "\([^"]*\)".*/\1/p')
+        acct=$(printf '%s' "$line" | sed -n 's/.* -a "\([^"]*\)".*/\1/p')
+        hex=$(printf '%s' "$line" | sed -n 's/.* -X \([0-9a-f]*\) .*/\1/p')
+        val=$(printf '%b' "$(printf '%s' "$hex" | sed 's/../\\x&/g')")
+        grep -v "^$svc	$acct	" "$KSTUB_STORE" > "$KSTUB_STORE.new" || true
+        printf '%s\t%s\t%s\n' "$svc" "$acct" "$val" >> "$KSTUB_STORE.new"
+        mv "$KSTUB_STORE.new" "$KSTUB_STORE"
+        exit 0 ;;
+esac
+exit 1
+STUB
+    chmod +x "$KBIN/security"
+    export PATH="$KBIN:$PATH"
+else
+    # shellcheck source=scripts/lib/fixtures/keyring-stub.sh
+    . "$REPO_ROOT/scripts/lib/fixtures/keyring-stub.sh"
+fi
+
+cat > "$tmp/send" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$2" "${1%%$'\n'*}" >> "$BYPASSD_TEST_DIR/kinds"
+printf '%s\n' "$1" >> "$BYPASSD_TEST_DIR/sent"
+STUB
+chmod +x "$tmp/send"
+UNTIL="$(date -u -d '+3 days' +%F 2>/dev/null || date -u -v+3d +%F)"
+
+g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
+DAEMON_REL=scripts/station-ops/bypass-launchd.sh
+FIX="$TMP/fixture"
+mkdir -p "$FIX/scripts/station-ops" "$FIX/scripts/himmelctl/lib" "$FIX/scripts/lanes"
+cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$FIX/scripts/lanes/routing-table.json"
+ln -s "$REPO_ROOT/scripts/lib" "$FIX/scripts/lib"
+ln -s "$REPO_ROOT/scripts/handover" "$FIX/scripts/handover"
+cp "$REPO_ROOT/$DAEMON_REL" "$FIX/$DAEMON_REL"
+cp "$REPO_ROOT/scripts/himmelctl/lib/bypass-flags.json" "$FIX/scripts/himmelctl/lib/bypass-flags.json"
+cp "$REPO_ROOT/scripts/station-ops/bypass-flag-tiers.tsv" "$FIX/scripts/station-ops/bypass-flag-tiers.tsv"
+g -C "$FIX" init -q && g -C "$FIX" add -A && g -C "$FIX" commit -q -m seed
+SUT="$FIX/$DAEMON_REL"
+
+setup() {
+    D="$TMP/$1"; B="$D/bucket"; Q="$B/bypass-queue"
+    mkdir -p "$Q" "$D/bridge" "$D/run"
+    printf '{"allowFrom": ["%s"]}\n' "$OPERATOR" > "$D/access.json"
+    : > "$D/bridge/inbound.jsonl"
+    printf '%s=%s\nOTHER_FIXTURE_KEY=fixture_other_val\n' "$NAME" "$ROTATED" > "$FIX/.env"
+}
+start() {
+    env -u CLAUDECODE BYPASSD_TEST_DIR="$D" BYPASSD_SEND="$tmp/send" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+        HOME="$FHOME" BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
+        bash "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
+    DPID=$!
+}
+stop() { touch "$Q/stop"; wait "$DPID" 2>/dev/null; DPID=""; }
+wait_for() { local _; for _ in $(seq 100); do grep -qF -- "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+reply() { printf '{"from": %s, "chat_id": %s, "text": "%s", "forwarded": false}\n' "$1" "$2" "$3" >> "$D/bridge/inbound.jsonl"; }
+HS() { env -u CLAUDECODE HOME="$FHOME" "$REPO_ROOT/scripts/lib/himmel-secrets" "$@"; }
+kr_seed() { printf '%s' "$2" | HS put --stdin "$1" >/dev/null 2>&1; }
+kr_is() { printf '%s\n' "$2" | HS same-value "$1" >/dev/null 2>&1; echo $?; }
+layer() { HS status --root "$FIX" "$1" 2>/dev/null | sed -n "s/^$1: //p"; }
+ask_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → sync .*$/\1/p' "$D/sent" 2>/dev/null | tail -n 1; }
+req() { printf 'kind=secret-sync\nname=%s\nchief=HIMMEL-nextleg-chief\nrecommend=go\n' "$1" > "$Q/$2.req"; }
+leaks() {
+    local f hits=0
+    for f in "$D/daemon.out" "$Q/daemon.log" "$D/sent" "$D/kinds" "$KSTUB_LOG"; do
+        [ -f "$f" ] || continue
+        grep -qF -e "$ROTATED" -e "$STALE" "$f" && hits=$((hits + 1))
+    done
+    echo "$hits"
+}
+
+echo "== secret-sync with a go code"
+setup go
+kr_seed "$NAME" "$STALE"
+assert_eq "G0 before: the stale keyring copy serves the key" "keyring" "$(layer "$NAME")"
+assert_eq "G0 before: the keyring does not match the rotated .env" "1" "$(kr_is "$NAME" "$ROTATED")"
+start
+req "$NAME" s1
+wait_for "$D/sent" " → sync " || fail "G1 the ask was sent" "$(cat "$D/sent" 2>/dev/null)"
+code=$(ask_code)
+assert_eq "G1 the ask names the key and no value" "go $code → sync $NAME from .env into the keyring · no $code → refuse" "$(head -n 1 "$D/sent")"
+assert_eq "G1 nothing is stored before the go" "1" "$(kr_is "$NAME" "$ROTATED")"
+reply "$OPERATOR" "$OPERATOR" "go $code"
+wait_for "$D/sent" "stored $NAME" || fail "G2 the reply says stored" "$(cat "$D/sent" 2>/dev/null)"
+stop
+assert_contains "G2 the reply is names only" "bypass secret-sync s1: stored $NAME" "$(cat "$D/sent")"
+assert_eq "G2 after: the keyring matches the rotated .env" "0" "$(kr_is "$NAME" "$ROTATED")"
+assert_eq "G2 after: the keyring still serves the key" "keyring" "$(layer "$NAME")"
+assert_eq "G2 the request is done" "yes" "$([ -f "$Q/s1.req.done" ] && echo yes || echo no)"
+assert_eq "G3 no stdout, stderr, log, message or argv holds a value" "0" "$(leaks)"
+assert_eq "G3 the other .env key was not stored" "1" "$(kr_is OTHER_FIXTURE_KEY fixture_other_val)"
+
+echo "== no go code"
+setup nogo
+kr_seed "$NAME" "$STALE"
+start
+req "$NAME" s2
+wait_for "$D/sent" " → sync " || fail "N1 the ask was sent" "$(cat "$D/sent" 2>/dev/null)"
+code=$(ask_code)
+reply "$OPERATOR" "$OPERATOR" "go AAAAAA"
+reply 999 999 "go $code"
+sleep 1
+assert_eq "N1 a wrong code or a stranger's go stores nothing" "0" "$(kr_is "$NAME" "$STALE")"
+reply "$OPERATOR" "$OPERATOR" "no $code"
+wait_for "$Q/daemon.log" "no s2" || fail "N2 the refusal is logged" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
+assert_eq "N2 refused: the keyring keeps the stale copy" "0" "$(kr_is "$NAME" "$STALE")"
+assert_contains "N2 the reply says held" "held $NAME" "$(cat "$D/sent")"
+assert_eq "N2 no value in any output" "0" "$(leaks)"
+
+echo "== bad requests"
+setup bad
+kr_seed "$NAME" "$STALE"
+start
+i=0
+for bad in 'BAD;touch_x' '1BAD' '../x' 'A B' 'FIXTURE_ABSENT_KEY' ''; do
+    i=$((i + 1))
+    req "$bad" "b$i"
+    for _ in $(seq 50); do [ -f "$Q/b$i.req.refused" ] && break; sleep 0.1; done
+    assert_eq "B$i refused cleanly: [$bad]" "yes" "$([ -f "$Q/b$i.req.refused" ] && echo yes || echo no)"
+done
+stop
+assert_eq "B no ask was sent for any bad request" "0" "$(grep -c ' → sync ' "$D/sent" 2>/dev/null)"
+assert_eq "B the keyring is unchanged" "0" "$(kr_is "$NAME" "$STALE")"
+assert_eq "B no side-effect file from a shell-shaped name" "no" "$([ -e "$FIX/touch_x" ] || [ -e "$Q/touch_x" ] && echo yes || echo no)"
+assert_eq "B no value in any output" "0" "$(leaks)"
+
+echo
+echo "bypass secret-sync: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

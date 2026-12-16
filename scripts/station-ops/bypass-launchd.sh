@@ -377,6 +377,41 @@ check_route_step() {
     return 1
 }
 
+ss_sync() {
+    (
+        # shellcheck source=scripts/lib/load-dotenv.sh
+        . "$REPO/scripts/lib/load-dotenv.sh" >/dev/null 2>&1 || exit 3
+        ss_root=$(_load_dotenv_primary_for "$REPO" 2>/dev/null) || exit 3
+        ss_file="$ss_root/.env"
+        [ -f "$ss_file" ] && [ ! -L "$ss_file" ] || exit 3
+        if _load_dotenv_tracked "$ss_file"; then exit 4; fi
+        ss_line=$(_load_dotenv_extract "$ss_file" "$2" 2>/dev/null)
+        ss_val=$(_load_dotenv_trim "${ss_line#*=}")
+        [ -n "$ss_line" ] && [ -n "$ss_val" ] || exit 3
+        [ "$1" = run ] || exit 0
+        printf '%s' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" put --stdin "$2" >/dev/null 2>&1 || exit 5
+        printf '%s\n' "$ss_val" | child "$CALLT" "$REPO/scripts/lib/himmel-secrets" same-value "$2" >/dev/null 2>&1 || exit 5
+        exit 0
+    )
+}
+check_secret_sync() {
+    local rc
+    ss_name=$(field name); chief=$(field chief); recommend=$(field recommend)
+    base=${1##*/}; base=${base%.req}
+    if ! [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]]; then REASON="malformed secret-sync: request-id"; return 1; fi
+    if ! [[ "$ss_name" =~ ^[A-Za-z_][A-Za-z0-9_]{0,63}$ ]]; then REASON="malformed secret-sync: name"; return 1; fi
+    if ! [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]]; then REASON="malformed secret-sync: chief"; return 1; fi
+    if ! { [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]]; }; then REASON="malformed secret-sync: recommend"; return 1; fi
+    ss_sync check "$ss_name"; rc=$?
+    case $rc in
+        0) ;;
+        4) REASON="secret-sync: the .env is tracked by git, the resolver does not serve it"; return 1 ;;
+        *) REASON="secret-sync: $ss_name has no value in the .env"; return 1 ;;
+    esac
+    case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
+    return 0
+}
+
 check_peer_untaint() {
     local line key field_name="" seen=" "
     ut_sid=$(field session); ut_class=$(field class); ticket=$(field ticket); chief=$(field chief)
@@ -655,6 +690,7 @@ check_request() {
     request_kind=$(field kind)
     if [ "$request_kind" = route-step ]; then check_route_step "$1"; return; fi
     if [ "$request_kind" = peer-untaint ]; then check_peer_untaint "$1"; return; fi
+    if [ "$request_kind" = secret-sync ]; then check_secret_sync "$1"; return; fi
     if [ "$request_kind" = t3-maintainer-launch ]; then check_t3_maintainer_launch "$1" "${2:-}"; return; fi
     if [ "$request_kind" = t3-maintainer-send ]; then check_t3_maintainer_send "$1" "${2:-}"; return; fi
     if [ -n "$request_kind" ]; then REASON="unknown kind"; return 1; fi
@@ -859,6 +895,9 @@ for pend in "$Q"/*.req.pending; do
             what="T3 UI"; [ "$pkind" = t3-maintainer-send ] && what="T3 thread"
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the $pkind call may have run; file a new request)"
             send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go; check the $what before filing again. It was not re-run." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        elif [ "$pkind" = secret-sync ]; then
+            log "INTERRUPTED ${req##*/} (a go was granted before the restart and the keyring write may have run; file a new request)"
+            send bypass-failed "bypass secret-sync ${req##*/}: the daemon restarted after your go; the key may or may not be stored. It was not re-run; file a new request." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         elif [ "$pkind" = peer-untaint ]; then
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the taint may be partly cleared; file a new request)"
             send bypass-failed "Peer taint request ${req##*/}: the daemon restarted after your go; the taint may be partly cleared; file a new request if the session is still restricted." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
@@ -1068,6 +1107,38 @@ after_t3_send_go() {
     return 0
 }
 
+after_secret_sync_go() {
+    local req=$1 code=$2 rsha=$3 rc
+    if ! live; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
+        send bypass-refusal "bypass secret-sync $base: held $ss_name, refused after your go because the queue stopped."; return 0
+    fi
+    if stale_now; then
+        mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
+        send bypass-refusal "bypass secret-sync $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        hold; return 3
+    fi
+    if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ] || ! check_secret_sync "$req"; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (the request changed since the ask)"
+        send bypass-refusal "bypass secret-sync $base: held $ss_name, the request changed since the ask. Nothing ran."; return 0
+    fi
+    printf 'granted_at=%s\ngo=%s\n' "$(date -u +%FT%TZ)" "$code" >>"$req.pending" || {
+        mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
+        send bypass-failed "bypass secret-sync $base: held $ss_name, your go was not recorded (the request file cannot be written). Nothing ran."
+        return 0
+    }
+    log "GRANT $base kind=secret-sync name=$ss_name go=$code"
+    ss_sync run "$ss_name"; rc=$?
+    if [ "$rc" -eq 0 ]; then
+        mv "$req.pending" "$req.done"; log "SYNCED $base name=$ss_name"
+        send bypass-result "bypass secret-sync $base: stored $ss_name"
+    else
+        mv "$req.pending" "$req.failed"; log "SYNC-FAILED $base name=$ss_name rc=$rc"
+        send bypass-failed "bypass secret-sync $base: held $ss_name (not stored, rc $rc); check himmel-secrets status $ss_name from your shell."
+    fi
+    return 0
+}
+
 after_go() {
     local req=$1 code=$2 sha=$3 rsha=$4 asked=$5 fleet=() lp lrc
     if ! live || [ -L "$brief" ] || [ "$(sha256_of "$brief")" != "$sha" ]; then
@@ -1180,6 +1251,13 @@ Expires 6 h"
             mv "$req" "$req.pending" || continue
             log "ASK $base peer-untaint session=$ut_sid class=$UT_CLASS files=${#UT_ENTRIES[@]} pairs=$UT_NPAIRS ticket=$ticket chief=$chief"
             send bypass-ask "$(untaint_ask_text)"
+        elif [ "$request_kind" = secret-sync ]; then
+            rsha=$(sha256_text "$REQ_TEXT")
+            mv "$req" "$req.pending" || continue
+            log "ASK $base kind=secret-sync name=$ss_name chief=$chief"
+            send bypass-ask "go $code → sync $ss_name from .env into the keyring · no $code → refuse
+$word
+Expires 6 h"
         elif [ "$request_kind" = t3-maintainer-launch ] || [ "$request_kind" = t3-maintainer-send ]; then
             rsha=$(sha256_text "$REQ_TEXT")
             if [ "$request_kind" = t3-maintainer-launch ]; then src=$brief tcopy="$W/t3m-$base.brief"; ask_bsha=$bsha
@@ -1236,6 +1314,8 @@ Expires 6 h · brief sha ${sha:0:12}"
                 send bypass-result "Route step $base: $verdict, no grant recorded."
             elif [ "$request_kind" = peer-untaint ]; then
                 send bypass-result "Peer taint of $ut_sid: $verdict, nothing cleared."
+            elif [ "$request_kind" = secret-sync ]; then
+                send bypass-result "bypass secret-sync $base: held $ss_name, $verdict, nothing ran."
             elif [ "$request_kind" = t3-maintainer-launch ] || [ "$request_kind" = t3-maintainer-send ]; then
                 t3_cleanup "$base"; send bypass-result "bypass $request_kind $base: $verdict, nothing ran."
             else
@@ -1247,6 +1327,8 @@ Expires 6 h · brief sha ${sha:0:12}"
             after_route_go "$req" "$code" || [ $? -ne 3 ] || break
         elif [ "$request_kind" = peer-untaint ]; then
             after_untaint_go "$req" "$code" || [ $? -ne 3 ] || break
+        elif [ "$request_kind" = secret-sync ]; then
+            after_secret_sync_go "$req" "$code" "$rsha" || [ $? -ne 3 ] || break
         elif [ "$request_kind" = t3-maintainer-launch ]; then
             after_t3_launch_go "$req" "$code" "$sha" "$rsha" || [ $? -ne 3 ] || break
         elif [ "$request_kind" = t3-maintainer-send ]; then
