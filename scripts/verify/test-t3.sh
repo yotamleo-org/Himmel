@@ -135,6 +135,32 @@ check "tart cap cannot be raised above 2" refuses guard "$TMP/two.json" 9
 check "the Tart slot pool holds at most 2" inlib 'tart_slot_take && tart_slot_take && ! tart_slot_take 2>/dev/null'
 check "a Tart slot whose holder died is reclaimed" inlib 'tart_slot_take && tart_slot_take'
 
+cat >"$TMP/bin/tart-prune" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = list ]; then cat "$TART_FIXTURE"; fi # read-sink-ok: test stub reads suite-owned scratch fixture
+if [ "$1" = delete ]; then echo "$2" >>"$TART_DELETED"; fi
+EOF
+chmod +x "$TMP/bin/tart-prune"
+true &
+DEADPID=$!
+wait "$DEADPID"
+sleep 60 &
+LIVEPID=$!
+SHA=0123456789ab
+DEAD_CK="t3-run-$SHA-fresh-$DEADPID-installed"
+DEAD_UP="t3-run-$SHA-upgrade-$DEADPID-upgraded"
+LIVE_CK="t3-run-$SHA-fresh-$LIVEPID-installed"
+printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"},{"Name":"t3-run-notmine-%s","State":"stopped"},{"Name":"himmel-t3-%s","State":"stopped"}]\n' \
+    "$DEAD_CK" "$DEAD_UP" "$LIVE_CK" "$DEADPID" "$DEADPID" >"$TMP/prune.json"
+: >"$TMP/deleted.txt"
+HIMMEL_TART_BIN="$TMP/bin/tart-prune" TART_FIXTURE="$TMP/prune.json" TART_DELETED="$TMP/deleted.txt" inlib 'be_acquire macos-tart' >/dev/null 2>&1
+check "macOS acquire deletes a dead-pid checkpoint clone" grep -qx "$DEAD_CK" "$TMP/deleted.txt"
+check "macOS acquire deletes a dead-pid upgrade checkpoint clone" grep -qx "$DEAD_UP" "$TMP/deleted.txt"
+check "macOS acquire keeps a live-pid checkpoint clone" refuses grep -qx "$LIVE_CK" "$TMP/deleted.txt"
+check "macOS acquire never deletes non-checkpoint Tart VMs" test "$(wc -l <"$TMP/deleted.txt" | tr -d ' ')" = 2
+kill "$LIVEPID" 2>/dev/null
+wait "$LIVEPID" 2>/dev/null
+
 CAN="$TMP/canary.env"
 check "canary generator writes a canary file" bash "$LIFE" --gen-canary-env "$CAN"
 check "every generated line is a canary" refuses grep -v 'CANARY-T3-' "$CAN"
