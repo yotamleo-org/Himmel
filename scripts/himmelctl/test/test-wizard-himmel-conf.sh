@@ -221,6 +221,7 @@ async function main() {
     const original = 'JIRA_EMAIL=a@example.invalid\nCR_PROFILE="unterminated\nJIRA_API_TOKEN=fixture-secret-sentinel\n';
     fs.writeFileSync(envFile, original);
     let err;
+    process.env.EDITOR = 'vi';
     try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { err = e; }
     assert(err && err.recoverable, 'refusal must be a recoverable, guided error');
     assert.match(err.message, /CR_PROFILE \(line 2\)/);
@@ -231,7 +232,8 @@ async function main() {
     fs.writeFileSync(envFile, 'CR_PROFILE="unterminated\nQUJDcontinuation="\n');
     let multi;
     try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { multi = e; }
-    assert(multi && !multi.message.includes('QUJDcontinuation'), 'a continuation line is never named as a key');
+    assert(multi && multi.recoverable && /CR_PROFILE \(line 1\)/.test(multi.message), 'the opening line is the one named');
+    assert(!multi.message.includes('QUJDcontinuation'), 'a continuation line is never named as a key');
   });
   await test('the real wizard turns an unclosed legacy quote into guidance, not a stack trace, in preview and apply', () => {
     const dir = fixture('wizard-unclosed');
