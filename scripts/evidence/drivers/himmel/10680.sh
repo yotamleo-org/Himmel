@@ -35,7 +35,7 @@ cp "$root/scripts/ci/macos-breakage.sh" "$sb/scripts/ci/" || fail "cannot copy m
 cp "$root/scripts/lib/prim.sh" "$sb/scripts/lib/" || fail "cannot copy prim.sh"
 git -C "$sb" init -q || fail "no scratch repository"
 git -C "$sb" add scripts || fail "cannot index the scratch repository"
-list="$(bash "$sb/scripts/ci/macos-breakage.sh"suites-from-logs "$logs" 2>/dev/null)" || fail "suites-from-logs failed"
+list="$(bash "$sb/scripts/ci/macos-breakage.sh" suites-from-logs "$logs" 2>/dev/null)" || fail "suites-from-logs failed"
 printf '  %s\n' "${list//$'\n'/$'\n  '}"
 grep -qx 'scripts/ci/test-run-shell-tests.sh' <<< "$list" || fail "the [FAIL] suite is missing from the list"
 ! grep -qx 'scripts/ci/test-macos-breakage.sh' <<< "$list" || fail "the [PASS] suite is listed as failed"
