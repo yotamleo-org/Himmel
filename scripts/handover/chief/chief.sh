@@ -1802,7 +1802,9 @@ for ui, u in enumerate(units):
 short = [r for r in rows if r[1] is not None]
 n = len(short)
 fixed = sum(len(r[1].encode()) for r in short) + sum(len(r[0].encode()) for r in rows if r[1] is None and r[0].strip() and not r[0].startswith(">") and not NOTE.match(r[0])) + 5 * n
-base = max(40, (budget - fixed) // max(n + min(n, 40), 1))
+top = min(n, 40)
+base = max(40, (budget - fixed) // max(n + top, 1))
+top_cap = max(40, min(base * 2, (budget - fixed - 40 * (n - top)) // max(top, 1)))
 def cut(t, cap):
     if len(t.encode()) <= cap: return t
     t = t.encode()[:cap].decode("utf-8", "ignore")
@@ -1814,7 +1816,7 @@ for ln, head, reading in rows:
     if head is None:
         if not NOTE.match(ln): out.append(ln)
         continue
-    cap = base * 2 if k < 40 else base
+    cap = top_cap if k < 40 else base
     k += 1
     line = head + cut(reading, cap) if head else cut(reading, max(cap * 2, 100))
     if line != ln:

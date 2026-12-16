@@ -824,6 +824,9 @@ check "9649 direction budget: a line cut again keeps its text from before the cu
 mk91 f49 "(46) other ruling" "-" "$(dirm49 1 200)"; run91 f49
 check "9649 direction budget: 200 rulings pass" "$rc91" "0"
 check "9649 direction budget: an index held over its budget by the per-ruling floor prints the overrun, with its size" "$(printf '%s\n' "$out91" | grep -c 'Current direction index is [0-9]* bytes for 200 rulings, over its 12000-byte budget')" "1"
+mk91 g49 "(46) other ruling" "-" "$(dirm49 1 150)"; run91 g49
+check "9649 direction budget: 150 rulings that fit once the first 40 get less than double the floor print no overrun" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
+check "9649 direction budget: 150 rulings hold 12000 bytes" "$([ "$(idx49 "$root/tester/g49/DEMO-nextleg-${today}C-chief.md")" -le 12000 ] && echo yes || echo no)" "yes"
 long49="OPERATOR 11-05 AB, decision 5 (carry): $w49"
 mk91 h49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; comp92 h49; run91 h49
 check "9649 direction budget: a shortened-looking line with no full text in any companion passes" "$rc91" "0"
