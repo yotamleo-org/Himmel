@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -443,9 +443,34 @@ test('--cancel aimed at one run never cancels a same-id run that starts between 
   writeFileSync(join(work, 'run.id'), 'run-1\n');
   writeFileSync(join(bin, 'flock'), `#!/bin/sh\necho run-2 > '${join(work, 'run.id')}'\nexit 1\n`, { mode: 0o700 });
   const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
-  assert.equal(c.status, 0, c.stderr);
-  assert.equal(existsSync(join(work, 'cancel.run-1')), true);
+  assert.equal(c.status, 3, c.stderr);
+  assert.match(c.stderr, /already finishing/);
   assert.equal(existsSync(join(work, 'cancel.run-2')), false);
+});
+
+test('--cancel with the lock held and no run id (starting or finishing) refuses and leaves no request', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'held-flock');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  writeFileSync(join(bin, 'flock'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
+  assert.equal(c.status, 3, c.stderr);
+  assert.match(c.stderr, /has no active run/);
+  assert.deepEqual(readdirSync(work), []);
+});
+
+test('a cancel after the publish commit point is refused, never reported as sent', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'publish-bin');
+  const said = join(f.dir, 'late-cancel');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\nif [[ " $* " == *"bulk-result.mjs artifact "* ]]; then bash '${BRIDGE}' --cancel ${f.id} >'${said}' 2>&1; echo "rc=$?" >>'${said}'; fi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = f.run(f.args, { PATH: `${bin}:${f.env.PATH}` });
+  assert.equal(r.art.status, 'OK', r.stderr);
+  assert.match(readFileSync(said, 'utf8'), /has no active run\nrc=3/);
 });
 
 test('a cancel that lands before dispatch never starts the call', () => {

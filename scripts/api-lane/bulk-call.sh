@@ -71,6 +71,8 @@ request_cancel() {
 
 cancel_requested() { [ -d "$WORK/cancel.$RID" ] && [ ! -L "$WORK/cancel.$RID" ]; }
 
+run_id() { [ ! -f "$1/run.id" ] || [ -L "$1/run.id" ] || cat "$1/run.id" 2>/dev/null; }
+
 [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && [ -z "${HIMMEL_CONSOLE_RELAY:-}" ] ||
   { echo "bulk-call: refusing - a chief worker or relay does not launch or cancel API calls on its own authority; ask your chief" >&2; exit 4; }
 
@@ -79,16 +81,16 @@ if [ "${1:-}" = "--cancel" ]; then
   seg_ok "$2" || usage "task id must be a path segment"
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
-  RID=""
-  [ ! -f "$ROOT/bulk-$2/run.id" ] || [ -L "$ROOT/bulk-$2/run.id" ] || RID="$(cat "$ROOT/bulk-$2/run.id" 2>/dev/null)"
+  RID="$(run_id "$ROOT/bulk-$2")"
   rc=0; himmel_flock -n 9 || rc=$?
   case "$rc" in
     0) echo "bulk-call: no running task $2" >&2; exit 3 ;;
     1) ;;
     *) echo "bulk-call: cannot probe lock for task $2 (rc=$rc)" >&2; exit 3 ;;
   esac
-  seg_ok "$RID" || { echo "bulk-call: task $2 has no run id yet" >&2; exit 3; }
+  seg_ok "$RID" || { echo "bulk-call: task $2 has no active run" >&2; exit 3; }
   request_cancel "$ROOT/bulk-$2" "$RID" || { echo "bulk-call: cannot request cancel of task $2" >&2; exit 3; }
+  [ "$(run_id "$ROOT/bulk-$2")" = "$RID" ] || { echo "bulk-call: task $2 is already finishing" >&2; exit 3; }
   echo "bulk-call: cancel sent to task $2"
   exit 0
 fi
@@ -153,7 +155,8 @@ rm -rf "$WORK"
 mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
 chmod 700 "$WORK"
 RID="$$-$(date +%s)-$RANDOM"
-(set -C; printf '%s\n' "$RID" >"$WORK/run.id") || usage "cannot write the run id in $WORK"
+trap 'rm -f "$WORK/run.id"' EXIT
+(set -C;printf '%s\n' "$RID" >"$WORK/run.id") || usage "cannot write the run id in $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" PARSED="$WORK/parsed.json" SITES="$WORK/sites.json"
 ART="$WORK/bulk-$TASK.json"
 JOB="bulk-$TASK-$(date +%s)-$$"
@@ -288,7 +291,9 @@ if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -
   fi
 fi
 
-! cancel_requested || STATUS=CANCELLED REASON="cancelled by the dispatcher; the call's result is discarded"
+rm -f "$WORK/run.id" || usage "cannot retire the run id in $WORK"
+! cancel_requested || [ "$STATUS" = CANCELLED ] ||
+  { STATUS=CANCELLED REASON="cancelled by the dispatcher; the call's result is discarded"; }
 
 node "$REPO/scripts/api-lane/bulk-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "task_id=$TASK" \
   "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" ||
