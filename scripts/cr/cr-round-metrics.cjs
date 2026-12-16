@@ -181,9 +181,8 @@ for (const r of records) {
   if (!Number.isFinite(ts) || ts > now || ts <= PANEL_CUTOFF) continue;
   let b = branches.get(r.branch);
   if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [], clean: true }; branches.set(r.branch, b); }
-  if (!b.clean) continue;
-  b.heads.add(r.head);
   if (ts < b.first) b.first = ts;
+  if (b.clean) b.heads.add(r.head);
 }
 
 function ownerClasses(rows) {
@@ -483,7 +482,16 @@ const getPath = (obj, dotted) => {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 };
 
-function evalSlices() {
+const hasPath = (obj, dotted) => {
+  let v = obj;
+  for (const k of dotted.split(".")) {
+    if (v === null || typeof v !== "object" || !Object.prototype.hasOwnProperty.call(v, k)) return false;
+    v = v[k];
+  }
+  return true;
+};
+
+function evalSlices(cr) {
   const sf = loadSlices(e.SLICES_FILE, !!e.SLICES_EXPLICIT);
   if (!sf.slices.length) return [];
   let results = [];
@@ -515,12 +523,12 @@ function evalSlices() {
     }
     const end = merged + keep.window_days * DAY;
     const to = Math.min(end, now);
-    const rep = compute(merged, to).report;
+    const rep = Object.assign({}, compute(merged, to).report, { coderabbit: cr });
     const value = getPath(rep, keep.metric);
     const revert = clause(r.revert, r);
     const revertValue = revert ? getPath(rep, revert.metric) : null;
     Object.assign(o, { value, window_end: iso(end), escapes_sure: escapesSure(merged, to) });
-    if (!Object.prototype.hasOwnProperty.call(rep, keep.metric.split(".")[0])) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
+    if (!hasPath(rep, keep.metric)) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
     if (revert && met(revert, revertValue)) return Object.assign(o, { verdict: "revert" });
     if (now < end || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
     return Object.assign(o, { verdict: met(keep, value) ? "keep" : "revert" });
@@ -640,14 +648,15 @@ if (e.SPLIT_AT) {
   });
 }
 
+const crPart = crSection();
 const out = Object.assign({
   window_days: e.SINCE_ARG ? null : Number(e.DAYS),
   ledger_lines_skipped: skippedLines,
   since: iso(since),
 }, rep, {
   escapes_sure: escapesSure(since, now),
-  coderabbit: crSection(),
-  slices: evalSlices(),
+  coderabbit: crPart,
+  slices: evalSlices(crPart),
 });
 if (splits) out.splits = splits;
 if (groups) out.groups = groups;

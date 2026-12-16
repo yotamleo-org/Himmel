@@ -334,6 +334,14 @@ check "enabler_kept_on_baseline_rows: a row scored after --now is not counted" "
 printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"eval.a1_clean_flagged_delta","cmp":"<=","threshold":-3,"window_days":14}}]}\n' > "$tmp/unres.json"
 json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/unres.json" | grep -m1 '^{')"
 check "slice_metric_unresolvable: a metric this script does not compute stays open and says so" "$(printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+" "+(o.unresolvable?"flagged":"silent"))})')" "open flagged"
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"views.all.one_round_rat","cmp":">=","threshold":0.1,"window_days":14}}]}\n' > "$tmp/typo.json"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/typo.json" | grep -m1 '^{')"
+check "slice_metric_unresolvable: a mistyped metric path is flagged, not left silently open" "$(printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+" "+(o.unresolvable?"flagged":"silent"))})')" "open flagged"
+{
+  echo '{"kind":"attempt","ts":"2026-11-10T10:00:00Z","branch":"fix/s","head":"s1","model":"codex","status":"ok","artifact":"diff","perspective":"off","attempt":1,"duration_secs":20}'
+  echo '{"kind":"finding","ts":"2026-11-15T10:00:00Z","branch":"fix/s","head":"s2","model":"codex","finding_id":"s-1","severity":"imp","file":"scripts/z.sh","line":3,"round":2,"text":"a late flag"}'
+} > "$tmp/split.jsonl"
+check "clean_first_review_in_cohort: a branch is dated by its first review, not its first finding" "$(CR_LEDGER="$tmp/split.jsonl" bash "$CM" --now 2026-11-20T00:00:00Z --since 2026-11-12T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).branches))')" "0"
 
 cs() { bash "$CM" --check-slices --slices "$tmp/cs.json" "$@" > "$tmp/cs.out" 2>&1; echo $?; }
 cat > "$tmp/cs.json" <<'EOF'
@@ -391,6 +399,9 @@ check "reviewed_share_by_tier_fixture: no PR file list means no tiers, never a g
 sed 's/"pr":10,/"pr":"a\/b",/' "$tmp/cr/bundle.jsonl" > "$tmp/cr/bundle-slash.jsonl"
 printf 'a/b\tscripts/ci/core-x.sh\n' > "$tmp/cr/pr-files-slash.tsv"
 check "reviewed_share_by_tier_fixture: a PR id with a slash cannot steer the scratch file path" "$(bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/no-slices.json" --coderabbit-bundle "$tmp/cr/bundle-slash.jsonl" --pr-files "$tmp/cr/pr-files-slash.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" >/dev/null 2>&1; echo $?)" "0"
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"2026-10-01T00:00:00Z","baseline":"BASELINE-POST-S5","keep":{"metric":"coderabbit.reviewed_share_by_tier.deep.unreviewed_share","cmp":"<=","threshold":0.6,"relative":true,"baseline_value":1,"window_days":14}}]}\n' > "$tmp/cr-slice.json"
+json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/cr-slice.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" --pr-files "$tmp/cr/pr-files.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" | grep -m1 '^{')"
+check "slice_verdict_keep_revert_open: a CodeRabbit metric is read from the same run's bundle" "$(slice_verdict T-1)" "keep"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
