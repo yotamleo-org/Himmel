@@ -620,7 +620,7 @@ if [ ! -e "$sb/fl21/scripts_scloud_stest-x-leaks.sh.log" ]; then
 else
   fail "L21: stale log of a passing suite survives in FAIL_LOG_DIR: $(find "$sb/fl21" -type f | tr '\n' ' ')"
 fi
-if [ -f "$sb/fl21/scripts_scloud_stest-z-fails.sh.log" ] && [ -f "$sb/fl21/.run-complete" ]; then
+if grep -q '^not ok boom$' "$sb/fl21/scripts_scloud_stest-z-fails.sh.log" 2>/dev/null && [ -f "$sb/fl21/.run-complete" ]; then
   pass "L21: the failing suite keeps its log and the run is complete"
 else
   fail "L21: the failing suite's log or .run-complete is missing: $(find "$sb/fl21" -type f | tr '\n' ' ')"

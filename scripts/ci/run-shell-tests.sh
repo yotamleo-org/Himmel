@@ -3102,9 +3102,7 @@ ${suite_key#"$manifest_root"/}
   [ "$_cap_alert" -eq 0 ] || _mf_rc=0
   manifest_add "ran $_mf_rc ${mf_rel:-}"
 
-  if [ -n "${FAIL_LOG_DIR:-}" ] && [ -n "$relpath" ] && [ -d "$FAIL_LOG_DIR" ]; then
-    rm -f "$FAIL_LOG_DIR/$(printf '%s' "$relpath" | sed 's/_/_u/g; s#/#_s#g').log"
-  fi
+  [ -z "${FAIL_LOG_DIR:-}" ] || [ -z "$relpath" ] || rm -f "$FAIL_LOG_DIR/$(printf '%s' "$relpath" | sed 's/_/_u/g; s#/#_s#g').log"
 
   if [ "$_quar" -eq 1 ]; then
     quarantined=$((quarantined + 1))
