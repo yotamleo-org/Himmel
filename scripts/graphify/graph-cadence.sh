@@ -861,8 +861,8 @@ if [ -d "$WORKTREE_DIR" ] && [ ! -d "$WORKTREE_DIR/.git" ] && ! _worktree_health
     && ! [ "$WORKTREE_DIR" -ef "$HIMMEL_ROOT" ]; then
     _aside="${WORKTREE_DIR}.broken.$(date -u +%s).$$"
     echo "graph-cadence: WARN $WORKTREE_DIR is not a healthy registered worktree -- moving it aside to $_aside and recreating it" >&2
+    ( set -C; : > "$_aside.pending" ) || _fail "could not mark $_aside"
     mv "$WORKTREE_DIR" "$_aside" || _fail "could not move the broken worktree $WORKTREE_DIR aside"
-    : > "$_aside/.graph-cadence-aside" || _fail "could not mark $_aside"
     _wt_force=(-f)
 fi
 if [ ! -f "$WORKTREE_DIR/.git" ] && [ ! -d "$WORKTREE_DIR/.git" ]; then
@@ -923,7 +923,7 @@ if ! git -C "$WORKTREE_DIR" clean -fdx ${_clean_keep[@]+"${_clean_keep[@]}"} >/d
     _fail "could not clean dedicated worktree $WORKTREE_DIR (git clean -fdx failed) -- refusing to refresh/publish from a tree that may carry leftover untracked files from a prior run"
 fi
 for _aside in "${WORKTREE_DIR}".broken.*; do
-    [ -f "$_aside/.graph-cadence-aside" ] || continue
+    [ -d "$_aside" ] && [ -f "$_aside.pending" ] || continue
     if [ -d "$_aside/graphify-out" ]; then
         { mkdir -p "$WORKTREE_DIR/graphify-out" && cp -a "$_aside/graphify-out/." "$WORKTREE_DIR/graphify-out/"; } \
             || _fail "could not restore graphify-out -- it is preserved at $_aside/graphify-out"
@@ -934,7 +934,7 @@ for _aside in "${WORKTREE_DIR}".broken.*; do
                 || _fail "could not reset the tracked graphify-out files after restoring from $_aside"
         fi
     fi
-    rm -f "$_aside/.graph-cadence-aside"
+    rm -f "$_aside.pending" || _fail "could not clear $_aside.pending"
     echo "graph-cadence: the replaced directory is kept at $_aside; remove it by hand once checked" >&2
 done
 printf 'graph-cadence.sh owner=%s\n' "$_himmel_common" > "$OWNER_MARKER" \
