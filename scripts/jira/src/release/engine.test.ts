@@ -519,6 +519,20 @@ describe('release engine', () => {
         expect(state(ctx()).requests.open).toEqual([q.req]);
       });
 
+      it.skipIf(RUNS_AS_ROOT)('takes the operator\'s words an identical ask cites, so the retried ruling carries them', async () => {
+        const { q } = await ruledNeverLanded();
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o444);
+        await rmRun(ctx(), noJudge).catch(() => undefined);
+        chmodSync(join(ctx().dir, 'requests.jsonl'), 0o644);
+        const words = 'Approved the correction of this placement.';
+        mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+        writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-synthetic.txt'), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        const got = requestWithWords(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' }, { decision: '9', words });
+        expect(got.request.req).toBe(q.req);
+        expect((got.request.evidence as { operator?: string }).operator).toBe(got.operator.id);
+        expect(state(ctx()).requests.open).toEqual([q.req]);
+      });
+
       it('is not reopened while its ruling is applied or receipted', async () => {
         await setup();
         mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);

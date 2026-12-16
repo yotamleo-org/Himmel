@@ -43,7 +43,7 @@ export function fileRequest(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts
   const voided = new Set(voidedRequests({ ...l, requests: chain }).map((q) => q.req));
   const dup = [...latest.values()].find((r) => (pending(r) || voided.has(r.req) || pullAgain(r)) && r.key === o.key && r.verb === o.verb
     && r.from_v === o.from_v && r.to_v === o.to_v);
-  if (dup) return pending(dup) || voided.has(dup.req) ? withRelation(ctx, l.k, dup, o) : dup;
+  if (dup) return pending(dup) || voided.has(dup.req) ? withRelation(ctx, l.k, dup, o, voided.has(dup.req)) : dup;
   const same = unchangedRefusal(ctx, l, o);
   if (same) return same;
   const req = seq(`Q-${ctx.release}`, latest.keys());
@@ -58,11 +58,12 @@ const relationOf = (r: { evidence?: unknown }): string => canon(Object.fromEntri
 
 export const pointerOf = (r: { evidence?: unknown }): unknown => ((r.evidence ?? {}) as Record<string, unknown>).operator_record;
 
-function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
+function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 'req' | 'ts' | 'state'>, stranded = false): RequestRow {
   const want = relationOf(o);
   const relation = want !== '{}' && want !== relationOf(dup);
   const pointer = pointerOf(o) !== undefined && pointerOf(o) !== pointerOf(dup);
-  if (!relation && !pointer) return dup;
+  const cite = stranded && citedOperator(o as RequestRow) !== undefined && citedOperator(dup) === undefined;
+  if (!relation && !pointer && !cite) return dup;
   const { prev: _p, mac: _m, ...rest } = dup;
   const evidence = { ...((dup.evidence ?? {}) as Record<string, unknown>) };
   if (relation) {
@@ -70,6 +71,7 @@ function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 
     Object.assign(evidence, JSON.parse(want));
   }
   if (pointer) evidence.operator_record = pointerOf(o);
+  if (cite) evidence.operator = citedOperator(o as RequestRow);
   return appendChain<RequestRow>(f(ctx, 'requests.jsonl'), k, { ...rest, evidence });
 }
 
