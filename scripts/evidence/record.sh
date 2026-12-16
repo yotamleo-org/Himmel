@@ -368,7 +368,7 @@ cols="${size%x*}" rows="${size#*x}"
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
 apply_mutant() {
-    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat
+    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat has_runtime=""
     [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
@@ -379,13 +379,17 @@ apply_mutant() {
         A|R) ;;
         M)
             numstat="$(git -C "$ROOT" -c core.quotePath=false diff --numstat -M "$base" "$ref" 2>/dev/null)" || refuse "mutate-invalid"
-            if awk -F'\t' '
+            has_runtime="$(awk -F'\t' '
                 $3 !~ /^(scripts\/evidence\/drivers\/|\.github\/)|\.(md|txt)$|(^|\/)(test-[^\/]*\.sh|test_[^\/]*\.py)$|(^|\/)(tests?|fixtures|testdata)\/|\.test\.[A-Za-z0-9]+$/ && $1 != "0" { f = 1 }
-                END { exit f ? 0 : 1 }' <<<"$numstat"; then
-                git -C "$ROOT" diff -U0 --no-ext-diff --no-textconv "$base" "$ref" -- ":(literal)$path" | awk -v n="$line" '
-                    /^@@ / { split($3, r, ","); s = substr(r[1], 2) + 0; c = (r[2] == "" ? 1 : r[2] + 0); if (n + 0 >= s && n + 0 < s + c) f = 1 }
-                    END { exit f ? 0 : 1 }' || refuse "mutate-invalid"
-            fi ;;
+                END { print f ? "yes" : "no" }' <<<"$numstat")" || refuse "mutate-invalid"
+            case "$has_runtime" in
+                yes)
+                    git -C "$ROOT" diff -U0 --no-ext-diff --no-textconv "$base" "$ref" -- ":(literal)$path" | awk -v n="$line" '
+                        /^@@ / { split($3, r, ","); s = substr(r[1], 2) + 0; c = (r[2] == "" ? 1 : r[2] + 0); if (n + 0 >= s && n + 0 < s + c) f = 1 }
+                        END { exit f ? 0 : 1 }' || refuse "mutate-invalid" ;;
+                no) ;;
+                *) refuse "mutate-invalid" ;;
+            esac ;;
         *) refuse "mutate-invalid" ;;
     esac
     body="$(awk -v n="$line" 'NR == n + 0 { print; f = 1 } END { exit f ? 0 : 1 }' "$run/work/$path")" || refuse "mutate-invalid"

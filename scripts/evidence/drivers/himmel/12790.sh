@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: apply_mutant accepts a changed JSON property line while still refusing lines that break JSON, structural lines and unknown extensions
 # not-shown: record.sh --mode verify end-to-end orchestration and nested bwrap sandboxing (proved by test-record.sh); macOS
-# mutate: scripts/evidence/record.sh:406
+# mutate: scripts/evidence/record.sh:410
 set -uo pipefail
 
 # shellcheck source=../../../lib/prim.sh
