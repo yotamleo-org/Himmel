@@ -12029,6 +12029,39 @@ test("S1h-X01-3: closure-pack --restore removes a new critic file that copies an
   expect(existsSync(copy)).toBe(false);
 });
 
+const afterReset = async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const a = join(t.dir, `${CAP_KEY}-a.md`); writeFileSync(a, front(CAP_KEY, "# A\n"));
+  decide(t.specs, 1500, OP(1500)); expect((await resetVerb(t.specs, 1500)).err).toBe("");
+  return { ...t, a };
+};
+
+test("S1h-spent: round-critical refuses a decision a reset consumed, by its number or its bytes, and writes nothing", async () => {
+  const t = await afterReset();
+  const line = "- **O1** (major; operator-critical: spend-grant) the spec grants a spend";
+  expect((await sealOn(`${t.a}.critic-spec-r1.md`, [t.a], "SPEC FINDINGS 1", line)).err).toBe("");
+  for (const [name, d] of [["the reset's own file re-saved", 1500], ["its bytes under a new number", 1600]] as const) {
+    decide(t.specs, d, OP(1500));
+    const r = await critical(true, t.specs, "O1", d, SPEND);
+    expect(r.err, name).toContain("nothing was written"); expect(r.code, name).not.toBe(0);
+    expect(rowsOf(t.specs, "critical"), name).toEqual([]);
+  }
+  decide(t.specs, 1601, OP(1601));
+  expect((await critical(true, t.specs, "O1", 1601, SPEND)).err, "control: a fresh decision rules it").toBe("");
+  expect(await status(t.specs)).toMatchObject({ invalid: [] });
+});
+
+test("S1h-spent: round-override refuses an approval file whose bytes a reset consumed", async () => {
+  const t = await afterReset();
+  const open = "- **M1** (major) still open";
+  for (const n of [1, 2, 3, 4, 5]) expect((await sealOn(`${t.a}.critic-spec-r${n}.md`, [t.a], "SPEC FINDINGS 1", open)).err).toBe("");
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  decide(t.specs, 1600, OP(1500));
+  const r = await verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "the build cannot carry it", "--chief", "chief-x", "--decision", "1600", "--quote", SPEND, "--specs", t.specs);
+  expect(r.err).toContain("a reset already used"); expect(r.code).not.toBe(0);
+  expect(rowsOf(t.specs, "override")).toEqual([]);
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });

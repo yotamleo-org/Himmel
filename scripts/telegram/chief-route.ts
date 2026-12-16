@@ -2036,6 +2036,7 @@ export async function roundOverride(specs: string, key: string, o: { findings: s
     const q = await quoteRule(specs, key, o.decision, o.quote, rows.some(r => spendsDecision(r) && String(r.decision) === o.decision), latestRoundTs(rows));
     if ("error" in q) throw new Error(`round-override: ${q.error}`);
     if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-override: decision ${o.decision} was already used by a round-extension`);
+    if (rows.some(r => r.row === "reset" && (r.decision_path === q.path || r.decision_sha === q.sha))) throw new Error(`round-override: decision ${o.decision} repeats an approval file a reset already used for ${key}`);
     await appendRow(specs, key, { row: "override", epoch: rows.checked.epoch, round_opened: writer + 1, findings: entries, why: o.why, chief: o.chief, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha });
   });
 }
@@ -2078,6 +2079,8 @@ export async function roundCritical(specs: string, key: string, o: { finding: st
       if (["operator", "held"].includes(closureOf(rows, id, hit.return_sha))) throw new Error(`round-critical: ${id} was already ruled on`);
       out.push({ row: "critical", epoch: rows.checked.epoch, opens: i === 0 ? opens : 0, id, class: hit.f.critical, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha, return_sha: hit.return_sha });
     }
+    const probe = await checkRecords(specs, key, [...rows, ...out as LedgerRow[]]);
+    if (probe.criticals.length !== rows.checked.criticals.length + out.length) throw new Error(`round-critical: the ruling would not validate on read (${probe.invalid.at(-1) ?? "unknown"}); nothing was written`);
     for (const row of out) await appendRow(specs, key, row);
   });
 }
