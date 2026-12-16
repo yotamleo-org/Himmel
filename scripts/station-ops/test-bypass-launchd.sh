@@ -22,7 +22,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 scratch="$HOME/himmel_tmp"
 mkdir -p "$scratch"
 tmp="$(mktemp -d "$scratch/bypass-launchd-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
-tmp="$(cd "$tmp" && pwd -P)" || { echo "FAIL: resolve tmp"; exit 1; }
+tmp="$(CDPATH='' cd -- "$tmp" && pwd -P)" || { echo "FAIL: resolve tmp"; exit 1; }
 export HIMMEL_ROUTE_LEDGER="$tmp/route-ledger.jsonl"
 DPID=""
 cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$tmp"; }

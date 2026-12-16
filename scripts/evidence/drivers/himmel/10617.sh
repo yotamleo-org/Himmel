@@ -10,7 +10,7 @@ suite="$tree/scripts/station-ops/test-bypass-launchd.sh"
 [ -f "$suite" ] || fail "run this driver from the repository root"
 command -v jq >/dev/null 2>&1 || fail "jq is missing"
 work="$(mktemp -d "${TMPDIR:?}/ev-10617.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-work="$(cd "$work" && pwd -P)" || fail "no scratch directory"
+work="$(CDPATH='' cd -- "$work" && pwd -P)" || fail "no scratch directory"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/real/himmel_tmp" || fail "no scratch roots"
 ln -s "$work/real" "$work/home" || fail "no symlinked home"
