@@ -405,6 +405,27 @@ test('--cancel stops the real lock holder and never signals the pid in the pid f
   }
 });
 
+test('task id foo.lock is refused, so it never removes the live lock of task foo', async () => {
+  const f = fixture();
+  const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+  const holder = spawn(FLOCK, [lock, 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  try {
+    await new Promise((r, fail) => {
+      holder.stdout.once('data', r);
+      holder.once('close', () => fail(new Error('the lock holder exited before holding the lock')));
+    });
+    for (const id of [`${f.id}.lock`, `${f.id}.LOCK`]) {
+      const r = f.run(f.args.map((a) => (a === f.id ? id : a)));
+      assert.equal(r.status, 2, `${id}: ${r.stderr}`);
+      assert.equal(spawnSync(FLOCK, ['-n', lock, 'true']).status, 1, `${id}: the live lock of ${f.id} was lost`);
+      assert.equal(spawnSync('bash', [BRIDGE, '--cancel', id], { env: f.env }).status, 2, `--cancel ${id}`);
+    }
+    assert.equal(f.called(), false);
+  } finally {
+    try { process.kill(-holder.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+  }
+});
+
 test('--cancel refuses a FIFO, a file or a symlink already at the cancel request path, without blocking', async () => {
   const f = fixture();
   const holder = spawn(FLOCK, [join(SCRATCH, `bulk-${f.id}.lock`), 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });

@@ -34,7 +34,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "bulk-call: cannot load llm-backend.sh" >&2; exit 2; }
 
 usage() { echo "bulk-call: $*" >&2; exit 2; }
-seg_ok() { case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
+seg_ok() { case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*.[Ll][Oo][Cc][Kk]) return 1 ;; esac; }
 
 BULK_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="0.05"
@@ -106,7 +106,7 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 
-seg_ok "$TASK" || usage "--task-id must be a path segment ([A-Za-z0-9][A-Za-z0-9._-]*)"
+seg_ok "$TASK" || usage "--task-id must be a path segment ([A-Za-z0-9][A-Za-z0-9._-]*) not ending in .lock"
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
 case "$PROVIDER:$MODEL" in
   anthropic:claude-haiku-*|anthropic:haiku) ;;
