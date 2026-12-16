@@ -40,8 +40,12 @@ git commit -qm test-only-fix || setup_error
 tip=$(git rev-parse HEAD) || setup_error
 mkdir -p .git/cr-review-rounds || setup_error
 printf '%s\n' "$reviewed" > .git/cr-review-rounds/topic.head || setup_error
-printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$reviewed" > .git/cr-critic-scores.jsonl || setup_error
-printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"r1","severity":"imp","verdict":"fixed"}\n' "$reviewed" >> .git/cr-critic-scores.jsonl || setup_error
+ledger() {
+    CR_LEDGER="$repo/.git/cr-critic-scores.jsonl" bash "$tree/scripts/cr/ledger-append.sh" "$@" \
+        --branch topic --head "$reviewed" --model codex >ledger.out 2>&1 || { cat ledger.out >&2; setup_error; }
+}
+ledger avail --status ok
+ledger finding --id r1 --severity imp --verdict fixed
 
 gate() {
     rc=0
