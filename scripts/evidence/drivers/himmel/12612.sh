@@ -23,7 +23,7 @@ run() (
     export HIMMEL_DOCTOR_GH="$w/gh"
     export DOCTOR_KEYCHAIN_STATE="locked"
     env -u CI "$@" \
-        bash "$src/scripts/himmel-doctor.sh" --no-color --root "$w/r" --only C65 2>&1 | grep 'C65-branch-protection' | cut -c1-150 | sed 's/^/   /'
+        bash "$src/scripts/himmel-doctor.sh" --no-color --root "$w/r" --only C65 2>&1 | grep 'C65-branch-protection' | sed -e 's/ (gh cannot.*//' -e 's/ on example.*//' -e 's/^/   /'
 )
 
 bad=""
