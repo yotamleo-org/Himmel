@@ -299,6 +299,30 @@ out="$(c56_run "  Orphaned: 500 embedding chunks (5%) — run 'qmd cleanup'")"
 if grepq "$out" 'WARN C56-qmd-orphans'; then pass "C56 5 % -> WARN"; else fail "C56 5 % -> $(printf '%s' "$out" | grep -A1 C56)"; fi
 out="$(c56_run "  Orphaned: 400 embedding chunks (4%) — run 'qmd cleanup'")"
 if grepq "$out" 'INFO C56-qmd-orphans' && ! grepq "$out" 'WARN C56-qmd-orphans'; then pass "C56 4 % -> INFO only"; else fail "C56 4 % -> $(printf '%s' "$out" | grep -A1 C56)"; fi
+echo "== C56-qmd-orphans: a hung qmd status times out -> WARN, no surviving child =="
+mkdir -p "$c56_t/bin"
+printf '#!/bin/sh\nsleep 20 &\necho $! > "%s"\nwait\n' "$c56_t/hung.pid" > "$c56_t/bin/qmd"; chmod +x "$c56_t/bin/qmd"
+for c56_seam in "$c56_t/bin/qmd" ""; do
+    c56_name="${c56_seam:+HIMMEL_DOCTOR_QMD_STATUS}"; c56_name="${c56_name:-qmd_cmd}"
+    rm -f "$c56_t/hung.pid"
+    c56_start=$SECONDS
+    out="$(PATH="$c56_t/bin:$FAKEBIN:$PATH" BUN_INSTALL="$c56_t/nobun" HIMMEL_DOCTOR_QMD_INDEX="$c56_t/index.sqlite" \
+        HIMMEL_DOCTOR_QMD_STATUS="$c56_seam" HIMMEL_DOCTOR_QMD_TIMEOUT=2 \
+        CLAUDE_DIR="$c56_t/claude" HOME="$c56_t/home" bash "$DOC" --only C56 --no-color 2>&1)"
+    c56_took=$((SECONDS - c56_start))
+    if grepq "$out" 'WARN C56-qmd-orphans' && grepq "$out" -F 'qmd status did not answer within 2s' && [ "$c56_took" -lt 12 ]; then
+        pass "C56 hung $c56_name -> WARN after ${c56_took}s"
+    else
+        fail "C56 hung $c56_name -> ${c56_took}s $(printf '%s' "$out" | grep -A1 C56)"
+    fi
+    c56_pid="$(cat "$c56_t/hung.pid" 2>/dev/null)"
+    if [ -n "$c56_pid" ] && ! kill -0 "$c56_pid" 2>/dev/null; then
+        pass "C56 hung $c56_name -> no surviving child"
+    else
+        fail "C56 hung $c56_name -> child '${c56_pid:-never started}' still alive"
+        [ -z "$c56_pid" ] || kill "$c56_pid" 2>/dev/null
+    fi
+done
 c83_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c83.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c83_t/home" "$c83_t/claude"
 c83_run() { PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_QMD_REINDEX_STATE="$c83_t/reindex-state" CLAUDE_DIR="$c83_t/claude" HOME="$c83_t/home" bash "$DOC" --only C83 --no-color 2>&1; }

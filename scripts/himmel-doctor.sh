@@ -2799,14 +2799,24 @@ check_c49_qmd_embed_model() {
 
 check_c56_qmd_orphans() {
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
-    local out line n pct
+    local out line n pct rc=0
+    local secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
+    case "$secs" in ''|*[!0-9]*) secs=15 ;; esac
+    secs=$((10#$secs)); [ "$secs" -gt 0 ] || secs=15
     [ -f "$idx" ] || return 0
     if [ -n "${HIMMEL_DOCTOR_QMD_STATUS:-}" ]; then
-        out="$("$HIMMEL_DOCTOR_QMD_STATUS" 2>/dev/null)" || return 0
+        # shellcheck disable=SC1090,SC1091
+        out="$( . "$REPO_ROOT/scripts/lib/qmd-bounded.sh" >/dev/null 2>&1 && QMD_KILL_GRACE_SECS=2 qmd_bounded "$secs" "$HIMMEL_DOCTOR_QMD_STATUS" 2>/dev/null)" || rc=$?
     else
         # shellcheck disable=SC1090,SC1091
-        out="$( . "$REPO_ROOT/scripts/lib/qmd-bin.sh" >/dev/null 2>&1 && qmd_cmd status 2>/dev/null)" || return 0
+        out="$( . "$REPO_ROOT/scripts/lib/qmd-bin.sh" >/dev/null 2>&1 && QMD_TIMEOUT_SECS="$secs" QMD_KILL_GRACE_SECS=2 qmd_cmd status 2>/dev/null)" || rc=$?
     fi
+    if [ "$rc" -eq 124 ]; then
+        emit WARN C56-qmd-orphans "qmd status did not answer within ${secs}s -- orphan check skipped" \
+            "bash scripts/lib/qmd-bounded.sh status   # a busy or wedged index; HIMMEL_DOCTOR_QMD_TIMEOUT=<secs> raises the bound"
+        return 0
+    fi
+    [ "$rc" -eq 0 ] || return 0
     line="$(printf '%s\n' "$out" | grep -E '^ *Orphaned:' | head -1)"
     [ -n "$out" ] || return 0
     if [ -z "$line" ]; then
