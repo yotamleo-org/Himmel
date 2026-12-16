@@ -17,7 +17,7 @@ worktree_prune_under() {
     case "$base" in /*) ;; *) base="$PWD/$base" ;; esac
     base="$(_wps_canon "${base%/}")" || return 0
     [ -n "$base" ] || return 0
-    common="$(cd "$repo" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+    common="$(unset CDPATH; cd "$repo" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
     for admin in "$common"/worktrees/*; do
         [ -f "$admin/gitdir" ] && [ ! -e "$admin/locked" ] || continue
         gd=""

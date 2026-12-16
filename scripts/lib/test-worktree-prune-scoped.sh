@@ -53,6 +53,10 @@ check "entry under a same-prefix directory survives" test -d "$admin/prefix-wt"
 
 worktree_prune_under "$repo" "$tmp/scratch-other/prefix-wt"
 check "base naming the worktree itself removes its entry" absent "$admin/prefix-wt"
+git -C "$repo" worktree add -q --detach "$tmp/scratch/cdpath-wt" || exit 1
+rm -rf "$tmp/scratch/cdpath-wt"
+(cd "$repo" && CDPATH=".:$tmp" && worktree_prune_under . "$tmp/scratch")
+check "an exported CDPATH does not stop the prune" absent "$admin/cdpath-wt"
 worktree_prune_under "$repo" ""
 check "empty base removes nothing" test -d "$admin/sibling-wt"
 
