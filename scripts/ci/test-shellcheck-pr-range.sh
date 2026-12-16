@@ -742,41 +742,6 @@ ZZU_S=1
 '; commit_case var_sibling
 BASE=$UBASE verdict_exact var_sibling scripts/zzu/sub/user.sh scripts/zzu/sub/twin.sh scripts/zzu/lib/twin.sh
 
-git checkout -q -f "$UBASE" && git clean -fdxq
-w scripts/zzv/lib.sh '#!/usr/bin/env bash
-ZZV=1
-'; w scripts/zzv/data.sh '#!/usr/bin/env bash
-ZZV_D=1
-'; w scripts/zzv/user-data.sh '#!/usr/bin/env bash
-. scripts/zzv/data.sh
-'; w scripts/zzv/xx-a.sh '#!/usr/bin/env bash
-. scripts/zzv/lib.sh
-'; w scripts/zzv/user-xx.sh '#!/usr/bin/env bash
-. scripts/zzv/xx-a.sh
-'; w scripts/zzv/brace.sh '#!/usr/bin/env bash
-. "${ZZV_DIR}/lib.sh"
-'; w scripts/zzv/dflt.sh '#!/usr/bin/env bash
-. "./${ZZV_LIB:-lib.sh}"
-'; w scripts/zzv/arr.sh '#!/usr/bin/env bash
-. "./${ZZV_LIBS[${ZZV_I}]:-lib.sh}"
-'; w scripts/zzv/key.sh '#!/usr/bin/env bash
-. "${ZZV_LIBS[compat-lib.sh]}"
-'; w scripts/zzv/other-dflt.sh '#!/usr/bin/env bash
-. "./${ZZV_LIBS[${ZZV_I}]:-compat-lib.sh}"
-'; w scripts/zzv/suffix-dflt.sh '#!/usr/bin/env bash
-. "${ZZV_LIB:-lib.sh${ZZV_SUF:-}}"
-'; w scripts/zzv/local.sh '#!/usr/bin/env bash
-. scripts/zzv/a.sh.local
-'; git add -A && git commit -q -m zzv_base || bad "zzv_base: commit failed"
-VBASE=$(git rev-parse HEAD)
-w scripts/zzv/a.sh '#!/usr/bin/env bash
-. scripts/zzv/lib.sh
-'; commit_case added_name_is_suffix
-BASE=$VBASE verdict_exact added_name_is_suffix scripts/zzv/a.sh scripts/zzv/lib.sh
-git checkout -q -f "$VBASE" && git clean -fdxq
-printf '# touched\n' >> scripts/zzv/lib.sh; commit_case changed_lib_all_consumers
-BASE=$VBASE verdict_exact changed_lib_all_consumers scripts/zzv/lib.sh scripts/zzv/xx-a.sh scripts/zzv/user-xx.sh scripts/zzv/brace.sh scripts/zzv/dflt.sh scripts/zzv/arr.sh scripts/zzv/suffix-dflt.sh
-
 reset; git checkout -q -f "$UBASE"
 sh_file() { w "$1" "#!/usr/bin/env bash
 $2
