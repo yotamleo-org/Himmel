@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-unset HIMMEL_WORKER_SESSION_TABS HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY
+unset HIMMEL_WORKER_SESSION_TABS HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY KSTUB_DROP_STORE
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OPERATOR=4242
@@ -174,7 +174,7 @@ code=$(ask_code)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$D/sent" "held $NAME" || fail "V2 the reply says held" "$(cat "$D/sent" 2>/dev/null)"
 stop
-assert_contains "V2 the reply does not claim nothing was stored" "written but not verified" "$(cat "$D/sent")"
+assert_contains "V2 the reply claims neither stored nor not stored" "storage not confirmed" "$(cat "$D/sent")"
 assert_eq "V2 no value in any output" "0" "$(leaks)"
 
 echo "== bad requests"

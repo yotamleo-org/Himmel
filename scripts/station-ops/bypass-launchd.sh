@@ -1134,7 +1134,7 @@ after_secret_sync_go() {
         send bypass-result "bypass secret-sync $base: stored $ss_name"
     else
         mv "$req.pending" "$req.failed"; log "SYNC-FAILED $base name=$ss_name rc=$rc"
-        why="not stored"; [ "$rc" -ne 6 ] || why="written but not verified"
+        local why="not stored"; [ "$rc" -ne 6 ] || why="storage not confirmed"
         send bypass-failed "bypass secret-sync $base: held $ss_name ($why, rc $rc); check himmel-secrets status $ss_name from your shell."
     fi
     return 0
