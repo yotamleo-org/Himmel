@@ -836,24 +836,50 @@ if ! _pipeline_lock_try_acquire; then
     exit 0
 fi
 
+_himmel_common="$(git -C "$HIMMEL_ROOT" rev-parse --git-common-dir 2>/dev/null)" \
+    || _fail "could not resolve HIMMEL_ROOT's own --git-common-dir"
+case "$_himmel_common" in /*) ;; *) _himmel_common="$HIMMEL_ROOT/$_himmel_common" ;; esac
+_himmel_common="$(cd "$_himmel_common" 2>/dev/null && pwd)" || _fail "could not canonicalize HIMMEL_ROOT's --git-common-dir"
+
+OWNER_MARKER="${WORKTREE_DIR}.owner"
+
+_worktree_healthy() {
+    local gd back
+    gd=$(sed -n 's/^gitdir: //p' "$WORKTREE_DIR/.git" 2>/dev/null)
+    case "$gd" in '') return 1 ;; /*) ;; *) gd="$WORKTREE_DIR/$gd" ;; esac
+    [ -d "$gd" ] || return 1
+    git -C "$WORKTREE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+    back=$(cat "$gd/gitdir" 2>/dev/null)
+    case "$back" in /*) ;; *) back="$gd/$back" ;; esac
+    [ "$back" -ef "$WORKTREE_DIR/.git" ]
+}
+
 _just_created_worktree=0
+_wt_force=()
+if [ -d "$WORKTREE_DIR" ] && [ ! -d "$WORKTREE_DIR/.git" ] && ! _worktree_healthy \
+    && grep -qF "owner=$_himmel_common" "$OWNER_MARKER" 2>/dev/null \
+    && ! [ "$WORKTREE_DIR" -ef "$HIMMEL_ROOT" ]; then
+    _aside="${WORKTREE_DIR}.broken.$(date -u +%s).$$"
+    echo "graph-cadence: WARN $WORKTREE_DIR is not a healthy registered worktree -- moving it aside to $_aside and recreating it" >&2
+    mv "$WORKTREE_DIR" "$_aside" || _fail "could not move the broken worktree $WORKTREE_DIR aside"
+    _wt_force=(-f)
+fi
 if [ ! -f "$WORKTREE_DIR/.git" ] && [ ! -d "$WORKTREE_DIR/.git" ]; then
-    git -C "$HIMMEL_ROOT" worktree prune >/dev/null 2>&1 || true
+    if [ ! -e "$WORKTREE_DIR" ] && git -C "$HIMMEL_ROOT" worktree list --porcelain 2>/dev/null | grep -qxF "worktree $WORKTREE_DIR"; then
+        _wt_force=(-f)
+    fi
     if git -C "$HIMMEL_ROOT" show-ref --verify --quiet refs/heads/graph-cadence-work; then
         _wt_add_args=(graph-cadence-work)
     else
         _wt_add_args=(-b graph-cadence-work origin/main)
     fi
-    if ! git -C "$HIMMEL_ROOT" worktree add "$WORKTREE_DIR" "${_wt_add_args[@]}" >/dev/null 2>&1; then
+    if ! git -C "$HIMMEL_ROOT" worktree add ${_wt_force[@]+"${_wt_force[@]}"} "$WORKTREE_DIR" "${_wt_add_args[@]}" >/dev/null 2>&1; then
         _fail "git worktree add $WORKTREE_DIR failed (stray directory at that path?)"
     fi
     _just_created_worktree=1
+    printf 'graph-cadence.sh owner=%s\n' "$_himmel_common" > "$OWNER_MARKER" \
+        || _fail "could not write ownership marker $OWNER_MARKER"
 fi
-
-_himmel_common="$(git -C "$HIMMEL_ROOT" rev-parse --git-common-dir 2>/dev/null)" \
-    || _fail "could not resolve HIMMEL_ROOT's own --git-common-dir"
-case "$_himmel_common" in /*) ;; *) _himmel_common="$HIMMEL_ROOT/$_himmel_common" ;; esac
-_himmel_common="$(cd "$_himmel_common" 2>/dev/null && pwd)" || _fail "could not canonicalize HIMMEL_ROOT's --git-common-dir"
 
 _himmel_root_physical="$(cd "$HIMMEL_ROOT" && pwd -P)"
 _worktree_dir_physical="$(cd "$WORKTREE_DIR" 2>/dev/null && pwd -P)" || _fail "could not canonicalize $WORKTREE_DIR"
@@ -861,7 +887,6 @@ if [ "$_worktree_dir_physical" = "$_himmel_root_physical" ]; then
     _fail "GRAPH_CADENCE_WORKTREE_DIR ($WORKTREE_DIR) resolves to the PRIMARY checkout itself ($HIMMEL_ROOT) -- refusing to checkout/reset/clean it. This would destroy the primary checkout live agent sessions use."
 fi
 
-OWNER_MARKER="${WORKTREE_DIR}.owner"
 if [ "$_just_created_worktree" -eq 0 ]; then
     if [ ! -f "$OWNER_MARKER" ] || ! grep -qF "owner=$_himmel_common" "$OWNER_MARKER" 2>/dev/null; then
         _fail "$WORKTREE_DIR exists but carries no graph-cadence ownership marker (or one for a different checkout) at $OWNER_MARKER -- refusing to checkout/reset/clean it. This directory was NOT created by this script for this checkout; it may be the primary checkout, another worktree, or a foreign clone -- 'same repo' is not 'ours'. Remove it by hand if safe to discard, or point GRAPH_CADENCE_WORKTREE_DIR at an unused path."
@@ -882,6 +907,18 @@ _clean_keep=()
 if ! git -C "$WORKTREE_DIR" clean -fdx ${_clean_keep[@]+"${_clean_keep[@]}"} >/dev/null 2>&1; then
     _fail "could not clean dedicated worktree $WORKTREE_DIR (git clean -fdx failed) -- refusing to refresh/publish from a tree that may carry leftover untracked files from a prior run"
 fi
+for _aside in "${WORKTREE_DIR}".broken.*; do
+    [ -d "$_aside" ] || continue
+    if [ -d "$_aside/graphify-out" ]; then
+        { mkdir -p "$WORKTREE_DIR/graphify-out" && cp -a "$_aside/graphify-out/." "$WORKTREE_DIR/graphify-out/"; } \
+            || _fail "could not restore graphify-out -- it is preserved at $_aside/graphify-out"
+        if [ -n "$(git -C "$WORKTREE_DIR" ls-files -- graphify-out 2>/dev/null)" ]; then
+            git -C "$WORKTREE_DIR" checkout -q HEAD -- graphify-out \
+                || _fail "could not reset the tracked graphify-out files after restoring from $_aside"
+        fi
+    fi
+    rm -rf "$_aside"
+done
 printf 'graph-cadence.sh owner=%s\n' "$_himmel_common" > "$OWNER_MARKER" \
     || _fail "could not write ownership marker $OWNER_MARKER after sync -- refusing to proceed on an unmarked worktree"
 

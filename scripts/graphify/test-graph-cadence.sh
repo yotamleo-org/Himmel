@@ -1382,6 +1382,34 @@ assert_contains "a lock held past the wait is reported as a skipped promote" "se
 assert_eq "a skipped promote leaves the primary graph.json alone" '{"stale":1}' "$(cat "$PRIM10/graph.json")"
 assert_eq "a skipped promote leaves the holder's lock alone" "ast-pass" "$(cat "$PRIM10/.promote.lock/owner" 2>/dev/null)"
 
+echo "TEST: a broken dedicated worktree is healed in place, graphify-out/ preserved"
+for kind in dangling reused nogit; do
+    HREPO="$TMP_ROOT/heal-$kind-primary"; HHOME="$TMP_ROOT/heal-$kind-home"; HLEDGER="$TMP_ROOT/heal-$kind-ledger"
+    mkdir -p "$HHOME" "$HLEDGER"
+    seed_repo "$HREPO" "$TMP_ROOT/heal-$kind-origin.git" 3
+    HWT="$HHOME/.claude/graph-cadence/$(corpus_slug_of "$HREPO")"
+    mkdir -p "$(dirname "$HWT")"
+    git -C "$HREPO" worktree add -q -b graph-cadence-work "$HWT" origin/main
+    printf 'graph-cadence.sh owner=%s\n' "$(cd "$HREPO/.git" && pwd)" > "$HWT.owner"
+    echo keep-me > "$HWT/graphify-out/keep.txt"
+    admin=$(sed -n 's/^gitdir: //p' "$HWT/.git")
+    case "$kind" in
+        dangling) rm -rf "$admin" ;;
+        reused) echo "$TMP_ROOT/elsewhere/.git" > "$admin/gitdir" ;;
+        nogit) rm -f "$HWT/.git" ;;
+    esac
+    git -C "$HREPO" worktree add -q --detach "$TMP_ROOT/heal-$kind-bystander" origin/main
+    rm -rf "$TMP_ROOT/heal-$kind-bystander"
+    rc=0; out=$(HOME="$HHOME" GRAPH_CADENCE_HIMMEL_ROOT="$HREPO" GRAPH_CADENCE_LEDGER_ROOT="$HLEDGER" \
+        GRAPH_CADENCE_AST_UPDATE="$AST_REC" AST_REC_LOG="$AST_REC_LOG" run_gc --threshold 1 2>&1) || rc=$?
+    assert_eq "[$kind] broken worktree run rc=0" "0" "$rc"
+    assert_contains "[$kind] the heal is reported" "not a healthy registered worktree" "$out"
+    assert_eq "[$kind] untracked graphify-out file survives" "keep-me" "$(cat "$HWT/graphify-out/keep.txt" 2>/dev/null)"
+    if git -C "$HWT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then pass "[$kind] the worktree is healthy again"; else fail "[$kind] the worktree is still broken" "$out"; fi
+    assert_contains "[$kind] an unrelated missing worktree stays registered (no global prune)" "heal-$kind-bystander" "$(git -C "$HREPO" worktree list)"
+    assert_eq "[$kind] nothing is left aside" "" "$(find "$(dirname "$HWT")" -maxdepth 1 -name '*.broken.*')"
+done
+
 echo "TEST: usage errors exit 1"
 rc=0; out=$(GRAPH_CADENCE_HIMMEL_ROOT="$TMP_ROOT" run_gc --threshold not-a-number 2>&1) || rc=$?
 assert_eq "non-numeric --threshold rc=1" "1" "$rc"
