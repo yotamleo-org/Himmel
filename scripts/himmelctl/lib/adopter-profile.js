@@ -591,9 +591,11 @@ function applyBehaviourConfig(values, opts = {}) {
       || (value[0] === "'" && !/^'[^']*'(?:\s*(?:#.*)?)?$/.test(value))) unclosed.push({ key: match[1], line: i + 1 });
   });
   if (unclosed.length) {
-    const where = unclosed.map((u) => `${u.key} (line ${u.line})`).join(', ');
-    const err = new Error(`legacy .env has an unclosed quote at ${where}; nothing migrated, the file is unchanged, and no value was printed or copied to config. `
-      + `Next: run \`${process.env.EDITOR || 'vi'} +${unclosed[0].line} '${envFile.replace(/'/g, "'\\''")}'\`, close that quote or delete the whole assignment with its continuation lines (keep a secret in the keyring or a one-line .env value), then re-run \`himmelctl install\`.`);
+    const [{ key, line }] = unclosed;
+    const editor = process.env.EDITOR || 'vi';
+    const jump = /(^|\/)(vi|vim|nvim|nano|emacs)(\s|$)/.test(editor) ? `+${line} ` : '';
+    const err = new Error(`legacy .env has an unclosed quote at ${key} (line ${line}), or text after its closing quote; nothing migrated, the file is unchanged, and no value was printed or copied to config. `
+      + `Next: run \`${editor} ${jump}'${envFile.replace(/'/g, "'\\''")}'\`, fix the quoting at line ${line} or delete the whole assignment with its continuation lines (keep a secret in the keyring or a one-line .env value), then re-run \`himmelctl install\`.`);
     err.recoverable = true;
     throw err;
   }

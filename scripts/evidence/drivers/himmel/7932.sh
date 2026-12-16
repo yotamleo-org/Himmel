@@ -34,9 +34,11 @@ const ctx = { home, himmelRoot: checkout, projectRoot: checkout, env: {}, gitChe
 store.write('JIRA_EMAIL', mail('new'), ctx);
 store.write('JIRA_PROJECT_KEY', 'NEWKEY', ctx);
 console.log('written');
+if (store.storePaths(ctx).some((p) => fs.existsSync(p))) console.log('RECREATED');
 const legacy = store.storePaths(ctx)[1];
 fs.mkdirSync(path.dirname(legacy), { recursive: true });
 fs.writeFileSync(legacy, 'CR_PROFILE="open\nJIRA_API_TOKEN=tail-x\n');
+fs.writeFileSync(path.join(w, 'original'), fs.readFileSync(legacy));
 fs.writeFileSync(path.join(w, 'legacy-path'), legacy);
 try { adopter.applyBehaviourConfig({}, { conf, envFile: legacy, log: () => {} }); console.log('NOT-REFUSED'); }
 catch (e) { console.log('refused: ' + e.message.replace(/tail-x|open/g, 'LEAK')); }
@@ -51,10 +53,11 @@ load() { bash -c '. "$1"; _load_dotenv_extract "$2" "$3"' x scripts/lib/load-dot
 [ "$(load "$conf" JIRA_EMAIL)" = "JIRA_EMAIL=new@$domain" ] || fail 'canonical reader does not see the new email'
 [ "$(load "$local" JIRA_PROJECT_KEY)" = "JIRA_PROJECT_KEY=NEWKEY" ] || fail 'canonical reader does not see the new project key in the local override'
 [ "$(load "$conf" OTHER_KEY)" = "OTHER_KEY=keep" ] || fail 'an unrelated config line was lost'
+case $out in *RECREATED*) fail 'Setup recreated a legacy entry' ;; esac
 case $out in *NOT-REFUSED*) fail 'an unclosed legacy quote was not refused' ;; esac
 case $out in *LEAK*) fail 'the recovery text carried a value' ;; esac
 case $out in *'unclosed quote at CR_PROFILE (line 1)'*'himmelctl install'*) ;; *) fail 'no exact recovery guidance' ;; esac
-[ "$(cat "$legacy")" = $'CR_PROFILE="open\nJIRA_API_TOKEN=tail-x' ] || fail 'the original bytes changed on refusal'
+cmp -s "$legacy" "$w/original" || fail 'the original bytes changed on refusal'
 ! grep -q 'tail-x' "$conf" "$local" || fail 'a secret continuation reached config'
 echo 'Setup wrote JIRA_EMAIL to the config and JIRA_PROJECT_KEY to the local override, both seen by the canonical reader; an unclosed legacy quote was refused with an exact next command, the legacy bytes unchanged, no continuation copied.'
 echo 'EVIDENCE-CLAIM holds'

@@ -228,6 +228,10 @@ async function main() {
     for (const v of ['unterminated', 'fixture-secret-sentinel', 'a@example.invalid']) assert(!err.message.includes(v), 'no value in guidance');
     assert.equal(read(envFile), original);
     assert(!fs.existsSync(conf), 'nothing copied to config');
+    fs.writeFileSync(envFile, 'CR_PROFILE="unterminated\nQUJDcontinuation="\n');
+    let multi;
+    try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { multi = e; }
+    assert(multi && !multi.message.includes('QUJDcontinuation'), 'a continuation line is never named as a key');
   });
   await test('the real wizard turns an unclosed legacy quote into guidance, not a stack trace, in preview and apply', () => {
     const dir = fixture('wizard-unclosed');
