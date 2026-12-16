@@ -37,8 +37,8 @@ apply "$w/h1" '[' >/dev/null
 rc=$?
 echo "   exit $rc (want non-zero)"
 [ "$rc" -ne 0 ] || bad="$bad [the broken pattern was accepted]"
-conf1="$(find "$w/h1" -name himmel.conf -type f 2>/dev/null | head -n 1)"
-if [ -n "$conf1" ] && grep -q '^TICKET_ID_PATTERN=' "$conf1"; then
+conf1="$w/h1/.himmel/himmel.conf"
+if [ -f "$conf1" ] && grep -q '^TICKET_ID_PATTERN=' "$conf1"; then
     echo "   himmel.conf carries the broken pattern"
     bad="$bad [the broken pattern reached himmel.conf]"
 else
@@ -50,8 +50,8 @@ apply "$w/h2" '^ABC-[0-9]+$' >/dev/null
 rc=$?
 echo "   exit $rc (want 0)"
 [ "$rc" -eq 0 ] || bad="$bad [the valid pattern was refused]"
-conf2="$(find "$w/h2" -name himmel.conf -type f 2>/dev/null | head -n 1)"
-if [ -n "$conf2" ] && grep -q '^TICKET_ID_PATTERN=\^ABC-\[0-9\]+\$$' "$conf2"; then
+conf2="$w/h2/.himmel/himmel.conf"
+if [ -f "$conf2" ] && grep -q '^TICKET_ID_PATTERN=\^ABC-\[0-9\]+\$$' "$conf2"; then
     echo "   himmel.conf carries the valid pattern"
 else
     echo "   himmel.conf lacks the valid pattern"
