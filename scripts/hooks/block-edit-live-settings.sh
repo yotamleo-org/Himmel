@@ -1496,10 +1496,10 @@ _agy_text_writes() {
     local LC_ALL=C s g='' _AGY_QH=-1
     local rre='&?[0-9]*[<>]+[&|]?[[:space:]]*[^[:space:]<>;&|()`]*'
     local gre='[^[:space:];&|<>()$=][(]'
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]') || return 0
     s=${s//\\$'\n'/}
     case "$s" in *[\"\']*) case "$s" in *[\<\>]*) s=$(_agy_mask_quoted_redirects "$s") ;; esac ;; esac
-    s=$(printf '%s' "$s" | tr -d "\"'")
+    s=$(printf '%s' "$s" | tr -d "\"'") || return 0
     while [[ $s =~ $rre ]]; do s=${s/"${BASH_REMATCH[0]}"/ }; done
     if [[ $s =~ $gre ]]; then g=$(_agy_text_groups "$s"); fi
     _agy_text_segs "$s" && return 0
@@ -1509,7 +1509,7 @@ _agy_text_writes() {
 _agy_text_segs() {
     local s=$1 seg k rc=1
     local -a ws
-    s=$(printf '%s' "$s" | LC_ALL=C tr '()`' ' ' | LC_ALL=C tr ';&|' '\n')
+    s=$(printf '%s' "$s" | LC_ALL=C tr '()`;&|' '\040\040\040\012\012\012') || return 0
     while IFS= read -r seg || [ -n "$seg" ]; do
         ws=()
         read -ra ws <<< "$seg"
