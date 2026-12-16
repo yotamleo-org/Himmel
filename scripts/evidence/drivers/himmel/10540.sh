@@ -7,7 +7,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-10540.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+. scripts/lib/prim.sh || fail "no prim.sh"
+w="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/u"
 export HOME="$w/u" GIT_CONFIG_GLOBAL="$w/u/.gitconfig" HANDOVER_DIR="$w/handover"
