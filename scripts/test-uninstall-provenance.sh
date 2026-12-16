@@ -442,6 +442,45 @@ run_uninstall_fx --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null; chec
 check "RED19c: a trust key the user has since revoked is kept (false)" \
   "$(jq -c '.projects."/proj".hasTrustDialogAccepted' "$CFG19C")" "false"
 
+new_case red19e
+# shellcheck disable=SC2031
+CFG19E="$HOME/.claude.json"
+jq -n '{projects: {"/other": {x: 1}, "/proj": {hasTrustDialogAccepted: true, allowedTools: [], mcpServers: {}, projectOnboardingSeenCount: 0}}}' > "$CFG19E"
+( prov_begin --writer himmelctl-bin.js -- seed-red19e >/dev/null
+  prov_record create json-key "$CFG19E" --unit '/projects/~1proj/hasTrustDialogAccepted' --scope user --class code \
+    --writer himmelctl-bin.js --row workspace-trust --pre-absent --post-json 'true' --field preexisted=false --field parent_created=true >/dev/null
+  prov_end ok >/dev/null )
+run_uninstall_fx --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null; check "RED19e: uninstall exit status" "$?" "0"
+check "RED19e: the project entry himmel created is removed with Claude's empty defaults" \
+  "$(jq -c '.projects | has("/proj")' "$CFG19E")" "false"
+check "RED19e: another project's entry is untouched" "$(jq -c '.projects."/other"' "$CFG19E")" '{"x":1}'
+
+new_case red19f
+# shellcheck disable=SC2031
+CFG19F="$HOME/.claude.json"
+jq -n '{projects: {"/proj": {allowedTools: [], mcpServers: {}}}}' > "$CFG19F"
+( prov_begin --writer himmelctl-bin.js -- seed-red19f >/dev/null
+  prov_record create json-key "$CFG19F" --unit '/projects/~1proj/hasTrustDialogAccepted' --scope user --class code \
+    --writer himmelctl-bin.js --row workspace-trust --pre-absent --post-json 'true' --field preexisted=false --field parent_created=false >/dev/null
+  prov_end ok >/dev/null )
+jq '.projects."/proj".hasTrustDialogAccepted = true' "$CFG19F" > "$CFG19F.t" && mv "$CFG19F.t" "$CFG19F"
+check "RED19f: precondition, the trust key is set" "$(jq -c '.projects."/proj".hasTrustDialogAccepted' "$CFG19F")" "true"
+run_uninstall_fx --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null; check "RED19f: uninstall exit status" "$?" "0"
+check "RED19f: a project entry that existed before install is kept, minus the trust key" \
+  "$(jq -c '.projects."/proj"' "$CFG19F")" '{"allowedTools":[],"mcpServers":{}}'
+
+new_case red19g
+# shellcheck disable=SC2031
+CFG19G="$HOME/.claude.json"
+jq -n '{projects: {"/proj": {hasTrustDialogAccepted: true, allowedTools: [], mine0: 0, mineF: false, mineS: "", mineA: [], mineO: {}}}}' > "$CFG19G"
+( prov_begin --writer himmelctl-bin.js -- seed-red19g >/dev/null
+  prov_record create json-key "$CFG19G" --unit '/projects/~1proj/hasTrustDialogAccepted' --scope user --class code \
+    --writer himmelctl-bin.js --row workspace-trust --pre-absent --post-json 'true' --field preexisted=false --field parent_created=true >/dev/null
+  prov_end ok >/dev/null )
+run_uninstall_fx --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null; check "RED19g: uninstall exit status" "$?" "0"
+check "RED19g: unknown keys at empty values survive, minus the trust key" \
+  "$(jq -c '.projects."/proj"' "$CFG19G")" '{"allowedTools":[],"mine0":0,"mineF":false,"mineS":"","mineA":[],"mineO":{}}'
+
 new_case red19d
 # shellcheck disable=SC2031
 CFG19D="$HOME/.claude.json"

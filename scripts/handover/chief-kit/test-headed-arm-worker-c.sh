@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2154  # SC2015: A && B || C is intentional in check()/contains()/ends_with()/not_contains(), as in scripts/handover/test-headed-arm.sh; the rest: assigned in the sourced testlib
 # scripts/handover/chief-kit/test-headed-arm-worker-c.sh - the third part of the
 # headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the four parts and
@@ -649,7 +650,7 @@ lane48=native
   HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
   KONSOLE_CMD="$d48x/konsole" PGREP_CMD="$d48x/pgrep" \
   WORKER_SESSION_REPO="$tmp/repo48x-$lane48" HEADED_ARM_LOCK_DIR="$d48x/locks" HEADED_ARM_PROC="$d48x/proc" \
-    bash "$SCRIPT" --lane "$lane48" --no-profile "PROJ-8320-$lane48" "$some_doc" "$d48x/signal-never" "$PAST" "$d48x/log" $m48 >/dev/null 2>&1 || rc=$?
+    bash "$SCRIPT" --lane "$lane48" --no-profile "PROJ-8320-$lane48" "$some_doc" "$d48x/signal-never" "$PAST" "$d48x/log" "$m48" >/dev/null 2>&1 || rc=$?
   wait_record "$d48x" || true
   check "48j $lane48 --no-profile launch with an ambient Remote Control name: exit 0" "$rc" "0"
   not_contains "48j $lane48 --no-profile: the env var is absent from the launched env" "$(cat "$d48x/env-record" 2>/dev/null || true)" "WORKER_SESSION_REMOTE_CONTROL"

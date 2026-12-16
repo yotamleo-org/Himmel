@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/eval/review-panel/test-review-panel.sh - suite for the review-panel
 # recall eval: fixture/key integrity, the seed-leak lint, the
 # finding parser + matcher on canned critic outputs, the eval-runs row, and
@@ -848,9 +849,9 @@ eq "jobs T8: every case refused, --jobs 1: the first 3 cases ran 3 times, the re
   "$rc:$(calls t8 case-01)$(calls t8 case-02)$(calls t8 case-03)$(calls t8 case-04)$(calls t8 case-05)" "0:33311"
 eq "jobs T8: one breaker line, and the latch file" "$(rlog t8 | grep -c ' breaker: '):$([ -e "$JD/t8-out/.admit-breaker" ] && echo latched)" "1:latched"
 jstate t8a; jfile t8a refuse-all 99
-for c in 1 2 3 4 5 6; do jfile t8a delay-case-0$c 1; done
+for c in 1 2 3 4 5 6; do jfile t8a delay-case-0"$c" 1; done
 jrun t8a --only case-01,case-02,case-03,case-04,case-05,case-06 --jobs 2; rc=$?
-tot=0; for c in 1 2 3 4 5 6; do tot=$((tot + $(calls t8a case-0$c))); done
+tot=0; for c in 1 2 3 4 5 6; do tot=$((tot + $(calls t8a case-0"$c"))); done
 eq "jobs T8b: --jobs 2, 6 cases all refused: at most (3 + K - 1) x 2 = 8 extra calls, one breaker line" \
   "$rc:$([ $((tot - 6)) -le 8 ] && echo bounded):$(rlog t8a | grep -c ' breaker: ')" "0:bounded:1"
 eq "jobs T8b: after the breaker line only cases that already passed their check log anything" \
@@ -867,8 +868,8 @@ jdrive() {
   done
 }
 jstate t8b
-for c in 1 2 3 4 5 6 7; do jstate t8b hold-case-0$c; done
-for c in 1 3 4 5 7; do jfile t8b refuse-case-0$c 99; done
+for c in 1 2 3 4 5 6 7; do jstate t8b hold-case-0"$c"; done
+for c in 1 3 4 5 7; do jfile t8b refuse-case-0"$c" 99; done
 jrun t8b --only case-01,case-02,case-03,case-04,case-05,case-06,case-07 --jobs 2 & jp=$!
 t8b_log="$JD/t8b-out/admission-reruns.log"; t8b_streak="$JD/t8b-out/.admit-final-streak"
 jwaitlog() { local i=0; while ! grep -q -e "$1" "$t8b_log" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done; }
@@ -888,7 +889,7 @@ jwaitempty
 jdrive t8b case-07:1
 wait "$jp"; rc=$?
 eq "jobs T8b: interleaved: an unrefused case resets the streak, the third final in a row latches, a later unrefused case never un-latches" \
-  "$rc:$(for c in 1 2 3 4 5 6 7; do printf '%s' "$(calls t8b case-0$c)"; done):$(rlog t8b | grep -c ' breaker: '):$([ -e "$JD/t8b-out/.admit-breaker" ] && echo latched):$(wc -c < "$JD/t8b-out/.admit-final-streak" | tr -d ' ')" "0:3133311:1:latched:0"
+  "$rc:$(for c in 1 2 3 4 5 6 7; do printf '%s' "$(calls t8b case-0"$c")"; done):$(rlog t8b | grep -c ' breaker: '):$([ -e "$JD/t8b-out/.admit-breaker" ] && echo latched):$(wc -c < "$JD/t8b-out/.admit-final-streak" | tr -d ' ')" "0:3133311:1:latched:0"
 jstate q4 stop-first; jfile q4 refuse-case-01 99
 jrun q4 --only case-01 --jobs 1; rc=$?
 eq "jobs Q4: a stop marker made during the first call ends the case: one call, no re-run logged" "$rc:$(calls q4 case-01):$(rlog q4 | wc -l | tr -d ' ')" "0:1:0"

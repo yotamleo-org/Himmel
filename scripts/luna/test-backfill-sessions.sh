@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-backfill-sessions.sh — Smoke tests for scripts/luna/backfill-sessions.sh.
 #
 # Usage: bash scripts/luna/test-backfill-sessions.sh
@@ -83,9 +84,6 @@ setup_projects_dir() {
 
     local slug
     local p="$repo_dir"
-    if command -v cygpath >/dev/null 2>&1; then
-        p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
-    fi
     slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 
     local proj_dir="$proj_root/$slug"
@@ -106,9 +104,6 @@ setup_disabled_project() {
 
     local slug
     local p="$repo_dir"
-    if command -v cygpath >/dev/null 2>&1; then
-        p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
-    fi
     slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 
     local proj_dir="$proj_root/$slug"
@@ -138,9 +133,6 @@ setup_short_project() {
 
     local slug
     local p="$repo_dir"
-    if command -v cygpath >/dev/null 2>&1; then
-        p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
-    fi
     slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 
     local proj_dir="$proj_root/$slug"
@@ -439,9 +431,6 @@ STATE8="$SB/state.json"
 mkdir -p "$VAULT8" "$REPO8" "$PROJ_ROOT8"
 
 _p8="$REPO8"
-if command -v cygpath >/dev/null 2>&1; then
-    _p8="$(cygpath -w "$_p8" 2>/dev/null || printf '%s' "$_p8")"
-fi
 SLUG8="$(printf '%s' "$_p8" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 
 PROJ_DIR8="$PROJ_ROOT8/$SLUG8"
@@ -504,9 +493,6 @@ STATE9="$SB/state.json"
 mkdir -p "$VAULT9" "$REPO9" "$PROJ_ROOT9"
 
 _p9="$REPO9"
-if command -v cygpath >/dev/null 2>&1; then
-    _p9="$(cygpath -w "$_p9" 2>/dev/null || printf '%s' "$_p9")"
-fi
 SLUG9="$(printf '%s' "$_p9" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 PROJ_DIR9="$PROJ_ROOT9/$SLUG9"
 mkdir -p "$PROJ_DIR9" "$REPO9/.claude"
@@ -954,9 +940,6 @@ STATE16="$SB/state.json"
 mkdir -p "$VAULT16" "$REPO16" "$PROJ_ROOT16"
 
 _p16="$REPO16"
-if command -v cygpath >/dev/null 2>&1; then
-    _p16="$(cygpath -w "$_p16" 2>/dev/null || printf '%s' "$_p16")"
-fi
 SLUG16="$(printf '%s' "$_p16" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 PROJ_DIR16="$PROJ_ROOT16/$SLUG16"
 mkdir -p "$PROJ_DIR16"
@@ -1399,9 +1382,6 @@ LIVE29="$VAULT29/sessions/2026/06/2026-06-20-1830-repo-feat-branch.md"
 write_content_note "$LIVE29" "test-session-normal-001"
 
 _p29="$REPO29"
-if command -v cygpath >/dev/null 2>&1; then
-    _p29="$(cygpath -w "$_p29" 2>/dev/null || printf '%s' "$_p29")"
-fi
 SLUG29="$(printf '%s' "$_p29" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
 _cwd_escaped29="$(printf '%s' "$REPO29" | sed 's|\\|\\\\|g; s|/|\\/|g')"
 sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped29|g; s|test-session-normal-001|test-session-normal-777|g" \

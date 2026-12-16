@@ -11,9 +11,6 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s: %s\n' "$1" "$2"; _fail=$((_fail+1)); }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/base-status.XXXXXX") || { echo "cannot create temporary directory" >&2; exit 1; }
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT") || { echo "cannot convert temporary-directory path" >&2; exit 1; }
-fi
 # shellcheck disable=SC2329,SC2317  # invoked via the EXIT trap
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null || true; }
 trap cleanup EXIT

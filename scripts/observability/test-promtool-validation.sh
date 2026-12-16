@@ -167,27 +167,11 @@ while IFS='|' read -r t_uid _t_want; do
 done < <(nodatastate_table)
 
 PROMTOOL=""
-SCHTASKS_BIN="/c/Windows/System32/schtasks.exe"
-if [ -x "$SCHTASKS_BIN" ]; then
-    exe_path="$("$SCHTASKS_BIN" //Query //TN himmel-observability-prometheus //V //FO LIST 2>/dev/null \
-        | grep -oE '[A-Za-z]:[\\].*prometheus\.exe' | head -n 1)"
-    if [ -n "$exe_path" ]; then
-        if command -v cygpath >/dev/null 2>&1; then
-            posix_path="$(cygpath -u "$exe_path")"
-        else
-            posix_path="${exe_path//\\//}"
-        fi
-        task_dir="$(dirname "$posix_path")"
-        for cand in "$task_dir/promtool.exe" "$task_dir/promtool"; do
-            [ -x "$cand" ] && { PROMTOOL="$cand"; break; }
-        done
-    fi
-fi
 if [ -z "$PROMTOOL" ] && command -v promtool >/dev/null 2>&1; then
     PROMTOOL="promtool"
 fi
 if [ -z "$PROMTOOL" ]; then
-    echo "SKIP: promtool not resolvable — looked at the himmel-observability-prometheus scheduled task's registered Execute path (via schtasks //Query) and then on PATH. This suite needs the real binary, not a stub; nothing to validate against on a station with no Prometheus release installed."
+    echo "SKIP: promtool not resolvable — looked on PATH. This suite needs the real binary, not a stub; nothing to validate against on a station with no Prometheus release installed."
     if [ "$FAIL" -gt 0 ]; then
         echo "(but $FAIL promtool-independent check(s) already failed — not skipping the whole suite)" >&2
         summary

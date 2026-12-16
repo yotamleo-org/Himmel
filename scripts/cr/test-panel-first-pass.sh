@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/test-panel-first-pass.sh -- smoke test for panel-first-pass.sh
 # Bash 3.2 safe.
 #

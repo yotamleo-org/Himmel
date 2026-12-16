@@ -39,7 +39,7 @@ const guardState = () => GUARDED.map((p) => {
 
 function exe(path: string, body: string) { writeFileSync(path, body); chmodSync(path, 0o755); }
 
-describe.skipIf(process.platform === "win32")("chief toggles, end to end", () => {
+describe("chief toggles, end to end", () => {
   beforeAll(() => {
     guardBefore = guardState();
     dir = mkdtempSync(join(tmpdir(), "cfgui-toggles-"));

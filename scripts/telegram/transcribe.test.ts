@@ -85,11 +85,7 @@ test("transcribe: whisper timeout sets timedOut flag, logs timeout reason", asyn
 });
 
 test("realExec: kills long-running child and sets timedOut after timeout", async () => {
-  const cmd =
-    process.platform === "win32"
-      ? ["ping", "-n", "100", "127.0.0.1"]
-      : ["sleep", "30"];
-  const res = await realExec(cmd, 200);
+  const res = await realExec(["sleep", "30"], 200);
   expect(res.timedOut).toBe(true);
   expect(res.code).not.toBe(0);
 }, 5000);

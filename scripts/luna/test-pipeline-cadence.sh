@@ -114,7 +114,6 @@ build_hook_sandbox() {
 }
 
 TMP_ROOT=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
@@ -163,14 +162,6 @@ assert_contains "default_vault POSIX shape is \$HOME/Documents/luna" "/posix/hom
 dv_d=$(run_dv -u LUNA_VAULT_PATH -u USERPROFILE -u HOME)
 assert_contains "default_vault falls back to /tmp when HOME+USERPROFILE unset" "/tmp/Documents/luna" "$dv_d"
 
-if command -v cygpath >/dev/null 2>&1; then
-    dv_c=$(run_dv -u LUNA_VAULT_PATH USERPROFILE='C:\Users\testuser' HOME="/home/msysuser")
-    assert_contains "default_vault prefers Windows profile over MSYS \$HOME" "$(cygpath -u 'C:\Users\testuser')/Documents/luna" "$dv_c"
-    assert_not_contains "default_vault does NOT use the MSYS \$HOME on Windows" "/home/msysuser" "$dv_c"
-else
-    echo "  SKIP: default_vault Windows-profile case (cygpath absent — POSIX host)"
-fi
-
 echo "TEST: resolve_user_home resolves the cross-platform user home"
 RUH_SRC="$(sed -n '/^resolve_user_home()/,/^}/p' "$HOME_LIB")"
 run_ruh() { env "$@" bash -c "$RUH_SRC"$'\n'"resolve_user_home"; }
@@ -181,14 +172,6 @@ assert_not_contains "resolve_user_home returns home only (no Documents append)" 
 
 ruh_floor=$(run_ruh -u USERPROFILE -u HOME)
 assert_contains "resolve_user_home floor is /tmp when HOME+USERPROFILE unset" "/tmp" "$ruh_floor"
-
-if command -v cygpath >/dev/null 2>&1; then
-    ruh_win=$(run_ruh USERPROFILE='C:\Users\testuser' HOME="/home/msysuser")
-    assert_contains "resolve_user_home prefers Windows profile over MSYS \$HOME" "$(cygpath -u 'C:\Users\testuser')" "$ruh_win"
-    assert_not_contains "resolve_user_home does NOT use the MSYS \$HOME on Windows" "/home/msysuser" "$ruh_win"
-else
-    echo "  SKIP: resolve_user_home Windows-profile case (cygpath absent — POSIX host)"
-fi
 
 CSTATE="$TMP_ROOT/cron-state"
 mkdir -p "$CSTATE"
@@ -387,7 +370,6 @@ echo "TEST: fetch-health runner PATH export resolves a probe binary under env -i
 if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     stub_dir="$TMP_ROOT/c4d-stubbin"
     mkdir -p "$stub_dir"
-    if command -v cygpath >/dev/null 2>&1; then stub_dir=$(cygpath -u "$stub_dir"); fi
     probe_stub="$stub_dir/fetch-health-probe-stub"
     printf '#!/bin/sh\nexit 0\n' > "$probe_stub"
     chmod +x "$probe_stub"
@@ -555,7 +537,6 @@ echo "TEST: emitted runner PATH line resolves an arm-time-only ~/.local/bin stub
 if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     localbin_dir="$TMP_ROOT/c4f-localbin"
     mkdir -p "$localbin_dir"
-    if command -v cygpath >/dev/null 2>&1; then localbin_dir=$(cygpath -u "$localbin_dir"); fi
     localbin_stub="$localbin_dir/gallery-dl-stub"
     printf '#!/bin/sh\nexit 0\n' > "$localbin_stub"
     chmod +x "$localbin_stub"
@@ -672,7 +653,6 @@ case "$hookpath" in
     *)       fail "fragment hook path is not absolute" "$hookpath" ;;
 esac
 hookpath_check="$hookpath"
-if command -v cygpath >/dev/null 2>&1; then hookpath_check=$(cygpath -u "$hookpath" 2>/dev/null || printf '%s' "$hookpath"); fi
 if [ -f "$hookpath_check" ]; then
     pass "fragment hook path resolves to a real file"
 else
@@ -1014,7 +994,6 @@ exit "${FETCH_HEALTH_STUB_RC:-0}"
 STUB
 chmod +x "$TMP_ROOT/bin-rec/python3"
 BIN_REC_POSIX="$TMP_ROOT/bin-rec"
-if command -v cygpath >/dev/null 2>&1; then BIN_REC_POSIX=$(cygpath -u "$BIN_REC_POSIX"); fi
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$FIRE_DIR" PATH="$BIN_REC_POSIX:$PATH" \
     bash "$SCRIPT" arm --vault "$FIRE_VAULT" >/dev/null

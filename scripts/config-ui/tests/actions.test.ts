@@ -414,7 +414,7 @@ test("each run appends one audit line with an exact key set, table argv and no o
   expect(a).toMatchObject({ action: "cadence.arm", target: "graphmap", value: null, rc: 0, before: { "graphmap-cadence": "off" }, after: { "graphmap-cadence": "ok" } });
 });
 
-const enforcesModes = process.platform !== "win32" && process.getuid?.() !== 0;
+const enforcesModes = process.getuid?.() !== 0;
 (enforcesModes ? test : test.skip)("a run whose runChild rejects (onSpawn cannot write the lock) is still audited as an error with the real argv, and answers 500", async () => {
   const stateDir = join(home, ".himmel/state/config-ui");
   mkdirSync(stateDir, { recursive: true });

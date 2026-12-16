@@ -13,7 +13,8 @@ w=$(mktemp -d "${TMPDIR:?}/ev-7932.XXXXXX") || { echo "setup: no scratch directo
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/checkout" "$w/fixture" || exit 2
 
-out=$(node - "$PWD" "$w" <<'NODE'
+seed() {
+node - "$1" "$2" <<'NODE'
 const fs = require('fs');
 const path = require('path');
 const [repo, w] = process.argv.slice(2);
@@ -42,7 +43,8 @@ fs.writeFileSync(path.join(w, 'original'), fs.readFileSync(legacy));
 fs.writeFileSync(path.join(w, 'legacy-path'), legacy);
 fs.writeFileSync(path.join(w, 'quoted-path'), legacy.replace(/'/g, "'\\''"));
 NODE
-) || fail "the fixture run crashed"
+}
+out=$(seed "$PWD" "$w") || fail "the fixture run crashed"
 
 conf=$(sed -n 1p "$w/paths")
 local=$(sed -n 2p "$w/paths")

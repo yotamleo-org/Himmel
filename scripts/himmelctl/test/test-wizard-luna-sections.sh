@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-wizard-luna-sections.sh: hermetic tests for the wizard's luna cadence, secrets walk and telegram bridge sections.
 
 set -euo pipefail

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Tests for cr/clear-review-marker.sh — the CR-marker clearing
 # chokepoint. The script has NO env seams for the ledger / check-ci / gh (gate
 # integrity — a caller-pointed ledger would forge the very evidence the clear

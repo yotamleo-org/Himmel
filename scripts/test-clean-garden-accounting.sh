@@ -34,9 +34,6 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-accounting.XXXXXX")
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 cd "$TMP_ROOT_UNIX" || exit 1
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
@@ -840,66 +837,6 @@ if h_branch_gone feat/h2-dirty; then
 else
     pass "H2: branch NOT deleted for the kept dirty worktree"
 fi
-clear_checkpoints
-
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*)
-        PWSH=$(command -v pwsh || command -v powershell || true)
-        if [ -z "$PWSH" ]; then
-            echo "  SKIP: H3 — no pwsh/powershell on PATH — in-use-worktree case needs a native Windows holder"
-        else
-            WT_H3=$(mk_wt_commit wt-h3-held feat/h3-held)
-            H3_SHA=$(git -C "$WT_H3" rev-parse HEAD)
-            # shellcheck disable=SC2031  # GH_ROWS_ORIGIN modified in subshell intentionally in this test harness
-            printf 'owner/repo\tfeat/h3-held\tmerged\t%s\n' "$H3_SHA" >> "$GH_ROWS_ORIGIN"
-            ready="$WT_H3.test-ready"
-            ready_win=$(cygpath -m "$ready" 2>/dev/null || printf '%s' "$ready")
-            rm -f "$ready"
-            ( cd "$WT_H3" && "$PWSH" -NoProfile -Command "New-Item -ItemType File '$ready_win' | Out-Null; Start-Sleep 30" ) &
-            HOLDER=$!
-            tries=0
-            while [ ! -f "$ready" ] && [ "$tries" -lt 100 ]; do
-                sleep 0.1
-                tries=$((tries + 1))
-            done
-            if [ ! -f "$ready" ]; then
-                fail "H3: the pwsh holder never signaled ready — cannot exercise the in-use case"
-            else
-                h3_out=$(run_clean)
-                if [ -d "$WT_H3" ] && [ -e "$WT_H3/.git" ]; then
-                    pass "H3: held worktree survives WHOLE (dir + .git)"
-                else
-                    fail "H3: held worktree is missing its dir or .git (gutted)" "$h3_out"
-                fi
-                if h_wt_list_has "$WT_H3"; then
-                    pass "H3: held worktree's admin row survives"
-                else
-                    fail "H3: held worktree's admin row is gone" "$h3_out"
-                fi
-                if [ -f "$WT_H3/wt-h3-held.txt" ] && grep -qF "feat/h3-held" "$WT_H3/wt-h3-held.txt"; then
-                    pass "H3: held worktree's tracked content survives"
-                else
-                    fail "H3: held worktree's tracked content is gone (the pre-fix wreck of a held worktree)" "$h3_out"
-                fi
-                if h_branch_gone feat/h3-held; then
-                    fail "H3: branch deleted despite an in-use worktree" "$h3_out"
-                else
-                    pass "H3: branch NOT deleted for the in-use worktree"
-                fi
-                if grepq "$h3_out" -F "in use by a live process" && grepq "$h3_out" -F "skipped"; then
-                    pass "H3: WARN names the worktree as in-use/skipped"
-                else
-                    fail "H3: expected a WARN naming the worktree in-use/skipped" "$h3_out"
-                fi
-            fi
-            kill "$HOLDER" 2>/dev/null
-            wait "$HOLDER" 2>/dev/null
-        fi
-        ;;
-    *)
-        echo "  SKIP: H3 — not Windows; a held cwd blocks neither rename nor rmdir on POSIX"
-        ;;
-esac
 clear_checkpoints
 
 case "$(uname -s)" in

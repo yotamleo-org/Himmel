@@ -161,9 +161,7 @@ fi
 echo "== Case H: real claude_install is idempotent over the repo file =="
 py=""
 tool_dir="$(uv tool dir 2>/dev/null | tr -d '\r')"
-for cand in "$tool_dir/graphifyy/Scripts/python.exe" "$tool_dir/graphifyy/bin/python"; do
-  [ -n "$tool_dir" ] && [ -x "$cand" ] && { py="$cand"; break; }
-done
+[ -n "$tool_dir" ] && [ -x "$tool_dir/graphifyy/bin/python" ] && py="$tool_dir/graphifyy/bin/python"
 install_into() {
     mkdir -p "$2"
     cp "$1" "$2/CLAUDE.md"

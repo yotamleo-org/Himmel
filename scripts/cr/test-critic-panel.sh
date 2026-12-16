@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/test-critic-panel.sh -- TDD tests for critic-panel.sh.
 # Bash 3.2 safe.
 set -uo pipefail

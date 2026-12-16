@@ -222,9 +222,6 @@ else
 fi
 
 echo "== L3: a process left in the suite's group fails the suite =="
-case "$(uname -s 2>/dev/null)" in
-  MINGW*|MSYS*|CYGWIN*) echo "SKIP L3: the runner takes no process census on Git Bash" ;;
-  *)
   sb3=$(mktemp -d "${TMPDIR:-/tmp}/rst-live3.XXXXXX") || { fail "L3: mktemp failed"; rst_tally; }
   mkdir -p "$sb3/scripts"
   cat > "$sb3/scripts/test-survivor.sh" <<SHEOF
@@ -250,8 +247,6 @@ SHEOF
     pass "L3: the survivor was terminated"
   fi
   rm -rf "$sb3"
-  ;;
-esac
 
 echo "== L5: sentinels that cannot be set up abort the run before any suite =="
 mkdir -p "$sb/mkfail" "$sb/scripts5"

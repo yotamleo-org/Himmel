@@ -35,7 +35,6 @@ cat > "$stub" <<'EOF'
 #!/usr/bin/env bash
 if [ -n "${STUB_PROMPT_CAPTURE:-}" ] && [ -n "${HERMES_PROMPT_FILE:-}" ]; then
   pf="$HERMES_PROMPT_FILE"
-  command -v cygpath >/dev/null 2>&1 && pf="$(cygpath -u "$pf")"
   cp "$pf" "$STUB_PROMPT_CAPTURE"
 fi
 if [ -n "${STUB_MODEL_CAPTURE:-}" ]; then
