@@ -31,11 +31,11 @@ for (const [name, , pid] of rows) {
   mkdirSync(d, { recursive: true });
   for (const [f, v] of [["memory.current", 1e9], ["memory.swap.current", 0], ["memory.max", "max"], ["memory.low", 0], ["cgroup.procs", pid]] as const) writeFileSync(join(d, f), `${v}\n`);
 }
-mkdirSync(join(w, ".himmel", "state", "cp"), { recursive: true });
-writeFileSync(join(w, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "t-registry" } }, epochs: {} }));
+mkdirSync(join(w, "cp"), { recursive: true });
+writeFileSync(join(w, "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "t-registry" } }, epochs: {} }));
 const capped: string[] = [];
 await tick({
-  env: { HOME: w }, cgroupRoot: root, journal: () => [], setOomAdj: () => {},
+  env: { HOME: w, CP_STATE_DIR: join(w, "cp"), HIMMEL_CGROUP_STATE_DIR: join(w, "state") }, cgroupRoot: root, journal: () => [], setOomAdj: () => {},
   fleet: async () => ({
     t3Tree: { chief: null, nodes: rows.map(([name, role]) => ({ threadId: `t-${name}`, parent: null, role, title: `mcp:launch:${name}`, ticket: null })) },
     t3Threads: rows.map(([name, , pid]) => ({ threadId: `t-${name}`, pids: [pid] })),
