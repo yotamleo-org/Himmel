@@ -12,7 +12,7 @@ w=$(tmpdir) || exit 2
 probe="$root/.ev-12673-probe.ts"
 trap 'rm -rf "$w" "$probe"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-mkdir -p "$w/home/.claude" "$w/himmel" "$w/bridge/sessions/__chat__" "$w/handovers" "$w/managed" "$w/vault/.claude" "$w/primary/scripts/handover" "$w/keys" || exit 2
+mkdir -p "$w/hm/.claude" "$w/himmel" "$w/bridge/sessions/__chat__" "$w/handovers" "$w/managed" "$w/vault/.claude" "$w/primary/scripts/handover" "$w/keys" || exit 2
 : > "$w/vault/CLAUDE.md"
 echo '{}' > "$w/himmel/config.json"
 git init -q "$w/vault" && git init -q "$w/primary" || exit 2
@@ -22,7 +22,7 @@ import { lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 const w = process.env.EV_W!;
 const p = (s: string) => `${w}/${s}`;
 const run = () => bridgeEnvelope({ spawn: { session: "__chat__", chat: 12345, routed: false, releaseWrite: true }, cwd: p("vault"), seams: {
-  home: p("home"), configDir: p("home/.claude"), managedSettings: p("managed/m.json"), bridgeRoot: p("bridge"), handoverRoot: p("handovers"),
+  home: p("hm"), configDir: p("hm/.claude"), managedSettings: p("managed/m.json"), bridgeRoot: p("bridge"), handoverRoot: p("handovers"),
   himmelDir: p("himmel"), primary: p("primary"), releaseRoot: p("handovers/r"), hostNs: p("host/host-ns"), jiraHost: "jira.invalid", releaseKeyDir: p("keys") } } as any);
 try { run(); } catch (e) { console.log("FRESH-ERR " + String((e as Error).message).slice(0, 160)); process.exit(0); }
 const st = lstatSync(p("bridge/outgoing"));
