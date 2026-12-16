@@ -830,11 +830,11 @@ const readBytes = (path: string, reader?: RoundReader): Promise<Buffer> => reade
 
 async function readLedger(specs: string, key: string, reader?: RoundReader): Promise<LedgerRow[] | null> {
   const path = join(ledgerDirOf(specs), ledgerEntryNames(key).file);
+  if (await lstat(path).then(s => s.isSymbolicLink(), () => false)) throw new Error(`${key} ledger cannot be read (it is a symbolic link); restore it from the state repo history`);
   const text = await readBytes(path, reader).then(b => b.toString("utf8")).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw new Error(`${key} ledger cannot be read (${e.message}); restore it from the state repo history`);
   });
-  if (await lstat(path).then(s => s.isSymbolicLink(), () => false)) throw new Error(`${key} ledger cannot be read (it is a symbolic link); restore it from the state repo history`);
   if (text === null) return null;
   return text.split("\n").flatMap((line, i) => {
     if (line === "") return [];
@@ -1017,7 +1017,12 @@ const citesDecision = (r: LedgerRow) => r.decision !== undefined && ["reset", "c
 const approvalSpentByExtension = (rows: LedgerRow[], decision: string, pin?: { path: string; sha: string }) => rows.some(r => r.row === "extension"
   && (String(r.decision) === decision || (pin && (r.decision_path === pin.path || r.decision_sha === pin.sha))));
 const latestRoundTs = (rows: LedgerRow[]) => Number(rows.filter(r => r.row === "round").at(-1)?.ts) || 0;
-const sealsOfReturn = (rows: LedgerRow[], sum: string) => rows.filter(r => r.row === "seal" && r.return_sha === sum && (Number(r.epoch) || 0) === epochNow(rows));
+const sealEpoch = (rows: LedgerRow[], at: number): number => {
+  const stamp = rows[at].epoch;
+  if (stamp === undefined) return rows.slice(0, at).some(r => r.row === "reset") ? 1 : 0;
+  return Number.isSafeInteger(stamp) ? Number(stamp) : -1;
+};
+const sealsOfReturn = (rows: LedgerRow[], sum: string) => rows.filter((r, at) => r.row === "seal" && r.return_sha === sum && sealEpoch(rows, at) === epochNow(rows));
 
 const findingKey = (id: unknown, returnSha: unknown) => `${id}|${returnSha}`;
 function closureOf(rows: Rows, id: unknown, returnSha: unknown): "operator" | Restore["state"] | "open" {

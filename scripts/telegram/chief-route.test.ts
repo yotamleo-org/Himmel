@@ -7345,7 +7345,7 @@ test("P1 invalid ledger metadata outside the latest row: four faults, each accep
     c.refuses(`metadata/${fault}/after`, f.args, { "seal-epoch": "capped-fold: invalid ledger epoch", mode: "capped-fold: invalid round epoch/order/mode",
       "late-seed": "capped-fold: seed must be the first ledger record", "full-closure-class": "capped-fold: ledger findings do not agree or are blocking" }[fault]!);
   }
-  expect(c.ids).toHaveLength(8); expect(c.bad).toEqual([]);
+  expect(c.ids).toHaveLength(7); expect(c.bad).toEqual([]);
 }, S1B);
 
 test("P1 evidence roles are pinned by use: a page named like a return is an artifact pin", async () => {
@@ -11593,13 +11593,14 @@ const s1Reseal = async (o: { skip?: boolean; dropOld?: boolean; unstamp?: boolea
     if (o.skip && v === planReturn && read === f.plan) continue;
     await sealRound(v, read);
   }
-  if (o.dropOld) editLedger(f, rows => { rows.splice(rows.findIndex(r => r.row === "seal" && r.return_sha === planSum && r.read_path === f.plan), 1); });
+  if (o.dropOld) editLedger(f, rows => { const at = rows.findIndex(r => r.row === "seal" && r.return_sha === planSum && r.read_path === f.plan); expect(at).toBeGreaterThan(-1); rows.splice(at, 1); });
   if (o.unstamp) editLedger(f, rows => { for (const r of rows) if (r.row === "seal" && r.return_sha === planSum && r.read_path === f.plan) delete r.epoch; });
   return { ...f, decision, planReturn };
 };
 
 test("S1h-X01-3: a seal row of the old epoch does not stand for the new epoch's missing seal; a ledger without the stamp reads its seals as epoch 0", async () => {
   const c = p1Cases(); const want: P1Want = { epoch: 1, rounds: [5, 5], residuals: [1, 0], carried: [["spec", "F1", "minor", 5]] };
+  const { returnSha } = await import("./chief-route");
   const full = await s1Reseal();
   await c.accepts("seal-epoch/full-reseal", full, full.args, { ...want, decision: full.decision });
   const provenance = (f: { plan: string }) => `capped-fold: seal provenance disagrees: ${f.plan}`;
@@ -11608,11 +11609,16 @@ test("S1h-X01-3: a seal row of the old epoch does not stand for the new epoch's 
   const dropped = await s1Reseal({ skip: true, dropOld: true });
   c.refuses("seal-epoch/not-recorded-and-old-row-dropped", dropped.args, provenance(dropped));
   const unstamped = await s1Reseal({ unstamp: true });
-  c.refuses("seal-epoch/new-epoch-seal-without-stamp", unstamped.args, provenance(unstamped));
+  await c.accepts("seal-epoch/seals-without-stamp-read-by-position", unstamped, unstamped.args, { ...want, decision: unstamped.decision });
+  const unstampedSkipped = await s1Reseal({ skip: true, unstamp: true });
+  c.refuses("seal-epoch/unstamped-old-seal-stays-old", unstampedSkipped.args, provenance(unstampedSkipped));
+  const malformed = await s1Reseal();
+  editLedger(malformed, rows => { for (const r of rows) if (r.row === "seal" && r.return_sha === returnSha(readFileSync(malformed.planReturn, "utf8")) && r.read_path === malformed.plan) r.epoch = "zero"; });
+  c.refuses("seal-epoch/malformed-stamp", malformed.args, "capped-fold: invalid ledger epoch");
   const legacy = await cappedFixture();
   editLedger(legacy, rows => { for (const r of rows) if (r.row === "seal") delete r.epoch; });
   await c.accepts("seal-epoch/epoch-0-ledger-without-stamps", legacy, legacy.args, { rounds: [5, 5], residuals: [1, 0], carried: [["spec", "F1", "minor", 5]] });
-  expect(c.ids).toHaveLength(5); expect(c.bad).toEqual([]);
+  expect(c.ids).toHaveLength(7); expect(c.bad).toEqual([]);
   const rows = b1Rows(full); const resetAt = rows.findIndex(r => r.row === "reset");
   const sealsBefore = rows.filter((r, i) => r.row === "seal" && i < resetAt); const sealsAfter = rows.filter((r, i) => r.row === "seal" && i > resetAt);
   expect(sealsBefore.length).toBeGreaterThan(0); expect(sealsAfter.length).toBeGreaterThan(0);
@@ -11826,4 +11832,10 @@ test("S1h-X02-15: a spec head or a plan header that contradicts the keys is refu
   }
   const sound = await cappedFixture(); damaged(sound);
   expect(await f3Refusal(sound, [cappedKey]), "control: declarations that agree meet the damaged ledger").toBe(`${cappedKey} ledger line ${readFileSync(sound.ledgerPath, "utf8").split("\n").filter(Boolean).length} does not parse; restore it from the state repo history`);
+});
+
+test("S1h-X02-8: a ledger path that links to a pipe with no writer is refused without opening it", async () => {
+  const t = await roundTree([], []); const file = join(wDir(t.specs), `${CAP_KEY}.jsonl`); const pipe = join(wDir(t.specs), "pipe");
+  rmSync(file); expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0); symlinkSync(pipe, file);
+  expect(await routeCli("round-status", CAP_KEY, "--specs", t.specs)).toEqual({ code: 1, out: "", err: `${CAP_KEY} ledger cannot be read (it is a symbolic link); restore it from the state repo history\n` });
 });
