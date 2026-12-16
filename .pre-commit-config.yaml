@@ -454,7 +454,7 @@ repos:
           bash -c 'tip="${PRE_COMMIT_TO_REF:-HEAD}";
           if [ "${PRE_COMMIT_REMOTE_BRANCH:-}" = refs/heads/graph-data ] &&
           git rev-parse --verify -q "${tip}^{commit}" >/dev/null &&
-          ! git rev-parse --verify -q "${tip}^1" >/dev/null; then
+          ! git cat-file commit "$tip" | sed "/^$/q" | grep -q "^parent "; then
           mb_rc=0; git merge-base origin/main "$tip" >/dev/null 2>&1 || mb_rc=$?;
           [ "$mb_rc" != 1 ] || exit 0;
           fi;
