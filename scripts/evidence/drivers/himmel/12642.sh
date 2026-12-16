@@ -26,8 +26,8 @@ dead=$!
 wait "$dead"
 sleep 60 &
 live=$!
-dead_ck="t3-run-0123456789ab-fresh-$dead-installed"
-live_ck="t3-run-0123456789ab-fresh-$live-installed"
+dead_ck="t3-run-000000000000-fresh-$dead-installed"
+live_ck="t3-run-000000000000-fresh-$live-installed"
 printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"}]\n' "$dead_ck" "$live_ck" >"$w/list.json"
 : >"$w/deleted"
 
