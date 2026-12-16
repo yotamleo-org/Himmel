@@ -42,7 +42,8 @@ if [ "$bad" = 1 ]; then
 fi
 
 echo "3. docs/configuration.md states the shipped panel (each count must be at least 1)"
-for pat in 'no standing claude row' 'claude_floor' 'used only in the eval'; do
+# shellcheck disable=SC2016 # the backticks are literal doc text
+for pat in 'codex `hard`, `required: true`; CodeRabbit `best-effort`' 'no standing claude row' 'claude_floor' 'used only in the eval'; do
     n="$(tr '\n' ' ' <"$doc" | grep -o -e "$pat" | wc -l)"
     echo "   $n  $pat"
     [ "$n" -ge 1 ] || bad=1
