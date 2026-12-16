@@ -302,6 +302,9 @@ refused and the keyring is unchanged. So is a request when a script the sync run
 (`load-dotenv.sh`, `himmel-secrets`, `test-run-guard`, `himmel-tmp.sh`) differs
 from the commit the daemon started on.
 
+This covers a user-scope item only. For `layer=keyring-project`, update or
+remove the project item yourself.
+
 Details: check C75 (`C75-keyring`, `C75-secrets`) in `scripts/himmel-doctor.sh`.
 
 ### Wrapping a unit: `exec --require`
