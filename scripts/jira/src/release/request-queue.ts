@@ -14,18 +14,22 @@ const refuseRm = (ctx: Ctx): void => {
   if (ctx.env.HIMMEL_RELEASE_MANAGER === '1') throw new Error('release request: the chief writes requests; the RM claims them');
 };
 
+function activeFor(ctx: Ctx, l: Loaded, o: Pick<RequestRow, 'key' | 'verb' | 'from_v' | 'to_v'>): RequestRow[] {
+  const active = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
+    .filter((r) => r.key === o.key && (pending(r) || stranded(l, r)));
+  const claimed = active.find((r) => r.state.startsWith('claimed:'));
+  if (claimed) throw new Error(`release request: ${claimed.req} on ${o.key} is claimed; ask again after the run`);
+  const other = active.find((r) => !sameMove(r, o));
+  if (other) {
+    throw new Error(`release request: ${other.req} on ${o.key} waits for ${other.verb} ${other.from_v ?? 'backlog'} to ${other.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
+  }
+  return active;
+}
+
 function requestLocked(ctx: Ctx, l: Loaded, o: Omit<RequestRow, 'req' | 'ts' | 'state'>): RequestRow {
   const placement = ((o.evidence ?? {}) as Record<string, unknown>).chief_placement;
   if (placement !== undefined) {
-    const active = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-      .filter((r) => r.key === o.key && (pending(r) || stranded(l, r)));
-    const claimed = active.find((r) => r.state.startsWith('claimed:'));
-    if (claimed) throw new Error(`release request: ${claimed.req} on ${o.key} is claimed; ask again after the run`);
-    const other = active.find((r) => !sameMove(r, o));
-    if (other) {
-      throw new Error(`release request: ${other.req} on ${o.key} waits for ${other.verb} ${other.from_v ?? 'backlog'} to ${other.to_v ?? 'backlog'}; withdraw it to place the key elsewhere`);
-    }
-    const [waiting] = active;
+    const [waiting] = activeFor(ctx, l, o);
     if (waiting) {
       const have = (waiting.evidence ?? {}) as Record<string, unknown>;
       const { prev: _p, mac: _m, ...rest } = waiting;
@@ -68,7 +72,7 @@ function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 
   const want = relationOf(o);
   const relation = want !== '{}' && want !== relationOf(dup);
   const pointer = pointerOf(o) !== undefined && pointerOf(o) !== pointerOf(dup);
-  const cite = stranded && citedOperator(o as RequestRow) !== undefined && citedOperator(dup) === undefined;
+  const cite = citedOperator(o as RequestRow) !== undefined && (pointer || (stranded && citedOperator(dup) === undefined));
   if (!relation && !pointer && !cite) return dup;
   const { prev: _p, mac: _m, ...rest } = dup;
   const evidence = { ...((dup.evidence ?? {}) as Record<string, unknown>) };
@@ -114,6 +118,7 @@ export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 
   const operator = recordRequestDecision(ctx, { decision: o.decision, words: o.words, key: row.key, verb: row.verb, from_v: row.from_v, to_v: row.to_v });
   operatorFence(ctx);
   return locked(ctx, (l) => {
+    if (((row.evidence ?? {}) as Record<string, unknown>).chief_placement !== undefined) activeFor(ctx, l, row);
     const dup = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
       .find((r) => (pending(r) || stranded(l, r)) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v);
     const withdrawn = dup && citedOperator(dup) === undefined

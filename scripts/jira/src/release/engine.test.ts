@@ -552,6 +552,27 @@ describe('release engine', () => {
         expect(rows()).toBe(before);
       });
 
+      it.skipIf(RUNS_AS_ROOT)('is not withdrawn by a placement with words that a claimed request for the key then refuses', async () => {
+        const { q } = await strand();
+        const other = request(ctx(), ask({}, 'v2'));
+        const { prev: _p, mac: _m, ...rest } = other;
+        appendChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath), { ...rest, state: 'claimed:rm-1' });
+        expect(() => requestWithWords(ctx(), ask({ chief_placement: { reason: 'x' } }), { decision: '9', words: WORDS })).toThrow(/is claimed/);
+        expect(requestState(q.req)).toMatch(/^ruled:/);
+      });
+
+      it.skipIf(RUNS_AS_ROOT)('never ends with one operator in the citation and another in the record pointer', async () => {
+        await strand();
+        const placement = { reason: 'pull it in' };
+        const first = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '9', words: WORDS, pointer: true });
+        const words = 'Approved it again, in other words.';
+        writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-10-synthetic.txt'), `Synthetic words for this scratch fixture, not the operator's:\n\n"${words}"\n`);
+        const second = requestWithWords(ctx(), ask({ chief_placement: placement }), { decision: '10', words, pointer: true });
+        expect(second.operator.id).not.toBe(first.operator.id);
+        expect(second.request.req).toBe(first.request.req);
+        expect(second.request.evidence).toMatchObject({ operator: second.operator.id, operator_record: second.operator.id });
+      });
+
       it.skipIf(RUNS_AS_ROOT)('does not let an earlier open request for the key hide a claimed request for the same key', async () => {
         await strand();
         const other = request(ctx(), ask({}, 'v2'));
