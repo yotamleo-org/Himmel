@@ -696,6 +696,11 @@ allow "a bounded find behind a path-qualified timeout" "/usr/bin/timeout 30 find
 deny "find behind time -f" "/usr/bin/time -f '%e' find ~/himmel_tmp -type f"
 deny "find behind time -o" "/usr/bin/time -o out.txt find ~/himmel_tmp -type f"
 deny "find behind time --format" "/usr/bin/time --format '%e' find ~/himmel_tmp -type f"
+deny "env --split-string= ending in a wrapper-like path" "env --split-string='find /home/o/himmel_tmp -path */env'"
+deny "find behind a clustered time -ao" "/usr/bin/time -ao out.txt find ~/himmel_tmp -type f"
+deny "find behind a time -o with an attached value ending in f" "/usr/bin/time -o/x/of find ~/himmel_tmp -type f"
+deny "find behind path-qualified env -i and timeout" "/usr/bin/env -i /usr/bin/timeout 5 find ~/himmel_tmp -type f"
+allow "a bounded find behind a clustered time -ao" "/usr/bin/time -ao out.txt find ~/himmel_tmp -maxdepth 1"
 
 run_hook "$(bash_payload "find ~/himmel_tmp -type f")"
 if ! grep -qF "du -sh" <<<"$out" && grep -qF "ls -la ~/himmel_tmp" <<<"$out" && grep -qF "stat" <<<"$out"; then

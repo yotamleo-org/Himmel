@@ -1107,10 +1107,6 @@ check_text() {
                     wrap=${TW[i]}
                     i=$((i + 1))
                     ;;
-                */sudo | */env | */nice | */nohup | */time | */timeout | */stdbuf | */ionice | */setsid | */xargs | */watch)
-                    wrap=${TW[i]##*/}
-                    i=$((i + 1))
-                    ;;
                 -*)
                     case $wrap:${TW[i]} in
                         env:-[!-]*)
@@ -1170,7 +1166,8 @@ check_text() {
                             wl=1
                             i=$((i + 1))
                             ;;
-                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--unset | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval | time:-f | time:-o | time:--format | time:--output) i=$((i + 2)) ;;
+                        time:-[fo]?* | time:-[!-]*[fo]?*) i=$((i + 1)) ;;
+                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--unset | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval | time:-f | time:-o | time:-[!-]*[fo] | time:--format | time:--output) i=$((i + 2)) ;;
                         *) i=$((i + 1)) ;;
                     esac
                     if [ "$hs" = 1 ]; then
@@ -1202,6 +1199,10 @@ check_text() {
                             i=0
                         fi
                     fi
+                    ;;
+                */sudo | */env | */nice | */nohup | */time | */timeout | */stdbuf | */ionice | */setsid | */xargs | */watch)
+                    wrap=${TW[i]##*/}
+                    i=$((i + 1))
                     ;;
                 *)
                     cw=${TW[i]##*/}
