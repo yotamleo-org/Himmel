@@ -40,14 +40,14 @@ bash_rc_of() { echo "BRCOF_OK|$#|$1|$2|$3"; }
 EOF
 cat "$w/head.sh" "$w/case.sh" > "$w/run.sh"
 
-shells="$BASH"
+shells=("$BASH")
 for b in "${BASH32:-}" /bin/bash; do
     [ -n "$b" ] && [ -x "$b" ] || continue
-    case "$("$b" -c 'echo "$BASH_VERSION"' 2>/dev/null)" in 3.2*) shells="$shells $b"; break ;; esac
+    case "$("$b" -c 'echo "$BASH_VERSION"' 2>/dev/null)" in 3.2*) shells+=("$b"); break ;; esac
 done
 
 echo "== the helper must receive the exact command as one word, and the assert must expect rc 2"
-for s in $shells; do
+for s in "${shells[@]}"; do
     "$s" "$w/run.sh" > "$w/out" || fail "the synthetic script exited non-zero under bash $("$s" -c 'echo "$BASH_VERSION"')"
     got="$(sed -n 's/^assert_rc got: //p' "$w/out")"
     echo "   $("$s" -c 'echo "bash $BASH_VERSION"'): $got"
