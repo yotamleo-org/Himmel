@@ -5,7 +5,6 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DISPATCH="${DISPATCH_LANE_UNDER_TEST:-$SCRIPT_DIR/dispatch-lane.sh}"
 TMP="$(mktemp -d "${TMPDIR:-${TEMP:-/tmp}}/dispatch-lane-test.XXXXXX")"
-if command -v cygpath >/dev/null 2>&1; then TMP="$(cygpath -m "$TMP")"; fi
 trap 'rm -rf "$TMP"' EXIT
 pass=0
 fail=0
@@ -55,9 +54,6 @@ done
 [ -n "$cwd" ] && [ -d "$cwd" ] || exit 22
 [ -n "$log" ] && [ -d "$(dirname "$log")" ] || exit 23
 case "$brief|$cwd|$log" in *\\*) exit 24 ;; esac
-if command -v cygpath >/dev/null 2>&1; then
-  case "$brief|$cwd|$log" in /*) exit 25 ;; esac
-fi
 printf 'path stub completed\n'
 PATH_STUB
 chmod +x "$PATH_STUB"
@@ -116,10 +112,8 @@ else
 fi
 
 REAL_REG="$SCRIPT_DIR/../lanes/lanes.json"
-if command -v cygpath >/dev/null 2>&1; then REAL_REG="$(cygpath -m "$REAL_REG")"; fi
 CODEX_REG="$TMP/codex-lane.json"
 CODEX_WRAPPER="$SCRIPT_DIR/../codex/dispatch-codex-exec.sh"
-if command -v cygpath >/dev/null 2>&1; then CODEX_WRAPPER="$(cygpath -m "$CODEX_WRAPPER")"; fi
 jq --arg wrapper "$CODEX_WRAPPER" '{lanes: [.lanes[] | select(.id == "codex-exec") |
     .probe = {kind:"always"} | del(.dormant, .readiness) |
     .dispatch.command = ["bash", $wrapper]]}' "$REAL_REG" > "$CODEX_REG"
@@ -470,17 +464,6 @@ else
   bad "normalized paths and early log parent (rc=$RC out=$OUT)"
 fi
 
-if command -v cygpath >/dev/null 2>&1; then
-  NATIVE_TMP_BASE="$TMP/native-temp"
-  mkdir -p "$NATIVE_TMP_BASE"
-  NATIVE_TMP_ROOT="$(cygpath -w "$NATIVE_TMP_BASE")"
-  run env TMPDIR="$NATIVE_TMP_ROOT" bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name native-temp --cwd "$REPO"
-  if [ "$RC" -eq 0 ] && contains "$OUT" "final status: clean"; then
-    ok "dispatcher preserves the drive specifier in an explicitly native temp root"
-  else
-    bad "native temp root normalization (root=$NATIVE_TMP_ROOT rc=$RC out=$OUT)"
-  fi
-fi
 
 git -C "$REPO" branch shared-primary
 git -C "$REPO" checkout -q shared-primary

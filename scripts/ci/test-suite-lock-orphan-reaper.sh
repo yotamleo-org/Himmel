@@ -68,9 +68,7 @@ mk_sandbox
 bash -c '"$@" > "$0/holder.out" 2>&1 & n=0; while [ ! -f "$0/tmp/suite.lock/owner" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done' "$w" \
   env HOME="$w/home" TMPDIR="$w/tmp" SUITE_LOCK_DIR="$w/tmp/suite.lock" \
   HIMMEL_SUITE_SEMAPHORE_DIR="$w/tmp/sem" bash "$RUNNER" "$w/slow"
-if case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) true ;; *) false ;; esac; then
-  pass "SKIP: orphan reaping is not supported on Windows Git Bash"
-elif ! wait_lock "$w"; then
+if ! wait_lock "$w"; then
   fail "holder never took the lock"; cat "$w/holder.out"
 else
   hp=$(owner_pid "$w")

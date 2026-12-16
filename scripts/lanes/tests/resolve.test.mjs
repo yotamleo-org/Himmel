@@ -463,10 +463,8 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
   const resolvedPathDirs = new Set();
   const skippedPathProbes = [];
   const resolveCliDir = (cli) => {
-    const isWin = process.platform === 'win32';
-    const probe = isWin ? ['where', cli] : ['which', cli];
     try {
-      const first = execFileSync(probe[0], probe.slice(1), { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
+      const first = execFileSync('which', [cli], { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
       return first ? dirname(first) : null;
     } catch {
       return null;

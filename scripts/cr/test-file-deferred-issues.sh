@@ -33,7 +33,6 @@ assert_not_contains() {
 assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected='$2' actual='$3'"; fi; }
 
 TMP_ROOT=$(mktemp -d -t test-fdi.XXXXXX) || exit 1
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 export HIMMEL_CONFIG_DIR="$TMP_ROOT/config"
 
 REPO="$TMP_ROOT/repo"
@@ -47,7 +46,6 @@ LEDGER="$TMP_ROOT/ledger.jsonl"
 
 STUB_LOG="$TMP_ROOT/stub.log"
 BIN="$TMP_ROOT/bin"; mkdir -p "$BIN"
-BIN_UNIX=$(cygpath -u "$BIN" 2>/dev/null || printf '%s' "$BIN")
 cat >"$BIN/gh" <<'STUB'
 #!/usr/bin/env bash
 printf 'gh %s\n' "$*" >>"$STUB_LOG"
@@ -97,7 +95,7 @@ seed_matched() {
 run() {
     local key="$1" tracker="$2" forge="$3"; shift 3
     : >"$STUB_LOG"
-    ( cd "$REPO" && PATH="$BIN_UNIX:$PATH" JIRA_PROJECT_KEY="$key" TRACKER="$tracker" FORGE="$forge" \
+    ( cd "$REPO" && PATH="$BIN:$PATH" JIRA_PROJECT_KEY="$key" TRACKER="$tracker" FORGE="$forge" \
         GH_CMD="$BIN/gh" JIRA_CMD="$BIN/jira" STUB_LOG="$STUB_LOG" CR_LEDGER="$LEDGER" \
         bash "$FDI" "$@" 2>&1 )
 }

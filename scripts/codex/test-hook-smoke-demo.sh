@@ -138,7 +138,6 @@ cat > "$BIN/pwsh" <<'EOF'
 json=""; prev=""
 for a in "$@"; do [ "$prev" = "-Json" ] && json="$a"; prev="$a"; done
 [ -n "$json" ] || exit 0
-command -v cygpath >/dev/null 2>&1 && json="$(cygpath -u "$json" 2>/dev/null || printf '%s' "$json")"
 # -Replay executes the Stop/SessionStart hooks for real, so the probe must be
 # launched under the inert environment. Report a project FAIL if it was not.
 if [ "${AUTO_ARM_DISABLE:-}" != "1" ] || [ "${HIMMEL_JIRA_NUDGE:-}" != "0" ]; then
@@ -493,7 +492,7 @@ toolbox_add() {
     done
 }
 toolbox_add bash git jq sed grep cat mkdir rm chmod date dirname basename \
-    mktemp cygpath timeout find cp mv ln head tail cut tr wc env sleep tee \
+    mktemp timeout find cp mv ln head tail cut tr wc env sleep tee \
     uname hostname id xargs awk
 
 set +e

@@ -161,7 +161,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== C30 (item 3, CR round 3): systemctl absent entirely -> OK, wording scoped to SYSTEMD persistence, never a whole-host absence claim (a Windows scheduled task is C24's concern, not this check's) =="
+echo "== C30 (item 3, CR round 3): systemctl absent entirely -> OK, wording scoped to SYSTEMD persistence, never a whole-host absence claim (a scheduled task is C24's concern, not this check's) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 no-systemctl: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/no-such-systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24,C30 --no-color 2>&1)"
@@ -1070,7 +1070,7 @@ if PATH="$NOJQ_BIN" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq 
         fail "C33 no-jq -> $c33_line"
     fi
 else
-    echo "  SKIP: C33 no-jq — the curated shadow PATH cannot run bash without jq here (Git Bash .exe symlinks are inert), so the fixture cannot be built"
+    echo "  SKIP: C33 no-jq — the curated shadow PATH cannot run bash without jq here, so the fixture cannot be built"
 fi
 rm -rf "$t"
 

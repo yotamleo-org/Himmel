@@ -44,14 +44,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HIMMEL_PROVENANCE_DIR="$work/provenance"
 
-winpath() {
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
-    *) printf '%s' "$1" ;;
-  esac
-}
-
-outA=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$(winpath "$lint")" 2>&1) \
+outA=$(MANIFEST_PATH="$manifest_path" "$node_bin" "$lint" 2>&1) \
   || fail "case a: manifest.json should lint clean (got): $outA"
 echo "ok: case a — manifest.json lints clean"
 
@@ -83,7 +76,7 @@ const off = runProbe(item, ctx);
 fs.writeFileSync(settingsFile, JSON.stringify({ enabledPlugins: { 'himmel-ops@himmel': true } }));
 const on = runProbe(item, ctx);
 console.log(JSON.stringify({ off, on }));
-" "$(winpath "$probes_lib")" "$(winpath "$work")")
+" "$probes_lib" "$work")
 [ "$(echo "$outD" | jq -r '.off.actual')" = "absent" ] \
   || fail "case d: enabledPlugins.himmel-ops@himmel:false must probe 'absent' (existence != enablement), got: $outD"
 [ "$(echo "$outD" | jq -r '.on.actual')" = "present" ] \

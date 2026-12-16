@@ -5,7 +5,7 @@
 # completeness assert (a second `qmd embed` that must report the all-clear).
 # Everything here is exercised against a FAKE qmd, so the suite is hermetic:
 # it needs no real qmd, no index, no network, and runs identically on CI's bare
-# Linux runner and on the Windows box (mirrors the fixture discipline in
+# Linux runner and on a station (mirrors the fixture discipline in
 # test-graphmap-cadence.sh).
 #
 # The fake records every invocation to a call log, which is what lets us assert
@@ -196,7 +196,7 @@ PATH_NOQMD=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do
     [ -n "$_d" ] || continue
-    if [ -x "$_d/qmd" ] || [ -x "$_d/qmd.exe" ] || [ -x "$_d/qmd.cmd" ]; then continue; fi
+    if [ -x "$_d/qmd" ]; then continue; fi
     PATH_NOQMD="${PATH_NOQMD:+$PATH_NOQMD:}$_d"
 done
 IFS=$_oldifs
@@ -400,10 +400,6 @@ BUNFAKE
 chmod +x "$TMP_ROOT/bunbin/bun"
 BUNBIN_PATH="$TMP_ROOT/bunbin"
 TMP_ROOT_PATH="$TMP_ROOT"
-if command -v cygpath >/dev/null 2>&1; then
-    BUNBIN_PATH=$(cygpath -u "$TMP_ROOT/bunbin")
-    TMP_ROOT_PATH=$(cygpath -u "$TMP_ROOT")
-fi
 rc=0; out=$(env BUN_INSTALL="$BUN_FIX" PATH="$BUNBIN_PATH:$TMP_ROOT_PATH:$PATH_NOQMD" \
     bash "$SCRIPT" 2>&1) || rc=$?
 assert_rc "bun-served resolution rc 0" 0 "$rc"
