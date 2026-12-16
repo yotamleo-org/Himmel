@@ -2,19 +2,6 @@
 # scripts/judge-dir.sh <PR> [suffix] - create a judge scratch dir
 # <disk temp root>/claude-<uid>/j<PR>[a-z] (scripts/lib/himmel-tmp.sh) and write its holder file, so tmp-reap.sh can tell a
 # live judge from a dead one. Prints the dir on stdout; on ANY failure prints
-# nothing on stdout, a reason on stderr, and exits non-zero.
-# scripts/judge-dir.sh --t3 <thread-id> - create a collision-resistant T3 judge
-# scratch dir <disk temp root>/claude-<uid>/t3-<prefix16>-<sha256-16> under the
-# same uid-owned 0700 scratch root, with T3-aware .holder tracking.
-#   .holder = "<pid> <starttime>": pid = the nearest ancestor with a
-#   ~/.claude/sessions/<pid>.json or a T3/provider process (t3code, agy, codex,
-#   copilot, cursor, grok; none found: "-", unknown),
-#   starttime = /proc/<pid>/stat field 22, or "-" when /proc is
-#   unreadable (macOS): tmp-reap reads that as unknown, never as dead.
-# Overrides (tests): TMP_REAP_TMP_ROOT (replaces the disk temp root), HIMMEL_TMP_ROOT, TMP_REAP_SESSIONS_DIR,
-# JUDGE_DIR_TEST_SLEEP (seconds to sleep between the holder check and the holder write,
-# to force the interleave deterministically).
-# Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2015,SC2086  # A && B || C guards; positional split of /proc stat
 set -uo pipefail
 
@@ -86,7 +73,6 @@ pcomm_of() {
     printf '%s\n' "${c##*/}"
 }
 
-# nearest ancestor that is a registered claude session (or, for --t3, a T3/provider process); else "-"
 holder=""; p="$PPID"; n=0
 while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 32 ]; do
     if [ -f "$SESSIONS/$p.json" ]; then holder="$p"; break; fi
@@ -115,8 +101,6 @@ dir_mode="$(stat -c %a "$DIR" 2>/dev/null || stat -f %Lp "$DIR" 2>/dev/null)" ||
 if [ -n "$DIR_ID" ]; then
     [ "$dir_mode" = 700 ] || die "refusing $DIR: not a 0700 directory this uid owns"
 fi
-# the holder check and the holder write below are one critical section: two judges
-# starting together on one PR and suffix must not both pass the check
 if command -v flock >/dev/null 2>&1; then
     [ ! -L "$DIR/.lock" ] || die "refusing $DIR: .lock is a symlink"
     # prim-ok: bounded 10 s wait that dies naming the dir; with_lock waits unbounded and its lock ends with one command

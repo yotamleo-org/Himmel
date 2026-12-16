@@ -2,49 +2,6 @@
 # scripts/context-fill.sh - print THIS session's CONTEXT WINDOW FILL.
 #
 # WHAT THIS IS: the fraction of the model's context window the current Claude
-# Code session has consumed. WHAT THIS IS NOT: the <total_tokens> spend budget
-# visible in-session (a multi-million-token account allowance). Four workers
-# conflated the two on 2026-08-29, which is why every readout here says so.
-#
-# Source of truth is the claude-hud statusline's per-session snapshot
-# (marketplace/plugins/claude-hud/src/context-cache.ts). The HUD computes the
-# figure every statusline tick and persists it under
-# <claude-config>/plugins/claude-hud/context-cache/<sha256(transcript)>.json.
-# himmel only CONSUMES that file; the vendored plugin is never edited from here.
-#
-# Snapshots are keyed by sha256 of the platform-native absolute transcript path
-# (Node's path.resolve output - backslashes on Windows), so a session can only
-# ever read its OWN entry.
-#
-# Exit codes: 0 = fresh readout printed on stdout. 3 = STALE - either the
-# snapshot is older than the freshness window, or its saved_at
-# lags the session transcript's own mtime by more than the lag window. The
-# latter catches a frozen snapshot: Claude Code can emit
-# context_window.used_percentage=0 while current_usage is non-zero (a
-# documented in-flight tick); the HUD's render path falls back to a live
-# token-based number, but its cache-write gate skips the write entirely, so
-# the on-disk snapshot freezes at its last genuine reading. A frozen snapshot
-# can sit comfortably inside the age window - age alone cannot distinguish it
-# from a quiet session - so the lag against the transcript's mtime is the only
-# externally visible signal. 4 = UNKNOWN (no session id, no transcript, no
-# snapshot, or a malformed one). 5 = ESTIMATE: STALE as above, but
-# the transcript's latest assistant usage over the snapshot's window gives a
-# labelled "~NN% (est)" - see stale_estimate_or_return(). On 3 and 4 stdout stays EMPTY - a caller
-# capturing "$(context-fill.sh --percent)" gets nothing rather than a
-# fabricated or stale number - the verdict, snapshot age, and (when known) the
-# transcript lag go to stderr.
-#
-# bash 3.2-safe (no mapfile, no associative arrays); ASCII only.
-# The only consumer is an agent's Bash tool.
-#
-# Parsing is deliberately regex-based rather than a JSON parser: the writer is a
-# single writeFileSync of JSON.stringify over a flat object, so the shape is
-# fixed and known. Every field is validated (delimiter-anchored key, terminated
-# value, 0-100 range on percentages, integer-only saved_at) and the payload must
-# be a `{...}` object. Note the threat model is CORRUPTION, not an adversary:
-# the cache lives in a 0700 dir with 0600 files, and anyone able to write it
-# could write perfectly valid JSON carrying any number they liked, so a JSON
-# parser would add a dependency without adding a control.
 set -euo pipefail
 
 MAX_AGE_SECONDS="${CONTEXT_FILL_MAX_AGE_SECONDS:-900}"

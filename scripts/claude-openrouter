@@ -2,50 +2,17 @@
 # claude-openrouter — thin launcher: Claude Code on the OpenRouter metered lane
 # (bash 3.2-safe), with TWO OpenRouter-specific gates:
 #   1. An egress-matrix consultation (HARD REQUIREMENT) — REFUSES fail-closed
-#      until the operator declares an explicit `openrouter` provider + cell in
-#      scripts/guardrails/egress-matrix.json. There is NO --force / proceed-anyway
-#      override for this; the matrix is the authorizing gate for a lane whose
-#      content transits a third party (OpenRouter). Reaching a Claude model
-#      THROUGH OpenRouter is NOT covered by the existing `anthropic` cell.
-#   2. Remaining-credit GATE — OpenRouter exposes a metered balance;
-#      below OPENROUTER_MIN_CREDIT_USD (default 3) or UNKNOWN refuses with exit 5,
-#      and an UNKNOWN is reported LOUDLY, never silent.
-# Pin: the target model is a Claude 1M-context tier (CLAUDE_CODE_AUTO_COMPACT_WINDOW
-# = 1000000). Endpoint + slug were verified against OpenRouter's live API and
-# docs on 2026-08-15: the native Anthropic-compatible endpoint needs NO loopback
-# translation proxy, and the 1M Claude tiers are natively 1M (no `:extended`
-# suffix). See the backend block for the selectable tiers.
-# Everything else (PHI guard, config-dir seeding, arg handling, exit codes) is
-# behaviour-identical to claude-glm. Exit codes: 2 = missing key / claude not
-# on PATH, 3 = egress or PHI refusal (or node missing — the matrix cannot be
-# consulted), 4 = failed seed, 5 = credit below the floor or unknown.
 # shellcheck disable=SC1091  # load-dotenv.sh path issue
 set -u
 
-# --- backend block (DIFFERS from claude-glm; this is the whole variant) ------
-# Claude Code speaks the Anthropic Messages API (/v1/messages). OpenRouter
 # exposes a NATIVE Anthropic-compatible endpoint at https://openrouter.ai/api
-# (verified against OpenRouter's live API + docs, 2026-08-15) — NO loopback
-# translation proxy is needed. OPENROUTER_ANTHROPIC_BASE_URL stays an
-# env-overridable seam for pointing at a different Anthropic-Messages-compatible
-# endpoint.
 OPENROUTER_ANTHROPIC_BASE_URL="${OPENROUTER_ANTHROPIC_BASE_URL:-https://openrouter.ai/api}"
-# Model pin (verified against
 # https://openrouter.ai/api/v1/models — 20 Anthropic models report
-# context_length: 1000000): the 1M Claude tiers are NATIVELY 1M on OpenRouter;
-# do NOT append `:extended` (no such variant exists). Default is the judge tier.
-# Selectable without editing the launcher (OPENROUTER_MODEL env):
-#   anthropic/claude-opus-5.5 (default — parent tier, 1M)
-#   anthropic/claude-fable-5  (the judgment/taste escalation tier)
-#   anthropic/claude-opus-5-fast
-#   anthropic/claude-sonnet-5
-# `:batch` variants are asynchronous and unsupported by interactive tier overrides.
 OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.5}"
-# Independent subagent tiers have 1M context. Session pin stays separate.
 OPENROUTER_HAIKU="${OPENROUTER_HAIKU:-anthropic/claude-haiku-5.5}"
 OPENROUTER_SONNET="${OPENROUTER_SONNET:-anthropic/claude-sonnet-5.5}"
 OPENROUTER_OPUS="${OPENROUTER_OPUS:-anthropic/claude-opus-5.5}"
-validate_tier() { # $1 env name, $2 slug; exact membership rejects malformed input.
+validate_tier() {
   case "$2" in
     anthropic/claude-sonnet-5.5|anthropic/claude-opus-5.5|\
     anthropic/claude-haiku-5.5|\
@@ -63,35 +30,16 @@ validate_tier() { # $1 env name, $2 slug; exact membership rejects malformed inp
 validate_tier OPENROUTER_HAIKU "$OPENROUTER_HAIKU"
 validate_tier OPENROUTER_SONNET "$OPENROUTER_SONNET"
 validate_tier OPENROUTER_OPUS "$OPENROUTER_OPUS"
-# OPENROUTER_CONTEXT_WINDOW feeds CLAUDE_CODE_AUTO_COMPACT_WINDOW (export block
-# below) so Claude Code budgets against the real 1M tier instead of its ~200k
-# default for an unrecognized slug.
 OPENROUTER_CONTEXT_WINDOW="${OPENROUTER_CONTEXT_WINDOW:-1000000}"
-# OpenRouter API root for the ADVISORY credit probe (OpenAI-style account
-# metadata; carries the key but NO corpus content). Separate from the Anthropic
-# transport base above.
 OPENROUTER_API_BASE="${OPENROUTER_API_BASE:-https://openrouter.ai/api/v1}"
-CONFIG_DIR="${HOME}/.claude-openrouter"   # per-lane isolation (own seeded config dir)
+CONFIG_DIR="${HOME}/.claude-openrouter"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$HERE/.." && pwd)"   # launcher lives in <repo>/scripts -> repo root (himmel-code corpus)
+REPO_ROOT="$(cd "$HERE/.." && pwd)"
 # shellcheck source=lib/load-dotenv.sh
-# Sourcing only DEFINES load_dotenv(); it must be CALLED with the key name.
-# --root pins the .env to the LAUNCHER's repo (himmel), not the CWD repo —
-# the motivating workload runs with cwd in the luna vault, whose .env has no
-# OpenRouter key; CWD-resolution would exit 2 despite himmel/.env holding the key.
-# CLAUDE_OPENROUTER_DOTENV_ROOT (test hook) overrides that root so hermetic tests
-# never read the real himmel .env — same production code path either way.
-# When invoked from a linked worktree copy of itself, $HERE/.. is a
-# worktree root with no .env — _load_dotenv_primary_for falls back to the primary
-# checkout so the key is still found (same pin-to-the-launcher's-repo contract,
-# just primary-aware; the CWD repo is still never trusted).
 if [ -z "${OPENROUTER_API_KEY-}" ] && [ -f "$HERE/lib/load-dotenv.sh" ]; then
   . "$HERE/lib/load-dotenv.sh"
   load_dotenv --root "$(_load_dotenv_primary_for "${CLAUDE_OPENROUTER_DOTENV_ROOT:-$HERE/..}")" OPENROUTER_API_KEY
-  # load_dotenv leaves surrounding quotes literal (the shared lib does not strip
-  # them); drop ONE matching surrounding quote pair so a `.env` value written as
-  # OPENROUTER_API_KEY="…" doesn't send the quotes to the API. bash 3.2-safe.
   case "${OPENROUTER_API_KEY-}" in
     \"*\") OPENROUTER_API_KEY="${OPENROUTER_API_KEY#\"}"; OPENROUTER_API_KEY="${OPENROUTER_API_KEY%\"}" ;;
     \'*\') OPENROUTER_API_KEY="${OPENROUTER_API_KEY#\'}"; OPENROUTER_API_KEY="${OPENROUTER_API_KEY%\'}" ;;
@@ -105,9 +53,6 @@ if [ -z "${OPENROUTER_API_KEY-}" ]; then
   exit 2
 fi
 
-# node is REQUIRED to consult the egress matrix (and to sanitize settings during
-# seeding). Fail CLOSED if it is absent: the egress policy cannot be verified, so
-# reporting ready would let content reach a third party un-audited.
 if ! command -v node >/dev/null 2>&1; then
   echo "claude-openrouter: node is required to consult the egress matrix and seed the config dir — refusing to launch without it." >&2
   exit 3
@@ -123,28 +68,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# --- tiered egress guard (PHI) -------------------------------------------------
-# Guard config dir is DELIBERATELY SHARED with claude-glm (~/.config/claude-glm),
-# NOT a per-lane dir: one guard source of truth means a PHI/egress rule written
-# once governs every launcher variant.
-# This guard matches the sibling STRUCTURE but is NOT
-# proven-correct on the real corpus — it keys on a `.salus` marker file, while
-# the live vault carries `.salus-profile`, and the phi-roots fallback list does
-# not exist. So the path-based PHI perimeter is currently INERT on the real vault
-# (inherited defect, not silently re-endorsed here). The authoritative PHI
-# backstop is the egress matrix's hard-deny on salus (consulted below).
 CFG="${HOME}/.config/claude-glm"
 
-path_under_any() { # $1 path, $2 listfile
-  # returns: 0 = $1 is under a listed root; 1 = no restriction (absent list, or
-  # present but no line matches); 2 = list exists but is not a readable regular
-  # file (caller MUST fail closed — an unreadable guard config must never silently
-  # allow egress).
+path_under_any() {
   [ -e "$2" ] || return 1
   { [ -f "$2" ] && [ -r "$2" ]; } || return 2
   while IFS= read -r root || [ -n "$root" ]; do
-    root="${root%$'\r'}"                   # strip trailing CR (CRLF config lines)
-    root="${root%/}"                       # strip trailing slash
+    root="${root%$'\r'}"
+    root="${root%/}"
     [ -n "$root" ] || continue
     case "$1/" in "$root"/*) return 0 ;; esac
   done < "$2"
@@ -175,17 +106,8 @@ if [ "$deny_rc" -eq 0 ]; then
   fi
 fi
 
-# --- egress-matrix consultation (HARD GATE, no override) -----------------------
-# The authorizing gate for this lane. Consults scripts/guardrails/egress-matrix.json
-# and REFUSES fail-closed unless an EXPLICIT `openrouter` provider is declared AND
-# a rule with provider "openrouter" (NOT a wildcard "*") permits the launch
-# corpus. A wildcard provider:"*" allow does NOT authorize a new third-party path
-# — the operator must make an explicit decision per corpus. CLAUDE_OPENROUTER_EGRESS_MATRIX
-# (test hook) points at a hermetic matrix so the suite can exercise both the
-# refuse path (the real matrix, no cell) and the proceed path (a fixture cell).
-# There is NO --force / proceed-anyway bypass for this gate.
 EGRESS_MATRIX="${CLAUDE_OPENROUTER_EGRESS_MATRIX:-$HERE/guardrails/egress-matrix.json}"
-egress_consult() { # $1 = matrix path, $2 = himmel-code corpus root
+egress_consult() {
   node -e '
 const fs=require("fs"), path=require("path");
 const matrixPath=process.argv[1], repoRoot=process.argv[2];
@@ -263,7 +185,7 @@ egress_consult "$EGRESS_MATRIX" "$REPO_ROOT"
 egress_rc=$?
 [ "$egress_rc" -ne 0 ] && exit "$egress_rc"
 
-sanitize_settings() { # $1 src $2 dest — strip model + env.ANTHROPIC_* (node: himmel dep)
+sanitize_settings() {
   node -e '
 const fs=require("fs");
 const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
@@ -274,7 +196,7 @@ fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
 ' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT"
 }
 
-seed_fail() { # $1 = failing-operation detail — abort seeding, never mark it seeded
+seed_fail() {
   echo "claude-openrouter: FAILED to $1. Refusing to launch with an unseeded config dir. Fix the cause and re-run (or rm -rf ~/.claude-openrouter)." >&2
   exit 4
 }
@@ -292,8 +214,6 @@ SEED_LOCK_TIMEOUT="${CLAUDE_LANE_SEED_LOCK_TIMEOUT:-60}"
 SEED_LOCK_STALE="${CLAUDE_LANE_SEED_LOCK_STALE:-120}"
 
 seed_worker_trust() {
-  # The dispatch authorizes only this launcher's primary checkout, not an
-  # arbitrary inherited cwd. The existing seed lock serializes this update.
   # shellcheck source=lib/git-clean.sh
   . "$HERE/lib/git-clean.sh"
   or_common="$(git_clean -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
@@ -327,24 +247,11 @@ if [ "${WORKER_SESSION_LANE:-}" = openrouter ] || [ ! -f "$CONFIG_DIR/.seeded" ]
   seed_with_lock
 fi
 
-# --- remaining-credit GATE --------------------------------------------------
-# OpenRouter exposes a metered balance at GET <OPENROUTER_API_BASE>/credits. The
-# key holds only a few dollars, so the probe GATES the launch: a balance below
-# OPENROUTER_MIN_CREDIT_USD (default 3; a non-numeric value falls back to 3) or an
-# UNKNOWN balance refuses with exit 5 BEFORE claude starts. The credits call
-# carries the API key but NO corpus content (account metadata only), and runs only
-# AFTER the egress gate has authorized the lane. The Authorization header travels
-# via `-K -` (curl config on stdin) so the key is not in argv.
 OPENROUTER_MIN_CREDIT_USD="${OPENROUTER_MIN_CREDIT_USD:-3}"
 credit_surfaced=0
 if command -v curl >/dev/null 2>&1; then
   credit_raw="$(printf 'header "Authorization: Bearer %s"\n' "$OPENROUTER_API_KEY" \
     | curl -s -m 5 --noproxy '*' -K - "$OPENROUTER_API_BASE/credits" 2>/dev/null || true)"
-  # Parse total_credits - total_usage → remaining. node returns the number on
-  # stdout (exit 0) only on a clean parse of the expected shape; anything else
-  # exits nonzero and the launcher reports UNKNOWN.
-  # The same block also parses GET /key: {limit, limit_remaining};
-  # a null limit prints "none" (uncapped), a capped key prints limit_remaining.
   or_parse() { node -e '
 let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
   try { const j=JSON.parse(s); const d=j.data||j;
@@ -366,16 +273,12 @@ if [ "$credit_surfaced" -ne 1 ]; then
 fi
 credit_display="$(awk -v r="$credit_rem" 'BEGIN{printf "%.2f",r}')"
 echo "claude-openrouter: remaining metered credit: \$$credit_display (OpenRouter balance at $OPENROUTER_API_BASE/credits)." >&2
-# awk does the float compare (bash 3.2 has none); a non-numeric floor becomes 3.
 credit_floor="$OPENROUTER_MIN_CREDIT_USD"
 case "$credit_floor" in ''|.|*[!0-9.]*|*.*.*) credit_floor=3 ;; esac
 if ! awk -v r="$credit_rem" -v f="$credit_floor" 'BEGIN{exit !(r+0>=f+0)}'; then
   echo "claude-openrouter: remaining credit \$$credit_rem is below the floor (OPENROUTER_MIN_CREDIT_USD=$credit_floor); refusing to launch (exit 5)." >&2
   exit 5
 fi
-# Per-key monthly cap (GET /key): /credits cannot see it, and an exhausted cap
-# answers 403 mid-session. Uncapped (limit null -> "none") passes; an unreadable
-# answer or limit_remaining under the same floor refuses.
 key_raw="$(printf 'header "Authorization: Bearer %s"\n' "$OPENROUTER_API_KEY" \
   | curl -s -m 5 --noproxy '*' -K - "$OPENROUTER_API_BASE/key" 2>/dev/null || true)"
 key_rem="$(printf '%s' "$key_raw" | or_parse key)"
@@ -397,22 +300,11 @@ echo "claude-openrouter: effective balance \$$credit_eff_display ($credit_eff_sr
 
 command -v claude >/dev/null 2>&1 || { echo "claude-openrouter: 'claude' not found on PATH" >&2; exit 2; }
 
-# --- launch: env contract mirrors the siblings --------------------------------
-# Exported in the shell, NOT passed as `env VAR=...` argv, so the key is not
-# exposed in the process list. The base URL points at
-# OpenRouter's native Anthropic-compatible endpoint; the model is the pinned
-# Claude 1M tier; AUTO_COMPACT_WINDOW budgets against the real 1M window.
-# ANTHROPIC_API_KEY is DELIBERATELY exported EMPTY — this is load-bearing, not
-# cosmetic: an inherited or ambient non-empty value would pull the SDK back onto
-# its Anthropic-native auth path, while the empty key (plus the auth token above)
-# is what forces the OpenRouter route. Every OpenRouter Claude Code / Agent SDK
-# example carries exactly this shape (verified 2026-08-15).
 export ANTHROPIC_BASE_URL="$OPENROUTER_ANTHROPIC_BASE_URL"
 export ANTHROPIC_AUTH_TOKEN="$OPENROUTER_API_KEY"
 export ANTHROPIC_API_KEY=""
 export ANTHROPIC_MODEL="$OPENROUTER_MODEL"
 if [ "${WORKER_SESSION_LANE:-}" = openrouter ]; then
-  # Use an alias only when it resolves to the exact session pin.
   case "$OPENROUTER_MODEL" in
     anthropic/claude-sonnet-*) [ "$OPENROUTER_MODEL" != "$OPENROUTER_SONNET" ] || export ANTHROPIC_MODEL=sonnet ;;
     anthropic/claude-opus-*) [ "$OPENROUTER_MODEL" != "$OPENROUTER_OPUS" ] || export ANTHROPIC_MODEL=opus ;;
@@ -421,7 +313,6 @@ fi
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$OPENROUTER_HAIKU"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$OPENROUTER_SONNET"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$OPENROUTER_OPUS"
-# Labels identify the actual model each alias executes.
 or_label="$OPENROUTER_MODEL"
 case "$OPENROUTER_MODEL" in
   anthropic/claude-sonnet-*) or_label="Sonnet ${OPENROUTER_MODEL#anthropic/claude-sonnet-} (OpenRouter)" ;;
@@ -437,13 +328,7 @@ or_opus_label="$OPENROUTER_OPUS"
 [ "$OPENROUTER_OPUS" != "$OPENROUTER_MODEL" ] || or_opus_label="$or_label"
 export ANTHROPIC_DEFAULT_SONNET_MODEL_NAME="$or_sonnet_label"
 export ANTHROPIC_DEFAULT_OPUS_MODEL_NAME="$or_opus_label"
-# Client-side auto classifier through the gateway: the billing notice holds the first action of an unattended worker,
-# remove this temporary switch when safeguards/safeguard_results pass through.
 export CLAUDE_CODE_AUTO_MODE_SERVER=0
-# The client classifier's side query carries no reasoning, and the gateway 400s
-# ("Reasoning is mandatory") on mandatory-reasoning slugs, so every Bash call is
-# refused as "classifier unavailable". EXTRA_BODY merges this into
-# every request; the `thinking` shape works, `reasoning.effort` does not.
 if [ -z "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
   export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":2048}}'
 fi
@@ -452,10 +337,5 @@ if [ "${WORKER_SESSION_LANE:-}" = openrouter ]; then
 fi
 export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$OPENROUTER_CONTEXT_WINDOW"
 export CLAUDE_CONFIG_DIR="$CONFIG_DIR"
-# Launching session's identity: an openrouter session started from another Claude
-# session's Bash tool inherits that session's job dir and messaging socket/token.
-# Claude watches the job dir's state.json and adopts its name, and the socket
-# pair routes this session's messages as the launcher's, so this session would
-# show up under the launcher's name. Clear all three so it registers its own.
 unset CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN 2>/dev/null || true
 exec claude "$@"
