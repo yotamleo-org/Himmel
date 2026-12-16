@@ -18,7 +18,8 @@ echo '{}' > "$w/himmel/config.json"
 git init -q "$w/vault" && git init -q "$w/primary" || exit 2
 cat > "$probe" <<'TS'
 import { bridgeEnvelope } from "./scripts/telegram/run";
-import { lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+process.umask(0o022);
 const w = process.env.EV_W!;
 const p = (s: string) => `${w}/${s}`;
 const run = () => bridgeEnvelope({ spawn: { session: "__chat__", chat: 12345, routed: false, releaseWrite: true }, cwd: p("vault"), seams: {
@@ -30,8 +31,8 @@ console.log(`FRESH-OK ${st.isDirectory() ? "dir" : "other"} ${(st.mode & 0o777).
 rmSync(p("bridge/outgoing"), { recursive: true });
 mkdirSync(p("elsewhere"));
 symlinkSync(p("elsewhere"), p("bridge/outgoing"));
-try { run(); console.log("LINK-FOLLOWED"); } catch (e) { console.log(/symlink/.test(String((e as Error).message)) ? "LINK-REFUSED" : "LINK-OTHER-ERR"); }
-console.log("LINK-INTACT " + lstatSync(p("bridge/outgoing")).isSymbolicLink());
+try { run(); console.log("LINK-FOLLOWED"); } catch (e) { console.log(/outgoing folder.*symlink/.test(String((e as Error).message)) ? "LINK-REFUSED" : "LINK-OTHER-ERR"); }
+console.log("LINK-INTACT " + (lstatSync(p("bridge/outgoing")).isSymbolicLink() && readlinkSync(p("bridge/outgoing")) === p("elsewhere")));
 TS
 out="$(EV_W="$w" bun "$probe" 2>&1)" || fail "probe crashed: $(head -c 300 <<<"$out")"
 echo "$out"
