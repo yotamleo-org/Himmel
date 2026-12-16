@@ -1350,8 +1350,8 @@ same "reader: a level-three heading stays inside the coverage section" "$(rdr "$
 same "reader: an empty heading ends the coverage section" "$(rdr "$KP"-1 "$H##\n- b: deferred -> $KP-9")" "none"
 same "reader: a #123 reference line is not a heading" "$(rdr "$KP"-1 "$H#4587 merged\n- b: deferred -> $KP-9")" "handed-off${T}$KP-9${T}b: deferred -> $KP-9"
 same "reader: a tab inside the text does not split the answer line" "$(rdr "$KP"-1 'Remaining: a\tb')" "remaining${T}a b"
-if python3 -I "$RDR" >/dev/null 2>&1 </dev/null; then fail "reader: no key argument is a usage error"; else pass "reader: no key argument is a usage error"; fi
-if python3 -I "$RDR" "$KP"-1 extra >/dev/null 2>&1 </dev/null; then fail "reader: a second argument is a usage error"; else pass "reader: a second argument is a usage error"; fi
+if usage="$(python3 -I "$RDR" 2>&1 </dev/null)" || [[ "$usage" != usage:* ]]; then fail "reader: no key argument is a usage error"; else pass "reader: no key argument is a usage error"; fi
+if usage="$(python3 -I "$RDR" "$KP"-1 extra 2>&1 </dev/null)" || [[ "$usage" != usage:* ]]; then fail "reader: a second argument is a usage error"; else pass "reader: a second argument is a usage error"; fi
 
 PS="$WORK/ps"; mkdir -p "$PS/scripts/big" "$PS/scripts/mid" "$PS/scripts/few" "$PS/scripts/hooks" "$PS/scripts/forty" "$PS/src"
 for n in $(seq 1 41); do echo "$n" > "$PS/scripts/big/f$n.txt"; echo "$n" > "$PS/scripts/hooks/guard-$n.sh"; echo "$n" > "$PS/src/m$n.py"; done
