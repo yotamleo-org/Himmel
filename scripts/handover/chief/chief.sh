@@ -1863,8 +1863,9 @@ for ln in src:
             except OSError:
                 sys.stderr.write("warning: could not read the earlier direction companion %s; the Current direction is carried as it is, with its pointer\n" % rel)
                 sys.exit(2)
+            if body and body[0].startswith("# Current direction, full text"): body = body[1:]
             for blk in "\n".join(body).split("\n\n"):
-                us = [b for b in blk.split("\n") if b.strip() and not b.startswith("# Current direction, full text")]
+                us = [b for b in blk.split("\n") if b.strip()]
                 if us: keep(us)
 for u in units:
     if u[0].strip() and not u[0].startswith(">") and not NOTE.match(u[0]): keep(u)

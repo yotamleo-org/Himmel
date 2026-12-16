@@ -497,7 +497,9 @@ elif kind == "short":
 elif kind == "huge":
     one = long("AB", 901, 0) + " ".join("wérd—%d" % i for i in range(9000))
     many = "\n".join([long("CD", 902, 20)] + ["step %d: %s" % (i, "zé" * 100) for i in range(220)])
-    units = [one, many]
+    head = long("GH", 903, 0)
+    marked = head + "x" * (48000 - 320 - len(head)) + "# Current direction, full text matters. " + "y" * 1000
+    units = [one, many, marked]
 elif kind == "more":
     units, keep = [long("EF", 950)], True
 lines = open(doc, encoding="utf-8").read().split("\n")
