@@ -104,7 +104,7 @@ export function loadFeed(env: Env, list: Project[], name: string): { body: strin
   try {
     const body = readFileSync(cacheFile(env, name), "utf8");
     const { rows, checkout } = JSON.parse(body);
-    if (!Array.isArray(rows) || (checkout && checkout !== owner.path)) return null;
+    if (!Array.isArray(rows) || checkout !== owner.path) return null;
     return { body, at: statSync(cacheFile(env, name)).mtime.toISOString() };
   } catch { return null; }
 }
