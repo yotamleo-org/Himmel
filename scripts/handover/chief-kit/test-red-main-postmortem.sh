@@ -177,14 +177,20 @@ exec sleep 5
 STUB
     chmod +x "$W/bin/gh-slow"
     mkdir -p "$W/tmp" "$W/killed"
+    rcs=""
     for _ in 1 2; do
         TMPDIR="$W/tmp" RED_MAIN_GH="$W/bin/gh-slow" RED_MAIN_STATE="$W/killed/seen" "$_TIMEOUT_BIN" -s KILL 2 bash "$SUT" >/dev/null 2>&1
+        rcs="$rcs $?"
     done
+    if [ "$rcs" = " 137 137" ]; then pass 'both probes were killed at their bound'; else fail "probe exits:$rcs"; fi
     left="$(ls -A "$W/tmp")"
     if [ -z "$left" ]; then pass 'a probe killed at its bound leaves nothing in the temp folder'; else fail "killed probes left in TMPDIR: $left"; fi
-    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1
+    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1; rc=$?
     left="$(find "$W/killed" -mindepth 1 ! -name seen ! -name seen.lock)"
-    if [ -z "$left" ]; then pass 'the next full run removes what a killed probe left'; else fail "scratch left beside the seen file: $left"; fi
+    if [ "$rc" = 0 ] && [ -z "$left" ]; then pass 'the next full run removes what a killed probe left'; else fail "full run exit $rc, scratch beside the seen file: $left"; fi
+    mkdir -p "$W/killed/seen.work" && : > "$W/killed/seen.work/keep"
+    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1
+    if [ -f "$W/killed/seen.work/keep" ]; then pass 'a file the probe did not write is left alone'; else fail 'the probe removed a file it did not write'; fi
 else
     pass 'the killed-probe row skipped: no timeout binary to bound it'
 fi

@@ -62,8 +62,8 @@ runs="$(cd "$repo" 2>/dev/null && "$gh_bin" run list --branch main --workflow ci
 [ -n "$runs" ] || exit 0
 
 work="$state.work"
-rm -rf "$work" && mkdir "$work" 2>/dev/null || exit 0  # swallow-ok: no scratch dir, no postmortem this tick
-trap 'rm -rf "$work"' EXIT
+rm -rf "$work/runs" "$work"/dl-* && { [ -d "$work" ] || mkdir -m 700 "$work" 2>/dev/null; } || exit 0  # swallow-ok: no scratch dir, no postmortem this tick
+trap 'rm -rf "$work/runs" "$work"/dl-*; rmdir "$work" 2>/dev/null' EXIT  # swallow-ok: a folder holding a file the probe did not write stays
 printf '%s\n' "$runs" > "$work/runs"
 
 ids=(); shas=(); concs=()
