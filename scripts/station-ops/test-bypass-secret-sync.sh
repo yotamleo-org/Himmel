@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Promise: a secret-sync stores one named key only on the go code and never prints its value.
 set -uo pipefail
 unset HIMMEL_WORKER_SESSION_TABS HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY KSTUB_DROP_STORE
 
