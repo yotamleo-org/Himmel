@@ -18,12 +18,10 @@ start="$(grep -n '^assert_rc "11953-17 ' "$t" | cut -d: -f1)"
 sed -n "$((start - 1)),$((start + 1))p" "$t" > "$w/case.sh"
 echo "== case 11953-17 found at line $start, $(wc -l < "$w/case.sh") lines"
 
-cat > "$w/run.sh" <<'EOF'
-FAKEHOME=/fake PRIMARY=/primary
-assert_rc() { echo "assert_rc got: $3"; }
-bash_rc_of() { echo "$#"; }
-. "$1"
-EOF
+{
+    printf "%s\n" "FAKEHOME=/fake PRIMARY=/primary" "assert_rc() { echo \"assert_rc got: \$3\"; }" "bash_rc_of() { echo \"\$#\"; }"
+    cat "$w/case.sh"
+} > "$w/run.sh"
 
 shell=""
 for b in "${BASH32:-}" /bin/bash; do
@@ -33,7 +31,7 @@ done
 
 echo "== words handed to bash_rc_of (expect 3: cwd, command, HOME=...)"
 if [ -n "$shell" ]; then
-    n="$("$shell" "$w/run.sh" "$w/case.sh" | sed -n 's/^assert_rc got: //p')"
+    n="$("$shell" "$w/run.sh" | sed -n 's/^assert_rc got: //p')"
     echo "   bash 3.2: $n"
     [ "$n" = 3 ] || fail "bash 3.2 split the command into $n words"
 else
