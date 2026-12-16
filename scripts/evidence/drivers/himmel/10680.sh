@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A suite that printed [PASS] with a live-state WARN is absent from the macOS failed-suite list even when an earlier run left its log in FAIL_LOG_DIR, while a suite that printed [FAIL] stays listed.
 # not-shown: a real macos-cadence run on the self-hosted runner, and the breakage record the workflow uploads
-# tools: jq, git
 set -uo pipefail
 umask 077
 
