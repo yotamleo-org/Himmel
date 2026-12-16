@@ -234,13 +234,18 @@ async function main() {
     try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { multi = e; }
     assert(multi && multi.recoverable && /CR_PROFILE \(line 1\)/.test(multi.message), 'the opening line is the one named');
     assert(!multi.message.includes('QUJDcontinuation'), 'a continuation line is never named as a key');
-    for (const sep of ['\r', ' ', ' ']) {
+    for (const sep of ['\r', '\u2028', '\u2029']) {
       fs.writeFileSync(envFile, `CR_PROFILE="open${sep}rest\nSensitiveSuffix="\n`);
       let odd;
       try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { odd = e; }
       assert(odd && odd.recoverable && /CR_PROFILE \(line 1\)/.test(odd.message), 'an opening line with an odd separator is still the one named');
       assert(!odd.message.includes('SensitiveSuffix'), 'its continuation is never named');
     }
+    fs.writeFileSync(envFile, 'X=1\rCR_PROFILE="open\nSensitiveSuffix="\n');
+    let shared;
+    try { adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} }); } catch (e) { shared = e; }
+    assert(shared && shared.recoverable && /CR_PROFILE \(line 2\)/.test(shared.message), 'an assignment after a bare separator is still found');
+    assert(!shared.message.includes('SensitiveSuffix'), 'its continuation is never named after a bare separator');
   });
   await test('the real wizard turns an unclosed legacy quote into guidance, not a stack trace, in preview and apply', () => {
     const dir = fixture('wizard-unclosed');

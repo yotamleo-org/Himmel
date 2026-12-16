@@ -583,7 +583,7 @@ function applyBehaviourConfig(values, opts = {}) {
     try { original = fs.readFileSync(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   }
   let unclosed;
-  for (const [i, text] of (original || '').split(/\r?\n/).entries()) {
+  for (const [i, text] of (original || '').split(/\r?\n|\r|\u2028|\u2029/).entries()) {
     const match = text.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/s);
     if (!match) continue;
     const value = match[2];
