@@ -138,6 +138,9 @@ test('/lanes output surfaces limit structure, binding windows, and measured bank
       LANES_REGISTRY: registry,
       HIMMEL_QUOTA_GAUGE_LEDGER: ledger,
       CODEX_USAGE_CACHE: cache,
+      HOME: dir,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1',
+      HIMMEL_LANE_POLICY_PATH: join(dir, 'lane-policy.json'),
     },
   });
   assert.doesNotMatch(out, /GLM .*\[bank: 5h 2% used/);
