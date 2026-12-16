@@ -8,6 +8,7 @@ repo="$PWD"
 w="$(mktemp -d "${HOME:?}/himmel_tmp/ev-7252.XXXXXX" 2>/dev/null || { mkdir -p "$HOME/himmel_tmp" && mktemp -d "$HOME/himmel_tmp/ev-7252.XXXXXX"; })" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 bin="$w/bin"; mkdir -p "$bin"
 for t in bash cat dirname basename readlink perl lsof sed head sleep pgrep ps awk tr wc mkdir chmod rm date stat id uname mktemp grep kill env df mount cut sort find ls mv cp touch printf node; do
+  [ "$t" = lsof ] && [ -x /usr/sbin/lsof ] && continue
   p="$(command -v "$t" 2>/dev/null)" && [ -x "$p" ] && ln -s "$p" "$bin/$t"
 done
 holder="" other=""
