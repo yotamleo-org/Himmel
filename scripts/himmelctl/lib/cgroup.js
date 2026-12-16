@@ -882,7 +882,7 @@ function hostWarnings(o) {
   const kill = Object.keys(live).filter((u) => live[u].ManagedOOMMemoryPressure === 'kill');
   const oomd = live['systemd-oomd.service'];
   if (kill.length && (!oomd || oomd.ActiveState !== 'active')) {
-    warns.push(`ManagedOOMMemoryPressure=kill is set on ${kill.join(' ')} but systemd-oomd.service is ${(oomd && oomd.ActiveState) || 'unreadable'}, so nothing enforces it; operator runs: sudo systemctl enable --now systemd-oomd.service`);
+    warns.push(`ManagedOOMMemoryPressure=kill is set on ${kill.join(' ')} but systemd-oomd.service is ${(oomd && oomd.ActiveState) || 'unreadable'}, so nothing enforces it; operator runs: sudo systemctl enable --now systemd-oomd.service`); // t13b-ok: printed for the operator to run, never executed here
   }
   const procRoot = env.HIMMEL_PROC_ROOT || '/proc';
   const uid = process.getuid();

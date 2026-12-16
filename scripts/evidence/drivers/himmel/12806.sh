@@ -20,7 +20,7 @@ out="$(ctl precheck --host --show-from "$w/off.txt" 2>&1)"
 rc=$?
 echo "   exit $rc, ${out:-no output}"
 [ "$rc" = 1 ] || bad="$bad inactive-oomd-allowed"
-case "$out" in *"sudo systemctl enable --now systemd-oomd.service"*) ;; *) bad="$bad no-operator-command" ;; esac
+case "$out" in *"sudo systemctl enable --now systemd-oomd.service"*) ;; *) bad="$bad no-operator-command" ;; esac # t13b-ok: only matches the printed operator command, runs nothing
 
 echo "== precheck --host once oomd is active"
 out="$(ctl precheck --host --show-from "$w/on.txt" 2>&1)"
