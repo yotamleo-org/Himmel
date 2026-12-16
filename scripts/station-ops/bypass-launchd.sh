@@ -1156,7 +1156,7 @@ req_grant() {
     python3 -I - "$1" "$2" "$3" 2>/dev/null <<'PY'
 import hashlib, os, stat, sys
 path, want, grant = sys.argv[1:]
-fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
 st = os.fstat(fd)
 if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
     sys.exit(1)
