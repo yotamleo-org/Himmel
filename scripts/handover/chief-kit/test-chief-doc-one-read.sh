@@ -275,7 +275,7 @@ for i, l in enumerate(lines):
         mm = re.match(r"^((?:OPERATOR|CHIEF)[^:]*decisions \d+(?:, \d+)*), (\d+)((?: \([a-z ]+\))?: .*)$", l)
         if mm: lines[i] = mm.group(1) + mm.group(3); done = True
     elif kind == "shortread":
-        mm = re.match(r"^((?:OPERATOR|CHIEF)[^:]*: )(.{60,})$", l)
+        mm = re.match(r"^((?:OPERATOR|CHIEF)[^:]*: )(.{30,})$", l)
         if mm: lines[i] = mm.group(1) + "x"; done = True
     elif kind == "relabel":
         if "(standing): " in l: lines[i] = l.replace("(standing): ", "(not marked binding): ", 1); done = True
