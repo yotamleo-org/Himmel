@@ -153,8 +153,10 @@ One `providerInstances.codex_<profile>` entry per profile that `scripts/codex/co
 names, only when `--check --profile <p>` prints exactly `OK codex_<p>` with rc 0. The entry is
 `{"driver":"codex","displayName":"Codex (<p>)","enabled":true,"config":{"homePath":...,"shadowHomePath":...,"launchArgs":...}}`,
 the two fields taken from `codex-profiles.sh --instance <p>` (the profile home, the profile's MCP
-servers). The outcome table is the Antigravity one: `NOT OK` adds nothing and says to run
-`bash scripts/codex/codex-profiles.sh --apply --profile <p>`; any other outcome, or a failed `--list` or
+servers). Under `--apply`, an installed profile home that reads `NOT OK` is refreshed with
+`bash scripts/codex/codex-profiles.sh --apply --profile <p>` and checked again (never a home that was not
+installed, never from a Codex thread's own `CODEX_HOME`). The outcome table is otherwise the Antigravity one:
+`NOT OK` adds nothing and says to run that command; any other outcome, or a failed `--list` or
 `--instance`, writes nothing and exits 2. An existing `codex_<p>` is never edited, the built-in `codex`
 never gets an entry, and a `codex_<p>` that `--list` names gets no `_relay` copy (a standalone `codex_*` instance keeps its relay copy). Any instance's `launchArgs`
 carrying `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
@@ -283,7 +285,7 @@ idempotent, and also runs at the end of every full `himmel-update.sh`.
 
 ## Test
 
-`bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8`).
+`bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR6`).
 
 The chief-thread scripts (`t3-send.sh`, `keepalive.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests

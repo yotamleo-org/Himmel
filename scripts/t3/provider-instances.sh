@@ -13,7 +13,7 @@
 #              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
+#   --apply    refresh stale installed Codex homes, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
 #              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2).
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
@@ -165,6 +165,13 @@ AGY_PURPOSES='{}'
 CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
+codex_thread_home() {
+    local h
+    for h in "${CODEX_HOME:-}" "$(cd "${CODEX_HOME:-/nonexistent}" 2>/dev/null && pwd -P)"; do
+        case "$h/" in "$1"/*|*/userdata/providers/codex/codex_*) return 0 ;; esac
+    done
+    return 1
+}
 if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
@@ -182,13 +189,27 @@ for p in $CODEX_LIST; do
     codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
+    codex_home=""; codex_refreshed=0
+    if [ "$codex_rc" = 1 ]; then
+        codex_home="$(bash "$CODEX_SCRIPT" --instance "$p" 2>/dev/null | jq -r '.homePath // empty' 2>/dev/null)"
+        [ -d "$codex_home" ] || codex_home=""
+    fi
+    if [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then
+        bash "$CODEX_SCRIPT" --apply --profile "$p" >&2 || echo "provider-instances: codex_$p: the refresh failed" >&2
+        codex_refreshed=1
+        codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
+        codex_first="${codex_out%%$'\n'*}"
+    fi
     if [ "$codex_rc" = 0 ] && [ "$codex_out" = "OK codex_$p" ]; then
+        [ "$codex_refreshed" = 0 ] || echo "provider-instances: codex_$p: home refreshed" >&2
         codex_inst="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/codex.err")" || { cat "$WORK/codex.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
         CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
             '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"
     elif [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
         ! named "codex_$p" || cat "$WORK/codex.err" >&2
-        if [ "$codex_have" = true ]; then
+        if [ "$codex_refreshed" = 1 ]; then
+            echo "provider-instances: codex_$p: home is still stale after refresh ($codex_first)" >&2
+        elif [ "$codex_have" = true ] || [ -n "$codex_home" ]; then
             echo "provider-instances: codex_$p: home is stale, run: bash scripts/codex/codex-profiles.sh --apply --profile $p" >&2
         else
             echo "provider-instances: codex_$p skipped, home not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile $p)" >&2

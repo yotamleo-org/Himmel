@@ -244,6 +244,49 @@ for u2_name in sync_marketplaces install_missing_himmel_plugins update_installed
         "$([ -n "$u2_line" ] && [ -n "$u2_agy" ] && [ "$u2_line" -lt "$u2_agy" ] && echo yes || echo no)"
 done
 
+echo "codex homes: update refreshes a stale installed home, --check only reads"
+CX_ROOT="$TMP/codex-homes"
+CX_STUB="$TMP/codex-stub.sh"
+cat > "$CX_STUB" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --list) echo design; echo creative ;;
+  --purposes) echo '{}' ;;
+  --instance) printf '{"homePath":"%s/%s","launchArgs":""}\n' "$CX_ROOT" "$2" ;;
+  --check) [ -e "$CX_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }; echo "NOT OK codex_$3; skill a differs"; exit 1 ;;
+  --apply) [ -n "${CX_STUCK:-}" ] || : > "$CX_ROOT/$3/fresh" ;;
+esac
+STUB
+chmod +x "$CX_STUB"
+export CX_ROOT
+cxrun() {
+    RC=0
+    OUT="$(cd "$CLONE" && T3_PI_CODEX_PROFILES="$CX_STUB" bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+}
+fresh_count() { find "$CX_ROOT" -name fresh | wc -l | tr -d ' '; }
+rm -rf "$HOME/.t3" "$CX_ROOT"
+seed "$T3S"
+mkdir -p "$CX_ROOT/design" "$CX_ROOT/creative"
+before="$(cksum < "$T3S")"
+cxrun --check
+check_eq  "--check refreshes no home" 0 "$(fresh_count)"
+check_eq  "--check leaves the settings file" "$before" "$(cksum < "$T3S")"
+cxrun --only t3_providers
+check_eq  "exit 0" 0 "$RC"
+check_eq  "both stale homes are refreshed" 2 "$(fresh_count)"
+check_has "and get their instances" "codex_creative,codex_design" "$(ids "$T3S")"
+rm -f "$CX_ROOT"/*/fresh
+cxrun --only t3_providers
+check_eq  "a refresh with no settings change: exit 0" 0 "$RC"
+check_eq  "the homes are refreshed again" 2 "$(fresh_count)"
+check_has "status row reads updated" "t3_providers *updated" "$OUT"
+rm -f "$CX_ROOT"/*/fresh
+export CX_STUCK=1
+cxrun --only t3_providers
+unset CX_STUCK
+check_eq  "a home that stays stale: exit 1" 1 "$RC"
+check_has "status row reads failed" "t3_providers *failed" "$OUT"
+
 echo "usage and unknown-item texts name t3_providers"
 run --help
 check_has "usage lists the item" "t3_providers" "$OUT"
