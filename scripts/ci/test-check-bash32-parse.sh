@@ -31,7 +31,8 @@ fi
 
 t="$(tmpdir)" || exit 1
 trap 'rm -rf "$t"' EXIT
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GATE_PATH
+bash_bin="$(command -v bash)" || exit 1
 
 fails=0
 fail() {
@@ -41,7 +42,7 @@ fail() {
 row() {
     local name="$1" want="$2" text="$3" dir="$4" rc
     shift 4
-    out="$(cd "$dir" && bash "$gate" "$@" 2>&1)"
+    out="$(cd "$dir" && PATH="${GATE_PATH-$PATH}" "$bash_bin" "$gate" "$@" 2>&1)"
     rc=$?
     if [ "$rc" = "$want" ] && printf '%s\n' "$out" | grep -qF -- "$text"; then
         echo "ok   $name"
@@ -104,25 +105,12 @@ echo garbage >"$t/garbage/bash-3.2.57.tar.gz"
 echo keep >"$t/garbage/bash"
 printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/curl-ran" >"$t/shim/curl"
 chmod +x "$t/shim/curl" || exit 1
-PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" "$t/empty" --build "$t/garbage"
+GATE_PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" "$t/empty" --build "$t/garbage"
 [ ! -e "$t/curl-ran" ] || fail "U4 a tarball already there was fetched again"
 [ "$(cat "$t/garbage/bash")" = keep ] || fail "U4 a failed rebuild removed the previous bash"
 rm -f "$t/curl-ran"
-bash_bin="$(command -v bash)" || exit 1
-u19() {
-    local name="$1" bad="$2" rc
-    local want="--build requires absolute PATH entries"
-    out="$(cd "$t/empty" && PATH="$bad" "$bash_bin" "$gate" --build "$t/u19" 2>&1)"
-    rc=$?
-    if [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -qF -- "$want"; then
-        echo "ok   $name"
-    else
-        fail "$name (rc=$rc, wanted 2 with '$want')"
-        printf '%s\n' "$out"
-    fi
-}
-u19 "U19a --build refuses a relative PATH entry" "relbin:$t/shim:$PATH"
-u19 "U19b --build refuses an empty PATH entry" ":$t/shim:$PATH"
+GATE_PATH="relbin:$t/shim:$PATH" row "U19a --build refuses a relative PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
+GATE_PATH=":$t/shim:$PATH" row "U19b --build refuses an empty PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
 [ ! -e "$t/curl-ran" ] && [ ! -e "$t/u19" ] || fail "U19 a refused --build fetched or made its directory"
 rm -f "$t/shim/curl"
 
@@ -135,11 +123,11 @@ cp "$t/stub-smart" "$t/bin/b32stub" || exit 1
 repo "$t/one"
 echo ':' >"$t/one/ok.sh"
 git -C "$t/one" add ok.sh || exit 1
-PATH="$t/bin:$PATH" row "U9 a bare parser name is pinned to its path" 0 "bash 3.2 at $t/bin/b32stub" "$t/one" --bash b32stub
+GATE_PATH="$t/bin:$PATH" row "U9 a bare parser name is pinned to its path" 0 "bash 3.2 at $t/bin/b32stub" "$t/one" --bash b32stub
 
 mkdir -p "$t/one/bin" || exit 1
 cp "$t/stub-smart" "$t/one/bin/b32rel" || exit 1
-PATH="bin:$PATH" row "U9b a relative PATH hit is made absolute" 0 "bash 3.2 at $t/one/bin/b32rel" "$t/one" --bash b32rel
+GATE_PATH="bin:$PATH" row "U9b a relative PATH hit is made absolute" 0 "bash 3.2 at $t/one/bin/b32rel" "$t/one" --bash b32rel
 
 GIT_INDEX_FILE=nonexistent row "U13 an inherited index env does not empty the sweep" 0 "checked=1 bad=0" "$t/one" --bash "$t/stub-smart"
 
@@ -153,13 +141,13 @@ git -C "$t/gb" add ok.sh || exit 1
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" >"$t/gb/s/bin/git"
 printf '#!/bin/sh\nexit 1\n' >"$t/gb/bin/git"
 chmod +x "$t/gb/s/bin/git" "$t/gb/bin/git" || exit 1
-PATH="bin:$PATH" row "U15 a relative PATH entry cannot switch git during the sweep" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
+GATE_PATH="bin:$PATH" row "U15 a relative PATH entry cannot switch git during the sweep" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
 
 for u in tr wc rm; do
     printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/$u-ran" >"$t/gb/bin/$u"
     chmod +x "$t/gb/bin/$u" || exit 1
 done
-PATH="bin:$PATH" row "U17 a relative PATH entry cannot switch tr, wc or rm during the sweep" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
+GATE_PATH="bin:$PATH" row "U17 a relative PATH entry cannot switch tr, wc or rm during the sweep" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
 for u in tr wc rm; do
     [ ! -e "$t/$u-ran" ] || fail "U17 the repository's bin/$u ran"
 done
@@ -167,7 +155,7 @@ done
 mkdir -p "$t/nlbin" || exit 1
 cp "$t/stub-smart" "$t/nlbin/b32nl" || exit 1
 cp "$t/stub5" "$t/nlbin/b32nl"$'\n' || exit 1
-PATH="$t/nlbin:$PATH" row "U16 a trailing newline in a parser name never selects the newline-free sibling" 2 "not bash 3.2: 5.3" "$t/one" --bash $'b32nl\n'
+GATE_PATH="$t/nlbin:$PATH" row "U16 a trailing newline in a parser name never selects the newline-free sibling" 2 "not bash 3.2: 5.3" "$t/one" --bash $'b32nl\n'
 
 repo "$t/tl"
 mkdir -p "$t/tl/~/bin" "$t/home" || exit 1
@@ -176,7 +164,7 @@ git -C "$t/tl" add ok.sh || exit 1
 printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/tilde-ran" >"$t/tl/~/bin/git"
 chmod +x "$t/tl/~/bin/git" || exit 1
 # shellcheck disable=SC2088,SC2147 # the unexpanded ~ in PATH is the case under test
-HOME="$t/home" PATH='~/bin:/usr/bin:/bin' row "U18a a tilde PATH entry never selects a literal ~ directory in the checkout" 0 "checked=1 bad=0" "$t/tl" --bash "$t/stub-smart"
+HOME="$t/home" GATE_PATH='~/bin:/usr/bin:/bin' row "U18a a tilde PATH entry never selects a literal ~ directory in the checkout" 0 "checked=1 bad=0" "$t/tl" --bash "$t/stub-smart"
 [ ! -e "$t/tilde-ran" ] || fail "U18a the repository's ~/bin/git ran"
 
 repo "$t/rt"
@@ -209,7 +197,7 @@ row "U11 a parser dying on a file named like a syntax error is refused" 2 "parse
 real_git="$(command -v git)" || exit 1
 printf '#!/bin/sh\ncase " $* " in *" ls-files "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim/git"
 chmod +x "$t/shim/git" || exit 1
-PATH="$t/shim:$PATH" row "U8 a failed ls-files is refused" 2 "cannot list tracked files (rc=1)" "$t/empty" --bash "$t/stub-smart"
+GATE_PATH="$t/shim:$PATH" row "U8 a failed ls-files is refused" 2 "cannot list tracked files (rc=1)" "$t/empty" --bash "$t/stub-smart"
 
 repo "$t/ut"
 echo ':' >"$t/ut/ok.sh"
@@ -218,7 +206,7 @@ git -C "$t/ut" add ok.sh bad.sh || exit 1
 mkdir -p "$t/shim2" || exit 1
 printf '#!/bin/sh\ncase " $* " in *" ls-files "*) printf "ok.sh\\000bad.sh"; exit 0 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim2/git"
 chmod +x "$t/shim2/git" || exit 1
-PATH="$t/shim2:$PATH" row "U12 an unterminated final record in the file list is refused" 2 "unterminated entry in tracked file list" "$t/ut" --bash "$t/stub-smart"
+GATE_PATH="$t/shim2:$PATH" row "U12 an unterminated final record in the file list is refused" 2 "unterminated entry in tracked file list" "$t/ut" --bash "$t/stub-smart"
 
 if [ -z "$bash32" ]; then
     echo "SKIP real-bash-3.2 rows: no bash 3.2 found"
