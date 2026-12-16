@@ -1521,6 +1521,10 @@ check "a GO whose repeat-ruling: is copied from the question is refused" "$rc" 2
 printf 'seen\n\rrepeat-ruling: cut drop the second parser\n' > "$evd/rr-cr.md"
 rc=0; wv qrrcr GO "$SHA_A" --evidence-file "$evd/rr-cr.md" --question-file "$qf" >/dev/null 2>&1 || rc=$?
 check "a copied repeat-ruling: hidden behind a leading CR is refused" "$rc" 2
+printf 'End with:\nrepeat-ruling: cut drop the sec\rond parser\n' > "$tmp/question-cr.txt"
+printf 'seen\nrepeat-ruling: cut drop the sec\rond parser\n' > "$evd/rr-midcr.md"
+rc=0; wv qrrmidcr GO "$SHA_A" --evidence-file "$evd/rr-midcr.md" --question-file "$tmp/question-cr.txt" >/dev/null 2>&1 || rc=$?
+check "a copied repeat-ruling: with the same embedded CR on both sides is refused" "$rc" 2
 rc=0; wv qrr GO "$SHA_A" --evidence-file "$evd/rr-own.md" --question-file "$qf" >/dev/null 2>&1 || rc=$?
 check "a judge-worded repeat-ruling: is written" "$rc" 0
 rc=0; wv qrr2 GO "$SHA_A" --evidence-file "$evd/rr-own.md" --question-file "$tmp/no-such" >/dev/null 2>&1 || rc=$?

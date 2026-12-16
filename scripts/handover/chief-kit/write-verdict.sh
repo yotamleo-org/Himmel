@@ -570,7 +570,7 @@ fi
 if [ "$ANSWER" = GO ]; then
     if [ -n "$QUESTION" ]; then
         { [ -f "$QUESTION" ] && [ -r "$QUESTION" ]; } || { echo "write-verdict: --question-file '$QUESTION' is not a readable file" >&2; exit 2; }
-        asked=$(tr '\n\r\t*`' '     ' < "$QUESTION" | tr -s ' ')
+        asked=$(tr -d '\r' < "$QUESTION" | tr '\n\t*`' '    ' | tr -s ' ')
         while IFS= read -r ruled; do
             ruled=$(printf '%s' "$ruled" | tr '\r\t*`' '    ' | tr -s ' ' | sed 's/^repeat-ruling: *//; s/[ .]*$//')
             case "$asked" in
