@@ -90,7 +90,7 @@ function classify(scope: Scope, nodes: Map<string, Node>, threadOf: Map<number, 
   if (chief) return of("chief", chief);
   if (shared || threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return { ...of("unknown"), shared };
   const node = nodes.get(threads[0]);
-  return of(node && ["builder", "judge"].includes(node.role) && node.parent ? "worker" : "unknown", threads[0]);
+  return of(node && ["builder", "judge"].includes(node.role) ? "worker" : "unknown", threads[0]);
 }
 
 export function homeGrants(chiefs: Record<string, number>): Record<string, { share: number; low: number }> {

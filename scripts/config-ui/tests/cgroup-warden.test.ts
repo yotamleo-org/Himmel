@@ -78,9 +78,9 @@ const propsOf = (b: ReturnType<typeof box>, unit: string) => {
   for (const c of b.calls) if (c.includes(unit)) for (const p of c.slice(c.indexOf(unit) + 1)) out[p.split("=")[0]] = p.split("=")[1];
   return out;
 };
-const CAPPED = ["t3code-claude-b1.scope", "t3code-claude-j1.scope", "t3code-claude-big.scope"];
+const CAPPED = ["t3code-claude-b1.scope", "t3code-claude-j1.scope", "t3code-claude-big.scope", "t3code-claude-o1.scope"];
 const CHIEFS = ["t3code-claude-c1.scope", "t3code-claude-s1.scope", "t3code-claude-r1.scope"];
-const UNTOUCHED = ["t3code-claude-o1.scope", "t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"];
+const UNTOUCHED = ["t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"];
 const WORKER = { MemoryHigh: `${12 * G}`, MemoryMax: `${16 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
 
 describe("cgroup warden", () => {
@@ -93,7 +93,7 @@ describe("cgroup warden", () => {
     const classes = JSON.parse(b.read("state/cgroup-warden/classes.json"));
     expect(classes["t3code-claude-b1.scope"]).toBe("worker");
     expect(classes["t3code-claude-c1.scope"]).toBe("chief");
-    expect(classes["t3code-claude-o1.scope"]).toBe("unknown");
+    expect(classes["t3code-claude-o1.scope"]).toBe("worker");
     expect(b.read("state/cgroup-warden/classes.json")).toContain('\n  "t3code-claude-b1.scope": "worker"');
   });
 
@@ -103,9 +103,19 @@ describe("cgroup warden", () => {
     for (const u of CAPPED) expect(propsOf(b, u)).toEqual(WORKER);
     for (const u of CHIEFS) expect(Object.keys(propsOf(b, u))).toEqual(["MemoryLow"]);
     for (const u of UNTOUCHED) expect(propsOf(b, u)).toEqual({});
-    expect(b.adj).toEqual({ 1301: "700", 1302: "700", 1401: "700", 1901: "700" });
+    expect(b.adj).toEqual({ 1301: "700", 1302: "700", 1401: "700", 1501: "700", 1901: "700" });
     const touched = b.rows("state/cgroup-warden/touched.jsonl").find((t) => t.unit === CAPPED[0]);
     expect(touched).toMatchObject({ oom_adj: true, dir: b.at(CAPPED[0]), class: "worker" });
+  });
+
+  test("top-level builder and judge threads with no parent are capped, and every protected class stays uncapped", async () => {
+    const b = box();
+    const top = new Map([["fx-builder", "builder"], ["fx-judge", "judge"]]);
+    const nodes = FLEET.t3Tree.nodes.map((n: { threadId: string }) => (top.has(n.threadId) ? { ...n, parent: null, role: top.get(n.threadId), title: `mcp:launch:${n.threadId}` } : n));
+    await tick({ ...b.o, fleet: async () => ({ ...FLEET, t3Tree: { ...FLEET.t3Tree, nodes } }) });
+    for (const u of ["t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).toEqual(WORKER);
+    for (const u of CHIEFS) expect(Object.keys(propsOf(b, u))).toEqual(["MemoryLow"]);
+    for (const u of ["t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"]) expect(propsOf(b, u)).toEqual({});
   });
 
   test("a cap is never set below usage + 1G or swap + 512M, and the raise is ledgered", async () => {
@@ -151,7 +161,7 @@ describe("cgroup warden", () => {
   test("an absent registry is an empty one", async () => {
     const b = box({ chiefs: null });
     await tick(b.o);
-    expect(propsOf(b, "t3code-claude-r1.scope")).toEqual({});
+    expect(propsOf(b, "t3code-claude-r1.scope")).toEqual(WORKER);
     expect(Number(propsOf(b, "t3code-claude-c1.scope").MemoryLow)).toBeGreaterThan(0);
   });
 
@@ -252,7 +262,7 @@ describe("cgroup warden", () => {
     await run([one]);
     writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
     b.calls.length = 0;
-    await run([{ threadId: "fx-operator", pids: [1801, 1802] }]);
+    await run([{ threadId: "fx-maintainer", pids: [1801, 1802] }]);
     expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
     await run([one]);
     writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
