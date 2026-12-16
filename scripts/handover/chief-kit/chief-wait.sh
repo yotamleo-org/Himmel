@@ -1400,7 +1400,7 @@ sample() {
     fi
     tick_line="$(printf '%s\n' "$raw" | grep '^TICK ' | head -n 1)"
     owed_notifications="$(printf '%s\n' "$raw" | sed -n 's/^ACTION owed-notify=//p' | head -n 1)"
-    owed_unknown=""; ! printf '%s\n' "$raw" | grep -q '^ACTION owed-events=unknown' || owed_unknown=1
+    owed_unknown="$(printf '%s\n' "$raw" | sed -n 's/^ACTION owed-events=unknown.*/1/p' | head -n 1)"
     untracked_lines="$(printf '%s\n' "$raw" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
     if [ -z "$tick_line" ]; then fail_step=no-tick-line; tick_state=fail; return; fi
     bank_word || { fail_step=usage-read; tick_state=fail; return; }
