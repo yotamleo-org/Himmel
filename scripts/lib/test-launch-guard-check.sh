@@ -288,6 +288,11 @@ verdict "$W" "$tmp/adopter" --bogus x; expect "verdict_usage" 2 ""
 verdict "$W" "$tmp/pmain" --ref :0; expect "verdict_ref_index_spelling_refused" 1 "cannot resolve ref to a commit: :0"
 verdict "$W" "$tmp/pmain" --ref --output=x; expect "verdict_ref_option_like_refused" 1 "cannot resolve ref to a commit: --output=x"
 verdict "$W" "$tmp/pmain" --ref HEAD:.claude/settings.json; expect "verdict_ref_blob_spelling_refused" 1 "cannot resolve ref to a commit: HEAD:.claude/settings.json"
+mkdir -p "$tmp/stree/sub^{commit}/scripts/hooks" "$tmp/stree/sub^{commit}/.claude"
+printf '%s\n' 'process.exit(0)' > "$tmp/stree/sub^{commit}/scripts/hooks/wire-hook-bash.mjs"
+cp "$GOOD" "$tmp/stree/sub^{commit}/.claude/settings.json"
+git -C "$tmp/stree" init -q -b main && git -C "$tmp/stree" add -A && git -C "$tmp/stree" commit -q -m init || fail "fixture: stree"
+verdict "$W" "$tmp/stree" --ref HEAD:sub; expect "verdict_ref_subtree_named_like_peel_refused" 1 "cannot resolve ref to a commit: HEAD:sub"
 verdict "$tmp/hm" "$tmp/add-hook-noexec" --ref HEAD
 expect "verdict_ref_head_reads_commit_tree_not_disk_exec_bit" 0 "guarded: project $tmp/add-hook-noexec at HEAD"
 addhook_wt add-hook-mode644
