@@ -544,9 +544,10 @@ check "P3: artifact-mode prompt carries none of the gate markers" "$(markers_in 
 check "FP1: gate asks for (3) impact" "$(grepq "$pp_gpt" -F '(3) impact: who is affected and how often' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'do NOT withhold'" "$(grepq "$pp_gpt" -F 'do NOT withhold' && echo yes || echo no)" "yes"
-check "AC6: diff prompt exempts a change that misses its claimed behaviour from 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'does not deliver the behaviour it claims is at least Important' && grepq "$pp_gpt" -F '"pick the LOWER" does not apply' && echo yes || echo no)" "yes"
-check "AC6: artifact prompt exempts a change that misses its claimed behaviour from 'pick the LOWER'" "$(grepq "$pp_art" -F 'does not deliver the behaviour it claims is at least Important' && grepq "$pp_art" -F '"pick the LOWER" does not apply' && echo yes || echo no)" "yes"
-check "AC6: prompts no longer say Suggestions are auto-filed as deferred issues" "$(grepq "$pp_gpt$pp_art" -F 'auto-filed as deferred issues' && echo yes || echo no)" "no"
+check "AC6: diff prompt exempts a change that misses its claimed behaviour from 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER — downgrade, do not drop. EXCEPTION: a change that does not deliver the behaviour it claims is at least Important' && grepq "$pp_gpt" -F '"pick the LOWER" does not apply' && echo yes || echo no)" "yes"
+check "AC6: artifact prompt exempts a change that misses its claimed behaviour from 'pick the LOWER'" "$(grepq "$pp_art" -F 'pick the LOWER — downgrade, do not drop. EXCEPTION: a change that does not deliver the behaviour it claims is at least Important' && grepq "$pp_art" -F '"pick the LOWER" does not apply' && echo yes || echo no)" "yes"
+stale_rc=0; grepq "$pp_gpt$pp_art" -F 'auto-filed as deferred issues' || stale_rc=$?
+check "AC6: both prompts name the review ledger and neither says Suggestions are auto-filed as deferred issues" "$(grepq "$pp_gpt" -F 'recorded fix or drop decision in the review ledger' && grepq "$pp_art" -F 'recorded fix or drop decision in the review ledger' && [ "$stale_rc" = 1 ] && echo yes || echo no)" "yes"
 check "P5: gate names removed or weakened guard" "$(grepq "$pp_gpt" -F 'removed or weakened guard' && echo yes || echo no)" "yes"
 check "P5: gate accepts a [context] line citation" "$(grepq "$pp_gpt" -F 'or a [context] line' && echo yes || echo no)" "yes"
 pp_sec="$(printf '%s' "$DIFF" | bash "$CFP" --model x/y --slug s --perspective-file "$HERE/perspectives/outside-security.md" --print-prompt 2>/dev/null)"
@@ -1217,10 +1218,11 @@ done
 i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
     print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
-i6_strip "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate"
-i6_strip "$tmp/i6-base.argv" > "$tmp/i6-base.argv.nogate"
+i6_ok=yes
+i6_strip "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate" || i6_ok=no
+i6_strip "$tmp/i6-base.argv" > "$tmp/i6-base.argv.nogate" || i6_ok=no
 check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets and the two bullets the acceptance tie-break rewrote" \
-    "$([ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv.nogate" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
+    "$([ "$i6_ok" = yes ] && [ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv.nogate" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
 check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
 
 pl() {
