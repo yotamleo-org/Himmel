@@ -130,6 +130,14 @@ check_eq "a changed graph.json rc 0" 0 "$PUB_RC"
 if [ "$(tip)" != "$SAME_TIP" ]; then ok "a changed graph.json with the same built_at_commit moves the tip"; else bad "tip did not move for a changed graph.json: $PUB_OUT"; fi
 check_has "a changed graph.json is published" "publish-graph-channel: published graph-data $(tip) (built at $SEED_SHA)" "$PUB_OUT"
 
+REPLACED_TIP="$(tip)"
+git -C "$WT" replace "$REPLACED_TIP" "$SAME_TIP"
+printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":2}\n' "$SEED_SHA" > "$SRC/graph.json"
+run_publish
+git -C "$WT" replace -d "$REPLACED_TIP" >/dev/null
+check_eq "a publish past a replaced tip rc 0" 0 "$PUB_RC"
+if [ "$(tip)" != "$REPLACED_TIP" ]; then ok "a replacement object does not make a changed graph look unchanged"; else bad "a replaced tip skipped the publish: $PUB_OUT"; fi
+
 OTHER="$TMP/other"
 git init --quiet "$OTHER"
 OTHER_TIP="$(tip)"
@@ -186,7 +194,8 @@ gate_refuses "a parentless tip bound for another ref is refused"
 CHILD="$(gitq -C "$WT" commit-tree "$ORPH4^{tree}" -p "$ORPH4" -m child)"
 gate "${CHILD:?}" refs/heads/graph-data
 gate_refuses "unrelated history with a parent is refused for graph-data"
-SHALLOW="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)/shallow"
+gd="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)" && [ -n "$gd" ] || exit 1
+SHALLOW="$gd/shallow"
 printf '%s\n' "$CHILD" > "$SHALLOW"
 check_eq "the shallow boundary is in place" true "$(git -C "$WT" rev-parse --is-shallow-repository)"
 gate "$CHILD" refs/heads/graph-data

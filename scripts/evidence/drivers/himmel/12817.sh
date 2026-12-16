@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # evidence: The pre-push comment gate passes a parentless commit bound for refs/heads/graph-data, so the graph publish is no longer refused; the publish suite still refuses bad tips, other refs and comment or ticket violations.
 # not-shown: a real publish to the hosted graph-data branch, which needs the operator's station and remote write access
-# mutate: scripts/graphify/test-publish-graph-channel.sh:178
+# mutate: scripts/graphify/test-publish-graph-channel.sh:186
 set -u
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_SHALLOW_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_CEILING_DIRECTORIES GIT_SUPER_PREFIX GIT_TEMPLATE_DIR XDG_CONFIG_HOME || exit 1
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
