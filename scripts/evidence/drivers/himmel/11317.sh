@@ -16,7 +16,7 @@ for n in timeout gtimeout; do
     [ "$(PATH="$w/stub:$PATH" command -v "$n")" = "$w/stub/$n" ] || { echo "setup: stub $n does not shadow PATH"; exit 2; }
 done
 
-if ! git rev-parse --git-dir >/dev/null 2>&1; then
+if [ ! -e .git ]; then
     { git init -q . && git remote add origin https://github.com/o/r.git; } || { echo "setup: no git checkout"; exit 2; }
 fi
 
