@@ -24,6 +24,8 @@ fi
 . "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
+# shellcheck source=../../lib/proc-query.sh
+. "$HERE/../../lib/proc-query.sh" || exit 2
 JQ_W='def W: .workers;'
 
 usage() {
@@ -123,7 +125,7 @@ fleet_metadata() (
                 [ "$(printf '%s\n' "$control" | jq -r .target)" = "$target" ] || { echo 'fleet-manifest: conflicting target' >&2; exit 1; }
                 family=$(printf '%s\n' "$control" | jq -r .family) || exit 1
             else
-                family=$(cat /proc/sys/kernel/random/uuid) || exit 1
+                family=$(proc_uuid) || exit 1
                 control=$(jq -nc --arg f "$family" --arg t "$now" --argjson n "$target" \
                     '{schema:1,family:$f,mode:"paused",generation:1,target:$n,updated:$t,reason:"initialized"}') || exit 1
                 printf '%s\n' "$control" | atomic_write "$anchor" || { echo 'fleet-manifest: cannot write anchor' >&2; exit 1; }

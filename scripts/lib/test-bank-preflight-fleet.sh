@@ -891,9 +891,9 @@ wave() {
   wave_slots="$(mktemp -d "$W/slots-$label.XXXXXX")" || exit 1
   : > "$W/err.log"; rm -f "$W/go-$label"
   for i in 1 2 3 4 5 6 7 8 9 10 11; do
-    sleep 300 & callers+=("$!")
+    sleep 300 & callers+=("$!"); local cpid="$!"
     ( while [ ! -e "$W/go-$label" ]; do sleep 0.01; done
-      run_pf "$wave_slots" "$ps" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="HIMMEL-t98$i-$label" CADENCE_USAGE_CALLER_PID="$!" > "$W/out-$label-$i"
+      run_pf "$wave_slots" "$ps" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="HIMMEL-t98$i-$label" CADENCE_USAGE_CALLER_PID="$cpid" > "$W/out-$label-$i"
     ) & pids+=("$!")
   done
   ( sleep 300; for i in "${pids[@]}"; do kill "$i" 2>/dev/null; done ) & local watchdog=$!
@@ -1020,6 +1020,12 @@ got="$(f_line "$W/psf-7")"
 check "F-norefuse a paused family on a plain read is not refused" PROCEED "$(cat "$W/f.out")"
 check "F-norefuse the line says mode=paused" 1 "$(printf '%s\n' "$got" | grep -c 'mode=paused')"
 printf '{"policy":{"HIMMEL_FLEET_CAP":4}}\n' > "$HOME/.himmel/config.json"
+
+mkdir -p "$W/uu-bin"
+printf '#!/bin/sh\necho 00000000-0000-4000-8000-00000000ABCD\n' > "$W/uu-bin/uuidgen"; chmod +x "$W/uu-bin/uuidgen"
+mkdir -p "$W/uu"
+PROC_QUERY_PORTABLE=1 PATH="$W/uu-bin:$PATH" bash "$FRT" control init "$W/uu/chief.fleet.json" --target 5 >/dev/null 2>&1
+check "F-uuid control init takes its family from uuidgen when procfs is unusable, lowercased" 00000000-0000-4000-8000-00000000abcd "$(jq -r '.family // empty' "$W/uu/fleet-control.json" 2>/dev/null)"
 
 echo "--- $PASS passed, $FAIL failed ---"
 [ "$FAIL" -eq 0 ]
