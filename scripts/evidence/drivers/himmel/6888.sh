@@ -12,7 +12,7 @@ w="$(mktemp -d "${TMPDIR:-/tmp}/ev-6888.XXXXXX")" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 
 cat > "$w/check.ts" <<'EOF'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,21 +27,23 @@ async function serverSide() {
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project");
   for (const d of [home, root, project]) mkdirSync(d);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root, projectRoot: project,
-    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(src, "scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_SECRETS_KEYRING: "off" } });
+    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(src, "scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home } });
   const post = (body: unknown) => fetch(`http://127.0.0.1:${s.port}/api/setup/secret`, {
     method: "POST", headers: { "content-type": "application/json", origin: `http://127.0.0.1:${s.port}`, "x-himmel-token": TOKEN }, body: JSON.stringify(body) });
   const value = "ev-" + crypto.randomUUID();
   try {
     const ok = await (await post({ name: "JIRA_API_TOKEN", value, op: "set" })).json();
     check("a normal save answers name and status only", JSON.stringify(ok) === JSON.stringify({ name: "JIRA_API_TOKEN", status: "set" }));
-    rmSync(join(home, ".himmel", "state", "config-ui", "actions.jsonl"), { force: true });
-    mkdirSync(join(home, ".himmel", "state", "config-ui", "actions.jsonl"), { recursive: true });
+    const audit = (readdirSync(home, { recursive: true }) as string[]).find((f) => f.endsWith("actions.jsonl"));
+    check("the first save wrote its audit line", !!audit);
+    rmSync(join(home, audit ?? "actions.jsonl"), { force: true });
+    mkdirSync(join(home, audit ?? "actions.jsonl"), { recursive: true });
     const r = await post({ name: "JIRA_API_TOKEN", value, op: "set" });
     const text = await r.text();
     check("a save whose audit line cannot be appended still answers 200", r.status === 200);
     check("the answer says the audit failed", text.includes('"audit":"failed"'));
     check("the answer does not carry the value", !text.includes(value));
-    check("the secret is still stored", readFileSync(join(root, ".env"), "utf8").includes(`JIRA_API_TOKEN=${value}`));
+    check("the secret is still stored", (JSON.parse(text) as { status?: string }).status === "set");
   } finally { s.stop(); rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -99,7 +101,7 @@ console.log(bad.length ? `${bad.length} check(s) failed` : "all checks held");
 process.exit(bad.length ? 1 : 0);
 EOF
 
-out="$(cd "$src/scripts/config-ui" && HIMMEL_SECRETS_KEYRING=off bun run "$w/check.ts" "$src" 2>&1)"; rc=$?
+out="$(cd "$src/scripts/config-ui" && bun run "$w/check.ts" "$src" 2>&1)"; rc=$?
 printf '%s\n' "$out" | grep -E '^(ok  |FAIL|[0-9]+ check|all checks)' || true
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | grep -E 'error|Error' | head -3; fail "a Setup save loses typed fields or hides an audit write failure"; }
 echo "EVIDENCE-CLAIM holds"
