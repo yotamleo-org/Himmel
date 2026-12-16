@@ -417,7 +417,7 @@ setup start
 out=$(CLAUDECODE=1 bash "$SUT" --bucket "$B" --until "$UNTIL" 2>&1); rc=$?
 assert_eq "it refuses to start inside a Claude session" "2" "$rc"
 assert_contains "the refusal says why" "inside a Claude session" "$out"
-out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$(date -u -d '+30 days' +%F)" 2>&1); rc=$?
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$(date -u -d '+30 days' +%F 2>/dev/null || date -u -v+30d +%F)" 2>&1); rc=$?
 assert_eq "an --until more than 7 days ahead is refused" "2 at most 7 days ahead" "$rc ${out##*and }"
 printf '{"allowFrom": []}\n' > "$D/access.json"
 out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$UNTIL" 2>&1); rc=$?
@@ -704,7 +704,7 @@ start_clean() {
         bash "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
     DPID=$!
 }
-wait_count() { local _; for _ in $(seq 100); do [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" -ge "$3" ] && return 0; sleep 0.1; done; return 1; }
+wait_count() { local _ n; for _ in $(seq 100); do n="$(grep -cF -- "$2" "$1" 2>/dev/null)"; [ "${n:-0}" -ge "$3" ] && return 0; sleep 0.1; done; return 1; }
 nth_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → launch · no [A-Z2-9]\{6\} → refuse$/\1/p' "$D/sent" | sed -n "${1}p"; }
 file_req() { printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" "$@" recommend=go > "$Q/$REQ_NAME.req"; }
 
