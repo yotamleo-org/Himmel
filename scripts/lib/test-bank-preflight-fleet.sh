@@ -882,7 +882,7 @@ err_has "(B1z) ... after its 8 tries, read as decimal" 'after 8 retries'
 kill "$b1_holder" 2>/dev/null; wait "$b1_holder" 2>/dev/null
 
 wave() {
-  local label="$1" cap="$2" i ps
+  local label="$1" cap="$2" i ps cpid
   local -a pids=() callers=()
   ps="$W/ps-$label"
   printf '{"policy":{"HIMMEL_FLEET_CAP":%s}}\n' "$cap" > "$HOME/.himmel/config.json"
@@ -891,9 +891,9 @@ wave() {
   wave_slots="$(mktemp -d "$W/slots-$label.XXXXXX")" || exit 1
   : > "$W/err.log"; rm -f "$W/go-$label"
   for i in 1 2 3 4 5 6 7 8 9 10 11; do
-    sleep 300 & callers+=("$!")
+    sleep 300 & callers+=("$!"); cpid="$!"  # bash 3.2 reports the subshell's own pid as $! inside ( ... ) &, so the caller pid is taken here
     ( while [ ! -e "$W/go-$label" ]; do sleep 0.01; done
-      run_pf "$wave_slots" "$ps" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="HIMMEL-t98$i-$label" CADENCE_USAGE_CALLER_PID="$!" > "$W/out-$label-$i"
+      run_pf "$wave_slots" "$ps" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="HIMMEL-t98$i-$label" CADENCE_USAGE_CALLER_PID="$cpid" > "$W/out-$label-$i"
     ) & pids+=("$!")
   done
   ( sleep 300; for i in "${pids[@]}"; do kill "$i" 2>/dev/null; done ) & local watchdog=$!

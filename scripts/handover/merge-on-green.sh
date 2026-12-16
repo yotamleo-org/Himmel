@@ -2677,7 +2677,7 @@ _restart_probe() {
     local out rc=0 bucket name epoch extra bad=0 seen=0 pending=0 red=0 new=0 names="" red_names="" floor int_re='^-?[0-9]+$'
     RP_READ=0; RP_PENDING=0; RP_RED=0; RP_NEW=0; RP_NAMES=""; RP_RED_NAMES=""
     out=$(GH_READ_TIMEOUT="$RESTART_READ_SECS" "$GH_READ_BIN" pr checks "$pr_num" --repo "$nwo" --required --json name,bucket,completedAt \
-        --jq '.[] | "\(.bucket)\t\(.name)\t\(if .bucket == "pending" then -1 else (.completedAt | fromdateiso8601) end)"' 2>/dev/null) || rc=$?
+        --jq '.[] | "\(.bucket)\t\(.name)\t\(if .bucket == "pending" then -1 else (if (.completedAt | type) == "string" and (.completedAt | startswith("0001-01-01T")) then -62135596800 else (.completedAt | fromdateiso8601) end) end)"' 2>/dev/null) || rc=$?
     [ "$rc" -eq 0 ] && [ -n "$out" ] || return 0
     floor=$((GATE_GREEN_EPOCH - RESTART_SKEW_SECS))
     while IFS=$'\t' read -r bucket name epoch extra; do

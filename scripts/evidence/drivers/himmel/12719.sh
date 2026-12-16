@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# evidence: on a non-Linux host the shell-test plan skips the chief-wait-stream suite with its Linux-procfs reason instead of running it, while the same plan on Linux still lists it as a suite to run
+# mutate: scripts/ci/run-shell-tests.sh:457
+# not-shown: a real macOS run of the other suites changed here (merge-on-green-b agy copy re-sign, impacted-suites fast-local slot loader, fleet-manifest uuid fallback), which only a Darwin host exercises
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+. scripts/lib/prim.sh || { echo "setup: no prim.sh"; exit 2; }
+w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
+trap 'rm -rf "$w"' EXIT
+suite=scripts/handover/chief-kit/test-chief-wait-stream.sh
+
+plan() {
+    printf '#!/bin/sh\nif [ "$1" = -s ]; then echo %s; else exec /usr/bin/uname "$@"; fi\n' "$1" > "$w/uname"
+    chmod +x "$w/uname"
+    PATH="$w:$PATH" bash scripts/ci/run-shell-tests.sh --list scripts/handover/chief-kit 2>&1 | grep -F "$suite"
+}
+
+echo "plan on a Darwin host"
+darwin="$(plan Darwin)"
+echo "  $(printf '%s' "$darwin" | cut -c1-110)"
+echo "plan on a Linux host"
+linux="$(plan Linux)"
+echo "  $(printf '%s' "$linux" | cut -c1-110)"
+
+case "$darwin" in "[SKIP] $suite"*) ;; *) fail "the Darwin plan does not skip the suite" ;; esac
+case "$darwin" in *procfs*) ;; *) fail "the Darwin skip names no procfs reason" ;; esac
+case "$linux" in "[SKIP]"*) fail "the Linux plan skips the suite" ;; esac
+[ -n "$linux" ] || fail "the Linux plan does not list the suite"
+echo "EVIDENCE-CLAIM holds"
+exit 0

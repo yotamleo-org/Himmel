@@ -933,6 +933,8 @@ mk_marker() {
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 MOG_AGY_DIR="$MOG_SUITE_TMP/agy-chain"; mkdir -p "$MOG_AGY_DIR"
 cp "$(command -v bash)" "$MOG_AGY_DIR/agy"
+# macOS kills a copied platform binary (SIGKILL, rc 137) until it is re-signed ad hoc
+[ "$(uname -s)" != Darwin ] || codesign --force --sign - "$MOG_AGY_DIR/agy" >/dev/null 2>&1
 # shellcheck disable=SC2317,SC2329  # _as_agy is invoked indirectly, through MOG_WRAP
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
