@@ -26,6 +26,7 @@ ran_green() { [ "$rc" -eq 0 ] && grep -Fq '[PASS]' <<< "$out"; }
 
 tmp=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+while IFS= read -r v; do unset "$v"; done <<< "$(git rev-parse --local-env-vars)"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 home="$tmp/home"
