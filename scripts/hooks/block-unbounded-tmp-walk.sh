@@ -1154,21 +1154,21 @@ check_text() {
                             hs=1
                             i=$((i + 2))
                             ;;
-                        env:--c*=* | sudo:--chdir=*)
+                        env:--c*=* | sudo:--chd*=*)
                             walk_level "$wlv" "${TW[i]#*=}"
                             wlv=$LV
                             wl=1
                             i=$((i + 1))
                             ;;
-                        env:--c* | sudo:-D | sudo:--chdir)
+                        env:--c* | sudo:-D | sudo:--chd*)
                             walk_level "$wlv" "${TW[i + 1]:-}"
                             wlv=$LV
                             wl=1
                             i=$((i + 2))
                             ;;
-                        env:--u*=* | env:--a*=* | time:--f*=* | time:--o*=*) i=$((i + 1)) ;;
+                        env:--u*=* | env:--a*=* | env:--e*=* | time:--f*=* | time:--o*=* | timeout:--k*=* | timeout:--s*=* | stdbuf:--[ioe]*=* | nice:--a*=* | ionice:--[cpu]*=* | sudo:--cl*=* | sudo:--co*=* | sudo:--chr*=* | sudo:--g*=* | sudo:--ho*=* | sudo:--o*=* | sudo:--pro*=* | sudo:--ro*=* | sudo:--t*=* | sudo:--u*=* | xargs:--a*=* | xargs:--d*=* | xargs:--max-[acp]*=* | xargs:--pr*=* | watch:--i*=* | watch:--eq*=* | watch:--s*=*) i=$((i + 1)) ;;
                         time:-[fo]?* | time:-[!-]*[fo]?*) i=$((i + 1)) ;;
-                        timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after | env:--u* | env:--a* | stdbuf:-i | stdbuf:-o | stdbuf:-e | stdbuf:--input | stdbuf:--output | stdbuf:--error | nice:-n | nice:--adjustment | ionice:-c | ionice:--class | ionice:-n | ionice:--classdata | ionice:-p | ionice:--pid | ionice:-P | ionice:--pgid | ionice:-u | ionice:--uid | sudo:-u | sudo:--user | sudo:-g | sudo:--group | sudo:-h | sudo:--host | sudo:-p | sudo:--prompt | sudo:-r | sudo:--role | sudo:-t | sudo:--type | sudo:-U | sudo:--other-user | sudo:-R | sudo:--chroot | sudo:-C | sudo:--close-from | xargs:-I | xargs:-d | xargs:--delimiter | xargs:-E | xargs:-a | xargs:--arg-file | xargs:-s | xargs:--max-chars | xargs:-n | xargs:--max-args | xargs:-L | xargs:--max-lines | xargs:-P | xargs:--max-procs | watch:-n | watch:--interval | time:-f | time:-o | time:-[!-]*[fo] | time:--f* | time:--o*) i=$((i + 2)) ;;
+                        timeout:-s | timeout:-k | stdbuf:-i | stdbuf:-o | stdbuf:-e | nice:-n | ionice:-c | ionice:-n | ionice:-p | ionice:-P | ionice:-u | sudo:-u | sudo:-g | sudo:-h | sudo:-p | sudo:-r | sudo:-t | sudo:-U | sudo:-R | sudo:-C | xargs:-I | xargs:-d | xargs:-E | xargs:-a | xargs:-s | xargs:-n | xargs:-L | xargs:-P | watch:-n | time:-f | time:-o | time:-[!-]*[fo] | timeout:--k* | timeout:--s* | stdbuf:--[ioe]* | nice:--a* | ionice:--[cpu]* | sudo:--cl* | sudo:--co* | sudo:--chr* | sudo:--g* | sudo:--ho* | sudo:--o* | sudo:--pro* | sudo:--ro* | sudo:--t* | sudo:--u* | xargs:--a* | xargs:--d* | xargs:--max-[acp]* | xargs:--pr* | watch:--i* | watch:--eq* | watch:--s* | env:--u* | env:--a* | env:--e* | time:--f* | time:--o*) i=$((i + 2)) ;;
                         *) i=$((i + 1)) ;;
                     esac
                     if [ "$hs" = 1 ]; then
