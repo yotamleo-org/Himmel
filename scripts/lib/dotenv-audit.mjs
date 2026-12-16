@@ -69,7 +69,6 @@ export function auditDotenv(root) {
   const registry = join(root, 'scripts/lib/vms.json');
   if (existsSync(registry)) {
     for (const vm of Object.values(JSON.parse(readFileSync(registry, 'utf8')))) {
-      if (vm.kind === 'station') continue;
       if (!vm.user && KEY.test(vm.user_env ?? '')) used.add(vm.user_env);
       if (KEY.test(vm.pass_env ?? '')) used.add(vm.pass_env);
     }

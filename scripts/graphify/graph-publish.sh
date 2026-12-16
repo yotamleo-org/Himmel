@@ -3,11 +3,11 @@
 # graph to the tracked graphify-out/ artifacts.
 #
 # WHY: graphify-out/graph.json + GRAPH_REPORT.md are meant to be TRACKED
-# (win2/weak stations pull the graph instead of
+# (weak stations pull the graph instead of
 # re-extracting — extraction is LLM-backed spend). But nothing PUBLISHES a
 # locally-refreshed graph: refresh-graph-map.sh only regenerates
 # graphify-out/ on disk; someone still has to
-# `git add` + push + PR it, and that step is easy to forget. win2 then pulls
+# `git add` + push + PR it, and that step is easy to forget. Such a station then pulls
 # an arbitrarily stale shipped graph whose freshness guard misreads mtime as
 # FRESH (checkout time, not content age — see check-graph-freshness.sh and
 # the manifest.json mtime caveat).
@@ -224,7 +224,7 @@ Security reviewed: ad-hoc
 Generated-by: scripts/graphify/graph-publish.sh"
 pr_body="## Summary
 
-Publishes a refreshed graphify-out/graph.json + GRAPH_REPORT.md for **${corpus}** so stations without the resources to re-extract (e.g. win2) pull current structure instead of an arbitrarily stale shipped graph.
+Publishes a refreshed graphify-out/graph.json + GRAPH_REPORT.md for **${corpus}** so stations without the resources to re-extract pull current structure instead of an arbitrarily stale shipped graph.
 
 ## Files changed
 

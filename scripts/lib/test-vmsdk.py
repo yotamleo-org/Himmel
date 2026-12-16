@@ -126,6 +126,14 @@ class _FakeClient:
         self.closed = True
 
 
+def _windows_guest_registry():
+    """The real registry plus a windows guest, which it does not carry."""
+    reg = json.loads(vmsdk._REGISTRY.read_text())
+    reg["winguest"] = {"os": "windows", "ssh_port": 2223,
+                       "user_env": "windows_vm_user", "pass_env": "windows_vm_pass"}
+    return mock.patch.object(vmsdk, "_load_registry", return_value=reg)
+
+
 class TestConstruction(unittest.TestCase):
     def _env(self, **kw):
         base = {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}
@@ -202,6 +210,29 @@ class TestConstruction(unittest.TestCase):
                     vmsdk.VM("ubuntu_new")
         self.assertIn("ubuntu_vm_pass", str(cm.exception))
 
+    def test_vm_entry_back_compat_unchanged(self):
+        """A registry entry with NO literal 'user' key gets loopback host/port
+        and user_env/pass_env auth.
+        Uses a throwaway registry (not the real ubuntu_new entry, which now
+        carries a literal 'user' — see TestConstruction's literal-precedence
+        tests for that) so this stays a pure back-compat check."""
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        reg_path = Path(tmp) / "vms.json"
+        reg_path.write_text(json.dumps({
+            "plainvm": {"os": "ubuntu", "ssh_port": 2222,
+                        "user_env": "ubuntu_vm_user", "pass_env": "ubuntu_vm_pass"},
+        }))
+        with mock.patch.dict(os.environ,
+                             {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False):
+            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
+                vm = vmsdk.VM("plainvm", registry_path=str(reg_path))
+        self.assertEqual(vm.host, "127.0.0.1")
+        self.assertEqual(vm.port, 2222)
+        self.assertEqual(vm.user, "osboxes")
+        self.assertEqual(vm.password, "pw")
+
 
 class TestLifecycleExec(unittest.TestCase):
     def _vm(self):
@@ -231,7 +262,8 @@ class TestLifecycleExec(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"windows_vm_user": "demo", "windows_vm_pass": "pw"}, clear=False):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                vm = vmsdk.VM("win11_base_himmel")
+                with _windows_guest_registry():
+                    vm = vmsdk.VM("winguest")
         with self.assertRaises(vmsdk.VMError):
             vm.run("whoami", sudo=True)
 
@@ -381,13 +413,6 @@ class TestVmLease(unittest.TestCase):
             self._vm().ssh()
         self.assertEqual(self.events, ["take ubuntu_new"])
 
-    def test_station_ssh_takes_nothing(self):
-        vm = self._vm("win2")
-        with self._fake_ssh(), \
-             mock.patch.object(vmsdk, "_read_ssh_config_text", return_value="Host win2\n  User u\n"):
-            vm.ssh()
-        self.assertEqual(self.events, [])
-
     def test_down_drops_after_the_readback(self):
         self._down(self._vm())
         self.assertEqual(self.events, ["readback", "drop ubuntu_new"])
@@ -441,7 +466,7 @@ class TestLeaseScopePin(unittest.TestCase):
                         vm = vmsdk.VM(name)
                     except vmsdk.VMError:
                         vm = None
-                builds = vm is not None and vm.kind != "station"
+                builds = vm is not None
                 scope = vmsdk.subprocess.run(["bash", _LEASE_SH, "scope", name], env=sub_env,
                                              capture_output=True, text=True, timeout=30).stdout.strip()
                 self.assertEqual(scope == "save", builds, f"scope={scope!r}")
@@ -643,7 +668,8 @@ class TestClone(unittest.TestCase):
                 vm.clone_himmel()
 
     def test_clone_windows_refuses_rather_than_put_the_token_on_a_command_line(self):
-        vm = self._vm("win11_base_himmel")
+        with _windows_guest_registry():
+            vm = self._vm("winguest")
         with mock.patch.object(vm, "run", return_value=(0, "")) as run:
             with self.assertRaises(vmsdk.VMError) as cm:
                 vm.clone_himmel(ref="main", depth=1)
@@ -874,7 +900,8 @@ class TestProvisionE2E(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"windows_vm_user": "demo", "windows_vm_pass": "pw"}, clear=False):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                return vmsdk.VM("win11_base_himmel")
+                with _windows_guest_registry():
+                    return vmsdk.VM("winguest")
 
     def test_provision_ubuntu_shells_setup_script(self):
         vm = self._ubuntu()
@@ -1190,7 +1217,8 @@ class TestCLI(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"windows_vm_user": "d", "windows_vm_pass": "p"}, clear=False):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                rc = vmsdk.main(["win11_base_himmel", "e2e"])
+                with _windows_guest_registry():
+                    rc = vmsdk.main(["winguest", "e2e"])
         self.assertEqual(rc, 4)
 
     def test_baseline_prints_indicator(self):
@@ -1233,15 +1261,6 @@ class TestCLI(unittest.TestCase):
                      mock.patch.object(vmsdk.VM, "clone_himmel") as c:
                     rc = vmsdk.main(["ubuntu_new", "clone"])
         self.assertEqual(rc, 1)
-        c.assert_not_called()
-
-    def test_clone_refuses_a_station(self):
-        with mock.patch.dict(os.environ,
-                             {"windows_vm_user": "w", "windows_vm_pass": "p"}, clear=False):
-            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                with mock.patch.object(vmsdk.VM, "clone_himmel") as c:
-                    rc = vmsdk.main(["win2", "clone"])
-        self.assertNotEqual(rc, 0)
         c.assert_not_called()
 
 
@@ -1359,13 +1378,6 @@ class TestKnownHostsReset(unittest.TestCase):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
                 return vmsdk.VM(name)
 
-    def _station(self):
-        reg = Path(self.home) / "vms.json"
-        reg.write_text(json.dumps({"teststation": {
-            "os": "windows", "kind": "station", "host": "teststation",
-            "auth": "key", "user": "testuser", "repo_path": "~/repo/himmel"}}))
-        return vmsdk.VM("teststation", registry_path=str(reg))
-
     def _pipe(self, vm):
         calls = []
         def fake_run(argv, **kwargs):
@@ -1400,16 +1412,10 @@ class TestKnownHostsReset(unittest.TestCase):
         self.assertEqual(toks[toks.index("-i") + 1], (spaced / ".ssh/id_ed25519").as_posix())
 
     def test_options_never_disable_host_key_checking(self):
-        for vm in (self._vm(), self._station()):
-            pipe = self._pipe(vm)
-            self.assertNotIn("/dev/null", pipe)
-            self.assertIsNone(re.search(r"StrictHostKeyChecking[= ]+(no|off)\b", pipe))
-            self.assertNotIn(str(self.station_kh), pipe)
-
-    def test_station_kind_builds_no_known_hosts_option(self):
-        pipe = self._pipe(self._station())
-        self.assertNotIn("UserKnownHostsFile", pipe)
-        self.assertIn("StrictHostKeyChecking=accept-new", pipe)
+        pipe = self._pipe(self._vm())
+        self.assertNotIn("/dev/null", pipe)
+        self.assertIsNone(re.search(r"StrictHostKeyChecking[= ]+(no|off)\b", pipe))
+        self.assertNotIn(str(self.station_kh), pipe)
 
     def test_restore_resets_only_that_vms_known_hosts(self):
         self.kh_dir.mkdir(parents=True)
@@ -2598,234 +2604,6 @@ class TestTriggerCLI(unittest.TestCase):
         p.assert_called_once_with("h.md", "~/handover-inbox/h.md")
 
 
-class TestStation(unittest.TestCase):
-    """Physical SSH station entries — kind: "station", key auth
-    via an SSH alias resolved through ~/.ssh/config. All station fixtures use
-    a temp registry (registry_path=) so they never depend on the real
-    scripts/lib/vms.json win2 entry (hermetic, no network)."""
-
-    def setUp(self):
-        import tempfile
-        self.tmp = tempfile.mkdtemp()
-        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
-
-    def _write_registry(self, reg):
-        p = Path(self.tmp) / "vms.json"
-        p.write_text(json.dumps(reg))
-        return str(p)
-
-    def _vm(self, **overrides):
-        spec = {"os": "windows", "kind": "station", "host": "teststation",
-                "auth": "key", "user": "testuser",
-                "repo_path": "~/repo/himmel"}
-        spec.update(overrides)
-        reg_path = self._write_registry({"teststation": spec})
-        return vmsdk.VM("teststation", registry_path=reg_path)
-
-    def test_station_resolves_fields_no_env_needed(self):
-        keep = {"HOME": os.environ["HOME"]} if "HOME" in os.environ else {}
-        with mock.patch.dict(os.environ, keep, clear=True):
-            vm = self._vm()
-        self.assertEqual(vm.kind, "station")
-        self.assertEqual(vm.auth, "key")
-        self.assertEqual(vm.host, "teststation")
-        self.assertIsNone(vm.port)
-        self.assertIsNone(vm.password)
-        self.assertEqual(vm.user, "testuser")
-        self.assertEqual(vm.repo_path, os.path.expanduser("~/repo/himmel"))
-
-    def test_station_missing_host_raises(self):
-        reg_path = self._write_registry({"nohostbox": {"os": "windows", "kind": "station"}})
-        with self.assertRaises(vmsdk.VMError) as cm:
-            vmsdk.VM("nohostbox", registry_path=reg_path)
-        self.assertIn("host", str(cm.exception))
-
-    def test_vm_entry_back_compat_unchanged(self):
-        """Existing (non-station) registry entries with NO literal 'user' key
-        behave as VM entries: kind defaults to "vm", auth
-        defaults to "password", loopback host/port, user_env/pass_env auth.
-        Uses a throwaway registry (not the real ubuntu_new entry, which now
-        carries a literal 'user' — see TestConstruction's literal-precedence
-        tests for that) so this stays a pure back-compat check."""
-        reg_path = self._write_registry({
-            "plainvm": {"os": "ubuntu", "ssh_port": 2222,
-                        "user_env": "ubuntu_vm_user", "pass_env": "ubuntu_vm_pass"},
-        })
-        with mock.patch.dict(os.environ,
-                             {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False):
-            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                vm = vmsdk.VM("plainvm", registry_path=reg_path)
-        self.assertEqual(vm.kind, "vm")
-        self.assertEqual(vm.auth, "password")
-        self.assertEqual(vm.host, "127.0.0.1")
-        self.assertEqual(vm.port, 2222)
-        self.assertEqual(vm.user, "osboxes")
-        self.assertEqual(vm.password, "pw")
-        self.assertIsNone(vm.repo_path)
-
-    def test_ssh_resolves_alias_via_ssh_config_key_auth(self):
-        vm = self._vm()
-        ssh_config_text = (
-            "Host teststation\n"
-            "  HostName 10.0.0.5\n"  # leak-allow: private-lan-ip ssh-config fixture host
-            "  Port 2200\n"
-            "  User testuser\n"
-            "  IdentityFile ~/.ssh/id_ed25519_win2\n"
-        )
-        calls = []
-
-        class _FakeSSH:
-            def set_missing_host_key_policy(self, policy):
-                pass
-            def connect(self, **kw):
-                calls.append(kw)
-            def close(self):
-                pass
-
-        import paramiko
-        with mock.patch.object(vmsdk, "_read_ssh_config_text", return_value=ssh_config_text), \
-             mock.patch.object(paramiko, "SSHClient", return_value=_FakeSSH()):
-            client = vm.ssh()
-        self.assertIsInstance(client, _FakeSSH)
-        self.assertEqual(len(calls), 1)
-        kw = calls[0]
-        self.assertEqual(kw["hostname"], "10.0.0.5")  # leak-allow: private-lan-ip ssh-config fixture host assertion
-        self.assertEqual(kw["port"], 2200)
-        self.assertEqual(kw["username"], "testuser")
-        self.assertIn("id_ed25519_win2", kw["key_filename"])
-        self.assertNotIn("password", kw)
-
-    def test_ssh_falls_back_to_alias_and_registry_user_without_ssh_config(self):
-        """No matching Host block -> resolve to the bare alias / registry user."""
-        vm = self._vm()
-
-        class _FakeSSH:
-            kw = None
-            def set_missing_host_key_policy(self, policy):
-                pass
-            def connect(self, **kw):
-                self.kw = kw
-            def close(self):
-                pass
-
-        fake = _FakeSSH()
-        import paramiko
-        with mock.patch.object(vmsdk, "_read_ssh_config_text", return_value=""), \
-             mock.patch.object(paramiko, "SSHClient", return_value=fake):
-            vm.ssh()
-        self.assertEqual(fake.kw["hostname"], "teststation")
-        self.assertEqual(fake.kw["username"], "testuser")
-        self.assertEqual(fake.kw["port"], 22)
-        self.assertNotIn("password", fake.kw)
-
-    def test_ssh_no_user_anywhere_raises_clear_vmerror(self):
-        """No registry user AND no ssh_config User for the alias -> a clear
-        VMError naming the entry + both places a user can be set, instead of
-        paramiko.connect(username=None) failing cryptically."""
-        vm = self._vm(user=None)
-
-        class _FakeSSH:
-            def set_missing_host_key_policy(self, policy):
-                pass
-            def connect(self, **kw):
-                raise AssertionError("connect() must not be reached when user is unresolved")
-            def close(self):
-                pass
-
-        import paramiko
-        with mock.patch.object(vmsdk, "_read_ssh_config_text", return_value=""), \
-             mock.patch.object(paramiko, "SSHClient", return_value=_FakeSSH()):
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.ssh()
-        msg = str(cm.exception)
-        self.assertIn("teststation", msg)
-        self.assertIn("vms.json", msg)
-        self.assertIn("~/.ssh/config", msg)
-
-    def test_run_uses_station_ssh_no_password(self):
-        vm = self._vm()
-        fake = _FakeClient(rc=0, out="hi\n", err="")
-        with mock.patch.object(vm, "ssh", return_value=fake):
-            rc, out = vm.run("echo hi")
-        self.assertEqual(rc, 0)
-        self.assertIn("hi", out)
-        self.assertIsNone(vm.password)
-
-    def test_sync_repo_station_uses_alias_no_port_no_key_flag(self):
-        vm = self._vm()
-        calls = []
-        def fake_run(argv, **kwargs):
-            calls.append(argv)
-            return mock.Mock(returncode=0, stderr="")
-        with mock.patch.object(vmsdk.subprocess, "run", side_effect=fake_run), \
-             mock.patch.object(vm, "run", return_value=(0, "")):
-            vm.sync_repo(r"C:\Users\x\himmel")
-        pipe = " ".join(str(a) for a in calls[0])
-        self.assertIn("teststation", pipe)
-        self.assertNotIn("ssh -p", pipe)
-        self.assertNotIn("-i ", pipe)
-        self.assertNotIn("@127.0.0.1", pipe)
-        self.assertIn("BatchMode=yes", pipe)
-
-    def test_sync_repo_station_pins_registry_user_at_alias(self):
-        """Registry user must be pinned as user@alias, so sync_repo can't drift
-        from ssh()'s resolved user when the registry user differs from
-        ssh_config's User for the same Host."""
-        vm = self._vm(user="testuser")
-        calls = []
-        def fake_run(argv, **kwargs):
-            calls.append(argv)
-            return mock.Mock(returncode=0, stderr="")
-        with mock.patch.object(vmsdk.subprocess, "run", side_effect=fake_run), \
-             mock.patch.object(vm, "run", return_value=(0, "")):
-            vm.sync_repo(r"C:\Users\x\himmel")
-        pipe = " ".join(str(a) for a in calls[0])
-        self.assertIn("testuser@teststation", pipe)
-
-    def test_sync_repo_station_bare_alias_when_no_registry_user(self):
-        """No registry user -> bare alias, unchanged from the pre-fix shape
-        (ssh_config's own User, if any, still applies via the alias)."""
-        vm = self._vm(user=None)
-        calls = []
-        def fake_run(argv, **kwargs):
-            calls.append(argv)
-            return mock.Mock(returncode=0, stderr="")
-        with mock.patch.object(vmsdk.subprocess, "run", side_effect=fake_run), \
-             mock.patch.object(vm, "run", return_value=(0, "")):
-            vm.sync_repo(r"C:\Users\x\himmel")
-        pipe = " ".join(str(a) for a in calls[0])
-        self.assertNotIn("@teststation", pipe)
-        self.assertIn("teststation", pipe)
-
-    def test_lifecycle_ops_raise_station_lifecycle_error(self):
-        vm = self._vm()
-        ops = [
-            ("up", lambda: vm.up()),
-            ("down", lambda: vm.down()),
-            ("ensure_up", lambda: vm.ensure_up()),
-            ("snapshots", lambda: vm.snapshots()),
-            ("snapshot", lambda: vm.snapshot("clean")),
-            ("restore", lambda: vm.restore("clean")),
-            ("baseline", lambda: vm.baseline("clean")),
-            ("provision", lambda: vm.provision()),
-            ("e2e", lambda: vm.run_e2e()),
-        ]
-        for name, call in ops:
-            with self.subTest(op=name):
-                with self.assertRaises(vmsdk.StationLifecycleError) as cm:
-                    call()
-                self.assertIn("teststation", str(cm.exception))
-                self.assertIsInstance(cm.exception, vmsdk.VMError)
-
-    def test_cli_lifecycle_on_station_exits_1_not_traceback(self):
-        reg_path = self._write_registry({"teststation": {
-            "os": "windows", "kind": "station", "host": "teststation",
-            "auth": "key", "user": "testuser"}})
-        with mock.patch.object(vmsdk, "_REGISTRY", Path(reg_path)):
-            rc = vmsdk.main(["teststation", "up"])
-        self.assertEqual(rc, 1)
-
-
 _GE_FIXTURE = (Path(__file__).resolve().parents[1] / "vm" / "fixtures" / "guest-exec-6266.txt")
 
 
@@ -2878,15 +2656,9 @@ class TestGuestExec(unittest.TestCase):
             vm.guest_exec("true")
         self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
 
-    def test_station_refused_without_running_anything(self):
-        vm = self._vm("win2")
-        with mock.patch.object(vm, "run") as r:
-            with self.assertRaises(vmsdk.VMError):
-                vm.guest_exec("pip install x")
-        r.assert_not_called()
-
     def test_windows_guest_refused(self):
-        vm = self._vm("win11_base_himmel")
+        with _windows_guest_registry():
+            vm = self._vm("winguest")
         with mock.patch.object(vm, "run") as r:
             with self.assertRaises(vmsdk.VMError):
                 vm.guest_exec("whoami")
@@ -2945,7 +2717,8 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.vbox, "_info", return_value=self._showvminfo(self._real_forward())), \
              mock.patch.object(vm, "run", return_value=(3, "")):
             vm.guest_exec("python3 -m venv ~/v")
-        refused = self._vm("win2")
+        with _windows_guest_registry():
+            refused = self._vm("winguest")
         with self.assertRaises(vmsdk.VMError):
             refused.guest_exec("pip install x")
         lines = self.log.read_text().splitlines()
@@ -2953,7 +2726,7 @@ class TestGuestExec(unittest.TestCase):
         self.assertIn("ubuntu_new", lines[0])
         self.assertIn("python3 -m venv ~/v", lines[0])
         self.assertIn("rc=3", lines[0])
-        self.assertIn("win2", lines[1])
+        self.assertIn("winguest", lines[1])
         self.assertIn("refused", lines[1])
 
     def test_multiline_command_stays_one_log_line(self):
@@ -2988,7 +2761,7 @@ class TestGuestExec(unittest.TestCase):
     def test_cli_exec_refused_target_exit_1(self):
         with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
              mock.patch.object(vmsdk.VM, "guest_exec", side_effect=vmsdk.VMError("not a test VM")):
-            rc = vmsdk.main(["win2", "exec", "--", "ls"])
+            rc = vmsdk.main(["ubuntu_new", "exec", "--", "ls"])
         self.assertEqual(rc, 1)
 
 
@@ -3067,7 +2840,9 @@ class TestLiveTestMarker(unittest.TestCase):
         self.assertEqual(self.verb_log.read_text().splitlines(), ["live-test --json"])
 
     def test_a_windows_guest_command_is_sent_unchanged(self):
-        sent, _ = self._sent(self._vm("win11_base_himmel"), "whoami", LTV_FILE=str(_LT_MARKED))
+        with _windows_guest_registry():
+            vm = self._vm("winguest")
+        sent, _ = self._sent(vm, "whoami", LTV_FILE=str(_LT_MARKED))
         self.assertEqual(sent, "whoami")
 
     def test_guest_exec_sends_the_marked_command_and_logs_it_as_sent(self):
