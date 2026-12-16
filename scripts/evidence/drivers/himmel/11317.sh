@@ -12,6 +12,9 @@ for n in timeout gtimeout; do
     printf '#!/bin/sh\necho "%s: stub, not GNU" >&2\nexit 127\n' "$n" > "$w/stub/$n"
     chmod +x "$w/stub/$n"
 done
+for n in timeout gtimeout; do
+    [ "$(PATH="$w/stub:$PATH" command -v "$n")" = "$w/stub/$n" ] || { echo "setup: stub $n does not shadow PATH"; exit 2; }
+done
 
 out="$w/out"
 PATH="$w/stub:$PATH" bash scripts/handover/chief-kit/test-go.sh > "$out" 2>&1 &
