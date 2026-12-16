@@ -28,8 +28,8 @@ has 'does not deliver the behaviour it claims is at least Important' || bad="$ba
 has '"pick the LOWER" does not apply' || bad="$bad exception-not-tied-to-tie-break"
 
 echo "2. the filing line"
-printf '%s\n' "$prompt" | grep -F 'Filtering happens in a LATER pass' | sed 's/^/> /'
 filing="$(printf '%s\n' "$prompt" | grep -F 'Filtering happens in a LATER pass')"
+printf '%s\n' "$filing" | sed 's/^/> /'
 case "$filing" in *'recorded fix or drop decision in the review ledger'*) ;; *) bad="$bad no-ledger-wording-on-filing-line" ;; esac
 has 'auto-filed as deferred issues' && bad="$bad stale-auto-filed-text"
 
