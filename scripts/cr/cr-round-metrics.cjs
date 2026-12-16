@@ -432,16 +432,17 @@ function crSection(from, to) {
   const lines = bundleLines(from, to);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cr-round-metrics."));
   try {
-    return crSectionIn(dir, lines);
+    return crSectionIn(dir, lines, to);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function crSectionIn(dir, lines) {
+function crSectionIn(dir, lines, to) {
   const measure = path.join(HERE, "..", "ci", "cr-first-measure.sh");
+  const cutoff = to === undefined ? [] : ["--until", iso(to).replace(/\.\d+Z$/, "Z")];
   const run = (file) => {
-    const res = cp.spawnSync("bash", [measure, "--bundle", file], { encoding: "utf8", maxBuffer: 1 << 28 });
+    const res = cp.spawnSync("bash", [measure, "--bundle", file, ...cutoff], { encoding: "utf8", maxBuffer: 1 << 28 });
     if (res.status !== 0) fail("cr-first-measure.sh --bundle failed: " + String(res.stderr || res.error || "").trim());
     const h = /^cr-first: heads=(\d+) flagged=(\d+) clean=(\d+) skipped=(\d+) rate_limited=(\d+) absent=(\d+)/m.exec(res.stdout);
     if (!h) fail("cr-first-measure.sh printed no heads line");
@@ -552,7 +553,11 @@ function evalSlices() {
     if (!hasPath(rep, keep.metric)) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
     if (revert && met(revert, revertValue)) return Object.assign(o, { verdict: "revert" });
     if (now < end || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
-    return Object.assign(o, { verdict: met(keep, value) ? "keep" : "revert" });
+    if (!met(keep, value)) return Object.assign(o, { verdict: "revert" });
+    if (revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && revertValue !== null)) {
+      return Object.assign(o, { verdict: "open", unresolvable: "revert guard " + revert.metric + " cannot be evaluated" });
+    }
+    return Object.assign(o, { verdict: "keep" });
   });
 }
 

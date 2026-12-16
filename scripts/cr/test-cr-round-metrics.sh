@@ -413,6 +413,25 @@ check "slice_verdict_keep_revert_open: bundle reviews outside the slice window d
 sed 's/2026-10-01T00:00:00Z/2026-10-25T00:00:00Z/' "$tmp/cr-slice.json" > "$tmp/cr-slice2.json"
 json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/cr-slice2.json" --coderabbit-bundle "$tmp/cr/bundle.jsonl" --pr-files "$tmp/cr/pr-files.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" | grep -m1 '^{')"
 check "slice_verdict_keep_revert_open: a CodeRabbit metric is read from the bundle reviews inside the window" "$(slice_verdict T-1)" "keep"
+cr_verdict() {
+  json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$1" --coderabbit-bundle "$2" --pr-files "$tmp/cr/pr-files.tsv" --core-paths "$tmp/cr/core-paths.txt" --trust-paths "$tmp/cr/trust-paths.txt" | grep -m1 '^{')"
+  slice_verdict T-1
+}
+with_revert() { sed "s|\"window_days\":14}}|\"window_days\":14},\"revert\":$1}|" "$tmp/cr-slice2.json" > "$tmp/cr-guard.json"; }
+with_revert '{"metric":"round_quality.rate","cmp":"<","threshold":1,"relative":true,"baseline_value":null,"window_days":14}'
+check "revert_guard: keep met but the revert baseline is missing is never keep" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
+with_revert '{"metric":"no.such.metric","cmp":"<","threshold":1,"window_days":14}'
+check "revert_guard: keep met but the revert metric is unavailable is never keep" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
+with_revert '{"metric":"b2_total","cmp":">","threshold":100,"window_days":14}'
+check "revert_guard: an evaluable revert line that is not met leaves keep" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "keep"
+cr_review() {
+  printf '{"pr":10,"runs":[{"id":1,"head_sha":"h10","created_at":"2026-11-01T10:00:00Z","conclusion":"success","jobs":[]}],"statuses":%s,"reviews":%s,"rate_limits":[]}\n' "$1" "$2" > "$tmp/cr/bundle-cut.jsonl"
+  sed -n 2p "$tmp/cr/bundle.jsonl" >> "$tmp/cr/bundle-cut.jsonl"
+  cr_verdict "$tmp/cr-slice2.json" "$tmp/cr/bundle-cut.jsonl"
+}
+check "window_cutoff: a review inside the window counts" "$(cr_review '{}' '[{"commit_id":"h10","actionable":3,"submitted_at":"2026-11-08T00:00:00Z"}]')" "keep"
+check "window_cutoff: a review after the window end does not count toward keep" "$(cr_review '{}' '[{"commit_id":"h10","actionable":3,"submitted_at":"2026-11-08T00:00:01Z"}]')" "revert"
+check "window_cutoff: a status after the window end does not count toward keep" "$(cr_review '{"h10":[{"state":"success","description":"Review completed","created_at":"2026-11-09T10:12:00Z"}]}' '[]')" "revert"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

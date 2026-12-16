@@ -24,19 +24,20 @@
 #   completed_at - started_at.
 #
 # Usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE]
-#        cr-first-measure.sh --bundle FILE   (re-analyse a --dump, no API)
+#        cr-first-measure.sh --bundle FILE [--until ISO]   (re-analyse a --dump, no API)
 # Read-only. Any API error exits 1: a measurement with holes is not a number.
 set -uo pipefail
 
-usage() { echo "usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE] | --bundle FILE" >&2; exit 2; }
+usage() { echo "usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE] | --bundle FILE [--until ISO]" >&2; exit 2; }
 
-REPO=""; LIMIT=50; DUMP=""; BUNDLE=""
+REPO=""; LIMIT=50; DUMP=""; BUNDLE=""; UNTIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -R) [ $# -ge 2 ] || usage; REPO="$2"; shift 2 ;;
     --limit) [ $# -ge 2 ] || usage; LIMIT="$2"; shift 2 ;;
     --dump) [ $# -ge 2 ] || usage; DUMP="$2"; shift 2 ;;
     --bundle) [ $# -ge 2 ] || usage; BUNDLE="$2"; shift 2 ;;
+    --until) [ $# -ge 2 ] || usage; UNTIL="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -55,7 +56,14 @@ def started: [.jobs[] | select(.s != null and .c != "skipped")];
 def jobs: started | length;
 def mins: [started[] | select(.e != null) | ((.e | ts) - (.s | ts))] | add // 0 | . / 60;
 def done_status: .state == "success" and ((.description // "") | test("skip"; "i") | not);
+def within($t): $t != null and ($t | ts) <= ($until | ts);
 
+map(if $until == "" then . else
+    .runs |= map(select(within(.created_at)))
+  | .statuses |= map_values(map(select(within(.created_at))))
+  | .reviews |= map(select(within(.submitted_at)))
+  | .rate_limits |= map(select(within(.)))
+  end) |
 map(
   . as $pr
   | ($pr.runs | sort_by(.created_at, .id)) as $runs
@@ -95,7 +103,7 @@ map(
 
 if [ -n "$BUNDLE" ]; then
   [ -f "$BUNDLE" ] || die "no bundle $BUNDLE"
-  jq -rs "$ANALYSE" "$BUNDLE" || die "cannot analyse $BUNDLE"
+  jq -rs --arg until "$UNTIL" "$ANALYSE" "$BUNDLE" || die "cannot analyse $BUNDLE"
   exit 0
 fi
 
@@ -131,7 +139,7 @@ while IFS=$'\t' read -r num branch; do
     statuses="$(jq -c --arg s "$sha" --argjson st "$st" '. + {($s): $st}' <<<"$statuses")"
   done
   reviews="$(ghr api --paginate "repos/$REPO/pulls/$num/reviews?per_page=100" \
-    --jq '.[] | select(.user.login == "coderabbitai[bot]") | {commit_id, actionable: ((.body // "") | capture("Actionable comments posted: (?<n>[0-9]+)").n | tonumber? // 0)}' \
+    --jq '.[] | select(.user.login == "coderabbitai[bot]") | {commit_id, submitted_at, actionable: ((.body // "") | capture("Actionable comments posted: (?<n>[0-9]+)").n | tonumber? // 0)}' \
     | jq -sc .)" || die "PR $num: cannot read reviews"
   limits="$(ghr api --paginate "repos/$REPO/issues/$num/comments?per_page=100" \
     --jq '.[] | select(.user.login == "coderabbitai[bot]" and ((.body // "") | test("Rate Limit Exceeded"))) | .created_at' \
@@ -143,4 +151,4 @@ while IFS=$'\t' read -r num branch; do
 done <<<"$prs"
 
 [ -z "$DUMP" ] || cp "$out" "$DUMP" || die "cannot write $DUMP"
-jq -rs "$ANALYSE" "$out" || die "cannot analyse"
+jq -rs --arg until "$UNTIL" "$ANALYSE" "$out" || die "cannot analyse"
