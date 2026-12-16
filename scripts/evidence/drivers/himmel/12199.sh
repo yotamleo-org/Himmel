@@ -14,7 +14,6 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12199.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" "$w/sys" || exit 2
 
-# A BSD/macOS-style mktemp: -t uses its own system temp dir and never reads TMPDIR.
 # shellcheck disable=SC2016  # the single-quoted lines are the STUB's source, not this shell's
 {
     echo '#!/usr/bin/env bash'
