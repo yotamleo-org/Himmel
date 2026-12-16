@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # check26.sh - the judge phase of ready-check check 26 "Live verification": re-runs each changed driver through the anchor's record.sh --mode verify and appends a row to <git-dir>/verify/check26.jsonl.
-#   check26.sh --pr <N> --head <40 hex> --base <40 hex> --title <title> --keys "<KEY>..." --names <name-status file> [--anchor <dir>] [--git-dir <dir>] [--deadline-at <epoch>] [--cross-repo 0|1] [--dep-pr 0|1]
+#   check26.sh --pr <N> --head <40 hex> --base <40 hex> --title <title> --keys "<KEY>..." --names <name-status file> [--scratch-unavailable] [--anchor <dir>] [--git-dir <dir>] [--deadline-at <epoch>] [--cross-repo 0|1] [--dep-pr 0|1]
 set -u
 
-pr="" head="" base="" title="" keys="" names="" anchor="" gitdir="" deadline_at="" cross=0 dep=0 print_mode=0 usage_err=""
+pr="" head="" base="" title="" keys="" names="" anchor="" gitdir="" deadline_at="" cross=0 dep=0 print_mode=0 usage_err="" scratch_na=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --pr) pr="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
@@ -17,6 +17,7 @@ while [ $# -gt 0 ]; do
         --deadline-at) deadline_at="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --cross-repo) cross="${2:-0}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --dep-pr) dep="${2:-0}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --scratch-unavailable) scratch_na=1; shift ;;
         --print-mode) print_mode=1; shift ;;
         *) usage_err="unknown argument $1"; shift ;;
     esac
@@ -83,6 +84,7 @@ case "$deadline_at" in *[!0-9]*) usage_err="--deadline-at needs digits" ;; esac
 [ -z "$usage_err" ] || finish unread "" "usage ($usage_err)"
 case "$pr" in ''|*[!0-9]*) finish unread "" "usage (--pr needs digits)" ;; esac
 [[ $head =~ ^[0-9a-f]{40}$ ]] || finish unread "" "usage (--head needs 40 hex)"
+[ "$scratch_na" -eq 0 ] || finish unread "" "scratch-unavailable"
 [ -n "$names" ] && [ -f "$names" ] && [ -r "$names" ] || finish unread "" "usage (--names needs a file)"
 [ -n "$gitdir" ] || gitdir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gitdir=""
 [ -n "$gitdir" ] || finish unread "" "usage (cannot resolve the git directory)"

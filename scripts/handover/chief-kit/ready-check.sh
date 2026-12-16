@@ -1883,8 +1883,8 @@ if [ "$ONLY7" -eq 0 ]; then
             case "${READY_CHECK_DEADLINE:-150}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + 10#${READY_CHECK_DEADLINE:-150} )) ;; esac
         fi
         c26_dir=$(mktemp -d "${TMPDIR:?}/ready-check-c26.XXXXXX" 2>/dev/null) || c26_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
-        c26_names=""
-        [ -z "$c26_dir" ] || c26_names="$c26_dir/names"
+        c26_names="" c26_na=""
+        if [ -n "$c26_dir" ]; then c26_names="$c26_dir/names"; else c26_na=1; fi
         c26_base=""
         if [ -n "$c26_names" ] && pr_merge_base && git diff --name-status -M -z "$pr_mb"..."$SHA" > "$c26_names" 2>/dev/null; then  # swallow-ok: a failed write leaves no names file, which the helper reports as unread
             c26_base="$pr_mb"
@@ -1897,7 +1897,7 @@ if [ "$ONLY7" -eq 0 ]; then
             c26_gm=$(bash "$c26_helper" --print-mode --anchor "$(anchor_primary)" 2>/dev/null) || c26_gm=enforce  # swallow-ok: a failed mode read counts as enforce
             c26_rc=0
             c26_out=$(bash "$c26_helper" --pr "$PR" --head "$SHA" --base "$c26_base" --title "$c26_title" --keys "$c26_keys" \
-                --names "$c26_names" --anchor "$(anchor_primary)" ${c26_at:+--deadline-at "$c26_at"} --cross-repo "$c26_cross" --dep-pr "$c26_dep" 2>&1 </dev/null) || c26_rc=$?
+                --names "$c26_names" ${c26_na:+--scratch-unavailable} --anchor "$(anchor_primary)" ${c26_at:+--deadline-at "$c26_at"} --cross-repo "$c26_cross" --dep-pr "$c26_dep" 2>&1 </dev/null) || c26_rc=$?
             printf '%s\n' "$c26_out"
             if [ "$c26_rc" -ne 0 ]; then
                 if [ "$c26_gm" = observe ]; then

@@ -60,9 +60,11 @@ C26_TMP_SAVE="$TMPDIR"
 export TMPDIR="$tmp/no-such-dir"
 rc=0; out="$(run)" || rc=$?
 export TMPDIR="$C26_TMP_SAVE"
-contains "26bt observe: no scratch directory is a WARN, not a blocked GO" "$out" "[WARN] 26. unread usage (--names needs a file) (observe: would fail)"
+contains "26bt observe: no scratch directory is a WARN, not a blocked GO" "$out" "[WARN] 26. unread scratch-unavailable (observe: would fail)"
+notcontains "26bt observe: and it is never reported as a usage error" "$out" "unread usage"
 notcontains "26bt observe: and no FAIL row" "$out" "[FAIL] 26."
 check "26bt observe: the ledger row is unread" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "unread "
+check "26bt observe: and its reason is scratch-unavailable" "$(jq -r '.reason' "$C26_LEDGER")" "scratch-unavailable"
 
 rm -f "$C26_LEDGER" "$C26_ANCHOR/scripts/verify/gate-mode"
 rc=0; out="$(run)" || rc=$?

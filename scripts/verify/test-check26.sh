@@ -301,6 +301,13 @@ check "26ag: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
 OUT="$(PATH="$SUITE/unamebin:$PATH" bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --dep-pr 1 2>&1)"; RC=$?
 has "26ag: a non-Linux host passes a path class that needs no run" "$OUT" "[PASS] 26. not required (dependency-only PR)"
 check "26ag: and exits 0 in enforce" "$RC" "0"
+run --scratch-unavailable
+has "26ch: a caller with no scratch directory is unread scratch-unavailable, not a usage error" "$OUT" "[FAIL] 26. unread scratch-unavailable"
+check "26ch: and exits 1 in enforce" "$RC" "1"
+check "26ch: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
+OUT="$(env -u TMPDIR bash "$CHECK" --pr 7 --head "$HEAD" --base "$C0" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" 2>&1)"; RC=$?
+has "26ci: an unset TMPDIR is unread scratch-unavailable" "$OUT" "[FAIL] 26. unread scratch-unavailable"
+check "26ci: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
 run --cross-repo 1
 has "26ak: a head in another repository is unread fork-pr" "$OUT" "unread fork-pr"
 check "26ak: and ran no side" "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0"
@@ -366,7 +373,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(wc -l < "$STUB_LOG" | tr -d ' ')" -ge 3 ]
 kill -TERM "$cpid" 2>/dev/null
 wait "$cpid" 2>/dev/null
 sleep 0.5
-left=$(pgrep -f "sleep 30" | wc -l | tr -d ' ')
+left=$(pgrep -x -f "sleep 30" | wc -l | tr -d ' ')
 check "26be: TERM leaves no side process alive" "$left" "0"
 check "26be: and removes the scratch dir" "$(find "$SUITE" -maxdepth 1 -name 'check26.*' | wc -l | tr -d ' ')" "0"  # gnu-ok: BSD find has -maxdepth
 
