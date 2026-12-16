@@ -643,7 +643,7 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*) echo
     mut x5 ../mod.sh:2; vrefused "(R-v4) a path outside the tree is mutate-invalid" mutate-invalid
     mkdir -p "$SUITE/awkfail"
     printf '#!/usr/bin/env bash\ncase "$*" in *testdata*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$SUITE/awkfail/awk"; chmod +x "$SUITE/awkfail/awk"
-    PATH="$SUITE/awkfail:$PATH" mut x18 mod.sh:1; vrefused "(R-v4) a failed runtime-file awk never widens the hunk rule" mutate-invalid
+    PATH="$SUITE/awkfail:$PATH" mut x18 mod.sh:2; vrefused "(R-v4) a failed runtime-file awk never widens the hunk rule" mutate-invalid
     mut x6 added.sh:4; vrefused "(R-v4) a bare fi is mutate-invalid" mutate-invalid
     mut x10 branch.py:3; vrefused "(R-v4) a bare Python else is mutate-invalid" mutate-invalid
     mut x11 branch.py:7; vrefused "(R-v4) a Python else with a trailing comment is mutate-invalid" mutate-invalid
