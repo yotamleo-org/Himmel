@@ -37,7 +37,8 @@ mk_repo() {
 
 mk_session() {
     local lane="$1" id="$2" status="$3" pid="$4" branch="$5" wt="${6:-}" extra="${7:-}"
-    local dir="$BRIDGE_ROOT/${lane}-sessions/$id"
+    local root=claudex-sessions; [ "$lane" = glm ] && root=glm-sessions
+    local dir="$BRIDGE_ROOT/$root/$id"
     mkdir -p "$dir"
     node -e '
 const fs=require("fs");

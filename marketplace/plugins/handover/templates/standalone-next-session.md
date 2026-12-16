@@ -8,7 +8,7 @@ resume_cwd: <repo-root>
 
 ## Chief Rulings
 
-A worker on an openrouter or deepseek lane has no `ListAgents`/`SendMessage` reach
+A claudex worker (`scripts/claude-codex`) has no `ListAgents`/`SendMessage` reach
 — its rulings arrive via the inbox hook instead
 (`scripts/hooks/claudex-inbox-hook.sh`, fed by `inbox-send.sh`), delivered as
 `additionalContext` on the next tool result, no operator paste. A native worker
