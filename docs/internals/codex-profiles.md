@@ -106,7 +106,10 @@ Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_C
 `scripts/t3/provider-instances.sh` calls `codex-profiles.sh --list`, then `--check --profile <p>` for each
 name. On `OK codex_<p>` and rc 0 it adds `codex_<p>` with `{"driver":"codex","enabled":true,
 "config":{"homePath":...,"launchArgs":...}}` from `--instance <p>`; an existing entry is never edited,
-and no `_relay` copy is made of a profile `--list` names. `NOT OK` adds nothing and says to run `--apply`; any other outcome writes
+and no `_relay` copy is made of a profile `--list` names. Under `--apply`, an installed home that reads `NOT OK` is first refreshed with
+`codex-profiles.sh --apply --profile <p>` and checked again; a home never installed is not provisioned, and no
+refresh runs when `CODEX_HOME` is a Codex thread's own home. A home still `NOT OK` adds nothing, and
+`himmel-update` reports the step failed. `--dry-run` only says what to run. Any other outcome writes
 nothing and exits 2. Its bypass scan refuses (rc 3, nothing written) any instance whose `launchArgs`
 carry `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
 `sandbox_mode="danger-full-access"` (quoted or not) or `approval_policy=never`.
