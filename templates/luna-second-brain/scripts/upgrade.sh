@@ -860,7 +860,11 @@ process() {
                         plan_row LOCAL-EDIT "$rel" " (vault has local edits since last upgrade — NOT overwritten)"
                         n_local_edit=$((n_local_edit+1))
                     else
-                        plan_row WRITE "$rel"; n_write=$((n_write+1))
+                        conv=""
+                        if [ "$TAKE_ALL" = 1 ] && { has_local_edit "$rel" "$dst" 0 || { [ -n "$prior_kept" ] && [ -e "$dst" ]; }; }; then
+                            conv=" (--take-all: template copy, overwrites local edit)"
+                        fi
+                        plan_row WRITE "$rel" "$conv"; n_write=$((n_write+1))
                         [ "$execute" = 1 ] && { write_file "$src" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
                     fi
                 else

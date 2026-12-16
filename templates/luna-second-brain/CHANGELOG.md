@@ -8,10 +8,10 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.155] — 2026-12-16
+## [0.4.156] — 2026-12-16
 
 ### Added
-- `upgrade.sh --take <rel>` writes the template's copy over one file, and `--take-template` (alias `--take-all`) over every withheld one. A still-valid `--keep` and your own root `CLAUDE.md` stay unless named with `--take`.
+- `upgrade.sh --take <rel>` writes the template's copy over one file, and `--take-template` (alias `--take-all`) over every withheld one. A still-valid `--keep` and your own root `CLAUDE.md` stay unless named with `--take`. A plan row where `--take-all` overwrites a local edit says so.
 - Local overrides: `CLAUDE.local.md` and `*.local` / `*.local.*` files under `scripts/` are never written by an upgrade and are gitignored.
 
 ### Fixed

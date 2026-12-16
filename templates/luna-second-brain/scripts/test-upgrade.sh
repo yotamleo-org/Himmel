@@ -1669,6 +1669,11 @@ for t80_flag in --take --take-all --take-template; do
     assert_eq "T80 $t80_flag: without it the run needs a reconcile" "3" "$rc"
     case "$out" in *"--take <rel>"*"--keep <rel>"*) pass "T80 $t80_flag: the reconcile help names --take and --keep" ;; *) fail "T80 $t80_flag: the reconcile help names --take and --keep" "got: $out" ;; esac
     t80_args=("$t80_flag"); [ "$t80_flag" != --take ] || t80_args+=(docs/guide.md)
+    if [ "$t80_flag" != --take ]; then
+        out=$(run_upgrade --dry-run "$t80_flag" 2>&1)
+        case "$out" in *WRITE*docs/guide.md*"overwrites local edit"*) pass "T80 $t80_flag: the dry-run warns that a local edit is overwritten" ;; *) fail "T80 $t80_flag: the dry-run warns that a local edit is overwritten" "got: $out" ;; esac
+        assert_eq "T80 $t80_flag: the dry-run writes nothing" "$(sha_of_str 'my own note')" "$(sha_of "$V/docs/guide.md")"
+    fi
     run_upgrade --yes "${t80_args[@]}" >/dev/null 2>&1; rc=$?
     assert_eq "T80 $t80_flag: rc" "0" "$rc"
     assert_eq "T80 $t80_flag: the template copy is taken" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
