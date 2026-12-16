@@ -2200,6 +2200,18 @@ test('with the cap at 2, a third spare ask for the same login in 6 hours gets th
   assert.deepEqual(picked(f.run(briefAsk(c))), ['top', 'fable'], 'another login has its own count');
 });
 
+test('verify --no-record reads the ledger for the cap and writes nothing', () => {
+  const f = spareFixture();
+  const args = [...workerVerify(f.brief('b.md'), 'fable'), '--no-record'];
+  const first = f.run(args);
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(f.rows(), []);
+  for (const leg of ['N3', 'N4']) f.run(['ask', '--kind', 'design', '--ticket', 'PROJ-5', '--leg', leg]);
+  const before = readFileSync(f.ledger, 'utf8');
+  assert.equal(f.run(args).status, 1, 'the cap still applies');
+  assert.equal(readFileSync(f.ledger, 'utf8'), before);
+});
+
 test('a verify of a spare route with another key over the cap differs', () => {
   const f = spareFixture();
   for (const n of ['a.md', 'b.md']) f.run(briefAsk(f.brief(n)));

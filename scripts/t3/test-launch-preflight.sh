@@ -444,4 +444,19 @@ echo '{}' > "$T/bad.json"
 run bash "$PF" early-exit "$T/bad.json"
 check "early-exit rejects a non-array" "$rc" 2
 
+mkdir -p "$T/spare/bin"
+jq 'del(.rows[].pending.when_spare?)' "$HERE/../lanes/routing-table.json" > "$T/spare/table.json"
+echo 'bank-preflight: fable_spare=yes left=40.0 reset_in=72h window=fable account=aaaaaaaaaaaaaaaa window_binding=fable' > "$T/spare/reading"
+cat > "$T/spare/bin/bun" <<'STUB'
+#!/usr/bin/env bash
+for m in haiku sonnet opus fable; do echo "$m funded measured weekly used=1% free=99%"; done
+STUB
+chmod +x "$T/spare/bin/bun"
+printf 'ROUTE: design\n\n# ABC-1 a ticket\n' > "$T/spare/brief.md"
+PATH="$T/spare/bin:$PATH" HIMMEL_ROUTE_TABLE="$T/spare/table.json" ROUTE_SPARE_READING_FILE="$T/spare/reading" \
+    HIMMEL_ROUTE_LEDGER="$T/spare/ledger.jsonl" HIMMEL_PROVIDER_HEALTH="$T/spare/health.json" HIMMEL_CLAUDE_LANE='' \
+    run bash "$PF" check "$T/spare/brief.md" --repo "$T/repo" --model fable --effort high
+check "a spare-Fable brief passes the route check" "$rc" 0
+check "the route check writes no ledger row" "$([ -s "$T/spare/ledger.jsonl" ] && echo rows || echo none)" none
+
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
