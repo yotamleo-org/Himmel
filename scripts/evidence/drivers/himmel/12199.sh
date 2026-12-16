@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The judge-GO capture rows of the clear-review-marker tip tests hold where mktemp -t ignores TMPDIR (macOS): the missing-capture row forces the failure itself instead of a bad TMPDIR, and the open-thread rows require the capture to land in the fixture folder and the folder listing to succeed before an empty listing counts as clean.
 # not-shown: a run on a real macOS host under /bin/bash 3.2, which was done by hand on a Mac Mini
-# mutate: scripts/cr/test-clear-review-marker-tip-rows.sh:581
+# mutate: scripts/cr/test-clear-review-marker-tip-rows.sh:578
 set -uo pipefail
 umask 077
 

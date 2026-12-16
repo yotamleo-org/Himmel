@@ -441,9 +441,6 @@ jg_out_has() {
     esac
 }
 
-# jg_stub_mktemp record|fail: a mktemp on the verb's PATH for its judge-go capture file only. macOS mktemp -t
-# ignores TMPDIR (it uses the per-user temp dir), so TMPDIR cannot steer or break the capture there: "fail" is
-# the missing-capture case on every platform, "record" puts the file under TMPDIR on every platform and logs it.
 jg_stub_mktemp() {
     local real; real=$(command -v mktemp)
     rm -f "$jg_home/mktemp.log"
