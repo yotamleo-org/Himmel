@@ -108,8 +108,21 @@ PATH="$t/shim:$PATH" row "U4 a tampered tarball is refused" 2 "sha256 mismatch" 
 [ ! -e "$t/curl-ran" ] || fail "U4 a tarball already there was fetched again"
 [ "$(cat "$t/garbage/bash")" = keep ] || fail "U4 a failed rebuild removed the previous bash"
 rm -f "$t/curl-ran"
-PATH="../../bin:$t/shim:$PATH" row "U19a --build refuses a relative PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
-PATH=":$t/shim:$PATH" row "U19b --build refuses an empty PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
+bash_bin="$(command -v bash)" || exit 1
+u19() {
+    local name="$1" bad="$2" rc
+    local want="--build requires absolute PATH entries"
+    out="$(cd "$t/empty" && PATH="$bad" "$bash_bin" "$gate" --build "$t/u19" 2>&1)"
+    rc=$?
+    if [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -qF -- "$want"; then
+        echo "ok   $name"
+    else
+        fail "$name (rc=$rc, wanted 2 with '$want')"
+        printf '%s\n' "$out"
+    fi
+}
+u19 "U19a --build refuses a relative PATH entry" "relbin:$t/shim:$PATH"
+u19 "U19b --build refuses an empty PATH entry" ":$t/shim:$PATH"
 [ ! -e "$t/curl-ran" ] && [ ! -e "$t/u19" ] || fail "U19 a refused --build fetched or made its directory"
 rm -f "$t/shim/curl"
 
