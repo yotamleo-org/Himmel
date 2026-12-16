@@ -11950,6 +11950,19 @@ test("S1h-reset: the replay rejects a reset row recorded while a restore check i
   expect(await status(t.specs)).toMatchObject({ epoch: 0, invalid: ["reset 1500"], restore_owed: [{ id: "R1" }] });
 });
 
+test("S1h-reset: a grandfathered reset row passes an open critical but not an owed restore check", async () => {
+  const { GRANDFATHERED_RESETS, roundState } = await import("./chief-route");
+  for (const owed of [false, true]) {
+    const t = await restoreTree(); if (owed) expect((await restore(t.specs)).err).toBe("");
+    const path = decide(t.specs, 1500, OP(1500)); const digest = sha(readFileSync(path, "utf8"));
+    appendFileSync(s1Ledger(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "1500", quote: SPEND, decision_path: path, decision_sha: digest })}\n`);
+    GRANDFATHERED_RESETS.add(`${CAP_KEY} ${digest}`);
+    try {
+      expect(await roundState(t.specs, CAP_KEY), `restore owed: ${owed}`).toMatchObject(owed ? { epoch: 0, invalid: ["reset 1500"], restore_owed: [{ id: "R1" }] } : { epoch: 1, invalid: [] });
+    } finally { GRANDFATHERED_RESETS.delete(`${CAP_KEY} ${digest}`); }
+  }
+});
+
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
   const { ledgerVerify, returnSha } = await import("./chief-route");
   const f = await s1Reseal({ skip: true });
