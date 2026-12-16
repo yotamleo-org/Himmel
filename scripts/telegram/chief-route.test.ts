@@ -12057,9 +12057,13 @@ test("S1h-spent: round-override refuses an approval file whose bytes a reset con
   for (const n of [1, 2, 3, 4, 5]) expect((await sealOn(`${t.a}.critic-spec-r${n}.md`, [t.a], "SPEC FINDINGS 1", open)).err).toBe("");
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
   decide(t.specs, 1600, OP(1500));
-  const r = await verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "the build cannot carry it", "--chief", "chief-x", "--decision", "1600", "--quote", SPEND, "--specs", t.specs);
+  const over = (d: number) => verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "the build cannot carry it", "--chief", "chief-x", "--decision", String(d), "--quote", SPEND, "--specs", t.specs);
+  const r = await over(1600);
   expect(r.err).toContain("a reset already used"); expect(r.code).not.toBe(0);
   expect(rowsOf(t.specs, "override")).toEqual([]);
+  decide(t.specs, 1601, OP(1601));
+  expect((await over(1601)).err, "control: a fresh decision overrides").toBe("");
+  expect(rowsOf(t.specs, "override")).toHaveLength(1);
 });
 
 test("S1h-X01-3: a seal row stamped with a later epoch than its place does not vouch for a return after the reset", async () => {
