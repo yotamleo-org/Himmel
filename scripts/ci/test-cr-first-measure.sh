@@ -25,6 +25,7 @@ has "3215 rows" "pr=3215 runs=6 superseded=5 cr_superseded=2" "$out"
 has "totals" "cr-first: prs=2 runs=9 superseded=7 cr_superseded=3" "$out"
 has "head states" "cr-first: heads=9 flagged=3 clean=1 skipped=1 rate_limited=3 absent=1" "$out"
 has "latency" "cr-first: review_latency_min n=4 median=13.9 p90=32.0" "$out"
+has "latency p70 sits between the median and p90 (nearest rank, third of four)" "median=13.9 p90=32.0 p70=14.3" "$out"
 has "3222 burn" "pr=3222 runs=3 superseded=2 cr_superseded=1 cr_superseded_jobs=0 cr_superseded_min=0.0" "$out"
 has "burn" "cr-first: cr_superseded_jobs=110 cr_superseded_min=871.8 superseded_jobs=179 superseded_min=1591.5 total_jobs=261 total_min=2483.2 jobs_per_pr=130.5" "$out"
 
