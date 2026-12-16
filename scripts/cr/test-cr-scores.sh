@@ -414,6 +414,19 @@ want={("%s:%s"%(r["slug"],r["responding_model"]),r["scope"],r["verdict_source"])
 print("match" if want and text==want else "text=%r json=%r"%(text,want))' "$tmp/q6.json")"
 check "JSON_counts_match_text: text and JSON agree row for row" "$q6_cmp" "match"
 
+LQ7="$tmp/q-gating.jsonl"; gen "$LQ7" codex gpt-g 4 agreed 4 2 raw q7
+python3 -I -c 'import json,sys
+rows=[json.loads(l) for l in open(sys.argv[1])]
+base=[r for r in rows if r["kind"]=="finding"][0]
+with open(sys.argv[1],"a") as fh:
+    for i,sev in enumerate(["Suggestion","sug","minor"]):
+        fh.write(json.dumps(dict(base,finding_id="sug-%d"%i,severity=sev,line=100+i,verdict="agreed"))+"\n")' "$LQ7"
+CR_LEDGER="$LQ7" bash "$CS" --json > "$tmp/q7-all.json" 2>/dev/null
+CR_LEDGER="$LQ7" bash "$CS" --json --gating > "$tmp/q7-gating.json" 2>/dev/null; q7_rc=$?
+check "gating_filter: exit 0" "$q7_rc" "0"
+check "gating_filter: without the flag every finding counts" "$(recorded_diff_field "$tmp/q7-all.json" codex gpt-g total)" "7"
+check "gating_filter: with the flag only critical and important count" "$(recorded_diff_field "$tmp/q7-gating.json" codex gpt-g total)" "4"
+
 CR_LEDGER="$LQ6" bash "$CS" --since not-a-date >/dev/null 2>&1; check "--since not a date: exit 2" "$?" "2"
 CR_LEDGER="$LQ6" bash "$CS" --until not-a-date >/dev/null 2>&1; check "--until not a date: exit 2" "$?" "2"
 CR_LEDGER="$LQ6" bash "$CS" --since >/dev/null 2>&1; check "--since without a value: exit 2" "$?" "2"

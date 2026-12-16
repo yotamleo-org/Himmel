@@ -381,8 +381,8 @@ def advise(r, agreement_below):
     return "ok", "ok (author agreement %.1f%% over %d decided, %d PRs)" % (pct_v, r["decided"], r["decided_prs"])
 
 
-def summary_report(rows, since, until, roster, agreement_below, window_default):
-    srows = reviewer_summary(rows, since, until, False, roster)
+def summary_report(rows, since, until, roster, agreement_below, window_default, gating=False):
+    srows = reviewer_summary(rows, since, until, gating, roster)
     rec = [r for r in srows if r["verdict_source"] == RECORDED]
     advice = []
     for r in rec:
@@ -545,6 +545,7 @@ def main(argv=None):
     ap.add_argument("--summary", action="store_true",
                     help="the reviewer scorecard: per slug + responding model + scope + verdict source, with advice")
     ap.add_argument("--since", help="ISO-8601 start of the --summary window (default: the %d days ending at --until, else now)" % DEFAULT_DAYS)
+    ap.add_argument("--gating", action="store_true", help="--summary: only critical and important findings")
     ap.add_argument("--artifact", help="--summary: only findings and amends of this artifact")
     ap.add_argument("--perspective", help="--summary: only findings and amends of this perspective")
     ap.add_argument("--agreement-below", type=float, default=40.0,
@@ -563,7 +564,7 @@ def main(argv=None):
         if a.until and parse_ts(since) > parse_ts(a.until):
             die("--since %s is after --until %s" % (since, a.until))
         roster = roster_slugs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cr", "critics.json"))
-        rep = summary_report(rows, since, a.until, roster, a.agreement_below, not a.since)
+        rep = summary_report(rows, since, a.until, roster, a.agreement_below, not a.since, a.gating)
         rep["malformed"] = malformed
         if a.json:
             print(json.dumps(rep, indent=2, sort_keys=True))
