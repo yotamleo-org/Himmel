@@ -35,6 +35,7 @@ text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh
 text-only scripts/hooks/check-worktree-isolation.sh
 fixture scripts/telegram/fixture-repo.ts
+fixture scripts/himmelctl/test/_migrate-scopes-fixture.sh
 '
 
 lint() {
