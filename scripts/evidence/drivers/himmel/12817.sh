@@ -25,7 +25,8 @@ git update-ref refs/remotes/origin/main HEAD || fail "cannot set origin/main"
 orphan="$(git commit-tree "$(git rev-parse 'HEAD^{tree}')" -m orphan)" || fail "cannot make a parentless commit"
 
 echo "1. comment-gates-push, parentless commit bound for refs/heads/graph-data"
-PRE_COMMIT_TO_REF="$orphan" PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data bash -c "$entry" 2>&1
+ref="refs/heads/graph-data"
+PRE_COMMIT_TO_REF="$orphan" PRE_COMMIT_REMOTE_BRANCH="$ref" bash -c "$entry" 2>&1
 rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the gate refused the parentless graph-data commit"
