@@ -10,16 +10,18 @@ repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12797.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w"
-export GIT_CONFIG_NOSYSTEM=1
-export HIMMEL_REPO="$w/anchor" LOG="$w/log"
+export GIT_CONFIG_NOSYSTEM="1"
+
+anchor="$w/anchor"
+export HIMMEL_REPO="$anchor" LOG="$w/log"
 git config --global user.name t || setup "no git config"
 git config --global user.email t@example.com || setup "no git config"
 
-mkdir -p "$HIMMEL_REPO/scripts/cr" || setup "no anchor"
-cp -R "$repo/scripts/lib" "$HIMMEL_REPO/scripts/" || setup "no anchor lib"
+mkdir -p "$anchor/scripts/cr" || setup "no anchor"
+cp -R "$repo/scripts/lib" "$anchor/scripts/" || setup "no anchor lib"
 # shellcheck disable=SC2016
-printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$HIMMEL_REPO/scripts/lib/cgroup-run.sh"
-echo 'exit 0' > "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$anchor/scripts/lib/cgroup-run.sh"
+echo 'exit 0' > "$anchor/scripts/cr/clear-review-marker.sh"
 
 git init -q --bare -b main "$w/origin" || setup "no origin"
 git clone -q "$w/origin" "$w/work" 2>/dev/null || setup "no clone"
