@@ -20,6 +20,9 @@ if [ ! -e .git ]; then
     { git init -q . && git remote add origin https://github.com/o/r.git; } || { echo "setup: no git checkout"; exit 2; }
 fi
 
+. scripts/lib/himmel-tmp.sh || { echo "setup: no himmel-tmp.sh"; exit 2; }
+himmel_tmp_root >/dev/null || export HIMMEL_TMP_ROOT="$PWD/.evidence-tmp"
+
 out="$w/out"
 PATH="$w/stub:$PATH" bash scripts/handover/chief-kit/test-go.sh > "$out" 2>&1 &
 pid=$!
