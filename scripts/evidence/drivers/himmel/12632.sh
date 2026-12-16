@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: close-sweep.sh and its suite run to a clean pass on a machine with no /proc and BSD seq/ps, because pid liveness and start time come from lib/proc-query.sh instead of /proc.
 # not-shown: the close records' proc_start written by session-pid.sh and close-wrapped-worker.sh on a Mac (they still read /proc), and the sibling suites of this macOS port that stay for the next slice
-# tools: bash
+# verify: fix
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
