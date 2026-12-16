@@ -569,6 +569,8 @@ check "window_bound: a revert window past the date range is unreadable" "$(bound
 check "window_bound: check-slices refuses that revert window" "$(cs)" "1"
 bounds "$plain" '{"metric":"branches","cmp":"<","threshold":1,"window_days":36500}' >/dev/null
 check "window_bound: a hundred-year window is still accepted" "$(cs)" "0"
+printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"slice","merged_at":"+275760-09-13T00:00:00.000Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"branches","cmp":">=","threshold":1,"window_days":1}}]}\n' > "$tmp/cs.json"
+check "date_range: a window ending past the last representable date stays open" "$(CR_LEDGER="$tmp/late-finding.jsonl" bash "$CM" --now 2026-11-20T00:00:00Z --known "$KN" --slices "$tmp/cs.json" 2>/dev/null | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(!s)return console.log("no report");const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})')" "open|window end exceeds representable date range"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

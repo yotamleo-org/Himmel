@@ -579,6 +579,7 @@ function evalSlices() {
       return Object.assign(o, { value: n, verdict: !blind && now >= Math.max(merged + keep.window_days * DAY, revertEnd(revert)) && met(keep, n) ? "keep" : "open" });
     }
     const end = merged + keep.window_days * DAY;
+    if (end > 8.64e15) return Object.assign(o, { verdict: "open", value: null, unresolvable: "window end exceeds representable date range" });
     const to = Math.min(end, now);
     const rep = sliceReport(to);
     const value = getPath(rep, keep.metric);
