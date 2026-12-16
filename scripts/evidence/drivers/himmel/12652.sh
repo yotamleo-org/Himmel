@@ -14,10 +14,10 @@ T=$(tmpdir) || fail "mktemp failed"
 trap 'rm -rf "$T"' EXIT
 ln -s "$PWD" "$T/link" || fail "symlink not created"
 
-run() { CLAUDE_USER_SETTINGS="$T/no-such-settings.json" node "$1" status --json 2>"$T/err"; }
+run() { CLAUDE_USER_SETTINGS="$T/no-such-settings.json" node "$1/scripts/hooks/guardrail-block.mjs" status --json 2>"$T/err"; }
 
-direct=$(run "$PWD/scripts/hooks/guardrail-block.mjs")
-linked=$(run "$T/link/scripts/hooks/guardrail-block.mjs")
+direct=$(run "$PWD")
+linked=$(run "$T/link")
 echo "direct path: $(printf '%s' "$direct" | head -c 80)"
 echo "symlinked path: $(printf '%s' "${linked:-(nothing)}" | head -c 80)"
 printf '%s' "$direct" | jq -e '.hooks | type == "array"' >/dev/null || fail "the direct path printed no status JSON: $(head -c 200 "$T/err")"
