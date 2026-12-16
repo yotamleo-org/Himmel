@@ -115,7 +115,12 @@ has_word() {
 resolve() {
     local p="$1" parent leaf r
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a missing-leaf fallback below needs the raw readlink exit status
-    r=$(readlink -f -- "$p" 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+    if r=$(readlink -f -- "$p" 2>/dev/null && printf x); then
+        r=${r%x}
+        r=${r%$'\n'}
+        case "$r" in *$'\n'*) return 1 ;; esac
+        [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+    fi
     case "$p" in */) return 1 ;; esac
     [ -L "$p" ] && return 1
     leaf="${p##*/}"
@@ -123,7 +128,11 @@ resolve() {
     [ -n "$parent" ] || parent="/"
     [ -d "$parent" ] || return 1
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; the guard must fail closed with no sourced dependency
-    r=$(readlink -f -- "$parent" 2>/dev/null) && [ -n "$r" ] || return 1
+    r=$(readlink -f -- "$parent" 2>/dev/null && printf x) || return 1
+    r=${r%x}
+    r=${r%$'\n'}
+    case "$r" in *$'\n'*) return 1 ;; esac
+    [ -n "$r" ] || return 1
     [ "$r" = "/" ] && r=""
     printf '%s\n' "$r/$leaf"
 }
@@ -235,6 +244,9 @@ case "$tool" in
         path=$(printf '%s' "$input" | jq -r --arg f "$field" '.tool_input[$f] // .tool_input.file_path' 2>/dev/null) \
             || deny "unparseable-payload" "cannot read path"
 
+        path_has_nl=$(printf '%s' "$input" | jq -r --arg f "$field" '(.tool_input[$f] // .tool_input.file_path) | contains("\n")') \
+            || deny "unparseable-payload" "cannot read path"
+        [ "$path_has_nl" = "false" ] || deny "write-outside" "newline in path"
         case "$path" in
             /*) ;;
             *) deny "write-outside" "relative path" ;;

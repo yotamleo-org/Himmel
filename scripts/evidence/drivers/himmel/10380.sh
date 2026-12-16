@@ -27,6 +27,8 @@ write_rc() {
 succ_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-J1b-2026-10-06.md")"
 other_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-X-2026-10-06.md")"
 twice_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-J1bb-2026-10-06.md")"
+nl_rc="$(write_rc "$root/u/himmel/PROJ-1-judge-J1b-2026-10-06.md"$'\n')"
+echo "newline-suffixed successor write: rc=$nl_rc (2 = denied)"
 echo "successor brief write: rc=$succ_rc (0 = allowed)"
 echo "another judge doc write: rc=$other_rc (2 = denied)"
 echo "second-generation brief write: rc=$twice_rc (2 = denied)"
@@ -34,6 +36,7 @@ echo "second-generation brief write: rc=$twice_rc (2 = denied)"
 bad=""
 [ "$succ_rc" = 0 ] || bad="$bad [the judge's own successor brief is denied, rc=$succ_rc]"
 [ "$other_rc" = 2 ] || bad="$bad [another judge doc is not denied, rc=$other_rc]"
+[ "$nl_rc" = 2 ] || bad="$bad [a newline-suffixed successor is not denied, rc=$nl_rc]"
 [ "$twice_rc" = 2 ] || bad="$bad [a second-generation brief is not denied, rc=$twice_rc]"
 
 if [ -z "$bad" ]; then

@@ -196,6 +196,11 @@ row "a successor name in another directory" 2 "$(file_payload Write "$ROOT/PROJ-
 row "an arbitrary judge doc under the root" 2 "$(file_payload Write "$ROOT/u/himmel/PROJ-1-judge-X-2026-10-06.md")"
 row_bound "missing doc binding denies the successor" 2 "$(file_payload Write "$ROOT/u/himmel/PROJ-1-judge-J1b-2026-10-06.md")" "" "$OWN_QID"
 row_bound "missing qid binding denies the successor" 2 "$(file_payload Write "$ROOT/u/himmel/PROJ-1-judge-J1b-2026-10-06.md")" "$OWN_DOC" ""
+SUCC_NL="$ROOT/u/himmel/PROJ-1-judge-J1b-2026-10-06.md"$'\n'
+ln -s "$SUCC_NL" "$ROOT/u/himmel/verdicts/J1/nl-link"
+row "successor name with a trailing newline" 2 "$(file_payload Write "$SUCC_NL")"
+row "own doc with a trailing newline" 2 "$(file_payload Write "$OWN_DOC"$'\n')"
+row "symlink to the successor name plus a newline" 2 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/nl-link")"
 row "scratch write under /tmp/claude-<uid>" 0 "$(file_payload Write "$TMP_SCRATCH/judge-guard-test-$$.md")"
 export HIMMEL_TMP_ROOT="$TMP/disk"
 mkdir -p "$TMP/disk/claude-$(id -u)/j9801" "$TMP/disk/claude-$(id -u)-x/j9801"
