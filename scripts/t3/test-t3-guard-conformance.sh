@@ -21,6 +21,7 @@ export RUN_HOOK_CHAIN_RUN_LOG="$TMP/hook-runs.jsonl"
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/hook-skips.jsonl"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$REPO"
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
+export HIMMEL_ROUTE_CLASS=himmel-code
 export T3CODE_HOME="$TMP/t3home"
 mkdir -p "$HOME/.himmel" "$T3CODE_HOME/userdata" "$TMP/bin"
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$T3CODE_HOME/userdata/settings.json"
@@ -277,11 +278,11 @@ for from in claude codex antigravity; do
     run_harness "$from" create_threads '{"threads":[{"title":"Work","message":"ROUTE: research","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}' deny "decoy create_threads message cannot shadow unrouted prompt on $from" "has no route"
 done
 
-echo "== Cross-harness real-wiring leaf non-delegation =="
+echo "== Cross-harness real-wiring: a leaf caller may delegate (no leaf rule) =="
 CLAUDE_LEAF_TP="$TMP/claude-leaf-transcript.jsonl"
 printf '{"type":"user","message":{"role":"user","content":"ROUTE: extract\\nextract items"}}\n{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"working"}]}}\n' >"$CLAUDE_LEAF_TP"
-run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}' deny "Haiku transcript caller denied on T3 launch via wired settings" "leaf helpers never delegate" ".transcript_path = \"$CLAUDE_LEAF_TP\""
-run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' deny "Haiku transcript caller denied on native Agent via wired settings" "leaf helpers never delegate" ".transcript_path = \"$CLAUDE_LEAF_TP\""
+run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}' allow "Haiku transcript caller allowed on T3 launch via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
+run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' allow "Haiku transcript caller allowed on native Agent via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 HW_MISSING=""
 for t in Agent mcp__t3-code__t3_thread_launch mcp__t3-code__create_threads mcp__t3-code__delegate_task; do
     grep -E '^disallowedTools:' "$REPO/.claude/agents/haiku-worker.md" | grep -qE "(^|[ ,:])$t([ ,]|$)" || HW_MISSING="$HW_MISSING $t"
@@ -295,19 +296,19 @@ fi
 CODEX_LUNA_LAUNCH='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}'
 CODEX_MCP_PAYLOAD="$(jq -cn --argjson a "$CODEX_LUNA_LAUNCH" --arg d "$TMP" '{hook_event_name:"PreToolUse",model:"gpt-6-luna",permission_mode:"default",session_id:"cx-1",turn_id:"t-1",transcript_path:null,tool_use_id:"tu-1",tool_name:"mcp__t3_code__t3_thread_launch",tool_input:$a,cwd:$d}')"
 CODEX_MCP_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' "$REPO/.codex/hooks.json")"
-CODEX_MCP_OUT="$(cd "$REPO" && printf '%s' "$CODEX_MCP_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_MCP_CHAIN" 2>"$TMP/codex-leaf.err")"
-if grep -qF '"permissionDecision":"deny"' <<<"$CODEX_MCP_OUT" && grep -qF "leaf helpers never delegate" <<<"$CODEX_MCP_OUT"; then
-    ok "codex: gpt-6-luna pre-tool-use model blocked on T3 launch via wired .codex/hooks.json"
+CODEX_MCP_OUT="$(cd "$REPO" && printf '%s' "$CODEX_MCP_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_MCP_CHAIN" 2>"$TMP/codex-leaf.err")"; CODEX_MCP_RC=$?
+if [ -n "$CODEX_MCP_CHAIN" ] && [ "$CODEX_MCP_RC" = 0 ] && ! grep -qF '"permissionDecision":"deny"' <<<"$CODEX_MCP_OUT"; then
+    ok "codex: gpt-6-luna pre-tool-use model may use T3 launch via wired .codex/hooks.json"
 else
-    bad "codex: gpt-6-luna T3 launch not blocked ($CODEX_MCP_OUT)"
+    bad "codex: gpt-6-luna T3 launch denied ($CODEX_MCP_OUT)"
 fi
 CODEX_SPAWN_PAYLOAD="$(jq -cn --arg d "$TMP" '{hook_event_name:"PreToolUse",model:"gpt-6-luna",permission_mode:"default",session_id:"cx-2",turn_id:"t-1",transcript_path:null,tool_use_id:"tu-2",tool_name:"spawn_agent",tool_input:{message:"subtask"},cwd:$d}')"
 CODEX_SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json")"
-CODEX_SPAWN_OUT="$(cd "$REPO" && printf '%s' "$CODEX_SPAWN_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_SPAWN_CHAIN" 2>"$TMP/codex-spawn.err")"
-if grep -qF '"permissionDecision":"deny"' <<<"$CODEX_SPAWN_OUT" && grep -qF "leaf helpers never delegate" <<<"$CODEX_SPAWN_OUT"; then
-    ok "codex: gpt-6-luna pre-tool-use model blocked on spawn_agent via wired .codex/hooks.json"
+CODEX_SPAWN_OUT="$(cd "$REPO" && printf '%s' "$CODEX_SPAWN_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_SPAWN_CHAIN" 2>"$TMP/codex-spawn.err")"; CODEX_SPAWN_RC=$?
+if [ -n "$CODEX_SPAWN_CHAIN" ] && [ "$CODEX_SPAWN_RC" = 0 ] && ! grep -qF '"permissionDecision":"deny"' <<<"$CODEX_SPAWN_OUT"; then
+    ok "codex: gpt-6-luna pre-tool-use model may use spawn_agent via wired .codex/hooks.json"
 else
-    bad "codex: gpt-6-luna spawn_agent not blocked ($CODEX_SPAWN_OUT)"
+    bad "codex: gpt-6-luna spawn_agent denied ($CODEX_SPAWN_OUT)"
 fi
 
 mkdir -p "$TMP/agy-leaf-logs"
@@ -316,8 +317,8 @@ printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"D
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:1\\" sent this message, not the user.]\\n\\nAct as the implementation sub-agent for this task.\\n\\nROUTE: extract\\nextract rows</user_request>\\n</USER_REQUEST>"}\n' >"$TMP/agy-leaf-logs/transcript_full.jsonl"
 AGY_STD_TP="$TMP/agy-std-transcript.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_STD_TP"
-run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' deny "medium Hydrogen on leaf ROUTE extract denied on T3 launch" "leaf helpers never delegate" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
-run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' deny "medium Hydrogen on leaf ROUTE extract denied on invoke_subagent" "leaf helpers never delegate" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
+run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Hydrogen on leaf ROUTE extract allowed on T3 launch" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
+run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Hydrogen on leaf ROUTE extract allowed on invoke_subagent" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
 run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Hydrogen on standard ROUTE research allowed on T3 launch" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
 run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Hydrogen on standard ROUTE research allowed on invoke_subagent" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
 
