@@ -12,6 +12,7 @@ trap 'rm -rf "$w"' EXIT
 suite=scripts/handover/chief-kit/test-chief-wait-stream.sh
 
 plan() {
+    # shellcheck disable=SC2016  # the stub's $1 and $@ must reach the file unexpanded
     printf '#!/bin/sh\nif [ "$1" = -s ]; then echo %s; else exec /usr/bin/uname "$@"; fi\n' "$1" > "$w/uname"
     chmod +x "$w/uname"
     PATH="$w:$PATH" bash scripts/ci/run-shell-tests.sh --list scripts/handover/chief-kit 2>&1 | grep -F "$suite"
