@@ -16,6 +16,7 @@ REAL_GIT="$(command -v git)"
 . "$ROOT/scripts/lib/flock.sh" || exit 1
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/close-sweep-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+W="$(cd "$W" && pwd -P)" || exit 1
 PIDS=""
 LOCK_DOCS=""
 # shellcheck disable=SC2317,SC2329  # invoked indirectly via `trap cleanup EXIT`
