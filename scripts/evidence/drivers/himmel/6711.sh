@@ -7,8 +7,10 @@ set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 command -v node >/dev/null 2>&1 || fail "node is missing"
 
-bin=scripts/himmelctl/bin.js
-guide=docs/guide/installer-journey.html
+cli_dir=scripts/himmelctl
+bin="$cli_dir/bin.js"
+guide_dir=docs/guide
+guide="$guide_dir/installer-journey.html"
 [ -f "$bin" ] && [ -f "$guide" ] || fail "bin.js or the guide is missing"
 
 help="$(node -e '
