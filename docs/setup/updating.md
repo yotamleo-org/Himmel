@@ -459,7 +459,7 @@ removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when t
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
 the two manual commands and removes nothing), stale cadence-runner and
-guardrail-mode block checks, the node/npm/bun toolchain report, the probe-tool
+checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
