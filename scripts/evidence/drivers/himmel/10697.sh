@@ -15,6 +15,7 @@ trap 'rm -f "$mut"' EXIT
 fix='$SIG{INT} = "DEFAULT"; '
 
 case_name=bot_sigint_during_onboard_restarts_unit
+export SHELL=/bin/bash
 run() {
     bash -c "trap '' INT; exec bash \"\$0\" $case_name" "$1" 2>&1
 }
