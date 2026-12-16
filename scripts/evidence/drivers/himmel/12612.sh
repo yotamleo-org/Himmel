@@ -18,10 +18,13 @@ printf '%s\n' '#!/bin/sh' 'case "$*" in' \
   '  *branches/main/protection*) echo "gh: HTTP 401 Unauthorized" >&2; exit 1 ;;' 'esac' 'exit 1' > "$w/gh"
 chmod +x "$w/gh"
 
-run() {
-    env -u CI CLAUDE_DIR="$w/h/claude" HOME="$w/h" HIMMEL_DOCTOR_GH="$w/gh" DOCTOR_KEYCHAIN_STATE=locked "$@" \
+run() (
+    export CLAUDE_DIR="$w/h/claude" HOME="$w/h"
+    export HIMMEL_DOCTOR_GH="$w/gh"
+    export DOCTOR_KEYCHAIN_STATE="locked"
+    env -u CI "$@" \
         bash "$src/scripts/himmel-doctor.sh" --no-color --root "$w/r" --only C65 2>&1 | grep 'C65-branch-protection' | cut -c1-150 | sed 's/^/   /'
-}
+)
 
 bad=""
 echo "1. a Mac, Keychain locked, gh says its token is invalid"
