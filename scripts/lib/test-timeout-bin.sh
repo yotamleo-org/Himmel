@@ -262,5 +262,32 @@ else
     echo "  skip: T8 needs perl to reset an inherited SIGINT"
 fi
 
+echo "[test-timeout-bin] T9 no GNU timeout/gtimeout -> _TIMEOUT_BIN is the portable watchdog and BOUNDS"
+d9="$(stub_dir t9 env bash sleep mktemp rm cat pkill sh perl)"
+printf '#!/bin/sh\nexit 1\n' > "$d9/timeout"; chmod +x "$d9/timeout"
+got="$(resolve "$d9")"
+case "${got%%|*}" in */shims/timeout) ok "T9 resolves the watchdog shim (shim)" ;; *) bad "T9 resolved [${got%%|*}]" ;; esac
+eq "T9 no stderr note when the watchdog resolves" "${got#*|}" ""
+# shellcheck disable=SC2016 # single quotes intentional: the child shell expands $1/$_TIMEOUT_BIN
+eq "T9 _TIMEOUT_BIN_PORTABLE marks the fallback" "$(PATH="$d9" "$BASH_BIN" -c '. "$1"; printf "%s" "$_TIMEOUT_BIN_PORTABLE"' _ "$LIBF" 2>/dev/null)" "1"
+t9run() {
+    local t0=$SECONDS rc=0
+    # shellcheck disable=SC2016 # single quotes intentional: the child shell expands $1/$_TIMEOUT_BIN
+    PATH="$d9" "$BASH_BIN" -c '. "$1"; shift; "$_TIMEOUT_BIN" "$@"' _ "$LIBF" "$@" >/dev/null 2>&1 || rc=$?
+    printf 'rc=%s secs=%s' "$rc" "$((SECONDS - t0))"
+}
+got="$(t9run 1 sleep 30.111)"
+case "$got" in "rc=124 secs="[0-4]) ok "T9 a hung sleeper dies at its 1s bound (rc 124, $got)" ;; *) bad "T9 hung sleeper: $got" ;; esac
+got="$(t9run 5 sh -c "exit 0")"
+case "$got" in "rc=0 secs=0"|"rc=0 secs=1") ok "T9 a fast command returns rc 0 without waiting ($got)" ;; *) bad "T9 fast rc0: $got" ;; esac
+got="$(t9run 5 sh -c "exit 7")"
+case "$got" in "rc=7 secs=0"|"rc=7 secs=1") ok "T9 a fast failing command passes rc 7 through ($got)" ;; *) bad "T9 fast rc7: $got" ;; esac
+got="$(t9run -k 1 1 sh -c 'trap "" TERM; sleep 30.222')"
+case "$got" in "rc=137 secs="[0-5]) ok "T9 -k 1 escalates to KILL for a TERM-trapping child ($got)" ;; *) bad "T9 -k escalation: $got" ;; esac
+got="$(t9run -k 5 1 sleep 30.333)"
+case "$got" in "rc=124 secs="[0-4]) ok "T9 -k grace is not waited when TERM suffices ($got)" ;; *) bad "T9 -k early: $got" ;; esac
+sleep 1
+if pgrep -f 'sleep 30\.[123]{3}' >/dev/null 2>&1; then bad "T9 a bounded sleeper leaked past its bound"; pkill -f 'sleep 30\.[123]{3}' 2>/dev/null || true; else ok "T9 no orphaned sleeper after the bounds fired"; fi
+
 echo "[test-timeout-bin] $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
