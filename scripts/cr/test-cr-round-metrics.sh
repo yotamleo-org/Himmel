@@ -482,6 +482,15 @@ echo '{"kind":"amend","ts":"2026-10-02T12:00:00Z","target_head":"l1","finding_id
 check "window_cutoff: an older amendment appended later cannot overwrite a newer verdict" "$(late_slice "$tmp/older-amend.jsonl")" "revert"
 with_revert '{"metric":"constructor.length","cmp":"<","threshold":0.5,"window_days":14}'
 check "revert_guard: an inherited property is not a metric" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
+enabler() {
+  printf '{"tickets":["T-1"],"slices":[{"ticket":"T-1","task":"a","kind":"enabler","merged_at":"2026-10-01T00:00:00Z","baseline":"SCORECARD-BASELINE","keep":{"metric":"%s","cmp":">=","threshold":2,"window_days":0}%s}]}\n' "$1" "$2" > "$tmp/enabler.json"
+  json="$(CR_LEDGER="$SL" bash "$CM" --now 2026-10-20T00:00:00Z --known "$KN" --slices "$tmp/enabler.json" --results "$tmp/results2.jsonl" | grep -m1 '^{')"
+  printf '%s\n' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s).slices[0];console.log(o.verdict+"|"+(o.unresolvable||"none"))})'
+}
+check "enabler_guard: only the row-count metric is counted from result rows" "$(enabler eval.a1_clean_flagged_delta '')" "open|metric eval.a1_clean_flagged_delta is not computed by this script"
+check "enabler_guard: an unreadable revert line is never keep" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"eval.a2_defects_lost","cmp":">","threshold":0}')" "open|revert guard eval.a2_defects_lost cannot be evaluated"
+check "enabler_guard: a met revert line reverts" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":"<","threshold":100}')" "revert|none"
+check "enabler_guard: an evaluable revert line that is not met leaves keep" "$(enabler testset_baseline_rows_ok ',"revert":{"metric":"b2_total","cmp":">","threshold":100}')" "keep|none"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

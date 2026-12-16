@@ -546,20 +546,31 @@ function evalSlices() {
     if (!keep || !sliceComplete(r)) return Object.assign(o, { verdict: "open", metric: keep ? keep.metric : null, value: null });
     o.metric = keep.metric; o.cmp = keep.cmp; o.threshold = keep.threshold;
     if (!Number.isFinite(merged)) return Object.assign(o, { verdict: "open", value: null });
+    const sliceReport = (to) => Object.assign({}, compute(merged, to, ledgerView(to, merged)).report, { coderabbit: crSection(merged, to) });
+    const isBlind = (revert, v) => {
+      const blind = !!revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && v !== null);
+      if (blind) o.unresolvable = (o.unresolvable ? o.unresolvable + "; " : "") + "revert guard " + (revert.metric || "with no metric") + " cannot be evaluated";
+      return blind;
+    };
     if (r.kind === "enabler") {
-      const n = results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged && Date.parse(x.scored_at) <= now).length;
-      return Object.assign(o, { value: n, verdict: met(keep, n) ? "keep" : "open" });
+      const counted = keep.metric === "testset_baseline_rows_ok";
+      if (!counted) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
+      const n = !counted || results === null ? null : results.filter((x) => x.status === "ok" && Date.parse(x.scored_at) > merged && Date.parse(x.scored_at) <= now).length;
+      const revert = clause(r.revert, r);
+      const revertValue = revert ? getPath(sliceReport(revert.window_days > 0 ? Math.min(merged + revert.window_days * DAY, now) : now), revert.metric) : null;
+      const blind = isBlind(revert, revertValue);
+      if (revert && met(revert, revertValue)) return Object.assign(o, { value: n, verdict: "revert" });
+      return Object.assign(o, { value: n, verdict: !blind && met(keep, n) ? "keep" : "open" });
     }
     const end = merged + keep.window_days * DAY;
     const to = Math.min(end, now);
-    const rep = Object.assign({}, compute(merged, to, ledgerView(to, merged)).report, { coderabbit: crSection(merged, to) });
+    const rep = sliceReport(to);
     const value = getPath(rep, keep.metric);
     const revert = clause(r.revert, r);
     const revertValue = revert ? getPath(rep, revert.metric) : null;
     Object.assign(o, { value, window_end: iso(end), escapes_sure: escapesSure(merged, to) });
     if (!hasPath(rep, keep.metric)) o.unresolvable = "metric " + keep.metric + " is not computed by this script";
-    const blind = !!revert && !(CMPS[revert.cmp] && Number.isFinite(revert.threshold) && revertValue !== null);
-    if (blind) o.unresolvable = (o.unresolvable ? o.unresolvable + "; " : "") + "revert guard " + (revert.metric || "with no metric") + " cannot be evaluated";
+    const blind = isBlind(revert, revertValue);
     if (revert && met(revert, revertValue)) return Object.assign(o, { verdict: "revert" });
     if (now < end || value === null || keep.threshold === null) return Object.assign(o, { verdict: "open" });
     if (!met(keep, value)) return Object.assign(o, { verdict: "revert" });
