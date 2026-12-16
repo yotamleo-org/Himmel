@@ -2232,7 +2232,7 @@ export function findingBlock(text: string, id: string, where?: string): string |
 async function sealedBlock(b: { id: string; severity: string; verdict_path: string; return_sha: string }, rows: Rows): Promise<string> {
   if (b.severity === "unrated") return `- **${b.id}** (unrated) [no protocol finding block: ${b.verdict_path} has no finding line for it, so the pack claims no text for it]`;
   const text = await readFile(b.verdict_path, "utf8").catch((e: Error) => { throw new Error(`closure-pack: cannot read ${b.verdict_path} (${e.message}); the block of ${b.id} is unavailable, so no pack is built`); });
-  const sealed = rows.find(r => r.row === "round" && r.return_sha === b.return_sha && r.verdict_path === b.verdict_path) ?? { return_sha: b.return_sha };
+  const sealed = rows.findLast(r => r.row === "round" && r.return_sha === b.return_sha && r.verdict_path === b.verdict_path && (Number(r.epoch) || 0) === rows.checked.epoch) ?? { return_sha: b.return_sha, epoch: rows.checked.epoch };
   if (!returnMatches(rows, sealed, text)) throw new Error(`closure-pack: ${b.verdict_path} changed since it was sealed; the block of ${b.id} is not the sealed one, so no pack is built`);
   const block = findingBlock(text, b.id, b.verdict_path);
   if (block === null) throw new Error(`closure-pack: ${b.id} has no finding block in ${b.verdict_path}; no pack is built`);
