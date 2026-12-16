@@ -136,13 +136,13 @@ git -C "$t/gb" add ok.sh || exit 1
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" >"$t/gb/s/bin/git"
 printf '#!/bin/sh\nexit 1\n' >"$t/gb/bin/git"
 chmod +x "$t/gb/s/bin/git" "$t/gb/bin/git" || exit 1
-PATH="bin:$PATH" row "U15 a relative PATH entry cannot switch git across the cd to the root" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
+PATH="bin:$PATH" row "U15 a relative PATH entry cannot switch git during the sweep" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
 
 for u in tr wc rm; do
     printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/$u-ran" >"$t/gb/bin/$u"
     chmod +x "$t/gb/bin/$u" || exit 1
 done
-PATH="bin:$PATH" row "U17 a relative PATH entry cannot switch tr, wc or rm across the cd to the root" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
+PATH="bin:$PATH" row "U17 a relative PATH entry cannot switch tr, wc or rm during the sweep" 0 "checked=1 bad=0" "$t/gb/s" --bash "$t/stub-smart"
 for u in tr wc rm; do
     [ ! -e "$t/$u-ran" ] || fail "U17 the repository's bin/$u ran"
 done
@@ -151,6 +151,25 @@ mkdir -p "$t/nlbin" || exit 1
 cp "$t/stub-smart" "$t/nlbin/b32nl" || exit 1
 cp "$t/stub5" "$t/nlbin/b32nl"$'\n' || exit 1
 PATH="$t/nlbin:$PATH" row "U16 a trailing newline in a parser name never selects the newline-free sibling" 2 "not bash 3.2: 5.3" "$t/one" --bash $'b32nl\n'
+
+repo "$t/tl"
+mkdir -p "$t/tl/~/bin" "$t/home" || exit 1
+echo ':' >"$t/tl/ok.sh"
+git -C "$t/tl" add ok.sh || exit 1
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$t/tilde-ran" >"$t/tl/~/bin/git"
+chmod +x "$t/tl/~/bin/git" || exit 1
+# shellcheck disable=SC2088,SC2147 # the unexpanded ~ in PATH is the case under test
+HOME="$t/home" PATH='~/bin:/usr/bin:/bin' row "U18a a tilde PATH entry never selects a literal ~ directory in the checkout" 0 "checked=1 bad=0" "$t/tl" --bash "$t/stub-smart"
+[ ! -e "$t/tilde-ran" ] || fail "U18a the repository's ~/bin/git ran"
+
+repo "$t/rt"
+mkdir -p "$t/rt/s/reltmp" "$t/rt/reltmp" || exit 1
+echo ':' >"$t/rt/ok.sh"
+echo keep >"$t/rt/reltmp/keep"
+git -C "$t/rt" add ok.sh || exit 1
+TMPDIR=reltmp row "U18b a relative TMPDIR keeps its meaning from a subdirectory" 0 "checked=1 bad=0" "$t/rt/s" --bash "$t/stub-smart"
+[ -z "$(ls -A "$t/rt/s/reltmp")" ] || fail "U18b the temp dir was left behind"
+[ "$(ls -A "$t/rt/reltmp")" = keep ] || fail "U18b the checkout's reltmp was touched"
 
 stub stub-dot <<'EOF'
 [ "$1" = -c ] && { echo 3.2; exit 0; }
@@ -171,7 +190,7 @@ git -C "$t/sn" add "syntax error.sh" || exit 1
 row "U11 a parser dying on a file named like a syntax error is refused" 2 "parser failed on syntax error.sh (rc=127)" "$t/sn" --bash "$t/stub-synname"
 
 real_git="$(command -v git)" || exit 1
-printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim/git"
+printf '#!/bin/sh\ncase " $* " in *" ls-files "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim/git"
 chmod +x "$t/shim/git" || exit 1
 PATH="$t/shim:$PATH" row "U8 a failed ls-files is refused" 2 "cannot list tracked files (rc=1)" "$t/empty" --bash "$t/stub-smart"
 
@@ -180,7 +199,7 @@ echo ':' >"$t/ut/ok.sh"
 echo ':' >"$t/ut/bad.sh"
 git -C "$t/ut" add ok.sh bad.sh || exit 1
 mkdir -p "$t/shim2" || exit 1
-printf '#!/bin/sh\ncase "$1" in ls-files) printf "ok.sh\\000bad.sh"; exit 0 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim2/git"
+printf '#!/bin/sh\ncase " $* " in *" ls-files "*) printf "ok.sh\\000bad.sh"; exit 0 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$t/shim2/git"
 chmod +x "$t/shim2/git" || exit 1
 PATH="$t/shim2:$PATH" row "U12 an unterminated final record in the file list is refused" 2 "unterminated entry in tracked file list" "$t/ut" --bash "$t/stub-smart"
 

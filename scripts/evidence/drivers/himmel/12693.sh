@@ -44,7 +44,7 @@ echo ':' >"$d/red/ok.sh"
 printf '%s\n' 'x=$''(case a in a) echo;; esac)' >"$d/red/red.sh"
 git -C "$d/red" add ok.sh red.sh
 echo garbage >"$d/garbage/bash-3.2.57.tar.gz"
-printf '#!/bin/sh\ncase "$1" in ls-files) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$d/shim/git"
+printf '#!/bin/sh\ncase " $* " in *" ls-files "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$d/shim/git"
 chmod +x "$d/shim/git"
 
 bad=""

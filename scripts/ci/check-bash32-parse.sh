@@ -11,22 +11,6 @@ BASH32_URL=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
 refuse() { echo "check-bash32-parse: $1" >&2; exit 2; }
 usage() { refuse "usage: check-bash32-parse.sh --bash <path> | --build <dir>"; }
 
-rest="$PATH:"
-abs_path=""
-while [ -n "$rest" ]; do
-    entry=${rest%%:*}
-    rest=${rest#*:}
-    case "$entry" in
-        /*) ;;
-        *)
-            case "$PWD" in *:*) refuse "cannot make a relative PATH entry absolute under $PWD" ;; esac
-            case "$entry" in '' | .) entry=$PWD ;; *) entry=$PWD/$entry ;; esac
-            ;;
-    esac
-    abs_path="$abs_path:$entry"
-done
-PATH=${abs_path#:}
-
 pin() {
     pinned="$(type -P "$1" && printf x)" || refuse "cannot find $1"
     pinned=${pinned%x}
@@ -82,7 +66,7 @@ build() {
     [ "$got" = "$BASH32_SHA256" ] || refuse "sha256 mismatch for $tarball"
     tar -xzf "$tarball" -C "$work" || refuse "cannot unpack $tarball"
     if ! (
-        cd "$work/bash-3.2.57" || exit 1
+        CDPATH='' cd -- "$work/bash-3.2.57" || exit 1
         ./configure --without-bash-malloc CC="gcc -O1 -std=gnu89 -Wno-implicit-function-declaration -Wno-implicit-int -Wno-incompatible-pointer-types -Wno-int-conversion" &&
             make bash
     ) >"$work/build.log" 2>&1; then
@@ -150,9 +134,8 @@ rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 top=${top%x}
 top=${top%$'\n'}
-cd "$top" || refuse "cannot enter $top"
 unset GIT_LITERAL_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_GLOB_PATHSPECS GIT_ICASE_PATHSPECS
-"$git_bin" ls-files -z -- '*.sh' >"$work/files"
+"$git_bin" -C "$top" ls-files -z -- '*.sh' >"$work/files"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "cannot list tracked files (rc=$rc)"
 
@@ -166,12 +149,13 @@ bad=0
 file=""
 while IFS= read -r -d '' file; do
     checked=$((checked + 1))
-    [ -f "./$file" ] && [ -r "./$file" ] || refuse "cannot read tracked file $file"
-    parse "./$file"
+    [ -f "$top/$file" ] && [ -r "$top/$file" ] || refuse "cannot read tracked file $file"
+    parse "$top/$file"
     [ "$rc" -eq 0 ] && continue
     [ "$is_syntax" -eq 1 ] || refuse "parser failed on $file (rc=$rc)"
     bad=$((bad + 1))
-    echo "FAIL $file: ${err%%$'\n'*}"
+    msg=${err#"$top/"}
+    echo "FAIL $file: ${msg%%$'\n'*}"
 done <"$work/files"
 [ -z "$file" ] || refuse "unterminated entry in tracked file list"
 [ "$checked" -eq "$expected" ] || refuse "swept $checked of $expected tracked files"
