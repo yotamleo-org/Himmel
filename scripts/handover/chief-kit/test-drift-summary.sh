@@ -352,8 +352,11 @@ printf '[%s]\n' "$(hist added PROJ-7900 2026-10-29T09:30:00.000+0000)" > "$JF/hi
 if HOME="$SH" bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 >/dev/null 2>&1; then pass 'a sync with no --tsv succeeds'; else fail 'a sync with no --tsv fails'; fi
 eq 'a sync with no --tsv writes under HOME/.himmel/state' "$(grep -c PROJ-7900 "$STATE_TSV" 2>/dev/null)" 1
 eq 'and leaves the checkout clean' "$(co_git status --porcelain || echo status-failed)" ''
-out="$(env -u HOME bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 2>&1)"
-has 'a sync with no HOME and no --tsv names the missing HOME' "$out" 'HOME is unset'
+out="$(env -u HOME bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 2>&1)"; rc=$?
+eq 'a sync with no HOME and no --tsv exits 1' "$rc" 1
+has 'and names the missing HOME' "$out" 'HOME is unset'
+HOME="$SH" bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 --tsv '' >/dev/null 2>&1; rc=$?
+eq 'an empty --tsv exits 1 and never falls back to the default file' "$rc" 1
 out="$(co_sum)"
 eq 'drift-summary reads the default state file' "$(jqv "$out" '.counts.known')" 1
 printf '# none\n' > "$WORK/empty.tsv"
