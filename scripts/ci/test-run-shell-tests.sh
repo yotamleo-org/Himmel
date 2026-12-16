@@ -2126,10 +2126,11 @@ SHEOF
   mkdir -p "$sb35/suites36b"
   cat > "$sb35/suites36b/test-sid.sh" <<'SHEOF'
 #!/usr/bin/env bash
+[ -n "${PROBE_HOST_PIDNS:-}" ] && [ "$(readlink /proc/self/ns/pid)" != "$PROBE_HOST_PIDNS" ] || { echo "probe is not in a new pid namespace"; exit 1; }
 sid=$(ps -o sid= -p "$$" | tr -d '[:space:]')
 [ "${sid:-0}" -gt 0 ] || { echo "session id is ${sid:-empty}"; exit 1; }
 SHEOF
-  out36b=$(HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/suites36b" 2>&1); rc36b=$?
+  out36b=$(PROBE_HOST_PIDNS="$(readlink /proc/self/ns/pid)" SUITE_DIRECT='' HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/suites36b" 2>&1); rc36b=$?
   if [ "$rc36b" -eq 0 ] && grepq "$out36b" -F '[PASS]'; then
     pass "36b: ps reports a non-zero session id inside the sandbox"
   else
