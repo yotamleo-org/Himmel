@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The state-health reader still finds a writer's last_rc and skip count when the host sed is BSD (no \| alternation in a basic expression), so a failed or skipping writer is reported, not read as OK.
 # not-shown: a real macOS host, the C76 test-stub seq fix (test-only), and the full himmel-doctor suites, which run on the Mac itself
-# tools: jq
 set -uo pipefail
 umask 077
 
