@@ -45,7 +45,7 @@
 #      correction (wrong severity, wrong head) actually takes effect; a
 #      `deferred` verdict clears ONLY with a ticket key AND a reason, so a bare
 #      "deferred" is still blocking. Exception: when a signed judge GO at the
-#      tip stands in for the panel (review-round.sh judge-go), a crit|imp at
+#      tip stands in for the panel or a carry (review-round.sh judge-go), a crit|imp at
 #      the reviewed head whose verdict is exactly `fixed` is the delta that GO
 #      rules on and does not block; the clear is audited FIXED-UNDER-JUDGE-GO.
 #      A stand-in that was not taken is audited JUDGE-GO-NOT-TAKEN with the
@@ -277,9 +277,10 @@ audit() {
 }
 
 judge_go_refused() {
-    local why="not captured"
+    local why="not captured" gates_at="the tip"
     [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] || return 0
-    echo "clear-cr-marker: the judge-GO stand-in for ${tip:0:8} was not taken, the gates run at the tip (review-round.sh judge-go exit $_jg_rc; the clear passes no --open-threads-ok):" >&2
+    [ "$review_head" = "$tip" ] || gates_at="the reviewed head ${review_head:0:8}"
+    echo "clear-cr-marker: the judge-GO stand-in for ${tip:0:8} was not taken, the gates run at $gates_at (review-round.sh judge-go exit $_jg_rc; the clear passes no --open-threads-ok):" >&2
     if [ -n "$_jg_err" ]; then
         LC_ALL=C tr -d '\000-\010\013-\037\177' < "$_jg_err" | awk 1 >&2
         why=$(awk '/^review-round: WARNING/ { next } /^review-round: / { print; exit }' < "$_jg_err" | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300)
@@ -543,7 +544,7 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     fi
     _jg_rc=1
     _jg_hit=""
-    if [ "$review_head" = "$tip" ] && [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
+    if [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null; then
         if [ "$assume_go" -eq 1 ]; then
             _jg_hit="assumed-go"
