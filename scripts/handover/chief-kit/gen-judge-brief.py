@@ -532,9 +532,6 @@ def agent_alias(s):
 
 
 def judge_effort_for(s, alias):
-    """(effort, route line or None, reason or None) for one judge call, matching the routing-table row the
-    call routes to: a finding delta J2 (high), a trust judge J0 (high), a first non-trust judge J3 (medium), any other J1
-    (medium). `reason` names why a call is high, for the headed brief's Effort exception line."""
     head = s.get('head')
     tail = ' %s' % head if head else ''
     if s.get('delta_class') == 'finding':
