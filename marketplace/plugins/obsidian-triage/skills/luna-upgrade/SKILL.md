@@ -197,7 +197,8 @@ that flags a dirty single-writer vault later.)
 - `3` — needs reconcile: every other file was applied, but local edits were
   withheld (no write failure) — stamp NOT written. Stdout carries one stable
   `upgrade: NEEDS-RECONCILE — …` line. Reconcile each withheld file: take the
-  template copy, or re-run with `--keep <rel>` (repeatable) to
+  template copy with `--take <rel>` (repeatable; `--take-template` for all),
+  or re-run with `--keep <rel>` (repeatable) to
   explicitly keep the vault's content — this records which template version
   the decision was made against, so a later run that finds the template
   unchanged for that file does not re-prompt, but a later run where the

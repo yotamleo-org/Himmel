@@ -61,9 +61,15 @@ staged backlog.
 replaces them with the template's copy. A vault-local edit to one of them is
 detected and withheld: the run prints `local edits withheld (not
 overwritten)` and exits 3 (`NEEDS-RECONCILE`). Either upstream the edit to the
-template, or keep it on purpose with `--keep <path>`; a later template change
-to that file surfaces it again. `_CLAUDE.md` is merged three-way instead, so
-your own sections survive an upgrade.
+template, keep it on purpose with `--keep <path>` (a later template change to
+that file surfaces it again), or take the template's copy with `--take <path>`
+(`--take-template` for every withheld file). A file that still matches an older
+template version is updated without asking. `_CLAUDE.md` is merged three-way
+instead, so your own sections survive an upgrade.
+
+Put your own additions in files an upgrade never touches: `CLAUDE.local.md`,
+a `*.local` or `*.local.*` file under `scripts/`, or any file the template does
+not ship. The `.local` ones are also gitignored.
 
 ## Upgrading the vault when the obsidian-triage plugin is off
 

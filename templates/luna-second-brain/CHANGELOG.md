@@ -8,6 +8,16 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.151] — 2026-12-16
+
+### Added
+- `upgrade.sh --take <rel>` writes the template's copy over one file, and `--take-template` (alias `--take-all`) over every withheld one. A still-valid `--keep` and your own root `CLAUDE.md` stay unless named with `--take`.
+- Local overrides: `CLAUDE.local.md` and `*.local` / `*.local.*` files under `scripts/` are never written by an upgrade and are gitignored.
+
+### Fixed
+- Deleting a kept file and re-running the upgrade now installs the template's copy and clears the keep.
+- A file that still matches an older template version, left behind by a partial upgrade, is now updated instead of reported as a local edit.
+
 ## [0.4.147] — 2026-12-10
 
 ### Removed

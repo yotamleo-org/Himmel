@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # upgrade.sh — content-preserving vault/template upgrade: refreshes template-owned files from a fresh himmel template without touching user content.
-# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--with-github-sync]
+# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--take REL] [--take-all] [--with-github-sync]
 # Exit: 0 applied/current/dry-run/aborted; 1 partial (stamp NOT written); 2 env/usage; 3 NEEDS-RECONCILE (withheld local edits, stamp NOT written).
 set -uo pipefail
 
@@ -12,6 +12,8 @@ ASSUME_YES=0
 CHECK_ONLY=0
 BACKUP_DIR=""
 declare -a KEEP_LIST=()
+declare -a TAKE_LIST=()
+TAKE_ALL=0
 case "${LUNA_WITH_GITHUB_SYNC:-}" in
     ""|0) WITH_GITHUB_SYNC=0 ;;
     *)    WITH_GITHUB_SYNC=1 ;;
@@ -25,6 +27,9 @@ while [ $# -gt 0 ]; do
         --backup-dir)       BACKUP_DIR="${2:-}"; shift 2 ;;
         --keep)             [ $# -ge 2 ] || { echo "upgrade: --keep requires a value" >&2; exit 2; }
                              KEEP_LIST+=("$2"); shift 2 ;;
+        --take)             [ $# -ge 2 ] || { echo "upgrade: --take requires a value" >&2; exit 2; }
+                             TAKE_LIST+=("$2"); shift 2 ;;
+        --take-all|--take-template) TAKE_ALL=1; shift ;;
         --dry-run)          DRY_RUN=1; shift ;;
         --check)            CHECK_ONLY=1; shift ;;
         --plan-paths)       PLAN_PATHS_OUT=1; shift ;;
@@ -51,6 +56,14 @@ upgrade.sh — content-preserving vault/template upgrade
   --keep REL          (repeatable) keep the vault's content for a
                       local-edit-withheld file <rel> over the template's;
                       records the decision so the stamp advances.
+  --take REL          (repeatable) write the template's copy over the vault's
+                      <rel>, even a kept one, even on a current vault.
+  --take-all          (alias --take-template) take the template's copy of every
+                      withheld file. A still-valid --keep decision and your own
+                      root CLAUDE.md stay; name them with --take.
+
+Your own overrides survive every upgrade: CLAUDE.local.md, any *.local or
+*.local.* file under scripts/, and any file the template does not ship.
   --with-github-sync  install the optional github-sync plugin (env twin:
                       LUNA_WITH_GITHUB_SYNC=1). Mutually exclusive with
                       vault-autosync.sh; a vault that already has it
@@ -217,6 +230,23 @@ EOF
     return 1
 }
 
+is_take_requested() {
+    local want="$1" k
+    [ "${#TAKE_LIST[@]}" -gt 0 ] || return 1
+    for k in "${TAKE_LIST[@]}"; do
+        [ "$k" = "$want" ] && return 0
+    done
+    return 1
+}
+
+past_template_copy() {
+    local rel="$1" dst="$2" blob
+    [ -f "$dst" ] || return 1
+    blob="$(git -C "$TEMPLATE_DIR" hash-object --no-filters "$dst" 2>/dev/null)" && [ -n "$blob" ] || return 1
+    git -C "$TEMPLATE_DIR" log --format= --raw --no-abbrev --no-renames -- "./$rel" 2>/dev/null \
+        | awk -v b="$blob" '$4 == b {found=1} END {exit !found}'
+}
+
 is_keep_requested() {
     local want="$1" k
     [ "${#KEEP_LIST[@]}" -gt 0 ] || return 1
@@ -260,7 +290,8 @@ echo "    template : $TEMPLATE_DIR (v$TEMPLATE_VERSION)"
 echo "    vault    : $VAULT_DIR (v$VAULT_VERSION)"
 echo ""
 
-if [ "$VAULT_VERSION" = "$TEMPLATE_VERSION" ] || ! ver_lt "$VAULT_VERSION" "$TEMPLATE_VERSION"; then
+if { [ "$VAULT_VERSION" = "$TEMPLATE_VERSION" ] && [ "$TAKE_ALL" = 0 ] && [ "${#TAKE_LIST[@]}" -eq 0 ]; } \
+    || { [ "$VAULT_VERSION" != "$TEMPLATE_VERSION" ] && ! ver_lt "$VAULT_VERSION" "$TEMPLATE_VERSION"; }; then
     echo "Vault is already current (v$VAULT_VERSION) — nothing to do."
     exit 0
 fi
@@ -377,6 +408,7 @@ classify() {
         .feed-clip-feeds)                             echo skipexists ;;
         .obsidian/PLUGINS-SETUP.md)                   echo overwrite ;;
         .obsidian/app.json|.obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
+        CLAUDE.local.md|scripts/*.local|scripts/*.local.*) echo skip ;;
         scripts/*)                                    echo overwrite ;;
         docs/*)                                       echo overwrite ;;
         .pre-commit-config.yaml)                      echo overwrite ;;
@@ -385,6 +417,19 @@ classify() {
         *)                                            echo skip ;;
     esac
 }
+
+if [ "${#TAKE_LIST[@]}" -gt 0 ]; then
+    for _rel in "${TAKE_LIST[@]}"; do
+        if [ ! -f "$TEMPLATE_DIR/$_rel" ] || [ "$(classify "$_rel")" != overwrite ]; then
+            echo "upgrade: --take $_rel: not a file an upgrade overwrites" >&2
+            exit 2
+        fi
+        if is_keep_requested "$_rel"; then
+            echo "upgrade: --take and --keep both name $_rel — pick one" >&2
+            exit 2
+        fi
+    done
+fi
 
 write_file() {
     local src="$1" dst="$2"
@@ -803,18 +848,24 @@ process() {
                     if [ -n "$conv" ]; then
                         plan_row WRITE "$rel" "$conv"; n_write=$((n_write+1))
                         [ "$execute" = 1 ] && { write_file "$src" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
-                    elif [ -n "$prior_kept" ] && [ "$prior_kept" = "$src_sha" ]; then
+                    elif is_take_requested "$rel"; then
+                        plan_row WRITE "$rel" " (--take: template copy)"; n_write=$((n_write+1))
+                        [ "$execute" = 1 ] && { write_file "$src" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
+                    elif [ -e "$dst" ] && [ -n "$prior_kept" ] && [ "$prior_kept" = "$src_sha" ]; then
                         plan_row KEEP-MINE "$rel" " (kept — not overwritten)"
                         [ "$execute" = 1 ] && record_kept "$rel" "$src_sha"
-                    elif is_keep_requested "$rel"; then
+                    elif [ -e "$dst" ] && is_keep_requested "$rel"; then
                         plan_row KEEP-MINE "$rel" " (kept — not overwritten; decision recorded)"
                         [ "$execute" = 1 ] && record_kept "$rel" "$src_sha"
+                    elif [ -z "$prior_kept" ] && past_template_copy "$rel" "$dst"; then
+                        plan_row WRITE "$rel" " (unmodified older template copy)"; n_write=$((n_write+1))
+                        [ "$execute" = 1 ] && { write_file "$src" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
                     elif own_root_claude "$rel" "$dst"; then
-                        plan_row LOCAL-EDIT "$rel" " (your own root CLAUDE.md — NOT overwritten; move its rules to _CLAUDE.md and copy the template's CLAUDE.md over it, or re-run with --keep CLAUDE.md)"
+                        plan_row LOCAL-EDIT "$rel" " (your own root CLAUDE.md — NOT overwritten; move its rules to _CLAUDE.md and re-run with --take CLAUDE.md, or keep yours with --keep CLAUDE.md)"
                         n_local_edit=$((n_local_edit+1))
-                    elif has_local_edit "$rel" "$dst" "$((1 - execute))" || [ -n "$prior_kept" ]; then
+                    elif [ "$TAKE_ALL" = 0 ] && { has_local_edit "$rel" "$dst" "$((1 - execute))" || { [ -n "$prior_kept" ] && [ -e "$dst" ]; }; }; then
                         if [ -n "$prior_kept" ] && [ "$execute" = 0 ]; then
-                            echo "  kept previously against $prior_kept, but the template now ships $src_sha — re-run with --keep $rel to renew the keep, or take the template's update"
+                            echo "  kept previously against $prior_kept, but the template now ships $src_sha — re-run with --keep $rel to renew the keep, or --take $rel for the template's update"
                         fi
                         plan_row LOCAL-EDIT "$rel" " (vault has local edits since last upgrade — NOT overwritten)"
                         n_local_edit=$((n_local_edit+1))
@@ -990,9 +1041,9 @@ fi
 if [ "$n_local_edit" -gt 0 ]; then
     echo "" >&2
     echo "upgrade: every other template-owned file was updated; the local edits listed above" >&2
-    echo "  were withheld. Take the template copy, or re-run with --keep <rel> (repeatable)" >&2
-    echo "  to explicitly keep yours (a backup path is named above when one was given), then" >&2
-    echo "  re-run to write the version stamp." >&2
+    echo "  were withheld. Re-run with --take <rel> (repeatable; --take-template for all) to" >&2
+    echo "  take the template copy, or with --keep <rel> (repeatable) to explicitly keep yours" >&2
+    echo "  (a backup path is named above when one was given); that run writes the stamp." >&2
     echo "upgrade: NEEDS-RECONCILE — $n_local_edit local edit(s) withheld, version stamp NOT written"
     exit 3
 fi
