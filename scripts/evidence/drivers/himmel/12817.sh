@@ -14,7 +14,7 @@ entry="$(awk '$0 == "      - id: comment-gates-push" { g = 1 } g && /^        pa
 . scripts/lib/prim.sh || fail "cannot load scripts/lib/prim.sh"
 work="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$work"' EXIT
-export HOME="$work" GIT_AUTHOR_NAME=e GIT_AUTHOR_EMAIL=e@x.invalid GIT_COMMITTER_NAME=e GIT_COMMITTER_EMAIL=e@x.invalid
+export HOME="$work" GIT_AUTHOR_NAME=e GIT_AUTHOR_EMAIL=e GIT_COMMITTER_NAME=e GIT_COMMITTER_EMAIL=e
 git init --quiet "$work/repo" || fail "git init failed"
 mkdir -p "$work/repo/scripts" || fail "cannot make the scratch tree"
 cp -R scripts/lint "$work/repo/scripts/" || fail "cannot copy the lint scripts"
