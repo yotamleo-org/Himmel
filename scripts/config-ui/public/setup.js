@@ -198,7 +198,6 @@ function tileChip(id, { state, setup }) {
 }
 
 export const SETUP_CHECKS = [
-  { id: "C1", reason: "The user-level guardrail hooks point at a node that exists; a missing node makes every tool call error and the guardrails fail open." },
   { id: "C6", reason: "No MCP server is wired as a bare interpreter, such as uvx, bun or node, which a GUI launch's minimal PATH may lack even when this host has it; no hook leads with a bare interpreter this host lacks." },
   { id: "C13", reason: "The himmel-ops plugin hooks point at hook scripts that exist in this checkout; a missing one makes the hook do nothing, silently." },
   { id: "C15", reason: "Enabled plugins stay at the lean floor; each extra one adds context cost at the start of every session." },

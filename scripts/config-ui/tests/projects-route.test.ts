@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, projectFlags } from "../server";
-import { readProjects } from "../projects";
+import { loadFeed, readProjects, saveFeed } from "../projects";
 import { stubKeyring } from "./keyring-stub";
 const KP = "HIMMEL";
 
@@ -188,4 +188,13 @@ test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KE
   expect(r.projects).toEqual(["ABC", "HIMMEL"]);
   expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", `${KP}-1`]);
   expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]);
+});
+
+test("a same-name project never reads the feed another checkout saved", () => {
+  const dir = mkdtempSync(join(tmpdir(), "projects-owner-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { HOME: dir };
+  saveFeed(env, "himmel", JSON.stringify({ rows: [] }), "/gone/himmel");
+  expect(loadFeed(env, [{ name: "himmel", path: "/gone/himmel" }], "himmel")).not.toBeNull();
+  expect(loadFeed(env, [{ name: "himmel", path: "/kept/himmel" }], "himmel")).toBeNull();
 });

@@ -85,11 +85,11 @@ export function boardProjects(env: Env, narrow?: string[]): JiraProject[] {
 
 const cacheFile = (env: Env, name: string) => join(feedsDir(env), `${name}.json`);
 const judges = (name: string, repo: unknown) => typeof repo !== "string" || !repo || name === repo || name.startsWith(`${repo}.`);
-export function saveFeed(env: Env, name: string, body: string): void {
+export function saveFeed(env: Env, name: string, body: string, checkout?: string): void {
   if (!NAME.test(name)) return;
   try {
     const feed = JSON.parse(body);
-    if (Array.isArray(feed.rows)) body = JSON.stringify({ ...feed, rows: feed.rows.filter((r: { repo?: unknown } | null) => !r || judges(name, r.repo)) });
+    if (Array.isArray(feed.rows)) body = JSON.stringify({ ...feed, checkout, rows:feed.rows.filter((r: { repo?: unknown } | null) => !r || judges(name, r.repo)) });
   } catch { }
   try {
     mkdirSync(feedsDir(env), { recursive: true });
@@ -99,10 +99,12 @@ export function saveFeed(env: Env, name: string, body: string): void {
   } catch { }
 }
 export function loadFeed(env: Env, list: Project[], name: string): { body: string; at: string } | null {
-  if (!list.some((p) => p.name === name)) return null;
+  const owner = list.find((p) => p.name === name);
+  if (!owner) return null;
   try {
     const body = readFileSync(cacheFile(env, name), "utf8");
-    if (!Array.isArray(JSON.parse(body).rows)) return null;
+    const { rows, checkout } = JSON.parse(body);
+    if (!Array.isArray(rows) || (checkout && checkout !== owner.path)) return null;
     return { body, at: statSync(cacheFile(env, name)).mtime.toISOString() };
   } catch { return null; }
 }
