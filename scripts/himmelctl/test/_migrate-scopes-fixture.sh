@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SC2031: anchor is never reassigned here; -x sees the CLI block of a lib sourced in a subshell.
 # shellcheck disable=SC2015,SC2016,SC2031
 set -uo pipefail
 

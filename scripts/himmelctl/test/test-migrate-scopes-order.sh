@@ -94,6 +94,7 @@ make_project "$work/e1"
 ln -s "$work/e1" "$work/e1-link" || fail "e: cannot link"
 register_repo "$work/e1-link"
 run_ctl migrate-scopes --dry-run
+[ "$rc" -eq 0 ] || fail "e: --dry-run exited $rc: $out"
 grep -q 'Unlisted project' <<< "$out" && fail "e: a symlinked registry entry is treated as unlisted: $out"
 passes "e: a registry entry through a symlink to a listed project is treated as listed"
 rm "$HOME/.claude/handover/registry.json"
