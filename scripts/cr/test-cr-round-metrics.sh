@@ -452,6 +452,11 @@ check "window_cutoff: an amendment after the window end cannot lift a revert" "$
 sed 's/"disproved"/"fixed"/' "$tmp/late.jsonl" > "$tmp/late-finding.jsonl"
 echo '{"kind":"finding","ts":"2026-10-16T00:00:00Z","branch":"fix/late","head":"l4","finding_id":"c-4","model":"codex","severity":"imp","file":"a.sh","line":2,"text":"x","round":4}' >> "$tmp/late-finding.jsonl"
 check "window_cutoff: a finding after the window end does not count against the slice" "$(late_slice "$tmp/late-finding.jsonl")" "keep"
+cp "$tmp/late.jsonl" "$tmp/undated-amend.jsonl"
+echo '{"kind":"amend","target_head":"l1","finding_id":"c-1","set":{"verdict":"fixed"}}' >> "$tmp/undated-amend.jsonl"
+check "window_cutoff: an undated amendment cannot lift a revert" "$(late_slice "$tmp/undated-amend.jsonl")" "revert"
+with_revert '{"metric":"constructor.length","cmp":"<","threshold":0.5,"window_days":14}'
+check "revert_guard: an inherited property is not a metric" "$(cr_verdict "$tmp/cr-guard.json" "$tmp/cr/bundle.jsonl")" "open"
 check "coderabbit section: absent unless a bundle is given" "$(sc | grep -m1 '^{' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).coderabbit))')" "null"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
