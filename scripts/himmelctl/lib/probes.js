@@ -1319,6 +1319,9 @@ function probeCmdCadenceArmed(item, ctx) {
   return { actual: 'degraded', detail: `cadence_runner_stamp: unexpected rc=${r.status} (probe wiring likely broken)` };
 }
 
+const RUNTIME_TAG = 'runtime:';
+const WIRING_TAG = 'wiring:';
+
 function redactToken(text, token) {
   if (!text || !token) return text;
   return text.split(token).join('[REDACTED]');
