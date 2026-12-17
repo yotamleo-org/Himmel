@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/station-ops/test-gcp-worker.sh -- regression suite for gcp-worker.sh, the daemonized GCP proofing worker VM; gcloud and curl are stubs, no live call.
+# Promise: gcp-worker.sh refuses a raw key, binds only the one named secret, renders a restart-safe tmpfs-key unit and powers the idle VM off; gcloud and curl are stubs.
 # Usage: bash scripts/station-ops/test-gcp-worker.sh   (exit 0 all passed, 1 at least one failed)
 # shellcheck disable=SC2015  # `grep && ok || bad` is the pass/fail line; ok never fails
 set -uo pipefail
@@ -10,7 +10,7 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/gcp-worker-test.XXXXXX")" || exit 1 # prim-ok: the suite is hermetic and self-contained
+T="$(mktemp -d "${TMPDIR:?}/gcp-worker-test.XXXXXX")" || exit 1 # prim-ok: the suite is hermetic and self-contained
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 

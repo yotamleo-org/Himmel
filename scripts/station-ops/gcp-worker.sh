@@ -140,7 +140,7 @@ mv -f "$tmp" "$dir/openrouter-key" # prim-ok: runs on the VM at boot, where scri
 EOF
 }
 
-body_run_daemon() {
+body_run_loop() {
     cat <<'EOF'
 #!/bin/bash
 set -u
@@ -170,12 +170,12 @@ off() {
     $GUARD_POWEROFF
     exit 0
 }
-read -r up _ < "$GUARD_UPTIME"
+read -r up _ < "$GUARD_UPTIME" # read-sink-ok: a root-run guard whose seam variables come from its own systemd unit, never from agent input
 [ "${up%.*}" -lt $((${MAX_TTL_HOURS:?} * 3600)) ] || off "max TTL of ${MAX_TTL_HOURS}h reached"
 busy=0
 [ -z "$(who)" ] || busy=1
 ! pgrep -x tmux > /dev/null || busy=1
-read -r load _ < "$GUARD_LOADAVG"
+read -r load _ < "$GUARD_LOADAVG" # read-sink-ok: a root-run guard whose seam variables come from its own systemd unit, never from agent input
 ! awk -v l="$load" 'BEGIN { exit !(l >= 0.30) }' || busy=1
 for m in "$GUARD_BUSY_DIR"/busy.*; do
     [ -e "$m" ] && [ -d "/proc/${m##*.}" ] && busy=1
@@ -225,7 +225,7 @@ RuntimeDirectory=himmel-worker
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=restart
 ExecStartPre=/usr/local/libexec/himmel-worker/fetch-key.sh
-ExecStart=/usr/local/libexec/himmel-worker/run-daemon.sh
+ExecStart=/usr/local/libexec/himmel-worker/run-worker.sh
 Restart=on-failure
 RestartSec=30
 KillMode=process
@@ -280,7 +280,7 @@ apt-get update -qq
 apt-get install -y -qq git curl jq tmux shellcheck python3 python3-pip nodejs npm unzip ca-certificates
 id himmel > /dev/null 2>&1 || useradd --create-home --shell /bin/bash himmel
 if [ ! -x /usr/local/bin/bun ]; then
-    bun_dir="\$(mktemp -d /var/tmp/himmel-bun.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+    bun_dir="\$(mktemp -d -t himmel-bun.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
     curl -fsSL -o "\$bun_dir/bun.zip" https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip
     echo "$BUN_SHA256  \$bun_dir/bun.zip" | sha256sum -c -
     unzip -q -o -d "\$bun_dir/x" "\$bun_dir/bun.zip"
@@ -292,7 +292,7 @@ install -d -m 0755 /usr/local/libexec/himmel-worker /etc/himmel-worker
 EOF
     printf "cat > /etc/himmel-worker/worker.env <<'HIMMEL_EOF'\nWORKER_PROJECT=%s\nWORKER_SECRET_NAME=%s\nIDLE_MINUTES=%s\nMAX_TTL_HOURS=%s\nHIMMEL_EOF\n" "$PROJECT" "$SECRET" "$IDLE" "$TTL"
     emit_file /usr/local/libexec/himmel-worker/fetch-key.sh body_fetch_key 0755
-    emit_file /usr/local/libexec/himmel-worker/run-daemon.sh body_run_daemon 0755
+    emit_file /usr/local/libexec/himmel-worker/run-worker.sh body_run_loop 0755
     emit_file /usr/local/libexec/himmel-worker/idle-guard.sh body_idle_guard 0755
     emit_file /usr/local/bin/himmel-proof body_proof_wrapper 0755
     emit_file /etc/systemd/system/himmel-proofing-worker.service body_unit_worker 0644
@@ -303,7 +303,7 @@ EOF
     fi
     cat <<'EOF'
 systemctl daemon-reload
-systemctl enable --now himmel-proofing-worker.service himmel-worker-guard.timer
+systemctl enable --now himmel-proofing-worker.service himmel-worker-guard.timer # t13b-ok: operator-armed on the GCP worker VM only, never on a station
 EOF
 }
 
