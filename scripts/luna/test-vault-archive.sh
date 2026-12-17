@@ -12,7 +12,9 @@ FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
 
-W="$(mktemp -d "${TMPDIR:-/tmp}/vault-archive.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+W="$(himmel_tmp_mkdir vault-archive-test)" || exit 1
 trap 'rm -rf "$W"' EXIT
 
 V1="$W/v1"; mkdir -p "$V1/40-Archive"

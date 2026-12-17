@@ -12,15 +12,16 @@ w="$(mktemp -d "${HOME:?}/ev-12855.XXXXXX")" || fail "no scratch directory" # pr
 trap 'rm -rf "$w"' EXIT
 
 vault="$w/vault"
-mkdir -p "$vault/40-Archive/old-project" || fail "fixture folders"
-printf 'old\n' > "$vault/40-Archive/old-project/README.md"
-printf 'flat\n' > "$vault/40-Archive/flat-note.md"
+arc="$vault/40-Archive"
+mkdir -p "$arc/old-project" || fail "fixture folders"
+printf 'old\n' > "$arc/old-project/README.md"
+printf 'flat\n' > "$arc/flat-note.md"
 before="$(cd "$vault" && find . -type f | LC_ALL=C sort)"
 
 bad=""
 got="$(bash "$tool" dir "$vault" himmel 2>&1)"; rc=$?
-echo "dir himmel -> $got"
-[ "$rc" -eq 0 ] && [ "$got" = "$vault/40-Archive/himmel" ] && [ -d "$vault/40-Archive/himmel" ] || bad="$bad [dir himmel]"
+echo "dir himmel -> ${got#"$vault"/}"
+[ "$rc" -eq 0 ] && [ "$got" = "$arc/himmel" ] && [ -d "$arc/himmel" ] || bad="$bad [dir himmel]"
 
 listing="$(bash "$tool" list "$vault" 2>&1)"; rc=$?
 echo "$listing"
@@ -28,7 +29,7 @@ echo "$listing"
     && printf '%s\n' "$listing" | grep -q 'flat-note.md' && printf '%s\n' "$listing" | grep -q 'old-project' || bad="$bad [flat entries reported]"
 
 after="$(cd "$vault" && find . -type f | LC_ALL=C sort)"
-[ "$before" = "$after" ] && [ -f "$vault/40-Archive/flat-note.md" ] || bad="$bad [flat files stayed put]"
+[ "$before" = "$after" ] && [ -f "$arc/flat-note.md" ] || bad="$bad [flat files stayed put]"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
