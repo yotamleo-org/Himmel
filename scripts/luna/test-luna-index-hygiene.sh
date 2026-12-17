@@ -291,9 +291,12 @@ hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/d
 check "the default run still removes legacy ignores when membership is written" 0 "$(grep -c -E '      - "(handovers/\*\*|sessions/_archive/\*\*)"$' "$CFG")"
 
 V="$W/io6"; make_vault "$V"; CFG="$W/io6.yml"; write_cfg "$CFG" "$V"
-awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"chats/**\" # local policy"; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
+awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"chats/**\" # local policy"; print "      - sessions/**\t# tab comment"; print "      - \"50-Journal/** # Archive\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
-check "an existing line with an inline comment is not duplicated" 1 "$(grep -c -F 'chats/**' "$CFG")"
+check "--apply with inline-comment lines exits 0" 0 "$?"
+check "inline-comment lines are not duplicated" "1 1" "$(grep -c -F 'chats/**' "$CFG") $(grep -c -F 'sessions/**' "$CFG")"
+check "a quoted glob holding a hash does not hide the real rule" 2 "$(grep -c -F '50-Journal/**' "$CFG")"
+check "the other two lines were added" 2 "$(grep -c -E 'handovers/\*\*/(archive|verdicts)/\*\*' "$CFG")"
 
 V="$W/io4"; make_vault "$V"; CFG="$W/io4.yml"; write_cfg "$CFG" "$V"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply --offload-root "$W/io4off" >/dev/null 2>&1

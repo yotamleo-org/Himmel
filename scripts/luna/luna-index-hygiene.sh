@@ -119,7 +119,7 @@ echo "luna-index-hygiene: $mode vault=$VAULT collection=$COLLECTION"
 
 if [ "$IGNORES_ONLY" -eq 1 ]; then WANT=("${IGNORES_ONLY_PATTERNS[@]}"); else WANT=("${QMD_IGNORE[@]}"); fi
 python3 -I - "$CFG" "$COLLECTION" "$APPLY" "$HANDOVER_SLUG" "$marker" "$IGNORES_ONLY" "${WANT[@]}" <<'PY'
-import os, sys
+import os, re, sys
 cfg, coll, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 slug, marker = sys.argv[4:6]
 ignores_only = sys.argv[6] == "1"
@@ -153,7 +153,8 @@ if ig is not None:
             if not block[j].startswith("      - "):
                 print("luna-index-hygiene: '%s' ignore items are not indented six spaces; refusing to edit" % coll, file=sys.stderr)
                 sys.exit(4)
-            have.append(block[j][8:].split(" #")[0].strip().strip('"').strip("'"))
+            item = re.match(r"""("[^"]*"|'[^']*'|[^\s#]\S*)\s*(#.*)?$""", block[j][8:].strip())
+            have.append(item[1].strip('"').strip("'") if item else block[j][8:].strip())
         j += 1
 # Remove legacy operational-tree ignores that would shadow admitted specs.
 if coll == "luna" and not ignores_only:
