@@ -21,7 +21,7 @@ ok=1
 run() {
     local from="$1" want="$2" out
     out="$(cd "$work/$from" && bash "$tree/scripts/himmel-doctor.sh" --root "$work/repo" --only C139 --no-color 2>&1 | grep -E 'C139|himmel-doctor:' | grep -v ' checkout: ')"
-    printf 'from the %s folder: %s\n' "$from" "$out"
+    printf 'from the %s folder: %s\n' "$from" "${out%%: memory-capture audit*}"
     case "$out" in *"$want"*) ;; *) ok=0 ;; esac
 }
 
