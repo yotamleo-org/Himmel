@@ -5,6 +5,11 @@ No LLM, no claude -p: reads session transcripts under <projects-root>, writes a
 metrics JSON plus a rolling history under <state-dir>, and notifies only on a
 real threshold crossing.
 
+<state-dir>/cache.json keeps each transcript's parsed numbers, keyed on its size
+and mtime, so only new or changed files are read. It holds the files of the
+current window only, and is discarded whole when this script changes. A missing
+or unreadable cache means a full read. report and --dry-run read it, never write.
+
   cache-health.py check  --state-dir D [--root R] [--now EPOCH] [--notify-cmd CMD] [--dry-run]
   cache-health.py report [--root R] [--now EPOCH]        # print today's numbers, write nothing
 
@@ -25,7 +30,7 @@ session leaves the window.
 The notify command is called with ONE argument (the message); exit 0 = delivered.
 State is committed only for delivered messages, so a failed send retries next run.
 """
-import argparse, fcntl, json, os, re, subprocess, sys, time
+import argparse, fcntl, hashlib, json, os, re, subprocess, sys, time
 from collections import defaultdict
 from datetime import datetime
 
@@ -119,7 +124,20 @@ def agg(rows):
                 excess=cost - 0.1 * den)
 
 
-def compute(root, now, recent_h, baseline_d, offender_min, top_n):
+def code_key():
+    with open(__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def load_cache(path, key):
+    c = load_json(path, None)
+    if isinstance(c, dict) and c.get("key") == key and isinstance(c.get("files"), dict):
+        return c["files"]
+    return {}
+
+
+def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
+    """-> metrics, offenders, the cache rows to keep, (files read, bytes read)."""
     r0 = now - recent_h * 3600
     b0 = r0 - baseline_d * 86400
     def walk_err(e):
@@ -130,19 +148,29 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n):
             if fn.endswith(".jsonl"):
                 p = os.path.join(dp, fn)
                 try:
-                    if os.path.getmtime(p) >= b0:
-                        files.append(p)
+                    st = os.stat(p)
                 except FileNotFoundError:
-                    pass
+                    continue
+                if st.st_mtime >= b0:
+                    files.append((p, [st.st_size, st.st_mtime_ns]))
     rec = defaultdict(list)
     base = defaultdict(list)
     sess_n = defaultdict(set)
     comp = defaultdict(lambda: defaultdict(int))
     offenders = []
-    for p in files:
-        parsed = parse_session(p)
-        if not parsed:
-            continue
+    rows = {}
+    read_n = read_bytes = 0
+    for p, stamp in files:
+        row = cache.get(p)
+        if isinstance(row, list) and len(row) == 6 and row[:2] == stamp:
+            parsed = row[2:]
+        else:
+            parsed = parse_session(p)
+            if not parsed:
+                continue
+            read_n += 1
+            read_bytes += stamp[0]
+        rows[p] = stamp + list(parsed)
         title, role, turns, comps = parsed
         mine = [t for t in turns if t[0] and t[0] >= r0]
         for t in turns:
@@ -180,7 +208,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n):
                 window=dict(recent_hours=recent_h, baseline_days=baseline_d),
                 overall=dict(tokens=allr["tokens"], hit_pct=allr["hit_pct"], baseline_hit_pct=allb["hit_pct"],
                              write_share_pct=allr["write_share_pct"], w1h_pct=allr["w1h_pct"]),
-                roles=roles, top_offenders=offenders[:top_n]), offenders
+                roles=roles, top_offenders=offenders[:top_n]), offenders, rows, (read_n, read_bytes)
 
 
 def evaluate(metrics, offenders, a):
@@ -237,7 +265,7 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
-def cmd_check(a, metrics, offenders):
+def cmd_check(a, metrics, offenders, cache):
     sd = a.state_dir
     if not a.dry_run:
         if not a.notify_cmd:
@@ -289,6 +317,7 @@ def cmd_check(a, metrics, offenders):
     hist.append(json.dumps(dict(ts=metrics["generated_at"], overall=metrics["overall"]["hit_pct"],
                                 roles={r: metrics["roles"][r]["hit_pct"] for r in ROLES})))
     write_atomic(hp, "\n".join(hist[-HISTORY_KEEP:]) + "\n")
+    write_atomic(os.path.join(sd, "cache.json"), json.dumps(cache, separators=(",", ":")) + "\n")
     return 3 if send_failed else 0
 
 
@@ -337,11 +366,18 @@ def main():
         print("cache-health: transcript root not found: %s" % a.root, file=sys.stderr)
         return 2
     try:
-        metrics, offenders = compute(a.root, now, a.recent_hours, a.baseline_days, a.session_min_tokens, a.top)
+        key = code_key()
+        metrics, offenders, rows, (read_n, read_bytes) = compute(
+            a.root, now, a.recent_hours, a.baseline_days, a.session_min_tokens, a.top,
+            load_cache(os.path.join(a.state_dir, "cache.json"), key))
     except OSError as e:
         print("cache-health: cannot read transcripts: %s" % e, file=sys.stderr)
         return 2
-    return cmd_check(a, metrics, offenders) if a.cmd == "check" else cmd_report(metrics)
+    if a.cmd != "check":
+        return cmd_report(metrics)
+    print("cache-health: %s read %d of %d transcripts (%d bytes)" % (
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), read_n, len(rows), read_bytes), file=sys.stderr)
+    return cmd_check(a, metrics, offenders, dict(key=key, files=rows))
 
 
 if __name__ == "__main__":
