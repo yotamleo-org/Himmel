@@ -30,11 +30,17 @@ export LAUNCH_PREFLIGHT_JIRA_DONE="$no_bin"
 export LAUNCH_PREFLIGHT_NO_FETCH="$one"
 
 check() {
-    local rc=0 out before after
-    before="$(cat "$w/ledger.jsonl" 2>/dev/null)"
+    local rc=0 out ledger="$w/ledger.jsonl" snap="$w/ledger.before" was=missing
+    if [ -e "$ledger" ]; then
+        was=present
+        cp -p "$ledger" "$snap" || fail "ledger snapshot"
+    fi
     out="$(bash scripts/t3/launch-preflight.sh check "$w/brief.md" --repo "$w/repo" --model fable --effort high 2>&1)" || rc=$?
-    after="$(cat "$w/ledger.jsonl" 2>/dev/null)"
-    [ "$before" = "$after" ] || bad="$bad [preflight-wrote-the-ledger]"
+    if [ "$was" = missing ]; then
+        [ ! -e "$ledger" ] || bad="$bad [preflight-created-the-ledger]"
+    else
+        cmp -s "$snap" "$ledger" && [ ! "$ledger" -nt "$snap" ] && [ ! "$snap" -nt "$ledger" ] || bad="$bad [preflight-wrote-the-ledger]"
+    fi
     got="$rc"
     case "$out" in *"PREFLIGHT ROUTE"*) got="$rc ROUTE" ;; esac
 }
