@@ -243,6 +243,14 @@ has "$berr" "critic-panel.sh exit 7" "B.commit: and it is the panel's pin abort"
 has "$berr" "the aborted round was given back" "B.commit: and gives the round back"
 eq "$(broundof)" "0" "B.commit: the round count is unchanged"
 
+branch_fixture bretrymove
+printf "git -C '%s' commit -q --allow-empty -m moved\n" "$BR" > "$tmp/bretrymove-once.sh"
+bpfp CRIT_FAIL_ONCE="$tmp/bretrymove-failed" CRIT_ON_FAIL="$tmp/bretrymove-once.sh"
+eq "$(test -e "$tmp/bretrymove-failed" && echo failed || echo none)" "failed" "B.retry-commit: attempt 1 failed"
+eq "$brc" "7" "B.retry-commit: a checkout that moves during the retry aborts (exit 7; got: $berr)"
+has "$berr" "the round was given back" "B.retry-commit: and gives the round back"
+eq "$(broundof)" "0" "B.retry-commit: the round count is unchanged"
+
 direct_panel() {
     DP_ERR="$(cd "$BR" && CRITICS_JSON="$tmp/critics.json" CRITIC_FIRST_PASS="$CRIT" CR_LEDGER="$tmp/dp-ledger.jsonl" CRITIC_LEDGER_APPEND="$A/scripts/cr/ledger-append.sh" \
         bash -c 'git diff "origin/main...HEAD" | bash "$1" --head "$2" --branch feature --base main --base-sha "$3"' _ "$A/scripts/cr/critic-panel.real.sh" "$BH" "$1" 2>&1 >/dev/null)"; dp_rc=$?

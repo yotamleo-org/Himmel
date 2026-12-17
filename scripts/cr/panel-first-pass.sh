@@ -474,6 +474,16 @@ GUEOF
         esac
         return "$gu_rc"
     }
+    give_back_retry_pin() {
+        [ -z "$PR" ] || give_back 7
+        if grb_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --branch "$BRANCH" --head "$HEAD_SHA" 2>/dev/null)"; then  # swallow-ok: a refusal falls through to the unanswered give-back below, which says what happened
+            echo "panel-first-pass: the aborted round was given back (round, reviewed head: $grb_out)" >&2
+        else
+            panel_avail_lines="$first_avail_lines"
+            give_back_unanswered || echo "panel-first-pass: the aborted round was NOT given back (the first attempt's critics left a row at $HEAD_SHA and abort --unanswered did not take it back; reason above if any)" >&2
+        fi
+        exit 7
+    }
     increment_context() {
         [ -z "$CONTEXT_FILE" ] || return 0
         ic_fail=""
@@ -562,6 +572,7 @@ PINABORT
                 exit 7
             fi
             if [ -n "$retry_diff" ]; then
+                first_avail_lines="$panel_avail_lines"
                 retry_tmp=$(mktemp -t cr-panel-avail.XXXXXX)
                 panel_findings=$(printf '%s' "$retry_diff" | CR_USAGE_LOG=1 CR_REVIEW_ROUND="$review_round" bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --head "$HEAD_SHA" --branch "$BRANCH" ${PR:+--pin-ref "refs/himmel/outside/$PR"} --base "$db" --base-sha "$db_sha" --context-file "$CONTEXT_FILE" 2>"$retry_tmp")
                 panel_rc=$?
@@ -574,7 +585,7 @@ not its merge base with the PR ref), so the review inputs no longer match the
 branch/SHA/base the ledger would stamp. Nothing was reviewed. Re-run
 /pr-check from step 1.
 PINABORTRETRY
-                    give_back 7
+                    give_back_retry_pin
                 fi
             fi
         fi
