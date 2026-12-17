@@ -476,7 +476,7 @@ AC_JQ='
     or (((.value.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) > 0);
   reduce ((.providerInstances // {}) | to_entries[]
       | select((.value | type) == "object" and .value.driver == "claudeAgent"
-               and ($maint == 1 or (ismaint | not))
+               and ($maint == 1 or $on == 0 or (ismaint | not))
                and ((.key | startswith("claudeAgent_") and listed($ac.profiles)) or (.value | covered($ac.profiles))))
       | .key) as $id (.;
     .providerInstances[$id] |= (

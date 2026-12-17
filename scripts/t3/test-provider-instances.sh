@@ -1183,6 +1183,17 @@ AC4="$T/ac4.json"; printf '%s' "$AC_INST" > "$AC4"
 printf '%s' "$AC_INST" > "$T/ac4.orig"
 expect_rc "ceiling: a registry with no ceiling block refuses, nothing written" 2 env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry-none.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC4"
 expect_ok "ceiling: and the file is untouched" cmp -s "$AC4" "$T/ac4.orig"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"maintainer-hooks":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha","maintainer-hooks"]}}' > "$AC/registry-mh.json"
+AC6="$T/ac6.json"
+printf '%s' '{"providerInstances":{"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json"},"environment":[{"name":"KEEP","value":"1"}]}}}' > "$AC6"
+cp "$AC6" "$T/ac6.orig"
+expect_ok "ceiling: a plain apply with the defaults on" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry-mh.json" T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
+expect_eq "ceiling: a plain apply adds no window to the maintainer entry" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and leaves its environment alone" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+jq '.providerInstances["claudeAgent_maintainer-hooks"].environment += [{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"}]' "$T/ac6.orig" > "$AC6"
+expect_ok "ceiling: a plain apply with .context-defaults-off over a maintainer entry carrying the window" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry-mh.json" T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
+expect_eq "ceiling: .context-defaults-off drops the window the maintainer apply wrote" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and keeps the maintainer entry's other environment" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
 
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
