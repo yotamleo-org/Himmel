@@ -173,7 +173,7 @@ test("at 390 px the page does not scroll horizontally", async ({ page }) => {
 const LEDGER = [
   { ts: "2026-10-05T01:00:00Z", worker: "old", verdict: "SKIPPED-BANK", five_hour: "91.0", seven_day: "77.0", age: "3", degraded: false },
   { ts: "2026-10-05T02:00:00Z", worker: "l", verdict: "PROCEED", five_hour: "22.0", seven_day: "86.0", age: "12", degraded: false },
-  { ts: "2026-10-05T02:30:00Z", worker: "claudex", verdict: "PROCEED", five_hour: "", seven_day: "", age: "", degraded: false },
+  { ts: "2026-10-05T02:30:00Z", worker: "codex", verdict: "PROCEED", five_hour: "", seven_day: "", age: "", degraded: false },
 ];
 const PAGE_ALERT = { labels: { alertname: "E2EPageAlert", severity: "page" }, annotations: { summary: "e2e-page-alert-summary" } };
 const SECTIONS = ["Checks", "Trends"];

@@ -26,24 +26,12 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 
 ## Where it feeds
 
-1. **`/pr-check` step 2.8** — `bash scripts/cr/known-findings.sh --diff --area`
-   (a bare `--diff` resolves `<default-branch>...HEAD`; pass a range to
-   override) prints the checklist for the diff with a `state=` per hit
-   (`open`, `waived`, `checked`) and a closing `preflight: classes hit N · fixed F
-   · waived W · checked C` line. Exit 3 while a hit is open: the session fixes,
-   waives (with a reason) or checks each hit BEFORE step 3, then records the pass
-   with `ledger-append.sh preflight --hit <class>=<fixed|checked|waived:reason>`
-   (a `kind: preflight` ledger row; the latest row for the branch, recorded at
-   the current head, is what closes a hit on the next run). Without `--area`, `--diff` stays advisory
-   (always exit 0). After adjudication the session prints
-   `known-findings: round-1 hits = N` — the acceptance metric. Fixed and
-   deferred `amend` rows carry `class=` (auto-attributed from this catalog,
-   `unattributed` when no class claims the finding).
-2. **Critic prompts** — `scripts/cr/critic-first-pass.sh` appends
-   `known-findings.sh --prompt` (the `prompt:true` classes) after the perspective
-   block in diff mode: *do not re-raise unless the code regressed; if you do, cite
-   why this instance differs*. `CRITIC_KNOWN_FINDINGS=0` opts out; artifact
-   (charter) mode never carries it; a missing renderer is silently empty.
+1. **`/pr-check` step 2.8** — every open hit is closed before step 3. Commands,
+   hit states and the ledger record:
+   [`20-step2-lanes.md`](../../scripts/cr/pr-check-ref/20-step2-lanes.md) and
+   the `scripts/cr/known-findings.sh` header.
+2. **Critic prompts** — `scripts/cr/critic-first-pass.sh` adds the
+   `known-findings.sh --prompt` block to diff-mode prompts.
 3. **`/cr-learnings-refresh`** — `known-findings.sh --refresh [--learnings <csv>]`
    re-mines the ledger per class and re-imports a CodeRabbit learnings export,
    rewriting only `evidence` + `refreshed_at`, and lists the unmatched
@@ -66,11 +54,8 @@ three places it feeds. The JSON is the source of truth; this page is the map.
    injects a `key<TAB>status` TSV instead (an unreadable file means all unknown).
    Nothing is deleted or written beyond the summary counts.
 
-`known-findings.sh --list` prints the class table; `--json` on `--diff` gives
-machine output. `known-findings.sh --ladder` prints the class count per rung,
-then the promotion queue: `prompt`/`advisory` classes that carry a `match` and have
-real recurrences (verdict `agreed`, `confirmed` or `fixed`) in the `evidence.ledger`
-verdict history, most first, then the `PROPOSE` lines.
+The `--list`, `--json` and `--ladder` outputs, including the promotion queue, are
+described in the `scripts/cr/known-findings.sh` header.
 
 `scripts/cr/class-recurrence.sh` is the restructure trigger (operator-run; the
 weekly cadence wiring is a separate slice). It reads the ledger over a rolling 14 days and acts on a class when one (directory cut to 3

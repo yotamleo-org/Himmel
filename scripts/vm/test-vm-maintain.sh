@@ -94,7 +94,7 @@ chmod +x "$WORK"/bin/*
 reset_snaps() {
     cat > "$SNAPS" <<'EOF'
 SnapshotName="suite-ready-v4"
-SnapshotName-1="claudex-base"
+SnapshotName-1="lane-base"
 SnapshotName-1-1="maint-20261101-0000"
 SnapshotName-2="maint-20261103-0000"
 SnapshotName-3="maint-20261105-0000"

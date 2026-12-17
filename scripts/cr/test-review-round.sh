@@ -1829,7 +1829,7 @@ gb_setpid "$(bash -c 'echo $$')"
 gb_other
 gb_given "R.resume-other-caller (starter ended)" gb-roc 2 "${gb_h[1]}"
 
-gb_on="timeout quota-5h quota-long rate-limit auth http-4xx http-5xx upstream-error hermes-gateway-down empty-response malformed-output panel-deadline record-failed generic-rc-1"
+gb_on="timeout quota-5h quota-long rate-limit auth http-4xx http-5xx upstream-error hermes-gateway-down empty-response malformed-output panel-deadline record-failed codex-dispatch-refused generic-rc-1"
 gb_off="usage-error critic-broke critic-skipped tier-excluded keep-one-skipped certify-refused same-family-skipped standby-skipped not-accepted"
 gb_known=" $gb_on $gb_off generic-rc-\${_cf_rc} "
 gb_src="$(sed -n '/^classify_failure()/,/^}/p' "$HERE/failure-classify.sh" | grep -oE 'echo "?[a-z][a-z0-9_{}$-]*' | sed 's/^echo "*//' | sort -u)"
@@ -1856,7 +1856,9 @@ gb_cases="124|-|timeout
 1|upstream error from the provider|upstream-error
 1|malformed output from the model|malformed-output
 1||empty-response
-1|the critic said something odd|generic-rc-1"
+1|the critic said something odd|generic-rc-1
+1|critic-first-pass.sh: codex dispatch refused (rc=127): codex did not run|codex-dispatch-refused
+1|critic-first-pass.sh: codex budget: 9s left, no attempt|panel-deadline"
 gb_i=0
 while IFS='|' read -r gb_crc gb_ctext gb_want; do
     [ -n "$gb_crc" ] || continue

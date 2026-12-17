@@ -394,7 +394,6 @@ function gitSubcommand(args) {
 export function requesterLane() {
   const explicit = process.env.HIMMEL_LANE;
   if (explicit && explicit.trim()) return explicit.trim();
-  if (process.env.CLAUDE_CODE_EFFORT_LEVEL) return 'claudex';
   const base = process.env.ANTHROPIC_BASE_URL ?? '';
   if (/z\.ai|bigmodel/i.test(base)) return 'glm';
   return 'primary';

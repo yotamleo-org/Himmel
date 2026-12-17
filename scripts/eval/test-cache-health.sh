@@ -118,7 +118,7 @@ has "missing root leaves the active alert alone" "role-drop:worker" "$STATE/aler
 python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" >"$W/run.out" 2>&1
 check "check without --notify-cmd exits 2" 2 $?
 has "check without --notify-cmd says why" "needs --notify-cmd" "$W/run.out"
-chmod 000 "$R/l1.jsonl"
+echo '{}' >> "$R/l1.jsonl"; chmod 000 "$R/l1.jsonl"
 python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1
 rc=$?; chmod 644 "$R/l1.jsonl"
 if [ "$(id -u)" = 0 ]; then pass "unreadable transcript (skipped as root)"; else check "unreadable transcript exits 2" 2 "$rc"; fi
@@ -130,6 +130,63 @@ sys.exit(0 if r.returncode == 0 and "holds the lock" in r.stderr else 1)' "$STAT
 rm -rf "$W/dry-state"
 python3 -I "$PY" check --root "$R" --state-dir "$W/dry-state" --now "$NOW" --dry-run >"$W/run.out" 2>&1
 [ ! -e "$W/dry-state" ] && pass "dry run creates no state directory" || fail "dry run created the state directory"
+
+C="$W/cproj"; CS="$W/cache-state"
+crun() { python3 -I "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1; }
+worker_tokens() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["roles"]["worker"]["tokens"])' "$CS/metrics.json"; }
+python3 -I "$W/gen.py" "$C" "$NOW" 980000 20000
+crun; cp "$CS/metrics.json" "$W/full.json"
+has "first run reads every transcript" "read 2 of 2 transcripts" "$W/run.out"
+chmod 000 "$C"/*.jsonl
+crun; check "second run on unchanged files exits 0 without opening them" 0 $?
+chmod 644 "$C"/*.jsonl
+has "second run reads nothing" "read 0 of 2 transcripts (0 bytes)" "$W/run.out"
+cmp -s "$W/full.json" "$CS/metrics.json" && pass "cached report equals the full-read report" || fail "cached report differs"
+cp "$CS/cache.json" "$W/cache.before"
+python3 -I "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
+has "dry run uses the cache" "read 0 of 2 transcripts" "$W/run.out"
+cmp -s "$W/cache.before" "$CS/cache.json" && pass "dry run leaves the cache alone" || fail "dry run wrote the cache"
+echo 'not json{' > "$CS/cache.json"
+crun; check "corrupt cache exits 0" 0 $?
+has "corrupt cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
+cmp -s "$W/full.json" "$CS/metrics.json" && pass "report after a corrupt cache is the same" || fail "report differs after a corrupt cache"
+python3 -I -c 'print("[" * 200000)' > "$CS/cache.json"
+crun; check "deeply nested cache exits 0" 0 $?
+has "deeply nested cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
+grep '"usage"' "$C/l1.jsonl" | tail -n 1 | sed 's/msg_/new_/' > "$W/more"; cat "$W/more" >> "$C/l1.jsonl"; touch -d "@$NOW" "$C/l1.jsonl"
+crun
+has "only the appended file is re-read" "read 1 of 2 transcripts" "$W/run.out"
+check "the appended turn reaches the report" 7000014 "$(worker_tokens)"
+touch -d "@$((NOW + 1))" "$C/l1.jsonl"
+crun
+has "a new date alone re-reads the file" "read 1 of 2 transcripts" "$W/run.out"
+sed 's/980000/970000/g' "$C/l1.jsonl" > "$W/swap"; touch -r "$C/l1.jsonl" "$W/swap"; mv "$W/swap" "$C/l1.jsonl"
+crun
+has "a replaced file of the same size and date is re-read" "read 1 of 2 transcripts" "$W/run.out"
+check "the replacement reaches the report" 6930014 "$(worker_tokens)"
+cp "$CS/metrics.json" "$W/full.json"
+cat > "$W/spoil.py" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+for row in c["files"].values():
+    exec(sys.argv[2])
+json.dump(c, open(sys.argv[1], "w"))
+PY
+for bad in 'row[-4] = "bad\x00title"' 'row[-2][0][0] = 10**400' 'row[-2][0][1] = 10**400' 'row[-1] = [10**400]' 'row[-2] = None' 'row[-2] = [[1]]' 'row[-2][0][1] = "x"' 'row[-2][0][2] = float("inf")' 'row[-1] = None' 'row[-1] = ["x"]' 'row[-3] = "nobody"' 'row[-4] = 7'; do
+    python3 -I "$W/spoil.py" "$CS/cache.json" "$bad"
+    crun; check "malformed entry ($bad) exits 0" 0 $?
+    has "malformed entry ($bad) is read again" "read 2 of 2 transcripts" "$W/run.out"
+    cmp -s "$W/full.json" "$CS/metrics.json" && pass "malformed entry ($bad) keeps the report" || fail "report differs after '$bad'"
+done
+touch -d "@$((NOW - 40 * 86400))" "$C/c1.jsonl"; rm "$C/l1.jsonl"
+crun
+check "a deleted file leaves the report" 0 "$(worker_tokens)"
+hasnt "cache drops the deleted file" "l1.jsonl" "$CS/cache.json"
+hasnt "cache drops the file that left the window" "c1.jsonl" "$CS/cache.json"
+P="$W/pre1970"; python3 -I "$W/gen.py" "$P" "$NOW" 980000 20000
+grep '"usage"' "$P/l1.jsonl" | tail -n 1 | sed 's/"timestamp":"[^"]*"/"timestamp":"1969-12-31T23:59:59.000Z"/; s/msg_/old_/' > "$W/old"; cat "$W/old" >> "$P/l1.jsonl"; touch -d "@$NOW" "$P/l1.jsonl"
+C="$P" CS="$W/pre-state"; crun; crun
+has "a pre-1970 timestamp stays a cache hit" "read 0 of 2 transcripts" "$W/run.out"
 
 rm -f "$W/sent"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 legsilent

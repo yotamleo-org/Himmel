@@ -67,7 +67,7 @@ function parseCacheTimestampMs(v) {
  */
 /**
  * The `kind` literals above are load-bearing: TS consumers (usage-status.ts,
- * spawn-claudex.ts) discriminate on them. A widened `kind: string` gives
+ * the dispatch preflight) discriminate on them. A widened `kind: string` gives
  * nothing to narrow on, and `.reason` / `.readings` then silently read as
  * `undefined` — in the dispatch preflight that is exactly how a fail-closed
  * guard starts passing quietly.

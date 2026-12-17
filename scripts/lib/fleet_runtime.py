@@ -1277,7 +1277,7 @@ def main():
     parser.add_argument('--pid', type=int, default=os.getppid())
     parser.add_argument('--phase', choices=['refused', 'unknown', 'launched', 'complete'])
     parser.add_argument('--slot', default='')
-    parser.add_argument('--lane', choices=['native', 'claudex', 'openrouter', 'deepseek', 'api'], default='native')
+    parser.add_argument('--lane', choices=['native', 'openrouter', 'deepseek', 'api'], default='native')
     parser.add_argument('--reason', default='')
     parser.add_argument('--confirm-no-session', action='store_true')
     parser.add_argument('--owner-record-damaged', action='store_true')

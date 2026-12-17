@@ -2359,7 +2359,7 @@ mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scri
 sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
-cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FLA/scripts/lib/"
+cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree,worktree-prune-scoped}.sh "$FLA/scripts/lib/"
 sed -e 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' -e 's/^suite_sem_acquire_ranked()/fl_fixture_sem_acquire_ranked()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
 cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
 suite_sem_acquire() {

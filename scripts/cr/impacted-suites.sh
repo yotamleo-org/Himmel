@@ -2603,9 +2603,9 @@ fl_p3_rows() {
 fl_remove_base() {
     if git worktree list --porcelain | grep -Fx "worktree $fl_base_wt" >/dev/null; then
         git worktree remove --force "$fl_base_wt" 2>/dev/null || :
-        git worktree prune
     fi
     [ ! -e "$fl_base_wt" ] || rm -rf -- "$fl_base_wt"
+    worktree_prune_under . "$fl_base_wt"
 }
 
 fl_prune() {
@@ -2775,6 +2775,7 @@ fl_fast_local() {
     fl_tmp="$fl_run_tmp/tmp"
     fl_base_wt="$fl_run_tmp/base"
     . "$is_dir/../lib/suite-semaphore.sh" || return 2
+    . "$is_dir/../lib/worktree-prune-scoped.sh" || return 2
     . "$is_dir/../ci/suite-ledger.sh" || return 2
     fl_resolve_rank
     fl_mutex_acquire || rc=$?
@@ -2838,7 +2839,7 @@ fl_fast_local() {
         fi
         rm -rf -- "$fl_stale"
     done
-    git worktree prune
+    worktree_prune_under . "$fl_head_tmp"
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then
