@@ -71,7 +71,7 @@ Every session note begins with a YAML frontmatter block. Field order below is ca
 | `epic` | string (`"#N"` form, quoted to dodge YAML comment rules) | optional | reserved: the hook does not write it | absent |
 | `task` | string (`"#N"` form) | optional | reserved: the hook does not write it | absent |
 | `duration_minutes` | integer | yes | `(SessionEnd time) - (first transcript event time)`, rounded to nearest minute | If transcript unreadable: write `0` (sentinel) |
-| `files_touched` | integer | yes | the paths the session edited through its tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`), counted; commit lines are not counted. Codex and Antigravity sessions: `git -C $cwd diff --name-only HEAD`, counted | If git unreadable: write `0` |
+| `files_touched` | integer | yes | the paths the session edited through its tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`), counted; commit lines are not counted. Codex and Antigravity sessions: `git -C $cwd diff --name-only HEAD`, counted | Codex and Antigravity, if git unreadable: write `0` |
 | `tags` | list of strings | yes | `session` and `autocapture` | n/a (the defaults guarantee a non-empty list) |
 | `ai-first` | boolean | yes | constant `true` (Luna vault AI-First Vault Rule §0) | n/a |
 | `session_id` | string | yes | `session_id` from `SessionEnd` payload | Write empty string `""` if absent in payload |
@@ -123,15 +123,15 @@ If no decisions: `_None._`.
 
 ### 3.4 `## Files Touched`
 
-Bullet list of the paths the session edited through its `Edit`, `Write`, `MultiEdit` and `NotebookEdit` tool calls, repo-relative where inside the repo, followed by the commits made on the checked-out branch since the session started. Files that were already dirty in the checkout are not listed.
+Bullet list of the paths the session edited through its `Edit`, `Write`, `MultiEdit` and `NotebookEdit` tool calls, repo-relative where inside the repo, followed by the commits made on the checked-out branch since the session started. A file that was already dirty in the checkout is listed only when the session also edited it; the parser does not read the checkout's starting state. Only first-parent commits count, so commits arriving through a merge are not listed.
 
 - **Cap at 50 paths.** If more than 50, list the first 50 and append a line: `- _+N more (use git log to inspect)_` where `N = total - 50`.
 - Order = first use in the transcript, each path once.
 - Each path is wrapped in backticks for path safety: `` - `path/to/file.ext` ``.
-- Each commit is `` - commit `<short hash>` <subject> ``, at most 20, newest first, after the paths.
+- Each commit is `` - commit `<short hash>` `<subject>` ``, at most 20, newest first, after the paths.
 - Codex and Antigravity sessions: `git diff --name-only HEAD` at session end (alphabetical), with no commit lines; the parser reads no edit calls from those transcripts.
 
-If no files: `_None._`.
+If there are neither paths nor commits: `_None._`.
 
 ### 3.5 `## Commands`
 

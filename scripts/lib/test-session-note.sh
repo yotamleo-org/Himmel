@@ -74,6 +74,7 @@ sb="$(mktemp -d -t sn12844.XXXXXX)" || exit 1
 cat > "$sb/t.jsonl" <<'JSONL'
 {"timestamp":"2026-06-20T00:00:00Z","message":{"role":"user","content":"go"}}
 {"timestamp":"2026-06-20T00:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Starting."},{"type":"tool_use","name":"Edit","input":{"file_path":"/w/a.txt"}},{"type":"tool_use","name":"Write","input":{"file_path":"/w/b.txt"}},{"type":"tool_use","name":"Read","input":{"file_path":"/w/c.txt"}}]}}
+partial record
 {"timestamp":"2026-06-20T00:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"MultiEdit","input":{"file_path":"/w/a.txt"}},{"type":"tool_use","name":"NotebookEdit","input":{"notebook_path":"/w/n.ipynb"}}]}}
 {"timestamp":"2026-06-20T00:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"All done."}]}}
 JSONL
@@ -94,7 +95,7 @@ rm -f "$sb/t.jsonl"
 rmdir "$sb"
 
 note="$(FILES_RAW="" COMMITS_RAW="abc1234 feat: x" render_note "x")"
-if printf '%s\n' "$note" | grep -Fxq -- "- commit \`abc1234\` feat: x"; then pass "commit lines render after the files"; else fail "commit line missing"; fi
+if printf '%s\n' "$note" | grep -Fxq -- "- commit \`abc1234\` \`feat: x\`"; then pass "commit lines render after the files"; else fail "commit line missing"; fi
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

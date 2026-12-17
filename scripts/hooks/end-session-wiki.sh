@@ -361,8 +361,9 @@ case "$TRANSCRIPT_FORMAT" in
         done <<EOF
 $EDITED_PATHS
 EOF
+        FILES_RAW="$(printf '%s\n' "$FILES_RAW" | awk 'NF && !seen[$0]++')"
         if [ -n "$FIRST_TS" ]; then
-            COMMITS_RAW="$(git_or_empty log -n 20 --since="$FIRST_TS" --format='%h %s')"
+            COMMITS_RAW="$(git_or_empty log -n 20 --first-parent --since="$FIRST_TS" --format='%h %s')"
         fi
         ;;
 esac

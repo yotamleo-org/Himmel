@@ -1264,13 +1264,18 @@ fi
 rm -rf "$SB"
 
 SB="$(make_repo_sandbox)"
+(cd "$SB/proj" && git checkout -q -b side && printf 's\n' > side.txt && git add side.txt &&
+    git -c user.name=t -c user.email=t@example.invalid commit -q -m "feat: side only" &&
+    git checkout -q - && git -c user.name=t -c user.email=t@example.invalid merge -q --no-ff side -m "merge: side")
 printf 'a1\n' > "$SB/proj/a.txt"
 printf 'b1\n' > "$SB/proj/b.txt"
-(cd "$SB/proj" && git add a.txt b.txt && git -c user.name=t -c user.email=t@example.invalid commit -q -m "feat: the session commit")
+(cd "$SB/proj" && git add a.txt b.txt && git -c user.name=t -c user.email=t@example.invalid commit -q -m 'feat: the session commit ![x](http://example.invalid/p.png)')
 printf 'u1\n' > "$SB/proj/unrelated.txt"
 printf 'o1\n' > "$SB/proj/old.txt"
 {
     printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"start"}}'
+    printf '%s\n' 'partial record'
+    printf '{"timestamp":"2026-06-17T00:00:30Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"a.txt","old_string":"a0","new_string":"a1"}}]}}\n'
     printf '{"timestamp":"2026-06-17T00:01:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a0","new_string":"a1"}}]}}\n' "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:02:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/b.txt","content":"b1"}},{"type":"tool_use","name":"Read","input":{"file_path":"%s/old.txt"}}]}}\n' "$SB/proj" "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:03:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a1","new_string":"a1"}},{"type":"text","text":"Committed both files."}]}}\n' "$SB/proj"
@@ -1280,8 +1285,9 @@ NOTE="$(find "$SB/vault" -name '*.md' -print)"
 FILES_SEC="$([ -f "$NOTE" ] && note_section "$NOTE" "Files Touched")"
 if [ -f "$NOTE" ] && printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`a.txt\`" &&
     printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`b.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq 'feat: the session commit' &&
-    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session' &&
+    printf '%s\n' "$FILES_SEC" | grep -Fq -- "- commit \`" &&
+    printf '%s\n' "$FILES_SEC" | grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" &&
+    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session|side only' &&
     grep -Fxq 'files_touched: 2' "$NOTE"; then
     pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files"
 else
@@ -1293,7 +1299,8 @@ SB="$(make_repo_sandbox)"
 printf 'u1\n' > "$SB/proj/unrelated.txt"
 printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"start"}}' > "$SB/transcript.jsonl"
 run_hook "$SB" >/dev/null
-if [ -z "$(find "$SB/vault" -name '*.md' -print 2>/dev/null)" ]; then
+if [ -z "$(find "$SB/vault" -name '*.md' -print 2>/dev/null)" ] &&
+    grep -Fq 'skipped: husk (no content)' "$(log_path_for "$SB/home" "$SB/proj")"; then
     pass "no assistant content on a dirty checkout writes no note"
 else
     fail "a dirty checkout with no assistant content still wrote a note"
@@ -1303,7 +1310,8 @@ rm -rf "$SB"
 SB="$(make_repo_sandbox)"
 printf 'u1\n' > "$SB/proj/unrelated.txt"
 run_hook "$SB" >/dev/null
-if [ -z "$(find "$SB/vault" -name '*.md' -print 2>/dev/null)" ]; then
+if [ -z "$(find "$SB/vault" -name '*.md' -print 2>/dev/null)" ] &&
+    grep -Fq 'skipped: husk (no content)' "$(log_path_for "$SB/home" "$SB/proj")"; then
     pass "a missing transcript on a dirty checkout writes no note"
 else
     fail "a missing transcript on a dirty checkout still wrote a note"

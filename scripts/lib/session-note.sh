@@ -68,7 +68,7 @@ render_session_note() {
     if [ -n "${COMMITS_RAW:-}" ]; then
         # shellcheck disable=SC2016  # backtick chars in sed replacement are literal markdown
         files_section="${files_section:+${files_section}
-}$(printf '%s\n' "$COMMITS_RAW" | sed 's/^\([^ ]*\) /- commit `\1` /')"
+}$(printf '%s\n' "$COMMITS_RAW" | sed 's/`/'"'"'/g; s/^\([^ ]*\) \(.*\)$/- commit `\1` `\2`/')"
     fi
     [ -n "$files_section" ] || files_section="_None._"
 

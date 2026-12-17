@@ -63,4 +63,5 @@ run_hook "$w/t2.jsonl" "$repo" s2
 count="$(find "$w/vault" -name '*.md' -print | wc -l | tr -d ' ')"
 echo "notes written: $count"
 [ "$count" = 0 ] || fail "a content-free session on a dirty checkout wrote a note"
+grep -Rqs 'skipped: husk (no content)' "$w/home" || fail "the hook did not skip the content-free session as a husk"
 echo "EVIDENCE-CLAIM holds"

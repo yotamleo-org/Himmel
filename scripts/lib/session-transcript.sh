@@ -148,8 +148,9 @@ print(last)
             ' "$transcript_path" 2>/dev/null
         )"
         EDITED_PATHS="$(
-            jq -r '
-                (
+            jq -Rr '
+                fromjson? | objects
+                | (
                     (if .role then .content else null end) //
                     (if .message then .message.content else null end)
                 )
