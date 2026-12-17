@@ -172,7 +172,7 @@ for row in c["files"].values():
     exec(sys.argv[2])
 json.dump(c, open(sys.argv[1], "w"))
 PY
-for bad in 'row[-2] = None' 'row[-2] = [[1]]' 'row[-2][0][1] = "x"' 'row[-2][0][2] = float("inf")' 'row[-1] = None' 'row[-1] = ["x"]' 'row[-3] = "nobody"' 'row[-4] = 7'; do
+for bad in 'row[-2][0][0] = 10**400' 'row[-2][0][1] = 10**400' 'row[-1] = [10**400]' 'row[-2] = None' 'row[-2] = [[1]]' 'row[-2][0][1] = "x"' 'row[-2][0][2] = float("inf")' 'row[-1] = None' 'row[-1] = ["x"]' 'row[-3] = "nobody"' 'row[-4] = 7'; do
     python3 -I "$W/spoil.py" "$CS/cache.json" "$bad"
     crun; check "malformed entry ($bad) exits 0" 0 $?
     has "malformed entry ($bad) is read again" "read 2 of 2 transcripts" "$W/run.out"

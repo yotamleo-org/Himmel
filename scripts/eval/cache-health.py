@@ -139,10 +139,10 @@ def load_cache(path, key):
 
 def cached(row, stamp):
     def when(v):
-        return v is None or (type(v) in (int, float) and math.isfinite(v))
+        return v is None or (type(v) is int and abs(v) <= 10**18) or (type(v) is float and math.isfinite(v))
 
     def num(v):
-        return type(v) in (int, float) and 0 <= v < 1e18
+        return (type(v) is int and 0 <= v < 10**18) or (type(v) is float and math.isfinite(v) and 0 <= v < 1e18)
     if not (isinstance(row, list) and len(row) == 8 and row[:4] == stamp):
         return None
     title, role, turns, comps = row[4:]
