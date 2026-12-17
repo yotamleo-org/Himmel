@@ -32,7 +32,7 @@ if inventory "$tmp/drift"; then fail "unlisted gate accepted"; fi
 printf '%s\n' '#!/usr/bin/env bash' 'echo "${OPEN_PR:-}"' > "$tmp/bin/gh"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$tmp/bin/pre-commit"
 chmod +x "$tmp/bin/"*
-echo 'echo "ready $*"; exit 1' > "$HIMMEL_REPO/scripts/handover/chief-kit/ready-check.sh"
+echo 'echo "ready $*" >> "$LOG"; exit 1' > "$HIMMEL_REPO/scripts/handover/chief-kit/ready-check.sh"
 echo 'echo "review $*" >> "$LOG"; exit "${REVIEW:-0}"' > "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh"
 
 git init -q --bare -b main "$tmp/origin"
@@ -103,13 +103,14 @@ commit 'bad commit'
 echo 'echo from-branch; exit 1' >> scripts/ci/check-test-ratchet.sh
 commit 'another bad commit'
 REVIEW=14 OPEN_PR=5 check 1
-for step in range-gates documented-commands body review; do has "FAIL $step:"; done
+for step in range-gates body; do has "FAIL $step:"; done
 for gate in check-test-ratchet check-host-file-read-sinks check-unchecked-mktemp check-commit-range \
     'check-hooks-on-pr-range.sh platforms' check-new-comments check-history-comments; do has "FAIL range-gates: $gate"; done
-has 'pr-check-collect.sh" --prepublish'
-has "pr-check-finish.sh\" --prepublish --head $(git rev-parse HEAD) --verdicts <file> --suites <file>"
-has 'INFO ready --only 7 5'
-if [ "$(grep -c '^cgroup ' "$LOG")" != 1 ] || ! grep -q '^cgroup --kind suite -- bash .*/ci/shellcheck-pr-range\.sh ' "$LOG"; then fail "range lint not run under cgroup-run: $(cat "$LOG")"; fi
+for later in 'FAIL documented-commands' 'FAIL suites' 'FAIL review' 'INFO ready' 'PASS suites'; do
+    if [[ "$out" == *"$later"* ]]; then fail "cheap failure still ran $later: $out"; fi
+done
+[ ! -s "$LOG" ] || fail "cheap failure still ran the review, ShellCheck or ready-check: $(cat "$LOG")"
+[ ! -e "$cert" ] || fail "a cheap failure left a certificate"
 
 git checkout -q main
 for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do
@@ -121,6 +122,7 @@ for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suit
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
+if [ -n "${LOCKED:-}" ]; then echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit 5; fi
 echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
 broke=0
 while IFS= read -r s; do
@@ -191,12 +193,12 @@ echo 'exit 8' >> scripts/sample/test-extra.sh
 commit work
 BROKEN=1 check 1
 has 'FAIL suites:'
-has 'SKIP coderabbit not-installed'
+has 'SKIP coderabbit github-app'
 has 'SKIP evidence evidence: not required'
 check 0
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
-grep -q '^wait=1800$' "$LOG" || fail "the runner does not queue for the suite lock"
+grep -q '^wait=60$' "$LOG" || fail "the runner does not queue 60s for the suite lock by default"
 grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
 if grep -q '^ran .*test-sibling' "$LOG"; then fail "an unplanned sibling suite ran locally"; fi
 : > "$LOG"
@@ -217,17 +219,39 @@ echo more >> scripts/sample/code
 commit mapped
 check 0
 grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"
-echo 'process.exit(1)' > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
-check 1
-has 'FAIL coderabbit:'
-echo 'process.exit(4)' > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
+echo defer >> scripts/sample/code
+commit defer
+: > "$LOG"
+LOCKED=1 check 75
+has 'DEFER suites: suite slots busy after 60s'
+has 'not a pass'
+[ ! -e "$cert" ] || fail "a deferred suite run left a certificate"
+SUITE_LOCK_WAIT=7 LOCKED=1 check 75
+has 'busy after 7s'
+grep -q '^wait=7$' "$LOG" || fail "SUITE_LOCK_WAIT does not override the default"
+if [[ "$out" == *'PASS suites'* || "$out" == *'FAIL review'* ]]; then fail "a deferred run went on: $out"; fi
+cat > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs" <<'RABBIT'
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.LOG, 'coderabbit invoked\n');
+process.exit(1);
+RABBIT
+: > "$LOG"
 check 0
-has 'SKIP coderabbit unavailable'
-grep -Fxq 'step coderabbit skip' "$cert"
+has 'SKIP coderabbit github-app'
+if grep -q 'coderabbit invoked' "$LOG"; then fail "check ran the local CodeRabbit"; fi
+grep -Fxq 'v 2' "$cert"
+grep -Fxq 'step coderabbit app' "$cert"
+if grep -q '^ready ' "$LOG"; then fail "check ran the advisory ready-check"; fi
 rm "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
+: > "$LOG"
+GATE=1 check 1
+has 'FAIL body:'
+if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a bad body still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
 echo none > "$title"
+: > "$LOG"
 check 1
 has 'FAIL evidence: no ticket key'
+if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a missing ticket still ran suites: $(cat "$LOG")"; fi
 echo "fix: [$JIRA_PROJECT_KEY-1] adjust test" > "$title"
 mv "$mirror" "$tmp/mirror"
 check 1
@@ -325,7 +349,25 @@ for change in one multi; do
 done
 check 0
 cp "$cert" "$tmp/good"
-for edit in 's/^v 1/v 2/' '/^step suites/d' 's/^step body 0/step body skip/' 's/^branch other/branch topic/' 's/^head .*/head 0000000000000000000000000000000000000000/'; do
+mv "$tmp/origin" "$tmp/gone"
+check 2
+mv "$tmp/gone" "$tmp/origin"
+cmp "$cert" "$tmp/good" || fail "a fetch failure dropped or changed the valid certificate"
+v1=('s/^v 2/v 1/' 's/^step coderabbit app/step coderabbit skip/')
+sed -e "${v1[0]}" -e "${v1[1]}" "$tmp/good" > "$cert"
+verify 0
+sed -e "${v1[0]}" -e "${v1[1]}" -e 's/^head .*/head 0000000000000000000000000000000000000000/' "$tmp/good" > "$cert"
+verify 1 --record-only
+has stale-head
+sed -e "${v1[0]}" "$tmp/good" > "$cert"
+verify 1 --record-only
+sed 's/^step coderabbit app/step coderabbit 0/' "$tmp/good" > "$cert"
+verify 1 --record-only
+sed -e "${v1[0]}" -e "${v1[1]}" -e 's/^step evidence .*/step evidence ci/' "$tmp/good" > "$cert"
+verify 1 --record-only
+sed 's/^step evidence .*/step evidence ci/' "$tmp/good" > "$cert"
+verify 0
+for edit in 's/^v 2/v 3/' '/^step suites/d' 's/^step body 0/step body skip/' 's/^branch other/branch topic/' 's/^head .*/head 0000000000000000000000000000000000000000/'; do
     sed "$edit" "$tmp/good" > "$cert"
     verify 1 --record-only
     has REFUSED
@@ -364,7 +406,12 @@ for reserved in other.suites other.SUITES other.SuItEs/nested; do
     git branch -D "$reserved"
 done
 echo doc > scripts/cr/README.md
+: > docs/example
 commit docs
+check 1
+has 'FAIL documented-commands:'
+echo run > docs/example
+commit docs-fixed
 check 0
 has "PASS documented-commands"
 if inventory "$tmp/unreadable"; then fail "missing workflow accepted"; fi
