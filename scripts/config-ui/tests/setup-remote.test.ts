@@ -1,3 +1,4 @@
+// Promise: the Remote setup route stops returning only the named part fields, so a token or id could reach the page
 import { test, expect, afterEach } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
