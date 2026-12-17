@@ -270,7 +270,7 @@ rs_away_read() {
     L_CMD="node scripts/himmelctl/bin.js bypass status"
     f="$bucket/bypass-queue/.expiry"
     if [ ! -f "$f" ] || [ -L "$f" ]; then
-        L_STATE=partial L_DETAIL="turned on, but the daemon has left no expiry record yet: is it running?"
+        L_STATE=partial L_DETAIL="turned on, but the away launcher has left no expiry record yet: is it running?"
         return 0
     fi
     exp=$(sed -n 's/^expires=//p' "$f" | head -n 1)
@@ -284,7 +284,7 @@ rs_away_read() {
     esac
     case "$args" in
         *bypass-launchd.sh*) ;;
-        *) L_STATE=partial L_DETAIL="the away daemon is not running: start it again from your own terminal"; return 0 ;;
+        *) L_STATE=partial L_DETAIL="the away launcher is not running: start it again from your own terminal"; return 0 ;;
     esac
     now=$(date +%s)
     case "$exp" in
