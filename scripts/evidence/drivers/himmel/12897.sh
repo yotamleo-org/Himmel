@@ -29,8 +29,8 @@ out=$(HIMMEL_DOCTOR_SYSTEMCTL="$work/probe/systemctl" CLAUDE_DIR="$work/claude" 
     bash scripts/himmel-doctor.sh --no-color --only C77 --root "$work/repo" 2>&1)
 printf '%s\n' "$out" | grep -A1 'C77-bridge-stale'
 
-printf '%s\n' "$out" | grep -q 'WARN C77-bridge-stale' || { echo 'EVIDENCE-CLAIM fails: no stale-bridge warning'; exit 1; }
-printf '%s\n' "$out" | grep -qF 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' || { echo 'EVIDENCE-CLAIM fails: the hint does not name the restart script'; exit 1; }
-printf '%s\n' "$out" | grep -qF 'this check never restarts it' || { echo 'EVIDENCE-CLAIM fails: the hint lost the never-restarts statement'; exit 1; }
-printf '%s\n' "$out" | grep -qF 'systemctl --user restart' && { echo 'EVIDENCE-CLAIM fails: the hint still names a raw systemctl restart'; exit 1; }
+grep -q 'WARN C77-bridge-stale' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: no stale-bridge warning'; exit 1; }
+grep -qF 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint does not name the restart script'; exit 1; }
+grep -qF 'this check never restarts it' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint lost the never-restarts statement'; exit 1; }
+grep -qF 'systemctl --user restart' <<< "$out" && { echo 'EVIDENCE-CLAIM fails: the hint still names a raw systemctl restart'; exit 1; }
 echo 'EVIDENCE-CLAIM holds'
