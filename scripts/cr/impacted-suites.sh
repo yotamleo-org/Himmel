@@ -1017,7 +1017,7 @@ END {
     for (nm in P) {
         for (i = 1; i <= N; i++) {
             if (L[i] ~ /^[ \t]*#/) continue
-            if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*[ \t=\"\047]" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ ("^[ \t]*(export|declare)[ \t]+(.*[ \t=\"\047])?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[A-Za-z]*[ \\t].*[= \\t\"\047]" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
             if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }

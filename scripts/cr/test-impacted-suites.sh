@@ -4031,6 +4031,10 @@ pxf scripts/lib/lg.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlog_info "
 pxf scripts/test-lg.sh 'bash "$d/lib/lg.sh"'
 pxf scripts/lib/nq.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -nr runner=CMD\n. "$other"'
 pxf scripts/test-nq.sh 'bash "$d/lib/nq.sh"'
+pxf scripts/lib/ex.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nexport CMD\n. "$other"'
+pxf scripts/test-ex.sh 'bash "$d/lib/ex.sh"'
+pxf scripts/lib/ex2.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nexport MY_CMD\n. "$other"'
+pxf scripts/test-ex2.sh 'bash "$d/lib/ex2.sh"'
 pxf scripts/lib/nqq.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner="CMD"\n. "$other"'
 pxf scripts/test-nqq.sh 'bash "$d/lib/nqq.sh"'
 pxf scripts/lib/rd.sh $'MSG=\'Review scripts/tools/targ.sh before you run it again\'\nprintf \'%s\\n\' "$MSG" >&2\n. "$other"'
@@ -4059,6 +4063,8 @@ if grepq "$px_pv" -Fx scripts/test-lr.sh; then pass "12916 a command-running log
 if grepq "$px_pv" -Fx scripts/test-lg.sh; then pass "12916 a display helper beside a command-running one keeps the edge"; else fail "12916 mixed log line dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-nqq.sh; then pass "12916 a quoted nameref target keeps the edge"; else fail "12916 quoted nameref dropped: $px_pv"; fi
 if ! grepq "$px_pv" -Fx scripts/test-rd.sh; then pass "12916 a message printed to stderr is still prose"; else fail "12916 stderr redirect kept a prose edge: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-ex.sh; then pass "12916 a bare export of a prose variable keeps its edge"; else fail "12916 bare export dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-ex2.sh; then pass "12916 an export of a differently named variable is not an edge"; else fail "12916 export boundary widened: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-nq.sh; then pass "12916 a combined -nr nameref flag keeps the edge"; else fail "12916 -nr nameref dropped: $px_pv"; fi
 if ! grepq "$px_pv" -Fx scripts/test-nb.sh; then pass "12916 a nameref to a differently named variable is not an edge"; else fail "12916 nameref boundary widened: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-nr.sh; then pass "12916 a nameref alias of a prose variable keeps its edge"; else fail "12916 nameref alias dropped: $px_pv"; fi
