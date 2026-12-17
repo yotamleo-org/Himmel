@@ -41,7 +41,7 @@ def brief_names_helper(doc):
 
 def session(path):
     started, turns, failed_first = None, [], None
-    pending, fallback = {}, None
+    pending, legacy, fallback = {}, {}, None
     for row in rows(path):
         started = started or str(row.get('timestamp') or '')[:10]
         if row.get('type') == 'assistant':
@@ -58,9 +58,14 @@ def session(path):
                 if 'worker-start.sh' in cmd:
                     pending[b.get('id')] = (len(turns), doc.group(0))
                 elif fallback is None and 'append-results.sh' in cmd and 'LIVE' in cmd:
-                    fallback = (len(turns), doc.group(0))
+                    legacy[b.get('id')] = (len(turns), doc.group(0))
         elif row.get('type') == 'user':
             for b in blocks(row):
+                if b.get('type') == 'tool_result' and b.get('tool_use_id') in legacy:
+                    call = legacy.pop(b['tool_use_id'])
+                    if not b.get('is_error') and fallback is None:
+                        fallback = call
+                    continue
                 if b.get('type') != 'tool_result' or b.get('tool_use_id') not in pending:
                     continue
                 call = pending.pop(b['tool_use_id'])

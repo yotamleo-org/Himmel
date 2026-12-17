@@ -39,6 +39,7 @@ fail() {
     exit 1
 }
 
+trap 'fail "interrupted"' INT TERM HUP
 head="$(git log -1 --format=%H)" || fail "git log"
 rc=0
 git merge-base --is-ancestor "$base" HEAD || rc=$?
