@@ -308,6 +308,7 @@ rs_sudo_read() {
     L_STATE=off L_DETAIL="not set up (optional)" L_CMD=""
     [ -e "$helper" ] || [ -e "$conf" ] || return 0
     L_STATE=partial L_CMD="sudoedit /etc/himmel/afk-sudo.json"
+    [ -e "$helper" ] || L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
     row=$(jq -r '[(.enabled == true), ((.operator_id // 0) != 0), ((.notice_chat_id // 0) != 0)] | map(tostring) | join(" ")' "$conf" 2> /dev/null) || row=""
     if [ -z "$row" ]; then
         L_DETAIL="installed, but its settings file cannot be read here"
@@ -319,10 +320,7 @@ rs_sudo_read() {
     [ "$enabled" = true ] || missing="not enabled"
     [ "$op" = true ] || missing="${missing:+$missing, }no operator set"
     [ "$chat" = true ] || missing="${missing:+$missing, }no notice chat set"
-    if [ ! -e "$helper" ]; then
-        missing="${missing:+$missing, }approval helper missing"
-        L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
-    fi
+    [ -e "$helper" ] || missing="${missing:+$missing, }approval helper missing"
     if [ -n "$missing" ]; then
         L_DETAIL="installed, not finished: $missing"
         return 0

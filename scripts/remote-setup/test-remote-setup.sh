@@ -545,6 +545,10 @@ case_status_sudo_part_reads_the_station_config() {
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "an unreadable settings file is partial, never a crash" eq "$(part_field 2 state)" partial
     check "still one JSON object" eq "$(jq -s 'length' "$T/out")" 1
+    check "an unreadable file with the helper present points at the settings file" eq "$(part_field 2 command)" "sudoedit /etc/himmel/afk-sudo.json"
+    mv "$root/usr/local/libexec/himmel/afk-sudo" "$root/helper.gone"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "an unreadable file with the helper gone points at the installer" eq "$(part_field 2 command)" "sudo bash scripts/lib/afk-sudo/install.sh --user \"\$USER\""
 }
 
 case_status_part1_not_ok_gates_parts_2_and_3() {
