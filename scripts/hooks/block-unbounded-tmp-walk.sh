@@ -413,11 +413,13 @@ push_seg() {
 }
 
 TW=()
+HSTR=''
 nw=0
 NLI=-1
 NLP=-1
 tokenize() {
     local s=$1 n=${#1} i=0 c w='' has=0 q='' redir=0
+    HSTR=''
     TW=()
     nw=0
     NLI=-1
@@ -492,6 +494,10 @@ tokenize() {
                         w=''
                         has=0
                         redir=1
+                        if [ "${s:i:3}" = '<<<' ]; then
+                            redir=2
+                            i=$((i + 2))
+                        fi
                         if [ "${s:i+1:1}" = '&' ]; then i=$((i + 1)); fi
                         ;;
                     '&')
@@ -513,7 +519,10 @@ tokenize() {
     if [ -n "$w" ] || [ "$has" = 1 ]; then emit_word; fi
 }
 emit_word() {
-    if [ "$redir" = 1 ]; then
+    if [ "$redir" = 2 ]; then
+        HSTR+=$w$NL
+        redir=0
+    elif [ "$redir" = 1 ]; then
         redir=0
     else
         TW[nw]=$w
@@ -733,8 +742,13 @@ find_check() {
     local j=$1 w maxd=-1 v hit=0 npaths=0
     while [ "$j" -lt "$nw" ]; do
         case ${TW[j]} in
-            -H | -L | -P | -O*) j=$((j + 1)) ;;
+            -H | -L | -P | -O* | -x | -s | -E | -X | -d | -[HLPEXdsx][HLPEXdsx]*) j=$((j + 1)) ;;
             -D) j=$((j + 2)) ;;
+            -f)
+                npaths=$((npaths + 1))
+                ! is_root_word "${TW[j + 1]:-}" || hit=1
+                j=$((j + 2))
+                ;;
             --)
                 j=$((j + 1))
                 break
@@ -1166,6 +1180,26 @@ check_text() {
                             wl=1
                             i=$((i + 2))
                             ;;
+                        sudo:-D?*)
+                            walk_level "$wlv" "${TW[i]#-D}"
+                            wlv=$LV
+                            wl=1
+                            i=$((i + 1))
+                            ;;
+                        sudo:-[!-]*D*)
+                            sdp=${TW[i]#-}
+                            i=$((i + 1))
+                            if [[ ${sdp%%D*} != *[ughprtURC]* ]]; then
+                                sdv=${sdp#*D}
+                                if [ -z "$sdv" ]; then
+                                    sdv=${TW[i]:-}
+                                    i=$((i + 1))
+                                fi
+                                walk_level "$wlv" "$sdv"
+                                wlv=$LV
+                                wl=1
+                            fi
+                            ;;
                         env:--u*=* | env:--a*=* | env:--e*=* | time:--f*=* | time:--o*=* | timeout:--k*=* | timeout:--s*=* | stdbuf:--[ioe]*=* | nice:--a*=* | ionice:--[cpu]*=* | sudo:--cl*=* | sudo:--co*=* | sudo:--chr*=* | sudo:--g*=* | sudo:--ho*=* | sudo:--o*=* | sudo:--pro*=* | sudo:--ro*=* | sudo:--t*=* | sudo:--u*=* | xargs:--a*=* | xargs:--d*=* | xargs:--max-[acp]*=* | xargs:--p*=* | watch:--i*=* | watch:--eq*=* | watch:--s*=*) i=$((i + 1)) ;;
                         time:-[fo]?* | time:-[!-]*[fo]?*) i=$((i + 1)) ;;
                         timeout:-s | timeout:-k | stdbuf:-i | stdbuf:-o | stdbuf:-e | nice:-n | ionice:-c | ionice:-n | ionice:-p | ionice:-P | ionice:-u | sudo:-u | sudo:-g | sudo:-h | sudo:-p | sudo:-r | sudo:-t | sudo:-U | sudo:-R | sudo:-C | xargs:-I | xargs:-d | xargs:-E | xargs:-a | xargs:-s | xargs:-n | xargs:-L | xargs:-P | watch:-n | time:-f | time:-o | time:-[!-]*[fo] | timeout:--k* | timeout:--s* | stdbuf:--[ioe]* | nice:--a* | ionice:--[cpu]* | sudo:--cl* | sudo:--co* | sudo:--chr* | sudo:--g* | sudo:--ho* | sudo:--o* | sudo:--pro* | sudo:--ro* | sudo:--t* | sudo:--u* | xargs:--a* | xargs:--d* | xargs:--max-[acp]* | xargs:--p* | watch:--i* | watch:--eq* | watch:--s* | env:--u* | env:--a* | env:--e* | time:--f* | time:--o*) i=$((i + 2)) ;;
@@ -1204,6 +1238,15 @@ check_text() {
                 */sudo | */env | */nice | */nohup | */time | */timeout | */stdbuf | */ionice | */setsid | */xargs | */watch)
                     wrap=${TW[i]##*/}
                     i=$((i + 1))
+                    ;;
+                *[[:space:]]*)
+                    if [ "$wrap" = watch ] && [ "$depth" -lt "$MAXD" ]; then
+                        check_text "${TW[i]}" $((depth + 1)) "$lvl" "" "$pin"
+                        i=$nw
+                    fi
+                    cw=${TW[i]:-}
+                    cw=${cw##*/}
+                    break
                     ;;
                 *)
                     cw=${TW[i]##*/}
@@ -1259,15 +1302,15 @@ check_text() {
                 ag)
                     parse_args ABCGgmp 'depth ignore ignore-dir file-search-regex after before context max-count path-to-ignore pager workers width' "$i"
                     k=1
-                    ! has_opt -g || k=0
+                    ! has_opt -g --file-search-regex || k=0
                     stdin_ok=$fed
-                    ! has_opt -g -l -L || stdin_ok=0
+                    ! has_opt -g --file-search-regex -l -L || stdin_ok=0
                     if paths_hit "$k" && ! opt_depth_ok --depth; then deny "ag without --depth 1|2"; fi
                     ;;
                 ack)
-                    parse_args ABCmg 'after-context before-context context max-count type ignore-dir noignore-dir ignore-file output pager' "$i"
+                    parse_args ABCmg 'after-context before-context context max-count type ignore-dir noignore-dir ignore-file output pager match' "$i"
                     k=1
-                    ! has_opt -f -g || k=0
+                    ! has_opt -f -g --match || k=0
                     stdin_ok=$fed
                     ! has_opt -f -g --nofilter --no-filter || stdin_ok=0
                     if paths_hit "$k"; then deny "ack (it has no depth bound)"; fi
@@ -1275,7 +1318,21 @@ check_text() {
                 fd | fdfind)
                     strip_fd_exec "$i"
                     parse_args dEetSxXcjo 'max-depth maxdepth min-depth exact-depth extension exclude type size exec exec-batch color threads changed-within changed-before newer older owner base-directory search-path ignore-file' "$i"
-                    if paths_hit 1 && ! opt_depth_ok -d --max-depth --maxdepth --exact-depth; then deny "$cw without -d 1|2"; fi
+                    fdl=$lvl
+                    fdi=$in_root
+                    fdh=0
+                    for ((k = 0; k < non; k++)); do
+                        [ "${ON[k]}" = --base-directory ] || continue
+                        ! is_root_word "${OV[k]}" || fdh=1
+                        walk_level "$fdl" "${OV[k]}"
+                        lvl=$LV
+                        in_root=0
+                        [ "$lvl" != 1 ] || in_root=1
+                    done
+                    ! paths_hit 1 || fdh=1
+                    lvl=$fdl
+                    in_root=$fdi
+                    if [ "$fdh" = 1 ] && ! opt_depth_ok -d --max-depth --maxdepth --exact-depth; then deny "$cw without -d 1|2"; fi
                     ;;
                 tree)
                     parse_args LPIoHT 'charset filelimit sort timefmt' "$i"
@@ -1321,6 +1378,9 @@ check_text() {
                             check_text "${TW[j]}" $((depth + 1)) "$lvl" "" "$pin"
                         elif [ "$k" = 0 ] && { [ "$j" -ge "$lim" ] || [ "$sflag" = 1 ]; } && [ "$NLI" -ge 0 ]; then
                             check_text "${seg:NLP+1}" $((depth + 1)) "$lvl" "" "$pin"
+                        fi
+                        if [ "$k" = 0 ] && [ -n "$HSTR" ]; then
+                            check_text "$HSTR" $((depth + 1)) "$lvl" "" "$pin"
                         fi
                     fi
                     ;;
