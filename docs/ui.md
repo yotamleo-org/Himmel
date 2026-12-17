@@ -10,7 +10,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app: Shift, Morning report, Fleet, Health, Tool health, Configure, Board, Workflow and Cost pages and the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app: Shift, Morning report, Fleet, Health, Tool health, Configure, Board, Workflow, Cost and Soaks & Rollouts pages and the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -204,7 +204,16 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   is not added, and days are UTC. T3's Claude sessions write the transcripts the phase table already
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
   added a second time. With no T3 Code store the card is absent. The page only reads:
-  `GET /api/cost`; with no usage records it says "no data yet"), and **Fleet** at `/agui/`.
+  `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every
+  soak and shadow-to-primary rollout with its target, how long it has been clean, its errors and
+  differences, its state (`running`, `errored`, `ready-to-flip` or `promoted`) and the exact next step.
+  It starts with the himmel-state shadow rollout, read through the state CLI's `status` and
+  `shadow-status` verbs, never the database, and adds the soaks listed in `~/.himmel/state/soaks.json`
+  (`HIMMEL_SOAKS_FILE` points elsewhere), each with an `id`, an optional `name`, `startedAt`,
+  `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
+  (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
+  under 24h, since himmel-state counts clean time in whole days. The feed counts the errored and the
+  ready-to-flip soaks for the hourly nudge. The page only reads: `GET /api/soaks`), and **Fleet** at `/agui/`.
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
