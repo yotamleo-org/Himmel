@@ -48,6 +48,14 @@ run_stub() {
 # shellcheck disable=SC2016
 SPAWN=(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV')
 
+own_folder() {
+    local d
+    for d in "$1"/.himmel-agy-adapter-e2e-"$2"-*; do
+        [ -d "$d" ] && { printf '%s\n' "$d"; return 0; }
+    done
+    return 1
+}
+
 wait_for() {
     local _
     for _ in $(seq 1 200); do
@@ -124,10 +132,9 @@ else
         HOME="$home" "${SPAWN[@]}" bash "$E2E" >/dev/null 2>&1 &
         pid=$!
         for _ in $(seq 1 100); do
-            [ -n "$(find "$home" -maxdepth 1 -name ".himmel-agy-adapter-e2e-$pid-*" 2>/dev/null)" ] && break  # swallow-ok: an empty result keeps polling
+            own="$(own_folder "$home" "$pid")" && break
             sleep 0.1
         done
-        own="$(find "$home" -maxdepth 1 -name ".himmel-agy-adapter-e2e-$pid-*" 2>/dev/null)"  # swallow-ok: an empty result fails the row below
         check "$sig: e2e made its folder" "$([ -n "$own" ] && echo present || echo gone)" present
         kill -"$sig" "$pid"
         for _ in $(seq 1 600); do
