@@ -16,13 +16,13 @@ sed -n '/^## Before you start/,/^## How you work/p' "$preface"
 grep -qF 'scripts/handover/worker-start.sh' "$preface" || fail "the preface does not name worker-start.sh"
 [ -f scripts/handover/worker-start.sh ] || fail "worker-start.sh does not exist"
 
-anchor="$w/anchor" work="$w/work" hroot="$w/handovers"
+anchor="$w/anchor" work="$w/work" hroot="$w/state"
 mkdir -p "$anchor" "$hroot" || fail "fixture folders"
 cp -R scripts "$anchor/" || fail "fixture copy"
 printf '#!/bin/sh\necho PROCEED\n' > "$anchor/scripts/lib/usage-preflight.sh" || fail "preflight stub"
 for repo in "$anchor" "$work"; do
     git init -q "$repo" || fail "fixture repo"
-    git -C "$repo" -c user.email=a@b -c user.name=a commit -q --allow-empty -m base || fail "fixture commit"
+    git -C "$repo" -c user.email=nobody -c user.name=a commit -q --allow-empty -m base || fail "fixture commit"
 done
 doc="$hroot/N1-doc.md"
 printf '# doc\n\nRETASK token\n\n## Results\n' > "$doc"
