@@ -144,10 +144,10 @@ corrects it against main, keeps the old fact as a line starting
 and sets `verified:` in its
 front matter (docs/operator-conventions.md). The doctor shows the same count as
 `C105-memory-truth`. Then read
-`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` but it). Each topic file is one fact with frontmatter (`type:` =
+`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`). Each topic file is one fact with frontmatter (`type:` =
 `user|feedback|project|reference`). Group the files by theme — environment
 traps, harness gotchas, operator conventions, project status, … — so each
-reader gets a coherent batch.
+batch is coherent.
 
 ### 2. Mine (READ-ONLY fan-out)
 Dispatch one **read-only** reader subagent per theme group (`general-purpose`,

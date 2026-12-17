@@ -114,7 +114,8 @@ kw_used=0; kw_bad=0
 LEDGER="${MEMORY_TRUTH_LEDGER:-${HOME:-}/.himmel/state/memory-corrections}"
 lfiles=()
 for f in "$LEDGER"/*.tsv; do
-    [ ! -L "$f" ] && [ -f "$f" ] && lfiles+=("$f")
+    [ ! -L "$f" ] && [ -f "$f" ] || continue
+    if [ -r "$f" ]; then lfiles+=("$f"); else printf 'memory-truth: ledger file not readable, skipped: %s\n' "${f##*/}" >&2; fi
 done
 if [ "${#lfiles[@]}" -gt 0 ]; then
     awk -F '\t' -v OFS='\t' '
@@ -135,7 +136,7 @@ if [ "${#lfiles[@]}" -gt 0 ]; then
     FNR == 1 { base = FILENAME; sub(/.*\//, "", base); next }
     { sub(/\r$/, "") }
     $0 ~ /^[[:space:]]*$/ { next }
-    NF < 7 { print "B"; next }
+    NF != 7 { print "B"; next }
     $4 != "applied" { next }
     {
         old = fold($5); if (length(old) < 25) next

@@ -27,6 +27,6 @@ Output is `known-wrong <note>:<line> <ledger file>:<row>`. `<row>` is the line
 number in the ledger file, so the header is row 1. The check never prints note or
 ledger text. A finding gives exit 1, like the other kinds.
 
-A row with fewer than seven columns is skipped and counted in the summary line. With
+A row without exactly seven columns is skipped and counted in the summary line. With
 no ledger folder or no usable row the kind is off: one stderr line says so, and the
 exit code is unchanged.

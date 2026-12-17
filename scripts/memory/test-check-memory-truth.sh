@@ -225,7 +225,7 @@ WRONG='The merge queue runs on the Mac mini only'
 RIGHT='The merge queue runs on the station'
 
 echo "== T14 a corrected line that returns is reported in its own note and in another note, by names and numbers only"
-fresh; ledger; row notes.md 3 wrong applied "$WRONG" 'ev: queue moved' "$RIGHT"
+fresh; ledger; row a.md 5 wrong applied "$WRONG" 'ev: queue moved' "$RIGHT"
 note a.md "- $WRONG."
 note b.md "Intro.
 - $WRONG, they say."
@@ -294,6 +294,32 @@ fresh; ledger; printf 'notes.md\t3\twrong\tapplied\t%s\tev\t%s\r\n' "$WRONG" "$R
 note a.md "- $WRONG"
 runk
 ok "T18 a CRLF row matches" has "$out" "known-wrong a.md:5 c1.tsv:2"
+
+echo "== T18b a row with an extra column is malformed, never matched on a prefix"
+fresh; ledger
+printf 'notes.md\t3\twrong\tapplied\t%s\t%s\tev\t%s\n' "$WRONG" "tail" "$RIGHT" >> "$LEDGER/c1.tsv"
+note a.md "- $WRONG is not what the row said."
+runk
+assert_rc "T18b rc" 0 "$rc"
+ok "T18b the extra-column row is counted malformed" has "$out" "1 malformed row(s) skipped"
+
+echo "== T18c an unreadable ledger file is skipped with a note; the other files and kinds still run"
+fresh; ledger; row notes.md 3 wrong applied "$WRONG" ev "$RIGHT"
+printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\n' > "$LEDGER/c2.tsv"
+chmod 000 "$LEDGER/c2.tsv"
+note a.md "- $WRONG"
+note dead.md 'Run `scripts/handover/console/console.sh next`.'
+runk
+if [ -r "$LEDGER/c2.tsv" ]; then readable=1; else readable=0; fi
+chmod 600 "$LEDGER/c2.tsv"
+if [ "$readable" = 1 ]; then
+    echo "SKIP T18c this user can read a mode-000 file"
+else
+    assert_rc "T18c rc" 1 "$rc"
+    ok "T18c names the skipped file" has "$err" "ledger file not readable, skipped: c2.tsv"
+    ok "T18c the readable ledger still reports" has "$out" "known-wrong a.md:5 c1.tsv:2"
+    ok "T18c the old kinds still report" has "$out" "dead-path dead.md:5"
+fi
 
 echo "== T19 with no ledger the three existing kinds print what they printed before, and the exit code is the same"
 fresh; note dead.md 'Run `scripts/handover/console/console.sh next`.'

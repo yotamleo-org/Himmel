@@ -5523,7 +5523,7 @@ check_c105_memory_truth() {
     case "$rc" in
         0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
         1)
-            n="$(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ [^:]*:[0-9]+ ')"
+            n="$(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ [^ ]+:[0-9]+ ')"
             unchecked=""
             if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
                 unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
