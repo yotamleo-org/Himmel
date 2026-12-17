@@ -2182,6 +2182,9 @@ tick_tdirs=()
 tick_title_index() {
     [ "$tick_title_idx_built" = 0 ] || return 0
     tick_title_idx_built=1
+    tick_enc() { _te="$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')"; }
+    tick_set() { printf -v "tickti_$1_$_te" '%s' "$2"; }
+    tick_get() { local _n="tickti_$1_$_te"; _tv="${!_n:-}"; }
     local dir live=()
     tick_tdirs=("$HOME/.claude/projects" "$HOME/.claude-codex/projects")
     if [ -n "${TICK_PROJECTS_DIR:-}" ]; then
@@ -2194,44 +2197,47 @@ tick_title_index() {
     done
     [ "${#live[@]}" -gt 0 ] || return 0
     local tcache tlist tf tsz tmt tti tk tline tgrep idx="" newc=""
-    local -A tseen=() trawl=() tlines=() tfk=() tfnew=() tdup=()
     local -a tfiles=()
+    local tvn
+    for tvn in $(compgen -v tickti_); do unset "$tvn"; done
     tcache="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-title-index-$(printf '%s' "${live[*]} ${TICK_FORK_WINDOW_MIN:-1440}" | cksum | cut -d' ' -f1)"
     if [ -r "$tcache" ]; then
         while IFS=$'\t' read -r tf tsz tmt tti; do
-            tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tseen[$tk]=1
-            trawl[$tk]+="$tf"$'\t'"$tsz"$'\t'"$tmt"$'\t'"$tti"$'\n'
-            [ -z "$tti" ] || tlines[$tk]+="$tf:$tti"$'\n'
+            tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tick_enc "$tk"
+            tick_set seen 1
+            tick_get raw; tick_set raw "$_tv$tf"$'\t'"$tsz"$'\t'"$tmt"$'\t'"$tti"$'\n'
+            if [ -n "$tti" ]; then tick_get lines; tick_set lines "$_tv$tf:$tti"$'\n'; fi
         done < "$tcache"
     fi
     tlist="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -printf '%p\t%s\t%T@:%C@\n' 2>/dev/null)" || true  # gnu-ok: Linux-only kit; swallow-ok: an unreadable root leaves the index empty, so no transcript is found
     while IFS=$'\t' read -r tf tsz tmt; do
         [ -n "$tf" ] || continue
-        tk="$tf"$'\t'"$tsz"$'\t'"$tmt"
-        if [ -n "${tseen[$tk]:-}" ]; then
-            idx+="${tlines[$tk]:-}"; newc+="${trawl[$tk]}"
+        tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tick_enc "$tk"; tick_get seen
+        if [ -n "$_tv" ]; then
+            tick_get lines; idx+="$_tv"; tick_get raw; newc+="$_tv"
         else
-            tfiles+=("$tf"); tfk[$tf]="$tk"
+            tfiles+=("$tf"); tick_enc "$tf"; tick_set fk "$tk"
         fi
     done <<<"$tlist"
     if [ "${#tfiles[@]}" -gt 0 ]; then
         tgrep="$(printf '%s\0' "${tfiles[@]}" | xargs -0 grep -aHoE '"customTitle":"([^"\\]|\\.)*"' 2>/dev/null)" || true  # swallow-ok: grep exits 1 on a batch with no title, but the lines it did print are kept
         while IFS= read -r tline; do
             [ -n "$tline" ] || continue
-            [ -z "${tdup[$tline]:-}" ] || continue
-            tdup[$tline]=1
+            tick_enc "$tline"; tick_get dup
+            [ -z "$_tv" ] || continue
+            tick_set dup 1
             tf="${tline%:\"customTitle\":*}"
-            tfnew[$tf]+="${tline#"$tf":}"$'\n'
+            tick_enc "$tf"; tick_get fnew; tick_set fnew "$_tv${tline#"$tf":}"$'\n'
             idx+="$tline"$'\n'
         done <<<"$tgrep"
         for tf in "${tfiles[@]}"; do
-            tk="${tfk[$tf]}"
-            if [ -z "${tfnew[$tf]:-}" ]; then
+            tick_enc "$tf"; tick_get fk; tk="$_tv"; tick_get fnew
+            if [ -z "$_tv" ]; then
                 [ ! -r "$tf" ] || newc+="$tk"$'\t\n'
             else
                 while IFS= read -r tti; do
                     [ -z "$tti" ] || newc+="$tk"$'\t'"$tti"$'\n'
-                done <<<"${tfnew[$tf]}"
+                done <<<"$_tv"
             fi
         done
         { mkdir -p "${tcache%/*}" && printf '%s' "$newc" > "$tcache.$$" && mv -f "$tcache.$$" "$tcache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
