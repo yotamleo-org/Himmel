@@ -134,6 +134,7 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/macos-fda-warning.sh"
 SUBAGENT_CAPS_ENV=()
+case " $* " in *" --dry-run "*|*" -h "*|*" --help "*|*" status "*|*" disarm "*) export SUBAGENT_CAPS_LAZY=1 ;; esac
 _caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
 # shellcheck source=../lib/subagent-caps.sh
 # shellcheck disable=SC1091
