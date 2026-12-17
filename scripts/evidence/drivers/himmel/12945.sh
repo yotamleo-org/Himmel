@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: pr-check-prepublish.sh check fails fast on cheap checks before any suite or ShellCheck, never runs the local CodeRabbit or the advisory ready-check, queues 60 seconds by default for a suite slot and then defers explicitly, bounds git fetch to 30 seconds before any certificate is dropped, preflights each required driver for one mutate header, writes a v2 certificate, and at verify refuses evidence ci until the default branch defines evidence-verify, checks the PR title and body hashes, and does not re-run the range gates over a certified head
 # verify: fix
-# mutate: scripts/cr/pr-check-prepublish.sh:162
+# mutate: scripts/cr/pr-check-prepublish.sh:352
 set -u
 # not-shown: a real busy suite semaphore and a hung network fetch, both stubbed by the suite (https://www.gnu.org/software/coreutils/)
 
