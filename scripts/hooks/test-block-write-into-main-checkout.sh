@@ -990,6 +990,21 @@ check_both "11798 r2 bash -c 'TIMEFORMAT=\"%R wall %U user %S sys\"; for ...; do
     "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall %U user %S sys"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 check_both "11798 r2 ctl bash -c 'TIMEFORMAT=\"%R wall\"; cp a <primary>/f' denies (a quote in the body skips no operand)" block \
     "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; cp a '"$FIX"'/primary/f'\''' "$FIX/primary")"
+# shellcheck disable=SC2016
+check_both "11798 r2 ctl bash -c 'TIMEFORMAT=\"\$(cp a <primary>/f)\"; time sleep 0' denies (a substitution in the value runs)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="$(cp a '"$FIX"'/primary/f)"; time sleep 0'\''' "$FIX/primary")"
+check_both "11798 r2 ctl bash -c 'TIMEFORMAT=\`touch <primary>/f\`' denies (a backtick in the value runs)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT=`touch '"$FIX"'/primary/f`'\''' "$FIX/primary")"
+# shellcheck disable=SC2016
+check_both "11798 r2 ctl bash -c 'TIMEFORMAT=\"\${x:-\$(touch <primary>/f)}\"' denies (a default with a substitution runs)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="${x:-$(touch '"$FIX"'/primary/f)}"'\''' "$FIX/primary")"
+check_both "11798 r2 ctl bash -c 'sh -c \"cp a <primary>/f\"' denies (a quoted nested body is still read)" block \
+    "$(_j11798 'bash -c '\''sh -c "cp a '"$FIX"'/primary/f"'\''' "$FIX/primary")"
+# shellcheck disable=SC2016
+check_both "11798 r2 ctl bash -c 'echo \"\$(cp a <primary>/f)\"; true' denies (a quoted substitution is still read)" block \
+    "$(_j11798 'bash -c '\''echo "$(cp a '"$FIX"'/primary/f)"; true'\''' "$FIX/primary")"
+check_both "11798 r3 ctl bash -c 'source \"<primary>/git-x.sh; cp a <primary>/f\"' denies (a quoted word hides no write)" block \
+    "$(_j11798 'bash -c '\''source "'"$FIX"'/primary/scripts/lib/git-x.sh; cp a '"$FIX"'/primary/f"'\''' "$FIX/primary")"
 check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \

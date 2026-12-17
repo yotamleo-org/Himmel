@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: block-write-into-main-checkout.sh allows bash -c bodies that set TIMEFORMAT, loop with for and time, or source a library then call one of its functions, and still refuses every write into the primary checkout in the same shapes.
-# mutate: scripts/hooks/block-write-into-main-checkout.sh:3655
+# mutate: scripts/hooks/block-write-into-main-checkout.sh:3676
 # not-shown: the other two guards of the ticket (test-guard-pr-check-literal.sh and test-block-read-secrets.sh cover them), the live permission layer and the other PreToolUse guards
 set -u
 
@@ -42,6 +42,8 @@ src="$primary/h.sh"
     check 2 "bash -c 'source $src && handover_root $primary/b'"
     check 2 'bash -c '\''TIMEFORMAT="%R"; cp a '"$primary"'/b'\'''
     check 2 'bash -c '\''TIMEFORMAT="%R"; for c in a b; do time cp a '"$primary"'/b; done'\'''
+    check 2 'bash -c '\''TIMEFORMAT="$(cp a '"$primary"'/b)"; time sleep 0'\'''
+    check 2 'bash -c '\''sh -c "cp a '"$primary"'/b"'\'''
     check 2 "bash -c 'touch \";x\"'"
 }
 
