@@ -701,6 +701,13 @@ check "floor-fallback timeout lane: exit 1" "$rc" "1"
 contains "floor-fallback timeout lane: check 4 fails" "$out" "[FAIL] 4."
 contains "floor-fallback timeout lane: names the lane" "$out" "codex(status=unavailable,reason=timeout)"
 
+: > "$LEDGER"
+fl_row claude-floor ok
+fl_row codex unavailable timeout
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback the only non-Claude lane timed out: exit 1" "$rc" "1"
+contains "floor-fallback only lane timed out: names the lane" "$out" "codex(status=unavailable,reason=timeout)"
+
 fl_exhausted_ledger
 fl_row gemini-api unavailable auth
 rc=0; out="$(run)" || rc=$?

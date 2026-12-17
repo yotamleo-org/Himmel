@@ -71,6 +71,10 @@ exhausted; row gemini-api unavailable auth
 try "$w/home-on" && bad="$bad auth-failure-accepted"
 echo "== an auth failure on a non-Claude lane: refused"
 
+: > "$ledger"; row claude-floor ok; row codex unavailable timeout
+try "$w/home-on" && bad="$bad lone-timeout-lane-accepted"
+echo "== a timed-out lane with no exhausted lane beside it: refused"
+
 : > "$ledger"; row claude-floor ok
 try "$w/home-on" && bad="$bad silent-panel-accepted"
 echo "== a non-empty panel with no non-Claude row: refused"

@@ -1057,18 +1057,19 @@ item4_floor_fallback() {
         def exhausted: .value.s == "unavailable" and ((.value.r | IN("quota", "quota-5h", "quota-long", "rate-limit")) or (.key == "coderabbit" and .value.r == "vacuous"));
         [split("\n")[] | fromjson? | select(type == "object" and .kind == "avail" and .head == $h)] as $rows
         | reduce $rows[] as $o ({tally: {}, floor: false, lanes: {}, cert: false};
-            ($o.model | norm) as $m | ($o.reason | norm) as $r
-            | (if $o.status == "unavailable" and $r == "certify-refused" then .cert = true else . end)
-            | (if $o.status == "unavailable" and $r == "record-failed" and (.tally | has($m))
+            ($o.model | norm) as $m | ($o.reason | norm) as $r | ($o.status | norm) as $s
+            | (if $s == "unavailable" and $r == "certify-refused" then .cert = true else . end)
+            | (if $s == "unavailable" and $r == "record-failed" and (.tally | has($m))
                then .tally |= del(.[$m]) | (if $m == "claude-floor" then .floor = false else . end) else . end)
             | (if $m != "" and ($m | IN("claude", "claude-floor", "codex-adv") | not)
-               then .lanes[$m] = {s: ($o.status | norm), r: $r} else . end)
-            | (if $o.status == "ok" then .tally[$m] = true | (if $m == "claude-floor" then .floor = true else . end) else . end))
+               then .lanes[$m] = {s: $s, r: $r} else . end)
+            | (if $s == "ok" then .tally[$m] = true | (if $m == "claude-floor" then .floor = true else . end) else . end))
         | (.lanes | to_entries | map(select(exhausted))) as $ex
         | (.lanes | to_entries | map(select(exhausted | not))) as $bad
-        | [(.cert | tostring), (.floor | tostring), ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", "))] | @tsv' 2>/dev/null) || rows=""
+        | ["~" + (.cert | tostring), "~" + (.floor | tostring), "~" + ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), "~" + ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", "))] | @tsv' 2>/dev/null) || rows=""
     [ -n "$rows" ] || { item4_floor_why="the ledger rows at the head cannot be read"; return 1; }
     IFS=$'\t' read -r cert floor lanes_ex lanes_bad <<< "$rows"
+    cert=${cert#\~}; floor=${floor#\~}; lanes_ex=${lanes_ex#\~}; lanes_bad=${lanes_bad#\~}
     if [ "$cert" = "true" ]; then item4_floor_why="the critic panel recorded certify-refused at the head"; return 1; fi
     if [ "$floor" != "true" ]; then item4_floor_why="no claude-floor avail status=ok row at the head (run scripts/cr/claude-floor-review.sh)"; return 1; fi
     if [ -n "$lanes_bad" ]; then item4_floor_why="a non-Claude lane is not verified exhausted: $lanes_bad"; return 1; fi
