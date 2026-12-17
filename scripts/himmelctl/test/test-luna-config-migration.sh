@@ -217,6 +217,14 @@ console.log($2);" "${3:-$lunacfg}" 2>&1
 check "I6 a: the live-shape fixture loads with no unknown key" "$(inspect_js "$live" 'i.unknown.join(" ")')" ""
 check "I6 a: and with nothing invalid" "$(inspect_js "$live" 'JSON.stringify(i.invalid)')" "[]"
 
+printf '%s\n' '{"policy":{"specSignerPolicy":"nobody"}}' > "$work/signer-bad.json"
+printf '%s\n' '{"policy":{"specSignerPolicy":"always-operator"}}' > "$work/signer-good.json"
+bad_invalid="$(inspect_js "$work/signer-bad.json" 'JSON.stringify(i.invalid)')"
+case "$bad_invalid" in *policy.specSignerPolicy*) bad_named=named ;; *) bad_named="not named: $bad_invalid" ;; esac
+check "policy.specSignerPolicy: \"nobody\" is in inspect().invalid" "$bad_named" "named"
+check "policy.specSignerPolicy: a listed value is not in inspect().invalid" "$(inspect_js "$work/signer-good.json" 'JSON.stringify(i.invalid)')" "[]"
+check "policy.specSignerPolicy: neither value is in inspect().unknown" "$(inspect_js "$work/signer-bad.json" 'i.unknown.join(" ")')$(inspect_js "$work/signer-good.json" 'i.unknown.join(" ")')" ""
+
 scratch="$work/scratch/scripts/himmelctl/lib"
 mkdir -p "$scratch"
 cp "$repo/scripts/himmelctl/lib/luna-config.js" "$repo/scripts/himmelctl/lib/provenance.js" \

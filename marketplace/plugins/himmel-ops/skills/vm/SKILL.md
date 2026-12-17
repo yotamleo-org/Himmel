@@ -18,7 +18,7 @@ Do NOT use this as an always-on rule.
   set — the allocator skips any port a registered VM already claims — and a
   RAM budget (4 GB each, capped via env against free host RAM); the
   wet-suite baseline VM and the audit clone remain exclusive with each
-  other.** `ubuntu_new`/`win11_base_himmel` (the wet-suite baselines) and
+  other.** `ubuntu_new` (the wet-suite baseline) and
   `himmel-parity-audit` (the audit clone) still never run alongside each
   other — that exclusivity is unchanged. The after-report clones
   (`himmel-ar-1`..`himmel-ar-$HIMMEL_VM_AR_MAX`, `scripts/vm/after-report.sh`)
@@ -33,8 +33,8 @@ Do NOT use this as an always-on rule.
   checkout's `.env`** — the gitignored `.env` is NOT copied into worktrees.
   The SDK resolves it automatically via `git rev-parse --git-common-dir`, but
   always invoke `vmsdk.py` from the primary checkout root to be safe.
-- Ports (loopback only): `ubuntu_new` → **2222**, `win11_base_himmel` →
-  **2223**, `himmel-parity-audit` → **2224**. After-report clones start at
+- Ports (loopback only): `ubuntu_new` → **2222**,
+  `himmel-parity-audit` → **2224**. After-report clones start at
   **2231** and step upward, skipping any port already claimed by a
   registered VM (`scripts/vm/port-alloc.sh`) — never assume a fixed block is
   free; enumerate via `VBoxManage list vms` + `showvminfo --machinereadable`

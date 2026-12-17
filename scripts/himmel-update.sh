@@ -2218,7 +2218,7 @@ update_luna_template() {
 $held
 EOF
         if [ -n "$keeps" ]; then
-            echo "    reconcile: keep your edit(s), or delete the vault copy to take the template's, then re-run:"
+            echo "    reconcile: keep your edit(s) as below, or take the template's copy with --take <rel> (--take-template for all):"
             printf '        bash %q --template-dir %q --vault-dir %q%s --yes\n' "$upgrade" "$template" "$vault" "$keeps"
         fi
         return 0
