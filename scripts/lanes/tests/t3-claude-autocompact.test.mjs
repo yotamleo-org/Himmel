@@ -1,4 +1,3 @@
-// The Decision 2011 400K Claude autocompact ceiling reaches the T3 claudeAgent profiles.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
