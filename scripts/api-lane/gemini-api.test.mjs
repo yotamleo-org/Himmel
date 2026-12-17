@@ -2,7 +2,9 @@
 // Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage
 // (cached input and thinking tokens included), a batch not priced at the table's batch rate, a key in any output,
 // on a URL, or taken from the environment, a rejected key left unmarked.
-import { test } from './testlib-shard.mjs';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn } from 'node:child_process';
