@@ -289,6 +289,8 @@ has 'FAIL evidence: no mutant line'
 printf '#!/usr/bin/env bash\necho Darwin\n' > "$tmp/bin/uname"
 DECIDE=required check 0 --mutate scripts/sample/code:1
 has 'SKIP evidence no-sandbox'
+[[ "$out" != *'PASS evidence'* ]] || fail "a skipped evidence step printed PASS: $out"
+[ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "a skipped evidence step was certified: $(sed -n '10p' "$cert")"
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
 DECIDE=required MUTANT=1 check 1 --mutate scripts/sample/code:1
 has 'FAIL evidence: mutant'
