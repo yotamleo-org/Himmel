@@ -29,7 +29,7 @@ printf '[fired]\n[exit rc=3]\n' > "$log"
 printf '#!/bin/sh\nprintf "[fired]\\n[exit rc=0]\\n" > "%s"\n' "$log" > "$w/bat/graphmap-publish-himmel.sh"
 chmod +x "$w/crontab-fake" "$w/bat/graphmap-publish-himmel.sh"
 printf '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' > "$w/cache/install-profile.json"
-export HOME="$w/h" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/luna.json"
+export HOME="$w/h" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/cfg.json" HIMMELCTL_AFK_SUDO=/bin/false
 export GRAPHMAP_CRONTAB="$w/crontab-fake" GRAPHMAP_BAT_DIR="$w/bat"
 out="$(cd "$w/target" && node "$root/scripts/himmelctl/bin.js" ensure --profile luna --items cadence-runs-graphmap --yes 2>&1)"
 rc=$?
