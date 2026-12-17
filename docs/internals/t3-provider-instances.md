@@ -78,6 +78,11 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
 - `--apply` creates the directories with mode 700, including missing ones when nothing else changes.
   A dry run creates none.
 - The maintainer instance gets these entries only from a `--maintainer-hooks` run.
+- The script's own scratch folder, `<temp root>/t3pi.<random>`, sits under the same root and is removed
+  when the run ends, so a run leaves nothing behind. It falls back to the system default (`$TMPDIR`, else `/tmp`) only when
+  no usable disk temp root exists. A dry run prints `dry run scratch folder <path>` and one
+  `dry run would make <path>` line per instance directory on stderr, and makes none of them.
+- The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
 - `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories.
 
 ## Antigravity profile instances

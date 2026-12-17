@@ -56,14 +56,13 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Before you start
 
-1. `bash /absolute/repo/scripts/handover/queue-lock.sh acquire /absolute/handover.md`
+1. `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
    Use the brief's literal **absolute** himmel script/doc paths.
    `HANDOVER_DIR` is already exported; no prefix. A bare name is not relativized.
-   LIVE: release-token in backticks; literal `effort=<level> model=<id>` from this
-   prompt's `Worker launch:` line, never `env`/`printenv` probes. Release at WRAP.
-2. Paste `git log -1 --format=%H` and `git merge-base --is-ancestor <base sha> HEAD`.
-3. Run alone, no prefix, chain or appended command:
-   `bash scripts/lib/usage-preflight.sh`.
+   `effort=`/`model=` come from this prompt's `Worker launch:` line, never `env`/`printenv`
+   probes. It takes the lock, checks usage-preflight (refuses `SKIPPED-*`), writes `LIVE`;
+   skip only if your doc has this session's `LIVE` bullet and you hold the lock.
+2. Release the lock at WRAP with the token it printed.
 
 ## How you work
 

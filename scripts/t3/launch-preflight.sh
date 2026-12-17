@@ -175,7 +175,7 @@ check_route() {
     [ -n "$model" ] || return 0
     [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
     [ -n "$kind" ] || { kind=unknown; noline=1; }
-    out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>/dev/null)" || rc=$?
+    out="$(node "$ROUTE" verify --no-record --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>/dev/null)" || rc=$?
     if [ "$rc" -eq 0 ]; then
         dev="$(printf '%s' "$out" | jq -r 'select(.deviation != null) | "reason: \(.deviation.reason)"' 2>/dev/null)" || dev=""
         [ -z "$dev" ] || echo "PREFLIGHT WARN DEVIATION $kind model=$model effort=${effort:--} $dev" >&2
@@ -189,7 +189,7 @@ check_route() {
 bank_route() {
     local brief="$1" kind="$2" spent="${3:-codex-t3}" out rc=0
     [ -n "$kind" ] || return 1
-    out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
+    out="$(node "$ROUTE" verify --no-record --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
     [ "$rc" -eq 0 ] || return 1
     printf '%s' "$out" | jq -er --arg spent "$spent" 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != $spent) and (.route.bank // "") != "spent" and (.route.model // "") != "") | "lane=\(.route.lane) model=\(.route.model)"' 2>/dev/null
 }

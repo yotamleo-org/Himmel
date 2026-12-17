@@ -652,9 +652,9 @@ row("QP18 the closed reason table", () => {
   const text = fs.readFileSync(path.join(HERE, "failure-classify.sh"), "utf8");
   const words = new Set();
   for (const m of text.matchAll(/echo "?([a-z0-9-]+?)(?:-\$\{_cf_rc\})?"?[;\s]/g)) if (/^[a-z]/.test(m[1]) && m[1] !== "n") words.add(m[1]);
-  const expect = ["timeout", "usage-error", "critic-skipped", "critic-broke", "hermes-gateway-down", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error", "malformed-output", "empty-response", "generic-rc"];
+  const expect = ["timeout", "usage-error", "critic-skipped", "critic-broke", "hermes-gateway-down", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error", "malformed-output", "empty-response", "generic-rc", "codex-dispatch-refused", "panel-deadline"];
   for (const w of expect) assert.ok(words.has(w), "the classifier no longer prints " + w);
-  const known = new Set(["timeout", "usage-error", "critic-skipped", "critic-broke", "hermes-gateway-down", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error", "malformed-output", "empty-response", "generic-rc", "echo", "return"]);
+  const known = new Set(["timeout", "usage-error", "critic-skipped", "critic-broke", "hermes-gateway-down", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error", "malformed-output", "empty-response", "generic-rc", "codex-dispatch-refused", "panel-deadline", "echo", "return"]);
   for (const w of words) assert.ok(known.has(w), "the classifier prints " + w + " but the table does not name it");
   const all = [...expect.filter((w) => w !== "generic-rc"), "generic-rc-3", "panel-deadline", "fallback-budget", "pair-reserve"];
   const lasting = all.filter((w) => P.reasonClass(w) === "lasting").sort();
@@ -662,6 +662,12 @@ row("QP18 the closed reason table", () => {
   for (const w of all) assert.ok(["lasting", "transient", "invalid"].includes(P.reasonClass(w)), w);
   assert.equal(P.reasonClass("some-new-word"), "invalid");
   assert.equal(P.reasonClass("generic-rc-9"), "invalid");
+});
+
+row("codex-dispatch-refused is in the INVALID set", () => {
+  const src = fs.readFileSync(path.join(HERE, "critic-pair.cjs"), "utf8");
+  const set = src.match(/const INVALID = new Set\(\[[^\]]*\]\)/);
+  assert.ok(set && set[0].includes('"codex-dispatch-refused"'));
 });
 
 console.log(n + " rows, " + fails + " failed");

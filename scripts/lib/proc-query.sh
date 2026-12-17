@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-proc_has_procfs() { [ "${PROC_QUERY_PORTABLE:-0}" != 1 ] && [ -d /proc/self ]; }
+proc_has_procfs() { [ "${PROC_QUERY_PORTABLE:-0}" != 1 ] && [ "${HIMMEL_FORCE_DARWIN:-0}" != 1 ] && [ -d /proc/self ]; }
 
 _proc_pid() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
 
@@ -67,7 +67,7 @@ proc_cwd() {
 
 proc_uuid() {
     local u=""
-    if proc_has_procfs; then u=$(cat /proc/sys/kernel/random/uuid 2>/dev/null) || u=""; fi
+    if [ -n "${PROC_QUERY_UUID_FILE:-}" ] || proc_has_procfs; then u=$(cat "${PROC_QUERY_UUID_FILE:-/proc/sys/kernel/random/uuid}" 2>/dev/null) || u=""; fi # read-sink-ok: test seam; the text is only used as a uuid, never run or sent anywhere
     [ -n "$u" ] || u=$(uuidgen 2>/dev/null) || return 1
     [ -n "$u" ] && printf '%s\n' "$u" | tr 'A-F' 'a-f'
 }

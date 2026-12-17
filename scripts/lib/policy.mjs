@@ -185,6 +185,23 @@ export function policyFeature(name, fallback) {
   return featureLayered(name, fallback).value;
 }
 
+export const SPEC_SIGNER_POLICIES = ['chief-default', 'explicit-only', 'always-operator'];
+
+export function specSignerPolicy() {
+  try {
+    const value = config().policy?.specSignerPolicy;
+    if (value === undefined) return { value: 'chief-default', layer: 'default' };
+    if (typeof value === 'string' && SPEC_SIGNER_POLICIES.includes(value)) return { value, layer: 'config.json:policy' };
+    return {
+      value: 'invalid',
+      layer: 'error',
+      reason: 'policy.specSignerPolicy is ' + JSON.stringify(value) + ', not one of ' + SPEC_SIGNER_POLICIES.join(', '),
+    };
+  } catch (error) {
+    return { value: 'invalid', layer: 'error', reason: 'config.json cannot be read safely (' + error.message + ')' };
+  }
+}
+
 export function explain(kind, key) {
   switch (kind) {
     case 'guard': return guardLayered(key, false);
@@ -261,6 +278,10 @@ function main([action, key, value, json]) {
     console.log(JSON.stringify(validateAll(JSON.parse(readFileSync(0, 'utf8')))));
     return;
   }
+  if (action === 'signer') {
+    console.log(JSON.stringify(specSignerPolicy()));
+    return;
+  }
   if (!key) throw new Error('expected a policy key');
   switch (action) {
     case 'guard': console.log(guardMode(key)); break;
@@ -276,7 +297,7 @@ function main([action, key, value, json]) {
       }
       break;
     }
-    default: throw new Error('expected guard, limit, feature, explain, validate or validate-all');
+    default: throw new Error('expected guard, limit, feature, explain, validate, validate-all or signer');
   }
 }
 

@@ -401,7 +401,7 @@ apply_mutant() {
     case "$path" in
         *.sh) bash -n "$run/work/$path" >/dev/null 2>&1 ;;
         *.py) python3 -I -X "pycache_prefix=$run/scratch/pyc" -m py_compile "$run/work/$path" >/dev/null 2>&1 ;;
-        *.mjs|*.js) node --check "$run/work/$path" >/dev/null 2>&1 ;;
+        *.mjs|*.js|*.cjs) node --check "$run/work/$path" >/dev/null 2>&1 ;;
         *.ts|*.tsx|*.jsx)
             bun="$(command -v bun)" || refuse "tool-missing bun"
             "$TIMEOUT" --kill-after=5 60 "$BWRAP" "${bwrap_args[@]}" --ro-bind "$run/work" /run/work --ro-bind "$bun" /run/tools/bin/bun \

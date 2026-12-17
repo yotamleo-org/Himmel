@@ -21,7 +21,7 @@
       "id": "graphmap",
       "label": "graphify graph refresh",
       "script": "scripts/luna/graphmap-cadence.sh",
-      "description": "hourly free structural (AST) refresh + weekly semantic refresh of the luna/himmel graphify graphs, PLUS a standalone 6-hourly refresh+publish+auto-merge-PR task for himmel's own graph",
+      "description": "hourly free structural (AST) refresh + daily semantic refresh of himmel's graphify graph, PLUS an opt-in 6-hourly refresh+publish+auto-merge-PR task for himmel's own graph (arm --with-publish); the luna graph is off unless opted in (arm --luna-only)",
       "requires": "vault",
       "recommended": false
     },

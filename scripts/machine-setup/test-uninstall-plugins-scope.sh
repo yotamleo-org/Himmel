@@ -129,6 +129,15 @@ assert_not_has() {
     esac
 }
 
+REAL_HEAD=$(command -v head)
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n[ "${1:-}" != -n ] || case "${2:-}" in -*) echo "head: illegal line count -- $2" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$REAL_HEAD" > "$STUB_DIR/head"
+chmod +x "$STUB_DIR/head"
+out=$(PATH="$STUB_DIR:$PATH" bash "$script" --help 2>&1); rc=$?
+assert_rc "--help exits 0 on a head that refuses a negative count" 0 "$rc"
+assert_has "--help keeps its usage text without head -n -N" "Exit codes" "$out"
+rm -f "$STUB_DIR/head"
+
 : > "$ARGV_LOG"
 out=$(PATH="$STUB_DIR:$PATH" ARGV_LOG="$ARGV_LOG" \
       bash "$script" --template "$TEMPLATE" 2>&1); rc=$?

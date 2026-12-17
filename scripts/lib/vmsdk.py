@@ -11,12 +11,6 @@ VM SDK — an easy-to-use class over scripts/lib/vbox.py for driving
 the cross-OS test VMs: power, snapshots (so we don't re-provision), shallow
 clone, and provision + e2e delegation.
 
-Also covers physical SSH "stations" (registry `kind: "station"`) —
-reached via an SSH alias + key auth resolved through ~/.ssh/config instead of
-loopback port-forward + password env. Stations share the SSH-generic surface
-(run/ssh/trigger_claude/sync_repo/drive_claude) but have no VirtualBox
-lifecycle; up/down/snapshot/provision/e2e raise StationLifecycleError.
-
 Stdlib + paramiko + python-dotenv (already deps of the *-vm-setup.py scripts;
 invoke via `uv run scripts/lib/vmsdk.py`, which reads the bounded PEP 723
 block above). Loopback-only for VM entries. Reads SSH creds from the PRIMARY
@@ -168,18 +162,6 @@ class VMError(RuntimeError):
     pass
 
 
-class StationLifecycleError(VMError):
-    """A VM-lifecycle/provisioning op was invoked on a station entry.
-
-    Stations are physical SSH hosts — they have no VirtualBox
-    power/snapshot/provision surface, only the SSH-generic exec/trigger surface.
-    Subclasses VMError so the CLI's ``except VMError`` handler still reports it
-    cleanly instead of dumping a traceback. The message names the entry as a
-    station and the op as VM-only.
-    """
-    pass
-
-
 def _env_path():
     """Path to the PRIMARY checkout's .env (not the worktree's — it has none)."""
     here = Path(__file__).resolve().parent
@@ -275,23 +257,6 @@ def _load_registry(path=None):
     return json.loads(p.read_text())
 
 
-def _read_ssh_config_text():
-    """Return ``~/.ssh/config`` text, or '' if absent/unreadable.
-
-    paramiko does NOT consult ssh_config on connect (the OS ``ssh`` binary
-    does), so a station's registry ``host`` is an alias whose real
-    HostName/Port/User/IdentityFile live in the operator's ssh_config. This is
-    the single read seam — mocked in tests so station ssh() never touches the
-    real operator config (hermetic).
-    """
-    cfg_path = os.path.expanduser("~/.ssh/config")
-    try:
-        with open(cfg_path) as f:
-            return f.read()
-    except OSError:
-        return ""
-
-
 def _repo_root():
     return _env_path().parent
 
@@ -367,25 +332,12 @@ class VM:
             raise VMError(f"unknown VM {name!r}; known: {', '.join(sorted(reg))}")
         self.name = name
         self.os = spec["os"]
-        self.kind = spec.get("kind", "vm")
-        self.auth = spec.get("auth", "key" if self.kind == "station" else "password")
         self._client = None
-        if self.kind == "station":
-            if "host" not in spec:
-                raise VMError(f"station {name!r} requires a 'host' (SSH alias)")
-            self.host = spec["host"]
-            self.port = None
-            self.user = spec.get("user")
-            self.password = None
-            repo_path = spec.get("repo_path")
-            self.repo_path = os.path.expanduser(repo_path) if repo_path else None
-        else:
-            self.port = spec["ssh_port"]
-            self.host = HOST
-            _load_dotenv_into_env([spec["pass_env"]] + ([] if spec.get("user") else [spec["user_env"]]))
-            self.user = spec.get("user") or self._req_env(spec["user_env"])
-            self.password = self._req_env(spec["pass_env"])
-            self.repo_path = None
+        self.port = spec["ssh_port"]
+        self.host = HOST
+        _load_dotenv_into_env([spec["pass_env"]] + ([] if spec.get("user") else [spec["user_env"]]))
+        self.user = spec.get("user") or self._req_env(spec["user_env"])
+        self.password = self._req_env(spec["pass_env"])
 
     @staticmethod
     def _req_env(key):
@@ -394,15 +346,7 @@ class VM:
             raise VMError(f"required env key {key!r} not set (check primary .env)")
         return val
 
-    def _require_vm(self, op):
-        """Guard a VirtualBox/VM-lifecycle op: stations have no such surface."""
-        if self.kind == "station":
-            raise StationLifecycleError(
-                f"{self.name!r} is a station (physical SSH host), not a "
-                f"VirtualBox guest — {op!r} is a VM-only operation")
-
     def up(self):
-        self._require_vm("up")
         vbox.ensure_running(self.name)
         banner = vbox.wait_for_ssh(self.host, self.port)
         if self.name not in _running_vms():
@@ -411,7 +355,6 @@ class VM:
         return banner
 
     def ensure_up(self):
-        self._require_vm("ensure_up")
         try:
             with socket.create_connection((self.host, self.port), timeout=3):
                 return None
@@ -419,7 +362,6 @@ class VM:
             return self.up()
 
     def down(self, graceful=True):
-        self._require_vm("down")
         vbox.power_off(self.name, graceful=graceful)
         self._invalidate()
         if self.name in _running_vms():
@@ -461,28 +403,6 @@ class VM:
             raise VMError("missing dependency paramiko: " + _DEPS_HINT) from None
         client = paramiko.SSHClient()
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        if self.kind == "station":
-            cfg = paramiko.SSHConfig()
-            cfg.parse(io.StringIO(_read_ssh_config_text()))
-            resolved = cfg.lookup(self.host)
-            hostname = resolved.get("hostname", self.host)
-            port = int(resolved.get("port", 22))
-            user = resolved.get("user") or self.user
-            if not user:
-                raise VMError(
-                    f"station {self.name!r} (alias {self.host!r}) has no SSH user "
-                    f"— set 'user' in the vms.json registry entry or 'User' in the "
-                    f"~/.ssh/config Host block for {self.host!r}")
-            identityfiles = resolved.get("identityfile")
-            key_filename = os.path.expanduser(identityfiles[0]) if identityfiles else None
-            try:
-                client.connect(hostname=hostname, port=port, username=user,
-                               key_filename=key_filename, timeout=10)
-            except Exception as e:
-                raise VMError(
-                    f"ssh to station {self.name} (alias {self.host!r}) failed: {e}") from e
-            self._client = client
-            return client
         try:
             client.connect(hostname=self.host, port=self.port,
                            username=self.user, password=self.password, timeout=10)
@@ -556,12 +476,11 @@ class VM:
     def _assert_test_vm(self):
         """Prove this entry is a himmel test VM before a command reaches it.
 
-        Refused unless it is an ubuntu VirtualBox guest (never a station), is in
+        Refused unless it is an ubuntu VirtualBox guest, is in
         `list runningvms`, and VirtualBox itself forwards the registry port on
         the loopback to guest port 22. A port that belongs to something else on
         the station (its own sshd, another service) therefore never passes.
         """
-        self._require_vm("guest-exec")
         if self.os != "ubuntu":
             raise VMError(f"{self.name!r} is a {self.os} guest; guest-exec drives ubuntu test VMs only")
         if self.name not in _running_vms():
@@ -622,7 +541,6 @@ class VM:
         self.close()
 
     def snapshots(self):
-        self._require_vm("snapshots")
         return vbox.list_snapshots(self.name)
 
     def assert_guest_clean(self, root="~", profile="env"):
@@ -666,7 +584,6 @@ class VM:
 
         Raises VMError (REFUSING) on a hit or an unscannable guest. The audit
         restores over the VM's current state, so run it on a VM you can spare."""
-        self._require_vm("audit-base")
         self.restore(name)
         try:
             self.up()
@@ -685,7 +602,6 @@ class VM:
         A powered-off guest cannot be scanned and is refused; bring it up first.
         `skip_secret_scan=True` (CLI: --no-secret-scan) is the explicit, loud
         escape for an image the operator has verified another way."""
-        self._require_vm("snapshot")
         if skip_secret_scan:
             print(f"WARNING: snapshot {name!r} of {self.name} taken WITHOUT the "
                   "secret scan (--no-secret-scan)", file=sys.stderr)
@@ -711,7 +627,6 @@ class VM:
         """Scan the RUNNING guest for host secrets, power it off, then snapshot it.
 
         A hit or an unscannable guest raises before power off and before any snapshot."""
-        self._require_vm("scan-down-snapshot")
         if not vbox.is_running(self.name):
             raise VMError(
                 f"refusing to scan {self.name}: it is not running, so it cannot "
@@ -721,7 +636,6 @@ class VM:
         self._take_snapshot_checked(name)
 
     def restore(self, name):
-        self._require_vm("restore")
         vbox.restore_snapshot(self.name, name)
         self._invalidate()
         current = _current_snapshot(self.name)
@@ -733,7 +647,6 @@ class VM:
         self._known_hosts_file().unlink(missing_ok=True)
 
     def baseline(self, snap="clean"):
-        self._require_vm("baseline")
         if snap in self.snapshots():
             self.restore(snap)
             self.up()
@@ -829,7 +742,6 @@ class VM:
             raise VMError(f"git checkout failed on {self.name} (rc {rc}): {out.strip()[-200:]}")
 
     def provision(self):
-        self._require_vm("provision")
         if self.os != "ubuntu":
             raise VMError(f"provision on {self.os} guest {self.name} is unsupported: "
                           "provisioning supports only ubuntu guests")
@@ -852,21 +764,16 @@ class VM:
         local_fwd = str(local_root).replace("\\", "/")
         excludes = tuple(excludes) + tuple(e for e in SECRET_EXCLUDES if e not in excludes)
         exclude_flags = " ".join(shlex.quote(f"--exclude={e}") for e in excludes)
-        if self.kind == "station":
-            target = f"{self.user}@{self.host}" if self.user else self.host
-            ssh_target = (f"-o BatchMode=yes -o StrictHostKeyChecking=accept-new "
-                          f"{target}")
-        else:
-            key = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
-            known_hosts = self._known_hosts_file()
-            known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            os.close(os.open(known_hosts, os.O_CREAT | os.O_WRONLY, 0o600))
-            os.chmod(known_hosts, 0o600)
-            kh_opt = shlex.quote(f'UserKnownHostsFile="{known_hosts.as_posix()}"')
-            ssh_target = (f"-p {self.port} -i {shlex.quote(key)} "
-                          f"-o BatchMode=yes -o StrictHostKeyChecking=accept-new "
-                          f"-o {kh_opt} "
-                          f"{self.user}@127.0.0.1")
+        key = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
+        known_hosts = self._known_hosts_file()
+        known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(known_hosts, os.O_CREAT | os.O_WRONLY, 0o600))
+        os.chmod(known_hosts, 0o600)
+        kh_opt = shlex.quote(f'UserKnownHostsFile="{known_hosts.as_posix()}"')
+        ssh_target = (f"-p {self.port} -i {shlex.quote(key)} "
+                      f"-o BatchMode=yes -o StrictHostKeyChecking=accept-new "
+                      f"-o {kh_opt} "
+                      f"{self.user}@127.0.0.1")
         try:
             secret_scan_cmd(dest, "full")
             guest_dest = _guest_path(dest)
@@ -1116,7 +1023,6 @@ class VM:
         return rc, out
 
     def run_e2e(self):
-        self._require_vm("e2e")
         if self.os != "ubuntu":
             raise NotImplementedError(
                 "run_e2e is Ubuntu-only today")
@@ -1160,8 +1066,6 @@ class TartVM(VM):
     def __init__(self, name, spec):
         self.name = name
         self.os = spec["os"]
-        self.kind = "tart"
-        self.auth = "key"
         self.image = spec["image"]
         self.vm = os.environ.get("HIMMEL_TART_PREFIX", "himmel-") + name
         if self.vm == self.image:
@@ -1171,7 +1075,6 @@ class TartVM(VM):
         self.port = None
         self.user = spec.get("user", "admin")
         self.password = None
-        self.repo_path = None
         self._client = None
 
     @staticmethod

@@ -2094,7 +2094,7 @@ FL_MAIN_HEAD="$FL_HEAD"
 FL_MARKER="$FL_REPO/.git/cr-pending/feat/fl-fast"
 FL_REC="$FL_REPO/.git/fast-local/$FL_HEAD.tsv"
 cp "$SCRIPT_DIR/../cr/anchor-handoff.sh" "$FL_ANCHOR/scripts/cr/"
-cp "$SCRIPT_DIR/../lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FL_ANCHOR/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/"{review-default-base,suite-semaphore,proc-tree,worktree-prune-scoped}.sh "$FL_ANCHOR/scripts/lib/"
 cp "$SCRIPT_DIR/../ci/suite-ledger.sh" "$FL_ANCHOR/scripts/ci/"
 cp "$FL_REPO/scripts/ci/tree-invariant-suites.txt" "$FL_ANCHOR/scripts/ci/"
 FL_SCRIPT="$FL_ANCHOR/scripts/cr/impacted-suites.sh"
@@ -2317,6 +2317,7 @@ for dep in cr/critic-panel.sh ci/run-shell-tests.sh handover/chief-kit/ready-che
     echo 'touch .git/forbidden; exit 1' > "$REPO/scripts/$dep"
 done
 echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
+printf '%s\n' 'shift 3' 'exec "$@"' > "$REPO/scripts/lib/cgroup-run.sh"
 while IFS= read -r dep; do
     mkdir -p "$REPO/scripts/${dep%/*}"
     echo 'exit 0' > "$REPO/scripts/$dep"

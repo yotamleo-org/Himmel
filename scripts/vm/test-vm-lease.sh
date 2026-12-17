@@ -208,10 +208,14 @@ lease status >/dev/null 2>&1; check "T12 list runningvms fails: status exits 4" 
 lease tick >/dev/null 2>&1
 check "T12 list runningvms fails: the cache reads unreadable" unreadable "$(cache_line 2)"
 
-new_case; vm_up personal-vm 90; vm_up himmel-peerjob-7 90; vm_up win2 90
+cp "$T/scripts/lib/vms.json" "$W/vms.json.orig"
+awk '{ print } NR == 1 { print "  \"teststation\": { \"os\": \"windows\", \"kind\": \"station\", \"host\": \"teststation\" }," }' "$W/vms.json.orig" >"$T/scripts/lib/vms.json"
+if grep -q '"teststation"' "$T/scripts/lib/vms.json"; then pass "T13 the station fixture row is registered"; else fail_case "T13 the station fixture row was not injected"; fi
+
+new_case; vm_up personal-vm 90; vm_up himmel-peerjob-7 90; vm_up teststation 90
 check "T13 personal-vm, a peer job and a station: none listed" "" "$(lease status 2>&1)"
-lease take win2 >/dev/null 2>&1
-if [ ! -e "$LD/win2" ]; then pass "T13 take win2 writes nothing"; else fail_case "T13 take win2 wrote $LD/win2"; fi
+lease take teststation >/dev/null 2>&1
+if [ ! -e "$LD/teststation" ]; then pass "T13 take teststation writes nothing"; else fail_case "T13 take teststation wrote $LD/teststation"; fi
 
 new_case; vm_up "$GUI" 90; holder_proc; old=$HOLDER_PID; take_as "$old" "$GUI"
 vm_up "$GUI" 30
@@ -282,11 +286,12 @@ PEER_GOLDEN=$(sed -n 's/^ *GOLDEN = "\(.*\)"$/\1/p' "$REPO_ROOT/scripts/lib/vmsd
 CI_CLONE=$(sed -n 's/^ *name="\(himmel-ci-\)\$i"$/\1/p' "$REPO_ROOT/scripts/handover/chief-kit/vm-runner.sh" | head -n 1)
 new_case
 got=""
-for n in ubuntu_new himmel-claudex himmel-gui-1 himmel-matrix-cred win11_base_himmel himmel-ar-1 himmel-ar-3 "${CI_CLONE}1" himmel-x personal-vm "${PEER_PREFIX}7" "$PEER_GOLDEN" win2; do
+for n in ubuntu_new himmel-gui-1 himmel-matrix-cred himmel-ar-1 himmel-ar-3 "${CI_CLONE}1" himmel-x personal-vm "${PEER_PREFIX}7" "$PEER_GOLDEN" teststation; do
     got="$got $n=$(lease scope "$n" 2>&1)"
 done
 check "T20 scope for every fixture name" \
-    " ubuntu_new=save himmel-claudex=save himmel-gui-1=save himmel-matrix-cred=save win11_base_himmel=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out ${PEER_PREFIX}7=out $PEER_GOLDEN=out win2=out" "$got"
+    " ubuntu_new=save himmel-gui-1=save himmel-matrix-cred=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out ${PEER_PREFIX}7=out $PEER_GOLDEN=out teststation=out" "$got"
+cp "$W/vms.json.orig" "$T/scripts/lib/vms.json"
 
 new_case; vm_up himmel-x 90
 python3 -I -c '

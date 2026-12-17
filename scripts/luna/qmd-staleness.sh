@@ -4,7 +4,7 @@
 #
 # WHY: the index degrades silently, and the degradation is invisible at query
 # time. In one incident the luna collection sat five days stale while notes
-# written that week were simply not searchable. Measured 2026-07-26 the win2
+# written that week were simply not searchable. Measured 2026-07-26 a second
 # station was 23h stale, missing an entire collection, and carrying 2722
 # un-embedded chunks — semantic search there was quietly degraded and NOTHING
 # signalled it. scripts/luna/qmd-reindex.sh refreshes the local index;
@@ -69,7 +69,7 @@
 #
 # Two specimens this parser was written against (2026-07-27):
 #
-#   host — fresh, complete            win2 — stale, incomplete
+#   host — fresh, complete            second station — stale, incomplete
 #     Documents                         Documents
 #       Total:    17141 files indexed     Total:    14918 files indexed
 #       Vectors:  76055 embedded          Vectors:  72898 embedded

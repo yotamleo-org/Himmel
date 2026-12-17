@@ -13,6 +13,7 @@
 set -uo pipefail
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 export HIMMEL_FAST_LOCAL_CLOSURE=1
+export HIMMEL_IMPACTED_MEMO=0
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -2359,7 +2360,7 @@ mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scri
 sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
-cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FLA/scripts/lib/"
+cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree,worktree-prune-scoped}.sh "$FLA/scripts/lib/"
 sed -e 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' -e 's/^suite_sem_acquire_ranked()/fl_fixture_sem_acquire_ranked()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
 cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
 suite_sem_acquire() {
@@ -3961,6 +3962,133 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+
+PX="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$PX"' EXIT
+pxf() { mkdir -p "$PX/$(dirname "$1")"; printf '%s\n' "$2" > "$PX/$1"; }
+(
+    fixture_enter_git_init_dir "$PX" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+pxf scripts/tools/targ.sh '# target'
+pxf scripts/lib/prose.sh $'ADVISORY=\'internal PR - no trigger (ruling; node scripts/tools/targ.sh reviews locally)\'\n. "$other"'
+pxf scripts/test-prose.sh 'bash "$d/lib/prose.sh"'
+pxf scripts/lib/r1.sh $'lib="$d/tools/targ.sh"\nsource "$lib"'
+pxf scripts/test-r1.sh 'bash "$d/lib/r1.sh"'
+pxf scripts/lib/r2.sh $'lib="$d/tools/targ.sh"\n. "$other"\nbash "$lib"'
+pxf scripts/test-r2.sh 'bash "$d/lib/r2.sh"'
+pxf scripts/lib/r3.sh $'local a=1 lib="$d/tools/targ.sh"\n. "$lib"'
+pxf scripts/test-r3.sh 'bash "$d/lib/r3.sh"'
+pxf scripts/lib/r4.sh $'tg="$d/tools/targ.sh"\nbash -c \'. "$1"\' _ "$tg"\n. "$other"'
+pxf scripts/test-r4.sh 'bash "$d/lib/r4.sh"'
+pxf scripts/tools/dif '# short target'
+pxf scripts/lib/r5.sh $'local a=1 lib="$d/tools/dif"\n. "$lib"'
+pxf scripts/test-r5.sh 'bash "$d/lib/r5.sh"'
+git -C "$PX" add -A
+git -C "$PX" commit -q -m "chore: base"
+pxf scripts/tools/targ.sh $'# target\n# changed'
+pxf scripts/tools/dif $'# short target\n# changed'
+git -C "$PX" add -A
+git -C "$PX" commit -q -m "fix: change targ"
+px_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
+px_is() { ( cd "$PX" && HOME="$PX/home" HIMMEL_SUITES_LOCAL=0 HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$@" 2>/dev/null ); }
+px_out=$(px_is "$px_range" --shell)
+if ! grepq "$px_out" -Fx scripts/test-prose.sh; then pass "12916 a prose message assignment naming the target is no source edge"; else fail "12916 prose assignment over-selected: $px_out"; fi
+for px_n in r1 r3 r4 r5; do
+    if grepq "$px_out" -Fx "scripts/test-$px_n.sh"; then pass "12916 real variable-source edge kept ($px_n)"; else fail "12916 real edge dropped ($px_n): $px_out"; fi
+done
+if grepq "$px_out" -Fx scripts/test-r2.sh; then pass "12916 a variable that is sourced elsewhere and executed keeps its edge (r2)"; else fail "12916 exec edge dropped (r2): $px_out"; fi
+
+px_git_common="$(git -C "$PX" rev-parse --git-common-dir)"; case "$px_git_common" in /*) ;; *) px_git_common="$PX/$px_git_common" ;; esac
+px_memo="$px_git_common/impacted-memo"
+rm -rf "$px_memo"
+px_a=$(px_is "$px_range" --shell)
+px_n1=$(find "$px_memo" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
+px_b=$(px_is "$px_range" --shell)
+if [ "$px_a" = "$px_b" ] && [ "$px_n1" = 1 ] && [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 1 ]; then pass "12916 --shell listing is memoised once (hit gives the same bytes)"; else fail "12916 memo miss/hit: n1=$px_n1"; fi
+px_c=$(px_is "$px_range")
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 plain and --shell are separate memo entries"; else fail "12916 plain/--shell share an entry"; fi
+printf 'scripts/tools/targ.sh\n' > "$FX/px-paths.txt"
+px_is "$px_range" --paths-file "$FX/px-paths.txt" > /dev/null || fail "12916 --paths-file run failed"
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 --paths-file never writes the memo"; else fail "12916 --paths-file wrote a memo entry"; fi
+px_rec="$(find "$px_memo" -maxdepth 1 -type f | head -n 1)"
+printf 'POISONED\n' > "$px_rec"
+px_d=$(px_is "$px_range" --shell); px_e=$(px_is "$px_range")
+if { [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; } && ! grepq "$px_d$px_e" POISONED; then pass "12916 a corrupt memo entry is recomputed cleanly"; else fail "12916 corrupt memo trusted: $px_d / $px_e"; fi
+for px_f in "$px_memo"/*; do head -c 40 "$px_f" > "$px_f.cut" && mv "$px_f.cut" "$px_f"; done
+px_d=$(px_is "$px_range" --shell); px_e=$(px_is "$px_range")
+if [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; then pass "12916 a truncated memo entry is recomputed cleanly"; else fail "12916 truncated memo trusted: $px_d / $px_e"; fi
+px_ent="$(find "$px_memo" -maxdepth 1 -type f | head -n 1)"
+pxf scripts/lib/pv.sh $'MSG=\'tell node scripts/tools/targ.sh reviews locally\'\nprintf -v run "%s" "$MSG"\neval "$run"\n. "$other"'
+pxf scripts/test-pv.sh 'bash "$d/lib/pv.sh"'
+pxf scripts/lib/cs.sh $'CMD=\'tell bash scripts/tools/targ.sh check all\'\nprintf \'%s\\n\' "$($CMD)"\n. "$other"'
+pxf scripts/test-cs.sh 'bash "$d/lib/cs.sh"'
+pxf scripts/lib/lr.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlog_and_run $CMD\n. "$other"'
+pxf scripts/test-lr.sh 'bash "$d/lib/lr.sh"'
+pxf scripts/lib/lg.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlog_info "Starting"; log_and_run $CMD\n. "$other"'
+pxf scripts/test-lg.sh 'bash "$d/lib/lg.sh"'
+pxf scripts/lib/nq.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -nr runner=CMD\n. "$other"'
+pxf scripts/test-nq.sh 'bash "$d/lib/nq.sh"'
+pxf scripts/lib/ex.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nexport CMD\n. "$other"'
+pxf scripts/test-ex.sh 'bash "$d/lib/ex.sh"'
+pxf scripts/lib/ex2.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nexport MY_CMD\n. "$other"'
+pxf scripts/test-ex2.sh 'bash "$d/lib/ex2.sh"'
+pxf scripts/lib/nqq.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner="CMD"\n. "$other"'
+pxf scripts/test-nqq.sh 'bash "$d/lib/nqq.sh"'
+pxf scripts/lib/rd.sh $'MSG=\'Review scripts/tools/targ.sh before you run it again\'\nprintf \'%s\\n\' "$MSG" >&2\n. "$other"'
+pxf scripts/test-rd.sh 'bash "$d/lib/rd.sh"'
+pxf scripts/lib/nb.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner=BACKUP_CMD\n. "$other"'
+pxf scripts/test-nb.sh 'bash "$d/lib/nb.sh"'
+pxf scripts/lib/nr.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner=CMD\n. "$other"'
+pxf scripts/test-nr.sh 'bash "$d/lib/nr.sh"'
+pxf scripts/lib/ep.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\necho "$CMD"; $CMD\n. "$other"'
+pxf scripts/test-ep.sh 'bash "$d/lib/ep.sh"'
+pxf scripts/lib/semi.sh $'mode=ci;lib="$d/tools/dif"\n. "$lib"'
+pxf scripts/test-semi.sh 'bash "$d/lib/semi.sh"'
+pxf scripts/lib/dt.sh $'MSG=\'Review scripts/tools/targ.sh locally\'\nprintf \'%s: %s\\n\' "$(date)" "$MSG"\n. "$other"'
+pxf scripts/test-dt.sh 'bash "$d/lib/dt.sh"'
+pxf scripts/lib/two.sh $'local lib="$d/tools/dif" other="$d/tools/unrelated"\n. "$other"'
+pxf scripts/test-two.sh 'bash "$d/lib/two.sh"'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "chore: printf -v transfer"
+pxf scripts/tools/targ.sh $'# target\n# changed\n# pv'
+pxf scripts/tools/dif $'# short target\n# changed\n# pv'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ for pv"
+px_pv_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
+px_pv=$(px_is "$px_pv_range" --shell)
+if grepq "$px_pv" -Fx scripts/test-cs.sh; then pass "12916 a prose-shaped command run through a command substitution keeps its edge"; else fail "12916 command substitution use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-ep.sh; then pass "12916 a printed variable that is also run after a separator keeps its edge"; else fail "12916 command-position use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-lr.sh; then pass "12916 a command-running log helper is not display-only"; else fail "12916 log_and_run use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-lg.sh; then pass "12916 a display helper beside a command-running one keeps the edge"; else fail "12916 mixed log line dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-nqq.sh; then pass "12916 a quoted nameref target keeps the edge"; else fail "12916 quoted nameref dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-rd.sh; then pass "12916 a message printed to stderr is still prose"; else fail "12916 stderr redirect kept a prose edge: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-ex.sh; then pass "12916 a bare export of a prose variable keeps its edge"; else fail "12916 bare export dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-ex2.sh; then pass "12916 an export of a differently named variable is not an edge"; else fail "12916 export boundary widened: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-nq.sh; then pass "12916 a combined -nr nameref flag keeps the edge"; else fail "12916 -nr nameref dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-nb.sh; then pass "12916 a nameref to a differently named variable is not an edge"; else fail "12916 nameref boundary widened: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-nr.sh; then pass "12916 a nameref alias of a prose variable keeps its edge"; else fail "12916 nameref alias dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-semi.sh; then pass "12916 a semicolon-separated assignment keeps its short-name edge"; else fail "12916 semicolon assignment dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-dt.sh; then pass "12916 a message printed on a line with a command substitution keeps its edge"; else fail "12916 command-substitution line dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-two.sh; then pass "12916 a second variable on the line does not widen the short-name scan"; else fail "12916 second variable widened the scan: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-pv.sh; then pass "12916 a prose value moved on by printf -v keeps its edge"; else fail "12916 printf -v transfer dropped: $px_pv"; fi
+px_sent=$'scripts/test-sentinel.sh\n'
+px_sum=$(printf 'dropped 0\n%s' "$px_sent" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d ' ' -f 1)
+printf 'impacted-memo v1\nlines 1\nsha256 %s\ndropped 0\n---\n%s' "$px_sum" "$px_sent" > "$px_ent"
+px_hit1=$(px_is "$px_range" --shell) || fail "12916 cached --shell listing failed"; px_hit2=$(px_is "$px_range") || fail "12916 cached plain listing failed"
+if grepq "$px_hit1"$'\n'"$px_hit2" -Fx scripts/test-sentinel.sh; then pass "12916 a valid memo entry is served, not recomputed"; else fail "12916 memo hit recomputed instead of served"; fi
+rm -f "$px_ent"
+if [ -z "$(find "$px_memo" -maxdepth 1 -name '.tmp.*')" ]; then pass "12916 no temp file is left in the memo directory"; else fail "12916 memo temp file left behind"; fi
+px_p0=$(px_is --plan "$px_range" | sort)
+px_p1=$(cd "$PX" && HIMMEL_SUITES_LOCAL=1 HOME="$PX/home" HIMMEL_IMPACTED_MEMO=1 bash "$IS" --plan "$px_range" 2>/dev/null | sort)
+px_p2=$(px_is --plan "$px_range" | sort)
+if grepq "$px_p1" 'HIMMEL_SUITES_LOCAL=1' && ! grepq "$px_p2" 'HIMMEL_SUITES_LOCAL=1' && [ "$px_p0" = "$px_p2" ]; then pass "12916 a HIMMEL_SUITES_LOCAL flip does not poison the memo (plan output is not cached)"; else fail "12916 plan poisoned: $px_p1 / $px_p2"; fi
+pxf scripts/tools/targ.sh $'# target\n# changed\n# again'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ again" || fail "12916 fixture commit failed"
+px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
+px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
+px_f=$(px_is "$px_range2" --shell)
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

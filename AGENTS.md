@@ -36,7 +36,7 @@ quoting your token. Follow your lane's merge procedure. If a hook names a
 permitted replacement, use it within scope. Otherwise stop on denial.
 Only the named chief or operator can rule on a departure from loaded rules.
 Escalate scope or project-rule changes, guard relaxations, hard floors and decisions reserved to the operator
-under standing rule 18 in `docs/handover/running-a-chief.md`.
+under standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
 
 Delegate independent, sizeable work and verify your own changes. Give each child a complete brief and a
 fresh retask nonce. Keep one writer per file. A revision requires a direct

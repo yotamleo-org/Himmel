@@ -406,26 +406,33 @@ chk 7d "an unknown kind does not run the command" 0 "$(lines "$D/cmd.log")"
 
 echo "== 8. run-shell-tests.sh re-execs only on an armed host =="
 rst_run() {
+  mkdir -p "$D/suites"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$D/suites/test-noop.sh"
   (cd "$ROOT" && env -i HOME="$D/home" PATH="$D/bin:/usr/bin:/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIME_DIR="$D/run" \
     CGROUP_RUN_PROC_CGROUP="$D/cg" FLEET_SLICE_PROC_CGROUP="$D/cg" CGROUP_RUN_FS="$D/fs" CGROUP_RUN_OOM_ADJ="$D/oom_adj" \
     CGROUP_RUN_VALUES="$VALUES" CGROUP_RUN_RUN_USER_DIR="$D/runuser" HIMMEL_CGROUP_EVENTS_LEDGER="$D/events.jsonl" \
-    SUITE_LOCK=0 "$BASH_ABS" "$RST" --list scripts/lib > "$D/out" 2> "$D/err" < /dev/null)
+    HIMMEL_SUITE_SEMAPHORE_DIR="$D/sem" SUITE_SANDBOX=off SUITE_LOCK=0 "$BASH_ABS" "$RST" --scan-repo-of-script "$@" > "$D/out" 2> "$D/err" < /dev/null)
   RC=$?
 }
 mk_box 8a
-rst_run
-chk 8a "unarmed host: --list exits 0" 0 "$RC"
+rst_run "$D/suites"
+chk 8a "unarmed host: a run exits 0" 0 "$RC"
 calls_empty 8a
 chk 8a "unarmed host: no row" 0 "$(lines "$(LEDGER)")"
 mk_box 8b; arm; observe
-rst_run
-chk 8b "armed host: --list exits 0" 0 "$RC"
+rst_run "$D/suites"
+chk 8b "armed host: a run exits 0" 0 "$RC"
 has 8b "armed host: the runner re-ran through the scope" "$D/busctl.calls" 'StartTransientUnit'
 chk 8b "armed host: one scoped row" 1 "$(rowcount "$(LEDGER)" scoped)"
 mk_box 8c; arm; observe; : > "$D/home/.himmel/state/cgroup-run.off"
-rst_run
-chk 8c "kill switch: --list exits 0" 0 "$RC"
+rst_run "$D/suites"
+chk 8c "kill switch: a run exits 0" 0 "$RC"
 calls_empty 8c
+mk_box 8d; arm; observe
+rst_run --list "$D/suites"
+chk 8d "armed host: --list exits 0" 0 "$RC"
+calls_empty 8d
+chk 8d "armed host: --list leaves no scoped row" 0 "$(rowcount "$(LEDGER)" scoped)"
 
 echo "== 9. the ledger append: shared lock, torn tail, modes =="
 mk_box 9a; arm; observe

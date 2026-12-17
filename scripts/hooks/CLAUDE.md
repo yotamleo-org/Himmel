@@ -47,10 +47,13 @@ hook then runs TWICE per session.
 There are **TWO wirers**, with two separate, disjoint inventories. Pick the
 one that matches how the hook is delivered — never assume there is only one:
 
-| wirer | inventory | target | entries (2026-09-25) |
-|---|---|---|---|
-| `scripts/hooks/wire-hook-bash.mjs` | `EXPECTED_SCRIPT_ORDER` | `.claude/settings.json` | 46 |
-| `scripts/hooks/wire-plugin-hook-bash.mjs` | `EXPECTED_HOOKS` (frozen; length-checked against `EXPECTED_COUNTS`) | `marketplace/plugins/himmel-ops/hooks/hooks.json` | 23 |
+| wirer | inventory | target |
+|---|---|---|
+| `scripts/hooks/wire-hook-bash.mjs` | `EXPECTED_SCRIPT_ORDER` | `.claude/settings.json` |
+| `scripts/hooks/wire-plugin-hook-bash.mjs` | `EXPECTED_HOOKS` (frozen; length-checked against `EXPECTED_COUNTS`) | `marketplace/plugins/himmel-ops/hooks/hooks.json` |
+
+Entry counts are not recorded here. Print them live:
+`node --input-type=module -e "import {EXPECTED_SCRIPT_ORDER as a} from './scripts/hooks/wire-hook-bash.mjs'; import {EXPECTED_HOOKS as b} from './scripts/hooks/wire-plugin-hook-bash.mjs'; console.log('project', a.length, 'plugin', b.length)"`
 
 A `scripts/hooks/*.sh` file may also belong to **neither** inventory — a
 support library sourced by a hook rather than dispatched as one (e.g.
