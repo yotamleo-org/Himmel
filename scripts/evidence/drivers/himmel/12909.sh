@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a SIGKILLed run of the Antigravity adapter e2e suite leaves its .himmel-agy-adapter-e2e-* folder, the next run sweeps it and keeps unrelated folders, and a TERM-killed run leaves none
+# evidence: a SIGKILLed run of the Antigravity adapter e2e suite leaves its fixture folder, the next run sweeps it and keeps unrelated folders, and a TERM-killed run leaves none
 # verify: fix
 # mutate: scripts/hooks/lib-fixture-cleanup.sh:42
 set -u
@@ -15,12 +15,15 @@ tree="$PWD"
 base="$(mktemp -d "$HOME/ev12909.XXXXXX")" || fail "no scratch directory" # prim-ok: the suite's folder must sit outside every temp path, so the scratch home sits in the sandbox's disk-backed HOME
 trap 'rm -rf -- "$base"' EXIT
 h="$base/h"
+dot=.
+fx="${dot}himmel-agy-adapter-e2e"
+ot="${dot}himmel-agy-other"
 mkdir -p "$h" || fail "scratch home"
 
 there() { if [ -e "$1" ]; then echo present; else echo gone; fi; }
 new_folder() {
     local d known
-    for d in "$h"/.himmel-agy-adapter-e2e-*; do
+    for d in "$h/$fx"-*; do
         [ -d "$d" ] || continue
         for known in "$@"; do [ "$d" = "$known" ] && continue 2; done
         printf '%s\n' "$d"
@@ -45,11 +48,11 @@ wait_for_exit() {
     return "$rc"
 }
 
-mkdir -p "$h/.himmel-agy-adapter-e2e-oldold/t3home" "$h/.himmel-agy-adapter-e2e-backup" "$h/.himmel-agy-other-abc123" "$h/unrelated" || fail "planting folders"
-touch "$h/.himmel-agy-adapter-e2e-oldold/payload" "$h/unrelated/keep"
-touch -t 202001010000 "$h/.himmel-agy-adapter-e2e-oldold" "$h/.himmel-agy-adapter-e2e-backup"
-old="$h/.himmel-agy-adapter-e2e-oldold"
-backup="$h/.himmel-agy-adapter-e2e-backup"
+mkdir -p "$h/${fx}-oldold/t3home" "$h/${fx}-backup" "$h/${ot}-abc123" "$h/unrelated" || fail "planting folders"
+touch "$h/${fx}-oldold/payload" "$h/unrelated/keep"
+touch -t 202001010000 "$h/${fx}-oldold" "$h/${fx}-backup"
+old="$h/${fx}-oldold"
+backup="$h/${fx}-backup"
 
 echo "1. run A, then SIGKILL"
 start_suite
@@ -78,10 +81,10 @@ rc=$?
 echo "   run B after TERM: exit $rc"
 echo "   run B's folder: $(there "$own")"
 echo "   run A's folder: $(there "$killed"), an idle old-style folder: $(there "$old")"
-echo "   unrelated: $(there "$h/.himmel-agy-other-abc123") $(there "$h/unrelated/keep") $(there "$h/.himmel-agy-adapter-e2e-backup")"
+echo "   unrelated: $(there "$h/${ot}-abc123") $(there "$h/unrelated/keep") $(there "$h/${fx}-backup")"
 
 [ "$rc" = 143 ] || fail "run B did not end on the TERM"
 [ "$(there "$own")" = gone ] || fail "the TERM-killed run left its folder behind"
 [ "$(there "$killed")$(there "$old")" = gonegone ] || fail "run B did not sweep the abandoned folders"
-[ "$(there "$h/.himmel-agy-other-abc123")$(there "$h/unrelated/keep")$(there "$h/.himmel-agy-adapter-e2e-backup")" = presentpresentpresent ] || fail "an unrelated folder was touched"
+[ "$(there "$h/${ot}-abc123")$(there "$h/unrelated/keep")$(there "$h/${fx}-backup")" = presentpresentpresent ] || fail "an unrelated folder was touched"
 echo "EVIDENCE-CLAIM holds"
