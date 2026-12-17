@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Promise: drain-owe-spool.sh moves a project's owe-spool.jsonl rows into the bucket's owed.jsonl with no chief tick running, adds nothing on a re-run, and leaves other projects' rows alone (an undrained spool hides owed rows from the chief and the Shift page).
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DRAIN="$HERE/drain-owe-spool.sh"
+W="$(mktemp -d "${TMPDIR:-/tmp}/drain-spool.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+trap 'rm -rf "$W"' EXIT
+export HOME="$W/home"; mkdir -p "$HOME"
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2] != [$3]"; fails=$((fails + 1)); fi; }
+
+ROOT="$W/root"; BUCKET="$ROOT/bucket-a"; SPOOL="$W/state/owe-spool.jsonl"
+mkdir -p "$BUCKET"
+owed_count() { bash "$HERE/owe.sh" list --all --json --bucket "$BUCKET" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
+spool_put() {
+    printf 'proof\t2026-11-16\tthe live proof\tthe live proof: owed -> proof by 2026-11-16\n' |
+        python3 -I "$HERE/owed-events.py" spool --spool "$SPOOL" --key "$1" --pr "$2" --repo owner/repo
+}
+drain() { bash "$DRAIN" --bucket "$BUCKET" --chief chief-a --spool "$SPOOL" --project ACME --handover-root "$ROOT"; }
+
+out="$(drain)"; check "1 no spool is an empty drain" "$out" '{"spool_bad": []}'
+check "1 no spool adds nothing" "$(owed_count)" 0
+
+probe="$W/probe"; mkdir -p "$probe"
+if ! printf '{"actor":"proof"}' | bash "$HERE/owe.sh" add --chief c --kind step --key ACME-1 --text x --metadata-stdin --bucket "$probe" >/dev/null 2>&1; then
+    echo "SKIP - 2-3 this host's owe.sh add --metadata-stdin reads an empty stdin (macOS); run on Linux"
+    [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
+    echo "all passed (2-3 skipped)"; exit 0
+fi
+spool_put ACME-100 7 || check "2 spool put" fail ok
+spool_put OTHER-5 8 || check "2 spool put other" fail ok
+out="$(drain)"; rc=$?
+check "2 drain rc" "$rc" 0
+check "2 drain reports no bad rows" "$out" '{"spool_bad": []}'
+check "2 only this project's row reaches owed.jsonl" "$(owed_count)" 1
+check "2 the row names the key" "$(bash "$HERE/owe.sh" list --all --json --bucket "$BUCKET" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["key"])')" ACME-100
+
+drain >/dev/null
+check "3 a re-run adds nothing" "$(owed_count)" 1
+
+bash "$DRAIN" >/dev/null 2>&1; check "4 no bucket is usage" "$?" 2
+
+[ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
+echo "all passed"
