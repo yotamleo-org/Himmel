@@ -21,7 +21,7 @@ mkrepo() {
         cd "$repo" && git init -q . &&
             printf 'a0\n' >a.txt && printf 'u0\n' >unrelated.txt && git add . &&
             GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \
-                git -c user.name=t -c user.email=t@example.invalid commit -q -m "chore: before the session"
+                git -c user.name=t -c user.email=t commit -q -m "chore: before the session"
     )
 }
 
@@ -36,7 +36,7 @@ repo="$w/repo"
 mkrepo "$repo" || { echo "setup: no fixture repo"; exit 2; }
 printf 'a1\n' >"$repo/a.txt"
 printf 'b1\n' >"$repo/b.txt"
-(cd "$repo" && git add a.txt b.txt && git -c user.name=t -c user.email=t@example.invalid commit -q -m "feat: the session commit")
+(cd "$repo" && git add a.txt b.txt && git -c user.name=t -c user.email=t commit -q -m "feat: the session commit")
 printf 'u1\n' >"$repo/unrelated.txt"
 {
     printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"start"}}'
