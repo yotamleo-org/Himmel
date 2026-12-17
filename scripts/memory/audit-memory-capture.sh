@@ -57,8 +57,9 @@ for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET" "$WINDOW
 done
 
 secret_named() {
-    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
-        | grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)'
+    local lower
+    lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)' <<< "$lower"
 }
 
 note() { printf '%s\n' "$1"; findings=$((findings+1)); }
