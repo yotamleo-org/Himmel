@@ -1224,83 +1224,60 @@ _bump_counter() {
     esac
 }
 
-EARLY_ON=false
-EARLY_VAULTS=""
-EARLY_HASHES=" "
+EARLY_CHECK="${BACKFILL_EARLY_CHECK:-1}"
+EARLY_FOLDER=""
+EARLY_FOLDER_OK=0
+EARLY_VAULT_ROOT=""
+EARLY_VAULT_HASH=""
 LAST_FOLDER=""
 LAST_FOLDER_RC=0
 
-_early_add_vault() {
-    local root="$1" h
-    [ -n "$root" ] || return 0
-    # shellcheck disable=SC2088
-    case "$root" in "~/"*) root="$_HOME/${root#\~/}" ;; esac
-    h="$(_vault_hash "$root")"
-    case "$EARLY_HASHES" in *" $h "*) return 0 ;; esac
-    EARLY_HASHES="$EARLY_HASHES$h "
-    EARLY_VAULTS="${EARLY_VAULTS}${h}|${root}"$'\n'
-}
-
-_early_init() {
-    EARLY_ON=false
-    EARLY_VAULTS=""
-    EARLY_HASHES=" "
-    _early_add_vault "$(resolve_vault_root "/backfill-no-config-placeholder" "$VAULT_REGISTRY" "$DRY_RUN")"
-    local reg_root reg_list led_hash led_list
-    reg_list="$(_vault_jq "$VAULT_REGISTRY" '(.vaults // {}) | to_entries[] | select(.value | type == "string") | .value')"
-    while IFS= read -r reg_root; do
-        _early_add_vault "$reg_root"
-    done <<EOF
-$reg_list
-EOF
-    [ -n "$EARLY_VAULTS" ] || return 0
-    if [ -f "$STATE_FILE" ]; then
-        led_list="$(cut -d: -f1 "$STATE_FILE" 2>/dev/null | sort -u)"
-        while IFS= read -r led_hash; do
-            [ -n "$led_hash" ] || continue
-            case "$EARLY_HASHES" in *" $led_hash "*) ;; *) return 0 ;; esac
-        done <<EOF
-$led_list
-EOF
+_early_probe_folder() {
+    local jl="$1" cwd_raw cwd repo_config="" git_top="" cfg_arg vault_root
+    EARLY_VAULT_ROOT=""
+    EARLY_VAULT_HASH=""
+    cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"
+    cwd_raw="${cwd_raw#\"cwd\":\"}"
+    cwd_raw="${cwd_raw%\"}"
+    [ -n "$cwd_raw" ] || return 1
+    cwd="$(_norm_path "$cwd_raw")"
+    _path_is_valid_abs "$cwd" || return 1
+    if _cwd_is_opted_out "$cwd"; then
+        return 1
     fi
-    EARLY_ON=true
-}
-
-_early_note_vault() {
-    case "$EARLY_HASHES" in *" $1 "*) ;; *) EARLY_ON=false ;; esac
+    if [ -d "$cwd" ]; then
+        _should_include_repo "$cwd" || return 1
+        git_top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || true)"
+        if [ -f "$cwd/.claude/end-session-wiki.json" ]; then
+            repo_config="$cwd/.claude/end-session-wiki.json"
+        elif [ -n "$git_top" ] && [ -f "$git_top/.claude/end-session-wiki.json" ]; then
+            repo_config="$git_top/.claude/end-session-wiki.json"
+        fi
+    else
+        [ "$INCLUDE_ORPHANED" = "true" ] || return 1
+    fi
+    cfg_arg="/backfill-no-config-placeholder"
+    [ -n "$repo_config" ] && [ -r "$repo_config" ] && cfg_arg="$repo_config"
+    vault_root="$(resolve_vault_root "$cfg_arg" "$VAULT_REGISTRY" "$DRY_RUN")"
+    [ -n "$vault_root" ] || return 1
+    # shellcheck disable=SC2088
+    case "$vault_root" in "~/"*) vault_root="$_HOME/${vault_root#\~/}" ;; esac
+    EARLY_VAULT_ROOT="$vault_root"
+    EARLY_VAULT_HASH="$(_vault_hash "$vault_root")"
 }
 
 _early_captured() {
-    local session_id="$1" line vh vroot via_set=0
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        vh="${line%%|*}"
-        vroot="${line#*|}"
-        if [ -f "$STATE_FILE" ] && grep -qxF -- "${vh}:${session_id}" "$STATE_FILE" 2>/dev/null; then
-            continue
-        fi
-        _seen_in_run_has "$vh" "$session_id" && continue
-        _vault_set_build "$vroot" "$vh"
-        _vault_set_has "$vh" "$session_id" || return 1
-        via_set=1
-    done <<EOF
-$EARLY_VAULTS
-EOF
-    if [ "$via_set" -eq 1 ]; then
-        if [ "$DRY_RUN" != "true" ]; then
-            while IFS= read -r line; do
-                [ -n "$line" ] || continue
-                printf '%s:%s\n' "${line%%|*}" "$session_id" >> "$STATE_FILE"
-            done <<EOF
-$EARLY_VAULTS
-EOF
-        fi
-        _bump_counter claude invault 1
-    else
+    local session_id="$1"
+    if { [ -f "$STATE_FILE" ] && grep -qxF -- "${EARLY_VAULT_HASH}:${session_id}" "$STATE_FILE" 2>/dev/null; } \
+        || _seen_in_run_has "$EARLY_VAULT_HASH" "$session_id"; then
         _bump_counter claude ledger 1
+    else
+        _vault_set_build "$EARLY_VAULT_ROOT" "$EARLY_VAULT_HASH"
+        _vault_set_has "$EARLY_VAULT_HASH" "$session_id" || return 1
+        _bump_counter claude invault 1
+        _ledger_add "$EARLY_VAULT_ROOT" "$session_id"
     fi
     CNT_UNOPENED=$((CNT_UNOPENED + 1))
-    return 0
 }
 
 _process_one() {
@@ -1334,10 +1311,17 @@ _process_one() {
         return 0
     fi
 
-    if [ "$harness" = "claude" ] && [ "$EARLY_ON" = "true" ]; then
+    if [ "$harness" = "claude" ] && [ "$EARLY_CHECK" = "1" ]; then
+        if [ "$jl_dir" != "$EARLY_FOLDER" ]; then
+            EARLY_FOLDER="$jl_dir"
+            EARLY_FOLDER_OK=0
+            if _early_probe_folder "$jl"; then
+                EARLY_FOLDER_OK=1
+            fi
+        fi
         local early_id="${jl##*/}"
         early_id="${early_id%.jsonl}"
-        if [ -n "$early_id" ] && _early_captured "$early_id"; then
+        if [ "$EARLY_FOLDER_OK" = "1" ] && [ -n "$early_id" ] && _early_captured "$early_id"; then
             return 0
         fi
     fi
@@ -1528,7 +1512,6 @@ EOF
 
     local vhash
     vhash="$(_vault_hash "$vault_root")"
-    _early_note_vault "$vhash"
 
     if _ledger_has "$vault_root" "$session_id" || _seen_in_run_has "$vhash" "$session_id"; then
         _bump_counter "$harness" ledger 1
@@ -2042,7 +2025,6 @@ fi
 
 _collect_all_entries > "$TMP_JSONL_LIST" || exit 1
 
-_early_init
 _total_entries="$(tr -cd '\0' < "$TMP_JSONL_LIST" | wc -c | tr -d ' ')"
 _done_entries=0
 _last_progress=$SECONDS

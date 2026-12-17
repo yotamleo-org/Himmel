@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a backfill dry run decides "already captured" before it opens a transcript, prints progress on stderr, and reports each outcome in its own counter.
 # not-shown: a real Claude Code project store, which a synthetic one stands in for; the full-store run time, measured later on the station; macOS
-# mutate: scripts/luna/backfill-sessions.sh:1266
+# mutate: scripts/luna/backfill-sessions.sh:1319
 set -uo pipefail
 umask 077
 
@@ -19,7 +19,7 @@ git init -q "$repo" || { echo "setup: git init failed"; exit 2; }
 printf '{"enabled":true,"vault_path":"%s"}\n' "$w/vault" >"$repo/.claude/end-session-wiki.json"
 
 for id in captured-001 captured-002; do
-    printf 'not a transcript\n' >"$proj/$id.jsonl"
+    printf '{"cwd":"%s"}\nnot a transcript\n' "$repo" >"$proj/$id.jsonl"
     printf -- '---\nsession_id: %s\n---\nnote\n' "$id" >"$w/vault/sessions/2026/06/$id.md"
 done
 sed "s|__CWD_PLACEHOLDER__|$repo|g" "$fixture" >"$proj/fresh-001.jsonl"

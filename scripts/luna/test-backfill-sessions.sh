@@ -2444,7 +2444,7 @@ mk_tx() {
 }
 
 echo ""
-echo "Case 45: the early captured check keeps each session's decision (old path forced by a foreign vault in the ledger)"
+echo "Case 45: the early captured check keeps each session's decision (old path forced by BACKFILL_EARLY_CHECK=0)"
 
 SB="$TMP_ROOT/case45"
 V45="$SB/vault"; R45="$SB/repo"; RD45="$SB/repo-off"; P45="$SB/projects"
@@ -2456,10 +2456,16 @@ mk_tx "$P45" "$R45" fixture-normal.jsonl vaultcap-001
 mk_tx "$P45" "$R45" fixture-normal.jsonl ledgercap-001
 mk_tx "$P45" "$R45" fixture-short.jsonl short-001
 mk_tx "$P45" "$RD45" fixture-normal.jsonl optout-001
+mk_tx "$P45" "$RD45" fixture-normal.jsonl optcap-001
+RO45="$SB/repo-other"; VO45="$SB/vault-other"
+mkdir -p "$VO45"
+mk_repo "$RO45" "$VO45"
+mk_tx "$P45" "$RO45" fixture-normal.jsonl otherdest-001
 cp "$FIXTURE_DIR/fixture-orphaned.jsonl" "$P45/nonexistent-path-for-45/orphan-001.jsonl"
 write_content_note "$V45/sessions/2026/06/vaultcap.md" "vaultcap-001"
-printf '%s:ledgercap-001\n' "$(_vh "$V45")" > "$SB/ledger-new"
-{ cat "$SB/ledger-new"; printf '0000000000000000:foreign-001\n'; } > "$SB/ledger-old"
+write_content_note "$V45/sessions/2026/06/optcap.md" "optcap-001"
+write_content_note "$V45/sessions/2026/06/otherdest.md" "otherdest-001"
+printf '%s:ledgercap-001\n' "$(_vh "$V45")" > "$SB/ledger"
 
 for tx in "$P45"/*/*.jsonl; do
     id="$(basename "$tx" .jsonl)"
@@ -2468,8 +2474,9 @@ for tx in "$P45"/*/*.jsonl; do
     mkdir -p "$SB/one/$folder"
     cp "$tx" "$SB/one/$folder/"
     for mode in old new; do
-        cp "$SB/ledger-$mode" "$SB/state-$mode.json"
-        full="$(LUNA_VAULT_PATH="$V45" bash "$BACKFILL" --all --dry-run --projects-dir "$SB/one" \
+        early=1; [ "$mode" = old ] && early=0
+        cp "$SB/ledger" "$SB/state-$mode.json"
+        full="$(BACKFILL_EARLY_CHECK="$early" LUNA_VAULT_PATH="$V45" bash "$BACKFILL" --all --dry-run --projects-dir "$SB/one" \
             --state-file "$SB/state-$mode.json" --vault-registry /dev/null 2>&1)"
         printf '%s\n' "$full" | grep '^backfill: new=' > "$SB/line-$mode"
         printf '%s\n' "$full" | sed -n 's/.* unopened=//p' > "$SB/unopened-$mode"
@@ -2486,7 +2493,8 @@ for tx in "$P45"/*/*.jsonl; do
         vaultcap-001) echo 'already-in-vault=1 ' ;;
         ledgercap-001) echo 'already-in-ledger=1 ' ;;
         short-001) echo 'under-min=1 ' ;;
-        optout-001) echo 'opt-out-skip=1 ' ;;
+        optout-001|optcap-001) echo 'opt-out-skip=1 ' ;;
+        otherdest-001) echo 'new=1 ' ;;
         orphan-001) echo 'orphaned-skip=1 ' ;;
     esac)" "$line_new"
     want=0
@@ -2508,7 +2516,7 @@ mk_repo "$R46" "$V46"
 mk_tx "$P46" "$R46" fixture-normal.jsonl fresh-001
 D46="$P46/$(printf '%s' "$R46" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 for n in vaultjunk-001 ledgerjunk-001 nuljunk-001 openedjunk-001; do
-    printf 'not a transcript\n' > "$D46/$n.jsonl"
+    printf '{"cwd":"%s"}\nnot a transcript\n' "$R46" > "$D46/$n.jsonl"
 done
 write_content_note "$V46/sessions/2026/06/vaultjunk.md" "vaultjunk-001"
 mkdir -p "$V46/sessions/2026/06"
@@ -2542,27 +2550,25 @@ else
 fi
 
 echo ""
-echo "Case 48: id captured in only one of two registered vaults is not skipped"
+echo "Case 48: an id captured in another vault than the transcript's own is not skipped"
 
 SB="$TMP_ROOT/case48"
 VA48="$SB/vaultA"; VB48="$SB/vaultB"; RA48="$SB/repo-a"; RB48="$SB/repo-b"; P48="$SB/projects"
 mkdir -p "$VA48" "$VB48" "$P48"
 mk_repo "$RA48" "$VA48"; mk_repo "$RB48" "$VB48"
-printf '{"vaults":{"luna":"%s","b":"%s"}}\n' "$VA48" "$VB48" > "$SB/registry.json"
 mk_tx "$P48" "$RB48" fixture-normal.jsonl only-in-a-001
 mk_tx "$P48" "$RA48" fixture-normal.jsonl in-both-001
 write_content_note "$VA48/sessions/2026/06/a.md" "only-in-a-001"
 write_content_note "$VA48/sessions/2026/06/both.md" "in-both-001"
-write_content_note "$VB48/sessions/2026/06/both.md" "in-both-001"
 out48=$(LUNA_VAULT_PATH="$VA48" bash "$BACKFILL" --all --projects-dir "$P48" --state-file "$SB/state.json" \
-    --vault-registry "$SB/registry.json" 2>&1)
-assert_contains "two vaults: only the id captured everywhere is skipped unopened" "unopened=1" "$out48"
+    --vault-registry /dev/null 2>&1)
+assert_contains "two vaults: only the id captured in its own vault is skipped unopened" "unopened=1" "$out48"
 assert_contains "two vaults: the id captured in one vault imports into the other" "backfill: new=1 already-in-ledger=0 already-in-vault=1 " "$out48"
 N48B="$(find "$VB48/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$N48B" = "2" ]; then
-    pass "two vaults: vault B gained exactly the one import"
+if [ "$N48B" = "1" ]; then
+    pass "two vaults: vault B gained exactly the one import (1 note)"
 else
-    fail "two vaults: vault B has $N48B notes, expected 2" "$out48"
+    fail "two vaults: vault B has $N48B notes, expected 1" "$out48"
 fi
 
 echo ""
