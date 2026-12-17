@@ -46,6 +46,7 @@ src="$primary/h.sh"
     check 2 'bash -c '\''sh -c "cp a '"$primary"'/b"'\'''
     check 2 "bash -c 'touch \";x\"'"
     check 2 'bash -c '\''for f in '"$primary"'/h.sh; do rm $f; done'\'''
+    check 2 'bash -c '\''for f in README.md; do echo x > $f; done'\'''
     check 2 "bash -c 'source /tmp/git-x.sh $primary/b'"
 }
 
