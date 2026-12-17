@@ -212,8 +212,24 @@ function reviewSnapshot(cli, args, root, head, stateDir) {
 
 const SNAPSHOT_RE = /^snapshot-([0-9a-f]{12}-(\d+)-\d+)$/;
 
-function held(dir) {
-  if (process.platform !== 'linux') return false;
+const LSOF_TIMEOUT_MS = 20 * 1000;
+
+function lsofHolders(dir) {
+  return spawnSync('lsof', ['-F', 'p', '+D', dir], { encoding: 'utf8', timeout: LSOF_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function heldDarwin(dir, lsof) {
+  let real;
+  try { real = realpathSync(dir); } catch { return true; }
+  let out;
+  try { out = lsof(real); } catch { return true; }
+  if (!out || out.error || out.signal || typeof out.status !== 'number') return true;
+  return !(out.status === 1 && String(out.stdout ?? '') === '' && String(out.stderr ?? '') === '');
+}
+
+export function held(dir, { platform = process.platform, lsof = lsofHolders } = {}) {
+  if (platform === 'darwin') return heldDarwin(dir, lsof);
+  if (platform !== 'linux') return false;
   const within = (link) => {
     try {
       const target = readlinkSync(link);
