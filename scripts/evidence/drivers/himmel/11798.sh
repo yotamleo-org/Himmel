@@ -14,10 +14,10 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="/dev/null"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
-primary="$w/github/himmel"
-mkdir -p "$primary/scripts/lib" || { echo "setup: no fixture directory"; exit 2; }
+primary="$w/git"
+mkdir -p "$primary" || { echo "setup: no fixture directory"; exit 2; }
 git init -q -b main "$primary" || { echo "setup: no fixture repository"; exit 2; }
-: >"$primary/scripts/lib/handover-path.sh"
+: >"$primary/h.sh"
 { git -C "$primary" add -A && git -C "$primary" commit -q -m base; } || { echo "setup: no base commit"; exit 2; }
 
 bad=""
@@ -26,11 +26,11 @@ check() {
     payload=$(jq -cn --arg c "$cmd" --arg d "$primary" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}') ||
         { echo "setup: cannot build payload"; exit 2; }
     "${BASH:-bash}" "$hook" <<<"$payload" >/dev/null 2>&1 || rc=$?
-    echo "   exit $rc (want $want): $cmd"
+    echo "   exit $rc (want $want): ${cmd//$w/\$W}"
     [ "$rc" = "$want" ] || bad="$bad [$cmd]"
 }
 
-src="$primary/scripts/lib/handover-path.sh"
+src="$primary/h.sh"
 # shellcheck disable=SC2016 # feed literal commands to the guard without executing them
 {
     echo "1. read-only bodies run from the primary checkout"
