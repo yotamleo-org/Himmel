@@ -77,9 +77,12 @@ exists "the stale child of a dir a unit names survives" "$DK/session.unit/sub"
 echo "== a unit that spells its dir with %h names it =="
 mkdir -p "$DK/session.hh/sub" "$T/.config/systemd/user"
 printf 'x\n' > "$DK/session.hh/sub/f"
+mkdir -p "$DK/session.ctl1/sub"; printf 'x\n' > "$DK/session.ctl1/sub/f"
 printf '[Service]\nWorkingDirectory=%%h/disk/session.hh/.\n' > "$T/.config/systemd/user/himmel-h.service"
 old "$DK"
 TMP_REAP_HOME="$T" reap >/dev/null
+check "the %h run exits 0" "$?" 0
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl1"
 exists "a dir a %h unit names survives" "$DK/session.hh"
 exists "its stale child survives" "$DK/session.hh/sub"
 
@@ -90,9 +93,12 @@ printf '[Service]\nWorkingDirectory=%s/session.xdg\n' "$DK" > "$T/xdg/systemd/us
 old "$DK"
 mkdir -p "$DK/session.share/sub" "$H/.local/share/systemd/user"
 printf 'x\n' > "$DK/session.share/sub/f"
+mkdir -p "$DK/session.ctl2/sub"; printf 'x\n' > "$DK/session.ctl2/sub/f"
 printf '[Service]\nWorkingDirectory=%s/session.share\n' "$DK" > "$H/.local/share/systemd/user/himmel-s.service"
 old "$DK"
 XDG_CONFIG_HOME="$T/xdg" reap >/dev/null
+check "the XDG run exits 0" "$?" 0
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl2"
 exists "a dir a unit under XDG_CONFIG_HOME names survives" "$DK/session.xdg/sub"
 exists "a dir a unit under .local/share/systemd/user names survives" "$DK/session.share/sub"
 
