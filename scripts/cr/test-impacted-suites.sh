@@ -4025,6 +4025,10 @@ pxf scripts/lib/pv.sh $'MSG=\'tell node scripts/tools/targ.sh reviews locally\'\
 pxf scripts/test-pv.sh 'bash "$d/lib/pv.sh"'
 pxf scripts/lib/cs.sh $'CMD=\'tell bash scripts/tools/targ.sh check all\'\nprintf \'%s\\n\' "$($CMD)"\n. "$other"'
 pxf scripts/test-cs.sh 'bash "$d/lib/cs.sh"'
+pxf scripts/lib/semi.sh $'mode=ci;lib="$d/tools/dif"\n. "$lib"'
+pxf scripts/test-semi.sh 'bash "$d/lib/semi.sh"'
+pxf scripts/lib/dt.sh $'MSG=\'Review scripts/tools/targ.sh locally\'\nprintf \'%s: %s\\n\' "$(date)" "$MSG"\n. "$other"'
+pxf scripts/test-dt.sh 'bash "$d/lib/dt.sh"'
 pxf scripts/lib/two.sh $'local lib="$d/tools/dif" other="$d/tools/unrelated"\n. "$other"'
 pxf scripts/test-two.sh 'bash "$d/lib/two.sh"'
 git -C "$PX" add -A; git -C "$PX" commit -q -m "chore: printf -v transfer"
@@ -4034,6 +4038,8 @@ git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ for pv"
 px_pv_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
 px_pv=$(px_is "$px_pv_range" --shell)
 if grepq "$px_pv" -Fx scripts/test-cs.sh; then pass "12916 a prose-shaped command run through a command substitution keeps its edge"; else fail "12916 command substitution use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-semi.sh; then pass "12916 a semicolon-separated assignment keeps its short-name edge"; else fail "12916 semicolon assignment dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-dt.sh; then pass "12916 a message printed beside a date substitution is still prose"; else fail "12916 date substitution kept a prose edge: $px_pv"; fi
 if ! grepq "$px_pv" -Fx scripts/test-two.sh; then pass "12916 a second variable on the line does not widen the short-name scan"; else fail "12916 second variable widened the scan: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-pv.sh; then pass "12916 a prose value moved on by printf -v keeps its edge"; else fail "12916 printf -v transfer dropped: $px_pv"; fi
 px_sent=$'scripts/test-sentinel.sh\n'

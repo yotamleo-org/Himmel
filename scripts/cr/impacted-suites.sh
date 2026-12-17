@@ -903,11 +903,11 @@ function strip(s,    i, n, c, q, p) {
 BEGIN { re = ENVIRON["SHORT_RE"] }
 { t = strip($0); L[NR] = t }
 t ~ re {
-    v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); w = v; found = 0; k = 0
+    v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
     while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) {
         nm = substr(v, RSTART, RLENGTH - 1); sub(/\+$/, "", nm); A[++k] = nm
         rest = substr(v, RSTART + RLENGTH)
-        if (match(rest, /[ \t][A-Za-z_][A-Za-z0-9_]*\+?=/)) { body = substr(rest, 1, RSTART - 1); v = substr(rest, RSTART + 1) } else { body = rest; v = "" }
+        if (match(rest, /[ \t;][A-Za-z_][A-Za-z0-9_]*\+?=/)) { body = substr(rest, 1, RSTART - 1); v = substr(rest, RSTART + 1) } else { body = rest; v = "" }
         if ((nm "=" body) ~ re) { V[nm] = 1; found = 1 }
     }
     if (!found) for (i = 1; i <= k; i++) V[A[i]] = 1
@@ -1006,7 +1006,7 @@ function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
     if (q == "\"" && val ~ /\$\(|`/) return 0
     n = split(val, tok, /[ \t]+/); w = 0
     for (i = 1; i <= n; i++) if (tok[i] ~ /^[(\[]?[A-Za-z]+[,.;:)\]\047!?]*$/) w++
-    if (w < 3 || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/ || tok[1] !~ /^[A-Za-z]/) return 0
+    if (w < 2 || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/ || tok[1] !~ /^[A-Za-z]/) return 0
     PN = nm
     return 1
 }
@@ -1019,7 +1019,8 @@ END {
             if (L[i] ~ /^[ \t]*#/) continue
             if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
-            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] ~ ("\\$\\([^)]*\\$\\{?" nm "([^A-Za-z0-9_]|$)|`[^`]*\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ /(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
             if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log[A-Za-z_]*|print[A-Za-z_]*)[ \t]/) { print 1; exit }
         }
     }
