@@ -35,6 +35,19 @@ for flag in --scope --template --himmel-path --settings; do
     echo "ok: trailing $flag exits 2 with its own diagnostic"
 done
 
+bsd_bin=$(mktemp -d "${TMPDIR:-/tmp}/bsd-head.XXXXXX") || fail "mktemp -d failed"
+real_head=$(command -v head)
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n[ "${1:-}" != -n ] || case "${2:-}" in -*) echo "head: illegal line count -- $2" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$real_head" > "$bsd_bin/head"
+chmod +x "$bsd_bin/head"
+set +e
+out=$(PATH="$bsd_bin:$PATH" bash "$script" --help 2>&1); rc=$?
+set -e
+rm -rf "$bsd_bin"
+[ "$rc" -eq 0 ] || fail "--help on a head that refuses a negative count should exit 0, got $rc (out: $out)"
+grepq "$out" "Exit codes" || fail "--help lost its usage text on a head that refuses a negative count"
+echo "ok: --help works without head -n -N"
+
 if ! command -v jq >/dev/null 2>&1 || ! command -v claude >/dev/null 2>&1; then
     echo "SKIP: claude and/or jq not on PATH — dry-run scope assertions skipped"
     echo "PASS (validation-only)"
