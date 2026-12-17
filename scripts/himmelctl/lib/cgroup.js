@@ -824,7 +824,7 @@ function revertRuntimeCaps(unit, env, sc) {
       failures += `FAIL ${unit}: ${err.message}\n`;
     }
   }
-  const reload = sc(['daemon-reload']);
+  const reload = sc(['daemon-reload']); // t13b-ok: one-shot reload of the operator's own user manager after reset, no service started
   if (reload.status !== 0) failures += `FAIL ${unit}: ${reload.error ? reload.error.message : reload.stderr}\n`;
   return failures;
 }
