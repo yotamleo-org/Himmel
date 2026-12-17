@@ -127,7 +127,6 @@ class _FakeClient:
 
 
 def _windows_guest_registry():
-    """The real registry plus a windows guest, which it does not carry."""
     reg = json.loads(vmsdk._REGISTRY.read_text())
     reg["winguest"] = {"os": "windows", "ssh_port": 2223,
                        "user_env": "windows_vm_user", "pass_env": "windows_vm_pass"}
@@ -211,11 +210,6 @@ class TestConstruction(unittest.TestCase):
         self.assertIn("ubuntu_vm_pass", str(cm.exception))
 
     def test_vm_entry_back_compat_unchanged(self):
-        """A registry entry with NO literal 'user' key gets loopback host/port
-        and user_env/pass_env auth.
-        Uses a throwaway registry (not the real ubuntu_new entry, which now
-        carries a literal 'user' — see TestConstruction's literal-precedence
-        tests for that) so this stays a pure back-compat check."""
         import tempfile
         tmp = tempfile.mkdtemp()
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
