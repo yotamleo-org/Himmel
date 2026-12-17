@@ -297,7 +297,7 @@ kit="$w/scripts/handover/chief-kit"
 for gate in "$kit/ready-check.sh" "$w/scripts/lib/go-gate.sh" "$w/scripts/handover/merge-on-green.sh"; do
     echo 'echo gate' > "$gate" || fail "gate fixture not written"
 done
-# shellcheck disable=SC2016 # literal fixture source
+# shellcheck disable=SC2016
 printf '%s\n' 'HERE="$(cd "$(dirname "$0")" && pwd)"' '. "$HERE/lib/a.sh"' > "$kit/go.sh" || fail "gate fixture not written"
 echo 'node lib/b.mjs' > "$kit/lib/a.sh" || fail "gate fixture not written"
 echo 'import { readStoreCoverage } from "../../../telemetry/read.mjs";' > "$kit/lib/b.mjs" || fail "gate fixture not written"

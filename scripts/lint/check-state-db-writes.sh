@@ -1373,7 +1373,6 @@ class Closure:
         for command in parser.commands:
             self.scope = outer + command.scope
             self.command(rel, source, base, full, anchors, bind, command)
-        # A trap runs later, so it sees every directory change of its shell.
         for scope, code, offset in self.traps:
             self.scope = scope
             self.shell(rel, code, offset, full, anchors, bind)
@@ -1747,8 +1746,6 @@ class Closure:
             targets, why = [], None
             for base in self.cwd_dirs(rel) if inline else [os.path.dirname(rel)]:
                 stem = os.path.normpath(os.path.join(base, spec))
-                # An exact file wins in Node; otherwise the loaders disagree on order,
-                # so only a single file on disk (tracked or not) is unambiguous.
                 if on_disk(stem):
                     found = [stem]
                 elif on_disk(stem + "/package.json"):
