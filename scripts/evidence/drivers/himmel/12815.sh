@@ -15,7 +15,7 @@ mkdir -p "$w/home" "$w/repo/scripts/lanes"
 for d in guardrails lib; do ln -s "$repo/scripts/$d" "$w/repo/scripts/$d"; done
 printf '{"lanes":[{"id":"codex-exec","probe":{"kind":"always"}},{"id":"gemini","probe":{"kind":"never"}}]}\n' > "$w/repo/scripts/lanes/lanes.local.json"
 
-out="$(HOME="$w/home" HIMMELCTL_REPO_ROOT="$w/repo" HIMMEL_LUNA_CONFIG_PATH="$w/config.json" node "$repo/scripts/himmelctl/bin.js" config list lanes 2>/dev/null)"
+out="$(HOME="$w/home" HIMMELCTL_REPO_ROOT="$w/repo" node "$repo/scripts/himmelctl/bin.js" config list lanes 2>/dev/null)"
 echo "1. two lane switches set in lanes.local.json, then: himmelctl config list lanes"
 printf '%s\n' "$out" | sed 's/^/   /'
 
