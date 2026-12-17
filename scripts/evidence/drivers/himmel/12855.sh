@@ -24,7 +24,7 @@ echo "dir himmel -> ${got#"$vault"/}"
 [ "$rc" -eq 0 ] && [ "$got" = "$arc/himmel" ] && [ -d "$arc/himmel" ] || bad="$bad [dir himmel]"
 
 listing="$(bash "$tool" list "$vault" 2>&1)"; rc=$?
-echo "$listing"
+printf '%s\n' "$listing" | grep -E '^(himmel|personal|legacy-flat):'
 [ "$rc" -eq 0 ] && printf '%s\n' "$listing" | grep -q '^legacy-flat: 2$' \
     && printf '%s\n' "$listing" | grep -q 'flat-note.md' && printf '%s\n' "$listing" | grep -q 'old-project' || bad="$bad [flat entries reported]"
 
