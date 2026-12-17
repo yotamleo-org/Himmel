@@ -15,7 +15,7 @@ export GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"
 export HIMMEL_REPO="$anchor" LOG="$w/log"
 git config --global user.name t || setup "no git config"
-git config --global user.email t@example.com || setup "no git config"
+git config --global user.email t || setup "no git config"
 
 mkdir -p "$anchor/scripts/cr" || setup "no anchor"
 cp -R "$repo/scripts/lib" "$anchor/scripts/" || setup "no anchor lib"
