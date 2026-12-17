@@ -206,7 +206,7 @@ if (cmd === 'elig') {
     if (!isObj(p.assets)) bad();
     const OLD = UPLOAD.filter((n) => n !== 'before-after.mp4');
     const have = Object.keys(p.assets).sort().join();
-    const names = have === [...UPLOAD].sort().join() ? UPLOAD : have === [...OLD].sort().join() ? OLD : null;
+    const names = have === [...UPLOAD].sort().join() ? UPLOAD : have === [...OLD].sort().join() && !('before-after.mp4' in m.assets) ? OLD : null;
     if (names === null) bad();
     for (const n of names) if (p.assets[n] !== (n === 'manifest.json' ? want : m.assets[n]) || !/^[0-9a-f]{64}$/.test(p.assets[n])) bad();
     if (!Number.isInteger(p.comment_id) || p.comment_id < 1 || !Number.isInteger(p.pr) || p.pr < 1) bad();

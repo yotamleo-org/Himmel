@@ -370,7 +370,7 @@ function manifestShape(m) {
         && isObj(m.driver) && typeof m.driver.path === 'string' && HEX40.test(m.driver.blob ?? '')
         && Array.isArray(m.not_shown) && m.not_shown.length > 0 && m.not_shown.every((x) => typeof x === 'string')
         && side(m.sides.before) && side(m.sides.after)
-        && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '')) && m.assets['manifest.json'] === null
+        && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
 
@@ -426,7 +426,7 @@ function verify(argv) {
         }
     }
     const ba = fileSha('before-after.mp4');
-    if (ba === null || sha256(ba) !== m.assets['before-after.mp4']) refuse('hash-mismatch before-after.mp4');
+    if ((ba === null ? null : sha256(ba)) !== (m.assets['before-after.mp4'] ?? null)) refuse('hash-mismatch before-after.mp4');
     const drv = fileSha('driver.sh');
     if (drv === null || sha256(drv) !== m.assets['driver.sh'] || blobId(drv) !== m.driver.blob) refuse('hash-mismatch driver.sh');
 

@@ -127,7 +127,7 @@ bundle="$(cd "$bundle" 2>/dev/null && pwd -P)"
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 run=""
 tid_pending=""
-ATTACH_BODY="Uploading the side-by-side video for the evidence comment."
+ATTACH_BODY="Uploading the side-by-side video for the evidence comment. (upload ${RANDOM}${RANDOM}-$$)"
 cleanup() {
     [ -z "$tid_pending" ] || tp comment_delete "$slug" "$tid_pending" >/dev/null 2>&1
     if [ -n "${run:-}" ] && [ -d "$run" ] && [ ! -L "$run" ] && [ -O "$run" ]; then
@@ -455,7 +455,7 @@ if (op === 'pr_view') {
     const h = createHash('sha256').update(readFileSync(a[2])).digest('hex');
     const url = `https://github.com/user-attachments/assets/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
     const html = `https://github.com/${a[0]}/pull/${a[1]}#issuecomment-${id}`;
-    const lead = 'Uploading the side-by-side video for the evidence comment.';
+    const lead = a[3];
     list.push({ id, body: faults.attach_no_url ? lead : `${lead}\n\n${url}`, user: { login: user.login }, author_association: user.author_association || 'MEMBER', html_url: html });
     wr('comments.json', list);
     if (faults.attach_lost) die('connection lost after the upload', 1);
@@ -533,7 +533,7 @@ tp() {
         comment_patch) "$GH_BIN" api -X PATCH "repos/$1/issues/comments/$2" --input "$3" 2>"$errf" ;;
         comment_get) "$GH_BIN" api "repos/$1/issues/comments/$2" 2>"$errf" ;;
         attach_supported) local help_text; help_text="$("$GH_BIN" pr comment --help 2>"$errf")" && [[ $help_text == *--attach* ]] ;;
-        attach_comment) "$GH_BIN" pr comment "$2" --repo "$1" --body "$ATTACH_BODY" --attach "$3" 2>"$errf" ;;
+        attach_comment) "$GH_BIN" pr comment "$2" --repo "$1" --body "$4" --attach "$3" 2>"$errf" ;;
         comment_delete) "$GH_BIN" api -X DELETE "repos/$1/issues/comments/$2" 2>"$errf" ;;
     esac
 }
@@ -609,7 +609,7 @@ fetch_comments
 cid="$(nj pick "$login" "${pages[@]}")"
 tid=""
 if tp attach_supported; then
-    if o="$(tp attach_comment "$slug" "$pr" "$upload/before-after.mp4")" && tid="$(printf '%s\n' "$o" | nj attach-id /dev/stdin)" && [ -n "$tid" ]; then
+    if o="$(tp attach_comment "$slug" "$pr" "$upload/before-after.mp4" "$ATTACH_BODY")" && tid="$(printf '%s\n' "$o" | nj attach-id /dev/stdin)" && [ -n "$tid" ]; then
         tid_pending="$tid"
         if tp comment_get "$slug" "$tid" > "$run/scratch/attach.json" && inline="$(nj attach-url "$run/scratch/attach.json")" && [ -n "$inline" ]; then
             o="$(nj final "$snap" "$run/final/EVIDENCE.final.md" "$inline" 2>&1)" || relay "$o" 1
