@@ -8,7 +8,7 @@ hook="$PWD/scripts/hooks/block-write-into-main-checkout.sh"
 [ -f "$hook" ] || { echo "setup: the guard is absent"; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "setup: jq is absent"; exit 2; }
 
-w="$(mktemp -d "${TMPDIR:?}/ev-11798.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${HOME:?}/ev-11798.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="/dev/null"
