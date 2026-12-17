@@ -65,7 +65,6 @@ marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md	The draft file is
 marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md	## File a passing draft	node or the policy cannot run, the checker fails closed (exi	20	1057	59e77a14458b	scripts/jira/dist/index.js create; ticket-standard-check.sh
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md	- Creds and the GitHub PAT (`himmel_github_token_vm`, or `hi	  password from `ubuntu_new`; no registry entry is needed.	13	996	2f369a05a52b	scripts/lib/vms.json; scripts/vm/port-alloc.sh, scripts/lib/vmsdk.py env resolution
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md	- The guest SSH login for `ubuntu_new`-derived VMs is `vms.j	  editing that one JSON field, not by hardcoding a username	4	278	41b8b0dba77e	scripts/lib/vms.json
-marketplace/plugins/himmel-ops/skills/vm/SKILL.md	## VM registry	| `win11_base_himmel` |	8	182	c11d16b97e58	scripts/lib/vms.json
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md	## CLI — `vmsdk.py`	pass as a clean base run.	16	819	374964a0afdb	scripts/lib/vmsdk.py PEP 723 header
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md	Full usage line from the script:	| `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--	19	2564	dc0c17e53549	scripts/lib/vmsdk.py usage
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md	**Secret boundary.** Every host→guest copy excludes `.env`,	refuses; inspect it by hand.	19	1375	6676f997683b	scripts/lib/vm-guest-excludes.sh

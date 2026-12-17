@@ -8,7 +8,7 @@
 # report, an unparseable age).
 #
 # Two of the fixtures are VERBATIM captures taken 2026-07-27 from the host
-# (fresh, complete) and from the win2 station (1d stale, 1193 chunks pending).
+# (fresh, complete) and from a second station (1d stale, 1193 chunks pending).
 # Parsing is coupled to human-readable output because `qmd status` has no
 # machine format, so pinning the real shape is the only thing standing between
 # a future rewording and a silent all-clear.
@@ -103,7 +103,7 @@ Collections
   luna-curated (qmd://luna-curated/)
     Files:    362 (updated 6d ago)'
 
-WIN2_PENDING='QMD Status
+STATION_PENDING='QMD Status
 
 Index: C:/Users/example/.cache/qmd/index.sqlite
 Size:  482.7 MB
@@ -244,9 +244,9 @@ assert_not_contains "does not advise a retired receiver transport" "ship-index.s
 assert_not_contains "does not forbid local refresh" "Do NOT reindex" "$out"
 
 echo "== a floored 'Nd' age is read at its WORST case, not its floor =="
-set_fixture "$WIN2_PENDING"
+set_fixture "$STATION_PENDING"
 out=$(run_guard) && rc=0 || rc=$?
-assert_rc "win2 fixture (1d, 1193 pending) -> rc 5, not a fresh-looking rc 4" 5 "$rc"
+assert_rc "second-station fixture (1d, 1193 pending) -> rc 5, not a fresh-looking rc 4" 5 "$rc"
 assert_contains "reports the staleness it used to hide" "qmd index may be STALE" "$out"
 assert_contains "and still reports the pending chunks" "1193 chunks pending" "$out"
 set_fixture "$(mk_docs '1d ago')"
