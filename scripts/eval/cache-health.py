@@ -137,7 +137,6 @@ def load_cache(path, key):
 
 
 def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
-    """-> metrics, offenders, the cache rows to keep, (files read, bytes read)."""
     r0 = now - recent_h * 3600
     b0 = r0 - baseline_d * 86400
     def walk_err(e):
