@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # prune-history-copy.sh - remove compressed transcript copies older than N days from a transcript-archive.sh archive. Usage: prune-history-copy.sh --dest <archive-dir> [--days <n>, default 180] [--max-files <n>] [--apply]
 # DRY RUN unless --apply. Touches only *.zst inside the archive folder, never the transcript store or a harness setting; age is the ledger.tsv date else the copy mtime; a prune-manifest.tsv row (path, sha256, original_date, removed_at) is written BEFORE each removal, and a failed write keeps the file; no model call, no network call.
-# Exit: 0 done or archive not configured; 1 a removal failed or a symlink escaping the archive was refused; 2 usage error, refused destination or lock held; 3 --max-files reached with more left, run again.
+# Exit: 0 done or archive not configured; 1 a removal failed or a symlink escaping the archive was refused (also on a capped run); 2 usage error, refused destination, unscannable archive or lock held; 3 --max-files reached with more left and nothing failed, run again.
 set -uo pipefail
 set -f
 umask 077
@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 
 DEST="${HIMMEL_HISTORY_ARCHIVE_DIR:-}"
 DAYS="${HIMMEL_HISTORY_PRUNE_DAYS:-180}"
-MAX=0
+MAX=""
 APPLY=0
 
 usage() { echo "Usage: prune-history-copy.sh --dest <archive-dir> [--days <n>] [--max-files <n>] [--apply]" >&2; exit 2; }
@@ -36,15 +36,20 @@ if [ -z "$DEST" ] || [ ! -e "$DEST" ]; then
     exit 0
 fi
 is_pos_int "$DAYS" && [ "${#DAYS}" -le 5 ] || die "--days needs a whole number of days, 1 to 99999"
-[ "$MAX" = 0 ] || is_pos_int "$MAX" || die "--max-files needs a whole number, 1 or more"
+[ -z "$MAX" ] || is_pos_int "$MAX" || die "--max-files needs a whole number, 1 or more"
 case "/$DEST/" in
     */../*) die "--dest must not contain .." ;;
 esac
 [ -d "$DEST" ] || die "archive path is not a folder: $DEST"
 DEST="$(cd -P "$DEST" && pwd)" || die "cannot resolve the archive folder"
 
-[ "$DEST" != "/" ] && [ "$DEST" != "$HOME" ] || die "refusing $DEST: not an archive folder"
+HOME_REAL="$(cd -P "$HOME" 2>/dev/null && pwd)" || HOME_REAL="$HOME"
+[ "$DEST" != "/" ] && [ "$DEST" != "$HOME_REAL" ] || die "refusing $DEST: not an archive folder"
 HARNESS="$(claude_config_dir)"
+HARNESS="$(cd -P "$HARNESS" 2>/dev/null && pwd)" || HARNESS="$(claude_config_dir)"
+case "$HARNESS/" in
+    "$DEST"/*) die "refusing $DEST: it is, or holds, the harness config folder" ;;
+esac
 case "$DEST/" in
     "$HARNESS"/projects/*) die "refusing $DEST: it is the harness transcript folder" ;;
 esac
@@ -96,6 +101,7 @@ trap 'rm -rf "$SCRATCH"; [ "$HAVE_LOCK" -eq 0 ] || rm -rf "$LOCK"' EXIT
 if [ "$APPLY" -eq 1 ]; then
     if ! mkdir "$LOCK" 2>/dev/null; then # prim-ok: fail fast on a second prune run instead of queueing behind it, and reclaim a dead owner's lock
         holder="$(cat "$LOCK/pid" 2>/dev/null)"
+        [ -n "$holder" ] || { sleep 1; holder="$(cat "$LOCK/pid" 2>/dev/null)"; }
         if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
             die "another prune run (pid $holder) holds $LOCK"
         fi
@@ -112,13 +118,16 @@ CUT=$((NOW - DAYS * 86400))
 awk -F'\t' 'NF >= 4 { last[$1] = $3 } END { for (k in last) print k "\t" last[k] }' "$LEDGER" > "$SCRATCH/ledger-dates.tsv" || die "cannot read the ledger"
 
 refused=0
+find -P "$DEST" -type l -print0 > "$SCRATCH/links.z" || die "cannot scan the archive for symbolic links"
+find -P "$DEST" -type f -name '*.zst' -print0 > "$SCRATCH/found.z" || die "cannot scan the archive folder"
+sort -z "$SCRATCH/found.z" > "$SCRATCH/sorted.z" || die "cannot sort the file list"
 while IFS= read -r -d '' l; do
     target="$(resolve_link "$l")" || target=""
     case "$target/" in
         "$DEST"/*) echo "SKIPPED ${l#"$DEST"/}: symbolic link inside the archive, never followed or removed" ;;
         *) refused=$((refused + 1)); echo "REFUSED ${l#"$DEST"/}: symbolic link leaves the archive folder; not touched" ;;
     esac
-done < <(find -P "$DEST" -type l -print0)
+done < "$SCRATCH/links.z"
 
 : > "$SCRATCH/all.tsv"
 n_all=0
@@ -139,7 +148,7 @@ while IFS= read -r -d '' f; do
     esac
     printf '%s\t%s\t%s\t%s\n' "$odate" "$rel" "$size" "$src" >> "$SCRATCH/all.tsv" || die "cannot write the scratch list"
     n_all=$((n_all + 1))
-done < <(find -P "$DEST" -type f -name '*.zst' -print0 | sort -z)
+done < "$SCRATCH/sorted.z"
 
 awk -F'\t' -v cut="$CUT" '$1 < cut' "$SCRATCH/all.tsv" | sort -t$'\t' -k1,1n -k2,2 > "$SCRATCH/cand.tsv" || die "cannot build the list"
 ELIGIBLE="$(wc -l < "$SCRATCH/cand.tsv" | tr -d ' ')"
@@ -147,10 +156,10 @@ elig_bytes="$(awk -F'\t' '{ s += $3 } END { print s + 0 }' "$SCRATCH/cand.tsv")"
 echo "archive $DEST: $n_all compressed copies, $ELIGIBLE older than $DAYS days ($(human "$elig_bytes"))"
 [ "$skipped_name" -eq 0 ] || echo "skipped $skipped_name file(s) whose name holds a tab or newline"
 
-if [ "$MAX" -gt 0 ] && [ "$ELIGIBLE" -gt "$MAX" ]; then
-    head -n "$MAX" "$SCRATCH/cand.tsv" > "$SCRATCH/batch.tsv"
+if [ -n "$MAX" ] && [ "$ELIGIBLE" -gt "$MAX" ]; then
+    head -n "$MAX" "$SCRATCH/cand.tsv" > "$SCRATCH/batch.tsv" || die "cannot write the batch list"
 else
-    cp "$SCRATCH/cand.tsv" "$SCRATCH/batch.tsv"
+    cp "$SCRATCH/cand.tsv" "$SCRATCH/batch.tsv" || die "cannot write the batch list"
 fi
 BATCH="$(wc -l < "$SCRATCH/batch.tsv" | tr -d ' ')"
 REMAINING=$((ELIGIBLE - BATCH))
@@ -201,13 +210,13 @@ done < "$SCRATCH/batch.tsv"
 
 echo "removed $removed this run ($(human "$rm_bytes")), $failed failed, $refused refused"
 left=$((REMAINING + failed))
-{ printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "$MAX" "$removed" "$left"; } > "$STATE.tmp" && mv -f -- "$STATE.tmp" "$STATE" || echo "WARNING: cannot save $STATE"
-if [ "$REMAINING" -gt 0 ] && [ "$removed" -eq 0 ] && [ "$failed" -gt 0 ]; then
-    echo "STALLED: $failed removal(s) failed and none succeeded, so a rerun would repeat them; fix the cause first"
-    exit 1
-fi
+{ printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "${MAX:-0}" "$removed" "$left"; } > "$STATE" || echo "WARNING: cannot save $STATE"
 if [ "$REMAINING" -gt 0 ]; then
     echo "PARTIAL: $REMAINING more eligible, run again"
+    if [ "$failed" -gt 0 ] || [ "$refused" -gt 0 ]; then
+        echo "NOT CLEAN: $failed failed and $refused refused above; fix those first (exit 1)"
+        exit 1
+    fi
     exit 3
 fi
 [ "$failed" -eq 0 ] && [ "$refused" -eq 0 ] || exit 1

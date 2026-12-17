@@ -113,7 +113,7 @@ grep -q 'older than 250 days' <<< "$out" && pass "the setting HIMMEL_HISTORY_PRU
 out="$(HIMMEL_HISTORY_PRUNE_DAYS=250 run --dest "$ARC" --days 190)"
 grep -q 'older than 190 days' <<< "$out" && pass "the flag beats the setting" || fail "flag precedence: $out"
 grep -q 'older than 180 days' <<< "$(run --dest "$ARC")" && pass "default is 180 days" || fail "default not 180"
-for bad in "--days 0" "--days x" "--days 100000" "--days 99999999999999999999" "--max-files x" "--max-files -1" "--bogus"; do
+for bad in "--days 0" "--days x" "--days 100000" "--days 99999999999999999999" "--max-files x" "--max-files -1" "--max-files 0" "--bogus"; do
     # shellcheck disable=SC2086  # the flag and its value are meant to split
     out="$(run --dest "$ARC" $bad)"; rc=$?
     [ "$rc" -eq 2 ] && pass "refused: $bad" || fail "$bad rc=$rc"
@@ -157,7 +157,7 @@ else
     for r in proj-a/old1.jsonl proj-a/old2.jsonl proj-b/sub/old3.jsonl proj-b/nolog-old.jsonl; do exists "$r" || { ok=0; echo "    removed without a row: $r"; }; done
     [ "$ok" -eq 1 ] && pass "no file removed when its row cannot be written" || fail "removed without a manifest row"
     out="$(run --dest "$ARC" --apply --max-files 2)"; rc=$?
-    [ "$rc" -eq 1 ] && grep -q 'STALLED' <<< "$out" && pass "a capped run where every removal fails stops with exit 1, not 3" || fail "stalled run rc=$rc: $out"
+    [ "$rc" -eq 1 ] && grep -q 'NOT CLEAN' <<< "$out" && pass "a capped run with failed removals exits 1, not 3" || fail "stalled run rc=$rc: $out"
     [ "$(snap "$OUT")" = "$before_ok" ] && pass "outside untouched" || fail "outside changed"
     chmod 644 "$ARC/prune-manifest.tsv"
     out="$(run --dest "$ARC" --apply)"; rc=$?
@@ -217,6 +217,11 @@ out="$(run --dest "$HOME" --apply)"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'refusing .*not an archive folder' <<< "$out" && pass "the home folder is refused" || fail "home rc=$rc: $out"
 out="$(run --dest /  --apply)"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'refusing /: not an archive folder' <<< "$out" && pass "/ is refused" || fail "root rc=$rc: $out"
+ln -s "$WORK/home" "$WORK/home-link"
+out="$(HOME="$WORK/home-link/" run --dest "$WORK/home" --apply)"; rc=$?
+[ "$rc" -eq 2 ] && grep -q 'refusing .*not an archive folder' <<< "$out" && pass "the home folder is refused when HOME is a symlink with a trailing slash" || fail "home via link rc=$rc: $out"
+out="$(run --dest "$CLAUDE_CONFIG_DIR" --apply)"; rc=$?
+[ "$rc" -eq 2 ] && grep -q 'harness config folder' <<< "$out" && pass "the harness config folder itself is refused" || fail "config dir rc=$rc: $out"
 mkdir -p "$WORK/plain"; printf 'x\n' > "$WORK/plain/a.zst"; set_age "$WORK/plain/a.zst" 900
 out="$(run --dest "$WORK/plain" --apply)"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'no ledger.tsv' <<< "$out" && [ -f "$WORK/plain/a.zst" ] && pass "a folder without a ledger is not an archive: refused, nothing removed" || fail "no-ledger rc=$rc: $out"
@@ -238,6 +243,18 @@ out="$(run --dest "$ARC")"; rc=$?
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 out="$(run --dest "$ARC" --apply)"; rc=$?
 [ "$rc" -eq 0 ] && gone proj-a/old1.jsonl && [ ! -e "$ARC/.prune.lock" ] && pass "a dead holder's lock is reclaimed" || fail "stale lock rc=$rc: $out"
+
+echo "== a folder that cannot be scanned stops the run"
+build_archive
+chmod 000 "$ARC/proj-b"
+if [ -r "$ARC/proj-b" ]; then
+    echo "  SKIP  folder stays readable for this user (root); not testable here"
+else
+    out="$(run --dest "$ARC" --apply)"; rc=$?
+    chmod 755 "$ARC/proj-b"
+    [ "$rc" -eq 2 ] && grep -q 'cannot scan' <<< "$out" && exists proj-a/old1.jsonl && pass "an unreadable subfolder: exit 2, nothing removed, never a quiet exit 0" || fail "unreadable rc=$rc: $out"
+fi
+chmod 755 "$ARC/proj-b"
 
 echo "== nothing outside the archive was read, removed or changed"
 [ "$(snap "$CLAUDE_CONFIG_DIR")" = "$CFG_BEFORE" ] && pass "harness config dir (settings and transcript store) identical" || fail "harness dir changed"
