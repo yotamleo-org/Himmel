@@ -13,6 +13,7 @@
 set -uo pipefail
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 export HIMMEL_FAST_LOCAL_CLOSURE=1
+export HIMMEL_IMPACTED_MEMO=0
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -3961,6 +3962,74 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+
+PX="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$PX"' EXIT
+pxf() { mkdir -p "$PX/$(dirname "$1")"; printf '%s\n' "$2" > "$PX/$1"; }
+(
+    fixture_enter_git_init_dir "$PX" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+pxf scripts/tools/targ.sh '# target'
+pxf scripts/lib/prose.sh $'ADVISORY=\'internal PR - no trigger (ruling; node scripts/tools/targ.sh reviews locally)\'\n. "$other"'
+pxf scripts/test-prose.sh 'bash "$d/lib/prose.sh"'
+pxf scripts/lib/r1.sh $'lib="$d/tools/targ.sh"\nsource "$lib"'
+pxf scripts/test-r1.sh 'bash "$d/lib/r1.sh"'
+pxf scripts/lib/r2.sh $'lib="$d/tools/targ.sh"\n. "$other"\nbash "$lib"'
+pxf scripts/test-r2.sh 'bash "$d/lib/r2.sh"'
+pxf scripts/lib/r3.sh $'local a=1 lib="$d/tools/targ.sh"\n. "$lib"'
+pxf scripts/test-r3.sh 'bash "$d/lib/r3.sh"'
+pxf scripts/lib/r4.sh $'tg="$d/tools/targ.sh"\nbash -c \'. "$1"\' _ "$tg"\n. "$other"'
+pxf scripts/test-r4.sh 'bash "$d/lib/r4.sh"'
+pxf scripts/tools/dif '# short target'
+pxf scripts/lib/r5.sh $'local a=1 lib="$d/tools/dif"\n. "$lib"'
+pxf scripts/test-r5.sh 'bash "$d/lib/r5.sh"'
+git -C "$PX" add -A
+git -C "$PX" commit -q -m "chore: base"
+pxf scripts/tools/targ.sh $'# target\n# changed'
+pxf scripts/tools/dif $'# short target\n# changed'
+git -C "$PX" add -A
+git -C "$PX" commit -q -m "fix: change targ"
+px_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
+px_is() { ( cd "$PX" && HOME="$PX/home" HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$@" 2>/dev/null ); }
+px_out=$(px_is "$px_range" --shell)
+if ! grepq "$px_out" -Fx scripts/test-prose.sh; then pass "12916 a prose message assignment naming the target is no source edge"; else fail "12916 prose assignment over-selected: $px_out"; fi
+for px_n in r1 r3 r4 r5; do
+    if grepq "$px_out" -Fx "scripts/test-$px_n.sh"; then pass "12916 real variable-source edge kept ($px_n)"; else fail "12916 real edge dropped ($px_n): $px_out"; fi
+done
+if grepq "$px_out" -Fx scripts/test-r2.sh; then pass "12916 a variable that is sourced elsewhere and executed keeps its edge (r2)"; else fail "12916 exec edge dropped (r2): $px_out"; fi
+
+px_git_common="$(git -C "$PX" rev-parse --git-common-dir)"; case "$px_git_common" in /*) ;; *) px_git_common="$PX/$px_git_common" ;; esac
+px_memo="$px_git_common/impacted-memo"
+rm -rf "$px_memo"
+px_a=$(px_is "$px_range" --shell)
+px_n1=$(find "$px_memo" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
+px_b=$(px_is "$px_range" --shell)
+if [ "$px_a" = "$px_b" ] && [ "$px_n1" = 1 ] && [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 1 ]; then pass "12916 --shell listing is memoised once (hit gives the same bytes)"; else fail "12916 memo miss/hit: n1=$px_n1"; fi
+px_c=$(px_is "$px_range")
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 plain and --shell are separate memo entries"; else fail "12916 plain/--shell share an entry"; fi
+px_is "$px_range" --paths-file /dev/null > /dev/null
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 --paths-file never writes the memo"; else fail "12916 --paths-file wrote a memo entry"; fi
+px_rec="$(find "$px_memo" -maxdepth 1 -type f | head -n 1)"
+printf 'POISONED\n' > "$px_rec"
+px_d=$(px_is "$px_range" --shell); px_e=$(px_is "$px_range")
+if { [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; } && ! grepq "$px_d$px_e" POISONED; then pass "12916 a corrupt memo entry is recomputed cleanly"; else fail "12916 corrupt memo trusted: $px_d / $px_e"; fi
+for px_f in "$px_memo"/*; do head -c 40 "$px_f" > "$px_f.cut" && mv "$px_f.cut" "$px_f"; done
+px_d=$(px_is "$px_range" --shell); px_e=$(px_is "$px_range")
+if [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; then pass "12916 a truncated memo entry is recomputed cleanly"; else fail "12916 truncated memo trusted: $px_d / $px_e"; fi
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 no temp file is left in the memo directory"; else fail "12916 memo temp file left behind"; fi
+px_p0=$(px_is --plan "$px_range" | sort)
+px_p1=$(cd "$PX" && HIMMEL_SUITES_LOCAL=1 HOME="$PX/home" HIMMEL_IMPACTED_MEMO=1 bash "$IS" --plan "$px_range" 2>/dev/null | sort)
+px_p2=$(px_is --plan "$px_range" | sort)
+if grepq "$px_p1" 'HIMMEL_SUITES_LOCAL=1' && ! grepq "$px_p2" 'HIMMEL_SUITES_LOCAL=1' && [ "$px_p0" = "$px_p2" ]; then pass "12916 a HIMMEL_SUITES_LOCAL flip does not poison the memo (plan output is not cached)"; else fail "12916 plan poisoned: $px_p1 / $px_p2"; fi
+pxf scripts/tools/targ.sh $'# target\n# changed\n# again'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ again"
+px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
+px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
+px_f=$(px_is "$px_range2" --shell)
+if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

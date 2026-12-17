@@ -902,7 +902,7 @@ function strip(s,    i, n, c, q, p) {
 }
 BEGIN { re = ENVIRON["SHORT_RE"] }
 { t = strip($0); L[NR] = t }
-t ~ re { v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
+t ~ re { v = t; while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) { n = substr(v, RSTART, RLENGTH - 1); sub(/\+$/, "", n); V[n] = 1; v = substr(v, RSTART + RLENGTH) } }
 END {
     for (i = 1; i <= NR; i++) {
         if (L[i] ~ /^[ \t]*#/) continue
@@ -979,6 +979,54 @@ if [ "$grep_rc" -gt 1 ]; then
     exit 2
 fi
 LC_ALL=C tr '\0' '\n' < "$work/varsrc.raw" | sed "s/^${head_sha}://" > "$varsrc" || io_fail "listing variable-sourcing files"
+
+asg_prose_awk() {
+    cat <<'EOF'
+function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
+    sub(/^[ \t]*/, "", l)
+    if (l ~ /^export[ \t]/) return 0
+    sub(/^(local|readonly)[ \t]+/, "", l)
+    if (!match(l, /^[A-Za-z_][A-Za-z0-9_]*\+?=/)) return 0
+    nm = substr(l, 1, RLENGTH - 1); sub(/\+$/, "", nm)
+    v = substr(l, RLENGTH + 1); q = substr(v, 1, 1)
+    if (q != "\047" && q != "\"") return 0
+    rest = substr(v, 2); e = index(rest, q)
+    if (e == 0) return 0
+    val = substr(rest, 1, e - 1); after = substr(rest, e + 1)
+    if (after !~ /^[ \t]*(#.*)?$/) return 0
+    if (q == "\"" && val ~ /\$\(|`/) return 0
+    n = split(val, tok, /[ \t]+/); w = 0
+    for (i = 1; i <= n; i++) if (tok[i] ~ /^[(\[]?[A-Za-z]+[,.;:)\]\047!?]*$/) w++
+    if (w < 2) return 0
+    PN = nm
+    return 1
+}
+FNR == NR { if (prose($0)) P[PN] = 1; else real = 1; next }
+{ L[++N] = $0 }
+END {
+    if (real) { print 1; exit }
+    for (nm in P) {
+        for (i = 1; i <= N; i++) {
+            if (L[i] ~ /^[ \t]*#/) continue
+            if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
+            if (L[i] ~ /(eval|source|bash|exec|xargs|command)[ \t]|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log[A-Za-z_]*|print[A-Za-z_]*)[ \t]/) { print 1; exit }
+        }
+    }
+}
+EOF
+}
+asg_keeps_edge() {
+    local f="$1" grc=0 keep
+    git show "${head_sha}:${f}" > "$work/asg.src" || io_fail "reading ${f} for its assignments"
+    grep -E -f "$work/asgpats" "$work/asg.src" > "$work/asg.lines" || grc=$?
+    [ "$grc" -le 1 ] || io_fail "reading the assignment lines of ${f}"
+    [ -s "$work/asg.lines" ] || return 0
+    asg_prose_awk > "$work/asg.awk" || io_fail "writing the prose-assignment program"
+    keep=$(awk -f "$work/asg.awk" "$work/asg.lines" "$work/asg.src") || io_fail "classifying the assignments of ${f}"
+    [ -n "$keep" ]
+}
 
 content_rules() {
     cat <<'EOF'
@@ -1567,8 +1615,13 @@ while [ -s "$front" ]; do
     cat "$work/hit.src" "$work/hit.dir" "$work/hit.import" > "$work/src.out" || io_fail "merging source-closure hits"
     if [ -s "$work/hit.asg" ] && [ -s "$varsrc" ]; then
         grep_rc=0
-        grep -Fx -f "$varsrc" "$work/hit.asg" >> "$work/src.out" || grep_rc=$?
+        grep -Fx -f "$varsrc" "$work/hit.asg" > "$work/hit.asg.src" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
+        while IFS= read -r hit; do
+            [ -n "$hit" ] || continue
+            asg_keeps_edge "$hit" || continue
+            printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a variable sourcer"
+        done < "$work/hit.asg.src"
     fi
     if [ -s "$work/hit.asgshort" ]; then
         short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
@@ -1780,7 +1833,71 @@ if ! tree_shape=$(git diff -z --diff-filter=ADT --name-only --no-renames "$mb" "
 fi
 printf '%s' "$tree_shape" > "$work/diff.shape" || io_fail "writing the tree-shape list"
 printf '%s\n' "$changed" > "$work/diff.changed" || io_fail "writing the diff list"
-if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then select_changed "$work/diff.changed" "$work/diff.shape"; fi
+memo_sum() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d ' ' -f 1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d ' ' -f 1
+    else return 1
+    fi
+}
+memo_open() {
+    memo_file=""
+    [ "${HIMMEL_IMPACTED_MEMO:-1}" != 0 ] || return 1
+    [ "$check" -eq 0 ] && [ "$record" -eq 0 ] && [ "$selector_miss" -eq 0 ] && [ -z "$paths_file" ] || return 1
+    [ "$plan" -eq 0 ] || [ "$shell_only" -eq 0 ] || return 1
+    local lid ah gc key
+    case "$mb$head_sha" in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#mb}" -eq "${#head_sha}" ] || return 1
+    lid=$(lister_id 2>/dev/null) || return 1  # swallow-ok: a lister id that cannot be computed bypasses the memo and the selection runs uncached
+    [ -n "$lid" ] || return 1
+    ah=$(git hash-object --no-filters -- "$is_dir/anchor-handoff.sh" 2>/dev/null) || return 1  # swallow-ok: rc checked, a failed hash bypasses the memo
+    [ -n "$ah" ] || return 1
+    key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" | git hash-object --stdin) || return 1
+    gc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1  # swallow-ok: rc checked, no git dir bypasses the memo
+    case "$gc" in /*) ;; *) gc="$top/$gc" ;; esac
+    memo_dir="$gc/impacted-memo"
+    if [ -L "$memo_dir" ] || { [ -e "$memo_dir" ] && [ ! -d "$memo_dir" ]; }; then return 1; fi
+    mkdir -p "$memo_dir" 2>/dev/null && chmod 700 "$memo_dir" 2>/dev/null || return 1
+    memo_file="$memo_dir/$key"
+    [ ! -L "$memo_file" ] || { memo_file=""; return 1; }
+}
+memo_read() {
+    local h1 h2 h3 h4 h5 want_lines want_sum got_dropped body_sum body_lines
+    [ -f "$memo_file" ] || return 1
+    { IFS= read -r h1 && IFS= read -r h2 && IFS= read -r h3 && IFS= read -r h4 && IFS= read -r h5; } < "$memo_file" || return 1
+    [ "$h1" = "impacted-memo v1" ] && [ "$h5" = "---" ] || return 1
+    want_lines="${h2#lines }"; want_sum="${h3#sha256 }"; got_dropped="${h4#dropped }"
+    [ "$h2" != "$want_lines" ] && [ "$h3" != "$want_sum" ] && [ "$h4" != "$got_dropped" ] || return 1
+    case "$want_lines$got_dropped" in ''|*[!0-9]*) return 1 ;; esac
+    tail -n +6 "$memo_file" > "$work/memo.body" 2>/dev/null || return 1
+    body_lines=$(wc -l < "$work/memo.body" | tr -d ' ')
+    [ "$body_lines" = "$want_lines" ] || return 1
+    body_sum=$(memo_sum < "$work/memo.body") || return 1
+    [ "$body_sum" = "$want_sum" ] || return 1
+    cp "$work/memo.body" "$impacted" || return 1
+    dropped_comment_only="$got_dropped"
+}
+memo_write() {
+    local tmp sum
+    [ -n "$memo_file" ] || return 0
+    sum=$(memo_sum < "$impacted") || return 0
+    tmp=$(mktemp "$memo_dir/.tmp.XXXXXX" 2>/dev/null) || return 0  # prim-ok: the memo entry must be renamed inside its own directory; swallow-ok: no temp file means no memo write
+    if printf 'impacted-memo v1\nlines %s\nsha256 %s\ndropped %s\n---\n' "$(wc -l < "$impacted" | tr -d ' ')" "$sum" "$dropped_comment_only" > "$tmp" \
+       && cat "$impacted" >> "$tmp" && mv -f -- "$tmp" "$memo_file"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 0
+}
+if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then
+    memo_file=""
+    impacted="$work/impacted"
+    if memo_open && memo_read; then
+        :
+    else
+        select_changed "$work/diff.changed" "$work/diff.shape"
+        [ -z "$memo_file" ] || memo_write
+    fi
+fi
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
     echo "impacted-suites: dropped-comment-only=${dropped_comment_only}" >&2
 fi
