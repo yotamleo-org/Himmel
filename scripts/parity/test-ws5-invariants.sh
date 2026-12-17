@@ -424,7 +424,7 @@ else
 fi
 
 if [ "$t14b_hit" -eq 0 ] && [ "$t14c_hit" -eq 0 ]; then
-    echo "PASS T14 locks: no per-token-lane wiring; copilot/cursor deferred. (T14(a) claude-codex lock retired.)"
+    echo "PASS T14 locks: no per-token-lane wiring; copilot/cursor deferred."
 else
     FAIL=$((FAIL + 1))
 fi

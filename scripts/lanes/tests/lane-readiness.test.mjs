@@ -36,13 +36,13 @@ test('trailing consecutive passes count from the tail, FAILED resets', () => {
 
 test('rows of other lanes and other flows never count', () => {
   const ledger = [
-    pass('claudex/a'),
+    pass('openrouter/a'),
     row('PASS ACME-1 glm/x', { flow: 'other-flow' }),
     row('PASS ACME-1 glm/y', { ev: 'start' }),
     pass('glm/z'),
   ].join('\n');
   assert.equal(trailingPasses(ledger, 'glm'), 1);
-  assert.equal(trailingPasses(ledger, 'claudex'), 1);
+  assert.equal(trailingPasses(ledger, 'openrouter'), 1);
 });
 
 test('lane attribution is a branch-PREFIX match: glm-subagent/x is not glm', () => {
@@ -83,10 +83,10 @@ test('a FAILED row mid-streak keeps a gated lane down', () => {
 });
 
 test('gates are per-lane: one lane down never affects the other', () => {
-  const ledger = [pass('claudex/a'), pass('claudex/b')].join('\n');
-  const states = laneStates({ lanes: [gated('claudex', 2), gated('glm', 2)] }, ledger);
+  const ledger = [pass('openrouter/a'), pass('openrouter/b')].join('\n');
+  const states = laneStates({ lanes: [gated('openrouter', 2), gated('glm', 2)] }, ledger);
   assert.deepEqual(states, [
-    { lane: 'claudex', state: 'ready' },
+    { lane: 'openrouter', state: 'ready' },
     { lane: 'glm', state: 'down' },
   ]);
 });
@@ -105,7 +105,7 @@ test('a registry without a lanes array yields no states', () => {
 
 test('no lane carries a remedy hint', () => {
   assert.deepEqual(REMEDY_HINTS, {});
-  assert.equal(remedyFor('claudex'), undefined);
+  assert.equal(remedyFor('openrouter'), undefined);
 });
 
 test('remedyFor a lane with no hint returns undefined', () => {

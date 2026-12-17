@@ -1,32 +1,13 @@
 // scripts/telegram/spawn-common.ts
-// Lane-neutral worker-spawn helpers shared by the spawner lanes
-// (spawn-claudex.ts): profile settings, worktree teardown, transcript paths,
+// Lane-neutral worker-spawn helpers: worktree teardown, transcript paths,
 // the RETASK/stash/bash-shape/outbox brief blocks, the permission-hardening
 // overlay, the window preflight, live meta writes, dispatch git state and the
-// startup-hang watchdog. Kept here, not in a lane spawner, so the claudex lane
-// does not depend on any other lane's file.
+// startup-hang watchdog.
 import { existsSync, writeFileSync, readFileSync, readdirSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { killTree, BASH_BIN, REPO_ROOT } from "./run";
-import { resolveProfileByName, readEnabledPluginIds, loadListingLib } from "../lanes/plugin-profiles.mjs";
-import { scanSkillCosts } from "../lanes/skill-cost.mjs";
-await loadListingLib();
-
-export const DEFAULT_LANE_PROFILE = "lane-impl";
-
-export function resolveProfileSettings(profile: string, addPlugins: string[], cwd: string, installed?: string[]): string | undefined {
-  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-  const settings = resolveProfileByName(profile, {
-    lane: "claudex",
-    addPlugins,
-    installed: installed ?? readEnabledPluginIds(homedir(), cwd, process.env.CLAUDE_CONFIG_DIR),
-    skillEntries: scanSkillCosts({ cwd, configDir }).entries,
-    configDir, cwd,
-  });
-  return settings === null ? undefined : JSON.stringify(settings);
-}
 
 const TEARDOWN_DEADLINE_MS = 45_000;
 

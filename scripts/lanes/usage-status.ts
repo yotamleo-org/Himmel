@@ -31,8 +31,7 @@
 // (a reading with no window attribution is incomparable across a weekly
 // reset) is now closed structurally: the probe captures resetsAt per
 // limit, and readCodexBankCache drops any limit whose window already reset.
-// spawn-claudex's dispatch preflight read the same file the same way and was
-// therefore refusing EVERY claudex dispatch; it now reads this cache too.
+// The codex dispatch preflight reads this cache too.
 // readCodexBank (sessions rollouts, quota-sources.ts) and scripts/lanes/bench/*
 // are DIFFERENT consumers of ~/.codex and are intentionally untouched here.
 // Do NOT read "mis-route" as "and then it falls through" (still
@@ -40,7 +39,7 @@
 // guard-implementor-dispatch.sh lane_funded() "skipping it, not refusing
 // toward it" — fires only on `spent`. A `funded` verdict does the OPPOSITE:
 // it refuses the in-process Agent dispatch and names that lane.
-// The codex funded threshold and spawn-claudex's refuse point are now ONE
+// The codex funded threshold and the dispatch refuse point are now ONE
 // value (funded-max-pct.mjs, default 90), so no 90-98% disagreement band
 // remains for codex; other banks keep their 99 default.
 import { spawnSync } from "node:child_process";

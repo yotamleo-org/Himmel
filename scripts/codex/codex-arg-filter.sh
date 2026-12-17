@@ -37,7 +37,7 @@ caf_context_window() {
 caf_set_context_tier() {
     local w
     if ! w="$(caf_context_window "$2")"; then
-        echo "$1: --context-tier must be one of 272k|353k|900k (got \"$2\"); see docs/tooling-catalog.md#claude-codex" >&2
+        echo "$1: --context-tier must be one of 272k|353k|900k (got \"$2\")" >&2
         return 1
     fi
     CAF_CONTEXT_TIER="$2"
