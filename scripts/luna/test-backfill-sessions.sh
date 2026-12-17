@@ -2428,6 +2428,161 @@ out44=$(bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" --project "$SB/
 assert_contains "missing folder: summary says so" "backfill: project folder not found for 1 --project path(s)" "$out44"
 assert_contains "missing folder: the other project is still counted" "backfill: new=1 " "$out44"
 
+_vh() { _sha256_str "$1" | cut -c1-16; }
+
+mk_repo() {
+    mkdir -p "$1/.claude"
+    printf '{"enabled":%s,"vault_path":"%s"}\n' "${3:-true}" "$2" > "$1/.claude/end-session-wiki.json"
+}
+
+mk_tx() {
+    local d esc
+    d="$1/$(printf '%s' "$2" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
+    mkdir -p "$d"
+    esc="$(printf '%s' "$2" | sed 's|\\|\\\\|g; s|/|\\/|g')"
+    sed "s|__CWD_PLACEHOLDER__|$esc|g" "$FIXTURE_DIR/$3" > "$d/$4.jsonl"
+}
+
+echo ""
+echo "Case 45: the early captured check keeps each session's decision (old path forced by a foreign vault in the ledger)"
+
+SB="$TMP_ROOT/case45"
+V45="$SB/vault"; R45="$SB/repo"; RD45="$SB/repo-off"; P45="$SB/projects"
+mkdir -p "$V45" "$P45/nonexistent-path-for-45"
+mk_repo "$R45" "$V45"
+mk_repo "$RD45" "$SB/never-written" false
+mk_tx "$P45" "$R45" fixture-normal.jsonl fresh-001
+mk_tx "$P45" "$R45" fixture-normal.jsonl vaultcap-001
+mk_tx "$P45" "$R45" fixture-normal.jsonl ledgercap-001
+mk_tx "$P45" "$R45" fixture-short.jsonl short-001
+mk_tx "$P45" "$RD45" fixture-normal.jsonl optout-001
+cp "$FIXTURE_DIR/fixture-orphaned.jsonl" "$P45/nonexistent-path-for-45/orphan-001.jsonl"
+write_content_note "$V45/sessions/2026/06/vaultcap.md" "vaultcap-001"
+printf '%s:ledgercap-001\n' "$(_vh "$V45")" > "$SB/ledger-new"
+{ cat "$SB/ledger-new"; printf '0000000000000000:foreign-001\n'; } > "$SB/ledger-old"
+
+for tx in "$P45"/*/*.jsonl; do
+    id="$(basename "$tx" .jsonl)"
+    folder="$(basename "$(dirname "$tx")")"
+    rm -rf "$SB/one"
+    mkdir -p "$SB/one/$folder"
+    cp "$tx" "$SB/one/$folder/"
+    for mode in old new; do
+        cp "$SB/ledger-$mode" "$SB/state-$mode.json"
+        full="$(LUNA_VAULT_PATH="$V45" bash "$BACKFILL" --all --dry-run --projects-dir "$SB/one" \
+            --state-file "$SB/state-$mode.json" --vault-registry /dev/null 2>&1)"
+        printf '%s\n' "$full" | grep '^backfill: new=' > "$SB/line-$mode"
+        printf '%s\n' "$full" | sed -n 's/.* unopened=//p' > "$SB/unopened-$mode"
+    done
+    line_old="$(cat "$SB/line-old")"; line_new="$(cat "$SB/line-new")"
+    unopened_old="$(cat "$SB/unopened-old")"; unopened_new="$(cat "$SB/unopened-new")"
+    if [ -n "$line_new" ] && [ "$line_old" = "$line_new" ]; then
+        pass "parity: $id decided the same on both paths"
+    else
+        fail "parity: $id differs" "old: $line_old | new: $line_new"
+    fi
+    assert_contains "parity: $id counted as expected" "$(case "$id" in
+        fresh-001) echo 'new=1 ' ;;
+        vaultcap-001) echo 'already-in-vault=1 ' ;;
+        ledgercap-001) echo 'already-in-ledger=1 ' ;;
+        short-001) echo 'under-min=1 ' ;;
+        optout-001) echo 'opt-out-skip=1 ' ;;
+        orphan-001) echo 'orphaned-skip=1 ' ;;
+    esac)" "$line_new"
+    want=0
+    case "$id" in vaultcap-001|ledgercap-001) want=1 ;; esac
+    if [ "$unopened_new" = "$want" ] && [ "$unopened_old" = "0" ]; then
+        pass "parity: $id unopened=$want on the early path, 0 on the forced old path"
+    else
+        fail "parity: $id unopened counters wrong" "new=$unopened_new old=$unopened_old"
+    fi
+done
+
+echo ""
+echo "Case 46: a captured transcript is never opened (junk content would be refused if it were)"
+
+SB="$TMP_ROOT/case46"
+V46="$SB/vault"; R46="$SB/repo"; P46="$SB/projects"
+mkdir -p "$V46" "$P46"
+mk_repo "$R46" "$V46"
+mk_tx "$P46" "$R46" fixture-normal.jsonl fresh-001
+D46="$P46/$(printf '%s' "$R46" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
+for n in vaultjunk-001 ledgerjunk-001 nuljunk-001 openedjunk-001; do
+    printf 'not a transcript\n' > "$D46/$n.jsonl"
+done
+write_content_note "$V46/sessions/2026/06/vaultjunk.md" "vaultjunk-001"
+mkdir -p "$V46/sessions/2026/06"
+printf -- '---\nsession_id: nuljunk-001\n---\n\0\n' > "$V46/sessions/2026/06/nul.md"
+printf '%s:ledgerjunk-001\n' "$(_vh "$V46")" > "$SB/state.json"
+
+out46=$(LUNA_VAULT_PATH="$V46" bash "$BACKFILL" --project "$R46" --dry-run --projects-dir "$P46" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "never-opened: summary counts 3 captured, 1 new, 1 refused when opened" \
+    "backfill: new=1 already-in-ledger=1 already-in-vault=2 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out46"
+assert_contains "never-opened: unopened counter shows the three" "captured=3 under-length=0 empty=0 out-of-scope=1" "$out46"
+assert_contains "never-opened: unopened=3" "unopened=3" "$out46"
+
+echo ""
+echo "Case 47: the same session id in two folders, one vault (real run)"
+
+SB="$TMP_ROOT/case47"
+V47="$SB/vault"; RA47="$SB/repo-a"; RB47="$SB/repo-b"; P47="$SB/projects"
+mkdir -p "$V47" "$P47"
+mk_repo "$RA47" "$V47"; mk_repo "$RB47" "$V47"
+mk_tx "$P47" "$RA47" fixture-normal.jsonl shared-001
+mk_tx "$P47" "$RB47" fixture-normal.jsonl shared-001
+out47=$(LUNA_VAULT_PATH="$V47" bash "$BACKFILL" --all --projects-dir "$P47" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "same id twice: one import, one already captured" "backfill: new=1 already-in-ledger=1 " "$out47"
+N47="$(find "$V47/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$N47" = "1" ]; then
+    pass "same id twice: one note written"
+else
+    fail "same id twice: expected 1 note, got $N47" "$out47"
+fi
+
+echo ""
+echo "Case 48: id captured in only one of two registered vaults is not skipped"
+
+SB="$TMP_ROOT/case48"
+VA48="$SB/vaultA"; VB48="$SB/vaultB"; RA48="$SB/repo-a"; RB48="$SB/repo-b"; P48="$SB/projects"
+mkdir -p "$VA48" "$VB48" "$P48"
+mk_repo "$RA48" "$VA48"; mk_repo "$RB48" "$VB48"
+printf '{"vaults":{"luna":"%s","b":"%s"}}\n' "$VA48" "$VB48" > "$SB/registry.json"
+mk_tx "$P48" "$RB48" fixture-normal.jsonl only-in-a-001
+mk_tx "$P48" "$RA48" fixture-normal.jsonl in-both-001
+write_content_note "$VA48/sessions/2026/06/a.md" "only-in-a-001"
+write_content_note "$VA48/sessions/2026/06/both.md" "in-both-001"
+write_content_note "$VB48/sessions/2026/06/both.md" "in-both-001"
+out48=$(LUNA_VAULT_PATH="$VA48" bash "$BACKFILL" --all --projects-dir "$P48" --state-file "$SB/state.json" \
+    --vault-registry "$SB/registry.json" 2>&1)
+assert_contains "two vaults: only the id captured everywhere is skipped unopened" "unopened=1" "$out48"
+assert_contains "two vaults: the id captured in one vault imports into the other" "backfill: new=1 already-in-ledger=0 already-in-vault=1 " "$out48"
+N48B="$(find "$VB48/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$N48B" = "2" ]; then
+    pass "two vaults: vault B gained exactly the one import"
+else
+    fail "two vaults: vault B has $N48B notes, expected 2" "$out48"
+fi
+
+echo ""
+echo "Case 49: progress on stderr, outcome counters on stdout, vault unresolved counted"
+
+SB="$TMP_ROOT/case49"
+V49="$SB/vault"; R49="$SB/repo"; RU49="$SB/repo-unresolved"; P49="$SB/projects"
+mkdir -p "$V49" "$P49" "$SB/home" "$RU49/.claude"
+mk_repo "$R49" "$V49"
+printf '{"enabled":true}\n' > "$RU49/.claude/end-session-wiki.json"
+mk_tx "$P49" "$R49" fixture-normal.jsonl fresh-001
+mk_tx "$P49" "$R49" fixture-short.jsonl short-001
+mk_tx "$P49" "$RU49" fixture-normal.jsonl unresolved-001
+LUNA_VAULT_PATH='' HOME="$SB/home" BACKFILL_PROGRESS_SECS=0 bash "$BACKFILL" --all --projects-dir "$P49" \
+    --state-file "$SB/state.json" --vault-registry /dev/null >"$SB/out" 2>"$SB/err"
+assert_contains "progress: stderr carries the last progress line" "backfill: progress 3/3 files, new=1" "$(cat "$SB/err")"
+assert_not_contains "progress: stdout carries no progress line" "backfill: progress" "$(cat "$SB/out")"
+assert_contains "outcomes: every outcome has its own counter" \
+    "backfill: outcomes captured=0 under-length=1 empty=0 out-of-scope=0 opted-out=0 unresolved=1 orphaned=0 new=1 unopened=0" "$(cat "$SB/out")"
+
 echo ""
 echo "===================================="
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
