@@ -10,7 +10,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lib/usage-preflight.sh ] || fail "no usage-preflight at this ref"
 [ -f scripts/lib/test-bank-preflight.sh ] || fail "no bank-preflight suite at this ref"
 
-echo "1. bash scripts/lib/test-bank-preflight.sh"
+echo "1. run the suite: bash scripts/lib/test-bank-preflight.sh (full run)"
 out="$(bash scripts/lib/test-bank-preflight.sh 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^(FAIL|[0-9]+ FAILED)' | cut -c1-120
