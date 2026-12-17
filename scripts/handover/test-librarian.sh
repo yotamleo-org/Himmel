@@ -649,5 +649,51 @@ echo "timing: apply of 3,000 files took $((T1 - T0))s"
 check "and the timed apply exits 0" 0 "$APPLY_RC"
 check "and the bucket top level shrank" yes "$([ "$(count_top "$FB")" -lt 10 ] && echo yes || echo no)"
 
+fresh
+SX="$W/sx"; mkdir -p "$SX/2026/10" "$SX/2026/09" "$SX/2026/_hold" "$SX/_archive/2026/10" "$SX/outside" "$SX/2026/1x"
+M60="$(ym 60)"; mkdir -p "$SX/_archive/$M60"
+sx() { printf '# s\n' > "$SX/$1"; age "$2" "$SX/$1"; }
+sx top-old.md 60; sx 2026/10/nested-old.md 60; sx 2026/09/other-old.md 61; sx 2026/10/nested-young.md 5
+sx 2026/10/_skip.md 60; sx 2026/_hold/held.md 60; sx 2026/1x/bad.md 60; sx 2026/10/notes.txt 60
+sx _archive/2026/10/archived.md 400; sx 2026/10/clash.md 60; sx "_archive/$M60/clash.md" 60
+sx 2026/10/untracked.md 60; sx outside/escaped.md 60
+sx 2026/10/locked.md 60; sx "2026/10/lock ed é.md" 60
+for lp in "$SX/2026/10/locked.md" "$SX/2026/10/lock ed é.md"; do
+  mkdir -p "$FR/.locks/queue/$(bash "$QL" slugs "$FR" "$lp" | cut -f1).lock"
+done
+ln -s "$SX/outside" "$SX/2026/11"; ln -s "$SX/outside/escaped.md" "$SX/2026/10/link.md"
+git -C "$SX" init -q . && git -C "$SX" add -A && git -C "$SX" reset -q -- 2026/10/untracked.md
+git -C "$SX" -c user.email=t@t -c user.name=t commit -q -m seed
+seal
+slib() { LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$HIM" LIBRARIAN_PROC_DIR="$FP" bash "${LH_SUT:-$SUT}" --root "$FR" --bucket "$FB" --sessions-dir "$SX" --mirror "$MIR" "$@" 2>&1; }
+tree_sum() { find "$SX" -name .git -prune -o -printf '%p %y %T@\n' | LC_ALL=C sort | sha256sum; }
+T_BEFORE="$(tree_sum)"; G_BEFORE="$(git -C "$SX" status --porcelain)"
+out="$(slib)"
+check "session scan: a dry run lists a note in a month folder" yes "$(grep -q "^MOVE $SX/2026/10/nested-old.md -> .* reason=session-aged" <<< "$out" && echo yes || echo no)"
+check "session scan: a dry run lists a note in another month folder" yes "$(grep -q "^MOVE $SX/2026/09/other-old.md " <<< "$out" && echo yes || echo no)"
+check "session scan: a dry run still lists the top-level note" yes "$(grep -q "^MOVE $SX/top-old.md " <<< "$out" && echo yes || echo no)"
+check "session scan: a young nested note is not listed" 0 "$(grep -c 'nested-young' <<< "$out")"
+check "session scan: _archive is not walked" 0 "$(grep -c 'archived.md' <<< "$out")"
+check "session scan: an underscore folder is not walked" 0 "$(grep -c '_hold' <<< "$out")"
+check "session scan: an underscore file is not listed" 0 "$(grep -c '_skip' <<< "$out")"
+check "session scan: a folder that is not a two-digit month is not walked" 0 "$(grep -c '2026/1x' <<< "$out")"
+check "session scan: a symlinked month folder is not followed" 0 "$(grep -c 'escaped' <<< "$out")"
+check "session scan: a symlinked note is not listed" 0 "$(grep -c 'link.md' <<< "$out")"
+check "session scan: a non-markdown file is not listed" 0 "$(grep -c 'notes.txt' <<< "$out")"
+check "session scan: an untracked nested note is skipped" yes "$(grep -q "^SKIP untracked $SX/2026/10/untracked.md" <<< "$out" && echo yes || echo no)"
+check "session scan: a note whose name is taken in the destination is a clash" yes "$(grep -q "^SKIP clash $SX/2026/10/clash.md" <<< "$out" && echo yes || echo no)"
+check "session scan: a locked nested note is kept" 2 "$(grep -c "^SKIP locked $SX/2026/10/lock" <<< "$out")"
+check "session scan: the summary counts session notes apart from handover files" yes "$(grep -q '^librarian: dry-run would-move=0 session-notes=3 ' <<< "$out" && echo yes || echo no)"
+check "session scan: a dry run writes nothing" "$T_BEFORE" "$(tree_sum)"
+check "session scan: a dry run leaves the index alone" "$G_BEFORE" "$(git -C "$SX" status --porcelain)"
+check "session scan: the dry run reports its folder count on stderr" yes "$(grep -q '^sessions: scanning 3 folders' <<< "$out" && echo yes || echo no)"
+slib --apply >/dev/null
+check "session scan apply: a nested note moved to the archive month" yes "$(here "$SX/_archive/$M60/nested-old.md")"
+check "session scan apply: it left its month folder" no "$(here "$SX/2026/10/nested-old.md")"
+check "session scan apply: the clashing note stayed" yes "$(here "$SX/2026/10/clash.md")"
+check "session scan apply: the symlinked month's note stayed" yes "$(here "$SX/outside/escaped.md")"
+out="$(slib --apply)"
+check "session scan apply: a second apply moves no session note" yes "$(grep -q '^librarian: apply moved=0 session-notes=0 ' <<< "$out" && echo yes || echo no)"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
