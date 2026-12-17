@@ -2590,18 +2590,25 @@ assert_contains "outcomes: every outcome has its own counter" \
     "backfill: outcomes captured=0 under-length=1 empty=0 out-of-scope=0 opted-out=0 unresolved=1 orphaned=0 new=1 unparsed=0" "$(cat "$SB/out")"
 
 echo ""
-echo "Case 50: a folder not named after its first working directory takes the old path"
+echo "Case 50: two repos with different vaults in one project folder each follow their own vault"
 
 SB="$TMP_ROOT/case50"
-V50="$SB/vault"; R50="$SB/repo"; P50="$SB/projects"
-mkdir -p "$V50" "$P50/not-the-slug-of-the-cwd"
-mk_repo "$R50" "$V50"
-printf '{"cwd":"%s"}\nnot a transcript\n' "$R50" > "$P50/not-the-slug-of-the-cwd/vaultjunk-001.jsonl"
-write_content_note "$V50/sessions/2026/06/vaultjunk.md" "vaultjunk-001"
-out50=$(LUNA_VAULT_PATH="$V50" bash "$BACKFILL" --all --dry-run --projects-dir "$P50" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
-assert_contains "slug mismatch: the transcript is parsed and refused, not skipped" "scope-skip=1" "$out50"
-assert_contains "slug mismatch: nothing counted unparsed" "unparsed=0" "$out50"
+VA50="$SB/vaultA"; VB50="$SB/vaultB"; RA50="$SB/repo-a"; RB50="$SB/repo-b"; P50="$SB/projects"
+mkdir -p "$VA50" "$VB50" "$P50/shared-folder"
+mk_repo "$RA50" "$VA50"; mk_repo "$RB50" "$VB50"
+printf '{"cwd":"%s"}\nnot a transcript\n' "$RA50" > "$P50/shared-folder/a-001.jsonl"
+sed "s|__CWD_PLACEHOLDER__|$RB50|g" "$FIXTURE_DIR/fixture-normal.jsonl" > "$P50/shared-folder/b-001.jsonl"
+write_content_note "$VA50/sessions/2026/06/a.md" "a-001"
+write_content_note "$VA50/sessions/2026/06/b.md" "b-001"
+out50=$(LUNA_VAULT_PATH="$VA50" bash "$BACKFILL" --all --projects-dir "$P50" --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "shared folder: a-001 skipped in its own vault, b-001 imported into its own" "backfill: new=1 already-in-ledger=0 already-in-vault=1 " "$out50"
+assert_contains "shared folder: only a-001 left unparsed" "unparsed=1" "$out50"
+N50B="$(find "$VB50/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$N50B" = "1" ]; then
+    pass "shared folder: vault B gained b-001"
+else
+    fail "shared folder: vault B has $N50B notes, expected 1" "$out50"
+fi
 
 echo ""
 echo "===================================="

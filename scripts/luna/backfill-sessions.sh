@@ -1225,25 +1225,19 @@ _bump_counter() {
 }
 
 EARLY_CHECK="${BACKFILL_EARLY_CHECK:-1}"
-EARLY_FOLDER=""
-EARLY_FOLDER_OK=0
+EARLY_CWD=""
+EARLY_CWD_OK=0
 EARLY_VAULT_ROOT=""
 EARLY_VAULT_HASH=""
 LAST_FOLDER=""
 LAST_FOLDER_RC=0
 
-_early_probe_folder() {
-    local jl="$1" cwd_raw cwd repo_config="" git_top="" cfg_arg vault_root folder_dir
+_early_resolve_cwd() {
+    local cwd cwd_raw="$1" repo_config="" git_top="" cfg_arg vault_root
     EARLY_VAULT_ROOT=""
     EARLY_VAULT_HASH=""
-    cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"  # read-sink-ok: a transcript path from the scanned projects folder, only its first 64 KB is read
-    cwd_raw="${cwd_raw#\"cwd\":\"}"
-    cwd_raw="${cwd_raw%\"}"
-    [ -n "$cwd_raw" ] || return 1
     cwd="$(_norm_path "$cwd_raw")"
     _path_is_valid_abs "$cwd" || return 1
-    folder_dir="${jl%/*}"
-    [ "$(_path_to_slug "$cwd")" = "${folder_dir##*/}" ] || return 1
     _folder_is_allowed "$cwd" || return 1
     if _cwd_is_opted_out "$cwd"; then
         return 1
@@ -1267,6 +1261,22 @@ _early_probe_folder() {
     case "$vault_root" in "~/"*) vault_root="$_HOME/${vault_root#\~/}" ;; esac
     EARLY_VAULT_ROOT="$vault_root"
     EARLY_VAULT_HASH="$(_vault_hash "$vault_root")"
+}
+
+_early_probe() {
+    local jl="$1" cwd_raw
+    cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"  # read-sink-ok: a transcript path from the scanned projects folder, only its first 64 KB is read
+    cwd_raw="${cwd_raw#\"cwd\":\"}"
+    cwd_raw="${cwd_raw%\"}"
+    [ -n "$cwd_raw" ] || return 1
+    if [ "$cwd_raw" != "$EARLY_CWD" ]; then
+        EARLY_CWD="$cwd_raw"
+        EARLY_CWD_OK=0
+        if _early_resolve_cwd "$cwd_raw"; then
+            EARLY_CWD_OK=1
+        fi
+    fi
+    [ "$EARLY_CWD_OK" = "1" ]
 }
 
 _early_captured() {
@@ -1315,16 +1325,9 @@ _process_one() {
     fi
 
     if [ "$harness" = "claude" ] && [ "$EARLY_CHECK" = "1" ]; then
-        if [ "$jl_dir" != "$EARLY_FOLDER" ]; then
-            EARLY_FOLDER="$jl_dir"
-            EARLY_FOLDER_OK=0
-            if _early_probe_folder "$jl"; then
-                EARLY_FOLDER_OK=1
-            fi
-        fi
         local early_id="${jl##*/}"
         early_id="${early_id%.jsonl}"
-        if [ "$EARLY_FOLDER_OK" = "1" ] && [ -n "$early_id" ] && _early_captured "$early_id"; then
+        if [ -n "$early_id" ] && _early_probe "$jl" && _early_captured "$early_id"; then
             return 0
         fi
     fi

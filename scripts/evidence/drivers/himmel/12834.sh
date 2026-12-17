@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a backfill dry run decides "already captured" before it parses a transcript, prints progress on stderr, and reports each outcome in its own counter.
 # not-shown: a real Claude Code project store, which a synthetic one stands in for; the full-store run time, measured later on the station; macOS
-# mutate: scripts/luna/backfill-sessions.sh:1268
+# mutate: scripts/luna/backfill-sessions.sh:1262
 set -uo pipefail
 umask 077
 
