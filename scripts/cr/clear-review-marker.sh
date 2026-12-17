@@ -509,6 +509,16 @@ esac
 cr_floor_fallback=$(printf '%s' "${CR_FLOOR_FALLBACK:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 fi
 
+sf_line="mode=none family=none"
+if [ -f "$SCRIPT_DIR/single-family.sh" ]; then
+    sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+case "$sf_mode:$sf_family" in
+    declared:claude|declared:gemini|declared:codex|fallback:claude|none:none|invalid:none) ;;
+    *) sf_mode=invalid; sf_family=none ;;
+esac
+
 command -v node >/dev/null 2>&1 || {
     echo "clear-cr-marker: required tool 'node' not on PATH (cannot read the CR ledger) — refusing." >&2
     audit "REFUSED reason=no-node branch=$branch sha=$tip"
@@ -1348,6 +1358,13 @@ floor_provenance_ok() {
     if ! _got=$(node "$SCRIPT_DIR/claude-floor.mjs" verify "$_art" 2>&1); then
         floor_provenance_why="${_got#claude-floor: }"; return 1
     fi
+    if [ -n "${1:-}" ]; then
+        _got=$(ART="$_art" node -e '
+          try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
+                console.log(String(a.model) + " " + String(a.family));
+          } catch (_) { console.log(""); }' 2>/dev/null)
+        [ "$_got" = "$1-floor $1" ] || { floor_provenance_why="floor artifact is labelled '$_got', not '$1-floor $1'"; return 1; }
+    fi
     return 0
 }
 if [ -n "$applied_amends" ]; then
@@ -1380,8 +1397,21 @@ fi
 
 clear_basis=""
 cleared_via_floor=0
+declared_single=0
 
-if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
+if [ "$sf_mode" = declared ]; then
+    floor_provenance_why=""
+    if ! floor_provenance_ok "$sf_family"; then
+        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
+        audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
+        exit 14
+    fi
+    echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+    audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
+    cleared_via_floor=1
+    declared_single=1
+    clear_basis=" via=${sf_family}-floor same_model=1"
+elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
    { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
     floor_provenance_why=""
     if [ "$family_mode" = family ]; then
@@ -1414,7 +1444,7 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
 fi
 
 case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;; esac
-if [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
+if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     exit 14
@@ -2088,7 +2118,9 @@ if [ "$stale_marker" -eq 1 ]; then
 else
     audit "CLEARED branch=$branch sha=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"
 fi
-if [ "${cleared_via_floor:-0}" = "1" ]; then
+if [ "${declared_single:-0}" = "1" ]; then
+    echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE DECLARED SINGLE-FAMILY FLOOR ($sf_family): a context-free ${sf_family} floor review cleared it, NOT a cross-model critic. Safe to gh pr create."
+elif [ "${cleared_via_floor:-0}" = "1" ]; then
     floor_clear_alert || true
     echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE SAME-MODEL FLOOR: a context-free Claude floor review cleared it, NOT a cross-model critic (unlocked by ${exhausted_lanes:-none}). The shared-model blind spot is uncovered at this SHA — say so wherever this PR's review coverage is reported. Safe to gh pr create."
 else

@@ -361,6 +361,12 @@ ceilings_header() {
     return 0
 }
 
+sf_line="mode=none family=none"
+if [ -f "$HIMMEL_ROOT/scripts/cr/single-family.sh" ]; then
+    sf_line=$(bash "$HIMMEL_ROOT/scripts/cr/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+
 if [ "${CR_PROFILE:-}" = "none" ]; then
     echo "claude-only review (CR_PROFILE=none)"
     ceilings_header
@@ -369,6 +375,9 @@ elif [ "$diff_rc" -ne 0 ]; then
     ceilings_header
 elif [ -z "$diff_out" ]; then
     echo "empty diff - critic panel skipped"
+    ceilings_header
+elif [ "$sf_mode" = declared ]; then
+    echo "panel-first-pass: single-family mode=declared family=$sf_family panel=skipped - the cross-family critic panel is not run; review is the ${sf_family}-floor (scripts/cr/single-family.sh)"
     ceilings_header
 else
     if [ -n "$PR" ]; then

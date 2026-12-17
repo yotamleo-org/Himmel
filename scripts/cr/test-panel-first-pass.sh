@@ -1915,6 +1915,50 @@ assert_lacks "$(cat "$tmp/pf-copy" 2>/dev/null)" "[pre-existing]" "PF I1 the sco
 
 unset HIMMEL_CR_PREFILTER_MODE
 
+cp "$HERE/single-family.sh" "$fx/scripts/cr/single-family.sh"
+sf_home="$tmp/sf-home"
+mkdir -p "$sf_home/.himmel"
+sf_run() {
+    rm -f "$CALL_LOG" "$tmp/err"
+    sf_out="$( (cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" "$@" bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; sf_rc=$?
+    sf_err="$(cat "$tmp/err")"
+}
+for sf_fam in claude gemini codex; do
+    printf '{"policy":{"CR_SINGLE_FAMILY":"%s"}}\n' "$sf_fam" > "$sf_home/.himmel/config.json"
+    sf_run
+    if [ "$sf_rc" -eq 0 ]; then ok "SF $sf_fam declared exits 0"; else bad "SF $sf_fam declared exit (got $sf_rc)"; fi
+    assert_has "$sf_out" "single-family mode=declared family=$sf_fam panel=skipped" "SF $sf_fam declared prints the structured status line"
+    if [ -f "$CALL_LOG" ]; then bad "SF $sf_fam declared: the cross-family panel was invoked"; else ok "SF $sf_fam declared: the cross-family panel is skipped"; fi
+    assert_lacks "$sf_err" "critic panel unavailable" "SF $sf_fam declared: no doomed panel retry noise"
+done
+
+printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+assert_has "$sf_out" "single-family mode=declared family=codex panel=skipped" "SF CR_FLOOR_FALLBACK=codex-only declares codex"
+if [ -f "$CALL_LOG" ]; then bad "SF codex-only: the panel was invoked"; else ok "SF codex-only: the panel is skipped"; fi
+
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ -f "$CALL_LOG" ]; then ok "SF claude-only fallback keeps running the panel"; else bad "SF claude-only fallback must still run the panel"; fi
+assert_lacks "$sf_out" "single-family mode=declared" "SF claude-only fallback prints no declared line"
+
+printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ -f "$CALL_LOG" ]; then ok "SF nothing declared runs the panel"; else bad "SF nothing declared must run the panel"; fi
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"gpt"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ -f "$CALL_LOG" ]; then ok "SF an invalid family runs the panel (fail closed)"; else bad "SF an invalid family must run the panel"; fi
+assert_lacks "$sf_out" "single-family mode=declared" "SF an invalid family prints no declared line"
+
+printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
+sf_run CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=gemini-only
+if [ -f "$CALL_LOG" ]; then ok "SF process env cannot declare a family"; else bad "SF process env must not skip the panel"; fi
+
+rm -f "$sf_home/.himmel/config.json"
+sf_run
+if [ -f "$CALL_LOG" ]; then ok "SF no config file runs the panel"; else bad "SF no config file must run the panel"; fi
+
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"
 if [ -z "$_new_tmp" ]; then
