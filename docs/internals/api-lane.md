@@ -580,6 +580,16 @@ Costs are whole micro-dollars, rounded up.
 refused. To add or change a model, edit that file from the pricing page and update `as_of`; a rate may have at
 most three decimal places.
 
+### The router's fallback from a spent Codex bank
+
+`route.mjs ask` returns lane `openai-api` for kinds `review`, `critic-spec`, `critic-plan`, `judge` and `consult`
+when the ask names Codex (`--provider openai-codex` or a `codex-t3` lane), that subscription bank reads spent, and
+all of these hold: `--class` names a corpus the egress matrix opens to `openai-api` (only `himmel-code`),
+`HIMMEL_API_LANE=on` and `HIMMEL_OPENAI_ACCOUNT` are already set, and the roster and ledger show credit. The router
+sets none of them. Otherwise the refusal names both banks. The answer's `api_fallback` field gives the launcher and
+its limits. The router does not check the key file; the launcher refuses a missing key. A refused or failed API call
+never moves to a subscription.
+
 ### Not in this lane yet
 
 There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch

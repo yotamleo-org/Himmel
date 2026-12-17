@@ -13,13 +13,17 @@ import { fileURLToPath } from 'node:url';
 import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankCache } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
-import { apiJudgeEligible, applyLanePolicy, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
+import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
 import { loadTrust } from './cloud-route.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
 const modelData = await import('../models/model-data.mjs').catch((e) => {
+  if (e.code === 'ERR_MODULE_NOT_FOUND') return null;
+  throw e;
+});
+const creditLedger = await import('../lib/api-credit-state.mjs').catch((e) => {
   if (e.code === 'ERR_MODULE_NOT_FOUND') return null;
   throw e;
 });
@@ -689,6 +693,78 @@ function startClass(table, registry, base, ask) {
   return { cls, effort };
 }
 
+const OPENAI_API_KINDS = ['review', 'critic-spec', 'critic-plan', 'judge', 'consult'];
+
+const wantsCodex = (ask) => ask.provider === 'openai-codex' || String(ask.named_lane ?? '').startsWith('codex-t3');
+
+export function readOpenaiApi(env = process.env) {
+  const no = (reason) => ({ ok: false, reason });
+  if (!creditLedger) return no('the credit ledger library is missing');
+  if (env.HIMMEL_API_LANE !== 'on') return no('the api lane is OFF (HIMMEL_API_LANE is not on)');
+  const letter = env.HIMMEL_OPENAI_ACCOUNT;
+  if (!creditLedger.ACCOUNTS.includes(letter)) return no('HIMMEL_OPENAI_ACCOUNT names no account');
+  const base = {
+    ...env,
+    HIMMEL_API_ACCOUNT: letter,
+    HIMMEL_API_CREDIT_CONFIG: env.HIMMEL_OPENAI_CREDIT_CONFIG || join(homedir(), '.himmel/state/api-credit-openai/config.json'),
+    HIMMEL_API_SNAPSHOT_OPTIONAL: '1',
+  };
+  delete base.HIMMEL_API_CREDIT_STATE;
+  const roster = creditLedger.configuredAccount(base);
+  if (roster.verdict) return no(`roster: ${roster.reason}`);
+  const state = creditLedger.creditState('status', {}, { ...base, HIMMEL_API_CREDIT_SNAPSHOT: join(dirname(roster.ledger_path), 'snapshot.json') });
+  if (state.verdict !== 'PROCEED') return no(`ledger: ${state.reason ?? state.verdict}`);
+  if (state.marked_exhausted) return no(`account ${letter} is marked out of credit`);
+  if (state.key_rejected_at) return no(`account ${letter} had its key rejected`);
+  if (!(Number(state.available_est_usd) > 0)) return no(`account ${letter} has no credit left under its cap`);
+  return { ok: true, account: letter };
+}
+
+function openaiApiRoute(table, registry, ask, { cls, effort, chainName }) {
+  const asked = String(ask.caller_model ?? '').startsWith('gpt-') ? ask.caller_model : null;
+  const pick = resolveModel(registry, { lane: 'codex-t3', modelClass: cls, chain: chainName, effort, model: asked, kind: ask.kind, liftFloor: true });
+  if (pick.refusal) return { why: pick.next };
+  const wanted = pick.effort_resolved === 'persistent' ? 'xhigh' : pick.effort_resolved;
+  if (ask.kind !== 'judge') return { pick, effort: wanted };
+  const rank = (c) => table.classes.indexOf(c);
+  const needed = Math.max(rank(cls), rank('deep'));
+  const sent = ['high', 'xhigh'].find((e) => EFFORT_ORDER.indexOf(e) >= EFFORT_ORDER.indexOf(wanted) &&
+    rank(effectiveJudgeClass('openai', pick.model, e, registry)) >= needed);
+  return sent ? { pick, effort: sent } : { why: `${pick.model} has no judge effort for class ${cls}` };
+}
+
+const API_JUDGE_USE = {
+  launcher: 'bash scripts/api-lane/judge-call.sh',
+  limits: 'one question: read-only Read, Glob and Grep on the reviewed commit when that commit is in the checkout, else tool-free with the whole evidence pack in the question; no edits, no commands',
+};
+const API_ONE_SHOT_USE = {
+  launcher: 'node scripts/api-lane/openai-api.mjs',
+  limits: 'tool-free one-shot: the prompt carries the whole evidence pack; no edits, no commands',
+};
+
+function openaiApiFallback(table, registry, ask, snapshot, lane, at) {
+  const api = snapshot?.openaiApi;
+  if (!lane.bank_refuse || !api || !OPENAI_API_KINDS.includes(ask.kind) || !wantsCodex(ask)) return null;
+  if (!api.ok) return { why: api.reason };
+  const cooling = ['openai', 'openai-api'].find((p) => snapshot.cooldowns?.[p]);
+  if (cooling) return { why: `provider ${cooling} is on cooldown` };
+  if (['openai-codex', 'openai', 'openai-api'].includes(ask.exclude_family)) return { why: `family ${ask.exclude_family} is excluded` };
+  const { why, pick, effort } = openaiApiRoute(table, registry, ask, at);
+  if (why) return { why };
+  return {
+    lane: { lane: 'openai-api', model: pick.model, alias: pick.model, bank: 'open' },
+    resolved: { ...pick, provider: 'openai-api', effort_resolved: effort, effort_sent: effort },
+    extra: { api_fallback: { from: 'openai-codex', because: lane.bank_refuse, ...(ask.kind === 'judge' ? API_JUDGE_USE : API_ONE_SHOT_USE) } },
+  };
+}
+
+function resolveRouted(registry, lane, { selection, cls, chainName, effort, ruleId, refuse, snapshot }) {
+  const resolved = lane.laneId
+    ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named), kind: selection.kind, liftFloor: true })
+    : { provider: null, effort_resolved: effort ?? null, effort_sent: effort ?? null, clamped: false, floor_raised: false, ranked: false, evidence: null };
+  return { resolved, error: checkResolvedLane(selection, lane, resolved, ruleId, refuse, snapshot) };
+}
+
 function decideOne(table, snapshot, ask, registry) {
   const tv = table.version;
   const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
@@ -742,14 +818,14 @@ function decideOne(table, snapshot, ask, registry) {
     selection = { ...selection, provider: ask.exclude_family, exclude_family: null };
     lane = pickLane(table, registry, snapshot, chainName, cls, selection);
   }
+  const fell = openaiApiFallback(table, registry, ask, snapshot, lane, { cls, effort, chainName });
+  if (fell?.why) return refuse('bank-spent', `${lane.bank_refuse} (openai-codex subscription bank); OpenAI API bank also unavailable: ${fell.why}`, base.id);
+  if (fell) lane = fell.lane;
   if (lane.bank_refuse || lane.no_model || lane.refuse) {
     return lane.bank_refuse ? refuse('bank-spent', lane.bank_refuse, base.id) : refuse(lane.no_model ? 'no-model-for-class' : 'no-lane', lane.no_model ?? lane.refuse, base.id);
   }
-  const resolved = lane.laneId
-    ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named), kind: ask.kind, liftFloor: true })
-    : { provider: null, effort_resolved: effort ?? null, effort_sent: effort ?? null, clamped: false, floor_raised: false, ranked: false, evidence: null };
-  const resolvedErr = checkResolvedLane(selection, lane, resolved, base.id, refuse, snapshot);
-  if (resolvedErr) return resolvedErr;
+  const { resolved, error } = fell ?? resolveRouted(registry, lane, { selection, cls, chainName, effort, ruleId: base.id, refuse, snapshot });
+  if (error) return error;
 
   if (moved && !claudeLanes(registry).some((l) => l.id === lane.laneId)) moved = false;
   const fallback = ask.exclude_family && !selection.exclude_family;
@@ -774,6 +850,7 @@ function decideOne(table, snapshot, ask, registry) {
   };
   for (const k of ['provider', 'effort_sent', 'clamped', 'ranked', 'evidence']) answer[k] = resolved[k];
   if (fallback) answer.same_family_fallback = true;
+  Object.assign(answer, fell?.extra);
   if (lane.bank) answer.bank = lane.bank;
   if (lane.bank_note) answer.bank_note = lane.bank_note;
   if (to) answer.step = { from, to, authority: step.authority, pointer: step.pointer };
@@ -868,6 +945,12 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
       ]));
     }
     snapshot.lanes[rawLane.id] = entry;
+  }
+  if (OPENAI_API_KINDS.includes(ask.kind) && wantsCodex(ask)) {
+    const verdict = evaluate(matrix, corpus, 'openai-api', 'inference').verdict;
+    snapshot.openaiApi = verdict === 'allow' || verdict === 'allow+log'
+      ? (deps.openaiApi ?? readOpenaiApi(deps.env ?? process.env))
+      : { ok: false, reason: `egress refuses class ${corpus || '(none stated; pass --class)'} on openai-api` };
   }
   if (cooling.size) {
     snapshot.cooldowns = Object.fromEntries(cooling);
