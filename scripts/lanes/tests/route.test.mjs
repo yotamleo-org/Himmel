@@ -1060,10 +1060,10 @@ test('verify --helper accepts evidence text with or without ticket context', () 
 });
 
 test('a named lane needs the model the caller names', () => {
-  const lanes = { ...snap().lanes, claudex: lane() };
-  assert.equal(decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex' }).refusal, 'no-lane');
-  const r = decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex', caller_model: 'x1' });
-  assert.deepEqual([r.lane, r.model, r.ranked], ['claudex', 'x1', false]);
+  const lanes = { ...snap().lanes, 'codex-exec': lane() };
+  assert.equal(decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'codex-exec' }).refusal, 'no-lane');
+  const r = decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'codex-exec', caller_model: 'x1' });
+  assert.deepEqual([r.lane, r.model, r.ranked], ['codex-exec', 'x1', false]);
 });
 
 test('a launch model verifies only as the table model or a prefix of its id; a lookalike or another version is a difference', () => {
@@ -1606,7 +1606,7 @@ test('chief verification uses the active floor, admits top escalation and return
 test('explicit instance profiles verify against their driver catalog', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
   const verify = (instance, model) => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', 'high', '--instance', instance], env));
-  for (const instance of ['CODEX_relay', 'claudex', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
+  for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
     assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
   }
   assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
@@ -1999,9 +1999,9 @@ test('an api-chain ask with the reading yes stays on its default', () => {
   assert.deepEqual([a.rule, a.class, a.lane, a.spare], ['J1', 'deep', 'api', undefined], JSON.stringify(a));
 });
 
-test('with HIMMEL_CLAUDE_LANE set to openrouter or claudex, the reading yes stays on its default', () => {
+test('with HIMMEL_CLAUDE_LANE set to openrouter or deepseek, the reading yes stays on its default', () => {
   const f = spareFixture();
-  for (const HIMMEL_CLAUDE_LANE of ['openrouter', 'claudex']) {
+  for (const HIMMEL_CLAUDE_LANE of ['openrouter', 'deepseek']) {
     assert.deepEqual(picked(f.run(design, { HIMMEL_CLAUDE_LANE })), ['deep', 'opus'], HIMMEL_CLAUDE_LANE);
   }
 });

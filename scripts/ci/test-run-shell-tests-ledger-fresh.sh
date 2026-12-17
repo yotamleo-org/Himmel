@@ -292,7 +292,7 @@ scripts/test-check-ci-cache.sh	24
 scripts/test-check-ci-run.sh	22
 scripts/test-check-ci.sh	145
 scripts/test-check-plugin-drift.sh	75
-scripts/test-claude-codex.sh	23
+scripts/test-codex-exec.sh	23
 scripts/test-claude-openrouter.sh	21
 scripts/test-clean-garden-accounting.sh	15
 scripts/test-doctor-cadence.sh	13
@@ -331,7 +331,7 @@ scripts/usage/test-usage.sh	20
 scripts/vm/test-after-report.sh	28
 scripts/vm/test-assert-provenance.sh	19
 scripts/vm/test-ci-runner.sh	11
-scripts/vm/test-claudex-guest.sh	12
+scripts/vm/test-codex-guest.sh	12
 scripts/vm/test-dry-run-restore.sh	10
 scripts/vm/test-provenance-roundtrip-dry.sh	68
 scripts/vm/test-vm-lock.sh	23

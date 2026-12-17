@@ -364,12 +364,12 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 const LEAN = 'lean-skills@himmel';
 const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
 
-test('a native worker drops lean-skills, a claudex worker keeps it', () => {
+test('a native worker drops lean-skills, an openrouter worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
     assert.deepEqual(REG.profiles[name].nativeDrop, [LEAN], `${name} declares nativeDrop`);
     assert.equal(resolveProfile(REG, name, { installed: [] }).enabledPlugins[LEAN], false, `${name}: no lane means native`);
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'native' }).enabledPlugins[LEAN], false, `${name}: native drops`);
-    for (const lane of ['claudex', 'openrouter', 'deepseek']) {
+    for (const lane of ['openrouter', 'deepseek']) {
       assert.equal(resolveProfile(REG, name, { installed: [], lane }).enabledPlugins[LEAN], true, `${name}: ${lane} keeps`);
     }
   }
@@ -379,7 +379,7 @@ test('spec workers (worker-docs) and every other profile keep lean-skills on bot
   assert.equal(REG.profiles['worker-docs'].nativeDrop, undefined);
   for (const [name, spec] of Object.entries(REG.profiles)) {
     if (spec === null || NATIVE_DROP_PROFILES.includes(name)) continue;
-    for (const lane of [undefined, 'native', 'claudex']) {
+    for (const lane of [undefined, 'native', 'openrouter']) {
       const base = resolveProfile(REG, name, { installed: [] }).enabledPlugins[LEAN];
       assert.equal(resolveProfile(REG, name, { installed: [], lane }).enabledPlugins[LEAN], base, `${name}: lane ${lane} changes nothing`);
     }
@@ -394,7 +394,7 @@ test('a profile list drops lean-skills on native only when every member does', (
     assert.equal(resolveProfile(REG, list, { installed: [] }).enabledPlugins[LEAN], false, `${list} drops on native`);
   }
   assert.equal(resolveProfile(REG, 'worker-impl,worker-docs', { installed: [] }).enabledPlugins[LEAN], true, 'a member that keeps it wins');
-  assert.equal(resolveProfile(REG, 'worker-impl,code', { installed: [], lane: 'claudex' }).enabledPlugins[LEAN], true);
+  assert.equal(resolveProfile(REG, 'worker-impl,code', { installed: [], lane: 'openrouter' }).enabledPlugins[LEAN], true);
 });
 
 test('validateRegistry holds the nativeDrop contract', () => {
@@ -417,7 +417,7 @@ test('the CLI takes --lane and defaults to native', () => {
   const lean = (args) => JSON.parse(run(args).stdout).enabledPlugins[LEAN];
   assert.equal(lean(['worker-impl']), false, 'no flag: native');
   assert.equal(lean(['worker-impl', '--lane', 'native']), false);
-  assert.equal(lean(['worker-impl', '--lane', 'claudex']), true);
+  assert.equal(lean(['worker-impl', '--lane', 'openrouter']), true);
   const dangling = run(['worker-impl', '--lane']);
   assert.equal(dangling.status, 2);
   assert.match(dangling.stderr, /--lane requires a value/);
@@ -1490,7 +1490,7 @@ test('each code kit profile enables its set on base and nothing else', () => {
     const { enabledPlugins: p } = resolveProfile(REG, name, { installed: [] });
     for (const id of ids) assert.equal(p[id], true, `${name} must enable ${id}`);
     assert.equal(p['lean-skills@himmel'], false, `${name} inherits base but drops lean-skills on native`);
-    assert.equal(resolveProfile(REG, name, { installed: [], lane: 'claudex' }).enabledPlugins['lean-skills@himmel'], true, `${name} inherits base on claudex`);
+    assert.equal(resolveProfile(REG, name, { installed: [], lane: 'openrouter' }).enabledPlugins['lean-skills@himmel'], true, `${name} inherits base on openrouter`);
     assert.equal(REG.profiles[name].contextMode, 'standard');
   }
 });
@@ -1843,9 +1843,9 @@ for (const [shape, rule] of [
     assert.ok(validateRegistry(registry).some((e) => e.includes('vmLaunchAllow')), rule);
   });
 }
-test('_comment_vmLaunchAllow documents the claudex lane and auto mode', () => {
-  assert.match(REG._comment_vmLaunchAllow, /--lane claudex/);
-  assert.match(REG._comment_vmLaunchAllow, /--permission-mode auto/);
+test('_comment_vmLaunchAllow documents the one launch mode and no lane flag', () => {
+  assert.match(REG._comment_vmLaunchAllow, /--permission-mode acceptEdits/);
+  assert.doesNotMatch(REG._comment_vmLaunchAllow, /--lane/);
 });
 test('the Test VMs trust entry names himmel-claudex and the bus is the last trusted script', () => {
   const env = resolveProfile(REG, 'worker-impl', { anchor: ANCHOR, installed: [] }).autoMode.environment;
@@ -1874,7 +1874,7 @@ test('worker family drops i-have-adhd, keeps the floor, and keeps lean-skills on
     for (const id of ['i-have-adhd@himmel']) assert.equal(p[id], false, `${name}: ${id}`);
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);
     assert.equal(p['lean-skills@himmel'], name === 'worker-docs', `${name}: lean-skills on native only where spec workers launch`);
-    assert.equal(resolveProfile(REG, name, { installed: [], lane: 'claudex' }).enabledPlugins['lean-skills@himmel'], true, `${name}: claudex keeps lean-skills`);
+    assert.equal(resolveProfile(REG, name, { installed: [], lane: 'openrouter' }).enabledPlugins['lean-skills@himmel'], true, `${name}: openrouter keeps lean-skills`);
     assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-docs' ? ['himmel-ops@himmel', 'lean-skills@himmel'] : ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
   }
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
@@ -2277,7 +2277,7 @@ test('maintainer-hooks resolves to settings whose env holds exactly the marker a
 
 test('maintainer-hooks carries the grant on the native lane only', () => {
   assert.deepEqual(resolveProfile(REG, 'maintainer-hooks', { installed: [], lane: 'native' }).env, MAINTAINER_ENV_WANT);
-  for (const lane of ['claudex', 'openrouter', 'deepseek']) {
+  for (const lane of ['openrouter', 'deepseek']) {
     assert.equal(Object.hasOwn(resolveProfile(REG, 'maintainer-hooks', { installed: [], lane }), 'env'), false, `${lane} must carry no env block`);
   }
 });
@@ -2302,7 +2302,7 @@ test('maintainer-hooks keeps the worker-impl fields: only env differs', () => {
   const fields = (spec) => Object.fromEntries(Object.entries(spec).filter(([k]) => !k.startsWith('_comment')));
   assert.ok(Object.hasOwn(REG.profiles, 'maintainer-hooks'), 'maintainer-hooks entry exists');
   assert.deepEqual(fields(REG.profiles['maintainer-hooks']), { ...fields(REG.profiles['worker-impl']), purpose: 'maintainer-hooks, operator only' });
-  for (const lane of ['native', 'claudex']) {
+  for (const lane of ['native', 'openrouter']) {
     const { env: _env, ...got } = resolveProfile(REG, 'maintainer-hooks', { installed: [], lane });
     assert.deepEqual(got, resolveProfile(REG, 'worker-impl', { installed: [], lane }), `${lane}: plugins, permissions and drops match`);
   }

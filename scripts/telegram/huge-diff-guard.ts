@@ -1,6 +1,6 @@
-// scripts/telegram/huge-diff-guard.ts. The huge-diff lane guard: before a worker launches, name the file that dominates `git diff main` (a regenerated graphify-out/graph.json blew two claudex dispatches' context, 2026-08) and its share.
+// scripts/telegram/huge-diff-guard.ts. The huge-diff lane guard: before a worker launches, name the file that dominates `git diff main` (a regenerated graphify-out/graph.json blew two lane dispatches' context, 2026-08) and its share.
 // WARN-ONLY and FAIL-OPEN: a large branch still dispatches, and a probe that cannot evaluate logs exactly one stderr line per fail-open path; the happy paths log nothing.
-// ONE predicate here, imported by spawn-glm.ts and spawn-claudex.ts, never copy-pasted into the two spawners.
+// ONE predicate here for every lane spawner, never copy-pasted into one.
 
 // Thresholds, named once (round-guard convention: a number stated in a
 // comment drifts from the code, the code is the only home).
@@ -209,7 +209,7 @@ export function checkHugeDiff(
     const b = printable(base);
     const br = printable(args.branch);
     return {
-      note: `${lane}: WARNING (huge-diff guard): ${b}...${br} is dominated by ONE file — ${printable(dom.path)} is ${mib(dom.bytes)}, ${(dom.share * 100).toFixed(1)}% of the ${mib(dom.totalBytes)} across ${dom.pathCount} changed path(s). A worker that orients itself with \`git diff ${b}...${br}\` can blow its context window on this one file (two claudex dispatches died exactly this way — "prompt is too long", and nothing in the error named the file). Dispatching anyway (fail-open): scope diffs by path (\`git diff ${b}...${br} -- <path>\`), never ingest the whole branch diff.`,
+      note: `${lane}: WARNING (huge-diff guard): ${b}...${br} is dominated by ONE file — ${printable(dom.path)} is ${mib(dom.bytes)}, ${(dom.share * 100).toFixed(1)}% of the ${mib(dom.totalBytes)} across ${dom.pathCount} changed path(s). A worker that orients itself with \`git diff ${b}...${br}\` can blow its context window on this one file (two lane dispatches died exactly this way — "prompt is too long", and nothing in the error named the file). Dispatching anyway (fail-open): scope diffs by path (\`git diff ${b}...${br} -- <path>\`), never ingest the whole branch diff.`,
     };
   } catch (e) {
     failOpen("probe threw", e instanceof Error ? e.message : String(e));

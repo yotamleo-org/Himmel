@@ -13,7 +13,7 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import {
   append, canonical, chainHash, classify, collectionHealth, healthPath,
   isApprovalInterrupt, lastRecord, readAll, readDrops, readLedger, refFor,
-  shadowVerdict, summarize, wiredVerbs,
+  requesterLane, shadowVerdict, summarize, wiredVerbs,
   EXPECTED_HOOKS, EXPECTED_VERBS, RECORDED_TOOLS,
 } from '../shadow-ledger.mjs';
 
@@ -63,6 +63,18 @@ const beat = (ts) => ({
 
 const DAY_MS = 86400000;
 const agoIso = (days) => new Date(Date.now() - days * DAY_MS).toISOString();
+
+test('an effort level in the environment does not name a lane', () => {
+  const keys = ['HIMMEL_LANE', 'CLAUDE_CODE_EFFORT_LEVEL', 'ANTHROPIC_BASE_URL'];
+  const saved = keys.map((k) => [k, process.env[k]]);
+  try {
+    for (const k of keys) delete process.env[k];
+    process.env.CLAUDE_CODE_EFFORT_LEVEL = 'high';
+    assert.equal(requesterLane(), 'primary');
+  } finally {
+    for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
 
 describe('never decides', () => {
   test('pre/post/notify all exit 0 with EMPTY stdout — no decision emitted', () => {

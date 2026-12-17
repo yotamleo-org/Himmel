@@ -324,6 +324,8 @@ mkdir -p "$LIBTREE/scripts/handover/chief-kit" "$LIBTREE/scripts/lib"
 mkdir -p "$LIBTREE/scripts/cr"
 cp "$SCRIPT" "$LIBTREE/scripts/handover/chief-kit/auto-go.sh"
 cp "$HERE/../../lib/go-gate.sh" "$HERE/../../lib/handover-path.sh" "$HERE/../../lib/chokepoint-seam-guard.sh" "$LIBTREE/scripts/lib/"
+cp "$HERE/../../lib/flock.sh" "$LIBTREE/scripts/lib/"
+cp -R "$HERE/../../lib/flock-fallback" "$LIBTREE/scripts/lib/"
 cp "$HERE/../../cr/anchor-handoff.sh" "$LIBTREE/scripts/cr/"
 OUT=$(bash "$LIBTREE/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
 check    "no git-clean.sh: exit 1" "$RC" "1"
@@ -1373,6 +1375,28 @@ gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
 STUB_BUS_LAND_FROM="$tmp/goland" STUB_BUS_LAND_TO="$PDIR" run 77 "$SHA"
 sent     "12288-R10 a marker landing during the bus send does not stop the GO (D6 residual)" "$SHA" none
 check    "12288-R10 the marker did land" "$([ -e "$PDIR/77.$SHA.qw" ] && echo yes || echo no)" "yes"
+
+NOFL="$tmp/noflock"; mkdir -p "$NOFL"
+ln -s /bin/* "$NOFL"/ 2>/dev/null; ln -sf /usr/bin/* "$NOFL"/ 2>/dev/null
+rm -f "$NOFL/flock" "$NOFL"/perl* # prim-ok: hides the lock backends from PATH, takes no lock
+ln -sf "$(command -v node)" "$NOFL/node"
+NOFLPATH="$tmp/bin:$tmp/ready-bin:$NOFL"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/decoy"; chmod +x "$tmp/decoy"
+check    "no flock backend: setup hides flock and perl" "$(PATH="$NOFLPATH"; type -P flock perl)" "" # prim-ok: asserts the backends are hidden, takes no lock
+NOLOCK="ESCALATE auto-go 9 cannot take exact-head GO lock"
+cp "$tmp/decoy" "$NOFL/himmel_flock"
+gofresh; PATH="$NOFLPATH" run --dry-run 77 "$SHA"
+check    "no flock backend, dry run: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
+gofresh; PATH="$NOFLPATH" run 77 "$SHA"
+esc      "no flock backend, decoy himmel_flock on PATH" 9
+contains "no flock backend, decoy himmel_flock on PATH: the lock refusal" "$OUT" "$NOLOCK"
+rm -f "$NOFL/himmel_flock"
+gofresh
+# shellcheck disable=SC2329
+himmel_flock() { return 0; }; export -f himmel_flock
+PATH="$NOFLPATH" run 77 "$SHA"; unset -f himmel_flock
+esc      "no flock backend, inherited himmel_flock function" 9
+contains "no flock backend, inherited himmel_flock function: the lock refusal" "$OUT" "$NOLOCK"
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi
 echo "test-auto-go.sh: $fails row(s) failed: $failrows" >&2
