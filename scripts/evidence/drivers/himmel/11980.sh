@@ -20,9 +20,7 @@ check "trust judge" "J0 opus high" "$(route --phase first --delta-class trust)"
 check "judge.md effort" "effort: medium" "$(grep '^effort:' .claude/agents/judge.md)"
 check "judge-ro.md effort" "effort: medium" "$(grep '^effort:' .claude/agents/judge-ro.md)"
 check "live deep-class rows at high" "H7 J0" "$(jq -r '[.rows[] | select(has("today") and (if .pending.class then .today.class else .proposed.class end) == "deep" and (if .pending.effort then .today.effort else .proposed.effort end) == "high") | .id] | sort | join(" ")' scripts/lanes/routing-table.json)"
-plugin=marketplace/plugins/himmel-ops
-skill=$plugin/skills
-skill=$skill/docs-reviewer
+skill=marketplace/plugins/himmel-ops/skills/docs-reviewer
 check "docs-reviewer" "1" "$(grep -c 'on opus at medium effort' "$skill/SKILL.md")"
 
 if [ "$bad" = 0 ]; then

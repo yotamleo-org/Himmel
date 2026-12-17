@@ -575,8 +575,7 @@ hrun r2b
 [ "$hb_rc" = 0 ] && [ -n "$hb_doc" ] && lacks "R2b: a headed brief with no PR carries no Effort exception line" "$hb_doc" "$EFFLINE" || fail "R2b: headed no-PR rc=$hb_rc: $hb_out"
 dspec e2 202 "$NCI" - 1; drun e2
 r2c_out="$dj_out"
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] || fail "R2c: trust-path PR effort=$(jf effort) rc=$dj_rc: $(cat "$WORK/dj.err")"
-[ "$(first_line "$dj_out")" = "ROUTE: judge first trust $NCI" ] && pass "R2c: a trust-path PR dispatch carries effort high and the first line ROUTE: judge first trust <head>" || fail "R2c: first line: $(first_line "$dj_out")"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && [ "$(first_line "$dj_out")" = "ROUTE: judge first trust $NCI" ] && pass "R2c: a trust-path PR dispatch carries effort high and the first line ROUTE: judge first trust <head>" || fail "R2c: first line: $(first_line "$dj_out")"
 dj fok
 [ "$(jf effort)" = "high" ] && pass "R2d: a Fable judge carries effort high" || fail "R2d: Fable effort=$(jf effort)"
 lacks "R2d: a Fable judge carries no ROUTE line" "$(jf prompt)" "ROUTE:"

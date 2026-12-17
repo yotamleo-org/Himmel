@@ -84,7 +84,7 @@ The last stdout field is `model=<id>`.
 
 Effort: the Agent object under --dispatch-json always carries "effort", and the write-verdict.sh line names it. A judge runs
 at high exactly when it is a finding delta (Sonnet), a Fable judge, a spec with "trust": true (an optional boolean
-for a no-PR question the chief marks trust-grade), a trust delta, or a first judge of a PR whose whole diff from its merge
+for a no-PR question the chief marks trust-grade), a trust delta, or a first judge (no delta_class, or a declared none) of a PR whose whole diff from its merge
 base with origin/main touches a path of origin/main's scripts/ci/ci-trust-paths.txt (the grep -E match delta-class.sh
 uses) or a file under a hooks/ directory (any git or read error reads as a trust path). Every other judge, a judge with no
 PR included, runs at medium. An Opus judge at high other than Fable opens its prompt with ROUTE: judge first trust [<head>]

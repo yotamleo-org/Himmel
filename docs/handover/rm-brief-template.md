@@ -43,7 +43,7 @@ template_version: 1
 > handover root is `<HANDOVER_DIR>`; hold the queue lock on THIS document
 > and write its release token in your LIVE bullet in backticks.
 
-> **Tier:** opus — operator-ruling: decision 104, the release manager runs at opus medium
+> **Tier:** opus — operator-ruling: decision 104 (the model) and 1777 item 2 (the effort), the release manager runs at opus medium
 
 > **Release:** `<R>` = <versions, current first>. State directory
 > `<absolute release/<R>/ dir>`. Mode: `<observe|live>`.
