@@ -35,7 +35,7 @@ for flag in --scope --template --himmel-path --settings; do
     echo "ok: trailing $flag exits 2 with its own diagnostic"
 done
 
-bsd_bin=$(mktemp -d "${TMPDIR:-/tmp}/bsd-head.XXXXXX") || fail "mktemp -d failed"
+bsd_bin=$(mktemp -d "${TMPDIR:?}/bsd-head.XXXXXX") || fail "mktemp -d failed"
 real_head=$(command -v head)
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n[ "${1:-}" != -n ] || case "${2:-}" in -*) echo "head: illegal line count -- $2" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$real_head" > "$bsd_bin/head"
