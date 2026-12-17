@@ -14,7 +14,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12840.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/h"
 own="$w/own"
-state="$HOME/.himmel/state/coderabbit-local"
+state="$w/h/.himmel/state/coderabbit-local"
 mkdir -p "$w/bin" "$state" "$own/scripts" || fail "fixture folders"
 cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$own/scripts/" || fail "fixture copy"
 
