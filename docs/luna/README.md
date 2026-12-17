@@ -78,6 +78,10 @@ graphify to your project. The scheduled jobs, the nightly linking and
 the daily re-index and map, run only from a himmel clone today;
 bringing them to your project is planned.
 
+The vault archive has two halves: `40-Archive/personal/` holds station,
+hardware and life records, and `40-Archive/himmel/` holds himmel project
+records.
+
 ## For maintainers
 
 ### himmel/docs/luna/
