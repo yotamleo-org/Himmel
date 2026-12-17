@@ -19,8 +19,11 @@ const scratch = () => { const d = mkdtempSync(join(tmpdir(), "soaks-")); dirs.pu
 
 const status = (spool: Record<string, number> = {}, extra: Record<string, unknown> = {}) =>
   ({ enabled: true, generation: 3, active: "ok", schema_version: 4, writer_min_version: 1, pending_migrations: 0, spool: { obs: 9, tmp: 0, drop: 0, skip: 0, overflow: 0, ...spool }, ...extra });
-const shadow = (extra: Record<string, unknown> = {}) =>
-  ({ state: "running", generation: 3, clean_since: ago(2), open: [], gaps: [], pending_losses: [], active: "ok", ...extra });
+const shadow = (extra: Record<string, unknown> = {}) => {
+  const s: Record<string, any> = { state: "running", generation: 3, clean_since: ago(2), roster_confirmed: ago(5), roster_dirty: 0, pairs: [{ class: "q", scope: "queue", last_ok: ago(1), fresh: true }], open: [], gaps: [], pending_losses: [], active: "ok", ...extra };
+  if (!("clean_days" in extra) && typeof s.clean_since === "string") s.clean_days = Math.floor((NOW - Date.parse(s.clean_since)) / (24 * HOUR));
+  return s;
+};
 const runner = (st: unknown, sh: unknown): StateRun => async (verb) => {
   const v = verb === "status" ? st : sh;
   return v === null ? { state: "absent" } : { state: "ok", json: v as Record<string, any> };
@@ -40,17 +43,38 @@ test("an unexplained shadow difference, a spool drop and a spool overflow each m
   expect(diff.items[0]).toMatchObject({ state: "errored", diffs: 1, errors: 0 });
   expect(diff.items[0].nextAction).toContain("1 unexplained shadow difference");
   expect(diff.items[0].nextAction).toContain("himmel-state shadow explain");
-  const drop = await readSoaks(env(), runner(status({ drop: 2 }), shadow()), NOW);
+  const drop = await readSoaks(env(), runner(status({ drop: 2 }), shadow({ pending_losses: ["3-a.drop", "3-b.drop"] })), NOW);
   expect(drop.items[0]).toMatchObject({ state: "errored", errors: 2 });
-  expect(drop.items[0].nextAction).toContain("2 dropped spool records");
-  const over = await readSoaks(env(), runner(status({ overflow: 1 }), shadow()), NOW);
+  expect(drop.items[0].nextAction).toContain("2 dropped or overflowed spool records");
+  const over = await readSoaks(env(), runner(status({ overflow: 1 }), shadow({ pending_losses: ["overflow"] })), NOW);
   expect(over.items[0]).toMatchObject({ state: "errored", errors: 1 });
   expect(over.summary).toMatchObject({ erroredCount: 1, readyToFlipCount: 0 });
 });
 
 test("errored wins even after the target duration has passed", async () => {
-  const f = await readSoaks(env(), runner(status({ drop: 1 }), shadow({ clean_since: ago(100) })), NOW);
+  const f = await readSoaks(env(), runner(status({ drop: 1 }), shadow({ clean_since: ago(100), pending_losses: ["3-a.drop"] })), NOW);
   expect(f.items[0].state).toBe("errored");
+});
+
+test("a drop file from an older generation is not a fault, since himmel-state's clock ignores it", async () => {
+  const f = await readSoaks(env(), runner(status({ drop: 1 }), shadow({ clean_since: ago(2) })), NOW);
+  expect(f.items[0]).toMatchObject({ state: "running", errors: 0 });
+});
+
+test("a clean-looking rollout whose himmel-state clean clock is not counting is errored, never ready-to-flip", async () => {
+  const stale = await readSoaks(env(), runner(status(), shadow({ clean_since: ago(30), pairs: [{ class: "q", scope: "queue", last_ok: ago(9), fresh: false }] })), NOW);
+  expect(stale.items[0]).toMatchObject({ state: "errored", errors: 1 });
+  expect(stale.items[0].nextAction).toContain("1 observation pair not fresh");
+  const roster = await readSoaks(env(), runner(status(), shadow({ clean_since: ago(30), roster_confirmed: null })), NOW);
+  expect(roster.items[0]).toMatchObject({ state: "errored" });
+  expect(roster.items[0].nextAction).toContain("the roster is not confirmed");
+  const dirty = await readSoaks(env(), runner(status(), shadow({ clean_since: ago(30), roster_dirty: 1 })), NOW);
+  expect(dirty.items[0].nextAction).toContain("the roster changed since it was confirmed");
+  const hidden = await readSoaks(env(), runner(status(), shadow({ clean_since: ago(30), clean_days: 0 })), NOW);
+  expect(hidden.items[0]).toMatchObject({ state: "errored", errors: 1 });
+  expect(hidden.items[0].nextAction).toContain("clean clock is not counting");
+  const shortWait = await readSoaks(env(), runner(status(), shadow({ clean_since: ago(2), clean_days: 0 })), NOW);
+  expect(shortWait.items[0].state).toBe("running");
 });
 
 test("a clean rollout whose clean clock has reached the target is ready-to-flip, and the target is configurable", async () => {
@@ -73,6 +97,9 @@ test("an absent state database, a disabled shadow and an unreadable one degrade 
   expect(absent.summary.total).toBe(0);
   const off = await readSoaks(env(), runner(status({}, { enabled: false }), shadow({ state: "disabled" })), NOW);
   expect(off.items).toEqual([]);
+  const half = await readSoaks(env(), async (verb) => (verb === "status" ? { state: "error", reason: "status timed out" } : { state: "absent" }), NOW);
+  expect(half.sources.stateDb).toMatchObject({ state: "error", reason: "status timed out" });
+  expect(half.items[0].state).toBe("errored");
   const broke = await readSoaks(env(), async () => ({ state: "error", reason: "status exited 2" }), NOW);
   expect(broke.items[0]).toMatchObject({ state: "errored", id: "himmel-state" });
   expect(broke.sources.stateDb).toMatchObject({ state: "error", reason: "status exited 2" });
@@ -111,7 +138,7 @@ test("classify orders promoted, errored, ready-to-flip, running", () => {
 });
 
 test("the page shows summary badges and one row per soak with its target, elapsed, errors, state and next action", async () => {
-  const f = await readSoaks(env(), runner(status({ drop: 1 }), shadow({ clean_since: ago(5) })), NOW);
+  const f = await readSoaks(env(), runner(status({ drop: 1 }), shadow({ clean_since: ago(5), pending_losses: ["3-a.drop"] })), NOW);
   const html = renderSoaks(f);
   expect(html).toContain("Soaks &amp; Rollouts");
   for (const k of ["errored", "ready-to-flip", "running", "promoted"]) expect(html).toContain(`data-summary="${k}"`);
@@ -120,7 +147,7 @@ test("the page shows summary badges and one row per soak with its target, elapse
   expect(html).toContain('data-state="errored"');
   expect(html).toContain("5.0h / 24.0h");
   expect(html).toContain("1 / 0");
-  expect(html).toContain("1 dropped spool record");
+  expect(html).toContain("1 dropped or overflowed spool record");
   expect(renderSoaks(await readSoaks(env(), runner(null, null), NOW))).toContain("No soak or rollout is running.");
   expect(renderSoaks(null)).toContain("loading");
   const hostile = renderSoaks({ ...f, items: [{ ...f.items[0], name: "<img src=x onerror=1>", nextAction: "<b>go</b>" }] });

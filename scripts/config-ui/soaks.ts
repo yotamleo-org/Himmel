@@ -22,7 +22,7 @@ export type SoakFeed = {
 export type StateRun = (verb: string) => Promise<{ state: "ok"; json: Record<string, any> } | { state: "absent" } | { state: "error"; reason: string }>;
 type Override = { id: string; name: string; startedAt: number | null; targetHours: number | null; errors: number; diffs: number; promoted: boolean; flipAction: string | null };
 
-const HOUR = 3_600_000;
+const HOUR = 3_600_000, DAY = 24 * HOUR;
 export const DEFAULT_TARGET_HOURS = 24;
 const STATE_ID = "himmel-state";
 const CLI_TIMEOUT_MS = 5000;
@@ -60,16 +60,23 @@ function shadowItem(status: Record<string, any>, shadow: Record<string, any>, ov
   const losses = Array.isArray(shadow.pending_losses) ? shadow.pending_losses.length : 0;
   const drops = count(spool.drop), overflow = count(spool.overflow);
   const active = String(shadow.active ?? status.active ?? "ok");
-  const causes: string[] = [];
-  if (unexplained) causes.push(`${plural(unexplained, "unexplained shadow difference")}: explain each with \`himmel-state shadow explain <class> <subject> <reason>\``);
-  if (drops) causes.push(`${plural(drops, "dropped spool record")}: read \`himmel-state status\``);
-  if (overflow) causes.push(`${plural(overflow, "spool overflow")}: read \`himmel-state status\``);
-  if (gaps) causes.push(plural(gaps, "open observation gap"));
-  if (losses) causes.push(plural(losses, "pending spool loss"));
-  if (active !== "ok") causes.push(`the active hint is ${active}`);
-  const errors = drops + overflow + gaps + losses + (active !== "ok" ? 1 : 0);
   const since = typeof shadow.clean_since === "string" ? Date.parse(shadow.clean_since) : NaN;
   const elapsedMs = Number.isFinite(since) && now >= since ? now - since : 0;
+  const causes: string[] = [];
+  if (unexplained) causes.push(`${plural(unexplained, "unexplained shadow difference")}: explain each with \`himmel-state shadow explain <class> <subject> <reason>\``);
+  if (gaps) causes.push(plural(gaps, "open observation gap"));
+  if (losses) causes.push(`${plural(losses, "dropped or overflowed spool record")}: read \`himmel-state status\``);
+  if (active !== "ok") causes.push(`the active hint is ${active}`);
+  const clock: string[] = [];
+  if (shadow.state === "running") {
+    const stale = (Array.isArray(shadow.pairs) ? shadow.pairs : []).filter((p: { fresh?: boolean }) => p && p.fresh === false).length;
+    if (!shadow.roster_confirmed) clock.push("the roster is not confirmed");
+    if (count(shadow.roster_dirty)) clock.push("the roster changed since it was confirmed");
+    if (stale) clock.push(plural(stale, "observation pair") + " not fresh");
+    if (!clock.length && !causes.length && typeof shadow.clean_days === "number" && shadow.clean_days === 0 && elapsedMs >= DAY) clock.push("himmel-state's own clean clock is not counting (an overdue pending subject or a stale spool)");
+  }
+  causes.push(...clock);
+  const errors = losses + gaps + clock.length + (active !== "ok" ? 1 : 0);
   const targetMs = (override?.targetHours ?? defaultHours) * HOUR;
   const state = classify({ promoted: override?.promoted ?? false, errors: errors + unexplained, elapsedMs, targetMs });
   const pending = count(status.pending_migrations);
@@ -157,15 +164,14 @@ export async function readSoaks(env: Env, run: StateRun, now = Date.now()): Prom
   if (st.state === "ok" && sh.state === "ok") {
     if (st.json.enabled === false || sh.json.state === "disabled") stateDb = { state: "absent", reason: "shadow rollout is disabled" };
     else { items.push(shadowItem(st.json, sh.json, override, defaultHours, now)); stateDb = { state: "ok" }; }
-  } else if (st.state === "absent" || sh.state === "absent") stateDb = { state: "absent", reason: "no state database" };
-  else {
+  } else if (st.state === "error" || sh.state === "error") {
     const reason = st.state === "error" ? st.reason : sh.state === "error" ? sh.reason : "unreadable";
     stateDb = { state: "error", reason };
     items.push({
       id: STATE_ID, name: override?.name || "himmel-state shadow rollout", kind: "shadow", state: "errored", targetMs: (override?.targetHours ?? defaultHours) * HOUR,
       elapsedMs: 0, errors: 1, diffs: 0, detail: reason, nextAction: `The state database could not be read (${reason}). Run \`himmel-state status\` to see why.`, facts: {},
     });
-  }
+  } else stateDb = { state: "absent", reason: "no state database" };
   for (const e of reg.entries) if (e.id !== STATE_ID) items.push(registryItem(e, defaultHours, now));
   const n = (s: SoakState) => items.filter((i) => i.state === s).length;
   return {

@@ -8,7 +8,7 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-want=12
+want=14
 echo "soak feed rows: the soaks suite of the config UI ($want rows)"
 [ -f scripts/config-ui/tests/soaks.test.ts ] || fail "the soaks suite is absent"
 out="$(bun test scripts/config-ui/tests/soaks.test.ts 2>&1)"

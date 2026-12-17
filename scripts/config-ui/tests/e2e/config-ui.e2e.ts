@@ -157,7 +157,7 @@ test("header without feed.himmel reads version unknown, never blank", async ({ p
   await expect(page.locator("header.top")).toContainText("version unknown (feed has no himmel identity)");
 });
 
-test("rail page links are [Fleet, Health, Tool health, Configure, Board, Workflow, Cost, Docs]; Configure is current and the hash is #/config", async ({ page }) => {
+test("rail page links are [Shift, Morning report, Chief board, Health, Tool health, Agent setup, Configure, Board, Workflow, Cost, Soaks & Rollouts, Docs]; Configure is current and the hash is #/config", async ({ page }) => {
   await openConfig(page);
   expect(await page.locator("nav.pages a").allTextContents()).toEqual(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
