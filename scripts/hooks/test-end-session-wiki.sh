@@ -1229,6 +1229,113 @@ else
 fi
 rm -rf "$RACE_DIR29"
 
+note_section() { awk -v h="## $2" '$0==h{f=1;next} f&&/^## /{exit} f&&NF{print}' "$1"; }
+
+make_repo_sandbox() {
+    local sb; sb="$(mktemp -d "${TMPDIR:-/tmp}/esw12844.XXXXXX")" || return 1
+    mkdir -p "$sb/vault" "$sb/home" "$sb/proj"
+    (
+        cd "$sb/proj" && git init -q . &&
+            printf 'a0\n' > a.txt && printf 'u0\n' > unrelated.txt && printf 'old\n' > old.txt &&
+            git add . &&
+            GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \
+                git -c user.name=t -c user.email=t@example.invalid commit -q -m "chore: before the session"
+    ) || return 1
+    printf '%s' "$sb"
+}
+
+SB="$(make_sandbox)"
+{
+    printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"start"}}'
+    printf '%s\n' '{"timestamp":"2026-06-17T00:01:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"First turn boilerplate: I will look at the code."}]}}'
+    printf '%s\n' '{"timestamp":"2026-06-17T00:02:00Z","type":"user","message":{"role":"user","content":"go on"}}'
+    printf '%s\n' '{"timestamp":"2026-06-17T00:03:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Mid-session: full suite passes so far."},{"type":"tool_use","name":"Bash","input":{"command":"git status"}}]}}'
+    printf '%s\n' '{"timestamp":"2026-06-17T00:03:30Z","type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]}}'
+    printf '%s\n' '{"timestamp":"2026-06-17T00:04:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Final result: blocked on the vault lock.\nNothing was merged."}]}}'
+} > "$SB/transcript.jsonl"
+run_hook "$SB" >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+SUMMARY="$([ -f "$NOTE" ] && note_section "$NOTE" Summary)"
+if [ "$SUMMARY" = "$(printf 'Final result: blocked on the vault lock.\nNothing was merged.')" ]; then
+    pass "Summary is the start of the final assistant turn"
+else
+    fail "Summary is not the final turn (got: $SUMMARY)"
+fi
+rm -rf "$SB"
+
+SB="$(make_repo_sandbox)"
+printf 'a1\n' > "$SB/proj/a.txt"
+printf 'b1\n' > "$SB/proj/b.txt"
+(cd "$SB/proj" && git add a.txt b.txt && git -c user.name=t -c user.email=t@example.invalid commit -q -m "feat: the session commit")
+printf 'u1\n' > "$SB/proj/unrelated.txt"
+printf 'o1\n' > "$SB/proj/old.txt"
+{
+    printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"start"}}'
+    printf '{"timestamp":"2026-06-17T00:01:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a0","new_string":"a1"}}]}}\n' "$SB/proj"
+    printf '{"timestamp":"2026-06-17T00:02:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/b.txt","content":"b1"}},{"type":"tool_use","name":"Read","input":{"file_path":"%s/old.txt"}}]}}\n' "$SB/proj" "$SB/proj"
+    printf '{"timestamp":"2026-06-17T00:03:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a1","new_string":"a1"}},{"type":"text","text":"Committed both files."}]}}\n' "$SB/proj"
+} > "$SB/transcript.jsonl"
+run_hook "$SB" >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+FILES_SEC="$([ -f "$NOTE" ] && note_section "$NOTE" "Files Touched")"
+if [ -f "$NOTE" ] && printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`a.txt\`" &&
+    printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`b.txt\`" &&
+    printf '%s\n' "$FILES_SEC" | grep -Fq 'feat: the session commit' &&
+    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session' &&
+    grep -Fxq 'files_touched: 2' "$NOTE"; then
+    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files"
+else
+    fail "Files Touched wrong (got: $FILES_SEC)"
+fi
+rm -rf "$SB"
+
+SB="$(make_repo_sandbox)"
+printf 'u1\n' > "$SB/proj/unrelated.txt"
+printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"start"}}' > "$SB/transcript.jsonl"
+run_hook "$SB" >/dev/null
+if [ -z "$(find "$SB/vault" -name '*.md' -print 2>/dev/null)" ]; then
+    pass "no assistant content on a dirty checkout writes no note"
+else
+    fail "a dirty checkout with no assistant content still wrote a note"
+fi
+rm -rf "$SB"
+
+SB="$(make_repo_sandbox)"
+printf 'u1\n' > "$SB/proj/unrelated.txt"
+run_hook "$SB" >/dev/null
+if [ -z "$(find "$SB/vault" -name '*.md' -print 2>/dev/null)" ]; then
+    pass "a missing transcript on a dirty checkout writes no note"
+else
+    fail "a missing transcript on a dirty checkout still wrote a note"
+fi
+rm -rf "$SB"
+
+for pair in "codex-rollout.jsonl:Codex" "antigravity-steps.jsonl:Antigravity"; do
+    SB="$(make_repo_sandbox)"
+    printf 'u1\n' > "$SB/proj/unrelated.txt"
+    cp "$(dirname "$HOOK")/testdata/transcripts/${pair%%:*}" "$SB/transcript.jsonl"
+    run_hook "$SB" Stop >/dev/null
+    NOTE="$(find "$SB/vault" -name '*.md' -print)"
+    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`"; then
+        pass "${pair##*:} keeps the working-tree diff for Files Touched"
+    else
+        fail "${pair##*:} lost the working-tree diff for Files Touched"
+    fi
+    rm -rf "$SB"
+done
+
+if (
+    . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+    for pair in "codex-rollout.jsonl:Codex fixture reply." "antigravity-steps.jsonl:Antigravity fixture reply."; do
+        parse_session_transcript "$(dirname "$HOOK")/testdata/transcripts/${pair%%:*}"
+        [ "${FINAL_TURN:-}" = "${pair#*:}" ] || exit 1
+    done
+); then
+    pass "Codex and Antigravity parsers return their final turn"
+else
+    fail "Codex or Antigravity parser lost the final turn"
+fi
+
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"
     exit 0

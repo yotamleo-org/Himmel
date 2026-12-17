@@ -71,7 +71,7 @@ Every session note begins with a YAML frontmatter block. Field order below is ca
 | `epic` | string (`"#N"` form, quoted to dodge YAML comment rules) | optional | reserved: the hook does not write it | absent |
 | `task` | string (`"#N"` form) | optional | reserved: the hook does not write it | absent |
 | `duration_minutes` | integer | yes | `(SessionEnd time) - (first transcript event time)`, rounded to nearest minute | If transcript unreadable: write `0` (sentinel) |
-| `files_touched` | integer | yes | `git -C $cwd diff --name-only HEAD`, counted: the tracked paths whose state at session end differs from `HEAD` (committed work and untracked files count 0) | If git unreadable: write `0` |
+| `files_touched` | integer | yes | the paths the session edited through its tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`), counted; commit lines are not counted. Codex and Antigravity sessions: `git -C $cwd diff --name-only HEAD`, counted | If git unreadable: write `0` |
 | `tags` | list of strings | yes | `session` and `autocapture` | n/a (the defaults guarantee a non-empty list) |
 | `ai-first` | boolean | yes | constant `true` (Luna vault AI-First Vault Rule §0) | n/a |
 | `session_id` | string | yes | `session_id` from `SessionEnd` payload | Write empty string `""` if absent in payload |
@@ -79,7 +79,7 @@ Every session note begins with a YAML frontmatter block. Field order below is ca
 | `crystallized` | boolean | yes | `false` on the mechanical render; flipped to `true` once an LLM crystallization pass has rewritten the body sections | n/a (defaults to `false`) |
 | `crystallized_at` | string (ISO 8601 UTC) or empty | yes | empty on the mechanical render; set to the crystallization time when `crystallized: true` | empty string when not crystallized |
 
-**Backfill rules:** when `source=claude-backfill`, set `branch=""` (empty, branch at capture time is unknown), `files_touched=0` (no diff available), `session_id` from the transcript filename or a derived identifier.
+**Backfill rules:** when `source=claude-backfill`, set `branch=""` (empty, branch at capture time is unknown), `files_touched` counts the transcript's tool-edited paths (absolute, no repo to relativize against; `0` for Codex and Antigravity transcripts), and no commit lines are written, `session_id` from the transcript filename or a derived identifier.
 
 **Crystallization fields:** every note is first written *mechanically* (`crystallized: false`, `crystallized_at:` empty). A best-effort background LLM pass, the **crystallizer**, may then rewrite the four body sections (Summary / Decisions / Files Touched / Follow-ups), preserving all other frontmatter and setting `crystallized: true` + `crystallized_at`. A note that stays `crystallized: false` is the valid mechanical baseline, not a failure. Operational detail (config, recursion guards, the husk-skip gate, and `--reheal` recovery): [`end-session-wiki.md` → Crystallization](./end-session-wiki.md#crystallization-llm-upgrade).
 
@@ -99,7 +99,7 @@ A 2-3 sentence summary written immediately after the frontmatter, before the fir
 
 ### 3.2 `## Summary`
 
-2-4 sentences describing what was done and why. The mechanical render takes it from the last assistant turn's reported outcome; the crystallizer may rewrite it.
+2-4 sentences describing what was done and why. The mechanical render takes the first 4 non-preamble lines of the session's final assistant turn; when that turn has no text it falls back to the last assistant prose. The crystallizer may rewrite it.
 
 **Confidence markers** (per Luna `_CLAUDE.md` §0.7): mark non-stated claims with an inline marker: `(stated)`, `(high)`, `(medium)`, or `(speculation)`. Anything quoted directly from the session transcript defaults to `(stated)` and the marker MAY be omitted. Inferred claims (e.g. summarization output, root-cause guesses, "we will probably need X") MUST carry a marker.
 
@@ -123,11 +123,13 @@ If no decisions: `_None._`.
 
 ### 3.4 `## Files Touched`
 
-Bullet list of repo-relative paths from `git diff --name-only` over the session window.
+Bullet list of the paths the session edited through its `Edit`, `Write`, `MultiEdit` and `NotebookEdit` tool calls, repo-relative where inside the repo, followed by the commits made on the checked-out branch since the session started. Files that were already dirty in the checkout are not listed.
 
-- **Cap at 50 entries.** If more than 50, list the first 50 and append a final line: `- _+N more (use git log to inspect)_` where `N = total - 50`.
-- Order = `git diff --name-only` output order (alphabetical).
-- Each entry is wrapped in backticks for path safety: `` - `path/to/file.ext` ``.
+- **Cap at 50 paths.** If more than 50, list the first 50 and append a line: `- _+N more (use git log to inspect)_` where `N = total - 50`.
+- Order = first use in the transcript, each path once.
+- Each path is wrapped in backticks for path safety: `` - `path/to/file.ext` ``.
+- Each commit is `` - commit `<short hash>` <subject> ``, at most 20, newest first, after the paths.
+- Codex and Antigravity sessions: `git diff --name-only HEAD` at session end (alphabetical), with no commit lines; the parser reads no edit calls from those transcripts.
 
 If no files: `_None._`.
 
