@@ -3497,7 +3497,17 @@ review_b "$tmp" scripts/cr/test-x.sh "echo renamed"
 stub_judge_go "$tmp"
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" imp fixed)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
-run_clear "$tmp" 15 "12e trivial-descendant plus a fixed Important still refuses -> exit 15"
+run_clear "$tmp" 0 "12e judge-go on a trivial-descendant tip clears a fixed Important -> exit 0"
+if marker_exists "$tmp"; then fail "12e: marker must be cleared"; else pass; fi
+if grep -qF 'source=judge:jTEST/GO' < <(grep -F ' JUDGE-GO ' "$tmp/.git/clear-cr-marker.log"); then pass; else fail "12e: the audit must carry the JUDGE-GO line with the judge qid"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+review_b "$tmp" scripts/cr/test-x.sh "echo renamed"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" imp fixed)"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "12e2 trivial-descendant plus a fixed Important without judge-go still refuses -> exit 15"
+if marker_exists "$tmp"; then pass; else fail "12e2: marker must REMAIN"; fi
 rm -rf "$tmp"
 
 make_repo || exit 1
