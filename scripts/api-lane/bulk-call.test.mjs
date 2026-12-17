@@ -331,6 +331,41 @@ test('--cancel keeps the settle alive when the call already ended and the TERM l
   assert.equal(Object.values(f.ledger().accounts.A.jobs)[0].status, 'settled');
 });
 
+test('a symlink, FIFO or directory at the lock path is refused, never opened', () => {
+  for (const kind of ['symlink', 'fifo', 'directory']) {
+    const f = fixture();
+    const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+    const target = join(f.dir, 'victim');
+    writeFileSync(target, 'keep me\n');
+    if (kind === 'symlink') symlinkSync(target, lock);
+    else if (kind === 'fifo') assert.equal(spawnSync('mkfifo', [lock]).status, 0);
+    else mkdirSync(lock);
+    const r = spawnSync('bash', [BRIDGE, ...f.args], { env: f.env, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+    assert.equal(r.status, 2, `${kind}: ${r.stderr}`);
+    assert.match(r.stderr, /lock path/, kind);
+    assert.equal(readFileSync(target, 'utf8'), 'keep me\n', kind);
+    assert.equal(f.called(), false, kind);
+    rmSync(lock, { recursive: true, force: true });
+  }
+});
+
+test('the call does not inherit the task lock: it frees as soon as the parent is killed', async () => {
+  const f = fixture();
+  writeFileSync(f.p.hold, '');
+  const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: 'ignore' });
+  try {
+    const closed = new Promise((res) => child.on('close', res));
+    await Promise.race([seen(f.dir, f.p.log), closed]);
+    assert.equal(f.called(), true);
+    child.kill('SIGKILL');
+    await closed;
+    const probe = spawnSync('bash', ['-c', 'exec 9<"$1"; "$2" -n 9', '_', join(SCRATCH, `bulk-${f.id}.lock`), FLOCK]);
+    assert.equal(probe.status, 0, 'the orphaned call still holds the lock');
+  } finally {
+    rmSync(f.p.hold, { force: true });
+  }
+});
+
 test('the same task id cannot run twice at once', async () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');

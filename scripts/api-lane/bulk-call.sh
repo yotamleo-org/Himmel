@@ -148,7 +148,9 @@ WORK="$ROOT/bulk-$TASK"
 (umask 077; mkdir -p "$ROOT") 2>/dev/null
 [ -d "$ROOT" ] && [ ! -L "$ROOT" ] && [ -O "$ROOT" ] || usage "$ROOT must be a real directory owned by this user"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"
-exec 9>"$ROOT/bulk-$TASK.lock" || usage "cannot open the task lock"
+lock="$ROOT/bulk-$TASK.lock"
+if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then usage "the lock path $lock must be a regular file"; fi
+exec 9>"$lock" || usage "cannot open the task lock"
 # prim-ok: fail-fast (flock -n) and held on fd 9 until the process exits; with_lock blocks and scopes to one command
 himmel_flock -n 9 || usage "task $TASK is already running"
 rm -rf "$WORK"
@@ -208,6 +210,7 @@ case "$PROVIDER" in
 esac
 [ "$KIND" != batch ] || LAUNCHER=gemini-batch.mjs
 (
+  exec 9>&-
   cd "$WORK/cwd" || exit 2
   ! cancel_requested || exit 0
   if [ "$PROVIDER" = anthropic ]; then
@@ -228,7 +231,7 @@ CALL=$!
 echo "$$" > "$WORK/pid"
 while kill -0 "$CALL" 2>/dev/null; do
   ! cancel_requested || { CANCELLED=1; kill_tree "$CALL"; break; }
-  sleep 0.2
+  sleep 0.2 9>&-
 done
 wait "$CALL" || RC=$?
 [ "$CANCELLED" -eq 0 ] || wait "$CALL" 2>/dev/null
