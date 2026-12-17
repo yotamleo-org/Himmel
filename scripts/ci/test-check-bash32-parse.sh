@@ -121,6 +121,7 @@ for a in "$@"; do
     prev=$a
 done
 echo "$*" >>"$CURL_LOG"
+echo "$*" >>"$CURL_LOG.all"
 case " $CURL_DEAD " in *" $a "*) exit 28 ;; esac
 echo tampered >"$out"
 exit 0
@@ -145,10 +146,11 @@ CURL_LOG="$t/curl.log" CURL_DEAD="" GATE_PATH="$t/mirror:$PATH" row "M3 a wrong-
 [ "$(mirror_urls)" = "$u_fm " ] || fail "M3 a later mirror was tried after a hash mismatch: $(mirror_urls)"
 [ ! -e "$t/m3/bash-3.2.57.tar.gz" ] || fail "M3 a wrong-hash download was stored"
 
-if grep -q -- '--connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60' "$t/curl.log"; then
+unbounded="$(grep -vc -E -- ' --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60 -o ' "$t/curl.log.all")"
+if [ -s "$t/curl.log.all" ] && [ "$unbounded" -eq 0 ]; then
     echo "ok   M4 every fetch is time-bounded"
 else
-    fail "M4 curl ran without --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60"
+    fail "M4 a curl request ran without --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60 ($unbounded of them)"
 fi
 rm -f "$t/shim/curl"
 

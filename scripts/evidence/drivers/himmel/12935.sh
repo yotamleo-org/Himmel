@@ -22,6 +22,7 @@ for a in "$@"; do
     prev=$a
 done
 echo "$*" >>"$CURL_LOG"
+echo "$*" >>"$CURL_LOG.all"
 case " $CURL_DEAD " in *" $a "*) exit 28 ;; esac
 echo tampered >"$out"
 exit 0
@@ -52,7 +53,13 @@ run() {
 run dead-first "$fm" "sha256 mismatch for the download from $kr" "$fm $kr "
 run all-dead "$fm $kr $gn" "cannot fetch bash-3.2.57 from any mirror" "$fm $kr $gn "
 run wrong-hash "" "sha256 mismatch for the download from $fm" "$fm "
-grep -qF -- '--connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60' "$d/curl.log" || { echo "bounded-fetch: curl ran without the timeout flags"; bad="$bad bounded-fetch"; }
+unbounded=$(grep -vc -E -- ' --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60 -o ' "$d/curl.log.all")
+if [ -s "$d/curl.log.all" ] && [ "$unbounded" -eq 0 ]; then
+    echo "bounded-fetch: every curl request carried the timeout flags"
+else
+    echo "bounded-fetch: $unbounded curl request(s) ran without the timeout flags"
+    bad="$bad bounded-fetch"
+fi
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"
