@@ -1530,7 +1530,11 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   const s = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
   assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
-  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the Claude pool is probed on its own group');
+  const split = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-EMPTY until=2026-12-09T00:00:00Z\n' : 'GEMINI-ADMIT\n'));
+  const t = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: split }) });
+  assert.equal(t.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
+  assert.equal(t.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'spent', 'an empty Claude pool refuses Claude models while the Gemini pool stays open');
 });
 
 test('ROUTE: chief on Antigravity verifies only on antigravity_chief, and that instance takes only chief', () => {

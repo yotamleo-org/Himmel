@@ -345,24 +345,37 @@ function runCodexHealth(repoRoot) {
   }
 }
 
-const GEMINI_VERDICT = { 'GEMINI-ADMIT': 'funded', 'GEMINI-EMPTY': 'spent' };
+const POOL_VERDICT = { ADMIT: 'funded', EMPTY: 'spent' };
+const POOL_GROUP = { 'antigravity-gemini': 'Gemini Models', 'antigravity-third-party': 'Claude and GPT models' };
 
-function geminiBanks(repoRoot, env, registry, run) {
+function probePool(repoRoot, env, run, group) {
   let out = '';
   try {
-    out = run('bash', [join(repoRoot, 'scripts', 'lib', 'gemini-quota-probe.sh')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 25000, env });
+    out = run('bash', [join(repoRoot, 'scripts', 'lib', 'gemini-quota-probe.sh')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 25000, env: { ...env, GEMINI_QUOTA_GROUP: group } });
   } catch (e) {
     out = e?.stdout ? String(e.stdout) : '';
   }
-  const verdict = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((w) => w.startsWith('GEMINI-')).at(-1);
-  const guardState = GEMINI_VERDICT[verdict] ?? 'unknown';
+  const verdict = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((w) => /^(GEMINI|THIRD-PARTY)-[A-Z]+$/.test(w)).at(-1);
+  const kind = verdict?.slice(verdict.lastIndexOf('-') + 1);
+  return { guardState: POOL_VERDICT[kind] ?? 'unknown', detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` };
+}
+
+function geminiBanks(repoRoot, env, registry, run) {
+  const pools = new Map();
+  const poolOf = (bank) => {
+    if (!pools.has(bank)) {
+      const blind = [...pools.values()].find((p) => p.guardState === 'unknown');
+      pools.set(bank, blind ? { guardState: 'unknown', detail: `${blind.detail} (agy unreadable, pool not probed)` } : probePool(repoRoot, env, run, POOL_GROUP[bank]));
+    }
+    return pools.get(bank);
+  };
   const banks = new Map();
   for (const lane of registry.lanes ?? []) {
     if (lane.provider !== 'google-antigravity') continue;
-    banks.set(lane.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+    banks.set(lane.id, poolOf('antigravity-gemini'));
     for (const m of lane.models ?? []) {
-      if (m.quota?.bank && m.quota.bank !== 'antigravity-gemini') continue;
-      banks.set(m.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+      const bank = m.quota?.bank ?? 'antigravity-gemini';
+      if (POOL_GROUP[bank]) banks.set(m.id, poolOf(bank));
     }
   }
   return banks;

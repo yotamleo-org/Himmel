@@ -581,6 +581,11 @@ reached ... Resets in" for Claude) and marks the pool empty until the reset.
 `CADENCE_USAGE_MODEL=<model>` picks the model's pool from `lanes.json` and prints
 PROCEED for a funded pool and SKIPPED-BANK otherwise: an empty pool, a pool it
 cannot read, or a model the lane does not list all refuse the dispatch.
+The router and resolver read the same two pools (`runBankStatus` in
+`scripts/lanes/resolve.mjs`): each model gets the verdict of its own pool, an empty
+pool marks only the models that draw it spent, and a pool that cannot be read stays
+unknown rather than funded. When the first pool cannot be read, `agy` itself is
+blind, so the second pool is not probed.
 
 | Model | Router classes (`class_efforts`) | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
 |---|---|---|---|

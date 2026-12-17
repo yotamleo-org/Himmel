@@ -848,3 +848,55 @@ test('the lane list prints a route per kind of the routing table, each with its 
   for (const kind of kinds) assert.match(text, new RegExp(`^- ${kind}: .*\\(rule [A-Z][0-9]`, 'm'), `no route line for ${kind}`);
   assert.match(text, /^- critic-spec: opus at high \(rule H7, pending class\)$/m);
 });
+
+test('antigravity pools: claude-opus-5-5 and claude-sonnet-5-5 resolve on antigravity-t3 with the Claude and GPT pool', () => {
+  const lane = resolveLanes(REG, ctx({ paths: ['agy'] })).find((l) => l.id === 'antigravity-t3');
+  assert.ok(lane, 'antigravity-t3 resolves with agy on PATH');
+  const byId = Object.fromEntries(lane.models.map((m) => [m.id, m]));
+  for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    assert.ok(byId[id], `${id} is offered on antigravity-t3`);
+    assert.equal(byId[id].quota.bank, 'antigravity-third-party');
+    assert.equal(byId[id].model_class, 'none', `${id} tier stays unmeasured`);
+  }
+});
+
+const poolRun = (pools, calls = []) => (cmd, args, opts = {}) => {
+  if (cmd === 'bun') return 'opus funded measured weekly used=10% free=90%\n';
+  const group = opts.env?.GEMINI_QUOTA_GROUP;
+  calls.push(group);
+  const pool = pools[group];
+  if (pool === undefined) return '';
+  const prefix = group === 'Gemini Models' ? 'GEMINI' : 'THIRD-PARTY';
+  return `bucket=weekly remaining_fraction=0 state=ok\n${prefix}-${pool}\n`;
+};
+
+test('antigravity pools: runBankStatus reads each Antigravity pool separately: an empty pool refuses its models, a full pool admits', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const stateOf = (pools) => {
+    const s = runBankStatus('/repo', {}, REG, poolRun(pools), { probeGemini: true });
+    return Object.fromEntries(['gemini-4-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5', 'claude-sonnet-5-5'].map((id) => [id, s.get(id)?.guardState]));
+  };
+  assert.deepEqual(stateOf({ 'Gemini Models': 'EMPTY', 'Claude and GPT models': 'ADMIT' }), {
+    'gemini-4-neon': 'spent', 'gemini-pro-orchestrator': 'spent', 'claude-opus-5-5': 'funded', 'claude-sonnet-5-5': 'funded',
+  });
+  assert.deepEqual(stateOf({ 'Gemini Models': 'ADMIT', 'Claude and GPT models': 'EMPTY' }), {
+    'gemini-4-neon': 'funded', 'gemini-pro-orchestrator': 'funded', 'claude-opus-5-5': 'spent', 'claude-sonnet-5-5': 'spent',
+  });
+  assert.equal(stateOf({ 'Gemini Models': 'ADMIT' })['claude-opus-5-5'], 'unknown', 'an unreadable pool is unknown, not funded');
+});
+
+test('antigravity pools: a pool probed once serves every model that draws it', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const calls = [];
+  runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': 'ADMIT', 'Claude and GPT models': 'ADMIT' }, calls), { probeGemini: true });
+  assert.deepEqual([...calls].sort(), ['Claude and GPT models', 'Gemini Models']);
+});
+
+test('antigravity pools: when agy cannot be read the second pool is not probed and stays unknown', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const calls = [];
+  const s = runBankStatus('/repo', {}, REG, poolRun({}, calls), { probeGemini: true });
+  assert.equal(calls.length, 1);
+  assert.equal(s.get('claude-opus-5-5').guardState, 'unknown');
+  assert.equal(s.get('gemini-4-neon').guardState, 'unknown');
+});
