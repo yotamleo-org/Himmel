@@ -684,6 +684,28 @@ PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
 check "pid lookup fails: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
 kill "$LP" 2>/dev/null
 
+echo "ROW: pid lookup fails and kill -0 is not permitted"
+reset_logs
+S="$W/state-eperm"; DD="$W/docs-eperm"
+sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+(
+    # shellcheck disable=SC2329
+    kill() { if [ "$1" = -0 ] && [ "$2" = "$EPERM_PID" ]; then echo "kill: ($2) - Operation not permitted" >&2; return 1; fi; command kill "$@"; }
+    export -f kill; export EPERM_PID="$LP"
+    PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+)
+check "pid lookup fails, EPERM: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
+kill "$LP" 2>/dev/null
+
+echo "ROW: pid lookup fails and the pid is absent"
+reset_logs
+S="$W/state-esrch"; DD="$W/docs-esrch"
+sleep 0 & LP=$!; wait "$LP"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "1"
+PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+check "pid lookup fails, absent pid: counted gone" "$(rec_where "$S" N1)" "done"
+
 echo "ROW: reused pid"
 reset_logs
 build_world n 1 0

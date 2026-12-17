@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: close-sweep.sh judges a live pid through the no-/proc path of the process helper, and does not count it gone when that lookup fails.
+# evidence: close-sweep.sh judges a live pid through the no-/proc path of the process helper, and does not count it gone when that lookup fails, even when signalling it is not permitted.
 # not-shown: stock macOS itself (BSD ps and bash 3.2 are not exercised by this Linux run), the close records' proc_start written by session-pid.sh and close-wrapped-worker.sh on a Mac (they still read /proc), and the sibling suites of this macOS port that stay for the next slice
 # verify: fix
 set -o pipefail
@@ -24,4 +24,8 @@ want="$(proc_start "$live")" || fail "the helper cannot read a live pid"
 pid_gone "$live" "not-its-start" || fail "a reused pid is not counted gone"
 ps() { return 1; }
 ! pid_gone "$live" "$want" || fail "a live pid is counted gone when the lookup fails"
+sleep 0 & dead=$!; wait "$dead"
+pid_gone "$dead" "$want" || fail "an absent pid is not counted gone when the lookup fails"
+kill() { [ "$1" = -0 ] && [ "$2" = "$live" ] && { echo "kill: ($2) - Operation not permitted" >&2; return 1; }; command kill "$@"; }
+! pid_gone "$live" "$want" || fail "a live pid this user may not signal is counted gone"
 echo "EVIDENCE-CLAIM holds"
