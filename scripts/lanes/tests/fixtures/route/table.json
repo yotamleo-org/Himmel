@@ -5,7 +5,7 @@
   "efforts": ["low", "medium", "high", "xhigh"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {
-    "impl": { "lanes": ["native"], "named_only": ["claudex"] },
+    "impl": { "lanes": ["native"], "named_only": ["codex-exec"] },
     "think": { "lanes": ["native", "ext-a"], "fallback": { "ext-a": "native-spent" } },
     "two": { "lanes": ["ext-a", "ext-b"] },
     "helper": { "lanes": ["parent"] },

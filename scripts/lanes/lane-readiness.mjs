@@ -29,8 +29,8 @@
 //   ready  otherwise.
 //
 // Lane attribution: a ledger row belongs to lane L when its note's branch
-// field starts with "L/" (glm workers commit on glm/<slug>, claudex on
-// claudex/<slug> — the spawn chokepoints own that convention).
+// field starts with "L/" (glm workers commit on glm/<slug>, codex on
+// codex/<slug> — the spawn chokepoints own that convention).
 //
 // The guard stubs this whole probe via IMPL_GUARD_READINESS_CMD (see the
 // guard's file header) so its test suite never depends on the operator's live

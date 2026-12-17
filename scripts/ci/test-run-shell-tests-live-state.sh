@@ -71,7 +71,7 @@ cat > "$sb/scripts/test-c-handover-dir.sh" <<'SHEOF'
 mkdir -p "$HANDOVER_DIR/yotamleo/himmel" && : > "$HANDOVER_DIR/yotamleo/himmel/leaked.md"
 exit 0
 SHEOF
-cat > "$sb/scripts/test-d-claude-codex.sh" <<'SHEOF'
+cat > "$sb/scripts/test-d-codex.sh" <<'SHEOF'
 #!/usr/bin/env bash
 : > "$CLAUDE_CONFIG_DIR/settings.json"
 : > "$CODEX_HOME/config.toml"
@@ -156,8 +156,8 @@ if grepq "$out" -E '\[LIVE-STATE\] .*test-c-handover-dir\.sh .*HANDOVER_DIR'; th
 else
   fail "L1: no [LIVE-STATE] HANDOVER_DIR line for test-c; out: $out"
 fi
-if grepq "$out" -E '\[LIVE-STATE\] .*test-d-claude-codex\.sh .*CLAUDE_CONFIG_DIR' \
-  && grepq "$out" -E '\[LIVE-STATE\] .*test-d-claude-codex\.sh .*CODEX_HOME'; then
+if grepq "$out" -E '\[LIVE-STATE\] .*test-d-codex\.sh .*CLAUDE_CONFIG_DIR' \
+  && grepq "$out" -E '\[LIVE-STATE\] .*test-d-codex\.sh .*CODEX_HOME'; then
   pass "L1: claude and codex config writes name CLAUDE_CONFIG_DIR and CODEX_HOME"
 else
   fail "L1: no [LIVE-STATE] CLAUDE_CONFIG_DIR/CODEX_HOME lines for test-d; out: $out"
