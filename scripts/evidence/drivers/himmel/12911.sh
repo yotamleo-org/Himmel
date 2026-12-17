@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A provider-instances.sh dry run on a synthetic scratch root lists every folder it would make under that root, none under /tmp, and removes its own scratch folder when the run ends.
 # verify: feat
-# mutate: scripts/t3/provider-instances.sh:119
+# mutate: scripts/t3/provider-instances.sh:511
 set -uo pipefail
 # not-shown: A real T3 trial and the CLAUDE_CODE_TMPDIR=/tmp setting of Claude instances, which stays in place (https://github.com/pingdotgg/t3code is not run).
 
@@ -32,6 +32,7 @@ echo "dry run exit $rc"
 listed="$(grep -E '^provider-instances: dry run (scratch folder|would make) ' <<<"$out" | sed -E 's/^provider-instances: dry run (scratch folder|would make) //; s/ \(removed on exit\)$//')"
 printf '%s\n' "$listed" | sed "s#$base#<scratch>#"
 [ -n "$listed" ] || fail "the dry run lists no folder it would make"
+grep -q "/t3pi\." <<<"$listed" || fail "the dry run does not name its scratch folder"
 grep -q '^/tmp/' <<<"$listed" && fail "a listed folder is under /tmp"
 bad="$(grep -vE "^$base/root/" <<<"$listed")"
 [ -z "$bad" ] || fail "a listed folder is outside the scratch root: $bad"
