@@ -95,9 +95,9 @@ tree="$(printf '%s' "$tree_in" | "${G[@]}" mktree)" || refuse 5 "git mktree fail
 ls_out="$("${G[@]}" ls-remote "$REMOTE" "$BRANCH_REF" 2>/dev/null)" || refuse 5 "git ls-remote $REMOTE failed"
 old="${ls_out%%[[:space:]]*}"
 if [ -n "$old" ]; then
-    "${G[@]}" cat-file -e "$old^{commit}" 2>/dev/null \
+    "${G[@]}" --no-replace-objects cat-file -e "$old^{commit}" 2>/dev/null \
         || "${G[@]}" fetch --quiet --no-tags --no-write-fetch-head "$REMOTE" "$BRANCH_REF" >/dev/null 2>&1
-    if [ "$("${G[@]}" rev-parse --verify --quiet "$old^{tree}" 2>/dev/null)" = "$tree" ]; then
+    if [ "$("${G[@]}" --no-replace-objects rev-parse --verify --quiet "$old^{tree}" 2>/dev/null)" = "$tree" ]; then
         bash "$ALERT" clear "$WORKER" >/dev/null 2>&1 || true
         echo "publish-graph-channel: graph-data unchanged at $old (built at $BAC)"
         exit 0
