@@ -15,7 +15,7 @@ printf '# s\n' > "$ses/top-old.md"
 printf '# s\n' > "$ses/2026/10/nested-old.md"
 printf '# s\n' > "$ses/2026/10/nested-young.md"
 python3 -I -c 'import os, sys, time; t = time.time() - 60 * 86400; [os.utime(p, (t, t)) for p in sys.argv[1:]]' "$ses/top-old.md" "$ses/2026/10/nested-old.md"
-git -C "$ses" init -q . && git -C "$ses" add -A && git -C "$ses" -c user.email=t@t -c user.name=t commit -q -m seed
+git -C "$ses" init -q . && git -C "$ses" add -A && git -C "$ses" -c user.email=seed -c user.name=seed commit -q -m seed
 git -C "$root" init -q .
 snap() {
     python3 -I -c '
