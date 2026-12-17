@@ -4027,6 +4027,12 @@ pxf scripts/lib/cs.sh $'CMD=\'tell bash scripts/tools/targ.sh check all\'\nprint
 pxf scripts/test-cs.sh 'bash "$d/lib/cs.sh"'
 pxf scripts/lib/lr.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlog_and_run $CMD\n. "$other"'
 pxf scripts/test-lr.sh 'bash "$d/lib/lr.sh"'
+pxf scripts/lib/lg.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlog_info "Starting"; log_and_run $CMD\n. "$other"'
+pxf scripts/test-lg.sh 'bash "$d/lib/lg.sh"'
+pxf scripts/lib/nq.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -nr runner=CMD\n. "$other"'
+pxf scripts/test-nq.sh 'bash "$d/lib/nq.sh"'
+pxf scripts/lib/nb.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner=BACKUP_CMD\n. "$other"'
+pxf scripts/test-nb.sh 'bash "$d/lib/nb.sh"'
 pxf scripts/lib/nr.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner=CMD\n. "$other"'
 pxf scripts/test-nr.sh 'bash "$d/lib/nr.sh"'
 pxf scripts/lib/ep.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\necho "$CMD"; $CMD\n. "$other"'
@@ -4046,6 +4052,9 @@ px_pv=$(px_is "$px_pv_range" --shell)
 if grepq "$px_pv" -Fx scripts/test-cs.sh; then pass "12916 a prose-shaped command run through a command substitution keeps its edge"; else fail "12916 command substitution use dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-ep.sh; then pass "12916 a printed variable that is also run after a separator keeps its edge"; else fail "12916 command-position use dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-lr.sh; then pass "12916 a command-running log helper is not display-only"; else fail "12916 log_and_run use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-lg.sh; then pass "12916 a display helper beside a command-running one keeps the edge"; else fail "12916 mixed log line dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-nq.sh; then pass "12916 a combined -nr nameref flag keeps the edge"; else fail "12916 -nr nameref dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-nb.sh; then pass "12916 a nameref to a differently named variable is not an edge"; else fail "12916 nameref boundary widened: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-nr.sh; then pass "12916 a nameref alias of a prose variable keeps its edge"; else fail "12916 nameref alias dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-semi.sh; then pass "12916 a semicolon-separated assignment keeps its short-name edge"; else fail "12916 semicolon assignment dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-dt.sh; then pass "12916 a message printed on a line with a command substitution keeps its edge"; else fail "12916 command-substitution line dropped: $px_pv"; fi
