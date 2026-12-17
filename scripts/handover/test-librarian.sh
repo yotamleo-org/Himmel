@@ -668,8 +668,21 @@ git -C "$SX" -c user.email=t@t -c user.name=t commit -q -m seed
 seal
 sx_run() { LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$HIM" LIBRARIAN_PROC_DIR="$FP" bash "${LH_SUT:-$SUT}" --root "$FR" --bucket "$FB" --sessions-dir "$SX" --mirror "$MIR" "$@"; }
 slib() { sx_run "$@" 2>&1; }
-tree_sum() { find "$SX" -name .git -prune -o -printf '%p %y %T@\n' | LC_ALL=C sort | sha256sum; }
-T_BEFORE="$(tree_sum)"; G_BEFORE="$(git -C "$SX" status --porcelain)"
+tree_sum() {
+  python3 -I -c '
+import hashlib, os, sys
+def fail(e):
+    raise e
+h = hashlib.sha256()
+for dp, dn, fn in os.walk(sys.argv[1], onerror=fail):
+    dn[:] = sorted(d for d in dn if d != ".git")
+    for n in sorted(dn + fn):
+        p = os.path.join(dp, n)
+        st = os.lstat(p)
+        h.update(("%s %o %d\n" % (p, st.st_mode, st.st_mtime_ns)).encode())
+print(h.hexdigest())' "$SX" 2>/dev/null || echo snapshot-failed
+}
+T_BEFORE="$(tree_sum)"; check "session scan: the tree snapshot works" yes "$([ "$T_BEFORE" != snapshot-failed ] && echo yes || echo no)"; G_BEFORE="$(git -C "$SX" status --porcelain)"
 chmod 000 "$SX/2026/08"; chmod 400 "$SX/2026/07"
 out="$(slib)"; SX_RC=$?
 chmod 755 "$SX/2026/08" "$SX/2026/07"

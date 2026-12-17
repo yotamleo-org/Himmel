@@ -16,15 +16,32 @@ printf '# s\n' > "$ses/2026/10/nested-young.md"
 python3 -I -c 'import os, sys, time; t = time.time() - 60 * 86400; [os.utime(p, (t, t)) for p in sys.argv[1:]]' "$ses/top-old.md" "$ses/2026/10/nested-old.md"
 git -C "$ses" init -q . && git -C "$ses" add -A && git -C "$ses" -c user.email=t@t -c user.name=t commit -q -m seed
 git -C "$root" init -q .
-snap() { find "$ses" "$root" -name .git -prune -o -printf '%p %y %T@\n' | LC_ALL=C sort | sha256sum; }
-before="$(snap)"
+snap() {
+    python3 -I -c '
+import hashlib, os, sys
+def fail(e):
+    raise e
+h = hashlib.sha256()
+for top in sys.argv[1:]:
+    for dp, dn, fn in os.walk(top, onerror=fail):
+        dn[:] = sorted(d for d in dn if d != ".git")
+        for n in sorted(dn + fn):
+            p = os.path.join(dp, n)
+            st = os.lstat(p)
+            h.update(("%s %o %d\n" % (p, st.st_mode, st.st_mtime_ns)).encode())
+print(h.hexdigest())' "$@"
+}
+before="$(snap "$ses" "$root")" || { echo "EVIDENCE-CLAIM fails: the tree snapshot failed"; exit 1; }
 
 out="$(LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$w" LIBRARIAN_PROC_DIR="$w/proc" bash "$repo/scripts/handover/librarian.sh" --root "$root" --bucket "$bucket" --sessions-dir "$ses" --mirror "$w/mirror" 2>&1)"
 rc=$?
 echo "1. dry run on a synthetic vault: one aged note at the top of sessions/, one aged and one young note in sessions/2026/10/"
-printf '%s\n' "${out//"$w"/SCRATCH}" | sed 's/^/   /'
+shown="${out//"$w"\//}"
+shown="${shown//\/\//\/}"
+shown="${shown//\/ reason=/ reason=}"
+printf '%s\n' "$shown" | sed 's/^/   /'
 
-after="$(snap)"
+after="$(snap "$ses" "$root")" || { echo "EVIDENCE-CLAIM fails: the tree snapshot failed"; exit 1; }
 if [ "$rc" -ne 0 ]; then
     echo "EVIDENCE-CLAIM fails: the dry run exited $rc"
     exit 1
