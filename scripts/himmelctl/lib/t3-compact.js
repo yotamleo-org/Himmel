@@ -293,6 +293,14 @@ function openPrs(cli, query) {
   return found;
 }
 
+function namesHost(url) {
+  if (/\s/.test(url)) return false;
+  if (/^[^/:@]+@[^/:@]+:.+$/.test(url)) return true;
+  if (!/^(https?|ssh|git):\/\/[^/\\]/.test(url)) return false;
+  const parsed = new URL(url);
+  return parsed.hostname !== '' && parsed.pathname.length > 1;
+}
+
 function repoPrReason(cli, worktree, id, seen = new Map()) {
   if (typeof worktree !== 'string' || !worktree.trim()) return 'unverified-repo-prs';
   try {
@@ -304,7 +312,7 @@ function repoPrReason(cli, worktree, id, seen = new Map()) {
     const urls = new Set(git('remote').split('\n').filter(Boolean)
       .flatMap((name) => [git('remote', 'get-url', '--all', name), git('remote', 'get-url', '--push', '--all', name)])
       .flatMap((out) => out.replace(/\n$/, '').split('\n')));
-    if (!urls.size || ![...urls].every((url) => /^(?:(?:https?|ssh|git):\/\/[^/\s]+\/\S+|[^/:@\s]+@[^/:@\s]+:\S+)$/.test(url))) return 'unverified-repo-prs';
+    if (!urls.size || ![...urls].every(namesHost)) return 'unverified-repo-prs';
     for (const url of urls) {
       if (!seen.has(url)) seen.set(url, openPrs(cli, ['pr', 'list', '--repo', url]));
       if (seen.get(url).some((p) => (p.body || '').includes(id))) return 'named by an open PR body in its repository';

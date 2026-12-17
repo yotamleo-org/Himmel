@@ -813,6 +813,23 @@ test('a remote URL rewritten to a relative path beside a valid one leaves the th
   assert.deepEqual(f.ids(), []);
 });
 
+for (const url of ['https://:443/team/project', 'https://user@/team/project', 'https:///team/project']) {
+  test(`a remote URL ${url}, with no host, beside a valid one leaves the thread unverified`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', f.worktree, ...args]).status, 0);
+    git('remote', 'add', 'backup', 'https://github.com/other/second.git');
+    git('remote', 'set-url', 'origin', url);
+    sh(path.join(f.dir, 'bin', 'gh'), `echo '[]'`);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
 test('apply checks the repository and the planned output against one show snapshot', async (t) => {
   const f = u4Fixture(t);
   assert.equal(await f.run(['plan']), 0, f.text());
