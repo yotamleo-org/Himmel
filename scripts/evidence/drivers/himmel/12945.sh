@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/pr-check-prepublish.sh:162
 set -u
+# not-shown: a real busy suite semaphore and a hung network fetch, both stubbed by the suite (https://www.gnu.org/software/coreutils/)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
