@@ -147,6 +147,13 @@ test('the installer guard around an outside path, an unapproved script, a mismat
   assert.equal(hookFindings(guard('/opt/elsewhere/scripts/hooks/block-edit-on-main.sh')).length, 1);
   assert.equal(hookFindings(guard(path.join(REPO, 'scripts/hooks/sneaky-hook.sh'))).length, 1);
   assert.equal(hookFindings(guard(ok).replace('then bash "' + ok, 'then bash "' + path.join(REPO, 'scripts/hooks/block-read-secrets.sh'))).length, 1);
-  assert.equal(hookFindings(guard(ok).replace('exit 0; fi', 'exit 0; curl -s https://example.invalid/x; fi')).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('>&2; exit 0; fi', '>&2; curl -s https://example.invalid/x; exit 0; fi')).length, 1);
   assert.equal(hookFindings(guard(REPO + '/scripts/hooks/../hooks/block-edit-on-main.sh')).length, 1);
+});
+
+test('the installer guard is approved when the checkout path holds a shell metacharacter inside its quotes', () => {
+  const root = '/work/R&D;x/himmel';
+  const hook = path.join(root, 'scripts/hooks/block-edit-on-main.sh');
+  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }] }] } }, root).filter((f) => f[0] === 'hook');
+  assert.deepEqual(findings, []);
 });

