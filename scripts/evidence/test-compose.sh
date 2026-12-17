@@ -487,6 +487,7 @@ OUT="$(node "$SUITE/chk.mjs" "$B" "$SLUG" "$HOST" "$HEAD40" "$BASE40" "$BLOB" 2>
 probe() { ffprobe -v error -select_streams v:0 -show_entries "$2" -of default=nw=1:nk=1 "$1"; }
 BA="$B/before-after.mp4"
 [ "$(probe "$BA" stream=codec_name)" = h264 ] && [ "$(probe "$BA" stream=width)" = 2560 ] && [ "$(probe "$BA" stream=height)" = 768 ] && pass "(f2) before-after.mp4 is one h264 video, two 1280-wide halves under a label bar" || bad "(f2) before-after.mp4 shape ($(probe "$BA" stream=codec_name) $(probe "$BA" stream=width)x$(probe "$BA" stream=height))"
+[ -z "$(ffprobe -v error -show_entries stream_tags=encoder:format_tags=encoder -of default=nw=1:nk=1 "$BA")" ] && [ ! -e "$BA.enc.mp4" ] && pass "(f2) before-after.mp4 carries no encoder tag (ffmpeg 6.1 re-adds it to a one-pass encode) and leaves no scratch file" || bad "(f2) before-after.mp4 encoder tag or leftover scratch"
 [ "$(sha256sum "$BA" | cut -d' ' -f1)" = "$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).assets["before-after.mp4"])' "$B/manifest.json")" ] && pass "(f2) manifest.json records the SHA-256 of before-after.mp4" || bad "(f2) manifest digest of before-after.mp4"
 grep -qF '{{asset:before-after.mp4}}' "$B/EVIDENCE.md" && pass "(f2) EVIDENCE.md places the side-by-side video placeholder" || bad "(f2) no before-after placeholder"
 label_peak() { ffmpeg -v error -nostdin -ss 0 -i "$1" -frames:v 1 -vf "crop=$2:48:$3:0,signalstats,metadata=print:file=-" -f null - 2>/dev/null | sed -n 's/^lavfi.signalstats.YMAX=//p' | head -1; }

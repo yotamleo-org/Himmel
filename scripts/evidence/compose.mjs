@@ -222,9 +222,15 @@ function sideBySide(beforeMp4, afterMp4, dest) {
         half(1, da, 'AFTER', 'r'),
         '[l][r]hstack=inputs=2,format=yuv420p',
     ].join(';');
-    runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', beforeMp4, '-i', afterMp4, '-filter_complex', graph, '-c:v', 'libx264', '-r', '8',
-        '-map_metadata', '-1', '-metadata:s:v:0', 'encoder=', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-bsf:v', 'filter_units=remove_types=6',
-        '-movflags', '+faststart', dest], 'side-by-side');
+    const enc = `${dest}.enc.mp4`;
+    try {
+        runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', beforeMp4, '-i', afterMp4, '-filter_complex', graph, '-c:v', 'libx264', '-r', '8',
+            '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-bsf:v', 'filter_units=remove_types=6', enc], 'side-by-side');
+        runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', enc, '-c', 'copy', '-map_metadata', '-1', '-map_metadata:s:v', '-1',
+            '-fflags', '+bitexact', '-movflags', '+faststart', dest], 'side-by-side');
+    } finally {
+        rmSync(enc, { force: true });
+    }
 }
 
 function hostFor(slug) {
