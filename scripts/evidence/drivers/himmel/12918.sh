@@ -19,6 +19,7 @@ printf '%s\n' "$out" | grep -E '^\(fail\)|^ *[0-9]+ (pass|fail)$'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the incremental tail suite failed"
-printf '%s\n' "$out" | grep -qE '^ *0 fail$' || fail "the suite did not report a clean pass"
+clean="$(printf '%s\n' "$out" | grep -E '^ *0 fail$')"
+[ -n "$clean" ] || fail "the suite did not report a clean pass"
 echo "EVIDENCE-CLAIM holds"
 exit 0
