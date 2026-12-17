@@ -27,13 +27,17 @@ git -C "$repo" -c user.name=test -c user.email=test -c core.hooksPath=/dev/null 
 cd "$repo" || setup_error cd
 range="$(git rev-parse HEAD~1)..$(git rev-parse HEAD)"
 
-echo "1. suites selected when scripts/tools/targ.sh changes"
+echo "1. targ.sh changes"
 out="$(HIMMEL_IMPACTED_MEMO=1 bash "$src/scripts/cr/impacted-suites.sh" "$range" --shell 2>/dev/null)" || fail "the selector did not run"
-printf '%s\n' "$out" | sed 's/^/   selected: /'
-grep -qx scripts/test-real.sh <<< "$out" || fail "the real variable-source edge was dropped"
-grep -qx scripts/test-msg.sh <<< "$out" && fail "a prose message assignment still selects its suite"
+msg_hit=no; real_hit=no
+grep -qx scripts/test-msg.sh <<< "$out" && msg_hit=yes
+grep -qx scripts/test-real.sh <<< "$out" && real_hit=yes
+echo "   message-only script suite selected: $msg_hit"
+echo "   variable-sourcing script suite selected: $real_hit"
+[ "$real_hit" = yes ] || fail "the real variable-source edge was dropped"
+[ "$msg_hit" = no ] || fail "a prose message assignment still selects its suite"
 
-echo "2. the second listing is read from the memo"
+echo "2. second listing"
 second="$(HIMMEL_IMPACTED_MEMO=1 bash "$src/scripts/cr/impacted-suites.sh" "$range" --shell 2>/dev/null)" || fail "the second listing did not run"
 [ "$second" = "$out" ] || fail "the memoised listing differs"
 n="$(find "$(git rev-parse --git-common-dir)/impacted-memo" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')"
