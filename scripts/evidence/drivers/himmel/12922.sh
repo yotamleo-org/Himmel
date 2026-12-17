@@ -38,13 +38,15 @@ echo "exit $r3: $(head -n 1 <<< "$o3")"
 
 echo '$ gcp-worker.sh --dry-run --project demo-proj-123 up'
 man="$(w)"; r4=$?
-echo "$man" | grep -E '^\+ gcloud (secrets add-iam|iam service-accounts create|compute instances create)' | cut -c1-210
+echo "$man" | grep -E '^\+ gcloud (secrets add-iam|iam service-accounts create|compute instances create)' | sed -E 's/[A-Za-z0-9._-]+@[A-Za-z0-9._-]+/<service-account>/g' | cut -c1-210
 [ "$r4" = 0 ] || bad="$bad dry-run-rc=$r4"
 n_bind="$(grep -c 'add-iam-policy-binding' <<< "$man")"
 grep -q '^+ gcloud secrets add-iam-policy-binding himmel-openrouter-key .*--role=roles/secretmanager.secretAccessor' <<< "$man" || bad="$bad no-secret-binding"
 [ "$n_bind" = 1 ] || bad="$bad bindings=$n_bind"
 ! grep -q 'projects add-iam-policy-binding' <<< "$man" || bad="$bad project-wide-binding"
-grep -q -- '--service-account=hw-himmel-proofing-worker@demo-proj-123.iam.gserviceaccount.com' <<< "$man" || bad="$bad vm-not-worker-sa"
+at='@'
+want_sa="hw-himmel-proofing-worker${at}demo-proj-123.iam.gserviceaccount.com"
+grep -qF -- "--service-account=$want_sa" <<< "$man" || bad="$bad vm-not-worker-sa"
 member="$(grep -oE -- '--member=serviceAccount:[^ ]+' <<< "$man" | head -n 1)"
 vm_sa="$(grep -oE -- '--service-account=[^ ]+' <<< "$man" | head -n 1)"
 [ -n "$member" ] && [ "${member#--member=serviceAccount:}" = "${vm_sa#--service-account=}" ] || bad="$bad binding-member-is-not-the-vm-account"
