@@ -1050,7 +1050,7 @@ _cfp_codex_pem() {
 _cfp_codex_scrub() {
     _cfp_codex_pem "${1:-0}" | sed -E \
         -e 's/[0-9]{8,10}:[A-Za-z0-9_-]{35}/[REDACTED]/g' \
-        -e 's/(Bearer|bearer) [A-Za-z0-9._-]{16,}/\1 [REDACTED]/g' \
+        -e 's#(Bearer|bearer) [A-Za-z0-9._~+/=-]{16,}#\1 [REDACTED]#g' \
         -e 's/sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}/[REDACTED]/g' \
         -e 's/AKIA[0-9A-Z]{16}/[REDACTED]/g' \
         -e 's/([Aa][Pp][Ii][_-]?[Kk]ey|[Tt]oken|[Ss]ecret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9._-]{12,}/\1=[REDACTED]/g' \
@@ -1059,6 +1059,12 @@ _cfp_codex_scrub() {
         -e 's/OPENAI_API_KEY=[^[:space:]]+/OPENAI_API_KEY=[REDACTED]/g' \
         -e 's/gh[pousr]_[A-Za-z0-9]{36,}/[REDACTED]/g' \
         -e 's/github_pat_[A-Za-z0-9_]{22,}/[REDACTED]/g'
+}
+
+_cfp_codex_unecho() {
+    awk 'function bare(s) { sub(/^[[:space:]>|]*/, "", s); return s }
+        NR == FNR { echoed[bare($0)] = 1; next }
+        !(bare($0) in echoed)' <(awk 1 "$pf"; _cfp_codex_scrub 1 < "$pf"; _cfp_codex_scrub 2 < "$pf") -
 }
 
 _cfp_codex_relay() {
@@ -1090,10 +1096,10 @@ _cfp_codex_relay() {
                     echo_left > 0 { echo_left--; next }
                     n >= 2 && !seen && $0 == "user" { seen = 1; echo_left = skip; next }
                     /^--------$/ { n++; next }
-                    seen && NF' | _cfp_codex_scrub | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") -f <(_cfp_codex_scrub 2 < "$pf") | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
+                    seen && NF' | _cfp_codex_scrub | _cfp_codex_unecho | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
             fi
         fi
-    } | grep -vxF -f "$pf" | _cfp_codex_scrub >&2
+    } | _cfp_codex_unecho | _cfp_codex_scrub >&2
     return 0
 }
 
@@ -1124,7 +1130,7 @@ _cfp_codex_invoke() {
 }
 
 _cfp_codex_tail() {
-    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | grep -vxF -f "$pf" -f <(_cfp_codex_scrub 1 < "$pf") -f <(_cfp_codex_scrub 2 < "$pf") | tr '\n' ' ' | tail -c 2000)" >&2
+    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | _cfp_codex_unecho | tr '\n' ' ' | tail -c 2000)" >&2
 }
 
 _cfp_invoke() {

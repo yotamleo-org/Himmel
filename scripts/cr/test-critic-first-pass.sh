@@ -1734,6 +1734,29 @@ for shape in full cut; do
         "$(n_of "$CX/err" syntheticBODY):$(n_of "$CX/err" 'PRIVATE KEY'):$(has "$CX/err" 'REDACTED-PEM-PRIVATE-KEY')" "0:0:yes"
 done
 
+bearer="$(printf '%s %s' 'Authorization: Bearer' 'abcdefgh/ijklmnop+qrstuvwx=')"
+rm -rf "$CX/t55"; mkdir -p "$CX/t55"
+printf '%s\n' "$bearer" > "$CX/bearer"
+cx STUB_RC=1 STUB_OUT="$CX/bearer" TMPDIR="$CX/t55" --
+check "T55 a base64 Bearer token on stdout is redacted whole in stderr and the raw log" \
+    "$(cat "$CX/err" "$CX"/t55/cfp-raw.* | grep -cE 'ijklmnop|qrstuvwx'):$(has "$CX/err" 'Bearer [REDACTED]')" "0:yes"
+{ f5; printf '%s\n' "$bearer"; } > "$CX/bearer.err"
+cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/bearer.err" --
+check "T55 a base64 Bearer token on stderr is redacted whole" \
+    "$(grep -cE 'ijklmnop|qrstuvwx' "$CX/err"):$(has "$CX/err" 'Bearer [REDACTED]')" "0:yes"
+CX_DIFF="$DIFF
+ past 5 hours"
+echo_prompt="$(printf '%s' "$CX_DIFF" | CRITICS_JSON="$CX_REG" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex --print-prompt 2>/dev/null)"
+printf '%s\n' '> past 5 hours' 'Error: API call failed' > "$CX/quoted"
+cx STUB_RC=1 STUB_OUT="$CX/quoted" --
+check "T56 a quoted prompt line stays out of the stdout tail, the error stays" \
+    "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'Error: API call failed'):$(cls "$CX/err")" "0:yes:generic-rc-1"
+{ f5; printf '%s\n' '  > past 5 hours' 'ERROR: after the quote'; } > "$CX/quoted.err"
+cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/quoted.err" --
+check "T56 a quoted prompt line stays out of the stderr tail, the error stays" \
+    "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the quote'):$(cls "$CX/err")" "0:yes:generic-rc-1"
+CX_DIFF=""
+
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 check "no row outside the codex rows reached the codex path" "$([ -e "$tmp/codex-called" ] && echo called || echo never)" "never"
 
