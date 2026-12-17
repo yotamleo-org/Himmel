@@ -27,5 +27,5 @@ rc=$?
 printf '%s\n' "$out" | grep -E '^(ℹ (pass|fail)|✖)'
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the api-lane concurrency test failed"
-printf '%s\n' "$out" | grep -q '^ℹ pass 1$' || fail "the concurrency test did not run"
+grep -q '^ℹ pass 1$' <<<"$out" ||fail "the concurrency test did not run"
 echo "EVIDENCE-CLAIM holds"
