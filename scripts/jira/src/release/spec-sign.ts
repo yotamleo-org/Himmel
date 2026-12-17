@@ -9,7 +9,7 @@ import { namesKey } from './verbatim.js';
 import { KEY_IN } from './judge-input.js';
 import type { IssueSnap, OperatorKind, OperatorRow } from './types.js';
 import { type Ctx, f, operatorFence, lockedAcross, readMirror, readMirrorFilesUnverified, appendOperator, type ReleaseRecord, readOperatorRecords, readSignerState } from './engine-core.js';
-import { effectiveSigner, outranks, parentOf, signerOf, voidingTicket, type SignerState } from './signer.js';
+import { effectiveSigner, outranks, parentOf, policySigner, signerOf, voidingTicket, type SignerPolicy, type SignerState } from './signer.js';
 import { pathIndependentBypass } from './core.js';
 import { decisionWords } from './operator-acts.js';
 import { checkoutRoot, minervaScript, scriptOutput, traceLint } from './sign-lint.js';
@@ -394,7 +394,7 @@ function chiefRefusal(release: string, keys: string[], chiefKeys: string[], t: s
 
 export function signSpec(ctx: Ctx, o: {
   keys: string[]; spec: string; verdicts: string[]; decision: string; verbatim?: string; supersedes?: string; plan?: string; sourceRoot?: string;
-  signer?: 'chief' | 'operator'; words?: string; alert?: (a: SignerAlert) => number;
+  signer?: 'chief' | 'operator'; words?: string; alert?: (a: SignerAlert) => number; policy: SignerPolicy;
 }): OperatorRow {
   operatorFence(ctx);
   const signer = o.signer ?? 'chief';
@@ -430,6 +430,13 @@ export function signSpec(ctx: Ctx, o: {
     }
     const voided = chiefKeys.length ? [...atOperator.keys()].find((t) => !operatorKeys.includes(t)) : undefined;
     if (voided) throw new Error(chiefRefusal(ctx.release, keys, chiefKeys, voided, atOperator.get(voided) as OperatorRow));
+    const asOperator = `jira release operator spec ${ctx.release} --keys ${keys.join(',')} ... --signer operator --decision <n> --words "<his words naming ${keys.join(', ')}>"`;
+    if (chiefKeys.length && o.policy.value === 'invalid') {
+      throw new Error(`release operator spec: policy.specSignerPolicy is invalid (${o.policy.reason}); a chief signature is refused until ~/.himmel/config.json holds chief-default, explicit-only or always-operator. The operator can sign it: ${asOperator}`);
+    }
+    if (chiefKeys.length && o.policy.value === 'always-operator') {
+      throw new Error(`release operator spec: policy.specSignerPolicy is always-operator (${o.policy.layer}); a chief signature for ${chiefKeys.join(', ')} is refused. The operator signs it: ${asOperator}; or the operator sets the policy back in ~/.himmel/config.json`);
+    }
     const words = signer === 'operator' ? decisionWords(ctx, o.decision, o.words as string) : null;
     for (const k of signer === 'operator' ? keys.filter((x) => atOperator.has(x)) : []) {
       if (!outranks(o.decision, 'signature', k, now, s)) {
@@ -446,7 +453,7 @@ export function signSpec(ctx: Ctx, o: {
       kind: 'spec', decision: o.decision, keys: [...new Set(o.keys)], spec_path: spec, spec_sha256: specSha,
       plan_path: o.plan ? plan : null, plan_sha256: planSha, verdicts,
       ...(source ? { source_root: source.root, source_head: source.head } : {}),
-      supersedes: o.supersedes ?? null, residuals, ...(capped ? { capped_carry: capped } : {}), signer,
+      supersedes: o.supersedes ?? null, residuals, ...(capped ? { capped_carry: capped } : {}), signer, signer_policy: o.policy.value,
       ...(words ? { operator_keys: operatorKeys, verbatim: o.words, ...words } : { verbatim: o.verbatim }),
     });
   });
@@ -847,14 +854,14 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
  * `release signer-check`: per key, who must sign it now, and the marked ticket V that voids the chief for it,
  * through its newest live, fresh spec row or, with specText, a ticket the spec's header names.
  */
-export function signerCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string | null, o: { specText?: string; now?: Date } = {}): string[] {
+export function signerCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string | null, o: { specText?: string; now?: Date; policy: SignerPolicy }): string[] {
   const s = readSignerState(env, mirrorRoot);
   const now = (o.now ?? new Date()).toISOString();
   const { newest } = liveOf(readOperatorRecords('spec', env));
   const header = o.specText === undefined ? [] : headerTickets(o.specText);
-  const gov = (g: OperatorRow | 'default') => (typeof g === 'string' ? g : g.id);
+  const gov = (g: OperatorRow | string) => (typeof g === 'string' ? g : g.id);
   return keys.map((k) => {
-    const e = effectiveSigner(k, now, s);
+    const e = policySigner(effectiveSigner(k, now, s), o.policy);
     if ('unreadable' in e) return `UNKNOWN ${k} ${e.unreadable}`;
     if (e.signer === 'operator') return `SIGNER ${k} operator ${gov(e.governing)}`;
     const r = newest(k);

@@ -69,7 +69,7 @@ jq -e '([.autoMode.environment[] | select(startswith("Trusted repo tooling:"))] 
     && ok "T2 the exact-scripts exception leaves a wrapper's payload, env-named scripts and env prefixes to the classifier" \
     || bad "T2 the exact-scripts exception or a Not covered clause misses the payload, env-prefix, secrets-reader, push or bus-claim carve-out"
 PIN=$(jq -r --arg a "$ANCHOR" '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not) | split($a) | join("ANCHOR")' "$TMP/impl.json" 2>/dev/null | git hash-object --stdin)
-[ "$PIN" = "0db33749763149869a02b2e72c76694753d564bd" ] && ok "T2 the tooling trust text matches its pinned digest" \
+[ "$PIN" = "2d8c2ff4d1c14f431df4e9535480853f33de1919" ] && ok "T2 the tooling trust text matches its pinned digest" \
     || bad "T2 the tooling trust text changed (digest $PIN): re-read it for a widening, then re-pin"
 
 gen worker-impl,code-ui >"$TMP/composed.json"; rc=$?

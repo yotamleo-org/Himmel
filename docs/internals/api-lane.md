@@ -480,6 +480,17 @@ Recommended, cheapest first:
 
 The measured per-run cost and cache read/write split for C is posted on the account C ticket after the one bounded run.
 
+## Repeat alert and accepted residuals
+
+`judge-call.sh` counts the signed NO-GOs with `finding:` lines for the PR or branch. When one file or
+known class reaches 3 heads it prints `JUDGE-REPEAT-ALERT` and exits 2 before any spend. Choose
+simplify, cut, defer or continue, then run the same command with `--repeat-note "<choice> <why>"`.
+
+A question may carry a `threat-model:` block and `accepted-residual:` lines. A gap they place out of
+scope is reported as `residual:`, not as a `finding:`. A GO's `repeat-ruling:` is the judge's own:
+`write-verdict.sh --question-file` refuses one copied from the question. On a repeating branch the
+bridge records a GO only with its own line `repeat-ruling: (simplify|cut|defer) <why>`.
+
 ## Reading a commit during an API review
 
 Run `judge-call.sh` from the repository under review. For a ranked Gemini or OpenAI judge, the
@@ -579,6 +590,16 @@ Costs are whole micro-dollars, rounded up.
 `cached_input`, `output`) per model, with the date and the source page. A model that is not in the table is
 refused. To add or change a model, edit that file from the pricing page and update `as_of`; a rate may have at
 most three decimal places.
+
+### The router's fallback from a spent Codex bank
+
+`route.mjs ask` returns lane `openai-api` for kinds `review`, `critic-spec`, `critic-plan`, `judge` and `consult`
+when the ask names Codex (`--provider openai-codex` or a `codex-t3` lane), that subscription bank reads spent, and
+all of these hold: `--class` names a corpus the egress matrix opens to `openai-api` (only `himmel-code`),
+`HIMMEL_API_LANE=on` and `HIMMEL_OPENAI_ACCOUNT` are already set, and the roster and ledger show credit. The router
+sets none of them. Otherwise the refusal names both banks. The answer's `api_fallback` field gives the launcher and
+its limits. The router does not check the key file; the launcher refuses a missing key. A refused or failed API call
+never moves to a subscription.
 
 ### Not in this lane yet
 

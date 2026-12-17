@@ -119,6 +119,7 @@ export interface OperatorRow {
    * kind 'spec': the operator signed this row for operator_keys.
    */
   signer?: 'chief' | 'operator';
+  signer_policy?: 'chief-default' | 'explicit-only' | 'always-operator' | 'invalid';
   operator_keys?: string[];
   waiveSpec?: true;
   prev?: string;

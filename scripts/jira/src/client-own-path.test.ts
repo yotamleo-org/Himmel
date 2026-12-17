@@ -28,6 +28,8 @@ describe('CLI .env resolution from an unrelated cwd', () => {
     symlinkSync(join(jiraDir, 'node_modules'), join(installed, 'node_modules'));
     mkdirSync(join(root, 'scripts', 'lib'), { recursive: true });
     cpSync(join(libDir, 'resolve-secrets.mjs'), join(root, 'scripts', 'lib', 'resolve-secrets.mjs'));
+    cpSync(join(libDir, 'policy.mjs'), join(root, 'scripts', 'lib', 'policy.mjs'));
+    cpSync(join(libDir, 'policy-home.cjs'), join(root, 'scripts', 'lib', 'policy-home.cjs'));
     mkdirSync(join(installed, 'src'), { recursive: true });
     cpSync(join(jiraDir, 'src', 'jira-destination.mjs'), join(installed, 'src', 'jira-destination.mjs'));
     writeFileSync(
@@ -144,6 +146,8 @@ describe('CLI credentials from the keyring', () => {
     for (const f of ['resolve-secrets.mjs', 'himmel-secrets', 'load-dotenv.sh']) {
       cpSync(join(libDir, f), join(root, 'scripts', 'lib', f));
     }
+    cpSync(join(libDir, 'policy.mjs'), join(root, 'scripts', 'lib', 'policy.mjs'));
+    cpSync(join(libDir, 'policy-home.cjs'), join(root, 'scripts', 'lib', 'policy-home.cjs'));
   });
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));

@@ -95,12 +95,13 @@ test('a vacuum runs no sqlite3 argv but the read-only quick_check', async (t) =>
   for (const line of seen) assert.match(line, /^-readonly\|[^|]+statev2\.sqlite\|PRAGMA quick_check;\|$/);
 });
 
-test('plan and apply exit 1 with the U4 message', () => {
+test('plan and apply exit 1 with the U4 message on a CLI without U4', async (t) => {
+  const f = u4Fixture(t, { u4: false });
   for (const argv of [['plan'], ['apply', '--plan', 'x.json', '--confirm', 'abc']]) {
-    const r = spawnSync(process.execPath, [BIN, 't3-compact', ...argv], { encoding: 'utf8' });
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /needs t3 thread list --include-subagents --all-projects and t3 thread delete/);
+    assert.equal(await f.run(argv), 1, f.text());
+    assert.match(f.text(), /needs t3 thread list --include-subagents --all-projects and t3 thread delete/);
   }
+  assert.equal(f.threadCalls().every((c) => c.endsWith('--help')), true);
 });
 
 test('an unknown verb is a usage error', async (t) => {
@@ -387,4 +388,454 @@ test('macOS refuses', async (t) => {
   assert.equal(await f.run(), 1);
   assert.match(f.text(), /Linux only/);
   assert.deepEqual(f.calls(), []);
+});
+
+const NOW = Date.parse('2026-12-16T00:00:00Z');
+const OLD = '2026-11-01T00:00:00Z';
+const thread = (id, over = {}) => ({
+  threadId: id, parentThreadId: 'parent', relationshipToParent: 'subagent', settled: true, settledAt: OLD,
+  openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed', ...over,
+});
+const root = () => thread('parent', { parentThreadId: null, relationshipToParent: null });
+const U4_T3 = `#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+const dir = __dirname;
+const argv = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, 'calls.log'), 't3 ' + argv.join(' ') + '\\n');
+const read = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+const cfg = read('config.json');
+const threads = read('threads.json');
+if (argv.includes('--help')) {
+  if (argv[1] === 'list') console.log(cfg.u4 ? '--all-projects --include-subagents --json' : '--project --json');
+  else console.log(cfg.u4 ? 'list show delete' : 'list show');
+} else if (argv[1] === 'list') {
+  if (cfg.failListAfterDelete && fs.existsSync(path.join(dir, 'deleted'))) process.exit(1);
+  console.log(JSON.stringify(threads));
+}
+else if (argv[1] === 'show') {
+  const id = argv[argv.length - 2];
+  console.log(JSON.stringify({ thread: { worktreePath: read('worktree.json'), ...threads.find((t) => t.threadId === id) }, messages: cfg.messages[id] || [] }));
+} else if (argv[1] === 'delete') {
+  const id = argv[argv.length - 1];
+  if (cfg.failDelete === id) { console.error('boom'); process.exit(1); }
+  if (cfg.keep !== id) fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify(threads.filter((t) => t.threadId !== id)));
+  fs.writeFileSync(path.join(dir, 'deleted'), id);
+  if (cfg.lockOnDelete) fs.writeFileSync(cfg.lockOnDelete, cfg.lockText);
+}
+`;
+
+function u4Fixture(t, { u4 = true, threads = [root(), thread('leaf')] } = {}) {
+  const f = fixture(t);
+  const bin = path.join(f.base, 'bin');
+  fs.writeFileSync(path.join(bin, 't3'), U4_T3, { mode: 0o755 });
+  const put = (n, v) => fs.writeFileSync(path.join(bin, n), JSON.stringify(v));
+  const get = (n) => JSON.parse(fs.readFileSync(path.join(bin, n), 'utf8'));
+  put('config.json', { u4, messages: {} });
+  put('threads.json', threads);
+  const worktree = path.join(f.dir, 'worktree');
+  assert.equal(spawnSync('git', ['init', '-q', worktree]).status, 0);
+  assert.equal(spawnSync('git', ['-C', worktree, 'remote', 'add', 'origin', 'https://github.com/other/proj.git']).status, 0);
+  put('worktree.json', worktree);
+  const cp = path.join(f.home, '.himmel', 'state', 'cp');
+  const handover = path.join(f.dir, 'handover');
+  fs.mkdirSync(cp, { recursive: true });
+  fs.mkdirSync(path.join(handover, 'u', 'repo', 'verdicts', 'q'), { recursive: true });
+  fs.mkdirSync(path.join(handover, '.locks', 'go'), { recursive: true });
+  fs.writeFileSync(path.join(cp, 'chief-target.json'), '{"chiefs":{}}');
+  sh(path.join(f.dir, 'bin', 'gh'), `case "$*" in *--repo*github.com/other/proj*) cat "${path.join(f.dir, 'repo.json')}" ;; search*) cat "${path.join(f.dir, 'search.json')}" ;; *) cat "${path.join(f.dir, 'prs.json')}" ;; esac`);
+  const setRepoPrs = (v) => fs.writeFileSync(path.join(f.dir, 'repo.json'), JSON.stringify(v));
+  setRepoPrs([]);
+  const setPrs = (v) => fs.writeFileSync(path.join(f.dir, 'prs.json'), JSON.stringify(v));
+  const setSearch = (v) => fs.writeFileSync(path.join(f.dir, 'search.json'), JSON.stringify(v));
+  setPrs([]);
+  setSearch([]);
+  let covered = null;
+  Object.assign(f.deps, {
+    now: () => NOW,
+    handoverRoot: handover,
+    ingest: async () => ({ live: true, covered: new Set(covered || get('threads.json').map((x) => x.threadId)) }),
+    pendingMs: 0,
+  });
+  const planDir = path.join(f.home, '.himmel', 'state', 't3-compact');
+  const planFile = () => path.join(planDir, fs.readdirSync(planDir).find((n) => n.startsWith('plan-')));
+  const plan = () => JSON.parse(fs.readFileSync(planFile(), 'utf8'));
+  const threadCalls = () => {
+    const log = path.join(bin, 'calls.log');
+    return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+  };
+  return Object.assign(f, {
+    put, get, cp, handover, setPrs, setRepoPrs, setSearch, worktree, planFile, plan, threadCalls,
+    cover: (ids) => { covered = ids; },
+    ids: () => plan().threads.map((x) => x.threadId),
+    apply: (over = {}) => f.run(['apply', '--plan', over.plan || planFile(), '--confirm', over.sha || plan().sha256]),
+    deletes: () => threadCalls().filter((c) => c.startsWith('t3 thread delete ')).map((c) => c.split(' ').pop()),
+    report: () => JSON.parse(f.text().split('\n').filter((l) => l.startsWith('{"deleted"')).pop()),
+  });
+}
+
+test('plan keeps only long-settled childless leaves and reads both U4 list flags', async (t) => {
+  const f = u4Fixture(t, { threads: [
+    root(),
+    thread('top', { parentThreadId: null, relationshipToParent: null }),
+    thread('leaf'),
+    thread('has-fork'), thread('fork-child', { parentThreadId: 'has-fork', relationshipToParent: 'fork', settled: false, settledAt: null }),
+    thread('has-sub'), thread('sub-child', { parentThreadId: 'has-sub', settled: false, settledAt: null }),
+    thread('orphan', { parentThreadId: 'gone' }),
+    thread('unsettled', { settled: false, settledAt: null }),
+    thread('fresh', { settledAt: '2026-12-10T00:00:00Z' }),
+    thread('open-pr', { openPullRequestCount: 1 }),
+    thread('background', { pendingBackgroundTasks: [{}] }),
+  ] });
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.deepEqual(f.ids(), ['leaf']);
+  assert.equal(f.threadCalls().some((c) => /thread list .*--all-projects --include-subagents --json/.test(c)), true);
+  assert.equal(f.plan().applicable, true);
+  assert.match(f.text(), new RegExp(f.plan().sha256));
+  for (const source of ['chief-target.json', 'open PR bodies', 'fleet.json', 'GO locks', 'verdict files', 'ingest']) assert.match(f.text(), new RegExp(source));
+  assert.deepEqual(f.deletes(), []);
+});
+
+for (const [name, seed] of [
+  ['chief-target.json', (f) => fs.writeFileSync(path.join(f.cp, 'chief-target.json'), '{"threadId":"leaf"}')],
+  ['an open PR body', (f) => f.setPrs([{ number: 1, body: 'thread leaf' }])],
+  ['an open PR body in another repository', (f) => f.setSearch([{ number: 9, body: 'thread leaf' }])],
+  ['a verdict file also reachable through an earlier symlink', (f) => {
+    fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf');
+    fs.symlinkSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q'), path.join(f.handover, 'a-link'));
+  }],
+  ['a GO lock also reachable through a symlink under .locks', (f) => {
+    fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
+    fs.symlinkSync('go', path.join(f.handover, '.locks', 'a-link'));
+  }],
+  ['a GO lock under a .locks that an earlier symlink also points to', (f) => {
+    fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf');
+    fs.symlinkSync('.locks', path.join(f.handover, '.a-link'));
+  }],
+  ['a verdict file reachable only through a symlink to a directory outside the root', (f) => {
+    const out = path.join(f.dir, 'outside', 'verdicts');
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'v.md'), 'leaf');
+    fs.symlinkSync(path.dirname(out), path.join(f.handover, 'u', 'linked'));
+  }],
+  ['a fleet manifest that is a symlink to a file', (f) => {
+    fs.writeFileSync(path.join(f.dir, 'manifest'), '{"t":"leaf"}');
+    fs.symlinkSync(path.join(f.dir, 'manifest'), path.join(f.handover, 'u', 'x.fleet.json'));
+  }],
+  ['an open PR body while GIT_COMMON_DIR and other GIT_* overrides are inherited', (f) => {
+    Object.assign(f.deps.env, { GIT_COMMON_DIR: '/some/other/repo/.git', GIT_WORK_TREE: '/some/other/repo', GIT_CONFIG_COUNT: '1', GIT_CONFIG_GLOBAL: '/some/other/config' });
+    sh(path.join(f.dir, 'bin', 'gh'), `if [ -z "$GIT_COMMON_DIR$GIT_WORK_TREE$GIT_CONFIG_COUNT$GIT_CONFIG_GLOBAL" ] && [ "$1" = pr ]; then echo '[{"number":1,"body":"leaf"}]'; else echo '[]'; fi`);
+  }],
+  ['an open PR body while GH_REPO names another repository', (f) => {
+    f.deps.env.GH_REPO = 'other/repo';
+    sh(path.join(f.dir, 'bin', 'gh'), `if [ -z "$GH_REPO" ] && [ "$1" = pr ]; then echo '[{"number":1,"body":"leaf"}]'; else echo '[]'; fi`);
+  }],
+  ['an open PR body while GIT_DIR points elsewhere', (f) => {
+    f.deps.env.GIT_DIR = path.join(f.dir, 'other.git');
+    sh(path.join(f.dir, 'bin', 'gh'), `if [ -z "$GIT_DIR" ] && [ "$1" = pr ]; then echo '[{"number":1,"body":"leaf"}]'; else echo '[]'; fi`);
+  }],
+  ['a fleet manifest', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'x.fleet.json'), '{"t":"leaf"}')],
+  ['a GO lock', (f) => fs.writeFileSync(path.join(f.handover, '.locks', 'go', '1.abc'), 'leaf')],
+  ['a verdict file', (f) => fs.writeFileSync(path.join(f.handover, 'u', 'repo', 'verdicts', 'q', 'v.md'), 'leaf')],
+  ['an ingest that has not covered it', (f) => f.cover(['parent'])],
+]) {
+  test(`plan excludes a thread named by ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    seed(f);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
+for (const [name, seed] of [
+  ['.locks -> .', (f) => {
+    fs.rmSync(path.join(f.handover, '.locks'), { recursive: true });
+    fs.symlinkSync('.', path.join(f.handover, '.locks'));
+    fs.mkdirSync(path.join(f.handover, 'go'));
+    fs.writeFileSync(path.join(f.handover, 'go', 'lease.json'), '{"threadId":"leaf"}');
+  }],
+  ['.locks/go -> .', (f) => {
+    fs.rmdirSync(path.join(f.handover, '.locks', 'go'));
+    fs.symlinkSync('.', path.join(f.handover, '.locks', 'go'));
+  }],
+  ['verdicts -> .', (f) => fs.symlinkSync('.', path.join(f.handover, 'u', 'verdicts'))],
+  ['a link back to an ancestor directory', (f) => fs.symlinkSync('..', path.join(f.handover, 'u', 'repo', 'up'))],
+  ['.locks/go/.git -> ../..', (f) => fs.symlinkSync('../..', path.join(f.handover, '.locks', 'go', '.git'))],
+]) {
+  test(`plan and apply refuse a handover symlink cycle: ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    seed(f);
+    assert.equal(await f.apply(), 1, f.text());
+    assert.match(f.text(), /symlink cycle/);
+    assert.deepEqual(f.deletes(), []);
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 1, f.text());
+    assert.throws(() => f.planFile());
+  });
+}
+
+for (const [name, seed] of [
+  ['chief-target.json is missing',(f) => fs.rmSync(path.join(f.cp, 'chief-target.json'))],
+  ['gh fails', (f) => sh(path.join(f.dir, 'bin', 'gh'), 'exit 1')],
+  ['the handover root is missing', (f) => { f.deps.handoverRoot = path.join(f.dir, 'nope'); }],
+  ['a list item lacks a field', (f) => f.put('threads.json', [{ threadId: 'leaf' }])],
+]) {
+  test(`plan refuses and writes nothing when ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    seed(f);
+    assert.equal(await f.run(['plan']), 1, f.text());
+    assert.throws(() => f.planFile());
+  });
+}
+
+test('a plan made without a live ingest is not applicable and apply refuses it', async (t) => {
+  const f = u4Fixture(t);
+  delete f.deps.ingest;
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.equal(f.plan().applicable, false);
+  assert.match(f.text(), /NOT APPLICABLE/);
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.deletes(), []);
+});
+
+test('apply deletes through the CLI and reads completion from the list', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), ['leaf']);
+  assert.deepEqual(f.report(), { deleted: ['leaf'], skipped: [], pending: [], halted_reason: null });
+});
+
+test('apply refuses a wrong sha, an edited plan and a plan older than 1 h', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  assert.equal(await f.apply({ sha: 'abc' }), 1);
+  const edited = f.plan();
+  edited.threads.push({ threadId: 'parent' });
+  const other = path.join(f.dir, 'edited.json');
+  fs.writeFileSync(other, JSON.stringify(edited));
+  assert.equal(await f.apply({ plan: other }), 1);
+  f.deps.now = () => NOW + 3600001;
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.deletes(), []);
+});
+
+for (const [name, change, why] of [
+  ['its show output changed by a PR link only', (f) => f.put('threads.json', f.get('threads.json').map((x) => (x.threadId === 'leaf' ? { ...x, pullRequests: ['#1'] } : x))), /changed/],
+  ['it gained a message', (f) => f.put('config.json', { u4: true, messages: { leaf: ['hi'] } }), /changed/],
+  ['it gained a child', (f) => f.put('threads.json', [...f.get('threads.json'), thread('new', { parentThreadId: 'leaf' })]), /leaf rule/],
+  ['it left the list', (f) => f.put('threads.json', [root()]), /not listed/],
+  ['an open PR now names it', (f) => f.setPrs([{ number: 2, body: 'leaf' }]), /named by/],
+]) {
+  test(`apply skips a thread when ${name}`, async (t) => {
+    const f = u4Fixture(t);
+    await f.run(['plan']);
+    change(f);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.match(f.report().skipped[0].reason, why);
+  });
+}
+
+const leaves = (n) => [root(), ...Array.from({ length: n }, (_, i) => thread(`leaf-${i}`))];
+
+test('apply stops at 50 deletes', async (t) => {
+  const f = u4Fixture(t, { threads: leaves(52) });
+  await f.run(['plan']);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.equal(f.deletes().length, 50);
+  assert.equal(f.report().deleted.length, 50);
+});
+
+test('apply halts at the first failed delete and at a bad list', async (t) => {
+  const f = u4Fixture(t, { threads: leaves(3) });
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, failDelete: 'leaf-1' });
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.report().deleted, ['leaf-0']);
+  assert.match(f.report().halted_reason, /leaf-1/);
+  assert.deepEqual(f.deletes(), ['leaf-0', 'leaf-1']);
+  f.put('threads.json', [{ threadId: 'leaf-2' }]);
+  assert.equal(await f.apply(), 1);
+  assert.match(f.report().halted_reason, /missing/);
+  assert.deepEqual(f.deletes(), ['leaf-0', 'leaf-1']);
+});
+
+test('apply re-reads the exclusion sources before each delete', async (t) => {
+  const f = u4Fixture(t, { threads: leaves(2) });
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, lockOnDelete: path.join(f.handover, '.locks', 'go', '2.def'), lockText: 'leaf-1' });
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), ['leaf-0']);
+  assert.match(f.report().skipped[0].reason, /named by GO locks/);
+});
+
+test('apply asks the ingest again and does not trust the plan', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  f.cover(['parent']);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.match(f.report().skipped[0].reason, /ingest/);
+  f.deps.ingest = async () => ({ live: false, reason: 'no-store', covered: new Set() });
+  assert.equal(await f.apply(), 1);
+  assert.match(f.report().halted_reason, /ingest is not live/);
+  assert.deepEqual(f.deletes(), []);
+});
+
+test('a delete whose verification list fails is reported as pending', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, failListAfterDelete: true });
+  assert.equal(await f.apply(), 1);
+  assert.deepEqual(f.report().pending, ['leaf']);
+  assert.deepEqual(f.report().deleted, []);
+});
+
+test('a thread still listed after delete is pending, not deleted', async (t) => {
+  const f = u4Fixture(t);
+  await f.run(['plan']);
+  f.put('config.json', { u4: true, messages: {}, keep: 'leaf' });
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.report(), { deleted: [], skipped: [], pending: ['leaf'], halted_reason: null });
+});
+
+for (const [name, seed] of [
+  ['its repository list is unavailable', (f) => fs.rmSync(path.join(f.dir, 'repo.json'))],
+  ['it has no worktree path', (f) => f.put('threads.json', [root(), thread('leaf', { worktreePath: null })])],
+  ['its worktree is gone', (f) => fs.rmSync(f.worktree, { recursive: true })],
+  ['its worktree has no remote', (f) => spawnSync('git', ['-C', f.worktree, 'remote', 'remove', 'origin'])],
+  ['its worktree path is only a directory inside a checkout', (f) => {
+    fs.mkdirSync(path.join(f.worktree, 'sub'));
+    f.put('threads.json', [root(), thread('leaf', { worktreePath: path.join(f.worktree, 'sub') })]);
+  }],
+  ['an open PR in its repository names it', (f) => f.setRepoPrs([{ number: 3, body: 'thread leaf' }])],
+  ['its repository list has a pull request without a body', (f) => f.setRepoPrs([{ number: 3 }])],
+]) {
+  test(`plan leaves out, and apply skips, a thread when ${name}`, async (t) => {
+    const planned = u4Fixture(t);
+    seed(planned);
+    assert.equal(await planned.run(['plan']), 0, planned.text());
+    assert.deepEqual(planned.ids(), []);
+    assert.match(planned.text(), /left out: leaf \((unverified-repo-prs|named by an open PR)/);
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), ['leaf']);
+    seed(f);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.match(f.report().skipped[0].reason, /unverified-repo-prs|named by an open PR|show output changed/);
+  });
+}
+
+for (const blank of ['', '   ']) {
+  test(`plan leaves out, and apply skips, a thread whose worktree path is ${JSON.stringify(blank)}, even from inside a checkout`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    f.put('threads.json', [root(), thread('leaf', { worktreePath: blank })]);
+    const cwd = process.cwd();
+    t.after(() => process.chdir(cwd));
+    process.chdir(f.worktree);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
+for (const [name, set] of [['the current repository', 'setPrs'], ['the search', 'setSearch']]) {
+  test(`plan refuses when ${name} lists a pull request without a body`, async (t) => {
+    const f = u4Fixture(t);
+    f[set]([{ number: 1, body: null }]);
+    assert.equal(await f.run(['plan']), 1, f.text());
+    assert.throws(() => f.planFile());
+  });
+}
+
+test('a remote URL with a space is kept whole and leaves the thread unverified, never read as team/project', async (t) => {
+  const f = u4Fixture(t);
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.equal(spawnSync('git', ['-C', f.worktree, 'remote', 'set-url', 'origin', 'team/project archive']).status, 0);
+  sh(path.join(f.dir, 'bin', 'gh'), `if [ "$3" = --repo ] && [ "$4" != team/project ]; then exit 1; fi; echo '[]'`);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), []);
+  assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+  fs.rmSync(f.planFile());
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.deepEqual(f.ids(), []);
+});
+
+for (const [name, url] of [['an embedded newline', 'team/project\nteam/project'], ['no value', '']]) {
+  test(`a remote URL with ${name} leaves the thread unverified`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.equal(spawnSync('git', ['-C', f.worktree, 'config', 'remote.origin.url', url]).status, 0);
+    sh(path.join(f.dir, 'bin', 'gh'), `echo '[]'`);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
+test('a remote URL rewritten to nothing beside a valid one leaves the thread unverified', async (t) => {
+  const f = u4Fixture(t);
+  assert.equal(await f.run(['plan']), 0, f.text());
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', f.worktree, ...args]).status, 0);
+  git('remote', 'add', 'backup', 'https://github.com/other/second.git');
+  git('config', 'url..insteadOf', 'https://github.com/other/proj.git');
+  sh(path.join(f.dir, 'bin', 'gh'), `echo '[]'`);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), []);
+  assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+  fs.rmSync(f.planFile());
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.deepEqual(f.ids(), []);
+});
+
+test('a remote URL rewritten to a relative path beside a valid one leaves the thread unverified', async (t) => {
+  const f = u4Fixture(t);
+  assert.equal(await f.run(['plan']), 0, f.text());
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', f.worktree, ...args]).status, 0);
+  git('remote', 'add', 'backup', 'https://github.com/other/second.git');
+  git('config', 'url.team/.insteadOf', 'mirror:');
+  git('remote', 'set-url', 'origin', 'mirror:project');
+  sh(path.join(f.dir, 'bin', 'gh'), `echo '[]'`);
+  assert.equal(await f.apply(), 0, f.text());
+  assert.deepEqual(f.deletes(), []);
+  assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+  fs.rmSync(f.planFile());
+  assert.equal(await f.run(['plan']), 0, f.text());
+  assert.deepEqual(f.ids(), []);
+});
+
+for (const url of ['https://:443/team/project', 'https://user@/team/project', 'https:///team/project', 'git@[]:team/project', 'ssh://%2Fteam/project']) {
+  test(`a remote URL ${url}, with no host, beside a valid one leaves the thread unverified`, async (t) => {
+    const f = u4Fixture(t);
+    assert.equal(await f.run(['plan']), 0, f.text());
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', f.worktree, ...args]).status, 0);
+    git('remote', 'add', 'backup', 'https://github.com/other/second.git');
+    git('remote', 'set-url', 'origin', url);
+    sh(path.join(f.dir, 'bin', 'gh'), `echo '[]'`);
+    assert.equal(await f.apply(), 0, f.text());
+    assert.deepEqual(f.deletes(), []);
+    assert.equal(f.report().skipped[0].reason, 'unverified-repo-prs');
+    fs.rmSync(f.planFile());
+    assert.equal(await f.run(['plan']), 0, f.text());
+    assert.deepEqual(f.ids(), []);
+  });
+}
+
+test('apply checks the repository and the planned output against one show snapshot', async (t) => {
+  const f = u4Fixture(t);
+  assert.equal(await f.run(['plan']), 0, f.text());
+  const shows = () => f.threadCalls().filter((c) => c.startsWith('t3 thread show ')).length;
+  const before = shows();
+  assert.equal(await f.apply(), 0, f.text());
+  assert.equal(shows() - before, 1);
+  assert.deepEqual(f.deletes(), ['leaf']);
 });

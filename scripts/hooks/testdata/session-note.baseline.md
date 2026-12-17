@@ -16,9 +16,6 @@ Auto-captured Claude Code session in repo [[himmel]] on branch `feat/luna-backfi
 
 ## Summary
 
-Implemented the session-transcript and session-note libs.
-Extracted parsing into scripts/lib/session-transcript.sh.
-Extracted rendering into scripts/lib/session-note.sh.
 Done. Both libs extracted and tests pass.
 
 ## Decisions

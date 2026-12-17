@@ -188,6 +188,7 @@ scripts/hooks/trigger-cr-on-push.sh	pending	-	-
 scripts/lib/afk-sudo-request	pending	-	-
 scripts/lib/attest-trailers.sh	pending	-	-
 scripts/lib/bash-ast.sh	pre-bash-stash	-	call:bash_ast_positions
+scripts/lib/cgroup-run.sh	pending	-	-
 scripts/lib/chokepoint-seam-guard.sh	pending	-	-
 scripts/lib/ci-green-gate.sh	pending	-	-
 scripts/lib/coderabbit-body-findings.sh	pending	-	-
@@ -227,6 +228,7 @@ scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:120
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create.sh:285
+scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:96
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:153
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:288
 scripts/handover/chief-kit/ready-check.sh	text	scripts/cr/pr-check-prepublish.sh:301
