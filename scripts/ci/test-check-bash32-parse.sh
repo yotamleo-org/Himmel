@@ -112,6 +112,44 @@ rm -f "$t/curl-ran"
 GATE_PATH="relbin:$t/shim:$PATH" row "U19a --build refuses a relative PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
 GATE_PATH=":$t/shim:$PATH" row "U19b --build refuses an empty PATH entry" 2 "--build requires absolute PATH entries" "$t/empty" --build "$t/u19"
 [ ! -e "$t/curl-ran" ] && [ ! -e "$t/u19" ] || fail "U19 a refused --build fetched or made its directory"
+
+stub curl-mirror <<'EOF'
+out=""
+prev=""
+for a in "$@"; do
+    [ "$prev" = -o ] && out=$a
+    prev=$a
+done
+echo "$*" >>"$CURL_LOG"
+case " $CURL_DEAD " in *" $a "*) exit 28 ;; esac
+echo tampered >"$out"
+exit 0
+EOF
+mkdir -p "$t/mirror" && mv "$t/curl-mirror" "$t/mirror/curl" || exit 1
+u_fm=https://ftpmirror.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+u_kr=https://mirrors.kernel.org/gnu/bash/bash-3.2.57.tar.gz
+u_gn=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+mirror_urls() { sed 's/.* //' "$t/curl.log" | tr '\n' ' '; }
+
+CURL_LOG="$t/curl.log" CURL_DEAD="$u_fm" GATE_PATH="$t/mirror:$PATH" row "M1 a dead first mirror falls through to the next, whose payload is hashed" 2 "sha256 mismatch for the download from $u_kr" "$t/empty" --build "$t/m1"
+[ "$(mirror_urls)" = "$u_fm $u_kr " ] || fail "M1 mirrors tried: $(mirror_urls)"
+[ ! -e "$t/m1/bash-3.2.57.tar.gz" ] || fail "M1 a wrong-hash download was stored"
+
+rm -f "$t/curl.log"
+CURL_LOG="$t/curl.log" CURL_DEAD="$u_fm $u_kr $u_gn" GATE_PATH="$t/mirror:$PATH" row "M2 every mirror dead is a refusal" 2 "cannot fetch bash-3.2.57 from any mirror" "$t/empty" --build "$t/m2"
+[ "$(mirror_urls)" = "$u_fm $u_kr $u_gn " ] || fail "M2 mirrors tried: $(mirror_urls)"
+[ ! -e "$t/m2/bash-3.2.57.tar.gz" ] || fail "M2 a tarball appeared"
+
+rm -f "$t/curl.log"
+CURL_LOG="$t/curl.log" CURL_DEAD="" GATE_PATH="$t/mirror:$PATH" row "M3 a wrong-hash mirror is refused, never skipped" 2 "sha256 mismatch for the download from $u_fm" "$t/empty" --build "$t/m3"
+[ "$(mirror_urls)" = "$u_fm " ] || fail "M3 a later mirror was tried after a hash mismatch: $(mirror_urls)"
+[ ! -e "$t/m3/bash-3.2.57.tar.gz" ] || fail "M3 a wrong-hash download was stored"
+
+if grep -q -- '--connect-timeout 15 --max-time 60 --retry 2' "$t/curl.log"; then
+    echo "ok   M4 every fetch is time-bounded"
+else
+    fail "M4 curl ran without --connect-timeout 15 --max-time 60 --retry 2"
+fi
 rm -f "$t/shim/curl"
 
 row "U5 a broken parser is refused" 2 "rejected the valid control (rc=127)" "$t/empty" --bash "$t/stub-127"
