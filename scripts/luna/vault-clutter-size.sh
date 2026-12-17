@@ -40,6 +40,8 @@ while [ $# -gt 0 ]; do
 done
 is_count "$MAX_FILES" || die "--max-files must be a whole number (0 = no cap)"
 is_count "$BUDGET" || die "--budget-seconds must be a whole number (0 = no limit)"
+MAX_FILES=$((10#$MAX_FILES))
+BUDGET=$((10#$BUDGET))
 { is_count "$BATCH" && [ "$BATCH" -gt 0 ]; } || die "VAULT_CLUTTER_BATCH must be a positive whole number"
 
 if [ -z "$VAULT" ] || [ ! -d "$VAULT" ]; then

@@ -186,6 +186,8 @@ eq "T19c a class absent from the rules is not reported" "0" "$(grep -c '^critic-
 
 bash "$SCRIPT" --vault "$V" --out-dir "$T/out-bad" --max-files nope > /dev/null 2>&1
 eq "T20 a bad --max-files is a usage error" "2" "$?"
+out=$(bash "$SCRIPT" --vault "$V" --out-dir "$T/out-oct" --max-files 08 --budget-seconds 09 2>&1); rc=$?
+case "$rc:$out" in *"too great"*) no "T20a zero-padded numbers hit an octal error" ;; 0:* | 3:*) ok "T20a zero-padded --max-files and --budget-seconds are read as decimal" ;; *) no "T20a zero-padded numbers (rc $rc)" ;; esac
 bash "$SCRIPT" --vault "$V" --out-dir "$T/out-bad" --rules "$T/missing.tsv" > /dev/null 2>&1
 eq "T20b a missing rules file is a usage error" "2" "$?"
 
