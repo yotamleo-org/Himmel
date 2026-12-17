@@ -463,7 +463,7 @@ if [ -z "$existing_pr" ]; then
     # shellcheck disable=SC1091
     . "$HERE/../lib/pr-head-reviewed.sh"
     if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$BODY_FILE"; then
-        echo "ERR worker-pr-open: no /pr-check record for head $head_sha — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
+        echo "ERR worker-pr-open: no /pr-check record for head $head_sha (or the PR title or body changed since the certificate) — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
         exit 1
     fi
     if ! holds_narrow_check gate; then

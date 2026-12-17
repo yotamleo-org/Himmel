@@ -316,7 +316,6 @@ evidence_decide() {
 }
 evidence_steps() {
     local key
-    evidence_status=0
     for key in $ev_keys; do
         if grep -Fxq -- "$key" "$tmp/ev-required"; then evidence_run "$key"; fi
     done
