@@ -963,6 +963,10 @@ check_both "11798 r3 ctl bash -c 'source <primary>/git-x.sh && cp a <primary>/f'
 # shellcheck disable=SC2016
 check_both "11798 r4 ctl bash -c 'for f in <primary>/README.md; do rm \$f; done' denies (a for list word is still a target)" block \
     "$(_j11798 'bash -c '\''for f in '"$FIX"'/primary/README.md; do rm $f; done'\''' "$FIX/primary")"
+check_both "11798 r4 ctl bash -c 'for HOME in scripts; do cd; touch x; done' denies (an uppercase loop variable skips no list word)" block \
+    "$(_j11798 "bash -c 'for HOME in scripts; do cd; touch x; done'" "$FIX/primary")"
+check_both "11798 r4 ctl bash -c 'for TMPDIR in scripts; do mktemp x.XXXXXX; done' denies (an uppercase loop variable skips no list word)" block \
+    "$(_j11798 "bash -c 'for TMPDIR in scripts; do mktemp x.XXXXXX; done'" "$FIX/primary")"
 # shellcheck disable=SC2016
 check_both "11798 r4 ctl bash -c nested 'for f in README.md; do for g in x; do echo x > \$f; done; done' denies (an inner for does not drop the list words)" block \
     "$(_j11798 'bash -c '\''for f in README.md; do for g in x; do echo x > $f; done; done'\''' "$FIX/primary")"
