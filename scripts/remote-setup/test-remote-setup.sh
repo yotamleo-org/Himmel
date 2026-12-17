@@ -183,7 +183,7 @@ run_sut() {
         pbase=$T/pbin
     fi
     local envs
-    envs=(env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u TELEGRAM_ENV "HOME=$HOME_FIX" "PATH=$T/bin:$pbase" "RST=$T" "RST_REAL_BUN=$REAL_BUN" "TMPDIR=$T/tmp dir" TERM=dumb)
+    envs=(env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u TELEGRAM_ENV "HOME=$HOME_FIX" "PATH=$T/bin:$pbase" "RST=$T" "RST_REAL_BUN=$REAL_BUN" "TMPDIR=$T/tmp dir" "RS_AFK_ROOT=$T/no-afk" TERM=dumb)
     local i
     for i in $inj $RUN_ENV; do envs[${#envs[@]}]=$i; done
     envs[${#envs[@]}]=$BASH
