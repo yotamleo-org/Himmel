@@ -52,6 +52,10 @@ if git -C "${TK_GIT_REPO:-$SRC}" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; t
     git -C "${TK_GIT_REPO:-$SRC}" archive "$BASE_SHA" scripts | tar -x -C "$BASE" && HAVE_BASE=1
 fi
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
+if [ "$HAVE_BASE" = 1 ]; then
+    sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
+    awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && mv "$BASE_SUT.spliced" "$BASE_SUT"
+fi
 
 GHLOG="$W/gh.calls"
 mv "$W/bin/gh" "$W/bin/gh.fixture"
