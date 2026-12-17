@@ -41,8 +41,8 @@ function box() {
   const adj = (pid) => fs.readFileSync(path.join(dir, 'proc', String(pid), 'oom_score_adj'), 'utf8').trim();
   const touched = (rows) => fs.writeFileSync(path.join(state, 'cgroup-warden', 'touched.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
   const env = Object.assign({}, process.env, { HOME: dir, HIMMEL_CGROUP_STATE_DIR: state, HIMMEL_CGROUP_PROC: path.join(dir, 'proc'), PATH: `${bin}:${process.env.PATH}` });
-  const run = (args) => {
-    const r = spawnSync(process.execPath, [BIN, 'cgroup', 'reset'].concat(args || []), { env, encoding: 'utf8' });
+  const run = (args, extra) => {
+    const r = spawnSync(process.execPath, [BIN, 'cgroup', 'reset'].concat(args || []), { env: Object.assign({}, env, extra || {}), encoding: 'utf8' });
     return { code: r.status, all: r.stdout + r.stderr };
   };
   const read = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : []);
@@ -157,14 +157,23 @@ test('reset_clears_the_parent_caps_of_an_agent_slice_the_warden_capped', () => {
   assert.ok(b.calls().includes(`--user set-property --runtime app-t3code-agents-aa.slice ${DEFAULTS.concat(['CPUQuota=', 'IOWeight=100']).join(' ')}`), b.calls().join('\n'));
 });
 
-test('reset_reverts_the_warden_drop_in_on_the_batch_slice_so_the_armed_fence_stays', () => {
+test('reset_removes_only_the_warden_runtime_drop_ins_of_the_batch_slice_and_keeps_the_operator_drop_in', () => {
   const b = box();
   const d = b.scope('himmel-batch.slice', []);
+  const runtime = path.join(b.dir, 'run');
+  const control = path.join(runtime, 'systemd', 'user.control', 'himmel-batch.slice.d');
+  const persistent = path.join(b.dir, '.config', 'systemd', 'user', 'himmel-batch.slice.d');
+  fs.mkdirSync(control, { recursive: true });
+  fs.mkdirSync(persistent, { recursive: true });
+  for (const p of ['CPUWeight', 'CPUQuota', 'IOWeight', 'MemoryHigh', 'MemoryMax']) fs.writeFileSync(path.join(control, `50-${p}.conf`), '[Slice]\n');
+  fs.writeFileSync(path.join(control, '50-MemorySwapMax.conf'), '[Slice]\n');
+  fs.writeFileSync(path.join(persistent, '10-operator.conf'), '[Slice]\nMemoryHigh=1G\n');
   b.touched([{ unit: 'himmel-batch.slice', dir: d, class: 'slice', props: ['CPUQuota=1600%'], oom_adj: false }]);
-  const r = b.run();
+  const r = b.run([], { XDG_RUNTIME_DIR: runtime });
   assert.equal(r.code, 0, r.all);
+  assert.deepEqual(fs.readdirSync(control), ['50-MemorySwapMax.conf'], 'only the five warden drop-ins are removed');
+  assert.equal(fs.readFileSync(path.join(persistent, '10-operator.conf'), 'utf8'), '[Slice]\nMemoryHigh=1G\n', 'the persistent operator drop-in is untouched');
   const calls = b.calls();
-  assert.ok(calls.includes('--user revert himmel-batch.slice'), calls.join('\n'));
-  assert.ok(!calls.some((c) => c.includes('set-property') && c.includes('himmel-batch.slice')), 'no runtime infinity drop-in is written over the unit file fence');
-  assert.ok(!calls.some((c) => c.includes('MemorySwapMax=infinity') && c.includes('himmel-batch.slice')));
+  assert.ok(calls.includes('--user daemon-reload'), calls.join('\n'));
+  assert.ok(!calls.some((c) => c.includes('revert') || (c.includes('set-property') && c.includes('himmel-batch.slice'))), calls.join('\n'));
 });
