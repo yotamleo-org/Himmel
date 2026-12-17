@@ -191,7 +191,7 @@ function sliceMatches(dir: string, c: SliceCaps): boolean | null {
   const io = /^default (\d+)/.exec(read(join(dir, "io.weight")) ?? "")?.[1];
   const seen = [cpu ? Number(cpu[0]) / (Number(cpu[1]) / 100) : null, bytes(join(dir, "cpu.weight")), io ? Number(io) : null, bytes(join(dir, "memory.high")), bytes(join(dir, "memory.max"))];
   const want = [c.CPUQuota, c.CPUWeight, c.IOWeight, c.MemoryHigh, c.MemoryMax];
-  if (seen.every((v) => v === null)) return null;
+  if (seen.some((v, i) => v === null && i !== 2)) return null;
   return seen.every((v, i) => v === null || v === want[i]);
 }
 
