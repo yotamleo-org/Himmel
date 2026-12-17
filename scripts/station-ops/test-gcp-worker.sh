@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise (Linux only: GNU stat and base64): gcp-worker.sh refuses a raw key, binds only the one named secret, renders a restart-safe tmpfs-key unit and powers the idle VM off; gcloud and curl are stubs.
+# Promise: gcp-worker.sh refuses a raw key, binds only the one named secret, renders a restart-safe tmpfs-key unit and powers the idle VM off; gcloud and curl are stubs; Linux only (GNU stat, base64).
 # Usage: bash scripts/station-ops/test-gcp-worker.sh   (exit 0 all passed, 1 at least one failed)
 # shellcheck disable=SC2015  # `grep && ok || bad` is the pass/fail line; ok never fails
 set -uo pipefail
