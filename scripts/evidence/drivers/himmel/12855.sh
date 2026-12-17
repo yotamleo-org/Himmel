@@ -18,13 +18,14 @@ printf 'flat\n' > "$vault/40-Archive/flat-note.md"
 before="$(cd "$vault" && find . -type f | LC_ALL=C sort)"
 
 bad=""
-got="$(bash "$tool" dir "$vault" himmel 2>&1)"
+got="$(bash "$tool" dir "$vault" himmel 2>&1)"; rc=$?
 echo "dir himmel -> $got"
-[ "$got" = "$vault/40-Archive/himmel" ] && [ -d "$vault/40-Archive/himmel" ] || bad="$bad [dir himmel]"
+[ "$rc" -eq 0 ] && [ "$got" = "$vault/40-Archive/himmel" ] && [ -d "$vault/40-Archive/himmel" ] || bad="$bad [dir himmel]"
 
-listing="$(bash "$tool" list "$vault" 2>&1)"
+listing="$(bash "$tool" list "$vault" 2>&1)"; rc=$?
 echo "$listing"
-printf '%s\n' "$listing" | grep -q '^legacy-flat: 2$' || bad="$bad [flat entries reported]"
+[ "$rc" -eq 0 ] && printf '%s\n' "$listing" | grep -q '^legacy-flat: 2$' \
+    && printf '%s\n' "$listing" | grep -q 'flat-note.md' && printf '%s\n' "$listing" | grep -q 'old-project' || bad="$bad [flat entries reported]"
 
 after="$(cd "$vault" && find . -type f | LC_ALL=C sort)"
 [ "$before" = "$after" ] && [ -f "$vault/40-Archive/flat-note.md" ] || bad="$bad [flat files stayed put]"
