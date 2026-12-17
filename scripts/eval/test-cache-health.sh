@@ -157,6 +157,24 @@ check "the appended turn reaches the report" 7000014 "$(worker_tokens)"
 touch -d "@$((NOW + 1))" "$C/l1.jsonl"
 crun
 has "a new date alone re-reads the file" "read 1 of 2 transcripts" "$W/run.out"
+sed 's/980000/970000/g' "$C/l1.jsonl" > "$W/swap"; touch -r "$C/l1.jsonl" "$W/swap"; mv "$W/swap" "$C/l1.jsonl"
+crun
+has "a replaced file of the same size and date is re-read" "read 1 of 2 transcripts" "$W/run.out"
+check "the replacement reaches the report" 6930014 "$(worker_tokens)"
+cp "$CS/metrics.json" "$W/full.json"
+cat > "$W/spoil.py" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+for row in c["files"].values():
+    exec(sys.argv[2])
+json.dump(c, open(sys.argv[1], "w"))
+PY
+for bad in 'row[-2] = None' 'row[-2] = [[1]]' 'row[-2][0][1] = "x"' 'row[-2][0][2] = float("inf")' 'row[-1] = None' 'row[-1] = ["x"]' 'row[-3] = "nobody"' 'row[-4] = 7'; do
+    python3 -I "$W/spoil.py" "$CS/cache.json" "$bad"
+    crun; check "malformed entry ($bad) exits 0" 0 $?
+    has "malformed entry ($bad) is read again" "read 2 of 2 transcripts" "$W/run.out"
+    cmp -s "$W/full.json" "$CS/metrics.json" && pass "malformed entry ($bad) keeps the report" || fail "report differs after '$bad'"
+done
 touch -d "@$((NOW - 40 * 86400))" "$C/c1.jsonl"; rm "$C/l1.jsonl"
 crun
 check "a deleted file leaves the report" 0 "$(worker_tokens)"

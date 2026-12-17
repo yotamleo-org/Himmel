@@ -5,10 +5,11 @@ No LLM, no claude -p: reads session transcripts under <projects-root>, writes a
 metrics JSON plus a rolling history under <state-dir>, and notifies only on a
 real threshold crossing.
 
-<state-dir>/cache.json keeps each transcript's parsed numbers, keyed on its size
-and mtime, so only new or changed files are read. It holds the files of the
-current window only, and is discarded whole when this script changes. A missing
-or unreadable cache means a full read. report and --dry-run read it, never write.
+<state-dir>/cache.json keeps each transcript's parsed numbers, keyed on its
+device, inode, size and mtime, so only new or changed files are read. It holds
+the files of the current window only, and is discarded whole when this script
+changes. A missing or unreadable cache means a full read, and a malformed entry
+means a read of that file. report and --dry-run read it, never write.
 
   cache-health.py check  --state-dir D [--root R] [--now EPOCH] [--notify-cmd CMD] [--dry-run]
   cache-health.py report [--root R] [--now EPOCH]        # print today's numbers, write nothing
@@ -136,6 +137,20 @@ def load_cache(path, key):
     return {}
 
 
+def cached(row, stamp):
+    def num(v):
+        return type(v) in (int, float) and 0 <= v < 1e18
+    if not (isinstance(row, list) and len(row) == 8 and row[:4] == stamp):
+        return None
+    title, role, turns, comps = row[4:]
+    ok = (isinstance(title, (str, type(None))) and role in ROLES
+          and isinstance(turns, list) and isinstance(comps, list)
+          and all(c is None or num(c) for c in comps)
+          and all(isinstance(t, list) and len(t) == 5 and (t[0] is None or num(t[0])) and all(map(num, t[1:]))
+                  for t in turns))
+    return row[4:] if ok else None
+
+
 def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
     r0 = now - recent_h * 3600
     b0 = r0 - baseline_d * 86400
@@ -151,7 +166,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
                 except FileNotFoundError:
                     continue
                 if st.st_mtime >= b0:
-                    files.append((p, [st.st_size, st.st_mtime_ns]))
+                    files.append((p, [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]))
     rec = defaultdict(list)
     base = defaultdict(list)
     sess_n = defaultdict(set)
@@ -160,15 +175,13 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
     rows = {}
     read_n = read_bytes = 0
     for p, stamp in files:
-        row = cache.get(p)
-        if isinstance(row, list) and len(row) == 6 and row[:2] == stamp:
-            parsed = row[2:]
-        else:
+        parsed = cached(cache.get(p), stamp)
+        if not parsed:
             parsed = parse_session(p)
             if not parsed:
                 continue
             read_n += 1
-            read_bytes += stamp[0]
+            read_bytes += stamp[2]
         rows[p] = stamp + list(parsed)
         title, role, turns, comps = parsed
         mine = [t for t in turns if t[0] and t[0] >= r0]
