@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# evidence: A bypass daemon started with --renew auto moves its lease end to seven days from now once it is inside the renew window, and one started with --renew tap does the same only after the operator's go code; each run writes a private expiry record naming the end and the renew form.
+# not-shown: the remote-setup status text and the config-ui Remote setup tile that read this record, which their own suites cover; a real Telegram bridge, which the stand-in send script replaces
+# mutate: scripts/station-ops/bypass-launchd.sh:957
+set -u
+umask 077
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+src=scripts/station-ops/bypass-launchd.sh
+[ -f "$src" ] || fail "$src is absent at this commit"
+command -v jq > /dev/null 2>&1 || { echo "setup: jq is missing"; exit 2; }
+
+w=$(mktemp -d "${TMPDIR:?}/ev-10441.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private scratch dir
+dpid=""
+# shellcheck disable=SC2329 # run by the EXIT trap
+cleanup() { [ -z "$dpid" ] || kill "$dpid" 2> /dev/null; rm -rf "$w"; }
+trap cleanup EXIT
+unset XDG_CONFIG_HOME XDG_CACHE_HOME CLAUDECODE
+export HOME="$w/home"
+mkdir -p "$HOME"
+
+cat > "$w/send" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$1" >> "$EV_DIR/sent"
+STUB
+cat > "$w/launcher" <<'STUB'
+#!/bin/bash
+exit 0
+STUB
+chmod +x "$w/send" "$w/launcher"
+
+until_day=$(date -u -d '+3 days' +%F 2> /dev/null || date -u -v+3d +%F) # gnu-ok: BSD date fallback on the right
+week=604800
+
+start() {
+    d="$w/$1"
+    q="$d/bucket/bypass-queue"
+    mkdir -p "$q" "$d/bridge" "$d/run"
+    printf '{"allowFrom": ["4242"]}\n' > "$d/access.json"
+    : > "$d/bridge/inbound.jsonl"
+    : > "$d/sent"
+    env EV_DIR="$d" BYPASSD_SEND="$w/send" BYPASSD_LAUNCHER="$w/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+        BYPASSD_RENEW_WINDOW=400000 BRIDGE_ROOT="$d/bridge" TELEGRAM_ACCESS_PATH="$d/access.json" XDG_RUNTIME_DIR="$d/run" \
+        bash "$src" --bucket "$d/bucket" --until "$until_day" --renew "$2" > "$d/daemon.out" 2>&1 &
+    dpid=$!
+}
+stop() { touch "$q/stop"; wait "$dpid" 2> /dev/null; dpid=""; }
+waitfor() { local _; for _ in $(seq 100); do grep -qF -- "$2" "$1" 2> /dev/null && return 0; sleep 0.1; done; return 1; }
+field() { sed -n "s/^$1=//p" "$q/.expiry" 2> /dev/null | head -n 1; }
+in_week() { local now; now=$(date +%s); [ "${1:-0}" -le $((now + week)) ] && [ "${1:-0}" -ge $((now + week - 300)) ]; }
+until_epoch() { date -u -d "$until_day 00:00:00" +%s 2> /dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' "$until_day 00:00:00" +%s; } # gnu-ok: BSD date fallback on the right
+
+bad=""
+
+echo "1. --renew auto, inside the renew window: the lease end moves to seven days from now"
+start auto auto
+waitfor "$q/daemon.log" "RENEWED auto" || bad="$bad auto-never-renewed"
+exp=$(field expires)
+echo "   expires=${exp:-<none>} renew=$(field renew)"
+in_week "$exp" || bad="$bad auto-end-not-seven-days"
+[ "${exp:-0}" -gt "$(until_epoch)" ] || bad="$bad auto-end-not-later-than-until"
+[ "$(field renew)" = auto ] || bad="$bad auto-form-not-recorded"
+mode=$(stat -c %a "$q/.expiry" 2> /dev/null || stat -f %Lp "$q/.expiry" 2> /dev/null) # gnu-ok: BSD stat fallback on the right
+[ "$mode" = 600 ] || bad="$bad expiry-not-private"
+stop
+
+echo "2. --renew tap: nothing renews before the operator's go, and the go renews"
+start tap tap
+waitfor "$d/sent" "renew away launches" || bad="$bad tap-never-asked"
+code=$(sed -n 's/^go \([A-Z2-9]\{6\}\) .*renew.*$/\1/p' "$d/sent" | tail -n 1)
+echo "   asked with a ${#code}-character code"
+sleep 1
+grep -q 'RENEWED' "$q/daemon.log" 2> /dev/null && bad="$bad tap-renewed-before-go"
+printf '{"from": 4242, "chat_id": 4242, "text": "go %s", "forwarded": false}\n' "$code" >> "$d/bridge/inbound.jsonl"
+waitfor "$q/daemon.log" "RENEWED tap" || bad="$bad tap-go-not-taken"
+exp=$(field expires)
+echo "   expires=${exp:-<none>} renew=$(field renew)"
+in_week "$exp" || bad="$bad tap-end-not-seven-days"
+[ "$(field renew)" = tap ] || bad="$bad tap-form-not-recorded"
+stop
+
+if [ -z "$bad" ]; then
+    echo "EVIDENCE-CLAIM holds"
+    exit 0
+fi
+echo "EVIDENCE-CLAIM fails:$bad"
+exit 1
