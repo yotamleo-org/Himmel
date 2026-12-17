@@ -980,13 +980,14 @@ renew_tick() {
         return 0
     fi
     [ -z "$RENEW_DECLINED" ] || return 0
-    if [ -z "$RENEW_CODE" ] || [ $(( now - RENEW_ASKED )) -ge "$TTL" ]; then renew_ask; return 0; fi
+    if [ -z "$RENEW_CODE" ]; then renew_ask; return 0; fi
     hit=$(tail -c +"$((RENEW_OFF + 1))" "$INBOUND" 2>/dev/null | jq -r --argjson op "$OP" --arg c "$RENEW_CODE" --arg gg "$GG" \
         'select(.from == $op and (.chat_id == $op or ($gg != "" and (.chat_id | tostring) == $gg)) and .forwarded != true and .sender_chat == null) | (.text // "") | ascii_downcase | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") |
          select(. == ("go " + ($c|ascii_downcase)) or . == ("no " + ($c|ascii_downcase)))' 2>/dev/null | tail -n 1)
     case "$hit" in
         go\ *) renew_lease tap; send bypass-result "Away launches renewed until $(iso_of "$EXPIRES")." ;;
         no\ *) RENEW_DECLINED=1 RENEW_CODE=''; log "RENEW-DECLINED until=$(iso_of "$EXPIRES")"; send bypass-result "Away launches will end $(iso_of "$EXPIRES"); not renewed." ;;
+        *) [ $(( now - RENEW_ASKED )) -lt "$TTL" ] || renew_ask ;;
     esac
     return 0
 }
