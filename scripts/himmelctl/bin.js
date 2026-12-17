@@ -5689,7 +5689,7 @@ async function cmdConfigList(prefix, args) {
       continue;
     }
     if (section.kind === 'behaviour' && section.path === 'lanes') {
-      if (!match('lanes')) continue;
+      if (!match('lanes') && !want.startsWith('lanes.')) continue;
       let overrides;
       try {
         overrides = readLanesLocal().lanes.filter((l) => l && l.id && l.probe && l.probe.kind);
@@ -5697,8 +5697,8 @@ async function cmdConfigList(prefix, args) {
         console.error(`himmelctl: config list: ${e.message}`);
         return 1;
       }
-      if (overrides.length === 0) add('lanes', null, 'default');
-      for (const lane of overrides) {
+      if (overrides.length === 0 && match('lanes')) add('lanes', null, 'default');
+      for (const lane of overrides.filter((l) => match(`lanes.${l.id}`))) {
         const kind = lane.probe.kind;
         add(`lanes.${lane.id}`, kind === 'always' ? 'on' : kind === 'never' ? 'off' : kind, path.basename(lanesLocalPath()));
       }

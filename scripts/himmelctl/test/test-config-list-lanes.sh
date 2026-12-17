@@ -24,6 +24,10 @@ has "set-off lane prints value and source" "lanes.gemini: off (layer: lanes.loca
 lacks "no external placeholder" "external" "$out"
 has "json carries the rows" '"path":"lanes.gemini","value":"off","layer":"lanes.local.json"' "$(run --json)"
 
+sel=$(HOME="$tmp/home" HIMMELCTL_REPO_ROOT="$tmp/repo" HIMMEL_LUNA_CONFIG_PATH="$tmp/config.json" node "$BIN" config list lanes.gemini 2>>"$tmp/err")
+has "one lane id selects its row" "lanes.gemini: off (layer: lanes.local.json)" "$sel"
+lacks "and only its row" "codex-exec" "$sel"
+
 rm "$tmp/repo/scripts/lanes/lanes.local.json"
 out=$(run)
 has "no overlay: default row" "lanes: (unset) (layer: default)" "$out"
