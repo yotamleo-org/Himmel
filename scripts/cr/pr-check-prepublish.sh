@@ -10,8 +10,6 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE
 . "$anchor/lib/review-default-base.sh" || exit 2
 # shellcheck disable=SC1091
 . "$anchor/lib/git-clean.sh" || exit 2
-# shellcheck disable=SC1091
-. "$anchor/lib/portable-timeout.sh" || exit 2
 git_env_scrub
 export GIT_NO_REPLACE_OBJECTS=1
 if ! base=$(cr_default_base_ref); then
@@ -339,6 +337,8 @@ check() {
     locked=1
     record_path
     checking=1
+    # shellcheck disable=SC1091
+    . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
     if [ -e "$cert" ] && [ "$(sed -n '3s/^head //p' "$cert")" != "$tip" ]; then rm -f "$cert" || die "cannot invalidate certificate"; fi
     timeout "$net_timeout" git fetch origin "$db" || die "fetch failed or timed out after ${net_timeout}s"
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
