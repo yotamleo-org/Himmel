@@ -54,7 +54,7 @@ fi
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
-    awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && mv "$BASE_SUT.spliced" "$BASE_SUT"
+    awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
 fi
 
 GHLOG="$W/gh.calls"
