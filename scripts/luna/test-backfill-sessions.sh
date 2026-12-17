@@ -2479,10 +2479,10 @@ for tx in "$P45"/*/*.jsonl; do
         full="$(BACKFILL_EARLY_CHECK="$early" LUNA_VAULT_PATH="$V45" bash "$BACKFILL" --all --dry-run --projects-dir "$SB/one" \
             --state-file "$SB/state-$mode.json" --vault-registry /dev/null 2>&1)"
         printf '%s\n' "$full" | grep '^backfill: new=' > "$SB/line-$mode"
-        printf '%s\n' "$full" | sed -n 's/.* unopened=//p' > "$SB/unopened-$mode"
+        printf '%s\n' "$full" | sed -n 's/.* unparsed=//p' > "$SB/unparsed-$mode"
     done
     line_old="$(cat "$SB/line-old")"; line_new="$(cat "$SB/line-new")"
-    unopened_old="$(cat "$SB/unopened-old")"; unopened_new="$(cat "$SB/unopened-new")"
+    unparsed_old="$(cat "$SB/unparsed-old")"; unparsed_new="$(cat "$SB/unparsed-new")"
     if [ -n "$line_new" ] && [ "$line_old" = "$line_new" ]; then
         pass "parity: $id decided the same on both paths"
     else
@@ -2499,15 +2499,15 @@ for tx in "$P45"/*/*.jsonl; do
     esac)" "$line_new"
     want=0
     case "$id" in vaultcap-001|ledgercap-001) want=1 ;; esac
-    if [ "$unopened_new" = "$want" ] && [ "$unopened_old" = "0" ]; then
-        pass "parity: $id unopened=$want on the early path, 0 on the forced old path"
+    if [ "$unparsed_new" = "$want" ] && [ "$unparsed_old" = "0" ]; then
+        pass "parity: $id unparsed=$want on the early path, 0 on the forced old path"
     else
-        fail "parity: $id unopened counters wrong" "new=$unopened_new old=$unopened_old"
+        fail "parity: $id unparsed counters wrong" "new=$unparsed_new old=$unparsed_old"
     fi
 done
 
 echo ""
-echo "Case 46: a captured transcript is never opened (junk content would be refused if it were)"
+echo "Case 46: a captured transcript is never parsed (junk content would be refused if it were)"
 
 SB="$TMP_ROOT/case46"
 V46="$SB/vault"; R46="$SB/repo"; P46="$SB/projects"
@@ -2527,8 +2527,8 @@ out46=$(LUNA_VAULT_PATH="$V46" bash "$BACKFILL" --project "$R46" --dry-run --pro
     --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
 assert_contains "never-opened: summary counts 3 captured, 1 new, 1 refused when opened" \
     "backfill: new=1 already-in-ledger=1 already-in-vault=2 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out46"
-assert_contains "never-opened: unopened counter shows the three" "captured=3 under-length=0 empty=0 out-of-scope=1" "$out46"
-assert_contains "never-opened: unopened=3" "unopened=3" "$out46"
+assert_contains "never-opened: unparsed counter shows the three" "captured=3 under-length=0 empty=0 out-of-scope=1" "$out46"
+assert_contains "never-opened: unparsed=3" "unparsed=3" "$out46"
 
 echo ""
 echo "Case 47: the same session id in two folders, one vault (real run)"
@@ -2562,7 +2562,7 @@ write_content_note "$VA48/sessions/2026/06/a.md" "only-in-a-001"
 write_content_note "$VA48/sessions/2026/06/both.md" "in-both-001"
 out48=$(LUNA_VAULT_PATH="$VA48" bash "$BACKFILL" --all --projects-dir "$P48" --state-file "$SB/state.json" \
     --vault-registry /dev/null 2>&1)
-assert_contains "two vaults: only the id captured in its own vault is skipped unopened" "unopened=1" "$out48"
+assert_contains "two vaults: only the id captured in its own vault is skipped unparsed" "unparsed=1" "$out48"
 assert_contains "two vaults: the id captured in one vault imports into the other" "backfill: new=1 already-in-ledger=0 already-in-vault=1 " "$out48"
 N48B="$(find "$VB48/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$N48B" = "1" ]; then
@@ -2587,7 +2587,21 @@ LUNA_VAULT_PATH='' HOME="$SB/home" BACKFILL_PROGRESS_SECS=0 bash "$BACKFILL" --a
 assert_contains "progress: stderr carries the last progress line" "backfill: progress 3/3 files, new=1" "$(cat "$SB/err")"
 assert_not_contains "progress: stdout carries no progress line" "backfill: progress" "$(cat "$SB/out")"
 assert_contains "outcomes: every outcome has its own counter" \
-    "backfill: outcomes captured=0 under-length=1 empty=0 out-of-scope=0 opted-out=0 unresolved=1 orphaned=0 new=1 unopened=0" "$(cat "$SB/out")"
+    "backfill: outcomes captured=0 under-length=1 empty=0 out-of-scope=0 opted-out=0 unresolved=1 orphaned=0 new=1 unparsed=0" "$(cat "$SB/out")"
+
+echo ""
+echo "Case 50: a folder not named after its first working directory takes the old path"
+
+SB="$TMP_ROOT/case50"
+V50="$SB/vault"; R50="$SB/repo"; P50="$SB/projects"
+mkdir -p "$V50" "$P50/not-the-slug-of-the-cwd"
+mk_repo "$R50" "$V50"
+printf '{"cwd":"%s"}\nnot a transcript\n' "$R50" > "$P50/not-the-slug-of-the-cwd/vaultjunk-001.jsonl"
+write_content_note "$V50/sessions/2026/06/vaultjunk.md" "vaultjunk-001"
+out50=$(LUNA_VAULT_PATH="$V50" bash "$BACKFILL" --all --dry-run --projects-dir "$P50" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "slug mismatch: the transcript is parsed and refused, not skipped" "scope-skip=1" "$out50"
+assert_contains "slug mismatch: nothing counted unparsed" "unparsed=0" "$out50"
 
 echo ""
 echo "===================================="

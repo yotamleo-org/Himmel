@@ -1161,7 +1161,7 @@ CNT_UNDERMIN=0
 CNT_HUSK=0
 CNT_SCOPE=0
 CNT_UNRESOLVED=0
-CNT_UNOPENED=0
+CNT_UNPARSED=0
 
 CNT_CLAUDE_NEW=0; CNT_CLAUDE_LEDGER=0; CNT_CLAUDE_INVAULT=0; CNT_CLAUDE_OPTOUT=0
 CNT_CLAUDE_ORPHANED=0; CNT_CLAUDE_UNDERMIN=0; CNT_CLAUDE_HUSK=0; CNT_CLAUDE_SCOPE=0
@@ -1233,7 +1233,7 @@ LAST_FOLDER=""
 LAST_FOLDER_RC=0
 
 _early_probe_folder() {
-    local jl="$1" cwd_raw cwd repo_config="" git_top="" cfg_arg vault_root
+    local jl="$1" cwd_raw cwd repo_config="" git_top="" cfg_arg vault_root folder_dir
     EARLY_VAULT_ROOT=""
     EARLY_VAULT_HASH=""
     cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"  # read-sink-ok: a transcript path from the scanned projects folder, only its first 64 KB is read
@@ -1242,6 +1242,8 @@ _early_probe_folder() {
     [ -n "$cwd_raw" ] || return 1
     cwd="$(_norm_path "$cwd_raw")"
     _path_is_valid_abs "$cwd" || return 1
+    folder_dir="${jl%/*}"
+    [ "$(_path_to_slug "$cwd")" = "${folder_dir##*/}" ] || return 1
     _folder_is_allowed "$cwd" || return 1
     if _cwd_is_opted_out "$cwd"; then
         return 1
@@ -1278,7 +1280,7 @@ _early_captured() {
         _bump_counter claude invault 1
         _ledger_add "$EARLY_VAULT_ROOT" "$session_id"
     fi
-    CNT_UNOPENED=$((CNT_UNOPENED + 1))
+    CNT_UNPARSED=$((CNT_UNPARSED + 1))
 }
 
 _process_one() {
@@ -2065,8 +2067,8 @@ if [ "$SRC_HERMES" = "true" ]; then
 fi
 printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
     "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE"
-printf 'backfill: outcomes captured=%d under-length=%d empty=%d out-of-scope=%d opted-out=%d unresolved=%d orphaned=%d new=%d unopened=%d\n' \
-    "$((CNT_LEDGER + CNT_INVAULT))" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE" "$CNT_OPTOUT" "$CNT_UNRESOLVED" "$CNT_ORPHANED" "$CNT_NEW" "$CNT_UNOPENED"
+printf 'backfill: outcomes captured=%d under-length=%d empty=%d out-of-scope=%d opted-out=%d unresolved=%d orphaned=%d new=%d unparsed=%d\n' \
+    "$((CNT_LEDGER + CNT_INVAULT))" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE" "$CNT_OPTOUT" "$CNT_UNRESOLVED" "$CNT_ORPHANED" "$CNT_NEW" "$CNT_UNPARSED"
 if [ "$CNT_MISSING_PROJECT" -gt 0 ]; then
     printf 'backfill: project folder not found for %d --project path(s); the counts above exclude them (paths in the warnings)\n' \
         "$CNT_MISSING_PROJECT"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a backfill dry run decides "already captured" before it opens a transcript, prints progress on stderr, and reports each outcome in its own counter.
+# evidence: a backfill dry run decides "already captured" before it parses a transcript, prints progress on stderr, and reports each outcome in its own counter.
 # not-shown: a real Claude Code project store, which a synthetic one stands in for; the full-store run time, measured later on the station; macOS
-# mutate: scripts/luna/backfill-sessions.sh:1266
+# mutate: scripts/luna/backfill-sessions.sh:1268
 set -uo pipefail
 umask 077
 
@@ -33,7 +33,7 @@ grep '^backfill: progress' "$w/err"
 
 grep -q '^backfill: new=1 already-in-ledger=0 already-in-vault=2 .* scope-skip=0$' <<<"$out" \
     || fail "the two captured sessions were not counted as already-in-vault, or one was opened and counted out of scope"
-grep -q '^backfill: outcomes captured=2 .* unopened=2$' <<<"$out" \
-    || fail "the summary does not show 2 captured sessions left unopened"
+grep -q '^backfill: outcomes captured=2 .* unparsed=2$' <<<"$out" \
+    || fail "the summary does not show 2 captured sessions left unparsed"
 grep -q '^backfill: progress 3/3 .*new=1' "$w/err" || fail "no progress line on stderr"
 echo "EVIDENCE-CLAIM holds"
