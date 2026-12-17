@@ -700,7 +700,7 @@ kill "$LP" 2>/dev/null
 
 echo "ROW: pid lookup fails and kill -0 succeeds while printing No such process"
 reset_logs
-S="$W/state-alive"; DD="$W/docs-alive"
+S="$W/state-killok"; DD="$W/docs-killok"
 sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
 mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
 (
@@ -709,7 +709,7 @@ mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-swee
     export -f kill; export ALIVE_PID="$LP"
     PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
 )
-check "pid lookup fails, kill -0 succeeds: a live pid is not counted gone" "$(grep -c "\[--pid\]\[$LP\]" "$DIGEST_LOG")" "1"
+check "pid lookup fails, kill -0 succeeds: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
 kill "$LP" 2>/dev/null
 
 echo "ROW: pid lookup fails and the pid is absent"
