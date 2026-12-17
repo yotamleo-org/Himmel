@@ -19,6 +19,7 @@ const WARDEN_FLAG = '"$HOME/.himmel/state/cgroup-warden.observe"';
 const WARDEN_WANTS = `"$HOME/.config/systemd/user/default.target.wants/${WARDEN_UNIT}"`;
 const CLASSES_SHELL = 'sed -n \'s/^ *"\\(t3code[^"]*\\)": "\\([a-z]*\\)",\\{0,1\\}$/Id=\\1\\nWardenClass=\\2\\n/p\' "$HOME/.himmel/state/cgroup-warden/classes.json"';
 const RESET_PROPS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
+const SLICE_RESET_PROPS = RESET_PROPS.concat(['CPUQuota=', 'IOWeight=100']);
 const BATCH_PREFIX = 'himmel-batch';
 const OBSERVE_GUARD = 'test -e "$HOME/.himmel/state/cgroup-run.observe"';
 const OFF_FILE = '"$HOME/.himmel/state/cgroup-run.off"';
@@ -786,7 +787,7 @@ function touchedUnits(env, cls) {
       continue;
     }
     if (!r || !r.unit || !r.dir) continue;
-    units.set(r.dir, { unit: r.unit, dir: r.dir, cls: r.class, oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
+    units.set(r.dir, { unit: r.unit, dir: r.dir, cls: r.class, capped: r.class === 'slice' || Boolean(units.get(r.dir) && units.get(r.dir).capped), oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
   }
   return [...units.values()].filter((t) => !cls || t.cls === cls);
 }
@@ -818,7 +819,7 @@ function reset(o) {
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
     if (!fs.existsSync(t.dir)) continue;
-    const set = sc(['set-property', '--runtime', t.unit, ...RESET_PROPS]);
+    const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : RESET_PROPS)]);
     if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
     if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);
     stdout += sc(['show', t.unit, '-p', 'Id', ...WARDEN_PROPS.concat('CPUWeight').flatMap((p) => ['-p', p])]).stdout || '';

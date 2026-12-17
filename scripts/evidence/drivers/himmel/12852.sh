@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the cgroup warden caps every app-t3code-agents-*.slice and himmel-batch.slice (CPUWeight, CPUQuota, IOWeight, MemoryHigh, MemoryMax) scaled to the host (32 cores / 46 GiB gives 2400% and 1600%), applies them once without touching any scope, and does not repeat them on the next pass.
 # not-shown: a real systemd user manager applying the properties, live desktop responsiveness under a 40-session swarm (bun runs the warden: https://bun.sh/docs/cli/run)
-# mutate: scripts/station-ops/cgroup-warden.ts:280
+# mutate: scripts/station-ops/cgroup-warden.ts:281
 # tools: bun
 set -u
 

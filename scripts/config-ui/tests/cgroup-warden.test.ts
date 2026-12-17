@@ -152,6 +152,9 @@ describe("cgroup warden", () => {
     for (const u of ["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice"]) expect(propsOf(b, u)).toMatchObject(AGENT_SLICE);
     expect(propsOf(b, "himmel-batch.slice")).toEqual(BATCH_SLICE);
     for (const u of ["t3code-claude-c1.scope", "t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).not.toHaveProperty("CPUQuota");
+    const slices = b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "slice");
+    expect(slices.map((r) => r.unit).sort()).toEqual(["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice", "himmel-batch.slice"]);
+    expect(slices[0].props).toContain("CPUQuota=2400%");
     expect(Object.keys(propsOf(b, "t3code-claude-c1.scope"))).toEqual(["MemoryLow"]);
     const n = b.calls.length;
     await tick(b.o);

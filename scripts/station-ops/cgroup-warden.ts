@@ -203,6 +203,7 @@ function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {
   const cache = ((o.state ??= {}).slices ??= new Map());
   const matches = sliceMatches(dir, c);
   if (matches === true || (matches === null && cache.get(unit) === key)) return;
+  touch(o.env, { unit, dir, class: "slice", props, oom_adj: false });
   if (setProps(o, unit, props)) cache.set(unit, key);
 }
 

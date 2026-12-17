@@ -147,3 +147,12 @@ test('reset_with_no_touched_file_does_nothing', () => {
   assert.equal(r.code, 0, r.all);
   assert.deepEqual(b.calls(), []);
 });
+
+test('reset_clears_the_parent_caps_of_a_slice_the_warden_capped', () => {
+  const b = box();
+  const d = b.scope('himmel-batch.slice', []);
+  b.touched([{ unit: 'himmel-batch.slice', dir: d, class: 'slice', props: ['CPUQuota=1600%'], oom_adj: false }]);
+  const r = b.run();
+  assert.equal(r.code, 0, r.all);
+  assert.ok(b.calls().includes(`--user set-property --runtime himmel-batch.slice ${DEFAULTS.concat(['CPUQuota=', 'IOWeight=100']).join(' ')}`), b.calls().join('\n'));
+});
