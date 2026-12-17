@@ -28,6 +28,8 @@ LEDGER_NOOP="$tmp/ledger-noop.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$LEDGER_NOOP"
 chmod +x "$LEDGER_NOOP"
 export CRITIC_LEDGER_APPEND="$LEDGER_NOOP"
+printf '#!/bin/sh\nexit 97\n' > "$tmp/codex-default"; chmod +x "$tmp/codex-default"
+export CFP_CODEX_DISPATCH="$tmp/codex-default" CRITIC_CODEX_DISPATCH="$tmp/codex-default"
 _skips=0
 
 check() {
@@ -2707,6 +2709,44 @@ fm_repo "$fm_himmel"; fm_p14_stamp
 rm -rf "$fm/rcpt-v11n"; mkdir -p "$fm/rcpt-v11n"
 fm_vrun v11n CRITIC_LAUNCH_RECEIPTS="$fm/rcpt-v11n" CRITICS_JSON="$fm/reg-gemnb.json"
 check "V11: a pre-invocation refusal (no cap) records spawned false" "$(fm_rcpt_spawned "$fm/rcpt-v11n")" "gemini-api:false:$fm_gem_model"
+
+T24_STUB="$tmp/t24-dispatch.sh"
+cat > "$T24_STUB" <<'EOS'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$T24_LOG.argv"
+cat > "$T24_LOG.stdin"
+printf '%s' "$2" > "$T24_LOG.dir"
+exit "${T24_RC:-0}"
+EOS
+chmod +x "$T24_STUB"
+T24_JSON="$tmp/t24.json"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high"},{"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"}]}' > "$T24_JSON"
+t24="$(T24_LOG="$tmp/t24" CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" CRITIC_INVOKE="$CHK_INVOKE" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
+check_contains "T24: the codex row is probed through the wrapper" "$t24" "row codex: ok"
+check_contains "T24: the next row is still probed" "$t24" "row okrow: ok"
+check "T24: review-mode argv with closed stdin, and the dir is removed" \
+    "$(sed -n '1p;3,4p' "$tmp/t24.argv" 2>/dev/null | tr '\n' ' ')$(wc -c < "$tmp/t24.stdin" 2>/dev/null | tr -d ' '):$([ -s "$tmp/t24.dir" ] && [ ! -e "$(cat "$tmp/t24.dir")" ] && echo gone || echo left)" \
+    "--review-scratch --model gpt-6.2-sol 0:gone"
+t24="$(T24_LOG="$tmp/t24" T24_RC=2 CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" CRITIC_INVOKE="$CHK_INVOKE" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
+check_contains "T24: a refused probe reads dead" "$t24" "row codex: dead (rc=2)"
+
+T25_STUB="$tmp/t25-cfp.sh"
+cat > "$T25_STUB" <<'EOS'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '%s\n' "${CRITIC_MEMBER_BUDGET_SECS:-unset}" >> "$T25_LOG"
+printf '# x First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
+EOS
+chmod +x "$T25_STUB"
+T25_JSON="$tmp/t25.json"
+printf '%s' '{"panel":[{"slug":"a","model":"vendor/a","provider":"test","tier":"free","effort":"medium","timeout_secs":111},{"slug":"b","model":"vendor/b","provider":"test","tier":"free","effort":"medium","timeout_secs":111}]}' > "$T25_JSON"
+for t25_par in 0 1; do
+    : > "$tmp/t25.log"
+    printf '%s' "$DIFF" | T25_LOG="$tmp/t25.log" CRITICS_JSON="$T25_JSON" CRITIC_FIRST_PASS="$T25_STUB" CRITIC_PARALLEL="$t25_par" bash "$PANEL" >/dev/null 2>&1
+    check "T25: parallel=$t25_par members are handed their budget" "$(tr '\n' ' ' < "$tmp/t25.log")" "111 111 "
+done
+check "T25: every critic-first-pass call line carries the member budget" \
+    "$(grep -F "bash \"\$CFP\"" "$PANEL" | grep -v '^[[:space:]]*#' | grep -vcF 'CRITIC_MEMBER_BUDGET_SECS=')" "0"
 
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then
