@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: gcp-worker.sh refuses a raw key, binds only the one named secret, renders a restart-safe tmpfs-key unit and powers the idle VM off; gcloud and curl are stubs.
+# Promise (Linux only: GNU stat and base64): gcp-worker.sh refuses a raw key, binds only the one named secret, renders a restart-safe tmpfs-key unit and powers the idle VM off; gcloud and curl are stubs.
 # Usage: bash scripts/station-ops/test-gcp-worker.sh   (exit 0 all passed, 1 at least one failed)
 # shellcheck disable=SC2015  # `grep && ok || bad` is the pass/fail line; ok never fails
 set -uo pipefail
@@ -166,6 +166,16 @@ for knob in "--idle-minutes 0" "--idle-minutes abc" "--max-ttl-hours 0" "--max-t
 done
 sut --dry-run "${P[@]}" up --idle-minutes 45 --max-ttl-hours 6 --name w1
 has "$out" "IDLE_MINUTES=45" && has "$out" "MAX_TTL_HOURS=6" && has "$out" "instances create w1" && ok "knobs flow into the render" || bad "knobs did not flow"
+XENV="GCP_WORKER_DISK_GB=0100" sut --dry-run "${P[@]}" up --idle-minutes 045 --max-ttl-hours 08
+has "$out" "IDLE_MINUTES=45" && has "$out" "MAX_TTL_HOURS=8" && has "$out" "--boot-disk-size=100GB" && ok "leading zeros are normalised, never read as octal" || bad "leading zeros leaked into the render"
+sut --dry-run "${P[@]}" up
+guard_at="$(grep -n 'enable --now himmel-worker-guard.timer' <<< "$out" | head -1 | cut -d: -f1)"
+apt_at="$(grep -n '^apt-get update' <<< "$out" | head -1 | cut -d: -f1)"
+[ -n "$guard_at" ] && [ -n "$apt_at" ] && [ "$guard_at" -lt "$apt_at" ] && ok "the spend guard is armed before any fallible install step" || bad "guard armed at line '$guard_at', apt at '$apt_at'"
+sut --dry-run "${P[@]}" up --repo-url https://example.com/r.git
+clone_at="$(grep -n 'git clone' <<< "$out" | head -1 | cut -d: -f1)"
+guard_at="$(grep -n 'enable --now himmel-worker-guard.timer' <<< "$out" | head -1 | cut -d: -f1)"
+[ -n "$clone_at" ] && [ "$guard_at" -lt "$clone_at" ] && ok "the spend guard is armed before the clone" || bad "clone ordered before the guard"
 
 sut --dry-run "${P[@]}" up
 part "$out" /usr/local/libexec/himmel-worker/fetch-key.sh > "$T/fetch-key.sh"

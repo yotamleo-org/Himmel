@@ -88,6 +88,7 @@ validate() {
     [[ $REPO_URL =~ ^(https://[A-Za-z0-9._~/-]+)?$ ]] || die "--repo-url must be a plain https URL with no userinfo or query" 2
     [[ $REPO_REF =~ ^[A-Za-z0-9._/-]+$ ]] || die "bad --repo-ref '$REPO_REF'" 2
     SA="$SA_ID@$PROJECT.iam.gserviceaccount.com"
+    DISK_GB=$((10#$DISK_GB)) IDLE=$((10#$IDLE)) TTL=$((10#$TTL))
 }
 
 run() {
@@ -272,9 +273,20 @@ emit_file() {
 }
 
 render_bootstrap() {
-    cat <<EOF
+    cat <<'EOF'
 #!/bin/bash
 set -euo pipefail
+install -d -m 0755 /usr/local/libexec/himmel-worker /etc/himmel-worker
+EOF
+    printf "cat > /etc/himmel-worker/worker.env <<'HIMMEL_EOF'\nWORKER_PROJECT=%s\nWORKER_SECRET_NAME=%s\nIDLE_MINUTES=%s\nMAX_TTL_HOURS=%s\nHIMMEL_EOF\n" "$PROJECT" "$SECRET" "$IDLE" "$TTL"
+    emit_file /usr/local/libexec/himmel-worker/idle-guard.sh body_idle_guard 0755
+    emit_file /etc/systemd/system/himmel-worker-guard.service body_unit_guard 0644
+    emit_file /etc/systemd/system/himmel-worker-guard.timer body_timer_guard 0644
+    cat <<'EOF'
+systemctl daemon-reload
+systemctl enable --now himmel-worker-guard.timer # t13b-ok: the spend guard arms first, before any fallible install step, on the GCP worker VM only
+EOF
+    cat <<EOF
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq git curl jq tmux shellcheck python3 python3-pip nodejs npm unzip ca-certificates
@@ -288,23 +300,18 @@ if [ ! -x /usr/local/bin/bun ]; then
     rm -rf "\$bun_dir"
 fi
 command -v tailscale > /dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | sh
-install -d -m 0755 /usr/local/libexec/himmel-worker /etc/himmel-worker
 EOF
-    printf "cat > /etc/himmel-worker/worker.env <<'HIMMEL_EOF'\nWORKER_PROJECT=%s\nWORKER_SECRET_NAME=%s\nIDLE_MINUTES=%s\nMAX_TTL_HOURS=%s\nHIMMEL_EOF\n" "$PROJECT" "$SECRET" "$IDLE" "$TTL"
     emit_file /usr/local/libexec/himmel-worker/fetch-key.sh body_fetch_key 0755
     emit_file /usr/local/libexec/himmel-worker/run-worker.sh body_run_loop 0755
-    emit_file /usr/local/libexec/himmel-worker/idle-guard.sh body_idle_guard 0755
     emit_file /usr/local/bin/himmel-proof body_proof_wrapper 0755
     emit_file /etc/systemd/system/himmel-proofing-worker.service body_unit_worker 0644
-    emit_file /etc/systemd/system/himmel-worker-guard.service body_unit_guard 0644
-    emit_file /etc/systemd/system/himmel-worker-guard.timer body_timer_guard 0644
+    cat <<'EOF'
+systemctl daemon-reload
+systemctl enable --now himmel-proofing-worker.service # t13b-ok: operator-armed on the GCP worker VM only, never on a station
+EOF
     if [ -n "$REPO_URL" ]; then
         printf "[ -d ~himmel/himmel/.git ] || runuser -u himmel -- git clone --branch '%s' '%s' ~himmel/himmel\n" "$REPO_REF" "$REPO_URL"
     fi
-    cat <<'EOF'
-systemctl daemon-reload
-systemctl enable --now himmel-proofing-worker.service himmel-worker-guard.timer # t13b-ok: operator-armed on the GCP worker VM only, never on a station
-EOF
 }
 
 show_bootstrap() {
