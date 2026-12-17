@@ -27,7 +27,7 @@ check() {
         { echo "setup: cannot build payload"; exit 2; }
     "${BASH:-bash}" "$hook" <<<"$payload" >/dev/null 2>&1 || rc=$?
     echo "   exit $rc (want $want): ${cmd//$w/\$W}"
-    [ "$rc" = "$want" ] || bad="$bad [$cmd]"
+    [ "$rc" = "$want" ] || bad="$bad [${cmd//$w/\$W}]"
 }
 
 src="$primary/h.sh"
