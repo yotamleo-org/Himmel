@@ -658,7 +658,7 @@ sx 2026/10/_skip.md 60; sx 2026/_hold/held.md 60; sx 2026/1x/bad.md 60; sx 2026/
 sx _archive/2026/10/archived.md 400; sx 2026/10/clash.md 60; sx "_archive/$M60/clash.md" 60
 sx 2026/10/untracked.md 60; sx outside/escaped.md 60
 sx 2026/10/locked.md 60; sx "2026/10/lock ed é.md" 60
-mkdir -p "$SX/2026/08"; sx 2026/08/closed.md 60; sx 2026/09/dup.md 60; sx 2026/10/dup.md 60
+mkdir -p "$SX/2026/08" "$SX/2026/07"; sx 2026/08/closed.md 60; sx 2026/07/halfopen.md 60; sx 2026/09/dup.md 60; sx 2026/10/dup.md 60
 for lp in "$SX/2026/10/locked.md" "$SX/2026/10/lock ed é.md"; do
   mkdir -p "$FR/.locks/queue/$(bash "$QL" slugs "$FR" "$lp" | cut -f1).lock"
 done
@@ -666,14 +666,16 @@ ln -s "$SX/outside" "$SX/2026/11"; ln -s "$SX/outside/escaped.md" "$SX/2026/10/l
 git -C "$SX" init -q . && git -C "$SX" add -A && git -C "$SX" reset -q -- 2026/10/untracked.md
 git -C "$SX" -c user.email=t@t -c user.name=t commit -q -m seed
 seal
-chmod 000 "$SX/2026/08"
 sx_run() { LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$HIM" LIBRARIAN_PROC_DIR="$FP" bash "${LH_SUT:-$SUT}" --root "$FR" --bucket "$FB" --sessions-dir "$SX" --mirror "$MIR" "$@"; }
 slib() { sx_run "$@" 2>&1; }
 tree_sum() { find "$SX" -name .git -prune -o -printf '%p %y %T@\n' | LC_ALL=C sort | sha256sum; }
 T_BEFORE="$(tree_sum)"; G_BEFORE="$(git -C "$SX" status --porcelain)"
+chmod 000 "$SX/2026/08"; chmod 400 "$SX/2026/07"
 out="$(slib)"; SX_RC=$?
+chmod 755 "$SX/2026/08" "$SX/2026/07"
 check "session scan: a dry run exits 0" 0 "$SX_RC"
 check "session scan: an unreadable month folder is skipped and named" yes "$(grep -q "^SKIP unreadable $SX/2026/08" <<< "$out" && echo yes || echo no)"
+check "session scan: a month folder that lists but cannot be searched skips its note and goes on" yes "$(grep -q "^SKIP unreadable $SX/2026/07/halfopen.md" <<< "$out" && echo yes || echo no)"
 check "session scan: two notes with one name bound for one archive month: the first moves, the second clashes" 1 "$(grep -c "^SKIP clash .*/dup.md" <<< "$out")"
 check "session scan: and the one that moves is listed once" 1 "$(grep -c "^MOVE .*/dup.md " <<< "$out")"
 check "session scan: a dry run lists a note in a month folder" yes "$(grep -q "^MOVE $SX/2026/10/nested-old.md -> .* reason=session-aged" <<< "$out" && echo yes || echo no)"
@@ -694,7 +696,7 @@ check "session scan: the summary counts session notes apart from handover files"
 check "session scan: a dry run writes nothing" "$T_BEFORE" "$(tree_sum)"
 check "session scan: a dry run leaves the index alone" "$G_BEFORE" "$(git -C "$SX" status --porcelain)"
 SX_ERR="$(sx_run 2>&1 >/dev/null)"
-check "session scan: the folder count is on stderr" yes "$(grep -q '^sessions: scanning 4 folders' <<< "$SX_ERR" && echo yes || echo no)"
+check "session scan: the folder count is on stderr" yes "$(grep -q '^sessions: scanning 5 folders' <<< "$SX_ERR" && echo yes || echo no)"
 check "session scan: and not on stdout" 0 "$(sx_run 2>/dev/null | grep -c '^sessions: scanning')"
 slib --apply >/dev/null; SX_RC=$?
 check "session scan apply: exits 0" 0 "$SX_RC"
@@ -705,7 +707,6 @@ check "session scan apply: the symlinked month's note stayed" yes "$(here "$SX/o
 out="$(slib --apply)"; SX_RC=$?
 check "session scan apply: a second apply exits 0" 0 "$SX_RC"
 check "session scan apply: a second apply moves no session note" yes "$(grep -q '^librarian: apply moved=0 session-notes=0 ' <<< "$out" && echo yes || echo no)"
-chmod 755 "$SX/2026/08"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -42,7 +42,7 @@ if ! grep -q "^librarian: dry-run would-move=0 session-notes=2 " <<< "$out"; the
     exit 1
 fi
 if [ "$before" != "$after" ]; then
-    echo "EVIDENCE-CLAIM fails: the dry run changed the sessions tree"
+    echo "EVIDENCE-CLAIM fails: the dry run changed the sessions or handover tree"
     exit 1
 fi
 echo "EVIDENCE-CLAIM holds"

@@ -1114,8 +1114,7 @@ def process_group(g):
 
 
 def locked(p):
-    s = slugs.get(p)
-    return s is not None and os.path.isdir(lockdir(s))
+    return os.path.isdir(lockdir(slugs.get(p) or queue_slug(p)))
 
 
 planned_dst = set()
@@ -1136,10 +1135,15 @@ def plan_flat(d, days_n, dst_root, reason, pat, sub="", tr=None):
             print("SKIP locked %s" % e.path)
             counts["locked"] += 1
             continue
-        if (clock() - os.stat(e.path).st_mtime) / 86400.0 <= int(days_n):
+        try:
+            mtime = os.stat(e.path).st_mtime
+        except OSError:
+            print("SKIP unreadable %s" % e.path)
+            continue
+        if (clock() - mtime) / 86400.0 <= int(days_n):
             counts["young"] += 1
             continue
-        dst = os.path.join(dst_root, month_of(os.stat(e.path).st_mtime))
+        dst = os.path.join(dst_root, month_of(mtime))
         target = os.path.join(dst, e.name)
         if os.path.join(sub, e.name) not in tr:
             print("SKIP untracked %s" % e.path)
