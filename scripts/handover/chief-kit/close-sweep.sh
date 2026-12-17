@@ -141,7 +141,7 @@ pid_gone() {
         [ -n "$cur" ] && [ "$cur" != "$2" ]
         return
     fi
-    cur=$(proc_start "$1") || { cur=$(LC_ALL=C; kill -0 "$1" 2>&1); [[ $cur == *'No such process'* ]]; return; }
+    cur=$(proc_start "$1") || { cur=$(LC_ALL=C; kill -0 "$1" 2>&1) && return 1; [[ $cur == *'No such process'* ]]; return; }
     [ -n "$2" ] || return 1
     [ "$cur" != "$2" ]
 }

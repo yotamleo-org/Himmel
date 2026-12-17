@@ -26,6 +26,9 @@ ps() { return 1; }
 ! pid_gone "$live" "$want" || fail "a live pid is counted gone when the lookup fails"
 sleep 0 & dead=$!; wait "$dead"
 pid_gone "$dead" "$want" || fail "an absent pid is not counted gone when the lookup fails"
-kill() { [ "$1" = -0 ] && [ "$2" = "$live" ] && { echo "kill: ($2) - Operation not permitted" >&2; return 1; }; command kill "$@"; }
+kill() { [ "$1" = -0 ] && [ "$2" = "$live" ] && { echo "kill: ($2) - $says" >&2; return "$rc"; }; command kill "$@"; }
+says="Operation not permitted" rc=1
 ! pid_gone "$live" "$want" || fail "a live pid this user may not signal is counted gone"
+says="No such process" rc=0
+! pid_gone "$live" "$want" || fail "a live pid is counted gone though signalling it succeeded"
 echo "EVIDENCE-CLAIM holds"
