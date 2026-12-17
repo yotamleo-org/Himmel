@@ -932,7 +932,7 @@ for _aside in "${WORKTREE_DIR}".broken.*; do
             || _fail "could not restore graphify-out -- it is preserved at $_aside/graphify-out"
         _tracked_out="$(git -C "$WORKTREE_DIR" ls-files -- graphify-out)" \
             || _fail "could not list the tracked graphify-out files after restoring from $_aside"
-        if [ -n "$_tracked_out" ]; then
+        if [ -n "$_tracked_out" ] && [ ! -e "$_aside/graphify-out/semantic-manifest.json" ]; then
             git -C "$WORKTREE_DIR" checkout -q HEAD -- graphify-out \
                 || _fail "could not reset the tracked graphify-out files after restoring from $_aside"
         fi

@@ -1412,6 +1412,22 @@ for kind in dangling reused nogit; do
     assert_eq "[$kind] the replaced directory is kept, not deleted" "keep-me" "$(cat "${kept[0]}/graphify-out/keep.txt" 2>/dev/null)"
 done
 
+echo "TEST: a restored semantic stamp keeps the graph it describes"
+SPREPO="$TMP_ROOT/heal-stamp-primary"; SPHOME="$TMP_ROOT/heal-stamp-home"; SPLEDGER="$TMP_ROOT/heal-stamp-ledger"
+mkdir -p "$SPHOME" "$SPLEDGER"
+seed_repo "$SPREPO" "$TMP_ROOT/heal-stamp-origin.git" 3
+SPWT="$SPHOME/.claude/graph-cadence/$(corpus_slug_of "$SPREPO")"
+mkdir -p "$(dirname "$SPWT")"
+git -C "$SPREPO" worktree add -q -b graph-cadence-work "$SPWT" origin/main
+printf 'graph-cadence.sh owner=%s\n' "$(cd "$SPREPO/.git" && pwd)" > "$SPWT.owner"
+echo '{"stamped":1}' > "$SPWT/graphify-out/semantic-manifest.json"
+echo '{"nodes":["semantic"]}' > "$SPWT/graphify-out/graph.json"
+rm -rf "$(sed -n 's/^gitdir: //p' "$SPWT/.git")"
+rc=0; out=$(HOME="$SPHOME" GRAPH_CADENCE_HIMMEL_ROOT="$SPREPO" GRAPH_CADENCE_LEDGER_ROOT="$SPLEDGER" \
+    GRAPH_CADENCE_AST_UPDATE="$AST_REC" AST_REC_LOG="$AST_REC_LOG" run_gc --threshold 1 2>&1) || rc=$?
+assert_eq "the restored stamp is kept" '{"stamped":1}' "$(cat "$SPWT/graphify-out/semantic-manifest.json" 2>/dev/null)"
+assert_eq "the restored graph is not reset under its stamp" '{"nodes":["semantic"]}' "$(cat "$SPWT/graphify-out/graph.json" 2>/dev/null)"
+
 echo "TEST: a directory that only looks like a leftover is never touched"
 mkdir -p "$HWT.broken.manual"; echo mine > "$HWT.broken.manual/file"
 rc=0; out=$(HOME="$HHOME" GRAPH_CADENCE_HIMMEL_ROOT="$HREPO" GRAPH_CADENCE_LEDGER_ROOT="$HLEDGER" \
