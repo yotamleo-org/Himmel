@@ -30,7 +30,6 @@ printf '#!/bin/sh\nprintf "[fired]\\n[exit rc=0]\\n" > "%s"\n' "$log" > "$w/bat/
 chmod +x "$w/crontab-fake" "$w/bat/graphmap-publish-himmel.sh"
 printf '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' > "$w/cache/install-profile.json"
 export HOME="$w/h" HIMMELCTL_CACHE_DIR="$w/cache"
-export HIMMEL_LUNA_CONFIG_PATH="$w/cfg.json"
 mkdir -p "$w/bin"
 cp "$w/crontab-fake" "$w/bin/crontab"
 export PATH="$w/bin:$PATH"
