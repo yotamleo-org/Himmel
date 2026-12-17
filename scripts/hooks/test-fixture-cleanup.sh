@@ -107,8 +107,8 @@ plant "$ROOT/.stub-$dead-abc123"
 plant "$ROOT/.stub-$other-abc123"
 plant "$ROOT/.stub-$dead-other1" another-suite.sh
 mkdir "$ROOT/.stub-oldold" "$ROOT/.stub-oldold/legacy" "$ROOT/.stub-fresh1" "$ROOT/.stub-fresh1/legacy" \
-    "$ROOT/.stub-backup" "$ROOT/.stub-$dead-nomark" "$ROOT/unrelated" "$ROOT/.stubby-$dead-abc123" "$ROOT/.stub" "$SANDBOX/linktarget"
-touch "$ROOT/unrelated/keep" "$SANDBOX/linktarget/keep" "$ROOT/.stub-$dead-file"
+    "$ROOT/.stub-backup" "$ROOT/.stub-$dead-nomark" "$ROOT/.stub-$dead-empty1" "$ROOT/unrelated" "$ROOT/.stubby-$dead-abc123" "$ROOT/.stub" "$SANDBOX/linktarget"
+touch "$ROOT/unrelated/keep" "$SANDBOX/linktarget/keep" "$ROOT/.stub-$dead-file" "$ROOT/.stub-$dead-nomark/payload"
 touch -t 202001010000 "$ROOT/.stub-oldold" "$ROOT/.stub-backup"
 ln -s "$SANDBOX/linktarget" "$ROOT/.stub-$dead-link"
 
@@ -118,6 +118,7 @@ check "non-suite pid's folder swept" "$(here "$ROOT/.stub-$other-abc123")" gone
 check "idle pid-less folder swept" "$(here "$ROOT/.stub-oldold")" gone
 check "old folder without the legacy entry kept" "$(here "$ROOT/.stub-backup")" present
 check "pid-named folder without the suite marker kept" "$(here "$ROOT/.stub-$dead-nomark")" present
+check "empty pid-named folder of a dead run swept" "$(here "$ROOT/.stub-$dead-empty1")" gone
 check "pid-named folder of another suite kept" "$(here "$ROOT/.stub-$dead-other1")" present
 check "fresh pid-less folder kept" "$(here "$ROOT/.stub-fresh1")" present
 check "live suite's folder kept" "$(here "$live_dir")" present
@@ -136,7 +137,8 @@ chmod +x "$SANDBOX/fakebin/ps" "$SANDBOX/fakebin/find"
 plant "$ROOT/.stub-$other-def456"
 mkdir "$ROOT/.stub-olded2" "$ROOT/.stub-olded2/legacy"
 touch -t 202001010000 "$ROOT/.stub-olded2"
-PATH="$SANDBOX/fakebin:$PATH" run_stub pass
+PATH="$SANDBOX/fakebin:$PATH" run_stub pass; rc=$?
+check "fake tools: the run itself ended 0" "$rc" 0
 check "no ps answer: live-looking pid's folder kept" "$(here "$ROOT/.stub-$other-def456")" present
 check "no find answer: old folder kept" "$(here "$ROOT/.stub-olded2")" present
 run_stub pass

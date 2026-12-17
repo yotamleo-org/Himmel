@@ -13,8 +13,9 @@ _fixture_pid_runs_suite() {
 }
 
 fixture_sweep_stale() {
-    local root="$1" prefix="$2" suite="$3" legacy_entry="${4:-}" d rest pid
+    local root="$1" prefix="$2" suite="$3" legacy_entry="${4:-}" d rest pid empty
     for d in "$root/$prefix"-*; do
+        empty=""
         { [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ]; } || continue
         rest="${d##*/}"
         rest="${rest#"$prefix"-}"
@@ -22,7 +23,13 @@ fixture_sweep_stale() {
             [0-9]*-??????)
                 pid="${rest%%-*}"
                 case "$pid" in *[!0-9]*) continue ;; esac
-                { [ -f "$d/.fixture-suite" ] && [ "$(< "$d/.fixture-suite")" = "$suite" ]; } || continue
+                if [ -f "$d/.fixture-suite" ] && [ -r "$d/.fixture-suite" ] && [ "$(<"$d/.fixture-suite")" = "$suite" ]; then
+                    :
+                elif [ -z "$(ls -A "$d" 2>/dev/null)" ]; then  # swallow-ok: an unlistable folder reads as empty and only rmdir touches it
+                    empty=1
+                else
+                    continue
+                fi
                 _fixture_pid_runs_suite "$pid" "$suite" && continue
                 ;;
             ??????)
@@ -31,7 +38,7 @@ fixture_sweep_stale() {
                 ;;
             *) continue ;;
         esac
-        rm -rf -- "$d"
+        if [ -n "$empty" ]; then rmdir "$d"; else rm -rf -- "$d"; fi
     done
 }
 
