@@ -244,6 +244,12 @@ kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 out="$(run --dest "$ARC" --apply)"; rc=$?
 [ "$rc" -eq 0 ] && gone proj-a/old1.jsonl && [ ! -e "$ARC/.prune.lock" ] && pass "a dead holder's lock is reclaimed" || fail "stale lock rc=$rc: $out"
 
+echo "== the state file is replaced, never written through a link"
+build_archive
+ln "$OUT/secret.zst" "$ARC/prune-state.tsv"
+out="$(run --dest "$ARC" --apply)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$OUT/secret.zst")" = "secret" ] && grep -q 'updated_at' "$ARC/prune-state.tsv" && pass "a hard-linked state file: the outside file is unchanged, the state is replaced" || fail "state link rc=$rc: $out"
+
 echo "== a folder that cannot be scanned stops the run"
 build_archive
 chmod 000 "$ARC/proj-b"

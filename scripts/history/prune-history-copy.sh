@@ -210,13 +210,13 @@ done < "$SCRATCH/batch.tsv"
 
 echo "removed $removed this run ($(human "$rm_bytes")), $failed failed, $refused refused"
 left=$((REMAINING + failed))
-{ printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "${MAX:-0}" "$removed" "$left"; } > "$STATE" || echo "WARNING: cannot save $STATE"
+STATE_TMP="$(mktemp "$DEST/.prune-state.XXXXXX")" && { printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "${MAX:-0}" "$removed" "$left"; } > "$STATE_TMP" && mv -f -- "$STATE_TMP" "$STATE" || echo "WARNING: cannot save $STATE" # prim-ok: the temp file sits beside the state file so mv stays one atomic rename
 if [ "$REMAINING" -gt 0 ]; then
-    echo "PARTIAL: $REMAINING more eligible, run again"
     if [ "$failed" -gt 0 ] || [ "$refused" -gt 0 ]; then
-        echo "NOT CLEAN: $failed failed and $refused refused above; fix those first (exit 1)"
+        echo "NOT CLEAN: $REMAINING more eligible, but $failed failed and $refused refused above; fix those first (exit 1)"
         exit 1
     fi
+    echo "PARTIAL: $REMAINING more eligible, run again"
     exit 3
 fi
 [ "$failed" -eq 0 ] && [ "$refused" -eq 0 ] || exit 1
