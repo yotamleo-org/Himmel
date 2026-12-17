@@ -318,7 +318,7 @@ check "lazy: prepare_launch makes the dir before a launch" "$made" "made"
 made=$(HIMMEL_TMP_ROOT="$LROOT" SUBAGENT_CAPS_LAZY=1 bash -c '. "$1"; subagent_caps_export; [ -d "$TMPDIR" ] && echo made' _ "$LIB")
 check "lazy: subagent_caps_export makes the dir it exports" "$made" "made"
 before="$(find "$TMP/troot" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
-HIMMEL_TMP_ROOT="$TMP/troot" bash "$HEADED_ARM" --dry-run w "$TMP/none.md" "$TMP/sig" 9999999999 "$TMP/log" >/dev/null 2>&1
+run_headed_arm --dry-run >/dev/null 2>&1
 check "headed-arm --dry-run runs to its end" "$?" "0"
 check "headed-arm --dry-run mints no session dir" "$(find "$TMP/troot" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" "$before"
 
