@@ -432,7 +432,7 @@ MID=claudeAgent_maintainer-hooks
 PI_DIR="$T/pi-profiles"
 sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
 MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"; touch "$MH_OFF/.context-defaults-off"
-mh_run() { env -u CLAUDECODE T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR" HANDOVER_DIR="${HANDOVER_DIR:-$MH_OFF}" bash "$GEN" "$@"; }
+mh_run() { env -u CLAUDECODE T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR" HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$GEN" "$@"; }
 narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
 S0_OFF='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":false,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
@@ -458,7 +458,7 @@ expect_eq "P3 the second --maintainer-hooks --apply exits 0" "$rc" 0
 expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
 mkdir -p "$T/mh-on"
 MPW="$T/mh-p3w.json"; printf '{"providerInstances":{}}' > "$MPW"
-HANDOVER_DIR="$T/mh-on" mh_run --maintainer-hooks --apply --settings-file "$MPW" >/dev/null 2>&1; rc=$?
+MH_HD="$T/mh-on" mh_run --maintainer-hooks --apply --settings-file "$MPW" >/dev/null 2>&1; rc=$?
 expect_eq "P3 with the context defaults on: --maintainer-hooks --apply exits 0" "$rc" 0
 expect_eq "P3 the maintainer entry carries the 400K window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '["CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"]'
 

@@ -472,8 +472,11 @@ if . "$HERE/../lib/context-defaults.sh" && context_defaults_enabled; then AC_ON=
 AC_JQ='
   def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
   def covered($list): ((.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json")] | any(. as $n | $list | index($n) != null));
+  def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
+    or (((.value.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) > 0);
   reduce ((.providerInstances // {}) | to_entries[]
       | select((.value | type) == "object" and .value.driver == "claudeAgent"
+               and ($maint == 1 or (ismaint | not))
                and ((.key | startswith("claudeAgent_") and listed($ac.profiles)) or (.value | covered($ac.profiles))))
       | .key) as $id (.;
     .providerInstances[$id] |= (
@@ -484,7 +487,7 @@ AC_JQ='
         elif has("environment") and .environment != null then
           .environment = [$env[] | select((type == "object" and .name == $name and .value == ($ac.window | tostring)) | not)]
         else . end))'
-NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --arg name "$AC_NAME" "$AC_JQ")" \
+NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --argjson maint "$MAINT" --arg name "$AC_NAME" "$AC_JQ")" \
     || die 2 "autocompact ceiling merge failed"
 
 if [ -n "$ONLY" ]; then
