@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # transcript-archive.sh - keep a compressed copy of old session transcripts. Usage: transcript-archive.sh --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]
 # COPIES only: it never deletes or moves a source file and never writes a harness setting. One transcript at a time, resumable through <dest>/ledger.tsv; no model call, no network call.
-# Exit: 0 done; 1 a copy failed its check (not recorded, retried next run); 2 usage error or refused destination; 3 budget spent, run again.
+# Exit: 0 done; 1 a copy failed its check (not recorded, retried next run) or the ledger cannot be written; 2 usage error or refused destination; 3 budget spent, run again.
 set -uo pipefail
 set -f
 umask 077

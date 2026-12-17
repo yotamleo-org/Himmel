@@ -118,7 +118,7 @@ done
 [ "$(snapshot)" = "$before" ] && pass "source tree identical before and after" || fail "source tree changed"
 [ -z "$(find "$DEST" \( -type f -o -type d \) -perm /077)" ] && pass "archive readable by its owner only" || fail "archive is readable by others"
 grep -q '^\[[0-9]*/[0-9]*\] copied ' <<< "$out" && pass "progress lines printed" || fail "no progress lines"
-find "$DEST" -name '*.partial' | grep -q . && fail "partial file left behind" || pass "no partial file left behind"
+[ -z "$(find "$DEST" -name '*.partial')" ] && pass "no partial file left behind" || fail "partial file left behind"
 
 echo "== second run skips unchanged files"
 rows="$(ledger_rows)"
@@ -153,7 +153,7 @@ build_store
 out="$(SHIM_CORRUPT=old2 run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'FAILED proj-a/old2.jsonl' <<< "$out" && pass "exit 1 and the file is named" || fail "corrupt rc=$rc: $out"
 ! grep -q '^proj-a/old2.jsonl	' "$DEST/ledger.tsv" && [ ! -e "$DEST/proj-a/old2.jsonl.zst" ] && pass "not in the ledger, no archive file" || fail "corrupt copy was kept"
-find "$DEST" -name '*.partial' | grep -q . && fail "partial file left behind" || pass "no partial file left behind"
+[ -z "$(find "$DEST" -name '*.partial')" ] && pass "no partial file left behind" || fail "partial file left behind"
 [ "$(ledger_rows)" -eq 4 ] && pass "the other 4 were still copied" || fail "ledger rows $(ledger_rows)"
 out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'copied proj-a/old2.jsonl' <<< "$out" && pass "next run copies it correctly" || fail "retry rc=$rc: $out"
@@ -164,7 +164,8 @@ out="$(SHIM_TOUCH=old3 run --source "$SRC" --dest "$DEST")"; rc=$?
 grep -q 'CHANGED proj-a/old3.jsonl' <<< "$out" && ! grep -q '^proj-a/old3.jsonl	' "$DEST/ledger.tsv" && [ ! -e "$DEST/proj-a/old3.jsonl.zst" ] && pass "not recorded" || fail "recorded a file that changed mid-copy: $out"
 
 echo "== no model or network use"
-if grep -v '^ *#' "$TOOL" | grep -v 'lib/claude-config-dir.sh' | grep -Eq '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b'; then fail "script names a network or model tool"; else pass "script names no network or model tool"; fi
+names="$(grep -v '^ *#' "$TOOL" | grep -v 'lib/claude-config-dir.sh' | grep -E '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b')"
+if [ -n "$names" ]; then fail "script names a network or model tool"; else pass "script names no network or model tool"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
