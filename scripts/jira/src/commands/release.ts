@@ -584,7 +584,7 @@ export function registerRelease(program: Command): void {
     });
 
   rel.command('signer-check <keys...>')
-    .description('Per key: SIGNER <K> chief|operator <governing id|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. The answer follows policy.specSignerPolicy in ~/.himmel/config.json. Read-only; exit 0')
+    .description('Per key: SIGNER <K> chief|operator <governing id|policy:always-operator|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. The answer follows policy.specSignerPolicy in ~/.himmel/config.json. Read-only; exit 0')
     .option('--spec <file>', 'A spec file: a ticket its header names at operator voids the chief for every key')
     .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
     .action((keys: string[], o: { spec?: string; mirror?: string }) => {

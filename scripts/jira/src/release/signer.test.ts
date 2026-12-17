@@ -163,6 +163,6 @@ describe('policySigner', () => {
     const importers = (readdirSync(src, { recursive: true, encoding: 'utf8' }) as string[])
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
       .filter((f) => /lib\/policy\.mjs/.test(readFileSync(join(src, f), 'utf8')));
-    expect(importers).toEqual(['commands/release.ts']);
+    expect(importers).toEqual([join('commands', 'release.ts')]);
   });
 });
