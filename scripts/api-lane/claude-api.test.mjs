@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 const PROC = { skip: !existsSync('/proc/self/stat') && 'managed-fleet runtime needs /proc' };
@@ -3071,13 +3071,13 @@ test('scrub stubs: a tool-free call whose scratch directory falls inside the che
   assert.ok(scrubCwds(f)[0].includes('/checkout/sub/claude-api-cwd.'), scrubCwds(f)[0]);
 });
 
-test('a relative or leading-hyphen TMPDIR falls back to /tmp', () => {
+test('a relative or leading-hyphen TMPDIR falls back to the system temp directory', () => {
   for (const TMPDIR of ['-up.', 'rel']) {
     const f = fixture();
     const co = scrubCheckout(f);
     const r = f.run(f.good, { STUB_SCRUB: '1', TMPDIR }, { cwd: co });
     assert.equal(r.status, 0, `${TMPDIR}: ${r.stderr}`);
-    assert.match(scrubCwds(f)[0], /\/tmp\/claude-api-cwd\./, TMPDIR);
+    assert.ok(isAbsolute(scrubCwds(f)[0]) && scrubCwds(f)[0].includes('/claude-api-cwd.') && !scrubCwds(f)[0].startsWith(co), `${TMPDIR}: ${scrubCwds(f)[0]}`);
   }
 });
 

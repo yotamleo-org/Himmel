@@ -51,7 +51,7 @@
 #       "Invalid API key" (the account is marked, and a looping caller stops instead of retrying it).
 #       When the fallback ran, its own exit code replaces any of these.
 set -u
-case "${TMPDIR:-}" in ''|/*) ;; *) export TMPDIR=/tmp ;; esac
+case "${TMPDIR:-}" in ''|/*) ;; *) unset TMPDIR ;; esac
 
 PROBE=0
 [ "${HIMMEL_API_KIND:-}" != probe ] || [ -z "${HIMMEL_PROBE_RUN:-}" ] || PROBE=1
