@@ -23,6 +23,7 @@ import { checkConsoleOverride } from './intake-gate.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
+import { specSignerPolicy } from '../../../lib/policy.mjs';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
   ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
@@ -583,13 +584,15 @@ export function registerRelease(program: Command): void {
     });
 
   rel.command('signer-check <keys...>')
-    .description('Per key: SIGNER <K> chief|operator <governing id|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. Read-only; exit 0')
+    .description('Per key: SIGNER <K> chief|operator <governing id|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. The answer follows policy.specSignerPolicy in ~/.himmel/config.json. Read-only; exit 0')
     .option('--spec <file>', 'A spec file: a ticket its header names at operator voids the chief for every key')
     .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
     .action((keys: string[], o: { spec?: string; mirror?: string }) => {
       const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
       const specText = o.spec === undefined ? undefined : readFileSync(o.spec, 'utf8');
-      for (const l of signerCheck(process.env, keys, mirror, { specText })) console.log(l);
+      const policy = specSignerPolicy();
+      console.error(`signer policy: ${policy.value} (${policy.layer})${policy.value === 'invalid' ? ': ' + policy.reason : ''}`);
+      for (const l of signerCheck(process.env, keys, mirror, { specText, policy })) console.log(l);
     });
 
   rel.command('sign-check')
@@ -1046,6 +1049,7 @@ export function registerRelease(program: Command): void {
       runReadbackGate();
       const r = signSpec(ctxFor(release), {
         keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes,
+        policy: specSignerPolicy(),
         ...(o.signer === 'operator'
           ? { signer: 'operator' as const, words: o.words, alert: (a: SignerAlert) => sendSignerAlert(a) }
           : { signer: 'chief' as const, verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),

@@ -243,3 +243,40 @@ printf 'op_row\ton\tpermanent\t-\toperator\td\nbeh_row\ton\tpermanent\t-\tbehavi
 node "$vt/lib/policy.mjs" validate feature op_row true || { echo "FAIL an operator row is not admitted"; exit 1; }
 if node "$vt/lib/policy.mjs" validate feature beh_row true >/dev/null 2>&1; then echo "FAIL a behaviour row was admitted"; exit 1; fi
 echo "PASS only an operator-scope flag row is a feature"
+
+signer() {
+    local label=$1 text=$2 want=$3 got
+    printf '%s' "$text" > "$cfg" || exit 1
+    got=$(node "$lib/policy.mjs" signer) || { echo "FAIL signer: $label exited non-zero"; exit 1; }
+    case "$got" in *"$want"*) ;; *) echo "FAIL signer: $label got $got, want $want"; exit 1 ;; esac
+    echo "PASS signer: $label"
+}
+cfg=$vcfg
+rm -f "$cfg"
+dflt='{"value":"chief-default","layer":"default"}'
+signer 'absent key -> chief-default (default)' '{}' "$dflt"
+signer 'absent key -> chief-default (default), empty policy' '{"policy":{}}' "$dflt"
+signer 'null policy block -> chief-default (default)' '{"policy":null}' "$dflt"
+for v in chief-default explicit-only always-operator; do
+    signer "each listed value $v" "{\"policy\":{\"specSignerPolicy\":\"$v\"}}" "{\"value\":\"$v\",\"layer\":\"config.json:policy\"}"
+done
+signer '"nobody" -> invalid' '{"policy":{"specSignerPolicy":"nobody"}}' '"value":"invalid"'
+signer '"nobody" names the value' '{"policy":{"specSignerPolicy":"nobody"}}' '\"nobody\"'
+signer 'null -> invalid' '{"policy":{"specSignerPolicy":null}}' '"value":"invalid"'
+signer '7 -> invalid' '{"policy":{"specSignerPolicy":7}}' '"value":"invalid"'
+signer '7 names the value' '{"policy":{"specSignerPolicy":7}}' 'is 7,'
+signer 'array -> invalid' '{"policy":{"specSignerPolicy":["always-operator"]}}' '"value":"invalid"'
+signer 'object -> invalid' '{"policy":{"specSignerPolicy":{"v":"always-operator"}}}' '"value":"invalid"'
+signer 'empty string -> invalid' '{"policy":{"specSignerPolicy":""}}' '"value":"invalid"'
+signer 'case variant -> invalid' '{"policy":{"specSignerPolicy":"Always-Operator"}}' '"value":"invalid"'
+signer 'case variant names the value' '{"policy":{"specSignerPolicy":"Always-Operator"}}' 'Always-Operator'
+signer 'non-object policy block "x" -> invalid' '{"policy":"x"}' 'cannot be read safely (invalid policy)'
+signer 'non-object policy block [] -> invalid' '{"policy":[]}' 'cannot be read safely (invalid policy)'
+signer 'unparsable config -> invalid' '{' 'cannot be read safely'
+signer 'unparsable config value is invalid' '{' '"value":"invalid"'
+printf '%s' '{"policy":{"specSignerPolicy":"always-operator"}}' > "$tmp/real.json" || exit 1
+rm -f "$cfg"
+ln -s "$tmp/real.json" "$cfg" || exit 1
+got=$(node "$lib/policy.mjs" signer) || exit 1
+case "$got" in *'"value":"invalid"'*) echo "PASS signer: symlinked config -> invalid" ;; *) echo "FAIL signer: symlinked config got $got"; exit 1 ;; esac
+rm -f "$cfg"

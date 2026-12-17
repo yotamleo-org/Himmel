@@ -27,6 +27,7 @@
   ["reports", "shift_min_run_h"],
   ["policy", "HIMMEL_FLEET_CAP"],
   ["policy", "peer_taint_scope"],
+  ["policy", "specSignerPolicy"],
   ["policy", "guards", "<key>"],
   ["policy", "limits", "fleetCap"],
   ["policy", "limits", "subagentCaps", "spawnDepth"],
