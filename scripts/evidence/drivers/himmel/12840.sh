@@ -14,7 +14,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12840.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/h"
 own="$w/own"
-state="$w/h/.himmel/state/coderabbit-local"
+state="$w/state"
 mkdir -p "$w/bin" "$state" "$own/scripts" || fail "fixture folders"
 cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$own/scripts/" || fail "fixture copy"
 
@@ -46,7 +46,8 @@ g worktree add -q -b "coderabbit-local/$live" "$state/snapshot-$live" || fail "l
 mkdir "$husk" || fail "husk"
 
 rc=0
-(cd "$own" && node "$own/scripts/cr/coderabbit-local.mjs" --base main >/dev/null) || rc=$?
+node --input-type=module -e 'const [adapter, cwd, stateDir] = process.argv.slice(1); const { run } = await import(adapter); process.exit(run({ cwd, stateDir, base: "main" }).outcome === "completed" ? 0 : 1);' \
+    "$own/scripts/cr/coderabbit-local.mjs" "$own" "$state" || rc=$?
 echo "review: exit $rc"
 [ "$rc" = 0 ] || fail "the review did not complete"
 
