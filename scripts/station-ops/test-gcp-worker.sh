@@ -12,7 +12,7 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 T="$(himmel_tmp_mkdir gcp-worker-test)" || exit 1
-unset XENV NOW STUB_SA STUB_SECRET STUB_VM STUB_LABEL STUB_FAIL
+unset XENV NOW OLD STUB_SA STUB_SECRET STUB_VM STUB_LABEL STUB_FAIL
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 
@@ -122,6 +122,7 @@ has "$fetch" "umask 077" && has "$fetch" "secretmanager.googleapis.com" && has "
 grep -q 'gcloud\|metadata-from-file\|--secret' <<< "$fetch" && bad "fetch-key.sh must not need gcloud" || ok "fetch-key.sh needs only curl, jq and the metadata server"
 has "$out" "/etc/himmel-worker/worker.env" && has "$out" "IDLE_MINUTES=30" && has "$out" "MAX_TTL_HOURS=12" && ok "idle/TTL guardrail defaults are 30 minutes / 12 hours" || bad "guard defaults missing"
 has "$out" "himmel-worker-guard.timer" && ok "guard timer installed" || bad "no guard timer"
+has "$out" "systemctl restart himmel-proofing-worker.service" && ok "the worker restarts so a stale worker.env is never kept" || bad "worker not restarted after the env rewrite"
 has "$out" "install.sh | sh" && ok "bootstrap installs tailscale" || bad "bootstrap lacks tailscale install"
 guard_unit="$(part "$out" /etc/systemd/system/himmel-worker-guard.service)"
 has "$guard_unit" "Type=oneshot" && ok "guard is a oneshot unit" || bad "guard unit not oneshot"
@@ -171,6 +172,14 @@ log="$(cat "$T/log")"
 has "$log" "instances add-metadata himmel-proofing-worker" && has "$log" "MAX_TTL_HOURS=6" && has "$out" "next boot" && ok "up on an existing worker refreshes its startup script" || bad "existing worker's startup script not refreshed"
 STUB_LABEL="env=other" sut "${P[@]}" down
 ! has "$(cat "$T/log")" "instances delete" && ! has "$(cat "$T/log")" "service-accounts delete" && [ "$rc" != 0 ] && has "$err" "not a himmel proofing worker" && ok "down refuses an unlabeled VM of the same name" || bad "down touched an unlabeled VM (rc=$rc)"
+for lbl in "env=other" "himmel-worker=proofing-backup" "not-himmel-worker=proofing"; do
+    STUB_LABEL="$lbl" sut "${P[@]}" down
+    ! has "$(cat "$T/log")" "instances delete" && [ "$rc" != 0 ] && ok "down refuses the label '$lbl'" || bad "down accepted the label '$lbl'"
+done
+STUB_SA=present STUB_VM=RUNNING STUB_LABEL="env=other" sut "${P[@]}" up
+! has "$(cat "$T/log")" "add-metadata" && [ "$rc" != 0 ] && has "$err" "not a himmel proofing worker" && ok "up never rewrites the startup script of an unlabeled VM" || bad "up touched an unlabeled VM (rc=$rc)"
+STUB_LABEL="env=a;himmel-worker=proofing;x=y" sut "${P[@]}" down
+has "$(cat "$T/log")" "instances delete" && ok "down accepts the label among others" || bad "down refused a valid multi-label VM"
 STUB_FAIL=delete sut "${P[@]}" down
 log="$(cat "$T/log")"
 [ "$rc" != 0 ] && ! has "$log" "remove-iam-policy-binding" && ! has "$log" "service-accounts delete" && ok "a failed VM delete leaves the binding and service account" || bad "down revoked access after a failed VM delete (rc=$rc)"

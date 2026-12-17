@@ -45,6 +45,9 @@ grep -q '^+ gcloud secrets add-iam-policy-binding himmel-openrouter-key .*--role
 [ "$n_bind" = 1 ] || bad="$bad bindings=$n_bind"
 ! grep -q 'projects add-iam-policy-binding' <<< "$man" || bad="$bad project-wide-binding"
 grep -q -- '--service-account=hw-himmel-proofing-worker@demo-proj-123.iam.gserviceaccount.com' <<< "$man" || bad="$bad vm-not-worker-sa"
+member="$(grep -oE -- '--member=serviceAccount:[^ ]+' <<< "$man" | head -n 1)"
+vm_sa="$(grep -oE -- '--service-account=[^ ]+' <<< "$man" | head -n 1)"
+[ -n "$member" ] && [ "${member#--member=serviceAccount:}" = "${vm_sa#--service-account=}" ] || bad="$bad binding-member-is-not-the-vm-account"
 meta="$(grep -oE -- '--metadata[a-z-]*=' <<< "$man" | wc -l)"
 { [ "$meta" = 2 ] && grep -q -- '--metadata=enable-oslogin=TRUE' <<< "$man" && grep -q -- '--metadata-from-file=startup-script=' <<< "$man"; } || bad="$bad metadata-flags=$meta"
 for want in Restart=on-failure KillMode=process RuntimeDirectory=himmel-worker RuntimeDirectoryMode=0700; do

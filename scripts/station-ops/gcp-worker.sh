@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gcp-worker.sh -- a persistent, systemd-daemonized GCP proofing worker VM whose only secret is one Secret Manager OpenRouter key, fetched at runtime into tmpfs.
 # Usage: bash scripts/station-ops/gcp-worker.sh [--dry-run] [--project P] [--zone Z] [--name N] [--secret S] [--machine T] [--idle-minutes M] [--max-ttl-hours H] [--repo-url U] [--repo-ref R] up|status|stop|down | --print-tailscale-cmd
-# Exit codes: 0 ok; 1 a gcloud step failed; 2 usage, or a raw credential or metadata injection refused (fail-closed); 3 rendered text held key-shaped content.
+# Exit codes: 0 ok; 1 a gcloud step failed or a VM without the worker label was left alone; 2 usage, or a raw credential or metadata injection refused (fail-closed); 3 rendered text held key-shaped content.
 set -uo pipefail
 
 CRED_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY'
@@ -307,7 +307,8 @@ EOF
     emit_file /etc/systemd/system/himmel-proofing-worker.service body_unit_worker 0644
     cat <<'EOF'
 systemctl daemon-reload
-systemctl enable --now himmel-proofing-worker.service # t13b-ok: operator-armed on the GCP worker VM only, never on a station
+systemctl enable himmel-proofing-worker.service # t13b-ok: operator-armed on the GCP worker VM only, never on a station
+systemctl restart himmel-proofing-worker.service
 EOF
     if [ -n "$REPO_URL" ]; then
         printf "[ -d ~himmel/himmel/.git ] || runuser -u himmel -- git clone --branch '%s' '%s' ~himmel/himmel\n" "$REPO_REF" "$REPO_URL"
@@ -336,6 +337,11 @@ create_vm() {
         --metadata-from-file="startup-script=$1"
 }
 
+require_worker_label() {
+    exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(labels)' || return 0
+    grep -Eq '(^|;)himmel-worker=proofing(;|$)' <<< "$LOOKUP" || die "$NAME exists but is not a himmel proofing worker (no himmel-worker=proofing label); refusing to touch it"
+}
+
 cmd_up() {
     local boot tmpd status
     boot="$(render_bootstrap)" || die "render failed"
@@ -358,9 +364,10 @@ cmd_up() {
     # shellcheck disable=SC2064  # expand now: tmpd is local and gone when the trap fires
     trap "rm -rf '$tmpd'" EXIT
     chmod 700 "$tmpd"
-    printf '%s\n' "$boot" > "$tmpd/startup-script.sh"
+    printf '%s\n' "$boot" > "$tmpd/startup-script.sh" || die "cannot write the startup script"
     if exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(status)'; then
         status="$LOOKUP"
+        require_worker_label
         run compute instances add-metadata "$NAME" --project="$PROJECT" --zone="$ZONE" --metadata-from-file="startup-script=$tmpd/startup-script.sh" || die "could not refresh the startup script"
         case "$status" in
             RUNNING) echo "gcp-worker: $NAME is already running; the refreshed secret name and limits apply at its next boot (stop, then up)" ;;
@@ -387,9 +394,7 @@ cmd_stop() {
 
 cmd_down() {
     local rc=0
-    if [ "$DRY" -eq 0 ] && exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(labels)'; then
-        grep -Fq 'himmel-worker=proofing' <<< "$LOOKUP" || die "$NAME exists but is not a himmel proofing worker (no himmel-worker=proofing label); refusing to delete it"
-    fi
+    [ "$DRY" -eq 1 ] || require_worker_label
     run_tolerant compute instances delete "$NAME" --project="$PROJECT" --zone="$ZONE" --quiet || die "could not delete $NAME; the secret binding and service account are left in place so the VM can still read its key"
     run_tolerant secrets remove-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor || rc=1
     run_tolerant iam service-accounts delete "$SA" --project="$PROJECT" --quiet || rc=1

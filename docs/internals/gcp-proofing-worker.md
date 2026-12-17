@@ -53,8 +53,15 @@ script on an existing VM (so a changed `--secret`, `--idle-minutes` or
 creates the VM by its state. A lookup that fails for any reason other than
 "not found" aborts instead of being read as absence. Each worker name gets its
 own service account, so two workers with different secrets never share access.
-`down` refuses a VM that lacks the `himmel-worker=proofing` label, and leaves the
-binding and service account in place if the VM cannot be deleted.
+`down` and an existing-VM `up` refuse (exit 1) a VM that lacks the
+`himmel-worker=proofing` label, and `down` leaves the binding and service account
+in place if the VM cannot be deleted. `--dry-run up` renders the create path; on
+an existing VM the live `up` updates its startup script instead.
+
+A worker name is unique within a project (the service account is named from it,
+whatever the zone). To move a worker to another secret, run `down` with the old
+`--secret`, then `up` with the new one; `up` alone grants the new secret without
+revoking the old.
 
 Knobs, as a flag or a `GCP_WORKER_*` variable: `--zone`, `--name` (3 to 24 characters), `--secret`,
 `--machine` (default `e2-standard-4`; the trial caps regional vCPUs at 8 and the
