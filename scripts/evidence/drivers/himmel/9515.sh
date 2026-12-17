@@ -26,17 +26,17 @@ bad=""
 
 echo "== a worker (marker set) launches a child with the parent's mode inherited and no flag"
 got="$(launch 1 handoff "")"
-echo "   child sees: $got"
+echo "   child sees mode: ${got#*=}"
 [ "$got" = "$k=<unset>" ] || bad="$bad inherited-mode-reached-child"
 
 echo "== a chief (no marker) launches with its chosen mode in the launching shell"
 got="$(launch 0 handoff "")"
-echo "   child sees: $got"
+echo "   child sees mode: ${got#*=}"
 [ "$got" = "$k=handoff" ] || bad="$bad chief-mode-lost"
 
 echo "== a worker passes an explicit --context-guard compact"
 got="$(launch 1 handoff compact)"
-echo "   child sees: $got"
+echo "   child sees mode: ${got#*=}"
 [ "$got" = "$k=compact" ] || bad="$bad explicit-flag-lost"
 
 if [ -z "$bad" ]; then
