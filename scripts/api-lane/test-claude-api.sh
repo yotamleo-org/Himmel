@@ -52,7 +52,7 @@ show() {
 }
 
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null; show; exit 143' TERM INT
+trap 'for p in ${pids[@]+"${pids[@]}"}; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; show; exit 143' TERM INT
 running=()
 for i in "${!SPECS[@]}"; do
   IFS='|' read -r name part files <<<"${SPECS[$i]}"

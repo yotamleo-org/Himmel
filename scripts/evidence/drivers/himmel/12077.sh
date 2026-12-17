@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: test-claude-api.sh cuts the API lane suite into shards and runs every shard of every test file exactly once, through a pool that never holds more than API_LANE_TEST_JOBS node processes at a time, and any failing shard fails the suite.
+# evidence: test-claude-api.sh cuts the API lane suite into shards and runs every shard of every test file exactly once, through a pool that never holds more than API_LANE_TEST_JOBS node processes at a time, and any failing shard fails the suite, and a TERM sent to the suite alone stops its node processes.
 # not-shown: the wall-clock time of the real suite on a CI shard (the driver runs a stub node, not the tests), and the managed-call TERM cases, which need /proc and a real fleet manifest
 # mutate: scripts/api-lane/test-claude-api.sh:20
 set -u
@@ -18,6 +18,7 @@ printf '%s\n' \
   '#!/bin/bash' \
   'echo "$CLAUDE_API_TEST_PART $*" >>"$STUB_LOG"' \
   'mkdir "$STUB_LIVE/$$"' \
+  '[ -z "${STUB_HANG:-}" ] || sleep 30' \
   'sleep 0.4' \
   'n=$(ls "$STUB_LIVE" | wc -l)' \
   'echo "$n" >>"$STUB_PEAK"' \
@@ -64,4 +65,20 @@ rc=$?
 echo "   exit $rc with judge-call part 2/4 failing"
 [ "$rc" -ne 0 ] || fail "the suite passed with a failing shard"
 grep -q '^== judge-call part 2/4$' "$work/out" || fail "the failing shard has no section in the output"
+echo "3. a TERM to the suite alone reaches its node processes"
+rm -rf "$work/live"
+mkdir "$work/live" || fail "no scratch folders"
+PATH="$work/bin:$PATH" STUB_LOG="$work/calls" STUB_PEAK="$work/peak" STUB_LIVE="$work/live" API_LANE_TEST_JOBS=3 STUB_HANG=1 \
+  bash "$suite" >"$work/out" 2>&1 &
+suite_pid=$!
+sleep 2
+kill -TERM "$suite_pid" 2>/dev/null
+wait "$suite_pid" 2>/dev/null
+left=0
+for d in "$work/live"/*; do
+  [ -d "$d" ] || continue
+  if kill -0 "${d##*/}" 2>/dev/null; then left=$((left + 1)); kill "${d##*/}" 2>/dev/null; fi
+done
+echo "   $left node process(es) left running after the TERM"
+[ "$left" -eq 0 ] || fail "$left node processes outlived a TERM to the suite"
 echo "EVIDENCE-CLAIM holds"
