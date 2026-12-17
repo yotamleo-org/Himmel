@@ -637,6 +637,128 @@ check "docs-audit critic-unavailable: exit 1" "$rc" "1"
 contains "docs-audit critic-unavailable: check 4 fails" "$out" "[FAIL] 4."
 seed_ledger_ok
 
+fl_home="$tmp/fl-home"; fl_off_home="$tmp/fl-off-home"; fl_keys="$tmp/fl-keys"
+mkdir -p "$fl_home/.himmel" "$fl_off_home/.himmel" || exit 1
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$fl_home/.himmel/config.json"
+printf '{"policy":{"CR_FLOOR_FALLBACK":""}}\n' > "$fl_off_home/.himmel/config.json"
+export HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$fl_keys"
+node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
+fl_head="$(git -C "$REPO" rev-parse HEAD)"
+saved_sha="$SHA"; SHA="$fl_head"
+fl_row() {
+    (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
+        --branch feat/"$kp"-100-thing --head "$SHA" --model "$1" --status "$2" ${3:+--reason "$3"}) || exit 1
+}
+fl_artifact() {
+    local base diff
+    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
+    diff=$(git -C "$REPO" diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin) || exit 1
+    mkdir -p "$REPO/.git/cr-floor"
+    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$SHA" "$base" "$diff" > "$tmp/fl-art.json"
+    printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$tmp/fl-reg.json"
+    node "$HERE/../../cr/claude-floor.mjs" sign "$tmp/fl-art.json" "$tmp/fl-reg.json" > "$REPO/.git/cr-floor/$SHA.json" || exit 1
+}
+fl_exhausted_ledger() {
+    : > "$LEDGER"
+    fl_row claude-floor ok
+    fl_row codex unavailable quota-long
+    fl_row gemini-api unavailable quota-5h
+}
+fl_artifact
+
+reset_stubs
+RUN_HOME="$fl_off_home"
+fl_exhausted_ledger
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback empty policy: exit 1" "$rc" "1"
+contains "floor-fallback empty policy: check 4 fails" "$out" "[FAIL] 4."
+notcontains "floor-fallback empty policy: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+
+CR_FLOOR_FALLBACK=claude-only
+export CR_FLOOR_FALLBACK
+rc=0; out="$(run)" || rc=$?
+unset CR_FLOOR_FALLBACK
+check "floor-fallback process env cannot loosen: exit 1" "$rc" "1"
+contains "floor-fallback process env cannot loosen: check 4 fails" "$out" "[FAIL] 4."
+notcontains "floor-fallback process env cannot loosen: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+
+RUN_HOME="$fl_home"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback operator claude-only, lanes exhausted: exit 0" "$rc" "0"
+contains "floor-fallback operator claude-only: audited PASS line" "$out" "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: codex(reason=quota-long), gemini-api(reason=quota-5h))"
+
+: > "$LEDGER"
+fl_row claude-floor ok
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback a non-empty panel with no non-Claude row: exit 1" "$rc" "1"
+contains "floor-fallback no non-Claude row: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback no non-Claude row: names silence" "$out" "silence is not exhaustion"
+
+fl_exhausted_ledger
+fl_row codex unavailable timeout
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback timeout lane: exit 1" "$rc" "1"
+contains "floor-fallback timeout lane: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback timeout lane: names the lane" "$out" "codex(status=unavailable,reason=timeout)"
+
+fl_exhausted_ledger
+fl_row gemini-api unavailable auth
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback auth lane: exit 1" "$rc" "1"
+contains "floor-fallback auth lane: check 4 fails" "$out" "[FAIL] 4."
+
+fl_exhausted_ledger
+fl_row coderabbit unavailable vacuous
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback vacuous coderabbit counts as exhausted: exit 0" "$rc" "0"
+contains "floor-fallback vacuous coderabbit: audited PASS line" "$out" "ON THE SAME-MODEL FLOOR"
+
+fl_exhausted_ledger
+fl_row codex unavailable vacuous
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback vacuous on a non-coderabbit lane: exit 1" "$rc" "1"
+
+: > "$LEDGER"
+fl_row codex unavailable quota-long
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback no claude-floor row: exit 1" "$rc" "1"
+contains "floor-fallback no claude-floor row: check 4 fails" "$out" "[FAIL] 4."
+
+: > "$LEDGER"
+fl_row claude ok
+fl_row codex unavailable quota-long
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback a session-written claude row is not the floor: exit 1" "$rc" "1"
+
+fl_exhausted_ledger
+cp "$REPO/.git/cr-floor/$SHA.json" "$tmp/fl-art.good"
+rm -f "$REPO/.git/cr-floor/$SHA.json"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback missing provenance: exit 1" "$rc" "1"
+contains "floor-fallback missing provenance: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback missing provenance: names the artifact" "$out" "no floor artifact"
+jq 'del(.stamp)' "$tmp/fl-art.good" > "$REPO/.git/cr-floor/$SHA.json"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback unsigned provenance: exit 1" "$rc" "1"
+contains "floor-fallback unsigned provenance: check 4 fails" "$out" "[FAIL] 4."
+jq '.diff_hash = "0000000000000000000000000000000000000000"' "$tmp/fl-art.good" > "$REPO/.git/cr-floor/$SHA.json"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback forged diff hash: exit 1" "$rc" "1"
+contains "floor-fallback forged diff hash: check 4 fails" "$out" "[FAIL] 4."
+cp "$tmp/fl-art.good" "$REPO/.git/cr-floor/$SHA.json"
+
+fl_exhausted_ledger
+printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"feat/%s-100-thing","head":"%s","model":"codex","finding_id":"codex-1","severity":"crit","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$kp" "$SHA" >> "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback open blocking finding: exit 1" "$rc" "1"
+contains "floor-fallback open blocking finding: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback open blocking finding: names the refusal" "$out" "open finding(s) at the head"
+
+RUN_HOME=
+SHA="$saved_sha"
+unset HIMMEL_POLICY_FOLLOWS_HOME CR_FLOOR_KEY_DIR
+seed_ledger_ok
+
 reset_stubs
 STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Security reviewed: manual"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?

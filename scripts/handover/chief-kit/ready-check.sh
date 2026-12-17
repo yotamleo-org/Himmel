@@ -1037,6 +1037,84 @@ if [ "$threads_ok" -eq 1 ]; then
     fi
 fi
 
+item4_floor_fallback() {
+    local ledger_f="$1" head="$2" branch="$3" pol="" rows="" cert floor lanes_ex lanes_bad
+    local panel_empty=0 cr_dir lib_dir art fields art_head art_base art_hash ref got fp_out fp_rc of_out of_rc
+    item4_floor_note="" item4_floor_why=""
+    lib_dir="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)" || return 1  # swallow-ok: no lib dir means no policy reader, which is not opted in
+    pol=$(
+        # shellcheck source=/dev/null
+        . "$lib_dir/load-dotenv.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable policy reader is not opted in
+        load_policy --root "$(_load_dotenv_primary_for "$SELF_DIR/../../..")" CR_FLOOR_FALLBACK 2>/dev/null || exit 1  # swallow-ok: an unreadable policy is not opted in
+        printf '%s' "${CR_FLOOR_FALLBACK:-}"
+    ) || pol=""
+    pol=$(printf '%s' "$pol" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ "$pol" = "claude-only" ] || return 1
+    cr_dir="$(cd "$SELF_DIR/../../cr" 2>/dev/null && pwd)" || { item4_floor_why="scripts/cr is missing"; return 1; }  # swallow-ok: a missing cr dir is a named refusal
+    [ -n "$branch" ] || { item4_floor_why="the PR's head branch is unreadable"; return 1; }
+    rows=$(ledger_grep "$ledger_f" "$head" 2>/dev/null | jq -R -s -r --arg h "$head" '
+        def norm: if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end;
+        def exhausted: .value.s == "unavailable" and ((.value.r | IN("quota", "quota-5h", "quota-long", "rate-limit")) or (.key == "coderabbit" and .value.r == "vacuous"));
+        [split("\n")[] | fromjson? | select(type == "object" and .kind == "avail" and .head == $h)] as $rows
+        | reduce $rows[] as $o ({tally: {}, floor: false, lanes: {}, cert: false};
+            ($o.model | norm) as $m | ($o.reason | norm) as $r
+            | (if $o.status == "unavailable" and $r == "certify-refused" then .cert = true else . end)
+            | (if $o.status == "unavailable" and $r == "record-failed" and (.tally | has($m))
+               then .tally |= del(.[$m]) | (if $m == "claude-floor" then .floor = false else . end) else . end)
+            | (if $m != "" and ($m | IN("claude", "claude-floor", "codex-adv") | not)
+               then .lanes[$m] = {s: ($o.status | norm), r: $r} else . end)
+            | (if $o.status == "ok" then .tally[$m] = true | (if $m == "claude-floor" then .floor = true else . end) else . end))
+        | (.lanes | to_entries | map(select(exhausted))) as $ex
+        | (.lanes | to_entries | map(select(exhausted | not))) as $bad
+        | [(.cert | tostring), (.floor | tostring), ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", "))] | @tsv' 2>/dev/null) || rows=""
+    [ -n "$rows" ] || { item4_floor_why="the ledger rows at the head cannot be read"; return 1; }
+    IFS=$'\t' read -r cert floor lanes_ex lanes_bad <<< "$rows"
+    if [ "$cert" = "true" ]; then item4_floor_why="the critic panel recorded certify-refused at the head"; return 1; fi
+    if [ "$floor" != "true" ]; then item4_floor_why="no claude-floor avail status=ok row at the head (run scripts/cr/claude-floor-review.sh)"; return 1; fi
+    if [ -n "$lanes_bad" ]; then item4_floor_why="a non-Claude lane is not verified exhausted: $lanes_bad"; return 1; fi
+    if [ -z "$lanes_ex" ]; then
+        panel_empty=$(jq -r 'if (.panel | type) == "array" and (.panel | length) == 0 then 1 else 0 end' "$cr_dir/critics.json" 2>/dev/null) || panel_empty=0  # swallow-ok: an unreadable roster is not an empty panel
+        if [ "$panel_empty" != "1" ]; then
+            item4_floor_why="no non-Claude lane recorded an avail row at the head, and the panel is not empty (silence is not exhaustion)"
+            return 1
+        fi
+        lanes_ex="empty-panel"
+    fi
+    art="$common_dir/cr-floor/$head.json"
+    [ -s "$art" ] || { item4_floor_why="no floor artifact at $art"; return 1; }
+    fields=$(ART="$art" node -e '
+      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
+            const ok = typeof a.head === "string" && typeof a.base === "string" &&
+                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
+                       a.session_id.trim() !== "" && Array.isArray(a.findings);
+            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
+      } catch (_) { console.log(""); }' 2>/dev/null) || fields=""
+    [ -n "$fields" ] || { item4_floor_why="floor artifact $art is malformed"; return 1; }
+    read -r art_head art_base art_hash <<< "$fields"
+    [ "$art_head" = "$head" ] || { item4_floor_why="floor artifact names head $art_head, not $head"; return 1; }
+    case "$art_base" in *[!0-9a-f]*|'') item4_floor_why="floor artifact base is not a commit sha"; return 1 ;; esac
+    # shellcheck source=/dev/null
+    if ! { [ -f "$lib_dir/review-default-base.sh" ] && . "$lib_dir/review-default-base.sh" 2>/dev/null && ref=$(cr_default_base_ref); }; then
+        item4_floor_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
+    fi
+    git merge-base --is-ancestor "$art_base" "$ref" 2>/dev/null || { item4_floor_why="floor artifact base ${art_base:0:8} is not on $ref"; return 1; }
+    got=$(git diff --no-color --no-ext-diff "$art_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null) || got=""  # swallow-ok: an unreadable diff fails the hash comparison just below
+    if [ -z "$got" ] || [ "$got" != "$art_hash" ]; then item4_floor_why="floor artifact diff hash does not match the diff ${art_base:0:8}...${head:0:8}"; return 1; fi
+    [ -f "$cr_dir/claude-floor.mjs" ] || { item4_floor_why="the stamp verifier $cr_dir/claude-floor.mjs is missing"; return 1; }
+    fp_rc=0
+    fp_out=$(node "$cr_dir/claude-floor.mjs" verify "$art" 2>&1) || fp_rc=$?
+    [ "$fp_rc" -eq 0 ] || { item4_floor_why="floor provenance stamp refused: ${fp_out#claude-floor: }"; return 1; }
+    [ -f "$cr_dir/clear-review-marker.sh" ] || { item4_floor_why="clear-review-marker.sh is missing"; return 1; }
+    of_rc=0
+    of_out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90} bash "$cr_dir/clear-review-marker.sh" --check-findings --tip "$head" "$branch" 2>&1 </dev/null) || of_rc=$?
+    if [ "$of_rc" -ne 0 ]; then
+        item4_floor_why="open finding(s) at the head (clear-review-marker.sh --check-findings exit $of_rc): $(printf '%s' "$of_out" | tr '\n' ' ' | cut -c1-300)"
+        return 1
+    fi
+    item4_floor_note="$lanes_ex"
+    return 0
+}
+
 common_dir=$(git rev-parse --git-common-dir 2>/dev/null)
 if [ -z "$common_dir" ]; then
     echo "[FAIL] 4. cannot resolve git-common-dir (git rev-parse --git-common-dir failed)"
@@ -1176,7 +1254,19 @@ else
                 | [$rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                     and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
         fi
-        if [ "${n:-0}" -ge 1 ]; then
+        floor_pass=0
+        if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
+            _TIMEOUT_BIN=""
+            [ ! -f "$SELF_DIR/../../lib/timeout-bin.sh" ] || . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
+            if item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
+                floor_pass=1
+            elif [ -n "$item4_floor_why" ]; then
+                cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
+            fi
+        fi
+        if [ "$floor_pass" -eq 1 ]; then
+            echo "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: $item4_floor_note)"
+        elif [ "${n:-0}" -ge 1 ]; then
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
         else
             echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"
