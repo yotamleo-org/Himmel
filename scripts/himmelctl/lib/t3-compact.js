@@ -295,9 +295,9 @@ function openPrs(cli, query) {
 
 function namesHost(url) {
   if (/\s/.test(url)) return false;
-  if (/^[^/:@]+@[^/:@]+:.+$/.test(url)) return true;
-  if (!/^(https?|ssh|git):\/\/[^/\\]/.test(url)) return false;
-  const parsed = new URL(url);
+  const full = url.replace(/^([^/:@]+@[^/:@]+):(.+)$/, 'ssh://$1/$2');
+  if (!/^(https?|ssh|git):\/\/[^/\\]/.test(full)) return false;
+  const parsed = new URL(full);
   return parsed.hostname !== '' && parsed.pathname.length > 1;
 }
 

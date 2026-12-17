@@ -813,7 +813,7 @@ test('a remote URL rewritten to a relative path beside a valid one leaves the th
   assert.deepEqual(f.ids(), []);
 });
 
-for (const url of ['https://:443/team/project', 'https://user@/team/project', 'https:///team/project']) {
+for (const url of ['https://:443/team/project', 'https://user@/team/project', 'https:///team/project', 'git@[]:team/project']) {
   test(`a remote URL ${url}, with no host, beside a valid one leaves the thread unverified`, async (t) => {
     const f = u4Fixture(t);
     assert.equal(await f.run(['plan']), 0, f.text());
