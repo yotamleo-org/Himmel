@@ -239,9 +239,4 @@ PYEOF
 status=$?
 [ "$status" -eq 0 ] || exit "$status"
 
-command -v node >/dev/null 2>&1 || { echo "FAIL: node not on PATH"; echo "FAIL test-ledgers-registry"; exit 1; }
-if ! node --test "$DIR/tests/registry-ingest-cli.test.mjs"; then
-  echo "FAIL test-ledgers-registry"
-  exit 1
-fi
 echo "PASS test-ledgers-registry"

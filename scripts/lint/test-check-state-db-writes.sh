@@ -25,8 +25,9 @@ trap 'rm -rf "$T"' EXIT
 export TMPDIR="$T"
 
 N=0
-mkroot() { N=$((N + 1)); R="$T/r$N"; mkdir -p "$R/scripts/other" "$R/scripts/state" "$R/marketplace"; }
-put() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
+die() { echo "cannot set up the fixture: $1" >&2; exit 1; }
+mkroot() { N=$((N + 1)); R="$T/r$N"; mkdir -p "$R/scripts/other" "$R/scripts/state" "$R/marketplace" || die "$R"; }
+put() { { mkdir -p "$(dirname "$R/$1")" && printf '%s\n' "$2" > "$R/$1"; } || die "$R/$1"; }
 lint() { OUT="$(bash "$LINT" --root "$R" "$@" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 want() {
@@ -186,6 +187,675 @@ mkroot
 put scripts/telemetry/w.mjs 'const db = new DatabaseSync("himmel-state.db");'
 lint
 want "telemetry does not exempt state DB opens" 1
+
+CK=scripts/handover/chief-kit
+GO=$CK/go.sh
+READ='import { readStoreCoverage } from "../../../telemetry/read.mjs";'
+gates() {
+    local g
+    mkroot
+    for g in "$CK/ready-check.sh" "$GO" scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
+        put "$g" 'echo gate'
+    done
+    put scripts/telemetry/read.mjs 'export const readStoreCoverage = () => 1;'
+}
+HERE_LINE='HERE="$(cd "$(dirname "$0")" && pwd)"'
+closure_refuses() {
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-ISOLATION $2" && has "$GO -> "; then pass "$1"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+
+echo "== I3: gate closure positives =="
+gates
+put "$GO" "$HERE_LINE
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "I3 source, node, import chain is refused and named" "$CK/lib/b.mjs:1"
+for spelling in 'bash -c '\''. "$1"'\'' _ lib/a.sh' 'exec node lib/b.mjs' 'bash <<EOF
+node lib/b.mjs
+EOF'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/a.sh" 'node lib/b.mjs'
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling%% *} edge is followed" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import sibling'
+put "$CK/lib/sibling.py" 'P = "scripts/telemetry/read.mjs"'
+closure_refuses "I3 python sibling import is followed" "$CK/lib/sibling.py:1"
+for spelling in 'export * from "./d.mjs";' 'const d = await import("./d.mjs");'; do
+    gates
+    put "$GO" 'node lib/b.mjs'
+    put "$CK/lib/b.mjs" "$spelling"
+    put "$CK/lib/d.mjs" "$READ"
+    closure_refuses "I3 ${spelling%% *} is followed" "$CK/lib/d.mjs:1"
+done
+gates
+rm "$R/scripts/lib/go-gate.sh"
+lint
+want "I3 a missing gate root fails" 1
+if has "scripts/lib/go-gate.sh missing gate root"; then pass "I3 the missing root is named"; else fail "I3 missing root not named: $OUT"; fi
+
+echo "== I3: fail closed =="
+refused_unclassified() {
+    gates
+    put "$GO" "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 $1 is unclassified"; else fail "I3 $1 -> rc=$RC: $OUT"; fi
+}
+refused_unclassified "a non-literal import()" 'node -e "import(x)"'
+refused_unclassified "an unresolved source word" 'source "$X"'
+refused_unclassified "eval" 'eval "$cmd"'
+refused_unclassified "a variable in command position" '"$tool" run'
+refused_unclassified "indirect expansion" 'echo "${!V}"'
+refused_unclassified "a redirected anchor alias" 'HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE=/elsewhere
+. "$HERE/lib/b.sh"'
+refused_unclassified "a missing target" 'bash lib/nope.sh'
+refused_unclassified "stdin fed to an interpreter" 'echo x | bash'
+refused_unclassified "a wrapper function's interpreter argument" 'run_it bash "$x"'
+refused_unclassified "a path in command position" './lib/x.sh'
+refused_unclassified "an unresolved script handed to a variable command" '"${GH:-gh}" "$X/w.sh"
+"$tool" "$X/w.sh"'
+refused_unclassified "a default interpreter's unresolved script" '"${PY:-python3}" "$X"'
+gates
+put "$GO" 'echo "unterminated'
+lint
+want "I3 an unparseable file fails" 1
+if has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 parse failure:"; then pass "I3 the parse failure names go.sh"; else fail "I3 parse failure not named: $OUT"; fi
+
+row() {
+    mkdir -p "$R/scripts/lint"
+    printf 'gate-edge\t%s\t%s\t%s\ttest\n' "$GO" "$1" "$2" > "$R/scripts/lint/telemetry-lint-allow.tsv"
+}
+gates
+put "$GO" '"$tool" run'
+row '"$tool"' -
+lint
+want "I3 an exact gate-edge row excepts the edge" 0
+put "$GO" '"$tools" run'
+lint
+want "I3 changing the edge text by one character fails again" 1
+gates
+put "$GO" '. "$X"'
+put "$CK/lib/b.mjs" "$READ"
+row '. "$X"' "$CK/lib/b.mjs"
+closure_refuses "I3 the targets of an exception row are still scanned" "$CK/lib/b.mjs:1"
+
+echo "== I3: negatives =="
+gates
+put "$GO" "$HERE_LINE
+python3 -I -c 'import json'
+node -e 'console.log(1)'
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'D="${0%/*}"
+. "$D/z.sh"
+"${GH_CMD:-gh}" pr view
+GIT="${GIT:-git}"
+"$GIT" status'
+put "$CK/lib/z.sh" 'D="${0%/*}"
+. "$D/a.sh"'
+lint
+want "I3 benign built-ins and default commands pass, and a helper cycle terminates" 0
+put "$CK/lib/a.sh" "# node scripts/telemetry/read.mjs
+echo 'node scripts/telemetry/nope.mjs'"
+put "$CK/lib/z.sh" 'echo ok'
+lint
+if [ "$RC" -ne 1 ] || has "TELEMETRY-GATE-UNCLASSIFIED"; then fail "I3 comments and quoted data are not edges -> $OUT"; else pass "I3 comments and quoted data are not edges"; fi
+
+echo "== I3: indirect spellings =="
+gates
+mkdir -p "$R/scripts/lint"
+put "$GO" "$HERE_LINE
+\"\$tool\" \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+row '"$tool"' -
+closure_refuses "I3 a script handed to an excepted variable command is followed" "$CK/lib/b.mjs:1"
+for spelling in 'node --require ./lib/b.mjs -e 0' 'node -r ./lib/b.mjs -e 0' 'node --import=./lib/b.mjs -e 0' 'node -e "module.require('\''./lib/b.mjs'\'')"' \
+    'node --experimental-loader=./lib/b.mjs -e 0' 'node --loader=./lib/b.mjs -e 0' 'NODE_OPTIONS=--experimental-loader=./lib/b.mjs node -e 0' \
+    "node -e \"module['require']('./lib/b.mjs')\"" "node -e \"module?.require('./lib/b.mjs')\"" \
+    "node -e \"module.require?.('./lib/b.mjs')\"" "node -e \"require?.('./lib/b.mjs')\""; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling% -e 0} is followed" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import pkg.worker'
+put "$CK/lib/pkg/__init__.py" 'P = "scripts/telemetry/read.mjs"'
+put "$CK/lib/pkg/worker.py" 'x = 1'
+closure_refuses "I3 a package initializer is scanned" "$CK/lib/pkg/__init__.py:1"
+gates
+put "$GO" 'python3 -m pkg'
+put pkg/__main__.py 'x = 1'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 a tracked package run with -m is unclassified"; else fail "I3 python -m -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'cd /elsewhere
+bash lib/b.sh'
+put "$CK/lib/b.sh" 'echo ok'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:2"; then pass "I3 a relative script after a directory change is unclassified"; else fail "I3 relative script after cd -> rc=$RC: $OUT"; fi
+
+gates
+put "$GO" "$HERE_LINE
+bash lib/b.sh"
+put "$CK/lib/b.sh" 'echo ok'
+lint
+want "I3 a cd inside a command substitution does not move the script" 0
+gates
+put "$GO" 'cd /elsewhere
+python3 -m pkg'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:2"; then pass "I3 a module run after a directory change is unclassified"; else fail "I3 -m after cd -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'node -r ./lib/setup -e 0'
+put "$CK/lib/setup.js" "$READ"
+closure_refuses "I3 an extensionless preload resolves" "$CK/lib/setup.js:1"
+gates
+put "$GO" 'node --import file:///elsewhere/x.mjs -e 0'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:"; then pass "I3 a file URL preload is unclassified"; else fail "I3 file URL preload -> rc=$RC: $OUT"; fi
+
+gates
+put "$GO" 'node -r ./lib/setup -e 0'
+put "$CK/lib/setup/package.json" '{"main":"real.js"}'
+put "$CK/lib/setup/index.js" 'console.log(1)'
+put "$CK/lib/setup/real.js" "$READ"
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1"; then pass "I3 a package directory preload is unclassified"; else fail "I3 package preload -> rc=$RC: $OUT"; fi
+
+gates
+put "$GO" '[[ a ; b ]]'
+if command -v timeout >/dev/null 2>&1; then
+    OUT="$(timeout 60 bash "$LINT" --root "$R" 2>&1)"; RC=$?
+else
+    lint
+fi
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1"; then pass "I3 an unexpected token inside [[ ]] is refused, not looped on"; else fail "I3 [[ ; ]] -> rc=$RC: $OUT"; fi
+gates
+put "$GO" "$HERE_LINE
+. \"\$HERE/lib/a.sh\"
+bash lib/b.sh"
+put "$CK/lib/a.sh" 'D="${0%/*}"
+. "$D/z.sh"'
+put "$CK/lib/z.sh" 'cd /elsewhere'
+put "$CK/lib/b.sh" 'echo ok'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:3"; then pass "I3 a cd in a sourced script moves the caller"; else fail "I3 sourced cd -> rc=$RC: $OUT"; fi
+put "$CK/lib/z.sh" 'x="$(cd /elsewhere && pwd)"
+(cd /elsewhere)'
+lint
+want "I3 a subshell cd in a sourced script does not move the caller" 0
+
+echo "== I3: CodeRabbit round 7 =="
+unclassified_at() {
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $2"; then pass "$1"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+for spelling in 'bash <<EOF < lib/x
+echo ok
+EOF' 'bash <<EOF <<<"$x"
+echo ok
+EOF' 'bash 3<<EOF
+echo ok
+EOF' 'bash <<EOF 0<lib/x
+echo ok
+EOF'; do
+    refused_unclassified "stdin taken from ${spelling%%
+*}" "$spelling"
+done
+gates
+put "$GO" 'bash < lib/x <<EOF
+eval "$cmd"
+EOF'
+unclassified_at "I3 a heredoc that wins stdin is scanned" "$GO:2"
+
+gates
+put "$GO" "$HERE_LINE
+cd /elsewhere
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'bash lib/b.sh'
+put "$CK/lib/b.sh" 'echo ok'
+unclassified_at "I3 a sourced script inherits the caller's directory change" "$CK/lib/a.sh:1"
+gates
+put "$GO" "$HERE_LINE
+bash \"\$HERE/lib/a.sh\"
+cd /elsewhere
+. \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'bash lib/b.sh'
+put "$CK/lib/b.sh" 'echo ok'
+unclassified_at "I3 a script already scanned is rescanned when sourced after cd" "$CK/lib/a.sh:1"
+
+for stale in 'shift' 'set -- "$x"' 'set a b'; do
+    gates
+    put "$GO" "bash -c '$stale; . \"\$1\"' _ lib/a.sh"
+    put "$CK/lib/a.sh" 'echo ok'
+    unclassified_at "I3 $stale drops the positional binding" "$GO:1"
+done
+gates
+put "$GO" "bash -c 'set -euo pipefail; . \"\$1\"' _ lib/a.sh"
+put "$CK/lib/a.sh" 'echo ok'
+lint
+want "I3 set -euo pipefail keeps the positional binding" 0
+
+gates
+put "$GO" "trap 'bash lib/b.sh' EXIT
+cd /elsewhere"
+put "$CK/lib/b.sh" 'echo ok'
+unclassified_at "I3 a trap path is judged after a later cd" "$GO:1"
+gates
+put "$GO" "trap 'bash lib/b.sh' EXIT
+(cd /elsewhere)"
+put "$CK/lib/b.sh" 'echo ok'
+lint
+want "I3 a subshell cd does not move a trap" 0
+
+gates
+put "$GO" 'python3 -v lib/c.py'
+put "$CK/lib/c.py" 'P = "scripts/telemetry/read.mjs"'
+closure_refuses "I3 python -v is verbose, the script is followed" "$CK/lib/c.py:1"
+gates
+put "$GO" 'python3 -V
+node -v'
+lint
+want "I3 version flags stop the interpreter scan" 0
+
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'import "file:///elsewhere/x.mjs";'
+unclassified_at "I3 a file URL import is unclassified" "$CK/lib/b.mjs:1"
+
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'require("./d");'
+put "$CK/lib/d.mjs" 'export const x = 1;'
+put "$CK/lib/d.js" 'x = 1'
+unclassified_at "I3 two files an import could mean are ambiguous" "$CK/lib/b.mjs:1"
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'import "./d";'
+put "$CK/lib/d.ts" "$READ"
+put "$CK/lib/d.json" '{}'
+closure_refuses "I3 an import takes the code file over its data sibling" "$CK/lib/d.ts:1"
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'require("./d");'
+put "$CK/lib/d/package.json" '{"main":"real.js"}'
+put "$CK/lib/d/index.js" 'x = 1'
+unclassified_at "I3 a package directory import is unclassified" "$CK/lib/b.mjs:1"
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'require("./d");'
+put "$CK/lib/d" 'x = 1'
+put "$CK/lib/d.mjs" 'export const x = 1;'
+git init -q "$R" || { echo "cannot make the tracked fixture" >&2; exit 1; }
+git -C "$R" add -A || { echo "cannot stage the tracked fixture" >&2; exit 1; }
+git -C "$R" rm -q --cached "$CK/lib/d" || { echo "cannot untrack the fixture file" >&2; exit 1; }
+unclassified_at "I3 an untracked file Node would load first is not swapped for a tracked one" "$CK/lib/b.mjs:1"
+
+echo "== I3: CodeRabbit round 8 =="
+gates
+put "$GO" 'eval  "a  b"'
+row 'eval "a  b"' -
+lint
+want "I3 spacing between words does not change a gate-edge row" 0
+row 'eval "a b"' -
+unclassified_at "I3 spacing inside a quoted operand changes the edge" "$GO:1"
+gates
+put "$GO" 'eval "$(f "a  b")"'
+row 'eval "$(f "a b")"' -
+unclassified_at "I3 spacing quoted inside a substitution changes the edge" "$GO:1"
+for spelling in 'NODE_OPTIONS="--require ./lib/b.mjs" node -e 0' 'export NODE_OPTIONS=--import=./lib/b.mjs' 'env NODE_OPTIONS="-r ./lib/b.mjs" node -e 0' 'NODE_OPTIONS="-r ./lib/b.mjs"'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling% node -e 0} preload is followed" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'NODE_OPTIONS="$X" node -e 0'
+unclassified_at "I3 a non-literal NODE_OPTIONS is unclassified" "$GO:1"
+gates
+put "$GO" 'NODE_OPTIONS="--max-old-space-size=64 -r dotenv/config" node -e 0'
+lint
+want "I3 NODE_OPTIONS without a file preload passes" 0
+gates
+put "$GO" "bash -c 'cd /elsewhere; . \"\$1\"' _ lib/a.sh"
+put "$CK/lib/a.sh" 'echo ok'
+unclassified_at "I3 a relative positional is refused after a directory change" "$GO:1"
+gates
+put "$GO" "$HERE_LINE
+bash -c 'cd /elsewhere; . \"\$1\"' _ \"\$HERE/lib/a.sh\""
+put "$CK/lib/a.sh" 'echo ok'
+lint
+want "I3 an anchored positional survives a directory change" 0
+for spelling in 'import importlib
+importlib.import_module("sibling")' 'from importlib import import_module as load
+load("sibling")' 'import importlib as il
+il.import_module("sibling")' '__import__("sibling")'; do
+    gates
+    put "$GO" 'python3 -I lib/c.py'
+    put "$CK/lib/c.py" "$spelling"
+    put "$CK/lib/sibling.py" 'P = "scripts/telemetry/read.mjs"'
+    closure_refuses "I3 ${spelling%%
+*} dynamic import is followed" "$CK/lib/sibling.py:1"
+done
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import importlib
+importlib.import_module(name)'
+unclassified_at "I3 a non-literal import_module is unclassified" "$CK/lib/c.py:2"
+
+echo "== I3: CodeRabbit round 10 =="
+gates
+put "$GO" 'eval "a
+b"'
+row 'eval "a b"' -
+unclassified_at "I3 a newline quoted in an operand changes the edge" "$GO:1"
+row 'eval "a␤b"' -
+lint
+want "I3 a quoted newline is written as U+2424 in the row" 0
+mkroot
+put scripts/other/sub.sh 'x=${text//a/b}; program='\''import { openTelemetryWriter } from "../telemetry/db.mjs"; openTelemetryWriter()'\''
+node -e "$program"'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-DB-WRITE scripts/other/sub.sh:1"; then pass "I2 a shell // substitution does not hide a later writer program"; else fail "I2 shell // substitution -> rc=$RC: $OUT"; fi
+
+echo "== I2: read-API imports =="
+mkroot
+put scripts/other/bracket.sh 'program='\''const db = await import("../telemetry/db.mjs"); db["openTelemetryWriter"]'\''
+node -e "$program"'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-DB-WRITE scripts/other/bracket.sh:1"; then pass "I2 a bracketed writer name in a shell program is reported"; else fail "I2 bracketed writer -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/hint.sh 'echo "open the store with openTelemetryWriter from telemetry/db.mjs"'
+lint
+want "I2 a printed hint naming the writer passes" 0
+mkroot
+put scripts/other/v.sh "program='import { openTelemetryWriter } from \"../telemetry/db.mjs\"; openTelemetryWriter();'
+node -e \"\$program\""
+lint
+want "I2 a writer API held in a shell string reports" 1
+mkroot
+put scripts/other/p.sh "node --print \"require('../telemetry/db.mjs')\""
+lint
+want "I2 node --print inline code is scanned" 1
+apirefused() {
+    mkroot
+    put scripts/other/use.mjs "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/use.mjs:"; then pass "I2 $1 reports"; else fail "I2 $1 -> rc=$RC: $OUT"; fi
+}
+apirefused "a path-producing export" "import { telemetryPath } from '../telemetry/read.mjs';
+const db = new DatabaseSync(telemetryPath());"
+apirefused "a namespace import" "import * as t from '../telemetry/read.mjs';"
+apirefused "require of db.mjs" "const d = require('../telemetry/db.mjs');"
+apirefused "module['require'] of db.mjs" "const d = module['require']('../telemetry/db.mjs');"
+apirefused "module?.require of db.mjs" "const d = module?.require('../telemetry/db.mjs');"
+apirefused "load of an ingester" "const m = await load('scripts/telemetry/ingest-jsonl.mjs');"
+apirefused "a star re-export" "export * from '../telemetry/read.mjs';"
+apirefused "a non-literal import" "const m = await import('../telemetry/' + name);"
+mkroot
+put scripts/other/mixed.mjs 'const db = new DatabaseSync("himmel-telemetry.db", { readOnly: true, readOnly: false });'
+lint
+want "I2 mixed readonly and writable options report" 1
+mkroot
+put scripts/other/ok.mjs "import { readStoreCoverage, uiReadsTelemetry as ui } from '../telemetry/read.mjs';
+// openTelemetryWriter lives in telemetry/db.mjs
+/* import x from '../telemetry/db.mjs'; */
+const s = 'openTelemetryWriter';"
+lint
+want "I2 read-API imports, comments and quoted mentions pass" 0
+mkroot
+put scripts/other/drv.sh "node --input-type=module <<'JS'
+const { ingestJsonl } = await load('scripts/telemetry/ingest-jsonl.mjs');
+JS"
+lint
+want "I2 an unlisted heredoc loader reports" 1
+mkdir -p "$R/scripts/lint"
+printf 'consumer\tscripts/other/drv.sh\ttest\n' > "$R/scripts/lint/telemetry-lint-allow.tsv"
+lint
+want "I2 a consumer row permits it" 0
+
+echo "== I3: CodeRabbit round 9 =="
+for spelling in "bash -c \$'true\\nbash lib/b.sh'" "bash -c \$'\\x62ash lib/b.sh'" "bash -c \$'\\142ash\\u0020lib/b.sh'"; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.sh" 'node lib/c.mjs'
+    put "$CK/lib/c.mjs" "$READ"
+    closure_refuses "I3 ${spelling} ANSI-C quoting is decoded" "$CK/lib/c.mjs:1"
+done
+for spelling in '../tele\x6detry/db.mjs' '../tele\u006detry/db.mjs' '../tele\u{6d}etry/db.mjs' '../tele\metry/db.mjs'; do
+    apirefused "the escaped specifier $spelling" "const d = require('$spelling');"
+done
+gates
+put "$GO" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" 'import "../../.././telemetry/read.mjs";'
+closure_refuses "I3 a resolved path under scripts/telemetry/ is refused" "scripts/telemetry/read.mjs resolves"
+gates
+put "$CK/ready-check.sh" "$HERE_LINE
+. \"\$HERE/../../shared/h.sh\""
+put scripts/lib/go-gate.sh "$HERE_LINE
+. \"\$HERE/../shared/h.sh\""
+put scripts/shared/h.sh 'bash sub.sh'
+put "$CK/sub.sh" 'echo ok'
+put scripts/lib/sub.sh 'node ../telemetry/read.mjs'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-ISOLATION scripts/lib/sub.sh:1"; then pass "I3 a shared helper is rescanned for a second caller"; else fail "I3 shared helper -> rc=$RC: $OUT"; fi
+put scripts/lib/sub.sh 'echo ok'
+put scripts/shared/h.sh 'bash sub.sh
+cd /elsewhere'
+lint
+if [ "$RC" -ne 0 ] || has "TELEMETRY-GATE-UNCLASSIFIED scripts/shared/h.sh:1"; then fail "I3 a rescan does not apply a later cd to an earlier line -> $OUT"; else pass "I3 a rescan does not apply a later cd to an earlier line"; fi
+
+echo "== I3: CodeRabbit: quoted writer access and the caller's working directory =="
+for spelling in 't["openTelemetryWriter"]()' "t?.['backupTelemetryHistory']()" 't[ `openTelemetryWriter` ]()'; do
+    mkroot
+    put scripts/other/q.mjs "const t = await import('../telemetry/db.mjs');
+$spelling;"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-DB-WRITE scripts/other/q.mjs:2"; then pass "I3 $spelling is a writer call"; else fail "I3 $spelling -> rc=$RC: $OUT"; fi
+done
+gates
+put "$GO" "cd scripts/other && node -e \"require('./x.js')\""
+put "$CK/x.js" '1;'
+put scripts/other/x.js 'require("../telemetry/read.mjs");'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative import after a directory change"; then pass "I3 an inline require after cd is not resolved beside the gate"; else fail "I3 inline require after cd -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'cd scripts/other && python3 -c "import x"'
+put "$CK/x.py" 'pass'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 import after a directory change"; then pass "I3 an inline python import after cd is not resolved beside the gate"; else fail "I3 inline import after cd -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'cd scripts/other && python3 -c "import json"'
+lint
+want "I3 an inline stdlib import after cd passes" 0
+gates
+put "$GO" "cd scripts/other && python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import x' d"
+put "$CK/x.py" 'pass'
+lint
+want "I3 an inline import from a path the program inserts passes after cd" 0
+gates
+put "$GO" "node -e \"require('./x.js')\""
+put "$CK/x.js" '1;'
+put x.js 'require("./scripts/telemetry/read.mjs");'
+closure_refuses "I3 an inline require is also tried from the repo root" "x.js:1"
+gates
+put "$CK/ready-check.sh" "$HERE_LINE
+cd /elsewhere
+bash \"\$HERE/child.sh\""
+put "$CK/child.sh" 'node x.mjs'
+put "$CK/x.mjs" '1;'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/child.sh:1 relative path after a directory change"; then pass "I3 an executed child shell inherits the caller's cd"; else fail "I3 child shell after cd -> rc=$RC: $OUT"; fi
+
+echo "== I3: judge j12553s6b classifier gaps =="
+for spelling in 'env -C lib node ./b.mjs' 'env -Clib node ./b.mjs' 'env --chdir lib node ./b.mjs' 'env --chdir=lib node ./b.mjs' 'env -C . env -C lib node ./b.mjs'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/b.mjs" '1;'
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "I3 ${spelling} resolves the script against the changed directory" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" 'env -C "$D" node ./b.mjs'
+put "$CK/b.mjs" '1;'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 an env -C directory the lint cannot resolve fails closed"; else fail "I3 dynamic env -C -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'env -C lib node ./b.mjs'
+put "$CK/b.mjs" "$READ"
+put "$CK/lib/b.mjs" '1;'
+lint
+want "I3 env -C does not follow the same-named file outside its directory (CONTROL)" 0
+gates
+put "$GO" 'cat <<EOF
+`node lib/b.mjs`
+EOF'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "I3 a backtick substitution in an unquoted heredoc is followed" "$CK/lib/b.mjs:1"
+gates
+put "$GO" "cat <<'EOF'
+\`node lib/b.mjs\`
+EOF"
+put "$CK/lib/b.mjs" "$READ"
+lint
+want "I3 a backtick in a quoted heredoc is text (CONTROL)" 0
+gates
+put "$GO" 'cat <<EOF
+\`node lib/b.mjs\`
+EOF'
+put "$CK/lib/b.mjs" "$READ"
+lint
+want "I3 an escaped backtick in an unquoted heredoc is text (CONTROL)" 0
+evalrefused() {
+    mkroot
+    put scripts/other/e.sh "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 $1 reports"; else fail "I2 $1 -> rc=$RC: $OUT"; fi
+}
+evalrefused "attached --eval=" "node --eval=\"import('../telemetry/db.mjs')\""
+evalrefused "attached --print=" "node --print=\"import('../telemetry/db.mjs')\""
+evalrefused "attached -e" "node -e\"import('../telemetry/db.mjs')\""
+evalrefused "attached -p" "node -p\"import('../telemetry/db.mjs')\""
+evalrefused "combined -pe" "node -pe \"import('../telemetry/db.mjs')\""
+mkroot
+put scripts/other/e.sh "node --eval=\"console.log(1)\""
+lint
+want "I2 an attached eval without a telemetry import passes (CONTROL)" 0
+apirefused "a nested object default in a destructured import" "const { privateHelper = {} } = await import('../telemetry/read.mjs');"
+apirefused "a renamed private export with a nested default" "const { readStoreCoverage = {}, privateHelper: ok = [] } = await import('../telemetry/read.mjs');"
+apirefused "a private export after a call default" "const { readStoreCoverage = f({ a: 1 }), privateHelper } = await import('../telemetry/read.mjs');"
+mkroot
+put scripts/other/use.mjs "const { readStoreCoverage = {}, uiReadsTelemetry: ui = (() => 1)() } = await import('../telemetry/read.mjs');"
+lint
+want "I2 allowlisted names with nested defaults pass (CONTROL)" 0
+
+echo "== I3: judge j12553s6c classifier gaps =="
+for spelling in 'env -C"$DIR" node lib/b.mjs' 'env --chdir="$DIR" node lib/b.mjs' 'env -iC"$DIR" node lib/b.mjs'; do
+    gates
+    put "$GO" "$spelling"
+    put "$CK/lib/b.mjs" "$READ"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 ${spelling} fails closed on the unresolved directory"; else fail "I3 ${spelling} -> rc=$RC: $OUT"; fi
+done
+apirefused "a computed destructuring key" "const { readStoreCoverage = {}, ['privateHelper']: hidden = {} } = await import('../telemetry/read.mjs');"
+apirefused "a rest binding that captures every other export" "const { readStoreCoverage = {}, ...uiReadsTelemetry } = await import('../telemetry/read.mjs');"
+mkroot
+put scripts/other/e.sh "node app.mjs --eval=\"import('../telemetry/db.mjs')\""
+lint
+want "I2 an application argument after the script is not node's eval flag (CONTROL)" 0
+mkroot
+put scripts/other/e.sh "node --require ./pre.js --eval=\"import('../telemetry/db.mjs')\""
+lint
+want "I2 an eval flag after a value-taking option still reports" 1
+mkroot
+put scripts/other/e.sh "node -- --eval=\"import('../telemetry/db.mjs')\""
+lint
+want "I2 an argument after -- is not node's eval flag (CONTROL)" 0
+
+echo "== I3: judge j12553s6d classifier gaps =="
+gates
+put "$GO" 'env "-${opt}" bash ./check.sh'
+put "$CK/check.sh" 'echo ok'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 a quoted dynamic env option fails closed"; else fail "I3 quoted dynamic env option -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/e.sh "node --title worker -e \"require('../telemetry/db.mjs')\""
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after --title worker reports"; else fail "I2 --title worker -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/e.sh "bun --cwd sub --define X=1 -e \"require('../telemetry/db.mjs')\""
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after bun value flags reports"; else fail "I2 bun value flags -> rc=$RC: $OUT"; fi
+mkroot
+put scripts/other/e.sh "node \"--conditions=\$COND\" -e \"require('../telemetry/db.mjs')\""
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 an eval flag after a quoted dynamic option reports"; else fail "I2 quoted dynamic option -> rc=$RC: $OUT"; fi
+
+echo "== I3: judge j12553s6e classifier gaps =="
+for spelling in "node \"--\${opt}\" -e \"require('../telemetry/db.mjs')\"" "node --use-openssl-ca -e \"require('../telemetry/db.mjs')\"" "node --input_type commonjs -e \"require('../telemetry/db.mjs')\"" "node --max_old_space_size=4096 --eval=\"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%% -e*} reaches the eval flag"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+
+echo "== I3: judge j12553s6f classifier gap =="
+for spelling in "node \"--\${opt}\" \"require('../telemetry/db.mjs')\"" "node \"--\${opt}=require('../telemetry/db.mjs')\"" "node \"--\${opt}\" worker -e \"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} payload is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+mkroot
+put scripts/other/e.sh "node \"--\${opt}\" worker app.mjs"
+lint
+want "I2 a dynamic option with a benign operand passes (CONTROL)" 0
+
+echo "== I3: judge j12553s6h classifier gaps =="
+mkroot
+put scripts/other/e.sh "node \"--\${opt}=worker\" app.mjs --eval=\"require('../telemetry/db.mjs')\""
+lint
+want "I2 an application argument after a dynamic option with an attached value passes (CONTROL)" 0
+for spelling in "node --print -e \"require('../telemetry/db.mjs')\"" "node -p --eval=\"require('../telemetry/db.mjs')\"" "node -p -e \"require('../telemetry/db.mjs')\"" "node --print --eval \"require('../telemetry/db.mjs')\"" "node -e -p \"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+
+echo "== I3: judge j12553s6i classifier gap =="
+for spelling in "node --print --title worker -e \"require('../telemetry/db.mjs')\"" "node -p --title worker -e \"require('../telemetry/db.mjs')\"" "node -p \"-require('../telemetry/db.mjs')\"" "node --print -r ./pre.js --eval=\"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%require*} is inspected"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
+mkroot
+put scripts/other/e.sh 'node --print "console.log(1)" app.mjs'
+lint
+want "I2 --print with a plain body and a script passes (CONTROL)" 0
+
+echo "== I3: judge j12553s6j runtime option tables =="
+for spelling in "node --print -c app.mjs --eval=\"require('../telemetry/db.mjs')\"" "node -c app.mjs --eval=\"require('../telemetry/db.mjs')\"" "node -F app.mjs --eval=\"require('../telemetry/db.mjs')\"" "bun --elide-lines 5 app.mjs --eval=\"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    want "I2 ${spelling%%--eval*} leaves the application's argument alone (CONTROL)" 0
+done
+for spelling in "bun -c bunfig.toml -e \"require('../telemetry/db.mjs')\"" "bun --elide-lines 5 -e \"require('../telemetry/db.mjs')\"" "node --title worker -e \"require('../telemetry/db.mjs')\""; do
+    mkroot
+    put scripts/other/e.sh "$spelling"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%-e \"*} reaches the eval flag"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
+done
 
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
