@@ -2,7 +2,7 @@
 # Promise: tmp-reap --max-reap stops scanning once the budget is spent (no per-entry forks past it),
 # never reaps a top-level session.t3-* dir, keeps session dirs a live process, systemd unit, cadence
 # script or LaunchAgent still names, reaps unreferenced dead ones whole, and runs no heredoc per entry.
-# shellcheck disable=SC2015,SC2016,SC2154
+# shellcheck disable=SC2015
 set -uo pipefail
 
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host"; exit 0; }
@@ -12,6 +12,7 @@ SCRIPT="${TMP_REAP_UNDER_TEST:-$HERE/tmp-reap.sh}"
 T="$(mktemp -d "${TMPDIR:?}/tmp-reap-budget.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)"
 D_PIDS=""
+# shellcheck disable=SC2154
 trap 'for p in $D_PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
 fails=0
 check()  { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
