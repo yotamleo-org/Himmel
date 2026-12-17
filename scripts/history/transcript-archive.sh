@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # transcript-archive.sh - keep a compressed copy of old session transcripts. Usage: transcript-archive.sh --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]
 # COPIES only: it never deletes or moves a source file and never writes a harness setting. One transcript at a time, resumable through <dest>/ledger.tsv; no model call, no network call.
-# Exit: 0 done; 1 a copy failed its check (not recorded, retried next run), the ledger cannot be written, or part of the store could not be read; 2 usage error or refused destination; 3 budget spent or a file changed while copying, run again.
+# Exit: 0 done; 1 a copy failed its check (not recorded, retried next run), the ledger cannot be written, or part of the store could not be read; 2 usage error, refused destination, or a scratch or ledger read/write failure before any copy; 3 budget spent or a file changed while copying, run again.
 set -uo pipefail
 set -f
 umask 077
@@ -89,7 +89,7 @@ while IFS= read -r -d '' f; do
         *$'\t'*|*$'\n'*) skipped_name=$((skipped_name + 1)); continue ;;
     esac
     fields="$(stat_fields "$f")" || continue
-    printf '%s\t%s\t%s\n' "$rel" "${fields% *}" "${fields#* }" >> "$WORK/all.tsv"
+    printf '%s\t%s\t%s\n' "$rel" "${fields% *}" "${fields#* }" >> "$WORK/all.tsv" || die "cannot write the scratch list; free space in $ROOT"
     n_scanned=$((n_scanned + 1))
     [ $((n_scanned % 2000)) -ne 0 ] || echo "scanning: $n_scanned transcripts so far"
 done < "$WORK/sorted0"
@@ -99,14 +99,14 @@ echo "scanned $n_scanned transcripts under $SRC"
 
 CUT=$((NOW - DAYS * 86400))
 : > "$WORK/done.tsv"
-[ ! -f "$LEDGER" ] || awk -F'\t' 'NF >= 4 { last[$1] = $2 "\t" $3 } END { for (k in last) print k "\t" last[k] }' "$LEDGER" > "$WORK/done.tsv"
+[ ! -f "$LEDGER" ] || awk -F'\t' 'NF >= 4 { last[$1] = $2 "\t" $3 } END { for (k in last) print k "\t" last[k] }' "$LEDGER" > "$WORK/done.tsv" || die "cannot read the ledger $LEDGER"
 : > "$WORK/have.txt"
-[ ! -d "$DEST" ] || find -P "$DEST" -type f -name '*.zst' -print > "$WORK/have.txt" 2>/dev/null
+[ ! -d "$DEST" ] || find -P "$DEST" -type f -name '*.zst' -print > "$WORK/have.txt" || die "cannot list the archive $DEST"
 awk -F'\t' -v cut="$CUT" -v dest="$DEST/" '
     FILENAME == ARGV[1] { done[$1] = $2 "\t" $3; next }
     FILENAME == ARGV[2] { have[substr($0, length(dest) + 1)] = 1; next }
     $3 <= cut && !(done[$1] == $2 "\t" $3 && ($1 ".zst") in have) { print }
-' "$WORK/done.tsv" "$WORK/have.txt" "$WORK/all.tsv" > "$WORK/cand.tsv"
+' "$WORK/done.tsv" "$WORK/have.txt" "$WORK/all.tsv" > "$WORK/cand.tsv" || die "cannot build the list of transcripts to copy; free space in $ROOT"
 TOTAL="$(wc -l < "$WORK/cand.tsv" | tr -d ' ')"
 
 human() {
