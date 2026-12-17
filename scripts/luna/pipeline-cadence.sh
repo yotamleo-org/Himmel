@@ -3,7 +3,7 @@
 # cadence.
 #
 # The luna vault's runbooks table gives only loose guidance
-# (/synthesize-clips = "after a clip batch", /obsidian-health = "after
+# (/synthesize-clips = "after a clip batch", vault-lint = "after
 # big ingests") — but nothing was scheduled; every run was operator-
 # remembered. The pipeline is idempotent at every stage by design
 # (markers: harvested_at, processed, synthesis dedup window, _done/
