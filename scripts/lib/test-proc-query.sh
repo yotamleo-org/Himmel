@@ -33,6 +33,7 @@ check "start is stable" "$(proc_start "$pid")" "$start"
 
 kill -KILL "$pid"
 wait "$pid" 2>/dev/null
+check "HIMMEL_FORCE_DARWIN=1 also selects the portable path" "$(PROC_QUERY_PORTABLE=0 HIMMEL_FORCE_DARWIN=1 bash -c '. "$1" && { proc_has_procfs && echo procfs || echo portable; }' _ "$HERE/proc-query.sh")" portable
 check "a gone pid has no start" "$(proc_start "$pid" || echo none)" none
 check "a gone pid has no command line" "$(proc_cmdline "$pid" || echo none)" none
 check "a non-numeric pid is refused" "$(proc_ppid 'x;1' || echo none)" none

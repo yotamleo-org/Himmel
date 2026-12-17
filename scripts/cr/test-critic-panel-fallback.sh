@@ -34,6 +34,8 @@ export CRITIC_LEDGER_APPEND="$LEDGER_NOOP"
 export CR_LEDGER="$tmp/cr-ledger.jsonl"
 
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"
+printf '#!/bin/sh\nexit 97\n' > "$tmp/codex-default"; chmod +x "$tmp/codex-default"
+export CFP_CODEX_DISPATCH="$tmp/codex-default" CRITIC_CODEX_DISPATCH="$tmp/codex-default"
 
 check() {
     if [ "$2" = "$3" ]; then
@@ -734,6 +736,7 @@ if [ "$slug" = codex ]; then
         exhaust) cat "$CX_FIXTURE" >&2; exit 1 ;;
         timeout) exit 124 ;;
         missing) echo "critic-first-pass.sh: line 1: codex: command not found" >&2; exit 127 ;;
+        refused) echo "critic-first-pass.sh: codex dispatch refused (rc=2): codex did not run" >&2; exit 1 ;;
         auth) echo "Error: 401 Unauthorized: not logged in, run codex login" >&2; exit 1 ;;
         ratelimit) echo "Error: HTTP 429 Too Many Requests" >&2; exit 1 ;;
         gateway)
@@ -833,6 +836,12 @@ check "24t: claude-only still refuses hermes-gateway-down (the floor review name
     "$(grep -c 'hermes-gateway-down' "$HERE/claude-floor-review.sh")" "0"
 check "24t: both exhaustion lists still exist (the pin is not vacuous)" \
     "$(grep -F -e 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'quota-5h')$(grep -F -e 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'quota-5h')" "11"
+
+floor_run x CRITICS_JSON="$JSON_FLOOR" CX_MODE=refused
+check_contains "24x: a refused codex dispatch carries its own reason" "$(cat "$tmp/err24x")" "reason=codex-dispatch-refused"
+check "24x: a refused codex dispatch still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24x")" "1"
+check "24x: claude-only still refuses codex-dispatch-refused (no exhaustion list names it)" \
+    "$(grep -c 'codex-dispatch-refused' "$HERE/clear-review-marker.sh" "$HERE/claude-floor-review.sh" | grep -c ':0$')" "2"
 
 JSON_FLOOR2="$tmp/critics-floor2.json"
 cat > "$JSON_FLOOR2" <<'EOF'
