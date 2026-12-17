@@ -27,9 +27,9 @@ echo "2. the vendored plugin and its always-on flag script are gone"
 echo "   marketplace/plugins/i-have-adhd: absent"
 echo "   scripts/machine-setup/enable-i-have-adhd-always.sh: absent"
 
-echo "3. the telegram profile still enables obsidian-triage"
+echo "3. the telegram profile still enables obsidian-triage:"
 enabled="$(awk '/^    "telegram": \{/ { t = 1 } t && /"enable": \[/ { e = 1; next } t && e && /\]/ { exit } t && e { print }' "$reg")"
-printf '%s\n' "$enabled" | sed 's/^ */   /'
+printf '%s\n' "${enabled:-(empty)}" | sed 's/^ */   /'
 printf '%s\n' "$enabled" | grep -q '"obsidian-triage@himmel"' || fail "the telegram profile lost obsidian-triage"
 
 echo "4. a chief still launches with himmel's own reply-style brief"
