@@ -504,6 +504,7 @@ seed() {
     printf '# header\nkeep\trow\n' > "$FIX/allow.tsv"
     printf '{\n  "keep": 1\n}\n' > "$FIX/conf.json"
     printf '{\n  "keep": 1\n}\n' > "$FIX/nan.json"
+    printf 'const keep = 1;\n' > "$FIX/mod.cjs"
     fg add -A && fg commit -q -m seed
     BASE_SHA="$(fg rev-parse HEAD)"
 }
@@ -624,9 +625,10 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     printf '# header\nkeep\trow\n# new comment\nadded-tsv\trow\ndo\t#tag\n' > "$FIX/allow.tsv"
     printf '{\n  "keep": 1,\n  "list": [\n    1\n  ],\n  "added": "json-row",\n  "last": 2\n}\n' > "$FIX/conf.json"
     printf '{\n  "keep": NaN,\n  "added": 1,\n  "last": 2\n}\n' > "$FIX/nan.json"
+    printf 'const keep = 1;\nconst added = {\n  a: 1,\n};\n' > "$FIX/mod.cjs"
     fg mv old-name.sh new-name.sh
-    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv) $(cat conf.json)"
-case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv) $(cat conf.json) $(cat mod.cjs)"
+case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
     mut() { outd "$1"; vrec mutant fails --base "$BASE_SHA" --mutate "$2"; }
     mut_ok() { if [ "$RC" -eq 0 ] && grep -q '"side": "mutant"' "$OUTD/side.json"; then pass "$1"; else bad "$1 (rc=$RC; got: $ROUT)"; fi; }
     mut m1 mod.sh:2; mut_ok "(R-v4) a line in a new-side hunk is blanked and the mutant fails"
@@ -657,6 +659,8 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*) echo
     mut x15 conf.json:7; vrefused "(R-v4) a line whose blanking breaks JSON is mutate-invalid" mutate-invalid
     mut x16 conf.json:5; vrefused "(R-v4) a structural .json line is mutate-invalid" mutate-invalid
     mut x17 nan.json:3; vrefused "(R-v4) a .json file left holding NaN is mutate-invalid" mutate-invalid
+    mut m9 mod.cjs:2; vrefused "(R-v4) a .cjs line whose blanking breaks node --check is mutate-invalid" mutate-invalid
+    mut m10 mod.cjs:3; mut_ok "(R-v13) a changed .cjs line is blanked, passes node --check and the mutant fails"
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
