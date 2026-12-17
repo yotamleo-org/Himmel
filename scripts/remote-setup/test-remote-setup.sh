@@ -531,6 +531,11 @@ case_status_sudo_part_reads_the_station_config() {
     check "ok passes status" eq "$RC" 0
     check "no id or other field is shown" lacks "$(cat "$T/out")" "4242"
     check "no secret field is shown" lacks "$(cat "$T/out")" "CANARY-SUDO"
+    mv "$root/usr/local/libexec/himmel/afk-sudo" "$root/helper.gone"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "a finished config with the helper gone is partial" eq "$(part_field 2 state)" partial
+    check "it names the missing helper" has "$(part_field 2 detail)" "approval helper missing"
+    mv "$root/helper.gone" "$root/usr/local/libexec/himmel/afk-sudo"
     printf '{"enabled":true,"operator_id":4242,"notice_chat_id":0}\n' > "$root/etc/himmel/afk-sudo.json"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "no notice chat is partial" eq "$(part_field 2 state)" partial

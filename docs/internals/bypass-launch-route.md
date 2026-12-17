@@ -446,7 +446,7 @@ does, the command waits for the operator.
   the daemon, and a daemon that is not running renews nothing, so a tap left unanswered ends the lease for good: nothing
   can restart it from Telegram, so choose `auto` when nobody can reach a terminal. `--renew` needs a dated `--until`;
   the service's `--until forever` has no end to renew. Every run writes `bypass-queue/.expiry` (0600: `expires=` epoch or
-  `forever`, `until=`, `renew=none|auto|tap`, `pid=`), which `remote-setup.sh status` reads to show when away launches end.
+  `forever`, `until=`, `renew=none|auto|tap`, `pid=`), which `remote-setup.sh status` reads to show when away launches end. It finds the file through the service config (`himmelctl bypass on`); a daemon started by hand shows there as not set up.
 
 ## Starting and stopping it
 

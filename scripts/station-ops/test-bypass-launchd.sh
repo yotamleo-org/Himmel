@@ -65,7 +65,7 @@ setup() {
     : > "$D/bridge/inbound.jsonl"
 }
 start() {
-    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK BYPASSD_TEST_DIR="$D" \
+    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u BYPASSD_RENEW_WINDOW -u BYPASSD_LEASE BYPASSD_TEST_DIR="$D" \
         BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
         "$@" bash "${DAEMON:-$SUT}" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
@@ -826,7 +826,7 @@ echo "== renewal: --renew auto|tap keeps the 7-day lease and extends it before i
 wait_path() { local _; for _ in $(seq 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
 start_renew() {
     local mode=$1; shift
-    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK BYPASSD_TEST_DIR="$D" \
+    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u BYPASSD_RENEW_WINDOW -u BYPASSD_LEASE BYPASSD_TEST_DIR="$D" \
         BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
         "$@" bash "${DAEMON:-$SUT}" --bucket "$B" --until "$UNTIL" ${mode:+--renew "$mode"} > "$D/daemon.out" 2>&1 &
