@@ -4771,7 +4771,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: systemctl --user restart $unit   # this check never restarts it"
+            "the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
