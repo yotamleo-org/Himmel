@@ -1840,6 +1840,57 @@ sq_hint() {
 }
 rq_pass_row "busy hint: ranked wait: deadline 75, one hint, rank order, tickets cleaned" sq_hint
 
+SEM_LIB="$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+
+orphan_reclaim_row() {
+    local noop="$1" rc
+    new_sem
+    mkdir -p "$SEM/slot-1"
+    sleep 60 &
+    local live=$!
+    BG_PIDS="$BG_PIDS $live"
+    printf 'pid=%s\nidentity=\nlabel=suite\nstarted=%s\n' "$live" "$(date +%s)" > "$SEM/slot-1/owner"
+    printf '%s\n' '#!/usr/bin/env bash' "rm -rf \"$SEM/slot-1\"" 'echo "reap-orphan-scopes: stopped himmel-batch-suite-1-1.scope (stub)"' >"$SCRATCH/reaper-live.sh"
+    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$SCRATCH/reaper-noop.sh"
+    local reaper="$SCRATCH/reaper-live.sh"
+    [ "$noop" = noop ] && reaper="$SCRATCH/reaper-noop.sh"
+    env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=0 \
+        HIMMEL_REAP_ORPHAN_SCOPES="$reaper" bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
+    rc=$?
+    kill "$live" 2>/dev/null
+    return "$rc"
+}
+
+if orphan_reclaim_row reap; then pass "orphan reclaim: a busy slot freed by the scope reaper is acquired instead of refused"; else fail "orphan reclaim: slot stayed busy"; fi
+ORC=0
+orphan_reclaim_row noop || ORC=$?
+if [ "$ORC" = 75 ]; then pass "orphan reclaim control: with nothing reaped the busy slot still refuses (rc 75)"; else fail "orphan reclaim control: expected rc 75"; fi
+
+heavy_holder() {
+    local sem="$1" tag="$2"
+    env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$sem" HIMMEL_HEAVY_LINT_SLOTS=2 \
+        bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint && : > '$SCRATCH/heavy-$tag.up'; while [ ! -e '$SCRATCH/heavy-stop' ]; do sleep 0.2; done" >/dev/null 2>&1 &
+    BG_PIDS="$BG_PIDS $!"
+}
+
+new_sem
+rm -f "$SCRATCH"/heavy-*
+heavy_holder "$SEM" a
+heavy_holder "$SEM" b
+wait_file "$SCRATCH/heavy-a.up"; wait_file "$SCRATCH/heavy-b.up"
+env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_HEAVY_LINT_SLOTS=2 HIMMEL_HEAVY_LINT_WAIT=1 \
+    bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint" >/dev/null 2>&1
+HRC=$?
+env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=0 \
+    bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
+FRC=$?
+: > "$SCRATCH/heavy-stop"
+if [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
+    pass "heavy-lint: HIMMEL_HEAVY_LINT_SLOTS=2 refuses a third heavy run while a normal fast suite still gets a slot"
+else
+    fail "heavy-lint cap: third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
+fi
+
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
     exit 0

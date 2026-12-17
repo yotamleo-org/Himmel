@@ -38,6 +38,11 @@ sweepfile=""
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
 if [ "${1:-}" = "--sweep" ]; then sweepfile="${2:?usage: shellcheck-pr-range.sh --sweep <list-file>}"; set -- sweep; fi
 base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
+# shellcheck source=../lib/suite-semaphore.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite-semaphore.sh"
+if [ "$dry" = 0 ] && ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh $base"; then
+  echo "shellcheck-pr-range: no heavy-lint slot, running unqueued" >&2
+fi
 
 src_re='(^|[;&|{(![:space:]])(source|\.)[[:space:]]'
 dir_re='shellcheck[[:space:]].*source='
@@ -358,7 +363,7 @@ if [ -n "$sweepfile" ]; then
   sweep_all "$sweeplist"
 fi
 dz=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || run_all "mktemp failed"
-trap 'rm -f "$dz" "$dz.b"' EXIT
+trap 'suite_sem_heavy_release; rm -f "$dz" "$dz.b"' EXIT
 t_sel=$SECONDS
 rng="$base...HEAD"
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null && ! git rev-parse -q --verify 'HEAD^3' > /dev/null; then
@@ -397,7 +402,7 @@ olddirs=$(set -o pipefail; tr '\0' '\n' < "$dz" | awk 'NR % 3 == 2 { o = $0 } NR
 
 tracked=$(git ls-files) || run_all "git ls-files failed"
 list=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") ||run_all "mktemp failed"
-trap 'rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
+trap 'suite_sem_heavy_release; rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
 # every source/. line and `# shellcheck source=` directive in the tree, grepped ONCE: the
 case "$tracked" in *:*) run_all "a tracked path contains a colon" ;; esac
 git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$list.g" 2>/dev/null || [ "$?" -eq 1 ] || run_all "git grep failed"
