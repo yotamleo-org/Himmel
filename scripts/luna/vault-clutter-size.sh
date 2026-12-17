@@ -60,9 +60,11 @@ nearest_physical() {
     tail_part="/$(basename "$p")$tail_part"
     p="$(dirname "$p")"
   done
+  case "$tail_part/" in
+    */../*) echo "vault-clutter-size: --out-dir must not climb with .. through a folder that does not exist yet" >&2; return 1 ;;
+  esac
   printf '%s%s\n' "$(cd "$p" && pwd -P)" "$tail_part"
 }
-case "/$OUT/" in */../*) die "--out-dir must not contain .. segments" ;; esac
 OUT_P="$(nearest_physical "$OUT")" || die "cannot resolve --out-dir"
 case "$OUT_P/" in
   "$VAULT_P"/*) die "--out-dir must be outside the vault (the vault is never written)" ;;

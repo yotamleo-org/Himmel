@@ -194,6 +194,10 @@ eq "T20b a missing rules file is a usage error" "2" "$?"
 bash "$SCRIPT" --vault "$V" --out-dir "$T/ghost/../vault/rep" > /dev/null 2>&1
 eq "T21 an out-dir that climbs back into the vault is refused" "2" "$?"
 [ ! -e "$V/rep" ] && ok "T21b nothing was created inside the vault" || no "T21b nothing was created inside the vault"
+mkdir -p "$T/rel-base"
+(cd "$T/rel-base" && bash "$SCRIPT" --vault "$V" --out-dir ../out-rel > /dev/null 2>&1)
+eq "T21c a parent-relative out-dir outside the vault still works" "0" "$?"
+[ -f "$T/out-rel/vault-clutter-size.tsv" ] && ok "T21d the report landed in the parent-relative folder" || no "T21d the report landed in the parent-relative folder"
 
 mkdir -p "$T/out-sym"
 ln -s "$V/Notes/other.md" "$T/out-sym/vault-clutter-size.tsv"
