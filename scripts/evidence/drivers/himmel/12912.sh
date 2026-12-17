@@ -18,7 +18,7 @@ check pr-check-skill 0 "$(hits "$skill/SKILL.md")"
 
 echo "== 2. rule 18 points at the file that holds it"
 new='docs/handover/chief-sections/dispatching-workers.md'
-tick="$(printf '\140')"
+tick='`'
 for f in AGENTS.md CLAUDE.md; do
     line="$(grep -F 'standing rule 18' "$f" | head -n 1)"
     case "$line" in *"$tick$new$tick"*) got=yes ;; *) got=no ;; esac
