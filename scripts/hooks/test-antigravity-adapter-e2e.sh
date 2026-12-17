@@ -23,7 +23,7 @@ _FROOT="$(fixture_root)" || exit 1
 # shellcheck source=lib-fixture-cleanup.sh
 # shellcheck disable=SC1091
 . "$HOOKS/lib-fixture-cleanup.sh"
-fixture_make_dir "$_FROOT" .himmel-agy-adapter-e2e test-antigravity-adapter-e2e.sh || exit 1
+fixture_make_dir "$_FROOT" .himmel-agy-adapter-e2e test-antigravity-adapter-e2e.sh t3home || exit 1
 TMP="$FIXTURE_DIR"
 
 export HOME="$TMP/home"

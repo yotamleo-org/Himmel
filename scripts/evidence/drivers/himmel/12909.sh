@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a SIGKILLed run of the Antigravity adapter e2e suite leaves its .himmel-agy-adapter-e2e-* folder, the next run sweeps it and keeps unrelated folders, and a TERM-killed run leaves none
 # verify: fix
-# mutate: scripts/hooks/lib-fixture-cleanup.sh:28
+# mutate: scripts/hooks/lib-fixture-cleanup.sh:34
 set -u
 # not-shown: macOS, SIGKILL itself (https://man7.org/linux/man-pages/man7/signal.7.html cannot be caught, so only the next run's sweep is shown) and a sweep skipping a folder a live suite holds (test-fixture-cleanup.sh covers it)
 
@@ -29,7 +29,7 @@ new_folder() {
     return 1
 }
 start_suite() {
-    HOME="$h" perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' bash "$tree/scripts/hooks/test-antigravity-adapter-e2e.sh" >/dev/null 2>&1 &
+    HOME="$h" perl -e '$SIG{INT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV' bash "$tree/scripts/hooks/test-antigravity-adapter-e2e.sh" >/dev/null 2>&1 &
     pid=$!
 }
 wait_for_exit() {
@@ -40,22 +40,26 @@ wait_for_exit() {
     done
     kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"
     wait "$pid"
+    local rc=$?
+    kill -KILL -- "-$pid" 2>/dev/null
+    return "$rc"
 }
 
-mkdir "$h/.himmel-agy-adapter-e2e-oldold" "$h/.himmel-agy-other-abc123" "$h/unrelated" || fail "planting folders"
+mkdir -p "$h/.himmel-agy-adapter-e2e-oldold/t3home" "$h/.himmel-agy-adapter-e2e-backup" "$h/.himmel-agy-other-abc123" "$h/unrelated" || fail "planting folders"
 touch "$h/.himmel-agy-adapter-e2e-oldold/payload" "$h/unrelated/keep"
-touch -t 202001010000 "$h/.himmel-agy-adapter-e2e-oldold"
+touch -t 202001010000 "$h/.himmel-agy-adapter-e2e-oldold" "$h/.himmel-agy-adapter-e2e-backup"
 old="$h/.himmel-agy-adapter-e2e-oldold"
+backup="$h/.himmel-agy-adapter-e2e-backup"
 
 echo "1. run A, then SIGKILL"
 start_suite
 killed=""
 for _ in $(seq 1 150); do
-    killed="$(new_folder "$old")" && break
+    killed="$(new_folder "$old" "$backup")" && [ -d "$killed/home" ] && break
     sleep 0.1
 done
 [ -n "$killed" ] || { kill -KILL "$pid" 2>/dev/null; fail "run A never made its folder"; }
-kill -KILL "$pid"
+kill -KILL -- "-$pid"
 wait "$pid" 2>/dev/null
 echo "   run A's folder after SIGKILL: $(there "$killed")"
 [ "$(there "$killed")" = present ] || fail "SIGKILL did not leave run A's folder, so the sweep has nothing to prove"
@@ -64,18 +68,20 @@ echo "2. run B, then TERM"
 start_suite
 own=""
 for _ in $(seq 1 150); do
-    own="$(new_folder "$old" "$killed")" && break
+    own="$(new_folder "$old" "$backup" "$killed")" && break
     sleep 0.1
 done
 [ -n "$own" ] || { kill -KILL "$pid" 2>/dev/null; fail "run B never made its folder"; }
 kill -TERM "$pid"
 wait_for_exit
-echo "   run B after TERM: exit $?"
+rc=$?
+echo "   run B after TERM: exit $rc"
 echo "   run B's folder: $(there "$own")"
 echo "   run A's folder: $(there "$killed"), an idle old-style folder: $(there "$old")"
-echo "   unrelated: $(there "$h/.himmel-agy-other-abc123") $(there "$h/unrelated/keep")"
+echo "   unrelated: $(there "$h/.himmel-agy-other-abc123") $(there "$h/unrelated/keep") $(there "$h/.himmel-agy-adapter-e2e-backup")"
 
+[ "$rc" = 143 ] || fail "run B did not end on the TERM"
 [ "$(there "$own")" = gone ] || fail "the TERM-killed run left its folder behind"
 [ "$(there "$killed")$(there "$old")" = gonegone ] || fail "run B did not sweep the abandoned folders"
-[ "$(there "$h/.himmel-agy-other-abc123")$(there "$h/unrelated/keep")" = presentpresent ] || fail "an unrelated folder was touched"
+[ "$(there "$h/.himmel-agy-other-abc123")$(there "$h/unrelated/keep")$(there "$h/.himmel-agy-adapter-e2e-backup")" = presentpresentpresent ] || fail "an unrelated folder was touched"
 echo "EVIDENCE-CLAIM holds"

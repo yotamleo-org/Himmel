@@ -31,13 +31,13 @@ mkdir -p "$ROOT"
 cat > "$SANDBOX/stub-suite.sh" <<'STUB'
 #!/usr/bin/env bash
 . "$LIB"
-fixture_make_dir "$ROOT" .stub stub-suite.sh || exit 9
+fixture_make_dir "$ROOT" .stub stub-suite.sh legacy || exit 9
 printf '%s\n' "$FIXTURE_DIR" > "$OUT"
 touch "$FIXTURE_DIR/payload"
 case "$MODE" in
     pass) exit 0 ;;
     fail) exit 3 ;;
-    hang) sleep 20 & wait $! ;;
+    hang) sleep 20 >/dev/null 2>&1 & wait $! ;;
 esac
 STUB
 
@@ -47,6 +47,11 @@ run_stub() {
 
 # shellcheck disable=SC2016
 SPAWN=(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV')
+
+plant() {
+    mkdir -p "$1"
+    printf '%s\n' "${2:-stub-suite.sh}" > "$1/.fixture-suite"
+}
 
 own_folder() {
     local d
@@ -98,16 +103,22 @@ live=$!
 wait_for "$SANDBOX/out" || bad "live stub never made its folder"
 live_dir="$(cat "$SANDBOX/out")"
 
-mkdir "$ROOT/.stub-$dead-abc123" "$ROOT/.stub-$other-abc123" "$ROOT/.stub-oldold" "$ROOT/.stub-fresh1" \
-    "$ROOT/unrelated" "$ROOT/.stubby-$dead-abc123" "$ROOT/.stub" "$SANDBOX/linktarget"
+plant "$ROOT/.stub-$dead-abc123"
+plant "$ROOT/.stub-$other-abc123"
+plant "$ROOT/.stub-$dead-other1" another-suite.sh
+mkdir "$ROOT/.stub-oldold" "$ROOT/.stub-oldold/legacy" "$ROOT/.stub-fresh1" "$ROOT/.stub-fresh1/legacy" \
+    "$ROOT/.stub-backup" "$ROOT/.stub-$dead-nomark" "$ROOT/unrelated" "$ROOT/.stubby-$dead-abc123" "$ROOT/.stub" "$SANDBOX/linktarget"
 touch "$ROOT/unrelated/keep" "$SANDBOX/linktarget/keep" "$ROOT/.stub-$dead-file"
-touch -t 202001010000 "$ROOT/.stub-oldold"
+touch -t 202001010000 "$ROOT/.stub-oldold" "$ROOT/.stub-backup"
 ln -s "$SANDBOX/linktarget" "$ROOT/.stub-$dead-link"
 
 run_stub pass
 check "dead pid's folder swept" "$(here "$ROOT/.stub-$dead-abc123")" gone
 check "non-suite pid's folder swept" "$(here "$ROOT/.stub-$other-abc123")" gone
 check "idle pid-less folder swept" "$(here "$ROOT/.stub-oldold")" gone
+check "old folder without the legacy entry kept" "$(here "$ROOT/.stub-backup")" present
+check "pid-named folder without the suite marker kept" "$(here "$ROOT/.stub-$dead-nomark")" present
+check "pid-named folder of another suite kept" "$(here "$ROOT/.stub-$dead-other1")" present
 check "fresh pid-less folder kept" "$(here "$ROOT/.stub-fresh1")" present
 check "live suite's folder kept" "$(here "$live_dir")" present
 check "unrelated folder kept" "$(here "$ROOT/unrelated/keep")" present
@@ -116,6 +127,20 @@ check "bare prefix name kept" "$(here "$ROOT/.stub")" present
 check "plain file kept" "$(here "$ROOT/.stub-$dead-file")" present
 check "symlink kept" "$(here "$ROOT/.stub-$dead-link")" present
 check "symlink target untouched" "$(here "$SANDBOX/linktarget/keep")" present
+
+echo "3b. a tool that cannot answer keeps the folder"
+mkdir "$SANDBOX/fakebin"
+printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/fakebin/ps"
+printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/fakebin/find"
+chmod +x "$SANDBOX/fakebin/ps" "$SANDBOX/fakebin/find"
+plant "$ROOT/.stub-$other-def456"
+mkdir "$ROOT/.stub-olded2" "$ROOT/.stub-olded2/legacy"
+touch -t 202001010000 "$ROOT/.stub-olded2"
+PATH="$SANDBOX/fakebin:$PATH" run_stub pass
+check "no ps answer: live-looking pid's folder kept" "$(here "$ROOT/.stub-$other-def456")" present
+check "no find answer: old folder kept" "$(here "$ROOT/.stub-olded2")" present
+run_stub pass
+check "real tools: both swept" "$(here "$ROOT/.stub-$other-def456")$(here "$ROOT/.stub-olded2")" gonegone
 kill "$other" 2>/dev/null
 kill "$live" 2>/dev/null
 wait "$live" 2>/dev/null
@@ -128,7 +153,9 @@ else
         home="$SANDBOX/home-$sig"
         mkdir -p "$home"
         stale="$home/.himmel-agy-adapter-e2e-$dead-abc123"
-        mkdir "$stale" "$home/.himmel-agy-other-abc123" "$home/unrelated"
+        plant "$stale" test-antigravity-adapter-e2e.sh
+        mkdir "$home/.himmel-agy-other-abc123" "$home/unrelated" "$home/.himmel-agy-adapter-e2e-backup" "$home/.himmel-agy-adapter-e2e-oldold" "$home/.himmel-agy-adapter-e2e-oldold/t3home"
+        touch -t 202001010000 "$home/.himmel-agy-adapter-e2e-backup" "$home/.himmel-agy-adapter-e2e-oldold"
         HOME="$home" "${SPAWN[@]}" bash "$E2E" >/dev/null 2>&1 &
         pid=$!
         for _ in $(seq 1 100); do
@@ -147,7 +174,8 @@ else
         check "$sig: e2e exit code" "$rc" "$want"
         check "$sig: e2e folder removed" "$(here "$own")" gone
         check "$sig: planted stale e2e folder swept" "$(here "$stale")" gone
-        check "$sig: unrelated folders kept" "$(here "$home/.himmel-agy-other-abc123")$(here "$home/unrelated")" presentpresent
+        check "$sig: idle old-style e2e folder swept" "$(here "$home/.himmel-agy-adapter-e2e-oldold")" gone
+        check "$sig: unrelated folders kept" "$(here "$home/.himmel-agy-other-abc123")$(here "$home/unrelated")$(here "$home/.himmel-agy-adapter-e2e-backup")" presentpresentpresent
     done
 fi
 
