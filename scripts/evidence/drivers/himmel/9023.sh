@@ -30,7 +30,7 @@ echo "   scripts/machine-setup/enable-i-have-adhd-always.sh: absent"
 echo "3. the telegram profile still enables obsidian-triage:"
 enabled="$(awk '/^    "telegram": \{/ { t = 1 } t && /"enable": \[/ { e = 1; next } t && e && /\]/ { exit } t && e { print }' "$reg")"
 printf '%s\n' "${enabled:-(empty)}" | sed 's/^ */   /'
-printf '%s\n' "$enabled" | grep -q '"obsidian-triage@himmel"' || fail "the telegram profile lost obsidian-triage"
+grep -q '"obsidian-triage@himmel"' <<<"$enabled" || fail "the telegram profile lost obsidian-triage"
 
 echo "4. a chief still launches with himmel's own reply-style brief"
 brief=docs/handover/chief-adhd-brief.md
