@@ -27,6 +27,7 @@ cat > "$STUB/claude" <<'EOS'
 n=$(cat "$STUB_DIR/count" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/count"
 cat > "$STUB_DIR/prompt.$n"
 echo "$*" > "$STUB_DIR/argv.$n"
+[ -f "$STUB_DIR/fail" ] && exit 7
 cat "$STUB_DIR/envelope.json"
 EOS
 chmod +x "$STUB/claude"
@@ -39,7 +40,7 @@ envelope() {
 }
 note() { printf -- '---\nname: %s\nverified: %s\n---\n\n%s\n' "${1%.md}" "$2" "$3" > "$MEM/$1"; }
 fresh() {
-  rm -rf "$MEM" "$ST" "$STUB/count" "$STUB"/prompt.* "$STUB"/argv.*
+  rm -rf "$MEM" "$ST" "$STUB/count" "$STUB/fail" "$STUB"/prompt.* "$STUB"/argv.*
   mkdir -p "$MEM"
   printf '# Memory index\n- [a](a-oldest.md)\n' > "$MEM/MEMORY.md"
   note a-oldest.md 2026-01-01 'line about docs/real.md and docs/ghost.md'
@@ -156,6 +157,32 @@ assert_rc "unusable output fails" 1 "$rc"
 ok "unusable output writes no report" test ! -e "$CORR"
 ok "unusable output does not advance the slice" test ! -e "$STATEF"
 ok "the call that happened is still recorded" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
+
+fresh
+printf 'not json at all' > "$STUB/envelope.json"
+out="$(run --billed --slice-size 2 2>&1)"; rc=$?
+assert_rc "a garbage envelope fails" 1 "$rc"
+ok "a garbage envelope is still recorded as a call" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
+ok "a garbage envelope does not advance the slice" test ! -e "$STATEF"
+
+fresh
+touch "$STUB/fail"
+out="$(run --billed --slice-size 2 2>&1)"; rc=$?
+assert_rc "a failing claude fails the run" 1 "$rc"
+ok "a failing claude made one call" test "$(calls)" = 1
+ok "a failing claude is still recorded as a call" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
+ok "a failing claude does not advance the slice" test ! -e "$STATEF"
+
+fresh
+rm -f "$MEM/d-fourth.md" "$MEM/e-fifth.md"
+note health-d.md 2026-04-01 'private one'
+note health-e.md 2026-05-01 'private two'
+run --billed --slice-size 3 > /dev/null 2>&1
+out="$(run --billed --slice-size 3 2>&1)"; rc=$?
+assert_rc "a slice that is all private" 0 "$rc"
+ok "an all-private slice makes no call" test "$(calls)" = 1
+run --billed --slice-size 3 > /dev/null 2>&1
+ok "the rotation wraps past an all-private tail" has "$(cat "$STUB/prompt.2")" "NOTE a-oldest.md"
 
 fresh
 out="$(run --billed --corrections-dir "$MEM/corr" 2>&1)"; rc=$?

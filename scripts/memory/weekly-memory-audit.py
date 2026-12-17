@@ -149,6 +149,9 @@ def cmd_pick(memdir, state_f, n, max_bytes, note_cap, outdir, repo):
         picked.append({"note": name, "verified": k.split("|", 1)[0], "text": text,
                        "truncated": truncated, "lines": text.count("\n") + 1})
         last_key = k
+    if meta and not picked:
+        st["cursor"] = ""
+        atomic_write(state_f, json.dumps(st, indent=1) + "\n")
     paths = set()
     for it in picked:
         for m in PATH_TOKEN_RE.finditer(it["text"]):
@@ -196,7 +199,7 @@ def cmd_apply(slice_f, env_f, repo, corr_dir, date, state_f, usage_log):
         with open(env_f, encoding="utf-8") as f:
             env = json.load(f)
     except ValueError:
-        die("claude's output is not a JSON envelope")
+        env = None
     usage = env.get("usage") if isinstance(env, dict) and isinstance(env.get("usage"), dict) else {}
     rec = {"ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "date": date,
            "worker": "weekly-memory-audit", "calls": 1, "notes": len(sl["notes"]), "bytes": sl["bytes"],
@@ -205,7 +208,7 @@ def cmd_apply(slice_f, env_f, repo, corr_dir, date, state_f, usage_log):
     with open(usage_log, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec) + "\n")
     if not isinstance(env, dict) or env.get("is_error") is not False or not isinstance(env.get("result"), str):
-        die("claude reported an error or no result")
+        die("claude reported an error, no result or an output that is not a JSON envelope")
     text = env["result"].strip()
     m = re.match(r"^```(?:json)?\s*\n(.*)\n```$", text, re.S)
     if m:

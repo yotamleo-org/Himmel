@@ -84,6 +84,8 @@ run_locked() {
   rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "weekly-memory-audit: claude exited $rc: $(head -c 300 "$work/claude.err")" >&2
+    printf '{"is_error": true}\n' > "$work/envelope.json"
+    python3 -I "$PY" apply "$work/slice.json" "$work/envelope.json" "$REPO" "$CORR" "$DATE" "$STATE" "$USAGE_LOG" 2>/dev/null  # swallow-ok: apply only records the failed call here and always dies on the error envelope
     return 1
   fi
   python3 -I "$PY" apply "$work/slice.json" "$work/envelope.json" "$REPO" "$CORR" "$DATE" "$STATE" "$USAGE_LOG"

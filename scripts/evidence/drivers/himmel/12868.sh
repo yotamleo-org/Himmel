@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: weekly-memory-audit.sh with a stubbed model on a synthetic store makes one call, writes one proposed row (the row whose evidence path is missing is dropped), and leaves every note and the index byte-identical
 # verify: fix
-# mutate: scripts/memory/weekly-memory-audit.py:234
+# mutate: scripts/memory/weekly-memory-audit.py:237
 # not-shown: a real claude call (https://code.claude.com/docs/en/cli-reference) or a real memory store, which a worker never touches; rotation, privacy skips, preflight refusal and unusable output are covered by scripts/memory/test-weekly-memory-audit.sh
 set -u
 
