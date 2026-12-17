@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { allHimmelOrigins, branchExists, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
+import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -167,6 +167,78 @@ test('a live-PID or still-held snapshot and its branch are preserved', async () 
     }
   } finally {
     child?.kill();
+  }
+});
+
+const HAS_LSOF = process.platform === 'darwin' && !spawnSync('lsof', ['-v'], { stdio: 'ignore' }).error;
+const darwinOnly = { skip: HAS_LSOF ? false : 'needs macOS with lsof' };
+const waitSpawn = (child) => new Promise((done) => child.on('spawn', done));
+
+test('macOS: a live process whose cwd is inside a dead-PID snapshot keeps it', darwinOnly, async () => {
+  const f = fixture();
+  const busy = snapshot(f.repo, f.opts.stateDir, deadPid());
+  const child = spawn('sleep', ['60'], { cwd: busy.dir, stdio: 'ignore' });
+  await waitSpawn(child);
+  try {
+    assert.equal(run(f.opts).outcome, 'completed');
+    assert.equal(existsSync(join(busy.dir, 'a.txt')), true);
+    assert.equal(hasBranch(f.repo, busy.branch), true);
+  } finally {
+    child.kill();
+  }
+});
+
+test('macOS: a live process holding a file open inside a dead-PID snapshot keeps it', darwinOnly, async () => {
+  const f = fixture();
+  const busy = snapshot(f.repo, f.opts.stateDir, deadPid());
+  const child = spawn('sh', ['-c', 'exec 3<"$1"; exec sleep 60', 'sh', join(busy.dir, 'a.txt')], { cwd: tmpdir(), stdio: 'ignore' });
+  await waitSpawn(child);
+  try {
+    assert.equal(run(f.opts).outcome, 'completed');
+    assert.equal(existsSync(join(busy.dir, 'a.txt')), true);
+    assert.equal(hasBranch(f.repo, busy.branch), true);
+  } finally {
+    child.kill();
+  }
+});
+
+test('macOS: an unheld dead-PID snapshot is not held and is still reaped', darwinOnly, () => {
+  const f = fixture();
+  const idle = snapshot(f.repo, f.opts.stateDir, deadPid());
+  assert.equal(held(idle.dir), false);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(idle.dir), false);
+  assert.equal(hasBranch(f.repo, idle.branch), false);
+});
+
+test('macOS: a missing lsof binary fails closed', darwinOnly, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'held-'));
+  const saved = process.env.PATH;
+  process.env.PATH = mkdtempSync(join(tmpdir(), 'nopath-'));
+  try {
+    assert.equal(held(dir), true);
+  } finally {
+    process.env.PATH = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the darwin holder check fails closed on every lsof outcome but a clean no-match', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'held-'));
+  const check = (out) => held(dir, { platform: 'darwin', lsof: () => out });
+  try {
+    assert.equal(check({ status: 1, stdout: '', stderr: '' }), false, 'clean no-match');
+    assert.equal(check({ status: 0, stdout: 'p123\nfcwd\n', stderr: '' }), true, 'holder found');
+    assert.equal(check({ status: 1, stdout: 'p123\n', stderr: '' }), true, 'holder with exit 1');
+    assert.equal(check({ status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync lsof ETIMEDOUT'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' }), true, 'timeout');
+    assert.equal(check({ status: null, error: Object.assign(new Error('spawnSync lsof ENOENT'), { code: 'ENOENT' }), stdout: null, stderr: null }), true, 'lsof missing');
+    assert.equal(check({ status: 1, stdout: '', stderr: "lsof: WARNING: can't stat()" }), true, 'warning on stderr');
+    assert.equal(check({ status: 2, stdout: '', stderr: '' }), true, 'unexpected status');
+    assert.equal(check(undefined), true, 'no result');
+    assert.equal(held(dir, { platform: 'darwin', lsof: () => { throw new Error('boom'); } }), true, 'throws');
+    assert.equal(held(join(dir, 'gone'), { platform: 'darwin', lsof: () => ({ status: 1, stdout: '', stderr: '' }) }), true, 'unresolvable dir');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
