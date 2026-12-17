@@ -33,6 +33,10 @@ if [ ! -d "$MEMDIR" ]; then
     printf 'memory-capture audit: memory dir not found: %s\n' "$MEMDIR" >&2
     exit 2
 fi
+if [ "$MODE" = structure ] && [ -L "$MEMDIR/MEMORY.md" ]; then
+    printf 'memory-capture audit: MEMORY.md is a symlink and --structure does not follow symlinks: %s\n' "$MEMDIR" >&2
+    exit 2
+fi
 LOG="${MEMORY_CAPTURE_LOG:-$MEMDIR/.capture-log.jsonl}"
 LINE_MAX="${MEMORY_LINE_MAX:-200}"
 LINE_CEIL="${MEMORY_LINE_CEIL:-60}"
@@ -51,6 +55,12 @@ for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET" "$WINDOW
         exit 1
     }
 done
+
+secret_named() {
+    local lower
+    lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)' <<< "$lower"
+}
 
 note() { printf '%s\n' "$1"; findings=$((findings+1)); }
 warn() { printf '%s\n' "$1"; }
@@ -264,8 +274,19 @@ END {
 AWK
 ls -A "$MEMDIR" > "$TMP/listing"
 set --
+n_sensitive=0
+: > "$TMP/unopened"
 while IFS= read -r _f; do
-    [ -f "$MEMDIR/$_f" ] && set -- "$@" "./$_f"
+    [ -f "$MEMDIR/$_f" ] || continue
+    if [ "$MODE" = structure ] && [ "$_f" != MEMORY.md ]; then
+        if [ -L "$MEMDIR/$_f" ]; then
+            printf '%s\n' "$_f" >> "$TMP/unopened"; continue
+        fi
+        if secret_named "$_f"; then
+            printf '%s\n' "$_f" >> "$TMP/unopened"; n_sensitive=$((n_sensitive+1)); continue
+        fi
+    fi
+    set -- "$@" "./$_f"
 done < <(grep '\.md$' "$TMP/listing")
 ( cd "$MEMDIR" && awk -v LIST="$TMP/listing" -f "$TMP/scan.awk" "$TMP/listing" "$@" ) > "$TMP/scan.out" || {
     printf '%s\n' 'memory-capture audit: link scan failed (awk) — refusing to report clean' >&2
@@ -280,7 +301,7 @@ while IFS="$TAB" read -r kind a b; do
         UNREACHABLE) n_unreach=$((n_unreach+1)); note "UNREACHABLE: $a" ;;
         DEADLINK) if [ "$MODE" = structure ]; then n_deadmd=$((n_deadmd+1)); note "DEAD LINK: $a -> $b"; fi ;;
         DEADWIKI) printf '%s\t%s\n' "$a" "$b" >> "$TMP/deadwiki" ;;
-        MOD) printf '%s\t%s\n' "$a" "$b" >> "$TMP/mods" ;;
+        MOD) grep -qxF -- "$a" "$TMP/unopened" || printf '%s\t%s\n' "$a" "$b" >> "$TMP/mods" ;;
         LINKS) n_md_links="$a"; n_wiki_links="$b" ;;
     esac
 done < "$TMP/scan.out"
@@ -318,6 +339,7 @@ if [ "$MODE" = structure ]; then
     fi
     while IFS= read -r f; do
         [ -n "$f" ] || continue
+        ! grep -qxF -- "$(basename "$f")" "$TMP/unopened" || continue
         n_cap=$((n_cap+1))
         note "TOPIC CAP: $(basename "$f") $(wc -c < "$f" | tr -d ' ')B > ${TOPIC_MAX}B"
     done < "$TMP/caps"
@@ -374,7 +396,7 @@ if [ "$MODE" = structure ]; then
         esac
     done < "$TMP/mods"
     [ "$n_unknown" -gt 0 ] && warn "modified unknown: $n_unknown topic file(s) have no parseable modified under metadata: (first:$unknown_names)"
-    printf 'structure: over-cap=%s unreachable=%s dead-md=%s dead-wiki=%s (links: md %s, wiki %s)\n' "$n_cap" "$n_unreach" "$n_deadmd" "$n_deadwiki" "$n_md_links" "$n_wiki_links"
+    printf 'structure: over-cap=%s unreachable=%s dead-md=%s dead-wiki=%s (links: md %s, wiki %s) skipped-sensitive=%s\n' "$n_cap" "$n_unreach" "$n_deadmd" "$n_deadwiki" "$n_md_links" "$n_wiki_links" "$n_sensitive"
 fi
 
 if [ "$MODE" = plain ] && [ "$QMD_SKIP" != "1" ] && command -v qmd >/dev/null 2>&1; then

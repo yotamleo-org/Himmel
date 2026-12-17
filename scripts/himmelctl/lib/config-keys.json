@@ -78,6 +78,7 @@
     { "path": "policy.limits", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Numeric policy limits." },
     { "path": "policy.workflowGuards", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Optional workflow guards, on or off." },
     { "path": "policy.peer_taint_scope", "protected": true, "owner": "scripts/hooks/peer-taint-gate.sh", "kind": "schema", "explanation": "Which sessions the peer-taint gate binds." },
+    { "path": "policy.specSignerPolicy", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "schema", "explanation": "Who signs routine specs: chief-default, explicit-only or always-operator." },
     { "path": "features", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Operator feature switches." },
     { "path": "t3", "protected": true, "owner": "scripts/hooks/guard-t3-thread-tools.sh", "kind": "record", "explanation": "T3 Code instance settings." },
     { "path": "egress", "protected": true, "owner": "scripts/guardrails/egress-matrix-eval.mjs", "kind": "schema", "explanation": "Egress consents and endpoints." },

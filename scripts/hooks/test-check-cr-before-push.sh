@@ -2317,6 +2317,7 @@ for dep in cr/critic-panel.sh ci/run-shell-tests.sh handover/chief-kit/ready-che
     echo 'touch .git/forbidden; exit 1' > "$REPO/scripts/$dep"
 done
 echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
+printf '%s\n' 'shift 3' 'exec "$@"' > "$REPO/scripts/lib/cgroup-run.sh"
 while IFS= read -r dep; do
     mkdir -p "$REPO/scripts/${dep%/*}"
     echo 'exit 0' > "$REPO/scripts/$dep"

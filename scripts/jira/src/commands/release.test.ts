@@ -39,6 +39,8 @@ vi.mock('../client.js', () => ({
   request: vi.fn(), projectKey: vi.fn(() => 'ACME'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
+const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
+vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
 import { projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
@@ -61,6 +63,7 @@ async function run(...args: string[]) {
 }
 
 beforeEach(() => {
+  policyMock.POLICY = { value: 'chief-default', layer: 'default' };
   root = mkdtempSync(join(tmpdir(), 'release-cli-'));
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
   vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
@@ -2061,6 +2064,32 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     const lastSpecRow = () => rowsOf('spec').at(-1) as OperatorRow;
     beforeEach(() => { vi.stubEnv('BRIDGE_ROOT', bridge()); mkdirSync(bridge(), { recursive: true }); });
 
+    it('operator spec under always-operator refuses a chief signature', async () => {
+      const p = specFile('V-1-sliced.md', 'V-1', 'work');
+      sealed(p);
+      const copies = docLines();
+      policyMock.POLICY = { value: 'always-operator', layer: 'config.json:policy' };
+      await expect(sealedSign('V-1', p)).rejects.toThrow(/policy\.specSignerPolicy is always-operator/);
+      expect(rowsOf('spec')).toEqual([]);
+      expect(docLines()).toBe(copies);
+    });
+
+    it('a chief signature made under chief-default still reads SPEC ok through spec-check after the policy turns always-operator, then invalid', async () => {
+      put(undefined, 'chief', '1201');
+      const p = specFile('V-1-sliced.md', 'V-1', 'work');
+      sealed(p);
+      await sealedSign('V-1', p);
+      for (const POLICY of [
+        { value: 'always-operator', layer: 'config.json:policy' },
+        { value: 'invalid', layer: 'error', reason: 'policy.specSignerPolicy is "nobody"' },
+      ]) {
+        policyMock.POLICY = POLICY;
+        out = [];
+        await run('spec-check', 'V-1');
+        expect(out.join('\n')).toMatch(/^SPEC ok V-1 /);
+      }
+    });
+
     it('sealedPage gives the page when the row\'s SPEC verdict seals it at its current bytes, and null after the page is edited (I16)', async () => {
       const p = specFile('V-1-sliced.md', 'V-1', 'work');
       const page = sealed(p);
@@ -2132,6 +2161,27 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     writeFileSync(opPath(), `${readFileSync(opPath(), 'utf8')}not json\n`);
     const [broken] = await signerCheck('K-1');
     expect(broken).toMatch(/^UNKNOWN K-1 release R1: operator\.jsonl/);
+  });
+
+  it('signer-check under always-operator from config.json prints SIGNER K operator policy:always-operator', async () => {
+    policyMock.POLICY = { value: 'always-operator', layer: 'config.json:policy' };
+    expect(await signerCheck('K-1')).toEqual(['SIGNER K-1 operator policy:always-operator']);
+  });
+
+  it('signer-check prints the signer policy line on stderr and keeps stdout', async () => {
+    const errs: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((s: string) => { errs.push(s); });
+    expect(await signerCheck('K-1')).toEqual(['SIGNER K-1 chief default']);
+    expect(errs.filter((l) => l.startsWith('signer policy:'))).toEqual(['signer policy: chief-default (default)']);
+  });
+
+  it('signer-check with policy.specSignerPolicy "nobody" prints UNKNOWN and the reason on stderr', async () => {
+    const reason = 'policy.specSignerPolicy is "nobody", not one of chief-default, explicit-only, always-operator';
+    policyMock.POLICY = { value: 'invalid', layer: 'error', reason };
+    const errs: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((s: string) => { errs.push(s); });
+    expect(await signerCheck('K-1')).toEqual([`UNKNOWN K-1 policy.specSignerPolicy: ${reason}`]);
+    expect(errs.filter((l) => l.startsWith('signer policy:'))).toEqual([`signer policy: invalid (error): ${reason}`]);
   });
 
   it('signer-check K-1 prints SIGNER K-1 operator <mark id> via V-1; signer-check --spec <a spec naming V-1> K-9 prints the same via line for an unsigned key; signer-check K-1 prints SIGNER K-1 chief default once the mark is lifted (R5, I18 c)', async () => {

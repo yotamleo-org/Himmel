@@ -149,7 +149,9 @@ commands:
                           exit 0 clean, 1 findings, 2 not scanned, 4 blocked
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
-                          (plan and apply wait on upstream T3)
+  t3-compact plan         write a plan of long-settled childless threads, print its sha
+  t3-compact apply --plan <file> --confirm <sha>
+                          delete them through T3 (both need a T3 CLI with thread delete)
   status                 read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
@@ -5686,6 +5688,22 @@ async function cmdConfigList(prefix, args) {
     if (section.kind === 'upperScalars') {
       const scalars = isObject(inspected.doc.policy) ? inspected.doc.policy : {};
       for (const key of Object.keys(scalars)) if (/^[A-Z][A-Z0-9_]*$/.test(key) && match(`policy.${key}`)) fromDoc(`policy.${key}`);
+      continue;
+    }
+    if (section.kind === 'behaviour' && section.path === 'lanes') {
+      if (!match('lanes') && !want.startsWith('lanes.')) continue;
+      let overrides;
+      try {
+        overrides = readLanesLocal().lanes.filter((l) => l && l.id && l.probe && l.probe.kind);
+      } catch (e) {
+        console.error(`himmelctl: config list: ${e.message}`);
+        return 1;
+      }
+      if (overrides.length === 0 && match('lanes')) add('lanes', null, 'default');
+      for (const lane of overrides.filter((l) => match(`lanes.${l.id}`))) {
+        const kind = lane.probe.kind;
+        add(`lanes.${lane.id}`, kind === 'always' ? 'on' : kind === 'never' ? 'off' : kind, path.basename(lanesLocalPath()));
+      }
       continue;
     }
     if (section.kind === 'behaviour') {

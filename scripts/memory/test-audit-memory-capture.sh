@@ -177,6 +177,23 @@ st "$D" --structure; assert_rc "A7 200-char em-dash line passes" 0 "$ST_RC"
 D="$(ms a7b)"; printf -- '- %s—\n' "$em" > "$D/MEMORY.md"
 st "$D" --structure; assert_has "A7 201-char line flagged" "LINE DISCIPLINE" "$ST_OUT"
 
+D="$(ms a10)"
+printf -- '- [t](api-token.md) — h\n- [p](plain.md) — h\n- [l](linked.md) — h\n' > "$D/MEMORY.md"
+{ printf '[x](sentinel-dead-a10.md)\n'; fill 9000; } > "$D/api-token.md"; chmod 000 "$D/api-token.md"
+printf -- '---\nmetadata:\n  modified: %s\n---\nbody\n' "$(date -u +%Y-%m-%d)" > "$D/plain.md"
+printf '[x](sentinel-symlink-a10.md)\n' > "$SB/a10-target"; ln -s "$SB/a10-target" "$D/linked.md"
+st "$D" --structure
+assert_rc "A10 an unreadable secret-named note is never opened (exit 0)" 0 "$ST_RC"
+assert_has "A10 the secret-named note is counted" "skipped-sensitive=1" "$ST_OUT"
+assert_lacks "A10 nothing from the secret-named note or the symlink target" "sentinel" "$ST_OUT"
+assert_lacks "A10 an unopened note is not listed as modified unknown" "modified unknown" "$ST_OUT"
+chmod 600 "$D/api-token.md"
+
+D="$(ms a11)"; printf -- '[x](sentinel-index-a11.md)\n' > "$SB/a11-target"; ln -s "$SB/a11-target" "$D/MEMORY.md"
+st "$D" --structure
+assert_rc "A11 a symlinked MEMORY.md is not followed (exit 2)" 2 "$ST_RC"
+assert_lacks "A11 nothing from the symlink target" "sentinel" "$ST_OUT"
+
 st "$SB/no-such-store" --structure; assert_rc "A8 --structure on a missing dir exits 2" 2 "$ST_RC"
 st "$SB/no-such-store"; assert_rc "A8 plain audit on a missing dir exits 2" 2 "$ST_RC"
 

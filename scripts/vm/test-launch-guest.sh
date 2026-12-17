@@ -22,8 +22,8 @@ printf 'do the thing\n' > "$tmp/repo/prompt.txt"
 cat > "$tmp/vms.json" <<'J'
 {
   "ubuntu_new": { "os": "ubuntu", "ssh_port": 2222, "user": "himmel" },
-  "win11_base_himmel": { "os": "windows", "ssh_port": 2223, "user": "himmel" },
-  "win2": { "os": "windows", "kind": "station", "host": "win2" },
+  "winguest":          { "os": "windows", "ssh_port": 2223, "user": "himmel" },
+  "teststation": { "os": "windows", "kind": "station", "host": "teststation" },
   "ubuntu_new;id": { "os": "ubuntu", "ssh_port": 2225, "user": "himmel" },
   "ubuntu_station": { "os": "ubuntu", "kind": "station", "ssh_port": 2224, "user": "himmel" }
 }
@@ -44,11 +44,11 @@ check "one arg: exit 2" "$rc" "2"
 rc=0; out="$(run nosuchvm "$P")" || rc=$?
 check "unregistered vm: exit 2" "$rc" "2"
 contains "unregistered vm: says so" "$out" "not a registered test VM"
-rc=0; out="$(run win2 "$P")" || rc=$?
+rc=0; out="$(run teststation "$P")" || rc=$?
 check "station vm: exit 2" "$rc" "2"
 rc=0; out="$(run ubuntu_station "$P")" || rc=$?
 check "ubuntu station with port and user: exit 2" "$rc" "2"
-rc=0; out="$(run win11_base_himmel "$P")" || rc=$?
+rc=0; out="$(run winguest "$P")" || rc=$?
 check "windows vm: exit 2 (ubuntu guests only)" "$rc" "2"
 rc=0; out="$(run ubuntu_new "$tmp/repo/missing.txt")" || rc=$?
 check "missing prompt file: exit 2" "$rc" "2"

@@ -339,17 +339,38 @@ fi
 BRANCH="$(git_or_empty branch --show-current)"
 [ -z "$BRANCH" ] && BRANCH="detached"
 
-FILES_RAW="$(git_or_empty diff --name-only HEAD)"
-FILES_COUNT=0
-if [ -n "$FILES_RAW" ]; then
-    FILES_COUNT="$(printf '%s\n' "$FILES_RAW" | grep -c '.')"
-fi
-
 _ST_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-transcript.sh"
 # shellcheck source=/dev/null
 . "$_ST_LIB"
 
 parse_session_transcript "$TRANSCRIPT_PATH"
+
+FILES_RAW=""
+COMMITS_RAW=""
+case "$TRANSCRIPT_FORMAT" in
+    codex|antigravity)
+        FILES_RAW="$(git_or_empty diff --name-only HEAD)"
+        ;;
+    *)
+        while IFS= read -r _edited; do
+            [ -n "$_edited" ] || continue
+            _edited="${_edited#"$REPO_TOPLEVEL"/}"
+            _edited="${_edited#"$SESSION_CWD"/}"
+            FILES_RAW="${FILES_RAW:+$FILES_RAW
+}$_edited"
+        done <<EOF
+$EDITED_PATHS
+EOF
+        FILES_RAW="$(printf '%s\n' "$FILES_RAW" | awk 'NF && !seen[$0]++')"
+        if [ -n "$FIRST_TS" ]; then
+            COMMITS_RAW="$(git_or_empty log -n 20 --first-parent --since="$FIRST_TS" --format='%h %s')"
+        fi
+        ;;
+esac
+FILES_COUNT=0
+if [ -n "$FILES_RAW" ]; then
+    FILES_COUNT="$(printf '%s\n' "$FILES_RAW" | grep -c '.')"
+fi
 
 NOW_EPOCH="$(date -u +%s)"
 NOW_ISO="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
@@ -590,6 +611,7 @@ MARKDOWN="$(
     WORKTREE_ABS="$WORKTREE_ABS" \
     FILES_COUNT="$FILES_COUNT" \
     FILES_RAW="$FILES_RAW" \
+    COMMITS_RAW="$COMMITS_RAW" \
     NOW_ISO="$NOW_ISO" \
     DURATION_MINUTES="$DURATION_MINUTES" \
     SESSION_ID="$SESSION_ID" \
