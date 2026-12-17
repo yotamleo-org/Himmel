@@ -44,7 +44,7 @@ cat > "$tree/scripts/lib/usage-preflight.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "diagnostic line" >&2
 [ -e "$STUB_LOG/preflight-fails" ] && exit 1
-echo PROCEED
+if [ -f "$STUB_LOG/verdict" ]; then cat "$STUB_LOG/verdict"; else echo PROCEED; fi
 STUB
 cat > "$tree/scripts/handover/chief-kit/append-results.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -98,6 +98,18 @@ for f in append preflight; do
   reset; : > "$STUB_LOG/$f-fails"; start "$work" "$doc" "$base" effort=high model=m
   check "R7 a failing $f exits non-zero" "$(nonzero "$RC")" "nonzero"
   check "R7 a failing $f releases the lock" "$(logged lock | tail -n 1)" "release $doc host-pid42"
+done
+for v in BANK-STALE BANK-UNKNOWN; do
+  reset; echo "$v" > "$STUB_LOG/verdict"; start "$work" "$doc" "$base" effort=high model=m
+  check "R7 a $v verdict proceeds" "$RC" "0"
+  contains "R7 a $v verdict is recorded" "$(logged bullet)" "usage-preflight $v"
+done
+for v in SKIPPED-BANK SKIPPED-FLEET UNEXPECTED; do
+  reset; echo "$v" > "$STUB_LOG/verdict"; start "$work" "$doc" "$base" effort=high model=m
+  check "R7 a $v verdict exits non-zero" "$(nonzero "$RC")" "nonzero"
+  check "R7 a $v verdict writes no LIVE bullet" "$(logged bullet)" ""
+  check "R7 a $v verdict releases the lock" "$(logged lock | tail -n 1)" "release $doc host-pid42"
+  contains "R7 a $v verdict is named in the refusal" "$OUT" "$v"
 done
 reset; : > "$STUB_LOG/append-fails"; : > "$STUB_LOG/release-fails"; start "$work" "$doc" "$base" effort=high model=m
 check "R7 a failing release exits non-zero" "$(nonzero "$RC")" "nonzero"

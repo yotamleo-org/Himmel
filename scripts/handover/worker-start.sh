@@ -45,6 +45,10 @@ git merge-base --is-ancestor "$base" HEAD || rc=$?
 verdict="$(bash "$here/../lib/usage-preflight.sh")" || fail "usage-preflight.sh"
 verdict="${verdict##*$'\n'}"
 [ -n "$verdict" ] || fail "usage-preflight.sh"
+case "$verdict" in
+    PROCEED|BANK-STALE|BANK-UNKNOWN) ;;
+    *) fail "usage-preflight.sh ($verdict)" ;;
+esac
 bash "$here/chief-kit/append-results.sh" "$doc" \
     "LIVE — started, $effort $model, lock release-token \`$token\`; HEAD $head, base ancestor rc=$rc; usage-preflight $verdict" \
     || fail "append-results.sh"

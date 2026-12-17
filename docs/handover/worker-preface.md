@@ -60,7 +60,8 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
    Use the brief's literal **absolute** himmel script/doc paths.
    `HANDOVER_DIR` is already exported; no prefix. A bare name is not relativized.
    `effort=`/`model=` come from this prompt's `Worker launch:` line, never `env`/`printenv`
-   probes. It takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this step.
+   probes. It takes the lock, checks usage-preflight (refuses `SKIPPED-*`), writes `LIVE`;
+   skip only if your doc has this session's `LIVE` bullet and you hold the lock.
 2. Release the lock at WRAP with the token it printed.
 
 ## How you work
