@@ -1639,5 +1639,125 @@ t78_out=$(PATH="$t78_stub:$PATH" TMPDIR="$t78_tmpdir" bash "$UPGRADE" --template
 case "$t78_out" in *"could not create a temp file"*) pass "T78 setup: the temp-file failure branch ran" ;; *) fail "T78 setup: the temp-file failure branch ran" "got: $t78_out" ;; esac
 assert_eq "T78 no migrated temp file is left behind when a later temp file cannot be created" "" "$(ls -A "$t78_tmpdir")"
 
+ver() { printf '{"metadata":{"version":"%s"}}\n' "$2" > "$1/marketplace/.claude-plugin/marketplace.json"; }
+stamp_field() { "$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get(sys.argv[2],{}).get(sys.argv[3],""))' "$V/.vault-template.json" "$1" "$2"; }
+kept_then_deleted_fixture() {
+    T="$TMP/$1-tmpl"; V="$TMP/$1-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"
+    stamp_vault "$V" "0.1.0"; run_upgrade --yes >/dev/null 2>&1
+    printf 'my own note\n' > "$V/docs/guide.md"; ver "$T" 1.1.0
+    printf '# template doc v2\n' > "$T/docs/guide.md"
+    run_upgrade --yes --keep docs/guide.md >/dev/null 2>&1
+    rm -f "$V/docs/guide.md"; ver "$T" 1.2.0
+}
+
+for t79_case in unchanged changed rekeep; do
+    kept_then_deleted_fixture "t79-$t79_case"
+    [ "$t79_case" = unchanged ] || printf '# template doc v3\n' > "$T/docs/guide.md"
+    t79_args=(); [ "$t79_case" != rekeep ] || t79_args=(--keep docs/guide.md)
+    run_upgrade --yes ${t79_args[@]+"${t79_args[@]}"} >/dev/null 2>&1; rc=$?
+    assert_eq "T79 $t79_case: deleted kept file upgrade rc" "0" "$rc"
+    assert_eq "T79 $t79_case: deleted kept file takes the template copy" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+    assert_eq "T79 $t79_case: kept is cleared" "" "$(stamp_field kept docs/guide.md)"
+done
+
+for t80_flag in --take --take-all --take-template; do
+    T="$TMP/t80$t80_flag-tmpl"; V="$TMP/t80$t80_flag-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"
+    stamp_vault "$V" "0.1.0"; run_upgrade --yes >/dev/null 2>&1
+    printf 'my own note\n' > "$V/docs/guide.md"; ver "$T" 1.1.0
+    printf '# template doc v2\n' > "$T/docs/guide.md"
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T80 $t80_flag: without it the run needs a reconcile" "3" "$rc"
+    case "$out" in *"--take <rel>"*"--keep <rel>"*) pass "T80 $t80_flag: the reconcile help names --take and --keep" ;; *) fail "T80 $t80_flag: the reconcile help names --take and --keep" "got: $out" ;; esac
+    t80_args=("$t80_flag"); [ "$t80_flag" != --take ] || t80_args+=(docs/guide.md)
+    if [ "$t80_flag" != --take ]; then
+        out=$(run_upgrade --dry-run "$t80_flag" 2>&1)
+        case "$out" in *WRITE*docs/guide.md*"overwrites local edit"*) pass "T80 $t80_flag: the dry-run warns that a local edit is overwritten" ;; *) fail "T80 $t80_flag: the dry-run warns that a local edit is overwritten" "got: $out" ;; esac
+        assert_eq "T80 $t80_flag: the dry-run writes nothing" "$(sha_of_str 'my own note')" "$(sha_of "$V/docs/guide.md")"
+    fi
+    run_upgrade --yes "${t80_args[@]}" >/dev/null 2>&1; rc=$?
+    assert_eq "T80 $t80_flag: rc" "0" "$rc"
+    assert_eq "T80 $t80_flag: the template copy is taken" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+    assert_eq "T80 $t80_flag: the stamp advances" "1.1.0" "$(t53_stamp_version)"
+    assert_eq "T80 $t80_flag: the stamp records the template content" "sha256:$(sha_of "$T/docs/guide.md")" "$(stamp_field files docs/guide.md)"
+done
+
+kept_then_deleted_fixture t80k
+printf 'my own note\n' > "$V/docs/guide.md"
+ver "$T" 1.3.0; run_upgrade --yes --take-all >/dev/null 2>&1
+assert_eq "T80 --take-all leaves a still-valid keep decision alone" "$(sha_of_str 'my own note')" "$(sha_of "$V/docs/guide.md")"
+run_upgrade --yes --take docs/guide.md >/dev/null 2>&1; rc=$?
+assert_eq "T80 --take on an already-current vault rc" "0" "$rc"
+assert_eq "T80 --take overrides a keep, even on a current vault" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+assert_eq "T80 --take clears kept" "" "$(stamp_field kept docs/guide.md)"
+run_upgrade --yes --take docs/guide.md --keep docs/guide.md >/dev/null 2>&1; rc=$?
+assert_eq "T80 --take and --keep on one file is a usage error" "2" "$rc"
+
+T="$TMP/t80c-tmpl"; V="$TMP/t80c-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+printf '# Pointer\n' > "$T/CLAUDE.md"; printf '# My rules\n' > "$V/CLAUDE.md"
+mine=$(sha_of "$V/CLAUDE.md")
+run_upgrade --yes --take-all >/dev/null 2>&1; rc=$?
+assert_eq "T80 --take-all still withholds your own root CLAUDE.md" "3" "$rc"
+assert_eq "T80 your own root CLAUDE.md is byte-identical" "$mine" "$(sha_of "$V/CLAUDE.md")"
+run_upgrade --yes --take CLAUDE.md >/dev/null 2>&1
+assert_eq "T80 --take CLAUDE.md by name takes the template's" "$(sha_of "$T/CLAUDE.md")" "$(sha_of "$V/CLAUDE.md")"
+
+T="$TMP/t81-tmpl"; V="$TMP/t81-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/scripts/hooks" "$V/.claude"; stamp_vault "$V" "0.9.0"
+printf 'template-side stray\n' > "$T/scripts/hooks/mine.local.sh"; printf 'template-side stray\n' > "$T/CLAUDE.local.md"
+printf 'my hook\n' > "$V/scripts/hooks/mine.local.sh"; printf 'my rules\n' > "$V/CLAUDE.local.md"
+printf 'my untracked script\n' > "$V/scripts/mine.sh"; printf '{}\n' > "$V/.claude/settings.local.json"
+t81_mine() { cat "$V/scripts/hooks/mine.local.sh" "$V/CLAUDE.local.md" "$V/scripts/mine.sh" "$V/.claude/settings.local.json"; }
+t81_before="$(t81_mine)"
+run_upgrade --yes --take-all >/dev/null 2>&1; rc=$?
+assert_eq "T81 upgrade rc" "0" "$rc"
+assert_eq "T81 local override and untracked files survive untouched" "$t81_before" "$(t81_mine)"
+T81_REPO="$TMP/t81-ignore"; mkdir -p "$T81_REPO"; git -C "$T81_REPO" init -q; cp "$HERE/../.gitignore" "$T81_REPO/"
+for f in scripts/hooks/mine.local.sh scripts/mine.local CLAUDE.local.md; do
+    if git -C "$T81_REPO" check-ignore -q "$f"; then pass "T81 the template gitignore ignores $f"; else fail "T81 the template gitignore ignores $f" "not ignored"; fi
+done
+if git -C "$T81_REPO" check-ignore -q "30-Resources/printer.local.md"; then fail "T81 a note with .local in its name stays tracked" "ignored"; else pass "T81 a note with .local in its name stays tracked"; fi
+
+T="$TMP/t82-repo/templates/x"; V="$TMP/t82-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+t82_git() { git -C "$TMP/t82-repo" -c user.email=t@t -c user.name=t "$@"; }
+t82_git init -q; t82_git add -A; t82_git commit -qm v1
+run_upgrade --yes >/dev/null 2>&1
+printf '# template doc v2\n' > "$T/docs/guide.md"; t82_git commit -qam v2
+cp "$T/docs/guide.md" "$V/docs/guide.md"
+printf 'my env\n' > "$V/.env.example"
+printf '# template doc v3\n' > "$T/docs/guide.md"; ver "$T" 1.1.0; t82_git commit -qam v3
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T82 an older template copy and a real edit need a reconcile" "3" "$rc"
+assert_eq "T82 the older template copy is withheld" "$(sha_of_str '# template doc v2')" "$(sha_of "$V/docs/guide.md")"
+assert_eq "T82 the real edit is left alone" "$(sha_of_str 'my env')" "$(sha_of "$V/.env.example")"
+run_upgrade --yes --take-template >/dev/null 2>&1; rc=$?
+assert_eq "T82 --take-template rc" "0" "$rc"
+assert_eq "T82 --take-template resolves the older template copy" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
+
+T="$TMP/t83-repo/templates/x"; V="$TMP/t83-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+t83_git() { git -C "$TMP/t83-repo" -c user.email=t@t -c user.name=t "$@"; }
+t83_git init -q; t83_git add -A; t83_git commit -qm v1
+printf '# template doc v2\n' > "$T/docs/guide.md"; t83_git commit -qam v2
+cp "$T/docs/guide.md" "$V/docs/guide.md"
+run_upgrade --yes >/dev/null 2>&1
+t83_git show HEAD~1:templates/x/docs/guide.md > "$V/docs/guide.md"
+t83_mine=$(sha_of "$V/docs/guide.md")
+printf '# template doc v3\n' > "$T/docs/guide.md"; ver "$T" 1.1.0; t83_git commit -qam v3
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T83 a roll back to a version older than the last upgrade needs a reconcile" "3" "$rc"
+assert_eq "T83 the rolled-back file is left alone" "$t83_mine" "$(sha_of "$V/docs/guide.md")"
+run_upgrade --yes --take docs/./guide.md >/dev/null 2>&1; rc=$?
+assert_eq "T83 --take with a non-canonical path is a usage error" "2" "$rc"
+
+T="$TMP/t84-repo/templates/x"; V="$TMP/t84-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+t84_git() { git -C "$TMP/t84-repo" -c user.email=t@t -c user.name=t "$@"; }
+t84_git init -q; t84_git add -A; t84_git commit -qm a
+cp "$T/docs/guide.md" "$TMP/t84-a.md"
+run_upgrade --yes >/dev/null 2>&1
+printf '# template doc b\n' > "$T/docs/guide.md"; t84_git commit -qam b
+cp "$T/docs/guide.md" "$V/docs/guide.md"
+cp "$TMP/t84-a.md" "$T/docs/guide.md"; ver "$T" 1.1.0; t84_git commit -qam revert
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T84 with the template back at the installed content, a different copy needs a reconcile" "3" "$rc"
+assert_eq "T84 a possible deliberate roll back is left alone" "$(sha_of_str '# template doc b')" "$(sha_of "$V/docs/guide.md")"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi
