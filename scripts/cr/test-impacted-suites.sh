@@ -4025,6 +4025,10 @@ pxf scripts/lib/pv.sh $'MSG=\'tell node scripts/tools/targ.sh reviews locally\'\
 pxf scripts/test-pv.sh 'bash "$d/lib/pv.sh"'
 pxf scripts/lib/cs.sh $'CMD=\'tell bash scripts/tools/targ.sh check all\'\nprintf \'%s\\n\' "$($CMD)"\n. "$other"'
 pxf scripts/test-cs.sh 'bash "$d/lib/cs.sh"'
+pxf scripts/lib/lr.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlog_and_run $CMD\n. "$other"'
+pxf scripts/test-lr.sh 'bash "$d/lib/lr.sh"'
+pxf scripts/lib/nr.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\nlocal -n runner=CMD\n. "$other"'
+pxf scripts/test-nr.sh 'bash "$d/lib/nr.sh"'
 pxf scripts/lib/ep.sh $'CMD=\'tell scripts/tools/targ.sh check all\'\necho "$CMD"; $CMD\n. "$other"'
 pxf scripts/test-ep.sh 'bash "$d/lib/ep.sh"'
 pxf scripts/lib/semi.sh $'mode=ci;lib="$d/tools/dif"\n. "$lib"'
@@ -4041,6 +4045,8 @@ px_pv_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
 px_pv=$(px_is "$px_pv_range" --shell)
 if grepq "$px_pv" -Fx scripts/test-cs.sh; then pass "12916 a prose-shaped command run through a command substitution keeps its edge"; else fail "12916 command substitution use dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-ep.sh; then pass "12916 a printed variable that is also run after a separator keeps its edge"; else fail "12916 command-position use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-lr.sh; then pass "12916 a command-running log helper is not display-only"; else fail "12916 log_and_run use dropped: $px_pv"; fi
+if grepq "$px_pv" -Fx scripts/test-nr.sh; then pass "12916 a nameref alias of a prose variable keeps its edge"; else fail "12916 nameref alias dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-semi.sh; then pass "12916 a semicolon-separated assignment keeps its short-name edge"; else fail "12916 semicolon assignment dropped: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-dt.sh; then pass "12916 a message printed on a line with a command substitution keeps its edge"; else fail "12916 command-substitution line dropped: $px_pv"; fi
 if ! grepq "$px_pv" -Fx scripts/test-two.sh; then pass "12916 a second variable on the line does not widen the short-name scan"; else fail "12916 second variable widened the scan: $px_pv"; fi
@@ -4048,7 +4054,7 @@ if grepq "$px_pv" -Fx scripts/test-pv.sh; then pass "12916 a prose value moved o
 px_sent=$'scripts/test-sentinel.sh\n'
 px_sum=$(printf 'dropped 0\n%s' "$px_sent" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d ' ' -f 1)
 printf 'impacted-memo v1\nlines 1\nsha256 %s\ndropped 0\n---\n%s' "$px_sum" "$px_sent" > "$px_ent"
-px_hit1=$(px_is "$px_range" --shell); px_hit2=$(px_is "$px_range")
+px_hit1=$(px_is "$px_range" --shell) || fail "12916 cached --shell listing failed"; px_hit2=$(px_is "$px_range") || fail "12916 cached plain listing failed"
 if grepq "$px_hit1"$'\n'"$px_hit2" -Fx scripts/test-sentinel.sh; then pass "12916 a valid memo entry is served, not recomputed"; else fail "12916 memo hit recomputed instead of served"; fi
 rm -f "$px_ent"
 if [ -z "$(find "$px_memo" -maxdepth 1 -name '.tmp.*')" ]; then pass "12916 no temp file is left in the memo directory"; else fail "12916 memo temp file left behind"; fi
@@ -4057,7 +4063,7 @@ px_p1=$(cd "$PX" && HIMMEL_SUITES_LOCAL=1 HOME="$PX/home" HIMMEL_IMPACTED_MEMO=1
 px_p2=$(px_is --plan "$px_range" | sort)
 if grepq "$px_p1" 'HIMMEL_SUITES_LOCAL=1' && ! grepq "$px_p2" 'HIMMEL_SUITES_LOCAL=1' && [ "$px_p0" = "$px_p2" ]; then pass "12916 a HIMMEL_SUITES_LOCAL flip does not poison the memo (plan output is not cached)"; else fail "12916 plan poisoned: $px_p1 / $px_p2"; fi
 pxf scripts/tools/targ.sh $'# target\n# changed\n# again'
-git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ again"
+git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ again" || fail "12916 fixture commit failed"
 px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
 px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)

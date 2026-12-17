@@ -1018,10 +1018,11 @@ END {
         for (i = 1; i <= N; i++) {
             if (L[i] ~ /^[ \t]*#/) continue
             if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[ \\t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
             if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
-            if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log[A-Za-z_]*|print[A-Za-z_]*)[ \t]/) { print 1; exit }
+            if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log|log_info|log_warn|log_err|log_error|log_msg|log_debug|print)[ \t]/) { print 1; exit }
         }
     }
 }
