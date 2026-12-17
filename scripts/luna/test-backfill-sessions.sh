@@ -84,7 +84,7 @@ setup_projects_dir() {
 
     local slug
     local p="$repo_dir"
-    slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+    slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 
     local proj_dir="$proj_root/$slug"
     mkdir -p "$proj_dir"
@@ -104,7 +104,7 @@ setup_disabled_project() {
 
     local slug
     local p="$repo_dir"
-    slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+    slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 
     local proj_dir="$proj_root/$slug"
     mkdir -p "$proj_dir"
@@ -133,7 +133,7 @@ setup_short_project() {
 
     local slug
     local p="$repo_dir"
-    slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+    slug="$(printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 
     local proj_dir="$proj_root/$slug"
     mkdir -p "$proj_dir"
@@ -431,7 +431,7 @@ STATE8="$SB/state.json"
 mkdir -p "$VAULT8" "$REPO8" "$PROJ_ROOT8"
 
 _p8="$REPO8"
-SLUG8="$(printf '%s' "$_p8" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+SLUG8="$(printf '%s' "$_p8" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 
 PROJ_DIR8="$PROJ_ROOT8/$SLUG8"
 mkdir -p "$PROJ_DIR8"
@@ -493,7 +493,7 @@ STATE9="$SB/state.json"
 mkdir -p "$VAULT9" "$REPO9" "$PROJ_ROOT9"
 
 _p9="$REPO9"
-SLUG9="$(printf '%s' "$_p9" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+SLUG9="$(printf '%s' "$_p9" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 PROJ_DIR9="$PROJ_ROOT9/$SLUG9"
 mkdir -p "$PROJ_DIR9" "$REPO9/.claude"
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT9" > "$REPO9/.claude/end-session-wiki.json"
@@ -940,7 +940,7 @@ STATE16="$SB/state.json"
 mkdir -p "$VAULT16" "$REPO16" "$PROJ_ROOT16"
 
 _p16="$REPO16"
-SLUG16="$(printf '%s' "$_p16" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+SLUG16="$(printf '%s' "$_p16" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 PROJ_DIR16="$PROJ_ROOT16/$SLUG16"
 mkdir -p "$PROJ_DIR16"
 
@@ -1382,7 +1382,7 @@ LIVE29="$VAULT29/sessions/2026/06/2026-06-20-1830-repo-feat-branch.md"
 write_content_note "$LIVE29" "test-session-normal-001"
 
 _p29="$REPO29"
-SLUG29="$(printf '%s' "$_p29" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}')"
+SLUG29="$(printf '%s' "$_p29" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 _cwd_escaped29="$(printf '%s' "$REPO29" | sed 's|\\|\\\\|g; s|/|\\/|g')"
 sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped29|g; s|test-session-normal-001|test-session-normal-777|g" \
     "$FIXTURE_DIR/fixture-normal.jsonl" > "$PROJ_ROOT29/$SLUG29/test-session-normal-777.jsonl"
@@ -2396,6 +2396,37 @@ out43="$(run_agy43 "$AGY43D" --dry-run)" || rc43=$?
 if [ "$rc43" -eq 0 ]; then pass "acp(no summaries db): exits 0"; else fail "acp(no summaries db): exited $rc43" "$out43"; fi
 assert_contains "acp(no summaries db): fails closed" "backfill[antigravity]: new=0" "$out43"
 assert_contains "acp(no summaries db): scope-skip=1" "scope-skip=1" "$out43"
+
+echo ""
+echo "Case 44: Linux project folder keeps its leading dash (--project, default scope, missing folder)"
+
+SB="$TMP_ROOT/case44"
+VAULT44="$SB/vault"
+REPO44="$SB/repo"
+PROJ_ROOT44="$SB/projects"
+mkdir -p "$VAULT44" "$REPO44/.claude" "$PROJ_ROOT44"
+git init -q "$REPO44"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT44" > "$REPO44/.claude/end-session-wiki.json"
+
+PROJ_DIR44="$PROJ_ROOT44/$(printf '%s' "$REPO44" | sed 's/[^a-zA-Z0-9]/-/g')"
+mkdir -p "$PROJ_DIR44"
+_cwd_escaped44="$(printf '%s' "$REPO44" | sed 's|\\|\\\\|g; s|/|\\/|g')"
+sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped44|g" "$FIXTURE_DIR/fixture-normal.jsonl" \
+    > "$PROJ_DIR44/session-dash-001.jsonl"
+
+out44=$(bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" --project "$REPO44" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "leading-dash: --project counts the transcript" "backfill: new=1 " "$out44"
+assert_not_contains "leading-dash: --project reports no missing folder" "project folder not found" "$out44"
+
+out44=$(cd "$REPO44" && bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "leading-dash: default scope counts the transcript" "backfill: new=1 " "$out44"
+
+out44=$(bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" --project "$SB/absent" \
+    --project "$REPO44" --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+assert_contains "missing folder: summary says so" "backfill: project folder not found for 1 --project path(s)" "$out44"
+assert_contains "missing folder: the other project is still counted" "backfill: new=1 " "$out44"
 
 echo ""
 echo "===================================="
