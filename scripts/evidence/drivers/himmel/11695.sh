@@ -23,7 +23,10 @@ printf 'ROUTE: design\n\n# ABC-1 a ticket\n' >"$w/brief.md"
 echo "exit 0" >"$w/lint.sh"
 
 export HIMMEL_ROUTE_TABLE="$w/table.json" ROUTE_SPARE_READING_FILE="$w/reading" HIMMEL_ROUTE_LEDGER="$w/ledger.jsonl" HIMMEL_CLAUDE_LANE=""
-export LAUNCH_PREFLIGHT_LINT="$w/lint.sh" LAUNCH_PREFLIGHT_GH=/bin/true LAUNCH_PREFLIGHT_JIRA_DONE=/bin/false LAUNCH_PREFLIGHT_NO_FETCH=1
+export LAUNCH_PREFLIGHT_LINT="$w/lint.sh"
+export LAUNCH_PREFLIGHT_GH=/bin/true
+export LAUNCH_PREFLIGHT_JIRA_DONE=/bin/false
+export LAUNCH_PREFLIGHT_NO_FETCH=1
 
 check() {
     local rc=0 out before after

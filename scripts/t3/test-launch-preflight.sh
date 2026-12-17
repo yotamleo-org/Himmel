@@ -74,6 +74,10 @@ unset LAUNCH_PREFLIGHT_JIRA_DONE LAUNCH_PREFLIGHT_REMAINDER JIRA_MODE GH_MODE
 export GH_LOG="$T/gh.log" JIRA_LOG="$T/jira.log"
 must() { "$@" || { echo "FAIL - setup: $*"; fails=$((fails+1)); }; }
 export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_JIRA_CLI="$T/jira-cli.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
+mkdir -p "$T/router/scripts/himmelctl"
+must cp -R "$HERE/../lanes" "$HERE/../lib" "$HERE/../hooks" "$HERE/../guardrails" "$HERE/../models" "$HERE/../ci" "$T/router/scripts/"
+must cp -R "$HERE/../himmelctl/lib" "$T/router/scripts/himmelctl/"
+export LAUNCH_PREFLIGHT_ROUTE="$T/router/scripts/lanes/route.mjs"
 
 brief() {
     local f="$T/$1.md"; shift
