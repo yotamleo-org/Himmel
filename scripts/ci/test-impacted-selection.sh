@@ -329,6 +329,7 @@ scripts/test-uninstall-real-home-callers.sh|real tree, selected by the content_r
 scripts/cr/test-pr-check-run.sh|real tree, selected by the scripts/*.sh scan_roots row
 scripts/test-check-plugin-drift.sh|real tree, selected by the *package.json scan_roots row
 scripts/cr/test-pr-check-rounds.sh|fixture root, not the repo tree
+scripts/hooks/test-block-unbounded-tmp-walk.sh|fixture payloads only, never walks the repo tree
 scripts/handover/chief-kit/test-go.sh|fixture root, not the repo tree
 scripts/handover/chief/test-chief-b.sh|fixture root, not the repo tree
 scripts/handover/chief/test-chief.sh|fixture root, not the repo tree
