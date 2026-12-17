@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: pr-check-prepublish.sh check fails fast on cheap checks before any suite or ShellCheck, never runs the local CodeRabbit or the advisory ready-check, queues 60 seconds by default for a suite slot and then defers explicitly, bounds git fetch with a timeout, and writes a v2 certificate while verify still accepts v1 and v2 only at the exact head
+# evidence: pr-check-prepublish.sh check fails fast on cheap checks before any suite or ShellCheck, never runs the local CodeRabbit or the advisory ready-check, queues 60 seconds by default for a suite slot and then defers explicitly, bounds git fetch to 30 seconds before any certificate is dropped, preflights each required driver for one mutate header, writes a v2 certificate, and at verify refuses evidence ci until the default branch defines evidence-verify, checks the PR title and body hashes, and does not re-run the range gates over a certified head
 # verify: fix
 # mutate: scripts/cr/pr-check-prepublish.sh:162
 set -u
@@ -19,6 +19,8 @@ grep -qF "SUITE_LOCK_WAIT=\"\${SUITE_LOCK_WAIT:-60}\"" "$tool" || fail "the suit
 
 echo "3. git fetch is bounded"
 grep -qF "timeout \"\$net_timeout\" git fetch" "$tool" || fail "git fetch has no timeout"
+grep -qF "PREPUBLISH_NET_TIMEOUT:-30" "$tool" || fail "the fetch bound is not 30 seconds"
+grep -qF "evidence-verify" "$tool" || fail "verify does not gate evidence ci on the evidence-verify job"
 
 echo "4. bash scripts/cr/test-pr-check-prepublish.sh"
 out="$(bash scripts/cr/test-pr-check-prepublish.sh 2>&1)"

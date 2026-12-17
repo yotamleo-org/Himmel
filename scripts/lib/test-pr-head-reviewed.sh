@@ -18,7 +18,10 @@ tip=$(git rev-parse HEAD)
 printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$tip" > .git/cr-critic-scores.jsonl
 cat > "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" <<'STUB'
 if [ "$1" = active ]; then [ -f .git/active ] || exit 3; exit 0; fi
-[ "$*" = "verify --branch topic --tip $(git rev-parse HEAD) --record-only" ] && [ -f .git/certificate ]
+case "$*" in
+    "verify --branch topic --tip $(git rev-parse HEAD) --record-only"|"verify --branch topic --tip $(git rev-parse HEAD) --record-only --title-file $PWD/t.txt --body-file $PWD/b.md") [ -f .git/certificate ] ;;
+    *) exit 1 ;;
+esac
 STUB
 reviewed() { pr_head_reviewed "$PWD" "$PWD/.git" "$tip"; }
 reviewed
@@ -26,6 +29,9 @@ touch .git/active
 if reviewed; then echo "FAIL uncertified publication"; exit 1; fi
 touch .git/certificate
 reviewed
+: > t.txt
+: > b.md
+pr_head_reviewed "$PWD" "$PWD/.git" "$tip" t.txt b.md || { echo "FAIL title and body files not passed to verify"; exit 1; }
 git checkout -q --detach
 if reviewed; then echo "FAIL detached publication"; exit 1; fi
 git remote set-url origin https://github.com/yotamleo-org/himmel-voice.git

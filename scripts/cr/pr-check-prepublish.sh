@@ -37,8 +37,8 @@ branch=$(git symbolic-ref --quiet --short HEAD) || die "need a named branch"
 export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
-net_timeout=${PREPUBLISH_NET_TIMEOUT:-120}
-case "$net_timeout" in ""|*[!0-9]*|0) net_timeout=120 ;; esac
+net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
+case "$net_timeout" in ""|*[!0-9]*|0) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
@@ -270,14 +270,24 @@ evidence_key() {
         *) fail evidence "unreadable input" "check $key Proof"; return ;;
     esac
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
+    evidence_header "$key"
+}
+evidence_header() {
+    local key=$1 project drv header
+    project=$(printf '%s' "${key%%-*}" | tr '[:upper:]' '[:lower:]')
+    drv=scripts/evidence/drivers/$project/${key#*-}.sh
+    if ! git cat-file -e "$tip:$drv" 2>/dev/null; then fail evidence "no driver" "add a driver for $key"; return; fi
+    header=$(git show "$tip:$drv" | awk '
+        !/^#/ {exit}
+        /^# mutate:/ {n++; v=$0; sub(/^# mutate:[ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)}
+        END {if (n==1 && v ~ /^[A-Za-z0-9_.\/-]+:[1-9][0-9]*$/) print v}') || header=""
+    if [ -z "$header" ]; then fail evidence "no mutate header" "give $drv one '# mutate: <path>:<line>' header line"; return; fi
+    if ! git cat-file -e "$tip:${header%:*}" 2>/dev/null; then fail evidence "mutate path missing" "$drv names ${header%:*}, absent at this head"; return; fi
+    if [ -n "$mutate" ] && [ "$mutate" != "$header" ]; then fail evidence "mutate differs" "--mutate $mutate must equal the driver header $header"; fi
 }
 evidence_run() {
-    local key=$1 project side ref expect
+    local key=$1 side ref expect
     if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
-    project=$(printf '%s' "${key%%-*}" | tr '[:upper:]' '[:lower:]')
-    if ! git cat-file -e "$tip:scripts/evidence/drivers/$project/${key#*-}.sh" 2>/dev/null; then
-        fail evidence "no driver" "add a driver for $key"; return
-    fi
     if [ -z "$mutate" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
     evidence_status=0
     for side in before after mutant; do
@@ -339,8 +349,8 @@ check() {
     checking=1
     # shellcheck disable=SC1091
     . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
-    if [ -e "$cert" ] && [ "$(sed -n '3s/^head //p' "$cert")" != "$tip" ]; then rm -f "$cert" || die "cannot invalidate certificate"; fi
     timeout "$net_timeout" git fetch origin "$db" || die "fetch failed or timed out after ${net_timeout}s"
+    if [ -e "$cert" ] && [ "$(sed -n '3s/^head //p' "$cert")" != "$tip" ]; then rm -f "$cert" || die "cannot invalidate certificate"; fi
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
     mkdir -p "${cert%/*}" || die "no record directory"
@@ -412,13 +422,15 @@ write_certificate() {
 
 refuse() { echo "REFUSED $1"; failed=1; }
 verify() {
-    local requested="" record_only=0 cert_head
+    local requested="" record_only=0 cert_head title="" body="" want_t want_b
     branch=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --branch) branch=${2:-}; shift 2 || die "missing branch" ;;
             --tip) requested=${2:-}; shift 2 || die "missing tip" ;;
             --record-only) record_only=1; shift ;;
+            --title-file) title=${2:-}; shift 2 || die "missing title file" ;;
+            --body-file) body=${2:-}; shift 2 || die "missing body file" ;;
             *) die "unknown argument $1" ;;
         esac
     done
@@ -447,6 +459,19 @@ verify() {
         {bad=1}
         END {exit (bad || NR!=12)}
     ' "$cert"; then refuse invalid-format; fi
+    if [ "$(sed -n '10p' "$cert")" = "step evidence ci" ] &&
+        ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
+        refuse evidence-ci-unavailable
+    fi
+    if [ -n "$title$body" ]; then
+        [ -f "$title" ] && [ -f "$body" ] || die "supply both --title-file and --body-file"
+        # shellcheck disable=SC1091
+        . "$anchor/lib/sha256-bin.sh" || exit 2
+        want_t=$(sed -n '5p' "$cert" | cut -d ' ' -f 2)
+        want_b=$(sed -n '5p' "$cert" | cut -d ' ' -f 3)
+        [ "$(sha256_hex "$title")" = "$want_t" ] || refuse title-changed
+        [ "$(sha256_hex "$body")" = "$want_b" ] || refuse body-changed
+    fi
     [ "$(sed -n '2p' "$cert")" = "branch $branch" ] || refuse wrong-branch
     cert_head=$(sed -n '3s/^head //p' "$cert")
     [ "$cert_head" = "$tip" ] || refuse stale-head
@@ -458,8 +483,6 @@ verify() {
     fi
     if [ "$failed" = 0 ] && [ "$record_only" = 0 ]; then
         clean || { refuse dirty; exit 1; }
-        ranges
-        [ "$failed" = 0 ] || refuse range-gates
         review || refuse review
     fi
     exit "$failed"

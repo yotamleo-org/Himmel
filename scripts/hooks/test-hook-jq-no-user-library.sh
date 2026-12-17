@@ -232,7 +232,6 @@ scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create
 scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:96
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:153
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:288
-scripts/handover/chief-kit/ready-check.sh	text	scripts/cr/pr-check-prepublish.sh:301
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
