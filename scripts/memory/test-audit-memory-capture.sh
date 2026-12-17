@@ -189,6 +189,11 @@ assert_lacks "A10 nothing from the secret-named note or the symlink target" "sen
 assert_lacks "A10 an unopened note is not listed as modified unknown" "modified unknown" "$ST_OUT"
 chmod 600 "$D/api-token.md"
 
+D="$(ms a11)"; printf -- '[x](sentinel-index-a11.md)\n' > "$SB/a11-target"; ln -s "$SB/a11-target" "$D/MEMORY.md"
+st "$D" --structure
+assert_rc "A11 a symlinked MEMORY.md is not followed (exit 2)" 2 "$ST_RC"
+assert_lacks "A11 nothing from the symlink target" "sentinel" "$ST_OUT"
+
 st "$SB/no-such-store" --structure; assert_rc "A8 --structure on a missing dir exits 2" 2 "$ST_RC"
 st "$SB/no-such-store"; assert_rc "A8 plain audit on a missing dir exits 2" 2 "$ST_RC"
 

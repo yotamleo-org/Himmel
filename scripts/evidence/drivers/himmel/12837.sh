@@ -14,6 +14,7 @@ git -C "$work/vault" init -q
 unset MEMDIR CLAUDE_CONFIG_DIR
 export HOME="$work/home" CLAUDE_DIR="$work/claude" LUNA_VAULT_PATH="$work/luna"
 store="$(cd "$work/repo" && . "$tree/scripts/lib/memory-slug.sh" && memory_resolve_memdir)"
+case "$store" in "$work"/home/*) ;; *) echo "EVIDENCE-CLAIM fails: the fixture store is not under the scratch home"; exit 1 ;; esac
 mkdir -p "$store"
 
 ok=1

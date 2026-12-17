@@ -2641,6 +2641,8 @@ ln -s "$REPO_ROOT/scripts" "$t/repo/scripts"
 git -C "$t/repo" init -q; git -C "$t/vault" init -q
 c139_store() { ( cd "$1" && env -u CLAUDE_CONFIG_DIR HOME="$t/home" bash -c ". \"\$1\" && memory_resolve_memdir" _ "$REPO_ROOT/scripts/lib/memory-slug.sh" ); }
 store="$(c139_store "$t/repo")"; other="$(c139_store "$t/vault")"
+case "$store" in "$t"/home/*) ;; *) fail "C139: the fixture store is not under the scratch home: '$store'"; exit 1 ;; esac
+case "$other" in "$t"/home/*) ;; *) fail "C139: the vault fixture store is not under the scratch home: '$other'"; exit 1 ;; esac
 mkdir -p "$store" "$other"
 c139_run() { ( cd "$1" && env -u MEMDIR -u CLAUDE_CONFIG_DIR LUNA_VAULT_PATH="${2-$t/luna}" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$t/repo" --only C139 --no-color 2>&1 ); }
 c139_seed() { printf -- '- [a](a.md) — hook\n' > "$store/MEMORY.md"; printf 'sentinel-body-c139\n' > "$store/a.md"; }

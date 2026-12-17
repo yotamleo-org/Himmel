@@ -33,6 +33,10 @@ if [ ! -d "$MEMDIR" ]; then
     printf 'memory-capture audit: memory dir not found: %s\n' "$MEMDIR" >&2
     exit 2
 fi
+if [ "$MODE" = structure ] && [ -L "$MEMDIR/MEMORY.md" ]; then
+    printf 'memory-capture audit: MEMORY.md is a symlink and --structure does not follow symlinks: %s\n' "$MEMDIR" >&2
+    exit 2
+fi
 LOG="${MEMORY_CAPTURE_LOG:-$MEMDIR/.capture-log.jsonl}"
 LINE_MAX="${MEMORY_LINE_MAX:-200}"
 LINE_CEIL="${MEMORY_LINE_CEIL:-60}"
