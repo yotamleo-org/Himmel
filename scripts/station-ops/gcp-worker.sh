@@ -389,6 +389,7 @@ cmd_status() {
 }
 
 cmd_stop() {
+    [ "$DRY" -eq 1 ] || require_worker_label
     run compute instances stop "$NAME" --project="$PROJECT" --zone="$ZONE"
 }
 
