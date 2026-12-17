@@ -30,6 +30,17 @@ exit 0
 STUB
 chmod +x "$w/send" "$w/launcher"
 
+root=$PWD
+repo="$w/repo"
+mkdir -p "$repo/scripts/station-ops" "$repo/scripts/himmelctl/lib" "$repo/scripts/lanes"
+cp "$root/$src" "$repo/$src"
+cp "$root/scripts/himmelctl/lib/bypass-flags.json" "$repo/scripts/himmelctl/lib/"
+cp "$root/scripts/lanes/routing-table.json" "$repo/scripts/lanes/"
+[ ! -f "$root/scripts/station-ops/bypass-flag-tiers.tsv" ] || cp "$root/scripts/station-ops/bypass-flag-tiers.tsv" "$repo/scripts/station-ops/"
+ln -s "$root/scripts/lib" "$repo/scripts/lib"
+ln -s "$root/scripts/handover" "$repo/scripts/handover"
+{ git -C "$repo" init -q && git -C "$repo" add -A && git -C "$repo" -c user.name=ev -c user.email=ev@example.com commit -q -m seed; } || { echo "setup: no seed repository"; exit 2; }
+
 until_day=$(date -u -d '+3 days' +%F 2> /dev/null || date -u -v+3d +%F) # gnu-ok: BSD date fallback on the right
 week=604800
 
@@ -42,7 +53,7 @@ start() {
     : > "$d/sent"
     env EV_DIR="$d" BYPASSD_SEND="$w/send" BYPASSD_LAUNCHER="$w/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         BYPASSD_RENEW_WINDOW=400000 BRIDGE_ROOT="$d/bridge" TELEGRAM_ACCESS_PATH="$d/access.json" XDG_RUNTIME_DIR="$d/run" \
-        bash "$src" --bucket "$d/bucket" --until "$until_day" --renew "$2" > "$d/daemon.out" 2>&1 &
+        bash "$repo/$src" --bucket "$d/bucket" --until "$until_day" --renew "$2" > "$d/daemon.out" 2>&1 &
     dpid=$!
 }
 stop() { touch "$q/stop"; wait "$dpid" 2> /dev/null; dpid=""; }
