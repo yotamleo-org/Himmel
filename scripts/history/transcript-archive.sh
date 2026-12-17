@@ -19,13 +19,14 @@ DRY=0
 usage() { echo "Usage: transcript-archive.sh --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]" >&2; exit 2; }
 die() { echo "transcript-archive: $1" >&2; exit 2; }
 is_pos_int() { case "$1" in ''|*[!0-9]*|0*) return 1 ;; esac; }
+needs_value() { [ "$1" -ge 2 ] && case "$2" in ''|-*) return 1 ;; esac; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --source) [ $# -ge 2 ] || usage; SRC="$2"; shift 2 ;;
-        --dest) [ $# -ge 2 ] || usage; DEST="$2"; shift 2 ;;
-        --older-than) [ $# -ge 2 ] || usage; DAYS="$2"; shift 2 ;;
-        --budget-seconds) [ $# -ge 2 ] || usage; BUDGET="$2"; shift 2 ;;
+        --source) needs_value $# "${2:-}" || usage; SRC="$2"; shift 2 ;;
+        --dest) needs_value $# "${2:-}" || usage; DEST="$2"; shift 2 ;;
+        --older-than) needs_value $# "${2:-}" || usage; DAYS="$2"; shift 2 ;;
+        --budget-seconds) needs_value $# "${2:-}" || usage; BUDGET="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         *) usage ;;
     esac
@@ -47,6 +48,9 @@ real_path() {
     printf '%s%s\n' "$(cd -P "$p" && pwd)" "$rest"
 }
 
+case "/$DEST/" in
+    */../*) die "--dest must not contain .." ;;
+esac
 SRC="$(cd -P "$SRC" && pwd)" || die "cannot enter source"
 DEST="$(real_path "$DEST")" || die "cannot resolve destination"
 case "$DEST/" in
@@ -66,11 +70,15 @@ WORK="$(mktemp -d "$ROOT/transcript-archive.XXXXXX")" || die "cannot create scra
 trap 'rm -rf "$WORK"' EXIT
 
 LEDGER="$DEST/ledger.tsv"
+[ ! -L "$LEDGER" ] || die "$LEDGER is a symbolic link; remove it or pick another destination"
 NOW="$(date +%s)"
 
 : > "$WORK/all.tsv"
 skipped_name=0
 n_scanned=0
+scan_incomplete=0
+find -P "$SRC" -mindepth 2 -type d -name memory -prune -o -type f -name '*.jsonl' -print0 > "$WORK/found0" || scan_incomplete=1
+sort -z "$WORK/found0" > "$WORK/sorted0" || die "cannot sort the transcript list"
 while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"
     case "$rel" in
@@ -84,17 +92,21 @@ while IFS= read -r -d '' f; do
     printf '%s\t%s\t%s\n' "$rel" "${fields% *}" "${fields#* }" >> "$WORK/all.tsv"
     n_scanned=$((n_scanned + 1))
     [ $((n_scanned % 2000)) -ne 0 ] || echo "scanning: $n_scanned transcripts so far"
-done < <(find -P "$SRC" -mindepth 2 -type d -name memory -prune -o -type f -name '*.jsonl' -print0 | sort -z)
+done < "$WORK/sorted0"
 echo "scanned $n_scanned transcripts under $SRC"
+[ "$scan_incomplete" -eq 0 ] || echo "WARNING: part of the store could not be read, so this list is incomplete"
 [ "$skipped_name" -eq 0 ] || echo "skipped $skipped_name file(s) whose name holds a tab or newline"
 
 CUT=$((NOW - DAYS * 86400))
 : > "$WORK/done.tsv"
 [ ! -f "$LEDGER" ] || awk -F'\t' 'NF >= 4 { last[$1] = $2 "\t" $3 } END { for (k in last) print k "\t" last[k] }' "$LEDGER" > "$WORK/done.tsv"
-awk -F'\t' -v cut="$CUT" '
+: > "$WORK/have.txt"
+[ ! -d "$DEST" ] || find -P "$DEST" -type f -name '*.zst' -print > "$WORK/have.txt" 2>/dev/null
+awk -F'\t' -v cut="$CUT" -v dest="$DEST/" '
     FILENAME == ARGV[1] { done[$1] = $2 "\t" $3; next }
-    $3 <= cut && done[$1] != $2 "\t" $3 { print }
-' "$WORK/done.tsv" "$WORK/all.tsv" > "$WORK/cand.tsv"
+    FILENAME == ARGV[2] { have[substr($0, length(dest) + 1)] = 1; next }
+    $3 <= cut && !(done[$1] == $2 "\t" $3 && ($1 ".zst") in have) { print }
+' "$WORK/done.tsv" "$WORK/have.txt" "$WORK/all.tsv" > "$WORK/cand.tsv"
 TOTAL="$(wc -l < "$WORK/cand.tsv" | tr -d ' ')"
 
 human() {
@@ -132,12 +144,14 @@ if [ "$DRY" -eq 1 ]; then
     else
         echo "estimate: none (nothing selected to sample)"
     fi
-    echo "dry run: nothing was written"
+    echo "dry run: nothing was written to the destination or the source"
+    [ "$scan_incomplete" -eq 0 ] || exit 1
     exit 0
 fi
 
 if [ "$TOTAL" -eq 0 ]; then
     echo "nothing to copy: no transcript older than $DAYS days is missing from $DEST"
+    [ "$scan_incomplete" -eq 0 ] || exit 1
     exit 0
 fi
 
@@ -150,6 +164,8 @@ failed=0
 raw_done=0
 zst_done=0
 partial=0
+changed=0
+SECONDS=0
 while IFS=$'\t' read -r rel size mtime; do
     if [ "$SECONDS" -ge "$BUDGET" ]; then
         partial=1
@@ -172,7 +188,7 @@ while IFS=$'\t' read -r rel size mtime; do
     now_fields="$(stat_fields "$src" 2>/dev/null)" || now_fields=""
     if [ "$now_fields" != "$size $mtime" ]; then
         echo "[$i/$TOTAL] CHANGED $rel while copying, left for the next run"
-        rm -f "$tmp"; continue
+        rm -f "$tmp"; changed=$((changed + 1)); continue
     fi
     csize="$(wc -c < "$tmp" | tr -d ' ')"
     mv -f -- "$tmp" "$out" || { echo "[$i/$TOTAL] FAILED $rel: cannot place the copy"; rm -f "$tmp"; failed=$((failed + 1)); continue; }
@@ -183,11 +199,12 @@ while IFS=$'\t' read -r rel size mtime; do
     echo "[$i/$TOTAL] copied $rel ($(human "$size") -> $(human "$csize"))"
 done < "$WORK/cand.tsv"
 
-echo "copied $copied this run: $(human "$raw_done") raw -> $(human "$zst_done") compressed, $failed failed"
+echo "copied $copied this run: $(human "$raw_done") raw -> $(human "$zst_done") compressed, $failed failed, $changed changed while copying"
+[ "$changed" -eq 0 ] || partial=1
 if [ "$partial" -eq 1 ]; then
     echo "PARTIAL, run again"
     exit 3
 fi
-[ "$failed" -eq 0 ] || exit 1
+[ "$failed" -eq 0 ] && [ "$scan_incomplete" -eq 0 ] || exit 1
 echo "done"
 exit 0

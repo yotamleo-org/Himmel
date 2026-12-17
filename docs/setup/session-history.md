@@ -45,12 +45,14 @@ subagent transcripts) older than an age you choose. It does not copy the
 other things the sweep also deletes: large tool outputs
 (`tool-results/`), file snapshots, plans, or debug logs. If you return to the
 default without a copy, every transcript older than the period is lost at the
-next sweep.
+next sweep (Claude Desktop and Cowork sessions are the exception described
+above).
 
 Transcripts are plain text and can hold anything that passed through a tool,
 such as file contents or a pasted key. The copy holds the same text, so treat
-the archive folder like the originals: the script creates it readable by you
-only. Keep it somewhere you would keep the transcripts.
+the archive folder like the originals: the script asks for owner-only
+permissions (`umask 077`), though a parent folder with default access rules can
+still widen them. Keep it somewhere you would keep the transcripts.
 
 ## Two ways to keep history
 
@@ -71,25 +73,33 @@ You need `zstd`. The commands below run from the Himmel checkout.
 **1. See what you have, and change nothing.**
 
 ```bash
-bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 30 --dry-run
+bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 20 --dry-run
 ```
+
+The age is a few days lower than Claude Code's default of 30, on purpose:
+Claude Code does not say how it judges age, so a margin keeps a session it
+counts as old but whose file was touched later inside the copy. Use a margin
+that fits the number of days you keep.
 
 It prints, per age band, the number of transcripts, their size, and an
 estimate of the compressed size, then the totals for the age you chose. The
 estimate comes from compressing up to 20 of your transcripts in memory.
-Nothing is written.
+Nothing is written to your archive folder or to the transcript store.
 
 **2. Copy.**
 
 ```bash
-bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 30
+bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 20
 ```
 
 It copies one transcript at a time, checks each copy, and prints a line per
 file. It stops after `--budget-seconds` (default 240) with `PARTIAL, run again`
 and exit code 3. Run the same command again to continue; files already copied
-are skipped, and a file that changed since is copied again. Exit code 1 means a
-copy failed its check: it is not recorded and the next run retries it.
+are skipped, and a file that changed since is copied again. A file that changes
+while it is being copied is left for the next run, and the run ends with
+`PARTIAL, run again`. Exit code 1 means a copy failed its check, the copy could
+not be recorded, or part of the store could not be read: nothing failed is
+recorded as done, and the next run retries it.
 
 The record of what was copied is `ledger.tsv` in the archive folder. The
 archive holds one `.zst` file per transcript under the same project folder name.

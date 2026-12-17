@@ -18,6 +18,7 @@ trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_TMP_ROOT="$ROOT"
 REAL_ZSTD="$(command -v zstd)" || { echo "zstd is missing"; exit 1; }
 export REAL_ZSTD
+unset SHIM_SLEEP SHIM_CORRUPT SHIM_TOUCH
 
 SRC="$WORK/store"
 DEST="$WORK/archive"
@@ -89,6 +90,14 @@ out="$(run --source "$SRC" --dest "$WORK/srclink/archive")"; rc=$?
 [ "$rc" -eq 2 ] && pass "dest through a symlink into the source refused" || fail "symlinked dest rc=$rc"
 out="$(run --source "$SRC")"; rc=$?
 [ "$rc" -eq 2 ] && pass "missing --dest is a usage error" || fail "no dest rc=$rc"
+out="$(cd "$WORK" && run --source "$SRC" --dest --dry-run)"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$WORK/--dry-run" ] && pass "a flag is never taken as the --dest value" || fail "flag taken as a value, rc=$rc"
+out="$(run --source "$SRC" --dest "$WORK/outside/nope/../../store/archive")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q 'must not contain' <<< "$out" && pass "a .. in --dest is refused" || fail "dotdot dest rc=$rc"
+mkdir -p "$WORK/linkdest"
+ln -s "$SRC/proj-a/old1.jsonl" "$WORK/linkdest/ledger.tsv"
+out="$(run --source "$SRC" --dest "$WORK/linkdest")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q 'symbolic link' <<< "$out" && pass "a symlinked ledger is refused" || fail "symlinked ledger rc=$rc"
 out="$(run --source "$SRC" --dest "$DEST" --older-than 0)"; rc=$?
 [ "$rc" -eq 2 ] && pass "--older-than 0 refused" || fail "older-than 0 rc=$rc"
 [ "$(snapshot)" = "$before" ] && pass "source untouched by refusals" || fail "source changed by refusals"
@@ -134,6 +143,13 @@ out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
 out="$(run --source "$SRC" --dest "$DEST")"
 grep -q 'nothing to copy' <<< "$out" && pass "then it is skipped again" || fail "re-copied twice"
 
+echo "== an archive file deleted after the copy is copied again"
+rm -f "$DEST/proj-b/old4.jsonl.zst"
+out="$(run --source "$SRC" --dest "$DEST" --dry-run)"
+grep -q 'selected: 1 transcript' <<< "$out" && pass "dry run counts the missing copy as not yet copied" || fail "missing copy not noticed: $out"
+out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q 'copied proj-b/old4.jsonl' <<< "$out" && [ -f "$DEST/proj-b/old4.jsonl.zst" ] && pass "the missing copy is made again" || fail "missing copy not restored (rc=$rc): $out"
+
 echo "== budget cut and resume"
 build_store
 before="$(snapshot)"
@@ -161,6 +177,7 @@ out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
 echo "== a file that changes while copying is left for the next run"
 build_store
 out="$(SHIM_TOUCH=old3 run --source "$SRC" --dest "$DEST")"; rc=$?
+[ "$rc" -eq 3 ] && grep -q 'PARTIAL, run again' <<< "$out" && pass "reported as partial, exit 3" || fail "changed file not reported as partial (rc=$rc)"
 grep -q 'CHANGED proj-a/old3.jsonl' <<< "$out" && ! grep -q '^proj-a/old3.jsonl	' "$DEST/ledger.tsv" && [ ! -e "$DEST/proj-a/old3.jsonl.zst" ] && pass "not recorded" || fail "recorded a file that changed mid-copy: $out"
 
 echo "== no model or network use"
