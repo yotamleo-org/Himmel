@@ -39,6 +39,7 @@ row="$(grep -F -- "id: 'graphmap', req: 'vault', d:" "$guide")" || fail "the ins
 echo "installer page row: $row"
 case "$row" in
     *[Ww]eekly*) fail "the installer page graphmap row says weekly" ;;
+    *"luna/himmel"*) fail "the installer page graphmap row still says the luna and himmel graphs are both refreshed" ;;
 esac
 for want in "hourly free structural (AST)" "daily semantic refresh" "luna graph is opt-in"; do
     case "$row" in
