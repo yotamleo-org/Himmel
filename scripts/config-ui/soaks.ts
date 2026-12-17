@@ -61,7 +61,7 @@ function shadowItem(status: Record<string, any>, shadow: Record<string, any>, ov
   const drops = count(spool.drop), overflow = count(spool.overflow);
   const active = String(shadow.active ?? status.active ?? "ok");
   const since = typeof shadow.clean_since === "string" ? Date.parse(shadow.clean_since) : NaN;
-  const elapsedMs = Number.isFinite(since) && now >= since ? now - since : 0;
+  const elapsedMs = shadow.state === "running" && Number.isFinite(since) && now >= since ? now - since : 0;
   const causes: string[] = [];
   if (unexplained) causes.push(`${plural(unexplained, "unexplained shadow difference")}: explain each with \`himmel-state shadow explain <class> <subject> <reason>\``);
   if (gaps) causes.push(plural(gaps, "open observation gap"));
@@ -77,7 +77,7 @@ function shadowItem(status: Record<string, any>, shadow: Record<string, any>, ov
   }
   causes.push(...clock);
   const errors = losses + gaps + clock.length + (active !== "ok" ? 1 : 0);
-  const targetMs = (override?.targetHours ?? defaultHours) * HOUR;
+  const targetMs = Math.max(override?.targetHours ?? defaultHours, 24) * HOUR;
   const state = classify({ promoted: override?.promoted ?? false, errors: errors + unexplained, elapsedMs, targetMs });
   const pending = count(status.pending_migrations);
   return {

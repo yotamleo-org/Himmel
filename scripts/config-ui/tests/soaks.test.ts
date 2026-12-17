@@ -75,6 +75,8 @@ test("a clean-looking rollout whose himmel-state clean clock is not counting is 
   expect(hidden.items[0].nextAction).toContain("clean clock is not counting");
   const shortWait = await readSoaks(env(), runner(status(), shadow({ clean_since: ago(2), clean_days: 0 })), NOW);
   expect(shortWait.items[0].state).toBe("running");
+  const awaiting = await readSoaks(env(), runner(status(), shadow({ state: "awaiting-first-complete", clean_since: ago(100) })), NOW);
+  expect(awaiting.items[0]).toMatchObject({ state: "running", elapsedMs: 0 });
 });
 
 test("a clean rollout whose clean clock has reached the target is ready-to-flip, and the target is configurable", async () => {
@@ -83,7 +85,7 @@ test("a clean rollout whose clean clock has reached the target is ready-to-flip,
   expect(done.items[0].nextAction).toContain("Clean for 26h (target 24h)");
   expect(done.summary.readyToFlipCount).toBe(1);
   const short = await readSoaks(env({ HIMMEL_SOAK_TARGET_HOURS: "1" }), runner(status(), shadow({ clean_since: ago(2) })), NOW);
-  expect(short.items[0]).toMatchObject({ state: "ready-to-flip", targetMs: HOUR });
+  expect(short.items[0]).toMatchObject({ state: "running", targetMs: 24 * HOUR });
   const long = await readSoaks(env({ HIMMEL_SOAK_TARGET_HOURS: "168" }), runner(status(), shadow({ clean_since: ago(26) })), NOW);
   expect(long.items[0]).toMatchObject({ state: "running", targetMs: 168 * HOUR });
   const junk = await readSoaks(env({ HIMMEL_SOAK_TARGET_HOURS: "soon" }), runner(status(), shadow()), NOW);
