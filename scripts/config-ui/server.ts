@@ -300,7 +300,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let literalsStamp: string | null = null, literalsResolvedAt = -Infinity;
-  const sourcesStamp = (): string => [join(root, ".env"), env.CREDENTIALS_DIRECTORY ?? ""].map((p) => {
+  const sourcesStamp = (): string => [join(root, ".env"), env.CREDENTIALS_DIRECTORY ?? "", env.HIMMEL_SECRETS_RUNTIME_DIR ?? ""].map((p) => {
     if (!p) return "-";
     try { const s = statSync(p); return `${s.mtimeMs}:${s.size}:${s.ino}`; } catch { return "-"; }
   }).join("|");

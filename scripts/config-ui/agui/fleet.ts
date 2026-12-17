@@ -1000,7 +1000,7 @@ function rebuild(f: FoldState): void {
   all.sort(byTime);
   for (const l of all) { feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts); }
 }
-const FOLDS_KEPT = 32;
+const FOLDS_KEPT = 8, FOLD_RETAIN_BYTES = 64 * 1024 * 1024;
 const foldQueue = new Map<string, Promise<unknown>>();
 export function fold(journal: string, seam: TailSeam = realTail): Promise<Folded> {
   const run = (foldQueue.get(journal) ?? Promise.resolve()).then(() => foldOnce(journal, seam));
@@ -1039,6 +1039,9 @@ async function foldOnce(journal: string, seam: TailSeam): Promise<Folded> {
     }
     f.out = { view: f.view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
   }
+  let retained = 0;
+  for (const file of f.files.values()) retained += file.st.offset;
+  if (retained > FOLD_RETAIN_BYTES) folds.delete(journal);
   return f.out;
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
