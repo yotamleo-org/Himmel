@@ -376,12 +376,12 @@ test('twenty parallel reserves all succeed under the cap and the next one over i
   assert.equal(f.call().reserved_usd, '0.200000');
 });
 
-test('an API launch does not move the subscription FLEET count and has its own cap', () => {
+test('an API launch does not move the subscription FLEET count and is not capped by it or by any api cap', () => {
   const f = fixture();
   mkdirSync(join(f.dir, '.himmel'));
   writeFileSync(join(f.dir, '.himmel', 'config.json'), JSON.stringify({ policy: { HIMMEL_FLEET_CAP: 1 } }));
   const launch = (job) => bankApi(f, {
-    HIMMEL_API_LANE: 'on', HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_API_MAX_CONCURRENT: '2',
+    HIMMEL_API_LANE: 'on', HIMMEL_POLICY_FOLLOWS_HOME: '1',
     CADENCE_USAGE_WORKER: `claude-api:${job}`, CADENCE_USAGE_CALLER_PID: String(process.pid),
   });
   const one = launch('j1');
@@ -390,9 +390,11 @@ test('an API launch does not move the subscription FLEET count and has its own c
   const two = launch('j2');
   assert.equal(two.stdout.trim(), 'PROCEED', two.stderr);
   assert.match(two.stderr, /FLEET native=0 claudex=0 openrouter=0 reserved=0 total=0\/1/);
-  const three = launch('j3');
-  assert.equal(three.stdout.trim(), 'SKIPPED-FLEET', three.stderr);
-  assert.match(three.stderr, /api lane at\/over its own cap \(2\/2\)/);
+  for (const job of ['j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12']) {
+    const r = launch(job);
+    assert.equal(r.stdout.trim(), 'PROCEED', `${job}: ${r.stderr}`);
+    assert.doesNotMatch(r.stderr, /own cap/);
+  }
 });
 
 const FIXTURE_KEY = 'fixture-admin-key-not-real';

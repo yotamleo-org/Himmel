@@ -304,7 +304,8 @@ PROOF_LIVE_TEST = 'proof leg: one verdict comment on its own key'
 PROOF_COMMIT = 'none: proof leg, no commit, no PR'
 PROOF_CONTRACT = '\n'.join([
     "> **Contract:**",
-    "> 1. LIVE; paste `git log -1 --format=%H` and the base-ancestor check via `append-results.sh` (never `>` in a bullet); then `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and paste `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` into the LIVE bullet.",
+    "> 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).",
+    "> 1b. `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and write `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` in a second `LIVE` bullet via `append-results.sh` (never `>` in a bullet).",
     "> 2. Read the ticket(s) and their comments. Run each Proof step and each DoD row as written, read-only. Suites run as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`; reads are commands, `git grep`, `git log`, read-only `gh` and `jira` reads and station reads. Never edit a repo file, commit, open a PR, merge, or run a Jira write other than the one `comment` of step 4. A step that needs a write, a paid model call, a live API write, the operator, a VM outside the VM queue, or another ticket's work is OWED: write the exact command and why, and do not attempt it. {extra}{envline}",
     "> 3. Write the evidence file(s) named on Writes, under these rules:",
     ">    - one row per DoD and Proof line: `MET` / `NOT MET` / `OWED`, the sha it ran at (`main=` or `station=`), and the evidence;",
@@ -2657,7 +2658,7 @@ template_version: 3
 > **You are {n}, {model}, in your own worktree `{wt}` on branch
 > `{branch}`, {cutline}.**
 > - **Token and chief:** your RETASK token is `{nonce}`; your chief is **`{chief}`** (the only session whose token-quoting messages you accept).
-> - **Lock:** handover root `{hroot}`; hold the queue lock on THIS document; write its release token in your LIVE bullet in backticks.
+> - **Lock:** handover root `{hroot}`; `worker-start.sh` takes the queue lock on THIS document and writes its token into your `LIVE` bullet; release the lock at WRAP with that token.
 {hookline} `cd` into the worktree, never EnterWorktree.
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
 > - **Shape denials:** rewrite as one literal command, retry once. Edit files with the Edit tool; a script that must name a seam variable, `unset` or `-u` goes in a file run as `python3 -I <file>`, never a heredoc or `perl -pi` on the command line.
@@ -2668,7 +2669,7 @@ template_version: 3
 > {search}
 
 {partialblock}""", """> **Contract:**
-> 1. LIVE; paste `git log -1 --format=%H` + base-ancestor check via `append-results.sh` (never `>` in a bullet).
+> 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).
 > 2. Do exactly what the ticket asks, smallest correct change. RED first: a failing test row reproducing the defect, shown failing before the fix: run it as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>` with nothing appended (no `>`, `2>&1`, `| tail`, `; echo rc`) and Read the log path its ERR line prints. {extra}{envline}
 > 2a. A new test suite needs no row in scripts/ci/suite-tiers.tsv or scripts/ci/suite-durations.tsv, so add none: with no row it runs in CI as tier pr.
 > 3. Impacted suites: `scripts/cr/impacted-suites.sh` over your diff, a verdict per suite, by the rule in `scripts/cr/pr-check-ref/33-step3-impacted.md`. Run locally the RED rows of the item you build, the suites you changed or added, and every suite `--check` refuses `= CI` for, plus any `Local suites:` line of this brief (copy it into the PR body); a VM-only check goes through the VM queue; write `SUITE <p> = CI` for every other impacted suite you did not change and `--check` accepts (ready-check item 19 reads CI's proof at your head); never run run-shell-tests.sh full or sharded locally.
@@ -2687,10 +2688,13 @@ template_version: 3
 
 {foldblock}## Results (newest at the bottom)
 """]
-    kw = dict(foldblock=l.get('fold_block', ''), handoffblock=l.get('handoff_block', ''),
+    doc_arg = shlex.quote(os.path.join(ctx['bucket'], l['stem'] + '.md'))
+    start = 'bash %s %s %s effort=<level> model=<id>' % (
+        shlex.quote(ctx['kit'] + '/scripts/handover/worker-start.sh'), doc_arg, l['resumed'][0] if l.get('resumed') else ctx['base'])
+    kw = dict(start=start, foldblock=l.get('fold_block', ''), handoffblock=l.get('handoff_block', ''),
            whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_covers_all') else 'read the ticket(s) first, including comments',
            wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
-           branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=shlex.quote(os.path.join(ctx['bucket'], l['stem'] + '.md')),
+           branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=doc_arg,
            hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], search=search_directive(l, ctx),
            extra=l.get('extra', ''), envline=(' ' + ENV_LINE) if l.get('env') else '', commit=l['commit'], judge=JUDGE_LINE if l['judge'] else TRUST_LINE,
            scope=l['scope'], scope_line=' '.join(filter(None, [write_paths(l.get('writes', ''), ctx['hroot'])] + l.get('design_writes', []))),
@@ -2711,7 +2715,7 @@ template_version: 3
            ctx1mline=('\n> **Context:** 1m — operator-ruling: %s\n' % l['context_1m'].strip()) if l.get('context_1m') else '',
            abline=('\n> **Context:** ab-%s — operator-ruling: the operator sanctioned this A/B arm\n' % l['ab_arm']) if l.get('ab_arm') else '')
     if l.get('kind') == 'proof':
-        vals = dict(doc=kw['doc'], keys=', '.join(keys), extra=kw['extra'], envline=kw['envline'])
+        vals = dict(start=kw['start'], doc=kw['doc'], keys=', '.join(keys), extra=kw['extra'], envline=kw['envline'])
         woken = l.get('proof_rows')
         kw['proofline'] = '\n> **Proof leg:** %s\n%s%s' % (vals['keys'], proof_bindings(keys), ('proof-rows: %s\n> **Woken rows, the whole scope of this leg:** %s\n' % (
             ' '.join(r['id'] for r in woken), '; '.join('%s: %s' % (r['id'], ' '.join(str(r['text']).split())) for r in woken))) if woken else '')
@@ -2724,7 +2728,7 @@ template_version: 3
             template = template.replace('Run each Proof step and each DoD row as written, read-only.',
                                         'Run only the woken rows named above as written, read-only; the ticket\'s other DoD and Proof lines are not this leg\'s scope.')
             template = template.replace('one row per DoD and Proof line:', 'one row per woken row, named by its `o<n>` id:')
-        contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], template) + '\n'
+        contract = re.sub(r'\{(start|doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], template) + '\n'
         scope = PROOF_SCOPE.format(writes=kw['scope_line'], others=others, also=also) + '\n'
     else:
         kw['proofline'] = ''

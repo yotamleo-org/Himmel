@@ -1907,33 +1907,44 @@ test('the child never sees the Admin API org keys', () => {
   assert.match(readFileSync(f.paths.env, 'utf8'), /^org_keys=0$/m);
 });
 
-test('the reservation lives exactly as long as the call, so the api cap bounds real concurrency', async () => {
+test('the api lane has no concurrency cap of its own: the 11th and the 20th held calls are admitted, and a call with no credit is still refused', async () => {
   const f = fixture();
+  f.config.accounts.A.cap_usd = '5.00';
+  f.snapshot.accounts.A.grant_usd = '5.00';
+  f.snapshot.accounts.A.remaining_usd = '5.00';
+  f.save();
   const hold = join(f.dir, 'hold'); writeFileSync(hold, '');
-  const env = { ...f.env, HIMMEL_API_MAX_CONCURRENT: '1', STUB_HOLD: hold };
-  const first = spawn('bash', [LAUNCH, ...f.good], { env, stdio: 'ignore' });
-  const done = new Promise((resolve) => first.on('close', resolve));
-  const release = () => { rmSync(hold, { force: true }); first.kill(); };
-  let second;
+  const slots = f.env.HIMMEL_FLEET_SLOTS;
+  const held = () => (existsSync(slots) ? readdirSync(slots).filter((n) => n.startsWith('claude-api:')) : []);
+  const kids = [];
+  const closed = [];
   try {
-    const until = Date.now() + 15000;
-    const complete = () => existsSync(f.paths.env) && /^resv_pid=\d+$/m.test(readFileSync(f.paths.env, 'utf8'));
-    while (!complete() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-    assert.equal(complete(), true, 'first call never reached the stub');
-    const seen = readFileSync(f.paths.env, 'utf8');
-    const ppid = /^ppid=(\d+)$/m.exec(seen)[1];
-    assert.equal(/^resv_pid=(\d+)$/m.exec(seen)[1], ppid);
-    second = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...env, HIMMEL_API_JOB_ID: 'job-2', CADENCE_USAGE_WORKER: 'inherited-worker' }, encoding: 'utf8', timeout: 30000 });
+    for (let i = 1; i <= 20; i += 1) {
+      const k = spawn('bash', [LAUNCH, ...f.good], { env: { ...f.env, HIMMEL_API_JOB_ID: `job-${i}`, STUB_HOLD: hold }, stdio: ['ignore', 'ignore', 'pipe'] });
+      let err = ''; k.stderr.on('data', (b) => { err += b; });
+      closed.push(new Promise((resolve) => k.on('close', (code) => resolve({ code, err: () => err }))));
+      kids.push(k);
+    }
+    const until = Date.now() + 60000;
+    while (held().length < 20 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(held().length, 20, `only ${held().length} of 20 calls were admitted and held`);
   } finally { rmSync(hold, { force: true }); }
-  assert.equal(second.status, 2);
-  assert.match(second.stderr, /api bank gate said SKIPPED-FLEET/);
-  assert.match(second.stderr, /api lane at\/over its own cap \(1\/1\)/);
-  const timer = setTimeout(release, 20000);
-  assert.equal(await done, 0);
+  const timer = setTimeout(() => kids.forEach((k) => k.kill()), 60000);
+  const results = await Promise.all(closed);
   clearTimeout(timer);
-  assert.deepEqual(readdirSync(env.HIMMEL_FLEET_SLOTS).filter((n) => n.startsWith('claude-api:')), []);
-  const third = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...f.env, HIMMEL_API_MAX_CONCURRENT: '1', HIMMEL_API_JOB_ID: 'job-3' }, encoding: 'utf8' });
-  assert.equal(third.status, 0, third.stderr);
+  for (const r of results) {
+    assert.equal(r.code, 0, r.err());
+    assert.doesNotMatch(r.err(), /own cap|SKIPPED-FLEET/);
+  }
+  assert.deepEqual(held(), []);
+  const g = fixture();
+  g.snapshot.accounts.A.remaining_usd = '0';
+  g.config.enforce_budget = true;
+  g.save();
+  const refused = g.run(g.good, { HIMMEL_API_JOB_ID: 'job-nocredit' });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /api bank gate said SKIPPED-BANK/);
+  assert.equal(g.called(), false);
 });
 
 test('a grant date that does not exist on the calendar is refused, not rolled over', () => {

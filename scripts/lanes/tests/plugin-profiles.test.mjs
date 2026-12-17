@@ -49,6 +49,7 @@ const GATE_RULES = [
   'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh")',
   'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh")',
   'Bash(bash scripts/handover/queue-lock.sh:*)',
+  'Bash(bash scripts/handover/worker-start.sh:*)',
   'Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)',
   'Bash(bash scripts/cr/write-verdicts.sh:*)',
   'Bash(bash scripts/cr/clear-review-marker.sh:*)',
@@ -1343,6 +1344,7 @@ const MARKER_ANCHOR_RULE = 'Bash(bash /home/u/himmel/scripts/cr/clear-review-mar
 
 const SHIP_STEP_ANCHOR_RULES = [
   'Bash(bash /home/u/himmel/scripts/handover/queue-lock.sh:*)',
+  'Bash(bash /home/u/himmel/scripts/handover/worker-start.sh:*)',
   'Bash(bash /home/u/himmel/scripts/handover/chief-kit/inbox-send.sh:*)',
   'Bash(bash /home/u/himmel/scripts/cr/write-verdicts.sh:*)',
   MARKER_ANCHOR_RULE,
