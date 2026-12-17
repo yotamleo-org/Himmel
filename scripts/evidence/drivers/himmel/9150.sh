@@ -47,6 +47,7 @@ for want in "hourly free structural (AST)" "daily semantic refresh" "luna graph 
     esac
 done
 
+[ -e .git ] || git init -q . >/dev/null 2>&1 || fail "no git root for the cadence registry test"
 out="$(bash scripts/himmelctl/test/test-wizard-cadence-registry.sh 2>&1)"
 rc=$?
 echo "   cadence registry test exit code: $rc, last line: $(printf '%s\n' "$out" | tail -n 1)"
