@@ -33,6 +33,7 @@ listed="$(grep -E '^provider-instances: dry run (scratch folder|would make) ' <<
 printf "%s\n" "$listed" | sed -e "s#^$base/root/#under the scratch root: #" -e "s#t3pi\.[A-Za-z0-9]*#t3pi.<random>#" -e "s#session\.t3-#instance dir #"
 [ -n "$listed" ] || fail "the dry run lists no folder it would make"
 grep -q "/t3pi\." <<<"$listed" || fail "the dry run does not name its scratch folder"
+grep -q "/session\.t3-" <<<"$listed" || fail "the dry run lists no instance folder"
 grep -q "^$base/ram/" <<<"$listed" && fail "a listed folder is under the system temp folder"
 bad="$(grep -vE "^$base/root/" <<<"$listed")"
 [ -z "$bad" ] || fail "a listed folder is outside the scratch root: $bad"
