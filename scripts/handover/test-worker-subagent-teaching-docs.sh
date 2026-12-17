@@ -18,7 +18,10 @@ has() {
     if [ -f "$2" ] && grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1 (missing '$3' in ${2##*/})"; fi
 }
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-worker-subagent-docs.XXXXXX")" || exit 1
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+TMP_ROOT="$(himmel_tmp_root)" || exit 1
+mkdir -p "$TMP_ROOT"
+TMP="$(mktemp -d "$TMP_ROOT/himmel-worker-subagent-docs.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 has "preface points a worker at the subagents section" "$PREFACE" "worker-sections/subagents.md"
