@@ -23,15 +23,15 @@ echo "1. dry run on a synthetic vault: one aged note at the top of sessions/, on
 printf '%s\n' "$out" | sed 's/^/   /'
 
 after="$(find "$ses" -name .git -prune -o -printf '%p %y %T@\n' | LC_ALL=C sort | sha256sum)"
-if ! printf '%s\n' "$out" | grep -q "^MOVE $ses/2026/10/nested-old.md "; then
+if ! grep -q "^MOVE $ses/2026/10/nested-old.md " <<< "$out"; then
     echo "EVIDENCE-CLAIM fails: the dry run does not list the aged note in the month folder"
     exit 1
 fi
-if printf '%s\n' "$out" | grep -q "nested-young"; then
+if grep -q "nested-young" <<< "$out"; then
     echo "EVIDENCE-CLAIM fails: the dry run lists a young note"
     exit 1
 fi
-if ! printf '%s\n' "$out" | grep -q "^librarian: dry-run would-move=0 session-notes=2 "; then
+if ! grep -q "^librarian: dry-run would-move=0 session-notes=2 " <<< "$out"; then
     echo "EVIDENCE-CLAIM fails: the summary line does not show session-notes=2 apart from would-move=0"
     exit 1
 fi
