@@ -6,8 +6,10 @@ set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-jira_md=scripts/jira/CLAUDE.md
-hooks_md=scripts/hooks/CLAUDE.md
+jira_dir=scripts/jira
+hooks_dir=scripts/hooks
+jira_md="$jira_dir"/CLAUDE.md
+hooks_md="$hooks_dir"/CLAUDE.md
 [ -f "$jira_md" ] && [ -f "$hooks_md" ] || fail "a CLAUDE.md under test is missing"
 
 grep -qF 'node <primary-checkout>/scripts/jira/dist/index.js <op>' "$jira_md" \
@@ -20,7 +22,7 @@ echo "jira CLAUDE.md: $(grep -F -m1 'node <primary-checkout>/scripts/jira/dist/i
 if grep -nE 'entries \([0-9]{4}-[0-9]{2}-[0-9]{2}\)' "$hooks_md"; then
     fail "$hooks_md still carries a dated entry count column"
 fi
-count_js="import {EXPECTED_SCRIPT_ORDER as a} from './scripts/hooks/wire-hook-bash.mjs'; import {EXPECTED_HOOKS as b} from './scripts/hooks/wire-plugin-hook-bash.mjs'; console.log('project', a.length, 'plugin', b.length)"
+count_js="import {EXPECTED_SCRIPT_ORDER as a} from './$hooks_dir/wire-hook-bash.mjs'; import {EXPECTED_HOOKS as b} from './$hooks_dir/wire-plugin-hook-bash.mjs'; console.log('project', a.length, 'plugin', b.length)"
 grep -qF -- "node --input-type=module -e \"$count_js\"" "$hooks_md" \
     || fail "$hooks_md names no live command that prints the hook counts"
 count_out="$(node --input-type=module -e "$count_js" 2>&1)" || fail "the documented count command fails: $count_out"

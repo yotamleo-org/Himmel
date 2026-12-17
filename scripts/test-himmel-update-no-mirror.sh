@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a project copy of the himmel-update command beside the plugin copy, or a missing plugin copy, goes unnoticed.
 set -uo pipefail
 
 ROOT="${1:-$(CDPATH='' cd "$(dirname "$0")/.." && pwd)}"
