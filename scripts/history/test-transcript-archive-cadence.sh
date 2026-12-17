@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Suite for scripts/history/transcript-archive-cadence.sh and the doctor's C140 history-copy check, on synthetic transcripts only.
+# Promise: the scheduled copy is off until armed, two runs copy what aged in between and change nothing in the source, and the doctor warns exactly when the last good copy is older than retention minus copy age.
+# shellcheck disable=SC2015  # `A && pass || fail`: pass() cannot fail
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+CAD="$HERE/transcript-archive-cadence.sh"
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+. "$HERE/../lib/portable-time.sh" || exit 1
+failures=0
+pass() { printf '  PASS  %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
+
+command -v zstd >/dev/null 2>&1 || { echo "SKIP test-transcript-archive-cadence: zstd not on PATH"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP test-transcript-archive-cadence: jq not on PATH"; exit 0; }
+
+ROOT="$(himmel_tmp_root)" || exit 1
+mkdir -p "$ROOT" || exit 1
+WORK="$(mktemp -d "$ROOT/test-transcript-archive-cadence.XXXXXX")" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_TMP_ROOT="$ROOT"
+export HOME="$WORK/home" CLAUDE_CONFIG_DIR="$WORK/claude" HIMMEL_STATE_DIR="$WORK/state" HIMMEL_JOBS_DIR="$WORK/state/jobs"
+unset SHIM_SLEEP
+mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HIMMEL_JOBS_DIR"
+SRC="$WORK/store"
+DEST="$WORK/archive"
+MIN_PER_DAY=1440
+
+STUB="$WORK/stub"
+mkdir -p "$STUB" "$WORK/shim"
+cat > "$STUB/crontab" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = "-l" ]; then [ -s "$WORK/tab" ] && { cat "$WORK/tab"; exit 0; }; echo "no crontab for test" >&2; exit 1; fi
+cat > "$WORK/tab"
+EOF
+chmod +x "$STUB/crontab"
+cat > "$WORK/shim/zstd" <<'SHIM'
+#!/usr/bin/env bash
+case " $* " in
+    *" -c "*) [ -z "${SHIM_SLEEP:-}" ] || sleep "$SHIM_SLEEP" ;;
+esac
+exec "$REAL_ZSTD" "$@"
+SHIM
+chmod +x "$WORK/shim/zstd"
+REAL_ZSTD="$(command -v zstd)"; export REAL_ZSTD
+export HISTORY_ARCHIVE_CRONTAB="$STUB/crontab" HISTORY_ARCHIVE_RUNNER_DIR="$WORK/runner"
+
+mk() {
+    local rel="$1" days="$2"
+    mkdir -p "$SRC/$(dirname "$rel")"
+    awk -v f="$rel" 'BEGIN { for (i = 0; i < 200; i++) printf "{\"n\":%d,\"file\":\"%s\"}\n", i, f }' > "$SRC/$rel"
+    portable_touch_ago $((days * MIN_PER_DAY)) "$SRC/$rel"
+}
+snapshot() { (cd "$SRC" && find . -type f | sort | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(cksum < "$f")" "$(portable_mtime "$f")"; done; find . | sort) | cksum; }
+ledger_rows() { [ -f "$DEST/ledger.tsv" ] && wc -l < "$DEST/ledger.tsv" | tr -d ' ' || echo 0; }
+zst_count() { find "$DEST" -name '*.zst' 2>/dev/null | wc -l | tr -d ' '; }
+run() { PATH="$WORK/shim:$PATH" bash "$CAD" run "$@" 2>&1; }
+job_field() { jq -r --arg k "$1" '.[$k] // empty | tostring' "$HIMMEL_JOBS_DIR/history-archive.json" 2>/dev/null; }
+
+echo "== off until armed"
+[ ! -s "$WORK/tab" ] && pass "no crontab entry exists before arm" || fail "crontab not empty before arm"
+out="$(bash "$CAD" status 2>&1)"
+grep -q '^not armed  HIMMEL-HistoryArchive' <<< "$out" && pass "status reads not armed" || fail "status before arm: $out"
+out="$(bash "$CAD" arm --dry-run --dest "$DEST" 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -s "$WORK/tab" ] && [ ! -e "$WORK/runner" ] && grep -q 'DRY transcript-archive-cadence' <<< "$out" && pass "arm --dry-run writes nothing" || fail "dry-run wrote or failed rc=$rc: $out"
+bash "$CAD" arm >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && [ ! -s "$WORK/tab" ] && pass "arm without --dest exits 1 and arms nothing" || fail "arm without dest rc=$rc"
+bash "$CAD" arm --dest "$DEST" --time 25:00 >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && pass "arm --time 25:00 exits 1" || fail "bad time rc=$rc"
+bash "$CAD" arm --dest "$DEST" --older-than 0 >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && pass "arm --older-than 0 exits 1" || fail "older-than 0 rc=$rc"
+bash "$CAD" arm --dest "$DEST" --bogus >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && pass "arm with an unknown argument exits 1" || fail "bogus arg rc=$rc"
+
+echo "== arm, status, disarm"
+bash "$CAD" arm --dest "$DEST" --older-than 20 >"$WORK/arm.out" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(grep -c '# HIMMEL-HistoryArchive' "$WORK/tab")" = 1 ] && grep -q '^30 03 \* \* \* ' "$WORK/tab" && pass "arm installs one daily entry at 03:30" || fail "arm rc=$rc tab: $(cat "$WORK/tab" 2>/dev/null)"
+[ -x "$WORK/runner/transcript-archive-cadence.sh" ] && grep -q ' run --dest ' "$WORK/runner/transcript-archive-cadence.sh" && grep -q -- '--older-than 20' "$WORK/runner/transcript-archive-cadence.sh" && grep -q '\[exit rc=' "$WORK/runner/transcript-archive-cadence.sh" && pass "the runner is executable and runs the copy with its age" || fail "runner wrong"
+! grep -qE 'settings\.json|cleanupPeriodDays|rm |--delete' "$WORK/runner/transcript-archive-cadence.sh" && pass "the runner touches no setting and deletes nothing" || fail "runner mentions a setting or a delete"
+out="$(bash "$CAD" status 2>&1)"
+grep -q '^ARMED      HIMMEL-HistoryArchive (30 03 \* \* \*)' <<< "$out" && pass "status reads ARMED with the cron fields" || fail "status after arm: $out"
+bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 3 ] && [ "$(grep -c '# HIMMEL-HistoryArchive' "$WORK/tab")" = 1 ] && pass "a second arm exits 3 and leaves one entry" || fail "second arm rc=$rc"
+bash "$CAD" arm --dest "$DEST" --force --time 04:45 >/dev/null 2>&1
+[ "$(grep -c '# HIMMEL-HistoryArchive' "$WORK/tab")" = 1 ] && grep -q '^45 04 \* \* \* ' "$WORK/tab" && pass "arm --force replaces the entry" || fail "force arm: $(cat "$WORK/tab")"
+bash "$CAD" disarm --dry-run >/dev/null 2>&1
+grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && pass "disarm --dry-run keeps the entry" || fail "dry-run disarm removed it"
+bash "$CAD" disarm >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && [ ! -e "$WORK/runner/transcript-archive-cadence.sh" ] && pass "disarm removes the entry and the runner" || fail "disarm rc=$rc"
+bash "$CAD" disarm >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && pass "disarm with nothing armed exits 0" || fail "second disarm rc=$rc"
+bash "$CAD" bogus >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && pass "an unknown verb exits 1" || fail "bogus verb rc=$rc"
+
+echo "== two scheduled runs copy what aged in between, and the source never changes"
+rm -rf "$SRC" "$DEST" "${HIMMEL_JOBS_DIR:?}"/*
+mk proj-a/old1.jsonl 60
+mk proj-a/old2.jsonl 45
+mk proj-b/sub/agent-old3.jsonl 30
+mk proj-a/aging.jsonl 12
+mk proj-a/fresh.jsonl 1
+before="$(snapshot)"
+out="$(run --source "$SRC" --dest "$DEST" --older-than 20)"; rc=$?
+[ "$rc" -eq 0 ] && pass "first run exits 0" || fail "first run rc=$rc: $out"
+[ "$(zst_count)" = 3 ] && [ "$(ledger_rows)" = 3 ] && pass "first run copies the three old transcripts" || fail "first run: $(zst_count) copies, $(ledger_rows) rows"
+[ "$(snapshot)" = "$before" ] && pass "source unchanged after run 1" || fail "source changed by run 1"
+[ "$(job_field status)" = ok ] && [ "$(job_field exit_code)" = 0 ] && [[ "$(job_field last_success_ts)" =~ ^[0-9]+$ ]] && pass "run 1 wrote one ok status file for the job" || fail "status file: $(cat "$HIMMEL_JOBS_DIR/history-archive.json" 2>&1)"
+grep -q '^transcript-archive-cadence: ok ' <<< "$out" && pass "run 1 prints one status line" || fail "no status line: $out"
+grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/config" && pass "run 1 records the copy age for the doctor" || fail "config: $(cat "$HIMMEL_STATE_DIR/history-archive/config" 2>&1)"
+portable_touch_ago $((25 * MIN_PER_DAY)) "$SRC/proj-a/aging.jsonl"
+before="$(snapshot)"
+out="$(run --source "$SRC" --dest "$DEST" --older-than 20)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(zst_count)" = 4 ] && [ "$(ledger_rows)" = 4 ] && pass "second run copies exactly the transcript that aged in between" || fail "second run rc=$rc: $(zst_count) copies, $(ledger_rows) rows"
+[ "$(snapshot)" = "$before" ] && pass "source unchanged after run 2" || fail "source changed by run 2"
+out="$(run --source "$SRC" --dest "$DEST" --older-than 20)"
+[ "$(zst_count)" = 4 ] && [ "$(ledger_rows)" = 4 ] && pass "a third run with nothing new copies nothing" || fail "third run copied again"
+zstd -t -q "$DEST/proj-a/aging.jsonl.zst" 2>/dev/null && pass "the new copy decompresses" || fail "new copy corrupt"
+
+echo "== failures and partial runs"
+first_ok="$(job_field last_success_ts)"
+out="$(run --source "$WORK/does-not-exist" --dest "$DEST")"; rc=$?
+[ "$rc" -eq 2 ] && [ "$(job_field status)" = failed ] && [ "$(job_field error_code)" = rc-2 ] && [ "$(job_field last_success_ts)" = "$first_ok" ] && pass "a refused run exits 2, records failed and keeps the last success" || fail "refused run rc=$rc: $(cat "$HIMMEL_JOBS_DIR/history-archive.json")"
+out="$(run --dest)"; rc=$?
+[ "$rc" -eq 1 ] && pass "run with a flag as the --dest value exits 1" || fail "run bad usage rc=$rc"
+out="$(run --source "$SRC" --dest "$DEST" --bogus)"; rc=$?
+[ "$rc" -eq 1 ] && pass "run with an unknown argument exits 1" || fail "run bogus rc=$rc"
+rm -rf "$DEST"
+out="$(SHIM_SLEEP=2 run --source "$SRC" --dest "$DEST" --older-than 20 --budget-seconds 1)"; rc=$?
+[ "$rc" -eq 3 ] && [ "$(job_field status)" = partial ] && [ "$(job_field last_success_ts)" = "$first_ok" ] && pass "a budget-limited run exits 3, records partial and does not count as a success" || fail "partial run rc=$rc: $(cat "$HIMMEL_JOBS_DIR/history-archive.json")"
+
+echo "== the doctor warns when the last good copy is older than retention minus copy age"
+NOW=1800000000
+export HIMMEL_DOCTOR_NOW=$NOW
+doctor() { bash "$REPO/scripts/himmel-doctor.sh" --only C140 --no-color --root "$REPO" 2>&1; }
+status_file() { printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": %s, "exit_code": %s, "status": "%s", "error_code": ""}\n' "$1" "$2" "$3" "$4" > "$HIMMEL_JOBS_DIR/history-archive.json"; }
+days_ago() { echo $((NOW - $1 * 86400)); }
+config() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'older_than=%s\ndest=%s\n' "$1" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/config"; }
+retention() { printf '{"cleanupPeriodDays": %s}\n' "$1" > "$CLAUDE_CONFIG_DIR/settings.json"; }
+has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1: [$2] lacks [$3]" ;; esac; }
+lacks() { case "$2" in *"$3"*) fail "$1: [$2] has [$3]" ;; *) pass "$1" ;; esac; }
+
+rm -f "$HIMMEL_JOBS_DIR"/*.json "$CLAUDE_CONFIG_DIR/settings.json"
+rm -rf "$HIMMEL_STATE_DIR/history-archive"
+out="$(doctor)"
+has "no status file is INFO: the schedule is opt-in" "$out" "INFO C140-history-copy-schedule"
+lacks "no status file is not a WARN" "$out" "WARN C140"
+
+config 20
+status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
+out="$(doctor)"
+has "default retention 30, copy age 20, last copy 15 days ago: WARN" "$out" "WARN C140-history-copy-schedule"
+has "the WARN names the safe gap" "$out" "longest safe gap is 10 days"
+has "the WARN names the age of the last copy" "$out" "15 days ago"
+status_file "$(days_ago 1)" "$(days_ago 5)" 0 ok
+out="$(doctor)"
+has "a last copy 5 days ago is OK" "$out" "OK   C140-history-copy-schedule"
+lacks "a fresh copy raises no WARN" "$out" "WARN C140"
+status_file "$(days_ago 1)" "$(days_ago 10)" 0 ok
+out="$(doctor)"
+has "exactly at the safe gap is still OK" "$out" "OK   C140-history-copy-schedule"
+status_file "$(days_ago 1)" "$(days_ago 11)" 0 ok
+out="$(doctor)"
+has "one day past the safe gap is WARN" "$out" "WARN C140-history-copy-schedule"
+
+retention 3650
+status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
+out="$(doctor)"
+has "a retention override of 3650 widens the gap, so 15 days is OK" "$out" "OK   C140-history-copy-schedule"
+retention 21
+status_file "$(days_ago 1)" "$(days_ago 2)" 0 ok
+out="$(doctor)"
+has "retention 21 with copy age 20 leaves a 1 day gap: 2 days is WARN" "$out" "WARN C140-history-copy-schedule"
+has "the WARN names the retention in force" "$out" "retention 21"
+retention 15
+status_file "$(days_ago 1)" "$(days_ago 1)" 0 ok
+out="$(doctor)"
+has "a copy age at or above retention can never be safe: WARN" "$out" "WARN C140-history-copy-schedule"
+retention 0
+status_file "$(days_ago 1)" "$(days_ago 5)" 0 ok
+out="$(doctor)"
+has "a refused retention value falls back to the default 30" "$out" "OK   C140-history-copy-schedule"
+rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+
+printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": null, "exit_code": 2, "status": "failed", "error_code": "rc-2"}\n' "$(days_ago 1)" > "$HIMMEL_JOBS_DIR/history-archive.json"
+out="$(doctor)"
+has "a job that never succeeded is WARN" "$out" "WARN C140-history-copy-schedule"
+has "a never-succeeded WARN says no copy is on record" "$out" "no successful copy"
+retention 30
+settings_sum="$(cksum < "$CLAUDE_CONFIG_DIR/settings.json")"
+doctor >/dev/null
+[ "$(cksum < "$CLAUDE_CONFIG_DIR/settings.json")" = "$settings_sum" ] && pass "the doctor never writes the harness settings" || fail "settings changed"
+
+echo
+[ "$failures" -eq 0 ] && { echo "transcript-archive-cadence: all passed"; exit 0; }
+echo "transcript-archive-cadence: $failures failed"
+exit 1

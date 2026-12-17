@@ -52,6 +52,10 @@ check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
 check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
 check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
 check_c138_himmel_index_freshness() { luna_check_index_freshness; }
+# shellcheck source=lib/doctor-history-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-history-checks.sh"
+check_c140_history_copy_schedule() { history_check_copy_schedule; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -6102,6 +6106,7 @@ run_check C136 check_c136_luna_enrichment_sla
 run_check C137 check_c137_luna_qmd_freshness
 run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
+run_check C140 check_c140_history_copy_schedule
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

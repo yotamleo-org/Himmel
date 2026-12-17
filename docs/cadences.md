@@ -57,6 +57,15 @@ session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
 reschedules one you disarmed. `himmel-doctor` warns when the newest report is
 over 36 hours old.
 
+`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
+the registry either, so the install wizard does not offer it, and nothing
+schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
+installs a daily 03:30 local copy of old session transcripts (it only copies;
+no Claude session, no network). It also accepts `run`. `himmel-doctor` check
+`C140-history-copy-schedule` warns when the last successful copy is older than
+the retention minus the copy age. Setup and the arithmetic:
+[setup/session-history.md](setup/session-history.md).
+
 ## Weekly security findings audit
 
 `security-audit` reads **existing findings**, never starts a scan, calls a model,

@@ -113,12 +113,52 @@ find ~/session-archive -name '*.zst' -exec zstd -t -q {} +
 No output means every file passed. Then run step 1 again: it should select 0
 transcripts.
 
-**4. Go back to Claude Code's default, yourself.** If you raised
-`cleanupPeriodDays`, remove that line from the Claude Code settings file where
-you added it, or set it to `30`. Do this only after step 3, because the sweep
-runs the next time a session starts. Himmel never makes this edit.
+**4. Schedule the copy, before you go back to the default.** The copy in step 2
+is a snapshot. Every day that passes ages more transcripts past the point where
+the default retention deletes them, so the copy has to run again, and keep
+running. Opt in to a daily run:
 
-**5. Read one archived session.**
+```bash
+bash scripts/history/transcript-archive-cadence.sh arm --dest ~/session-archive --older-than 20
+```
+
+Use the same `--dest` and `--older-than` as step 2. It installs one daily
+crontab entry (03:30 local by default; `--time HH:MM` changes it) that runs
+`transcript-archive.sh` and nothing else: it copies, and never deletes, moves or
+changes a transcript or a Claude Code setting. It is off until you run `arm`.
+`status` shows whether it is armed and its last run; `disarm` removes the entry
+and leaves the copy you already have.
+
+How often it must run, and why: Claude Code deletes a transcript once it is
+older than the retention (30 days by default), and the copy takes only
+transcripts older than `--older-than`. A transcript is copied once its age
+passes `--older-than` and lost if it passes the retention first, so
+
+```text
+longest safe gap = retention days - --older-than days
+```
+
+With the default of 30 and `--older-than 20`, the copy must run at least every
+**10 days** (30 - 20), or a transcript can be deleted with no copy. The daily
+schedule leaves nine days of slack, and a run that is cut short by its time
+budget (`PARTIAL`, exit 3) does not count as a successful copy, so the next
+day's run goes on from where it stopped. A larger `--older-than` shortens the
+safe gap.
+
+Each run records one status line in `~/.himmel/state/jobs/history-archive.json`
+(the place other scheduled jobs report), and `/himmel-doctor` check
+`C140-history-copy-schedule` warns when the last successful copy is older than
+the longest safe gap, using the retention in your Claude Code settings
+(`cleanupPeriodDays`, read only; 30 when it is not set). If it warns, run the
+command it prints, then `status`.
+
+**5. Go back to Claude Code's default, yourself.** If you raised
+`cleanupPeriodDays`, remove that line from the Claude Code settings file where
+you added it, or set it to `30`. Do this only after steps 3 and 4: the copy
+checked, the schedule armed. The sweep runs the next time a session starts.
+Himmel never makes this edit.
+
+**6. Read one archived session.**
 
 ```bash
 zstd -dc ~/session-archive/<project>/<session>.jsonl.zst | less
@@ -137,7 +177,8 @@ I want to keep a compressed copy of my old Claude Code session transcripts
 before I decide about Claude Code's retention. Follow docs/setup/session-history.md.
 Rules: run scripts/history/transcript-archive.sh with --dry-run first and show me
 the table. Ask me before each step that writes anything, and tell me the
-destination folder before you create it. Never edit any Claude Code settings file
+destination folder before you create it. Scheduling the daily copy writes a
+crontab entry: show me the arm command and ask first. Never edit any Claude Code settings file
 or change cleanupPeriodDays yourself: tell me what to change and I will do it.
 Never delete or move a transcript. Stop and ask if anything looks different from
 the page.
