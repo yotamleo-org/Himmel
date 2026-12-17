@@ -11,7 +11,7 @@ root="${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}"
 [ -f "$root/scripts/himmelctl/bin.js" ] || fail "no repo root"
 w="$(mktemp -d "${TMPDIR:?}/ev-12819.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/bat" "$w/cache" "$w/target"
+mkdir -p "$w/h" "$w/bat" "$w/cache" "$w/target"
 
 echo "== heal: the worktree suite's dangling-gitfile cases"
 out="$(bash "$root/scripts/graphify/test-graph-cadence.sh" 2>&1)"
@@ -29,11 +29,11 @@ printf '[fired]\n[exit rc=3]\n' > "$log"
 printf '#!/bin/sh\nprintf "[fired]\\n[exit rc=0]\\n" > "%s"\n' "$log" > "$w/bat/graphmap-publish-himmel.sh"
 chmod +x "$w/crontab-fake" "$w/bat/graphmap-publish-himmel.sh"
 printf '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' > "$w/cache/install-profile.json"
-export HOME="$w/home" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/luna.json"
+export HOME="$w/h" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/luna.json"
 export GRAPHMAP_CRONTAB="$w/crontab-fake" GRAPHMAP_BAT_DIR="$w/bat"
 out="$(cd "$w/target" && node "$root/scripts/himmelctl/bin.js" ensure --profile luna --items cadence-runs-graphmap --yes 2>&1)"
 rc=$?
-printf '%s\n' "${out//$w/W}" | tail -15 | sed 's/^/  /'
+printf '%s\n' "${out//$w/W}" | grep -v '^unix_chkpwd' | tail -15 | sed 's/^/  /'
 [ "$rc" -eq 0 ] || fail "ensure exited $rc"
 ! grep -q 'no automated install path' <<< "$out" || fail "ensure still asks for manual convergence"
 grep -qx '\[exit rc=0\]' "$log" || fail "the publish runner was not re-run"
