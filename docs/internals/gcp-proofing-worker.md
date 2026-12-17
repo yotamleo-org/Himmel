@@ -25,7 +25,7 @@ variable, the VM metadata or on disk.
 Replace `PROJECT` with the GCP project id. Run these on the station, logged in
 to gcloud as a project owner.
 
-```
+```bash
 gcloud services enable compute.googleapis.com secretmanager.googleapis.com iam.googleapis.com --project=PROJECT
 gcloud secrets create himmel-openrouter-key --project=PROJECT --replication-policy=automatic
 gcloud secrets versions add himmel-openrouter-key --project=PROJECT --data-file=-
@@ -36,7 +36,7 @@ It never appears in a command line or the shell history.
 
 ## Lifecycle
 
-```
+```bash
 export GCP_WORKER_PROJECT=PROJECT
 bash scripts/station-ops/gcp-worker.sh --dry-run up      # renders every gcloud call, the unit and the bootstrap; calls nothing
 bash scripts/station-ops/gcp-worker.sh up                # service account, secret-scoped binding, VM
@@ -61,7 +61,7 @@ CI runner pool uses up to 4), `--idle-minutes` (default 30), `--max-ttl-hours`
 The bootstrap installs Tailscale. Enrolment is by login URL, so no auth key is
 created or stored:
 
-```
+```bash
 bash scripts/station-ops/gcp-worker.sh --print-tailscale-cmd
 ```
 
@@ -75,14 +75,14 @@ The VM has no GitHub credential, so it cannot clone a private repository. Either
 pass a public `--repo-url` to `up`, or push the tracked files over the tailnet
 once it is enrolled:
 
-```
+```bash
 git ls-files -z | rsync -a --from0 --files-from=- ./ himmel@himmel-proofing-worker:himmel/
 ```
 
 Then work as the `himmel` user. Long runs go in tmux and take the key through
 the wrapper:
 
-```
+```bash
 ssh himmel@himmel-proofing-worker
 tmux new -s proof
 himmel-proof bash scripts/evidence/prove.sh ...
