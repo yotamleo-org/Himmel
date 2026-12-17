@@ -40,7 +40,8 @@ grep -qF 'merge queue' <<<"$out" && fail "note text was printed"
 
 echo "== no ledger"
 out="$(run "$w/no-ledger")"; rc=$?
-printf '%s\n' "$out"
+printf 'exit code %s\n' "$rc"
+grep '^memory-truth: [0-9]' <<<"$out"
 [ "$rc" = 0 ] || fail "exit code $rc with no ledger, want 0"
 grep -q 'known-wrong is not configured' <<<"$out" || fail "no not-configured line"
 echo "EVIDENCE-CLAIM holds"
