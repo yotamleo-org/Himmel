@@ -43,14 +43,14 @@ touch -d "90 days ago" "$src/proj-a/memory/note.md"
 
 tree_sum() { (cd "$src" && find . -printf '%p %y %s %T@\n' | sort && find . -type f -exec sha256sum {} + | sort) | sha256sum | cut -c1-16; }
 before="$(tree_sum)"
-echo "1. a synthetic store: 8 transcripts of mixed ages, one memory note (tree fingerprint $before)"
+echo "1. a synthetic store: 8 transcripts of mixed ages, one memory note; its names, sizes, times and contents are fingerprinted"
 
 echo "2. dry run, nothing written"
-bash "$tool" --source "$src" --dest "$dest" --older-than 30 --dry-run 2>&1 | sed 's/^/   /'
+bash "$tool" --source "$src" --dest "$dest" --older-than 30 --dry-run 2>&1 | sed "s#$w#<scratch>#g; s/^/   /"
 [ ! -e "$dest" ] || { echo "EVIDENCE-CLAIM fails: the dry run created the destination"; exit 1; }
 
 echo "3. first copy with a 2 second budget (each compression made to take 1 second)"
-PATH="$w/shim:$PATH" bash "$tool" --source "$src" --dest "$dest" --older-than 30 --budget-seconds 2 2>&1 | sed 's/^/   /'
+PATH="$w/shim:$PATH" bash "$tool" --source "$src" --dest "$dest" --older-than 30 --budget-seconds 2 2>&1 | sed "s#$w#<scratch>#g; s/^/   /"
 rc1="${PIPESTATUS[0]}"
 rows1="$(wc -l < "$dest/ledger.tsv" 2>/dev/null | tr -d ' ')"
 echo "   exit code $rc1, ledger rows $rows1"
@@ -60,7 +60,7 @@ if [ "$rc1" -ne 3 ] || [ "${rows1:-0}" -lt 1 ] || [ "${rows1:-0}" -ge 6 ]; then
 fi
 
 echo "4. second copy resumes"
-bash "$tool" --source "$src" --dest "$dest" --older-than 30 2>&1 | sed 's/^/   /'
+bash "$tool" --source "$src" --dest "$dest" --older-than 30 2>&1 | sed "s#$w#<scratch>#g; s/^/   /"
 rc2="${PIPESTATUS[0]}"
 rows2="$(wc -l < "$dest/ledger.tsv" | tr -d ' ')"
 echo "   exit code $rc2, ledger rows $rows2"
@@ -87,7 +87,7 @@ echo "   $rows2 checked, $bad bad"
 [ "$bad" -eq 0 ] || { echo "EVIDENCE-CLAIM fails: $bad copy did not match its source"; exit 1; }
 
 after="$(tree_sum)"
-echo "6. source tree fingerprint after: $after"
-[ "$after" = "$before" ] || { echo "EVIDENCE-CLAIM fails: the source tree changed"; exit 1; }
+[ "$after" = "$before" ] || { echo "6. source tree fingerprint changed"; echo "EVIDENCE-CLAIM fails: the source tree changed"; exit 1; }
+echo "6. source tree fingerprint is the same as before the first run"
 echo "EVIDENCE-CLAIM holds"
 exit 0
