@@ -5,6 +5,7 @@
 # not-shown: A real systemd user bus (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and a live bridge restart.
 set -uo pipefail
 umask 077
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 work=$(mktemp -d "${TMPDIR:?}/c77.XXXXXX") || exit 2 # prim-ok: isolated fixture repo and fake systemctl in the recorder sandbox
 trap 'rm -rf "$work"' EXIT
