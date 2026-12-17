@@ -31,7 +31,7 @@ session leaves the window.
 The notify command is called with ONE argument (the message); exit 0 = delivered.
 State is committed only for delivered messages, so a failed send retries next run.
 """
-import argparse, fcntl, hashlib, json, os, re, subprocess, sys, time
+import argparse, fcntl, hashlib, json, math, os, re, subprocess, sys, time
 from collections import defaultdict
 from datetime import datetime
 
@@ -138,6 +138,9 @@ def load_cache(path, key):
 
 
 def cached(row, stamp):
+    def when(v):
+        return v is None or (type(v) in (int, float) and math.isfinite(v))
+
     def num(v):
         return type(v) in (int, float) and 0 <= v < 1e18
     if not (isinstance(row, list) and len(row) == 8 and row[:4] == stamp):
@@ -145,8 +148,8 @@ def cached(row, stamp):
     title, role, turns, comps = row[4:]
     ok = (isinstance(title, (str, type(None))) and role in ROLES
           and isinstance(turns, list) and isinstance(comps, list)
-          and all(c is None or num(c) for c in comps)
-          and all(isinstance(t, list) and len(t) == 5 and (t[0] is None or num(t[0])) and all(map(num, t[1:]))
+          and all(map(when, comps))
+          and all(isinstance(t, list) and len(t) == 5 and when(t[0]) and all(map(num, t[1:]))
                   for t in turns))
     return row[4:] if ok else None
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a second cache-health check over unchanged transcripts opens none of them and writes the same report; a grown file is opened again.
 # not-shown: the real transcript store, the hourly cron entry and the station log, a real alert send, and macOS
-# mutate: scripts/eval/cache-health.py:332
+# mutate: scripts/eval/cache-health.py:335
 set -u
 
 w="$(mktemp -d "${TMPDIR:?}/ev-cache.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib

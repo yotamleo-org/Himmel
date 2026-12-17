@@ -183,6 +183,10 @@ crun
 check "a deleted file leaves the report" 0 "$(worker_tokens)"
 hasnt "cache drops the deleted file" "l1.jsonl" "$CS/cache.json"
 hasnt "cache drops the file that left the window" "c1.jsonl" "$CS/cache.json"
+P="$W/pre1970"; python3 -I "$W/gen.py" "$P" "$NOW" 980000 20000
+grep '"usage"' "$P/l1.jsonl" | tail -n 1 | sed 's/"timestamp":"[^"]*"/"timestamp":"1969-12-31T23:59:59.000Z"/; s/msg_/old_/' > "$W/old"; cat "$W/old" >> "$P/l1.jsonl"; touch -d "@$NOW" "$P/l1.jsonl"
+C="$P" CS="$W/pre-state"; crun; crun
+has "a pre-1970 timestamp stays a cache hit" "read 0 of 2 transcripts" "$W/run.out"
 
 rm -f "$W/sent"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 legsilent
