@@ -2186,7 +2186,7 @@ tick_title_index() {
         _te="${1//_/_5f}"; _te="${_te//\//_2f}"; _te="${_te//./_2e}"; _te="${_te//-/_2d}"
         _te="${_te// /_20}"; _te="${_te//$'\t'/_09}"; _te="${_te//:/_3a}"; _te="${_te//@/_40}"
         case "$_te" in
-            *[!A-Za-z0-9_]*) _te="__$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')" ;;
+            *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*) _te="__$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')" ;;
         esac
     }
     tick_set() { printf -v "tickti_$1_$_te" '%s' "$2"; }
