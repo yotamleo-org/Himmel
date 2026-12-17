@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 # Tests vault-clutter-size.sh on synthetic vaults only; no real vault is read.
-# Usage: bash scripts/luna/test-vault-clutter-size.sh
+# Promise: if a class is miscounted, the vault is written to, or a missing vault is not reported as not configured, this fails.
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
 set -uo pipefail
 
@@ -10,7 +10,9 @@ SCRIPT="$HERE/vault-clutter-size.sh"
 export TZ=UTC
 unset OBSIDIAN_VAULT_PATH VAULT_CLUTTER_RULES LUNA_STATE_DIR
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/vault-clutter-size.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir vault-clutter-size)" || exit 1
 [ -d "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
@@ -22,7 +24,7 @@ mkfile() {
   local path="$1" bytes="$2" stamp="$3" body="${4:-}"
   mkdir -p "$(dirname "$path")"
   if [ -n "$body" ]; then printf '%s' "$body" > "$path"; else : > "$path"; fi
-  local have; have=$(wc -c < "$path" | tr -d ' ')
+  local have; have=$(wc -c < "$path" | tr -d ' ') # read-sink-ok: a synthetic file this test just wrote under its own scratch folder
   if [ "$have" -lt "$bytes" ]; then
     head -c $((bytes - have)) /dev/zero | tr '\0' 'a' >> "$path"
   fi
