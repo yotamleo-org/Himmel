@@ -47,13 +47,14 @@ week=604800
 start() {
     d="$w/$1"
     q="$d/bucket/bypass-queue"
+    logf="$q/daemon.log" # t13b-ok: the log file the bypass system under test writes, this driver starts no service
     mkdir -p "$q" "$d/bridge" "$d/run"
     printf '{"allowFrom": ["4242"]}\n' > "$d/access.json"
     : > "$d/bridge/inbound.jsonl"
     : > "$d/sent"
     env EV_DIR="$d" BYPASSD_SEND="$w/send" BYPASSD_LAUNCHER="$w/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         BYPASSD_RENEW_WINDOW=400000 BRIDGE_ROOT="$d/bridge" TELEGRAM_ACCESS_PATH="$d/access.json" XDG_RUNTIME_DIR="$d/run" \
-        bash "$repo/$src" --bucket "$d/bucket" --until "$until_day" --renew "$2" > "$d/daemon.out" 2>&1 &
+        bash "$repo/$src" --bucket "$d/bucket" --until "$until_day" --renew "$2" > "$d/run.out" 2>&1 &
     dpid=$!
 }
 stop() { touch "$q/stop"; wait "$dpid" 2> /dev/null; dpid=""; }
@@ -66,7 +67,7 @@ bad=""
 
 echo "1. --renew auto, inside the renew window: the lease end moves to seven days from now"
 start auto auto
-waitfor "$q/daemon.log" "RENEWED auto" || bad="$bad auto-never-renewed"
+waitfor "$logf" "RENEWED auto" || bad="$bad auto-never-renewed"
 exp=$(field expires)
 echo "   expires=${exp:-<none>} renew=$(field renew)"
 in_week "$exp" || bad="$bad auto-end-not-seven-days"
@@ -82,9 +83,9 @@ waitfor "$d/sent" "renew away launches" || bad="$bad tap-never-asked"
 code=$(sed -n 's/^go \([A-Z2-9]\{6\}\) .*renew.*$/\1/p' "$d/sent" | tail -n 1)
 echo "   asked with a ${#code}-character code"
 sleep 1
-grep -q 'RENEWED' "$q/daemon.log" 2> /dev/null && bad="$bad tap-renewed-before-go"
+grep -q 'RENEWED' "$logf" 2> /dev/null && bad="$bad tap-renewed-before-go"
 printf '{"from": 4242, "chat_id": 4242, "text": "go %s", "forwarded": false}\n' "$code" >> "$d/bridge/inbound.jsonl"
-waitfor "$q/daemon.log" "RENEWED tap" || bad="$bad tap-go-not-taken"
+waitfor "$logf" "RENEWED tap" || bad="$bad tap-go-not-taken"
 exp=$(field expires)
 echo "   expires=${exp:-<none>} renew=$(field renew)"
 in_week "$exp" || bad="$bad tap-end-not-seven-days"
