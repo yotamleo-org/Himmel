@@ -101,6 +101,17 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$RC_SCRIPT_DIR/../../lib/
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$anchor/scripts/lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$bo_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$bo_lib/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$c26_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$c26_helper"	scripts/verify/check26.sh	unresolved word
+gate-edge	scripts/verify/check26.sh	bash "$required"	-	unresolved word
+gate-edge	scripts/verify/check26.sh	bash "$record"	-	unresolved word
+gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command position
+gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
+gate-edge	scripts/ci/run-shell-tests.sh	${_sbx[@]+"${_sbx[@]}"}	-	variable or substitution in command position
+gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx_head[@]}"	-	variable or substitution in command position
+gate-edge	scripts/himmelctl/bin.js	import(require('url').pathToFileURL(path.join(repoRoot(), 'scripts', 'lib', 'policy.mjs')).href);	scripts/lib/policy.mjs	non-literal import()
+gate-edge	scripts/himmelctl/lib/migrate-scopes.js	import(pathToFileURL(path.join(ctx.root, 'scripts', 'hooks', 'bench-hook-stack.mjs')).href);	scripts/hooks/bench-hook-stack.mjs	non-literal import()
+gate-edge	scripts/himmelctl/lib/t3-compact.js	import(pathToFileURL(path.join(REPO, 'scripts', 'telemetry', 'read.mjs')).href);	-	non-literal import()
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cov_gg"	scripts/lib/go-gate.sh	unresolved word
