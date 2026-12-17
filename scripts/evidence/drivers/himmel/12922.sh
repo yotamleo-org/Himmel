@@ -23,14 +23,14 @@ w() { env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GCLOUD="$work/gcloud" bash
 bad=""
 echo '$ gcp-worker.sh --dry-run up --repo-url https://<key>@example.com/r.git'
 o1="$(w --repo-url "https://$key@example.com/r.git")"; r1=$?
-echo "exit $r1: $o1"
+echo "exit $r1: $(head -n 1 <<< "$o1")"
 envvar="ANTHROPIC_""API_KEY"
 echo "\$ gcp-worker.sh --dry-run up   (with $envvar set in the environment)"
 o2="$(env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GCLOUD="$work/gcloud" "$envvar=placeholder" bash "$sut" --dry-run --project demo-proj-123 up 2>&1)"; r2=$?
-echo "exit $r2: $o2"
+echo "exit $r2: $(head -n 1 <<< "$o2")"
 echo '$ gcp-worker.sh --dry-run up --metadata api=<key>'
 o3="$(w --metadata "api=$key")"; r3=$?
-echo "exit $r3: $o3"
+echo "exit $r3: $(head -n 1 <<< "$o3")"
 [ "$r1" = 2 ] || bad="$bad arg-key-not-refused"
 [ "$r2" = 2 ] || bad="$bad env-key-not-refused"
 [ "$r3" = 2 ] || bad="$bad metadata-not-refused"
