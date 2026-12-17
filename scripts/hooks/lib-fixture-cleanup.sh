@@ -6,7 +6,7 @@
 _fixture_pid_runs_suite() {
     local args
     kill -0 "$1" 2>/dev/null || return 1  # swallow-ok: a dead pid is the answer, not an error
-    args="$(ps -p "$1" -o args= 2>/dev/null)"  # swallow-ok: an empty answer reads as alive below
+    args="$(ps -ww -p "$1" -o args= 2>/dev/null)"  # swallow-ok: an empty answer reads as alive below
     [ -n "$args" ] || return 0
     case "$args" in *"$2"*) return 0 ;; esac
     return 1

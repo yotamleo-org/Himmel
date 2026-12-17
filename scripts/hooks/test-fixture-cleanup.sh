@@ -37,7 +37,7 @@ touch "$FIXTURE_DIR/payload"
 case "$MODE" in
     pass) exit 0 ;;
     fail) exit 3 ;;
-    hang) sleep 20 >/dev/null 2>&1 & wait $! ;;
+    hang) sleep 90 >/dev/null 2>&1 & wait $! ;;
 esac
 STUB
 
@@ -95,7 +95,7 @@ done
 echo "3. the next run sweeps a dead run's folder and nothing else"
 true & dead=$!
 wait "$dead"
-sleep 30 & other=$!
+sleep 90 & other=$!
 rm -f "$SANDBOX/out"
 LIB="$LIB" ROOT="$ROOT" OUT="$SANDBOX/out" MODE=hang "${SPAWN[@]}" bash "$SANDBOX/stub-suite.sh" &
 live=$!
@@ -111,7 +111,7 @@ touch "$ROOT/unrelated/keep" "$SANDBOX/linktarget/keep" "$ROOT/.stub-$dead-file"
 touch -t 202001010000 "$ROOT/.stub-oldold" "$ROOT/.stub-backup"
 ln -s "$SANDBOX/linktarget" "$ROOT/.stub-$dead-link"
 
-run_stub pass
+COLUMNS=40 run_stub pass
 check "dead pid's folder swept" "$(here "$ROOT/.stub-$dead-abc123")" gone
 check "non-suite pid's folder swept" "$(here "$ROOT/.stub-$other-abc123")" gone
 check "idle pid-less folder swept" "$(here "$ROOT/.stub-oldold")" gone
