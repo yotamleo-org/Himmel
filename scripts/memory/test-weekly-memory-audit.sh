@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016
+# Promise: the audit edits a note, skips the usage preflight, makes a second model call, sends a private note or keeps a row with no real evidence file
 set -uo pipefail
+unset HIMMEL_BILLED_OK WMA_SLICE_SIZE
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 AUDIT="$HERE/weekly-memory-audit.sh"
 LINT="$HERE/../ci/test-billed-optin.sh"
 
-FAILED=0; SB="$(mktemp -d "${TMPDIR:-/tmp}/wma.XXXXXX")" || exit 2
+FAILED=0; SB="$(mktemp -d -t wma.XXXXXX)" || exit 2
 [ -d "$SB" ] || exit 2
 trap 'chmod -R u+rwx "$SB" 2>/dev/null; rm -rf "$SB"' EXIT
 MEM="$SB/mem"; REPO="$SB/repo"; ST="$SB/state"; CORR="$ST/corr"; STUB="$SB/stub"
 STATEF="$ST/audit.json"; ULOG="$ST/usage.jsonl"
+ulog_count() { wc -l < "$ULOG" | tr -d ' '; }  # read-sink-ok: the suite's own scratch file
+ulog_text() { cat "$ULOG"; }  # read-sink-ok: the suite's own scratch file
 
 ok() { if "${@:2}"; then echo "PASS $1"; else echo "FAIL $1"; FAILED=1; fi; }
 assert_rc() { if [ "$3" = "$2" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $1 (want $2, got $3)"; FAILED=1; fi; }
@@ -27,6 +31,8 @@ cat > "$STUB/claude" <<'EOS'
 n=$(cat "$STUB_DIR/count" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/count"
 cat > "$STUB_DIR/prompt.$n"
 echo "$*" > "$STUB_DIR/argv.$n"
+pwd > "$STUB_DIR/cwd.$n"
+echo "${CLAUDE_CODE_DISABLE_AUTO_MEMORY:-}" > "$STUB_DIR/mem.$n"
 [ -f "$STUB_DIR/fail" ] && exit 7
 cat "$STUB_DIR/envelope.json"
 EOS
@@ -119,7 +125,9 @@ envelope '{"rows":[
  {"note":"a-oldest.md","line":5,"verdict":"contradiction","evidence":"../outside.md","proposed_new_line":"dropped too"},
  {"note":"b-second.md","line":5,"verdict":"ok","evidence":"docs/real.md","proposed_new_line":""},
  {"note":"b-second.md","line":99,"verdict":"wrong","evidence":"docs/real.md","proposed_new_line":"line out of range"},
- {"note":"not-in-slice.md","line":1,"verdict":"wrong","evidence":"docs/real.md","proposed_new_line":"unknown note"}]}'
+ {"note":"not-in-slice.md","line":1,"verdict":"wrong","evidence":"docs/real.md","proposed_new_line":"unknown note"},
+ {"note":"a-oldest.md","line":5,"verdict":"wrong","evidence":"docs","proposed_new_line":"directory evidence"},
+ {"note":["a-oldest.md"],"line":5,"verdict":"wrong","evidence":"docs/real.md","proposed_new_line":"list note"}]}'
 before="$(tree_sum)"
 out="$(run --billed --slice-size 2 2>&1)"; rc=$?
 assert_rc "evidence run" 0 "$rc"
@@ -132,11 +140,17 @@ ok "an ok row is not reported" lacks "$tsv" "$(printf 'b-second.md\t5\tok')"
 ok "an out-of-range line is dropped" lacks "$tsv" "out of range"
 ok "a note outside the slice is dropped" lacks "$tsv" "unknown note"
 ok "exactly one data row" test "$(wc -l < "$CORR/2026-12-17.tsv" | tr -d ' ')" = 2
-ok "the drops are counted" has "$out" "dropped_no_evidence=2"
+ok "the drops are counted" has "$out" "dropped_no_evidence=3"
+ok "a directory is not evidence" lacks "$tsv" "directory evidence"
+ok "a non-string note is dropped without a crash" lacks "$tsv" "list note"
 ok "store and index byte-identical" test "$before" = "$(tree_sum)"
 ok "one model call" test "$(calls)" = 1
-ok "one usage record" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
-ok "usage record carries the tokens" has "$(cat "$ULOG")" '"input_tokens": 1234'
+ok "one usage record" test "$(ulog_count)" = 1
+ok "usage record carries the tokens" has "$(ulog_text)" '"input_tokens": 1234'
+ok "claude is started isolated from the project memory" has "$(cat "$STUB/argv.1")" "--safe-mode"
+ok "claude auto-memory is switched off" test "$(cat "$STUB/mem.1")" = 1
+ok "claude does not start in the repo" test "$(cat "$STUB/cwd.1")" != "$REPO"
+ok "claude does not start in the memory store" test "$(cat "$STUB/cwd.1")" != "$MEM"
 ok "the call is tool-free with a permission mode and json output" has "$(cat "$STUB/argv.1")" '--output-format json --permission-mode plan --tools'
 
 fresh
@@ -158,13 +172,13 @@ out="$(run --billed --slice-size 2 2>&1)"; rc=$?
 assert_rc "unusable output fails" 1 "$rc"
 ok "unusable output writes no report" test ! -e "$CORR"
 ok "unusable output does not advance the slice" test ! -e "$STATEF"
-ok "the call that happened is still recorded" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
+ok "the call that happened is still recorded" test "$(ulog_count)" = 1
 
 fresh
 printf 'not json at all' > "$STUB/envelope.json"
 out="$(run --billed --slice-size 2 2>&1)"; rc=$?
 assert_rc "a garbage envelope fails" 1 "$rc"
-ok "a garbage envelope is still recorded as a call" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
+ok "a garbage envelope is still recorded as a call" test "$(ulog_count)" = 1
 ok "a garbage envelope does not advance the slice" test ! -e "$STATEF"
 
 fresh
@@ -172,7 +186,7 @@ touch "$STUB/fail"
 out="$(run --billed --slice-size 2 2>&1)"; rc=$?
 assert_rc "a failing claude fails the run" 1 "$rc"
 ok "a failing claude made one call" test "$(calls)" = 1
-ok "a failing claude is still recorded as a call" test "$(wc -l < "$ULOG" | tr -d ' ')" = 1
+ok "a failing claude is still recorded as a call" test "$(ulog_count)" = 1
 ok "a failing claude does not advance the slice" test ! -e "$STATEF"
 
 fresh

@@ -84,13 +84,13 @@ def load_state(path):
         return {}
 
 
-def repo_has(repo, rel):
+def repo_has(repo, rel, files_only=False):
     rel = re.sub(r"(:\d+(-\d+)?|#.*)$", "", rel.strip())
     if not rel or rel.startswith(("/", "~")) or any(ord(c) < 32 for c in rel) or ".." in rel.split("/"):
         return False
     root = os.path.realpath(repo)
     full = os.path.realpath(os.path.join(root, rel))
-    return (full == root or full.startswith(root + os.sep)) and os.path.exists(full)
+    return (full == root or full.startswith(root + os.sep)) and (os.path.isfile(full) if files_only else os.path.exists(full))
 
 
 def cmd_pick(memdir, state_f, n, max_bytes, note_cap, outdir, repo):
@@ -223,7 +223,7 @@ def cmd_apply(slice_f, env_f, repo, corr_dir, date, state_f, usage_log):
     nlines = {it["note"]: it["lines"] for it in sl["notes"]}
     keep, n_ok, n_noev, n_bad = [], 0, 0, 0
     for r in rows[:MAX_ROWS]:
-        if not isinstance(r, dict) or r.get("note") not in nlines or r.get("verdict") not in VERDICTS \
+        if not isinstance(r, dict) or not isinstance(r.get("note"), str) or r["note"] not in nlines or r.get("verdict") not in VERDICTS \
                 or isinstance(r.get("line"), bool) or not isinstance(r.get("line"), int) \
                 or not 1 <= r["line"] <= nlines[r["note"]] \
                 or not isinstance(r.get("evidence"), str) or not isinstance(r.get("proposed_new_line"), str):
@@ -232,7 +232,7 @@ def cmd_apply(slice_f, env_f, repo, corr_dir, date, state_f, usage_log):
         if r["verdict"] == "ok":
             n_ok += 1
             continue
-        if not repo_has(repo, r["evidence"]):
+        if not repo_has(repo, r["evidence"], True):
             n_noev += 1
             continue
         keep.append([clean(r["note"]), str(r["line"]), r["verdict"], clean(r["evidence"]),

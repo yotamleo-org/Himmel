@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/memory-slug.sh
 . "$HERE/../lib/memory-slug.sh"
 PY="$HERE/weekly-memory-audit.py"
-STATE_ROOT="${HOME:-/tmp}/.himmel/state"
+STATE_ROOT="${HOME:?HOME is not set}/.himmel/state"
 
 BILLED=0
 MEMDIR="${MEMDIR:-}"
@@ -78,9 +78,10 @@ run_locked() {
   echo "weekly-memory-audit: $out"
   case "$out" in picked=0\ *) echo "weekly-memory-audit: nothing to audit, no claude call"; return 0 ;; esac
   # launch-profile-ok: a tool-free auditor (--tools ""), so no tool profile applies
-  CLAUDE_CODE_MAX_OUTPUT_TOKENS=4000 "$CLAUDE" -p "Audit the memory notes on stdin. Reply with the JSON object only." \
+  ( cd "$work" && CLAUDE_CODE_MAX_OUTPUT_TOKENS=4000 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 "$CLAUDE" -p "Audit the memory notes on stdin. Reply with the JSON object only." \
     --model sonnet --output-format json --permission-mode plan --tools "" --max-turns 1 \
-    < "$work/prompt.txt" > "$work/envelope.json" 2> "$work/claude.err"
+    --safe-mode --strict-mcp-config --no-session-persistence \
+    < "$work/prompt.txt" > "$work/envelope.json" 2> "$work/claude.err" )
   rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "weekly-memory-audit: claude exited $rc: $(head -c 300 "$work/claude.err")" >&2
