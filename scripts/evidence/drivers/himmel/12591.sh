@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: provider-instances.sh gives every T3 claudeAgent instance of the ten Decision 2011 profiles CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000, leaves design and the built-in instance without it, and adds none under .context-defaults-off
 # verify: fix
-# mutate: scripts/t3/provider-instances.sh:482
+# mutate: scripts/t3/provider-instances.sh:470
 set -u
 # not-shown: a live T3 thread compacting at 400000 (https://docs.claude.com/en/docs/claude-code/settings); the resolver is a stub, so the --settings files themselves are not read
 
