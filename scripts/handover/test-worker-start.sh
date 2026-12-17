@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: a worker reaches LIVE in one call that never leaves a lock it cannot name.
-# test-worker-start.sh - worker-start.sh and worker-startup-turns.py.
 set -uo pipefail
 
 HERE="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"

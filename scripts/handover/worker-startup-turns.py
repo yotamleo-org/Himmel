@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""API turns a worker session takes up to its LIVE bullet (read-only).
-
-worker-startup-turns.py <since YYYY-MM-DD> [--until YYYY-MM-DD]
-    [--brief-names-helper] [--projects <dir>]
-"""
 import argparse
 import glob
 import json

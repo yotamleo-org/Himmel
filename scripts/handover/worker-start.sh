@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# worker-start.sh <doc> <base sha> effort=<level> model=<id>: a worker's whole
-# startup in one call: queue lock, HEAD and base ancestry, bank read, LIVE bullet.
 set -uo pipefail
 
 usage() { echo "usage: worker-start.sh <doc> <base sha> effort=<level> model=<id>" >&2; exit 2; }
