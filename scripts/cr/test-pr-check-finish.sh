@@ -243,4 +243,29 @@ FIN_HEAD=$(git -C "$TMP/work" rev-parse HEAD) STUB_HIMMEL_DIR="$TMP/work" run_fi
 assert_eq "work-tree himmel_dir: exit 0" 0 "$RC"
 if [ -e "$TMP/worktree-clear-ran" ]; then ok "work-tree himmel_dir: the work tree's chokepoint ran"; else bad "work-tree himmel_dir: the work tree's chokepoint ran"; fi
 
+new_repo
+run_finish --prepublish
+assert_eq "prepublish no --pr: exit 0" 0 "$RC"
+assert_lacks "prepublish no --pr: zero gh calls" "$CALLS" "gh "
+assert_lacks "prepublish no --pr: no thread lookup" "$CALLS" "check-ci"
+assert_has "prepublish no --pr: gate reported not run" "$OUT" "pre-publish with no --pr"
+
+new_repo
+STUB_PR=7 run_finish --prepublish
+assert_lacks "prepublish ignores an open PR when none is named" "$CALLS" "gh "
+
+new_repo
+STUB_RC_check_ci=3 run_finish --prepublish --pr 7
+assert_eq "prepublish --pr: unresolved threads still block" 21 "$RC"
+assert_has "prepublish --pr: gate bound to the PR" "$CALLS" "check-ci 7 --threads-only"
+assert_lacks "prepublish --pr: no gh pr list" "$CALLS" "gh "
+
+new_repo
+run_finish --pr 7x
+assert_eq "--pr must be a number" 2 "$RC"
+
+new_repo
+run_finish
+assert_has "non-prepublish still looks the PR up" "$CALLS" "gh pr list"
+
 exit $((FAILED > 0 ? 1 : 0))

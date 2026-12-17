@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-finish.sh - /pr-check finish half: verdict files in, then verdict writer, orphan check, impacted-suite record, thread gate and the clear-review-marker chokepoint; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" [--prepublish] --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage, anchor or git status unreadable, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed, and a --defer or --defer-to close exits with review-round.sh defer's own code (4 for an open Critical or Important).
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" [--prepublish] [--pr <N>] --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage, anchor or git status unreadable, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed, and a --defer or --defer-to close exits with review-round.sh defer's own code (4 for an open Critical or Important).
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 
 die() { echo "pr-finish: $2" >&2; exit "$1"; }
 
-prepublish=0 head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
+prepublish=0 pr_arg="" head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --prepublish) prepublish=1; shift ;;
+        --pr) pr_arg="${2:-}"; shift 2 || die 2 "--pr needs a value" ;;
         --head) head_arg="${2:-}"; shift 2 || die 2 "--head needs a value" ;;
         --verdicts) verdicts="${2:-}"; shift 2 || die 2 "--verdicts needs a value" ;;
         --suites) suites="${2:-}"; shift 2 || die 2 "--suites needs a value" ;;
@@ -19,6 +20,9 @@ while [ $# -gt 0 ]; do
         *) die 2 "unknown argument: $1" ;;
     esac
 done
+case "$pr_arg" in
+    *[!0-9]*) die 2 "--pr needs a plain PR number" ;;
+esac
 case "$head_arg" in
     *[!0-9a-f]*|"") die 2 "--head <40-hex sha> is required" ;;
 esac
@@ -100,15 +104,23 @@ echo "pr-finish: impacted_rc=$imp_rc"
 
 threads_rc=2
 pr_rc=0
-pr_num=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number' 2> "$errf") || pr_rc=$?
-if [ "$pr_rc" -ne 0 ]; then
-    echo "pr-finish: gh pr list failed - thread state UNKNOWN, treated as BLOCKING" >&2
-elif [ -z "$pr_num" ]; then
-    echo "pr-finish: no PR yet - thread gate NOT RUN; this run says nothing about review threads"
+if [ -n "$pr_arg" ]; then
+    threads_rc=0
+    bash "$himmel_dir/scripts/check-ci.sh" "$pr_arg" --threads-only || threads_rc=$?
+elif [ "$prepublish" = 1 ]; then
+    echo "pr-finish: pre-publish with no --pr - thread gate NOT RUN; this run says nothing about review threads"
     threads_rc=0
 else
-    threads_rc=0
-    bash "$himmel_dir/scripts/check-ci.sh" --threads-only || threads_rc=$?
+    pr_num=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number' 2> "$errf") || pr_rc=$?
+    if [ "$pr_rc" -ne 0 ]; then
+        echo "pr-finish: gh pr list failed - thread state UNKNOWN, treated as BLOCKING" >&2
+    elif [ -z "$pr_num" ]; then
+        echo "pr-finish: no PR yet - thread gate NOT RUN; this run says nothing about review threads"
+        threads_rc=0
+    else
+        threads_rc=0
+        bash "$himmel_dir/scripts/check-ci.sh" --threads-only || threads_rc=$?
+    fi
 fi
 echo "pr-finish: threads_rc=$threads_rc"
 [ "$threads_rc" -eq 0 ] || blockers=$((blockers + 1))

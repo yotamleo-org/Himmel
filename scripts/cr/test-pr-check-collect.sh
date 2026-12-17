@@ -36,13 +36,28 @@ case "$n" in
     echo "pr-check-context: marker=$MARKER"
     echo "pr-check-context: lane=${STUB_LANE:-}"
     echo "pr-check-context: no_marker_review=no" ;;
-  panel-first-pass) echo "pr-check: round 1 of 3 on feat/x"; echo "[codex-1] Important: example" ;;
-  impacted-suites) echo "scripts/cr/test-example.sh" ;;
+  panel-first-pass)
+    if [ -n "${STUB_OVERLAP:-}" ]; then
+      seen=no
+      for _ in $(seq 1 50); do [ -e "$OVERLAP_FLAG" ] && { seen=yes; break; }; sleep 0.1; done
+      echo "panel saw impacted running: $seen" >> "$LOG"
+    fi
+    if [ -n "${STUB_PANEL_CLEAN:-}" ]; then
+      printf '# Critic Panel Review (3/3 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
+    else
+      echo "pr-check: round 1 of 3 on feat/x"; echo "[codex-1] Important: example"
+    fi
+    [ -z "${STUB_PANEL_HOLD:-}" ] || sleep 30 ;;
+  impacted-suites)
+    [ -z "${STUB_OVERLAP:-}" ] || : > "$OVERLAP_FLAG"
+    if [ -n "${STUB_IMP_HOLD:-}" ]; then echo $$ > "$IMP_PID_FILE"; sleep 30; fi
+    echo "scripts/cr/test-example.sh" ;;
+  pr-check-finish) echo "finish ran" ;;
   check-ci) echo "check-ci: threads ok" ;;
 esac
 exit "$rc"
 STUB
-    for n in pr-check-context panel-first-pass impacted-suites; do cp "$a/stub.sh" "$a/scripts/cr/$n.sh"; done
+    for n in pr-check-context panel-first-pass impacted-suites pr-check-finish; do cp "$a/stub.sh" "$a/scripts/cr/$n.sh"; done
     cp "$a/stub.sh" "$a/scripts/check-ci.sh"
     cat > "$a/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -59,6 +74,9 @@ LOG="$TMP/log"
 export LOG
 MARKER="$TMP/marker"
 export MARKER
+OVERLAP_FLAG="$TMP/imp.started"
+IMP_PID_FILE="$TMP/imp.pid"
+export OVERLAP_FLAG IMP_PID_FILE
 
 new_repo() {
     rm -rf "$TMP/origin.git" "$TMP/work"
@@ -182,5 +200,53 @@ git -C "$TMP/work" push -q origin feat/x
 STUB_HIMMEL_DIR="$TMP/work" run_collect
 assert_eq "work-tree himmel_dir: exit 0" 0 "$RC"
 if [ -e "$TMP/worktree-helper-ran" ]; then ok "work-tree himmel_dir: the work tree's helper ran"; else bad "work-tree himmel_dir: the work tree's helper ran"; fi
+
+new_repo
+rm -f "$MARKER" "$OVERLAP_FLAG"
+STUB_OVERLAP=1 STUB_PANEL_CLEAN=1 run_collect --prepublish --auto-finish-clean
+assert_eq "auto-finish: exit 0" 0 "$RC"
+assert_has "overlap: impacted ran while the panel waited" "$(cat "$LOG")" "panel saw impacted running: yes"
+assert_has "auto-finish: finish called prepublish on the head" "$(cat "$LOG")" "pr-check-finish --prepublish --head $(git -C "$TMP/work" rev-parse HEAD) --verdicts"
+assert_has "auto-finish: rc reported" "$OUT" "pr-collect: auto_finish_rc=0"
+assert_lacks "auto-finish: zero gh pr list calls" "$(cat "$LOG")" "gh "
+assert_lacks "auto-finish: no thread lookup" "$(cat "$LOG")" "check-ci"
+
+new_repo
+rm -f "$MARKER"
+run_collect --prepublish --auto-finish-clean
+assert_has "auto-finish: open findings skip the finish" "$OUT" "auto_finish=skipped"
+assert_lacks "auto-finish: open findings never call finish" "$(cat "$LOG")" "pr-check-finish"
+
+new_repo
+rm -f "$MARKER"
+STUB_PANEL_CLEAN=1 STUB_RC_panel_first_pass=3 run_collect --prepublish --auto-finish-clean
+assert_eq "auto-finish: panel refusal relayed" 3 "$RC"
+assert_lacks "auto-finish: panel refusal never calls finish" "$(cat "$LOG")" "pr-check-finish"
+
+new_repo
+STUB_PANEL_CLEAN=1 run_collect --auto-finish-clean
+assert_eq "auto-finish: needs --prepublish" 2 "$RC"
+
+new_repo
+rm -f "$MARKER"
+run_collect --prepublish
+assert_lacks "prepublish: zero gh calls without --pr" "$(cat "$LOG")" "gh "
+assert_has "prepublish: state reported" "$OUT" "state=prepublish"
+
+new_repo
+rm -f "$MARKER"
+run_collect --prepublish --pr 7
+assert_lacks "prepublish --pr: no gh pr list" "$(cat "$LOG")" "gh "
+assert_has "prepublish --pr: thread snapshot bound to the PR" "$(cat "$LOG")" "check-ci 7 --threads-only"
+
+new_repo
+rm -f "$MARKER" "$IMP_PID_FILE"
+(cd "$TMP/work" && STUB_IMP_HOLD=1 STUB_PANEL_HOLD=1 PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" exec bash "$SCRIPT" --prepublish >/dev/null 2>&1) &
+collect_pid=$!
+for _ in $(seq 1 100); do [ -s "$IMP_PID_FILE" ] && break; sleep 0.1; done
+kill -TERM "$collect_pid" 2>/dev/null
+wait "$collect_pid" 2>/dev/null
+imp_pid=$(cat "$IMP_PID_FILE" 2>/dev/null)
+if [ -n "$imp_pid" ] && ! kill -0 "$imp_pid" 2>/dev/null; then ok "interrupt: no orphan background child"; else bad "interrupt: background child $imp_pid survived"; kill "$imp_pid" 2>/dev/null; fi
 
 exit $((FAILED > 0 ? 1 : 0))
