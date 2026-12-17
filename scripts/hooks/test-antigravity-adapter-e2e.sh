@@ -20,9 +20,11 @@ unset CLAUDE_GLM_CONFIG_DIR
 # shellcheck disable=SC1091
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT="$(fixture_root)" || exit 1
-# prim-ok: the fixture must sit outside every temp path or the main-checkout fence exempts it
-TMP="$(mktemp -d "$_FROOT/.himmel-agy-adapter-e2e-XXXXXX")" || exit 1
-trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=lib-fixture-cleanup.sh
+# shellcheck disable=SC1091
+. "$HOOKS/lib-fixture-cleanup.sh"
+fixture_make_dir "$_FROOT" .himmel-agy-adapter-e2e test-antigravity-adapter-e2e.sh || exit 1
+TMP="$FIXTURE_DIR"
 
 export HOME="$TMP/home"
 export T3CODE_HOME="$TMP/t3home"
