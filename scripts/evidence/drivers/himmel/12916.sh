@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A script that only mentions a changed file inside a prose message assignment no longer drags its suites into the impacted selection, while a script that sources or executes that file through a variable still does, and a repeated listing is read from a checked memo.
 # not-shown: the CI base-sourced copy in impacted-selection.sh, --plan/--check/--record output and the 1,156-suite reverse closure of the real repository
-# mutate: scripts/cr/impacted-suites.sh:1028
+# mutate: scripts/cr/impacted-suites.sh:1038
 # shellcheck disable=SC2016  # fixture bodies are single-quoted on purpose: their $vars must stay literal
 set -uo pipefail
 
