@@ -39,6 +39,29 @@ check "input-eq is input + creation + 0.1 x read (m1 = 202, m2 = 1)" 'python3 "$
 } > "$P/verdict.jsonl"
 check "verdict-go.sh is not also counted as go.sh" 'python3 "$CLI" --projects "$P" --match "^Y-" --json | python3 -c "import json,sys; d=json.load(sys.stdin)[\"script_calls\"]; sys.exit(0 if d.get(\"verdict-go.sh\")==1 and not d.get(\"go.sh\") else 1)"'
 
+{
+    echo '{"type":"custom-title","customTitle":"S-2026-10-14Z-roadmap-chief"}'
+    echo '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"OPER-O keep the scope to one file"}}'
+    echo '{"type":"assistant","message":{"id":"s1","usage":{"input_tokens":3},"content":[{"type":"text","text":"x"}]}}'
+    echo '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"OPER-K read the Delegated task wake in child thread t, then /tmp/notes"}}'
+    echo '{"type":"assistant","message":{"id":"s2","usage":{"input_tokens":5},"content":[{"type":"text","text":"x"}]}}'
+    echo '{"type":"user","promptSource":"sdk","message":{"role":"user","content":"Delegated task node:t:1 (Fixture) in child thread th [completed]:\nWAKE-D done"}}'
+    echo '{"type":"assistant","message":{"id":"s3","usage":{"input_tokens":7},"content":[{"type":"text","text":"x"}]}}'
+    echo '{"type":"user","promptSource":"sdk","message":{"role":"user","content":"/review SLASH-S a relay"}}'
+    echo '{"type":"assistant","message":{"id":"s4","usage":{"input_tokens":11},"content":[{"type":"text","text":"x"}]}}'
+    echo '{"type":"user","promptSource":"sdk","message":{"role":"user","content":"$deploy DOLLAR-S a relay"}}'
+    echo '{"type":"assistant","message":{"id":"s5","usage":{"input_tokens":13},"content":[{"type":"text","text":"x"}]}}'
+} > "$P/sender.jsonl"
+python3 "$CLI" --projects "$P" --match '^S-' --json >"$TMP/sender.json"
+bt() { python3 -c "import json,sys; d=json.load(open(sys.argv[1]))['by_trigger']; print(d.get(sys.argv[2],[0])[0])" "$TMP/sender.json" "$1"; }
+check "a human-origin row stays operator, one of them merely containing the words included (2 requests)" '[ "$(bt operator)" = 2 ]'
+check "a delegated-task wake, a leading slash relay and a leading dollar relay with no origin are unreadable-sender (3 requests)" '[ "$(bt unreadable-sender)" = 3 ]'
+check "none of those three is counted as operator" '[ "$(bt operator)" != 5 ]'
+check "classify_trigger with no row keeps the text-only default" 'python3 -c "
+import importlib.util,sys
+s=importlib.util.spec_from_file_location(\"m\",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+sys.exit(0 if m.classify_trigger(\"hello\")==\"operator\" and m.classify_trigger(\"hello\", False)==\"unreadable-sender\" and m.classify_trigger(\"<task-notification>x\", False)==\"task-notification\" else 1)" "$CLI"'
+
 python3 "$CLI" --projects "$P" --match 'no-such-session' >/dev/null 2>"$TMP/err2"; rc=$?
 check "no matching session exits 2" '[ "$rc" = 2 ]'
 

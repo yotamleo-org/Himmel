@@ -78,13 +78,16 @@ def result(tid, text, tur=None):
 def hook(lines, name="PostToolUse:mcp__himmel-bus__read"):
     return {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": lines, "hookName": name}}
 
-def qc(prompt):
-    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt, "commandMode": "prompt"}}
+def human(text, **kw):
+    return user(text, origin={"kind": "human"}, **kw)
+
+def qc(prompt, **kw):
+    return {"type": "attachment", "attachment": dict({"type": "queued_command", "prompt": prompt, "commandMode": "prompt"}, **kw)}
 
 ROWS = {
-    "tokens": (user(TOKENS), True),
-    "ruling-a": (user("RULING-A keep scope"), True),
-    "markers": (user(MARKERS), True),
+    "tokens": (human(TOKENS), True),
+    "ruling-a": (human("RULING-A keep scope"), True),
+    "markers": (human(MARKERS), True),
     "own-1": (asst("OWN-1 working on the fixture"), True),
     "chief-f": (cs(CHIEF, "RULING-F from the chief, which quotes <task-notification> and [Subagent hand-back] " + PAD), True),
     "chief-f-small": (cs(CHIEF, "RULING-F from the chief, which quotes <task-notification> and [Subagent hand-back]"), True),
@@ -92,7 +95,7 @@ ROWS = {
     "peer-g": (cs("T-peer", "PEER-G a peer message " + PAD, start="Another Claude session sent a message:"), True),
     "handback-h": (user("Another Claude session sent a message:\n[Subagent hand-back] HANDBACK-H the agent is done", origin={"kind": "peer", "handback": True}), False),
     "unreadable": (cs("", "UNREADABLE-U no sender"), False),
-    "ruling-b": (qc("RULING-B carried as a queued command"), True),
+    "ruling-b": (qc("RULING-B carried as a queued command", origin={"kind": "human"}), True),
     "meta": (user("META-FIXTURE injected", isMeta=True), False),
     "stdout": (user("<bash-stdout>STDOUT-FIXTURE</bash-stdout><bash-stderr></bash-stderr>"), False),
     "summary": (user("SUMMARY-FIXTURE " + "s" * 70000, isCompactSummary=True), False),
@@ -115,14 +118,14 @@ ROWS = {
     "list-result": (result("tu-r2", "LIST-FIXTURE #10 from T-peer"), False),
     "wake": (user("You have unread himmel messages: call mcp__himmel-bus__read now.", origin={"kind": "human"}), False),
     "bus-r": (hook([bus["r"]]), True),
-    "misses": (user("RETASK nonce: R3P-0123456789abcdef."), True),
+    "misses": (human("RETASK nonce: R3P-0123456789abcdef."), True),
     "late-tool": (result("tu-ls", "TOOL-LATE"), False),
     "late-own": (asst("OWN-LATE after the brief"), True),
-    "late-user": (user("RULING-Z after the brief"), True),
+    "late-user": (human("RULING-Z after the brief"), True),
     "relayed-a": (user('[T3 Code: the agent in T3 thread "thread:fixture-a" sent this message, not the user.]\n\nRELAYED-A a ruling the launcher relays'), True),
     "relayed-q": (qc('[T3 Code: the agent in T3 thread "thread:fixture-a" sent this message, not the user.]\n\nRELAYED-Q a relay queued behind a turn'), True),
     "relayed-tools": (user("[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nRELAYED-X no sender named"), False),
-    "contains-shapes": (user("RULING-K please read the Delegated task wake in child thread t, then /tmp/notes and $HOME/notes"), True),
+    "contains-shapes": (human("RULING-K please read the Delegated task wake in child thread t, then /tmp/notes and $HOME/notes"), True),
     "long-line": (cs(CHIEF, "RULING-LONG " + "word " * 880 + "end"), True),
     "over-lines": (cs(CHIEF, "RULING-OVERL\n" + "\n".join("l%d" % i for i in range(1900))), True),
     "over-bytes": (cs(CHIEF, "RULING-OVERB\n" + "\n".join("b" * 1400 for _ in range(150))), True),
@@ -574,6 +577,28 @@ for shape in delegated-wake leading-slash leading-dollar plain; do
     hb write --transcript "$T/cd-$shape-late.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/cd-$shape-late.md" >"$T/cd-$shape-late.out" 2>&1; cdlc=$?
     check "$shape: newer than the chief's message it stops the write, it never becomes the must-carry item" '[ "$cdlc" = 3 ] && grep -q "L$((cx_rows + 1))" "$T/cd-$shape-late.out" && [ ! -e "$T/out/cd-$shape-late.md" ]'
 done
+echo "claude-no-sender (a Claude transcript user row is the operator's only when it carries origin.kind human)"
+CF="$HERE/fixtures/hop-brief-claude"
+for shape in delegated-wake leading-slash leading-dollar plain-sdk; do
+    sf="$CF/claude-$shape.jsonl"
+    probe kinds "$sf" "$CHIEF" >"$T/cn-$shape.kinds"
+    check "claude $shape: the row names no human origin, so it is an unreadable sender, neither eligible nor a delivery" 'grep -q "^L3 unreadable-sender - - " "$T/cn-$shape.kinds"'
+    check "claude $shape: control: the chief's row before it keeps its class and stays a delivery" 'grep -F "RULING-OP" "$T/cn-$shape.kinds" | grep -q " cross-session E D "'
+    hb write --transcript "$sf" --doc "$DOC" --worktree "$T/wt" --out "$T/out/cn-$shape.md" >"$T/cn-$shape.out" 2>&1; cnrc=$?
+    check "claude $shape: newer than the chief's message it stops the write with exit 3 naming its row, never the must-carry item" '[ "$cnrc" = 3 ] && grep -q "L3" "$T/cn-$shape.out" && [ ! -e "$T/out/cn-$shape.md" ]'
+    printf 'source: session claude transcript %s head %s row 3 budget 16000\neligible: 2\nselected: 2\n' "$sf" "$SHA40" >"$T/out/cn-$shape-hand.md"
+    hb verify --brief "$T/out/cn-$shape-hand.md" --transcript "$sf" >"$T/cn-$shape-v.out" 2>&1; cnvc=$?
+    check "claude $shape: a hand-made brief that treats it as the newest delivery is refused" '[ "$cnvc" = 1 ]'
+done
+for shape in operator operator-contains; do
+    sf="$CF/claude-$shape.jsonl"
+    probe kinds "$sf" "$CHIEF" >"$T/cn-$shape.kinds"
+    check "claude control: $shape: a row with origin.kind human stays operator, eligible and a delivery" 'grep -q "^L3 operator E D " "$T/cn-$shape.kinds"'
+    hb write --transcript "$sf" --doc "$DOC" --worktree "$T/wt" --out "$T/out/cn-$shape.md" >"$T/cn-$shape.out" 2>&1; cnrc=$?
+    check "claude control: $shape: the write succeeds and the operator row is the must-carry item" '[ "$cnrc" = 0 ] && grep -q "^item L3 (operator, must-carry)" "$T/out/cn-$shape.md"'
+done
+jq -c 'if .isMeta then . else del(.origin) end' "$CF/claude-operator.jsonl" >"$T/cn-noorigin.jsonl"
+check "claude: the same operator text with its origin removed is an unreadable sender (no text shape stands in for the signal)" 'probe kinds "$T/cn-noorigin.jsonl" "$CHIEF" | grep -q "^L3 unreadable-sender - - "'
 echo "t3-items-source (T3 labels an agent's async answer to a pending question createdBy user from the server: only a human-input source is the operator)"
 for src in server mcp provider; do
     jq --arg s "$src" '(.items[] | select(.text | startswith("RULING-OP"))) |= (.createdBy = "user" | .creationSource = $s)' "$GM" >"$T/gm-src-$src.json"

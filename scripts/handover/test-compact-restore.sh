@@ -125,7 +125,7 @@ def tool_result(text):
     return {"type": "user", "isSidechain": False, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu-x", "content": [{"type": "text", "text": text}]}]}}
 t1 = txt("t1")
 ROWS = {
-    "operator": lambda: user("RULING-OP from the operator"),
+    "operator": lambda: dict(user("RULING-OP from the operator"), origin={"kind": "human"}),
     "relay-bus": lambda: hook(bus["relay"]),
     "relay-batch-peer": lambda: hook(bus["batch"]),
     "relay-bus-data-chief": lambda: hook(bus["data_chief"]),

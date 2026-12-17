@@ -89,7 +89,24 @@ def user_text(msg):
     return " ".join(x.get("text", "") for x in c if x.get("type") == "text")
 
 
-def classify_trigger(txt):
+def human_origin(origin):
+    """The one positive operator signal a Claude Code row carries: the harness records `origin.kind == "human"` on a
+    message the operator typed. A row with no origin, or any other kind (a T3 or SDK turn, a task notification, a peer),
+    names no operator, and no text shape ever stands in for it."""
+    return isinstance(origin, dict) and origin.get("kind") == "human"
+
+
+def row_sender_known(d):
+    """True when the transcript record `d` (a user row, or a queued_command attachment) proves a human sent it."""
+    if not isinstance(d, dict) or d.get("senderUnknown"):
+        return False
+    att = d.get("attachment") if isinstance(d.get("attachment"), dict) else None
+    return human_origin(att.get("origin") if att is not None else d.get("origin"))
+
+
+def classify_trigger(txt, sender_known=True):
+    """sender_known=False is for a caller that holds the row: text no rule below places is then `unreadable-sender`,
+    never `operator`. A text-only caller keeps the old default."""
     if txt is None:
         return None
     if "<task-notification>" in txt:
@@ -106,7 +123,7 @@ def classify_trigger(txt):
         return "worker-other"
     if txt.startswith("load ") and "continue" in txt:
         return "session-load"
-    return "operator"
+    return "operator" if sender_known else "unreadable-sender"
 
 
 def classify_action(cmds):
@@ -132,7 +149,7 @@ def parse(path):
         d = json.loads(line)
         t = d.get("type")
         if t == "user":
-            tr = classify_trigger(user_text(d["message"]))
+            tr = classify_trigger(user_text(d["message"]), row_sender_known(d))
             if tr:
                 trig = tr
                 EPISODES[tr] += 1

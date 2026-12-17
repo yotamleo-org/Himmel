@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# evidence: A Claude Code transcript user row is the operator's only when it carries origin.kind human: a delegated-task wake, a leading slash relay, a leading dollar-word relay and a plain SDK message with no origin are each an unreadable sender, neither eligible nor a delivery, while a human-origin message (even one that only contains those words) stays operator and a chief's cross-session row keeps its class.
+# not-shown: a live Claude Code or T3 session, the origin a real Claude Code build records for a human message queued behind a running turn, the hop-brief write and verify path (scripts/handover/test-hop-brief.sh covers it), and macOS
+# mutate: scripts/lib/transcript_deliveries.py:134
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+[ -f scripts/lib/transcript_deliveries.py ] || fail "no transcript_deliveries.py at this ref"
+. scripts/lib/prim.sh || fail "no prim.sh"
+W="$(tmpdir)" || fail "no scratch dir"
+trap 'rm -rf "$W"' EXIT
+
+echo "1. classify four Claude rows with no origin and two with origin.kind human, one transcript each"
+out="$(python3 -I - "$PWD/scripts/lib" "$W" <<'PY'
+import json, os, sys
+lib, work = sys.argv[1], sys.argv[2]
+sys.path.insert(0, lib)
+import transcript_deliveries as td
+
+CHIEF = "T-chief"
+SDK = {"userType": "external", "entrypoint": "t3-code", "promptSource": "sdk", "turnOrigin": "sdk"}
+HUMAN = {"userType": "external", "entrypoint": "cli", "promptSource": "typed", "turnOrigin": "human", "origin": {"kind": "human"}}
+CHIEF_ROW = {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {"role": "user", "content":
+             '<cross-session-message from="uds:/run/x.sock" from-name="T-chief" from-mode="prompting">\nRULING-OP the chief ruling\n</cross-session-message>'}}
+SHAPES = [
+    ("delegated-wake", SDK, "Delegated task node:delegated-task:fixture-1 (Fixture task) in child thread thread:fixture-b [completed]:\nWAKE-D done", False),
+    ("leading-slash", SDK, "/review SLASH-S a relay that starts with a slash", False),
+    ("leading-dollar", SDK, "$deploy DOLLAR-S a relay that starts with a dollar word", False),
+    ("plain-sdk", SDK, "PLAIN-P a message with no prefix and no origin", False),
+    ("operator", HUMAN, "OPER-O keep the scope to one file", True),
+    ("operator-contains", HUMAN, "OPER-K read the Delegated task wake in child thread t, then /tmp/notes and $HOME/notes", True),
+]
+bad = []
+for name, meta, text, want_operator in SHAPES:
+    path = os.path.join(work, name + ".jsonl")
+    row = dict({"type": "user", "message": {"role": "user", "content": text}}, **meta)
+    with open(path, "w") as f:
+        for r in (CHIEF_ROW, row):
+            f.write(json.dumps(r) + "\n")
+    items = {it.id: (it, el, dl) for it, el, dl in td.classify(td.read_rows(path), [CHIEF])}
+    it, el, dl = items["L2"]
+    ctl = items["L1"]
+    print("   %-18s kind=%s eligible=%s delivery=%s" % (name, it.kind, el, dl))
+    if want_operator and not (it.kind == "operator" and el and dl):
+        bad.append(name)
+    if not want_operator and (it.kind != "unreadable-sender" or el or dl):
+        bad.append(name)
+    if not (ctl[0].kind == "cross-session" and ctl[0].sender == CHIEF and ctl[1] and ctl[2]):
+        bad.append(name + "-chief-control")
+print("BAD=" + ",".join(bad))
+PY
+)" || fail "the classifier did not run"
+printf '%s\n' "$out" | grep -v '^BAD='
+bad="$(printf '%s\n' "$out" | sed -n 's/^BAD=//p')"
+[ -z "$bad" ] || fail "misclassified: $bad"
+
+echo "2. the eval reader gives the same answer for a row with no origin and a row with origin.kind human"
+ev="$(python3 -I - "$PWD/scripts/eval" <<'PY'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("cli", os.path.join(sys.argv[1], "chief-load-inventory.py"))
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+text = "Delegated task node:t:1 (Fixture) in child thread th [completed]:\nWAKE-D done"
+sdk = m.classify_trigger(text, m.row_sender_known({"type": "user", "promptSource": "sdk"}))
+human = m.classify_trigger(text, m.row_sender_known({"type": "user", "origin": {"kind": "human"}}))
+print("   no origin: %s; origin.kind human: %s" % (sdk, human))
+print("OK" if (sdk, human) == ("unreadable-sender", "operator") else "NO")
+PY
+)" || fail "the eval reader did not run"
+printf '%s\n' "$ev" | grep -v '^OK$\|^NO$'
+[ "$(printf '%s\n' "$ev" | tail -1)" = OK ] || fail "the eval reader still calls a row with no origin an operator"
+
+echo "EVIDENCE-CLAIM holds"

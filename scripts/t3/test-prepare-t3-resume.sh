@@ -31,7 +31,7 @@ INSERT INTO orchestration_v2_projection_provider_threads VALUES
   ('provider-thread', 'grok', 'fixture-instance', json_object('nativeThreadRef', json_object('nativeId', 'fixture-native')));
 SQL
 adapters="$here/../handover/fixtures/hop-brief-adapters"
-printf '%s\n' '{"type":"user","message":{"role":"user","content":"INVENTED-CLAUDE-DELIVERY"}}' \
+printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"INVENTED-CLAUDE-DELIVERY"}}' \
     >"$HOME/.claude/projects/fixture/fixture-native.jsonl" || exit 1
 cp "$adapters/codex-rollout.jsonl" "$HOME/.codex/sessions/2000/01/01/rollout-fixture-fixture-native.jsonl" || exit 1
 items="$fixture/items.json"

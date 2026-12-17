@@ -62,8 +62,8 @@ def price(u, model=None):
             + u.get("cache_creation_input_tokens", 0) * hc.W_CC + u.get("output_tokens", 0) * hc.W_OUT)
 
 
-def wake_kind(txt):
-    tr = cli.classify_trigger(txt)
+def wake_kind(txt, sender_known=True):
+    tr = cli.classify_trigger(txt, sender_known)
     if tr != "task-notification":
         return tr
     m = re.search(r"<summary>(.*?)</summary>", txt, re.S)
@@ -110,7 +110,7 @@ def episodes(path):
             txt = cli.user_text(d["message"])
             if txt is None:
                 continue
-            cur = {"kind": wake_kind(txt), "eq": 0.0, "req": 0, "tools": [], "reqs": []}
+            cur = {"kind": wake_kind(txt, cli.row_sender_known(d)), "eq": 0.0, "req": 0, "tools": [], "reqs": []}
             eps.append(cur)
         elif d.get("type") == "assistant" and cur is not None:
             msg = d["message"]

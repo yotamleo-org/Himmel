@@ -1,5 +1,5 @@
 {"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-10-19A-roadmap-console"}
-{"type":"user","message":{"content":"please check the board"}}
+{"type":"user","origin":{"kind":"human"},"message":{"content":"please check the board"}}
 {"type":"assistant","message":{"id":"a1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":10}}}
 {"type":"user","message":{"content":"<cross-session-message from=\"w\" from-mode=\"x\">READY 4001 abc GREEN"}}
 {"type":"assistant","message":{"id":"a2","content":[{"type":"tool_use","name":"Bash","input":{"command":"bash scripts/handover/go.sh 4001"}}],"usage":{"input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":10}}}
