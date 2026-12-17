@@ -6,7 +6,9 @@ set -uo pipefail
 HERE="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=scripts/lib/scrub-git-env.sh disable=SC1091
 . "$HERE/../lib/scrub-git-env.sh" 2>/dev/null || unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/worker-start.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh disable=SC1091
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+tmp="$(himmel_tmp_mkdir worker-start)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() {
