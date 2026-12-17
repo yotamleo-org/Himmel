@@ -746,6 +746,8 @@ function openaiApiFallback(table, registry, ask, snapshot, lane, at) {
   const api = snapshot?.openaiApi;
   if (!lane.bank_refuse || !api || !OPENAI_API_KINDS.includes(ask.kind) || !wantsCodex(ask)) return null;
   if (!api.ok) return { why: api.reason };
+  const cooling = ['openai', 'openai-api'].find((p) => snapshot.cooldowns?.[p]);
+  if (cooling) return { why: `provider ${cooling} is on cooldown` };
   const { why, pick, effort } = openaiApiRoute(table, registry, ask, at);
   if (why) return { why };
   return {

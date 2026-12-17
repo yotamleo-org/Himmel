@@ -22,7 +22,7 @@ const roster = (cap) => {
   return { HIMMEL_API_LANE: 'on', HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: config };
 };
 
-const route = (ask, { env, cls = 'himmel-code', codex = 'spent' }) => {
+const route = (ask, { env, cls = 'himmel-code', codex = 'spent', providerHealth = {} }) => {
   const full = { class: cls, provider: 'openai-codex', ...ask };
   const snapshot = collect(full, {
     table,
@@ -30,7 +30,7 @@ const route = (ask, { env, cls = 'himmel-code', codex = 'spent' }) => {
       env: { ...env, ROUTE_SPARE_READING_FILE: join(home, 'none') },
       ctx: { env: {}, pathHas: (c) => c === 'codex', installed: {} },
       statuses: new Map([['codex-t3', { guardState: codex }]]),
-      providerHealth: {},
+      providerHealth,
     },
   });
   return decide(table, snapshot, full);
@@ -112,4 +112,29 @@ test('an open Codex bank and a kind the API does not take are unchanged', () => 
   const build = route({ kind: 'build' }, { env: roster('5.000000') });
   assert.equal(build.refusal, 'bank-spent', build.next);
   assert.doesNotMatch(build.next, /OpenAI API/);
+});
+
+test('a cooling OpenAI provider refuses the API fallback and names both banks', () => {
+  const until = new Date(Date.now() + 3600000).toISOString();
+  for (const provider of ['openai', 'openai-api']) {
+    const r = route(CRITIC, { env: roster('5.000000'), providerHealth: { [provider]: { cooldown_until: until } } });
+    assert.equal(r.refusal, 'bank-spent', provider);
+    assert.match(r.next, /openai-codex subscription bank/);
+    assert.match(r.next, /on cooldown/);
+    assert.equal(r.lane, undefined);
+  }
+});
+
+test('an ask that excludes an OpenAI family is refused before any API lane is offered', () => {
+  const asks = [
+    { ...CRITIC, exclude_family: 'openai-api' },
+    { ...CRITIC, exclude_family: 'openai' },
+    { ...CRITIC, provider: undefined, named_lane: 'codex-t3', exclude_family: 'openai-codex' },
+  ];
+  for (const ask of asks) {
+    const r = route(ask, { env: roster('5.000000') });
+    assert.ok(r.refusal, JSON.stringify(ask));
+    assert.equal(r.lane, undefined);
+    assert.equal(r.model, undefined);
+  }
 });

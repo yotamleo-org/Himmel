@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: An Astra critic on a spent Codex bank gets the funded OpenAI API lane, and is refused naming both banks without credit or without egress.
 # not-shown: A billed OpenAI call and macOS.
-# mutate: scripts/lanes/route.mjs:820
+# mutate: scripts/lanes/route.mjs:822
 set -u
 umask 077
 work=$(mktemp -d "${TMPDIR:?}/api-fallback.XXXXXX") || exit 2 # prim-ok: private recorder sandbox
