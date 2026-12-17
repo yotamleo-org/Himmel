@@ -10,7 +10,9 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-T="$(mktemp -d "${TMPDIR:?}/gcp-worker-test.XXXXXX")" || exit 1 # prim-ok: the suite is hermetic and self-contained
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+T="$(himmel_tmp_mkdir gcp-worker-test)" || exit 1
+unset XENV NOW STUB_SA STUB_SECRET STUB_VM STUB_LABEL STUB_FAIL
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 
@@ -33,11 +35,14 @@ for a in "$@"; do
     esac
 done
 case "$*" in
+    *"instances delete"*) [ "${STUB_FAIL:-}" = delete ] && { echo "ERROR: PERMISSION_DENIED: deletion protection" >&2; exit 1; } ;;
+    *"remove-iam-policy-binding"*) [ "${STUB_FAIL:-}" = bindinggone ] && { echo "ERROR: Policy binding with the specified principal, role, and condition not found!" >&2; exit 1; } ;;
+    *"instances describe"*"value(labels)"*) echo "$STUB_LABEL" ;;
     *"service-accounts describe"*) [ "${STUB_SA:-}" = present ] || { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
     *"secrets describe"*) [ "${STUB_SECRET:-}" = missing ] && { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
     *"instances describe"*)
         case "${STUB_VM:-}" in
-            RUNNING|TERMINATED) echo "$STUB_VM" ;;
+            RUNNING|TERMINATED|SUSPENDED) echo "$STUB_VM" ;;
             err) echo "ERROR: HTTPError 503: backend error" >&2; exit 1 ;;
             *) echo "ERROR: The resource 'projects/p/zones/z/instances/x' was not found" >&2; exit 1 ;;
         esac ;;
@@ -50,7 +55,7 @@ sut() {
     : > "$T/log"
     # shellcheck disable=SC2086
     env -i PATH="$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" STUB_LOG="$T/log" \
-        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" ${XENV:-} \
+        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" STUB_FAIL="${STUB_FAIL:-}" STUB_LABEL="${STUB_LABEL:-himmel-worker=proofing}" ${XENV:-} \
         bash "$SUT" "$@" > "$T/out" 2> "$T/err"
     rc=$?
     out="$(cat "$T/out")"
@@ -86,15 +91,15 @@ sut --dry-run "${P[@]}" --bogus up
 
 sut --dry-run "${P[@]}" up
 [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && ok "dry-run up exits 0 and calls no gcloud" || bad "dry-run up rc=$rc calls=$(calls) err=$err"
-has "$out" "iam service-accounts create himmel-worker" && ok "creates the dedicated service account" || bad "no service account create"
+has "$out" "iam service-accounts create hw-himmel-proofing-worker" && ok "creates the dedicated service account" || bad "no service account create"
 has "$out" "secrets add-iam-policy-binding himmel-openrouter-key" \
     && has "$out" "--role=roles/secretmanager.secretAccessor" \
-    && has "$out" "--member=serviceAccount:himmel-worker@demo-proj-123.iam.gserviceaccount.com" \
+    && has "$out" "--member=serviceAccount:hw-himmel-proofing-worker@demo-proj-123.iam.gserviceaccount.com" \
     && ok "binds secretAccessor on the one named secret to the worker SA" || bad "secret-scoped binding missing"
 n_bind="$(grep -c 'add-iam-policy-binding' <<< "$out")"
 [ "$n_bind" = 1 ] && ! grep -q 'projects add-iam-policy-binding' <<< "$out" && ok "the only IAM binding is secret-scoped (never project-wide)" || bad "unexpected IAM binding count $n_bind or a project-wide binding"
 has "$out" "compute instances create himmel-proofing-worker" \
-    && has "$out" "--service-account=himmel-worker@demo-proj-123.iam.gserviceaccount.com" \
+    && has "$out" "--service-account=hw-himmel-proofing-worker@demo-proj-123.iam.gserviceaccount.com" \
     && has "$out" "--metadata-from-file=startup-script=" && ok "VM runs as the worker SA with a startup script" || bad "VM create missing SA or startup script"
 meta="$(grep -oE -- '--metadata[a-z-]*=[^ ]+' <<< "$out" | sed 's/=.*//' | sort | paste -sd, -)"
 [ "$meta" = "--metadata,--metadata-from-file" ] && ok "metadata is one safe key plus the startup script" || bad "unexpected metadata flags: $meta"
@@ -132,12 +137,12 @@ sut --dry-run "${P[@]}" stop
 has "$out" "instances stop himmel-proofing-worker" && [ "$(calls)" = 0 ] && ok "dry-run stop" || bad "dry-run stop wrong"
 sut --dry-run "${P[@]}" down
 has "$out" "instances delete himmel-proofing-worker" && has "$out" "secrets remove-iam-policy-binding himmel-openrouter-key" \
-    && has "$out" "service-accounts delete himmel-worker@demo-proj-123.iam.gserviceaccount.com" && [ "$(calls)" = 0 ] && ok "dry-run down" || bad "dry-run down wrong"
+    && has "$out" "service-accounts delete hw-himmel-proofing-worker@demo-proj-123.iam.gserviceaccount.com" && [ "$(calls)" = 0 ] && ok "dry-run down" || bad "dry-run down wrong"
 ! has "$out" "gcloud secrets delete" && ok "down never deletes the secret itself" || bad "down deletes the secret"
 
 STUB_VM=none STUB_SA="" sut "${P[@]}" up
 log="$(cat "$T/log")"
-[ "$rc" = 0 ] && has "$log" "iam service-accounts create himmel-worker" && has "$log" "secrets add-iam-policy-binding himmel-openrouter-key" && has "$log" "instances create himmel-proofing-worker" \
+[ "$rc" = 0 ] && has "$log" "iam service-accounts create hw-himmel-proofing-worker" && has "$log" "secrets add-iam-policy-binding himmel-openrouter-key" && has "$log" "instances create himmel-proofing-worker" \
     && ok "live up creates SA, binding, VM" || bad "live up wrong (rc=$rc err=$err)"
 has "$log" "FILE startup-script <<" && ! grep -Eq 'sk-or-|sk-ant-|ghp_|tskey-' <<< "$log" && ok "the startup-script file the stub received holds no key" || bad "startup file missing or holds a key"
 ! grep -q 'projects add-iam-policy-binding' <<< "$log" && ok "live up never binds project-wide" || bad "live up bound project-wide"
@@ -159,13 +164,32 @@ has "$log" "instances delete himmel-proofing-worker" && has "$log" "secrets remo
 sut "${P[@]}" status
 has "$(cat "$T/log")" "instances describe himmel-proofing-worker" && ok "live status" || bad "live status wrong"
 
-for knob in "--idle-minutes 0" "--idle-minutes abc" "--max-ttl-hours 0" "--max-ttl-hours 999" "--name Bad_Name" "--zone nowhere"; do
+STUB_SA=present STUB_VM=SUSPENDED sut "${P[@]}" up
+has "$(cat "$T/log")" "instances resume himmel-proofing-worker" && ! has "$(cat "$T/log")" "instances start" && ok "up on a suspended worker resumes it" || bad "suspended worker not resumed"
+STUB_SA=present STUB_VM=RUNNING sut "${P[@]}" up --max-ttl-hours 6
+log="$(cat "$T/log")"
+has "$log" "instances add-metadata himmel-proofing-worker" && has "$log" "MAX_TTL_HOURS=6" && has "$out" "next boot" && ok "up on an existing worker refreshes its startup script" || bad "existing worker's startup script not refreshed"
+STUB_LABEL="env=other" sut "${P[@]}" down
+! has "$(cat "$T/log")" "instances delete" && ! has "$(cat "$T/log")" "service-accounts delete" && [ "$rc" != 0 ] && has "$err" "not a himmel proofing worker" && ok "down refuses an unlabeled VM of the same name" || bad "down touched an unlabeled VM (rc=$rc)"
+STUB_FAIL=delete sut "${P[@]}" down
+log="$(cat "$T/log")"
+[ "$rc" != 0 ] && ! has "$log" "remove-iam-policy-binding" && ! has "$log" "service-accounts delete" && ok "a failed VM delete leaves the binding and service account" || bad "down revoked access after a failed VM delete (rc=$rc)"
+STUB_FAIL=bindinggone sut "${P[@]}" down
+[ "$rc" = 0 ] && has "$(cat "$T/log")" "service-accounts delete" && ok "a repeated down tolerates an already-removed binding" || bad "repeated down failed (rc=$rc err=$err)"
+sut --dry-run "${P[@]}" up --name worker-two
+has "$out" "iam service-accounts create hw-worker-two" && has "$out" "--member=serviceAccount:hw-worker-two@demo-proj-123" && ok "each worker name gets its own service account" || bad "service account not per worker"
+sut --dry-run "${P[@]}" up --api-key=abc123
+[ "$rc" = 2 ] && ! has "$err" "abc123" && ok "a refusal never echoes the offered value" || bad "refusal echoed the value (err=$err)"
+sut --dry-run "${P[@]}" abc123value
+[ "$rc" = 2 ] && ! has "$err" "abc123value" && ok "an unknown command is not echoed" || bad "unknown command echoed"
+
+for knob in "--idle-minutes 0" "--idle-minutes abc" "--max-ttl-hours 0" "--max-ttl-hours 999" "--name Bad_Name" "--name ab" "--name abcdefghijklmnopqrstuvwxyz" "--zone nowhere"; do
     # shellcheck disable=SC2086
     sut --dry-run "${P[@]}" up $knob
     [ "$rc" = 2 ] && ok "rejects $knob" || bad "$knob accepted (rc=$rc)"
 done
-sut --dry-run "${P[@]}" up --idle-minutes 45 --max-ttl-hours 6 --name w1
-has "$out" "IDLE_MINUTES=45" && has "$out" "MAX_TTL_HOURS=6" && has "$out" "instances create w1" && ok "knobs flow into the render" || bad "knobs did not flow"
+sut --dry-run "${P[@]}" up --idle-minutes 45 --max-ttl-hours 6 --name wrk1
+has "$out" "IDLE_MINUTES=45" && has "$out" "MAX_TTL_HOURS=6" && has "$out" "instances create wrk1" && ok "knobs flow into the render" || bad "knobs did not flow"
 XENV="GCP_WORKER_DISK_GB=0100" sut --dry-run "${P[@]}" up --idle-minutes 045 --max-ttl-hours 08
 has "$out" "IDLE_MINUTES=45" && has "$out" "MAX_TTL_HOURS=8" && has "$out" "--boot-disk-size=100GB" && ok "leading zeros are normalised, never read as octal" || bad "leading zeros leaked into the render"
 sut --dry-run "${P[@]}" up
@@ -213,10 +237,12 @@ printf '#!/bin/sh\n' > "$T/bin/who"
 chmod +x "$T/bin/pgrep" "$T/bin/who"
 guard() {
     rm -f "$T/off"
+    [ -z "${OLD:-}" ] || { mkdir -p "$T/gstate"; echo 1 > "$T/gstate/idle-since"; }
     printf '%s 0\n' "$1" > "$T/uptime"
     printf '%s 0 0 1/100 1\n' "$2" > "$T/loadavg"
     env PATH="$T/bin:$PATH" IDLE_MINUTES=30 MAX_TTL_HOURS=12 GUARD_UPTIME="$T/uptime" GUARD_LOADAVG="$T/loadavg" \
         GUARD_STATE_DIR="$T/gstate" GUARD_BUSY_DIR="$T/gbusy" GUARD_POWEROFF="touch $T/off" GUARD_NOW="${NOW:-1000000}" bash "$T/guard.sh" > /dev/null 2>&1
+    grc=$?
     off=no
     [ -e "$T/off" ] && off=yes
 }
@@ -230,17 +256,17 @@ NOW=$((1000000 + 31 * 60)) guard 2000 0.00
 NOW=$((1000000 + 40 * 60)) guard 2000 2.50
 [ "$off" = no ] && [ ! -e "$T/gstate/idle-since" ] && ok "guard: load resets the idle clock" || bad "guard ignored load"
 printf '#!/bin/sh\necho himmel pts/0\n' > "$T/bin/who"
-guard 2000 0.00
-[ "$off" = no ] && ok "guard: a logged-in session is busy" || bad "guard ignored a login"
+OLD=1 guard 2000 0.00
+[ "$off" = no ] && [ "$grc" = 0 ] && ok "guard: a logged-in session is busy" || bad "guard ignored a login"
 printf '#!/bin/sh\n' > "$T/bin/who"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/pgrep"
-guard 2000 0.00
-[ "$off" = no ] && ok "guard: a tmux server is busy" || bad "guard ignored tmux"
+OLD=1 guard 2000 0.00
+[ "$off" = no ] && [ "$grc" = 0 ] && ok "guard: a tmux server is busy" || bad "guard ignored tmux"
 printf '#!/bin/sh\nexit 1\n' > "$T/bin/pgrep"
 sleep 60 & spid=$!
 touch "$T/gbusy/busy.$spid"
-guard 2000 0.00
-[ "$off" = no ] && ok "guard: a live himmel-proof marker is busy" || bad "guard ignored a live busy marker"
+OLD=1 guard 2000 0.00
+[ "$off" = no ] && [ "$grc" = 0 ] && ok "guard: a live himmel-proof marker is busy" || bad "guard ignored a live busy marker"
 kill "$spid" 2> /dev/null
 wait "$spid" 2> /dev/null
 rm -f "$T/gstate/idle-since"

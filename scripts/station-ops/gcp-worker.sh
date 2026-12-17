@@ -8,7 +8,6 @@ CRED_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9
 FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY"
 GCLOUD="${GCLOUD:-gcloud}"
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SA_ID=himmel-worker
 BUN_VERSION=1.4.5
 BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
 
@@ -64,10 +63,10 @@ parse() {
                 esac
                 shift 2 ;;
             --*key*|--*token*|--*password*|--*secret-value*|--metadata|--metadata-from-file)
-                die "refusing $1: the worker takes no raw credential and no metadata injection; its key lives in Secret Manager" 2 ;;
-            -*) die "unknown flag $1" 2 ;;
+                die "refusing ${1%%=*}: the worker takes no raw credential and no metadata injection; its key lives in Secret Manager" 2 ;;
+            -*) die "unknown flag ${1%%=*}" 2 ;;
             up|status|stop|down) [ -z "$cmd" ] || die "one command only" 2; cmd=$1; shift ;;
-            *) die "unknown command $1" 2 ;;
+            *) die "unknown command (the commands are up, status, stop, down)" 2 ;;
         esac
     done
 }
@@ -79,7 +78,8 @@ validate() {
     fi
     [[ $PROJECT =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || die "bad project id '$PROJECT'" 2
     [[ $ZONE =~ ^[a-z]+-[a-z]+[0-9]+-[a-z]$ ]] || die "bad zone '$ZONE'" 2
-    [[ $NAME =~ ^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "bad VM name '$NAME'" 2
+    [[ $NAME =~ ^[a-z][-a-z0-9]{1,22}[a-z0-9]$ ]] || die "bad VM name '$NAME' (3..24 lowercase letters, digits and hyphens)" 2
+    SA_ID="hw-$NAME"
     [[ $SECRET =~ ^[A-Za-z0-9_-]{1,255}$ ]] || die "bad secret name '$SECRET'" 2
     [[ $MACHINE =~ ^[a-z0-9-]+$ ]] || die "bad machine type '$MACHINE'" 2
     [[ $DISK_GB =~ ^[0-9]+$ ]] && [ "$DISK_GB" -ge 20 ] && [ "$DISK_GB" -le 1000 ] || die "disk size must be 20..1000 GB" 2
@@ -105,7 +105,7 @@ run_tolerant() {
     local o
     if [ "$DRY" -eq 1 ]; then run "$@"; return 0; fi
     o="$("$GCLOUD" "$@" 2>&1)" && return 0
-    ! grep -Eq 'NOT_FOUND|was not found|does not exist' <<< "$o" || return 0
+    ! grep -Eq 'NOT_FOUND|[Nn]ot found|does not exist' <<< "$o" || return 0
     echo "$o" >&2
     return 1
 }
@@ -169,13 +169,13 @@ off() {
     echo "himmel-worker-guard: $1, powering off" >&2
     # shellcheck disable=SC2086
     $GUARD_POWEROFF
-    exit 0
+    exit $?
 }
 read -r up _ < "$GUARD_UPTIME" # read-sink-ok: a root-run guard whose seam variables come from its own systemd unit, never from agent input
 [ "${up%.*}" -lt $((${MAX_TTL_HOURS:?} * 3600)) ] || off "max TTL of ${MAX_TTL_HOURS}h reached"
 busy=0
 [ -z "$(who)" ] || busy=1
-! pgrep -x tmux > /dev/null || busy=1
+! pgrep -f '^tmux( |$)|^tmux: server' > /dev/null || busy=1
 read -r load _ < "$GUARD_LOADAVG" # read-sink-ok: a root-run guard whose seam variables come from its own systemd unit, never from agent input
 ! awk -v l="$load" 'BEGIN { exit !(l >= 0.30) }' || busy=1
 for m in "$GUARD_BUSY_DIR"/busy.*; do
@@ -352,21 +352,23 @@ cmd_up() {
     exists iam service-accounts describe "$SA" --project="$PROJECT" --format='value(email)' \
         || run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker || die "service account create failed"
     bind_secret || die "secret binding failed"
+    # shellcheck source=../lib/prim.sh
+    . "$HERE/../lib/prim.sh" || die "cannot load scripts/lib/prim.sh"
+    tmpd="$(tmpdir)" || die "mktemp failed"
+    # shellcheck disable=SC2064  # expand now: tmpd is local and gone when the trap fires
+    trap "rm -rf '$tmpd'" EXIT
+    chmod 700 "$tmpd"
+    printf '%s\n' "$boot" > "$tmpd/startup-script.sh"
     if exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(status)'; then
         status="$LOOKUP"
+        run compute instances add-metadata "$NAME" --project="$PROJECT" --zone="$ZONE" --metadata-from-file="startup-script=$tmpd/startup-script.sh" || die "could not refresh the startup script"
         case "$status" in
-            RUNNING) echo "gcp-worker: $NAME is already running" ;;
-            TERMINATED|STOPPED|SUSPENDED) run compute instances start "$NAME" --project="$PROJECT" --zone="$ZONE" || die "start failed" ;;
+            RUNNING) echo "gcp-worker: $NAME is already running; the refreshed secret name and limits apply at its next boot (stop, then up)" ;;
+            TERMINATED|STOPPED) run compute instances start "$NAME" --project="$PROJECT" --zone="$ZONE" || die "start failed" ;;
+            SUSPENDED) run compute instances resume "$NAME" --project="$PROJECT" --zone="$ZONE" || die "resume failed" ;;
             *) echo "gcp-worker: $NAME is $status; check 'status' in a minute" ;;
         esac
     else
-        # shellcheck source=../lib/prim.sh
-        . "$HERE/../lib/prim.sh" || die "cannot load scripts/lib/prim.sh"
-        tmpd="$(tmpdir)" || die "mktemp failed"
-        # shellcheck disable=SC2064  # expand now: tmpd is local and gone when the trap fires
-        trap "rm -rf '$tmpd'" EXIT
-        chmod 700 "$tmpd"
-        printf '%s\n' "$boot" > "$tmpd/startup-script.sh"
         create_vm "$tmpd/startup-script.sh" || die "instances create failed"
     fi
     tailscale_cmd
@@ -385,7 +387,10 @@ cmd_stop() {
 
 cmd_down() {
     local rc=0
-    run_tolerant compute instances delete "$NAME" --project="$PROJECT" --zone="$ZONE" --quiet || rc=1
+    if [ "$DRY" -eq 0 ] && exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(labels)'; then
+        grep -Fq 'himmel-worker=proofing' <<< "$LOOKUP" || die "$NAME exists but is not a himmel proofing worker (no himmel-worker=proofing label); refusing to delete it"
+    fi
+    run_tolerant compute instances delete "$NAME" --project="$PROJECT" --zone="$ZONE" --quiet || die "could not delete $NAME; the secret binding and service account are left in place so the VM can still read its key"
     run_tolerant secrets remove-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor || rc=1
     run_tolerant iam service-accounts delete "$SA" --project="$PROJECT" --quiet || rc=1
     return "$rc"

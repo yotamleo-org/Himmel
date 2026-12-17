@@ -15,10 +15,10 @@ variable, the VM metadata or on disk.
 | Layer | What it does |
 |---|---|
 | `gcp-worker.sh` | Refuses, with exit 2, any argument or `GCP_WORKER_*` value that looks like a key, any flag named like a key, token, password or secret value, any `--metadata` flag, and any of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GITHUB_TOKEN`, `GH_TOKEN`, `JIRA_API_TOKEN`, `TS_AUTHKEY` set in its environment (run with `env -u NAME`). It also refuses to print or send any rendered text that looks like a key. |
-| IAM | A dedicated service account `himmel-worker` gets `roles/secretmanager.secretAccessor` on the one named secret. There is no project-level binding. |
+| IAM | A dedicated per-worker service account `hw-<name>` (for the default name, `hw-himmel-proofing-worker`) gets `roles/secretmanager.secretAccessor` on the one named secret. There is no project-level binding. |
 | VM metadata | Only `enable-oslogin=TRUE` and the startup script. The script holds the secret's name, never a value. |
 | Runtime | `himmel-proofing-worker.service` fetches the key from the Secret Manager API with the VM service account's token into `/run/himmel-worker/openrouter-key` (a 0700 `RuntimeDirectory` on tmpfs, file 0600) and refreshes it every 30 minutes. |
-| Use | `himmel-proof CMD...` exports `OPENROUTER_API_KEY` from that file for one command. |
+| Use | `himmel-proof CMD...` exports `OPENROUTER_API_KEY` from that file into the environment of that one command, so the command's own process holds the key. |
 
 ## One-time setup
 
@@ -46,12 +46,17 @@ bash scripts/station-ops/gcp-worker.sh up                 # starts a stopped wor
 bash scripts/station-ops/gcp-worker.sh down               # deletes the VM, the binding and the service account; never the secret
 ```
 
-`up` is safe to repeat: it checks the secret, creates the service account and
-the binding only if missing, and starts, leaves or creates the VM by its state.
-A lookup that fails for any reason other than "not found" aborts instead of
-being read as absence.
+`up` is safe to repeat: it checks the secret, creates the service account if
+missing, re-applies the (idempotent) secret binding, refreshes the startup
+script on an existing VM (so a changed `--secret`, `--idle-minutes` or
+`--max-ttl-hours` applies at its next boot) and starts, resumes, leaves or
+creates the VM by its state. A lookup that fails for any reason other than
+"not found" aborts instead of being read as absence. Each worker name gets its
+own service account, so two workers with different secrets never share access.
+`down` refuses a VM that lacks the `himmel-worker=proofing` label, and leaves the
+binding and service account in place if the VM cannot be deleted.
 
-Knobs, as a flag or a `GCP_WORKER_*` variable: `--zone`, `--name`, `--secret`,
+Knobs, as a flag or a `GCP_WORKER_*` variable: `--zone`, `--name` (3 to 24 characters), `--secret`,
 `--machine` (default `e2-standard-4`; the trial caps regional vCPUs at 8 and the
 CI runner pool uses up to 4), `--idle-minutes` (default 30), `--max-ttl-hours`
 (default 12), `--repo-url`, `--repo-ref`.
@@ -84,6 +89,7 @@ the wrapper:
 
 ```bash
 ssh himmel@himmel-proofing-worker
+cd himmel
 tmux new -s proof
 himmel-proof bash scripts/evidence/prove.sh ...
 ```
