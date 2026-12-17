@@ -133,9 +133,8 @@ test('every vendored file matches the byte-verified pinned inventory', () => {
     } else {
       assert.match(hashes.upstream, /^[a-f0-9]{64}$/);
     }
-    if (process.platform !== 'win32')
-      assert.equal(Boolean(lstatSync(join(PLUGIN, path)).mode & 0o111), hashes.executable,
-        `${path}: executable mode drift`);
+    assert.equal(Boolean(lstatSync(join(PLUGIN, path)).mode & 0o111), hashes.executable,
+      `${path}: executable mode drift`);
     assert.equal(createHash('sha256').update(readFileSync(join(PLUGIN, path))).digest('hex'),
       hashes.vendored, `${path}: drift from cursor/plugins@${PIN}`);
   }

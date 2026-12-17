@@ -27,9 +27,6 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 
 TMP_ROOT=$(mktemp -d)
 TMP_ROOT_UNIX="$TMP_ROOT"
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {

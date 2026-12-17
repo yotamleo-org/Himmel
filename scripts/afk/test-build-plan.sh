@@ -46,7 +46,6 @@ REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 PROVISION_REAL="node $REPO_ROOT/scripts/where-are-we/provision.mjs"
 
 TMP_ROOT=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 FAKE_JIRA="$TMP_ROOT/jira-fake.sh"
 cat >"$FAKE_JIRA" <<'FAKE'

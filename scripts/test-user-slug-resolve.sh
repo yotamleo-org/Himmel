@@ -35,7 +35,6 @@ assert_contains() {
 }
 
 TMP_ROOT=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 ISOLATED_HOME="$TMP_ROOT/home"
 mkdir -p "$ISOLATED_HOME"

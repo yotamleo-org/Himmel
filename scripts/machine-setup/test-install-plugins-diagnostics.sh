@@ -51,12 +51,6 @@ plant_attack_link() {
   rm -f "$link"
   if ln -s "$target" "$link" 2>/dev/null && [ -L "$link" ]; then return 0; fi
   rm -f "$link"
-  if command -v cygpath >/dev/null 2>&1; then
-    MSYS_NO_PATHCONV=1 cmd.exe /c mklink /H "$(cygpath -w "$link")" "$(cygpath -w "$target")" >/dev/null 2>&1 || true
-    li="$(file_id "$link")"; ti="$(file_id "$target")"
-    if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi
-    rm -f "$link"
-  fi
   ln "$target" "$link" 2>/dev/null || true
   li="$(file_id "$link")"; ti="$(file_id "$target")"
   if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi

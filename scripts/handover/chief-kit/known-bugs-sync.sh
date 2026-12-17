@@ -11,10 +11,10 @@
 # jira-write.ts (the plan's Q2, the chief's default).
 #
 # Usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]
-#   --tsv defaults to known-checker-bugs.tsv beside this script (rows: checker, class, key, edited-at)
+#   --tsv defaults to $HOME/.himmel/state/known-checker-bugs.tsv (rows: checker, class, key, edited-at)
 # Env: KBS_JIRA (an executable standing in for the Jira CLI, tests), JIRA_PROJECT_KEY (default HIMMEL).
 # Exit: 0 synced, 1 a Jira read or write failed or the file could not be read or staged (the file is
-# then left as it was), 2 usage.
+# then left as it was) or there is no file path (HOME unset with no --tsv, or an empty one), 2 usage.
 # One sync at a time: focus-refresh runs it inside its own exclusive refresh lock; a hand run needs
 # no refresh in flight.
 #
@@ -31,7 +31,7 @@ git_env_scrub
 export LC_ALL=C
 
 usage() { echo "usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]" >&2; exit 2; }
-CHECKER="" TSV="$HERE/known-checker-bugs.tsv" LOG=""
+CHECKER="" TSV="${HOME:+$HOME/.himmel/state/known-checker-bugs.tsv}" LOG=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || usage
     case "$1" in
@@ -43,6 +43,7 @@ while [ "$#" -gt 0 ]; do
     shift 2
 done
 [[ "$CHECKER" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
+[ -n "$TSV" ] || { echo "known-bugs-sync: no file path (HOME is unset or --tsv is empty)" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "known-bugs-sync: jq not found" >&2; exit 1; }
 
 if [ -n "${KBS_JIRA:-}" ]; then
@@ -85,7 +86,7 @@ event_of() { printf '%s\n' "$events" | awk -F'\t' -v k="$1" '$1 == k { print $2 
 
 tmp="$TSV.sync.$$"
 trap 'rm -f "$tmp"' EXIT
-: > "$tmp" || { echo "known-bugs-sync: cannot stage $tmp" >&2; exit 1; }
+{ mkdir -p "$(dirname "$TSV")" && : > "$tmp"; } || { echo "known-bugs-sync: cannot stage $tmp" >&2; exit 1; }
 emit() { printf '%s\n' "$1" >> "$tmp" || { echo "known-bugs-sync: cannot write $tmp" >&2; exit 1; }; }
 file_keys=""
 if [ -f "$TSV" ]; then

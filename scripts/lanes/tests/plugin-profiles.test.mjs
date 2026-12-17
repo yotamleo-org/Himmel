@@ -2377,7 +2377,7 @@ test('local override: fails closed on malformed JSON, a symlink, an out-of-range
   symlinkSync(target, localPath);
   assert.throws(() => PP.loadEffectiveRegistry({ localPath }), /is a symlink/, 'symlink');
 });
-test('local override: a named pipe is refused without blocking', { skip: process.platform === 'win32' }, () => {
+test('local override: a named pipe is refused without blocking', () => {
   const { localPath } = localFixture();
   assert.equal(spawnSync('mkfifo', [localPath]).status, 0);
   const href = new URL('../plugin-profiles.mjs', import.meta.url).href;

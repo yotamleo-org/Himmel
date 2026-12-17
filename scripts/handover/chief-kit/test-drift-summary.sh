@@ -22,6 +22,11 @@ lacks() { case "$2" in *"$3"*) fail "$1 (found '$3')" ;; *) pass "$1" ;; esac; }
 eq() { [ "$2" = "$3" ] && pass "$1" || fail "$1 (got '$2', want '$3')"; }
 touch_at() { TZ=UTC touch -t "$(TZ=UTC date -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || TZ=UTC date -r "$2" +%Y%m%d%H%M.%S)" "$1"; }
 
+# shellcheck source=../../lib/git-clean.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/git-clean.sh"
+git_env_scrub
+
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/drift-summary-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"; mkdir -p "$HOME"
@@ -325,6 +330,39 @@ out="$(rk_sum)"
 eq 'a himmel.conf key and no --mirror-dir reads the checker ticket from jira-mirror/<that key>' "$(jqv "$out" '.counts.known')" 1
 out="$(rk_sum --mirror-dir "$MIR")"
 eq '--mirror-dir still wins over the resolver' "$(jqv "$out" '.counts.known')" 0
+
+CO="$WORK/checkout"; SH="$WORK/state-home"
+mkdir -p "$CO/scripts/handover/chief-kit" "$SH"
+cp -R "$HERE/../../lib" "$CO/scripts/lib"
+cp "$SYNC" "$CO/scripts/handover/chief-kit/known-bugs-sync.sh"
+cp "$SUM" "$CO/scripts/handover/chief-kit/drift-summary.mjs"
+[ ! -f "$HERE/known-checker-bugs.tsv" ] || cp "$HERE/known-checker-bugs.tsv" "$CO/scripts/handover/chief-kit/"
+co_git() { git -C "$CO" -c user.name=t -c user.email=t@example.invalid "$@"; }
+co_git init -q && co_git add -A && co_git commit -qm fixture || fail 'the fixture checkout is created'
+STATE_TSV="$SH/.himmel/state/known-checker-bugs.tsv"
+co_sum() { env -u DRIFT_SUMMARY_KNOWN HOME="$SH" node "$CO/scripts/handover/chief-kit/drift-summary.mjs" --json --drift "$DRIFT" --mirror-dir "$MIR" --now "$NOW" "$@" 2>&1; }
+printf 'UNOWNED PROJ-7900 x | writer=a | fix=b\nsdrift=1:44444444\n' > "$DRIFT"; touch_at "$DRIFT" "$((NOW - 60))"
+mirror PROJ-7980 "To Do"
+out="$(co_sum)"
+eq 'a missing default known-bugs file reads as no rows' "$(jqv "$out" '"\(.counts.real)/\(.counts.known)"')" 1/0
+reset_sync
+printf '99\tRelates\tinward=PROJ-7980\toutward=PROJ-7900\tPROJ-7980 relates to PROJ-7900\n' > "$JF/links"
+printf '[%s]\n' "$(hist added PROJ-7900 2026-10-29T09:30:00.000+0000)" > "$JF/history.json"
+if HOME="$SH" bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 >/dev/null 2>&1; then pass 'a sync with no --tsv succeeds'; else fail 'a sync with no --tsv fails'; fi
+eq 'a sync with no --tsv writes under HOME/.himmel/state' "$(grep -c PROJ-7900 "$STATE_TSV" 2>/dev/null)" 1
+eq 'and leaves the checkout clean' "$(co_git status --porcelain || echo status-failed)" ''
+out="$(env -u HOME bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 2>&1)"; rc=$?
+eq 'a sync with no HOME and no --tsv exits 1' "$rc" 1
+has 'and names the missing HOME' "$out" 'HOME is unset'
+HOME="$SH" bash "$CO/scripts/handover/chief-kit/known-bugs-sync.sh" --checker PROJ-7980 --tsv '' >/dev/null 2>&1; rc=$?
+eq 'an empty --tsv exits 1 and never falls back to the default file' "$rc" 1
+out="$(co_sum)"
+eq 'drift-summary reads the default state file' "$(jqv "$out" '.counts.known')" 1
+printf '# none\n' > "$WORK/empty.tsv"
+out="$(HOME="$SH" DRIFT_SUMMARY_KNOWN="$WORK/empty.tsv" node "$SUM" --json --drift "$DRIFT" --mirror-dir "$MIR" --now "$NOW" 2>&1)"
+eq 'DRIFT_SUMMARY_KNOWN still overrides the default state file' "$(jqv "$out" '.counts.known')" 0
+out="$(co_sum --known "$WORK/empty.tsv")"
+eq '--known still overrides the default state file' "$(jqv "$out" '.counts.known')" 0
 
 if [ "$fails" -gt 0 ]; then printf '%s failure(s)\n' "$fails"; exit 1; fi
 echo "all passed"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-queue-lock.sh -- regression test for scripts/handover/queue-lock.sh
 #
 # Usage: bash scripts/handover/test-queue-lock.sh
