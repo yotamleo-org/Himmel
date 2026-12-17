@@ -10,7 +10,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/ci/run-shell-tests.sh ] || fail "no runner at this ref"
 [ -d scripts/lib ] || fail "no scripts/lib at this ref"
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-12933.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-12933.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
