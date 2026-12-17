@@ -47,6 +47,8 @@ export function targetHours(env: Env): number {
   return Number.isFinite(n) && n > 0 && n <= 24 * 365 ? n : DEFAULT_TARGET_HOURS;
 }
 
+const shadowTargetMs = (override: Override | undefined, defaultHours: number) => Math.max(override?.targetHours ?? defaultHours, 24) * HOUR;
+
 const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
 
 function shadowItem(status: Record<string, any>, shadow: Record<string, any>, override: Override | undefined, defaultHours: number, now: number): SoakItem {
@@ -74,7 +76,7 @@ function shadowItem(status: Record<string, any>, shadow: Record<string, any>, ov
   }
   causes.push(...clock);
   const errors = losses + gaps + clock.length + (active !== "ok" ? 1 : 0);
-  const targetMs = Math.max(override?.targetHours ?? defaultHours, 24) * HOUR;
+  const targetMs = shadowTargetMs(override, defaultHours);
   const state = classify({ promoted: override?.promoted ?? false, errors: errors + unexplained, elapsedMs, targetMs });
   const pending = count(status.pending_migrations);
   return {
@@ -165,7 +167,7 @@ export async function readSoaks(env: Env, run: StateRun, now = Date.now()): Prom
     const reason = st.state === "error" ? st.reason : sh.state === "error" ? sh.reason : "unreadable";
     stateDb = { state: "error", reason };
     items.push({
-      id: STATE_ID, name: override?.name || "himmel-state shadow rollout", kind: "shadow", state: "errored", targetMs: (override?.targetHours ?? defaultHours) * HOUR,
+      id: STATE_ID, name: override?.name || "himmel-state shadow rollout", kind: "shadow", state: "errored", targetMs: shadowTargetMs(override, defaultHours),
       elapsedMs: 0, errors: 1, diffs: 0, detail: reason, nextAction: `The state database could not be read (${reason}). Run \`himmel-state status\` to see why.`, facts: {},
     });
   } else stateDb = { state: "absent", reason: "no state database" };

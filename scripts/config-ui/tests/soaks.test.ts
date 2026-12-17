@@ -101,7 +101,9 @@ test("an absent state database, a disabled shadow and an unreadable one degrade 
   expect(off.items).toEqual([]);
   const half = await readSoaks(env(), async (verb) => (verb === "status" ? { state: "error", reason: "status timed out" } : { state: "absent" }), NOW);
   expect(half.sources.stateDb).toMatchObject({ state: "error", reason: "status timed out" });
-  expect(half.items[0].state).toBe("errored");
+  expect(half.items[0]).toMatchObject({ state: "errored", targetMs: 24 * HOUR });
+  const halfShort = await readSoaks(env({ HIMMEL_SOAK_TARGET_HOURS: "1" }), async () => ({ state: "error", reason: "x" }), NOW);
+  expect(halfShort.items[0].targetMs).toBe(24 * HOUR);
   const broke = await readSoaks(env(), async () => ({ state: "error", reason: "status exited 2" }), NOW);
   expect(broke.items[0]).toMatchObject({ state: "errored", id: "himmel-state" });
   expect(broke.sources.stateDb).toMatchObject({ state: "error", reason: "status exited 2" });

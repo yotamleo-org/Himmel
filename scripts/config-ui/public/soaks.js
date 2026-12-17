@@ -34,6 +34,6 @@ export function renderSoaks(model, view = {}) {
       `<th class="n">Errors / diffs</th><th>State</th><th>Next action</th></tr></thead><tbody>${items.map(row).join("")}</tbody></table></div>`
     : `<p class="sub">No soak or rollout is running.</p>`;
   return `<section class="card"><div class="card-h"><h2>Soaks &amp; Rollouts</h2></div>` +
-    `<p class="sub">Target ${esc(span((model.defaultTargetHours || 0) * 3_600_000))} by default; set HIMMEL_SOAK_TARGET_HOURS or a registry entry to change it.</p>` +
+    `<p class="sub">Target ${esc(span((model.defaultTargetHours || 0) * 3_600_000))} by default; set HIMMEL_SOAK_TARGET_HOURS or a registry entry to change it. The himmel-state shadow rollout is never under 24h.</p>` +
     `${summaryBadges(model.summary || {})}${body}${sourceNote(model)}</section>`;
 }
