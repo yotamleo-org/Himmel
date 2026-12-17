@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a SIGKILLed run of the Antigravity adapter e2e suite leaves its .himmel-agy-adapter-e2e-* folder, the next run sweeps it and keeps unrelated folders, and a TERM-killed run leaves none
 # verify: fix
-# mutate: scripts/hooks/lib-fixture-cleanup.sh:41
+# mutate: scripts/hooks/lib-fixture-cleanup.sh:42
 set -u
 # not-shown: macOS, SIGKILL itself (https://man7.org/linux/man-pages/man7/signal.7.html cannot be caught, so only the next run's sweep is shown) and a sweep skipping a folder a live suite holds (test-fixture-cleanup.sh covers it)
 
@@ -58,7 +58,7 @@ for _ in $(seq 1 150); do
     killed="$(new_folder "$old" "$backup")" && [ -d "$killed/home" ] && break
     sleep 0.1
 done
-[ -d "$killed/home" ] || { kill -KILL -- "-$pid" 2>/dev/null; fail "run A never set up its folder"; }
+{ [ -n "$killed" ] && [ -d "$killed/home" ]; } || { kill -KILL -- "-$pid" 2>/dev/null; fail "run A never set up its folder"; }
 kill -KILL -- "-$pid"
 wait "$pid" 2>/dev/null
 echo "   run A's folder after SIGKILL: $(there "$killed")"

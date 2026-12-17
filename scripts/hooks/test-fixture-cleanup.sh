@@ -49,8 +49,7 @@ run_stub() {
 SPAWN=(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV')
 
 plant() {
-    mkdir -p "$1"
-    printf '%s\n' "${2:-stub-suite.sh}" > "$1/.fixture-suite"
+    mkdir -p "$1/.fixture-suite-${2:-stub-suite.sh}"
 }
 
 own_folder() {
@@ -107,7 +106,7 @@ plant "$ROOT/.stub-$dead-abc123"
 plant "$ROOT/.stub-$other-abc123"
 plant "$ROOT/.stub-$dead-other1" another-suite.sh
 mkdir "$ROOT/.stub-oldold" "$ROOT/.stub-oldold/legacy" "$ROOT/.stub-fresh1" "$ROOT/.stub-fresh1/legacy" \
-    "$ROOT/.stub-backup" "$ROOT/.stub-$dead-nomark" "$ROOT/.stub-$dead-empty1" "$ROOT/unrelated" "$ROOT/.stubby-$dead-abc123" "$ROOT/.stub" "$SANDBOX/linktarget"
+    "$ROOT/.stub-backup" "$ROOT/.stub-$dead-nomark" "$ROOT/.stub-$dead-empty1" "$ROOT/.stub-$dead-abc123-backup" "$ROOT/unrelated" "$ROOT/.stubby-$dead-abc123" "$ROOT/.stub" "$SANDBOX/linktarget"
 touch "$ROOT/unrelated/keep" "$SANDBOX/linktarget/keep" "$ROOT/.stub-$dead-file" "$ROOT/.stub-$dead-nomark/payload"
 touch -t 202001010000 "$ROOT/.stub-oldold" "$ROOT/.stub-backup"
 ln -s "$SANDBOX/linktarget" "$ROOT/.stub-$dead-link"
@@ -119,6 +118,7 @@ check "idle pid-less folder swept" "$(here "$ROOT/.stub-oldold")" gone
 check "old folder without the legacy entry kept" "$(here "$ROOT/.stub-backup")" present
 check "pid-named folder without the suite marker kept" "$(here "$ROOT/.stub-$dead-nomark")" present
 check "empty pid-named folder of a dead run swept" "$(here "$ROOT/.stub-$dead-empty1")" gone
+check "empty folder with a longer name kept" "$(here "$ROOT/.stub-$dead-abc123-backup")" present
 check "pid-named folder of another suite kept" "$(here "$ROOT/.stub-$dead-other1")" present
 check "fresh pid-less folder kept" "$(here "$ROOT/.stub-fresh1")" present
 check "live suite's folder kept" "$(here "$live_dir")" present

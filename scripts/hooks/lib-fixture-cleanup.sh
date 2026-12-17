@@ -23,7 +23,8 @@ fixture_sweep_stale() {
             [0-9]*-??????)
                 pid="${rest%%-*}"
                 case "$pid" in *[!0-9]*) continue ;; esac
-                if [ -f "$d/.fixture-suite" ] && [ -r "$d/.fixture-suite" ] && [ "$(<"$d/.fixture-suite")" = "$suite" ]; then
+                case "${rest#*-}" in *-*) continue ;; esac
+                if [ -d "$d/.fixture-suite-$suite" ]; then
                     :
                 elif [ -z "$(ls -A "$d" 2>/dev/null)" ]; then  # swallow-ok: an unlistable folder reads as empty and only rmdir touches it
                     empty=1
@@ -49,5 +50,5 @@ fixture_make_dir() {
     trap 'exit 143' TERM
     fixture_sweep_stale "$@"
     FIXTURE_DIR="$(mktemp -d "$1/$2-$$-XXXXXX")" || return 1 # prim-ok: the fixture must sit outside every temp path or the main-checkout fence exempts it
-    printf '%s\n' "$3" > "$FIXTURE_DIR/.fixture-suite"
+    mkdir "$FIXTURE_DIR/.fixture-suite-$3"
 }
