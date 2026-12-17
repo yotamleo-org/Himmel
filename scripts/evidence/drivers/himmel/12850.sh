@@ -39,10 +39,9 @@ wait "$dead"
 kill -0 "$dead" 2>/dev/null && fail "the fixture pid is still alive"
 
 orphan="coderabbit-local/0123456789ab-$dead-1"
-kept="coderabbit-local/0123456789ab-$$-1 coderabbit-local/unrelated coderabbit-local/0123456789ab-$dead-1.bak other/0123456789ab-$dead-1"
+kept=("coderabbit-local/0123456789ab-$$-1" coderabbit-local/unrelated "coderabbit-local/0123456789ab-$dead-1.bak" "other/0123456789ab-$dead-1")
 inuse="coderabbit-local/0123456789ab-$dead-2"
-# shellcheck disable=SC2086
-for b in $orphan $kept; do git -C "$repo" branch "$b" || fail "fixture branch $b"; done
+for b in "$orphan" "${kept[@]}"; do git -C "$repo" branch "$b" || fail "fixture branch $b"; done
 git -C "$repo" worktree add -q -b "$inuse" "$w/elsewhere" || fail "fixture worktree"
 
 cat > "$w/drive.mjs" <<'JS'
@@ -58,8 +57,7 @@ echo "review outcome: $outcome"
 has() { git -C "$repo" show-ref --verify --quiet "refs/heads/$1"; }
 bad=""
 if has "$orphan"; then echo "orphaned dead-PID branch: still present"; bad="$bad [orphan kept]"; else echo "orphaned dead-PID branch: deleted"; fi
-# shellcheck disable=SC2086
-for b in $kept $inuse main feat; do
+for b in "${kept[@]}" "$inuse" main feat; do
     if has "$b"; then echo "$b: kept"; else echo "$b: DELETED"; bad="$bad [$b deleted]"; fi
 done
 [ -f "$w/elsewhere/a.txt" ] || bad="$bad [worktree damaged]"
