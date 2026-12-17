@@ -125,7 +125,8 @@ rules() {
     fx $L key-tg-bare provider-key "12345678:$(rep t 17)" "$(rep t 18)" "12345678: $(rep t 35)" # gitleaks:allow
     fx $L key-tg-bot provider-key "api.telegram.org/bot12345678:$(rep t 17)" "$(rep t 18)" "api.telegram.org/bot12345678: $(rep t 35)" # gitleaks:allow
     fx $L private-key private-key '-----BEGIN RSA ' 'PRIVATE KEY-----' '-----BEGIN RSA PRIV ATE KEY-----' # gitleaks:allow
-    fx $L jwt jwt "eyJ$(rep a 10).$(rep a 5)" "$(rep a 5).$(rep a 10)" "eyJ$(rep a 10) . $(rep a 10) . $(rep a 10)" # gitleaks:allow
+    a10="$(rep a 10)"
+    fx $L jwt jwt "eyJ$(rep a 10).$(rep a 5)" "$(rep a 5).$(rep a 10)" "eyJ$a10 . $a10 . $a10" # gitleaks:allow
     fx $L auth-bearer auth-header 'Authorization: Bear' 'er x' 'Authorization: Bea rer x'
     fx $L auth-apikey auth-header 'x-api-' 'key: x' 'x-api -key: x'
     fx $L url-https url-credential 'https://' 'u:p@' 'https://u : p@'
