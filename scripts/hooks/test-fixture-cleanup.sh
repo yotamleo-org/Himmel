@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-fixture-cleanup.sh - a suite's home-dir fixture folder is gone after pass, fail, INT and TERM, and a dead run's folder is swept.
 # Promise: a killed or finished suite leaves no fixture folder, and the next run removes only its own dead runs folders.
+# selector: tree-scan
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
