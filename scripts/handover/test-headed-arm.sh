@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in scripts/test-context-fill.sh
 # scripts/handover/test-headed-arm.sh - suite for headed-arm.sh.
 #

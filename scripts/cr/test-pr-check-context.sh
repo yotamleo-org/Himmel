@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/cr/pr-check-context.sh.
 # The fixtures here (T13 onward) are the only CI coverage of the
 # step-0 diff decision - :(top) anchoring, merge-base scoping, the dropped

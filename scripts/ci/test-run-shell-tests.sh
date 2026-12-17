@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # selector: tree-scan
 # scripts/ci/test-run-shell-tests.sh — hermetic test for run-shell-tests.sh.
 #
@@ -2021,7 +2022,7 @@ SHEOF
 chmod +x "$sb25/scripts/vm/test-vm-clone-lib.sh"
 vmsentinel25="$sb25/scripts/vm/vmclone-ran.sentinel"
 
-for os25 in Linux Darwin MINGW64_NT-10.0; do
+for os25 in Linux Darwin; do
   cat > "$fakebin25/uname" <<SHEOF
 #!/usr/bin/env bash
 echo "$os25"
@@ -2120,6 +2121,22 @@ SHEOF
     pass "36: --classify splits the two lanes and runs nothing"
   else
     fail "36: rc=$rc36 out: $out36"
+  fi
+
+  echo "== Case 36b: a sandboxed suite has a session id of its own namespace =="
+  mkdir -p "$sb35/suites36b"
+  cat > "$sb35/suites36b/test-sid.sh" <<'SHEOF'
+#!/usr/bin/env bash
+inner=$(readlink /proc/self/ns/pid) || { echo "inner pid ns unreadable"; exit 1; }
+[ -n "$PROBE_HOST_PIDNS" ] && [ -n "$inner" ] && [ "$inner" != "$PROBE_HOST_PIDNS" ] || { echo "pid ns not isolated (host=$PROBE_HOST_PIDNS inner=$inner)"; exit 1; }
+sid=$(ps -o sid= -p "$$" | tr -d '[:space:]')
+[ "${sid:-0}" -gt 0 ] || { echo "session id is ${sid:-empty}"; exit 1; }
+SHEOF
+  out36b=$(PROBE_HOST_PIDNS="$(readlink /proc/self/ns/pid)" SUITE_DIRECT='' HOME="$sb35/home" SUITE_SANDBOX=bwrap HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb35/suites36b" 2>&1); rc36b=$?
+  if [ "$rc36b" -eq 0 ] && grepq "$out36b" -F '[PASS]'; then
+    pass "36b: ps reports a non-zero session id inside the sandbox"
+  else
+    fail "36b: rc=$rc36b out: $out36b"
   fi
 
   echo "== Case 38: a HOME that cannot be private is refused when forced; a sibling prefix is outside =="

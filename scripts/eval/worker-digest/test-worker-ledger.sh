@@ -797,5 +797,58 @@ crec --ticket ACME-4670; urc=$?
 check "an unreadable events ledger records the rows without a cause" '[ "$urc" = 0 ] && jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
 check "validate refuses any other cause" '! vrow "$(jq -c ".cause = \"flaky\"" <<<"$row1")"'
 
+echo "22. an unchanged journal is not read again, and a spent budget opens none"
+NR="$TMP/noread"; NP="$NR/p/proj"; mkdir -p "$NP"
+N1=1283600a-0000-4000-8000-000000000001; N2=1283600a-0000-4000-8000-000000000002; N3=1283600a-0000-4000-8000-000000000003
+for s in "$N1" "$N2"; do { title ACME-1-N1-read "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl" | grep '^{.*}$'; } >"$NP/$s.jsonl"; done
+{ title ACME-2-N8-phi "$N3"; jline 2026-10-05T10:00:00.000Z "$TMP/salus-root/w" "$N3"; } >"$NP/$N3.jsonl"
+cat >"$NR/opened.py" <<'EOF'
+import itertools, os, sys
+sys.path.insert(0, sys.argv[1])
+import worker_ledger as w
+root, clock, opened = sys.argv[2], sys.argv[3], []
+sys.addaudithook(lambda e, a: e == "open" and str(a[0]).startswith(root) and opened.append(os.path.basename(a[0])))
+if clock == "spent":
+    ticks = itertools.count(0, 10**6)
+    w.time.monotonic = lambda: next(ticks)
+elif clock == "after-first":
+    w.time.monotonic = lambda: 10**6 if opened else 0
+rc = w.main(sys.argv[4:])
+print("rc=%d opened=%s" % (rc, ",".join(sorted({n[35] for n in opened})) or "none"))
+EOF
+nr() {
+  local d="$NR/$1" clock="$2"; shift 2
+  python3 "$NR/opened.py" "$HERE" "$NP" "$clock" backfill --since 2026-10-01 --projects "$NR/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d.f" --eval-ledger "$d.e" --state-dir "$d" "$@"
+}
+nr a live >"$NR/1.out" 2>&1
+check "control: the first run reads every journal and settles the two digested ones" 'grep -q "^rc=0 opened=1,2,3$" "$NR/1.out" && grep -q "salus=1 .*settled=2 failed=0" "$NR/1.out"'
+cp "$NR/a.f" "$NR/f.first"; cp "$NR/a.e" "$NR/e.first"; jq -c 'del(.attempt.ts, .last_success_ts)' "$NR/a/backfill.status" >"$NR/st.first"
+nr a live >"$NR/2.out" 2>&1
+check "the second run opens only the salus-rooted journal, which keeps no head" 'grep -q "^rc=0 opened=3$" "$NR/2.out" && [ -z "$(find "$NR/a" -name "$N3*")" ]'
+check "and reports the same sessions, ledgers and status" 'grep -q "journals=3 workers=2 others=0 salus=1 already=2 failures+=0 eval+=0 .*settled=2 failed=0" "$NR/2.out" && cmp -s "$NR/a.f" "$NR/f.first" && cmp -s "$NR/a.e" "$NR/e.first" && [ -s "$NR/st.first" ] && [ "$(jq -c "del(.attempt.ts, .last_success_ts)" "$NR/a/backfill.status")" = "$(cat "$NR/st.first")" ]'
+rm -f "$NP/$N3.jsonl"
+nr a live >"$NR/3.out" 2>&1
+check "a fully digested sample opens no journal" 'grep -q "^rc=0 opened=none$" "$NR/3.out" && grep -q "already=2 .*settled=2" "$NR/3.out"'
+nr a spent --budget-seconds 1 >"$NR/4.out" 2>&1
+check "a spent budget leaves a fully digested sample settled and unopened" 'grep -q "^rc=0 opened=none$" "$NR/4.out" && grep -q "settled=2" "$NR/4.out"'
+title ACME-1-N7-renamed "$N2" >>"$NP/$N2.jsonl"
+nr a live >"$NR/5.out" 2>&1
+check "a changed journal is read again, the unchanged one is not" 'grep -q "^rc=0 opened=2$" "$NR/5.out"'
+nr b spent --budget-seconds 1 >"$NR/6.out" 2>&1
+check "a budget already spent opens no journal and exits partial" 'grep -q "^rc=3 opened=none$" "$NR/6.out" && grep -q "deferred=2 " "$NR/6.out" && jq -e ".attempt.state == \"partial\"" "$NR/b/backfill.status" >/dev/null'
+nr c after-first --budget-seconds 1 >"$NR/7.out" 2>&1
+check "a budget spent during the first journal stops before the next read" 'grep -q "^rc=3 opened=1$" "$NR/7.out" && grep -q "deferred=2 " "$NR/7.out"'
+nr d live >"$NR/8.out" 2>&1
+rm -f "$NR"/d/*.json
+heads="$(find "$NR/d" -name '*.head' | grep -c .)"
+nr d after-first --budget-seconds 1 >"$NR/9.out" 2>&1
+check "a budget spent during the live check starts no digest" '[ "$heads" = 2 ] && grep -q "^rc=3 opened=1$" "$NR/9.out" && grep -q "settled=0 .*deferred=2 " "$NR/9.out"'
+if [ "$(id -u)" -eq 0 ]; then echo "  skip cached unreadable journal: chmod 000 takes nothing away from root"; else
+  rm -f "$NR"/d/*.json; chmod 000 "$NP/$N1.jsonl"
+  nr d live >"$NR/10.out" 2>&1
+  chmod 644 "$NP/$N1.jsonl"
+  check "a cached journal that became unreadable is counted, and the rest are still digested" 'grep -q "^rc=1 " "$NR/10.out" && grep -q "settled=1 failed=1" "$NR/10.out" && ! grep -q Traceback "$NR/10.out"'
+fi
+
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

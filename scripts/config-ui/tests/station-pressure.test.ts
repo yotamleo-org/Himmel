@@ -215,7 +215,7 @@ test("darwin: a failed probe leaves that field null and the rest intact", () => 
 });
 
 test("an unsupported platform is absent", () => {
-  const s = readStationPressure({}, { platform: "win32" }) as any;
+  const s = readStationPressure({}, { platform: "freebsd" }) as any;
   expect(s.state).toBe("absent");
 });
 

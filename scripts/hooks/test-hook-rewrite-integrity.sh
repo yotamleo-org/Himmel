@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # selector: tree-scan
 # E2E coverage for the rewrite-vector fix: a dispatched worker with
 # Edit(<worktree>) can rewrite a project-local guard's ON-DISK content (not

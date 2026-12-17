@@ -27,7 +27,6 @@ assert_lacks() { if grep -q -F -- "$2" <<< "$3"; then fail "$1" "unexpectedly pr
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/check-user-slug.XXXXXX") || {
   echo "FAIL: mktemp -d failed" >&2; exit 1;
 }
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 export HOME="$TMP_ROOT/home"; mkdir -p "$HOME"
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM 2>/dev/null || true

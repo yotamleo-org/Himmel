@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/usage/test-usage.sh -- fixture test for usage-compute.sh and
 # usage-read.sh. Synthetic transcripts and a synthetic CR ledger
 # only: no real transcript, no network.
@@ -27,21 +28,21 @@ WORKER="aaaaaaaa-0000-0000-0000-000000000001"
 CON="bbbbbbbb-0000-0000-0000-000000000002"
 JDG="cccccccc-0000-0000-0000-000000000003"
 {
-  echo '{"type":"custom-title","customTitle":"ACME-9001-N1-thing","sessionId":"'$WORKER'"}'
-  row $WORKER false 2026-01-01T00:00:02.000Z r1 10 100 5 20
-  row $WORKER false 2026-01-01T00:00:02.000Z r1 10 100 5 20
-  row $WORKER false 2026-01-01T00:00:03.000Z r2 11 101 6 21
-  echo '{"type":"user","sessionId":"'$WORKER'","message":{"content":"subagent prompt SECRETSENTINEL"}}'
+  echo '{"type":"custom-title","customTitle":"ACME-9001-N1-thing","sessionId":"'"$WORKER"'"}'
+  row "$WORKER" false 2026-01-01T00:00:02.000Z r1 10 100 5 20
+  row "$WORKER" false 2026-01-01T00:00:02.000Z r1 10 100 5 20
+  row "$WORKER" false 2026-01-01T00:00:03.000Z r2 11 101 6 21
+  echo '{"type":"user","sessionId":"'"$WORKER"'","message":{"content":"subagent prompt SECRETSENTINEL"}}'
 } > "$SLUG/$WORKER.jsonl"
 mkdir -p "$SLUG/$WORKER/subagents"
-row $WORKER true 2026-01-01T00:00:04.000Z s1 50 500 25 100 > "$SLUG/$WORKER/subagents/agent-1.jsonl"
+row "$WORKER" true 2026-01-01T00:00:04.000Z s1 50 500 25 100 > "$SLUG/$WORKER/subagents/agent-1.jsonl"
 {
-  echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief","sessionId":"'$CON'"}'
-  row $CON false 2026-01-01T00:00:02.000Z c1 3 30 2 7
+  echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief","sessionId":"'"$CON"'"}'
+  row "$CON" false 2026-01-01T00:00:02.000Z c1 3 30 2 7
 } > "$SLUG/$CON.jsonl"
 {
-  echo '{"type":"custom-title","customTitle":"ACME-9001-judge-call","sessionId":"'$JDG'"}'
-  row $JDG false 2026-01-01T00:00:02.000Z j1 4 40 3 8
+  echo '{"type":"custom-title","customTitle":"ACME-9001-judge-call","sessionId":"'"$JDG"'"}'
+  row "$JDG" false 2026-01-01T00:00:02.000Z j1 4 40 3 8
 } > "$SLUG/$JDG.jsonl"
 
 LEDGER="$ROOT/ledger.jsonl"
@@ -80,7 +81,7 @@ KP=ACME
 PKK="$KP-10913"
 PKW="dddddddd-0000-0000-0000-000000000004"
 PKT="$KP-10913-N10913-chief-duty-sweep-2026-11-25"
-{ echo '{"type":"custom-title","customTitle":"'$PKT'","sessionId":"'$PKW'"}'; row $PKW false 2026-01-01T00:00:02.000Z k1 6 60 4 9; } > "$PKP/slug/$PKW.jsonl"
+{ echo '{"type":"custom-title","customTitle":"'"$PKT"'","sessionId":"'"$PKW"'"}'; row "$PKW" false 2026-01-01T00:00:02.000Z k1 6 60 4 9; } > "$PKP/slug/$PKW.jsonl"
 PKOUT="$(HOME="$ROOT/pk/home" bash "$COMPUTE" --projects "$PKP" --ledger "$LEDGER" --tickets "$PKK" --print)"
 PKREC="$(printf '%s\n' "$PKOUT" | jq -c --arg t "$PKK" 'select(.ticket==$t)')"
 check "a chief-named worker is kind leg in its ticket" "leg" "$(printf '%s' "$PKREC" | jq -r --arg n "$PKT" '.legs[]|select(.name==$n).kind')"
@@ -153,7 +154,7 @@ run --store "$STORE" >/dev/null
 check "store byte-identical on rerun" "$h1" "$(cksum < "$STORE/records.jsonl")"
 
 before="$(jq -c 'select(.ticket != null)' "$STORE/records.jsonl" | wc -l | tr -d ' ')"
-row $WORKER false 2026-01-01T00:00:09.000Z r3 1 1 1 1 >> "$SLUG/$WORKER.jsonl"
+row "$WORKER" false 2026-01-01T00:00:09.000Z r3 1 1 1 1 >> "$SLUG/$WORKER.jsonl"
 run --store "$STORE" >/dev/null
 after="$(jq -c 'select(.ticket != null)' "$STORE/records.jsonl" | wc -l | tr -d ' ')"
 check "changed input appends one version" "$((before + 1))" "$after"
@@ -234,7 +235,7 @@ echo '[{"databaseId":20,"status":"completed","conclusion":"success","createdAt":
 SJ="$ROOT/store-join"
 jrun --store "$SJ" >/dev/null
 hj="$(cksum < "$SJ/records.jsonl")"
-row $WORKER false 2026-01-01T00:00:20.000Z r4 1 1 1 1 >> "$SLUG/$WORKER.jsonl"
+row "$WORKER" false 2026-01-01T00:00:20.000Z r4 1 1 1 1 >> "$SLUG/$WORKER.jsonl"
 frc() { rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 check "gh auth failure exits non-zero" "1" "$(GHFAIL=1 frc jrun --store "$SJ")"
 check "wrong repo (gh error) exits non-zero" "1" "$(GHWANT_REPO=x/y frc jrun --store "$SJ")"
@@ -410,10 +411,10 @@ rj_tr() {
 }
 S1=11111111-1111-4111-8111-111111111111; S2=22222222-2222-4222-8222-222222222222
 S3=33333333-3333-4333-8333-333333333333; S4=44444444-4444-4444-8444-444444444444
-rj_tr $S1 2026-11-04T10:00:00.000Z 2026-11-04T10:01:00.000Z 1.5
-rj_tr $S2 2026-11-04T11:00:00.000Z 2026-11-04T11:00:30.500Z 1.3725738
-rj_tr $S3 2026-11-04T12:00:00.000Z 2026-11-04T12:00:01.000Z 0
-rj_tr $S4 2026-11-04T13:00:00.000Z 2026-11-04T13:01:00.000Z 2
+rj_tr "$S1" 2026-11-04T10:00:00.000Z 2026-11-04T10:01:00.000Z 1.5
+rj_tr "$S2" 2026-11-04T11:00:00.000Z 2026-11-04T11:00:30.500Z 1.3725738
+rj_tr "$S3" 2026-11-04T12:00:00.000Z 2026-11-04T12:00:01.000Z 0
+rj_tr "$S4" 2026-11-04T13:00:00.000Z 2026-11-04T13:01:00.000Z 2
 printf 'headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-44444444 session_id=%s launched=2026-11-04T13:00:00Z\n' "$S4" > "$RJD/logs/rm-judge-44444444.log"
 {
   printf '{"ts":"2026-11-04T10:01:01Z","kind":"judge","lane":"native","session_id":"%s","sub_cost_usd":"1.500000","cost_usd":""}\n' "$S1"
@@ -481,23 +482,23 @@ arow() {
 }
 OP=claude-opus-5-5
 {
-  echo '{"type":"custom-title","customTitle":"ACME-9999-N1-pc","sessionId":"'$PCW'"}'
-  arow $PCW 2026-11-04T10:00:00.000Z m1 $OP 1000 100 10000 2000 1000
-  arow $PCW 2026-11-04T10:00:01.000Z m1 $OP 1000 100 10000 2000 1000 Bash '{"command":"bash scripts/cr/pr-check-context.sh"}'
-  arow $PCW 2026-11-04T10:00:05.000Z m2 $OP 2000 200 20000 0 0 Read '{"file_path":"/x"}'
-  arow $PCW 2026-11-04T10:00:10.000Z m3 $OP 500 50 5000 0 0 Bash '{"command":"git commit -m x"}'
-  arow $PCW 2026-11-05T09:00:00.000Z m4 $OP 100 10 1000 0 0
+  echo '{"type":"custom-title","customTitle":"ACME-9999-N1-pc","sessionId":"'"$PCW"'"}'
+  arow "$PCW" 2026-11-04T10:00:00.000Z m1 "$OP" 1000 100 10000 2000 1000
+  arow "$PCW" 2026-11-04T10:00:01.000Z m1 "$OP" 1000 100 10000 2000 1000 Bash '{"command":"bash scripts/cr/pr-check-context.sh"}'
+  arow "$PCW" 2026-11-04T10:00:05.000Z m2 "$OP" 2000 200 20000 0 0 Read '{"file_path":"/x"}'
+  arow "$PCW" 2026-11-04T10:00:10.000Z m3 "$OP" 500 50 5000 0 0 Bash '{"command":"git commit -m x"}'
+  arow "$PCW" 2026-11-05T09:00:00.000Z m4 "$OP" 100 10 1000 0 0
 } > "$PCS/$PCW.jsonl"
 mkdir -p "$PCS/$PCW/subagents"
-arow $PCW 2026-11-04T10:00:07.000Z j1 claude-sonnet-5-5 1000 100 0 0 0 > "$PCS/$PCW/subagents/agent-j1.jsonl"
+arow "$PCW" 2026-11-04T10:00:07.000Z j1 claude-sonnet-5-5 1000 100 0 0 0 > "$PCS/$PCW/subagents/agent-j1.jsonl"
 echo '{"agentType":"judge"}' > "$PCS/$PCW/subagents/agent-j1.meta.json"
 {
-  echo '{"type":"custom-title","customTitle":"ACME-9998-N2-codex","sessionId":"'$PCC'"}'
-  arow $PCC 2026-11-04T11:00:00.000Z g1 gpt-6.1-sol 1000 100 10000 0 0
+  echo '{"type":"custom-title","customTitle":"ACME-9998-N2-codex","sessionId":"'"$PCC"'"}'
+  arow "$PCC" 2026-11-04T11:00:00.000Z g1 gpt-6.1-sol 1000 100 10000 0 0
 } > "$PCS/$PCC.jsonl"
 {
-  echo '{"type":"custom-title","customTitle":"ACME-9997-N3-mystery","sessionId":"'$PCU'"}'
-  arow $PCU 2026-11-04T12:00:00.000Z u1 mystery-model-9 1000 100 10000 0 0
+  echo '{"type":"custom-title","customTitle":"ACME-9997-N3-mystery","sessionId":"'"$PCU"'"}'
+  arow "$PCU" 2026-11-04T12:00:00.000Z u1 mystery-model-9 1000 100 10000 0 0
 } > "$PCS/$PCU.jsonl"
 PCSTORE="$ROOT/pc-store"
 pcrun() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PCP" --ledger "$LEDGER" --store "$PCSTORE"; }
@@ -510,7 +511,7 @@ check "phase-cost: one row per (day, session, phase), 4 for the worker" "4" \
   "$(printf '%s\n' "$PC1" | jq -rs --arg s "$PCW" '[.[] | select(.session==$s)] | length')"
 check "phase-cost: the rows exist for the worker, codex, mystery and judge sessions (7)" "7" "$(printf '%s\n' "$PC1" | jq -s 'length')"
 check "phase-cost: the review row, every field" \
-  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","account":"unknown","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
+  '{"kind":"phase-cost","day":"2026-11-04","session":"'"$PCW"'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","account":"unknown","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
   "$(printf '%s\n' "$PC1" | jq -c --arg s "$PCW" 'select(.session==$s and .phase=="review")')"
 check "phase-cost: the day changes the row (ship on 11-05)" "2026-11-05" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCW" 'select(.session==$s and .phase=="ship") | .day')"
@@ -537,8 +538,8 @@ pc_h="$(cksum < "$PCSTORE/records.jsonl")"
 pcrun >/dev/null
 check "phase-cost: a second run adds nothing (store byte-identical)" "$pc_h" "$(cksum < "$PCSTORE/records.jsonl")"
 pc_n="$(pcphase | wc -l | tr -d ' ')"
-{ arow $PCW 2026-11-05T09:00:00.500Z m4 $OP 100 10 1000 0 0
-  arow $PCW 2026-11-05T09:30:00.000Z m5 $OP 100 10 1000 0 0; } >> "$PCS/$PCW.jsonl"
+{ arow "$PCW" 2026-11-05T09:00:00.500Z m4 "$OP" 100 10 1000 0 0
+  arow "$PCW" 2026-11-05T09:30:00.000Z m5 "$OP" 100 10 1000 0 0; } >> "$PCS/$PCW.jsonl"
 pcrun >/dev/null
 check "phase-cost: new bytes append exactly one changed row" "$((pc_n + 1))" "$(pcphase | wc -l | tr -d ' ')"
 check "phase-cost: the changed row counts the repeated id once and the new call once (2 calls, 200 in)" "2/200" \
@@ -552,17 +553,17 @@ PC4P="$ROOT/pc4/projects"; PC4S="$PC4P/slug"; mkdir -p "$PC4S"
 PC4STORE="$ROOT/pc4-store"; PC4V="$ROOT/pc4-verdict.jsonl"
 LGA=aaaaaaaaaaaaaaaa; LGB=bbbbbbbbbbbbbbbb
 PCX=44444444-4444-4444-8444-444444444444; PCE=55555555-5555-4555-8555-555555555555
-{ echo '{"type":"custom-title","customTitle":"ACME-9990-N1-switch","sessionId":"'$PCX'"}'
-  arow $PCX 2026-11-04T10:00:00.000Z x1 $OP 10 1 100 0 0; arow $PCX 2026-11-04T10:00:02.000Z x2 $OP 10 1 100 0 0
-  arow $PCX 2026-11-04T10:00:06.000Z x3 $OP 10 1 100 0 0; } > "$PC4S/$PCX.jsonl"
-{ echo '{"type":"custom-title","customTitle":"ACME-9991-N2-early","sessionId":"'$PCE'"}'
-  arow $PCE 2026-11-04T08:00:00.000Z e1 $OP 10 1 100 0 0; } > "$PC4S/$PCE.jsonl"
-printf '%s\n' '{"ts":"2026-11-04T09:00:00.250Z","account":"'$LGA'","seven_day":"20"}' '{"ts":"2026-11-04T09:30:00Z","account":7}' '{"ts":"2026-11-04T09:31:00Z","account":"'$LGA'"}' '{"ts":"2026-11-04T10:00:04Z","account":"'$LGB'","seven_day":"1"}' > "$PC4V"
+{ echo '{"type":"custom-title","customTitle":"ACME-9990-N1-switch","sessionId":"'"$PCX"'"}'
+  arow "$PCX" 2026-11-04T10:00:00.000Z x1 "$OP" 10 1 100 0 0; arow "$PCX" 2026-11-04T10:00:02.000Z x2 "$OP" 10 1 100 0 0
+  arow "$PCX" 2026-11-04T10:00:06.000Z x3 "$OP" 10 1 100 0 0; } > "$PC4S/$PCX.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9991-N2-early","sessionId":"'"$PCE"'"}'
+  arow "$PCE" 2026-11-04T08:00:00.000Z e1 "$OP" 10 1 100 0 0; } > "$PC4S/$PCE.jsonl"
+printf '%s\n' '{"ts":"2026-11-04T09:00:00.250Z","account":"'"$LGA"'","seven_day":"20"}' '{"ts":"2026-11-04T09:30:00Z","account":7}' '{"ts":"2026-11-04T09:31:00Z","account":"'"$LGA"'"}' '{"ts":"2026-11-04T10:00:04Z","account":"'"$LGB"'","seven_day":"1"}' > "$PC4V"
 pc4run() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC4P" --ledger "$LEDGER" --store "$PC4STORE" --verdict-ledger "$PC4V" >/dev/null; }
 pc4() { jq -sr --arg s "$1" '[.[] | select(.kind=="phase-cost" and .session==$s)] | group_by(.account) | map(last) | map("\(.account)/\(.calls)") | join(",")' "$PC4STORE/records.jsonl"; }
 pc4run
-check "phase-cost: a session whose calls span a switch splits into two rows, one per login" "$LGA/2,$LGB/1" "$(pc4 $PCX)"
-check "phase-cost: a call before any ledger interval is account unknown" "unknown/1" "$(pc4 $PCE)"
+check "phase-cost: a session whose calls span a switch splits into two rows, one per login" "$LGA/2,$LGB/1" "$(pc4 "$PCX")"
+check "phase-cost: a call before any ledger interval is account unknown" "unknown/1" "$(pc4 "$PCE")"
 check "phase-cost: usage-read keeps one row per login for the split session" "2" \
   "$(bash "$READ" --store "$PC4STORE" --phase-cost | jq -sr --arg s "$PCX" '[.[] | select(.session==$s)] | length')"
 pc4_h="$(cksum < "$PC4STORE/records.jsonl")"; pc4run
@@ -581,63 +582,63 @@ SCH=aaaaaaaa-2222-4222-8222-000000000001; SW2=aaaaaaaa-2222-4222-8222-0000000000
 SRM=aaaaaaaa-2222-4222-8222-000000000004; SNA=aaaaaaaa-2222-4222-8222-000000000005; SPL=aaaaaaaa-2222-4222-8222-000000000006
 SSH=aaaaaaaa-2222-4222-8222-000000000007; SCL=aaaaaaaa-2222-4222-8222-000000000008; SLG=aaaaaaaa-2222-4222-8222-000000000009
 T=2026-11-04T10:00
-{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'; arow $SCH $T:00.000Z h1 $OP 10 1 100 0 0 Read '{"file_path":"/x"}'; } > "$PC2S/$SCH.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'; arow "$SCH" "$T":00.000Z h1 "$OP" 10 1 100 0 0 Read '{"file_path":"/x"}'; } > "$PC2S/$SCH.jsonl"
 mkdir -p "$PC2S/$SCH/subagents"
-arow $SCH $T:05.000Z h2 $OP 10 1 100 0 0 > "$PC2S/$SCH/subagents/agent-c1.jsonl"; echo '{"agentType":"general-purpose"}' > "$PC2S/$SCH/subagents/agent-c1.meta.json"
-{ echo '{"type":"custom-title","customTitle":"ACME-9996-N4-w"}'; arow $SW2 $T:00.000Z w1 $OP 10 1 100 0 0; } > "$PC2S/$SW2.jsonl"
+arow "$SCH" "$T":05.000Z h2 "$OP" 10 1 100 0 0 > "$PC2S/$SCH/subagents/agent-c1.jsonl"; echo '{"agentType":"general-purpose"}' > "$PC2S/$SCH/subagents/agent-c1.meta.json"
+{ echo '{"type":"custom-title","customTitle":"ACME-9996-N4-w"}'; arow "$SW2" "$T":00.000Z w1 "$OP" 10 1 100 0 0; } > "$PC2S/$SW2.jsonl"
 mkdir -p "$PC2S/$SW2/subagents"
-arow $SW2 $T:05.000Z w2 $OP 10 1 100 0 0 > "$PC2S/$SW2/subagents/agent-w1.jsonl"; echo '{"agentType":"general-purpose"}' > "$PC2S/$SW2/subagents/agent-w1.meta.json"
-arow $SW2 $T:06.000Z w3 $OP 10 1 100 0 0 > "$PC2S/$SW2/subagents/agent-b1.jsonl"; echo '{"agentType":"brief-drafter"}' > "$PC2S/$SW2/subagents/agent-b1.meta.json"
-{ uprow "Read ./review-prompt.md SECRETSENTINEL2"; arow $SCR $T:00.000Z r1 $OP 10 1 100 0 0; } > "$PC2S/$SCR.jsonl"
-{ uprow "You are the release manager for SECRETSENTINEL2"; arow $SRM $T:00.000Z m1 $OP 10 1 100 0 0; } > "$PC2S/$SRM.jsonl"
+arow "$SW2" "$T":05.000Z w2 "$OP" 10 1 100 0 0 > "$PC2S/$SW2/subagents/agent-w1.jsonl"; echo '{"agentType":"general-purpose"}' > "$PC2S/$SW2/subagents/agent-w1.meta.json"
+arow "$SW2" "$T":06.000Z w3 "$OP" 10 1 100 0 0 > "$PC2S/$SW2/subagents/agent-b1.jsonl"; echo '{"agentType":"brief-drafter"}' > "$PC2S/$SW2/subagents/agent-b1.meta.json"
+{ uprow "Read ./review-prompt.md SECRETSENTINEL2"; arow "$SCR" "$T":00.000Z r1 "$OP" 10 1 100 0 0; } > "$PC2S/$SCR.jsonl"
+{ uprow "You are the release manager for SECRETSENTINEL2"; arow "$SRM" "$T":00.000Z m1 "$OP" 10 1 100 0 0; } > "$PC2S/$SRM.jsonl"
 SCS=aaaaaaaa-2222-4222-8222-00000000000a
 { uprow "[critic-first-pass]
-You are the first-pass code reviewer SECRETSENTINEL2"; arow $SCS $T:00.000Z r2 $OP 10 1 100 0 0; } > "$PC2S/$SCS.jsonl"
+You are the first-pass code reviewer SECRETSENTINEL2"; arow "$SCS" "$T":00.000Z r2 "$OP" 10 1 100 0 0; } > "$PC2S/$SCS.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9995-N5-na"}'
-  arow $SNA $T:00.000Z n1 $OP 10 1 100 0 0 Read '{"file_path":"/x"}'; arow $SNA $T:01.000Z n2 $OP 10 1 100 0 0
-  arow $SNA $T:02.000Z n1 $OP 10 1 100 0 0; } > "$PC2S/$SNA.jsonl"
-{ echo '{"type":"custom-title","customTitle":"ACME-9994-N6-pl"}'; arow $SPL $T:00.000Z p1 $OP 10 1 100 0 0; } > "$PC2S/$SPL.jsonl"
-{ echo '{"type":"custom-title","customTitle":"ACME-9993-N7-sh"}'; arow $SSH $T:00.000Z s1 $OP 10 1 100 0 0; arow $SSH $T:01.000Z s2 $OP 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
-arow $SCL $T:00.000Z c1 $OP 10 1 100 0 0 > "$PC2S/$SCL.jsonl"
+  arow "$SNA" "$T":00.000Z n1 "$OP" 10 1 100 0 0 Read '{"file_path":"/x"}'; arow "$SNA" "$T":01.000Z n2 "$OP" 10 1 100 0 0
+  arow "$SNA" "$T":02.000Z n1 "$OP" 10 1 100 0 0; } > "$PC2S/$SNA.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9994-N6-pl"}'; arow "$SPL" "$T":00.000Z p1 "$OP" 10 1 100 0 0; } > "$PC2S/$SPL.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9993-N7-sh"}'; arow "$SSH" "$T":00.000Z s1 "$OP" 10 1 100 0 0; arow "$SSH" "$T":01.000Z s2 "$OP" 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
+arow "$SCL" "$T":00.000Z c1 "$OP" 10 1 100 0 0 > "$PC2S/$SCL.jsonl"
 SDS=aaaaaaaa-2222-4222-8222-00000000000b; SDF=aaaaaaaa-2222-4222-8222-00000000000c; SNL=aaaaaaaa-2222-4222-8222-00000000000d
-{ echo '{"type":"custom-title","customTitle":"'"$KP"'-10913-N10913-chief-duty-sweep-2026-11-25"}'; arow $SDS $T:00.000Z d1 $OP 10 1 100 0 0; } > "$PC2S/$SDS.jsonl"
-{ echo '{"type":"custom-title","customTitle":"Design high - Chief review page"}'; arow $SDF $T:00.000Z f1 $OP 10 1 100 0 0; } > "$PC2S/$SDF.jsonl"
-{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-11-28FL-recovery-chief"}'; arow $SNL $T:00.000Z n1 $OP 10 1 100 0 0; } > "$PC2S/$SNL.jsonl"
+{ echo '{"type":"custom-title","customTitle":"'"$KP"'-10913-N10913-chief-duty-sweep-2026-11-25"}'; arow "$SDS" "$T":00.000Z d1 "$OP" 10 1 100 0 0; } > "$PC2S/$SDS.jsonl"
+{ echo '{"type":"custom-title","customTitle":"Design high - Chief review page"}'; arow "$SDF" "$T":00.000Z f1 "$OP" 10 1 100 0 0; } > "$PC2S/$SDF.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-11-28FL-recovery-chief"}'; arow "$SNL" "$T":00.000Z n1 "$OP" 10 1 100 0 0; } > "$PC2S/$SNL.jsonl"
 LONGSLUG="$(printf '%0190d' 0 | tr 0 a)"; mkdir -p "$PC2P/$LONGSLUG/$SLG/subagents"
-arow $SLG $T:00.000Z l1 $OP 10 1 100 0 0 > "$PC2P/$LONGSLUG/$SLG/subagents/agent-aaaaaaaaaaaaaaaaa.jsonl"
+arow "$SLG" "$T":00.000Z l1 "$OP" 10 1 100 0 0 > "$PC2P/$LONGSLUG/$SLG/subagents/agent-aaaaaaaaaaaaaaaaa.jsonl"
 rc=0; pc2run || rc=$?
 check "phase-cost: a path of about 270 characters does not fail the run" "0" "$rc"
 check "phase-cost: a subagent under a 190-character project slug is priced" "1" \
   "$(jq -sr '[.[] | select(.kind=="phase-cost" and .session=="agent-aaaaaaaaaaaaaaaaa")] | length' "$PC2STORE/records.jsonl")"
-check "phase-cost: a chief session is all chief-turns, counted" "chief/chief-turns/counted/1" "$(pc2 $SCH)"
+check "phase-cost: a chief session is all chief-turns, counted" "chief/chief-turns/counted/1" "$(pc2 "$SCH")"
 check "phase-cost: a chief's subagent goes to chief-turns, counted" "subagent/chief-turns/counted/1" "$(pc2 agent-c1)"
 check "phase-cost: a worker's subagent is phase agent, counted" "subagent/agent/counted/1" "$(pc2 agent-w1)"
 check "phase-cost: a brief-drafter is chief-turns, counted" "brief-drafter/chief-turns/counted/1" "$(pc2 agent-b1)"
-check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own phase, counted" "critic/critic/counted/1" "$(pc2 $SCR)"
-check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 $SCS)"
-check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 $SRM)"
-check "phase-cost: a worker titled with the word chief is class worker" "worker/boot/derived/1" "$(pc2 $SDS)"
-check "phase-cost: a free-text design title with Chief in it is class other" "other/boot/derived/1" "$(pc2 $SDF)"
-check "phase-cost: a nextleg chief title (-chief suffix, no worker id) is a chief" "chief/chief-turns/counted/1" "$(pc2 $SNL)"
+check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCR")"
+check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCS")"
+check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRM")"
+check "phase-cost: a worker titled with the word chief is class worker" "worker/boot/derived/1" "$(pc2 "$SDS")"
+check "phase-cost: a free-text design title with Chief in it is class other" "other/boot/derived/1" "$(pc2 "$SDF")"
+check "phase-cost: a nextleg chief title (-chief suffix, no worker id) is a chief" "chief/chief-turns/counted/1" "$(pc2 "$SNL")"
 check "phase-cost: rows carry the launch-shape role rule" "launch-shape-v2" \
   "$(jq -sr '[.[] | select(.kind=="phase-cost") | .role_rule] | unique | join(",")' "$PC2STORE/records.jsonl")"
-check "phase-cost: a message id repeated non-adjacently counts once" "worker/boot/derived/1,worker/build/derived/1" "$(pc2 $SNA)"
-r2="$(arow $SPL $T:05.000Z p2 $OP 10 1 100 0 0)"
+check "phase-cost: a message id repeated non-adjacently counts once" "worker/boot/derived/1,worker/build/derived/1" "$(pc2 "$SNA")"
+r2="$(arow "$SPL" "$T":05.000Z p2 "$OP" 10 1 100 0 0)"
 printf '%s' "$r2" >> "$PC2S/$SPL.jsonl"
 pc2run
-check "phase-cost: a last line with no newline is not read yet" "worker/boot/derived/1" "$(pc2 $SPL)"
+check "phase-cost: a last line with no newline is not read yet" "worker/boot/derived/1" "$(pc2 "$SPL")"
 printf '\n' >> "$PC2S/$SPL.jsonl"
 pc2run
-check "phase-cost: once its newline arrives the line is counted, once" "worker/boot/derived/2" "$(pc2 $SPL)"
-{ echo '{"type":"custom-title","customTitle":"ACME-9993-N7-sh"}'; arow $SSH $T:00.000Z s9 $OP 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
+check "phase-cost: once its newline arrives the line is counted, once" "worker/boot/derived/2" "$(pc2 "$SPL")"
+{ echo '{"type":"custom-title","customTitle":"ACME-9993-N7-sh"}'; arow "$SSH" "$T":00.000Z s9 "$OP" 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
 pc2run
-check "phase-cost: a file that shrank is read again, not skipped" "worker/boot/derived/1" "$(pc2 $SSH)"
-check "phase-cost: before a title the session is class other, phase boot" "other/boot/derived/1" "$(pc2 $SCL)"
+check "phase-cost: a file that shrank is read again, not skipped" "worker/boot/derived/1" "$(pc2 "$SSH")"
+check "phase-cost: before a title the session is class other, phase boot" "other/boot/derived/1" "$(pc2 "$SCL")"
 echo '{"type":"custom-title","customTitle":"ACME-9992-chief"}' >> "$PC2S/$SCL.jsonl"
 pc2run
-check "phase-cost: a later title moves the calls and closes the old row with zero" "other/boot/derived/0,chief/chief-turns/counted/1" "$(pc2 $SCL)"
+check "phase-cost: a later title moves the calls and closes the old row with zero" "other/boot/derived/0,chief/chief-turns/counted/1" "$(pc2 "$SCL")"
 check "phase-cost: the closed row has zero tokens and zero dollars" "0/0" \
-  "$(jq -sr --arg s $SCL '[.[] | select(.kind=="phase-cost" and .session==$s and .phase=="boot")] | last | "\(.in)/\(.usd)"' "$PC2STORE/records.jsonl")"
+  "$(jq -sr --arg s "$SCL" '[.[] | select(.kind=="phase-cost" and .session==$s and .phase=="boot")] | last | "\(.in)/\(.usd)"' "$PC2STORE/records.jsonl")"
 check "phase-cost: the state directory holds no title and no message text" "0" \
   "$(grep -rlE 'N4-w|N5-na|SECRETSENTINEL2' "$PC2STORE/phase-cost-state" | wc -l | tr -d ' ')"
 check "phase-cost: the store holds no message text" "0" "$(grep -c 'SECRETSENTINEL2' "$PC2STORE/records.jsonl" || true)"
@@ -645,12 +646,12 @@ check "phase-cost: the store holds no message text" "0" "$(grep -c 'SECRETSENTIN
 PC3P="$ROOT/pc3/projects"; PC3S="$PC3P/slug"; mkdir -p "$PC3S"
 SQ=aaaaaaaa-3333-4333-8333-000000000001
 { echo '{"type":"custom-title","customTitle":"ACME-9991-N8-q"}'
-  arow $SQ 2026-11-04T10:00:00.000Z q1 $OP 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
-  arow $SQ 2026-11-04T10:00:01.000Z q2 claude-sonnet-5-5 2000000 50000 1000000 0 400000
-  arow $SQ 2026-11-04T10:00:02.000Z q1 $OP 1000000 100000 5000000 200000 100000
-  arow $SQ 2026-11-04T10:00:03.000Z q3 gpt-6.1-sol 3000000 30000 0 0 0; } > "$PC3S/$SQ.jsonl"
+  arow "$SQ" 2026-11-04T10:00:00.000Z q1 "$OP" 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
+  arow "$SQ" 2026-11-04T10:00:01.000Z q2 claude-sonnet-5-5 2000000 50000 1000000 0 400000
+  arow "$SQ" 2026-11-04T10:00:02.000Z q1 "$OP" 1000000 100000 5000000 200000 100000
+  arow "$SQ" 2026-11-04T10:00:03.000Z q3 gpt-6.1-sol 3000000 30000 0 0 0; } > "$PC3S/$SQ.jsonl"
 mkdir -p "$PC3S/$SQ/subagents"
-arow $SQ 2026-11-04T10:00:04.000Z q4 $OP 500000 20000 2500000 0 300000 > "$PC3S/$SQ/subagents/agent-q.jsonl"
+arow "$SQ" 2026-11-04T10:00:04.000Z q4 "$OP" 500000 20000 2500000 0 300000 > "$PC3S/$SQ/subagents/agent-q.jsonl"
 PC3STORE="$ROOT/pc3-store"
 HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC3P" --ledger "$LEDGER" --store "$PC3STORE" >/dev/null
 MP_CENTS="$(node "$HERE/../lanes/model-price.mjs" transcripts "$PC3P" | sed -n 's/^total usd=\([0-9]*\)\.\([0-9][0-9]\).*/\1\2/p')"
@@ -660,13 +661,13 @@ check "phase-cost: the dollars equal model-price.mjs on the same directory, in c
 WP="$ROOT/win/projects"; WS="$WP/slug"; mkdir -p "$WS"
 WX1=bbbbbbbb-1111-4111-8111-000000000001; WX2=bbbbbbbb-1111-4111-8111-000000000002; WX3=bbbbbbbb-1111-4111-8111-000000000003
 { echo '{"type":"custom-title","customTitle":"ACME-9001-N1-w1"}'
-  row $WX1 false 2026-11-02T10:00:00.000Z x1 10 100 5 20; arow $WX1 2026-11-02T10:00:01.000Z y1 $OP 10 1 100 0 0; } > "$WS/$WX1.jsonl"
+  row "$WX1" false 2026-11-02T10:00:00.000Z x1 10 100 5 20; arow "$WX1" 2026-11-02T10:00:01.000Z y1 "$OP" 10 1 100 0 0; } > "$WS/$WX1.jsonl"
 { echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'
-  row $WX2 false 2026-11-03T10:00:00.000Z x2 11 101 6 21; arow $WX2 2026-11-03T10:00:01.000Z y2 $OP 10 1 100 0 0; } > "$WS/$WX2.jsonl"
+  row "$WX2" false 2026-11-03T10:00:00.000Z x2 11 101 6 21; arow "$WX2" 2026-11-03T10:00:01.000Z y2 "$OP" 10 1 100 0 0; } > "$WS/$WX2.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9002-N2-w3"}'
-  row $WX3 false 2026-11-04T10:00:00.000Z x3 12 102 7 22; arow $WX3 2026-11-04T10:00:01.000Z y3 $OP 10 1 100 0 0; } > "$WS/$WX3.jsonl"
+  row "$WX3" false 2026-11-04T10:00:00.000Z x3 12 102 7 22; arow "$WX3" 2026-11-04T10:00:01.000Z y3 "$OP" 10 1 100 0 0; } > "$WS/$WX3.jsonl"
 mkdir -p "$WS/$WX3/subagents"
-arow $WX3 2026-11-04T10:00:02.000Z y4 $OP 10 1 100 0 0 > "$WS/$WX3/subagents/agent-w3.jsonl"
+arow "$WX3" 2026-11-04T10:00:02.000Z y4 "$OP" 10 1 100 0 0 > "$WS/$WX3/subagents/agent-w3.jsonl"
 TZ=UTC touch -t 202611021200 "$WS/$WX1.jsonl"; TZ=UTC touch -t 202611031200 "$WS/$WX2.jsonl"
 TZ=UTC touch -t 202611041200 "$WS/$WX3.jsonl" "$WS/$WX3/subagents/agent-w3.jsonl"
 WL="$ROOT/win/ledger.jsonl"; : > "$WL"
@@ -786,17 +787,17 @@ check "windows: the re-emitted rows read back as the same rows, calls not double
   "$(bash "$READ" --store "$WLG" --phase-cost | jq -s '[length, (map(.calls) | add)]' | tr -d ' \n')"
 
 WO="$ROOT/win/odd/projects"; mkdir -p "$WO/slug"
-arow odd 2026-11-04T10:00:00.000Z o1 $OP 10 1 100 0 0 > "$WO/slug/odd name+1.jsonl"
+arow odd 2026-11-04T10:00:00.000Z o1 "$OP" 10 1 100 0 0 > "$WO/slug/odd name+1.jsonl"
 rc=0; HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$WO" --ledger "$WL" --store "$ROOT/win/store-odd" >/dev/null 2>&1 || rc=$?
 check "windows: a session named outside the plain set builds (rc 0, one phase row)" "0/1" \
   "$rc/$(jq -s '[.[] | select(.kind=="phase-cost" and .session=="odd name+1")] | length' "$ROOT/win/store-odd/records.jsonl" 2>/dev/null || echo none)"
 
 LP="$(printf '%0160d' 0 | tr 0 x)+"; WO2="$ROOT/win/odd2/projects"; mkdir -p "$WO2/slug"
-{ arow a 2026-11-03T10:00:00.000Z la1 $OP 10 1 100 0 0; arow a 2026-11-04T10:00:00.000Z la2 $OP 10 1 100 0 0; } > "$WO2/slug/${LP}a.jsonl"
-arow b 2026-11-04T10:00:00.000Z lb1 $OP 10 1 100 0 0 > "$WO2/slug/${LP}b.jsonl"
+{ arow a 2026-11-03T10:00:00.000Z la1 "$OP" 10 1 100 0 0; arow a 2026-11-04T10:00:00.000Z la2 "$OP" 10 1 100 0 0; } > "$WO2/slug/${LP}a.jsonl"
+arow b 2026-11-04T10:00:00.000Z lb1 "$OP" 10 1 100 0 0 > "$WO2/slug/${LP}b.jsonl"
 wo2() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$WO2" --ledger "$WL" --store "$ROOT/win/store-odd2" >/dev/null 2>&1; }
 wo2; n1="$(jq -s '[.[] | select(.kind=="phase-cost")] | length' "$ROOT/win/store-odd2/records.jsonl")"
-arow a 2026-11-04T11:00:00.000Z la3 $OP 10 1 100 0 0 >> "$WO2/slug/${LP}a.jsonl"
+arow a 2026-11-04T11:00:00.000Z la3 "$OP" 10 1 100 0 0 >> "$WO2/slug/${LP}a.jsonl"
 rc=0; wo2 || rc=$?
 check "windows: two names alike for 160 bytes keep their own emitted maps (3 rows, then one more)" "3/0/4" \
   "$n1/$rc/$(jq -s '[.[] | select(.kind=="phase-cost")] | length' "$ROOT/win/store-odd2/records.jsonl")"
@@ -854,30 +855,30 @@ m1kill() {
 MAP="$M1/a/projects"; mkdir -p "$MAP/slug"; MAST="$M1/a/store"
 SA=aaaaaaaa-4444-4444-8444-0000000000a1
 { echo '{"type":"custom-title","customTitle":"ACME-9910-N1-fix"}'
-  arow $SA 2026-11-04T10:00:00.000Z q1 $OP 1000000 100000 5000000 200000 100000; } > "$MAP/slug/$SA.jsonl"
+  arow "$SA" 2026-11-04T10:00:00.000Z q1 "$OP" 1000000 100000 5000000 200000 100000; } > "$MAP/slug/$SA.jsonl"
 m1run "$MAST" "$MAP"
 check "phase-cost: changed usage across runs replaces once: the first run counts the call (1/100000)" "1/100000" "$(m1key "$MAST" "2026-11-04|$SA|boot")"
-arow $SA 2026-11-04T10:00:01.000Z q1 $OP 1000000 1000000 5000000 200000 100000 >> "$MAP/slug/$SA.jsonl"
+arow "$SA" 2026-11-04T10:00:01.000Z q1 "$OP" 1000000 1000000 5000000 200000 100000 >> "$MAP/slug/$SA.jsonl"
 m1run "$MAST" "$MAP"
 check "phase-cost: changed usage across runs replaces once: the corrected usage replaces it (1 call, out 1000000)" "1/1000000" "$(m1key "$MAST" "2026-11-04|$SA|boot")"
 FA="$M1/a2/projects"; mkdir -p "$FA/slug"
 { echo '{"type":"custom-title","customTitle":"ACME-9910-N1-fix"}'
-  arow $SA 2026-11-04T10:00:00.000Z q1 $OP 1000000 1000000 5000000 200000 100000; } > "$FA/slug/$SA.jsonl"
+  arow "$SA" 2026-11-04T10:00:00.000Z q1 "$OP" 1000000 1000000 5000000 200000 100000; } > "$FA/slug/$SA.jsonl"
 m1run "$M1/a2/store" "$FA"
 check "phase-cost: changed usage across runs replaces once: the dollars equal a collector that only saw the final usage" "$(m1usd "$M1/a2/store" "2026-11-04|$SA|boot")" "$(m1usd "$MAST" "2026-11-04|$SA|boot")"
-arow $SA 2026-11-04T10:00:02.000Z q1 $OP 1000000 400000 5000000 200000 100000 >> "$MAP/slug/$SA.jsonl"
+arow "$SA" 2026-11-04T10:00:02.000Z q1 "$OP" 1000000 400000 5000000 200000 100000 >> "$MAP/slug/$SA.jsonl"
 m1run "$MAST" "$MAP"
 check "phase-cost: changed usage across runs replaces once: a legitimate decrease wins too" "1/400000" "$(m1key "$MAST" "2026-11-04|$SA|boot")"
 
 MBP="$M1/b/projects"; mkdir -p "$MBP/slug"; SB=aaaaaaaa-4444-4444-8444-0000000000b1
 { echo '{"type":"custom-title","customTitle":"ACME-9911-N2-syn"}'
-  arow $SB 2026-11-04T10:00:00.000Z z1 '<synthetic>' 0 0 0 0 0
-  arow $SB 2026-11-04T10:00:00.500Z z1 '<synthetic>' 0 0 0 0 0
-  arow $SB 2026-11-04T10:00:01.000Z z2 '<synthetic>' 0 7 0 0 0
-  arow $SB 2026-11-04T10:00:02.000Z u1 mystery-model-9 0 0 0 0 0
-  arow $SB 2026-11-04T10:00:03.000Z m1 $OP 1000000 100000 5000000 200000 100000
-  arow $SB 2026-11-04T10:00:04.000Z m1 $OP 1000000 3000000 5000000 200000 100000
-  arow $SB 2026-11-04T10:00:05.000Z g1 gpt-6.1-sol 3000000 30000 0 0 0; } > "$MBP/slug/$SB.jsonl"
+  arow "$SB" 2026-11-04T10:00:00.000Z z1 '<synthetic>' 0 0 0 0 0
+  arow "$SB" 2026-11-04T10:00:00.500Z z1 '<synthetic>' 0 0 0 0 0
+  arow "$SB" 2026-11-04T10:00:01.000Z z2 '<synthetic>' 0 7 0 0 0
+  arow "$SB" 2026-11-04T10:00:02.000Z u1 mystery-model-9 0 0 0 0 0
+  arow "$SB" 2026-11-04T10:00:03.000Z m1 "$OP" 1000000 100000 5000000 200000 100000
+  arow "$SB" 2026-11-04T10:00:04.000Z m1 "$OP" 1000000 3000000 5000000 200000 100000
+  arow "$SB" 2026-11-04T10:00:05.000Z g1 gpt-6.1-sol 3000000 30000 0 0 0; } > "$MBP/slug/$SB.jsonl"
 m1run "$M1/b/store" "$MBP"
 MPB="$(node "$HERE/../lanes/model-price.mjs" transcripts "$MBP")"
 MPB_CALLS="$(printf '%s\n' "$MPB" | jq -Rs '[split("\n")[] | select(test("^(malformed|excluded|opus-priced)") | not) | capture("calls=(?<n>[0-9]+)")? | .n | tonumber] | add')"
@@ -887,20 +888,20 @@ check "phase-cost: synthetic parity: the collector's calls and cents equal model
 
 MCP="$M1/c/projects"; mkdir -p "$MCP/slug"; SC=aaaaaaaa-4444-4444-8444-0000000000c1
 { echo '{"type":"custom-title","customTitle":"ACME-9912-N3-mid"}'
-  arow $SC 2026-11-04T22:59:59.000Z c1 $OP 1000000 100000 5000000 200000 100000
-  arow $SC 2026-11-04T23:00:05.000Z c1 $OP 1000000 900000 5000000 200000 100000; } > "$MCP/slug/$SC.jsonl"
+  arow "$SC" 2026-11-04T22:59:59.000Z c1 "$OP" 1000000 100000 5000000 200000 100000
+  arow "$SC" 2026-11-04T23:00:05.000Z c1 "$OP" 1000000 900000 5000000 200000 100000; } > "$MCP/slug/$SC.jsonl"
 M1TZ=Europe/Berlin m1run "$M1/c/store" "$MCP"
 check "phase-cost: first attribution midnight: one call on the first usage's Berlin day, final usage" "2026-11-04/1/900000" \
   "$(m1rows "$M1/c/store" | jq -rs 'map("\(.day)/\(.calls)/\(.out)") | join(",")')"
 
 MHP="$M1/h/projects"; mkdir -p "$MHP/slug"; SH=aaaaaaaa-4444-4444-8444-0000000000d1
 { echo '{"type":"custom-title","customTitle":"ACME-9913-N4-late"}'
-  arow $SH 2026-11-04T10:00:00.000Z l1 $OP 1000000 100000 5000000 0 0 Bash '{"command":"bash scripts/cr/pr-check-context.sh"}'
-  arow $SH 2026-11-04T10:00:05.000Z l2 $OP 1000000 20000 5000000 0 0; } > "$MHP/slug/$SH.jsonl"
+  arow "$SH" 2026-11-04T10:00:00.000Z l1 "$OP" 1000000 100000 5000000 0 0 Bash '{"command":"bash scripts/cr/pr-check-context.sh"}'
+  arow "$SH" 2026-11-04T10:00:05.000Z l2 "$OP" 1000000 20000 5000000 0 0; } > "$MHP/slug/$SH.jsonl"
 m1run "$M1/h/store" "$MHP"
 check "first-attribution-late-correction: before the correction l2 is one review call (1/20000)" "1/20000" "$(m1key "$M1/h/store" "2026-11-04|$SH|review")"
-{ arow $SH 2026-11-05T09:00:00.000Z l3 $OP 1000000 30000 5000000 0 0 Bash '{"command":"git commit -m x"}'
-  arow $SH 2026-11-05T09:00:05.000Z l2 $OP 1000000 2000000 5000000 0 0; } >> "$MHP/slug/$SH.jsonl"
+{ arow "$SH" 2026-11-05T09:00:00.000Z l3 "$OP" 1000000 30000 5000000 0 0 Bash '{"command":"git commit -m x"}'
+  arow "$SH" 2026-11-05T09:00:05.000Z l2 "$OP" 1000000 2000000 5000000 0 0; } >> "$MHP/slug/$SH.jsonl"
 m1run "$M1/h/store" "$MHP"
 check "first-attribution-late-correction: the later-day final usage stays on the first day and phase, still one call" "1/2000000" "$(m1key "$M1/h/store" "2026-11-04|$SH|review")"
 check "first-attribution-late-correction: the correction adds no call and no ship row on the later day (3 calls, days 11-04 and 11-05, no ship)" "3/yes" \
@@ -908,13 +909,13 @@ check "first-attribution-late-correction: the correction adds no call and no shi
 
 FPP="$M1/f/projects"; mkdir -p "$FPP/slug"; FSA=aaaaaaaa-4444-4444-8444-0000000000f1; FSB=aaaaaaaa-4444-4444-8444-0000000000f2
 { echo '{"type":"custom-title","customTitle":"ACME-9914-N5-fa"}'
-  arow $FSA 2026-11-04T10:00:00.000Z f1 $OP 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
-  arow $FSA 2026-11-04T10:00:05.000Z f2 $OP 1000000 100000 5000000 0 0
-  arow $FSA 2026-11-04T10:00:06.000Z f2 $OP 1000000 700000 5000000 0 0; } > "$FPP/slug/$FSA.jsonl"
+  arow "$FSA" 2026-11-04T10:00:00.000Z f1 "$OP" 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
+  arow "$FSA" 2026-11-04T10:00:05.000Z f2 "$OP" 1000000 100000 5000000 0 0
+  arow "$FSA" 2026-11-04T10:00:06.000Z f2 "$OP" 1000000 700000 5000000 0 0; } > "$FPP/slug/$FSA.jsonl"
 mkdir -p "$FPP/slug/$FSA/subagents"
-arow $FSA 2026-11-04T10:00:07.000Z fs1 $OP 500000 50000 1000000 0 0 > "$FPP/slug/$FSA/subagents/agent-f1.jsonl"
+arow "$FSA" 2026-11-04T10:00:07.000Z fs1 "$OP" 500000 50000 1000000 0 0 > "$FPP/slug/$FSA/subagents/agent-f1.jsonl"
 echo '{"agentType":"general-purpose"}' > "$FPP/slug/$FSA/subagents/agent-f1.meta.json"
-{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'; arow $FSB 2026-11-04T10:00:08.000Z fc1 $OP 100000 10000 100000 0 0; } > "$FPP/slug/$FSB.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'; arow "$FSB" 2026-11-04T10:00:08.000Z fc1 "$OP" 100000 10000 100000 0 0; } > "$FPP/slug/$FSB.jsonl"
 m1touch "$FPP"
 FPU="$M1/f/store-uninterrupted"
 m1run "$FPU" "$FPP"
@@ -939,19 +940,19 @@ m1lg_write() {
   for l in $2; do
     case "$l" in
       a) { echo '{"type":"custom-title","customTitle":"ACME-9921-N1-la"}'
-           arow $LAT 2026-11-04T10:00:00.000Z a1 $OP 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
-           arow $LAT 2026-11-04T10:00:05.000Z a2 $OP 1000000 100000 5000000 0 0; } > "$p/$LAT.jsonl"
-         mkdir -p "$p/$LAT/subagents"; arow $LAT 2026-11-04T10:00:07.000Z as1 $OP 500000 50000 1000000 0 0 > "$p/$LAT/subagents/agent-la.jsonl"
+           arow "$LAT" 2026-11-04T10:00:00.000Z a1 "$OP" 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
+           arow "$LAT" 2026-11-04T10:00:05.000Z a2 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LAT.jsonl"
+         mkdir -p "$p/$LAT/subagents"; arow "$LAT" 2026-11-04T10:00:07.000Z as1 "$OP" 500000 50000 1000000 0 0 > "$p/$LAT/subagents/agent-la.jsonl"
          echo '{"agentType":"general-purpose"}' > "$p/$LAT/subagents/agent-la.meta.json" ;;
       b) { echo '{"type":"custom-title","customTitle":"ACME-9922-N2-lb"}'
-           arow $LBT 2026-11-04T10:00:00.000Z b1 $OP 1000000 100000 5000000 0 0
-           arow $LBT 2026-11-04T10:00:05.000Z b2 $OP 1000000 100000 5000000 0 0; } > "$p/$LBT.jsonl" ;;
+           arow "$LBT" 2026-11-04T10:00:00.000Z b1 "$OP" 1000000 100000 5000000 0 0
+           arow "$LBT" 2026-11-04T10:00:05.000Z b2 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LBT.jsonl" ;;
       c) { echo '{"type":"custom-title","customTitle":"ACME-9923-N3-lc"}'
-           arow $LCT 2026-11-04T10:00:00.000Z c1 $OP 1000000 100000 5000000 0 0; } > "$p/$LCT.jsonl"
-         mkdir -p "$p/$LCT/subagents"; arow $LCT 2026-11-04T10:00:07.000Z cs1 $OP 500000 50000 1000000 0 0 > "$p/$LCT/subagents/agent-lc.jsonl"
+           arow "$LCT" 2026-11-04T10:00:00.000Z c1 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LCT.jsonl"
+         mkdir -p "$p/$LCT/subagents"; arow "$LCT" 2026-11-04T10:00:07.000Z cs1 "$OP" 500000 50000 1000000 0 0 > "$p/$LCT/subagents/agent-lc.jsonl"
          echo '{"agentType":"general-purpose"}' > "$p/$LCT/subagents/agent-lc.meta.json" ;;
       d) { echo '{"type":"custom-title","customTitle":"ACME-9924-N4-ld"}'
-           arow $LDT 2026-11-04T10:00:00.000Z d1 $OP 1000000 100000 5000000 0 0; } > "$p/$LDT.jsonl" ;;
+           arow "$LDT" 2026-11-04T10:00:00.000Z d1 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LDT.jsonl" ;;
     esac
   done
   m1touch "$1/projects"
@@ -960,9 +961,9 @@ m1lg_grow() {
   local p="$1/projects/slug" l
   for l in $2; do
     case "$l" in
-      a) arow $LAT 2026-11-04T11:00:00.000Z a1 $OP 1000000 900000 5000000 200000 100000 >> "$p/$LAT.jsonl"
-         arow $LAT 2026-11-04T11:00:01.000Z a3 $OP 100000 10000 100000 0 0 >> "$p/$LAT.jsonl" ;;
-      b) arow $LBT 2026-11-04T11:00:00.000Z b3 $OP 1000000 50000 5000000 0 0 >> "$p/$LBT.jsonl" ;;
+      a) arow "$LAT" 2026-11-04T11:00:00.000Z a1 "$OP" 1000000 900000 5000000 200000 100000 >> "$p/$LAT.jsonl"
+         arow "$LAT" 2026-11-04T11:00:01.000Z a3 "$OP" 100000 10000 100000 0 0 >> "$p/$LAT.jsonl" ;;
+      b) arow "$LBT" 2026-11-04T11:00:00.000Z b3 "$OP" 1000000 50000 5000000 0 0 >> "$p/$LBT.jsonl" ;;
       c) rm -f "$p/$LCT/subagents/agent-lc.jsonl" "$p/$LCT/subagents/agent-lc.meta.json" ;;
     esac
   done
@@ -1002,20 +1003,20 @@ m1lg_write "$LG" "a b c d"
 LGB="$LG/store"
 m1run "$LGB" "$LG/projects"
 m1_to_legacy "$LGB"
-LG_C_BEFORE="$(m1sess_rows "$LGB" $LCT agent-lc)"
+LG_C_BEFORE="$(m1sess_rows "$LGB" "$LCT" agent-lc)"
 m1lg_grow "$LG" "a b c"
 rc=0; m1run "$LGB" "$LG/projects" || rc=$?
 LGF="$LG/fresh"; m1run "$LGF" "$LG/projects"
 check "phase-cost: legacy-state-growing-unit: the run with a present growing legacy unit and a missing source exits 0" "0" "$rc"
-check "phase-cost: legacy-state-growing-unit: the rebuilt present units' rows equal a fresh v2 collector's (a, its subagent and b)" "$(m1sess_rows "$LGF" $LAT agent-la $LBT)" "$(m1sess_rows "$LGB" $LAT agent-la $LBT)"
+check "phase-cost: legacy-state-growing-unit: the rebuilt present units' rows equal a fresh v2 collector's (a, its subagent and b)" "$(m1sess_rows "$LGF" "$LAT" agent-la "$LBT")" "$(m1sess_rows "$LGB" "$LAT" agent-la "$LBT")"
 check "phase-cost: legacy-state-growing-unit: the rebuilt present units' states equal fresh v2 states (3 of 3, schema 2)" "3/2" \
-  "$(m1state_same "$LGF" "$LGB" $LAT agent-la $LBT)/$(m1schema_of "$LGB" $LAT agent-la $LBT)"
+  "$(m1state_same "$LGF" "$LGB" "$LAT" agent-la "$LBT")/$(m1schema_of "$LGB" "$LAT" agent-la "$LBT")"
 check "phase-cost: legacy-state-growing-unit: the corrected earlier call counts once in the rebuilt unit (a1 at 900000, a2 100000, a3 10000)" "1010000" \
-  "$(m1rows "$LGB" | jq -rs --arg s $LAT '[.[] | select(.session == $s) | .out] | add')"
+  "$(m1rows "$LGB" | jq -rs --arg s "$LAT" '[.[] | select(.session == $s) | .out] | add')"
 check "phase-cost: legacy-state-growing-unit: exactly one unit stays pending, and the checkpoint says so" "1" "$(jq -r '.pending_legacy_files' "$LGB/build-checkpoint.json")"
 check "phase-cost: legacy-state-growing-unit: the pending unit keeps its last rows and its legacy states" "yes/legacy" \
-  "$([ "$(m1sess_rows "$LGB" $LCT agent-lc)" = "$LG_C_BEFORE" ] && echo yes || echo no)/$(m1schema_of "$LGB" $LCT agent-lc)"
-check "phase-cost: legacy-state-growing-unit: an unchanged legacy unit (d) is left as it was" "legacy" "$(m1schema_of "$LGB" $LDT)"
+  "$([ "$(m1sess_rows "$LGB" "$LCT" agent-lc)" = "$LG_C_BEFORE" ] && echo yes || echo no)/$(m1schema_of "$LGB" "$LCT" agent-lc)"
+check "phase-cost: legacy-state-growing-unit: an unchanged legacy unit (d) is left as it was" "legacy" "$(m1schema_of "$LGB" "$LDT")"
 check "phase-cost: legacy-state-growing-unit: the run keeps no lock" "no" "$([ -d "$LGB/.lock" ] && echo yes || echo no)"
 
 MS="$M1/ms"; mkdir -p "$MS"
@@ -1027,17 +1028,17 @@ m1lg_grow "$MS" "b c"
 rc=0; m1run "$MSB" "$MS/projects" || rc=$?
 MSF="$MS/fresh"; m1run "$MSF" "$MS/projects"
 check "missing-source-skips-one-unit: the run continues (rc 0), exactly one unit is pending" "0/1" "$rc/$(jq -r '.pending_legacy_files // 0' "$MSB/build-checkpoint.json")"
-check "missing-source-skips-one-unit: the present growing unit equals a fresh v2 collector's rows and state" "$(m1sess_rows "$MSF" $LBT)/1" "$(m1sess_rows "$MSB" $LBT)/$(m1state_same "$MSF" "$MSB" $LBT)"
+check "missing-source-skips-one-unit: the present growing unit equals a fresh v2 collector's rows and state" "$(m1sess_rows "$MSF" "$LBT")/1" "$(m1sess_rows "$MSB" "$LBT")/$(m1state_same "$MSF" "$MSB" "$LBT")"
 check "missing-source-skips-one-unit: the unit with the missing source keeps its calls (no zero row closes them)" "1/1" \
-  "$(m1rows "$MSB" | jq -rs --arg t $LCT '"\([.[] | select(.session == "agent-lc" and .calls == 1)] | length)/\([.[] | select(.session == $t and .calls == 1)] | length)"')"
+  "$(m1rows "$MSB" | jq -rs --arg t "$LCT" '"\([.[] | select(.session == "agent-lc" and .calls == 1)] | length)/\([.[] | select(.session == $t and .calls == 1)] | length)"')"
 
 MTP="$M1/t/projects"; mkdir -p "$MTP/slug"; ST1=aaaaaaaa-4444-4444-8444-0000000000e1
 { echo '{"type":"custom-title","customTitle":"ACME-9915-N6-TITLESENTINEL"}'
   echo '{"type":"ai-title","aiTitle":"AITITLESENTINEL"}'
   jq -nc '{type:"user",message:{content:"prompt BODYSENTINEL"}}'
-  brow $ST1 2026-11-04T10:00:00.000Z t1 "reply BODYSENTINEL"; } > "$MTP/slug/$ST1.jsonl"
+  brow "$ST1" 2026-11-04T10:00:00.000Z t1 "reply BODYSENTINEL"; } > "$MTP/slug/$ST1.jsonl"
 mkdir -p "$MTP/slug/$ST1/subagents"
-{ jq -nc '{type:"user",message:{content:"subagent prompt BODYSENTINEL"}}'; brow $ST1 2026-11-04T10:00:05.000Z t2 "sub BODYSENTINEL"; } > "$MTP/slug/$ST1/subagents/agent-t1.jsonl"
+{ jq -nc '{type:"user",message:{content:"subagent prompt BODYSENTINEL"}}'; brow "$ST1" 2026-11-04T10:00:05.000Z t2 "sub BODYSENTINEL"; } > "$MTP/slug/$ST1/subagents/agent-t1.jsonl"
 echo '{"agentType":"general-purpose"}' > "$MTP/slug/$ST1/subagents/agent-t1.meta.json"
 m1touch "$MTP"
 MTS="$M1/t/store"
@@ -1080,18 +1081,18 @@ rjshow() {
 rjrun --store "$RJSTORE" >/dev/null 2>&1 || true
 check "route-call: one row per session and per helper call (7)" "7" "$(rjrows | wc -l | tr -d ' ')"
 check "route-call: a helper with no ask, no pin and no join is unknown, never unasked or no drift" \
-  "helper/none/none/-/-/-/unknown/unknown/unknown" "$(rjshow $RJW toolu_rj4)"
+  "helper/none/none/-/-/-/unknown/unknown/unknown" "$(rjshow "$RJW" toolu_rj4)"
 check "route-call: a launch whose route id the ledger knows is asked what the ledger says, not what the launch line says" \
   "session/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow 88888888-8888-4888-8888-888888888888 '')"
-check "route-call: a session with no launch route is unasked, never no drift" "session/none/none/-/-/-/claude-opus-5-5/high/unasked" "$(rjshow $RJW '')"
+check "route-call: a session with no launch route is unasked, never no drift" "session/none/none/-/-/-/claude-opus-5-5/high/unasked" "$(rjshow "$RJW" '')"
 check "route-call: a helper with no ledger row and no pinned call shows its agent definition's pin against what ran (both drift)" \
-  "helper/pin/none/-/sonnet/medium/claude-opus-5-5/high/both" "$(rjshow $RJW toolu_rj1)"
+  "helper/pin/none/-/sonnet/medium/claude-opus-5-5/high/both" "$(rjshow "$RJW" toolu_rj1)"
 check "route-call: a helper joined by agentId and meta toolUseId takes the ledger ask row (route id, rule, asked), no drift" \
-  "helper/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow $RJW toolu_rj2)"
+  "helper/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow "$RJW" toolu_rj2)"
 check "route-call: a helper with no meta file is unknown, never no drift, and a refusal row gives it no route" \
-  "helper/call/none/-/opus/high/unknown/unknown/unknown" "$(rjshow $RJW toolu_rj3)"
+  "helper/call/none/-/opus/high/unknown/unknown/unknown" "$(rjshow "$RJW" toolu_rj3)"
 check "route-call: a console's launch record gives route id and asked effort; the effort that ran differs" \
-  "session/launch/bbbbbbbbbbbb/-/opus/xhigh/claude-opus-5-5/high/effort" "$(rjshow $RJC '')"
+  "session/launch/bbbbbbbbbbbb/-/opus/xhigh/claude-opus-5-5/high/effort" "$(rjshow "$RJC" '')"
 check "route-call: the agent type is kept on a helper row" "brief-drafter" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | .agent_type')"
 check "route-call: no prompt text in the store" "0" "$(grep -c 'RJPROMPTSENTINEL' "$RJSTORE/records.jsonl" || true)"
 rj_h="$(cksum < "$RJSTORE/records.jsonl")"
@@ -1104,16 +1105,16 @@ check "route-call: usage-read still returns only ticket records" "0" "$(bash "$R
 
 RM="$M1/rm"; mkdir -p "$RM/projects/slug" "$RM/cache/launch-logs" "$RM/agents"
 RMA=aaaaaaaa-7777-4777-8777-00000000000a; RMB=aaaaaaaa-7777-4777-8777-00000000000b; RMC=aaaaaaaa-7777-4777-8777-00000000000c
-{ brow $RMA 2026-11-04T23:50:00.000Z ma1 "first"; brow $RMA 2026-11-05T00:10:00.000Z ma2 "after midnight"; } > "$RM/projects/slug/$RMA.jsonl"
-{ brow $RMB 2026-11-04T23:55:00.000Z mb1 "first"; brow $RMB 2026-11-05T00:20:00.000Z mb2 "after midnight"; } > "$RM/projects/slug/$RMB.jsonl"
-{ brow $RMC 2026-11-04T23:57:00.000Z mc1 "first"; brow $RMC 2026-11-05T00:30:00.000Z mc2 "after midnight"; } | sed 's/"timestamp":"/"timestamp": "/' > "$RM/projects/slug/$RMC.jsonl"
+{ brow "$RMA" 2026-11-04T23:50:00.000Z ma1 "first"; brow "$RMA" 2026-11-05T00:10:00.000Z ma2 "after midnight"; } > "$RM/projects/slug/$RMA.jsonl"
+{ brow "$RMB" 2026-11-04T23:55:00.000Z mb1 "first"; brow "$RMB" 2026-11-05T00:20:00.000Z mb2 "after midnight"; } > "$RM/projects/slug/$RMB.jsonl"
+{ brow "$RMC" 2026-11-04T23:57:00.000Z mc1 "first"; brow "$RMC" 2026-11-05T00:30:00.000Z mc2 "after midnight"; } | sed 's/"timestamp":"/"timestamp": "/' > "$RM/projects/slug/$RMC.jsonl"
 echo "headed-arm-worker: profile=chief lane=native model=opus role=chief session=rm-a session_id=$RMA launched=2026-11-03T23:49:00Z route_id=none" > "$RM/cache/launch-logs/rm-a.log"
 HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RM/cache" HIMMEL_ROUTE_LEDGER="$RM/none.jsonl" HIMMEL_AGENTS_DIR="$RM/agents" \
   bash "$COMPUTE" --projects "$RM/projects" --ledger "$LEDGER" --store "$RM/store" >/dev/null 2>&1 || true
 rmday() { jq -r --arg s "$1" 'select(.kind == "route-call" and .session == $s and .call == "session") | .day' "$RM/store/records.jsonl"; }
-check "route-call: a session that crosses midnight is dated by its launch record's day, not its first or last turn" "2026-11-03" "$(rmday $RMA)"
-check "route-call: a session with no launch record is dated by its first turn, not its last" "2026-11-04" "$(rmday $RMB)"
-check "route-call: a session whose first turn cannot be read is dated by its last turn" "2026-11-05" "$(rmday $RMC)"
+check "route-call: a session that crosses midnight is dated by its launch record's day, not its first or last turn" "2026-11-03" "$(rmday "$RMA")"
+check "route-call: a session with no launch record is dated by its first turn, not its last" "2026-11-04" "$(rmday "$RMB")"
+check "route-call: a session whose first turn cannot be read is dated by its last turn" "2026-11-05" "$(rmday "$RMC")"
 
 RO="$M1/ro"; mkdir -p "$RO/projects/slug" "$RO/cache/launch-logs" "$RO/agents"
 ROS=aaaaaaaa-8888-4888-8888-00000000000a; ROD="$RO/projects/slug/$ROS"; mkdir -p "$ROD/subagents"
@@ -1121,12 +1122,12 @@ ROS=aaaaaaaa-8888-4888-8888-00000000000a; ROD="$RO/projects/slug/$ROS"; mkdir -p
     content:[range(1;7) | {type:"tool_use",id:("toolu_ro"+tostring),name:"Agent",input:{subagent_type:"judge",description:"d"}}],usage:{input_tokens:1,output_tokens:1}}}'
   for n in 1 2 3 4 6; do jq -nc --arg s "$ROS" --arg n "$n" '{type:"user",sessionId:$s,timestamp:"2026-11-04T10:00:20.000Z",message:{content:[{type:"tool_result",tool_use_id:("toolu_ro"+$n),content:"done"}]},toolUseResult:{agentId:("r"+$n),status:"completed"}}'; done
 } > "$RO/projects/slug/$ROS.jsonl"
-for n in 1 2 3 4 6; do echo '{"agentType":"judge","toolUseId":"toolu_ro'$n'"}' > "$ROD/subagents/agent-r$n.meta.json"; done
-{ arow $ROS 2026-11-04T10:00:05.000Z ro1a claude-haiku-5-5 99000 1 0 0 0; arow $ROS 2026-11-04T10:00:06.000Z ro1b claude-haiku-5-5 1000 1 50000 0 51000; } > "$ROD/subagents/agent-r1.jsonl"
-arow $ROS 2026-11-04T10:00:05.000Z ro2a claude-haiku-5-5 50000 1 50000 0 0 > "$ROD/subagents/agent-r2.jsonl"
-arow $ROS 2026-11-04T10:00:05.000Z ro3a claude-haiku-5-5 0 1 0 0 0 > "$ROD/subagents/agent-r3.jsonl"
+for n in 1 2 3 4 6; do echo '{"agentType":"judge","toolUseId":"toolu_ro'"$n"'"}' > "$ROD/subagents/agent-r$n.meta.json"; done
+{ arow "$ROS" 2026-11-04T10:00:05.000Z ro1a claude-haiku-5-5 99000 1 0 0 0; arow "$ROS" 2026-11-04T10:00:06.000Z ro1b claude-haiku-5-5 1000 1 50000 0 51000; } > "$ROD/subagents/agent-r1.jsonl"
+arow "$ROS" 2026-11-04T10:00:05.000Z ro2a claude-haiku-5-5 50000 1 50000 0 0 > "$ROD/subagents/agent-r2.jsonl"
+arow "$ROS" 2026-11-04T10:00:05.000Z ro3a claude-haiku-5-5 0 1 0 0 0 > "$ROD/subagents/agent-r3.jsonl"
 : > "$ROD/subagents/agent-r4.jsonl"
-{ arow $ROS 2026-11-04T10:00:05.000Z ro6a claude-haiku-5-5 1000 1 0 0 0; arow $ROS 2026-11-04T10:00:06.000Z ro6a claude-haiku-5-5 101000 9 0 0 0; arow $ROS 2026-11-04T10:00:07.000Z ro6b claude-haiku-5-5 10 1 0 0 0; } > "$ROD/subagents/agent-r6.jsonl"
+{ arow "$ROS" 2026-11-04T10:00:05.000Z ro6a claude-haiku-5-5 1000 1 0 0 0; arow "$ROS" 2026-11-04T10:00:06.000Z ro6a claude-haiku-5-5 101000 9 0 0 0; arow "$ROS" 2026-11-04T10:00:07.000Z ro6b claude-haiku-5-5 10 1 0 0 0; } > "$ROD/subagents/agent-r6.jsonl"
 ro_rc=0
 HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RO/cache" HIMMEL_ROUTE_LEDGER="$RO/none.jsonl" HIMMEL_AGENTS_DIR="$RO/agents" \
   bash "$COMPUTE" --projects "$RO/projects" --ledger "$LEDGER" --store "$RO/store" >/dev/null 2>&1 || ro_rc=$?
@@ -1142,10 +1143,10 @@ check "route-call: the session row has neither field" "absent/absent" "$(jq -r '
 
 UR="$M1/u"; mkdir -p "$UR/projects/slug"
 UA=aaaaaaaa-6666-4666-8666-00000000000a; UB=aaaaaaaa-6666-4666-8666-00000000000b
-{ echo '{"type":"custom-title","customTitle":"ACME-9931-N1-ok"}'; arow $UA 2026-11-04T10:00:00.000Z a1 $OP 10 1 100 0 0; } > "$UR/projects/slug/$UA.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9931-N1-ok"}'; arow "$UA" 2026-11-04T10:00:00.000Z a1 "$OP" 10 1 100 0 0; } > "$UR/projects/slug/$UA.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9932-N2-cut"}'
   printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'
-  arow $UB 2026-11-04T10:00:01.000Z b1 $OP 10 1 100 0 0; } > "$UR/projects/slug/$UB.jsonl"
+  arow "$UB" 2026-11-04T10:00:01.000Z b1 "$OP" 10 1 100 0 0; } > "$UR/projects/slug/$UB.jsonl"
 m1touch "$UR/projects"
 rc=0; m1run "$UR/store" "$UR/projects" || rc=$?
 check "unreadable-transcript: a run with one half-written transcript exits 0" "0" "$rc"
@@ -1160,7 +1161,7 @@ check "unreadable-transcript: the checkpoint names the unit" "1/$UB" "$(jq -r '"
 ur_h="$(cksum < "$UR/store/records.jsonl")"
 rc=0; m1run "$UR/store" "$UR/projects" || rc=$?
 check "unreadable-transcript: a rerun exits 0 and appends nothing" "0/$ur_h" "$rc/$(cksum < "$UR/store/records.jsonl")"
-{ echo '{"type":"custom-title","customTitle":"ACME-9932-N2-cut"}'; arow $UB 2026-11-04T10:00:01.000Z b1 $OP 10 1 100 0 0; } > "$UR/projects/slug/$UB.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9932-N2-cut"}'; arow "$UB" 2026-11-04T10:00:01.000Z b1 "$OP" 10 1 100 0 0; } > "$UR/projects/slug/$UB.jsonl"
 m1touch "$UR/projects"
 m1run "$UR/store" "$UR/projects"
 check "unreadable-transcript: once the transcript is whole it is counted and the checkpoint clears" "0/1" \
@@ -1168,17 +1169,17 @@ check "unreadable-transcript: once the transcript is whole it is counted and the
 
 US="$M1/us"; mkdir -p "$US/projects/slug"
 UC=aaaaaaaa-6666-4666-8666-00000000000c; UD=aaaaaaaa-6666-4666-8666-00000000000d; UE=aaaaaaaa-6666-4666-8666-00000000000e
-{ echo '{"type":"custom-title","customTitle":"ACME-9933-N3-sub"}'; arow $UC 2026-11-04T10:00:00.000Z c1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UC.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9933-N3-sub"}'; arow "$UC" 2026-11-04T10:00:00.000Z c1 "$OP" 10 1 100 0 0; } > "$US/projects/slug/$UC.jsonl"
 mkdir -p "$US/projects/slug/$UC/subagents"
-{ printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow $UC 2026-11-04T10:00:02.000Z c2 $OP 10 1 100 0 0; } > "$US/projects/slug/$UC/subagents/agent-cut.jsonl"
+{ printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow "$UC" 2026-11-04T10:00:02.000Z c2 "$OP" 10 1 100 0 0; } > "$US/projects/slug/$UC/subagents/agent-cut.jsonl"
 echo '{"agentType":"general-purpose"}' > "$US/projects/slug/$UC/subagents/agent-cut.meta.json"
 m1touch "$US/projects"
 rc=0; m1run "$US/store" "$US/projects" || rc=$?
 check "unreadable-subagent: a run whose only bad file is a truncated subagent transcript exits 0" "0" "$rc"
 check "unreadable-subagent: the checkpoint names the session; its ticket counts the top-level turn and no subagent turn" "1/$UC/1/0" \
   "$(jq -r '"\(.unreadable_files)/\(.unreadable | join(","))"' "$US/store/build-checkpoint.json")/$(jq -r 'select((.ticket // "") | endswith("-9933")) | "\(.legs[0].turns)/\(.legs[0].sub_turns)"' "$US/store/records.jsonl")"
-{ echo '{"type":"custom-title","customTitle":"ACME-9934-N4-both"}'; printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow $UD 2026-11-04T10:00:01.000Z d1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UD.jsonl"
-{ echo '{"type":"custom-title","customTitle":"ACME-9935-N5-ok"}'; arow $UE 2026-11-04T10:00:03.000Z e1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UE.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9934-N4-both"}'; printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow "$UD" 2026-11-04T10:00:01.000Z d1 "$OP" 10 1 100 0 0; } > "$US/projects/slug/$UD.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9935-N5-ok"}'; arow "$UE" 2026-11-04T10:00:03.000Z e1 "$OP" 10 1 100 0 0; } > "$US/projects/slug/$UE.jsonl"
 m1touch "$US/projects"
 rc=0; m1run "$US/store-mixed" "$US/projects" || rc=$?
 check "unreadable-subagent: one window with a bad top-level and a bad subagent transcript lists both sessions and not the good one" "0/2/$UC,$UD" \
@@ -1190,28 +1191,28 @@ CW=aaaaaaaa-7777-4777-8777-000000000001; CC1=aaaaaaaa-7777-4777-8777-00000000000
 CAI=aaaaaaaa-7777-4777-8777-000000000004; CAC=aaaaaaaa-7777-4777-8777-000000000005; CPR=aaaaaaaa-7777-4777-8777-000000000006
 CPH=aaaaaaaa-7777-4777-8777-000000000007; CSY=aaaaaaaa-7777-4777-8777-000000000008; CUN=aaaaaaaa-7777-4777-8777-000000000009
 CNO=aaaaaaaa-7777-4777-8777-00000000000a
-{ echo '{"type":"custom-title","customTitle":"ACME-9941-N1-cw"}'; arow $CW 2026-11-04T10:00:00.000Z w1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CW.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9941-N1-cw"}'; arow "$CW" 2026-11-04T10:00:00.000Z w1 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CW.jsonl"
 mkdir -p "$CL/projects/slug/$CW/subagents"
 for a in jr:judge-ro jd:judge gp:general-purpose; do
-  arow $CW 2026-11-04T10:00:05.000Z "s-${a%%:*}" $OP 10 1 100 0 0 > "$CL/projects/slug/$CW/subagents/agent-${a%%:*}.jsonl"
+  arow "$CW" 2026-11-04T10:00:05.000Z "s-${a%%:*}" "$OP" 10 1 100 0 0 > "$CL/projects/slug/$CW/subagents/agent-${a%%:*}.jsonl"
   echo "{\"agentType\":\"${a##*:}\"}" > "$CL/projects/slug/$CW/subagents/agent-${a%%:*}.meta.json"
 done
 { echo '{"type":"custom-title","customTitle":"ACME-9942-N2-cc1"}'
-  arow $CC1 2026-11-04T10:00:00.000Z k1 $OP 10 1 100 0 0 Read '{"file_path":"/x"}'
+  arow "$CC1" 2026-11-04T10:00:00.000Z k1 "$OP" 10 1 100 0 0 Read '{"file_path":"/x"}'
   echo '{"type":"system","subtype":"compact_boundary"}'
-  arow $CC1 2026-11-04T10:00:05.000Z k2 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CC1.jsonl"
+  arow "$CC1" 2026-11-04T10:00:05.000Z k2 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CC1.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9943-N3-cc2"}'
-  arow $CC2 2026-11-04T10:00:00.000Z k3 $OP 10 1 100 0 0 Read '{"file_path":"/x"}'
+  arow "$CC2" 2026-11-04T10:00:00.000Z k3 "$OP" 10 1 100 0 0 Read '{"file_path":"/x"}'
   echo '{"type":"user","isCompactSummary":true,"message":{"content":"x"}}'
-  arow $CC2 2026-11-04T10:00:05.000Z k4 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CC2.jsonl"
-{ echo '{"type":"ai-title","aiTitle":"ACME-9944-N4-ai"}'; arow $CAI 2026-11-04T10:00:00.000Z i1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CAI.jsonl"
+  arow "$CC2" 2026-11-04T10:00:05.000Z k4 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CC2.jsonl"
+{ echo '{"type":"ai-title","aiTitle":"ACME-9944-N4-ai"}'; arow "$CAI" 2026-11-04T10:00:00.000Z i1 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CAI.jsonl"
 { echo '{"type":"ai-title","aiTitle":"ACME-9945-N5-ai"}'; echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'
-  arow $CAC 2026-11-04T10:00:00.000Z i2 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CAC.jsonl"
-{ echo '{"type":"custom-title","customTitle":"ACME-9946-N6-pr"}'; arow $CPR 2026-11-04T10:00:00.000Z i3 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CPR.jsonl"
+  arow "$CAC" 2026-11-04T10:00:00.000Z i2 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CAC.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9946-N6-pr"}'; arow "$CPR" 2026-11-04T10:00:00.000Z i3 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CPR.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9947-N7-ph"}'
   n=0
   while IFS=$'\t' read -r tn ti; do
-    n=$((n + 1)); arow $CPH "2026-11-04T10:00:$(printf '%02d' $n).000Z" "p$n" $OP 10 $n 100 0 0 "$tn" "$ti" | jq -c --arg id "toolu_ph$n" '.message.content[0].id = $id'
+    n=$((n + 1)); arow "$CPH" "2026-11-04T10:00:$(printf '%02d' "$n").000Z" "p$n" "$OP" 10 "$n" 100 0 0 "$tn" "$ti" | jq -c --arg id "toolu_ph$n" '.message.content[0].id = $id'
   done <<'PH'
 Bash	{"command":"gh pr checks 12"}
 Bash	{"command":"jira create --type Task"}
@@ -1227,13 +1228,13 @@ Agent	{"prompt":"x"}
 Bash	{"command":"git push"}
 Bash	{"command":"ls"}
 PH
-  arow $CPH 2026-11-04T10:00:30.000Z p99 $OP 10 14 100 0 0; } > "$CL/projects/slug/$CPH.jsonl"
+  arow "$CPH" 2026-11-04T10:00:30.000Z p99 "$OP" 10 14 100 0 0; } > "$CL/projects/slug/$CPH.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9948-N8-sy"}'
-  arow $CSY 2026-11-04T10:00:00.000Z y1 $OP 10 1 100 0 0
-  arow $CSY 2026-11-04T10:00:01.000Z y2 '<synthetic>' 0 0 0 0 0
-  arow $CSY 2026-11-04T10:00:02.000Z y3 '<synthetic>' 0 7 0 0 0; } > "$CL/projects/slug/$CSY.jsonl"
-{ echo '{"type":"custom-title","customTitle":"ACME-9949-N9-un"}'; arow $CUN 2026-11-04T10:00:00.000Z u1 claude-opus-4-1 10 1 100 0 0; } > "$CL/projects/slug/$CUN.jsonl"
-{ arow $CNO 2026-11-04T10:00:00.000Z n1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CNO.jsonl"
+  arow "$CSY" 2026-11-04T10:00:00.000Z y1 "$OP" 10 1 100 0 0
+  arow "$CSY" 2026-11-04T10:00:01.000Z y2 '<synthetic>' 0 0 0 0 0
+  arow "$CSY" 2026-11-04T10:00:02.000Z y3 '<synthetic>' 0 7 0 0 0; } > "$CL/projects/slug/$CSY.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9949-N9-un"}'; arow "$CUN" 2026-11-04T10:00:00.000Z u1 claude-opus-4-1 10 1 100 0 0; } > "$CL/projects/slug/$CUN.jsonl"
+{ arow "$CNO" 2026-11-04T10:00:00.000Z n1 "$OP" 10 1 100 0 0; } > "$CL/projects/slug/$CNO.jsonl"
 m1touch "$CL/projects"
 tree_fp() { python3 -I -c 'import os, stat, sys
 r = os.lstat(sys.argv[1])
@@ -1252,25 +1253,25 @@ check "input root: the rows and the states the run wrote are in the store" "yes"
 check "classes: a judge-ro subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jr)"
 check "classes: a judge subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jd)"
 check "classes: a general-purpose subagent of a worker is not a judge" "subagent/agent/counted/1" "$(m1cls "$CL/store" agent-gp)"
-check "compaction: the call after a compact boundary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" $CC1)"
-check "compaction: the call after a compact summary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" $CC2)"
-check "ai-title: a session with only an ai title takes its class from it (worker, not other)" "worker/boot/derived/1" "$(m1cls "$CL/store" $CAI)"
-check "ai-title: a custom title wins over the ai title" "chief/chief-turns/counted/1" "$(m1cls "$CL/store" $CAC)"
-check "ai-title: a session with no title at all is class other" "other/boot/derived/1" "$(m1cls "$CL/store" $CNO)"
+check "compaction: the call after a compact boundary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" "$CC1")"
+check "compaction: the call after a compact summary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" "$CC2")"
+check "ai-title: a session with only an ai title takes its class from it (worker, not other)" "worker/boot/derived/1" "$(m1cls "$CL/store" "$CAI")"
+check "ai-title: a custom title wins over the ai title" "chief/chief-turns/counted/1" "$(m1cls "$CL/store" "$CAC")"
+check "ai-title: a session with no title at all is class other" "other/boot/derived/1" "$(m1cls "$CL/store" "$CNO")"
 check "phase words: each tool's phase word is taken by the next call (phase:index of that call, 14 calls)" \
   "agent:12,boot:1,build:14,ci:2,comms:6,retrieval:7,review:9,ship:13,skill:10,tests:5,ticket-filing:3,ticket-read:4,tool-load:11,vm:8" \
-  "$(m1rows "$CL/store" | jq -rs --arg s $CPH '[.[] | select(.session == $s and .calls == 1) | "\(.phase):\(.out)"] | sort | join(",")')"
-check "synthetic filter: a zero and a nonzero synthetic message are no call (one call, one row)" "worker/boot/derived/1" "$(m1cls "$CL/store" $CSY)"
+  "$(m1rows "$CL/store" | jq -rs --arg s "$CPH" '[.[] | select(.session == $s and .calls == 1) | "\(.phase):\(.out)"] | sort | join(",")')"
+check "synthetic filter: a zero and a nonzero synthetic message are no call (one call, one row)" "worker/boot/derived/1" "$(m1cls "$CL/store" "$CSY")"
 check "synthetic filter: the model that ran is the last real model, never <synthetic>" "claude-opus-5-5" \
-  "$(jq -r --arg s $CSY 'select(.kind == "route-call" and .session == $s and .call == "session") | .effective_model' "$CL/store/records.jsonl")"
+  "$(jq -r --arg s "$CSY" 'select(.kind == "route-call" and .session == $s and .call == "session") | .effective_model' "$CL/store/records.jsonl")"
 check "unpriced: a model with no price row is marked unpriced with usd null, never another model's rate" "unpriced/null" \
-  "$(m1rows "$CL/store" | jq -rs --arg s $CUN '.[] | select(.session == $s) | "\(.mark)/\(.usd)"')"
+  "$(m1rows "$CL/store" | jq -rs --arg s "$CUN" '.[] | select(.session == $s) | "\(.mark)/\(.usd)"')"
 
 check "pin drift: a helper whose agent pin is sonnet and that was asked and ran opus has drift both and pin_drift over, the existing drift kept" \
   "both/sonnet/over" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | "\(.drift)/\(.pin_tier)/\(.pin_drift)"')"
 check "pin drift: a helper with no agent definition has no pin_tier and a null pin_drift, never none" "none/null/null" \
   "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj2") | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"')"
-check "pin drift: a session row carries a null pin_drift" "null" "$(rjrows | jq -r 'select(.tool_use_id == "" and .session == "'$RJW'") | .pin_drift')"
+check "pin drift: a session row carries a null pin_drift" "null" "$(rjrows | jq -r 'select(.tool_use_id == "" and .session == "'"$RJW"'") | .pin_drift')"
 
 PD="$M1/pd"; mkdir -p "$PD/projects/slug" "$PD/cache/launch-logs" "$PD/agents"
 PDS=aaaaaaaa-9999-4999-8999-00000000000a; PDD="$PD/projects/slug/$PDS"; mkdir -p "$PDD/subagents"
@@ -1287,8 +1288,8 @@ printf -- '---\nname: inheritor\nmodel: inherit\n---\n' > "$PD/agents/inheritor.
 n=0
 for spec in brief-drafter:claude-opus-5-5 brief-drafter:claude-sonnet-5-5 judge:claude-sonnet-5-5 inheritor:claude-opus-5-5; do
   n=$((n + 1))
-  echo '{"agentType":"'"${spec%%:*}"'","toolUseId":"toolu_pd'$n'"}' > "$PDD/subagents/agent-p$n.meta.json"
-  arow $PDS 2026-11-04T10:00:05.000Z "pd$n" "${spec##*:}" 1 1 0 0 0 > "$PDD/subagents/agent-p$n.jsonl"
+  echo '{"agentType":"'"${spec%%:*}"'","toolUseId":"toolu_pd'"$n"'"}' > "$PDD/subagents/agent-p$n.meta.json"
+  arow "$PDS" 2026-11-04T10:00:05.000Z "pd$n" "${spec##*:}" 1 1 0 0 0 > "$PDD/subagents/agent-p$n.jsonl"
 done
 HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$PD/cache" HIMMEL_ROUTE_LEDGER="$PD/none.jsonl" HIMMEL_AGENTS_DIR="$PD/agents" \
   bash "$COMPUTE" --projects "$PD/projects" --ledger "$LEDGER" --store "$PD/store" >/dev/null 2>&1 || true

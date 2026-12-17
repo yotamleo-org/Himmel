@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Tests for scripts/lib/afk-sudo/afk_sudo.py, the root helper that runs one
 # allowlisted privileged command after a Telegram TOTP approval.
 # Usage: bash scripts/lib/test-afk-sudo.sh

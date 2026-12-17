@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/handover/chief-kit/test-close-wrapped-worker.sh - suite for
 # close-wrapped-worker.sh. Hermetic: a fake /proc root
 # (CLAUDE_SESSIONS_PROC) with real NUL-separated <pid>/cmdline files drives
