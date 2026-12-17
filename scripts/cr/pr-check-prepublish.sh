@@ -72,6 +72,23 @@ exclude lint/skill-lint.sh CI selects full or incremental lint from the event an
 GATES
 }
 
+shellcheck_scope() {
+    local v=${PREPUBLISH_SHELLCHECK_SCOPE:-} cfg=${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/config.json
+    if [ -z "$v" ] && [ -f "$cfg" ] && [ ! -L "$cfg" ] && command -v jq > /dev/null 2>&1; then
+        v=$(jq -r '.policy.PREPUBLISH_SHELLCHECK_SCOPE // empty | strings' "$cfg" 2> /dev/null) || v=""
+    fi
+    case "$v" in
+        touched|closure) printf '%s\n' "$v" ;;
+        "") echo closure ;;
+        *) echo "prepublish: unknown PREPUBLISH_SHELLCHECK_SCOPE, using closure" >&2; echo closure ;;
+    esac
+}
+shellcheck_cache_dir() {
+    local d=${SHELLCHECK_RESULT_CACHE:-$HOME/.himmel/state/shellcheck-cache}
+    [ -L "$d" ] && return 1
+    mkdir -p "$d" 2> /dev/null && [ -w "$d" ] && printf '%s\n' "$d"
+}
+
 gate() (
     local src=$1 path=$2 form=$3 dir=scripts file
     shift 3
@@ -93,7 +110,17 @@ gate() (
         *) exit 2 ;;
     esac
     local -a wrap=()
-    if [ "$path" = ci/shellcheck-pr-range.sh ]; then wrap=(bash "$anchor/lib/cgroup-run.sh" --kind suite --); fi
+    if [ "$path" = ci/shellcheck-pr-range.sh ]; then
+        wrap=(bash "$anchor/lib/cgroup-run.sh" --kind suite --)
+        if cdir=$(shellcheck_cache_dir); then export SHELLCHECK_RESULT_CACHE=$cdir; else unset SHELLCHECK_RESULT_CACHE; fi
+        if [ "$(shellcheck_scope)" = touched ]; then
+            if grep -q -e '--touched' "$dir/$path"; then
+                set -- --touched "$@"
+            else
+                echo "prepublish: base shellcheck-pr-range.sh has no touched scope yet, running the closure" >&2
+            fi
+        fi
+    fi
     ${wrap[@]+"${wrap[@]}"} bash "$dir/$path" "$@"
 )
 ranges() {
