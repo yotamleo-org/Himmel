@@ -659,21 +659,29 @@ moves = []          # sessions and auto-arm single moves: (src, dst_dir, reason,
 kept_total = 0
 
 doc_paths = [p for p in files if files[p].name.endswith(".md")]
+def scan(d):
+    try:
+        return sorted(os.scandir(d), key=lambda e: e.name)
+    except OSError:
+        print("SKIP unreadable %s" % d)
+        return []
+
+
 def session_dirs():
     if not sessions:
         return []
     out = [(sessions, "")]
-    for y in sorted(os.scandir(sessions), key=lambda e: e.name):
+    for y in scan(sessions):
         if not (re.fullmatch(r"\d{4}", y.name) and y.is_dir(follow_symlinks=False)):
             continue
-        for m in sorted(os.scandir(y.path), key=lambda e: e.name):
+        for m in scan(y.path):
             if re.fullmatch(r"\d{2}", m.name) and m.is_dir(follow_symlinks=False):
                 out.append((m.path, y.name + "/" + m.name))
     return out
 
 
 sess_dirs = session_dirs()
-sess_files = [e.path for d, _ in sess_dirs for e in os.scandir(d)
+sess_files = [e.path for d, _ in sess_dirs for e in scan(d)
               if e.is_file(follow_symlinks=False) and e.name.endswith(".md") and not e.name.startswith("_")]
 print("sessions: scanning %d folders, %d notes" % (len(sess_dirs), len(sess_files)), file=sys.stderr)
 aa_files = [e.path for e in os.scandir(root) if e.is_file(follow_symlinks=False) and e.name.startswith("auto-arm-status-") and e.name.endswith(".md")]
@@ -1121,7 +1129,7 @@ def plan_flat(d, days_n, dst_root, reason, pat, sub="", tr=None):
     if tr is None:
         say_unreadable("git")
         return
-    for e in sorted(os.scandir(d), key=lambda e: e.name):
+    for e in scan(d):
         if not e.is_file(follow_symlinks=False) or not pat(e.name):
             continue
         if locked(e.path):
