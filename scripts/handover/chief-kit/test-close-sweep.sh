@@ -3,15 +3,20 @@
 # batched sweep that digests, reaps and prunes closed workers with at most one
 # PR list call per repo.
 #
-# Platform guard: Linux bash 3.2+ (flock, /proc; git 2.38+ for merge-tree --write-tree).
+# Platform guard: bash 3.2+ (flock or its perl fallback, /proc or ps/lsof via lib/proc-query.sh; git 2.38+ for merge-tree --write-tree).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SWEEP="$HERE/close-sweep.sh"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 REAL_GIT="$(command -v git)"
+# shellcheck source=../../lib/proc-query.sh
+. "$ROOT/scripts/lib/proc-query.sh" || exit 1
+# shellcheck source=../../lib/flock.sh
+. "$ROOT/scripts/lib/flock.sh" || exit 1
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/close-sweep-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+W="$(cd "$W" && pwd -P)" || exit 1
 PIDS=""
 LOCK_DOCS=""
 # shellcheck disable=SC2317,SC2329  # invoked indirectly via `trap cleanup EXIT`
@@ -33,6 +38,7 @@ contains() { if grep -q -F -e "$3" <<< "$2"; then ok "$1"; else bad "$1" "output
 lacks()    { if grep -q -F -e "$3" <<< "$2"; then bad "$1" "output contains [$3]: $2"; else ok "$1"; fi; }
 exists()   { if [ -e "$2" ]; then ok "$1"; else bad "$1" "$2 is missing"; fi; }
 absent()   { if [ ! -e "$2" ]; then ok "$1"; else bad "$1" "$2 still exists"; fi; }
+count_to() { local i=1; while [ "$i" -le "$1" ]; do echo "$i"; i=$((i + 1)); done; }
 njson()    { local f n=0; for f in "$1"/*.json; do [ -f "$f" ] && n=$((n + 1)); done; echo "$n"; }
 lines()    { if [ -s "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 
@@ -93,7 +99,7 @@ n=$(grep -c . "$DIGEST_LOG" 2>/dev/null || true)
 if [ -n "${DIGEST_KILL_AT:-}" ] && [ "$((${n:-0} + 1))" -eq "$DIGEST_KILL_AT" ]; then
     targets=""; p=$$
     while [ "${p:-0}" -gt 1 ]; do
-        if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q 'close-sweep.sh --drain'; then targets="$targets $p"; fi
+        if ps -ww -o args= -p "$p" 2>/dev/null | grep -q 'close-sweep.sh --drain'; then targets="$targets $p"; fi
         p=$(ps -o ppid= -p "$p" | tr -d ' ')
     done
     for p in $targets; do kill -9 "$p"; done
@@ -236,7 +242,7 @@ mk_rec() {
         '{doc:$doc,label:$label,pid:$pid,proc_start:$ps,sid:$sid,transcript:"",names:"",config_dir:"",projects_dir:$pd,worktrees:$wt,repo:$repo,predecessor:0,named_successor:"",closed_at:$closed,sweeps_seen:0}' \
         > "$state/pending/$(printf '%010d' "$closed")-N$k.json"
 }
-proc_start_of() { sed -E 's/^.*\) //' "/proc/$1/stat" | awk '{print $20}'; }
+proc_start_of() { proc_start "$1"; }
 rec_file() { local f; for f in "$1"/done/*-"$2".json "$1"/failed/*-"$2".json "$1"/pending/*-"$2".json; do [ -f "$f" ] && { printf '%s\n' "$f"; return; }; done; }
 rec_field() { jq -r --arg f "$3" '.[$f] // ""' "$(rec_file "$1" "$2")" 2>/dev/null; }
 rec_where() { local f; f=$(rec_file "$1" "$2"); if [ -n "$f" ]; then basename "$(dirname "$f")"; else echo none; fi; }
@@ -247,17 +253,17 @@ build_world() {
     local tag="$1" nm="$2" nn="$3" k br wt tip
     R="$W/repo-$tag"; S="$W/state-$tag"; DD="$W/docs-$tag"; mk_repo "$R" owner/repo
     MERGED_WTS=""; NOWORK_WTS=""
-    for k in $(seq 1 "$nm"); do
+    for k in $(count_to "$nm"); do
         wt=$(mk_wt "$R" "wm$k" "feat$k"); tip=$(wt_commit "$wt" "f$k.txt" "feature $k")
         eval "TIP_$k=$tip"; MERGED_WTS="$MERGED_WTS $wt"
     done
-    for k in $(seq 1 "$nm"); do squash_main "$R" "feat$k" "feat: $k (#$((100 + k)))"; done
-    for k in $(seq 1 "$nm"); do
+    for k in $(count_to "$nm"); do squash_main "$R" "feat$k" "feat: $k (#$((100 + k)))"; done
+    for k in $(count_to "$nm"); do
         wt="$R/.claude/worktrees/wm$k"; eval "tip=\$TIP_$k"
         mk_doc "$DD/ACME-9-N$k-sweep-2026-11-10.md" "$wt" "$((100 + k))" "$tip"
         mk_rec "$S" "$k" "$DD/ACME-9-N$k-sweep-2026-11-10.md" "$wt" "$R"
     done
-    for k in $(seq 1 "$nn"); do
+    for k in $(count_to "$nn"); do
         br="nw$k"; wt=$(mk_wt "$R" "wn$k" "$br"); NOWORK_WTS="$NOWORK_WTS $wt"
         mk_doc "$DD/ACME-9-N$((nm + k))-sweep-2026-11-10.md" "$wt"
         mk_rec "$S" "$((nm + k))" "$DD/ACME-9-N$((nm + k))-sweep-2026-11-10.md" "$wt" "$R"
@@ -465,7 +471,7 @@ echo "ROW: lock held"
 reset_logs
 build_world j 1 0
 mkdir -p "$S"
-flock "$S/sweep.lock" sleep 6 & HOLDER=$!; PIDS="$PIDS $HOLDER"
+himmel_flock "$S/sweep.lock" sleep 6 & HOLDER=$!; PIDS="$PIDS $HOLDER"
 sleep 1
 t0=$(now); run_sweep "$S"; rc=$?; t1=$(now)
 check "lock held: the second drain exits 0" "$rc" "0"
@@ -667,6 +673,52 @@ run_sweep "$S"
 check "pid alive: the third sweep moves it to done/ kept-alive" "$(rec_where "$S" N1)/$(rec_field "$S" N1 reap)/$(rec_field "$S" N1 prune)" "done/kept-alive/kept-alive"
 check "pid alive: the digest stub logged exactly one call" "$(lines "$DIGEST_LOG")" "1"
 kill "$LP" 2>/dev/null
+
+echo "ROW: pid lookup fails"
+reset_logs
+S="$W/state-nops"; DD="$W/docs-nops"; mkdir -p "$W/nops"
+printf '#!/bin/sh\nexit 1\n' > "$W/nops/ps"; chmod +x "$W/nops/ps"
+sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+check "pid lookup fails: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
+kill "$LP" 2>/dev/null
+
+echo "ROW: pid lookup fails and kill -0 is not permitted"
+reset_logs
+S="$W/state-eperm"; DD="$W/docs-eperm"
+sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+(
+    # shellcheck disable=SC2329
+    kill() { if [ "$1" = -0 ] && [ "$2" = "$EPERM_PID" ]; then echo "kill: ($2) - Operation not permitted" >&2; return 1; fi; command kill "$@"; }
+    export -f kill; export EPERM_PID="$LP"
+    PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+)
+check "pid lookup fails, EPERM: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
+kill "$LP" 2>/dev/null
+
+echo "ROW: pid lookup fails and kill -0 succeeds while printing No such process"
+reset_logs
+S="$W/state-killok"; DD="$W/docs-killok"
+sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+(
+    # shellcheck disable=SC2329
+    kill() { if [ "$1" = -0 ] && [ "$2" = "$ALIVE_PID" ]; then echo "kill: ($2) - No such process" >&2; return 0; fi; command kill "$@"; }
+    export -f kill; export ALIVE_PID="$LP"
+    PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+)
+check "pid lookup fails, kill -0 succeeds: a live pid is not counted gone" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
+kill "$LP" 2>/dev/null
+
+echo "ROW: pid lookup fails and the pid is absent"
+reset_logs
+S="$W/state-esrch"; DD="$W/docs-esrch"
+sleep 0 & LP=$!; wait "$LP"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "1"
+PATH="$W/nops:$PATH" PROC_QUERY_PORTABLE=1 run_sweep "$S"
+check "pid lookup fails, absent pid: counted gone" "$(rec_where "$S" N1)" "done"
 
 echo "ROW: reused pid"
 reset_logs

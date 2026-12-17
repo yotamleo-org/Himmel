@@ -263,4 +263,12 @@ check "55: the full signature quoted mid-line after another prefix is not hermes
 check "56: a tail: prefix that is not the cfp raw-tail prefix is not hermes-gateway-down" \
     "$(classify 1 '' 'the tail: Error: Gateway inaccessible: start_failed')" "generic-rc-1"
 
+check "codex dispatch refused line classifies codex-dispatch-refused" \
+    "$(classify 1 '' 'critic-first-pass.sh: codex dispatch refused (rc=127): codex did not run')" "codex-dispatch-refused"
+check "a refused line beside a 4xx-shaped number is still codex-dispatch-refused" \
+    "$(classify 1 '' 'dispatch-codex-exec.sh: line 401 refusing
+critic-first-pass.sh: codex dispatch refused (rc=2): codex did not run')" "codex-dispatch-refused"
+check "the codex no-attempt line classifies panel-deadline" \
+    "$(classify 1 '' 'critic-first-pass.sh: codex budget: 25s left, no attempt')" "panel-deadline"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
