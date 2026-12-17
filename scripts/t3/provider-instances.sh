@@ -507,7 +507,7 @@ if [ -n "$TMP_BASE" ]; then
         | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
         | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
 fi
-if [ "$MODE" != apply ] && [ -n "$TMP_BASE" ]; then
+if [ "$MODE" != apply ]; then
     echo "provider-instances: dry run scratch folder $WORK (removed on exit)" >&2
     while IFS= read -r tdir; do
         [ -z "$tdir" ] || echo "provider-instances: dry run would make $tdir" >&2
