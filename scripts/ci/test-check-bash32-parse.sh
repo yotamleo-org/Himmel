@@ -145,10 +145,10 @@ CURL_LOG="$t/curl.log" CURL_DEAD="" GATE_PATH="$t/mirror:$PATH" row "M3 a wrong-
 [ "$(mirror_urls)" = "$u_fm " ] || fail "M3 a later mirror was tried after a hash mismatch: $(mirror_urls)"
 [ ! -e "$t/m3/bash-3.2.57.tar.gz" ] || fail "M3 a wrong-hash download was stored"
 
-if grep -q -- '--connect-timeout 15 --max-time 60 --retry 2' "$t/curl.log"; then
+if grep -q -- '--connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60' "$t/curl.log"; then
     echo "ok   M4 every fetch is time-bounded"
 else
-    fail "M4 curl ran without --connect-timeout 15 --max-time 60 --retry 2"
+    fail "M4 curl ran without --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60"
 fi
 rm -f "$t/shim/curl"
 

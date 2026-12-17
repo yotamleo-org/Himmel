@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a CI bash 3.2 gate that dies on one unreachable GNU host blocks every PR, and one that skips a tampered download lets a bad parser through.
+# Promise: a CI bash 3.2 gate that dies on one unreachable GNU host blocks every PR, and one that accepts a payload whose hash is not the pinned one lets a bad parser through.
 # evidence: with a stubbed curl, check-bash32-parse.sh moves past a dead mirror, refuses a download whose hash is wrong without trying another, refuses when every mirror is dead, and bounds every fetch.
 # not-shown: a real fetch and build of bash 3.2.57 (the sandbox has no route to the mirrors; the ci-quick step proves it)
 set -u
@@ -50,7 +50,7 @@ run() {
 run dead-first "$fm" "sha256 mismatch for the download from $kr" "$fm $kr "
 run all-dead "$fm $kr $gn" "cannot fetch bash-3.2.57 from any mirror" "$fm $kr $gn "
 run wrong-hash "" "sha256 mismatch for the download from $fm" "$fm "
-grep -qF -- '--connect-timeout 15 --max-time 60 --retry 2' "$d/curl.log" || { echo "bounded-fetch: curl ran without the timeout flags"; bad="$bad bounded-fetch"; }
+grep -qF -- '--connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60' "$d/curl.log" || { echo "bounded-fetch: curl ran without the timeout flags"; bad="$bad bounded-fetch"; }
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"

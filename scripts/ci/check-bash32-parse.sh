@@ -61,7 +61,7 @@ build() {
     tarball="$dir/bash-3.2.57.tar.gz"
     if [ ! -f "$tarball" ]; then
         for url in $BASH32_URLS; do
-            if curl -fsSL --connect-timeout 15 --max-time 60 --retry 2 -o "$work/fetched" "$url"; then
+            if curl -fsSL --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60 -o "$work/fetched" "$url"; then
                 got="$(sha256_hex "$work/fetched")" || refuse "cannot hash the download from $url"
                 [ "$got" = "$BASH32_SHA256" ] || refuse "sha256 mismatch for the download from $url"
                 mv "$work/fetched" "$tarball" || refuse "cannot store $tarball"
