@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+ROOT="${1:-$(CDPATH='' cd "$(dirname "$0")/.." && pwd)}"
 PLUGIN_DIR="marketplace/plugins/himmel-ops"
 
 pass=0

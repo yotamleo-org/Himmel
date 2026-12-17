@@ -20,9 +20,12 @@ echo "jira CLAUDE.md: $(grep -F -m1 'node <primary-checkout>/scripts/jira/dist/i
 if grep -nE 'entries \([0-9]{4}-[0-9]{2}-[0-9]{2}\)' "$hooks_md"; then
     fail "$hooks_md still carries a dated entry count column"
 fi
-grep -qF "EXPECTED_SCRIPT_ORDER as a" "$hooks_md" \
-    || fail "$hooks_md names no live command that prints the hook counts"
-echo "hooks CLAUDE.md: no dated count; live command present"
+count_cmd="$(grep -m1 "^\`node --input-type=module" "$hooks_md" | sed "s/^\`//; s/\`\$//")"
+[ -n "$count_cmd" ] || fail "$hooks_md names no live command that prints the hook counts"
+count_out="$(bash -c "$count_cmd" 2>&1)" || fail "the documented count command fails: $count_out"
+printf '%s\n' "$count_out" | grep -qE '^project [0-9]+ plugin [0-9]+$' \
+    || fail "the documented count command prints no counts: $count_out"
+echo "hooks CLAUDE.md: no dated count; live command prints: $count_out"
 
 out="$(bash scripts/test-himmel-update-no-mirror.sh 2>&1)"
 rc=$?
