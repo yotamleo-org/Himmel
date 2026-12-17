@@ -149,7 +149,9 @@ commands:
                           exit 0 clean, 1 findings, 2 not scanned, 4 blocked
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
-                          (plan and apply wait on upstream T3)
+  t3-compact plan         write a plan of long-settled childless threads, print its sha
+  t3-compact apply --plan <file> --confirm <sha>
+                          delete them through T3 (both need a T3 CLI with thread delete)
   status                 read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
