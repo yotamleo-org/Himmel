@@ -825,7 +825,7 @@ check "control: the first run reads every journal and settles the two digested o
 cp "$NR/a.f" "$NR/f.first"; cp "$NR/a.e" "$NR/e.first"; jq -c 'del(.attempt.ts, .last_success_ts)' "$NR/a/backfill.status" >"$NR/st.first"
 nr a live >"$NR/2.out" 2>&1
 check "the second run opens only the salus-rooted journal, which keeps no head" 'grep -q "^rc=0 opened=3$" "$NR/2.out" && [ -z "$(find "$NR/a" -name "$N3*")" ]'
-check "and reports the same sessions, ledgers and status" 'grep -q "journals=3 workers=2 others=0 salus=1 already=2 failures+=0 eval+=0 .*settled=2 failed=0" "$NR/2.out" && cmp -s "$NR/a.f" "$NR/f.first" && cmp -s "$NR/a.e" "$NR/e.first" && [ "$(jq -c "del(.attempt.ts, .last_success_ts)" "$NR/a/backfill.status")" = "$(cat "$NR/st.first")" ]'
+check "and reports the same sessions, ledgers and status" 'grep -q "journals=3 workers=2 others=0 salus=1 already=2 failures+=0 eval+=0 .*settled=2 failed=0" "$NR/2.out" && cmp -s "$NR/a.f" "$NR/f.first" && cmp -s "$NR/a.e" "$NR/e.first" && [ -s "$NR/st.first" ] && [ "$(jq -c "del(.attempt.ts, .last_success_ts)" "$NR/a/backfill.status")" = "$(cat "$NR/st.first")" ]'
 rm -f "$NP/$N3.jsonl"
 nr a live >"$NR/3.out" 2>&1
 check "a fully digested sample opens no journal" 'grep -q "^rc=0 opened=none$" "$NR/3.out" && grep -q "already=2 .*settled=2" "$NR/3.out"'
@@ -838,6 +838,10 @@ nr b spent --budget-seconds 1 >"$NR/6.out" 2>&1
 check "a budget already spent opens no journal and exits partial" 'grep -q "^rc=3 opened=none$" "$NR/6.out" && grep -q "deferred=2 " "$NR/6.out" && jq -e ".attempt.state == \"partial\"" "$NR/b/backfill.status" >/dev/null'
 nr c after-first --budget-seconds 1 >"$NR/7.out" 2>&1
 check "a budget spent during the first journal stops before the next read" 'grep -q "^rc=3 opened=1$" "$NR/7.out" && grep -q "deferred=2 " "$NR/7.out"'
+nr d live >"$NR/8.out" 2>&1
+rm -f "$NR"/d/*.json
+nr d after-first --budget-seconds 1 >"$NR/9.out" 2>&1
+check "a budget spent during the live check starts no digest" 'grep -q "^rc=3 opened=1$" "$NR/9.out" && grep -q "settled=0 .*deferred=2 " "$NR/9.out"'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

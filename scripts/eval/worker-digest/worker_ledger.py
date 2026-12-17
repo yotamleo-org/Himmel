@@ -1071,6 +1071,9 @@ def _backfill(a):
         if not done_ok and journal_last_ts(j) > live_cut:
             live += 1
             continue
+        if not done_ok and spent():
+            deferred += 1
+            continue
         health = saved.get("tool_health") if done_ok else None
         no_profile = isinstance(health, list) and bool(health) and not any(isinstance(r, dict) and r.get("profile") not in (None, "unknown") for r in health)
         if done_ok and getattr(a, "refresh", False):
