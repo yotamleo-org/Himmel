@@ -3235,5 +3235,84 @@ exit 1''')
         self.assertEqual(self.anchor_attempts()['one']['phase'], 'unknown')
 
 
+class KeyHeld(unittest.TestCase):
+    """`fleet_runtime.py key-held <KEY> --bucket <dir>`: 0 and the holder for a live owner record of a worker doc of KEY, else 1."""
+    KEY = 'TEST-7'
+    OWNER = {'host': 'h', 'boot': 'b', 'pid': 4242, 'start': '1'}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bucket = Path(self.tmp.name)
+        self.env = dict(os.environ, HOME=str(self.bucket))
+        spec = importlib.util.spec_from_file_location('key_held_fleet_runtime', ROOT / 'scripts/lib/fleet_runtime.py')
+        self.fr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fr)
+
+    def fixture(self, owner, doc_name='TEST-7-N1-worker.md', title='# worker'):
+        doc = self.bucket / doc_name
+        doc.write_text('---\ndescription: fixture brief\n---\n%s\n' % title)
+        anchor = self.bucket / 'fleet-control.json'
+        control = {'family': 'fam', 'attempts': {'a1': {'attempt_id': 'a1', 'doc': str(doc.resolve()), 'name': 'w1', 'owner': owner}}}
+        anchor.write_text(json.dumps(control))
+        (self.bucket / 'chief.fleet.json').write_text(json.dumps(
+            {'workers': [{'doc': str(doc.resolve()), 'label': 'w1'}], 'control': {'family': 'fam', 'anchor': str(anchor)}}))
+        return doc
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'key-held', *map(str, args)],
+                              env=self.env, capture_output=True, text=True, timeout=35)
+
+    def held(self, state, *args):
+        self.fixture(self.OWNER)
+        with mock.patch.object(self.fr, 'process_state', return_value=state), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', *map(str, args)]), \
+                mock.patch('sys.stdout') as out, mock.patch('sys.stderr'):
+            rc = self.fr.main()
+        return rc, ''.join(c.args[0] for c in out.write.call_args_list)
+
+    def test_live_owner_exits_0_and_prints_the_holder(self):
+        rc, out = self.held('live', self.KEY, '--bucket', self.bucket)
+        self.assertEqual(rc, 0)
+        holder = json.loads(out)
+        self.assertEqual((holder['key'], holder['holder'], holder['pid']), (self.KEY, 'owner', 4242))
+        self.assertTrue(holder['doc'].endswith('TEST-7-N1-worker.md'))
+
+    def test_dead_owner_exits_1(self):
+        self.assertEqual(self.held('dead', self.KEY, '--bucket', self.bucket)[0], 1)
+
+    def test_unknown_owner_is_not_held(self):
+        self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 1)
+
+    def test_live_owner_of_another_key_does_not_hold_this_one(self):
+        self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)
+
+    def test_a_doc_titled_for_the_key_holds_it(self):
+        self.fixture(self.OWNER, doc_name='N2-worker.md', title='# TEST-7 worker')
+        with mock.patch.object(self.fr, 'process_state', return_value='live'):
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY)['holder'], 'owner')
+
+    def test_a_bucket_with_no_manifest_is_not_held(self):
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
+
+    def test_bad_key_and_missing_bucket_refuse(self):
+        self.assertEqual(self.cli('not-a-key', '--bucket', self.bucket).returncode, 10)
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket / 'nope').returncode, 10)
+        self.assertEqual(self.cli(self.KEY).returncode, 10)
+
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
+    def test_real_live_owner_exits_0_and_a_dead_one_exits_1(self):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.fixture(self.fr.identity(child.pid))
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)['pid'], child.pid)
+        child.kill()
+        child.wait()
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

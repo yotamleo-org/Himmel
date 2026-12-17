@@ -1057,6 +1057,27 @@ def ack_read_only(manifest):
     return ack_listing(value, attempts, peer_rows, history, deadline)
 
 
+def key_held(bucket, key):
+    """The first live owner of a worker doc for KEY among the bucket's manifests, as a dict, or None."""
+    if not key or not re.fullmatch(r'[A-Z][A-Z0-9]*-[0-9]+', key):
+        raise Refused('key-held needs a ticket key such as TEST-1')
+    root = Path(bucket)
+    if not bucket or not root.is_dir():
+        raise Refused('key-held: no bucket directory %s' % bucket)
+    for path in sorted(root.glob('*.fleet.json')):
+        for row in owned_rows(path):
+            doc = row.get('doc')
+            if not doc or key not in worker_keys(doc):
+                continue
+            if resolve(doc, str(path)) is None:
+                continue
+            record = row.get('attempt') or {}
+            for who in ('owner', 'session'):
+                if live(record.get(who)):
+                    return {'key': key, 'doc': doc, 'manifest': str(path), 'holder': who, 'pid': record[who]['pid']}
+    return None
+
+
 def run(args):
     if args.read_only and args.op != 'ack':
         raise Refused('--read-only is only for ack')
@@ -1268,7 +1289,9 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument('op', choices=['resolve', 'admit', 'check', 'begin', 'handoff', 'commit', 'outcome', 'finish', 'ack', 'reconcile', 'run', 'release', 'stamp', 'protected', 'disposition', 'owners', 'reservation', 'settle', 'end', 'ended-attempts', 'unlaunched'])
+    parser.add_argument('op', choices=['resolve', 'admit', 'check', 'begin', 'handoff', 'commit', 'outcome', 'finish', 'ack', 'reconcile', 'run', 'release', 'stamp', 'protected', 'disposition', 'owners', 'reservation', 'settle', 'end', 'ended-attempts', 'unlaunched', 'key-held'])
+    parser.add_argument('key', nargs='?', default='')
+    parser.add_argument('--bucket', default='')
     parser.add_argument('--doc', default='')
     parser.add_argument('--manifest', default='')
     parser.add_argument('--name', default='')
@@ -1291,6 +1314,13 @@ def main():
         return 10
     args = parser.parse_args(options)
     try:
+        if args.op == 'key-held':
+            held = key_held(args.bucket, args.key)
+            if held is None:
+                print('fleet-runtime: no live worker holds %s' % args.key, file=sys.stderr)
+                return 1
+            print(json.dumps(held))
+            return 0
         if args.op == 'run':
             if not command:
                 raise Refused('missing supervised command')
