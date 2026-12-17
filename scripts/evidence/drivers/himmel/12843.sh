@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the memory truth check reports a note line that again holds a line the correction ledger records as wrong, by names and numbers only, and stays quiet on the corrected line.
 # not-shown: the real memory store and the real correction ledger, which a synthetic store and ledger stand in for
-# mutate: scripts/memory/check-memory-truth.sh:185
+# mutate: scripts/memory/check-memory-truth.sh:186
 set -uo pipefail
 umask 077
 
@@ -18,8 +18,15 @@ printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\nnotes.md\t3\t
 printf -- '---\nname: a\n---\n\n- %s.\n' "$wrong" >"$w/mem/a.md"
 printf -- '---\nname: b\n---\n\n- %s.\n' "$right" >"$w/mem/b.md"
 
+registry="$(bash "$PWD/scripts/lib/supported-models.sh" path)" || { echo "setup: no model registry path"; exit 2; }
+mkdir -p "$w/repo/${registry%/*}" || { echo "setup: no fixture dirs"; exit 2; }
+cp "$PWD/$registry" "$w/repo/$registry" || { echo "setup: no model registry"; exit 2; }
+git -C "$w/repo" init -q || { echo "setup: git init failed"; exit 2; }
+git -C "$w/repo" add -A || { echo "setup: git add failed"; exit 2; }
+git -C "$w/repo" -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false commit -q -m fixture || { echo "setup: git commit failed"; exit 2; }
+
 run() {
-    MEMORY_TRUTH_LEDGER="$1" MEMDIR="$w/mem" MEMORY_TRUTH_REPO="$PWD" MEMORY_TRUTH_REF=HEAD \
+    MEMORY_TRUTH_LEDGER="$1" MEMDIR="$w/mem" MEMORY_TRUTH_REPO="$w/repo" MEMORY_TRUTH_REF=HEAD \
         MEMORY_TRUTH_MIRROR="$w/mirror" bash "$check" 2>&1
 }
 
