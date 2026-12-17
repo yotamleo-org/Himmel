@@ -150,6 +150,9 @@ echo 'not json{' > "$CS/cache.json"
 crun; check "corrupt cache exits 0" 0 $?
 has "corrupt cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
 cmp -s "$W/full.json" "$CS/metrics.json" && pass "report after a corrupt cache is the same" || fail "report differs after a corrupt cache"
+python3 -I -c 'print("[" * 200000)' > "$CS/cache.json"
+crun; check "deeply nested cache exits 0" 0 $?
+has "deeply nested cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
 grep '"usage"' "$C/l1.jsonl" | tail -n 1 | sed 's/msg_/new_/' > "$W/more"; cat "$W/more" >> "$C/l1.jsonl"; touch -d "@$NOW" "$C/l1.jsonl"
 crun
 has "only the appended file is re-read" "read 1 of 2 transcripts" "$W/run.out"
