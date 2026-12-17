@@ -156,11 +156,12 @@ function writeJson(file, value) {
 }
 
 function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) return true;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return e.code === 'EPERM';
+    return e.code !== 'ESRCH';
   }
 }
 
@@ -231,9 +232,17 @@ function held(dir) {
 
 function reapSnapshot(root, dir, tag) {
   if (!lstatSync(dir).isDirectory() || held(dir)) return;
-  const owner = existsSync(join(dir, '.git')) ? gitCommonDir(dir) : null;
-  const list = owner && git(owner, ['worktree', 'list', '--porcelain']);
-  if (!list || !list.split('\n').includes(`worktree ${dir}`)) {
+  let tracked = true;
+  try { lstatSync(join(dir, '.git')); } catch (e) { if (e.code !== 'ENOENT') throw e; tracked = false; }
+  let owner = null;
+  if (tracked) {
+    owner = gitCommonDir(dir);
+    if (owner === null) throw new Error('cannot find the repository that owns it');
+    const list = git(owner, ['worktree', 'list', '--porcelain']);
+    if (list === null) throw new Error('cannot list worktrees');
+    if (!list.split('\n').includes(`worktree ${dir}`)) owner = null;
+  }
+  if (owner === null) {
     rmSync(dir, { recursive: true, force: true });
     return;
   }
@@ -243,7 +252,7 @@ function reapSnapshot(root, dir, tag) {
   if (git(owner, ['branch', '-q', '-D', branch]) === null) throw new Error(`cannot delete ${branch}`);
 }
 
-function branchExists(repo, branch) {
+export function branchExists(repo, branch) {
   try {
     gitClean(['-C', repo, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { stdio: 'ignore' });
     return true;

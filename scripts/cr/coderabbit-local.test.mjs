@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { allHimmelOrigins, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
+import { allHimmelOrigins, branchExists, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -185,6 +185,41 @@ test('symlinks, non-snapshot entries and plain files in the state directory are 
   others.forEach((dir) => mkdirSync(dir));
   assert.equal(run(f.opts).outcome, 'completed');
   for (const path of [join(outside, 'keep'), link, file, ...others]) assert.equal(existsSync(path), true, path);
+});
+
+test('an unusable PID in a snapshot name counts as alive', () => {
+  const f = fixture();
+  mkdirSync(f.opts.stateDir, { recursive: true });
+  const dirs = ['99999999999999', '2147483648', '0'].map((pid) => join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-1`));
+  dirs.forEach((dir) => mkdirSync(dir));
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const dir of dirs) assert.equal(existsSync(dir), true, dir);
+});
+
+test('a snapshot whose owning repository cannot be found is kept and logged', () => {
+  const f = fixture();
+  const dir = join(f.opts.stateDir, `snapshot-0123456789ab-${deadPid()}-1`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '.git'), `gitdir: ${join(f.top, 'missing')}\n`);
+  writeFileSync(join(dir, 'keep'), 'x\n');
+  const logged = [];
+  const write = process.stderr.write;
+  process.stderr.write = (text) => { logged.push(String(text)); return true; };
+  try {
+    assert.equal(run(f.opts).outcome, 'completed');
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.equal(existsSync(join(dir, 'keep')), true);
+  assert.match(logged.join(''), /could not reap snapshot-0123456789ab-\d+-1: cannot find the repository/);
+});
+
+test('a branch lookup that fails is an error, not an absent branch', () => {
+  const f = fixture();
+  sh(f.repo, 'branch', 'coderabbit-local/here');
+  assert.equal(branchExists(f.repo, 'coderabbit-local/here'), true);
+  assert.equal(branchExists(f.repo, 'coderabbit-local/absent'), false);
+  assert.throws(() => branchExists(f.top, 'coderabbit-local/here'), /cannot look up/);
 });
 
 test('a symlinked state directory is never reaped through', () => {
