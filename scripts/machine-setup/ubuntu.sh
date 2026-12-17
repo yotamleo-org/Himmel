@@ -35,7 +35,7 @@ trap 'rm -rf "$PIN_TMP"' EXIT
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 
-TOTAL_STEPS=9
+TOTAL_STEPS=10
 STEP=0
 
 step() {
@@ -163,6 +163,9 @@ if ! { rtk init -g --auto-patch \
 fi
 rm -f "$rtk_settings_bak"
 cd -
+
+step "Report the Codex sandbox floor (read-only; the root install is yours to run)"
+bash "$HIMMEL_PATH/scripts/machine-setup/codex-floor-advisory.sh" || echo "  WARNING: Codex floor report failed - continuing"
 
 step "Delegate himmel/luna wiring to himmelctl bootstrap"
 echo "NOTICE: himmel/luna wiring in this script is soft-deprecated -- delegating to himmelctl bootstrap. Hard-remove is deferred."

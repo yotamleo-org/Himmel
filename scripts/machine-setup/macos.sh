@@ -9,7 +9,7 @@ SETTINGS="$CLAUDE_DIR/settings.json"
 
 TOOLCHAIN_ONLY=0
 [ "${1:-}" = "--toolchain-only" ] && TOOLCHAIN_ONLY=1
-TOTAL_STEPS=10
+TOTAL_STEPS=11
 [ "$TOOLCHAIN_ONLY" -eq 1 ] && TOTAL_STEPS=4
 STEP=0
 FAILURES=()
@@ -161,6 +161,11 @@ step "Seed operator leak denylist (private tooling — skipped if absent)"
   SEEDER="$HIMMEL_PATH/scripts/lib/seed-leak-denylist.sh"
   if [ -f "$SEEDER" ]; then bash "$SEEDER"; else echo "  skipped: $SEEDER not present (public/adopter clone)"; fi
 } || fail_nonfatal "seed leak denylist"
+
+step "Report the Codex sandbox floor (read-only; the root install is yours to run)"
+{
+  bash "$HIMMEL_PATH/scripts/machine-setup/codex-floor-advisory.sh"
+} || fail_nonfatal "report Codex sandbox floor"
 
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {

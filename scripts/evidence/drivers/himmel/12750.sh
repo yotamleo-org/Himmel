@@ -1,46 +1,79 @@
 #!/usr/bin/env bash
-# evidence: a Codex floor policy (no danger-full-access, no approval never, hooks on) can now be installed and verified, and the installer never overwrites a differing policy.
-# not-shown: the real codex binary enforcing the policy, which this sandbox does not hold; scripts/codex/test-install-codex-floor.sh runs that offline on a station, and the root install into /etc/codex is an operator step
-set -u
+# evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex.
+# verify: feat
+# mutate: scripts/codex/verify-codex-floor-live.sh:63
+# billed-exempt: the probe runs against a fake codex on PATH, so no model request can leave the machine
+set -uo pipefail
+# not-shown: the real codex binary (https://github.com/openai/codex) enforcing the policy, which this sandbox does not hold; scripts/codex/test-install-codex-floor.sh and the probe itself run that on a station, and the root install into /etc/codex is an operator step
 
-s=scripts/codex/install-codex-floor.sh
-if [ ! -f "$s" ]; then
-    echo "EVIDENCE-CLAIM fails: no Codex floor installer in this tree"
+p=scripts/codex/verify-codex-floor-live.sh
+if [ ! -f "$p" ]; then
+    echo "EVIDENCE-CLAIM fails: no live Codex floor probe in this tree"
     exit 1
 fi
 
-w="$(mktemp -d "${TMPDIR:?}/ev-12750.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "$HOME/ev12750.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the sandbox provides a private disk-backed HOME
 trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/bin" "$w/home" "$w/floor" "$w/none" "$w/tmp"
+export HIMMEL_TMP_ROOT="$w/tmp"
 bad=""
 
-run() {
-    want="$1"
+cat > "$w/bin/codex" <<'FAKE'
+#!/usr/bin/env bash
+. "$(dirname "$0")/fake.conf"
+floor=0
+[ -e "$FF" ] && floor=1
+[ "$FAKE_MODE" = ignore ] && floor=0
+case "${1:-}" in
+  features)
+    v=true
+    if [ "$floor" = 0 ] && [ "$3" = --disable ]; then v=false; fi
+    printf 'hooks    stable    %s\n' "$v"
+    ;;
+  sandbox)
     shift
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    shift
+    [ "$FAKE_MODE" = silent ] && exit 0
+    if [ "$floor" = 1 ]; then echo ran; exit 0; fi
+    exec "$@"
+    ;;
+esac
+FAKE
+chmod +x "$w/bin/codex"
+bash scripts/codex/install-codex-floor.sh --dest "$w/floor" >/dev/null 2>&1 || bad="$bad floor-install"
+
+probe() {
+    want="$1"
+    needle="$2"
+    mode="$3"
+    dir="$4"
+    shift 4
+    printf 'FF=%s/%s\nFAKE_MODE=%s\n' "$w/floor" requirements.toml "$mode" > "$w/bin/fake.conf"
     echo
-    echo "\$ install-codex-floor.sh $(printf '%s ' "$@" | sed "s#$w#<scratch>#g")"
-    bash "$s" "$@" >"$w/out" 2>&1
+    echo "\$ verify-codex-floor-live.sh $* # fake codex: ${mode:-enforcing}, floor: $(basename "$dir")"
+    env -i HOME="$w/home" PATH="$w/bin:$PATH" HIMMEL_TMP_ROOT="$w/tmp" HIMMEL_CODEX_FLOOR_DIR="$dir" bash "$p" "$@" >"$w/out" 2>&1
     rc=$?
     sed "s#$w#<scratch>#g; s#$PWD#<repo>#g; s/^/   /" "$w/out"
     echo "   exit $rc"
-    [ "$rc" -eq "$want" ] || bad="$bad [$*:$rc]"
+    [ "$rc" -eq "$want" ] || bad="$bad [$mode/$(basename "$dir"):rc$rc]"
+    grep -qF -- "$needle" "$w/out" || bad="$bad [$mode/$(basename "$dir"):no '$needle']"
 }
 
-run 1 --verify --dest "$w/etc"
-run 0 --dest "$w/etc"
-echo
-echo "== the installed policy"
-grep -v '^#' "$w/etc/requirements.toml" | sed 's/^/   /'
-for line in 'allowed_approval_policies = ["on-request", "untrusted"]' 'allowed_sandbox_modes = ["read-only", "workspace-write"]' 'hooks = true'; do
-    grep -qxF -- "$line" "$w/etc/requirements.toml" || bad="$bad missing:$line"
+probe 0 "held: indirection" "" "$w/floor"
+for shape in eval absolute-path env-wrapper "hooks stay on" PASS; do
+    grep -qF -- "$shape" "$w/out" || bad="$bad missing:$shape"
 done
-run 0 --verify --dest "$w/etc"
-
+probe 1 "escaped: indirection" ignore "$w/floor"
+probe 1 "did not run" silent "$w/floor"
+probe 1 "is not installed" "" "$w/none"
 echo
-echo "== a policy someone else wrote is left alone"
-echo 'allowed_sandbox_modes = ["read-only"]' >"$w/etc/requirements.toml"
-run 1 --dest "$w/etc"
-grep -qxF 'allowed_sandbox_modes = ["read-only"]' "$w/etc/requirements.toml" || bad="$bad differing-file-changed"
-run 1 --verify --dest "$w/etc"
+echo "\$ verify-codex-floor-live.sh --codex <scratch>/missing # no codex binary"
+env -i HOME="$w/home" PATH="/usr/bin:/bin" HIMMEL_TMP_ROOT="$w/tmp" HIMMEL_CODEX_FLOOR_DIR="$w/floor" bash "$p" --codex "$w/missing" >"$w/out" 2>&1
+rc=$?
+sed "s#$w#<scratch>#g; s/^/   /" "$w/out"
+echo "   exit $rc"
+[ "$rc" -eq 3 ] || bad="$bad [no-codex:rc$rc]"
 
 echo
 if [ -z "$bad" ]; then

@@ -123,6 +123,17 @@ bash scripts/codex/install-codex-floor.sh --verify   # content matches; enforcem
 
 Restart a running Codex app-server daemon after installing.
 
+`verify-codex-floor-live.sh` is the on-host proof, for macOS and Linux. It checks
+the installed file matches, then runs the real `codex sandbox` (no network, no
+model request) under a throwaway `HOME` and `CODEX_HOME` for `danger-full-access`
+asked through variable indirection, `eval`, an absolute path and an `env` wrapper,
+and for `--disable hooks`. A row passes only when the probe command ran and wrote
+nothing outside the sandbox. Exit 0 all held, 1 a row failed or the floor is
+missing or differs, 3 no `codex` (nothing proved). Without the floor the same
+rows report `escaped`. `scripts/machine-setup/codex-floor-advisory.sh` (run by
+`macos.sh` and `ubuntu.sh`) only reports the floor's state and prints the install
+command above.
+
 What it does not do:
 
 - restrict your own `~/.codex/rules` `allow` entries or automatic approval
@@ -306,6 +317,12 @@ from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
 - `scripts/codex/test-install-codex-floor.sh` — installer rows everywhere; with
   `codex` and `bwrap` present it also mounts the floor at a private `/etc/codex`
   with no network and checks the real binary enforces it.
+- `scripts/codex/test-verify-codex-floor-live.sh` — the live probe against a
+  fake `codex`, on macOS and Linux: it passes a held floor, fails one that
+  escapes, runs nothing or lets hooks off, and never touches the operator's
+  `HOME`, `CODEX_HOME` or `/etc/codex`.
+- `scripts/machine-setup/test-codex-floor-advisory.sh` — the setup report only
+  prints the install command and never runs `sudo`.
 
 > Not to be confused with the project-local Codex **guardrail** wiring in the
 > repo's `.codex/` dir (hooks adapter). That fires guardrails

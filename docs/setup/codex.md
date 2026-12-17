@@ -114,6 +114,21 @@ If `/etc/codex/requirements.toml` already exists, merge by hand. From the repo r
 sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
 ```
 
+`scripts/machine-setup/macos.sh` and `ubuntu.sh` report whether the floor is
+installed and print that command; neither runs `sudo` or writes `/etc/codex`.
+After you install it, prove it holds on this host, on macOS (seatbelt) and Linux
+(bwrap) alike:
+
+```bash
+bash scripts/codex/verify-codex-floor-live.sh
+```
+
+That runs the real `codex` under a throwaway `HOME` and asks for
+`danger-full-access` through a variable, `eval`, an absolute path and an `env`
+wrapper, and for hooks off. It makes no model request. It exits 0 only when every
+row is refused, and 3 when there is no `codex`, so a host that cannot be probed
+never reads as passing.
+
 Details and limits:
 [`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).
 
