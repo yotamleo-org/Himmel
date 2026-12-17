@@ -138,3 +138,14 @@ test('an ask that excludes an OpenAI family is refused before any API lane is of
     assert.equal(r.model, undefined);
   }
 });
+
+test('a judge ask that excludes the OpenAI family is never given the API fallback', () => {
+  const judge = { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'a'.repeat(40), provider: undefined, named_lane: 'codex-t3' };
+  for (const family of ['openai-codex', 'openai', 'openai-api']) {
+    const r = route({ ...judge, exclude_family: family }, { env: roster('5.000000') });
+    assert.ok(r.refusal, family);
+    assert.equal(r.lane, undefined, r.lane);
+    assert.equal(r.model, undefined);
+    assert.equal(r.api_fallback, undefined);
+  }
+});

@@ -748,6 +748,7 @@ function openaiApiFallback(table, registry, ask, snapshot, lane, at) {
   if (!api.ok) return { why: api.reason };
   const cooling = ['openai', 'openai-api'].find((p) => snapshot.cooldowns?.[p]);
   if (cooling) return { why: `provider ${cooling} is on cooldown` };
+  if (['openai-codex', 'openai', 'openai-api'].includes(ask.exclude_family)) return { why: `family ${ask.exclude_family} is excluded` };
   const { why, pick, effort } = openaiApiRoute(table, registry, ask, at);
   if (why) return { why };
   return {
