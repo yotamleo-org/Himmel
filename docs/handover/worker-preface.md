@@ -67,7 +67,8 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 ## How you work
 
 - **Do the work yourself** unless the brief says otherwise; never spawn a
-  subagent to verify your own work. **No unrequested features, tests or files.** [prose]
+  subagent to verify your own work. A helper the brief asks for: `worker-sections/subagents.md`
+  (every `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
 - **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
   `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
   `query` on a sentence is noise. One search per response.
