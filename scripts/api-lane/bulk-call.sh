@@ -150,19 +150,19 @@ WORK="$ROOT/bulk-$TASK"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"
 lock="$ROOT/bulk-$TASK.lock"
 if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then usage "the lock path $lock must be a regular file"; fi
-exec 9>"$lock" || usage "cannot open the task lock"
+exec 9>>"$lock" || usage "cannot open the task lock"
 # prim-ok: fail-fast (flock -n) and held on fd 9 until the process exits; with_lock blocks and scopes to one command
 himmel_flock -n 9 || usage "task $TASK is already running"
 rm -rf "$WORK" 9>&-
 mkdir -p "$WORK/cwd" 9>&- || usage "cannot create $WORK"
 chmod 700 "$WORK" 9>&-
-RID="$$-$(date +%s 9>&-)-$RANDOM"
+RID="$$-$(exec 9>&-; date +%s)-$RANDOM"
 trap 'rm -f "$WORK/run.id" 9>&-' EXIT
 (set -C;printf '%s\n' "$RID" >"$WORK/run.id") 9>&- || usage "cannot write the run id in $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" PARSED="$WORK/parsed.json" SITES="$WORK/sites.json"
 ART="$WORK/bulk-$TASK.json"
-JOB="bulk-$TASK-$(date +%s 9>&-)-$$"
-case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(date +%s 9>&-)-$$" ;; esac
+JOB="bulk-$TASK-$(exec 9>&-; date +%s)-$$"
+case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(exec 9>&-; date +%s)-$$" ;; esac
 
 if [ "$PROVIDER" = anthropic ]; then
   TOOLS_LINE="You have Read, Glob and Grep only. Never run or change anything."
@@ -302,7 +302,7 @@ node "$REPO/scripts/api-lane/bulk-result.mjs" artifact "$ART" "status=$STATUS" "
   "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" 9>&- ||
   usage "cannot write the artifact"
 rm -f "$WORK/pid" 9>&-
-STATUS="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null 9>&-)" || STATUS=ERROR
+STATUS="$(exec 9>&-; node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null 9>&-)" || STATUS=ERROR
 printf '%s\n' "$ART"
 [ "$STATUS" = OK ] || exit 3
 exit 0

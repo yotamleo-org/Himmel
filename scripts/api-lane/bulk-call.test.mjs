@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, linkSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -347,6 +347,17 @@ test('a symlink, FIFO or directory at the lock path is refused, never opened', (
     assert.equal(f.called(), false, kind);
     rmSync(lock, { recursive: true, force: true });
   }
+});
+
+test('a hard link at the lock path is opened without truncating its other name', () => {
+  const f = fixture();
+  const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+  const target = join(DISK, `victim-${f.id}`);
+  writeFileSync(target, 'keep me\n');
+  linkSync(target, lock);
+  const r = spawnSync('bash', [BRIDGE, ...f.args], { env: f.env, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(target, 'utf8'), 'keep me\n');
 });
 
 test('the call does not inherit the task lock: it frees as soon as the parent is killed', async () => {
