@@ -964,6 +964,15 @@ check_both "11798 r3 ctl bash -c 'source <primary>/git-x.sh && cp a <primary>/f'
 check_both "11798 r4 ctl bash -c 'for f in <primary>/README.md; do rm \$f; done' denies (a for list word is still a target)" block \
     "$(_j11798 'bash -c '\''for f in '"$FIX"'/primary/README.md; do rm $f; done'\''' "$FIX/primary")"
 # shellcheck disable=SC2016
+check_both "11798 r4 ctl bash -c nested 'for f in README.md; do for g in x; do echo x > \$f; done; done' denies (an inner for does not drop the list words)" block \
+    "$(_j11798 'bash -c '\''for f in README.md; do for g in x; do echo x > $f; done; done'\''' "$FIX/primary")"
+# shellcheck disable=SC2016
+check_both "11798 r4 ctl bash -c sequential 'for f in README.md; do :; done; for g in x; do echo x > \$f; done' denies" block \
+    "$(_j11798 'bash -c '\''for f in README.md; do :; done; for g in x; do echo x > $f; done'\''' "$FIX/primary")"
+# shellcheck disable=SC2016
+check_both "11798 r4 ctl bash -c 'for f in README.md; do printf -v h %s f; echo x > \${!h}; done' denies (an indirect expansion reaches the list word)" block \
+    "$(_j11798 'bash -c '\''for f in README.md; do printf -v h %s f; echo x > ${!h}; done'\''' "$FIX/primary")"
+# shellcheck disable=SC2016
 check_both "11798 r4 ctl bash -c 'for f in README.md; do echo x > \$f; done' denies (a bare list word is checked once the loop variable is used)" block \
     "$(_j11798 'bash -c '\''for f in README.md; do echo x > $f; done'\''' "$FIX/primary")"
 check_both "11798 r4 ctl bash -c 'source /tmp/git-x.sh <primary>/f' denies (a positional argument of the sourced file is still a target)" block \

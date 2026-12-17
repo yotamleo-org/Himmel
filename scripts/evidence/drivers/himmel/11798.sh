@@ -47,6 +47,9 @@ src="$primary/h.sh"
     check 2 "bash -c 'touch \";x\"'"
     check 2 'bash -c '\''for f in '"$primary"'/h.sh; do rm $f; done'\'''
     check 2 'bash -c '\''for f in README.md; do echo x > $f; done'\'''
+    check 2 'bash -c '\''for f in README.md; do for g in x; do echo x > $f; done; done'\'''
+    check 2 'bash -c '\''for f in README.md; do :; done; for g in x; do echo x > $f; done'\'''
+    check 2 'bash -c '\''for f in README.md; do printf -v h %s f; echo x > ${!h}; done'\'''
     check 2 "bash -c 'source /tmp/git-x.sh $primary/b'"
 }
 
