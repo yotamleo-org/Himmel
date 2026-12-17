@@ -394,4 +394,56 @@ else
   fail "24z: rc=$rc ran='$ran' rc_ext=$rc_ext ran_ext='$ran_ext' output: $out / $out_ext"
 fi
 
+CG_LOG="$SB/cgroup-calls.log"
+printf '#!/usr/bin/env bash\ncase "$1" in --armed) exit 0 ;; esac\nprintf "%%s\\n" "$*" >> "%s"\nexit 0\n' "$CG_LOG" \
+  > "$SB/scripts/lib/cgroup-run.sh"
+cg_calls() { if [ -s "$CG_LOG" ]; then wc -l < "$CG_LOG" | tr -d ' '; else echo 0; fi; }
+cg_run() {
+  : > "$CG_LOG"
+  CG_OUT=$(HIMMEL_BATCH_SCOPE='' HIMMEL_SUITE_SEMAPHORE_DIR="$SB/cg-semaphore" HIMMEL_SUITE_SLOT_HELD='' \
+    bash "$IMPRUN" --scan-repo-of-script "$@" 2>&1); CG_RC=$?
+}
+
+cg_run --list scripts
+if [ "$(cg_calls)" = 0 ] && grepq "$CG_OUT" '(--list: nothing executed)'; then
+  pass "24aa: --list never takes the cgroup-run.sh --kind suite re-exec and prints the plan"
+else
+  fail "24aa: rc=$CG_RC wrapped calls=$(cg_calls) output: $CG_OUT"
+fi
+
+cg_run scripts --list
+if [ "$(cg_calls)" = 0 ] && grepq "$CG_OUT" '(--list: nothing executed)'; then
+  pass "24ab: --list after the scan root is not wrapped either"
+else
+  fail "24ab: rc=$CG_RC wrapped calls=$(cg_calls) output: $CG_OUT"
+fi
+
+cg_run scripts
+if [ "$(cg_calls)" = 1 ] && grepq "$(cat "$CG_LOG")" '^--kind suite -- bash .*run-shell-tests\.sh'; then
+  pass "24ac: a run without --list is still wrapped in cgroup-run.sh --kind suite"
+else
+  fail "24ac: rc=$CG_RC wrapped calls=$(cg_calls) log: $(cat "$CG_LOG") output: $CG_OUT"
+fi
+
+cg_run --skip-extra --list scripts
+if [ "$(cg_calls)" = 1 ]; then
+  pass "24ad: --skip-extra --list (--list is the value) is still wrapped"
+else
+  fail "24ad: rc=$CG_RC wrapped calls=$(cg_calls) output: $CG_OUT"
+fi
+
+cg_run -- --list
+if [ "$(cg_calls)" = 1 ]; then
+  pass "24ae: -- --list (--list after the terminator) is still wrapped"
+else
+  fail "24ae: rc=$CG_RC wrapped calls=$(cg_calls) output: $CG_OUT"
+fi
+
+cg_run --shard 1/2 --list scripts
+if [ "$(cg_calls)" = 0 ] && grepq "$CG_OUT" '(--list: nothing executed)'; then
+  pass "24af: --list after a value-taking option's value is found and not wrapped"
+else
+  fail "24af: rc=$CG_RC wrapped calls=$(cg_calls) output: $CG_OUT"
+fi
+
 rst_tally
