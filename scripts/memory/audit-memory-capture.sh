@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline. Reads the hook's log (MEMORY_CAPTURE_LOG, default $MEMDIR/.capture-log.jsonl). Usage: no flag = plain audit (orphaned denies, index growth tripwire, index budget, over-length index lines, unreachable topic files, qmd collection freshness) | --structure (topic-file size cap, unreachable topic files, dead links, over-length index lines, index load limits; a note named like a secret is counted as skipped-sensitive and never opened, a symlinked note is not followed) | --lost-lines <dir> [--explained <file>] (print every line in snapshot <dir> now gone, minus those `<exact lost line> :: <reason>` entries explain; exit 0 when none is left).
+# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline. Reads the hook's log (MEMORY_CAPTURE_LOG, default $MEMDIR/.capture-log.jsonl). Usage: no flag = plain audit (orphaned denies, index growth tripwire, index budget, over-length index lines, unreachable topic files, qmd collection freshness) | --structure (topic-file size cap, unreachable topic files, dead links, over-length index lines, index load limits) | --lost-lines <dir> [--explained <file>] (print every line in snapshot <dir> now gone, minus those `<exact lost line> :: <reason>` entries explain; exit 0 when none is left).
 # Limits: MEMORY_TOPIC_MAX (8192 bytes per topic file), MEMORY_LOAD_LINES (200), MEMORY_BUDGET_BYTES, MEMORY_LINE_CEIL (60 pointer lines); stale = modified under metadata: older than 30 days (WARN, never changes the exit code); the [[x]] dead-link half needs the vault (--structure exits 2 without it, the plain audit WARNs); sizes are bytes (LC_ALL=C).
 # Exit: 0 clean, 1 findings, 2 cannot run (missing memory dir, --structure without a resolvable vault). bash 3.2-safe; no `date -d`.
 set -uo pipefail
@@ -55,6 +55,11 @@ for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET" "$WINDOW
         exit 1
     }
 done
+
+secret_named() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
+        | grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)'
+}
 
 note() { printf '%s\n' "$1"; findings=$((findings+1)); }
 warn() { printf '%s\n' "$1"; }
@@ -276,7 +281,7 @@ while IFS= read -r _f; do
         if [ -L "$MEMDIR/$_f" ]; then
             printf '%s\n' "$_f" >> "$TMP/unopened"; continue
         fi
-        if grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)' <<< "$(printf '%s' "$_f" | tr '[:upper:]' '[:lower:]')"; then
+        if secret_named "$_f"; then
             printf '%s\n' "$_f" >> "$TMP/unopened"; n_sensitive=$((n_sensitive+1)); continue
         fi
     fi
