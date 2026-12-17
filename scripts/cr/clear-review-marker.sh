@@ -1252,20 +1252,15 @@ fi
 }
 gate_4c() {
     local _promote_out _promote_rc _stillopen_count _pline _needs_decision _dup_count _so_id _so_head _rh_arg
-    _promote_out="$(mktemp 2>/dev/null || true)"
-    if [ -n "$_promote_out" ]; then
-        _rh_arg=""
-        if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null; then _rh_arg="$review_head"; fi
-        bash "$SCRIPT_DIR/review-round.sh" promote "$@" --branch "$branch" --head "$tip" ${_rh_arg:+--review-head "$_rh_arg"} >"$_promote_out" 2>&1
-        _promote_rc=$?
-    else
-        _promote_rc=1
-    fi
+    _rh_arg=""
+    if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null; then _rh_arg="$review_head"; fi
+    _promote_out=$(bash "$SCRIPT_DIR/review-round.sh" promote "$@" --branch "$branch" --head "$tip" ${_rh_arg:+--review-head "$_rh_arg"} 2>&1)
+    _promote_rc=$?
     if [ "$_promote_rc" -eq 3 ]; then
         _stillopen_count=0
         _dup_count=0
         _needs_decision=0
-        if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
+        if [ -n "$_promote_out" ]; then
             while IFS= read -r _pline; do
                 case "$_pline" in
                     "still-open "*)
@@ -1285,26 +1280,23 @@ gate_4c() {
                         esac
                         ;;
                 esac
-            done < "$_promote_out"
+            done < <(printf '%s\n' "$_promote_out")
         fi
         if [ "$_needs_decision" -eq 1 ]; then
             echo "  For each row without a defer command, resolve the finding and record its actual verdict at its own head:" >&2
             printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> [--set reason_code=<code> when the verdict is disproved or deferred] --reason "<evidence>"\n' "$branch" >&2
         fi
-        rm -f "$_promote_out"
         if [ "$_stillopen_count" -eq 0 ] && [ "$_dup_count" -gt 0 ]; then return 0; fi
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
         return 14
     elif [ "$_promote_rc" -ne 0 ]; then
         echo "clear-cr-marker: review-round.sh promote exited $_promote_rc (malformed ledger, bad head, missing ledger, or an unclean round) for $branch@${tip_short:-$tip} — refusing closed rather than clearing on a broken ledger." >&2
-        if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
-            cat "$_promote_out" >&2
+        if [ -n "$_promote_out" ]; then
+            printf '%s\n' "$_promote_out" >&2
         fi
-        rm -f "$_promote_out"
         audit "REFUSED reason=promote-error branch=$branch sha=$tip code=$_promote_rc"
         return 14
     fi
-    rm -f "$_promote_out"
     return 0
 }
 if [ "$check_findings" -eq 1 ]; then
