@@ -207,7 +207,14 @@ has "chief: the printed launch line exports the spawn depth" "$cline" "$DEPTH"
 has "chief: the printed launch line exports the concurrency cap" "$cline" "$CONC"
 check "chief: both claude commands (bus-exec and direct) carry the caps in their env prefix" \
     "$(printf '%s\n' "$cline" | grep -oE -- "-u NO_COLOR $DEPTH $CONC $BACK ${SESS}[A-Za-z0-9]+ $CCTMP CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude " | wc -l | tr -d ' ')" "2"
+CROOT="$TMP/chief-croot"; mkdir -p "$CROOT"
+( cd "$CFX" && env -u CHIEF_CONTEXT HOME="$TMP/chief-home" HANDOVER_DIR="$TMP/chief-root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+    HIMMEL_TMP_ROOT="$CROOT" CHIEF_WORK_DIR="$TMP/chief-work" bash "$CFX/scripts/handover/chief/chief.sh" new --bucket capsrepo --name 'ran --dry-run first' >/dev/null 2>&1 )
+check "chief: free text naming --dry-run on a real launch still makes its session dir" "$(find "$CROOT" -mindepth 1 -maxdepth 1 -name 'session.*' | wc -l | tr -d ' ')" "1"
 fi
+for _s in scripts/handover/chief/chief.sh scripts/luna/pipeline-cadence.sh; do
+    check "lazy mode is never decided from a raw scan of the argument text: $_s" "$(grep -c 'case " \$\* " in' "$ROOT/$_s")" "0"
+done
 echo ""
 echo "=== 3c. arm-resume.sh's relaunch entry (cron backend, dry run) ==="
 AFX="$TMP/arm"; mkdir -p "$AFX/bin" "$AFX/home" "$AFX/ho" "$AFX/repo"

@@ -83,10 +83,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../../lib/worker-identity.sh"
 JQ_W='def W: .workers;'
 
-case " $* " in *" --dry-run "*|*" -h "*|*" --help "*) export SUBAGENT_CAPS_LAZY=1 ;; esac
-# shellcheck source=../../lib/subagent-caps.sh
-. "$HERE/../../lib/subagent-caps.sh"
-CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR ${SUBAGENT_CAPS_ENV[*]} CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
@@ -731,6 +727,11 @@ while [ "$#" -gt 0 ]; do
         *) err "unknown arg: $1"; usage >&2; exit 1 ;;
     esac
 done
+
+[ "$DRY_RUN" -ne 1 ] || export SUBAGENT_CAPS_LAZY=1
+# shellcheck source=../../lib/subagent-caps.sh
+. "$HERE/../../lib/subagent-caps.sh"
+CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR ${SUBAGENT_CAPS_ENV[*]} CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 
 case "$DEADLINE_MIN" in
     ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;
