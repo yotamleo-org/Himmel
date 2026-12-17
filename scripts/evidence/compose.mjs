@@ -457,5 +457,4 @@ function main() {
 
 export { sideBySide };
 
-const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
-if (isMain) process.exitCode = main();
+if (process.env.EVIDENCE_COMPOSE_AS_LIBRARY !== '1') process.exitCode = main();

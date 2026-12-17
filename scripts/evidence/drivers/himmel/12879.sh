@@ -18,7 +18,7 @@ if ! clip red 3 "$w/before.mp4" || ! clip green 1 "$w/after.mp4"; then echo "set
 echo "1. two recordings: Before is 3 s of red, After is 1 s of green, both 1920x1080"
 
 echo "2. build the side-by-side video with compose.mjs"
-out="$(node --input-type=module -e '
+out="$(EVIDENCE_COMPOSE_AS_LIBRARY=1 node --input-type=module -e '
 const m = await import(process.argv[2]);
 if (typeof m.sideBySide !== "function") { console.log("compose.mjs has no side-by-side builder"); process.exit(3); }
 try { m.sideBySide(process.argv[3], process.argv[4], process.argv[5]); } catch (e) { console.log(String(e.message || e)); process.exit(4); }

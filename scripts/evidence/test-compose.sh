@@ -169,6 +169,8 @@ vok() { if [ "$RC" -eq 0 ] && [ "$OUT" = "EVIDENCE-VERIFY ok" ]; then pass "$1";
 
 OUT="$(node "$CMP" --help 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q -- '--test-mode' && printf '%s\n' "$OUT" | grep -qF -- '--pin-ref <ref>'; then pass "--help documents --test-mode and --pin-ref <ref>"; else bad "--help (rc=$RC)"; fi
+OUT="$(EVIDENCE_COMPOSE_AS_LIBRARY=1 node --input-type=module -e 'const m = await import(process.argv[1]); process.stdout.write(typeof m.sideBySide)' "$CMP" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && [ "$OUT" = function ] && pass "EVIDENCE_COMPOSE_AS_LIBRARY=1 imports compose.mjs as a library without running the CLI" || bad "library import (rc=$RC; got: $(printf '%s' "$OUT" | head -2 | tr '\n' '|'))"
 OUT="$(node "$CMP" frobnicate 2>&1)"; RC=$?
 [ "$RC" -eq 2 ] && pass "an unknown command exits 2" || bad "unknown command (rc=$RC)"
 OUT="$(node "$CMP" build --ticket TEST-1 2>&1)"; RC=$?
