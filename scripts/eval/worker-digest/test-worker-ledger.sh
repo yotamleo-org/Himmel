@@ -840,8 +840,9 @@ nr c after-first --budget-seconds 1 >"$NR/7.out" 2>&1
 check "a budget spent during the first journal stops before the next read" 'grep -q "^rc=3 opened=1$" "$NR/7.out" && grep -q "deferred=2 " "$NR/7.out"'
 nr d live >"$NR/8.out" 2>&1
 rm -f "$NR"/d/*.json
+heads="$(find "$NR/d" -name '*.head' | grep -c .)"
 nr d after-first --budget-seconds 1 >"$NR/9.out" 2>&1
-check "a budget spent during the live check starts no digest" 'grep -q "^rc=3 opened=1$" "$NR/9.out" && grep -q "settled=0 .*deferred=2 " "$NR/9.out"'
+check "a budget spent during the live check starts no digest" '[ "$heads" = 2 ] && grep -q "^rc=3 opened=1$" "$NR/9.out" && grep -q "settled=0 .*deferred=2 " "$NR/9.out"'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
