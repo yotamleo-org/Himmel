@@ -10,7 +10,6 @@ scripts/afk/test-stop-marker.sh
 scripts/chief/test-base-status.sh
 scripts/chief/test-sweep-cr-threads.sh
 scripts/cr/test-file-deferred-issues.sh
-scripts/cr/test-hermes-critic.sh
 scripts/cr/test-install-cr-gate.sh
 scripts/graphify/test-graph-publish.sh
 scripts/graphify/test-graph-refresh.sh

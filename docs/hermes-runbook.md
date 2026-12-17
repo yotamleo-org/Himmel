@@ -8,7 +8,7 @@ it):
 
 | Tier | What it does | Status |
 |------|--------------|--------|
-| **CR critic** | Independent model-family reviewer over a branch diff, wired into `/pr-check` (`scripts/cr/hermes-critic.sh` → `scripts/hermes/invoke.sh`; `critic-first-pass.sh` uses hermes only for rows on providers other than `openai-codex`, claude and gemini — the codex row runs `scripts/codex/dispatch-codex-exec.sh` review mode). No free critic is registered (`scripts/cr/critics.json`); the panel defaults straight to the paid `codex`/`gpt-6.2-sol` anchor — set `CR_PROFILE=none` for claude-only. There is no standing `claude` row. The `claude_floor` field of `critics.json` runs one Claude critic (`claude-opus-5-5`, effort `medium`, the official claude binary read-only, not hermes) only when codex ran out of quota, and the panel sends a loud alert each time; an adopter can re-add a `claude` row in `critics.local.json` (provider `claude-api`, per-token key through `scripts/api-lane/claude-api.sh`, or `claude-subscription`, behind usage-preflight and the native-auth pin). The API lane is used by the eval only, so a closed lane sends no refused alert for a critic. A missing key, closed lane, exhausted credit or non-PROCEED usage is a clean skip (`critic-first-pass.sh` exit 5), never a red panel. It is same-family, so it never counts toward `CR_REQUIRE_CROSS_MODEL`. Tune with `CR_CLAUDE_CRITIC_EFFORT` / `CR_CLAUDE_CRITIC_MAX_USD`; turn the floor off with `"claude_floor": null` in `critics.local.json`. Fail-closed verdict, fail-open transport. Routes + the proven invocation: [CR critic: routes + proven invocation](#cr-critic-routes--proven-invocation). | **Working — the production hermes lane today.** |
+| **CR critic** | Independent model-family reviewer over a branch diff, run by `/pr-check` through `critic-first-pass.sh`, which launches the codex row with `scripts/codex/dispatch-codex-exec.sh` review mode, claude rows with the claude CLI or API and gemini rows with the gemini API. Hermes is NOT on this path: an unknown provider exits 2 (fail-closed) instead of routing to hermes. No free critic is registered (`scripts/cr/critics.json`); the panel defaults straight to the paid `codex`/`gpt-6.2-sol` anchor — set `CR_PROFILE=none` for claude-only. There is no standing `claude` row. The `claude_floor` field of `critics.json` runs one Claude critic (`claude-opus-5-5`, effort `medium`, the official claude binary read-only, not hermes) only when codex ran out of quota, and the panel sends a loud alert each time; an adopter can re-add a `claude` row in `critics.local.json` (provider `claude-api`, per-token key through `scripts/api-lane/claude-api.sh`, or `claude-subscription`, behind usage-preflight and the native-auth pin). The API lane is used by the eval only, so a closed lane sends no refused alert for a critic. A missing key, closed lane, exhausted credit or non-PROCEED usage is a clean skip (`critic-first-pass.sh` exit 5), never a red panel. It is same-family, so it never counts toward `CR_REQUIRE_CROSS_MODEL`. Tune with `CR_CLAUDE_CRITIC_EFFORT` / `CR_CLAUDE_CRITIC_MAX_USD`; turn the floor off with `"claude_floor": null` in `critics.local.json`. Fail-closed verdict, fail-open transport. Routes + the proven invocation: [CR critic: routes + proven invocation](#cr-critic-routes--proven-invocation). | **Working (codex / claude / gemini launchers; no hermes launcher).** |
 | **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
 
 See the [tool-adoption rubric](tool-adoption/rubric.md)
@@ -98,8 +98,9 @@ budget):
 bash scripts/hermes/invoke.sh "Reply with exactly: OK"
 ```
 
-A clean `OK` means `/pr-check`'s hermes critic is wired. That is the whole
-working setup: the CR-critic tier needs nothing further.
+A clean `OK` means hermes itself answers. `/pr-check` does not use hermes (the
+CR critic runs through the first-pass script's own launchers), so this is only
+needed for the optional `himmel_agent` tier below.
 
 ### 4. (Optional, alpha) add the `himmel_agent` main tier
 
@@ -185,54 +186,10 @@ In short: never pair a free model with write/git/PR control.
 
 ## CR critic: routes + proven invocation
 
-`scripts/cr/hermes-critic.sh` reviews a branch diff with a model family that did
-**not** produce it. Two reviewer routes:
-
-| Route | Reviewer | Cost |
-|---|---|---|
-| `hermes` (**default**) | `scripts/hermes/invoke.sh` with the `scripts/cr/critics.json` `codex` row's model (`gpt-6.2-sol` on `openai-codex`) unless `--model` or `HERMES_CRITIC_MODEL` names another | codex subscription, no Claude usage budget (see below) |
-| `claude` (opt-in) | `claude -p` print-mode, `--permission-mode plan --output-format json --max-turns 1 --strict-mcp-config` in a scratch cwd | **spends the Claude subscription usage budget** — gated by `scripts/lib/usage-preflight.sh`: a `SKIPPED-BANK` verdict refuses the route (exit 3, fall back to another reviewer); `BANK-STALE` / `BANK-UNKNOWN` are fail-open |
-
-Route selection: an explicit `--route` / `CRITIC_ROUTE` always wins; otherwise
-it is derived from `--implementer`:
-
-| `--implementer` | Route | Why |
-|---|---|---|
-| *(none)* | `hermes` | default: no Claude usage budget spend |
-| `hermes` | `claude` | hermes wrote it, so Claude reviews it |
-| `codex` | `hermes` | cross-family **only while the hermes reviewer is not codex** |
-| `claude` | `hermes` | cross-family, but a **claude-family hermes reviewer leaves no cross-family route, so the script exits 2** instead of returning a verdict that looks cross-family and is not; pass `--route` to override deliberately |
-| `other` | `hermes` | cross-family |
-
-**The `codex → hermes` cell is same-family by default.** With no `--model` and
-no `HERMES_CRITIC_MODEL`, the hermes reviewer runs the critics.json pin
-`gpt-6.2-sol`, which is codex, so a codex implementer falls back to `claude`.
-The script infers the reviewer family from the resolved model id
-(`gpt-*`/`o<N>*`/`codex*` → codex). Pin the answer with
-**`HERMES_CRITIC_FAMILY`** when that inference stops holding; pin the model itself
-with `HERMES_CRITIC_MODEL` (`--provider openai-codex` is then applied only for
-codex-family ids).
-
-**Invocation** (the route was live-verified 2026-08-22 with a real JSON
-verdict, exit 1, no `rc=3`):
-
-```bash
-HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python" \
-  timeout 300 bash scripts/cr/hermes-critic.sh \
-    --repo . --base origin/main --goal "review this diff"
-```
-
-- `HERMES_PY`: the hermes venv interpreter; needed when
-  `resolve-hermes-py.sh` cannot find it under `HERMES_HOME`.
-- `node` must be on `PATH` (the verdict parser).
-- Exit `0` pass / `1` findings / `2` usage / `3` transport (fail-open: fall
-  back to another review route). `rc=3` also logs the first ~300 chars of the
-  raw model response to stderr, which is what makes a dead-model default
-  (the 2026-06-12 nemotron one) diagnosable in one run instead of an hour.
-
-Tests: `bash scripts/cr/test-hermes-critic.sh` is fully stubbed (`HERMES_PY` for
-the default route, a `claude` shim on `PATH` for `--route claude`), so it never
-spends the subscription usage budget. It is in the `run-shell-tests.sh` SKIP_LIST; run it directly.
+The hermes critic script was deleted: no live `/pr-check` path
+called it. The CR critic launch paths are the codex, claude and gemini launchers
+in `critic-first-pass.sh`; the rows are in `scripts/cr/critics.json`. This runbook
+now covers only the hermes install and the optional `himmel_agent` tier.
 
 ## `himmel_agent` SOUL markers (559)
 

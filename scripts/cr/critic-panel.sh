@@ -57,7 +57,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
 CFP="${CRITIC_FIRST_PASS:-$SCRIPT_DIR/critic-first-pass.sh}"
-INVOKE="${CRITIC_INVOKE:-$SCRIPT_DIR/../hermes/invoke.sh}"
 CODEX_DISPATCH="${CRITIC_CODEX_DISPATCH:-$SCRIPT_DIR/../codex/dispatch-codex-exec.sh}"
 LEDGER_APPEND="${CRITIC_LEDGER_APPEND:-$SCRIPT_DIR/ledger-append.sh}"
 # shellcheck source=scripts/cr/base-resolver.sh
@@ -1060,8 +1059,8 @@ if [ "$CHECK_MODE" = "1" ]; then
             rc=$?
             rm -rf "$_ck_ws"
         else
-            "$INVOKE" --model "$model" --provider "$row_provider" --prompt-file "$check_prompt" >/dev/null 2>&1
-            rc=$?
+            echo "row $slug: skipped (no launcher probe for provider '${row_provider:-none}')"
+            continue
         fi
         if [ "$rc" -eq 0 ]; then
             echo "row $slug: ok"
@@ -1383,14 +1382,11 @@ rows="$(REG="$REG" TIER_FILTER="$TIER_FILTER" node -e '
     // Field 4 = the fallback CHAIN: the ordered "fallback_models"
     // array, comma-joined; a legacy "fallback_model" string is a 1-element chain
     // for back-compat; "-" when empty. Model names never contain a comma or tab.
-    // Field 5 = ROUTE_PROVIDER: OPT-IN per row. When set, threaded
-    // to hermes as an explicit --provider so a model id newer than the hermes
-    // internal catalog cannot fall to its default provider. Deliberately a
-    // SEPARATE key from the descriptive "provider" metadata: blanket-threading
-    // provider broke alias-routed rows (explicit --provider bypasses the hermes
-    // alias base_url -> 401 on the alibaba lane). Primary dispatch only —
-    // fallback-chain members stay name-routed (hermes aliases, possibly
-    // cross-provider).
+    // Field 5 = ROUTE_PROVIDER: OPT-IN per row. When set, it is the
+    // explicit --provider handed to critic-first-pass.sh for the primary
+    // dispatch, so a model id cannot fall to a default provider. Deliberately
+    // a SEPARATE key from the descriptive "provider" metadata. Fallback-chain
+    // members are not given it.
     // Field 6 = FALLBACK_TRIGGER: OPT-IN per row. "any" widens
     // the process_member retry condition to ANY non-zero rc/timeout instead
     // of requiring a quota-exhaustion signature match — for a same-tier
@@ -2436,7 +2432,9 @@ $_fm_slot_rows
 FLOORROWSEOF
 fi
 _fl_why=""
+_fl_class=no-non-claude-critic
 if [ -n "$_codex_out" ]; then
+    _fl_class=codex-exhausted
     _fl_why="codex ran out"
     _fl_detail="$_codex_out"
 elif [ -n "$_floor" ] && [ "$_nc_ok" -eq 0 ] && { [ "$_nc_hard" -eq 1 ] || [ -z "$_nc_out" ]; }; then
@@ -2477,11 +2475,11 @@ if [ -n "$_fl_why" ]; then
     _fl_line="$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result${_fl_key:+
 $_fl_key}"
     if ! command -v critic_loud_alert >/dev/null 2>&1; then
-        echo "CRITIC-ALERT (codex-exhausted): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
+        echo "CRITIC-ALERT ($_fl_class): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
     elif [ "$_fl_result" = "ran rc=0" ]; then
-        critic_loud_alert codex-exhausted critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
+        critic_loud_alert "$_fl_class" critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
     else
-        critic_loud_alert codex-exhausted critic-no-review "$_fl_subject got no review: $_fl_line
+        critic_loud_alert "$_fl_class" critic-no-review "$_fl_subject got no review: $_fl_line
 Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude critic answers, or review it by hand"
     fi
 fi

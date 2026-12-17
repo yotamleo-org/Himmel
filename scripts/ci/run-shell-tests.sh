@@ -425,7 +425,6 @@ scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
 scripts/test-himmel-update-hermes.sh
 scripts/hermes/test-invoke.sh
-scripts/cr/test-hermes-critic.sh
 scripts/handover/test-hop.sh
 scripts/handover/test-arm-resume.sh
 scripts/luna/test-pipeline-cadence.sh

@@ -19,7 +19,6 @@ SHELL:scripts/cr/cr-tune.sh
 SHELL:scripts/cr/docs-audit-panel.sh
 SHELL:scripts/cr/file-deferred-issues.sh
 SHELL:scripts/cr/handover-bridge.sh
-SHELL:scripts/cr/hermes-critic.sh
 SHELL:scripts/cr/impacted-suites.sh
 SHELL:scripts/cr/install-cr-gate.sh
 SHELL:scripts/cr/known-findings.sh

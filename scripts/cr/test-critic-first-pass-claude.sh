@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-critic-first-pass-claude.sh — the Claude critic row.
 # critic-first-pass.sh routes a claude-api / claude-subscription provider to the
-# official claude binary instead of hermes. Fakes record argv/env/cwd; nothing
+# official claude binary. Fakes record argv/env/cwd; nothing
 # here reaches a network or spends.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -294,7 +294,7 @@ has "10m the panel's signal line is the BROKE line, not the empty raw tail" "cri
 
 mk_tree() {
     local T="$W/tree.$1" f
-    rm -rf "$T"; mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/hermes"
+    rm -rf "$T"; mkdir -p "$T/scripts/cr" "$T/scripts/lib"
     for f in "$REPO"/scripts/cr/*; do ln -s "$f" "$T/scripts/cr/$(basename "$f")"; done
     for f in "$REPO"/scripts/lib/*; do ln -s "$f" "$T/scripts/lib/$(basename "$f")"; done
     rm "$T/scripts/cr/critic-first-pass.sh"; cp "$CFP" "$T/scripts/cr/critic-first-pass.sh"
@@ -325,9 +325,9 @@ run_cfp claude-subscription
 check "10j a subscription bank verdict of SKIPPED-BANK is a decision: exits 5" 5 "$RC"
 
 fresh_rec 11a; mk_tree 11a
-printf '%s\n' '#!/usr/bin/env bash' 'echo "invoke crashed" >&2' 'exit 5' > "$TREE/scripts/hermes/invoke.sh"
-RC=0; printf '%s\n' "$DIFF" | bash "$CFP_RUN" --model qwen/qwen3-coder-480b-a35b-instruct >"$W/out" 2>"$W/err" || RC=$?
-check "11a a hermes invoke that exits 5 is a failure (1), not a skip" 1 "$RC"
+RC=0; printf '%s\n' "$DIFF" | bash "$CFP_RUN" --model qwen/qwen3-coder-480b-a35b-instruct --provider openrouter >"$W/out" 2>"$W/err" || RC=$?
+check "11a an unknown provider has no launcher: exits 2, not a skip and not hermes" 2 "$RC"
+has "11a stderr names the unknown provider" "unknown provider 'openrouter'" "$W/err"
 fresh_rec 11b; bank 10; mk_tree 11b
 mkdir -p "$W/shim11b"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"j.type"*) cat >/dev/null; exit 5 ;; esac' "exec $(command -v node) \"\$@\"" > "$W/shim11b/node"
