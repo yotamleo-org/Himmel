@@ -24,9 +24,10 @@ echo "exit 0" >"$w/lint.sh"
 
 export HIMMEL_ROUTE_TABLE="$w/table.json" ROUTE_SPARE_READING_FILE="$w/reading" HIMMEL_ROUTE_LEDGER="$w/ledger.jsonl" HIMMEL_CLAUDE_LANE=""
 export LAUNCH_PREFLIGHT_LINT="$w/lint.sh"
-export LAUNCH_PREFLIGHT_GH=/bin/true
-export LAUNCH_PREFLIGHT_JIRA_DONE=/bin/false
-export LAUNCH_PREFLIGHT_NO_FETCH=1
+yes_bin="$(command -v true)" no_bin=/bin/false one=1
+export LAUNCH_PREFLIGHT_GH="$yes_bin"
+export LAUNCH_PREFLIGHT_JIRA_DONE="$no_bin"
+export LAUNCH_PREFLIGHT_NO_FETCH="$one"
 
 check() {
     local rc=0 out before after
