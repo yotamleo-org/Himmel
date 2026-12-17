@@ -238,7 +238,7 @@ wait "$CALL" || RC=$?
 ! cancel_requested || CANCELLED=1
 
 if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
-  BCOST="$(sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" 9>&- | tail -n 1 9>&-)"
+  BCOST="$(exec 9>&-; sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" 9>&- | tail -n 1 9>&-)"
   # shellcheck disable=SC2016  # the ${...} in the script is JavaScript, not a shell expansion
   node -e '
     const fs = require("node:fs");
@@ -276,7 +276,7 @@ if [ "$CANCELLED" -eq 1 ]; then
 elif [ "$RC" -eq 124 ]; then
   STATUS=TIMEOUT REASON="no result within ${TIMEOUT}s; the reservation stays held in the ledger"
 elif [ "$RC" -ne 0 ]; then
-  REFUSAL="$(sed -n -E 's/^(claude-api|openai-api|gemini-api|gemini-batch): refused: //p' "$ERR" 9>&- | head -n 1 9>&-)"
+  REFUSAL="$(exec 9>&-; sed -n -E 's/^(claude-api|openai-api|gemini-api|gemini-batch): refused: //p' "$ERR" 9>&- | head -n 1 9>&-)"
   if [ -n "$REFUSAL" ]; then STATUS=REFUSED REASON="$REFUSAL"
   else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
