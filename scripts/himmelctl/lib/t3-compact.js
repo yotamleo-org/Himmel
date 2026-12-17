@@ -298,7 +298,7 @@ function namesHost(url) {
   const full = url.replace(/^([^/:@]+@[^/:@]+):(.+)$/, 'ssh://$1/$2');
   if (!/^(https?|ssh|git):\/\/[^/\\]/.test(full)) return false;
   const parsed = new URL(full);
-  return parsed.hostname !== '' && parsed.pathname.length > 1;
+  return /^[A-Za-z0-9._:[\]-]+$/.test(parsed.hostname) && parsed.pathname.length > 1;
 }
 
 function repoPrReason(cli, worktree, id, seen = new Map()) {
