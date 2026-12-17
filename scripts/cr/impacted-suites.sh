@@ -1006,7 +1006,7 @@ function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
     if (q == "\"" && val ~ /\$\(|`/) return 0
     n = split(val, tok, /[ \t]+/); w = 0
     for (i = 1; i <= n; i++) if (tok[i] ~ /^[(\[]?[A-Za-z]+[,.;:)\]\047!?]*$/) w++
-    if (w < 2 || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/ || tok[1] !~ /^[A-Za-z]/) return 0
+    if (w < 3 || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/ || tok[1] !~ /^[A-Za-z]/) return 0
     PN = nm
     return 1
 }
@@ -1019,8 +1019,8 @@ END {
             if (L[i] ~ /^[ \t]*#/) continue
             if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
-            if (L[i] ~ ("\\$\\([^)]*\\$\\{?" nm "([^A-Za-z0-9_]|$)|`[^`]*\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
-            if (L[i] ~ /(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
             if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log[A-Za-z_]*|print[A-Za-z_]*)[ \t]/) { print 1; exit }
         }
     }
