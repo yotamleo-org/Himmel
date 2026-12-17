@@ -32,7 +32,10 @@ done
 mv scripts/cr/review-round.sh scripts/cr/review-round.real.sh || setup_error
 cat > scripts/cr/review-round.sh <<'SH' || setup_error
 #!/usr/bin/env bash
-if [ "$1" = judge-go ]; then [ -f .git/jg-signed ] || exit 1; echo jEVIDENCE/GO; exit 0; fi
+if [ "$1" = judge-go ]; then
+    [ -f .git/jg-signed ] && [ "$(git rev-parse HEAD)" = "$(printf '%s\n' "$@" | sed -n '/^--head$/{n;p;q;}')" ] || exit 1
+    echo jEVIDENCE/GO; exit 0
+fi
 exec bash "${0%/*}/review-round.real.sh" "$@"
 SH
 printf 'true\n' > tests/fix.sh || setup_error
