@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gcp-worker.sh -- a persistent, systemd-daemonized GCP proofing worker VM whose only secret is one Secret Manager OpenRouter key, fetched at runtime into tmpfs.
 # Usage: bash scripts/station-ops/gcp-worker.sh [--dry-run] [--project P] [--zone Z] [--name N] [--secret S] [--machine T] [--idle-minutes M] [--max-ttl-hours H] [--repo-url U] [--repo-ref R] up|status|stop|down | --print-tailscale-cmd
-# Exit codes: 0 ok; 1 a gcloud step failed or a VM without the worker label was left alone; 2 usage, or a raw credential or metadata injection refused (fail-closed); 3 rendered text held key-shaped content.
+# Exit codes: 0 ok; 1 a gcloud step or the local startup-script write failed, or a VM without the worker label was left alone; 2 usage, or a raw credential or metadata injection refused (fail-closed); 3 rendered text held key-shaped content.
 set -uo pipefail
 
 CRED_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY'
@@ -343,7 +343,7 @@ require_worker_label() {
 }
 
 cmd_up() {
-    local boot tmpd status
+    local boot tmpd status vm_found
     boot="$(render_bootstrap)" || die "render failed"
     assert_clean "$boot" "startup script"
     if [ "$DRY" -eq 1 ]; then
@@ -355,6 +355,12 @@ cmd_up() {
     fi
     exists secrets describe "$SECRET" --project="$PROJECT" --format='value(name)' \
         || die "secret '$SECRET' does not exist; create it once with: gcloud secrets create $SECRET --project=$PROJECT --replication-policy=automatic, then add the key from a file or stdin: gcloud secrets versions add $SECRET --project=$PROJECT --data-file=-"
+    vm_found=0
+    if exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(status)'; then
+        vm_found=1
+        status="$LOOKUP"
+        require_worker_label
+    fi
     exists iam service-accounts describe "$SA" --project="$PROJECT" --format='value(email)' \
         || run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker || die "service account create failed"
     bind_secret || die "secret binding failed"
@@ -365,9 +371,7 @@ cmd_up() {
     trap "rm -rf '$tmpd'" EXIT
     chmod 700 "$tmpd"
     printf '%s\n' "$boot" > "$tmpd/startup-script.sh" || die "cannot write the startup script"
-    if exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(status)'; then
-        status="$LOOKUP"
-        require_worker_label
+    if [ "$vm_found" -eq 1 ]; then
         run compute instances add-metadata "$NAME" --project="$PROJECT" --zone="$ZONE" --metadata-from-file="startup-script=$tmpd/startup-script.sh" || die "could not refresh the startup script"
         case "$status" in
             RUNNING) echo "gcp-worker: $NAME is already running; the refreshed secret name and limits apply at its next boot (stop, then up)" ;;

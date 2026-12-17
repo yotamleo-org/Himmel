@@ -61,7 +61,8 @@ an existing VM the live `up` updates its startup script instead.
 A worker name is unique within a project (the service account is named from it,
 whatever the zone). To move a worker to another secret, run `down` with the old
 `--secret`, then `up` with the new one; `up` alone grants the new secret without
-revoking the old.
+revoking the old. `down` deletes the VM and its boot disk, so copy any work off the
+VM first.
 
 Knobs, as a flag or a `GCP_WORKER_*` variable: `--zone`, `--name` (3 to 24 characters), `--secret`,
 `--machine` (default `e2-standard-4`; the trial caps regional vCPUs at 8 and the

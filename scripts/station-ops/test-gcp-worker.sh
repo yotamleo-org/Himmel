@@ -177,7 +177,7 @@ for lbl in "env=other" "himmel-worker=proofing-backup" "not-himmel-worker=proofi
     ! has "$(cat "$T/log")" "instances delete" && [ "$rc" != 0 ] && ok "down refuses the label '$lbl'" || bad "down accepted the label '$lbl'"
 done
 STUB_SA=present STUB_VM=RUNNING STUB_LABEL="env=other" sut "${P[@]}" up
-! has "$(cat "$T/log")" "add-metadata" && [ "$rc" != 0 ] && has "$err" "not a himmel proofing worker" && ok "up never rewrites the startup script of an unlabeled VM" || bad "up touched an unlabeled VM (rc=$rc)"
+! has "$(cat "$T/log")" "add-metadata" && ! has "$(cat "$T/log")" "add-iam-policy-binding" && [ "$rc" != 0 ] && has "$err" "not a himmel proofing worker" && ok "up never rewrites the startup script of an unlabeled VM" || bad "up touched an unlabeled VM (rc=$rc)"
 STUB_LABEL="env=other" sut "${P[@]}" stop
 ! has "$(cat "$T/log")" "instances stop" && [ "$rc" != 0 ] && ok "stop refuses an unlabeled VM of the same name" || bad "stop touched an unlabeled VM (rc=$rc)"
 STUB_LABEL="env=a;himmel-worker=proofing;x=y" sut "${P[@]}" down
