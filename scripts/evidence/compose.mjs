@@ -224,7 +224,11 @@ function sideBySide(beforeMp4, afterMp4, dest) {
     ].join(';');
     runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', beforeMp4, '-i', afterMp4, '-filter_complex', graph, '-c:v', 'libx264', '-r', '8',
         '-map_metadata', '-1', '-metadata:s:v:0', 'encoder=', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-bsf:v', 'filter_units=remove_types=6',
-        '-movflags', '+faststart', dest], 'side-by-side');
+        '-movflags', '+faststart', `${dest}.raw.mp4`], 'side-by-side');
+    try {
+        runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', `${dest}.raw.mp4`, '-c', 'copy', '-map_metadata', '-1', '-map_metadata:s:v', '-1', '-metadata:s:v:0', 'encoder=',
+            '-fflags', '+bitexact', '-movflags', '+faststart', dest], 'side-by-side');
+    } finally { rmSync(`${dest}.raw.mp4`, { force: true }); }
 }
 
 function hostFor(slug) {
