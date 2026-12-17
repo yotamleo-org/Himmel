@@ -46,11 +46,11 @@ before="$(cd "$V2" && find . -type f | LC_ALL=C sort)"
 out="$(bash "$ARCH" list "$V2" 2>&1)"; rc=$?
 after="$(cd "$V2" && find . -type f | LC_ALL=C sort)"
 if [ "$rc" -eq 0 ] \
-   && printf '%s\n' "$out" | grep -q '^legacy-flat: 2$' \
-   && printf '%s\n' "$out" | grep -q 'flat-note.md' \
-   && printf '%s\n' "$out" | grep -q 'old-project' \
-   && printf '%s\n' "$out" | grep -q '^himmel: 0$' \
-   && printf '%s\n' "$out" | grep -q '^personal: 0$'; then
+   && grep -q '^legacy-flat: 2$' <<<"$out" \
+   && grep -q 'flat-note.md' <<<"$out" \
+   && grep -q 'old-project' <<<"$out" \
+   && grep -q '^himmel: 0$' <<<"$out" \
+   && grep -q '^personal: 0$' <<<"$out"; then
   pass "old flat layout is listed as legacy-flat (2 entries), halves report 0"
 else fail "flat list (rc=$rc out=$out)"; fi
 if [ "$before" = "$after" ] && [ ! -e "$V2/40-Archive/himmel" ] && [ ! -e "$V2/40-Archive/personal" ]; then
@@ -63,14 +63,14 @@ printf 'x\n' > "$V3/40-Archive/himmel/proj-b.md"
 printf 'x\n' > "$V3/40-Archive/personal/hw.md"
 printf 'x\n' > "$V3/40-Archive/legacy.md"
 out="$(bash "$ARCH" list "$V3" 2>&1)"
-if printf '%s\n' "$out" | grep -q '^himmel: 2$' && printf '%s\n' "$out" | grep -q '^personal: 1$' \
-   && printf '%s\n' "$out" | grep -q '^legacy-flat: 1$'; then
+if grep -q '^himmel: 2$' <<<"$out" && grep -q '^personal: 1$' <<<"$out" \
+   && grep -q '^legacy-flat: 1$' <<<"$out"; then
   pass "mixed layout: himmel 2, personal 1, legacy-flat 1"
 else fail "mixed list (out=$out)"; fi
 
 V4="$W/v4"; mkdir -p "$V4"
 out="$(bash "$ARCH" list "$V4" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^legacy-flat: 0$' && [ ! -e "$V4/40-Archive" ]; then
+if [ "$rc" -eq 0 ] && grep -q '^legacy-flat: 0$' <<<"$out" && [ ! -e "$V4/40-Archive" ]; then
   pass "vault without 40-Archive lists cleanly and stays untouched"
 else fail "empty list (rc=$rc out=$out)"; fi
 
