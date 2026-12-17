@@ -1756,7 +1756,6 @@ class Closure:
                     if stem.endswith(".js"):
                         tries += [stem[:-3] + ".ts", stem[:-3] + ".tsx"]
                     found = [candidate for candidate in tries if on_disk(candidate)]
-                    # `import` takes code over data (profiles.ts beside profiles.json); require may not.
                     if not found or form == "require()":
                         found += [c for c in (stem + ".json", stem + ".node", stem + "/index.json", stem + "/index.node") if on_disk(c)]
                 if len(found) > 1:
