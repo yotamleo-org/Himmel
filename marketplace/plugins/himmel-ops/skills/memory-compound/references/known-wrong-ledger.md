@@ -1,7 +1,8 @@
 # The correction ledger (`known-wrong`)
 
-`scripts/memory/check-memory-truth.sh` reads every `*.tsv` in
-`~/.himmel/state/memory-corrections/` (override: `MEMORY_TRUTH_LEDGER`) and reports
+`scripts/memory/check-memory-truth.sh` reads every readable `*.tsv`
+in `~/.himmel/state/memory-corrections/` (override: `MEMORY_TRUTH_LEDGER`; an
+unreadable file is skipped with one stderr line, the exit code unchanged) and reports
 any note line that again holds a line the ledger records as wrong.
 
 A ledger file is tab separated. Line 1 is a header. Each later line is one

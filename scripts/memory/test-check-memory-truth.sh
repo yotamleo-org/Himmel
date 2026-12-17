@@ -306,7 +306,7 @@ ok "T18b the extra-column row is counted malformed" has "$out" "1 malformed row(
 echo "== T18c an unreadable ledger file is skipped with a note; the other files and kinds still run"
 fresh; ledger; row notes.md 3 wrong applied "$WRONG" ev "$RIGHT"
 printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\n' > "$LEDGER/c2.tsv"
-chmod 000 "$LEDGER/c2.tsv"
+chmod 000 "$LEDGER/c2.tsv" || { echo "FAIL T18c fixture chmod"; FAILED=1; }
 note a.md "- $WRONG"
 note dead.md 'Run `scripts/handover/console/console.sh next`.'
 runk
