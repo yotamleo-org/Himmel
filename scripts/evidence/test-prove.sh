@@ -367,6 +367,11 @@ pubbad "a mismatched manifest_sha256" 'j.manifest_sha256="'"$(printf '0%.0s' $(s
 for an in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt driver.sh manifest.json before-after.mp4; do
     pubbad "a mismatched $an digest" "j.assets[\"$an\"]=\"$(printf '1%.0s' $(seq 64))\""
 done
+mkgh c0q; rm -rf "$SUITE/bundles/pq"; cp -a "$PUBOK" "$SUITE/bundles/pq"; B="$SUITE/bundles/pq"
+fxj patch "$B/published.json" 'delete j.assets["before-after.mp4"]'
+printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$HEAD40" > "$GH/pr.json"
+tgh
+[ "$RC" -eq 3 ] && pass "(c0) a published.json from before the video existed (eight assets) still validates" || bad "(c0) eight-asset published.json (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
 pubbad "a malformed comment_url" 'j.comment_url="https://example.invalid/x"'
 noart "(c0) published"; clean "(c0) published"
 

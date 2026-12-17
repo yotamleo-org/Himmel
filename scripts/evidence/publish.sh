@@ -127,6 +127,7 @@ bundle="$(cd "$bundle" 2>/dev/null && pwd -P)"
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 run=""
 tid_pending=""
+ATTACH_BODY="Uploading the side-by-side video for the evidence comment."
 cleanup() {
     [ -z "$tid_pending" ] || tp comment_delete "$slug" "$tid_pending" >/dev/null 2>&1
     if [ -n "${run:-}" ] && [ -d "$run" ] && [ ! -L "$run" ] && [ -O "$run" ]; then
@@ -280,6 +281,8 @@ if (cmd === 'sha') {
         return `https://github.com/${m.host}/releases/download/${m.tag}/${n}`;
     });
     if (bad) refuse('placeholder');
+    const urls = body.match(/https:\/\/github\.com\/user-attachments\/[^\s)]*/g) || [];
+    if (inline ? urls.length !== 1 || urls[0] !== inline : urls.length > 0) refuse('inline-url');
     writeFileSync(dest, body, { mode: 0o600 });
 } else if (cmd === 'pr') {
     const j = rj(a[0]);
@@ -312,6 +315,14 @@ if (cmd === 'sha') {
     process.stdout.write(best ? `${best}\n` : '\n');
 } else if (cmd === 'comment-json') {
     writeFileSync(a[1], JSON.stringify({ body: readFileSync(a[0], 'utf8') }), { mode: 0o600 });
+} else if (cmd === 'strays') {
+    const [login, text, ...files] = a;
+    for (const f of files) {
+        const j = rj(f);
+        for (const c of Array.isArray(j) ? j : []) {
+            if (isObj(c) && isObj(c.user) && c.user.login === login && typeof c.body === 'string' && c.body.startsWith(text) && !c.body.includes('<!-- himmel:evidence-') && Number.isInteger(c.id)) process.stdout.write(`${c.id}\n`);
+        }
+    }
 } else if (cmd === 'attach-id') {
     const x = /#issuecomment-([0-9]+)\s*$/.exec(readFileSync(a[0], 'utf8'));
     if (!x) process.exit(1);
@@ -444,8 +455,10 @@ if (op === 'pr_view') {
     const h = createHash('sha256').update(readFileSync(a[2])).digest('hex');
     const url = `https://github.com/user-attachments/assets/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
     const html = `https://github.com/${a[0]}/pull/${a[1]}#issuecomment-${id}`;
-    list.push({ id, body: faults.attach_no_url ? 'upload placeholder' : `upload placeholder\n\n${url}`, user: { login: user.login }, author_association: user.author_association || 'MEMBER', html_url: html });
+    const lead = 'Uploading the side-by-side video for the evidence comment.';
+    list.push({ id, body: faults.attach_no_url ? lead : `${lead}\n\n${url}`, user: { login: user.login }, author_association: user.author_association || 'MEMBER', html_url: html });
     wr('comments.json', list);
+    if (faults.attach_lost) die('connection lost after the upload', 1);
     process.stdout.write(`${html}\n`);
 } else if (op === 'comment_delete') {
     const list = rd('comments.json') || [];
@@ -520,7 +533,7 @@ tp() {
         comment_patch) "$GH_BIN" api -X PATCH "repos/$1/issues/comments/$2" --input "$3" 2>"$errf" ;;
         comment_get) "$GH_BIN" api "repos/$1/issues/comments/$2" 2>"$errf" ;;
         attach_supported) local help_text; help_text="$("$GH_BIN" pr comment --help 2>"$errf")" && [[ $help_text == *--attach* ]] ;;
-        attach_comment) "$GH_BIN" pr comment "$2" --repo "$1" --body "Uploading the side-by-side video for the evidence comment." --attach "$3" 2>"$errf" ;;
+        attach_comment) "$GH_BIN" pr comment "$2" --repo "$1" --body "$ATTACH_BODY" --attach "$3" 2>"$errf" ;;
         comment_delete) "$GH_BIN" api -X DELETE "repos/$1/issues/comments/$2" 2>"$errf" ;;
     esac
 }
@@ -567,17 +580,39 @@ if [ "${#missing[@]}" -gt 0 ]; then
     tp release_upload "$tag" "$host" "${missing[@]}" >/dev/null || tfail release_upload
 fi
 
-nj final "$snap" "$run/final/EVIDENCE.final.md" 2>"$errf" || { reject "placeholder"; }
+o="$(nj final "$snap" "$run/final/EVIDENCE.final.md" 2>&1)" || relay "$o" 1
 [ "$(nj sha "$snap/manifest.json")" = "$SNAPSHOT_MANIFEST_SHA256" ] || reject "hash-mismatch manifest.json"
 bash "$ROOT/scripts/evidence/gate.sh" "$snap" --final-body "$run/final/EVIDENCE.final.md" --report "$run/final/gate.json"; rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 
+tp user > "$run/scratch/user.json" || tfail user
+login="$(nj login "$run/scratch/user.json")" || tfail user
+pages=()
+fetch_comments() {
+    local page=1
+    pages=()
+    while [ "$page" -le 10 ]; do
+        tp comments "$slug" "$pr" "$page" > "$run/scratch/comments.$page.json" || tfail comments
+        pages+=("$run/scratch/comments.$page.json")
+        [ "$(nj count "$run/scratch/comments.$page.json")" -ge 100 ] || break
+        page=$((page + 1))
+    done
+}
+sweep_attach() {
+    local id
+    fetch_comments
+    for id in $(nj strays "$login" "$ATTACH_BODY" "${pages[@]}"); do
+        tp comment_delete "$slug" "$id" >/dev/null || tfail comment_delete
+    done
+}
+fetch_comments
+cid="$(nj pick "$login" "${pages[@]}")"
 tid=""
 if tp attach_supported; then
     if o="$(tp attach_comment "$slug" "$pr" "$upload/before-after.mp4")" && tid="$(printf '%s\n' "$o" | nj attach-id /dev/stdin)" && [ -n "$tid" ]; then
         tid_pending="$tid"
         if tp comment_get "$slug" "$tid" > "$run/scratch/attach.json" && inline="$(nj attach-url "$run/scratch/attach.json")" && [ -n "$inline" ]; then
-            nj final "$snap" "$run/final/EVIDENCE.final.md" "$inline" 2>"$errf" || reject "placeholder"
+            o="$(nj final "$snap" "$run/final/EVIDENCE.final.md" "$inline" 2>&1)" || relay "$o" 1
             bash "$ROOT/scripts/evidence/gate.sh" "$snap" --final-body "$run/final/EVIDENCE.final.md" --report "$run/final/gate.json"; rc=$?
             [ "$rc" -eq 0 ] || exit "$rc"
             printf 'EVIDENCE-INLINE %s\n' "$inline" >&2
@@ -587,23 +622,14 @@ if tp attach_supported; then
             printf 'EVIDENCE-INLINE unavailable, using the release link\n' >&2
         fi
     else
+        sweep_attach
+        tid=""
         printf 'EVIDENCE-INLINE unavailable, using the release link\n' >&2
     fi
 else
     printf 'EVIDENCE-INLINE unavailable, using the release link\n' >&2
 fi
 
-tp user > "$run/scratch/user.json" || tfail user
-login="$(nj login "$run/scratch/user.json")" || tfail user
-page=1
-pages=()
-while [ "$page" -le 10 ]; do
-    tp comments "$slug" "$pr" "$page" > "$run/scratch/comments.$page.json" || tfail comments
-    pages+=("$run/scratch/comments.$page.json")
-    [ "$(nj count "$run/scratch/comments.$page.json")" -ge 100 ] || break
-    page=$((page + 1))
-done
-cid="$(nj pick "$login" "${pages[@]}")"
 nj comment-json "$run/final/EVIDENCE.final.md" "$run/final/comment.json" || reject "comment-failed"
 if [ -n "$tid" ] && [ -z "$cid" ]; then
     cid="$tid"

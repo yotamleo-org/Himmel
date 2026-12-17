@@ -658,6 +658,21 @@ tgh
 if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-REFUSED transport-error comment_patch' <<<"$OUT" && [ "$(ncomments)" -eq 0 ]; then pass "(k8) a failure after the attach upload removes the upload comment, leaving no stray comment"; else bad "(k8) cleanup after failure (rc=$RC; comments=$(ncomments); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 clean "(k8) cleanup"
 
+reset; mkgh kg; attach_on; mt_ok kg
+printf '{"attach_lost":true}\n' > "$GH/faults.json"
+tgh
+if [ "$RC" -eq 0 ] && [ "$(opcount comment_delete)" -eq 1 ] && [ "$(ncomments)" -eq 1 ] && [ "$(opcount comment_post)" -eq 1 ]; then pass "(k9) an upload whose response was lost is found by its text and deleted, leaving one comment"; else bad "(k9) lost upload response (rc=$RC; comments=$(ncomments) delete=$(opcount comment_delete); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+for ak in on off; do
+    reset; mkgh kh; [ "$ak" = off ] || attach_on; mt_ok kh
+    UA_LINE='https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000000'
+    awk -v u="$UA_LINE" '/^\*\*Not shown:\*\*/ { print u; print "" } { print }' "$B/EVIDENCE.md" > "$B/EVIDENCE.new" && mv "$B/EVIDENCE.new" "$B/EVIDENCE.md"
+    tgh
+    refused "(k10) attach $ak: an attachment URL already in the bundle's comment text refuses with inline-url" 1 inline-url
+    [ "$(opcount comment_post)" -eq 0 ] && [ "$(ncomments)" -eq 0 ] && pass "(k10) attach $ak: nothing was posted" || bad "(k10) attach $ak posted (comments=$(ncomments))"
+done
+clean "(k10) foreign attachment url"
+
 reset; mkgh k2; mt_ok k2
 tgh_nr
 [ "$RC" -eq 0 ] && pass "(k) a full publish succeeds with the default scratch root" || bad "(k) norun publish (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"

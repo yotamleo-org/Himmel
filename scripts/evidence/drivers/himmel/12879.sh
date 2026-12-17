@@ -14,15 +14,16 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12879.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 
 clip() { ffmpeg -v error -y -f lavfi -i "color=c=$1:s=1920x1080:d=$2:r=8" -c:v libx264 -pix_fmt yuv420p "$3"; }
-if ! clip red 3 "$w/before.mp4" || ! clip green 1 "$w/after.mp4"; then echo "setup: could not make the two clips"; exit 2; fi
-echo "1. two recordings: Before is 3 s of red, After is 1 s of green, both 1920x1080"
+if ! clip red 3 "$w/before.mp4" || ! clip blue 0.5 "$w/a1.mp4" || ! clip green 0.5 "$w/a2.mp4" || ! ffmpeg -v error -y -i "$w/a1.mp4" -i "$w/a2.mp4" -filter_complex "[0:v][1:v]concat=n=2:v=1[v]" -map "[v]" -c:v libx264 -pix_fmt yuv420p "$w/after.mp4"; then echo "setup: could not make the two clips"; exit 2; fi
+echo "1. two recordings: Before is 3 s of red, After is 0.5 s of blue then 0.5 s of green, both 1920x1080"
 
 echo "2. build the side-by-side video with compose.mjs"
-out="$(EVIDENCE_COMPOSE_AS_LIBRARY=1 node --input-type=module -e '
-const m = await import(process.argv[2]);
+out="$(EVIDENCE_COMPOSE_AS_LIBRARY=1 D_COMPOSE="$compose" D_B="$w/before.mp4" D_A="$w/after.mp4" D_O="$w/ba.mp4" node --input-type=module -e '
+const e = process.env;
+const m = await import(e.D_COMPOSE);
 if (typeof m.sideBySide !== "function") { console.log("compose.mjs has no side-by-side builder"); process.exit(3); }
-try { m.sideBySide(process.argv[3], process.argv[4], process.argv[5]); } catch (e) { console.log(String(e.message || e)); process.exit(4); }
-' driver "$compose" "$w/before.mp4" "$w/after.mp4" "$w/ba.mp4" 2>/dev/null)"
+try { m.sideBySide(e.D_B, e.D_A, e.D_O); } catch (x) { console.log(String(x.message || x)); process.exit(4); }
+' 2>&1)"
 rc=$?
 if [ "$rc" -ne 0 ] || [ ! -s "$w/ba.mp4" ]; then
     echo "   exit code $rc: ${out:-no message}"
@@ -44,7 +45,7 @@ fi
 
 px() { ffmpeg -v error -nostdin -sseof -0.2 -i "$w/ba.mp4" -frames:v 1 -vf "format=rgb24,crop=1:1:$1:$2" -f rawvideo - | od -An -tu1 | tr -s ' ' | sed 's/^ //'; }
 left="$(px 640 400)"; right="$(px 1920 400)"
-echo "4. in the last 0.2 s, the Before half is rgb $left and the After half, which ended 2 s earlier, is rgb $right"
+echo "4. in the last 0.2 s, the Before half is rgb $left and the After half, which ended 2 s earlier and went blue then green, is rgb $right"
 read -r lr lg _ <<<"$left"
 read -r rr rg _ <<<"$right"
 if [ "${lr:-0}" -lt 200 ] || [ "${lg:-255}" -gt 60 ]; then

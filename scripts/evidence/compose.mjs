@@ -468,4 +468,4 @@ function main() {
 
 export { sideBySide };
 
-if (process.env.EVIDENCE_COMPOSE_AS_LIBRARY !== '1') process.exitCode = main();
+if (process.env.EVIDENCE_COMPOSE_AS_LIBRARY !== '1' || process.argv.length > 2) process.exitCode = main();
