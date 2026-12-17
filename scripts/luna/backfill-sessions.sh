@@ -110,6 +110,7 @@ HERMES_FINALIZE=false
 HERMES_PROFILES=()
 
 PROGRESS_EVERY="${BACKFILL_PROGRESS_EVERY:-50}"
+PROGRESS_SECS="${BACKFILL_PROGRESS_SECS:-10}"
 
 if [ -n "${HOME:-}" ]; then
     _HOME="$HOME"
@@ -552,7 +553,7 @@ _vault_set_build() {
     local sessions_dir="$vault_root/sessions"
     [ -d "$sessions_dir" ] || return 0
     { find "$sessions_dir" -type f -name '*.md' \
-        -exec grep -h '^session_id: ' {} + ; } 2>/dev/null \
+        -exec grep -ah '^session_id: ' {} + ; } 2>/dev/null \
         | sed 's/^session_id: //' > "$setf"
     if [ ! -s "$setf" ] \
         && [ -n "$(find "$sessions_dir" -type f -name '*.md' 2>/dev/null | head -n 1)" ]; then
@@ -1159,6 +1160,8 @@ CNT_ORPHANED=0
 CNT_UNDERMIN=0
 CNT_HUSK=0
 CNT_SCOPE=0
+CNT_UNRESOLVED=0
+CNT_UNPARSED=0
 
 CNT_CLAUDE_NEW=0; CNT_CLAUDE_LEDGER=0; CNT_CLAUDE_INVAULT=0; CNT_CLAUDE_OPTOUT=0
 CNT_CLAUDE_ORPHANED=0; CNT_CLAUDE_UNDERMIN=0; CNT_CLAUDE_HUSK=0; CNT_CLAUDE_SCOPE=0
@@ -1183,6 +1186,7 @@ _bump_counter() {
         undermin) CNT_UNDERMIN=$((CNT_UNDERMIN + d)) ;;
         husk)     CNT_HUSK=$((CNT_HUSK + d)) ;;
         scope)    CNT_SCOPE=$((CNT_SCOPE + d)) ;;
+        unresolved) CNT_UNRESOLVED=$((CNT_UNRESOLVED + d)) ;;
     esac
     case "${h}:${f}" in
         claude:new)      CNT_CLAUDE_NEW=$((CNT_CLAUDE_NEW + d)) ;;
@@ -1220,6 +1224,75 @@ _bump_counter() {
     esac
 }
 
+EARLY_CHECK="${BACKFILL_EARLY_CHECK:-1}"
+EARLY_CWD=""
+EARLY_CWD_OK=0
+EARLY_VAULT_ROOT=""
+EARLY_VAULT_HASH=""
+LAST_FOLDER=""
+LAST_FOLDER_RC=0
+
+_early_resolve_cwd() {
+    local cwd cwd_raw="$1" repo_config="" git_top="" cfg_arg vault_root
+    EARLY_VAULT_ROOT=""
+    EARLY_VAULT_HASH=""
+    cwd="$(_norm_path "$cwd_raw")"
+    _path_is_valid_abs "$cwd" || return 1
+    _folder_is_allowed "$cwd" || return 1
+    if _cwd_is_opted_out "$cwd"; then
+        return 1
+    fi
+    if [ -d "$cwd" ]; then
+        _should_include_repo "$cwd" || return 1
+        git_top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || true)"
+        if [ -f "$cwd/.claude/end-session-wiki.json" ]; then
+            repo_config="$cwd/.claude/end-session-wiki.json"
+        elif [ -n "$git_top" ] && [ -f "$git_top/.claude/end-session-wiki.json" ]; then
+            repo_config="$git_top/.claude/end-session-wiki.json"
+        fi
+    else
+        [ "$INCLUDE_ORPHANED" = "true" ] || return 1
+    fi
+    cfg_arg="/backfill-no-config-placeholder"
+    [ -n "$repo_config" ] && [ -r "$repo_config" ] && cfg_arg="$repo_config"
+    vault_root="$(resolve_vault_root "$cfg_arg" "$VAULT_REGISTRY" "$DRY_RUN")"
+    [ -n "$vault_root" ] || return 1
+    # shellcheck disable=SC2088
+    case "$vault_root" in "~/"*) vault_root="$_HOME/${vault_root#\~/}" ;; esac
+    EARLY_VAULT_ROOT="$vault_root"
+    EARLY_VAULT_HASH="$(_vault_hash "$vault_root")"
+}
+
+_early_probe() {
+    local jl="$1" cwd_raw
+    cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"  # read-sink-ok: a transcript path from the scanned projects folder, only its first 64 KB is read
+    cwd_raw="${cwd_raw#\"cwd\":\"}"
+    cwd_raw="${cwd_raw%\"}"
+    [ -n "$cwd_raw" ] || return 1
+    if [ "$cwd_raw" != "$EARLY_CWD" ]; then
+        EARLY_CWD="$cwd_raw"
+        EARLY_CWD_OK=0
+        if _early_resolve_cwd "$cwd_raw"; then
+            EARLY_CWD_OK=1
+        fi
+    fi
+    [ "$EARLY_CWD_OK" = "1" ]
+}
+
+_early_captured() {
+    local session_id="$1"
+    if { [ -f "$STATE_FILE" ] && grep -qxF -- "${EARLY_VAULT_HASH}:${session_id}" "$STATE_FILE" 2>/dev/null; } \
+        || _seen_in_run_has "$EARLY_VAULT_HASH" "$session_id"; then
+        _bump_counter claude ledger 1
+    else
+        _vault_set_build "$EARLY_VAULT_ROOT" "$EARLY_VAULT_HASH"
+        _vault_set_has "$EARLY_VAULT_HASH" "$session_id" || return 1
+        _bump_counter claude invault 1
+        _ledger_add "$EARLY_VAULT_ROOT" "$session_id"
+    fi
+    CNT_UNPARSED=$((CNT_UNPARSED + 1))
+}
+
 _process_one() {
     local harness="$1" jl="$2" root_dir="" jl_dir="" parent_id=""
 
@@ -1241,6 +1314,24 @@ _process_one() {
 
     jl_dir="${jl%/*}"
     [ -n "$jl_dir" ] || jl_dir="/"
+    if [ "$jl_dir" != "$LAST_FOLDER" ]; then
+        LAST_FOLDER="$jl_dir"
+        LAST_FOLDER_RC=0
+        _folder_is_allowed "$jl_dir" || LAST_FOLDER_RC=1
+    fi
+    if [ "$LAST_FOLDER_RC" -ne 0 ]; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
+    if [ "$harness" = "claude" ] && [ "$EARLY_CHECK" = "1" ]; then
+        local early_id="${jl##*/}"
+        early_id="${early_id%.jsonl}"
+        if [ -n "$early_id" ] && _early_probe "$jl" && _early_captured "$early_id"; then
+            return 0
+        fi
+    fi
+
     parent_id="$(python3 -I -c 'import os, stat, sys
 st = os.lstat(sys.argv[1])
 if not stat.S_ISDIR(st.st_mode):
@@ -1249,11 +1340,6 @@ print(f"{st.st_dev}:{st.st_ino}")' "$jl_dir" 2>/dev/null)" || {
         _bump_counter "$harness" scope 1
         return 0
     }
-
-    if ! _folder_is_allowed "$jl_dir"; then
-        _bump_counter "$harness" scope 1
-        return 0
-    fi
 
     if [ "$harness" = "antigravity" ]; then
         if ! _agy_profile_allowed "$jl"; then
@@ -1424,6 +1510,7 @@ EOF
     vault_root="$(resolve_vault_root "$cfg_arg" "$VAULT_REGISTRY" "$DRY_RUN")"
     if [ -z "$vault_root" ]; then
         printf 'backfill: skipped %s (vault unresolved)\n' "$session_id" >&2
+        _bump_counter "$harness" unresolved 1
         return 0
     fi
     # shellcheck disable=SC2088
@@ -1944,12 +2031,21 @@ fi
 
 _collect_all_entries > "$TMP_JSONL_LIST" || exit 1
 
+_total_entries="$(tr -cd '\0' < "$TMP_JSONL_LIST" | wc -c | tr -d ' ')"
+_done_entries=0
+_last_progress=$SECONDS
+
 while IFS= read -r -d '' entry; do
     [ -n "$entry" ] || continue
     _entry_harness="${entry%%|*}"
     _entry_path="${entry#*|}"
     [ -n "$_entry_path" ] || continue
     _process_one "$_entry_harness" "$_entry_path"
+    _done_entries=$((_done_entries + 1))
+    if [ "$PROGRESS_SECS" -ge 0 ] 2>/dev/null && [ $((SECONDS - _last_progress)) -ge "$PROGRESS_SECS" ]; then
+        _last_progress=$SECONDS
+        printf 'backfill: progress %d/%d files, new=%d\n' "$_done_entries" "$_total_entries" "$CNT_NEW" >&2
+    fi
 done < "$TMP_JSONL_LIST"
 
 if [ "$SRC_HERMES" = true ]; then
@@ -1974,6 +2070,8 @@ if [ "$SRC_HERMES" = "true" ]; then
 fi
 printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
     "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE"
+printf 'backfill: outcomes captured=%d under-length=%d empty=%d out-of-scope=%d opted-out=%d unresolved=%d orphaned=%d new=%d unparsed=%d\n' \
+    "$((CNT_LEDGER + CNT_INVAULT))" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE" "$CNT_OPTOUT" "$CNT_UNRESOLVED" "$CNT_ORPHANED" "$CNT_NEW" "$CNT_UNPARSED"
 if [ "$CNT_MISSING_PROJECT" -gt 0 ]; then
     printf 'backfill: project folder not found for %d --project path(s); the counts above exclude them (paths in the warnings)\n' \
         "$CNT_MISSING_PROJECT"
