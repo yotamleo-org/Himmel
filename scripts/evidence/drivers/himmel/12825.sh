@@ -13,6 +13,8 @@ sys.path.insert(0, "scripts/lib")
 import vmsdk
 
 reg = json.load(open("scripts/lib/vms.json"))
+if "ubuntu_new" not in reg:
+    sys.exit("registry lost ubuntu_new")
 gone = sorted(n for n, s in reg.items() if n in ("win2", "win11_base_himmel") or "kind" in s)
 if gone:
     sys.exit(f"retired rows still registered: {gone}")
