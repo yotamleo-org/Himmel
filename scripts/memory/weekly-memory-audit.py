@@ -21,12 +21,12 @@ import sys
 SECRET_NAME_RE = re.compile(
     r"secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)")
 PRIVATE_META_RE = re.compile(
-    r"health|medic|doctor|therap|diagnos|symptom|illness|disease|surgery|prescription|"
-    r"hospital|clinic|wellbeing|well-being|mental|"
-    r"money|financ|bank|salary|payroll|\btax(es)?\b|invoice|mortgage|\bloan|\bdebt|"
-    r"credit[ -]?card|invest|savings|\bpension|\bincome|\bwage", re.I)
+    r"\bhealth(?![ -]?check)|medic|doctor'?s? (appointment|visit)|therap|diagnos(is|ed)\b|illness|disease|surgery|prescription|"
+    r"hospital|clinic|wellbeing|well-being|\bmental\b|"
+    r"money|financ|bank(ing| account| transfer| statement)|salary|payroll|\btax(es)?\b|invoice|mortgage|\bloan|\bdebt|"
+    r"credit[ -]?card|\binvest(ing|ments?|ors?)\b|savings|\bpension|\bincome|\bwage", re.I)
 PRIVATE_BODY_RE = re.compile(
-    r"diagnos(is|ed)|prescription|medication|therapist|symptom|medical|\bsalary\b|payroll|"
+    r"diagnos(is|ed)|prescription|medication|therapist|medical|\bsalary\b|payroll|"
     r"mortgage|bank account|\biban\b|credit[ -]?card|tax return|\bsurgery\b", re.I)
 VERDICTS = ("wrong", "outdated", "contradiction", "ok")
 HEADER = ["note", "line", "verdict", "evidence", "proposed_new_line", "action"]

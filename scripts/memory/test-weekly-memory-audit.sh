@@ -102,6 +102,7 @@ note prod-env-keys.md 2020-01-02 'SECRETMARK-B'
 note health-log.md 2020-01-03 'HEALTHMARK-A'
 printf -- '---\nname: finance-q3\ndescription: quarterly money notes\nverified: 2020-01-04\n---\n\nMONEYMARK-A\n' > "$MEM/budget-q3.md"
 note neutral-name.md 2020-01-05 'BODYMARK-A my salary is high and my medication changed'
+printf -- '---\nname: bank-monitor\ndescription: investigate the incremental diagnostics healthcheck\nverified: 2020-01-06\n---\n\nORDINARYMARK-A\n' > "$MEM/bank-monitor.md"
 out="$(run --billed --slice-size 3 2>&1)"; rc=$?
 assert_rc "privacy run" 0 "$rc"
 p="$(cat "$STUB/prompt.1")"
@@ -109,6 +110,7 @@ for m in SECRETMARK-A SECRETMARK-B HEALTHMARK-A MONEYMARK-A BODYMARK-A; do ok "n
 ok "secret-named notes counted" has "$out" "skipped_secret=2"
 ok "health and money notes counted" has "$out" "skipped_private=3"
 ok "the slice still fills with ordinary notes" has "$p" "NOTE a-oldest.md"
+ok "an engineering note that shares a word with a private one is still sent" has "$p" "ORDINARYMARK-A"
 
 fresh
 envelope '{"rows":[
