@@ -519,7 +519,7 @@ tp() {
         comment_post) "$GH_BIN" api -X POST "repos/$1/issues/$2/comments" --input "$3" 2>"$errf" ;;
         comment_patch) "$GH_BIN" api -X PATCH "repos/$1/issues/comments/$2" --input "$3" 2>"$errf" ;;
         comment_get) "$GH_BIN" api "repos/$1/issues/comments/$2" 2>"$errf" ;;
-        attach_supported) "$GH_BIN" pr comment --help 2>"$errf" | grep -q -e '--attach' ;;
+        attach_supported) local help_text; help_text="$("$GH_BIN" pr comment --help 2>"$errf")" && [[ $help_text == *--attach* ]] ;;
         attach_comment) "$GH_BIN" pr comment "$2" --repo "$1" --body "Uploading the side-by-side video for the evidence comment." --attach "$3" 2>"$errf" ;;
         comment_delete) "$GH_BIN" api -X DELETE "repos/$1/issues/comments/$2" 2>"$errf" ;;
     esac
