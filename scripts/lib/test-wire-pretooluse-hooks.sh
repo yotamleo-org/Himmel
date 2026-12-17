@@ -242,5 +242,30 @@ for hv in '[]' '"x"' '1'; do
   check "sessionend_nonobject_hooks_no_temp: hooks=$hv no temp left" "$([ -e "$sen.wirehooks.tmp" ] && echo yes || echo no)" "no"
 done
 
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+for how in pretooluse sessionend sessionstart; do
+  case "$how" in
+    pretooluse) wrun() { bash "$wire" "$1" /opt/himmel; } ;;
+    sessionend) wrun() { bash "$wire" --sessionend "$1" /opt/himmel; } ;;
+    sessionstart) wrun() { bash "$wire" --sessionstart "$1" /opt/himmel inject-initiative.sh; } ;;
+  esac
+  d="$td/writer-$how"; mkdir -p "$d"
+  printf '{"model":"x"}\n' > "$d/s.json"; chmod 640 "$d/s.json"
+  wrun "$d/s.json" >/dev/null 2>&1
+  check "$how: the settings file keeps its mode" "$(mode_of "$d/s.json")" "640"
+  check "$how: the write took effect" "$(jq -r '.model' "$d/s.json")" "x"
+  printf '{"model":"y"}\n' > "$d/p.json"; printf 'keep' > "$d/victim"
+  ln -s "$d/victim" "$d/p.json.wirehooks.tmp"
+  wrun "$d/p.json" >/dev/null 2>&1
+  check "$how: a planted temp-name link is not written through" "$(cat "$d/victim")" "keep"
+  check "$how: a planted temp-name link does not stop the write" "$(jq -r '.model' "$d/p.json")" "y"
+  check "$how: no temp file is left beside the settings" "$(find "$d" -maxdepth 1 -name '.prim-write.*' | wc -l | tr -d ' ')" "0"
+  printf '{"model":"z"}\n' > "$d/real.json"; ln -s "$d/real.json" "$d/l.json"
+  wrun "$d/l.json" >/dev/null 2>&1; rc=$?
+  check "$how: a symlinked settings file is refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
+  check "$how: a symlinked settings file is not written through" "$(jq -c . "$d/real.json")" '{"model":"z"}'
+  check "$how: the symlink itself is left in place" "$([ -L "$d/l.json" ] && echo link || echo replaced)" "link"
+done
+
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

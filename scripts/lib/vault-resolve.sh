@@ -47,6 +47,46 @@ _vault_name_valid() {
   return 0
 }
 
+_vault_norm() {
+  local p="$1"
+  # shellcheck disable=SC2088  # the "~/" is a literal case-pattern, not an expansion
+  case "$p" in "~/"*) p="${HOME:-}/${p#\~/}" ;; esac
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  printf '%s' "$p"
+}
+
+_vault_config_tracked() {
+  command -v git >/dev/null 2>&1 || return 1
+  git -C "$(dirname "$1")" ls-files --error-unmatch -- "$(basename "$1")" >/dev/null 2>&1
+}
+
+_vault_path_ok() {
+  local p="$1" config="$2" registry="$3" dry_run="$4" n v rest
+  case "/$p/" in */../*) return 1 ;; esac
+  _vault_config_tracked "$config" || return 0
+  n="$(_vault_norm "$p")"
+  case "$n" in /* | [A-Za-z]:[/\\]*) ;; *) return 1 ;; esac
+  if [ -n "${LUNA_VAULT_PATH:-}" ] && [ "$n" = "$(_vault_norm "$LUNA_VAULT_PATH")" ]; then
+    return 0
+  fi
+  if [ -r "$registry" ]; then
+    while IFS= read -r v; do
+      [ -n "$v" ] && [ "$n" = "$(_vault_norm "$v")" ] && return 0
+    done < <(_vault_debom "$registry" | jq -r '(.vaults // {}) | to_entries[] | .value | strings' 2>/dev/null)
+  fi
+  if [ -n "${HOME:-}" ]; then
+    case "$n" in
+      "$HOME/Documents/"*)
+        rest="${n#"$HOME/Documents/"}"
+        if _vault_name_valid "$rest" && { [ "$dry_run" = "true" ] || [ -d "$n/.obsidian" ]; }; then
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  return 1
+}
+
 resolve_vault_root() {
   local config="$1" registry="$2" dry_run="${3:-false}"
   local cfg_vault_path has_vault cfg_vault reg conv def
@@ -58,6 +98,7 @@ resolve_vault_root() {
 
   cfg_vault_path="$(_vault_jq "$config" 'if has("vault_path") then .vault_path else "" end | tostring')"
   if [ -n "$cfg_vault_path" ]; then
+    _vault_path_ok "$cfg_vault_path" "$config" "$registry" "$dry_run" || { printf ''; return 0; }
     printf '%s\n' "$cfg_vault_path"
     return 0
   fi

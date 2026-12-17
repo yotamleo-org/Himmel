@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -189,9 +190,12 @@ function restoreProfileLaneAllowlist(file, prior, writer) {
       fs.rmSync(file, { force: true });
       return;
     }
-    const tmp = `${file}.restore.${process.pid}`;
+    const tmp = `${file}.restore.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+    let mode = 0o644;
+    try { mode = fs.statSync(file).mode & 0o777; } catch { }
     try {
-      fs.writeFileSync(tmp, prior);
+      fs.writeFileSync(tmp, prior, { flag: 'wx', mode });
+      fs.chmodSync(tmp, mode);
       fs.renameSync(tmp, file);
     } catch (e) {
       try { fs.rmSync(tmp, { force: true }); } catch { }
@@ -653,6 +657,25 @@ function applyBehaviourConfig(values, opts = {}) {
   log(`himmelctl: behaviour config written to ${conf} (key names only; policy left untouched)`);
 }
 
+const SESSION_END_HOOK_SCRIPT = /scripts\/hooks\/end-session-wiki\.sh/;
+
+function sessionEndHookState(files) {
+  for (const file of files) {
+    let settings;
+    try {
+      settings = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      continue;
+    }
+    const groups = settings && settings.hooks && !Array.isArray(settings.hooks) ? settings.hooks.SessionEnd : null;
+    if (!Array.isArray(groups)) continue;
+    const found = groups.some((g) => g && Array.isArray(g.hooks)
+      && g.hooks.some((h) => h && typeof h.command === 'string' && SESSION_END_HOOK_SCRIPT.test(h.command)));
+    if (found) return { wired: true, file };
+  }
+  return { wired: false, file: files[0] || '' };
+}
+
 function buildSummary(answers, laneRows, opts) {
   const o = opts || {};
   const dryRun = Boolean(o.dryRun);
@@ -715,22 +738,31 @@ function buildSummary(answers, laneRows, opts) {
 
   const vaultMode = answers.vault && answers.vault.mode;
   const vaultPath = o.vaultPath || (answers.vault && answers.vault.path);
+  const hookUnwired = !dryRun && Boolean(o.sessionEndHook) && o.sessionEndHook.wired === false;
+  const hookClause = hookUnwired ? 'session end hook NOT set up (see the manual steps)' : 'session end hook wired';
   if (vaultMode === 'default-template') {
     if (o.vaultScaffolded === false) {
-      skipped.push(`luna vault — existing STAMPED vault reused at ${vaultPath}; no scaffolding ran (adopt.sh skips the copy when the destination exists); session end hook wired`);
+      skipped.push(`luna vault — existing STAMPED vault reused at ${vaultPath}; no scaffolding ran (adopt.sh skips the copy when the destination exists); ${hookClause}`);
     } else {
       actions.push(did(
-        `luna vault scaffolded from templates/luna-second-brain -> ${vaultPath}; session end hook wired`,
+        `luna vault scaffolded from templates/luna-second-brain -> ${vaultPath}; ${hookClause}`,
         `luna vault — would scaffold from templates/luna-second-brain -> ${vaultPath}; would wire the session end hook`,
       ));
     }
   } else if (vaultMode === 'existing') {
     actions.push(did(
-      `luna vault upgraded in place -> ${vaultPath}; session end hook wired`,
+      `luna vault upgraded in place -> ${vaultPath}; ${hookClause}`,
       `luna vault — would upgrade in place -> ${vaultPath}; would wire the session end hook`,
     ));
   } else {
     skipped.push('luna vault — you answered vault=none');
+  }
+  if (hookUnwired && (vaultMode === 'default-template' || vaultMode === 'existing')) {
+    manual.push({
+      what: `session end hook — NOT wired into ${o.sessionEndHook.file}; sessions in this repo are not captured to the vault`,
+      how: 'run `bash scripts/lib/wire-pretooluse-hooks.sh --sessionend <that settings file> <your himmel checkout>`, or re-run `himmelctl install`',
+      note: 'derived from the settings file on disk after the install, not from adopt.sh\'s own output; a settings file whose hooks key is not an object cannot carry the hook',
+    });
   }
 
   if (answers.handover && answers.handover.mode === 'external') {
@@ -1122,6 +1154,7 @@ module.exports = {
   phiChecklistLines,
   bridgePersistenceArtifact,
   buildSummary,
+  sessionEndHookState,
   summaryLines,
   CADENCE_REGISTRY,
   resolveCadenceDispositions,

@@ -392,6 +392,11 @@ copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
   run mkdir -p "$(dirname "$dest")" || return 1
+  if [ -L "$dest" ]; then
+    echo "  not replaced $f (the destination is a symlink; left untouched, nothing written through it)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   if [ -f "$dest" ]; then
     op=replace
     if [[ $DRY_RUN -eq 1 ]]; then
@@ -453,7 +458,7 @@ copy_recorded() {
 
 copy_refused_exit() {
   [ "${#COPY_REFUSED[@]}" -eq 0 ] && return 0
-  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be backed up and were left untouched:" >&2
+  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be replaced safely (no backup possible, or the destination is a symlink) and were left untouched:" >&2
   printf '  %s\n' "${COPY_REFUSED[@]}" >&2
   exit 1
 }

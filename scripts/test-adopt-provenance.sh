@@ -158,6 +158,24 @@ grepq "$out" 'would replace scripts/worktree.sh (backed up to ' \
 [ "$(prov_sha "$p6proj/scripts/worktree.sh")" = "$p6sha" ] || fail "--dry-run changed the file"
 echo "ok: --dry-run reports would-replace"
 
+p7home="$work/p7-home"; mkdir -p "$p7home"
+p7led="$work/p7-ledger"
+p7proj="$work/p7-proj"; mkdir -p "$p7proj/scripts/hooks"
+printf 'outside-owned\n' > "$work/p7-victim"
+ln -s "$work/p7-victim" "$p7proj/scripts/worktree.sh"
+ln -s "$work/p7-dangling" "$p7proj/scripts/hooks/block-edit-on-main.sh"
+set +e
+out=$(HOME="$p7home" HIMMEL_PROVENANCE_DIR="$p7led" bash "$adopt" --profile core --scope project --target "$p7proj" 2>&1); rc=$?
+set -e
+[ "$(cat "$work/p7-victim")" = "outside-owned" ] || fail "S7: a symlink at a copy destination was written through to its target: $out"
+[ ! -e "$work/p7-dangling" ] || fail "S7: a dangling symlink at a copy destination was written through and created its target: $out"
+[ -L "$p7proj/scripts/worktree.sh" ] && [ -L "$p7proj/scripts/hooks/block-edit-on-main.sh" ] || fail "S7: the destination symlinks were replaced: $out"
+[ "$rc" -ne 0 ] || fail "S7: adopt exited 0 although it refused copy destinations: $out"
+grepq "$out" 'not replaced.*scripts/worktree.sh.*symlink' || fail "S7: the refused symlink destination is not listed: $out"
+grepq "$out" 'not replaced.*scripts/hooks/block-edit-on-main.sh.*symlink' || fail "S7: the refused dangling symlink destination is not listed: $out"
+[ -f "$p7proj/scripts/hooks/block-read-secrets.sh" ] || fail "S7: the other portable files were not copied"
+echo "ok: S7 a symlink at a copy destination is refused, listed and never written through"
+
 p4gate="$work/p4-gate"; mkdir -p "$p4gate/scripts/hooks"
 HOME="$p4home" git -C "$p4gate" init -q
 printf '#!/bin/sh\necho user-owned gate\n' > "$p4gate/scripts/hooks/check-commit-msg.sh"
