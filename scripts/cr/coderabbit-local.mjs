@@ -2,7 +2,7 @@
 // CLI: coderabbit-local.mjs [--base <ref>]; exit 0 pass or judge-dispositioned, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -156,11 +156,12 @@ function writeJson(file, value) {
 }
 
 function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) return true;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return e.code === 'EPERM';
+    return e.code !== 'ESRCH';
   }
 }
 
@@ -206,6 +207,73 @@ function reviewSnapshot(cli, args, root, head, stateDir) {
   } finally {
     git(root, ['worktree', 'remove', '--force', dir]);
     git(root, ['branch', '-q', '-D', branch]);
+  }
+}
+
+const SNAPSHOT_RE = /^snapshot-([0-9a-f]{12}-(\d+)-\d+)$/;
+
+function held(dir) {
+  if (process.platform !== 'linux') return false;
+  const within = (link) => {
+    try {
+      const target = readlinkSync(link);
+      return target === dir || target.startsWith(`${dir}/`);
+    } catch {
+      return false;
+    }
+  };
+  let pids;
+  try { pids = readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch { return true; }
+  return pids.some((pid) => {
+    if (within(`/proc/${pid}/cwd`) || within(`/proc/${pid}/root`)) return true;
+    try { return readdirSync(`/proc/${pid}/fd`).some((fd) => within(`/proc/${pid}/fd/${fd}`)); } catch { return false; }
+  });
+}
+
+function reapSnapshot(root, dir, tag) {
+  if (!lstatSync(dir).isDirectory() || held(dir)) return;
+  let tracked = true;
+  try { lstatSync(join(dir, '.git')); } catch (e) { if (e.code !== 'ENOENT') throw e; tracked = false; }
+  let owner = null;
+  if (tracked) {
+    owner = gitCommonDir(dir);
+    if (owner === null) throw new Error('cannot find the repository that owns it');
+    const list = git(owner, ['worktree', 'list', '--porcelain', '-z']);
+    if (list === null) throw new Error('cannot list worktrees');
+    if (!list.split('\0').includes(`worktree ${dir}`)) owner = null;
+  }
+  if (owner === null) {
+    rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+  if (git(owner, ['worktree', 'remove', '--force', dir]) === null) throw new Error('git worktree remove failed');
+  const branch = `coderabbit-local/${tag}`;
+  if (!branchExists(owner, branch)) return;
+  if (git(owner, ['branch', '-q', '-D', branch]) === null) throw new Error(`cannot delete ${branch}`);
+}
+
+export function branchExists(repo, branch) {
+  try {
+    gitClean(['-C', repo, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { stdio: 'ignore' });
+    return true;
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw new Error(`cannot look up ${branch}: ${e.message}`);
+  }
+}
+
+function reapSnapshots(root, stateDir) {
+  const warn = (name, e) => process.stderr.write(`coderabbit-local: could not reap ${name}: ${e?.message ?? e}\n`);
+  try {
+    if (!lstatSync(stateDir).isDirectory()) throw new Error('the state directory is not a real directory');
+    const base = realpathSync(stateDir);
+    for (const name of readdirSync(base)) {
+      const match = SNAPSHOT_RE.exec(name);
+      if (!match || alive(Number(match[2]))) continue;
+      try { reapSnapshot(root, join(base, name), match[1]); } catch (e) { warn(name, e); }
+    }
+  } catch (e) {
+    warn(stateDir, e);
   }
 }
 
@@ -313,6 +381,7 @@ function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit',
   const lock = join(stateDir, 'review.lock');
   if (!takeLock(lock)) return result('unavailable', 'busy', ids);
   try {
+    reapSnapshots(root, stateDir);
     const raced = cached();
     if (raced) return raced;
     const cooldownFile = join(stateDir, 'cooldown.json');
