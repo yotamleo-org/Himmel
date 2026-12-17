@@ -4,7 +4,8 @@
 # mutate: scripts/eval/cache-health.py:319
 set -u
 
-w="$(mktemp -d "${TMPDIR:?}/ev-cache.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+. scripts/lib/prim.sh
+w="$(tmpdir)" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; }
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home"
 mkdir -p "$HOME" "$w/proj/p/s0/subagents" || { echo "EVIDENCE-CLAIM fails: no scratch directories"; exit 1; }
@@ -79,7 +80,7 @@ with open(files[1], "a") as f:
     f.write(row(9, 0))
 os.utime(files[1], (now, now))
 grown_open, grown = check("third run")
-if grown_open < 1 or grown["overall"]["tokens"] <= first["overall"]["tokens"]:
+if grown_open != 1 or grown["overall"]["tokens"] <= first["overall"]["tokens"]:
     bad.append("grown-file-missed")
 
 if bad:
