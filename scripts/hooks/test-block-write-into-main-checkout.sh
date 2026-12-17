@@ -954,10 +954,18 @@ check_both "11798 r3 bash -c 'source <primary>/git-x.sh' from primary allows (on
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
 check_both "11798 r3 bash -c '. <primary>/git-x.sh' from primary allows (one clause, only safe bytes)" allow \
     "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh'" "$FIX/primary")"
-check_both "11798 ctl bash -c 'source <primary>/git-x.sh && fn' keeps the base every-token check (a separator in the body)" block \
+check_both "11798 r3 bash -c 'source <primary>/git-x.sh && fn' from primary allows (a bare word names a function, no operand)" allow \
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x'" "$FIX/primary")"
-check_both "11798 ctl bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' keeps the base every-token check (a separator in the body)" block \
+check_both "11798 r3 ctl bash -c 'source <primary>/git-x.sh && fn <primary>/f' denies (the word has an operand)" block \
+    "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x $FIX/primary/f'" "$FIX/primary")"
+check_both "11798 r3 ctl bash -c 'source <primary>/git-x.sh && cp a <primary>/f' denies" block \
+    "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && cp a $FIX/primary/f'" "$FIX/primary")"
+check_both "11798 r2 bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' from primary allows" allow \
     "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 ctl bash -c 'TIMEFORMAT=%R; for ...; do time cp a <primary>/f; done' denies" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time cp a '"$FIX"'/primary/f; done'\''' "$FIX/primary")"
+check_both "11798 r2 ctl bash -c 'TIMEFORMAT=%R; cp a <primary>/f' denies" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT=%R; cp a '"$FIX"'/primary/f'\''' "$FIX/primary")"
 mkdir -p "$FIX/scratch11798"
 _sed11798="sed -i 's/a/b/' f1.sh"  # gnu-ok: command text under test, never run
 check_both "11798 r8 cd scratch; in-place sed; grep (session cwd primary) allows" allow \
@@ -978,8 +986,10 @@ check_both "11798 ctl bash -c 'FOO+=x test -e <primary>/git-b' from primary keep
     "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'TIMEFORMAT+=%R time sleep 0' from primary keeps the base value check" block \
     "$(_j11798 "bash -c 'TIMEFORMAT+=%R time sleep 0'" "$FIX/primary")"
-check_both "11798 ctl bash -c 'TIMEFORMAT=\"%R wall\"; ...' keeps the base every-token check (a quote in the body skips no token)" block \
-    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 bash -c 'TIMEFORMAT=\"%R wall %U user %S sys\"; for ...; do time sleep 0; done' from primary allows (a quoted value is one word)" allow \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall %U user %S sys"; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
+check_both "11798 r2 ctl bash -c 'TIMEFORMAT=\"%R wall\"; cp a <primary>/f' denies (a quote in the body skips no operand)" block \
+    "$(_j11798 'bash -c '\''TIMEFORMAT="%R wall"; cp a '"$FIX"'/primary/f'\''' "$FIX/primary")"
 check_both "11798 ctl bash -c 'T=\"x tee primary/git-f\"; T=x tee primary/git-f' (an equal quoted value elsewhere must not hide the write) denies" block \
     "$(_j11798 "bash -c 'T=\"x tee $FIX/primary/git-f\"; T=x tee $FIX/primary/git-f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \";T=\"a primary/f\"\"' (quotes split the body differently than the clauses) denies" block \

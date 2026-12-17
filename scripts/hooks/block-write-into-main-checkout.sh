@@ -3628,7 +3628,7 @@ _bwimc_check_interp_body() {
         [ -n "$kind" ] || return 0
         j0=$((i+1))
     fi
-    _bwimc_ib_q=0
+    _bwimc_ib_q=0; _bwimc_ib_raw=""
     if [ "$kind" = eval ]; then
         i=$j0
         while [ "$i" -lt "$n" ]; do
@@ -3647,6 +3647,14 @@ _bwimc_check_interp_body() {
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
             body=$(_bwimc_unq "${toks[$cidx]}")
             _bwimc_ib_note_quote "${toks[$cidx]}"
+            case "${toks[$cidx]}" in
+                \'?*\')
+                    t=${toks[$cidx]#?}; t=${t%?}
+                    case "$t" in
+                        *\'*) ;;
+                        *) _bwimc_ib_raw=${t//$'\006'/$'\n'}; _bwimc_ib_q=0 ;;
+                    esac ;;
+            esac
         fi
     fi
     [ -n "$body" ] || return 0
@@ -3664,8 +3672,14 @@ _bwimc_check_interp_body() {
     _bwimc_ibody_saved_first="${_bwimc_ecwd_first:-0}"; _bwimc_ibody_saved_sure="${_bwimc_ecwd_sure:-0}"
     _bwimc_ecwd_first=0; _bwimc_ecwd_sure=0
     _bwimc_strip_comments "$body"
-    _bwimc_ib_texts=("$body")
-    [ "$_BWIMC_NC" = "$body" ] || _bwimc_ib_texts+=("$_BWIMC_NC")
+    if [ -n "$_bwimc_ib_raw" ]; then
+        _bwimc_strip_comments "$_bwimc_ib_raw"
+        _bwimc_ib_texts=("$_bwimc_ib_raw")
+        [ "$_BWIMC_NC" = "$_bwimc_ib_raw" ] || _bwimc_ib_texts+=("$_BWIMC_NC")
+    else
+        _bwimc_ib_texts=("$body")
+        [ "$_BWIMC_NC" = "$body" ] || _bwimc_ib_texts+=("$_BWIMC_NC")
+    fi
     for _bwimc_ib_text in "${_bwimc_ib_texts[@]}"; do
     _bwimc_ecwd="$_bwimc_ibody_saved_ecwd"
     _bwimc_ecwd_unres="$_bwimc_ibody_saved_unres"
@@ -3710,6 +3724,11 @@ _bwimc_check_interp_body() {
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
                 source|.|for)
                     [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
+                TIMEFORMAT=*|[A-Za-z_]*)
+                    if [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ibc_n" -eq $((_bwimc_ib_cw+1)) ] \
+                        && [[ "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" =~ ^(TIMEFORMAT=|[A-Za-z_][A-Za-z0-9_]*$) ]]; then
+                        _bwimc_ib_ro=1
+                    fi ;;
             esac
         fi
         i=0
