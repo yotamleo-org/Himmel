@@ -128,6 +128,11 @@ This decompresses to the screen and changes nothing. Putting an archived
 transcript back into Claude Code's store so `/resume` lists it is **not
 supported** by this page: the vendor pages do not describe it.
 
+## Prune the copy
+
+- The compressed copy is pruned at **180 days** by default; `--days` or the setting `HIMMEL_HISTORY_PRUNE_DAYS` changes it.
+- `bash scripts/history/prune-history-copy.sh --dest ~/session-archive` is a dry run that removes nothing; add `--apply` to remove (`--max-files <n>` caps a run, exit 3 means run again), each file after a row in `prune-manifest.tsv`.
+
 ## Ask your agent
 
 Paste this into a fresh Claude Code session in the Himmel checkout:

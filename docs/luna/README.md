@@ -78,6 +78,10 @@ graphify to your project. The scheduled jobs, the nightly linking and
 the daily re-index and map, run only from a himmel clone today;
 bringing them to your project is planned.
 
+The vault archive has two halves: `40-Archive/personal/` holds station,
+hardware and life records, and `40-Archive/himmel/` holds himmel project
+records.
+
 ## For maintainers
 
 ### himmel/docs/luna/
@@ -107,6 +111,20 @@ this page against its skill's frontmatter and `qmd --help`.
   pipeline compound into vault substrate (the capture map).
 - [`pr-lane-guard.md`](pr-lane-guard.md): the luna PR-lane isolation
   guard and its `SKIP=pr-lane-isolation` bypass.
+
+### Keeping noisy folders out of search
+
+`scripts/luna/luna-index-hygiene.sh --ignores-only` adds search-ignore
+lines for `sessions/**`, `handovers/**/archive/**`,
+`handovers/**/verdicts/**`, `chats/**` and `50-Journal/**` to the luna
+collection's ignore list. It is a station choice, not the install
+default. It adds only the lines that are missing, leaves the ones you
+have in place, prints each line it adds, and never touches the
+collection's membership settings. Without `--apply` it only previews;
+`--apply` writes, and for the `luna` collection it needs the QMD
+maintenance fence like any other write. The script refuses your live qmd
+config unless `LUNA_HYGIENE_LIVE=1` is set. Edit the `IGNORES_ONLY_PATTERNS` list at
+the top of the script to change the five patterns.
 
 ### Where things go
 
