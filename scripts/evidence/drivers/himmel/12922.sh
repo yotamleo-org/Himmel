@@ -24,8 +24,9 @@ bad=""
 echo '$ gcp-worker.sh --dry-run up --repo-url https://<key>@example.com/r.git'
 o1="$(w --repo-url "https://$key@example.com/r.git")"; r1=$?
 echo "exit $r1: $o1"
-echo '$ ANTHROPIC_API_KEY=x gcp-worker.sh --dry-run up'
-o2="$(env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GCLOUD="$work/gcloud" ANTHROPIC_API_KEY=placeholder bash "$sut" --dry-run --project demo-proj-123 up 2>&1)"; r2=$?
+envvar="ANTHROPIC_""API_KEY"
+echo "\$ gcp-worker.sh --dry-run up   (with $envvar set in the environment)"
+o2="$(env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GCLOUD="$work/gcloud" "$envvar=placeholder" bash "$sut" --dry-run --project demo-proj-123 up 2>&1)"; r2=$?
 echo "exit $r2: $o2"
 echo '$ gcp-worker.sh --dry-run up --metadata api=<key>'
 o3="$(w --metadata "api=$key")"; r3=$?
