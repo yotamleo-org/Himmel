@@ -52,7 +52,8 @@ bash "$tool" --source "$src" --dest "$dest" --older-than 30 --dry-run 2>&1 | sed
 echo "3. first copy with a 2 second budget (each compression made to take 1 second)"
 PATH="$w/shim:$PATH" bash "$tool" --source "$src" --dest "$dest" --older-than 30 --budget-seconds 2 2>&1 | sed "s#$w#<scratch>#g; s/^/   /"
 rc1="${PIPESTATUS[0]}"
-rows1="$(wc -l < "$dest/ledger.tsv" 2>/dev/null | tr -d ' ')"
+count_rows() { if [ -f "$dest/ledger.tsv" ]; then wc -l < "$dest/ledger.tsv" | tr -d ' '; else echo 0; fi; }
+rows1="$(count_rows)"
 echo "   exit code $rc1, ledger rows $rows1"
 if [ "$rc1" -ne 3 ] || [ "${rows1:-0}" -lt 1 ] || [ "${rows1:-0}" -ge 6 ]; then
     echo "EVIDENCE-CLAIM fails: the budget did not stop the first run part way (exit $rc1, $rows1 rows)"
@@ -62,7 +63,7 @@ fi
 echo "4. second copy resumes"
 bash "$tool" --source "$src" --dest "$dest" --older-than 30 2>&1 | sed "s#$w#<scratch>#g; s/^/   /"
 rc2="${PIPESTATUS[0]}"
-rows2="$(wc -l < "$dest/ledger.tsv" | tr -d ' ')"
+rows2="$(count_rows)"
 echo "   exit code $rc2, ledger rows $rows2"
 if [ "$rc2" -ne 0 ] || [ "$rows2" -ne 6 ]; then
     echo "EVIDENCE-CLAIM fails: the resumed run did not finish the 6 old transcripts (exit $rc2, $rows2 rows)"
