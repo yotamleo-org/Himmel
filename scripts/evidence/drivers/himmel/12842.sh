@@ -3,7 +3,8 @@
 # not-shown: a run against the real vault (never done by a worker), the count of session notes the station would retire, and apply mode on a real vault
 set -u
 
-w="$(mktemp -d "${TMPDIR:?}/ev-12842.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+tmp_root="${TMPDIR:?}"
+w="$(mktemp -d "${tmp_root%/}/ev-12842.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
 ses="$w/sessions"
@@ -36,10 +37,7 @@ before="$(snap "$ses" "$root")" || { echo "EVIDENCE-CLAIM fails: the tree snapsh
 out="$(LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$w" LIBRARIAN_PROC_DIR="$w/proc" bash "$repo/scripts/handover/librarian.sh" --root "$root" --bucket "$bucket" --sessions-dir "$ses" --mirror "$w/mirror" 2>&1)"
 rc=$?
 echo "1. dry run on a synthetic vault: one aged note at the top of sessions/, one aged and one young note in sessions/2026/10/"
-shown="${out//"$w"\//}"
-shown="${shown//\/\//\/}"
-shown="${shown//\/ reason=/ reason=}"
-printf '%s\n' "$shown" | sed 's/^/   /'
+printf '%s\n' "$out" | sed -e "s#$w/##g" -e 's#//*#/#g' -e 's#/ reason=# reason=#' -e 's/^/   /'
 
 after="$(snap "$ses" "$root")" || { echo "EVIDENCE-CLAIM fails: the tree snapshot failed"; exit 1; }
 if [ "$rc" -ne 0 ]; then
