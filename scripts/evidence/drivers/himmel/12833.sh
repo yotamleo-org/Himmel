@@ -18,7 +18,6 @@ mkdir -p "$w/home" "$w/vault" "$repo/.claude" "$proj" || { echo "setup: no fixtu
 git init -q "$repo" || { echo "setup: git init failed"; exit 2; }
 printf '{"enabled":true,"vault_path":"%s"}\n' "$w/vault" >"$repo/.claude/end-session-wiki.json"
 sed "s|__CWD_PLACEHOLDER__|$repo|g" "$fixture" >"$proj/session-001.jsonl"
-echo "project folder: $(basename "$proj" | cut -c1-20)..."
 
 run() {
     HOME="$w/home" timeout 120 bash "$backfill" --dry-run --projects-dir "$w/projects" \
@@ -27,11 +26,11 @@ run() {
 
 echo "== --project <repo> --dry-run"
 out="$(run --project "$repo")" || fail "the --project run exited non-zero"
-printf '%s\n' "$out" | grep '^backfill'
+printf '%s\n' "$out" | grep '^backfill: new='
 grep -q '^backfill: new=1 ' <<<"$out" || fail "--project did not count the transcript"
 
 echo "== default scope, run from inside the repo"
 out="$(cd "$repo" && run)" || fail "the default-scope run exited non-zero"
-printf '%s\n' "$out" | grep '^backfill'
+printf '%s\n' "$out" | grep '^backfill: new='
 grep -q '^backfill: new=1 ' <<<"$out" || fail "the default scope did not count the transcript"
 echo "EVIDENCE-CLAIM holds"
