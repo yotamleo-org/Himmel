@@ -62,6 +62,7 @@ const thUi = { tab: "overview", filters: {}, tool: null, guard: null, sort: "fai
 const TH_TABS = ["overview", "station", "map", "hooks", "reviewers"];
 let thQuery = null, thReturn = null;
 let setup = null, setupGen = 0;
+let remote = null, remoteGen = 0;
 const setupMsgs = {};
 let session = null;
 let sawSession = false;
@@ -85,7 +86,7 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify })), onVisit: () => { if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -100,7 +101,7 @@ let currentPage = PAGES[0];
 const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" id="status">loading…</p>`);
 
 const OLD_ROUTES = { setup: "secrets", configure: null };
-const TILE_IDS = ["secrets", "review", "tracker", "scope"];
+const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
   if (/^#s-/.test(location.hash) || (!location.hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
@@ -580,6 +581,17 @@ async function loadSetup() {
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
 }
+async function loadRemote() {
+  const gen = ++remoteGen;
+  let data;
+  try {
+    const r = await fetch("/api/setup/remote", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    data = r.ok ? await r.json() : { error: `remote setup failed (${r.status})` };
+  } catch (_) { data = { error: "server unreachable" }; }
+  if (gen !== remoteGen) return;
+  remote = data;
+  if (currentPage.id === "config") paint();
+}
 async function runVerify() {
   if (verify && verify.state === "running") return;
   verify = { state: "running" };
@@ -1050,6 +1062,7 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "logout") return void logout();
   if (b.dataset.act === "setup-verify") return void runVerify();
+  if (b.dataset.act === "remote-refresh") { remote = null; paint(); return void loadRemote(); }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));
   if (b.dataset.act === "health-tab" || b.dataset.act === "health-row" || b.dataset.act === "health-tile") {
@@ -1062,6 +1075,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "report-refresh") return loadReport();
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
+    if (state.tile === "remote") loadRemote();
     history.replaceState(null, "", location.pathname + location.search + "#/config" + (state.tile ? "?tile=" + state.tile : ""));
     return paint();
   }

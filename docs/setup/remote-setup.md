@@ -10,7 +10,7 @@ again.
 |---|---|---|
 | [1](#part-1) | Your **main bot**: the bot your chief talks to you through | ready |
 
-Parts 2 (away launches) and 3 (sudo bot) are not built yet. `status` shows them as `arrives in a later update`.
+Parts 2 (away launches) and 3 (sudo bot) have no guided command yet. `status` and the Remote setup tile of the config UI still show whether each is set up (an away lease shows its end date and how it renews) and name the command to run next; both are optional, so a part that is off does not fail `status`.
 
 ## Before you start
 

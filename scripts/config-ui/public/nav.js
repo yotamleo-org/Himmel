@@ -15,7 +15,7 @@ export const PAGES = [
 ];
 const CHIEF = ["shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost"];
 
-export const TILES = ["secrets", "review", "tracker", "scope"];
+export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
 
 export const DOCS_URL = "https://yotamleo-org.github.io/Himmel/"; // env-literal-ok: link to the public docs site of the product itself

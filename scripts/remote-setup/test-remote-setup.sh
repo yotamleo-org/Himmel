@@ -449,12 +449,106 @@ case_status_skips_unshipped_parts() {
     check "exit 0" eq "$RC" 0
     check "three parts" eq "$(jq '.parts | length' "$T/out")" 3
     check "part 1 ok" eq "$(part_field 0 state)" ok
-    check "part 2 skipped" eq "$(part_field 1 state)" skipped
-    check "part 3 skipped" eq "$(part_field 2 state)" skipped
-    check "a skipped part does not fail status" eq "$(jq -r .ok "$T/out")" true
+    check "part 2 is off: nothing is armed here" eq "$(part_field 1 state)" off
+    check "part 3 is off: nothing is installed here" eq "$(part_field 2 state)" off
+    check "an off part does not fail status" eq "$(jq -r .ok "$T/out")" true
+    check "an off part names its next command" eq "$(part_field 1 command)" "node scripts/himmelctl/bin.js bypass on"
     check "himmelctl was asked only for the shipped parts' items" eq "$(grep '^status' "$T/himmelctl.calls")" "status --items bridge-health,bridge-persistence,distinct-tokens --json"
     check "a part has name, detail, command, guide" eq "$(jq -r '.parts[0] | [has("name"), has("detail"), has("command"), has("guide")] | all' "$T/out")" true
     check "an ok part has no next command" eq "$(part_field 0 command)" null
+}
+
+away_fixture() {
+    local bucket=$T/bucket
+    mkdir -p "$bucket/bypass-queue" "$HOME_FIX/.himmel/state/bypass-service"
+    printf 'bucket=%s\nrepo=%s\n' "$bucket" "$ROOT" > "$HOME_FIX/.himmel/state/bypass-service/config"
+    printf 'sleep 60\n' > "$T/bypass-launchd.sh"
+    bash "$T/bypass-launchd.sh" > /dev/null 2>&1 &
+    AWAY_PID=$!
+}
+away_expiry() {
+    printf 'expires=%s\nuntil=%s\nrenew=%s\npid=%s\nnote=CANARY-AWAY\n' "$1" "${5:-2030-01-01}" "$2" "${3:-$AWAY_PID}" > "$T/bucket/bypass-queue/.expiry"
+}
+
+case_status_away_part_reads_the_expiry_file() {
+    local now future
+    all_green
+    now=$(date +%s)
+    future=$((now + 3 * 86400))
+    away_fixture
+    run_sut --json "$T/in" status --json
+    check "a config with no expiry record is partial" eq "$(part_field 1 state)" partial
+    check "it says the daemon wrote nothing yet" has "$(part_field 1 detail)" "no expiry record"
+    away_expiry "$future" auto
+    run_sut --json "$T/in" status --json
+    check "a live daemon with a future end is ok" eq "$(part_field 1 state)" ok
+    check "it names the end" has "$(part_field 1 detail)" "armed until"
+    check "it names the renewal form" has "$(part_field 1 detail)" "renews: auto"
+    check "ok does not fail status" eq "$RC" 0
+    away_expiry "$future" tap
+    run_sut --json "$T/in" status --json
+    check "tap is named" has "$(part_field 1 detail)" "renews: on your tap"
+    away_expiry "$((now + 7200))" none
+    run_sut --json "$T/in" status --json
+    check "an end in under a day is still ok but says so" has "$(part_field 1 detail)" "(ends in "
+    check "and says nothing renews it" has "$(part_field 1 detail)" "renews: never"
+    away_expiry forever none
+    run_sut --json "$T/in" status --json
+    check "a service with no end date is ok" has "$(part_field 1 detail)" "no end date"
+    away_expiry "$((now - 60))" auto
+    run_sut --json "$T/in" status --json
+    check "a past end is partial" eq "$(part_field 1 state)" partial
+    check "it says the lease ended" has "$(part_field 1 detail)" "ended"
+    check "partial fails status" eq "$RC" 3
+    check "the next command shows the daemon" eq "$(part_field 1 command)" "node scripts/himmelctl/bin.js bypass status"
+    away_expiry "$future" auto 999999
+    run_sut --json "$T/in" status --json
+    check "a pid that is not the daemon is partial" eq "$(part_field 1 state)" partial
+    check "it says the daemon is not running" has "$(part_field 1 detail)" "not running"
+    check "no field the reader does not name is shown" lacks "$(cat "$T/out")" "CANARY-AWAY"
+    run_sut --no-tty "$T/in" status
+    check "text mode names part 2 with its next command" has "$LAST" "part 2 (Away launches) is partly set up"
+    kill "$AWAY_PID" 2> /dev/null
+    wait "$AWAY_PID" 2> /dev/null
+}
+
+case_status_sudo_part_reads_the_station_config() {
+    local root=$T/afk
+    all_green
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "nothing installed is off" eq "$(part_field 2 state)" off
+    check "its next command is the installer" eq "$(part_field 2 command)" "sudo bash scripts/lib/afk-sudo/install.sh --user \"\$USER\""
+    mkdir -p "$root/etc/himmel" "$root/usr/local/libexec/himmel"
+    : > "$root/usr/local/libexec/himmel/afk-sudo"
+    printf '{"enabled":false,"operator_id":0,"notice_chat_id":0,"notice_token":"CANARY-SUDO"}\n' > "$root/etc/himmel/afk-sudo.json"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "installed but not enabled is partial" eq "$(part_field 2 state)" partial
+    check "it says what is missing" has "$(part_field 2 detail)" "not enabled"
+    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":-1001234,"notice_token":"CANARY-SUDO"}\n' > "$root/etc/himmel/afk-sudo.json"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "enabled with an operator and a notice chat is ok" eq "$(part_field 2 state)" ok
+    check "it says approvals come by Telegram" has "$(part_field 2 detail)" "Telegram"
+    check "ok passes status" eq "$RC" 0
+    check "no id or other field is shown" lacks "$(cat "$T/out")" "4242"
+    check "no secret field is shown" lacks "$(cat "$T/out")" "CANARY-SUDO"
+    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":0}\n' > "$root/etc/himmel/afk-sudo.json"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "no notice chat is partial" eq "$(part_field 2 state)" partial
+    check "it names the notice chat" has "$(part_field 2 detail)" "notice chat"
+    printf 'not json\n' > "$root/etc/himmel/afk-sudo.json"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "an unreadable settings file is partial, never a crash" eq "$(part_field 2 state)" partial
+    check "still one JSON object" eq "$(jq -s 'length' "$T/out")" 1
+}
+
+case_status_part1_not_ok_gates_parts_2_and_3() {
+    away_fixture
+    away_expiry "$(( $(date +%s) - 60 ))" auto
+    run_sut --json "$T/in" status --json
+    check "part 2 waits for part 1" eq "$(part_field 1 detail)" "do part 1 first"
+    check "and has no next command" eq "$(part_field 1 command)" null
+    kill "$AWAY_PID" 2> /dev/null
+    wait "$AWAY_PID" 2> /dev/null
 }
 
 case_status_na_counts_not_ok() {
@@ -1084,7 +1178,7 @@ case_onboard_parse_rejects_chat_from_mismatch() {
     check "and takes no id" has "$PARSED" "id= "
 }
 
-CASES="monitor_checks_then_writes_both_and_echoes_neither monitor_a_wrong_value_is_named_and_writes_nothing mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand curl_argv_is_exact getme_401_gives_revoked_fix tg_429_waits_retry_after_once outside_checkout_gives_cd_fix status_skips_unshipped_parts status_na_counts_not_ok status_runs_under_claudecode status_json_is_single_object_on_success status_json_on_item_failure status_json_never_appends_done_line status_reads_no_daemon_log_or_mode bot_red_bridge_id_as_main_refuses bot_relay_id_as_main_refuses bot_notice_id_as_main_refuses bot_different_id_without_replace_refuses bot_same_bot_new_token_is_stored bot_same_token_skips_store bot_post_write_check_that_cannot_run_is_a_fix bot_post_write_distinct_tokens_failure_restores_previous bot_post_write_restore_failure_is_not_reported_as_restored bot_enter_reuses_a_quoted_stored_token harness_ignores_a_telegram_env_from_the_launching_shell bot_run1_writes_the_allowlist_from_the_start_press bot_interrupted_run_resumes_from_the_saved_token_on_enter bot_existing_access_json_other_id_fixes_unchanged bot_allowlist_made_while_pairing_waits_is_not_overwritten bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_with_an_allowlist_never_pairs bot_canary_token_absent_everywhere bot_done_rerun_changes_no_config_artifact bot_inputs_are_only_the_g2_set bot_sigint_during_onboard_restarts_unit bot_mac_bootout_before_onboard bot_pairing_stops_a_bridge_that_runs_without_a_unit token_with_trailing_space_is_trimmed curl_exit_6_restarts_unit_and_fixes onboard_parse_real_producer onboard_parse_rejects_malformed onboard_parse_rejects_duplicate_or_forged_line onboard_parse_rejects_chat_from_mismatch"
+CASES="status_away_part_reads_the_expiry_file status_sudo_part_reads_the_station_config status_part1_not_ok_gates_parts_2_and_3 monitor_checks_then_writes_both_and_echoes_neither monitor_a_wrong_value_is_named_and_writes_nothing mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand curl_argv_is_exact getme_401_gives_revoked_fix tg_429_waits_retry_after_once outside_checkout_gives_cd_fix status_skips_unshipped_parts status_na_counts_not_ok status_runs_under_claudecode status_json_is_single_object_on_success status_json_on_item_failure status_json_never_appends_done_line status_reads_no_daemon_log_or_mode bot_red_bridge_id_as_main_refuses bot_relay_id_as_main_refuses bot_notice_id_as_main_refuses bot_different_id_without_replace_refuses bot_same_bot_new_token_is_stored bot_same_token_skips_store bot_post_write_check_that_cannot_run_is_a_fix bot_post_write_distinct_tokens_failure_restores_previous bot_post_write_restore_failure_is_not_reported_as_restored bot_enter_reuses_a_quoted_stored_token harness_ignores_a_telegram_env_from_the_launching_shell bot_run1_writes_the_allowlist_from_the_start_press bot_interrupted_run_resumes_from_the_saved_token_on_enter bot_existing_access_json_other_id_fixes_unchanged bot_allowlist_made_while_pairing_waits_is_not_overwritten bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_with_an_allowlist_never_pairs bot_canary_token_absent_everywhere bot_done_rerun_changes_no_config_artifact bot_inputs_are_only_the_g2_set bot_sigint_during_onboard_restarts_unit bot_mac_bootout_before_onboard bot_pairing_stops_a_bridge_that_runs_without_a_unit token_with_trailing_space_is_trimmed curl_exit_6_restarts_unit_and_fixes onboard_parse_real_producer onboard_parse_rejects_malformed onboard_parse_rejects_duplicate_or_forged_line onboard_parse_rejects_chat_from_mismatch"
 
 MON_CHAT=-1009876543210
 set_mon_chat() {

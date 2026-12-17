@@ -625,7 +625,7 @@ imports, so its suite runs in CI without an install.
   grandchild writing into the dir must not leave it behind, and a child that exits promptly is not made to wait.
 - Configure e2e (`settings.e2e.ts`, journey J3, same opt-in suite): Configure is
   the one rail entry (it replaced Settings and Setup; `#/setup` and the install
-  hand-off's `page=setup` land on it with the Secrets tile open) with four tiles
+  hand-off's `page=setup` land on it with the Secrets tile open) with five tiles
   in order, one open at a time, and the Check this install strip under them (hidden while a tile is open).
   Every Project scope row shows its command, when it takes effect and a Learn
   more link to the docs site, the Tracker tile points commit rules at
