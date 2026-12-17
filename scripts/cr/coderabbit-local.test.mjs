@@ -151,7 +151,7 @@ test('the lock holder reaps dead-PID snapshot worktrees, husks and their branche
 
 test('a live-PID or still-held snapshot and its branch are preserved', async () => {
   const f = fixture();
-  const kept = [snapshot(f.repo, f.opts.stateDir, process.pid)];
+  const kept = [snapshot(f.repo, f.opts.stateDir, process.pid), snapshot(f.repo, f.opts.stateDir, 1)];
   let child;
   if (process.platform === 'linux') {
     const busy = snapshot(f.repo, f.opts.stateDir, deadPid());
@@ -185,6 +185,28 @@ test('symlinks, non-snapshot entries and plain files in the state directory are 
   others.forEach((dir) => mkdirSync(dir));
   assert.equal(run(f.opts).outcome, 'completed');
   for (const path of [join(outside, 'keep'), link, file, ...others]) assert.equal(existsSync(path), true, path);
+});
+
+test('a symlinked state directory is never reaped through', () => {
+  const f = fixture();
+  const real = join(f.top, 'real-state');
+  const dead = snapshot(f.repo, real, deadPid());
+  symlinkSync(real, f.opts.stateDir);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(join(dead.dir, 'a.txt')), true);
+  assert.equal(hasBranch(f.repo, dead.branch), true);
+});
+
+test('an unregistered husk is removed but a same-named branch of this repository is kept', () => {
+  const f = fixture();
+  const tag = `0123456789ab-${deadPid()}-1`;
+  const branch = `coderabbit-local/${tag}`;
+  sh(f.repo, 'branch', branch);
+  const husk = join(f.opts.stateDir, `snapshot-${tag}`);
+  mkdirSync(husk, { recursive: true });
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(husk), false);
+  assert.equal(hasBranch(f.repo, branch), true);
 });
 
 test('a snapshot that cannot be removed is kept and does not mask the review', () => {

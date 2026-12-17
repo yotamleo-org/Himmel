@@ -231,22 +231,32 @@ function held(dir) {
 
 function reapSnapshot(root, dir, tag) {
   if (!lstatSync(dir).isDirectory() || held(dir)) return;
-  const owner = (existsSync(join(dir, '.git')) && gitCommonDir(dir)) || root;
-  const list = git(owner, ['worktree', 'list', '--porcelain']);
-  if (list === null) throw new Error('cannot list worktrees');
-  if (list.split('\n').includes(`worktree ${dir}`)) {
-    if (git(owner, ['worktree', 'remove', '--force', dir]) === null) throw new Error('git worktree remove failed');
-  } else {
+  const owner = existsSync(join(dir, '.git')) ? gitCommonDir(dir) : null;
+  const list = owner && git(owner, ['worktree', 'list', '--porcelain']);
+  if (!list || !list.split('\n').includes(`worktree ${dir}`)) {
     rmSync(dir, { recursive: true, force: true });
+    return;
   }
+  if (git(owner, ['worktree', 'remove', '--force', dir]) === null) throw new Error('git worktree remove failed');
   const branch = `coderabbit-local/${tag}`;
-  if (git(owner, ['rev-parse', '-q', '--verify', `refs/heads/${branch}`]) === null) return;
+  if (!branchExists(owner, branch)) return;
   if (git(owner, ['branch', '-q', '-D', branch]) === null) throw new Error(`cannot delete ${branch}`);
+}
+
+function branchExists(repo, branch) {
+  try {
+    gitClean(['-C', repo, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { stdio: 'ignore' });
+    return true;
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw new Error(`cannot look up ${branch}: ${e.message}`);
+  }
 }
 
 function reapSnapshots(root, stateDir) {
   const warn = (name, e) => process.stderr.write(`coderabbit-local: could not reap ${name}: ${e?.message ?? e}\n`);
   try {
+    if (!lstatSync(stateDir).isDirectory()) throw new Error('the state directory is not a real directory');
     const base = realpathSync(stateDir);
     for (const name of readdirSync(base)) {
       const match = SNAPSHOT_RE.exec(name);
