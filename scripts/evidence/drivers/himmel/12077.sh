@@ -18,7 +18,7 @@ printf '%s\n' \
   '#!/bin/bash' \
   'echo "$CLAUDE_API_TEST_PART $*" >>"$STUB_LOG"' \
   'mkdir "$STUB_LIVE/$$"' \
-  '[ -z "${STUB_HANG:-}" ] || sleep 30' \
+  '[ -z "${STUB_HANG:-}" ] || exec sleep 30' \
   'sleep 0.4' \
   'n=$(ls "$STUB_LIVE" | wc -l)' \
   'echo "$n" >>"$STUB_PEAK"' \

@@ -680,9 +680,9 @@ if [ "$HAS_PROMPT" != 1 ]; then
   exec 4>"$PROMPT_FILE" 5<"$PROMPT_FILE" 3<"$PROMPT_FILE" 6<"$PROMPT_FILE" || { NO_FB="the prompt could not be kept"; refuse "could not open the stdin prompt scratch file"; }
   head -c 8388609 <&0 >&4 3<&- 4<&- 5<&- 6<&- &
   READ_PID=$!
-  ( end=$((SECONDS + CALL_TIMEOUT_S))
+  ( end=$((SECONDS + CALL_TIMEOUT_S + 1))
     while kill -0 "$READ_PID" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
-    kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
+    [ "$SECONDS" -lt "$end" ] || kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
   READ_WD=$!
   wait "$READ_PID" || { kill "$READ_WD" 2>/dev/null; NO_FB="the prompt could not be kept"
     refuse "could not buffer the stdin prompt (read failed or stdin stayed open for ${CALL_TIMEOUT_S}s)"; }
@@ -776,7 +776,7 @@ fi
   "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
   "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
-( end=$((SECONDS + WATCHDOG_S))
+( end=$((SECONDS + WATCHDOG_S + 1))
   while [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
   : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
 WATCHDOG_PID=$!
