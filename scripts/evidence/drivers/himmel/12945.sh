@@ -3,7 +3,6 @@
 # verify: fix
 # mutate: scripts/cr/pr-check-prepublish.sh:162
 set -u
-# not-shown: a real busy suite semaphore and a hung network fetch; the suite stubs the runner and moves the origin away (https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
