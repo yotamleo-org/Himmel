@@ -612,6 +612,24 @@ elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Leg kind:\*\* design[[:space:]]*
 else
     _arm_route_kind=build
 fi
+if [ "$_arm_route_kind" = design ]; then
+    _arm_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if ! _arm_wk="$(python3 -I "$_arm_here/chief-kit/gen-briefs.py" --writer-keys "$HANDOVER_PATH" 2>&1)"; then
+        echo "ERR arm-resume: --writer-keys could not read the design leg's keys, so its closure state is unread and nothing resumes: $_arm_wk" >&2
+        exit 27
+    fi
+    _arm_wk_root="$(printf '%s' "$_arm_wk" | jq -er '.specs_root')" || { echo "ERR arm-resume: --writer-keys printed no specs_root: $_arm_wk" >&2; exit 27; }
+    for _arm_wk_key in $(printf '%s' "$_arm_wk" | jq -er '.keys[]'); do
+        if ! _arm_rs="$(bun "$_arm_here/../telegram/chief-route.ts" round-status "$_arm_wk_key" --specs "$_arm_wk_root" --json 2>/dev/null)"; then
+            echo "ERR arm-resume: round-status $_arm_wk_key failed, so its closure state is unread and nothing resumes" >&2
+            exit 27
+        fi
+        if [ "$(printf '%s' "$_arm_rs" | jq -er '.next')" = closure ]; then
+            echo "ERR arm-resume: $_arm_wk_key is at next=closure; a closure round is a runner check, never a worker session, so this design leg does not resume" >&2
+            exit 27
+        fi
+    done
+fi
 if [ -n "$EFFORT" ]; then
     _arm_lanes_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes"
     if ! _arm_efforts="$(jq -er --slurpfile reg "$_arm_lanes_dir/lanes.json" '[$reg[0].lanes[] | select(.class == "claude-tier") | .models[]?.efforts[]?] as $native | [.efforts[] | select(. as $e | $native | index($e))] | select(length > 0) | join(" ")' "$_arm_lanes_dir/routing-table.json")"; then

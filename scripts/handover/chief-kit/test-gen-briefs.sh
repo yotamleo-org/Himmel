@@ -1922,12 +1922,19 @@ cgo="$(cgrun r14full)"; rc=$?
 lacks "R14 sibling: next=full adds no Round line" "$(cat "$(cg_brief r14full)" 2>/dev/null)" "> **Round:**"
 cg_mirror "$KP"-9437 Task Medium '[]'
 printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: closure; plan round 6: '"$KP"'-9437 plan round 6 needs a blocking finding in round 5 of either kind"}\n' > "$ROUTE_STUB/$KP-9437.json"
-cg_workers r14closure "$KP"-9437 "$WS/designs/$KP-9437-x.md" ''
+cg_workers r14closuredesign "$KP"-9437 "$WS/designs/$KP-9437-x.md" ''
+cgo="$(cgrun r14closuredesign)"; rc=$?
+[ "$rc" = 1 ] && has "S4: a design row at next=closure is refused" "$cgo" "$KP-9437 is at next=closure, and a closure round is a runner check, never a worker session" || fail "S4 design closure rc=$rc: $cgo"
+[ -z "$(cg_brief r14closuredesign)" ] && [ ! -e "$CG/b-r14closuredesign/launch-N941.sh" ] && pass "S4: the refused design row gets no brief and no launcher" || fail "S4: a brief was written for a design row at next=closure"
+cg_workers r14closure "$KP"-9437 "scripts/x/ $WS/designs/$KP-9437-x.md" ''
 cgo="$(cgrun r14closure)"; rc=$?
 [ "$rc" = 0 ] && has "R14: next=closure adds the Round line" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "> **Round:** ${KP}-9437 writer round 6 is a closure check: dispatch the critic with chief-route.ts closure-pack" || fail "R14 closure rc=$rc: $cgo"
 [ "$rc" = 0 ] && has "R14: the closure-check Round line names ROUTE: critic-spec" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "with a ROUTE: critic-spec first line" || fail "R14 route rc=$rc: $cgo"
 printf '{"key":"'"${KP}"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: '"${KP}"'-9437 spec round 6 needs a blocking finding in round 5 of either kind; plan round 6: closure"}\n' > "$ROUTE_STUB/${KP}-9437.json"
-cg_workers r14planclosure "${KP}"-9437 "$WS/designs/${KP}-9437-x.md" ''
+wk="$(python3 -I "$SUT" --writer-keys "$(cg_brief r14closure)" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$wk" = "{\"keys\": [\"$KP-9437\"], \"specs_root\": \"$WS\", \"leg_kind\": \"build\"}" ] && pass "S4: --writer-keys prints the keys, specs root and leg kind" || fail "S4 writer-keys rc=$rc: $wk"
+[ "$(grep -c "^round-status $KP-9437 --specs $WS --json$" "$ROUTE_LOG")" -ge 1 ] && pass "S4: --writer-keys matches the keys and root writer_round_gate asked round-status for" || fail "S4 writer-keys parity: $(cat "$ROUTE_LOG")"
+cg_workers r14planclosure "${KP}"-9437 "scripts/x/ $WS/designs/${KP}-9437-x.md" ''
 cgo="$(cgrun r14planclosure)"; rc=$?
 [ "$rc" = 0 ] && has "R14: a plan closure Round line names ROUTE: critic-plan" "$(cat "$(cg_brief r14planclosure)" 2>/dev/null)" "with a ROUTE: critic-plan first line" || fail "R14 plan route rc=$rc: $cgo"
 

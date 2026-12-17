@@ -1347,12 +1347,9 @@ def handoff_block(key, s):
                '; '.join(returns), '; '.join(open_found) or 'none', '; '.join(sealed) or 'none recorded'))
 
 
-def writer_round_gate(l, ctx):
-    label = l['label']
-    sp = l.get('series_plan')
-    keys = [k for k, _, _ in sp['items']] if sp else l['keys']
+def writer_legs(label, keys, writes):
     legs = []
-    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l.get('writes', ''))):
+    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(writes)):
         tok = os.path.normpath(tok.rstrip('.,;:)]'))
         parts = tok.split('/')
         if not tok.startswith('/') or 'specs' not in parts:
@@ -1367,6 +1364,30 @@ def writer_round_gate(l, ctx):
             die("worker %s: a writer leg writes only its own keys' specs: %s is %s" % (label, tok, key))
         if (key, '/'.join(parts[:i + 1])) not in legs:
             legs.append((key, '/'.join(parts[:i + 1])))
+    return legs
+
+
+def writer_keys_of_doc(doc):
+    try:
+        text = open(doc, encoding='utf-8').read()
+    except (OSError, ValueError) as e:
+        die('--writer-keys: cannot read %s: %s' % (doc, e), 2)
+    head = re.search(r'^# (\S.*?) \u2014 ', text, re.M)
+    keys = [k for k in (head.group(1).split(' + ') if head else []) if re.fullmatch(r'[A-Z][A-Z0-9]*-\d+', k)]
+    writes = re.search(r'^> \*\*Writes:\*\* (.*)$', text, re.M)
+    kind = re.search(r'^> \*\*Leg kind:\*\* (design|build)[ \t]*$', text, re.M)
+    legs = writer_legs(os.path.basename(doc), keys, writes.group(1) if writes else '')
+    roots = sorted({root for _, root in legs})
+    if len(roots) > 1:
+        die('--writer-keys: %s names more than one specs root: %s' % (doc, ', '.join(roots)))
+    return dict(keys=[k for k, _ in legs], specs_root=roots[0] if roots else '', leg_kind=kind.group(1) if kind else None)
+
+
+def writer_round_gate(l, ctx):
+    label = l['label']
+    sp = l.get('series_plan')
+    keys = [k for k, _, _ in sp['items']] if sp else l['keys']
+    legs = writer_legs(label, keys, l.get('writes', ''))
     lines, handoffs, handed, bare = [], [], set(), set()
     for key, root in legs:
         out = run_route(label, ['round-status', key, '--specs', root, '--json'])
@@ -1384,12 +1405,14 @@ def writer_round_gate(l, ctx):
             else:
                 hint = 'for eligible capped nonblocking findings, use normal signing with --spec <canonical spec>, --plan <distinct canonical plan> and both actual latest paired --verdict returns; verified carry is automatic only if accepted; keep frozen bytes unchanged, with no reset or fabricated CLEAN; otherwise stop for the owner'
             die('worker %s: %s has had its writer rounds; %s; %s' % (label, key, why, hint))
+        if nxt == 'closure' and l.get('leg_kind') == 'design':
+            die('worker %s: %s is at next=closure, and a closure round is a runner check, never a worker session; no design leg starts for it: %s' % (label, key, str(s.get('why', ''))[:300]))
         if nxt == 'closure':
             m = re.search(r'\b(spec|plan) round (\d+): closure\b', str(s.get('why', '')))
             if not m:
                 die('worker %s: chief-route.ts round-status %s says next=closure but names no closure round: %s' % (label, key, out.strip()[:300]))
             lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with a ROUTE: critic-%s first line and an EFFORT: line, never a judge agent' % (key, m.group(2), m.group(1)))
-        elif nxt != 'full':
+        elif nxt not in ('full', 'signed', 'edited'):
             die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
         if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
             block = handoff_block(key, s)
@@ -2886,6 +2909,9 @@ def render_launcher(l, ctx, doc):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--writer-keys':
+        print(json.dumps(writer_keys_of_doc(sys.argv[2])))
+        return
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument('workers')
     ap.add_argument('--base', required=True)
