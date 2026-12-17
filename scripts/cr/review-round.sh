@@ -1158,7 +1158,8 @@ try { buf = fs.readFileSync(e.LEDGER); } catch (err) { if (err.code !== "ENOENT"
 try { lines = fs.readFileSync(e.OUTAGE, "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")); } catch (err) { if (err.code !== "ENOENT") process.exit(2); }
 const L0 = buf.length, K = Number(e.K);
 const FAIL = new Set(["timeout", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error",
-  "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed"]);
+  "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed",
+  "codex-dispatch-refused"]);
 const failing = (r) => FAIL.has(r) || /^generic-rc-[0-9]+$/.test(r);
 const critic = (m) => !["claude", "claude-floor", "codex-adv", "critic-panel"].includes(m);
 const isAnswer = (o) => critic(o.model) && ((o.kind === "avail" && o.status === "ok") || o.kind === "finding");

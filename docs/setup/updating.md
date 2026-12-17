@@ -790,6 +790,9 @@ still need doing:
   specific to that release (a one-time migration, a config field that moved,
   a dependency bump) is carried in that release's notes, not repeated here.
 
+To keep a compressed copy of old session transcripts before Claude Code's own
+cleanup deletes them, see [Keep a copy of your session history](session-history.md).
+
 ### Machine-local catch-up
 
 A merged pin bump reaches this checkout's **repo**. It does not reach the
