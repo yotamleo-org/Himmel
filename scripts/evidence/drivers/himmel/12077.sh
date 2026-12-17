@@ -71,8 +71,14 @@ mkdir "$work/live" || fail "no scratch folders"
 PATH="$work/bin:$PATH" STUB_LOG="$work/calls" STUB_PEAK="$work/peak" STUB_LIVE="$work/live" API_LANE_TEST_JOBS=3 STUB_HANG=1 \
   bash "$suite" >"$work/out" 2>&1 &
 suite_pid=$!
-sleep 2
-kill -TERM "$suite_pid" 2>/dev/null
+tries=0
+while [ -z "$(ls "$work/live")" ] && [ "$tries" -lt 100 ] && kill -0 "$suite_pid" 2>/dev/null; do
+  sleep 0.1
+  tries=$((tries + 1))
+done
+[ -n "$(ls "$work/live")" ] || fail "no stub node started, so the TERM check would prove nothing"
+kill -0 "$suite_pid" 2>/dev/null || fail "the suite exited before the TERM"
+kill -TERM "$suite_pid" || fail "cannot send the TERM to the suite"
 wait "$suite_pid" 2>/dev/null
 left=0
 for d in "$work/live"/*; do
