@@ -272,7 +272,7 @@ scan
 check '3. bind cap: the next pass binds the other 2' 5 "$(rows)"
 scan
 check '3. bind cap: a third pass binds nothing (rc 0)' 0 "$SRC"
-check '3. each bound doc is its own file (five distinct inodes, one name each)' "5 5" "$(find "$B" -name 'T3ASK-*.md' -printf '%i\n' | sort -u | wc -l | tr -d ' ') $(find "$B" -name 'T3ASK-*.md' -links 1 | wc -l | tr -d ' ')"
+check '3. each bound doc is its own file (five distinct inodes, one name each)' "5 5" "$(find "$B" -name 'T3ASK-*.md' -exec ls -i {} + | awk '{ print $1 }' | sort -u | wc -l | tr -d ' ') $(find "$B" -name 'T3ASK-*.md' -links 1 | wc -l | tr -d ' ')"
 check '3. and each doc names its own thread' 5 "$(for i in 1 2 3 4 5; do grep -lxF "> **T3 thread:** k$i" "$B"/T3ASK-*.md; done | sort -u | wc -l | tr -d ' ')"
 
 mkco c4
