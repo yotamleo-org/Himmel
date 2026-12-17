@@ -1236,12 +1236,13 @@ _early_probe_folder() {
     local jl="$1" cwd_raw cwd repo_config="" git_top="" cfg_arg vault_root
     EARLY_VAULT_ROOT=""
     EARLY_VAULT_HASH=""
-    cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"
+    cwd_raw="$(head -c 65536 -- "$jl" 2>/dev/null | grep -a -m1 -o '"cwd":"[^"\\]*"' | head -n 1)"  # read-sink-ok: a transcript path from the scanned projects folder, only its first 64 KB is read
     cwd_raw="${cwd_raw#\"cwd\":\"}"
     cwd_raw="${cwd_raw%\"}"
     [ -n "$cwd_raw" ] || return 1
     cwd="$(_norm_path "$cwd_raw")"
     _path_is_valid_abs "$cwd" || return 1
+    _folder_is_allowed "$cwd" || return 1
     if _cwd_is_opted_out "$cwd"; then
         return 1
     fi
