@@ -2635,7 +2635,7 @@ if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   
 rm -rf "$t"
 
 echo "== C139: the doctor checks the memory store's structure, from any start folder =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c139.XXXXXX")" || { fail "C139: mktemp -d failed"; exit 1; }
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C139: tmpdir failed"; exit 1; }
 mkdir -p "$t/repo" "$t/vault" "$t/home" "$t/claude" "$t/luna"
 ln -s "$REPO_ROOT/scripts" "$t/repo/scripts"
 git -C "$t/repo" init -q; git -C "$t/vault" init -q
