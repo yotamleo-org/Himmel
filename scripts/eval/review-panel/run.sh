@@ -217,8 +217,10 @@ if [ -n "$paired" ]; then
         pscratch="$(tmpdir)" || exit 2
     fi
     prun="$pscratch/paired-$$"
+    # shellcheck source=../../lib/worktree-prune-scoped.sh
+    . "$HERE/../../lib/worktree-prune-scoped.sh" || { echo "run.sh: cannot load scripts/lib/worktree-prune-scoped.sh" >&2; exit 2; }
     mkdir -p "$prun/trees" || exit 2
-    trap 'git -C "$top" worktree remove --force "$prun/trees/base" >/dev/null 2>&1; git -C "$top" worktree remove --force "$prun/trees/head" >/dev/null 2>&1; git -C "$top" worktree prune' EXIT
+    trap 'git -C "$top" worktree remove --force "$prun/trees/base" >/dev/null 2>&1; git -C "$top" worktree remove --force "$prun/trees/head" >/dev/null 2>&1; worktree_prune_under "$top" "$prun/trees"' EXIT
     git -C "$top" worktree add -q --detach "$prun/trees/base" "$snap" || exit 2
     git -C "$top" worktree add -q --detach "$prun/trees/head" "$head_sha" || exit 2
     if [ "$jobs_given" = 1 ]; then
