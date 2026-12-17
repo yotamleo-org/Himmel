@@ -172,11 +172,11 @@ out="$(run --dest "$ARC" --apply --max-files 3)"; rc=$?
 [ "$rc" -eq 3 ] && grep -q 'PARTIAL' <<< "$out" && pass "cap reached with more left: PARTIAL, exit 3" || fail "capped rc=$rc: $out"
 [ "$(manifest_rows)" -eq 3 ] && pass "exactly 3 removed" || fail "removed $(manifest_rows)"
 gone proj-a/old1.jsonl && gone proj-b/nolog-old.jsonl && gone proj-a/old2.jsonl && exists proj-b/sub/old3.jsonl && pass "oldest first" || fail "order wrong"
-tail -n 1 "$ARC/prune-state.tsv" | grep -q '	1$' && pass "state file records 1 remaining" || fail "state: $(cat "$ARC/prune-state.tsv" 2>/dev/null)"
+grep -q '	1$' <<< "$(tail -n 1 "$ARC/prune-state.tsv")" && pass "state file records 1 remaining" || fail "state: $(cat "$ARC/prune-state.tsv" 2>/dev/null)"
 out="$(run --dest "$ARC" --apply --max-files 3)"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'done' <<< "$out" && pass "resume finishes, exit 0" || fail "resume rc=$rc: $out"
 [ "$(manifest_rows)" -eq 4 ] && [ "$(sort "$ARC/prune-manifest.tsv" | cut -f1 | uniq -d | wc -l | tr -d ' ')" -eq 0 ] && pass "4 removed in two runs, none twice" || fail "manifest rows $(manifest_rows)"
-tail -n 1 "$ARC/prune-state.tsv" | grep -q '	0$' && pass "state file records 0 remaining" || fail "final state"
+grep -q '	0$' <<< "$(tail -n 1 "$ARC/prune-state.tsv")" && pass "state file records 0 remaining" || fail "final state"
 build_archive
 out="$(run --dest "$ARC" --max-files 2)"; rc=$?
 [ "$rc" -eq 0 ] && grep -q '2 file(s)' <<< "$out" && grep -q '2 more eligible' <<< "$out" && pass "dry run respects the cap and still exits 0" || fail "dry cap rc=$rc: $out"
@@ -241,9 +241,9 @@ echo "== nothing outside the archive was read, removed or changed"
 [ "$(snap "$HOME")" = "$HOME_BEFORE" ] && pass "home folder identical, its settings file unchanged" || fail "home changed"
 code="$(grep -v '^ *#' "$TOOL")"
 ! grep -Eq 'settings(\.local)?\.json|cleanupPeriodDays' <<< "$code" && pass "script names no settings file" || fail "script names a settings file"
-! grep -E '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b' <<< "$(grep -v 'lib/claude-config-dir.sh' <<< "$code")" | grep -q . && pass "script names no network or model tool" || fail "script names a network or model tool"
+! grep -Eq '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b' <<< "$(grep -v 'lib/claude-config-dir.sh' <<< "$code")" && pass "script names no network or model tool" || fail "script names a network or model tool"
 # shellcheck disable=SC2016  # the pattern names variables literally
-! grep -E 'rm .*(\$HOME|~|\$HARNESS|\$SRC|projects)' <<< "$code" | grep -q . && pass "every rm names an archive path or scratch" || fail "suspicious rm"
+! grep -Eq 'rm .*(\$HOME|~|\$HARNESS|\$SRC|projects)' <<< "$code" && pass "every rm names an archive path or scratch" || fail "suspicious rm"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
