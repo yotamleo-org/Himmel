@@ -20,9 +20,10 @@ echo "jira CLAUDE.md: $(grep -F -m1 'node <primary-checkout>/scripts/jira/dist/i
 if grep -nE 'entries \([0-9]{4}-[0-9]{2}-[0-9]{2}\)' "$hooks_md"; then
     fail "$hooks_md still carries a dated entry count column"
 fi
-count_cmd="$(grep -m1 "^\`node --input-type=module" "$hooks_md" | sed "s/^\`//; s/\`\$//")"
-[ -n "$count_cmd" ] || fail "$hooks_md names no live command that prints the hook counts"
-count_out="$(bash -c "$count_cmd" 2>&1)" || fail "the documented count command fails: $count_out"
+count_js="import {EXPECTED_SCRIPT_ORDER as a} from './scripts/hooks/wire-hook-bash.mjs'; import {EXPECTED_HOOKS as b} from './scripts/hooks/wire-plugin-hook-bash.mjs'; console.log('project', a.length, 'plugin', b.length)"
+grep -qF -- "$count_js" "$hooks_md" \
+    || fail "$hooks_md names no live command that prints the hook counts"
+count_out="$(node --input-type=module -e "$count_js" 2>&1)" || fail "the documented count command fails: $count_out"
 printf '%s\n' "$count_out" | grep -qE '^project [0-9]+ plugin [0-9]+$' \
     || fail "the documented count command prints no counts: $count_out"
 echo "hooks CLAUDE.md: no dated count; live command prints: $count_out"
