@@ -843,6 +843,12 @@ rm -f "$NR"/d/*.json
 heads="$(find "$NR/d" -name '*.head' | grep -c .)"
 nr d after-first --budget-seconds 1 >"$NR/9.out" 2>&1
 check "a budget spent during the live check starts no digest" '[ "$heads" = 2 ] && grep -q "^rc=3 opened=1$" "$NR/9.out" && grep -q "settled=0 .*deferred=2 " "$NR/9.out"'
+if [ "$(id -u)" -eq 0 ]; then echo "  skip cached unreadable journal: chmod 000 takes nothing away from root"; else
+  rm -f "$NR"/d/*.json; chmod 000 "$NP/$N1.jsonl"
+  nr d live >"$NR/10.out" 2>&1
+  chmod 644 "$NP/$N1.jsonl"
+  check "a cached journal that became unreadable is counted, and the rest are still digested" 'grep -q "^rc=1 " "$NR/10.out" && grep -q "settled=1 failed=1" "$NR/10.out" && ! grep -q Traceback "$NR/10.out"'
+fi
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

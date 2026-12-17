@@ -60,8 +60,8 @@ an ok digest of a still-live session would write the final marker and freeze the
 worker before its remaining failures land.
 
 NO SECOND READ. What backfill needs from inside a journal (title, first timestamp, cwd) is kept in
-<state-dir>/<session>.<path hash>.head, keyed on the journal's path, size and mtime, so an unchanged journal is not
-read again for it; a salus-rooted or cwd-less one gets no such file and is read on every run. The "already digested"
+<state-dir>/<session>.<path hash>.head, keyed on the journal's path, size, mtime and ctime, so an unchanged journal
+is not read again for it; a salus-rooted or cwd-less one gets no such file and is read on every run. The "already digested"
 and "budget spent" checks come before any read: a spent budget defers a session without opening its journal (a
 --refresh of a session already recorded ok is not budgeted and reads as before).
 
@@ -1035,7 +1035,7 @@ def _backfill(a):
             except (OSError, ValueError):
                 pass
             done_ok = isinstance(saved, dict) and saved.get("status") == "ok"
-            cache, key = _head_cache(a.state_dir, j), [j, st.st_size, st.st_mtime_ns]
+            cache, key = _head_cache(a.state_dir, j), [j, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
             head = _saved_head(cache, key)
             if head is None:
                 if spent() and not (done_ok and getattr(a, "refresh", False)):
