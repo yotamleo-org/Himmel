@@ -462,6 +462,31 @@ else
         || die 2 "maintainer entry restore failed"
 fi
 
+AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
+    || die 2 "the Claude autocompact ceiling did not resolve (nothing written): $AC_BLOCK"
+AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
+AC_ON=0
+# shellcheck source=scripts/lib/context-defaults.sh
+if . "$HERE/../lib/context-defaults.sh" && context_defaults_enabled; then AC_ON=1; fi
+# shellcheck disable=SC2016
+AC_JQ='
+  def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
+  def covered($list): ((.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json")] | any(. as $n | $list | index($n) != null));
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and .value.driver == "claudeAgent"
+               and ((.key | startswith("claudeAgent_") and listed($ac.profiles)) or (.value | covered($ac.profiles))))
+      | .key) as $id (.;
+    .providerInstances[$id] |= (
+      (if has("environment") and .environment != null then .environment else [] end) as $env
+      | if ($env | type) != "array" then .
+        elif $on == 1 then
+          (if ([$env[] | objects | .name] | index($name)) then . else .environment = $env + [{name: $name, value: ($ac.window | tostring)}] end)
+        elif has("environment") and .environment != null then
+          .environment = [$env[] | select((type == "object" and .name == $name and .value == ($ac.window | tostring)) | not)]
+        else . end))'
+NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --arg name "$AC_NAME" "$AC_JQ")" \
+    || die 2 "autocompact ceiling merge failed"
+
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
     for oid in $ONLY; do
