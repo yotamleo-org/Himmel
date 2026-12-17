@@ -146,7 +146,7 @@ def cached(row, stamp):
     if not (isinstance(row, list) and len(row) == 8 and row[:4] == stamp):
         return None
     title, role, turns, comps = row[4:]
-    ok = (isinstance(title, (str, type(None))) and role in ROLES
+    ok = ((title is None or (isinstance(title, str) and "\x00" not in title)) and role in ROLES
           and isinstance(turns, list) and isinstance(comps, list)
           and all(map(when, comps))
           and all(isinstance(t, list) and len(t) == 5 and when(t[0]) and all(map(num, t[1:]))
@@ -260,7 +260,7 @@ def notify(cmd, msg, dry):
         return True
     try:
         return subprocess.run(cmd + [msg], stdin=subprocess.DEVNULL).returncode == 0
-    except OSError as e:
+    except (OSError, ValueError) as e:
         print("cache-health: notify failed: %s" % e, file=sys.stderr)
         return False
 
