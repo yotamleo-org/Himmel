@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -114,6 +114,86 @@ test('a live lock holder refuses; a dead one is reclaimed', () => {
   assert.equal(f.calls().length, 0);
   writeFileSync(join(f.opts.stateDir, 'review.lock'), String(spawnSync('true').pid));
   assert.equal(run(f.opts).outcome, 'completed');
+});
+
+const deadPid = () => spawnSync('true').pid;
+
+function snapshot(repo, stateDir, pid) {
+  const tag = `${sh(repo, 'rev-parse', 'HEAD').slice(0, 12)}-${pid}-1`;
+  const dir = join(stateDir, `snapshot-${tag}`);
+  const branch = `coderabbit-local/${tag}`;
+  mkdirSync(stateDir, { recursive: true });
+  sh(repo, 'worktree', 'add', '-q', '-b', branch, dir);
+  return { dir, branch };
+}
+
+const hasBranch = (repo, branch) => sh(repo, 'branch', '--list', branch) !== '';
+
+test('the lock holder reaps dead-PID snapshot worktrees, husks and their branches', () => {
+  const f = fixture();
+  const pid = deadPid();
+  const own = snapshot(f.repo, f.opts.stateDir, pid);
+  const other = fixture();
+  const foreign = snapshot(other.repo, f.opts.stateDir, deadPid());
+  const husk = join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-2`);
+  mkdirSync(join(husk, 'sub'), { recursive: true });
+  const bystander = 'coderabbit-local/unrelated';
+  sh(f.repo, 'branch', bystander);
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const [repo, { dir, branch }] of [[f.repo, own], [other.repo, foreign]]) {
+    assert.equal(existsSync(dir), false, dir);
+    assert.equal(hasBranch(repo, branch), false, branch);
+    assert.equal(sh(repo, 'worktree', 'list').split('\n').length, 1);
+  }
+  assert.equal(existsSync(husk), false);
+  assert.equal(hasBranch(f.repo, bystander), true);
+});
+
+test('a live-PID or still-held snapshot and its branch are preserved', async () => {
+  const f = fixture();
+  const kept = [snapshot(f.repo, f.opts.stateDir, process.pid)];
+  let child;
+  if (process.platform === 'linux') {
+    const busy = snapshot(f.repo, f.opts.stateDir, deadPid());
+    child = spawn('sleep', ['60'], { cwd: busy.dir, stdio: 'ignore' });
+    await new Promise((done) => child.on('spawn', done));
+    kept.push(busy);
+  }
+  try {
+    assert.equal(run(f.opts).outcome, 'completed');
+    for (const { dir, branch } of kept) {
+      assert.equal(existsSync(join(dir, 'a.txt')), true, dir);
+      assert.equal(hasBranch(f.repo, branch), true, branch);
+    }
+  } finally {
+    child?.kill();
+  }
+});
+
+test('symlinks, non-snapshot entries and plain files in the state directory are preserved', () => {
+  const f = fixture();
+  const pid = deadPid();
+  const outside = join(f.top, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'keep'), 'x\n');
+  mkdirSync(f.opts.stateDir, { recursive: true });
+  const link = join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-1`);
+  symlinkSync(outside, link);
+  const file = join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-2`);
+  writeFileSync(file, 'x\n');
+  const others = ['notes', `snapshot-..-${pid}-1`, `snapshot-0123456789ab-${pid}-3.bak`].map((name) => join(f.opts.stateDir, name));
+  others.forEach((dir) => mkdirSync(dir));
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const path of [join(outside, 'keep'), link, file, ...others]) assert.equal(existsSync(path), true, path);
+});
+
+test('a snapshot that cannot be removed is kept and does not mask the review', () => {
+  const f = fixture();
+  const locked = snapshot(f.repo, f.opts.stateDir, deadPid());
+  sh(f.repo, 'worktree', 'lock', locked.dir);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(locked.dir), true);
+  assert.equal(hasBranch(f.repo, locked.branch), true);
 });
 
 test('a dirty or untracked checkout sends nothing', () => {

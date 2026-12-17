@@ -2,7 +2,7 @@
 // CLI: coderabbit-local.mjs [--base <ref>]; exit 0 pass or judge-dispositioned, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -209,6 +209,55 @@ function reviewSnapshot(cli, args, root, head, stateDir) {
   }
 }
 
+const SNAPSHOT_RE = /^snapshot-([0-9a-f]{12}-(\d+)-\d+)$/;
+
+function held(dir) {
+  if (process.platform !== 'linux') return false;
+  const within = (link) => {
+    try {
+      const target = readlinkSync(link);
+      return target === dir || target.startsWith(`${dir}/`);
+    } catch {
+      return false;
+    }
+  };
+  let pids;
+  try { pids = readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch { return true; }
+  return pids.some((pid) => {
+    if (within(`/proc/${pid}/cwd`) || within(`/proc/${pid}/root`)) return true;
+    try { return readdirSync(`/proc/${pid}/fd`).some((fd) => within(`/proc/${pid}/fd/${fd}`)); } catch { return false; }
+  });
+}
+
+function reapSnapshot(root, dir, tag) {
+  if (!lstatSync(dir).isDirectory() || held(dir)) return;
+  const owner = (existsSync(join(dir, '.git')) && gitCommonDir(dir)) || root;
+  const list = git(owner, ['worktree', 'list', '--porcelain']);
+  if (list === null) throw new Error('cannot list worktrees');
+  if (list.split('\n').includes(`worktree ${dir}`)) {
+    if (git(owner, ['worktree', 'remove', '--force', dir]) === null) throw new Error('git worktree remove failed');
+  } else {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const branch = `coderabbit-local/${tag}`;
+  if (git(owner, ['rev-parse', '-q', '--verify', `refs/heads/${branch}`]) === null) return;
+  if (git(owner, ['branch', '-q', '-D', branch]) === null) throw new Error(`cannot delete ${branch}`);
+}
+
+function reapSnapshots(root, stateDir) {
+  const warn = (name, e) => process.stderr.write(`coderabbit-local: could not reap ${name}: ${e?.message ?? e}\n`);
+  try {
+    const base = realpathSync(stateDir);
+    for (const name of readdirSync(base)) {
+      const match = SNAPSHOT_RE.exec(name);
+      if (!match || alive(Number(match[2]))) continue;
+      try { reapSnapshot(root, join(base, name), match[1]); } catch (e) { warn(name, e); }
+    }
+  } catch (e) {
+    warn(stateDir, e);
+  }
+}
+
 function quotaRefusal(cli, root) {
   const r = spawnSync(cli, ['usage', '--agent'], { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
   if (r.error?.code === 'ENOENT') return result('unavailable', 'cli-missing');
@@ -313,6 +362,7 @@ function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit',
   const lock = join(stateDir, 'review.lock');
   if (!takeLock(lock)) return result('unavailable', 'busy', ids);
   try {
+    reapSnapshots(root, stateDir);
     const raced = cached();
     if (raced) return raced;
     const cooldownFile = join(stateDir, 'cooldown.json');
