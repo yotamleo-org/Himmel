@@ -28,9 +28,11 @@ exit 0
 EOF
 chmod +x "$d/bin/curl"
 
-fm=https://ftpmirror.gnu.org/gnu/bash/bash-3.2.57.tar.gz
-kr=https://mirrors.kernel.org/gnu/bash/bash-3.2.57.tar.gz
-gn=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+v=bash-3.2.57
+gp=gnu/bash/$v.tar.gz
+fm=https://ftpmirror.gnu.org/$gp
+kr=https://mirrors.kernel.org/$gp
+gn=https://ftp.gnu.org/$gp
 
 bad=""
 run() {
