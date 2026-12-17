@@ -4,6 +4,7 @@
 # Usage: vault-clutter-size.sh [--vault DIR] [--rules FILE] [--out-dir DIR] [--max-files N] [--budget-seconds N]
 set -uo pipefail
 export LC_ALL=C
+umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 VAULT="${OBSIDIAN_VAULT_PATH:-}"
@@ -17,6 +18,7 @@ TAB=$'\t'
 
 usage() {
   echo "usage: vault-clutter-size.sh [--vault DIR] [--rules FILE] [--out-dir DIR] [--max-files N] [--budget-seconds N]" >&2
+  echo "--out-dir is this script's own folder: a fresh run replaces its cursor, listing, progress and links files" >&2
   echo "exit: 0 report written or vault not configured, 2 usage, 3 partial (rerun to resume), 4 another run holds the lock" >&2
   exit 2
 }
@@ -48,7 +50,7 @@ if [ -z "$VAULT" ] || [ ! -d "$VAULT" ]; then
   echo "vault-clutter-size: not configured (set --vault or OBSIDIAN_VAULT_PATH to an existing directory)"
   exit 0
 fi
-[ -f "$RULES" ] || die "rules file not found: $RULES"
+{ [ -f "$RULES" ] && [ -r "$RULES" ]; } || die "rules file not found or not readable: $RULES"
 VAULT_P="$(cd "$VAULT" && pwd -P)" || die "cannot enter the vault"
 
 nearest_physical() {
@@ -60,12 +62,16 @@ nearest_physical() {
   done
   printf '%s%s\n' "$(cd "$p" && pwd -P)" "$tail_part"
 }
+case "/$OUT/" in */../*) die "--out-dir must not contain .. segments" ;; esac
 OUT_P="$(nearest_physical "$OUT")" || die "cannot resolve --out-dir"
 case "$OUT_P/" in
   "$VAULT_P"/*) die "--out-dir must be outside the vault (the vault is never written)" ;;
 esac
 OUT="$OUT_P"
 mkdir -p "$OUT" || die "cannot create $OUT"
+for _f in cursor cursor.tmp listing.txt progress.tsv progress.tsv.tmp batch.txt batch.out curated.nul links.txt vault-clutter-size.tsv vault-clutter-size.md; do
+  [ ! -L "$OUT/$_f" ] || die "$OUT/$_f is a symlink; remove it first"
+done
 
 LOCK="$OUT/.lock"
 locked=0

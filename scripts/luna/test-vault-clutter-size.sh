@@ -8,7 +8,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/vault-clutter-size.sh"
 export TZ=UTC
-unset OBSIDIAN_VAULT_PATH VAULT_CLUTTER_RULES LUNA_STATE_DIR
+unset OBSIDIAN_VAULT_PATH VAULT_CLUTTER_RULES LUNA_STATE_DIR VAULT_CLUTTER_BATCH
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh" || exit 1
@@ -190,6 +190,25 @@ out=$(bash "$SCRIPT" --vault "$V" --out-dir "$T/out-oct" --max-files 08 --budget
 case "$rc:$out" in *"too great"*) no "T20a zero-padded numbers hit an octal error" ;; 0:* | 3:*) ok "T20a zero-padded --max-files and --budget-seconds are read as decimal" ;; *) no "T20a zero-padded numbers (rc $rc)" ;; esac
 bash "$SCRIPT" --vault "$V" --out-dir "$T/out-bad" --rules "$T/missing.tsv" > /dev/null 2>&1
 eq "T20b a missing rules file is a usage error" "2" "$?"
+
+bash "$SCRIPT" --vault "$V" --out-dir "$T/ghost/../vault/rep" > /dev/null 2>&1
+eq "T21 an out-dir that climbs back into the vault is refused" "2" "$?"
+[ ! -e "$V/rep" ] && ok "T21b nothing was created inside the vault" || no "T21b nothing was created inside the vault"
+
+mkdir -p "$T/out-sym"
+ln -s "$V/Notes/other.md" "$T/out-sym/vault-clutter-size.tsv"
+bash "$SCRIPT" --vault "$V" --out-dir "$T/out-sym" > /dev/null 2>&1
+eq "T22 a report path that is a symlink is refused" "2" "$?"
+eq "T22b the note behind the symlink is untouched" "1" "$(wc -c < "$V/Notes/other.md" | tr -d ' ')"
+
+cp "$HERE/vault-clutter-classes.tsv" "$T/locked-rules.tsv"
+chmod 000 "$T/locked-rules.tsv"
+if [ -r "$T/locked-rules.tsv" ]; then
+  ok "T23 skipped: this user reads a mode 000 file"
+else
+  bash "$SCRIPT" --vault "$V" --rules "$T/locked-rules.tsv" --out-dir "$T/out-locked" > /dev/null 2>&1
+  eq "T23 an unreadable rules file is a usage error" "2" "$?"
+fi
 
 echo "vault-clutter-size: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
