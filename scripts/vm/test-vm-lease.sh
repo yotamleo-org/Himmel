@@ -210,6 +210,7 @@ check "T12 list runningvms fails: the cache reads unreadable" unreadable "$(cach
 
 cp "$T/scripts/lib/vms.json" "$W/vms.json.orig"
 awk '{ print } NR == 1 { print "  \"teststation\": { \"os\": \"windows\", \"kind\": \"station\", \"host\": \"teststation\" }," }' "$W/vms.json.orig" >"$T/scripts/lib/vms.json"
+if grep -q '"teststation"' "$T/scripts/lib/vms.json"; then pass "T13 the station fixture row is registered"; else fail_case "T13 the station fixture row was not injected"; fi
 
 new_case; vm_up personal-vm 90; vm_up himmel-peerjob-7 90; vm_up teststation 90
 check "T13 personal-vm, a peer job and a station: none listed" "" "$(lease status 2>&1)"
