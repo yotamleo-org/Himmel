@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The jira subdir CLAUDE.md names the Jira CLI by the primary-checkout absolute path form, the hooks CLAUDE.md records no dated hook entry count and prints the counts with a live command, and the himmel-update command has no project mirror beside the plugin copy.
 # not-shown: A worktree session reading the subdir files at edit time.
-# mutate: scripts/jira/CLAUDE.md:9
+# mutate: scripts/test-himmel-update-no-mirror.sh:6
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
