@@ -49,7 +49,7 @@ fresh() {
   note e-fifth.md 2026-05-01 'fifth note body'
   envelope '{"rows":[]}'
 }
-tree_sum() { (cd "$MEM" && find . -type f | LC_ALL=C sort | while read -r f; do printf '%s ' "$f"; cksum < "$f"; done; find . -type f -exec stat -f '%m %N' {} + 2>/dev/null | LC_ALL=C sort); }
+tree_sum() { (cd "$MEM" && find . -type f | LC_ALL=C sort | while read -r f; do printf '%s ' "$f"; cksum < "$f"; done; find . -type f -exec python3 -I -c 'import os,sys; [print(os.stat(a).st_mtime_ns, a) for a in sys.argv[1:]]' {} + | LC_ALL=C sort); }
 run() {
   WMA_CLAUDE="$STUB/claude" WMA_PREFLIGHT_CMD="${PF:-$STUB/pf-go}" bash "$AUDIT" --memdir "$MEM" --repo "$REPO" \
     --corrections-dir "$CORR" --state-file "$STATEF" --usage-log "$ULOG" --date 2026-12-17 "$@"
