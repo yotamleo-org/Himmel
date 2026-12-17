@@ -40,7 +40,7 @@ chief over your channel. The chief reads your **newest marker-bearing bullet** (
 - **Do not coin markers**: `SHIPPED` and `MERGED` are deliberately not in the
   vocabulary; between GREEN and `READY` you are `LIVE`, after the merge `WRAPPED`. [prose]
 
-**Jira status follows you** via the scripts.
+**Jira status follows you** via the scripts, never by hand.
 
 ## The RETASK channel and chief succession
 
@@ -114,7 +114,7 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 - Conventional commit with the ticket ID and a model `Co-Authored-By:`. [enforced: conventional-commit-msg]
 - **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
   `Security reviewed: <token>`, tokens listed in `check-security-reviewed.sh`).
-  Never `git commit --amend` (blocked): use the stuck playbook. [enforced: security-reviewed]
+  Never `git commit --amend`: use the stuck playbook. [enforced: security-reviewed]
 - **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. See [shipping gates](worker-sections/ship-gates.md) and `JUDGE-REQUEST` routing in `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`. Its exit code decides whether to post READY. [prose]
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
