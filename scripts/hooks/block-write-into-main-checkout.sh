@@ -3583,9 +3583,30 @@ _bwimc_ib_note_quote() {
     esac
 }
 
+_bwimc_ib_tf_re='^TIMEFORMAT=("[^"$`\\]*"|[A-Za-z0-9_.%:+,@/-]*)$'
+
+_bwimc_ib_unq_words() {
+    local u c w
+    case "$1" in
+        *[\'\"\\\$\`]*) ;;
+        *) return 0 ;;
+    esac
+    u=$(_bwimc_unq "$1")
+    while IFS= read -r c; do
+        _bwimc_nonblank "$c" || continue
+        while IFS= read -r w; do
+            case "$w" in
+                -*) case "$w" in *=*) _bwimc_cd_guard "${w#*=}"; _bwimc_check_target "${w#*=}" "$_bwimc_ecwd" ;; esac ;;
+                *)  _bwimc_cd_guard "$w"; _bwimc_check_target "$w" "$_bwimc_ecwd"
+                    case "$w" in *=*) _bwimc_cd_guard "${w#*=}"; _bwimc_check_target "${w#*=}" "$_bwimc_ecwd" ;; esac ;;
+            esac
+        done < <(_bwimc_tokenize "$c")
+    done < <(_bwimc_split_clauses "$u")
+}
+
 _bwimc_check_interp_body() {
     local kind="$2" toks=() t t2 n i j0 cidx body="" _bwimc_ibody_clause="" _bwimc_ib_text="" _bwimc_ib_texts=() \
-        _bwimc_ibody_clause_sp="" _bwimc_ibc_toks=() _bwimc_ibc_n=0 _bwimc_m="" _bwimc_ib_cw=0 _bwimc_ib_ro=0 \
+        _bwimc_ibody_clause_sp="" _bwimc_ibc_toks=() _bwimc_ibc_n=0 _bwimc_m="" _bwimc_ib_cw=0 _bwimc_ib_ro=0 _bwimc_ib_forlist=0 _bwimc_ib_fwords="" _bwimc_ib_fw="" _bwimc_ib_fchk=0 \
         _bwimc_ibody_saved_ecwd="" _bwimc_ibody_saved_unres=""
     toks=()
     while IFS= read -r t; do toks+=("$t"); done < <(_bwimc_tokenize "$1")
@@ -3628,7 +3649,7 @@ _bwimc_check_interp_body() {
         [ -n "$kind" ] || return 0
         j0=$((i+1))
     fi
-    _bwimc_ib_q=0
+    _bwimc_ib_q=0; _bwimc_ib_raw=""
     if [ "$kind" = eval ]; then
         i=$j0
         while [ "$i" -lt "$n" ]; do
@@ -3647,6 +3668,14 @@ _bwimc_check_interp_body() {
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
             body=$(_bwimc_unq "${toks[$cidx]}")
             _bwimc_ib_note_quote "${toks[$cidx]}"
+            case "${toks[$cidx]}" in
+                \'?*\')
+                    t=${toks[$cidx]#?}; t=${t%?}
+                    case "$t" in
+                        *\'*) ;;
+                        *) _bwimc_ib_raw=${t//$'\006'/$'\n'}; _bwimc_ib_q=0 ;;
+                    esac ;;
+            esac
         fi
     fi
     [ -n "$body" ] || return 0
@@ -3664,12 +3693,19 @@ _bwimc_check_interp_body() {
     _bwimc_ibody_saved_first="${_bwimc_ecwd_first:-0}"; _bwimc_ibody_saved_sure="${_bwimc_ecwd_sure:-0}"
     _bwimc_ecwd_first=0; _bwimc_ecwd_sure=0
     _bwimc_strip_comments "$body"
-    _bwimc_ib_texts=("$body")
-    [ "$_BWIMC_NC" = "$body" ] || _bwimc_ib_texts+=("$_BWIMC_NC")
+    if [ -n "$_bwimc_ib_raw" ]; then
+        _bwimc_strip_comments "$_bwimc_ib_raw"
+        _bwimc_ib_texts=("$_bwimc_ib_raw")
+        [ "$_BWIMC_NC" = "$_bwimc_ib_raw" ] || _bwimc_ib_texts+=("$_BWIMC_NC")
+    else
+        _bwimc_ib_texts=("$body")
+        [ "$_BWIMC_NC" = "$body" ] || _bwimc_ib_texts+=("$_BWIMC_NC")
+    fi
     for _bwimc_ib_text in "${_bwimc_ib_texts[@]}"; do
     _bwimc_ecwd="$_bwimc_ibody_saved_ecwd"
     _bwimc_ecwd_unres="$_bwimc_ibody_saved_unres"
     _bwimc_ecwd_pushn="$_bwimc_ibody_saved_pushn"
+    _bwimc_ib_fwords=""
     while IFS= read -r _bwimc_ibody_clause; do
         _bwimc_nonblank "$_bwimc_ibody_clause" || continue
         _bwimc_clause_unpipe _bwimc_ibody_clause
@@ -3689,7 +3725,7 @@ _bwimc_check_interp_body() {
         _bwimc_ibc_toks=()
         while IFS= read -r t; do _bwimc_ibc_toks+=("$t"); done < <(_bwimc_tokenize "$_bwimc_ibody_clause_sp")
         _bwimc_ibc_n=${#_bwimc_ibc_toks[@]}
-        _bwimc_ib_cw=0; _bwimc_ib_ro=0
+        _bwimc_ib_cw=0; _bwimc_ib_ro=0; _bwimc_ib_forlist=0
         _bwimc_ib_nosub=1
         # shellcheck disable=SC2016  # literal `$(` is the glob pattern
         case "$_bwimc_ibody_clause_sp" in
@@ -3697,6 +3733,9 @@ _bwimc_check_interp_body() {
         esac
         _bwimc_ib_new=$_bwimc_ib_nosub
         [ "$_bwimc_ib_q" = 0 ] || _bwimc_ib_new=0
+        case "$_bwimc_ibody_clause_sp" in
+            *[!A-Za-z0-9_./=:%+@,\ -]*) _bwimc_ib_new=0 ;;
+        esac
         while [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; do
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 '!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done) _bwimc_ib_cw=$((_bwimc_ib_cw+1)) ;;
@@ -3704,12 +3743,42 @@ _bwimc_check_interp_body() {
                 *) break ;;
             esac
         done
+        if [ -n "$_bwimc_ib_fwords" ]; then
+            _bwimc_ib_fchk=0
+            case "$_bwimc_ibody_clause_sp" in
+                *'$'*|*'>'*|*'<'*) _bwimc_ib_fchk=1 ;;
+            esac
+            if [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
+                case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
+                    sleep|test|'['|'[['|true|false|:|echo|printf|for) : ;;
+                    *) _bwimc_ib_fchk=1 ;;
+                esac
+            fi
+            if [ "$_bwimc_ib_fchk" = 1 ]; then
+                for _bwimc_ib_fw in $_bwimc_ib_fwords; do
+                    _bwimc_cd_guard "$_bwimc_ib_fw"; _bwimc_check_target "$_bwimc_ib_fw" "$_bwimc_ecwd"
+                done
+            fi
+        fi
         if [ "$_bwimc_ib_cw" -lt "$_bwimc_ibc_n" ]; then
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 sleep|test|'['|'[['|true|false|:|echo|printf)
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
-                source|.|for)
-                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
+                source|.)
+                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_cw=$((_bwimc_ib_cw+2)) ;;
+                for)
+                    if [ "$_bwimc_ib_new" = 1 ] && [ "${_bwimc_ibc_toks[$((_bwimc_ib_cw+2))]:-}" = in ] &&
+                        [[ "${_bwimc_ibc_toks[$((_bwimc_ib_cw+1))]}" =~ ^[a-z][a-z0-9_]*$ ]]; then
+                        _bwimc_ib_cw=$((_bwimc_ib_cw+3)); _bwimc_ib_forlist=1
+                    fi ;;
+                TIMEFORMAT=*|[A-Za-z_]*)
+                    if [ "$_bwimc_ibc_n" -eq $((_bwimc_ib_cw+1)) ]; then
+                        if [ "$_bwimc_ib_new" = 1 ] && [[ "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" =~ ^(TIMEFORMAT=|[A-Za-z_][A-Za-z0-9_]*$) ]]; then
+                            _bwimc_ib_ro=1
+                        elif [ -n "$_bwimc_ib_raw" ] && [ "$_bwimc_ib_nosub" = 1 ] && [[ "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" =~ $_bwimc_ib_tf_re ]]; then
+                            _bwimc_ib_ro=1
+                        fi
+                    fi ;;
             esac
         fi
         i=0
@@ -3738,6 +3807,12 @@ _bwimc_check_interp_body() {
             if [ "$i" -lt "$_bwimc_ib_cw" ] || [ "$_bwimc_ib_ro" = 1 ]; then
                 i=$((i+1)); continue
             fi
+            if [ "$_bwimc_ib_forlist" = 1 ]; then
+                case "$t" in
+                    */*|.*) : ;;
+                    *) _bwimc_ib_fwords="$_bwimc_ib_fwords $t"; i=$((i+1)); continue ;;
+                esac
+            fi
             case "$t" in
                 -*)
                     case "$t" in
@@ -3751,6 +3826,7 @@ _bwimc_check_interp_body() {
                     esac
                     ;;
             esac
+            [ -z "$_bwimc_ib_raw" ] || _bwimc_ib_unq_words "$t"
             i=$((i+1))
         done
     done < <(_bwimc_split_clauses "$_bwimc_ib_text")
