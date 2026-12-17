@@ -86,6 +86,18 @@ test("fold buffers a half-written JSON line and counts it once it completes", as
   expect((await fold(f)).tally?.calls).toBe(2);
 });
 
+test("two overlapping folds of one journal count each turn once", async () => {
+  const f = join(tmp("fold-"), "s.jsonl");
+  writeFileSync(f, turn("m1", "2026-01-01T00:00:01Z"));
+  await fold(f);
+  appendFileSync(f, turn("m2", "2026-01-01T00:00:02Z") + turn("m3", "2026-01-01T00:00:03Z"));
+  const [a, b] = await Promise.all([fold(f), fold(f)]);
+  expect(a.tally?.calls).toBe(3);
+  expect(b.tally?.calls).toBe(3);
+  appendFileSync(f, turn("m4", "2026-01-01T00:00:04Z"));
+  expect((await fold(f)).tally?.calls).toBe(4);
+});
+
 test("fold starts clean when the journal is truncated or replaced", async () => {
   const d = tmp("fold-"), f = join(d, "s.jsonl");
   writeFileSync(f, turn("m1", "2026-01-01T00:00:01Z") + turn("m2", "2026-01-01T00:00:02Z"));

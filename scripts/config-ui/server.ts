@@ -63,7 +63,7 @@ const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
-const LITERALS_TTL_MS = 5_000, LITERALS_RESOLVE_MAX_MS = 60_000;
+const LITERALS_TTL_MS = 5_000, LITERALS_RESOLVE_MAX_MS = 15_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";

@@ -128,7 +128,7 @@ function tallyOf(lines: string[]): Tally | null {
   return t.calls ? t : null;
 }
 
-export type TailState = { ino: number; offset: number; partial: Buffer };
+export type TailState = { ino: number; offset: number; partial: Buffer; queue?: Promise<unknown> };
 export type TailRead = { lines: string[]; reset: boolean; bytes: number };
 export type TailSeam = (path: string, from: number) => Promise<{ ino: number; size: number; chunk: Buffer } | null>;
 export const realTail: TailSeam = async (path, from) => {
@@ -143,7 +143,12 @@ export const realTail: TailSeam = async (path, from) => {
   } catch { return null; } finally { await fh?.close().catch(() => {}); }
 };
 export const newTail = (): TailState => ({ ino: -1, offset: 0, partial: Buffer.alloc(0) });
-export async function tailRead(path: string, st: TailState, seam: TailSeam = realTail): Promise<TailRead | null> {
+export function tailRead(path: string, st: TailState, seam: TailSeam = realTail): Promise<TailRead | null> {
+  const run = (st.queue ?? Promise.resolve()).then(() => tailReadOnce(path, st, seam));
+  st.queue = run.catch(() => {});
+  return run;
+}
+async function tailReadOnce(path: string, st: TailState, seam: TailSeam): Promise<TailRead | null> {
   let r = await seam(path, st.offset);
   if (!r) return null;
   let reset = false;
@@ -509,7 +514,6 @@ const jqUri = (s: string) => [...Buffer.from(s)].map((b) => (/[A-Za-z0-9\-_.~]/.
 const SESSION_MISS_MS = 60_000, SESSION_LOGS = 24, LOG_LINES_KEPT = 4000;
 const sessions = new Map<string, { at: number; thread: string | null }>();
 const logTails = new Map<string, { st: TailState; lines: string[] }>();
-export const sessionTailStats = { bytes: 0 };
 async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]): Promise<string | null> {
   const key = `${deps.userdata}\0${sid}\0${bare.map((t) => t.id).sort().join(",")}`, hit = sessions.get(key);
   if (hit && (hit.thread || Date.now() - hit.at < SESSION_MISS_MS)) return hit.thread;
@@ -526,7 +530,6 @@ async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]):
       if (!t) logTails.set(file, t = { st: newTail(), lines: [] });
       const got = await tailRead(file, t.st, deps.fs.tail);
       if (!got) { logTails.delete(file); continue; }
-      sessionTailStats.bytes += got.bytes;
       if (got.reset) t.lines = [];
       for (const l of got.lines) if (l.includes(`"sessionId":"`) && l.includes(":thread:")) t.lines.push(l);
       if (t.lines.length > LOG_LINES_KEPT) t.lines.splice(0, t.lines.length - LOG_LINES_KEPT);
@@ -997,10 +1000,22 @@ function rebuild(f: FoldState): void {
   all.sort(byTime);
   for (const l of all) { feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts); }
 }
-export async function fold(journal: string, seam: TailSeam = realTail): Promise<Folded> {
+const FOLDS_KEPT = 32;
+const foldQueue = new Map<string, Promise<unknown>>();
+export function fold(journal: string, seam: TailSeam = realTail): Promise<Folded> {
+  const run = (foldQueue.get(journal) ?? Promise.resolve()).then(() => foldOnce(journal, seam));
+  const tail = run.catch(() => {}).finally(() => { if (foldQueue.get(journal) === tail) foldQueue.delete(journal); });
+  foldQueue.set(journal, tail);
+  return run;
+}
+async function foldOnce(journal: string, seam: TailSeam): Promise<Folded> {
   const { paths } = await sessionFiles(journal);
   let f = folds.get(journal);
-  if (!f) folds.set(journal, f = { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null });
+  if (f) { folds.delete(journal); folds.set(journal, f); }
+  else {
+    if (folds.size >= FOLDS_KEPT) folds.delete(folds.keys().next().value!);
+    folds.set(journal, f = { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null });
+  }
   let regress = false;
   for (const p of [...f.files.keys()]) if (!paths.includes(p)) { f.files.delete(p); regress = true; }
   const fresh: Line[] = [];

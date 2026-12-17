@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: config-ui tails each session journal by byte offset, restarts cleanly on truncation or a new inode, buffers a half-written line, and never respawns fleet.sh for a T3 WAL tick or an idle server
 # not-shown: the live 53% to under 2% CPU reading of bun scripts/config-ui/server.ts --service, which needs the operator's station and real T3 traffic (https://bun.sh/docs/cli/test)
-# mutate: scripts/config-ui/agui/fleet.ts:157
+# mutate: scripts/config-ui/agui/fleet.ts:162
 # tools: bun
 set -u
 
