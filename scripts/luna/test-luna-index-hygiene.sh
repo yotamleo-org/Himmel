@@ -290,6 +290,11 @@ cp "$CFG" "$W/io3.ig"
 hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "the default run still removes legacy ignores when membership is written" 0 "$(grep -c -E '      - "(handovers/\*\*|sessions/_archive/\*\*)"$' "$CFG")"
 
+V="$W/io6"; make_vault "$V"; CFG="$W/io6.yml"; write_cfg "$CFG" "$V"
+awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"chats/**\" # local policy"; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
+check "an existing line with an inline comment is not duplicated" 1 "$(grep -c -F 'chats/**' "$CFG")"
+
 V="$W/io4"; make_vault "$V"; CFG="$W/io4.yml"; write_cfg "$CFG" "$V"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply --offload-root "$W/io4off" >/dev/null 2>&1
 check "--ignores-only with --offload-root exits 2" 2 "$?"
