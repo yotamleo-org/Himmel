@@ -20,7 +20,8 @@ root="$(cd "$w" && pwd -P)/claude-$(id -u)"; mkdir -p "$root"; chmod 700 "$root"
 tree="$w/tree"
 { mkdir -p "$tree" && cp -R "$repo/scripts" "$tree/"; } || { echo "setup: cannot copy scripts/"; exit 2; }
 bc="$tree/scripts/api-lane/bulk-call.sh"
-printf '#!/usr/bin/env bash\n: > %q\nexec sleep 60\n' "$w/called" > "$tree/scripts/api-lane/claude-api.sh"
+stub="$tree/scripts/api-lane/claude-api.sh"
+{ rm -f "$stub" && printf '#!/usr/bin/env bash\n: > %q\nexec sleep 60\n' "$w/called" > "$stub" && chmod +x "$stub"; } || { echo "setup: cannot stub claude-api.sh"; exit 2; }
 echo 'an unquoted expansion' > "$w/class.md"
 echo "$w/class.md" > "$w/paths.txt"
 show() { local l; while IFS= read -r l || [ -n "$l" ]; do printf '   %s\n' "${l//"$w"/<scratch>}"; done; }
