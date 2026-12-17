@@ -4019,7 +4019,21 @@ if { [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; } && ! grepq "$px_d$px_e" P
 for px_f in "$px_memo"/*; do head -c 40 "$px_f" > "$px_f.cut" && mv "$px_f.cut" "$px_f"; done
 px_d=$(px_is "$px_range" --shell); px_e=$(px_is "$px_range")
 if [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; then pass "12916 a truncated memo entry is recomputed cleanly"; else fail "12916 truncated memo trusted: $px_d / $px_e"; fi
-if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 no temp file is left in the memo directory"; else fail "12916 memo temp file left behind"; fi
+px_ent="$(find "$px_memo" -maxdepth 1 -type f | head -n 1)"
+pxf scripts/lib/pv.sh $'MSG=\'tell node scripts/tools/targ.sh reviews locally\'\nprintf -v run "%s" "$MSG"\neval "$run"\n. "$other"'
+pxf scripts/test-pv.sh 'bash "$d/lib/pv.sh"'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "chore: printf -v transfer"
+pxf scripts/tools/targ.sh $'# target\n# changed\n# pv'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ for pv"
+px_pv_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
+px_pv=$(px_is "$px_pv_range" --shell)
+if grepq "$px_pv" -Fx scripts/test-pv.sh; then pass "12916 a prose value moved on by printf -v keeps its edge"; else fail "12916 printf -v transfer dropped: $px_pv"; fi
+px_sent=$'scripts/test-sentinel.sh\n'
+printf 'impacted-memo v1\nlines 1\nsha256 %s\ndropped 0\n---\n%s' "$(printf '%s' "$px_sent" | sha256sum | cut -d ' ' -f 1)" "$px_sent" > "$px_ent"
+px_hit1=$(px_is "$px_range" --shell); px_hit2=$(px_is "$px_range")
+if grepq "$px_hit1"$'\n'"$px_hit2" -Fx scripts/test-sentinel.sh; then pass "12916 a valid memo entry is served, not recomputed"; else fail "12916 memo hit recomputed instead of served"; fi
+rm -f "$px_ent"
+if [ -z "$(find "$px_memo" -maxdepth 1 -name '.tmp.*')" ]; then pass "12916 no temp file is left in the memo directory"; else fail "12916 memo temp file left behind"; fi
 px_p0=$(px_is --plan "$px_range" | sort)
 px_p1=$(cd "$PX" && HIMMEL_SUITES_LOCAL=1 HOME="$PX/home" HIMMEL_IMPACTED_MEMO=1 bash "$IS" --plan "$px_range" 2>/dev/null | sort)
 px_p2=$(px_is --plan "$px_range" | sort)

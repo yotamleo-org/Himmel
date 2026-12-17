@@ -1010,7 +1010,7 @@ END {
             if (L[i] ~ /^[ \t]*#/) continue
             if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
-            if (L[i] ~ /(eval|source|bash|exec|xargs|command)[ \t]|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] ~ /(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
             if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log[A-Za-z_]*|print[A-Za-z_]*)[ \t]/) { print 1; exit }
         }
     }
