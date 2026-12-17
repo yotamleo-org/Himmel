@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/history/transcript-archive.sh, on synthetic transcripts only.
+# Promise: a transcript copy that is lost, copied twice, unchecked, or that touches the source store breaks one of these cases.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass() cannot fail
 set -uo pipefail
 

@@ -62,7 +62,7 @@ fi
 ROOT="$(himmel_tmp_root 2>/dev/null)" || ROOT="${TMPDIR:-}"
 [ -n "$ROOT" ] || die "no scratch root"
 mkdir -p "$ROOT" || die "cannot create scratch root"
-WORK="$(mktemp -d "$ROOT/transcript-archive.XXXXXX")" || die "cannot create scratch folder" # prim-ok: scratch root is himmel_tmp_root, never RAM /tmp
+WORK="$(mktemp -d "$ROOT/transcript-archive.XXXXXX")" || die "cannot create scratch folder" # prim-ok: scratch root comes from himmel_tmp_root, not RAM
 trap 'rm -rf "$WORK"' EXIT
 
 LEDGER="$DEST/ledger.tsv"
