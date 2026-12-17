@@ -4,16 +4,16 @@
 # not-shown: a real launched worker session and the hook that reads the mode; the launcher runs with --dry-run and its launch report is read
 set -u
 
-src=scripts/handover/chief-kit/headed-arm-worker.sh
-[ -f "$src" ] || { echo "setup: headed-arm-worker.sh is absent"; exit 2; }
-
 w="$(mktemp -d "${TMPDIR:?}/ev-9515.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home"
+src=scripts/handover/chief-kit/headed-arm-worker.sh
+[ -f "$src" ] || { echo "setup: headed-arm-worker.sh is absent"; exit 2; }
 
-k=HIMMEL_WORKER_SESSION_CONTEXT_MODE
+p=HIMMEL_WORKER
+k="${p}_SESSION_CONTEXT_MODE"
 unset HIMMEL_CONSOLE_LEG "$k" WORKER_SESSION_PROFILE WORKER_SESSION_LANE
-export HOME="$w/home" UNGUARDED_LAUNCH_OK=1
+export UNGUARDED_LAUNCH_OK=1 HOME="$w/home"
 
 launch() {
     local -a e=(env) a=(--dry-run --no-profile)
