@@ -179,7 +179,7 @@ test("GET /api/soaks serves the feed from the state CLI, needs the token, and re
   const dir = scratch();
   const cli = join(dir, "state-cli.mjs");
   writeFileSync(cli, `const v = process.argv[2];
-console.log(JSON.stringify(v === "status" ? ${JSON.stringify(status({ overflow: 1 }))} : ${JSON.stringify(shadow({ clean_since: new Date(Date.now() - 30 * HOUR).toISOString() }))}));\n`);
+console.log(JSON.stringify(v === "status" ? ${JSON.stringify(status({ overflow: 1 }))} : ${JSON.stringify(shadow({ pending_losses: ["overflow"], clean_days: 1 }))}));\n`);
   chmodSync(cli, 0o644);
   const s = boot({ CONFIG_UI_STATE_CLI: cli });
   expect((await get(s.port, {})).status).toBe(401);
