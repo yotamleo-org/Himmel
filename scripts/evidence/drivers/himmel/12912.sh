@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # evidence: the Codex README and the pr-check skill no longer carry the retired platform text, and standing rule 18 in AGENTS.md and CLAUDE.md points at the file that holds it.
 # not-shown: the rest of each file, the Hermes script line in the pr-check skill (the scripts still exist on main, so it stays), and the file-hold wording in AGENTS.md
-# mutate: scripts/evidence/drivers/himmel/12912.sh:10
+# mutate: scripts/evidence/drivers/himmel/12912.sh:12
 set -u
+self=scripts/evidence/drivers/himmel/12912.sh
+if [ -z "${EV_INNER:-}" ] && [ -f "$self" ]; then EV_INNER=1 exec bash "$self"; fi
 
 retired='Win''dows|Git Ba''sh'
 bad=""
