@@ -1131,8 +1131,12 @@ if is_num "$sd"; then
   } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
   if [ "$_burst_cap" != off ] && ! is_num "$fh" && [ -n "$_burst_base" ] &&
      awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
-    echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
-    emit SKIPPED-BANK "$_burst_base"
+    if [ "$lift" = true ]; then
+      echo "bank-preflight: warning: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — proceeding because usage-lift is active for worker=$WORKER" >&2
+    else
+      echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
+      emit SKIPPED-BANK "$_burst_base"
+    fi
   fi
 fi
 emit PROCEED
