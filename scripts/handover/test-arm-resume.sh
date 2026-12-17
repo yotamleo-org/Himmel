@@ -1356,11 +1356,12 @@ if grep -q 'stdin=tty' "$T32_REC" 2>/dev/null; then
         rm -f "$T32_REC"
         t32_tmpdir=$(printf '%s\n' "$body" | grep -o 'TMPDIR=[^ ]*' | head -n 1)
         t32_tmpdir=${t32_tmpdir#TMPDIR=}
-        [ -z "$t32_tmpdir" ] || mkdir -p "$t32_tmpdir"
+        t32_made=""
+        if [ -n "$t32_tmpdir" ] && [ ! -d "$t32_tmpdir" ]; then mkdir -p "$t32_tmpdir" && t32_made="$t32_tmpdir"; fi
         # shellcheck disable=SC2086
         env PATH="${4:+$4:}$T32_BIN:$PATH" T32_REC="$T32_REC" HOME="$POLICY_EMPTY_HOME" CADENCE_USAGE_LEDGER="$TMP/t32-cadence.jsonl" \
             $shell -c "$body" </dev/null >"$TMP/t32-run.out" 2>&1
-        [ -z "$t32_tmpdir" ] || rmdir "$t32_tmpdir" 2>/dev/null
+        [ -z "$t32_made" ] || rmdir "$t32_made" 2>/dev/null
         rec=$(cat "$T32_REC" 2>/dev/null)
         assert_contains "$1" "stdin=tty" "$rec"
         case "$rec" in
