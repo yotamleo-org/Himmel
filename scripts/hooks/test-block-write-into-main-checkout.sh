@@ -979,8 +979,8 @@ check_both "11798 r4 ctl bash -c 'for f in README.md; do printf -v h %s f; echo 
 # shellcheck disable=SC2016
 check_both "11798 r4 ctl bash -c 'for f in README.md; do echo x > \$f; done' denies (a bare list word is checked once the loop variable is used)" block \
     "$(_j11798 'bash -c '\''for f in README.md; do echo x > $f; done'\''' "$FIX/primary")"
-check_both "11798 r4 ctl bash -c 'source /tmp/git-x.sh <primary>/f' denies (a positional argument of the sourced file is still a target)" block \
-    "$(_j11798 "bash -c 'source /tmp/git-x.sh $FIX/primary/f'" "$FIX/primary")"
+check_both "11798 r4 ctl bash -c 'source /nonexistent/git-x.sh <primary>/f' denies (a positional argument of the sourced file is still a target)" block \
+    "$(_j11798 "bash -c 'source /nonexistent/git-x.sh $FIX/primary/f'" "$FIX/primary")"
 check_both "11798 r4 ctl bash -c '. <primary>/git-x.sh <primary>/f' denies (the dot form too)" block \
     "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh $FIX/primary/f'" "$FIX/primary")"
 check_both "11798 r2 bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' from primary allows" allow \

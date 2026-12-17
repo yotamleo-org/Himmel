@@ -52,7 +52,7 @@ src="$primary/h.sh"
     check 2 'bash -c '\''for f in README.md; do printf -v h %s f; echo x > ${!h}; done'\'''
     check 2 "bash -c 'for HOME in scripts; do cd; touch x; done'"
     check 2 "bash -c 'for TMPDIR in scripts; do mktemp x.XXXXXX; done'"
-    check 2 "bash -c 'source /tmp/git-x.sh $primary/b'"
+    check 2 "bash -c 'source /nonexistent/git-x.sh $primary/b'"
 }
 
 if [ -z "$bad" ]; then
