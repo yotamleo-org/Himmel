@@ -22,7 +22,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-worker-subagent-docs.XXXXXX")" || exit 
 trap 'rm -rf "$TMP"' EXIT
 
 has "preface points a worker at the subagents section" "$PREFACE" "worker-sections/subagents.md"
-has "preface says every Agent call names a model" "$PREFACE" "every \`Agent\` call names a \`model\`"
+has "preface says every non-fork Agent call names a model" "$PREFACE" "every non-fork \`Agent\` call names a \`model\`"
 has "brief template routes fan-out workers to the section" "$BRIEF" "worker-sections/subagents.md"
 has "section names the guard" "$SECTION" "guard-subagent-model.sh"
 has "section names the fork exemption" "$SECTION" 'subagent_type: "fork"'
