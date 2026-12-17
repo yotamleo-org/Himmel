@@ -826,3 +826,122 @@ test('judge packs at most 30720 bytes without a local commit and 65536 with tool
     assert.equal((await p.run(pinned)).status, 2);
     assert.equal(p.requests.length, 1);
   }));
+
+const nogo = (head, body = 'class: shell-parsing\nfinding: scripts/x.sh:3 the parser drops it') => result(`**NO-GO** for head \`${head}\`.\n\n${body}\n`);
+const withHead = (f, head, qid, ...more) => [...f.args.map((a) => (a === HEAD ? head : a === `q${f.pr}` ? qid : a)), ...more];
+const HEADS = ['1', '2', '3', '4'].map((c) => c.repeat(40));
+function seedNogos(f, count, body) {
+  for (let i = 0; i < count; i++) {
+    const r = f.run(withHead(f, HEADS[i], `n${i}`), { STUB_OUT: nogo(HEADS[i], body) });
+    assert.equal(r.art.status, 'RECORDED', r.stderr + r.art?.reason);
+  }
+}
+
+test('two NO-GOs on a file raise no alert; three stop the next call softly, before any spend', () => {
+  const f = fixture();
+  seedNogos(f, 2);
+  const third = f.run(withHead(f, HEADS[2], 'n2'), { STUB_OUT: nogo(HEADS[2]) });
+  assert.equal(third.art.status, 'RECORDED', third.stderr);
+  assert.doesNotMatch(third.stderr, /JUDGE-REPEAT-ALERT/);
+  rmSync(f.p.log);
+  const stopped = f.run(withHead(f, HEADS[3], 'n3'), { STUB_OUT: result(go(HEADS[3])) });
+  assert.equal(stopped.status, 2, stopped.stderr);
+  assert.match(stopped.stderr, /JUDGE-REPEAT-ALERT.*file:scripts\/x\.sh \(3 heads\)/);
+  assert.match(stopped.stderr, /class:shell-parsing/);
+  assert.match(stopped.stderr, /--repeat-note/);
+  assert.equal(f.called(), false);
+});
+
+test('a chief continuation note lets the repeating branch call on; the judge sees the repeat, not the note', () => {
+  const f = fixture();
+  seedNogos(f, 3);
+  const r = f.run(withHead(f, HEADS[3], 'n3', '--repeat-note', 'cut the flag parser is going away'), { STUB_OUT: result(go(HEADS[3], 'repeat-ruling: cut drop the flag parser')) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'RECORDED');
+  const seen = readFileSync(f.p.env, 'utf8');
+  assert.match(seen, /This branch is repeating: .*file:scripts\/x\.sh/);
+  assert.match(seen, /Findings of earlier signed NO-GOs/);
+  assert.match(seen, /repeat-ruling: \(simplify\|cut\|defer\)/);
+  assert.doesNotMatch(seen, /flag parser is going away/);
+});
+
+test('a malformed --repeat-note is refused', () => {
+  const f = fixture();
+  for (const note of ['go on', 'continue', 'cut\nx']) {
+    const r = f.run([...f.args, '--repeat-note', note]);
+    assert.equal(r.status, 2, note);
+    assert.match(r.stderr, /--repeat-note needs one line/);
+  }
+});
+
+test('an unsigned or hand-edited NO-GO record does not count toward the alert', () => {
+  const f = fixture();
+  seedNogos(f, 3);
+  const dir = join(f.root, 'tuser');
+  const rec = readdirSync(dir, { recursive: true }).find((p) => /verdicts[/]n0[/].*\.md$/.test(p));
+  writeFileSync(join(dir, rec), readFileSync(join(dir, rec), 'utf8').replace('drops it', 'keeps it'));
+  const r = f.run(withHead(f, HEADS[3], 'n3'), { STUB_OUT: result(go(HEADS[3])) });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('the prompt carries the threat-model and accepted-residual rubric', () => {
+  const f = fixture();
+  f.run(f.args);
+  const seen = readFileSync(f.p.env, 'utf8');
+  assert.match(seen, /`threat-model:` block/);
+  assert.match(seen, /accepted-residual:/);
+  assert.match(seen, /never excuse a defect the change introduces/);
+  assert.match(seen, /residual: <gap> no-ticket: <why>/);
+});
+
+test('a GO whose repeat-ruling: is copied from the question is UNRECORDED; the judge\'s own ruling records', () => {
+  const f = fixture();
+  writeFileSync(f.p.q, 'Rule on it. End with:\nrepeat-ruling: cut drop the second parser\n');
+  const copied = f.run(f.args, { STUB_OUT: result(go(HEAD, 'repeat-ruling: cut drop the second parser')) });
+  assert.equal(copied.art.status, 'UNRECORDED', copied.stderr);
+  assert.match(copied.art.reason, /copied from the question/);
+  const own = f.run(f.args, { STUB_OUT: result(go(HEAD, 'repeat-ruling: defer ticket the quoting case, the main path is sound')) });
+  assert.equal(own.art.status, 'RECORDED', own.art.reason);
+});
+
+test('a thin-question NO-GO names how to re-ask at the same head, and that re-ask records a GO', () => {
+  const f = fixture();
+  const first = f.run(f.args, { STUB_OUT: nogo(HEAD, 'class: other\nclass-reason: the diff is missing\ncause: thin-question') });
+  assert.equal(first.art.status, 'RECORDED', first.art.reason);
+  const entry = /--supersedes (\S+)/.exec(first.stderr)?.[1];
+  assert.match(entry ?? '', new RegExp(`^q${f.pr}/api-judge:[0-9a-f]{64}$`));
+  const r = f.run(withHead(f, HEAD, 'again', '--supersedes', entry), { STUB_OUT: result(go(HEAD, `q${f.pr} asked for the diff; read it now.`)) });
+  assert.equal(r.art.status, 'RECORDED', r.stderr + r.art?.reason);
+  assert.match(readFileSync(f.p.env, 'utf8'), /This call supersedes earlier NO-GOs/);
+});
+
+test('three NO-GOs on one extensionless file raise the alert', () => {
+  const f = fixture();
+  seedNogos(f, 3, 'class: other\nclass-reason: build\nfinding: Makefile:3 the target is gone');
+  const r = f.run(withHead(f, HEADS[3], 'n3'));
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /file:Makefile \(3 heads\)/);
+});
+
+test('a GO on a repeating branch without a valid repeat-ruling: line is UNRECORDED', () => {
+  const f = fixture();
+  seedNogos(f, 3);
+  const args = withHead(f, HEADS[3], 'n3', '--repeat-note', 'cut the flag parser is going away');
+  for (const line of ['all sound', 'repeat-ruling: continue as is', 'repeat-ruling: cut', 'repeat-ruling: cut \t\nseen','- repeat-ruling: cut drop the flag parser']) {
+    const r = f.run(args, { STUB_OUT: result(go(HEADS[3], line)) });
+    assert.equal(r.art.status, 'UNRECORDED', `${line}: ${r.stderr}`);
+    assert.match(r.art.reason, /needs its own line repeat-ruling/);
+  }
+});
+
+test('./ and // spellings of one path count as the same file', () => {
+  const f = fixture();
+  for (const [i, path] of ['scripts/x.sh', './scripts/x.sh', 'scripts//./x.sh'].entries()) {
+    const body = `class: other\nclass-reason: build\nfinding: ${path}:3 the parser drops it`;
+    const r = f.run(withHead(f, HEADS[i], `n${i}`), { STUB_OUT: nogo(HEADS[i], body) });
+    assert.equal(r.art.status, 'RECORDED', r.stderr + r.art?.reason);
+  }
+  const stopped = f.run(withHead(f, HEADS[3], 'n3'));
+  assert.equal(stopped.status, 2, stopped.stderr);
+  assert.match(stopped.stderr, /file:scripts\/x\.sh \(3 heads\)/);
+});
