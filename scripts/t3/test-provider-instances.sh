@@ -431,7 +431,8 @@ expect_fail "maintainer profile is not printed as an allowlist id" grep -q '^cla
 MID=claudeAgent_maintainer-hooks
 PI_DIR="$T/pi-profiles"
 sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
-mh_run() { env -u CLAUDECODE T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR" bash "$GEN" "$@"; }
+MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"; touch "$MH_OFF/.context-defaults-off"
+mh_run() { env -u CLAUDECODE T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR" HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$GEN" "$@"; }
 narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
 S0_OFF='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":false,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
@@ -455,6 +456,11 @@ cp "$MP" "$T/mh-p3.after1"
 mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1; rc=$?
 expect_eq "P3 the second --maintainer-hooks --apply exits 0" "$rc" 0
 expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
+mkdir -p "$T/mh-on"
+MPW="$T/mh-p3w.json"; printf '{"providerInstances":{}}' > "$MPW"
+MH_HD="$T/mh-on" mh_run --maintainer-hooks --apply --settings-file "$MPW" >/dev/null 2>&1; rc=$?
+expect_eq "P3 with the context defaults on: --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P3 the maintainer entry carries the 400K window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '["CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"]'
 
 MP11="$T/mh-p11.json"
 jq -c --arg id "$MID" '.providerInstances |= ({($id): .[$id]} + del(.[$id]))' "$MP" > "$MP11"
@@ -1142,6 +1148,53 @@ for bad in CSTUB_PURPOSES_RC=2 ASTUB_PURPOSES_RC=2 CSTUB_PURPOSES=nope 'ASTUB_PU
 done
 
 CHOKEPOINTS="$HERE/../chokepoints.json"
+AC="$T/ac"; mkdir -p "$AC/handover-on" "$AC/handover-off"
+touch "$AC/handover-off/.context-defaults-off"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"beta":{"contextMode":"standard"},"design":{"contextMode":"1m"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$AC/registry.json"
+AC_INST='{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_design":{"driver":"claudeAgent","enabled":true},"claudeAgent_beta":{"driver":"claudeAgent","enabled":true},"claudeAgent_alpha_relay":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
+AC1="$T/ac1.json"; printf '%s' "$AC_INST" > "$AC1"
+expect_ok "ceiling: apply with the context defaults on" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
+expect_eq "ceiling: a listed profile instance carries the 400K window" "$(env_of "$AC1" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "ceiling: its relay copy too" "$(env_of "$AC1" claudeAgent_alpha_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+AC5="$T/ac5.json"
+printf '%s' '{"providerInstances":{"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"}}}}' > "$AC5"
+expect_ok "ceiling: an instance covering the profile by its settings file: apply" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC5"
+expect_eq "ceiling: an instance covering the profile by its settings file too" "$(env_of "$AC5" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "ceiling: an unlisted profile instance gets none" "$(env_of "$AC1" claudeAgent_beta CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: design (1m) gets none" "$(env_of "$AC1" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: the built-in instance gets none" "$(env_of "$AC1" claudeAgent CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: a non-Claude instance gets none" "$(env_of "$AC1" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_ok "ceiling: a second apply" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
+expect_eq "ceiling: re-applying adds no second entry" "$(jq -c '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$AC1")" 1
+AC2="$T/ac2.json"
+printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC2"
+expect_ok "ceiling: an operator value: apply" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC2"
+expect_eq "ceiling: an operator-set value is kept" "$(env_of "$AC2" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
+AC3="$T/ac3.json"; printf '%s' "$AC_INST" > "$AC3"
+expect_ok "ceiling: apply with .context-defaults-off" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC3"
+expect_eq "ceiling: .context-defaults-off adds no ceiling" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"},{"name":"KEEP","value":"1"}]},"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC3"
+expect_ok "ceiling: apply over a stale ceiling with .context-defaults-off" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC3"
+expect_eq "ceiling: .context-defaults-off drops the ceiling this registry wrote" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and keeps the other entries" "$(env_of "$AC3" claudeAgent_alpha KEEP)" 1
+expect_eq "ceiling: and an operator value that is not the ceiling" "$(env_of "$AC3" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
+printf '%s' '{"profiles":{"operator":null,"alpha":{}}}' > "$AC/registry-none.json"
+AC4="$T/ac4.json"; printf '%s' "$AC_INST" > "$AC4"
+printf '%s' "$AC_INST" > "$T/ac4.orig"
+expect_rc "ceiling: a registry with no ceiling block refuses, nothing written" 2 env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry-none.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC4"
+expect_ok "ceiling: and the file is untouched" cmp -s "$AC4" "$T/ac4.orig"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"maintainer-hooks":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha","maintainer-hooks"]}}' > "$AC/registry-mh.json"
+AC6="$T/ac6.json"
+printf '%s' '{"providerInstances":{"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json"},"environment":[{"name":"KEEP","value":"1"}]}}}' > "$AC6"
+cp "$AC6" "$T/ac6.orig"
+expect_ok "ceiling: a plain apply with the defaults on" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry-mh.json" T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
+expect_eq "ceiling: a plain apply adds no window to the maintainer entry" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and leaves its environment alone" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+jq '.providerInstances["claudeAgent_maintainer-hooks"].environment += [{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"}]' "$T/ac6.orig" > "$AC6"
+expect_ok "ceiling: a plain apply with .context-defaults-off over a maintainer entry carrying the window" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry-mh.json" T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
+expect_eq "ceiling: .context-defaults-off drops the window the maintainer apply wrote" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and keeps the maintainer entry's other environment" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 . "$CSG_LIB" || { bad "cannot load $CSG_LIB"; exit 1; }

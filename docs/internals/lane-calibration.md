@@ -1006,8 +1006,13 @@ directly skips the local file. `.context-defaults-off` still wins: it resolves t
 pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
 
 **Headed and T3 compaction differ.** A headed launch passes the profile's ceiling as `--autocompact`.
-A T3 `claudeAgent_*` instance sets no ceiling: `scripts/t3/compact-thread.sh` only wakes a thread
-past its role's limit (setting it at launch is separate work). `scripts/t3/thread-context-table.sh`
+A T3 `claudeAgent_*` instance gets its ceiling from `scripts/t3/provider-instances.sh`, not from
+`--autocompact`: every instance that runs a profile in the registry's `t3ClaudeAutocompact.profiles`
+(`chief`, the `worker-*` profiles, `console-judge`, `lane-impl`, `lane-review`, `maintainer-hooks`)
+gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` in its environment. An operator's own
+value is kept. While `.context-defaults-off` exists the script adds none and removes one equal to the
+window. `design` and every 1m profile are never listed (the registry check refuses them).
+`scripts/t3/compact-thread.sh` also wakes a thread past its role's limit. `scripts/t3/thread-context-table.sh`
 reads those limits from `node scripts/lanes/plugin-profiles.mjs --t3-effective-limits`, so the local
 file applies there too:
 

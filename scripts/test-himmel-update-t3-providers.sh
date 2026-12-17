@@ -62,7 +62,7 @@ echo "$TMP/profiles/\$1.json"
 EOF
 chmod +x "$RESOLVER"
 cp "$RESOLVER" "$CLONE/scripts/lanes/profile-settings.sh"
-jq '.profiles = {"alpha": {}, "beta": {}}' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
+jq '.profiles = {"alpha": {}, "beta": {}} | .t3ClaudeAutocompact.profiles = ["alpha"]' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
 
 EMPTY_PROFILES="$TMP/empty-list.sh"
 cat > "$EMPTY_PROFILES" <<'STUB'
