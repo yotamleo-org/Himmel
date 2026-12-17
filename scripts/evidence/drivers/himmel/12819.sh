@@ -32,10 +32,13 @@ printf '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none
 export HOME="$w/h" HIMMELCTL_CACHE_DIR="$w/cache"
 export HIMMEL_LUNA_CONFIG_PATH="$w/cfg.json"
 afk=HIMMELCTL_AFK; export "${afk}_SUDO=false"
+mkdir -p "$w/bin"
+cp "$w/crontab-fake" "$w/bin/crontab"
+export PATH="$w/bin:$PATH"
 export GRAPHMAP_CRONTAB="$w/crontab-fake" GRAPHMAP_BAT_DIR="$w/bat"
 out="$(cd "$w/target" && node "$root/scripts/himmelctl/bin.js" ensure --profile luna --items cadence-runs-graphmap --yes 2>&1)"
 rc=$?
-printf '%s\n' "${out//$w/W}" | grep -v '^unix_chkpwd' | tail -15 | sed 's/^/  /'
+printf '%s\n' "${out//$w/W}" | tail -15 | sed 's/^/  /'
 [ "$rc" -eq 0 ] || fail "ensure exited $rc"
 ! grep -q 'no automated install path' <<< "$out" || fail "ensure still asks for manual convergence"
 grep -qx '\[exit rc=0\]' "$log" || fail "the publish runner was not re-run"
