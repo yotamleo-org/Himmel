@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$PWD"
 audit="$src/scripts/memory/weekly-memory-audit.sh"
-[ -f "$audit" ] || fail "scripts/memory/weekly-memory-audit.sh does not exist"
+[ -f "$audit" ] || fail "the audit script does not exist"
 # shellcheck disable=SC1091
 . "$src/scripts/lib/prim.sh" || fail "setup: prim.sh"
 w="$(tmpdir)" || fail "no scratch directory"
