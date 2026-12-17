@@ -1,0 +1,136 @@
+# Keep a copy of your session history
+
+Claude Code deletes old session transcripts on its own. This page shows how to
+keep a small compressed copy of them first, so you can go back to Claude Code's
+own default and still have your history.
+
+Himmel sets no retention value and edits no Claude Code setting. You decide
+what to keep and you make any settings change yourself. The copy script only
+reads your transcripts and writes to a folder you name. It never deletes,
+moves or changes a transcript, and it makes no network call.
+
+## What Claude Code keeps by default
+
+From the Claude Code settings reference
+([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference.md)),
+checked 2026-12-17:
+
+- Claude Code keeps session transcripts for **30 days** by default. The setting
+  `cleanupPeriodDays` changes that: a whole number of days, 1 or more. `0` is
+  refused.
+- It deletes older ones in a background sweep after a session starts. The sweep
+  shows no message. A deleted session no longer appears in the `/resume`
+  picker.
+- Sessions you started or last continued in Claude Desktop or Cowork are kept
+  at any age by default (`desktopSessionCleanupPeriodDays` sets a limit).
+- **How age is judged is not stated** on that page or on the
+  [Claude directory page](https://code.claude.com/docs/en/claude-directory.md).
+  The copy script uses each file's last-modified time, which is its own choice,
+  not a statement about what Claude Code does.
+
+Where they live, from the same Claude directory page: transcripts are
+`projects/<project>/<session>.jsonl` under `~/.claude` (or under
+`CLAUDE_CONFIG_DIR` if you set it). Subagent transcripts sit under
+`projects/<project>/<session>/subagents/`. The `memory/` folder inside each
+project folder is not part of the sweep.
+
+Other tools: Codex and Antigravity retention defaults and storage locations are
+**not known** here. This page cites no vendor page for them, and the script
+reads only the Claude Code layout.
+
+## What the copy holds, and what it does not
+
+The script copies the conversation transcripts (`.jsonl` files, including
+subagent transcripts) older than an age you choose. It does not copy the
+other things the sweep also deletes: large tool outputs
+(`tool-results/`), file snapshots, plans, or debug logs. If you return to the
+default without a copy, every transcript older than the period is lost at the
+next sweep.
+
+Transcripts are plain text and can hold anything that passed through a tool,
+such as file contents or a pasted key. The copy holds the same text, so treat
+the archive folder like the originals: the script creates it readable by you
+only. Keep it somewhere you would keep the transcripts.
+
+## Two ways to keep history
+
+- **Raise the number yourself.** Set `cleanupPeriodDays` in your Claude Code
+  settings file. The settings reference suggests a large value such as `3650`
+  for long retention. The store then keeps growing, and Himmel recommends no
+  number.
+- **Keep a compressed copy, then use the default.** Use the steps below. A
+  sample of old transcripts compressed to about 11% of their size with
+  `zstd -3`; your own store will differ, and the dry run shows your numbers.
+
+Pick either, or both. The steps below cover the copy.
+
+## Steps
+
+You need `zstd`. The commands below run from the Himmel checkout.
+
+**1. See what you have, and change nothing.**
+
+```bash
+bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 30 --dry-run
+```
+
+It prints, per age band, the number of transcripts, their size, and an
+estimate of the compressed size, then the totals for the age you chose. The
+estimate comes from compressing up to 20 of your transcripts in memory.
+Nothing is written.
+
+**2. Copy.**
+
+```bash
+bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 30
+```
+
+It copies one transcript at a time, checks each copy, and prints a line per
+file. It stops after `--budget-seconds` (default 240) with `PARTIAL, run again`
+and exit code 3. Run the same command again to continue; files already copied
+are skipped, and a file that changed since is copied again. Exit code 1 means a
+copy failed its check: it is not recorded and the next run retries it.
+
+The record of what was copied is `ledger.tsv` in the archive folder. The
+archive holds one `.zst` file per transcript under the same project folder name.
+
+**3. Check the copy.**
+
+```bash
+find ~/session-archive -name '*.zst' -exec zstd -t -q {} +
+```
+
+No output means every file passed. Then run step 1 again: it should select 0
+transcripts.
+
+**4. Go back to Claude Code's default, yourself.** If you raised
+`cleanupPeriodDays`, remove that line from the Claude Code settings file where
+you added it, or set it to `30`. Do this only after step 3, because the sweep
+runs the next time a session starts. Himmel never makes this edit.
+
+**5. Read one archived session.**
+
+```bash
+zstd -dc ~/session-archive/<project>/<session>.jsonl.zst | less
+```
+
+This decompresses to the screen and changes nothing. Putting an archived
+transcript back into Claude Code's store so `/resume` lists it is **not
+supported** by this page: the vendor pages do not describe it.
+
+## Ask your agent
+
+Paste this into a fresh Claude Code session in the Himmel checkout:
+
+```text
+I want to keep a compressed copy of my old Claude Code session transcripts
+before I decide about Claude Code's retention. Follow docs/setup/session-history.md.
+Rules: run scripts/history/transcript-archive.sh with --dry-run first and show me
+the table. Ask me before each step that writes anything, and tell me the
+destination folder before you create it. Never edit any Claude Code settings file
+or change cleanupPeriodDays yourself: tell me what to change and I will do it.
+Never delete or move a transcript. Stop and ask if anything looks different from
+the page.
+```
+
+The agent should show you the dry-run table and ask before any copy.
