@@ -88,6 +88,9 @@ if [ -z "${IMPSEL_BASE_TOOLS:-}" ]; then
   if git cat-file -e "${base_sha}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
     archive_paths+=(scripts/ci/tree-invariant-suites.txt)
   fi
+  if git cat-file -e "${base_sha}:scripts/lib/review-default-base.sh" 2>/dev/null; then
+    archive_paths+=(scripts/lib/review-default-base.sh)
+  fi
   if ! git archive --format=tar -o "$tools/base.tar" "$base_sha" -- "${archive_paths[@]}" \
      || ! tar -x -C "$tools" -f "$tools/base.tar"; then
     rm -f "$tools/base.tar"
