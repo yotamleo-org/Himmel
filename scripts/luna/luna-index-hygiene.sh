@@ -153,7 +153,7 @@ if ig is not None:
             if not block[j].startswith("      - "):
                 print("luna-index-hygiene: '%s' ignore items are not indented six spaces; refusing to edit" % coll, file=sys.stderr)
                 sys.exit(4)
-            item = re.match(r"""("[^"]*"|'[^']*'|[^\s#]\S*)\s*(#.*)?$""", block[j][8:].strip())
+            item = re.match(r"""("[^"]*"|'[^']*'|[^\s#][^#]*?)\s*(#.*)?$""", block[j][8:].strip())
             have.append(item[1].strip('"').strip("'") if item else block[j][8:].strip())
         j += 1
 # Remove legacy operational-tree ignores that would shadow admitted specs.
