@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: silent-worker-act.sh reads a worker doc's write time on a BSD stat (no -c), so a doc touched a minute ago reports "fresh" instead of falling through to nudge or relaunch the worker; with only GNU stat -c it cannot read the time and acts on a live worker.
+# evidence: silent-worker-act.sh reads a worker doc's write time on a BSD stat (no -c), so a just-written doc reports "fresh" instead of falling through to nudge or relaunch the worker; with only GNU stat -c it cannot read the time and acts on a live worker.
 # not-shown: a real stock macOS runner (a PATH stat shim that rejects -c and answers -f %m stands in for BSD stat), and the nudge and relaunch branches
 # mutate: scripts/handover/chief-kit/silent-worker-act.sh:60
 set -u
@@ -30,6 +30,6 @@ echo "$out"
 if [ "$out" = "SILENT-ACT N1 fresh" ]; then
     echo "EVIDENCE-CLAIM holds"
 else
-    echo "EVIDENCE-CLAIM fails: a minute-old doc was not reported fresh under a BSD stat"
+    echo "EVIDENCE-CLAIM fails: a just-written doc was not reported fresh under a BSD stat"
     exit 1
 fi

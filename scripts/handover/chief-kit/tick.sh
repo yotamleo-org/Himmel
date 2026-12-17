@@ -2182,7 +2182,13 @@ tick_tdirs=()
 tick_title_index() {
     [ "$tick_title_idx_built" = 0 ] || return 0
     tick_title_idx_built=1
-    tick_enc() { _te="$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')"; }
+    tick_enc() {
+        _te="${1//_/_5f}"; _te="${_te//\//_2f}"; _te="${_te//./_2e}"; _te="${_te//-/_2d}"
+        _te="${_te// /_20}"; _te="${_te//$'\t'/_09}"; _te="${_te//:/_3a}"; _te="${_te//@/_40}"
+        case "$_te" in
+            *[!A-Za-z0-9_]*) _te="__$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')" ;;
+        esac
+    }
     tick_set() { printf -v "tickti_$1_$_te" '%s' "$2"; }
     tick_get() { local _n="tickti_$1_$_te"; _tv="${!_n:-}"; }
     local dir live=()
@@ -2243,6 +2249,7 @@ tick_title_index() {
         { mkdir -p "${tcache%/*}" && printf '%s' "$newc" > "$tcache.$$" && mv -f "$tcache.$$" "$tcache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
     fi
     tick_title_idx="$(sort -u <<<"${idx%$'\n'}")" || true  # swallow-ok: a failed sort leaves the index empty, so no transcript is found
+    for tvn in $(compgen -v tickti_); do unset "$tvn"; done
 }
 
 tick_title_hit=""
