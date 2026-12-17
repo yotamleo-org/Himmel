@@ -926,7 +926,7 @@ done
 "$node_bin" -e '
 (async () => {
   const { pathToFileURL } = require("url");
-  const m = await import(pathToFileURL(process.argv[1]).href);
+  const m = await import(pathToFileURL(process.argv.splice(1, 1)[0]).href);
   const base = { lanes: [ { id: "ollama-local", probe: { kind: "path", cli: "ollama" } } ] };
   const ctx = { env: {}, pathHas: () => true, installed: {} };  // pretend the binary IS there
   // Sanity: with no overlay the lane DOES resolve, so an exclusion below can
@@ -1133,7 +1133,7 @@ for _combo in none codex hermes both; do
     }
     const merged = m.mergeLocalOverlay(base, local);
     const ctx = {
-      env: { ZAI_API_KEY: "k", CLIPROXY_API_KEY: "k", OPENROUTER_API_KEY: "k", CR_PROFILE: "paid" },
+      env: { ZAI_API_KEY: "k", OPENROUTER_API_KEY: "k", CR_PROFILE: "paid" },
       pathHas: () => true,
       installed: { hermes: true },
     };

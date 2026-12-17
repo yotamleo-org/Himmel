@@ -42,7 +42,7 @@ function twoLimitPayload(nowMs) {
 function fixtureRegistry(dir) {
   const path = join(dir, 'lanes.json');
   writeFileSync(path, JSON.stringify({ lanes: [
-    { id: 'claudex', label: 'claudex', class: 'impl', bestFor: 'implementation chunks', effort: 'high', probe: { kind: 'always' }, quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }], activeAccessPath: 0 } },
+    { id: 'codex-t3-design', label: 'codex-t3-design', class: 'impl', bestFor: 'implementation chunks', effort: 'high', probe: { kind: 'always' }, quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }], activeAccessPath: 0 } },
   ] }));
   return path;
 }
@@ -228,14 +228,14 @@ test('bank-status CLI: fresh cache measured, missing/stale cache unmeasurable �
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache },
   });
-  assert.match(fresh, /^claudex funded measured weekly used=20% free=80% resets=\S+Z$/m);
+  assert.match(fresh, /^codex-t3-design funded measured weekly used=20% free=80% resets=\S+Z$/m);
 
   const missing = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: join(dir, 'absent.json') },
   });
-  assert.match(missing, /^claudex unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
-  assert.doesNotMatch(missing, /^claudex funded /m);
+  assert.match(missing, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+  assert.doesNotMatch(missing, /^codex-t3-design funded /m);
 
   writeFileSync(cache, JSON.stringify({
     limits: [{ limitId: 'primary', usedPercent: 20, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 86400 }],
@@ -245,7 +245,7 @@ test('bank-status CLI: fresh cache measured, missing/stale cache unmeasurable �
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache, CODEX_USAGE_CACHE_TTL_SECONDS: '1' },
   });
-  assert.match(stale, /^claudex unknown unmeasurable reason="codex bank cache stale \(age 60min > TTL 0min\) — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+  assert.match(stale, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale \(age 60min > TTL 0min\) — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
 });
 
 test('bank-status CLI and probe read the CODEX_USAGE_* names and ignore the retired ones',{ skip: BUN_SKIP }, () => {
@@ -273,7 +273,7 @@ test('bank-status CLI and probe read the CODEX_USAGE_* names and ignore the reti
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache, CODEX_BANK_CACHE: join(dir, 'absent.json'),
       CODEX_USAGE_CACHE_TTL_SECONDS: '1', CODEX_BANK_CACHE_TTL_SECONDS: '999999' },
   });
-  assert.match(stale, /^claudex unknown unmeasurable reason="codex bank cache stale \(age 60min > TTL 0min\)/m);
+  assert.match(stale, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale \(age 60min > TTL 0min\)/m);
 });
 
 test('probe: bounded handshake against a STUB app-server writes the cache AND kills the stub', { skip: BUN_SKIP }, async () => {

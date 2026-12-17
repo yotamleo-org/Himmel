@@ -796,7 +796,7 @@ test("lane quota fanout emits real bank readings per lanes.json lane and omits s
   writeLines(quotaLedger, [serializeQuotaGauge(quota({ lane: "glm", used_pct: 3, reset_at: new Date(NOW + 3600_000).toISOString() }))]);
   writeFileSync(lanes, JSON.stringify({ lanes: [
     { id: "sonnet", quota: { bank: "claude" } },
-    { id: "claudex", quota: { bank: "codex" } },
+    { id: "codex-t3", quota: { bank: "codex" } },
     { id: "glm", quota: { bank: "glm" } },
     { id: "ollama-local" },
   ] }));
@@ -806,7 +806,7 @@ test("lane quota fanout emits real bank readings per lanes.json lane and omits s
   expect(body).toContain('# HELP lane_quota_used_pct Bank quota used percent per lanes.json lane and governing window, from live local sources.');
   expect(body).toContain('lane_quota_used_pct{bank="claude",lane="sonnet",window="5h"} 17');
   expect(body).toContain('lane_quota_used_pct{bank="claude",lane="sonnet",window="weekly"} 56');
-  expect(body).toContain('lane_quota_used_pct{bank="codex",lane="claudex",window="weekly"} 76');
+  expect(body).toContain('lane_quota_used_pct{bank="codex",lane="codex-t3",window="weekly"} 76');
   expect(body).toContain('lane_quota_used_pct{bank="glm",lane="glm",window="5h"} 3');
   expect(body).toContain("# lane_quota_used_pct omitted: lane ollama-local has no machine-readable quota source");
 });
