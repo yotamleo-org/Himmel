@@ -15,8 +15,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 repo="$base/fixture"
 mkdir -p "$repo/scripts/tools" "$repo/scripts/lib" || setup_error fixture
 printf '# target\n' > "$repo/scripts/tools/targ.sh"
-printf '%s\n' "ADVISORY='internal PR - no trigger (ruling; node scripts/tools/targ.sh reviews locally)'" '. "$other"' > "$repo/scripts/lib/prose.sh"
-printf 'bash "$d/lib/prose.sh"\n' > "$repo/scripts/test-prose.sh"
+printf '%s\n' "ADVISORY='internal PR - no trigger (ruling; node scripts/tools/targ.sh reviews locally)'" '. "$other"' > "$repo/scripts/lib/msg.sh"
+printf 'bash "$d/lib/msg.sh"\n' > "$repo/scripts/test-msg.sh"
 printf '%s\n' 'local a=1 lib="$d/tools/targ.sh"' '. "$lib"' > "$repo/scripts/lib/real.sh"
 printf 'bash "$d/lib/real.sh"\n' > "$repo/scripts/test-real.sh"
 git -C "$repo" init -q -b main || setup_error init
@@ -31,7 +31,7 @@ echo "1. suites selected when scripts/tools/targ.sh changes"
 out="$(HIMMEL_IMPACTED_MEMO=1 bash "$src/scripts/cr/impacted-suites.sh" "$range" --shell 2>/dev/null)" || fail "the selector did not run"
 printf '%s\n' "$out" | sed 's/^/   selected: /'
 grep -qx scripts/test-real.sh <<< "$out" || fail "the real variable-source edge was dropped"
-grep -qx scripts/test-prose.sh <<< "$out" && fail "a prose message assignment still selects its suite"
+grep -qx scripts/test-msg.sh <<< "$out" && fail "a prose message assignment still selects its suite"
 
 echo "2. the second listing is read from the memo"
 second="$(HIMMEL_IMPACTED_MEMO=1 bash "$src/scripts/cr/impacted-suites.sh" "$range" --shell 2>/dev/null)" || fail "the second listing did not run"
