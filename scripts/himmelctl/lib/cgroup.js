@@ -819,7 +819,8 @@ function reset(o) {
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
     if (!fs.existsSync(t.dir)) continue;
-    const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : RESET_PROPS)]);
+    const armed = t.capped && t.unit === `${BATCH_PREFIX}.slice`;
+    const set = armed ? sc(['revert', t.unit]) : sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : RESET_PROPS)]);
     if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
     if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);
     stdout += sc(['show', t.unit, '-p', 'Id', ...WARDEN_PROPS.concat('CPUWeight').flatMap((p) => ['-p', p])]).stdout || '';

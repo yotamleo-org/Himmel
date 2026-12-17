@@ -148,11 +148,23 @@ test('reset_with_no_touched_file_does_nothing', () => {
   assert.deepEqual(b.calls(), []);
 });
 
-test('reset_clears_the_parent_caps_of_a_slice_the_warden_capped', () => {
+test('reset_clears_the_parent_caps_of_an_agent_slice_the_warden_capped', () => {
+  const b = box();
+  const d = b.scope('app-t3code-agents-aa.slice', []);
+  b.touched([{ unit: 'app-t3code-agents-aa.slice', dir: d, class: 'slice', props: ['CPUQuota=2400%'], oom_adj: false }]);
+  const r = b.run();
+  assert.equal(r.code, 0, r.all);
+  assert.ok(b.calls().includes(`--user set-property --runtime app-t3code-agents-aa.slice ${DEFAULTS.concat(['CPUQuota=', 'IOWeight=100']).join(' ')}`), b.calls().join('\n'));
+});
+
+test('reset_reverts_the_warden_drop_in_on_the_batch_slice_so_the_armed_fence_stays', () => {
   const b = box();
   const d = b.scope('himmel-batch.slice', []);
   b.touched([{ unit: 'himmel-batch.slice', dir: d, class: 'slice', props: ['CPUQuota=1600%'], oom_adj: false }]);
   const r = b.run();
   assert.equal(r.code, 0, r.all);
-  assert.ok(b.calls().includes(`--user set-property --runtime himmel-batch.slice ${DEFAULTS.concat(['CPUQuota=', 'IOWeight=100']).join(' ')}`), b.calls().join('\n'));
+  const calls = b.calls();
+  assert.ok(calls.includes('--user revert himmel-batch.slice'), calls.join('\n'));
+  assert.ok(!calls.some((c) => c.includes('set-property') && c.includes('himmel-batch.slice')), 'no runtime infinity drop-in is written over the unit file fence');
+  assert.ok(!calls.some((c) => c.includes('MemorySwapMax=infinity') && c.includes('himmel-batch.slice')));
 });
