@@ -192,7 +192,7 @@ function sliceMatches(dir: string, c: SliceCaps): boolean | null {
   const seen = [cpu ? Number(cpu[0]) / (Number(cpu[1]) / 100) : null, bytes(join(dir, "cpu.weight")), io ? Number(io) : null, bytes(join(dir, "memory.high")), bytes(join(dir, "memory.max"))];
   const want = [c.CPUQuota, c.CPUWeight, c.IOWeight, c.MemoryHigh, c.MemoryMax];
   if (seen.every((v) => v === null)) return null;
-  return seen.every((v, i) => v === want[i]);
+  return seen.every((v, i) => v === null || v === want[i]);
 }
 
 function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {

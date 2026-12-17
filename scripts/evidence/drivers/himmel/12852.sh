@@ -63,7 +63,7 @@ console.log("agents slice:", JSON.stringify(a));
 console.log("batch slice:", JSON.stringify(b));
 const bad: string[] = [];
 if (a.CPUQuota !== "2400%" || a.CPUWeight !== "15" || a.IOWeight !== "20" || a.MemoryHigh !== String(Math.floor((46 * G * 0.55) / 1048576) * 1048576) || a.MemoryMax !== String(Math.floor((46 * G * 0.7) / 1048576) * 1048576)) bad.push("agents-slice");
-if (b.CPUQuota !== "1600%" || b.CPUWeight !== "10" || b.IOWeight !== "15" || b.MemoryMax !== String(Math.floor((46 * G * 0.35) / 1048576) * 1048576)) bad.push("batch-slice");
+if (b.CPUQuota !== "1600%" || b.CPUWeight !== "10" || b.IOWeight !== "15" || b.MemoryHigh !== String(Math.floor((46 * G * 0.26) / 1048576) * 1048576) || b.MemoryMax !== String(Math.floor((46 * G * 0.35) / 1048576) * 1048576)) bad.push("batch-slice");
 if ("CPUQuota" in scope) bad.push("scope-quota");
 if (calls.length !== n) bad.push("not-idempotent");
 console.log(bad.length ? "bad: " + bad.join(" ") : "ok");

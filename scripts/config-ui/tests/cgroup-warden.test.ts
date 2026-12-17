@@ -170,6 +170,16 @@ describe("cgroup warden", () => {
     expect(o.calls.flat().some((a) => a.startsWith("CPUQuota="))).toBe(false);
   });
 
+  test("a host without the io controller does not get its slice re-capped every pass", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    rmSync(join(b.at("himmel-batch.slice"), "io.weight"));
+    rmSync(join(b.at("app-t3code-agents-aa.slice"), "io.weight"));
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls).toEqual([]);
+  });
+
   test("parent caps scale to the host and keep at least two cores and real RAM headroom", () => {
     expect(sliceCaps("agents", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 2400, CPUWeight: 15, IOWeight: 20 });
     expect(sliceCaps("batch", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 1600, CPUWeight: 10, IOWeight: 15 });
