@@ -169,5 +169,35 @@ rm -f "$W/seen"
 out="$(RED_MAIN_MAX_COMMITS=18446744073709551615 run_sut)"
 contains 'a commit cap past the integer range falls back to the default' "$out" 'red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes'
 
+if [ -n "$_TIMEOUT_BIN" ]; then
+    cat > "$W/bin/gh-slow" <<'STUB'
+#!/usr/bin/env bash
+[ "${2:-}" = list ] && { cat "$STUB_RUNS"; exit 0; }
+exec sleep 5
+STUB
+    chmod +x "$W/bin/gh-slow"
+    mkdir -p "$W/tmp" "$W/killed"
+    rcs=""
+    for _ in 1 2; do
+        TMPDIR="$W/tmp" RED_MAIN_GH="$W/bin/gh-slow" RED_MAIN_STATE="$W/killed/seen" "$_TIMEOUT_BIN" -s KILL 2 bash "$SUT" >/dev/null 2>&1
+        rcs="$rcs $?"
+    done
+    if [ "$rcs" = " 137 137" ]; then pass 'both probes were killed at their bound'; else fail "probe exits:$rcs"; fi
+    left="$(ls -A "$W/tmp")"
+    if [ -z "$left" ]; then pass 'a probe killed at its bound leaves nothing in the temp folder'; else fail "killed probes left in TMPDIR: $left"; fi
+    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1; rc=$?
+    left="$(find "$W/killed" -mindepth 1 ! -name seen ! -name seen.lock)"
+    if [ "$rc" = 0 ] && [ -z "$left" ]; then pass 'the next full run removes what a killed probe left'; else fail "full run exit $rc, scratch beside the seen file: $left"; fi
+    mkdir -p "$W/killed/seen.work" && : > "$W/killed/seen.work/keep"
+    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1
+    if [ -f "$W/killed/seen.work/keep" ]; then pass 'a file the probe did not write is left alone'; else fail 'the probe removed a file it did not write'; fi
+    rm -rf "$W/killed/seen.work"
+    mkdir -p "$W/other/dl-keep" && ln -s "$W/other" "$W/killed/seen.work"
+    TMPDIR="$W/tmp" RED_MAIN_STATE="$W/killed/seen" bash "$SUT" >/dev/null 2>&1
+    if [ -d "$W/other/dl-keep" ] && [ ! -L "$W/killed/seen.work" ]; then pass 'a linked work folder is unlinked, never followed'; else fail 'the probe followed a linked work folder'; fi
+else
+    pass 'the killed-probe row skipped: no timeout binary to bound it'
+fi
+
 if [ "$failures" -gt 0 ]; then printf 'FAIL: %s case(s) failed\n' "$failures"; exit 1; fi
 printf 'OK: all red-main-postmortem cases passed\n'
