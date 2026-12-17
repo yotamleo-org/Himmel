@@ -59,6 +59,12 @@ It skips a journal whose last timestamp is under --live-minutes (default 30) old
 an ok digest of a still-live session would write the final marker and freeze the
 worker before its remaining failures land.
 
+NO SECOND READ. What backfill needs from inside a journal (title, first timestamp, cwd) is kept in
+<state-dir>/<session>.<path hash>.head, keyed on the journal's path, size and mtime, so an unchanged journal is not
+read again for it; a salus-rooted or cwd-less one gets no such file and is read on every run. The "already digested"
+and "budget spent" checks come before any read: a spent budget defers a session without opening its journal (a
+--refresh of a session already recorded ok is not budgeted and reads as before).
+
 OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal, refused row, or a
 digest that came back inconclusive: no bun, crash, timeout, bad JSON) and live=/deferred=. It exits 1 when failed
 is above zero, else 3 when the budget deferred any session, else 0. A failed digest never writes an ok marker, so
@@ -890,6 +896,28 @@ def journal_head(path, limit=40):
     return title, ts, cwd
 
 
+def _head_cache(state_dir, journal):
+    name = os.path.basename(journal)[:-len(".jsonl")]
+    return os.path.join(state_dir, "%s.%s.head" % (name, hashlib.sha256(os.fsencode(journal)).hexdigest()[:8]))
+
+
+def _saved_head(cache, key):
+    """journal_head's result for this exact (path, size, mtime), else None."""
+    try:
+        with open(cache, encoding="utf-8") as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return saved.get("head") if isinstance(saved, dict) and saved.get("key") == key else None
+
+
+def _save_head(cache, key, head):
+    tmp = "%s.%d.tmp" % (cache, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"key": key, "head": head}, fh)
+    os.replace(tmp, cache)
+
+
 def journal_last_ts(path, tail=65536):
     """Epoch seconds of the journal's last timestamped entry, else its mtime."""
     with open(path, "rb") as fh:
@@ -989,13 +1017,35 @@ def _backfill(a):
         upto = journal_last_ts(path)
         return dict(run_digest(path, sid, a.denials_ledger), covered_ts=upto)
 
+    def spent():
+        return stop_at is not None and time.monotonic() > stop_at
+
     publish_status(a.state_dir, "running", {"settled": 0, "live": 0, "deferred": 0, "failed": 0})
     for j in sorted(glob.glob(os.path.join(a.projects, "*", "*.jsonl"))):
         session = os.path.basename(j)[:-len(".jsonl")]
         try:
-            if not UUID.match(session) or os.path.getmtime(j) < since.timestamp():
+            if not UUID.match(session):
                 continue
-            title, ts, cwd = journal_head(j)
+            st = os.stat(j)
+            if st.st_mtime < since.timestamp():
+                continue
+            saved = None
+            try:
+                with open(os.path.join(a.state_dir, session + ".json"), encoding="utf-8") as fh:
+                    saved = json.load(fh)
+            except (OSError, ValueError):
+                pass
+            done_ok = isinstance(saved, dict) and saved.get("status") == "ok"
+            cache, key = _head_cache(a.state_dir, j), [j, st.st_size, st.st_mtime_ns]
+            head = _saved_head(cache, key)
+            if head is None:
+                if spent() and not (done_ok and getattr(a, "refresh", False)):
+                    deferred += 1
+                    continue
+                head = journal_head(j)
+                if not salus_rooted(head[2], roots):
+                    _save_head(cache, key, head)
+            title, ts, cwd = head
         except OSError as err:
             failed += 1
             print("backfill: %s unreadable: %s" % (session, err.strerror), file=sys.stderr)
@@ -1015,18 +1065,11 @@ def _backfill(a):
             workers += 1
         else:
             others += 1
-        saved = None
-        try:
-            with open(os.path.join(a.state_dir, session + ".json"), encoding="utf-8") as fh:
-                saved = json.load(fh)
-        except (OSError, ValueError):
-            pass
-        done_ok = isinstance(saved, dict) and saved.get("status") == "ok"
+        if not done_ok and spent():
+            deferred += 1
+            continue
         if not done_ok and journal_last_ts(j) > live_cut:
             live += 1
-            continue
-        if stop_at is not None and not done_ok and time.monotonic() > stop_at:
-            deferred += 1
             continue
         health = saved.get("tool_health") if done_ok else None
         no_profile = isinstance(health, list) and bool(health) and not any(isinstance(r, dict) and r.get("profile") not in (None, "unknown") for r in health)
