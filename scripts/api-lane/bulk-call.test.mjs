@@ -820,7 +820,44 @@ test('gemini batch kind: a request that failed, or a site naming another request
   }
 });
 
-test('a non-Claude OK with an empty sites list says its sites are unverified and nothing was checked', () => withProvider(PROVIDERS[0], { text: JSON.stringify({ sites: [] }) }, async (p) => {
+function fdSpy(f) {
+  const bin = join(f.dir, 'fd-spy');
+  const leaks = join(f.dir, 'leaks');
+  mkdirSync(bin);
+  for (const name of ['cat', 'chmod', 'date', 'head', 'mkdir', 'node', 'pgrep', 'rm', 'sed', 'sleep', 'tail']) {
+    const real = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(bin, name), `#!/bin/bash\n[ ! /dev/fd/9 -ef '${join(SCRATCH, `bulk-${f.id}.lock`)}' ] || echo "${name} $*" >> '${leaks}'\nexec '${real}' "$@"\n`, { mode: 0o700 });
+  }
+  return { PATH: `${bin}:${process.env.PATH}`, leaked: () => (existsSync(leaks) ? readFileSync(leaks, 'utf8') : '') };
+}
+
+test('no command the bridge runs inherits the task lock: single, refused, cancelled and batch calls', async () => {
+  for (const extra of [{}, { HIMMEL_API_ACCOUNT: 'E' }]) {
+    const f = fixture();
+    const spy = fdSpy(f);
+    f.run(f.args, { ...extra, PATH: spy.PATH });
+    assert.equal(spy.leaked(), '', JSON.stringify(extra));
+  }
+  const f = fixture();
+  const spy = fdSpy(f);
+  writeFileSync(f.p.hold, '');
+  const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env: { ...f.env, PATH: spy.PATH, STUB_HOLD: f.p.hold, STUB_IGNORE_TERM: '1' }, stdio: 'ignore' });
+  const closed = new Promise((res) => child.on('close', res));
+  await Promise.race([seen(f.dir, f.p.log), closed]);
+  assert.equal(spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env }).status, 0);
+  await closed;
+  assert.equal(spy.leaked(), '', 'cancel');
+  const p = await providerFixture(BATCH_SPEC);
+  try {
+    p.setResponder(batchResponder([JSON.stringify({ sites: [] }), JSON.stringify({ sites: [] })]));
+    const batchSpy = fdSpy(p);
+    const r = await p.run([...p.args, '--kind', 'batch'], { PATH: batchSpy.PATH });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(batchSpy.leaked(), '', 'batch');
+  } finally { p.close(); }
+});
+
+test('a non-Claude OK with an empty sites list says its sites are unverified and nothing was checked',() => withProvider(PROVIDERS[0], { text: JSON.stringify({ sites: [] }) }, async (p) => {
   const r = await p.run();
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.art.status, 'OK');

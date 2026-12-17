@@ -53,12 +53,12 @@ tree_pids() {
 # shellcheck disable=SC2329 # invoked from the TERM trap string below
 kill_tree() {
   local pids p i=0 live=1
-  pids="$(tree_pids "$1")"
+  pids="$(exec 9>&-; tree_pids "$1")"
   for p in $pids; do kill -TERM "$p" 2>/dev/null; done
   while [ "$live" -eq 1 ] && [ "$i" -lt 100 ]; do
     live=0
     for p in $pids; do [ "$p" = "$1" ] || ! kill -0 "$p" 2>/dev/null || live=1; done
-    [ "$live" -eq 0 ] || { sleep 0.1; i=$((i + 1)); }
+    [ "$live" -eq 0 ] || { sleep 0.1 9>&-; i=$((i + 1)); }
   done
   for p in $pids; do kill -KILL "$p" 2>/dev/null; done
 }
@@ -153,16 +153,16 @@ if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then usage "the lo
 exec 9>"$lock" || usage "cannot open the task lock"
 # prim-ok: fail-fast (flock -n) and held on fd 9 until the process exits; with_lock blocks and scopes to one command
 himmel_flock -n 9 || usage "task $TASK is already running"
-rm -rf "$WORK"
-mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
-chmod 700 "$WORK"
-RID="$$-$(date +%s)-$RANDOM"
-trap 'rm -f "$WORK/run.id"' EXIT
-(set -C;printf '%s\n' "$RID" >"$WORK/run.id") || usage "cannot write the run id in $WORK"
+rm -rf "$WORK" 9>&-
+mkdir -p "$WORK/cwd" 9>&- || usage "cannot create $WORK"
+chmod 700 "$WORK" 9>&-
+RID="$$-$(date +%s 9>&-)-$RANDOM"
+trap 'rm -f "$WORK/run.id" 9>&-' EXIT
+(set -C;printf '%s\n' "$RID" >"$WORK/run.id") 9>&- || usage "cannot write the run id in $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" PARSED="$WORK/parsed.json" SITES="$WORK/sites.json"
 ART="$WORK/bulk-$TASK.json"
-JOB="bulk-$TASK-$(date +%s)-$$"
-case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(date +%s)-$$" ;; esac
+JOB="bulk-$TASK-$(date +%s 9>&-)-$$"
+case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(date +%s 9>&-)-$$" ;; esac
 
 if [ "$PROVIDER" = anthropic ]; then
   TOOLS_LINE="You have Read, Glob and Grep only. Never run or change anything."
@@ -184,7 +184,7 @@ $(cat "$CFILE")
 --- FILES (absolute paths, one per line) ---
 $1"
 }
-PROMPT="$(make_prompt "$(cat "$PFILE")")"
+PROMPT="$(exec 9>&-; make_prompt "$(cat "$PFILE")")"
 
 EFFORT_ARGS=()
 [ -z "$EFFORT" ] || EFFORT_ARGS=(--effort "$EFFORT")
@@ -195,7 +195,7 @@ if [ "$KIND" = batch ]; then
   while IFS= read -r p || [ -n "$p" ]; do
     [ -n "$p" ] || continue
     n=$((n + 1))
-    node -e 'process.stdout.write(JSON.stringify({ key: process.argv[1], prompt: process.argv[2] }) + "\n")' "p$n" "$(make_prompt "$p")" \
+    node -e 'process.stdout.write(JSON.stringify({ key: process.argv[1], prompt: process.argv[2] }) + "\n")' "p$n" "$(exec 9>&-; make_prompt "$p")" 9>&- \
       >>"$WORK/requests.jsonl" || usage "cannot write the batch requests"
   done < "$PFILE"
 fi
@@ -238,7 +238,7 @@ wait "$CALL" || RC=$?
 ! cancel_requested || CANCELLED=1
 
 if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
-  BCOST="$(sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" | tail -n 1)"
+  BCOST="$(sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" 9>&- | tail -n 1 9>&-)"
   # shellcheck disable=SC2016  # the ${...} in the script is JavaScript, not a shell expansion
   node -e '
     const fs = require("node:fs");
@@ -267,7 +267,7 @@ if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
       }
     }
     emit(false, JSON.stringify({ sites }));
-  ' "$WORK/batch.out" "$PFILE" "$BCOST" "$RAW" 2>/dev/null || RC=1
+  ' "$WORK/batch.out" "$PFILE" "$BCOST" "$RAW" 2>/dev/null 9>&- || RC=1
 fi
 
 STATUS="" REASON="" COST=""
@@ -276,17 +276,17 @@ if [ "$CANCELLED" -eq 1 ]; then
 elif [ "$RC" -eq 124 ]; then
   STATUS=TIMEOUT REASON="no result within ${TIMEOUT}s; the reservation stays held in the ledger"
 elif [ "$RC" -ne 0 ]; then
-  REFUSAL="$(sed -n -E 's/^(claude-api|openai-api|gemini-api|gemini-batch): refused: //p' "$ERR" | head -n 1)"
+  REFUSAL="$(sed -n -E 's/^(claude-api|openai-api|gemini-api|gemini-batch): refused: //p' "$ERR" 9>&- | head -n 1 9>&-)"
   if [ -n "$REFUSAL" ]; then STATUS=REFUSED REASON="$REFUSAL"
   else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
 
 if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; }; then
-  if node "$REPO/scripts/api-lane/bulk-result.mjs" parse "$RAW" "$PFILE" "$SITES" >"$PARSED" 2>/dev/null; then
+  if node "$REPO/scripts/api-lane/bulk-result.mjs" parse "$RAW" "$PFILE" "$SITES" >"$PARSED" 2>/dev/null 9>&-; then
     pf() { node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];process.stdout.write(v==null?"":String(v))' "$PARSED" "$1"; }
-    PSTATUS="$(pf status)"; COST="$(pf cost_usd)"
-    if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON="$(pf reason)"
-    else REASON="$LAUNCHER exited $RC; $(pf reason)"; fi
+    PSTATUS="$(exec 9>&-; pf status)"; COST="$(exec 9>&-; pf cost_usd)"
+    if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON="$(exec 9>&-; pf reason)"
+    else REASON="$LAUNCHER exited $RC; $(exec 9>&-; pf reason)"; fi
     [ "$PROVIDER" = anthropic ] || [ "$STATUS" != OK ] ||
       REASON="$REASON; no file contents were attached to this non-Claude call, so its sites are unverified and an empty list means nothing was checked"
   else
@@ -294,15 +294,15 @@ if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -
   fi
 fi
 
-rm -f "$WORK/run.id" || usage "cannot retire the run id in $WORK"
+rm -f "$WORK/run.id" 9>&- || usage "cannot retire the run id in $WORK"
 ! cancel_requested || [ "$STATUS" = CANCELLED ] ||
   { STATUS=CANCELLED REASON="cancelled by the dispatcher; the call's result is discarded"; }
 
 node "$REPO/scripts/api-lane/bulk-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "task_id=$TASK" \
-  "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" ||
+  "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" 9>&- ||
   usage "cannot write the artifact"
-rm -f "$WORK/pid"
-STATUS="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null)" || STATUS=ERROR
+rm -f "$WORK/pid" 9>&-
+STATUS="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null 9>&-)" || STATUS=ERROR
 printf '%s\n' "$ART"
 [ "$STATUS" = OK ] || exit 3
 exit 0
