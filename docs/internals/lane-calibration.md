@@ -144,7 +144,7 @@ resolves for every cold `claude` spawn dispatched from a Telegram message,
 via `resolveProfileSettings`
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
-the floor plus `obsidian-triage` and `i-have-adhd`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
+the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
 allowlist without `himmel-bus`. Measured (`profile-context-probe.mjs`): `telegram` = 32541
 first-turn tokens against `contextBudget: 45000`, below the unleaned
 `bare` baseline of 33493 — so unlike `worker-impl`'s token-reduction win, this

@@ -15,6 +15,7 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 SESSION='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}]}}'
+PRE='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 BOTH='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 
 run_case() {
@@ -52,10 +53,10 @@ run_case() {
 }
 
 echo "== T13(a): the one allowlisted (path, event) pair =="
-run_case listed-session-start PASS marketplace/plugins/i-have-adhd/hooks/hooks.json "$SESSION"
+run_case listed-pre-tool-use PASS marketplace/plugins/himmel-guard/hooks/hooks.json "$PRE"
 
 echo "== T13(a): anything else still FAILS =="
-run_case listed-path-extra-event FAIL marketplace/plugins/i-have-adhd/hooks/hooks.json "$BOTH"
+run_case listed-path-extra-event FAIL marketplace/plugins/himmel-guard/hooks/hooks.json "$BOTH"
 run_case unlisted-vendored-path FAIL marketplace/plugins/other-vendored/hooks/hooks.json "$SESSION"
 
 if [ "$failures" -ne 0 ]; then
