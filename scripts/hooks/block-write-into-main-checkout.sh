@@ -3606,7 +3606,7 @@ _bwimc_ib_unq_words() {
 
 _bwimc_check_interp_body() {
     local kind="$2" toks=() t t2 n i j0 cidx body="" _bwimc_ibody_clause="" _bwimc_ib_text="" _bwimc_ib_texts=() \
-        _bwimc_ibody_clause_sp="" _bwimc_ibc_toks=() _bwimc_ibc_n=0 _bwimc_m="" _bwimc_ib_cw=0 _bwimc_ib_ro=0 \
+        _bwimc_ibody_clause_sp="" _bwimc_ibc_toks=() _bwimc_ibc_n=0 _bwimc_m="" _bwimc_ib_cw=0 _bwimc_ib_ro=0 _bwimc_ib_forlist=0 \
         _bwimc_ibody_saved_ecwd="" _bwimc_ibody_saved_unres=""
     toks=()
     while IFS= read -r t; do toks+=("$t"); done < <(_bwimc_tokenize "$1")
@@ -3724,7 +3724,7 @@ _bwimc_check_interp_body() {
         _bwimc_ibc_toks=()
         while IFS= read -r t; do _bwimc_ibc_toks+=("$t"); done < <(_bwimc_tokenize "$_bwimc_ibody_clause_sp")
         _bwimc_ibc_n=${#_bwimc_ibc_toks[@]}
-        _bwimc_ib_cw=0; _bwimc_ib_ro=0
+        _bwimc_ib_cw=0; _bwimc_ib_ro=0; _bwimc_ib_forlist=0
         _bwimc_ib_nosub=1
         # shellcheck disable=SC2016  # literal `$(` is the glob pattern
         case "$_bwimc_ibody_clause_sp" in
@@ -3746,8 +3746,12 @@ _bwimc_check_interp_body() {
             case "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" in
                 sleep|test|'['|'[['|true|false|:|echo|printf)
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
-                source|.|for)
-                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_ro=1 ;;
+                source|.)
+                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_cw=$((_bwimc_ib_cw+2)) ;;
+                for)
+                    if [ "$_bwimc_ib_new" = 1 ] && [ "${_bwimc_ibc_toks[$((_bwimc_ib_cw+2))]:-}" = in ]; then
+                        _bwimc_ib_cw=$((_bwimc_ib_cw+3)); _bwimc_ib_forlist=1
+                    fi ;;
                 TIMEFORMAT=*|[A-Za-z_]*)
                     if [ "$_bwimc_ibc_n" -eq $((_bwimc_ib_cw+1)) ]; then
                         if [ "$_bwimc_ib_new" = 1 ] && [[ "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" =~ ^(TIMEFORMAT=|[A-Za-z_][A-Za-z0-9_]*$) ]]; then
@@ -3783,6 +3787,12 @@ _bwimc_check_interp_body() {
             fi
             if [ "$i" -lt "$_bwimc_ib_cw" ] || [ "$_bwimc_ib_ro" = 1 ]; then
                 i=$((i+1)); continue
+            fi
+            if [ "$_bwimc_ib_forlist" = 1 ]; then
+                case "$t" in
+                    */*|~*|.*|*'$'*) : ;;
+                    *) i=$((i+1)); continue ;;
+                esac
             fi
             case "$t" in
                 -*)

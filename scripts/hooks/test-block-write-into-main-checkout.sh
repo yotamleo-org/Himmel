@@ -960,6 +960,13 @@ check_both "11798 r3 ctl bash -c 'source <primary>/git-x.sh && fn <primary>/f' d
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && fn_x $FIX/primary/f'" "$FIX/primary")"
 check_both "11798 r3 ctl bash -c 'source <primary>/git-x.sh && cp a <primary>/f' denies" block \
     "$(_j11798 "bash -c 'source $FIX/primary/scripts/lib/git-x.sh && cp a $FIX/primary/f'" "$FIX/primary")"
+# shellcheck disable=SC2016
+check_both "11798 r4 ctl bash -c 'for f in <primary>/README.md; do rm \$f; done' denies (a for list word is still a target)" block \
+    "$(_j11798 'bash -c '\''for f in '"$FIX"'/primary/README.md; do rm $f; done'\''' "$FIX/primary")"
+check_both "11798 r4 ctl bash -c 'source /tmp/git-x.sh <primary>/f' denies (a positional argument of the sourced file is still a target)" block \
+    "$(_j11798 "bash -c 'source /tmp/git-x.sh $FIX/primary/f'" "$FIX/primary")"
+check_both "11798 r4 ctl bash -c '. <primary>/git-x.sh <primary>/f' denies (the dot form too)" block \
+    "$(_j11798 "bash -c '. $FIX/primary/scripts/lib/git-x.sh $FIX/primary/f'" "$FIX/primary")"
 check_both "11798 r2 bash -c 'TIMEFORMAT=%R; for ...; do time sleep 0; done' from primary allows" allow \
     "$(_j11798 'bash -c '\''TIMEFORMAT=%R; for c in a b; do time sleep 0; done'\''' "$FIX/primary")"
 check_both "11798 r2 ctl bash -c 'TIMEFORMAT=%R; for ...; do time cp a <primary>/f; done' denies" block \
