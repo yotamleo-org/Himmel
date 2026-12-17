@@ -12,8 +12,8 @@ src="$PWD"
 w="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/vault/notes" "$w/home"
-export HOME="$w/home" XDG_CONFIG_HOME="$w/home/.config" XDG_CACHE_HOME="$w/home/.cache"
-unset QMD_CONFIG_DIR INDEX_NAME LUNA_HYGIENE_LIVE
+export HOME="$w/home"
+unset XDG_CONFIG_HOME XDG_CACHE_HOME QMD_CONFIG_DIR INDEX_NAME LUNA_HYGIENE_LIVE
 : > "$w/maintenance.marker"
 export QMD_MAINTENANCE_MARKER="$w/maintenance.marker"
 
