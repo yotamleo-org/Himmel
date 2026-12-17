@@ -61,5 +61,5 @@
 ^scripts/t3/provider-instances\.sh$	CLAUDE_CODE_TMPDIR=/tmp([^/A-Za-z0-9_-]|$)|CLAUDE_CODE_TMPDIR", value: "/tmp"	claude's own scratch folder stays at /tmp, until its move lands
 ^scripts/t3/test-provider-instances\.sh$	CLAUDE_CODE_TMPDIR\)" /tmp$|/dev/shm/t3pi|"value":"/tmp	the rows that check claude's own scratch folder, a RAM temp root and a foreign TMPDIR
 ^scripts/t3/provider-instances\.sh$	no usable disk temp root|TMPDIR:-/tmp	the scratch folder falls back to TMPDIR or /tmp only when no disk temp root is usable
-^scripts/t3/test-provider-instances\.sh$	12911	the 12911 checks prove no listed folder and no mktemp call sits under that path
+^scripts/t3/test-provider-instances\.sh$	12911|TMPDIR=/tmp HIMMEL_TMP_ROOTthe 12911 checks prove no listed folder and no mktemp call sits under that path
 ^scripts/evidence/drivers/himmel/12911\.sh$		the driver proves a dry run lists no folder under that path, so it names it
