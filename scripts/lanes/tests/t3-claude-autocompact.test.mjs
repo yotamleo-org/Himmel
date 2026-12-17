@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as PP from '../plugin-profiles.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -62,9 +64,43 @@ test('plugin-profiles.mjs --t3-autocompact prints the block', () => {
   assert.deepEqual([...out.profiles].sort(), [...DOD].sort());
 });
 
+test('an operator local contextMode 1m on a listed profile still loads the effective registry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ac-12591-'));
+  try {
+    const localPath = join(dir, 'plugin-profiles.local.json');
+    writeFileSync(localPath, JSON.stringify({ profiles: { chief: { contextMode: '1m' } } }));
+    const eff = PP.loadEffectiveRegistry({ localPath });
+    assert.equal(eff.profiles.chief.contextMode, '1m');
+    assert.ok(eff.t3ClaudeAutocompact.profiles.includes('chief'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function runWithRegistry(reg) {
+  const dir = mkdtempSync(join(tmpdir(), 'ac-12591-'));
+  try {
+    const path = join(dir, 'registry.json');
+    writeFileSync(path, JSON.stringify(reg));
+    return spawnSync('node', [MJS, '--t3-autocompact'], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, PLUGIN_PROFILES_REGISTRY: path } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('--t3-autocompact fails closed when the committed registry lists a 1m profile', () => {
+  const reg = shipped();
+  reg.profiles['worker-impl'].contextMode = '1m';
+  reg.profiles['worker-impl'].autocompact = 1000000;
+  const r = runWithRegistry(reg);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /"worker-impl" is a 1m profile/);
+});
+
 test('--t3-autocompact fails closed when the registry has no ceiling block', () => {
   const reg = shipped();
   delete reg.t3ClaudeAutocompact;
-  const r = spawnSync('node', [MJS, '--t3-autocompact'], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, PLUGIN_PROFILES_REGISTRY: '/dev/stdin' }, input: JSON.stringify(reg) });
-  assert.notEqual(r.status, 0);
+  const r = runWithRegistry(reg);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no t3ClaudeAutocompact block/);
 });

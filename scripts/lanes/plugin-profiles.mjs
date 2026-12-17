@@ -594,7 +594,7 @@ function validateT3ClaudeAutocompact(errors, registry) {
   for (const name of list) {
     const spec = isPlainObject(profiles) && Object.hasOwn(profiles, name) ? profiles[name] : undefined;
     if (!isPlainObject(spec)) errors.push(`t3ClaudeAutocompact.profiles "${name}" is not a profile in the registry`);
-    else if (name.startsWith('design') || spec.contextMode === '1m') errors.push(`t3ClaudeAutocompact.profiles "${name}" is a design or 1m profile; it keeps its own window`);
+    else if (name.startsWith('design')) errors.push(`t3ClaudeAutocompact.profiles "${name}" is a design profile; it keeps its own window`);
   }
 }
 
@@ -964,6 +964,9 @@ if (isMain(import.meta.url)) {
       if (registry?.t3ClaudeAutocompact === undefined) die(2, 'plugin-profiles: registry has no t3ClaudeAutocompact block');
       const errs = [];
       validateT3ClaudeAutocompact(errs, registry);
+      for (const name of registry.t3ClaudeAutocompact.profiles ?? []) {
+        if (registry.profiles?.[name]?.contextMode === '1m') errs.push(`t3ClaudeAutocompact.profiles "${name}" is a 1m profile; it keeps its own window`);
+      }
       if (errs.length) die(2, 'plugin-profiles: t3ClaudeAutocompact invalid:\n  - ' + errs.join('\n  - '));
       process.stdout.write(JSON.stringify(registry.t3ClaudeAutocompact) + '\n');
       process.exit(0);
