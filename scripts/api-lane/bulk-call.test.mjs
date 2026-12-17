@@ -3,7 +3,7 @@
 // Read/Glob/Grep (or one that can spawn), a non-Haiku model or an over-ceiling budget, a site outside the asked
 // files kept, a tool denial hidden behind rc=0, a reply that is not the JSON object kept, a cancel that leaves
 // the call running, a refused launch that skips the alert or the subscription fallback.
-import { test } from 'node:test';
+import { test } from './testlib-shard.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, linkSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';

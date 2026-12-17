@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# evidence: test-claude-api.sh cuts the API lane suite into shards and runs every shard of every test file exactly once, through a pool that never holds more than API_LANE_TEST_JOBS node processes at a time, and any failing shard fails the suite.
+# not-shown: the wall-clock time of the real suite on a CI shard (the driver runs a stub node, not the tests), and the managed-call TERM cases, which need /proc and a real fleet manifest
+# mutate: scripts/api-lane/test-claude-api.sh:20
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+suite=scripts/api-lane/test-claude-api.sh
+[ -f "$suite" ] || fail "no suite at this ref"
+
+work="$(mktemp -d "${TMPDIR:?}/ev-12077.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/live" || fail "no scratch folders"
+# shellcheck disable=SC2016 # the stub's variables expand when the stub runs
+printf '%s\n' \
+  '#!/bin/bash' \
+  'echo "$CLAUDE_API_TEST_PART $*" >>"$STUB_LOG"' \
+  'mkdir "$STUB_LIVE/$$"' \
+  'sleep 0.4' \
+  'n=$(ls "$STUB_LIVE" | wc -l)' \
+  'echo "$n" >>"$STUB_PEAK"' \
+  'rmdir "$STUB_LIVE/$$"' \
+  'case " ${STUB_FAIL:-} " in *" $CLAUDE_API_TEST_PART "*) exit 1 ;; esac' \
+  'exit 0' >"$work/bin/node"
+chmod +x "$work/bin/node"
+
+run_suite() {
+  : >"$work/calls"
+  : >"$work/peak"
+  PATH="$work/bin:$PATH" STUB_LOG="$work/calls" STUB_PEAK="$work/peak" STUB_LIVE="$work/live" API_LANE_TEST_JOBS=3 STUB_FAIL="${1:-}" \
+    bash "$suite" >"$work/out" 2>&1
+}
+
+echo "1. a clean run: every shard once, at most 3 at a time"
+run_suite
+rc=$?
+echo "   exit $rc, $(wc -l <"$work/calls" | tr -d ' ') node processes, peak $(sort -n "$work/peak" | tail -n 1 | tr -d " ") at once"
+[ "$rc" -eq 0 ] || fail "the suite failed with every shard passing"
+
+bad=''
+for spec in judge-call:4 claude-api:6 bulk-call:2 gemini-api:2 openai-api:1; do
+  file="${spec%%:*}" n="${spec##*:}"
+  for k in $(seq 1 "$n"); do
+    c="$(grep -c "^$k/$n .*/$file\.test\.mjs\$" "$work/calls")"
+    echo "   $file part $k/$n ran $c time(s)"
+    [ "$c" = 1 ] || bad="$bad $file $k/$n ran $c times;"
+  done
+done
+c="$(grep -c '^1/1 .*station-fallback\.test\.mjs .*shift-spend\.test\.mjs$' "$work/calls")"
+echo "   station-fallback and shift-spend ran $c time(s)"
+[ "$c" = 1 ] || bad="$bad station-fallback and shift-spend ran $c times;"
+total="$(wc -l <"$work/calls" | tr -d ' ')"
+[ "$total" = 16 ] || bad="$bad $total node processes, not 16;"
+peak="$(sort -n "$work/peak" | tail -n 1 | tr -d " ")"
+[ "${peak:-0}" -ge 2 ] || bad="$bad the shards never overlapped (peak ${peak:-0});"
+[ "${peak:-0}" -le 3 ] || bad="$bad peak $peak exceeds API_LANE_TEST_JOBS=3;"
+[ -z "$bad" ] || fail "$bad"
+
+echo "2. one failing shard fails the suite"
+run_suite "2/4"
+rc=$?
+echo "   exit $rc with judge-call part 2/4 failing"
+[ "$rc" -ne 0 ] || fail "the suite passed with a failing shard"
+grep -q '^== judge-call part 2/4$' "$work/out" || fail "the failing shard has no section in the output"
+echo "EVIDENCE-CLAIM holds"

@@ -1,7 +1,7 @@
 // OpenAI API launcher fixtures: a local stub server, dummy keys and a temp roster. No live call.
 // Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage,
 // a key in any output, an ambient OPENAI_API_KEY used, a rejected key or empty credit left unmarked.
-import { test } from 'node:test';
+import { test } from './testlib-shard.mjs';
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn } from 'node:child_process';
