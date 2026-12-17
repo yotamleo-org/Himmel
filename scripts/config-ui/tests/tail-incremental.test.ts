@@ -108,6 +108,23 @@ test("fold starts clean when the journal is truncated or replaced", async () => 
   expect(out.tally?.calls).toBe(1);
 });
 
+test("a fold over the retention cap keeps its state and reads only what was appended", async () => {
+  const f = join(tmp("fold-"), "s.jsonl");
+  writeFileSync(f, "");
+  const big = Buffer.from(JSON.stringify({ type: "assistant", timestamp: "2026-01-01T00:00:01Z", pad: "x".repeat(65 * 1024 * 1024), message: { id: "mbig", role: "assistant", usage: { input_tokens: 1, output_tokens: 2 } } }) + "\n");
+  let data = big;
+  const seam = async (_p: string, from: number) => ({ ino: 1, size: data.length, chunk: from < data.length ? data.subarray(from) : Buffer.alloc(0) });
+  expect((await fold(f, seam)).tally?.calls).toBe(1);
+  const afterFirst = foldStats.bytes;
+  expect((await fold(f, seam)).tally?.calls).toBe(1);
+  expect(foldStats.bytes - afterFirst).toBe(0);
+  data = Buffer.concat([data, Buffer.from(turn("m2", "2026-01-01T00:00:02Z"))]);
+  expect((await fold(f, seam)).tally?.calls).toBe(2);
+  expect(foldStats.bytes - afterFirst).toBe(Buffer.byteLength(turn("m2", "2026-01-01T00:00:02Z")));
+  data = Buffer.concat([data, Buffer.from(turn("m3", "2026-01-01T00:00:00Z"))]);
+  expect((await fold(f, seam)).tally?.calls).toBe(3);
+});
+
 async function station(opts: { fleetMaxAgeMs: number }) {
   const dir = tmp("cfgui-tail-");
   const home = join(dir, "home"), handovers = join(dir, "handovers"), spawns = join(dir, "spawns");

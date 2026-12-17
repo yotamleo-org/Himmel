@@ -513,7 +513,7 @@ const jqUri = (s: string) => [...Buffer.from(s)].map((b) => (/[A-Za-z0-9\-_.~]/.
 
 const SESSION_MISS_MS = 60_000, SESSION_LOGS = 24, LOG_LINES_KEPT = 4000;
 const sessions = new Map<string, { at: number; thread: string | null }>();
-const logTails = new Map<string, { st: TailState; lines: string[] }>();
+const logTails = new Map<string, { st: TailState; lines: string[]; trimmed: boolean }>();
 async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]): Promise<string | null> {
   const key = `${deps.userdata}\0${sid}\0${bare.map((t) => t.id).sort().join(",")}`, hit = sessions.get(key);
   if (hit && (hit.thread || Date.now() - hit.at < SESSION_MISS_MS)) return hit.thread;
@@ -527,13 +527,16 @@ async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]):
     let lines: string[];
     if (deps.fs.tail) {
       let t = logTails.get(file);
-      if (!t) logTails.set(file, t = { st: newTail(), lines: [] });
+      if (!t) logTails.set(file, t = { st: newTail(), lines: [], trimmed: false });
       const got = await tailRead(file, t.st, deps.fs.tail);
       if (!got) { logTails.delete(file); continue; }
-      if (got.reset) t.lines = [];
+      if (got.reset) { t.lines = []; t.trimmed = false; }
       for (const l of got.lines) if (l.includes(`"sessionId":"`) && l.includes(":thread:")) t.lines.push(l);
-      if (t.lines.length > LOG_LINES_KEPT) t.lines.splice(0, t.lines.length - LOG_LINES_KEPT);
+      if (t.lines.length > LOG_LINES_KEPT) { t.lines.splice(0, t.lines.length - LOG_LINES_KEPT); t.trimmed = true; }
       lines = t.lines;
+      if (t.trimmed && !lines.some((l) => l.includes(needle))) {
+        try { lines = (await deps.fs.read(file)).split("\n"); } catch { continue; }
+      }
     } else {
       let text = "";
       try { text = await deps.fs.read(file); } catch { continue; }
@@ -979,7 +982,7 @@ function summarize(args: string): string {
 
 type Folded = { view: View; tally: Tally | null; rounds: number[] };
 type FoldFile = { st: TailState; lines: Line[]; last: { ts: number } };
-type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; out: Folded | null };
+type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; out: Folded | null; lean: boolean };
 const folds = new Map<string, FoldState>();
 export const foldStats = { bytes: 0, rebuilds: 0, resets: 0 };
 function feed(f: FoldState, text: string): void {
@@ -1014,7 +1017,7 @@ async function foldOnce(journal: string, seam: TailSeam): Promise<Folded> {
   if (f) { folds.delete(journal); folds.set(journal, f); }
   else {
     if (folds.size >= FOLDS_KEPT) folds.delete(folds.keys().next().value!);
-    folds.set(journal, f = { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null });
+    folds.set(journal, f = { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null, lean: false });
   }
   let regress = false;
   for (const p of [...f.files.keys()]) if (!paths.includes(p)) { f.files.delete(p); regress = true; }
@@ -1023,7 +1026,7 @@ async function foldOnce(journal: string, seam: TailSeam): Promise<Folded> {
     let file = f.files.get(p);
     if (!file) f.files.set(p, file = { st: newTail(), lines: [], last: { ts: -Infinity } });
     const got = await tailRead(p, file.st, seam);
-    if (!got) { if (file.lines.length) { file.lines = []; file.st = newTail(); file.last = { ts: -Infinity }; regress = true; } continue; }
+    if (!got) { if (file.lines.length || file.st.offset) { file.lines = []; file.st = newTail(); file.last = { ts: -Infinity }; regress = true; } continue; }
     foldStats.bytes += got.bytes;
     if (got.reset) { foldStats.resets++; file.lines = []; file.last = { ts: -Infinity }; regress = true; }
     if (!got.lines.length) continue;
@@ -1032,7 +1035,10 @@ async function foldOnce(journal: string, seam: TailSeam): Promise<Folded> {
     fresh.push(...stamped);
   }
   if (!f.out || regress || fresh.length) {
-    if (regress || fresh.some((l) => l.ts < f!.maxTs)) rebuild(f);
+    if (regress || fresh.some((l) => l.ts < f!.maxTs)) {
+      if (f.lean) { folds.delete(journal); return foldOnce(journal, seam); }
+      rebuild(f);
+    }
     else {
       fresh.sort(byTime);
       for (const l of fresh) { feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts); }
@@ -1041,7 +1047,7 @@ async function foldOnce(journal: string, seam: TailSeam): Promise<Folded> {
   }
   let retained = 0;
   for (const file of f.files.values()) retained += file.st.offset;
-  if (retained > FOLD_RETAIN_BYTES) folds.delete(journal);
+  if (retained > FOLD_RETAIN_BYTES) { f.lean = true; for (const file of f.files.values()) file.lines = []; }
   return f.out;
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
