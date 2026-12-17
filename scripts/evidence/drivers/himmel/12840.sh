@@ -46,8 +46,8 @@ g worktree add -q -b "coderabbit-local/$live" "$state/snapshot-$live" || fail "l
 mkdir "$husk" || fail "husk"
 
 rc=0
-node --input-type=module -e 'const [adapter, cwd, stateDir] = process.argv.slice(1); const { run } = await import(adapter); process.exit(run({ cwd, stateDir, base: "main" }).outcome === "completed" ? 0 : 1);' \
-    "$own/scripts/cr/coderabbit-local.mjs" "$own" "$state" || rc=$?
+node --input-type=module -e 'const [cwd, stateDir, adapter] =process.argv.slice(1); const { run } = await import(adapter); process.exit(run({ cwd, stateDir, base: "main" }).outcome === "completed" ? 0 : 1);' \
+    "$own" "$state" "$own/scripts/cr/coderabbit-local.mjs" || rc=$?
 echo "review: exit $rc"
 [ "$rc" = 0 ] || fail "the review did not complete"
 
