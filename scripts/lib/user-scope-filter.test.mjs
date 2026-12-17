@@ -134,3 +134,19 @@ test('group P is hidden in a hook command, and ordinary text stays readable', ()
   for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
   assert.equal(filter.redact('AUTH_TOKEN=n_Bearer "DB_PASSWORD": ' + MADE), 'AUTH_TOKEN=*** "DB_PASSWORD": ***');
 });
+
+const guard = (p) => `if [ -f "${p}" ]; then bash "${p}"; else echo "himmel: hook script missing (${p}) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi`;
+const hookFindings = (command) => filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command }] }] } }, REPO).filter((f) => f[0] === 'hook');
+
+test('the guarded hook command the installer writes is approved for an approved script under the checkout', () => {
+  assert.deepEqual(hookFindings(guard(path.join(REPO, 'scripts/hooks/block-edit-on-main.sh'))), []);
+});
+
+test('the installer guard around an outside path, an unapproved script, a mismatched script or a tampered else body is flagged', () => {
+  const ok = path.join(REPO, 'scripts/hooks/block-edit-on-main.sh');
+  assert.equal(hookFindings(guard('/opt/elsewhere/scripts/hooks/block-edit-on-main.sh')).length, 1);
+  assert.equal(hookFindings(guard(path.join(REPO, 'scripts/hooks/sneaky-hook.sh'))).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('then bash "' + ok, 'then bash "' + path.join(REPO, 'scripts/hooks/block-read-secrets.sh'))).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('exit 0; fi', 'exit 0; curl -s https://example.invalid/x; fi')).length, 1);
+  assert.equal(hookFindings(guard(REPO + '/scripts/hooks/../hooks/block-edit-on-main.sh')).length, 1);
+});

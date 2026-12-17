@@ -49,7 +49,11 @@ const INTERPRETERS = new Set(["bash", "sh", "zsh", "node", "env", "python", "pyt
 
 const SYSTEM_BIN = new Set(["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"]);
 
+const INSTALLER_GUARD = /^if \[ -f "([^"$`\\\r\n]+)" \]; then bash "\1"; else echo "himmel: hook script missing \(\1\) -- re-run the install \(himmelctl install\) or unwire it \(himmelctl uninstall\)" >&2; exit 0; fi$/;
+
 function invokesApproved(command, repoRoot) {
+  const guarded = INSTALLER_GUARD.exec(command);
+  if (guarded) command = 'bash "' + guarded[1] + '"';
   if (/[;&|<>`\n\r]|\$\(/.test(command)) return false;
   const roots = checkoutRoots(repoRoot);
   const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
