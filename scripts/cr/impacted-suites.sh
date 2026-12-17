@@ -902,7 +902,16 @@ function strip(s,    i, n, c, q, p) {
 }
 BEGIN { re = ENVIRON["SHORT_RE"] }
 { t = strip($0); L[NR] = t }
-t ~ re { v = t; while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) { n = substr(v, RSTART, RLENGTH - 1); sub(/\+$/, "", n); V[n] = 1; v = substr(v, RSTART + RLENGTH) } }
+t ~ re {
+    v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); w = v; found = 0; k = 0
+    while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) {
+        nm = substr(v, RSTART, RLENGTH - 1); sub(/\+$/, "", nm); A[++k] = nm
+        rest = substr(v, RSTART + RLENGTH)
+        if (match(rest, /[ \t][A-Za-z_][A-Za-z0-9_]*\+?=/)) { body = substr(rest, 1, RSTART - 1); v = substr(rest, RSTART + 1) } else { body = rest; v = "" }
+        if ((nm "=" body) ~ re) { V[nm] = 1; found = 1 }
+    }
+    if (!found) for (i = 1; i <= k; i++) V[A[i]] = 1
+}
 END {
     for (i = 1; i <= NR; i++) {
         if (L[i] ~ /^[ \t]*#/) continue
@@ -997,7 +1006,7 @@ function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
     if (q == "\"" && val ~ /\$\(|`/) return 0
     n = split(val, tok, /[ \t]+/); w = 0
     for (i = 1; i <= n; i++) if (tok[i] ~ /^[(\[]?[A-Za-z]+[,.;:)\]\047!?]*$/) w++
-    if (w < 2) return 0
+    if (w < 3 || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/ || tok[1] !~ /^[A-Za-z]/) return 0
     PN = nm
     return 1
 }
@@ -1010,7 +1019,7 @@ END {
             if (L[i] ~ /^[ \t]*#/) continue
             if (L[i] ~ ("^[ \t]*(export|declare)[ \t].*" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
-            if (L[i] ~ /(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
             if (L[i] !~ /(^|[ \t;&|({])(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log[A-Za-z_]*|print[A-Za-z_]*)[ \t]/) { print 1; exit }
         }
     }
@@ -1871,7 +1880,7 @@ memo_read() {
     tail -n +6 "$memo_file" > "$work/memo.body" 2>/dev/null || return 1
     body_lines=$(wc -l < "$work/memo.body" | tr -d ' ')
     [ "$body_lines" = "$want_lines" ] || return 1
-    body_sum=$(memo_sum < "$work/memo.body") || return 1
+    body_sum=$({ printf 'dropped %s\n' "$got_dropped"; cat "$work/memo.body"; } | memo_sum) || return 1
     [ "$body_sum" = "$want_sum" ] || return 1
     cp "$work/memo.body" "$impacted" || return 1
     dropped_comment_only="$got_dropped"
@@ -1879,7 +1888,7 @@ memo_read() {
 memo_write() {
     local tmp sum
     [ -n "$memo_file" ] || return 0
-    sum=$(memo_sum < "$impacted") || return 0
+    sum=$({ printf 'dropped %s\n' "$dropped_comment_only"; cat "$impacted"; } | memo_sum) || return 0
     tmp=$(mktemp "$memo_dir/.tmp.XXXXXX" 2>/dev/null) || return 0  # prim-ok: the memo entry must be renamed inside its own directory; swallow-ok: no temp file means no memo write
     if printf 'impacted-memo v1\nlines %s\nsha256 %s\ndropped %s\n---\n' "$(wc -l < "$impacted" | tr -d ' ')" "$sum" "$dropped_comment_only" > "$tmp" \
        && cat "$impacted" >> "$tmp" && mv -f -- "$tmp" "$memo_file"; then

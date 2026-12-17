@@ -3993,7 +3993,7 @@ pxf scripts/tools/dif $'# short target\n# changed'
 git -C "$PX" add -A
 git -C "$PX" commit -q -m "fix: change targ"
 px_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
-px_is() { ( cd "$PX" && HOME="$PX/home" HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$@" 2>/dev/null ); }
+px_is() { ( cd "$PX" && HOME="$PX/home" HIMMEL_SUITES_LOCAL=0 HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$@" 2>/dev/null ); }
 px_out=$(px_is "$px_range" --shell)
 if ! grepq "$px_out" -Fx scripts/test-prose.sh; then pass "12916 a prose message assignment naming the target is no source edge"; else fail "12916 prose assignment over-selected: $px_out"; fi
 for px_n in r1 r3 r4 r5; do
@@ -4010,7 +4010,8 @@ px_b=$(px_is "$px_range" --shell)
 if [ "$px_a" = "$px_b" ] && [ "$px_n1" = 1 ] && [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 1 ]; then pass "12916 --shell listing is memoised once (hit gives the same bytes)"; else fail "12916 memo miss/hit: n1=$px_n1"; fi
 px_c=$(px_is "$px_range")
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 plain and --shell are separate memo entries"; else fail "12916 plain/--shell share an entry"; fi
-px_is "$px_range" --paths-file /dev/null > /dev/null
+printf 'scripts/tools/targ.sh\n' > "$FX/px-paths.txt"
+px_is "$px_range" --paths-file "$FX/px-paths.txt" > /dev/null || fail "12916 --paths-file run failed"
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2 ]; then pass "12916 --paths-file never writes the memo"; else fail "12916 --paths-file wrote a memo entry"; fi
 px_rec="$(find "$px_memo" -maxdepth 1 -type f | head -n 1)"
 printf 'POISONED\n' > "$px_rec"
@@ -4022,14 +4023,22 @@ if [ "$px_d" = "$px_a" ] && [ "$px_e" = "$px_c" ]; then pass "12916 a truncated 
 px_ent="$(find "$px_memo" -maxdepth 1 -type f | head -n 1)"
 pxf scripts/lib/pv.sh $'MSG=\'tell node scripts/tools/targ.sh reviews locally\'\nprintf -v run "%s" "$MSG"\neval "$run"\n. "$other"'
 pxf scripts/test-pv.sh 'bash "$d/lib/pv.sh"'
+pxf scripts/lib/cs.sh $'CMD=\'tell bash scripts/tools/targ.sh check all\'\nprintf \'%s\\n\' "$($CMD)"\n. "$other"'
+pxf scripts/test-cs.sh 'bash "$d/lib/cs.sh"'
+pxf scripts/lib/two.sh $'local lib="$d/tools/dif" other="$d/tools/unrelated"\n. "$other"'
+pxf scripts/test-two.sh 'bash "$d/lib/two.sh"'
 git -C "$PX" add -A; git -C "$PX" commit -q -m "chore: printf -v transfer"
 pxf scripts/tools/targ.sh $'# target\n# changed\n# pv'
+pxf scripts/tools/dif $'# short target\n# changed\n# pv'
 git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change targ for pv"
 px_pv_range="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
 px_pv=$(px_is "$px_pv_range" --shell)
+if grepq "$px_pv" -Fx scripts/test-cs.sh; then pass "12916 a prose-shaped command run through a command substitution keeps its edge"; else fail "12916 command substitution use dropped: $px_pv"; fi
+if ! grepq "$px_pv" -Fx scripts/test-two.sh; then pass "12916 a second variable on the line does not widen the short-name scan"; else fail "12916 second variable widened the scan: $px_pv"; fi
 if grepq "$px_pv" -Fx scripts/test-pv.sh; then pass "12916 a prose value moved on by printf -v keeps its edge"; else fail "12916 printf -v transfer dropped: $px_pv"; fi
 px_sent=$'scripts/test-sentinel.sh\n'
-printf 'impacted-memo v1\nlines 1\nsha256 %s\ndropped 0\n---\n%s' "$(printf '%s' "$px_sent" | sha256sum | cut -d ' ' -f 1)" "$px_sent" > "$px_ent"
+px_sum=$(printf 'dropped 0\n%s' "$px_sent" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d ' ' -f 1)
+printf 'impacted-memo v1\nlines 1\nsha256 %s\ndropped 0\n---\n%s' "$px_sum" "$px_sent" > "$px_ent"
 px_hit1=$(px_is "$px_range" --shell); px_hit2=$(px_is "$px_range")
 if grepq "$px_hit1"$'\n'"$px_hit2" -Fx scripts/test-sentinel.sh; then pass "12916 a valid memo entry is served, not recomputed"; else fail "12916 memo hit recomputed instead of served"; fi
 rm -f "$px_ent"
