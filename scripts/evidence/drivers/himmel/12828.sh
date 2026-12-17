@@ -21,7 +21,7 @@ chmod +x "$work/bin/cat" "$work/bin/uuidgen"
 
 echo '$ PROC_QUERY_PORTABLE=1 PROC_QUERY_UUID_FILE=<f> proc_uuid   (cat <f> prints "partial", exits 1; uuidgen missing)'
 rc=0
-out="$(PROC_QUERY_PORTABLE=1 PROC_QUERY_UUID_FILE="$work/uuid" PATH="$work/bin:$PATH" bash -c ". '$lib'; proc_uuid")" || rc=$?
+out="$(PROC_QUERY_PORTABLE=1 PROC_QUERY_UUID_FILE="$work/uuid" PATH="$work/bin:$PATH" bash -c '. "$1"; proc_uuid' _ "$lib")" || rc=$?
 called=no
 [ -e "$work/cat-called" ] && called=yes
 echo "exit $rc, output '$out', failed read reached: $called"
