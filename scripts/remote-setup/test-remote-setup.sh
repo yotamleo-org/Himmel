@@ -535,6 +535,7 @@ case_status_sudo_part_reads_the_station_config() {
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "a finished config with the helper gone is partial" eq "$(part_field 2 state)" partial
     check "it names the missing helper" has "$(part_field 2 detail)" "approval helper missing"
+    check "its next command is the installer, not the settings file" eq "$(part_field 2 command)" "sudo bash scripts/lib/afk-sudo/install.sh --user \"\$USER\""
     mv "$root/helper.gone" "$root/usr/local/libexec/himmel/afk-sudo"
     printf '{"enabled":true,"operator_id":4242,"notice_chat_id":0}\n' > "$root/etc/himmel/afk-sudo.json"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json

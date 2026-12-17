@@ -319,7 +319,10 @@ rs_sudo_read() {
     [ "$enabled" = true ] || missing="not enabled"
     [ "$op" = true ] || missing="${missing:+$missing, }no operator set"
     [ "$chat" = true ] || missing="${missing:+$missing, }no notice chat set"
-    [ -e "$helper" ] || missing="${missing:+$missing, }approval helper missing"
+    if [ ! -e "$helper" ]; then
+        missing="${missing:+$missing, }approval helper missing"
+        L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
+    fi
     if [ -n "$missing" ]; then
         L_DETAIL="installed, not finished: $missing"
         return 0
