@@ -902,7 +902,6 @@ def _head_cache(state_dir, journal):
 
 
 def _saved_head(cache, key):
-    """journal_head's result for this exact (path, size, mtime), else None."""
     try:
         with open(cache, encoding="utf-8") as fh:
             saved = json.load(fh)
