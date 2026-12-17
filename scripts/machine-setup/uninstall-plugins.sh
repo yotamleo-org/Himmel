@@ -64,7 +64,7 @@ while [[ $# -gt 0 ]]; do
     --scope-map)     [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; SCOPE_MAP="$2"; shift 2 ;;
     --ledger-owned)  [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; LEDGER_OWNED="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | head -n -1
+      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;

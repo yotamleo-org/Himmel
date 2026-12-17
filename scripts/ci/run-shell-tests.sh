@@ -203,7 +203,17 @@ chokepoint_seam_guard scripts/ci/run-shell-tests.sh || exit 96
 
 unset CDPATH
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-if [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
+_rst_list_mode=0
+_rst_skip=0
+for _rst_a in "$@"; do
+  if [ "$_rst_skip" -eq 1 ]; then _rst_skip=0; continue; fi
+  case "$_rst_a" in
+    --) break ;;
+    --list) _rst_list_mode=1; break ;;
+    --skip-extra|--changed-since|--pr|--impacted|--only-list|--shard) _rst_skip=1 ;;
+  esac
+done
+if [ "$_rst_list_mode" -eq 0 ] && [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
   exec bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --kind suite -- bash "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$@"
 fi
 # shellcheck source=../lib/portable-timeout.sh
@@ -2401,6 +2411,7 @@ _sandbox_setup() {
   local _d _r _common _primary _path _repo_env="" _prim_env=""
   _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
   _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
+    --new-session
     --tmpfs /tmp --tmpfs /run)
   _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"

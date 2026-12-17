@@ -53,6 +53,11 @@ bash scripts/handover/chief-kit/headed-arm-worker.sh --context-guard handoff …
   drops both, so launch Opus workers without it. A requested A/B arm skips them too.
 - If no flag is given, a `HIMMEL_WORKER_SESSION_CONTEXT_MODE` in the launching shell
   is used. When both are present, the flag wins.
+- A launch from inside a worker (`HIMMEL_CONSOLE_LEG` set in the launching shell) ignores
+  that inherited `HIMMEL_WORKER_SESSION_CONTEXT_MODE`, as it does `WRITE_HOLD_OK`: a worker's
+  headed child never inherits its parent's guard mode. The child's guard comes from an
+  explicit `--context-guard` or its own profile; with neither, it is off. A chief's launch
+  (no `HIMMEL_CONSOLE_LEG`) still passes its chosen mode through.
 - The launcher refuses any other value with exit 2.
 - The launcher exports `HIMMEL_WORKER_SESSION_CONTEXT_MODE` only when a mode is set. The
   `--dry-run` report prints `HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>` when the guard is off.

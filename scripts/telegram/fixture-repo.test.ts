@@ -1,5 +1,5 @@
-// scripts/telegram/fixture-repo.test.ts. The teardown contract the spawn-glm /
-// spawn-claudex REAL-GIT suites rely on.
+// scripts/telegram/fixture-repo.test.ts. The teardown contract the lane spawn
+// REAL-GIT suites rely on.
 import { expect, test, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

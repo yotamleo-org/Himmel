@@ -1,4 +1,4 @@
-// scripts/telegram/compose-brief.ts — design §4.3 C4: compose a lane dispatch brief as code, not retyped prose, via a lane-agnostic CLI whose output a spawn-glm/spawn-claudex `--brief-file` can point a worker at.
+// scripts/telegram/compose-brief.ts — design §4.3 C4: compose a lane dispatch brief as code, not retyped prose, via a lane-agnostic CLI whose output a lane spawner's `--brief-file` can point a worker at.
 // Imports ONLY brief-blocks.ts, never spawn-glm.ts, so the spawner's env/quota/guard machinery stays out of the composer.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";

@@ -109,7 +109,7 @@ lone, unwrapped `"$HIMMEL_REPO/`-prefixed operand entirely, because
 `$HIMMEL_REPO` is anchor-controlled, never branch-controlled. **The literal's
 TEXT shape alone is not what makes this safe**: an
 unset or empty `HIMMEL_REPO` at the guard's own runtime would let this call
-resolve to a root-relative, user-plantable path (the Git Bash hazard below).
+resolve to a root-relative path (the empty-`HIMMEL_REPO` hazard below).
 The guard additionally checks its own actual `HIMMEL_REPO` value (non-empty,
 absolute, containing `scripts/cr/pr-check-step0.sh`) before honouring the
 exemption, denying with a remedy otherwise — this fence is safe because the
@@ -179,7 +179,7 @@ over-reports; the two Telegram config-restore files are the glob
 their exact names beside the `$mb` expansion, and the glob only over-reports):
 
     if mb=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null); then
-        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh'
+        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh'
         git diff --name-only "$mb"..HEAD -- "$@" || echo unknown
         git diff --name-only HEAD -- "$@" || echo unknown
         git ls-files --others -- "$@" || echo unknown
@@ -223,15 +223,13 @@ var gets. **Do not "simplify" the `| grep .` back out.** Without it, the
 `if` branch is taken with `himmel_repo=""`, and `bash
 "$himmel_repo/scripts/cr/pr-check-context.sh"` collapses to `bash
 "/scripts/cr/pr-check-context.sh"` — an absolute path with no leading
-directory. Under Git Bash on Windows that resolves to
-`C:\scripts\cr\pr-check-context.sh`, a location an ORDINARY user can create
-without admin rights: a file planted there would execute AS THE TRUSTED
-ENTRY POINT, ahead of every anchor/lane check that exists to refuse
-untrusted code — no in-script defense can help, because the wrong script is
-what ran. (On a POSIX host with nothing at `/scripts/cr/...` the old form
-merely failed with `bash: /scripts/cr/pr-check-context.sh: No such file or
-directory`, rc=127 — that was documented at the time as "fail-closed," but it
-was only an accident of an empty filesystem, not a property of the fence.)
+directory. A file planted there would execute AS THE TRUSTED ENTRY POINT,
+ahead of every anchor/lane check that exists to refuse untrusted code — no
+in-script defense can help, because the wrong script is what ran. (With
+nothing at `/scripts/cr/...` the old form merely failed with `bash:
+/scripts/cr/pr-check-context.sh: No such file or directory`, rc=127 — that was
+documented at the time as "fail-closed," but it was only an accident of an
+empty filesystem, not a property of the fence.)
 `pr-check-context.sh` also carries its own defensive unset/empty check,
 covering every OTHER entry path (a direct invocation, a test harness) this
 fence-level guard does not gate. Remedy either way: adopt/setup wires
@@ -244,8 +242,8 @@ its OWN process environment (never re-derived from cwd or a file the repo
 under review supplies — a crafted repo can contain its
 own `scripts/cr/critic-panel.sh`, or bake any path into its own `pre-push`
 hook), then compares the cwd's git-common-dir against `$HIMMEL_REPO/.git` by
-inode (`test -ef`, so a trailing slash, symlink, slash style or Windows
-casing cannot misclassify it) to resolve the same two lanes the old inline
+inode (`test -ef`, so a trailing slash, symlink or slash style
+cannot misclassify it) to resolve the same two lanes the old inline
 fence used to: **himmel lane** (match) — `himmel_dir` keeps its own
 `--show-toplevel`, deliberately NOT `$HIMMEL_REPO`, so a branch's `/pr-check`
 runs THAT branch's `scripts/cr/` (resolving to the primary would make a

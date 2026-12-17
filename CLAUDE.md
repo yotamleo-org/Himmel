@@ -18,7 +18,7 @@ Push and open the scoped PR after `/pr-check` when your grants allow it. Report
 `READY` and wait for the chief's fresh GO for that PR and head. Follow the
 lane's merge procedure. Without a brief, obtain user authorization for external
 writes. Rule changes, scope changes, guard relaxations and hard floors go to
-the operator. Follow standing rule 18 in `docs/handover/running-a-chief.md`.
+the operator. Follow standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
 
 ## Claude Code sessions
 

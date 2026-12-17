@@ -23,7 +23,7 @@ function seed() {
   const evals = join(dir, "eval.jsonl"), failures = join(dir, "fail.jsonl");
   const samples = [
     { lane: "native", bash: 10, read: 10, errors: 2, denied: 1, recovered: true },
-    { lane: "claudex", bash: 30, read: 10, errors: 1, denied: 3, recovered: false },
+    { lane: "openrouter", bash: 30, read: 10, errors: 1, denied: 3, recovered: false },
     { lane: "native", bash: 10, read: 0, errors: 0, denied: 1, recovered: null },
   ];
   for (const [i, s] of samples.entries()) {
@@ -85,8 +85,8 @@ test("lane filters and comparisons use per-lane call totals; recovery excludes u
   expect(data.tools.find((r: any) => r.tool === "Bash").trend).toHaveLength(30);
   const comparison = read(env).comparison.find((r: any) => r.metric === "calls_per_100" && r.key === "Bash");
   expect(comparison.values.native).toBeCloseTo(200 / 3);
-  expect(comparison.values.claudex).toBe(75);
-  expect(comparison.delta.claudex).toBeCloseTo(25 / 3);
+  expect(comparison.values.openrouter).toBe(75);
+  expect(comparison.delta.openrouter).toBeCloseTo(25 / 3);
   expect(read(env, new URLSearchParams({ model: "absent" })).tools).toEqual([]);
   expect(read(env, new URLSearchParams({ role: "console" })).tools).toEqual([]);
 });
@@ -182,7 +182,7 @@ test("a mixed legacy population leaves the legacy session out of every denominat
   expect(data.tools.find((r: any) => r.tool === "(unknown)")).toBeUndefined();
   expect(data.tools.reduce((n: number, t: any) => n + t.failures, 0)).toBe(5);
   expect(data.daily.find((r: any) => r.tool === "Bash" && r.lane === "native")).toMatchObject({ calls: 10, rate: 0.1 });
-  expect(read(env, new URLSearchParams({ lane: "claudex" })).tools.find((r: any) => r.tool === "Bash").calls).toBe(30);
+  expect(read(env, new URLSearchParams({ lane: "openrouter" })).tools.find((r: any) => r.tool === "Bash").calls).toBe(30);
 });
 
 test("a session spanning midnight assigns each call cohort to its actual UTC day", () => {
@@ -394,7 +394,7 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
   const html = renderToolHealth({ data: read(env) }, "t");
   expect(html).toContain("Role, lane and profile");
   expect(html).toContain('data-cross-tab="worker native worker-impl"');
-  expect(html).toContain('data-cross-tab="judge claudex console-judge"');
+  expect(html).toContain('data-cross-tab="judge openrouter console-judge"');
   expect(html).toContain('data-cross-tab="other unknown unknown"');
   expect(html).toContain("Lane unknown: 14.3% of calls (1 of 3 sessions)");
   expect(html).toContain("release-manager (1 sessions, 10 calls)");
@@ -439,7 +439,7 @@ test("the role x lane x profile cross-tab sums to the fleet and the unknown shar
   expect([teamOf("chief"), teamOf("chief-relay"), teamOf("worker-impl"), teamOf("worker-docs"), teamOf("worker-eval")]).toEqual(["chief", "chief-relay", "worker", "worker", "worker"]);
   const data = read(seedSplit());
   expect(data.cross_tab).toEqual([
-    { team: "judge", lane: "claudex", profile: "console-judge", sessions: 1, calls: 40, failures: 4, denials: 3 },
+    { team: "judge", lane: "openrouter", profile: "console-judge", sessions: 1, calls: 40, failures: 4, denials: 3 },
     { team: "other", lane: "native", profile: "unknown", sessions: 1, calls: 10, failures: 1, denials: 1 },
     { team: "worker", lane: "native", profile: "worker-impl", sessions: 1, calls: 20, failures: 3, denials: 1 },
   ]);

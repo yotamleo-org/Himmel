@@ -67,7 +67,7 @@ test("rounds: a fresh branch for the same ticket continues the count, a clean si
     finding("glm/acme-1540-b", "2222222abc"),
   ];
   expect(countReviewedRounds(lines, "ACME-1540")).toEqual({ rounds: 2, heads: ["1111111", "2222222"] });
-  expect(countReviewedRounds([...lines, avail("claudex/acme-1540-c", "3333333abc")], "ACME-1540").rounds).toBe(0);
+  expect(countReviewedRounds([...lines, avail("codex/acme-1540-c", "3333333abc")], "ACME-1540").rounds).toBe(0);
 });
 
 test("rounds: two branches at one head stay distinct, a later clean review on the second ends the failed one", () => {
@@ -259,7 +259,7 @@ test("stage 1: warn threshold without invariant -> refusal names ticket, rounds,
 });
 
 test("stage 1: warn threshold WITH substantive invariant -> pass, note warns of the escalate stage", () => {
-  const r = checkRoundGuard("spawn-claudex", guardArgs(INVARIANT_BRIEF), () => mkLedger(ROUND_WARN_THRESHOLD));
+  const r = checkRoundGuard("spawn-lane", guardArgs(INVARIANT_BRIEF), () => mkLedger(ROUND_WARN_THRESHOLD));
   expect(r.refusal).toBeUndefined();
   expect(r.note).toContain("ACME-1540");
   expect(r.note).toContain("INVARIANT section present");
@@ -356,6 +356,6 @@ test("fresh panel on a new branch of the same ticket after the cap is refused; a
 
 test("anonymous dispatch naming the ticket in its task is counted, not waved through", () => {
   const spent = mkLedger(ROUND_ESCALATE_THRESHOLD);
-  const r = checkRoundGuard("spawn-claudex", { task: "fix ACME-1540", cwd: "." }, () => spent);
+  const r = checkRoundGuard("spawn-lane", { task: "fix ACME-1540", cwd: "." }, () => spent);
   expect(r.refusal).toContain("ACME-1540");
 });

@@ -29,7 +29,8 @@ const full = (h) => typeof h === "string" && /^[0-9a-f]{40}$/.test(h);
 const LASTING = new Set(["quota-5h", "quota-long", "auth"]);
 const TRANSIENT = new Set(["timeout", "rate-limit", "hermes-gateway-down", "http-5xx", "upstream-error",
   "empty-response", "panel-deadline", "fallback-budget", "pair-reserve"]);
-const INVALID = new Set(["usage-error", "critic-skipped", "critic-broke", "http-4xx", "malformed-output"]);
+const INVALID = new Set(["usage-error", "critic-skipped", "critic-broke", "http-4xx", "malformed-output",
+  "codex-dispatch-refused"]);
 function reasonClass(word) {
   if (typeof word !== "string" || word === "") return "invalid";
   if (LASTING.has(word)) return "lasting";

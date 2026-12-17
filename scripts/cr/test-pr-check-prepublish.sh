@@ -25,6 +25,7 @@ inventory() {
 mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
 cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$HIMMEL_REPO/scripts/lib/cgroup-run.sh"
 inventory "$root/.github/workflows/ci.yml" || fail "range gate inventory drift"
 echo 'run: bash scripts/new.sh --range main' > "$tmp/drift"
 if inventory "$tmp/drift"; then fail "unlisted gate accepted"; fi
@@ -108,11 +109,13 @@ for gate in check-test-ratchet check-host-file-read-sinks check-unchecked-mktemp
 has 'pr-check-collect.sh" --prepublish'
 has "pr-check-finish.sh\" --prepublish --head $(git rev-parse HEAD) --verdicts <file> --suites <file>"
 has 'INFO ready --only 7 5'
+if [ "$(grep -c '^cgroup ' "$LOG")" != 1 ] || ! grep -q '^cgroup --kind suite -- bash .*/ci/shellcheck-pr-range\.sh ' "$LOG"; then fail "range lint not run under cgroup-run: $(cat "$LOG")"; fi
 
 git checkout -q main
 for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do
     echo 'echo gate >> "$LOG"; exit "${GATE:-0}"' > "$f"
 done
+echo 'echo gate >> "$LOG"; exit "${RANGE_RC:-0}"' > scripts/ci/shellcheck-pr-range.sh
 mkdir -p scripts/sample
 for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
@@ -196,6 +199,11 @@ grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
 grep -q '^wait=1800$' "$LOG" || fail "the runner does not queue for the suite lock"
 grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
 if grep -q '^ran .*test-sibling' "$LOG"; then fail "an unplanned sibling suite ran locally"; fi
+: > "$LOG"
+RANGE_RC=1 check 1
+has 'FAIL range-gates: shellcheck-pr-range.sh base'
+grep -q '^cgroup --kind suite -- bash .*/ci/shellcheck-pr-range\.sh ' "$LOG" || fail "the failing range lint did not run under cgroup-run"
+[ ! -e "$cert" ] || fail "a failing range lint left a certificate"
 : > "$LOG"
 echo change > unrelated
 commit unrelated

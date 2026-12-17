@@ -27,12 +27,16 @@ wt_add() {
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
+# shellcheck source=../../lib/worktree-prune-scoped.sh
+# shellcheck disable=SC1091
+. "$repo_root/scripts/lib/worktree-prune-scoped.sh"
+
 work=$(mktemp -d)
 cleanup() {
   git -C "$repo_root" worktree remove --force "$work/caseG-selfwt" 2>/dev/null || true
   git -C "$repo_root" worktree remove --force "$work/caseH-selfwt" 2>/dev/null || true
   rm -rf "$work"
-  git -C "$repo_root" worktree prune 2>/dev/null || true
+  worktree_prune_under "$repo_root" "$work"
 }
 trap cleanup EXIT
 

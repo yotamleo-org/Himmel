@@ -184,7 +184,7 @@ mkdir -p "$FAKE_VBOX_STATE"
 : > "$FAKE_VBOX_STATE/registered.list"
 export FAKE_VBOX_STATE
 vbox_seed ubuntu_new 2222
-vbox_seed win11_base_himmel 2223
+vbox_seed other_vm 2223
 vbox_seed himmel-parity-audit 2224
 vbox_seed himmel-ar-9 2231
 

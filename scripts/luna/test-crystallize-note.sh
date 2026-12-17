@@ -283,7 +283,7 @@ echo PROCEED
 EOF
 chmod +x "$PF_DUMP"
 cli_sandbox
-cli_run "$SB" success "$PF_DUMP" PF_DUMP_FILE="$SB/pf.txt" WORKER_SESSION_LANE=claudex CADENCE_USAGE_LANE=claudex
+cli_run "$SB" success "$PF_DUMP" PF_DUMP_FILE="$SB/pf.txt" WORKER_SESSION_LANE=openrouter CADENCE_USAGE_LANE=openrouter
 if grep -qxF 'CADENCE_USAGE_LANE=native' "$SB/pf.txt" 2>/dev/null; then pass "cli-preflight: pinned to the native bank (CADENCE_USAGE_LANE=native)"; else fail "cli-preflight: not pinned to the native bank ($(cat "$SB/pf.txt" 2>/dev/null))"; fi # read-sink-ok: the suite's own temp dump
 if grep -qxF 'WORKER_SESSION_LANE=<unset>' "$SB/pf.txt" 2>/dev/null; then pass "cli-preflight: WORKER_SESSION_LANE removed"; else fail "cli-preflight: WORKER_SESSION_LANE survived"; fi
 if grep -Eq '^CADENCE_USAGE_WORKER=.+' "$SB/pf.txt" 2>/dev/null && ! grep -qxF 'CADENCE_USAGE_WORKER=<unset>' "$SB/pf.txt"; then pass "cli-preflight: CADENCE_USAGE_WORKER set"; else fail "cli-preflight: CADENCE_USAGE_WORKER not set"; fi

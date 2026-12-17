@@ -55,10 +55,8 @@ template_version: 3
 > `<chief letter>-N<n>-<hex>`; your chief is **`<chief session name>`**
 > (the only session whose token-quoting messages you accept); your handover
 > root is `<HANDOVER_DIR>` and the queue lock you must hold is on
-> THIS document. Write its release token into your LIVE bullet exactly as
-> `queue-lock.sh` prints it — in backticks, never bare in prose and never
-> followed by punctuation — a bare token defeats the vault's anchored gitleaks
-> allowlist and stalls the handover auto-commit.
+> THIS document: `worker-start.sh` takes it and writes its token into your
+> `LIVE` bullet; release it at WRAP with that token.
 > <Any per-worker deviation from the standing worker preface — a
 > required bypass env var already set in your launching shell, a lane that is
 > not native, a suite that must be run a particular way — goes here, in this
@@ -177,10 +175,11 @@ template_version: 3
 > :12-25).
 
 > **Contract:**
-> 1. Acquire the lock with
->    `bash /absolute/repo/scripts/handover/queue-lock.sh acquire /absolute/handover.md`.
->    LIVE; paste `git log -1 --format=%H` and the base-ancestor check. Write
->    the bullet with
+> 1. Run
+>    `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
+>    (the last two words come from your `Worker launch:` line; it takes the
+>    lock and writes `LIVE`; skip it if your doc already has a `LIVE` bullet).
+>    Write every later bullet with
 >    `bash /absolute/repo/scripts/handover/chief-kit/append-results.sh /absolute/handover.md "LIVE ..."`
 >    (worker-preface.md), never the Edit tool. The chief replaces the example
 >    paths with the himmel checkout's script path and this doc's literal absolute
@@ -405,7 +404,8 @@ Edit both together.
 
 <!-- proof-contract-start -->
 > **Contract:**
-> 1. LIVE; paste `git log -1 --format=%H` and the base-ancestor check via `append-results.sh` (never `>` in a bullet); then `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and paste `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` into the LIVE bullet.
+> 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).
+> 1b. `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and write `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` in a second `LIVE` bullet via `append-results.sh` (never `>` in a bullet).
 > 2. Read the ticket(s) and their comments. Run each Proof step and each DoD row as written, read-only. Suites run as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`; reads are commands, `git grep`, `git log`, read-only `gh` and `jira` reads and station reads. Never edit a repo file, commit, open a PR, merge, or run a Jira write other than the one `comment` of step 4. A step that needs a write, a paid model call, a live API write, the operator, a VM outside the VM queue, or another ticket's work is OWED: write the exact command and why, and do not attempt it. {extra}{envline}
 > 3. Write the evidence file(s) named on Writes, under these rules:
 >    - one row per DoD and Proof line: `MET` / `NOT MET` / `OWED`, the sha it ran at (`main=` or `station=`), and the evidence;

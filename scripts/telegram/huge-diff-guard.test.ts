@@ -313,9 +313,9 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT, shipped artifacts): a branch that
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
     git(["commit", "-m", "regen graph + one source file"]);
-    const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/graph-refresh" });
+    const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/graph-refresh" });
     expect(res.note).toBeDefined();
-    expect(res.note).toContain("spawn-claudex");
+    expect(res.note).toContain("spawn-lane");
     expect(res.note).toContain("graphify-out/graph.json");
     expect(res.note).toContain("feat/graph-refresh");
     expect(res.note).toMatch(/[0-9]+\.[0-9]% of the/);
@@ -399,7 +399,7 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): mirror — a large artifact domi
     writeFileSync(join(repo, "main-moved-on.txt"), "landed on main after the branch point\n");
     git(["add", "."]);
     git(["commit", "-m", "main moved on"]);
-    const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/graph-refresh" });
+    const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/graph-refresh" });
     expect(res.note).toBeDefined();
     expect(res.note).toContain("graphify-out/graph.json");
   } finally { rmQuiet(repo); }
@@ -458,7 +458,7 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo whose default branch is m
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
     git(["commit", "-m", "regen graph + one source file"]);
-    const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/graph-refresh" });
+    const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/graph-refresh" });
     expect(res.note).toBeDefined();
     expect(res.note).toContain("master...feat/graph-refresh");
   } finally { rmQuiet(repo); }
@@ -475,7 +475,7 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo whose default branch exis
     git(["update-ref", "refs/remotes/origin/master", "master"]);
     git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master"]);
     git(["branch", "-D", "master"]);
-    const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/graph-refresh" });
+    const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/graph-refresh" });
     expect(res.note).toBeDefined();
     expect(res.note).toContain("origin/master...feat/graph-refresh");
   } finally { rmQuiet(repo); }
@@ -558,9 +558,9 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): an un-attributed large text rena
     git(["add", "."]);
     git(["commit", "-m", "move + tweak the tracked artifact"]);
     git(["config", "diff.renames", "false"]);
-    const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/move-artifact" });
+    const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/move-artifact" });
     expect(res.note).toBeDefined();
-    expect(res.note).toContain("spawn-claudex");
+    expect(res.note).toContain("spawn-lane");
     expect(res.note).toContain("graphify-out/graph.json -> graphify-out/graph2.json");
     expect(res.note).toMatch(/[0-9]+\.[0-9]% of the/);
   } finally { rmQuiet(repo); }
@@ -619,7 +619,7 @@ test("(REAL GIT): a partial rename the worker's diff DOES attribute still prints
     git(["commit", "-m", "move + rewrite 45%"]);
     git(["config", "diff.renames", "true"]);
     expect(git(["diff", "--name-status", "main...feat/move"]).stdout).toMatch(/^R0[5-8]\d/m);
-    const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/move" });
+    const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/move" });
     expect(res.note).toBeDefined();
     expect(res.note).toContain("big-old.txt -> big-new.txt");
   } finally { rmQuiet(repo); }
@@ -633,7 +633,7 @@ for (const renames of ["true", "false"]) {
       git(["commit", "-m", "move + rewrite"]);
       git(["config", "diff.renames", renames]);
       expect(git(["diff", "--name-status", "main...feat/move"]).stdout).not.toMatch(/^R/m);
-      const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/move" });
+      const res = checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/move" });
       expect(res.note).toBeDefined();
       expect(res.note).toContain("big-old.txt -> big-new.txt");
     } finally { rmQuiet(repo); }
@@ -662,7 +662,7 @@ test("(REAL GIT): a clean 100% rename the worker's diff attributes stays SILENT"
     git(["commit", "-m", "pure move"]);
     git(["config", "diff.renames", "true"]);
     expect(git(["diff", "--name-status", "main...feat/move"]).stdout).toMatch(/^R100/m);
-    expect(checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/move" })).toEqual({});
+    expect(checkHugeDiff("spawn-lane", { cwd: repo, branch: "feat/move" })).toEqual({});
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 

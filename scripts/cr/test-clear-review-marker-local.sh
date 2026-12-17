@@ -151,4 +151,26 @@ status=0
 clear_marker --pre-push > jg-out 2>&1 || status=$?
 [ "$status" -eq 0 ] || { cat jg-out; echo "pre-push refused a signed judge GO: $status" >&2; exit 1; }
 grep -qF 'signed judge GO' jg-out || exit 1
+
+reviewed=$tip
+printf 'true\n' > scripts/cr/test-fixture.sh || exit 1
+git add scripts/cr/test-fixture.sh || exit 1
+git commit -qm test-only-fix scripts/cr/test-fixture.sh || exit 1
+tip=$(git rev-parse HEAD) || exit 1
+printf '%s\n' "$reviewed" > .git/cr-review-rounds/topic.head || exit 1
+review "$reviewed" || exit 1
+printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"r1","severity":"imp","verdict":"fixed"}\n' "$reviewed" >> "$ledger"
+cat > scripts/cr/review-round.sh <<'SH' || exit 1
+#!/usr/bin/env bash
+if [ "$1" = judge-go ]; then [ -f .git/jg-signed ] || exit 1; [ "$5" = "$(git rev-parse HEAD)" ] || exit 1; echo jTEST/GO; exit 0; fi
+exec bash "${0%/*}/review-round.real.sh" "$@"
+SH
+status=0
+clear_marker --check-findings --tip "$tip" topic > jg-out 2>&1 || status=$?
+[ "$status" -eq 15 ] || { cat jg-out; echo "test-only fix without judge GO: expected 15, got $status" >&2; exit 1; }
+grep -qF 'only changes test paths' jg-out || { cat jg-out; echo "fix commit was not carried as test-only" >&2; exit 1; }
+: > .git/jg-signed || exit 1
+status=0
+clear_marker --check-findings --tip "$tip" topic > jg-out 2>&1 || status=$?
+[ "$status" -eq 0 ] || { cat jg-out; echo "test-only fix with a signed judge GO refused: $status" >&2; exit 1; }
 echo 'local and remote marker checks passed'

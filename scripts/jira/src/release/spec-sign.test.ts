@@ -11,6 +11,7 @@ import * as pinned from './pinned.js';
 import { RESIDUAL_ROWS } from './test-residual-fixtures.js';
 import { checkResiduals, checkRoundResiduals, headerTickets, lintSpec, SPEC_CHECK_VERBS, specSigner, type SignerAlert } from './spec-sign.js';
 import * as specSign from './spec-sign.js';
+import type { SignerPolicy } from './signer.js';
 import { estimateLine, planOf } from './sign-lint.js';
 import { readSignerState } from './engine-core.js';
 import { coreMatch } from './core.js';
@@ -19,6 +20,12 @@ import type { IssueSnap, OperatorRow } from './types.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
 import { withLock } from './ledger.js';
 const KP = "HIMMEL";
+
+const CHIEF_DEFAULT: SignerPolicy = { value: 'chief-default', layer: 'test' };
+
+const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
+
+vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 
@@ -141,6 +148,7 @@ const RUNS_AS_ROOT = process.getuid?.() === 0;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'release-engine-'));
   jira = new FakeJira();
+  policyMock.POLICY = { value: 'chief-default', layer: 'default' };
   process.env.HIMMEL_ADMISSIONS_LEDGER = join(root, 'admissions-ledger.jsonl');
 });
 
@@ -187,7 +195,7 @@ describe('signed minerva specs', () => {
     return p;
   }
   const sign = (c: Ctx, keys: string[], p: string, extra: Partial<Parameters<typeof signSpec>[1]> = {}) => signSpec(c, {
-    keys, spec: p, decision: '387', verbatim: 'approve', ...extra,
+    keys, spec: p, decision: '387', verbatim: 'approve', policy: CHIEF_DEFAULT, ...extra,
     verdicts: extra.verdicts ?? [verdict(p, 'spec', 'SPEC CLEAN'), verdict(p, 'plan', 'PLAN CLEAN')],
   });
   const check = (keys: string[], mirrorRoot: string | null = null) => specCheck(specEnv(), keys, mirrorRoot).lines;
@@ -1235,7 +1243,7 @@ describe('signed minerva specs', () => {
   }
   const cappedSign = (api: 'spec' | 'spec-review', f: CappedFixture, extra: Record<string, unknown> = {}) => {
     const o = { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, ...extra };
-    return api === 'spec' ? signSpec(sctx(), { ...o, decision: '387', verbatim: 'approve' }) : specReview(sctx(), o);
+    return api === 'spec' ? signSpec(sctx(), { policy: CHIEF_DEFAULT, ...o, decision: '387', verbatim: 'approve' }) : specReview(sctx(), o);
   };
   const fixtureHashes = (dir: string): Record<string, string> => Object.fromEntries(readdirSync(dir, { withFileTypes: true }).flatMap(e => {
     const p = join(dir, e.name);
@@ -1751,7 +1759,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const c = sctx();
     Object.assign(c, fakeProc());
     const input = { engine, api, ctx: { release: c.release, dir: c.dir, keyPath: c.keyPath, env: c.env, procRoot: c.procRoot, hostNsPath: c.hostNsPath },
-      args: { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve' } };
+      args: { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve', policy: CHIEF_DEFAULT } };
     const script = `${observe}const i=JSON.parse(process.argv[1]); const m=await import(i.engine); const row=m[i.api==='spec'?'signSpec':'specReview']({...i.ctx,now:()=>new Date('2026-10-21T10:00:00.000Z'),jira:{},mirrorRoot:null},i.args); console.log(JSON.stringify({engine:i.engine,row}));`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(input)], { cwd: root, encoding: 'utf8', timeout: 15000 });
     expect(child.status, child.stderr).toBe(0);
@@ -1804,7 +1812,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const o = { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts };
     const fenced = sctx({ ...specEnv(), HIMMEL_CONSOLE_LEG: '1' });
     cappedCalls.length = 0;
-    expect(() => api === 'spec' ? signSpec(fenced, { ...o, decision: '387', verbatim: 'approve' }) : specReview(fenced, o)).toThrow(/chief-spawned worker/);
+    expect(() => api === 'spec' ? signSpec(fenced, { policy: CHIEF_DEFAULT, ...o, decision: '387', verbatim: 'approve' }) : specReview(fenced, o)).toThrow(/chief-spawned worker/);
     expect(cappedCalls).toEqual([]);
     noCappedRows();
   });
@@ -2249,7 +2257,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
   };
   const v2Keys = (f: V2Fixture) => f.keys ?? [/(ACME-\d+)/.exec(basename(f.spec))![1]];
   const v2Sign = (f: V2Fixture, extra: Record<string, unknown> = {}, c: Ctx = sctx()) => signSpec(c, {
-    keys: v2Keys(f), spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve', ...extra,
+    keys: v2Keys(f), spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve', policy: CHIEF_DEFAULT, ...extra,
   });
   const spawnReset = () => { cappedSpawn.fn = null; cappedSpawn.options.length = 0; cappedSpawn.attempts.length = 0; };
   const attemptFlags = () => cappedSpawn.attempts.map(a => a[2]);
@@ -3367,6 +3375,89 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         sign(c, keys, p, { signer: 'operator', decision, words, verbatim: undefined, alert: ok, ...extra });
       const MARK_K1 = 'K-1 is the operator\'s own to sign, every spec of it';
       const markK1 = (c: Ctx = sctx()) => { decide('1170', MARK_K1); return record(c, { keys: ['K-1'], decision: '1170', words: MARK_K1 }).row; };
+
+      describe('the station signer policy', () => {
+        const pol = (value: 'chief-default' | 'explicit-only' | 'always-operator'): SignerPolicy => ({ value, layer: 'test' });
+        const ALWAYS = pol('always-operator');
+        const INVALID = { value: 'invalid' as const, layer: 'error', reason: 'policy.specSignerPolicy is "nobody", not one of chief-default, explicit-only, always-operator' };
+        const named = (keys: string[]) => `the operator signs ${keys.join(' and ')} himself, spec and plan`;
+
+        it('always-operator: a chief signature on an unmarked key is refused naming the policy, no row, no alert', () => {
+          declared();
+          expect(() => sign(sctx(), ['K-1'], spec(), { policy: ALWAYS })).toThrow(/policy\.specSignerPolicy is always-operator \(test\).*--signer operator/s);
+          expect(rowsOf('spec')).toEqual([]);
+          expect(alerts).toEqual([]);
+        });
+
+        it('always-operator: the operator signature whose words name every key is written with signer_policy always-operator', () => {
+          declared();
+          decide('1180', named(['K-1']));
+          const row = opSignSpec(sctx(), ['K-1'], spec(), '1180', named(['K-1']), { policy: ALWAYS });
+          expect(row).toMatchObject({ signer: 'operator', operator_keys: ['K-1'], signer_policy: 'always-operator' });
+          expect(alerts).toHaveLength(1);
+        });
+
+        it('always-operator: an operator signature whose words name only K-1 of K-1,K-2 is refused naming K-2', () => {
+          declared();
+          decide('1180', named(['K-1']));
+          expect(() => opSignSpec(sctx(), ['K-1', 'K-2'], spec(), '1180', named(['K-1']), { policy: ALWAYS })).toThrow(/always-operator \(test\); a chief signature for K-2 is refused/);
+          expect(rowsOf('spec')).toEqual([]);
+          expect(alerts).toEqual([]);
+        });
+
+        it('always-operator with K-1 marked and K-2 unmarked: a chief signature throws the mark text', () => {
+          declared();
+          const m = mirror([['K-1', 'Task'], ['K-2', 'Task']]);
+          const mark = markK1(withMirror(m));
+          expect(() => sign(withMirror(m), ['K-1', 'K-2'], spec(), { policy: ALWAYS })).toThrow(`release operator spec: K-1 is marked for the operator's own signature (${mark.id}, decision 1170)`);
+          expect(rowsOf('spec')).toEqual([]);
+        });
+
+        it('invalid policy: a chief signature is refused with the reason', () => {
+          declared();
+          expect(() => sign(sctx(), ['K-1'], spec(), { policy: INVALID })).toThrow(/policy\.specSignerPolicy is invalid \(policy\.specSignerPolicy is "nobody".*\)/);
+          expect(rowsOf('spec')).toEqual([]);
+        });
+
+        it('invalid policy: the operator signature is written with signer_policy invalid', () => {
+          declared();
+          decide('1180', named(['K-1']));
+          expect(opSignSpec(sctx(), ['K-1'], spec(), '1180', named(['K-1']), { policy: INVALID })).toMatchObject({ signer: 'operator', signer_policy: 'invalid' });
+        });
+
+        it('chief-default and explicit-only: an unmarked key signs as chief and the row stores signer_policy', () => {
+          declared();
+          const p = spec();
+          const first = sign(sctx(), ['K-1'], p, { policy: pol('chief-default') });
+          expect(first).toMatchObject({ signer: 'chief', signer_policy: 'chief-default' });
+          expect(sign(sctx(), ['K-1'], p, { policy: pol('explicit-only'), supersedes: first.id })).toMatchObject({ signer: 'chief', signer_policy: 'explicit-only' });
+        });
+
+        it('a marked key is refused for the chief under every policy value with the mark text', () => {
+          declared();
+          const mark = markK1();
+          const p = spec();
+          for (const policy of [pol('chief-default'), pol('explicit-only'), ALWAYS, INVALID]) {
+            expect(() => sign(sctx(), ['K-1'], p, { policy })).toThrow(`release operator spec: K-1 is marked for the operator's own signature (${mark.id}, decision 1170); a chief signature is refused.`);
+          }
+          expect(rowsOf('spec')).toEqual([]);
+        });
+
+        it('signer-check under always-operator prints SIGNER K operator policy:always-operator; under explicit-only SIGNER K chief default', () => {
+          declared();
+          expect(specSign.signerCheck(specEnv(), ['K-1'], null, { policy: ALWAYS })).toEqual(['SIGNER K-1 operator policy:always-operator']);
+          expect(specSign.signerCheck(specEnv(), ['K-1'], null, { policy: pol('explicit-only') })).toEqual(['SIGNER K-1 chief default']);
+        });
+
+        it('invalid policy: signer-check prints UNKNOWN for every key', () => {
+          declared();
+          const m = mirror([['K-1', 'Task'], ['K-2', 'Task']]);
+          decide('1171', 'K-2 is the operator\'s own to sign, every spec of it');
+          record(withMirror(m), { keys: ['K-2'], decision: '1171', words: 'K-2 is the operator\'s own to sign, every spec of it' });
+          const lines = specSign.signerCheck(specEnv(), ['K-1', 'K-2'], m, { policy: INVALID });
+          expect(lines).toEqual(['K-1', 'K-2'].map((k) => `UNKNOWN ${k} policy.specSignerPolicy: ${INVALID.reason}`));
+        });
+      });
 
       it('R1 chief-signed passes: no spec-signer record, signer chief, spec-check SPEC ok, the row stores signer chief', () => {
         declared();

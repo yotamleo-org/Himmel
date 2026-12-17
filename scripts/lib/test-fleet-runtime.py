@@ -68,6 +68,13 @@ class Runtime(unittest.TestCase):
         self.call('control', 'init', self.m, '--target', '2')
         self.call('add', self.m, self.doc, '--lane', 'native', '--pending')
 
+    def test_parser_refuses_retired_claudex_lane(self):
+        p = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'unlaunched',
+                            '--doc', str(self.doc), '--lane', 'claudex'], env=self.env,
+                           capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertIn("invalid choice: 'claudex'", p.stderr)
+
     def call(self, *args, ok=True, env=None):
         p = subprocess.run(['bash', str(WRITER), *map(str, args)], env=env or self.env,
                            capture_output=True, text=True, timeout=35)

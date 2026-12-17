@@ -208,7 +208,7 @@ for p in $DEFAULT_PLUGINS; do want_line "$p@$MARKET" "$out" "total loss names $p
 want_line "marketplace '$MARKET'" "$out" "total loss names the missing marketplace"
 want_line 'GUARDRAILS MAY BE OFF' "$out" "total loss escalates to GUARDRAILS MAY BE OFF"
 want_line 'codex CLI' "$out" "finding names the surface (codex CLI)"
-want_line 'claudex / cc-glm / hermes are separate surfaces' "$out" "finding scopes itself to the codex CLI"
+want_line 'cc-glm / hermes are separate surfaces' "$out" "finding scopes itself to the codex CLI"
 if grepq "$out" 'luna-correlate'; then fail "the opt-in --all extras must NOT be required (out: $out)"; else pass "opt-in extras are not required"; fi
 
 reg_case regnomarket nomarket

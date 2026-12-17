@@ -86,7 +86,7 @@ fi
 
 findings=0
 emit() { printf 'WARN %s: %s\n' "$1" "$2"; findings=$((findings + 1)); }
-scope_note="Scope: the codex CLI only — claudex / cc-glm / hermes are separate surfaces and are NOT implicated by this finding."
+scope_note="Scope: the codex CLI only — cc-glm / hermes are separate surfaces and are NOT implicated by this finding."
 
 newest_jsonl=""
 if [ -d "$SESSIONS" ]; then
