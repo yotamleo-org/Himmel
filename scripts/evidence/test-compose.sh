@@ -120,6 +120,8 @@ if (cmd === 'side') {
         sides[name] = { recorded_at: s.recorded_at, ref: s.ref, driver_blob: s.driver_blob, exit: s.exit, claim: s.claim, size: s.size, duration_ms: s.duration_ms, sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: s.stable, text_hashes: s.text_hashes, files: s.files };
         for (const f of ['screenshot.png', 'recording.mp4', 'transcript.txt']) assets[`${name}-${f}`] = s.files[f];
     }
+    copyFileSync(`${bdir}/recording.mp4`, `${d}/before-after.mp4`);
+    assets['before-after.mp4'] = sha(readFileSync(`${d}/before-after.mp4`));
     copyFileSync(driver, `${d}/driver.sh`);
     assets['driver.sh'] = sha(readFileSync(driver));
     assets['manifest.json'] = null;
@@ -305,6 +307,10 @@ vf "$JB"; vok "(j) a real-shaped bundle (bwrap, main@, test false) verifies in d
 
 jb t1; printf 'x' >> "$JB/before/screenshot.png"
 vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed asset byte fails verify" 1 hash-mismatch
+jb t1b; printf 'x' >> "$JB/before-after.mp4"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed before-after.mp4 byte fails verify" 1 "hash-mismatch before-after.mp4"
+jb t1c; rm -f "$JB/before-after.mp4"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a missing before-after.mp4 fails verify" 1 "hash-mismatch before-after.mp4"
 jb t2; printf 'x' >> "$JB/after/frames/00001.txt"
 vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed frame text fails verify" 1 hash-mismatch
 jb t3; printf 'extra\n' > "$JB/before/frames/00009.txt"
@@ -454,7 +460,7 @@ const [dir, slug, host, head, base, blob] = process.argv.slice(2);
 const m = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
 const g = JSON.parse(readFileSync(`${dir}/gate.json`, 'utf8'));
 const fail = (w) => { console.error(`bad: ${w}`); process.exit(1); };
-const names = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json'];
+const names = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json', 'before-after.mp4'];
 if (m.schema !== 1 || m.kind !== 'himmel-pr-evidence' || m.ticket !== 'TEST-1' || m.slug !== slug || m.pr !== 12 || m.base !== base || m.head !== head || m.host !== host) fail('identity');
 if (m.tag !== `ev-test-1-${head.slice(0, 12)}` || m.marker !== `<!-- himmel:evidence-${head} -->`) fail('tag or marker');
 for (const k of ['sandbox', 'toolchain', 'test']) if (m[k] !== m.sides.before[k] || m[k] !== m.sides.after[k]) fail(`stamp ${k}`);
@@ -469,10 +475,41 @@ if (Object.keys(m.assets).sort().join() !== [...names].sort().join() || m.assets
 if (m.not_shown.length < 1 || typeof m.driver.claim !== 'string' || !m.driver.claim) fail('driver or not_shown');
 if (g.schema !== 1 || g.kind !== 'himmel-pr-evidence-gate' || g.ticket !== 'TEST-1' || g.slug !== slug || g.pr !== 12 || g.base !== base || g.head !== head || g.ok !== true || !Array.isArray(g.findings) || typeof g.checked_at !== 'string') fail('gate.json');
 const top = readdirSync(dir).sort().join();
-if (top !== 'EVIDENCE.md,after,before,driver.sh,gate.json,manifest.json,release-notes.md') fail(`top-level files ${top}`);
+if (top !== 'EVIDENCE.md,after,before,before-after.mp4,driver.sh,gate.json,manifest.json,release-notes.md') fail(`top-level files ${top}`);
 JS
 OUT="$(node "$SUITE/chk.mjs" "$B" "$SLUG" "$HOST" "$HEAD40" "$BASE40" "$BLOB" 2>&1)"; RC=$?
-[ "$RC" -eq 0 ] && pass "(f) manifest.json and gate.json match the D7 schemas with eight flattened assets" || bad "(f) schema check ($OUT)"
+[ "$RC" -eq 0 ] && pass "(f) manifest.json and gate.json match the D7 schemas with nine flattened assets" || bad "(f) schema check ($OUT)"
+
+probe() { ffprobe -v error -select_streams v:0 -show_entries "$2" -of default=nw=1:nk=1 "$1"; }
+BA="$B/before-after.mp4"
+[ "$(probe "$BA" stream=codec_name)" = h264 ] && [ "$(probe "$BA" stream=width)" = 2560 ] && [ "$(probe "$BA" stream=height)" = 768 ] && pass "(f2) before-after.mp4 is one h264 video, two 1280-wide halves under a label bar" || bad "(f2) before-after.mp4 shape ($(probe "$BA" stream=codec_name) $(probe "$BA" stream=width)x$(probe "$BA" stream=height))"
+[ "$(sha256sum "$BA" | cut -d' ' -f1)" = "$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).assets["before-after.mp4"])' "$B/manifest.json")" ] && pass "(f2) manifest.json records the SHA-256 of before-after.mp4" || bad "(f2) manifest digest of before-after.mp4"
+grep -qF '{{asset:before-after.mp4}}' "$B/EVIDENCE.md" && pass "(f2) EVIDENCE.md places the side-by-side video placeholder" || bad "(f2) no before-after placeholder"
+label_peak() { ffmpeg -v error -nostdin -ss 0 -i "$1" -frames:v 1 -vf "crop=$2:48:$3:0,signalstats,metadata=print:file=-" -f null - 2>/dev/null | sed -n 's/^lavfi.signalstats.YMAX=//p' | head -1; }
+[ "$(label_peak "$BA" 1280 0)" -gt 200 ] && [ "$(label_peak "$BA" 1280 1280)" -gt 200 ] && pass "(f2) both halves carry a drawn BEFORE / AFTER label" || bad "(f2) labels missing ($(label_peak "$BA" 1280 0) / $(label_peak "$BA" 1280 1280))"
+
+MEDIA2="$SUITE/media2"
+mkdir -p "$MEDIA2"
+cp "$MEDIA/shot.png" "$MEDIA2/shot.png"
+ffmpeg -hide_banner -loglevel error -i "$MEDIA/rec.mp4" -frames:v 1 -c:v libx264 -pix_fmt yuv420p -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart -y "$MEDIA2/raw.mp4" \
+    && ffmpeg -y -v error -i "$MEDIA2/raw.mp4" -c copy -map_metadata -1 -map_metadata:s:v -1 -metadata:s:v:0 encoder= -fflags +bitexact -movflags +faststart "$MEDIA2/rec.mp4"
+MJ2="\"media\":\"$MEDIA2\""
+pair f3 "{$MJ2}" "{$MJ}"
+cb "${PIN[@]}"
+long="$(probe "$MEDIA/rec.mp4" stream=nb_frames)"; short="$(probe "$MEDIA2/rec.mp4" stream=nb_frames)"; got="$(probe "$OD/before-after.mp4" stream=nb_frames)"
+[ "$RC" -eq 0 ] && [ "$short" -lt "$long" ] && [ "$got" -ge "$long" ] && pass "(f3) a shorter Before is padded with its last frame, so the side by side runs as long as the longer clip" || bad "(f3) unequal clips (rc=$RC, frames short=$short long=$long got=$got; $(printf '%s' "$OUT" | head -2 | tr '\n' '|'))"
+vf "$OD" --test-mode --pin-ref HEAD
+vok "(f3) the unequal-length bundle verifies"
+pair f4 "{$MJ}" "{$MJ}"
+cb "${PIN[@]}"
+printf 'x' >> "$OD/before-after.mp4"
+OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
+if [ "$RC2" -eq 1 ] && grep -q 'EVIDENCE-GATE FINDING hash-mismatch before-after.mp4' <<<"$OUT2"; then pass "(f4) the gate flags a before-after.mp4 that no longer matches the manifest"; else bad "(f4) gate tamper (rc=$RC2; got: $(printf '%s' "$OUT2" | head -3 | tr '\n' '|'))"; fi
+pair f5 "{$MJ}" "{$MJ}"
+cb "${PIN[@]}"
+printf 'not a video\n' > "$OD/before-after.mp4"
+OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
+if [ "$RC2" -eq 1 ] && grep -q 'EVIDENCE-GATE FINDING media-shape before-after.mp4' <<<"$OUT2"; then pass "(f5) the gate flags a before-after.mp4 that is not a valid MP4"; else bad "(f5) gate non-video (rc=$RC2; got: $(printf '%s' "$OUT2" | head -3 | tr '\n' '|'))"; fi
 
 last="$(grep -v '^[[:space:]]*$' "$B/EVIDENCE.md" | tail -n 1)"
 [ "$last" = "<!-- himmel:evidence-$HEAD40 -->" ] && [ "$(grep -cF "<!-- himmel:evidence-$HEAD40 -->" "$B/EVIDENCE.md")" -eq 1 ] && pass "(g) the last non-empty line is the one marker" || bad "(g) marker (got: $last)"

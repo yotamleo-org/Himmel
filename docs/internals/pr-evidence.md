@@ -21,9 +21,9 @@ Each entry point compares its toolchain files with `refs/remotes/origin/main` an
 | 1 | `secret-scan.mjs` | Key and identity scanner. `--driver <file>` also checks a driver's headers and refuses paths to secret stores. |
 | 2 | `record.sh` | Records one side (Before or After) of a driver and refuses any claim that does not end the way its side requires. |
 | 3 | `render.mjs` | Renders the gated visible text into stills, an MP4 and a transcript. |
-| 4 | `compose.mjs` | Builds the bundle and its `manifest.json`, and verifies a bundle. |
+| 4 | `compose.mjs` | Builds the bundle and its `manifest.json`, and verifies a bundle. The bundle holds `before-after.mp4`, the two recordings side by side, labelled BEFORE and AFTER; the shorter one is held on its last frame. |
 | 5 | `gate.sh` | The publish gate. Scans every byte about to be published, five ways, and fails closed. |
-| 6 | `publish.sh` | Uploads the gated bundle to the evidence host and posts one comment on the PR. |
+| 6 | `publish.sh` | Uploads the gated bundle to the evidence host and posts one comment on the PR. When `gh pr comment --attach` is available it also uploads `before-after.mp4` as a GitHub attachment and puts that URL in the comment, so the video plays in the comment; otherwise the comment links the release copy. |
 | 7 | `prove.sh` | After merge, re-records at the merge commit and writes the proof artifact the proof ledger accepts. |
 | - | `required.sh` | Decides whether a PR needs evidence, and whether a PR comment satisfies it. Read by ready-check check 25. |
 

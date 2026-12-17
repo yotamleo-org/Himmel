@@ -166,7 +166,7 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 const rj = (p) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; } };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const FIXTURE = /^fixture-[A-Za-z0-9._-]+\/fixture-[A-Za-z0-9._-]+$/;
-const UPLOAD = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json'];
+const UPLOAD = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json', 'before-after.mp4'];
 const PUBKEYS = ['schema', 'kind', 'ticket', 'slug', 'pr', 'head', 'host', 'tag', 'manifest_sha256', 'assets', 'comment_id', 'comment_url', 'author_association', 'toolchain', 'gate_ok', 'test', 'published_at'];
 const refuse = (t, c = 1) => { process.stderr.write(`EVIDENCE-REFUSED ${t}\n`); process.exit(c); };
 const [cmd, ...a] = process.argv.slice(2);
