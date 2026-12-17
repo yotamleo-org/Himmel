@@ -238,9 +238,9 @@ function reapSnapshot(root, dir, tag) {
   if (tracked) {
     owner = gitCommonDir(dir);
     if (owner === null) throw new Error('cannot find the repository that owns it');
-    const list = git(owner, ['worktree', 'list', '--porcelain']);
+    const list = git(owner, ['worktree', 'list', '--porcelain', '-z']);
     if (list === null) throw new Error('cannot list worktrees');
-    if (!list.split('\n').includes(`worktree ${dir}`)) owner = null;
+    if (!list.split('\0').includes(`worktree ${dir}`)) owner = null;
   }
   if (owner === null) {
     rmSync(dir, { recursive: true, force: true });

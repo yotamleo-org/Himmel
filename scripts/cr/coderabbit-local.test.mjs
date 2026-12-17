@@ -222,6 +222,16 @@ test('a branch lookup that fails is an error, not an absent branch', () => {
   assert.throws(() => branchExists(f.top, 'coderabbit-local/here'), /cannot look up/);
 });
 
+test('a registered snapshot under a path with a newline is not taken for a husk', () => {
+  const f = fixture();
+  const stateDir = join(f.top, 'sta\nte');
+  const locked = snapshot(f.repo, stateDir, deadPid());
+  sh(f.repo, 'worktree', 'lock', locked.dir);
+  assert.equal(run({ ...f.opts, stateDir }).outcome, 'completed');
+  assert.equal(existsSync(join(locked.dir, 'a.txt')), true);
+  assert.equal(hasBranch(f.repo, locked.branch), true);
+});
+
 test('a symlinked state directory is never reaped through', () => {
   const f = fixture();
   const real = join(f.top, 'real-state');
