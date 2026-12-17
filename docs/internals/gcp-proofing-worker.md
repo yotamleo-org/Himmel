@@ -1,0 +1,106 @@
+# GCP proofing worker VM
+
+A persistent GCP VM that runs Himmel proofing next to the station, so the 30-day
+GCP credits buy extra parallel build and proofing capacity. It is not a CI
+runner (those are `scripts/ci/gcp-runners.sh`): it keeps running until its
+idle or maximum-lifetime guard stops it, and an interactive SSH disconnect or
+Ctrl-C never touches it.
+
+The VM holds one secret: the OpenRouter key. It never holds an Anthropic,
+OpenAI, GitHub or Jira credential, and no key sits in a flag, an environment
+variable, the VM metadata or on disk.
+
+## How the key stays off the VM
+
+| Layer | What it does |
+|---|---|
+| `gcp-worker.sh` | Refuses, with exit 2, any argument or `GCP_WORKER_*` value that looks like a key, any flag named like a key, token, password or secret value, any `--metadata` flag, and any of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GITHUB_TOKEN`, `GH_TOKEN`, `JIRA_API_TOKEN`, `TS_AUTHKEY` set in its environment (run with `env -u NAME`). It also refuses to print or send any rendered text that looks like a key. |
+| IAM | A dedicated service account `himmel-worker` gets `roles/secretmanager.secretAccessor` on the one named secret. There is no project-level binding. |
+| VM metadata | Only `enable-oslogin=TRUE` and the startup script. The script holds the secret's name, never a value. |
+| Runtime | `himmel-proofing-worker.service` fetches the key from the Secret Manager API with the VM service account's token into `/run/himmel-worker/openrouter-key` (a 0700 `RuntimeDirectory` on tmpfs, file 0600) and refreshes it every 30 minutes. |
+| Use | `himmel-proof CMD...` exports `OPENROUTER_API_KEY` from that file for one command. |
+
+## One-time setup
+
+Replace `PROJECT` with the GCP project id. Run these on the station, logged in
+to gcloud as a project owner.
+
+```
+gcloud services enable compute.googleapis.com secretmanager.googleapis.com iam.googleapis.com --project=PROJECT
+gcloud secrets create himmel-openrouter-key --project=PROJECT --replication-policy=automatic
+gcloud secrets versions add himmel-openrouter-key --project=PROJECT --data-file=-
+```
+
+The last command reads the key from standard input: paste it, then press Ctrl-D.
+It never appears in a command line or the shell history.
+
+## Lifecycle
+
+```
+export GCP_WORKER_PROJECT=PROJECT
+bash scripts/station-ops/gcp-worker.sh --dry-run up      # renders every gcloud call, the unit and the bootstrap; calls nothing
+bash scripts/station-ops/gcp-worker.sh up                # service account, secret-scoped binding, VM
+bash scripts/station-ops/gcp-worker.sh status
+bash scripts/station-ops/gcp-worker.sh stop               # keeps the disk, stops compute billing
+bash scripts/station-ops/gcp-worker.sh up                 # starts a stopped worker again
+bash scripts/station-ops/gcp-worker.sh down               # deletes the VM, the binding and the service account; never the secret
+```
+
+`up` is safe to repeat: it checks the secret, creates the service account and
+the binding only if missing, and starts, leaves or creates the VM by its state.
+A lookup that fails for any reason other than "not found" aborts instead of
+being read as absence.
+
+Knobs, as a flag or a `GCP_WORKER_*` variable: `--zone`, `--name`, `--secret`,
+`--machine` (default `e2-standard-4`; the trial caps regional vCPUs at 8 and the
+CI runner pool uses up to 4), `--idle-minutes` (default 30), `--max-ttl-hours`
+(default 12), `--repo-url`, `--repo-ref`.
+
+## Tailscale
+
+The bootstrap installs Tailscale. Enrolment is by login URL, so no auth key is
+created or stored:
+
+```
+bash scripts/station-ops/gcp-worker.sh --print-tailscale-cmd
+```
+
+It prints the `gcloud compute ssh` line, the install command and
+`sudo tailscale up --ssh --hostname=himmel-proofing-worker`. Run the last one on
+the VM, open the URL it prints, and approve the machine in the tailnet.
+
+## Getting Himmel onto the VM and proofing
+
+The VM has no GitHub credential, so it cannot clone a private repository. Either
+pass a public `--repo-url` to `up`, or push the tracked files over the tailnet
+once it is enrolled:
+
+```
+git ls-files -z | rsync -a --from0 --files-from=- ./ himmel@himmel-proofing-worker:himmel/
+```
+
+Then work as the `himmel` user. Long runs go in tmux and take the key through
+the wrapper:
+
+```
+ssh himmel@himmel-proofing-worker
+tmux new -s proof
+himmel-proof bash scripts/evidence/prove.sh ...
+```
+
+Detach with Ctrl-B d. The worker service and the tmux session survive the
+disconnect.
+
+## Spend guardrail
+
+`himmel-worker-guard.timer` runs every minute and powers the VM off when it has
+been idle for `--idle-minutes`, or up for `--max-ttl-hours` however busy. The VM
+counts as busy while someone is logged in, a tmux server runs, a `himmel-proof`
+command is alive, or the one-minute load is 0.30 or more. A stopped VM bills no
+compute; `up` starts it again and the lifetime clock restarts.
+
+## What the suite does not show
+
+`scripts/station-ops/test-gcp-worker.sh` runs against stub `gcloud` and `curl`.
+No live project, VM boot, Tailscale enrolment or Secret Manager call has been run
+by it; the first `up` in the real project is the live proof.

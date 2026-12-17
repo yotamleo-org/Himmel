@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# scripts/station-ops/test-gcp-worker.sh -- regression suite for gcp-worker.sh, the daemonized GCP proofing worker VM; gcloud and curl are stubs, no live call.
+# Usage: bash scripts/station-ops/test-gcp-worker.sh   (exit 0 all passed, 1 at least one failed)
+# shellcheck disable=SC2015  # `grep && ok || bad` is the pass/fail line; ok never fails
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SUT="$ROOT/scripts/station-ops/gcp-worker.sh"
+fails=0
+ok()  { echo "ok - $1"; }
+bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
+
+T="$(mktemp -d "${TMPDIR:-/tmp}/gcp-worker-test.XXXXXX")" || exit 1 # prim-ok: the suite is hermetic and self-contained
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin"
+
+or_key="sk-or-""v1-$(printf '%040d' 7)"
+ant_key="sk-ant-""api03-$(printf '%040d' 7)"
+gh_key="ghp_""$(printf '%036d' 7)"
+
+cat > "$T/gcloud" <<'STUB'
+#!/usr/bin/env bash
+printf 'GCLOUD %s\n' "$*" >> "$STUB_LOG"
+for a in "$@"; do
+    case "$a" in
+        --metadata-from-file=*)
+            IFS=, read -ra kv <<< "${a#--metadata-from-file=}"
+            for p in "${kv[@]}"; do
+                printf 'FILE %s <<\n' "${p%%=*}" >> "$STUB_LOG"
+                cat "${p#*=}" >> "$STUB_LOG"
+                printf '\n>>\n' >> "$STUB_LOG"
+            done ;;
+    esac
+done
+case "$*" in
+    *"service-accounts describe"*) [ "${STUB_SA:-}" = present ] || { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
+    *"secrets describe"*) [ "${STUB_SECRET:-}" = missing ] && { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
+    *"instances describe"*)
+        case "${STUB_VM:-}" in
+            RUNNING|TERMINATED) echo "$STUB_VM" ;;
+            err) echo "ERROR: HTTPError 503: backend error" >&2; exit 1 ;;
+            *) echo "ERROR: The resource 'projects/p/zones/z/instances/x' was not found" >&2; exit 1 ;;
+        esac ;;
+esac
+exit 0
+STUB
+chmod +x "$T/gcloud"
+
+sut() {
+    : > "$T/log"
+    # shellcheck disable=SC2086
+    env -i PATH="$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" STUB_LOG="$T/log" \
+        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" ${XENV:-} \
+        bash "$SUT" "$@" > "$T/out" 2> "$T/err"
+    rc=$?
+    out="$(cat "$T/out")"
+    err="$(cat "$T/err")"
+}
+has()  { grep -qF -- "$2" <<< "$1"; }
+calls() { grep -c '^GCLOUD' "$T/log"; }
+part() { awk -v p="$2" 'index($0, "cat > " p " <<") { f = 1; next } f && /^HIMMEL_EOF/ { exit } f' <<< "$1"; }
+
+P=(--project demo-proj-123)
+
+for bad_arg in "--repo-url https://x:$or_key@example.com/r.git" "--secret $ant_key" "--name $gh_key"; do
+    # shellcheck disable=SC2086
+    sut --dry-run "${P[@]}" up $bad_arg
+    [ "$rc" = 2 ] && has "$err" "raw credential" && [ -z "$out" ] && ok "refuses key-shaped text: ${bad_arg%% *}" || bad "key-shaped text not refused: ${bad_arg%% *} (rc=$rc err=$err)"
+done
+for fl in --openrouter-key --api-key --token --password --secret-value --auth-key --metadata --metadata-from-file; do
+    sut --dry-run "${P[@]}" up "$fl" value
+    [ "$rc" = 2 ] && [ "$(calls)" = 0 ] && ok "refuses flag $fl" || bad "flag $fl not refused (rc=$rc)"
+done
+for v in ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY; do
+    XENV="$v=placeholder" sut --dry-run "${P[@]}" up
+    [ "$rc" = 2 ] && has "$err" "$v" && [ -z "$out" ] && ok "refuses $v in the environment" || bad "$v in the environment not refused (rc=$rc)"
+done
+XENV="GCP_WORKER_REPO_URL=https://$or_key@example.com/r.git" sut --dry-run "${P[@]}" up
+[ "$rc" = 2 ] && has "$err" "raw credential" && ok "refuses key-shaped text in a GCP_WORKER_ variable" || bad "GCP_WORKER_ value not refused (rc=$rc)"
+sut "${P[@]}" up --repo-url "https://$or_key@example.com/r.git"
+[ "$rc" = 2 ] && [ "$(calls)" = 0 ] && ok "a refused live up makes no gcloud call" || bad "refused live up reached gcloud (rc=$rc calls=$(calls))"
+sut --dry-run "${P[@]}" frobnicate
+[ "$rc" = 2 ] && ok "unknown command exits 2" || bad "unknown command rc=$rc"
+sut --dry-run "${P[@]}" --bogus up
+[ "$rc" = 2 ] && ok "unknown flag exits 2" || bad "unknown flag rc=$rc"
+
+sut --dry-run "${P[@]}" up
+[ "$rc" = 0 ] && [ "$(calls)" = 0 ] && ok "dry-run up exits 0 and calls no gcloud" || bad "dry-run up rc=$rc calls=$(calls) err=$err"
+has "$out" "iam service-accounts create himmel-worker" && ok "creates the dedicated service account" || bad "no service account create"
+has "$out" "secrets add-iam-policy-binding himmel-openrouter-key" \
+    && has "$out" "--role=roles/secretmanager.secretAccessor" \
+    && has "$out" "--member=serviceAccount:himmel-worker@demo-proj-123.iam.gserviceaccount.com" \
+    && ok "binds secretAccessor on the one named secret to the worker SA" || bad "secret-scoped binding missing"
+n_bind="$(grep -c 'add-iam-policy-binding' <<< "$out")"
+[ "$n_bind" = 1 ] && ! grep -q 'projects add-iam-policy-binding' <<< "$out" && ok "the only IAM binding is secret-scoped (never project-wide)" || bad "unexpected IAM binding count $n_bind or a project-wide binding"
+has "$out" "compute instances create himmel-proofing-worker" \
+    && has "$out" "--service-account=himmel-worker@demo-proj-123.iam.gserviceaccount.com" \
+    && has "$out" "--metadata-from-file=startup-script=" && ok "VM runs as the worker SA with a startup script" || bad "VM create missing SA or startup script"
+meta="$(grep -oE -- '--metadata[a-z-]*=[^ ]+' <<< "$out" | sed 's/=.*//' | sort | paste -sd, -)"
+[ "$meta" = "--metadata,--metadata-from-file" ] && ok "metadata is one safe key plus the startup script" || bad "unexpected metadata flags: $meta"
+has "$out" "--metadata=enable-oslogin=TRUE" && ok "OS Login on, no ssh-key metadata" || bad "no OS Login metadata"
+if grep -Eq 'sk-or-|sk-ant-|ghp_|github_pat_|tskey-|AKIA|AIza|BEGIN [A-Z ]*PRIVATE KEY|ATATT' <<< "$out"; then bad "rendered output holds key-shaped text"; else ok "rendered output holds no key-shaped text"; fi
+if grep -Eq '(ANTHROPIC|OPENAI|OPENROUTER)_API_KEY=[A-Za-z0-9]|GITHUB_TOKEN=|JIRA_API_TOKEN=' <<< "$out"; then bad "rendered output assigns a key variable"; else ok "rendered output assigns no key variable"; fi
+has "$out" "--instance-termination-action" && bad "a standard VM must not carry a termination action" || ok "standard (non-spot) VM, no termination action"
+has "$out" "tailscale up --ssh --hostname=himmel-proofing-worker" && ok "up prints the tailscale enrollment step" || bad "no tailscale step in up"
+
+unit="$(part "$out" /etc/systemd/system/himmel-proofing-worker.service)"
+for want in "Restart=on-failure" "KillMode=process" "RuntimeDirectory=himmel-worker" "RuntimeDirectoryMode=0700" \
+    "User=himmel" "ExecStartPre=/usr/local/libexec/himmel-worker/fetch-key.sh" "NoNewPrivileges=yes" "WantedBy=multi-user.target"; do
+    has "$unit" "$want" && ok "unit has $want" || bad "unit lacks $want"
+done
+! grep -q '^Environment=' <<< "$unit" && ok "unit sets no Environment= (no key can be embedded)" || bad "unit sets Environment="
+grep -Eq 'sk-|_KEY|TOKEN|SECRET=' <<< "$unit" && bad "unit holds a key-like literal" || ok "unit holds no key-like literal"
+fetch="$(part "$out" /usr/local/libexec/himmel-worker/fetch-key.sh)"
+has "$fetch" "umask 077" && has "$fetch" "secretmanager.googleapis.com" && has "$fetch" "latest:access" && has "$fetch" "--config -" \
+    && ok "fetch reads Secret Manager at runtime under umask 077, token off argv" || bad "fetch-key.sh shape wrong"
+grep -q 'gcloud\|metadata-from-file\|--secret' <<< "$fetch" && bad "fetch-key.sh must not need gcloud" || ok "fetch-key.sh needs only curl, jq and the metadata server"
+has "$out" "/etc/himmel-worker/worker.env" && has "$out" "IDLE_MINUTES=30" && has "$out" "MAX_TTL_HOURS=12" && ok "idle/TTL guardrail defaults are 30 minutes / 12 hours" || bad "guard defaults missing"
+has "$out" "himmel-worker-guard.timer" && ok "guard timer installed" || bad "no guard timer"
+has "$out" "install.sh | sh" && ok "bootstrap installs tailscale" || bad "bootstrap lacks tailscale install"
+guard_unit="$(part "$out" /etc/systemd/system/himmel-worker-guard.service)"
+has "$guard_unit" "Type=oneshot" && ok "guard is a oneshot unit" || bad "guard unit not oneshot"
+
+sut "${P[@]}" --print-tailscale-cmd
+[ "$rc" = 0 ] && [ "$(calls)" = 0 ] && has "$out" "tailscale up --ssh --hostname=himmel-proofing-worker" && has "$out" "install.sh | sh" \
+    && ok "--print-tailscale-cmd prints install + enroll with no gcloud call" || bad "tailscale cmd output wrong (rc=$rc)"
+grep -qiE 'auth-?key|tskey' <<< "$out" && bad "tailscale step carries an auth key" || ok "tailscale enrolment is by login URL, no auth key"
+
+sut --dry-run "${P[@]}" status
+has "$out" "instances describe himmel-proofing-worker" && has "$out" "secrets get-iam-policy himmel-openrouter-key" && [ "$(calls)" = 0 ] && ok "dry-run status" || bad "dry-run status wrong"
+sut --dry-run "${P[@]}" stop
+has "$out" "instances stop himmel-proofing-worker" && [ "$(calls)" = 0 ] && ok "dry-run stop" || bad "dry-run stop wrong"
+sut --dry-run "${P[@]}" down
+has "$out" "instances delete himmel-proofing-worker" && has "$out" "secrets remove-iam-policy-binding himmel-openrouter-key" \
+    && has "$out" "service-accounts delete himmel-worker@demo-proj-123.iam.gserviceaccount.com" && [ "$(calls)" = 0 ] && ok "dry-run down" || bad "dry-run down wrong"
+! has "$out" "gcloud secrets delete" && ok "down never deletes the secret itself" || bad "down deletes the secret"
+
+STUB_VM=none STUB_SA="" sut "${P[@]}" up
+log="$(cat "$T/log")"
+[ "$rc" = 0 ] && has "$log" "iam service-accounts create himmel-worker" && has "$log" "secrets add-iam-policy-binding himmel-openrouter-key" && has "$log" "instances create himmel-proofing-worker" \
+    && ok "live up creates SA, binding, VM" || bad "live up wrong (rc=$rc err=$err)"
+has "$log" "FILE startup-script <<" && ! grep -Eq 'sk-or-|sk-ant-|ghp_|tskey-' <<< "$log" && ok "the startup-script file the stub received holds no key" || bad "startup file missing or holds a key"
+! grep -q 'projects add-iam-policy-binding' <<< "$log" && ok "live up never binds project-wide" || bad "live up bound project-wide"
+STUB_SA=present STUB_VM=RUNNING sut "${P[@]}" up
+! has "$(cat "$T/log")" "instances create" && ! has "$(cat "$T/log")" "service-accounts create" && [ "$rc" = 0 ] && ok "up on a running worker creates nothing" || bad "up on running worker recreated (rc=$rc)"
+STUB_SA=present STUB_VM=TERMINATED sut "${P[@]}" up
+has "$(cat "$T/log")" "instances start himmel-proofing-worker" && ! has "$(cat "$T/log")" "instances create" && ok "up on a stopped worker starts it" || bad "up on stopped worker wrong"
+STUB_SA=present STUB_SECRET=missing STUB_VM=none sut "${P[@]}" up
+[ "$rc" != 0 ] && ! has "$(cat "$T/log")" "instances create" && has "$err" "gcloud secrets create himmel-openrouter-key" && ok "up refuses when the secret is absent and says how to create it" || bad "up with missing secret wrong (rc=$rc)"
+STUB_SA=present STUB_VM=err sut "${P[@]}" up
+[ "$rc" != 0 ] && ! has "$(cat "$T/log")" "instances create" && ok "a failed lookup is never read as absence" || bad "lookup error treated as absent"
+sut up
+[ "$rc" != 0 ] && has "$err" "GCP_WORKER_PROJECT" && [ "$(calls)" = 0 ] && ok "live up needs a project" || bad "live up without project rc=$rc"
+sut "${P[@]}" stop
+has "$(cat "$T/log")" "instances stop himmel-proofing-worker" && [ "$rc" = 0 ] && ok "live stop" || bad "live stop wrong"
+sut "${P[@]}" down
+log="$(cat "$T/log")"
+has "$log" "instances delete himmel-proofing-worker" && has "$log" "secrets remove-iam-policy-binding himmel-openrouter-key" && has "$log" "service-accounts delete" && ok "live down" || bad "live down wrong"
+sut "${P[@]}" status
+has "$(cat "$T/log")" "instances describe himmel-proofing-worker" && ok "live status" || bad "live status wrong"
+
+for knob in "--idle-minutes 0" "--idle-minutes abc" "--max-ttl-hours 0" "--max-ttl-hours 999" "--name Bad_Name" "--zone nowhere"; do
+    # shellcheck disable=SC2086
+    sut --dry-run "${P[@]}" up $knob
+    [ "$rc" = 2 ] && ok "rejects $knob" || bad "$knob accepted (rc=$rc)"
+done
+sut --dry-run "${P[@]}" up --idle-minutes 45 --max-ttl-hours 6 --name w1
+has "$out" "IDLE_MINUTES=45" && has "$out" "MAX_TTL_HOURS=6" && has "$out" "instances create w1" && ok "knobs flow into the render" || bad "knobs did not flow"
+
+sut --dry-run "${P[@]}" up
+part "$out" /usr/local/libexec/himmel-worker/fetch-key.sh > "$T/fetch-key.sh"
+cat > "$T/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf 'CURL %s\n' "$*" >> "$STUB_CURL_LOG"
+case "$*" in
+    *metadata.google.internal*) echo '{"access_token":"tok-abc-123"}' ;;
+    *--config*) cat > "$STUB_CURL_STDIN"; printf '{"payload":{"data":"%s"}}\n' "$(printf '%s' "$FAKE_KEY" | base64 -w0)" ;;
+esac
+STUB
+chmod +x "$T/bin/curl"
+mkdir -p "$T/run"
+chmod 700 "$T/run"
+fk() { env PATH="$T/bin:$PATH" STUB_CURL_LOG="$T/curl.log" STUB_CURL_STDIN="$T/curl.stdin" FAKE_KEY="$or_key" RUNTIME_DIRECTORY="$T/run" WORKER_PROJECT=demo-proj-123 WORKER_SECRET_NAME=himmel-openrouter-key bash "$T/fetch-key.sh"; }
+: > "$T/curl.log"
+fk
+mode="$(stat -c %a "$T/run/openrouter-key" 2> /dev/null)" # gnu-ok: Linux-only suite
+[ "$mode" = 600 ] && [ "$(cat "$T/run/openrouter-key")" = "$or_key" ] && ok "fetch writes the key to a 0600 file in the runtime dir" || bad "fetched key file wrong (mode=$mode)"
+grep -q 'projects/demo-proj-123/secrets/himmel-openrouter-key/versions/latest:access' "$T/curl.log" && ok "fetch reads that one secret's latest version" || bad "fetch URL wrong"
+grep -q 'tok-abc-123' "$T/curl.log" && bad "the token reached curl's argv" || ok "the token never reaches argv"
+grep -q 'Authorization: Bearer tok-abc-123' "$T/curl.stdin" && ok "the token travels on curl's stdin config" || bad "token not on stdin"
+[ -z "$(find "$T/run" -name '.key.*')" ] && ok "no temp file is left behind" || bad "temp file left behind"
+rm -f "$T/run/openrouter-key"
+cat > "$T/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *metadata.google.internal*) echo '{"access_token":"t"}' ;; *) echo '{"error":"denied"}'; exit 22 ;; esac
+STUB
+if fk 2> /dev/null; then bad "fetch succeeded on a Secret Manager error"; else ok "fetch fails on a Secret Manager error"; fi
+[ ! -e "$T/run/openrouter-key" ] && [ -z "$(find "$T/run" -name '.key.*')" ] && ok "a failed fetch leaves no key file or temp" || bad "a failed fetch left files"
+
+part "$out" /usr/local/libexec/himmel-worker/idle-guard.sh > "$T/guard.sh"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/pgrep"
+printf '#!/bin/sh\n' > "$T/bin/who"
+chmod +x "$T/bin/pgrep" "$T/bin/who"
+guard() {
+    rm -f "$T/off"
+    printf '%s 0\n' "$1" > "$T/uptime"
+    printf '%s 0 0 1/100 1\n' "$2" > "$T/loadavg"
+    env PATH="$T/bin:$PATH" IDLE_MINUTES=30 MAX_TTL_HOURS=12 GUARD_UPTIME="$T/uptime" GUARD_LOADAVG="$T/loadavg" \
+        GUARD_STATE_DIR="$T/gstate" GUARD_BUSY_DIR="$T/gbusy" GUARD_POWEROFF="touch $T/off" GUARD_NOW="${NOW:-1000000}" bash "$T/guard.sh" > /dev/null 2>&1
+    off=no
+    [ -e "$T/off" ] && off=yes
+}
+mkdir -p "$T/gbusy" "$T/gstate"
+guard 60 0.00
+[ "$off" = no ] && ok "guard: first idle tick starts the clock, no poweroff" || bad "guard powered off on the first idle tick"
+NOW=$((1000000 + 29 * 60)) guard 2000 0.00
+[ "$off" = no ] && ok "guard: 29 idle minutes, no poweroff" || bad "guard powered off at 29 minutes"
+NOW=$((1000000 + 31 * 60)) guard 2000 0.00
+[ "$off" = yes ] && ok "guard: 31 idle minutes powers off" || bad "guard did not power off after 31 idle minutes"
+NOW=$((1000000 + 40 * 60)) guard 2000 2.50
+[ "$off" = no ] && [ ! -e "$T/gstate/idle-since" ] && ok "guard: load resets the idle clock" || bad "guard ignored load"
+printf '#!/bin/sh\necho himmel pts/0\n' > "$T/bin/who"
+guard 2000 0.00
+[ "$off" = no ] && ok "guard: a logged-in session is busy" || bad "guard ignored a login"
+printf '#!/bin/sh\n' > "$T/bin/who"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/pgrep"
+guard 2000 0.00
+[ "$off" = no ] && ok "guard: a tmux server is busy" || bad "guard ignored tmux"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/pgrep"
+sleep 60 & spid=$!
+touch "$T/gbusy/busy.$spid"
+guard 2000 0.00
+[ "$off" = no ] && ok "guard: a live himmel-proof marker is busy" || bad "guard ignored a live busy marker"
+kill "$spid" 2> /dev/null
+wait "$spid" 2> /dev/null
+rm -f "$T/gstate/idle-since"
+NOW=$((1000000 + 60 * 60)) guard 2000 0.00
+NOW=$((1000000 + 100 * 60)) guard 2000 0.00
+[ "$off" = yes ] && ok "guard: a dead busy marker no longer counts" || bad "guard honoured a dead busy marker"
+guard $((12 * 3600 + 1)) 5.00
+[ "$off" = yes ] && ok "guard: max TTL powers off even when busy" || bad "guard ignored the max TTL"
+guard $((11 * 3600)) 5.00
+[ "$off" = no ] && ok "guard: under the TTL and busy stays up" || bad "guard powered off under the TTL"
+
+wrap="$(part "$out" /usr/local/bin/himmel-proof)"
+has "$wrap" "dir=/run/himmel-worker" && has "$wrap" "openrouter-key" && has "$wrap" "busy." && ok "himmel-proof reads the tmpfs key and drops a busy marker" || bad "himmel-proof wrapper shape wrong"
+awk '/^### startup-script/{f=1;next} /^### end/{f=0} f' <<< "$out" > "$T/boot.sh"
+bash -n "$SUT" 2> /dev/null && bash -n "$T/boot.sh" 2> /dev/null && ok "gcp-worker.sh and the rendered bootstrap parse" || bad "script or bootstrap does not parse"
+if command -v shellcheck > /dev/null 2>&1; then
+    shellcheck -x "$SUT" "$T/boot.sh" "$T/fetch-key.sh" "$T/guard.sh" > "$T/sc.out" 2>&1 && ok "shellcheck clean (script, bootstrap, rendered in-VM scripts)" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
+fi
+
+echo
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+[ "$fails" -eq 0 ]
