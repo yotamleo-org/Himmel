@@ -185,6 +185,7 @@ const SCHEMA = {
       limits: REGISTRY,
       workflowGuards: REGISTRY,
       peer_taint_scope: { type: 'taintScope' },
+      specSignerPolicy: { type: 'enum', values: ['chief-default', 'explicit-only', 'always-operator'] },
     }, { upperScalars: true })),
     features: section(REGISTRY),
     t3: section(optionalObject({ instance_allowlist: STRINGS, instance_narrow: STRINGS }, { open: true })),
