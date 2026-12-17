@@ -70,7 +70,7 @@ out="$(FINAL_TURN="" render_note "Only line." | awk '/^## Summary$/{f=1;next} f&
 if [ "$out" = "Only line." ]; then pass "an empty final turn falls back to the assistant tail"; else fail "no fallback (got: $out)"; fi
 
 . "$HERE/session-transcript.sh"
-sb="$(mktemp -d "${TMPDIR:-/tmp}/sn12844.XXXXXX")" || exit 1
+sb="$(mktemp -d -t sn12844.XXXXXX)" || exit 1
 cat > "$sb/t.jsonl" <<'JSONL'
 {"timestamp":"2026-06-20T00:00:00Z","message":{"role":"user","content":"go"}}
 {"timestamp":"2026-06-20T00:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Starting."},{"type":"tool_use","name":"Edit","input":{"file_path":"/w/a.txt"}},{"type":"tool_use","name":"Write","input":{"file_path":"/w/b.txt"}},{"type":"tool_use","name":"Read","input":{"file_path":"/w/c.txt"}}]}}

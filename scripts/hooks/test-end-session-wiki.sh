@@ -1232,7 +1232,7 @@ rm -rf "$RACE_DIR29"
 note_section() { awk -v h="## $2" '$0==h{f=1;next} f&&/^## /{exit} f&&NF{print}' "$1"; }
 
 make_repo_sandbox() {
-    local sb; sb="$(mktemp -d "${TMPDIR:-/tmp}/esw12844.XXXXXX")" || return 1
+    local sb; sb="$(mktemp -d -t esw12844.XXXXXX)" || return 1
     mkdir -p "$sb/vault" "$sb/home" "$sb/proj"
     (
         cd "$sb/proj" && git init -q . &&
