@@ -22,7 +22,7 @@ before="$(snap)"
 out="$(LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$w" LIBRARIAN_PROC_DIR="$w/proc" bash "$repo/scripts/handover/librarian.sh" --root "$root" --bucket "$bucket" --sessions-dir "$ses" --mirror "$w/mirror" 2>&1)"
 rc=$?
 echo "1. dry run on a synthetic vault: one aged note at the top of sessions/, one aged and one young note in sessions/2026/10/"
-printf '%s\n' "$out" | sed 's/^/   /'
+printf '%s\n' "${out//"$w"/SCRATCH}" | sed 's/^/   /'
 
 after="$(snap)"
 if [ "$rc" -ne 0 ]; then
