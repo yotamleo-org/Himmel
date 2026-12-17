@@ -1,6 +1,3 @@
-// soaks.ts — the read-only feed behind GET /api/soaks: live soaks and shadow-to-primary rollouts.
-// Reads himmel-state through its read-only `status` and `shadow-status` verbs plus an optional ~/.himmel/state/soaks.json registry.
-// It never opens a database, writes, or runs a flip.
 import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { homedir } from "node:os";

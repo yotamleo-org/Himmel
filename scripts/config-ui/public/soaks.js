@@ -1,5 +1,3 @@
-// the Soaks & Rollouts page. Pure rendering: renderSoaks(model, view) → HTML; model = GET /api/soaks (null while loading).
-// Every figure and every state word comes from the feed, which classifies each soak; nothing is counted or judged here.
 import { esc } from "./render.js";
 
 const BADGE = { errored: "fail", "ready-to-flip": "alert", running: "off", promoted: "ok" };

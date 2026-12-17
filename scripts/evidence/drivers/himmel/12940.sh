@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the Status Page soak feed classifies a soak running, errored, ready-to-flip or promoted from read-only sources, counts the alerts, and degrades when the state database is absent (rows of the bun suite, https://bun.sh/docs/cli/test)
 # not-shown: a live himmel-state database and a rendered browser page; the rows read the feed through a stub state CLI and the pure renderer (https://bun.sh/docs/cli/test)
-# mutate: scripts/config-ui/soaks.ts:33
+# mutate: scripts/config-ui/soaks.ts:30
 # tools: bun
 # verify: fix
 set -u
