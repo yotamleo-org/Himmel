@@ -103,8 +103,19 @@ else
     PROFILES="$(cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --list)" || die 2 "cannot list profiles"
 fi
 
-# prim-ok: scratch dir removed by the EXIT trap below
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || die 2 "mktemp failed"
+TMP_BASE=""
+# shellcheck source=scripts/lib/himmel-tmp.sh
+if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
+else
+    TMP_BASE=""
+    echo "provider-instances: warning: no usable disk temp root (HIMMEL_TMP_ROOT); no instance gets a TMPDIR" >&2
+fi
+
+if [ -n "$TMP_BASE" ] && WORK="$(himmel_tmp_mkdir t3pi)"; then :
+else
+    # prim-ok: no usable disk temp root, so the scratch dir falls back to TMPDIR or /tmp
+    WORK="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || die 2 "mktemp failed"
+fi
 trap 'rm -rf "$WORK"' EXIT
 
 purposes() {
@@ -276,14 +287,6 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
     die 2 "cannot write $DENY_FILE"
 fi
 DENY_ARGS="--settings $DENY_FILE"
-
-TMP_BASE=""
-# shellcheck source=scripts/lib/himmel-tmp.sh
-if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
-else
-    TMP_BASE=""
-    echo "provider-instances: warning: no usable disk temp root (HIMMEL_TMP_ROOT); no instance gets a TMPDIR" >&2
-fi
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
@@ -498,6 +501,21 @@ else
     [ "$REORDER" = 0 ] || echo "provider-instances: moves claudeAgent_maintainer-hooks to the last key of providerInstances"
 fi
 
+TDIRS=""
+if [ -n "$TMP_BASE" ]; then
+    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
+        | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
+        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
+fi
+if [ "$MODE" != apply ] && [ -n "$TMP_BASE" ]; then
+    echo "provider-instances: dry run scratch folder $WORK (removed on exit)" >&2
+    while IFS= read -r tdir; do
+        [ -z "$tdir" ] || echo "provider-instances: dry run would make $tdir" >&2
+    done <<EOF
+$TDIRS
+EOF
+fi
+
 echo ""
 echo "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):"
 printf '%s' "$NEW" | jq -r '
@@ -523,9 +541,6 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
-    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
-        | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
-        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue
         [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"
