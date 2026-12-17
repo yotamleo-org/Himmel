@@ -1176,15 +1176,17 @@ REAL_MKTEMP="$(command -v mktemp)"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/mktemp.log"\nexec "%s" "$@"\n' "$SR" "$REAL_MKTEMP" > "$SR/bin/mktemp"
 chmod +x "$SR/bin/mktemp"
 printf '{"providerInstances":{}}\n' > "$SR/settings.json"
-sr_out="$(env PATH="$SR/bin:$PATH" TMPDIR=/tmp HIMMEL_TMP_ROOT="$SR/root" T3_PI_PROFILES=alpha bash "$GEN" --dry-run --settings-file "$SR/settings.json" 2>&1)"; sr_rc=$?
+mkdir -p "$SR/ram"
+sr_out="$(env PATH="$SR/bin:$PATH" TMPDIR="$SR/ram" HIMMEL_TMP_ROOT="$SR/root" T3_PI_PROFILES=alpha bash "$GEN" --dry-run --settings-file "$SR/settings.json" 2>&1)"; sr_rc=$?
 expect_eq "12911: dry run on a synthetic scratch root exits 0" "$sr_rc" 0
 sr_paths="$(grep -E '^provider-instances: dry run (scratch folder|would make) ' <<<"$sr_out" | sed -E 's/^provider-instances: dry run (scratch folder|would make) //; s/ \(removed on exit\)$//')"
 expect_ok "12911: the dry run lists a scratch folder and a session folder" test "$(wc -l <<<"$sr_paths")" -ge 2
 sr_bad="$(grep -vE "^$SR/root/" <<<"$sr_paths")"
 expect_eq "12911: every listed folder sits under the synthetic scratch root" "$sr_bad" ""
-expect_fail "12911: no listed folder is under /tmp" grep -q '^/tmp/' <<<"$sr_paths"
-expect_fail "12911: no mktemp call names /tmp" grep -q '/tmp' "$SR/mktemp.log"
+expect_fail "12911: no listed folder is under the system temp dir" grep -q "^$SR/ram/" <<<"$sr_paths"
+expect_fail "12911: no mktemp call names the system temp dir" grep -q "$SR/ram" "$SR/mktemp.log"
 expect_eq "12911: the scratch folder is removed when the run ends" "$(ls -A "$SR/root")" ""
+expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" ""
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

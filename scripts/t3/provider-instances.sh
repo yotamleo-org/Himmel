@@ -113,8 +113,8 @@ fi
 
 if [ -n "$TMP_BASE" ] && WORK="$(himmel_tmp_mkdir t3pi)"; then :
 else
-    # prim-ok: no usable disk temp root, so the scratch dir falls back to TMPDIR or /tmp
-    WORK="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || die 2 "mktemp failed"
+    # prim-ok: no usable disk temp root, so the scratch dir falls back to the system default
+    WORK="$(mktemp -d -t t3pi.XXXXXX)" || die 2 "mktemp failed"
 fi
 trap 'rm -rf "$WORK"' EXIT
 
