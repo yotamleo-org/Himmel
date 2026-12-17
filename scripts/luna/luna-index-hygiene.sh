@@ -15,12 +15,33 @@
 # 60-Maps/graph/ itself is never touched: Obsidian may use the export.
 #
 # Usage: luna-index-hygiene.sh --vault DIR --qmd-config FILE [--collection luna]
-#                              [--handover-slug owner/repo] [--offload-root DIR] [--apply]
+#                              [--handover-slug owner/repo] [--offload-root DIR] [--apply] [--ignores-only] [--dry-run]
 # Exit: 0 ok, 1 write/offload failed, 2 usage or missing family fence, 3 missing collection,
 # 4 unsupported config shape or conflicting existing curated metadata.
 set -uo pipefail
 
+IGNORES_ONLY_PATTERNS=('sessions/**' 'handovers/**/archive/**' 'handovers/**/verdicts/**' 'chats/**' '50-Journal/**')
+
+usage() {
+  cat <<'EOF'
+Usage: luna-index-hygiene.sh --vault DIR --qmd-config FILE [--collection luna]
+                             [--handover-slug owner/repo] [--offload-root DIR]
+                             [--apply] [--ignores-only [--dry-run]]
+
+Default: dry-run; --apply writes curated membership, ignores and .graphifyignore.
+
+--ignores-only is a station choice, not the install default. It appends only the
+search-ignore lines in IGNORES_ONLY_PATTERNS (top of this script) that the
+collection's ignore list lacks, keeps existing lines in order and prints each
+added line. It never writes membership keys, never runs the legacy-ignore
+removal (that runs only when membership is written), and skips .graphifyignore
+and offload. It writes only with --apply; --dry-run forces a preview that
+writes nothing. It refuses the live qmd config unless LUNA_HYGIENE_LIVE=1.
+EOF
+}
+
 VAULT=""; CFG=""; COLLECTION="luna"; OFFLOAD_ROOT=""; APPLY=0; HANDOVER_SLUG=""
+IGNORES_ONLY=0; DRY_RUN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --vault|--qmd-config|--collection|--offload-root|--handover-slug)
@@ -33,12 +54,32 @@ while [ $# -gt 0 ]; do
     --offload-root) OFFLOAD_ROOT="${2:-}"; shift 2 ;;
     --handover-slug) HANDOVER_SLUG="$2"; shift 2 ;;
     --apply) APPLY=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --ignores-only) IGNORES_ONLY=1; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
     *) echo "luna-index-hygiene: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
+[ "$DRY_RUN" -eq 0 ] || APPLY=0
+if [ "$IGNORES_ONLY" -eq 1 ] && [ -n "$OFFLOAD_ROOT" ]; then
+  echo "luna-index-hygiene: --ignores-only does not take --offload-root" >&2; exit 2
+fi
 [ -d "$VAULT" ] || { echo "luna-index-hygiene: --vault must be an existing directory" >&2; exit 2; }
 [ -f "$CFG" ] || { echo "luna-index-hygiene: --qmd-config must be an existing file" >&2; exit 2; }
 [ -n "$COLLECTION" ] || { echo "luna-index-hygiene: --collection must not be empty" >&2; exit 2; }
+if [ "$IGNORES_ONLY" -eq 1 ]; then
+  qmd_dir="${QMD_CONFIG_DIR:-}"
+  [ -n "$qmd_dir" ] || qmd_dir="${XDG_CONFIG_HOME:-$HOME/.config}/qmd"
+  live_cfg="$qmd_dir/${INDEX_NAME:-index}.yml"
+  same_live="$(python3 -I -c '
+import os, sys
+print("yes" if os.path.realpath(sys.argv[1]) == os.path.realpath(sys.argv[2]) else "no")' "$CFG" "$live_cfg")" \
+    || { echo "luna-index-hygiene: cannot resolve --qmd-config" >&2; exit 2; }
+  if [ "$same_live" = yes ] && [ "${LUNA_HYGIENE_LIVE:-}" != 1 ]; then
+    echo "luna-index-hygiene: --ignores-only refuses the live qmd config $live_cfg; set LUNA_HYGIENE_LIVE=1 to edit it" >&2
+    exit 2
+  fi
+fi
 marker="${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}"
 if [ "$APPLY" -eq 1 ] && [ "$COLLECTION" = luna ] && [ ! -f "$marker" ]; then
   echo "luna-index-hygiene: refuse curated activation outside the QMD family maintenance fence; stage a compatible QMD fork and enter maintenance first" >&2
@@ -57,7 +98,7 @@ fi
 QMD_IGNORE=('graphify-out/**' '60-Maps/graph/**')
 GRAPHIFY_IGNORE=('60-Maps/graph/' 'graphify-out/' 'handovers/**/archive/' 'sessions/_archive/')
 
-if [ "$COLLECTION" = luna ] && [ -z "$HANDOVER_SLUG" ]; then
+if [ "$IGNORES_ONLY" -eq 0 ] && [ "$COLLECTION" = luna ] && [ -z "$HANDOVER_SLUG" ]; then
   lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
   # shellcheck source=../lib/user-slug.sh
   . "$lib/user-slug.sh"
@@ -69,18 +110,20 @@ if [ "$COLLECTION" = luna ] && [ -z "$HANDOVER_SLUG" ]; then
   owner="$(cd "$primary" && user_slug)" || exit 2
   HANDOVER_SLUG="$owner/$(basename "$primary")"
 fi
-if [ "$COLLECTION" = luna ] && ! [[ "$HANDOVER_SLUG" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
+if [ "$IGNORES_ONLY" -eq 0 ] && [ "$COLLECTION" = luna ] && ! [[ "$HANDOVER_SLUG" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
   echo "luna-index-hygiene: --handover-slug must be owner/repo" >&2; exit 2
 fi
 
 mode=$([ "$APPLY" -eq 1 ] && echo apply || echo dry-run)
 echo "luna-index-hygiene: $mode vault=$VAULT collection=$COLLECTION"
 
-python3 -I - "$CFG" "$COLLECTION" "$APPLY" "$HANDOVER_SLUG" "$marker" "${QMD_IGNORE[@]}" <<'PY'
+if [ "$IGNORES_ONLY" -eq 1 ]; then WANT=("${IGNORES_ONLY_PATTERNS[@]}"); else WANT=("${QMD_IGNORE[@]}"); fi
+python3 -I - "$CFG" "$COLLECTION" "$APPLY" "$HANDOVER_SLUG" "$marker" "$IGNORES_ONLY" "${WANT[@]}" <<'PY'
 import os, sys
 cfg, coll, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 slug, marker = sys.argv[4:6]
-want = sys.argv[6:]
+ignores_only = sys.argv[6] == "1"
+want = sys.argv[7:]
 lines = open(cfg).read().split("\n")
 
 def indent(s):
@@ -113,7 +156,7 @@ if ig is not None:
             have.append(block[j][8:].strip().strip('"').strip("'"))
         j += 1
 # Remove legacy operational-tree ignores that would shadow admitted specs.
-if coll == "luna":
+if coll == "luna" and not ignores_only:
     legacy = {"handovers/**", "**/handovers/**", "sessions/**", "**/sessions/**",
               "handovers/**/verdicts/*/scratch/**", "handovers/**/archive/**", "sessions/_archive/**"}
     block = [line for line in block if not (
@@ -151,6 +194,9 @@ if coll == "luna":
         sys.exit(4)
     block = cleaned
 missing = [w for w in want if w not in have]
+if ignores_only:
+    for m in missing:
+        print("luna-index-hygiene: + %s" % m)
 ig = next((j for j, l in enumerate(block) if l == "    ignore:"), None)
 if missing:
     new = ['      - "%s"' % m for m in missing]
@@ -161,7 +207,7 @@ if missing:
         while at < len(block) and (indent(block[at]) > 4 or not block[at].strip()):
             at += 1
         block[at:at] = new
-if coll == "luna":
+if coll == "luna" and not ignores_only:
     prefix = "handovers/%s/specs/" % slug
     block.extend(["    membership_mode: luna-curated",
                   "    curated_allow_prefixes:", '      - "%s"' % prefix,
@@ -187,6 +233,7 @@ else:
 PY
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
+[ "$IGNORES_ONLY" -eq 0 ] || exit 0
 
 GI="$VAULT/.graphifyignore"
 gi_missing=()
