@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# standalone-cli: operator — measuring worker startup turns before and after a launch change
 import argparse
 import glob
 import json
