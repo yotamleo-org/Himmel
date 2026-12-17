@@ -42,7 +42,7 @@ if ! awk -v d="$dur" 'BEGIN { exit (d >= 2.9) ? 0 : 1 }'; then
     exit 1
 fi
 
-px() { ffmpeg -v error -nostdin -sseof -0.2 -i "$w/ba.mp4" -frames:v 1 -vf "crop=1:1:$1:$2,format=rgb24" -f rawvideo - | od -An -tu1 | tr -s ' ' | sed 's/^ //'; }
+px() { ffmpeg -v error -nostdin -sseof -0.2 -i "$w/ba.mp4" -frames:v 1 -vf "format=rgb24,crop=1:1:$1:$2" -f rawvideo - | od -An -tu1 | tr -s ' ' | sed 's/^ //'; }
 left="$(px 640 400)"; right="$(px 1920 400)"
 echo "4. in the last 0.2 s, the Before half is rgb $left and the After half, which ended 2 s earlier, is rgb $right"
 read -r lr lg _ <<<"$left"

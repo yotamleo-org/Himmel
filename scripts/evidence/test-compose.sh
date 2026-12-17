@@ -512,6 +512,12 @@ cb "${PIN[@]}"
 printf 'not a video\n' > "$OD/before-after.mp4"
 OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
 if [ "$RC2" -eq 1 ] && grep -q 'EVIDENCE-GATE FINDING media-shape before-after.mp4' <<<"$OUT2"; then pass "(f5) the gate flags a before-after.mp4 that is not a valid MP4"; else bad "(f5) gate non-video (rc=$RC2; got: $(printf '%s' "$OUT2" | head -3 | tr '\n' '|'))"; fi
+pair f7 "{}" "{}"
+cb "${PIN[@]}"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-REFUSED media-failed' <<<"$OUT" && [ ! -e "$OD" ]; then pass "(f7) a failed side-by-side build leaves no half-built bundle directory"; else bad "(f7) failed build (rc=$RC; dir=$([ -e "$OD" ] && echo present || echo absent); got: $(printf '%s' "$OUT" | head -2 | tr '\n' '|'))"; fi
+mkside "$BF" before "{$MJ}"; mkside "$AF" after "{$MJ}"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && grep -q "^EVIDENCE-BUILD ok" <<<"$OUT"; then pass "(f7) the same --out then builds once the media is good"; else bad "(f7) retry (rc=$RC; got: $(printf '%s' "$OUT" | head -2 | tr '\n' '|'))"; fi
 
 last="$(grep -v '^[[:space:]]*$' "$B/EVIDENCE.md" | tail -n 1)"
 [ "$last" = "<!-- himmel:evidence-$HEAD40 -->" ] && [ "$(grep -cF "<!-- himmel:evidence-$HEAD40 -->" "$B/EVIDENCE.md")" -eq 1 ] && pass "(g) the last non-empty line is the one marker" || bad "(g) marker (got: $last)"

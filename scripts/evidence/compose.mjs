@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -308,6 +308,17 @@ function build(argv) {
     const bundle = resolveBundle(opt['--out'], `${ticket}/${head.slice(0, 12)}`, realBefore, realAfter, root, { ticket, slug, pr, base, head });
     const bytes = { before: readSideBytes(realBefore, before, 'before'), after: readSideBytes(realAfter, after, 'after') };
 
+    const scratch = mkdtempSync(join(stateDir(), '.compose-'));
+    let sideBySideBytes;
+    try {
+        writeFileSync(join(scratch, 'before.mp4'), bytes.before['recording.mp4']);
+        writeFileSync(join(scratch, 'after.mp4'), bytes.after['recording.mp4']);
+        sideBySide(join(scratch, 'before.mp4'), join(scratch, 'after.mp4'), join(scratch, 'before-after.mp4'));
+        sideBySideBytes = readFileSync(join(scratch, 'before-after.mp4'));
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+
     mkdirSync(bundle, { recursive: true });
     for (const e of readdirSync(bundle)) rmSync(join(bundle, e), { recursive: true, force: true });
     const assets = {};
@@ -316,8 +327,8 @@ function build(argv) {
         for (const [rel, b] of Object.entries(bytes[name])) writeFileSync(join(bundle, name, rel), b);
         for (const f of SIDE_FILES) assets[`${name}-${f}`] = side.files[f];
     }
-    sideBySide(join(bundle, 'before', 'recording.mp4'), join(bundle, 'after', 'recording.mp4'), join(bundle, 'before-after.mp4'));
-    assets['before-after.mp4'] = sha256(readFileSync(join(bundle, 'before-after.mp4')));
+    writeFileSync(join(bundle, 'before-after.mp4'), sideBySideBytes);
+    assets['before-after.mp4'] = sha256(sideBySideBytes);
     writeFileSync(join(bundle, 'driver.sh'), driver);
     assets['driver.sh'] = sha256(driver);
     assets['manifest.json'] = null;
