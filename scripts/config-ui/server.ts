@@ -63,7 +63,7 @@ const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
-const LITERALS_TTL_MS = 5_000;
+const LITERALS_TTL_MS = 5_000, LITERALS_RESOLVE_MAX_MS = 60_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";
@@ -299,6 +299,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
 
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
+  let literalsStamp: string | null = null, literalsResolvedAt = -Infinity;
+  const sourcesStamp = (): string => [join(root, ".env"), env.CREDENTIALS_DIRECTORY ?? ""].map((p) => {
+    if (!p) return "-";
+    try { const s = statSync(p); return `${s.mtimeMs}:${s.size}:${s.ino}`; } catch { return "-"; }
+  }).join("|");
   let storing = 0;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
@@ -312,18 +317,23 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const readLiterals = async (): Promise<void> => {
     const epoch = literalsEpoch;
+    const stamp = sourcesStamp();
+    if (literalsStamp !== null && stamp === literalsStamp && now() - literalsResolvedAt < LITERALS_RESOLVE_MAX_MS) {
+      if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
+      return;
+    }
     let raw = "";
     try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
     absorb(envValues(raw, parseDotEnv, envForLiterals()));
     absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env)));
-    if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
+    if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; literalsStamp = stamp; literalsResolvedAt = now(); }
   };
   const startLiteralsRead = (): { done: Promise<void>; slow: boolean; epoch: number } => {
     if (literalsRun && literalsRun.epoch === literalsEpoch) return literalsRun;
     const run = { slow: false, epoch: literalsEpoch, done: readLiterals().catch(() => {}).finally(() => { if (literalsRun === run) literalsRun = null; }) };
     return literalsRun = run;
   };
-  const invalidateLiterals = (): void => { literalsEpoch++; literalsAt = -Infinity; literalsDirty = true; };
+  const invalidateLiterals = (): void => { literalsEpoch++; literalsAt = -Infinity; literalsDirty = true; literalsStamp = null; };
   const freshLiterals = async (): Promise<void> => {
     for (let round = 0; round < 2 && now() - literalsAt >= LITERALS_TTL_MS; round++) {
       const run = startLiteralsRead();
@@ -335,7 +345,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (late) { run.slow = true; return; }
     }
   };
-  const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; await freshLiterals(); };
+  const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; literalsStamp = null; await freshLiterals(); };
   const secretLiterals = (): string[] => {
     if (now() - literalsAt >= LITERALS_TTL_MS) void startLiteralsRead();
     return literalsMemo;
@@ -675,7 +685,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetPaths = async (fleet: Fleet): Promise<string[]> => {
     const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env), bus = busRootOf(env, home);
     const dirs = [join(home, ".claude", "sessions")];
-    const paths = [...dirs, ...(store ? [store, `${store}-wal`] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
+    const paths = [...dirs, ...(store ? [store] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
