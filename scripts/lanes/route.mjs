@@ -923,7 +923,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'check-resilience', 'record', 'need-effort', 'escalation', 'keep-line', 'inherit-claude', 'reason-stdin', 'json', 'up-only']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'check-resilience', 'record', 'need-effort', 'escalation', 'keep-line', 'inherit-claude', 'reason-stdin', 'json', 'up-only', 'no-record']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -1883,7 +1883,7 @@ function verifyCommand(table, flags, path, who) {
   const keep = checkGiven(table, flags, deps, deps.model);
   if (flags['keep-line']) writeSync(1, keep ? `keep: refuse ${keep.route.refusal} ${keep.route.next}\n` : 'keep: pass\n');
   if (keep) {
-    writeLedger(path, ledgerRows(table, { kind: flags.kind ?? parseRouteLine(flags['route-line'])?.kind }, keep, who, true));
+    if (!flags['no-record']) writeLedger(path, ledgerRows(table, { kind: flags.kind ?? parseRouteLine(flags['route-line'])?.kind }, keep, who, true));
     print(keep, flags['keep-line']);
     return flags['keep-line'] ? 3 : 1;
   }
@@ -1892,7 +1892,7 @@ function verifyCommand(table, flags, path, who) {
   done.reason = readReason(table, flags, done);
   const result = settle(path, done.snapshot, done.ask, who,
     (snap) => verifyDecision(table, flags, deps, done, done.evaluate ? done.evaluate(snap) : done.result),
-    (r) => ledgerRows(table, done.ask, r, who, true));
+    (r) => (flags['no-record'] ? [] : ledgerRows(table, done.ask, r, who, true)));
   print(result, flags['keep-line']);
   if (result.deviation) {
     const d = result.deviation;
