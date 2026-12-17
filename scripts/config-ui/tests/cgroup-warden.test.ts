@@ -180,6 +180,18 @@ describe("cgroup warden", () => {
     expect(b.calls).toEqual([]);
   });
 
+  test("a slice with no readable cpu files is re-capped when a readable limit drifts, and left alone otherwise", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    rmSync(join(b.at("himmel-batch.slice"), "cpu.max"));
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls).toEqual([]);
+    writeFileSync(join(b.at("himmel-batch.slice"), "memory.max"), "max\n");
+    await tick(b.o);
+    expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
+  });
+
   test("parent caps scale to the host and keep at least two cores and real RAM headroom", () => {
     expect(sliceCaps("agents", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 2400, CPUWeight: 15, IOWeight: 20 });
     expect(sliceCaps("batch", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 1600, CPUWeight: 10, IOWeight: 15 });

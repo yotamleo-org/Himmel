@@ -186,13 +186,15 @@ function protect(o: Options, unit: string, dir: string, low: number, undoCap: Sc
   setProps(o, unit, props);
 }
 
+const limit = (file: string): number | null => (read(file) === "max" ? Infinity : bytes(file));
+
 function sliceMatches(dir: string, c: SliceCaps): boolean | null {
   const cpu = read(join(dir, "cpu.max"))?.split(" ");
   const io = /^default (\d+)/.exec(read(join(dir, "io.weight")) ?? "")?.[1];
-  const seen = [cpu ? Number(cpu[0]) / (Number(cpu[1]) / 100) : null, bytes(join(dir, "cpu.weight")), io ? Number(io) : null, bytes(join(dir, "memory.high")), bytes(join(dir, "memory.max"))];
+  const seen = [cpu ? Number(cpu[0]) / (Number(cpu[1]) / 100) : null, bytes(join(dir, "cpu.weight")), io ? Number(io) : null, limit(join(dir, "memory.high")), limit(join(dir, "memory.max"))];
   const want = [c.CPUQuota, c.CPUWeight, c.IOWeight, c.MemoryHigh, c.MemoryMax];
-  if (seen.some((v, i) => v === null && i !== 2)) return null;
-  return seen.every((v, i) => v === null || v === want[i]);
+  if (seen.some((v, i) => v !== null && v !== want[i])) return false;
+  return seen.some((v, i) => v === null && i !== 2) ? null : true;
 }
 
 function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {
