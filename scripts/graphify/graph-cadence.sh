@@ -348,6 +348,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 2
+# shellcheck source=../lib/worktree-prune-scoped.sh
+. "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh" || exit 2
 
 resolve_himmel_root() {
     local common_dir
@@ -883,6 +885,7 @@ if [ ! -f "$WORKTREE_DIR/.git" ] && [ ! -d "$WORKTREE_DIR/.git" ]; then
         esac
     done <<< "$_wt_list"
     [ -z "$_wt_other" ] || _fail "graph-cadence-work is checked out at $_wt_other -- refusing to check it out a second time"
+    worktree_prune_under "$HIMMEL_ROOT" "$WORKTREE_DIR"
     if git -C "$HIMMEL_ROOT" show-ref --verify --quiet refs/heads/graph-cadence-work; then
         _wt_add_args=(graph-cadence-work)
     else

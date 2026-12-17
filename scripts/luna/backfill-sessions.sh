@@ -330,7 +330,7 @@ _path_to_slug() {
     if command -v cygpath >/dev/null 2>&1; then
         p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
     fi
-    printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}'
+    printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}'
 }
 
 _jsonl_in_dir() {
@@ -349,6 +349,8 @@ _jsonl_in_dir() {
     return 0
 }
 
+CNT_MISSING_PROJECT=0
+
 _collect_jsonl_paths() {
     if [ -n "$EXPLICIT_PROJECTS_LIST" ]; then
         local repo_path slug pdir
@@ -361,6 +363,7 @@ _collect_jsonl_paths() {
             else
                 printf 'backfill: warning: no project dir for %s (slug=%s)\n' \
                     "$repo_path" "$slug" >&2
+                CNT_MISSING_PROJECT=$((CNT_MISSING_PROJECT + 1))
             fi
         done <<EOF
 $EXPLICIT_PROJECTS_LIST
@@ -1971,6 +1974,10 @@ if [ "$SRC_HERMES" = "true" ]; then
 fi
 printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
     "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE"
+if [ "$CNT_MISSING_PROJECT" -gt 0 ]; then
+    printf 'backfill: project folder not found for %d --project path(s); the counts above exclude them (paths in the warnings)\n' \
+        "$CNT_MISSING_PROJECT"
+fi
 
 if [ "$HERMES_FINALIZE" != true ] && [ "$DRY_RUN" != "true" ] && [ "$CNT_NEW" -gt 0 ]; then
     printf '\nbackfill: %d new note(s) are mechanical (crystallized: false).\n' "$CNT_NEW"

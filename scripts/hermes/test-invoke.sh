@@ -33,7 +33,6 @@ cat > "$stub" <<'EOF'
   echo "state_dir:${PARITY_GUARD_STATE_DIR:-}"
   if [ -n "${HERMES_PROMPT_FILE:-}" ]; then
     pf="${HERMES_PROMPT_FILE}"
-    command -v cygpath >/dev/null 2>&1 && pf="$(cygpath -u "$pf")"
     echo "prompt:$(cat "$pf")"
   fi
 } > "${STUB_CAPTURE:?}"

@@ -17,6 +17,9 @@ REPO_ROOT="$SCRIPT_DIR/../.."
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/canon-path.sh"
+# shellcheck source=scripts/lib/worktree-prune-scoped.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/worktree-prune-scoped.sh"
 
 PASS=0
 FAIL=0
@@ -24,7 +27,7 @@ SKIP=0
 TMP_ROOT=""
 cleanup() {
     [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ] && rm -rf "$TMP_ROOT" 2>/dev/null || true
-    git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
+    worktree_prune_under "$REPO_ROOT" "$TMP_ROOT"
 }
 trap cleanup EXIT
 
@@ -52,12 +55,6 @@ run_bounded() {
     wait "$pid"; rc=$?
     kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
     return "$rc"
-}
-
-is_mingw() {
-    case "$(uname -s 2>/dev/null || echo)" in
-        *MINGW*|*MSYS*|*CYGWIN*|*NT*) return 0 ;; *) return 1 ;;
-    esac
 }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
@@ -162,36 +159,16 @@ echo "T13: running that edited fixture hook directly -> exit 2 + named remedy on
 out=$(bash "$hook3" </dev/null 2>&1); rc=$?
 [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -Fq "install-cr-gate.sh" && pass || fail "T13 rc=$rc out=$out"
 
-if is_mingw; then
-    echo "T14 (MINGW only): baked path matches ^[A-Za-z]:/"
-    d4="$TMP_ROOT/f4"; mk_foreign_repo "$d4" || exit 1
-    bash "$INSTALLER" --target "$d4/work" >/dev/null 2>&1
-    baked=$(baked_path_of "$d4/work/.git/hooks/pre-push")
-    case "$baked" in
-        [A-Za-z]:/*) pass ;;
-        *) fail "T14 baked=$baked" ;;
-    esac
-else
-    echo "T14 (MINGW only): SKIP (not running under MINGW/MSYS/CYGWIN)"
-fi
-
 echo "T15: installer invoked from a THROWAWAY LINKED WORKTREE -> baked path names the PRIMARY checkout"
 expected_primary=$(git -C "$REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p;1q')
-if command -v cygpath >/dev/null 2>&1; then
-    expected_primary=$(cygpath -m "$expected_primary")
-fi
 w15="$TMP_ROOT/f15-worktree"
 if git -C "$REPO_ROOT" worktree add --detach -q "$w15" >/dev/null 2>&1; then
-    w15_native="$w15"
-    if command -v cygpath >/dev/null 2>&1; then
-        w15_native=$(cygpath -m "$w15")
-    fi
     installer15="$w15/scripts/cr/install-cr-gate.sh"
     d5="$TMP_ROOT/f5"; mk_foreign_repo "$d5" || exit 1
     bash "$installer15" --target "$d5/work" >/dev/null 2>&1
     baked=$(baked_path_of "$d5/work/.git/hooks/pre-push")
     case "$baked" in
-        "$w15_native"/*) fail "T15 baked path names the throwaway worktree, not primary: $baked" ;;
+        "$w15"/*) fail "T15 baked path names the throwaway worktree, not primary: $baked" ;;
         *)
             if [ -n "$baked" ] && [ -f "$baked" ]; then
                 case "$baked" in "$expected_primary"/*) pass ;; *) fail "T15 baked=$baked expected under $expected_primary" ;; esac

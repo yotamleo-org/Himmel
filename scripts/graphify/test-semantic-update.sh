@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # test-semantic-update.sh — hermetic tests for semantic-update.sh
 # (the incremental semantic layer). Runs the script from a fake repo tree whose
 # scripts/guardrails/ is the REAL fence (so the salus/DENY rows exercise the

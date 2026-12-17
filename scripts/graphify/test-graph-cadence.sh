@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/graphify/graph-cadence.sh.
 #
 # PLATFORM GUARD: this suite tests plain POSIX bash (see graph-cadence.sh's

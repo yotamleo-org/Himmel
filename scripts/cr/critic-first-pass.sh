@@ -2,10 +2,6 @@
 # billed-exempt: a /pr-check stage the PR worker runs deliberately; bank-preflight gated
 # scripts/cr/critic-first-pass.sh — generic model-parametrized first-pass CR reviewer.
 #
-# Reads a unified diff on stdin, reviews it via the hermes chokepoint
-# (scripts/hermes/invoke.sh, --prompt-file pattern), validates + normalizes
-# the findings, and prints them in the /pr-check heading contract.
-#
 # Exit codes:
 #   0  findings emitted (including zero findings)
 #   1  invoke failed or output malformed — caller proceeds claude-only
@@ -71,7 +67,8 @@ the text. A citation inside a listed range is kept and tagged [context].
 CRITIC_PROMPT_CAP_BYTES (default 204800) caps diff + context; over it the
 context is cut, never the diff.
 
-Reads a unified diff on stdin, runs the first-pass review via hermes, prints
+Reads a unified diff on stdin, runs the first-pass review via the row's launch path
+(openai-codex: the confined codex CLI; otherwise claude, gemini or hermes), prints
 findings in the /pr-check heading contract (stable [<slug>-N] IDs). The review
 prompt is adapted to the model FAMILY: gpt/codex, open, claude.
 --print-prompt builds + prints the family-adapted prompt and exits WITHOUT
@@ -271,6 +268,7 @@ _cfp_launch_path() {
         claude-api) _cfp_path="claude-api" ;;
         claude-subscription) _cfp_path="claude-cli" ;;
         gemini-api) _cfp_path="gemini-api" ;;
+        openai-codex) _cfp_path="codex-cli" ;;
         *) _cfp_path="hermes" ;;
     esac
 }
@@ -363,12 +361,13 @@ _cfp_launch_effort() {
     [ "$_cfp_path" != gemini-api ] || return 0
     if [ -n "$dispatch_file" ]; then
         _cfp_effort="$dispatch_effort"
-        if [ "$_cfp_path" != hermes ]; then
-            case "$_cfp_effort" in low|medium|high|xhigh|max) ;; *) _cfp_effort=medium ;; esac
-        fi
+        case "$_cfp_path" in
+            hermes|codex-cli) ;;
+            *) case "$_cfp_effort" in low|medium|high|xhigh|max) ;; *) _cfp_effort=medium ;; esac ;;
+        esac
         return 0
     fi
-    if [ "$_cfp_path" != hermes ]; then
+    if [ "$_cfp_path" != hermes ] && [ "$_cfp_path" != codex-cli ]; then
         _cfp_effort="$(_cfp_claude_effort)"
         return 0
     fi
@@ -379,6 +378,11 @@ _cfp_launch_effort() {
         missing"$_cfp_el_tab"*)
             echo "critic-first-pass.sh: critics.json row '${_cfp_slug_arg:-$model}' ${_cfp_el#*"$_cfp_el_tab"}; every reviewer row must name one of none|minimal|low|medium|high|xhigh|max|ultra — refusing to run, the review depth would depend on the launch path" >&2
             return 2 ;;
+        unregistered)
+            if [ "$_cfp_path" = codex-cli ]; then
+                echo "critic-first-pass.sh: no registry row for '$model'; the codex CLI route needs the row's effort" >&2
+                return 2
+            fi ;;
     esac
 }
 
@@ -506,7 +510,7 @@ if [ "$diff_bytes" -gt "$CAP_BYTES" ] && [ -z "$verify_file" ]; then
 fi
 
 # shellcheck disable=SC2317,SC2329  # cleanup is invoked indirectly via trap (SC2329 = false-positive for trap-invoked functions)
-cleanup() { rm -f "${ranges_file:-}" "${headings_file:-}" "${newside_file:-}" "${ctx_ranges_file:-}" "${ctx_snap:-}" "${pf:-}" ${pf:+"$pf.sub-used"}; }
+cleanup() { rm -f "${ranges_file:-}" "${headings_file:-}" "${newside_file:-}" "${ctx_ranges_file:-}" "${ctx_snap:-}" "${pf:-}" ${pf:+"$pf.sub-used"}; [ -z "${_cx_base:-}" ] || rm -rf "$_cx_base"; }
 trap cleanup EXIT
 ranges_file="$(mktemp -t cfp-ranges.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
 headings_file="$(mktemp -t cfp-headings.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
@@ -787,6 +791,7 @@ _cfp_receipt_publish() {
 
 _cfp_receipt_tool_version() {
     _rv="$("$1" --version </dev/null 2>/dev/null | head -1)" || _rv=""  # swallow-ok: an unreadable version is recorded as null
+    _rv="${_rv#codex-cli }"
     _rv_re='^[0-9][0-9A-Za-z.+_-]{0,39}( \([A-Za-z ]{1,30}\))?$'
     [[ "$_rv" =~ $_rv_re ]] && printf '%s' "$_rv"
     return 0
@@ -1023,9 +1028,115 @@ _cfp_gemini_invoke() {
     return "$_gi_rc"
 }
 
+_cfp_codex_pem() {
+    awk -v perline="${1:-0}" '
+        {
+            if (perline) inkey = (perline == 2)
+            line = $0; out = ""; hit = 0
+            while (1) {
+                if (inkey) {
+                    if (!match(line, /-----END [A-Z0-9 _-]*PRIVATE KEY-----/)) { line = ""; break }
+                    line = substr(line, RSTART + RLENGTH); inkey = 0; hit = 1
+                } else {
+                    if (!match(line, /-----BEGIN [A-Z0-9 _-]*PRIVATE KEY-----/)) break
+                    out = out substr(line, 1, RSTART - 1) "[REDACTED-PEM-PRIVATE-KEY]"
+                    line = substr(line, RSTART + RLENGTH); inkey = 1; hit = 1
+                }
+            }
+            if (!inkey || out != "") { if (!hit || out line != "") print out line }
+        }'
+}
+
+_cfp_codex_scrub() {
+    _cfp_codex_pem "${1:-0}" | sed -E \
+        -e 's/[0-9]{8,10}:[A-Za-z0-9_-]{35}/[REDACTED]/g' \
+        -e 's#(Bearer|bearer) [A-Za-z0-9._~+/=-]{16,}#\1 [REDACTED]#g' \
+        -e 's/sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}/[REDACTED]/g' \
+        -e 's/AKIA[0-9A-Z]{16}/[REDACTED]/g' \
+        -e 's/([Aa][Pp][Ii][_-]?[Kk]ey|[Tt]oken|[Ss]ecret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9._-]{12,}/\1=[REDACTED]/g' \
+        -e 's/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/[REDACTED]/g' \
+        -e 's/"(access|refresh|id)_token"[[:space:]]*:[[:space:]]*"[^"]*"/"\1_token": "[REDACTED]"/g' \
+        -e 's/OPENAI_API_KEY=[^[:space:]]+/OPENAI_API_KEY=[REDACTED]/g' \
+        -e 's/gh[pousr]_[A-Za-z0-9]{36,}/[REDACTED]/g' \
+        -e 's/github_pat_[A-Za-z0-9_]{22,}/[REDACTED]/g'
+}
+
+_cfp_codex_unecho() {
+    awk 'function bare(s) { sub(/^[[:space:]>|]*/, "", s); return s }
+        NR == FNR { echoed[bare($0)] = 1; next }
+        !(bare($0) in echoed)' <(awk 1 "$pf"; _cfp_codex_scrub 1 < "$pf"; _cfp_codex_scrub 2 < "$pf") -
+}
+
+_cfp_codex_relay() {
+    [ -s "$1" ] || return 0
+    _cr_banner="$(grep -n -m1 '^OpenAI Codex v' "$1" | cut -d: -f1)"
+    _cr_prelines='$'
+    [ -z "$_cr_banner" ] || _cr_prelines="$((_cr_banner - 1))"
+    {
+        if [ "$_cr_prelines" != 0 ]; then
+            sed -n "1,${_cr_prelines}p" "$1" | awk -v rc="$2" '
+                !/^dispatch-codex-exec\.sh: / { next }
+                $0 == "dispatch-codex-exec.sh: review sandbox probe ok" { print; next }
+                (rc == 2 || rc == 96 || rc == 127) && !/^dispatch-codex-exec\.sh: (WARN|NOTE) / { print }' | cut -c1-300
+        fi
+        if [ -n "$_cr_banner" ]; then
+            sed -n "$_cr_banner,\$p" "$1" | CR_MODEL="$model" awk '
+                /^--------$/ { n++; if (n == 2) exit; next }
+                n != 1 || !index($0, ": ") { next }
+                { k = substr($0, 1, index($0, ": ") - 1); v = substr($0, index($0, ": ") + 2) }
+                (k == "model" && v == ENVIRON["CR_MODEL"]) \
+                  || ((k == "provider" || k == "approval" || k == "reasoning effort") && v ~ /^[a-z][a-z_ -]*$/) \
+                  || (k == "sandbox" && (v == "read-only" || v == "workspace-write" || v == "danger-full-access" || v == "himmel-review")) {
+                    if (++c <= 5) print
+                }'
+            if [ "$2" -ne 0 ] || [ -z "$(printf '%s' "$3" | tr -d '[:space:]')" ]; then
+                _cr_n="$(wc -l < "$pf" | tr -d '[:space:]')"
+                [ -z "$(tail -c 1 "$pf")" ] || _cr_n=$((_cr_n + 1))
+                sed -n "$_cr_banner,\$p" "$1" | awk -v skip="$_cr_n" '
+                    echo_left > 0 { echo_left--; next }
+                    n >= 2 && !seen && $0 == "user" { seen = 1; echo_left = skip; next }
+                    /^--------$/ { n++; next }
+                    seen && NF' | _cfp_codex_scrub | _cfp_codex_unecho | tail -n 5 | cut -c1-300 | sed 's/^/critic-first-pass.sh: codex: /'
+            fi
+        fi
+    } | _cfp_codex_unecho | _cfp_codex_scrub >&2
+    return 0
+}
+
+_cfp_codex_invoke() {
+    _ck_ws="$_cx_root/ws.$_attempt"
+    _ck_err="$_cx_root/stderr.$_attempt"
+    mkdir -p "$_ck_ws" || { echo "critic-first-pass.sh: mktemp failed" >&2; return 1; }
+    if [ -n "$_cfp_rcpt_name" ]; then
+        _ck_passed="$(CFP_R_MODEL="$model" CFP_R_PROVIDER="$provider" CFP_R_EFFORT="$_cfp_effort" node -e '
+          const e = process.env;
+          process.stdout.write(JSON.stringify({ model: e.CFP_R_MODEL, provider: e.CFP_R_PROVIDER, effort: e.CFP_R_EFFORT || null, profile: null }));' 2>/dev/null)" || _ck_passed=""
+        _cfp_receipt_launch "$_cfp_rcpt_name" "$(_cfp_receipt_tool_version "${CODEX_BIN:-codex}")" "$_ck_passed" || return 2
+    fi
+    _ck_rc=0
+    _ck_out="$(CODEX_EXEC_TIMEOUT="$_cx_left" bash "${CFP_CODEX_DISPATCH:-$SCRIPT_DIR/../codex/dispatch-codex-exec.sh}" \
+        --review-scratch "$_ck_ws" --stdin-brief --model "$model" ${_cfp_effort:+--reasoning-effort "$_cfp_effort"} < "$pf" 2>"$_ck_err")" || _ck_rc=$?
+    if [ -n "$_cfp_rcpt_name" ]; then
+        case "$_ck_rc" in 2|96|127) _ck_sp=false ;; *) _ck_sp=true ;; esac
+        _cfp_receipt_launch_done "$_cfp_rcpt_name" "$_ck_sp" null null
+    fi
+    _cfp_codex_relay "$_ck_err" "$_ck_rc" "$_ck_out"
+    case "$_ck_rc" in
+        2|96|127) return "$_ck_rc" ;;
+        5) _ck_rc=1 ;;
+    esac
+    printf '%s\n' "$_ck_out" | _cfp_codex_scrub
+    return "$_ck_rc"
+}
+
+_cfp_codex_tail() {
+    printf 'critic-first-pass.sh: raw tail: [codex] %s\n' "$(printf '%s\n' "$1" | _cfp_codex_unecho | tr '\n' ' ' | tail -c 2000)" >&2
+}
+
 _cfp_invoke() {
     case "$provider" in claude-api|claude-subscription) _cfp_claude_invoke; return $? ;; esac
     case "$provider" in gemini-api) _cfp_gemini_invoke; return $? ;; esac
+    [ "$_cfp_path" != codex-cli ] || { _cfp_codex_invoke; return $?; }
     _ci_rc=0
     _cfp_hermes_invoke || _ci_rc=$?
     [ "$_ci_rc" -eq 5 ] && return 1
@@ -1053,6 +1164,10 @@ _cfp_raw_excerpt() {
 }
 
 _cfp_emit_raw_diag() {
+    if [ "$_cfp_path" = codex-cli ]; then
+        _cfp_codex_tail "$1"
+        return 0
+    fi
     _ced_ex="$(_cfp_raw_excerpt "$1")"
     printf 'critic-first-pass.sh: raw tail: %s\n' "$_ced_ex" >&2
     _ced_sig="$(first_signal_line "$2")"
@@ -1120,7 +1235,26 @@ _cfp_record_score() {
 _attempt=0
 raw=""
 rc=1
+_cx_root=""
+_cx_base=""
+if [ "$_cfp_path" = codex-cli ]; then
+    _cx_base="$(tmpdir)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
+    _cx_root="$_cx_base/cfp-codex.$$"
+    mkdir "$_cx_root" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
+fi
+_cx_t0=$SECONDS
 while [ "$_attempt" -lt 3 ]; do
+    if [ "$_cfp_path" = codex-cli ]; then
+        case "${CRITIC_MEMBER_BUDGET_SECS:-}" in
+            ''|*[!0-9]*|0) _cx_left="${CFP_CODEX_TIMEOUT_SECS:-200}" ;;
+            *) _cx_left=$(( 10#$CRITIC_MEMBER_BUDGET_SECS - (SECONDS - _cx_t0) - 15 ))
+               if [ "$_cx_left" -lt 30 ]; then
+                   [ "$_attempt" -eq 0 ] || break
+                   echo "critic-first-pass.sh: codex budget: ${_cx_left}s left, no attempt" >&2
+                   exit 1
+               fi ;;
+        esac
+    fi
     _attempt=$((_attempt + 1))
     if [ -n "$_cfp_rcpt_dir" ]; then
         _cfp_rcpt_name="$slug.$$.$_attempt"
@@ -1133,6 +1267,14 @@ while [ "$_attempt" -lt 3 ]; do
     [ "$provider" = gemini-api ] && [ "$rc" -eq 12 ] && exit 12
     [ "$provider" = claude-api ] && [ "$rc" -eq 10 ] && exit 10
     [ -e "$pf.sub-used" ] && exit 1
+    if [ "$_cfp_path" = codex-cli ]; then
+        [ "$rc" -eq 124 ] && exit 124
+        case "$rc" in
+            2|96|127)
+                echo "critic-first-pass.sh: codex dispatch refused (rc=$rc): codex did not run" >&2
+                exit 1 ;;
+        esac
+    fi
     if [ "$provider" = gemini-api ] && [ "$rc" -ne 0 ]; then
         [ "$rc" -eq 124 ] && exit 124
         break
@@ -1142,7 +1284,7 @@ while [ "$_attempt" -lt 3 ]; do
         break
     fi
     if [ "$_attempt" -lt 3 ]; then
-        echo "critic-first-pass.sh: empty/failed hermes response (attempt $_attempt/3) — retrying" >&2
+        echo "critic-first-pass.sh: empty/failed $_cfp_path response (attempt $_attempt/3) — retrying" >&2
         sleep 1
     fi
 done
@@ -1153,11 +1295,14 @@ if [ "$rc" -ne 0 ] || [ -z "$(printf '%s' "$raw" | tr -d '[:space:]')" ]; then
         printf '%s\n' "$raw" > "$log"
         echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. Raw output: $log" >&2
         _cfp_emit_raw_diag "$raw" "$log"
+    elif [ "$_cfp_path" = codex-cli ]; then
+        echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. mktemp failed" >&2
+        _cfp_codex_tail "$raw"
     else
         echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. mktemp failed; raw output follows on stderr:" >&2
         printf '%s\n' "$raw" >&2
     fi
-    _cfp_emit_gateway_remedy "$raw"
+    [ "$_cfp_path" = codex-cli ] || _cfp_emit_gateway_remedy "$raw"
     exit 1
 fi
 
@@ -1346,16 +1491,23 @@ if [ "$rc" -ne 0 ]; then
     if [ "$_cfp_up" -eq 1 ]; then
         [ -n "$log" ] && printf '%s\n' "$raw" > "$log"
         echo "critic-first-pass.sh: upstream error — the critic's provider returned an error, not a review; fail-open, proceed claude-only. If this is the only configured cross-model lane, the lane is down: retry when it recovers.${log:+ Raw output: $log}" >&2
-        _cfp_first="$(printf '%s\n' "$raw" | grep -m1 -v '^[[:space:]]*$' | cut -c1-300)"
-        _cfp_sig="$(first_signal_line "$log")"
-        if [ -n "$_cfp_sig" ] && [ "$_cfp_sig" != "$_cfp_first" ]; then
-            echo "critic-first-pass.sh: raw signal: $_cfp_sig" >&2
+        if [ "$_cfp_path" = codex-cli ]; then
+            _cfp_codex_tail "$raw"
+        else
+            _cfp_first="$(printf '%s\n' "$raw" | grep -m1 -v '^[[:space:]]*$' | cut -c1-300)"
+            _cfp_sig="$(first_signal_line "$log")"
+            if [ -n "$_cfp_sig" ] && [ "$_cfp_sig" != "$_cfp_first" ]; then
+                echo "critic-first-pass.sh: raw signal: $_cfp_sig" >&2
+            fi
+            printf 'critic-first-pass.sh: raw tail: %s\n' "$_cfp_first" >&2
         fi
-        printf 'critic-first-pass.sh: raw tail: %s\n' "$_cfp_first" >&2
     elif [ -n "$log" ]; then
         printf '%s\n' "$raw" > "$log"
         echo "critic-first-pass.sh: malformed output — fail-open, proceed claude-only. Raw output: $log" >&2
         _cfp_emit_raw_diag "$raw" "$log"
+    elif [ "$_cfp_path" = codex-cli ]; then
+        echo "critic-first-pass.sh: malformed output — fail-open, proceed claude-only. mktemp failed" >&2
+        _cfp_codex_tail "$raw"
     else
         echo "critic-first-pass.sh: malformed output — fail-open, proceed claude-only. mktemp failed; raw output follows on stderr:" >&2
         printf '%s\n' "$raw" >&2

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/eval/review-panel/test-review-panel.sh - suite for the review-panel
 # recall eval: fixture/key integrity, the seed-leak lint, the
 # finding parser + matcher on canned critic outputs, the eval-runs row, and
@@ -621,10 +622,11 @@ prun pfhold rq-pfhold --critics codex; rc2=$?
 eq "request: an answer that asks profile himmel_agent and passes default exits 2 with 'no panel call made' and the stub panel is never called; one that passes the asked profile is accepted" \
   "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfmiss.txt"):$pf_called:$rc2" "2:1:never:0"
 mkdir -p "$TMP/hh-none" "$TMP/hh-has/profiles/himmel_agent"
-HERMES_HOME="$TMP/hh-none" prun realcfp rq-pfreal-miss --critics codex; rc=$?
+regmod base-openrouter.json 'r["provider"]="openrouter"; r["route_provider"]="openrouter"'
+HERMES_HOME="$TMP/hh-none" CRITICS_BASE_JSON="$TMP/base-openrouter.json" prun realcfp rq-pfreal-miss --critics codex; rc=$?
 eq "request: the real launcher with the himmel_agent profile absent from the hermes home is refused with exit 2 before the stub panel is called" \
   "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfreal-miss.txt"):$(called)" "2:1:never"
-HERMES_HOME="$TMP/hh-has" prun realcfp rq-pfreal-has --critics codex; rc=$?
+HERMES_HOME="$TMP/hh-has" CRITICS_BASE_JSON="$TMP/base-openrouter.json" prun realcfp rq-pfreal-has --critics codex; rc=$?
 eq "request: the real launcher with the himmel_agent profile under the hermes home is accepted" "$rc" "0"
 prun . rq-pathtwice --critics codex --path codex=hermes --path codex=claude-cli; rc=$?
 eq "request: two --path pins for one critic exit 2 naming the slug and the stub panel is never called" \
@@ -848,9 +850,9 @@ eq "jobs T8: every case refused, --jobs 1: the first 3 cases ran 3 times, the re
   "$rc:$(calls t8 case-01)$(calls t8 case-02)$(calls t8 case-03)$(calls t8 case-04)$(calls t8 case-05)" "0:33311"
 eq "jobs T8: one breaker line, and the latch file" "$(rlog t8 | grep -c ' breaker: '):$([ -e "$JD/t8-out/.admit-breaker" ] && echo latched)" "1:latched"
 jstate t8a; jfile t8a refuse-all 99
-for c in 1 2 3 4 5 6; do jfile t8a delay-case-0$c 1; done
+for c in 1 2 3 4 5 6; do jfile t8a delay-case-0"$c" 1; done
 jrun t8a --only case-01,case-02,case-03,case-04,case-05,case-06 --jobs 2; rc=$?
-tot=0; for c in 1 2 3 4 5 6; do tot=$((tot + $(calls t8a case-0$c))); done
+tot=0; for c in 1 2 3 4 5 6; do tot=$((tot + $(calls t8a case-0"$c"))); done
 eq "jobs T8b: --jobs 2, 6 cases all refused: at most (3 + K - 1) x 2 = 8 extra calls, one breaker line" \
   "$rc:$([ $((tot - 6)) -le 8 ] && echo bounded):$(rlog t8a | grep -c ' breaker: ')" "0:bounded:1"
 eq "jobs T8b: after the breaker line only cases that already passed their check log anything" \
@@ -867,8 +869,8 @@ jdrive() {
   done
 }
 jstate t8b
-for c in 1 2 3 4 5 6 7; do jstate t8b hold-case-0$c; done
-for c in 1 3 4 5 7; do jfile t8b refuse-case-0$c 99; done
+for c in 1 2 3 4 5 6 7; do jstate t8b hold-case-0"$c"; done
+for c in 1 3 4 5 7; do jfile t8b refuse-case-0"$c" 99; done
 jrun t8b --only case-01,case-02,case-03,case-04,case-05,case-06,case-07 --jobs 2 & jp=$!
 t8b_log="$JD/t8b-out/admission-reruns.log"; t8b_streak="$JD/t8b-out/.admit-final-streak"
 jwaitlog() { local i=0; while ! grep -q -e "$1" "$t8b_log" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done; }
@@ -888,7 +890,7 @@ jwaitempty
 jdrive t8b case-07:1
 wait "$jp"; rc=$?
 eq "jobs T8b: interleaved: an unrefused case resets the streak, the third final in a row latches, a later unrefused case never un-latches" \
-  "$rc:$(for c in 1 2 3 4 5 6 7; do printf '%s' "$(calls t8b case-0$c)"; done):$(rlog t8b | grep -c ' breaker: '):$([ -e "$JD/t8b-out/.admit-breaker" ] && echo latched):$(wc -c < "$JD/t8b-out/.admit-final-streak" | tr -d ' ')" "0:3133311:1:latched:0"
+  "$rc:$(for c in 1 2 3 4 5 6 7; do printf '%s' "$(calls t8b case-0"$c")"; done):$(rlog t8b | grep -c ' breaker: '):$([ -e "$JD/t8b-out/.admit-breaker" ] && echo latched):$(wc -c < "$JD/t8b-out/.admit-final-streak" | tr -d ' ')" "0:3133311:1:latched:0"
 jstate q4 stop-first; jfile q4 refuse-case-01 99
 jrun q4 --only case-01 --jobs 1; rc=$?
 eq "jobs Q4: a stop marker made during the first call ends the case: one call, no re-run logged" "$rc:$(calls q4 case-01):$(rlog q4 | wc -l | tr -d ' ')" "0:1:0"
@@ -985,6 +987,7 @@ fixture_repo() {
   mkdir -p "$d/scripts/eval/review-panel/key" "$d/scripts/eval/review-panel/fixtures" "$d/scripts/eval/lib" "$d/scripts/cr" "$d/scripts/lib"
   cp "$e/run.sh" "$e/score.py" "$e/adjudication.py" "$e/cbs.txt" "$d/scripts/eval/review-panel/"
   cp "$s/scripts/lib/critics-config.sh" "$s/scripts/lib/kill-tree.sh" "$d/scripts/lib/"
+  if [ -f "$s/scripts/lib/worktree-prune-scoped.sh" ]; then cp "$s/scripts/lib/worktree-prune-scoped.sh" "$d/scripts/lib/"; fi
   python3 -c 'import json,shutil,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-") and not v.get("base")}; json.dump(k, open(sys.argv[2], "w")); [shutil.copy("%s/%s.patch" % (sys.argv[3], c), sys.argv[4]) for c in k["cases"]]' "$e/key/seeds.json" "$d/scripts/eval/review-panel/key/seeds.json" "$e/fixtures" "$d/scripts/eval/review-panel/fixtures"
   cp "$s/scripts/eval/lib/"*.py "$d/scripts/eval/lib/"; cp "$s/scripts/eval/feedback-rules.json" "$d/scripts/eval/"
   cp "$s/scripts/cr/critics.json" "$d/scripts/cr/critics.json"
@@ -1284,7 +1287,7 @@ eq "I5 control: the new runner over \$RN, whose panel writes no attempt file, sc
 WF="$TMP/wf"; mkdir -p "$WF/home/hermes-agent/hermes_cli" "$WF/home/profiles/himmel_agent"
 WPY=no; if python3 -m venv --without-pip "$WF/venv" >/dev/null 2>&1; then WPY=yes; fi
 eq "writers to fold: a python3 that can make a venv is here (the row is never skipped)" "$WPY" "yes"
-cp "$RUSAGE" "$WF/usage.json"; printf '%s\n' "$ROOT/scripts/cr/critic-first-pass.sh" > "$WF/cfp"
+python3 -c 'import json,sys; u=json.load(open(sys.argv[1])); u["provider"]="openrouter"; json.dump(u, open(sys.argv[2], "w"))' "$RUSAGE" "$WF/usage.json"; printf '%s\n' "$ROOT/scripts/cr/critic-first-pass.sh" > "$WF/cfp"
 printf '__version__ = "9.8.7"\n' > "$WF/home/hermes-agent/hermes_cli/__init__.py"
 cat > "$WF/home/hermes-agent/hermes_cli/main.py" <<'PY'
 import os, shutil, sys
@@ -1310,8 +1313,8 @@ echo "$?" > "$d/cfp.rc"
 printf 'panel-availability: codex ok responding-model(%s)\n' "$model" >&2
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOF
-REVIEW_PANEL_CMD="$WF/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-wf" bash "$RUN" --out "$TMP/run-wf" --fixtures "$FIX" --key "$KEY" --no-ledger --only case-01 --critics codex >"$TMP/run-wf.txt" 2>&1; rc=$?
-eq "writers to fold: a sweep whose stand-in panel runs the real critic-first-pass.sh and the real invoke.sh folds one finished attempt for codex and scores with no reason of this plan's list" \
+CRITICS_BASE_JSON="$TMP/base-openrouter.json" REVIEW_PANEL_CMD="$WF/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-wf" bash "$RUN" --out "$TMP/run-wf" --fixtures "$FIX" --key "$KEY" --no-ledger --only case-01 --critics codex >"$TMP/run-wf.txt" 2>&1; rc=$?
+eq "writers to fold: a sweep whose stand-in panel runs the real critic-first-pass.sh and the real invoke.sh on a hermes provider folds one finished attempt for codex and scores with no reason of this plan's list" \
   "$rc:$(cat "$WF/cfp.rc" 2>&1):$(pyscore 'o=sys.argv[3]; m=score.read_manifest(o); a=[x for c in m["cases"]["case-01"]["launches"] for x in c["attempts"]]; r=a[0]["receipt"]; q=m["critics"][0]["requested"]; f=score.json.load(open(sys.argv[4])); print(len(a), a[0]["state"], r["spawned"], r["passed"]["effort"] == q["effort"], r["reported"]["model"] == f["model"], r["usage"]["total_tokens"] == f["total_tokens"], score.run_config(m)["reasons"])' "$TMP/run-wf" "$RUSAGE")" \
   "0:0:1 finished True True True True []"
 

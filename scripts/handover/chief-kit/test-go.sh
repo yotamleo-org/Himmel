@@ -20,6 +20,9 @@
 # Platform guard: POSIX bash 3.2+.
 KP=HIMMEL
 set -uo pipefail
+# shellcheck source=scripts/lib/portable-timeout.sh
+# shellcheck disable=SC1091
+. "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
 
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091

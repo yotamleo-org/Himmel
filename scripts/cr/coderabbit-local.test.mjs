@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { allHimmelOrigins, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
+import { allHimmelOrigins, branchExists, classifyCheckout, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -114,6 +114,153 @@ test('a live lock holder refuses; a dead one is reclaimed', () => {
   assert.equal(f.calls().length, 0);
   writeFileSync(join(f.opts.stateDir, 'review.lock'), String(spawnSync('true').pid));
   assert.equal(run(f.opts).outcome, 'completed');
+});
+
+const deadPid = () => spawnSync('true').pid;
+
+function snapshot(repo, stateDir, pid) {
+  const tag = `${sh(repo, 'rev-parse', 'HEAD').slice(0, 12)}-${pid}-1`;
+  const dir = join(stateDir, `snapshot-${tag}`);
+  const branch = `coderabbit-local/${tag}`;
+  mkdirSync(stateDir, { recursive: true });
+  sh(repo, 'worktree', 'add', '-q', '-b', branch, dir);
+  return { dir, branch };
+}
+
+const hasBranch = (repo, branch) => sh(repo, 'branch', '--list', branch) !== '';
+
+test('the lock holder reaps dead-PID snapshot worktrees, husks and their branches', () => {
+  const f = fixture();
+  const pid = deadPid();
+  const own = snapshot(f.repo, f.opts.stateDir, pid);
+  const other = fixture();
+  const foreign = snapshot(other.repo, f.opts.stateDir, deadPid());
+  const husk = join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-2`);
+  mkdirSync(join(husk, 'sub'), { recursive: true });
+  const bystander = 'coderabbit-local/unrelated';
+  sh(f.repo, 'branch', bystander);
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const [repo, { dir, branch }] of [[f.repo, own], [other.repo, foreign]]) {
+    assert.equal(existsSync(dir), false, dir);
+    assert.equal(hasBranch(repo, branch), false, branch);
+    assert.equal(sh(repo, 'worktree', 'list').split('\n').length, 1);
+  }
+  assert.equal(existsSync(husk), false);
+  assert.equal(hasBranch(f.repo, bystander), true);
+});
+
+test('a live-PID or still-held snapshot and its branch are preserved', async () => {
+  const f = fixture();
+  const kept = [snapshot(f.repo, f.opts.stateDir, process.pid), snapshot(f.repo, f.opts.stateDir, 1)];
+  let child;
+  if (process.platform === 'linux') {
+    const busy = snapshot(f.repo, f.opts.stateDir, deadPid());
+    child = spawn('sleep', ['60'], { cwd: busy.dir, stdio: 'ignore' });
+    await new Promise((done) => child.on('spawn', done));
+    kept.push(busy);
+  }
+  try {
+    assert.equal(run(f.opts).outcome, 'completed');
+    for (const { dir, branch } of kept) {
+      assert.equal(existsSync(join(dir, 'a.txt')), true, dir);
+      assert.equal(hasBranch(f.repo, branch), true, branch);
+    }
+  } finally {
+    child?.kill();
+  }
+});
+
+test('symlinks, non-snapshot entries and plain files in the state directory are preserved', () => {
+  const f = fixture();
+  const pid = deadPid();
+  const outside = join(f.top, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'keep'), 'x\n');
+  mkdirSync(f.opts.stateDir, { recursive: true });
+  const link = join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-1`);
+  symlinkSync(outside, link);
+  const file = join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-2`);
+  writeFileSync(file, 'x\n');
+  const others = ['notes', `snapshot-..-${pid}-1`, `snapshot-0123456789ab-${pid}-3.bak`].map((name) => join(f.opts.stateDir, name));
+  others.forEach((dir) => mkdirSync(dir));
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const path of [join(outside, 'keep'), link, file, ...others]) assert.equal(existsSync(path), true, path);
+});
+
+test('an unusable PID in a snapshot name counts as alive', () => {
+  const f = fixture();
+  mkdirSync(f.opts.stateDir, { recursive: true });
+  const dirs = ['99999999999999', '2147483648', '0'].map((pid) => join(f.opts.stateDir, `snapshot-0123456789ab-${pid}-1`));
+  dirs.forEach((dir) => mkdirSync(dir));
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const dir of dirs) assert.equal(existsSync(dir), true, dir);
+});
+
+test('a snapshot whose owning repository cannot be found is kept and logged', () => {
+  const f = fixture();
+  const dir = join(f.opts.stateDir, `snapshot-0123456789ab-${deadPid()}-1`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '.git'), `gitdir: ${join(f.top, 'missing')}\n`);
+  writeFileSync(join(dir, 'keep'), 'x\n');
+  const logged = [];
+  const write = process.stderr.write;
+  process.stderr.write = (text) => { logged.push(String(text)); return true; };
+  try {
+    assert.equal(run(f.opts).outcome, 'completed');
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.equal(existsSync(join(dir, 'keep')), true);
+  assert.match(logged.join(''), /could not reap snapshot-0123456789ab-\d+-1: cannot find the repository/);
+});
+
+test('a branch lookup that fails is an error, not an absent branch', () => {
+  const f = fixture();
+  sh(f.repo, 'branch', 'coderabbit-local/here');
+  assert.equal(branchExists(f.repo, 'coderabbit-local/here'), true);
+  assert.equal(branchExists(f.repo, 'coderabbit-local/absent'), false);
+  assert.throws(() => branchExists(f.top, 'coderabbit-local/here'), /cannot look up/);
+});
+
+test('a registered snapshot under a path with a newline is not taken for a husk', () => {
+  const f = fixture();
+  const stateDir = join(f.top, 'sta\nte');
+  const locked = snapshot(f.repo, stateDir, deadPid());
+  sh(f.repo, 'worktree', 'lock', locked.dir);
+  assert.equal(run({ ...f.opts, stateDir }).outcome, 'completed');
+  assert.equal(existsSync(join(locked.dir, 'a.txt')), true);
+  assert.equal(hasBranch(f.repo, locked.branch), true);
+});
+
+test('a symlinked state directory is never reaped through', () => {
+  const f = fixture();
+  const real = join(f.top, 'real-state');
+  const dead = snapshot(f.repo, real, deadPid());
+  symlinkSync(real, f.opts.stateDir);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(join(dead.dir, 'a.txt')), true);
+  assert.equal(hasBranch(f.repo, dead.branch), true);
+});
+
+test('an unregistered husk is removed but a same-named branch of this repository is kept', () => {
+  const f = fixture();
+  const tag = `0123456789ab-${deadPid()}-1`;
+  const branch = `coderabbit-local/${tag}`;
+  sh(f.repo, 'branch', branch);
+  const husk = join(f.opts.stateDir, `snapshot-${tag}`);
+  mkdirSync(husk, { recursive: true });
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(husk), false);
+  assert.equal(hasBranch(f.repo, branch), true);
+});
+
+test('a snapshot that cannot be removed is kept and does not mask the review', () => {
+  const f = fixture();
+  const locked = snapshot(f.repo, f.opts.stateDir, deadPid());
+  sh(f.repo, 'worktree', 'lock', locked.dir);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(existsSync(locked.dir), true);
+  assert.equal(hasBranch(f.repo, locked.branch), true);
 });
 
 test('a dirty or untracked checkout sends nothing', () => {

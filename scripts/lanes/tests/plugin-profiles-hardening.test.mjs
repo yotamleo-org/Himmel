@@ -94,10 +94,10 @@ test('input 3a: an alternate CLAUDE_CONFIG_DIR whose installPath points into the
   const home = makeTmpDir('pp-harden-alt-');
   const cwd = makeTmpDir('pp-harden-cwd-');
   const shared = join(home, '.claude', 'plugins');
-  put(join(home, '.claude-codex', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(shared, 'cache', 'm', 'a', '1') }] } });
-  put(join(home, '.claude-codex', 'plugins', 'known_marketplaces.json'), { m: { installLocation: join(shared, 'marketplaces', 'm') } });
+  put(join(home, '.claude-openrouter', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(shared, 'cache', 'm', 'a', '1') }] } });
+  put(join(home, '.claude-openrouter', 'plugins', 'known_marketplaces.json'), { m: { installLocation: join(shared, 'marketplaces', 'm') } });
   const r = spawnSync(process.execPath, [cli, 'bare', '--mcp-config'], {
-    encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude-codex') },
+    encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude-openrouter') },
   });
   assert.equal(r.status, 0, r.stderr);
 });

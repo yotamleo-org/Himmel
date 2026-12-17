@@ -742,7 +742,7 @@ assert_has "$out" "no handover registry entry" "bucket unresolvable (no matching
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "bucket unresolvable (no matching entry): state file untouched"
 
-echo "== test: registry path matching is case-SENSITIVE off Windows =="
+echo "== test: registry path matching is case-SENSITIVE on a case-sensitive FS =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -750,10 +750,6 @@ before=$(cat "$state/himmel-state/last_seen.json")
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
 jq -n --arg path "$state/EMPTY-ROOT" '{repos: {himmel: {path: $path, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
 out=$(run_watch "$state" 2>&1); rc=$?
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*)
-    assert_eq 10 "$rc" "case-only path difference: Windows still matches (case-insensitive FS)" ;;
-  *)
     if [ -d "$state/EMPTY-ROOT" ]; then
       assert_eq 10 "$rc" "case-only path difference: matched on a case-insensitive FS (identity compare)"
     else
@@ -761,8 +757,7 @@ case "$(uname -s)" in
       assert_has "$out" "no handover registry entry" "case-only path difference: names the mismatch"
       after=$(cat "$state/himmel-state/last_seen.json")
       assert_eq "$before" "$after" "case-only path difference: state file untouched"
-    fi ;;
-esac
+    fi
 
 echo "== test: registry entry that is a symlink to the checkout matches by identity =="
 state=$(new_scratch)

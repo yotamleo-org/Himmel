@@ -21,12 +21,12 @@ hours()    { echo $((NOW - $1 * 3600)); }
 . "$HERE/job-status.sh"
 job_status_write demo 0 ok
 contains "1 the writer leaves one complete json file" "$(jq -r '"\(.exit_code) \(.status)"' "$HIMMEL_JOBS_DIR/demo.json")" "0 ok"
-contains "1 no temp file is left behind" "$(find "$HIMMEL_JOBS_DIR" -mindepth 1 -printf "%f\n" | sort | tr '\n' ' ')" "demo.json "
+contains "1 no temp file is left behind" "$(find "$HIMMEL_JOBS_DIR" -mindepth 1 | sed 's#.*/##' | sort | tr '\n' ' ')" "demo.json "
 first=$(jq -r .last_success_ts "$HIMMEL_JOBS_DIR/demo.json")
 job_status_write demo 3 failed rc-3
 contains "1 a failed run keeps the previous success time" "$(jq -r '"\(.exit_code) \(.last_success_ts == '"$first"') \(.error_code)"' "$HIMMEL_JOBS_DIR/demo.json")" "3 true rc-3"
 job_status_write 'bad/name' 0 ok
-contains "1 an unsafe job name writes nothing" "$(find "$HIMMEL_JOBS_DIR" -mindepth 1 -printf "%f\n" | sort | tr '\n' ' ')" "demo.json "
+contains "1 an unsafe job name writes nothing" "$(find "$HIMMEL_JOBS_DIR" -mindepth 1 | sed 's#.*/##' | sort | tr '\n' ' ')" "demo.json "
 
 rm -f "$HIMMEL_JOBS_DIR"/*.json
 out=$(doctor C134)
@@ -134,6 +134,6 @@ lacks "6 two failures do not FAIL" "$(doctor C138)" "refresh failed"
 
 unset HIMMEL_JOBS_DIR
 job_status_write defdir 0 ok
-contains "1 the jobs dir follows HIMMEL_STATE_DIR when HIMMEL_JOBS_DIR is unset" "$(find "$HIMMEL_STATE_DIR/jobs" -name "*.json" -printf "%f\n")" "defdir.json"
+contains "1 the jobs dir follows HIMMEL_STATE_DIR when HIMMEL_JOBS_DIR is unset" "$(find "$HIMMEL_STATE_DIR/jobs" -name "*.json" | sed 's#.*/##')" "defdir.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

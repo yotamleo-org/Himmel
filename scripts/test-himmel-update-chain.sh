@@ -238,7 +238,6 @@ claude_ok_6="$TMP/claude-ok-test6"; make_claude_stub "$claude_ok_6" 0
 fake_home_6="$TMP/fake-home-test6"; mkdir -p "$fake_home_6"
 xdg_state_6="$TMP/xdg-parent-test6/state"
 mode_of() {
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "$2"; return ;; esac
     stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
 }
 update_6() {

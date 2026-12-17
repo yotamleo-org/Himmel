@@ -12,12 +12,8 @@ PY="$(command -v python3 || command -v python)" || { echo "SKIP: no python"; exi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/hermes/agent-hooks"
 H="$TMP/hermes"
-if command -v cygpath >/dev/null 2>&1; then H="$(cygpath -m "$TMP/hermes")"; fi
 export HERMES_HOME="$H"
 
-wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
-GUARD="$(wp "$GUARD")"
-WIRE="$(wp "$WIRE")"
 
 export GH_CMD="$TMP/no-such-gh-binary"
 unset HERMES_EXTERNAL_WRITES_OK
@@ -103,9 +99,9 @@ printf 'ref: refs/heads/main\n'   > "$TMP/mainrepo/.git/HEAD"
 printf 'ref: refs/heads/feat/x\n' > "$TMP/featrepo/.git/HEAD"
 printf 'ref: refs/heads/master\n' > "$TMP/mastrepo/.git/HEAD"
 printf 'ref: refs/heads/master\n' > "$TMP/mast (x86)repo/.git/HEAD"
-MR="$(wp "$TMP/mainrepo")"; FR="$(wp "$TMP/featrepo")"; MASTR="$(wp "$TMP/mastrepo")"
-MASTRP="$(wp "$TMP/mast (x86)repo")"
-TMPW="$(wp "$TMP")"
+MR="$TMP/mainrepo"; FR="$TMP/featrepo"; MASTR="$TMP/mastrepo"
+MASTRP="$TMP/mast (x86)repo"
+TMPW="$TMP"
 
 echo "== parity_guard: terminal classes =="
 g "git commit"     allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m x\",\"cwd\":\"$FR\"}}"
@@ -663,7 +659,7 @@ unset TERMINAL_CWD
 echo "== parity_guard: block-merged-pr-commit parity =="
 mkdir -p "$TMP/shiprepo/.git"
 printf 'ref: refs/heads/feat/shipped\n' > "$TMP/shiprepo/.git/HEAD"
-SR="$(wp "$TMP/shiprepo")"
+SR="$TMP/shiprepo"
 export PARITY_GUARD_GH_RESULT=1
 g "git commit on merged-PR branch refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m x\",\"cwd\":\"$SR\"}}"
 export PARITY_GUARD_GH_RESULT=0
@@ -712,39 +708,39 @@ echo "== parity_guard: PHI / data-egress fence =="
 mkdir -p "$TMP/vault/sub" "$TMP/phi/case" "$TMP/repo" "$TMP/denyroot/pt"
 : > "$TMP/vault/.salus"
 CFG="$TMP/glmcfg"; mkdir -p "$CFG"
-printf '%s\n' "$(wp "$TMP/phi")" > "$CFG/phi-roots"
-printf '%s\n' "$(wp "$TMP/denyroot")" > "$CFG/egress-denylist"
-CFG_W="$(wp "$CFG")"; export CLAUDE_GLM_CONFIG_DIR="$CFG_W"
-WV="$(wp "$TMP/vault")"
+printf '%s\n' "$TMP/phi" > "$CFG/phi-roots"
+printf '%s\n' "$TMP/denyroot" > "$CFG/egress-denylist"
+CFG_W="$CFG"; export CLAUDE_GLM_CONFIG_DIR="$CFG_W"
+WV="$TMP/vault"
 g ".salus write refused (ancestor walk)" block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$WV/sub/note.md\"}}"
 export TERMINAL_CWD="$WV"
 g ".salus relative write via TERMINAL_CWD refused" block '{"tool_name":"write_file","tool_input":{"path":"sub/note.md"}}'
 unset TERMINAL_CWD
 g ".salus read refused"        block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$WV/patient.md\"}}"
 g ".salus search refused"      block "{\"tool_name\":\"search_files\",\"tool_input\":{\"path\":\"$WV\"}}"
-g "phi-roots descendant refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/phi/case")/pt.md\"}}"
-g "non-PHI write still allowed" allow "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/repo")/foo.sh\"}}"
+g "phi-roots descendant refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$TMP/phi/case/pt.md\"}}"
+g "non-PHI write still allowed" allow "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$TMP/repo/foo.sh\"}}"
 g "terminal .salus ref refused" block '{"tool_name":"terminal","tool_input":{"command":"cat /data/.salus/pt.md"}}'
-g "egress-denylist descendant refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/denyroot/pt")/x.md\"}}"
+g "egress-denylist descendant refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$TMP/denyroot/pt/x.md\"}}"
 g "delete under .salus refused" block "{\"tool_name\":\"delete_file\",\"tool_input\":{\"path\":\"$WV/old.md\"}}"
 mkdir -p "$TMP/vault2"
 : > "$TMP/vault2/.salus-profile"
-WV2="$(wp "$TMP/vault2")"
+WV2="$TMP/vault2"
 g ".salus-profile-only write refused" block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$WV2/note.md\"}}"
-PHI_W="$(wp "$TMP/phi")"
+PHI_W="$TMP/phi"
 g "terminal phi-root ref refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"grep x $PHI_W/case/pt.md\"}}"
 if ln -s "$TMP/vault/sub" "$TMP/lnk" 2>/dev/null && [ -L "$TMP/lnk" ]; then
-  g "symlink into .salus refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/lnk")/pt.md\"}}"
+  g "symlink into .salus refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$TMP/lnk/pt.md\"}}"
 else
   echo "  skip: symlink into .salus (no real symlink support here)"
 fi
 mkdir -p "$TMP/glmcfg_bad/phi-roots"
-CFGBAD_W="$(wp "$TMP/glmcfg_bad")"; export CLAUDE_GLM_CONFIG_DIR="$CFGBAD_W"
-g "unreadable list -> fail closed" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/anywhere")/ok.md\"}}"
+CFGBAD_W="$TMP/glmcfg_bad"; export CLAUDE_GLM_CONFIG_DIR="$CFGBAD_W"
+g "unreadable list -> fail closed" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$TMP/anywhere/ok.md\"}}"
 unset CLAUDE_GLM_CONFIG_DIR
 
 echo "== parity_guard: engine external-write fence (write-fence half) =="
-mkdir -p "$TMP/glmcfg_empty"; EMPTY_W="$(wp "$TMP/glmcfg_empty")"; export CLAUDE_GLM_CONFIG_DIR="$EMPTY_W"
+mkdir -p "$TMP/glmcfg_empty"; EMPTY_W="$TMP/glmcfg_empty"; export CLAUDE_GLM_CONFIG_DIR="$EMPTY_W"
 g "push refused (no signal, fail-closed)"   block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 g "git.exe push refused"                    block '{"tool_name":"terminal","tool_input":{"command":"git.exe push origin main"}}'
 g "git remote set-url refused"              block '{"tool_name":"terminal","tool_input":{"command":"git remote set-url origin http://x"}}'
@@ -870,7 +866,7 @@ unset HERMES_EXTERNAL_WRITES_OK
 unset CLAUDE_GLM_CONFIG_DIR
 
 echo "== parity_guard: deny-escalation =="
-DENY_STATE="$(wp "$TMP/deny-state")"
+DENY_STATE="$TMP/deny-state"
 DENY_PAYLOAD='{"tool_name":"terminal","tool_input":{"command":"rm -rf build"}}'
 OTHER_DENY_PAYLOAD='{"tool_name":"terminal","tool_input":{"command":"git push --force"}}'
 
@@ -931,7 +927,7 @@ case "$out_after_allow" in
 esac
 
 echo "== wire_parity_guard: set (insert + replace) =="
-cfg="$(wp "$TMP/c1.yaml")"
+cfg="$TMP/c1.yaml"
 printf 'model:\n  default: gpt-5.5\nhooks: {}\nsecurity:\n  redact_secrets: true\n' > "$cfg"
 "$PY" "$WIRE" set "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 if grep -q "parity_guard.py" "$cfg" && grep -q "pre_tool_call" "$cfg" && grep -q "redact_secrets" "$cfg" && grep -qxF "  - matcher: .*" "$cfg"; then

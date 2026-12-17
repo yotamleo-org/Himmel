@@ -78,7 +78,6 @@ summary() {
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/graph-refresh-test.XXXXXX") || { echo "test: mktemp failed" >&2; exit 1; }
 TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 echo "test: TMP_ROOT=$TMP_ROOT"
 
 export CLAUDE_GLM_CONFIG_DIR="$TMP_ROOT/phi-config"

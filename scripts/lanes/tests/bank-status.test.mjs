@@ -33,7 +33,7 @@ function fixtureRegistry(dir) {
   const path = join(dir, 'lanes.json');
   writeFileSync(path, JSON.stringify({ lanes: [
     { id: 'glm', label: 'GLM', class: 'impl', bestFor: 'bulk', effort: 'low', probe: { kind: 'always' }, quota: { bank: 'glm', accessPaths: [{ kind: 'subscription', windows: ['5h'] }], activeAccessPath: 0 } },
-    { id: 'claudex', label: 'claudex', class: 'impl', bestFor: 'implementation', effort: 'high', probe: { kind: 'always' }, quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }], activeAccessPath: 0 } },
+    { id: 'codex-t3-design', label: 'codex-t3-design', class: 'impl', bestFor: 'implementation', effort: 'high', probe: { kind: 'always' }, quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }], activeAccessPath: 0 } },
   ] }));
   return path;
 }
@@ -54,11 +54,11 @@ test('bank detail formatting makes measured and unmeasurable states explicit', (
   assert.equal(formatMeasured([{ window: 'weekly', usedPct: 14 }]), 'measured weekly used=14% free=86%');
   assert.equal(formatUnmeasurable('file missing'), 'unmeasurable reason="file missing"');
   const statuses = parseBankStatusOutput([
-    'claudex funded measured weekly used=14% free=86%',
+    'codex-t3-design funded measured weekly used=14% free=86%',
     'sonnet unknown unmeasurable reason="missing weekly window"',
     'codex-exec unknown unmeasurable reason="I/O timeout"',
   ].join('\n'));
-  assert.equal(formatBankAnnotation(statuses.get('claudex')), '[bank: weekly 14% used / 86% free]');
+  assert.equal(formatBankAnnotation(statuses.get('codex-t3-design')), '[bank: weekly 14% used / 86% free]');
   assert.equal(formatBankAnnotation(statuses.get('sonnet')), '[bank: unmeasurable — missing weekly window]');
   assert.equal(formatBankAnnotation(statuses.get('codex-exec')), '[bank: unmeasurable — I/O timeout]');
 });
@@ -97,7 +97,7 @@ test('bank-status CLI ignores retired GLM bank and reports Codex weekly headroom
     },
   });
   assert.doesNotMatch(out, /^glm /m);
-  assert.match(out, new RegExp(`^claudex funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
+  assert.match(out, new RegExp(`^codex-t3-design funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
 });
 
 test('bank-status CLI names an unreadable Codex bank instead of silently reporting unknown', { skip: BUN_SKIP }, () => {
@@ -107,7 +107,7 @@ test('bank-status CLI names an unreadable Codex bank instead of silently reporti
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: join(dir, 'missing.json') },
   });
-  assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+  assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
 });
 
 function glmLedgerLine({ usedPct, resetAt }) {
@@ -138,10 +138,13 @@ test('/lanes output surfaces limit structure, binding windows, and measured bank
       LANES_REGISTRY: registry,
       HIMMEL_QUOTA_GAUGE_LEDGER: ledger,
       CODEX_USAGE_CACHE: cache,
+      HOME: dir,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1',
+      HIMMEL_LANE_POLICY_PATH: join(dir, 'lane-policy.json'),
     },
   });
   assert.doesNotMatch(out, /GLM .*\[bank: 5h 2% used/);
-  assert.match(out, new RegExp(`claudex .*\\[access: subscription; windows: weekly; binds: weekly\\].*\\[bank: weekly 14% used / 86% free resets=${CODEX_RESETS_ISO}\\]`));
+  assert.match(out, new RegExp(`codex-t3-design .*\\[access: subscription; windows: weekly; binds: weekly\\].*\\[bank: weekly 14% used / 86% free resets=${CODEX_RESETS_ISO}\\]`));
 });
 
 test('bank probe surfaces an overlay-only quota bank instead of "no status returned"', () => {
@@ -343,7 +346,7 @@ test('the SHIPPED lanes.json stays guardable end-to-end against the reader contr
   for (const lane of ['codex-exec']) {
     assert.match(out, new RegExp(`^${lane} funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
   }
-  assert.doesNotMatch(out, /^(haiku|sonnet|opus|fable|glm|claudex|codex-exec) (unknown|spent) /m);
+  assert.doesNotMatch(out, /^(haiku|sonnet|opus|fable|glm|codex-t3-design|codex-exec) (unknown|spent) /m);
 });
 
 test('bank-status CLI: a stamped claude cache surfaces account/age/producer provenance', { skip: BUN_SKIP }, () => {
@@ -414,7 +417,7 @@ test('bank-status refreshes a STALE codex cache through the probe, once, and rep
   const dir = makeTmpDir('lane-bank-refresh-stale-');
   const cache = staleCodexCache(dir);
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}` });
-  assert.match(out, /^claudex funded measured weekly used=20% free=80% resets=/m);
+  assert.match(out, /^codex-t3-design funded measured weekly used=20% free=80% resets=/m);
   assert.ok(Date.parse(JSON.parse(readFileSync(cache, 'utf8')).capturedAt) > Date.now() - 60_000, 'cache was rewritten fresh');
 });
 
@@ -425,7 +428,7 @@ test('bank-status reads the CODEX_USAGE_* names and ignores the retired CODEX_BA
     CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}`,
     CODEX_BANK_CACHE: join(dir, 'absent.json'), CODEX_BANK_PROBE_CMD: join(dir, 'no-such-codex'),
   });
-  assert.match(out, /^claudex funded measured weekly used=20% free=80% resets=/m);
+  assert.match(out, /^codex-t3-design funded measured weekly used=20% free=80% resets=/m);
   assert.ok(Date.parse(JSON.parse(readFileSync(cache, 'utf8')).capturedAt) > Date.now() - 60_000, 'CODEX_USAGE_CACHE was rewritten fresh');
   const boxDir = makeTmpDir('lane-bank-refresh-usage-box-');
   const hang = runBankStatus(boxDir, {
@@ -439,7 +442,7 @@ test('bank-status reads the CODEX_USAGE_* names and ignores the retired CODEX_BA
 test('bank-status refreshes a MISSING codex cache through the probe', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-refresh-missing-');
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: join(dir, 'codex-bank.json'), CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}` });
-  assert.match(out, /^claudex funded measured weekly used=20% free=80%/m);
+  assert.match(out, /^codex-t3-design funded measured weekly used=20% free=80%/m);
 });
 
 test('bank-status stays unmeasurable within the time box when the probe HANGS', { skip: BUN_SKIP }, () => {
@@ -451,7 +454,7 @@ test('bank-status stays unmeasurable within the time box when the probe HANGS', 
     STUB_SILENT: '1',
     CODEX_USAGE_REFRESH_BOX_MS: '1500',
   });
-  assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache stale/m);
+  assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale/m);
   assert.ok(ms < 10_000, `bank-status took ${ms}ms with a 1500ms box`);
 });
 
@@ -461,9 +464,9 @@ test('bank-status stays unmeasurable when the probe FAILS, and does not re-probe
   const pidFile = join(dir, 'stub.pid');
   const env = { CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: join(dir, 'no-such-codex'), STUB_PID_FILE: pidFile };
   const first = runBankStatus(dir, env).out;
-  assert.match(first, /^claudex unknown unmeasurable reason="codex bank cache stale/m);
+  assert.match(first, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale/m);
   const second = runBankStatus(dir, { ...env, CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}` }).out;
-  assert.match(second, /^claudex unknown unmeasurable reason="codex bank cache stale/m);
+  assert.match(second, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale/m);
   assert.equal(existsSync(pidFile), false, 'probe was not re-run inside the backoff');
 });
 
@@ -480,8 +483,8 @@ test('bank-status: a concurrent caller waits for the active refresh instead of r
   const first = new Promise((resolve) => execFile('bun', [USAGE_STATUS], { encoding: 'utf8', env, timeout: 60_000 }, (_e, out) => resolve(out)));
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   const second = execFileSync('bun', [USAGE_STATUS], { encoding: 'utf8', env, timeout: 60_000 });
-  assert.match(second, /^claudex funded measured weekly used=20% free=80%/m);
-  assert.match(await first, /^claudex funded measured weekly used=20% free=80%/m);
+  assert.match(second, /^codex-t3-design funded measured weekly used=20% free=80%/m);
+  assert.match(await first, /^codex-t3-design funded measured weekly used=20% free=80%/m);
 });
 
 test('bank-status stays unmeasurable, without spinning, when the cache directory is unwritable', { skip: BUN_SKIP || process.getuid?.() === 0 }, () => {
@@ -495,7 +498,7 @@ test('bank-status stays unmeasurable, without spinning, when the cache directory
       CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}`,
       CODEX_USAGE_REFRESH_BOX_MS: '20000',
     }, 15_000);
-    assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache missing/m);
+    assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing/m);
     assert.ok(ms < 10_000, `bank-status took ${ms}ms against an unwritable cache dir`);
   } finally {
     chmodSync(roDir, 0o755);
@@ -505,5 +508,5 @@ test('bank-status stays unmeasurable, without spinning, when the cache directory
 test('bank-status does not refresh when CODEX_USAGE_CACHE is overridden without a probe command', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-refresh-seam-');
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: join(dir, 'missing.json') });
-  assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+  assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
 });

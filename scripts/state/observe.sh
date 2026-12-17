@@ -225,7 +225,7 @@ spool_count() {
     n_entries="${#e[@]}"; n_drops="${#d[@]}"
     entry_bytes=0
     if [ "$n_entries" -gt 0 ]; then
-        entry_bytes="$(find "${e[@]}" -type f -printf '%s\n' 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')"
+        entry_bytes="$(find "${e[@]}" -type f -exec cat {} + 2>/dev/null | wc -c | tr -d ' ')"
     fi
 }
 make_overflow() { ( set -C; : >"$spool/overflow" ) 2>/dev/null || true; }

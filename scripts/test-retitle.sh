@@ -71,7 +71,6 @@ refute_suggestion_ticket() {
 refute_out_has() { if grepq "$OUT" -F -- "$1"; then fail "$2" "unexpected: $1"; else pass "$2"; fi; }
 
 NONREPO=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then NONREPO=$(cygpath -m "$NONREPO"); fi
 if git -C "$NONREPO" rev-parse --abbrev-ref HEAD >/dev/null 2>&1; then
     echo "PRECONDITION FAILED: \$NONREPO ($NONREPO) is inside a git repo — cannot simulate not-a-git-repo"; exit 1
 fi

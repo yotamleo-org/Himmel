@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/hooks/check-cr-before-push.sh.
 #
 # The operator decision: pre-push CR is NOT exempted on
@@ -97,7 +98,7 @@ echo "TEST: handover/with state-only diff (markdown) -> no marker"
 git -C "$REPO" checkout -q -b handover/ACME-142-state-only
 mkdir -p "$REPO/handovers/$SLUG"
 echo "state" > "$REPO/handovers/$SLUG/state.md"
-git -C "$REPO" -c user.email=t@test.com -c user.name=test add handovers/$SLUG/state.md
+git -C "$REPO" -c user.email=t@test.com -c user.name=test add handovers/"$SLUG"/state.md
 git -C "$REPO" -c user.email=t@test.com -c user.name=test commit -q -m "handover: state"
 
 out=$(run_hook)
@@ -397,7 +398,7 @@ git -C "$REPO" checkout -q -b feat/mixed-docs-handover
 mkdir -p "$REPO/docs" "$REPO/handovers/$SLUG"
 echo "# m" > "$REPO/docs/mixed.md"
 echo "state2" > "$REPO/handovers/$SLUG/state2.md"
-git -C "$REPO" -c user.email=t@test.com -c user.name=test add docs/mixed.md handovers/$SLUG/state2.md
+git -C "$REPO" -c user.email=t@test.com -c user.name=test add docs/mixed.md handovers/"$SLUG"/state2.md
 git -C "$REPO" -c user.email=t@test.com -c user.name=test commit -q -m "docs+handover"
 
 out=$(run_hook)
@@ -2093,7 +2094,7 @@ FL_MAIN_HEAD="$FL_HEAD"
 FL_MARKER="$FL_REPO/.git/cr-pending/feat/fl-fast"
 FL_REC="$FL_REPO/.git/fast-local/$FL_HEAD.tsv"
 cp "$SCRIPT_DIR/../cr/anchor-handoff.sh" "$FL_ANCHOR/scripts/cr/"
-cp "$SCRIPT_DIR/../lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FL_ANCHOR/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/"{review-default-base,suite-semaphore,proc-tree,worktree-prune-scoped}.sh "$FL_ANCHOR/scripts/lib/"
 cp "$SCRIPT_DIR/../ci/suite-ledger.sh" "$FL_ANCHOR/scripts/ci/"
 cp "$FL_REPO/scripts/ci/tree-invariant-suites.txt" "$FL_ANCHOR/scripts/ci/"
 FL_SCRIPT="$FL_ANCHOR/scripts/cr/impacted-suites.sh"

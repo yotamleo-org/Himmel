@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/check-plugin-drift.sh.
 # Structural checks (no network needed) + one end-to-end run (uses network iff
 # gh is available; the script itself fail-opens when it isn't).
@@ -691,7 +692,7 @@ mkdir -p "$W5C/scripts/upstreams"; cp "$ROOT/scripts/upstreams/pin-scan.py" "$W5
 for f in /usr/bin/*; do
   b="$(basename "$f")"
   case "$b" in
-    sha256sum|sha256sum.exe|shasum|shasum.exe) continue ;;
+    sha256sum|shasum) continue ;;
   esac
   tool_link "$f" "$W5C/nosha/$b"
 done
@@ -952,7 +953,7 @@ W8="$(mktemp -d)"; mkdir -p "$W8/notimeout" "$W8/bin"
 for f in /usr/bin/*; do
   b="$(basename "$f")"
   case "$b" in
-    timeout|timeout.exe) continue ;;
+    timeout) continue ;;
   esac
   tool_link "$f" "$W8/notimeout/$b"
 done

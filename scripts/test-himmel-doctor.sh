@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2154  # failures is set by the sourced testlib
 # Usage: bash scripts/test-himmel-doctor.sh
 KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
+# shellcheck source=lib/worktree-prune-scoped.sh
+. "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh" || exit 2
 export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
 trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 
@@ -53,7 +56,7 @@ if git -C "$REPO_ROOT" worktree add -q --detach "$WTD" HEAD 2>/dev/null; then
     if [ -n "$want" ] && [ "$(cat "$t/wtstate/counts" 2>/dev/null)" = "$want" ] && cmp -s "$t/full/last.tsv" "$t/wtstate/last.tsv"; then pass "a worktree run publishes the same counts and last.tsv as the primary run"; else fail "worktree run state differs from the primary run: '$(cat "$t/wtstate/counts" 2>/dev/null)' vs '$want'"; fi
     root_out="$(cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/rootstate" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color --root "$WTD" 2>&1)"
     if grepq "$root_out" 'Summary:' && [ ! -e "$t/rootstate/counts" ] && [ ! -e "$t/rootstate/last.tsv" ]; then pass "a --root run completes its report and publishes no counts and no last.tsv"; else fail "a --root run: no Summary or wrote state"; fi
-    git -C "$REPO_ROOT" worktree remove --force "$WTD" >/dev/null 2>&1; git -C "$REPO_ROOT" worktree prune
+    git -C "$REPO_ROOT" worktree remove --force "$WTD" >/dev/null 2>&1; worktree_prune_under "$REPO_ROOT" "$WTD"
 else fail "could not create the worktree fixture"; fi
 rm -rf "$t"
 
@@ -118,7 +121,6 @@ rm -rf "$t"
 echo "== C1-guardrail: guardrail block baked to a present node -> OK C1-guardrail =="
 _real_node="$(command -v node 2>/dev/null || true)"
 if [ -n "$_real_node" ]; then
-    if command -v cygpath >/dev/null 2>&1; then _real_node="$(cygpath -m "$_real_node")"; fi
     t="$(mktemp -d)"
     write_guardrail_settings "$t/claude" "$_real_node"
     out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"
@@ -906,17 +908,10 @@ out="$(PATH="$FAKEOLLAMA:$TOOLS_PATH" OLLAMA_NO_CLOUD=1 DOCTOR_WORKTREE_ROOT="$C
 if grepq "$out" 'OK   C14-ollama-no-cloud' && grepq "$out" 'pin is set' && grepq "$out" -F 'local Ollama is unused'; then pass "C14 -> OK (pin set)"; else fail "C14 set -> $(printf '%s' "$out" | grep C14)"; fi
 rm -rf "$t"
 
-winpath() {
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
-        *) printf '%s' "$1" ;;
-    esac
-}
-
 echo "== C16: no himmelctl install profile -> INFO graceful skip, exit 0 =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 EMPTYCACHE="$t/cache-empty"; mkdir -p "$EMPTYCACHE"
-out="$(HIMMELCTL_CACHE_DIR="$(winpath "$EMPTYCACHE")" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+out="$(HIMMELCTL_CACHE_DIR="$EMPTYCACHE" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C16 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'INFO C16-status' && grepq "$out" 'no himmelctl install profile found' && [ "$rc" -eq 0 ]; then
     pass "C16 -> INFO (no profile, graceful skip, rc0)"
@@ -947,7 +942,7 @@ JSON
 {"role":"adopter","tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 
-    out="$(cd "$targetC16" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC16")" \
+    out="$(cd "$targetC16" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheC16" \
         DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
         CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C16 --no-color 2>&1)"
     c16block="$(printf '%s\n' "$out" | awk '
@@ -1400,7 +1395,7 @@ out="$(env -u DOCTOR_HERMES_HOME -u HERMES_HOME -u LOCALAPPDATA \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" -F "no hermes install found ($t/home/.hermes)" && [ "$rc" -eq 0 ]; then
-    pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not a Windows AppData path"
+    pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not an AppData path"
 else
     fail "C21 default-root -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
 fi
@@ -2639,6 +2634,48 @@ out="$(c105_run "$t/mem-model")"
 if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && ! grepq "$out" -F 'WARN C105-memory-truth: 0 '; then pass "C105 a stale model name -> WARN counting 1, never 0"; else fail "C105 stale model -> $out"; fi
 out="$(c105_run "$t/no-store")"
 if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
+rm -rf "$t"
+
+echo "== C139: the doctor checks the memory store's structure, from any start folder =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C139: tmpdir failed"; exit 1; }
+mkdir -p "$t/repo" "$t/vault" "$t/home" "$t/claude" "$t/luna"
+ln -s "$REPO_ROOT/scripts" "$t/repo/scripts"
+git -C "$t/repo" init -q; git -C "$t/vault" init -q
+c139_store() { ( cd "$1" && env -u CLAUDE_CONFIG_DIR HOME="$t/home" bash -c ". \"\$1\" && memory_resolve_memdir" _ "$REPO_ROOT/scripts/lib/memory-slug.sh" ); }
+store="$(c139_store "$t/repo")"; other="$(c139_store "$t/vault")"
+case "$store" in "$t"/home/*) ;; *) fail "C139: the fixture store is not under the scratch home: '$store'"; exit 1 ;; esac
+case "$other" in "$t"/home/*) ;; *) fail "C139: the vault fixture store is not under the scratch home: '$other'"; exit 1 ;; esac
+mkdir -p "$store" "$other"
+c139_run() { ( cd "$1" && env -u MEMDIR -u CLAUDE_CONFIG_DIR LUNA_VAULT_PATH="${2-$t/luna}" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$t/repo" --only C139 --no-color 2>&1 ); }
+c139_seed() { printf -- '- [a](a.md) — hook\n' > "$store/MEMORY.md"; printf 'sentinel-body-c139\n' > "$store/a.md"; }
+c139_seed
+printf -- '- [gone](gone-other-store.md) — hook\n' > "$other/MEMORY.md"
+for from in home vault; do
+    out="$(c139_run "$t/$from")"
+    if grepq "$out" 'OK   C139-memory-structure' && ! grepq "$out" 'WARN C139'; then pass "C139 a clean store, started from the $from folder -> OK"; else fail "C139 clean from $from -> $out"; fi
+done
+printf -- '- [a](a.md) — %0210d\n' 0 > "$store/MEMORY.md"
+for from in home vault; do
+    out="$(c139_run "$t/$from")"
+    if grepq "$out" -F 'WARN C139-memory-structure: memory structure finding(s): over-length index lines 1' && grepq "$out" -F 'audit-memory-capture.sh --structure lists them'; then pass "C139 an over-length index line, from the $from folder -> WARN with kind and count"; else fail "C139 over-length from $from -> $out"; fi
+done
+c139_seed
+printf -- '- [k](api-token.md) — hook\n' >> "$store/MEMORY.md"; printf 'sentinel-body-c139 [x](no-such-note.md)\n' > "$store/api-token.md"
+out="$(c139_run "$t/home")"
+if grepq "$out" 'OK   C139-memory-structure' && grepq "$out" -F '1 secret-named note(s) not opened' && ! grepq "$out" 'sentinel-body-c139\|no-such-note'; then pass "C139 a secret-named note is counted, not opened"; else fail "C139 secret-named note -> $out"; fi
+rm -f "$store/api-token.md"; c139_seed
+printf 'sentinel-body-c139 [x](no-such-note.md)\n' > "$store/a.md"
+out="$(c139_run "$t/home")"
+if grepq "$out" -F 'finding(s): dead links 1' && ! grepq "$out" 'sentinel-body-c139\|no-such-note'; then pass "C139 a dead link -> WARN counting 1, no note content"; else fail "C139 dead link -> $out"; fi
+c139_seed
+printf 'orphan\n' > "$store/orphan.md"; printf 'see [[no-such-wiki-c139]]\n' > "$store/a.md"
+out="$(c139_run "$t/home")"
+if grepq "$out" -F 'unreachable notes 1, dead wikilinks 1'; then pass "C139 an unreachable note and a dead wikilink -> both counted"; else fail "C139 unreachable and wikilink -> $out"; fi
+out="$(c139_run "$t/home" "")"
+if grepq "$out" -F 'WARN C139-memory-structure: setup error' && grepq "$out" -F 'vault is unresolvable' && ! grepq "$out" 'OK   C139\|no-such-wiki-c139'; then pass "C139 no vault path -> setup-error WARN, not OK"; else fail "C139 no vault -> $out"; fi
+rm -rf "$store"
+out="$(c139_run "$t/vault")"
+if grepq "$out" -F 'WARN C139-memory-structure: setup error' && grepq "$out" -F 'memory dir not found' && ! grepq "$out" 'OK   C139'; then pass "C139 no memory store -> setup-error WARN, not OK"; else fail "C139 no store -> $out"; fi
 rm -rf "$t"
 
 echo "== C106: the doctor lists untracked files in the Codex and Antigravity discovery folders =="

@@ -162,10 +162,10 @@ jq -r --arg key "$KEY" --arg titles "${HIMMEL_T3_CHIEF_TITLES-Manage T3 Code Syn
         | ($g | sort_by([-rank, (if .w == "pending" then 0 else 1 end), .i]) | .[0]) as $best
         | if $best.thread != null and $best.thread != "pending" and ([$g[] | select(.c != "free") | .manifest] | unique | length) > 1
           then $best + {w: "conflict"} else $best end] | sort_by(.i)) as $classed
-    | [$threads[] | select((.threadId | IN($bound[])) | not)
+    | ([$threads[] | select((.threadId | IN($bound[])) | not)
        | select((.threadId | IN($tombs[])) | not)
        | select(.chief | not) | select(holds_now) | select(.key != null or child or listed)]
-      + [$kids[] | select($byid[.] == null) | select((IN($bound[]) or IN($tombs[])) | not) | {threadId: ., key: null, tok: null}] as $unb
+      + [$kids[] | select($byid[.] == null) | select((IN($bound[]) or IN($tombs[])) | not) | {threadId: ., key: null, tok: null}]) as $unb
     | [$classed[] | select(.w == "pending" and .c == "occupied")] as $pend
     | (reduce ($unb | map(select(.tok != null and (.tok | IN($open[])))) | group_by(.tok) | map(sort_by(.createdAt // "") | .[0]))[] as $t
          ({used: [], pairs: []};

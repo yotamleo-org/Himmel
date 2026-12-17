@@ -2799,14 +2799,24 @@ check_c49_qmd_embed_model() {
 
 check_c56_qmd_orphans() {
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
-    local out line n pct
+    local out line n pct rc=0
+    local c56_secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
+    case "$c56_secs" in ''|*[!0-9]*) c56_secs=15 ;; esac
+    c56_secs=$((10#$c56_secs)); [ "$c56_secs" -gt 0 ] || c56_secs=15
     [ -f "$idx" ] || return 0
     if [ -n "${HIMMEL_DOCTOR_QMD_STATUS:-}" ]; then
-        out="$("$HIMMEL_DOCTOR_QMD_STATUS" 2>/dev/null)" || return 0
+        # shellcheck disable=SC1090,SC1091
+        out="$( . "$REPO_ROOT/scripts/lib/qmd-bounded.sh" >/dev/null 2>&1 && QMD_KILL_GRACE_SECS=2 qmd_bounded "$c56_secs" "$HIMMEL_DOCTOR_QMD_STATUS" 2>/dev/null)" || rc=$?
     else
         # shellcheck disable=SC1090,SC1091
-        out="$( . "$REPO_ROOT/scripts/lib/qmd-bin.sh" >/dev/null 2>&1 && qmd_cmd status 2>/dev/null)" || return 0
+        out="$( . "$REPO_ROOT/scripts/lib/qmd-bin.sh" >/dev/null 2>&1 && QMD_TIMEOUT_SECS="$c56_secs" QMD_KILL_GRACE_SECS=2 qmd_cmd status 2>/dev/null)" || rc=$?
     fi
+    if [ "$rc" -eq 124 ]; then
+        emit WARN C56-qmd-orphans "qmd status did not answer within ${c56_secs}s -- orphan check skipped" \
+            "bash scripts/lib/qmd-bounded.sh status   # a busy or wedged index; HIMMEL_DOCTOR_QMD_TIMEOUT=<secs> raises the bound"
+        return 0
+    fi
+    [ "$rc" -eq 0 ] || return 0
     line="$(printf '%s\n' "$out" | grep -E '^ *Orphaned:' | head -1)"
     [ -n "$out" ] || return 0
     if [ -z "$line" ]; then
@@ -5524,6 +5534,34 @@ check_c105_memory_truth() {
     esac
 }
 
+check_c139_memory_structure() {
+    local script="$SELF_DIR/memory/audit-memory-capture.sh" out rc kinds="" spec n why fix skipped
+    if [ ! -f "$script" ]; then
+        emit INFO C139-memory-structure "check not run: $script is missing"
+        return 0
+    fi
+    out="$(cd "$REPO_ROOT" && bash "$script" --structure 2>&1)"; rc=$?
+    fix="cd $REPO_ROOT && bash $script --structure"
+    for spec in 'UNREACHABLE:unreachable notes' 'DEAD LINK:dead links' 'DEAD WIKILINK:dead wikilinks' \
+        'TOPIC CAP:over-cap topic files' 'LOAD LIMIT:index load limits'; do
+        n="$(grep -c "^${spec%%:*}: " <<< "$out")"
+        [ "$n" -eq 0 ] || kinds="$kinds, ${spec#*:} $n"
+    done
+    n="$(sed -n 's/^LINE DISCIPLINE: \([0-9][0-9]*\) .*/\1/p' <<< "$out")"
+    [ -z "$n" ] || kinds="$kinds, over-length index lines $n"
+    kinds="${kinds#, }"
+    n="$(sed -n 's/^structure: .* skipped-sensitive=\([1-9][0-9]*\)$/\1/p' <<< "$out")"
+    skipped="${n:+; $n secret-named note(s) not opened}"
+    if [ "$rc" -eq 0 ] && grep -qx 'memory-capture audit: clean' <<< "$out"; then
+        emit OK C139-memory-structure "the memory store's index, links and file sizes are within limits$skipped"
+    elif [ "$rc" -eq 1 ] && [ -n "$kinds" ]; then
+        emit WARN C139-memory-structure "memory structure finding(s): $kinds$skipped" "$fix lists them"
+    else
+        why="$(grep -m1 -E '^memory(-capture audit)?: ' <<< "$out")"
+        emit WARN C139-memory-structure "setup error, the structure check could not finish (rc=$rc): ${why:-no message}${kinds:+; found before it stopped: $kinds}" "$fix"
+    fi
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -6063,6 +6101,7 @@ run_check C135 check_c135_luna_clip_relevance
 run_check C136 check_c136_luna_enrichment_sla
 run_check C137 check_c137_luna_qmd_freshness
 run_check C138 check_c138_himmel_index_freshness
+run_check C139 check_c139_memory_structure
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

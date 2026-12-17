@@ -611,6 +611,14 @@ test("cost route: launches older than the ledger are baseline and show the pin a
   expect(buildRouteSection(runs, [], old).lines[0]).toMatchObject({ id: "baseline:brief-drafter", baseline: true });
 });
 
+test("cost route: a baseline line shows the pin beside a call that named its own model", () => {
+  const old = "2026-11-03";
+  const run = (o: Partial<RouteCallRow>) => call({ day: old, agent_type: "brief-drafter", ask_source: "call", route_id: "none", rule: undefined, asked_model: "opus", asked_effort: undefined, effective_model: "claude-opus-5-5", effective_effort: "high", drift: "none", pin_tier: "sonnet", pin_drift: "over", ...o });
+  const s = buildRouteSection([run({ tool_use_id: "t1" })], LEDGER, old);
+  expect(s.lines[0]).toMatchObject({ baseline: true, asked: "opus/- (pin sonnet)", effective: "claude-opus-5-5/high", pinDrift: 1 });
+  expect(buildRouteSection([run({ tool_use_id: "t2", day: DAY })], LEDGER, DAY).lines[0]).toMatchObject({ baseline: false, asked: "opus/-" });
+});
+
 test("cost route pin drift: the pin drift is counted apart from the call drift, and a row with no pin counts as neither", () => {
   const old = "2026-11-03";
   const run = (agent: string, o: Partial<RouteCallRow>) => call({ day: old, tool_use_id: `toolu_${agent}`, agent_type: agent, ask_source: "call", route_id: "none", rule: undefined, ...o });

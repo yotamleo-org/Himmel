@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/luna/graphmap-cadence.sh.
 #
 # Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
@@ -73,7 +74,6 @@ summary() {
 }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/graphmap-cadence-test.XXXXXX") || exit 1
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 setup_dotenv_root
 
@@ -85,21 +85,6 @@ REAL_BASH="$(command -v bash)"
 mkdir -p "$TMP_ROOT/bin"
 printf '#!/bin/sh\nexit 0\n' > "$TMP_ROOT/bin/bash$HERMETIC_EXE_SUFFIX"
 chmod +x "$TMP_ROOT/bin/bash$HERMETIC_EXE_SUFFIX"
-
-case "$(uname -s 2>/dev/null || echo unknown)" in
-  MINGW*|MSYS*|CYGWIN*|Windows_NT*) WANT_EXE_SUFFIX='.exe' ;;
-  *)                                WANT_EXE_SUFFIX='' ;;
-esac
-if [ -f "$TMP_ROOT/bin/bash$WANT_EXE_SUFFIX" ]; then
-    pass "hermetic bash stub is platform-named (bash$WANT_EXE_SUFFIX)"
-else
-    fail "hermetic bash stub is platform-named (bash$WANT_EXE_SUFFIX)" "missing: $TMP_ROOT/bin/bash$WANT_EXE_SUFFIX"
-fi
-if [ -n "$WANT_EXE_SUFFIX" ] && [ -n "$(find "$TMP_ROOT/bin" -maxdepth 1 -name bash -print -quit)" ]; then
-    fail "no extensionless bash stub on Windows" "SE_ERR_NOASSOC hazard: $TMP_ROOT/bin/bash"
-else
-    pass "no extensionless bash stub on Windows"
-fi
 
 FAKE_WSCRIPT="$TMP_ROOT/wscript-fake.exe"
 printf '#!/bin/sh\nexit 0\n' > "$FAKE_WSCRIPT"
@@ -115,15 +100,12 @@ mkdir -p "$GRAPHIFY_BIN_DIR"
 printf '#!/bin/sh\nexit 0\n' > "$GRAPHIFY_BIN_DIR/graphify"
 chmod +x "$GRAPHIFY_BIN_DIR/graphify"
 GRAPHIFY_BIN_DIR_PATH="$GRAPHIFY_BIN_DIR"
-if command -v cygpath >/dev/null 2>&1; then
-    GRAPHIFY_BIN_DIR_PATH=$(cygpath -u "$GRAPHIFY_BIN_DIR")
-fi
 
 PATH_NOGRAPHIFY=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do
     [ -n "$_d" ] || continue
-    if [ -x "$_d/graphify" ] || [ -x "$_d/graphify.exe" ] || [ -x "$_d/graphify.cmd" ]; then continue; fi
+    if [ -x "$_d/graphify" ]; then continue; fi
     PATH_NOGRAPHIFY="${PATH_NOGRAPHIFY:+$PATH_NOGRAPHIFY:}$_d"
 done
 IFS=$_oldifs
@@ -133,15 +115,12 @@ mkdir -p "$CLAUDE_BIN_DIR"
 printf '#!/bin/sh\nexit 0\n' > "$CLAUDE_BIN_DIR/claude"
 chmod +x "$CLAUDE_BIN_DIR/claude"
 CLAUDE_BIN_DIR_PATH="$CLAUDE_BIN_DIR"
-if command -v cygpath >/dev/null 2>&1; then
-    CLAUDE_BIN_DIR_PATH=$(cygpath -u "$CLAUDE_BIN_DIR")
-fi
 
 PATH_NOCLAUDE=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do
     [ -n "$_d" ] || continue
-    if [ -x "$_d/claude" ] || [ -x "$_d/claude.exe" ] || [ -x "$_d/claude.cmd" ]; then continue; fi
+    if [ -x "$_d/claude" ]; then continue; fi
     PATH_NOCLAUDE="${PATH_NOCLAUDE:+$PATH_NOCLAUDE:}$_d"
 done
 IFS=$_oldifs

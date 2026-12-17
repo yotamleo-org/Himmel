@@ -37,10 +37,17 @@ export T3_PI_PROFILES="alpha,beta,chief"
 export T3_PI_EMPTY_OK="ghost"
 cat > "$T/codex-stub.sh" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${CSTUB_LOG:-}" ] || echo "$*" >> "$CSTUB_LOG"
 case "$1" in
+  --apply) [ -z "${CSTUB_APPLY_RC:-}" ] || { echo "apply-broke" >&2; exit "$CSTUB_APPLY_RC"; }
+    [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/$3/fresh"; echo "WROTE $CSTUB_ROOT/$3"; exit 0 ;;
   --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
   --check)
     if [ "$3" = "${CSTUB_BAD:-}" ]; then echo "bad-$3" >&2; exit 2; fi
+    if [ -n "${CSTUB_STALE:-}" ]; then
+      [ -e "$CSTUB_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }
+      echo "NOT OK codex_$3; skill a differs"; exit 1
+    fi
     if [ -n "${CSTUB_ERR:-}" ]; then echo "$CSTUB_ERR" >&2; fi
     if [ "${CSTUB_OUT+set}" = set ]; then printf '%s' "$CSTUB_OUT"; [ -z "$CSTUB_OUT" ] || echo
     elif [ "${CSTUB_RC:-0}" = 0 ]; then echo "OK codex_$3"
@@ -48,7 +55,7 @@ case "$1" in
     exit "${CSTUB_RC:-0}" ;;
   --instance)
     [ -z "${CSTUB_INST_RC:-}" ] || exit "$CSTUB_INST_RC"
-    printf '{"homePath":"/h/.himmel/codex-profiles/%s","launchArgs":"-c x=1"}\n' "$2"; exit 0 ;;
+    printf '{"homePath":"%s/%s","launchArgs":"-c x=1"}\n' "${CSTUB_ROOT:-/h/.himmel/codex-profiles}" "$2"; exit 0 ;;
   --purposes) [ -n "${CSTUB_PURPOSES_RC:-}" ] && exit "$CSTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${CSTUB_PURPOSES:-$e}"; exit 0 ;;
 esac
 exit 2
@@ -991,6 +998,58 @@ cp "$AS" "$T/cx.orig"
 codex_run >/dev/null; rc=$?
 expect_eq "CX8 a launchArgs edited after the add is refused on the next run: rc 3" "$rc" 3
 expect_ok "CX8 and the file is untouched" cmp -s "$AS" "$T/cx.orig"
+
+CR="$T/cx-homes"; CL="$T/cx-calls"
+stale_homes() { rm -rf "$CR" "$CL"; mkdir -p "$CR/design" "$CR/creative"; fresh_as; }
+stale_run() { codex_run CODEX_HOME= CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" "$@"; }
+applies() { grep -c '^--apply' "$CL" 2>/dev/null | tr -d ' '; }
+stale_homes
+out="$(stale_run)"; rc=$?
+expect_eq "CXR1 stale installed homes on --apply: rc 0" "$rc" 0
+expect_eq "CXR1 each home is refreshed once, by profile" "$(grep '^--apply' "$CL" | sort | tr '\n' ' ')" "--apply --profile creative --apply --profile design "
+expect_eq "CXR1 and re-checked after the refresh" "$(grep -c '^--check --profile design' "$CL" | tr -d ' ')" 2
+expect_ok "CXR1 the refresh is named" grep -q "codex_design: home refreshed" <<<"$out"
+expect_fail "CXR1 no stale warning is left" grep -q "home is stale" <<<"$out"
+expect_eq "CXR1 the converged homes get their instances" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
+stale_homes; cp "$AS" "$T/cx.orig"
+out="$(env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" bash "$GEN" --dry-run --settings-file "$AS" 2>&1)"; rc=$?
+expect_eq "CXR2 --dry-run: rc 0" "$rc" 0
+expect_eq "CXR2 --dry-run never applies a home" "$(applies)" 0
+expect_fail "CXR2 and touches no home" test -e "$CR/design/fresh"
+expect_ok "CXR2 and settings are untouched" cmp -s "$AS" "$T/cx.orig"
+expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
+stale_homes; rm -rf "$CR/creative"
+out="$(stale_run)"
+expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 1
+expect_ok "CXR3 and keeps the not-ready line" grep -q "codex_creative skipped, home not ready" <<<"$out"
+stale_homes
+out="$(stale_run CSTUB_STUCK=1)"; rc=$?
+expect_eq "CXR4 a home still NOT OK after the refresh: rc 0" "$rc" 0
+expect_ok "CXR4 it is named as still stale, with the reason" grep -q "codex_design: home is still stale after refresh.*skill a differs" <<<"$out"
+expect_eq "CXR4 and gets no instance" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
+stale_homes
+out="$(stale_run CSTUB_APPLY_RC=2)"; rc=$?
+expect_eq "CXR5 a failing refresh: rc 0" "$rc" 0
+expect_ok "CXR5 its error is shown" grep -q "apply-broke" <<<"$out"
+expect_ok "CXR5 it is named as still stale" grep -q "codex_design: home is still stale after refresh" <<<"$out"
+for ch in "$HOME/.t3/userdata/providers/codex/codex_design/shadow" "$CR/design"; do
+    stale_homes
+    out="$(stale_run CODEX_HOME="$ch" T3CODE_HOME="$HOME/.t3")"
+    expect_eq "CXR6 CODEX_HOME=${ch#"$T/"}: no refresh from a Codex thread's own home" "$(applies)" 0
+    expect_ok "CXR6 it says how to apply" grep -q "codex_design: home is stale, run:" <<<"$out"
+done
+
+stale_homes
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=1 CSTUB_OUT=junk CSTUB_ROOT="$CR" CSTUB_LOG="$CL")"; rc=$?
+expect_eq "CXR7 rc 1 without a NOT OK line: rc 2" "$rc" 2
+expect_eq "CXR7 and no home is refreshed" "$(applies)" 0
+stale_homes
+out="$(stale_run CSTUB_INST_RC=2)"; rc=$?
+expect_eq "CXR8 --instance failing on a stale home: rc 2" "$rc" 2
+expect_ok "CXR8 it names the lookup" grep -q "codex_design: --instance failed" <<<"$out"
+stale_homes; rm -f "$T/cx-link"; ln -s "$CR" "$T/cx-link"
+out="$(stale_run CSTUB_ROOT="$T/cx-link" CODEX_HOME="$(cd "$CR/design" && pwd -P)")"
+expect_eq "CXR9 a symlinked profile root still guards the thread's physical home" "$(applies)" 0
 
 only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver.sh" "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
 pi_keys() { jq -c '.providerInstances | keys' "$AS"; }

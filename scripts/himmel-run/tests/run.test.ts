@@ -189,7 +189,7 @@ describe('run', () => {
     expect(entry.bytesToClient).toBe(res.bytesToClient);
   });
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'SIGKILL kills the child and surfaces exitCode 137 (primitive verification)',
     async () => {
       const { spawn } = await import('node:child_process');
@@ -208,7 +208,7 @@ describe('run', () => {
     },
   );
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'run() returns exitCode 137 when the spawned child receives SIGKILL',
     async () => {
       const res = await run({

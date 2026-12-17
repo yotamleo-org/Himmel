@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2059  # A && B || C is intentional in check(), as in test-worker-jira-status.sh
 # scripts/handover/chief-kit/test-status-drift.sh - Hermetic tests for the
 # WORKER comment (2a) and the status sweep (2b). A stubbed Jira
@@ -512,7 +513,7 @@ check "3a: usage errors call no edit" "$(grep -c '^edit' "$STUB_LOG")" 0
 
 CLOG="$TICKET_STATUS_STATE_DIR/chain-log.jsonl"
 reset "To Do"
-hold "$K" --reason enforcement.md --owner chief --kind file-collision --on $KP-8009; rc=$?
+hold "$K" --reason enforcement.md --owner chief --kind file-collision --on "$KP"-8009; rc=$?
 check "3a: a hold with a kind and the ticket it waits on exits 0" "$rc" 0
 contains "3a: the HOLD comment names the kind" "$(cat "$FX/comment-body.last")" "kind: file-collision"
 contains "3a: and what it waits on" "$(cat "$FX/comment-body.last")" "on: $KP-8009"
@@ -538,7 +539,7 @@ hold "$K" --reason r --owner o --on not-a-key; rc=$?
 check "3a: --on a non-key is a usage error" "$rc" 2
 hold "$K" --reason r --owner o --on acme-1; rc=$?
 check "3a: --on a lowercase key is a usage error" "$rc" 2
-hold "$K" --release --on $KP-1; rc=$?
+hold "$K" --release --on "$KP"-1; rc=$?
 check "3a: a release takes no --on" "$rc" 2
 
 check "3a: and these call no edit" "$(grep -c '^edit' "$STUB_LOG")" 0
@@ -577,7 +578,7 @@ hold "$K" --release --cloud-session session_abc --reason r --owner chief --threa
 check "10378 H3: control: the form refuses --thread" "$rc" 2
 hold "$K" --release --cloud-session session_abc --reason r --owner chief --until 2026-12-01; rc=$?
 check "10378 H3: control: the form refuses --until" "$rc" 2
-hold "$K" --release --cloud-session session_abc --reason r --owner chief --on $KP-1; rc=$?
+hold "$K" --release --cloud-session session_abc --reason r --owner chief --on "$KP"-1; rc=$?
 check "10378 H3: control: the form refuses --on" "$rc" 2
 hold "$K" --release --cloud-session '' --owner chief; rc=$?
 check "10378 H3: an empty --cloud-session value is a usage error, never a plain release" "$rc" 2
@@ -770,7 +771,7 @@ reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"}]"; mkdir -p 
 drift
 check "3b: an unreadable merge log is a HEALTH row, never MERGED-NO-ROW for every merged PR" "$(dcount MERGED-NO-ROW)/$(drows HEALTH | grep -c 'merge rows are unreadable')" 0/1
 if [ "$(id -u)" != 0 ]; then
-    reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"}]"; logrow merge $KP-1 moved 1 yes; chmod 000 "$LOG"
+    reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] a\"}]"; logrow merge "$KP"-1 moved 1 yes; chmod 000 "$LOG"
     drift
     check "3b: a merge log the pass cannot read is the same HEALTH row" "$(dcount MERGED-NO-ROW)/$(drows HEALTH | grep -c 'merge rows are unreadable')" 0/1
     chmod 600 "$LOG"
@@ -1045,7 +1046,7 @@ check "9561 S1 6 control: a brief saying yes is no chief-owned park even over D6
 
 d6fx; lrow 3600 wrapped noop D6n; lrow 60 sweep noop D6n
 for v in abc 99999999999999999999h; do
-    driftenv TICKET_STATUS_AWAIT_TTL_CHIEF=$v
+    driftenv TICKET_STATUS_AWAIT_TTL_CHIEF="$v"
     check "9561 S1 7: TTL_CHIEF=$v prints one HEALTH row" "$(drows HEALTH | grep -c 'env: TICKET_STATUS_AWAIT_TTL_CHIEF')/$(dcount HEALTH)" 1/1
     check "9561 S1 7: and the row never prints the value" "$(drows HEALTH | grep -c -- "$v")" 0
     contains "9561 S1 7: TTL_CHIEF=$v keeps the 24 h due" "$(drows UNOWNED)" "due=$(iso_at -82800) "
@@ -1079,8 +1080,8 @@ reset "In Progress"; jl "$K" "In Progress"; owned "$K" PARKED-USAGE '{"state":"p
 drift
 check "9561 S1 8 control: a parked worker over a FRESH lock keeps its owner" "$(dcount UNOWNED)" 0
 
-reset "In Progress"; jl "$K" "In Progress"; jl $KP-9002 "In Progress"
-owned "$K" LIVE '{"state":"live"}'; owned $KP-9002 WRAPPED '{"state":"wrapped"}'; lockfx 11 FRESH
+reset "In Progress"; jl "$K" "In Progress"; jl "$KP"-9002 "In Progress"
+owned "$K" LIVE '{"state":"live"}'; owned "$KP"-9002 WRAPPED '{"state":"wrapped"}'; lockfx 11 FRESH
 drift
 DSUM_OUT=$(DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" node "$HERE/drift-summary.mjs" --json --drift "$tmp/dout" --mirror-dir "$tmp/no-mirror" 2>&1)
 check "9686 S5: unowned is exactly the wrapped key" "$(printf '%s' "$DSUM_OUT" | jq -r '.unowned | join(",")' 2>&1)" "$KP-9002"
@@ -1492,7 +1493,7 @@ reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"
 drift
 contains "3b: a failed cross-repo read keeps the rows (never a silent green)" "$(drows UNOWNED)" "UNOWNED $K"
 check "3b: and the failed read still ends in a counted sdrift" "$(dlast | grep -cE '^sdrift=[1-9][0-9]*:[0-9a-f]{8}$')" 1
-reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN $KP-1
+reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN "$KP"-1
 drift
 contains "3b: an open cross-repo PR titled for another ticket keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
 contains "3b: an open cross-repo PR titled for another ticket keeps DERIVE-MISMATCH" "$(drows DERIVE-MISMATCH)" "DERIVE-MISMATCH $K"
@@ -1502,7 +1503,7 @@ drift
 contains "3b: an open cross-repo PR whose title names no ticket keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
 XPR_KEEP=$XPR
 for XPR in https://github.com/YotamLeo-Org/Himmel/pull/13 https://github.com/yotamleo/himmel/pull/13; do
-    reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN $KP-1
+    reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN "$KP"-1
     drift
     contains "3b: $XPR to another ticket's open PR keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
     reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN
@@ -1667,8 +1668,8 @@ vruling() {
 vd_held() {
     reset "To Do"; vd_versions; rm -rf "$HIMMEL_RELEASE_STATE_DIR" "$HIMMEL_ADMISSIONS_LEDGER"
     printf ''"$KP"'-90031\tTask\tDone\tsummary\n' > "$FX/list.fv.v1.1.4"
-    vruling $KP-90031 R-v1.1.3-0001 172800 INTAKE add ADMIT rm
-    vruling $KP-90031 R-v1.1.3-0002 7200 INTAKE none BACKLOG rm
+    vruling "$KP"-90031 R-v1.1.3-0001 172800 INTAKE add ADMIT rm
+    vruling "$KP"-90031 R-v1.1.3-0002 7200 INTAKE none BACKLOG rm
     printf '%s  Op  status: In Progress → Done\n' "$(viso 86400)" > "$FX/history.$KP-90031"
 }
 check "3e: the jira stub answers history only for --field status" "$(bash "$tmp/jira-stub.sh" history "$K" --field summary >/dev/null 2>&1; echo $?)" 2
@@ -1680,7 +1681,7 @@ contains "3e: the wait row names the ruling and its owner" "$(drows AWAITING)" "
 contains "3e: the wait row ends in the owner's wait mark" "$(drows AWAITING)" " | wait=rm"
 check "3e: the wait row counts as a wait, not drift" "$(dlast | cut -d: -f1)" "sdrift=0"
 check "3e: the ruling read writes nothing" "$(nwrites)" 0
-vd_held; vruling $KP-90031 R-v1.1.3-0003 3600 INTAKE none BACKLOG operator
+vd_held; vruling "$KP"-90031 R-v1.1.3-0003 3600 INTAKE none BACKLOG operator
 drift
 contains "3e: an operator ruling names the operator as the owner" "$(drows AWAITING)" "AWAITING $KP-90031 operator since=$(viso 3600) ruling=R-v1.1.3-0003"
 vd_held
@@ -1720,7 +1721,7 @@ contains "3e: a merged PR naming the key whose merge time does not parse still p
 vd_held; printf '{"id":"R-v1.1.3-0005","ts":"invalid","verb":"INTAKE","key":"'"$KP"'-90031","op":{"kind":"none"},"outcome":"BACKLOG","authority":{"kind":"rm"}}\n' >> "$HIMMEL_RELEASE_STATE_DIR/v1.1.3/rulings.jsonl"
 drift
 contains "3e: a latest ruling whose time does not parse is an unreadable store" "$(drows HEALTH)" "HEALTH - release: the rulings of v1.1.3 are unreadable"
-vd_held; vruling $KP-90031 R-v1.1.3-0004 1800 INTAKE add ADMIT rm
+vd_held; vruling "$KP"-90031 R-v1.1.3-0004 1800 INTAKE add ADMIT rm
 drift
 contains "3e: a latest ruling that admits is no refusal: the INTAKE fix stays" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 vd_held; rm -rf "$HIMMEL_RELEASE_STATE_DIR"
@@ -1737,7 +1738,7 @@ contains "3e: an unreadable ruling store is a HEALTH row" "$(drows HEALTH)" "HEA
 check "3e: and the signature is unknown" "$(dlast)" "sdrift=unknown"
 contains "3e: and the drift row is not dropped" "$(drows VERSION-DRIFT)" "--key $KP-90031"
 vd_held; rm -f "$HIMMEL_RELEASE_STATE_DIR/v1.1.3/rulings.jsonl"
-vruling $KP-90031 R-v1.1.3-0006 1728000 INTAKE none BACKLOG rm
+vruling "$KP"-90031 R-v1.1.3-0006 1728000 INTAKE none BACKLOG rm
 printf '%s  Op  status: In Progress → Done\n' "$(viso 2592000)" > "$FX/history.$KP-90031"
 drift
 contains "3e: a ruling older than the 14-day merged window re-files the INTAKE (an older merge is unread)" "$(drows VERSION-DRIFT)" "--key $KP-90031"
@@ -2258,7 +2259,7 @@ check "9561 COD 1: it counts once in sdrift, beside the pending move and comment
 contains "9561 COD 1: it names the key and the status" "$(drows CLOSE-OR-DISPATCH)" "CLOSE-OR-DISPATCH $K In Progress with no open PR, no live owner"
 contains "9561 COD 1: it names the last PR" "$(drows CLOSE-OR-DISPATCH)" "last PR #4480"
 contains "9561 COD 1: it quotes the owed ask of the ticket's Remaining line" "$(drows CLOSE-OR-DISPATCH)" "owed: S6 backfill, owed -> chief by 11-20 |"
-contains "9561 COD 1: it names the time of the last event" "$(drows CLOSE-OR-DISPATCH)" "no event since $(iso_at $H73) (73 h)"
+contains "9561 COD 1: it names the time of the last event" "$(drows CLOSE-OR-DISPATCH)" "no event since $(iso_at "$H73") (73 h)"
 check "9561 COD 1: the row wrote nothing" "$(nwrites)" 0
 codfx 73
 drift
@@ -2296,7 +2297,7 @@ check "9561 COD 9: control: a standing ticket never gets the row" "$(dcount CLOS
 codfx 73; : > "$FX/list.tsv"; jl "$K" Done; printf 'Done\n' > "$FX/status.cur"
 drift
 check "9561 COD 10: control: a Done key never gets the row" "$(dcount CLOSE-OR-DISPATCH)" 0
-d6fx; owedrow $H73 chief "$ud"; cod_doc $(((73 + 10) * 3600))
+d6fx; owedrow "$H73" chief "$ud"; cod_doc $(((73 + 10) * 3600))
 drift
 check "9561 COD 11: an owed step still inside its due date is the row too: a date never makes it wait" "$(dcount AWAITING)/$(dcount CLOSE-OR-DISPATCH)" 0/1
 d6fx; lrow 262800 merge moved - '{"pr":"4480","contract":"no"}'; cod_doc $((83 * 3600))
@@ -2313,25 +2314,25 @@ mirror_card() {
 }
 other_merge() { local keep=$K; K=$1; lrow "$2" merge moved - '{"pr":"4481","contract":"no"}'; K=$keep; }
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null $KP-9990; mirror_card $KP-9990 null "" '"residual","standalone"'; other_merge $KP-9990 3600
+mirror_card "$K" null "$KP"-9990; mirror_card "$KP"-9990 null "" '"residual","standalone"'; other_merge "$KP"-9990 3600
 drift; rc13=$?
 check "10189 COD 13: the drift run exits 0" "$rc13" 0
 check "10189 COD 13: a recent merge of a residual-labelled key the parent links to is an event, so no CLOSE-OR-DISPATCH row" "$(dcount CLOSE-OR-DISPATCH)" 0
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null $KP-9990; mirror_card $KP-9990 null "" '"standalone"'; other_merge $KP-9990 3600
+mirror_card "$K" null "$KP"-9990; mirror_card "$KP"-9990 null "" '"standalone"'; other_merge "$KP"-9990 3600
 drift
 check "10189 COD 13: control: a recent merge of a linked key with no residual or follow-up label is no event, the row stays" "$(dcount CLOSE-OR-DISPATCH)" 1
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null; mirror_card $KP-9991 "\"$K\""; other_merge $KP-9991 3600
+mirror_card "$K" null; mirror_card "$KP"-9991 "\"$K\""; other_merge "$KP"-9991 3600
 drift; rc14=$?
 check "10189 COD 14: the drift run exits 0" "$rc14" 0
 check "10189 COD 14: a recent merge of a child key is an event, so no CLOSE-OR-DISPATCH row" "$(dcount CLOSE-OR-DISPATCH)" 0
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null $KP-9990; mirror_card $KP-9990 null "" '"residual"'; other_merge $KP-9990 $((90 * 3600))
+mirror_card "$K" null "$KP"-9990; mirror_card "$KP"-9990 null "" '"residual"'; other_merge "$KP"-9990 $((90 * 3600))
 drift
 check "10189 COD 15: control: a linked key's merge row over 72 h old is no event, the row stays" "$(dcount CLOSE-OR-DISPATCH)" 1
 codfx 73; cod_comment $((100 * 3600)) 'x'
-mirror_card "$K" null; other_merge $KP-9990 3600
+mirror_card "$K" null; other_merge "$KP"-9990 3600
 drift
 check "10189 COD 15: control: a merge of an unrelated key is no event, the row stays" "$(dcount CLOSE-OR-DISPATCH)" 1
 rm -rf "$TICK_TRACKER_MIRROR_DIR"
@@ -2339,26 +2340,26 @@ rm -rf "$TICK_TRACKER_MIRROR_DIR"
 H80=$((80 * 3600))
 nprfx() {
     local doc_age=$1 comment_age=$2
-    d6fx; lrow $H80 wrapped noop D6n; lrow 60 sweep noop D6n; cod_doc "$doc_age"; cod_comment "$comment_age" 'x'
+    d6fx; lrow "$H80" wrapped noop D6n; lrow 60 sweep noop D6n; cod_doc "$doc_age"; cod_comment "$comment_age" 'x'
 }
-nprfx $H80 $((100 * 3600))
+nprfx "$H80" $((100 * 3600))
 drift
 check "10000 COD 1: a no-PR D6n park with no event for 80 h is one CLOSE-OR-DISPATCH row" "$(dcount CLOSE-OR-DISPATCH)/$(dcount UNOWNED)" 1/0
-contains "10000 COD 1: its clock is the owner doc" "$(drows CLOSE-OR-DISPATCH)" "no event since $(iso_at $H80) (80 h)"
+contains "10000 COD 1: its clock is the owner doc" "$(drows CLOSE-OR-DISPATCH)" "no event since $(iso_at "$H80") (80 h)"
 contains "10000 COD 1: it says no PR was merged" "$(drows CLOSE-OR-DISPATCH)" "(80 h); no merged PR, owed: the chief's decision on the remainder |"
-nprfx $((100 * 3600)) $H80
+nprfx $((100 * 3600)) "$H80"
 drift
-contains "10000 COD 1b: a newer Jira comment is the clock" "$(drows CLOSE-OR-DISPATCH)" "no event since $(iso_at $H80) (80 h)"
+contains "10000 COD 1b: a newer Jira comment is the clock" "$(drows CLOSE-OR-DISPATCH)" "no event since $(iso_at "$H80") (80 h)"
 nprfx 3600 $((100 * 3600))
 drift
 check "10000 COD 2: control: a recent owner doc keeps it UNOWNED" "$(dcount CLOSE-OR-DISPATCH)/$(dcount UNOWNED)" 0/1
-nprfx $H80 3600
+nprfx "$H80" 3600
 drift
 check "10000 COD 3: control: a recent Jira comment keeps it UNOWNED" "$(dcount CLOSE-OR-DISPATCH)/$(dcount UNOWNED)" 0/1
 nprfx $((71 * 3600)) $((100 * 3600))
 drift
 check "10000 COD 4: control: an owner doc 71 h old keeps it UNOWNED" "$(dcount CLOSE-OR-DISPATCH)/$(dcount UNOWNED)" 0/1
-nprfx $H80 $((100 * 3600)); label; hand 400000 '{"owner":"chief","reason":"r"}'
+nprfx "$H80" $((100 * 3600)); label; hand 400000 '{"owner":"chief","reason":"r"}'
 drift
 check "10000 COD 5: control: a held park never gets the row" "$(dcount CLOSE-OR-DISPATCH)" 0
 
@@ -2374,16 +2375,16 @@ rca() {
     check "9561 COD RCA: $1 run at $4: CLOSE-OR-DISPATCH rows" "$(dcount CLOSE-OR-DISPATCH)" "$6"
     K=$keepk NOW=$keepnow; export TICKET_STATUS_NOW=$NOW
 }
-rca $KP-9688 5155 2026-11-10T18:00:00Z 2026-11-13T18:01:00Z - 1
-rca $KP-9688 5155 2026-11-10T18:00:00Z 2026-11-13T17:59:00Z - 0
-rca $KP-9687 5203 2026-11-11T12:00:00Z 2026-11-14T12:01:00Z - 1
-rca $KP-9687 5203 2026-11-11T12:00:00Z 2026-11-14T11:59:00Z - 0
-rca $KP-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:19:00Z - 1
-rca $KP-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:17:00Z - 0
-rca $KP-9686 5330 2026-11-13T18:08:00Z 2026-11-16T18:09:00Z 2026-11-20 1
-rca $KP-9686 5330 2026-11-13T18:08:00Z 2026-11-21T00:10:00Z 2026-11-20 1
-rca $KP-9900 5365 2026-11-14T10:00:00Z 2026-11-17T10:01:00Z 2026-11-21 1
-rca $KP-9900 5365 2026-11-14T10:00:00Z 2026-11-22T00:10:00Z 2026-11-21 1
+rca "$KP"-9688 5155 2026-11-10T18:00:00Z 2026-11-13T18:01:00Z - 1
+rca "$KP"-9688 5155 2026-11-10T18:00:00Z 2026-11-13T17:59:00Z - 0
+rca "$KP"-9687 5203 2026-11-11T12:00:00Z 2026-11-14T12:01:00Z - 1
+rca "$KP"-9687 5203 2026-11-11T12:00:00Z 2026-11-14T11:59:00Z - 0
+rca "$KP"-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:19:00Z - 1
+rca "$KP"-9904 5303 2026-11-13T08:18:00Z 2026-11-16T08:17:00Z - 0
+rca "$KP"-9686 5330 2026-11-13T18:08:00Z 2026-11-16T18:09:00Z 2026-11-20 1
+rca "$KP"-9686 5330 2026-11-13T18:08:00Z 2026-11-21T00:10:00Z 2026-11-20 1
+rca "$KP"-9900 5365 2026-11-14T10:00:00Z 2026-11-17T10:01:00Z 2026-11-21 1
+rca "$KP"-9900 5365 2026-11-14T10:00:00Z 2026-11-22T00:10:00Z 2026-11-21 1
 
 ttx() {
     local root="$1"; shift
@@ -2707,11 +2708,11 @@ check "DV17e and no remote read ran" "$(grep -c '^gh pr view http' "$STUB_LOG")"
 
 dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind step --key "$K" --text "$K: something else is owed" >/dev/null; dv_drift
 dv_none "DV5 an open step row keyed K that is not the wrap pair blocks"
-dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key ${KP}-9990 --text "file the follow-up to $K" >/dev/null; dv_drift
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key "${KP}"-9990 --text "file the follow-up to $K" >/dev/null; dv_drift
 dv_none "DV5b a row naming K only in its text blocks"
-dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key ${KP}-9990 --text "see ${K}7 for the rest" >/dev/null; dv_drift
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key "${KP}"-9990 --text "see ${K}7 for the rest" >/dev/null; dv_drift
 dv_one "DV5c a row naming ${K}7 in its text does not block"
-dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key ${KP}-9990 --text "see ${KP}-90017 and X$K" >/dev/null; dv_drift
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key "${KP}"-9990 --text "see ${KP}-90017 and X$K" >/dev/null; dv_drift
 dv_one "DV5c2 a key inside a longer key or after a letter is no whole-word match"
 dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 READY $DVPR deadbeef GREEN" "$(dv_sha 'a different stem')"; dv_drift
 dv_none "DV5d the wrap step's identity is wrong while its phrase is right: it blocks"

@@ -291,8 +291,9 @@ Security properties (all in `scripts/telegram/poller.ts` / `gate.ts` /
 
 Implementation work is delegated down the Claude tiers (native subagents).
 Codex runs through the Codex CLI or T3 Code threads (the `codex-t3` lane);
-codex-exec is dormant and runs only when opted in. hermes runs the cross-model critic rows inside
-`/pr-check`. The
+codex-exec is dormant and runs only when opted in. Inside `/pr-check` the codex critic row runs
+through `scripts/codex/dispatch-codex-exec.sh` review mode, confined to a read-only sandbox profile,
+and needs no hermes; only critic rows on other providers use hermes. The
 lane *inventory* is data, not prose: `scripts/lanes/lanes.json` resolved
 against machine state by `/lanes` (`scripts/lanes/resolve.mjs`). A "subscription usage budget"
 below is a usage-quota window — the rolling 5-hour Claude window, or the
@@ -305,7 +306,7 @@ flowchart TD
     GUARD --> TIER["Claude tiers — native subagents<br/>(haiku / sonnet / opus / fable,<br/>always available)"]
     ROUTE --> EXT{{"external lanes — available only if<br/>their probe passes (lanes.json)"}}
     EXT -->|"codex on PATH"| CDX["codex-exec<br/>(scripts/codex/dispatch-codex-exec.sh)<br/>dormant, CODEX_EXEC_LANE_OK"]
-    EXT -->|"hermes installed"| HRM["hermes critics — CR panel rows<br/>inside /pr-check (CR_PROFILE)"]
+    EXT -->|"hermes installed"| HRM["hermes critics — non-codex CR panel rows<br/>inside /pr-check (CR_PROFILE)"]
     CDX ~~~ HRM
     GUARD ~~~ EXT
     CDX --> CDXBACK["codex-exec result stays in<br/>the caller's worktree"]

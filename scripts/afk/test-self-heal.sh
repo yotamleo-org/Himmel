@@ -63,7 +63,6 @@ assert_before() {
 }
 
 TMP_ROOT=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 LEDGER="$TMP_ROOT/ledger.tsv"
 ROWS="$TMP_ROOT/rows.tsv"
