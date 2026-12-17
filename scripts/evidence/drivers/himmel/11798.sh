@@ -31,7 +31,7 @@ check() {
 }
 
 src="$primary/h.sh"
-# shellcheck disable=SC2016 # feed literal commands to the guard without executing them
+# shellcheck disable=SC2016
 {
     echo "1. read-only bodies run from the primary checkout"
     check 0 'bash -c '\''TIMEFORMAT="%R wall %U user %S sys"; for c in a b; do time sleep 0; done'\'''
