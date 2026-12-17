@@ -113,7 +113,7 @@ grep -q 'older than 250 days' <<< "$out" && pass "the setting HIMMEL_HISTORY_PRU
 out="$(HIMMEL_HISTORY_PRUNE_DAYS=250 run --dest "$ARC" --days 190)"
 grep -q 'older than 190 days' <<< "$out" && pass "the flag beats the setting" || fail "flag precedence: $out"
 grep -q 'older than 180 days' <<< "$(run --dest "$ARC")" && pass "default is 180 days" || fail "default not 180"
-for bad in "--days 0" "--days x" "--max-files x" "--max-files -1" "--bogus"; do
+for bad in "--days 0" "--days x" "--days 100000" "--days 99999999999999999999" "--max-files x" "--max-files -1" "--bogus"; do
     # shellcheck disable=SC2086  # the flag and its value are meant to split
     out="$(run --dest "$ARC" $bad)"; rc=$?
     [ "$rc" -eq 2 ] && pass "refused: $bad" || fail "$bad rc=$rc"
@@ -156,6 +156,8 @@ else
     ok=1
     for r in proj-a/old1.jsonl proj-a/old2.jsonl proj-b/sub/old3.jsonl proj-b/nolog-old.jsonl; do exists "$r" || { ok=0; echo "    removed without a row: $r"; }; done
     [ "$ok" -eq 1 ] && pass "no file removed when its row cannot be written" || fail "removed without a manifest row"
+    out="$(run --dest "$ARC" --apply --max-files 2)"; rc=$?
+    [ "$rc" -eq 1 ] && grep -q 'STALLED' <<< "$out" && pass "a capped run where every removal fails stops with exit 1, not 3" || fail "stalled run rc=$rc: $out"
     [ "$(snap "$OUT")" = "$before_ok" ] && pass "outside untouched" || fail "outside changed"
     chmod 644 "$ARC/prune-manifest.tsv"
     out="$(run --dest "$ARC" --apply)"; rc=$?
@@ -199,6 +201,7 @@ out="$(run --dest "$ARC")"; rc=$?
 
 echo "== refused destinations"
 build_archive
+sib_before="$(snap "$OUT")"
 out="$(run --dest "$ARC/proj-a/../../archive" --apply)"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'must not contain' <<< "$out" && pass "a .. in --dest is refused" || fail "dotdot rc=$rc"
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/archive"
@@ -211,16 +214,16 @@ ln -s "$CLAUDE_CONFIG_DIR/projects/archive" "$WORK/via-link"
 out="$(run --dest "$WORK/via-link" --apply)"; rc=$?
 [ "$rc" -eq 2 ] && pass "the same folder through a symlink is refused too" || fail "via link rc=$rc"
 out="$(run --dest "$HOME" --apply)"; rc=$?
-[ "$rc" -eq 2 ] && pass "the home folder is refused" || fail "home rc=$rc"
+[ "$rc" -eq 2 ] && grep -q 'refusing .*not an archive folder' <<< "$out" && pass "the home folder is refused" || fail "home rc=$rc: $out"
 out="$(run --dest /  --apply)"; rc=$?
-[ "$rc" -eq 2 ] && pass "/ is refused" || fail "root rc=$rc"
+[ "$rc" -eq 2 ] && grep -q 'refusing /: not an archive folder' <<< "$out" && pass "/ is refused" || fail "root rc=$rc: $out"
 mkdir -p "$WORK/plain"; printf 'x\n' > "$WORK/plain/a.zst"; set_age "$WORK/plain/a.zst" 900
 out="$(run --dest "$WORK/plain" --apply)"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'no ledger.tsv' <<< "$out" && [ -f "$WORK/plain/a.zst" ] && pass "a folder without a ledger is not an archive: refused, nothing removed" || fail "no-ledger rc=$rc: $out"
 printf 'x\n' > "$WORK/notadir"
 out="$(run --dest "$WORK/notadir" --apply)"; rc=$?
 [ "$rc" -eq 2 ] && pass "a plain file as --dest is refused" || fail "file dest rc=$rc"
-[ "$(snap "$OUT")" = "$(snap "$OUT")" ] && [ -f "$OUT/old.zst" ] && pass "sibling folders keep their old files" || fail "sibling touched"
+[ "$(snap "$OUT")" = "$sib_before" ] && [ -f "$OUT/old.zst" ] && pass "sibling folders keep their old files" || fail "sibling touched"
 
 echo "== one run at a time"
 build_archive

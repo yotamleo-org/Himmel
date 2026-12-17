@@ -35,7 +35,7 @@ if [ -z "$DEST" ] || [ ! -e "$DEST" ]; then
     echo "not configured: no archive folder at '${DEST:-<unset>}'; nothing to prune"
     exit 0
 fi
-is_pos_int "$DAYS" || die "--days needs a whole number of days, 1 or more"
+is_pos_int "$DAYS" && [ "${#DAYS}" -le 5 ] || die "--days needs a whole number of days, 1 to 99999"
 [ "$MAX" = 0 ] || is_pos_int "$MAX" || die "--max-files needs a whole number, 1 or more"
 case "/$DEST/" in
     */../*) die "--dest must not contain .." ;;
@@ -202,6 +202,10 @@ done < "$SCRATCH/batch.tsv"
 echo "removed $removed this run ($(human "$rm_bytes")), $failed failed, $refused refused"
 left=$((REMAINING + failed))
 { printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "$MAX" "$removed" "$left"; } > "$STATE.tmp" && mv -f -- "$STATE.tmp" "$STATE" || echo "WARNING: cannot save $STATE"
+if [ "$REMAINING" -gt 0 ] && [ "$removed" -eq 0 ] && [ "$failed" -gt 0 ]; then
+    echo "STALLED: $failed removal(s) failed and none succeeded, so a rerun would repeat them; fix the cause first"
+    exit 1
+fi
 if [ "$REMAINING" -gt 0 ]; then
     echo "PARTIAL: $REMAINING more eligible, run again"
     exit 3
