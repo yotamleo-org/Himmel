@@ -5690,6 +5690,22 @@ async function cmdConfigList(prefix, args) {
       for (const key of Object.keys(scalars)) if (/^[A-Z][A-Z0-9_]*$/.test(key) && match(`policy.${key}`)) fromDoc(`policy.${key}`);
       continue;
     }
+    if (section.kind === 'behaviour' && section.path === 'lanes') {
+      if (!match('lanes') && !want.startsWith('lanes.')) continue;
+      let overrides;
+      try {
+        overrides = readLanesLocal().lanes.filter((l) => l && l.id && l.probe && l.probe.kind);
+      } catch (e) {
+        console.error(`himmelctl: config list: ${e.message}`);
+        return 1;
+      }
+      if (overrides.length === 0 && match('lanes')) add('lanes', null, 'default');
+      for (const lane of overrides.filter((l) => match(`lanes.${l.id}`))) {
+        const kind = lane.probe.kind;
+        add(`lanes.${lane.id}`, kind === 'always' ? 'on' : kind === 'never' ? 'off' : kind, path.basename(lanesLocalPath()));
+      }
+      continue;
+    }
     if (section.kind === 'behaviour') {
       const names = section.path === 'commit' ? ['commit.tracker', 'commit.ticketIdRequired'] : [section.path];
       for (const name of names.filter(match)) {
