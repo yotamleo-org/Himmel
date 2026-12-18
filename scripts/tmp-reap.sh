@@ -591,7 +591,11 @@ write_status() {
     mkdir -p "${STATUS_FILE%/*}" && printf '%s\n' "$prev" | atomic_write "$STATUS_FILE"
 }
 if [ "$APPLY" = 1 ]; then
-    [ "$SCOPED" = 1 ] || bash "${TMP_REAP_SCOPE_REAPER:-${0%/*}/station-ops/reap-orphan-scopes.sh}" 2>/dev/null || true
+    if [ "$SCOPED" != 1 ]; then
+        _reaper="${TMP_REAP_SCOPE_REAPER:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/station-ops/reap-orphan-scopes.sh}"
+        _tmo="$(command -v timeout || true)"
+        if [ -n "$_tmo" ]; then "$_tmo" 20 bash "$_reaper" >/dev/null 2>&1 || true; else bash "$_reaper" >/dev/null 2>&1 || true; fi
+    fi
     printf 'tmp-reap: reaped %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
     if [ "$SCOPED" = 0 ] && ! write_status; then
         echo "WARN tmp-reap: could not write $STATUS_FILE" >&2

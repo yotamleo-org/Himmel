@@ -25,6 +25,8 @@ cleanup() {
     rm -rf "$SCRATCH"
 }
 trap cleanup EXIT
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SCRATCH/noop-reaper.sh"
+export HIMMEL_REAP_ORPHAN_SCOPES="$SCRATCH/noop-reaper.sh"
 
 pass() { CASES=$((CASES + 1)); echo "PASS $1"; }
 fail() { CASES=$((CASES + 1)); FAILED=$((FAILED + 1)); echo "FAIL $1"; }
