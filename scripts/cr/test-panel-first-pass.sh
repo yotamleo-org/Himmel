@@ -1970,6 +1970,24 @@ if [ "$sfauth_rc" -eq 5 ]; then ok "SF declared claude: an unauthorized --pr abo
 if [ -e "$tmp/kf-sfauth-ran" ]; then bad "SF declared claude: the preflight ran before the authorization check"; else ok "SF declared claude: the authorization check runs before the preflight"; fi
 assert_lacks "$sfauth_out" "panel=skipped" "SF declared claude: an unauthorized --pr prints no skip line"
 
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.sfrec.orig"
+cp "$kf_pr" "$tmp/kf-sfrec.orig"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/cr/review-round.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$kf_pr"
+# shellcheck disable=SC2016 # the stub body expands in the stub, not here
+printf '#!/usr/bin/env bash\nprintf "recorder %%s\\n" "$*" >> "%s"\nexit 0\n' "$tmp/sfrec.log" > "$fx/scripts/cr/cr-thread-recorder.sh"
+git -C "$prrepo" config --local himmel.coderabbit true
+rm -f "$tmp/sfrec.log" "$CALL_LOG" "$tmp/err"
+sfrec_out="$( (cd "$prrepo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" FAKE_RC=0 \
+    PATH="$tmp/prbin:$PATH" bash "$SCRIPT" --pr 7 --head "$pr_oid" --branch feat/outside-thing) 2>"$tmp/err" )"; sfrec_rc=$?
+git -C "$prrepo" config --local --unset himmel.coderabbit
+rm -f "$fx/scripts/cr/cr-thread-recorder.sh"
+cp "$tmp/review-round.sfrec.orig" "$fx/scripts/cr/review-round.sh"
+cp "$tmp/kf-sfrec.orig" "$kf_pr"
+if [ "$sfrec_rc" -eq 0 ]; then ok "SF declared claude --pr with CodeRabbit armed exits 0"; else bad "SF declared claude CodeRabbit exit (got $sfrec_rc; err: $(cat "$tmp/err"))"; fi
+assert_has "$sfrec_out" "panel=skipped" "SF declared claude CodeRabbit: the cross-family panel is skipped"
+assert_has "$(cat "$tmp/sfrec.log" 2>/dev/null)" "recorder --open --pr 7" "SF declared claude CodeRabbit: the recorder still opens the PR threads"
+
 printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
 if [ "$sf_rc" -eq 0 ]; then ok "SF codex-only exits 0"; else bad "SF codex-only exit (got $sf_rc)"; fi

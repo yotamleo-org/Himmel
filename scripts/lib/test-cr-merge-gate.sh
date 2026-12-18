@@ -1025,6 +1025,13 @@ hasnt "$TMP/out-GF7-valid-floor-no-ledger-avail-row-holds" 'ON THE DECLARED SING
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor unavailable record-failed)"
 rg GF8-valid-floor-record-failed-holds 1
 has "$TMP/out-GF8-valid-floor-record-failed-holds" '^HOLD: the declared single-family floor review.*unavailable: record-failed' "GF8 a record-failed floor row holds"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)" "$(av abc123 claude-floor unavailable record-failed)"
+rg GF8b-valid-floor-ok-then-record-failed-holds 1
+has "$TMP/out-GF8b-valid-floor-ok-then-record-failed-holds" '^HOLD: the declared single-family floor review.*unavailable: record-failed' "GF8b a later record-failed cancels an earlier ok floor row"
+hasnt "$TMP/out-GF8b-valid-floor-ok-then-record-failed-holds" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF8b the floor is not accepted"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)" "$(av abc123 claude-floor unavailable record-failed)" "$(av abc123 claude-floor ok)"
+rg GF8c-valid-floor-record-failed-then-ok-passes 0
+has "$TMP/out-GF8c-valid-floor-record-failed-then-ok-passes" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF8c a later ok re-arms the floor"
 rm -f "$HOME/.himmel/config.json"
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)"
 rg GF5-cutover-unset-valid-floor-failed-over-critic-go 0

@@ -2429,7 +2429,9 @@ printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.json" "$tmp/sf-row.json" > "$sf_gd/cr-floor/$sf_head.json" || fail "R.floor-reviewed-head: sign"
 printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
 printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+sf_floor_row() { printf '{"kind":"avail","branch":"sf-br","head":"%s","model":"claude-floor","status":"%s"%s}\n' "$sf_head" "$1" "${2:+,\"reason\":\"$2\"}" >> "$sf_gd/cr-critic-scores.jsonl"; }
 : > "$sf_gd/cr-critic-scores.jsonl"
+sf_floor_row ok
 sf_jg() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" judge-go --branch sf-br --head "$sf_head" 2>&1; printf 'rc=%s\n' "$?"); }
 printf '%s\n' '{"policy":{}}' > "$sf_home/.himmel/config.json"
 sf_out="$(sf_jg)"
@@ -2448,6 +2450,16 @@ cp "$tmp/sf-good.json" "$sf_gd/cr-floor/$sf_head.json"
 printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' > "$sf_home/.himmel/config.json"
 sf_out="$(sf_jg)"
 assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a claude artifact does not satisfy a declared gemini family"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
+: > "$sf_gd/cr-critic-scores.jsonl"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-avail: a signed floor with no floor avail row is no reviewed head"
+sf_floor_row ok; sf_floor_row unavailable record-failed
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-avail: a floor avail row cancelled by record-failed is no reviewed head"
+sf_floor_row ok
+sf_out="$(sf_jg)"
+assert_lacks "$sf_out" "does not descend from a critic-reviewed head" "R.floor-avail: a later ok row re-arms the floor"
 
 printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
 { git -C "$sf_repo" checkout -q sf-br && printf 'y\n' >> "$sf_repo/f.txt" && git -C "$sf_repo" commit -qam work2; } || fail "R.floor-delta: second commit"

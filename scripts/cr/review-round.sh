@@ -846,7 +846,7 @@ try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } c
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
 const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
-let reviewed = false, rowed = false, seen = false;
+let reviewed = false, rowed = false, seen = false, floorLive = false;
 const notDispatchedSkipReasons = new Set(["same-family-skipped", "standby-skipped", "tier-excluded", "keep-one-skipped"]);
 const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
 // One finding is id + artifact + perspective, as the defer
@@ -863,6 +863,10 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   if (!o || (e.MATCH_ANY_BRANCH !== "1" && o.branch !== e.BRANCH)) continue;
   if ((o.kind === "avail" || o.kind === "finding") && at(o.head) && !(o.kind === "avail" && o.status === "unavailable" && notDispatchedSkipReasons.has(String(o.reason || "")))) seen = true;
   if (o.kind === "avail" && o.status === "ok" && critic(o.model) && at(o.head)) reviewed = true;
+  if (o.kind === "avail" && e.SF_FLOOR !== "" && o.model === e.SF_FLOOR && at(o.head)) {
+    if (o.status === "ok") floorLive = true;
+    else if (o.status === "unavailable" && o.reason === "record-failed") floorLive = false;
+  }
   if (o.kind === "finding" && findCritic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
   if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o)) && o.set) {
     if (typeof o.set.verdict === "string") note(keyOf(o), o.set.verdict);
@@ -870,6 +874,7 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   }
 }
 if (e.MODE === "avail") { if (reviewed) process.stdout.write("ok"); }
+else if (e.MODE === "floorok") { if (floorLive) process.stdout.write("ok"); }
 else if (e.MODE === "row") { if (rowed) process.stdout.write("row"); }
 else if (e.MODE === "seen") { if (seen) process.stdout.write("seen"); }
 else if (e.MODE === "open-blocking") { if ([...verdicts].some(([id, v]) => (v === "" || v === "agreed") && ["crit", "imp"].includes(severities.get(id)))) process.stdout.write("open"); }
@@ -892,7 +897,7 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
 }
 const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
-const lc =(h) => String(h || "").toLowerCase();
+const lc = (h) => String(h || "").toLowerCase();
 const reviewed = rows.filter((o) => o.kind === "avail" && o.status === "ok" && critic(o.model) && lc(o.head).length >= 7).map((o) => lc(o.head));
 const reviewedAt = (h) => { h = lc(h); return h.length >= 7 ? reviewed.find((r) => r.startsWith(h) || h.startsWith(r)) : undefined; };
 const keyOf = (o, head) => [lc(head), String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");
@@ -975,7 +980,8 @@ head_reviewed() {
     _hr_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || return 1
     _hr_mode="${_hr_line#mode=}"; _hr_mode="${_hr_mode%% *}"
     [ "$_hr_mode" = declared ] || return 1
-    bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$1" --family "${_hr_line##*family=}" >/dev/null 2>&1
+    bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$1" --family "${_hr_line##*family=}" >/dev/null 2>&1 || return 1
+    [ "$(ledger_query floorok "$1")" = "ok" ]
 }
 
 counter_lock() {

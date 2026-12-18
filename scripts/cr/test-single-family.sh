@@ -70,5 +70,8 @@ rm -f "$HOME/.himmel/config.json"
 bash "$SUT" >"$W/missing.out" 2>/dev/null; rc=$?
 check "S11 a missing config.json is mode=none, exit 0" "$rc:$(cat "$W/missing.out")" "0:mode=none family=none"
 
+bash "$REPO/scripts/cr/floor-review.sh" --family >"$W/fam.out" 2>"$W/fam.err"; rc=$?
+check "S12 floor-review --family with no value is a usage error, exit 2" "$rc:$(grep -c usage "$W/fam.err")" "2:1"
+
 if [ "$FAILS" -gt 0 ]; then echo "FAIL test-single-family ($FAILS failures)" >&2; exit 1; fi
 echo "PASS test-single-family"

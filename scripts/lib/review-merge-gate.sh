@@ -239,7 +239,11 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     const open = unsettled.filter((o) => !fixedBelow(o));
     const fixedOnly = unsettled.filter(fixedBelow);
     const ids = (a) => a.map((o) => o.finding_id || "?").join(",");
-    const okRows = rows.filter((o) => o.status === "ok");
+    const okRows = [];
+    for (const o of rows) {
+        if (o.status === "ok") okRows.push(o);
+        else if (o.status === "unavailable" && o.reason === "record-failed") okRows.length = 0;
+    }
     const inSlot = authorFamilies !== null && slotSlugs.includes(slug);
     const acceptedRows = inSlot ? okRows.filter(isCrossFamilyAnswer) : okRows;
     if (open.length) {
@@ -255,7 +259,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     } else {
         const absent = rows.map((o) => String(o.reason || "").startsWith("critic-skipped")
             ? String(o.detail || "").match(ABSENT) : null).find(Boolean);
-        const other = rows.find((o) => !SKIPPED.includes(o.reason));
+        const other = [...rows].reverse().find((o) => !SKIPPED.includes(o.reason));
         if (absent) { state = "absent"; detail = absent[0]; }
         else if (other) { state = "unavailable"; detail = String(other.reason || other.status || "unknown"); }
         else { state = "not-selected"; detail = String(rows[0].reason); }

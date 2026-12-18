@@ -4,7 +4,11 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 fam=""
-if [ "${1:-}" = "--family" ] && [ -n "${2:-}" ]; then
+if [ "${1:-}" = "--family" ] && { [ "$#" -lt 2 ] || [ -z "$2" ]; }; then
+    echo "usage: floor-review.sh [--family claude|gemini|codex] [args...] (--family needs a value)" >&2
+    exit 2
+fi
+if [ "${1:-}" = "--family" ]; then
     fam="$2"
     shift 2
 else
