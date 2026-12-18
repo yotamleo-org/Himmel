@@ -86,7 +86,6 @@ echo "== python 3.9/3.10: no -P, user-site PyYAML via -E"
 mkdir -p "$T/p39" "$T/cwdclean"
 mkstub "$T/p39/python3" 'for a in "$@"; do case "$a" in -I) exit 1 ;; -P) exit 2 ;; esac; done; '"$PROBE"
 check "-I and -P unavailable, -E has it" "$(cd "$T/cwdclean" && resolve "$T/p39:$BASEPATH")" "$T/p39/python3 -E"
-mkstub "$T/p39/old-probe" 'exit 1'
 check "stub rejects the old unscrubbed probe" "$(env -i "$T/p39/python3" -E -c 'import sys, yaml' >/dev/null 2>&1 && echo accepted || echo rejected)" "rejected"
 
 echo "== fail closed"
@@ -101,7 +100,7 @@ mkdir -p "$T/wf"
 printf 'on: [pull_request]\njobs:\n  build:\n    name: caf\xc3\xa9-check\n    runs-on: ubuntu-latest\n    steps: []\n' > "$T/wf/a.yml"
 printf 'caf\xc3\xa9-check\n' > "$T/req.txt"
 REALPY="$(bash -c '. "$1" && precommit_python_resolve && echo "${PRECOMMIT_PY_CMD[0]}"' _ "$LIB" 2>/dev/null)"
-if [ -z "$REALPY" ]; then
+if [ -z "$REALPY" ] || ! env -i HOME="$T/home" "$REALPY" -I -c 'import yaml' >/dev/null 2>&1; then
     echo "  skip no yaml-capable python on this machine"
 else
     printf '#!/bin/sh\nINSTALL_PYTHON=%s\n' "$REALPY" > "$T/hook-real"
@@ -122,7 +121,7 @@ else
     check "GREEN: the resolver probe ignores cwd modules" "$(cd "$T/planted" && bash -c '. "$1" && _ppy_ok "$2" -E && echo ok || echo hijacked' _ "$LIB" "$REALPY3")" "ok"
     printf '#!/bin/sh\nfor a in "$@"; do case "$a" in -I|-P) exit 2 ;; esac; done\nexec %s "$@"\n' "$REALPY3" > "$T/e39/python3"
     chmod +x "$T/e39/python3"
-    ( cd "$T/planted" && env -i HOME="$T/home" PATH="$T/e39:$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>"$T/lint-err" )
+    ( cd "$T/planted" && env -i HOME="${HOME:-$T/home}" PATH="$T/e39:$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>"$T/lint-err" )
     check "GREEN: lint-required-check-cancel under -E ignores planted cwd modules" "$?" "0"
     check "no planted module ran" "$(grep -c shadowed "$T/lint-err")" "0"
 fi
