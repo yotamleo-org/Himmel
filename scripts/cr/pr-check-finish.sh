@@ -69,8 +69,11 @@ cr="$himmel_dir/scripts/cr"
 porcelain=$(git status --porcelain) || die 2 "git status failed; cannot show the worktree is clean"
 [ -z "$porcelain" ] || die 5 "worktree is dirty; the verdicts judge the committed head"
 if [ -n "$pr_arg" ]; then
-    pr_head=$(gh pr view "$pr_arg" --json headRefName --jq .headRefName 2> "$errf") || die 20 "cannot read PR $pr_arg; refusing a thread gate tied to an unverified PR"
+    pr_info=$(gh pr view "$pr_arg" --json headRefName,state,isCrossRepository --jq '[.headRefName, .state, (.isCrossRepository | tostring)] | join("\t")' 2> "$errf") || die 20 "cannot read PR $pr_arg; refusing a thread gate tied to an unverified PR"
+    IFS=$'\t' read -r pr_head pr_state pr_cross <<< "$pr_info"
     [ "$pr_head" = "$branch" ] || die 20 "PR $pr_arg belongs to '$pr_head', not '$branch'; refusing its thread gate"
+    [ "$pr_state" = "OPEN" ] || die 20 "PR $pr_arg is $pr_state, not OPEN; refusing its thread gate"
+    [ "$pr_cross" = "false" ] || die 20 "PR $pr_arg is a cross-repository (fork) PR; refusing its thread gate"
 fi
 if [ "$prepublish" = 0 ]; then
     remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)

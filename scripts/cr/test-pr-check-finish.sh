@@ -46,7 +46,7 @@ cat > "$ANCHOR/bin/gh" <<'GH'
 echo "gh $*" >> "$LOG"
 if [ "$1 $2" = "pr view" ]; then
     [ -z "${STUB_VIEW_FAIL:-}" ] || exit 1
-    printf '%s\n' "${STUB_PR_HEAD:-feat/x}"
+    printf '%s\t%s\t%s\n' "${STUB_PR_HEAD:-feat/x}" "${STUB_PR_STATE:-OPEN}" "${STUB_PR_CROSS:-false}"
     exit 0
 fi
 printf '%s\n' "${STUB_PR:-}"
@@ -272,6 +272,23 @@ STUB_PR_HEAD=feat/other run_finish --prepublish --pr 7
 assert_eq "--pr of another branch: exit 20" 20 "$RC"
 assert_lacks "--pr of another branch: nothing written" "$CALLS" "write-verdicts"
 assert_lacks "--pr of another branch: no thread gate" "$CALLS" "check-ci"
+
+new_repo
+STUB_PR_STATE=CLOSED run_finish --prepublish --pr 7
+assert_eq "--pr closed on the same branch: exit 20" 20 "$RC"
+assert_lacks "--pr closed: nothing written" "$CALLS" "write-verdicts"
+assert_lacks "--pr closed: no thread gate" "$CALLS" "check-ci"
+
+new_repo
+STUB_PR_STATE=MERGED run_finish --prepublish --pr 7
+assert_eq "--pr merged on the same branch: exit 20" 20 "$RC"
+assert_lacks "--pr merged: no thread gate" "$CALLS" "check-ci"
+
+new_repo
+STUB_PR_CROSS=true run_finish --prepublish --pr 7
+assert_eq "--pr fork PR on the same branch: exit 20" 20 "$RC"
+assert_lacks "--pr fork PR: nothing written" "$CALLS" "write-verdicts"
+assert_lacks "--pr fork PR: no thread gate" "$CALLS" "check-ci"
 
 new_repo
 STUB_VIEW_FAIL=1 run_finish --prepublish --pr 7

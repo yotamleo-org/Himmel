@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: pr-check-finish.sh --prepublish with no --pr still gates an already-open PR's unresolved threads, refuses a --pr that belongs to another branch, and passes when no PR is open
+# evidence: pr-check-finish.sh --prepublish with no --pr still gates an already-open PR's unresolved threads, refuses a --pr that belongs to another branch or is closed or a fork PR, and passes when no PR is open
 # not-shown: the real context, review-round and check-ci scripts and a live GitHub, replaced by stubs
-# mutate: scripts/cr/pr-check-finish.sh:126
+# mutate: scripts/cr/pr-check-finish.sh:129
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -39,7 +39,7 @@ cat > "$w/anchor/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
 if [ "$1 $2" = "pr view" ]; then
-    printf '%s\n' "${PR_HEAD:-feat/x}"
+    printf '%s\t%s\t%s\n' "${PR_HEAD:-feat/x}" "${PR_STATE:-OPEN}" "${PR_CROSS:-false}"
     exit 0
 fi
 printf '%s\n' "${OPEN_PR:-}"
@@ -86,6 +86,20 @@ echo "   rc: $RC"
 [ "$RC" -eq 20 ] || bad="$bad foreign-pr-accepted"
 grep -q '^check-ci' <<<"$CALLS" && bad="$bad foreign-pr-gated"
 unset PR_HEAD
+
+echo "2b. --prepublish --pr 7 where PR 7 is CLOSED on the same branch, then a fork PR"
+export PR_STATE=CLOSED
+finish --prepublish --pr 7
+echo "   rc: $RC"
+[ "$RC" -eq 20 ] || bad="$bad closed-pr-accepted"
+grep -q '^check-ci' <<<"$CALLS" && bad="$bad closed-pr-gated"
+unset PR_STATE
+export PR_CROSS=true
+finish --prepublish --pr 7
+echo "   rc: $RC"
+[ "$RC" -eq 20 ] || bad="$bad fork-pr-accepted"
+grep -q '^check-ci' <<<"$CALLS" && bad="$bad fork-pr-gated"
+unset PR_CROSS
 
 echo "3. --prepublish with no --pr and no open PR passes"
 export OPEN_PR="" CI_RC=0

@@ -72,8 +72,11 @@ if [ "$prepublish" = 0 ]; then
 fi
 
 if [ -n "$pr_arg" ]; then
-    pr_head=$(gh pr view "$pr_arg" --json headRefName --jq .headRefName 2> "$errf") || die 2 "cannot read PR $pr_arg; refusing a thread gate tied to an unverified PR"
+    pr_info=$(gh pr view "$pr_arg" --json headRefName,state,isCrossRepository --jq '[.headRefName, .state, (.isCrossRepository | tostring)] | join("\t")' 2> "$errf") || die 2 "cannot read PR $pr_arg; refusing a thread gate tied to an unverified PR"
+    IFS=$'\t' read -r pr_head pr_state pr_cross <<< "$pr_info"
     [ "$pr_head" = "$branch" ] || die 2 "PR $pr_arg belongs to '$pr_head', not '$branch'"
+    [ "$pr_state" = "OPEN" ] || die 2 "PR $pr_arg is $pr_state, not OPEN; refusing its thread gate"
+    [ "$pr_cross" = "false" ] || die 2 "PR $pr_arg is a cross-repository (fork) PR; refusing its thread gate"
 fi
 
 if [ "$prepublish" = 1 ] && [ ! -e "$marker" ]; then
