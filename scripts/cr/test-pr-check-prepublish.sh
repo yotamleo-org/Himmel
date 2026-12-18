@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
+unset HIMMEL_CONFIG_DIR PREPUBLISH_SHELLCHECK_SCOPE SHELLCHECK_RESULT_CACHE SHELLCHECK_RANGE_JOBS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -116,7 +116,7 @@ git checkout -q main
 for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do
     echo 'echo gate >> "$LOG"; exit "${GATE:-0}"' > "$f"
 done
-echo 'echo gate >> "$LOG"; exit "${RANGE_RC:-0}"' > scripts/ci/shellcheck-pr-range.sh
+printf '%s\n' '# accepts --touched' 'echo gate >> "$LOG"' 'echo "sc-args $* cache=${SHELLCHECK_RESULT_CACHE:-unset}" >> "$LOG"' 'exit "${RANGE_RC:-0}"' > scripts/ci/shellcheck-pr-range.sh
 mkdir -p scripts/sample
 for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
@@ -488,6 +488,30 @@ echo run > docs/example
 commit docs-fixed
 check 0
 has "PASS documented-commands"
+sc_last() { grep '^sc-args ' "$LOG" | tail -1; }
+cfgdir=$HOME/.himmel
+mkdir -p "$cfgdir"
+check 0
+case "$(sc_last)" in "sc-args "[0-9a-f]*" cache=$HOME/.himmel/state/shellcheck-cache") ;; *) fail "default scope is not closure with the default cache dir: $(sc_last)" ;; esac
+[ -d "$HOME/.himmel/state/shellcheck-cache" ] || fail "the default result cache dir was not created"
+PREPUBLISH_SHELLCHECK_SCOPE=touched check 0
+case "$(sc_last)" in "sc-args --touched "[0-9a-f]*) ;; *) fail "env touched scope did not pass --touched: $(sc_last)" ;; esac
+printf '%s\n' '{"policy":{"PREPUBLISH_SHELLCHECK_SCOPE":"touched"}}' > "$cfgdir/config.json"
+check 0
+case "$(sc_last)" in "sc-args --touched "[0-9a-f]*) ;; *) fail "operator policy touched scope not honoured: $(sc_last)" ;; esac
+PREPUBLISH_SHELLCHECK_SCOPE=closure check 0
+case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "env closure must beat the policy file: $(sc_last)" ;; esac
+printf '%s\n' '{"policy":{"PREPUBLISH_SHELLCHECK_SCOPE":"everything"}}' > "$cfgdir/config.json"
+check 0
+case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "an invalid policy value must fail closed to closure: $(sc_last)" ;; esac
+PREPUBLISH_SHELLCHECK_SCOPE=bogus check 0
+case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "an invalid env value must fail closed to closure: $(sc_last)" ;; esac
+printf '%s\n' '{"policy":{"PREPUBLISH_SHELLCHECK_SCOPE":"touched"}}' > "$tmp/real-config.json"
+rm "$cfgdir/config.json"
+ln -s "$tmp/real-config.json" "$cfgdir/config.json"
+check 0
+case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "a symlinked policy file must be ignored: $(sc_last)" ;; esac
+rm "$cfgdir/config.json"
 if inventory "$tmp/unreadable"; then fail "missing workflow accepted"; fi
 echo extra >> unrelated
 commit advance
