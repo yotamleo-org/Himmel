@@ -1373,6 +1373,11 @@ def main():
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print('fleet-runtime: fleet-paused: ' + str(error), file=sys.stderr)
         return 10
+    except Exception as error:
+        if args.op != 'key-held':
+            raise
+        print('fleet-runtime: fleet-paused: key-held failed closed: %s: %s' % (type(error).__name__, error), file=sys.stderr)
+        return 10
     return 0
 
 

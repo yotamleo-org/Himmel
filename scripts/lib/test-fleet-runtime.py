@@ -3300,6 +3300,20 @@ class KeyHeld(unittest.TestCase):
         self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket / 'nope').returncode, 10)
         self.assertEqual(self.cli(self.KEY).returncode, 10)
 
+    def test_a_malformed_manifest_exits_10_never_1(self):
+        for body in ('[]', '{"workers": 5}', 'not json'):
+            (self.bucket / 'chief.fleet.json').write_text(body)
+            p = self.cli(self.KEY, '--bucket', self.bucket)
+            self.assertEqual(p.returncode, 10, (body, p.stderr))
+            self.assertNotIn('Traceback', p.stderr)
+
+    def test_an_unexpected_exception_exits_10_never_1(self):
+        self.fixture(self.OWNER)
+        with mock.patch.object(self.fr, 'key_held', side_effect=AttributeError('boom')), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', self.KEY, '--bucket', str(self.bucket)]), \
+                mock.patch('sys.stdout'), mock.patch('sys.stderr'):
+            self.assertEqual(self.fr.main(), 10)
+
     @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
     def test_real_live_owner_exits_0_and_a_dead_one_exits_1(self):
         child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
