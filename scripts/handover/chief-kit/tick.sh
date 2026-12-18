@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # tick.sh — one wake-up-budgeted chief snapshot.
 #
 # Default output is exactly one batched line. --verbose renders the same

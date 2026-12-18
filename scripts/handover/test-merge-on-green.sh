@@ -2538,6 +2538,11 @@ if grepq "$help_out" 'set -uo pipefail'; then
 else
     pass
 fi
+if grepq "$help_out" 'shellcheck'; then
+    fail "--help leaks the '# shellcheck' directive line"
+else
+    pass
+fi
 
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     _armed_log="$(mktemp "${TMPDIR:-/tmp}/mog-armed.XXXXXX")" || exit 1

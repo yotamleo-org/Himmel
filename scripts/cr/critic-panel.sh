@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/critic-panel.sh — run the free-cloud critic panel over a diff.
 # Reads a unified diff on stdin, or computes main...HEAD itself with
 # --worktree <path>, then runs each registry critic in the CRITIC_PANEL_TIERS set

@@ -859,7 +859,7 @@ exit 0
 STUB
 chmod +x "$T/bin/pre-commit"
 CACHE="$T/cache"
-unset SHELLCHECK_OPTS SKIP
+unset SHELLCHECK_OPTS SKIP GITHUB_ACTIONS
 csweep() {
   git ls-files > "$T/clist"; : > "$T/stub.log"
   STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "${CSPR:-$SPR}" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
@@ -1032,8 +1032,78 @@ STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" bash "$SPR" --sweep "$T/clist" 
 [ ! -e "$CACHE" ] && ok "cache_off: no cache directory unless SHELLCHECK_RESULT_CACHE is set" || bad "cache_off: a cache was written without the variable"
 git ls-files > "$T/clist"
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"
-[ ! -e "$CACHE" ] && ok "cache_pr_path: the PR-range path never reads or writes the cache" || bad "cache_pr_path: the PR path wrote a cache"
+[ ! -e "$CACHE" ] && ok "cache_run_all_path: an ALL FILES fallback never reads or writes the cache" || bad "cache_run_all_path: the ALL FILES fallback wrote a cache"
 grep -q 'SHELLCHECK_RESULT_CACHE=' "$ROOT/scripts/ci/shellcheck-sweep-parity.sh" && ok "cache_parity: the parity sweep runs with the cache off" || bad "cache_parity: the parity script does not pin the cache off"
+
+cache_fixture; CB=$(git rev-parse HEAD)
+w scripts/zzc/lib/l.sh '#!/usr/bin/env bash
+L=2
+'; commit_case scope_edit_lib
+dry() { bash "$SPR" --dry-run "$@" 2> /dev/null; }
+out=$(dry "$CB")
+printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
+  && ok "scope_closure: the closure scope lints the changed lib and its consumer" || bad "scope_closure: want l.sh and c.sh, got: $(printf '%s' "$out" | tr '\n' '|')"
+out=$(dry --touched "$CB")
+[ "${out%%$'\n'*}" = FILES ] && printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && ! printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
+  && ok "scope_touched: the touched scope lints only the changed file, not its consumer" || bad "scope_touched: got: $(printf '%s' "$out" | tr '\n' '|')"
+out=$(bash "$SPR" --touched --dry-run "$CB" 2> /dev/null)
+[ "${out%%$'\n'*}" = FILES ] && ok "scope_flag_order: --touched is accepted ahead of --dry-run" || bad "scope_flag_order: got: $(printf '%s' "$out" | tr '\n' '|')"
+GITHUB_ACTIONS=true bash "$SPR" --touched "$CB" > /dev/null 2> "$T/ga.err"; rc=$?
+[ "$rc" -eq 2 ] && grep -q 'local-only' "$T/ga.err" && ok "scope_ci_refuses_touched: --touched exits 2 under GITHUB_ACTIONS" || bad "scope_ci_refuses_touched: rc $rc: $(cat "$T/ga.err")"
+: > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" bash "$SPR" --touched "$CB" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
+[ "$rc" -eq 0 ] && linted scripts/zzc/lib/l.sh && ! linted scripts/zzc/c.sh && ok "scope_touched_lint: the touched run hands only the changed file to the hook" || bad "scope_touched_lint: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
+w scripts/zzc/notes.txt 'plain text
+'; commit_case scope_nonshell_only
+out=$(bash "$SPR" --dry-run --touched "$(git rev-parse HEAD~1)" 2> /dev/null)
+[ "$out" = FILES ] && ok "scope_touched_nonshell: a PR touching no shell file lints nothing" || bad "scope_touched_nonshell: got: $(printf '%s' "$out" | tr '\n' '|')"
+
+cache_fixture; CB=$(git rev-parse HEAD)
+w scripts/zzc/a.sh '#!/usr/bin/env bash
+echo a2
+'; commit_case range_edit_a
+rsweep() { : > "$T/stub.log"; STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" "$@" > "$T/sweep.out" 2> "$T/sweep.err"; }
+rsweep "$CB"; rc=$?
+[ "$rc" -eq 0 ] && linted scripts/zzc/a.sh && ok "cache_range_cold: the first range run lints the changed file" || bad "cache_range_cold: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
+[ "$(grep -c -E '^[0-9a-f]{64}$' "$CACHE/clean.keys" 2> /dev/null)" -ge 1 ] && ok "cache_range_written: the range run saved clean keys" || bad "cache_range_written: cache is: $(head -3 "$CACHE/clean.keys" 2>&1 | tr '\n' '|')"
+rsweep "$CB"; rc=$?
+[ "$rc" -eq 0 ] && ! linted scripts/zzc/a.sh && grep -q 'result cache skipped' "$T/sweep.err" && ok "cache_range_hit: the second range run skips the clean root" || bad "cache_range_hit: rc $rc, stub got: $(head -c 200 "$T/stub.log"), err: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+w scripts/zzc/a.sh '#!/usr/bin/env bash
+echo a3
+'; commit_case range_edit_a_again
+rsweep "$CB"
+linted scripts/zzc/a.sh && ok "cache_range_miss: an edited root is linted again" || bad "cache_range_miss: edited root hit a stale cache"
+rsweep --touched "$CB"; rc=$?
+[ "$rc" -eq 0 ] && ! linted scripts/zzc/a.sh && ok "cache_touched_hit: the touched scope shares the cache" || bad "cache_touched_hit: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
+
+cache_fixture; CB=$(git rev-parse HEAD)
+w scripts/zzc/b.sh '#!/usr/bin/env bash
+echo b2
+'; commit_case union_edit_b
+FOREIGN=$(printf 'f%.0s' $(seq 1 64))
+mkdir -p "$CACHE"; printf 'shellcheck-result-cache v1\n%s\n' "$FOREIGN" > "$CACHE/clean.keys"
+rsweep "$CB"; rc=$?
+grep -Fxq "$FOREIGN" "$CACHE/clean.keys" && [ "$(grep -c -E '^[0-9a-f]{64}$' "$CACHE/clean.keys")" -ge 2 ] \
+  && ok "cache_union: a foreign key survives and this run's keys are added" || bad "cache_union: rc $rc, cache is: $(cat "$CACHE/clean.keys" | tr '\n' '|')"
+rm -rf "$CACHE"
+( rsweep "$CB" ) & ( sleep 0.2; STUB_LOG="$T/stub2.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep2.out" 2> "$T/sweep2.err" ) &
+wait
+awk 'NR == 1 { exit ($0 != "shellcheck-result-cache v1") } length($0) != 64 || $0 ~ /[^0-9a-f]/ { exit 1 }' "$CACHE/clean.keys" \
+  && ok "cache_concurrent: two overlapping saves leave a well-formed cache" || bad "cache_concurrent: malformed cache: $(head -3 "$CACHE/clean.keys" | tr '\n' '|')"
+[ ! -e "$CACHE/clean.keys.lock.d" ] && ok "cache_lock_released: no lock directory is left behind" || bad "cache_lock_released: a stale lock directory remains"
+
+nbins() { local P="$T/plan.jobs"; rm -rf "$P"; SHELLCHECK_RANGE_KEEP_PLAN="$P" "$@" > /dev/null 2>&1 || :; local n=0 b; for b in "$P"/bin.[0-9]*; do case "$b" in *.out | *.rc) ;; *) [ -f "$b" ] && n=$((n + 1)) ;; esac; done; echo "$n"; }
+cache_fixture; git ls-files '*.sh' > "$T/clist"
+rm -rf "$CACHE"
+c_default=$(STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
+c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
+c_junk=$(SHELLCHECK_RANGE_JOBS=bogus STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
+[ "$c_default" -le 2 ] && [ "$c_four" -gt "$c_default" ] && [ "$c_junk" -eq "$c_default" ] \
+  && ok "jobs_cap: SHELLCHECK_RANGE_JOBS raises the bin cap, a junk value keeps 2 ($c_default/$c_four/$c_junk)" || bad "jobs_cap: bins default=$c_default four=$c_four junk=$c_junk"
+
+step=$(awk '/^      - name: shellcheck \(PR range\)$/ { f = 1; print; next } f && /^      - / { exit } f' "$ROOT/.github/workflows/ci.yml")
+printf '%s\n' "$step" | grep -Fxq '          PREPUBLISH_SHELLCHECK_SCOPE: closure' && ! printf '%s\n' "$step" | grep -q -e '--touched' \
+  && ok "ci_closure_gate: the PR-range lint step pins the closure scope and never passes --touched" || bad "ci_closure_gate: step is: $(printf '%s' "$step" | head -8 | tr '\n' '|')"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

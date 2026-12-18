@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Branch-scoped /pr-check review-round state and round-4 cap.
 # The first round and a start --full review the whole PR; every later one reviews the
 # increment from the reviewed head R (increment_of) and its class decides the

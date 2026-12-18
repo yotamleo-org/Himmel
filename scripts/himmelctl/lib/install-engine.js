@@ -11,7 +11,7 @@ function resolveSecrets(root, names) {
 const lunaConfig = require('./luna-config.js');
 const { resolveBash: resolveHookBash } = require('../../hooks/run-hook-with-bash.js');
 
-const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability'];
+const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability', 'cadence'];
 
 const INSTALL_TARGETS = {
   wire: ['statusline', 'pretooluse-hooks'],
@@ -109,6 +109,8 @@ function buildEntry(item, ctx, diagnosticState) {
       }
       return { cmd: 'bash', args: [path.join(scriptsDir, 'observability', 'install-stack.sh'), 'install'] };
     }
+    case 'cadence':
+      return { cmd: 'bash', args: [path.join(ctx.repoRoot, item.probe.script), 'converge'] };
     case 'dep': {
       const tool = depToolName(item, ctx);
       const pkg = platform === 'darwin' && tool === 'npm' ? 'node' : tool;

@@ -84,6 +84,7 @@ fi
 
 title=$(cat "$TITLE_FILE") # read-sink-ok: the caller's own title file, passed to gh verbatim
 body=$(cat "$BODY_FILE") # read-sink-ok: the caller's own body file, passed to gh verbatim
+PUBLISH_BODY_FILE="$BODY_FILE"
 
 if [ -z "$body" ]; then
     echo "ERR worker-pr-open: body file is empty: $BODY_FILE" >&2
@@ -99,6 +100,7 @@ fi
 if [ -n "$HUMANIZED_BODY" ]; then
     if python3 -I "$HERE/../../marketplace/plugins/himmel-ops/scripts/humanizer-facts.py" "$BODY_FILE" "$HUMANIZED_BODY"; then
         body=$(cat "$HUMANIZED_BODY")
+        PUBLISH_BODY_FILE="$HUMANIZED_BODY"
     else
         echo "humanizer: rewrite refused or checker unavailable; keeping original PR body" >&2
     fi
@@ -462,9 +464,26 @@ if [ -z "$existing_pr" ]; then
     # the signed GO stand in for the record. The pending-marker hold above still applies.
     # shellcheck disable=SC1091
     . "$HERE/../lib/pr-head-reviewed.sh"
-    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha"; then
-        echo "ERR worker-pr-open: no /pr-check record for head $head_sha — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
-        exit 1
+    use_raw_body=0
+    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$PUBLISH_BODY_FILE"; then
+        if [ "$PUBLISH_BODY_FILE" != "$BODY_FILE" ] && pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$BODY_FILE"; then
+            use_raw_body=1
+        else
+            echo "ERR worker-pr-open: no /pr-check record for head $head_sha (or the PR title or body changed since the certificate) — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
+            exit 1
+        fi
+    fi
+    if [ "$use_raw_body" = 1 ]; then
+        echo "WARN worker-pr-open: humanized body is not the certified body; falling back to certified original body" >&2
+        PUBLISH_BODY_FILE="$BODY_FILE"
+        body=$(cat "$BODY_FILE") # read-sink-ok: the caller's own certified body file
+        body=$(printf '%s\n' "$body" | awk -v footer="$burn_line" '
+            /^(leg|worker)-burn:/ { if (!written) print footer; written = 1; next }
+            { print }
+            END { if (!written) print footer }
+        ')
+        body_contract_check || exit 1
+        set_pr_size_body_line
     fi
     if ! holds_narrow_check gate; then
         echo "ERR worker-pr-open: refused — a file of this PR is held by a live rival (see above); message your chief with the HOLD-ASK line, then open the PR" >&2
