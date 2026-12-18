@@ -20,8 +20,9 @@ printf '%s\n' '#!/usr/bin/env bash' \
 chmod +x "$w/systemctl"
 
 dead=himmel-batch-suite-7001-1700000000.scope
-kept=himmel-batch-suite-7003-1700000001.scope
-printf '%s loaded active running x\n%s loaded active running y\n' "$dead" "$kept" > "$w/units"
+kept=himmel-batch-suite-7003-1700000000.scope
+printf '%s loaded active running x\n' "$dead" > "$w/units"
+printf '%s loaded active running y\n' "$kept" >> "$w/units"
 printf 'launcher_pid=7001\nparent_pid=7000\n' > "$w/state/cgroup-scopes/$dead.meta"
 printf 'launcher_pid=7003\nparent_pid=7002\n' > "$w/state/cgroup-scopes/$kept.meta"
 : > "$w/calls"
