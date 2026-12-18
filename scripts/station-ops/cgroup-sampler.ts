@@ -167,7 +167,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
   const psiRow = { cpu: psi("cpu"), memory: psi("memory"), io: psi("io") };
   const boot_id = p.readText("/proc/sys/kernel/random/boot_id")?.trim() ?? null;
-  const prevTotals = prev && prev.boot_id === boot_id ? (prev.psi_total_us as PsiTotals | undefined) : undefined;
+  const prevTotals = prev && boot_id !== null && prev.boot_id === boot_id ? (prev.psi_total_us as PsiTotals | undefined) : undefined;
   const delta = (kind: string, side: "some" | "full"): number | null => {
     const a = prevTotals?.[kind]?.[side];
     const b = totals[kind][side];
@@ -433,7 +433,7 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
   }
   let nextDue: number | null = null;
   for (let n = 0; ; n++) {
-    const woke = advanceDeadline(nextDue, Date.now());
+    const woke = advanceDeadline(nextDue, Math.trunc(performance.now()));
     nextDue = woke.nextDue;
     try {
       if (n % PRUNE_EVERY === 0) prune(o.env, Date.now());
@@ -444,7 +444,7 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }
     if (o.once) return 0;
-    await Bun.sleep(Math.max(0, nextDue - Date.now()));
+    await Bun.sleep(Math.max(0, nextDue - Math.trunc(performance.now())));
   }
 }
 

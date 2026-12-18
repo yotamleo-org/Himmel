@@ -634,3 +634,14 @@ linux("tick writes lag_ms and computes PSI deltas from the previous sample", () 
   expect(b.lag_ms).toBe(11_000);
   expect((b.psi_total_delta_us as any).cpu).toEqual({ some: 150, full: 20 });
 });
+
+test("PSI total deltas stay null when boot_id is unreadable on both samples", () => {
+  const f = fake();
+  station(f);
+  const noBoot = {};
+  const blind = (extra: Record<string, string>): Probes => { const p = withFiles(f, extra); return { ...p, readText: (path) => (path === "/proc/sys/kernel/random/boot_id" ? null : p.readText(path)) }; };
+  const prev = collectSample(blind({ ...noBoot, "/proc/pressure/cpu": psiText(100, 10) }), {}, []);
+  expect(prev.boot_id).toBeNull();
+  const cur = collectSample(blind({ ...noBoot, "/proc/pressure/cpu": psiText(160, 20) }), {}, [], undefined, prev);
+  expect(cur.psi_total_delta_us.cpu).toEqual({ some: null, full: null });
+});
