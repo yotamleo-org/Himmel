@@ -234,7 +234,7 @@ io_fail() {
 }
 
 usage() {
-    sed -n '2,/^set -uo/p' "$0" | sed -n 's/^# \{0,1\}//p' >&2
+    sed -n '2,/^set -uo/p' "$0" | sed '/^# shellcheck /d' | sed -n 's/^# \{0,1\}//p' >&2
 }
 
 lister_files() {

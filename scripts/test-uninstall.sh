@@ -1626,6 +1626,10 @@ else
     rm -f "$U_REPO/.git/hooks/commit-msg"
 fi
 
+U_HELP=$(bash "$CLI" --help 2>&1)
+assert_not_has 'U5 --help does not leak the shellcheck directive' 'shellcheck' "$U_HELP"
+assert_has 'U5 --help opens with the script description' 'uninstall.sh — offboard' "$U_HELP"
+
 for _p in /tmp/.git "${TMPDIR:-/tmp}/.git"; do
     case " $GIT_LEAK_PRE " in *" $_p "*) continue ;; esac
     [ -e "$_p" ] && fail "suite created $_p"
