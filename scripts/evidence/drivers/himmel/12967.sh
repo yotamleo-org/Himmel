@@ -39,6 +39,7 @@ mkdir "$w/locks/himmel-vm-lock-himmel-ci-1" || fail "lease fixture" # prim-ok: a
 out="$(doctor 2>&1)"; rc=$?
 echo "leased doctor rc=$rc"
 echo "$out"
+[ "$rc" -eq 0 ] || fail "leased doctor exited $rc"
 [ -s "$w/vbox.argv" ] || fail "doctor with an active lease never called VBoxManage"
 printf '%s\n' "$out" | grep -q 'ci-runner-v3 present' || fail "leased doctor skipped the snapshot check"
 echo "OK: idle doctor made zero VBoxManage calls; leased doctor ran the checks"

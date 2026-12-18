@@ -356,7 +356,11 @@ echo "T16 doctor never calls VBoxManage when no unit or lease is active"
 reset
 run doctor >"$TMP/out" 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$TMP/stub/vbox.argv" ] && grep -q '^OK.*no VM unit or lease active' "$TMP/out"; then ok "idle doctor: rc=0, zero VBoxManage calls"; else bad "idle doctor: rc=$rc $(cat "$TMP/out") $(cat "$TMP/stub/vbox.argv" 2>/dev/null)"; fi
-grep -q 'fork-pr-contributor-approval' "$TMP/stub/gh.argv" && ok "idle doctor still checks the fork-PR policy" || bad "idle doctor skipped the policy"
+[ ! -e "$TMP/stub/gh.argv" ] && ok "idle doctor on a host with no runner set up calls neither VBoxManage nor gh" || bad "unconfigured idle doctor called gh"
+reset
+: > "$TMP/units/himmel-ci-runner@.service"
+run doctor >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$TMP/stub/vbox.argv" ] && grep -q 'fork-pr-contributor-approval' "$TMP/stub/gh.argv"; then ok "idle doctor on a configured host skips VBoxManage but checks the fork-PR policy"; else bad "configured idle doctor: rc=$rc $(cat "$TMP/out")"; fi
 reset
 : > "$TMP/stub/active-1"
 STUB_NO_SNAP=1 run doctor 2>&1 | grep -q '^FAIL.*no ci-runner-v3 snapshot' && [ -s "$TMP/stub/vbox.argv" ] && ok "active unit: VBoxManage runs, missing snapshot FAILs" || bad "active unit not checked"

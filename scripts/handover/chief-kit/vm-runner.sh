@@ -288,6 +288,7 @@ cmd_doctor() {
         doctor_vbox "$vbm" || return 0
     else
         printf 'OK\tC64-vm-runner\tno VM unit or lease active (VBoxManage not called)\n'
+        [ -e "$UNIT_DIR/$UNIT_PREFIX@.service" ] || return 0
     fi
     doctor_gh
 }
