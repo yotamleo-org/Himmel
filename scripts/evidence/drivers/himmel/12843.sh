@@ -23,7 +23,7 @@ mkdir -p "$w/repo/${registry%/*}" || { echo "setup: no fixture dirs"; exit 2; }
 cp "$PWD/$registry" "$w/repo/$registry" || { echo "setup: no model registry"; exit 2; }
 git -C "$w/repo" init -q || { echo "setup: git init failed"; exit 2; }
 git -C "$w/repo" add -A || { echo "setup: git add failed"; exit 2; }
-git -C "$w/repo" -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false commit -q -m fixture || { echo "setup: git commit failed"; exit 2; }
+git -C "$w/repo" -c user.name=ev -c "user.email=ev$(printf '\100')example.invalid" -c commit.gpgsign=false commit -q -m fixture || { echo "setup: git commit failed"; exit 2; }
 
 run() {
     MEMORY_TRUTH_LEDGER="$1" MEMDIR="$w/mem" MEMORY_TRUTH_REPO="$w/repo" MEMORY_TRUTH_REF=HEAD \
