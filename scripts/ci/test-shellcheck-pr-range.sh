@@ -859,7 +859,7 @@ exit 0
 STUB
 chmod +x "$T/bin/pre-commit"
 CACHE="$T/cache"
-unset SHELLCHECK_OPTS SKIP
+unset SHELLCHECK_OPTS SKIP GITHUB_ACTIONS
 csweep() {
   git ls-files > "$T/clist"; : > "$T/stub.log"
   STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "${CSPR:-$SPR}" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
