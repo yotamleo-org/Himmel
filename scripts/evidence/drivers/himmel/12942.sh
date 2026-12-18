@@ -50,7 +50,7 @@ printf '%s\n' "$closure" | grep -Fxq c.sh || fail "the closure scope dropped the
 
 echo "2. touched scope: only the changed file"
 touched="$(bash "$spr" --touched --dry-run "$base" 2> /dev/null)"
-printf '   %s\n' "$(printf '%s' "$touched" | tr '\n' ' ')"
+printf '   %s\n' "$(printf '%s\n' "$touched" | grep -E '^[A-Za-z0-9_./-]+\.sh$' | tr '\n' ' ')"
 printf '%s\n' "$touched" | grep -Fxq lib/l.sh || fail "the touched scope dropped the changed file"
 if printf '%s\n' "$touched" | grep -Fxq c.sh; then fail "the touched scope linted the unchanged consumer"; fi
 
