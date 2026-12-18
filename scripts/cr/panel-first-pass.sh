@@ -376,7 +376,7 @@ elif [ "$diff_rc" -ne 0 ]; then
 elif [ -z "$diff_out" ]; then
     echo "empty diff - critic panel skipped"
     ceilings_header
-elif [ "$sf_mode" = declared ]; then
+elif [ "$sf_mode" = declared ] && [ "$sf_family" = claude ]; then
     echo "panel-first-pass: single-family mode=declared family=$sf_family panel=skipped - the cross-family critic panel is not run; review is the ${sf_family}-floor (scripts/cr/single-family.sh)"
     ceilings_header
 else

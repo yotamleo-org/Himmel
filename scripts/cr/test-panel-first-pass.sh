@@ -1927,15 +1927,20 @@ for sf_fam in claude gemini codex; do
     printf '{"policy":{"CR_SINGLE_FAMILY":"%s"}}\n' "$sf_fam" > "$sf_home/.himmel/config.json"
     sf_run
     if [ "$sf_rc" -eq 0 ]; then ok "SF $sf_fam declared exits 0"; else bad "SF $sf_fam declared exit (got $sf_rc)"; fi
-    assert_has "$sf_out" "single-family mode=declared family=$sf_fam panel=skipped" "SF $sf_fam declared prints the structured status line"
-    if [ -f "$CALL_LOG" ]; then bad "SF $sf_fam declared: the cross-family panel was invoked"; else ok "SF $sf_fam declared: the cross-family panel is skipped"; fi
-    assert_lacks "$sf_err" "critic panel unavailable" "SF $sf_fam declared: no doomed panel retry noise"
+    if [ "$sf_fam" = claude ]; then
+        assert_has "$sf_out" "single-family mode=declared family=claude panel=skipped" "SF claude declared prints the structured status line"
+        if [ -f "$CALL_LOG" ]; then bad "SF claude declared: the cross-family panel was invoked"; else ok "SF claude declared: the cross-family panel is skipped"; fi
+        assert_lacks "$sf_err" "critic panel unavailable" "SF claude declared: no doomed panel retry noise"
+    else
+        assert_lacks "$sf_out" "panel=skipped" "SF $sf_fam declared: no panel skip until its isolated floor dispatcher exists"
+        if [ -f "$CALL_LOG" ]; then ok "SF $sf_fam declared: the cross-family panel still runs"; else bad "SF $sf_fam declared: the panel must run, not skip"; fi
+    fi
 done
 
 printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
-assert_has "$sf_out" "single-family mode=declared family=codex panel=skipped" "SF CR_FLOOR_FALLBACK=codex-only declares codex"
-if [ -f "$CALL_LOG" ]; then bad "SF codex-only: the panel was invoked"; else ok "SF codex-only: the panel is skipped"; fi
+assert_lacks "$sf_out" "panel=skipped" "SF CR_FLOOR_FALLBACK=codex-only: no panel skip until codex floor dispatcher exists"
+if [ -f "$CALL_LOG" ]; then ok "SF codex-only: the panel still runs"; else bad "SF codex-only: the panel must run, not skip"; fi
 
 printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
