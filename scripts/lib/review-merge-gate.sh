@@ -540,7 +540,7 @@ _crg_eval() {
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then cr_row=1; else crit="$crit $slug"; fi
     done <<<"$rows"
-    local stby="" fam_pass=0 fam_hold=""
+    local stby="" fam_pass=0 fam_hold="" floor_open=""
     if [ -n "${_CRG_FAM:-}" ]; then
         for slug in $_CRG_FAM_SLOT; do
             case " $crit " in *" $slug "*) ;; *) stby="$stby $slug"; crit="$crit $slug" ;; esac
@@ -576,10 +576,15 @@ _crg_eval() {
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
         if [ "$fam_pass" != 1 ] && _crg_single_floor "$head"; then
+            floor_open=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor" | awk -F'\t' -v s="$_CRG_SF_FAMILY-floor" '$1 == "degraded" { print "ledger " $2; exit } $1 == s && ($2 == "findings-open" || $2 == "findings-fixed") { print $3; exit }')
+        fi
+        if [ "$fam_pass" != 1 ] && [ -n "$_CRG_SF_FAMILY" ] && [ -n "$floor_open" ]; then
+            fam_hold="HOLD: the declared single-family floor review at head $head of PR #$num has unsettled crit/imp findings ($floor_open) - fix or settle them, then re-run the floor review."
+        elif [ "$fam_pass" != 1 ] && [ -n "$_CRG_SF_FAMILY" ]; then
             fam_pass=1; floor_hard=1
             note="${note}NOTE: ON THE DECLARED SINGLE-FAMILY FLOOR ($_CRG_SF_FAMILY): a signed context-free ${_CRG_SF_FAMILY} floor review covers head $head of PR #$num — NOT cross-model review; the shared-model blind spot is uncovered."$'\n'
         fi
-        [ "$fam_pass" = 1 ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
+        [ "$fam_pass" = 1 ] || [ -n "$fam_hold" ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
 
     while IFS=$'\t' read -r slug mode req prov; do

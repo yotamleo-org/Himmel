@@ -3187,7 +3187,7 @@ EOF_R8
     tmp_prev="$prev_state.tmp.$$"
     if [ "$round" -eq 1 ] && [ "$counted" -eq 1 ]; then
         rm -f "$prev_state"
-    elif old_head="$(state_sha "$head_state")" && [ "$(ledger_query avail "$old_head")" = "ok" ]; then
+    elif old_head="$(state_sha "$head_state")" && head_reviewed "$old_head"; then
         { printf '%s\n' "$old_head" > "$tmp_prev" && mv "$tmp_prev" "$prev_state"; } || rm -f "$tmp_prev" "$prev_state"  # prim-ok: start's tmp-then-mv idiom under the counter lock; this script does not source prim.sh
     fi
     tmp_head="$head_state.tmp.$$"

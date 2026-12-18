@@ -1015,6 +1015,9 @@ has "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'ON THE D
 g_case anthropic claude-opus-5-5 "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
 rg GF2-valid-floor-independent-hard-finding-holds 1
 has "$TMP/out-GF2-valid-floor-independent-hard-finding-holds" '^HOLD: codex has open finding.*codex-1' "GF2 an independent hard reviewer's finding still holds beside a floor"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" '{"kind":"finding","head":"abc123","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":""}'
+rg GF4-valid-floor-open-floor-finding-holds 1
+has "$TMP/out-GF4-valid-floor-open-floor-finding-holds" '^HOLD: the declared single-family floor review.*cf-1' "GF4 an unsettled claude-floor finding holds beside a verified floor"
 eval "$gf_def"
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
 rg GF3-no-floor-failed-over-slot-critic-holds 1

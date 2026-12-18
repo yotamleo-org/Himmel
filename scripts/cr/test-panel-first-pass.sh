@@ -1937,31 +1937,54 @@ for sf_fam in claude gemini codex; do
     fi
 done
 
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json"
+rm -f "$CALL_LOG" "$tmp/err"
+rm -rf "$repo/.git/cr-review-rounds"
+git -C "$repo" worktree add -q -b feature-sfhit "$tmp/wt-sfhit" main
+(
+    cd "$tmp/wt-sfhit" || exit 1
+    mkdir -p scripts
+    printf '#!/usr/bin/env bash\nrm -f /tmp/zz\n' > scripts/x.sh
+    git add scripts/x.sh
+    git -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q -m hit
+) || bad "SF hit fixture commit failed"
+sfhit_sha="$(git -C "$tmp/wt-sfhit" rev-parse HEAD)"
+sfhit_out="$( (cd "$tmp/wt-sfhit" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" FAKE_RC=0 bash "$SCRIPT" --head "$sfhit_sha" --branch feature-sfhit) 2>"$tmp/err" )"; sfhit_rc=$?
+if [ "$sfhit_rc" -eq 3 ]; then ok "SF declared claude still exits 3 on open known-finding hits"; else bad "SF declared claude open hits exit (got $sfhit_rc; err: $(cat "$tmp/err"))"; fi
+assert_lacks "$sfhit_out" "panel=skipped" "SF declared claude open hits abort before the skip line"
+git -C "$repo" worktree remove --force "$tmp/wt-sfhit" 2>/dev/null
+
 printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF codex-only exits 0"; else bad "SF codex-only exit (got $sf_rc)"; fi
 assert_lacks "$sf_out" "panel=skipped" "SF CR_FLOOR_FALLBACK=codex-only: no panel skip until codex floor dispatcher exists"
 if [ -f "$CALL_LOG" ]; then ok "SF codex-only: the panel still runs"; else bad "SF codex-only: the panel must run, not skip"; fi
 
 printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF claude-only fallback exits 0"; else bad "SF claude-only fallback exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF claude-only fallback keeps running the panel"; else bad "SF claude-only fallback must still run the panel"; fi
 assert_lacks "$sf_out" "single-family mode=declared" "SF claude-only fallback prints no declared line"
 
 printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
 sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF nothing declared exits 0"; else bad "SF nothing declared exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF nothing declared runs the panel"; else bad "SF nothing declared must run the panel"; fi
 
 printf '{"policy":{"CR_SINGLE_FAMILY":"gpt"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF an invalid family exits 0"; else bad "SF an invalid family exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF an invalid family runs the panel (fail closed)"; else bad "SF an invalid family must run the panel"; fi
 assert_lacks "$sf_out" "single-family mode=declared" "SF an invalid family prints no declared line"
 
 printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
-sf_run CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=gemini-only
+sf_run CR_SINGLE_FAMILY=claude CR_FLOOR_FALLBACK=claude-only
+if [ "$sf_rc" -eq 0 ]; then ok "SF process env exits 0"; else bad "SF process env exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF process env cannot declare a family"; else bad "SF process env must not skip the panel"; fi
 
 rm -f "$sf_home/.himmel/config.json"
 sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF no config file exits 0"; else bad "SF no config file exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF no config file runs the panel"; else bad "SF no config file must run the panel"; fi
 
 _post_tmp="$(_list_panel_avail_tmp)"
