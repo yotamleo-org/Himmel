@@ -13,7 +13,7 @@ ld="$tree/scripts/ci/ledger-drift.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-12964.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/retry" "$w/clean"
-
+mkdir -p "$w/retry" "$w/clean" || fail "cannot create fixture directories"
 for i in $(seq 1 40); do printf 'scripts/x/test-%02d.sh\t100\n' "$i"; done > "$w/ledger.tsv"
 : > "$w/tracked"
 printf '# tiers\n' > "$w/tiers.tsv"
