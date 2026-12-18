@@ -4731,8 +4731,8 @@ for _sf in gemini codex; do
     rm -rf "$tmp"
 done
 
-for _sf in claude gemini; do
-    [ "$_sf" = claude ] || continue
+# shellcheck disable=SC2043
+for _sf in claude; do
     single_repo "{\"policy\":{\"CR_SINGLE_FAMILY\":\"$_sf\"}}" || exit 1
     single_artifact "$tmp" "$sha" "$_sf-floor" "$_sf"
     write_ledger "$tmp" "$(single_row "$_sf-floor")"
@@ -4802,7 +4802,7 @@ rm -rf "$tmp"
 
 single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}' || exit 1
 single_artifact "$tmp" "$sha" claude-floor claude
-write_ledger "$tmp" "$(single_row claude-floor)"
+write_ledger "$tmp" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" codex unavailable quota)"
 CR_SINGLE_FAMILY=claude CR_FLOOR_FALLBACK=claude-only single_clear "$tmp" 14 "sf-env process env cannot declare a family or a fallback -> exit 14"
 rm -rf "$tmp"
 

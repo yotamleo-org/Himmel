@@ -38,5 +38,31 @@ rm -f "$HOME/.himmel/config.json"
 printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gpt"}}' > "$HOME/.himmel/config.json"
 check "S6 an unrecognised family is invalid" "$(resolve)" "mode=invalid family=none"
 
+r="$W/repo"; o="$W/origin.git"
+git init -q --bare -b main "$o" || exit 1
+git init -q -b main "$r" || exit 1
+(
+    cd "$r" || exit 1
+    git config user.email t@t.test; git config user.name t; git config commit.gpgsign false
+    printf 'a\n' > f; git add f; git commit -qm a
+    git remote add origin "$o"; git push -q origin main; git fetch -q origin
+    git checkout -q -b br; printf 'b\n' >> f; git commit -qam b
+) || exit 1
+fb="$(git -C "$r" rev-parse main)"; fh="$(git -C "$r" rev-parse HEAD)"
+fd="$(git -C "$r" diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
+export CR_FLOOR_KEY_DIR="$W/keys"
+node "$REPO/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$fh" "$fb" "$fd" > "$W/art.json"
+printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$W/row.json"
+mkdir -p "$r/.git/cr-floor"
+node "$REPO/scripts/cr/claude-floor.mjs" sign "$W/art.json" "$W/row.json" > "$r/.git/cr-floor/$fh.json" || exit 1
+gate_floor() { (cd "$r" && . "$REPO/scripts/lib/review-merge-gate.sh" && if _crg_single_floor "$fh"; then echo "pass:$_CRG_SF_FAMILY"; else echo refused; fi); }
+printf '%s\n' '{"policy":{}}' > "$HOME/.himmel/config.json"
+check "S7 merge gate: a signed floor artifact with no declared family is not a pass" "$(gate_floor)" "refused"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$HOME/.himmel/config.json"
+check "S8 merge gate: a declared claude family with its signed artifact passes" "$(gate_floor)" "pass:claude"
+rm -f "$r/.git/cr-floor/$fh.json"
+check "S9 merge gate: a declared family with no artifact is refused" "$(gate_floor)" "refused"
+
 if [ "$FAILS" -gt 0 ]; then echo "FAIL test-single-family ($FAILS failures)" >&2; exit 1; fi
 echo "PASS test-single-family"

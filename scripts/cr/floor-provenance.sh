@@ -8,9 +8,10 @@ git_env_scrub
 git_dir="" head="" family=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --git-dir) git_dir="${2:-}"; shift 2 ;;
-        --head) head="${2:-}"; shift 2 ;;
-        --family) family="${2:-}"; shift 2 ;;
+        --git-dir|--head|--family)
+            [ $# -ge 2 ] || { echo "floor-provenance: $1 needs a value" >&2; exit 2; }
+            case "$1" in --git-dir) git_dir="$2" ;; --head) head="$2" ;; *) family="$2" ;; esac
+            shift 2 ;;
         *) echo "floor-provenance: unknown option $1" >&2; exit 2 ;;
     esac
 done

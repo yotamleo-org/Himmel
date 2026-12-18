@@ -2430,13 +2430,16 @@ env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.j
 printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
 printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
 : > "$sf_gd/cr-critic-scores.jsonl"
-sf_jg() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" judge-go --branch sf-br --head "$sf_head" 2>&1); }
+sf_jg() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" judge-go --branch sf-br --head "$sf_head" 2>&1; printf 'rc=%s\n' "$?"); }
 printf '%s\n' '{"policy":{}}' > "$sf_home/.himmel/config.json"
 sf_out="$(sf_jg)"
 assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: no declared family, a signed floor alone is no reviewed head"
 printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
 sf_out="$(sf_jg)"
 assert_lacks "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a declared family with a verified floor artifact is a reviewed head"
+assert_has "$sf_out" "rc=" "R.floor-reviewed-head: the judge-go run finished"
+assert_lacks "$sf_out" "rc=8" "R.floor-reviewed-head: judge-go got past the reviewed-head refusal (rc 8)"
+assert_lacks "$sf_out" "rc=5" "R.floor-reviewed-head: judge-go did not crash on a state error (rc 5)"
 cp "$sf_gd/cr-floor/$sf_head.json" "$tmp/sf-good.json"
 jq -c '.model = "gemini-floor" | .family = "gemini"' "$tmp/sf-good.json" > "$sf_gd/cr-floor/$sf_head.json"
 sf_out="$(sf_jg)"
