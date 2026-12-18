@@ -51,6 +51,8 @@ mapping: [`docs/internals/jira-plugin.md`](jira-plugin.md). Ticket bodies carry
 the seven sections of that doc's "Ticket shape".
 
 ### Claude invocation billing
+Every Claude call draws a bank named in `scripts/lanes/lanes.json`;
+`scripts/lanes/route.mjs` routes it and `~/.himmel/config.json` sets policy.
 Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /
 weekly subscription usage budget as interactive use. Unattended
 sites preflight with `scripts/lib/usage-preflight.sh`, parse
@@ -58,6 +60,10 @@ sites preflight with `scripts/lib/usage-preflight.sh`, parse
 explicit `--permission-mode` (never `bypassPermissions`). Evidence, sources +
 re-measure recipe:
 [`docs/internals/enforcement.md`](enforcement.md#claude-invocation-billing).
+The Antigravity plan is two independent pools, not one: Gemini models draw bank
+`antigravity-gemini` ("Gemini Models") and Claude Opus and Sonnet 5.5 draw bank
+`antigravity-third-party` ("Claude and GPT models"); see
+[`enforcement.md`](enforcement.md#antigravity-pools-and-the-claude-bank-fallback).
 
 ### Subagent policy — delegation & escalation
 **Delegate what is genuinely independent and sizeable — and only that.** Don't
@@ -159,9 +165,12 @@ whose own usage reads open. Builds stay on Claude; Codex stays by name only unti
 is measured. A Claude outage with usage left does not move the thread. The router
 (`scripts/lanes/route.mjs`, chain `think`) makes the choice from the usage reading
 `scripts/lanes/resolve.mjs` takes from `scripts/lib/gemini-quota-probe.sh`, which it
-runs only while Claude usage reads spent; all Gemini models draw one quota group, so
-one reading covers each of them. An unknown or empty Gemini usage keeps the thread on
-Claude: unknown usage is never chosen automatically.
+runs only while Claude usage reads spent or an ask excludes a family; the Gemini models
+draw the `antigravity-gemini` pool and Claude Opus and Sonnet 5.5 (ranked on `impl`,
+`think` and `helper`, never as a judge, decision 2123) draw the separate
+`antigravity-third-party` pool, so one reading covers every model of its own pool and
+an empty pool refuses only the models that draw it. An unknown or empty usage keeps the
+thread on Claude: unknown usage is never chosen automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 

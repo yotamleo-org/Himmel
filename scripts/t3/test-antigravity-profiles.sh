@@ -1192,5 +1192,46 @@ expect_ok "RP4 and names it" grep -q "nowhere-skill" "$T/rp.err"
 expect_eq "RP4 and prints no partial list" "$out" ""
 env T3_AP_REGISTRY="$T/reg-missing.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; expect_eq "RP4 dry-run keeps warning only: rc 0" "$?" 0
 
+CLI_TOK="$HOME/.gemini/antigravity-acp/antigravity-oauth-token"
+rm -rf "$HOME/.gemini"
+fresh
+mk_bare_tok
+chmod 000 "$(bare_tok)"
+out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "D1 apply links the agy CLI login without reading it (the unreadable stub proves no read)" "$rc" 0
+expect_ok "D1 the CLI token is a symlink" test -L "$CLI_TOK"
+expect_eq "D1 it points at the bare T3 token" "$(readlink "$CLI_TOK")" "$(bare_tok)"
+expect_ok "D1 apply says the CLI login is linked" grep -q "^LOGIN-LINKED $CLI_TOK" <<<"$out"
+expect_eq "D1 the CLI antigravity-acp dir is mode 700" "$(mode_of "$HOME/.gemini/antigravity-acp")" 700
+expect_ok "D1 no token byte reaches the output" test -z "$(grep -F stub-not-a-credential <<<"$out")"
+out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_ok "D2 a second apply says LOGIN-OK for the CLI link" grep -q "^LOGIN-OK $CLI_TOK" <<<"$out"
+chmod 600 "$(bare_tok)"
+bash "$GEN" --dry-run --profile design >/dev/null 2>&1
+expect_eq "D3 dry-run writes no CLI link" "$(rm -rf "$HOME/.gemini"; bash "$GEN" --dry-run --profile design >/dev/null 2>&1; test -e "$HOME/.gemini" && echo yes || echo no)" no
+
+rm -rf "$HOME/.gemini"; mkdir -p "$HOME/.gemini/antigravity-acp"
+printf 'cli-own-stub\n' > "$CLI_TOK"
+out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "D4 apply over an agy CLI login of its own exits 0" "$rc" 0
+expect_ok "D4 it prints LOGIN-KEPT for the CLI token" grep -q "^LOGIN-KEPT $CLI_TOK" <<<"$out"
+expect_eq "D4 the CLI token content is untouched" "$(cat "$CLI_TOK")" cli-own-stub
+expect_ok "D4 and stays a regular file" test -f "$CLI_TOK" -a ! -L "$CLI_TOK"
+
+rm -rf "$HOME/.gemini"
+fresh
+out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "D5 apply with no bare login still exits 0" "$rc" 0
+expect_ok "D5 it says NOLOGIN for the CLI" grep -q "^NOLOGIN agy-cli" <<<"$out"
+expect_ok "D5 and links nothing" test ! -e "$HOME/.gemini"
+
+rm -rf "$HOME/.gemini"; mkdir -p "$HOME/.gemini/antigravity-acp"
+ln -s "$T/missing-token" "$CLI_TOK"
+fresh
+mk_bare_tok
+out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "D6 a dangling CLI link is replaced by the bare login" "$(readlink "$CLI_TOK")" "$(bare_tok)"
+rm -rf "$HOME/.gemini"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

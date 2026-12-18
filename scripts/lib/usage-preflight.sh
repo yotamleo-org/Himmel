@@ -950,19 +950,36 @@ if [ "$LANE" = openrouter ]; then
   emit PROCEED
 fi
 
+_agy_group_of_bank() {
+  case "$1" in
+    antigravity-gemini) echo "Gemini Models" ;;
+    antigravity-third-party) echo "Claude and GPT models" ;;
+    *) return 1 ;;
+  esac
+}
+
+_third_party_fallback_hint() {
+  local lane_ids lane out group
+  command -v jq >/dev/null 2>&1 || return 0
+  lane_ids="$(jq -r '.lanes[]? | select(.class == "t3-thread" and any(.models[]?; .quota.bank == "antigravity-third-party")) | .id' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)" || return 0
+  [ -n "$lane_ids" ] || return 0
+  group="$(_agy_group_of_bank antigravity-third-party)" || return 0
+  out="$(GEMINI_QUOTA_GROUP="$group" bash "$PREFLIGHT_LIB/gemini-quota-probe.sh" 2>/dev/null)" || return 0
+  case "$(printf '%s\n' "$out" | tail -n 1)" in THIRD-PARTY-ADMIT) ;; *) return 0 ;; esac
+  for lane in $lane_ids; do
+    echo "bank-preflight: THIRD-PARTY-ADMIT: lane $lane (antigravity-third-party pool, $group) has headroom while the Claude bank refuses — worker=$WORKER" >&2
+  done
+}
+
 if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ] || [ "$LANE" = antigravity-t3-creative ] || [ "$LANE" = antigravity-t3-chief ]; then
   _agy_bank=""
   if command -v jq >/dev/null 2>&1; then
     _agy_bank="$(jq -r --arg m "${CADENCE_USAGE_MODEL:-}" '.lanes[] | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)" || _agy_bank=""
   fi
-  case "$_agy_bank" in
-    antigravity-gemini) _agy_group="Gemini Models" ;;
-    antigravity-third-party) _agy_group="Claude and GPT models" ;;
-    *)
-      echo "bank-preflight: antigravity-t3 model '${CADENCE_USAGE_MODEL:-}' has no quota pool in lanes.json — refusing worker=$WORKER" >&2
-      emit SKIPPED-BANK
-      ;;
-  esac
+  _agy_group="$(_agy_group_of_bank "$_agy_bank")" || {
+    echo "bank-preflight: antigravity-t3 model '${CADENCE_USAGE_MODEL:-}' has no quota pool in lanes.json — refusing worker=$WORKER" >&2
+    emit SKIPPED-BANK
+  }
   _agy_out="$(GEMINI_QUOTA_GROUP="$_agy_group" bash "$PREFLIGHT_LIB/gemini-quota-probe.sh" 2>/dev/null)"
   _agy_rc=$?
   echo "bank-preflight: $LANE pool=$_agy_bank model=$CADENCE_USAGE_MODEL: $(printf '%s\n' "$_agy_out" | tail -n 1) — worker=$WORKER" >&2
@@ -1109,6 +1126,7 @@ else
 fi
 if [ "$over_fh" = true ] || [ "$over_sd" = true ]; then
   echo "bank-preflight: at/over ${MAX_PCT}% — skipping worker=$WORKER" >&2
+  _third_party_fallback_hint
   emit SKIPPED-BANK
 fi
 
@@ -1135,6 +1153,7 @@ if is_num "$sd"; then
       echo "bank-preflight: warning: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — proceeding because usage-lift is active for worker=$WORKER" >&2
     else
       echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
+      _third_party_fallback_hint
       emit SKIPPED-BANK "$_burst_base"
     fi
   fi

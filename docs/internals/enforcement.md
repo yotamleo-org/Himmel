@@ -6760,6 +6760,41 @@ drain control.
 values, run one known subscription-authenticated `claude -p` job, then snapshot
 both values again and compare the deltas.
 
+## Antigravity pools and the Claude bank fallback
+
+The Antigravity subscription holds two quota pools with separate 5-hour and
+weekly buckets; `scripts/lanes/lanes.json` names each model's pool in
+`quota.bank`:
+
+| Bank | `agy usage` group | Models |
+|---|---|---|
+| `antigravity-gemini` | `Gemini Models` | every Gemini 4 model and the Orchestrators |
+| `antigravity-third-party` | `Claude and GPT models` | `claude-opus-5-5`, `claude-sonnet-5-5` |
+
+`scripts/lib/gemini-quota-probe.sh` reads a pool with `agy usage --json` (no turn,
+no quota spent; `GEMINI_QUOTA_GROUP` picks the pool, `GEMINI_QUOTA_TIMEOUT`
+defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). It
+accepts the groups under `.command.data.groups`, `.data.groups` or `.groups`, and
+a missing `status` counts as success. It fails closed: a bucket without a numeric
+`remaining_fraction` (agy 1.5.28 omits it) or an unreadable payload exits 2 with
+`reason=unreadable-usage-json`, and stderr with `Please sign in to view account
+usage` exits 2 with `reason=agy-not-signed-in`. A caller treats 2 as refuse. The
+probe never opens a token file; `bash scripts/t3/antigravity-profiles.sh --apply`
+links the default agy CLI login to the bare T3 provider's when the CLI has none.
+
+`scripts/lanes/resolve.mjs` gives each model the verdict of its own pool and the
+lane `antigravity-t3` the verdict `open` while either pool has headroom, so a spent
+Gemini pool fails over to the third-party pool and the reverse. `route.mjs` checks an
+excluded family against the model's vendor (`scripts/lib/model-family.cjs`), not the
+lane's provider: a Claude model on `antigravity-t3` is Anthropic for `--exclude-family`.
+
+When the Claude subscription bank refuses, `usage-preflight.sh` still prints the one
+verdict `SKIPPED-BANK` on stdout and adds a stderr line `THIRD-PARTY-ADMIT` naming the
+lane (read from `lanes.json`, today `antigravity-t3`, pool `antigravity-third-party`)
+only while that pool reads open. When both banks are exhausted or either is
+unreadable it names no lane. A model `lanes.json` does not list stays
+`SKIPPED-BANK` (fail closed).
+
 **API-key `claude -p` and the monthly API credit:**
 as the billing note above says, the credit covers `claude -p` run with an API
 key from the linked Claude Console org (https://support.claude.com/en/articles/17154008);

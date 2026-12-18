@@ -276,5 +276,78 @@ OUT="$(GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_AGY="$W/agy-live-empty" GEMINI_QUOT
 check "with the test marker the clock override is honoured → exit 0 (control)" 0 "$RC"
 rm -f "$W/live-state"
 
+echo "== 10. native agy usage --json (decision 2123) =="
+# shellcheck disable=SC2016  # the stub body is written literally
+printf '#!/bin/sh\necho "$*" > "%s/argv"\necho "$HOME" > "%s/home"\ncat "%s"\n' "$W" "$W" "$W/full.json" > "$W/agy-argv"; chmod +x "$W/agy-argv"
+probe "$W/agy-argv"
+check "the probe runs the native 'agy usage --json'" "usage --json" "$(cat "$W/argv" 2>/dev/null)"
+check "the native read admits a full pool → exit 0" 0 "$RC"
+grep -q 'GEMINI_QUOTA_TIMEOUT:-5}' "$SUT"; check "the default timeout is 5 seconds" 0 "$?"
+printf '#!/bin/sh\necho "Error: Please sign in to view account usage" >&2\nexit 1\n' > "$W/agy-signin"; chmod +x "$W/agy-signin"
+probe "$W/agy-signin"
+check "agy not signed in → exit 2" 2 "$RC"
+has "agy not signed in names the reason, not a generic failure" "GEMINI-UNKNOWN reason=agy-not-signed-in" "$OUT"
+OUT="$(GEMINI_QUOTA_GROUP="Claude and GPT models" GEMINI_QUOTA_AGY="$W/agy-signin" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" bash "$SUT" 2>/dev/null)"; RC=$?
+has "the Claude pool says the same under its own prefix" "THIRD-PARTY-UNKNOWN reason=agy-not-signed-in" "$OUT"
+printf '#!/bin/sh\necho "Please sign in to view account usage"\nexit 0\n' > "$W/agy-signin-out"; chmod +x "$W/agy-signin-out"
+probe "$W/agy-signin-out"
+has "the sign-in notice on stdout of a zero exit still refuses" "reason=agy-not-signed-in" "$OUT"
+printf '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","reset_time":"%s"}]}]}}}' "$FUT" > "$W/nofrac.json"
+stub_json agy-nofrac "$W/nofrac.json"
+probe "$W/agy-nofrac"
+check "agy 1.5.28 omits remaining_fraction → fail closed, exit 2" 2 "$RC"
+has "the omitted fraction reads as unreadable usage" "reason=unreadable-usage-json" "$OUT"
+printf '{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"w","remaining_fraction":0.5,"reset_time":"%s"}]}]}}' "$FUT" > "$W/flat1.json"
+stub_json agy-flat1 "$W/flat1.json"
+probe "$W/agy-flat1"
+check "a payload with no status and the groups under .data → exit 0" 0 "$RC"
+printf '{"groups":[{"name":"Gemini Models","buckets":[{"id":"w","remaining_fraction":0,"reset_time":"%s"}]}]}' "$FUT" > "$W/flat2.json"
+stub_json agy-flat2 "$W/flat2.json"
+probe "$W/agy-flat2"
+check "a payload with the groups at the top level still refuses an empty bucket → exit 1" 1 "$RC"
+printf '{"status":"SUCCESS","groups":[{"name":"Gemini Models","buckets":[{"id":"w","remaining_fraction":0.5}]}]}' > "$W/noreset.json"
+stub_json agy-noreset "$W/noreset.json"
+probe "$W/agy-noreset"
+check "a full bucket with no reset_time admits → exit 0" 0 "$RC"
+printf '{"status":"SUCCESS","groups":[{"name":"Gemini Models","buckets":[{"id":"w","remaining_fraction":0}]}]}' > "$W/noreset-empty.json"
+stub_json agy-noreset-empty "$W/noreset-empty.json"
+probe "$W/agy-noreset-empty"
+check "an empty bucket with no reset_time cannot be timed → exit 2" 2 "$RC"
+mkdir -p "$W/other-home"
+OUT="$(GEMINI_QUOTA_HOME="$W/other-home" GEMINI_QUOTA_AGY="$W/agy-argv" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" bash "$SUT" 2>/dev/null)"; RC=$?
+check "GEMINI_QUOTA_HOME runs agy under that home" "$W/other-home" "$(cat "$W/home" 2>/dev/null)"
+check "GEMINI_QUOTA_HOME leaves the verdict unchanged → exit 0" 0 "$RC"
+case "$(cat "$W/argv")$OUT" in *oauth*|*token*) FAIL=$((FAIL+1)); echo "FAIL - the probe output carries token words";; *) PASS=$((PASS+1)); echo "ok - the probe prints no token material";; esac
+
+echo "== 11. a refusing Claude bank names the third-party lane only while that pool has headroom =="
+printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":100},"primaries_refreshed_at":%s}' "$PF_ACCT" "$(date +%s)" > "$W/pf-cache-over.json"
+pfc() {
+  PFOUT="$(env -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_MANIFEST -u CADENCE_USAGE_LAUNCH \
+    HOME="$PFH" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/pf-slots" FLEET_PS_CMD="$W/no-fleet-ps.sh" \
+    CADENCE_USAGE_CACHE="$1" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/pf-ledger.jsonl" CADENCE_USAGE_WORKER=pooltest \
+    CADENCE_USAGE_STATUS_CMD="$W/no-fleet-ps.sh" \
+    GEMINI_QUOTA_AGY="$2" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/pf-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 \
+    CADENCE_USAGE_LANE=native bash "$PF" </dev/null 2>"$W/pf-err.log")"
+  PFERR="$(cat "$W/pf-err.log")"
+}
+rm -f "$W/pf-state" "$W/pf-state.third-party"
+pfc "$W/pf-cache-over.json" "$W/agy-3p-full"
+check "Claude bank at its limit, third-party pool open → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+has "the refusal names antigravity-t3" "lane antigravity-t3 " "$PFERR"
+has "the refusal names the third-party pool" "antigravity-third-party pool" "$PFERR"
+has "the refusal carries the pool's admit token" "THIRD-PARTY-ADMIT" "$PFERR"
+pfc "$W/pf-cache-over.json" "$W/agy-3p-empty"
+check "Claude bank at its limit, third-party pool empty → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+case "$PFERR" in *"lane antigravity-t3"*) FAIL=$((FAIL+1)); echo "FAIL - both banks exhausted must name no lane";; *) PASS=$((PASS+1)); echo "ok - both banks exhausted name no lane";; esac
+pfc "$W/pf-cache-over.json" "$W/no-such-agy"
+check "Claude bank at its limit, third-party pool unreadable → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+case "$PFERR" in *"lane antigravity-t3"*) FAIL=$((FAIL+1)); echo "FAIL - an unreadable pool must name no lane";; *) PASS=$((PASS+1)); echo "ok - an unreadable pool names no lane";; esac
+pfc "$W/pf-cache.json" "$W/agy-3p-full"
+check "Claude bank with headroom → PROCEED, no fallback needed" PROCEED "$PFOUT"
+case "$PFERR" in *"lane antigravity-t3"*) FAIL=$((FAIL+1)); echo "FAIL - a funded Claude bank must not name a fallback";; *) PASS=$((PASS+1)); echo "ok - a funded Claude bank names no fallback";; esac
+pf unlisted-model "$W/agy-3p-full"
+check "an unmapped Antigravity model still fails closed on an open pool" SKIPPED-BANK "$PFOUT"
+rm -f "$W/pf-state" "$W/pf-state.third-party"
+
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

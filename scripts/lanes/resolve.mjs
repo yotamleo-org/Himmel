@@ -372,7 +372,12 @@ function geminiBanks(repoRoot, env, registry, run) {
   const banks = new Map();
   for (const lane of registry.lanes ?? []) {
     if (lane.provider !== 'google-antigravity') continue;
-    banks.set(lane.id, poolOf('antigravity-gemini'));
+    const own = [...new Set(['antigravity-gemini', ...(lane.models ?? []).map((m) => m.quota?.bank ?? 'antigravity-gemini')])]
+      .filter((bank) => POOL_GROUP[bank]);
+    const held = own.map(poolOf);
+    const laneState = held.some((p) => p.guardState === 'funded') ? held.find((p) => p.guardState === 'funded')
+      : held.every((p) => p.guardState === 'spent') ? held[0] : { guardState: 'unknown', detail: held.map((p) => p.detail).join('; ') };
+    banks.set(lane.id, laneState);
     for (const m of lane.models ?? []) {
       const bank = m.quota?.bank ?? 'antigravity-gemini';
       if (POOL_GROUP[bank]) banks.set(m.id, poolOf(bank));

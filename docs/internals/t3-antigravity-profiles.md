@@ -177,6 +177,11 @@ env that moves it). `--apply` links that path to the bare `antigravity` home's t
 - a stale or dangling link is repaired (`ln -sfn`); a token path that is a directory is refused (rc 2);
 - a symlinked bare home, bare `antigravity-acp` or bare token is not shared (`NOLOGIN`), and with no
   bare login at all it prints `NOLOGIN` and rc stays 0: log in once on the bare instance, then re-run;
+- once per `--apply` run it also links the default agy CLI login,
+  `~/.gemini/antigravity-acp/antigravity-oauth-token`, to the same bare token when the CLI
+  has none (`test -f`, then `ln -sfn`; `LOGIN-LINKED`, `LOGIN-OK` on a rerun, `LOGIN-KEPT` for
+  a login the CLI already has, `NOLOGIN agy-cli` with no bare login), so `agy usage --json`,
+  which the quota probe runs, reads the same account; the bytes are never read or printed;
 - `--check` fails (`login not shared`) only when the bare login exists and the profile has neither the
   link nor its own token, so a station that never logged in is not blocked. This applies to every
   `--check` caller, with the flag on or off.

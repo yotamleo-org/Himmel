@@ -19,6 +19,12 @@ import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
+const { familyOf } = (() => {
+  try { return createRequire(import.meta.url)('../lib/model-family.cjs'); } catch {
+    const floor = [['anthropic', /claude|opus|sonnet|haiku|fable/], ['openai', /gpt|codex/], ['google', /gemini|gemma/]];
+    return { familyOf: (id) => floor.find(([, re]) => re.test(String(id ?? '').toLowerCase()))?.[0] ?? null };
+  }
+})();
 const modelData = await import('../models/model-data.mjs').catch((e) => {
   if (e.code === 'ERR_MODULE_NOT_FOUND') return null;
   throw e;
@@ -51,6 +57,12 @@ export function aliasOfModel(table, model) {
 
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
+
+const VENDOR_FAMILY = { 'openai-codex': 'openai', 'openai-api': 'openai', 'google-antigravity': 'google', 'grok-harness': 'xai' };
+const canonFamily = (name) => VENDOR_FAMILY[name] ?? name;
+const vendorFamilyOf = (modelId, provider) => familyOf(modelId) ?? (provider ? canonFamily(provider) : null);
+const inExcludedFamily = (ask, modelId, provider) =>
+  present(ask.exclude_family) && (vendorFamilyOf(modelId, provider) ?? canonFamily(ask.exclude_family)) === canonFamily(ask.exclude_family);
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
 const NATIVE_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
@@ -296,8 +308,9 @@ function candidates(registry, snapshot, chainName, chain, cls, { effort = null, 
   for (const entry of chain.lanes) {
     const ranked = rankedModels(registry, entry, cls, chainName, { effort, kind })
       .filter(({ lane }) => entry !== 'api' || kind !== 'judge' ||
-        (!snapshot.cooldowns?.[lane.provider] && (!provider || provider === lane.provider) && lane.provider !== exclude_family))
-      .filter(({ model }) => kind !== 'judge' || !effort || effortsForClass(model, cls).includes(effort));
+        (!snapshot.cooldowns?.[lane.provider] && (!provider || provider === lane.provider)))
+      .filter(({ model }) => kind !== 'judge' || !effort || effortsForClass(model, cls).includes(effort))
+      .filter(({ lane, model }) => !inExcludedFamily({ exclude_family }, model.id, lane.provider ?? (NATIVE_ENTRIES.includes(entry) ? 'anthropic' : null)));
     if (!ranked.length) continue;
     if (NATIVE_ENTRIES.includes(entry)) {
       const alias = ranked[0].lane.id;
@@ -344,7 +357,7 @@ function pickLaneless(table, registry, chain, chainName, cls, ask) {
     const ranked = chain.lanes.flatMap(e => rankedModels(registry, e, cls, chainName, opts));
     const first = orderJudges(registry, ask.kind, ranked).find((r) => {
       const provider = r.lane.provider ?? 'anthropic';
-      return (!ask.provider || ask.provider === provider) && provider !== ask.exclude_family;
+      return (!ask.provider || ask.provider === provider) && !inExcludedFamily(ask, r.model.id, provider);
     });
     if (!first) return { no_model: `no eligible ${cls} model for the requested family constraints on the ${chainName} chain` };
     return { lane: null, laneId: first?.lane.id ?? null, alias: aliasOfModel(table, first?.model.id) ?? first?.model.id ?? null, model: first?.model.id ?? null };
@@ -418,7 +431,7 @@ function pickPinnedProvider(cands, chainName, cls, ask) {
 }
 
 function pickExcludedFamily(cands, chainName, cls, ask) {
-  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' &&
+  const cross = cands.filter((c) => !inExcludedFamily(ask, c.model, c.provider) && c.up && c.egress === 'allow' &&
     (c.bank === 'open' || (c.entry === 'api' && ask.kind === 'judge' && c.bank === 'unknown')));
   if (!cross[0]) return { refuse: `no open lane outside family ${ask.exclude_family} on the ${chainName} chain may see this content and fills ${cls}` };
   return withBankNote(cross[0]);
@@ -493,11 +506,11 @@ function checkPinFlags(ask, base, refuse) {
   return null;
 }
 
-function providerConstraintError(ask, provider, laneLabel) {
+function providerConstraintError(ask, provider, laneLabel, modelId = null) {
   if (present(ask.provider) && provider !== ask.provider) {
     return `lane ${laneLabel || 'selected'} resolves to provider ${provider || 'unknown'}, not pinned provider ${ask.provider}`;
   }
-  if (present(ask.exclude_family) && (!provider || provider === ask.exclude_family)) {
+  if (present(ask.exclude_family) && ((!provider && !modelId) || inExcludedFamily(ask, modelId, provider))) {
     return `cannot select this lane outside excluded family ${ask.exclude_family}`;
   }
   return null;
@@ -508,7 +521,7 @@ function checkResolvedLane(ask, lane, resolved, baseId, refuse, snapshot) {
   if (ask.kind === 'judge' && lane.lane === 'api' && snapshot.cooldowns?.[resolved.provider]) {
     return refuse('no-lane', `provider ${resolved.provider} is on cooldown`, baseId);
   }
-  const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId);
+  const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId, resolved.model);
   return err ? refuse('no-lane', err, baseId) : null;
 }
 
@@ -545,10 +558,11 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
       const native = lane.class === 'claude-tier';
       const provider = lane.provider ?? (native ? 'anthropic' : null);
       if (!state?.up || (!native && state.egress !== 'allow')) continue;
-      if ((ask.provider && ask.provider !== provider) || (ask.exclude_family && ask.exclude_family === provider)) continue;
+      if (ask.provider && ask.provider !== provider) continue;
       if (ask.named_lane && (ask.named_lane === 'native' ? !native : ask.named_lane !== lane.id)) continue;
       for (const m of lane.models ?? []) {
         if (!rankedClass(m) || !onChain(m, chainName) || !kindAllowedForModel(m, kind)) continue;
+        if (inExcludedFamily(ask, m.id, provider)) continue;
         if ((state.models?.[m.id]?.bank ?? state.bank) === 'spent') continue;
         if (bandAt(modelData.resolveModelId(models, m.id).band) < floor) continue;
         const laneDefault = [m.effort, lane.effort].find((e) => EFFORT_ORDER.includes(e));
@@ -926,7 +940,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
     cooling.has('anthropic')
     || ask.provider === 'google-antigravity'
     || String(ask.named_lane ?? '').startsWith('antigravity-t3')
-    || ask.exclude_family === 'anthropic',
+    || Boolean(ask.exclude_family),
   );
   const statuses = deps.statuses ?? runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec, { probeGemini });
   snapshot.lanes = {
@@ -941,7 +955,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
     if (l.models) {
       entry.models = Object.fromEntries(l.models.map((m) => [
         m.id,
-        { bank: bankOf(m.quota ? statuses.get(m.id) : (statuses.get(m.id) ?? statuses.get(statusId))) },
+        { bank: bankOf(m.quota ? statuses.get(m.id) : statuses.get(statusId)) },
       ]));
     }
     snapshot.lanes[rawLane.id] = entry;
@@ -1126,7 +1140,7 @@ function compareCrossLane(table, registry, route, ask, given, baseRow, instLane,
   const recEffort = rec && !rec.refusal ? (rec.effort_resolved ?? route.effort) : route.effort;
   const laneObj = baseLaneId ? effectiveLane(registry, (registry.lanes ?? []).find((l) => l.id === baseLaneId)) : null;
   if (laneObj) {
-    const err = providerConstraintError(ask, laneObj.provider ?? 'anthropic', targetLaneId);
+    const err = providerConstraintError(ask, laneObj.provider ?? 'anthropic', targetLaneId, given.model);
     if (err) return { kindRefusal: refused(table, 'no-lane', err, route.rule) };
   }
   const m = judgeModel(laneObj?.models?.find((x) => x.id === String(given.model ?? '').toLowerCase()), ask.kind);
@@ -1204,7 +1218,7 @@ function outcome(table, snapshot, ask, given, registry = loadRegistry()) {
   if (!cmp.differences.length && cmp.effective) {
     const { effective, targetLaneId } = cmp;
     if (effective.refusal) return refused(table, effective.refusal, effective.next, route.rule);
-    const err = providerConstraintError(ask, effective.provider, targetLaneId);
+    const err = providerConstraintError(ask, effective.provider, targetLaneId, effective.model);
     if (err) return refused(table, 'no-lane', err, route.rule);
     const effectiveRoute = { ...route, class: cmp.matchedCls, lane: targetLaneId, alias: aliasOfModel(table, effective.model) ?? effective.model,
       model: effective.model, provider: effective.provider, effort: effective.effort_resolved, effort_sent: effective.effort_sent,
@@ -1877,7 +1891,7 @@ function familiesFor(table, registry, chainName, cls) {
   for (const entry of chain?.lanes ?? []) {
     const native = NATIVE_ENTRIES.includes(entry);
     if (!native && (chain.named_only?.includes(entry) || chain.fallback?.[entry] === 'explicit-only')) continue;
-    for (const r of rankedModels(registry, entry, cls, chainName)) out.add(r.lane.provider ?? 'anthropic');
+    for (const r of rankedModels(registry, entry, cls, chainName)) out.add(vendorFamilyOf(r.model.id, r.lane.provider ?? 'anthropic'));
   }
   return out;
 }

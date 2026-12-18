@@ -613,6 +613,28 @@ share_login() {
     echo "LOGIN-LINKED $dst -> $LOGIN_SRC"
 }
 
+CLI_ACP="${HOME%/}/.gemini/antigravity-acp"
+CLI_LOGIN="$CLI_ACP/antigravity-oauth-token"
+share_cli_login() {
+    if ! bare_login_present; then
+        echo "NOLOGIN agy-cli: the bare antigravity home has no usable login; log in there once, then re-run --apply"
+        return 0
+    fi
+    if [ -L "$CLI_LOGIN" ] && [ "$(readlink "$CLI_LOGIN")" = "$LOGIN_SRC" ] && [ -f "$CLI_LOGIN" ]; then
+        echo "LOGIN-OK $CLI_LOGIN"
+        return 0
+    fi
+    if [ -f "$CLI_LOGIN" ]; then
+        echo "LOGIN-KEPT $CLI_LOGIN (its own login, not replaced)"
+        return 0
+    fi
+    [ ! -L "${HOME%/}/.gemini" ] && [ ! -L "$CLI_ACP" ] || die 2 "$CLI_ACP or its parent is a symlink; refusing (no agy CLI login link written)"
+    [ ! -e "$CLI_LOGIN" ] || die 2 "$CLI_LOGIN is not a regular file or a link; refusing"
+    if ! mkdir -p "$CLI_ACP" || ! chmod 700 "$CLI_ACP"; then die 2 "cannot create $CLI_ACP"; fi
+    ln -sfn "$LOGIN_SRC" "$CLI_LOGIN" || die 2 "cannot link the agy CLI login at $CLI_LOGIN"
+    echo "LOGIN-LINKED $CLI_LOGIN -> $LOGIN_SRC"
+}
+
 login_plan() {
     local dst="$1/antigravity-acp/antigravity-oauth-token"
     if ! bare_login_present; then echo "login: none to share (the bare antigravity home has no login)"
@@ -868,4 +890,5 @@ for p in $SELECTED; do
             ;;
     esac
 done
+[ "$MODE" != apply ] || share_cli_login
 exit "$RC"

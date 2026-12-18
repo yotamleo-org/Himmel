@@ -72,7 +72,7 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {
-    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
+    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', ...claudeIds].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
     assert.deepEqual(models[id].quota.accessPaths, [{ kind: 'subscription', windows: ['5h', 'weekly'] }], `${id} names its measured windows`);
   }
   for (const id of orchestratorIds) assert.equal(models[id].efforts, undefined, `${id} has a fixed effort: no efforts list`);
@@ -856,7 +856,9 @@ test('antigravity pools: claude-opus-5-5 and claude-sonnet-5-5 resolve on antigr
   for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
     assert.ok(byId[id], `${id} is offered on antigravity-t3`);
     assert.equal(byId[id].quota.bank, 'antigravity-third-party');
-    assert.equal(byId[id].model_class, 'none', `${id} tier stays unmeasured`);
+    assert.equal(byId[id].model_class, id === 'claude-opus-5-5' ? 'deep' : 'standard', `${id} is ranked by decision 2123`);
+    assert.equal(byId[id].evidence, 'decision 2123');
+    assert.deepEqual(byId[id].denied_kinds, ['judge'], `${id} never judges`);
   }
 });
 
@@ -899,4 +901,17 @@ test('antigravity pools: when agy cannot be read the second pool is not probed a
   assert.equal(calls.length, 1);
   assert.equal(s.get('claude-opus-5-5').guardState, 'unknown');
   assert.equal(s.get('gemini-4-neon').guardState, 'unknown');
+});
+
+test('antigravity pools: the lane is open while either pool has headroom and each model keeps its own pool (decision 2123 failover)', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const at = (gemini, third) => {
+    const s = runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': gemini, 'Claude and GPT models': third }), { probeGemini: true });
+    return [s.get('antigravity-t3').guardState, s.get('gemini-4-neon').guardState, s.get('claude-opus-5-5').guardState];
+  };
+  assert.deepEqual(at('EMPTY', 'ADMIT'), ['funded', 'spent', 'funded'], 'a spent Gemini pool fails over to the third-party pool');
+  assert.deepEqual(at('ADMIT', 'EMPTY'), ['funded', 'funded', 'spent'], 'a spent third-party pool leaves Gemini open');
+  assert.deepEqual(at('EMPTY', 'EMPTY'), ['spent', 'spent', 'spent'], 'both pools spent closes the lane');
+  assert.equal(at('ADMIT', undefined)[0], 'funded');
+  assert.equal(at('EMPTY', undefined)[0], 'unknown', 'a spent pool beside an unreadable one is not a closed lane');
 });

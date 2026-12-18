@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gemini-quota-probe.sh — is the Gemini quota group (Antigravity lane) empty?
-# headless-gemini-ok: /usage runs no agent turn and spends no quota
-#   gemini-quota-probe.sh                 probe `agy -p "/usage" --output-format json`
+# headless-gemini-ok: `agy usage` runs no agent turn and spends no quota
+#   gemini-quota-probe.sh                 probe `agy usage --json` (GEMINI_QUOTA_GROUP picks the pool)
 #   gemini-quota-probe.sh --record "<line>"
 set -uo pipefail
 
@@ -10,7 +10,7 @@ if [ "${GEMINI_QUOTA_TEST_MODE:-}" != 1 ]; then
 fi
 
 AGY="${GEMINI_QUOTA_AGY:-agy}"
-TMO="${GEMINI_QUOTA_TIMEOUT:-20}"
+TMO="${GEMINI_QUOTA_TIMEOUT:-5}"
 FLOOR="${GEMINI_QUOTA_FLOOR:-0.02}"
 GROUP="${GEMINI_QUOTA_GROUP:-Gemini Models}"
 case "$GROUP" in
@@ -61,17 +61,23 @@ fi
 [ -n "${_TIMEOUT_BIN:-}" ] || unknown "no-timeout-binary"
 command -v "$AGY" >/dev/null 2>&1 || unknown "agy-missing"
 
-raw="$("$_TIMEOUT_BIN" -k 2 "$TMO" "$AGY" -p "/usage" --output-format json 2>/dev/null)" \
-    || unknown "probe-failed-or-timed-out"
+agy_env=()
+[ -z "${GEMINI_QUOTA_HOME:-}" ] || agy_env=(env "HOME=$GEMINI_QUOTA_HOME")
+errf="$(mktemp "${TMPDIR:-/tmp}/gemini-quota-probe.XXXXXX")" || unknown "no-tempfile"
+trap 'rm -f "$errf"' EXIT
+raw="$(${agy_env[@]+"${agy_env[@]}"} "$_TIMEOUT_BIN" -k 2 "$TMO" "$AGY" usage --json 2>"$errf")"
+agy_rc=$?
+case "$raw$(cat "$errf" 2>/dev/null)" in *"Please sign in to view account usage"*) unknown "agy-not-signed-in" ;; esac
+[ "$agy_rc" -eq 0 ] || unknown "probe-failed-or-timed-out"
 
 rows="$(jq -r --argjson now "$NOW" --argjson floor "$FLOOR" --arg group "$GROUP" '
-  if .status != "SUCCESS" then error("status")
-  else [.command.data.groups[]? | select(.name == $group) | .buckets[]?] as $b
+  if (.status // "SUCCESS") != "SUCCESS" then error("status")
+  else [(.command.data.groups // .data.groups // .groups // [])[]? | select(.name == $group) | .buckets[]?] as $b
   | if ($b | length) == 0 then error("no-buckets") else $b[] end
   | (.remaining_fraction | if type == "number" then . else error("fraction") end) as $f
-  | (try (.reset_time | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $r0
+  | (try ((.reset_time // "unknown") | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $r0
   | (if $r0 == null and $f <= $floor then error("reset_time") else ($r0 // 0) end) as $r
-  | [.id, $f, .reset_time, $r, (if $f <= $floor and $r > $now then "empty" else "ok" end)] | @tsv
+  | [.id, $f, (.reset_time // "unknown"), $r, (if $f <= $floor and $r > $now then "empty" else "ok" end)] | @tsv
   end' <<<"$raw" 2>/dev/null)" || unknown "unreadable-usage-json"
 [ -n "$rows" ] || unknown "unreadable-usage-json"
 
