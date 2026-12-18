@@ -22,7 +22,12 @@ mkdir -p "$T/bin" "$T/home" "$T/empty"
 mkstub "$T/python-yaml" 'exit 0'
 mkstub "$T/python-noyaml" 'exit 1'
 mkstub "$T/bin/python3" 'exit 1'
-BASEPATH="/usr/bin:/bin:/usr/sbin:/sbin"
+mkdir -p "$T/sysbin"
+for tool in bash sh env sed head cat dirname git grep; do
+    src="$(command -v "$tool" 2>/dev/null)" && ln -s "$src" "$T/sysbin/$tool"
+done
+mkstub "$T/sysbin/python3" 'exit 1'
+BASEPATH="$T/sysbin"
 
 resolve() {
     env -i HOME="$T/home" PATH="$1" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" \
@@ -31,11 +36,7 @@ resolve() {
 }
 
 echo "== hook INSTALL_PYTHON under the bare GUI PATH"
-if /usr/bin/python3 -I -c 'import yaml' 2>/dev/null; then
-    echo "  skip system python3 already has yaml; no RED to show"
-else
-    check "RED: bare python3 -I lacks yaml" "no" "no"
-fi
+check "RED: bare python3 -I lacks yaml" "$(env -i PATH="$BASEPATH" python3 -I -c 'import yaml' >/dev/null 2>&1 && echo yes || echo no)" "no"
 printf '#!/bin/sh\nINSTALL_PYTHON=%s\n' "$T/python-yaml" > "$T/hook-plain"
 printf '#!/bin/sh\nINSTALL_PYTHON="%s"\n' "$T/python-yaml" > "$T/hook-quoted"
 printf '#!/bin/sh\nINSTALL_PYTHON=%s\n' "$T/python-noyaml" > "$T/hook-bad"
@@ -103,10 +104,8 @@ else
     printf '#!/bin/sh\nINSTALL_PYTHON=%s\n' "$REALPY" > "$T/hook-real"
     env -i HOME="$T/home" PATH="$BASEPATH" LC_ALL=C PRECOMMIT_PYTHON_HOOK_FILE="$T/hook-real" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
     check "GREEN: non-ASCII workflow parses via hook python under LC_ALL=C" "$?" "0"
-    if ! /usr/bin/python3 -I -c 'import yaml' 2>/dev/null; then
-        env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
-        check "RED: without the hook, bare PATH reports PyYAML missing" "$?" "2"
-    fi
+    env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
+    check "RED: without the hook, bare PATH reports PyYAML missing" "$?" "2"
 fi
 
 echo "precommit-python: $PASS passed, $FAIL failed"

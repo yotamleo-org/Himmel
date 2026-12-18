@@ -47,7 +47,8 @@ YAML_FILES=()
 for f in "${FILES[@]}"; do
     case "$f" in
         *.yml|*.yaml) YAML_FILES[${#YAML_FILES[@]}]="$f" ;;
-        *) YAML_FILES=(.github/workflows/*.y*ml); break ;;
+        *.sh|*.json) YAML_FILES=(.github/workflows/*.y*ml); break ;;
+        *) YAML_FILES[${#YAML_FILES[@]}]="$f" ;;
     esac
 done
 
