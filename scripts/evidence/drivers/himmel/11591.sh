@@ -114,7 +114,7 @@ refuse() {
 }
 pool_stub 0.9
 v="$(refuse "$w/agy-pool")"
-echo "   third-party pool open: $v"; grep -h 'THIRD-PARTY-ADMIT' "$w/err.log" | sed 's/^/   /'
+echo "   third-party pool open: $v "; grep -h 'THIRD-PARTY-ADMIT' "$w/err.log" | sed 's/^/   /'
 [ "$v" = SKIPPED-BANK ] || fail "an over-threshold Claude bank was not refused"
 grep -q 'THIRD-PARTY-ADMIT: lane antigravity-t3 (antigravity-third-party pool' "$w/err.log" || fail "the refusal did not name antigravity-t3 while its third-party pool had headroom"
 pool_stub 0
