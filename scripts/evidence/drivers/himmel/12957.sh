@@ -15,7 +15,7 @@ himmel_tmp_root >/dev/null || export HIMMEL_TMP_ROOT="$PWD/.evidence-tmp"
 echo "1. bash scripts/lib/test-precommit-python.sh"
 out="$(bash scripts/lib/test-precommit-python.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(==|  FAIL|precommit-python:)'
+printf '%s\n' "$out" | grep -E '^(==|  FAIL|precommit-python:)' | sed 's#[^ ]*precommit-python-test\.[A-Za-z0-9]*#<tmp>#g'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the resolver suite failed"
