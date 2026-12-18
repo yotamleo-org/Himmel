@@ -284,6 +284,7 @@ evidence_header() {
     if [ -z "$header" ]; then fail evidence "no mutate header" "give $drv one '# mutate: <path>:<line>' header line"; return; fi
     if ! git cat-file -e "$tip:${header%:*}" 2>/dev/null; then fail evidence "mutate path missing" "$drv names ${header%:*}, absent at this head"; return; fi
     if [ -n "$mutate" ] && [ "$mutate" != "$header" ]; then fail evidence "mutate differs" "--mutate $mutate must equal the driver header $header"; fi
+    [ -n "$mutate" ] || mutate=$header
 }
 evidence_run() {
     local key=$1 side ref expect

@@ -18,10 +18,20 @@ tip=$(git rev-parse HEAD)
 printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$tip" > .git/cr-critic-scores.jsonl
 cat > "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" <<'STUB'
 if [ "$1" = active ]; then [ -f .git/active ] || exit 3; exit 0; fi
-case "$*" in
-    "verify --branch topic --tip $(git rev-parse HEAD) --record-only"|"verify --branch topic --tip $(git rev-parse HEAD) --record-only --title-file $PWD/t.txt --body-file $PWD/b.md") [ -f .git/certificate ] ;;
-    *) exit 1 ;;
-esac
+verify() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --branch) [ "$2" = topic ] || return 1; shift 2 ;;
+            --tip) [ "$2" = "$(git rev-parse HEAD)" ] || return 1; shift 2 ;;
+            --record-only) shift ;;
+            --title-file) [ "$(cat "$2")" = "$(cat .git/certified-title 2>/dev/null)" ] || return 1; shift 2 ;;
+            --body-file) shift 2 ;;
+            *) return 1 ;;
+        esac
+    done
+    [ -f .git/certificate ]
+}
+verify "${@:2}"
 STUB
 reviewed() { pr_head_reviewed "$PWD" "$PWD/.git" "$tip"; }
 reviewed
@@ -32,6 +42,34 @@ reviewed
 : > t.txt
 : > b.md
 pr_head_reviewed "$PWD" "$PWD/.git" "$tip" t.txt b.md || { echo "FAIL title and body files not passed to verify"; exit 1; }
+printf 'changed\n' > t.txt
+if pr_head_reviewed "$PWD" "$PWD/.git" "$tip" t.txt b.md; then echo "FAIL changed title certified on the new anchor"; exit 1; fi
+: > t.txt
+f6=$tmp/f6-anchor
+mkdir -p "$f6/scripts/cr"
+cat > "$f6/scripts/cr/pr-check-prepublish.sh" <<'STUB'
+if [ "$1" = active ]; then [ -f .git/active ] || exit 3; exit 0; fi
+check() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --title-file|--body-file) shift 2 ;;
+            *) shift ;;
+        esac
+    done
+}
+verify() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --branch|--tip) shift 2 ;;
+            --record-only) shift ;;
+            *) exit 2 ;;
+        esac
+    done
+    [ -f .git/certificate ]
+}
+verify "${@:2}"
+STUB
+HIMMEL_REPO=$f6 pr_head_reviewed "$PWD" "$PWD/.git" "$tip" t.txt b.md || { echo "FAIL F6 older anchor rejected a record-only verify"; exit 1; }
 git checkout -q --detach
 if reviewed; then echo "FAIL detached publication"; exit 1; fi
 git remote set-url origin https://github.com/yotamleo-org/himmel-voice.git

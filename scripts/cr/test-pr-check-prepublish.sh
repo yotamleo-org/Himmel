@@ -284,8 +284,8 @@ printf '%s\n' '# mutate: scripts/sample/code:1' > scripts/evidence/drivers/himme
 commit driver-header
 DECIDE=required check 1 --mutate scripts/sample/code:2
 has 'FAIL evidence: mutate differs'
-DECIDE=required check 1
-has 'FAIL evidence: no mutant line'
+DECIDE=required MUTANT=1 check 1
+has 'FAIL evidence: mutant'
 printf '#!/usr/bin/env bash\necho Darwin\n' > "$tmp/bin/uname"
 DECIDE=required check 0 --mutate scripts/sample/code:1
 has 'SKIP evidence no-sandbox'
