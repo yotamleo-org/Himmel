@@ -61,7 +61,7 @@ echo "   symlinked config -> $got"
 rm -f "$cfg_dir/config.json"
 printf '%s\n' '{"policy":{}}' > "$cfg_dir/config.json"
 got="$(CRITICS_JSON="$w/real-config.json" CRITICS_LOCAL_JSON="$w/real-config.json" bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
-echo "   CRITICS_JSON/CRITICS_LOCAL_JSON naming a declaring file -> $got"
+echo "   CRITICS_JSON and CRITICS_LOCAL_JSON naming a declaring file -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [overlay-env=>$got]"
 
 echo "3. a floor artifact relabelled to another family does not verify"
