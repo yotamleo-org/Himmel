@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
 # evidence: test-auto-go.sh and test-status-drift.sh are each split into four parts that the PR-tier plan runs, each part rejects an unknown part name, and every part has its own guarded rows.
-# mutate: scripts/ci/suite-tiers.tsv:391
+# mutate: scripts/handover/chief-kit/test-auto-go-b.sh:5
 # not-shown: the suites' own rows, which take minutes and run under quiet-run in the PR proof
 set -u
+
+kit=scripts/handover/chief-kit
+pre=""
+for base in test-auto-go test-status-drift; do
+    for p in b c d; do
+        [ -f "$kit/$base-$p.sh" ] || pre="$pre $base-$p-absent"
+    done
+    grep -q -- '--part' "$kit/$base.sh" || pre="$pre $base-no-part"
+done
+if [ -n "$pre" ]; then
+    echo "EVIDENCE-CLAIM fails:$pre"
+    exit 1
+fi
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12961.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 [ -f scripts/ci/run-shell-tests.sh ] || { echo "setup: run-shell-tests.sh is absent"; exit 2; }
 env SUITE_TIER_MODE=pr bash scripts/ci/run-shell-tests.sh --list >"$w/plan" || { echo "setup: the runner --list failed"; exit 2; }
 bad=""
-kit=scripts/handover/chief-kit
 
 for base in test-auto-go test-status-drift; do
     echo "== $base: four suites in the PR plan, none skipped"
