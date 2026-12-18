@@ -577,9 +577,21 @@ _crg_eval() {
         done
     fi
     if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ -z "${_CRG_FAM_HOLD:-}" ] && _crg_single_floor "$head"; then
-        floor_open=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor" | awk -F'\t' -v s="$_CRG_SF_FAMILY-floor" '$1 == "degraded" { print "ledger " $2; exit } $1 == s && ($2 == "findings-open" || $2 == "findings-fixed") { print $3; exit }')
+        local fl_states fl_rc=0 fl_row
+        fl_states=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor") || fl_rc=$?
+        if [ "$fl_rc" -ne 0 ]; then
+            floor_open="ledger reader failed (rc=$fl_rc)"
+        else
+            fl_row=$(printf '%s\n' "$fl_states" | awk -F'\t' -v s="$_CRG_SF_FAMILY-floor" '$1 == "degraded" { print "ledger " $2; exit } $1 == s { print $2 "\t" $3; exit }')
+            case "$fl_row" in
+                pass$'\t'*) floor_open="" ;;
+                "") floor_open="no ledger state for $_CRG_SF_FAMILY-floor" ;;
+                "ledger "*) floor_open="$fl_row" ;;
+                *) floor_open="floor ledger state ${fl_row%%$'\t'*}: ${fl_row#*$'\t'}" ;;
+            esac
+        fi
         if [ -n "$floor_open" ]; then
-            fam_hold="HOLD: the declared single-family floor review at head $head of PR #$num has unsettled crit/imp findings ($floor_open) - fix or settle them, then re-run the floor review."
+            fam_hold="HOLD: the declared single-family floor review at head $head of PR #$num did not pass in the ledger ($floor_open) - fix or settle any findings, then re-run the floor review."
         else
             fam_pass=1; floor_hard=1
             [ -n "${_CRG_FAM:-}" ] || sf_uncut=1

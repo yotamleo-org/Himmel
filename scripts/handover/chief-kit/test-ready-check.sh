@@ -1820,9 +1820,17 @@ printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000
     "$sf_head" "$sf_base" "$sf_hash" > "$sf_art" || exit 1
 printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$tmp/sf-row.json" || exit 1
 HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" sign "$sf_art" "$tmp/sf-row.json" > "$sf_art.signed" && mv "$sf_art.signed" "$sf_art" || exit 1
-: > "$LEDGER"
 export CR_FLOOR_KEY_DIR="$sf_keys" HIMMEL_POLICY_FOLLOWS_HOME=1
 RUN_HOME="$sf_home"
+: > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, signed artifact but no ledger avail row: exit 1" "$rc" "1"
+contains "declared claude floor, signed artifact but no ledger avail row: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
+printf '{"kind":"avail","branch":"b","head":"%s","model":"claude-floor","status":"ok"}\n{"kind":"avail","branch":"b","head":"%s","model":"claude-floor","status":"unavailable","reason":"record-failed"}\n' "$sf_head" "$sf_head" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, signed artifact but record-failed after ok: exit 1" "$rc" "1"
+contains "declared claude floor, signed artifact but record-failed after ok: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
+printf '{"kind":"avail","branch":"b","head":"%s","model":"claude-floor","status":"ok"}\n' "$sf_head" > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "declared claude floor, signed artifact: exit 0" "$rc" "0"
 contains "declared claude floor, signed artifact: check 4 passes on the declared floor" "$out" "[PASS] 4. CR ledger: signed claude floor review for $sf_head ON THE DECLARED SINGLE-FAMILY FLOOR"

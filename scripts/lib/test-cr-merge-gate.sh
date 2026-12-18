@@ -1008,18 +1008,25 @@ if [ "$g9_rc" = 1 ]; then pass=$((pass+1)); echo "ok   G9-policy-reader-missing-
 has "$TMP/out-G9" '^HOLD: .*load_policy cannot be loaded' "G9 the hold names the missing policy reader"
 gf_def="$(declare -f _crg_single_floor)"
 _crg_single_floor() { _CRG_SF_FAMILY=claude; return 0; }
-g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)"
 rg GF1-valid-floor-failed-over-slot-critic-no-config-error 0
 hasnt "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'config error' "GF1 a verified floor with a failed-over hard slot critic is no config error"
 has "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF1 the floor is named"
-g_case anthropic claude-opus-5-5 "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
+g_case anthropic claude-opus-5-5 "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)" "$(av abc123 claude-floor ok)"
 rg GF2-valid-floor-independent-hard-finding-holds 1
 has "$TMP/out-GF2-valid-floor-independent-hard-finding-holds" '^HOLD: codex has open finding.*codex-1' "GF2 an independent hard reviewer's finding still holds beside a floor"
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" '{"kind":"finding","head":"abc123","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":""}'
 rg GF4-valid-floor-open-floor-finding-holds 1
 has "$TMP/out-GF4-valid-floor-open-floor-finding-holds" '^HOLD: the declared single-family floor review.*cf-1' "GF4 an unsettled claude-floor finding holds beside a verified floor"
-rm -f "$HOME/.himmel/config.json"
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+rg GF7-valid-floor-no-ledger-avail-row-holds 1
+has "$TMP/out-GF7-valid-floor-no-ledger-avail-row-holds" '^HOLD: the declared single-family floor review.*floor ledger state not-yet-run' "GF7 a signed floor with no ledger avail row holds"
+hasnt "$TMP/out-GF7-valid-floor-no-ledger-avail-row-holds" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF7 the floor is not accepted"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor unavailable record-failed)"
+rg GF8-valid-floor-record-failed-holds 1
+has "$TMP/out-GF8-valid-floor-record-failed-holds" '^HOLD: the declared single-family floor review.*unavailable: record-failed' "GF8 a record-failed floor row holds"
+rm -f "$HOME/.himmel/config.json"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)"
 rg GF5-cutover-unset-valid-floor-failed-over-critic-go 0
 hasnt "$TMP/out-GF5-cutover-unset-valid-floor-failed-over-critic-go" 'config error' "GF5 cutover unset: a verified floor with an unavailable hard critic is no config error"
 has "$TMP/out-GF5-cutover-unset-valid-floor-failed-over-critic-go" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF5 cutover unset: the floor is named"
