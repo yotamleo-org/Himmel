@@ -755,6 +755,15 @@ printf '  body: |\n    text\n  %s prose after dedent\n' "$HASH" >> "$R/src/w.yml
 mkrepo
 printf 'name: x\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
 printf "name: don't merge  %s prose\n" "$HASH" >> "$R/src/w.yml"; stage; want "an apostrophe in a plain scalar does not hide a trailing comment" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '      - run: |\n          echo hi\n        %s why env is set\n        env:\n          FOO: bar\n' "$HASH" >> "$R/src/w.yml"; stage; want "a comment at the key indent after a sequence-item block scalar is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  note: x@0123456789abcdef0123456789abcdef01234567 %s v2 explains retry\n' "$HASH" >> "$R/src/w.yml"; stage; want "a version-looking comment on a non-uses line is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 %s v4.2.2 and more prose\n' "$HASH" >> "$R/src/w.yml"; stage; want "a pin tag followed by prose is refused" 1
 
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"

@@ -150,7 +150,18 @@ function triple_open(s,   i, c, n, d, e) {
     return ""
 }
 
+function yaml_open(code, ind,   d) {
+    if (code !~ /[:-][ \t]+[|>][1-9+-]*[ \t]*$/) return
+    match(code, /^[ \t]*(-[ \t]+)?/)
+    yblk = (code ~ /^[ \t]*-[ \t]+[|>]/) ? ind : RLENGTH
+    ycont = -1
+    match(code, /[|>][1-9+-]*[ \t]*$/)
+    d = substr(code, RSTART)
+    if (match(d, /[1-9]/)) ycont = yblk + substr(d, RSTART, 1)
+}
+
 function yaml_pin(pre, c,   h) {
+    if (pre !~ /^[ \t]*(-[ \t]+)?["']?uses["']?[ \t]*:/) return 0
     if (c !~ /^#[ \t]*v[0-9][0-9A-Za-z._-]*[ \t]*$/) return 0
     if (!match(pre, /@[0-9a-f]+["']?[ \t]+$/)) return 0
     h = substr(pre, RSTART + 1)
@@ -193,7 +204,9 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
     } else {
         if (is_yaml(p) && yblk >= 0) {
             if (s == "") return ""
-            if (length(t) - length(s) > yblk) return ""
+            ind = length(t) - length(s)
+            if (ycont < 0 && ind > yblk) ycont = ind
+            if (ycont >= 0 && ind >= ycont) return ""
             yblk = -1
         }
         if (heredoc != "") {
@@ -231,7 +244,7 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
         } else {
             if (s != "") header = 0
             i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : "sh")
-            if (is_yaml(p) && (i ? substr(t, 1, i - 1) : t) ~ /[:-][ \t]+[|>][1-9+-]*[ \t]*$/) yblk = length(t) - length(s)
+            if (is_yaml(p)) yaml_open(i ? substr(t, 1, i - 1) : t, length(t) - length(s))
             if (i == 0) return ""
             c = substr(t, i)
             if (is_yaml(p) && yaml_pin(substr(t, 1, i - 1), c)) return ""
@@ -249,7 +262,7 @@ function in_ranges(n,   i) {
 }
 
 function run_file(track,   k, c) {
-    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1
+    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1; ycont = -1
     trk = track
     nres = 0
     for (k = 1; k <= nbuf; k++) {
