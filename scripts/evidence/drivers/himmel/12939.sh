@@ -20,10 +20,15 @@ for fn in ledger_grep item4_floor_fallback; do
 done
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_FLOOR_FALLBACK
-export HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$w/keys"
-mkdir -p "$w/home-on/.himmel" "$w/home-off/.himmel" "$w/repo" || exit 2
-printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$w/home-on/.himmel/config.json"
-printf '{"policy":{"CR_FLOOR_FALLBACK":""}}\n' > "$w/home-off/.himmel/config.json"
+export HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$w/kdir"
+mkdir -p "$w/home-on" "$w/home-off" "$w/repo" || exit 2
+policy_dir() { HOME=$1 bash -c '. "$0" && _himmel_policy_dir' "$root/scripts/lib/load-dotenv.sh"; }
+pd_on=$(policy_dir "$w/home-on")
+pd_off=$(policy_dir "$w/home-off")
+[ -n "$pd_on" ] && [ -n "$pd_off" ] || { echo "EVIDENCE-CLAIM fails: no policy dir resolver"; exit 1; }
+mkdir -p "$pd_on" "$pd_off" || exit 2
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$pd_on/config.json"
+printf '{"policy":{"CR_FLOOR_FALLBACK":""}}\n' > "$pd_off/config.json"
 node "$root/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || { echo "EVIDENCE-CLAIM fails: no floor signing key"; exit 1; }
 
 cd "$w/repo" || exit 2
@@ -44,9 +49,10 @@ mkdir -p .git/cr-floor
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$head" "$base" "$dh" > "$w/art.json"
 printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$w/reg.json"
 node "$root/scripts/cr/claude-floor.mjs" sign "$w/art.json" "$w/reg.json" > .git/cr-floor/"$head".json || { echo "EVIDENCE-CLAIM fails: cannot sign the floor artifact"; exit 1; }
-ledger=$PWD/.git/cr-critic-scores.jsonl
-common_dir=.git
-SELF_DIR=$root/scripts/handover/chief-kit
+ledger=$(git rev-parse --path-format=absolute --git-path cr-critic-scores.jsonl)
+common_dir=".git"
+chief_kit="scripts/handover/chief-kit"
+SELF_DIR="$root/$chief_kit"
 _TIMEOUT_BIN=""
 # shellcheck source=/dev/null
 . "$w/fns.sh"
@@ -64,7 +70,8 @@ echo "== operator claude-only, every lane exhausted: accepted (${item4_floor_not
 try "$w/home-off" && bad="$bad empty-policy-accepted"
 echo "== empty policy: refused"
 
-CR_FLOOR_FALLBACK=claude-only try "$w/home-off" && bad="$bad process-env-loosened"
+env_value="claude-only"
+CR_FLOOR_FALLBACK=$env_value try "$w/home-off" && bad="$bad process-env-loosened"
 echo "== process env claude-only over an empty operator policy: refused"
 
 exhausted; row gemini-api unavailable auth
