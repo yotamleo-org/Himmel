@@ -109,7 +109,7 @@ echo "pr-finish: impacted_rc=$imp_rc"
 [ "$imp_rc" -eq 0 ] || blockers=$((blockers + 1))
 
 threads_rc=2
-pr_rc=0
+pr_rc=0 pr_num=""
 if [ -n "$pr_arg" ]; then
     threads_rc=0
     bash "$himmel_dir/scripts/check-ci.sh" "$pr_arg" --threads-only || threads_rc=$?

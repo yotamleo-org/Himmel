@@ -268,6 +268,7 @@ new_repo
 rm -f "$MARKER"
 STUB_IMP_WARN=1 STUB_PANEL_CLEAN=1 run_collect --prepublish --auto-finish-clean
 assert_has "auto-finish: stderr noise still shown in the packet" "$OUT" "warning: some stderr noise"
+assert_lacks "auto-finish: stderr is not glued to the last suite name" "$OUT" "test-example.shwarning"
 assert_has "auto-finish: the real suite is listed" "$(cat "$TMP/suites.seen")" "SUITE scripts/cr/test-example.sh = CI"
 assert_lacks "auto-finish: stderr noise never lands in the suites list" "$(cat "$TMP/suites.seen")" "warning"
 
