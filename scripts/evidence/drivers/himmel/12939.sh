@@ -60,8 +60,14 @@ export HANDOVER_DIR="$w/handover" USER_SLUG=tester READY_CHECK_ANCHOR="$w/repo"
 # shellcheck source=/dev/null
 . "$w/fns.sh"
 
-row() { printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"feat/x","head":"%s","model":"%s","status":"%s","reason":"%s"}\n' "$head" "$1" "$2" "${3:-}" >> "$ledger"; }
-exhausted() { : > "$ledger"; row claude-floor ok; row codex unavailable quota-long; row gemini-api unavailable quota-5h; }
+row() {
+  if [ -n "${3:-}" ]; then
+    CR_LEDGER="$ledger" bash "$root/scripts/cr/ledger-append.sh" avail --branch feat/x --head "$head" --model "$1" --status "$2" --reason "$3" >/dev/null
+  else
+    CR_LEDGER="$ledger" bash "$root/scripts/cr/ledger-append.sh" avail --branch feat/x --head "$head" --model "$1" --status "$2" >/dev/null
+  fi
+}
+exhausted() { rm -f "$ledger"; row claude-floor ok; row codex unavailable quota-long; row gemini-api unavailable quota-5h; }
 try() { HOME=$1 item4_floor_fallback "$ledger" "$head" feat/x >/dev/null 2>&1; }
 
 bad=""
@@ -77,15 +83,15 @@ env_value="claude-only"
 CR_FLOOR_FALLBACK=$env_value try "$w/home-off" && bad="$bad process-env-loosened"
 echo "== process env claude-only over an empty operator policy: refused"
 
-exhausted; row gemini-api unavailable auth
+rm -f "$ledger"; row claude-floor ok; row codex unavailable quota-long; row gemini-api unavailable auth
 try "$w/home-on" && bad="$bad auth-failure-accepted"
 echo "== an auth failure on a non-Claude lane: refused"
 
-: > "$ledger"; row claude-floor ok; row codex unavailable timeout
+rm -f "$ledger"; row claude-floor ok; row codex unavailable timeout
 try "$w/home-on" && bad="$bad lone-timeout-lane-accepted"
 echo "== a timed-out lane with no exhausted lane beside it: refused"
 
-: > "$ledger"; row claude-floor ok
+rm -f "$ledger"; row claude-floor ok
 try "$w/home-on" && bad="$bad silent-panel-accepted"
 echo "== a non-empty panel with no non-Claude row: refused"
 
