@@ -35,18 +35,18 @@ drift() { bash "$ld" --logs "$1" --ledger "$w/ledger.tsv" --tiers "$w/tiers.tsv"
 
 echo "1. the retried run at the shard count its logs show"
 out=$(drift "$w/retry"); rc=$?
-printf '%s\n' "$out" | grep -E 'shards=|retries=|slowest/floor' | sed 's/^/   /'
+printf '%s\n' "$out" | grep -oE 'shards=[0-9]+|retries=[0-9]+|slowest/floor=[0-9.]+' | sed 's/^/   /'
 [ "$rc" -eq 1 ] || fail "the retried 20-shard run did not drift (rc $rc)"
 [[ "$out" == *'shards=20 '* ]] || fail "the replay did not use the 20 shards of the logs"
 [[ "$out" == *'retries=1 retry-seconds=150s'* ]] || fail "the retry seconds were not reported"
 
 echo "2. the same logs at a fixed 8 shards"
-out8=$(drift "$w/retry" --shards 8); rc8=$?
-printf '%s\n' "$out8" | grep -E 'slowest/floor' | sed 's/^/   /'
+drift "$w/retry" --shards 8 > /dev/null; rc8=$?
+echo "   exit $rc8"
 [ "$rc8" -eq 0 ] || fail "8 shards also flagged the run, so it proves no shard-count gap (rc $rc8)"
 
-echo "3. a retry-free control at 20 shards"
-outc=$(drift "$w/clean"); rcc=$?
-printf '%s\n' "$outc" | grep -E 'slowest/floor' | sed 's/^/   /'
+echo "3. a control without the retry"
+drift "$w/clean" > /dev/null; rcc=$?
+echo "   exit $rcc"
 [ "$rcc" -eq 0 ] || fail "the retry-free control drifted (rc $rcc)"
 echo "EVIDENCE-CLAIM holds"
