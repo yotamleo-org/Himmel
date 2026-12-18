@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/station-ops/periodic-state.sh - the station's periodic state run, one pass.
-#
+# standalone-cli: operator — invoked by systemd user timer himmel-station-periodic.service and launchd plist com.himmel.station-periodic.plist
 # Usage: periodic-state.sh
 set -uo pipefail
 
