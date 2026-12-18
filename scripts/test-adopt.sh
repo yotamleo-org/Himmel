@@ -5,13 +5,12 @@
 # nothing touches the real ~/.claude.
 #
 # Covers:
-#   1. core/project — copies the portable files, wires 4 PreToolUse hooks
+#   1. invalid --profile / --scope exit 2.
+#   2. core/project — copies the portable files, wires 4 PreToolUse hooks
 #      ($CLAUDE_PROJECT_DIR prefix), idempotent on re-run.
-#   2. merge — pre-existing settings.json keys + hooks are preserved.
-#   3. core/user — wires ~/.claude/settings.json to the himmel abs path,
-#      copies NO scripts into a repo.
-#   4. luna — copies the vault scaffold to the target.
-#   5. invalid --profile / --scope exit 2.
+#   3. the adopted commit gate, the auto-commit guards and the self-copy guard.
+#   4. the machine-level footprint block and the standalone uninstall bundle.
+#   5. merge — pre-existing settings.json keys + hooks are preserved.
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail
