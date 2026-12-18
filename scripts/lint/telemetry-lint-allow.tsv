@@ -105,9 +105,6 @@ gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command p
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	${_sbx[@]+"${_sbx[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx_head[@]}"	-	variable or substitution in command position
-gate-edge	scripts/himmelctl/bin.js	import(require('url').pathToFileURL(path.join(repoRoot(), 'scripts', 'lib', 'policy.mjs')).href);	scripts/lib/policy.mjs	non-literal import()
-gate-edge	scripts/himmelctl/lib/migrate-scopes.js	import(pathToFileURL(path.join(ctx.root, 'scripts', 'hooks', 'bench-hook-stack.mjs')).href);	scripts/hooks/bench-hook-stack.mjs	non-literal import()
-gate-edge	scripts/himmelctl/lib/t3-compact.js	import(pathToFileURL(path.join(REPO, 'scripts', 'telemetry', 'read.mjs')).href);	-	non-literal import()
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cov_gg"	scripts/lib/go-gate.sh	unresolved word
@@ -398,7 +395,7 @@ gate-edge	scripts/lib/qmd-bin.sh	bun install	-	missing or untracked target
 gate-edge	scripts/lib/qmd-bin.sh	bun run build	-	missing or untracked target
 gate-edge	scripts/lib/qmd-bin.sh	node "$gate"	scripts/qmd/qmd-jina-gate.mjs	unresolved word
 gate-edge	scripts/lib/qmd-bin.sh	node "$probe"	-	unresolved word
-gate-edge	scripts/lib/qmd-bin.sh	node ../prebuild-install/bin.js	scripts/himmelctl/bin.js	missing or untracked target
+gate-edge	scripts/lib/qmd-bin.sh	node ../prebuild-install/bin.js	-	missing or untracked target
 gate-edge	scripts/lib/qmd-bin.sh	python3 -I "$_QMDBIN_LIB_DIR/qmd-collection-files.py"	scripts/lib/qmd-collection-files.py	unresolved word
 gate-edge	scripts/lib/unwire-pretooluse-hooks.sh	bash "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh"	scripts/lib/wire-pretooluse-hooks.sh	unresolved word
 gate-edge	scripts/lib/vm-mode.sh	. "$(dirname -- "${BASH_SOURCE[0]}")/vm-ssh-opts.sh"	scripts/lib/vm-ssh-opts.sh	unresolved word
