@@ -235,6 +235,10 @@ SUITE_LOCK_WAIT=7 LOCKED=1 check 75
 has 'busy after 7s'
 grep -q '^wait=7$' "$LOG" || fail "SUITE_LOCK_WAIT does not override the default"
 if [[ "$out" == *'PASS suites'* || "$out" == *'FAIL review'* ]]; then fail "a deferred run went on: $out"; fi
+FAST=pass FAST_RC=2 LOCKED=1 check 1
+has 'FAIL suites:'
+if [[ "$out" == *'DEFER'* ]]; then fail "a fast-local failure was masked as a deferral: $out"; fi
+[ ! -e "$cert" ] || fail "a fast-local failure plus a busy slot left a certificate"
 cat > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs" <<'RABBIT'
 import { appendFileSync } from 'node:fs';
 appendFileSync(process.env.LOG, 'coderabbit invoked\n');

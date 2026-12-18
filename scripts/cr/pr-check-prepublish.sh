@@ -208,7 +208,7 @@ local_suite() (
 )
 
 suites() {
-    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0
+    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0 fast_bad
     [ ! -L "$log" ] || return 1
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
@@ -224,7 +224,9 @@ suites() {
             bad=1
         fi
     fi
+    fast_bad=$bad
     shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
     [ "$suite_deferred" = 0 ] || return 1
     while IFS= read -r suite; do
         case "$suite" in *.sh) continue ;; esac

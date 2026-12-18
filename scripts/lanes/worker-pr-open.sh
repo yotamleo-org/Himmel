@@ -84,6 +84,7 @@ fi
 
 title=$(cat "$TITLE_FILE") # read-sink-ok: the caller's own title file, passed to gh verbatim
 body=$(cat "$BODY_FILE") # read-sink-ok: the caller's own body file, passed to gh verbatim
+PUBLISH_BODY_FILE="$BODY_FILE"
 
 if [ -z "$body" ]; then
     echo "ERR worker-pr-open: body file is empty: $BODY_FILE" >&2
@@ -99,6 +100,7 @@ fi
 if [ -n "$HUMANIZED_BODY" ]; then
     if python3 -I "$HERE/../../marketplace/plugins/himmel-ops/scripts/humanizer-facts.py" "$BODY_FILE" "$HUMANIZED_BODY"; then
         body=$(cat "$HUMANIZED_BODY")
+        PUBLISH_BODY_FILE="$HUMANIZED_BODY"
     else
         echo "humanizer: rewrite refused or checker unavailable; keeping original PR body" >&2
     fi
@@ -462,7 +464,7 @@ if [ -z "$existing_pr" ]; then
     # the signed GO stand in for the record. The pending-marker hold above still applies.
     # shellcheck disable=SC1091
     . "$HERE/../lib/pr-head-reviewed.sh"
-    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$BODY_FILE"; then
+    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$PUBLISH_BODY_FILE"; then
         echo "ERR worker-pr-open: no /pr-check record for head $head_sha (or the PR title or body changed since the certificate) — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
         exit 1
     fi

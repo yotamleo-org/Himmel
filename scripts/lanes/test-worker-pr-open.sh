@@ -152,6 +152,33 @@ run_sut() {
 }
 
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
+cert_rows() {
+    local original=$1 candidate=$2 fake="$TMP_ROOT/fake-himmel" seen="$TMP_ROOT/verify-body.path" rc
+    mkdir -p "$fake/scripts/cr"
+    cat > "$fake/scripts/cr/pr-check-prepublish.sh" <<'FAKE'
+#!/usr/bin/env bash
+verify() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --title-file) shift 2 ;;
+            --body-file) printf '%s\n' "$2" > "$SEEN_BODY_PATH"; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+}
+case "$1" in active) exit 0 ;; verify) shift; verify "$@" ;; esac
+FAKE
+    printf '%s## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" > "$candidate"
+    : > "$seen"
+    HIMMEL_REPO="$fake" SEEN_BODY_PATH="$seen" run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" >/dev/null 2>&1; rc=$?
+    assert_eq "certified humanized PR publishes" 0 "$rc"
+    assert_eq "the humanized body file is the one certified" "$candidate" "$(cat "$seen")"
+    : > "$seen"
+    HIMMEL_REPO="$fake" SEEN_BODY_PATH="$seen" run_sut "$TITLE_FILE" "$original" >/dev/null 2>&1; rc=$?
+    assert_eq "the original body file is certified without a rewrite" "$original" "$(cat "$seen")"
+}
+
+# shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows() {
     local original="$TMP_ROOT/original.md" candidate="$TMP_ROOT/candidate.md" output rc body_text
     printf '%s## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" > "$original"
@@ -167,6 +194,7 @@ humanizer_rows() {
         body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
         contains "fallback publishes original ${pair% *}" "$body_text" 'ACME-3031 checks 42 rows in scripts/check.sh'
     done
+    cert_rows "$original" "$candidate"
     output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$TMP_ROOT/missing.md" 2>"$TMP_ROOT/humanizer.err"); rc=$?
     assert_eq "missing PR candidate never blocks" 0 "$rc"
     output=$(run_sut "$TITLE_FILE" "$original" 2>"$TMP_ROOT/humanizer.err"); rc=$?
