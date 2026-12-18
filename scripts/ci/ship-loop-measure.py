@@ -823,7 +823,7 @@ def job_base(j):
 
 def critic_rounds_on_red(ledger, branches, until):
     """Critic rounds started on a tip whose latest earlier `impacted` (suites rung) row is not ok. Rounds with no
-    such row are counted apart. R0 has no row today (spec C1 adds the rung record), so it is not read."""
+    such row are counted apart. R0 has no impacted row, so it is not read."""
     rounds, imp = {}, defaultdict(list)
     for o in ledger:
         if o.get("branch") not in branches or not o.get("ts") or parse_ts(o["ts"]) > until:
@@ -846,7 +846,7 @@ def critic_rounds_on_red(ledger, branches, until):
 
 
 def cheap_only_red(results):
-    """Red runs whose red jobs are all outside HEAVY while the shell-unit shards all passed (spec Q5)."""
+    """Red runs whose red jobs are all outside HEAVY while the shell-unit shards all passed."""
     red = cheap = unread = 0
     for p in results:
         for i in p["runs"]:
@@ -866,7 +866,7 @@ def cheap_only_red(results):
 
 
 def v0_lines(results, src, requests, until, branches):
-    """The loop counted per rung: the V0 rows M40 to M50 of the cost-ordered PR gates plan."""
+    """Format per-PR and aggregate ship-loop metrics across rungs (pushed/unpushed NO-GOs, CI waste, timing, red runs)."""
     out = []
     emit = out.append
     pushed_n = unpushed_n = 0

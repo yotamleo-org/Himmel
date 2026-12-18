@@ -22,5 +22,5 @@ rc=$?
 printf '%s\n' "$out" | grep -E '^FAIL' | head -5
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the ship-loop-measure suite failed"
-printf '%s\n' "$out" | grep -qE '^PASS M40 one PR with a NO-GO on a pushed head' || fail "the M40 row did not run"
+grep -qE '^PASS M40 one PR with a NO-GO on a pushed head' <<< "$out" || fail "the M40 row did not run"
 echo "EVIDENCE-CLAIM holds"
