@@ -36,19 +36,23 @@ tip=$(git rev-parse --verify HEAD) || exit 2
 branch=$(git symbolic-ref --quiet --short HEAD) || die "need a named branch"
 export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
-locked=0 failed=0
+locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
+net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
+case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
 cleanup() {
     rm -rf "$tmp"
+    if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
 }
 trap cleanup EXIT
-fail() { if [ "$1" = evidence ]; then evidence_failed=1; fi; printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; }
+fail() { if [ "$1" = evidence ]; then evidence_failed=1; fi; printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; hard=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
+defer() { printf 'DEFER %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; deferred=1; }
 
 inventory() {
     cat <<'GATES'
@@ -97,18 +101,20 @@ gate() (
     ${wrap[@]+"${wrap[@]}"} bash "$dir/$path" "$@"
 )
 ranges() {
-    local src path form deps bad=0
+    local phase=${1:-all} src path form deps bad=0
     local -a dep_arr
     while read -r src path form deps; do
         [ "$src" != exclude ] || continue
+        [ "$phase" != cheap ] || [ "$path" != ci/shellcheck-pr-range.sh ] || continue
+        [ "$phase" != slow ] || [ "$path" = ci/shellcheck-pr-range.sh ] || continue
         IFS=' ' read -r -a dep_arr <<< "$deps"
         if ! gate "$src" "$path" "$form" ${dep_arr[@]+"${dep_arr[@]}"} </dev/null > "$tmp/out" 2>&1; then
             cat "$tmp/out"
             fail range-gates "${path##*/} $form" "fix the reported violation"
-            bad=1
+            bad=1 range_bad=1
         fi
     done < <(inventory)
-    if [ "$bad" = 0 ]; then pass range-gates; fi
+    if [ "$phase" != cheap ] && [ "$bad" = 0 ] && [ "$range_bad" = 0 ]; then pass range-gates; fi
 }
 review() {
     if bash "$anchor/cr/clear-review-marker.sh" --pre-push --tip "$tip" "$branch"; then
@@ -151,8 +157,13 @@ shell_batch() {
     while IFS= read -r suite; do
         case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
     done < "$tmp/passed"
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-1800}" \
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-60}" \
         env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
+    if [ "$rc" = 5 ]; then
+        cat "$tmp/results"
+        suite_deferred=1
+        return 1
+    fi
     if [ "$rc" != 0 ]; then
         cat "$tmp/results"
         if grep -q '^ERROR: no suites ran under scan root .*(all discovered suites were skipped)' "$tmp/results"; then rc=0; fi
@@ -197,7 +208,7 @@ local_suite() (
 )
 
 suites() {
-    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0
+    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0 fast_bad
     [ ! -L "$log" ] || return 1
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
@@ -213,7 +224,10 @@ suites() {
             bad=1
         fi
     fi
+    fast_bad=$bad
     shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
+    [ "$suite_deferred" = 0 ] || return 1
     while IFS= read -r suite; do
         case "$suite" in *.sh) continue ;; esac
         grep -Fxq -- "$suite" "$tmp/passed" && continue
@@ -242,7 +256,7 @@ suites() {
 }
 
 evidence_key() {
-    local key=$1 mirror project result side ref expect
+    local key=$1 mirror result
     mirror="$HOME/.himmel/state/jira-mirror/${key%%-*}/$key.md"
     if [ ! -r "$mirror" ] || ! node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs" \
         --draft "$mirror" --sections Proof | jq -er .Proof > "$tmp/proof"; then
@@ -257,12 +271,27 @@ evidence_key() {
         "evidence: required") ;;
         *) fail evidence "unreadable input" "check $key Proof"; return ;;
     esac
-    if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
+    printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
+    evidence_header "$key"
+}
+evidence_header() {
+    local key=$1 project drv header
     project=$(printf '%s' "${key%%-*}" | tr '[:upper:]' '[:lower:]')
-    if ! git cat-file -e "$tip:scripts/evidence/drivers/$project/${key#*-}.sh" 2>/dev/null; then
-        fail evidence "no driver" "add a driver for $key"; return
-    fi
-    if [ -z "$mutate" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
+    drv=scripts/evidence/drivers/$project/${key#*-}.sh
+    if ! git cat-file -e "$tip:$drv" 2>/dev/null; then fail evidence "no driver" "add a driver for $key"; return; fi
+    header=$(git show "$tip:$drv" | awk '
+        !/^#/ {exit}
+        /^# mutate:/ {n++; v=$0; sub(/^# mutate:[ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)}
+        END {if (n==1 && v ~ /^[A-Za-z0-9_.\/-]+:[1-9][0-9]*$/) print v}') || header=""
+    if [ -z "$header" ]; then fail evidence "no mutate header" "give $drv one '# mutate: <path>:<line>' header line"; return; fi
+    if ! git cat-file -e "$tip:${header%:*}" 2>/dev/null; then fail evidence "mutate path missing" "$drv names ${header%:*}, absent at this head"; return; fi
+    if [ -n "$mutate" ] && [ "$mutate" != "$header" ]; then fail evidence "mutate differs" "--mutate $mutate must equal the driver header $header"; fi
+    printf '%s\n' "$header" > "$tmp/ev-mutate-$key" || die "cannot save evidence mutate header"
+}
+evidence_run() {
+    local key=$1 side ref expect m
+    if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
+    m=$mutate; [ -n "$m" ] || m=$(cat "$tmp/ev-mutate-$key") || m=""; if [ -z "$m" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
     evidence_status=0
     for side in before after mutant; do
         ref=$tip expect=fails
@@ -270,41 +299,40 @@ evidence_key() {
         case "$side" in
             before) ref=$mb ;;
             after) expect=holds ;;
-            mutant) set -- --base "$mb" --mutate "$mutate" ;;
+            mutant) set -- --base "$mb" --mutate "$m" ;;
         esac
         bash "$anchor/evidence/record.sh" --mode verify --ticket "$key" --driver-ref "$tip" --side "$side" \
             --ref "$ref" --expect "$expect" --out "$tmp/$key-$side" "$@" || fail evidence "$side $key" "check the driver and mutation"
     done
 }
-other_steps() {
-    local keys key evidence_failed=0
-    if suites; then pass suites; else fail suites "suite run or record failed" "fix and rerun the failing suites"; fi
-    if [ ! -f "$anchor/cr/coderabbit-local.mjs" ]; then
-        rabbit_status=skip
-        skip coderabbit not-installed
-    else
-        local rc=0
-        node "$anchor/cr/coderabbit-local.mjs" --base "$mb" || rc=$?
-        case "$rc" in
-            0) pass coderabbit ;;
-            4) rabbit_status=skip; skip coderabbit unavailable ;;
-            *) fail coderabbit "local review failed" "resolve findings or check local availability" ;;
-        esac
-    fi
+evidence_decide() {
+    local keys key
+    : > "$tmp/ev-required" || die "cannot save evidence decision"
     # shellcheck disable=SC1091
     . "$anchor/lib/ticket-status.sh" || die "missing ticket helper"
     if keys=$(ticket_keys_from_title "$(head -n 1 "$tmp/title")"); then
+        ev_keys=$keys
         for key in $keys; do evidence_key "$key"; done
-        if [ "$evidence_status" = 0 ] && [ "$evidence_failed" = 0 ]; then pass evidence; fi
     else
         fail evidence "no ticket key" "include a bracketed ticket in the title"
     fi
 }
-
+evidence_steps() {
+    local key
+    for key in $ev_keys; do
+        if grep -Fxq -- "$key" "$tmp/ev-required"; then evidence_run "$key"; fi
+    done
+    if [ "$evidence_status" = 0 ] && [ "$evidence_failed" = 0 ]; then pass evidence; fi
+}
+finish() {
+    if [ "$failed" = 0 ]; then exit 0; fi
+    if [ "$hard" = 0 ] && [ "$deferred" = 1 ]; then exit 75; fi
+    exit 1
+}
 
 check() {
-    local title="" body="" pr mutate=""
-    local docs_status=0 rabbit_status=0 evidence_status=skip suite_count=0
+    local title="" body="" mutate=""
+    local docs_status=0 evidence_status=skip suite_count=0
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
@@ -320,14 +348,24 @@ check() {
     SHARED_BRANCH_LOCK_HOLDER_PID=$$ bash "$lock" acquire . "$branch" check || die "branch locked"
     locked=1
     record_path
-    rm -f "$cert" || die "cannot invalidate certificate"
-    git fetch origin "$db" || die "fetch failed"
+    checking=1
+    # shellcheck disable=SC1091
+    . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
+    timeout "$net_timeout" git fetch origin "$db" || die "fetch failed or timed out after ${net_timeout}s"
+    if [ -e "$cert" ] && [ "$(sed -n '3s/^head //p' "$cert")" != "$tip" ]; then rm -f "$cert" || die "cannot invalidate certificate"; fi
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
     mkdir -p "${cert%/*}" || die "no record directory"
     cp -- "$title" "$tmp/title" || die "unreadable title"
     cp -- "$body" "$tmp/body" || die "unreadable body"
-    ranges
+    if bash scripts/ci/check-pr-body-local.sh "$tmp/title" "$tmp/body"; then
+        pass body
+    else
+        fail body "invalid PR" "correct the title and body"
+    fi
+    evidence_decide
+    ranges cheap
+    [ "$failed" = 0 ] || finish
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
@@ -337,21 +375,23 @@ check() {
     else
         fail documented-commands "broken command" "update the documentation"
     fi
-    other_steps
-    if bash scripts/ci/check-pr-body-local.sh "$tmp/title" "$tmp/body"; then
-        pass body
+    if suites; then
+        pass suites
+    elif [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
+        defer suites "suite slots busy after ${SUITE_LOCK_WAIT:-60}s" "rerun check when a slot frees or raise SUITE_LOCK_WAIT; not a pass, CI item 19 still requires the suite proof"
+        finish
     else
-        fail body "invalid PR" "correct the title and body"
+        fail suites "suite run or record failed" "fix and rerun the failing suites"
     fi
+    skip coderabbit github-app
+    evidence_steps
+    ranges slow
     review
-    if pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number') && [[ "$pr" =~ ^[0-9]+$ ]]; then
-        bash "$anchor/handover/chief-kit/ready-check.sh" --only 7 "$pr" 2>&1 | sed 's/^/INFO /'
-    fi
     if [ "$failed" = 0 ]; then
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
     fi
-    exit "$failed"
+    finish
 }
 
 record_path() {
@@ -375,22 +415,24 @@ write_certificate() {
     b=$(sha256_hex "$tmp/body") || die "cannot hash body"
     p=$(sha256_hex "$tmp/proofs") || die "cannot hash inputs"
     umask 077
-    if ! printf '%s\n' 'v 1' "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
+    if ! printf '%s\n' 'v 2' "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
         'step range-gates 0' "step documented-commands $docs_status" "step suites 0 $suite_count" \
-        "step coderabbit $rabbit_status" "step evidence $evidence_status" 'step body 0' 'step review 0' | atomic_write "$cert"; then
+        'step coderabbit app' "step evidence $evidence_status" 'step body 0' 'step review 0' | atomic_write "$cert"; then
         die "cannot save certificate"
     fi
 }
 
 refuse() { echo "REFUSED $1"; failed=1; }
 verify() {
-    local requested="" record_only=0 cert_head
+    local requested="" record_only=0 cert_head title="" body="" want_t want_b
     branch=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --branch) branch=${2:-}; shift 2 || die "missing branch" ;;
             --tip) requested=${2:-}; shift 2 || die "missing tip" ;;
             --record-only) record_only=1; shift ;;
+            --title-file) title=${2:-}; shift 2 || die "missing title file" ;;
+            --body-file) body=${2:-}; shift 2 || die "missing body file" ;;
             *) die "unknown argument $1" ;;
         esac
     done
@@ -401,7 +443,8 @@ verify() {
     if [ ! -f "$cert" ]; then refuse missing-certificate; exit 1; fi
     [ "$(git symbolic-ref HEAD)" = "refs/heads/$branch" ] || die "branch is not checked out"
     if ! awk '
-        NR==1 && $0=="v 1" {next}
+        NR==1 && $0=="v 1" {v=1; next}
+        NR==1 && $0=="v 2" {v=2; next}
         NR==2 && /^branch [^ ]+$/ {next}
         NR==3 && /^head [0-9a-f]+$/ && length==45 {next}
         NR==4 && /^base [0-9a-f]+$/ && length==45 {next}
@@ -409,13 +452,28 @@ verify() {
         NR==6 && $0=="step range-gates 0" {next}
         NR==7 && /^step documented-commands (0|skip)$/ {next}
         NR==8 && /^step suites 0 [0-9]+$/ {next}
-        NR==9 && /^step coderabbit (0|skip)$/ {next}
+        NR==9 && v==1 && /^step coderabbit (0|skip)$/ {next}
+        NR==9 && v==2 && $0=="step coderabbit app" {next}
         NR==10 && /^step evidence (0|skip)$/ {next}
+        NR==10 && v==2 && $0=="step evidence ci" {next}
         NR==11 && $0=="step body 0" {next}
         NR==12 && $0=="step review 0" {next}
         {bad=1}
         END {exit (bad || NR!=12)}
     ' "$cert"; then refuse invalid-format; fi
+    if [ "$(sed -n '10p' "$cert")" = "step evidence ci" ] &&
+        ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
+        refuse evidence-ci-unavailable
+    fi
+    if [ -n "$title$body" ]; then
+        [ -f "$title" ] && [ -f "$body" ] || die "supply both --title-file and --body-file"
+        # shellcheck disable=SC1091
+        . "$anchor/lib/sha256-bin.sh" || exit 2
+        want_t=$(sed -n '5p' "$cert" | cut -d ' ' -f 2)
+        want_b=$(sed -n '5p' "$cert" | cut -d ' ' -f 3)
+        [ "$(sha256_hex "$title")" = "$want_t" ] || refuse title-changed
+        [ "$(sha256_hex "$body")" = "$want_b" ] || refuse body-changed
+    fi
     [ "$(sed -n '2p' "$cert")" = "branch $branch" ] || refuse wrong-branch
     cert_head=$(sed -n '3s/^head //p' "$cert")
     [ "$cert_head" = "$tip" ] || refuse stale-head
@@ -427,8 +485,6 @@ verify() {
     fi
     if [ "$failed" = 0 ] && [ "$record_only" = 0 ]; then
         clean || { refuse dirty; exit 1; }
-        ranges
-        [ "$failed" = 0 ] || refuse range-gates
         review || refuse review
     fi
     exit "$failed"
