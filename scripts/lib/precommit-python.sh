@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
+# Promise: every -E probe and stdin consumer of the resolved Python drops the empty/cwd sys.path entry (via builtin sys only) before any non-builtin import, so a planted yaml.py, json.py or datetime.py in cwd never runs.
 # shellcheck disable=SC2034
 PRECOMMIT_PY_CMD=()
 
 _ppy_ok() {
     local py="$1"; shift
     [ -n "$py" ] && [ -x "$py" ] || return 1
-    "$py" "$@" -c 'import sys, yaml' >/dev/null 2>&1
+    "$py" "$@" -c 'import sys; sys.path = [p for p in sys.path if p not in ("", ".")]; import yaml' >/dev/null 2>&1
 }
 
 _ppy_try() {
@@ -51,12 +52,6 @@ _ppy_from_shebang() {
     _ppy_try "$py" -I
 }
 
-_ppy_cwd_shadows_yaml() {
-    local f
-    for f in ./yaml ./yaml.*; do [ -e "$f" ] && return 0; done
-    return 1
-}
-
 precommit_python_resolve() {
     local py
     PRECOMMIT_PY_CMD=()
@@ -72,7 +67,7 @@ precommit_python_resolve() {
     if [ -n "$py" ]; then
         _ppy_try "$py" -I && return 0
         _ppy_try "$py" -P -E && return 0
-        _ppy_cwd_shadows_yaml || { _ppy_try "$py" -E && return 0; }
+        _ppy_try "$py" -E && return 0
     fi
     echo "precommit-python: no Python with PyYAML found; run: pip install --user pyyaml  (or: uv tool install pre-commit)" >&2
     return 1

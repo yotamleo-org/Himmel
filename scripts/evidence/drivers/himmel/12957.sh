@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A YAML commit hook finds a Python with PyYAML even when the hook runs with the bare GUI PATH that hides pre-commit: the Python named by INSTALL_PYTHON in the git pre-commit hook is chosen, a pre-commit file that is not a script is never run, and no Python with PyYAML fails closed with an install hint.
 # not-shown: a real macOS GUI commit with the system Python and the real pre-commit tool venv, which need the operator's Mac
-# mutate: scripts/lib/precommit-python.sh:21
+# mutate: scripts/lib/precommit-python.sh:22
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

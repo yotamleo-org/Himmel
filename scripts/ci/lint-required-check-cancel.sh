@@ -53,7 +53,8 @@ for f in "${FILES[@]}"; do
 done
 
 "${PRECOMMIT_PY_CMD[@]}" - "$REQ" "${YAML_FILES[@]}" <<'PY'
-import json, re, sys, yaml
+import sys; sys.path = [p for p in sys.path if p not in ("", ".")]
+import json, re, yaml
 
 req_path, paths = sys.argv[1], sys.argv[2:]
 raw = open(req_path, encoding="utf-8").read()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the pre-commit Python resolver picks only a Python that really imports PyYAML (hook, shebang, uv/pipx, -I, -P -E, or -E on 3.9/3.10 when cwd cannot shadow yaml) and fails closed with an install hint otherwise.
+# Promise: the pre-commit Python resolver picks only a Python that really imports PyYAML (hook, shebang, uv/pipx, -I, -P -E, or -E on 3.9/3.10, whose probe and stdin consumers strip the empty/cwd sys.path entry before any non-builtin import) and fails closed with an install hint otherwise.
 # shellcheck disable=SC2016
 set -u
 
@@ -21,7 +21,8 @@ mkstub() {
 }
 
 mkdir -p "$T/bin" "$T/home" "$T/empty"
-PROBE='case " $* " in *" -c import sys, yaml "*) exit 0 ;; esac; exit 1'
+PROBE_CODE='import sys; sys.path = [p for p in sys.path if p not in ("", ".")]; import yaml'
+PROBE='p=; for a in "$@"; do [ "$p" = -c ] && [ "$a" = '"'$PROBE_CODE'"' ] && exit 0; p=$a; done; exit 1'
 mkstub "$T/python-yaml" "$PROBE"
 mkstub "$T/python-noyaml" 'exit 1'
 mkstub "$T/bin/python3" 'exit 1'
@@ -82,11 +83,11 @@ mkstub "$T/pe/python3" 'for a in "$@"; do [ "$a" = "-I" ] && exit 1; done; '"$PR
 check "-I lacks yaml, -P -E has it" "$(resolve "$T/pe:$BASEPATH")" "$T/pe/python3 -P -E"
 
 echo "== python 3.9/3.10: no -P, user-site PyYAML via -E"
-mkdir -p "$T/p39" "$T/cwdclean" "$T/cwdshadow"
+mkdir -p "$T/p39" "$T/cwdclean"
 mkstub "$T/p39/python3" 'for a in "$@"; do case "$a" in -I) exit 1 ;; -P) exit 2 ;; esac; done; '"$PROBE"
 check "-I and -P unavailable, -E has it" "$(cd "$T/cwdclean" && resolve "$T/p39:$BASEPATH")" "$T/p39/python3 -E"
-: > "$T/cwdshadow/yaml.py"
-check "cwd yaml.py refuses the -E fallback" "$(cd "$T/cwdshadow" && resolve "$T/p39:$BASEPATH" || echo FAILED)" "FAILED"
+mkstub "$T/p39/old-probe" 'exit 1'
+check "stub rejects the old unscrubbed probe" "$(env -i "$T/p39/python3" -E -c 'import sys, yaml' >/dev/null 2>&1 && echo accepted || echo rejected)" "rejected"
 
 echo "== fail closed"
 rc=0; resolve "$T/bin:$BASEPATH" >/dev/null || rc=$?
@@ -108,6 +109,22 @@ else
     check "GREEN: non-ASCII workflow parses via hook python under LC_ALL=C" "$?" "0"
     env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
     check "RED: without the hook, bare PATH reports PyYAML missing" "$?" "2"
+fi
+
+echo "== planted cwd modules (yaml, json, datetime) never run"
+REALPY3="$(command -v python3 2>/dev/null)"
+if [ -z "$REALPY3" ] || ! "$REALPY3" -E -c 'import yaml' >/dev/null 2>&1; then
+    echo "  skip no python3 with PyYAML under -E on this machine"
+else
+    mkdir -p "$T/planted" "$T/e39"
+    for m in yaml json datetime; do printf 'raise RuntimeError("shadowed")\n' > "$T/planted/$m.py"; done
+    check "RED: an unscrubbed -c probe is hijacked by cwd modules" "$(cd "$T/planted" && "$REALPY3" -E -c 'import sys, yaml' >/dev/null 2>&1 && echo ok || echo hijacked)" "hijacked"
+    check "GREEN: the resolver probe ignores cwd modules" "$(cd "$T/planted" && bash -c '. "$1" && _ppy_ok "$2" -E && echo ok || echo hijacked' _ "$LIB" "$REALPY3")" "ok"
+    printf '#!/bin/sh\nfor a in "$@"; do case "$a" in -I|-P) exit 2 ;; esac; done\nexec %s "$@"\n' "$REALPY3" > "$T/e39/python3"
+    chmod +x "$T/e39/python3"
+    ( cd "$T/planted" && env -i HOME="$T/home" PATH="$T/e39:$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>"$T/lint-err" )
+    check "GREEN: lint-required-check-cancel under -E ignores planted cwd modules" "$?" "0"
+    check "no planted module ran" "$(grep -c shadowed "$T/lint-err")" "0"
 fi
 
 echo "precommit-python: $PASS passed, $FAIL failed"
