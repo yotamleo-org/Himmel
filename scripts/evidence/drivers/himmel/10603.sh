@@ -2,7 +2,7 @@
 # evidence: the operator allowance verb writes a signed row from a clean terminal and is refused under a Claude Code ancestor (a marked grandparent, or a claude argv[0] one), and the reader fails closed on a row that does not verify
 # mutate: scripts/jira/src/release/allowance.ts:36
 # tools: bun
-# not-shown: the launcher check and the ledger booking, which are later slices of this ticket, and macOS, where the verb is refused outright (https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/jira-plugin.md)
+# not-shown: the launcher check and the ledger booking, which are later slices of this ticket, and macOS, where the verb is refused outright (https://github.com/yotamleo-org/Himmel)
 set -u
 umask 077
 
@@ -35,14 +35,14 @@ const { allowance, readAllowance } = await mod("allowance.ts");
 const { loadKey, readChain } = await mod("ledger.ts");
 
 let n = 0;
-function tree(over: Record<number, { env?: Record<string, string>; cmdline?: string[] }> = {}) {
+function tree(over: Record<number, { vars?: Record<string, string>; cmdline?: string[] }> = {}) {
   const proc = join(base, `proc${n++}`);
   const uid = process.getuid?.() ?? 0;
   const chain: Array<[number, number, number]> = [[300, 200, uid], [200, 100, uid], [100, 1, uid], [1, 0, 0]];
   for (const [pid, ppid, u] of chain) {
     mkdirSync(join(proc, String(pid)), { recursive: true });
     writeFileSync(join(proc, String(pid), "status"), `Name:\tx\nPid:\t${pid}\nPPid:\t${ppid}\nUid:\t${u}\t${u}\t${u}\t${u}\nNSpid:\t${pid}\n`);
-    if (pid !== 1) writeFileSync(join(proc, String(pid), "environ"), Object.entries({ PATH: "/usr/bin", ...(over[pid]?.env ?? {}) }).map(([k, v]) => `${k}=${v}\0`).join(""));
+    if (pid !== 1) writeFileSync(join(proc, String(pid), "environ"), Object.entries({ PATH: "/usr/bin", ...(over[pid]?.vars ?? {}) }).map(([k, v]) => `${k}=${v}\0`).join(""));
     writeFileSync(join(proc, String(pid), "cmdline"), (over[pid]?.cmdline ?? ["bash", "-l"]).map((a) => `${a}\0`).join(""));
   }
   mkdirSync(join(proc, "300", "ns"), { recursive: true });
@@ -69,11 +69,11 @@ const refusal = (c: object): string => {
   }
 };
 const results: boolean[] = [];
-const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${JSON.stringify(got)}`); };
+const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); console.log(ok ? `ok   ${name}` : `FAIL ${name}: ${JSON.stringify(got).slice(0, 90)}`); };
 
-declare(ctx(), { project: "HIMMEL", versions: ["v1.1.3", "v1.1.4"], decision: "106", verbatim: "R = v1.1.3 + v1.1.4", mode: "observe" });
+declare({ ...ctx(), ...tree() }, { project: "HIMMEL", versions: ["v1.1.3", "v1.1.4"], decision: "106", verbatim: "R = v1.1.3 + v1.1.4", mode: "observe" });
 
-const marked = refusal({ ...ctx(), ...tree({ 100: { env: { CLAUDECODE: "1" } } }) });
+const marked = refusal({ ...ctx(), ...tree({ 100: { vars: { CLAUDECODE: "1" } } }) });
 check("a Claude Code grandparent is refused and no row is written", /an agent session cannot set a spend allowance/.test(marked) && rowsOf().length === 0, [marked.slice(0, 70), rowsOf().length]);
 
 const argv = refusal({ ...ctx(), ...tree({ 200: { cmdline: ["claude", "--print"] } }) });
