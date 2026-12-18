@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2059  # A && B || C is intentional in check(), as in test-worker-jira-status.sh
-# scripts/handover/chief-kit/test-status-drift.sh - Hermetic tests for the
-# WORKER comment (2a) and the status sweep (2b). A stubbed Jira
+# Promise: the WORKER comment, status sweep, hold and drift sweeps act on the right tickets and never write on an unknown read.
+# test-status-drift.sh runs part a; -b.sh, -c.sh, -d.sh run --part b, c, d. A stubbed Jira
 # CLI (WORKER_SESSION_JIRA_CLI), a stubbed gh on PATH and a stubbed queue lock
 # (TICKET_STATUS_QUEUE_LOCK) read fixture files, so no real ticket, PR or lock
 # is touched.
@@ -15,6 +15,15 @@
 # Platform guard: POSIX bash 3.2+ (shell-only harness).
 set -uo pipefail
 KP=HIMMEL
+status_drift_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c|d) status_drift_part="$2" ;;
+        *) echo "test-status-drift.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$status_drift_part" = "$1" ]; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/worker-jira-status.sh"
@@ -231,6 +240,7 @@ ntrans() { grep -c '^transition' "$STUB_LOG" || true; }
 ncomment() { grep -c '^comment' "$STUB_LOG" || true; }
 rjq()    { jq -r "$2" "$(rec_of "$1")" 2>/dev/null; }
 
+if _part a; then
 reset "To Do"; owned "$K"
 fn "$K" --event live
 check "2a: LIVE posts exactly one WORKER comment" "$(ncomment)" 1
@@ -342,8 +352,10 @@ contains "2b: a saturated read reports unknown" "$(cat "$tmp/sout")" "unknown (s
 check "2b: the saturated miss row names the stage" "$(tail -n 1 "$LOG" | jq -r '[.event, .result, .stage] | join(" ")')" "sweep miss gh"
 rm -f "$FX/graphql.more"
 
+fi
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
+if _part a; then
 if [ -n "${_TIMEOUT_BIN:-}" ]; then
     printf '5\n' > "$FX/list.sleep"
     : > "$STUB_LOG"
@@ -451,8 +463,10 @@ touch "$FX/graphql.fail"
 sweep
 contains "2b: the miss after a clean sweep wakes again" "$(cat "$tmp/sout")" "wake=1"
 
+fi
 hold()  { bash "$HOLD" "$@" >"$tmp/hout" 2>&1; }
 rowq()  { jq -r "$1" "$LOG" 2>/dev/null; }
+if _part a; then
 
 reset "To Do"
 hold "$K" --reason "waiting on legal" --owner chief --until 2026-11-01; rc=$?
@@ -561,7 +575,9 @@ check "10378 H1: it writes one cloud-takeover row with the key, session, owner, 
 check "10378 H1: and that is the only row" "$(wc -l < "$LOG" | tr -d ' ')" 1
 check "10378 H1: and no Jira call is made" "$(grep -c -E "^(edit|get|comment|transition) " "$STUB_LOG")" 0
 check "10378 H1: and no chain-log row is written" "$([ -e "$CLOG" ] && echo row || echo none)" none
+fi
 nrows() { [ -e "$LOG" ] && wc -l < "$LOG" | tr -d ' ' || echo 0; }
+if _part a; then
 n1="$(nrows)"
 hold "$K" --release --cloud-session abc --reason "dead session" --owner chief; rc=$?
 check "10378 H2: control: a session id that is not session_<id> is a usage error" "$rc" 2
@@ -607,6 +623,7 @@ reset "To Do"; owned "$K"; printf 'held\n' > "$FX/labels.$K"
 fn "$K" --event live
 check "3a: derive ignores a hold: a held ticket still moves" "$(grep '^transition' "$STUB_LOG")" "transition $K In Progress"
 
+fi
 drift() { bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1; }
 drows() { grep -E "^$1 " "$tmp/dout"; }
 dcount() { drows "$1" | wc -l | tr -d ' '; }
@@ -618,6 +635,7 @@ logrow() {
     jq -nc --arg e "$1" --arg k "$2" --arg r "$3" --arg p "$4" --arg c "${5:-}" \
         '{ts: "2026-10-21T10:00:00Z", event: $e, key: $k, result: $r, pr: $p, contract: $c}' >> "$LOG"
 }
+if _part a; then
 
 wipe_docs
 reset "To Do"
@@ -705,10 +723,12 @@ cat > "$tmp/mrgh" <<'EOF'
 case "$3" in 8601) echo "OPEN h1" ;; 8602) echo "MERGED h2" ;; *) exit 1 ;; esac
 EOF
 chmod +x "$tmp/mrgh"
+fi
 prerow() {
     mkdir -p "$TICKET_STATUS_STATE_DIR"
     printf '{"ts":"2026-10-21T10:00:00Z","event":"merge","key":"%s","pr":"%s","head":"%s","contract":"yes","result":"pending","stage":"pre-merge"}\n' "$K" "$1" "$2" >> "$LOG"
 }
+if _part a; then
 reset "In Review"; prerow 8601 h1
 MERGE_ROWS_GH="$tmp/mrgh" drift
 check "3b: a pre-merge row whose PR is still open is not a MERGE-MISMATCH" "$(dcount MERGE-MISMATCH)" 0
@@ -720,7 +740,9 @@ printf '{"ts":"2026-10-21T10:00:01Z","event":"merge","key":"%s","pr":"8602","hea
 MERGE_ROWS_GH="$tmp/mrgh" drift
 check "3b: a not-merged row after the pre-merge row retires it" "$(dcount MERGE-MISMATCH)" 0
 
+fi
 mergedpr() { printf '%s\n' "$1" > "$FX/pr-merged.json"; }
+if _part a; then
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 drift
 contains "3b: a merged PR with no merge row and an open ticket is MERGED-NO-ROW" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K"
@@ -740,7 +762,9 @@ check "3b: the first key gets its row, and a keyless title adds none" "$(dcount 
 reset "To Do"; touch "$FX/pr-merged.fail"
 drift
 check "3b: an unreadable merged-PR list is a HEALTH row, never MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 0/1
+fi
 dago() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d; }
+if _part a; then
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 drift
 contains "3b: the older 7-day slice is a bounded date range from 14 to 8 days ago" "$(grep -- '--state merged' "$STUB_LOG")" "--search merged:$(dago 14)..$(dago 8)"
@@ -807,6 +831,7 @@ reset "To Do"; mergedpr "$three"; printf '1\n' > "$FX/get.sleep"
 TICKET_STATUS_DRIFT_MNR_BUDGET=abc drift
 check "3b: an invalid read budget falls back to the default" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 3/0
 
+fi
 mirrorrow() {
     mkdir -p "$TICK_TRACKER_MIRROR_DIR"
     printf -- '---\nkey: "%s"\ntype: "%s"\nstatus: "%s"\n---\n\n# %s: x\n' "$1" "${3:-Task}" "$2" "$1" > "$TICK_TRACKER_MIRROR_DIR/$1.md"
@@ -816,6 +841,7 @@ mirrorall() {
     while [ "$i" -lt 42 ]; do mirrorrow "HIMMEL-$((9100 + i))" "$1" "${2:-Task}"; i=$((i + 1)); done
 }
 mgets() { grep -c '^get '"$KP"'-91' "$STUB_LOG" || true; }
+if _part a; then
 reset "To Do"; mergedpr "$(jq -nc "$manypr")"; mirrorall "To Do"
 TICKET_STATUS_DRIFT_MNR_BUDGET=0 drift
 check "3b: with a mirror, a spent read budget still checks all 42 PRs and reports none" "$(dcount MERGED-NO-ROW)/$(dcount HEALTH)" 42/0
@@ -907,15 +933,19 @@ check "3b: a wrapped second doc is not an owner" "$(dcount TWO-OWNERS)" 0
 wipe_docs; mkdoc "$tmp/docs/$KP-90019-N2-other-2026-10-21.md" LIVE
 drift
 check "3b: another key's doc is not an owner (exact key, not a prefix)" "$(dcount TWO-OWNERS)" 0
+fi
 FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
 rm -rf "$FXR" "$CFG"
 mkdir -p "$FXR/scripts/handover" "$FXR/handovers" "$CFG"
 git -C "$FXR" init -q -b main
 cp -R "$HERE/../../lib" "$FXR/scripts/lib"; cp -R "$HERE" "$FXR/scripts/handover/chief-kit"
 printf 'HANDOVER_DIR=%s\n' "$CFG" > "$FXR/.env"
+if _part a; then
 reset "In Progress"; wipe_docs; owned "$K" LIVE '{"state":"live"}'; jl "$K" "In Progress"
 mkdoc "$CFG/$K-N2-other-2026-10-21.md" LIVE
+fi
 mkdir -p "$tmp/fxhome"
+if _part a; then
 (cd "$FXR" && env -u HANDOVER_DIR -u HIMMEL_CONFIG_DIR HOME="$tmp/fxhome" bash "$FXR/scripts/handover/chief-kit/status-drift.sh" --repo acme/fork >"$tmp/dout" 2>&1)
 contains "3b: no HANDOVER_DIR: a second live doc under the configured root is TWO-OWNERS" "$(drows TWO-OWNERS)" "TWO-OWNERS $K"
 wipe_docs
@@ -962,6 +992,7 @@ reset "In Progress"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111; checks 7 fa
 drift
 check "3b: an open PR means not UNOWNED" "$(dcount UNOWNED)" 0
 
+fi
 NOW=1794139200
 export TICKET_STATUS_NOW=$NOW
 iso_at() {
@@ -983,6 +1014,7 @@ d6fx() { reset "In Progress"; jl "$K" "In Progress"; d6own no; }
 driftenv() { env "$@" bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1; }
 nrelease() { cat "$FX/lock.log" 2>/dev/null | grep -c '^release' || true; }
 lockfx() { printf '%s\n' "$1" > "$FX/lock.rc"; printf '%s\n' "$2" > "$FX/lock.status"; }
+if _part b; then
 
 d6fx; lrow 3600 wrapped noop D6n; lrow 60 sweep noop D6n
 drift
@@ -1087,6 +1119,7 @@ DSUM_OUT=$(DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" node "$HERE/drift-summary.mjs" --
 check "9686 S5: unowned is exactly the wrapped key" "$(printf '%s' "$DSUM_OUT" | jq -r '.unowned | join(",")' 2>&1)" "$KP-9002"
 check "9686 S5: and the key with a live worker is absent" "$(printf '%s' "$DSUM_OUT" | jq -r '.unowned | index("'"$K"'")' 2>&1)" null
 
+fi
 epoch_of() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s; }
 iso_e() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 day_e() { date -u -d "@$1" +%Y-%m-%d 2>/dev/null || date -u -r "$1" +%Y-%m-%d; }
@@ -1101,6 +1134,7 @@ hand() {
 drift_bsd() { PATH="$bsdpath" bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1; }
 bsdhold() { PATH="$bsdpath" bash "$HOLD" "$@" >"$tmp/hout" 2>&1; }
 bsdpath=$PATH
+if _part b; then
 if date -u -d 2026-01-01 +%s >/dev/null 2>&1; then # gnu-ok: the probe itself, the shim below needs a GNU date
     mkdir -p "$tmp/bsd"
     cat >"$tmp/bsd/date" <<'EOS'
@@ -1224,7 +1258,9 @@ driftenv TICKET_STATUS_AWAIT_TTL_OPERATOR=2h
 contains "9561 S2 6: TTL_OPERATOR=2h makes an operator hold due in 2 h" "$(drows UNOWNED)" "due=$(iso_e $(($(epoch_of "$(hts)") + 7200))) "
 
 OB=$KP-9002
+fi
 onmirror() { mkdir -p "$tmp/mirror"; printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\n---\n' "$OB" "$1" > "$tmp/mirror/$OB.md"; }
+if _part b; then
 d6fx
 hold "$K" --reason "after $OB" --owner operator --until "$(tomorrow)" --on "$OB"
 check "10224 1: the hold row records the on ticket" "$(rowq 'select(.event == "hold") | .on')" "$OB"
@@ -1339,11 +1375,13 @@ lrow 3600 wrapped noop D6n; lrow 60 sweep noop D6n
 drift
 contains "9561 S2 12: a D6n park start newer than the hold wins" "$(drows UNOWNED)" "source=d6n"
 
+fi
 owedrow() {
     lrow "$1" merge moved - "$(jq -nc --arg o "$2" --arg d "$3" '{pr: "4480", contract: "no", remainder: "owed", owed: $o, owed_due: $d}')"
 }
 sdn() { dlast | cut -d: -f1; }
 ud=$(day_e $((NOW + 86400)))
+if _part b; then
 d6fx; owedrow 3600 operator "$ud"
 drift
 check "9561 S4b 1: an owed merge row on a wrapped, no-PR key is one UNOWNED row, never AWAITING" "$(dcount AWAITING)/$(dcount UNOWNED)" 0/1
@@ -1428,7 +1466,9 @@ drift
 check "9561 S4b 7 control: rc 11 FRESH prints neither" "$(dcount HELD-STALE)/$(dcount UNOWNED)" 0/0
 check "9561 S4b 9: rows 6 and 7 wrote nothing" "$(nwrites)" 0
 
+fi
 epicfx() { reset "In Progress"; printf '%s\tEpic\tIn Progress\tsummary\n' "$K" >> "$FX/list.tsv"; }
+if _part b; then
 epicfx; owned "$K" LIVE '{"state":"live"}'; lockfx 11 FRESH
 drift
 check "9561 S5 7: an Epic with a LIVE doc over a FRESH lock prints no UNOWNED" "$(dcount UNOWNED)" 0
@@ -1462,10 +1502,12 @@ check "9561 S5: the rows wrote nothing" "$(nwrites)" 0
 unset TICKET_STATUS_NOW
 
 XPR=https://github.com/yotamleo-org/himmel-voice/pull/13
+fi
 xpr() {
     printf 'PR %s is open and parked\n' "$XPR" > "$FX/comments.$K"; printf '%s\n' "$1" > "$FX/xpr.state"
     printf '[%s] feat: the work\n' "${2:-$K}" > "$FX/xpr.title"
 }
+if _part b; then
 reset "In Progress"; jl "$K" "In Progress"; printf 'standing\n' > "$FX/labels.$K"
 drift
 check "3b: a standing ticket with no PR and no owner is not UNOWNED" "$(dcount UNOWNED)" 0
@@ -1522,12 +1564,14 @@ reset "In Progress"; owned "$K" LIVE '{"state":"live"}'; jl "$K" "In Progress"
 drift
 check "3b: an unheld ticket is not HELD-IN-WORK" "$(dcount HELD-IN-WORK)" 0
 
+fi
 mirrorfull() {
     mkdir -p "$TICK_TRACKER_MIRROR_DIR"
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nlabels: %s\n---\n\n# %s: x\n\n## Description\n\nd\n\n## Comments\n\n### Someone — 2026-11-06T10:00:00.000+0100\n\n%s\n' \
         "$1" "$2" "$3" "$1" "${4:-nothing}" > "$TICK_TRACKER_MIRROR_DIR/$1.md"
 }
 livereads() { grep -cE "^(get $K |comments $K)" "$STUB_LOG" || true; }
+if _part b; then
 rm -rf "$TICK_TRACKER_MIRROR_DIR"
 reset "In Progress"; jl "$K" "In Progress"; mirrorfull "$K" "In Progress" '["standing"]'
 drift
@@ -1620,9 +1664,12 @@ reset "To Do"; touch "$FX/pr-list.fail"; rm -rf "$tmp/snap"
 bash "$SWEEP" --snapshot-out "$tmp/snap" >/dev/null 2>&1
 check "3b: an unknown sweep keeps no snapshot" "$([ -e "$tmp/snap/prs.json" ] && echo kept || echo none)" none
 
+fi
 vd_versions() {
     printf 'v1.1.2\ttrue\t2026-10-10\tfalse\nv1.1.3\tfalse\t2026-10-20\tfalse\nv1.1.4\tfalse\t2026-10-27\tfalse\nv1.0.9\tfalse\t2026-09-01\ttrue\n' > "$FX/versions.tsv"
 }
+if _part c; then
+unset TICKET_STATUS_NOW
 reset "To Do"; vd_versions
 printf ''"$KP"'-90021\tTask\tDone\tsummary\n'"$KP"'-90022\tTask\tIn Progress\tsummary\n' > "$FX/list.fv.v1.1.4"
 drift
@@ -1658,6 +1705,7 @@ drift
 contains "3b: an unreadable version list is a HEALTH row" "$(drows HEALTH)" "HEALTH - jira: the version list is unreadable"
 
 VNOW=$(date -u +%s)
+fi
 viso() { date -u -d "@$((VNOW - $1))" +%Y-%m-%dT%H:%M:%S.000Z 2>/dev/null || date -u -r "$((VNOW - $1))" +%Y-%m-%dT%H:%M:%S.000Z; }
 vruling() {
     mkdir -p "$HIMMEL_RELEASE_STATE_DIR/v1.1.3"
@@ -1672,6 +1720,7 @@ vd_held() {
     vruling "$KP"-90031 R-v1.1.3-0002 7200 INTAKE none BACKLOG rm
     printf '%s  Op  status: In Progress → Done\n' "$(viso 86400)" > "$FX/history.$KP-90031"
 }
+if _part c; then
 check "3e: the jira stub answers history only for --field status" "$(bash "$tmp/jira-stub.sh" history "$K" --field summary >/dev/null 2>&1; echo $?)" 2
 vd_held
 drift
@@ -1756,7 +1805,9 @@ check "3e: and the signature is unknown with no location" "$(dlast)" "sdrift=unk
 rm -rf "$HIMMEL_RELEASE_STATE_DIR" "$HIMMEL_ADMISSIONS_LEDGER"
 
 FOCUS="$HERE/focus-refresh.sh"
+fi
 FR="$tmp/fr"
+if _part c; then
 mkdir -p "$tmp/frbin"
 cat >"$tmp/frbin/jira" <<'EOS'
 #!/usr/bin/env bash
@@ -1840,6 +1891,7 @@ export TICK_TRACKER_MIRROR_DIR="$FR/mir/HIMMEL"
 export HANDOVER_DIR="$tmp/no-handover-root"
 mkdir -p "$tmp/frconfig"
 printf 'HANDOVER_DIR=%s\n' "$HANDOVER_DIR" > "$tmp/frconfig/himmel.conf"
+fi
 fr_reset() {
     reset "To Do"
     rm -rf "$FR"; mkdir -p "$FR/doc" "$FR/mir"
@@ -1850,6 +1902,7 @@ frrc() { cat "$tmp/frrc"; }
 frout() { cat "$tmp/frout"; }
 fst() { sed -n "s/^$1=//p" "$FR/doc/focus-state" | head -n 1; }
 frseq() { awk '{ print $1 }' "$FX/fr.log" 2>/dev/null | paste -sd, -; }
+if _part c; then
 PAGE="$FR/doc/roadmap-tracker.html"
 
 fr_reset; sed -i '/^focus-version:/d' "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
@@ -2005,6 +2058,7 @@ fr
 check "9686 S5: a summary with no unknown and stale flags reads state unknown" "$(fst stale)" unknown
 check "9686 S5: and the refresh still ends ok" "$(frout)" "focus=ok"
 
+fi
 fr_auto() {
     fr_reset
     sed -i '/^focus-version:/d' "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
@@ -2014,6 +2068,7 @@ fr_auto() {
     rm -f "$FX/fr.rel.log" "$FX/fr.release.rc"
     fr
 }
+if _part c; then
 fr_auto "focus-version: auto" "release: R"
 check "3d: focus-version: auto prints ok" "$(frout)" "focus=ok"
 contains "3d: auto renders the release's first version" "$(grep '^tracker ' "$FX/fr.log")" "--version v1.1.4 "
@@ -2036,11 +2091,13 @@ printf '{"release":"ACME-R","versions":["a1.0"]}\n' > "$FX/fr.release"; rm -f "$
 JIRA_PROJECT_KEY=ACME fr
 contains "3d: an adopted project renders its own current version" "$(grep '^tracker ' "$FX/fr.log" | tail -n 1)" "--version a1.0 "
 check "3d: and reads its own release under its own project key" "$(cat "$FX/fr.rel.log" 2>/dev/null)" "release release state ACME-R --json pk=ACME"
+fi
 fr_mir() {
     fr_reset; rm -f "$FX/fr.log"
     HOME="$tmp/frhome" JIRA_PROJECT_KEY="$1" env -u TICK_TRACKER_MIRROR_DIR bash "$FOCUS" --doc "$FR/doc/chief.md" >"$tmp/frout" 2>"$tmp/frerr"
     grep '^tracker ' "$FX/fr.log" | tail -n 1
 }
+if _part c; then
 contains "3d: an adopted project mirrors into its own dir" "$(fr_mir ACME)" "--mirror-dir $tmp/frhome/.himmel/state/jira-mirror/ACME "
 contains "3d: an unset project key keeps the HIMMEL mirror dir" "$(fr_mir "")" "--mirror-dir $tmp/frhome/.himmel/state/jira-mirror/HIMMEL "
 contains "3d: TICK_TRACKER_MIRROR_DIR still wins over the project key" "$(fr_reset; rm -f "$FX/fr.log"; JIRA_PROJECT_KEY=ACME bash "$FOCUS" --doc "$FR/doc/chief.md" >/dev/null 2>&1; grep '^tracker ' "$FX/fr.log" | tail -n 1)" "--mirror-dir $FR/mir/HIMMEL "
@@ -2194,6 +2251,7 @@ if command -v flock >/dev/null 2>&1; then
     check "3c: the next refresh clears the dirty mark" "$(fst dirty)" ""
 fi
 
+fi
 qplant() {
     local now; now=$(date +%s)
     mkdir -p "$1"
@@ -2205,6 +2263,8 @@ uiclose() {
     jl "$K" "In Review"
     printf '{"title":"[%s] feat","state":"CLOSED"}\n' "$K" > "$FX/view-7.json"
 }
+if _part d; then
+unset TICKET_STATUS_NOW
 qplant "$tmp/q-out" 0 refused
 qplant "$tmp/q-ok" 4000 ok
 uiclose
@@ -2241,15 +2301,19 @@ check "T8 RED control: a healthy drift pass prints no pause line" "$(grep -c 'QU
 
 NOW=1794139200
 export TICKET_STATUS_NOW=$NOW
+fi
 ts_touch() {
     TZ=UTC touch -t "$(date -u -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$2" +%Y%m%d%H%M.%S)" "$1"
 }
 cod_doc() { ts_touch "$tmp/$K-N1-slug-2026-10-21.md" "$((NOW - $1))"; }
 cod_comment() { printf 'Yotam Leopold\t%s\n%s\n' "$(iso_at "$1")" "$2" > "$FX/comments.$K"; }
+if _part d; then
 past=$(day_e $((NOW - 259200)))
+fi
 codfx() {
     d6fx; owedrow $(($1 * 3600)) chief "$past"; cod_doc $((($1 + 10) * 3600))
 }
+if _part d; then
 H73=$((73 * 3600))
 codfx 73; cod_comment $((100 * 3600)) 'PR #4480 merged as a partial merge. Remaining: S6 backfill, owed -> chief by 11-20'
 drift
@@ -2308,11 +2372,13 @@ drift
 check "9561 COD 12: control: the same partial merge 71 h old is the UNOWNED row" "$(dcount CLOSE-OR-DISPATCH)/$(dcount UNOWNED)" 0/1
 check "9561 COD 12: and it still names its partial PR" "$(drows UNOWNED | grep -c 'left by partial merge PR #4480')" 1
 
+fi
 mirror_card() {
     mkdir -p "$TICK_TRACKER_MIRROR_DIR"
     printf -- '---\nkey: "%s"\nlabels: [%s]\nparent: %s\nlinks:\n  blocks: []\n  relates: [%s]\n---\n' "$1" "${4:-}" "$2" "${3:+\"relates to $3\"}" > "$TICK_TRACKER_MIRROR_DIR/$1.md"
 }
 other_merge() { local keep=$K; K=$1; lrow "$2" merge moved - '{"pr":"4481","contract":"no"}'; K=$keep; }
+if _part d; then
 codfx 73; cod_comment $((100 * 3600)) 'x'
 mirror_card "$K" null "$KP"-9990; mirror_card "$KP"-9990 null "" '"residual","standalone"'; other_merge "$KP"-9990 3600
 drift; rc13=$?
@@ -2338,10 +2404,12 @@ check "10189 COD 15: control: a merge of an unrelated key is no event, the row s
 rm -rf "$TICK_TRACKER_MIRROR_DIR"
 
 H80=$((80 * 3600))
+fi
 nprfx() {
     local doc_age=$1 comment_age=$2
     d6fx; lrow "$H80" wrapped noop D6n; lrow 60 sweep noop D6n; cod_doc "$doc_age"; cod_comment "$comment_age" 'x'
 }
+if _part d; then
 nprfx "$H80" $((100 * 3600))
 drift
 check "10000 COD 1: a no-PR D6n park with no event for 80 h is one CLOSE-OR-DISPATCH row" "$(dcount CLOSE-OR-DISPATCH)/$(dcount UNOWNED)" 1/0
@@ -2363,6 +2431,7 @@ nprfx "$H80" $((100 * 3600)); label; hand 400000 '{"owner":"chief","reason":"r"}
 drift
 check "10000 COD 5: control: a held park never gets the row" "$(dcount CLOSE-OR-DISPATCH)" 0
 
+fi
 rca() {
     local keepk=$K keepnow=$NOW m
     K=$1; NOW=$(epoch_of "$4"); export TICKET_STATUS_NOW=$NOW
@@ -2375,6 +2444,7 @@ rca() {
     check "9561 COD RCA: $1 run at $4: CLOSE-OR-DISPATCH rows" "$(dcount CLOSE-OR-DISPATCH)" "$6"
     K=$keepk NOW=$keepnow; export TICKET_STATUS_NOW=$NOW
 }
+if _part d; then
 rca "$KP"-9688 5155 2026-11-10T18:00:00Z 2026-11-13T18:01:00Z - 1
 rca "$KP"-9688 5155 2026-11-10T18:00:00Z 2026-11-13T17:59:00Z - 0
 rca "$KP"-9687 5203 2026-11-11T12:00:00Z 2026-11-14T12:01:00Z - 1
@@ -2386,6 +2456,7 @@ rca "$KP"-9686 5330 2026-11-13T18:08:00Z 2026-11-21T00:10:00Z 2026-11-20 1
 rca "$KP"-9900 5365 2026-11-14T10:00:00Z 2026-11-17T10:01:00Z 2026-11-21 1
 rca "$KP"-9900 5365 2026-11-14T10:00:00Z 2026-11-22T00:10:00Z 2026-11-21 1
 
+fi
 ttx() {
     local root="$1"; shift
     : > "$tmp/tt.log"
@@ -2394,7 +2465,9 @@ ttx() {
 }
 ttn() { grep -Ec -- "$1" "$tmp/tt.log" || true; }
 ttany() { [ "$(ttn "$1")" -ge 1 ] && echo yes || echo no; }
+if _part d; then
 qplant "$tmp/q-tt" 4000 ok
+fi
 overflow_fx() {
     reset "IN CI"; owned "$K" LIVE '{"state":"live","lock_seen":true,"lock_gone_sweeps":0,"prs":{"11":{"head":"ccc333","ci":"pending","red_latch":false,"open":true}}}'
     pr 11 "[$K] many checks" ccc333; checks 11 fail
@@ -2404,6 +2477,7 @@ overflow_fx() {
         '{"check_runs":[{"id":2,"name":"lint","status":"completed","conclusion":"success","app":{"id":15368},"started_at":"2026-10-25T01:00:00Z"}]}' > "$FX/check-runs-ccc333.json"
     jl "$K" "IN CI"
 }
+if _part d; then
 MAINREADS='^tok=main argv=(pr list|pr checks|pr view|api graphql|api repos/\{owner\}/\{repo\}/commits/)'
 
 overflow_fx
@@ -2446,11 +2520,13 @@ check "8691 S6 sweep control: an empty root moves the ticket on main" "$(grep '^
 check "8691 S6 sweep control: and logs the list read tok=main" "$(ttn '^tok=main argv=pr list --state open --limit 300 ')" 1
 
 XPR=https://github.com/yotamleo-org/himmel-voice/pull/13
+fi
 drift_fx() {
     wipe_docs
     reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN
     mergedpr '[{"number":77,"title":"fix: ['"$KP"'-9002] shipped by hand"}]'
 }
+if _part d; then
 drift_fx
 ttx "$tmp/root" GH_STUB_MAINFAIL=rate bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1
 check "8691 S6 drift: a spent main token is not sdrift=unknown" "$(dlast | cut -d: -f1)" "sdrift=1"
@@ -2501,7 +2577,9 @@ printf '{"threads":[%s],"owned":[]}\n' "$(cat "$FX/t3.threads" 2>/dev/null)"
 EOS
 chmod +x "$tmp/thread-list-stub.sh"
 export STATUS_DRIFT_T3_LIST="$tmp/thread-list-stub.sh"
+fi
 t3thread() { printf '{"threadId":"%s","title":"t","state":"%s"}' "$1" "$2" >> "$FX/t3.threads"; }
+if _part d; then
 d6fx; hold "$K" --reason "a T3 thread works it" --owner chief --thread "$TID"; thrc=$?
 check "11050 1: ticket-hold takes --thread" "$thrc" 0
 check "11050 1: the hold row records the thread" "$(rowq 'select(.event == "hold") | .thread')" "$TID"
@@ -2581,6 +2659,7 @@ DVSPOOL="$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
 DVFIX="$tmp/delivered-drift.txt"
 sed "s/@@KP@@/$KP/g" "$HERE/fixtures/delivered-drift.txt" > "$DVFIX"
 DV_M=7200
+fi
 dv_sha() { printf '%s' "$1" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
 dv_iso_off() {
     local e=$((NOW - $1)) off=$2 sec
@@ -2646,6 +2725,7 @@ dv_none() { check "$1" "$(dcount DELIVERED)" 0; }
 dv_one() { check "$1" "$(dcount DELIVERED)" 1; }
 dv_row() { drows DELIVERED | head -n 1; }
 dv_hold_row() { lrow 3600 hold moved - '{"owner":"chief","reason":"r"}'; }
+if _part d; then
 
 dv_base owed; bash "$DRIFT" --docs-dir "$tmp/docs" --owed-bucket "$DVB" >"$tmp/dout" 2>&1
 check "DV1 owed-closed: the pass prints the fixture, the DELIVERED row and its sdrift line" "$(cat "$tmp/dout")" "$(cat "$DVFIX")"
@@ -2799,6 +2879,7 @@ dv_base owed; cp "$DVB/owed.jsonl" "$tmp/owed.before"; cp "$DVSPOOL" "$tmp/spool
 check "DV16 the ledger and the spool are byte-identical after the pass" "$(cmp -s "$DVB/owed.jsonl" "$tmp/owed.before" && cmp -s "$DVSPOOL" "$tmp/spool.before" && echo same)" same
 check "DV16 and the Jira stub records no write" "$(nwrites)" 0
 
+fi
 dv_many() {
     local i k count=$1
     for ((i = 0; i < count; i++)); do
@@ -2808,6 +2889,7 @@ dv_many() {
         dv_merge "$k" yes "" $((7200 + i * 60)) "$DVPR"
     done
 }
+if _part d; then
 dv_base completes; dv_many 11 9101 ""; DELIVERED_MAX=10 dv_drift
 check "DV14 twelve local-only survivors with DELIVERED_MAX=10 give twelve rows and no HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 12/0
 dv_base completes; dv_card "$K" Done; dv_many 12 9101 "https://github.com/acme/other/pull"; printf 'MERGED\n' > "$FX/xpr.state"; printf '[none] x\n' > "$FX/xpr.title"
@@ -2823,6 +2905,7 @@ for tool in awk jq python3; do
     printf '#!/usr/bin/env bash\ncase "$*" in *statusCategory*) echo x >> "%s/%s.status" ;; esac\necho x >> "%s/%s.all"\nexec "%s" "$@"\n' "$tmp/cntbin" "$tool" "$tmp/cntbin" "$tool" "$real" > "$tmp/cntbin/$tool"
     chmod +x "$tmp/cntbin/$tool"
 done
+fi
 dv_many_owed() {
     local n=$1 s=$2 i st upd
     upd=$(dv_iso_off $((DV_M - 1800)) +0100)
@@ -2836,6 +2919,7 @@ dv_many_owed() {
     jq -nc --argjson s "$s" '([range(64)] | map("0") | join("")) as $z | range($s) | ("HIMMEL-" + ((9300 + .) | tostring)) as $k | {op: "add", id: ("o" + ((. * 2 + 1) | tostring)), ts: "2026-11-08T10:00:00Z", epoch: 1794132000, chief: "dvchief", kind: "step", text: ("t " + $k), key: $k, identity: (($z + tostring)[-64:])}, {op: "close", ref: ("o" + ((. * 2 + 1) | tostring)), ts: "2026-11-08T10:00:00Z", epoch: 1794132000, chief: "dvchief", key: $k}' >> "$DVB/owed.jsonl"
 }
 dv_cnt() { grep -c . "$tmp/cntbin/$1" 2>/dev/null || echo 0; }
+if _part d; then
 dv_clean; rm -f "$tmp"/cntbin/*.status "$tmp"/cntbin/*.all
 dv_many_owed 12 12; : > "$STUB_LOG"
 PATH="$tmp/cntbin:$PATH" dv_drift
@@ -2852,6 +2936,7 @@ check "DV14b the gh and Jira stub calls do not grow with the candidates" "$(grep
 dv_clean; dv_many_owed 1 1; mkdir -p "$tmp/leak"
 TMPDIR="$tmp/leak" dv_drift
 check "DV15 a run with a proof pass leaves nothing in TMPDIR" "$(find "$tmp/leak" -mindepth 1 2>&1 | sed 's#.*/##; s/\.[A-Za-z0-9]*$//' | sort | tr '\n' ' ')" ""
+fi
 
 echo "---"
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }
