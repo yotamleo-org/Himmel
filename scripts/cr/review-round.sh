@@ -837,7 +837,7 @@ const fs = require("fs"), e = process.env;
 let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
-const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
 let reviewed = false, rowed = false, seen = false;
 const notDispatchedSkipReasons = new Set(["same-family-skipped", "standby-skipped", "tier-excluded", "keep-one-skipped"]);
 const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
@@ -880,7 +880,7 @@ const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
 }
-const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
 const lc = (h) => String(h || "").toLowerCase();
 const reviewed = rows.filter((o) => o.kind === "avail" && o.status === "ok" && critic(o.model) && lc(o.head).length >= 7).map((o) => lc(o.head));
 const reviewedAt = (h) => { h = lc(h); return h.length >= 7 ? reviewed.find((r) => r.startsWith(h) || h.startsWith(r)) : undefined; };
@@ -1169,7 +1169,7 @@ const FAIL = new Set(["timeout", "quota-5h", "quota-long", "rate-limit", "auth",
   "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed",
   "codex-dispatch-refused"]);
 const failing = (r) => FAIL.has(r) || /^generic-rc-[0-9]+$/.test(r);
-const critic = (m) => !["claude", "claude-floor", "codex-adv", "critic-panel"].includes(m);
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv", "critic-panel"].includes(m);
 const isAnswer = (o) => critic(o.model) && ((o.kind === "avail" && o.status === "ok") || o.kind === "finding");
 const head = String(e.HEAD_).toLowerCase();
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && head.startsWith(h); };

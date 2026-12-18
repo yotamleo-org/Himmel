@@ -16,6 +16,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$git_dir" ] && [ -n "$head" ] || { echo "floor-provenance: --git-dir and --head are required" >&2; exit 2; }
 
+export GIT_DIR="$git_dir"
 why() { printf '%s\n' "$1"; exit 1; }
 art="$git_dir/cr-floor/$head.json"
 [ -s "$art" ] || why "no floor artifact at $art"
@@ -49,5 +50,6 @@ if [ -n "$family" ]; then
             console.log(String(a.model) + " " + String(a.family));
       } catch (_) { console.log(""); }' 2>/dev/null)
     [ "$got" = "$family-floor $family" ] || why "floor artifact is labelled '$got', not '$family-floor $family'"
+    [ "$family" = claude ] || why "no isolated headless $family floor dispatcher is installed, so no $family floor review can have run; a $family-labelled artifact signed with the shared floor key is a forgery"
 fi
 exit 0

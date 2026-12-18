@@ -156,7 +156,7 @@ write_floor_artifact() {
     [ -n "$hash" ] || hash=$(git -C "$tmp" diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
     mkdir -p "$tmp/.git/cr-floor"
     art="$tmp/.git/cr-floor/$head.json"
-    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","same_model":true,"context_free":true,"findings":[]}\n' \
+    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
         "$head" "$base" "$hash" > "$art"
     [ "$unsigned" = unsigned ] && return 0
     printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$tmp/floor-row.json"
@@ -4722,7 +4722,17 @@ single_row() { printf '{"kind":"avail","head":"%s","model":"%s","status":"ok"}' 
 single_clear() { local t="$1"; shift; HOME="$t/home" run_clear "$t" "$@"; }
 single_log() { cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null; }
 
-for _sf in claude gemini codex; do
+for _sf in gemini codex; do
+    single_repo "{\"policy\":{\"CR_SINGLE_FAMILY\":\"$_sf\"}}" || exit 1
+    single_artifact "$tmp" "$sha" "$_sf-floor" "$_sf"
+    write_ledger "$tmp" "$(single_row "$_sf-floor")"
+    single_clear "$tmp" 14 "sf-nodispatcher-$_sf a $_sf-labelled artifact signed with the shared floor key is refused -> exit 14"
+    if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "no isolated headless $_sf floor dispatcher"; then pass; else fail "sf-nodispatcher-$_sf: must refuse naming the missing dispatcher: $LAST_CLEAR_OUT"; fi
+    rm -rf "$tmp"
+done
+
+for _sf in claude gemini; do
+    [ "$_sf" = claude ] || continue
     single_repo "{\"policy\":{\"CR_SINGLE_FAMILY\":\"$_sf\"}}" || exit 1
     single_artifact "$tmp" "$sha" "$_sf-floor" "$_sf"
     write_ledger "$tmp" "$(single_row "$_sf-floor")"
@@ -4736,7 +4746,7 @@ done
 single_repo '{"policy":{"CR_FLOOR_FALLBACK":"gemini-only"}}' || exit 1
 single_artifact "$tmp" "$sha" gemini-floor gemini
 write_ledger "$tmp" "$(single_row gemini-floor)"
-single_clear "$tmp" 0 "sf-fb-gemini CR_FLOOR_FALLBACK=gemini-only is a declared gemini family -> exit 0"
+single_clear "$tmp" 14 "sf-fb-gemini CR_FLOOR_FALLBACK=gemini-only is a declared gemini family, and no gemini dispatcher exists -> exit 14"
 rm -rf "$tmp"
 
 single_repo '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}' || exit 1
@@ -4815,6 +4825,19 @@ single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude
 single_artifact "$tmp" "$sha" claude-floor claude
 write_ledger "$tmp" "$(single_row claude-floor)"
 single_clear "$tmp" 14 "sf-fallback-silent claude-only fallback with no exhausted lane still refuses -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}' || exit 1
+write_ledger "$tmp" "$(single_row gemini-floor)" "$(single_row codex-floor)"
+single_clear "$tmp" 14 "sf-bare-row a bare gemini-floor / codex-floor ok row is no cross-model responder -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "sf-bare-row: marker must remain"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}}' || exit 1
+single_artifact "$tmp" "$sha" gemini-floor gemini
+write_ledger "$tmp" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" codex unavailable quota)"
+single_clear "$tmp" 14 "sf-fallback-label the claude-only fallback refuses a gemini-labelled artifact -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "labelled"; then pass; else fail "sf-fallback-label: must refuse on the label: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1

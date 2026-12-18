@@ -93,7 +93,10 @@ printf '{"id":"d-2","status":"completed","outcome":{"is_error":false,"session_id
 node "$tree/scripts/cr/claude-floor.mjs" sign "$w/fart.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the floor fixture"
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family claude >/dev/null); then echo "   signed claude artifact accepted for claude"; else bad="$bad [floor-claude-rejected]"; fi
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family gemini >/dev/null); then bad="$bad [floor-gemini-accepted]"; else echo "   the same artifact is refused for gemini"; fi
-printf '{"kind":"avail","branch":"br","head":"%s","model":"claude-floor","status":"ok"}\n' "$fh" > "$w/ledger-only.jsonl"
+jq -c '.model = "gemini-floor" | .family = "gemini"' "$w/fart.json" > "$w/gem.json" || fail "gemini fixture"
+node "$tree/scripts/cr/claude-floor.mjs" sign "$w/gem.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the gemini-labelled fixture"
+if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family gemini >/dev/null); then bad="$bad [gemini-label-signed-with-claude-key-accepted]"; else echo "   a gemini-labelled artifact signed with the shared key is refused (no gemini dispatcher)"; fi
+node "$tree/scripts/cr/claude-floor.mjs" sign "$w/fart.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "re-signing the floor fixture"
 rm -f "$r/.git/cr-floor/$fh.json"
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family claude >/dev/null); then bad="$bad [bare-row-accepted]"; else echo "   a bare avail row with no artifact is refused"; fi
 
