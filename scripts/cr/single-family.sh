@@ -11,10 +11,11 @@ lib="$here/../lib/load-dotenv.sh"
 [ -r "$lib" ] || emit none none
 # shellcheck disable=SC1090
 . "$lib" >/dev/null 2>&1 || emit none none
-dir=$(_himmel_policy_dir) || emit none none
+dir=$(_himmel_policy_dir) || { echo "single-family: cannot resolve the policy directory" >&2; exit 2; }
 conf="$dir/config.json"
-[ -f "$conf" ] || emit none none
-out=$(_himmel_policy_json "$conf" CR_FLOOR_FALLBACK CR_SINGLE_FAMILY) || emit none none
+[ -L "$conf" ] && emit none none
+[ -e "$conf" ] || emit none none
+out=$(_himmel_policy_json "$conf" CR_FLOOR_FALLBACK CR_SINGLE_FAMILY) || { echo "single-family: $conf exists but its policy could not be read" >&2; exit 2; }
 
 fallback=""
 single=""

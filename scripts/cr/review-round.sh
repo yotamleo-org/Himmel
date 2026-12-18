@@ -880,7 +880,10 @@ else if ([...verdicts].some(([id, v]) => !settled.has(id) && (v === "" || v === 
 }
 
 repeat_keys() {
-    LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    _rk_floor=""
+    _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
+    case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
 const fs = require("fs"), e = process.env;
 let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
@@ -888,8 +891,8 @@ const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
 }
-const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
-const lc = (h) => String(h || "").toLowerCase();
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
+const lc =(h) => String(h || "").toLowerCase();
 const reviewed = rows.filter((o) => o.kind === "avail" && o.status === "ok" && critic(o.model) && lc(o.head).length >= 7).map((o) => lc(o.head));
 const reviewedAt = (h) => { h = lc(h); return h.length >= 7 ? reviewed.find((r) => r.startsWith(h) || h.startsWith(r)) : undefined; };
 const keyOf = (o, head) => [lc(head), String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");

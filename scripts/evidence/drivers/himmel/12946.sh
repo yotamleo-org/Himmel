@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a single review family declared in the operator config (claude, gemini or codex) resolves to a declared mode that the process environment cannot set, an unset or unrecognised value fails closed, claude-only stays a fallback, and a floor artifact relabelled to another family no longer verifies
 # verify: fix
-# mutate: scripts/cr/single-family.sh:31
+# mutate: scripts/cr/single-family.sh:32
 # not-shown: a live isolated headless floor review (https://docs.claude.com/en/docs/claude-code/headless) and the full marker clear at a pushed head, which scripts/cr/test-clear-cr-marker.sh covers; this driver reads the resolver and the artifact signer only
 set -u
 
@@ -41,7 +41,7 @@ expect "mode=none family=none" '{"policy":{}}'
 expect "mode=none family=none" ''
 expect "mode=invalid family=none" '{"policy":{"CR_SINGLE_FAMILY":"gpt"}}'
 expect "mode=invalid family=none" '{"policy":{"CR_FLOOR_FALLBACK":"nonsense"}}'
-expect "mode=none family=none" 'not json'
+expect "" 'not json'
 
 echo "2. the process environment cannot declare a family"
 printf '%s\n' '{"policy":{}}' > "$cfg_dir/config.json"

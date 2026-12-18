@@ -902,7 +902,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               // evidence and not an exhaustion-tracked lane.
               if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
               // Family = first token of the model slug (claude-floor is claude).
-              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
+              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
               if (model === "claude") claudeOk = true;
               if (model === "claude-floor") floorOk = true;
           }
@@ -1187,7 +1187,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   if (emptyPanel) exhaustedLanes.push("empty-panel");
   const floorFallbackEligible = floorOk && (nonClaudeAvailModels.length > 0 || emptyPanel) &&
       nonExhaustedLanes.length === 0 && blocking.length === 0;
-  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, exhaustedLanes, nonExhaustedLanes,
+  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, floorOkModels: [...okTally.keys()].filter((m) => m.endsWith("-floor")), exhaustedLanes, nonExhaustedLanes,
       familyMode, familyError, familyAuthors: authorSet?.families.join(",") || "none",
       familyFloor: authorSet && familyOwner.floorEligible(authorSet.families),
       familyResponder: familyAnswers.values().next().value || "" }));
@@ -1207,7 +1207,7 @@ if [ -n "$check_sweeps" ]; then
 fi
 _cr_fields_verdict() {
     local _rec _n
-    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes family_mode family_error family_authors family_floor family_responder; do
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -1231,7 +1231,8 @@ family_error:()=>j.familyError,
 family_authors:()=>j.familyAuthors,
 family_floor:()=>String(j.familyFloor?1:0),
 family_responder:()=>j.familyResponder,
-exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
+exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" "),
+floor_ok_models:()=>(j.floorOkModels||[]).join(" ")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 # shellcheck disable=SC2154
@@ -1250,6 +1251,7 @@ missing_sweep=$F_missing_sweep
 certify_refused=$F_certify_refused
 floor_fallback_eligible=$F_floor_fallback_eligible
 exhausted_lanes=$F_exhausted_lanes
+floor_ok_models=$F_floor_ok_models
 family_mode=$F_family_mode
 family_author_families=$F_family_authors
 family_floor_eligible=$F_family_floor
@@ -1373,6 +1375,13 @@ if [ "$sf_mode" = declared ]; then
         audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
         exit 14
     fi
+    case " $floor_ok_models " in
+        *" ${sf_family}-floor "*) ;;
+        *)
+            echo "clear-cr-marker: single review family '$sf_family' is declared, but the ledger has no 'avail ... ok' row for ${sf_family}-floor at ${tip:0:8} (missing, or invalidated by record-failed): its findings did not reach the ledger. Run the ${sf_family} floor review at this head." >&2
+            audit "REFUSED reason=floor-ledger-missing family=$sf_family branch=$branch sha=$tip"
+            exit 14 ;;
+    esac
     echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
     audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
     cleared_via_floor=1

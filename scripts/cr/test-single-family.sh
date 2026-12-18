@@ -63,5 +63,12 @@ check "S8 merge gate: a declared claude family with its signed artifact passes" 
 rm -f "$frepo/.git/cr-floor/$fh.json"
 check "S9 merge gate: a declared family with no artifact is refused" "$(gate_floor)" "refused"
 
+printf '%s\n' '{"policy":' > "$HOME/.himmel/config.json"
+bash "$SUT" >"$W/corrupt.out" 2>/dev/null; rc=$?
+check "S10 a corrupt config.json exits non-zero, never mode=none" "$rc:$(cat "$W/corrupt.out")" "2:"
+rm -f "$HOME/.himmel/config.json"
+bash "$SUT" >"$W/missing.out" 2>/dev/null; rc=$?
+check "S11 a missing config.json is mode=none, exit 0" "$rc:$(cat "$W/missing.out")" "0:mode=none family=none"
+
 if [ "$FAILS" -gt 0 ]; then echo "FAIL test-single-family ($FAILS failures)" >&2; exit 1; fi
 echo "PASS test-single-family"

@@ -4856,6 +4856,27 @@ write_ledger "$tmp" "$(single_row claude-floor)"
 single_clear "$tmp" 14 "sf-impl-control nothing declared with an implementer family of claude and no other family -> exit 14"
 rm -rf "$tmp"
 
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"0"}}' || exit 1
+mkdir -p "$tmp/.git/cr-impl-family/feat"
+printf 'claude\n' > "$tmp/.git/cr-impl-family/feat/x"
+single_artifact "$tmp" "$sha" gemini-floor gemini
+write_ledger "$tmp" "$(single_row gemini-floor)"
+single_clear "$tmp" 14 "sf-impl-floor-row a gemini-floor ok row is no other-family responder for the legacy gate on a claude branch -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row codex)"
+single_clear "$tmp" 14 "sf-floor-no-ledger declared claude, signed artifact but no claude-floor avail ok row in the ledger -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "no 'avail ... ok' row for claude-floor"; then pass; else fail "sf-floor-no-ledger: must name the missing ledger row: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row codex)" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" claude-floor unavailable record-failed)"
+single_clear "$tmp" 14 "sf-floor-record-failed declared claude, claude-floor ok row invalidated by record-failed -> exit 14"
+rm -rf "$tmp"
+
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
