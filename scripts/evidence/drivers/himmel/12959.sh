@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the PR-tier shell-suite plan skips the legacy headed, waiter and tick suites that now carry a local row, and still runs a trust-path suite.
+# evidence: the PR-tier shell-suite plan skips the legacy headed, waiter and tick suites that now carry a local row, and still runs a trust-path suite; the emergency-brake script, brake gate and Telegram brake route are gone.
 # mutate: scripts/ci/suite-tiers.tsv:1331
 # not-shown: the suites themselves; the runner prints its run/skip plan with --list and runs nothing
 set -u
@@ -26,6 +26,18 @@ elif line=$(grep -F 'scripts/lib/test-register-auto-arm-hook.sh' "$w/plan" || tr
     bad="$bad trust-path-skipped"
 else
     echo "   not skipped"
+fi
+
+echo "== the emergency-brake and its Telegram route are retired"
+for f in scripts/mission-control/emergency-brake.py scripts/lib/brake-gate.sh scripts/telegram/brake-route.ts; do
+    if [ -e "$f" ]; then
+        bad="$bad brake-file-present:$f"
+    fi
+done
+if grep -qi 'brake' scripts/telegram/router.ts scripts/telegram/poller.ts; then
+    bad="$bad telegram-brake-wiring-remains"
+else
+    echo "   retired"
 fi
 
 if [ -z "$bad" ]; then
