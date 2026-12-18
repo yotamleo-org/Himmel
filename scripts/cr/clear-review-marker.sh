@@ -1330,42 +1330,8 @@ if [ "$check_findings" -eq 1 ]; then
 fi
 
 floor_provenance_ok() {
-    local _art="$git_dir/cr-floor/$tip.json" _fields _base _want _got
-    [ -s "$_art" ] || { floor_provenance_why="no floor artifact at $_art"; return 1; }
-    _fields=$(ART="$_art" node -e '
-      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
-            const ok = typeof a.head === "string" && typeof a.base === "string" &&
-                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
-                       a.session_id.trim() !== "" && Array.isArray(a.findings);
-            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
-      } catch (_) { console.log(""); }' 2>/dev/null)
-    [ -n "$_fields" ] || { floor_provenance_why="floor artifact $_art is malformed (needs head, base, diff_hash, session_id, findings)"; return 1; }
-    read -r _got _base _want <<<"$_fields"
-    [ "$_got" = "$tip" ] || { floor_provenance_why="floor artifact names head $_got, not ${tip}"; return 1; }
-    case "$_base" in *[!0-9a-f]*|'') floor_provenance_why="floor artifact base '$_base' is not a commit sha"; return 1 ;; esac
-    local _ref
-    # shellcheck source=scripts/lib/review-default-base.sh
-    if ! { [ -f "$SCRIPT_DIR/../lib/review-default-base.sh" ] && . "$SCRIPT_DIR/../lib/review-default-base.sh" && _ref=$(cr_default_base_ref); }; then
-        floor_provenance_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
-    fi
-    git merge-base --is-ancestor "$_base" "$_ref" 2>/dev/null ||
-        { floor_provenance_why="floor artifact base ${_base:0:8} is not on the default branch ($_ref) — the review did not cover the whole branch"; return 1; }
-    _got=$(git diff --no-color --no-ext-diff "$_base...$tip" 2>/dev/null | git hash-object --stdin 2>/dev/null)
-    if [ -z "$_got" ] || [ "$_got" != "$_want" ]; then
-        floor_provenance_why="floor artifact diff hash $_want does not match the diff $_base...${tip:0:8} ($_got)"; return 1
-    fi
-    [ -f "$SCRIPT_DIR/claude-floor.mjs" ] || { floor_provenance_why="the stamp verifier $SCRIPT_DIR/claude-floor.mjs is missing"; return 1; }
-    if ! _got=$(node "$SCRIPT_DIR/claude-floor.mjs" verify "$_art" 2>&1); then
-        floor_provenance_why="${_got#claude-floor: }"; return 1
-    fi
-    if [ -n "${1:-}" ]; then
-        _got=$(ART="$_art" node -e '
-          try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
-                console.log(String(a.model) + " " + String(a.family));
-          } catch (_) { console.log(""); }' 2>/dev/null)
-        [ "$_got" = "$1-floor $1" ] || { floor_provenance_why="floor artifact is labelled '$_got', not '$1-floor $1'"; return 1; }
-    fi
-    return 0
+    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$tip" ${1:+--family "$1"}) && return 0
+    return 1
 }
 if [ -n "$applied_amends" ]; then
     echo "clear-cr-marker: merged amend(s) while evaluating ${tip:0:8}: $applied_amends" >&2

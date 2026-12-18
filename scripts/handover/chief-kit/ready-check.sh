@@ -1176,7 +1176,17 @@ else
                 | [$rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                     and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
         fi
-        if [ "${n:-0}" -ge 1 ]; then
+        sf_floor=""
+        if [ "${n:-0}" -lt 1 ]; then
+            sf_line=$(bash "$SELF_DIR/../../cr/single-family.sh" 2>/dev/null) || sf_line=""  # swallow-ok: an unreadable resolver means no family is declared, so check 4 stays failed
+            sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_fam="${sf_line##*family=}"
+            if [ "$sf_mode" = declared ] && bash "$SELF_DIR/../../cr/floor-provenance.sh" --git-dir "$common_dir" --head "$SHA" --family "$sf_fam" >/dev/null 2>&1; then
+                n=1; sf_floor="$sf_fam"
+            fi
+        fi
+        if [ -n "$sf_floor" ]; then
+            echo "[PASS] 4. CR ledger: signed $sf_floor floor review for $SHA ON THE DECLARED SINGLE-FAMILY FLOOR (same-model, NOT cross-model)"
+        elif [ "${n:-0}" -ge 1 ]; then
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
         else
             echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"

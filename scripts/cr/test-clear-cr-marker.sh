@@ -92,6 +92,10 @@ build_repo_template() {
         || { echo "FAIL: cp merge-block-alert.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/single-family.sh" "$REPO_TEMPLATE/scripts/cr/single-family.sh" \
         || { echo "FAIL: cp single-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/../lib/git-clean.sh" "$REPO_TEMPLATE/scripts/lib/git-clean.sh" \
+        || { echo "FAIL: cp git-clean.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/floor-provenance.sh" "$REPO_TEMPLATE/scripts/cr/floor-provenance.sh" \
+        || { echo "FAIL: cp floor-provenance.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$FLOOR_MJS" "$REPO_TEMPLATE/scripts/cr/claude-floor.mjs" \
         || { echo "FAIL: cp claude-floor.mjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     mkdir -p "$REPO_TEMPLATE/scripts/lint" \

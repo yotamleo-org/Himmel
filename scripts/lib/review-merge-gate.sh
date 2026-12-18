@@ -466,6 +466,17 @@ _crg_family() {
     return 0
 }
 
+_crg_single_floor() {
+    local line mode fam common
+    _CRG_SF_FAMILY=""
+    line=$(bash "$_cmg_dir/../cr/single-family.sh" 2>/dev/null) || return 1
+    mode="${line#mode=}"; mode="${mode%% *}"; fam="${line##*family=}"
+    [ "$mode" = declared ] || return 1
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$1" --family "$fam" >/dev/null 2>&1 || return 1
+    _CRG_SF_FAMILY="$fam"
+}
+
 _crg_family_hold() {
     echo "HOLD: review-family mode cannot clear head $2 of PR #$1: $_CRG_FAM_HOLD — stamp the branch (set-impl-family.sh --model <id> --actor chief, --author none, or --void), or repair the read, then re-run."
 }
@@ -564,6 +575,10 @@ _crg_eval() {
             printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == "@accepted" && $2 == s { f = 1 } END { exit !f }' || continue
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
+        if [ "$fam_pass" != 1 ] && _crg_single_floor "$head"; then
+            fam_pass=1
+            note="${note}NOTE: ON THE DECLARED SINGLE-FAMILY FLOOR ($_CRG_SF_FAMILY): a signed context-free ${_CRG_SF_FAMILY} floor review covers head $head of PR #$num — NOT cross-model review; the shared-model blind spot is uncovered."$'\n'
+        fi
         [ "$fam_pass" = 1 ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
 

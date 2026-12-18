@@ -351,6 +351,7 @@ g4_secret_path() {
         */config-audit|*/config-audit/backups|*/config-audit/backups/*) return 0 ;;
         */.himmel/secrets|*/.himmel/secrets/*)                          return 0 ;;
         */.himmel/peer-bridge|*/.himmel/peer-bridge/*)                  return 0 ;;
+        */.himmel/cr-floor-key|*/.himmel/cr-floor-key/*)                return 0 ;;
         */.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*)    return 0 ;;
     esac
     local raw="${1//[\'\"]/}" c d

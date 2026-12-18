@@ -940,7 +940,7 @@ reviewed_head() {
 anchor_of() {
     _ao_head="$1" _ao_delta="$2" _ao_prev="$3"
     [ -n "$_ao_head" ] || return 1
-    if [ "$(ledger_query avail "$_ao_head")" = "ok" ]; then
+    if head_reviewed "$_ao_head"; then
         printf '%s\n' "$_ao_head"
         return 0
     fi
@@ -950,13 +950,21 @@ $_ao_delta
 EOF
     if [ -n "$_ao_from" ] && [ "$_ao_to" = "$_ao_head" ] \
         && _ao_from="$(git rev-parse --verify --quiet "$_ao_from^{commit}")" \
-        && [ "$(ledger_query avail "$_ao_from")" = "ok" ]; then
+        && head_reviewed "$_ao_from"; then
         printf '%s\n' "$_ao_from"
         return 0
     fi
     [ -n "$_ao_prev" ] || return 1
-    [ "$(ledger_query avail "$_ao_prev")" = "ok" ] || return 1
+    head_reviewed "$_ao_prev" || return 1
     printf '%s\n' "$_ao_prev"
+}
+
+head_reviewed() {
+    [ "$(ledger_query avail "$1")" = "ok" ] && return 0
+    _hr_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || return 1
+    _hr_mode="${_hr_line#mode=}"; _hr_mode="${_hr_mode%% *}"
+    [ "$_hr_mode" = declared ] || return 1
+    bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$1" --family "${_hr_line##*family=}" >/dev/null 2>&1
 }
 
 counter_lock() {

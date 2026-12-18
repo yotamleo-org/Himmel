@@ -47,6 +47,19 @@ got="$(CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=claude-only bash "$tree/scripts/
 echo "   env CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=claude-only, empty config -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [env=>$got]"
 
+echo "2b. a symlinked config and a worktree overlay cannot declare a family"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$w/real-config.json"
+rm -f "$HOME/.himmel/config.json"
+ln -s "$w/real-config.json" "$HOME/.himmel/config.json"
+got="$(bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
+echo "   symlinked config -> $got"
+[ "$got" = "mode=none family=none" ] || bad="$bad [symlink=>$got]"
+rm -f "$HOME/.himmel/config.json"
+printf '%s\n' '{"policy":{}}' > "$HOME/.himmel/config.json"
+got="$(CRITICS_JSON="$w/real-config.json" CRITICS_LOCAL_JSON="$w/real-config.json" bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
+echo "   CRITICS_JSON/CRITICS_LOCAL_JSON naming a declaring file -> $got"
+[ "$got" = "mode=none family=none" ] || bad="$bad [overlay-env=>$got]"
+
 echo "3. a floor artifact relabelled to another family does not verify"
 node "$tree/scripts/cr/claude-floor.mjs" init-key > "$w/init.out" 2>&1 || { cat "$w/init.out"; fail "floor key init failed"; }
 h="0000000000000000000000000000000000000001"
@@ -61,6 +74,28 @@ if node "$tree/scripts/cr/claude-floor.mjs" verify "$w/relabel.json" 2>/dev/null
 else
     echo "   relabelled gemini artifact is refused"
 fi
+
+echo "4. a bare ledger row is no floor: only a signed artifact for the declared family at the head counts"
+[ -f "$tree/scripts/cr/floor-provenance.sh" ] || fail "scripts/cr/floor-provenance.sh is absent: no shared floor provenance check"
+r="$w/repo"; o="$w/origin.git"
+git init -q --bare -b main "$o" || fail "fixture origin"
+git init -q -b main "$r" || fail "fixture repo"
+(
+    cd "$r" && git config user.email t@t.test && git config user.name t && git config commit.gpgsign false &&
+    printf 'a\n' > f && git add f && git commit -qm a && git remote add origin "$o" && git push -q origin main && git fetch -q origin &&
+    git checkout -q -b br && printf 'b\n' >> f && git commit -qam b
+) || fail "fixture commits"
+fb="$(git -C "$r" rev-parse main)"; fh="$(git -C "$r" rev-parse HEAD)"
+fd="$(git -C "$r" diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
+mkdir -p "$r/.git/cr-floor"
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-2","dispatch_id":"d-2","model":"claude-floor","family":"claude","findings":[]}\n' "$fh" "$fb" "$fd" > "$w/fart.json"
+printf '{"id":"d-2","status":"completed","outcome":{"is_error":false,"session_id":"s-2"}}\n' > "$w/frow.json"
+node "$tree/scripts/cr/claude-floor.mjs" sign "$w/fart.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the floor fixture"
+if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family claude >/dev/null); then echo "   signed claude artifact accepted for claude"; else bad="$bad [floor-claude-rejected]"; fi
+if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family gemini >/dev/null); then bad="$bad [floor-gemini-accepted]"; else echo "   the same artifact is refused for gemini"; fi
+printf '{"kind":"avail","branch":"br","head":"%s","model":"claude-floor","status":"ok"}\n' "$fh" > "$w/ledger-only.jsonl"
+rm -f "$r/.git/cr-floor/$fh.json"
+if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family claude >/dev/null); then bad="$bad [bare-row-accepted]"; else echo "   a bare avail row with no artifact is refused"; fi
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

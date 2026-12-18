@@ -1787,6 +1787,18 @@ assert_rc "peer-bridge Bash cat hmac.key (basename rule)" 2 "$(run_case "$(j_bas
 assert_rc "peer-bridge an unrelated file stays readable" 0 "$(run_case "$(j_bash "cat $pb_home/work/notes.txt")" "HOME=$pb_home")"
 rm -rf "$pb_home"
 
+fk_home="$(mktemp -d "${TMPDIR:-/tmp}/fk-home.XXXXXX")" || exit 1
+mkdir -p "$fk_home/.himmel/cr-floor-key" "$fk_home/work"
+: > "$fk_home/.himmel/cr-floor-key/signing.key"
+: > "$fk_home/.himmel/cr-floor-key/signing.pub"
+: > "$fk_home/work/notes.txt"
+assert_rc "cr-floor-key Bash cat signing.key"        2 "$(run_case "$(j_bash "cat $fk_home/.himmel/cr-floor-key/signing.key")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Bash cat signing.pub (dir rule)" 2 "$(run_case "$(j_bash "cat $fk_home/.himmel/cr-floor-key/signing.pub")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Read signing.key"            2 "$(run_case "$(j_read "$fk_home/.himmel/cr-floor-key/signing.key")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Grep over the key dir"       2 "$(run_case "$(j_grep "$fk_home/.himmel/cr-floor-key/")" "HOME=$fk_home")"
+assert_rc "cr-floor-key an unrelated file stays readable" 0 "$(run_case "$(j_bash "cat $fk_home/work/notes.txt")" "HOME=$fk_home")"
+rm -rf "$fk_home"
+
 run_text() { { printf '%s' "$1" | bash "$HOOK" >/dev/null; } 2>&1; }
 assert_text() {
     local label="$1" want="$2" needle="$3" text="$4" has=0

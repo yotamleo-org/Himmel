@@ -2399,6 +2399,53 @@ assert_has "$vb_bare_res" "missing rc=2" "R.vb-bare: a bare copy that reaches a 
 assert_has "$vb_bare_res" "$vb_bare/scripts/cr/../lib/version-bump-only.sh" "R.vb-bare: the refusal names the lib's path"
 assert_has "$vb_bare_res" "present rc=0" "R.vb-bare: with the lib copied beside it the same call passes"
 
+sf_fx="$tmp/sffx"
+mkdir -p "$sf_fx/scripts/cr" "$sf_fx/scripts/lib"
+cp -R "$fx/scripts/." "$sf_fx/scripts/"
+cp "$HERE/single-family.sh" "$HERE/floor-provenance.sh" "$HERE/claude-floor.mjs" "$sf_fx/scripts/cr/"
+cp "$HERE/../lib/review-default-base.sh" "$HERE/../lib/git-clean.sh" "$sf_fx/scripts/lib/"
+sf_home="$tmp/sf-home"
+mkdir -p "$sf_home/.himmel"
+sf_bare="$tmp/sf-origin.git"
+sf_repo="$tmp/sf-repo"
+git init -q --bare -b main "$sf_bare"
+(
+    git init -q -b main "$sf_repo" && cd "$sf_repo" || exit 1
+    git config user.email t@t.test; git config user.name tester; git config commit.gpgsign false
+    printf 'base\n' > f.txt; git add f.txt; git commit -qm base
+    git remote add origin "$sf_bare"; git push -q origin main; git fetch -q origin
+    git checkout -q -b sf-br
+    printf 'x\n' >> f.txt; git commit -qam work
+) || fail "R.floor-reviewed-head: fixture repo"
+sf_base="$(git -C "$sf_repo" rev-parse main)"
+sf_head="$(git -C "$sf_repo" rev-parse HEAD)"
+sf_gd="$sf_repo/.git"
+mkdir -p "$sf_gd/cr-floor" "$sf_gd/cr-review-rounds"
+sf_env=(HOME="$sf_home" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$tmp/sf-keys" CR_LEDGER="$sf_gd/cr-critic-scores.jsonl")
+env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || fail "R.floor-reviewed-head: init-key"
+sf_hash="$(git -C "$sf_repo" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$sf_head" "$sf_base" "$sf_hash" > "$tmp/sf-art.json"
+printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$tmp/sf-row.json"
+env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.json" "$tmp/sf-row.json" > "$sf_gd/cr-floor/$sf_head.json" || fail "R.floor-reviewed-head: sign"
+printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
+printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+: > "$sf_gd/cr-critic-scores.jsonl"
+sf_jg() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" judge-go --branch sf-br --head "$sf_head" 2>&1); }
+printf '%s\n' '{"policy":{}}' > "$sf_home/.himmel/config.json"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: no declared family, a signed floor alone is no reviewed head"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
+sf_out="$(sf_jg)"
+assert_lacks "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a declared family with a verified floor artifact is a reviewed head"
+cp "$sf_gd/cr-floor/$sf_head.json" "$tmp/sf-good.json"
+jq -c '.model = "gemini-floor" | .family = "gemini"' "$tmp/sf-good.json" > "$sf_gd/cr-floor/$sf_head.json"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a relabelled floor artifact is no reviewed head"
+cp "$tmp/sf-good.json" "$sf_gd/cr-floor/$sf_head.json"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' > "$sf_home/.himmel/config.json"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a claude artifact does not satisfy a declared gemini family"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1

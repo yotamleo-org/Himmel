@@ -354,6 +354,11 @@ row("QP7 degraded floor-only: no member accepted, the floor recorded, every cand
   const s = state(l, ctx);
   assert.equal(s.state, "degraded", JSON.stringify(s));
   assert.equal(s.reason, "floor-only");
+  const sf = Object.assign({}, ctx, { single_family: "claude" });
+  assert.equal(P.pairState(rowsOf(l), sf, LINE).why, "single-family-degrade");
+  assert.equal(P.pairState(rowsOf(l), sf, LINE).state, "incomplete");
+  fs.appendFileSync(l, JSON.stringify({ kind: "judge-go", status: "ok", branch: BR, head: HEAD, source: "j" }) + "\n");
+  assert.equal(P.pairState(rowsOf(l), sf, LINE).state, "degraded");
   const other = newLedger();
   ran(other, ctx, "codex", "", { status: "error", reason: "quota-5h", availReason: "quota-5h" });
   la(other, ["avail", "--branch", BR, "--head", HEAD, "--model", "claude-floor", "--status", "ok"]);
