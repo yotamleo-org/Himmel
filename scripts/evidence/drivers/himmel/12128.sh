@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/panel-first-pass.sh:483
 set -u
+# not-shown: a live PR round with a real critic while origin/main advances (https://git-scm.com/docs/git-merge-base); the suite stubs the critic
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
