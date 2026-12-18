@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the OpenAI API account has a 100 USD month that refuses spend past 100 and renews on the 27th, its egress denies salus and gmail while allowing himmel-code inference, and the balance listing shows its reset date and never its key.
+# evidence: the OpenAI API account has a 100 USD month that refuses spend past 100 and renews on the 27th, its egress denies salus and gmail while allowing himmel-code inference, the balance listing shows its reset date and never its key, and its readiness check accepts a key named OPEN_AI_API_ACCOUNT_A with no key file.
 # not-shown: the live few-cent OpenAI API call and the real key store; the key is a dummy value read from a scratch dotenv file, and the clock is stubbed
-# mutate: scripts/lib/api-credit-state.mjs:60
+# mutate: scripts/lib/llm-backend.sh:70
 set -uo pipefail
 
 node --input-type=module <<'JS'
@@ -9,6 +9,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const fail = (m) => { console.log(`EVIDENCE-CLAIM fails: ${m}`); process.exit(1); };
 const lib = await import(pathToFileURL(resolve('scripts/lib/api-credit-state.mjs')));
@@ -56,5 +57,9 @@ if (verdict('himmel-code', 'inference') !== 'allow') fail('himmel-code inference
 for (const c of ['salus', 'gmail']) {
   if (verdict(c, 'inference') !== 'deny') fail(`${c} is not denied to openai-api`);
 }
+const ready = spawnSync('bash', ['-c', 'source scripts/lib/llm-backend.sh; llm_backend_provider_ready openai'], { env: Object.assign({}, env, {
+  HIMMEL_API_LANE: 'on', HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: paths.config }), encoding: 'utf8' });
+if (ready.status !== 0) fail('the openai readiness check refuses an account whose key is named in the dotenv');
+if ((ready.stdout + ready.stderr).includes(KEY)) fail('the readiness check shows the key');
 console.log('EVIDENCE-CLAIM holds');
 JS
