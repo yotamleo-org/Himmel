@@ -17,7 +17,7 @@ OUT="$STATE_DIR/station-periodic.out"
 LAST="$STATE_DIR/station-periodic.last"
 SYNCED="$STATE_DIR/station-periodic.synced-sha"
 TO="${PS_TIMEOUT:-timeout}"
-command -v "$TO" >/dev/null 2>&1 || TO=""
+command -v "$TO" >/dev/null 2>&1 || { TO=gtimeout; command -v "$TO" >/dev/null 2>&1 || TO=""; }
 bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@"; else "$@"; fi; }
 
 for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE; do
@@ -46,13 +46,10 @@ himmel_flock -n 9 || { echo "PERIODIC skip=running"; exit 0; }
 resolve_bucket() {
     local root slug
     if [ -n "${PS_BUCKET:-}" ]; then printf '%s' "$PS_BUCKET"; return 0; fi
-    # shellcheck source=../lib/load-dotenv.sh
-    . "$HERE/../lib/load-dotenv.sh" || return 1
     # shellcheck source=../lib/user-slug.sh
     . "$HERE/../lib/user-slug.sh" || return 1
     # shellcheck source=../lib/handover-path.sh
     . "$HERE/../lib/handover-path.sh" || return 1
-    load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../..")" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
     root="$(handover_root 2>/dev/null)" || return 1
     slug="$(cd "$HERE/../.." && user_slug 2>/dev/null)" || return 1
     printf '%s/%s/%s' "$root" "$slug" "$(basename "$PRIMARY")"
@@ -64,8 +61,11 @@ waiter_live() {
     ( . "$HERE/../lib/merge-block-alert.sh" && _mba_newest_live_chief >/dev/null 2>&1 )
 }
 
+# shellcheck source=../lib/load-dotenv.sh
+. "$HERE/../lib/load-dotenv.sh" || exit 2
+load_dotenv --root "$PRIMARY" HANDOVER_DIR USER_SLUG JIRA_PROJECT_KEY >/dev/null 2>&1 || true
 BUCKET="$(resolve_bucket)" || BUCKET=""
-CHIEF="${PS_CHIEF:-chief}"
+CHIEF="${PS_CHIEF:-${BUCKET##*/}}"
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$OUT" 2>/dev/null; }
 
 drain="skip-no-bucket"

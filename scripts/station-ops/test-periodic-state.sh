@@ -96,6 +96,23 @@ else
     echo "SKIP - 6 drain=ok and owed.jsonl row count: this host's owe.sh add --metadata-stdin reads an empty stdin (macOS); run on Linux"
 fi
 
+EP="$W/envprimary"; mkdir -p "$EP" "$W/envroot/slugx/envprimary"
+git -C "$EP" init -q . && git -C "$EP" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$EP" update-ref refs/remotes/origin/main HEAD
+printf 'HANDOVER_DIR=%s\nUSER_SLUG=slugx\n' "$W/envroot" > "$EP/.env"
+cat > "$W/drain" <<'EOF'
+#!/usr/bin/env bash
+echo "drain $* HD=${HANDOVER_DIR:-}" >> "$PS_T_CALLS"
+EOF
+chmod +x "$W/drain"
+: > "$CALLS"
+out="$(env -u HANDOVER_DIR -u USER_SLUG -u PS_BUCKET -u PS_CHIEF PS_PRIMARY="$EP" PS_STATE_DIR="$W/pstate2" PS_DRAIN="$W/drain" bash "$SCRIPT" 2>&1)"; rc=$?
+calls="$(cat "$CALLS")"
+check "8 env-loaded run rc" "$rc" 0
+contains "8 the drain got the bucket resolved from .env" "$calls" "--bucket $W/envroot/slugx/envprimary"
+contains "8 the chief derives from the bucket, not the literal chief" "$calls" "--chief envprimary"
+contains "8 HANDOVER_DIR from .env reached the drain child" "$calls" "HD=$W/envroot"
+
 out="$(HIMMEL_TEST_FIXTURE='' bash "$SCRIPT" 2>&1)"; rc=$?
 check "7 seams outside fixture mode are refused" "$rc" 2
 contains "7 the refusal names the seam" "$out" "honoured only under HIMMEL_TEST_FIXTURE=1"

@@ -16,6 +16,7 @@ rc=$?
 printf '%s\n' "$out" | grep -E '^(FAIL|SKIP|all passed|[0-9]+ failed)'
 echo "   exit $rc"
 
+grep -q '^SKIP' <<<"$out" && fail "a suite case skipped, so the drain claim is unproven"
 [ "$rc" -eq 0 ] || fail "the periodic-state suite failed"
 grep -q '^all passed' <<<"$out" || fail "the suite did not report a clean pass"
 echo "EVIDENCE-CLAIM holds"
