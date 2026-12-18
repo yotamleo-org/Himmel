@@ -4,7 +4,8 @@
 # mutate: scripts/handover/chief-kit/vm-runner.sh:287
 set -u
 
-fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+scrub() { sed -e "s|${w:-/nonexistent}|<scratch>|g" -e 's|[^ ]*/vm-runner\.sh|vm-runner.sh|g'; }
+fail() { printf 'EVIDENCE-CLAIM fails: %s\n' "$(printf '%s' "$1" | tr '\n' ' ' | scrub)"; exit 1; }
 
 w="$(mktemp -d "${HOME:?}/ev-12967.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
@@ -31,14 +32,14 @@ doctor() {
 
 out="$(doctor 2>&1)"; rc=$?
 echo "idle doctor rc=$rc"
-echo "$out"
+printf '%s\n' "$out" | scrub
 [ "$rc" -eq 0 ] || fail "idle doctor exited $rc"
 [ ! -e "$w/vbox.argv" ] || fail "idle doctor called VBoxManage: $(cat "$w/vbox.argv")"
 
 mkdir "$w/locks/himmel-vm-lock-himmel-ci-1" || fail "lease fixture" # prim-ok: a fixture lease dir in the driver scratch, not a real lock
 out="$(doctor 2>&1)"; rc=$?
 echo "leased doctor rc=$rc"
-echo "$out"
+printf '%s\n' "$out" | scrub
 [ "$rc" -eq 0 ] || fail "leased doctor exited $rc"
 [ -s "$w/vbox.argv" ] || fail "doctor with an active lease never called VBoxManage"
 printf '%s\n' "$out" | grep -q 'ci-runner-v3 present' || fail "leased doctor skipped the snapshot check"
