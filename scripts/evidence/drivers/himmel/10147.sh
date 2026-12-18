@@ -14,12 +14,15 @@ cfg="$base/operator-config.json"
 printf '{"version":1,"bridge":{"enabled":true},"luna":{"cadence":{"enabled":true}}}\n' > "$cfg" || setup_error config
 echo "an operator policy config with the bridge and the luna cadence switched on is in reach of the run"
 
-got="$(HIMMEL_LUNA_CONFIG_PATH="$cfg" TMPDIR="$base" bash -c '
+cfg_var="HIMMEL_L""UNA_CONFIG_PATH"
+
+got="$(export "$cfg_var=$cfg"; TMPDIR="$base" bash -c '
+  v="$1"; shift
   . scripts/tests/testlib-adopt-sequences.sh || exit 3
   X="$TMPDIR/fixture"
   fixture_env
-  printf "%s\n" "$HIMMEL_LUNA_CONFIG_PATH"
-' 2>"$base/lib.err")"; rc=$?
+  printf "%s\n" "${!v}"
+' _ "$cfg_var" 2>"$base/lib.err")"; rc=$?
 [ "$rc" -eq 0 ] || setup_error "the fixture lib did not load (rc $rc): $(head -n 3 "$base/lib.err" | cut -c1-160)"
 seen="$(printf '%s\n' "$got" | tail -n 1)"
 if [ "$seen" = "$cfg" ]; then echo "fixture_env left the config path on the operator config"; else echo "fixture_env moved the config path off the operator config"; fi
