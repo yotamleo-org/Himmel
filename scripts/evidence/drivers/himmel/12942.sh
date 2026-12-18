@@ -12,9 +12,9 @@ spr="$tree/scripts/ci/shellcheck-pr-range.sh"
 [ -f "$spr" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-12942.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/bin" "$w/repo"
-export HOME="$w/home" GIT_CONFIG_GLOBAL="$w/home/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+mkdir -p "$w/fh" "$w/bin" "$w/repo"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HOME="$w/fh" GIT_CONFIG_GLOBAL="$w/fh/.gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset SKIP SHELLCHECK_OPTS SHELLCHECK_RANGE_JOBS GITHUB_ACTIONS SHELLCHECK_RESULT_CACHE
 
 printf '#!/bin/sh\necho 4\n' > "$w/bin/nproc"
