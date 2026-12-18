@@ -97,8 +97,10 @@ try "$w/home-on" && bad="$bad unsigned-provenance-accepted"
 echo "== a missing or unsigned floor artifact: refused"
 
 exhausted
+cp "$w/art.hold" .git/cr-floor/"$head".json
 gone="$w/gone"
 READY_CHECK_ANCHOR=$gone try "$w/home-on" && bad="$bad nostore"
+case "${item4_floor_why:-}" in *"verdict store unreadable"*) ;; *) bad="$bad nostore-wrong-why(${item4_floor_why:-empty})" ;; esac
 echo "== an unresolvable verdict store: refused"
 
 if [ -z "$bad" ]; then
