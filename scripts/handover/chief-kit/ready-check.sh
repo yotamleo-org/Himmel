@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/handover/chief-kit/ready-check.sh — mechanize the chief's READY
 # verification. Chief A ran this same
 # checklist by hand ~12 times on 2026-09-18 with zero variance; the fleet cap

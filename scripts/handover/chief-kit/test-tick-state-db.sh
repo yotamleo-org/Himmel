@@ -55,6 +55,7 @@ BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
+    { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
 fi
 
 GHLOG="$W/gh.calls"
@@ -372,7 +373,7 @@ if want_row TK8; then
         same 'TK8 exactly two hunks' "$(grep -c '^@@' <<<"$d")" 2
         base_last="$(wc -l < "$BASE_SUT")"
         first="$(grep '^@@' <<<"$d" | sed -n 1p)"; second="$(grep '^@@' <<<"$d" | sed -n 2p)"
-        same 'TK8 hunk 1 inserts one line after base line 24' "${first%% +*}" '@@ -24,0'
+        same 'TK8 hunk 1 inserts one line after base line 25 (24 plus the shellcheck directive line)' "${first%% +*}" '@@ -25,0'
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
