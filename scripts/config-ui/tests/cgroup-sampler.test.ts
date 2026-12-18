@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, windowPeak } from "../../station-ops/cgroup-sampler";
+import { abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, tickLag, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
 
 const scratchDirs: string[] = [];
@@ -576,4 +576,60 @@ test("a ledger row stamped in the same second as the last sample is still read",
   const prev = mk(C, "chief", 0, "2026-12-13T10:00:00.500Z");
   const ev = [{ ts: "2026-12-13T10:00:00Z", cause: "cgroup-oom", unit: C, class: "chief" }];
   expect(abortSignals([prev], mk(C, "chief", 0, T1), ev, []).length).toBe(1);
+});
+
+const withFiles = (f: Fake, extra: Record<string, string>, dirs: Record<string, string[]> = {}): Probes => {
+  const base = probes(f, () => Date.parse(T0));
+  return { ...base, readText: (p) => extra[p] ?? base.readText(p), listDir: (p) => dirs[p] ?? base.listDir(p) };
+};
+const psiText = (some: number, full?: number) => `some avg10=1.50 avg60=0 avg300=0 total=${some}\n${full === undefined ? "" : `full avg10=0.50 avg60=0 avg300=0 total=${full}\n`}`;
+
+test("collectSample records psi.cpu and per-interval PSI total deltas in microseconds", () => {
+  const f = fake();
+  station(f);
+  const first = collectSample(withFiles(f, { "/proc/pressure/cpu": psiText(100, 40), "/proc/pressure/io": psiText(10, 5), "/proc/pressure/memory": psiText(7, 3) }), {}, []);
+  expect(first.psi.cpu).toEqual({ some: 1.5, full: 0.5 });
+  expect(first.psi_total_delta_us).toEqual({ cpu: { some: null, full: null }, memory: { some: null, full: null }, io: { some: null, full: null } });
+  const second = collectSample(withFiles(f, { "/proc/pressure/cpu": psiText(160, 50), "/proc/pressure/io": psiText(10, 9), "/proc/pressure/memory": psiText(7, 3) }), {}, [], undefined, first);
+  expect(second.psi_total_delta_us).toEqual({ cpu: { some: 60, full: 10 }, memory: { some: 0, full: 0 }, io: { some: 0, full: 4 } });
+});
+
+test("PSI total deltas are null on a counter reset, a missing probe, a missing cpu full line and a new boot", () => {
+  const f = fake();
+  station(f);
+  const prev = collectSample(withFiles(f, { "/proc/pressure/cpu": psiText(500, 40), "/proc/pressure/io": psiText(10, 5) }), {}, []);
+  const cur = collectSample(withFiles(f, { "/proc/pressure/cpu": psiText(20), "/proc/pressure/io": "" }), {}, [], undefined, prev);
+  expect(cur.psi_total_delta_us).toMatchObject({ cpu: { some: null, full: null }, io: { some: null, full: null } });
+  expect(cur.psi.io).toEqual({ some: null, full: null });
+  const rebooted = collectSample(withFiles(f, { "/proc/pressure/cpu": psiText(900, 90), "/proc/sys/kernel/random/boot_id": "boot-b\n" }), {}, [], undefined, prev);
+  expect(rebooted.psi_total_delta_us.cpu).toEqual({ some: null, full: null });
+});
+
+test("btrfs commit_stats keep the largest last and max commit across filesystems and degrade to null", () => {
+  const f = fake();
+  station(f);
+  const stats = (last: number, max: number) => `commits 9\nlast_commit_ms ${last}\nmax_commit_ms ${max}\ntotal_commit_ms 99\n`;
+  const r = collectSample(withFiles(f, { "/sys/fs/btrfs/aaa/commit_stats": stats(12, 14592), "/sys/fs/btrfs/bbb/commit_stats": stats(40, 300), "/sys/fs/btrfs/ccc/commit_stats": "garbage\n" }, { "/sys/fs/btrfs": ["aaa", "bbb", "ccc", "features"] }), {}, []);
+  expect(r.btrfs).toEqual({ last_commit_ms: 40, max_commit_ms: 14592 });
+  expect(collectSample(withFiles(f, {}, { "/sys/fs/btrfs": ["features"] }), {}, []).btrfs).toBeNull();
+  expect(collectSample(withFiles(f, {}), {}, []).btrfs).toBeNull();
+});
+
+test("tickLag is null without a target, zero when early or on time, and the lateness otherwise", () => {
+  expect(tickLag(1000, null)).toBeNull();
+  expect(tickLag(1000, 1500)).toBe(0);
+  expect(tickLag(1000, 1000)).toBe(0);
+  expect(tickLag(12_000, 1000)).toBe(11_000);
+});
+
+linux("tick writes lag_ms and computes PSI deltas from the previous sample", () => {
+  const h = home();
+  const f = fake();
+  station(f);
+  const p = (cpu: string, now: string) => ({ ...withFiles(f, { "/proc/pressure/cpu": cpu }), now: () => Date.parse(now) });
+  const a = tick({ env: h.env, probes: p(psiText(100, 10), T0), notify: () => {} });
+  const b = tick({ env: h.env, probes: p(psiText(250, 30), T1), notify: () => {}, lagMs: 11_000 });
+  expect(a.lag_ms).toBeNull();
+  expect(b.lag_ms).toBe(11_000);
+  expect((b.psi_total_delta_us as any).cpu).toEqual({ some: 150, full: 20 });
 });

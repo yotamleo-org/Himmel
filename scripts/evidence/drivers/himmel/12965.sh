@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# evidence: The cgroup sampler row now records psi.cpu, per-interval PSI total deltas, the largest Btrfs last and max commit time across filesystems, and the tick lateness, each degrading to null when its source is missing.
+# not-shown: a live Btrfs filesystem under a real Snapper deletion and a real 60 s timer on the station
+# mutate: scripts/station-ops/cgroup-sampler.ts:130
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+command -v bun >/dev/null 2>&1 || fail "bun is not on PATH"
+[ -f scripts/config-ui/tests/cgroup-sampler.test.ts ] || fail "no sampler suite at this ref"
+
+echo "1. bun test scripts/config-ui/tests/cgroup-sampler.test.ts -t 'psi.cpu|PSI total|btrfs|tickLag|lag_ms'"
+out="$(bun test scripts/config-ui/tests/cgroup-sampler.test.ts -t 'psi.cpu|PSI total|btrfs|tickLag|lag_ms' 2>&1)"
+rc=$?
+printf '%s\n' "$out" | grep -E '^ *[0-9]+ (pass|fail)$'
+echo "   exit $rc"
+
+[ "$rc" -eq 0 ] || fail "the sampler suite failed"
+printf '%s\n' "$out" | grep -Eq '^ *[5-9] pass$' || fail "fewer than the five new telemetry tests ran"
+echo "EVIDENCE-CLAIM holds"
