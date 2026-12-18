@@ -63,8 +63,11 @@ command -v "$AGY" >/dev/null 2>&1 || unknown "agy-missing"
 
 agy_env=()
 [ -z "${GEMINI_QUOTA_HOME:-}" ] || agy_env=(env "HOME=$GEMINI_QUOTA_HOME")
-errf="$(mktemp "${TMPDIR:-/tmp}/gemini-quota-probe.XXXXXX")" || unknown "no-tempfile"
-trap 'rm -f "$errf"' EXIT
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/himmel-tmp.sh" 2>/dev/null || unknown "no-tempfile"
+errd="$(himmel_tmp_mkdir gemini-quota-probe)" || unknown "no-tempfile"
+errf="$errd/err"
+trap 'rm -rf "$errd"' EXIT
 raw="$(${agy_env[@]+"${agy_env[@]}"} "$_TIMEOUT_BIN" -k 2 "$TMO" "$AGY" usage --json 2>"$errf")"
 agy_rc=$?
 case "$raw$(cat "$errf" 2>/dev/null)" in *"Please sign in to view account usage"*) unknown "agy-not-signed-in" ;; esac
