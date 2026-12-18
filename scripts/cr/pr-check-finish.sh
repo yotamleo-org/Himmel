@@ -122,11 +122,9 @@ else
         threads_rc=0
     else
         threads_rc=0
-        if [ "$prepublish" = 1 ]; then
-            bash "$himmel_dir/scripts/check-ci.sh" "$pr_num" --threads-only || threads_rc=$?
-        else
-            bash "$himmel_dir/scripts/check-ci.sh" --threads-only || threads_rc=$?
-        fi
+        ci_args=(--threads-only)
+        [ "$prepublish" = 0 ] || ci_args=("$pr_num" --threads-only)
+        bash "$himmel_dir/scripts/check-ci.sh" "${ci_args[@]}" || threads_rc=$?
     fi
 fi
 echo "pr-finish: threads_rc=$threads_rc"
