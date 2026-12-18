@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/handover/chief-kit/go.sh - write the chief's GO for one PR head
 # The file IS the GO: merge-on-green.sh, run from a
 # chief-spawned worker (HIMMEL_CONSOLE_LEG=1, exported by headed-arm-worker.sh),

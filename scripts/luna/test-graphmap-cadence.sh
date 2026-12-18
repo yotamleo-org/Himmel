@@ -2184,4 +2184,36 @@ else
     fi
 fi
 
+echo "TEST: converge re-runs the armed free runners and never a billed one"
+CV="$TMP_ROOT/converge"; mkdir -p "$CV/bat"
+# shellcheck disable=SC2016  # literal stub body
+printf '#!/bin/sh\n[ "$1" = -l ] && exec cat "%s/crontab"\nexit 64\n' "$CV" > "$CV/crontab-fake"; chmod +x "$CV/crontab-fake"
+printf '1 * * * * x # HIMMEL-GraphMapAst-Himmel\n2 * * * * x # HIMMEL-GraphPublish-Himmel\n' > "$CV/crontab"
+cv_runner() { printf '#!/bin/sh\necho %s >> "%s/ran"\n%s\n' "$1" "$CV" "${2:-}" > "$CV/bat/graphmap-$1.sh"; chmod +x "$CV/bat/graphmap-$1.sh"; }
+cv_runner ast-himmel; cv_runner publish-himmel; cv_runner ast-luna; cv_runner himmel
+printf '# 3 * * * * x # HIMMEL-GraphMapAst-Luna\n4 * * * * x # HIMMEL-GraphMap-Himmel\n' >> "$CV/crontab"
+run_cv() { env OSTYPE=linux-gnu GRAPHMAP_CRONTAB="$CV/crontab-fake" GRAPHMAP_BAT_DIR="$CV/bat" "$REAL_BASH" "$SCRIPT" converge "$@"; }
+rc=0; out=$(run_cv --dry-run 2>&1) || rc=$?
+assert_rc "converge --dry-run exits 0" 0 "$rc"
+assert_contains "converge --dry-run lists the publish runner" "would run $CV/bat/graphmap-publish-himmel.sh" "$out"
+if [ ! -e "$CV/ran" ]; then pass "converge --dry-run runs nothing"; else fail "dry-run ran a runner"; fi
+rc=0; out=$(run_cv 2>&1) || rc=$?
+assert_rc "converge exits 0" 0 "$rc"
+if [ "$(tr '\n' ' ' < "$CV/ran")" = "ast-himmel publish-himmel " ]; then pass "converge runs exactly the armed free runners"; else fail "converge ran a different set" "$(cat "$CV/ran")"; fi
+assert_not_contains "converge skips an unarmed row and the semantic row" "luna" "$(cat "$CV/ran")"
+rm -f "$CV/ran"; cv_runner publish-himmel '# HIMMEL_API_LANE=on'
+rc=0; out=$(run_cv 2>&1) || rc=$?
+assert_rc "converge with a billed publish runner exits 0" 0 "$rc"
+assert_not_contains "converge never runs a billed runner" "publish" "$(cat "$CV/ran")"
+cv_runner publish-himmel "echo '[exit rc=3]' > \"$CV/bat/graphmap-publish-himmel.log\""
+rc=0; out=$(run_cv 2>&1) || rc=$?
+assert_rc "a runner that logs a failed payload but exits 0 -> rc 5" 5 "$rc"
+rm -f "$CV/bat/graphmap-publish-himmel.log"; cv_runner publish-himmel
+cv_runner ast-himmel 'exit 3'
+rc=0; out=$(run_cv 2>&1) || rc=$?
+assert_rc "a failing runner -> rc 5" 5 "$rc"
+rm -f "$CV/bat/graphmap-ast-himmel.sh"
+rc=0; out=$(run_cv 2>&1) || rc=$?
+assert_rc "an armed row with no runner -> rc 5" 5 "$rc"
+
 summary
