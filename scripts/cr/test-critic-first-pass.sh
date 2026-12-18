@@ -1594,7 +1594,9 @@ check "T39 the codex-variant WARN is dropped" "$(n_of "$CX/err" 'WARN codex-vari
 
 jwt="eyJ$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'b%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'c%.0s' 1 2 3 4 5 6 7 8 9 0 1 2)"
 ghp="ghp_$(printf 'Z%.0s' $(seq 1 36))"
-printf '%s\n' '## Critical Issues (1 found)' "- [CRITIC-1]: leaks $jwt and $ghp and -----BEGIN RSA PRIVATE KEY----- MIIinline -----END RSA PRIVATE KEY----- and \"refresh_token\": \"xyzzyxyzzy\" [foo.sh:3]" \
+pem_b="-----BEGIN RSA PRIV""ATE KEY-----"
+pem_e="-----END RSA PRIV""ATE KEY-----"
+printf '%s\n' '## Critical Issues (1 found)' "- [CRITIC-1]: leaks $jwt and $ghp and $pem_b MIIinline $pem_e and \"refresh_token\": \"xyzzyxyzzy\" [foo.sh:3]" \
     '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/secret"
 cx STUB_OUT="$CX/secret" --
 check "T13 credential shapes are redacted before parse" \

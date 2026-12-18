@@ -5,11 +5,12 @@ over-MCP** rule is frame-shaping and lives in the root `CLAUDE.md`, not
 restated here.
 
 ## What this is
-The Jira CLI itself (`jira-cli`). Run from repo root as
-`node scripts/jira/dist/index.js <op>`. ESM (`"type": "module"`),
+The Jira CLI itself (`jira-cli`). Run it by the primary checkout's absolute path,
+`node <primary-checkout>/scripts/jira/dist/index.js <op>`; a relative path breaks in
+a worktree, where `dist/` is not built. ESM (`"type": "module"`),
 arg-parsing via `commander`. One file per op in `src/commands/`.
 A second binary ships from the same package: the **Confluence CLI**
-(`node scripts/jira/dist/confluence.js <op>`, entry `src/confluence.ts`,
+(`node <primary-checkout>/scripts/jira/dist/confluence.js <op>`, entry `src/confluence.ts`,
 ops under `src/commands/confluence/`), shares `client.ts` auth + ADF
 helpers.
 

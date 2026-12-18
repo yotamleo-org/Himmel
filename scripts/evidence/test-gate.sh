@@ -117,7 +117,9 @@ mkdir -p "$MEDIA"
         && ffmpeg -y -v error -i raw.mp4 -c copy -map_metadata -1 -map_metadata:s:v -1 -metadata:s:v:0 encoder= -fflags +bitexact -movflags +faststart rec.mp4 \
         && rm -f raw.mp4 \
         && ffmpeg -hide_banner -loglevel error -i rec.mp4 -c copy -metadata title=x -y tagged.mp4 \
-        && ffmpeg -y -v error -i rec.mp4 -i rec.mp4 -filter_complex hstack=inputs=2,format=yuv420p -c:v libx264 -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart ba.mp4 \
+        && ffmpeg -y -v error -i rec.mp4 -i rec.mp4 -filter_complex hstack=inputs=2,format=yuv420p -c:v libx264 -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart ba-raw.mp4 \
+        && ffmpeg -y -v error -i ba-raw.mp4 -c copy -map_metadata -1 -map_metadata:s:v -1 -fflags +bitexact -movflags +faststart ba.mp4 \
+        && rm -f ba-raw.mp4 \
         && ffmpeg -hide_banner -loglevel error -i ba.mp4 -c copy -metadata title=x -y ba-tagged.mp4
 ) || { echo "FAIL - could not generate the media fixtures" >&2; exit 1; }
 

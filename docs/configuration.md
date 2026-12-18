@@ -59,6 +59,7 @@ after this one are the full map.
 |---|---|---|---|---|---|
 | Critic tier: `none` (Claude only, no external spend), `free` or `paid` | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next clear of the review-owed marker | a Claude-only review no longer clears the marker | remove the key | `scripts/cr/clear-review-marker.sh` |
+| Local ShellCheck scope before publish: `closure` (the default; the changed shell files and every file that sources them) or `touched` (only the changed shell files, fast). CI always runs the closure, so `touched` loses no merge coverage | machine · `"PREPUBLISH_SHELLCHECK_SCOPE": "touched"` under `"policy"` in `~/.himmel/config.json`, or `PREPUBLISH_SHELLCHECK_SCOPE` in the shell (the shell wins); any other value, or a symlinked config file, means `closure` | next `bash scripts/cr/pr-check-prepublish.sh` | `bash scripts/ci/shellcheck-pr-range.sh --touched --dry-run <base-sha>` lists only the changed files; until the merge base's range script has `--touched`, the closure runs | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/ci/shellcheck-pr-range.sh --touched` |
 | Per-machine reviewer overlay (add, change or drop a reviewer row) | machine · `critics.local.json` in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`, else the primary checkout's `scripts/cr/` (gitignored) | next `/pr-check` and next merge-gate check | `bash scripts/cr/critic-panel.sh --check`; field rules in [Reviewer modes](#reviewer-modes) | delete the file | `scripts/lib/review-merge-gate.sh` |
 
 ### Auto-ship steps
@@ -95,6 +96,14 @@ More tracker and forge keys: [Tracker and forge](#tracker-and-forge).
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Which sessions the peer-taint gate binds | machine · `"peer_taint_scope"` under `"policy"` in `~/.himmel/config.json`: `"off"`, `"all"`, or a list of projects, each the absolute path of a primary checkout or `"himmel"` (the `himmelRoot` in `peers.json`); absent means `["himmel"]`. A session's project is the primary checkout of `CLAUDE_PROJECT_DIR` where the harness sets it (Claude, Codex project hooks), else of the hook payload's `cwd` (Codex plugin hooks), and of the workspace `cwd` on Antigravity, so a `cd` does not move it. Two dirs are one project when they share a git common dir, so every worktree counts as its repository. Under a list (`[]` lists none) or `"all"`, a project dir inside a peer-bridge dir, a session with no project dir and a checkout git cannot read bind; an unreadable or empty config file, a malformed value (`null`, or a list entry that is neither absolute nor `"himmel"`), and a list entry that resolves to no dir (a missing path, or a `himmelRoot` that no longer exists) bind every session. `"off"` binds no session but a peer desk: a peer desk (`PEER_DESK`) is restricted under every value. Outside the scope the gate does nothing, the path floor on the bridge dirs included | the next tool call | a tainted session in an unlisted project runs `git status` | remove the key | `scripts/hooks/peer-taint-gate.sh` (and its plugin copy) |
+
+### Spec signer policy
+
+| Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
+|---|---|---|---|---|---|
+| Who signs routine specs. Under `chief-default` (the default, also when `policy` is absent or `null`) and `explicit-only`, the operator signs only what a sealed mark or station record gives him. Under `always-operator`, every new signature is his | machine · `"specSignerPolicy"` under `"policy"` in `~/.himmel/config.json`: `"chief-default"`, `"explicit-only"` or `"always-operator"` | the next signature | `himmelctl config get policy.specSignerPolicy`, and `jira release signer-check <KEY>` (stderr names the policy) | remove the key | `scripts/lib/policy.mjs`, through `jira release operator spec` and `jira release signer-check` |
+
+Any other value of the key, `null` included, fails closed: the chief cannot sign, and the operator still can. The setting never lifts a sealed mark or station record, and it does not void signatures already made.
 
 ### Session switches
 
@@ -626,6 +635,7 @@ not under an unprotected path below is protected.
 | `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
 | `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
+| `policy.specSignerPolicy` | yes | `scripts/lib/policy.mjs` | Who signs routine specs. |
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
 | `egress` | yes | `scripts/guardrails/egress-matrix-eval.mjs` | Egress consents and endpoints. |

@@ -796,9 +796,10 @@ the required-environment table.
 
 The wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question, it never skips one), the scope
-(`project` or `user`), the vault, the handover mode, the plugin set (`lean`), lanes,
-always-on, graph choices, cadences, the PHI declaration, the secrets walk and the
-Telegram bridge. Each question prints its own choices and help text, and `--dry-run`
+(`project` or `user`), the vault, the handover mode, lanes, always-on, graph choices,
+the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
+the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
+wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
 shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:

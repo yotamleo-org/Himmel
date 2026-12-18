@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # launch-guard-ok-file: folder checked by launch-guard-check.sh in headed-arm-worker.sh
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
@@ -505,6 +506,7 @@ LANE="${WORKER_SESSION_LANE:-native}"
 PROFILE="${WORKER_SESSION_PROFILE:-}"
 CHIEF_FLAG=""
 CONTEXT_GUARD="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
+[ -z "${HIMMEL_CONSOLE_LEG:-}" ] || CONTEXT_GUARD=""
 FLEET_MANIFEST=""
 BRAKE_OFF=0
 unset HEADED_ARM_BRAKE_OFF

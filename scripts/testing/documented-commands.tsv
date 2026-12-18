@@ -52,11 +52,8 @@ F50	scripts/cr/pr-check-ref/33-step3-impacted.md	wt	ask	bash "<himmel_dir>/scrip
 F51	scripts/cr/pr-check-ref/45-step4.5-ledger.md	wt	ask	bash "<himmel_dir>/scripts/cr/file-deferred-issues.sh" --import --branch '<branch>' --head <head> --input '<review-tmpfile>' #759414662	bash scripts/cr/file-deferred-issues.sh --import --branch '@BRANCH@' --head @HEAD@ --input '@SCRATCH@'
 L37	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/chief-kit/append-results.sh @SCRATCH@ "LIVE — ok"
 L38	docs/handover/worker-preface.md	wt	ask	-	bash @WT@/scripts/handover/chief-kit/append-results.sh @SCRATCH@ "LIVE — ok"
-L40	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/queue-lock.sh acquire @SCRATCH@
-L41	docs/handover/worker-preface.md	wt	ask	-	bash @WT@/scripts/handover/queue-lock.sh acquire @SCRATCH@
-L42	docs/handover/worker-preface.md	wt	ask	-	git log -1 --format=%H
-L43	docs/handover/worker-preface.md	wt	ask	-	git merge-base --is-ancestor @HEAD@ HEAD
-L44	docs/handover/worker-preface.md	wt	ask	-	bash scripts/lib/usage-preflight.sh
+L40	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/worker-start.sh @SCRATCH@ @HEAD@ effort=high model=m
+L41	docs/handover/worker-preface.md	wt	ask	-	bash @WT@/scripts/handover/worker-start.sh @SCRATCH@ @HEAD@ effort=high model=m
 L45	docs/handover/worker-preface.md	wt	ask	-	git grep -n foo -- scripts
 L46	docs/handover/worker-preface.md	wt	ask	-	git ls-files scripts
 L47	docs/handover/worker-preface.md	wt	ask	-	bash scripts/graphify/worker-graph.sh query "how does the chain run"

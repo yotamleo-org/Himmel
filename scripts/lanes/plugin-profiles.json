@@ -7,6 +7,7 @@
     "Bash(bash \"$HIMMEL_REPO/scripts/cr/pr-check-context.sh\")",
     "Bash(bash \"$HIMMEL_REPO/scripts/cr/pr-check-step0.sh\")",
     "Bash(bash scripts/handover/queue-lock.sh:*)",
+    "Bash(bash scripts/handover/worker-start.sh:*)",
     "Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)",
     "Bash(bash scripts/cr/write-verdicts.sh:*)",
     "Bash(bash scripts/cr/clear-review-marker.sh:*)",
@@ -46,7 +47,7 @@
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/ci/test-*.sh)",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash templates/luna-second-brain/scripts/test-*.sh)"
   ],
-  "_comment_vmLaunchAllow": "The ONE rule only the worker-vm profile adds (profile field vmLaunch). It names a station-side script, not ssh: scripts/vm/launch-guest.sh refuses any VM absent from scripts/lib/vms.json, any kind=station entry (win2) and any non-ubuntu guest before it opens a connection, then runs claude on the guest with an explicit --permission-mode acceptEdits and an --allowedTools list, never a skip-permissions flag. A claude launch on this station, a wildcard ssh, or another script does not match the rule. The auto-mode classifier refused every worker that started a claude agent by hand ([Create Unsafe Agents]); an allow rule is checked before the classifier, so this is the sanctioned path.",
+  "_comment_vmLaunchAllow": "The ONE rule only the worker-vm profile adds (profile field vmLaunch). It names a station-side script, not ssh: scripts/vm/launch-guest.sh refuses any VM absent from scripts/lib/vms.json, any kind=station entry and any non-ubuntu guest before it opens a connection, then runs claude on the guest with an explicit --permission-mode acceptEdits and an --allowedTools list, never a skip-permissions flag. A claude launch on this station, a wildcard ssh, or another script does not match the rule. The auto-mode classifier refused every worker that started a claude agent by hand ([Create Unsafe Agents]); an allow rule is checked before the classifier, so this is the sanctioned path.",
   "vmLaunchAllow": [
     "Bash(bash scripts/vm/launch-guest.sh:*)"
   ],
@@ -135,6 +136,7 @@
     "Bash(bash scripts/lanes/worker-burn.sh:*)": "ship",
     "Bash(bash scripts/lanes/worker-pr-open.sh:*)": "ship",
     "Bash(bash scripts/handover/queue-lock.sh:*)": "fleet",
+    "Bash(bash scripts/handover/worker-start.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)": "fleet",
     "Bash(bash scripts/handover/resolve-active-item.sh)": "fleet",
     "Bash(bash scripts/handover/wrap-subtree-check.sh:*)": "fleet",
@@ -284,6 +286,23 @@
     "opusContextShare": 87,
     "sonnetAutocompact": 850000,
     "sonnetContextShare": 73
+  },
+  "_comment_t3ClaudeAutocompact": "Decision 2011: a T3-launched Claude session never passes through headed-arm-worker.sh, so the 400K ceiling the worker profiles carry above never reached it and it compacted at Claude Code's own auto window (about 80 percent of 1M). provider-instances.sh writes CLAUDE_CODE_AUTO_COMPACT_WINDOW=<window> into the environment of every claudeAgent instance that runs one of these profiles (by id or by its --settings file), the same variable the lane launchers export. It rides the instance environment, not the --settings file, because profile-settings.sh refuses a settings file that carries an env block (the maintainer-grant tell). While <HANDOVER_DIR>/.context-defaults-off exists, or the handover root does not resolve, no instance gets the entry and one this registry wrote (value equal to window) is removed. An operator-set value is kept. design, every design-* profile and any 1m profile stay out of the list; validateRegistry refuses a design-* name and plugin-profiles.mjs --t3-autocompact refuses a 1m profile of the committed registry (an operator's local 1m override does not invalidate the merged registry).",
+  "t3ClaudeAutocompact": {
+    "window": 400000,
+    "profiles": [
+      "chief",
+      "worker-impl",
+      "worker-eval",
+      "worker-docs",
+      "worker-bus",
+      "worker-vm",
+      "worker-e2e",
+      "console-judge",
+      "lane-impl",
+      "lane-review",
+      "maintainer-hooks"
+    ]
   },
   "t3RoleLimits": {
     "chief": 450000,

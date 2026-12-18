@@ -224,6 +224,20 @@ def slug_map(paths):
     return m
 
 
+SLUG_OK = (string.ascii_letters + string.digits + "_-").encode("ascii")
+SLUG_TABLE = bytes(c if c in SLUG_OK else 45 for c in range(256))
+
+
+def queue_slug(path):
+    p = path.replace("\\", "/")
+    if p.endswith(".md"):
+        p = p[:-3]
+    r = root.replace("\\", "/").rstrip("/")
+    if r and p.startswith(r + "/"):
+        p = p[len(r) + 1:]
+    return os.fsencode(p.replace("/", "__")).translate(SLUG_TABLE).decode("ascii")
+
+
 def lockdir(slug):
     return os.path.join(root, ".locks", "queue", slug + ".lock")
 
@@ -645,16 +659,39 @@ moves = []          # sessions and auto-arm single moves: (src, dst_dir, reason,
 kept_total = 0
 
 doc_paths = [p for p in files if files[p].name.endswith(".md")]
-sess_files = []
-if sessions:
-    sess_files = [e.path for e in os.scandir(sessions) if e.is_file(follow_symlinks=False) and e.name.endswith(".md") and not e.name.startswith("_")]
+def scan(d):
+    try:
+        return sorted(os.scandir(d), key=lambda e: e.name)
+    except OSError:
+        print("SKIP unreadable %s" % d)
+        return []
+
+
+def session_dirs():
+    if not sessions:
+        return []
+    out = [(sessions, "")]
+    for y in scan(sessions):
+        if not (re.fullmatch(r"\d{4}", y.name) and y.is_dir(follow_symlinks=False)):
+            continue
+        for m in scan(y.path):
+            if re.fullmatch(r"\d{2}", m.name) and m.is_dir(follow_symlinks=False):
+                out.append((m.path, y.name + "/" + m.name))
+    return out
+
+
+sess_dirs = session_dirs()
+sess_files = [e.path for d, _ in sess_dirs for e in scan(d)
+              if e.is_file(follow_symlinks=False) and e.name.endswith(".md") and not e.name.startswith("_")]
+print("sessions: scanning %d folders, %d notes" % (len(sess_dirs), len(sess_files)), file=sys.stderr)
 aa_files = [e.path for e in os.scandir(root) if e.is_file(follow_symlinks=False) and e.name.startswith("auto-arm-status-") and e.name.endswith(".md")]
 
 plan_ctx = None
 k1_ok = True
 try:
     held_set = sweep_held()
-    slugs.update(slug_map(sorted(doc_paths) + sorted(sess_files) + sorted(aa_files)))
+    slugs.update(slug_map(sorted(doc_paths) + sorted(aa_files)))
+    slugs.update((p, queue_slug(p)) for p in sess_files)
 except Unreadable as u:
     k1_ok = False
     say_unreadable(u.check)
@@ -1077,40 +1114,56 @@ def process_group(g):
 
 
 def locked(p):
-    s = slugs.get(p)
-    return s is not None and os.path.isdir(lockdir(s))
+    return os.path.isdir(lockdir(slugs.get(p) or queue_slug(p)))
 
 
-def plan_flat(d, days_n, dst_root, reason, pat):
+planned_dst = set()
+
+
+def plan_flat(d, days_n, dst_root, reason, pat, sub="", tr=None):
     if not d or not k1_ok:
         return
-    tr = tracked_set(d)
+    if tr is None:
+        tr = tracked_set(d)
     if tr is None:
         say_unreadable("git")
         return
-    for e in sorted(os.scandir(d), key=lambda e: e.name):
+    for e in scan(d):
         if not e.is_file(follow_symlinks=False) or not pat(e.name):
             continue
         if locked(e.path):
             print("SKIP locked %s" % e.path)
             counts["locked"] += 1
             continue
-        if (clock() - os.stat(e.path).st_mtime) / 86400.0 <= int(days_n):
+        try:
+            mtime = os.stat(e.path).st_mtime
+        except OSError:
+            print("SKIP unreadable %s" % e.path)
+            continue
+        if (clock() - mtime) / 86400.0 <= int(days_n):
             counts["young"] += 1
             continue
-        dst = os.path.join(dst_root, month_of(os.stat(e.path).st_mtime))
-        if e.name not in tr:
+        dst = os.path.join(dst_root, month_of(mtime))
+        target = os.path.join(dst, e.name)
+        if os.path.join(sub, e.name) not in tr:
             print("SKIP untracked %s" % e.path)
             counts["untracked"] += 1
-        elif os.path.lexists(os.path.join(dst, e.name)):
+        elif os.path.lexists(target) or target in planned_dst:
             print("SKIP clash %s" % e.path)
             counts["clash"] += 1
         else:
+            planned_dst.add(target)
             moves.append((e.path, dst, reason, "-"))
 
 
-plan_flat(sessions, sdays, os.path.join(sessions, "_archive") if sessions else "", "session-aged",
-          lambda n: n.endswith(".md") and not n.startswith("_"))
+if sessions and k1_ok:
+    sess_tracked = tracked_set(sessions)
+    if sess_tracked is None:
+        say_unreadable("git")
+    else:
+        for d, sub in sess_dirs:
+            plan_flat(d, sdays, os.path.join(sessions, "_archive"), "session-aged",
+                      lambda n: n.endswith(".md") and not n.startswith("_"), sub, sess_tracked)
 plan_flat(root, adays, os.path.join(root, "archive", "auto-arm-status"), "auto-arm-aged",
           lambda n: n.startswith("auto-arm-status-") and n.endswith(".md"))
 
@@ -1118,10 +1171,11 @@ if not apply:
     print_dry_lines()
 for src, dst, reason, ticket in moves:
     moved_map[src] = os.path.join(dst, os.path.basename(src))
-    print("MOVE %s -> %s/" % (src, dst + "/"))
+    print("MOVE %s -> %s/ reason=%s" % (src, dst + "/", reason))
 print("top-level: now=%d projected=%d" % (top_count, projected))
 
 n_moved = 0
+n_sessions = 0
 if apply:
     if bucket_pass:
         recover_unindexed()
@@ -1178,16 +1232,19 @@ if apply:
             if n != s:
                 write(dst, n)
     n_moved += len(flat_done)
+    n_sessions = sum(1 for m in moves if m[0] in flat_done and m[2] == "session-aged")
+    n_moved -= n_sessions
     after = len(os.listdir(bucket))
     print("top-level: after=%d" % after)
 
 mode = "apply" if apply else "dry-run"
 verb = "moved" if apply else "would-move"
 if not apply:
-    n_moved = len(moved_map)
+    n_sessions = sum(1 for m in moves if m[2] == "session-aged")
+    n_moved = len(moved_map) - n_sessions
 pin_text = " ".join("%s=%d" % (k, pin_counts[k]) for k in sort_pins(pin_counts))
-print("librarian: %s %s=%d kept=%d%s skipped(busy=%d locked=%d young=%d untracked=%d clash=%d%s) failed=%d"
-      % (mode, verb, n_moved, kept_total, " pins(%s)" % pin_text if pin_text else "", counts["busy"], counts["locked"], counts["young"],
+print("librarian: %s %s=%d session-notes=%d kept=%d%s skipped(busy=%d locked=%d young=%d untracked=%d clash=%d%s) failed=%d"
+      % (mode, verb, n_moved, n_sessions, kept_total," pins(%s)" % pin_text if pin_text else "", counts["busy"], counts["locked"], counts["young"],
          counts["untracked"], counts["clash"], " uncited=%d" % counts["uncited"] if cited_dir else "", failed))
 sys.exit(1 if failed else 0)
 PY

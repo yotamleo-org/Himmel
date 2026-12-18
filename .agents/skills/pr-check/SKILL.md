@@ -109,7 +109,7 @@ lone, unwrapped `"$HIMMEL_REPO/`-prefixed operand entirely, because
 `$HIMMEL_REPO` is anchor-controlled, never branch-controlled. **The literal's
 TEXT shape alone is not what makes this safe**: an
 unset or empty `HIMMEL_REPO` at the guard's own runtime would let this call
-resolve to a root-relative, user-plantable path (the Git Bash hazard below).
+resolve to a root-relative path (the empty-`HIMMEL_REPO` hazard below).
 The guard additionally checks its own actual `HIMMEL_REPO` value (non-empty,
 absolute, containing `scripts/cr/pr-check-step0.sh`) before honouring the
 exemption, denying with a remedy otherwise — this fence is safe because the
@@ -223,15 +223,13 @@ var gets. **Do not "simplify" the `| grep .` back out.** Without it, the
 `if` branch is taken with `himmel_repo=""`, and `bash
 "$himmel_repo/scripts/cr/pr-check-context.sh"` collapses to `bash
 "/scripts/cr/pr-check-context.sh"` — an absolute path with no leading
-directory. Under Git Bash on Windows that resolves to
-`C:\scripts\cr\pr-check-context.sh`, a location an ORDINARY user can create
-without admin rights: a file planted there would execute AS THE TRUSTED
-ENTRY POINT, ahead of every anchor/lane check that exists to refuse
-untrusted code — no in-script defense can help, because the wrong script is
-what ran. (On a POSIX host with nothing at `/scripts/cr/...` the old form
-merely failed with `bash: /scripts/cr/pr-check-context.sh: No such file or
-directory`, rc=127 — that was documented at the time as "fail-closed," but it
-was only an accident of an empty filesystem, not a property of the fence.)
+directory. A file planted there would execute AS THE TRUSTED ENTRY POINT,
+ahead of every anchor/lane check that exists to refuse untrusted code — no
+in-script defense can help, because the wrong script is what ran. (With
+nothing at `/scripts/cr/...` the old form merely failed with `bash:
+/scripts/cr/pr-check-context.sh: No such file or directory`, rc=127 — that was
+documented at the time as "fail-closed," but it was only an accident of an
+empty filesystem, not a property of the fence.)
 `pr-check-context.sh` also carries its own defensive unset/empty check,
 covering every OTHER entry path (a direct invocation, a test harness) this
 fence-level guard does not gate. Remedy either way: adopt/setup wires
@@ -244,8 +242,8 @@ its OWN process environment (never re-derived from cwd or a file the repo
 under review supplies — a crafted repo can contain its
 own `scripts/cr/critic-panel.sh`, or bake any path into its own `pre-push`
 hook), then compares the cwd's git-common-dir against `$HIMMEL_REPO/.git` by
-inode (`test -ef`, so a trailing slash, symlink, slash style or Windows
-casing cannot misclassify it) to resolve the same two lanes the old inline
+inode (`test -ef`, so a trailing slash, symlink or slash style
+cannot misclassify it) to resolve the same two lanes the old inline
 fence used to: **himmel lane** (match) — `himmel_dir` keeps its own
 `--show-toplevel`, deliberately NOT `$HIMMEL_REPO`, so a branch's `/pr-check`
 runs THAT branch's `scripts/cr/` (resolving to the primary would make a

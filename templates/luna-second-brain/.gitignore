@@ -101,3 +101,8 @@ handovers/**/verdicts/*/scratch/
 # (RESULT.md, README.md, DISPOSITIONS.md) beside the copy; only a directory named
 # exactly station-copy is ignored, so an ordinary note stays visible.
 **/station-copy/
+
+# Your own overrides: an upgrade never writes them, git never tracks them.
+/CLAUDE.local.md
+/scripts/**/*.local
+/scripts/**/*.local.*

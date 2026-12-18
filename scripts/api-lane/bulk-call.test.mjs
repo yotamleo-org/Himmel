@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, linkSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -23,6 +23,7 @@ mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
 process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
+const FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0 ? 'flock' : join(HERE, '../lib/flock-fallback/flock');
 let nextId = process.pid * 10;
 
 const STUB = `#!/bin/bash
@@ -316,7 +317,7 @@ test('--cancel keeps the settle alive when the call already ended and the TERM l
   const mark = join(f.dir, 'post-call');
   const groupPidFile = join(f.dir, 'group-sentinel.pid');
   mkdirSync(post);
-  writeFileSync(join(post, 'node'), `#!/bin/bash\nif [[ " $* " == *outcome.mjs* ]]; then\n  hold='setTimeout(() => {}, 60000)'\n  "${process.execPath}" -e "$hold" >/dev/null 2>&1 &\n  tree_sentinel=$!\n  ( "${process.execPath}" -e "$hold" >/dev/null 2>&1 & echo $! > "${groupPidFile}" )\n  group_sentinel=$(cat "${groupPidFile}")\n  : > "${mark}"\n  wait $tree_sentinel\n  for _ in $(seq 1200); do\n    st=$(cut -d' ' -f3 /proc/$group_sentinel/stat 2>/dev/null) || break\n    [ -n "$st" ] && [ "$st" != Z ] || break\n    sleep 0.05\n  done\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  writeFileSync(join(post, 'node'), `#!/bin/bash\nif [[ " $* " == *outcome.mjs* ]]; then\n  hold='setTimeout(() => {}, 60000)'\n  "${process.execPath}" -e "$hold" >/dev/null 2>&1 &\n  tree_sentinel=$!\n  ( "${process.execPath}" -e "$hold" >/dev/null 2>&1 & echo $! > "${groupPidFile}" )\n  group_sentinel=$(cat "${groupPidFile}")\n  : > "${mark}"\n  wait $tree_sentinel\n  for _ in $(seq 1200); do\n    st=$(ps -o stat= -p $group_sentinel 2>/dev/null | cut -c1)\n    [ -n "$st" ] && [ "$st" != Z ] || break\n    sleep 0.05\n  done\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const env = { ...f.env, PATH: `${post}:${f.env.PATH}` };
   const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
@@ -328,6 +329,52 @@ test('--cancel keeps the settle alive when the call already ended and the TERM l
   assert.equal(await closed, 3);
   assert.equal(f.read(out.trim()).status, 'CANCELLED');
   assert.equal(Object.values(f.ledger().accounts.A.jobs)[0].status, 'settled');
+});
+
+test('a symlink, FIFO or directory at the lock path is refused, never opened', () => {
+  for (const kind of ['symlink', 'fifo', 'directory']) {
+    const f = fixture();
+    const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+    const target = join(f.dir, 'victim');
+    writeFileSync(target, 'keep me\n');
+    if (kind === 'symlink') symlinkSync(target, lock);
+    else if (kind === 'fifo') assert.equal(spawnSync('mkfifo', [lock]).status, 0);
+    else mkdirSync(lock);
+    const r = spawnSync('bash', [BRIDGE, ...f.args], { env: f.env, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+    assert.equal(r.status, 2, `${kind}: ${r.stderr}`);
+    assert.match(r.stderr, /lock path/, kind);
+    assert.equal(readFileSync(target, 'utf8'), 'keep me\n', kind);
+    assert.equal(f.called(), false, kind);
+    rmSync(lock, { recursive: true, force: true });
+  }
+});
+
+test('a hard link at the lock path is opened without truncating its other name', () => {
+  const f = fixture();
+  const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+  const target = join(DISK, `victim-${f.id}`);
+  writeFileSync(target, 'keep me\n');
+  linkSync(target, lock);
+  const r = spawnSync('bash', [BRIDGE, ...f.args], { env: f.env, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(target, 'utf8'), 'keep me\n');
+});
+
+test('the call does not inherit the task lock: it frees as soon as the parent is killed', async () => {
+  const f = fixture();
+  writeFileSync(f.p.hold, '');
+  const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: 'ignore' });
+  try {
+    const closed = new Promise((res) => child.on('close', res));
+    await Promise.race([seen(f.dir, f.p.log), closed]);
+    assert.equal(f.called(), true);
+    child.kill('SIGKILL');
+    await closed;
+    const probe = spawnSync('bash', ['-c', 'exec 9<"$1"; "$2" -n 9', '_', join(SCRATCH, `bulk-${f.id}.lock`), FLOCK]);
+    assert.equal(probe.status, 0, 'the orphaned call still holds the lock');
+  } finally {
+    rmSync(f.p.hold, { force: true });
+  }
 });
 
 test('the same task id cannot run twice at once', async () => {
@@ -366,20 +413,170 @@ test('--cancel never signals a reused pid: a stale pid file with a free lock is 
   assert.ok(alive, 'the unrelated process was signalled');
 });
 
-test('--cancel signals only the process that holds the task lock, not a pid the pid file merely names', async () => {
+const seen = (dir, path) => new Promise((r) => {
+  const w = watch(dir, () => { if (existsSync(path)) { w.close(); r(); } });
+  if (existsSync(path)) { w.close(); r(); }
+});
+
+test('--cancel stops the real lock holder and never signals the pid in the pid file, even one with the lock file open', async () => {
   const f = fixture();
-  const bystander = spawn('sleep', ['30'], { stdio: 'ignore' });
-  const holder = spawn('flock', [join(SCRATCH, `bulk-${f.id}.lock`), 'sleep', '30'], { stdio: 'ignore', detached: true });
-  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
-  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
-  await new Promise((r) => setTimeout(r, 500));
-  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
-  const alive = spawnSync('kill', ['-0', String(bystander.pid)]).status === 0;
-  bystander.kill('SIGKILL');
-  process.kill(-holder.pid, 'SIGKILL');
+  writeFileSync(f.p.hold, '');
+  const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env: { ...f.env, STUB_HOLD: f.p.hold }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  const closed = new Promise((res) => child.on('close', (code) => res(code)));
+  let bystander;
+  try {
+    await Promise.race([closed, seen(f.dir, f.p.log)]);
+    assert.ok(existsSync(f.p.log), 'the call never started');
+    await Promise.race([closed, seen(join(SCRATCH, `bulk-${f.id}`), join(SCRATCH, `bulk-${f.id}`, 'pid'))]);
+    bystander = spawn('bash', ['-c', 'exec 9<"$1"; echo up; exec cat', '_', join(SCRATCH, `bulk-${f.id}.lock`)], { stdio: ['pipe', 'pipe', 'ignore'] });
+    await new Promise((r) => bystander.stdout.once('data', r));
+    writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
+    const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    assert.equal(await closed, 3);
+    assert.equal(f.read(out.trim()).status, 'CANCELLED');
+    const survived = await new Promise((r) => {
+      bystander.once('exit', () => r(false));
+      bystander.stdout.once('data', () => r(true));
+      bystander.stdin.on('error', () => {});
+      bystander.stdin.write('ping\n');
+    });
+    assert.ok(survived, 'the process named by the pid file was signalled');
+  } finally {
+    bystander?.kill('SIGKILL');
+    rmSync(f.p.hold, { force: true });
+    child.kill('SIGTERM');
+  }
+});
+
+test('task id foo.lock is refused, so it never removes the live lock of task foo', async () => {
+  const f = fixture();
+  const lock = join(SCRATCH, `bulk-${f.id}.lock`);
+  const holder = spawn(FLOCK, [lock, 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  try {
+    await new Promise((r, fail) => {
+      holder.stdout.once('data', r);
+      holder.once('close', () => fail(new Error('the lock holder exited before holding the lock')));
+    });
+    for (const id of [`${f.id}.lock`, `${f.id}.LOCK`]) {
+      const r = f.run(f.args.map((a) => (a === f.id ? id : a)));
+      assert.equal(r.status, 2, `${id}: ${r.stderr}`);
+      assert.equal(spawnSync(FLOCK, ['-n', lock, 'true']).status, 1, `${id}: the live lock of ${f.id} was lost`);
+      assert.equal(spawnSync('bash', [BRIDGE, '--cancel', id], { env: f.env }).status, 2, `--cancel ${id}`);
+    }
+    assert.equal(f.called(), false);
+  } finally {
+    try { process.kill(-holder.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+  }
+});
+
+test('--cancel refuses a FIFO, a file or a symlink already at the cancel request path, without blocking', async () => {
+  const f = fixture();
+  const holder = spawn(FLOCK, [join(SCRATCH, `bulk-${f.id}.lock`), 'sh', '-c', 'echo held; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  try {
+    await new Promise((r, fail) => {
+      holder.stdout.once('data', r);
+      holder.once('close', () => fail(new Error('the lock holder exited before holding the lock')));
+    });
+    mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
+    writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'run.id'), 'run-1\n');
+    const req = join(SCRATCH, `bulk-${f.id}`, 'cancel.run-1');
+    const plant = {
+      fifo: () => assert.equal(spawnSync('mkfifo', [req]).status, 0),
+      file: () => writeFileSync(req, ''),
+      'symlink to a directory': () => symlinkSync(f.dir, req),
+    };
+    for (const [kind, make] of Object.entries(plant)) {
+      make();
+      const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env, encoding: 'utf8', timeout: 20000 });
+      assert.equal(c.status, 3, `${kind}: ${c.stderr}`);
+      assert.match(c.stderr, /cannot request cancel/, kind);
+      rmSync(req);
+    }
+  } finally {
+    try { process.kill(-holder.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+  }
+});
+
+test('--cancel aimed at one run never cancels a same-id run that starts between the lock probe and the request', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'retry-flock');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  writeFileSync(join(work, 'run.id'), 'run-1\n');
+  writeFileSync(join(bin, 'flock'), `#!/bin/sh\necho run-2 > '${join(work, 'run.id')}'\nexit 1\n`, { mode: 0o700 });
+  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
   assert.equal(c.status, 3, c.stderr);
-  assert.match(c.stderr, /not the lock holder/);
-  assert.ok(alive, 'the pid named by the pid file was signalled');
+  assert.match(c.stderr, /already finishing/);
+  assert.equal(existsSync(join(work, 'cancel.run-2')), false);
+});
+
+test('--cancel with the lock held and no run id (starting or finishing) refuses and leaves no request', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'held-flock');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  writeFileSync(join(bin, 'flock'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
+  assert.equal(c.status, 3, c.stderr);
+  assert.match(c.stderr, /has no active run/);
+  assert.deepEqual(readdirSync(work), []);
+});
+
+test('a cancel after the publish commit point is refused, never reported as sent', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'publish-bin');
+  const said = join(f.dir, 'late-cancel');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\nif [[ " $* " == *"bulk-result.mjs artifact "* ]]; then bash '${BRIDGE}' --cancel ${f.id} >'${said}' 2>&1; echo "rc=$?" >>'${said}'; fi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = f.run(f.args, { PATH: `${bin}:${f.env.PATH}` });
+  assert.equal(r.art.status, 'OK', r.stderr);
+  assert.match(readFileSync(said, 'utf8'), /has no active run\nrc=3/);
+});
+
+test('a cancel that lands before dispatch never starts the call', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'early-bin');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cat'), `#!/bin/bash\n[ "$1" != '${f.p.cls}' ] || mkdir "${work}/cancel.$(/bin/cat '${work}/run.id')"\nexec /bin/cat "$@"\n`, { mode: 0o700 });
+  const r = f.run(f.args, { PATH: `${bin}:${f.env.PATH}` });
+  assert.equal(r.art?.status, 'CANCELLED', r.stderr);
+  assert.ok(!f.called(), 'the call was started');
+});
+
+test('a cancel that lands while the result is parsed publishes CANCELLED and no sites', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'parse-bin');
+  const work = join(SCRATCH, `bulk-${f.id}`);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\n[[ " $* " != *"bulk-result.mjs parse "* ]] || mkdir "${work}/cancel.$(cat '${work}/run.id')"\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = f.run(f.args, { PATH: `${bin}:${f.env.PATH}` });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'CANCELLED');
+  assert.deepEqual(r.art.sites, []);
+});
+
+test('--cancel refuses when the lock probe itself fails, and leaves no cancel request', () => {
+  const f = fixture();
+  const bin = join(f.dir, 'broken-flock');
+  mkdirSync(bin);
+  mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
+  writeFileSync(join(SCRATCH, `bulk-${f.id}.lock`), '');
+  writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'run.id'), 'run-1\n');
+  for (const rc of [2, 127]) {
+    writeFileSync(join(bin, 'flock'), `#!/bin/sh\nexit ${rc}\n`, { mode: 0o700 });
+    const c = spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: { ...f.env, PATH: `${bin}:${f.env.PATH}` }, encoding: 'utf8' });
+    assert.equal(c.status, 3, c.stderr);
+    assert.match(c.stderr, new RegExp(`cannot probe lock for task .*rc=${rc}`));
+    assert.equal(existsSync(join(SCRATCH, `bulk-${f.id}`, 'cancel.run-1')), false);
+  }
 });
 
 test('trusted dispatch: a console worker or relay cannot cancel a running call either', async () => {
@@ -634,7 +831,44 @@ test('gemini batch kind: a request that failed, or a site naming another request
   }
 });
 
-test('a non-Claude OK with an empty sites list says its sites are unverified and nothing was checked', () => withProvider(PROVIDERS[0], { text: JSON.stringify({ sites: [] }) }, async (p) => {
+function fdSpy(f) {
+  const bin = join(f.dir, 'fd-spy');
+  const leaks = join(f.dir, 'leaks');
+  mkdirSync(bin);
+  for (const name of ['cat', 'chmod', 'date', 'head', 'mkdir', 'node', 'pgrep', 'rm', 'sed', 'sleep', 'tail']) {
+    const real = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(bin, name), `#!/bin/bash\n[ ! /dev/fd/9 -ef '${join(SCRATCH, `bulk-${f.id}.lock`)}' ] || echo "${name} $*" >> '${leaks}'\nexec '${real}' "$@"\n`, { mode: 0o700 });
+  }
+  return { PATH: `${bin}:${process.env.PATH}`, leaked: () => (existsSync(leaks) ? readFileSync(leaks, 'utf8') : '') };
+}
+
+test('no command the bridge runs inherits the task lock: single, refused, cancelled and batch calls', async () => {
+  for (const extra of [{}, { HIMMEL_API_ACCOUNT: 'E' }]) {
+    const f = fixture();
+    const spy = fdSpy(f);
+    f.run(f.args, { ...extra, PATH: spy.PATH });
+    assert.equal(spy.leaked(), '', JSON.stringify(extra));
+  }
+  const f = fixture();
+  const spy = fdSpy(f);
+  writeFileSync(f.p.hold, '');
+  const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env: { ...f.env, PATH: spy.PATH, STUB_HOLD: f.p.hold, STUB_IGNORE_TERM: '1' }, stdio: 'ignore' });
+  const closed = new Promise((res) => child.on('close', res));
+  await Promise.race([seen(f.dir, f.p.log), closed]);
+  assert.equal(spawnSync('bash', [BRIDGE, '--cancel', f.id], { env: f.env }).status, 0);
+  await closed;
+  assert.equal(spy.leaked(), '', 'cancel');
+  const p = await providerFixture(BATCH_SPEC);
+  try {
+    p.setResponder(batchResponder([JSON.stringify({ sites: [] }), JSON.stringify({ sites: [] })]));
+    const batchSpy = fdSpy(p);
+    const r = await p.run([...p.args, '--kind', 'batch'], { PATH: batchSpy.PATH });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(batchSpy.leaked(), '', 'batch');
+  } finally { p.close(); }
+});
+
+test('a non-Claude OK with an empty sites list says its sites are unverified and nothing was checked',() => withProvider(PROVIDERS[0], { text: JSON.stringify({ sites: [] }) }, async (p) => {
   const r = await p.run();
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.art.status, 'OK');

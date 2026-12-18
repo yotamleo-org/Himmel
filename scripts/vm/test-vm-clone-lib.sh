@@ -181,7 +181,7 @@ t5() {
                 echo "vbox_py $*" >> "$T5_LOG"
                 case "$1" in *get_forwards*) echo "${FWD:-}" ;; esac
             }
-            SOURCE_VM=ubuntu_new CLONE_NAME=himmel-claudex VBOXMANAGE="$VBOXMANAGE_PATH"
+            SOURCE_VM=ubuntu_new CLONE_NAME=himmel-clone VBOXMANAGE="$VBOXMANAGE_PATH"
             '"$body"'
         ' _ "$REPO_ROOT" 2>&1
 }
@@ -194,8 +194,8 @@ else fail_case "T5a rc=$rc: $out; calls: $(cat "$calls")"; fi
 
 : > "$calls"
 out=$(CLAIMED="2222 2231" t5 'vm_clone_ensure suite-ready-v4 2229; echo "port=$PORT"'); rc=$?
-if [ "$rc" -eq 0 ] && grep -q 'port=2229' <<< "$out" && grep -q 'clonevm ubuntu_new --snapshot suite-ready-v4 --options link --name himmel-claudex' "$calls" \
-   && grep -qE 'ensure_persistent_forward.* himmel-claudex 2229$' "$WORK/vbox-py.log"; then
+if [ "$rc" -eq 0 ] && grep -q 'port=2229' <<< "$out" && grep -q 'clonevm ubuntu_new --snapshot suite-ready-v4 --options link --name himmel-clone' "$calls" \
+   && grep -qE 'ensure_persistent_forward.* himmel-clone 2229$' "$WORK/vbox-py.log"; then
     pass "T5b (R6) a free fixed port is passed to the persistent forward"
 else fail_case "T5b rc=$rc: $out; calls: $(cat "$calls"); py: $(cat "$WORK/vbox-py.log")"; fi
 
@@ -214,7 +214,7 @@ else fail_case "T5d rc=$rc: $out; py: $(cat "$WORK/vbox-py.log")"; fi
 
 : > "$calls"
 out=$(CLAIMED="2222" t5 'vm_clone_ensure suite-ready-v4; echo "port=$PORT"'); rc=$?
-if [ "$rc" -eq 0 ] && grep -q 'port=2299' <<< "$out" && grep -qE 'ensure_persistent_forward.* himmel-claudex 2299$' "$WORK/vbox-py.log"; then
+if [ "$rc" -eq 0 ] && grep -q 'port=2299' <<< "$out" && grep -qE 'ensure_persistent_forward.* himmel-clone 2299$' "$WORK/vbox-py.log"; then
     pass "T5e (R6c) no port argument takes vm_ar_next_ports as before"
 else fail_case "T5e rc=$rc: $out; py: $(cat "$WORK/vbox-py.log")"; fi
 

@@ -662,8 +662,6 @@ mkdir -p "$SLOTS" 2>/dev/null
 fleet_reserved=0
 fleet_api_reserved=0
 fleet_legacy_api_reserved=0
-API_CAP="${HIMMEL_API_MAX_CONCURRENT:-10}"
-is_int "$API_CAP" || API_CAP=10
 _fleet_admitted=0
 _fleet_admit_iters=0
 # shellcheck source=scripts/lib/proc-tree.sh
@@ -821,16 +819,6 @@ if [ "$_fleet_admitted" -eq 0 ]; then
     emit SKIPPED-FLEET
   else
     echo "bank-preflight: not a declared launch (CADENCE_USAGE_LAUNCH unset) — reporting only, not refusing" >&2
-  fi
-elif [ "$LANE" = api ] && [ "$fleet_api_reserved" -ge "$API_CAP" ]; then
-  if [ "${FLEET_CAP_OK:-}" = "1" ]; then
-    echo "bank-preflight: api lane at/over its own cap ($fleet_api_reserved/$API_CAP) — FLEET_CAP_OK bypass in effect (launching shell only), proceeding" >&2
-  elif [ "$LAUNCH_INTENT" = "1" ]; then
-    echo "bank-preflight: api lane at/over its own cap ($fleet_api_reserved/$API_CAP) — skipping worker=$WORKER (HIMMEL_API_MAX_CONCURRENT)" >&2
-    _fleet_release_admit "$SLOTS/.admit"
-    emit SKIPPED-FLEET
-  else
-    echo "bank-preflight: api lane at/over its own cap ($fleet_api_reserved/$API_CAP) — not a declared launch (CADENCE_USAGE_LAUNCH unset), reporting only" >&2
   fi
 elif { [ "$LANE" != api ] || [ -n "${_managed_target:-}" ]; } && [ "$fleet_n" -ge "$FLEET_CAP" ]; then
   if [ "${FLEET_CAP_OK:-}" = "1" ]; then
@@ -1143,8 +1131,12 @@ if is_num "$sd"; then
   } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
   if [ "$_burst_cap" != off ] && ! is_num "$fh" && [ -n "$_burst_base" ] &&
      awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
-    echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
-    emit SKIPPED-BANK "$_burst_base"
+    if [ "$lift" = true ]; then
+      echo "bank-preflight: warning: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — proceeding because usage-lift is active for worker=$WORKER" >&2
+    else
+      echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
+      emit SKIPPED-BANK "$_burst_base"
+    fi
   fi
 fi
 emit PROCEED

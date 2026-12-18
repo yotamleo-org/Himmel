@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # billed-exempt: timeout-table entry names offline hermetic test-claude-api.sh, makes no billed call
 # scripts/ci/run-shell-tests.sh — discover + run himmel's hermetic shell suites.
 #
@@ -203,7 +204,17 @@ chokepoint_seam_guard scripts/ci/run-shell-tests.sh || exit 96
 
 unset CDPATH
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-if [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
+_rst_list_mode=0
+_rst_skip=0
+for _rst_a in "$@"; do
+  if [ "$_rst_skip" -eq 1 ]; then _rst_skip=0; continue; fi
+  case "$_rst_a" in
+    --) break ;;
+    --list) _rst_list_mode=1; break ;;
+    --skip-extra|--changed-since|--pr|--impacted|--only-list|--shard) _rst_skip=1 ;;
+  esac
+done
+if [ "$_rst_list_mode" -eq 0 ] && [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --armed 2>/dev/null; then
   exec bash "$REPO_ROOT/scripts/lib/cgroup-run.sh" --kind suite -- bash "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$@"
 fi
 # shellcheck source=../lib/portable-timeout.sh

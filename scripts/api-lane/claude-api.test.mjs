@@ -9,9 +9,10 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
+const PROC = { skip: !existsSync('/proc/self/stat') && 'managed-fleet runtime needs /proc' };
 
 const [PART, PARTS] = /^([1-9]\d*)\/([1-9]\d*)$/.test(process.env.CLAUDE_API_TEST_PART ?? '')
   ? process.env.CLAUDE_API_TEST_PART.split('/').map(Number) : [1, 1];
@@ -157,7 +158,7 @@ function managedEvidence(f, name, extra = {}) {
   }, null, 2));
 }
 
-test('managed API pause precedes credit, fallback and cap overrides', () => {
+test('managed API pause precedes credit, fallback and cap overrides', PROC, () => {
   const f = fixture();
   const managed = managedFixture(f);
   const r = f.run(f.good, { ...managed, FLEET_CAP_OK: '1', FLEET_CONTROL_HELD: 'true', HIMMEL_API_FALLBACK: 'on' });
@@ -168,7 +169,7 @@ test('managed API pause precedes credit, fallback and cap overrides', () => {
   managedEvidence(f, 'api-paused');
 });
 
-test('managed funded API commits exact ownership and releases it on a terminal call', () => {
+test('managed funded API commits exact ownership and releases it on a terminal call', PROC, () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const r = f.run(f.good, managed);
@@ -195,7 +196,7 @@ async function closeWithin(child, done, ms = 20000) {
   return code;
 }
 
-test('managed API reservation racing pause in another chief refuses before the call', async () => {
+test('managed API reservation racing pause in another chief refuses before the call', PROC, async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const successor = join(f.dir, 'successor.fleet.json');
@@ -228,7 +229,7 @@ test('managed API reservation racing pause in another chief refuses before the c
   }
 });
 
-test('managed API commitment is visible to pause until its terminal call is reaped', async () => {
+test('managed API commitment is visible to pause until its terminal call is reaped', PROC, async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const hold = join(f.dir, 'call-hold');
@@ -256,7 +257,7 @@ test('managed API commitment is visible to pause until its terminal call is reap
   }
 });
 
-test('an API call from inside a live managed worker joins its attempt and leaves it live', () => {
+test('an API call from inside a live managed worker joins its attempt and leaves it live', PROC, () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const writer = join(HIMMEL_REPO, 'scripts/handover/chief-kit/fleet-manifest.sh');
@@ -311,7 +312,7 @@ function pausedAck(f, managed) {
   return JSON.parse(ack.stdout);
 }
 
-test('a managed API call stopped by TERM mid-call leaves no attempt, no slot and a quiescent pause', async () => {
+test('a managed API call stopped by TERM mid-call leaves no attempt, no slot and a quiescent pause', PROC, async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const { code, stub } = await termMidCall(f, managed);
@@ -327,7 +328,7 @@ test('a managed API call stopped by TERM mid-call leaves no attempt, no slot and
   } finally { if (alive(stub)) process.kill(stub, 'SIGKILL'); }
 });
 
-test('a managed API call that ignores TERM and has a subprocess is ended by the KILL and leaves nothing behind', async () => {
+test('a managed API call that ignores TERM and has a subprocess is ended by the KILL and leaves nothing behind', PROC, async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const { code, stub, sub } = await termMidCall(f, managed, { STUB_IGNORE_TERM: '1', STUB_CHILD: '1' });
@@ -341,7 +342,7 @@ test('a managed API call that ignores TERM and has a subprocess is ended by the 
   } finally { for (const p of [stub, sub]) if (p && alive(p)) process.kill(p, 'SIGKILL'); }
 });
 
-test('a managed API call stopped by TERM with a process of its tree that stays in the table leaves the attempt unknown', async () => {
+test('a managed API call stopped by TERM with a process of its tree that stays in the table leaves the attempt unknown', PROC, async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
   const holder = spawn('python3', ['-c', 'import os, time\npid = os.fork()\nif pid == 0:\n    os._exit(0)\nprint(pid, flush=True)\ntime.sleep(600)'], { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -1906,33 +1907,44 @@ test('the child never sees the Admin API org keys', () => {
   assert.match(readFileSync(f.paths.env, 'utf8'), /^org_keys=0$/m);
 });
 
-test('the reservation lives exactly as long as the call, so the api cap bounds real concurrency', async () => {
+test('the api lane has no concurrency cap of its own: the 11th and the 20th held calls are admitted, and a call with no credit is still refused', async () => {
   const f = fixture();
+  f.config.accounts.A.cap_usd = '5.00';
+  f.snapshot.accounts.A.grant_usd = '5.00';
+  f.snapshot.accounts.A.remaining_usd = '5.00';
+  f.save();
   const hold = join(f.dir, 'hold'); writeFileSync(hold, '');
-  const env = { ...f.env, HIMMEL_API_MAX_CONCURRENT: '1', STUB_HOLD: hold };
-  const first = spawn('bash', [LAUNCH, ...f.good], { env, stdio: 'ignore' });
-  const done = new Promise((resolve) => first.on('close', resolve));
-  const release = () => { rmSync(hold, { force: true }); first.kill(); };
-  let second;
+  const slots = f.env.HIMMEL_FLEET_SLOTS;
+  const held = () => (existsSync(slots) ? readdirSync(slots).filter((n) => n.startsWith('claude-api:')) : []);
+  const kids = [];
+  const closed = [];
   try {
-    const until = Date.now() + 15000;
-    const complete = () => existsSync(f.paths.env) && /^resv_pid=\d+$/m.test(readFileSync(f.paths.env, 'utf8'));
-    while (!complete() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-    assert.equal(complete(), true, 'first call never reached the stub');
-    const seen = readFileSync(f.paths.env, 'utf8');
-    const ppid = /^ppid=(\d+)$/m.exec(seen)[1];
-    assert.equal(/^resv_pid=(\d+)$/m.exec(seen)[1], ppid);
-    second = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...env, HIMMEL_API_JOB_ID: 'job-2', CADENCE_USAGE_WORKER: 'inherited-worker' }, encoding: 'utf8', timeout: 30000 });
+    for (let i = 1; i <= 20; i += 1) {
+      const k = spawn('bash', [LAUNCH, ...f.good], { env: { ...f.env, HIMMEL_API_JOB_ID: `job-${i}`, STUB_HOLD: hold }, stdio: ['ignore', 'ignore', 'pipe'] });
+      let err = ''; k.stderr.on('data', (b) => { err += b; });
+      closed.push(new Promise((resolve) => k.on('close', (code) => resolve({ code, err: () => err }))));
+      kids.push(k);
+    }
+    const until = Date.now() + 60000;
+    while (held().length < 20 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(held().length, 20, `only ${held().length} of 20 calls were admitted and held`);
   } finally { rmSync(hold, { force: true }); }
-  assert.equal(second.status, 2);
-  assert.match(second.stderr, /api bank gate said SKIPPED-FLEET/);
-  assert.match(second.stderr, /api lane at\/over its own cap \(1\/1\)/);
-  const timer = setTimeout(release, 20000);
-  assert.equal(await done, 0);
+  const timer = setTimeout(() => kids.forEach((k) => k.kill()), 60000);
+  const results = await Promise.all(closed);
   clearTimeout(timer);
-  assert.deepEqual(readdirSync(env.HIMMEL_FLEET_SLOTS).filter((n) => n.startsWith('claude-api:')), []);
-  const third = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...f.env, HIMMEL_API_MAX_CONCURRENT: '1', HIMMEL_API_JOB_ID: 'job-3' }, encoding: 'utf8' });
-  assert.equal(third.status, 0, third.stderr);
+  for (const r of results) {
+    assert.equal(r.code, 0, r.err());
+    assert.doesNotMatch(r.err(), /own cap|SKIPPED-FLEET/);
+  }
+  assert.deepEqual(held(), []);
+  const g = fixture();
+  g.snapshot.accounts.A.remaining_usd = '0';
+  g.config.enforce_budget = true;
+  g.save();
+  const refused = g.run(g.good, { HIMMEL_API_JOB_ID: 'job-nocredit' });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /api bank gate said SKIPPED-BANK/);
+  assert.equal(g.called(), false);
 });
 
 test('a grant date that does not exist on the calendar is refused, not rolled over', () => {
@@ -3067,6 +3079,16 @@ test('scrub stubs: a tool-free call whose scratch directory falls inside the che
   assert.equal(r.status, 0, r.stderr);
   assert.equal(existsSync(join(co, 'package.json')), false, 'stub left at the checkout root');
   assert.ok(scrubCwds(f)[0].includes('/checkout/sub/claude-api-cwd.'), scrubCwds(f)[0]);
+});
+
+test('a relative or leading-hyphen TMPDIR falls back to the system temp directory', () => {
+  for (const TMPDIR of ['-up.', 'rel']) {
+    const f = fixture();
+    const co = scrubCheckout(f);
+    const r = f.run(f.good, { STUB_SCRUB: '1', TMPDIR }, { cwd: co });
+    assert.equal(r.status, 0, `${TMPDIR}: ${r.stderr}`);
+    assert.ok(isAbsolute(scrubCwds(f)[0]) && scrubCwds(f)[0].includes('/claude-api-cwd.') && !scrubCwds(f)[0].startsWith(co), `${TMPDIR}: ${scrubCwds(f)[0]}`);
+  }
 });
 
 test('scrub stubs: nothing is removed when git cannot say whether the file is tracked', () => {

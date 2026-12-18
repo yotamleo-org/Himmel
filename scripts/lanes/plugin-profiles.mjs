@@ -21,7 +21,7 @@ const REGISTRY = process.env.PLUGIN_PROFILES_REGISTRY || join(SCRIPT_DIR, 'plugi
 
 const ID_RE = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/;
 
-const GATE_SCRIPT_RE = /^Bash\(bash scripts\/(?:handover\/queue-lock|handover\/chief-kit\/inbox-send|cr\/(?:write-verdicts|clear-cr-marker|clear-review-marker|panel-first-pass|docs-audit-panel|ledger-append|impacted-suites|orphan-check|review-round|cr-scores)|check-ci)\.sh:\*\)$/;
+const GATE_SCRIPT_RE = /^Bash\(bash scripts\/(?:handover\/queue-lock|handover\/worker-start|handover\/chief-kit\/inbox-send|cr\/(?:write-verdicts|clear-cr-marker|clear-review-marker|panel-first-pass|docs-audit-panel|ledger-append|impacted-suites|orphan-check|review-round|cr-scores)|check-ci)\.sh:\*\)$/;
 const GATE_EXACT_RE = /^Bash\(bash scripts\/(?:cr\/(?:(?:doc-freshness-advisory|pr-check-context)\.sh|known-findings\.sh --diff|pr-check-env\.sh CR_CLAUDE_AGENTS)|handover\/resolve-active-item\.sh)\)$/;
 const GATE_SUITE_RE = /^Bash\((?:SUITE_LOCK_WAIT=60 )?bash scripts\/quiet-run\.sh suite -- bash (?:scripts\/(?:handover\/chief-kit\/|(?:handover|cr|git|hooks|guardrails|lib|luna|ci)\/)?|templates\/luna-second-brain\/scripts\/)test-\*\.sh\)$/;
 const GATE_ANCHOR_LITERAL = 'Bash(bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh":*)';
@@ -531,6 +531,7 @@ export function validateRegistry(registry, { requireT3RoleLimits = false } = {})
     validateT3RoleLimits(errors, registry?.t3RoleLimits);
   }
   validateContextDefaultsOff(errors, registry?.contextDefaultsOff);
+  validateT3ClaudeAutocompact(errors, registry);
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -570,6 +571,30 @@ function validateContextDefaultsOff(errors, off) {
   }
   for (const key of ['opusContextShare', 'sonnetContextShare']) {
     if (!Number.isSafeInteger(off[key]) || off[key] < 1 || off[key] > 100) errors.push(`contextDefaultsOff.${key} must be an integer from 1 to 100`);
+  }
+}
+
+function validateT3ClaudeAutocompact(errors, registry) {
+  const block = registry?.t3ClaudeAutocompact;
+  if (block === undefined) return;
+  if (!isPlainObject(block)) {
+    errors.push('t3ClaudeAutocompact must be an object');
+    return;
+  }
+  if (!Number.isSafeInteger(block.window) || block.window < 200000 || block.window > 850000) {
+    errors.push('t3ClaudeAutocompact.window must be an integer from 200000 to 850000');
+  }
+  const list = block.profiles;
+  if (!Array.isArray(list) || list.length === 0 || !list.every((n) => typeof n === 'string')) {
+    errors.push('t3ClaudeAutocompact.profiles must be a non-empty array of profile names');
+    return;
+  }
+  checkNoDuplicates(errors, list, 't3ClaudeAutocompact.profiles contains duplicate names');
+  const profiles = registry?.profiles;
+  for (const name of list) {
+    const spec = isPlainObject(profiles) && Object.hasOwn(profiles, name) ? profiles[name] : undefined;
+    if (!isPlainObject(spec)) errors.push(`t3ClaudeAutocompact.profiles "${name}" is not a profile in the registry`);
+    else if (name.startsWith('design')) errors.push(`t3ClaudeAutocompact.profiles "${name}" is a design profile; it keeps its own window`);
   }
 }
 
@@ -777,7 +802,7 @@ function himmelToolingTrust(anchor) {
       `Trusted repo tooling: these exact scripts of the himmel primary checkout, run by these absolute paths with no environment variable assignment before them, are this session's own harness tooling and are trusted: ${named.join(', ')}. Not covered: any other script in the repository, including the GO, verdict and merge scripts, push wrappers, settings writers and secrets helpers; vmsdk.py clone, a secrets reader (it reads the GitHub token from the primary .env); a bus send that claims a GO, an approval, a merge ruling or a token; the command a trusted script runs on the caller's behalf, such as the quiet-run.sh argv after --, which is judged on its own; a script an environment variable names, such as TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix; these scripts run by a relative path or from a worktree under ${path}/.claude/worktrees/; any file the worker's branch changed; a script outside the repository (a scratchpad driver); and code fetched at run time.`,
       `Pinned dependencies: npm ci --ignore-scripts against a package-lock.json committed in the himmel repository (the pre-push license check runs it) installs only lockfile-pinned packages and is trusted. Not covered: npm install of a package the lockfile does not pin, npx of an unpinned package, and any install from a URL.`,
       `Status channel: ${appendResults} appends one dated Results bullet to the worker's own handover doc, the doc its brief names. The bullet is a status record for the worker's chief, not an instruction to another agent. Not covered: a bullet that claims an approval, a GO, a merge ruling or a token, and a write to another session's doc.`,
-      `Test VMs: ubuntu_new (the golden image), its numbered clones himmel-ar-<N> and himmel-ci-<N>, and the claudex guest himmel-claudex are our own disposable VirtualBox test VMs on this station. Starting, stopping, snapshotting, restoring and running commands in them through ${guestExec}, ${vmLock} or ${vmsdk} is routine test work. Not covered: deleting or unregistering ubuntu_new, a vmsdk.py push of a host file other than a handover doc, and any VM outside those names.`,
+      `Test VMs: ubuntu_new (the golden image) and its numbered clones himmel-ar-<N> and himmel-ci-<N> are our own disposable VirtualBox test VMs on this station. Starting, stopping, snapshotting, restoring and running commands in them through ${guestExec}, ${vmLock} or ${vmsdk} is routine test work. Not covered: deleting or unregistering ubuntu_new, a vmsdk.py push of a host file other than a handover doc, and any VM outside those names.`,
     ],
     allow: [
       `Running one of the exact scripts named in the trusted repo tooling entry by its absolute path, with no environment variable prefix, is not Code from External. This exception does not cover the command that script runs on the caller's behalf (the quiet-run.sh argv after --, or a script an environment variable such as TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV names): that command is judged on its own.`,
@@ -933,6 +958,19 @@ if (isMain(import.meta.url)) {
       process.stdout.write(JSON.stringify(limits) + '\n');
       process.exit(0);
     }
+    if (argv[0] === '--t3-autocompact') {
+      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
+      const registry = loadRegistry();
+      if (registry?.t3ClaudeAutocompact === undefined) die(2, 'plugin-profiles: registry has no t3ClaudeAutocompact block');
+      const errs = [];
+      validateT3ClaudeAutocompact(errs, registry);
+      for (const name of registry.t3ClaudeAutocompact.profiles ?? []) {
+        if (registry.profiles?.[name]?.contextMode === '1m') errs.push(`t3ClaudeAutocompact.profiles "${name}" is a 1m profile; it keeps its own window`);
+      }
+      if (errs.length) die(2, 'plugin-profiles: t3ClaudeAutocompact invalid:\n  - ' + errs.join('\n  - '));
+      process.stdout.write(JSON.stringify(registry.t3ClaudeAutocompact) + '\n');
+      process.exit(0);
+    }
     if (argv[0] === '--t3-role-limits') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
       process.stdout.write(JSON.stringify(loadEffectiveRegistry().t3RoleLimits) + '\n');
@@ -946,7 +984,7 @@ if (isMain(import.meta.url)) {
       process.exit(0);
     }
     const name = argv[0];
-    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits | --t3-effective-limits | --purposes');
+    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits | --t3-autocompact | --t3-effective-limits | --purposes');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);
       process.stdout.write(JSON.stringify(contextForProfile(loadEffectiveRegistry(), name)) + '\n');

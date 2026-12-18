@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: with a find that has no -printf and a realpath that has no -m (the BSD forms), silent-worker-act still quotes a silent worker's last words and chief-wait still accepts a console inbox.
-# not-shown: a real macOS userland; the two BSD limits are simulated by PATH shims on Linux
-# not-shown: the changed test suites and their head, paste, grep, awk and wc forms
+# evidence: with a find that has no -printf, a realpath that has no -m and a head that refuses a negative line count (the BSD forms), silent-worker-act still quotes a silent worker's last words, chief-wait still accepts a console inbox, and install-plugins and uninstall-plugins still print their --help text.
+# not-shown: a real macOS userland (the three BSD limits are simulated by PATH shims on Linux) and the changed test suites with their paste, grep, awk and wc forms
+# mutate: scripts/machine-setup/install-plugins.sh:75
 set -u
 
 src="$PWD/scripts/handover/chief-kit"
@@ -26,7 +26,13 @@ cat > "$w/shim/realpath" <<EOF
 [ "\${1:-}" != -m ] || { echo "realpath: illegal option -- m" >&2; exit 1; }
 exec "$rp_bin" "\$@"
 EOF
-chmod +x "$w/shim/find" "$w/shim/realpath"
+hd_bin="$(command -v head)"
+cat > "$w/shim/head" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = -n ]; then case "\${2:-}" in -*) echo "head: illegal line count -- \$2" >&2; exit 1 ;; esac; fi
+exec "$hd_bin" "\$@"
+EOF
+chmod +x "$w/shim/find" "$w/shim/realpath" "$w/shim/head"
 export HOME="$w/home" PATH="$w/shim:$PATH"
 bad=""
 
@@ -69,6 +75,16 @@ case "$rc:$out" in
     0:*ticks=0*) ;;
     *) bad="$bad inbox-refused" ;;
 esac
+
+echo "== the installers' --help, on a head with no negative count"
+for f in install-plugins.sh uninstall-plugins.sh; do
+    rc=0
+    out="$(bash "$PWD/scripts/machine-setup/$f" --help 2>&1)" || rc=$?
+    case "$rc:$out" in
+        0:*'Exit codes'*) echo "   $f prints its usage" ;;
+        *) echo "   $f --help failed (exit $rc)"; bad="$bad help-$f" ;;
+    esac
+done
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

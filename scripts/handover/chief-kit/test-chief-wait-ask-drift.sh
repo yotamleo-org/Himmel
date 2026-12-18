@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (no '$3' in '$2')" ;; esac; }
@@ -54,7 +55,7 @@ contains 'the wake carries its tick line' "$(cat "$WORK/r1.out")" 'TICK '
 
 if stayed_quiet "$WORK/r2.out" 30; then pass 'a second sample inside the rewake window wakes nothing'; else fail "a second sample inside the rewake window woke or the waiter crashed: $(cat "$WORK/r2.out")"; fi
 
-touch -d '2 hours ago' "$inbox.wait.askdrift"
+touch_at "$(( $(date +%s) - 7200 ))" "$inbox.wait.askdrift"
 if woke "$WORK/r3.out" 60; then pass 'persistent drift wakes again once the rewake window has passed'; else fail 'persistent drift did not wake after the rewake window'; fi
 contains 'the rewake names the row' "$(cat "$WORK/r3.out")" 'WAKE waiting-ask-drift o1'
 

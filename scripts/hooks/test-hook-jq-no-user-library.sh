@@ -104,6 +104,7 @@ scripts/hooks/block-subagent-release-operator.sh	pending	-	-
 scripts/hooks/block-t3code-unwatch-open-pr.sh	pending	-	-
 scripts/hooks/block-tail-pipe-on-gates.sh	pending	-	-
 scripts/hooks/block-terminal-write-fence.sh	pending	-	-
+scripts/hooks/block-unbounded-tmp-walk.sh	pending	-	-
 scripts/hooks/block-unexpanded-file-path.sh	pending	-	-
 scripts/hooks/block-unresolved-cr-merge.sh	pending	-	-
 scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
@@ -188,6 +189,7 @@ scripts/hooks/trigger-cr-on-push.sh	pending	-	-
 scripts/lib/afk-sudo-request	pending	-	-
 scripts/lib/attest-trailers.sh	pending	-	-
 scripts/lib/bash-ast.sh	pre-bash-stash	-	call:bash_ast_positions
+scripts/lib/cgroup-run.sh	pending	-	-
 scripts/lib/chokepoint-seam-guard.sh	pending	-	-
 scripts/lib/ci-green-gate.sh	pending	-	-
 scripts/lib/coderabbit-body-findings.sh	pending	-	-
@@ -227,9 +229,9 @@ scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:120
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create.sh:285
-scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:153
-scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:288
-scripts/handover/chief-kit/ready-check.sh	text	scripts/cr/pr-check-prepublish.sh:301
+scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
+scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
+scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
