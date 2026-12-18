@@ -49,7 +49,7 @@ chmod +x "$w/anchor/bin/gh"
 export ANCHOR="$w/anchor" LOG="$w/log"
 
 git init -q -b feat/x "$w/work" || fail "fixture repo"
-git -C "$w/work" config user.email t@example.invalid
+git -C "$w/work" config user.email t
 git -C "$w/work" config user.name t
 echo a > "$w/work/a.txt"
 git -C "$w/work" add a.txt
