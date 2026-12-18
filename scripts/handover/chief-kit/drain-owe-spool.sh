@@ -20,13 +20,14 @@ done
 
 if [ -z "$SPOOL" ]; then
     # shellcheck source=../../lib/ticket-status.sh
-    SPOOL="$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1; ts_state_dir)/owe-spool.jsonl"
+    state="$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1 && ts_state_dir)" && [ -n "$state" ] || { echo "drain-owe-spool: cannot resolve the state dir" >&2; exit 2; }
+    SPOOL="$state/owe-spool.jsonl"
 fi
 if [ ! -s "$SPOOL" ]; then printf '{"spool_bad": []}\n'; exit 0; fi
 if [ -z "$PROJECT" ]; then
     # shellcheck source=../../lib/jira-project.sh
-    . "$HERE/../../lib/jira-project.sh"
-    PROJECT="$(jira_project_key)"
+    . "$HERE/../../lib/jira-project.sh" || { echo "drain-owe-spool: cannot load jira-project.sh" >&2; exit 2; }
+    PROJECT="$(jira_project_key)" && [ -n "$PROJECT" ] || { echo "drain-owe-spool: cannot resolve the project key" >&2; exit 2; }
 fi
 if [ -z "$ROOT" ]; then
     # shellcheck source=../../lib/handover-path.sh

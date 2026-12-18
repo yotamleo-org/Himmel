@@ -20,7 +20,7 @@ TO="${PS_TIMEOUT:-timeout}"
 command -v "$TO" >/dev/null 2>&1 || TO=""
 bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@"; else "$@"; fi; }
 
-for ps_seam in PS_PRIMARY PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE; do
+for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE; do
     if [ -n "${!ps_seam:-}" ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
         echo "periodic-state: $ps_seam is honoured only under HIMMEL_TEST_FIXTURE=1" >&2
         exit 2

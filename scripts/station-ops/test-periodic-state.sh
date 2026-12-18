@@ -86,19 +86,25 @@ owed_n() { bash "$KIT/owe.sh" list --all --json --bucket "$BUCKET" | python3 -I 
 claims() { python3 -I -c 'import json,sys; print(sum(1 for l in open(sys.argv[1]) if l.strip() and json.loads(l)["kind"] == "claim"))' "$state/owe-spool.jsonl"; }
 check "6 no row before the pass" "$(owed_n)" 0
 run
-contains "6 drain ok" "$out" "drain=ok"
 check "6 the pass claimed the spool row with no tick" "$(claims)" 1
 if [ "$owe_stdin_ok" -eq 1 ]; then
+    contains "6 drain ok" "$out" "drain=ok"
     check "6 the spool row reached owed.jsonl with no tick" "$(owed_n)" 1
     run
     check "6 a re-run adds no second row" "$(owed_n)" 1
 else
-    echo "SKIP - 6 owed.jsonl row count: this host's owe.sh add --metadata-stdin reads an empty stdin (macOS); run on Linux"
+    echo "SKIP - 6 drain=ok and owed.jsonl row count: this host's owe.sh add --metadata-stdin reads an empty stdin (macOS); run on Linux"
 fi
 
 out="$(HIMMEL_TEST_FIXTURE='' bash "$SCRIPT" 2>&1)"; rc=$?
 check "7 seams outside fixture mode are refused" "$rc" 2
 contains "7 the refusal names the seam" "$out" "honoured only under HIMMEL_TEST_FIXTURE=1"
+
+for seam in PS_BUCKET PS_TIMEOUT PS_STATE_DIR PS_CHIEF; do
+    out="$(env -i PATH="$PATH" HOME="$HOME" "$seam=x" bash "$SCRIPT" 2>&1)"; rc=$?
+    check "7 $seam refused outside fixture mode rc" "$rc" 2
+    contains "7 $seam refusal names it" "$out" "periodic-state: $seam is honoured only"
+done
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"
