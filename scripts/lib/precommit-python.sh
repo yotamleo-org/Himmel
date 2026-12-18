@@ -23,7 +23,7 @@ _ppy_from_hook() {
 }
 
 _ppy_from_shebang() {
-    local pc sb rest w py
+    local pc sb rest w py noglob=0
     pc="$(command -v pre-commit 2>/dev/null)" || return 1
     [ -n "$pc" ] && [ -r "$pc" ] || return 1
     IFS= read -r sb < "$pc" 2>/dev/null || return 1
@@ -33,10 +33,11 @@ _ppy_from_shebang() {
     rest="${rest%"${rest##*[![:space:]]}"}"
     case "${rest##*/}" in python*) [ -x "$rest" ] && { _ppy_try "$rest" -I; return; } ;; esac
     py=""
+    case "$-" in *f*) noglob=1 ;; esac
     set -f
     # shellcheck disable=SC2086
     set -- $rest
-    set +f
+    [ "$noglob" = 1 ] || set +f
     case "${1##*/}" in
         env) shift
             for w in "$@"; do
@@ -58,7 +59,7 @@ precommit_python_resolve() {
     for py in \
         "${UV_TOOL_DIR:-$HOME/.local/share/uv/tools}/pre-commit/bin/python" \
         "${PIPX_LOCAL_VENVS:-$HOME/.local/pipx/venvs}/pre-commit/bin/python" \
-        /opt/homebrew/bin/python3; do
+        "${PRECOMMIT_PYTHON_BREW_BIN-/opt/homebrew/bin/python3}"; do
         _ppy_try "$py" -I && return 0
     done
     py="$(command -v python3 2>/dev/null)" || py=""

@@ -528,7 +528,7 @@ repos:
         name: a workflow providing a required check must not cancel a run nothing re-triggers
         language: system
         entry: bash scripts/ci/lint-required-check-cancel.sh --required scripts/ci/check-run-timelines/testdata/rules-main.json
-        files: ^(\.github/workflows/[^/]+\.ya?ml|scripts/ci/lint-required-check-cancel\.sh|scripts/ci/check-run-timelines/testdata/rules-main\.json)$
+        files: ^(\.github/workflows/[^/]+\.ya?ml|scripts/ci/lint-required-check-cancel\.sh|scripts/lib/precommit-python\.sh|scripts/ci/check-run-timelines/testdata/rules-main\.json)$
         stages: [pre-commit]
 
       - id: added-unwired-check

@@ -16,5 +16,5 @@ printf '%s\n' "$out" | grep -E '^(==|  FAIL|precommit-python:)'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the resolver suite failed"
-printf '%s\n' "$out" | grep -q ' passed, 0 failed$' || fail "the suite did not report a clean pass"
+grep -q ' passed, 0 failed$' <<<"$out" || fail "the suite did not report a clean pass"
 echo "EVIDENCE-CLAIM holds"

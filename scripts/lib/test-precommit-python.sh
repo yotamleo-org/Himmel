@@ -30,7 +30,7 @@ mkstub "$T/sysbin/python3" 'exit 1'
 BASEPATH="$T/sysbin"
 
 resolve() {
-    env -i HOME="$T/home" PATH="$1" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" \
+    env -i HOME="$T/home" PATH="$1" PRECOMMIT_PYTHON_BREW_BIN="$T/none" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" \
         PRECOMMIT_PYTHON_HOOK_FILE="${2:-$T/no-hook}" \
         bash -c '. "$1" && precommit_python_resolve && printf "%s\n" "${PRECOMMIT_PY_CMD[*]}"' _ "$LIB" 2>"$T/err"
 }
@@ -56,11 +56,12 @@ mkdir -p "$T/pcsp/with space"
 mkstub "$T/pcsp/with space/python" 'exit 0'
 printf '#!%s/pcsp/with space/python\n' "$T" > "$T/pcsp/pre-commit"; chmod +x "$T/pcsp/pre-commit"
 check "unflagged path with a space" "$(resolve "$T/pcsp:$BASEPATH")" "$T/pcsp/with space/python -I"
-mkdir -p "$T/pcbinary"
-mkstub "$T/pcbinary/pre-commit" 'touch "'"$T"'/ran-binary"'
+mkdir -p "$T/pcbinary" "$T/pcnoshebang"
 printf 'MZ\000\001binary-shim\n' > "$T/pcbinary/pre-commit"; chmod +x "$T/pcbinary/pre-commit"
 check "binary shim is skipped" "$(resolve "$T/pcbinary:$BASEPATH" || echo FAILED)" "FAILED"
-check "binary shim never executed" "$([ -e "$T/ran-binary" ] && echo ran || echo clean)" "clean"
+printf 'touch "%s/ran-binary"; exit 0\n' "$T" > "$T/pcnoshebang/pre-commit"; chmod +x "$T/pcnoshebang/pre-commit"
+check "headerless script is skipped" "$(resolve "$T/pcnoshebang:$BASEPATH" || echo FAILED)" "FAILED"
+check "headerless script never executed" "$([ -e "$T/ran-binary" ] && echo ran || echo clean)" "clean"
 mkdir -p "$T/pcsh"
 printf '#!/bin/sh\nexit 0\n' > "$T/pcsh/pre-commit"; chmod +x "$T/pcsh/pre-commit"
 check "non-python shebang is skipped" "$(resolve "$T/pcsh:$BASEPATH" || echo FAILED)" "FAILED"
@@ -69,28 +70,19 @@ echo "== uv and pipx tool venvs"
 mkdir -p "$T/uv/pre-commit/bin" "$T/pipx/pre-commit/bin"
 cp "$T/python-yaml" "$T/uv/pre-commit/bin/python"
 cp "$T/python-yaml" "$T/pipx/pre-commit/bin/python"
-check "uv venv" "$(env -i HOME="$T/home" PATH="$BASEPATH" UV_TOOL_DIR="$T/uv" PIPX_LOCAL_VENVS="$T/empty" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" bash -c '. "$1" && precommit_python_resolve && echo "${PRECOMMIT_PY_CMD[*]}"' _ "$LIB" 2>/dev/null)" "$T/uv/pre-commit/bin/python -I"
-check "pipx venv" "$(env -i HOME="$T/home" PATH="$BASEPATH" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/pipx" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" bash -c '. "$1" && precommit_python_resolve && echo "${PRECOMMIT_PY_CMD[*]}"' _ "$LIB" 2>/dev/null)" "$T/pipx/pre-commit/bin/python -I"
+check "uv venv" "$(env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" UV_TOOL_DIR="$T/uv" PIPX_LOCAL_VENVS="$T/empty" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" bash -c '. "$1" && precommit_python_resolve && echo "${PRECOMMIT_PY_CMD[*]}"' _ "$LIB" 2>/dev/null)" "$T/uv/pre-commit/bin/python -I"
+check "pipx venv" "$(env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/pipx" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" bash -c '. "$1" && precommit_python_resolve && echo "${PRECOMMIT_PY_CMD[*]}"' _ "$LIB" 2>/dev/null)" "$T/pipx/pre-commit/bin/python -I"
 
 echo "== python3 -P -E user-site fallback"
 mkdir -p "$T/pe"
 mkstub "$T/pe/python3" 'for a in "$@"; do [ "$a" = "-I" ] && exit 1; done; exit 0'
-r="$(resolve "$T/pe:$BASEPATH")"
-if [ "$r" = "$T/pe/python3 -P -E" ] || [ "$(/opt/homebrew/bin/python3 -c 'import yaml' 2>/dev/null; echo $?)" = 0 ]; then
-    check "-I lacks yaml, -P -E has it" "ok" "ok"
-else
-    check "-I lacks yaml, -P -E has it" "$r" "$T/pe/python3 -P -E"
-fi
+check "-I lacks yaml, -P -E has it" "$(resolve "$T/pe:$BASEPATH")" "$T/pe/python3 -P -E"
 
 echo "== fail closed"
 rc=0; resolve "$T/bin:$BASEPATH" >/dev/null || rc=$?
-if [ "$(/opt/homebrew/bin/python3 -c 'import yaml' 2>/dev/null; echo $?)" = 0 ]; then
-    check "no yaml anywhere fails (skipped: Homebrew python has yaml)" "ok" "ok"
-else
-    check "no yaml anywhere fails" "$rc" "1"
-    check "install hint names pyyaml" "$(grep -c 'pip install --user pyyaml' "$T/err")" "1"
-    check "install hint names pre-commit" "$(grep -c 'uv tool install pre-commit' "$T/err")" "1"
-fi
+check "no yaml anywhere fails" "$rc" "1"
+check "install hint names pyyaml" "$(grep -c 'pip install --user pyyaml' "$T/err")" "1"
+check "install hint names pre-commit" "$(grep -c 'uv tool install pre-commit' "$T/err")" "1"
 
 echo "== lint-required-check-cancel under the bare GUI PATH"
 LINT="$HERE/../ci/lint-required-check-cancel.sh"
@@ -104,7 +96,7 @@ else
     printf '#!/bin/sh\nINSTALL_PYTHON=%s\n' "$REALPY" > "$T/hook-real"
     env -i HOME="$T/home" PATH="$BASEPATH" LC_ALL=C PRECOMMIT_PYTHON_HOOK_FILE="$T/hook-real" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
     check "GREEN: non-ASCII workflow parses via hook python under LC_ALL=C" "$?" "0"
-    env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
+    env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>&1
     check "RED: without the hook, bare PATH reports PyYAML missing" "$?" "2"
 fi
 
