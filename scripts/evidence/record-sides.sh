@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # scripts/evidence/record-sides.sh - run record.sh once per side in parallel and collect each side's evidence under one out-root.
+# standalone-cli: operator — runs record.sh --mode verify sides in parallel for Check 25
 set -uo pipefail
 
 usage() {
