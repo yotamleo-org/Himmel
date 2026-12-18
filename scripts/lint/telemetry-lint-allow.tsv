@@ -95,6 +95,9 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$GH_READ_LIB"	scripts/lib
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$RC_SCRIPT_DIR/../../lib/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$RC_SCRIPT_DIR/../../lib/ticket-id-internal.sh"	scripts/lib/ticket-id-internal.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$anchor/scripts/lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$lib_dir/critics-config.sh"	scripts/lib/critics-config.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$lib_dir/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$lib_dir/review-default-base.sh"	scripts/lib/review-default-base.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$bo_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$bo_lib/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$c26_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
@@ -126,12 +129,14 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$ATTEST_HELPER"	script
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$SELF_DIR/${0##*/}"	scripts/handover/chief-kit/ready-check.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$SNAPSHOT_SCRIPT"	scripts/lib/gh-pr-snapshot.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$anchor/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$cr_dir/clear-review-marker.sh"	scripts/cr/clear-review-marker.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$ev_req"	scripts/evidence/required.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$la/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$o_anchor/scripts/check-ci.sh"	scripts/check-ci.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$of_marker"	scripts/cr/clear-review-marker.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	node "$1/verify-judge-route.mjs"	scripts/lib/verify-judge-route.mjs	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	node "$cov_primary/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	node "$cr_dir/claude-floor.mjs"	scripts/cr/claude-floor.mjs	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	node "$ev_cli"	marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	node "$o_anchor/scripts/cr/blast-scope.cjs"	scripts/cr/blast-scope.cjs	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	python3 -I "$cov_reader"	scripts/lib/pr_remainder.py	unresolved word
@@ -444,6 +449,7 @@ gate-edge	scripts/cr/impacted-suites.sh	"$dir/tree/scripts/ci/run-shell-tests.sh
 gate-edge	scripts/cr/write-verdicts.sh	"$_sw_dir/../lib/cr-first-release.sh"	scripts/lib/cr-first-release.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/chain-plan-core.sh	"$(dirname "$common")/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	"$ANCHOR/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/ready-check.sh	"$cr_dir/clear-review-marker.sh"	scripts/cr/clear-review-marker.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$cr_lib_dir/coderabbit-signal.sh"	scripts/lib/coderabbit-signal.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$o_anchor/scripts/check-ci.sh"	scripts/check-ci.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$o_lib/coderabbit-signal.sh"	scripts/lib/coderabbit-signal.sh	unresolved word
