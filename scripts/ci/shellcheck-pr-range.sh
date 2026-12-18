@@ -31,11 +31,19 @@
 set -u
 
 dry=0
+touched=0
 nobins=0
 cache_on=0
 cache_ok=0
 sweepfile=""
-if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
+while :; do
+  case "${1:-}" in
+    --dry-run) dry=1; shift ;;
+    --touched) touched=1; shift ;;
+    *) break ;;
+  esac
+done
+if [ "$touched" = 1 ] && [ -n "${GITHUB_ACTIONS:-}" ]; then echo "shellcheck-pr-range: --touched is a local-only scope, CI runs the full closure" >&2; exit 2; fi
 if [ "${1:-}" = "--sweep" ]; then sweepfile="${2:?usage: shellcheck-pr-range.sh --sweep <list-file>}"; set -- sweep; fi
 base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
 # shellcheck source=../lib/suite-semaphore.sh
@@ -108,10 +116,12 @@ stage_t() {
   t_stage=$SECONDS
 }
 sweep_plan() {
-  local plan
+  local plan cap
   n=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null) || n=1 # swallow-ok: no CPU count means no parallelism, the serial sweep runs
   [ "${n:-1}" -gt 1 ] 2>/dev/null || serial_sweep
-  if [ "$n" -gt 2 ]; then n=2; fi
+  cap=${SHELLCHECK_RANGE_JOBS:-2}
+  case "$cap" in '' | *[!0-9]* | 0) cap=2 ;; esac
+  if [ "$n" -gt "$cap" ]; then n=$cap; fi
   # prim-ok: ci.yml runs a BASE-commit copy extracted to RUNNER_TEMP with no scripts/lib, so it cannot source prim.sh
   sd=$(mktemp -d "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || serial_sweep
   if [ -n "$subset" ]; then plan=$subset; else plan=$(git ls-files) || serial_sweep; fi
@@ -184,6 +194,31 @@ cache_filter() {
   echo "shellcheck-pr-range: result cache skipped $(wc -l < "$sd/skipped" | tr -d ' ') of $(wc -l < "$sd/ckeys" | tr -d ' ') shell roots" >&2
   return 0
 }
+cache_merge() {
+  local cdir=$1 cf lk=0 i=0 ok=1
+  cf=$cdir/clean.keys
+  mkdir -p "$cdir" || return 1
+  if command -v flock > /dev/null 2>&1; then
+    exec 9> "$cdir/clean.keys.lock" || return 1
+    flock -w 30 9 || { exec 9>&-; return 1; } # prim-ok: the range script is a BASE-commit copy in CI, with no scripts/lib to source
+  else
+    while ! mkdir "$cdir/clean.keys.lock.d" 2> /dev/null; do # prim-ok: flock is absent on macOS and this script cannot source prim.sh
+      i=$((i + 1))
+      [ "$i" -le 300 ] || return 1
+      sleep 0.1
+    done
+    lk=1
+  fi
+  : > "$sd/cold"
+  if [ -f "$cf" ] && awk 'NR == 1 { if ($0 != "shellcheck-result-cache v1") bad = 1; next } length($0) != 64 || $0 ~ /[^0-9a-f]/ { bad = 1 } END { exit bad }' "$cf" 2> /dev/null; then
+    sed 1d "$cf" > "$sd/cold" || : > "$sd/cold"
+  fi
+  { cat "$sd/cold"; cat "$sd/cnew"; } | sort -u > "$sd/cunion" || ok=0
+  if [ "$ok" = 1 ] && [ "$(wc -l < "$sd/cunion")" -gt 50000 ]; then sort -u "$sd/cnew" > "$sd/cunion" || ok=0; fi
+  if [ "$ok" = 1 ] && { echo "shellcheck-result-cache v1"; cat "$sd/cunion"; } > "$cdir/clean.keys.$$" && mv -f "$cdir/clean.keys.$$" "$cf"; then :; else ok=0; rm -f "$cdir/clean.keys.$$"; fi
+  if [ "$lk" = 1 ]; then rmdir "$cdir/clean.keys.lock.d"; else exec 9>&-; fi
+  [ "$ok" = 1 ]
+}
 cache_save() {
   local cdir=${SHELLCHECK_RESULT_CACHE:-} i k r
   [ "$cache_on" = 1 ] || return 0
@@ -199,10 +234,9 @@ cache_save() {
     done
   } | sort -u > "$sd/cclean"
   awk -F '\t' 'FILENAME == ARGV[1] { ok[$0] = 1; next } ($1 in ok) { print $2 }' "$sd/cclean" "$sd/ckeys" | sort -u > "$sd/cnew"
-  if mkdir -p "$cdir" && { echo "shellcheck-result-cache v1"; cat "$sd/cnew"; } > "$cdir/clean.keys.$$" && mv -f "$cdir/clean.keys.$$" "$cdir/clean.keys"; then
-    echo "shellcheck-pr-range: result cache holds $(wc -l < "$sd/cnew" | tr -d ' ') clean keys" >&2
+  if cache_merge "$cdir"; then
+    echo "shellcheck-pr-range: result cache holds $(wc -l < "$sd/cnew" | tr -d ' ') clean keys from this run" >&2
   else
-    rm -f "$cdir/clean.keys.$$"
     echo "shellcheck-pr-range: result cache not written" >&2
   fi
   return 0
@@ -375,6 +409,48 @@ changed=$(tr '\0' '\n' < "$dz") || run_all "changed list read failed"
 [ "$(tr -d '\0' < "$dz" | wc -c)" -eq "$(tr -d '\0\n' < "$dz" | wc -c)" ] || run_all "newline in a changed path"
 [ -n "$changed" ] || { echo "shellcheck-pr-range: no changed files" >&2; [ "$dry" = 1 ] && echo "FILES"; exit 0; }
 
+is_shell() {
+  case "$1" in
+    *.md | *.markdown | *.txt | *.rst | *.json | *.jsonc | *.yml | *.yaml | *.toml | *.xml | *.html | *.htm | *.css | *.svg | *.png | *.jpg | *.jpeg | *.gif | *.ico | *.pdf | *.lock | *.tsv | *.csv | *.js | *.mjs | *.cjs | *.jsx | *.ts | *.tsx | *.py | *.rb | *.sql | *.gql | *.graphql) ;;
+    *) return 0 ;;
+  esac
+  local first='' src=$1 mb base_entry
+  if [ ! -f "$1" ]; then
+    mb=$(git merge-base "${rng%%...*}" "${rng##*...}") || run_all "merge base lookup failed"
+    if git show "$mb:$1" > "$dz.b" 2> /dev/null; then
+      src=$dz.b
+    else
+      base_entry=$(git --literal-pathspecs ls-tree --full-tree --name-only "$mb" -- "$1" 2> /dev/null) || run_all "base lookup of $1 failed"
+      if [ -n "$base_entry" ] || { [ ! -e "$1" ] && [ ! -L "$1" ]; }; then
+        run_all "base content of deleted $1 unreadable"
+      fi
+      return 1
+    fi
+  fi
+  # read-sink-ok: $src is a path from the PR's own git diff or tracked tree (or its base copy), read for its first line only and never echoed
+  IFS= read -r first 2> /dev/null < "$src"
+  case "$first" in '#!'*sh* | '#!'*cbsd*) return 0 ;; esac
+  return 1
+}
+if [ "$touched" = 1 ]; then
+  files=""
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$f" ] || continue
+    case "$f" in '"'*) run_all "path needing quotes in the changed set" ;; esac
+    is_shell "$f" || continue
+    files="$files$f
+"
+  done <<EOF
+$changed
+EOF
+  files=${files%?}
+  [ -n "$files" ] || { echo "shellcheck-pr-range: no touched shell files" >&2; [ "$dry" = 1 ] && echo "FILES"; exit 0; }
+  if [ "$dry" = 1 ]; then echo "FILES"; printf '%s\n' "$files"; exit 0; fi
+  echo "shellcheck-pr-range: touched scope, $(printf '%s\n' "$files" | wc -l | tr -d ' ') changed shell files, no closure" >&2
+  cache_ok=1
+  sweep_all "$files"
+fi
+
 case "
 $changed
 " in
@@ -416,29 +492,6 @@ cmd_pos() {
     printf '%s\n' "$b" | grep -qE -e "$src_re" && printf '%s\n' "$l"
   done
   return 0
-}
-is_shell() {
-  case "$1" in
-    *.md | *.markdown | *.txt | *.rst | *.json | *.jsonc | *.yml | *.yaml | *.toml | *.xml | *.html | *.htm | *.css | *.svg | *.png | *.jpg | *.jpeg | *.gif | *.ico | *.pdf | *.lock | *.tsv | *.csv | *.js | *.mjs | *.cjs | *.jsx | *.ts | *.tsx | *.py | *.rb | *.sql | *.gql | *.graphql) ;;
-    *) return 0 ;;
-  esac
-  local first='' src=$1 mb base_entry
-  if [ ! -f "$1" ]; then
-    mb=$(git merge-base "${rng%%...*}" "${rng##*...}") || run_all "merge base lookup failed"
-    if git show "$mb:$1" > "$dz.b" 2> /dev/null; then
-      src=$dz.b
-    else
-      base_entry=$(git --literal-pathspecs ls-tree --full-tree --name-only "$mb" -- "$1" 2> /dev/null) || run_all "base lookup of $1 failed"
-      if [ -n "$base_entry" ] || { [ ! -e "$1" ] && [ ! -L "$1" ]; }; then
-        run_all "base content of deleted $1 unreadable"
-      fi
-      return 1
-    fi
-  fi
-  # read-sink-ok: $src is a path from the PR's own git diff or tracked tree (or its base copy), read for its first line only and never echoed
-  IFS= read -r first 2> /dev/null < "$src"
-  case "$first" in '#!'*sh* | '#!'*cbsd*) return 0 ;; esac
-  return 1
 }
 # consumers of $1: a source/. line or a `# shellcheck source=` directive naming it
 consumers() { ( set -o pipefail; N="$1" awk '{ c = $0; sub(/^[^:]*:[0-9]+:/, "", c); if (index(c, ENVIRON["N"])) { sub(/:.*/, ""); print } }' "$list.g" | sort -u > "$list.n" ); }
@@ -631,4 +684,5 @@ files=$(while IFS= read -r p; do if [ -f "$p" ]; then printf '%s\n' "$p"; fi; do
 
 if [ "$dry" = 1 ]; then echo "shellcheck-pr-range: selection took $((SECONDS - t_sel))s" >&2; echo "FILES"; printf '%s\n' "$files"; exit 0; fi
 echo "shellcheck-pr-range: $(printf '%s\n' "$files" | wc -l) files (changed + neighbours), selection took $((SECONDS - t_sel))s" >&2
+cache_ok=1
 sweep_all "$files"
