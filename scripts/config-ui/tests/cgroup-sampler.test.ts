@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, tickLag, windowPeak } from "../../station-ops/cgroup-sampler";
+import { abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
 
 const scratchDirs: string[] = [];
@@ -615,11 +615,12 @@ test("btrfs commit_stats keep the largest last and max commit across filesystems
   expect(collectSample(withFiles(f, {}), {}, []).btrfs).toBeNull();
 });
 
-test("tickLag is null without a target, zero when early or on time, and the lateness otherwise", () => {
-  expect(tickLag(1000, null)).toBeNull();
-  expect(tickLag(1000, 1500)).toBe(0);
-  expect(tickLag(1000, 1000)).toBe(0);
-  expect(tickLag(12_000, 1000)).toBe(11_000);
+test("advanceDeadline keeps phase on a small slip and re-anchors without a burst on a stall", () => {
+  expect(advanceDeadline(null, 1000)).toEqual({ lagMs: null, nextDue: 61_000 });
+  expect(advanceDeadline(61_000, 60_000)).toEqual({ lagMs: 0, nextDue: 121_000 });
+  expect(advanceDeadline(61_000, 63_000)).toEqual({ lagMs: 2000, nextDue: 121_000 });
+  expect(advanceDeadline(61_000, 200_000)).toEqual({ lagMs: 139_000, nextDue: 260_000 });
+  expect(advanceDeadline(61_000, 121_000)).toEqual({ lagMs: 60_000, nextDue: 181_000 });
 });
 
 linux("tick writes lag_ms and computes PSI deltas from the previous sample", () => {

@@ -132,8 +132,9 @@ function readBtrfs(p: Probes): Btrfs | null {
   return out;
 }
 
-export function tickLag(now: number, target: number | null): number | null {
-  return target === null ? null : Math.max(0, now - target);
+export function advanceDeadline(nextDue: number | null, wakeNow: number): { lagMs: number | null; nextDue: number } {
+  const base = nextDue === null || wakeNow - nextDue >= INTERVAL_MS ? wakeNow : nextDue;
+  return { lagMs: nextDue === null ? null : Math.max(0, wakeNow - nextDue), nextDue: base + INTERVAL_MS };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row): Row & { batch_capped: boolean; counts: Record<string, number> } {
@@ -430,21 +431,20 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
     console.error(`cgroup-sampler: not armed (${unitFile(o.env)} is missing): nothing sampled`);
     return 0;
   }
-  let t0: number | null = null;
+  let nextDue: number | null = null;
   for (let n = 0; ; n++) {
+    const woke = advanceDeadline(nextDue, Date.now());
+    nextDue = woke.nextDue;
     try {
       if (n % PRUNE_EVERY === 0) prune(o.env, Date.now());
       const before = layout(defaultProbes()).scopes.map((s) => s.unit);
       await Bun.sleep(o.once || n === 0 ? 0 : STOP_WINDOW_MS);
-      const fleet = await fleetAnswers(o.env);
-      const now = Date.now();
-      t0 ??= now;
-      tick({ env: o.env, stopped: before, fleet, lagMs: o.once ? null : tickLag(now, n === 0 ? null : t0 + n * INTERVAL_MS) });
+      tick({ env: o.env, stopped: before, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
     } catch (e) {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }
     if (o.once) return 0;
-    await Bun.sleep(Math.max(0, (t0 ?? Date.now()) + (n + 1) * INTERVAL_MS - STOP_WINDOW_MS - Date.now()));
+    await Bun.sleep(Math.max(0, nextDue - Date.now()));
   }
 }
 

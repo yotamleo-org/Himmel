@@ -10,12 +10,13 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 command -v bun >/dev/null 2>&1 || fail "bun is not on PATH"
 [ -f scripts/config-ui/tests/cgroup-sampler.test.ts ] || fail "no sampler suite at this ref"
 
-echo "1. bun test scripts/config-ui/tests/cgroup-sampler.test.ts -t 'psi.cpu|PSI total|btrfs|tickLag|lag_ms'"
-out="$(bun test scripts/config-ui/tests/cgroup-sampler.test.ts -t 'psi.cpu|PSI total|btrfs|tickLag|lag_ms' 2>&1)"
+echo "1. bun test scripts/config-ui/tests/cgroup-sampler.test.ts -t 'psi.cpu|PSI total|btrfs|advanceDeadline|lag_ms'"
+out="$(bun test scripts/config-ui/tests/cgroup-sampler.test.ts -t 'psi.cpu|PSI total|btrfs|advanceDeadline|lag_ms' 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^ *[0-9]+ (pass|fail)$'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the sampler suite failed"
-grep -Eq '^ *[5-9] pass$' <<<"$out" || fail "fewer than the five new telemetry tests ran"
+pass_n="$(grep -E '^ *[0-9]+ pass$' <<<"$out" | grep -Eo '[0-9]+' | head -1)"
+[ "${pass_n:-0}" -ge 5 ] || fail "fewer than the five new telemetry tests ran"
 echo "EVIDENCE-CLAIM holds"
