@@ -160,6 +160,10 @@ printf '%s\n' "$impacted"
 echo "--- threads ---"
 printf '%s\n' "$threads"
 
+first_rc="$pan_rc"
+[ "$first_rc" -ne 0 ] || first_rc="$imp_rc"
+[ "$first_rc" -ne 0 ] || first_rc="$threads_rc"
+
 if [ "$auto_finish" = 1 ]; then
     skip=""
     [ "$pan_rc" -eq 0 ] || skip="panel_rc=$pan_rc"
@@ -171,7 +175,7 @@ if [ "$auto_finish" = 1 ]; then
     ! grep -Eq '^## (REVIEW NOT PERFORMED|Note:|Already Dispositioned|Dropped Citations)' <<<"$panel" || skip="${skip:+$skip }panel-not-clean"
     if [ -n "$skip" ]; then
         echo "pr-collect: auto_finish=skipped ($skip)"
-        exit "$pan_rc"
+        exit "$first_rc"
     fi
     printf '@aggregate\n' > "$errf.verdicts"
     printf '%s\n' "$impacted_out" | grep -E '^[A-Za-z0-9._/+-]+$' | sed 's/$/ = CI/; s/^/SUITE /' > "$errf.suites"
@@ -183,4 +187,4 @@ if [ "$auto_finish" = 1 ]; then
     exit "$fin_rc"
 fi
 
-exit "$pan_rc"
+exit "$first_rc"

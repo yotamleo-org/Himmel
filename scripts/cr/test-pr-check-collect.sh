@@ -55,7 +55,13 @@ case "$n" in
     echo "scripts/cr/test-example.sh" ;;
   pr-check-finish)
     echo "finish ran"
-    while [ $# -gt 0 ]; do [ "$1" != --suites ] || cp "$2" "$TMP/suites.seen"; shift; done ;;
+    vf=""
+    while [ $# -gt 0 ]; do
+      [ "$1" != --suites ] || cp "$2" "$TMP/suites.seen"
+      [ "$1" != --verdicts ] || vf="${2:-}"
+      shift
+    done
+    if [ -z "$vf" ] || ! grep -qx '@aggregate' "$vf" 2>/dev/null; then echo "finish stub: --verdicts missing or lacks @aggregate" >&2; exit 9; fi ;;
   check-ci) echo "check-ci: threads ok" ;;
 esac
 exit "$rc"
@@ -66,6 +72,7 @@ STUB
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
 if [ "$1 $2" = "pr view" ]; then
+    [ "$3" = "${STUB_EXPECT_PR:-7}" ] || { echo "gh stub: unexpected PR $3" >&2; exit 1; }
     [ -z "${STUB_VIEW_FAIL:-}" ] || exit 1
     printf '%s\t%s\t%s\n' "${STUB_PR_HEAD:-feat/x}" "${STUB_PR_STATE:-OPEN}" "${STUB_PR_CROSS:-false}"
     exit 0
@@ -304,5 +311,14 @@ elapsed=$((SECONDS - t0))
 if [ "$elapsed" -lt 5 ]; then ok "interrupt: collect exits promptly (${elapsed}s)"; else bad "interrupt: collect took ${elapsed}s"; fi
 imp_pid=$(cat "$IMP_PID_FILE" 2>/dev/null)
 if [ -n "$imp_pid" ] && ! kill -0 "$imp_pid" 2>/dev/null; then ok "interrupt: no orphan background child"; else bad "interrupt: background child $imp_pid survived"; kill "$imp_pid" 2>/dev/null; fi
+
+new_repo
+rm -f "$MARKER"
+STUB_RC_impacted_suites=4 run_collect --prepublish
+assert_eq "impacted failure with a clean panel: first nonzero rc relayed" 4 "$RC"
+new_repo
+rm -f "$MARKER"
+STUB_PANEL_CLEAN=1 STUB_RC_impacted_suites=4 run_collect --prepublish --auto-finish-clean
+assert_eq "auto-finish skip: first nonzero rc relayed" 4 "$RC"
 
 exit $((FAILED > 0 ? 1 : 0))

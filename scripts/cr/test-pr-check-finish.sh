@@ -45,6 +45,7 @@ cat > "$ANCHOR/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
 if [ "$1 $2" = "pr view" ]; then
+    [ "$3" = "${STUB_EXPECT_PR:-7}" ] || { echo "gh stub: unexpected PR $3" >&2; exit 1; }
     [ -z "${STUB_VIEW_FAIL:-}" ] || exit 1
     printf '%s\t%s\t%s\n' "${STUB_PR_HEAD:-feat/x}" "${STUB_PR_STATE:-OPEN}" "${STUB_PR_CROSS:-false}"
     exit 0

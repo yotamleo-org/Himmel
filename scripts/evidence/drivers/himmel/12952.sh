@@ -39,6 +39,7 @@ cat > "$w/anchor/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
 if [ "$1 $2" = "pr view" ]; then
+    [ "$3" = 7 ] || { echo "gh stub: unexpected PR $3" >&2; exit 1; }
     printf '%s\t%s\t%s\n' "${PR_HEAD:-feat/x}" "${PR_STATE:-OPEN}" "${PR_CROSS:-false}"
     exit 0
 fi

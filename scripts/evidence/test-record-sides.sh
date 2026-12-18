@@ -67,8 +67,18 @@ rm -f "$TMP"/started.*
 STUB_PEERS=1 run_sides 3
 assert_has "parallel: sides overlapped" "$OUT" "peers=yes"
 rm -f "$TMP"/started.*
-STUB_PEERS=1 EVIDENCE_PARALLEL_SIDES=3 bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out2" --ticket TEST-1 --driver-ref 0000000000000000000000000000000000000000 "${SPECS[@]}" > "$TMP/env.out" 2>/dev/null
+STUB_PEERS=1 EVIDENCE_PARALLEL_SIDES=3 env -u CI bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out2" --ticket TEST-1 --driver-ref 0000000000000000000000000000000000000000 "${SPECS[@]}" > "$TMP/env.out" 2>/dev/null
 assert_has "EVIDENCE_PARALLEL_SIDES drives the width" "$(cat "$TMP/env.out")" "peers=yes"
+
+for j in 0 00; do
+    rm -rf "$TMP/outz"
+    bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/outz" --ticket TEST-1 --driver-ref 0000000000000000000000000000000000000000 --jobs "$j" "${SPECS[@]}" >/dev/null 2>&1
+    assert_eq "jobs $j: rejected exit 2" 2 "$?"
+done
+rm -rf "$TMP/outz"
+bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/outz" --ticket TEST-1 --driver-ref 0000000000000000000000000000000000000000 --jobs 08 "${SPECS[@]}" > "$TMP/j08.out" 2>/dev/null
+assert_eq "jobs 08: accepted as decimal 8, exit 0" 0 "$?"
+assert_has "jobs 08: sides recorded" "$(cat "$TMP/j08.out")" "record-sides: side=before rc=0"
 
 STUB_FAIL=after run_sides 1
 SER_OUT="$OUT" SER_RC="$RC"

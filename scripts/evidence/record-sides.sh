@@ -26,7 +26,9 @@ if [ -z "$jobs" ]; then
     jobs=1
     [ "${CI:-}" != true ] || jobs=3
 fi
-case "$jobs" in ""|*[!0-9]*|0) usage ;; esac
+case "$jobs" in ""|*[!0-9]*) usage ;; esac
+jobs=$((10#$jobs))
+[ "$jobs" -ge 1 ] || usage
 mkdir -p "$out_root" || exit 2
 
 sides=()
