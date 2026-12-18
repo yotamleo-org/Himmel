@@ -62,7 +62,7 @@ grep -q 'lib/l.sh' "$w/stub.log" || fail "the first range run did not lint the c
 echo "   first run linted: $(tr '\n' ' ' < "$w/stub.log")"
 : > "$w/stub.log"
 run || fail "the second range run failed"
-if [ -s "$w/stub.log" ]; then fail "the second range run linted again instead of hitting the cache: $(cat "$w/stub.log")"; fi
+if [ -s "$w/stub.log" ]; then fail "the second range run linted again instead of hitting the cache: $(tr '\n' ' ' < "$w/stub.log")"; fi
 grep -q 'result cache skipped' "$w/err" || fail "the second range run reported no cache hit"
 echo "   second run: $(grep 'result cache skipped' "$w/err")"
 echo "EVIDENCE-CLAIM holds"
