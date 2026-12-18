@@ -33,7 +33,7 @@
 # TEST SEAM. ORPHAN_CENSUS_INPUT=<file> substitutes a canned process table for
 # the live one, so the classifier can be tested without spawning anything.
 # The format is one record per line:
-#   pid|ppid|age_seconds|start_token|command line
+#   pid|ppid|pgid|comm|age_seconds|start_token|command line
 # The command line is last and may contain anything, including `|`. start_token
 # is the process's creation time as the platform reports it, whitespace folded
 # to `_`; --reap re-reads it per PID and refuses to signal a PID whose token
@@ -57,6 +57,12 @@ Usage: orphan-census.sh [--min-age <minutes>] [--reap]
   --min-age <m>   ignore processes younger than <m> minutes (default: 10)
   --reap          terminate the reapable orphans (OPERATOR-RUN — denied from
                   a Claude session by the destructive-command hook)
+
+SESSION rows are leaked Claude session shells: argv names
+/shell-snapshots/snapshot-(bash|zsh|sh)-<n>-, argv[0] is a shell, pid == pgid,
+the parent's comm is not claude, older than --min-age, owned by you.
+--reap re-checks start time, pgid == pid and parent comm, then signals the
+whole process group.
 EOF
     exit "${1:-2}"
 }
@@ -94,17 +100,23 @@ if [ -n "${ORPHAN_CENSUS_INPUT:-}" ]; then
     [ -r "$ORPHAN_CENSUS_INPUT" ] || { echo "orphan-census: cannot read ORPHAN_CENSUS_INPUT=$ORPHAN_CENSUS_INPUT" >&2; exit 2; }
     cp "$ORPHAN_CENSUS_INPUT" "$TABLE"
 elif command -v ps >/dev/null 2>&1; then
-    { ps -ww -eo pid=,ppid=,etime=,lstart=,args= || ps -eo pid=,ppid=,etime=,lstart=,args=; } 2>/dev/null | awk '
+    { ps -ww -eo pid=,comm= || ps -eo pid=,comm=; } 2>/dev/null \
+        | awk '{ c = $0; sub(/^ *[0-9]+ +/, "", c); sub(/.*\//, "", c); gsub(/\|/, "_", c); print $1 "|" c }' > "$WORK/comms"
+    ps -u "$(id -u)" -o pid= 2>/dev/null | awk '{ print $1 }' > "$WORK/own"
+    { ps -ww -eo pid=,ppid=,pgid=,etime=,lstart=,args= || ps -eo pid=,ppid=,pgid=,etime=,lstart=,args=; } 2>/dev/null | awk -v commfile="$WORK/comms" '
+      BEGIN {
+        while ((getline line < commfile) > 0) { i = index(line, "|"); comm[substr(line, 1, i - 1)] = substr(line, i + 1) }
+      }
       {
-        e = $3; gsub(/-/, ":", e)
+        e = $4; gsub(/-/, ":", e)
         n = split(e, f, ":")
         if (n == 4)      s = f[1] * 86400 + f[2] * 3600 + f[3] * 60 + f[4]
         else if (n == 3) s = f[1] * 3600 + f[2] * 60 + f[3]
         else             s = f[1] * 60 + f[2]
-        born = $4 "_" $5 "_" $6 "_" $7 "_" $8
+        born = $5 "_" $6 "_" $7 "_" $8 "_" $9
         cmd = ""
-        for (i = 9; i <= NF; i++) cmd = cmd (i > 9 ? " " : "") $i
-        printf "%s|%s|%s|%s|%s\n", $1, $2, s, born, cmd
+        for (i = 10; i <= NF; i++) cmd = cmd (i > 10 ? " " : "") $i
+        printf "%s|%s|%s|%s|%s|%s|%s\n", $1, $2, $3, comm[$1], s, born, cmd
       }' > "$TABLE"
 else
     echo "orphan-census: no ps on this host — cannot enumerate processes" >&2
@@ -113,7 +125,7 @@ fi
 
 [ -s "$TABLE" ] || { echo "orphan-census: process table came back empty" >&2; exit 2; }
 
-awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" '
+awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" '
   function runctx(b,   t, prev) {
     if (b == "") return 1
     if (b !~ minusc && b ~ argv0only) return 1
@@ -160,7 +172,7 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" '
     }
     return 0
   }
-  { pid[$1] = 1; rec[NR] = $0 }
+  { pid[$1] = 1; comm[$1] = $4; rec[NR] = $0 }
   END {
     watcher = "/check-ci\\.sh|/merge-on-green\\.sh|/merge-public-on-green\\.sh"
     script = "([^ ]*/)?(test-[^ ]*|probe-[^ ]*|quiet-run|critic-panel|run-shell-tests|dispatch-lane|check-ci|merge-on-green|merge-public-on-green)\\.sh([^A-Za-z0-9_.-]|$)"
@@ -174,12 +186,26 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" '
     cdpfx = "(^|[^A-Za-z0-9_.-])cd +[^A-Za-z0-9_/.-]?$"
     cdnext = "(^|[^A-Za-z0-9_.-])cd +"
     dotdot = "(^|/)\\.\\.(/|$)"
+    snap = "/shell-snapshots/snapshot-(bash|zsh|sh)-[0-9]+-"
+    allown = 1
+    if ((getline line < ownfile) >= 0) {
+      allown = 0
+      do { own[line] = 1 } while ((getline line < ownfile) > 0)
+    }
     for (i = 1; i <= NR; i++) {
       n = split(rec[i], f, "|")
-      p = f[1]; pp = f[2]; age = f[3]; born = f[4]
-      cmd = f[5]
-      for (j = 6; j <= n; j++) cmd = cmd "|" f[j]
+      p = f[1]; pp = f[2]; pg = f[3]; age = f[5]; born = f[6]
+      cmd = f[7]
+      for (j = 8; j <= n; j++) cmd = cmd "|" f[j]
       key = cmd
+      if (cmd ~ snap && cmd ~ argv0 && p == pg && comm[pp] != "claude" && (allown || (p in own))) {
+        if (age + 0 < min_age) { young++; continue }
+        sessions++
+        tail = cmd
+        if (length(tail) > 110) tail = "..." substr(tail, length(tail) - 106)
+        printf "  %-8s %-8s %-7s %-8s %-15s %s\n", p, pp, age "s", "SESSION", born, tail
+        continue
+      }
       head = key
       if (substr(head, 1, 1) == "\"") head = substr(head, 2)
       if (key !~ argv0 \
@@ -194,8 +220,8 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" '
       if (length(tail) > 110) tail = "..." substr(tail, length(tail) - 106)
       printf "  %-8s %-8s %-7s %-8s %-15s %s\n", p, pp, age "s", kind, born, tail
     }
-    printf "SUMMARY orphans=%d watchers=%d young-skipped=%d scanned=%d\n", \
-      orphans + 0, watchers + 0, young + 0, NR
+    printf "SUMMARY orphans=%d watchers=%d sessions=%d young-skipped=%d scanned=%d\n", \
+      orphans + 0, watchers + 0, sessions + 0, young + 0, NR
   }
 ' "$TABLE" > "$WORK/report"
 
@@ -203,16 +229,38 @@ echo "orphan-census: min-age=${MIN_AGE_MIN}m  source=$([ -n "${ORPHAN_CENSUS_INP
 printf '  %-8s %-8s %-7s %-8s %-15s %s\n' PID PPID AGE KIND STARTED CMDLINE
 cat "$WORK/report"
 
-awk '$4 == "ORPHAN" { print $1 "|" $5 }' "$WORK/report" > "$WORK/reapable"
+if [ -z "${ORPHAN_CENSUS_INPUT:-}" ] && [ -d /proc/self ]; then
+    awk '$4 == "SESSION" { print $1 }' "$WORK/report" | while read -r p; do
+        [ -r "/proc/$p/cgroup" ] || continue
+        scope=$(sed -n 's#^0::.*/##p' "/proc/$p/cgroup" | head -n 1)
+        [ -n "$scope" ] && echo "  INFO session $p cgroup=$scope"
+    done
+    croot="${ORPHAN_CENSUS_CGROUP_ROOT:-/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service}"
+    if [ -d "$croot" ]; then
+        find "$croot" -maxdepth 6 -type d \( -name 't3code-claude-*.scope' -o -name 'himmel-fleet-*.scope' \) 2>/dev/null \
+            | while read -r d; do
+                [ -r "$d/cgroup.procs" ] || continue
+                procs=$(cat "$d/cgroup.procs")
+                [ -n "$procs" ] || continue
+                live=0
+                for q in $procs; do
+                    [ -r "/proc/$q/comm" ] && [ "$(cat "/proc/$q/comm")" = claude ] && live=1
+                done
+                [ "$live" -eq 0 ] && echo "  INFO dead-owner scope ${d##*/} procs=$(echo "$procs" | wc -l | tr -d ' ') (no claude process inside)"
+            done
+    fi
+fi
+
+awk '$4 == "ORPHAN" || $4 == "SESSION" { print $4 "|" $1 "|" $5 }' "$WORK/report" > "$WORK/reapable"
 
 if [ "$REAP" -ne 1 ]; then
     if [ -s "$WORK/reapable" ]; then
-        echo "orphan-census: read-only — re-run with --reap (in YOUR terminal, not a Claude session) to terminate the ORPHAN rows"
+        echo "orphan-census: read-only — re-run with --reap (in YOUR terminal, not a Claude session) to terminate the ORPHAN and SESSION rows"
     fi
     exit 0
 fi
 
-while IFS='|' read -r p born; do
+while IFS='|' read -r kind p born; do
     case "$p" in ''|*[!0-9]*) continue ;; esac
 
     now=$(ps -o lstart= -p "$p" 2>/dev/null | tr -s '[:space:]' '_' | sed 's/^_//; s/_$//')
@@ -222,6 +270,23 @@ while IFS='|' read -r p born; do
     fi
     if [ "$now" != "$born" ]; then
         echo "orphan-census: WARN $p was recycled (started $now, census saw $born) — not signalling" >&2
+        continue
+    fi
+
+    if [ "$kind" = SESSION ]; then
+        pg=$(ps -o pgid= -p "$p" | tr -d '[:space:]')
+        ppnow=$(ps -o ppid= -p "$p" | tr -d '[:space:]')
+        pcomm=$(ps -o comm= -p "${ppnow:-0}" | sed 's#.*/##; s/^ *//; s/ *$//')
+        if [ "$pg" != "$p" ]; then
+            echo "orphan-census: WARN $p recycled — pgid is ${pg:-?}, not the pid — not signalling" >&2
+            continue
+        fi
+        if [ "$pcomm" = claude ]; then
+            echo "orphan-census: WARN $p recycled — its parent is now a live claude — not signalling" >&2
+            continue
+        fi
+        kill -TERM -- "-$pg" 2>/dev/null
+        echo "orphan-census: signalled group $pg"
         continue
     fi
 

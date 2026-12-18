@@ -31,16 +31,18 @@ mkdir -p "$WORK/bin" || exit 1
 cat > "$WORK/bin/ps" <<'EOF' || exit 1
 #!/bin/sh
 case "$*" in
-    '-ww -eo pid=,ppid=,etime=,lstart=,args='|'-eo pid=,ppid=,etime=,lstart=,args=') ;;
+    '-ww -eo pid=,ppid=,pgid=,etime=,lstart=,args='|'-eo pid=,ppid=,pgid=,etime=,lstart=,args=')
+        printf 'ps\n' >> "$CENSUS_ENUM_TRACE"
+        printf '920001 1 920009 40:00 Fri Oct 30 12:00:00 2026 /usr/bin/bash %s/scripts/ci/test-posix-enumeration.sh\n' "$CENSUS_TEST_ROOT" ;;
+    '-ww -eo pid=,comm='|'-eo pid=,comm=') printf '920001 bash\n      1 systemd\n' ;;
+    -u*' -o pid=') printf '920001\n' ;;
     *) exit 2 ;;
 esac
-printf 'ps\n' >> "$CENSUS_ENUM_TRACE"
-printf '920001 1 40:00 Fri Oct 30 12:00:00 2026 /usr/bin/bash %s/scripts/ci/test-posix-enumeration.sh\n' "$CENSUS_TEST_ROOT"
 EOF
 cat > "$WORK/bin/powershell" <<'EOF' || exit 1
 #!/bin/sh
 printf 'powershell\n' >> "$CENSUS_ENUM_TRACE"
-printf '920002|1|2400|20261030120000|/usr/bin/bash %s/scripts/ci/test-wrong-enumerator.sh\n' "$CENSUS_TEST_ROOT"
+printf '920002|1|920002|bash|2400|20261030120000|/usr/bin/bash %s/scripts/ci/test-wrong-enumerator.sh\n' "$CENSUS_TEST_ROOT"
 EOF
 chmod +x "$WORK/bin/ps" "$WORK/bin/powershell" || exit 1
 ln -s powershell "$WORK/bin/powershell.exe" || exit 1
@@ -72,46 +74,46 @@ fi
 HIM_WIN=$(printf '%s' "$HIM_ROOT" | sed -E 's#^/([a-zA-Z])/#\1:/#' | tr '/' '\\')
 
 cat > "$WORK/procs.tmpl" <<'EOF'
-1|0|360000|20260101000000|/sbin/init
-100|1|3600|20260821030000|C:\Windows\System32\cmd.exe /c something
-101|100|2400|20260821031000|/usr/bin/bash @ROOT@/scripts/handover/test-arm-resume.sh
-201|999|2400|20260821031500|/usr/bin/bash @ROOT@/scripts/cr/test-critic-panel.sh
-202|998|2400|20260821031600|/usr/bin/bash @ROOT@/scripts/probe-check-ci-escalate.sh
-203|997|2400|20260821031700|/usr/bin/bash @ROOT@/scripts/check-ci.sh --watch 1779
-204|996|120|20260821035800|/usr/bin/bash @ROOT@/scripts/ci/test-run-shell-tests.sh
-205|995|2400|20260821031800|C:\Program Files\Some\updater.exe --quiet
-206|1|2400|20260821031900|/usr/bin/bash @ROOT@/scripts/ci/test-suite-concurrency.sh
+1|0|1|bash|360000|20260101000000|/sbin/init
+100|1|100|bash|3600|20260821030000|C:\Windows\System32\cmd.exe /c something
+101|100|101|bash|2400|20260821031000|/usr/bin/bash @ROOT@/scripts/handover/test-arm-resume.sh
+201|999|201|bash|2400|20260821031500|/usr/bin/bash @ROOT@/scripts/cr/test-critic-panel.sh
+202|998|202|bash|2400|20260821031600|/usr/bin/bash @ROOT@/scripts/probe-check-ci-escalate.sh
+203|997|203|bash|2400|20260821031700|/usr/bin/bash @ROOT@/scripts/check-ci.sh --watch 1779
+204|996|204|bash|120|20260821035800|/usr/bin/bash @ROOT@/scripts/ci/test-run-shell-tests.sh
+205|995|205|bash|2400|20260821031800|C:\Program Files\Some\updater.exe --quiet
+206|1|206|bash|2400|20260821031900|/usr/bin/bash @ROOT@/scripts/ci/test-suite-concurrency.sh
 EOF
 while IFS= read -r line; do
     printf '%s\n' "${line//@ROOT@/$HIM_ROOT}"
 done < "$WORK/procs.tmpl" > "$FIX"
 HIM_UPPER=$(printf '%s' "$HIM_ROOT" | tr '[:lower:]' '[:upper:]')
 {
-    printf '207|994|2400|20260821032000|C:\\Windows\\bash.exe %s\\scripts\\cr\\test-cr-scores.sh\n' "$HIM_WIN"
-    printf '208|993|2400|20260821032100|/usr/bin/bash /c/elsewhere/not-himmel/scripts/cr/test-critic-panel.sh\n'
-    printf '209|992|2400|20260821032200|/usr/bin/bash /c/elsewhere/not-himmel/scripts/ci/test-x.sh --repo %s\n' "$HIM_ROOT"
-    printf '210|991|2400|20260821032300|/usr/bin/bash %s/scripts/cr/test-critic-panel.sh\n' "$HIM_UPPER"
-    printf '211|990|2400|20260821032400|/usr/bin/bash --config %s/x.json /c/elsewhere/not-himmel/scripts/ci/test-x.sh\n' "$HIM_ROOT"
-    printf '212|989|2400|20260821032500|/usr/bin/bash -c cd %s && bash scripts/ci/test-suite-box.sh\n' "$HIM_ROOT"
-    printf '213|988|2400|20260821032600|/usr/bin/foreign-tool --repo %s --script scripts/ci/test-x.sh\n' "$HIM_ROOT"
-    printf '214|987|2400|20260821032700|/usr/bin/bash %s/scripts/Check-CI.sh --watch 1779\n' "$HIM_ROOT"
-    printf '215|986|2400|20260821032800|/usr/bin/bash /jail%s/scripts/ci/test-x.sh\n' "$HIM_ROOT"
-    printf '216|985|2400|20260821032900|/usr/bin/bash -c cd %s && bash scripts/ci/test-primary-shape.sh\n' "$HIM_PRIMARY"
-    printf '217|984|2400|20260821033000|/usr/bin/bash %s-old/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '218|983|2400|20260821033100|/usr/bin/bash -c cd %s && cd /foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '219|982|2400|20260821033200|/usr/bin/vim %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '220|981|2400|20260821033300|/usr/bin/bash -x %s/scripts/ci/test-y.sh\n' "$HIM_PRIMARY"
-    printf '221|980|2400|20260821033400|/usr/bin/supervisor --cmd bash %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '222|979|2400|20260821033500|"/opt/Shell Tools/bin/bash" "%s/scripts/ci/test-q.sh"\n' "$HIM_PRIMARY"
-    printf '223|978|2400|20260821033600|/usr/bin/bash -c cd %s && echo bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '224|977|2400|20260821033700|/usr/bin/bash --noprofile -o pipefail %s/scripts/ci/test-n.sh\n' "$HIM_PRIMARY"
-    printf '225|976|2400|20260821033800|/usr/bin/bash %s/scripts/ci/test-w.sh --after /c/x/scripts/check-ci.sh\n' "$HIM_PRIMARY"
-    printf '226|975|2400|20260821033900|/usr/bin/bash -c cd %s/../foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '227|974|2400|20260821034000|/usr/bin/bash %s/scripts/../../foreign/test-x.sh\n' "$HIM_PRIMARY"
-    printf '228|973|2400|20260821034100|/usr/bin/bash -c echo bash %s/scripts/ci/test-x.sh; sleep 1000\n' "$HIM_PRIMARY"
-    printf '229|972|2400|20260821034200|/usr/bin/bash -c cd /tmp && bash %s/scripts/ci/test-abs.sh\n' "$HIM_PRIMARY"
-    printf '230|971|2400|20260821034300|/usr/bin/bash -c read %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    printf '231|970|2400|20260821034400|/usr/bin/bash %s/scripts/ci/test-worker.sh.bak\n' "$HIM_PRIMARY"
+    printf '207|994|207|bash|2400|20260821032000|C:\\Windows\\bash.exe %s\\scripts\\cr\\test-cr-scores.sh\n' "$HIM_WIN"
+    printf '208|993|208|bash|2400|20260821032100|/usr/bin/bash /c/elsewhere/not-himmel/scripts/cr/test-critic-panel.sh\n'
+    printf '209|992|209|bash|2400|20260821032200|/usr/bin/bash /c/elsewhere/not-himmel/scripts/ci/test-x.sh --repo %s\n' "$HIM_ROOT"
+    printf '210|991|210|bash|2400|20260821032300|/usr/bin/bash %s/scripts/cr/test-critic-panel.sh\n' "$HIM_UPPER"
+    printf '211|990|211|bash|2400|20260821032400|/usr/bin/bash --config %s/x.json /c/elsewhere/not-himmel/scripts/ci/test-x.sh\n' "$HIM_ROOT"
+    printf '212|989|212|bash|2400|20260821032500|/usr/bin/bash -c cd %s && bash scripts/ci/test-suite-box.sh\n' "$HIM_ROOT"
+    printf '213|988|213|bash|2400|20260821032600|/usr/bin/foreign-tool --repo %s --script scripts/ci/test-x.sh\n' "$HIM_ROOT"
+    printf '214|987|214|bash|2400|20260821032700|/usr/bin/bash %s/scripts/Check-CI.sh --watch 1779\n' "$HIM_ROOT"
+    printf '215|986|215|bash|2400|20260821032800|/usr/bin/bash /jail%s/scripts/ci/test-x.sh\n' "$HIM_ROOT"
+    printf '216|985|216|bash|2400|20260821032900|/usr/bin/bash -c cd %s && bash scripts/ci/test-primary-shape.sh\n' "$HIM_PRIMARY"
+    printf '217|984|217|bash|2400|20260821033000|/usr/bin/bash %s-old/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '218|983|218|bash|2400|20260821033100|/usr/bin/bash -c cd %s && cd /foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '219|982|219|bash|2400|20260821033200|/usr/bin/vim %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '220|981|220|bash|2400|20260821033300|/usr/bin/bash -x %s/scripts/ci/test-y.sh\n' "$HIM_PRIMARY"
+    printf '221|980|221|bash|2400|20260821033400|/usr/bin/supervisor --cmd bash %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '222|979|222|bash|2400|20260821033500|"/opt/Shell Tools/bin/bash" "%s/scripts/ci/test-q.sh"\n' "$HIM_PRIMARY"
+    printf '223|978|223|bash|2400|20260821033600|/usr/bin/bash -c cd %s && echo bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '224|977|224|bash|2400|20260821033700|/usr/bin/bash --noprofile -o pipefail %s/scripts/ci/test-n.sh\n' "$HIM_PRIMARY"
+    printf '225|976|225|bash|2400|20260821033800|/usr/bin/bash %s/scripts/ci/test-w.sh --after /c/x/scripts/check-ci.sh\n' "$HIM_PRIMARY"
+    printf '226|975|226|bash|2400|20260821033900|/usr/bin/bash -c cd %s/../foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '227|974|227|bash|2400|20260821034000|/usr/bin/bash %s/scripts/../../foreign/test-x.sh\n' "$HIM_PRIMARY"
+    printf '228|973|228|bash|2400|20260821034100|/usr/bin/bash -c echo bash %s/scripts/ci/test-x.sh; sleep 1000\n' "$HIM_PRIMARY"
+    printf '229|972|229|bash|2400|20260821034200|/usr/bin/bash -c cd /tmp && bash %s/scripts/ci/test-abs.sh\n' "$HIM_PRIMARY"
+    printf '230|971|230|bash|2400|20260821034300|/usr/bin/bash -c read %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
+    printf '231|970|231|bash|2400|20260821034400|/usr/bin/bash %s/scripts/ci/test-worker.sh.bak\n' "$HIM_PRIMARY"
 } >> "$FIX"
 
 echo "test-orphan-census.sh"
@@ -252,7 +254,7 @@ if grepq "$out" -E '^ +231 '; then
 else
     pass "231 excluded — the script name must end at a token boundary"
 fi
-if grepq "$out" -F 'SUMMARY orphans=10 watchers=1 young-skipped=1 scanned=34'; then
+if grepq "$out" -F 'SUMMARY orphans=10 watchers=1 sessions=0 young-skipped=1 scanned=34'; then
     pass "summary counts match"
 else
     fail "summary wrong: $out"
@@ -283,6 +285,100 @@ out=$(ORPHAN_CENSUS_INPUT="$FIX" bash "$CENSUS" --reap 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "--reap with ORPHAN_CENSUS_INPUT rc=2"; else fail "--reap with fixture rc=$rc (expected 2)"; fi
 if grepq "$out" -F 'refusing --reap with ORPHAN_CENSUS_INPUT'; then pass "refusal names the reason"; else fail "refusal message wrong: $out"; fi
 if grepq "$out" -F 'signalled'; then fail "--reap signalled a fixture PID"; else pass "nothing was signalled"; fi
+
+echo "== Case E: SESSION class and its negative controls =="
+SNAP=/home/u/.claude/shell-snapshots
+cat > "$WORK/sess.txt" <<EOF
+1|0|1|systemd|360000|20260101000000|/sbin/init
+400|1|400|systemd|360000|20260101000100|/usr/lib/systemd/systemd --user
+501|400|501|bash|2400|20261201000000|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-abcd.sh && eval 'sleep 99'
+502|400|502|zsh|2400|20261201000100|/usr/bin/zsh -c -l source $SNAP/snapshot-zsh-1700-efgh.sh && eval 'sleep 98'
+510|501|501|bash|2400|20261201000200|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-abcd.sh && eval 'sleep 97'
+520|400|520|bash|2400|20261201000300|/usr/bin/bash /home/u/.config/work/run.sh
+530|400|530|bash|120|20261201000400|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-young.sh && eval 'sleep 96'
+540|999|540|bash|2400|20261201000500|/usr/bin/bash $HIM_ROOT/scripts/merge-on-green.sh --pr 1
+550|400|550|vim|2400|20261201000600|/usr/bin/vim $SNAP/snapshot-bash-1-x.sh
+600|601|600|bash|2400|20261201000700|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-live.sh && eval 'sleep 95'
+601|1|601|claude|360000|20261201000800|/home/u/.local/bin/claude
+EOF
+out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 10 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "SESSION fixture rc=0"; else fail "SESSION fixture rc=$rc"; fi
+if grepq "$out" -E '^ +501 +400 +2400s +SESSION'; then pass "501 SESSION — marker root under systemd --user, pid==pgid (RED on main)"; else fail "501 not SESSION: $out"; fi
+if grepq "$out" -E '^ +502 +400 +2400s +SESSION'; then pass "502 SESSION — zsh marker root"; else fail "502 not SESSION: $out"; fi
+for p in 510 520 530 540 550 600; do
+    if grepq "$out" -E "^ +$p .* SESSION "; then fail "$p claimed as SESSION: $out"; else pass "$p not SESSION"; fi
+done
+if grepq "$out" -E '^ +600 '; then fail "600 listed — a live claude parent owns it: $out"; else pass "600 excluded — parent comm is claude"; fi
+if grepq "$out" -E '^ +510 '; then fail "510 listed — nested marker shell (pgid != pid): $out"; else pass "510 excluded — pgid != pid"; fi
+if grepq "$out" -E '^ +520 '; then fail "520 listed — no marker: $out"; else pass "520 excluded — service bash with no marker"; fi
+if grepq "$out" -E '^ +530 '; then fail "530 listed though young: $out"; else pass "530 excluded — younger than --min-age"; fi
+if grepq "$out" -E '^ +540 +999 +2400s +WATCHER'; then pass "540 stays WATCHER in its own pgid"; else fail "540 not WATCHER: $out"; fi
+if grepq "$out" -E '^ +550 '; then fail "550 listed — an editor naming a snapshot was claimed: $out"; else pass "550 excluded — argv[0] must be a shell"; fi
+if grepq "$out" -F 'SUMMARY orphans=0 watchers=1 sessions=2 young-skipped=1 scanned=11'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
+out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 1 2>&1)
+if grepq "$out" -E '^ +530 +400 +120s +SESSION'; then pass "530 becomes SESSION at --min-age 1"; else fail "530 still excluded at --min-age 1: $out"; fi
+
+echo "== Case F: live SESSION cgroup + --reap signals only the orphaned group =="
+if ! command -v setsid >/dev/null 2>&1 || ! [ -r /proc/self/cgroup ]; then
+    echo "  SKIP  needs setsid and /proc (Linux)"
+else
+    REAL_PS=$(command -v ps)
+    ln -s "$(command -v bash)" "$WORK/claude" || exit 1
+    mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" || exit 1
+    cat > "$WORK/bin2/ps" <<'EOF'
+#!/bin/sh
+case "$*" in
+    '-ww -eo pid=,comm=') cat "$STUB_COMMS" ;;
+    -u*' -o pid=') cat "$STUB_OWN" ;;
+    '-ww -eo pid=,ppid=,pgid=,etime=,lstart=,args=') cat "$STUB_TABLE" ;;
+    *) exec "$REAL_PS" "$@" ;;
+esac
+EOF
+    chmod +x "$WORK/bin2/ps" || exit 1
+    export REAL_PS
+    waitfile() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ -s "$1" ]; }
+    alive() { local st; st=$("$REAL_PS" -o stat= -p "$1" 2>/dev/null | tr -d ' '); [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
+    # shellcheck disable=SC2016
+    setsid bash -c 'sleep 300 & echo $! > "$1"; wait' _ "$WORK/v.child" & vpid=$!
+    setsid sleep 300 & bpid=$!
+    setsid sleep 300 & fpid=$!
+    # shellcheck disable=SC2016
+    "$WORK/claude" -c 'setsid bash -c "echo \$\$ > \"\$1\"; sleep 300" _ "$1" & wait' _ "$WORK/c.pid" & cparent=$!
+    if ! { waitfile "$WORK/v.child" && waitfile "$WORK/c.pid"; }; then fail "live fixtures did not start"; exit 1; fi
+    cpid=$(cat "$WORK/c.pid"); vchild=$(cat "$WORK/v.child")
+    lstart_of() { "$REAL_PS" -o lstart= -p "$1"; }
+    row() { printf '%s %s %s 40:00 %s /usr/bin/bash -c source %s/snapshot-bash-1-x.sh\n' "$1" "$2" "$1" "$3" "$SNAP"; }
+    {
+        row "$vpid" "$$" "$(lstart_of "$vpid")"
+        row "$bpid" "$$" "Mon Jan  1 00:00:00 2001"
+        row "$fpid" "$$" "$(lstart_of "$fpid")"
+        row "$cpid" "$$" "$(lstart_of "$cpid")"
+    } > "$WORK/stub.table"
+    printf '%s systemd\n%s bash\n' "$$" "$vpid" > "$WORK/stub.comms"
+    printf '%s\n%s\n%s\n' "$vpid" "$bpid" "$cpid" > "$WORK/stub.own"
+    echo "$vchild" > "$WORK/cg/app.slice/t3code-claude-dead.scope/cgroup.procs"
+    echo "$cparent" > "$WORK/cg/app.slice/himmel-fleet-live.scope/cgroup.procs"
+    live_census() {
+        PATH="$WORK/bin2:$PATH" STUB_COMMS="$WORK/stub.comms" STUB_OWN="$WORK/stub.own" STUB_TABLE="$WORK/stub.table" \
+            ORPHAN_CENSUS_CGROUP_ROOT="$WORK/cg" bash "$CENSUS" "$@" 2>&1
+    }
+    out=$(live_census --min-age 10)
+    if grepq "$out" -E "^ +$vpid +[0-9]+ +2400s +SESSION"; then pass "live victim classified SESSION"; else fail "live victim not SESSION: $out"; fi
+    if grepq "$out" -E "^ +$fpid "; then fail "foreign-uid pid $fpid claimed: $out"; else pass "pid outside the current uid is not claimed"; fi
+    if grepq "$out" -E "INFO session $vpid cgroup=.+"; then pass "SESSION row prints its cgroup scope"; else fail "no cgroup scope for $vpid: $out"; fi
+    if grepq "$out" -F "INFO dead-owner scope t3code-claude-dead.scope"; then pass "scope with no claude process listed as dead-owner INFO"; else fail "dead-owner scope missing: $out"; fi
+    if grepq "$out" -F "himmel-fleet-live.scope"; then fail "a scope holding claude was listed as dead-owner: $out"; else pass "scope holding a claude process is not listed"; fi
+    if alive "$vpid" && alive "$vchild" && alive "$bpid" && alive "$fpid" && alive "$cpid"; then pass "default run signalled nothing"; else fail "default run killed a process"; fi
+
+    out=$(live_census --min-age 10 --reap)
+    i=0; while { alive "$vpid" || alive "$vchild"; } && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    if ! alive "$vpid" && ! alive "$vchild"; then pass "--reap terminated the orphaned group (leader and child)"; else fail "orphaned group survived --reap: $out"; fi
+    if grepq "$out" -F "signalled group $vpid"; then pass "--reap names the signalled group"; else fail "no signalled-group line: $out"; fi
+    if alive "$bpid" && alive "$fpid"; then pass "--reap left other process groups alone"; else fail "--reap killed a bystander group"; fi
+    if grepq "$out" -E "WARN $bpid was recycled .*not signalling"; then pass "recycled start time prints WARN ... recycled — not signalling"; else fail "recycled row not warned: $out"; fi
+    if alive "$cpid" && grepq "$out" -E "WARN $cpid recycled .*claude.*not signalling"; then pass "a live claude parent found at reap time blocks the signal"; else fail "claude-parented group was reaped or not warned: $out"; fi
+    kill "$bpid" "$fpid" "$cpid" "$cparent" 2>/dev/null
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then
