@@ -284,12 +284,12 @@ evidence_header() {
     if [ -z "$header" ]; then fail evidence "no mutate header" "give $drv one '# mutate: <path>:<line>' header line"; return; fi
     if ! git cat-file -e "$tip:${header%:*}" 2>/dev/null; then fail evidence "mutate path missing" "$drv names ${header%:*}, absent at this head"; return; fi
     if [ -n "$mutate" ] && [ "$mutate" != "$header" ]; then fail evidence "mutate differs" "--mutate $mutate must equal the driver header $header"; fi
-    [ -n "$mutate" ] || mutate=$header
+    printf '%s\n' "$header" > "$tmp/ev-mutate-$key" || die "cannot save evidence mutate header"
 }
 evidence_run() {
-    local key=$1 side ref expect
+    local key=$1 side ref expect m
     if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
-    if [ -z "$mutate" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
+    m=$mutate; [ -n "$m" ] || m=$(cat "$tmp/ev-mutate-$key") || m=""; if [ -z "$m" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
     evidence_status=0
     for side in before after mutant; do
         ref=$tip expect=fails
@@ -297,7 +297,7 @@ evidence_run() {
         case "$side" in
             before) ref=$mb ;;
             after) expect=holds ;;
-            mutant) set -- --base "$mb" --mutate "$mutate" ;;
+            mutant) set -- --base "$mb" --mutate "$m" ;;
         esac
         bash "$anchor/evidence/record.sh" --mode verify --ticket "$key" --driver-ref "$tip" --side "$side" \
             --ref "$ref" --expect "$expect" --out "$tmp/$key-$side" "$@" || fail evidence "$side $key" "check the driver and mutation"
@@ -375,7 +375,7 @@ check() {
     fi
     if suites; then
         pass suites
-    elif [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ]; then
+    elif [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
         defer suites "suite slots busy after ${SUITE_LOCK_WAIT:-60}s" "rerun check when a slot frees or raise SUITE_LOCK_WAIT; not a pass, CI item 19 still requires the suite proof"
         finish
     else

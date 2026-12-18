@@ -24,8 +24,8 @@ verify() {
             --branch) [ "$2" = topic ] || return 1; shift 2 ;;
             --tip) [ "$2" = "$(git rev-parse HEAD)" ] || return 1; shift 2 ;;
             --record-only) shift ;;
-            --title-file) [ "$(cat "$2")" = "$(cat .git/certified-title 2>/dev/null)" ] || return 1; shift 2 ;;
-            --body-file) shift 2 ;;
+            --title-file) [ "$(cat "$2")" = "$(cat .git/certified-title 2>/dev/null)" ] || return 1; shift 2 ;; # read-sink-ok: test stub reads fixture title/body under scratch temp dir
+            --body-file) [ "$(cat "$2")" = "$(cat .git/certified-body 2>/dev/null)" ] || return 1; shift 2 ;; # read-sink-ok: test stub reads fixture title/body under scratch temp dir
             *) return 1 ;;
         esac
     done

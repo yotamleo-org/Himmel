@@ -374,7 +374,7 @@ check 2
 mv "$tmp/gone" "$tmp/origin"
 cmp "$cert" "$tmp/good" || fail "a fetch failure dropped or changed the valid certificate"
 real_git=$(command -v git)
-printf '#!/usr/bin/env bash\ncase "$*" in *" fetch "*|"fetch "*) exec sleep 30 ;; esac\nexec %s "$@"\n' "$real_git" > "$tmp/bin/git"
+printf '#!/usr/bin/env bash\ncase "$*" in *" fetch "*|"fetch "*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$real_git" > "$tmp/bin/git"
 chmod +x "$tmp/bin/git"
 sed 's/^head .*/head 0000000000000000000000000000000000000000/' "$tmp/good" > "$cert"
 cp "$cert" "$tmp/stale"
