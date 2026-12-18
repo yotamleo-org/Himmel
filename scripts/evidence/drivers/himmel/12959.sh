@@ -8,11 +8,12 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12959.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 [ -f scripts/ci/run-shell-tests.sh ] || { echo "setup: run-shell-tests.sh is absent"; exit 2; }
 
-env SUITE_TIER_MODE=pr bash scripts/ci/run-shell-tests.sh --list >"$w/plan" 2>&1 || { echo "setup: the runner --list failed"; exit 2; }
+env SUITE_TIER_MODE=pr bash scripts/ci/run-shell-tests.sh --list >"$w/plan" || { echo "setup: the runner --list failed"; exit 2; }
 bad=""
 
 echo "== a legacy relay-launch suite is skipped in the PR plan"
-if grep -F 'scripts/t3/test-relay-launch.sh' "$w/plan" | grep -qi 'skip'; then
+line=$(grep -F 'scripts/t3/test-relay-launch.sh' "$w/plan" || true)
+if grep -qi 'skip' <<<"$line"; then
     echo "   skipped"
 else
     bad="$bad relay-launch-not-skipped"
@@ -21,7 +22,7 @@ fi
 echo "== a trust-path suite is not skipped"
 if ! grep -qF 'scripts/lib/test-register-auto-arm-hook.sh' "$w/plan"; then
     bad="$bad trust-path-absent"
-elif grep -F 'scripts/lib/test-register-auto-arm-hook.sh' "$w/plan" | grep -qi 'skip'; then
+elif line=$(grep -F 'scripts/lib/test-register-auto-arm-hook.sh' "$w/plan" || true); grep -qi 'skip' <<<"$line"; then
     bad="$bad trust-path-skipped"
 else
     echo "   not skipped"
