@@ -286,6 +286,23 @@
     "sonnetAutocompact": 850000,
     "sonnetContextShare": 73
   },
+  "_comment_t3ClaudeAutocompact": "Decision 2011: a T3-launched Claude session never passes through headed-arm-worker.sh, so the 400K ceiling the worker profiles carry above never reached it and it compacted at Claude Code's own auto window (about 80 percent of 1M). provider-instances.sh writes CLAUDE_CODE_AUTO_COMPACT_WINDOW=<window> into the environment of every claudeAgent instance that runs one of these profiles (by id or by its --settings file), the same variable the lane launchers export. It rides the instance environment, not the --settings file, because profile-settings.sh refuses a settings file that carries an env block (the maintainer-grant tell). While <HANDOVER_DIR>/.context-defaults-off exists, or the handover root does not resolve, no instance gets the entry and one this registry wrote (value equal to window) is removed. An operator-set value is kept. design, every design-* profile and any 1m profile stay out of the list; validateRegistry refuses a design-* name and plugin-profiles.mjs --t3-autocompact refuses a 1m profile of the committed registry (an operator's local 1m override does not invalidate the merged registry).",
+  "t3ClaudeAutocompact": {
+    "window": 400000,
+    "profiles": [
+      "chief",
+      "worker-impl",
+      "worker-eval",
+      "worker-docs",
+      "worker-bus",
+      "worker-vm",
+      "worker-e2e",
+      "console-judge",
+      "lane-impl",
+      "lane-review",
+      "maintainer-hooks"
+    ]
+  },
   "t3RoleLimits": {
     "chief": 450000,
     "coordinator": 300000,

@@ -531,6 +531,7 @@ export function validateRegistry(registry, { requireT3RoleLimits = false } = {})
     validateT3RoleLimits(errors, registry?.t3RoleLimits);
   }
   validateContextDefaultsOff(errors, registry?.contextDefaultsOff);
+  validateT3ClaudeAutocompact(errors, registry);
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -570,6 +571,30 @@ function validateContextDefaultsOff(errors, off) {
   }
   for (const key of ['opusContextShare', 'sonnetContextShare']) {
     if (!Number.isSafeInteger(off[key]) || off[key] < 1 || off[key] > 100) errors.push(`contextDefaultsOff.${key} must be an integer from 1 to 100`);
+  }
+}
+
+function validateT3ClaudeAutocompact(errors, registry) {
+  const block = registry?.t3ClaudeAutocompact;
+  if (block === undefined) return;
+  if (!isPlainObject(block)) {
+    errors.push('t3ClaudeAutocompact must be an object');
+    return;
+  }
+  if (!Number.isSafeInteger(block.window) || block.window < 200000 || block.window > 850000) {
+    errors.push('t3ClaudeAutocompact.window must be an integer from 200000 to 850000');
+  }
+  const list = block.profiles;
+  if (!Array.isArray(list) || list.length === 0 || !list.every((n) => typeof n === 'string')) {
+    errors.push('t3ClaudeAutocompact.profiles must be a non-empty array of profile names');
+    return;
+  }
+  checkNoDuplicates(errors, list, 't3ClaudeAutocompact.profiles contains duplicate names');
+  const profiles = registry?.profiles;
+  for (const name of list) {
+    const spec = isPlainObject(profiles) && Object.hasOwn(profiles, name) ? profiles[name] : undefined;
+    if (!isPlainObject(spec)) errors.push(`t3ClaudeAutocompact.profiles "${name}" is not a profile in the registry`);
+    else if (name.startsWith('design')) errors.push(`t3ClaudeAutocompact.profiles "${name}" is a design profile; it keeps its own window`);
   }
 }
 
@@ -933,6 +958,19 @@ if (isMain(import.meta.url)) {
       process.stdout.write(JSON.stringify(limits) + '\n');
       process.exit(0);
     }
+    if (argv[0] === '--t3-autocompact') {
+      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
+      const registry = loadRegistry();
+      if (registry?.t3ClaudeAutocompact === undefined) die(2, 'plugin-profiles: registry has no t3ClaudeAutocompact block');
+      const errs = [];
+      validateT3ClaudeAutocompact(errs, registry);
+      for (const name of registry.t3ClaudeAutocompact.profiles ?? []) {
+        if (registry.profiles?.[name]?.contextMode === '1m') errs.push(`t3ClaudeAutocompact.profiles "${name}" is a 1m profile; it keeps its own window`);
+      }
+      if (errs.length) die(2, 'plugin-profiles: t3ClaudeAutocompact invalid:\n  - ' + errs.join('\n  - '));
+      process.stdout.write(JSON.stringify(registry.t3ClaudeAutocompact) + '\n');
+      process.exit(0);
+    }
     if (argv[0] === '--t3-role-limits') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
       process.stdout.write(JSON.stringify(loadEffectiveRegistry().t3RoleLimits) + '\n');
@@ -946,7 +984,7 @@ if (isMain(import.meta.url)) {
       process.exit(0);
     }
     const name = argv[0];
-    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits | --t3-effective-limits | --purposes');
+    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits | --t3-autocompact | --t3-effective-limits | --purposes');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);
       process.stdout.write(JSON.stringify(contextForProfile(loadEffectiveRegistry(), name)) + '\n');
