@@ -407,6 +407,14 @@ elif [ -z "$diff_out" ]; then
     echo "empty diff - critic panel skipped"
     ceilings_header
 elif [ "$sf_mode" = declared ] && [ "$sf_family" = claude ]; then
+    if [ -n "$PR" ]; then
+        pr_auth_rc=0
+        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
+        if [ "$pr_auth_rc" -ne 0 ]; then
+            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
+            exit 5
+        fi
+    fi
     known_findings_preflight
     echo "panel-first-pass: single-family mode=declared family=$sf_family panel=skipped - the cross-family critic panel is not run; review is the ${sf_family}-floor (scripts/cr/single-family.sh)"
     ceilings_header

@@ -2451,7 +2451,7 @@ _fl_class=critics-unavailable
 if [ -n "$_fl_why" ]; then
     _sf_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _sf_line=""  # swallow-ok: an unreadable resolver declares no family, so the existing floor logic runs
     case "$_sf_line" in
-        "mode=declared "*)
+        "mode=declared "*family=claude)
             echo "critic-panel.sh: single review family ${_sf_line##*family=} is declared - the unsigned panel floor is skipped; floor-review.sh runs the signed floor review" >&2
             _fl_why="" ;;
     esac

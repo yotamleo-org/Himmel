@@ -334,6 +334,11 @@ floor_key_dir_path() {
     while :; do
         case "$k" in */?*/) k="${k%/}" ;; *) break ;; esac
     done
+    if [ ! -e "$k" ] && [ ! -L "$k" ]; then
+        _tolower_ascii "$k"; kk="$_TOLOWER_OUT"
+        case "$1" in "$kk"|"$kk"/*) return 0 ;; esac
+        return 1
+    fi
     if [ "${_FKD_KEY-}" != "$k" ]; then
         _FKD_CANON=$(guard_canon_path "$k") || return 0
         _FKD_KEY="$k"

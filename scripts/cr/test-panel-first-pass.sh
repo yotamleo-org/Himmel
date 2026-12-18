@@ -1954,6 +1954,22 @@ if [ "$sfhit_rc" -eq 3 ]; then ok "SF declared claude still exits 3 on open know
 assert_lacks "$sfhit_out" "panel=skipped" "SF declared claude open hits abort before the skip line"
 git -C "$repo" worktree remove --force "$tmp/wt-sfhit" 2>/dev/null
 
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json"
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.sfauth.orig"
+cp "$kf_pr" "$tmp/kf-sfauth.orig"
+printf '#!/usr/bin/env bash\necho "review-round: PR not authorized" >&2\nexit 5\n' > "$fx/scripts/cr/review-round.sh"
+# shellcheck disable=SC2016 # the stub body expands in the stub, not here
+printf '#!/usr/bin/env bash\ntouch "%s"\nexit 0\n' "$tmp/kf-sfauth-ran" > "$kf_pr"
+rm -f "$tmp/kf-sfauth-ran" "$tmp/err"
+sfauth_out="$( (cd "$prrepo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" FAKE_RC=0 \
+    PATH="$tmp/prbin:$PATH" bash "$SCRIPT" --pr 7 --head "$pr_oid" --branch feat/outside-thing) 2>"$tmp/err" )"; sfauth_rc=$?
+sfauth_err="$(cat "$tmp/err")"
+cp "$tmp/review-round.sfauth.orig" "$fx/scripts/cr/review-round.sh"
+cp "$tmp/kf-sfauth.orig" "$kf_pr"
+if [ "$sfauth_rc" -eq 5 ]; then ok "SF declared claude: an unauthorized --pr aborts at 5"; else bad "SF declared claude unauthorized --pr exit (got $sfauth_rc; err: $sfauth_err)"; fi
+if [ -e "$tmp/kf-sfauth-ran" ]; then bad "SF declared claude: the preflight ran before the authorization check"; else ok "SF declared claude: the authorization check runs before the preflight"; fi
+assert_lacks "$sfauth_out" "panel=skipped" "SF declared claude: an unauthorized --pr prints no skip line"
+
 printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
 sf_run
 if [ "$sf_rc" -eq 0 ]; then ok "SF codex-only exits 0"; else bad "SF codex-only exit (got $sf_rc)"; fi
