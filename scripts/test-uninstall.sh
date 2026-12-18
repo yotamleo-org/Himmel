@@ -1626,7 +1626,8 @@ else
     rm -f "$U_REPO/.git/hooks/commit-msg"
 fi
 
-U_HELP=$(bash "$CLI" --help 2>&1)
+U_HELP=$(bash "$CLI" --help 2>&1) && rc=0 || rc=$?
+assert_rc 'U5 --help exits 0' 0 "$rc"
 assert_not_has 'U5 --help does not leak the shellcheck directive' 'shellcheck' "$U_HELP"
 assert_has 'U5 --help opens with the script description' 'uninstall.sh — offboard' "$U_HELP"
 
