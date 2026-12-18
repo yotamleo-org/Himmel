@@ -33,7 +33,7 @@ node "$root/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || { echo "EVI
 
 cd "$w/repo" || exit 2
 git init -q -b main . || exit 2
-git config user.email t@example.com
+git config user.email t
 git config user.name t
 git commit -q --allow-empty -m base
 git init -q --bare "$w/origin.git"
