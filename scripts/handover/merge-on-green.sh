@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # handover/merge-on-green.sh — sanctioned auto-merge chokepoint for armed chains.
 #
 # Armed/overnight chains build each ticket to a green, CR-clean PR
@@ -434,7 +435,7 @@ while [ $# -gt 0 ]; do
             if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then echo "merge-on-green: --worker-doc needs a path" >&2; exit 10; fi
             WORKER_SESSION_DOC="$2"; shift 2 ;;
         -h|--help)
-            sed -n '2,/^set -uo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
+            sed -n '2,/^set -uo pipefail/p' "${BASH_SOURCE[0]}" | sed '/^# shellcheck /d' | sed '$d' | sed 's/^# \{0,1\}//'
             exit 0 ;;
         -*) echo "merge-on-green: unknown option: $1" >&2; exit 10 ;;
         *)

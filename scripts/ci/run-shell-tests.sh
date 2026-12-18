@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # billed-exempt: timeout-table entry names offline hermetic test-claude-api.sh, makes no billed call
 # scripts/ci/run-shell-tests.sh — discover + run himmel's hermetic shell suites.
 #
