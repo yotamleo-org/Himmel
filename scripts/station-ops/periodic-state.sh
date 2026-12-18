@@ -83,7 +83,8 @@ else
     if [ -z "$cur" ]; then
         catchup=fail-no-ref
     elif [ -z "$prev" ]; then
-        printf '%s\n' "$cur" > "$SYNCED" && catchup=baseline || catchup=fail-stamp
+        head_sha="$(git -C "$PRIMARY" rev-parse --verify --quiet HEAD 2>/dev/null)" || head_sha=""
+        printf '%s\n' "${head_sha:-$cur}" > "$SYNCED" && catchup=baseline || catchup=fail-stamp
     elif [ "$prev" = "$cur" ]; then
         catchup=none
     elif [ "$(git -C "$PRIMARY" symbolic-ref --short HEAD 2>/dev/null)" != main ] \

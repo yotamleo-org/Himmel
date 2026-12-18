@@ -96,6 +96,16 @@ contains "9 the merged file is installed from the advanced tree" "$calls" "files
 check "9 the primary HEAD is now origin/main" "$($G rev-parse HEAD)" "$cur9"
 check "9 the stamp is cur" "$(cat "$W/pstate/station-periodic.synced-sha")" "$cur9"
 
+before10="$($G rev-parse HEAD)"
+advance c
+rm -f "$W/pstate/station-periodic.synced-sha"
+run
+contains "10 first pass behind origin/main stamps HEAD as baseline" "$out" "catchup=baseline"
+check "10 baseline stamp is local HEAD not origin/main" "$(cat "$W/pstate/station-periodic.synced-sha")" "$before10"
+run
+contains "10 next pass syncs the commits that preceded installation" "$calls" "files: marketplace/plugins/himmel-guard/c.sh"
+contains "10 catchup reports synced:1" "$out" "catchup=synced:1"
+
 probe="$W/probe"; mkdir -p "$probe"
 owe_stdin_ok=1
 printf '{"actor":"proof"}' | bash "$KIT/owe.sh" add --chief c --kind step --key ACME-1 --text x --metadata-stdin --bucket "$probe" >/dev/null 2>&1 || owe_stdin_ok=0
