@@ -746,6 +746,15 @@ printf 'url: https://example.test%sfrag\nkey: foo%sbar\ncolor: a%sfff\n' "$HASH"
 mkrepo
 printf 'name: x\n%s old note\n' "$HASH" > "$R/src/old.yaml"; git -C "$R" add -A; git -C "$R" commit -q -m y
 printf 'more: 1\n' >> "$R/src/old.yaml"; stage; want "existing YAML comments at the base count pass" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  body: |\n    %s Heading\n\n    text\n' "$HASH" >> "$R/src/w.yml"; stage; want "a # line inside a block scalar is content" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  body: |\n    text\n  %s prose after dedent\n' "$HASH" >> "$R/src/w.yml"; stage; want "a comment after the block scalar dedents is refused" 1
+mkrepo
+printf 'name: x\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf "name: don't merge  %s prose\n" "$HASH" >> "$R/src/w.yml"; stage; want "an apostrophe in a plain scalar does not hide a trailing comment" 1
 
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"

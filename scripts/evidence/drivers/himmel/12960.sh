@@ -40,5 +40,11 @@ echo "2. SHA-pin version tag -> exit $rc (want 0)"
 
 prose='fast touched-only|PREPUBLISH_SHELLCHECK_SCOPE=touched\) still meets|refuses the touched scope under'
 echo "3. ci.yml prose comments absent"
-if grep -Eq "$prose" .github/workflows/ci.yml; then fail "ci.yml still carries the three prose comments"; fi
+[ -f .github/workflows/ci.yml ] || fail "ci.yml missing"
+grep -Eq "$prose" .github/workflows/ci.yml
+case $? in
+    0) fail "ci.yml still carries the three prose comments" ;;
+    1) ;;
+    *) fail "grep could not read ci.yml" ;;
+esac
 echo "EVIDENCE-CLAIM holds"

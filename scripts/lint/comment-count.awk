@@ -100,7 +100,12 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
         if (c == "\\" && (q != sq || (kind != "sh" && kind != "yaml"))) { i++; continue }
-        if (q != "") { if (c == q) q = ""; continue }
+        if (q != "") {
+            if (c == q && q == sq && kind == "yaml" && substr(s, i + 1, 1) == sq) i++
+            else if (c == q) q = ""
+            continue
+        }
+        if (kind == "yaml" && c == sq && i > 1 && substr(s, i - 1, 1) !~ /[ \t:,\[{-]/) continue
         if (c == sq || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
         if (js) {
@@ -186,6 +191,11 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             if (ltrim(substr(t, 1, i - 1)) != "") header = 0
         }
     } else {
+        if (is_yaml(p) && yblk >= 0) {
+            if (s == "") return ""
+            if (length(t) - length(s) > yblk) return ""
+            yblk = -1
+        }
         if (heredoc != "") {
             if (s == heredoc || t == heredoc) heredoc = ""
             return ""
@@ -221,6 +231,7 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
         } else {
             if (s != "") header = 0
             i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : "sh")
+            if (is_yaml(p) && (i ? substr(t, 1, i - 1) : t) ~ /[:-][ \t]+[|>][1-9+-]*[ \t]*$/) yblk = length(t) - length(s)
             if (i == 0) return ""
             c = substr(t, i)
             if (is_yaml(p) && yaml_pin(substr(t, 1, i - 1), c)) return ""
@@ -238,7 +249,7 @@ function in_ranges(n,   i) {
 }
 
 function run_file(track,   k, c) {
-    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""
+    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1
     trk = track
     nres = 0
     for (k = 1; k <= nbuf; k++) {
