@@ -309,6 +309,8 @@ cat > "$WORK/sess.txt" <<EOF
 631|1|631|node|360000|20261201001500|node /opt/t3/node_modules/@anthropic-ai/claude-agent-sdk/cli.js
 640|641|640|bash|2400|20261201001600|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-wrap.sh && eval 'sleep 91'
 641|601|641|bwrap|2400|20261201001700|/usr/bin/bwrap --bind / / --die-with-parent sleep 91
+565|400|565|bash|2400|20261201001800|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-grp.sh && eval 'sleep 90'
+566|565|565|bash|2400|20261201001900|/usr/bin/bash $HIM_ROOT/scripts/merge-on-green.sh --pr 888
 EOF
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 10 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "SESSION fixture rc=0"; else fail "SESSION fixture rc=$rc"; fi
@@ -327,9 +329,11 @@ if grepq "$out" -E '^ +540 +999 +2400s +WATCHER'; then pass "540 stays WATCHER i
 if grepq "$out" -E '^ +550 '; then fail "550 listed — an editor naming a snapshot was claimed: $out"; else pass "550 excluded — argv[0] must be a shell"; fi
 if grepq "$out" -E '^ +560 +400 +2400s +WATCHER'; then pass "560 stays WATCHER — a snapshot shell running merge-on-green is never reapable"; else fail "560 not WATCHER: $out"; fi
 if grepq "$out" -E '^ +560 .* SESSION '; then fail "560 claimed as SESSION: $out"; else pass "560 not SESSION"; fi
+if grepq "$out" -E '^ +565 +400 +2400s +WATCHER'; then pass "565 stays WATCHER — a watcher child in its process group makes the group non-reapable"; else fail "565 not WATCHER: $out"; fi
+if grepq "$out" -E '^ +565 .* SESSION '; then fail "565 claimed as SESSION though its group holds a watcher: $out"; else pass "565 not SESSION"; fi
 if grepq "$out" -E '^ +630 '; then fail "630 listed — a claude-agent-sdk node parent owns it: $out"; else pass "630 excluded — parent is node running @anthropic-ai/claude-agent-sdk"; fi
 if grepq "$out" -E '^ +640 '; then fail "640 listed — a wrapper under a live claude owns it: $out"; else pass "640 excluded — grandparent is claude, parent is a wrapper"; fi
-if grepq "$out" -F 'SUMMARY orphans=0 watchers=2 sessions=3 young-skipped=1 scanned=20'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
+if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=3 young-skipped=1 scanned=22'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 1 2>&1)
 if grepq "$out" -E '^ +530 +400 +120s +SESSION'; then pass "530 becomes SESSION at --min-age 1"; else fail "530 still excluded at --min-age 1: $out"; fi
 
@@ -342,13 +346,14 @@ else
     ln -s "$(command -v bash)" "$WORK/node" || exit 1
     mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" \
         "$WORK/cg/app.slice/himmel-fleet-nodelive.scope" "$WORK/cg/app.slice/himmel-fleet-sdklive.scope" || exit 1
-    trap 'kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+    trap 'kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
     cat > "$WORK/bin2/ps" <<'EOF'
 #!/bin/sh
 case "$*" in
     '-ww -eo pid=,comm=') cat "$STUB_COMMS" ;;
     -u*' -o pid=') cat "$STUB_OWN" ;;
     '-ww -eo pid=,ppid=,pgid=,etime=,lstart=,args=') cat "$STUB_TABLE" ;;
+    "-o ppid= -p ${STUB_VANISH_PID:-x}") echo 999999 ;;
     *) exec "$REAL_PS" "$@" ;;
 esac
 EOF
@@ -370,6 +375,12 @@ EOS
     # shellcheck disable=SC2016
     "$WORK/claude" -c 'bash "$1" "$2" & wait' _ "$WORK/wrap.sh" "$WORK/w.pid" & wparent=$!
     if ! { waitfile "$WORK/v.child" && waitfile "$WORK/v.pid" && waitfile "$WORK/c.pid" && waitfile "$WORK/w.pid"; }; then fail "live fixtures did not start"; exit 1; fi
+    printf '#!/bin/bash\nsleep 300 & wait\n' > "$WORK/merge-on-green.sh"
+    ( setsid bash "$WORK/merge-on-green.sh" & echo $! > "$WORK/g.pid" ) &
+    ( setsid sleep 300 & echo $! > "$WORK/x.pid" ) &
+    if ! { waitfile "$WORK/g.pid" && waitfile "$WORK/x.pid"; }; then fail "watcher fixtures did not start"; exit 1; fi
+    gpid=$(cat "$WORK/g.pid"); xpid=$(cat "$WORK/x.pid")
+    export STUB_VANISH_PID=$xpid
     vpid=$(cat "$WORK/v.pid"); cpid=$(cat "$WORK/c.pid"); vchild=$(cat "$WORK/v.child"); wpid=$(cat "$WORK/w.pid")
     lstart_of() { "$REAL_PS" -o lstart= -p "$1"; }
     row() { printf '%s %s %s 40:00 %s /usr/bin/bash -c source %s/snapshot-bash-1-x.sh\n' "$1" "$2" "$1" "$3" "$SNAP"; }
@@ -379,9 +390,11 @@ EOS
         row "$fpid" "$$" "$(lstart_of "$fpid")"
         row "$cpid" "$$" "$(lstart_of "$cpid")"
         row "$wpid" "$$" "$(lstart_of "$wpid")"
+        row "$gpid" "$$" "$(lstart_of "$gpid")"
+        row "$xpid" "$$" "$(lstart_of "$xpid")"
     } > "$WORK/stub.table"
     printf '%s systemd\n%s bash\n' "$$" "$vpid" > "$WORK/stub.comms"
-    printf '%s\n%s\n%s\n%s\n' "$vpid" "$bpid" "$cpid" "$wpid" > "$WORK/stub.own"
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$vpid" "$bpid" "$cpid" "$wpid" "$gpid" "$xpid" > "$WORK/stub.own"
     echo "$sparent" > "$WORK/cg/app.slice/himmel-fleet-sdklive.scope/cgroup.procs"
     echo "$vchild" > "$WORK/cg/app.slice/t3code-claude-dead.scope/cgroup.procs"
     echo "$cparent" > "$WORK/cg/app.slice/himmel-fleet-live.scope/cgroup.procs"
@@ -398,7 +411,7 @@ EOS
     if grepq "$out" -F "himmel-fleet-live.scope"; then fail "a scope holding claude was listed as dead-owner: $out"; else pass "scope holding a claude process is not listed"; fi
     if grepq "$out" -F "himmel-fleet-nodelive.scope"; then fail "a scope holding a node-hosted claude was listed as dead-owner: $out"; else pass "scope holding node running claude-code is not listed"; fi
     if grepq "$out" -F "himmel-fleet-sdklive.scope"; then fail "a scope holding a claude-agent-sdk node was listed as dead-owner: $out"; else pass "scope holding node running claude-agent-sdk is not listed"; fi
-    if alive "$vpid" && alive "$vchild" && alive "$bpid" && alive "$fpid" && alive "$cpid" && alive "$wpid"; then pass "default run signalled nothing"; else fail "default run killed a process"; fi
+    if alive "$vpid" && alive "$vchild" && alive "$bpid" && alive "$fpid" && alive "$cpid" && alive "$wpid" && alive "$gpid" && alive "$xpid"; then pass "default run signalled nothing"; else fail "default run killed a process"; fi
 
     out=$(live_census --min-age 10 --reap)
     i=0; while { alive "$vpid" || alive "$vchild"; } && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
@@ -408,6 +421,8 @@ EOS
     if grepq "$out" -E "WARN $bpid was recycled .*not signalling"; then pass "recycled start time prints WARN ... recycled — not signalling"; else fail "recycled row not warned: $out"; fi
     if alive "$cpid" && grepq "$out" -E "WARN $cpid recycled .*claude.*not signalling"; then pass "a live claude parent found at reap time blocks the signal"; else fail "claude-parented group was reaped or not warned: $out"; fi
     if alive "$wpid" && grepq "$out" -E "WARN $wpid recycled .*claude.*not signalling"; then pass "a live claude GRANDPARENT behind a wrapper blocks the signal"; else fail "wrapper-parented group was reaped or not warned: $out"; fi
+    if alive "$gpid" && grepq "$out" -E "WARN $gpid watcher in group $gpid .*not signalling"; then pass "a live watcher inside the group blocks the group signal"; else fail "watcher-holding group was reaped or not warned: $out"; fi
+    if alive "$xpid" && grepq "$out" -E "WARN $xpid recycled .*ancestor.*not signalling"; then pass "an ancestor that vanishes mid-walk fails closed"; else fail "mid-walk ps miss did not fail closed: $out"; fi
 fi
 
 echo

@@ -111,7 +111,7 @@ has_claude_ancestor() {
     local q="$1" hop=0 qcomm qargs
     while [ "$hop" -lt 8 ] && [ "${q:-0}" -gt 1 ]; do
         qcomm=$(ps -o comm= -p "$q" | sed 's#.*/##; s/^ *//; s/ *$//')
-        [ -n "$qcomm" ] || return 1
+        [ -n "$qcomm" ] || return 0
         qargs=$(ps -ww -o args= -p "$q" || ps -o args= -p "$q")
         is_claude "$qcomm" "$qargs" && return 0
         q=$(ps -o ppid= -p "$q" | tr -d '[:space:]')
@@ -230,13 +230,19 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v c
     }
     for (i = 1; i <= NR; i++) {
       n = split(rec[i], f, "|")
+      wcmd = f[7]
+      for (j = 8; j <= n; j++) wcmd = wcmd "|" f[j]
+      if (wcmd ~ watcher) pg_has_watcher[f[3]] = 1
+    }
+    for (i = 1; i <= NR; i++) {
+      n = split(rec[i], f, "|")
       p = f[1]; pp = f[2]; pg = f[3]; age = f[5]; born = f[6]
       cmd = f[7]
       for (j = 8; j <= n; j++) cmd = cmd "|" f[j]
       key = cmd
       if (cmd ~ snap && cmd ~ argv0 && p == pg && !ancestor_claude(pp) && (allown || (p in own))) {
         if (age + 0 < min_age) { young++; continue }
-        if (cmd ~ watcher) { kind = "WATCHER"; watchers++ }
+        if (cmd ~ watcher || (p in pg_has_watcher)) { kind = "WATCHER"; watchers++ }
         else { kind = "SESSION"; sessions++ }
         tail = cmd
         if (length(tail) > 110) tail = "..." substr(tail, length(tail) - 106)
@@ -326,6 +332,11 @@ while IFS='|' read -r kind p born; do
         fi
         if has_claude_ancestor "${ppnow:-0}"; then
             echo "orphan-census: WARN $p recycled — an ancestor is now a live claude — not signalling" >&2
+            continue
+        fi
+        members=$(ps -ww -eo pgid=,args= 2>/dev/null | awk -v g="$pg" '$1 == g')
+        if grep -Eq '/check-ci\.sh|/merge-on-green\.sh|/merge-public-on-green\.sh' <<< "$members"; then
+            echo "orphan-census: WARN $p watcher in group $pg — not signalling" >&2
             continue
         fi
         if kill -TERM -- "-$pg" 2>/dev/null; then
