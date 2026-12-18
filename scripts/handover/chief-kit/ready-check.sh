@@ -1043,6 +1043,7 @@ item4_floor_fallback() {
     item4_floor_note="" item4_floor_why=""
     lib_dir="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)" || return 1  # swallow-ok: no lib dir means no policy reader, which is not opted in
     pol=$(
+        unset CR_FLOOR_FALLBACK
         # shellcheck source=/dev/null
         . "$lib_dir/load-dotenv.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable policy reader is not opted in
         load_policy --root "$(_load_dotenv_primary_for "$SELF_DIR/../../..")" CR_FLOOR_FALLBACK 2>/dev/null || exit 1  # swallow-ok: an unreadable policy is not opted in
@@ -1050,6 +1051,24 @@ item4_floor_fallback() {
     ) || pol=""
     pol=$(printf '%s' "$pol" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
     [ "$pol" = "claude-only" ] || return 1
+    _TIMEOUT_BIN=""
+    [ ! -f "$SELF_DIR/../../lib/timeout-bin.sh" ] || . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
+    fb_nogo_rc=0
+    fb_nogo=$(
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 0  # swallow-ok: no handover store means no judge verdict to veto
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 0  # swallow-ok: no go-gate means no judge verdict to veto
+        declare -F go_nogo_after >/dev/null 2>&1 || exit 0
+        fb_anc=$(anchor_primary) || exit 0  # swallow-ok: no anchor means no judge verdict to veto
+        fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict root means no judge verdict to veto
+        fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict scope means no judge verdict to veto
+        go_nogo_after "$fb_rt/$fb_sc/verdicts" "$PR" "$PWD" "$head" "" "$fb_sc" 2>&1
+    ) || fb_nogo_rc=$?
+    if [ "$fb_nogo_rc" -ne 0 ]; then
+        item4_floor_why="a judge verdict at the head is a NO-GO or unreadable, and the same-model floor never overrides it: $(printf '%s' "$fb_nogo" | tr '\n' ' ' | cut -c1-300)"
+        return 1
+    fi
     cr_dir="$(cd "$SELF_DIR/../../cr" 2>/dev/null && pwd)" || { item4_floor_why="scripts/cr is missing"; return 1; }  # swallow-ok: a missing cr dir is a named refusal
     [ -n "$branch" ] || { item4_floor_why="the PR's head branch is unreadable"; return 1; }
     rows=$(ledger_grep "$ledger_f" "$head" 2>/dev/null | jq -R -s -r --arg h "$head" '
@@ -1262,24 +1281,7 @@ else
         fi
         floor_pass=0
         if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
-            _TIMEOUT_BIN=""
-            [ ! -f "$SELF_DIR/../../lib/timeout-bin.sh" ] || . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
-            fb_nogo_rc=0
-            fb_nogo=$(
-                # shellcheck source=/dev/null
-                . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 0  # swallow-ok: no handover store means no judge verdict to veto
-                # shellcheck source=/dev/null
-                . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 0  # swallow-ok: no go-gate means no judge verdict to veto
-                declare -F go_nogo_after >/dev/null 2>&1 || exit 0
-                fb_anc=$(anchor_primary)
-                fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict root means no judge verdict to veto
-                fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict scope means no judge verdict to veto
-                go_nogo_after "$fb_rt/$fb_sc/verdicts" "$PR" "$PWD" "$SHA" "" "$fb_sc" 2>&1
-            ) || fb_nogo_rc=$?
-            if [ "$fb_nogo_rc" -ne 0 ]; then
-                item4_floor_why="a judge verdict at the head is a NO-GO or unreadable, and the same-model floor never overrides it: $(printf '%s' "$fb_nogo" | tr '\n' ' ' | cut -c1-300)"
-                cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
-            elif item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
+            if item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
                 floor_pass=1
             elif [ -n "$item4_floor_why" ]; then
                 cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"

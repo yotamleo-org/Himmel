@@ -641,6 +641,9 @@ fl_home="$tmp/fl-home"; fl_off_home="$tmp/fl-off-home"; fl_keys="$tmp/fl-keys"
 mkdir -p "$fl_home/.himmel" "$fl_off_home/.himmel" || exit 1
 printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$fl_home/.himmel/config.json"
 printf '{"policy":{"CR_FLOOR_FALLBACK":""}}\n' > "$fl_off_home/.himmel/config.json"
+fl_nokey_home="$tmp/fl-nokey-home"
+mkdir -p "$fl_nokey_home/.himmel" || exit 1
+printf '{"policy":{}}\n' > "$fl_nokey_home/.himmel/config.json"
 export HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$fl_keys"
 node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
 fl_head="$(git -C "$REPO" rev-parse HEAD)"
@@ -681,6 +684,16 @@ unset CR_FLOOR_FALLBACK
 check "floor-fallback process env cannot loosen: exit 1" "$rc" "1"
 contains "floor-fallback process env cannot loosen: check 4 fails" "$out" "[FAIL] 4."
 notcontains "floor-fallback process env cannot loosen: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+
+RUN_HOME="$fl_nokey_home"
+CR_FLOOR_FALLBACK=claude-only
+export CR_FLOOR_FALLBACK
+rc=0; out="$(run)" || rc=$?
+unset CR_FLOOR_FALLBACK
+check "floor-fallback policy key absent + inherited env cannot loosen: exit 1" "$rc" "1"
+contains "floor-fallback policy key absent + inherited env: check 4 fails" "$out" "[FAIL] 4."
+notcontains "floor-fallback policy key absent + inherited env: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+notcontains "floor-fallback policy key absent + inherited env: no false is-set diagnostic" "$out" "CR_FLOOR_FALLBACK=claude-only is set"
 
 RUN_HOME="$fl_home"
 rc=0; out="$(run)" || rc=$?
