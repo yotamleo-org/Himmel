@@ -8,12 +8,12 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 out="$(bash scripts/station-ops/cgroup-units.sh nice-recipe)" || fail "nice-recipe exited non-zero"
 for n in agy copilot; do
-    printf '%s\n' "$out" | grep -qF "{ \"name\": \"$n\", \"type\": \"Himmel-worker\", \"nice\": 10 }" || fail "no nice 10 worker rule for $n"
+    grep -qF "{ \"name\": \"$n\", \"type\": \"Himmel-worker\", \"nice\": 10 }" <<<"$out" || fail "no nice 10 worker rule for $n"
 done
 for n in bash zsh fish; do
-    printf '%s\n' "$out" | grep -qF "{ \"name\": \"$n\" }" || fail "no name-only shell rule for $n"
+    grep -qF "{ \"name\": \"$n\" }" <<<"$out" || fail "no name-only shell rule for $n"
 done
-if printf '%s\n' "$out" | grep -q '"nice": 0'; then fail "a rule forces nice 0"; fi
-if printf '%s\n' "$out" | grep -q '"nice": -'; then fail "a rule renders a negative nice"; fi
+if grep -q '"nice": 0' <<<"$out"; then fail "a rule forces nice 0"; fi
+if grep -q '"nice": -' <<<"$out"; then fail "a rule renders a negative nice"; fi
 echo "EVIDENCE-CLAIM holds"
 exit 0
