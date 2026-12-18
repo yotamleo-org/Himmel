@@ -85,7 +85,7 @@ r="$w/repo"; o="$w/origin.git"
 git init -q --bare -b main "$o" || fail "fixture origin"
 git init -q -b main "$r" || fail "fixture repo"
 (
-    cd "$r" && git config user.email t@t.test && git config user.name t && git config commit.gpgsign false &&
+    cd "$r" && git config user.email t && git config user.name t && git config commit.gpgsign false &&
     printf 'a\n' > f && git add f && git commit -qm a && git remote add origin "$o" && git push -q origin main && git fetch -q origin &&
     git checkout -q -b br && printf 'b\n' >> f && git commit -qam b
 ) || fail "fixture commits"
