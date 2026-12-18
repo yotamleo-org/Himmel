@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # launch-guard-ok-file: folder checked by launch-guard-check.sh in arm-resume.sh
 # arm-resume.sh — actually create the scheduled relaunch + dedupe.
 #
