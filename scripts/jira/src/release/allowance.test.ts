@@ -1,3 +1,4 @@
+// Promise: an agent-run host writes an operator allowance row, or a forged or unsigned row reads as valid, and release spend is granted nobody authorised.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
