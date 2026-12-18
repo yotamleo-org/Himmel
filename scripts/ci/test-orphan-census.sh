@@ -111,7 +111,7 @@ HIM_UPPER=$(printf '%s' "$HIM_ROOT" | tr '[:lower:]' '[:upper:]')
     printf '226|975|226|bash|2400|20260821033900|/usr/bin/bash -c cd %s/../foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
     printf '227|974|227|bash|2400|20260821034000|/usr/bin/bash %s/scripts/../../foreign/test-x.sh\n' "$HIM_PRIMARY"
     printf '228|973|228|bash|2400|20260821034100|/usr/bin/bash -c echo bash %s/scripts/ci/test-x.sh; sleep 1000\n' "$HIM_PRIMARY"
-    printf '229|972|229|bash|2400|20260821034200|/usr/bin/bash -c cd /tmp && bash %s/scripts/ci/test-abs.sh\n' "$HIM_PRIMARY"
+    printf '229|972|229|bash|2400|20260821034200|/usr/bin/bash -c cd /srv && bash %s/scripts/ci/test-abs.sh\n' "$HIM_PRIMARY"
     printf '230|971|230|bash|2400|20260821034300|/usr/bin/bash -c read %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
     printf '231|970|231|bash|2400|20260821034400|/usr/bin/bash %s/scripts/ci/test-worker.sh.bak\n' "$HIM_PRIMARY"
 } >> "$FIX"
