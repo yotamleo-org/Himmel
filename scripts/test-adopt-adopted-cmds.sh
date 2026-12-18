@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # test-adopt-adopted-cmds.sh — adopted check-ci, merge-on-green, usage-preflight, morning-report, review-loop scenarios.
 # Promise: the commands and scripts an adopt copies into a project run against that project's own state, and a non-Linux adopt skips the boot unit.
-# Split from test-adopt.sh; sources scripts/lib/adopt-test-fixture.sh (private repo copy, fake HOME).
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail

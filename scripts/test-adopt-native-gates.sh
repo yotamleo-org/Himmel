@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # test-adopt-native-gates.sh — pre-commit wiring and native git-gate placement scenarios.
 # Promise: adopt.sh places the native git gates, and they refuse what the himmel gates refuse.
-# Split from test-adopt.sh; sources scripts/lib/adopt-test-fixture.sh (private repo copy, fake HOME).
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail

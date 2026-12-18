@@ -12,10 +12,6 @@
 #      copies NO scripts into a repo.
 #   4. luna — copies the vault scaffold to the target.
 #   5. invalid --profile / --scope exit 2.
-#
-# The rest live in scripts/test-adopt-{features,hooks-chain,hooks-gates,provenance,
-# wizard,user-luna,qmd-jira,native-gates,adopted-cmds}.sh (split off for the
-# per-suite time cap); all source scripts/lib/adopt-test-fixture.sh.
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail

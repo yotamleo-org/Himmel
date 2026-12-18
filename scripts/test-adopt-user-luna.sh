@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # test-adopt-user-luna.sh — user/luna scope, HANDOVER_DIR, hook re-wire and qmd dry-run scenarios.
 # Promise: adopt.sh wires the user scope, luna vault, handover dir and hook re-wire without clobbering what the adopter already has.
-# Split from test-adopt.sh; sources scripts/lib/adopt-test-fixture.sh (private repo copy, fake HOME).
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail

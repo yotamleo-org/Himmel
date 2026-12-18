@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # test-adopt-qmd-jira.sh — qmd fork migration, npm/bun and build_jira_cli scenarios.
 # Promise: adopt.sh migrates the qmd fork, fails or warns correctly without npm/bun, and builds the jira CLI only when it must.
-# Split from test-adopt.sh; sources scripts/lib/adopt-test-fixture.sh (private repo copy, fake HOME).
 
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail
@@ -30,15 +29,7 @@ cat > "$mbin/git" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = "-C" ]; then shift 2; fi
 case "$1" in
-  # replaced `git clone` with init+fetch-by-sha+checkout, so the
-  # stub must materialize the dir on `init` (clone kept for back-compat) and
-  # answer the belt-and-braces `rev-parse HEAD` with the pinned fork SHA --
-  # otherwise install refuses before the migration ("moving aside") branch
-  # this case exercises ever runs.
   clone|init) target="${!#}"; mkdir -p "$target/.git"; exit 0 ;;
-  # Only the exact `rev-parse HEAD` query the pin check performs gets the
-  # SHA; other rev-parse forms keep the silent-success default (coderabbit
-  # finding).
   rev-parse) [ "${2:-}" = "HEAD" ] && echo "${QMD_STUB_HEAD_SHA:-}"; exit 0 ;;
   *) exit 0 ;;
 esac
