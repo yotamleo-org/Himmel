@@ -39,21 +39,15 @@ meta_get() {
 }
 
 verdict() {
-  local unit="$1" meta="$meta_dir/$1.meta" lp pp pid
-  if [ -f "$meta" ]; then
-    lp="$(meta_get "$meta" launcher_pid)" || lp=""
-    pp="$(meta_get "$meta" parent_pid)" || pp=""
-    case "$lp" in ''|*[!0-9]*) return 1 ;; esac
-    alive "$lp" && return 1
-    alive "$pp" && return 1
-    printf 'launcher %s and parent %s are gone' "$lp" "${pp:-?}"
-    return 0
-  fi
-  pid="${unit#himmel-batch-suite-}"
-  pid="${pid%%-*}"
-  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-  alive "$pid" && return 1
-  printf 'no meta and scope pid %s is gone' "$pid"
+  local meta="$meta_dir/$1.meta" lp pp
+  [ -f "$meta" ] || return 1
+  lp="$(meta_get "$meta" launcher_pid)" || lp=""
+  pp="$(meta_get "$meta" parent_pid)" || pp=""
+  case "$lp" in ''|*[!0-9]*) return 1 ;; esac
+  case "$pp" in ''|*[!0-9]*) return 1 ;; esac
+  alive "$lp" && return 1
+  alive "$pp" && return 1
+  printf 'launcher %s and parent %s are gone' "$lp" "$pp"
 }
 
 units="$("$sc" --user list-units 'himmel-batch-suite-*' --no-pager --no-legend --full 2>/dev/null)" || exit 0
@@ -61,10 +55,9 @@ log="$meta_dir/reaped.jsonl"
 active=" "
 n=0
 while IFS= read -r line; do
-  # shellcheck disable=SC2086  # splitting the list-units row into fields is the point
-  set -- $line
-  [ "${1:-}" = "●" ] && shift
-  u="${1:-}"
+  f1="" f2=""
+  read -r f1 f2 _ <<< "$line"
+  if [ "$f1" = "●" ]; then u="$f2"; else u="$f1"; fi
   case "$u" in himmel-batch-suite-*.scope|himmel-batch-suite-*.service) ;; *) continue ;; esac
   active="$active$u "
   why="$(verdict "$u")" || continue

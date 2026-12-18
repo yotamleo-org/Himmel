@@ -95,10 +95,20 @@ fi
 setup
 unit_row "$S1"
 out=$(run_reaper)
-if [ "$(stops)" = 1 ] && grep -q "no meta" <<< "$out"; then
-  pass "no meta and dead scope pid is reaped"
+if [ "$(stops)" = 0 ]; then
+  pass "negative control: no meta and dead scope pid is left running"
 else
-  fail "no-meta dead pid: stops=$(stops) out=$out"
+  fail "no-meta dead pid was reaped: stops=$(stops) out=$out"
+fi
+
+setup
+unit_row "$S1"
+printf 'launcher_pid=4001\n' > "$W/state/cgroup-scopes/$S1.meta"
+out=$(run_reaper)
+if [ "$(stops)" = 0 ]; then
+  pass "negative control: meta without parent_pid is left running"
+else
+  fail "meta without parent_pid was reaped: stops=$(stops) out=$out"
 fi
 
 setup
@@ -131,8 +141,28 @@ else
 fi
 
 setup
+meta "$S1" 4001 4000
+live 4000
+out=$(run_reaper)
+if [ -e "$W/state/cgroup-scopes/$S1.meta" ]; then
+  pass "negative control: stale meta with a live parent is kept"
+else
+  fail "stale meta with live parent deleted: out=$out"
+fi
+
+setup
+meta "$S1" 4001 4000
+live 4001
+out=$(run_reaper)
+if [ -e "$W/state/cgroup-scopes/$S1.meta" ]; then
+  pass "negative control: stale meta with a live launcher is kept"
+else
+  fail "stale meta with live launcher deleted: out=$out"
+fi
+
+setup
 if [ "$(uname -s)" = Linux ]; then
-  pass "non-systemd fallback (skipped on Linux)"
+  echo "SKIP non-systemd fallback (macOS only)"
 else
   out=$(env -u REAP_SCOPES_SYSTEMCTL REAP_SCOPES_STATE_DIR="$W/state" bash "$REAPER" 2>&1)
   rc=$?

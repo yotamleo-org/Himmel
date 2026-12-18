@@ -31,6 +31,10 @@ cr_meta_rm() {
     && "$CR_META_TMO" -k 1 3 "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
     return 0
   fi
+  if [ -n "$CR_META_SC" ] && [ -z "$CR_META_TMO" ] \
+    && "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
+    return 0
+  fi
   rm -f "$CR_META"
 }
 

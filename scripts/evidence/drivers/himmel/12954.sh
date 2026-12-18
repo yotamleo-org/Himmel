@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: reap-orphan-scopes.sh stops a himmel-batch-suite scope whose launcher and parent are both gone, and leaves a scope whose parent is still alive running
 # verify: fix
-# mutate: scripts/station-ops/reap-orphan-scopes.sh:48
+# mutate: scripts/station-ops/reap-orphan-scopes.sh:49
 set -u
 # not-shown: a real systemd --user scope on a Linux station (https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html); systemctl and the process table are stubs
 
