@@ -14,7 +14,7 @@ contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lac
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fails + 1)) ;; *) echo "ok - $1" ;; esac; }
 
 P="$W/primary"; mkdir -p "$P"
-git -C "$P" init -q . && git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$P" init -q -b main . && git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
 git -C "$P" update-ref refs/remotes/origin/main HEAD
 ROOT="$W/root"; BUCKET="$ROOT/bucket"; mkdir -p "$BUCKET"
 CALLS="$W/calls"; : > "$CALLS"
@@ -74,6 +74,27 @@ run
 contains "5 a live waiter owns heal, usage and catch-up" "$out" "waiter=live drain=ok catchup=skip-waiter heal=skip-waiter usage=skip-waiter"
 check "5 no step ran under a live waiter" "$calls" ""
 rm -f "$W/waiter-live"
+
+G="git -C $P -c user.email=t@t -c user.name=t"
+advance() { $G checkout -q -b adv && echo "$1" > "$P/marketplace/plugins/himmel-guard/$1.sh" && $G add . && $G commit -q -m "ahead $1" \
+    && $G update-ref refs/remotes/origin/main HEAD && $G checkout -q main && $G branch -q -D adv; }
+before="$($G rev-parse HEAD)"
+advance b
+cur9="$($G rev-parse origin/main)"
+stamp9="$(cat "$W/pstate/station-periodic.synced-sha")"
+echo dirty > "$P/dirty.txt"
+run
+check "9 a dirty primary is not an error" "$rc" 0
+contains "9 dirty primary is named" "$out" "catchup=skip-dirty"
+lacks "9 no sync on stale files" "$calls" "sync --files"
+check "9 the stamp stays at prev" "$(cat "$W/pstate/station-periodic.synced-sha")" "$stamp9"
+check "9 the primary HEAD did not move" "$($G rev-parse HEAD)" "$before"
+rm -f "$P/dirty.txt"
+run
+contains "9 a clean main is fast-forwarded and synced" "$out" "catchup=synced:1"
+contains "9 the merged file is installed from the advanced tree" "$calls" "files: marketplace/plugins/himmel-guard/b.sh"
+check "9 the primary HEAD is now origin/main" "$($G rev-parse HEAD)" "$cur9"
+check "9 the stamp is cur" "$(cat "$W/pstate/station-periodic.synced-sha")" "$cur9"
 
 probe="$W/probe"; mkdir -p "$probe"
 owe_stdin_ok=1

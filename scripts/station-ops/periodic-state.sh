@@ -18,7 +18,7 @@ LAST="$STATE_DIR/station-periodic.last"
 SYNCED="$STATE_DIR/station-periodic.synced-sha"
 TO="${PS_TIMEOUT:-timeout}"
 command -v "$TO" >/dev/null 2>&1 || { TO=gtimeout; command -v "$TO" >/dev/null 2>&1 || TO=""; }
-bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@"; else "$@"; fi; }
+bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@" 9>&-; else "$@" 9>&-; fi; }
 
 for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE; do
     if [ -n "${!ps_seam:-}" ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
@@ -86,6 +86,11 @@ else
         printf '%s\n' "$cur" > "$SYNCED" && catchup=baseline || catchup=fail-stamp
     elif [ "$prev" = "$cur" ]; then
         catchup=none
+    elif [ "$(git -C "$PRIMARY" symbolic-ref --short HEAD 2>/dev/null)" != main ] \
+        || [ -n "$(git -C "$PRIMARY" status --porcelain 2>/dev/null)" ]; then
+        catchup=skip-dirty
+    elif ! git -C "$PRIMARY" merge --ff-only --quiet "$cur" >>"$OUT" 2>&1; then
+        catchup=fail-ff
     elif files="$(git -C "$PRIMARY" diff --name-only "$prev" "$cur" 2>/dev/null)"; then
         if printf '%s\n' "$files" | bounded 1500 "${SYNC_CMD[@]}" --files - >>"$OUT" 2>&1; then
             nfiles="$(printf '%s\n' "$files" | grep -c .)" || nfiles=0  # swallow-ok: grep -c exits 1 on a count of 0
