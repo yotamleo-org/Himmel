@@ -150,9 +150,9 @@ if [ "$auto_finish" = 1 ]; then
     [ "$imp_rc" -eq 0 ] || skip="${skip:+$skip }impacted_rc=$imp_rc"
     [ "$threads_rc" -eq 0 ] || skip="${skip:+$skip }threads_rc=$threads_rc"
     for h in "Critical Issues" "Important Issues" "Suggestions"; do
-        printf '%s\n' "$panel" | grep -q "^## $h (0 found)\$" || skip="${skip:+$skip }open-findings"
+        grep -q "^## $h (0 found)\$" <<<"$panel" || skip="${skip:+$skip }open-findings"
     done
-    ! printf '%s\n' "$panel" | grep -Eq '^## (REVIEW NOT PERFORMED|Note:|Already Dispositioned|Dropped Citations)' || skip="${skip:+$skip }panel-not-clean"
+    ! grep -Eq '^## (REVIEW NOT PERFORMED|Note:|Already Dispositioned|Dropped Citations)' <<<"$panel" || skip="${skip:+$skip }panel-not-clean"
     if [ -n "$skip" ]; then
         echo "pr-collect: auto_finish=skipped ($skip)"
         exit "$pan_rc"

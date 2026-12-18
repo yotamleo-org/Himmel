@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: pr-check-finish.sh --prepublish makes no gh pr list call when no --pr is named, still binds the thread gate to a named PR, and a plain finish still looks the PR up
-# verify: fix
+# not-shown: the real context, review-round and check-ci scripts and a live GitHub, replaced by stubs
 # mutate: scripts/cr/pr-check-finish.sh:110
 set -u
 
