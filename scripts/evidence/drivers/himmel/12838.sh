@@ -38,4 +38,4 @@ echo "shellcheck peak RSS: ${peak} MiB"
 
 python3 -I "$check" "${files[@]}" || { echo "EVIDENCE-CLAIM fails: shellcheck was killed or reported a finding"; exit 1; }
 
-echo "EVIDENCE-CLAIM holds (peak ${peak} MiB)"
+echo "EVIDENCE-CLAIM holds"
