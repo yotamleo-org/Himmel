@@ -60,9 +60,10 @@ Usage: orphan-census.sh [--min-age <minutes>] [--reap]
 
 SESSION rows are leaked Claude session shells: argv names
 /shell-snapshots/snapshot-(bash|zsh|sh)-<n>-, argv[0] is a shell, pid == pgid,
-the parent is not a live Claude (comm claude, or node running the Claude CLI),
-older than --min-age, owned by you.
---reap re-checks start time, owner uid, pgid == pid and the parent, then
+no ancestor within 8 hops is a live Claude (comm claude, or node running a
+@anthropic-ai/claude-* package), older than --min-age, owned by you. A snapshot
+shell running a check-ci / merge-on-green watcher is listed WATCHER instead.
+--reap re-checks start time, owner uid, pgid == pid and the ancestors, then
 signals the whole process group.
 EOF
     exit "${1:-2}"
@@ -97,13 +98,26 @@ WORK=$(tmpdir) || { echo "orphan-census: mktemp -d failed" >&2; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 TABLE="$WORK/procs"
 
-CLAUDE_ARGS_RE='@anthropic-ai/claude-code|(^|[ /])claude( |$)'
+CLAUDE_ARGS_RE='@anthropic-ai/claude-|(^|[ /])claude( |$)'
 is_claude() {
     case "$1" in
         claude) return 0 ;;
         node|nodejs) [[ $2 =~ $CLAUDE_ARGS_RE ]] ;;
         *) return 1 ;;
     esac
+}
+
+has_claude_ancestor() {
+    local q="$1" hop=0 qcomm qargs
+    while [ "$hop" -lt 8 ] && [ "${q:-0}" -gt 1 ]; do
+        qcomm=$(ps -o comm= -p "$q" | sed 's#.*/##; s/^ *//; s/ *$//')
+        [ -n "$qcomm" ] || return 1
+        qargs=$(ps -ww -o args= -p "$q" || ps -o args= -p "$q")
+        is_claude "$qcomm" "$qargs" && return 0
+        q=$(ps -o ppid= -p "$q" | tr -d '[:space:]')
+        hop=$((hop + 1))
+    done
+    return 1
 }
 
 if [ -n "${ORPHAN_CENSUS_INPUT:-}" ]; then
@@ -139,6 +153,14 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v c
   function isclaude(q) {
     if (comm[q] == "claude") return 1
     return ((comm[q] == "node" || comm[q] == "nodejs") && args[q] ~ claude_re)
+  }
+  function ancestor_claude(q,   hop) {
+    for (hop = 0; hop < 8; hop++) {
+      if (q + 0 <= 1 || !(q in pid)) return 0
+      if (isclaude(q)) return 1
+      q = ppid_of[q]
+    }
+    return 0
   }
   function runctx(b,   t, prev) {
     if (b == "") return 1
@@ -186,7 +208,7 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v c
     }
     return 0
   }
-  { pid[$1] = 1; comm[$1] = $4; rec[NR] = $0; a = $0; for (k = 0; k < 6; k++) sub(/^[^|]*\|/, "", a); args[$1] = a }
+  { pid[$1] = 1; ppid_of[$1] = $2; comm[$1] = $4; rec[NR] = $0; a = $0; for (k = 0; k < 6; k++) sub(/^[^|]*\|/, "", a); args[$1] = a }
   END {
     watcher = "/check-ci\\.sh|/merge-on-green\\.sh|/merge-public-on-green\\.sh"
     script = "([^ ]*/)?(test-[^ ]*|probe-[^ ]*|quiet-run|critic-panel|run-shell-tests|dispatch-lane|check-ci|merge-on-green|merge-public-on-green)\\.sh([^A-Za-z0-9_.-]|$)"
@@ -212,12 +234,13 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v c
       cmd = f[7]
       for (j = 8; j <= n; j++) cmd = cmd "|" f[j]
       key = cmd
-      if (cmd ~ snap && cmd ~ argv0 && p == pg && !isclaude(pp) && (allown || (p in own))) {
+      if (cmd ~ snap && cmd ~ argv0 && p == pg && !ancestor_claude(pp) && (allown || (p in own))) {
         if (age + 0 < min_age) { young++; continue }
-        sessions++
+        if (cmd ~ watcher) { kind = "WATCHER"; watchers++ }
+        else { kind = "SESSION"; sessions++ }
         tail = cmd
         if (length(tail) > 110) tail = "..." substr(tail, length(tail) - 106)
-        printf "  %-8s %-8s %-7s %-8s %-15s %s\n", p, pp, age "s", "SESSION", born, tail
+        printf "  %-8s %-8s %-7s %-8s %-15s %s\n", p, pp, age "s", kind, born, tail
         continue
       }
       head = key
@@ -293,8 +316,6 @@ while IFS='|' read -r kind p born; do
         pg=$(ps -o pgid= -p "$p" | tr -d '[:space:]')
         ppnow=$(ps -o ppid= -p "$p" | tr -d '[:space:]')
         puid=$(ps -o uid= -p "$p" | tr -d '[:space:]')
-        pcomm=$(ps -o comm= -p "${ppnow:-0}" | sed 's#.*/##; s/^ *//; s/ *$//')
-        pargs=$(ps -ww -o args= -p "${ppnow:-0}" || ps -o args= -p "${ppnow:-0}")
         if [ "$puid" != "$(id -u)" ]; then
             echo "orphan-census: WARN $p recycled/not owned — uid is ${puid:-?}, not $(id -u) — not signalling" >&2
             continue
@@ -303,8 +324,8 @@ while IFS='|' read -r kind p born; do
             echo "orphan-census: WARN $p recycled — pgid is ${pg:-?}, not the pid — not signalling" >&2
             continue
         fi
-        if is_claude "$pcomm" "$pargs"; then
-            echo "orphan-census: WARN $p recycled — its parent is now a live claude — not signalling" >&2
+        if has_claude_ancestor "${ppnow:-0}"; then
+            echo "orphan-census: WARN $p recycled — an ancestor is now a live claude — not signalling" >&2
             continue
         fi
         if kill -TERM -- "-$pg" 2>/dev/null; then
