@@ -24,10 +24,13 @@ himmel_repo=$(printenv HIMMEL_REPO | grep .) || die 2 "HIMMEL_REPO is unset or e
 [ -f "$himmel_repo/scripts/cr/pr-check-context.sh" ] || die 2 "no anchored scripts/cr/pr-check-context.sh under HIMMEL_REPO"
 
 errf=$(mktemp -t pr-check-collect.XXXXXX) || die 2 "cannot create a scratch file"
-panf="$errf.panel" impf="$errf.impacted" imp_pid=""
+panf="$errf.panel" impf="$errf.impacted" imp_pid="" pan_pid=""
 # shellcheck disable=SC2329
 reap() {
-    [ -z "$imp_pid" ] || { pkill -P "$imp_pid" 2>/dev/null; kill "$imp_pid" 2>/dev/null; wait "$imp_pid" 2>/dev/null; }
+    local p
+    for p in "$pan_pid" "$imp_pid"; do
+        [ -z "$p" ] || { pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; }
+    done
     rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites"
 }
 trap 'reap' EXIT
@@ -88,7 +91,10 @@ if [ "$overlap" = 1 ]; then
 fi
 
 pan_rc=0
-bash "$cr/panel-first-pass.sh" --branch "$branch" > "$panf" 2> "$errf" || pan_rc=$?
+bash "$cr/panel-first-pass.sh" --branch "$branch" > "$panf" 2> "$errf" &
+pan_pid=$!
+wait "$pan_pid" || pan_rc=$?
+pan_pid=""
 panel=$(cat "$panf")
 panel_err=$(cat "$errf")
 

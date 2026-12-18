@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# scripts/evidence/record-sides.sh - run record.sh once per side in parallel and collect each side's evidence under one out-root.
 set -uo pipefail
 
 usage() {

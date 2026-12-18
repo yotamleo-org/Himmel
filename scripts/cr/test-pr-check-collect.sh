@@ -47,10 +47,10 @@ case "$n" in
     else
       echo "pr-check: round 1 of 3 on feat/x"; echo "[codex-1] Important: example"
     fi
-    [ -z "${STUB_PANEL_HOLD:-}" ] || sleep 30 ;;
+    [ -z "${STUB_PANEL_HOLD:-}" ] || sleep 60 ;;
   impacted-suites)
     [ -z "${STUB_OVERLAP:-}" ] || : > "$OVERLAP_FLAG"
-    if [ -n "${STUB_IMP_HOLD:-}" ]; then echo $$ > "$IMP_PID_FILE"; sleep 30; fi
+    if [ -n "${STUB_IMP_HOLD:-}" ]; then echo $$ > "$IMP_PID_FILE"; sleep 60; fi
     [ -z "${STUB_IMP_WARN:-}" ] || echo "warning: some stderr noise" >&2
     echo "scripts/cr/test-example.sh" ;;
   pr-check-finish)
@@ -277,8 +277,11 @@ rm -f "$MARKER" "$IMP_PID_FILE"
 (cd "$TMP/work" && STUB_IMP_HOLD=1 STUB_PANEL_HOLD=1 PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" exec bash "$SCRIPT" --prepublish >/dev/null 2>&1) &
 collect_pid=$!
 for _ in $(seq 1 100); do [ -s "$IMP_PID_FILE" ] && break; sleep 0.1; done
+t0=$SECONDS
 kill -TERM "$collect_pid" 2>/dev/null
 wait "$collect_pid" 2>/dev/null
+elapsed=$((SECONDS - t0))
+if [ "$elapsed" -lt 5 ]; then ok "interrupt: collect exits promptly (${elapsed}s)"; else bad "interrupt: collect took ${elapsed}s"; fi
 imp_pid=$(cat "$IMP_PID_FILE" 2>/dev/null)
 if [ -n "$imp_pid" ] && ! kill -0 "$imp_pid" 2>/dev/null; then ok "interrupt: no orphan background child"; else bad "interrupt: background child $imp_pid survived"; kill "$imp_pid" 2>/dev/null; fi
 
