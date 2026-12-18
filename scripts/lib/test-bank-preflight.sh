@@ -1001,9 +1001,8 @@ for _agy_pair in "0:SKIPPED-BANK" "0.9:PROCEED"; do
        GEMINI_QUOTA_NOW=1795000000 GEMINI_QUOTA_STATE_FILE="$W/gq-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 bash "$SUT" </dev/null 2>"$W/err.log")"
 done
 
-bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
 # shellcheck disable=SC2031
-check "burst: the standing lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+rm -f "$USAGE_LIFT_FILE"
 burst_decide() {
   CADENCE_USAGE_CACHE="$1/c.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/burst-ledger.jsonl" \
     CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
@@ -1017,7 +1016,7 @@ burst_verdict() {
   [ -z "${6:-}" ] || printf '%s %s\n' "$((now - 600))" "$6" >> "$d/usage-burst-history.tsv"
   burst_decide "$d"
 }
-check "burst: degraded, +10 in 57 min, standing lift valid -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
+check "burst: degraded, +10 in 57 min, no lift -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
 check "burst: refusal names the cap variable" 1 "$(grep -c 'CADENCE_USAGE_BURST_CAP of 3 points' "$W/err.log")"
 burst_rows() { wc -l < "$W/burst-ledger.jsonl" | tr -d ' '; }
 burst_rows_before="$(burst_rows)"
@@ -1056,6 +1055,33 @@ check "burst: off still enforces the weekly ceiling -> SKIPPED-BANK" SKIPPED-BAN
   "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 100 10)"
 check "burst: unrelated ceiling refusal omits the baseline" false \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
+
+bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
+# shellcheck disable=SC2031
+check "burst lift: the standing lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+check "burst lift: standing lift, degraded +10 in 57 min -> PROCEED" PROCEED "$(burst_verdict null 20 10)"
+check "burst lift: standing lift warns on stderr" 1 \
+  "$(grep -cF 'warning: seven_day rose 10% to 20% within the hour' "$W/err.log")"
+check "burst lift: standing lift names the lift in the warning" 1 \
+  "$(grep -cF 'proceeding because usage-lift is active' "$W/err.log")"
+check "burst lift: standing lift prints no skip line" 0 "$(grep -c 'skipping worker=' "$W/err.log")"
+check "burst lift: standing lift ledger row is PROCEED with lift:true" true \
+  "$(tail -1 "$W/burst-ledger.jsonl" | jq '.verdict == "PROCEED" and .lift == true')"
+check "burst lift: standing lift, seven_day 100 still -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 100 10)"
+check "burst lift: standing lift, burst cap off -> PROCEED" PROCEED \
+  "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 20 10)"
+check "burst lift: standing lift, burst cap off prints no burst warning" 0 \
+  "$(grep -c 'warning: seven_day rose' "$W/err.log")"
+write_lift $((NOW+3600)) "$ACCT"
+# shellcheck disable=SC2031
+check "burst lift: window lift is installed" false "$(jq -r '.standing // false' "$USAGE_LIFT_FILE")"
+check "burst lift: window lift, degraded +10 in 57 min -> PROCEED" PROCEED "$(burst_verdict null 20 10)"
+check "burst lift: window lift warns on stderr" 1 \
+  "$(grep -cF 'warning: seven_day rose 10% to 20% within the hour' "$W/err.log")"
+check "burst lift: window lift, seven_day 100 still -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 100 10)"
+# shellcheck disable=SC2031
+rm -f "$USAGE_LIFT_FILE"
+check "burst lift: lift cleared, same burst -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
 
 # shellcheck disable=SC2031
 rm -f "$USAGE_LIFT_FILE"
