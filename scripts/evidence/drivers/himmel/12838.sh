@@ -25,9 +25,11 @@ files=(
 command -v shellcheck > /dev/null || { echo "EVIDENCE-CLAIM fails: shellcheck is missing"; exit 1; }
 
 peak="$(python3 -I -c '
-import resource, subprocess, sys
+import subprocess, sys
+from resource import RUSAGE_CHILDREN, getrusage
 subprocess.run(["shellcheck", "-e", "SC1091", "-f", "gcc", *sys.argv[1:]], capture_output=True)
-rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+usage = getrusage(RUSAGE_CHILDREN)
+rss = usage.ru_maxrss
 print(rss // (1024 * 1024) if sys.platform == "darwin" else rss // 1024)
 ' "${files[@]}")" || { echo "EVIDENCE-CLAIM fails: the memory probe did not run"; exit 1; }
 
