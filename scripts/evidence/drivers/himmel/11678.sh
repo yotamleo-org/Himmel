@@ -33,7 +33,6 @@ held() { python3 -I "$repo/scripts/lib/fleet_runtime.py" key-held "$1" --bucket 
 
 out="$(held "$key")"
 rc=$?
-echo "$out"
 [ "$rc" = 0 ] || fail "a live owner did not hold the key (rc=$rc)"
 case "$out" in *"\"pid\": $child"*) ;; *) fail "the holder line did not name the owner pid" ;; esac
 echo "live owner: held"
