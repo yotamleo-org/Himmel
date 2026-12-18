@@ -17,5 +17,5 @@ printf '%s\n' "$out" | grep -E '^ *[0-9]+ (pass|fail)$'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the sampler suite failed"
-printf '%s\n' "$out" | grep -Eq '^ *[5-9] pass$' || fail "fewer than the five new telemetry tests ran"
+grep -Eq '^ *[5-9] pass$' <<<"$out" || fail "fewer than the five new telemetry tests ran"
 echo "EVIDENCE-CLAIM holds"
