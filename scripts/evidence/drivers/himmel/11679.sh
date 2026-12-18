@@ -3,11 +3,12 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/gen-briefs.py:1408
 set -u
+# not-shown: the arm-resume.sh exit 27 refusal and the other legs gen-briefs.py refuses (https://github.com/yotamleo-org/Himmel, scripts/handover/test-arm-resume-closure.sh and scripts/handover/chief-kit/test-gen-briefs.sh cover them)
 
 w="$(mktemp -d "${TMPDIR:?}/ev-11679.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-route=scripts/telegram/chief-route.ts
-gb=scripts/handover/chief-kit/gen-briefs.py
+route="scripts/telegram/chief-route.ts"
+gb="scripts/handover/chief-kit/gen-briefs.py"
 [ -f "$route" ] && [ -f "$gb" ] || { echo "setup: chief-route.ts or gen-briefs.py is absent"; exit 2; }
 
 key=WIDGET-9711
