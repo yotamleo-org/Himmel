@@ -39,14 +39,23 @@ if [ -z "$REQ" ] || [ "${#FILES[@]}" -eq 0 ]; then
     exit 2
 fi
 [ -r "$REQ" ] || { echo "lint-required-check-cancel: cannot read $REQ" >&2; exit 2; }
-command -v python3 >/dev/null 2>&1 || { echo "lint-required-check-cancel: python3 not found" >&2; exit 2; }
-python3 -I -c 'import yaml' 2>/dev/null || { echo "lint-required-check-cancel: PyYAML missing" >&2; exit 2; }
+# shellcheck source=../lib/precommit-python.sh
+. "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/precommit-python.sh"
+precommit_python_resolve || { echo "lint-required-check-cancel: PyYAML missing" >&2; exit 2; }
 
-python3 -I - "$REQ" "${FILES[@]}" <<'PY'
+YAML_FILES=()
+for f in "${FILES[@]}"; do
+    case "$f" in
+        *.yml|*.yaml) YAML_FILES[${#YAML_FILES[@]}]="$f" ;;
+        *) YAML_FILES=(.github/workflows/*.y*ml); break ;;
+    esac
+done
+
+"${PRECOMMIT_PY_CMD[@]}" - "$REQ" "${YAML_FILES[@]}" <<'PY'
 import json, re, sys, yaml
 
 req_path, paths = sys.argv[1], sys.argv[2:]
-raw = open(req_path).read()
+raw = open(req_path, encoding="utf-8").read()
 try:
     rules = json.loads(raw)
     required = {c["context"] for r in rules if r.get("type") == "required_status_checks"
@@ -68,7 +77,7 @@ SAFE_CANCEL = "github.event_name == 'pull_request'"
 findings = 0
 for p in paths:
     try:
-        doc = yaml.safe_load(open(p)) or {}
+        doc = yaml.safe_load(open(p, encoding="utf-8")) or {}
     except Exception as e:
         print(f"lint-required-check-cancel: cannot parse {p}: {e}", file=sys.stderr)
         sys.exit(2)
