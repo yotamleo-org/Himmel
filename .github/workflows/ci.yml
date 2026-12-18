@@ -868,6 +868,12 @@ jobs:
       # SC2034 verdicts depend on the input set: a split by file count changes them.
       - name: shellcheck (PR range)
         if: github.event_name == 'pull_request'
+        # The full consumer closure is the merge gate: a station that runs the fast touched-only
+        # scope locally (PREPUBLISH_SHELLCHECK_SCOPE=touched) still meets it here, and the
+        # script refuses the touched scope under GITHUB_ACTIONS.
+        env:
+          PREPUBLISH_SHELLCHECK_SCOPE: closure
+          SHELLCHECK_RANGE_JOBS: ${{ vars.SHELLCHECK_RANGE_JOBS }}
         # The narrowing decision comes from the BASE copy of the script, never the
         # PR's own edited one (a PR could otherwise weaken the check that gates it).
         # Absent or unreadable at base -> the full sweep, never the head copy.

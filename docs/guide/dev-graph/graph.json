@@ -191,7 +191,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 145,
+        "line": 147,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",
@@ -2971,7 +2971,7 @@
       "id": "m.c.start.c.wait",
       "source": {
         "file": "scripts/handover/chief-kit/chief-wait.sh",
-        "line": 2,
+        "line": 3,
         "text": "The chief's one event waiter."
       },
       "from": "c.start",
@@ -2990,7 +2990,7 @@
       "id": "m.o.ruling.c.wait",
       "source": {
         "file": "scripts/handover/chief-kit/chief-wait.sh",
-        "line": 24,
+        "line": 25,
         "text": "WAKE telegram"
       },
       "from": "o.ruling",
