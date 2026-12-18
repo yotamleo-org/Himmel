@@ -36,6 +36,7 @@ HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "bun-suites"
          "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 GATE_JOB = "heavy-gate"
 HOLD_CAPS = (6, 12, 20, 60)
+TRANSIENT_GH = re.compile(r"HTTP 5\d\d|stream error|unexpected EOF|connection reset|INTERNAL_ERROR|GOAWAY")
 UTC = timezone.utc
 
 TEST_BASENAME = (re.compile(r"^test-.*\.sh$"), re.compile(r"^.*\.test\..*$"))
@@ -66,6 +67,17 @@ def summ(xs):
         return "n=0"
     return "n=%d median=%.2f p90=%.2f mean=%.2f" % (
         len(xs), statistics.median(xs), quant(xs, 0.9), statistics.mean(xs))
+
+
+def summ_p75(xs):
+    xs = [x for x in xs if x is not None]
+    if not xs:
+        return "n=0"
+    return "n=%d median=%.2f p75=%.2f" % (len(xs), statistics.median(xs), quant(xs, 0.75))
+
+
+def summ_ready(xs):
+    return summ(xs) if [x for x in xs if x is not None] else "n=0: no READY bullets"
 
 
 def pct(a, b):
@@ -172,7 +184,7 @@ class Live(object):
             r = subprocess.run(["gh"] + list(args), capture_output=True, text=True)
             if not r.returncode:
                 return r.stdout
-            if attempt == 3 or not re.search(r"HTTP 5\d\d", r.stderr):
+            if attempt == 3 or not TRANSIENT_GH.search(r.stderr):
                 break
             time.sleep(pause * (attempt + 1))
         raise SystemExit("gh %s failed: %s" % (" ".join(args[:3]), r.stderr.strip()[:200]))
@@ -422,7 +434,11 @@ def read_verdicts(src):
             at = parse_ts(w.group(1))
         except ValueError:
             continue
-        by_pr[int(p.group(1))].append({"v": m.group(1), "head": m.group(2), "at": at})
+        cause = re.search(r"^nogo-cause: (\S+)$", text, re.M)
+        pend = re.search(r"^pending-marker: (yes|no)$", text, re.M)
+        by_pr[int(p.group(1))].append({"v": m.group(1), "head": m.group(2), "at": at,
+                                       "cause": cause.group(1) if cause else None,
+                                       "pending": pend.group(1) if pend else None})
     for n in by_pr:
         by_pr[n].sort(key=lambda v: v["at"])
     return by_pr
@@ -462,7 +478,9 @@ def adds_non_merge_commit(commits, frm, to):
     return any(c["commit"]["parents"]["totalCount"] <= 1 for c in commits[oids.index(frm) + 1:oids.index(to) + 1])
 
 
-def judge_wait_min(v, pr, requests):
+def judge_request_at(v, pr, requests):
+    """When the judge for verdict v was dispatched: the latest JUDGE-REQUEST bullet for its head that is 0 to 6 h
+    before the verdict, or None."""
     best = None
     for hh, mm in requests.get((pr, v["head"]), []):
         for d in (-1, 0):
@@ -470,6 +488,11 @@ def judge_wait_min(v, pr, requests):
                  + timedelta(days=d)).astimezone(UTC)
             if timedelta(0) <= v["at"] - c <= timedelta(hours=6) and (best is None or c > best):
                 best = c
+    return best
+
+
+def judge_wait_min(v, pr, requests):
+    best = judge_request_at(v, pr, requests)
     return (v["at"] - best).total_seconds() / 60.0 if best else None
 
 
@@ -540,6 +563,7 @@ def analyse(pr, runs, src, verdicts, ready, requests, red_ids):
                and parse_ts(r["createdAt"]) > v["at"]]
         if nxt:
             g_min.append((min(nxt) - v["at"]).total_seconds() / 60.0)
+    pushed = {c["commit"]["oid"] for c in pr["commits"]["nodes"]} | set(heads) | {pr.get("headRefOid")}
     threads = sum(1 for t in pr.get("reviewThreads", {}).get("nodes", [])
                   if t.get("comments", {}).get("nodes")
                   and ((t["comments"]["nodes"][0].get("author") or {}).get("login") == "coderabbitai"))
@@ -552,7 +576,7 @@ def analyse(pr, runs, src, verdicts, ready, requests, red_ids):
         "success": sum(1 for r in runs if r.get("conclusion") == "success"),
         "cancelled": sum(1 for r in runs if r.get("conclusion") == "cancelled"),
         "red": sum(1 for i in info if i["red"]), "sup": sum(1 for i in info if i["sup"]),
-        "cr_threads": threads,
+        "cr_threads": threads, "pushed": pushed,
     }
 
 
@@ -716,7 +740,7 @@ def report(results, src, args, cut, until, requests):
         emit("POP regime=%s prs=%d" % (name, len(ps)))
         for fname, fn in figures:
             xs = [x for p in ps for x in fn(p)]
-            emit("FIG regime=%s figure=%s %s" % (name, fname, summ(xs)))
+            emit("FIG regime=%s figure=%s %s" % (name, fname, summ_ready(xs) if fname == "ready_to_merge_h" else summ(xs)))
 
     j_min = []
     for p in results:
@@ -771,6 +795,183 @@ def report(results, src, args, cut, until, requests):
         nogo_h, av, av_first, loose = hold_replay(post, cap)
         emit("REPLAY regime=post cap=%d avoided_h=%.2f of_nogo_h=%.2f share_pct=%s first_heads_h=%.2f loose_h=%.2f"
              % (cap, av, nogo_h, pct(av, post_h), av_first, loose))
+    out.extend(v0_lines(results, src, requests, until, branches))
+    return out
+
+
+def judged_heads(p):
+    """The first verdict of each judged head, oldest first."""
+    seen = {}
+    for v in p["verdicts"]:
+        seen.setdefault(v["head"], v)
+    return list(seen.values())
+
+
+def fix_heads(p):
+    """Judged heads whose first verdict came after a NO-GO on another head of the same PR."""
+    return [v for v in judged_heads(p)
+            if any(o["v"] == "NO-GO" and o["head"] != v["head"] and o["at"] < v["at"] for o in p["verdicts"])]
+
+
+def minutes(a, b):
+    return (a - b).total_seconds() / 60.0
+
+
+def job_base(j):
+    return j.get("name", "").split(" (")[0]
+
+
+def critic_rounds_on_red(ledger, branches, until):
+    """Critic rounds started on a tip whose latest earlier `impacted` (suites rung) row is not ok. Rounds with no
+    such row are counted apart. R0 has no row today (spec C1 adds the rung record), so it is not read."""
+    rounds, imp = {}, defaultdict(list)
+    for o in ledger:
+        if o.get("branch") not in branches or not o.get("ts") or parse_ts(o["ts"]) > until:
+            continue
+        key = (o["branch"], o.get("head"))
+        if o.get("kind") == "round-scope":
+            at = parse_ts(o["ts"])
+            rounds[key] = min(rounds.get(key, at), at)
+        elif o.get("kind") == "impacted":
+            imp[key].append((parse_ts(o["ts"]), o))
+    red = missing = 0
+    for key, at in rounds.items():
+        prior = sorted(((t, o) for t, o in imp.get(key, []) if t <= at), key=lambda x: x[0])
+        if not prior:
+            missing += 1
+            continue
+        o = prior[-1][1]
+        red += not (o.get("status") == "ok" and (o.get("rc") or 0) == 0 and (o.get("unverdicted_n") or 0) == 0)
+    return len(rounds), red, missing
+
+
+def cheap_only_red(results):
+    """Red runs whose red jobs are all outside HEAVY while the shell-unit shards all passed (spec Q5)."""
+    red = cheap = unread = 0
+    for p in results:
+        for i in p["runs"]:
+            if not i["red"]:
+                continue
+            red += 1
+            rows = i["times"]
+            if not rows:
+                unread += 1
+                continue
+            bad = [j for j in rows if j.get("conclusion") == "failure" and not j.get("name", "").startswith("fail-fast")]
+            shards = [j for j in rows if job_base(j) == "shell-unit-shard"]
+            if bad and all(job_base(j) not in HEAVY for j in bad) and shards \
+                    and all(j.get("conclusion") == "success" for j in shards):
+                cheap += 1
+    return red, cheap, unread
+
+
+def v0_lines(results, src, requests, until, branches):
+    """The loop counted per rung: the V0 rows M40 to M50 of the cost-ordered PR gates plan."""
+    out = []
+    emit = out.append
+    pushed_n = unpushed_n = 0
+    for p in results:
+        a = sum(1 for h in p["nogo"] if h in p["pushed"])
+        b = len(p["nogo"]) - a
+        pushed_n += a
+        unpushed_n += b
+        emit("V0PR %d nogo_pushed=%d nogo_unpushed=%d" % (p["n"], a, b))
+    emit("V0 nogo nogo_pushed=%d nogo_unpushed=%d unpushed_pct=%s"
+         % (pushed_n, unpushed_n, pct(unpushed_n, pushed_n + unpushed_n)))
+
+    emit("V0 first_green_to_merge_min %s" % summ_p75([minutes(p["merged"], p["first_green"]) for p in results if p["first_green"]]))
+    final = []
+    for p in results:
+        gos = [v for v in p["verdicts"] if v["v"] == "GO"]
+        if p["green"] and gos:
+            final.append(minutes(gos[-1]["at"], max(p["green"].values())))
+    emit("V0 final_green_to_final_go_min %s" % summ_p75(final))
+
+    seen = after = 0
+    for p in results:
+        for v in p["verdicts"]:
+            g = p["green"].get(v["head"])
+            if g is not None:
+                seen += 1
+                after += v["at"] > g
+    emit("V0 verdicts_after_green verdicts=%d after=%d share_pct=%s" % (seen, after, pct(after, seen)))
+
+    first = later = 0
+    for p in results:
+        first_sha = p["runs"][0]["sha"] if p["runs"] else None
+        for i in p["runs"]:
+            v = p["nogo"].get(i["sha"])
+            if v and parse_ts(i["r"]["createdAt"]) < v["at"]:
+                if i["sha"] == first_sha:
+                    first += 1
+                else:
+                    later += 1
+    n = len(results) or 1
+    emit("V0 nogo_head_ci_runs prs=%d first_heads=%d later_heads=%d first_per_pr=%.2f later_per_pr=%.2f"
+         % (len(results), first, later, first / float(n), later / float(n)))
+
+    rounds, red, missing = critic_rounds_on_red(src.ledger(), branches, until)
+    emit("V0 critic_rounds_on_red rounds=%d red=%d share_pct=%s%s"
+         % (rounds, red, pct(red, rounds), " no_suites_row=%d" % missing if missing else ""))
+
+    counts = [len(judged_heads(p)) for p in results]
+    big = sum(c for c in counts if c >= 5)
+    emit("V0 judged_heads_per_pr %s heads=%d in_5plus=%d share_5plus_pct=%s"
+         % (summ_p75(counts), sum(counts), big, pct(big, sum(counts))))
+
+    causes = defaultdict(int)
+    for p in results:
+        for v in p["verdicts"]:
+            if v["v"] == "NO-GO":
+                causes[v["cause"] or "none"] += 1
+    emit("V0 nogo_cause total=%d%s" % (sum(causes.values()), "".join(" %s=%d" % kv for kv in sorted(causes.items()))))
+
+    before = aft = no_green = no_dispatch = fixes = 0
+    for p in results:
+        for v in fix_heads(p):
+            fixes += 1
+            g = p["green"].get(v["head"])
+            d = judge_request_at(v, p["n"], requests)
+            if g is None:
+                no_green += 1
+            elif d is None:
+                no_dispatch += 1
+            elif d < g:
+                before += 1
+            else:
+                aft += 1
+    emit("V0 fix_head_judge fix_heads=%d before_green=%d after_green=%d no_green=%d no_dispatch=%d share_after_pct=%s"
+         % (fixes, before, aft, no_green, no_dispatch, pct(aft, before + aft)))
+
+    reds, cheap, unread = cheap_only_red(results)
+    emit("V0 cheap_only_red red_runs=%d cheap_only=%d share_pct=%s unread=%d" % (reds, cheap, pct(cheap, reds), unread))
+
+    judged = refused = 0
+    for p in results:
+        for v in fix_heads(p):
+            if v["head"] not in p["pushed"]:
+                judged += 1
+                refused += v["v"] == "NO-GO"
+    emit("V0 unpushed_fix_refusal judged=%d nogo=%d share_pct=%s" % (judged, refused, pct(refused, judged)))
+
+    later_n = late_nogo = 0
+    for p in results:
+        first_sha = p["runs"][0]["sha"] if p["runs"] else None
+        for v in judged_heads(p):
+            g = p["green"].get(v["head"])
+            if g is not None and v["head"] != first_sha:
+                later_n += 1
+                ng = p["nogo"].get(v["head"])
+                late_nogo += bool(ng and ng["at"] > g)
+    emit("V0 later_head_nogo_after_ci later_heads=%d nogo_after_ci=%d share_pct=%s" % (later_n, late_nogo, pct(late_nogo, later_n)))
+    emit("V0 open_to_merge_h %s" % summ_p75([p["open_to_merge_h"] for p in results]))
+    emit("V0 ready_to_merge_h %s" % (summ_p75([p["ready_to_merge_h"] for p in results])
+                                    if any(p["ready_to_merge_h"] is not None for p in results) else "n=0: no READY bullets"))
+    allv = [v for p in results for v in p["verdicts"]]
+    yes = sum(1 for v in allv if v["pending"] == "yes")
+    no = sum(1 for v in allv if v["pending"] == "no")
+    emit("V0 pending_marker verdicts=%d yes=%d no=%d absent=%d share_yes_pct=%s"
+         % (len(allv), yes, no, len(allv) - yes - no, pct(yes, len(allv))))
     return out
 
 
