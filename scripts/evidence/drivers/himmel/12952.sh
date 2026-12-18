@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: pr-check-finish.sh --prepublish makes no gh pr list call when no --pr is named, still binds the thread gate to a named PR, and a plain finish still looks the PR up
+# evidence: pr-check-finish.sh --prepublish with no --pr still gates an already-open PR's unresolved threads, refuses a --pr that belongs to another branch, and passes when no PR is open
 # not-shown: the real context, review-round and check-ci scripts and a live GitHub, replaced by stubs
-# mutate: scripts/cr/pr-check-finish.sh:110
+# mutate: scripts/cr/pr-check-finish.sh:126
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -27,6 +27,7 @@ case "$n" in
     echo "pr-check-context: base=main"
     echo "pr-check-context: himmel_dir=$ANCHOR" ;;
   orphan-check) echo "orphan-check: 0 unaddressed phase-A candidate(s)" ;;
+  check-ci) exit "${CI_RC:-0}" ;;
 esac
 exit 0
 STUB
@@ -37,7 +38,11 @@ cp "$w/anchor/stub.sh" "$w/anchor/scripts/check-ci.sh"
 cat > "$w/anchor/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
-exit 1
+if [ "$1 $2" = "pr view" ]; then
+    printf '%s\n' "${PR_HEAD:-feat/x}"
+    exit 0
+fi
+printf '%s\n' "${OPEN_PR:-}"
 GH
 chmod +x "$w/anchor/bin/gh"
 export ANCHOR="$w/anchor" LOG="$w/log"
@@ -66,21 +71,27 @@ finish() {
 
 bad=""
 
-echo "1. --prepublish with no --pr while gh is down"
+echo "1. --prepublish with no --pr while PR 7 is open with unresolved threads"
+export OPEN_PR=7 CI_RC=3
 finish --prepublish
-echo "   rc: $RC | gh calls: $(grep -c '^gh ' <<<"$CALLS")"
-[ "$RC" -eq 0 ] || bad="$bad prepublish-blocked"
-grep -q '^gh ' <<<"$CALLS" && bad="$bad prepublish-called-gh"
+echo "   rc: $RC"
+[ "$RC" -eq 21 ] || bad="$bad open-pr-threads-bypassed"
+grep -q '^check-ci 7 --threads-only' <<<"$CALLS" || bad="$bad open-pr-gate-not-run"
+grep -q '^clear-review-marker' <<<"$CALLS" && bad="$bad marker-cleared-past-threads"
 
-echo "2. --prepublish --pr 7 binds the thread gate to the PR"
+echo "2. --prepublish --pr 7 where PR 7 belongs to another branch"
+export PR_HEAD=feat/other
 finish --prepublish --pr 7
 echo "   rc: $RC"
-grep -q '^check-ci 7 --threads-only' <<<"$CALLS" || bad="$bad pr-not-bound"
-grep -q '^gh ' <<<"$CALLS" && bad="$bad pr-called-gh"
+[ "$RC" -eq 20 ] || bad="$bad foreign-pr-accepted"
+grep -q '^check-ci' <<<"$CALLS" && bad="$bad foreign-pr-gated"
+unset PR_HEAD
 
-echo "3. a plain finish still looks the PR up"
-finish
-grep -q '^gh pr list' <<<"$CALLS" || bad="$bad plain-no-lookup"
+echo "3. --prepublish with no --pr and no open PR passes"
+export OPEN_PR="" CI_RC=0
+finish --prepublish
+echo "   rc: $RC"
+[ "$RC" -eq 0 ] || bad="$bad no-pr-blocked"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
