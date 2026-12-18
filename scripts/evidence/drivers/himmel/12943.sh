@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -f scripts/cr/critic-first-pass.sh ] || fail "run this driver from the repository root"
 [ -f scripts/cr/critic-panel.sh ] || fail "no critic-panel.sh at this ref"
 command -v node >/dev/null 2>&1 || fail "node is missing"
-work="$(mktemp -d "${TMPDIR:-/tmp}/ev12943.XXXXXX")" || fail "no scratch directory" # prim-ok: a throwaway scratch directory for the tripwires
+work="$(mktemp -d -t ev12943.XXXXXX)" || fail "no scratch directory" # prim-ok: a throwaway scratch directory for the tripwires
 trap 'rm -rf -- "$work"' EXIT
 
 trip="$work/hermes-called"

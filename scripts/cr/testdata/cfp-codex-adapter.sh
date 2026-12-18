@@ -22,7 +22,7 @@ if [ "$skip" -eq 0 ]; then
         *) args[pi + 1]=openai-codex ;;
     esac
     if [ -z "${CRITICS_JSON:-}" ] && [ -z "${CRITICS_BASE_JSON:-}" ]; then
-        reg="$(mktemp "${TMPDIR:-/tmp}/cfp-adapt-reg.XXXXXX")" || exit 2
+        reg="$(mktemp -t cfp-adapt-reg.XXXXXX)" || exit 2
         trap 'rm -f "$reg"' EXIT
         row_slug="${slug:-$(printf '%s' "$model" | awk -F/ '{print $NF}' | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]' | cut -c1-16)}"
         printf '{"panel":[{"slug":"%s","model":"%s","provider":"openai-codex","effort":"medium"}]}' "$row_slug" "$model" > "$reg"
@@ -32,4 +32,5 @@ if [ "$skip" -eq 0 ]; then
         export CFP_CODEX_DISPATCH="$here/cfp-engine-shim.sh"
     fi
 fi
+[ -z "${reg:-}" ] && exec bash "$real" "${args[@]}"
 bash "$real" "${args[@]}"
