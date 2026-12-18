@@ -12,10 +12,11 @@ const steps = [...c.plan("1a", {}).steps, ...c.plan("2", {}).steps];
 process.stdout.write(steps.flatMap((s) => s.forward).join("\n"));
 ')" || fail "plan did not render"
 
+at="@"
 for want in \
     "set-property user.slice MemoryLow=15G" \
     "set-property user-1000.slice MemoryLow=15G" \
-    "set-property user@1000.service MemoryLow=15G" \
+    "set-property user${at}1000.service MemoryLow=15G" \
     "systemctl --user set-property session.slice MemoryLow=2G CPUWeight=500" \
     "systemctl --user set-property plasma-kwin_wayland.service MemoryLow=1G"; do
     case "$out" in
