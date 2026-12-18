@@ -189,10 +189,6 @@ case "$tool" in
             || deny "unparseable-payload" "cannot read command"
 
         words=$(printf '%s' "$cmd" | tr ';|&()<>`"'"'"'\n\t\r' '             ')
-        if [ "$subagent_judge" = 1 ]; then
-            package_fetch
-            exit 0
-        fi
 
         case "$cmd" in
             *HIMMEL_CONSOLE_JUDGE*) deny "marker-override" "command names HIMMEL_CONSOLE_JUDGE" ;;
