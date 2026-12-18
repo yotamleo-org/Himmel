@@ -29,7 +29,7 @@ echo "1. forced-Darwin install with stub launchctl and plutil"
 out="$(run_install)"; rc=$?
 echo "   exit $rc"
 calls="$(cat "$log")"
-printf '%s\n' "$calls" | sed 's/^/   /'
+printf '%s\n' "${calls//$tmp/<scratch>}" | sed 's/^/   /'
 [ "$rc" -eq 0 ] || fail "the install did not succeed: $out"
 case "$calls" in *"plutil -lint $home/Library/LaunchAgents/"*) ;; *) fail "the plist was not linted" ;; esac
 case "$calls" in *"launchctl bootstrap gui/"*) ;; *) fail "the agent was not bootstrapped" ;; esac
