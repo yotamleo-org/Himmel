@@ -29,6 +29,7 @@ function sandbox() {
     fs.writeFileSync(path.join(s.bin, name), `#!/bin/sh\necho "${name} $*" >> "$STUB_LOG"\n${body}\n`, { mode: 0o755 });
   };
   stub('launchctl', 'case "$1" in\n print) [ -f "$STUB_LOADED" ] && exit 0; exit 113;;\n bootstrap) : > "$STUB_LOADED"; exit 0;;\n bootout) [ -n "$STUB_BOOTOUT_FAIL" ] && exit 1; rm -f "$STUB_LOADED"; exit 0;;\nesac\nexit 0');
+  stub('plutil', 'case "$1" in -lint) [ -n "$STUB_PLUTIL_FAIL" ] && { echo "bad plist" >&2; exit 1; }; exit 0;; esac\nexit 0');
   stub('systemctl', 'case "$2" in\n is-enabled) [ -f "$STUB_LOADED" ] && exit 0; exit 1;;\n enable) : > "$STUB_LOADED"; exit 0;;\nesac\nexit 0');
   stub('loginctl', 'case "$1" in show-user) echo Linger=yes;; esac\nexit 0');
   s.env = Object.assign({}, process.env, {
@@ -65,6 +66,25 @@ test('installLaunchAgent_renders_repo_and_home', () => {
   const boot = s.logLines().filter((l) => l.startsWith('launchctl bootstrap '));
   assert.equal(boot.length, 1);
   assert.ok(boot[0].endsWith(plist), 'bootstrap names the installed plist');
+});
+
+test('installLaunchAgent_lints_the_rendered_plist_with_plutil_before_bootstrap', () => {
+  const s = sandbox();
+  const r = install(s, '/tmp/repo', false);
+  assert.equal(r.ok, true, r.detail);
+  const verbs = s.logLines().map((l) => l.split(' ').slice(0, 2).join(' '));
+  assert.ok(verbs.includes('plutil -lint'), 'the rendered plist is linted');
+  assert.ok(verbs.indexOf('plutil -lint') < verbs.indexOf('launchctl bootstrap'), 'lint runs before bootstrap');
+});
+
+test('installLaunchAgent_a_plist_that_fails_plutil_lint_is_never_written_or_bootstrapped', () => {
+  const s = sandbox();
+  const failed = runNode(s, `console.log(JSON.stringify(require(${JSON.stringify(path.join(LIB, 'bridge-persistence.js'))}).installLaunchAgent({repoRoot:'/tmp/repo'})))`, { STUB_PLUTIL_FAIL: '1' });
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /plutil -lint/);
+  assert.equal(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)), false, 'no plist is left behind');
+  assert.deepEqual(fs.readdirSync(s.agents), [], 'no temp file is left behind');
+  assert.equal(s.logLines().some((l) => l.startsWith('launchctl bootstrap ')), false);
 });
 
 test('installLaunchAgent_dry_run_writes_nothing', () => {
