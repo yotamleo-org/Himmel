@@ -62,6 +62,7 @@ print(value)'); then
         echo 'owe: invalid or oversize metadata stdin' >&2
         exit 2
     fi
+    METADATA_RAW="$METADATA"
 fi
 
 [ -n "$BUCKET" ] || usage
@@ -83,6 +84,11 @@ lock_ledger() {
         return 0
     fi
     [ -z "${OWE_LEDGER_LOCKED:-}" ] || return 0
+    : >>"$F" || exit 4  # prim-ok: creates the ledger so the locked child finds it; the flock branch does this through its fd, with_lock below holds the lock
+    if [ "$METADATA_STDIN" -eq 1 ]; then
+        printf '%s' "$METADATA_RAW" | OWE_LEDGER_LOCKED=1 with_lock "$F.lock" bash "$0" "${OWE_ARGV[@]}"
+        exit "$?"
+    fi
     OWE_LEDGER_LOCKED=1 with_lock "$F.lock" bash "$0" "${OWE_ARGV[@]}"
     exit "$?"
 }

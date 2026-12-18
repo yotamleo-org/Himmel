@@ -14,6 +14,7 @@
 #
 # Platform guard: POSIX bash 3.2+ (shell-only harness).
 set -uo pipefail
+empty_obj='{}'
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -205,7 +206,7 @@ owned() {
     local key=$1 doc="$tmp/$1-N1-slug-2026-10-21.md"
     mkdoc "$doc" "${2:-LIVE}"
     mkdir -p "$TICKET_STATUS_STATE_DIR/workers"
-    jq -nc --arg k "$key" --arg d "$doc" --argjson x "${3:-{\}}" \
+    jq -nc --arg k "$key" --arg d "$doc" --argjson x "${3:-$empty_obj}" \
         '{key: $k, leg: "N1", doc: $d, prs: {}} + $x' > "$(rec_of "$key")"
 }
 jl() { printf '%s\tTask\t%s\tsummary\n' "$1" "$2" >> "$FX/list.tsv"; }
@@ -970,7 +971,7 @@ iso_at() {
 }
 lrow() {
     mkdir -p "$TICKET_STATUS_STATE_DIR"
-    jq -nc --arg ts "$(iso_at "$1")" --arg e "$2" --arg k "$K" --arg r "$3" --arg rule "$4" --argjson x "${5:-{\}}" \
+    jq -nc --arg ts "$(iso_at "$1")" --arg e "$2" --arg k "$K" --arg r "$3" --arg rule "$4" --argjson x "${5:-$empty_obj}" \
         '{ts: $ts, event: $e, key: $k, result: $r} + (if $rule == "-" then {} else {rule: $rule} end) + $x' >> "$LOG"
 }
 d6own() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # `check && ok || bad`: ok() always returns 0; the single-quoted printf formats write sh stubs
 set -u
+empty_obj='{}'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 WD="$HERE/pr-poll-watchdog.sh"
 T="$(mktemp -d -t pr-poll-watchdog-test.XXXXXX)" || exit 1
@@ -24,7 +25,7 @@ NOW0=2000000
 run() { PR_POLL_NOW="$1" bash "$WD" >/dev/null 2>&1; echo $?; }
 pages() { [ -f "$T/pages.log" ] && wc -l < "$T/pages.log" | tr -d ' ' || echo 0; }
 sends() { [ -f "$T/sends.log" ] && wc -l < "$T/sends.log" | tr -d ' ' || echo 0; }
-hb() { printf '{"ts":%s,"last_ok":%s,"cadence_s":60,"repos":["acme/app"],"consecutive_errors":0,"send_errors":%s,"target_errors":%s}\n' "$1" "$1" "${2:-0}" "${3:-{\}}" > "$T/pp/heartbeat.json"; }
+hb() { printf '{"ts":%s,"last_ok":%s,"cadence_s":60,"repos":["acme/app"],"consecutive_errors":0,"send_errors":%s,"target_errors":%s}\n' "$1" "$1" "${2:-0}" "${3:-$empty_obj}" > "$T/pp/heartbeat.json"; }
 chiefs() { printf '{"v":1,"chiefs":%s}\n' "$1" > "$T/cp/chief-target.json"; }
 state() { local pend="${1:-}" inf="${2:-}"; [ -n "$pend" ] || pend='[]'; [ -n "$inf" ] || inf='{}'; printf '{"v":1,"open":{},"pending":%s,"inflight_digest":%s}\n' "$pend" "$inf" > "$T/pp/state.json"; }
 reset() { rm -f "$T/pages.log" "$T/sends.log" "$T/flagseen.log" "$T/page-fail" "$T/pp/watchdog.state" "$T/pp/watchdog.P0.flag" "$T/unit-failed"; }

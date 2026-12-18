@@ -6,6 +6,7 @@
 # Run: bash scripts/handover/chief-kit/test-proof-launch.sh
 # shellcheck disable=SC2016,SC2012  # single-quoted stub bodies expand at run time; ls of fixture-made names is safe
 set -u
+dflt_meta='{"actor":"proof","action":"next-step","due":"2026-12-30","source_pr":9001}'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$(cd "$HERE/../../lib" && pwd)"
 LAUNCH="$HERE/proof-launch.sh"
@@ -118,7 +119,7 @@ mirror() {
 land() { git -C "$S/pusher" pull -q origin main 2>/dev/null; git -C "$S/pusher" commit -q --allow-empty -m "$1"; git -C "$S/pusher" push -q origin HEAD:main 2>/dev/null; }
 owe() { OWE_NOW_EPOCH="${OWE_AT:-$NOW0}" bash "$HERE/owe.sh" "$@" --bucket "$B"; }
 add_row() {
-    owe add --chief c --kind step --key "${2:-$KEY}" --text "$1" --metadata "${3:-{\"actor\":\"proof\",\"action\":\"next-step\",\"due\":\"2026-12-30\",\"source_pr\":9001\}}"
+    owe add --chief c --kind step --key "${2:-$KEY}" --text "$1" --metadata "${3:-$dflt_meta}"
 }
 wake() {
     owe rewake --id "$1" --wake "$2" --reason 'waits on the event' --since-sha "$SINCE" --since-ts 2026-12-01T10:00:00Z
