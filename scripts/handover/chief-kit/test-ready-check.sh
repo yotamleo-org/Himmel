@@ -689,6 +689,26 @@ contains "floor-fallback operator claude-only: audited PASS line" "$out" "[PASS]
 
 : > "$LEDGER"
 fl_row claude-floor ok
+fl_row gemini-api unavailable quota-5h
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback a configured lane (codex) with no row at all: exit 1" "$rc" "1"
+contains "floor-fallback unrecorded configured lane: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback unrecorded configured lane: names the lane" "$out" "configured non-Claude lane codex has no exhausted avail row"
+
+fl_exhausted_ledger
+fl_nogo="$cf_hd/tester/tp-anchor/verdicts/q-fl-veto"
+mkdir -p "$fl_nogo" || exit 1
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT q-fl-veto - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\nmodel: gemini-4-carbon\neffort: high\n\nblocking defect\n' "$SHA" "$PR" > "$fl_nogo/judge.md" || exit 1
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "floor-fallback a NO-GO verdict at the head vetoes the floor: exit 1" "$rc" "1"
+contains "floor-fallback NO-GO at head: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback NO-GO at head: names the veto" "$out" "never overrides it"
+notcontains "floor-fallback NO-GO at head: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+rm -rf "$fl_nogo" || exit 1
+
+: > "$LEDGER"
+fl_row claude-floor ok
 rc=0; out="$(run)" || rc=$?
 check "floor-fallback a non-empty panel with no non-Claude row: exit 1" "$rc" "1"
 contains "floor-fallback no non-Claude row: check 4 fails" "$out" "[FAIL] 4."

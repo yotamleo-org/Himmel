@@ -1039,7 +1039,7 @@ fi
 
 item4_floor_fallback() {
     local ledger_f="$1" head="$2" branch="$3" pol="" rows="" cert floor lanes_ex lanes_bad
-    local panel_empty=0 cr_dir lib_dir art fields art_head art_base art_hash ref got fp_out fp_rc of_out of_rc
+    local need lane keys_ex cr_dir lib_dir art fields art_head art_base art_hash ref got fp_out fp_rc of_out of_rc
     item4_floor_note="" item4_floor_why=""
     lib_dir="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)" || return 1  # swallow-ok: no lib dir means no policy reader, which is not opted in
     pol=$(
@@ -1066,21 +1066,26 @@ item4_floor_fallback() {
             | (if $s == "ok" then .tally[$m] = true | (if $m == "claude-floor" then .floor = true else . end) else . end))
         | (.lanes | to_entries | map(select(exhausted))) as $ex
         | (.lanes | to_entries | map(select(exhausted | not))) as $bad
-        | ["~" + (.cert | tostring), "~" + (.floor | tostring), "~" + ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), "~" + ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", "))] | @tsv' 2>/dev/null) || rows=""
+        | ["~" + (.cert | tostring), "~" + (.floor | tostring), "~" + ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), "~" + ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", ")), "~" + ($ex | map(.key) | join(" "))] | @tsv' 2>/dev/null) || rows=""
     [ -n "$rows" ] || { item4_floor_why="the ledger rows at the head cannot be read"; return 1; }
-    IFS=$'\t' read -r cert floor lanes_ex lanes_bad <<< "$rows"
-    cert=${cert#\~}; floor=${floor#\~}; lanes_ex=${lanes_ex#\~}; lanes_bad=${lanes_bad#\~}
+    IFS=$'\t' read -r cert floor lanes_ex lanes_bad keys_ex <<< "$rows"
+    cert=${cert#\~}; floor=${floor#\~}; lanes_ex=${lanes_ex#\~}; lanes_bad=${lanes_bad#\~}; keys_ex=${keys_ex#\~}
     if [ "$cert" = "true" ]; then item4_floor_why="the critic panel recorded certify-refused at the head"; return 1; fi
     if [ "$floor" != "true" ]; then item4_floor_why="no claude-floor avail status=ok row at the head (run scripts/cr/claude-floor-review.sh)"; return 1; fi
     if [ -n "$lanes_bad" ]; then item4_floor_why="a non-Claude lane is not verified exhausted: $lanes_bad"; return 1; fi
-    if [ -z "$lanes_ex" ]; then
-        panel_empty=$(jq -r 'if (.panel | type) == "array" and (.panel | length) == 0 then 1 else 0 end' "$cr_dir/critics.json" 2>/dev/null) || panel_empty=0  # swallow-ok: an unreadable roster is not an empty panel
-        if [ "$panel_empty" != "1" ]; then
-            item4_floor_why="no non-Claude lane recorded an avail row at the head, and the panel is not empty (silence is not exhaustion)"
-            return 1
-        fi
-        lanes_ex="empty-panel"
-    fi
+    need=$(
+        # shellcheck source=/dev/null
+        . "$lib_dir/critics-config.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable resolver is a named refusal just below
+        critics_config_resolve "$cr_dir" 2>/dev/null | jq -er '[(.panel // [])[] | select(.slug != "claude" and .provider != "github-app") | .slug] | join(" ")'
+    ) || need="?"
+    [ "$need" != "?" ] || { item4_floor_why="the critics config (critics.json + critics.local.json) cannot be read, so the non-Claude lanes are unknown"; return 1; }
+    for lane in $need; do
+        case " $keys_ex " in
+            *" $lane "*) ;;
+            *) item4_floor_why="configured non-Claude lane $lane has no exhausted avail row at the head (silence is not exhaustion)"; return 1 ;;
+        esac
+    done
+    [ -n "$lanes_ex" ] || lanes_ex="empty-panel"
     art="$common_dir/cr-floor/$head.json"
     [ -s "$art" ] || { item4_floor_why="no floor artifact at $art"; return 1; }
     fields=$(ART="$art" node -e '
@@ -1259,7 +1264,22 @@ else
         if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
             _TIMEOUT_BIN=""
             [ ! -f "$SELF_DIR/../../lib/timeout-bin.sh" ] || . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
-            if item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
+            fb_nogo_rc=0
+            fb_nogo=$(
+                # shellcheck source=/dev/null
+                . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 0  # swallow-ok: no handover store means no judge verdict to veto
+                # shellcheck source=/dev/null
+                . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 0  # swallow-ok: no go-gate means no judge verdict to veto
+                declare -F go_nogo_after >/dev/null 2>&1 || exit 0
+                fb_anc=$(anchor_primary)
+                fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict root means no judge verdict to veto
+                fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict scope means no judge verdict to veto
+                go_nogo_after "$fb_rt/$fb_sc/verdicts" "$PR" "$PWD" "$SHA" "" "$fb_sc" 2>&1
+            ) || fb_nogo_rc=$?
+            if [ "$fb_nogo_rc" -ne 0 ]; then
+                item4_floor_why="a judge verdict at the head is a NO-GO or unreadable, and the same-model floor never overrides it: $(printf '%s' "$fb_nogo" | tr '\n' ' ' | cut -c1-300)"
+                cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
+            elif item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
                 floor_pass=1
             elif [ -n "$item4_floor_why" ]; then
                 cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
