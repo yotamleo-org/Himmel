@@ -300,21 +300,27 @@ cat > "$WORK/sess.txt" <<EOF
 550|400|550|vim|2400|20261201000600|/usr/bin/vim $SNAP/snapshot-bash-1-x.sh
 600|601|600|bash|2400|20261201000700|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-live.sh && eval 'sleep 95'
 601|1|601|claude|360000|20261201000800|/home/u/.local/bin/claude
+610|611|610|bash|2400|20261201000900|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-node.sh && eval 'sleep 94'
+611|1|611|node|360000|20261201001000|node /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js
+620|621|620|bash|2400|20261201001100|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-app.sh && eval 'sleep 93'
+621|1|621|node|360000|20261201001200|node /opt/app/server.js
 EOF
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 10 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "SESSION fixture rc=0"; else fail "SESSION fixture rc=$rc"; fi
 if grepq "$out" -E '^ +501 +400 +2400s +SESSION'; then pass "501 SESSION — marker root under systemd --user, pid==pgid (RED on main)"; else fail "501 not SESSION: $out"; fi
 if grepq "$out" -E '^ +502 +400 +2400s +SESSION'; then pass "502 SESSION — zsh marker root"; else fail "502 not SESSION: $out"; fi
-for p in 510 520 530 540 550 600; do
+for p in 510 520 530 540 550 600 610; do
     if grepq "$out" -E "^ +$p .* SESSION "; then fail "$p claimed as SESSION: $out"; else pass "$p not SESSION"; fi
 done
 if grepq "$out" -E '^ +600 '; then fail "600 listed — a live claude parent owns it: $out"; else pass "600 excluded — parent comm is claude"; fi
+if grepq "$out" -E '^ +610 '; then fail "610 listed — a node-hosted claude parent owns it: $out"; else pass "610 excluded — parent is node running claude-code"; fi
+if grepq "$out" -E '^ +620 +621 +2400s +SESSION'; then pass "620 SESSION — parent is an unrelated node process"; else fail "620 not SESSION: $out"; fi
 if grepq "$out" -E '^ +510 '; then fail "510 listed — nested marker shell (pgid != pid): $out"; else pass "510 excluded — pgid != pid"; fi
 if grepq "$out" -E '^ +520 '; then fail "520 listed — no marker: $out"; else pass "520 excluded — service bash with no marker"; fi
 if grepq "$out" -E '^ +530 '; then fail "530 listed though young: $out"; else pass "530 excluded — younger than --min-age"; fi
 if grepq "$out" -E '^ +540 +999 +2400s +WATCHER'; then pass "540 stays WATCHER in its own pgid"; else fail "540 not WATCHER: $out"; fi
 if grepq "$out" -E '^ +550 '; then fail "550 listed — an editor naming a snapshot was claimed: $out"; else pass "550 excluded — argv[0] must be a shell"; fi
-if grepq "$out" -F 'SUMMARY orphans=0 watchers=1 sessions=2 young-skipped=1 scanned=11'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
+if grepq "$out" -F 'SUMMARY orphans=0 watchers=1 sessions=3 young-skipped=1 scanned=15'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 1 2>&1)
 if grepq "$out" -E '^ +530 +400 +120s +SESSION'; then pass "530 becomes SESSION at --min-age 1"; else fail "530 still excluded at --min-age 1: $out"; fi
 
@@ -324,7 +330,10 @@ if ! command -v setsid >/dev/null 2>&1 || ! [ -r /proc/self/cgroup ]; then
 else
     REAL_PS=$(command -v ps)
     ln -s "$(command -v bash)" "$WORK/claude" || exit 1
-    mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" || exit 1
+    ln -s "$(command -v bash)" "$WORK/node" || exit 1
+    mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" \
+        "$WORK/cg/app.slice/himmel-fleet-nodelive.scope" || exit 1
+    trap 'kill "$vpid" "$vchild" "$bpid" "$fpid" "$cpid" "$cparent" "$nparent" 2>/dev/null; rm -rf "$WORK"' EXIT
     cat > "$WORK/bin2/ps" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -344,6 +353,7 @@ EOF
     setsid sleep 300 & fpid=$!
     # shellcheck disable=SC2016
     "$WORK/claude" -c 'setsid bash -c "echo \$\$ > \"\$1\"; sleep 300" _ "$1" & wait' _ "$WORK/c.pid" & cparent=$!
+    "$WORK/node" -c 'sleep 300 & wait' _ /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js & nparent=$!
     if ! { waitfile "$WORK/v.child" && waitfile "$WORK/c.pid"; }; then fail "live fixtures did not start"; exit 1; fi
     cpid=$(cat "$WORK/c.pid"); vchild=$(cat "$WORK/v.child")
     lstart_of() { "$REAL_PS" -o lstart= -p "$1"; }
@@ -358,6 +368,7 @@ EOF
     printf '%s\n%s\n%s\n' "$vpid" "$bpid" "$cpid" > "$WORK/stub.own"
     echo "$vchild" > "$WORK/cg/app.slice/t3code-claude-dead.scope/cgroup.procs"
     echo "$cparent" > "$WORK/cg/app.slice/himmel-fleet-live.scope/cgroup.procs"
+    echo "$nparent" > "$WORK/cg/app.slice/himmel-fleet-nodelive.scope/cgroup.procs"
     live_census() {
         PATH="$WORK/bin2:$PATH" STUB_COMMS="$WORK/stub.comms" STUB_OWN="$WORK/stub.own" STUB_TABLE="$WORK/stub.table" \
             ORPHAN_CENSUS_CGROUP_ROOT="$WORK/cg" bash "$CENSUS" "$@" 2>&1
@@ -368,6 +379,7 @@ EOF
     if grepq "$out" -E "INFO session $vpid cgroup=.+"; then pass "SESSION row prints its cgroup scope"; else fail "no cgroup scope for $vpid: $out"; fi
     if grepq "$out" -F "INFO dead-owner scope t3code-claude-dead.scope"; then pass "scope with no claude process listed as dead-owner INFO"; else fail "dead-owner scope missing: $out"; fi
     if grepq "$out" -F "himmel-fleet-live.scope"; then fail "a scope holding claude was listed as dead-owner: $out"; else pass "scope holding a claude process is not listed"; fi
+    if grepq "$out" -F "himmel-fleet-nodelive.scope"; then fail "a scope holding a node-hosted claude was listed as dead-owner: $out"; else pass "scope holding node running claude-code is not listed"; fi
     if alive "$vpid" && alive "$vchild" && alive "$bpid" && alive "$fpid" && alive "$cpid"; then pass "default run signalled nothing"; else fail "default run killed a process"; fi
 
     out=$(live_census --min-age 10 --reap)
@@ -377,7 +389,6 @@ EOF
     if alive "$bpid" && alive "$fpid"; then pass "--reap left other process groups alone"; else fail "--reap killed a bystander group"; fi
     if grepq "$out" -E "WARN $bpid was recycled .*not signalling"; then pass "recycled start time prints WARN ... recycled — not signalling"; else fail "recycled row not warned: $out"; fi
     if alive "$cpid" && grepq "$out" -E "WARN $cpid recycled .*claude.*not signalling"; then pass "a live claude parent found at reap time blocks the signal"; else fail "claude-parented group was reaped or not warned: $out"; fi
-    kill "$bpid" "$fpid" "$cpid" "$cparent" 2>/dev/null
 fi
 
 echo

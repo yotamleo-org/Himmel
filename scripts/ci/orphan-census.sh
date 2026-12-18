@@ -60,9 +60,10 @@ Usage: orphan-census.sh [--min-age <minutes>] [--reap]
 
 SESSION rows are leaked Claude session shells: argv names
 /shell-snapshots/snapshot-(bash|zsh|sh)-<n>-, argv[0] is a shell, pid == pgid,
-the parent's comm is not claude, older than --min-age, owned by you.
---reap re-checks start time, pgid == pid and parent comm, then signals the
-whole process group.
+the parent is not a live Claude (comm claude, or node running the Claude CLI),
+older than --min-age, owned by you.
+--reap re-checks start time, owner uid, pgid == pid and the parent, then
+signals the whole process group.
 EOF
     exit "${1:-2}"
 }
@@ -96,6 +97,15 @@ WORK=$(tmpdir) || { echo "orphan-census: mktemp -d failed" >&2; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 TABLE="$WORK/procs"
 
+CLAUDE_ARGS_RE='@anthropic-ai/claude-code|(^|[ /])claude( |$)'
+is_claude() {
+    case "$1" in
+        claude) return 0 ;;
+        node|nodejs) [[ $2 =~ $CLAUDE_ARGS_RE ]] ;;
+        *) return 1 ;;
+    esac
+}
+
 if [ -n "${ORPHAN_CENSUS_INPUT:-}" ]; then
     [ -r "$ORPHAN_CENSUS_INPUT" ] || { echo "orphan-census: cannot read ORPHAN_CENSUS_INPUT=$ORPHAN_CENSUS_INPUT" >&2; exit 2; }
     cp "$ORPHAN_CENSUS_INPUT" "$TABLE"
@@ -125,7 +135,11 @@ fi
 
 [ -s "$TABLE" ] || { echo "orphan-census: process table came back empty" >&2; exit 2; }
 
-awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" '
+awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v claude_re="$CLAUDE_ARGS_RE" '
+  function isclaude(q) {
+    if (comm[q] == "claude") return 1
+    return ((comm[q] == "node" || comm[q] == "nodejs") && args[q] ~ claude_re)
+  }
   function runctx(b,   t, prev) {
     if (b == "") return 1
     if (b !~ minusc && b ~ argv0only) return 1
@@ -172,7 +186,7 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" '
     }
     return 0
   }
-  { pid[$1] = 1; comm[$1] = $4; rec[NR] = $0 }
+  { pid[$1] = 1; comm[$1] = $4; rec[NR] = $0; a = $0; for (k = 0; k < 6; k++) sub(/^[^|]*\|/, "", a); args[$1] = a }
   END {
     watcher = "/check-ci\\.sh|/merge-on-green\\.sh|/merge-public-on-green\\.sh"
     script = "([^ ]*/)?(test-[^ ]*|probe-[^ ]*|quiet-run|critic-panel|run-shell-tests|dispatch-lane|check-ci|merge-on-green|merge-public-on-green)\\.sh([^A-Za-z0-9_.-]|$)"
@@ -198,7 +212,7 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" '
       cmd = f[7]
       for (j = 8; j <= n; j++) cmd = cmd "|" f[j]
       key = cmd
-      if (cmd ~ snap && cmd ~ argv0 && p == pg && comm[pp] != "claude" && (allown || (p in own))) {
+      if (cmd ~ snap && cmd ~ argv0 && p == pg && !isclaude(pp) && (allown || (p in own))) {
         if (age + 0 < min_age) { young++; continue }
         sessions++
         tail = cmd
@@ -244,7 +258,9 @@ if [ -z "${ORPHAN_CENSUS_INPUT:-}" ] && [ -d /proc/self ]; then
                 [ -n "$procs" ] || continue
                 live=0
                 for q in $procs; do
-                    [ -r "/proc/$q/comm" ] && [ "$(cat "/proc/$q/comm")" = claude ] && live=1
+                    [ -r "/proc/$q/comm" ] || continue
+                    qargs=$(tr '\0' ' ' < "/proc/$q/cmdline") || continue
+                    is_claude "$(cat "/proc/$q/comm")" "$qargs" && live=1
                 done
                 [ "$live" -eq 0 ] && echo "  INFO dead-owner scope ${d##*/} procs=$(echo "$procs" | wc -l | tr -d ' ') (no claude process inside)"
             done
@@ -276,17 +292,26 @@ while IFS='|' read -r kind p born; do
     if [ "$kind" = SESSION ]; then
         pg=$(ps -o pgid= -p "$p" | tr -d '[:space:]')
         ppnow=$(ps -o ppid= -p "$p" | tr -d '[:space:]')
+        puid=$(ps -o uid= -p "$p" | tr -d '[:space:]')
         pcomm=$(ps -o comm= -p "${ppnow:-0}" | sed 's#.*/##; s/^ *//; s/ *$//')
+        pargs=$(ps -ww -o args= -p "${ppnow:-0}" || ps -o args= -p "${ppnow:-0}")
+        if [ "$puid" != "$(id -u)" ]; then
+            echo "orphan-census: WARN $p recycled/not owned — uid is ${puid:-?}, not $(id -u) — not signalling" >&2
+            continue
+        fi
         if [ "$pg" != "$p" ]; then
             echo "orphan-census: WARN $p recycled — pgid is ${pg:-?}, not the pid — not signalling" >&2
             continue
         fi
-        if [ "$pcomm" = claude ]; then
+        if is_claude "$pcomm" "$pargs"; then
             echo "orphan-census: WARN $p recycled — its parent is now a live claude — not signalling" >&2
             continue
         fi
-        kill -TERM -- "-$pg" 2>/dev/null
-        echo "orphan-census: signalled group $pg"
+        if kill -TERM -- "-$pg" 2>/dev/null; then
+            echo "orphan-census: signalled group $pg"
+        else
+            echo "orphan-census: WARN $p kill failed for group $pg — not signalled" >&2
+        fi
         continue
     fi
 
