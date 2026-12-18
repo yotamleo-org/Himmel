@@ -37,8 +37,8 @@ echo "1. the retried run at the shard count its logs show"
 out=$(drift "$w/retry"); rc=$?
 printf '%s\n' "$out" | grep -E 'shards=|retries=|slowest/floor' | sed 's/^/   /'
 [ "$rc" -eq 1 ] || fail "the retried 20-shard run did not drift (rc $rc)"
-printf '%s\n' "$out" | grep -qF 'shards=20 ' || fail "the replay did not use the 20 shards of the logs"
-printf '%s\n' "$out" | grep -qF 'retries=1 retry-seconds=150s' || fail "the retry seconds were not reported"
+[[ "$out" == *'shards=20 '* ]] || fail "the replay did not use the 20 shards of the logs"
+[[ "$out" == *'retries=1 retry-seconds=150s'* ]] || fail "the retry seconds were not reported"
 
 echo "2. the same logs at a fixed 8 shards"
 out8=$(drift "$w/retry" --shards 8); rc8=$?
