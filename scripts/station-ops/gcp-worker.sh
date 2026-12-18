@@ -158,7 +158,7 @@ body_egress() {
     cat <<'EOF'
 #!/bin/bash
 set -euo pipefail
-ips="$(getent ahostsv4 openrouter.ai | awk '$2 == "STREAM" { print $1 }' | sort -u)"
+ips="$(getent ahostsv4 openrouter.ai | awk '$2 == "STREAM" { print $1 }' | sort -u)" || true
 [ -n "$ips" ] || { echo "himmel-egress: openrouter.ai did not resolve, keeping the current rules" >&2; exit 1; }
 iptables -C OUTPUT -d 169.254.169.254 -m owner --uid-owner himmel -j REJECT 2> /dev/null || iptables -A OUTPUT -d 169.254.169.254 -m owner --uid-owner himmel -j REJECT
 iptables-restore --noflush << RULES

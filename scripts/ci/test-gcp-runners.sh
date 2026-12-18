@@ -67,6 +67,7 @@ case "$*" in
     *"actions/runners --jq"*'select(.name=='*)
         rn="$(printf '%s' "$*" | sed -n 's/.*select(\.name=="\([^"]*\)").*/\1/p')"
         [ -n "$rn" ] && grep -qF "name=$rn" "$STUB_LOG" && printf '4242\n' ;;
+    *'"\(.id) \(.name)"'*) if [ -n "${STUB_RUNNERS:-}" ]; then cat "$STUB_RUNNERS"; else printf '4242 vm-gone\n'; fi ;;
     *"actions/runners --jq"*) printf '4242\n' ;;
     *"variable get CI_GCP"*) cat "$STUB_VAR" ;;
 esac
@@ -293,6 +294,9 @@ if ! grep -q 'instances delete vm-fresh ' "$STUB_LOG"; then ok "reap keeps a fre
 if grep -q 'disks delete himmel-ci-orphan --zone=us-central1-a' "$STUB_LOG"; then ok "reap deletes an unattached himmel-ci disk"; else bad "reap left the orphan disk"; fi
 if grep -q 'GH api -X DELETE repos/yotamleo-org/Himmel/actions/runners/4242' "$STUB_LOG"; then ok "reap deregisters the offline gcp runner"; else bad "reap kept the offline runner"; fi
 if grep '^GCLOUD ' "$STUB_LOG" | grep -v -q -- '--impersonate-service-account=himmel-ci-runner@'; then bad "a reap gcloud call did not impersonate the runner SA"; else ok "every reap gcloud call impersonates the runner SA"; fi
+printf '5001 vm-fresh\n5002 vm-gone\n' > "$T/runners"
+export STUB_RUNNERS="$T/runners"; rc="$(run reap)"; unset STUB_RUNNERS
+if [ "$rc" -eq 0 ] && ! grep -q 'runners/5001' "$STUB_LOG" && grep -q 'DELETE repos/yotamleo-org/Himmel/actions/runners/5002' "$STUB_LOG"; then ok "reap keeps an offline gcp runner whose VM is still booting, deregisters one with no live VM"; else bad "reap runner/VM matching: rc=$rc"; fi
 rc="$(run reap --max-age-min 120)"
 if [ "$rc" -eq 0 ] && ! grep -q 'instances delete vm-old ' "$STUB_LOG" && grep -q 'instances delete vm-dead ' "$STUB_LOG"; then ok "reap --max-age-min moves the age threshold, dead VMs still go"; else bad "reap --max-age-min 120: rc=$rc"; fi
 rc="$(run reap --max-age-min 0120)"

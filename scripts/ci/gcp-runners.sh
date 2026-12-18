@@ -233,7 +233,7 @@ cmd_reap() {
         take_lock reap
     fi
 
-    local now="${GCP_RUNNERS_NOW:-$(date +%s)}" failed=0 name status zone created born vms ids id disks reason
+    local now="${GCP_RUNNERS_NOW:-$(date +%s)}" failed=0 name status zone created born vms ids id rname disks reason live=" "
     run_mut() {
         if [ "$dry" -eq 1 ]; then echo "DRY-RUN $*"; else "$@"; fi
     }
@@ -249,7 +249,7 @@ cmd_reap() {
                 *) [ $((now - born)) -gt $((max_age * 60)) ] && reason="older than ${max_age}m" ;;
             esac
         fi
-        [ -n "$reason" ] || continue
+        [ -n "$reason" ] || { live="$live$name "; continue; }
         echo "gcp-runners: reap: deleting $name ($reason)"
         run_mut gc compute instances delete "$name" --zone="${zone:-$ZONE}" --quiet || { echo "gcp-runners: reap: could not delete $name" >&2; failed=1; }
     done <<< "$vms"
@@ -259,9 +259,10 @@ cmd_reap() {
         echo "gcp-runners: reap: deleting unattached disk $name"
         run_mut gc compute disks delete "$name" --zone="${zone:-$ZONE}" --quiet || { echo "gcp-runners: reap: could not delete disk $name" >&2; failed=1; }
     done <<< "$disks"
-    ids="$("$GH" api --paginate "repos/$REPO/actions/runners" --jq '.runners[] | select(.status=="offline" and any(.labels[]; .name=="gcp")) | .id')" || die "reap: runner listing failed"
-    while read -r id; do
+    ids="$("$GH" api --paginate "repos/$REPO/actions/runners" --jq '.runners[] | select(.status=="offline" and any(.labels[]; .name=="gcp")) | "\(.id) \(.name)"')" || die "reap: runner listing failed"
+    while read -r id rname; do
         [ -n "$id" ] || continue
+        case "$live" in *" $rname "*) echo "gcp-runners: reap: keeping offline runner $rname, its VM is still booting or running"; continue ;; esac
         echo "gcp-runners: reap: deregistering offline runner $id"
         run_mut "$GH" api -X DELETE "repos/$REPO/actions/runners/$id" || { echo "gcp-runners: reap: could not deregister runner $id" >&2; failed=1; }
     done <<< "$ids"

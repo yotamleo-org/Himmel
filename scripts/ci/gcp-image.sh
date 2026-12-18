@@ -54,7 +54,7 @@ export DEBIAN_FRONTEND=noninteractive
 while IFS='=' read -r k v; do
     case "$k" in HTTPS_PROXY|HTTP_PROXY|NO_PROXY|https_proxy|http_proxy|no_proxy) export "$k=$v" ;; esac
 done <<< "$(md proxy-env)"
-printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "${http_proxy:-}" "${https_proxy:-}" > /etc/apt/apt.conf.d/95ci-proxy
+printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "${http_proxy:-${HTTP_PROXY:-}}" "${https_proxy:-${HTTPS_PROXY:-}}" > /etc/apt/apt.conf.d/95ci-proxy
 apt-get update -qq || exit 1
 md check25-tools > /root/check25-tools.sh || exit 1
 bash /root/check25-tools.sh && bash /root/check25-tools.sh --verify && rm -f /root/check25-tools.sh /etc/apt/apt.conf.d/95ci-proxy && echo "GCP-IMAGE-BAKE-OK" > /dev/ttyS0
