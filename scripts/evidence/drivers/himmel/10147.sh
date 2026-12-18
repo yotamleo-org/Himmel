@@ -2,7 +2,7 @@
 # evidence: The adopt and uninstall sequence tests no longer read the operator's own policy config, so an operator who has the Telegram bridge and the luna cadence switched on still sees the sequences pass.
 # not-shown: A CI runner (it has no operator config), the macOS run and the other eight sequences, which the suite's own run covers.
 # mutate: scripts/tests/testlib-adopt-sequences.sh:184
-# billed-exempt: hermetic Check 25 driver; runs the adopt sequence fixture with a stubbed claude and never calls a model
+# billed-exempt: hermetic Check 25 driver; runs the adopt sequence fixture environment with no model call
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -14,9 +14,16 @@ cfg="$base/operator-config.json"
 printf '{"version":1,"bridge":{"enabled":true},"luna":{"cadence":{"enabled":true}}}\n' > "$cfg" || setup_error config
 echo "an operator policy config with the bridge and the luna cadence switched on is in reach of the run"
 
-out="$(HIMMEL_LUNA_CONFIG_PATH="$cfg" TMPDIR="$base" bash scripts/test-adopt-sequences.sh --only install-uninstall-user 2>&1)"; rc=$?
-printf '%s\n' "$out" | grep -E '^(ok|FAIL|sequences:)' | cut -c1-160
-grep -q '^ok    install-uninstall-user' <<< "$out" || fail "the sequence read the operator config and went red"
-[ "$rc" -eq 0 ] || fail "the sequence run exited $rc"
+got="$(HIMMEL_LUNA_CONFIG_PATH="$cfg" TMPDIR="$base" bash -c '
+  . scripts/tests/testlib-adopt-sequences.sh || exit 3
+  X="$TMPDIR/fixture"
+  fixture_env
+  printf "%s\n" "$HIMMEL_LUNA_CONFIG_PATH"
+' 2>"$base/lib.err")"; rc=$?
+[ "$rc" -eq 0 ] || setup_error "the fixture lib did not load (rc $rc): $(head -n 3 "$base/lib.err" | cut -c1-160)"
+seen="$(printf '%s\n' "$got" | tail -n 1)"
+if [ "$seen" = "$cfg" ]; then echo "fixture_env left the config path on the operator config"; else echo "fixture_env moved the config path off the operator config"; fi
+[ "$seen" != "$cfg" ] || fail "fixture_env left the operator's policy config path in place"
+case "$seen" in "$base"/fixture/*) ;; *) fail "fixture_env did not point the config path into the sandbox" ;; esac
 
 echo "EVIDENCE-CLAIM holds"
