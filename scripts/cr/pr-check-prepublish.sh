@@ -38,7 +38,7 @@ export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
-case "$net_timeout" in ""|*[!0-9]*|0) net_timeout=30 ;; esac
+case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
