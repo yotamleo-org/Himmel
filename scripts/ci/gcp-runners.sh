@@ -25,24 +25,33 @@
 #
 set -u
 
-REPO="${GCP_RUNNERS_REPO:-yotamleo/Himmel}"
+REPO="${GCP_RUNNERS_REPO:-yotamleo-org/Himmel}" # env-literal-ok: the pool repo, overridable by GCP_RUNNERS_REPO
 PROJECT="${GCP_RUNNERS_PROJECT:-himmel-ci}"
 SA="${GCP_RUNNERS_SA:-himmel-ci-runner@himmel-ci.iam.gserviceaccount.com}"
 ZONE="${GCP_RUNNERS_ZONE:-us-central1-a}"
 MACHINE="${GCP_RUNNERS_MACHINE:-e2-standard-4}"
 MAX_RUN="75m"
+IMAGE_FAMILY="${GCP_RUNNERS_IMAGE_FAMILY:-ubuntu-2404-lts-amd64}"
+IMAGE_PROJECT="${GCP_RUNNERS_IMAGE_PROJECT:-ubuntu-os-cloud}"
 ONLINE_WAIT="${GCP_RUNNERS_ONLINE_WAIT:-600}"
 ONLINE_POLL="${GCP_RUNNERS_ONLINE_POLL:-10}"
 POOL_LABEL="himmel-ci-runner=gcp"
 CPU_PIN=8
 MAX_N=1
 NET="${GCP_RUNNERS_NET:-himmel-ci-net}"
-LOCKFILE="${GCP_RUNNERS_LOCK:-${TMPDIR:-/tmp}/gcp-runners.lock}"
+LOCKFILE="${GCP_RUNNERS_LOCK:-${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/gcp-runners.lock}"
 GCLOUD="${GCLOUD:-$HOME/google-cloud-sdk/bin/gcloud}"
 GH="${GH:-gh}"
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() { echo "gcp-runners: $1" >&2; exit "${2:-1}"; }
+
+take_lock() {
+    mkdir -p "$(dirname "$LOCKFILE")" || die "cannot create the lock directory for $LOCKFILE"
+    exec 9> "$LOCKFILE" || die "cannot open lock $LOCKFILE"
+    # prim-ok: a non-blocking try-lock held on fd 9 for the whole command; with_lock blocks and wraps a single command, so a second runner would wait instead of refusing
+    flock -n 9 || die "$1: another gcp-runners up or reap is already running, refusing to race it"
+}
 
 gc() { "$GCLOUD" "$@" --project="$PROJECT" --impersonate-service-account="$SA"; }
 
@@ -100,9 +109,7 @@ cmd_up() {
 
     [ "${GCP_RUNNERS_UNAME:-$(uname -s)}" = Linux ] || die "up: Linux only (the pool lock needs flock)"
     need_net
-    exec 9> "$LOCKFILE" || die "cannot open lock $LOCKFILE"
-    # prim-ok: a non-blocking try-lock held on fd 9 for the whole up; with_lock blocks and wraps a single command, so a second up would wait instead of refusing
-    flock -n 9 || die "another up is already running, refusing to count the pool twice"
+    take_lock up
 
     local live=0 name status zone vms
     vms="$(pool_vms)" || die "pool discovery failed, refusing to create VMs for an unknown pool"
@@ -141,14 +148,14 @@ cmd_up() {
         [ -s "$tmpd/$vm.jit" ] || up_fail "empty JIT config for $vm"
         if ! gc compute instances create "$vm" \
             --zone="$ZONE" --machine-type="$MACHINE" \
-            --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
+            --image-family="$IMAGE_FAMILY" --image-project="$IMAGE_PROJECT" \
             --boot-disk-size=50GB --boot-disk-type=pd-balanced \
             --provisioning-model=SPOT --max-run-duration="$MAX_RUN" --instance-termination-action=DELETE \
             --labels="$POOL_LABEL" \
             --network="$NET" --subnet="$NET" --no-address \
             --no-service-account --no-scopes \
             --metadata="runner-repo=$REPO" \
-            --metadata-from-file="startup-script=$HERE/gcp-runner-startup.sh,job-started-hook=$HERE/../vm/ci-runner/job-started-hook.sh,proxy-env=$tmpd/proxy-env,jit-config=$tmpd/$vm.jit" \
+            --metadata-from-file="startup-script=$HERE/gcp-runner-startup.sh,job-started-hook=$HERE/../vm/ci-runner/job-started-hook.sh,check25-tools=$HERE/../vm/ci-runner/check25-tools.sh,proxy-env=$tmpd/proxy-env,jit-config=$tmpd/$vm.jit" \
             ; then
             if probe="$(gc compute instances describe "$vm" --zone="$ZONE" 2>&1)" || ! grep -qF "zones/$ZONE/instances/$vm' was not found" <<< "$probe"; then
                 created+=("$vm")
@@ -204,6 +211,64 @@ cmd_watch() {
     ( cmd_down )
 }
 
+epoch_of() {
+    date -d "$1" +%s 2> /dev/null && return 0 # gnu-ok: BSD/macOS falls through to python3 below
+    python3 -c 'import sys,datetime; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' "$1" 2> /dev/null
+}
+
+cmd_reap() {
+    local max_age=80 dry=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --max-age-min) [ $# -ge 2 ] || die "reap: --max-age-min needs a value" 2; max_age="$2"; shift 2 ;;
+            --dry-run) dry=1; shift ;;
+            *) die "reap: unknown argument '$1'" 2 ;;
+        esac
+    done
+    case "$max_age" in ''|*[!0-9]*) die "reap: --max-age-min must be a positive integer, got '$max_age'" 2 ;; esac
+    max_age=$((10#$max_age))
+    [ "$max_age" -gt "${MAX_RUN%m}" ] || die "reap: --max-age-min must exceed the $MAX_RUN VM run limit, or a running job's VM would be reaped" 2
+    if [ "$dry" -eq 0 ]; then
+        [ "${GCP_RUNNERS_UNAME:-$(uname -s)}" = Linux ] || die "reap: Linux only (the pool lock needs flock)"
+        take_lock reap
+    fi
+
+    local now="${GCP_RUNNERS_NOW:-$(date +%s)}" failed=0 name status zone created born vms ids id disks reason
+    run_mut() {
+        if [ "$dry" -eq 1 ]; then echo "DRY-RUN $*"; else "$@"; fi
+    }
+    vms="$(gc compute instances list --filter="labels.himmel-ci-runner=gcp" --format="value(name,status,zone.basename(),creationTimestamp)")" || die "reap: pool discovery failed"
+    while read -r name status zone created; do
+        [ -n "$name" ] || continue
+        reason=""
+        case "$status" in TERMINATED|STOPPED|SUSPENDED) reason="status $status" ;; esac
+        if [ -z "$reason" ] && [ -n "$created" ]; then
+            born="$(epoch_of "$created")" || born=""
+            case "$born" in
+                ''|*[!0-9]*) echo "gcp-runners: reap: unreadable creationTimestamp '$created' for $name, keeping it" >&2 ;;
+                *) [ $((now - born)) -gt $((max_age * 60)) ] && reason="older than ${max_age}m" ;;
+            esac
+        fi
+        [ -n "$reason" ] || continue
+        echo "gcp-runners: reap: deleting $name ($reason)"
+        run_mut gc compute instances delete "$name" --zone="${zone:-$ZONE}" --quiet || { echo "gcp-runners: reap: could not delete $name" >&2; failed=1; }
+    done <<< "$vms"
+    disks="$(gc compute disks list --filter="name~^himmel-ci- AND -users:*" --format="value(name,zone.basename())")" || die "reap: disk discovery failed"
+    while read -r name zone; do
+        [ -n "$name" ] || continue
+        echo "gcp-runners: reap: deleting unattached disk $name"
+        run_mut gc compute disks delete "$name" --zone="${zone:-$ZONE}" --quiet || { echo "gcp-runners: reap: could not delete disk $name" >&2; failed=1; }
+    done <<< "$disks"
+    ids="$("$GH" api --paginate "repos/$REPO/actions/runners" --jq '.runners[] | select(.status=="offline" and any(.labels[]; .name=="gcp")) | .id')" || die "reap: runner listing failed"
+    while read -r id; do
+        [ -n "$id" ] || continue
+        echo "gcp-runners: reap: deregistering offline runner $id"
+        run_mut "$GH" api -X DELETE "repos/$REPO/actions/runners/$id" || { echo "gcp-runners: reap: could not deregister runner $id" >&2; failed=1; }
+    done <<< "$ids"
+    [ "$failed" -eq 0 ] || die "reap: at least one delete failed, orphans may remain"
+    echo "gcp-runners: reap done"
+}
+
 cmd_status() {
     pool_vms || die "pool discovery failed"
     "$GH" api --paginate "repos/$REPO/actions/runners" --jq '.runners[] | select(any(.labels[]; .name=="gcp")) | "\(.name) \(.status)"'
@@ -214,5 +279,6 @@ case "${1:-}" in
     down) cmd_down ;;
     watch) shift; cmd_watch "$@" ;;
     status) cmd_status ;;
-    *) die "usage: gcp-runners.sh up [N] | watch N [--interval S] | down | status" 2 ;;
+    reap) shift; cmd_reap "$@" ;;
+    *) die "usage: gcp-runners.sh up [N] | watch N [--interval S] | down | status | reap [--max-age-min M] [--dry-run]" 2 ;;
 esac
