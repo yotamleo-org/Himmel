@@ -82,13 +82,13 @@ vm_clone_ensure() { echo "clone $CLONE_NAME from $SOURCE_VM@$1" >> "$STUB/vm.cal
 EOF
 
 reset() {
-    rm -rf "$TMP/stub" "$TMP/units" "$TMP/state" "$TMP/stop"
-    mkdir -p "$TMP/stub" "$TMP/units" "$TMP/state"
+    rm -rf "$TMP/stub" "$TMP/units" "$TMP/state" "$TMP/stop" "$TMP/locks"
+    mkdir -p "$TMP/stub" "$TMP/units" "$TMP/state" "$TMP/locks"
 }
 run() {
     STUB="$TMP/stub" PATH="$TMP/bin:$PATH" HOME="$TMP/home" \
         HIMMEL_CI_RUNNER_REPO=yotamleo/Himmel HIMMEL_CI_RUNNER_STOP_FILE="$TMP/stop" \
-        HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 \
+        HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 HIMMEL_VM_LOCK_DIR="$TMP/locks" \
         HIMMEL_VM_RUNNER_VM_LIB="$TMP/vmlib.sh" VBOXMANAGE_PATH="$TMP/bin/VBoxManage" \
         bash "$SUT" "$@"
 }
@@ -265,6 +265,7 @@ if grep -q '^himmel-ci-1: up idle' "$TMP/out" && grep -q '^himmel-ci-2: down las
 
 echo "T8 doctor rows"
 reset
+mkdir "$TMP/locks/himmel-vm-lock-himmel-ci-1"
 run doctor >"$TMP/out" 2>&1
 if ! grep -q '^FAIL' "$TMP/out" && grep -q 'ci-runner-v3 present' "$TMP/out" && grep -q 'all_external_contributors' "$TMP/out"; then ok "healthy: snapshot present, policy ok, no FAIL"; else bad "healthy: $(cat "$TMP/out")"; fi
 STUB_NO_SNAP=1 run doctor 2>&1 | grep -q '^FAIL.*no ci-runner-v3 snapshot' && ok "missing snapshot FAILs" || bad "missing snapshot not flagged"
@@ -275,8 +276,9 @@ run doctor 2>&1 | grep -q '^FAIL.*runner DEAD' && ok "variable on with no unit F
 
 echo "T8b default repo slug is the current origin"
 reset
+mkdir "$TMP/locks/himmel-vm-lock-himmel-ci-1"
 STUB="$TMP/stub" PATH="$TMP/bin:$PATH" HOME="$TMP/home" HIMMEL_CI_RUNNER_STOP_FILE="$TMP/stop" \
-    HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 \
+    HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 HIMMEL_VM_LOCK_DIR="$TMP/locks" \
     HIMMEL_VM_RUNNER_VM_LIB="$TMP/vmlib.sh" VBOXMANAGE_PATH="$TMP/bin/VBoxManage" \
     env -u HIMMEL_CI_RUNNER_REPO bash "$SUT" doctor >"$TMP/out" 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'repos/yotamleo-org/Himmel/actions/permissions/fork-pr-contributor-approval' "$TMP/stub/gh.argv" && ! grep -q 'repos/yotamleo/Himmel/' "$TMP/stub/gh.argv"; then ok "default slug reads yotamleo-org/Himmel"; else bad "default slug: rc=$rc $(cat "$TMP/stub/gh.argv")"; fi
@@ -349,6 +351,18 @@ for pair in "scripts/handover/chief-kit/vm-runner.sh HIMMEL_VM_RUNNER_VM_LIB" "s
     key="${pair% *}"; seam="${pair#* }"
     if jq -e --arg k "$key" --arg v "$seam" '.[$k].seam_env_vars | index($v)' "$CHOKE" >/dev/null 2>&1; then ok "chokepoints registers $seam on ${key##*/}"; else bad "chokepoints lacks $seam on ${key##*/}"; fi
 done
+
+echo "T16 doctor never calls VBoxManage when no unit or lease is active"
+reset
+run doctor >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$TMP/stub/vbox.argv" ] && grep -q '^OK.*no VM unit or lease active' "$TMP/out"; then ok "idle doctor: rc=0, zero VBoxManage calls"; else bad "idle doctor: rc=$rc $(cat "$TMP/out") $(cat "$TMP/stub/vbox.argv" 2>/dev/null)"; fi
+grep -q 'fork-pr-contributor-approval' "$TMP/stub/gh.argv" && ok "idle doctor still checks the fork-PR policy" || bad "idle doctor skipped the policy"
+reset
+: > "$TMP/stub/active-1"
+STUB_NO_SNAP=1 run doctor 2>&1 | grep -q '^FAIL.*no ci-runner-v3 snapshot' && [ -s "$TMP/stub/vbox.argv" ] && ok "active unit: VBoxManage runs, missing snapshot FAILs" || bad "active unit not checked"
+reset
+mkdir "$TMP/locks/himmel-vm-lock-himmel-ci-2"
+STUB_REACH=1 run doctor 2>&1 | grep -q '^FAIL.*loopback reachable' && ok "active lease: VBoxManage runs, reachable loopback FAILs" || bad "active lease not checked"
 
 echo
 echo "vm-runner: $pass passed, $fail failed"
