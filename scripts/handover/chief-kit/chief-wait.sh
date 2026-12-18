@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # chief-wait.sh — The chief's one event waiter.
 #
 #   chief-wait.sh <inbox-file> [tick.sh args...]
@@ -1660,9 +1661,9 @@ page_denials() {
         denial_page_write "$worker" "$n" "$cls" "win=$(( denials_window_secs / 60 ))" || kind=""
         rc_name="$(rc_session_for "$worker")"
         if [ -n "$rc_name" ]; then
-            page_send "DENIAL-PAGE $worker $cls x$n - a classifier denial parked this worker. Open the Remote Control session $rc_name in the Claude app and answer there, or review it and: ack-denial.sh $worker" "$end" $kind
+            page_send "DENIAL-PAGE $worker $cls x$n - a classifier denial parked this worker. Open the Remote Control session $rc_name in the Claude app and answer there, or review it and: ack-denial.sh $worker" "$end" ${kind:+"$kind"}
         else
-            page_send "DENIAL-PAGE $worker $cls x$n - a classifier denial parked this worker. Review it, then: ack-denial.sh $worker" "$end" $kind
+            page_send "DENIAL-PAGE $worker $cls x$n - a classifier denial parked this worker. Review it, then: ack-denial.sh $worker" "$end" ${kind:+"$kind"}
         fi
     done
 }
