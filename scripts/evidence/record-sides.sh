@@ -34,10 +34,16 @@ mkdir -p "$out_root" || exit 2
 sides=()
 pids=()
 # shellcheck disable=SC2329
+kill_tree() {
+    local c
+    for c in $(pgrep -P "$1"); do kill_tree "$c"; done
+    kill "$1" 2>/dev/null
+}
+# shellcheck disable=SC2329
 reap() {
     local p
     for p in ${pids[@]+"${pids[@]}"}; do
-        [ -z "$p" ] || { pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; }
+        [ -z "$p" ] || { kill_tree "$p"; wait "$p" 2>/dev/null; }
     done
 }
 trap 'reap' EXIT

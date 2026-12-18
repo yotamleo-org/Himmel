@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-collect.sh - /pr-check collect half: step 0, panel first pass, impacted suites and thread snapshot as one packet; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" [--prepublish [--auto-finish-clean]] [--pr <N>]. Prepublish overlaps the impacted-suite listing with the panel, runs no gh pr list without --pr, and --auto-finish-clean finishes a zero-finding round in the same pass. Exit 2 invalid arguments, anchor or context missing or git status unreadable, 5 dirty, 6 head not pushed, 7 HEAD moved, 10 docs-audit lane; a helper's own refusal (3, 4, 8, ...) is relayed.
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" [--prepublish [--auto-finish-clean]] [--pr <N>]. Prepublish overlaps the impacted-suite listing with the panel, runs no gh pr list without --pr, and --auto-finish-clean finishes a zero-finding round in the same pass. Exit 2 invalid arguments, anchor or context missing or git status unreadable, 5 dirty, 6 head not pushed, 7 HEAD moved, 10 docs-audit lane; a helper's own refusal (3, 4, 8, ...) is relayed. Otherwise the exit is the panel's nonzero status, else the impacted listing's; open review threads (threads_rc) are normal here, are printed for /pr-check to answer, and do not change the exit (pr-check-finish.sh gates them), but they skip --auto-finish-clean. With --auto-finish-clean the exit is pr-check-finish.sh's own (including 20 and 21), or the panel/impacted status when the finish is skipped.
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 
@@ -26,10 +26,16 @@ himmel_repo=$(printenv HIMMEL_REPO | grep .) || die 2 "HIMMEL_REPO is unset or e
 errf=$(mktemp -t pr-check-collect.XXXXXX) || die 2 "cannot create a scratch file"
 panf="$errf.panel" impf="$errf.impacted" imp_pid="" pan_pid=""
 # shellcheck disable=SC2329
+kill_tree() {
+    local c
+    for c in $(pgrep -P "$1"); do kill_tree "$c"; done
+    kill "$1" 2>/dev/null
+}
+# shellcheck disable=SC2329
 reap() {
     local p
     for p in "$pan_pid" "$imp_pid"; do
-        [ -z "$p" ] || { pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; }
+        [ -z "$p" ] || { kill_tree "$p"; wait "$p" 2>/dev/null; }
     done
     rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites"
 }
@@ -162,7 +168,6 @@ printf '%s\n' "$threads"
 
 first_rc="$pan_rc"
 [ "$first_rc" -ne 0 ] || first_rc="$imp_rc"
-[ "$first_rc" -ne 0 ] || first_rc="$threads_rc"
 
 if [ "$auto_finish" = 1 ]; then
     skip=""

@@ -47,7 +47,10 @@ case "$n" in
     else
       echo "pr-check: round 1 of 3 on feat/x"; echo "[codex-1] Important: example"
     fi
-    [ -z "${STUB_PANEL_HOLD:-}" ] || sleep 60 ;;
+    if [ -n "${STUB_PANEL_HOLD:-}" ]; then
+      (sleep 60 & echo $! > "$PANEL_GC_FILE"; wait) &
+      wait
+    fi ;;
   impacted-suites)
     [ -z "${STUB_OVERLAP:-}" ] || : > "$OVERLAP_FLAG"
     if [ -n "${STUB_IMP_HOLD:-}" ]; then echo $$ > "$IMP_PID_FILE"; sleep 60; fi
@@ -91,7 +94,8 @@ MARKER="$TMP/marker"
 export MARKER
 OVERLAP_FLAG="$TMP/imp.started"
 IMP_PID_FILE="$TMP/imp.pid"
-export OVERLAP_FLAG IMP_PID_FILE
+PANEL_GC_FILE="$TMP/panel-gc.pid"
+export OVERLAP_FLAG IMP_PID_FILE PANEL_GC_FILE
 
 new_repo() {
     rm -rf "$TMP/origin.git" "$TMP/work"
@@ -300,10 +304,10 @@ assert_has "auto-finish: the real suite is listed" "$(cat "$TMP/suites.seen")" "
 assert_lacks "auto-finish: stderr noise never lands in the suites list" "$(cat "$TMP/suites.seen")" "warning"
 
 new_repo
-rm -f "$MARKER" "$IMP_PID_FILE"
+rm -f "$MARKER" "$IMP_PID_FILE" "$PANEL_GC_FILE"
 (cd "$TMP/work" && STUB_IMP_HOLD=1 STUB_PANEL_HOLD=1 PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" exec bash "$SCRIPT" --prepublish >/dev/null 2>&1) &
 collect_pid=$!
-for _ in $(seq 1 100); do [ -s "$IMP_PID_FILE" ] && break; sleep 0.1; done
+for _ in $(seq 1 100); do [ -s "$IMP_PID_FILE" ] && [ -s "$PANEL_GC_FILE" ] && break; sleep 0.1; done
 t0=$SECONDS
 kill -TERM "$collect_pid" 2>/dev/null
 wait "$collect_pid" 2>/dev/null
@@ -311,6 +315,8 @@ elapsed=$((SECONDS - t0))
 if [ "$elapsed" -lt 5 ]; then ok "interrupt: collect exits promptly (${elapsed}s)"; else bad "interrupt: collect took ${elapsed}s"; fi
 imp_pid=$(cat "$IMP_PID_FILE" 2>/dev/null)
 if [ -n "$imp_pid" ] && ! kill -0 "$imp_pid" 2>/dev/null; then ok "interrupt: no orphan background child"; else bad "interrupt: background child $imp_pid survived"; kill "$imp_pid" 2>/dev/null; fi
+gc_pid=$(cat "$PANEL_GC_FILE" 2>/dev/null)
+if [ -n "$gc_pid" ] && ! kill -0 "$gc_pid" 2>/dev/null; then ok "interrupt: no orphan panel grandchild"; else bad "interrupt: panel grandchild $gc_pid survived"; kill "$gc_pid" 2>/dev/null; fi
 
 new_repo
 rm -f "$MARKER"
