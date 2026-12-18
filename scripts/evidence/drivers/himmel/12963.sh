@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The adopt smoke tests no longer run as one alone-only suite: no scripts/test-adopt*.sh suite matches the parallel-deny list, so plan-shards.sh 32 plans more than the 19 shards the monolith pinned it to, while the suites that bind a fixed port stay alone-only.
+# evidence: The adopt smoke tests no longer run as one alone-only suite: no scripts/test-adopt*.sh suite matches the parallel-deny list, so plan-shards.sh 32 plans more than the 19 shards the monolith pinned it to, while the suites that bind a fixed port stay alone-only and each split-off suite sources the shared fixture that gives it its own temp root.
 # not-shown: a full CI sweep at 32 shards, which needs the workflow bump and the duration rows that land after this change
-# mutate: scripts/ci/parallel-deny.txt:7
+# mutate: scripts/test-adopt-qmd-jira.sh:10
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -32,10 +32,17 @@ echo "   $n adopt suites, none denied"
 echo "2. the fixed-port suites stay alone-only"
 grep -q 'test-serve.sh' "$deny" || fail "the fixed-port docs-site suite left the deny list"
 
-echo "3. bash scripts/ci/plan-shards.sh 32 ."
+echo "3. each split-off suite sources the shared fixture"
+for s in adopted-cmds native-gates qmd-jira user-luna; do
+  grep -q '^\. .*lib/adopt-test-fixture\.sh"$' "scripts/test-adopt-$s.sh" 2>/dev/null \
+    || fail "scripts/test-adopt-$s.sh does not source the shared fixture"
+done
+echo "   all four source it"
+
+echo "4. bash scripts/ci/plan-shards.sh 32 ."
 out="$(bash scripts/ci/plan-shards.sh 32 . 2>/dev/null)"
 total="$(printf '%s\n' "$out" | sed -n 's/^shard_total=//p')"
-echo "   shard_total=$total"
+echo "   the plan has $total shards"
 case "$total" in ''|*[!0-9]*) fail "plan-shards.sh printed no shard_total" ;; esac
 [ "$total" -gt 19 ] || fail "the plan is still capped at $total shards"
 
