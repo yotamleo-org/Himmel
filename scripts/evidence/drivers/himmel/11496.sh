@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the OpenAI API account has a 100 USD month that refuses spend past 100 and renews on the 27th, its egress denies salus and gmail while allowing himmel-code inference, and the balance listing shows its reset date and never its key.
-# verify: fix
+# not-shown: the live few-cent OpenAI API call and the real key store; the key is a dummy value read from a scratch dotenv file, and the clock is stubbed
 # mutate: scripts/lib/api-credit-state.mjs:60
 set -uo pipefail
 
