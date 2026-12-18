@@ -16,8 +16,10 @@
 #   a lint suppression directive
 #   a comment carrying an http(s) link
 #   a `/** */` doc block
+#   in YAML, a `# vN` tag after a 40-hex `@sha` action pin
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
+function is_yaml(p) { return p ~ /\.(yml|yaml)$/ }
 function is_sh(p) { return p ~ /\.(sh|bash|zsh)$/ }
 
 function push(c) { stk = stk c }
@@ -97,7 +99,7 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
     n = length(s)
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
-        if (c == "\\" && (q != sq || kind != "sh")) { i++; continue }
+        if (c == "\\" && (q != sq || (kind != "sh" && kind != "yaml"))) { i++; continue }
         if (q != "") { if (c == q) q = ""; continue }
         if (c == sq || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
@@ -108,6 +110,7 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
             if (j) i = j
             continue
         }
+        if (kind == "yaml") { if (c == "#" && (i == 1 || prev ~ /[ \t]/)) return i; continue }
         if (c == "#" && (kind == "py" || i == 1 || prev ~ /[ \t;&|]/)) return i
     }
     return 0
@@ -140,6 +143,14 @@ function triple_open(s,   i, c, n, d, e) {
         }
     }
     return ""
+}
+
+function yaml_pin(pre, c,   h) {
+    if (c !~ /^#[ \t]*v[0-9][0-9A-Za-z._-]*[ \t]*$/) return 0
+    if (!match(pre, /@[0-9a-f]+["']?[ \t]+$/)) return 0
+    h = substr(pre, RSTART + 1)
+    sub(/[^0-9a-f].*$/, "", h)
+    return length(h) == 40
 }
 
 function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
@@ -209,9 +220,10 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             c = s
         } else {
             if (s != "") header = 0
-            i = comment_start(t, (p ~ /\.py$/) ? "py" : "sh")
+            i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : "sh")
             if (i == 0) return ""
             c = substr(t, i)
+            if (is_yaml(p) && yaml_pin(substr(t, 1, i - 1), c)) return ""
         }
     }
     if (kept(c)) return ""
