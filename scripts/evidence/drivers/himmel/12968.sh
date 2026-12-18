@@ -23,4 +23,4 @@ for want in \
         *) fail "rendered plan lacks: $want" ;;
     esac
 done
-echo "EVIDENCE-CLAIM holds: 15G user slices, session.slice 2G + CPUWeight 500, kwin 1G"
+echo "EVIDENCE-CLAIM holds"
