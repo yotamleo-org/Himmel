@@ -34,7 +34,7 @@ bad=""
 echo "== the scope with a dead launcher and dead parent"
 if grep -q "stop $dead" "$w/calls"; then echo "   stopped"; else echo "   not stopped"; bad="$bad orphan-not-reaped"; fi
 echo "== the scope whose parent is alive"
-if grep -q "stop $kept" "$w/calls"; then echo "   stopped"; bad="$bad live-parent-reaped"; else echo "   left running"; fi
+if grep -q "stop $kept" "$w/calls"; then echo "   stopped"; bad="$bad live-reaped"; else echo "   left running"; fi
 
 if [ -z "$bad" ]; then
   echo "EVIDENCE-CLAIM holds"
