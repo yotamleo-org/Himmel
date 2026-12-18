@@ -2449,6 +2449,18 @@ printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' > "$sf_home/.himmel/con
 sf_out="$(sf_jg)"
 assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a claude artifact does not satisfy a declared gemini family"
 
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
+{ git -C "$sf_repo" checkout -q sf-br && printf 'y\n' >> "$sf_repo/f.txt" && git -C "$sf_repo" commit -qam work2; } || fail "R.floor-delta: second commit"
+sf_head2="$(git -C "$sf_repo" rev-parse HEAD)"
+sf_st() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" start --branch sf-br --head "$sf_head2" 2>&1; printf 'rc=%s\n' "$?"); }
+sf_out="$(sf_st)"
+assert_lacks "$sf_out" "no critic-reviewed head of the last counted round" "R.floor-delta: a floor-reviewed last head scopes a delta round"
+cp "$sf_gd/cr-floor/$sf_head.json" "$tmp/sf-good2.json"
+rm -f "$sf_gd/cr-floor/$sf_head.json"
+sf_out="$(sf_st)"
+assert_has "$sf_out" "no critic-reviewed head of the last counted round" "R.floor-delta: without the floor artifact the same head is refused"
+cp "$tmp/sf-good2.json" "$sf_gd/cr-floor/$sf_head.json"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1

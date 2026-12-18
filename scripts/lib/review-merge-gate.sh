@@ -533,7 +533,7 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
+    local table="" hard_left=0 floor_hard=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
@@ -576,7 +576,7 @@ _crg_eval() {
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
         if [ "$fam_pass" != 1 ] && _crg_single_floor "$head"; then
-            fam_pass=1
+            fam_pass=1; floor_hard=1
             note="${note}NOTE: ON THE DECLARED SINGLE-FAMILY FLOOR ($_CRG_SF_FAMILY): a signed context-free ${_CRG_SF_FAMILY} floor review covers head $head of PR #$num — NOT cross-model review; the shared-model blind spot is uncovered."$'\n'
         fi
         [ "$fam_pass" = 1 ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
@@ -632,7 +632,7 @@ _crg_eval() {
     done <<<"$fam_rows"
     [ -n "$crit_deg" ] && deg="critic ledger: $crit_deg"
 
-    if [ "$hard_left" -eq 0 ] && [ -z "$fam_hold" ]; then
+    if [ "$hard_left" -eq 0 ] && [ "$floor_hard" -eq 0 ] && [ -z "$fam_hold" ]; then
         files=$(printf '%s' "$cfg" | jq -r '[.files.base, .files.local] | map(select(. != null)) | join(", ")' 2>/dev/null || true)
         echo "cr-reviewer-gate: config error: $files: no hard reviewer in the effective set for head $head of PR #$num (absent and not-selected rows leave it) — make one row \"mode\": \"hard\", or set \"review\": \"no_code_review\" to merge on CI alone (docs/configuration.md)."
         return 2

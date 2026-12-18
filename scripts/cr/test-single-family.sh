@@ -18,20 +18,19 @@ check "S1 config declares gemini" "$(resolve)" "mode=declared family=gemini"
 printf '%s\n' '{"policy":{}}' > "$HOME/.himmel/config.json"
 check "S2 caller env CR_SINGLE_FAMILY cannot declare" "$(CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=codex-only resolve)" "mode=none family=none"
 
-printf '%s\n' '{"single_family":"claude","panel":[]}' > "$W/overlay.json"
+printf '%s\n' '{"single_family":"claude","panel":[]}' > "$W/overlay.json" || { echo "FAIL - S3 overlay setup" >&2; exit 1; }
 check "S3 caller env CRITICS_JSON / CRITICS_LOCAL_JSON cannot declare" "$(CRITICS_JSON="$W/overlay.json" CRITICS_LOCAL_JSON="$W/overlay.json" resolve)" "mode=none family=none"
 
 wt="$W/wt"
-mkdir -p "$wt/scripts/cr"
-printf '%s\n' '{"single_family":"claude","CR_SINGLE_FAMILY":"claude","policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$wt/scripts/cr/critics.local.json"
-cp "$SUT" "$wt/scripts/cr/single-family.sh"
-mkdir -p "$wt/scripts/lib"
-cp "$REPO/scripts/lib/load-dotenv.sh" "$wt/scripts/lib/"
+{ mkdir -p "$wt/scripts/cr" "$wt/scripts/lib" \
+    && printf '%s\n' '{"single_family":"claude","CR_SINGLE_FAMILY":"claude","policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$wt/scripts/cr/critics.local.json" \
+    && cp "$SUT" "$wt/scripts/cr/single-family.sh" \
+    && cp "$REPO/scripts/lib/load-dotenv.sh" "$wt/scripts/lib/"; } || { echo "FAIL - S4 worktree setup" >&2; exit 1; }
 check "S4 a worktree critics.local.json overlay cannot declare" "$(bash "$wt/scripts/cr/single-family.sh" 2>/dev/null)" "mode=none family=none"
 
-printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$W/real.json"
-rm -f "$HOME/.himmel/config.json"
-ln -s "$W/real.json" "$HOME/.himmel/config.json"
+{ printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$W/real.json" \
+    && rm -f "$HOME/.himmel/config.json" \
+    && ln -s "$W/real.json" "$HOME/.himmel/config.json"; } || { echo "FAIL - S5 symlink setup" >&2; exit 1; }
 check "S5 a symlinked config.json fails closed" "$(resolve)" "mode=none family=none"
 rm -f "$HOME/.himmel/config.json"
 

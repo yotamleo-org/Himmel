@@ -2110,18 +2110,18 @@ delta_check() {
     if [ -n "$last_reviewed" ]; then
         delta_from="$(git rev-parse --verify --quiet "$last_reviewed^{commit}" 2>/dev/null)" || delta_from=""
     fi
-    if [ -n "$delta_from" ] && [ "$(ledger_query avail "$delta_from")" != "ok" ] \
+    if [ -n "$delta_from" ] && ! head_reviewed "$delta_from" \
         && [ "$delta_used" != "unreadable" ] && [ -n "$delta_used" ]; then
         read -r used_from used_to _ <<EOF
 $delta_used
 EOF
         if [ -n "$used_from" ] && [ "$used_to" = "$delta_from" ] \
             && used_base="$(git rev-parse --verify --quiet "$used_from^{commit}" 2>/dev/null)" \
-            && [ "$(ledger_query avail "$used_base")" = "ok" ]; then
+            && head_reviewed "$used_base"; then
             delta_from="$used_base"
         fi
     fi
-    if [ -z "$delta_from" ] || [ "$(ledger_query avail "$delta_from")" != "ok" ]; then
+    if [ -z "$delta_from" ] || ! head_reviewed "$delta_from"; then
         delta_refuse "review-round: no critic-reviewed head of the last counted round on $branch to scope a delta round from (${last_reviewed:-none} has no critic avail row) - $full_note"
         return 8
     fi

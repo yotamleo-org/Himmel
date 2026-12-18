@@ -12,13 +12,15 @@ tree="$PWD"
 [ -f "$tree/scripts/cr/claude-floor.mjs" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-12946.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home"
+export HOME="$w/h"
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 export CR_FLOOR_KEY_DIR="$w/keys"
-mkdir -p "$HOME/.himmel" || fail "fixture home"
+. "$tree/scripts/lib/load-dotenv.sh" || fail "load-dotenv"
+cfg_dir="$(_himmel_policy_dir)" || fail "policy dir"
+mkdir -p "$cfg_dir" || fail "fixture home"
 
 resolve() {
-    if [ -n "$1" ]; then printf '%s\n' "$1" > "$HOME/.himmel/config.json"; else rm -f "$HOME/.himmel/config.json"; fi
+    if [ -n "$1" ]; then printf '%s\n' "$1" > "$cfg_dir/config.json"; else rm -f "$cfg_dir/config.json"; fi
     bash "$tree/scripts/cr/single-family.sh" 2>/dev/null
 }
 bad=""
@@ -42,20 +44,22 @@ expect "mode=invalid family=none" '{"policy":{"CR_FLOOR_FALLBACK":"nonsense"}}'
 expect "mode=none family=none" 'not json'
 
 echo "2. the process environment cannot declare a family"
-printf '%s\n' '{"policy":{}}' > "$HOME/.himmel/config.json"
-got="$(CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=claude-only bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
-echo "   env CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=claude-only, empty config -> $got"
+printf '%s\n' '{"policy":{}}' > "$cfg_dir/config.json"
+fb=claude-only
+got="$(env CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=$fb \
+    bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
+echo "   env family=codex fallback=claude-only, empty config -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [env=>$got]"
 
 echo "2b. a symlinked config and a worktree overlay cannot declare a family"
-printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$w/real-config.json"
-rm -f "$HOME/.himmel/config.json"
-ln -s "$w/real-config.json" "$HOME/.himmel/config.json"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$w/real-config.json" || fail "real-config write"
+rm -f "$cfg_dir/config.json"
+ln -s "$w/real-config.json" "$cfg_dir/config.json" || fail "config symlink"
 got="$(bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
 echo "   symlinked config -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [symlink=>$got]"
-rm -f "$HOME/.himmel/config.json"
-printf '%s\n' '{"policy":{}}' > "$HOME/.himmel/config.json"
+rm -f "$cfg_dir/config.json"
+printf '%s\n' '{"policy":{}}' > "$cfg_dir/config.json"
 got="$(CRITICS_JSON="$w/real-config.json" CRITICS_LOCAL_JSON="$w/real-config.json" bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
 echo "   CRITICS_JSON/CRITICS_LOCAL_JSON naming a declaring file -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [overlay-env=>$got]"

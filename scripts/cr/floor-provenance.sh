@@ -21,7 +21,11 @@ export GIT_DIR="$git_dir"
 why() { printf '%s\n' "$1"; exit 1; }
 art="$git_dir/cr-floor/$head.json"
 [ -s "$art" ] || why "no floor artifact at $art"
-fields=$(ART="$art" node -e '
+snap=$(mktemp "$git_dir/cr-floor/.snap.XXXXXX") || why "cannot snapshot floor artifact $art"
+trap 'rm -f "$snap"' EXIT
+cp "$art" "$snap" || why "cannot snapshot floor artifact $art"
+[ -s "$snap" ] || why "no floor artifact at $art"
+fields=$(ART="$snap" node -e '
   try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
         const ok = typeof a.head === "string" && typeof a.base === "string" &&
                    typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
@@ -42,11 +46,11 @@ got=$(git diff --no-color --no-ext-diff "$a_base...$head" 2>/dev/null | git hash
 { [ -n "$got" ] && [ "$got" = "$a_hash" ]; } ||
     why "floor artifact diff hash $a_hash does not match the diff $a_base...${head:0:8} ($got)"
 [ -f "$here/claude-floor.mjs" ] || why "the stamp verifier $here/claude-floor.mjs is missing"
-if ! got=$(node "$here/claude-floor.mjs" verify "$art" 2>&1); then
+if ! got=$(node "$here/claude-floor.mjs" verify "$snap" 2>&1); then
     why "${got#claude-floor: }"
 fi
 if [ -n "$family" ]; then
-    got=$(ART="$art" node -e '
+    got=$(ART="$snap" node -e '
       try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
             console.log(String(a.model) + " " + String(a.family));
       } catch (_) { console.log(""); }' 2>/dev/null)

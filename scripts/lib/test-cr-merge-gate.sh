@@ -1006,6 +1006,19 @@ g9_rc=0
 ( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
 if [ "$g9_rc" = 1 ]; then pass=$((pass+1)); echo "ok   G9-policy-reader-missing-holds"; else fail=$((fail+1)); echo "FAIL G9-policy-reader-missing-holds (rc=$g9_rc want=1)"; fi
 has "$TMP/out-G9" '^HOLD: .*load_policy cannot be loaded' "G9 the hold names the missing policy reader"
+gf_def="$(declare -f _crg_single_floor)"
+_crg_single_floor() { _CRG_SF_FAMILY=claude; return 0; }
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+rg GF1-valid-floor-failed-over-slot-critic-no-config-error 0
+hasnt "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'config error' "GF1 a verified floor with a failed-over hard slot critic is no config error"
+has "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF1 the floor is named"
+g_case anthropic claude-opus-5-5 "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
+rg GF2-valid-floor-independent-hard-finding-holds 1
+has "$TMP/out-GF2-valid-floor-independent-hard-finding-holds" '^HOLD: codex has open finding.*codex-1' "GF2 an independent hard reviewer's finding still holds beside a floor"
+eval "$gf_def"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+rg GF3-no-floor-failed-over-slot-critic-holds 1
+hasnt "$TMP/out-GF3-no-floor-failed-over-slot-critic-holds" 'config error' "GF3 without a floor no config error"
 rm -f "$HOME/.himmel/config.json"
 g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)"
 rg G-key-unset-legacy-holds 1
