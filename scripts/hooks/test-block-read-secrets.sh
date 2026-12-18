@@ -1787,7 +1787,7 @@ assert_rc "peer-bridge Bash cat hmac.key (basename rule)" 2 "$(run_case "$(j_bas
 assert_rc "peer-bridge an unrelated file stays readable" 0 "$(run_case "$(j_bash "cat $pb_home/work/notes.txt")" "HOME=$pb_home")"
 rm -rf "$pb_home"
 
-fk_home="$(mktemp -d "${TMPDIR:-/tmp}/fk-home.XXXXXX")" || exit 1
+fk_home="$(mktemp -d "${TMPDIR:?}/fk-home.XXXXXX")" || exit 1
 mkdir -p "$fk_home/.himmel/cr-floor-key" "$fk_home/work"
 : > "$fk_home/.himmel/cr-floor-key/signing.key"
 : > "$fk_home/.himmel/cr-floor-key/signing.pub"
