@@ -5,7 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/periodic-state.sh"
 KIT="$HERE/../handover/chief-kit"
-W="$(mktemp -d "${TMPDIR:-/tmp}/periodic-state.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+W="$(mktemp -d "${TMPDIR:?}/periodic-state.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 fails=0

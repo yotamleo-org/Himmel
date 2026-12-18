@@ -4,7 +4,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRAIN="$HERE/drain-owe-spool.sh"
-W="$(mktemp -d "${TMPDIR:-/tmp}/drain-spool.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+W="$(mktemp -d "${TMPDIR:?}/drain-spool.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 fails=0
