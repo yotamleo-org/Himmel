@@ -70,7 +70,7 @@ test('installLaunchAgent_renders_repo_and_home', () => {
 
 test('installLaunchAgent_lints_the_rendered_plist_with_plutil_before_bootstrap', () => {
   const s = sandbox();
-  const r = install(s, '/tmp/repo', false);
+  const r = install(s, '/srv/repo', false);
   assert.equal(r.ok, true, r.detail);
   const verbs = s.logLines().map((l) => l.split(' ').slice(0, 2).join(' '));
   assert.ok(verbs.includes('plutil -lint'), 'the rendered plist is linted');
@@ -79,7 +79,7 @@ test('installLaunchAgent_lints_the_rendered_plist_with_plutil_before_bootstrap',
 
 test('installLaunchAgent_a_plist_that_fails_plutil_lint_is_never_written_or_bootstrapped', () => {
   const s = sandbox();
-  const failed = runNode(s, `console.log(JSON.stringify(require(${JSON.stringify(path.join(LIB, 'bridge-persistence.js'))}).installLaunchAgent({repoRoot:'/tmp/repo'})))`, { STUB_PLUTIL_FAIL: '1' });
+  const failed = runNode(s, `console.log(JSON.stringify(require(${JSON.stringify(path.join(LIB, 'bridge-persistence.js'))}).installLaunchAgent({repoRoot:'/srv/repo'})))`, { STUB_PLUTIL_FAIL: '1' });
   assert.equal(failed.ok, false);
   assert.match(failed.detail, /plutil -lint/);
   assert.equal(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)), false, 'no plist is left behind');
