@@ -124,6 +124,11 @@ else
     ( cd "$T/planted" && env -i HOME="${HOME:-$T/home}" PATH="$T/e39:$BASEPATH" PRECOMMIT_PYTHON_BREW_BIN="$T/none" PRECOMMIT_PYTHON_HOOK_FILE="$T/no-hook" UV_TOOL_DIR="$T/empty" PIPX_LOCAL_VENVS="$T/empty" bash "$LINT" --required "$T/req.txt" "$T/wf/a.yml" >/dev/null 2>"$T/lint-err" )
     check "GREEN: lint-required-check-cancel under -E ignores planted cwd modules" "$?" "0"
     check "no planted module ran" "$(grep -c shadowed "$T/lint-err")" "0"
+    cp "$HERE/../lint/skill-desc-yaml.py" "$T/planted/skill-desc-yaml.py"
+    printf -- '---\ndescription: clean skill\n---\n' > "$T/planted/SKILL.md"
+    "$REALPY3" -E "$T/planted/skill-desc-yaml.py" "$T/planted/SKILL.md" >/dev/null 2>"$T/sdy-err"
+    check "GREEN: skill-desc-yaml.py under -E ignores planted script-dir modules" "$?" "0"
+    check "no planted script-dir module ran" "$(grep -c shadowed "$T/sdy-err")" "0"
 fi
 
 echo "precommit-python: $PASS passed, $FAIL failed"

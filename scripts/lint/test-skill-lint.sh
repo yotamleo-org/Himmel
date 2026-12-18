@@ -743,7 +743,10 @@ if [ "$ECS8" -eq 0 ]; then pass "S8 control: an empty header exits 0"; else fail
 
 S5_PY="$TMP_ROOT/s5-strict-parse.py"
 cat > "$S5_PY" <<'EOF'
-import glob, sys, yaml
+import sys
+if not sys.flags.isolated and not getattr(sys.flags, "safe_path", False):
+    sys.path = [p for p in sys.path[1:] if p not in ("", ".")]
+import glob, yaml
 
 root = sys.argv[1]
 bad = []
