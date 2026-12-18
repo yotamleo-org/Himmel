@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/owed-events.py:330
 set -u
-# not-shown: a real launchd timer firing the run and the station's installed_plugins.json moving (https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html); the sync, heal and usage steps are stubs
+# not-shown: a real launchd timer firing the run and the station's installed_plugins.json moving (https://en.wikipedia.org/wiki/Launchd); the sync, heal and usage steps are stubs
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
