@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ready-check item 4 accepts the same-model Claude floor only when the operator's policy.CR_FLOOR_FALLBACK is claude-only, a signed claude-floor row and artifact stand at the head and every non-Claude lane is quota-exhausted; an unset policy, a process-env value, an auth failure or a missing artifact each still refuse.
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh:1053
+# mutate: scripts/handover/chief-kit/ready-check.sh:1054
 # not-shown: A live ready-check run against a real PR through gh (https://cli.github.com/), which the recorder cannot reach.
 # shellcheck disable=SC2034,SC2154
 set -u
