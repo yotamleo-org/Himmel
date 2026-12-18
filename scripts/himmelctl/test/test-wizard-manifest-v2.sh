@@ -421,4 +421,19 @@ for shape in "type: 'script', cmds: []" \
 done
 echo "ok: case z — malformed script and settings-strip unwire shapes exit 1"
 
+caseCad="$work/case-cadence.json"
+mutate_base "$caseCad" "m.items[0].install = { type: 'cadence' };"
+set +e
+errCad=$(run_lint "$caseCad" 2>&1); rcCad=$?
+set -e
+[ "$rcCad" -eq 1 ] || fail "case cadence: a cadence install without a cadence-runs probe should exit 1 (got rc=$rcCad): $errCad"
+grepq "$errCad" -F "requires probe type 'cadence-runs'" || fail "case cadence: error should name the probe requirement (got: $errCad)"
+planCad=$("$node_bin" -e "
+const { planInstall } = require('$(winpath "$repo_root/scripts/himmelctl/lib/install-engine.js")');
+const item = { id: 'c', deps: [], install: { type: 'cadence' }, probe: { type: 'cadence-runs', script: 'scripts/x.sh' } };
+console.log(planInstall([item], { repoRoot: '/r', scope: 'user' }).map((p) => [p.cmd, ...p.args].join(' ')).join(';'));
+")
+[ "$planCad" = "bash /r/scripts/x.sh converge" ] || fail "case cadence: the plan should run the probe script's converge verb (got: $planCad)"
+echo "ok: case cadence — the lint requires a cadence-runs probe and the plan runs its converge verb"
+
 echo "PASS"
