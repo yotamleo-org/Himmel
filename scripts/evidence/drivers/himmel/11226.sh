@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: the lane bank status reads the Antigravity Gemini pool and the Claude and GPT pool separately: an empty Claude pool refuses claude-opus-5-5 and claude-sonnet-5-5 while Gemini models stay funded, an empty Gemini pool does the reverse, and full pools admit; a live agy /usage reply is not shown, the pool probe is a stub
-# verify: fix
+# evidence: the lane bank status reads the Antigravity Gemini pool and the Claude and GPT pool separately: an empty Claude pool refuses claude-opus-5-5 and claude-sonnet-5-5 while Gemini models stay funded, an empty Gemini pool does the reverse, and full pools admit
+# not-shown: a live agy /usage reply, the pool probe here is a stub
 # mutate: scripts/lanes/resolve.mjs:354
 set -u
 
