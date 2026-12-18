@@ -121,17 +121,21 @@ run "operator Carbon rule: gemini-4-carbon via modelSelection.provider agy passe
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"provider":"agy","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}'
 run "provider conflict: instanceId grok with provider antigravity is refused" 2 "conflicting target instance" \
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"instanceId":"grok","provider":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}'
-run "CR2: modelSelection.provider antigravity with unranked claude-opus-5-5 is refused" 2 "gemini-4-neon" \
+run "CR2: modelSelection.provider antigravity admits ranked claude-opus-5-5 on design (decision 2123)" 0 - \
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"provider":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
-run "CR2: delegate_task driverKind antigravity with unranked claude-opus-5-5 is refused" 2 "gemini-4-neon" \
+run "CR2: delegate_task driverKind antigravity admits ranked claude-opus-5-5 on design (decision 2123)" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
-run "CR2: inherited Antigravity caller omitting providerInstanceId refuses claude-opus-5-5" 2 "gemini-4-neon" \
+run "CR2: inherited Antigravity caller omitting providerInstanceId admits ranked claude-opus-5-5 on design" 0 - \
     '{"caller_harness":"antigravity","caller_instance":"antigravity","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
+run "decision 2123: claude-opus-5-5 on antigravity is refused as a judge" 2 "Antigravity subscription judges are disabled" \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: judge","modelSelection":{"provider":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
+run "decision 2123: claude-sonnet-5-5 on antigravity is refused as a judge" 2 "Antigravity subscription judges are disabled" \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: judge","modelSelection":{"provider":"antigravity","model":"claude-sonnet-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
 run "CR2: inherited Codex caller omitting providerInstanceId refuses claude-sonnet-5-5" 2 "Claude models run on Claude" \
     '{"himmel_lane":"codex","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}}}'
 mkdir -p "$TMP/t3cfg/userdata"
 printf '{"providerInstances":{"teamAgy":{"driver":"antigravity"},"teamGrok":{"driver":"grok"},"teamCodex":{"driver":"codex"},"claudeWorker":{"driver":"claudeAgent"}}}\n' >"$TMP/t3cfg/userdata/settings.json"
-run "CR2: custom providerInstances driver antigravity refuses unranked claude-opus-5-5" 2 "gemini-4-neon" \
+run "CR2: custom providerInstances driver antigravity admits ranked claude-opus-5-5 on design" 0 - \
     "$(launch 'ROUTE: design' claude-opus-5-5 high teamAgy thought_level)" T3CODE_HOME="$TMP/t3cfg"
 run "CR2: custom providerInstances driver antigravity admits Carbon on design" 0 - \
     "$(launch 'ROUTE: design' gemini-4-carbon high teamAgy thought_level)" T3CODE_HOME="$TMP/t3cfg"
