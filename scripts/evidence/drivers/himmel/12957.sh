@@ -9,6 +9,9 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lib/test-precommit-python.sh ] || fail "no resolver suite at this ref"
 
+. scripts/lib/himmel-tmp.sh || fail "no himmel-tmp.sh"
+himmel_tmp_root >/dev/null || export HIMMEL_TMP_ROOT="$PWD/.evidence-tmp"
+
 echo "1. bash scripts/lib/test-precommit-python.sh"
 out="$(bash scripts/lib/test-precommit-python.sh 2>&1)"
 rc=$?
