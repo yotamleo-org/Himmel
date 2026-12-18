@@ -6,11 +6,11 @@ set -uo pipefail
 
 die() { echo "pr-finish: $2" >&2; exit "$1"; }
 
-prepublish=0 pr_arg="" head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
+prepublish=0 pr_given=0 pr_arg="" head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --prepublish) prepublish=1; shift ;;
-        --pr) pr_arg="${2:-}"; shift 2 || die 2 "--pr needs a value" ;;
+        --pr) pr_arg="${2:-}"; pr_given=1; shift 2 || die 2 "--pr needs a value" ;;
         --head) head_arg="${2:-}"; shift 2 || die 2 "--head needs a value" ;;
         --verdicts) verdicts="${2:-}"; shift 2 || die 2 "--verdicts needs a value" ;;
         --suites) suites="${2:-}"; shift 2 || die 2 "--suites needs a value" ;;
@@ -20,9 +20,11 @@ while [ $# -gt 0 ]; do
         *) die 2 "unknown argument: $1" ;;
     esac
 done
-case "$pr_arg" in
-    *[!0-9]*) die 2 "--pr needs a plain PR number" ;;
-esac
+if [ "$pr_given" = 1 ]; then
+    case "$pr_arg" in
+        ""|*[!0-9]*) die 2 "--pr needs a plain PR number" ;;
+    esac
+fi
 case "$head_arg" in
     *[!0-9a-f]*|"") die 2 "--head <40-hex sha> is required" ;;
 esac
@@ -66,6 +68,10 @@ cr="$himmel_dir/scripts/cr"
 [ "$head" = "$head_arg" ] || die 7 "--head $head_arg is not the live head $head: re-run the collect on the new head"
 porcelain=$(git status --porcelain) || die 2 "git status failed; cannot show the worktree is clean"
 [ -z "$porcelain" ] || die 5 "worktree is dirty; the verdicts judge the committed head"
+if [ -n "$pr_arg" ]; then
+    pr_head=$(gh pr view "$pr_arg" --json headRefName --jq .headRefName 2> "$errf") || die 20 "cannot read PR $pr_arg; refusing a thread gate tied to an unverified PR"
+    [ "$pr_head" = "$branch" ] || die 20 "PR $pr_arg belongs to '$pr_head', not '$branch'; refusing its thread gate"
+fi
 if [ "$prepublish" = 0 ]; then
     remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
     [ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch"
@@ -107,9 +113,6 @@ pr_rc=0
 if [ -n "$pr_arg" ]; then
     threads_rc=0
     bash "$himmel_dir/scripts/check-ci.sh" "$pr_arg" --threads-only || threads_rc=$?
-elif [ "$prepublish" = 1 ]; then
-    echo "pr-finish: pre-publish with no --pr - thread gate NOT RUN; this run says nothing about review threads"
-    threads_rc=0
 else
     pr_num=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number' 2> "$errf") || pr_rc=$?
     if [ "$pr_rc" -ne 0 ]; then
@@ -119,7 +122,11 @@ else
         threads_rc=0
     else
         threads_rc=0
-        bash "$himmel_dir/scripts/check-ci.sh" --threads-only || threads_rc=$?
+        if [ "$prepublish" = 1 ]; then
+            bash "$himmel_dir/scripts/check-ci.sh" "$pr_num" --threads-only || threads_rc=$?
+        else
+            bash "$himmel_dir/scripts/check-ci.sh" --threads-only || threads_rc=$?
+        fi
     fi
 fi
 echo "pr-finish: threads_rc=$threads_rc"

@@ -92,6 +92,12 @@ wait "$helper" 2>/dev/null
 held=$(cat "$TMP/hold.pid" 2>/dev/null)
 if [ -n "$held" ] && ! kill -0 "$held" 2>/dev/null; then ok "interrupt: no orphan side"; else bad "interrupt: side $held survived"; kill "$held" 2>/dev/null; fi
 
+rm -rf "$TMP/out4"
+bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out4" --ticket TEST-1 --driver-ref 0000000000000000000000000000000000000000 "before,fails,aaaa" "before,holds,bbbb" >/dev/null 2>"$TMP/dup.err"
+assert_eq "duplicate side: exit 2" 2 "$?"
+assert_has "duplicate side: named" "$(cat "$TMP/dup.err")" "duplicate side 'before'"
+if [ ! -e "$TMP/out4/before" ]; then ok "duplicate side: nothing ran"; else bad "duplicate side: a side ran"; fi
+
 bash "$SCRIPT" --record "$TMP/record.sh" >/dev/null 2>&1
 assert_eq "usage: missing arguments exit 2" 2 "$?"
 

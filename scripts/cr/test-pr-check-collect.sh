@@ -51,8 +51,11 @@ case "$n" in
   impacted-suites)
     [ -z "${STUB_OVERLAP:-}" ] || : > "$OVERLAP_FLAG"
     if [ -n "${STUB_IMP_HOLD:-}" ]; then echo $$ > "$IMP_PID_FILE"; sleep 30; fi
+    [ -z "${STUB_IMP_WARN:-}" ] || echo "warning: some stderr noise" >&2
     echo "scripts/cr/test-example.sh" ;;
-  pr-check-finish) echo "finish ran" ;;
+  pr-check-finish)
+    echo "finish ran"
+    while [ $# -gt 0 ]; do [ "$1" != --suites ] || cp "$2" "$TMP/suites.seen"; shift; done ;;
   check-ci) echo "check-ci: threads ok" ;;
 esac
 exit "$rc"
@@ -62,6 +65,11 @@ STUB
     cat > "$a/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
+if [ "$1 $2" = "pr view" ]; then
+    [ -z "${STUB_VIEW_FAIL:-}" ] || exit 1
+    printf '%s\n' "${STUB_PR_HEAD:-feat/x}"
+    exit 0
+fi
 printf '%s\n' "${STUB_PR:-}"
 GH
     chmod +x "$a/bin/gh"
@@ -69,7 +77,7 @@ GH
 
 ANCHOR="$TMP/anchor"
 make_anchor "$ANCHOR"
-export ANCHOR
+export ANCHOR TMP
 LOG="$TMP/log"
 export LOG
 MARKER="$TMP/marker"
@@ -208,7 +216,7 @@ assert_eq "auto-finish: exit 0" 0 "$RC"
 assert_has "overlap: impacted ran while the panel waited" "$(cat "$LOG")" "panel saw impacted running: yes"
 assert_has "auto-finish: finish called prepublish on the head" "$(cat "$LOG")" "pr-check-finish --prepublish --head $(git -C "$TMP/work" rev-parse HEAD) --verdicts"
 assert_has "auto-finish: rc reported" "$OUT" "pr-collect: auto_finish_rc=0"
-assert_lacks "auto-finish: zero gh pr list calls" "$(cat "$LOG")" "gh "
+assert_lacks "auto-finish: zero gh pr list calls" "$(cat "$LOG")" "gh pr list"
 assert_lacks "auto-finish: no thread lookup" "$(cat "$LOG")" "check-ci"
 
 new_repo
@@ -236,8 +244,32 @@ assert_has "prepublish: state reported" "$OUT" "state=prepublish"
 new_repo
 rm -f "$MARKER"
 run_collect --prepublish --pr 7
-assert_lacks "prepublish --pr: no gh pr list" "$(cat "$LOG")" "gh "
+assert_lacks "prepublish --pr: no gh pr list" "$(cat "$LOG")" "gh pr list"
 assert_has "prepublish --pr: thread snapshot bound to the PR" "$(cat "$LOG")" "check-ci 7 --threads-only"
+
+new_repo
+rm -f "$MARKER"
+STUB_PR_HEAD=feat/other run_collect --prepublish --pr 7
+assert_eq "--pr of another branch: exit 2" 2 "$RC"
+assert_lacks "--pr of another branch: no panel call" "$(cat "$LOG")" "panel-first-pass"
+assert_lacks "--pr of another branch: no thread gate" "$(cat "$LOG")" "check-ci"
+
+new_repo
+rm -f "$MARKER"
+STUB_VIEW_FAIL=1 run_collect --prepublish --pr 7
+assert_eq "--pr unreadable: exit 2" 2 "$RC"
+assert_lacks "--pr unreadable: no panel call" "$(cat "$LOG")" "panel-first-pass"
+
+new_repo
+run_collect --pr ""
+assert_eq "--pr empty: exit 2" 2 "$RC"
+
+new_repo
+rm -f "$MARKER"
+STUB_IMP_WARN=1 STUB_PANEL_CLEAN=1 run_collect --prepublish --auto-finish-clean
+assert_has "auto-finish: stderr noise still shown in the packet" "$OUT" "warning: some stderr noise"
+assert_has "auto-finish: the real suite is listed" "$(cat "$TMP/suites.seen")" "SUITE scripts/cr/test-example.sh = CI"
+assert_lacks "auto-finish: stderr noise never lands in the suites list" "$(cat "$TMP/suites.seen")" "warning"
 
 new_repo
 rm -f "$MARKER" "$IMP_PID_FILE"

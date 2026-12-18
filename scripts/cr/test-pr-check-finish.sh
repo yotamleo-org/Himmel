@@ -44,6 +44,11 @@ cp "$ANCHOR/stub.sh" "$ANCHOR/scripts/check-ci.sh"
 cat > "$ANCHOR/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
+if [ "$1 $2" = "pr view" ]; then
+    [ -z "${STUB_VIEW_FAIL:-}" ] || exit 1
+    printf '%s\n' "${STUB_PR_HEAD:-feat/x}"
+    exit 0
+fi
 printf '%s\n' "${STUB_PR:-}"
 GH
 chmod +x "$ANCHOR/bin/gh"
@@ -246,19 +251,36 @@ if [ -e "$TMP/worktree-clear-ran" ]; then ok "work-tree himmel_dir: the work tre
 new_repo
 run_finish --prepublish
 assert_eq "prepublish no --pr: exit 0" 0 "$RC"
-assert_lacks "prepublish no --pr: zero gh calls" "$CALLS" "gh "
-assert_lacks "prepublish no --pr: no thread lookup" "$CALLS" "check-ci"
-assert_has "prepublish no --pr: gate reported not run" "$OUT" "pre-publish with no --pr"
+assert_has "prepublish no --pr: PR lookup ran" "$CALLS" "gh pr list"
+assert_lacks "prepublish no --pr: no thread lookup without a PR" "$CALLS" "check-ci"
+assert_has "prepublish no --pr: gate reported not run" "$OUT" "no PR yet"
 
 new_repo
-STUB_PR=7 run_finish --prepublish
-assert_lacks "prepublish ignores an open PR when none is named" "$CALLS" "gh "
+STUB_PR=7 STUB_RC_check_ci=3 run_finish --prepublish
+assert_eq "prepublish no --pr: an open PR's threads still block" 21 "$RC"
+assert_has "prepublish no --pr: gate found the open PR" "$CALLS" "check-ci 7 --threads-only"
+assert_lacks "prepublish no --pr: marker held" "$CALLS" "clear-review-marker"
 
 new_repo
 STUB_RC_check_ci=3 run_finish --prepublish --pr 7
 assert_eq "prepublish --pr: unresolved threads still block" 21 "$RC"
 assert_has "prepublish --pr: gate bound to the PR" "$CALLS" "check-ci 7 --threads-only"
-assert_lacks "prepublish --pr: no gh pr list" "$CALLS" "gh "
+assert_lacks "prepublish --pr: no gh pr list" "$CALLS" "gh pr list"
+
+new_repo
+STUB_PR_HEAD=feat/other run_finish --prepublish --pr 7
+assert_eq "--pr of another branch: exit 20" 20 "$RC"
+assert_lacks "--pr of another branch: nothing written" "$CALLS" "write-verdicts"
+assert_lacks "--pr of another branch: no thread gate" "$CALLS" "check-ci"
+
+new_repo
+STUB_VIEW_FAIL=1 run_finish --prepublish --pr 7
+assert_eq "--pr unreadable: exit 20" 20 "$RC"
+assert_lacks "--pr unreadable: nothing written" "$CALLS" "write-verdicts"
+
+new_repo
+run_finish --pr ""
+assert_eq "--pr empty: exit 2" 2 "$RC"
 
 new_repo
 run_finish --pr 7x

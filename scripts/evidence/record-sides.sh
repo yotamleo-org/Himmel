@@ -59,6 +59,13 @@ run_one() {
     return 0
 }
 
+seen_sides=" "
+for spec in "${specs[@]}"; do
+    side="${spec%%,*}"
+    case "$seen_sides" in *" $side "*) echo "record-sides: duplicate side '$side'" >&2; exit 2 ;; esac
+    seen_sides="$seen_sides$side "
+done
+
 i=0
 for spec in "${specs[@]}"; do
     side="${spec%%,*}"

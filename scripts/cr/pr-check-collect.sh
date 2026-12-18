@@ -6,16 +6,18 @@ set -uo pipefail
 
 die() { echo "pr-collect: $2" >&2; exit "$1"; }
 
-prepublish=0 auto_finish=0 pr_arg=""
+prepublish=0 auto_finish=0 pr_given=0 pr_arg=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --prepublish) prepublish=1; shift ;;
         --auto-finish-clean) auto_finish=1; shift ;;
-        --pr) pr_arg="${2:-}"; shift 2 || die 2 "--pr needs a value" ;;
+        --pr) pr_arg="${2:-}"; pr_given=1; shift 2 || die 2 "--pr needs a value" ;;
         *) die 2 "expected only [--prepublish] [--auto-finish-clean] [--pr <N>]" ;;
     esac
 done
-case "$pr_arg" in *[!0-9]*) die 2 "--pr needs a plain PR number" ;; esac
+if [ "$pr_given" = 1 ]; then
+    case "$pr_arg" in ""|*[!0-9]*) die 2 "--pr needs a plain PR number" ;; esac
+fi
 [ "$auto_finish" = 0 ] || [ "$prepublish" = 1 ] || die 2 "--auto-finish-clean needs --prepublish"
 
 himmel_repo=$(printenv HIMMEL_REPO | grep .) || die 2 "HIMMEL_REPO is unset or empty; refusing to take a helper from the branch under review"
@@ -29,7 +31,7 @@ reap() {
     for p in "$imp_pid" "$pan_pid"; do
         [ -z "$p" ] || { pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; }
     done
-    rm -f "$errf" "$panf" "$impf" "$errf.verdicts" "$errf.suites"
+    rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites"
 }
 trap 'reap' EXIT
 trap 'exit 130' INT TERM HUP
@@ -69,6 +71,11 @@ if [ "$prepublish" = 0 ]; then
     [ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch (origin has '${remote_head:-nothing}'); push first"
 fi
 
+if [ -n "$pr_arg" ]; then
+    pr_head=$(gh pr view "$pr_arg" --json headRefName --jq .headRefName 2> "$errf") || die 2 "cannot read PR $pr_arg; refusing a thread gate tied to an unverified PR"
+    [ "$pr_head" = "$branch" ] || die 2 "PR $pr_arg belongs to '$pr_head', not '$branch'"
+fi
+
 if [ "$prepublish" = 1 ] && [ ! -e "$marker" ]; then
     lane=full
 elif [ ! -e "$marker" ] && [ "$no_marker_review" != "yes" ]; then
@@ -79,7 +86,7 @@ fi
 
 overlap="${PR_CHECK_OVERLAP:-$prepublish}"
 if [ "$overlap" = 1 ]; then
-    bash "$cr/impacted-suites.sh" "origin/$base..$head" > "$impf" 2>&1 &
+    bash "$cr/impacted-suites.sh" "origin/$base..$head" > "$impf" 2> "$impf.err" &
     imp_pid=$!
 fi
 
@@ -95,9 +102,11 @@ imp_rc=0
 if [ -n "$imp_pid" ]; then
     wait "$imp_pid" || imp_rc=$?
     imp_pid=""
-    impacted=$(cat "$impf")
+    impacted_out=$(cat "$impf")
+    impacted="$impacted_out$(cat "$impf.err")"
 else
-    impacted=$(bash "$cr/impacted-suites.sh" "origin/$base..$head" 2>&1) || imp_rc=$?
+    impacted_out=$(bash "$cr/impacted-suites.sh" "origin/$base..$head" 2> "$impf.err") || imp_rc=$?
+    impacted="$impacted_out$(cat "$impf.err")"
 fi
 
 threads_rc=0
@@ -158,7 +167,7 @@ if [ "$auto_finish" = 1 ]; then
         exit "$pan_rc"
     fi
     printf '@aggregate\n' > "$errf.verdicts"
-    printf '%s\n' "$impacted" | grep -E '^[A-Za-z0-9._/+-]+$' | sed 's/$/ = CI/; s/^/SUITE /' > "$errf.suites"
+    printf '%s\n' "$impacted_out" | grep -E '^[A-Za-z0-9._/+-]+$' | sed 's/$/ = CI/; s/^/SUITE /' > "$errf.suites"
     fin_args=(--prepublish --head "$head" --verdicts "$errf.verdicts" --suites "$errf.suites")
     [ -z "$pr_arg" ] || fin_args+=(--pr "$pr_arg")
     fin_rc=0
