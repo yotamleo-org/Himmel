@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
+# Promise: the orphan reaper stops only himmel-batch-suite scopes whose launcher and parent are both gone, and leaves every live or unproven scope running.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 REAPER="$REPO_ROOT/scripts/station-ops/reap-orphan-scopes.sh"
-SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-reap-orphan-scopes.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+# shellcheck source=../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+SCRATCH="$(himmel_tmp_mkdir test-reap-orphan-scopes)" || { echo "FAIL: himmel_tmp_mkdir"; exit 1; }
 trap 'rm -rf "$SCRATCH"' EXIT
 
 CASES=0
@@ -15,7 +18,8 @@ STUB="$SCRATCH/systemctl"
 # shellcheck disable=SC2016  # the stub body expands when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' \
   'printf "%s\n" "$*" >> "$STUB_CALLS"' \
-  'case "$2" in list-units) cat "$STUB_UNITS" ;; esac' \
+  '[ "$1" = --user ] || { echo "stub: expected --user, got $1" >&2; exit 64; }' \
+  'case "$2" in list-units) cat "$STUB_UNITS" ;; stop) [ -n "${3:-}" ] || exit 64 ;; *) echo "stub: unexpected subcommand $2" >&2; exit 64 ;; esac' \
   'exit 0' > "$STUB"
 chmod +x "$STUB"
 

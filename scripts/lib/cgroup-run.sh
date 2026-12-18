@@ -15,6 +15,8 @@ CR_FS="${CGROUP_RUN_FS:-/sys/fs/cgroup}"
 CR_OOM_ADJ="${CGROUP_RUN_OOM_ADJ:-/proc/self/oom_score_adj}"
 CR_FSE="$CR_HERE/../handover/fleet-slice-exec.sh"
 CR_META=""
+CR_META_SC=""
+CR_META_TMO=""
 
 cr_meta_write() {
   local dir="${HIMMEL_STATE_DIR:-${HOME:-}/.himmel/state}/cgroup-scopes"
@@ -23,7 +25,14 @@ cr_meta_write() {
   printf 'launcher_pid=%s\nparent_pid=%s\n' "$$" "$PPID" > "$CR_META" 2>/dev/null || CR_META=""
 }
 
-cr_meta_rm() { [ -z "$CR_META" ] || rm -f "$CR_META"; }
+cr_meta_rm() {
+  [ -n "$CR_META" ] || return 0
+  if [ -n "$CR_META_SC" ] && [ -n "$CR_META_TMO" ] \
+    && "$CR_META_TMO" -k 1 3 "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$CR_META"
+}
 
 cr_armed() {
   [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && [ ! -e "$CR_STATE/cgroup-run.off" ] && [ -e "$CR_SLICE_FILE" ]
@@ -212,6 +221,7 @@ cr_run() {
   [ -z "$reason" ] || { [ -z "${res:-}" ] || rm -f "$res"; cr_plain "$reason" "$@"; }
   if [ "$usermgr" = yes ]; then CR_UNIT="$CR_UNIT.scope"; else CR_UNIT="$CR_UNIT.service"; fi
   cr_meta_write
+  CR_META_SC="$sc" CR_META_TMO="$tmo"
   trap cr_meta_rm EXIT
 
   if [ "$mode" = enforce ] && [ -n "$sc" ]; then

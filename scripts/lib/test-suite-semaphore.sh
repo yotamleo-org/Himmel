@@ -1879,7 +1879,9 @@ new_sem
 rm -f "$SCRATCH"/heavy-*
 heavy_holder "$SEM" a
 heavy_holder "$SEM" b
-wait_file "$SCRATCH/heavy-a.up"; wait_file "$SCRATCH/heavy-b.up"
+HWAIT=0
+wait_file "$SCRATCH/heavy-a.up" || HWAIT=1
+wait_file "$SCRATCH/heavy-b.up" || HWAIT=1
 env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_HEAVY_LINT_SLOTS=2 HIMMEL_HEAVY_LINT_WAIT=1 \
     bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint" >/dev/null 2>&1
 HRC=$?
@@ -1887,10 +1889,10 @@ env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLO
     bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
 FRC=$?
 : > "$SCRATCH/heavy-stop"
-if [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
+if [ "$HWAIT" = 0 ] && [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
     pass "heavy-lint: HIMMEL_HEAVY_LINT_SLOTS=2 refuses a third heavy run while a normal fast suite still gets a slot"
 else
-    fail "heavy-lint cap: third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
+    fail "heavy-lint cap: holders timed out=$HWAIT (want 0), third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
 fi
 
 if [ "$FAILED" -eq 0 ]; then

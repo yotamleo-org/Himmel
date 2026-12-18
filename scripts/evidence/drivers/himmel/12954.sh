@@ -16,7 +16,8 @@ mkdir -p "$w/state/cgroup-scopes" "$w/proc/7002"
 # shellcheck disable=SC2016  # the stub body expands when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' \
   'printf "%s\n" "$*" >> "$STUB_CALLS"' \
-  'case "$2" in list-units) cat "$STUB_UNITS" ;; esac' > "$w/systemctl"
+  '[ "$1" = --user ] || exit 64' \
+  'case "$2" in list-units) cat "$STUB_UNITS" ;; stop) [ -n "${3:-}" ] || exit 64 ;; *) exit 64 ;; esac' > "$w/systemctl"
 chmod +x "$w/systemctl"
 
 dead=himmel-batch-suite-7001-1700000000.scope

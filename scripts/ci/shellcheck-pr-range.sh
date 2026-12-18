@@ -43,7 +43,7 @@ base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
 if [ "$dry" = 0 ] && ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh $base"; then
   echo "shellcheck-pr-range: no heavy-lint slot, running unqueued" >&2
 fi
-trap 'suite_sem_heavy_release' EXIT
+[ "$dry" = 1 ] || trap 'suite_sem_heavy_release' EXIT
 
 src_re='(^|[;&|{(![:space:]])(source|\.)[[:space:]]'
 dir_re='shellcheck[[:space:]].*source='

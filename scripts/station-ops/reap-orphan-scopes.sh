@@ -86,7 +86,8 @@ if [ "$dry" = 0 ] && [ -d "$meta_dir" ]; then
     u="${m##*/}"; u="${u%.meta}"
     case "$active" in *" $u "*) continue ;; esac
     lp="$(meta_get "$m" launcher_pid)" || lp=""
-    alive "$lp" || rm -f "$m"
+    pp="$(meta_get "$m" parent_pid)" || pp=""
+    alive "$lp" || alive "$pp" || rm -f "$m"
   done
 fi
 if [ "$dry" = 1 ]; then verb=found; else verb=reaped; fi
