@@ -346,7 +346,7 @@ else
     ln -s "$(command -v bash)" "$WORK/node" || exit 1
     mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" \
         "$WORK/cg/app.slice/himmel-fleet-nodelive.scope" "$WORK/cg/app.slice/himmel-fleet-sdklive.scope" || exit 1
-    trap 'kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+    trap 'pkill -P "${nparent:-0}" 2>/dev/null; pkill -P "${sparent:-0}" 2>/dev/null; pkill -P "${gpid:-0}" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
     cat > "$WORK/bin2/ps" <<'EOF'
 #!/bin/sh
 case "$*" in

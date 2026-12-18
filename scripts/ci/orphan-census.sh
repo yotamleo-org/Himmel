@@ -115,6 +115,7 @@ has_claude_ancestor() {
         qargs=$(ps -ww -o args= -p "$q" || ps -o args= -p "$q")
         is_claude "$qcomm" "$qargs" && return 0
         q=$(ps -o ppid= -p "$q" | tr -d '[:space:]')
+        case "$q" in ''|*[!0-9]*) return 0 ;; esac
         hop=$((hop + 1))
     done
     return 1
@@ -330,11 +331,19 @@ while IFS='|' read -r kind p born; do
             echo "orphan-census: WARN $p recycled — pgid is ${pg:-?}, not the pid — not signalling" >&2
             continue
         fi
-        if has_claude_ancestor "${ppnow:-0}"; then
+        case "$ppnow" in ''|*[!0-9]*)
+            echo "orphan-census: WARN $p parent unreadable — not signalling" >&2
+            continue ;;
+        esac
+        if has_claude_ancestor "$ppnow"; then
             echo "orphan-census: WARN $p recycled — an ancestor is now a live claude — not signalling" >&2
             continue
         fi
-        members=$(ps -ww -eo pgid=,args= 2>/dev/null | awk -v g="$pg" '$1 == g')
+        members=$({ ps -ww -eo pgid=,args= || ps -eo pgid=,args=; } 2>/dev/null | awk -v g="$pg" '$1 == g')
+        if [ -z "$members" ]; then
+            echo "orphan-census: WARN $p group members unreadable — not signalling" >&2
+            continue
+        fi
         if grep -Eq '/check-ci\.sh|/merge-on-green\.sh|/merge-public-on-green\.sh' <<< "$members"; then
             echo "orphan-census: WARN $p watcher in group $pg — not signalling" >&2
             continue
