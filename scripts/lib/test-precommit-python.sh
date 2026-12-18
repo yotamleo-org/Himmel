@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# Promise: the pre-commit Python resolver picks only a Python that really imports PyYAML (hook, shebang, uv/pipx, -I, -P -E, or -E on 3.9/3.10 when cwd cannot shadow yaml) and fails closed with an install hint otherwise.
 # shellcheck disable=SC2016
 set -u
 
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$HERE/precommit-python.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/precommit-python-test.XXXXXX")" || exit 2
+. "$HERE/himmel-tmp.sh" || exit 2
+T="$(himmel_tmp_mkdir precommit-python-test)" || exit 2
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 
@@ -19,7 +21,8 @@ mkstub() {
 }
 
 mkdir -p "$T/bin" "$T/home" "$T/empty"
-mkstub "$T/python-yaml" 'exit 0'
+PROBE='case " $* " in *" -c import sys, yaml "*) exit 0 ;; esac; exit 1'
+mkstub "$T/python-yaml" "$PROBE"
 mkstub "$T/python-noyaml" 'exit 1'
 mkstub "$T/bin/python3" 'exit 1'
 mkdir -p "$T/sysbin"
@@ -49,11 +52,11 @@ mkdir -p "$T/pcbin"
 printf '#!%s\nprint(1)\n' "$T/python-yaml" > "$T/pcbin/pre-commit"; chmod +x "$T/pcbin/pre-commit"
 check "script shebang" "$(resolve "$T/pcbin:$BASEPATH")" "$T/python-yaml -I"
 mkdir -p "$T/pcenv"
-mkstub "$T/pcenv/python3.12" 'exit 0'
+mkstub "$T/pcenv/python3.12" "$PROBE"
 printf '#!/usr/bin/env -S python3.12 -E\n' > "$T/pcenv/pre-commit"; chmod +x "$T/pcenv/pre-commit"
 check "env -S shebang" "$(resolve "$T/pcenv:$BASEPATH")" "$T/pcenv/python3.12 -I"
 mkdir -p "$T/pcsp/with space"
-mkstub "$T/pcsp/with space/python" 'exit 0'
+mkstub "$T/pcsp/with space/python" "$PROBE"
 printf '#!%s/pcsp/with space/python\n' "$T" > "$T/pcsp/pre-commit"; chmod +x "$T/pcsp/pre-commit"
 check "unflagged path with a space" "$(resolve "$T/pcsp:$BASEPATH")" "$T/pcsp/with space/python -I"
 mkdir -p "$T/pcbinary" "$T/pcnoshebang"
@@ -75,8 +78,15 @@ check "pipx venv" "$(env -i HOME="$T/home" PATH="$BASEPATH" PRECOMMIT_PYTHON_BRE
 
 echo "== python3 -P -E user-site fallback"
 mkdir -p "$T/pe"
-mkstub "$T/pe/python3" 'for a in "$@"; do [ "$a" = "-I" ] && exit 1; done; exit 0'
+mkstub "$T/pe/python3" 'for a in "$@"; do [ "$a" = "-I" ] && exit 1; done; '"$PROBE"
 check "-I lacks yaml, -P -E has it" "$(resolve "$T/pe:$BASEPATH")" "$T/pe/python3 -P -E"
+
+echo "== python 3.9/3.10: no -P, user-site PyYAML via -E"
+mkdir -p "$T/p39" "$T/cwdclean" "$T/cwdshadow"
+mkstub "$T/p39/python3" 'for a in "$@"; do case "$a" in -I) exit 1 ;; -P) exit 2 ;; esac; done; '"$PROBE"
+check "-I and -P unavailable, -E has it" "$(cd "$T/cwdclean" && resolve "$T/p39:$BASEPATH")" "$T/p39/python3 -E"
+: > "$T/cwdshadow/yaml.py"
+check "cwd yaml.py refuses the -E fallback" "$(cd "$T/cwdshadow" && resolve "$T/p39:$BASEPATH" || echo FAILED)" "FAILED"
 
 echo "== fail closed"
 rc=0; resolve "$T/bin:$BASEPATH" >/dev/null || rc=$?
