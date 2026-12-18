@@ -668,6 +668,7 @@ fl_exhausted_ledger() {
     fl_row gemini-api unavailable quota-5h
 }
 fl_artifact
+export HANDOVER_DIR="$cf_hd" USER_SLUG=tester
 
 reset_stubs
 RUN_HOME="$fl_off_home"
@@ -719,6 +720,11 @@ contains "floor-fallback NO-GO at head: check 4 fails" "$out" "[FAIL] 4."
 contains "floor-fallback NO-GO at head: names the veto" "$out" "never overrides it"
 notcontains "floor-fallback NO-GO at head: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
 rm -rf "$fl_nogo" || exit 1
+rc=0; out="$(HANDOVER_DIR="$tmp/cf-not-a-dir" USER_SLUG=tester run)" || rc=$?
+check "floor-fallback an unresolvable verdict store fails closed: exit 1" "$rc" "1"
+contains "floor-fallback unresolvable verdict store: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback unresolvable verdict store: names the resolution failure" "$out" "verdict store unreadable / unresolvable"
+notcontains "floor-fallback unresolvable verdict store: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
 
 : > "$LEDGER"
 fl_row claude-floor ok
@@ -781,10 +787,12 @@ jq 'del(.stamp)' "$tmp/fl-art.good" > "$REPO/.git/cr-floor/$SHA.json"
 rc=0; out="$(run)" || rc=$?
 check "floor-fallback unsigned provenance: exit 1" "$rc" "1"
 contains "floor-fallback unsigned provenance: check 4 fails" "$out" "[FAIL] 4."
-jq '.diff_hash = "0000000000000000000000000000000000000000"' "$tmp/fl-art.good" > "$REPO/.git/cr-floor/$SHA.json"
+jq '.diff_hash = "0000000000000000000000000000000000000000"' "$tmp/fl-art.good" > "$tmp/fl-art.forged"
+node "$HERE/../../cr/claude-floor.mjs" sign "$tmp/fl-art.forged" "$tmp/fl-reg.json" > "$REPO/.git/cr-floor/$SHA.json" || exit 1
 rc=0; out="$(run)" || rc=$?
 check "floor-fallback forged diff hash: exit 1" "$rc" "1"
 contains "floor-fallback forged diff hash: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback forged diff hash: names the diff-hash mismatch" "$out" "floor artifact diff hash does not match the diff"
 cp "$tmp/fl-art.good" "$REPO/.git/cr-floor/$SHA.json"
 
 fl_exhausted_ledger
@@ -796,7 +804,7 @@ contains "floor-fallback open blocking finding: names the refusal" "$out" "open 
 
 RUN_HOME=
 SHA="$saved_sha"
-unset HIMMEL_POLICY_FOLLOWS_HOME CR_FLOOR_KEY_DIR
+unset HIMMEL_POLICY_FOLLOWS_HOME CR_FLOOR_KEY_DIR HANDOVER_DIR USER_SLUG
 seed_ledger_ok
 
 reset_stubs

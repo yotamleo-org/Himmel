@@ -1056,13 +1056,13 @@ item4_floor_fallback() {
     fb_nogo_rc=0
     fb_nogo=$(
         # shellcheck source=/dev/null
-        . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 0  # swallow-ok: no handover store means no judge verdict to veto
+        . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || { echo "verdict store unreadable / unresolvable: handover-path.sh cannot be sourced"; exit 2; }
         # shellcheck source=/dev/null
-        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 0  # swallow-ok: no go-gate means no judge verdict to veto
-        declare -F go_nogo_after >/dev/null 2>&1 || exit 0
-        fb_anc=$(anchor_primary) || exit 0  # swallow-ok: no anchor means no judge verdict to veto
-        fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict root means no judge verdict to veto
-        fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || exit 0  # swallow-ok: no resolvable verdict scope means no judge verdict to veto
+        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || { echo "verdict store unreadable / unresolvable: go-gate.sh cannot be sourced"; exit 2; }
+        declare -F go_nogo_after >/dev/null 2>&1 || { echo "verdict store unreadable / unresolvable: go_nogo_after is undefined"; exit 2; }
+        fb_anc=$(anchor_primary) || { echo "verdict store unreadable / unresolvable: anchor_primary failed"; exit 2; }
+        fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || { echo "verdict store unreadable / unresolvable: go_resolve_root failed"; exit 2; }  # swallow-ok: the failure is named and refused, never passed
+        fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || { echo "verdict store unreadable / unresolvable: go_verdict_scope failed"; exit 2; }  # swallow-ok: the failure is named and refused, never passed
         go_nogo_after "$fb_rt/$fb_sc/verdicts" "$PR" "$PWD" "$head" "" "$fb_sc" 2>&1
     ) || fb_nogo_rc=$?
     if [ "$fb_nogo_rc" -ne 0 ]; then

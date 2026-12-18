@@ -15,7 +15,7 @@ w=$(tmpdir) || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
 trap 'rm -rf "$w"' EXIT
 
 grep -q '^item4_floor_fallback() {' "$src" || { echo "EVIDENCE-CLAIM fails: ready-check.sh has no item4_floor_fallback"; exit 1; }
-for fn in ledger_grep item4_floor_fallback; do
+for fn in ledger_grep anchor_primary item4_floor_fallback; do
     awk -v f="$fn" '$0 ~ "^" f "\\(\\) \\{" { on = 1 } on { print } on && /^\}/ { on = 0 }' "$src" >> "$w/fns.sh"
 done
 
@@ -54,6 +54,9 @@ common_dir=".git"
 chief_kit="scripts/handover/chief-kit"
 SELF_DIR="$root/$chief_kit"
 _TIMEOUT_BIN=""
+PR=1
+mkdir -p "$w/handover" || exit 2
+export HANDOVER_DIR="$w/handover" USER_SLUG=tester READY_CHECK_ANCHOR="$w/repo"
 # shellcheck source=/dev/null
 . "$w/fns.sh"
 
@@ -92,6 +95,11 @@ try "$w/home-on" && bad="$bad missing-provenance-accepted"
 jq 'del(.stamp)' "$w/art.hold" > .git/cr-floor/"$head".json
 try "$w/home-on" && bad="$bad unsigned-provenance-accepted"
 echo "== a missing or unsigned floor artifact: refused"
+
+exhausted
+gone="$w/gone"
+READY_CHECK_ANCHOR=$gone try "$w/home-on" && bad="$bad nostore"
+echo "== an unresolvable verdict store: refused"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
