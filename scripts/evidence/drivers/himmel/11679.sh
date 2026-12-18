@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# evidence: a design row whose key is at next=closure is refused by writer_round_gate and a build row over the same key is not, and gen-briefs.py --writer-keys names the keys and specs root the gate asks the real round-status about.
 # verify: fix
 # mutate: scripts/handover/chief-kit/gen-briefs.py:1408
+# tools: bun
+# evidence: a design row whose key is at next=closure is refused by writer_round_gate and a build row over the same key is not, and gen-briefs.py --writer-keys names the keys and specs root the gate asks the real round-status about (https://github.com/yotamleo-org/Himmel).
+# not-shown: the arm-resume.sh exit 27 refusal and the other legs gen-briefs.py refuses, which scripts/handover/test-arm-resume-closure.sh and scripts/handover/chief-kit/test-gen-briefs.sh cover (https://github.com/yotamleo-org/Himmel)
 set -u
-# not-shown: the arm-resume.sh exit 27 refusal and the other legs gen-briefs.py refuses (https://github.com/yotamleo-org/Himmel, scripts/handover/test-arm-resume-closure.sh and scripts/handover/chief-kit/test-gen-briefs.sh cover them)
 
 w="$(mktemp -d "${TMPDIR:?}/ev-11679.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
