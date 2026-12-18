@@ -272,7 +272,9 @@ cmd_status() {
 }
 
 vm_busy() {
-    local i=1 d="${HIMMEL_VM_LOCK_DIR:-/tmp}"
+    local i=1 d="${HIMMEL_VM_LOCK_DIR:-}"
+    # shellcheck source=../../vm/vm-lock.sh
+    [ -n "$d" ] || d="$(. "$REPO_ROOT/scripts/vm/vm-lock.sh" && printf '%s' "$HIMMEL_VM_LOCK_DIR")"
     while [ "$i" -le "$MAX_VMS" ]; do
         unit_active "$i" && return 0
         [ ! -e "$d/himmel-vm-lock-himmel-ci-$i" ] || return 0
