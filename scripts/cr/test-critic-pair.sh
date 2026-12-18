@@ -365,6 +365,22 @@ row("QP7 degraded floor-only: no member accepted, the floor recorded, every cand
   pairRow(other, ctx, { result: "degraded", reason: "floor-only", first: null, second: null, floor: { slug: "codex", responding_model: "gpt-6.2-sol" }, candidates: cands });
   assert.equal(state(other, ctx).why, "floor-slug-invalid");
 });
+row("QP7 single-family resolver failure fails closed: a degraded pair is refused, not waved through", () => {
+  const reg = CRITICS([codex()], []);
+  const ctx = ctxOf(reg);
+  const l = newLedger();
+  ran(l, ctx, "codex", "", { status: "error", reason: "quota-5h", availReason: "quota-5h" });
+  const cands = P.candidates(ctx, []).map((c) => ({ slug: c.slug, family: c.family, dispatch_sha256: c.dispatch_sha256, outcome: "lasting", attempts: [] }));
+  pairRow(l, ctx, { result: "degraded", reason: "floor-only", first: null, second: null, floor: { slug: "claude", responding_model: "claude-opus-5-5" }, candidates: cands });
+  la(l, ["avail", "--branch", BR, "--head", HEAD, "--model", "claude-floor", "--status", "ok"]);
+  assert.equal(state(l, ctx).state, "degraded");
+  assert.throws(() => P.declaredSingleFamily(tmpfile("sf-fail.sh", "exit 7\n")));
+  assert.throws(() => P.declaredSingleFamily(tmpfile("sf-garbled.sh", "echo nonsense\n")));
+  assert.equal(P.declaredSingleFamily(tmpfile("sf-none.sh", "echo mode=none family=none\n")), null);
+  const s = P.pairState(rowsOf(l), Object.assign({}, ctx, { single_family_error: true }), LINE);
+  assert.equal(s.state, "incomplete", JSON.stringify(s));
+  assert.equal(s.why, "single-family-config-error");
+});
 function degradedBad(label, build) {
   row("QP8 incomplete: " + label, () => {
     const out = build();

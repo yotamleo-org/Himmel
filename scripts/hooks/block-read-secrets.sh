@@ -297,7 +297,7 @@ _fp_plain_file() {
 }
 
 is_secret_path() {
-    _fp_plain_file "$1" && return 1
+    [ -z "${CR_FLOOR_KEY_DIR:-}" ] && _fp_plain_file "$1" && return 1
     is_secret_basename "$@" && return 0
     g4_secret_path "$1"
 }

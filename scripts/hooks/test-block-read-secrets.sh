@@ -1814,6 +1814,10 @@ assert_rc "CR_FLOOR_KEY_DIR nonexistent: an unrelated Bash cat is allowed" 0 "$(
 assert_rc "CR_FLOOR_KEY_DIR nonexistent: an unrelated Read is allowed"     0 "$(run_case "$(j_read "$fk_home/work/notes.txt")" "CR_FLOOR_KEY_DIR=$fk_none")"
 assert_rc "CR_FLOOR_KEY_DIR nonexistent: a file under it is denied"        2 "$(run_case "$(j_read "$fk_none/ed25519.pem")" "CR_FLOOR_KEY_DIR=$fk_none")"
 assert_rc "CR_FLOOR_KEY_DIR nonexistent: Bash cat a file under it is denied" 2 "$(run_case "$(j_bash "cat $fk_none/ed25519.pem")" "CR_FLOOR_KEY_DIR=$fk_none")"
+: > "$fk_real/key.txt"
+assert_rc "CR_FLOOR_KEY_DIR set: a plain-named file under it is denied (Read)" 2 "$(run_case "$(j_read "$fk_real/key.txt")" "CR_FLOOR_KEY_DIR=$fk_real")"
+assert_rc "CR_FLOOR_KEY_DIR set: a plain-named file under it is denied (Bash cat)" 2 "$(run_case "$(j_bash "cat $fk_real/key.txt")" "CR_FLOOR_KEY_DIR=$fk_real")"
+assert_rc "CR_FLOOR_KEY_DIR unset: the same plain-named file stays readable" 0 "$(run_case "$(j_read "$fk_real/key.txt")")"
 rm -rf "$fk_home"
 
 run_text() { { printf '%s' "$1" | bash "$HOOK" >/dev/null; } 2>&1; }

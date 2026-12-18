@@ -832,12 +832,20 @@ read_round() {
 }
 
 ledger_query() {
-    LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    _lq_floor=""
+    case "$1" in
+        avail|seen) ;;
+        *)
+            _lq_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _lq_line=""
+            case "$_lq_line" in "mode=declared "*) _lq_floor="${_lq_line##*family=}-floor" ;; esac ;;
+    esac
+    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
 const fs = require("fs"), e = process.env;
 let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
+const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
 let reviewed = false, rowed = false, seen = false;
 const notDispatchedSkipReasons = new Set(["same-family-skipped", "standby-skipped", "tier-excluded", "keep-one-skipped"]);
 const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
@@ -855,7 +863,7 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   if (!o || (e.MATCH_ANY_BRANCH !== "1" && o.branch !== e.BRANCH)) continue;
   if ((o.kind === "avail" || o.kind === "finding") && at(o.head) && !(o.kind === "avail" && o.status === "unavailable" && notDispatchedSkipReasons.has(String(o.reason || "")))) seen = true;
   if (o.kind === "avail" && o.status === "ok" && critic(o.model) && at(o.head)) reviewed = true;
-  if (o.kind === "finding" && critic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
+  if (o.kind === "finding" && findCritic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
   if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o)) && o.set) {
     if (typeof o.set.verdict === "string") note(keyOf(o), o.set.verdict);
     if (typeof o.set.severity === "string") severities.set(keyOf(o), o.set.severity);

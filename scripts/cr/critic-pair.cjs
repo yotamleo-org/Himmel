@@ -329,18 +329,18 @@ function pairState(rows, ctx, scopeLine, reg) {
     if (o.class !== "lasting") return bad("candidate-not-lasting");
     if (got[i].dispatch_sha256 !== want[i].dispatch_sha256) return bad("candidates-mismatch");
   }
+  if (ctx.single_family_error) return bad("single-family-config-error");
   if (ctx.single_family && !rows.some((o) => o && o.kind === "judge-go" && o.status === "ok" && typeof o.source === "string" && o.source !== "" && o.branch === ctx.branch && o.head === ctx.head)) {
     return bad("single-family-degrade");
   }
   return done("degraded", row.first, null, reason);
 }
 
-function declaredSingleFamily() {
-  try {
-    const out = execFileSync("bash", [path.join(__dirname, "single-family.sh")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const m = /^mode=(\w+) family=(\w+)/.exec(out);
-    return m && m[1] === "declared" ? m[2] : null;
-  } catch { return null; }
+function declaredSingleFamily(script) {
+  const out = execFileSync("bash", [script || path.join(__dirname, "single-family.sh")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const m = /^mode=(\w+) family=(\w+)/.exec(out);
+  if (!m) throw new Error("single-family.sh emitted no mode line");
+  return m[1] === "declared" ? m[2] : null;
 }
 
 const lineOf = (f) => {
@@ -570,7 +570,7 @@ function main(argv) {
       const o = opts(rest, ["context", "scope"]);
       need(o, "context", "scope");
       const ctx = readJson(o.context);
-      ctx.single_family = declaredSingleFamily();
+      try { ctx.single_family = declaredSingleFamily(); } catch { ctx.single_family_error = true; }
       print(pairState(readLedger(ledgerPath(ctx)), ctx, o.scope));
       return 0;
     }
@@ -604,7 +604,7 @@ function main(argv) {
   }
 }
 
-module.exports = { ConfigError, context, roles, dispatch, candidates, outcome, effective, pairState, agree, escapeClasses,
+module.exports = { declaredSingleFamily, ConfigError, context, roles, dispatch, candidates, outcome, effective, pairState, agree, escapeClasses,
   escapeClass, escapeBasis, split, quoteOk, reasonOk, parseVerdicts, baseRegistry, reasonClass, parseScope };
 
 if (require.main === module) {

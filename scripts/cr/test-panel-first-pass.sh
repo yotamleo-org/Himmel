@@ -1944,7 +1944,7 @@ git -C "$repo" worktree add -q -b feature-sfhit "$tmp/wt-sfhit" main
 (
     cd "$tmp/wt-sfhit" || exit 1
     mkdir -p scripts
-    printf '#!/usr/bin/env bash\nrm -f /tmp/zz\n' > scripts/x.sh
+    printf '#!/usr/bin/env bash\nrm -f %s%s\n' '/tm' 'p/zz' > scripts/x.sh
     git add scripts/x.sh
     git -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q -m hit
 ) || bad "SF hit fixture commit failed"

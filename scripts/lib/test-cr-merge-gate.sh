@@ -1018,6 +1018,15 @@ has "$TMP/out-GF2-valid-floor-independent-hard-finding-holds" '^HOLD: codex has 
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" '{"kind":"finding","head":"abc123","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":""}'
 rg GF4-valid-floor-open-floor-finding-holds 1
 has "$TMP/out-GF4-valid-floor-open-floor-finding-holds" '^HOLD: the declared single-family floor review.*cf-1' "GF4 an unsettled claude-floor finding holds beside a verified floor"
+rm -f "$HOME/.himmel/config.json"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+rg GF5-cutover-unset-valid-floor-failed-over-critic-go 0
+hasnt "$TMP/out-GF5-cutover-unset-valid-floor-failed-over-critic-go" 'config error' "GF5 cutover unset: a verified floor with an unavailable hard critic is no config error"
+has "$TMP/out-GF5-cutover-unset-valid-floor-failed-over-critic-go" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF5 cutover unset: the floor is named"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" '{"kind":"finding","head":"abc123","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":""}'
+rg GF6-cutover-unset-open-floor-finding-holds 1
+has "$TMP/out-GF6-cutover-unset-open-floor-finding-holds" '^HOLD: the declared single-family floor review.*cf-1' "GF6 cutover unset: an unsettled floor finding holds"
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"
 eval "$gf_def"
 g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
 rg GF3-no-floor-failed-over-slot-critic-holds 1

@@ -533,7 +533,7 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 floor_hard=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
+    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
@@ -575,15 +575,18 @@ _crg_eval() {
             printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == "@accepted" && $2 == s { f = 1 } END { exit !f }' || continue
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
-        if [ "$fam_pass" != 1 ] && _crg_single_floor "$head"; then
-            floor_open=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor" | awk -F'\t' -v s="$_CRG_SF_FAMILY-floor" '$1 == "degraded" { print "ledger " $2; exit } $1 == s && ($2 == "findings-open" || $2 == "findings-fixed") { print $3; exit }')
-        fi
-        if [ "$fam_pass" != 1 ] && [ -n "$_CRG_SF_FAMILY" ] && [ -n "$floor_open" ]; then
+    fi
+    if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ -z "${_CRG_FAM_HOLD:-}" ] && _crg_single_floor "$head"; then
+        floor_open=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor" | awk -F'\t' -v s="$_CRG_SF_FAMILY-floor" '$1 == "degraded" { print "ledger " $2; exit } $1 == s && ($2 == "findings-open" || $2 == "findings-fixed") { print $3; exit }')
+        if [ -n "$floor_open" ]; then
             fam_hold="HOLD: the declared single-family floor review at head $head of PR #$num has unsettled crit/imp findings ($floor_open) - fix or settle them, then re-run the floor review."
-        elif [ "$fam_pass" != 1 ] && [ -n "$_CRG_SF_FAMILY" ]; then
+        else
             fam_pass=1; floor_hard=1
+            [ -n "${_CRG_FAM:-}" ] || sf_uncut=1
             note="${note}NOTE: ON THE DECLARED SINGLE-FAMILY FLOOR ($_CRG_SF_FAMILY): a signed context-free ${_CRG_SF_FAMILY} floor review covers head $head of PR #$num — NOT cross-model review; the shared-model blind spot is uncovered."$'\n'
         fi
+    fi
+    if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
         [ "$fam_pass" = 1 ] || [ -n "$fam_hold" ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
 
@@ -630,6 +633,7 @@ _crg_eval() {
         if [ "$fam_pass" = 1 ] && [ "$prov" != github-app ]; then
             case " $_CRG_FAM_SLOT " in
                 *" $slug "*) case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
+                *) [ "$sf_uncut" = 1 ] && [ "$mode" = hard ] && case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
             esac
         fi
         case "$state" in absent|not-selected|failed-over) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
