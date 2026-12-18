@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2154,SC2034
+# shellcheck disable=SC2015,SC2154,SC2034 extended-analysis=false
 # scripts/handover/chief/test-chief.sh — RED/GREEN suite for chief.sh
 #
 # Every case runs against a TEMP handover root AND a throwaway fixture

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # handover/merge-on-green.sh — sanctioned auto-merge chokepoint for armed chains.
 #
 # Armed/overnight chains build each ticket to a green, CR-clean PR

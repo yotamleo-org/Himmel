@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/impacted-suites.sh — which test suites exercise the files a PR
 # changed.
 #

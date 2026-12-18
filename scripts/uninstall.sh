@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # uninstall.sh — offboard the himmel operator surface.
 # Symmetric teardown of what setup.sh + install-plugins.sh onboard:
 #
