@@ -1806,6 +1806,33 @@ oo_two="$(oo_row "Evidence: none - unit tests are full proof"$'\n'"Evidence: non
 contains "25 opt-out: the row keeps the first refusal note" "$oo_two" "no class and paths scope"
 contains "25 opt-out: and the second one" "$oo_two" "; no scope covers scripts/x/run.sh)"
 
+reset_stubs
+sf_home="$tmp/sf-home"; sf_keys="$tmp/sf-keys"
+mkdir -p "$sf_home/.himmel" "$sf_keys" || exit 1
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json" || exit 1
+HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null || exit 1
+sf_head=$(git -C "$REPO" rev-parse --verify HEAD) || exit 1
+sf_base=$(git -C "$REPO" rev-parse --verify refs/remotes/origin/main) || exit 1
+sf_hash=$(git -C "$REPO" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git -C "$REPO" hash-object --stdin) || exit 1
+sf_art="$REPO/.git/cr-floor/$sf_head.json"
+mkdir -p "$REPO/.git/cr-floor" || exit 1
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
+    "$sf_head" "$sf_base" "$sf_hash" > "$sf_art" || exit 1
+printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$tmp/sf-row.json" || exit 1
+HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" sign "$sf_art" "$tmp/sf-row.json" > "$sf_art.signed" && mv "$sf_art.signed" "$sf_art" || exit 1
+: > "$LEDGER"
+export CR_FLOOR_KEY_DIR="$sf_keys" HIMMEL_POLICY_FOLLOWS_HOME=1
+RUN_HOME="$sf_home"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, signed artifact: exit 0" "$rc" "0"
+contains "declared claude floor, signed artifact: check 4 passes on the declared floor" "$out" "[PASS] 4. CR ledger: signed claude floor review for $sf_head ON THE DECLARED SINGLE-FAMILY FLOOR"
+rm -f "$sf_art"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, no artifact: exit 1" "$rc" "1"
+contains "declared claude floor, no artifact: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
+unset CR_FLOOR_KEY_DIR HIMMEL_POLICY_FOLLOWS_HOME RUN_HOME
+seed_ledger_ok
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
