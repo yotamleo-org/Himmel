@@ -909,7 +909,7 @@ gofresh; write_fixtures native "" ""; printf '# worker\n\n> **Completes ticket:*
 esc      "T3 a token only below ## Results counts as none" 9
 
 fi
-if _part c; then
+if _part c || _part d; then
 FK="$tmp/fk"; mkdir -p "$FK/scripts/handover/chief-kit"
 ln -s "$HERE/../../../marketplace" "$FK/marketplace"
 for fkd in "$HERE/../.."/*; do [ "$(basename "$fkd")" = handover ] || ln -s "$fkd" "$FK/scripts/$(basename "$fkd")"; done
@@ -976,7 +976,7 @@ fi
 ttn() { grep -c -E -- "$1" "$TTLOG"; }
 ttseen() { [ "$(ttn "$1")" -ge 1 ] && echo yes || echo no; }
 ttrun() {
-    local root="$1"; shift
+    local root="$1" ttnow tttok ttbucket; shift
     : > "$TTLOG"
     rm -rf "$tmp/ttquota"; mkdir -p "$tmp/ttquota"
     ttnow=$(date +%s)

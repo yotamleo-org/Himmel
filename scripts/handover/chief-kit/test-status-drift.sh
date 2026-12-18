@@ -1807,7 +1807,7 @@ rm -rf "$HIMMEL_RELEASE_STATE_DIR" "$HIMMEL_ADMISSIONS_LEDGER"
 FOCUS="$HERE/focus-refresh.sh"
 fi
 FR="$tmp/fr"
-if _part c; then
+if _part c || _part d; then
 mkdir -p "$tmp/frbin"
 cat >"$tmp/frbin/jira" <<'EOS'
 #!/usr/bin/env bash

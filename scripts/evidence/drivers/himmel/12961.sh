@@ -36,7 +36,7 @@ for base in test-auto-go test-status-drift; do
 
     echo "== $base: each wrapper runs its own part and each part has guarded rows"
     for p in b c d; do
-        grep -qE "test-[a-z-]+\.sh\" --part $p\$" "$kit/$base-$p.sh" || bad="$bad $base-$p-wrapper"
+        grep -qE "$base\.sh\" --part $p\$" "$kit/$base-$p.sh" || bad="$bad $base-$p-wrapper"
     done
     for p in a b c d; do
         n=$(grep -c "^if _part $p; then\$" "$kit/$base.sh")
