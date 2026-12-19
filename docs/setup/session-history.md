@@ -145,7 +145,9 @@ under your Codex home, one at a time.
   one is refused, named in the output, and makes the run exit 1.
 - The ledger key is the session file name without `.zst`. Codex renames a file
   when it compresses it, so a session copied as `.jsonl` and later renamed to
-  `.jsonl.zst` is the same session and is not copied again.
+  `.jsonl.zst` with an unchanged modification time is the same session and is
+  not copied again. A `.jsonl.zst` with a newer modification time (resumed
+  turns, or recompression) is copied once more, so later turns are never lost.
 - Not copied: anything outside the folder you name. Do not point `--source` at
   the whole Codex home: it also holds unrelated `.jsonl` files from plugins and
   temp folders, and `history.jsonl` is not a session file.

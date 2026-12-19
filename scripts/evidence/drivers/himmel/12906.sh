@@ -12,7 +12,8 @@ tool=scripts/history/transcript-archive.sh
 for t in zstd sqlite3 python3; do command -v "$t" >/dev/null 2>&1 || fail "$t is missing"; done
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12906.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+holder=""
+trap '[ -z "$holder" ] || kill "$holder" 2>/dev/null; rm -rf "$w"' EXIT
 export HIMMEL_TMP_ROOT="$w/scratch"
 mkdir -p "$HIMMEL_TMP_ROOT" "$w/codex" "$w/agy"
 
@@ -39,8 +40,9 @@ zstd -t -q "$w/codex-out/rollout-top.jsonl.zst" || fail "the top-level copy fail
 [ "$(src_sum "$w/codex")" = "$codex_before" ] || fail "the codex source changed"
 
 echo "2. codex: a session renamed to .jsonl.zst after the first run"
+touch -r "$w/codex/rollout-top.jsonl" "$w/ref-top"
 zstd -q --rm "$w/codex/rollout-top.jsonl" -o "$w/codex/rollout-top.jsonl.zst"
-touch -d "60 days ago" "$w/codex/rollout-top.jsonl.zst"
+touch -r "$w/ref-top" "$w/codex/rollout-top.jsonl.zst"
 rows="$(wc -l < "$w/codex-out/ledger.tsv")"
 rm "$w/codex/rollout-corrupt.jsonl.zst"
 out="$(bash "$tool" --kind codex --source "$w/codex" --dest "$w/codex-out" 2>&1)"; rc=$?
@@ -61,7 +63,8 @@ c.execute("PRAGMA wal_autocheckpoint=0")
 c.executemany("INSERT INTO t (v) VALUES (?)", [("live %d" % i,) for i in range(100)])
 c.commit()
 open(ready, "w").close()
-while not os.path.exists(stop):
+deadline = time.time() + 60
+while not os.path.exists(stop) and time.time() < deadline:
     time.sleep(0.1)
 c.close()
 PY
