@@ -1052,6 +1052,8 @@ sample_wake_check() {
     fi
     return 1
 }
+nap_sig_top=""
+nap_sig() { stat -c '%s %Y' -- "$inbox" "$cp_events_dir" "$cp_flag_file" 2>/dev/null; }  # gnu-ok: Linux-only kit; swallow-ok: a path that does not exist yet just drops out of the signature
 nap() {
     local nrc nap_paths
     if [ -n "$inotify_bin" ]; then
@@ -1061,6 +1063,12 @@ nap() {
             [ ! -d "${cp_flag_file%/*}" ] || nap_paths+=("${cp_flag_file%/*}")
             "$inotify_bin" -qq -t "$1" -e modify,create,close_write,moved_to "${nap_paths[@]}" >/dev/null 2>&1 9>&- &
             child_pid=$!
+            if [ "$(nap_sig)" != "$nap_sig_top" ]; then
+                kill "$child_pid" 2>/dev/null
+                wait "$child_pid" 2>/dev/null
+                child_pid=""
+                return 0
+            fi
             wait "$child_pid"; nrc=$?
             child_pid=""
             [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || { sleep "$1" 9>&- & child_pid=$!; wait "$child_pid"; child_pid=""; }
@@ -4627,6 +4635,7 @@ while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
     renudge_sampled=""
+    [ -z "$inotify_bin" ] || nap_sig_top="$(nap_sig)"
     inbox_fence || { exit_reason='inbox-error'; exit 1; }
     bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; rc=$?
     if [ "$rc" -eq 0 ]; then

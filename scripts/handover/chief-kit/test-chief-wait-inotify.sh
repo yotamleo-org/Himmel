@@ -19,6 +19,7 @@ export STUB
 cat > "$STUB/tick.sh" <<'EOF'
 #!/usr/bin/env bash
 [ ! -f "$STUB/tick.sleep" ] || sleep "$(cat "$STUB/tick.sleep")"
+if [ -f "$STUB/tick.append" ]; then printf 'late\n' >> "$(cat "$STUB/tick.append")"; rm -f "$STUB/tick.append"; fi
 cat "$STUB/tick.line"
 EOF
 cat > "$STUB/bank.sh" <<'EOF'
@@ -114,6 +115,16 @@ rm -f "$STUB/inotify.calls"
 PATH="$BIN:$OLD_PATH" CHIEF_WAIT_INOTIFY=0 start "$I" "$WORK/off.out"
 sleep 2
 check "(inotify) CHIEF_WAIT_INOTIFY=0 never calls inotifywait" "0" "$([ -f "$STUB/inotify.calls" ] && wc -l < "$STUB/inotify.calls" | tr -d '[:space:]' || echo 0)"
+stop_waiter "$WPID"
+
+I="$(new_inbox race)"
+printf '%s\n' "$I" > "$STUB/tick.append"
+t0="$(date +%s)"
+PATH="$BIN:$OLD_PATH" start "$I" "$WORK/race.out"
+wait_exit "$WPID" 100
+took=$(( $(date +%s) - t0 ))
+check "(race) a line written after the loop-top peek and before the nap wakes at once" "WAKE telegram" "$(grep '^WAKE ' "$WORK/race.out" | head -n 1)"
+check "(race) well inside the 15 s nap cap" "1" "$([ "$took" -le 5 ] && echo 1 || echo 0)"
 stop_waiter "$WPID"
 
 for badmax in abc 0 15s; do
