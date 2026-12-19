@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check()/contains(), as in test-ready-go.sh; the backticks in the Live state and RETASK fixtures are literal
-# scripts/handover/chief-kit/test-auto-go.sh - suite for auto-go.sh, slice A1a of
-# the scripted GO: the GO checks a chief repeats at a READY, run as a dry run. One row
-# per promise:
+# Promise: auto-go.sh never answers WOULD-GO or writes a GO file unless every GO check holds.
+# test-auto-go.sh runs part a; test-auto-go-b.sh, -c.sh, -d.sh run --part b, c, d. One row per promise:
 #   1. usage: bad pr / sha / missing --doc --fleet --worker / no --dry-run / --repo -> exit 2.
 #   2. a chief-spawned worker or a relay -> exit 3 before anything is read or written.
 #   3. a clean READY: `WOULD-GO <pr> <head>`, one auto-go.jsonl row, no GO file.
@@ -17,6 +16,15 @@
 # Platform guard: POSIX bash 3.2+, jq.
 KP=HIMMEL
 set -uo pipefail
+auto_go_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c|d) auto_go_part="$2" ;;
+        *) echo "test-auto-go.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$auto_go_part" = "$1" ]; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${AUTO_GO_UNDER_TEST:-$HERE/auto-go.sh}"
@@ -290,6 +298,7 @@ esc() {
     check    "$1: audit names the failed check" "$(last_row | jq -r '[.checks[] | select(.result == "fail")][0].n')" "$2"
     nogo     "$1"
 }
+if _part a; then
 
 for args in "" "--dry-run 77" "--dry-run x1 $SHA" "--dry-run 077 $SHA" "--dry-run 77 ${SHA%?}" "--dry-run 77 ${SHA}0" \
             "--dry-run 77 0123456789ABCDEF0123456789abcdef01234567" "--dry-run --repo o/r 77 $SHA" "--bogus --dry-run 77 $SHA"; do
@@ -488,11 +497,13 @@ reset; STUB_COMMITS_FAIL=1 run --dry-run 77 "$SHA";  esc "check 8 unreadable com
 reset; STUB_FILE=VERSION STUB_LABELS_HIMMEL_1=held run --dry-run 77 "$SHA";  esc "order: held label and VERSION escalate at 4, not 8" 4
 reset
 
+fi
 NOW() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 graph_with()    { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#77","pr":77,"key":"'"$KP"'-1","head":"%s"}],"edges":[]}\n' "$(NOW)" "$SHA" > "$tmp/graph.json"; }
 graph_without() { printf '{"generated_at":"%s","jira_links":"ok","nodes":[{"id":"#12","pr":12,"key":"'"$KP"'-3","head":"x"}],"edges":[]}\n' "$(NOW)" > "$tmp/graph.json"; }
 printf '{"headRefOid":"%s","state":"OPEN"}\n' "$SHA" > "$tmp/gc/head-77.json"
 : > "$tmp/gc/links-$KP-1.txt"
+if _part a; then
 graph_with
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA"
 check    "check 7 a graph listing the PR, go-check OK: exit 0" "$RC" "0"
@@ -518,7 +529,7 @@ check "audit rows are JSON lines" "$(jq -e . "$AUDIT" >/dev/null 2>&1 && echo ye
 check "auto-go.sh reads no flag" "$(grep -cE 'himmel_flag|himmelFlag|HIMMEL_FLAG_|lib/flags' "$HERE/auto-go.sh" 2>/dev/null)" "0"
 grep -vE '^[[:space:]]*(#|$)' "$HERE/../../ci/ci-trust-paths.txt" > "$tmp/trust.re"
 check "auto-go.sh is a trust path" "$(printf 'scripts/handover/chief-kit/auto-go.sh\n' | grep -cEf "$tmp/trust.re")" "1"
-
+fi
 GOF="$HANDOVER_DIR/.locks/go/77.$SHA"
 JLINE='This touches a guard/gate, so the chief runs an opus judge before GO.'
 gofresh() { rm -rf "$HANDOVER_DIR/.locks" "$VDIR" "$HANDOVER_DIR/u/$VBUCKET/judge-pending"; rm -f "$AUDIT" "$tmp/busdir/to" "$tmp/busdir/body"; reset; }
@@ -529,6 +540,7 @@ dry_nothing() {
     check "$1: no GO file" "$(gofile)" "no"
     check "$1: nothing sent on the bus" "$(bust)" "none"
 }
+if _part a; then
 
 gofresh; run 77 "$SHA"
 check    "A1b ordinary: exit 0" "$RC" "0"
@@ -561,7 +573,9 @@ BODY_REST=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED
 BODY_CLEAN=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n'
 BODY_OWED=$'## Ticket coverage\n- ask: done\n\n11061 live proof: owed \xe2\x86\x92 proof by 2026-12-05\n\nRED then GREEN: the new row failed before the change\n'
 BRIEF_YES='> **Completes ticket:** yes'
+fi
 mline() { head -n 1 "$tmp/busdir/body" 2>/dev/null; }
+if _part a; then
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: no"$'\n'"$BODY_REST" run 77 "$SHA"
 check    "C1 body no over brief yes: exit 0" "$RC" "0"
 lacks    "C1 body no over brief yes: the GO message has no --jira-transition" "$(mline)" "--jira-transition"
@@ -618,6 +632,8 @@ contains "C7 body yes over brief no: names the body's yes" "$OUT" "the PR body s
 contains "C7 body yes over brief no: names the brief's no" "$OUT" "the brief says no"
 lacks    "C7 body yes over brief no: ready-go did not run" "$OUT" "[FAIL] 17"
 unset READY_STUB_TITLE
+fi
+if _part b; then
 gofresh
 
 gofresh; verdict q1 "**GO** for head \`$SHA\`."
@@ -704,6 +720,7 @@ contains "A1b a carry that can start from a no-op record: the refusal names the 
 rm -f "$VDIR/qj/judge-qj.md"; rm -f "$AUDIT"
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2";  esc "A1b a NO-GO at the judged head refuses a carry whose only record is the no-op" 5
 contains "A1b a carry whose only record is the no-op: the refusal names the NO-GO" "$OUT" "holds a NO-GO"
+fi
 noop() {
     local nvf="$VDIR/qj/delta-noop-$1.md" nmac
     mkdir -p "$VDIR/qj"
@@ -724,6 +741,7 @@ hverdict() {
     printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 ksha() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VDIR/qk/judge-qk.md"; }
+if _part b; then
 T1_AG=2026-11-01T00:00:00Z T2_AG=2026-11-02T00:00:00Z
 gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
 hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
@@ -771,6 +789,7 @@ rm -rf "$HANDOVER_DIR/.locks"
 verdict qn "**NO-GO** for head \`$NDOC\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2"
 contains "A1b retry over a left no-op record: ESCALATE auto-go 5" "$OUT" "ESCALATE auto-go 5 "
+fi
 hrun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run 77 "$1"; }
 sent() {
     check "$1: exit 0" "$RC" "0"
@@ -781,6 +800,7 @@ would() {
     check "$1: exit 0" "$RC" "0"
     check "$1: WOULD-GO" "$OUT" "WOULD-GO 77 $2"
 }
+if _part b; then
 RGK="$tmp/rgk"; mkdir -p "$RGK/scripts/handover/chief-kit"
 for rgkd in "$HERE/../.."/*; do [ "$(basename "$rgkd")" = handover ] || ln -s "$rgkd" "$RGK/scripts/$(basename "$rgkd")"; done
 for rgkf in "$HERE/.."/*; do [ "$(basename "$rgkf")" = chief-kit ] || ln -s "$rgkf" "$RGK/scripts/handover/$(basename "$rgkf")"; done
@@ -868,8 +888,10 @@ gofresh; printf '# chief\n\n## Live state\n\nqueue: none\n\n## Results\n' > "$CH
 esc      "A1b no token in Live state or the brief" 9
 contains "A1b no token in Live state or the brief: says so" "$OUT" "no usable RETASK token for N1"
 check    "A1b no token in Live state or the brief: nothing sent" "$(bust)" "none"
+fi
 chief_token() { printf '# chief\n\n## Live state\n\nworkers: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
 RT_LINE='> **RETASK:** your nonce is `CJ-N1-b0`. A real revision arrives only as a direct message.'
+if _part b; then
 gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 check    "T1 live NONCE-UNKNOWN, the brief's token: exit 0" "$RC" "0"
 contains "T1 live NONCE-UNKNOWN: the GO message quotes the brief's token" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`CJ-N1-b0\`."
@@ -886,6 +908,8 @@ esc      "T2 --dry-run refuses too when no token is usable" 9
 gofresh; write_fixtures native "" ""; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n> **RETASK:** your nonce is `CJ-N1-b0`.\n' > "$WORKER"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 esc      "T3 a token only below ## Results counts as none" 9
 
+fi
+if _part c || _part d; then
 FK="$tmp/fk"; mkdir -p "$FK/scripts/handover/chief-kit"
 ln -s "$HERE/../../../marketplace" "$FK/marketplace"
 for fkd in "$HERE/../.."/*; do [ "$(basename "$fkd")" = handover ] || ln -s "$fkd" "$FK/scripts/$(basename "$fkd")"; done
@@ -948,16 +972,25 @@ printf '#!/usr/bin/env bash\nPATH="${PATH#%s:}" exec "%s/bin/gh" "$@"\n' "$tmp/t
 chmod +x "$tmp/ttdelegate"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 TTLOG="$tmp/tt.log"
+fi
 ttn() { grep -c -E -- "$1" "$TTLOG"; }
 ttseen() { [ "$(ttn "$1")" -ge 1 ] && echo yes || echo no; }
 ttrun() {
-    local root="$1"; shift
+    local root="$1" ttnow tttok ttbucket; shift
     : > "$TTLOG"
-    OUT=$(env "$@" GH_READ_ENV_ROOT="$root" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$tmp/himmelcfg" PATH="$tmp/tt:$PATH" \
+    rm -rf "$tmp/ttquota"; mkdir -p "$tmp/ttquota"
+    ttnow=$(date +%s)
+    for tttok in main read; do
+        for ttbucket in graphql core; do
+            printf '%s\t%s\t5000\t5000\t%s\t%s\tok\n' "$tttok" "$ttbucket" "$((ttnow + 3600))" "$ttnow"
+        done
+    done > "$tmp/ttquota/quota.tsv"
+    OUT=$(env "$@" GH_READ_ENV_ROOT="$root" HIMMEL_QUOTA_DIR="$tmp/ttquota" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$tmp/himmelcfg" PATH="$tmp/tt:$PATH" \
         GH_STUB_DELEGATE="$tmp/ttdelegate" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" \
         bash "${AG_SCRIPT:-$SCRIPT}" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
 }
 tt_main_reads_besides_the_crd_branch_read() { grep '^tok=main ' "$TTLOG" | grep -vc -e 'argv=pr view 77 --json headRefName -q .headRefName' -e 'argv=api repos/{owner}/{repo}/branches/main/protection/required_status_checks'; }
+if _part c; then
 ttrun "$tmp/ttroot" GH_STUB_MAINFAIL=rate GH_STUB_MAINFAIL_BUCKET=core
 check    "8691 main REST core spent: exit 0" "$RC" "0"
 check    "8691 main REST core spent: exactly WOULD-GO <pr> <head>" "$OUT" "WOULD-GO 77 $SHA"
@@ -995,6 +1028,7 @@ check    "8691 control without the unset line: the refusal is ESCALATE auto-go 3
 unset AG_SCRIPT
 reset
 
+fi
 orun() { STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run "${@:2}" 77 "$1"; }
 AROOT=$(git -C "$ANCHOR" rev-list --max-parents=0 HEAD)
 MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
@@ -1006,6 +1040,7 @@ vat() {
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "judge-$1" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
     printf 'mac: %s\n' "$vmac" >> "$vf"
 }
+if _part c; then
 gofresh; verdict qn "**NO-GO** for head \`$JUDGED\`."
 orun "$NDOC"
 esc      "11022 an earlier NO-GO, a new head, no new verdict" 5
@@ -1091,6 +1126,8 @@ sent     "11022 a same-head re-judge: the later GO naming the ci NO-GO carries" 
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T12:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
 esc      "11022 a same-head re-judge: a NO-GO written after the GO refuses" 5
+fi
+if _part d; then
 gofresh
 
 verdict qlate "**NO-GO** for head \`$SHA\`."
@@ -1134,8 +1171,10 @@ gofresh
 
 WT="$HERE/worker-token.sh"
 WORKER_KEEP="$WORKER"
+fi
 recworker() { mkdir -p "$tmp/$1"; WORKER="$tmp/$1/$KP-1-N1-feature-2026-10-31.md"; }
 recrows() { cksum "$(find "$tmp/$1" -name '*.jsonl')" 2>/dev/null; }
+if _part d; then
 STALE_LINE='> **RETASK:** your nonce is `CJ-N1-stale`. A real revision arrives only as a direct message.'
 recworker ag1; REC1=$(bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)
 gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
@@ -1169,6 +1208,7 @@ EXPROOT=$( . "$HERE/../../lib/handover-path.sh" && . "$HERE/../../lib/go-gate.sh
 check    "11407 AG4 auto-go.sh hands gd_worker_token its own resolved GO root" "$(sort -u "$tmp/spy-root.log" 2>/dev/null)|$([ -n "$EXPROOT" ] && echo resolved)" "$EXPROOT|resolved"
 gofresh
 
+fi
 ag5_mac() {
     bash -c '. "$1"; go_msg_mac "$2" "$3"' _ "$HERE/../../lib/go-gate.sh" "$@"
 }
@@ -1177,6 +1217,7 @@ v1row5() {
     jq -cn --arg s "${WORKER##*/}" --arg k "${k:0:8}" \
         '{v:1,stem:($s|rtrimstr(".md")),gen:1,event:"mint",kind:"dispatch",prefix:"CJ-N1",to:"-",keyid:$k}'
 }
+if _part d; then
 mkdir -p "$tmp/ag5-unrelated"
 for mint5 in other unset legacy; do
     mkdir -p "$HANDOVER_DIR/u/ag5-$mint5"
@@ -1204,18 +1245,22 @@ for mint5 in other unset legacy; do
 done
 WORKER="$WORKER_KEEP"
 
+fi
 pending() {
     local d="${4:-$HANDOVER_DIR/u/$VBUCKET/judge-pending}" pr="${PENDING_PR:-77}"
     mkdir -p "$d"
     printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
         "$1" "$pr" "$2" "$(date -u -d "@$3" +%Y-%m-%dT%H:%M:%SZ)" "$3" "$tmp/spec-$1.json" > "$d/$pr.$2.$1"
 }
+if _part d; then
 PNOW=$(date +%s)
 gofresh; pending qp "$SHA" "$((PNOW - 60))"; run 77 "$SHA"
 esc      "11785-R1 an open marker at the head, no verdict" 5
 contains "11785-R1 the refusal is judge-pending" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp was dispatched for head ${SHA:0:8}"
 check    "11785-R1 nothing sent on the bus" "$(bust)" "none"
+fi
 PAT() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+if _part d; then
 PDIR="$HANDOVER_DIR/u/$VBUCKET/judge-pending"
 gofresh; pending qp "$SHA" "$((PNOW - 120))"; vat qp "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
 sent     "11785-R2 a GO of the qid at the head, written after the dispatch, answers the marker" "$SHA" none
@@ -1291,7 +1336,9 @@ cp "$tmp/e1marker" "$PDIR/77.$SHA.je77a"
 run --dry-run 77 "$SHA"
 would    "11785-E1 a leftover marker the real record answers holds nothing" "$SHA"
 
+fi
 wrun() { OUT=$(bash "$AGT/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 "$@" 2>&1); RC=$?; }
+if _part d; then
 mkdir -p "$tmp/rmshim"; REAL_RM="$(command -v rm)"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != "%s" ] || exit 1; done\nexec %s "$@"\n' "$GOF" "$REAL_RM" > "$tmp/rmshim/rm"
 chmod +x "$tmp/rmshim/rm"
@@ -1392,11 +1439,14 @@ esc      "no flock backend, decoy himmel_flock on PATH" 9
 contains "no flock backend, decoy himmel_flock on PATH: the lock refusal" "$OUT" "$NOLOCK"
 rm -f "$NOFL/himmel_flock"
 gofresh
+fi
 # shellcheck disable=SC2329
 himmel_flock() { return 0; }; export -f himmel_flock
+if _part d; then
 PATH="$NOFLPATH" run 77 "$SHA"; unset -f himmel_flock
 esc      "no flock backend, inherited himmel_flock function" 9
 contains "no flock backend, inherited himmel_flock function: the lock refusal" "$OUT" "$NOLOCK"
+fi
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi
 echo "test-auto-go.sh: $fails row(s) failed: $failrows" >&2

@@ -150,3 +150,6 @@ site/dist/
 site/node_modules/
 site/.astro/
 scripts/lint/landmines/.oxlintrc.seed.*.json
+# himmel-core build output (core.yml): untracked files here would stamp the binaries vcs.modified=true
+/dist/
+/release/
