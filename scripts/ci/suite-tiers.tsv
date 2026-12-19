@@ -1263,6 +1263,7 @@ scripts/handover/chief-kit/test-drift-summary.sh	local	new, behaviour suite for 
 scripts/test-doctor-status-drift.sh	local	new, behaviour suite for the doctor C80 status-drift check, no gate role
 scripts/ci/test-macos-cadence-concurrency.sh	pr	trust-path
 scripts/ci/test-macos-cadence-matrix.sh	pr	trust-path
+scripts/ci/test-yaml-to-json.sh	pr	trust-path
 scripts/lib/test-afk-sudo.sh	pr	trust-path
 scripts/lib/test-config-audit.sh	pr	trust-path
 scripts/telegram/test-config-restore.sh	pr	guard

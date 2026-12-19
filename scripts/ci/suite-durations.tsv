@@ -1283,6 +1283,7 @@ scripts/handover/chief-kit/test-drift-summary.sh	2
 scripts/test-doctor-status-drift.sh	1
 scripts/ci/test-macos-cadence-concurrency.sh	0
 scripts/ci/test-macos-cadence-matrix.sh	0
+scripts/ci/test-yaml-to-json.sh	1
 scripts/lib/test-afk-sudo.sh	85
 scripts/lib/test-config-audit.sh	12
 scripts/telegram/test-config-restore.sh	1

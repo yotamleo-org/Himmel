@@ -4,6 +4,7 @@
 # not-shown: the Ruby reader when the host has no ruby; the yaml-to-json helper test covers that path
 set -u
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)" || exit 2
 bad=0
 real_py="$(command -v python3)" || { echo "EVIDENCE-CLAIM fails: no python3 on PATH"; exit 1; }
 tmpd=$(mktemp -d "${TMPDIR:?}/nopyyaml.XXXXXX") || exit 2 # prim-ok: private shim dir in the recorder sandbox
@@ -28,10 +29,10 @@ SH
 
 run_suites() {
   local label="$1" dir="$2" s rc
-  for s in scripts/ci/test-macos-cadence-matrix.sh scripts/ci/test-macos-cadence-concurrency.sh; do
+  for s in "$ROOT/scripts/ci/test-macos-cadence-matrix.sh" "$ROOT/scripts/ci/test-macos-cadence-concurrency.sh"; do
     PATH="$dir:$PATH" bash "$s" > "$tmpd/out" 2>&1
     rc=$?
-    echo "$label: $s rc=$rc"
+    echo "$label: ${s#"$ROOT"/} rc=$rc"
     if [ "$rc" -ne 0 ]; then
       bad=$((bad + 1))
       grep -m 3 -E 'FAIL|Error' "$tmpd/out" | sed 's/^/    /'
