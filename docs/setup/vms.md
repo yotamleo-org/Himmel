@@ -55,6 +55,12 @@ are in the header comment of its script.
 - **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
   sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
   init-message probe, which is why it needs `--billed`.
+- **Update lifecycle.** `bash scripts/vm/lifecycle-update-e2e.sh <ref> [--update-budget <secs>] [--purge-state]`
+  installs, runs `himmel-update.sh` twice (the second run must be idempotent and
+  finish inside its budget, 180 s by default), runs six sanity probes, then
+  uninstalls and checks for residue. A failed verdict is recorded and the run
+  keeps going; the `RESULT:` line names every reason. It needs a local VirtualBox
+  clone and is never run from CI.
 
 The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
