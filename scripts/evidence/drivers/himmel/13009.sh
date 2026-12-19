@@ -29,6 +29,7 @@ exit 0
 STUB
 chmod +x "$w/bin/claude"
 export PATH="$w/bin:$PATH"
+git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fail "cannot make the checkout a repository"
 git init -q "$w/target" || fail "cannot make the target project"
 target="$(cd -P "$w/target" && pwd)"
 local_settings="$target/.claude/settings.local.json"
