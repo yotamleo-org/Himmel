@@ -251,9 +251,9 @@ out1f=$(HOME="$home1f" bash "$adopt" --profile core --scope project --target "$p
 grepq "$out1f" "Machine-level footprint" \
   || fail "(b): adopt.sh did not print a machine-level footprint block"
 grepq "$out1f" "qmd models + search index" \
-  || fail "(b): footprint block missing the qmd models line"
+  && fail "(b): footprint block lists the qmd models line without --with-qmd"
 grepq "$out1f" "$home1f/.bun" \
-  || fail "(b): footprint block missing the bun line"
+  && fail "(b): footprint block lists the bun line without --with-qmd"
 grepq "$out1f" "claude-hud/config.json" \
   || fail "(b): footprint block missing the claude-hud config line"
 grepq "$out1f" "$home1f/.claude.json" \
@@ -274,9 +274,11 @@ grepq "$out1f" "workspace-trust.*himmelctl" \
   || fail "F3: the workspace-trust line does not say it is himmelctl-only (a bare adopt.sh never writes it)"
 bun1f="$work/bun1f"; mkdir -p "$bun1f"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$bun1f/bun"; chmod +x "$bun1f/bun"
-out1fb=$(PATH="$bun1f:$work/bin:$qmd_free_path" HOME="$home1f" bash "$adopt" --profile core --scope project --target "$proj1f" --dry-run 2>&1)
+out1fb=$(PATH="$bun1f:$work/bin:$qmd_free_path" HOME="$home1f" bash "$adopt" --profile core --scope project --target "$proj1f" --with-qmd --dry-run 2>&1)
 grepq "$out1fb" "qmd-fork" \
   || fail "F1: with bun present the footprint block does not name qmd-fork"
+grepq "$out1fb" "qmd models + search index" \
+  || fail "(b): --with-qmd footprint block missing the qmd models line"
 echo "ok: F1/F3 footprint names the himmel state dir (+ qmd-fork with bun) and words the trust line accurately"
 
 grepq "$out1f" "plugins/marketplaces" \

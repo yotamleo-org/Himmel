@@ -1689,9 +1689,12 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
     const statuses = await collectSecrets(ask, answers);
     if (statuses) answers.secrets = statuses; else answers.secretsWalk = 'skip';
   }
+  const guardPlugin = scope === 'project'
+    && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
   if (commitRules) answers.commitRules = commitRules;
+  if (guardPlugin) answers.guardPlugin = true;
   answers.behaviourConfig = behaviourConfig;
   return { answers: answers, graph: graph };
 }
@@ -1768,6 +1771,9 @@ function loadProfile(p, persist = false) {
     profileError(p, "field 'handover.path' is required when handover.mode=external");
   }
   if (obj.handover.register !== undefined) checkEnum('handover.register', obj.handover.register, ['yes', 'no']);
+  if (obj.guardPlugin !== undefined && typeof obj.guardPlugin !== 'boolean') {
+    profileError(p, `field 'guardPlugin' must be a boolean (got ${JSON.stringify(obj.guardPlugin)})`);
+  }
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;
     if (!cr || typeof cr !== 'object' || Array.isArray(cr)) profileError(p, "field 'commitRules' must be an object");
@@ -2185,6 +2191,8 @@ function deriveCommand(answers) {
     argv.push('--luna-target', expandHome(answers.vault.path));
     argv.push('--handover-mode', (answers.handover && answers.handover.mode) || 'inline');
   }
+  if (answers.profile === 'operator') argv.push('--with-qmd', '--with-jira');
+  if (answers.guardPlugin === true && (answers.scope || 'project') === 'project') argv.push('--with-guard-plugin');
   return { argv };
 }
 

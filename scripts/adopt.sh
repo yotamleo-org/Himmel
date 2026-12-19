@@ -14,7 +14,7 @@
 #   core   Portable hooks (block-edit-on-main, block-read-secrets,
 #          auto-approve-safe-bash) + guardrails lib + worktree commands
 #          (worktree/clean/clean-garden) + the marketplace plugins/skills +
-#          a requirements check. (NOT jira/qmd/telegram/handover — à-la-carte.)
+#          a requirements check. (NOT telegram/handover. Opt-in: --with-qmd, --with-jira, --with-guard-plugin.)
 #   luna   The luna second-brain vault scaffold (templates/luna-second-brain).
 #   all    core + luna.
 #
@@ -110,6 +110,9 @@ DRY_RUN=0
 FILL_ENV=0
 WITH_USER_RULES=0
 WITH_GRAPHIFY=0
+WITH_QMD=0
+WITH_JIRA=0
+WITH_GUARD_PLUGIN=0
 SKIP_HOOKS=0
 ONLY_HOOKS=0
 COMMIT_INSTALL=0
@@ -126,6 +129,9 @@ while [[ $# -gt 0 ]]; do
     --fill-env)       FILL_ENV=1; shift ;;
     --with-user-rules) WITH_USER_RULES=1; shift ;;
     --with-graphify)  WITH_GRAPHIFY=1; shift ;;
+    --with-qmd)       WITH_QMD=1; shift ;;
+    --with-jira)      WITH_JIRA=1; shift ;;
+    --with-guard-plugin) WITH_GUARD_PLUGIN=1; shift ;;
     --skip-hooks)     SKIP_HOOKS=1; shift ;;
     --only-hooks)     ONLY_HOOKS=1; shift ;;
     --commit-install) COMMIT_INSTALL=1; shift ;;
@@ -140,6 +146,10 @@ case "$PROFILE" in core|luna|all) ;; *) echo "ERROR: invalid --profile: $PROFILE
 case "$SCOPE"   in project|user)  ;; *) echo "ERROR: invalid --scope: $SCOPE (expected project|user)" >&2; exit 2 ;; esac
 if [[ "$WITH_USER_RULES" == 1 && ( "$SCOPE" != user || "$PROFILE" == luna || "$ONLY_HOOKS" == 1 || "$REPAIR_MATCHERS" == 1 ) ]]; then
   echo "ERROR: --with-user-rules requires --scope user and a full core or all install" >&2
+  exit 2
+fi
+if [[ "$WITH_GUARD_PLUGIN" == 1 && ( "$SCOPE" != project || "$PROFILE" == luna || "$ONLY_HOOKS" == 1 || "$REPAIR_MATCHERS" == 1 ) ]]; then
+  echo "ERROR: --with-guard-plugin requires --scope project and a full core or all install" >&2
   exit 2
 fi
 case "$HANDOVER_MODE" in inline|external) ;; *) echo "ERROR: invalid --handover-mode: $HANDOVER_MODE (expected inline|external)" >&2; exit 2 ;; esac
@@ -710,6 +720,29 @@ install_plugins() {
   fi
 }
 
+wire_guard_plugin() {
+  local settings="$TARGET/.claude/settings.local.json" updated
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: enable himmel-guard@himmel → $settings"
+    return 0
+  fi
+  mkdir -p "$TARGET/.claude"
+  [[ -s "$settings" ]] || printf '{}\n' > "$settings"
+  if jq -e '.enabledPlugins["himmel-guard@himmel"] == false' "$settings" >/dev/null 2>&1; then
+    echo "  himmel-guard: left disabled (turned off in $settings)"
+    return 0
+  fi
+  # shellcheck source=scripts/lib/prim.sh
+  # shellcheck disable=SC1091
+  . "$SCRIPT_DIR/lib/prim.sh"
+  if updated=$(jq -e '.enabledPlugins = ((.enabledPlugins // {}) + {"himmel-guard@himmel": true})' "$settings"); then
+    atomic_write "$settings" <<< "$updated" || return 1
+    echo "  himmel-guard: enabled in $settings"
+  else
+    echo "  WARNING: himmel-guard was not enabled ($settings is not valid JSON)" >&2
+  fi
+}
+
 wire_statusline_core() {
   local settings
   if [[ "$SCOPE" == "project" ]]; then
@@ -1276,12 +1309,14 @@ print_machine_footprint() {
   local himmel_dir="${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}"
   echo "──── Machine-level footprint (shared tooling, not scoped by --scope) ────"
   echo "  himmel state dir (~350 KB + backups):  $himmel_dir -- install ledger, backups of files this adopt overwrites, uninstall bundle"
-  if command -v bun >/dev/null 2>&1; then
-    echo "  qmd-fork clone (bun present, ~1 GB):   ${QMD_FORK_DIR:-$HOME/.himmel/qmd-fork}"
-    echo "  qmd collection registry (bun present): ${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml -- adds a himmel collection machine-wide"
+  if [[ $WITH_QMD -eq 1 ]]; then
+    if command -v bun >/dev/null 2>&1; then
+      echo "  qmd-fork clone (bun present, ~1 GB):   ${QMD_FORK_DIR:-$HOME/.himmel/qmd-fork}"
+      echo "  qmd collection registry (bun present): ${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml -- adds a himmel collection machine-wide"
+    fi
+    echo "  qmd models + search index (~2.1 GB):   ${XDG_CACHE_HOME:-$HOME/.cache}/qmd"
+    echo "  bun runtime + global installs:         ${BUN_INSTALL:-$HOME/.bun}"
   fi
-  echo "  qmd models + search index (~2.1 GB):   ${XDG_CACHE_HOME:-$HOME/.cache}/qmd"
-  echo "  bun runtime + global installs:         ${BUN_INSTALL:-$HOME/.bun}"
   echo "  claude-hud status-line config:         $claude_cfg/claude-hud.json -- config written; himmel-owned legacy plugins/claude-hud/config.json removed after migration"
   echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- transcript-cache/, context-cache/, config-cache/ and cache-economics purged when wiring changes; daily-cost.json preserved"
   echo "  workspace-trust entry (himmelctl only): ${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json} -- the himmelctl wizard writes it; this bare adopt.sh does not"
@@ -1506,8 +1541,9 @@ do_core() {
   install_precommit_hooks || exit $?
   [[ $SKIP_HOOKS -eq 0 && -e "$TARGET/.git" ]] && GIVEN_ITEMS+=(pre-commit-hooks)
   install_plugins
-  build_jira_cli
-  wire_qmd_core
+  if [[ $WITH_GUARD_PLUGIN -eq 1 ]]; then wire_guard_plugin; fi
+  if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
+  if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
   [[ $WITH_GRAPHIFY -eq 1 ]] && wire_graphify_core
   wire_statusline_core
   GIVEN_ITEMS+=(wiring-statusline)

@@ -40,7 +40,7 @@ mkdir -p "$mhome/.bun/install/global/node_modules/@tobilu/qmd/dist/cli"
 : > "$mhome/.bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 set +e
 out=$(PATH="$mbin:$work/bin:$qmd_free_path" HOME="$mhome" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-m" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-m" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "migration adopt exited rc=$rc (expected 0)"
 grepq "$out" 'Installing qmd fork' \
@@ -69,7 +69,7 @@ IFS="$_save_ifs"
 ntarget="$work/ntarget"; nhome="$work/nhome"; mkdir -p "$ntarget" "$nhome"
 set +e
 out=$(PATH="$nbin:$work/bin:$npm_free_path" HOME="$nhome" bash "$adopt" \
-      --profile core --scope project --target "$ntarget" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope project --target "$ntarget" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "node-without-npm + no bun should exit non-zero (got $rc)"
 grepq "$out" 'npm' || fail "node-without-npm msg missing 'npm'"
@@ -83,7 +83,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$nbin2/bun";  chmod +x "$nbin2/bun"
 ntarget2="$work/ntarget2"; nhome2="$work/nhome2"; mkdir -p "$ntarget2" "$nhome2"
 set +e
 out=$(PATH="$nbin2:$work/bin:$npm_free_path" HOME="$nhome2" bash "$adopt" \
-      --profile core --scope project --target "$ntarget2" --dry-run 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope project --target "$ntarget2" --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "node-without-npm + bun should proceed (got $rc)"
 grepq "$out" 'npm' || fail "node-without-npm+bun missing soft warn"
@@ -97,7 +97,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$bjbin/npm"; chmod +x "$bjbin/npm"
 bjhome="$work/bjhome"; mkdir -p "$bjhome"
 set +e
 out=$(PATH="$bjbin:$work/bin:$qmd_free_path" HOME="$bjhome" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-bj" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-bj" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "build_jira_cli success path: adopt should exit 0 (got $rc)"
 grepq "$out" 'Building jira CLI' || fail "build_jira_cli: missing 'Building jira CLI' header"
@@ -112,7 +112,7 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$bfbin/npm"; chmod +x "$bfbin/npm"
 bfhome="$work/bfhome"; mkdir -p "$bfhome"
 set +e
 out=$(PATH="$bfbin:$work/bin:$qmd_free_path" HOME="$bfhome" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-bf" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-bf" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "build_jira_cli WARN-not-fail: adopt must exit 0 on a build failure (got $rc)"
 grepq "$out" -E 'WARNING.*jira CLI build failed' || fail "build_jira_cli: missing build-failed WARNING"
@@ -122,7 +122,7 @@ echo "ok: build_jira_cli failure WARNs with manual command, adopt continues (rc=
 skhome="$work/skhome"; mkdir -p "$skhome"
 set +e
 out=$(PATH="$work/bin:$qmd_free_path" HOME="$skhome" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-sk" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-sk" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "build_jira_cli skip path: adopt should exit 0 (got $rc)"
 grepq "$out" 'jira CLI: skipping build (no npm or bun' || fail "build_jira_cli: missing no-pm skip note"
@@ -136,7 +136,7 @@ mkdir -p "$real_jira_node_modules"
 bjhome2="$work/bjhome2"; mkdir -p "$bjhome2"
 set +e
 out=$(PATH="$bjbin:$work/bin:$qmd_free_path" HOME="$bjhome2" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-bj2" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-bj2" 2>&1); rc=$?
 set -e
 rm -rf "$real_jira_dist" "$real_jira_node_modules"
 [ "$rc" -eq 0 ] || fail "build_jira_cli idempotent path: adopt should exit 0 (got $rc)"
@@ -150,7 +150,7 @@ mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
 bjhome3="$work/bjhome3"; mkdir -p "$bjhome3"
 set +e
 out=$(PATH="$bjbin:$work/bin:$qmd_free_path" HOME="$bjhome3" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-bj3" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-bj3" 2>&1); rc=$?
 set -e
 rm -rf "$real_jira_dist"
 [ "$rc" -eq 0 ] || fail "dist-present/node_modules-absent: adopt should exit 0 (got $rc)"
@@ -173,7 +173,7 @@ chmod +x "$bubin/bun"
 buhome="$work/buhome"; mkdir -p "$buhome"
 set +e
 out=$(PATH="$bubin:$work/bin:$qmd_free_path" HOME="$buhome" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-bu" 2>&1); rc=$?
+      --profile core --with-qmd --with-jira --scope user --target "$work/ign-bu" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "build_jira_cli bun real-invocation: adopt should exit 0 (got $rc)"
 grepq "$out" 'BUN_INSTALL_STUB_RAN' || fail "build_jira_cli bun real-invocation: bun install did not run"
