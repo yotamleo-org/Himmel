@@ -1,3 +1,4 @@
+// Promise: an activated station with tampered or missing grants stays locked
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

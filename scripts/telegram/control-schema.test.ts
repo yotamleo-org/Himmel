@@ -1,3 +1,4 @@
+// Promise: a control database that drifts from the committed schema is refused
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
