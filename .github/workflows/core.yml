@@ -1,0 +1,201 @@
+name: Core
+
+on:
+  pull_request:
+    paths:
+      - 'core/**'
+      - '.github/workflows/core.yml'
+      - 'scripts/himmel/test-core-version.sh'
+      - 'scripts/guardrails/guards.json'
+  push:
+    tags: ['core/v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CGO_ENABLED: '0'
+  GOTOOLCHAIN: local
+  RCODESIGN_VERSION: '0.29.0'
+  RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: go vet
+        working-directory: core
+        run: go vet ./...
+
+      - name: gofmt
+        working-directory: core
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt would change:" >&2
+            printf '%s\n' "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: go test -race
+        working-directory: core
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race ./...
+
+      - name: test-core-version
+        run: bash scripts/himmel/test-core-version.sh
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Version; a release tag must be on main
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/core/v*)
+              printf '%s\n' "$GITHUB_REF_NAME" | grep -Eq '^core/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
+                || { echo "unexpected tag shape: $GITHUB_REF_NAME" >&2; exit 1; }
+              git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+                || { echo "$GITHUB_REF_NAME is not on main" >&2; exit 1; }
+              echo "VERSION=${GITHUB_REF_NAME#core/}" >> "$GITHUB_ENV" ;;
+            *) echo "VERSION=v0.0.0-ci" >> "$GITHUB_ENV" ;;
+          esac
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+      - name: Build the three triples
+        working-directory: core
+        run: |
+          for triple in linux-amd64 linux-arm64 darwin-arm64; do
+            GOOS=${triple%-*} GOARCH=${triple#*-} go build -trimpath \
+              -ldflags="-s -w -X himmel/core/internal/cli.Version=$VERSION" \
+              -o "../dist/himmel-core-$triple" ./cmd/himmel-core
+          done
+          if go version -m ../dist/* | grep -F 'vcs.modified=true'; then
+            echo "built from a modified tree" >&2
+            exit 1
+          fi
+          ls -l ../dist
+
+      - name: Run the linux binaries
+        run: |
+          HIMMEL_CORE_BIN="$PWD/dist/himmel-core-linux-amd64" bash scripts/himmel/test-core-version.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static >/dev/null
+          for triple in linux-amd64 linux-arm64; do
+            run=("dist/himmel-core-$triple")
+            [ "$triple" = linux-amd64 ] || run=(qemu-aarch64-static "${run[@]}")
+            out=$("${run[@]}" version --json)
+            [ "$(jq -r .version <<< "$out")" = "$VERSION" ] || { echo "$triple: $out does not name $VERSION" >&2; exit 1; }
+            [ "$(jq -r .triple <<< "$out")" = "$triple" ] || { echo "$triple: $out names another triple" >&2; exit 1; }
+            rc=0
+            "${run[@]}" frobnicate 2>/dev/null || rc=$?
+            [ "$rc" = 2 ] || { echo "$triple: an unknown verb exited $rc, want 2" >&2; exit 1; }
+          done
+
+      - name: Install rcodesign
+        run: |
+          name="apple-codesign-${RCODESIGN_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${RCODESIGN_VERSION}/${name}.tar.gz"
+          echo "${RCODESIGN_SHA256}  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
+          echo "RCODESIGN=$RUNNER_TEMP/$name/rcodesign" >> "$GITHUB_ENV"
+
+      # rcodesign verify rejects ad-hoc signatures (no CMS blob), so compare the embedded page hashes: https://github.com/indygreg/apple-platform-rs/tree/main/apple-codesign
+      - name: Sign darwin-arm64 ad-hoc and verify
+        run: |
+          bin=dist/himmel-core-darwin-arm64
+          "$RCODESIGN" sign --binary-identifier himmel-core "$bin"
+          cd_txt=$("$RCODESIGN" extract code-directory "$bin")
+          grep -q 'ADHOC' <<< "$cd_txt" || { echo "not ad-hoc signed" >&2; exit 1; }
+          ! grep -q 'LINKER_SIGNED' <<< "$cd_txt" || { echo "still the linker's signature" >&2; exit 1; }
+          grep -qF 'ident: "himmel-core"' <<< "$cd_txt" || { echo "identifier is not himmel-core" >&2; exit 1; }
+          embedded=$(awk '/code_digests: \[/ { on = 1; next } on && /\]/ { exit } on { gsub(/[ ,]/, ""); print }' <<< "$cd_txt")
+          computed=$("$RCODESIGN" compute-code-hashes --hash sha256 "$bin")
+          [ -n "$embedded" ] || { echo "no code digests in the signature" >&2; exit 1; }
+          [ "$embedded" = "$computed" ] || { echo "signature does not match the binary" >&2; exit 1; }
+
+      - name: Tarballs and sha256
+        run: |
+          mkdir -p release
+          for triple in linux-amd64 linux-arm64 darwin-arm64; do
+            stage="release/himmel-core-$VERSION-$triple"
+            mkdir -p "$stage"
+            cp "dist/himmel-core-$triple" "$stage/himmel-core"
+            tar -C release -czf "$stage.tar.gz" "himmel-core-$VERSION-$triple"
+            rm -r "$stage"
+          done
+          (cd release && sha256sum -- *.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum -- himmel-core-*) > release/SHA256SUMS.bin
+          cat release/SHA256SUMS release/SHA256SUMS.bin
+
+      - if: startsWith(github.ref, 'refs/tags/core/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: himmel-core
+          path: |
+            dist/
+            release/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/core/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: himmel-core
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release/himmel-core-*.tar.gz
+            dist/himmel-core-*
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=(--latest=false)
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" --verify-tag --title "himmel-core ${TAG#core/}" \
+            --notes "himmel-core ${TAG#core/}: static linux-amd64 and linux-arm64, ad-hoc signed darwin-arm64. SHA256SUMS.bin lists the binaries inside the tarballs." \
+            "${flags[@]}" release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.bin
