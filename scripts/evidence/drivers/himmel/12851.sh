@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the orphan census claims a leaked Claude session shell (a marker shell leading its own process group under systemd --user) as SESSION, and leaves five look-alikes alone: a live claude parent, a nested marker shell, a service bash with no marker, a young shell and a merge-on-green watcher
 # not-shown: a live process table, the cgroup scope lines, and --reap signalling a real group (test-orphan-census.sh runs those on Linux with stubbed ps)
-# mutate: scripts/ci/orphan-census.sh:245
+# mutate: scripts/ci/orphan-census.sh:246
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
