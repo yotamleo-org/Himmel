@@ -90,7 +90,8 @@ mkroster() {
 pready() {
     ( HIMMEL_API_LANE="$2"; HIMMEL_OPENAI_ACCOUNT="$3"; HIMMEL_GEMINI_ACCOUNT="$3"
       HIMMEL_OPENAI_CREDIT_CONFIG="$4"; HIMMEL_GEMINI_CREDIT_CONFIG="$4"
-      export HIMMEL_API_LANE HIMMEL_OPENAI_ACCOUNT HIMMEL_GEMINI_ACCOUNT HIMMEL_OPENAI_CREDIT_CONFIG HIMMEL_GEMINI_CREDIT_CONFIG
+      HIMMEL_DOTENV_FILE="${HIMMEL_DOTENV_FILE:-$SCRATCH_ROOT/absent.env}"; OPEN_AI_API_ACCOUNT_A="${OPEN_AI_API_ACCOUNT_A:-}"
+      export HIMMEL_DOTENV_FILE OPEN_AI_API_ACCOUNT_A HIMMEL_API_LANE HIMMEL_OPENAI_ACCOUNT HIMMEL_GEMINI_ACCOUNT HIMMEL_OPENAI_CREDIT_CONFIG HIMMEL_GEMINI_CREDIT_CONFIG
       out="$(llm_backend_provider_ready "$1" 2>&1)"; rc=$?; echo "$rc|$out" ); }
 cfg_ok="$(mkroster ok 600)"; cfg_open="$(mkroster open 644)"; cfg_nokey="$(mkroster nokey none)"
 check "openai ready: lane on, account, key mode 600" "0|" "$(pready openai on A "$cfg_ok")"
@@ -101,6 +102,17 @@ check "provider not ready: account auto" "1|" "$(pready openai on auto "$cfg_ok"
 check "provider not ready: account E" "1|" "$(pready openai on E "$cfg_ok")"
 check "provider not ready: key mode 644" "1|" "$(pready openai on A "$cfg_open")"
 check "provider not ready: no key file" "1|" "$(pready openai on A "$cfg_nokey")"
+check "gemini not ready: no key file" "1|" "$(pready gemini on A "$cfg_nokey")"
+NAMED_ENV="$SCRATCH_ROOT/named.env"
+printf 'OPEN_AI_API_ACCOUNT_A=%s\n' "$KEYVAL" >"$NAMED_ENV"
+printf 'OPEN_AI_API_ACCOUNT_A=\n' >"$SCRATCH_ROOT/empty.env"
+nready() { ( HIMMEL_DOTENV_FILE="$1"; export HIMMEL_DOTENV_FILE; pready "$2" on A "$cfg_nokey" ); }
+check "openai ready: no key file but the key is named in the dotenv" "0|" "$(nready "$NAMED_ENV" openai)"
+check "openai not ready: the named key is empty" "1|" "$(nready "$SCRATCH_ROOT/empty.env" openai)"
+check "gemini ignores the named OpenAI key" "1|" "$(nready "$NAMED_ENV" gemini)"
+check "openai ready: no key file but the key is named in the environment" "0|" "$( ( OPEN_AI_API_ACCOUNT_A="$KEYVAL"; HIMMEL_DOTENV_FILE="$SCRATCH_ROOT/none.env"; export OPEN_AI_API_ACCOUNT_A HIMMEL_DOTENV_FILE; pready openai on A "$cfg_nokey" ) )"
+named_out="$(nready "$NAMED_ENV" openai)"
+check "the named-key readiness never prints the key" "0" "$(printf '%s' "$named_out" | grep -cF -- "$KEYVAL")"
 check "provider not ready: no roster" "1|" "$(pready openai on A "$SCRATCH_ROOT/none/config.json")"
 cfg_noacct="$(mkroster noacct 600)"
 printf '{"version":1,"ledger_path":"%s/ledger.json","accounts":{"B":{}}}\n' "$SCRATCH_ROOT/noacct" >"$cfg_noacct"
