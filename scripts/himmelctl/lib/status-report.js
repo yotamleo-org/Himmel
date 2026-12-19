@@ -8,7 +8,7 @@ const stateLib = require('./state.js');
 const probesLib = require('./probes.js');
 const lunaConfig = require('./luna-config.js');
 const adopterProfileLib = require('./adopter-profile.js');
-const { which, profileForVault } = require('./helpers.js');
+const { which } = require('./helpers.js');
 
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
@@ -70,11 +70,14 @@ function launchGuardVerdict(dir) {
 function projectRows({ manifest, projectPath, itemIds, answers }) {
   const byId = new Map(manifest.items.map((it) => [it.id, it]));
   const deadline = probesLib.statusDeadline(process.env);
+  const recorded = stateLib.load().targets[path.resolve(projectPath)];
+  const profile = recorded && (recorded.profileSource === 'explicit' || recorded.profile === 'all')
+    ? recorded.profile : stateLib.recordedProfileCategory(answers);
   return itemIds.map((id) => {
     const item = byId.get(id);
     if (!item) return { id, actual: 'unknown', detail: 'not in the install manifest' };
     if (!fs.existsSync(projectPath)) return { id, actual: 'absent', detail: 'project folder is gone' };
-    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline, profileForVault(answers)));
+    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline, profile));
     return { id, actual: probe.actual, detail: probe.detail };
   });
 }

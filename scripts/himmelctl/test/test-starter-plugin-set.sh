@@ -116,6 +116,28 @@ got=$(jq -r '[.items[] | select(.id == "claude-plugins-pluginSet") | .severity] 
 got=$(jq -r '[.items[] | select(.id == "himmel-ops-plugin") | .severity] | first // empty' <<< "$status" 2>&1)
 [ "$got" = green ] && pass "starter: status reads himmel-ops green" || fail "starter: status reads himmel-ops green" "$got"
 
+got=$(cd "$P1" && "$node_bin" -e '
+const fs = require("fs");
+const path = require("path");
+const [lib, manifestPath, project] = process.argv.slice(1);
+const stateLib = require(path.join(lib, "state.js"));
+const { projectRows } = require(path.join(lib, "status-report.js"));
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+const full = (profile) => String(projectRows({ manifest, projectPath: project, itemIds: ["claude-plugins-pluginSet"], answers: { profile } })[0].detail).includes("missing:");
+const out = { starter: full("starter"), luna: full("luna"), operator: full("operator") };
+const key = path.resolve(project);
+const record = (entry) => { const s = stateLib.load(); if (entry) s.targets[key] = entry; else delete s.targets[key]; stateLib.save(s); };
+const saved = stateLib.load().targets[key];
+record({ profile: "all", scope: "project", items: {}, lastEnsured: null });
+out.recordedAll = full("starter");
+record({ profile: "core", scope: "project", items: {}, lastEnsured: null, profileSource: "explicit" });
+out.explicitCore = full("luna");
+record(saved);
+console.log(JSON.stringify(out));
+' "$W/scripts/himmelctl/lib" "$W/scripts/install/manifest.json" "$P1" 2>&1)
+jq -e '(.starter | not) and .luna and .operator and .recordedAll and (.explicitCore | not)' <<< "$got" >/dev/null 2>&1 \
+  && pass "projects: the rows check the recorded or chosen profile's plugin set" || fail "projects: the rows check the recorded or chosen profile's plugin set" "$got"
+
 got=$("$node_bin" -e '
 const ie = require(process.argv[1]);
 const item = { id: "claude-plugins-pluginSet", deps: [], install: { type: "plugins" } };
