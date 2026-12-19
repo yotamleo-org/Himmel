@@ -24,7 +24,7 @@ echo "1. static check on the shipped package"
 bash packaging/aur/test-pkgbuild.sh --static || fail "the static package check refused the shipped package"
 
 echo "2. control: a copy whose install hook runs a command"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/ev13007.XXXXXX")" || fail "no scratch" # prim-ok: the driver runs alone in the recorder sandbox
+tmp="$(mktemp -d -t ev13007.XXXXXX)" || fail "no scratch" # prim-ok: the driver runs alone in the recorder sandbox
 mkdir -p "$tmp/packaging/aur" || fail "no scratch"
 cp packaging/aur/PKGBUILD packaging/aur/himmel.install packaging/aur/test-pkgbuild.sh "$tmp/packaging/aur/" || fail "copy failed"
 cp VERSION "$tmp/" || fail "copy failed"
