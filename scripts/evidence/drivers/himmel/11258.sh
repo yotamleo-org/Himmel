@@ -39,27 +39,29 @@ close_generation() {
     bash "$repo/scripts/handover/chief-kit/chief-load-row.sh" --bucket "$bucket" --live-checkpoint --t3-db "$db" \
         --thread sc --gen "$gen" --gen-start "$gen_start" --role subchief --slots 10 --workers 3 --close >/dev/null
 }
+report="$repo/scripts/handover/chief-kit/chief-load-report.py"
 row() {
-    python3 -I -c '
-import json, sys
-rows = [json.loads(l) for l in open(sys.argv[1])]
-print(*[[r["ctx_start"], r["ctx_end"], r["runs"]] for r in rows if r["gen"] == int(sys.argv[2])])
-' "$bucket/chief-load.jsonl" "$1"
+    local shift_row role_row
+    shift_row="$(python3 -I "$report" "$bucket" --last 1 |
+        sed -n 's/^shift \([^ ]*\) .* start \([0-9]*\) end \([0-9]*\) .*/\1 \2 \3/p')"
+    role_row="$(python3 -I "$report" "$bucket" --last 1 --by-role |
+        sed -n 's/^role subchief .* per-wake \([0-9,]*\) .*/\1/p')"
+    echo "$shift_row $role_row"
 }
 
 addturn 1 $((gen1_start + 60)) 40000
 addturn 2 $((gen1_start + 120)) 55000
 close_generation 1 "$gen1_start" || fail "the writer did not close generation 1"
-first="$(row 1)"
-echo "generation 1 [ctx_start, ctx_end, runs]: $first"
-[ "$first" = "[40000, 55000, 2]" ] || fail "generation 1 row is wrong"
+first="$(row)"
+echo "generation 1 (shift ctx_start ctx_end tokens-per-run): $first"
+[ "$first" = "t3:sc#gen1 40000 55000 7,500" ] || fail "generation 1 row is wrong"
 
 addturn 3 $((gen2_start + 60)) 20000
 addturn 4 $((gen2_start + 120)) 35000
 addturn 5 $((gen2_start + 180)) 45000
 close_generation 2 "$gen2_start" || fail "the writer did not close generation 2"
-second="$(row 2)"
-echo "generation 2 [ctx_start, ctx_end, runs]: $second"
-[ "$second" = "[20000, 45000, 3]" ] || fail "generation 2 is not scoped to its own turns"
+second="$(row)"
+echo "generation 2 (shift ctx_start ctx_end tokens-per-run): $second"
+[ "$second" = "t3:sc#gen2 20000 45000 8,333" ] || fail "generation 2 is not scoped to its own turns"
 
 echo "EVIDENCE-CLAIM holds"
