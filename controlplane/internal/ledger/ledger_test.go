@@ -166,6 +166,32 @@ func TestRotationLock(t *testing.T) {
 	}
 }
 
+func TestRotationLockWithoutPID(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 3
+	l.Generations = 1
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	dir := l.Path + ".rot.d"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Append([]byte("{}")); err == nil {
+		t.Fatal("reclaimed fresh lock")
+	}
+	old := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("lock left behind", err)
+	}
+}
+
 func TestRotationLockWaits(t *testing.T) {
 	l := newLog(t)
 	l.MaxBytes = 18

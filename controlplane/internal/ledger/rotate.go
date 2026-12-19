@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ const (
 )
 
 // F1's other writers coordinate rotations with mkdir rather than flock.
-// Wait for a held lock; reclaim only a stale one with a demonstrably dead holder.
+// Wait for a held lock; reclaim only a stale one with a dead or unrecorded holder.
 func rotationLock(dir string) (func(), error) {
 	pidFile := filepath.Join(dir, "pid")
 	deadline := time.Now().Add(rotationWait)
@@ -32,9 +33,10 @@ func rotationLock(dir string) (func(), error) {
 		if statErr == nil && !info.IsDir() {
 			return nil, err
 		}
-		if statErr == nil && time.Since(info.ModTime()) > time.Minute && deadHolder(pidFile) &&
-			os.Remove(pidFile) == nil && os.Remove(dir) == nil {
-			continue
+		if statErr == nil && time.Since(info.ModTime()) > time.Minute && deadHolder(pidFile) {
+			if rmErr := os.Remove(pidFile); (rmErr == nil || errors.Is(rmErr, os.ErrNotExist)) && os.Remove(dir) == nil {
+				continue
+			}
 		}
 		if time.Now().After(deadline) {
 			return nil, err
@@ -48,10 +50,12 @@ func rotationLock(dir string) (func(), error) {
 	return func() { os.Remove(pidFile); os.Remove(dir) }, nil
 }
 
+// deadHolder is only asked about a stale lock, so a missing, empty or corrupt
+// pid file means the holder crashed before recording itself.
 func deadHolder(pidFile string) bool {
 	holder, err := privateFile(pidFile, os.O_RDONLY)
 	if err != nil {
-		return false
+		return errors.Is(err, os.ErrNotExist)
 	}
 	defer holder.Close()
 	data, err := io.ReadAll(io.LimitReader(holder, 32))
@@ -59,7 +63,7 @@ func deadHolder(pidFile string) bool {
 		return false
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	return err == nil && pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH
+	return err != nil || pid <= 0 || syscall.Kill(pid, 0) == syscall.ESRCH
 }
 
 func (l Log) rotate(current io.Reader, line []byte) error {
