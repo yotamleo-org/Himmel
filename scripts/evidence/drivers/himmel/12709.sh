@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: provider-instances.sh --only codex_design writes that one instance while an unrelated Codex profile's check errors.
+# evidence: provider-instances.sh --only codex_design writes that one instance while an unrelated Codex profile's check errors, and a profile whose declared skill (cook) is gone fails the profile E2E gate and himmel doctor naming that skill.
 # not-shown: a live T3 Code server or the real Codex and Antigravity profile checks, which are stubbed here.
-# mutate: scripts/t3/provider-instances.sh:167
+# mutate: scripts/t3/profile-e2e.sh:32
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -15,6 +15,7 @@ cat >"$work/codex.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   --list) printf '%s\n' design creative ;;
+  --purposes) echo '{}' ;;
   --check)
     if [ "$3" = creative ]; then echo "creative check blew up" >&2; exit 2; fi
     echo "OK codex_$3" ;;
@@ -36,4 +37,37 @@ echo "--only codex_design: exit $rc, instances written $keys"
 grep -v '^provider-instances: applied' "$work/err"
 [ "$rc" = 0 ] || fail "--only codex_design exited $rc"
 [ "$keys" = '["codex_design"]' ] || fail "instances written: $keys"
+
+e2e="$tree/scripts/t3/profile-e2e.sh"
+[ -f "$e2e" ] || fail "no profile E2E gate: a declared skill that vanished from a profile passes silently"
+mkdir -p "$work/home/.claude/plugins" || fail "no scratch plugin cache"
+cat >"$work/agy2.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --list) printf '%s\n' design creative ;;
+  --resolve)
+    if [ "$3" = creative ]; then
+      echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: cook" >&2; exit 2
+    fi ;;
+esac
+STUB
+cat >"$work/codex2.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in --list) printf '%s\n' design creative ;; esac
+STUB
+printf 'console.log("plugin-profiles: registry valid");\n' >"$work/plugin.mjs"
+printf '{"profiles":{}}' >"$work/codex-reg.json"
+cat >"$work/e2e-wrap.sh" <<STUB
+#!/usr/bin/env bash
+T3_PE_PLUGIN_PROFILES="$work/plugin.mjs" T3_PE_AGY="$work/agy2.sh" T3_PE_CODEX="$work/codex2.sh" T3_PE_CODEX_REGISTRY="$work/codex-reg.json" exec bash "$e2e" "\$@"
+STUB
+out="$(bash "$work/e2e-wrap.sh" 2>&1)"; rc=$?
+echo "profile E2E with cook gone: exit $rc"
+printf '%s\n' "$out" | grep -E '^(FAIL|profile-e2e)'
+[ "$rc" = 1 ] || fail "the E2E gate exited $rc with cook gone"
+case "$out" in *"FAIL antigravity_creative"*"no skill on disk: cook"*) ;; *) fail "the E2E gate did not name cook" ;; esac
+case "$out" in *"PASS antigravity_design"*) ;; *) fail "the E2E gate failed the healthy profile too" ;; esac
+doc="$(HIMMEL_DOCTOR_PROFILE_E2E="$work/e2e-wrap.sh" HOME="$work/home" bash "$tree/scripts/himmel-doctor.sh" --root "$tree" --only C140 --no-color 2>&1)"
+printf '%s\n' "$doc" | grep 'C140'
+case "$doc" in *"WARN C140-profile-e2e: antigravity_creative"*"cook"*) ;; *) fail "himmel doctor did not report the missing cook skill" ;; esac
 echo "EVIDENCE-CLAIM holds"
