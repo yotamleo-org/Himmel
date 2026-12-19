@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: gcp-runners.sh reap deletes TERMINATED and over-age pool VMs, unattached himmel-ci disks and offline gcp runner registrations under the yotamleo-org/Himmel slug, keeps a fresh running VM, and --dry-run deletes nothing
 # verify: fix
-# mutate: scripts/ci/gcp-runners.sh:244
+# mutate: scripts/ci/gcp-runners.sh:250
 set -u
 # not-shown: live GCP and a baked image running Check 25 on a GCP VM (https://cloud.google.com/sdk/gcloud/reference/compute/instances/delete); gcloud and gh are stubs here
 

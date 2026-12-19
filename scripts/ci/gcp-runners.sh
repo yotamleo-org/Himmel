@@ -129,6 +129,12 @@ cmd_up() {
     case "$vcpus" in ''|*[!0-9]*) die "up: cannot derive the vCPU count from machine type $MACHINE" ;; esac
     quota_preflight $((need * 10#$vcpus))
 
+    if [ -z "${GCP_RUNNERS_IMAGE_FAMILY:-}${GCP_RUNNERS_IMAGE_PROJECT:-}" ] \
+        && ! gc compute images describe-from-family "$IMAGE_FAMILY" > /dev/null; then
+        echo "gcp-runners: WARNING: no usable image family $IMAGE_FAMILY in $PROJECT, falling back to stock ubuntu-2404-lts-amd64; bake it: scripts/ci/gcp-image.sh bake" >&2
+        IMAGE_FAMILY=ubuntu-2404-lts-amd64 IMAGE_PROJECT=ubuntu-os-cloud
+    fi
+
     local tmpd i stamp vm probe created=()
     up_fail() { [ "${#created[@]}" -eq 0 ] || ONLINE_WAIT=0 drop_jit "${created[@]}"; die "$1"; }
     # shellcheck source=../lib/prim.sh

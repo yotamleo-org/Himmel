@@ -37,6 +37,7 @@ for a in "$@"; do
     esac
 done
 case "$*" in
+    *"images describe-from-family"*) [ "${STUB_FAIL:-}" = noimage ] && exit 1 ;;
     *"instances list"*) [ "${STUB_FAIL:-}" = list ] && exit 1; cat "$STUB_INSTANCES" ;;
     *"subnets describe"*) [ "${STUB_FAIL:-}" = subnet ] && exit 1 ;;
     *"instances delete"*) [ "${STUB_FAIL:-}" = delete ] && exit 1 ;;
@@ -99,6 +100,16 @@ rc="$(run up)";   if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up defa
 unset GCP_RUNNERS_IMAGE_FAMILY GCP_RUNNERS_IMAGE_PROJECT
 rc="$(run up)"
 if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- '--image-family=himmel-ci-runner --image-project=himmel-ci '; then ok "a default up boots the baked himmel-ci-runner image of the pool project"; else bad "default image: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
+if grep -qF 'compute images describe-from-family himmel-ci-runner --project=himmel-ci ' "$STUB_LOG"; then ok "a default up probes the himmel-ci-runner family of the pool project"; else bad "no image family probe"; fi
+export STUB_FAIL=noimage
+rc="$(run up)"
+if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- '--image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud ' && grep -q 'gcp-image.sh bake' "$T/out"; then ok "with no baked image, up warns and boots stock ubuntu"; else bad "fallback: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
+for o in 'FAMILY my-fam my-fam himmel-ci' 'PROJECT my-proj himmel-ci-runner my-proj'; do
+    read -r key val fam proj <<< "$o"
+    rc="$(export "GCP_RUNNERS_IMAGE_${key}=$val"; run up)"
+    if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- "--image-family=$fam --image-project=$proj " && ! grep -q 'describe-from-family' "$STUB_LOG"; then ok "an explicit GCP_RUNNERS_IMAGE_$key is honored with no probe or fallback"; else bad "override $key: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
+done
+unset STUB_FAIL
 
 rc="$(run up 1)"
 for f in '--provisioning-model=SPOT' '--max-run-duration=75m' '--instance-termination-action=DELETE' \
