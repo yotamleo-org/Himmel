@@ -8,10 +8,14 @@ here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 lib="$here/../lib"
 
 if [ "${1:-}" = "--pr" ]; then
-    PR="${2:-}"; HEAD="${4:-}"; fetch_only=0
-    [ "${5:-}" != "--fetch-only" ] || fetch_only=1
-    if [ "$#" -ne $((4 + fetch_only)) ] || [ "${3:-}" != "--head" ] || ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
-        echo "usage: pr-check-outside.sh <pr-number> | --pr <pr-number> --head <40-hex sha> [--fetch-only]" >&2
+    PR="${2:-}"; HEAD="${4:-}"; head_flag="${3:-}"; fetch_only=0; target=.; args_ok=1
+    if [ "$#" -ge 4 ]; then shift 4; else args_ok=0; fi
+    if [ "${1:-}" = "--target" ]; then
+        if [ -n "${2:-}" ]; then target="$2"; shift 2; else args_ok=0; fi
+    fi
+    if [ "${1:-}" = "--fetch-only" ]; then fetch_only=1; shift; fi
+    if [ "$args_ok" -ne 1 ] || [ "$#" -ne 0 ] || [ "$head_flag" != "--head" ] || ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "usage: pr-check-outside.sh <pr-number> | --pr <pr-number> --head <40-hex sha> [--target <dir>] [--fetch-only]" >&2
         exit 2
     fi
     pc_anchor="${HIMMEL_REPO:-}"
@@ -30,14 +34,26 @@ if [ "${1:-}" = "--pr" ]; then
     # shellcheck disable=SC1091
     . "$lib/git-clean.sh" 2>/dev/null || { echo "pr-check-outside: cannot scrub the GIT_* environment (scripts/lib/git-clean.sh)" >&2; exit 2; }
     git_env_scrub
-    git rev-parse --git-dir >/dev/null 2>&1 || { echo "pr-check-outside: not inside a git repository" >&2; exit 2; }
+    # swallow-ok: a target outside a work tree is refused on the same line (exit 2)
+    if ! pc_top="$(cd -- "$target" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" || [ -z "$pc_top" ] || ! cd -- "$pc_top"; then
+        echo "pr-check-outside: the target ($target) is not inside a git work tree. Nothing was fetched or reviewed." >&2
+        exit 2
+    fi
+    pc_gh=(gh)
+    [ ! -f "$lib/gh-read.sh" ] || pc_gh=(bash "$lib/gh-read.sh")
+    unset GH_REPO
+    # swallow-ok: an unreadable or malformed answer is refused by the branch below (exit 2)
+    if ! pc_repo="$("$_TIMEOUT_BIN" -k 5 20 "${pc_gh[@]}" repo view --json owner,name 2>/dev/null)" \
+        || ! pc_slug="$(printf '%s' "$pc_repo" | jq -er '[.owner.login, .name] | select(all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) | join("/")' 2>/dev/null)"; then  # swallow-ok: a malformed slug is refused by this branch (exit 2)
+        echo "pr-check-outside: cannot resolve the target's owner/repo (gh repo view in $pc_top). Nothing was fetched or reviewed." >&2
+        exit 2
+    fi
+    export GH_REPO="$pc_slug"
     # swallow-ok: a failed or non-yes answer is refused by the check on the same line (exit 2)
     if ! pc_out="$(bash "$here/../handover/chief-kit/ready-check.sh" --outside "$PR" 2>/dev/null)" || [ "$pc_out" != "outside-pr: yes" ]; then
         echo "pr-check-outside: PR #$PR is not confirmed outside (ready-check.sh --outside said '${pc_out:-nothing}'); this route is for outside PRs only. Nothing was fetched or reviewed." >&2
         exit 2
     fi
-    pc_gh=(gh)
-    [ ! -f "$lib/gh-read.sh" ] || pc_gh=(bash "$lib/gh-read.sh")
     # swallow-ok: an unreadable or malformed answer is refused by the branch below (exit 2)
     if ! pc_view="$("$_TIMEOUT_BIN" -k 5 20 "${pc_gh[@]}" pr view "$PR" --json author,headRefOid,headRefName,baseRefName,state 2>/dev/null)" \
         || ! pc_f="$(printf '%s' "$pc_view" | jq -er '[.author.login, .author.id, .headRefName, .baseRefName, .headRefOid, .state]

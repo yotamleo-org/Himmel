@@ -45,9 +45,9 @@ STUB
 cat > "$A/scripts/cr/pr-check-outside.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" > "$LOG/pco.argv"; printf '%s\n' "${HIMMEL_REPO:-}" > "$LOG/pco.repo"
-[ "$#" -eq 5 ] && [ "$1" = --pr ] && [ "$3" = --head ] && [ "$5" = --fetch-only ] || exit 2
+[ "$#" -eq 7 ] && [ "$1" = --pr ] && [ "$3" = --head ] && [ "$5" = --target ] && [ "$7" = --fetch-only ] || exit 2
 [ "${STUB_PCO_RC:-0}" = 0 ] || exit "$STUB_PCO_RC"
-git fetch -q --no-tags origin "+refs/pull/$2/head:refs/himmel/outside/$2" || exit 2
+git -C "$6" fetch -q --no-tags origin "+refs/pull/$2/head:refs/himmel/outside/$2" || exit 2
 echo "outside-pr: yes $2 $4 ${STUB_BRANCH:-feat/outside-thing} base=main authorized=fetch-only"
 STUB
 cat > "$A/scripts/lib/go-gate.sh" <<'STUB'
@@ -81,9 +81,9 @@ CR_OK="[$(cr_row 136622811 CodeRabbit success 'Review completed')]"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
-    "pr view") printf '{"author":{"login":"Stranger","id":"U_stranger"},"headRefName":"%s","headRefOid":"%s","baseRefName":"main","state":"%s"}\n' \
+    "pr view") printf 'GH_REPO=%s %s\n' "${GH_REPO:-}" "$*" > "$LOG/gh-prview.argv"; printf '{"author":{"login":"Stranger","id":"U_stranger"},"headRefName":"%s","headRefOid":"%s","baseRefName":"main","state":"%s"}\n' \
         "${STUB_BRANCH:-feat/outside-thing}" "$STUB_OID" "${STUB_STATE:-OPEN}" ;;
-    "repo view") printf '{"owner":{"login":"acme"},"name":"widget","defaultBranchRef":{"name":"main"}}\n' ;;
+    "repo view") r="${GH_REPO:-acme/widget}"; printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${r%%/*}" "${r#*/}" ;;
     "api repos/acme/widget/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -262,6 +262,32 @@ reset; ln -s "$A" "$tmp/anchor-link"
 audit HIMMEL_REPO="$tmp/anchor-link"
 eq "$rc/$(audits)" "0/1" "HIMMEL_REPO spelled through a symlink to the anchor writes the row"
 eq "$(cat "$LOG/pco.repo" 2>/dev/null)" "$tmp/anchor-link" "the pr-check-outside.sh call receives the caller's HIMMEL_REPO, not the audit's own root"
+eq "$(cat "$LOG/pco.argv" 2>/dev/null)" "--pr 7 --head $H --target $P --fetch-only" "Q1 no --target: the fetch names the cwd's top level as its target"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/widget pr view 7 " "Q1 no --target: the PR is read from the cwd repository's slug"
+
+target_audit() {
+    local dir="$1"; shift
+    out=$(cd "$dir" && env HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="$H" STUB_CR_STATUSES="$CR_OK" \
+        bash "$AUDIT" --pr 7 --head "$H" "$@" 2>"$tmp/err"); rc=$?
+    err=$(cat "$tmp/err")
+}
+reset; newpr 'echo target >> f.txt'
+target_audit "$A" --target "$P"
+expect_row "Q1 --target names a repository other than the cwd (the anchor)" pass ""
+eq "$(cat "$LOG/pco.argv" 2>/dev/null)" "--pr 7 --head $H --target $P --fetch-only" "Q1 --target: the fetch is passed the target"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H" "Q1 --target: the PR head is in the target"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/widget pr view 7 " "Q1 --target: the PR is read from the target's slug"
+if [ -e "$A/.git/cr-critic-scores.jsonl" ] || [ -e "$A/.git/outside-audits" ]; then fail "Q1 --target: the anchor got a ledger or a report"; else pass "Q1 --target: the anchor got no ledger and no report"; fi
+reset; out=$(cd "$A" && env GH_REPO=evil/elsewhere HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="$H" STUB_CR_STATUSES="$CR_OK" \
+    bash "$AUDIT" --pr 7 --head "$H" --target "$P" 2>"$tmp/err"); rc=$?
+expect_row "Q1 a caller's GH_REPO" pass ""
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/widget pr view 7 " "Q1 a caller's GH_REPO does not steer the PR read off the target"
+reset; mkdir -p "$tmp/not-a-repo-dir"
+target_audit "$P" --target "$tmp/not-a-repo-dir"
+expect_none "Q1 a --target outside any git work tree" 2
+has "$err" "not inside a git work tree" "Q1 a --target outside any git work tree: the refusal names it"
+reset; target_audit "$P" --target
+expect_none "Q1 --target with no directory is a usage error" 2
 
 for cp in 342200252 342200253 342200254 342200255 342200256 342201246 342201247 342201250 342201251 \
           342200213 342200214 342200215 342200216 342200217 357273277; do

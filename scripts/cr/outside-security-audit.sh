@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/outside-security-audit.sh --pr <n> --head <40-hex sha>
+# scripts/cr/outside-security-audit.sh --pr <n> --head <40-hex sha> [--target <dir>]
 #
 # Stage 2 of the staged path for an unlisted outside author's PR (the outside-PR spec, section 6.3):
 # reads the PR's diff as text, runs five hard checks on it and one codex critic call under the
@@ -17,12 +17,12 @@
 # Every non-zero exit writes no row. There is no verdict argument and no override flag. The anchor
 # is the repo two directories above this file, and it runs only when HIMMEL_REPO names that same
 # primary checkout (a .git directory, so never a linked worktree); HIMMEL_REPO does not move the
-# anchor, it must equal it, and no environment variable moves the cap or the ledger. Run it from
-# the primary checkout, whose CR ledger outside_audit_passed reads.
+# anchor, it must equal it, and no environment variable moves the cap or the ledger. The target
+# (default the cwd's top level) gives the PR's origin, gh slug and the CR ledger outside_audit_passed reads.
 set -uo pipefail
-usage() { echo "usage: outside-security-audit.sh --pr <pr-number> --head <40-hex sha>" >&2; exit 2; }
-[ "$#" -eq 4 ] && [ "$1" = --pr ] && [ "$3" = --head ] || usage
-PR=$2 H=$4
+usage() { echo "usage: outside-security-audit.sh --pr <pr-number> --head <40-hex sha> [--target <dir>]" >&2; exit 2; }
+{ [ "$#" -eq 4 ] || { [ "$#" -eq 6 ] && [ "$5" = --target ] && [ -n "$6" ]; }; } && [ "$1" = --pr ] && [ "$3" = --head ] || usage
+PR=$2 H=$4 target=${6:-.}
 [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] && [[ "$H" =~ ^[0-9a-f]{40}$ ]] || usage
 CAP=196608
 LIFECYCLE='["preinstall","install","postinstall","prepare","prepack","postpack","prepublish","preprepare","postprepare","dependencies"]'
@@ -46,6 +46,10 @@ git_env_scrub
 . "$lib/outside-contributors.sh" 2>/dev/null || die 2 "cannot load scripts/lib/outside-contributors.sh"
 # shellcheck source=../lib/prim.sh
 . "$lib/prim.sh" 2>/dev/null || die 2 "cannot load scripts/lib/prim.sh"
+# swallow-ok: a target outside a work tree refuses on the same line (exit 2)
+if ! top=$(cd -- "$target" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ] || ! cd -- "$top"; then
+    die 2 "the target ($target) is not inside a git work tree"
+fi
 gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 2 "not inside a git repository" # swallow-ok: a failed read refuses on this line (exit 2)
 ledger="$gcd/cr-critic-scores.jsonl"
 persp="$anchor/scripts/cr/perspectives/outside-security.md"
@@ -57,6 +61,15 @@ gh_cmd=gh
 work=$(tmpdir) || die 2 "cannot make a temp dir"
 trap 'rm -rf "$work"' EXIT
 
+unset GH_REPO
+# swallow-ok: a failed or malformed read refuses in this branch (exit 2)
+if ! repo=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" repo view --json owner,name,defaultBranchRef 2>/dev/null </dev/null) \
+    || ! r=$(printf '%s' "$repo" | jq -er '[.owner.login, .name, (.defaultBranchRef.name // "")]
+        | select(all(.[]; type == "string" and length > 0 and (test("[\t\n /]") | not))) | @tsv' 2>/dev/null); then
+    die 2 "cannot resolve the repository and its default branch"
+fi
+IFS=$'\t' read -r owner name defbranch <<< "$r"
+export GH_REPO="$owner/$name"
 # swallow-ok: any answer but yes is refused on the same line (exit 2)
 rc_out=$(bash "$anchor/scripts/handover/chief-kit/ready-check.sh" --outside "$PR" 2>/dev/null </dev/null) || rc_out="${rc_out:-nothing}"
 [ "$rc_out" = "outside-pr: yes" ] || die 2 "PR #$PR is not confirmed outside (ready-check.sh --outside said '$rc_out')"
@@ -71,13 +84,6 @@ IFS=$'\t' read -r branch base oid state <<< "$f"
 if [[ "$branch" =~ [^A-Za-z0-9._/+-] ]] || [[ "$base" =~ [^A-Za-z0-9._/+-] ]]; then
     die 2 "PR #$PR's branch or base name is outside the safe alphabet [A-Za-z0-9._/+-]"
 fi
-# swallow-ok: a failed or malformed read refuses in this branch (exit 2)
-if ! repo=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" repo view --json owner,name,defaultBranchRef 2>/dev/null </dev/null) \
-    || ! r=$(printf '%s' "$repo" | jq -er '[.owner.login, .name, (.defaultBranchRef.name // "")]
-        | select(all(.[]; type == "string" and length > 0 and (test("[\t\n /]") | not))) | @tsv' 2>/dev/null); then
-    die 2 "cannot resolve the repository and its default branch"
-fi
-IFS=$'\t' read -r owner name defbranch <<< "$r"
 (umask 077; mkdir -p "$gcd/outside-audits") || die 7 "cannot create $gcd/outside-audits"
 # shellcheck disable=SC2329  # with_lock runs it below
 audit_locked() {
@@ -104,8 +110,8 @@ audit_locked() {
         bash "$anchor/scripts/check-ci.sh" "$PR" --max-wait 120 --except-context codeowner-review-gate >&2 </dev/null || ci_rc=$?
     [ "$ci_rc" -eq 0 ] || die 6 "stage 1 is incomplete: check-ci.sh $PR --max-wait 120 --except-context codeowner-review-gate exited $ci_rc (every required context but the code-owner gate must be green at ${H:0:7})"
 
-    pco=$(bash "$anchor/scripts/cr/pr-check-outside.sh" --pr "$PR" --head "$H" --fetch-only </dev/null) \
-        || die 2 "pr-check-outside.sh --pr $PR --head $H --fetch-only refused (see above)"
+    pco=$(bash "$anchor/scripts/cr/pr-check-outside.sh" --pr "$PR" --head "$H" --target "$top" --fetch-only </dev/null) \
+        || die 2 "pr-check-outside.sh --pr $PR --head $H --target $top --fetch-only refused (see above)"
     case "$pco" in "outside-pr: yes $PR $H "*) ;; *) die 2 "pr-check-outside.sh --fetch-only printed '$pco'" ;; esac
     ref="refs/himmel/outside/$PR"
     [ "$(git rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null)" = "$H" ] || die 2 "$ref is not at $H" # swallow-ok: an unresolved ref differs from H and refuses here (exit 2)

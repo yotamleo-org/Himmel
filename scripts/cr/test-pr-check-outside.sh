@@ -55,7 +55,13 @@ chmod +x "$A/scripts/handover/chief-kit/ready-check.sh" "$A/scripts/cr/critic-pa
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [ "${1:-}" = repo ] && [ "${2:-}" = view ]; then
+    if [ -n "${GH_REPO:-}" ]; then printf '{"owner":{"login":"%s"},"name":"%s"}\n' "${GH_REPO%%/*}" "${GH_REPO#*/}"
+    else printf '{"owner":{"login":"acme"},"name":"%s"}\n' "$(basename "$(git rev-parse --show-toplevel)")"; fi
+    exit 0
+fi
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    [ -z "${GH_LOG:-}" ] || printf 'GH_REPO=%s %s\n' "${GH_REPO:-}" "$*" >> "$GH_LOG"
     printf '{"author":{"login":"%s","id":"%s"},"headRefName":"%s","headRefOid":"%s","baseRefName":"%s","state":"%s"}' \
         "${STUB_LOGIN:-Goomal}" "${STUB_ID:-U_goomal}" "${STUB_BRANCH:-feat/outside-thing}" "$STUB_OID" "${STUB_BASE-main}" "${STUB_STATE:-OPEN}" | { _q=""; for _a in "$@"; do [ "${_prev:-}" = "--jq" ] && _q="$_a"; _prev="$_a"; done; if [ -n "$_q" ]; then jq -r "$_q"; else cat; fi; }
     exit 0
@@ -333,6 +339,46 @@ reset; listed
 GIT_DIR="$tmp/not-a-repo" route "$H1"
 eq "$rc" "0" "a caller's poisoned GIT_DIR does not steer the route"
 eq "$(git -C "$P" rev-parse refs/himmel/outside/7)" "$H1" "and the ref still lands in the primary repository"
+
+target_route() {
+    local dir="$1"; shift
+    out="$(cd "$dir" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" GH_LOG="$tmp/gh-prview" \
+        bash "$ROUTE" --pr 7 --head "$H1" "$@" 2>"$tmp/err")"; rc=$?
+    err="$(cat "$tmp/err")"
+}
+reset; listed; rm -f "$tmp/gh-prview"
+target_route "$A" --target "$P"
+eq "$rc" "0" "Q1 --target names a repository other than the cwd (the anchor): the route exits 0"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --target: the PR head is fetched from the target's origin into the target"
+if git -C "$A" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "Q1 --target: the PR head landed in the anchor"; else pass "Q1 --target: nothing landed in the anchor"; fi
+eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 --target: both PR reads (the route's and the authorizer's) name the target's slug"
+reset; listed; rm -f "$tmp/gh-prview"
+target_route "$A" --target "$P" --fetch-only
+eq "$rc" "0" "Q1 --target before --fetch-only is accepted"
+has "$out" "authorized=fetch-only" "Q1 --target with --fetch-only stays fetch-only"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --target with --fetch-only fetches into the target"
+reset; listed; rm -f "$tmp/gh-prview"
+mkdir -p "$P/sub"
+target_route "$P/sub"
+eq "$rc" "0" "Q1 no --target from a subdirectory: the target is the cwd's top level"
+eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 no --target: both PR reads name the cwd repository's slug"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 no --target: the PR head lands in the cwd repository"
+rmdir "$P/sub"
+reset; listed
+mkdir -p "$tmp/not-a-repo-dir"
+target_route "$P" --target "$tmp/not-a-repo-dir"
+eq "$rc" "2" "Q1 a --target outside any git work tree exits 2"
+has "$err" "not inside a git work tree" "Q1 a --target outside any git work tree: the refusal names it"
+if git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "Q1 a bad --target fetched anyway"; else pass "Q1 a bad --target fetched nothing"; fi
+reset; listed; rm -f "$tmp/gh-prview"
+out="$(cd "$A" && GH_REPO=evil/elsewhere HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" GH_LOG="$tmp/gh-prview" \
+    bash "$ROUTE" --pr 7 --head "$H1" --target "$P" 2>"$tmp/err")"; rc=$?
+eq "$rc" "0" "Q1 a caller's GH_REPO: the route still exits 0"
+eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 a caller's GH_REPO does not steer the PR reads off the target"
+target_route "$P" --target
+eq "$rc" "2" "Q1 --target with no directory is a usage error"
+target_route "$P" --fetch-only --target "$P"
+eq "$rc" "2" "Q1 --fetch-only before --target is a usage error"
 
 reset; listed
 before="$(git -C "$P" status --porcelain; git -C "$P" rev-parse HEAD; git -C "$P" config --list | cksum; find "$P/.git/hooks" | sort | cksum)"
