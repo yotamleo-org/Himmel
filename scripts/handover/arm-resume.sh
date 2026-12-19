@@ -624,7 +624,7 @@ if [ "$_arm_route_kind" = design ]; then
             echo "ERR arm-resume: round-status $_arm_wk_key failed, so its closure state is unread and nothing resumes" >&2
             exit 27
         fi
-        _arm_next="$(printf '%s' "$_arm_rs" | jq -er '.next')"
+        _arm_next="$(printf '%s' "$_arm_rs" | jq -er '.next')" || { echo "ERR arm-resume: round-status $_arm_wk_key printed no next: $_arm_rs" >&2; exit 27; }
         if [ "$_arm_next" = closure ] || [ "$_arm_next" = edited ] || [ "$_arm_next" = signed ]; then
             echo "ERR arm-resume: $_arm_wk_key is at next=$_arm_next; a closure round is a runner check, never a worker session, so this design leg does not resume" >&2
             exit 27

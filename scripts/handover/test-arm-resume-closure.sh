@@ -182,6 +182,17 @@ EOF
     assert_contains "c1$st: the refusal names next=$st" "$KEY is at next=$st" "$out"
 done
 
+mkdir -p "$TMP/bun-nonext"
+cat > "$TMP/bun-nonext/bun" <<EOF
+#!/usr/bin/env bash
+[ "\$2" = round-status ] && { printf '%s' '{}'; exit 0; }
+exec "$BUN_REAL" "\$@"
+EOF
+chmod +x "$TMP/bun-nonext/bun"
+out=$(PATH="$TMP/bun-nonext:$PATH" run_arm --time "$(future_time)" --handover "$D1" --dry-run 2>&1); rc=$?
+assert_rc "c1n: a round-status with no next is refused" 27 "$rc"
+assert_contains "c1n: the refusal says no next" "printed no next" "$out"
+
 B1=$(doc build.md build "scripts/x/ $SPECS/designs/$KEY-a.md")
 out=$(run_arm --time "$(future_time)" --handover "$B1" --dry-run 2>&1); rc=$?
 assert_rc "c2: a build-leg doc over the same key resumes" 0 "$rc"
