@@ -1915,6 +1915,112 @@ assert_lacks "$(cat "$tmp/pf-copy" 2>/dev/null)" "[pre-existing]" "PF I1 the sco
 
 unset HIMMEL_CR_PREFILTER_MODE
 
+cp "$HERE/single-family.sh" "$fx/scripts/cr/single-family.sh"
+sf_home="$tmp/sf-home"
+mkdir -p "$sf_home/.himmel"
+sf_run() {
+    rm -f "$CALL_LOG" "$tmp/err"
+    sf_out="$( (cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" "$@" bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; sf_rc=$?
+    sf_err="$(cat "$tmp/err")"
+}
+for sf_fam in claude gemini codex; do
+    printf '{"policy":{"CR_SINGLE_FAMILY":"%s"}}\n' "$sf_fam" > "$sf_home/.himmel/config.json"
+    sf_run
+    if [ "$sf_rc" -eq 0 ]; then ok "SF $sf_fam declared exits 0"; else bad "SF $sf_fam declared exit (got $sf_rc)"; fi
+    if [ "$sf_fam" = claude ]; then
+        assert_has "$sf_out" "single-family mode=declared family=claude panel=skipped" "SF claude declared prints the structured status line"
+        if [ -f "$CALL_LOG" ]; then bad "SF claude declared: the cross-family panel was invoked"; else ok "SF claude declared: the cross-family panel is skipped"; fi
+        assert_lacks "$sf_err" "critic panel unavailable" "SF claude declared: no doomed panel retry noise"
+    else
+        assert_lacks "$sf_out" "panel=skipped" "SF $sf_fam declared: no panel skip until its isolated floor dispatcher exists"
+        if [ -f "$CALL_LOG" ]; then ok "SF $sf_fam declared: the cross-family panel still runs"; else bad "SF $sf_fam declared: the panel must run, not skip"; fi
+    fi
+done
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json"
+rm -f "$CALL_LOG" "$tmp/err"
+rm -rf "$repo/.git/cr-review-rounds"
+git -C "$repo" worktree add -q -b feature-sfhit "$tmp/wt-sfhit" main
+(
+    cd "$tmp/wt-sfhit" || exit 1
+    mkdir -p scripts
+    printf '#!/usr/bin/env bash\nrm -f %s%s\n' '/tm' 'p/zz' > scripts/x.sh
+    git add scripts/x.sh
+    git -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q -m hit
+) || bad "SF hit fixture commit failed"
+sfhit_sha="$(git -C "$tmp/wt-sfhit" rev-parse HEAD)"
+sfhit_out="$( (cd "$tmp/wt-sfhit" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" FAKE_RC=0 bash "$SCRIPT" --head "$sfhit_sha" --branch feature-sfhit) 2>"$tmp/err" )"; sfhit_rc=$?
+if [ "$sfhit_rc" -eq 3 ]; then ok "SF declared claude still exits 3 on open known-finding hits"; else bad "SF declared claude open hits exit (got $sfhit_rc; err: $(cat "$tmp/err"))"; fi
+assert_lacks "$sfhit_out" "panel=skipped" "SF declared claude open hits abort before the skip line"
+git -C "$repo" worktree remove --force "$tmp/wt-sfhit" 2>/dev/null
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json"
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.sfauth.orig"
+cp "$kf_pr" "$tmp/kf-sfauth.orig"
+printf '#!/usr/bin/env bash\necho "review-round: PR not authorized" >&2\nexit 5\n' > "$fx/scripts/cr/review-round.sh"
+# shellcheck disable=SC2016 # the stub body expands in the stub, not here
+printf '#!/usr/bin/env bash\ntouch "%s"\nexit 0\n' "$tmp/kf-sfauth-ran" > "$kf_pr"
+rm -f "$tmp/kf-sfauth-ran" "$tmp/err"
+sfauth_out="$( (cd "$prrepo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" FAKE_RC=0 \
+    PATH="$tmp/prbin:$PATH" bash "$SCRIPT" --pr 7 --head "$pr_oid" --branch feat/outside-thing) 2>"$tmp/err" )"; sfauth_rc=$?
+sfauth_err="$(cat "$tmp/err")"
+cp "$tmp/review-round.sfauth.orig" "$fx/scripts/cr/review-round.sh"
+cp "$tmp/kf-sfauth.orig" "$kf_pr"
+if [ "$sfauth_rc" -eq 5 ]; then ok "SF declared claude: an unauthorized --pr aborts at 5"; else bad "SF declared claude unauthorized --pr exit (got $sfauth_rc; err: $sfauth_err)"; fi
+if [ -e "$tmp/kf-sfauth-ran" ]; then bad "SF declared claude: the preflight ran before the authorization check"; else ok "SF declared claude: the authorization check runs before the preflight"; fi
+assert_lacks "$sfauth_out" "panel=skipped" "SF declared claude: an unauthorized --pr prints no skip line"
+
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.sfrec.orig"
+cp "$kf_pr" "$tmp/kf-sfrec.orig"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/cr/review-round.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$kf_pr"
+# shellcheck disable=SC2016 # the stub body expands in the stub, not here
+printf '#!/usr/bin/env bash\nprintf "recorder %%s\\n" "$*" >> "%s"\nexit 0\n' "$tmp/sfrec.log" > "$fx/scripts/cr/cr-thread-recorder.sh"
+git -C "$prrepo" config --local himmel.coderabbit true
+rm -f "$tmp/sfrec.log" "$CALL_LOG" "$tmp/err"
+sfrec_out="$( (cd "$prrepo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" FAKE_RC=0 \
+    PATH="$tmp/prbin:$PATH" bash "$SCRIPT" --pr 7 --head "$pr_oid" --branch feat/outside-thing) 2>"$tmp/err" )"; sfrec_rc=$?
+git -C "$prrepo" config --local --unset himmel.coderabbit
+rm -f "$fx/scripts/cr/cr-thread-recorder.sh"
+cp "$tmp/review-round.sfrec.orig" "$fx/scripts/cr/review-round.sh"
+cp "$tmp/kf-sfrec.orig" "$kf_pr"
+if [ "$sfrec_rc" -eq 0 ]; then ok "SF declared claude --pr with CodeRabbit armed exits 0"; else bad "SF declared claude CodeRabbit exit (got $sfrec_rc; err: $(cat "$tmp/err"))"; fi
+assert_has "$sfrec_out" "panel=skipped" "SF declared claude CodeRabbit: the cross-family panel is skipped"
+assert_has "$(cat "$tmp/sfrec.log" 2>/dev/null)" "recorder --open --pr 7" "SF declared claude CodeRabbit: the recorder still opens the PR threads"
+
+printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF codex-only exits 0"; else bad "SF codex-only exit (got $sf_rc)"; fi
+assert_lacks "$sf_out" "panel=skipped" "SF CR_FLOOR_FALLBACK=codex-only: no panel skip until codex floor dispatcher exists"
+if [ -f "$CALL_LOG" ]; then ok "SF codex-only: the panel still runs"; else bad "SF codex-only: the panel must run, not skip"; fi
+
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF claude-only fallback exits 0"; else bad "SF claude-only fallback exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF claude-only fallback keeps running the panel"; else bad "SF claude-only fallback must still run the panel"; fi
+assert_lacks "$sf_out" "single-family mode=declared" "SF claude-only fallback prints no declared line"
+
+printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF nothing declared exits 0"; else bad "SF nothing declared exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF nothing declared runs the panel"; else bad "SF nothing declared must run the panel"; fi
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"gpt"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF an invalid family exits 0"; else bad "SF an invalid family exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF an invalid family runs the panel (fail closed)"; else bad "SF an invalid family must run the panel"; fi
+assert_lacks "$sf_out" "single-family mode=declared" "SF an invalid family prints no declared line"
+
+printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
+sf_run CR_SINGLE_FAMILY=claude CR_FLOOR_FALLBACK=claude-only
+if [ "$sf_rc" -eq 0 ]; then ok "SF process env exits 0"; else bad "SF process env exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF process env cannot declare a family"; else bad "SF process env must not skip the panel"; fi
+
+rm -f "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF no config file exits 0"; else bad "SF no config file exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF no config file runs the panel"; else bad "SF no config file must run the panel"; fi
+
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"
 if [ -z "$_new_tmp" ]; then

@@ -79,6 +79,35 @@ function renderRouteTables(r) {
   return rules + stepTable + noRoute + notRecorded + (r.basis ? `<p class="sub basis">${esc(r.basis)}</p>` : "");
 }
 
+const hoursFrom = (iso, sign) => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : Math.max(0, Math.round(sign * (t - Date.now()) / 3_600_000));
+};
+const used = (n) => (n == null ? "—" : `${n}%`);
+const loginRow = (l) => {
+  const reset = hoursFrom(l.reset_at, 1), seen = hoursFrom(l.seen_at, -1);
+  return `<tr><td>${esc(String(l.account).slice(0, 8))}</td><td class="n">${used(l.fable_used)}</td><td class="n">${used(l.weekly_used)}</td>` +
+    `<td>${reset == null ? "—" : `resets in ${reset}h`}</td><td class="mute">${seen == null ? "—" : `${seen}h ago`}</td></tr>`;
+};
+const fableWeekRow = (r) =>
+  `<tr><td>${esc(String(r.account).slice(0, 8))}</td><td>${esc(r.week ? r.week.slice(0, 10) : "—")}</td><td class="n">${usd(r.fable_usd)}</td><td class="n">${used(r.used_at_reset)}</td>` +
+  `<td class="n">${esc(tok(r.spare_runs))} / ${esc(tok(r.routed_runs))} / ${esc(tok(r.unrouted_runs))}</td></tr>`;
+
+function renderFable(fable) {
+  if (!fable || fable.state === "nostore") return "";
+  const logins = fable.logins || [], rows = fable.rows || [];
+  if (!logins.length && !rows.length) return "";
+  const current = logins.length
+    ? `<h3>Current week</h3><div class="tw"><table class="tbl" aria-label="Fable by login, current week"><thead><tr><th>Login</th><th class="n">Fable used</th>` +
+      `<th class="n">weekly used</th><th>reset</th><th>last seen</th></tr></thead><tbody>${logins.map(loginRow).join("")}</tbody></table></div>`
+    : "";
+  const weeks = rows.length
+    ? `<h3>Past weeks</h3><div class="tw"><table class="tbl" aria-label="Fable by login and week"><thead><tr><th>Login</th><th>Week ends</th><th class="n">Fable $</th>` +
+      `<th class="n">used at reset</th><th class="n">spare / routed / unrouted runs</th></tr></thead><tbody>${rows.map(fableWeekRow).join("")}</tbody></table></div>`
+    : "";
+  return `<section class="card"><h2>Fable by login</h2>${current}${weeks}<p class="sub basis">${esc(fable.basis)}</p></section>`;
+}
+
 export function renderCost(model, view = {}) {
   const unranked = model?.route?.unranked;
   const miss = model?.route?.haikuMiss;
@@ -95,7 +124,7 @@ export function renderCost(model, view = {}) {
     : "";
   const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
-  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "") + gapNote(model);
+  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
 }
 
 function gapNote(model) {

@@ -1047,7 +1047,6 @@ scripts/luna/test-synth-input-check.sh	6
 scripts/luna/test-vault-stall-alert.sh	0
 scripts/luna/test-vault-stall-cadence.sh	54
 scripts/machine-setup/test-bootstrap.sh	0
-scripts/machine-setup/test-enable-i-have-adhd-always.sh	0
 scripts/machine-setup/test-install-code-kit-clis.sh	0
 scripts/machine-setup/test-install-plugins-autoupdate.sh	4
 scripts/machine-setup/test-install-plugins-diagnostics.sh	6
@@ -1521,4 +1520,3 @@ scripts/handover/chief-kit/test-tick-pool-close.sh	183
 scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
-scripts/mission-control/test-emergency-brake.sh	192
