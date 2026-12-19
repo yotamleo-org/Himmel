@@ -1287,5 +1287,19 @@ if [ "$AGY_LIVE" = 1 ]; then
 else
     echo "skip C16: needs Linux /proc and setsid"
 fi
+mk_nolib_tree() {
+    mkdir -p "$1" && (cd "$HOOKS/../.." && git ls-files -co --exclude-standard -z scripts | tar --null -T - -cf -) | tar -xf - -C "$1" \
+        && rm -f "$1/scripts/hooks/lib/t3-tool-call.sh"
+}
+NOLIB="$TMP/nolib"
+mk_nolib_tree "$NOLIB" || { echo "FAIL T-L setup: cannot build the temp tree"; FAIL=$((FAIL+1)); }
+HOOK_REAL="$HOOK"
+HOOK="$NOLIB/scripts/hooks/guard-t3-thread-tools.sh"
+run "T-L1: with the lib unreadable a wrapped T3 call is refused" 2 't3-tool-call-lib-missing' "$WR"
+run "T-L1b: with the lib unreadable a non-T3 MCP call exits 0" 0 - '{"tool_name":"mcp__context7__query-docs","tool_input":{"libraryId":"x"}}'
+run "T-L1c: with the lib unreadable a direct allowed T3 call keeps its verdict" 0 - "$(tc t3_thread_read '{"threadId":"T-maint"}')"
+run "T-L1c: with the lib unreadable a direct pull_request_merge keeps its t3-pr-route refusal" 2 't3-pr-route' "$(tc pull_request_merge '{"pullRequestUrl":"https://x/pull/1"}')"
+HOOK="$HOOK_REAL"
+
 echo "$((N-FAIL))/$N cases; failures=$FAIL"
 [ "$FAIL" = 0 ]

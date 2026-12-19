@@ -27,6 +27,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | code | launch | - | - | enable: typescript-lsp@claude-plugins-official, pyright-lsp@claude-plugins-official, code-simplifier@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh code)"` |
 | code-ui | launch | - | - | enable: playwright@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh code-ui)"` |
 | console-judge | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh console-judge)" --mcp-config "$(bash scripts/lanes/profile-settings.sh console-judge --mcp-config)" --strict-mcp-config` |
+| creative | launch | - | - | enable: domain-modeling@himmel, plannotator-effective-html@himmel, frontend-design@claude-plugins-official, ui-ux-pro-max@himmel, cook@himmel, impeccable@himmel, taste-skill-core@himmel, shadcn-mcp@himmel, builder-visual@himmel, unslop-ui@himmel, context7@claude-plugins-official, ai-image-prompts@himmel, higgsfield-skills@himmel, higgsfield-prompting@himmel, emilkowalski-skills@himmel, animejs-skills@himmel, gsap-skills@himmel, lottie-motion-design@himmel, motion-lexicon@himmel, playground@claude-plugins-official, threejs-skills@himmel, diagram-design@himmel, frontend-slides@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh creative)"` |
 | design | launch | - | - | enable: domain-modeling@himmel, plannotator-effective-html@himmel, frontend-design@claude-plugins-official, ui-ux-pro-max@himmel, cook@himmel, impeccable@himmel, taste-skill-core@himmel, shadcn-mcp@himmel, builder-visual@himmel, unslop-ui@himmel, context7@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design)"` |
 | design-3d | launch | - | - | enable: threejs-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-3d)"` |
 | design-a11y | launch | - | - | enable: platform-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-a11y)"` |
@@ -108,8 +109,8 @@ Overlaps found in the sources above. Nothing is pruned or changed here; a later 
 
 - `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
 - `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds Write.
-- `design`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
-- Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `creative`, `worker` — `creative` exists only in `scripts/t3/antigravity-profiles.json`.
+- `design`, `creative`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
+- Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.
 
 ## T3 provider instances and profile purposes
 
@@ -128,6 +129,7 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_code` | Claude | code | no | Interactive coding kit add-on |
 | `claudeAgent_code-ui` | Claude | code-ui | no | Playwright browser MCP add-on |
 | `claudeAgent_console-judge` | Claude | console-judge | no | Read-only PR judge & trust reviewer |
+| `claudeAgent_creative` | Claude | creative | yes | Art director: imagery, motion, 3D, diagrams & slides — NOT Minerva specs |
 | `claudeAgent_design` | Claude | design | yes | UI/UX & visual frontend only — NOT Minerva software specs |
 | `claudeAgent_design-3d` | Claude | design-3d | yes | Three.js & React Three Fiber 3D add-on — NOT Minerva specs |
 | `claudeAgent_design-a11y` | Claude | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
