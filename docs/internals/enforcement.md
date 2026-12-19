@@ -3314,7 +3314,7 @@ rules, each a deny (exit 2): instances (with its own-settings, harness-registry
 and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
 and `bad-tool-call`:
 
-- **Antigravity `tool_call` wrapper (`bad-tool-call`).** Antigravity calls a
+- **`tool_call` wrapper, every harness (`bad-tool-call`).** An agent can call a
   deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
   "arguments": {...}}`. The guard reads the real tool from `tool_input.name` and
   judges it with `tool_input.arguments` exactly as a direct call to that tool, so
@@ -3325,6 +3325,17 @@ and `bad-tool-call`:
   known T3 tool (the list in the hook; `tool_call` itself is not in it) or not
   made of `[a-z0-9_]`, or whose `arguments` is present (an absent or `null` one counts as `{}`) and not a plain object (one holding a `_wrapper` key included), denies
   under `bad-tool-call`. Denies, never allows, on anything it cannot read.
+  The wrapper is read by `scripts/hooks/lib/t3-tool-call.sh`, which the guards
+  source only on a wrapped call. The same rule holds in Claude, Codex and
+  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Four guards read the wrapped
+  name: `guard-t3-thread-tools.sh`, `guard-t3-route.sh`,
+  `block-t3code-unwatch-open-pr.sh` and `mcp-policy.sh`. An unreadable wrapper
+  or a missing lib denies in thread-tools and the route guard (`ROUTE_GUARD_OK`
+  does not lift that deny); the unwatch guard and `mcp-policy.sh` defer to
+  thread-tools. Direct and non-T3 calls never load the lib. A launch sent through
+  the wrapper may carry only `name`, `arguments` and a string `toolSummary`
+  (Antigravity's note on every call); any other wrapper-level key denies. Put
+  every launch field inside `arguments`.
 
 - **Instances.** Every value under a key named `instanceId` or
   `providerInstanceId` (case and `_` ignored) anywhere in `tool_input` is judged,
