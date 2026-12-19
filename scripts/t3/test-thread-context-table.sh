@@ -997,6 +997,8 @@ on one --thread sa --json > "$work/one.json" 2> "$work/one.err"
 check TC16-one-row jq -e 'type == "object" and .thread_id == "sa" and .used_tokens == 63000 and .first_used_tokens == 41000
     and .turns == 3 and .context_known == 1' "$work/one.json"
 check TC16-no-title bash -c '! grep -qF "sub-chief" "$1"' _ "$work/one.json"
+on one --thread=sa --json > "$work/equals.json" 2> "$work/one.err"
+check TC16-thread-equals cmp "$work/one.json" "$work/equals.json"
 on one --thread nf --json > "$work/one.json" 2> "$work/one.err"
 check TC16-no-figure jq -e '.context_known == 0 and .used_tokens == null and .first_used_tokens == null and .turns == 1' "$work/one.json"
 on one --thread un --json > "$work/one.json" 2> "$work/one.err"
@@ -1011,5 +1013,9 @@ same TC16-not-with-counts "$?" 2
 on empty --thread sa --json > "$work/one.json" 2> "$work/one.err"
 same TC16-query-failed "$?:$(wc -c < "$work/one.json")" "2:0"
 same TC16-query-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
+
+T3_CTX_SQLITE3="echo" on one --thread sa --json > "$work/one.json" 2> "$work/one.err"
+same TC16-malformed-json "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-malformed-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
 
 exit "$fails"

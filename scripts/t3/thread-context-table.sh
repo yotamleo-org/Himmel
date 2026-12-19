@@ -117,7 +117,7 @@ ORDER BY t.updated_at DESC, t.thread_id
 """)
 
 
-def thread_row(thread):
+def thread_row(thread, gen_start):
     found = details(f"t.thread_id = {literal(thread)}")
     if not found:
         return None
@@ -126,10 +126,31 @@ def thread_row(thread):
     if row["provider_thread_id"]:
         pid = literal(row["provider_thread_id"])
         known = 1 if query(f"SELECT {known_col(pid)} AS known")[0]["known"] else 0
-        first = query(f"""SELECT payload_json ->> '$.tokenUsage.usedTokens' AS used FROM {TURNS}
-                          WHERE provider_thread_id = {pid} AND payload_json ->> '$.tokenUsage.usedTokens' IS NOT NULL
-                          ORDER BY ordinal LIMIT 1""")
-        first = first[0]["used"] if first else None
+        if gen_start is None:
+            first = query(f"""SELECT payload_json ->> '$.tokenUsage.usedTokens' AS used FROM {TURNS}
+                              WHERE provider_thread_id = {pid} AND payload_json ->> '$.tokenUsage.usedTokens' IS NOT NULL
+                              ORDER BY ordinal LIMIT 1""")
+            first = first[0]["used"] if first else None
+        else:
+            scope = query(f"""
+WITH turns AS (
+  SELECT ordinal, unixepoch(payload_json ->> '$.startedAt') AS started,
+         payload_json ->> '$.tokenUsage.usedTokens' AS used
+  FROM {TURNS} WHERE provider_thread_id = {pid}
+), generation AS (
+  SELECT * FROM turns WHERE ordinal >= (SELECT MIN(ordinal) FROM turns WHERE started >= {gen_start})
+)
+SELECT COUNT(*) AS turns, (SELECT COUNT(*) FROM turns) AS total,
+       (SELECT used FROM generation WHERE used IS NOT NULL ORDER BY ordinal LIMIT 1) AS first_used,
+       (SELECT started FROM turns ORDER BY ordinal DESC LIMIT 1) AS last_started
+FROM generation""")[0]
+            row["provider_turns"] = scope["total"]
+            row["turns"], first = scope["turns"], scope["first_used"]
+            if not row["turns"]:
+                if scope["total"] and scope["last_started"] is None:
+                    row["turns"] = 1
+                else:
+                    known = 0
     row.pop("title")
     row.update(used_tokens=row["used_tokens"] if known else None, first_used_tokens=first,
                context_known=known, settled=bool(row["settled"]))
@@ -1042,16 +1063,20 @@ def main():
     parser.add_argument("--proof-strata", action="store_true")
     parser.add_argument("--per-thread", action="store_true")
     parser.add_argument("--thread")
+    parser.add_argument("--gen-start", type=int, metavar="EPOCH")
     args = parser.parse_args(sys.argv[3:])
+    if args.gen_start is not None and (args.thread is None or args.gen_start < 0):
+        parser.error("--gen-start requires --thread and a nonnegative epoch")
     if args.thread is not None:
-        others = [a for a in sys.argv[3:] if a.startswith("--") and a not in ("--thread", "--json")]
+        others = [a for a in sys.argv[3:] if a.startswith("--")
+                  and a.partition("=")[0] not in ("--thread", "--json", "--gen-start")]
         if not args.json or others or not ID.fullmatch(args.thread):
-            parser.error("--thread takes an id and --json only")
+            parser.error("--thread takes an id, --json and optional --gen-start")
         if not shutil.which(sqlite) or not db.is_file():
             return 3
         try:
-            row = thread_row(args.thread)
-        except subprocess.CalledProcessError:
+            row = thread_row(args.thread, args.gen_start)
+        except (subprocess.CalledProcessError, ValueError):
             print("thread-context-table: SQLite query failed for --thread", file=sys.stderr)
             return 2
         if row is None:

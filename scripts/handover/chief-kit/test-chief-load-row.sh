@@ -525,16 +525,21 @@ check "the schema 3 keys come after every schema 2 key" "$(jq -r 'keys_unsorted 
 rc=0; turn sc-a 1 "$gs" 10 --close >/dev/null 2>&1 || rc=$?
 check "a second --close appends nothing and leaves no live file (exit 0)" "$rc $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ') $(test -e "$sclive" && echo kept || echo gone)" "0 1 gone"
 gs2=$(( $(date +%s) - 3600 ))
+addturn pa 4 20000
 turn sc-a 2 "$gs2" 2 >/dev/null 2>&1
+addturn pa 5 35000
 turn sc-a 2 "$gs2" 8 >/dev/null 2>&1
 jq --argjson g "$gs2" '.last_call = $g + 1200 | .worker_seconds = 2400' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
 rc=0; turn sc-a 2 "$gs2" 8 --close >/dev/null 2>&1 || rc=$?
 check "generation 2 of the same thread gets its own row (exit 0, two rows)" "$rc $(jq -r '.shift' "$TB/chief-load.jsonl" | tr '\n' ' ')" "0 t3:sc-a#gen1 t3:sc-a#gen2 "
+check "untimed turns on the same provider count from generation 2's first checkpoint" \
+    "$(jq -c 'select(.gen == 2) | [.ctx_start, .ctx_end, .runs]' "$TB/chief-load.jsonl")" '[20000,35000,2]'
 check "workers_mean is time-weighted: 2 for 20 minutes, then 8 for 40, is 6, not the mean of the ends" "$(jq -r 'select(.gen == 2) | (.workers_mean >= 5.95 and .workers_mean <= 6.05) and .workers_start == 2 and .workers_peak == 8 and .workers_end == 8' "$TB/chief-load.jsonl")" "true"
 check "a provider with no figure prints ctx=- known=0" "$(turn sc-n 1 "$gs" 3 2>/dev/null)" "ctx=- known=0 turns=1"
 turn sc-n 1 "$gs" 3 --close >/dev/null 2>&1
 check "its close row has null context, never 0, and real hours, runs and workers" "$(jq -c 'select(.shift == "t3:sc-n#gen1") | [.context_known, .ctx_start, .ctx_end, .ctx_peak, .runs, (.workers_mean == 3), (.hours > 0.9)]' "$TB/chief-load.jsonl")" '[0,null,null,null,1,true,true]'
 gs3=$(( $(date +%s) - 10800 ))
+addturn pa 6 70000
 turn sc-a 3 "$gs3" 4 >/dev/null 2>&1
 rows_before="$(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')"
 rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
@@ -544,19 +549,34 @@ jq --argjson t "$stale" '.last_call = $t | .worker_seconds = ($t - .gen_start) *
 rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
 check "the bucket-wide checkpoint closes a per-thread live file 2 hours stale, closed_by pulse, ended at its last call (exit 0)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(jq -c 'select(.shift == "t3:sc-a#gen3") | [.closed_by, (.hours > 0.9 and .hours < 1.0)]' "$TB/chief-load.jsonl")" '0 gone ["pulse",true]'
 check "the bucket-wide checkpoint still writes its own live file" "$(test -f "$TB/chief-load-live.json" && echo file || echo none)" "file"
-addturn pa 4 60000
-check "a turn resumes the pulse-closed generation" "$(turn sc-a 3 "$gs3" 2 2>/dev/null)" "ctx=60000 known=1 turns=4"
+addturn pa 7 60000
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    WHERE provider_turn_id = 'pa7';"
+check "a timestamped turn resumes the pulse-closed generation after an untimed turn" "$(turn sc-a 3 "$gs3" 2 2>/dev/null)" "ctx=60000 known=1 turns=2"
 rc=0
 turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
 turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
 check "the resumed close and retry succeed and leave no live file" "$rc $(test -e "$sclive" && echo kept || echo gone)" "0 gone"
 check "a resumed close and retry preserve the earlier peak and all turns exactly once" \
-    "$(jq -sc '[.[] | select(.gen == 3) | [.closed_by, .runs, .ctx_end, .ctx_peak, .workers_start, .workers_end]]' "$TB/chief-load.jsonl")" \
-    '[["pulse",3,70000,70000,4,4],["close",4,60000,70000,4,2]]'
+    "$(jq -sc '[.[] | select(.gen == 3) | [.closed_by, .runs, .ctx_start, .ctx_end, .ctx_peak, .workers_start, .workers_end]]' "$TB/chief-load.jsonl")" \
+    '[["pulse",1,70000,70000,70000,4,4],["close",2,70000,60000,70000,4,2]]'
 check "the last worker count carries through the idle interval" \
     "$(jq -r 'select(.gen == 3 and .closed_by == "close") | .workers_mean > 3.99 and .workers_mean <= 4' "$TB/chief-load.jsonl")" "true"
 check "the report counts only the resumed close for generation 3" \
     "$(python3 "$HERE/chief-load-report.py" "$TB" | grep '^shift t3:sc-a#gen3' | awk '{print $10}')" "60000"
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', datetime($gs - 1, 'unixepoch'))
+    WHERE provider_thread_id = 'px';"
+check "a new generation with no turns does not inherit context" "$(turn ch-x 2 "$gs" 2 2>/dev/null)" "ctx=- known=0 turns=0"
+addturn px 2 22000
+addturn px 3 33000
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', strftime('%Y-%m-%dT%H:%M:%fZ', $gs + ordinal - 2, 'unixepoch'))
+    WHERE provider_thread_id = 'px' AND ordinal >= 2;"
+turn ch-x 2 "$gs" 2 --close >/dev/null 2>&1
+check "the generation includes the turn at its start and later turns, even between checkpoints" \
+    "$(jq -c 'select(.shift == "t3:ch-x#gen2") | [.ctx_start, .ctx_end, .runs]' "$TB/chief-load.jsonl")" '[22000,33000,2]'
 rc=0; turn sc-a 4 "$(( $(date +%s) + 3600 ))" 2 >/dev/null 2>&1 || rc=$?
 check "a future generation start is rejected without creating live state" "$rc $(test -e "$sclive" && echo kept || echo gone)" "2 gone"
 for bad in "--workers 3" "--close" "--thread sc-a --gen 1 --gen-start $gs --role boss --slots 1 --workers 1" \

@@ -640,7 +640,8 @@ def is_num(v):
 
 def read_context(tid):
     try:
-        done = subprocess.run(["env", "T3_CTX_DB=" + t3_db, "bash", context_reader, "--thread", tid, "--json"],
+        done = subprocess.run(["env", "T3_CTX_DB=" + t3_db, "bash", context_reader, "--thread", tid, "--json",
+                               "--gen-start", str(gen_start)],
                               capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, type(e).__name__
@@ -686,6 +687,8 @@ def resume_pulse(state):
     for field in ("workers_start", "workers_peak", "workers_end", "ctx_start", "ctx_peak", "ctx_end",
                   "context_known", "provider"):
         state[field] = latest[field]
+    if "turn_base" in latest:
+        state["turn_base"] = latest["turn_base"]
     state.update(gen_start=start, last_call=last, turns=latest["runs"], supersedes=latest["shift"],
                  resume_key="%s#resume%d" % (key, last),
                  worker_seconds=latest.get("worker_seconds", latest["workers_mean"] * (last - start)))
@@ -708,6 +711,8 @@ def close_generation(state, closed_by):
                    closed_by=closed_by)
         if closed_by == "pulse":
             row["worker_seconds"] = state["worker_seconds"]
+            if "turn_base" in state:
+                row["turn_base"] = state["turn_base"]
         if "supersedes" in state:
             row["supersedes"] = state["supersedes"]
         return row
@@ -748,7 +753,13 @@ def checkpoint_turn(now, row, why):
         print("chief-load-row: no context read for %s (%s)" % (thread, why), file=sys.stderr)
     else:
         known, used = (1 if row.get("context_known") else 0), row.get("used_tokens")
-        state.update(provider=row.get("driver"), turns=row.get("turns"), context_known=known)
+        turns = row.get("turns")
+        if "provider_turns" in row:
+            total = row["provider_turns"]
+            base = total - turns
+            state["turn_base"] = min(base, state.get("turn_base", base))
+            turns = total - state["turn_base"]
+        state.update(provider=row.get("driver"), turns=turns, context_known=known)
         if known and is_num(used):
             first = row.get("first_used_tokens")
             if state["ctx_start"] is None:
