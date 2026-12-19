@@ -21,7 +21,7 @@ echo "== the registry's creative profile"
 n="$(node scripts/lanes/plugin-profiles.mjs creative 2>&1 | jq '[.enabledPlugins[] | select(.)] | length' 2>/dev/null)"
 echo "creative resolves to ${n:-no} enabled plugins"
 echo "== dry run over a settings file that already carries claudeAgent_creative"
-out="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w/disk" bash "$gen" --dry-run --only claudeAgent_creative --settings-file "$s" 2>&1)"
+out="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w/disk" HIMMEL_TEST_FIXTURE=1 bash "$gen" --dry-run --only claudeAgent_creative --settings-file "$s" 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^[-+ ]+"(claudeAgent[A-Za-z0-9_.-]*)": \{|"launchArgs"' | sed -E "s#--settings [^ \"]*/#--settings <launch-profiles>/#"
 echo "instance_narrow list: $(grep '^claudeAgent' <<<"$out" | tr '\n' ' ')"
