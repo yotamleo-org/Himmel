@@ -915,3 +915,13 @@ test('antigravity pools: the lane is open while either pool has headroom and eac
   assert.equal(at('ADMIT', undefined)[0], 'funded');
   assert.equal(at('EMPTY', undefined)[0], 'unknown', 'a spent pool beside an unreadable one is not a closed lane');
 });
+
+test('antigravity pools: the design, creative and chief threads read the antigravity-t3 lane verdict they delegate to', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const at = (gemini, third) => {
+    const s = runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': gemini, 'Claude and GPT models': third }), { probeGemini: true });
+    return ['antigravity-t3', 'antigravity-t3-design', 'antigravity-t3-creative', 'antigravity-t3-chief'].map((id) => s.get(id)?.guardState);
+  };
+  assert.deepEqual(at('EMPTY', 'ADMIT'), ['funded', 'funded', 'funded', 'funded'], 'a spent Gemini pool fails over for the delegating threads too');
+  assert.deepEqual(at('EMPTY', 'EMPTY'), ['spent', 'spent', 'spent', 'spent']);
+});

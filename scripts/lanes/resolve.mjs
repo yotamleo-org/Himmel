@@ -383,6 +383,12 @@ function geminiBanks(repoRoot, env, registry, run) {
       if (POOL_GROUP[bank]) banks.set(m.id, poolOf(bank));
     }
   }
+  const base = banks.get('antigravity-t3');
+  if (base) {
+    for (const lane of registry.lanes ?? []) {
+      if (lane.id.startsWith('antigravity-t3-') && lane.class === 't3-thread' && !lane.provider) banks.set(lane.id, base);
+    }
+  }
   return banks;
 }
 

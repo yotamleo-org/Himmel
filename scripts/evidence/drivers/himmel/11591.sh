@@ -68,7 +68,7 @@ echo "$out" | grep -qx 'no exclusion: model claude-opus-5-5' || fail "control: w
 
 echo "2. a spent pool refuses only its models and the lane fails over to the other pool"
 out="$(node "$w/pools.mjs" "$tree" 2>&1)" || { echo "$out"; fail "the bank status did not run"; }
-indent() { while IFS= read -r l; do echo "   $l "; done; }; indent <<<"$out"
+indent <<<"$out"
 echo "$out" | grep -qx 'gemini spent: antigravity-t3=funded gemini-4-neon=spent claude-opus-5-5=funded' || fail "a spent Gemini pool did not fail over to the third-party pool"
 echo "$out" | grep -qx 'third-party spent: antigravity-t3=funded gemini-4-neon=funded claude-opus-5-5=spent' || fail "a spent third-party pool closed the Gemini models"
 echo "$out" | grep -qx 'both spent: antigravity-t3=spent gemini-4-neon=spent claude-opus-5-5=spent' || fail "both pools spent did not close the lane"
