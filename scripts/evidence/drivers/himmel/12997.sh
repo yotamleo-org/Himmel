@@ -12,7 +12,7 @@ hook="$PWD/scripts/hooks/block-edit-live-settings.sh"
 
 base=""
 for _try in 1 2 3 4 5 6 7 8; do
-    base="$(mktemp -d "${TMPDIR:-/tmp}/ev12997.XXXXXX")" || fail "no scratch dir" # prim-ok: the evidence sandbox runs this driver alone, without scripts/lib/prim.sh
+    base="$(mktemp -d "${TMPDIR:?}/ev12997.XXXXXX")" || fail "no scratch dir" # prim-ok: the evidence sandbox runs this driver alone, without scripts/lib/prim.sh
     case "$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')" in
         *tee*) rmdir "$base"; base="" ;;
         *) break ;;

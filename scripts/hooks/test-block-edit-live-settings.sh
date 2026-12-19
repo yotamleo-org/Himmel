@@ -360,8 +360,8 @@ assert_rc "71 cat >> other file with settings.json in a quoted heredoc body allo
     "$(bash_rc_of "$PRIMARY" "cat >> /tmp/doc.md <<'EOF'
 - avoided .claude/settings.json
 EOF")"
-assert_rc "71t tee /tmp/doc.md with settings.json in a quoted heredoc body allows" "$HD_ALLOW" \
-    "$(bash_rc_of "$PRIMARY" "tee /tmp/doc.md <<'EOF'
+assert_rc "71t tee /scratch/doc.md with settings.json in a quoted heredoc body allows" "$HD_ALLOW" \
+    "$(bash_rc_of "$PRIMARY" "tee /scratch/doc.md <<'EOF'
 - avoided .claude/settings.json
 EOF")"
 MSG71=$(jq -n --arg cmd "sh <<'EOF'
@@ -3023,20 +3023,20 @@ cp /tmp/x @H@/$'.cla'ude/sett$'ings'.json
 echo x > @H@/.claude/settings.json; sort -t$'\t' /tmp/y
 ROWS
 rows_both 12997 "$HD_ALLOW" "a tee heredoc to a scratch file that only names a settings path allows (denies without shfmt)" <<'ROWS'
-tee /tmp/claude-1000/x/scratchpad/e.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
-tee -a /tmp/claude-1000/x/scratchpad/e.md <<'EOT'\nx = '.claude/settings.json'\nEOT
+tee /scratch/e.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee -a /scratch/e.md <<'EOT'\nx = '.claude/settings.json'\nEOT
 ROWS
 rows_both 12997 0 "ls and a python filter that only name a settings path allow" <<'ROWS'
 ls -la @P@/.claude/settings.json
 ls @H@/.claude/settings.local.json && git status
 python3 -I -c "w=['settings.json']; print(w)"
-cat /tmp/claude-1000/x/scratchpad/prs.json | python3 -I -c "import sys;w=['.claude/settings.json'];print([p for p in sys.stdin if any(x in p for x in w)])"
+cat /scratch/prs.json | python3 -I -c "import sys;w=['.claude/settings.json'];print([p for p in sys.stdin if any(x in p for x in w)])"
 ROWS
 rows_both 13003 2 "controls: a tee heredoc, ls redirect, chained cp or python write onto a live settings file still denies" <<'ROWS'
 tee @P@/.claude/settings.json <<'EOT'\n{}\nEOT
 tee -a @H@/.claude/settings.json <<'EOT'\n{}\nEOT
 ls @P@/.claude/settings.json > @P@/.claude/settings.json
-ls @P@/.claude/settings.json && cp /tmp/x @P@/.claude/settings.json
+ls @P@/.claude/settings.json && cp /scratch/x @P@/.claude/settings.json
 python3 -I -c "w=['@P@/.claude/settings.json'];open(w[0],'w').write('{}')"
 python3 -I -c "import sys;w='@P@/.claude/settings.json';sys.stdout.write('x');open(w,'w')"
 python3 -I -c "w=['@P@/.claude/settings.json'];exec('x')"
