@@ -37,7 +37,7 @@ case "$runner" in
         (cd "$CP" && sh -c "$steps") || rc=$?
         ;;
     podman)
-        podman run --rm --network=none -v "$CP:/src:Z" -w /src -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local "$IMAGE" \
+        podman run --rm --network=none -v "$CP:/src:z" -w /src -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local "$IMAGE" \
             sh -c "$steps" || rc=$?
         ;;
 esac

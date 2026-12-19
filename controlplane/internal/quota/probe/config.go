@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"sort"
 )
 
@@ -26,7 +27,10 @@ type Provider struct {
 	Bank      string `json:"bank"`
 	Transport string `json:"transport"`
 	URL       string `json:"url"`
-	TimeoutMS int    `json:"timeout_ms"`
+	// Method is GET (the default) or POST; only a POST carries Body, as JSON.
+	Method    string          `json:"method"`
+	Body      json.RawMessage `json:"body"`
+	TimeoutMS int             `json:"timeout_ms"`
 }
 
 // Config is the validated providers.json table.
@@ -71,6 +75,16 @@ func LoadConfig(data []byte) (*Config, error) {
 		case TransportHTTP:
 			if p.URL == "" {
 				return nil, fmt.Errorf("probe config: %s is http with no url", id)
+			}
+			switch p.Method {
+			case "":
+				p.Method = http.MethodGet
+			case http.MethodGet, http.MethodPost:
+			default:
+				return nil, fmt.Errorf("probe config: %s method %q unsupported", id, p.Method)
+			}
+			if p.Method != http.MethodPost && len(p.Body) != 0 {
+				return nil, fmt.Errorf("probe config: %s has a body without POST", id)
 			}
 		default:
 			return nil, fmt.Errorf("probe config: %s transport %q unknown", id, p.Transport)

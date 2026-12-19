@@ -30,6 +30,8 @@
       "bank": "antigravity-gemini",
       "transport": "http",
       "url": "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
+      "method": "POST",
+      "body": {},
       "timeout_ms": 15000
     }
   }

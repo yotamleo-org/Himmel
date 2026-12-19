@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -40,9 +41,16 @@ func (c *Config) ProbeHTTP(ctx context.Context, id string, doer Doer, auth Auth,
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.URL, nil)
+	var reqBody io.Reader
+	if len(p.Body) != 0 {
+		reqBody = bytes.NewReader(p.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, p.Method, p.URL, reqBody)
 	if err != nil {
 		return s.failAll(p, ReasonTransport, now), nil
+	}
+	if reqBody != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if auth != nil {
 		if err := auth.Authorize(ctx, id, req); err != nil {

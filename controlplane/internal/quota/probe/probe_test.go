@@ -62,6 +62,8 @@ func TestConfigValidation(t *testing.T) {
 		"timeout big":   strings.Replace(good, `"timeout_ms": 5000`, `"timeout_ms": 600000`, 1),
 		"no bank":       strings.Replace(good, `"bank": "codex"`, `"bank": ""`, 1),
 		"http no url":   strings.Replace(good, `"url": "https://openrouter.ai/api/v1/credits"`, `"url": ""`, 1),
+		"bad method":    strings.Replace(good, `"method": "POST"`, `"method": "PUT"`, 1),
+		"body on get":   strings.Replace(good, `"method": "POST",`, ``, 1),
 		"bad transport": strings.Replace(good, `"transport": "stream"`, `"transport": "pigeon"`, 1),
 		"no parser":     strings.Replace(good, `"codex"`, `"codexx"`, 1),
 	}
@@ -216,6 +218,29 @@ func TestOpenRouter(t *testing.T) {
 	wantUnknown(t, one(t, run(`{"data":{"total_credits":1}}`), WindowCredit), ReasonMissing)
 	wantUnknown(t, one(t, run(`{"data":null}`), WindowCredit), ReasonMissing)
 	wantUnknown(t, one(t, run(`nope`), WindowCredit), ReasonMalformed)
+}
+
+func TestHTTPRequestShape(t *testing.T) {
+	c := cfg(t)
+	send := func(id string) *http.Request {
+		d := &fakeDoer{status: 200, body: "{}"}
+		if _, err := c.ProbeHTTP(context.Background(), id, d, nil, 5); err != nil {
+			t.Fatal(err)
+		}
+		return d.got
+	}
+	r := send("gemini")
+	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || r.Body == nil {
+		t.Fatalf("gemini request %s %v", r.Method, r.Header)
+	}
+	if b, err := io.ReadAll(r.Body); err != nil || string(b) != "{}" {
+		t.Fatalf("gemini body %q %v", b, err)
+	}
+	for _, id := range []string{"claude-usage", "openrouter"} {
+		if r := send(id); r.Method != http.MethodGet || r.Body != nil || r.Header.Get("Content-Type") != "" {
+			t.Fatalf("%s request %s %v", id, r.Method, r.Header)
+		}
+	}
 }
 
 func TestGemini(t *testing.T) {
