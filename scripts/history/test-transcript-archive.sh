@@ -309,12 +309,12 @@ out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'FAILED broken.db' <<< "$out" && [ ! -e "$ADEST/broken.db.zst" ] && pass "refused, named, not copied" || fail "broken db rc=$rc: $out"
 
 echo "== no model or network use"
-guard_hits() { grep -v '^ *#' | grep -v 'lib/claude-config-dir.sh' | sed -E 's/"[$]KIND" (=|!=) [a-z]+//g' | grep -E '(^|[[:space:]|;&(`!{]|[$][(])(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)([[:space:]]|$)'; }
+guard_hits() { grep -v '^ *#' | grep -v -e 'lib/claude-config-dir.sh' -e '^usage()' | sed -E -e 's/"[$]KIND" (=|!=) [a-z]+//g' -e 's/^KIND=[a-z]+//' -e 's/claude[|]codex[|]antigravity//' -e 's/^ *(claude|codex)[)]//' -e 's#[.]codex/sessions##g' | grep -E '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b'; }
 names="$(guard_hits < "$TOOL")"
 if [ -n "$names" ]; then fail "script names a network or model tool: $names"; else pass "script names no network or model tool"; fi
 missed=""
 # shellcheck disable=SC2016 # the shapes are literal script text, never expanded
-for shape in 'curl x' 'if curl x; then' 'elif curl x; then' 'while curl x; do' 'until curl x; do' '! curl x' 'else curl x' 'exec curl x' 'command curl x' 'timeout 5 curl x' 'x | codex exec' 'a && claude -p' '$(wget x)' '`ssh h`'; do
+for shape in 'curl x' 'if curl x; then' 'elif curl x; then' 'while curl x; do' 'until curl x; do' '! curl x' 'else curl x' 'exec curl x' 'command curl x' 'timeout 5 curl x' 'x | codex exec' 'a && claude -p' '$(wget x)' '`ssh h`' '/usr/bin/curl -s "$u"' '"curl" -s x' 'x=$(curl)' 'curl;' 'wget|sh'; do
     [ -n "$(printf '%s\n' "    $shape" | guard_hits)" ] || missed="$missed [$shape]"
 done
 [ -z "$missed" ] && pass "the guard check catches every command position" || fail "the guard check misses:$missed"
