@@ -368,7 +368,9 @@ def producer(name, inputs, tmp):
                 if ticket.get('control') == 'not-required':
                     valid &= 'mutant' not in ticket
                 else:
-                    valid &= (ticket['before'] == {'exit': 1, 'claim': 'fails'}
+                    before = ({'exit': 0, 'claim': 'holds'} if ticket.get('class') == 'refactor'
+                              else {'exit': 1, 'claim': 'fails'})
+                    valid &= (ticket['before'] == before
                               and ticket['control'] == 'passed' and ticket['mutant'] == {'exit': 1, 'claim': 'fails'})
     if not valid:
         raise ValueError(f'invalid {name} proof, rerun the producer')

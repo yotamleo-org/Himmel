@@ -181,6 +181,16 @@ red 'policy.*ticket' --ticket-file "$d/drafts/$JIRA_PROJECT_KEY-43.md"
 printf 'feat: [%s] check details\n' "$key" >"$title"
 run
 run --verify
+cp "$driver" "$d/fix-driver"
+sed 's/^# verify: fix$/# verify: refactor/' "$d/fix-driver" >"$driver"
+commit
+printf 'refactor: [%s] check details\n' "$key" >"$title"
+run
+run --verify
+cp "$d/fix-driver" "$driver"
+commit
+printf 'feat: [%s] check details\n' "$key" >"$title"
+run
 cp "$a/scripts/ci/verify-pr-evidence.sh" "$d/original"
 sed "s/report\['tickets'\] = tickets/&; tickets[keys[0]]['reason'] = 'wrong'/" "$d/original" >"$a/scripts/ci/verify-pr-evidence.sh"
 red 'invalid.*verify-pr-evidence'

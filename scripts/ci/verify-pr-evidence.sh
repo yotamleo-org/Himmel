@@ -129,6 +129,7 @@ def fold(key, ticket, entry):
     reason = '; '.join(entry.get('reasons') or [])
     sides = entry.get('sides') or {}
     ticket['driver'] = entry.get('driver')
+    ticket['class'] = entry.get('cls')
     for name, label in (('before', 'before'), ('after1', 'after'), ('mutant', 'mutant')):
         side = sides.get(name)
         if side and side.get('exit') is not None:
