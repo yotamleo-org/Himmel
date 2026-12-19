@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The provider auth rules allow one sign-in account per provider, keep API-key accounts uncapped, and map every health state to a rollup and usable flag.
-# not-shown: Go execution, a real provider CLI, keyring, control.db or signer, and the darwin and arm64 builds. The package's own Go tests cover sign-in, key staging and the import boundary.
+# not-shown: Go execution, a real provider CLI, key store, control.db or signer, and the darwin and arm64 builds. The package's own Go tests cover sign-in, key staging and the import boundary.
 # mutate: controlplane/internal/auth/rules.json:2
 set -uo pipefail
 
