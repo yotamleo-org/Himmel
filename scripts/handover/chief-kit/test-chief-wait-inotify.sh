@@ -128,7 +128,31 @@ check "(sample) an inbox line wakes the waiter while a 30 s sample is in flight"
 check "(sample) within 5 s" "1" "$([ "$took" -le 5 ] && echo 1 || echo 0)"
 check "(sample) exit code 0" "0" "$rc"
 stop_waiter "$WPID"
+start "$I" "$WORK/slow2.out"
+sleep 1.5
+printf 'again\n' >> "$I"
+wait_exit "$WPID" 80
+check "(sample) a second waiter on the same inbox is woken the same way" "WAKE telegram" "$(grep '^WAKE ' "$WORK/slow2.out" | head -n 1)"
+check "(sample) the first wake left no file behind" "0" "$(find "$(dirname "$I")" -name '*.sample-tick' | grep -c .)"
+stop_waiter "$WPID"
 rm -f "$STUB/tick.sleep"
+
+I="$(new_inbox duty)"
+mkdir -p "$WORK/duty"
+printf '# chief\n\n## Results\n' > "$WORK/duty/chief.md"
+printf '{"schema":1,"workers":[],"watch":[]}\n' > "$WORK/duty/chief.fleet.json"
+cat > "$STUB/duty.sh" <<'EOF'
+#!/usr/bin/env bash
+sleep 4
+touch "$STUB/duty.done"
+EOF
+rm -f "$STUB/duty.done"
+CHIEF_WAIT_DUTY_CMD="$STUB/duty.sh" start "$I" "$WORK/duty.out" --doc "$WORK/duty/chief.md" --workers-from "$WORK/duty/chief.fleet.json"
+sleep 2
+printf 'hello\n' >> "$I"
+wait_exit "$WPID" 150
+check "(duty) an inbox line during the duty sweep does not abort it" "yes" "$([ -f "$STUB/duty.done" ] && echo yes || echo no)"
+stop_waiter "$WPID"
 
 HEAD40="$(printf 'a%.0s' $(seq 1 40))"
 NOW_TS="$(date +%s)"

@@ -1019,16 +1019,16 @@ stoppable() {
     shift 2
     "$@" > "$out" 2> "$err" 9>&- &
     child_pid=$!
-    if [ "$BASHPID" = "$$" ] && [ "${CHIEF_WAIT_SAMPLE_WATCH:-1}" = 1 ] && [ -n "${inbox:-}" ]; then
-        local ticks=0 tick_fifo="$hb_file.sample-tick"
-        if mkfifo "$tick_fifo" 2>/dev/null; then
+    if [ "${sample_watch:-}" = 1 ] && [ "$BASHPID" = "$$" ] && [ "${CHIEF_WAIT_SAMPLE_WATCH:-1}" = 1 ] && [ -n "${inbox:-}" ]; then
+        local ticks=0 tick_fd
+        if exec {tick_fd}<> <(:); then
             while kill -0 "$child_pid" 2>/dev/null; do
-                read -r -t 0.1 _ <> "$tick_fifo" 9>&-
+                read -r -t 0.1 -u "$tick_fd" _
                 ticks=$((ticks + 1))
                 [ $((ticks % 10)) -eq 0 ] || continue
-                sample_wake_check && break
+                sample_wake_check
             done
-            rm -f "$tick_fifo"
+            exec {tick_fd}<&-
         fi
     fi
     wait "$child_pid"; rc=$?
@@ -1435,7 +1435,7 @@ sample() {
     local f v raw bank rc owed_n t0 t1 extract
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
-    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
+    sample_watch=1 stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
     raw="$(<"$hb_file.tickout")"
     tick_stamp; t1="$ts"
     tick_log_add "$rc" "$t0" "$t1"
