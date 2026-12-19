@@ -78,7 +78,7 @@ if side == 'mutant' and case == 'held': refuse('claim-mismatch')
 (out / 'frames').mkdir(parents=True, exist_ok=True)
 for path in ('transcript.txt','final.txt','frames/00001.txt'):
     (out / path).write_text('sk' + '-' + 'a'*24 if case == path else 'safe')
-opened = b'' if case == 'empty' else b'feature.sh\n'
+opened = b'' if case == 'empty' else os.environ.get('OPENED', 'feature.sh').encode() + b'\n'
 (out / 'opened.txt').write_bytes(opened)
 claim = opts['--expect']
 driver = 'scripts/evidence/drivers/himmel/' + opts['--ticket'].split('-')[1] + '.sh'
@@ -225,6 +225,29 @@ title.write_text(f'feat: [{key}] [{other}] check both')
 shutil.copyfile(proof, work / (other + '.md'))
 run()
 assert scans.read_text() == '11' and len(calls()) == 8
+def no_mutant_case(branch, ttype, header, edit, opened='feature.sh'):
+    git('switch', '-qc', branch, base)
+    title.write_text(ttype + ': [' + key + '] no mutant needed')
+    edit()
+    driver.parent.mkdir(parents=True, exist_ok=True)
+    driver.write_text('# evidence: demo\n# not-shown: production\n# verify: ' + header + '\n')
+    head = commit()
+    log.write_text('')
+    p = sp.run(['bash', tool, '--base', base, '--head', head, '--title-file', title,
+                '--proof-dir', work, '--out', out], capture_output=True, text=True, env=dict(os.environ, CASE='', OPENED=opened))
+    data = json.loads(receipt.read_bytes())
+    assert p.returncode == 0 and data['status'] == 'passed', (branch, p.stderr, data)
+    assert data['tickets'][key]['control'] == 'not-required' and 'mutant' not in data['tickets'][key], data
+    assert not any('mutant' in c for c in calls()), calls()
+    print('ok', branch, flush=True)
+
+def edit_data():
+    Path('conf').mkdir(exist_ok=True)
+    Path('conf/data.json').write_text('{}')
+
+no_mutant_case('data-driver', 'chore', 'data', edit_data, 'conf/data.json')
+no_mutant_case('deletions-only-refactor', 'refactor', 'refactor', lambda: Path('feature.sh').unlink())
+git('switch', '-q', 'topic')
 old = receipt.read_bytes()
 lock = os.open(out, os.O_DIRECTORY)
 fcntl.flock(lock, fcntl.LOCK_EX)

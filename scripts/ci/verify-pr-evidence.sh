@@ -141,7 +141,7 @@ def fold(key, ticket, entry):
             category = 'tool'
         fail(category if category in remedy else 'tool', f'{key} {reason}')
     ticket['opened_hash'] = entry.get('opened_hash')
-    ticket['control'] = 'passed' if 'mutant' in sides else 'absent'
+    ticket['control'] = 'passed' if 'mutant' in sides else 'not-required'
 
 
 def rehearse(scratch):
@@ -174,9 +174,6 @@ def rehearse(scratch):
     for key, ticket in tickets.items():
         if ticket['decision'] == 'required':
             fold(key, ticket, entries[key])
-    if any(t.get('control') == 'absent' for t in tickets.values()):
-        report['status'] = 'pending'
-        fail('control', 'absent')
 
 
 try:

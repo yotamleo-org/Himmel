@@ -437,6 +437,29 @@ has "decide-unreadable-mirror-exit-3: the readable key is still decided" "$OUT" 
 check "decide-unreadable-mirror-exit-3: exits 3" "$RC" "3"
 check "decide-writes-nothing: no receipt and no cache entry" "$(find "$R/.git/evidence" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 check "decide-writes-nothing: and no shim call" "$(calls)" "0"
+
+echo "--- unread-never-cached"
+fix_pr "" fix "scripts/x/run.sh:1"
+clear_stub
+side before '{"refuse": "timeout"}'
+vrun --profile prepublish
+check "unread-never-cached: a timeout side is unread" "$(printf '%s' "$OUT" | awk '{print $3 " " $5}')" "unread timeout"
+check "unread-never-cached: and writes no receipt" "$(ls "$R/.git/evidence/receipts" 2>/dev/null | wc -l | tr -d ' ')" "0"
+rm -f "${STUB_DIR:?}"/*; : > "$STUB_LOG"
+vrun --profile prepublish
+check "unread-never-cached: the next run records again and passes" "$(printf '%s' "$OUT" | awk '{print $3}')" "pass"
+check "unread-never-cached: sides ran on the next run" "$([ "$(calls)" -ge 3 ] && echo yes)" "yes"
+
+echo "--- ready-missing-mirror"
+fix_pr "" fix "scripts/x/run.sh:1"
+clear_stub
+EMPTY_MIRROR="$SUITE/no-mirror"; mkdir -p "$EMPTY_MIRROR"
+OUT="$(HIMMEL_JIRA_MIRROR="$EMPTY_MIRROR" python3 -I "$R/scripts/evidence/verify.py" --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --names "$NAMES" --anchor "$R" --profile ready 2>&1)"; RC=$?
+check "ready-missing-mirror: a mirrorless host judges by running the driver" "$(printf '%s' "$OUT" | awk '{print $3}')" "pass"
+check "ready-missing-mirror: and ran the sides" "$([ "$(calls)" -ge 3 ] && echo yes)" "yes"
+clear_stub
+OUT="$(HIMMEL_JIRA_MIRROR="$EMPTY_MIRROR" python3 -I "$R/scripts/evidence/verify.py" --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --names "$NAMES" --anchor "$R" --profile prepublish 2>&1)"; RC=$?
+check "ready-missing-mirror: prepublish still refuses a missing mirror" "$(printf '%s' "$OUT" | awk '{print $3 " " $5}')" "unread mirror-unreadable"
 vrun --profile prepublish
 proof "Evidence: none (class: host-tool; paths: scripts/x/) — needs a host service"
 clear_stub

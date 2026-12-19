@@ -363,10 +363,13 @@ def producer(name, inputs, tmp):
                 driver = f'scripts/evidence/drivers/{project}/{number}.sh'
                 valid &= (ticket['decision'] == 'required' and driver in inputs['drivers']
                           and ticket['driver'] == inputs['drivers'][driver]
-                          and ticket['before'] == {'exit': 1, 'claim': 'fails'}
                           and ticket['after'] == {'exit': 0, 'claim': 'holds'}
-                          and ticket['control'] == 'passed' and ticket['mutant'] == {'exit': 1, 'claim': 'fails'}
                           and bool(re.fullmatch('[a-f0-9]{64}', ticket['opened_hash'])))
+                if ticket.get('control') == 'not-required':
+                    valid &= 'mutant' not in ticket
+                else:
+                    valid &= (ticket['before'] == {'exit': 1, 'claim': 'fails'}
+                              and ticket['control'] == 'passed' and ticket['mutant'] == {'exit': 1, 'claim': 'fails'})
     if not valid:
         raise ValueError(f'invalid {name} proof, rerun the producer')
     return data

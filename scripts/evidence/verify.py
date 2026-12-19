@@ -417,8 +417,13 @@ class Verifier(object):
     def decide(self, key, changed):
         if not changed or any((not p.strip()) or re.search(r'[\x00-\x1f]', p) for p in changed):
             raise Unreadable('decision-unreadable')
-        proof = self.proof_of(key)
         body = ('\n'.join(changed) + '\n').encode('utf-8', 'surrogateescape')
+        try:
+            proof = self.proof_of(key)
+        except Unreadable as e:
+            if e.word != 'mirror-unreadable' or self.profile != 'ready' or self.a.proof_dir:
+                raise
+            return 'required', 'required', sha256(b'mirror-absent\0' + body)
         with tempfile.TemporaryDirectory(dir=self.scratch_dir()) as w:
             pf, cf = os.path.join(w, 'proof'), os.path.join(w, 'changed')
             with open(pf, 'wb') as f:
@@ -480,6 +485,8 @@ class Verifier(object):
             return None
         rec = self.read_signed(os.path.join(rdir, rid + '.json'))
         if rec is None or rec.get('schema') != SCHEMA or rec.get('receipt_id') != rid:
+            return None
+        if rec.get('verdict') not in ('pass', 'fail'):
             return None
         if rec.get('key') != key_fields or rec.get('toolchain') != tool or rec.get('decision_input_sha256') != input_hash:
             return None
@@ -865,7 +872,7 @@ class Verifier(object):
         res['opened_sha'] = first_after.opened_sha if first_after is not None else None
         if res.get('mismatch'):
             res['detail'] = (res['detail'][:-1] + '; receipt-mismatch)') if res['detail'].endswith(')') else (res['detail'] + ' (receipt-mismatch)')
-        if not replay:
+        if not replay and res['verdict'] in ('pass', 'fail'):
             reasons = list(res['reasons']) + (['receipt-mismatch'] if res.get('mismatch') else [])
             rec = dict(schema=SCHEMA, receipt_id=rid, key=keyf, toolchain=tool, decision_input_sha256=ih, ticket=key,
                        driver_path=path, touched=touched, grandfathered=not touched, decision='required',
