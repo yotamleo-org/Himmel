@@ -35,7 +35,7 @@ if [ ! -f "$INSTALLER" ]; then
     printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
     exit 1
 fi
-out="$(bash "$INSTALLER" --check 2>&1)"; rc=$?
+out="$(bash "$INSTALLER" --global --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ ! -f "$HOME/.gemini/config/hooks.json" ]; then
     ok "--check exits 0 without writing ~/.gemini/config/hooks.json"
 else
@@ -43,7 +43,7 @@ else
 fi
 
 echo "== 2. Apply installs T3 Antigravity backstop + ~/.gemini mirror =="
-out="$(bash "$INSTALLER" 2>&1)"; rc=$?
+out="$(bash "$INSTALLER" --global 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "installer apply exits 0"; else bad "installer apply failed (rc=$rc out=$out)"; fi
 
 PRIMARY="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
@@ -67,7 +67,7 @@ else
 fi
 
 echo "== 3. Idempotent re-run =="
-out2="$(bash "$INSTALLER" 2>&1)"; rc2=$?
+out2="$(bash "$INSTALLER" --global 2>&1)"; rc2=$?
 if [ "$rc2" -eq 0 ] && grep -q "UNCHANGED" <<<"$out2"; then
     ok "second run is idempotent (UNCHANGED)"
 else
@@ -78,7 +78,7 @@ echo "== 4. Installed backstop command fences a hookless non-himmel repo =="
 WT_T3="$TMP/wt-t3home"
 WT_HASH="$WT_T3/userdata/providers/antigravity/wt123"
 mkdir -p "$WT_HASH/config"
-T3CODE_HOME="$WT_T3" HIMMEL_PRIMARY_ROOT="$REPO" bash "$INSTALLER" >/dev/null
+T3CODE_HOME="$WT_T3" HIMMEL_PRIMARY_ROOT="$REPO" bash "$INSTALLER" --global >/dev/null
 CMD="$(jq -r '.["himmel-antigravity-backstop"].PreToolUse[0].hooks[0].command' "$WT_HASH/config/hooks.json")"
 POST_MATCHER="$(jq -r '.["himmel-antigravity-backstop"].PostToolUse[0].matcher' "$WT_HASH/config/hooks.json")"
 if [ "$POST_MATCHER" = "*" ]; then
@@ -109,7 +109,7 @@ fi
 
 echo "== 5. Symlinked target refused fail-closed =="
 ln -sf "$TMP/evil.json" "$HOME/.gemini/config/hooks.json"
-out_sym="$(bash "$INSTALLER" 2>&1)"; rc_sym=$?
+out_sym="$(bash "$INSTALLER" --global 2>&1)"; rc_sym=$?
 if [ "$rc_sym" -ne 0 ] && [ ! -e "$TMP/evil.json" ]; then
     ok "refuses symlinked hooks.json without writing target"
 else
@@ -131,7 +131,7 @@ STUB
 git -C "$RUN_ROOT" init -q -b main
 cp "$REPO/.agents/hooks.json" "$RUN_ROOT/.agents/hooks.json"
 mkdir -p "$TMP/once-home"
-HOME="$TMP/once-home" T3CODE_HOME="$RUN_T3" HIMMEL_PRIMARY_ROOT="$RUN_ROOT" bash "$INSTALLER" >/dev/null 2>&1; install_rc=$?
+HOME="$TMP/once-home" T3CODE_HOME="$RUN_T3" HIMMEL_PRIMARY_ROOT="$RUN_ROOT" bash "$INSTALLER" --global >/dev/null 2>&1; install_rc=$?
 if [ "$install_rc" -eq 0 ] && jq -e '[.[] | .PreToolUse[0].hooks[0].command | contains("antigravity-hook-adapter.sh")] | any' "$RUN_HASH/config/hooks.json" >/dev/null 2>&1 \
     && cmp -s "$REPO/.agents/hooks.json" "$RUN_ROOT/.agents/hooks.json"; then
     ok "the installer registered its backstop beside the project hook file"
@@ -164,6 +164,79 @@ if [ "$chains2" -eq 1 ] && [ "$(grep -c '^chain c1$' "$RUN_LOG")" -eq "$chains" 
     ok "a distinct tool call id still runs the chain, and the first call is not rerun"
 else
     bad "a distinct tool call ran the chain $chains2 time(s), want 1"
+fi
+
+echo "== 7. Default is vanilla: no opt-in writes nothing global =="
+V="$TMP/vanilla"
+VP="$V/t3/userdata/providers/antigravity"
+. "$REPO/scripts/lib/sha256-bin.sh"; BARE_HEX="$(printf %s antigravity | sha256_hex "$@")"
+mkdir -p "$V/home/.himmel" "$VP/$BARE_HEX/config" "$VP/prof222/config"
+printf '{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]}}\n' > "$VP/$BARE_HEX/config/hooks.json"
+has_key() { jq -e 'has("himmel-antigravity-backstop")' "$1" >/dev/null 2>&1; }
+out_v="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_v=$?
+if [ "$rc_v" -eq 0 ] && [ ! -e "$V/home/.gemini" ] && [ ! -e "$VP/prof222/config/hooks.json" ] \
+    && ! has_key "$VP/$BARE_HEX/config/hooks.json" && grep -q "opt-in" <<<"$out_v"; then
+    ok "default run exits 0, writes no ~/.gemini and no provider home, and says it is opt-in"
+else
+    bad "default run wrote a global backstop or lacked the opt-in note (rc=$rc_v out=$out_v)"
+fi
+
+echo "== 8. --home wires exactly the named home, never the global scope =="
+out_h="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --home "$VP/prof222" 2>&1)"; rc_h=$?
+if [ "$rc_h" -eq 0 ] && has_key "$VP/prof222/config/hooks.json" && [ ! -e "$V/home/.gemini" ] \
+    && ! has_key "$VP/$BARE_HEX/config/hooks.json"; then
+    ok "--home wires the profile home and leaves ~/.gemini and the other provider home vanilla"
+else
+    bad "--home leaked beyond the named home (rc=$rc_h out=$out_h)"
+fi
+
+echo "== 9. --enable-global opts in durably; a plain run then keeps it wired =="
+rm -f "$VP/prof222/config/hooks.json"
+out_e="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --enable-global 2>&1)"; rc_e=$?
+MARKER="$V/home/.himmel/agy-global-backstop"
+if [ "$rc_e" -eq 0 ] && [ -f "$MARKER" ] && has_key "$V/home/.gemini/config/hooks.json" \
+    && has_key "$VP/$BARE_HEX/config/hooks.json"; then
+    ok "--enable-global writes the opt-in marker and wires ~/.gemini and the provider homes"
+else
+    bad "--enable-global did not opt in (rc=$rc_e out=$out_e)"
+fi
+rm -f "$V/home/.gemini/config/hooks.json"
+HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" >/dev/null 2>&1
+if has_key "$V/home/.gemini/config/hooks.json"; then
+    ok "with the marker present a plain run (himmel-update) installs the global backstop"
+else
+    bad "a plain run ignored the opt-in marker"
+fi
+
+echo "== 10. --disable-global removes only Himmel's entry and the marker =="
+printf '{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]},"himmel-antigravity-backstop":{"Stop":[]}}\n' > "$V/home/.gemini/config/hooks.json"
+out_d="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --disable-global 2>&1)"; rc_d=$?
+if [ "$rc_d" -eq 0 ] && [ ! -e "$MARKER" ] && ! has_key "$V/home/.gemini/config/hooks.json" \
+    && jq -e '.["custom-user-hook"].Stop[0].command == "true"' "$V/home/.gemini/config/hooks.json" >/dev/null 2>&1 \
+    && ! has_key "$VP/$BARE_HEX/config/hooks.json" \
+    && jq -e '.["custom-user-hook"].Stop[0].command == "true"' "$VP/$BARE_HEX/config/hooks.json" >/dev/null 2>&1; then
+    ok "--disable-global removes the marker and only Himmel's key, keeping the user's hook"
+else
+    bad "--disable-global clobbered or left Himmel's entry (rc=$rc_d out=$out_d)"
+fi
+printf '{"himmel-antigravity-backstop":{}}\n' > "$V/home/.gemini/config/hooks.json"
+HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --disable-global >/dev/null 2>&1
+if [ ! -e "$V/home/.gemini/config/hooks.json" ]; then
+    ok "a hooks.json holding only Himmel's entry is removed, leaving the home vanilla"
+else
+    bad "an emptied hooks.json was left behind"
+fi
+HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" >/dev/null 2>&1
+if [ ! -e "$V/home/.gemini/config/hooks.json" ]; then
+    ok "after opting out a plain run is vanilla again"
+else
+    bad "a plain run re-wired the global backstop after opt-out"
+fi
+HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --home "$VP/prof222" >/dev/null 2>&1
+if has_key "$VP/prof222/config/hooks.json"; then
+    ok "a profile home stays wired through the opt-out"
+else
+    bad "the profile home lost its backstop"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# evidence: a plain Antigravity backstop install leaves a bare Antigravity and the .gemini home vanilla, a Himmel profile home stays wired, and the global backstop is opt-in and removable without touching the user's own hooks.
+# not-shown: a live Antigravity session or T3 Code, which the sandbox has neither, and macOS
+# billed-exempt: the driver runs the installer against a scratch HOME and T3 home; no model call is made
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+command -v jq >/dev/null 2>&1 || fail "jq is not on PATH"
+inst="$PWD/scripts/antigravity/install-antigravity-backstop.sh"
+[ -f "$inst" ] || fail "the installer is absent at this commit"
+
+w="$(mktemp -d "${HOME:?}/ev-12595.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+export HOME="$w/home" T3CODE_HOME="$w/t3" HIMMEL_CONFIG_DIR="$w/conf"
+unset HIMMEL_PRIMARY_ROOT
+u="$T3CODE_HOME/userdata"; agy="$u/providers"; agy="$agy/antigravity"
+bare="$agy/$(printf '%s' antigravity | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+prof="$agy/profilehome"
+mkdir -p "$HIMMEL_CONFIG_DIR" "$HOME" "$bare/config" "$prof/config" || fail "fixture folders"
+user_hook='{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]}}'
+printf '%s\n' "$user_hook" >"$bare/config/hooks.json"
+
+bad=""
+# shellcheck disable=SC2329
+has_key() { jq -e 'has("himmel-antigravity-backstop")' "$1" >/dev/null 2>&1; }
+user_kept() { jq -e '.["custom-user-hook"].Stop[0].command == "true"' "$1" >/dev/null 2>&1; }
+step() {
+    local label="$1" want="$2" got="$3"
+    echo "$label -> $got (expected $want)"
+    [ "$got" = "$want" ] || bad="$bad [$label]"
+}
+yn() { if "$@"; then echo wired; else echo vanilla; fi; }
+
+echo "a plain run, as himmel-update makes it"
+bash "$inst" >"$w/plain.out" 2>&1
+step "bare antigravity home" vanilla "$(yn has_key "$bare/config/hooks.json")"
+step "the .gemini home/config/hooks.json" vanilla "$(if [ -e "$HOME/.gemini/config/hooks.json" ]; then echo wired; else echo vanilla; fi)"
+step "profile home config/hooks.json" vanilla "$(if [ -e "$prof/config/hooks.json" ]; then echo wired; else echo vanilla; fi)"
+
+echo "a profile home named with --home"
+bash "$inst" --home "$prof" >"$w/home.out" 2>&1
+step "profile home" wired "$(yn has_key "$prof/config/hooks.json")"
+step "bare antigravity home" vanilla "$(yn has_key "$bare/config/hooks.json")"
+
+echo "opting in, then out"
+bash "$inst" --enable-global >"$w/enable.out" 2>&1
+step "the .gemini home after --enable-global" wired "$(yn has_key "$HOME/.gemini/config/hooks.json")"
+bash "$inst" --disable-global >"$w/disable.out" 2>&1
+step "the .gemini home after --disable-global" vanilla "$(yn has_key "$HOME/.gemini/config/hooks.json")"
+step "bare home after --disable-global" vanilla "$(yn has_key "$bare/config/hooks.json")"
+step "the user's own hook in the bare home" kept "$(if user_kept "$bare/config/hooks.json"; then echo kept; else echo lost; fi)"
+step "profile home after --disable-global" wired "$(yn has_key "$prof/config/hooks.json")"
+
+if [ -z "$bad" ]; then
+    echo "EVIDENCE-CLAIM holds"
+    exit 0
+fi
+echo "EVIDENCE-CLAIM fails:$bad"
+exit 1

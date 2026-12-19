@@ -154,8 +154,9 @@ For `antigravity_design` that is `.../0a26fb5900d14a0aec6070688e23bf158dc4097e27
 
 `--apply` touches these paths in that home and nothing else:
 
-- `config/hooks.json`, through `scripts/antigravity/install-antigravity-backstop.sh` (that installer
-  also writes `~/.gemini/config/hooks.json` and every other provider home's `config/hooks.json`);
+- `config/hooks.json`, through `scripts/antigravity/install-antigravity-backstop.sh --home <home>`
+  (the installer wires that one home; it writes no bare, `~/.gemini` or other provider home, see
+  "The global backstop is opt-in");
 - `antigravity-acp/` (created mode 700 when missing) and `antigravity-acp/antigravity-oauth-token`, a
   symlink to the bare `antigravity` home's token (see "The login");
 - `config/skills.json`, a regular file (mode 600) written by atomic rename;
@@ -164,6 +165,23 @@ For `antigravity_design` that is `.../0a26fb5900d14a0aec6070688e23bf158dc4097e27
 
 The home is created mode 700 if missing. A pinned skill that is not cached is fetched with `git fetch`,
 so an offline `--apply` exits 2.
+
+## The global backstop is opt-in
+
+Antigravity outside Himmel stays vanilla. A plain `install-antigravity-backstop.sh` run (the one
+`himmel-update` makes) wires nothing global: it prints `SKIPPED` and exits 0. The profile homes
+(`antigravity_chief`, `antigravity_worker` and every other registry profile) are always wired, because
+`--apply` passes `--home <home>` for exactly that home.
+
+| Command | Effect |
+|---|---|
+| `install-antigravity-backstop.sh --home <dir>` | wires `<dir>/config/hooks.json` only |
+| `install-antigravity-backstop.sh --enable-global` | writes the marker `~/.himmel/agy-global-backstop` (under `HIMMEL_CONFIG_DIR`), then wires `~/.gemini/config/hooks.json` and every provider home; later plain runs and `himmel-update` keep it wired |
+| `install-antigravity-backstop.sh --global` | the same wiring for this run only, with no marker |
+| `install-antigravity-backstop.sh --disable-global` | removes the marker and only the `himmel-antigravity-backstop` key from `~/.gemini/config/hooks.json` and the bare `antigravity` home; a file left empty is deleted, any other hook stays; profile homes are untouched |
+
+`--check` and `--dry-run` write nothing in any mode. An existing machine that already carries the global
+entry keeps it until `--disable-global` runs; `himmel-update` never removes it.
 
 ## The login
 

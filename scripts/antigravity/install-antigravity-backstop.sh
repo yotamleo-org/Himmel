@@ -13,19 +13,41 @@ fi
 chokepoint_seam_guard scripts/antigravity/install-antigravity-backstop.sh || exit 96
 
 DRY_RUN=0
-for arg in "$@"; do
-    case "$arg" in
+GLOBAL=0
+ENABLE=0
+DISABLE=0
+HOMES=()
+usage() {
+    printf 'usage: install-antigravity-backstop.sh [--check|--dry-run] [--home <dir>]... [--global | --enable-global | --disable-global]\n'
+    printf '  --home <dir>      wire <dir>/config/hooks.json (a Himmel profile home); always allowed\n'
+    printf '  --global          this run only: also wire ~/.gemini and every provider home\n'
+    printf '  --enable-global   record the opt-in marker, then wire the global scope; later plain runs keep it wired\n'
+    printf '  --disable-global  drop the marker and remove only the Himmel entry from ~/.gemini and the bare antigravity home\n'
+    printf 'with none of the global flags and no marker, a plain run writes nothing global (vanilla by default)\n'
+}
+while [ $# -gt 0 ]; do
+    case "$1" in
         --check|--dry-run) DRY_RUN=1 ;;
-        -h|--help)
-            printf 'usage: install-antigravity-backstop.sh [--check|--dry-run]\n'
-            exit 0
+        --global) GLOBAL=1 ;;
+        --enable-global) ENABLE=1; GLOBAL=1 ;;
+        --disable-global) DISABLE=1 ;;
+        --home)
+            [ $# -ge 2 ] && [ -n "$2" ] || { printf 'install-antigravity-backstop: --home needs a directory\n' >&2; exit 2; }
+            HOMES+=("$2")
+            shift
             ;;
+        -h|--help) usage; exit 0 ;;
         *)
-            printf 'install-antigravity-backstop: unknown argument: %s\n' "$arg" >&2
+            printf 'install-antigravity-backstop: unknown argument: %s\n' "$1" >&2
             exit 2
             ;;
     esac
+    shift
 done
+if [ "$DISABLE" -eq 1 ] && { [ "$GLOBAL" -eq 1 ] || [ "${#HOMES[@]}" -gt 0 ]; }; then
+    printf 'install-antigravity-backstop: --disable-global takes no other scope flag\n' >&2
+    exit 2
+fi
 
 command -v jq >/dev/null 2>&1 || { printf 'install-antigravity-backstop: jq required\n' >&2; exit 1; }
 
@@ -129,9 +151,88 @@ install_target() {
     return 0
 }
 
+remove_target() {
+    local target="$1"
+    local dir parent rest
+    dir="$(dirname "$target")"
+    parent="$(dirname "$dir")"
+
+    if [ -L "$target" ] || [ -L "$dir" ] || [ -L "$parent" ]; then
+        printf 'install-antigravity-backstop: refusing symlink target or ancestor at %s\n' "$target" >&2
+        return 1
+    fi
+    if [ ! -f "$target" ]; then
+        printf 'ABSENT      : %s\n' "$target"
+        return 0
+    fi
+    if ! jq -e 'type == "object"' "$target" >/dev/null 2>&1; then
+        printf 'install-antigravity-backstop: malformed JSON object in %s\n' "$target" >&2
+        return 1
+    fi
+    if ! jq -e --arg k "$BACKSTOP_KEY" 'has($k)' "$target" >/dev/null 2>&1; then
+        printf 'UNCHANGED   : %s\n' "$target"
+        return 0
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf 'WOULD REMOVE: %s\n' "$target"
+        return 0
+    fi
+    rest="$(jq -S --arg k "$BACKSTOP_KEY" 'del(.[$k])' "$target")" || return 1
+    if [ "$rest" = "{}" ]; then
+        rm -f "$target" || return 1
+        rmdir "$dir" 2>/dev/null || true
+    else
+        printf '%s\n' "$rest" | atomic_write "$target" || return 1
+    fi
+    printf 'REMOVED     : %s\n' "$target"
+    return 0
+}
+
+BACKSTOP_KEY="himmel-antigravity-backstop"
+CONF_DIR="${HIMMEL_CONFIG_DIR:-$HOME/.himmel}"
+MARKER="$CONF_DIR/agy-global-backstop"
 T3_HOME="${T3CODE_HOME:-$HOME/.t3}"
 AGY_PROVIDERS_DIR="$T3_HOME/userdata/providers/antigravity"
 rc=0
+
+if [ "$DISABLE" -eq 1 ]; then
+    # shellcheck source=../lib/sha256-bin.sh
+    # shellcheck disable=SC1091
+    . "$SCRIPT_DIR/../lib/sha256-bin.sh" 2>/dev/null
+    [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; exit 1; }
+    bare_hex="$(printf '%s' antigravity | sha256_hex)" || exit 1
+    remove_target "$HOME/.gemini/config/hooks.json" || rc=1
+    remove_target "$AGY_PROVIDERS_DIR/$bare_hex/config/hooks.json" || rc=1
+    if [ "$DRY_RUN" -eq 1 ]; then
+        [ ! -e "$MARKER" ] || printf 'WOULD REMOVE: %s\n' "$MARKER"
+    elif [ -L "$MARKER" ]; then
+        printf 'install-antigravity-backstop: refusing symlink marker at %s\n' "$MARKER" >&2
+        rc=1
+    elif [ -e "$MARKER" ]; then
+        if rm -f "$MARKER"; then printf 'REMOVED     : %s\n' "$MARKER"; else rc=1; fi
+    fi
+    exit "$rc"
+fi
+
+[ ! -e "$MARKER" ] || GLOBAL=1
+
+for hdir in ${HOMES[@]+"${HOMES[@]}"}; do
+    install_target "$hdir/config/hooks.json" || rc=1
+done
+
+if [ "$GLOBAL" -eq 0 ]; then
+    [ "${#HOMES[@]}" -gt 0 ] || printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes\n'
+    exit "$rc"
+fi
+
+if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+    if [ -L "$MARKER" ] || [ -L "$CONF_DIR" ]; then
+        printf 'install-antigravity-backstop: refusing symlink marker or config dir at %s\n' "$MARKER" >&2
+        exit 1
+    fi
+    mkdir -p "$CONF_DIR" && : > "$MARKER" || exit 1
+    printf 'CHANGED     : %s\n' "$MARKER"
+fi
 
 if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
     shopt -s nullglob

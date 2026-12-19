@@ -416,6 +416,15 @@ A machine with the raw user-level wire, not the wrapped form, still guards every
 
 `bash scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
 
+## Antigravity stays vanilla outside himmel
+
+The install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
+or the bare T3 `antigravity` provider home). Only the himmel profile homes (`antigravity_chief`, `antigravity_worker`)
+carry the hooks. To opt in for every Antigravity session on the machine, run
+`bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
+`--disable-global`, which removes only himmel's entry and leaves your own hooks. Detail:
+[Antigravity profiles](../internals/t3-antigravity-profiles.md#the-global-backstop-is-opt-in).
+
 ## Lifecycle
 
 | You want to… | Run |
