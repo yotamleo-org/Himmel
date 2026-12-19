@@ -366,6 +366,15 @@ check "O14 a bad key name exits 2 before any call" bash -c '[ "$1" -eq 2 ] && [ 
 ARGS=(openrouter not_in_registry); fresh; out=$(vm_maintain VM_MAINTAIN_SSH= 2>&1); rc=$?
 check "O15 a VM with no registry ssh port exits 2 before any call" bash -c '[ "$1" -eq 2 ] && grep -q "no ssh port" <<<"$2" && [ ! -s "$3" ]' _ "$rc" "$out" "$LOG"
 
+ARGS=(openrouter ubuntu_new); fresh; mkhome "$WORK/home" live none
+out=$(vm_maintain VM_MAINTAIN_SSH= HIMMEL_VMS_JSON= HOME="$WORK/hosthome" PATH="$WORK/bin:$PATH" 2>&1); rc=$?
+pinned_ssh_check() {
+    local line; line=$(grep '^ssh ' "$LOG") && [ "$rc" -eq 0 ] \
+      && grep -qF -e "-o UserKnownHostsFile=$WORK/hosthome/.himmel/vm/known_hosts/ubuntu_new -o StrictHostKeyChecking=accept-new " <<<"$line" \
+      && ! grep -qF -e "StrictHostKeyChecking=no" <<<"$line" && ! grep -qF -e "/dev/null -o" <<<"$line"
+}
+check "O16 the ssh that carries the key pins the VM's own known_hosts (accept-new), never StrictHostKeyChecking=no or /dev/null" pinned_ssh_check
+
 echo "== usage =="
 ARGS=(); fresh; out=$(vm_maintain 2>&1); rc=$?
 check "U1 no verb exits 2 with the usage line" bash -c '[ "$1" -eq 2 ] && grep -q "usage: vm-maintain.sh" <<<"$2"' _ "$rc" "$out"

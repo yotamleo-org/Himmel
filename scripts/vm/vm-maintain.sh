@@ -59,6 +59,9 @@ CLAUDE_SHA="$(pin "$ROOT/scripts/machine-setup/installer-pins.sh" CLAUDE_LINUX_X
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || { echo "vm-maintain.sh: cannot source prim.sh" >&2; exit 2; }
 
+# shellcheck source=../lib/vm-ssh-opts.sh
+. "$ROOT/scripts/lib/vm-ssh-opts.sh" || { echo "vm-maintain.sh: cannot source vm-ssh-opts.sh" >&2; exit 2; }
+
 # shellcheck source=vm-lock.sh
 . "$HERE/vm-lock.sh" || { echo "vm-maintain.sh: cannot source vm-lock.sh" >&2; exit 2; }
 HAVE_LOCK=0
@@ -288,8 +291,10 @@ ssh_target() {
     user="$(jq -r --arg v "$VM" '.[$v].user // empty' "$reg" 2>/dev/null)"
     [ -n "$port" ] && [ -n "$user" ] \
         || { echo "vm-maintain.sh: no ssh port and user for '$VM' in scripts/lib/vms.json" >&2; exit 2; }
-    SSH=(ssh -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=no
-        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 "$user@127.0.0.1")
+    local -a hostkey
+    read -ra hostkey <<<"$(vm_ssh_opts "$port" "$user@127.0.0.1")"
+    SSH=(ssh -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -p "$port" -o BatchMode=yes "${hostkey[@]}"
+        -o LogLevel=ERROR -o ConnectTimeout=15 "$user@127.0.0.1")
 }
 
 cmd_openrouter() {
