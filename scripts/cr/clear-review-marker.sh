@@ -1699,6 +1699,8 @@ if [ "$marker_lane" = "full" ]; then
     esac
 fi
 
+[ "$marker_lane" != "full" ] || clear_basis="${clear_basis:-} comments=retired"
+
 reported_ids=" $(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write([...(j.blockingFiles||[]),...(j.unadjudicated||[])].map(r=>r.id).join(" "))})' 2>/dev/null) "
 gate_4c --check || prereq_gap=1
 

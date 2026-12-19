@@ -989,7 +989,10 @@ cm_finish() {
 }
 CM_ANCHOR_SELF=1
 
-cm_noaudit() { if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'comments='; then fail "$1: the audit line must not carry a comments= basis"; else pass; fi; }
+cm_noaudit() {
+    local log; log=$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)
+    if grepq "$log" -F 'comments=retired' && ! grepq "$log" -E 'comments=(ok|off)'; then pass; else fail "$1: the audit line must carry comments=retired and no row basis"; fi
+}
 
 cm_start; cm_finish "$_cm_ts"
 run_clear "$tmp" 0 "diff adds a code comment, no comments row → exit 0 (the comment-review gate is retired)"
