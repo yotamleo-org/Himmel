@@ -61,7 +61,7 @@ cmd_arm_disarm() {
                 if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would disable the timer and remove its units from $dir"; return 0; fi
                 "$sc" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true  # swallow-ok: an already-disabled timer still gets its files removed
                 rm -f "$dir/$UNIT_BASE.service" "$dir/$UNIT_BASE.timer" || return 4
-                "$sc" --user daemon-reload >/dev/null 2>&1 || true  # swallow-ok: no user manager means nothing is loaded
+                "$sc" --user daemon-reload >/dev/null 2>&1 || true  # t13b-ok: one-shot daemon-reload, no resident process # swallow-ok: no user manager means nothing is loaded
                 echo "periodic-state: disarmed"; return 0
             fi
             if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would install $UNIT_BASE.service and .timer in $dir and enable the timer"; return 0; fi
@@ -71,7 +71,7 @@ cmd_arm_disarm() {
                 t="$(render_unit "$UNITS/$UNIT_BASE.$f")" && [ -n "$t" ] || return 4
                 printf '%s' "$t" > "$dir/$UNIT_BASE.$f" || return 4
             done
-            "$sc" --user daemon-reload || { echo "periodic-state: systemctl --user daemon-reload failed" >&2; return 4; }
+            "$sc" --user daemon-reload || { echo "periodic-state: systemctl --user daemon-reload failed" >&2; return 4; }  # t13b-ok: one-shot daemon-reload, no resident process
             "$sc" --user enable --now "$UNIT_BASE.timer" || { echo "periodic-state: enabling the timer failed" >&2; return 4; }
             echo "periodic-state ARMED: timer in $dir" ;;
         Darwin)
@@ -89,7 +89,7 @@ cmd_arm_disarm() {
             t="$(render_unit "$UNITS/$PLIST_LABEL.plist")" && [ -n "$t" ] || return 4
             printf '%s' "$t" > "$dir/$PLIST_LABEL.plist" || return 4
             "$lc" bootout "gui/$(id -u)/$PLIST_LABEL" >/dev/null 2>&1 || true  # swallow-ok: re-arm replaces a loaded agent, none loaded is fine
-            "$lc" bootstrap "gui/$(id -u)" "$dir/$PLIST_LABEL.plist" || { echo "periodic-state: launchctl bootstrap failed" >&2; return 4; }
+            "$lc" bootstrap "gui/$(id -u)" "$dir/$PLIST_LABEL.plist" || { echo "periodic-state: launchctl bootstrap failed" >&2; return 4; }  # t13b-ok: one-shot launchctl bootstrap of the periodic agent
             echo "periodic-state ARMED: launchd agent in $dir" ;;
         *) echo "periodic-state: Linux and macOS only" >&2; return 2 ;;
     esac
