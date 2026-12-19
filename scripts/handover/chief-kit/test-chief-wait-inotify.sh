@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Promise: the waiter blocks on inotifywait when it exists (never a 1 s sleep loop), wakes on an inbox line within seconds even while a slow sample runs, and retires the REST pr-watch poll for an uncovered row only when CHIEF_WAIT_PR_WATCH_REST=0 and the poller is active.
+set -u
+[ "$(uname -s)" = Linux ] || { echo "SKIP: chief-wait.sh is Linux-only"; exit 0; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
+
+fails=0
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
+
+WORK="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/chief-wait-inotify.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
+
+STUB="$WORK/stub"; BIN="$WORK/bin"
+mkdir -p "$STUB" "$BIN"
+export STUB
+cat > "$STUB/tick.sh" <<'EOF'
+#!/usr/bin/env bash
+[ ! -f "$STUB/tick.sleep" ] || sleep "$(cat "$STUB/tick.sleep")"
+cat "$STUB/tick.line"
+EOF
+cat > "$STUB/bank.sh" <<'EOF'
+#!/usr/bin/env bash
+cat "$STUB/bank"
+EOF
+cat > "$STUB/no-op.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "$STUB/gh.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/gh.calls"
+case "$*" in
+    *reviews*) printf '[]\n' ;;
+    *) printf '{"head":{"sha":"%s"},"comments":1,"review_comments":0,"state":"open","merged":false}\n' "$(printf 'b%.0s' $(seq 1 40))" ;;
+esac
+EOF
+cat > "$BIN/inotifywait" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/inotify.calls"
+t=1
+while [ $# -gt 0 ]; do
+    case "$1" in -t) t="$2"; shift ;; -e) shift ;; -*) ;; *) [ -n "${first:-}" ] || first="$1" ;; esac
+    shift
+done
+size0="$(stat -c %s "$first")"  # gnu-ok: Linux-only suite
+n=0
+while [ "$n" -lt $((t * 10)) ]; do
+    [ "$(stat -c %s "$first")" = "$size0" ] || exit 0  # gnu-ok: Linux-only suite
+    sleep 0.1; n=$((n + 1))
+done
+exit 2
+EOF
+chmod +x "$STUB/gh.sh" "$BIN/inotifywait"
+export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
+export CHIEF_WAIT_INTERVAL=1000 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
+export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh" CHIEF_WAIT_BUDGET="$STUB/no-op.sh"
+export WAIT_SWEEP_CMD="$STUB/no-op.sh" WAIT_FOCUS_CMD="$STUB/no-op.sh"
+export CHIEF_WAIT_PAGE_CMD="$STUB/no-op.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
+export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" HIMMEL_CONFIG_DIR="$WORK/no-conf"
+export CHIEF_WAIT_GH="$STUB/gh.sh" CHIEF_WAIT_PR_WATCH_SEC=0
+export CP_STATE_DIR="$WORK/cp" PR_POLL_STATE_DIR="$WORK/pp"
+unset HIMMEL_FLAG_AUTO_GO HIMMEL_CP_TOKEN_FILE
+mkdir -p "$CP_STATE_DIR" "$PR_POLL_STATE_DIR"
+printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=quiet inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
+printf 'PROCEED\n' > "$STUB/bank"
+
+wait_exit() {
+    local n=0
+    while [ "$n" -lt "${2:-60}" ]; do
+        if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
+        sleep 0.1; n=$((n + 1))
+    done
+    rc=running
+}
+wait_file() {
+    local n=0
+    while [ "$n" -lt 80 ]; do
+        grep -qF -- "$2" "$1" 2>/dev/null && return 0
+        sleep 0.1; n=$((n + 1))
+    done
+    return 1
+}
+new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
+start() {
+    local inbox="$1" out="$2"; shift 2
+    bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
+    WPID=$!
+}
+stop_waiter() {
+    kill "$1" 2>/dev/null
+    local n=0
+    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    kill -KILL "$1" 2>/dev/null
+    wait "$1" 2>/dev/null
+}
+
+OLD_PATH="$PATH"
+
+I="$(new_inbox idle)"
+rm -f "$STUB/inotify.calls"
+PATH="$BIN:$OLD_PATH" start "$I" "$WORK/idle.out"
+wait_file "$STUB/inotify.calls" "$I" || fail "(inotify) the idle waiter never called inotifywait on the inbox"
+check "(inotify) the idle nap runs inotifywait on the inbox" "1" "$([ -f "$STUB/inotify.calls" ] && grep -qF -- "$I" "$STUB/inotify.calls" && echo 1 || echo 0)"
+printf 'hello\n' >> "$I"
+wait_exit "$WPID" 150
+check "(inotify) an inbox line still wakes the waiter" "WAKE telegram" "$(grep '^WAKE ' "$WORK/idle.out" | head -n 1)"
+stop_waiter "$WPID"
+
+I="$(new_inbox off)"
+rm -f "$STUB/inotify.calls"
+PATH="$BIN:$OLD_PATH" CHIEF_WAIT_INOTIFY=0 start "$I" "$WORK/off.out"
+sleep 2
+check "(inotify) CHIEF_WAIT_INOTIFY=0 never calls inotifywait" "0" "$([ -f "$STUB/inotify.calls" ] && wc -l < "$STUB/inotify.calls" | tr -d '[:space:]' || echo 0)"
+stop_waiter "$WPID"
+
+I="$(new_inbox slow)"
+printf '30\n' > "$STUB/tick.sleep"
+start "$I" "$WORK/slow.out"
+sleep 1.5
+printf 'hello\n' >> "$I"
+t0="$(date +%s)"
+wait_exit "$WPID" 80
+took=$(( $(date +%s) - t0 ))
+check "(sample) an inbox line wakes the waiter while a 30 s sample is in flight" "WAKE telegram" "$(grep '^WAKE ' "$WORK/slow.out" | head -n 1)"
+check "(sample) within 5 s" "1" "$([ "$took" -le 5 ] && echo 1 || echo 0)"
+check "(sample) exit code 0" "0" "$rc"
+stop_waiter "$WPID"
+rm -f "$STUB/tick.sleep"
+
+HEAD40="$(printf 'a%.0s' $(seq 1 40))"
+NOW_TS="$(date +%s)"
+fleet_watch() {
+    mkdir -p "$WORK/$1"
+    FD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$FD"
+    FW="$WORK/$1/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$FW"
+    FM="$WORK/$1/chief.fleet.json"
+    printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}],"watch":[{"pr":7,"head":"%s","comments":1,"reviews":0,"repo":"acme/other","state":"open"}]}\n' "$FW" "$HEAD40" > "$FM"
+    I="$(new_inbox "$1")"
+}
+register_active() {
+    printf '{"v":1,"chiefs":{"n1":{"nwo":"acme/app","mode":"native-waiter","inbox":"%s","state":"active","epoch":1,"press":"chief","primary":true,"token_sha256":"x"}}}\n' "$1" > "$CP_STATE_DIR/chief-target.json"
+}
+: > "$PR_POLL_STATE_DIR/enabled"
+printf '{"ts":%s,"cadence_s":60,"repos":["acme/app"]}\n' "$NOW_TS" > "$PR_POLL_STATE_DIR/heartbeat.json"
+printf '{"v":1,"open":{"acme/app":{"7":{"head":"%s","routed":"n1","routed_epoch":1}}}}\n' "$HEAD40" > "$PR_POLL_STATE_DIR/state.json"
+
+rm -f "$STUB/gh.calls"
+fleet_watch restdef; register_active "$I"
+start "$I" "$WORK/restdef.out" --doc "$FD" --workers-from "$FM"
+wait_exit "$WPID" 60
+check "(rest) by default an uncovered row is still polled" "WAKE pr-watch 7 repo=acme/other head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/restdef.out" | head -n 1)"
+stop_waiter "$WPID"
+
+rm -f "$STUB/gh.calls"
+fleet_watch restoff; register_active "$I"
+CHIEF_WAIT_PR_WATCH_REST=0 start "$I" "$WORK/restoff.out" --doc "$FD" --workers-from "$FM"
+sleep 3
+check "(rest) CHIEF_WAIT_PR_WATCH_REST=0 on an active poller makes no gh call" "0" "$([ -f "$STUB/gh.calls" ] && wc -l < "$STUB/gh.calls" | tr -d '[:space:]' || echo 0)"
+check "(rest) and does not wake" "0" "$(grep -c '^WAKE pr-watch' "$WORK/restoff.out")"
+stop_waiter "$WPID"
+
+if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failure(s)"; exit 1; fi

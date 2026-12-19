@@ -32,6 +32,7 @@ D="${d}/t3"
 mkdir -p "$D"
 key="$2"; thread="$3"; file="$4"
 printf '%s %s\\n' "$key" "$thread" >> "$D/attempts.log"
+printf '%s\\n' "\${T3_SEND_TIMEOUT:-}" >> "$D/timeout.log"
 [ -f "$D/sleep" ] && sleep "$(cat "$D/sleep")"
 [ -f "$D/hang-if" ] && grep -qF "$(cat "$D/hang-if")" "$file" && sleep 20
 mode=$(cat "$D/mode" 2>/dev/null || echo ok)
@@ -1008,6 +1009,32 @@ test('a frozen digest that hangs cannot starve a new p0: the main digest leaves 
   assert.ok(Date.now() - t < 3000, 'the hanging digest was not waited for');
   assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
   assert.doesNotMatch(landed(fx), /CI_RED/);
+});
+
+function sendTimeouts(fx) { try { return readFileSync(join(fx.d, 't3', 'timeout.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } }
+function conflictRun(fx) {
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 60);
+}
+
+test('a send is capped at 20 s by default and the cap reaches t3-send as its own timeout', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  conflictRun(fx);
+  assert.deepEqual(sendTimeouts(fx), ['15']);
+});
+
+test('PR_POLL_SEND_CAP_SEC moves the cap, and a stuck send is killed at it', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  fx.env.PR_POLL_SEND_CAP_SEC = '6';
+  mkdirSync(join(fx.d, 't3'), { recursive: true });
+  writeFileSync(join(fx.d, 't3', 'sleep'), '25');
+  const t = Date.now();
+  conflictRun(fx);
+  assert.ok(Date.now() - t < 20000, 'a 25 s send was waited for');
+  assert.deepEqual(sendTimeouts(fx), ['1']);
 });
 
 test('a healthy run budget still delivers the urgent p0 in the same run', () => {

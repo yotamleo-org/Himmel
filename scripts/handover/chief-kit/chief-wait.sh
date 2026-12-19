@@ -752,9 +752,13 @@ hb_file="$inbox.wait"
 key_file="$inbox.wait.state"
 interval="${CHIEF_WAIT_INTERVAL:-180}"
 poll="${CHIEF_WAIT_POLL_SEC:-1}"
-idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-1}"
+inotify_bin=""
+[ "${CHIEF_WAIT_INOTIFY:-1}" = 0 ] || inotify_bin="$(command -v inotifywait 2>/dev/null)" || inotify_bin=""  # swallow-ok: no inotifywait means the sleep-poll fallback
+idle_poll_default=1
+[ -z "$inotify_bin" ] || idle_poll_default=5
+idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-$idle_poll_default}"
 idle_poll_re='^([0-9]+\.?[0-9]*|\.[0-9]+)$'
-[[ $idle_poll =~ $idle_poll_re ]] || idle_poll=1
+[[ $idle_poll =~ $idle_poll_re ]] || idle_poll="$idle_poll_default"
 idle_runs="${CHIEF_WAIT_IDLE_PASSES:-10}"
 case "$idle_runs" in ''|0|*[!0-9]*) idle_runs=10 ;; esac
 awk -v a="$idle_poll" -v b="$poll" 'BEGIN { exit !(a + 0 > b + 0) }' || idle_poll="$poll"
@@ -1015,11 +1019,52 @@ stoppable() {
     shift 2
     "$@" > "$out" 2> "$err" 9>&- &
     child_pid=$!
+    if [ "$BASHPID" = "$$" ] && [ "${CHIEF_WAIT_SAMPLE_WATCH:-1}" = 1 ] && [ -n "${inbox:-}" ]; then
+        local ticks=0 tick_fifo="$hb_file.sample-tick"
+        if mkfifo "$tick_fifo" 2>/dev/null; then
+            while kill -0 "$child_pid" 2>/dev/null; do
+                read -r -t 0.1 _ <> "$tick_fifo" 9>&-
+                ticks=$((ticks + 1))
+                [ $((ticks % 10)) -eq 0 ] || continue
+                sample_wake_check && break
+            done
+            rm -f "$tick_fifo"
+        fi
+    fi
     wait "$child_pid"; rc=$?
     child_pid=""
     return "$rc"
 }
+sample_wake_check() {
+    local prc
+    bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; prc=$?
+    if [ "$prc" -eq 0 ]; then
+        child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
+        printf 'WAKE telegram\n'
+        bash "$HERE/inbox-follow.sh" --once "$inbox" 9>&- || { exit_reason='inbox-error'; exit 1; }
+        exit_reason='wake-telegram'; exit 0
+    fi
+    if cp_events_wake || cp_flag_wake; then
+        child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
+        exit_reason='wake-cp-pr'; exit 0
+    fi
+    return 1
+}
 nap() {
+    local nrc nap_paths
+    if [ -n "$inotify_bin" ]; then
+        case "$1" in ''|0|*[!0-9]*) ;; *)
+            nap_paths=("$inbox")
+            [ ! -d "$cp_events_dir" ] || nap_paths+=("$cp_events_dir")
+            [ ! -d "${cp_flag_file%/*}" ] || nap_paths+=("${cp_flag_file%/*}")
+            "$inotify_bin" -qq -t "$1" -e modify,create,close_write,moved_to "${nap_paths[@]}" >/dev/null 2>&1 9>&- &
+            child_pid=$!
+            wait "$child_pid"; nrc=$?
+            child_pid=""
+            [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || sleep "$1" 9>&-
+            return 0 ;;
+        esac
+    fi
     sleep "$1" 9>&- &
     child_pid=$!
     wait "$child_pid"
@@ -3712,6 +3757,7 @@ pr_watch_wake() {
             printf 'WAKE pr-watch %s%s head %s→%s\n' "$pr" "$repo_tag" "${head:0:7}" "${cp_cov_head:0:7}"
             return 0
         fi
+        [ "${CHIEF_WAIT_PR_WATCH_REST:-1}" != 0 ] || ! cp_inbox_active || continue
         pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
         rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"  # swallow-ok: an unparsed reply fails the checks below
@@ -4995,6 +5041,11 @@ while :; do
     idle_passes=$(( idle_passes + 1 ))
     if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] && [ "$idle_passes" -gt "$idle_runs" ]; then
         nap "$idle_poll"
+    elif [ -n "$inotify_bin" ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ]; then
+        nap_room=$(( next_tick - $(date +%s) ))
+        [ "$nap_room" -ge 1 ] || nap_room=1
+        [ "$nap_room" -le "${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}" ] || nap_room="${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}"
+        nap "$nap_room"
     else
         nap "$poll"
     fi

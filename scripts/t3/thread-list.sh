@@ -352,11 +352,36 @@ EOF
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
     trap 'rm -rf "$SHOWDIR"' EXIT
     WT=""
-    for id in $(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId'); do
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "${T3CMD[@]}" thread show "$id" --json > "$SHOWDIR/show" 2>/dev/null || continue
-        p="$(jq -r '.thread.worktreePath // empty' "$SHOWDIR/show" 2>/dev/null)"
-        [ -n "$p" ] && WT="$WT$id	$p
+    SEEN=" "
+    IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"
+    if [ -n "$IDS" ] && [ -f "$USERDATA/statev2.sqlite" ] && command -v sqlite3 >/dev/null 2>&1; then
+        INLIST="$(printf '%s\n' "$IDS" | sed "s/'/''/g; s/^/'/; s/\$/'/" | paste -sd, -)"
+        DBROWS="$(sqlite3 -readonly -cmd ".timeout 2000" -separator "$(printf '\t')" "$USERDATA/statev2.sqlite" \
+            "SELECT thread_id, coalesce(json_extract(payload_json, '\$.worktreePath'), '') FROM orchestration_v2_projection_threads WHERE thread_id IN ($INLIST)" 2>/dev/null)" || DBROWS=""
+        while IFS="$(printf '\t')" read -r id p; do
+            [ -n "$id" ] || continue
+            SEEN="$SEEN$id "
+            [ -n "$p" ] && WT="$WT$id	$p
 "
+        done <<EOF
+$DBROWS
+EOF
+    fi
+    n=0
+    for id in $IDS; do
+        case "$SEEN" in *" $id "*) continue ;; esac
+        n=$((n+1))
+        printf '%s\n' "$id" > "$SHOWDIR/id.$n"
+        { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "${T3CMD[@]}" thread show "$id" --json 2>/dev/null \
+            | jq -r '.thread.worktreePath // empty' 2>/dev/null > "$SHOWDIR/show.$n"; } &
+    done
+    wait
+    i=1
+    while [ "$i" -le "$n" ]; do
+        p="$(cat "$SHOWDIR/show.$i" 2>/dev/null)"
+        [ -n "$p" ] && WT="$WT$(cat "$SHOWDIR/id.$i")	$p
+"
+        i=$((i+1))
     done
 
     NOWT="$(printf '%s' "$LIST" | jq -r --arg wt "$WT" '

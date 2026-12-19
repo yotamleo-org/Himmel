@@ -58,6 +58,7 @@ export function config(env = process.env) {
   const cp = env.CP_STATE_DIR || join(home, '.himmel/state/cp');
   return {
     dir, cp, env,
+    sendCapSec: Math.max(6, Number(env.PR_POLL_SEND_CAP_SEC) || 20),
     state: join(dir, 'state.json'), heartbeat: join(dir, 'heartbeat.json'), enabled: join(dir, 'enabled'),
     ledger: join(dir, 'own-comments.tsv'), shadowLog: join(dir, 'shadow.log'), runLock: join(dir, 'run.lock'),
     t3failSeen: join(dir, 't3fail.seen'), outbox: join(dir, 'outbox'),
@@ -95,7 +96,7 @@ export function writeAtomic(path, text) {
 }
 
 export function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: 'utf8', timeout: Math.max(1, Math.round((opts.timeout || 60) * 1000)), input: opts.input, cwd: opts.cwd, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: 'utf8', timeout: Math.max(1, Math.round((opts.timeout || 60) * 1000)), input: opts.input, cwd: opts.cwd, env: opts.env ? { ...process.env, ...opts.env } : undefined, maxBuffer: 64 * 1024 * 1024 });
   return { rc: r.status === null ? 124 : r.status, out: r.stdout || '', err: r.stderr || '' };
 }
 
@@ -329,7 +330,7 @@ function sendT3(cfg, entry, key, msg, timeout) {
   mkdirSync(cfg.outbox, { recursive: true });
   const f = join(cfg.outbox, `${sha(key).slice(0, 24)}.txt`);
   writeAtomic(f, msg);
-  const r = run(cfg.t3send, ['--idempotency-key', key, entry.threadId, f], { timeout });
+  const r = run(cfg.t3send, ['--idempotency-key', key, entry.threadId, f], { timeout, env: { T3_SEND_TIMEOUT: String(Math.max(1, Math.floor(timeout) - 5)) } });
   if (r.rc === 0) { attempt(() => unlinkSync(f)); }
   return r.rc === 0;
 }
@@ -386,7 +387,7 @@ function deliverT3(cfg, st, id, entry, now, hb) {
       if (tl.rc === 124 && room(hold) < MIN_CALL_MS) return false;
       ok = !(state === 'missing' || state === 'settled' || state === 'unreadable');
       if (ok && room(hold) < MIN_CALL_MS) return false;
-      if (ok) ok = sendT3(cfg, entry, fl.key, fl.msg, Math.min(150, room(hold) / 1000));
+      if (ok) ok = sendT3(cfg, entry, fl.key, fl.msg, Math.min(cfg.sendCapSec, room(hold) / 1000));
     }
     attempted = true;
     if (!ok) { failed = true; return false; }
