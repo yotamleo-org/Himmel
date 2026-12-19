@@ -929,6 +929,7 @@ rm -rf "$root/$scope/specs"
 kit="$tmp/kit28"
 mkdir -p "$kit/scripts/handover/chief-kit" "$kit/scripts/cr"
 cp -R "$REPO/scripts/lib" "$kit/scripts/lib"
+cp "$REPO/scripts/chokepoints.json" "$kit/scripts/chokepoints.json"
 cp "$REPO/scripts/cr/anchor-handoff.sh" "$kit/scripts/cr/"
 cp "$HERE/write-verdict.sh" "$HERE/residual-lines.sh" "$kit/scripts/handover/chief-kit/"
 git init -q "$kit"
@@ -1099,6 +1100,7 @@ check "32 row 4: ...and no verdicts/q32d/ exists" "$(gone32 q32d)" none
 kit32="$tmp/kit32"
 mkdir -p "$kit32/scripts/handover/chief-kit" "$kit32/scripts/cr" || { echo "FAIL: 32 setup" >&2; exit 1; }
 cp "$HERE/write-verdict.sh" "$kit32/scripts/handover/chief-kit/"
+cp "$REPO/scripts/chokepoints.json" "$kit32/scripts/chokepoints.json"
 printf 'echo reached > %q\nexit 2\n' "$tmp/ah32.reached" > "$kit32/scripts/cr/anchor-handoff.sh"
 rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
     HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/chief-kit/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
