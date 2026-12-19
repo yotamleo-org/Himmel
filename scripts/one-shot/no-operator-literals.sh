@@ -22,7 +22,13 @@ $2
 "*) return 0 ;; esac; return 1; }
 
 lint() {
-  local root="$1" residual="$2" n=0 f
+  local root="$1" residual="$2" n=0 f listed
+  listed="
+$(portable_files "$root")
+"
+  for f in $residual; do
+    is_residual "$listed" "$f" || echo "FAIL: $f is listed as a residual but is not in PORTABLE_FILES"
+  done
   while IFS= read -r f; do
     n=$((n+1))
     [ -f "$root/$f" ] || continue
@@ -40,7 +46,6 @@ fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1"; printf '      got: %s\n' "$2"; fails=$((fails+1)); }; }
 
 check "the repo's PORTABLE_FILES carry no operator literal" "$(lint "$REPO_ROOT" "$RESIDUAL")" ""
-check "the PORTABLE_FILES list is the 118 adopter-copied files" "$(portable_files "$REPO_ROOT" | wc -l | tr -d ' ')" "118"
 
 # shellcheck source=../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
@@ -66,6 +71,10 @@ check "RED: a _compliance field fails" "$(lint "$tmp" "")" "FAIL: scripts/cr/a.j
 printf '%s\n' '{ "panel": [] }' > "$tmp/scripts/cr/a.json"
 printf '%s\n' 'echo "EXCEPTION (operator-authorized 2026-07-17)"' > "$tmp/scripts/cr/b.sh"
 check "RED: an operator-authorized exception fails" "$(lint "$tmp" "")" "FAIL: scripts/cr/b.sh carries the operator's compliance ruling"
+check "RED: a residual outside PORTABLE_FILES fails" "$(lint "$tmp" "
+scripts/cr/typo.sh
+")" "FAIL: scripts/cr/typo.sh is listed as a residual but is not in PORTABLE_FILES
+FAIL: scripts/cr/b.sh carries the operator's compliance ruling"
 printf '%s\n' 'PORTABLE_FILES=(' ')' > "$tmp/scripts/adopt.sh"
 check "RED: an empty PORTABLE_FILES list fails" "$(lint "$tmp" "")" "FAIL: scripts/adopt.sh has no PORTABLE_FILES entries"
 

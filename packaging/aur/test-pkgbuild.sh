@@ -100,10 +100,19 @@ hooks_fail_open() {
 UPSTREAM_SLUG='yotamleo-org/Himmel'
 # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
 check_static() {
-  local want got urls
+  local want got urls latest n root="$HERE/../.."
   want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
   got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
-  [ -n "$want" ] && [ "$got" = "$want" ] && ok "pkgver ($got) matches VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
+  latest="$(git -C "$root" -c versionsort.suffix=-pre tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)"; latest="${latest#v}"
+  if [ -z "$latest" ]; then
+    [[ "$got" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] && ok "no v* tags: pkgver ($got) is a valid version" || bad "pkgver is not a valid version" "PKGBUILD tag '$got'"
+  elif git -C "$root" rev-parse -q --verify "refs/tags/v$want" >/dev/null; then
+    [ "$got" = "$want" ] && ok "pkgver ($got) matches the tagged VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
+  else
+    [ -n "$want" ] && { [ "$got" = "$want" ] || [ "$got" = "$latest" ]; } && ok "pkgver ($got) matches untagged VERSION ($want) or the latest tag ($latest)" || bad "pkgver matches neither VERSION nor the latest tag" "PKGBUILD tag '$got', VERSION '$want', latest tag '$latest'"
+  fi
+  n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
+  [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
   urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
   ! grep -vq "^https://github\.com/$UPSTREAM_SLUG/" <<<"$urls" \
     && ok "url and every source name the current upstream $UPSTREAM_SLUG" || bad "a PKGBUILD URL does not name $UPSTREAM_SLUG" "$(printf '%s' "$urls" | tr '\n' ' ')"
