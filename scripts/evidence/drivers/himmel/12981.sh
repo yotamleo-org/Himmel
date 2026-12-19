@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the two API lane JSON price files are gone and the OpenAI and Gemini lane budgets price every lane model from model-prices.tsv, the table the statusline and cost screen read
-# mutate: scripts/lanes/model-price.mjs:32
+# mutate: scripts/verify/llm-health-budget.mjs:66
 # not-shown: a launcher settling a live call (it needs a provider key and network) and the statusline and cost screen rendering
 set -u
 
@@ -41,8 +41,10 @@ const readers = files.filter((p) => /(openai|gemini)-prices\.json|\$\{provider\}
 if (readers.length) { console.log(`FAIL still reading a JSON price file: ${readers.join(', ')}`); process.exit(0); }
 console.log(`OK ${n} lane models priced from the one table; no reader opens a JSON price file`);
 JS
-)" || fail "the pricing probe exited non-zero: $out"
+)"
+rc=$?
 printf '%s\n' "$out"
+[ "$rc" -eq 0 ] || fail "the pricing probe exited $rc"
 case "$out" in *FAIL*) fail "$(grep -m1 FAIL <<<"$out")" ;; esac
 grep -q '^OK ' <<<"$out" || fail "the pricing probe printed no verdict"
 echo "EVIDENCE-CLAIM holds"
