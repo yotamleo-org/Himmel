@@ -5,6 +5,7 @@ on:
     paths:
       - 'controlplane/**'
       - '.github/workflows/controlplane.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
