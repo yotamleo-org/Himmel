@@ -85,7 +85,7 @@ pr-check-env.sh review-round.sh write-verdicts.sh'
 FULL_GUARDED='scripts/cr scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh'
 GUARDED=$FULL_GUARDED
 
-HTARGETS='scripts/handover/merge-on-green.sh
+HTARGETS='scripts/handover/merge-on-green.sh scripts/handover/merge-fork-pr.sh
 scripts/handover/console-kit/go.sh scripts/handover/chief-kit/go.sh
 scripts/handover/console-kit/himmel-gate.sh scripts/handover/chief-kit/himmel-gate.sh
 scripts/handover/console-kit/write-verdict.sh scripts/handover/chief-kit/write-verdict.sh
@@ -170,6 +170,12 @@ deny() {
                 echo
                 remedy_cmd scripts/handover/merge-on-green.sh '<args>' no-exempt
                 ;;
+            *handover/merge-fork-pr*)
+                echo "Run the anchor's copy by HIMMEL_REPO's own path (not step 0's himmel_dir, which is"
+                echo "this worktree), as its own command:"
+                echo
+                remedy_cmd scripts/handover/merge-fork-pr.sh '<args>' no-exempt
+                ;;
             *console-kit/himmel-gate* | *chief-kit/himmel-gate*)
                 echo "Run the anchored spelling instead - EVERY argument must be unquoted:"
                 echo
@@ -210,28 +216,28 @@ deny() {
 }
 
 deny_anchor_var() {
-    local h=$1 t=$2 d rc=0
+    local h=$1 t=$2 rel=$3 d rc=0
     d=$(anchor_remedy_dir) || rc=$?
     shown=${cmd:0:200}
     {
-        echo "guard-pr-check-literal: DENIED - \`$shown\`: the \$HIMMEL_REPO spelling of merge-on-green.sh is refused. No allow rule can match a shell expansion, so the auto-mode classifier judges it and denies it as Merge Without Review. Run the same command with the anchor's path written out:"
+        echo "guard-pr-check-literal: DENIED - \`$shown\`: the \$HIMMEL_REPO spelling of ${rel##*/} is refused. No allow rule can match a shell expansion, so the auto-mode classifier judges it and denies it as Merge Without Review. Run the same command with the anchor's path written out:"
         echo
         case "$rc" in
             0)
-                printf '%s\n' "$h$d/scripts/handover/merge-on-green.sh$t"
+                printf '%s\n' "$h$d/$rel$t"
                 if [ "$h" != "bash " ]; then
-                    echo "(only bash <anchor>/scripts/handover/merge-on-green.sh <args> matches an allow rule, so the classifier judges this form)"
+                    echo "(only bash <anchor>/$rel <args> matches an allow rule, so the classifier judges this form)"
                 fi
                 ;;
             2)
                 if [ "$h" = "bash " ]; then
-                    printf '%s\n' "bash scripts/handover/merge-on-green.sh$t"
+                    printf '%s\n' "bash $rel$t"
                     echo "(HIMMEL_REPO's path cannot be printed unquoted, so no allow rule matches an anchored path; this relative spelling runs from the worktree root on a tree whose copy equals the anchor's or its merge-base's. If it is refused too, the chief merges)"
                 else
-                    remedy_cmd scripts/handover/merge-on-green.sh '' no-exempt
+                    remedy_cmd "$rel" '' no-exempt
                 fi
                 ;;
-            *) remedy_cmd scripts/handover/merge-on-green.sh '' no-exempt ;;
+            *) remedy_cmd "$rel" '' no-exempt ;;
         esac
     } >&2
     exit 2
@@ -940,6 +946,7 @@ names_target() {
         case "$1" in *[cC][rR]/"${t%.sh}"*) rc=0 ;; esac
     done
     case "$1" in *[hH]andover/merge-on-green*) rc=0 ;; esac
+    case "$1" in *[hH]andover/merge-fork-pr*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/go*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/himmel-gate*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/write-verdict*) rc=0 ;; esac
@@ -2701,12 +2708,14 @@ anchor_var_word() {
     ar_rest=${w//\"/}
     ar_tail=$s
 }
-mog_rel=scripts/handover/merge-on-green.sh
-if [ "$himmel_anchor_prefix" -eq 1 ] && anchor_var_word \
-    && [ -f "$HIMMEL_REPO/$mog_rel" ] \
-    && [ "$HIMMEL_REPO$ar_rest" -ef "$HIMMEL_REPO/$mog_rel" ] \
-    && ! ast_data_only; then
-    deny_anchor_var "$head" "$ar_tail"
+if [ "$himmel_anchor_prefix" -eq 1 ] && anchor_var_word; then
+    for merge_rel in scripts/handover/merge-on-green.sh scripts/handover/merge-fork-pr.sh; do
+        if [ -f "$HIMMEL_REPO/$merge_rel" ] \
+            && [ "$HIMMEL_REPO$ar_rest" -ef "$HIMMEL_REPO/$merge_rel" ] \
+            && ! ast_data_only; then
+            deny_anchor_var "$head" "$ar_tail" "$merge_rel"
+        fi
+    done
 fi
 [ "$hit" -eq 1 ] || { [ "${edhook_pending:-0}" = 1 ] && edhook_deny; exit 0; }
 if ast_data_only; then
@@ -2821,7 +2830,8 @@ manifest() {
         *" $KIT_NEW/"*)
             [ -n "$kit" ] || { printf 'ODD %s\n' "scripts/handover/chief-kit or console-kit (not exactly one real kit directory)"; return 0; }
             prune_dirs="$prune_dirs scripts/handover scripts/handover/$kit" ;;
-        *' scripts/handover/merge-on-green.sh '*) prune_dirs="$prune_dirs scripts/handover" ;;
+        *' scripts/handover/merge-on-green.sh '* | *' scripts/handover/merge-fork-pr.sh '*)
+            prune_dirs="$prune_dirs scripts/handover" ;;
     esac
     # shellcheck disable=SC2086 # $GUARDED is a fixed, space-free word list
     g=$(kit_words "$kit" $GUARDED)
@@ -2895,7 +2905,7 @@ behind_main_entries_ok() {
         case "$e" in
             scripts/cr/anchor-handoff.sh) return 1 ;;
             scripts/cr/*) s='.'' "$_ah_d/anchor-handoff.sh" || exit 2' ;;
-            scripts/handover/merge-on-green.sh) s='.'' "$_ah_d/../cr/anchor-handoff.sh" || exit 2' ;;
+            scripts/handover/merge-on-green.sh | scripts/handover/merge-fork-pr.sh) s='.'' "$_ah_d/../cr/anchor-handoff.sh" || exit 2' ;;
             scripts/handover/chief-kit/go.sh | scripts/handover/chief-kit/write-verdict.sh \
                 | scripts/handover/chief-kit/chief-wait.sh) s='.'' "$_ah_d/../../cr/anchor-handoff.sh" || exit 2' ;;
             *) return 1 ;;
