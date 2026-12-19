@@ -301,6 +301,7 @@ class Verifier(object):
         self.ttype = None
         self.tsv = None
         self.driver_blob = {}
+        self.mirrorless = set()
         signal.signal(signal.SIGTERM, self.on_signal)
         signal.signal(signal.SIGINT, self.on_signal)
         signal.signal(signal.SIGHUP, self.on_signal)
@@ -343,7 +344,11 @@ class Verifier(object):
 
     def toolchain(self):
         own = file_blob(os.path.join(self.anchor, 'scripts', 'evidence', 'verify.py')) or file_blob(os.path.abspath(__file__))
-        return dict(record_blob=file_blob(self.record), verify_blob=own)
+        pinned = ('scripts/evidence/required.sh', 'scripts/evidence/secret-scan.mjs', 'scripts/evidence/render.mjs',
+                  'scripts/evidence/opened-trace.py', 'scripts/verify/paths.tsv', 'scripts/handover/chief-kit/redact.mjs',
+                  'scripts/guardrails/leak-classes.sh', 'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml')
+        return dict(record_blob=file_blob(self.record), verify_blob=own,
+                    pinned=dict((p, file_blob(os.path.join(self.anchor, p))) for p in pinned))
 
     def mac(self, text):
         gate = os.path.join(self.anchor, 'scripts', 'lib', 'go-gate.sh')
@@ -424,6 +429,7 @@ class Verifier(object):
         except Unreadable as e:
             if e.word != 'mirror-unreadable' or self.profile != 'ready' or self.a.proof_dir:
                 raise
+            self.mirrorless.add(key)
             return 'required', 'required', sha256(b'mirror-absent\0' + body)
         with tempfile.TemporaryDirectory(dir=self.scratch_dir()) as w:
             pf, cf = os.path.join(w, 'proof'), os.path.join(w, 'changed')
@@ -609,7 +615,7 @@ class Verifier(object):
 
     def cache_dir(self, mbtree, blob):
         tc = self.toolchain()
-        k = sha256('\0'.join([mbtree, blob, tc['record_blob'] or '', tc['verify_blob'] or '']))
+        k = sha256('\0'.join([mbtree, blob, tc['record_blob'] or '', tc['verify_blob'] or '', canon(tc['pinned'])]))
         return os.path.join(self.store('before-cache'), k)
 
     def cache_read(self, mbtree, blob, expect):
@@ -1048,7 +1054,13 @@ def run_cmd(args):
         ctx = dict(changed=allp, mbtree=mbtree,
                    all_data=all(re.search(r'\.(json|tsv|csv|toml|yml|yaml|conf)$', p) for p in runtime_all),
                    ui_path=any(v.class_match('ui', p) for p in runtime_all))
-        return finish(args, [v.verify_key(k, ctx) for k in keys])
+        results = [v.verify_key(k, ctx) for k in keys]
+        judged = [r for r in results if r['verdict'] in ('pass', 'fail', 'unread') and r['reasons'] != ['missing-evidence']]
+        if judged:
+            for r in results:
+                if r['key'] in v.mirrorless and r['verdict'] == 'fail' and r['reasons'] == ['missing-evidence']:
+                    r.update(verdict='not-required', reasons=['no mirror and no driver for this key'], category=None)
+        return finish(args, results)
     finally:
         v.cleanup()
 

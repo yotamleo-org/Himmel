@@ -266,6 +266,13 @@ cp "$SUITE/record.keep" scripts/evidence/record.sh
 : > "$STUB_LOG"
 vrun --profile collect
 check "receipt-restored: the receipt for the restored toolchain is rewritten, and after1 ran" "$(side_called after1)" "1"
+cp scripts/evidence/required.sh "$SUITE/required.keep"
+printf '\n# changed\n' >> scripts/evidence/required.sh
+: > "$STUB_LOG"
+vrun --profile collect
+check "receipt-miss-pinned-tool: a changed required.sh runs every side again" "$(calls)" "4"
+cp "$SUITE/required.keep" scripts/evidence/required.sh
+vrun --profile collect
 : > "$STUB_LOG"
 vrun --profile collect
 check "receipt-restored: reused" "$(calls)" "0"
@@ -470,6 +477,15 @@ check "ready-missing-mirror: and ran the sides" "$([ "$(calls)" -ge 3 ] && echo 
 clear_stub
 OUT="$(HIMMEL_JIRA_MIRROR="$EMPTY_MIRROR" python3 -I "$R/scripts/evidence/verify.py" --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --names "$NAMES" --anchor "$R" --profile prepublish 2>&1)"; RC=$?
 check "ready-missing-mirror: prepublish still refuses a missing mirror" "$(printf '%s' "$OUT" | awk '{print $3 " " $5}')" "unread mirror-unreadable"
+TITLE="fix: [TEST-1] [TEST-2] thing"
+fix_pr "" fix "scripts/x/run.sh:1"
+clear_stub
+OUT="$(HIMMEL_JIRA_MIRROR="$EMPTY_MIRROR" python3 -I "$R/scripts/evidence/verify.py" --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --names "$NAMES" --anchor "$R" --profile ready 2>&1)"; RC=$?
+check "ready-missing-mirror-multi-key: the driver key is judged" "$(printf '%s\n' "$OUT" | awk '$2=="TEST-1" {print $3}')" "pass"
+check "ready-missing-mirror-multi-key: a driverless secondary key is not required" "$(printf '%s\n' "$OUT" | awk '$2=="TEST-2" {print $3}')" "not-required"
+check "ready-missing-mirror-multi-key: exits 0" "$RC" "0"
+TITLE="fix: [TEST-1] thing"
+fix_pr "" fix "scripts/x/run.sh:1"
 vrun --profile prepublish
 proof "Evidence: none (class: host-tool; paths: scripts/x/) — needs a host service"
 clear_stub
