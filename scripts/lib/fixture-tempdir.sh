@@ -24,13 +24,15 @@ fixture_mktemp_dir() {
 }
 
 fixture_nonprimary_tree() {
-    local d url
-    mkdir -p "$2/scripts" || return 1
+    local d url common name
+    common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir) || return 1
+    name=$(basename "$(dirname "$common")")
+    mkdir -p "$2/scripts" "$2.git/$name" || return 1
     for d in lib cr guardrails lint handover; do
         cp -R "$1/scripts/$d" "$2/scripts/$d" || return 1
     done
     cp "$1/scripts/chokepoints.json" "$2/scripts/chokepoints.json" || return 1
-    git -c init.defaultBranch=main init -q --separate-git-dir="$2.git" "$2" || return 1
+    git -c init.defaultBranch=main init -q --separate-git-dir="$2.git/$name/gitdir" "$2" || return 1
     url=$(git -C "$1" config --get remote.origin.url) || return 0
     git -C "$2" remote add origin "$url"
 }
