@@ -2,7 +2,7 @@
 # evidence: a plain Antigravity backstop install leaves a bare Antigravity and the .gemini home vanilla, a Himmel profile home stays wired, and the global backstop is opt-in and removable without touching the user's own hooks.
 # not-shown: a live Antigravity session or T3 Code, which the sandbox has neither, and macOS
 # billed-exempt: the driver runs the installer against a scratch HOME and T3 home; no model call is made
-# mutate: scripts/antigravity/install-antigravity-backstop.sh:216
+# mutate: scripts/antigravity/install-antigravity-backstop.sh:217
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

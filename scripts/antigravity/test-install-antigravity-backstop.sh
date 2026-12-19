@@ -252,13 +252,22 @@ fi
 echo "== 11. --disable-global fails closed on a bad profile registry =="
 printf '{"himmel-antigravity-backstop":{}}\n' > "$V/home/.gemini/config/hooks.json"
 : > "$MARKER"
-printf 'not json' > "$TMP/corrupt-registry.json"
-printf '{"profiles":{}}\n' > "$TMP/empty-registry.json"
+mk_scratch() {
+    mkdir -p "$1/scripts/antigravity" "$1/scripts/lib" "$1/scripts/t3"
+    cp "$INSTALLER" "$1/scripts/antigravity/"
+    cp "$REPO/scripts/chokepoints.json" "$1/scripts/"
+    cp "$REPO"/scripts/lib/*.sh "$1/scripts/lib/"
+    mkdir -p "$1/scripts/hooks"
+    cp "$REPO/scripts/hooks/antigravity-hook-adapter.sh" "$1/scripts/hooks/"
+}
+mk_scratch "$TMP/sx-missing"
+mk_scratch "$TMP/sx-corrupt"; printf 'not json' > "$TMP/sx-corrupt/scripts/t3/antigravity-profiles.json"
+mk_scratch "$TMP/sx-empty"; printf '{"profiles":{}}\n' > "$TMP/sx-empty/scripts/t3/antigravity-profiles.json"
 before_g="$(cat "$V/home/.gemini/config/hooks.json")"
 before_p="$(cat "$VP/prof222/config/hooks.json")"
 before_x="$(cat "$VP/$PROF_HEX/config/hooks.json")"
-for reg in "$TMP/missing-registry.json" "$TMP/corrupt-registry.json" "$TMP/empty-registry.json"; do
-    out_f="$(HOME="$V/home" T3CODE_HOME="$V/t3" T3_AP_REGISTRY="$reg" bash "$INSTALLER" --disable-global 2>&1)"; rc_f=$?
+for reg in "$TMP/sx-missing" "$TMP/sx-corrupt" "$TMP/sx-empty"; do
+    out_f="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$reg/scripts/antigravity/install-antigravity-backstop.sh" --disable-global 2>&1)"; rc_f=$?
     if [ "$rc_f" -ne 0 ] && [ -e "$MARKER" ] \
         && [ "$(cat "$V/home/.gemini/config/hooks.json")" = "$before_g" ] \
         && [ "$(cat "$VP/prof222/config/hooks.json")" = "$before_p" ] \

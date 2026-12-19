@@ -200,14 +200,15 @@ if [ "$DISABLE" -eq 1 ]; then
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/sha256-bin.sh" 2>/dev/null
     [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; exit 1; }
-    registry="${T3_AP_REGISTRY:-$SCRIPT_DIR/../t3/antigravity-profiles.json}"
+    registry="$SCRIPT_DIR/../t3/antigravity-profiles.json"
     profile_names="$(jq -r '.profiles | keys_unsorted[]' "$registry" 2>/dev/null)" || profile_names=""
     [ -n "$profile_names" ] || { printf 'install-antigravity-backstop: --disable-global refuses: profile registry %s is missing, unreadable or lists no profiles; nothing was touched\n' "$registry" >&2; exit 1; }
     profile_hexes=" "
-    for pname in $profile_names; do
+    while IFS= read -r pname; do
+        [ -n "$pname" ] || continue
         phex="$(printf '%s' "antigravity_$pname" | sha256_hex)" || exit 1
         profile_hexes="$profile_hexes$phex "
-    done
+    done <<< "$profile_names"
     remove_target "$HOME/.gemini/config/hooks.json" || rc=1
     if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
         shopt -s nullglob
