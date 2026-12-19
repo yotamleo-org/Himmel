@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel station periodic state run, every 15 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+AccuracySec=30s
+Unit=himmel-station-periodic.service
+
+[Install]
+WantedBy=timers.target
