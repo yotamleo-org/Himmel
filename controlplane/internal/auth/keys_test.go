@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,8 @@ func (e *env) records(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f
+	// A .used file only retires a name; it records no live item.
+	return slices.DeleteFunc(f, func(p string) bool { return strings.HasSuffix(p, ".used") })
 }
 
 func TestStageActivateDeactivate(t *testing.T) {
@@ -503,4 +505,73 @@ func TestCommitRefusesARewrittenMutation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A StagedKey is caller-supplied: a rejected one must not delete an item this
+// package never staged.
+func TestForgedItemIsNotDeleted(t *testing.T) {
+	const other = "provider/other/item"
+	e := newEnv(t)
+	id := e.api(t, "A")
+	e.kr.items[other] = []byte("keep")
+	k, err := e.StageKey(ctx, id, []byte("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Item = other
+	wrongOp := k
+	wrongOp.Pending.Mutation = Mutation{}
+	noAccount := k
+	noAccount.AccountID = "none"
+	stale := k
+	stale.Version = 0
+	e.activate(t, id, "live")
+	for name, bad := range map[string]StagedKey{"mismatch": k, "wrong op": wrongOp, "no account": noAccount, "stale": stale} {
+		if err := e.ActivateKey(ctx, bad, sig); err == nil || e.kr.items[other] == nil {
+			t.Fatal(name, err, e.kr.items)
+		}
+	}
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Item = other
+	if err := e.CommitDeactivate(ctx, d, sig); err != nil || e.kr.items[other] == nil {
+		t.Fatal(err, e.kr.items)
+	}
+}
+
+func TestItemNamesAreNeverReused(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	seen := map[string]bool{}
+	stage := func() StagedKey {
+		t.Helper()
+		k, err := e.StageKey(ctx, id, []byte("k"))
+		if err != nil || seen[k.Item] {
+			t.Fatal(err, "reused ", k.Item)
+		}
+		seen[k.Item] = true
+		return k
+	}
+	// A failed activation.
+	if err := e.ActivateKey(ctx, stage(), []byte("no")); err == nil {
+		t.Fatal("activated")
+	}
+	k := stage()
+	if k.Version != 2 {
+		t.Fatal(k.Version)
+	}
+	// A deactivation leaves no credential to count from.
+	if err := e.ActivateKey(ctx, k, sig); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, d, sig); err != nil {
+		t.Fatal(err)
+	}
+	stage()
 }

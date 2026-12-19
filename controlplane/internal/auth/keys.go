@@ -34,7 +34,14 @@ func (s *Service) entryPath(item string) string {
 	return filepath.Join(s.StagingDir, hex.EncodeToString(sum[:])+".json")
 }
 
-// reserve records item atomically at mode 0600, failing if it already exists.
+// usedPath is where a discarded item's record stays, so its name is never
+// staged again.
+func (s *Service) usedPath(item string) string {
+	return strings.TrimSuffix(s.entryPath(item), ".json") + ".used"
+}
+
+// reserve records item atomically at mode 0600, failing with fs.ErrExist if the
+// name was ever recorded.
 func (s *Service) reserve(item string) error {
 	if err := os.MkdirAll(s.StagingDir, 0o700); err != nil {
 		return err
@@ -48,16 +55,27 @@ func (s *Service) reserve(item string) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Link(f.Name(), s.entryPath(item))
+	if err := os.Link(f.Name(), s.entryPath(item)); err != nil {
+		return err
+	}
+	// Checked after the link: discard renames the record to usedPath atomically.
+	_, err = os.Lstat(s.usedPath(item))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		err = fs.ErrExist
+	}
+	return errors.Join(err, os.Remove(s.entryPath(item)))
 }
 
-// discard deletes a keyring item and then its record. On failure the record
-// stays, so the next sweep retries.
+// discard deletes a keyring item and then retires its record. On failure the
+// record stays, so the next sweep retries.
 func (s *Service) discard(ctx context.Context, item string) error {
 	if err := s.Keyring.Delete(ctx, item); err != nil {
 		return fmt.Errorf("auth.staged-key-orphan %s: %w", item, err)
 	}
-	if err := os.Remove(s.entryPath(item)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Rename(s.entryPath(item), s.usedPath(item)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -120,9 +138,15 @@ func (s *Service) named(ctx context.Context) (map[string]bool, error) {
 	return m, nil
 }
 
-// discardUnnamed discards item only if no verified row names it. When the rows
-// cannot be read it keeps the item for the sweep.
+// discardUnnamed discards item only if it has a staging record and no verified
+// row names it: the name may come from the caller, and the keyring is shared.
+// When the rows cannot be read it keeps the item for the sweep.
 func (s *Service) discardUnnamed(ctx context.Context, item string) error {
+	if _, err := os.Lstat(s.entryPath(item)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	named, err := s.named(ctx)
 	if err != nil {
 		return err
