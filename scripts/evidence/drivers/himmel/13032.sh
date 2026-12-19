@@ -9,7 +9,7 @@ setup_error() { echo 'Quota probe fixture setup failed' >&2; exit 2; }
 
 table=controlplane/internal/quota/probe/providers.json
 for f in "$table" controlplane/go.mod controlplane/internal/quota/probe/config.go controlplane/internal/quota/probe/observe.go controlplane/internal/quota/attrib/attrib.go; do
-    [ -f "$f" ] || setup_error
+    [ -f "$f" ] || fail "no quota probe package file $f at this ref"
 done
 command -v jq > /dev/null 2>&1 || setup_error
 
