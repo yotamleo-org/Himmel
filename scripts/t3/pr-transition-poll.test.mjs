@@ -1020,10 +1020,10 @@ function conflictRun(fx) {
   poll(fx, T0 + 60);
 }
 
-test('a send is capped at 20 s by default and the cap reaches t3-send as its own timeout', () => {
+test('a send is capped at 50 s by default and t3-send gets 45 s of it', () => {
   const fx = fixture({ chiefs: { c1: t3chief() } });
   conflictRun(fx);
-  assert.deepEqual(sendTimeouts(fx), ['15']);
+  assert.deepEqual(sendTimeouts(fx), ['45']);
 });
 
 test('PR_POLL_SEND_CAP_SEC moves the cap, and a stuck send is killed at it', () => {

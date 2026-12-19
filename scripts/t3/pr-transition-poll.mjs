@@ -58,7 +58,7 @@ export function config(env = process.env) {
   const cp = env.CP_STATE_DIR || join(home, '.himmel/state/cp');
   return {
     dir, cp, env,
-    sendCapSec: Math.max(6, Number(env.PR_POLL_SEND_CAP_SEC) || 20),
+    sendCapSec: Math.max(6, Number(env.PR_POLL_SEND_CAP_SEC) || 50),
     state: join(dir, 'state.json'), heartbeat: join(dir, 'heartbeat.json'), enabled: join(dir, 'enabled'),
     ledger: join(dir, 'own-comments.tsv'), shadowLog: join(dir, 'shadow.log'), runLock: join(dir, 'run.lock'),
     t3failSeen: join(dir, 't3fail.seen'), outbox: join(dir, 'outbox'),
