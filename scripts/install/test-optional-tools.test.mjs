@@ -245,3 +245,27 @@ test('staged telemetry.sql compiles over migrations 001 to 004 and matches the r
     }
   });
 });
+
+const cli = (script, ...args) => spawnSync(process.execPath, [join(here, script), ...args], { encoding: 'utf8' });
+
+test('test-optional-tools: the scan-root CLI accepts a real directory and refuses a symlinked one', (t) => {
+  const dir = scratch(t);
+  mkdirSync(join(dir, 'real'));
+  symlinkSync(join(dir, 'real'), join(dir, 'link'));
+  assert.equal(cli('scan-root.mjs', join(dir, 'real')).status, 0);
+  const refused = cli('scan-root.mjs', join(dir, 'link'));
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /skipped: symlink/);
+  assert.equal(cli('scan-root.mjs').status, 2);
+});
+
+test('test-optional-tools: the installer-lock CLI switches a pointer and keeps a real occupant', (t) => {
+  const dir = scratch(t);
+  const pointer = join(dir, 'current');
+  mkdirSync(pointer);
+  const done = cli('installer-lock.mjs', pointer, join(dir, 'v2'), join(dir, 'cache'));
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(readlinkSync(pointer), join(dir, 'v2'));
+  assert.equal(readdirSync(join(dir, 'cache', 'bad')).length, 1);
+  assert.equal(cli('installer-lock.mjs', pointer).status, 2);
+});

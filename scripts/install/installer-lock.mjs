@@ -1,6 +1,11 @@
+#!/usr/bin/env node
+/*
+# standalone-cli: operator — switching an install pointer by hand, keeping any real occupant
+*/
 import { lstatSync, mkdirSync, renameSync, symlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const FETCH_TIMEOUT_MS = 120_000;
 
@@ -90,4 +95,14 @@ export function switchPointer(pointer, target, cacheDir, now) {
   symlinkSync(target, next);
   renameSync(next, pointer);
   return moved;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolvePath(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  if (args.length !== 3) {
+    console.error('usage: installer-lock.mjs <pointer> <target> <cache-dir>');
+    process.exit(2);
+  }
+  const moved = switchPointer(...args);
+  console.log(moved ? `switched, occupant moved to ${moved}` : 'switched');
 }
