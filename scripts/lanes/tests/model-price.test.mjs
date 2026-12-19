@@ -1091,20 +1091,6 @@ const JSON_ERA_API_LANE_PRICES = {
     'gemini-2.5-flash-lite': [0.10, 0.01, 0.40, 0.05, 0.20, false] } },
 };
 
-test('the API lane snapshot equals the two JSON price files for every model id', () => {
-  for (const lane of ['openai', 'gemini']) {
-    const file = JSON.parse(readFileSync(fileURLToPath(new URL(`../../api-lane/${lane}-prices.json`, import.meta.url)), 'utf8'));
-    const want = JSON_ERA_API_LANE_PRICES[lane];
-    assert.equal(file.as_of, want.as_of, lane);
-    assert.deepEqual(Object.keys(file.models).sort(), Object.keys(want.models).sort(), lane);
-    for (const [id, p] of Object.entries(file.models)) {
-      const rate = [p.input, p.cached_input, p.output, ...(lane === 'gemini' ? [p.batch_input, p.batch_output] : [])];
-      if (p.effort === false) rate.push(false);
-      assert.deepEqual(rate, want.models[id], `${lane} ${id}`);
-    }
-  }
-});
-
 test('model-prices.tsv prices every API lane model at its old rate and date, and no other model on a lane', () => {
   const mismatches = [];
   for (const [lane, want] of Object.entries(JSON_ERA_API_LANE_PRICES)) {
