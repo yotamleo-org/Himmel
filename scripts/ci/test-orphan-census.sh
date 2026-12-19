@@ -419,7 +419,7 @@ EOS
     if grepq "$out" -F "himmel-fleet-sdklive.scope"; then fail "a scope holding a claude-agent-sdk node was listed as dead-owner: $out"; else pass "scope holding node running claude-agent-sdk is not listed"; fi
     if alive "$vpid" && alive "$vchild" && alive "$bpid" && alive "$fpid" && alive "$cpid" && alive "$wpid" && alive "$gpid" && alive "$xpid"; then pass "default run signalled nothing"; else fail "default run killed a process"; fi
 
-    out=$(live_census --min-age 10 --reap)
+    out=$(live_census --min-age 10 --reap --run-dir "$WORK/run-f")
     i=0; while { alive "$vpid" || alive "$vchild"; } && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
     if ! alive "$vpid" && ! alive "$vchild"; then pass "--reap terminated the orphaned group (leader and child)"; else fail "orphaned group survived --reap: $out"; fi
     if grepq "$out" -F "signalled group $vpid"; then pass "--reap names the signalled group"; else fail "no signalled-group line: $out"; fi
@@ -429,6 +429,93 @@ EOS
     if alive "$wpid" && grepq "$out" -E "WARN $wpid recycled .*claude.*not signalling"; then pass "a live claude GRANDPARENT behind a wrapper blocks the signal"; else fail "wrapper-parented group was reaped or not warned: $out"; fi
     if alive "$gpid" && grepq "$out" -E "WARN $gpid watcher in group $gpid .*not signalling"; then pass "a live watcher inside the group blocks the group signal"; else fail "watcher-holding group was reaped or not warned: $out"; fi
     if alive "$xpid" && grepq "$out" -E "WARN $xpid recycled .*ancestor.*not signalling"; then pass "an ancestor that vanishes mid-walk fails closed"; else fail "mid-walk ps miss did not fail closed: $out"; fi
+
+    echo "== Case G: --reap meets the REAP contract =="
+    leaders=""; l=""
+    trap 'for l in $leaders; do kill -CONT -- "-$l" 2>/dev/null; kill -KILL -- "-$l" 2>/dev/null; done; [ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+    export STUB_VANISH_PID=none
+    REAL_READLINK=$(command -v readlink); export REAL_READLINK
+    cat > "$WORK/bin2/readlink" <<'EOF'
+#!/bin/sh
+[ "$1" = "/proc/${STUB_FLOOR_PID:-x}/exe" ] && { echo /usr/libexec/fake-agent; exit 0; }
+exec "$REAL_READLINK" "$@"
+EOF
+    chmod +x "$WORK/bin2/readlink" || exit 1
+    spawn() {
+        printf '%s\n' "$3" > "$WORK/$1.sh"
+        # shellcheck disable=SC2016
+        ( setsid "$2" -c 'echo $$ > "$1"; . "$2"' _ "$WORK/$1.pid" "$WORK/$1.sh" >/dev/null 2>&1 & )
+        waitfile "$WORK/$1.pid" || { fail "fixture $1 did not start"; exit 1; }
+        leader=$(cat "$WORK/$1.pid"); leaders="$leaders $leader"
+    }
+    only() { row "$1" "$$" "$(lstart_of "$1")" > "$WORK/stub.table"; echo "$1" > "$WORK/stub.own"; }
+    group_size() { "$REAL_PS" -eo pgid= | awk -v g="$1" '$1 == g' | wc -l | tr -d ' '; }
+    wait_size() { local i=0; while [ "$(group_size "$1")" -lt "$2" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i+1)); done; }
+    untouched() { local st; [ "$(group_size "$1")" -eq "$2" ] || return 1; st=$("$REAL_PS" -eo pgid=,stat= | awk -v g="$1" '$1 == g && $2 ~ /^[TZ]/'); [ -z "$st" ]; }
+
+    spawn pair bash 'sleep 300 & wait'; pair=$leader; wait_size "$pair" 2
+    spawn decoy bash 'sleep 300 & wait'; decoy=$leader; wait_size "$decoy" 2
+    only "$pair"
+    out=$(live_census --min-age 10 --run-dir "$WORK/run-list")
+    if grepq "$out" -x 'selected=2' && [ "$(awk '{ print $3 }' "$WORK/run-list/reap-selection.txt" 2>/dev/null | sort -u)" = "$pair" ]; then pass "list mode prints selected=2 and writes the selection file"; else fail "no list-mode selection: $out"; fi
+    if untouched "$pair" 2; then pass "list mode signalled nothing"; else fail "list mode touched the group"; fi
+    for cap in "--expect 1" "--expect 3" "--max 1"; do
+        # shellcheck disable=SC2086
+        out=$(live_census --min-age 10 --reap $cap --run-dir "$WORK/run-cap"); rc=$?
+        if [ "$rc" -eq 2 ] && grepq "$out" -F 'selected=2' && grepq "$out" -F 'signalling nothing' && untouched "$pair" 2; then pass "--reap $cap on a selection of 2 exits 2 and signals nothing"; else fail "--reap $cap: rc=$rc $out"; fi
+    done
+
+    # shellcheck disable=SC2016
+    spawn big bash 'i=0; while [ "$i" -lt 16 ]; do sleep 300 & i=$((i+1)); done; wait'; big=$leader; wait_size "$big" 17
+    only "$big"
+    out=$(HOME="$WORK/home" live_census --min-age 10 --reap); rc=$?
+    if [ "$rc" -eq 2 ] && untouched "$big" 17; then pass "17 processes exceed the default cap of 16: nothing signalled"; else fail "default cap not enforced: rc=$rc $out"; fi
+
+    ln -s "$(command -v bash)" "$WORK/sshd" || exit 1
+    spawn floor "$WORK/sshd" 'sleep 300 & wait'; fl=$leader; wait_size "$fl" 2
+    { row "$pair" "$$" "$(lstart_of "$pair")"; row "$fl" "$$" "$(lstart_of "$fl")"; } > "$WORK/stub.table"
+    printf '%s\n%s\n' "$pair" "$fl" > "$WORK/stub.own"
+    out=$(live_census --min-age 10 --reap --run-dir "$WORK/run-floor"); rc=$?
+    if [ "$rc" -eq 2 ] && grepq "$out" -E "FLOOR $fl .*sshd" && untouched "$fl" 2 && untouched "$pair" 2; then pass "an sshd in the selection exits 2 and spares every selected group"; else fail "comm floor: rc=$rc $out"; fi
+
+    only "$pair"
+    out=$(STUB_FLOOR_PID=$pair live_census --min-age 10 --reap --run-dir "$WORK/run-exe"); rc=$?
+    if [ "$rc" -eq 2 ] && grepq "$out" -E "FLOOR $pair .*/usr/libexec/" && untouched "$pair" 2; then pass "an exe under /usr/libexec exits 2 and signals nothing"; else fail "exe floor: rc=$rc $out"; fi
+
+    {
+        declare -f row lstart_of
+        # shellcheck disable=SC2016
+        echo 'row "$$" 1 "$(lstart_of "$$")" > "$STUB_TABLE"; echo "$$" > "$STUB_OWN"'
+        # shellcheck disable=SC2016
+        echo 'bash "$CENSUS" --min-age 10 --reap --run-dir "$SELF_RUN" > "$SELF_OUT" 2>&1; echo "$?" > "$SELF_RC"; sleep 300'
+    } > "$WORK/self-body.sh"
+    export SNAP CENSUS SELF_RUN="$WORK/run-self" SELF_OUT="$WORK/self.out" SELF_RC="$WORK/self.rc"
+    PATH="$WORK/bin2:$PATH" STUB_COMMS="$WORK/stub.comms" STUB_OWN="$WORK/stub.own" STUB_TABLE="$WORK/stub.table" \
+        ORPHAN_CENSUS_CGROUP_ROOT="$WORK/cg" spawn self bash "$(cat "$WORK/self-body.sh")"
+    if waitfile "$WORK/self.rc" && [ "$(cat "$WORK/self.rc")" = 2 ] && grep -q "FLOOR $leader .*ancestor" "$WORK/self.out"; then pass "the census's own ancestor in the selection exits 2"; else fail "ancestor floor: rc=$(cat "$WORK/self.rc" 2>/dev/null) $(cat "$WORK/self.out" 2>/dev/null)"; fi
+
+    spawn stray bash '( sleep 300 & ); sleep 300 & wait'; stray=$leader; wait_size "$stray" 3
+    only "$stray"
+    out=$(live_census --min-age 10 --reap --run-dir "$WORK/run-stray")
+    if grepq "$out" -E "WARN $stray .*not a descendant.*not signalling" && untouched "$stray" 3; then pass "a group member outside the leader's descendants blocks the group"; else fail "two-sided membership: $out"; fi
+
+    only "$pair"
+    members=$("$REAL_PS" -eo pid=,pgid= | awk -v g="$pair" '$2 == g { print $1 }' | sort -n)
+    out=$(live_census --min-age 10 --reap --expect 2 --run-dir "$WORK/run-ok")
+    i=0; while [ "$(group_size "$pair")" -gt 0 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    if [ "$(group_size "$pair")" -eq 0 ] && [ "$(awk '{ print $1 }' "$WORK/run-ok/reap-selection.txt" 2>/dev/null | sort -n)" = "$members" ]; then pass "--expect 2 reaps exactly the run's own processes, as written to the selection file"; else fail "exact reap: $out"; fi
+    if untouched "$decoy" 2 && alive "$bpid" && alive "$cpid"; then pass "decoy groups survive"; else fail "a bystander was touched"; fi
+
+    spawn orph bash 'exec sleep 300'; orph=$leader
+    printf '%s 999999 %s 40:00 %s /usr/bin/bash %s/scripts/ci/test-gone.sh\n' "$orph" "$orph" "$(lstart_of "$orph")" "$HIM_ROOT" > "$WORK/stub.table"
+    echo "$orph" > "$WORK/stub.own"
+    out=$(live_census --min-age 10 --reap --run-dir "$WORK/run-parent")
+    if grepq "$out" -E "WARN $orph .*parent.*not signalling" && alive "$orph"; then pass "an ORPHAN with a live parent at reap time is spared"; else fail "orphan parent re-check: $out"; fi
+    out=$(STUB_VANISH_PID=$orph live_census --min-age 10 --reap --max 0 --run-dir "$WORK/run-omax"); rc=$?
+    if [ "$rc" -eq 2 ] && alive "$orph"; then pass "the cap covers ORPHAN rows"; else fail "orphan cap: rc=$rc $out"; fi
+    out=$(STUB_VANISH_PID=$orph live_census --min-age 10 --reap --expect 1 --run-dir "$WORK/run-orph")
+    i=0; while alive "$orph" && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    if ! alive "$orph" && grepq "$out" -F "signalled $orph"; then pass "--expect 1 reaps the ORPHAN"; else fail "orphan reap: $out"; fi
 fi
 
 echo

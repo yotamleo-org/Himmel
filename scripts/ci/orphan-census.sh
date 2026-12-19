@@ -40,31 +40,44 @@
 # has changed (that PID was recycled onto a different process).
 #
 # Usage:
-#   bash scripts/ci/orphan-census.sh [--min-age <minutes>] [--reap]
+#   bash scripts/ci/orphan-census.sh [--min-age <minutes>] [--reap] (see --help)
 #
 # Exit codes:
 #   0 — census printed (whether or not orphans were found)
-#   2 — usage error, or no way to enumerate processes on this host
+#   2 — usage error, no process listing, or a --reap/selection refusal
 set -uo pipefail
 
 MIN_AGE_MIN=10
 REAP=0
+EXPECT=""
+MAX=""
+RUN_DIR=""
 
 usage() {
     cat >&2 <<'EOF'
-Usage: orphan-census.sh [--min-age <minutes>] [--reap]
+Usage: orphan-census.sh [--min-age <minutes>] [--reap] [--expect <n>] [--max <n>]
+                        [--run-dir <dir>]
 
   --min-age <m>   ignore processes younger than <m> minutes (default: 10)
   --reap          terminate the reapable orphans (OPERATOR-RUN — denied from
                   a Claude session by the destructive-command hook)
+  --expect <n>    with --reap: signal only if exactly <n> processes are selected
+  --max <n>       with --reap: selection cap (default 16 when --expect is absent)
+  --run-dir <dir> where reap-selection.txt is written (--reap defaults to
+                  ~/.himmel/orphan-census/run-<utc>-<pid>)
+
+A live run prints the selection and selected=<n>. A floor process (pid 1, this
+census or its ancestors, its session leader, systemd, sshd, launchd, a system
+exe or com.apple job) or a cap refusal exits 2 and signals nothing.
 
 SESSION rows are leaked Claude session shells: argv names
 /shell-snapshots/snapshot-(bash|zsh|sh)-<n>-, argv[0] is a shell, pid == pgid,
 no ancestor within 8 hops is a live Claude (comm claude, or node running a
 @anthropic-ai/claude-* package), older than --min-age, owned by you. A snapshot
 shell running a check-ci / merge-on-green watcher is listed WATCHER instead.
---reap re-checks start time, owner uid, pgid == pid and the ancestors, then
-signals the whole process group.
+--reap re-checks start time, owner uid, pgid == pid and the ancestors, requires
+every group member to descend from the leader, stops them, re-checks, then
+sends SIGTERM to each selected pid.
 EOF
     exit "${1:-2}"
 }
@@ -73,6 +86,9 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --min-age) [ $# -ge 2 ] || usage; MIN_AGE_MIN="$2"; shift 2 ;;
         --reap) REAP=1; shift ;;
+        --expect) [ $# -ge 2 ] || usage; case "$2" in ''|*[!0-9]*) usage ;; esac; EXPECT="$2"; shift 2 ;;
+        --max) [ $# -ge 2 ] || usage; case "$2" in ''|*[!0-9]*) usage ;; esac; MAX="$2"; shift 2 ;;
+        --run-dir) [ $# -ge 2 ] || usage; RUN_DIR="$2"; shift 2 ;;
         -h|--help) usage 0 ;;
         *) echo "orphan-census: unknown argument: $1" >&2; usage ;;
     esac
@@ -87,6 +103,8 @@ case "$MIN_AGE_MIN" in
     ''|*[!0-9]*) echo "orphan-census: --min-age must be a non-negative integer, got: $MIN_AGE_MIN" >&2; usage ;;
 esac
 MIN_AGE=$(( MIN_AGE_MIN * 60 ))
+CAP="$MAX"
+[ -n "$MAX" ] || [ -n "$EXPECT" ] || CAP=16
 
 HIM_ROOT=$(cd "$(dirname "$0")/../.." && pwd -P) \
     || { echo "orphan-census: cannot resolve the himmel checkout root" >&2; exit 2; }
@@ -300,64 +318,200 @@ fi
 
 awk '$4 == "ORPHAN" || $4 == "SESSION" { print $4 "|" $1 "|" $5 }' "$WORK/report" > "$WORK/reapable"
 
-if [ "$REAP" -ne 1 ]; then
+read_only_notice() {
     if [ -s "$WORK/reapable" ]; then
         echo "orphan-census: read-only — re-run with --reap (in YOUR terminal, not a Claude session) to terminate the ORPHAN and SESSION rows"
     fi
+}
+
+if [ -n "${ORPHAN_CENSUS_INPUT:-}" ]; then
+    read_only_notice
     exit 0
 fi
+
+SEL="$WORK/selection"
+META="$WORK/selmeta"
+STOPPED="$WORK/stopped"
+: > "$SEL"; : > "$META"; : > "$STOPPED"
+
+warn() { echo "orphan-census: WARN $1 — not signalling" >&2; }
+refuse() { echo "orphan-census: $1 — signalling nothing" >&2; exit 2; }
+start_of() { ps -o lstart= -p "$1" 2>/dev/null | tr -s '[:space:]' '_' | sed 's/^_//; s/_$//'; }
+field_of() { ps -o "$1=" -p "$2" 2>/dev/null | tr -d '[:space:]'; }
+selected() { wc -l < "$SEL" | tr -d ' '; }
+
+group_members() {
+    { ps -ww -eo pid=,ppid=,pgid=,uid=,stat=,args= || ps -eo pid=,ppid=,pgid=,uid=,stat=,args=; } 2>/dev/null \
+        | awk -v g="$1" '$3 == g && $5 !~ /^Z/'
+}
+
+group_refusal() {
+    local members
+    members=$(cat)
+    if grep -Eq '/check-ci\.sh|/merge-on-green\.sh|/merge-public-on-green\.sh' <<< "$members"; then
+        echo "watcher in group $1"
+        return
+    fi
+    awk -v l="$1" -v u="$(id -u)" '
+      NF { parent[$1] = $2; if ($4 != u) foreign = $1 }
+      END {
+        if (foreign != "") { print "member " foreign " of group " l " is not owned by you"; exit }
+        for (p in parent) {
+          q = p
+          for (h = 0; h < 64 && q != l && (q in parent); h++) q = parent[q]
+          if (q != l) { print "member " p " of group " l " is not a descendant of the leader"; exit }
+        }
+      }' <<< "$members"
+}
+
+select_add() {
+    local pid="$1" ppid pgid uid born comm exe
+    grep -q "^$pid " "$SEL" && return 0
+    ppid=$(field_of ppid "$pid"); pgid=$(field_of pgid "$pid"); uid=$(field_of uid "$pid")
+    born=$(start_of "$pid")
+    comm=$(ps -o comm= -p "$pid" | sed 's#.*/##; s/^ *//; s/ *$//; s/ /_/g')
+    if [ -e /proc/self/exe ]; then
+        exe=$(readlink "/proc/$pid/exe")
+    else
+        exe=$(ps -o comm= -p "$pid" | sed 's/^ *//; s/ *$//')
+    fi
+    [ -n "$ppid" ] && [ -n "$pgid" ] && [ -n "$uid" ] && [ -n "$born" ] && [ -n "$comm" ] || return 0
+    kill -0 "$pid" 2>/dev/null || return 0
+    printf '%s %s %s %s %s %s %s\n' "$pid" "$ppid" "$pgid" "$uid" "$born" "$comm" "$exe" >> "$SEL"
+    printf '%s %s %s\n' "$pid" "$2" "$3" >> "$META"
+}
 
 while IFS='|' read -r kind p born; do
     case "$p" in ''|*[!0-9]*) continue ;; esac
 
-    now=$(ps -o lstart= -p "$p" 2>/dev/null | tr -s '[:space:]' '_' | sed 's/^_//; s/_$//')
-    if [ -z "$now" ]; then
-        echo "orphan-census: WARN $p is gone — not signalling" >&2
-        continue
-    fi
-    if [ "$now" != "$born" ]; then
-        echo "orphan-census: WARN $p was recycled (started $now, census saw $born) — not signalling" >&2
-        continue
-    fi
+    now=$(start_of "$p")
+    if [ -z "$now" ]; then warn "$p is gone"; continue; fi
+    if [ "$now" != "$born" ]; then warn "$p was recycled (started $now, census saw $born)"; continue; fi
+    puid=$(field_of uid "$p")
+    if [ "$puid" != "$(id -u)" ]; then warn "$p recycled/not owned — uid is ${puid:-?}, not $(id -u)"; continue; fi
+    ppnow=$(field_of ppid "$p")
 
     if [ "$kind" = SESSION ]; then
-        pg=$(ps -o pgid= -p "$p" | tr -d '[:space:]')
-        ppnow=$(ps -o ppid= -p "$p" | tr -d '[:space:]')
-        puid=$(ps -o uid= -p "$p" | tr -d '[:space:]')
-        if [ "$puid" != "$(id -u)" ]; then
-            echo "orphan-census: WARN $p recycled/not owned — uid is ${puid:-?}, not $(id -u) — not signalling" >&2
-            continue
-        fi
-        if [ "$pg" != "$p" ]; then
-            echo "orphan-census: WARN $p recycled — pgid is ${pg:-?}, not the pid — not signalling" >&2
-            continue
-        fi
-        case "$ppnow" in ''|*[!0-9]*)
-            echo "orphan-census: WARN $p parent unreadable — not signalling" >&2
-            continue ;;
-        esac
-        if has_claude_ancestor "$ppnow"; then
-            echo "orphan-census: WARN $p recycled — an ancestor is now a live claude — not signalling" >&2
-            continue
-        fi
-        members=$({ ps -ww -eo pgid=,args= || ps -eo pgid=,args=; } 2>/dev/null | awk -v g="$pg" '$1 == g')
-        if [ -z "$members" ]; then
-            echo "orphan-census: WARN $p group members unreadable — not signalling" >&2
-            continue
-        fi
-        if grep -Eq '/check-ci\.sh|/merge-on-green\.sh|/merge-public-on-green\.sh' <<< "$members"; then
-            echo "orphan-census: WARN $p watcher in group $pg — not signalling" >&2
-            continue
-        fi
-        if kill -TERM -- "-$pg" 2>/dev/null; then
-            echo "orphan-census: signalled group $pg"
-        else
-            echo "orphan-census: WARN $p kill failed for group $pg — not signalled" >&2
-        fi
-        continue
+        pg=$(field_of pgid "$p")
+        if [ "$pg" != "$p" ]; then warn "$p recycled — pgid is ${pg:-?}, not the pid"; continue; fi
+        case "$ppnow" in ''|*[!0-9]*) warn "$p parent unreadable"; continue ;; esac
+        if has_claude_ancestor "$ppnow"; then warn "$p recycled — an ancestor is now a live claude"; continue; fi
+        members=$(group_members "$p")
+        if [ -z "$members" ]; then warn "$p group members unreadable"; continue; fi
+        why=$(group_refusal "$p" <<< "$members")
+        if [ -n "$why" ]; then warn "$p $why"; continue; fi
+        while read -r m _; do select_add "$m" SESSION "$p"; done <<< "$members"
+    else
+        case "$ppnow" in ''|*[!0-9]*) warn "$p parent unreadable"; continue ;; esac
+        if [ "$ppnow" -gt 1 ] && [ -n "$(field_of pid "$ppnow")" ]; then warn "$p parent $ppnow is alive"; continue; fi
+        select_add "$p" ORPHAN "$p"
     fi
-
-    kill -TERM "$p" 2>/dev/null
-    echo "orphan-census: signalled $p"
 done < "$WORK/reapable"
+
+SELF_CHAIN=" "
+q=$$
+while [ "${q:-0}" -gt 1 ]; do
+    SELF_CHAIN="$SELF_CHAIN$q "
+    q=$(field_of ppid "$q")
+    case "$q" in ''|*[!0-9]*) break ;; esac
+done
+SELF_SID=$(field_of sid $$)
+
+floor_reason() {
+    if [ "$1" -le 1 ]; then echo "pid 1 or below"; return; fi
+    case "$SELF_CHAIN" in *" $1 "*) echo "the census itself or an ancestor"; return ;; esac
+    if [ "$1" = "$SELF_SID" ]; then echo "this session's leader"; return; fi
+    case "$2" in systemd|sshd|sshd-session|launchd) echo "system process $2"; return ;; esac
+    case "$3" in
+        '') echo "exe unreadable"; return ;;
+        /System/*|/usr/libexec/*|/usr/sbin/*|/sbin/*|/Library/Apple/*) echo "system exe"; return ;;
+    esac
+    if command -v launchctl >/dev/null 2>&1 \
+        && launchctl list | awk -v p="$1" '$1 == p && $3 ~ /^com\.apple\./ { f = 1 } END { exit !f }'; then
+        echo "com.apple launchd job"
+    fi
+}
+
+check_selection() {
+    local pid comm exe why n floors=0
+    while read -r pid _ _ _ _ comm exe; do
+        why=$(floor_reason "$pid" "$comm" "$exe")
+        [ -z "$why" ] || { echo "orphan-census: FLOOR $pid ($comm $exe): $why" >&2; floors=1; }
+    done < "$SEL"
+    [ "$floors" -eq 0 ] || refuse "a floor process is in the selection"
+    [ "$REAP" -eq 1 ] || return 0
+    n=$(selected)
+    [ -z "$EXPECT" ] || [ "$n" -eq "$EXPECT" ] || refuse "selected $n, expected $EXPECT"
+    [ -z "$CAP" ] || [ "$n" -le "$CAP" ] || refuse "selected $n exceeds the cap of $CAP"
+}
+
+write_selection() {
+    { mkdir -p "$RUN_DIR" && cp "$SEL" "$RUN_DIR/reap-selection.txt"; } \
+        || refuse "cannot write $RUN_DIR/reap-selection.txt"
+}
+
+echo "orphan-census: selection (pid ppid pgid uid start comm exe)"
+cat "$SEL"
+echo "selected=$(selected)"
+if [ "$REAP" -eq 1 ] && [ -z "$RUN_DIR" ]; then
+    RUN_DIR="${HOME:?}/.himmel/orphan-census/run-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+fi
+if [ -n "$RUN_DIR" ]; then
+    write_selection
+    echo "orphan-census: selection written to $RUN_DIR/reap-selection.txt"
+fi
+check_selection
+
+if [ "$REAP" -ne 1 ]; then
+    read_only_notice
+    exit 0
+fi
+
+resume() {
+    local s
+    while read -r s; do kill -CONT "$s" 2>/dev/null; done < "$STOPPED"
+}
+trap 'resume; rm -rf "$WORK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+round=1
+while :; do
+    while read -r pid _ _ _ born _; do
+        grep -qx "$pid" "$STOPPED" && continue
+        [ "$(start_of "$pid")" = "$born" ] || continue
+        kill -STOP "$pid" 2>/dev/null && echo "$pid" >> "$STOPPED"
+    done < "$SEL"
+    before=$(selected)
+    awk '$2 == "SESSION" { print $3 }' "$META" | sort -u > "$WORK/leaders"
+    while read -r leader; do
+        members=$(group_members "$leader")
+        why=$(group_refusal "$leader" <<< "$members")
+        [ -z "$why" ] || refuse "$why"
+        while read -r m _; do
+            [ -z "$m" ] || select_add "$m" SESSION "$leader"
+        done <<< "$members"
+    done < "$WORK/leaders"
+    [ "$(selected)" -ne "$before" ] || break
+    [ "$round" -lt 3 ] || refuse "new group members after 3 stop rounds"
+    round=$((round + 1))
+done
+write_selection
+check_selection
+
+: > "$WORK/signalled"
+while read -r pid kind leader; do
+    born=$(awk -v p="$pid" '$1 == p { print $5; exit }' "$SEL")
+    if [ "$(start_of "$pid")" != "$born" ]; then warn "$pid is gone or recycled"; continue; fi
+    if [ "$kind" = SESSION ] && [ "$(field_of pgid "$pid")" != "$leader" ]; then warn "$pid left group $leader"; continue; fi
+    if kill -TERM "$pid" 2>/dev/null; then echo "$kind $leader" >> "$WORK/signalled"; else warn "$pid kill failed"; fi
+done < "$META"
+resume
+sort "$WORK/signalled" | uniq -c | while read -r n kind leader; do
+    if [ "$kind" = SESSION ]; then
+        echo "orphan-census: signalled group $leader ($n processes)"
+    else
+        echo "orphan-census: signalled $leader"
+    fi
+done
 exit 0
