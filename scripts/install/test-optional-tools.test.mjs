@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -251,7 +252,34 @@ test('test-occupant-to-bad: when the move fails the occupant keeps its bytes', (
   writeFileSync(join(dir, 'cache'), 'not a directory');
   assert.throws(() => switchPointer(pointer, dir, join(dir, 'cache')));
   assert.equal(readFileSync(pointer, 'utf8'), 'keep');
-  assert.equal(existsSync(`${pointer}.next`), false);
+  assert.deepEqual(readdirSync(dirname(pointer)).sort(), ['cache', 'pointer']);
+});
+
+test('test-occupant-to-bad: when the link fails the occupant is not moved', (t) => {
+  const dir = scratch(t);
+  const pointer = join(dir, 'pointer');
+  writeFileSync(pointer, 'keep');
+  assert.throws(() => switchPointer(pointer, '', join(dir, 'cache')), { code: 'ENOENT' });
+  assert.equal(readFileSync(pointer, 'utf8'), 'keep');
+  assert.deepEqual(readdirSync(dir), ['pointer']);
+});
+
+test('test-occupant-to-bad: when the final rename fails the occupant is restored and no link is left', (t) => {
+  const dir = scratch(t);
+  const pointer = join(dir, 'pointer');
+  const cache = join(dir, 'cache');
+  writeFileSync(pointer, 'keep');
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from.startsWith(`${pointer}.next-`)) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  assert.throws(() => switchPointer(pointer, dir, cache), { code: 'EIO' });
+  assert.equal(readFileSync(pointer, 'utf8'), 'keep');
+  assert.deepEqual(readdirSync(dir).sort(), ['cache', 'pointer']);
+  assert.deepEqual(readdirSync(join(cache, 'bad')), []);
 });
 
 const staged = join(here, 'staged-schema');

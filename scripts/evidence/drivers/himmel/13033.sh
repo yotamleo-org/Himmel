@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the optional-tools lint refuses a copy id with two owners and a retired copy id that returns, and accepts the committed registry.
 # mutate: scripts/install/optional-tools-lint.mjs:77
-# not-shown: a live installer run, the station cache, a live control or telemetry database, and the installer's use of https://nodejs.org/api/fs.html renames during a real activation
+# not-shown: a live installer run, the station cache, a live control or telemetry database, and the installer's use of fs.rename during a real activation
 set -u
 
 repo="$PWD"

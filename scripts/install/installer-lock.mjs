@@ -2,7 +2,7 @@
 /*
 # standalone-cli: operator — switching an install pointer by hand, keeping any real occupant
 */
-import { lstatSync, mkdirSync, renameSync, symlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -90,10 +90,17 @@ export function moveOccupant(managedPath, cacheDir, now = new Date()) {
 }
 
 export function switchPointer(pointer, target, cacheDir, now) {
-  const moved = moveOccupant(pointer, cacheDir, now);
   const next = `${pointer}.next-${randomUUID()}`;
   symlinkSync(target, next);
-  renameSync(next, pointer);
+  let moved = null;
+  try {
+    moved = moveOccupant(pointer, cacheDir, now);
+    renameSync(next, pointer);
+  } catch (error) {
+    try { unlinkSync(next); } catch {}
+    if (moved) try { renameSync(moved, pointer); } catch {}
+    throw error;
+  }
   return moved;
 }
 
