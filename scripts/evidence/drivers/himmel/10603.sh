@@ -3,6 +3,7 @@
 # mutate: scripts/jira/src/release/allowance.ts:36
 # tools: bun
 # not-shown: the launcher check and the ledger booking, which are later slices of this ticket, and macOS, where the verb is refused outright (https://github.com/yotamleo-org/Himmel)
+# billed-exempt: the cmdline fixtures only name a claude argv[0] for the refusal check; no claude is ever run
 set -u
 umask 077
 
