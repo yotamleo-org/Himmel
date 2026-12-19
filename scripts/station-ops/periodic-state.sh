@@ -32,11 +32,14 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 UNITS="$HERE/units"
 
 render_unit() {
-    local src="$1" line out=""
+    local src="$1" line out="" real units_real
     [ -f "$src" ] && [ ! -L "$src" ] || { echo "periodic-state: no unit template $src" >&2; return 1; }
+    real="$(cd "$(dirname "$src")" && pwd -P)/$(basename "$src")" || return 1
+    units_real="$(cd "$UNITS" && pwd -P)" || return 1
+    case "$real" in "$units_real"/*) ;; *) echo "periodic-state: $src is outside the units directory" >&2; return 1 ;; esac
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line//@HIMMEL_ROOT@/$ROOT_R}"; out+="${line//@HOME@/$HOME_R}"$'\n'
-    done < "$src"
+    done < "$real"
     printf '%s' "$out"
 }
 
