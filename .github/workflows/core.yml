@@ -99,8 +99,8 @@ jobs:
               -ldflags="-s -w -X himmel/core/internal/cli.Version=$VERSION" \
               -o "../dist/himmel-core-$triple" ./cmd/himmel-core
           done
-          if go version -m ../dist/* | grep -F 'vcs.modified=true'; then
-            echo "built from a modified tree" >&2
+          if [ "$(go version -m ../dist/* | grep -cF 'vcs.modified=false')" != 3 ]; then
+            echo "a binary was built from a modified tree or carries no VCS stamp" >&2
             exit 1
           fi
           ls -l ../dist
