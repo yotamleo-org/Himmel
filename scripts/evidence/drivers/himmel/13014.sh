@@ -70,7 +70,8 @@ const rows = list().filter(row => row.kind === 'hook');
 checkExecution();
 for (const [where, key] of [[settings, 'block-edit-on-main'], ['HEAD:.claude/settings.json', 'auto-approve-safe-bash']]) {
   const found = rows.filter(row => row.where === where).map(row => row.key);
-  console.log(key + ' expected, found ' + (found.join(', ') || 'no members'));
+  const source = where === settings ? 'Working tree' : 'Git HEAD';
+  console.log(source + ' found [' + found.join(', ') + ']');
   if (found.length !== 1 || found[0] !== key) fail('wrong launcher inventory for ' + key);
 }
 fs.appendFileSync(launcher, 'touch "$h/executed"\n');
@@ -78,7 +79,7 @@ reject('altered launcher', /differs from the form/);
 fs.unlinkSync(launcher);
 reject('missing launcher', /not readable/);
 fs.writeFileSync(launcher, disk);
-fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace('"Bash"', '"PowerShell"'));
-reject('wrong matcher', /not the launcher for PowerShell/);
+fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace('"Bash"', '"Read|Grep"'));
+reject('wrong matcher', /not the launcher for Read\|Grep/);
 console.log('EVIDENCE-CLAIM holds');
 JS
