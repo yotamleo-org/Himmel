@@ -23,7 +23,7 @@ for row in go-batch:GO_BATCH_GH grant-delta:GRANT_DELTA_GH grant-round:GRANT_ROU
     rc=$?
     [ "$rc" -eq 96 ] || fail "$name.sh accepted $seam (exit $rc)"
     case "$out" in
-        *"$seam are set"*) echo "$name.sh refused $seam" ;;
+        *"$seam are set"*) echo "($name.sh refused $seam)" ;;
         *) fail "$name.sh exited 96 without naming $seam" ;;
     esac
 done
