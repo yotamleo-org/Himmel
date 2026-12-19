@@ -75,5 +75,16 @@ GH_STUB_MODE=error run "unreadable PR fails open with warning" "$TMP/p-url.json"
 GH_STUB_MODE=garbage run "garbage gh output fails open with warning" "$TMP/p-url.json" 0 "WARNING"
 run "unparseable hook input fails open with warning" "$TMP/p-bad.json" 0 "WARNING"
 
+printf '%s' '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":"unwatch_pull_request","arguments":{"pullRequest":"https://github.com/o/r/pull/5054"}}}' > "$TMP/w-url.json"
+printf '%s' '{"tool_name":"mcp__t3_code__tool_call","tool_input":{"name":"unwatch_pull_request","toolSummary":"x","arguments":{"number":77,"repo":"o/r"}}}' > "$TMP/w-num.json"
+printf '%s' '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":"t3_thread_read","arguments":{"pullRequest":"https://github.com/o/r/pull/5054"}}}' > "$TMP/w-other.json"
+printf '%s' '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":7}}' > "$TMP/w-bad.json"
+GH_STUB_STATE=OPEN run "U-W1: a wrapped open PR is denied" "$TMP/w-url.json" 2 "state=OPEN"
+GH_STUB_STATE=OPEN run "U-W1: a wrapped open PR with toolSummary on the Codex prefix is denied" "$TMP/w-num.json" 2 "state=OPEN"
+GH_STUB_STATE=MERGED run "U-W2: a wrapped merged PR is allowed" "$TMP/w-url.json" 0 -
+GH_STUB_STATE=OPEN run "U-W3: a wrapped other inner tool is ignored" "$TMP/w-other.json" 0 -
+GH_STUB_STATE=OPEN run "U-W4: a malformed wrapper warns and names thread-tools" "$TMP/w-bad.json" 0 "guard-t3-thread-tools"
+T3CODE_UNWATCH_OK=1 GH_STUB_STATE=OPEN run "U-W5: T3CODE_UNWATCH_OK lifts a wrapped open PR" "$TMP/w-url.json" 0 -
+
 echo "$((N-FAIL))/$N cases (+ side checks) ; failures=$FAIL"
 [ "$FAIL" = 0 ]

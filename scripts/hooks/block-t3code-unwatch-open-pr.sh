@@ -17,6 +17,13 @@ IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1
 tool=$(jq -r '.tool_name // ""' <<<"$input") || { warn "hook input is not JSON"; exit 0; }
 case "$tool" in
     *unwatch_pull_request) ;;
+    mcp__t3-code__tool_call | mcp__t3_code__tool_call | mcp__t3_code_direct__tool_call)
+        if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/t3-tool-call.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/t3-tool-call.sh"; } 2>/dev/null; then
+            warn "lib/t3-tool-call.sh missing; guard-t3-thread-tools judges the wrapped call"; exit 0
+        fi
+        t3_tool_call_unwrap "${tool%tool_call}" || { warn "the tool_call wrapper is unreadable ($T3_UNWRAP_WHY); guard-t3-thread-tools refuses it"; exit 0; }
+        case "$tool" in *__unwatch_pull_request) ;; *) exit 0 ;; esac
+        ;;
     *) exit 0 ;;
 esac
 
