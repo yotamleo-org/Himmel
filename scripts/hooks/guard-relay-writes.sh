@@ -482,7 +482,7 @@ check_runtime_words() {
             while [ "$p" -lt "$n" ]; do
                 b=${ST_W[idx[p]]##*/}
                 p=$((p + 1))
-                case "$GU_SHELLS" in *" ${b%.exe} "*) ;; *) continue ;; esac
+                case "$GU_SHELLS" in *" $b "*) ;; *) continue ;; esac
                 found=0
                 q=$p
                 while [ "$q" -lt "$n" ]; do

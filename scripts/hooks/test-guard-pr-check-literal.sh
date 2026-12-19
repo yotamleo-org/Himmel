@@ -702,6 +702,7 @@ for w in "\"\$HIMMEL_REPO/$FP\"" "\"\${HIMMEL_REPO}/$FP\"" "\$HIMMEL_REPO/$FP" "
     run "floor-3 bash $w 1 -> deny" 2 "$(payload "bash $w 1" "$WT")" "$HR"
     need_line "floor-3 [$w] prints the anchor literal" "bash $PRIMARY/$FP 1"
     need_in_err "floor-3 [$w] names merge-fork-pr.sh in the refusal" "spelling of merge-fork-pr.sh is refused"
+    need_in_err "floor-3 [$w] claims no allow rule for merge-fork-pr.sh" "no allow rule covers merge-fork-pr.sh"
 done
 run "floor-3 space anchor, merge-fork-pr -> deny" 2 "$(payload "bash \"\$HIMMEL_REPO/$FP\" 1" "$WT")" "HIMMEL_REPO=$TMP/sp ace"
 need_line "floor-3 space anchor prints the relative spelling" "bash $FP 1"

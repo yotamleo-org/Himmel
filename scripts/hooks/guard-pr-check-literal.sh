@@ -225,7 +225,9 @@ deny_anchor_var() {
         case "$rc" in
             0)
                 printf '%s\n' "$h$d/$rel$t"
-                if [ "$h" != "bash " ]; then
+                if [ "$rel" = scripts/handover/merge-fork-pr.sh ]; then
+                    echo "(no allow rule covers ${rel##*/}, so the classifier judges the anchored spelling too)"
+                elif [ "$h" != "bash " ]; then
                     echo "(only bash <anchor>/$rel <args> matches an allow rule, so the classifier judges this form)"
                 fi
                 ;;
