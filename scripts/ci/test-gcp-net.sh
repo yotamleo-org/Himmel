@@ -150,7 +150,10 @@ for h in github.com api.github.com codeload.github.com objects.githubusercontent
     pipelines.actions.githubusercontent.com ghcr.io npm.pkg.github.com acct123.blob.core.windows.net registry.npmjs.org pypi.org; do
     if covered "$h" "$conf"; then ok "runner host $h is on the proxy allowlist"; else bad "runner host $h missing"; fi
 done
-for h in example.com evil.githubusercontent.com.attacker.net core.windows.net.attacker.net acct123.table.core.windows.net; do
+for h in cdn.playwright.dev playwright.download.prss.microsoft.com; do
+    if covered "$h" "$conf"; then ok "image bake download host $h is on the proxy allowlist"; else bad "image bake download host $h missing"; fi
+done
+for h in example.com evil.githubusercontent.com.attacker.netcore.windows.net.attacker.net acct123.table.core.windows.net; do
     if covered "$h" "$conf"; then bad "$h must not be on the proxy allowlist"; else ok "$h is not on the proxy allowlist"; fi
 done
 
