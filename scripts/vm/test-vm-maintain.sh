@@ -359,7 +359,7 @@ check "O11 a user-owned openrouter provider is refused untouched: FAILED openrou
 fresh; mkhome "$WORK/home" live live; printf 'model = \n' > "$WORK/home/.codex/config.toml"
 out=$(vm_maintain 2>&1); rc=$?
 check "O12 a config.toml that does not parse is refused: FAILED openrouter-config" bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-config" <<<"$2"' _ "$rc" "$out"
-ARGS=(openrouter "$VM" --model 'x;touch /tmp/pwn'); fresh; out=$(vm_maintain 2>&1); rc=$?
+ARGS=(openrouter "$VM" --model "x;touch $WORK/pwn"); fresh; out=$(vm_maintain 2>&1); rc=$?
 check "O13 a model id with shell metacharacters exits 2 before any call" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ]' _ "$rc" "$LOG"
 ARGS=(openrouter "$VM" --key-name 'A B'); fresh; out=$(vm_maintain 2>&1); rc=$?
 check "O14 a bad key name exits 2 before any call" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ]' _ "$rc" "$LOG"
