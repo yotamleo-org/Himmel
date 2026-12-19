@@ -3281,8 +3281,31 @@ class KeyHeld(unittest.TestCase):
     def test_dead_owner_exits_1(self):
         self.assertEqual(self.held('dead', self.KEY, '--bucket', self.bucket)[0], 1)
 
-    def test_unknown_owner_is_not_held(self):
-        self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 1)
+    def test_unknown_owner_refuses(self):
+        self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 10)
+
+    def test_a_damaged_owner_record_refuses(self):
+        self.fixture({'pid': 4242})
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('cannot prove', p.stderr)
+
+    def test_an_unverified_ownership_row_refuses(self):
+        self.fixture(self.OWNER)
+        manifest = self.bucket / 'chief.fleet.json'
+        data = json.loads(manifest.read_text())
+        data['control']['family'] = 'other'
+        manifest.write_text(json.dumps(data))
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('unverified ownership', p.stderr)
+
+    def test_a_project_key_with_a_digit_is_held(self):
+        for doc_name, title in (('AB2-15-N1-worker.md', '# worker'), ('N2-worker.md', '# AB2-15 worker'),
+                                ('N3-worker.md', '> **Ticket:** AB2-15')):
+            self.fixture(self.OWNER, doc_name=doc_name, title=title)
+            with mock.patch.object(self.fr, 'process_state', return_value='live'):
+                self.assertIsNotNone(self.fr.key_held(self.bucket, 'AB2-15'), (doc_name, title))
 
     def test_live_owner_of_another_key_does_not_hold_this_one(self):
         self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)

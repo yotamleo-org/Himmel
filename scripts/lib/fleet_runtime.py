@@ -618,7 +618,9 @@ def marker(doc, skip=None):
         return ''
 
 
-TITLE_KEY_RE = re.compile(r'([A-Z]+)-(\d+)((?:\s*\(?\s*(?:[/+,&]\s*)+\(?\s*\d+\b)*)')
+PROJECT_PATTERN = r'[A-Z][A-Z0-9]*'
+KEY_PATTERN = PROJECT_PATTERN + r'-[0-9]+'
+TITLE_KEY_RE = re.compile(r'(' + PROJECT_PATTERN + r')-(\d+)((?:\s*\(?\s*(?:[/+,&]\s*)+\(?\s*\d+\b)*)')
 
 
 def title_keys(line):
@@ -627,7 +629,7 @@ def title_keys(line):
 
 
 def worker_keys(doc):
-    keys = re.findall(r'[A-Z]+-[0-9]+(?!\d|-\d{2}-\d{2})', Path(doc).name)
+    keys = re.findall(KEY_PATTERN + r'(?!\d|-\d{2}-\d{2})', Path(doc).name)
     try:
         for line in Path(doc).read_text().splitlines():
             if line.startswith('## Results'):
@@ -635,7 +637,7 @@ def worker_keys(doc):
             if line.startswith('# '):
                 keys.extend(title_keys(line))
             elif re.match(r'^> \*\*(?:Ticket|Owns)(?: tickets)?:\*\*', line):
-                keys.extend(re.findall(r'[A-Z]+-[0-9]+', line))
+                keys.extend(re.findall(KEY_PATTERN, line))
     except OSError:
         pass
     return sorted(set(keys))
@@ -1058,8 +1060,9 @@ def ack_read_only(manifest):
 
 
 def key_held(bucket, key):
-    """The first live owner of a worker doc for KEY among the bucket's manifests, as a dict, or None."""
-    if not key or not re.fullmatch(r'[A-Z][A-Z0-9]*-[0-9]+', key):
+    """The first live owner of a worker doc for KEY among the bucket's manifests, as a dict, or None.
+    Refused on unverified ownership or an unknown owner or session state: neither proves the key free."""
+    if not key or not re.fullmatch(KEY_PATTERN, key):
         raise Refused('key-held needs a ticket key such as TEST-1')
     root = Path(bucket)
     if not bucket or not root.is_dir():
@@ -1069,12 +1072,24 @@ def key_held(bucket, key):
             doc = row.get('doc')
             if not doc or key not in worker_keys(doc):
                 continue
+            if row.get('ownership') == 'unverified':
+                raise Refused('key-held: unverified ownership of %s in %s' % (doc, path))
             if resolve(doc, str(path)) is None:
                 continue
-            record = row.get('attempt') or {}
+            record = row.get('attempt')
+            if not record:
+                continue
+            unknown = []
             for who in ('owner', 'session'):
-                if live(record.get(who)):
+                if who == 'session' and record.get(who) is None:
+                    continue
+                state = process_state(record.get(who))
+                if state == 'live':
                     return {'key': key, 'doc': doc, 'manifest': str(path), 'holder': who, 'pid': record[who]['pid']}
+                if state == 'unknown':
+                    unknown.append(who)
+            if unknown:
+                raise Refused('key-held: cannot prove the %s of %s in %s is dead' % (' and '.join(unknown), doc, path))
     return None
 
 
