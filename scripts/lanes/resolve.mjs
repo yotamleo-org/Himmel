@@ -43,6 +43,10 @@ export function resolveLaneInventory(registry, ctx) {
     }));
 }
 
+export function isDormant(lane, ctx) {
+  return Boolean(lane.dormant) && ctx.env?.[lane.dormant.optInEnv] !== '1';
+}
+
 export function resolveLanes(registry, ctx) {
   return resolveLaneInventory(registry, ctx)
     .filter((row) => !row.suppressedByProfile)

@@ -348,7 +348,7 @@ if command -v graphify >/dev/null 2>&1; then
   git -C "$FX/repos/c1" add a.py
   git -C "$FX/repos/c1" -c user.email=t@example.invalid -c user.name=t commit -q -m seed
   printf '{"graphify":{"choices":{"version":1,"corpora":[{"name":"c1","root":"%s"}],"primary":"none"}}}\n' "$FX/repos/c1" >"$H/.himmel/config.json"
-  run_pass GRAPH_CHOICES_AST_UPDATE="$REPO/scripts/graphify/ast-update.sh"
+  run_pass TMPDIR="$TD" GRAPH_CHOICES_AST_UPDATE="$REPO/scripts/graphify/ast-update.sh"
   check "P13 git status is empty after the real ast pass" "$(git -C "$FX/repos/c1" status --porcelain)" ""
   check "P13 the real ast pass built a graph" "$([ -f "$(out_dir c1)/graph.json" ] && echo yes || echo no)" yes
 else

@@ -513,7 +513,7 @@ assert_eq "$(wc -l < "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')" "$reco
 rm -f "$recovery_git/cr-review-rounds/recovery.delta"
 GH_TRUST_LIST="$HERE/../ci/ci-trust-paths.txt" GH_PR_HEAD="$recovery_head"
 export GH_TRUST_LIST GH_PR_HEAD
-early_reason='Suggestion deferred: a Suggestions-only round 2 or later closes the review loop on a PR that touches no CI trust path.'
+early_reason='Suggestion deferred: a Suggestions-only round 1 or later closes the review loop on a PR that touches no CI trust path.'
 early_run() {
     printf '%s\n' "$1" > "$recovery_git/cr-review-rounds/recovery.round"
     printf '%s' "$3" > "$recovery_git/cr-critic-scores.jsonl"
@@ -526,7 +526,7 @@ early_run() {
 early_sug="$(printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"sug","class":"reader-allowlist"}' "$recovery_head")"$'\n'
 early_imp="$(printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-2","severity":"imp","class":"reader-allowlist"}' "$recovery_head")"$'\n'
 early_marker() { if [ -e "$recovery_git/cr-pending/recovery" ]; then printf kept; else printf cleared; fi; }
-for early_round in 2 3; do
+for early_round in 1 2 3; do
     early_run "$early_round" 'docs/guide/x.md' "$early_sug" GH_X=1
     assert_eq "$early_rc" 0 "7345 a non-trust PR at round $early_round with only Suggestions closes the loop ($early_out)"
     assert_has "$early_ledger" '"deferred_to":"ACME-9600"' "7345 round $early_round early close defers the Suggestion to the follow-up ticket"

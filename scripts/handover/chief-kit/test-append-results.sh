@@ -249,7 +249,7 @@ anc13="$tmp/anchor13"
 mkdir -p "$anc13/scripts/handover/chief-kit" "$anc13/scripts/lib" "$anc13/marketplace/plugins/himmel-bus/bin"
 for f13 in append-results.sh bucket-gitleaks.sh worker-doc-lock.sh; do cp "$HERE/$f13" "$anc13/scripts/handover/chief-kit/$f13"; done
 cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-cp -r "$HERE/../../lib/flock-fallback" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -R "$HERE/../../lib/flock-fallback" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 # shellcheck disable=SC2016  # $2 expands in the stub, not here
 printf '#!/bin/sh\necho "adopted: legx chief CON-A-chief -> $2"\n' > "$anc13/marketplace/plugins/himmel-bus/bin/bus"
 chmod +x "$anc13/marketplace/plugins/himmel-bus/bin/bus"
@@ -293,7 +293,7 @@ check "14: with a Chief Rulings section after Results the bullet lands at its en
 
 mkdir -p "$tmp/sep/co/scripts/lib" "$tmp/sep/meta"
 cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-cp -r "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -R "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 git init -q --separate-git-dir "$tmp/sep/meta/gitdir" "$tmp/sep/co"
 check "14: the separate-git-dir fixture was built" "$([ -f "$tmp/sep/co/.git" ] && [ -d "$tmp/sep/meta/gitdir" ] && echo built)" built
 # shellcheck disable=SC2016  # $1 expands in the child shell
@@ -411,12 +411,13 @@ if command -v bun >/dev/null 2>&1 && [ -n "$(command -v sha256sum shasum)" ] && 
     printf '#!/bin/sh\nexec bun "%s/src/index.ts" "$@"\n' "$jira_src" > "$tmp/jira-real"
     chmod +x "$tmp/jira-real"
     export OWE_JIRA_CLI="$tmp/jira-real"
-    fx="$tmp/fx16"; mkdir -p "$fx"
+    fx="$tmp/fx16/specs/$K1"; mkdir -p "$fx"
     printf '{"median_seq":1,"sigma":0.5,"dod":{"passed":true}}\n' > "$fx/est.json"
     printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$fx/plan.md" "$K1" > "$fx/spec.md"
     printf '# plan\n' > "$fx/plan.md"
     printf 'SPEC CLEAN\n' > "$fx/spec.md.critic-spec-r1.md"
     printf 'PLAN CLEAN\n' > "$fx/spec.md.critic-plan-r1.md"
+    bun "$HERE/../../telegram/chief-route.ts" round-seed --all "$tmp/fx16/specs" || exit 1
     spec_sha="$(sha16 "$fx/spec.md")"; plan_sha="$(sha16 "$fx/plan.md")"
     real16="LIVE — READY-TO-SIGN spec=$fx/spec.md plan=$fx/plan.md spec-return=$fx/spec.md.critic-spec-r1.md plan-return=$fx/spec.md.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
     cp "$d16" "$tmp/d16.before"
