@@ -309,6 +309,8 @@ cat > "$WORK/sess.txt" <<EOF
 631|1|631|node|360000|20261201001500|node /opt/t3/node_modules/@anthropic-ai/claude-agent-sdk/cli.js
 640|641|640|bash|2400|20261201001600|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-wrap.sh && eval 'sleep 91'
 641|601|641|bwrap|2400|20261201001700|/usr/bin/bwrap --bind / / --die-with-parent sleep 91
+650|651|650|bash|2400|20261201002000|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-native.sh && eval 'sleep 89'
+651|1|651|2.1.112|360000|20261201002100|/home/u/.local/share/claude/versions/2.1.112 --resume
 565|400|565|bash|2400|20261201001800|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-grp.sh && eval 'sleep 90'
 566|565|565|bash|2400|20261201001900|/usr/bin/bash $HIM_ROOT/scripts/merge-on-green.sh --pr 888
 EOF
@@ -332,8 +334,9 @@ if grepq "$out" -E '^ +560 .* SESSION '; then fail "560 claimed as SESSION: $out
 if grepq "$out" -E '^ +565 +400 +2400s +WATCHER'; then pass "565 stays WATCHER — a watcher child in its process group makes the group non-reapable"; else fail "565 not WATCHER: $out"; fi
 if grepq "$out" -E '^ +565 .* SESSION '; then fail "565 claimed as SESSION though its group holds a watcher: $out"; else pass "565 not SESSION"; fi
 if grepq "$out" -E '^ +630 '; then fail "630 listed — a claude-agent-sdk node parent owns it: $out"; else pass "630 excluded — parent is node running @anthropic-ai/claude-agent-sdk"; fi
+if grepq "$out" -E '^ +650 '; then fail "650 listed — a native-version claude parent owns it: $out"; else pass "650 excluded — parent is a native claude binary under .local/share/claude/versions"; fi
 if grepq "$out" -E '^ +640 '; then fail "640 listed — a wrapper under a live claude owns it: $out"; else pass "640 excluded — grandparent is claude, parent is a wrapper"; fi
-if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=3 young-skipped=1 scanned=22'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
+if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=3 young-skipped=1 scanned=24'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 1 2>&1)
 if grepq "$out" -E '^ +530 +400 +120s +SESSION'; then pass "530 becomes SESSION at --min-age 1"; else fail "530 still excluded at --min-age 1: $out"; fi
 
@@ -346,7 +349,7 @@ else
     ln -s "$(command -v bash)" "$WORK/node" || exit 1
     mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" \
         "$WORK/cg/app.slice/himmel-fleet-nodelive.scope" "$WORK/cg/app.slice/himmel-fleet-sdklive.scope" || exit 1
-    trap 'pkill -P "${nparent:-0}" 2>/dev/null; pkill -P "${sparent:-0}" 2>/dev/null; pkill -P "${gpid:-0}" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+    trap '[ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
     cat > "$WORK/bin2/ps" <<'EOF'
 #!/bin/sh
 case "$*" in

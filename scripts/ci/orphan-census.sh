@@ -99,11 +99,12 @@ trap 'rm -rf "$WORK"' EXIT
 TABLE="$WORK/procs"
 
 CLAUDE_ARGS_RE='@anthropic-ai/claude-|(^|[ /])claude( |$)'
+CLAUDE_NATIVE_RE='^[^ ]*/[.]local/share/claude/versions/'
 is_claude() {
     case "$1" in
         claude) return 0 ;;
         node|nodejs) [[ $2 =~ $CLAUDE_ARGS_RE ]] ;;
-        *) return 1 ;;
+        *) [[ $2 =~ $CLAUDE_NATIVE_RE ]] ;;
     esac
 }
 
@@ -150,9 +151,9 @@ fi
 
 [ -s "$TABLE" ] || { echo "orphan-census: process table came back empty" >&2; exit 2; }
 
-awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v claude_re="$CLAUDE_ARGS_RE" '
+awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v claude_re="$CLAUDE_ARGS_RE" -v native_re="$CLAUDE_NATIVE_RE" '
   function isclaude(q) {
-    if (comm[q] == "claude") return 1
+    if (comm[q] == "claude" || args[q] ~ native_re) return 1
     return ((comm[q] == "node" || comm[q] == "nodejs") && args[q] ~ claude_re)
   }
   function ancestor_claude(q,   hop) {
