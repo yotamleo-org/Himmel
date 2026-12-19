@@ -800,6 +800,17 @@ assert_deny "4779 an assignment prefix voids the git relief" "$(j "PAGER='env -i
 assert_deny "4779 an exec-capable interpreter keeps its -i counted" "$(j "python3 -c 'import os; os.execvp(\"x\", [])' -i $MERGE_ON_GREEN")"
 # shellcheck disable=SC2016 # the $( is probe text, not an expansion
 assert_deny "4779 -i in a substitution's output stage" "$(j 'cat $(grep -il x f) scripts/hooks/*.sh; $(echo env) -i bash scripts/hooks/g*.sh')"
+# shellcheck disable=SC2016 # the $f is probe text, not an expansion
+assert_allow "12994 while read of a plain name, then a scripts glob read" "$(j 'while read -r f; do wc -l "$f"; done < list.txt; ls scripts/ci/*.sh')"
+assert_allow "12994 read of a plain name, then a scripts glob read" "$(j "read -r line; ls scripts/ci/*.sh")"
+assert_allow "12994 grep -i and a scripts pathspec" "$(j "git ls-files | grep -i -E 'slot'; git grep -n x -- 'scripts/**/*slot*'")"
+assert_deny "12994 control: read into an upper-case name from a scripts glob" "$(j "read -r PAGER < scripts/hooks/x*.sh")"
+assert_deny "12994 control: read with a heredoc beside a scripts glob" "$(j "read -r f <<<x; git log scripts/*.sh")"
+# shellcheck disable=SC2016 # the $n is probe text, not an expansion
+assert_deny "12994 control: read of an expansion beside a scripts glob" "$(j 'read -r $n; ls scripts/ci/*.sh')"
+assert_deny "12994 control: read of a seam var beside a scripts glob" "$(j "read -r ${MOG_VAR}; ls scripts/ci/*.sh")"
+assert_deny "12994 control: nohup env -i on a chokepoint" "$(j "nohup env -i bash $MERGE_ON_GREEN &")"
+assert_deny "12994 control: setsid env -u on a globbed path" "$(j "setsid -f env -u X bash scripts/hooks/g*.sh")"
 assert_allow "4572 env inside a hyphenated file name beside a scripts glob" "$(j "git grep -l block-chokepoint-env-prefix -- 'scripts/*test*'")"
 assert_allow "4572 eval as a directory name" "$(j "cat scripts/eval/*.sh")"
 assert_allow "4572 read inside a hyphenated file name" "$(j "ls scripts/hooks/block-read-secrets*")"
