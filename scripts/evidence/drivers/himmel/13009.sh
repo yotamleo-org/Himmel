@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13009.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 
 export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/prov"
-export GIT_CONFIG_GLOBAL="$w/u/.gitconfig" GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 export QMD_SYSTEMCTL="$w/bin/systemctl" QMD_UNIT_DIR="$w/units" QMD_DAEMON_OFF_FLAG="$w/qmd-daemon.off" # t13b-ok: points the off flag at the scratch dir, starts nothing
 mkdir -p "$CLAUDE_CONFIG_DIR" "$w/bin" "$w/target" || fail "cannot build fixtures"
 for t in pre-commit systemctl; do
@@ -40,11 +40,11 @@ echo "1. adopt --with-guard-plugin -> rc $rc; settings.local.json: $(guard "$loc
 [ "$rc" = 0 ] || fail "adopt did not succeed: $(tail -n 1 <<<"$out")"
 [ "$(guard "$local_settings")" = true ] || fail "himmel-guard not enabled in settings.local.json"
 [ "$(guard "$target/.claude/settings.json")" != true ] || fail "himmel-guard written to the shared settings.json"
-[ "$(guard "$CLAUDE_CONFIG_DIR/settings.json")" != true ] || fail "himmel-guard written to the user settings"
+[ "$(guard "$w/u/.claude/settings.json")" != true ] || fail "himmel-guard written to the user settings"
 
 n="$(jq -s --arg p "$local_settings" --arg u "$unit" \
     '[.[] | select(.path == $p and .unit == $u and .kind == "json-key" and .manifest_row == "project-settings" and .pre.state == "absent")] | length' \
-    "$HIMMEL_PROVENANCE_DIR/provenance.jsonl" 2>/dev/null)"
+    "$w/prov/provenance.jsonl" 2>/dev/null)"
 echo "2. provenance records for $unit -> ${n:-0}"
 [ "${n:-0}" -ge 1 ] || fail "the enablement was not recorded in the provenance ledger"
 
