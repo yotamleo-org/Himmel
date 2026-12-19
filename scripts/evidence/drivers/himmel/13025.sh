@@ -7,7 +7,7 @@ set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
-cli=scripts/lanes/plugin-profiles.mjs
+cli="$PWD/scripts/lanes/plugin-profiles.mjs"
 worker=$(node "$cli" worker-impl | jq -ce '.permissions.deny | sort | select(length == 11)') || exit 2
 combined=$(node "$cli" worker-impl,code) || fail "worker-impl,code did not resolve"
 echo "$combined" | jq '{deny: .permissions.deny, disableWorkflows}'
