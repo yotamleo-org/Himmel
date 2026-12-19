@@ -20,7 +20,7 @@ const (
 	exitUsage = 2
 )
 
-const usage = "usage: himmel-core <command> [flags]\n\ncommands:\n  version [--json]   build, triple, shell parser, schemas and index formats\n"
+const usage = "usage: himmel-core <command> [flags]\n\ncommands:\n  debug shell [--ast]   read Bash from stdin and print its model or typed AST\n  version [--json]   build, triple, shell parser, schemas and index formats\n"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -33,6 +33,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	var err error
 	switch args[0] {
+	case "debug":
+		err = debugShell(args[1:], os.Stdin, stdout)
 	case "version":
 		err = cli.RunVersion(args[1:], stdout)
 	default:
